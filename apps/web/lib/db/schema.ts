@@ -203,3 +203,111 @@ export const visitsRelations = relations(visits, ({ one, many }) => ({ visitor: 
 export const eventsRelations = relations(events, ({ one }) => ({ visit: one(visits, { fields: [events.visitId], references: [visits.id] }) }));
 
 export const nowSql = sql`now()`;
+
+// ---------- Knowledge base (M3) ----------
+export type FileKind = "pdf" | "xlsx" | "csv" | "pptx" | "docx" | "url" | "image" | "text";
+export type PageText = { page: number; text: string; label?: string };
+
+export const knowledgeFiles = pgTable("knowledge_files", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  kind: text("kind").$type<FileKind>().notNull(),
+  mime: text("mime"),
+  size: integer("size").notNull().default(0),
+  storageKey: text("storage_key"),          // key in object storage (or blobs table)
+  sourceUrl: text("source_url"),            // for kind = url
+  pages: jsonb("pages").$type<PageText[]>().notNull().default([]),
+  pageCount: integer("page_count").notNull().default(0),
+  status: text("status").$type<"uploaded" | "extracting" | "ready" | "failed">().notNull().default("uploaded"),
+  error: text("error"),
+  cardsExtracted: integer("cards_extracted").notNull().default(0),
+  uploadedBy: text("uploaded_by").references(() => users.id),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("knowledge_files_org").on(t.orgId)]);
+
+/** Raw bytes for environments without S3-compatible storage (local dev). */
+export const blobs = pgTable("blobs", {
+  key: text("key").primaryKey(),
+  mime: text("mime"),
+  data: text("data").notNull(), // base64
+  size: integer("size").notNull(),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+});
+
+export type CardSource = { fileId: string; fileName?: string; page?: number; quote?: string };
+export type CardField<T = string> = { value: T; source?: CardSource };
+export type CardSpecs = Record<string, CardField>;
+
+export const productCards = pgTable("product_cards", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  fileId: text("file_id").references(() => knowledgeFiles.id, { onDelete: "set null" }),
+  model: text("model").notNull(),                 // SKU / model number
+  name: text("name").notNull(),
+  category: text("category"),
+  description: text("description"),
+  specs: jsonb("specs").$type<CardSpecs>().notNull().default({}),
+  priceRange: jsonb("price_range").$type<CardField>(),
+  moq: jsonb("moq").$type<CardField>(),
+  certs: jsonb("certs").$type<CardField<string[]>>(),
+  leadTime: jsonb("lead_time").$type<CardField>(),
+  packing: jsonb("packing").$type<CardField>(),
+  images: jsonb("images").$type<string[]>().notNull().default([]),
+  sources: jsonb("sources").$type<CardSource[]>().notNull().default([]),
+  approved: boolean("approved").notNull().default(false),
+  approvedBy: text("approved_by"),
+  approvedAt: timestamp("approved_at", { mode: "date" }),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("product_cards_org").on(t.orgId), index("product_cards_file").on(t.fileId)]);
+
+export const glossary = pgTable("glossary", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  term: text("term").notNull(),
+  translations: jsonb("translations").$type<Record<string, string>>().notNull().default({}), // lang → fixed rendering; empty = keep as-is
+  note: text("note"),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("glossary_org_term").on(t.orgId, t.term)]);
+
+// ---------- Multi-language (M3) ----------
+export const deckTranslations = pgTable("deck_translations", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  deckId: text("deck_id").notNull().references(() => decks.id, { onDelete: "cascade" }),
+  lang: text("lang").notNull(),
+  markdown: text("markdown").notNull(),
+  sourceVersionId: text("source_version_id"), // deck version the translation was made from
+  stale: boolean("stale").notNull().default(false),
+  provider: text("provider"),
+  updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("deck_translations_deck_lang").on(t.deckId, t.lang)]);
+
+/** Published HTML per language, snapshotted at publish time. */
+export const publicationLangs = pgTable("publication_langs", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  publicationId: text("publication_id").notNull().references(() => publications.id, { onDelete: "cascade" }),
+  lang: text("lang").notNull(),
+  html: text("html").notNull(),
+  version: integer("version").notNull(),
+  updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("publication_langs_pub_lang").on(t.publicationId, t.lang)]);
+
+/** AI generation runs (brief, selected cards, result) for auditability. */
+export type GenerationBrief = { brief: string; cardIds: string[]; incoterm?: string; currency?: string; customerName?: string; customerCountry?: string; lang: string };
+export const generations = pgTable("generations", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  orgId: text("org_id").notNull(),
+  deckId: text("deck_id"),
+  userId: text("user_id"),
+  kind: text("kind").$type<"generate" | "revise" | "translate" | "extract">().notNull(),
+  input: jsonb("input").$type<Record<string, unknown>>().notNull().default({}),
+  model: text("model"),
+  inputTokens: integer("input_tokens"),
+  outputTokens: integer("output_tokens"),
+  durationMs: integer("duration_ms"),
+  status: text("status").$type<"ok" | "failed">().notNull(),
+  error: text("error"),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("generations_org_created").on(t.orgId, t.createdAt)]);

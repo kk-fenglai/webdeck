@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { trackerScript } from "@webdeck/deck";
-import { loadPublication } from "@/lib/publish";
+import { loadPublication, loadPublicationLangs } from "@/lib/publish";
+import { langSwitcher, pickLang } from "@/lib/langs";
 import { gateToken, verifyPassword } from "@/lib/crypto";
 import { emailGate, passwordGate, unavailable } from "@/lib/gate";
 import { auth } from "@/lib/auth";
@@ -39,14 +40,23 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
   const session = await auth().catch(() => null);
   if (session?.user?.id) owner = await isMemberOf(session.user.id, org.id);
 
+  // language: ?lang → cookie → Accept-Language → primary
+  const extra = await loadPublicationLangs(pub.id);
+  const available = [deck.lang, ...extra.map((l) => l.lang)];
+  const chosen = pickLang(available, q.get("lang"), jar.get(`wd_l_${slug}`)?.value, req.headers.get("accept-language"));
+  const pageHtml = chosen === deck.lang ? row.html : (extra.find((l) => l.lang === chosen)?.html ?? row.html);
+  const switcher = available.length > 1 ? langSwitcher(available, chosen, `/p/${slug}`) : "";
+
   const tracker = trackerScript({
     endpoint: "/api/t", slug, version: pub.version, owner,
     pollUrl: `/api/p/${slug}/version`,
-    labels: deck.lang.startsWith("zh") ? { updated: "方案已更新", reload: "刷新" } : { updated: "This proposal was updated", reload: "Reload" },
+    labels: chosen.startsWith("zh") ? { updated: "方案已更新", reload: "刷新" } : { updated: "This proposal was updated", reload: "Reload" },
     email: email ?? undefined,
   });
-  const out = row.html.replace("</body>", `${tracker}\n</body>`);
-  return html(out, 200, { "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0" });
+  const out = pageHtml.replace("</body>", `${switcher}${tracker}\n</body>`);
+  const res = html(out, 200, { "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0", "x-webdeck-lang": chosen, vary: "accept-language, cookie" });
+  if (q.get("lang") && available.includes(q.get("lang")!)) res.cookies.set(`wd_l_${slug}`, chosen, { path: `/p/${slug}`, maxAge: 60 * 60 * 24 * 90, sameSite: "lax" });
+  return res;
 }
 
 /** Gate submissions (password / email). Sets a cookie and redirects back to GET. */

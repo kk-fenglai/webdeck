@@ -69,7 +69,7 @@ function renderSlide(md: string, i: number): { html: string; title: string } {
 
   // inline conventions for proposals: [[待补充: xxx]] → highlighted placeholder; {{src: file p.3}} → source chip
   md = md
-    .replace(/\[\[(待补充|TODO|To confirm)[:：]?\s*([^\]]*)\]\]/g, (_, k: string, t: string) => `<span class="wd-todo" title="未在知识库中找到">${esc(k)}${t ? "：" + esc(t) : ""}</span>`)
+    .replace(/\[\[(待补充|TODO|To confirm)[:：]?\s*([^\]]*)\]\]/g, (_, k: string, t: string) => `<span class="wd-todo" title="Not found in the approved knowledge base · 未在知识库中找到">${esc(k)}${t ? (k === "待补充" ? "：" : ": ") + esc(t) : ""}</span>`)
     .replace(/\{\{src[:：]\s*([^}]+)\}\}/g, (_, t: string) => `<span class="wd-src" title="${esc(t)}">${esc(t.length > 14 ? t.slice(0, 12) + "…" : t)}</span>`);
 
   let html = marked.parse(md.trim(), { async: false }) as string;
@@ -99,8 +99,9 @@ function renderDocument(meta: DeckMeta, slides: string[], opts: BuildOptions): s
     theme === "vault" && (opts.brand?.primary || opts.brand?.secondary)
       ? ` style="${opts.brand?.primary ? `--wd-brand:${esc(opts.brand.primary)};` : ""}${opts.brand?.secondary ? `--wd-brand-2:${esc(opts.brand.secondary)};` : ""}"`
       : "";
+  const rtl = /^(ar|he|fa|ur)(-|$)/i.test(meta.lang || "");
   return `<!DOCTYPE html>
-<html lang="${esc(meta.lang || "zh-CN")}" data-theme="${theme}"${brandStyle}>
+<html lang="${esc(meta.lang || "zh-CN")}"${rtl ? ' dir="rtl"' : ""} data-theme="${theme}"${brandStyle}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

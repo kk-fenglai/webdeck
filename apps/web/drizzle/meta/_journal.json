@@ -8,6 +8,13 @@
       "when": 1793548290624,
       "tag": "0000_flat_spot",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1793550076756,
+      "tag": "0001_bright_black_widow",
+      "breakpoints": true
     }
   ]
 }

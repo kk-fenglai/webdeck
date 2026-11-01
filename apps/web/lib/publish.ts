@@ -1,7 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
 import { buildDeck, esc } from "@webdeck/deck";
 import { db } from "@/lib/db";
-import { decks, deckVersions, publications, orgs } from "@/lib/db/schema";
+import { decks, deckVersions, publications, orgs, deckTranslations, publicationLangs } from "@/lib/db/schema";
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
@@ -37,6 +37,8 @@ export async function createVersion(deck: Deck, org: Org, markdown: string, user
     deckId: deck.id, version, markdown, html: built.html, slides: built.slides, slideTitles: built.slideTitles, note, createdBy: userId,
   }).returning();
   await db.update(decks).set({ markdown, currentVersionId: row.id, updatedAt: new Date() }).where(eq(decks.id, deck.id));
+  // translations were made from an older version → need re-sync (PRD 5.4)
+  if (last && markdown !== deck.markdown) await db.update(deckTranslations).set({ stale: true }).where(eq(deckTranslations.deckId, deck.id));
   return row;
 }
 
@@ -74,7 +76,22 @@ export async function publishDeck(deck: Deck, org: Org, userId: string, settings
     [pub] = await db.insert(publications).values({ deckId: deck.id, orgId: deck.orgId, slug, versionId: versionId!, version: version!, ...patch }).returning();
   }
   await db.update(decks).set({ status: "published", updatedAt: new Date() }).where(eq(decks.id, deck.id));
+  await snapshotLanguages(deck, org, pub.id, version!);
   return pub;
+}
+
+/** Renders every translation into HTML and stores it next to the publication, so the reader can switch languages. */
+export async function snapshotLanguages(deck: Deck, org: Org, publicationId: string, version: number) {
+  const trs = await db.select().from(deckTranslations).where(eq(deckTranslations.deckId, deck.id));
+  const [pub] = await db.select({ slug: publications.slug }).from(publications).where(eq(publications.id, publicationId)).limit(1);
+  await db.delete(publicationLangs).where(eq(publicationLangs.publicationId, publicationId));
+  if (!trs.length) return;
+  const rows = trs.map((t) => ({ publicationId, lang: t.lang, version, html: renderDeckHtml({ ...deck, lang: t.lang }, org, t.markdown, pub?.slug).html }));
+  await db.insert(publicationLangs).values(rows);
+}
+
+export async function loadPublicationLangs(publicationId: string) {
+  return db.select({ lang: publicationLangs.lang, html: publicationLangs.html }).from(publicationLangs).where(eq(publicationLangs.publicationId, publicationId));
 }
 
 export async function revokePublication(deckId: string) {

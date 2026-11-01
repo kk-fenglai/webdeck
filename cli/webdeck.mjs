@@ -85,7 +85,7 @@ function renderDocument(meta, slides) {
   const theme = meta.theme === "dark" ? "dark" : meta.theme === "vault" ? "vault" : "light";
   const fonts = theme === "vault" ? '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500&family=DM+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400&display=swap" rel="stylesheet">\n' : "";
   return `<!DOCTYPE html>
-<html lang="${esc(meta.lang || "zh-CN")}" data-theme="${theme}">
+<html lang="${esc(meta.lang || "zh-CN")}"${/^(ar|he|fa|ur)(-|$)/i.test(meta.lang || "") ? ' dir="rtl"' : ""} data-theme="${theme}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

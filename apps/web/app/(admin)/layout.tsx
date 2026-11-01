@@ -8,6 +8,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   const nav = [
     { href: "/", label: "看板" },
     { href: "/decks", label: "方案" },
+    { href: "/knowledge", label: "知识库" },
     { href: "/settings", label: "设置" },
   ];
   return (
