@@ -89,13 +89,13 @@ docs/      PRD 与路线图
 
 ## 路线图
 
-详见 [docs/PRD.md](docs/PRD.md)。
+详见 [docs/PRD.md](docs/PRD.md)（产品 PRD）、[docs/business-model.md](docs/business-model.md)、[docs/research.md](docs/research.md)。
 
 - [x] **v0.1 格式 + 运行时**：Markdown → 单文件 HTML，放映/文章双模式，逐步出现，备注，打印 PDF
-- [ ] **v0.2 AI 编写**：`webdeck generate "主题"` 一句话出整份 deck；`webdeck edit deck.html "把第 3 页改成对比表"` 按页修改
-- [ ] **v0.3 托管与分享**：`webdeck publish` 一键发布成链接，带浏览统计（每页停留、完读率）
-- [ ] **v0.4 互转**：PPTX → WebDeck 导入，WebDeck → PPTX/PDF 导出
-- [ ] **v0.5 组件**：实时图表、嵌入 Demo、表单/投票等交互组件
+- [ ] **v0.2 发布与追踪**：`webdeck publish` 短链、打开提醒、每页停留、老板看板
+- [ ] **v0.3 方案 agent**：知识库导入（PDF / Excel / 旧 PPT）、多语言生成、来源标注
+- [ ] **v0.4 方案内动作 + 导出**：询价按钮、WhatsApp、PDF / PPTX
+- [ ] **v0.5 团队与集成**：企微 / 钉钉 / 外贸 CRM、自定义域名、API
 
 ## License
 
