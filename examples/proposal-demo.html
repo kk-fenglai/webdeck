@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hangzhou Kaiyue Cabinetry — K-Series proposal for Müller Küchen</title>
+<meta name="description" content="WebDeck vault theme · buyer-facing proposal mock">
+<meta property="og:title" content="K-Series Kitchen Cabinet Proposal · Müller Küchen">
+<meta property="og:description" content="FOB Ningbo · MOQ 50 sets · E1 board · 35-day lead time">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500&family=DM+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400&family=Noto+Sans+SC:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  /* ---------- vault theme tokens (brand-overridable) ---------- */
+  :root {
+    --brand: #1f3a2e;            /* company primary, replaces template "wine" */
+    --brand-2: #c9a961;          /* company secondary, used in gradient + accents */
+    --bg: #ffffff;
+    --ink: #000000;
+    --serif: "Newsreader", "Noto Serif SC", Georgia, serif;
+    --sans: "Be Vietnam Pro", "Noto Sans SC", system-ui, sans-serif;
+    --mono: "DM Mono", "Noto Sans SC", ui-monospace, monospace;
+    --ease: cubic-bezier(.22,1,.36,1);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; overflow-x: clip; background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
+  body { font-family: var(--sans); line-height: 1.5; }
+  html[lang="zh-CN"] .tracking { letter-spacing: 0 !important; }
+  html[dir="rtl"] { direction: rtl; }
+  a { color: inherit; text-decoration: none; }
+  img { display: block; max-width: 100%; }
+  h1,h2,h3,h4,h5,h6,p { margin: 0; font-weight: 400; }
+
+  .serif { font-family: var(--serif); }
+  .mono  { font-family: var(--mono); text-transform: uppercase; font-size: 14px; line-height: 22px; letter-spacing: -0.01em; }
+  .wrap  { max-width: 1300px; margin-inline: auto; padding-inline: 20px; }
+  @media (min-width: 768px) { .wrap { padding-inline: 40px; } }
+
+  /* glass panel */
+  .glass { background: rgba(0,0,0,.3); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); border-radius: 5px;
+    box-shadow: inset 0 .6px 2.5px -1.25px rgba(255,255,255,.18), inset 0 2.3px 9.6px -2.5px rgba(255,255,255,.16), inset 0 10px 42px -3.75px rgba(255,255,255,.06), 0 .6px 1.6px -1px rgba(0,0,0,.18); }
+  @supports not (backdrop-filter: blur(1px)) { .glass { background: rgba(0,0,0,.7); } }
+  .pill { display: inline-flex; align-items: center; border-radius: 99px; padding: 4px 12px; color: #fff; transition: background-color .3s; }
+  .pill:hover { background: rgba(255,255,255,.1); }
+  .pill.primary { background: rgba(255,255,255,.2); padding-inline: 16px; }
+  .lang-btn { all: unset; cursor: pointer; border-radius: 99px; padding: 4px 8px; font-family: var(--mono); font-size: 12px; line-height: 18px; text-transform: uppercase; color: rgba(255,255,255,.6); transition: background-color .3s, color .3s; }
+  .lang-btn[aria-pressed="true"] { background: rgba(255,255,255,.2); color: #fff; }
+
+  /* fixed chrome */
+  #logo { position: fixed; inset-inline-start: 16px; top: 16px; z-index: 50; color: #fff; display: flex; align-items: center; gap: 10px; transition: color .3s; }
+  #logo .mark { width: 44px; height: 44px; border-radius: 50%; background: radial-gradient(circle at 68% 40%, currentColor 0 18%, transparent 60%), radial-gradient(circle at 50% 50%, transparent 0 55%, currentColor 56% 58%, transparent 60%); }
+  #logo .name { font-family: var(--serif); font-size: 20px; }
+  body.on-light #logo { color: var(--ink); }
+  nav.desk { position: fixed; inset-inline-end: 40px; top: 20px; z-index: 50; display: none; align-items: center; gap: 6px; padding: 12px 24px; }
+  nav.mob  { position: fixed; inset-inline-end: 16px; top: 16px; z-index: 50; display: flex; align-items: center; gap: 8px; padding: 12px; }
+  @media (min-width: 768px) { nav.desk { display: flex; } nav.mob { display: none; } #logo { inset-inline-start: 40px; top: 40px; } }
+  .langs { display: flex; gap: 4px; margin-inline-start: 8px; padding-inline-start: 12px; border-inline-start: 1px solid rgba(255,255,255,.2); }
+
+  /* WhatsApp card (template "Book a demo" card) */
+  .wa-card { position: fixed; bottom: 16px; inset-inline-start: 50%; transform: translateX(-50%); z-index: 50; width: 240px; border-radius: 10px; background: rgba(255,255,255,.5); padding: 5px; box-shadow: 0 4px 12px -1px rgba(0,0,0,.25); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
+  html[dir="rtl"] .wa-card { transform: translateX(50%); }
+  @media (min-width: 768px) { .wa-card { bottom: 40px; inset-inline-start: auto; inset-inline-end: 40px; transform: none; } }
+  .wa-card .rep { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 6px; background: #fff; }
+  .wa-card .avatar { width: 40px; height: 40px; border-radius: 50%; background: linear-gradient(135deg, var(--brand), var(--brand-2)); flex: none; }
+  .wa-card .rep b { display: block; font-weight: 500; font-size: 14px; }
+  .wa-card .rep span { font-size: 12px; color: rgba(0,0,0,.6); }
+  .wa-card .cta { display: block; padding: 5px; text-align: center; color: #000; }
+
+  /* sections */
+  section { position: relative; }
+  .hero { height: 100vh; min-height: 640px; display: flex; align-items: center; justify-content: center; text-align: center; color: #fff; overflow: hidden; }
+  .hero .bgfx { position: absolute; inset: 0; background: var(--brand); }
+  .hero .bgfx::before, .hero .bgfx::after { content: ""; position: absolute; inset: -30%; filter: blur(60px); opacity: .85;
+    background: radial-gradient(40% 50% at 30% 40%, var(--brand-2), transparent 70%), radial-gradient(35% 45% at 70% 60%, #9aa0e8, transparent 70%), radial-gradient(30% 40% at 55% 25%, #dba4e0, transparent 70%); animation: drift 28s var(--ease) infinite alternate; }
+  .hero .bgfx::after { animation-duration: 36s; animation-direction: alternate-reverse; opacity: .5; mix-blend-mode: screen; }
+  @keyframes drift { from { transform: translate(-4%, -3%) rotate(0deg); } to { transform: translate(5%, 4%) rotate(12deg); } }
+  .hero .inner { position: relative; z-index: 1; padding: 0 20px; }
+  .hero .eyebrow { opacity: .75; margin-bottom: 24px; }
+  .hero h1 { font-family: var(--serif); font-size: clamp(56px, 12vw, 160px); line-height: .92; letter-spacing: -.04em; }
+  .hero h3 { margin-top: 20px; font-size: clamp(18px, 3vw, 36px); letter-spacing: -.03em; }
+  .hero .meta { margin-top: 36px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  .hero .meta span { padding: 6px 12px; border-radius: 99px; background: rgba(255,255,255,.14); -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
+
+  .pad { padding-block: 120px; }
+  @media (min-width: 768px) { .pad { padding-block: 180px; } }
+  .lede { font-family: var(--serif); font-size: clamp(32px, 4.5vw, 48px); line-height: 1.2; letter-spacing: -.02em; color: rgba(0,0,0,.7); max-width: 800px; }
+  .stats { margin-top: 80px; display: flex; flex-wrap: wrap; gap: 24px 10px; }
+  .stat { flex: 1 1 260px; max-width: 350px; border-inline-start: 1px solid rgba(0,0,0,.1); padding: 10px 0 10px 16px; }
+  .stat .num { font-family: var(--serif); font-size: 60px; line-height: 64px; letter-spacing: -.02em; color: rgba(0,0,0,.8); border-bottom: 1px solid rgba(0,0,0,.1); padding-bottom: 20px; white-space: nowrap; }
+  .stat .num .win { display: inline-block; height: 64px; overflow: hidden; vertical-align: top; }
+  .stat .num .strip { display: block; transition: transform 1.6s var(--ease); }
+  .stat .num .strip span { display: block; height: 64px; line-height: 64px; }
+  .stat h5 { padding-top: 20px; font-size: 20px; line-height: 28px; color: rgba(0,0,0,.7); }
+  .btn-dark { display: inline-flex; align-items: center; height: 30px; padding: 0 16px; border-radius: 99px; background: rgba(0,0,0,.1); color: #000; margin-top: 80px; }
+
+  /* marquee */
+  .marquee { -webkit-mask-image: linear-gradient(to right, transparent, #000 12.5%, #000 87.5%, transparent); mask-image: linear-gradient(to right, transparent, #000 12.5%, #000 87.5%, transparent); overflow: hidden; margin-top: 60px; }
+  .track { display: flex; width: max-content; animation: marquee 22s linear infinite; list-style: none; margin: 0; padding: 0; }
+  .track li { width: 150px; height: 42px; display: flex; align-items: center; justify-content: center; font-family: var(--serif); font-size: 17px; color: rgba(0,0,0,.85); }
+  @keyframes marquee { to { transform: translateX(-50%); } }
+
+  /* cards (01/02/03) */
+  .cards { display: grid; gap: 40px; margin-top: 60px; grid-template-columns: 1fr; }
+  @media (min-width: 900px) { .cards { grid-template-columns: repeat(3, 1fr); } }
+  .card .img { aspect-ratio: 4/3; border-radius: 5px; overflow: hidden; background: linear-gradient(135deg, color-mix(in srgb, var(--brand) 25%, #fff), color-mix(in srgb, var(--brand-2) 40%, #fff)); }
+  .card .img img { width: 100%; height: 100%; object-fit: cover; }
+  .card h6 { font-family: var(--mono); font-size: 14px; color: rgba(0,0,0,.5); margin-top: 20px; }
+  .card h4 { font-family: var(--serif); font-size: 28px; letter-spacing: -.02em; margin-top: 6px; }
+  .card p  { color: rgba(0,0,0,.7); margin-top: 8px; font-size: 16px; }
+  .card dl { margin: 14px 0 0; display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 14px; }
+  .card dt { color: rgba(0,0,0,.5); font-family: var(--mono); text-transform: uppercase; font-size: 12px; }
+  .card dd { margin: 0; }
+  .src { display: inline-block; margin-inline-start: 6px; font-family: var(--mono); font-size: 11px; color: rgba(0,0,0,.45); border: 1px solid rgba(0,0,0,.15); border-radius: 4px; padding: 0 5px; cursor: help; }
+  .todo { background: #fff3bf; border-bottom: 2px solid #f0b400; padding: 0 4px; border-radius: 2px; }
+
+  /* pricing */
+  .tablewrap { overflow-x: auto; margin-top: 40px; -webkit-overflow-scrolling: touch; }
+  table { width: 100%; min-width: 640px; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: start; padding: 14px 12px; border-bottom: 1px solid rgba(0,0,0,.1); vertical-align: top; }
+  th { font-family: var(--mono); text-transform: uppercase; font-size: 12px; color: rgba(0,0,0,.5); font-weight: 400; }
+  td.num { font-family: var(--serif); font-size: 20px; }
+  .terms { margin-top: 24px; display: flex; flex-wrap: wrap; gap: 8px; }
+  .terms span { padding: 6px 12px; border-radius: 99px; background: rgba(0,0,0,.06); font-family: var(--mono); font-size: 12px; text-transform: uppercase; }
+
+  /* timeline */
+  .steps { display: grid; gap: 24px; margin-top: 60px; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); }
+  .step { border-top: 1px solid rgba(0,0,0,.15); padding-top: 16px; }
+  .step .d { font-family: var(--serif); font-size: 44px; line-height: 1; color: rgba(0,0,0,.8); }
+  .step .t { margin-top: 10px; font-size: 16px; color: rgba(0,0,0,.7); }
+
+  /* contact (dark) */
+  .contact { color: #fff; overflow: hidden; }
+  .contact .bgfx { position: absolute; inset: 0; background: var(--brand); }
+  .contact .bgfx::before { content: ""; position: absolute; inset: -30%; filter: blur(70px); opacity: .6; background: radial-gradient(40% 50% at 70% 60%, var(--brand-2), transparent 70%), radial-gradient(35% 45% at 25% 30%, #9aa0e8, transparent 70%); }
+  .contact .grid { position: relative; z-index: 1; display: grid; gap: 60px; grid-template-columns: 1fr; }
+  @media (min-width: 900px) { .contact .grid { grid-template-columns: 1fr 1fr; } }
+  .contact h3 { font-family: var(--serif); font-size: clamp(36px, 5vw, 56px); letter-spacing: -.02em; line-height: 1.1; }
+  .contact p { margin-top: 16px; opacity: .8; font-size: 18px; }
+  .actions { margin-top: 32px; display: flex; flex-wrap: wrap; gap: 10px; }
+  .actions a { display: inline-flex; align-items: center; height: 36px; padding: 0 18px; border-radius: 99px; border: 1px solid rgba(255,255,255,.35); color: #fff; }
+  .actions a.main { background: #fff; color: #000; border-color: #fff; }
+  form label { display: block; margin-bottom: 22px; }
+  form label span { display: block; font-family: var(--mono); text-transform: uppercase; font-size: 12px; opacity: .7; margin-bottom: 6px; }
+  form input, form textarea { width: 100%; background: transparent; border: 0; border-bottom: 1px solid rgba(255,255,255,.35); color: #fff; font: 16px var(--sans); padding: 8px 0; outline: none; }
+  form input:focus, form textarea:focus { border-color: #fff; }
+  form button { all: unset; cursor: pointer; display: inline-flex; align-items: center; height: 36px; padding: 0 20px; border-radius: 99px; background: #fff; color: #000; font-family: var(--mono); text-transform: uppercase; font-size: 14px; }
+  .privacy { position: relative; z-index: 1; margin-top: 80px; padding-top: 24px; border-top: 1px solid rgba(255,255,255,.2); font-size: 13px; opacity: .7; max-width: 720px; }
+  footer { background: var(--brand); color: #fff; padding: 40px 0; font-size: 13px; }
+  footer .row { display: flex; flex-wrap: wrap; gap: 16px 32px; justify-content: space-between; align-items: center; }
+
+  /* reveals */
+  .rv { opacity: 0; transform: translateY(24px); transition: opacity .8s var(--ease), transform .8s var(--ease); }
+  .rv.in { opacity: 1; transform: none; }
+  @media (prefers-reduced-motion: reduce) { .rv { opacity: 1; transform: none; transition: none; } .track, .hero .bgfx::before, .hero .bgfx::after { animation: none; } .strip { transition: none; } }
+  @media print { #logo, nav, .wa-card { display: none !important; } section { break-after: page; } .hero { height: auto; padding: 120px 0; } .rv { opacity: 1; transform: none; } }
+</style>
+</head>
+<body>
+<main>
+
+  <a href="#top" id="logo" aria-label="Kaiyue Cabinetry"><span class="mark"></span><span class="name">Kaiyue</span></a>
+
+  <nav class="desk glass" aria-label="Sections">
+    <a class="pill mono" href="#company">Company</a>
+    <a class="pill mono" href="#products">Products</a>
+    <a class="pill mono" href="#pricing">Pricing</a>
+    <a class="pill mono" href="#delivery">Delivery</a>
+    <a class="pill mono primary" href="#contact">Request quote</a>
+    <div class="langs" role="group" aria-label="Language">
+      <button class="lang-btn" data-lang="en" aria-pressed="true">EN</button>
+      <button class="lang-btn" data-lang="de" aria-pressed="false">DE</button>
+      <button class="lang-btn" data-lang="zh" aria-pressed="false">中文</button>
+    </div>
+  </nav>
+  <nav class="mob glass" aria-label="Sections">
+    <a class="pill mono primary" href="#contact">Request quote</a>
+    <div class="langs" role="group" aria-label="Language">
+      <button class="lang-btn" data-lang="en" aria-pressed="true">EN</button>
+      <button class="lang-btn" data-lang="de" aria-pressed="false">DE</button>
+      <button class="lang-btn" data-lang="zh" aria-pressed="false">中文</button>
+    </div>
+  </nav>
+
+  <a class="wa-card" href="https://wa.me/8613800000000?text=Hi%20Lin%2C%20I%27m%20looking%20at%20the%20K-Series%20proposal%20for%20M%C3%BCller%20K%C3%BCchen" target="_blank" rel="noopener" data-track="whatsapp">
+    <span class="rep"><span class="avatar"></span><span><b>Lin Wei</b><span>Export manager · replies in 10 min</span></span></span>
+    <span class="cta mono">Chat on WhatsApp</span>
+  </a>
+
+  <!-- 1 Cover -->
+  <section id="top" class="hero" data-tone="dark" data-slide="1">
+    <div class="bgfx" aria-hidden="true"></div>
+    <div class="inner">
+      <p class="eyebrow mono">Prepared for Müller Küchen GmbH · Stuttgart · Nov 2026</p>
+      <h1>K-Series</h1>
+      <h3>Modular kitchen cabinets, built for the German market</h3>
+      <div class="meta mono">
+        <span>FOB Ningbo</span><span>MOQ 50 sets</span><span>E1 board · CARB P2</span><span>35-day lead time</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 Company -->
+  <section id="company" class="pad" data-tone="light" data-slide="2">
+    <div class="wrap">
+      <h2 class="lede rv">We have shipped kitchens to 31 countries from the same factory floor since 2009.</h2>
+      <div class="stats" id="stats">
+        <div class="stat rv"><div class="num" data-odometer="17"></div><h5>Years manufacturing for export.</h5></div>
+        <div class="stat rv"><div class="num" data-odometer="42,000"></div><h5>Cabinet sets produced per year.</h5></div>
+        <div class="stat rv"><div class="num" data-odometer="98.6%"></div><h5>On-time shipment rate, 2025.</h5></div>
+      </div>
+      <a href="#products" class="btn-dark mono rv">See the proposal</a>
+    </div>
+  </section>
+
+  <!-- 3 Why us -->
+  <section id="why" class="pad" style="padding-top:0" data-tone="light" data-slide="3">
+    <div class="wrap">
+      <p class="mono rv" style="color:rgba(0,0,0,.5)">Why Kaiyue</p>
+      <h2 class="lede rv" style="margin-top:12px">European hardware, German-grade boards, and a QC report before every container leaves.</h2>
+      <div class="marquee rv" aria-label="Certifications and partners">
+        <ul class="track" data-logos="Blum|Hettich|CARB P2|FSC|ISO 9001|BSCI|TÜV Rheinland|E1 · EN 13986"></ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 Products -->
+  <section id="products" class="pad" style="padding-top:40px" data-tone="light" data-slide="4">
+    <div class="wrap">
+      <p class="mono rv" style="color:rgba(0,0,0,.5)">Product proposal</p>
+      <h2 class="lede rv" style="margin-top:12px">Three K-Series configurations matched to your 2026 catalogue.</h2>
+      <div class="cards">
+        <article class="card rv">
+          <div class="img"><img loading="lazy" alt="K1 handleless matte kitchen" src="https://images.unsplash.com/photo-1556911220-bff31c812dba?w=1200&q=80&auto=format&fit=crop" onerror="this.remove()"></div>
+          <h6>01</h6><h4>K1 Handleless Matte</h4>
+          <p>Lacquered MDF fronts, J-pull profile, 18 mm E1 carcass.</p>
+          <dl><dt>Board</dt><dd>E1 particleboard, 18 mm <span class="src" title="Catalogue 2026.pdf · p.12">p.12</span></dd><dt>Hinges</dt><dd>Blum Clip-top Blumotion <span class="src" title="Catalogue 2026.pdf · p.14">p.14</span></dd><dt>Finish</dt><dd>12 matte colours</dd></dl>
+        </article>
+        <article class="card rv">
+          <div class="img"><img loading="lazy" alt="K2 shaker oak kitchen" src="https://images.unsplash.com/photo-1600585154340-be6161a56a0c?w=1200&q=80&auto=format&fit=crop" onerror="this.remove()"></div>
+          <h6>02</h6><h4>K2 Shaker Oak</h4>
+          <p>Solid oak frame, veneer panel, soft-close drawers.</p>
+          <dl><dt>Board</dt><dd>E1 plywood, 18 mm <span class="src" title="Catalogue 2026.pdf · p.18">p.18</span></dd><dt>Drawers</dt><dd>Hettich ArciTech <span class="src" title="Catalogue 2026.pdf · p.19">p.19</span></dd><dt>Finish</dt><dd>Natural · Smoked · White-wash</dd></dl>
+        </article>
+        <article class="card rv">
+          <div class="img"><img loading="lazy" alt="K3 island kitchen" src="https://images.unsplash.com/photo-1556909114-f6e7ad7d3136?w=1200&q=80&auto=format&fit=crop" onerror="this.remove()"></div>
+          <h6>03</h6><h4>K3 Island Pro</h4>
+          <p>Island module with integrated seating and quartz top option.</p>
+          <dl><dt>Board</dt><dd><span class="todo" title="Not found in approved knowledge base">To confirm: E0 certification</span></dd><dt>Worktop</dt><dd>20 mm quartz, 6 colours <span class="src" title="Price list Q4.xlsx · sheet Tops">xlsx</span></dd><dt>Finish</dt><dd>Matches K1 / K2</dd></dl>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- 5 Pricing -->
+  <section id="pricing" class="pad" style="padding-top:40px" data-tone="light" data-slide="5">
+    <div class="wrap">
+      <p class="mono rv" style="color:rgba(0,0,0,.5)">Quotation</p>
+      <h2 class="lede rv" style="margin-top:12px">FOB Ningbo, EUR, valid 30 days.</h2>
+      <div class="rv tablewrap">
+      <table>
+        <thead><tr><th>Item</th><th>Spec</th><th>MOQ</th><th>Unit price</th><th>Lead time</th></tr></thead>
+        <tbody>
+          <tr><td>K1 Handleless Matte</td><td>Standard 10-unit L-kitchen, 3.6 m</td><td>50 sets</td><td class="num">€1,180 <span class="src" title="Price list Q4.xlsx · row 7">xlsx</span></td><td>35 days</td></tr>
+          <tr><td>K2 Shaker Oak</td><td>Standard 10-unit L-kitchen, 3.6 m</td><td>50 sets</td><td class="num">€1,640 <span class="src" title="Price list Q4.xlsx · row 11">xlsx</span></td><td>40 days</td></tr>
+          <tr><td>K3 Island Pro</td><td>Island 1.8 m + quartz top</td><td>30 sets</td><td class="num">€960 <span class="src" title="Price list Q4.xlsx · row 15">xlsx</span></td><td>40 days</td></tr>
+        </tbody>
+      </table>
+      </div>
+      <div class="terms rv"><span>Payment 30% T/T deposit</span><span>70% against B/L copy</span><span>Packing: 5-layer carton + corner protectors</span><span>1×40HQ ≈ 28 sets K1</span></div>
+    </div>
+  </section>
+
+  <!-- 6 Delivery -->
+  <section id="delivery" class="pad" style="padding-top:40px" data-tone="light" data-slide="6">
+    <div class="wrap">
+      <p class="mono rv" style="color:rgba(0,0,0,.5)">Lead time & process</p>
+      <h2 class="lede rv" style="margin-top:12px">From signed PI to Hamburg in about eight weeks.</h2>
+      <div class="steps">
+        <div class="step rv"><div class="d">D+0</div><div class="t">Deposit received, shop drawings start</div></div>
+        <div class="step rv"><div class="d">D+7</div><div class="t">Drawings approved, boards cut</div></div>
+        <div class="step rv"><div class="d">D+30</div><div class="t">Pre-shipment QC report with photos</div></div>
+        <div class="step rv"><div class="d">D+35</div><div class="t">Loaded at Ningbo, B/L issued</div></div>
+        <div class="step rv"><div class="d">D+60</div><div class="t">Arrival Hamburg, 35 days transit</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 7 Contact -->
+  <section id="contact" class="contact pad" data-tone="dark" data-slide="7">
+    <div class="bgfx" aria-hidden="true"></div>
+    <div class="wrap">
+      <div class="grid">
+        <div class="rv">
+          <h3>Let's lock the first container.</h3>
+          <p>Tell us quantities and colours and we will return a formal PI within 24 hours.</p>
+          <div class="actions">
+            <a class="main mono" href="#contact" data-track="quote_form">Request formal quote</a>
+            <a class="mono" href="https://cal.com/" target="_blank" rel="noopener" data-track="book_call">Book a call</a>
+            <a class="mono" href="#" onclick="window.print();return false" data-track="pdf">Download PDF</a>
+          </div>
+        </div>
+        <form class="rv" onsubmit="event.preventDefault(); alert('Mock: form would notify Lin Wei within 60 s')">
+          <label><span>Name</span><input type="text" placeholder="Hans Müller"></label>
+          <label><span>Email</span><input type="email" placeholder="hans@mueller-kuechen.de"></label>
+          <label><span>Quantity</span><input type="text" placeholder="K1 × 50, K2 × 30"></label>
+          <label><span>Message</span><textarea rows="3" placeholder="Colours, delivery window, anything else"></textarea></label>
+          <button type="submit">Send</button>
+        </form>
+      </div>
+      <p class="privacy">This page records which sections you open so Lin can follow up on what matters to you. No cookies are set for third parties, and no personal data is stored unless you submit the form. <a href="#" style="text-decoration:underline">Privacy notice</a></p>
+    </div>
+  </section>
+
+  <footer>
+    <div class="wrap row">
+      <span class="serif" style="font-size:18px">Kaiyue Cabinetry</span>
+      <span>Made with WebDeck · Hangzhou, China</span>
+      <span>© 2026 Hangzhou Kaiyue Cabinetry Co., Ltd.</span>
+    </div>
+  </footer>
+</main>
+
+<script>
+(function () {
+  var reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // marquee: render twice for a seamless -50% loop
+  document.querySelectorAll("[data-logos]").forEach(function (ul) {
+    var names = ul.getAttribute("data-logos").split("|");
+    [false, true].forEach(function (dup) { names.forEach(function (n) { var li = document.createElement("li"); if (dup) li.setAttribute("aria-hidden", "true"); li.textContent = n; ul.appendChild(li); }); });
+  });
+
+  // odometer digits
+  var strips = [];
+  document.querySelectorAll("[data-odometer]").forEach(function (row) {
+    var i = 0;
+    row.getAttribute("data-odometer").split("").forEach(function (ch) {
+      if (/\d/.test(ch)) {
+        var win = document.createElement("span"); win.className = "win";
+        var strip = document.createElement("span"); strip.className = "strip"; strip.style.transitionDelay = (i * .08) + "s";
+        for (var d = 0; d < 10; d++) { var s = document.createElement("span"); s.textContent = d; strip.appendChild(s); }
+        win.appendChild(strip); row.appendChild(win); strips.push({ strip: strip, digit: +ch }); i++;
+      } else { var c = document.createElement("span"); c.textContent = ch; row.appendChild(c); }
+    });
+  });
+  function roll() { strips.forEach(function (s) { s.strip.style.transform = "translateY(" + (-s.digit * 64) + "px)"; }); }
+  var stats = document.getElementById("stats");
+  if (reduce) roll(); else new IntersectionObserver(function (es, o) { es.forEach(function (e) { if (e.isIntersecting) { roll(); o.disconnect(); } }); }, { threshold: .4 }).observe(stats);
+
+  // reveals
+  var io = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } }); }, { threshold: .15 });
+  document.querySelectorAll(".rv").forEach(function (el) { io.observe(el); });
+
+  // logo tone flips with section tone
+  var toneIO = new IntersectionObserver(function (es) { es.forEach(function (e) { if (e.isIntersecting) document.body.classList.toggle("on-light", e.target.getAttribute("data-tone") === "light"); }); }, { rootMargin: "-40px 0px -90% 0px" });
+  document.querySelectorAll("[data-tone]").forEach(function (t) { toneIO.observe(t); });
+
+  // ---- tracking stub: what the real runtime will emit (webdeck:slidechange + dwell) ----
+  var current = null, enteredAt = Date.now();
+  function emit(type, payload) { var ev = Object.assign({ type: type, ts: Date.now(), lang: document.documentElement.lang }, payload); console.log("[webdeck:track]", ev); /* real build: navigator.sendBeacon('/api/t', JSON.stringify(ev)) */ }
+  emit("open", { source: /whatsapp/i.test(document.referrer) ? "whatsapp" : document.referrer ? "referrer" : "direct" });
+  var slideIO = new IntersectionObserver(function (es) {
+    es.forEach(function (e) {
+      if (!e.isIntersecting) return;
+      var idx = +e.target.getAttribute("data-slide");
+      if (idx === current) return;
+      if (current !== null) emit("slide_leave", { slide: current, dwellMs: Date.now() - enteredAt });
+      current = idx; enteredAt = Date.now(); emit("slide_enter", { slide: idx });
+      window.dispatchEvent(new CustomEvent("webdeck:slidechange", { detail: { index: idx } }));
+    });
+  }, { threshold: .5 });
+  document.querySelectorAll("[data-slide]").forEach(function (sl) { slideIO.observe(sl); });
+  document.addEventListener("visibilitychange", function () { if (document.hidden && current !== null) emit("slide_leave", { slide: current, dwellMs: Date.now() - enteredAt }); else enteredAt = Date.now(); });
+  document.querySelectorAll("[data-track]").forEach(function (a) { a.addEventListener("click", function () { emit("click", { action: a.getAttribute("data-track") }); }); });
+})();
+</script>
+
+<script>
+// ---- i18n: text-node dictionary keyed by the primary-language string (same mechanism as the template) ----
+const I18N = {
+  de: {
+    "Company": "Unternehmen", "Products": "Produkte", "Pricing": "Preise", "Delivery": "Lieferung", "Request quote": "Angebot anfordern",
+    "Chat on WhatsApp": "Per WhatsApp chatten", "Export manager · replies in 10 min": "Exportleiterin · antwortet in 10 Min.",
+    "Prepared for Müller Küchen GmbH · Stuttgart · Nov 2026": "Erstellt für Müller Küchen GmbH · Stuttgart · Nov. 2026",
+    "Modular kitchen cabinets, built for the German market": "Modulare Küchenschränke, gebaut für den deutschen Markt",
+    "FOB Ningbo": "FOB Ningbo", "MOQ 50 sets": "MOQ 50 Sets", "E1 board · CARB P2": "E1-Platte · CARB P2", "35-day lead time": "35 Tage Lieferzeit",
+    "We have shipped kitchens to 31 countries from the same factory floor since 2009.": "Seit 2009 liefern wir Küchen aus derselben Fabrikhalle in 31 Länder.",
+    "Years manufacturing for export.": "Jahre Fertigung für den Export.", "Cabinet sets produced per year.": "Schranksets pro Jahr.", "On-time shipment rate, 2025.": "Termintreue beim Versand, 2025.",
+    "See the proposal": "Zum Angebot", "Why Kaiyue": "Warum Kaiyue",
+    "European hardware, German-grade boards, and a QC report before every container leaves.": "Europäische Beschläge, Platten in deutscher Qualität und ein QC-Bericht vor jedem Container.",
+    "Product proposal": "Produktvorschlag", "Three K-Series configurations matched to your 2026 catalogue.": "Drei K-Serie-Konfigurationen, abgestimmt auf Ihren Katalog 2026.",
+    "Lacquered MDF fronts, J-pull profile, 18 mm E1 carcass.": "Lackierte MDF-Fronten, J-Griffprofil, 18-mm-E1-Korpus.",
+    "Solid oak frame, veneer panel, soft-close drawers.": "Massiver Eichenrahmen, Furnierfüllung, Soft-Close-Schubladen.",
+    "Island module with integrated seating and quartz top option.": "Inselmodul mit integrierter Sitzbank und optionaler Quarzplatte.",
+    "Board": "Platte", "Hinges": "Scharniere", "Finish": "Oberfläche", "Drawers": "Schubladen", "Worktop": "Arbeitsplatte",
+    "12 matte colours": "12 matte Farben", "Natural · Smoked · White-wash": "Natur · Geräuchert · Weiß gekalkt", "Matches K1 / K2": "Passend zu K1 / K2",
+    "To confirm: E0 certification": "Noch zu bestätigen: E0-Zertifizierung", "20 mm quartz, 6 colours": "20 mm Quarz, 6 Farben",
+    "Quotation": "Angebot", "FOB Ningbo, EUR, valid 30 days.": "FOB Ningbo, EUR, 30 Tage gültig.",
+    "Item": "Artikel", "Spec": "Spezifikation", "Unit price": "Stückpreis", "Lead time": "Lieferzeit",
+    "Standard 10-unit L-kitchen, 3.6 m": "Standard-L-Küche, 10 Elemente, 3,6 m", "Island 1.8 m + quartz top": "Insel 1,8 m + Quarzplatte",
+    "50 sets": "50 Sets", "30 sets": "30 Sets", "35 days": "35 Tage", "40 days": "40 Tage",
+    "Payment 30% T/T deposit": "Zahlung 30 % Anzahlung per T/T", "70% against B/L copy": "70 % gegen B/L-Kopie", "Packing: 5-layer carton + corner protectors": "Verpackung: 5-lagiger Karton + Kantenschutz", "1×40HQ ≈ 28 sets K1": "1×40HQ ≈ 28 Sets K1",
+    "Lead time & process": "Lieferzeit & Ablauf", "From signed PI to Hamburg in about eight weeks.": "Von der unterschriebenen PI bis Hamburg in etwa acht Wochen.",
+    "Deposit received, shop drawings start": "Anzahlung eingegangen, Werkzeichnungen beginnen", "Drawings approved, boards cut": "Zeichnungen freigegeben, Platten zugeschnitten", "Pre-shipment QC report with photos": "QC-Bericht mit Fotos vor dem Versand", "Loaded at Ningbo, B/L issued": "Verladen in Ningbo, B/L ausgestellt", "Arrival Hamburg, 35 days transit": "Ankunft Hamburg, 35 Tage Transit",
+    "Let's lock the first container.": "Lassen Sie uns den ersten Container fixieren.",
+    "Tell us quantities and colours and we will return a formal PI within 24 hours.": "Nennen Sie uns Mengen und Farben, wir senden innerhalb von 24 Stunden eine formelle PI.",
+    "Request formal quote": "Formelles Angebot anfordern", "Book a call": "Gespräch buchen", "Download PDF": "PDF herunterladen",
+    "Name": "Name", "Email": "E-Mail", "Quantity": "Menge", "Message": "Nachricht", "Send": "Senden",
+    "This page records which sections you open so Lin can follow up on what matters to you. No cookies are set for third parties, and no personal data is stored unless you submit the form. ": "Diese Seite erfasst, welche Abschnitte Sie öffnen, damit Lin gezielt nachfassen kann. Es werden keine Drittanbieter-Cookies gesetzt und keine personenbezogenen Daten gespeichert, sofern Sie das Formular nicht absenden. ",
+    "Privacy notice": "Datenschutzhinweis", "Made with WebDeck · Hangzhou, China": "Erstellt mit WebDeck · Hangzhou, China"
+  },
+  zh: {
+    "Company": "公司", "Products": "产品", "Pricing": "报价", "Delivery": "交期", "Request quote": "索取报价",
+    "Chat on WhatsApp": "WhatsApp 联系", "Export manager · replies in 10 min": "外贸经理 · 10 分钟内回复",
+    "Prepared for Müller Küchen GmbH · Stuttgart · Nov 2026": "为 Müller Küchen GmbH 定制 · 斯图加特 · 2026 年 11 月",
+    "Modular kitchen cabinets, built for the German market": "面向德国市场的模块化橱柜",
+    "FOB Ningbo": "FOB 宁波", "MOQ 50 sets": "起订 50 套", "E1 board · CARB P2": "E1 板材 · CARB P2", "35-day lead time": "35 天交期",
+    "We have shipped kitchens to 31 countries from the same factory floor since 2009.": "自 2009 年起，同一座工厂的橱柜已发往 31 个国家。",
+    "Years manufacturing for export.": "年出口制造经验。", "Cabinet sets produced per year.": "套 / 年产能。", "On-time shipment rate, 2025.": "2025 年准时出运率。",
+    "See the proposal": "查看方案", "Why Kaiyue": "为什么选凯悦",
+    "European hardware, German-grade boards, and a QC report before every container leaves.": "欧洲五金、德标板材，每个柜子出厂前都有 QC 报告。",
+    "Product proposal": "产品方案", "Three K-Series configurations matched to your 2026 catalogue.": "三款 K 系列配置，对应贵司 2026 产品目录。",
+    "Lacquered MDF fronts, J-pull profile, 18 mm E1 carcass.": "烤漆 MDF 门板，J 型拉手，18 mm E1 柜体。",
+    "Solid oak frame, veneer panel, soft-close drawers.": "实木橡木边框，木皮芯板，缓冲抽屉。",
+    "Island module with integrated seating and quartz top option.": "岛台模块，集成座位，可选石英石台面。",
+    "Board": "板材", "Hinges": "铰链", "Finish": "饰面", "Drawers": "抽屉", "Worktop": "台面",
+    "12 matte colours": "12 种哑光色", "Natural · Smoked · White-wash": "原木 · 烟熏 · 白洗", "Matches K1 / K2": "与 K1 / K2 配色一致",
+    "To confirm: E0 certification": "待补充：E0 认证", "20 mm quartz, 6 colours": "20 mm 石英石，6 色",
+    "Quotation": "报价", "FOB Ningbo, EUR, valid 30 days.": "FOB 宁波，欧元，30 天有效。",
+    "Item": "产品", "Spec": "规格", "Unit price": "单价", "Lead time": "交期",
+    "Standard 10-unit L-kitchen, 3.6 m": "标准 L 型 10 柜 3.6 m", "Island 1.8 m + quartz top": "1.8 m 岛台 + 石英石台面",
+    "50 sets": "50 套", "30 sets": "30 套", "35 days": "35 天", "40 days": "40 天",
+    "Payment 30% T/T deposit": "30% T/T 定金", "70% against B/L copy": "70% 见提单副本", "Packing: 5-layer carton + corner protectors": "包装：五层纸箱 + 护角", "1×40HQ ≈ 28 sets K1": "1×40HQ 约 28 套 K1",
+    "Lead time & process": "交期与流程", "From signed PI to Hamburg in about eight weeks.": "从签 PI 到汉堡约八周。",
+    "Deposit received, shop drawings start": "收到定金，开始生产图", "Drawings approved, boards cut": "图纸确认，开料", "Pre-shipment QC report with photos": "出运前 QC 报告（含照片）", "Loaded at Ningbo, B/L issued": "宁波装柜，签发提单", "Arrival Hamburg, 35 days transit": "到达汉堡，海运 35 天",
+    "Let's lock the first container.": "把第一个柜子定下来。",
+    "Tell us quantities and colours and we will return a formal PI within 24 hours.": "告诉我们数量和颜色，24 小时内回正式 PI。",
+    "Request formal quote": "索取正式报价", "Book a call": "预约通话", "Download PDF": "下载 PDF",
+    "Name": "姓名", "Email": "邮箱", "Quantity": "数量", "Message": "留言", "Send": "发送",
+    "This page records which sections you open so Lin can follow up on what matters to you. No cookies are set for third parties, and no personal data is stored unless you submit the form. ": "本页面会记录您打开了哪些章节，以便林经理针对性跟进。不设置第三方 Cookie；除非您提交表单，否则不存储任何个人信息。",
+    "Privacy notice": "隐私说明", "Made with WebDeck · Hangzhou, China": "由 WebDeck 生成 · 中国杭州"
+  }
+};
+(function () {
+  var nodes = [], attrs = [];
+  var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) { var n = walker.currentNode; if (n.nodeValue.trim() && !/^(SCRIPT|STYLE)$/.test(n.parentNode.nodeName)) nodes.push({ n: n, en: n.nodeValue }); }
+  document.querySelectorAll("[placeholder],[title],[aria-label]").forEach(function (el) { ["placeholder", "title", "aria-label"].forEach(function (a) { if (el.hasAttribute(a)) attrs.push({ el: el, a: a, en: el.getAttribute(a) }); }); });
+  var LANG_CODE = { en: "en", de: "de", zh: "zh-CN" };
+  function setLang(l) {
+    var dict = I18N[l] || {};
+    nodes.forEach(function (x) { var k = x.en.trim(); var v = dict[k]; x.n.nodeValue = v ? x.en.replace(k, v) : x.en; });
+    attrs.forEach(function (x) { x.el.setAttribute(x.a, dict[x.en] || x.en); });
+    document.documentElement.lang = LANG_CODE[l] || l;
+    document.documentElement.dir = l === "ar" ? "rtl" : "ltr";
+    document.querySelectorAll(".lang-btn").forEach(function (b) { b.setAttribute("aria-pressed", String(b.getAttribute("data-lang") === l)); });
+    try { localStorage.setItem("wd-lang", l); } catch (e) {}
+  }
+  document.querySelectorAll(".lang-btn").forEach(function (b) { b.addEventListener("click", function () { setLang(b.getAttribute("data-lang")); }); });
+  var saved = null; try { saved = localStorage.getItem("wd-lang"); } catch (e) {}
+  var auto = (navigator.language || "en").slice(0, 2);
+  setLang(saved || (I18N[auto] || auto === "en" ? auto : "en"));
+})();
+</script>
+</body>
+</html>
