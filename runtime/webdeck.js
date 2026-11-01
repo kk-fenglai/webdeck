@@ -136,6 +136,23 @@
     if (Math.abs(dx) > 40) (dx < 0 ? next : prev)();
   });
 
+  // read mode: the frame crossing the reference line (40% down the viewport) is the current slide,
+  // so webdeck:slidechange (and dwell) keeps working while the reader scrolls
+  var raf = null;
+  function readTick() {
+    raf = null;
+    if (mode !== "read") return;
+    var frames = deck.querySelectorAll(".wd-frame"), best = -1, bestD = Infinity, line = window.innerHeight * 0.4;
+    for (var i = 0; i < frames.length; i++) {
+      var r = frames[i].getBoundingClientRect();
+      if (r.bottom < 0 || r.top > window.innerHeight) continue;
+      var d = (r.top <= line && r.bottom >= line) ? 0 : Math.min(Math.abs(r.top - line), Math.abs(r.bottom - line));
+      if (d < bestD) { bestD = d; best = i; }
+    }
+    if (best >= 0 && best !== index) go(best, "end");
+  }
+  window.addEventListener("scroll", function () { if (mode === "read" && raf === null) raf = requestAnimationFrame(readTick); }, { passive: true });
+
   window.addEventListener("resize", layout);
   window.addEventListener("hashchange", function () {
     var n = parseInt((location.hash.match(/^#\/(\d+)/) || [])[1], 10);
@@ -152,6 +169,6 @@
 
   window.webdeck = {
     next: next, prev: prev, go: function (i) { go(i - 1); }, setMode: setMode,
-    get index() { return index + 1; }, get total() { return slides.length; }
+    get index() { return index + 1; }, get total() { return slides.length; }, get mode() { return mode; }
   };
 })();

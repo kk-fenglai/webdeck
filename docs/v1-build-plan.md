@@ -1,6 +1,6 @@
 # WebDeck v1 构建方案 — 技术设计与分期
 
-_版本 0.2 · 2026-11-01 · 状态：已确认数据库选型（Vercel + Neon 免费额度），M1 开工_
+_版本 0.3 · 2026-11-01 · 状态：M1 已实现并通过端到端验证，待部署到 Vercel + Neon_
 
 对应文档：[PRD](PRD.md) · [商业模式](business-model.md) · [市场研究](research.md)
 视觉参考：`design-vault` 模板（Cellis 页面），本文第 3 节有拆解。
@@ -180,7 +180,9 @@ type Source = { fileId: string; page?: number; quote?: string };
 
 对照 PRD 第 9 节，细化到可验收的交付物：
 
-### M1 发布与追踪（3 周）— **确认方案后立即开工**
+### M1 发布与追踪（3 周）— **已实现（2026-11-01）**
+
+实现落点：`apps/web`（页面与 API）、`packages/deck`（构建器 + 追踪脚本）、`runtime/`（vault 主题、手机文章模式、滚动追踪、打印修正）。本地端到端已验证：登录 → 建方案 → 发布 → 手机打开 → 事件入库 → 首次打开与按钮点击提醒 → 密码门禁 → PDF。尚未做：Service Worker 离线缓存（放到 M4 一起做），微信服务号提醒（M4）。
 
 交付：
 1. 仓库改造成 workspaces；`apps/web` 骨架、Tailwind、`vault` 设计令牌、Drizzle schema 与首批迁移（Neon）。

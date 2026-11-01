@@ -82,7 +82,8 @@ function renderDocument(meta, slides) {
   const css = readFileSync(join(runtimeDir, "webdeck.css"), "utf8");
   const js = readFileSync(join(runtimeDir, "webdeck.js"), "utf8");
   const title = meta.title || "WebDeck";
-  const theme = meta.theme === "dark" ? "dark" : "light";
+  const theme = meta.theme === "dark" ? "dark" : meta.theme === "vault" ? "vault" : "light";
+  const fonts = theme === "vault" ? '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500&family=DM+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400&display=swap" rel="stylesheet">\n' : "";
   return `<!DOCTYPE html>
 <html lang="${esc(meta.lang || "zh-CN")}" data-theme="${theme}">
 <head>
@@ -90,7 +91,7 @@ function renderDocument(meta, slides) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="webdeck">
 <title>${esc(title)}</title>
-${meta.description ? `<meta name="description" content="${esc(meta.description)}">\n` : ""}<style>
+${meta.description ? `<meta name="description" content="${esc(meta.description)}">\n` : ""}${fonts}<style>
 ${css}
 </style>
 </head>
