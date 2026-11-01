@@ -1,0 +1,17 @@
+{
+  "name": "webdeck",
+  "version": "0.1.0",
+  "description": "HTML-native presentations: Markdown → single-file HTML deck, AI-ready, shareable, trackable.",
+  "type": "module",
+  "bin": { "webdeck": "cli/webdeck.mjs" },
+  "files": ["cli", "runtime"],
+  "scripts": {
+    "build:example": "node cli/webdeck.mjs build examples/intro.md -o examples/intro.html",
+    "dev": "node cli/webdeck.mjs build examples/intro.md -o examples/intro.html --watch"
+  },
+  "keywords": ["presentation", "slides", "html", "markdown", "ai", "ppt"],
+  "license": "MIT",
+  "dependencies": {
+    "marked": "^14.1.0"
+  }
+}

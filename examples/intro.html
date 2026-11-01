@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="webdeck">
+<title>WebDeck · PPT 的下一个形态是网页</title>
+<meta name="description" content="一个 AI 原生、单文件、可分享的 HTML 演示格式">
+<style>
+/* WebDeck runtime styles */
+:root {
+  --wd-w: 1280px;
+  --wd-h: 720px;
+  --wd-bg: #f6f5f1;
+  --wd-fg: #1c1b19;
+  --wd-muted: #6b6860;
+  --wd-accent: #d9480f;
+  --wd-surface: #ffffff;
+  --wd-stage: #e8e6df;
+  --wd-font: "Inter", "PingFang SC", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  --wd-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+[data-theme="dark"] {
+  --wd-bg: #15161a;
+  --wd-fg: #ecebe6;
+  --wd-muted: #9a988f;
+  --wd-accent: #ff8a4c;
+  --wd-surface: #1f2026;
+  --wd-stage: #0b0c0e;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  font-family: var(--wd-font);
+  background: var(--wd-stage);
+  color: var(--wd-fg);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- slide content ---------- */
+.slide {
+  width: var(--wd-w);
+  height: var(--wd-h);
+  background: var(--wd-bg);
+  padding: 80px 96px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  overflow: hidden;
+  position: relative;
+}
+.slide h1 { font-size: 72px; line-height: 1.08; margin: 0 0 24px; letter-spacing: -0.02em; }
+.slide h2 { font-size: 48px; line-height: 1.15; margin: 0 0 36px; letter-spacing: -0.01em; }
+.slide h3 { font-size: 30px; margin: 0 0 16px; color: var(--wd-accent); }
+.slide p, .slide li { font-size: 30px; line-height: 1.5; }
+.slide p { margin: 0 0 20px; }
+.slide ul, .slide ol { margin: 0; padding-left: 1.2em; }
+.slide li { margin-bottom: 14px; }
+.slide li::marker { color: var(--wd-accent); }
+.slide strong { color: var(--wd-accent); font-weight: 650; }
+.slide a { color: var(--wd-accent); }
+.slide code { font-family: var(--wd-mono); font-size: 0.85em; background: var(--wd-surface); padding: 2px 8px; border-radius: 6px; }
+.slide pre { background: var(--wd-surface); padding: 24px 28px; border-radius: 14px; overflow: auto; margin: 0 0 20px; }
+.slide pre code { background: none; padding: 0; font-size: 22px; line-height: 1.5; }
+.slide blockquote { margin: 0; padding-left: 28px; border-left: 6px solid var(--wd-accent); font-size: 36px; color: var(--wd-muted); }
+.slide blockquote p { font-size: inherit; }
+.slide table { border-collapse: collapse; font-size: 24px; width: 100%; }
+.slide th, .slide td { text-align: left; padding: 12px 16px; border-bottom: 1px solid color-mix(in srgb, var(--wd-fg) 15%, transparent); }
+.slide th { color: var(--wd-muted); font-weight: 600; }
+.slide img { max-width: 100%; max-height: 100%; border-radius: 12px; }
+
+/* layouts */
+.slide.cover { justify-content: center; }
+.slide.cover h1 { font-size: 96px; }
+.slide.cover p { color: var(--wd-muted); font-size: 34px; }
+.slide.cover::after {
+  content: ""; position: absolute; left: 96px; bottom: 80px; width: 120px; height: 8px;
+  background: var(--wd-accent); border-radius: 4px;
+}
+.slide.center { justify-content: center; align-items: center; text-align: center; }
+.slide.split { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-content: start; }
+.slide.split > h2 { grid-column: 1 / -1; margin-bottom: 0; }
+
+.slide .notes { display: none; }
+
+/* ---------- present mode ---------- */
+body.wd-present { overflow: hidden; }
+body.wd-present .wd-deck { position: fixed; inset: 0; }
+body.wd-present .slide {
+  position: absolute; left: 50%; top: 50%;
+  transform-origin: center center;
+  transform: translate(-50%, -50%) scale(var(--wd-scale, 1));
+  opacity: 0; visibility: hidden;
+  transition: opacity .25s ease;
+  box-shadow: 0 10px 60px rgba(0,0,0,.18);
+}
+body.wd-present .slide.wd-active { opacity: 1; visibility: visible; }
+
+/* steps */
+body.wd-present .slide .wd-step { opacity: 0; transform: translateY(8px); transition: opacity .3s, transform .3s; }
+body.wd-present .slide .wd-step.wd-shown { opacity: 1; transform: none; }
+
+/* ---------- read (article) mode ---------- */
+body.wd-read .wd-deck { padding: 24px 0 96px; display: flex; flex-direction: column; align-items: center; gap: 24px; }
+body.wd-read .wd-frame { width: min(1280px, calc(100vw - 32px)); aspect-ratio: 16 / 9; position: relative; overflow: hidden; border-radius: 14px; box-shadow: 0 4px 30px rgba(0,0,0,.12); }
+body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(var(--wd-scale, 1)); }
+
+/* ---------- chrome ---------- */
+.wd-progress { position: fixed; left: 0; top: 0; height: 4px; background: var(--wd-accent); width: 0; transition: width .25s ease; z-index: 10; }
+.wd-counter {
+  white-space: nowrap;
+  position: fixed; right: 18px; bottom: 14px; z-index: 10;
+  font: 500 13px/1 var(--wd-font); color: var(--wd-muted);
+  background: color-mix(in srgb, var(--wd-bg) 85%, transparent);
+  padding: 8px 12px; border-radius: 999px; user-select: none;
+}
+.wd-counter button { all: unset; cursor: pointer; margin-left: 10px; color: var(--wd-fg); }
+.wd-notes-panel {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 9; max-height: 30vh; overflow: auto;
+  background: rgba(10,10,12,.92); color: #f2f2f2; font: 18px/1.6 var(--wd-font);
+  padding: 18px 28px 48px; display: none;
+}
+body.wd-show-notes .wd-notes-panel { display: block; }
+body.wd-read .wd-progress { display: none; }
+
+/* ---------- print: one 16:9 slide per page ---------- */
+@page { size: 1280px 720px; margin: 0; }
+@media print {
+  body { background: none; }
+  .wd-progress, .wd-counter, .wd-notes-panel { display: none !important; }
+  .wd-deck { position: static !important; padding: 0 !important; display: block !important; }
+  .wd-frame { width: auto !important; aspect-ratio: auto !important; box-shadow: none !important; border-radius: 0 !important; overflow: visible !important; position: static !important; }
+  .slide {
+    position: static !important; transform: none !important; opacity: 1 !important; visibility: visible !important;
+    box-shadow: none !important; page-break-after: always; break-after: page;
+  }
+  .slide .wd-step { opacity: 1 !important; transform: none !important; }
+}
+
+</style>
+</head>
+<body>
+<main class="wd-deck">
+<section class="slide cover" data-index="1">
+<h1>PPT 的下一个形态<br>是网页</h1>
+<p>WebDeck · AI 原生的 HTML 演示格式</p>
+
+  <aside class="notes"><p>开场：问一下在场的人，上一次在投影仪上放 PPT 是什么时候？</p>
+</aside>
+</section>
+
+<section class="slide" data-index="2">
+<h2>演示文稿的使用方式已经变了</h2>
+<ul>
+<li class="wd-step">大部分 deck 是<strong>发链接</strong>给别人看的，不是在会议室放</li>
+<li class="wd-step">接收方在<strong>手机</strong>上打开</li>
+<li class="wd-step">初稿越来越多由 <strong>AI</strong> 生成</li>
+<li class="wd-step">发出去以后，你想知道<strong>对方有没有看</strong></li>
+</ul>
+
+</section>
+
+<section class="slide split" data-index="3">
+<h2>为什么是 HTML</h2>
+<div class="col">
+<h3>PPTX</h3>
+<ul>
+<li>压缩的 XML，AI 很难改</li>
+<li>需要 Office 才能打开</li>
+<li>手机上体验差</li>
+<li>只能放静态内容</li>
+</ul>
+</div>
+<div class="col">
+<h3>HTML</h3>
+<ul>
+<li>就是文本，AI 能按页改</li>
+<li>有浏览器就能打开</li>
+<li>自动适配手机屏幕</li>
+<li>能放图表和 Demo</li>
+</ul>
+</div>
+</section>
+
+<section class="slide" data-index="4">
+<h2>一份 deck 只是一个文件</h2>
+<pre><code class="language-bash">webdeck build deck.md -o deck.html
+</code></pre>
+<ul>
+<li>一个 <code>.html</code> 文件，CSS 和 JS 都内联在里面</li>
+<li>离线可用，可以当邮件附件发</li>
+<li><code>Ctrl + P</code> 打印出来就是一页一张的 PDF</li>
+</ul>
+
+</section>
+
+<section class="slide" data-index="5">
+<h2>路线图</h2>
+<table>
+<thead>
+<tr>
+<th>版本</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody><tr>
+<td>v0.1</td>
+<td>格式 + 运行时 + Markdown 构建 ✅</td>
+</tr>
+<tr>
+<td>v0.2</td>
+<td><code>generate</code> / <code>edit</code>：用 AI 生成和修改</td>
+</tr>
+<tr>
+<td>v0.3</td>
+<td><code>publish</code>：分享链接 + 每页浏览统计</td>
+</tr>
+<tr>
+<td>v0.4</td>
+<td>PPTX ⇄ WebDeck 互转</td>
+</tr>
+<tr>
+<td>v0.5</td>
+<td>交互组件：图表、投票、可运行代码</td>
+</tr>
+</tbody></table>
+
+</section>
+
+<section class="slide center" data-index="6">
+<blockquote>
+<p>最好的 PPT，是一个链接。</p>
+</blockquote>
+<p>按 <strong>M</strong> 切换文章模式 · <strong>N</strong> 显示备注 · <strong>F</strong> 全屏</p>
+
+</section>
+</main>
+<script>
+/* WebDeck runtime — zero dependencies.
+ * Expects: <main class="wd-deck"><section class="slide">…</section>…</main>
+ * Emits:   window "webdeck:slidechange" CustomEvent { index, total, previous, dwellMs }
+ */
+(function () {
+  "use strict";
+
+  var deck = document.querySelector(".wd-deck");
+  if (!deck) return;
+  var slides = Array.prototype.slice.call(deck.querySelectorAll(":scope > section.slide"));
+  if (!slides.length) return;
+
+  var W = 1280, H = 720;
+  var index = 0, step = 0, enteredAt = Date.now();
+  var mode = null;
+
+  // ---- chrome ----
+  var progress = el("div", "wd-progress");
+  var counter = el("div", "wd-counter");
+  var notesPanel = el("div", "wd-notes-panel");
+  document.body.appendChild(progress);
+  document.body.appendChild(counter);
+  document.body.appendChild(notesPanel);
+
+  function el(tag, cls) { var e = document.createElement(tag); e.className = cls; return e; }
+  function steps(s) { return s.querySelectorAll(".wd-step"); }
+
+  // ---- modes ----
+  function setMode(m) {
+    if (m === mode) return;
+    mode = m;
+    document.body.classList.toggle("wd-present", m === "present");
+    document.body.classList.toggle("wd-read", m === "read");
+    slides.forEach(function (s) {
+      var parent = s.parentElement;
+      if (m === "read" && !parent.classList.contains("wd-frame")) {
+        var f = el("div", "wd-frame"); f.id = "slide-" + (slides.indexOf(s) + 1);
+        deck.insertBefore(f, s); f.appendChild(s);
+      } else if (m === "present" && parent.classList.contains("wd-frame")) {
+        deck.insertBefore(s, parent); parent.remove();
+      }
+    });
+    layout();
+    if (m === "read") {
+      var f = document.getElementById("slide-" + (index + 1));
+      if (f && index > 0) f.scrollIntoView();
+    } else {
+      go(index, step, true);
+    }
+    renderCounter();
+  }
+
+  function layout() {
+    if (mode === "present") {
+      var scale = Math.min(window.innerWidth / W, window.innerHeight / H);
+      document.documentElement.style.setProperty("--wd-scale", scale);
+    } else {
+      var f = deck.querySelector(".wd-frame");
+      var w = f ? f.clientWidth : window.innerWidth;
+      document.documentElement.style.setProperty("--wd-scale", w / W);
+    }
+  }
+
+  // ---- navigation ----
+  function go(i, s, silent) {
+    i = Math.max(0, Math.min(slides.length - 1, i));
+    var prev = index;
+    var changed = i !== index;
+    index = i;
+    var st = steps(slides[i]);
+    step = s === "end" ? st.length : Math.max(0, Math.min(st.length, s || 0));
+    slides.forEach(function (sl, k) { sl.classList.toggle("wd-active", k === i); });
+    Array.prototype.forEach.call(st, function (e, k) { e.classList.toggle("wd-shown", k < step); });
+    progress.style.width = ((i + 1) / slides.length * 100) + "%";
+    var hash = "#/" + (i + 1);
+    if (location.hash !== hash) history.replaceState(null, "", hash);
+    var notes = slides[i].querySelector(".notes");
+    notesPanel.innerHTML = notes ? notes.innerHTML : "<em>（本页无备注）</em>";
+    renderCounter();
+    if (changed && !silent) {
+      var now = Date.now();
+      window.dispatchEvent(new CustomEvent("webdeck:slidechange", {
+        detail: { index: i, total: slides.length, previous: prev, dwellMs: now - enteredAt }
+      }));
+      enteredAt = now;
+    }
+  }
+
+  function next() {
+    if (step < steps(slides[index]).length) go(index, step + 1);
+    else if (index < slides.length - 1) go(index + 1, 0);
+  }
+  function prev() {
+    if (step > 0) go(index, step - 1);
+    else if (index > 0) go(index - 1, "end");
+  }
+
+  function renderCounter() {
+    counter.innerHTML = "";
+    counter.appendChild(document.createTextNode(mode === "present" ? (index + 1) + " / " + slides.length : slides.length + " 页"));
+    var b = document.createElement("button");
+    b.textContent = mode === "present" ? "文章模式" : "放映模式";
+    b.title = "M";
+    b.onclick = function () { setMode(mode === "present" ? "read" : "present"); };
+    counter.appendChild(b);
+  }
+
+  // ---- input ----
+  document.addEventListener("keydown", function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    var k = e.key;
+    if (k === "m" || k === "M") { setMode(mode === "present" ? "read" : "present"); return; }
+    if (k === "n" || k === "N") { document.body.classList.toggle("wd-show-notes"); return; }
+    if (k === "f" || k === "F") {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+      return;
+    }
+    if (mode !== "present") return;
+    if (k === "ArrowRight" || k === "ArrowDown" || k === "PageDown" || k === " " || k === "Enter") { e.preventDefault(); next(); }
+    else if (k === "ArrowLeft" || k === "ArrowUp" || k === "PageUp" || k === "Backspace") { e.preventDefault(); prev(); }
+    else if (k === "Home") go(0);
+    else if (k === "End") go(slides.length - 1, "end");
+  });
+
+  deck.addEventListener("click", function (e) {
+    if (mode !== "present" || e.target.closest("a,button,input,textarea,select,video,audio")) return;
+    if (e.clientX > window.innerWidth / 3) next(); else prev();
+  });
+
+  var tx = null;
+  deck.addEventListener("touchstart", function (e) { tx = e.touches[0].clientX; }, { passive: true });
+  deck.addEventListener("touchend", function (e) {
+    if (mode !== "present" || tx === null) return;
+    var dx = e.changedTouches[0].clientX - tx; tx = null;
+    if (Math.abs(dx) > 40) (dx < 0 ? next : prev)();
+  });
+
+  window.addEventListener("resize", layout);
+  window.addEventListener("hashchange", function () {
+    var n = parseInt((location.hash.match(/^#\/(\d+)/) || [])[1], 10);
+    if (n && n - 1 !== index) go(n - 1);
+  });
+  window.addEventListener("beforeprint", function () { document.body.classList.remove("wd-show-notes"); });
+
+  // ---- boot ----
+  var start = parseInt((location.hash.match(/^#\/(\d+)/) || [])[1], 10);
+  if (start) index = Math.min(slides.length, start) - 1;
+  var narrow = window.matchMedia("(max-width: 760px), (orientation: portrait) and (max-width: 1024px)").matches;
+  var params = new URLSearchParams(location.search);
+  setMode(params.get("mode") || (narrow ? "read" : "present"));
+
+  window.webdeck = {
+    next: next, prev: prev, go: function (i) { go(i - 1); }, setMode: setMode,
+    get index() { return index + 1; }, get total() { return slides.length; }
+  };
+})();
+
+</script>
+</body>
+</html>
