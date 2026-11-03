@@ -1,0 +1,17 @@
+{
+  "name": "@webdeck/deck",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./runtime": "./src/runtime.generated.ts"
+  },
+  "scripts": {
+    "gen": "node scripts/gen-runtime.mjs"
+  },
+  "dependencies": {
+    "marked": "^14.1.0",
+    "zod": "^4.0.0"
+  }
+}

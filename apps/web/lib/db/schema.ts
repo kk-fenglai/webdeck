@@ -1,0 +1,313 @@
+import {
+  pgTable, text, timestamp, integer, boolean, jsonb, primaryKey, uniqueIndex, index, bigserial,
+} from "drizzle-orm/pg-core";
+import type { AdapterAccountType } from "next-auth/adapters";
+import { relations, sql } from "drizzle-orm";
+
+// ---------- Auth.js tables ----------
+export const users = pgTable("users", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  name: text("name"),
+  email: text("email").unique(),
+  emailVerified: timestamp("email_verified", { mode: "date" }),
+  image: text("image"),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+});
+
+export const accounts = pgTable("accounts", {
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  type: text("type").$type<AdapterAccountType>().notNull(),
+  provider: text("provider").notNull(),
+  providerAccountId: text("provider_account_id").notNull(),
+  refresh_token: text("refresh_token"),
+  access_token: text("access_token"),
+  expires_at: integer("expires_at"),
+  token_type: text("token_type"),
+  scope: text("scope"),
+  id_token: text("id_token"),
+  session_state: text("session_state"),
+}, (t) => [primaryKey({ columns: [t.provider, t.providerAccountId] })]);
+
+export const sessions = pgTable("sessions", {
+  sessionToken: text("session_token").primaryKey(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  expires: timestamp("expires", { mode: "date" }).notNull(),
+});
+
+export const verificationTokens = pgTable("verification_tokens", {
+  identifier: text("identifier").notNull(),
+  token: text("token").notNull(),
+  expires: timestamp("expires", { mode: "date" }).notNull(),
+}, (t) => [primaryKey({ columns: [t.identifier, t.token] })]);
+
+// ---------- Tenancy ----------
+export type Brand = { companyName?: string; primary?: string; secondary?: string; logoUrl?: string; website?: string; whatsapp?: string };
+export type OrgSettings = { repeatNotifyMinutes?: number; defaultLang?: string; defaultTheme?: "vault" | "light" | "dark" };
+
+export const orgs = pgTable("orgs", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  name: text("name").notNull(),
+  slug: text("slug").notNull().unique(),
+  brand: jsonb("brand").$type<Brand>().notNull().default({}),
+  settings: jsonb("settings").$type<OrgSettings>().notNull().default({}),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+});
+
+export const members = pgTable("members", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  role: text("role").$type<"admin" | "rep">().notNull().default("rep"),
+  title: text("title"),
+  whatsapp: text("whatsapp"),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("members_org_user").on(t.orgId, t.userId)]);
+
+export const invites = pgTable("invites", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  email: text("email").notNull(),
+  role: text("role").$type<"admin" | "rep">().notNull().default("rep"),
+  token: text("token").notNull().unique(),
+  acceptedAt: timestamp("accepted_at", { mode: "date" }),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+});
+
+export type ChannelConfig = { webhook?: string; email?: string };
+export const notifyChannels = pgTable("notify_channels", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  userId: text("user_id").references(() => users.id, { onDelete: "cascade" }), // null = whole org
+  type: text("type").$type<"email" | "wecom" | "dingtalk">().notNull(),
+  config: jsonb("config").$type<ChannelConfig>().notNull().default({}),
+  enabled: boolean("enabled").notNull().default(true),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+});
+
+// ---------- Decks ----------
+export const decks = pgTable("decks", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  ownerId: text("owner_id").notNull().references(() => users.id),
+  title: text("title").notNull(),
+  customerName: text("customer_name"),
+  customerCountry: text("customer_country"),
+  lang: text("lang").notNull().default("en"),
+  theme: text("theme").notNull().default("vault"),
+  markdown: text("markdown").notNull().default(""),
+  currentVersionId: text("current_version_id"),
+  status: text("status").$type<"draft" | "published" | "revoked">().notNull().default("draft"),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("decks_org").on(t.orgId), index("decks_owner").on(t.ownerId)]);
+
+export const deckVersions = pgTable("deck_versions", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  deckId: text("deck_id").notNull().references(() => decks.id, { onDelete: "cascade" }),
+  version: integer("version").notNull(),
+  markdown: text("markdown").notNull(),
+  html: text("html").notNull(),
+  slides: integer("slides").notNull().default(0),
+  slideTitles: jsonb("slide_titles").$type<string[]>().notNull().default([]),
+  note: text("note"),
+  createdBy: text("created_by").references(() => users.id),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("deck_versions_deck_version").on(t.deckId, t.version)]);
+
+export const publications = pgTable("publications", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  deckId: text("deck_id").notNull().unique().references(() => decks.id, { onDelete: "cascade" }),
+  orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  slug: text("slug").notNull().unique(),
+  versionId: text("version_id").notNull().references(() => deckVersions.id),
+  version: integer("version").notNull(),
+  passwordHash: text("password_hash"),
+  expiresAt: timestamp("expires_at", { mode: "date" }),
+  requireEmail: boolean("require_email").notNull().default(false),
+  revokedAt: timestamp("revoked_at", { mode: "date" }),
+  publishedAt: timestamp("published_at", { mode: "date" }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+});
+
+// ---------- Tracking ----------
+export const visitors = pgTable("visitors", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  publicationId: text("publication_id").notNull().references(() => publications.id, { onDelete: "cascade" }),
+  vid: text("vid").notNull(), // client-generated device id
+  email: text("email"),
+  country: text("country"),
+  city: text("city"),
+  device: text("device"),
+  ua: text("ua"),
+  lang: text("lang"),
+  visits: integer("visits").notNull().default(0),
+  firstSeenAt: timestamp("first_seen_at", { mode: "date" }).notNull().defaultNow(),
+  lastSeenAt: timestamp("last_seen_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("visitors_pub_vid").on(t.publicationId, t.vid)]);
+
+export const visits = pgTable("visits", {
+  id: text("id").primaryKey(), // client sid
+  visitorId: text("visitor_id").notNull().references(() => visitors.id, { onDelete: "cascade" }),
+  publicationId: text("publication_id").notNull().references(() => publications.id, { onDelete: "cascade" }),
+  version: integer("version"),
+  source: text("source"),
+  lang: text("lang"),
+  deckLang: text("deck_lang"),
+  mode: text("mode"),
+  country: text("country"),
+  city: text("city"),
+  device: text("device"),
+  maxScroll: integer("max_scroll").notNull().default(0),
+  totalDwellMs: integer("total_dwell_ms").notNull().default(0),
+  startedAt: timestamp("started_at", { mode: "date" }).notNull().defaultNow(),
+  lastSeenAt: timestamp("last_seen_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("visits_pub_started").on(t.publicationId, t.startedAt)]);
+
+export const events = pgTable("events", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  visitId: text("visit_id").notNull().references(() => visits.id, { onDelete: "cascade" }),
+  publicationId: text("publication_id").notNull(),
+  type: text("type").notNull(), // open | enter | leave | click | close
+  slide: integer("slide"),
+  dwellMs: integer("dwell_ms"),
+  payload: jsonb("payload").$type<Record<string, unknown>>(),
+  ts: timestamp("ts", { mode: "date" }).notNull(),
+}, (t) => [index("events_pub_ts").on(t.publicationId, t.ts), index("events_visit").on(t.visitId)]);
+
+export const notifications = pgTable("notifications", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  orgId: text("org_id").notNull(),
+  publicationId: text("publication_id").notNull(),
+  visitorId: text("visitor_id"),
+  visitId: text("visit_id"),
+  kind: text("kind").notNull(), // first_open | repeat_open | click
+  channel: text("channel").notNull(),
+  target: text("target"),
+  status: text("status").$type<"sent" | "failed" | "skipped">().notNull(),
+  error: text("error"),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("notifications_pub_created").on(t.publicationId, t.createdAt)]);
+
+// ---------- relations (for db.query) ----------
+export const orgsRelations = relations(orgs, ({ many }) => ({ members: many(members), decks: many(decks) }));
+export const membersRelations = relations(members, ({ one }) => ({ org: one(orgs, { fields: [members.orgId], references: [orgs.id] }), user: one(users, { fields: [members.userId], references: [users.id] }) }));
+export const decksRelations = relations(decks, ({ one, many }) => ({
+  org: one(orgs, { fields: [decks.orgId], references: [orgs.id] }),
+  owner: one(users, { fields: [decks.ownerId], references: [users.id] }),
+  publication: one(publications, { fields: [decks.id], references: [publications.deckId] }),
+  versions: many(deckVersions),
+}));
+export const deckVersionsRelations = relations(deckVersions, ({ one }) => ({ deck: one(decks, { fields: [deckVersions.deckId], references: [decks.id] }) }));
+export const publicationsRelations = relations(publications, ({ one, many }) => ({ deck: one(decks, { fields: [publications.deckId], references: [decks.id] }), visits: many(visits) }));
+export const visitsRelations = relations(visits, ({ one, many }) => ({ visitor: one(visitors, { fields: [visits.visitorId], references: [visitors.id] }), publication: one(publications, { fields: [visits.publicationId], references: [publications.id] }), events: many(events) }));
+export const eventsRelations = relations(events, ({ one }) => ({ visit: one(visits, { fields: [events.visitId], references: [visits.id] }) }));
+
+export const nowSql = sql`now()`;
+
+// ---------- Knowledge base (M3) ----------
+export type FileKind = "pdf" | "xlsx" | "csv" | "pptx" | "docx" | "url" | "image" | "text";
+export type PageText = { page: number; text: string; label?: string };
+
+export const knowledgeFiles = pgTable("knowledge_files", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  kind: text("kind").$type<FileKind>().notNull(),
+  mime: text("mime"),
+  size: integer("size").notNull().default(0),
+  storageKey: text("storage_key"),          // key in object storage (or blobs table)
+  sourceUrl: text("source_url"),            // for kind = url
+  pages: jsonb("pages").$type<PageText[]>().notNull().default([]),
+  pageCount: integer("page_count").notNull().default(0),
+  status: text("status").$type<"uploaded" | "extracting" | "ready" | "failed">().notNull().default("uploaded"),
+  error: text("error"),
+  cardsExtracted: integer("cards_extracted").notNull().default(0),
+  uploadedBy: text("uploaded_by").references(() => users.id),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("knowledge_files_org").on(t.orgId)]);
+
+/** Raw bytes for environments without S3-compatible storage (local dev). */
+export const blobs = pgTable("blobs", {
+  key: text("key").primaryKey(),
+  mime: text("mime"),
+  data: text("data").notNull(), // base64
+  size: integer("size").notNull(),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+});
+
+export type CardSource = { fileId: string; fileName?: string; page?: number; quote?: string };
+export type CardField<T = string> = { value: T; source?: CardSource };
+export type CardSpecs = Record<string, CardField>;
+
+export const productCards = pgTable("product_cards", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  fileId: text("file_id").references(() => knowledgeFiles.id, { onDelete: "set null" }),
+  model: text("model").notNull(),                 // SKU / model number
+  name: text("name").notNull(),
+  category: text("category"),
+  description: text("description"),
+  specs: jsonb("specs").$type<CardSpecs>().notNull().default({}),
+  priceRange: jsonb("price_range").$type<CardField>(),
+  moq: jsonb("moq").$type<CardField>(),
+  certs: jsonb("certs").$type<CardField<string[]>>(),
+  leadTime: jsonb("lead_time").$type<CardField>(),
+  packing: jsonb("packing").$type<CardField>(),
+  images: jsonb("images").$type<string[]>().notNull().default([]),
+  sources: jsonb("sources").$type<CardSource[]>().notNull().default([]),
+  approved: boolean("approved").notNull().default(false),
+  approvedBy: text("approved_by"),
+  approvedAt: timestamp("approved_at", { mode: "date" }),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("product_cards_org").on(t.orgId), index("product_cards_file").on(t.fileId)]);
+
+export const glossary = pgTable("glossary", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  term: text("term").notNull(),
+  translations: jsonb("translations").$type<Record<string, string>>().notNull().default({}), // lang → fixed rendering; empty = keep as-is
+  note: text("note"),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("glossary_org_term").on(t.orgId, t.term)]);
+
+// ---------- Multi-language (M3) ----------
+export const deckTranslations = pgTable("deck_translations", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  deckId: text("deck_id").notNull().references(() => decks.id, { onDelete: "cascade" }),
+  lang: text("lang").notNull(),
+  markdown: text("markdown").notNull(),
+  sourceVersionId: text("source_version_id"), // deck version the translation was made from
+  stale: boolean("stale").notNull().default(false),
+  provider: text("provider"),
+  updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("deck_translations_deck_lang").on(t.deckId, t.lang)]);
+
+/** Published HTML per language, snapshotted at publish time. */
+export const publicationLangs = pgTable("publication_langs", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  publicationId: text("publication_id").notNull().references(() => publications.id, { onDelete: "cascade" }),
+  lang: text("lang").notNull(),
+  html: text("html").notNull(),
+  version: integer("version").notNull(),
+  updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("publication_langs_pub_lang").on(t.publicationId, t.lang)]);
+
+/** AI generation runs (brief, selected cards, result) for auditability. */
+export type GenerationBrief = { brief: string; cardIds: string[]; incoterm?: string; currency?: string; customerName?: string; customerCountry?: string; lang: string };
+export const generations = pgTable("generations", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  orgId: text("org_id").notNull(),
+  deckId: text("deck_id"),
+  userId: text("user_id"),
+  kind: text("kind").$type<"generate" | "revise" | "translate" | "extract">().notNull(),
+  input: jsonb("input").$type<Record<string, unknown>>().notNull().default({}),
+  model: text("model"),
+  inputTokens: integer("input_tokens"),
+  outputTokens: integer("output_tokens"),
+  durationMs: integer("duration_ms"),
+  status: text("status").$type<"ok" | "failed">().notNull(),
+  error: text("error"),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("generations_org_created").on(t.orgId, t.createdAt)]);

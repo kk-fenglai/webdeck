@@ -81,19 +81,40 @@ URL 会同步当前页（`#/3`），可以直接分享"第 3 页"的链接。
 ## 项目结构
 
 ```
-runtime/   webdeck.css + webdeck.js — 放映运行时（零依赖）
-cli/       webdeck.mjs — Markdown → 单文件 HTML
-examples/  示例 deck
-docs/      PRD 与路线图
+runtime/        webdeck.css + webdeck.js — 放映 / 文章双模式运行时（零依赖，vault 主题）
+cli/            webdeck.mjs — Markdown → 单文件 HTML
+packages/deck/  @webdeck/deck — 浏览器可用的 Markdown 构建器 + 买家端追踪脚本（运行时打包为字符串）
+apps/web/       WebDeck 后台 + 阅读端 + API（Next.js 16 · Neon Postgres · Drizzle · Auth.js）
+examples/       示例 deck 与阅读页视觉样稿（proposal-demo.html）
+docs/           PRD、市场研究、商业模式、v1 构建方案
 ```
+
+## 后台（apps/web）
+
+面向外贸公司的方案工作台：新建方案 → 发布短链 + 二维码 → 客户在手机上打开 → 每页停留 / 国家 / 设备进看板 → 邮件 / 企微 / 钉钉提醒。
+
+```bash
+# 1. 数据库：Neon 建一个项目，复制 pooled 连接串；本地也可以用任意 Postgres
+cp apps/web/.env.example apps/web/.env.local   # 填 DATABASE_URL、AUTH_SECRET，RESEND_API_KEY 可先留空
+npm install
+npm run db:migrate                             # 建表（drizzle-kit migrate）
+npm run dev                                    # http://localhost:3000
+```
+
+- 登录是邮箱魔法链接。没配 Resend 时链接直接打印在终端。
+- 第一个登录的人创建公司空间并成为管理员，在「设置」里邀请业务员、填企微 / 钉钉机器人 Webhook。
+- 部署到 Vercel：Root Directory 选 `apps/web`，环境变量同 `.env.example`；`npm run build` 会先跑迁移再构建。
+- PDF 导出在 Vercel 上使用 `@sparticuz/chromium`，本地用 `CHROMIUM_PATH` 指向任意 Chromium。
+- AI 功能需要 `ANTHROPIC_API_KEY`（默认模型 `claude-opus-5-5`，可用 `CLAUDE_MODEL` 覆盖）；`DEEPSEEK_API_KEY` 可选，用于低成本批量翻译。Excel / CSV 不走模型，按表头直接解析。
+- 知识库文件上线前请配置 S3 兼容存储（`S3_*`），否则存在 Postgres 里（仅开发用）。
 
 ## 路线图
 
 详见 [docs/PRD.md](docs/PRD.md)（产品 PRD）、[docs/business-model.md](docs/business-model.md)、[docs/research.md](docs/research.md)。
 
 - [x] **v0.1 格式 + 运行时**：Markdown → 单文件 HTML，放映/文章双模式，逐步出现，备注，打印 PDF
-- [ ] **v0.2 发布与追踪**：`webdeck publish` 短链、打开提醒、每页停留、老板看板
-- [ ] **v0.3 方案 agent**：知识库导入（PDF / Excel / 旧 PPT）、多语言生成、来源标注
+- [x] **v0.2 发布与追踪**（M1）：后台 + 短链 + 二维码 + 密码 / 有效期 / 留邮箱门禁、每页停留追踪、首次打开 / 按钮点击提醒（邮件、企微、钉钉）、版本回退、PDF 导出、管理员看板
+- [x] **v0.3 方案 agent**（M3）：知识库导入（PDF / Excel / CSV / PPT / Word / 网页）→ 带页码来源的产品卡片 → 审核；一句话生成八段式方案，缺失事实标「待补充」；选中一页对 agent 说一句话改写；多语言翻译 + 术语表锁定 + 阅读端自动选语言 / RTL
 - [ ] **v0.4 方案内动作 + 导出**：询价按钮、WhatsApp、PDF / PPTX
 - [ ] **v0.5 团队与集成**：企微 / 钉钉 / 外贸 CRM、自定义域名、API
 
