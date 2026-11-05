@@ -12,6 +12,8 @@ import { AnalyticsPanel } from "./analytics-panel";
 import { VersionsPanel, SettingsPanel } from "./more-panels";
 import { TranslationsPanel } from "./translations-panel";
 import { aiAvailable } from "@/lib/ai/client";
+import { getI18n } from "@/lib/i18n/server";
+import { translateMsg } from "@/lib/i18n/core";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +21,7 @@ export default async function DeckPage({ params, searchParams }: { params: Promi
   const m = await requireMembership();
   const { id } = await params;
   const sp = await searchParams;
+  const { t, lang } = await getI18n();
   const [row] = await db.select({ deck: decks, pub: publications, owner: users.name }).from(decks).leftJoin(publications, eq(publications.deckId, decks.id)).innerJoin(users, eq(users.id, decks.ownerId))
     .where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
   if (!row) notFound();
@@ -33,29 +36,29 @@ export default async function DeckPage({ params, searchParams }: { params: Promi
   return (
     <>
       <PageHeader
-        eyebrow={<Link href="/decks" className="hover:text-black">← 方案</Link>}
+        eyebrow={<Link href="/decks" className="hover:text-ink">{t("← 方案")}</Link>}
         title={deck.title}
         actions={<>
           <StatusPill status={deck.status} />
-          {pub && !pub.revokedAt && <a className="btn-ghost" href={`/p/${pub.slug}`} target="_blank" rel="noopener">打开链接</a>}
-          <a className="btn-ghost" href={`/api/decks/${deck.id}/pdf`}>导出 PDF</a>
-          <Link className="btn-primary" href={`/decks/${deck.id}?tab=publish`}>{pub && !pub.revokedAt ? (publishedIsStale ? "发布新版本" : "发布设置") : "发布"}</Link>
+          {pub && !pub.revokedAt && <a className="btn-ghost" href={`/p/${pub.slug}`} target="_blank" rel="noopener">{t("打开链接")}</a>}
+          <a className="btn-ghost" href={`/api/decks/${deck.id}/pdf`}>{t("导出 PDF")}</a>
+          <Link className="btn-primary" href={`/decks/${deck.id}?tab=publish`}>{t(pub && !pub.revokedAt ? (publishedIsStale ? "发布新版本" : "发布设置") : "发布")}</Link>
         </>}
       >
-        {deck.customerName || "未填写客户"}{deck.customerCountry ? ` · ${deck.customerCountry}` : ""} · {deck.lang} · 业务员 {row.owner}
-        {publishedIsStale && <span className="ml-2 rounded-full bg-amber-50 px-2 py-0.5 font-mono text-[11px] uppercase text-amber-700">线上是第 {pub!.version} 版，当前已到第 {latest.version} 版</span>}
+        {deck.customerName || t("未填写客户")}{deck.customerCountry ? ` · ${deck.customerCountry}` : ""} · {deck.lang} · {t("业务员 {name}", { name: row.owner ?? "" })}
+        {publishedIsStale && <span className="ml-2 pill !border-flame !text-rust-deep">{t("线上是第 {a} 版，当前已到第 {b} 版", { a: pub!.version, b: latest.version })}</span>}
       </PageHeader>
-      {sp.error === "forbidden" && <p className="mb-4 rounded-md bg-red-50 px-4 py-2 text-[13px] text-red-700">只有方案的业务员或管理员可以修改这份方案。</p>}
-      {sp.generated === "1" && <p className="mb-4 rounded-md bg-emerald-50 px-4 py-2 text-[13px] text-emerald-700">已根据知识库生成初稿。黄色「待补充」是知识库里没有的事实，发出前请逐页检查；也可以选中一页对 agent 说一句话让它改。</p>}
+      {sp.error === "forbidden" && <p className="mb-4 note-warn">{t("只有方案的业务员或管理员可以修改这份方案。")}</p>}
+      {sp.generated === "1" && <p className="mb-4 note">{t("已根据知识库生成初稿。黄色「待补充」是知识库里没有的事实，发出前请逐页检查；也可以选中一页对 agent 说一句话让它改。")}</p>}
 
-      <Tabs base={`/decks/${deck.id}`} current={tab} tabs={[{ key: "edit", label: "编辑" }, { key: "publish", label: "发布与分享" }, { key: "analytics", label: "客户看了什么" }, { key: "languages", label: `多语言 (${1 + translations.length})` }, { key: "versions", label: `版本 (${versions.length})` }, { key: "settings", label: "信息" }]} />
+      <Tabs base={`/decks/${deck.id}`} current={tab} tabs={[{ key: "edit", label: t("编辑") }, { key: "publish", label: t("发布与分享") }, { key: "analytics", label: t("客户看了什么") }, { key: "languages", label: `${t("多语言")} (${1 + translations.length})` }, { key: "versions", label: `${t("版本")} (${versions.length})` }, { key: "settings", label: t("信息") }]} />
 
       {tab === "edit" && (
         <DeckEditor initial={deck.markdown} title={deck.title} lang={deck.lang} theme={deck.theme} brand={{ primary: m.org.brand.primary, secondary: m.org.brand.secondary }} save={saveMarkdown.bind(null, deck.id)} revise={aiAvailable() ? reviseSlideAction.bind(null, deck.id) : undefined} />
       )}
       {tab === "publish" && <PublishPanel deck={deck} pub={pub} latestVersion={latest?.version ?? 0} justPublished={sp.published === "1"} />}
       {tab === "analytics" && <AnalyticsPanel deck={deck} pub={pub} slideTitles={latest ? await slideTitles(latest.id) : []} />}
-      {tab === "languages" && <TranslationsPanel deck={deck} pub={pub} translations={translations} publishedLangs={publishedLangs} msg={{ done: sp.done, error: sp.error && sp.error !== "forbidden" ? sp.error : undefined }} />}
+      {tab === "languages" && <TranslationsPanel deck={deck} pub={pub} translations={translations} publishedLangs={publishedLangs} msg={{ done: sp.done, error: sp.error && sp.error !== "forbidden" ? translateMsg(lang, sp.error) : undefined }} />}
       {tab === "versions" && <VersionsPanel deck={deck} pub={pub} versions={versions} restored={sp.restored} />}
       {tab === "settings" && <SettingsPanel deck={deck} isAdmin={m.member.role === "admin"} />}
     </>

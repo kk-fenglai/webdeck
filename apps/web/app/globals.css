@@ -1,34 +1,79 @@
 @import "tailwindcss";
 
-@theme {
-  --color-ink: #000000;
-  --color-paper: #ffffff;
-  --color-stage: #f4f3f0;
-  --color-brand: #1f3a2e;
-  --color-brand-2: #c9a961;
-  --font-sans: var(--font-sans), "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-  --font-serif: var(--font-serif), "Noto Serif SC", "Songti SC", Georgia, serif;
-  --font-mono: var(--font-mono), "Noto Sans SC", ui-monospace, SFMono-Regular, Menlo, monospace;
-  --ease-vault: cubic-bezier(0.22, 1, 0.36, 1);
+/* Paper & ember theme. Latin fonts are self-hosted by next/font (layout.tsx). CJK uses system fonts:
+   Google Fonts is unreliable in mainland China, where most WebDeck users are. */
+@theme inline {
+  --font-sans: var(--font-schibsted), "Noto Sans SC", "PingFang SC", "Microsoft YaHei", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-gloock), "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "SimSun", ui-serif, Georgia, serif;
+  --font-mono: var(--font-plex-mono), "PingFang SC", "Microsoft YaHei", ui-monospace, monospace;
+  --font-display: var(--font-cal), "PingFang SC", "Microsoft YaHei", ui-sans-serif, sans-serif;
+  --color-paper: #f2eee6;
+  --color-chalk: #fbf9f4;
+  --color-sand: #e8e1d3;
+  --color-linen: #f5f2eb;
+  --color-card: #fffdf8;
+  --color-ink: #16140f;
+  --color-soot: #1f1c16;
+  --color-body: #3f3b33;
+  --color-stone: #5e594d;
+  --color-ash: #6a6456;
+  --color-dust: #b5ae9f;
+  --color-rust: #b8461a;
+  --color-rust-deep: #a8401a;
+  --color-ember: #e8692e;
+  --color-flame: #d8561e;
+  --color-line: #c9bfac;
 }
 
-html { background: var(--color-stage); color: var(--color-ink); -webkit-font-smoothing: antialiased; }
+html, body { overflow-x: clip; }
+html { background: #f2eee6; color: #16140f; -webkit-font-smoothing: antialiased; }
 body { font-family: var(--font-sans); }
+html[lang="zh-CN"] [class*="tracking-"] { letter-spacing: 0; }
+html[lang="zh-CN"] .font-serif { line-height: 1.15; }
+html[lang="zh-CN"] .sp { display: none; }
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
 
-/* vault-style primitives shared by the admin UI */
-.label { @apply font-mono uppercase text-[11px] tracking-[0.04em] text-black/50; }
-.h-serif { @apply font-serif font-normal tracking-[-0.02em] text-black/85; }
-.pill { @apply inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-mono text-[12px] uppercase tracking-[-0.01em]; }
-.btn, .btn-primary, .btn-ghost, .btn-danger { @apply inline-flex h-9 cursor-pointer items-center justify-center gap-2 rounded-full px-4 font-mono text-[13px] uppercase tracking-[-0.01em] transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
-.btn-primary { @apply bg-black text-white hover:bg-black/85; }
-.btn-ghost { @apply bg-black/[.06] text-black hover:bg-black/10; }
-.btn-danger { @apply bg-red-50 text-red-700 hover:bg-red-100; }
-.input { @apply w-full border-0 border-b border-black/20 bg-transparent px-0 py-2 text-[15px] outline-none placeholder:text-black/30 focus:border-black; }
-.card { @apply rounded-[10px] border border-black/[.08] bg-white p-6; }
-.glass { background: rgba(0,0,0,.3); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-radius: 6px; box-shadow: inset 0 .6px 2.5px -1.25px rgba(255,255,255,.18), inset 0 2.3px 9.6px -2.5px rgba(255,255,255,.16), 0 .6px 1.6px -1px rgba(0,0,0,.18); }
-.fx-brand { background: var(--color-brand); position: relative; overflow: hidden; }
-.fx-brand::before { content: ""; position: absolute; inset: -40%; filter: blur(70px); opacity: .65; pointer-events: none;
-  background: radial-gradient(40% 50% at 30% 40%, var(--color-brand-2), transparent 70%), radial-gradient(35% 45% at 72% 62%, #9aa0e8, transparent 70%), radial-gradient(30% 40% at 55% 22%, #dba4e0, transparent 70%); }
-.fx-brand > * { position: relative; }
-.bar { @apply h-2 rounded-full bg-black/[.08] overflow-hidden; }
-.bar > i { @apply block h-full rounded-full bg-black/70; }
+/* ---------- surfaces & effects ---------- */
+.hero-bg { background: radial-gradient(70% 60% at 92% 100%, #b9b3a8 0%, rgba(185,179,168,0) 70%), linear-gradient(180deg, #ecebe6 0%, #e4e1da 100%); }
+.grain { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.09 0 0 0 0 0.08 0 0 0 0 0.06 0 0 0 .08 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+.feature-card { background-color: #16140f; box-shadow: 0 1px 8px 2px rgba(64,64,64,.63); transition: transform .14s ease-out, box-shadow .14s ease-out; }
+.feature-card:hover { transform: translateY(-4px); box-shadow: 0 8px 20px 2px rgba(64,64,64,.55); }
+.price-card { background-color: #f5f2eb; box-shadow: 0 1px 8px 2px rgba(64,64,64,.63); }
+.feature-card .card-sheen { background-image: radial-gradient(120% 70% at 15% 0%, rgba(255,255,255,.07) 0%, rgba(255,255,255,0) 60%); }
+.price-card .card-sheen { background-image: linear-gradient(160deg, rgba(255,255,255,.75) 0%, rgba(255,255,255,0) 38%, rgba(255,255,255,.55) 68%, rgba(255,255,255,0) 100%); }
+.calc-panel { background: linear-gradient(180deg, #2a2119 0%, #1f1a14 100%); }
+.float-card { box-shadow: 0 1px 0 rgba(255,255,255,.1) inset, 0 14px 24px -14px rgba(22,20,15,.55); }
+
+.range { -webkit-appearance: none; appearance: none; width: 100%; height: 26px; background: transparent; cursor: pointer; }
+.range::-webkit-slider-runnable-track { height: 3px; border-radius: 3px; background: linear-gradient(90deg, #d8561e var(--p), #3a332a var(--p)); }
+.range::-moz-range-track { height: 3px; border-radius: 3px; background: linear-gradient(90deg, #d8561e var(--p), #3a332a var(--p)); }
+.range::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -11.5px; border-radius: 50%; background: #d8561e; box-shadow: 0 0 0 4px #16140f; }
+.range::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: #d8561e; box-shadow: 0 0 0 4px #16140f; }
+
+.lang { display: flex; align-items: center; gap: 2px; border: 1px solid #c9bfac; border-radius: 4px; padding: 2px; }
+.lang button { height: 30px; border-radius: 2px; padding: 0 10px; font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: .08em; color: #3f3b33; cursor: pointer; transition: background-color .2s, color .2s; }
+.lang button[aria-pressed="true"] { background: #16140f; color: #f2eee6; }
+
+@media (prefers-reduced-motion: reduce) { .feature-card { transition: none; } }
+
+/* ---------- app primitives (dashboard, editor, settings…) ---------- */
+@layer components {
+  .label { @apply font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-ash; }
+  .eyebrow { @apply font-mono text-xs font-medium uppercase tracking-[0.12em] text-rust-deep; }
+  .h-serif { @apply font-serif font-normal tracking-[-0.02em] text-ink; }
+  .pill { @apply inline-flex items-center gap-1.5 rounded-full border border-ink/40 px-2.5 py-0.5 font-mono text-[11px] font-medium uppercase tracking-[0.08em] text-body; }
+  .btn, .btn-primary, .btn-ghost, .btn-danger, .btn-accent { @apply inline-flex h-10 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-[4px] px-[18px] text-[15px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45; }
+  .btn-primary { @apply bg-ink text-paper hover:bg-soot; }
+  .btn-accent { @apply bg-flame text-ink; }
+  .btn-ghost { @apply border border-ink bg-transparent text-ink hover:bg-ink/[.05]; }
+  .btn-danger { @apply border border-rust bg-transparent text-rust-deep hover:bg-rust/[.06]; }
+  .input { @apply w-full border-0 border-b border-line bg-transparent px-0 py-2 text-[15px] text-ink outline-none placeholder:text-dust focus:border-ink; }
+  .card { @apply rounded-[20px] border border-line/70 bg-card p-6; }
+  .card-dark { background: linear-gradient(180deg, #2a2119 0%, #1f1a14 100%); @apply rounded-[20px] border border-paper/10 p-6 text-paper; }
+  .link { @apply border-b border-ink/40 pb-px text-ink transition-colors hover:border-ink; }
+  .note { @apply rounded-[4px] border-l-2 border-ink bg-sand px-4 py-2 text-[13px] text-ink; }
+  .note-warn { @apply rounded-[4px] border-l-2 border-flame bg-ember/[.12] px-4 py-2 text-[13px] text-rust-deep; }
+  .bar { @apply h-[3px] overflow-hidden rounded-full bg-sand; }
+  .bar > i { @apply block h-full rounded-full bg-flame; }
+}

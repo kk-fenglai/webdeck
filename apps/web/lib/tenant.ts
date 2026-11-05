@@ -39,7 +39,7 @@ export async function requireMembership(): Promise<Membership> {
 
 export async function requireAdmin(): Promise<Membership> {
   const m = await requireMembership();
-  if (m.member.role !== "admin") redirect("/?error=admin");
+  if (m.member.role !== "admin") redirect("/dashboard?error=admin");
   return m;
 }
 

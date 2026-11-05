@@ -1,15 +1,32 @@
 import NextAuth from "next-auth";
 import Resend from "next-auth/providers/resend";
+import Credentials from "next-auth/providers/credentials";
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
+import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { users, accounts, sessions, verificationTokens } from "@/lib/db/schema";
 import { sendEmail } from "@/lib/email";
+import { verifyUserPassword } from "@/lib/password";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: DrizzleAdapter(db, { usersTable: users, accountsTable: accounts, sessionsTable: sessions, verificationTokensTable: verificationTokens }),
-  session: { strategy: "database" },
+  // Credentials login only works with JWT sessions; magic links keep working through the adapter.
+  session: { strategy: "jwt" },
   pages: { signIn: "/login", verifyRequest: "/login?sent=1", error: "/login?error=1" },
   providers: [
+    Credentials({
+      id: "password",
+      name: "邮箱密码",
+      credentials: { email: {}, password: {} },
+      async authorize(creds) {
+        const email = String(creds?.email ?? "").trim().toLowerCase();
+        const password = String(creds?.password ?? "");
+        if (!email || !password) return null;
+        const [u] = await db.select().from(users).where(eq(users.email, email)).limit(1);
+        if (!u || !(await verifyUserPassword(password, u.passwordHash))) return null;
+        return { id: u.id, email: u.email, name: u.name };
+      },
+    }),
     Resend({
       from: process.env.EMAIL_FROM ?? "WebDeck <onboarding@resend.dev>",
       apiKey: process.env.RESEND_API_KEY ?? "missing",
@@ -30,8 +47,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
   callbacks: {
-    session({ session, user }) {
-      session.user.id = user.id;
+    jwt({ token, user }) {
+      if (user?.id) token.sub = user.id;
+      return token;
+    },
+    session({ session, token }) {
+      if (token.sub) session.user.id = token.sub;
       return session;
     },
   },
