@@ -11,6 +11,8 @@ export const users = pgTable("users", {
   email: text("email").unique(),
   emailVerified: timestamp("email_verified", { mode: "date" }),
   image: text("image"),
+  /** scrypt hash for email + password login; null when the account only uses magic links */
+  passwordHash: text("password_hash"),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 });
 

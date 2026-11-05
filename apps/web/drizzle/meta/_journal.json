@@ -15,6 +15,13 @@
       "when": 1793550076756,
       "tag": "0001_bright_black_widow",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1793822157528,
+      "tag": "0002_user_password",
+      "breakpoints": true
     }
   ]
 }

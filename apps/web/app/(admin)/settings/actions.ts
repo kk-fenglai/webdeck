@@ -8,6 +8,7 @@ import { requireAdmin, requireMembership } from "@/lib/tenant";
 import { token } from "@/lib/ids";
 import { sendEmail } from "@/lib/email";
 import { appUrl } from "@/lib/urls";
+import { hashUserPassword, verifyUserPassword, PASSWORD_MIN } from "@/lib/password";
 
 export async function updateBrand(formData: FormData) {
   const m = await requireAdmin();
@@ -115,4 +116,18 @@ export async function testChannel(formData: FormData) {
     if (!r.ok || j.errcode) result = j.errmsg ?? `HTTP ${r.status}`;
   } catch (e) { result = (e as Error).message; }
   redirect(`/settings?test=${encodeURIComponent(result)}`);
+}
+
+export async function setPassword(formData: FormData) {
+  const m = await requireMembership();
+  const current = String(formData.get("current") ?? "");
+  const password = String(formData.get("password") ?? "");
+  const confirm = String(formData.get("confirm") ?? "");
+  const [u] = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, m.user.id)).limit(1);
+  if (u?.passwordHash && !(await verifyUserPassword(current, u.passwordHash))) redirect("/settings?pw=wrong");
+  if (password.length < PASSWORD_MIN) redirect("/settings?pw=short");
+  if (password !== confirm) redirect("/settings?pw=mismatch");
+  await db.update(users).set({ passwordHash: await hashUserPassword(password) }).where(eq(users.id, m.user.id));
+  revalidatePath("/settings");
+  redirect("/settings?saved=password");
 }
