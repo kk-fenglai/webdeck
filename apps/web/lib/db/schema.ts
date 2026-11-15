@@ -44,7 +44,7 @@ export const verificationTokens = pgTable("verification_tokens", {
 
 // ---------- Tenancy ----------
 export type Brand = { companyName?: string; primary?: string; secondary?: string; logoUrl?: string; website?: string; whatsapp?: string };
-export type OrgSettings = { repeatNotifyMinutes?: number; defaultLang?: string; defaultTheme?: "vault" | "light" | "dark" };
+export type OrgSettings = { repeatNotifyMinutes?: number; defaultLang?: string; defaultTheme?: string };
 
 export const orgs = pgTable("orgs", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),

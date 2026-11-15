@@ -8,6 +8,7 @@ import { requireAdmin, requireMembership } from "@/lib/tenant";
 import { token } from "@/lib/ids";
 import { sendEmail } from "@/lib/email";
 import { appUrl } from "@/lib/urls";
+import { parseTheme } from "@webdeck/deck";
 import { hashUserPassword, verifyUserPassword, PASSWORD_MIN } from "@/lib/password";
 
 export async function updateBrand(formData: FormData) {
@@ -16,7 +17,7 @@ export async function updateBrand(formData: FormData) {
   await db.update(orgs).set({
     name: s("name") || m.org.name,
     brand: { ...m.org.brand, companyName: s("companyName"), primary: s("primary") || "#1f3a2e", secondary: s("secondary") || "#c9a961", website: s("website"), whatsapp: s("whatsapp") },
-    settings: { ...m.org.settings, repeatNotifyMinutes: Math.max(0, parseInt(s("repeatNotifyMinutes") || "60", 10) || 60), defaultLang: s("defaultLang") || "en", defaultTheme: (s("defaultTheme") || "vault") as "vault" },
+    settings: { ...m.org.settings, repeatNotifyMinutes: Math.max(0, parseInt(s("repeatNotifyMinutes") || "60", 10) || 60), defaultLang: s("defaultLang") || "en", defaultTheme: parseTheme(s("defaultTheme"), m.org.settings.defaultTheme, "vault") },
   }).where(eq(orgs.id, m.org.id));
   revalidatePath("/settings");
   redirect("/settings?saved=brand");

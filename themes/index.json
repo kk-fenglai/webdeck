@@ -1,0 +1,48 @@
+{
+  "schema_version": 1,
+  "canvas": { "width": 1280, "height": 720 },
+  "themes": [
+    {
+      "slug": "light",
+      "name": "Light",
+      "tagline": "Warm off-white paper, near-black ink, one burnt-orange accent.",
+      "mood": ["neutral", "plain"],
+      "tone": ["direct", "unadorned"],
+      "formality": "medium",
+      "density": "medium",
+      "scheme": "light",
+      "best_for": "Drafts and internal notes where the content matters more than the look.",
+      "avoid_for": "Customer-facing proposals that should feel designed.",
+      "fonts": null,
+      "brand": false
+    },
+    {
+      "slug": "dark",
+      "name": "Dark",
+      "tagline": "Charcoal canvas with warm light type and an orange accent.",
+      "mood": ["neutral", "focused"],
+      "tone": ["direct", "technical"],
+      "formality": "medium",
+      "density": "medium",
+      "scheme": "dark",
+      "best_for": "Live talks in dim rooms, technical walkthroughs.",
+      "avoid_for": "Decks that will be printed or read on paper.",
+      "fonts": null,
+      "brand": false
+    },
+    {
+      "slug": "vault",
+      "name": "Vault",
+      "tagline": "White paper, black ink at opacities, Newsreader serif headlines, company brand colour on the cover.",
+      "mood": ["calm", "editorial", "trustworthy"],
+      "tone": ["quiet", "considered"],
+      "formality": "medium-high",
+      "density": "medium",
+      "scheme": "light",
+      "best_for": "Company-branded proposals that should carry the customer's own colours.",
+      "avoid_for": "Decks that need a strong visual identity of their own.",
+      "fonts": "https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500&family=DM+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400&display=swap",
+      "brand": true
+    }
+  ]
+}

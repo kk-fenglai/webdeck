@@ -22,7 +22,7 @@ export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "cu
     `<meta name="robots" content="noindex">`,
   ].join("\n");
   return buildDeck(markdown, {
-    meta: { title: deck.title, lang: deck.lang, theme: deck.theme as "vault" | "light" | "dark", description },
+    meta: { title: deck.title, lang: deck.lang, theme: deck.theme, description },
     brand: { primary: org.brand.primary, secondary: org.brand.secondary },
     head: og + "\n",
   });

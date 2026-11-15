@@ -42,7 +42,7 @@ export function DeckEditor({
   const iframe = useRef<HTMLIFrameElement>(null);
 
   const built = useMemo(() => {
-    try { return buildDeck(md, { meta: { title, lang, theme: theme as "vault" }, brand }); }
+    try { return buildDeck(md, { meta: { title, lang, theme }, brand }); }
     catch (e) { return { html: `<pre>${(e as Error).message}</pre>`, slides: 0, meta: {}, slideTitles: [] }; }
   }, [md, title, lang, theme, brand]);
 

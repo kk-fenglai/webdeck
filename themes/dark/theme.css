@@ -1,0 +1,8 @@
+html[data-theme="dark"] {
+  --wd-bg: #15161a;
+  --wd-fg: #ecebe6;
+  --wd-muted: #9a988f;
+  --wd-accent: #ff8a4c;
+  --wd-surface: #1f2026;
+  --wd-stage: #0b0c0e;
+}

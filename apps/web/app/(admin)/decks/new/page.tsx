@@ -5,6 +5,7 @@ import { productCards } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
 import { createDeck, generateDeck } from "../actions";
 import { LANGS } from "@/lib/templates";
+import { themeIndex } from "@webdeck/deck";
 import { aiAvailable } from "@/lib/ai/client";
 import { Field, PageHeader } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
@@ -62,7 +63,7 @@ export default async function NewDeck({ searchParams }: { searchParams: Promise<
             <select name="lang" defaultValue={m.org.settings.defaultLang ?? "en"} className="input">{LANGS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select>
           </Field>
           <Field label={t("主题")}>
-            <select name="theme" defaultValue={m.org.settings.defaultTheme ?? "vault"} className="input"><option value="vault">{t("Vault（品牌色 + 衬线）")}</option><option value="light">Light</option><option value="dark">Dark</option></select>
+            <select name="theme" defaultValue={m.org.settings.defaultTheme ?? "vault"} className="input">{themeIndex.map((th) => <option key={th.slug} value={th.slug}>{th.name}</option>)}</select>
           </Field>
         </div>
         <button className="btn-ghost" type="submit">{t("创建并打开编辑器")}</button>

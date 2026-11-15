@@ -1,10 +1,11 @@
 // Markdown → WebDeck HTML. Browser-safe port of cli/webdeck.mjs (no fs access).
 import { marked } from "marked";
 import { RUNTIME_CSS, RUNTIME_JS } from "./runtime.generated";
+import { fontLinks, getTheme, splitThemeCss } from "./themes";
 
 export type DeckMeta = {
   title?: string;
-  theme?: "light" | "dark" | "vault";
+  theme?: string;
   lang?: string;
   description?: string;
   [k: string]: string | undefined;
@@ -13,7 +14,7 @@ export type DeckMeta = {
 export type BuildOptions = {
   /** override frontmatter values */
   meta?: Partial<DeckMeta>;
-  /** brand colours for the vault theme */
+  /** brand colours, applied only to themes whose index entry has brand: true */
   brand?: { primary?: string; secondary?: string };
   /** extra HTML appended inside <head> (og tags, etc.) */
   head?: string;
@@ -22,10 +23,6 @@ export type BuildOptions = {
 };
 
 export type BuildResult = { html: string; slides: number; meta: DeckMeta; slideTitles: string[] };
-
-export const FONT_LINK =
-  '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' +
-  '<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500&family=DM+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400&display=swap" rel="stylesheet">';
 
 export function parseFrontmatter(src: string): { meta: DeckMeta; body: string } {
   const m = src.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
@@ -94,22 +91,23 @@ export function buildDeck(src: string, opts: BuildOptions = {}): BuildResult {
 
 function renderDocument(meta: DeckMeta, slides: string[], opts: BuildOptions): string {
   const title = meta.title || "WebDeck";
-  const theme = meta.theme === "dark" ? "dark" : meta.theme === "vault" ? "vault" : "light";
+  const { meta: theme, css: themeCss } = getTheme(meta.theme);
+  const [cssBefore, cssAfter] = splitThemeCss(themeCss);
   const brandStyle =
-    theme === "vault" && (opts.brand?.primary || opts.brand?.secondary)
+    theme.brand && (opts.brand?.primary || opts.brand?.secondary)
       ? ` style="${opts.brand?.primary ? `--wd-brand:${esc(opts.brand.primary)};` : ""}${opts.brand?.secondary ? `--wd-brand-2:${esc(opts.brand.secondary)};` : ""}"`
       : "";
   const rtl = /^(ar|he|fa|ur)(-|$)/i.test(meta.lang || "");
   return `<!DOCTYPE html>
-<html lang="${esc(meta.lang || "zh-CN")}"${rtl ? ' dir="rtl"' : ""} data-theme="${theme}"${brandStyle}>
+<html lang="${esc(meta.lang || "zh-CN")}"${rtl ? ' dir="rtl"' : ""} data-theme="${theme.slug}"${brandStyle}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="webdeck">
 <title>${esc(title)}</title>
-${meta.description ? `<meta name="description" content="${esc(meta.description)}">\n` : ""}${theme === "vault" ? FONT_LINK + "\n" : ""}${opts.head ?? ""}<style>
-${RUNTIME_CSS}
-</style>
+${meta.description ? `<meta name="description" content="${esc(meta.description)}">\n` : ""}${theme.fonts ? fontLinks(theme.fonts) + "\n" : ""}${opts.head ?? ""}<style>
+${cssBefore}${RUNTIME_CSS}
+${cssAfter}</style>
 </head>
 <body>
 <main class="wd-deck">

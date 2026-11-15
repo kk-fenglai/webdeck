@@ -6,7 +6,7 @@
   "private": true,
   "workspaces": ["apps/*", "packages/*"],
   "bin": { "webdeck": "cli/webdeck.mjs" },
-  "files": ["cli", "runtime"],
+  "files": ["cli", "runtime", "themes"],
   "scripts": {
     "build:example": "node cli/webdeck.mjs build examples/intro.md -o examples/intro.html",
     "dev": "npm run dev -w web",

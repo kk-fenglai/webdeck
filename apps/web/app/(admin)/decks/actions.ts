@@ -7,6 +7,7 @@ import { decks, deckVersions } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
 import { createVersion, publishDeck, revokePublication } from "@/lib/publish";
 import { proposalTemplate } from "@/lib/templates";
+import { parseTheme } from "@webdeck/deck";
 
 async function ownDeck(id: string) {
   const m = await requireMembership();
@@ -24,7 +25,7 @@ export async function createDeck(formData: FormData) {
   const customerName = String(formData.get("customerName") ?? "").trim() || null;
   const customerCountry = String(formData.get("customerCountry") ?? "").trim() || null;
   const lang = String(formData.get("lang") ?? "en");
-  const theme = String(formData.get("theme") ?? "vault");
+  const theme = parseTheme(formData.get("theme"), m.org.settings.defaultTheme, "vault");
   const markdown = proposalTemplate(lang, {
     title, company: m.org.brand.companyName || m.org.name, customer: customerName ?? "", country: customerCountry ?? "",
     rep: m.user.name || m.user.email, whatsapp: m.member.whatsapp || m.org.brand.whatsapp,
@@ -49,7 +50,7 @@ export async function updateDeckMeta(formData: FormData) {
   const title = String(formData.get("title") ?? "").trim() || deck.title;
   const patch = {
     title, customerName: String(formData.get("customerName") ?? "").trim() || null, customerCountry: String(formData.get("customerCountry") ?? "").trim() || null,
-    lang: String(formData.get("lang") ?? deck.lang), theme: String(formData.get("theme") ?? deck.theme), updatedAt: new Date(),
+    lang: String(formData.get("lang") ?? deck.lang), theme: parseTheme(formData.get("theme"), deck.theme), updatedAt: new Date(),
   };
   await db.update(decks).set(patch).where(eq(decks.id, id));
   // metadata affects the rendered HTML → new version so the next publish picks it up

@@ -1,6 +1,7 @@
 import type { decks, publications } from "@/lib/db/schema";
 import { restoreVersion, updateDeckMeta, deleteDeck } from "../actions";
 import { LANGS } from "@/lib/templates";
+import { themeIndex } from "@webdeck/deck";
 import { Field } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
 import { ConfirmButton } from "@/components/client";
@@ -48,7 +49,7 @@ export async function SettingsPanel({ deck, isAdmin }: { deck: Deck; isAdmin: bo
         </div>
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label={t("主语言")}><select name="lang" defaultValue={deck.lang} className="input">{LANGS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select></Field>
-          <Field label={t("主题")}><select name="theme" defaultValue={deck.theme} className="input"><option value="vault">Vault</option><option value="light">Light</option><option value="dark">Dark</option></select></Field>
+          <Field label={t("主题")}><select name="theme" defaultValue={deck.theme} className="input">{themeIndex.map((th) => <option key={th.slug} value={th.slug}>{th.name}</option>)}</select></Field>
         </div>
         <button className="btn-primary" type="submit">{t("保存")}</button>
       </form>
