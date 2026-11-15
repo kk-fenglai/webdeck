@@ -1,0 +1,204 @@
+/* emerald-editorial — ported from beautiful-html-templates/emerald-editorial (MIT): emerald field, navy ink, oat paper, Bodoni Moda 900, double-rule playbill ornaments */
+html[data-theme="emerald-editorial"] {
+  --ee-emerald: #3cd896;
+  --ee-ink: #0f1a5c;
+  --ee-paper: #f1e9d6;
+  --ee-rule: rgba(15, 26, 92, .22);
+  --ee-ornament: 7px double;
+  --wd-bg: var(--ee-emerald);
+  --wd-fg: var(--ee-ink);
+  --wd-muted: rgba(15, 26, 92, .72);
+  --wd-accent: var(--ee-ink);
+  --wd-surface: var(--ee-paper);
+  --wd-stage: var(--ee-paper);
+  --wd-font: "Manrope", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --wd-display: "Bodoni Moda", "Noto Serif SC", "Songti SC", "STSong", Didot, Georgia, serif;
+  --wd-mono: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+}
+[data-theme="emerald-editorial"] .wd-deck { counter-reset: ee-folio; }
+
+/* page frame: double-rule masthead on top, folio at the foot */
+[data-theme="emerald-editorial"] .slide { counter-increment: ee-folio; padding: 82px 80px 66px; color: var(--ee-ink); }
+[data-theme="emerald-editorial"] .slide::before {
+  content: ""; position: absolute; inset-inline: 54px; top: 34px;
+  border-top: var(--ee-ornament) currentColor; pointer-events: none;
+}
+[data-theme="emerald-editorial"] .slide::after {
+  content: counter(ee-folio, decimal-leading-zero); position: absolute; inset-inline-start: 54px; bottom: 26px;
+  padding-inline-start: 46px; font: 800 15px/1 var(--wd-display); letter-spacing: .02em; color: currentColor;
+  background: linear-gradient(currentColor, currentColor) 0 calc(50% - 2.5px) / 34px 2px no-repeat,
+              linear-gradient(currentColor, currentColor) 0 calc(50% + 2.5px) / 34px 2px no-repeat;
+}
+
+/* type */
+[data-theme="emerald-editorial"] .slide h1,
+[data-theme="emerald-editorial"] .slide h2,
+[data-theme="emerald-editorial"] .slide blockquote { font-family: var(--wd-display); font-weight: 900; color: var(--ee-ink); font-variation-settings: "opsz" 14; }
+[data-theme="emerald-editorial"] .slide h1 { font-size: 80px; line-height: .94; letter-spacing: -.02em; margin: 0 0 28px; }
+[data-theme="emerald-editorial"] .slide h2 { font-size: 60px; line-height: .96; letter-spacing: -.02em; margin: 0 0 30px; max-width: 22ch; }
+[data-theme="emerald-editorial"] .slide h3 {
+  font-family: var(--wd-display); font-weight: 800; font-size: 29px; line-height: 1.05; letter-spacing: -.005em;
+  color: var(--ee-ink); margin: 0 0 16px; padding-top: 14px; border-top: 3px solid var(--ee-ink);
+}
+[data-theme="emerald-editorial"] .slide p,
+[data-theme="emerald-editorial"] .slide li { font-size: 21px; line-height: 1.5; font-weight: 500; color: var(--ee-ink); }
+[data-theme="emerald-editorial"] .slide p { margin: 0 0 16px; }
+[data-theme="emerald-editorial"] .slide strong {
+  color: var(--ee-emerald); background: var(--ee-ink); font-weight: 700; padding: .02em .32em .06em;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+[data-theme="emerald-editorial"] .slide a {
+  color: inherit; text-decoration: none; font-weight: 800; font-size: .72em; text-transform: uppercase; letter-spacing: .12em;
+  display: inline-block; padding: .55em 1.1em .5em; border: 3px solid currentColor; line-height: 1.2;
+}
+
+/* lists: dash markers for bullets, numbered agenda rows for ordered lists */
+[data-theme="emerald-editorial"] .slide ul { list-style: none; padding-inline-start: 0; }
+[data-theme="emerald-editorial"] .slide ul > li { position: relative; padding-inline-start: 34px; margin-bottom: 12px; }
+[data-theme="emerald-editorial"] .slide ul > li::before {
+  content: ""; position: absolute; inset-inline-start: 0; top: .74em; width: 18px; height: 3px; background: currentColor;
+}
+[data-theme="emerald-editorial"] .slide ol { list-style: none; padding-inline-start: 0; counter-reset: ee-step; border-bottom: 3px solid var(--ee-ink); }
+[data-theme="emerald-editorial"] .slide ol > li {
+  counter-increment: ee-step; position: relative;
+  margin: 0; padding-block: 12px 13px; padding-inline: 76px 0; border-top: 3px solid var(--ee-ink);
+}
+[data-theme="emerald-editorial"] .slide ol > li::before {
+  content: counter(ee-step, decimal-leading-zero); position: absolute; inset-inline-start: 0; top: 14px;
+  font: 900 36px/1 var(--wd-display); letter-spacing: -.02em; font-variation-settings: "opsz" 14;
+}
+
+/* tables: navy header band, quiet hairlines, a heavy rule to close */
+[data-theme="emerald-editorial"] .slide table { border-collapse: separate; border-spacing: 0; font-size: 18px; border-bottom: 3px solid var(--ee-ink); margin-bottom: 18px; font-variant-numeric: lining-nums tabular-nums; }
+[data-theme="emerald-editorial"] .slide th {
+  background: var(--ee-ink); color: var(--ee-emerald); font-size: 13px; font-weight: 800; text-transform: uppercase;
+  letter-spacing: .12em; padding: 11px 16px 10px; border: 0;
+  box-shadow: 1px 0 0 var(--ee-ink); /* covers sub-pixel seams between header cells when the frame is scaled */
+}
+[data-theme="emerald-editorial"] .slide th:last-child { box-shadow: none; }
+[data-theme="emerald-editorial"] .slide td { padding: 13px 16px; border-bottom: 2px solid var(--ee-rule); font-weight: 500; line-height: 1.35; }
+[data-theme="emerald-editorial"] .slide tr:last-child td { border-bottom: 0; }
+[data-theme="emerald-editorial"] .slide td:first-child { font-weight: 800; }
+
+[data-theme="emerald-editorial"] .slide blockquote {
+  border: 0; padding: 0; margin: 0 0 24px; font-family: var(--wd-display); font-weight: 800; font-size: 36px;
+  line-height: 1.12; letter-spacing: -.01em; color: var(--ee-ink);
+}
+[data-theme="emerald-editorial"] .slide blockquote p { margin: 0; font: inherit; color: inherit; letter-spacing: inherit; }
+[data-theme="emerald-editorial"] .slide code { font-family: var(--wd-mono); background: var(--ee-paper); color: var(--ee-ink); border-radius: 0; padding: 1px 6px; }
+[data-theme="emerald-editorial"] .slide pre { background: var(--ee-ink); color: var(--ee-paper); border-radius: 0; padding: 22px 26px; }
+[data-theme="emerald-editorial"] .slide pre code { background: none; color: inherit; font-size: 18px; }
+[data-theme="emerald-editorial"] .slide img { border-radius: 0; }
+
+/* cover: a playbill title page framed by double rules, subtitle bracketed by the double-rule ornament */
+[data-theme="emerald-editorial"] .slide.cover { justify-content: center; align-items: center; text-align: center; padding: 96px 96px 90px; }
+[data-theme="emerald-editorial"] .slide.cover::after {
+  content: ""; inset-inline: 54px; bottom: 34px; top: auto; width: auto; height: 0; padding: 0; border-radius: 0;
+  background: none; border-top: var(--ee-ornament) var(--ee-ink);
+}
+[data-theme="emerald-editorial"] .slide.cover h1 { font-size: 104px; line-height: .92; letter-spacing: -.015em; margin: 0 0 34px; max-width: 15ch; text-wrap: balance; }
+[data-theme="emerald-editorial"] .slide.cover > p {
+  font-size: 15px; line-height: 1.7; font-weight: 800; text-transform: uppercase; letter-spacing: .16em;
+  color: var(--ee-ink); max-width: 820px; margin: 0; text-wrap: balance;
+}
+[data-theme="emerald-editorial"] .slide.cover > p::before,
+[data-theme="emerald-editorial"] .slide.cover > p::after {
+  content: ""; display: inline-block; width: 44px; height: 2px; vertical-align: .32em;
+  border-block: 3px solid var(--ee-ink); box-sizing: content-box;
+}
+[data-theme="emerald-editorial"] .slide.cover > p::before { margin-inline-end: 18px; }
+[data-theme="emerald-editorial"] .slide.cover > p::after { margin-inline-start: 18px; }
+
+/* center: the navy statement / closing page, emerald on ink */
+[data-theme="emerald-editorial"] .slide.center { background: var(--ee-ink); color: var(--ee-emerald); padding: 96px 120px 90px; }
+[data-theme="emerald-editorial"] .slide.center h1,
+[data-theme="emerald-editorial"] .slide.center h2,
+[data-theme="emerald-editorial"] .slide.center h3,
+[data-theme="emerald-editorial"] .slide.center > p,
+[data-theme="emerald-editorial"] .slide.center li,
+[data-theme="emerald-editorial"] .slide.center blockquote { color: var(--ee-emerald); }
+[data-theme="emerald-editorial"] .slide.center h2 { font-size: 96px; line-height: .92; max-width: none; margin-bottom: 36px; }
+[data-theme="emerald-editorial"] .slide.center blockquote { font-weight: 900; font-size: 56px; line-height: 1.04; letter-spacing: -.015em; max-width: 24ch; margin-bottom: 36px; text-wrap: balance; }
+[data-theme="emerald-editorial"] .slide.center > p { font-size: 15px; font-weight: 800; text-transform: uppercase; letter-spacing: .16em; line-height: 1.8; }
+[data-theme="emerald-editorial"] .slide.center strong { background: var(--ee-emerald); color: var(--ee-ink); }
+[data-theme="emerald-editorial"] .slide.center a { font-size: 1em; margin: 10px 6px 0; }
+
+/* split: two magazine columns, each opened by a ruled serif title */
+[data-theme="emerald-editorial"] .slide.split { column-gap: 64px; row-gap: 0; }
+[data-theme="emerald-editorial"] .slide.split > h2 { margin-bottom: 30px; }
+
+/* proposal marks: open facts on an oat-paper slip with an editor's margin bar; sources stay quiet */
+[data-theme="emerald-editorial"] .slide .wd-todo {
+  background: var(--ee-paper); color: var(--ee-ink); font-weight: 700; padding: .04em .4em .08em;
+  margin-inline: .12em; border-inline-start: 4px solid var(--ee-ink); -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+[data-theme="emerald-editorial"] .slide .wd-src {
+  display: inline-block; margin-inline-start: 8px; padding: 2px 6px 1px; vertical-align: .2em;
+  font: 700 11px/1.3 var(--wd-font); letter-spacing: .04em;
+  color: currentColor; opacity: .62; border: 1px solid currentColor; cursor: help; white-space: nowrap;
+}
+
+/* chrome */
+[data-theme="emerald-editorial"] .wd-progress { background: var(--ee-ink); height: 4px; }
+[data-theme="emerald-editorial"] .wd-counter {
+  border-radius: 0; background: var(--ee-ink); color: var(--ee-paper);
+  font: 800 11px/1 var(--wd-font); letter-spacing: .14em; text-transform: uppercase; padding: 9px 12px;
+}
+[data-theme="emerald-editorial"] .wd-counter button { color: var(--ee-emerald); }
+[data-theme="emerald-editorial"] body.wd-read .wd-frame { border-radius: 0; box-shadow: none; }
+[data-theme="emerald-editorial"] body.wd-present .slide { box-shadow: none; }
+
+/* Chinese: no tracking, no case transforms, looser leading */
+[data-theme="emerald-editorial"]:lang(zh) .slide h1,
+[data-theme="emerald-editorial"]:lang(zh) .slide h2,
+[data-theme="emerald-editorial"]:lang(zh) .slide h3,
+[data-theme="emerald-editorial"]:lang(zh) .slide blockquote { letter-spacing: 0; line-height: 1.1; }
+[data-theme="emerald-editorial"]:lang(zh) .slide p,
+[data-theme="emerald-editorial"]:lang(zh) .slide li { line-height: 1.65; }
+[data-theme="emerald-editorial"]:lang(zh) .slide blockquote p { line-height: inherit; }
+[data-theme="emerald-editorial"]:lang(zh) .slide th,
+[data-theme="emerald-editorial"]:lang(zh) .slide a,
+[data-theme="emerald-editorial"]:lang(zh) .slide.cover > p,
+[data-theme="emerald-editorial"]:lang(zh) .slide.center > p,
+[data-theme="emerald-editorial"]:lang(zh) .wd-counter { letter-spacing: 0; text-transform: none; }
+[data-theme="emerald-editorial"]:lang(zh) .slide.cover > p,
+[data-theme="emerald-editorial"]:lang(zh) .slide.center > p { font-size: 18px; font-weight: 700; }
+[data-theme="emerald-editorial"]:lang(zh) .slide th { font-size: 15px; }
+
+/* @after-base: rules below load after runtime/webdeck.css so they win ties with its phone article-mode block */
+@media (max-width: 760px) {
+  [data-theme="emerald-editorial"] body.wd-read .wd-frame { border-radius: 0; box-shadow: none; }
+  [data-theme="emerald-editorial"] body.wd-read .wd-frame .slide { padding: 46px 22px 50px; }
+  [data-theme="emerald-editorial"] body.wd-read .slide::before { inset-inline: 22px; top: 20px; border-top-width: 6px; }
+  [data-theme="emerald-editorial"] body.wd-read .slide::after { inset-inline-start: 22px; bottom: 18px; font-size: 12px; padding-inline-start: 36px; background-size: 26px 2px, 26px 2px; }
+  [data-theme="emerald-editorial"] body.wd-read .slide h1 { font-size: 40px; line-height: .98; }
+  [data-theme="emerald-editorial"] body.wd-read .slide h2 { font-size: 32px; line-height: 1; margin-bottom: 20px; }
+  [data-theme="emerald-editorial"] body.wd-read .slide h3 { font-size: 21px; padding-top: 10px; margin-bottom: 10px; border-top-width: 2px; }
+  [data-theme="emerald-editorial"] body.wd-read .slide p,
+  [data-theme="emerald-editorial"] body.wd-read .slide li { font-size: 16px; }
+  [data-theme="emerald-editorial"] body.wd-read .slide ul > li { padding-inline-start: 24px; }
+  [data-theme="emerald-editorial"] body.wd-read .slide ul > li::before { width: 12px; height: 2px; }
+  [data-theme="emerald-editorial"] body.wd-read .slide ol > li { padding: 9px 0 10px; padding-inline-start: 44px; border-top-width: 2px; }
+  [data-theme="emerald-editorial"] body.wd-read .slide ol > li::before { font-size: 22px; top: 10px; }
+  [data-theme="emerald-editorial"] body.wd-read .slide ol { border-bottom-width: 2px; }
+  [data-theme="emerald-editorial"] body.wd-read .slide table { display: table; width: 100%; font-size: 14px; white-space: normal; overflow-wrap: anywhere; border-bottom-width: 2px; }
+  [data-theme="emerald-editorial"] body.wd-read .slide th { font-size: 10px; letter-spacing: .06em; padding: 8px 7px; }
+  [data-theme="emerald-editorial"] body.wd-read .slide td { font-size: 13px; padding: 8px 7px; border-bottom-width: 1px; }
+  [data-theme="emerald-editorial"] body.wd-read .slide blockquote p { font-size: inherit; line-height: inherit; }
+  [data-theme="emerald-editorial"] body.wd-read .slide blockquote { font-size: 24px; padding: 0; border: 0; }
+  [data-theme="emerald-editorial"] body.wd-read .slide.cover { min-height: 70vh; padding: 56px 22px 52px; justify-content: center; }
+  [data-theme="emerald-editorial"] body.wd-read .slide.cover::after { inset-inline: 22px; bottom: 20px; border-top-width: 6px; }
+  [data-theme="emerald-editorial"] body.wd-read .slide.cover h1 { font-size: 44px; margin-bottom: 24px; }
+  [data-theme="emerald-editorial"] body.wd-read .slide.cover > p { font-size: 12px; letter-spacing: .12em; }
+  [data-theme="emerald-editorial"] body.wd-read .slide.cover > p::before,
+  [data-theme="emerald-editorial"] body.wd-read .slide.cover > p::after { width: 22px; border-block-width: 2px; }
+  [data-theme="emerald-editorial"] body.wd-read .slide.center { padding: 56px 22px 52px; text-align: center; align-items: center; }
+  [data-theme="emerald-editorial"] body.wd-read .slide.center h2 { font-size: 44px; margin-bottom: 20px; }
+  [data-theme="emerald-editorial"] body.wd-read .slide.center blockquote { font-size: 28px; margin-bottom: 20px; }
+  [data-theme="emerald-editorial"] body.wd-read .slide.center > p { font-size: 12px; letter-spacing: .12em; }
+  [data-theme="emerald-editorial"] body.wd-read .slide.center a { font-size: 11px; margin: 8px 4px 0; }
+  [data-theme="emerald-editorial"] body.wd-read .slide .wd-src { font-size: 9px; }
+  [data-theme="emerald-editorial"]:lang(zh) body.wd-read .slide.cover > p,
+  [data-theme="emerald-editorial"]:lang(zh) body.wd-read .slide.center > p { font-size: 14px; letter-spacing: 0; }
+  [data-theme="emerald-editorial"]:lang(zh) body.wd-read .slide th { font-size: 12px; }
+}

@@ -1,0 +1,199 @@
+/* monochrome theme. Ported from beautiful-html-templates "Monochrome (Ivory Ledger)", MIT. Ivory paper, one ink, hairline ledger rules. */
+html[data-theme="monochrome"] {
+  --mono-paper: #fafadf;
+  --mono-ink: #1a1a16;
+  --mono-graphite: #5e5e54;
+  --mono-graphite-light: #8a8a80;
+  --mono-ruling: rgba(26, 26, 22, .16);
+  --wd-bg: var(--mono-paper);
+  --wd-fg: var(--mono-ink);
+  --wd-muted: var(--mono-graphite);
+  --wd-accent: var(--mono-ink);
+  --wd-surface: #f2f2d2;
+  --wd-stage: #e3e2cc;
+  --wd-font: "Jost", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  --wd-serif: "Lora", "Noto Serif SC", "Noto Serif CJK SC", "Songti SC", Georgia, serif;
+  --wd-mono: "JetBrains Mono", "Noto Sans SC", "Noto Sans CJK SC", ui-monospace, Menlo, monospace;
+}
+
+/* page: ivory sheet framed by a folio band at the head and a closing rule at the foot */
+[data-theme="monochrome"] .slide { padding: 96px 104px 80px; font-weight: 400; }
+[data-theme="monochrome"] .slide::before {
+  content: "No. " attr(data-index);
+  position: absolute; inset-inline: 104px; top: 40px;
+  padding-bottom: 10px; border-bottom: 1px solid var(--mono-ink);
+  font: 400 11px/1 var(--wd-mono); letter-spacing: .16em; text-transform: uppercase; color: var(--mono-graphite-light);
+}
+[data-theme="monochrome"] .slide::after {
+  content: ""; position: absolute; inset-inline: 104px; bottom: 44px; height: 1px; background: var(--mono-ink);
+}
+
+/* headlines: Lora roman, mixed case, ink only */
+[data-theme="monochrome"] .slide h1, [data-theme="monochrome"] .slide h2, [data-theme="monochrome"] .slide blockquote { text-wrap: balance; }
+[data-theme="monochrome"] .slide h1, [data-theme="monochrome"] .slide h2 {
+  font-family: var(--wd-serif); font-weight: 400; color: var(--mono-ink); letter-spacing: -.012em;
+}
+[data-theme="monochrome"] .slide h1 { font-size: 64px; line-height: 1.06; margin-bottom: 28px; }
+[data-theme="monochrome"] .slide h2 { font-size: 40px; line-height: 1.16; margin-bottom: 30px; }
+[data-theme="monochrome"] .slide h2::after { content: ""; display: block; width: 36px; height: 1px; margin-top: 20px; background: var(--mono-ink); }
+[data-theme="monochrome"] .slide h3 {
+  font: 400 12px/1.4 var(--wd-mono); letter-spacing: .16em; text-transform: uppercase;
+  color: var(--mono-graphite); margin: 0 0 14px;
+}
+
+/* body: Jost, reading size for a deck the customer reads alone */
+[data-theme="monochrome"] .slide p, [data-theme="monochrome"] .slide li { font-size: 21px; line-height: 1.55; color: var(--mono-ink); }
+[data-theme="monochrome"] .slide p { margin-bottom: 18px; }
+[data-theme="monochrome"] .slide strong { color: var(--mono-ink); font-family: var(--wd-serif); font-style: italic; font-weight: 500; }
+[data-theme="monochrome"] .slide a { color: var(--mono-ink); text-decoration: none; border-bottom: 1px solid var(--mono-ink); }
+
+/* lists: ruled ledger lines, em-dash in graphite mono for bullets, two-digit mono numerals for steps */
+[data-theme="monochrome"] .slide ul, [data-theme="monochrome"] .slide ol { list-style: none; padding: 0; margin: 0 0 18px; border-top: 1px solid var(--mono-ink); }
+[data-theme="monochrome"] .slide ol { counter-reset: mono-step; }
+[data-theme="monochrome"] .slide li {
+  position: relative; margin: 0; padding: 11px 0 11px 2.1em;
+  border-bottom: 1px solid var(--mono-ruling);
+}
+[data-theme="monochrome"] .slide ul > li::before {
+  content: "\2014"; position: absolute; inset-inline-start: 0; top: 11px;
+  font-family: var(--wd-mono); color: var(--mono-graphite-light);
+}
+[data-theme="monochrome"] .slide ol > li { counter-increment: mono-step; padding-inline-start: 3em; }
+[data-theme="monochrome"] .slide ol > li::before {
+  content: counter(mono-step, decimal-leading-zero); position: absolute; inset-inline-start: 0; top: 15px;
+  font: 400 14px/1.4 var(--wd-mono); letter-spacing: .08em; color: var(--mono-graphite);
+}
+
+/* tables: the ledger. ink rule over the header, faint ruling between entries, double rule to close */
+[data-theme="monochrome"] .slide table { font-size: 18px; border-top: 1px solid var(--mono-ink); margin-bottom: 20px; font-variant-numeric: tabular-nums lining-nums; }
+[data-theme="monochrome"] .slide th {
+  font: 400 11px/1.4 var(--wd-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--mono-graphite);
+  padding: 14px 18px 10px 0; border-bottom: 1px solid var(--mono-ink);
+}
+[data-theme="monochrome"] .slide td { padding: 13px 18px 13px 0; border-bottom: 1px solid var(--mono-ruling); line-height: 1.4; }
+[data-theme="monochrome"] .slide td:first-child { font-family: var(--wd-serif); font-size: 19px; }
+[data-theme="monochrome"] .slide tbody tr:last-child td { border-bottom: 3px double var(--mono-ink); }
+
+/* quote: Lora italic, the one warm voice; the short rule stands above it */
+[data-theme="monochrome"] .slide blockquote {
+  border: 0; padding: 0; margin: 0 0 26px; max-width: 920px;
+  font-family: var(--wd-serif); font-style: italic; font-size: 38px; line-height: 1.32; color: var(--mono-ink);
+}
+[data-theme="monochrome"] .slide blockquote p, [data-theme="monochrome"] .slide.center blockquote p { font-size: inherit; line-height: inherit; color: inherit; margin: 0; }
+[data-theme="monochrome"] .slide blockquote::before { content: ""; display: block; width: 36px; height: 1px; margin-bottom: 28px; background: var(--mono-ink); }
+[data-theme="monochrome"] .slide code { font-size: .8em; background: none; border: 1px solid var(--mono-ruling); border-radius: 0; padding: 1px 6px; }
+[data-theme="monochrome"] .slide pre { background: none; border-top: 1px solid var(--mono-ink); border-bottom: 1px solid var(--mono-ink); border-radius: 0; padding: 18px 0; }
+[data-theme="monochrome"] .slide pre + ul, [data-theme="monochrome"] .slide pre + ol, [data-theme="monochrome"] .slide table + ul { border-top: 0; }
+[data-theme="monochrome"] .slide pre code { border: 0; padding: 0; font-size: 18px; }
+[data-theme="monochrome"] .slide img { border-radius: 0; }
+
+/* cover: title set low on the sheet, imprint line under a full rule */
+[data-theme="monochrome"] .slide.cover { justify-content: flex-end; padding-bottom: 96px; }
+[data-theme="monochrome"] .slide.cover::after { display: none; }
+[data-theme="monochrome"] .slide.cover h1 { font-size: 76px; line-height: 1.04; letter-spacing: -.018em; max-width: 960px; margin-bottom: 36px; }
+[data-theme="monochrome"] .slide.cover p {
+  margin: 0; padding-top: 16px; border-top: 1px solid var(--mono-ink);
+  font: 400 12px/1.7 var(--wd-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--mono-graphite);
+}
+
+/* center: a single typographic moment, left edge kept for the ledger, short rule as the only ornament */
+[data-theme="monochrome"] .slide.center { align-items: flex-start; text-align: start; }
+[data-theme="monochrome"] .slide.center h2 { font-size: 56px; }
+[data-theme="monochrome"] .slide.center p { font-size: 18px; color: var(--mono-graphite); }
+[data-theme="monochrome"] .slide.center blockquote + p { font: 400 12px/1.7 var(--wd-mono); letter-spacing: .14em; text-transform: uppercase; }
+[data-theme="monochrome"] .slide.center h2 ~ p strong { font-size: 24px; color: var(--mono-ink); }
+[data-theme="monochrome"] .slide.center blockquote ~ p strong { font: inherit; color: var(--mono-ink); }
+[data-theme="monochrome"] .slide.center a {
+  display: inline-block; margin: 10px 8px 0 0; padding: 9px 16px; border: 1px solid var(--mono-ink);
+  font: 400 12px/1.2 var(--wd-mono); letter-spacing: .14em; text-transform: uppercase;
+}
+
+/* split: two ledger columns divided by a vertical hairline */
+[data-theme="monochrome"] .slide.split { column-gap: 0; row-gap: 30px; }
+[data-theme="monochrome"] .slide.split > .col { padding-inline-end: 40px; }
+[data-theme="monochrome"] .slide.split > .col + .col { padding-inline: 40px 0; border-inline-start: 1px solid var(--mono-ink); }
+[data-theme="monochrome"] .slide.split li { font-size: 19px; }
+
+/* proposal marks. A missing fact is the only solid ink block on a sheet of hairlines; a source is a bracketed footnote */
+[data-theme="monochrome"] .slide .wd-todo {
+  display: inline-block; max-width: 100%; margin: 0 4px; padding: 1px 7px; background: var(--mono-ink); color: var(--mono-paper);
+  line-height: 1.45; vertical-align: .06em;
+  font-family: var(--wd-mono); font-size: .78em; font-weight: 500; letter-spacing: .02em; font-style: normal;
+  outline: 1px dashed var(--mono-ink); outline-offset: 2px;
+}
+[data-theme="monochrome"] .slide td > .wd-todo:first-child { margin-inline-start: 2px; }
+[data-theme="monochrome"] .slide .wd-src {
+  margin-inline-start: 6px; font: 400 11px/1 var(--wd-mono); letter-spacing: .04em; text-transform: none;
+  color: var(--mono-graphite-light); vertical-align: .18em; white-space: nowrap; cursor: help;
+}
+[data-theme="monochrome"] .slide .wd-src::before { content: "["; }
+[data-theme="monochrome"] .slide .wd-src::after { content: "]"; }
+
+/* chrome */
+[data-theme="monochrome"] .wd-progress { height: 2px; background: var(--mono-ink); }
+[data-theme="monochrome"] .wd-counter {
+  font: 400 11px/1 var(--wd-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--mono-graphite);
+  background: var(--mono-paper); border: 1px solid var(--mono-ink); border-radius: 0;
+}
+
+/* Chinese: no tracking, no caps, serif headlines a step heavier, looser leading, no faked italic */
+html[data-theme="monochrome"]:lang(zh) .slide h1, html[data-theme="monochrome"]:lang(zh) .slide h2 { font-weight: 500; letter-spacing: 0; line-height: 1.24; text-wrap: pretty; }
+html[data-theme="monochrome"]:lang(zh) .slide blockquote { text-wrap: pretty; }
+html[data-theme="monochrome"]:lang(zh) .slide h3,
+html[data-theme="monochrome"]:lang(zh) .slide th,
+html[data-theme="monochrome"]:lang(zh) .slide.cover p,
+html[data-theme="monochrome"]:lang(zh) .slide.center blockquote + p,
+html[data-theme="monochrome"]:lang(zh) .slide.center a,
+html[data-theme="monochrome"]:lang(zh) .slide .wd-todo { font-family: var(--wd-font); letter-spacing: 0; text-transform: none; }
+html[data-theme="monochrome"]:lang(zh) .slide h3 { font-size: 15px; font-weight: 500; }
+html[data-theme="monochrome"]:lang(zh) .slide th { font-size: 14px; font-weight: 500; }
+html[data-theme="monochrome"]:lang(zh) .slide.cover p { font-size: 17px; }
+html[data-theme="monochrome"]:lang(zh) .slide.center a { font-size: 15px; }
+html[data-theme="monochrome"]:lang(zh) .slide.center blockquote + p { font-size: 15px; }
+html[data-theme="monochrome"]:lang(zh) .slide p, html[data-theme="monochrome"]:lang(zh) .slide li { line-height: 1.75; }
+html[data-theme="monochrome"]:lang(zh) .slide strong, html[data-theme="monochrome"]:lang(zh) .slide blockquote { font-style: normal; font-weight: 600; }
+html[data-theme="monochrome"]:lang(zh) .slide blockquote { font-weight: 500; }
+html[data-theme="monochrome"]:lang(zh) .slide .wd-todo { font-size: .85em; }
+
+/* @after-base: rules below load after runtime/webdeck.css so they win ties with its phone article-mode block */
+[data-theme="monochrome"] body.wd-present .slide { box-shadow: none; }
+[data-theme="monochrome"] body.wd-read .wd-frame { border-radius: 0; box-shadow: none; outline: 1px solid rgba(26, 26, 22, .22); }
+
+@media (max-width: 760px) {
+  [data-theme="monochrome"] body.wd-read .wd-frame .slide { padding: 22px 20px 30px; }
+  [data-theme="monochrome"] body.wd-read .slide::before { position: static; align-self: stretch; margin-bottom: 22px; font-size: 10px; }
+  [data-theme="monochrome"] body.wd-read .slide::after { display: none; }
+  [data-theme="monochrome"] body.wd-read .slide h1 { font-size: 34px; line-height: 1.1; }
+  [data-theme="monochrome"] body.wd-read .slide h2 { font-size: 28px; line-height: 1.2; margin-bottom: 18px; }
+  [data-theme="monochrome"] body.wd-read .slide h2::after { margin-top: 14px; width: 28px; }
+  [data-theme="monochrome"] body.wd-read .slide h3 { font-size: 11px; margin-bottom: 8px; }
+  [data-theme="monochrome"] body.wd-read .slide p, [data-theme="monochrome"] body.wd-read .slide li { font-size: 16px; }
+  [data-theme="monochrome"] body.wd-read .slide li { margin: 0; padding-block: 9px; }
+  [data-theme="monochrome"] body.wd-read .slide ul > li::before { top: 9px; }
+  [data-theme="monochrome"] body.wd-read .slide ol > li::before { top: 11px; font-size: 12px; }
+  [data-theme="monochrome"] body.wd-read .slide table { font-size: 14px; white-space: normal; }
+  [data-theme="monochrome"] body.wd-read .slide th, [data-theme="monochrome"] body.wd-read .slide td { min-width: 4.5em; vertical-align: top; }
+  [data-theme="monochrome"] body.wd-read .slide th { font-size: 10px; padding: 10px 14px 8px 0; }
+  [data-theme="monochrome"] body.wd-read .slide td { padding: 9px 14px 9px 0; }
+  [data-theme="monochrome"] body.wd-read .slide td:first-child { font-size: 15px; }
+  [data-theme="monochrome"] body.wd-read .slide blockquote { font-size: 24px; padding: 0; border: 0; }
+  [data-theme="monochrome"] body.wd-read .slide blockquote p { font-size: inherit; line-height: 1.34; }
+  [data-theme="monochrome"] body.wd-read .slide blockquote::before { margin-bottom: 18px; }
+  [data-theme="monochrome"] body.wd-read .slide.cover { min-height: 62vh; padding: 22px 20px 32px; justify-content: space-between; }
+  [data-theme="monochrome"] body.wd-read .slide.cover h1 { font-size: 40px; margin: auto 0 24px; }
+  [data-theme="monochrome"] body.wd-read .slide.cover p { font-size: 11px; }
+  [data-theme="monochrome"] body.wd-read .slide.center h2 { font-size: 32px; }
+  [data-theme="monochrome"] body.wd-read .slide.center p { font-size: 15px; }
+  [data-theme="monochrome"] body.wd-read .slide.center blockquote + p { font-size: 10px; }
+  [data-theme="monochrome"] body.wd-read .slide.center p strong { font-size: 19px; }
+  [data-theme="monochrome"] body.wd-read .slide.center a { font-size: 11px; padding: 8px 12px; }
+  [data-theme="monochrome"] body.wd-read .slide.split { gap: 22px; }
+  [data-theme="monochrome"] body.wd-read .slide.split > .col,
+  [data-theme="monochrome"] body.wd-read .slide.split > .col + .col { padding: 0; border: 0; }
+  [data-theme="monochrome"] body.wd-read .slide.split li { font-size: 16px; }
+  [data-theme="monochrome"] body.wd-read .slide .wd-src { font-size: 10px; }
+  html[data-theme="monochrome"]:lang(zh) body.wd-read .slide h3 { font-size: 13px; }
+  html[data-theme="monochrome"]:lang(zh) body.wd-read .slide th { font-size: 12px; }
+  html[data-theme="monochrome"]:lang(zh) body.wd-read .slide.cover p { font-size: 14px; }
+  html[data-theme="monochrome"]:lang(zh) body.wd-read .slide.center a { font-size: 13px; }
+}

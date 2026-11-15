@@ -1,0 +1,234 @@
+/* signal theme — adapted from beautiful-html-templates "Signal" (MIT): navy and bone surfaces, one antique-gold accent, serif voice / sans substance / mono metadata, hairlines only */
+html[data-theme="signal"] {
+  --sg-navy: #1C2644;
+  --sg-bone: #F0ECE3;
+  --sg-bone-alt: #E6E0D4;
+  --sg-ink: #1A2030;
+  --sg-warm: #E2DCD0;
+  --sg-gold: #C8A870;
+  /* the same gold, deepened so small text on bone clears 4.5:1 */
+  --sg-gold-deep: #806128;
+
+  --wd-bg: var(--sg-bone);
+  --wd-fg: var(--sg-ink);
+  --wd-muted: #5A6270;
+  --wd-accent: var(--sg-gold);
+  --wd-surface: var(--sg-bone-alt);
+  --wd-stage: #D8D2C5;
+  --wd-font: "DM Sans", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --wd-serif: "Source Serif 4", "Noto Sans SC", "PingFang SC", Georgia, serif;
+  --wd-mono: "IBM Plex Mono", "Noto Sans SC", ui-monospace, Menlo, monospace;
+
+  /* per-surface roles; navy slides redefine these */
+  --sg-rule: #CAC4B4;
+  --sg-rule-strong: color-mix(in srgb, var(--sg-ink) 55%, transparent);
+  --sg-accent-text: var(--sg-gold-deep);
+  /* rules and list marks on bone: plain gold is 1.9:1 there and vanishes at 1px */
+  --sg-mark: #9A7A3C;
+  --sg-meta: #5A6270;
+}
+
+/* ---------- surfaces: navy for cover and statements, bone for every reading slide ---------- */
+[data-theme="signal"] .slide.cover,
+[data-theme="signal"] .slide.center {
+  --wd-bg: var(--sg-navy);
+  --wd-fg: var(--sg-warm);
+  --wd-muted: #8A96A8;
+  --sg-rule: #2E3D5C;
+  --sg-rule-strong: #4E5A6E;
+  --sg-accent-text: var(--sg-gold);
+  --sg-mark: var(--sg-gold);
+  --sg-meta: #8A96A8;
+  color: var(--wd-fg);
+}
+[data-theme="signal"] .slide.cover::before,
+[data-theme="signal"] .slide.center::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background:
+    linear-gradient(rgba(255,255,255,.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,.03) 1px, transparent 1px);
+  background-size: 80px 80px;
+}
+[data-theme="signal"] .slide.cover > *,
+[data-theme="signal"] .slide.center > * { position: relative; }
+
+/* ---------- base slide ---------- */
+[data-theme="signal"] .wd-deck { counter-reset: sg-folio; }
+[data-theme="signal"] .slide { counter-increment: sg-folio; padding: 112px 80px 56px; color: var(--wd-fg); }
+
+/* running head on reading slides: hairline with a gold lead-in, mono folio at the right */
+[data-theme="signal"] .slide:not(.cover):not(.center)::after {
+  content: counter(sg-folio, decimal-leading-zero);
+  position: absolute; top: 44px; inset-inline: 80px;
+  padding-bottom: 10px;
+  font: 500 12px/1 var(--wd-mono); letter-spacing: .14em; text-align: end; color: var(--sg-meta);
+  background:
+    linear-gradient(var(--sg-mark), var(--sg-mark)) left bottom / 36px 2px no-repeat,
+    linear-gradient(var(--sg-rule), var(--sg-rule)) left bottom / 100% 1px no-repeat;
+}
+html[data-theme="signal"][dir="rtl"] .slide:not(.cover):not(.center)::after { background-position: right bottom, right bottom; }
+
+/* ---------- type ---------- */
+[data-theme="signal"] .slide h1,
+[data-theme="signal"] .slide h2 {
+  font-family: var(--wd-serif); font-weight: 600; color: var(--wd-fg);
+  font-optical-sizing: auto; text-wrap: balance;
+}
+[data-theme="signal"] .slide h1 { font-size: 66px; line-height: 1.06; letter-spacing: -.01em; }
+[data-theme="signal"] .slide h2 { font-size: 40px; line-height: 1.16; letter-spacing: -.01em; margin: 0 0 28px; max-width: 30em; }
+
+/* kicker: mono uppercase, gold, led by the 36px gold rule */
+[data-theme="signal"] .slide h3 {
+  display: flex; align-items: center; gap: 14px;
+  font: 500 13px/1.3 var(--wd-mono); letter-spacing: .16em; text-transform: uppercase;
+  color: var(--sg-accent-text); margin: 0 0 18px;
+}
+[data-theme="signal"] .slide h3::before { content: ""; flex: none; width: 36px; height: 1px; background: var(--sg-mark); }
+
+[data-theme="signal"] .slide p,
+[data-theme="signal"] .slide li { font-size: 22px; line-height: 1.55; }
+[data-theme="signal"] .slide p { margin: 0 0 16px; }
+[data-theme="signal"] .slide ul { padding-inline-start: 1.5em; }
+[data-theme="signal"] .slide ol { padding-inline-start: 2.1em; }
+[data-theme="signal"] .slide li { margin-bottom: 12px; padding-inline-start: .3em; }
+[data-theme="signal"] .slide ul > li::marker { content: "— "; font-family: var(--wd-mono); color: var(--sg-mark); }
+[data-theme="signal"] .slide ol > li::marker { content: counter(list-item, decimal-leading-zero) "  "; font: 500 .72em var(--wd-mono); color: var(--sg-accent-text); }
+
+/* the Signal moment: emphasis is italic serif in gold, in headlines and in body alike */
+[data-theme="signal"] .slide em { font-family: var(--wd-serif); font-style: italic; font-weight: inherit; color: var(--sg-accent-text); }
+[data-theme="signal"] .slide strong { color: var(--wd-fg); font-weight: 600; }
+
+[data-theme="signal"] .slide a {
+  color: var(--wd-fg); text-decoration: none;
+  border-bottom: 1px solid var(--sg-mark); padding-bottom: 1px;
+}
+
+/* ---------- tables: ruled like a printed schedule ---------- */
+[data-theme="signal"] .slide table { font-size: 20px; border-top: 1px solid var(--sg-rule-strong); border-bottom: 1px solid var(--sg-rule-strong); margin: 4px 0 20px; font-variant-numeric: tabular-nums lining-nums; }
+[data-theme="signal"] .slide th,
+[data-theme="signal"] .slide td { padding: 13px 20px 13px 0; border-bottom: 1px solid var(--sg-rule); vertical-align: top; }
+[data-theme="signal"] .slide th {
+  font: 500 12px/1.3 var(--wd-mono); letter-spacing: .14em; text-transform: uppercase;
+  color: var(--sg-meta); padding-top: 14px; padding-bottom: 12px;
+  border-bottom-color: var(--sg-rule-strong);
+}
+[data-theme="signal"] .slide tr:last-child td { border-bottom: 0; }
+[data-theme="signal"] .slide td:first-child { font-weight: 500; }
+
+/* ---------- quotes, code, images ---------- */
+[data-theme="signal"] .slide blockquote {
+  border: 0; padding: 0; margin: 0 0 28px;
+  font-family: var(--wd-serif); font-size: 34px; font-weight: 400; line-height: 1.3; letter-spacing: -.005em; color: var(--wd-fg);
+}
+[data-theme="signal"] .slide blockquote::before { content: ""; display: block; width: 36px; height: 1px; background: var(--sg-mark); margin-bottom: 28px; }
+[data-theme="signal"] .slide blockquote p { margin: 0; font-size: inherit; line-height: inherit; color: inherit; }
+[data-theme="signal"] .slide code { font-family: var(--wd-mono); border-radius: 0; background: var(--wd-surface); padding: 1px 6px; }
+[data-theme="signal"] .slide pre { border-radius: 0; background: var(--wd-surface); border-top: 1px solid var(--sg-rule-strong); padding: 22px 26px; }
+[data-theme="signal"] .slide pre code { font-size: 19px; padding: 0; }
+[data-theme="signal"] .slide img { border-radius: 0; }
+
+/* ---------- cover ---------- */
+[data-theme="signal"] .slide.cover { justify-content: flex-end; padding: 80px 80px 72px; }
+[data-theme="signal"] .slide.cover::after { content: none; }
+[data-theme="signal"] .slide.cover h1 { font-size: 76px; line-height: 1.02; letter-spacing: -.02em; max-width: 15em; margin: 0 0 40px; }
+[data-theme="signal"] .slide.cover h1::before { content: ""; display: block; width: 36px; height: 1px; background: var(--sg-mark); margin-bottom: 36px; }
+[data-theme="signal"] .slide.cover p {
+  font-size: 20px; line-height: 1.5; color: var(--wd-muted);
+  border-top: 1px solid var(--sg-rule); padding-top: 18px; margin: 0; max-width: none;
+}
+
+/* ---------- statement (.center): navy, set left on a vertical centre, not a centred poster ---------- */
+[data-theme="signal"] .slide.center { justify-content: center; align-items: flex-start; text-align: start; padding: 80px 160px 80px 80px; }
+[data-theme="signal"] .slide.center h2 { font-size: 56px; line-height: 1.08; margin-bottom: 32px; }
+[data-theme="signal"] .slide.center h2::before { content: ""; display: block; width: 36px; height: 1px; background: var(--sg-mark); margin-bottom: 32px; }
+[data-theme="signal"] .slide.center blockquote { font-size: 44px; line-height: 1.24; max-width: 22em; }
+[data-theme="signal"] .slide.center > p { color: var(--wd-muted); font-size: 20px; }
+[data-theme="signal"] .slide.center blockquote + p { font: 500 13px/1.5 var(--wd-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--wd-muted); }
+[data-theme="signal"] .slide.center > p strong { color: var(--wd-fg); }
+
+/* ---------- split: two columns parted by one vertical hairline ---------- */
+[data-theme="signal"] .slide.split { gap: 32px 0; }
+[data-theme="signal"] .slide.split > h2 { margin-bottom: 4px; }
+[data-theme="signal"] .slide.split > .col { padding-inline-end: 48px; }
+[data-theme="signal"] .slide.split > .col + .col { border-inline-start: 1px solid var(--sg-rule); padding-inline: 48px 0; }
+
+/* ---------- proposal marks ---------- */
+[data-theme="signal"] .slide .wd-todo {
+  color: var(--wd-fg);
+  background: color-mix(in srgb, var(--sg-gold) 16%, transparent);
+  border: 1px dashed var(--sg-accent-text);
+  padding: 0 .35em; margin: 0 .05em;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+  cursor: help;
+}
+[data-theme="signal"] .slide .wd-src {
+  display: inline-block; vertical-align: .35em; margin-inline-start: 6px;
+  font: 400 11px/1.5 var(--wd-mono); letter-spacing: .02em; color: var(--sg-meta);
+  border: 1px solid var(--sg-rule); padding: 0 6px; cursor: help;
+}
+
+/* ---------- Chinese: one family across roles, colour-only emphasis, no tracking ---------- */
+html[data-theme="signal"]:lang(zh) .slide h1,
+html[data-theme="signal"]:lang(zh) .slide h2,
+html[data-theme="signal"]:lang(zh) .slide blockquote { letter-spacing: 0; font-weight: 700; line-height: 1.25; }
+/* one face per sentence: Latin words in a Chinese headline would otherwise drop into the serif */
+html[data-theme="signal"]:lang(zh) .slide h1,
+html[data-theme="signal"]:lang(zh) .slide h2,
+html[data-theme="signal"]:lang(zh) .slide blockquote,
+html[data-theme="signal"]:lang(zh) .slide em { font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", var(--wd-font); }
+html[data-theme="signal"]:lang(zh) .slide blockquote { font-weight: 500; line-height: 1.4; }
+html[data-theme="signal"]:lang(zh) .slide em { font-style: normal; }
+html[data-theme="signal"]:lang(zh) .slide p,
+html[data-theme="signal"]:lang(zh) .slide li { line-height: 1.75; }
+html[data-theme="signal"]:lang(zh) .slide h3,
+html[data-theme="signal"]:lang(zh) .slide th,
+html[data-theme="signal"]:lang(zh) .slide.center blockquote + p { letter-spacing: 0; text-transform: none; }
+html[data-theme="signal"]:lang(zh) .slide h3 { font-size: 15px; }
+html[data-theme="signal"]:lang(zh) .slide th { font-size: 14px; }
+
+/* ---------- chrome ---------- */
+[data-theme="signal"] .wd-progress { height: 2px; background: var(--sg-mark); }
+[data-theme="signal"] .wd-counter {
+  font: 500 12px/1 var(--wd-mono); letter-spacing: .1em; color: var(--wd-muted);
+  background: color-mix(in srgb, var(--sg-ink) 88%, transparent); color: #8A96A8; border-radius: 0;
+}
+[data-theme="signal"] .wd-counter button { color: var(--sg-warm); }
+
+/* @after-base: rules below load after runtime/webdeck.css so they win ties with its phone article-mode block */
+@media (max-width: 760px) {
+  [data-theme="signal"] body.wd-read .slide { padding: 64px 22px 30px; }
+  [data-theme="signal"] body.wd-read .slide:not(.cover):not(.center)::after { top: 24px; inset-inline: 22px; font-size: 10px; padding-bottom: 8px; }
+  [data-theme="signal"] body.wd-read .slide h1 { font-size: 34px; line-height: 1.1; }
+  [data-theme="signal"] body.wd-read .slide h2 { font-size: 27px; line-height: 1.2; margin-bottom: 18px; }
+  [data-theme="signal"] body.wd-read .slide h3 { font-size: 11px; gap: 10px; margin-bottom: 12px; }
+  [data-theme="signal"] body.wd-read .slide h3::before { width: 24px; }
+  [data-theme="signal"] body.wd-read .slide p,
+  [data-theme="signal"] body.wd-read .slide li { font-size: 16px; line-height: 1.6; }
+  [data-theme="signal"] body.wd-read .slide table { font-size: 14px; white-space: normal; }
+  [data-theme="signal"] body.wd-read .slide td .wd-todo { white-space: nowrap; }
+  [data-theme="signal"] body.wd-read .slide th { font-size: 10px; letter-spacing: .06em; }
+  [data-theme="signal"] body.wd-read .slide td:first-child { white-space: nowrap; }
+  [data-theme="signal"] body.wd-read .slide th,
+  [data-theme="signal"] body.wd-read .slide td { padding: 9px 10px 9px 0; }
+  [data-theme="signal"] body.wd-read .slide blockquote { font-size: 22px; padding: 0; border: 0; }
+  [data-theme="signal"] body.wd-read .slide blockquote::before { margin-bottom: 18px; }
+  [data-theme="signal"] body.wd-read .slide pre code { font-size: 13px; }
+  [data-theme="signal"] body.wd-read .slide.cover { padding: 48px 22px 32px; }
+  [data-theme="signal"] body.wd-read .slide.cover h1 { font-size: 38px; margin-bottom: 28px; }
+  [data-theme="signal"] body.wd-read .slide.cover h1::before { margin-bottom: 24px; }
+  [data-theme="signal"] body.wd-read .slide.cover p { font-size: 15px; padding-top: 14px; }
+  [data-theme="signal"] body.wd-read .slide.center { padding: 48px 22px 40px; }
+  [data-theme="signal"] body.wd-read .slide.center h2 { font-size: 32px; margin-bottom: 20px; }
+  [data-theme="signal"] body.wd-read .slide.center h2::before { margin-bottom: 22px; }
+  [data-theme="signal"] body.wd-read .slide.center blockquote { font-size: 25px; }
+  [data-theme="signal"] body.wd-read .slide.center > p { font-size: 15px; }
+  [data-theme="signal"] body.wd-read .slide.center blockquote + p { font-size: 11px; }
+  [data-theme="signal"] body.wd-read .slide.split { gap: 0; }
+  [data-theme="signal"] body.wd-read .slide.split > .col { padding: 18px 0 0; }
+  [data-theme="signal"] body.wd-read .slide.split > .col + .col { border-inline-start: 0; border-top: 1px solid var(--sg-rule); padding: 20px 0 0; margin-top: 8px; }
+  [data-theme="signal"] body.wd-read .slide .wd-src { font-size: 10px; }
+  html[data-theme="signal"]:lang(zh) body.wd-read .slide h3 { font-size: 13px; }
+  html[data-theme="signal"]:lang(zh) body.wd-read .slide th { font-size: 12px; }
+  html[data-theme="signal"]:lang(zh) body.wd-read .slide p,
+  html[data-theme="signal"]:lang(zh) body.wd-read .slide li { line-height: 1.75; }
+}

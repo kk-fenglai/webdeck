@@ -1,13 +1,22 @@
 {
   "schema_version": 1,
-  "canvas": { "width": 1280, "height": 720 },
+  "canvas": {
+    "width": 1280,
+    "height": 720
+  },
   "themes": [
     {
       "slug": "light",
       "name": "Light",
       "tagline": "Warm off-white paper, near-black ink, one burnt-orange accent.",
-      "mood": ["neutral", "plain"],
-      "tone": ["direct", "unadorned"],
+      "mood": [
+        "neutral",
+        "plain"
+      ],
+      "tone": [
+        "direct",
+        "unadorned"
+      ],
       "formality": "medium",
       "density": "medium",
       "scheme": "light",
@@ -20,8 +29,14 @@
       "slug": "dark",
       "name": "Dark",
       "tagline": "Charcoal canvas with warm light type and an orange accent.",
-      "mood": ["neutral", "focused"],
-      "tone": ["direct", "technical"],
+      "mood": [
+        "neutral",
+        "focused"
+      ],
+      "tone": [
+        "direct",
+        "technical"
+      ],
       "formality": "medium",
       "density": "medium",
       "scheme": "dark",
@@ -34,8 +49,15 @@
       "slug": "vault",
       "name": "Vault",
       "tagline": "White paper, black ink at opacities, Newsreader serif headlines, company brand colour on the cover.",
-      "mood": ["calm", "editorial", "trustworthy"],
-      "tone": ["quiet", "considered"],
+      "mood": [
+        "calm",
+        "editorial",
+        "trustworthy"
+      ],
+      "tone": [
+        "quiet",
+        "considered"
+      ],
       "formality": "medium-high",
       "density": "medium",
       "scheme": "light",
@@ -43,6 +65,81 @@
       "avoid_for": "Decks that need a strong visual identity of their own.",
       "fonts": "https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500&family=DM+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400&display=swap",
       "brand": true
+    },
+    {
+      "slug": "emerald-editorial",
+      "name": "Emerald Editorial",
+      "tagline": "A magazine-cover business deck: emerald, navy and paper, double-rule masthead ornaments, heavy Bodoni display serif.",
+      "mood": [
+        "editorial",
+        "considered",
+        "confident",
+        "magazine-cover"
+      ],
+      "tone": [
+        "literary",
+        "authoritative",
+        "warm",
+        "designed"
+      ],
+      "formality": "medium-high",
+      "density": "medium",
+      "scheme": "mixed",
+      "best_for": "Leadership readouts, strategy briefings, and proposals that should feel like the front of a serious magazine; a considered, unexpected pick for product launches.",
+      "avoid_for": "Decks that should read as quiet or neutral; the emerald field is too saturated to disappear.",
+      "fonts": "https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,800;6..96,900&family=Manrope:wght@500;700;800&family=Noto+Serif+SC:wght@700;900&family=Noto+Sans+SC:wght@500;700&display=swap",
+      "brand": false,
+      "source": "beautiful-html-templates/emerald-editorial"
+    },
+    {
+      "slug": "signal",
+      "name": "Signal",
+      "tagline": "Deep navy canvas with bone paper and a single muted-gold accent; institutional with quiet weight.",
+      "mood": [
+        "institutional",
+        "trustworthy",
+        "considered",
+        "weighty"
+      ],
+      "tone": [
+        "sober",
+        "polished",
+        "established",
+        "literary"
+      ],
+      "formality": "high",
+      "density": "high",
+      "scheme": "mixed",
+      "best_for": "Investor and board decks, consulting deliverables, formal supplier proposals to large buyers, anything that should read as credibly institutional.",
+      "avoid_for": "Decks that should feel hot, fast or playful; navy and gold commit to a sober voice.",
+      "fonts": "https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,300..700;1,8..60,300..700&family=DM+Sans:opsz,wght@9..40,400..600&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&display=swap",
+      "brand": false,
+      "source": "beautiful-html-templates/signal"
+    },
+    {
+      "slug": "monochrome",
+      "name": "Monochrome",
+      "tagline": "Ivory ledger paper with all-black type; Lora serif headlines, Jost body, no colour at all.",
+      "mood": [
+        "restrained",
+        "literary",
+        "archival",
+        "ledger"
+      ],
+      "tone": [
+        "literary",
+        "considered",
+        "neutral",
+        "honest"
+      ],
+      "formality": "high",
+      "density": "high",
+      "scheme": "light",
+      "best_for": "Specification-heavy proposals, white papers, research and policy briefs, bilingual EN/CN reports where the words should be the only thing on the page.",
+      "avoid_for": "Decks that need colour-led storytelling or visual personality; the all-ink palette is intentionally austere.",
+      "fonts": "https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400;1,500&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@300;400;500;700&family=Noto+Serif+SC:wght@400;500;700&display=swap",
+      "brand": false,
+      "source": "beautiful-html-templates/monochrome"
     }
   ]
 }

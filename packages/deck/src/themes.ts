@@ -17,9 +17,11 @@ export type ThemeMeta = {
   fonts: string | null;
   /** whether the theme reads --wd-brand / --wd-brand-2 from the org's brand colours */
   brand: boolean;
+  /** upstream template this theme was adapted from */
+  source?: string;
 };
 
-export type ThemeEntry = { meta: ThemeMeta; css: string; design: string };
+export type ThemeEntry = { meta: ThemeMeta; css: string };
 
 export const DEFAULT_THEME: ThemeSlug = "light";
 
