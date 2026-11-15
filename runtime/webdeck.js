@@ -165,7 +165,9 @@
   if (start) index = Math.min(slides.length, start) - 1;
   var narrow = window.matchMedia("(max-width: 760px), (orientation: portrait) and (max-width: 1024px)").matches;
   var params = new URLSearchParams(location.search);
-  setMode(params.get("mode") || (narrow ? "read" : "present"));
+  // embedders (thumbnails) pin the mode, since an iframe may be measured before it reaches its final size
+  var pinned = document.querySelector('meta[name="webdeck:mode"]');
+  setMode(params.get("mode") || (pinned && pinned.content) || (narrow ? "read" : "present"));
 
   window.webdeck = {
     next: next, prev: prev, go: function (i) { go(i - 1); }, setMode: setMode,

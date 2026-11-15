@@ -36,4 +36,5 @@ export const Proposal = z.object({
 export type ProposalT = z.infer<typeof Proposal>;
 
 export const Revision = z.object({ markdown: z.string().describe("the full replacement Markdown for this one slide, same conventions, no slide separators") });
+export const Shortlist = z.object({ picks: z.array(z.object({ slug: z.string(), reason: z.string() })).length(3) });
 export const Translation = z.object({ segments: z.array(z.object({ id: z.number().int(), text: z.string() })) });

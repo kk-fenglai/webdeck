@@ -44,6 +44,19 @@ export async function saveMarkdown(id: string, markdown: string): Promise<{ ok: 
   } catch (e) { return { ok: false, error: (e as Error).message }; }
 }
 
+/** One-click theme change from the style picker; keeps the comparison open so the rep can switch back. */
+export async function setDeckTheme(formData: FormData) {
+  const id = String(formData.get("id"));
+  const { m, deck } = await ownDeck(id);
+  const theme = parseTheme(formData.get("theme"), deck.theme);
+  if (theme !== deck.theme) {
+    await db.update(decks).set({ theme, updatedAt: new Date() }).where(eq(decks.id, id));
+    await createVersion({ ...deck, theme }, m.org, deck.markdown, m.user.id, "更换主题");
+  }
+  revalidatePath(`/decks/${id}`);
+  redirect(`/decks/${id}?pick=${encodeURIComponent(String(formData.get("pick") ?? ""))}`);
+}
+
 export async function updateDeckMeta(formData: FormData) {
   const id = String(formData.get("id"));
   const { m, deck } = await ownDeck(id);
@@ -103,7 +116,7 @@ export async function deleteDeck(formData: FormData) {
 
 // ---------- M3: AI generation, revision, translation ----------
 import { deckTranslations, type GenerationBrief } from "@/lib/db/schema";
-import { generateProposal, retrieveCards, reviseSlide, translateMarkdown } from "@/lib/ai/generate";
+import { generateProposal, retrieveCards, reviseSlide, shortlistThemes, translateMarkdown } from "@/lib/ai/generate";
 import { aiAvailable, describeAiError } from "@/lib/ai/client";
 import { snapshotLanguages } from "@/lib/publish";
 import { publications } from "@/lib/db/schema";
@@ -118,23 +131,28 @@ export async function generateDeck(formData: FormData) {
   };
   if (!brief.brief) redirect("/decks/new?error=" + encodeURIComponent("请用一句话说明要做什么方案"));
   const cards = await retrieveCards(m.org.id, brief.brief, brief.cardIds);
-  let markdown: string, title: string;
+  let markdown: string, title: string, styleProblems: string[], picks: string[];
   try {
-    const r = await generateProposal({ org: m.org, userId: m.user.id, brief, cards, title: s("title") || undefined });
-    markdown = r.markdown; title = s("title") || r.title;
+    const [r, shortlist] = await Promise.all([
+      generateProposal({ org: m.org, userId: m.user.id, brief, cards, title: s("title") || undefined }),
+      shortlistThemes({ orgId: m.org.id, userId: m.user.id, brief }),
+    ]);
+    markdown = r.markdown; title = s("title") || r.title; styleProblems = r.styleProblems; picks = shortlist;
   } catch (e) {
     redirect("/decks/new?error=" + encodeURIComponent("生成失败：" + describeAiError(e)));
   }
-  const [deck] = await db.insert(decks).values({ orgId: m.org.id, ownerId: m.user.id, title, customerName: brief.customerName ?? null, customerCountry: brief.customerCountry ?? null, lang: brief.lang, theme: "vault", markdown }).returning();
+  const [deck] = await db.insert(decks).values({ orgId: m.org.id, ownerId: m.user.id, title, customerName: brief.customerName ?? null, customerCountry: brief.customerCountry ?? null, lang: brief.lang, theme: parseTheme(picks[0], m.org.settings.defaultTheme, "vault"), markdown }).returning();
   await createVersion(deck, m.org, markdown, m.user.id, "AI 生成");
-  redirect(`/decks/${deck.id}?generated=1`);
+  const q = new URLSearchParams({ generated: "1", pick: picks.join(",") });
+  if (styleProblems.length) q.set("style", styleProblems.join(","));
+  redirect(`/decks/${deck.id}?${q}`);
 }
 
 export async function reviseSlideAction(id: string, markdown: string, slideIndex: number, instruction: string): Promise<{ ok: boolean; markdown?: string; error?: string }> {
   try {
-    const { m } = await ownDeck(id);
+    const { m, deck } = await ownDeck(id);
     if (!aiAvailable()) return { ok: false, error: "未配置 ANTHROPIC_API_KEY" };
-    const next = await reviseSlide({ orgId: m.org.id, deckId: id, userId: m.user.id, markdown, slideIndex, instruction });
+    const next = await reviseSlide({ orgId: m.org.id, deckId: id, userId: m.user.id, markdown, slideIndex, instruction, theme: deck.theme });
     return { ok: true, markdown: next };
   } catch (e) { return { ok: false, error: describeAiError(e) }; }
 }

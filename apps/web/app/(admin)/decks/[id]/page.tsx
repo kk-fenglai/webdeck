@@ -11,6 +11,9 @@ import { PublishPanel } from "./publish-panel";
 import { AnalyticsPanel } from "./analytics-panel";
 import { VersionsPanel, SettingsPanel } from "./more-panels";
 import { TranslationsPanel } from "./translations-panel";
+import { ThemePicker } from "./theme-picker";
+import { isThemeSlug } from "@webdeck/deck";
+import { offeredThemes } from "@/lib/ai/generate";
 import { aiAvailable } from "@/lib/ai/client";
 import { getI18n } from "@/lib/i18n/server";
 import { translateMsg } from "@/lib/i18n/core";
@@ -27,6 +30,8 @@ export default async function DeckPage({ params, searchParams }: { params: Promi
   if (!row) notFound();
   const { deck, pub } = row;
   const tab = sp.tab ?? "edit";
+  const picks = sp.pick === undefined ? null : sp.pick.split(",").filter(isThemeSlug).slice(0, 3);
+  const pickSlugs = picks?.length ? picks : picks && offeredThemes().slice(0, 3);
   const versions = await db.select({ id: deckVersions.id, version: deckVersions.version, note: deckVersions.note, slides: deckVersions.slides, createdAt: deckVersions.createdAt, markdown: deckVersions.markdown }).from(deckVersions).where(eq(deckVersions.deckId, id)).orderBy(desc(deckVersions.version));
   const latest = versions[0];
   const publishedIsStale = !!pub && !pub.revokedAt && latest && pub.versionId !== latest.id;
@@ -49,10 +54,13 @@ export default async function DeckPage({ params, searchParams }: { params: Promi
         {publishedIsStale && <span className="ml-2 pill !border-flame !text-rust-deep">{t("线上是第 {a} 版，当前已到第 {b} 版", { a: pub!.version, b: latest.version })}</span>}
       </PageHeader>
       {sp.error === "forbidden" && <p className="mb-4 note-warn">{t("只有方案的业务员或管理员可以修改这份方案。")}</p>}
-      {sp.generated === "1" && <p className="mb-4 note">{t("已根据知识库生成初稿。黄色「待补充」是知识库里没有的事实，发出前请逐页检查；也可以选中一页对 agent 说一句话让它改。")}</p>}
+      {sp.generated === "1" && <p className="mb-4 note">{t("已根据知识库生成初稿。标着「待补充」的是知识库里没有的事实，发出前请逐页检查；也可以选中一页对 agent 说一句话让它改。")}</p>}
 
       <Tabs base={`/decks/${deck.id}`} current={tab} tabs={[{ key: "edit", label: t("编辑") }, { key: "publish", label: t("发布与分享") }, { key: "analytics", label: t("客户看了什么") }, { key: "languages", label: `${t("多语言")} (${1 + translations.length})` }, { key: "versions", label: `${t("版本")} (${versions.length})` }, { key: "settings", label: t("信息") }]} />
 
+      {sp.style && <p className="mb-4 note-warn">{t("这些措辞读起来像 AI 写的，建议换成具体事实：{words}", { words: sp.style.split(",").join("、") })}</p>}
+      {tab === "edit" && pickSlugs && <ThemePicker deck={deck} slugs={pickSlugs} brand={{ primary: m.org.brand.primary, secondary: m.org.brand.secondary }} />}
+      {tab === "edit" && !pickSlugs && <p className="mb-3 text-end text-[13px]"><Link href={`/decks/${deck.id}?pick=`} className="text-ash hover:text-ink">{t("换个风格")}</Link></p>}
       {tab === "edit" && (
         <DeckEditor initial={deck.markdown} title={deck.title} lang={deck.lang} theme={deck.theme} brand={{ primary: m.org.brand.primary, secondary: m.org.brand.secondary }} save={saveMarkdown.bind(null, deck.id)} revise={aiAvailable() ? reviseSlideAction.bind(null, deck.id) : undefined} />
       )}
