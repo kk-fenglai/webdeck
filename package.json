@@ -9,6 +9,8 @@
   "files": ["cli", "runtime", "themes"],
   "scripts": {
     "build:example": "node cli/webdeck.mjs build examples/intro.md -o examples/intro.html",
+    "lint:themes": "node scripts/lint-themes.mjs",
+    "verify:themes": "node scripts/verify-themes.mjs",
     "dev": "npm run dev -w web",
     "build": "npm run build -w web",
     "db:generate": "npm run db:generate -w web",
