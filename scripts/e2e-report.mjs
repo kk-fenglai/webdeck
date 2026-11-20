@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const base = (process.env.E2E_BASE_URL ?? "http://100.79.95.29:3000").replace(/\/$/, "");
+const base = (process.env.E2E_BASE_URL ?? "http://localhost:3000").replace(/\/$/, "");
 const email = process.env.E2E_EMAIL;
 const password = process.env.E2E_PASSWORD;
 if (!email || !password) { console.error("Set E2E_EMAIL and E2E_PASSWORD."); process.exit(2); }

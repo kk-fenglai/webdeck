@@ -22,7 +22,8 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
     .innerJoin(visitors, eq(visitors.id, opts.visitorId))
     .where(eq(publications.id, opts.publicationId))
     .limit(1);
-  if (!row) return;
+  // Reports are internal work reports, not customer proposals: no "a customer opened it" alerts.
+  if (!row || row.deck.kind === "report") return;
   const { pub, deck, org, owner, visit, visitor } = row;
 
   // merge repeated opens within the org's window (PRD 5.6: first open always alerts; repeats are coalesced)
