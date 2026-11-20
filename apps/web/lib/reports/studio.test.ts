@@ -72,7 +72,44 @@ test("percent cell: 0.18 shown as 18% is edited as 17% and stays a percentage", 
   assert.equal(originalText(applyManualEdit({ m: val("m", 515, { unit: "万元" }) }, "m", 600, "u1", "t").m), "515万元");
   assert.equal(out.part.value, 1000.17, "derived values still compute from the number");
   const precise = applyManualEdit({ r: val("r", 0.125, { display: "12.5%" }) }, "r", 0.1375, "u1", "t");
-  assert.equal(precise.r.display, "13.8%");
+  assert.equal(precise.r.display, "13.75%", "the display shows exactly what was typed");
+});
+
+test("percent cell with a rounded display: 0.1823 shown 18% is edited as 17%", () => {
+  const cell = val("m", 0.1823, { display: "18%" });
+  assert.equal(isPercentFraction(cell), true);
+  assert.equal(editText(cell), "18%");
+  const typed = parseEditInput("17%", cell);
+  assert.equal(typed, 0.17);
+  const out = applyManualEdit({ m: cell }, "m", typed as number, "u1", "t");
+  assert.equal(out.m.display, "17%");
+  assert.equal(originalText(out.m), "18.23%");
+  assert.equal(isPercentFraction(val("x", 0.19, { display: "18%" })), false, "more than half a unit away is not the same number");
+});
+
+test("percent cell 0.18/18%: 17.5% keeps its decimal, then 16% is still a percent edit", () => {
+  const first = applyManualEdit({ m: val("m", 0.18, { display: "18%" }) }, "m", parseEditInput("17.5%", val("m", 0.18, { display: "18%" })) as number, "u1", "t");
+  assert.equal(first.m.value, 0.175);
+  assert.equal(first.m.display, "17.5%");
+  assert.equal(isPercentFraction(first.m), true);
+  assert.equal(editText(first.m), "17.5%");
+  const typed = parseEditInput("16%", first.m);
+  assert.equal(typed, 0.16);
+  const second = applyManualEdit(first, "m", typed as number, "u2", "t2");
+  assert.equal(second.m.display, "16%");
+  assert.equal(second.m.edited?.original, 0.18);
+  assert.equal(originalText(second.m), "18%");
+});
+
+test("percent cell with one decimal: 0.1823 shown 18.2%", () => {
+  const cell = val("m", 0.1823, { display: "18.2%" });
+  assert.equal(isPercentFraction(cell), true);
+  assert.equal(isPercentFraction(val("x", 0.1830, { display: "18.2%" })), false);
+  const typed = parseEditInput("17.9%", cell);
+  assert.equal(typed, 0.179);
+  const out = applyManualEdit({ m: cell }, "m", typed as number, "u1", "t");
+  assert.equal(out.m.display, "17.9%");
+  assert.equal(formatValue(out.m), "17.9%");
 });
 
 test("parseEditInput for a value: accepts its unit and commas, rejects text for numbers", () => {

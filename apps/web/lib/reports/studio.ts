@@ -38,18 +38,23 @@ const toNumber = (t: string) => (NUMBER.test(t) ? Number(t.replace(/,/g, "")) : 
 
 /**
  * A value stored as a fraction but shown as a percentage: a spreadsheet cell 0.18 formatted "18%" keeps
- * value 0.18 and display "18%". Values stored in points carry unit "%" instead and need no special care.
+ * value 0.18 and display "18%". The display may be rounded, so it matches when it is within half a unit of
+ * its last decimal (0.1823 shown "18%", 0.1823 shown "18.2%"). Values stored in points carry unit "%"
+ * instead and need no special care.
  */
 export function isPercentFraction(v: DeckValue): boolean {
   if (typeof v.value !== "number" || !v.display) return false;
   const m = v.display.trim().match(/^(-?[\d,]*\.?\d+)\s*%$/);
   if (!m) return false;
   const shown = toNumber(m[1]);
-  return Number.isFinite(shown) && Math.abs(shown - v.value * 100) <= 0.05 + 1e-9;
+  return Number.isFinite(shown) && Math.abs(shown - v.value * 100) <= 0.5 * 10 ** -decimalsOf(v.display) + 1e-9;
 }
 
-/** Decimals used in a "12.5%" style display (0 when none), so a re-derived display keeps the same precision. */
+/** Decimals used in a "12.5%" style display (0 when none). */
 const decimalsOf = (display: string) => display.match(/\.(\d+)\s*%/)?.[1].length ?? 0;
+
+/** A fraction written as a percentage with exactly the decimals it needs (0.175 → "17.5%", 0.16 → "16%"), at most 4. */
+const percentText = (fraction: number) => `${Number((fraction * 100).toFixed(4))}%`;
 
 /** The text a data cell starts with: what the slide shows (formatValue), so "18%" stays "18%". */
 export function editText(v: DeckValue): string {
@@ -60,7 +65,7 @@ export function editText(v: DeckValue): string {
 export function originalText(v: DeckValue): string {
   if (!v.edited) return "";
   const original = v.edited.original;
-  if (typeof original === "number" && v.display && isPercentFraction(v)) return `${(original * 100).toFixed(decimalsOf(v.display))}%`;
+  if (typeof original === "number" && isPercentFraction(v)) return percentText(original);
   const { display: _display, ...rest } = v;
   void _display;
   return formatValue({ ...rest, value: original });
@@ -89,7 +94,7 @@ export function parseEditInput(text: string, v?: DeckValue): number | string | n
 /**
  * The values after a manual edit in the data panel: the new value with `edited = { by, at, original }`
  * (original is the value before the first manual edit and survives later edits), and every derived value
- * recomputed. A percent-fraction value gets its "18%" display re-derived from the new value; any other
+ * recomputed. A percent-fraction value gets its display re-derived from the new value; any other
  * stored display text is dropped so the new value shows. Derived values are read-only, and a number value
  * only takes a number.
  */
@@ -106,9 +111,8 @@ export function applyManualEdit(
   if (typeof cur.value === "number" && (typeof value !== "number" || !Number.isFinite(value))) throw new Error("请输入数字");
   const { display, ...rest } = cur;
   const next: DeckValue = { ...rest, value, edited: { by, at, original: cur.edited ? cur.edited.original : cur.value } };
-  if (display && isPercentFraction(cur) && typeof value === "number") {
-    next.display = `${(value * 100).toFixed(decimalsOf(display))}%`;
-  }
+  // show exactly what was typed (17.5% stays "17.5%"), so the cell stays a percent cell
+  if (display && isPercentFraction(cur) && typeof value === "number") next.display = percentText(value);
   return computeDerived({ ...values, [key]: next });
 }
 
