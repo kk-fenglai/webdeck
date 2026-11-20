@@ -16,7 +16,7 @@ export function anthropic() {
   return _client;
 }
 
-export async function logRun(row: { orgId: string; deckId?: string | null; userId?: string | null; kind: "generate" | "revise" | "translate" | "extract" | "shortlist"; input: Record<string, unknown>; model?: string; usage?: { input_tokens: number; output_tokens: number } | null; durationMs: number; status: "ok" | "failed"; error?: string }) {
+export async function logRun(row: { orgId: string; deckId?: string | null; userId?: string | null; kind: "generate" | "revise" | "translate" | "extract" | "shortlist" | "report"; input: Record<string, unknown>; model?: string; usage?: { input_tokens: number; output_tokens: number } | null; durationMs: number; status: "ok" | "failed"; error?: string }) {
   try {
     await db.insert(generations).values({
       orgId: row.orgId, deckId: row.deckId ?? null, userId: row.userId ?? null, kind: row.kind, input: row.input, model: row.model ?? (MOCK ? "mock" : MODEL),

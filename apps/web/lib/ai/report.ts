@@ -1,0 +1,137 @@
+import { getTheme } from "@webdeck/deck";
+import { themeDesign } from "@webdeck/deck/designs";
+import type { DeckData } from "../../../../packages/deck/src/data";
+import { sheetsToPrompt } from "@/lib/extract/sheets";
+import type { SourceFile } from "@/lib/reports/sources";
+import { anthropic, MODEL, MOCK, logRun } from "./client";
+import { COPY_RULES } from "./style-rules";
+
+export const REPORT_SYSTEM = `You help an employee build an internal work report that will be presented aloud, as WebDeck Markdown slides. You write the slides; the employee edits them afterwards.
+
+Report style (演讲型)
+- Each slide carries one point: a headline that states the point, plus 1 to 3 short lines, or one chart. If it does not fit, split it into two slides. No paragraphs.
+- Put the conclusion first. Usual order: conclusion, progress, data, risks, next steps. Skip a part when the sources and the employee give nothing for it.
+- Speaker notes go after a line containing only "???" at the end of a slide; keep them to what the speaker should say aloud.
+- A slide may start with <!-- .class: cover|split|center -->. Slides are separated by the <slide> tags below, never by "---".
+- Write in the report language given in the user message.
+
+Numbers
+- Never write a number, percentage or amount from the sources as literal text in a slide. Write {{v:key}} and define the value in the <data> block. Keys are lowercase letters, digits and underscores.
+- A number you calculate (sum, difference, growth rate, ratio, average) must be declared as a value with source {"kind":"derived","op":"sum"|"diff"|"pct_change"|"ratio"|"avg","of":[keys of other values]}. diff is of[0]-of[1]; pct_change is (of[0]-of[1])/of[1] in percent; ratio is of[0]/of[1]. Do the arithmetic yourself for "value" and use the same unit rules. Never calculate a figure in your head and write it as a plain value.
+- A value read from a spreadsheet has source {"kind":"cell","fileId":…,"sheet":…,"cell":"B2"}; the value must equal that cell. A value read from a document has source {"kind":"quote","fileId":…,"page":N,"quote":"exact words copied from the page"}.
+- A value the employee told you in chat, with no file behind it, has "source": null.
+- Every fact you cannot source: write [[待补充：what is missing]] in the slide instead of guessing. Never invent figures, names or reasons.
+- Charts go on a slide as {{chart:key}} and are defined in <data>: {"key","type":"bar"|"line"|"table","title","categories":[…],"series":[{"name","valueKeys":[value keys, one per category]}]}. Only reference keys that you define in <data> or that already exist in the current values.
+
+${COPY_RULES}
+
+Output format (exactly this, nothing else outside the tags)
+<data>{"values":[{"key","label","value","unit"?,"display"?,"source"}],"charts":[…]}</data>
+<slide>
+one slide of Markdown
+</slide>
+<slide>…</slide>
+<reply>a short note for the employee: the outline, which items are marked 待补充, and where each changed number comes from</reply>
+
+Emit <data> first, then the slides in order, then <reply>. Valid JSON in <data>, with only the values and charts that are new or changed. When asked to change one slide, output exactly one <slide> that replaces it.`;
+
+function reportSystem(theme: string) {
+  const { meta } = getTheme(theme);
+  const design = themeDesign(meta.slug);
+  return [
+    { type: "text" as const, text: REPORT_SYSTEM },
+    { type: "text" as const, text: `<design theme="${meta.slug}">\n${design || `${meta.name}: ${meta.tagline}`}\n</design>`, cache_control: { type: "ephemeral" as const } },
+  ];
+}
+
+export type ReportStreamOpts = {
+  orgId: string; deckId: string; userId: string; theme: string; lang: string;
+  history: { role: "user" | "assistant"; content: string }[];
+  instruction: string; markdown: string; data: DeckData;
+  slideIndex: number | null; sources: SourceFile[];
+};
+
+function sourcesText(sources: SourceFile[]) {
+  if (!sources.length) return "(no source files)";
+  return sources.map((f) => {
+    const sheets = f.sheets?.length ? `Sheets (cell address = shown text):\n${sheetsToPrompt(f.sheets)}` : "";
+    const pages = f.pages.map((p) => `[page ${p.page}]\n${p.text}`).join("\n\n");
+    return `<file id="${f.id}">\n${[sheets, pages].filter(Boolean).join("\n\n") || "(empty)"}\n</file>`;
+  }).join("\n\n");
+}
+
+const valuesText = (data: DeckData) => {
+  const rows = Object.values(data.values).map((v) => ({ key: v.key, label: v.label, value: v.value, unit: v.unit, source: v.source }));
+  return JSON.stringify({ values: rows, charts: Object.values(data.charts) });
+};
+
+export function reportUserMessage(o: ReportStreamOpts) {
+  const scope = o.slideIndex === null
+    ? o.markdown.trim() ? `Current report Markdown (revise it as instructed and output all slides):\n<report>\n${o.markdown}\n</report>` : "There is no report yet: write all slides."
+    : `Change only slide ${o.slideIndex + 1}. Current slide Markdown:\n<slide>\n${o.markdown}\n</slide>\nOutput exactly one <slide> that replaces it.`;
+  return `Report language: ${o.lang}\n\nSource files:\n${sourcesText(o.sources)}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${valuesText(o.data)}\n\n${scope}\n\nInstruction: ${o.instruction}`;
+}
+
+/** Streams the model's raw tagged output; feed it to ReportStreamParser. Logs usage once, on completion or failure. */
+export async function* streamReport(opts: ReportStreamOpts): AsyncIterable<string> {
+  const started = Date.now();
+  const input = { slide: opts.slideIndex, instruction: opts.instruction };
+  let usage: { input_tokens: number; output_tokens: number } | null = null;
+  let status: "ok" | "failed" = "failed";
+  let error: string | undefined = "stream abandoned";
+  try {
+    if (MOCK) {
+      for await (const c of mockChunks(opts)) { yield c; await new Promise((r) => setTimeout(r, 40)); }
+    } else {
+      const stream = anthropic().messages.stream({
+        model: MODEL, max_tokens: 16000,
+        system: reportSystem(opts.theme),
+        messages: [...opts.history, { role: "user", content: reportUserMessage(opts) }],
+      });
+      for await (const ev of stream) {
+        if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") yield ev.delta.text;
+      }
+      const final = await stream.finalMessage();
+      usage = final.usage;
+      if (final.stop_reason === "refusal") throw new Error("模型拒绝了这次请求");
+      if (final.stop_reason === "max_tokens") throw new Error("输出过长被截断，请缩小范围后重试");
+    }
+    status = "ok"; error = undefined;
+  } catch (e) {
+    error = (e as Error).message;
+    throw e;
+  } finally {
+    await logRun({ orgId: opts.orgId, deckId: opts.deckId, userId: opts.userId, kind: "report", input, usage, durationMs: Date.now() - started, status, error });
+  }
+}
+
+// ---------- mock (WEBDECK_AI_MOCK=1), modelled on examples/fixtures/report-zh.md ----------
+const MOCK_DATA = {
+  values: [
+    { key: "rev_jul", label: "7月收入", value: 420, unit: "万元", source: { kind: "cell", fileId: "q3-sales.xlsx", sheet: "月度汇总", cell: "B2" } },
+    { key: "rev_aug", label: "8月收入", value: 465, unit: "万元", source: { kind: "cell", fileId: "q3-sales.xlsx", sheet: "月度汇总", cell: "B3" } },
+    { key: "rev_sep", label: "9月收入", value: 515, unit: "万元", source: { kind: "cell", fileId: "q3-sales.xlsx", sheet: "月度汇总", cell: "B4" } },
+    { key: "rev_q3", label: "第三季度收入", value: 1400, unit: "万元", source: { kind: "derived", op: "sum", of: ["rev_jul", "rev_aug", "rev_sep"] } },
+    { key: "rev_q2", label: "第二季度收入", value: 1250, unit: "万元", source: { kind: "cell", fileId: "q3-sales.xlsx", sheet: "月度汇总", cell: "B6" } },
+    { key: "rev_qoq", label: "收入环比", value: 12, unit: "%", source: { kind: "derived", op: "pct_change", of: ["rev_q3", "rev_q2"] } },
+    { key: "cust_lost", label: "流失客户", value: 3, unit: "家", source: { kind: "cell", fileId: "q3-sales.xlsx", sheet: "月度汇总", cell: "B11" } },
+  ],
+  charts: [{ key: "rev_month", type: "bar", title: "月收入（万元）", categories: ["7月", "8月", "9月"], series: [{ name: "2026", valueKeys: ["rev_jul", "rev_aug", "rev_sep"] }] }],
+};
+const MOCK_SLIDES = [
+  "<!-- .class: cover -->\n# 第三季度经营汇报\n\n销售部 · 2026 年 7 月至 9 月",
+  "## 本季收入 {{v:rev_q3}}，环比增长 {{v:rev_qoq}}\n\n- 上季是 {{v:rev_q2}}\n- 三个月一个比一个高\n\n???\n先讲结论，后面分收入、客户和风险。",
+  "## 收入每月都在涨\n\n{{chart:rev_month}}",
+  "## 9 月收入 {{v:rev_sep}}，是全季最高\n\n- 7 月是 {{v:rev_jul}}，8 月是 {{v:rev_aug}}",
+  "## 流失了 {{v:cust_lost}}客户\n\n- 原因：[[待补充：流失客户的原因]]",
+  "## 要盯紧的事\n\n- 大客户集中度偏高，前三家占比 [[待补充：前三客户收入占比]]\n- 交期要提前确认",
+  "## 下季度做三件事\n\n- 把月收入稳定在 {{v:rev_sep}} 以上\n- 回访流失客户\n- 补齐发货人手",
+  "<!-- .class: center -->\n## 需要的支持\n\n仓库增加两名临时工，十月前到位",
+];
+
+async function* mockChunks(o: ReportStreamOpts): AsyncGenerator<string> {
+  const text = o.slideIndex === null
+    ? `<data>${JSON.stringify(MOCK_DATA)}</data>\n${MOCK_SLIDES.map((s) => `<slide>\n${s}\n</slide>`).join("\n")}\n<reply>已生成 8 页：结论、收入、客户、风险、下一步。流失原因和前三客户占比标了待补充；收入数字来自 q3-sales.xlsx。</reply>`
+    : `<data>${JSON.stringify({ values: [], charts: [] })}</data>\n<slide>\n${o.markdown.trim()}\n\n<!-- revised: ${o.instruction} -->\n</slide>\n<reply>已按要求改了第 ${o.slideIndex + 1} 页。</reply>`;
+  for (let i = 0; i < text.length; i += 12) yield text.slice(i, i + 12);
+}

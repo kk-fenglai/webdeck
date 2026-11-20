@@ -314,7 +314,7 @@ export const generations = pgTable("generations", {
   orgId: text("org_id").notNull(),
   deckId: text("deck_id"),
   userId: text("user_id"),
-  kind: text("kind").$type<"generate" | "revise" | "translate" | "extract" | "shortlist">().notNull(),
+  kind: text("kind").$type<"generate" | "revise" | "translate" | "extract" | "shortlist" | "report">().notNull(),
   input: jsonb("input").$type<Record<string, unknown>>().notNull().default({}),
   model: text("model"),
   inputTokens: integer("input_tokens"),
