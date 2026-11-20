@@ -49,6 +49,8 @@ export type ReportStreamOpts = {
   history: { role: "user" | "assistant"; content: string }[];
   instruction: string; markdown: string; data: DeckData;
   slideIndex: number | null; sources: SourceFile[];
+  /** Aborting stops the model request (client went away). */
+  signal?: AbortSignal;
 };
 
 function sourcesText(sources: SourceFile[]) {
@@ -81,13 +83,17 @@ export async function* streamReport(opts: ReportStreamOpts): AsyncIterable<strin
   let error: string | undefined = "stream abandoned";
   try {
     if (MOCK) {
-      for await (const c of mockChunks(opts)) { yield c; await new Promise((r) => setTimeout(r, 40)); }
+      for await (const c of mockChunks(opts)) {
+        opts.signal?.throwIfAborted();
+        yield c;
+        await new Promise((r) => setTimeout(r, 40));
+      }
     } else {
       const stream = anthropic().messages.stream({
         model: MODEL, max_tokens: 16000,
         system: reportSystem(opts.theme),
         messages: [...opts.history, { role: "user", content: reportUserMessage(opts) }],
-      });
+      }, { signal: opts.signal });
       for await (const ev of stream) {
         if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") yield ev.delta.text;
       }

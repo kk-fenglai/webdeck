@@ -1,0 +1,101 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { assembleMarkdown, carryReferencedValues, completedTurns, dedupeByKey, pickCharts, reportSlides, turnNotices } from "./turn";
+import type { DeckChart, DeckValue } from "../../../../packages/deck/src/data";
+
+const val = (key: string, value: number | string, extra: Partial<DeckValue> = {}): DeckValue => ({
+  key, label: key, value, source: null, edited: null, ...extra,
+});
+const chart = (key: string, valueKeys: string[]): DeckChart => ({ key, type: "bar", categories: valueKeys, series: [{ name: "s", valueKeys }] });
+
+test("dedupeByKey keeps the last item for each key", () => {
+  const out = dedupeByKey([val("a", 1), val("b", 2), val("a", 3)]);
+  assert.deepEqual(out.map((v) => [v.key, v.value]), [["b", 2], ["a", 3]]);
+});
+
+test("deck scope joins the slides with --- separators", () => {
+  const md = assembleMarkdown("# old", ["# one", "## two"], null);
+  assert.equal(md, "# one\n\n---\n\n## two\n");
+  assert.deepEqual(reportSlides(md), ["# one", "## two"]);
+});
+
+test("slide scope replaces only the given page and keeps the rest", () => {
+  const current = "# one\n\n---\n\n## two\n\n---\n\n## three\n";
+  const md = assembleMarkdown(current, ["## TWO"], 1);
+  assert.deepEqual(reportSlides(md), ["# one", "## TWO", "## three"]);
+});
+
+test("slide scope keeps frontmatter and inserts every returned slide in place", () => {
+  const current = "---\ntitle: T\n---\n# one\n\n---\n\n## two\n";
+  const md = assembleMarkdown(current, ["## a", "## b"], 0);
+  assert.ok(md.startsWith("---\ntitle: T\n---\n"));
+  assert.deepEqual(reportSlides(md), ["## a", "## b", "## two"]);
+});
+
+test("slide scope rejects an index outside the deck", () => {
+  assert.throws(() => assembleMarkdown("# one", ["## x"], 3), /第 4 页不存在/);
+});
+
+test("no slides is an error", () => {
+  assert.throws(() => assembleMarkdown("# one", [], null), /没有输出页面/);
+});
+
+test("carryReferencedValues keeps unedited values the new deck still uses, following charts and derived inputs", () => {
+  const current = {
+    a: val("a", 1),
+    b: val("b", 2),
+    sum: val("sum", 3, { source: { kind: "derived", op: "sum", of: ["a", "b"] } }),
+    c: val("c", 4),
+    unused: val("unused", 5),
+    edited: val("edited", 6, { edited: { by: "u", at: "t", original: 1 } }),
+  };
+  const charts = [chart("ch", ["c"])];
+  const carried = carryReferencedValues(current, [val("new", 9)], "# {{v:sum}} {{v:new}} {{v:edited}}\n\n{{chart:ch}}", charts);
+  assert.deepEqual(carried.map((v) => v.key).sort(), ["a", "b", "c", "sum"]);
+});
+
+test("carryReferencedValues lets incoming values win and follows their derived inputs", () => {
+  const current = { a: val("a", 1), b: val("b", 2) };
+  const incoming = [val("a", 10), val("g", 0, { source: { kind: "derived", op: "pct_change", of: ["a", "b"] } })];
+  const carried = carryReferencedValues(current, incoming, "# {{v:g}}", []);
+  assert.deepEqual(carried.map((v) => v.key), ["b"]);
+});
+
+test("pickCharts: incoming wins; deck scope keeps only charts the Markdown references", () => {
+  const current = { old: chart("old", ["a"]), keep: chart("keep", ["a"]) };
+  const incoming = [chart("keep", ["b"]), chart("fresh", ["c"])];
+  const deck = pickCharts(current, incoming, "{{chart:keep}} {{chart:fresh}}", "deck");
+  assert.deepEqual(Object.keys(deck).sort(), ["fresh", "keep"]);
+  assert.deepEqual(deck.keep.series[0].valueKeys, ["b"]);
+  const slide = pickCharts(current, incoming, "{{chart:fresh}}", "slide");
+  assert.deepEqual(Object.keys(slide).sort(), ["fresh", "keep", "old"]);
+});
+
+test("turnNotices describes dropped, corrected and source-changed values and style problems in Chinese", () => {
+  const notices = turnNotices({
+    labels: { a: "7月收入", b: "8月收入", c: "流失客户" },
+    dropped: [{ key: "a", reason: "来源文件不存在" }],
+    corrected: [{ key: "b", from: 460, to: 465 }],
+    sourceChanged: [{ key: "c", edited: 4, fileNow: 3 }],
+    styleProblems: ["赋能", "emoji"],
+  });
+  assert.deepEqual(notices, [
+    "「7月收入」没有采用：来源文件不存在",
+    "「8月收入」按来源文件改为 465（模型写的是 460）",
+    "「流失客户」保留了手动修改的 4，来源文件里现在是 3",
+    "文案里有不建议的写法：赋能、emoji",
+  ]);
+});
+
+test("turnNotices falls back to the key and is empty when nothing happened", () => {
+  assert.deepEqual(turnNotices({ labels: {}, dropped: [], corrected: [], sourceChanged: [], styleProblems: [] }), []);
+  assert.deepEqual(turnNotices({ labels: {}, dropped: [{ key: "x", reason: "r" }], corrected: [], sourceChanged: [], styleProblems: [] }), ["「x」没有采用：r"]);
+});
+
+test("completedTurns keeps user+assistant pairs, skips failed turns and keeps the last N", () => {
+  const u = (content: string) => ({ role: "user" as const, content });
+  const a = (content: string) => ({ role: "assistant" as const, content });
+  const msgs = [u("1"), a("r1"), u("failed"), u("2"), a("r2"), u("3"), a("r3"), u("pending")];
+  assert.deepEqual(completedTurns(msgs, 10).map((m) => m.content), ["1", "r1", "2", "r2", "3", "r3"]);
+  assert.deepEqual(completedTurns(msgs, 2).map((m) => m.content), ["2", "r2", "3", "r3"]);
+});

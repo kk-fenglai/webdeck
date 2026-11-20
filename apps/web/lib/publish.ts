@@ -1,6 +1,7 @@
 import { and, desc, eq } from "drizzle-orm";
-import { buildDeck, esc } from "@webdeck/deck";
-import { db } from "@/lib/db";
+import { buildDeck, esc, type DeckData } from "@webdeck/deck";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
+import { db, type Db, type schema } from "@/lib/db";
 import { decks, deckVersions, publications, orgs, deckTranslations, publicationLangs } from "@/lib/db/schema";
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
@@ -8,9 +9,11 @@ import { shareUrl } from "@/lib/urls";
 
 type Deck = typeof decks.$inferSelect;
 type Org = typeof orgs.$inferSelect;
+/** The db itself or an open transaction on it (node-postgres). */
+export type DbExecutor = Db | Parameters<Parameters<NodePgDatabase<typeof schema>["transaction"]>[0]>[0];
 
 /** Renders a deck's Markdown into the single-file HTML that gets stored and served. */
-export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "customerName">, org: Pick<Org, "brand" | "name">, markdown: string, slug?: string) {
+export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "customerName">, org: Pick<Org, "brand" | "name">, markdown: string, slug?: string, data?: DeckData) {
   const company = org.brand.companyName || org.name;
   const description = deck.customerName ? `${company} · Proposal for ${deck.customerName}` : `${company} · Proposal`;
   const og = [
@@ -25,20 +28,21 @@ export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "cu
     meta: { title: deck.title, lang: deck.lang, theme: deck.theme, description },
     brand: { primary: org.brand.primary, secondary: org.brand.secondary },
     head: og + "\n",
+    data,
   });
 }
 
-/** Saves a new immutable version of the deck and points the deck at it. */
-export async function createVersion(deck: Deck, org: Org, markdown: string, userId: string, note?: string) {
-  const [last] = await db.select({ version: deckVersions.version }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(1);
+/** Saves a new immutable version of the deck and points the deck at it. `data` (reports) is rendered and snapshotted with it. */
+export async function createVersion(deck: Deck, org: Org, markdown: string, userId: string, note?: string, data?: DeckData, exec: DbExecutor = db) {
+  const [last] = await exec.select({ version: deckVersions.version }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(1);
   const version = (last?.version ?? 0) + 1;
-  const built = renderDeckHtml(deck, org, markdown);
-  const [row] = await db.insert(deckVersions).values({
-    deckId: deck.id, version, markdown, html: built.html, slides: built.slides, slideTitles: built.slideTitles, note, createdBy: userId,
+  const built = renderDeckHtml(deck, org, markdown, undefined, data);
+  const [row] = await exec.insert(deckVersions).values({
+    deckId: deck.id, version, markdown, html: built.html, slides: built.slides, slideTitles: built.slideTitles, note, data, createdBy: userId,
   }).returning();
-  await db.update(decks).set({ markdown, currentVersionId: row.id, updatedAt: new Date() }).where(eq(decks.id, deck.id));
+  await exec.update(decks).set({ markdown, currentVersionId: row.id, updatedAt: new Date() }).where(eq(decks.id, deck.id));
   // translations were made from an older version → need re-sync (PRD 5.4)
-  if (last && markdown !== deck.markdown) await db.update(deckTranslations).set({ stale: true }).where(eq(deckTranslations.deckId, deck.id));
+  if (last && markdown !== deck.markdown) await exec.update(deckTranslations).set({ stale: true }).where(eq(deckTranslations.deckId, deck.id));
   return row;
 }
 
