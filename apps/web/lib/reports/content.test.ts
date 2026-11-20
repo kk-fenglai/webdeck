@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { reportEmbed, sameContent } from "./content";
+import { reportEmbed, sameContent, unlinkedAttachments } from "./content";
 import type { DeckData, DeckValue } from "../../../../packages/deck/src/data";
 
 const val = (key: string, value: number | string, extra: Partial<DeckValue> = {}): DeckValue => ({ key, label: key, value, source: null, edited: null, ...extra });
@@ -31,7 +31,7 @@ test("reportEmbed carries metadata, values and charts but not source quotes", ()
     val("cost", 4, { source: { kind: "cell", fileId: "f1", sheet: "S", cell: "B2" }, edited: { by: "u", at: "2026-01-01", original: 3 } }),
   );
   d.charts.c = { key: "c", type: "bar", categories: ["a"], series: [{ name: "s", valueKeys: ["rev"] }] };
-  const out = reportEmbed({ title: "周报", period: "2026-W47" }, "销售部", "张三", 3, d, new Date("2026-11-20T00:00:00Z"));
+  const out = reportEmbed({ title: "周报", period: "2026-W47" }, "销售部", "张三", 3, d, new Date("2026-11-20T00:00:00Z"), { files: { f1: "sales.xlsx" }, users: { u: "李四" } });
   assert.equal(out.title, "周报");
   assert.equal(out.department, "销售部");
   assert.equal(out.period, "2026-W47");
@@ -41,8 +41,22 @@ test("reportEmbed carries metadata, values and charts but not source quotes", ()
   const json = JSON.stringify(out);
   assert.ok(!json.includes("secret original text"));
   const values = out.values as Record<string, DeckValue>;
-  assert.deepEqual(values.cost.edited, { by: "u", at: "2026-01-01", original: 3 });
-  assert.deepEqual(values.cost.source, { kind: "cell", fileId: "f1", sheet: "S", cell: "B2" });
-  assert.equal((values.rev.source as { page: number }).page, 2);
+  assert.deepEqual(values.cost.edited, { by: "李四", at: "2026-01-01", original: 3 });
+  assert.deepEqual(values.cost.source, { kind: "cell", file: "sales.xlsx", sheet: "S", cell: "B2" });
+  assert.deepEqual(values.rev.source, { kind: "quote", file: "sales.xlsx", page: 2 });
+  assert.ok(!json.includes("f1") && !json.includes('"u"'));
   assert.ok((out.charts as Record<string, unknown>).c);
+});
+
+test("unknown editor is omitted and unknown file has no name", () => {
+  const d = data(val("x", 1, { source: { kind: "cell", fileId: "gone", sheet: "S", cell: "A1" }, edited: { by: "ghost", at: "t", original: 0 } }));
+  const out = reportEmbed({ title: "t", period: null }, null, null, 1, d);
+  const x = (out.values as Record<string, { source: unknown; edited: unknown }>).x;
+  assert.deepEqual(x.source, { kind: "cell", sheet: "S", cell: "A1" });
+  assert.deepEqual(x.edited, { at: "t", original: 0 });
+});
+
+test("unlinkedAttachments lists ids not linked to the report", () => {
+  assert.deepEqual(unlinkedAttachments(["a", "b", "c"], ["a", "c"]), ["b"]);
+  assert.deepEqual(unlinkedAttachments([], ["a"]), []);
 });

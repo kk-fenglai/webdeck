@@ -4,6 +4,7 @@ import type { DeckChart, DeckValue } from "@webdeck/deck";
 import { db } from "@/lib/db";
 import { deckMessages, decks } from "@/lib/db/schema";
 import { currentMembership } from "@/lib/tenant";
+import { unlinkedAttachments } from "@/lib/reports/content";
 import { requireLevel } from "@/lib/reports/permissions";
 import { loadDeckData, loadSources, saveTurn } from "@/lib/reports/store";
 import { ReportStreamParser, type ReportEvent } from "@/lib/reports/stream";
@@ -56,6 +57,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     loadDeckData(deck.id),
     loadSources(deck.id),
   ]);
+  if (unlinkedAttachments(attachments, sources.map((s) => s.id)).length) return NextResponse.json({ error: "bad attachments" }, { status: 400 });
   await db.insert(deckMessages).values({ deckId: deck.id, userId: m.user.id, role: "user", content: message, attachments, slideIndex });
 
   const abort = new AbortController();

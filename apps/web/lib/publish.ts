@@ -1,7 +1,7 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { buildDeck, esc, type DeckData } from "@webdeck/deck";
 import { db, type Db, type Tx } from "@/lib/db";
-import { decks, deckVersions, publications, orgs, deckTranslations, publicationLangs, departments, users } from "@/lib/db/schema";
+import { decks, deckVersions, publications, orgs, deckTranslations, publicationLangs, departments, users, knowledgeFiles } from "@/lib/db/schema";
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
@@ -53,7 +53,17 @@ export type PublishSettings = { password?: string | null; clearPassword?: boolea
 async function reportEmbedFor(deck: Deck, data: DeckData) {
   const [dept] = deck.departmentId ? await db.select({ name: departments.name }).from(departments).where(eq(departments.id, deck.departmentId)).limit(1) : [];
   const [owner] = await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, deck.ownerId)).limit(1);
-  return (version: number) => reportEmbed(deck, dept?.name ?? null, owner?.name ?? owner?.email ?? null, version, data);
+  const fileIds = [...new Set(Object.values(data.values).flatMap((v) => (v.source && v.source.kind !== "derived" ? [v.source.fileId] : [])))];
+  const userIds = [...new Set(Object.values(data.values).flatMap((v) => (v.edited ? [v.edited.by] : [])))];
+  const [files, editors] = await Promise.all([
+    fileIds.length ? db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name }).from(knowledgeFiles).where(and(eq(knowledgeFiles.orgId, deck.orgId), inArray(knowledgeFiles.id, fileIds))) : [],
+    userIds.length ? db.select({ id: users.id, name: users.name, email: users.email }).from(users).where(inArray(users.id, userIds)) : [],
+  ]);
+  const names = {
+    files: Object.fromEntries(files.map((f) => [f.id, f.name])),
+    users: Object.fromEntries(editors.flatMap((u) => (u.name ? [[u.id, u.name]] : []))),
+  };
+  return (version: number) => reportEmbed(deck, dept?.name ?? null, owner?.name ?? owner?.email ?? null, version, data, new Date(), names);
 }
 
 /** Creates or updates the publication for a deck so the short link serves the deck's current version. */
@@ -63,9 +73,9 @@ export async function publishDeck(deck: Deck, org: Org, userId: string, settings
   let versionId = deck.currentVersionId;
   let version: number | null = null;
   if (versionId) {
-    const [v] = await db.select({ id: deckVersions.id, version: deckVersions.version, markdown: deckVersions.markdown, data: deckVersions.data, note: deckVersions.note }).from(deckVersions).where(eq(deckVersions.id, versionId)).limit(1);
-    // a report version made by a chat turn has no embedded data copy, so only an earlier publish snapshot can be reused
-    if (v && sameContent(v, deck, data) && (!isReport || v.note === "publish")) version = v.version; else versionId = null;
+    const [v] = await db.select({ id: deckVersions.id, version: deckVersions.version, markdown: deckVersions.markdown, data: deckVersions.data }).from(deckVersions).where(eq(deckVersions.id, versionId)).limit(1);
+    // a report always gets a fresh version: title, period, department and author live in the embedded data and <title>
+    if (v && sameContent(v, deck, data) && !isReport) version = v.version; else versionId = null;
   }
   if (!versionId) {
     const embedFor = isReport ? await reportEmbedFor(deck, data!) : undefined;

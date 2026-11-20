@@ -18,7 +18,19 @@ export function sameContent(v: { markdown: string; data: DeckData | null }, deck
   return stable(v.data) === stable(data);
 }
 
-/** The data copy written into <script id="webdeck-data">: metadata, every value with its origin and edit record, chart definitions. No source text. */
+/** Attachment ids the caller sent that are not linked to this report. */
+export function unlinkedAttachments(ids: string[], linked: Iterable<string>): string[] {
+  const ok = new Set(linked);
+  return ids.filter((id) => !ok.has(id));
+}
+
+export type EmbedNames = { files: Record<string, string>; users: Record<string, string> };
+
+/**
+ * The data copy written into <script id="webdeck-data">: metadata, every value with its origin and edit record,
+ * chart definitions. No source text and no internal ids: files appear by name, editors by display name
+ * (omitted when unknown).
+ */
 export function reportEmbed(
   deck: { title: string; period: string | null },
   departmentName: string | null,
@@ -26,11 +38,23 @@ export function reportEmbed(
   version: number,
   data: DeckData,
   publishedAt: Date = new Date(),
+  names: EmbedNames = { files: {}, users: {} },
 ): Record<string, unknown> {
-  const values: Record<string, DeckValue> = {};
+  const values: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(data.values)) {
-    const source = v.source && v.source.kind === "quote" ? { kind: "quote" as const, fileId: v.source.fileId, page: v.source.page } : v.source;
-    values[k] = { ...v, source } as DeckValue;
+    let source: unknown = v.source;
+    if (v.source && v.source.kind !== "derived") {
+      const { fileId, ...rest } = v.source;
+      const file = names.files[fileId];
+      source = { ...rest, ...(file ? { file } : {}) };
+      if (v.source.kind === "quote") delete (source as { quote?: string }).quote;
+    }
+    let edited: unknown = null;
+    if (v.edited) {
+      const by = names.users[v.edited.by];
+      edited = { ...(by ? { by } : {}), at: v.edited.at, original: v.edited.original };
+    }
+    values[k] = { ...v, source, edited };
   }
   return {
     title: deck.title,
