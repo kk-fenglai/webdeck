@@ -14,7 +14,8 @@
     "dev": "npm run dev -w web",
     "build": "npm run build -w web",
     "db:generate": "npm run db:generate -w web",
-    "db:migrate": "npm run db:migrate -w web"
+    "db:migrate": "npm run db:migrate -w web",
+    "test": "node --import tsx --test \"packages/**/*.test.ts\" \"apps/web/lib/**/*.test.ts\""
   },
   "keywords": ["presentation", "slides", "html", "markdown", "ai", "ppt"],
   "license": "MIT",

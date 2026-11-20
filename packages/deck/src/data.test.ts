@@ -1,0 +1,90 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { computeDerived, formatValue, type DeckValue, type DerivedOp } from "./data";
+
+function val(key: string, value: number | string): DeckValue {
+  return { key, label: key, value, source: null, edited: null };
+}
+function der(key: string, op: DerivedOp, of: string[], unit?: string): DeckValue {
+  return { ...val(key, 0), unit, source: { kind: "derived", op, of } };
+}
+
+test("pct_change computes from referenced values", () => {
+  const out = computeDerived({
+    a: val("a", 118),
+    b: val("b", 100),
+    g: { ...val("g", 0), unit: "%", source: { kind: "derived", op: "pct_change", of: ["a", "b"] } },
+  });
+  assert.equal(out.g.value, 18);
+});
+
+test("pct_change keeps one decimal", () => {
+  const out = computeDerived({ a: val("a", 10), b: val("b", 3), g: der("g", "pct_change", ["a", "b"]) });
+  assert.equal(out.g.value, 233.3);
+});
+
+test("sum / diff / ratio / avg", () => {
+  const base = { a: val("a", 1), b: val("b", 2), c: val("c", 3), x: val("x", 5), y: val("y", 2), p: val("p", 1), q: val("q", 4), m: val("m", 2), n: val("n", 4) };
+  const out = computeDerived({
+    ...base,
+    s: der("s", "sum", ["a", "b", "c"]),
+    d: der("d", "diff", ["x", "y"]),
+    r: der("r", "ratio", ["p", "q"]),
+    v: der("v", "avg", ["m", "n"]),
+  });
+  assert.equal(out.s.value, 6);
+  assert.equal(out.d.value, 3);
+  assert.equal(out.r.value, 0.25);
+  assert.equal(out.v.value, 3);
+});
+
+test("derived of a derived resolves in dependency order", () => {
+  const out = computeDerived({
+    d: der("d", "diff", ["c", "a"]),
+    c: der("c", "sum", ["a", "b"]),
+    a: val("a", 4),
+    b: val("b", 6),
+  });
+  assert.equal(out.c.value, 10);
+  assert.equal(out.d.value, 6);
+});
+
+test("missing or non-numeric input yields value '' and leaves others intact", () => {
+  const out = computeDerived({
+    a: val("a", 1),
+    t: val("t", "text"),
+    m: der("m", "sum", ["a", "nope"]),
+    n: der("n", "sum", ["a", "t"]),
+    ok: der("ok", "sum", ["a", "a"]),
+  });
+  assert.equal(out.m.value, "");
+  assert.equal(out.n.value, "");
+  assert.equal(out.ok.value, 2);
+  assert.equal(out.a.value, 1);
+  assert.equal(out.t.value, "text");
+});
+
+test("division by zero yields ''", () => {
+  const out = computeDerived({ a: val("a", 1), z: val("z", 0), r: der("r", "ratio", ["a", "z"]), g: der("g", "pct_change", ["a", "z"]) });
+  assert.equal(out.r.value, "");
+  assert.equal(out.g.value, "");
+});
+
+test("cycle does not hang: both keys become ''", () => {
+  const out = computeDerived({ a: der("a", "sum", ["b"]), b: der("b", "sum", ["a"]) });
+  assert.equal(out.a.value, "");
+  assert.equal(out.b.value, "");
+});
+
+test("does not mutate its input", () => {
+  const input = { a: val("a", 1), s: der("s", "sum", ["a"]) };
+  computeDerived(input);
+  assert.equal(input.s.value, 0);
+});
+
+test("formatValue uses display when present, else value + unit", () => {
+  assert.equal(formatValue({ ...val("x", 18), unit: "%" }), "18%");
+  assert.equal(formatValue({ ...val("x", 0.18), display: "18%" }), "18%");
+  assert.equal(formatValue({ ...val("x", 1234567), unit: "万元" }), "1,234,567万元");
+  assert.equal(formatValue(val("x", "")), "");
+});
