@@ -3,6 +3,8 @@ import {
 } from "drizzle-orm/pg-core";
 import type { AdapterAccountType } from "next-auth/adapters";
 import { relations, sql } from "drizzle-orm";
+import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
+import type { DocDefaults, Level } from "@/lib/reports/types";
 
 // ---------- Auth.js tables ----------
 export const users = pgTable("users", {
@@ -44,7 +46,7 @@ export const verificationTokens = pgTable("verification_tokens", {
 
 // ---------- Tenancy ----------
 export type Brand = { companyName?: string; primary?: string; secondary?: string; logoUrl?: string; website?: string; whatsapp?: string };
-export type OrgSettings = { repeatNotifyMinutes?: number; defaultLang?: string; defaultTheme?: string };
+export type OrgSettings = { repeatNotifyMinutes?: number; defaultLang?: string; defaultTheme?: string; docDefaults?: DocDefaults };
 
 export const orgs = pgTable("orgs", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
@@ -99,6 +101,11 @@ export const decks = pgTable("decks", {
   markdown: text("markdown").notNull().default(""),
   currentVersionId: text("current_version_id"),
   status: text("status").$type<"draft" | "published" | "revoked">().notNull().default("draft"),
+  kind: text("kind").$type<"proposal" | "report">().notNull().default("proposal"),
+  departmentId: text("department_id").references(() => departments.id),
+  period: text("period"),
+  submittedAt: timestamp("submitted_at", { mode: "date" }),
+  visibility: text("visibility").$type<"inherit" | "private" | "org">().notNull().default("inherit"),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
 }, (t) => [index("decks_org").on(t.orgId), index("decks_owner").on(t.ownerId)]);
@@ -112,6 +119,7 @@ export const deckVersions = pgTable("deck_versions", {
   slides: integer("slides").notNull().default(0),
   slideTitles: jsonb("slide_titles").$type<string[]>().notNull().default([]),
   note: text("note"),
+  data: jsonb("data").$type<DeckData>(),
   createdBy: text("created_by").references(() => users.id),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("deck_versions_deck_version").on(t.deckId, t.version)]);
@@ -221,6 +229,8 @@ export const knowledgeFiles = pgTable("knowledge_files", {
   sourceUrl: text("source_url"),            // for kind = url
   pages: jsonb("pages").$type<PageText[]>().notNull().default([]),
   pageCount: integer("page_count").notNull().default(0),
+  purpose: text("purpose").$type<"knowledge" | "report">().notNull().default("knowledge"),
+  sheets: jsonb("sheets"),
   status: text("status").$type<"uploaded" | "extracting" | "ready" | "failed">().notNull().default("uploaded"),
   error: text("error"),
   cardsExtracted: integer("cards_extracted").notNull().default(0),
@@ -313,3 +323,64 @@ export const generations = pgTable("generations", {
   error: text("error"),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 }, (t) => [index("generations_org_created").on(t.orgId, t.createdAt)]);
+
+// ---------- Report studio ----------
+export const departments = pgTable("departments", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  cadence: text("cadence").$type<"weekly" | "monthly" | "quarterly">().notNull().default("weekly"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  archivedAt: timestamp("archived_at", { mode: "date" }),
+}, (t) => [index("departments_org").on(t.orgId)]);
+
+export const departmentMembers = pgTable("department_members", {
+  departmentId: text("department_id").notNull().references(() => departments.id, { onDelete: "cascade" }),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  role: text("role").$type<"lead" | "member">().notNull().default("member"),
+}, (t) => [primaryKey({ columns: [t.departmentId, t.userId] })]);
+
+export const spaceSettings = pgTable("space_settings", {
+  departmentId: text("department_id").primaryKey().references(() => departments.id, { onDelete: "cascade" }),
+  defaultMemberLevel: text("default_member_level").$type<Level>().notNull().default("view"),
+  allowExternalShare: boolean("allow_external_share").notNull().default(true),
+  allowDownload: boolean("allow_download").notNull().default(true),
+  watermark: boolean("watermark").notNull().default(false),
+});
+
+export const deckPermissions = pgTable("deck_permissions", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  deckId: text("deck_id").notNull().references(() => decks.id, { onDelete: "cascade" }),
+  principalKind: text("principal_kind").$type<"user" | "department" | "role">().notNull(),
+  principalId: text("principal_id").notNull(),
+  level: text("level").$type<Level>().notNull(),
+}, (t) => [index("deck_permissions_deck").on(t.deckId)]);
+
+export const deckSources = pgTable("deck_sources", {
+  deckId: text("deck_id").notNull().references(() => decks.id, { onDelete: "cascade" }),
+  fileId: text("file_id").notNull().references(() => knowledgeFiles.id, { onDelete: "cascade" }),
+  addedAt: timestamp("added_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.deckId, t.fileId] })]);
+
+export const deckValues = pgTable("deck_values", {
+  deckId: text("deck_id").notNull().references(() => decks.id, { onDelete: "cascade" }),
+  key: text("key").notNull(),
+  data: jsonb("data").$type<DeckValue>().notNull(),
+}, (t) => [primaryKey({ columns: [t.deckId, t.key] })]);
+
+export const deckCharts = pgTable("deck_charts", {
+  deckId: text("deck_id").notNull().references(() => decks.id, { onDelete: "cascade" }),
+  key: text("key").notNull(),
+  data: jsonb("data").$type<DeckChart>().notNull(),
+}, (t) => [primaryKey({ columns: [t.deckId, t.key] })]);
+
+export const deckMessages = pgTable("deck_messages", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  deckId: text("deck_id").notNull().references(() => decks.id, { onDelete: "cascade" }),
+  userId: text("user_id").references(() => users.id),
+  role: text("role").$type<"user" | "assistant">().notNull(),
+  content: text("content").notNull(),
+  attachments: jsonb("attachments").$type<string[]>().notNull().default([]),
+  slideIndex: integer("slide_index"),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("deck_messages_deck_created").on(t.deckId, t.createdAt)]);

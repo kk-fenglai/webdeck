@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { glossary, knowledgeFiles, productCards } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
@@ -24,7 +24,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
   const sp = await searchParams;
   const { t, lang, fmtDate } = await getI18n();
   const tab = sp.tab ?? "files";
-  const files = await db.select().from(knowledgeFiles).where(eq(knowledgeFiles.orgId, m.org.id)).orderBy(desc(knowledgeFiles.createdAt));
+  const files = await db.select().from(knowledgeFiles).where(and(eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.purpose, "knowledge"))).orderBy(desc(knowledgeFiles.createdAt));
   const cards = await db.select().from(productCards).where(eq(productCards.orgId, m.org.id)).orderBy(desc(productCards.updatedAt));
   const terms = await db.select().from(glossary).where(eq(glossary.orgId, m.org.id)).orderBy(glossary.term);
   const fileName = new Map(files.map((f) => [f.id, f.name]));
