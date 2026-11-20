@@ -57,33 +57,62 @@ function apply(op: DerivedOp, n: number[]): number | "" {
   }
 }
 
-/** Returns a copy of `values` with every derived value recomputed from its inputs. */
+const NUMBER = /^-?\d[\d,]*(?:\.\d+)?$/;
+const toNumber = (t: string) => (NUMBER.test(t) ? Number(t.replace(/,/g, "")) : NaN);
+
+/** Decimals used in a "12.5%" style display (0 when none). */
+const decimalsOf = (display: string) => display.match(/\.(\d+)\s*%/)?.[1].length ?? 0;
+
+/**
+ * A value stored as a fraction but shown as a percentage: a spreadsheet cell 0.18 formatted "18%" keeps
+ * value 0.18 and display "18%". The display may be rounded, so it matches when it is within half a unit of
+ * its last decimal (0.1823 shown "18%", 0.1823 shown "18.2%"). Values stored in points carry unit "%"
+ * instead and need no special care.
+ */
+export function isPercentFraction(v: DeckValue): boolean {
+  if (typeof v.value !== "number" || !v.display) return false;
+  const m = v.display.trim().match(/^(-?[\d,]*\.?\d+)\s*%$/);
+  if (!m) return false;
+  const shown = toNumber(m[1]);
+  return Number.isFinite(shown) && Math.abs(shown - v.value * 100) <= 0.5 * 10 ** -decimalsOf(v.display) + 1e-9;
+}
+
+/** A fraction written as a percentage with exactly the decimals it needs (0.175 → "17.5%", 0.16 → "16%"), at most 4. */
+export const percentText = (fraction: number) => `${Number((fraction * 100).toFixed(4))}%`;
+
+/**
+ * Returns a copy of `values` with every derived value recomputed from its inputs. A derived value never keeps
+ * a stored display: with unit "%" it is shown as a percentage of the fraction when the result is a fraction
+ * (ratio, or sum/diff/avg of percent-fraction inputs); otherwise it shows value + unit.
+ */
 export function computeDerived(values: Record<string, DeckValue>): Record<string, DeckValue> {
-  const out: Record<string, DeckValue> = {};
-  const done = new Map<string, number | string>();
+  const done = new Map<string, DeckValue>();
   const visiting = new Set<string>();
 
-  const resolve = (key: string): number | string => {
+  const resolve = (key: string): DeckValue | undefined => {
     const v = values[key];
-    if (!v) return "";
+    if (!v) return undefined;
     const src = v.source;
-    if (!src || src.kind !== "derived") return v.value;
+    if (!src || src.kind !== "derived") return v;
     const cached = done.get(key);
-    if (cached !== undefined) return cached;
-    if (visiting.has(key)) return "";
+    if (cached) return cached;
+    if (visiting.has(key)) return { ...v, value: "" };
     visiting.add(key);
     const inputs = src.of.map(resolve);
     visiting.delete(key);
+    const nums = inputs.map((x) => x?.value);
     let result: number | string = "";
-    if (inputs.every((x) => typeof x === "number" && Number.isFinite(x))) {
-      result = apply(src.op, inputs as number[]);
-    }
-    done.set(key, result);
-    return result;
+    if (nums.every((x) => typeof x === "number" && Number.isFinite(x))) result = apply(src.op, nums as number[]);
+    const { display: _display, ...rest } = v;
+    void _display;
+    const out: DeckValue = { ...rest, value: result };
+    const fraction = src.op === "ratio" || (src.op !== "pct_change" && inputs.every((x) => x && isPercentFraction(x)));
+    if (v.unit === "%" && fraction && typeof result === "number") out.display = percentText(result);
+    done.set(key, out);
+    return out;
   };
 
-  for (const key of Object.keys(values)) {
-    out[key] = { ...values[key], value: resolve(key) };
-  }
+  const out: Record<string, DeckValue> = {};
+  for (const key of Object.keys(values)) out[key] = resolve(key)!;
   return out;
 }

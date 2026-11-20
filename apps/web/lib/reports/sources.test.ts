@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { validateValues, type SourceFile } from "./sources";
-import type { DeckValue } from "../../../../packages/deck/src/data";
+import { formatValue, type DeckValue } from "../../../../packages/deck/src/data";
+import { buildDeck } from "../../../../packages/deck/src/markdown";
 
 const files: SourceFile[] = [
   {
@@ -52,11 +53,56 @@ test("quote not found drops the value with a reason", () => {
   assert.ok(r.dropped.every((d) => d.reason.length > 0));
 });
 
-test("derived and null sources pass through unchanged", () => {
-  const vals = [mk({ key: "a", value: 5, source: { kind: "derived", op: "sum", of: ["x"] } }), mk({ key: "b", value: 3 })];
+test("derived values pass through, display dropped", () => {
+  const vals = [mk({ key: "a", value: 5, display: "99", source: { kind: "derived", op: "sum", of: ["x"] } })];
   const r = validateValues(vals, []);
-  assert.deepEqual(r.values, vals);
+  assert.deepEqual(r.values, [mk({ key: "a", value: 5, source: { kind: "derived", op: "sum", of: ["x"] } })]);
   assert.equal(r.dropped.length + r.corrected.length, 0);
+});
+
+test("critical: a model display never reaches the slide; the cell value does", () => {
+  const f: SourceFile[] = [{ id: "f1", pages: [], sheets: [{ name: "月报", range: "A1:B2", truncated: false, cells: { B2: { v: 515, t: "n" } } }] }];
+  const r = validateValues([mk({ key: "rev", value: 600, unit: "万元", display: "600万元", source: cell("B2") })], f);
+  assert.equal(r.values[0].value, 515);
+  assert.equal(r.values[0].display, undefined);
+  assert.equal(formatValue(r.values[0]), "515万元");
+  const html = buildDeck("# 收入 {{v:rev}}", { data: { values: { rev: r.values[0] }, charts: {} } }).html;
+  assert.match(html, /515万元/);
+  assert.doesNotMatch(html.slice(html.indexOf("<main"), html.indexOf("</main>")), /600/);
+  // matching value, lying display
+  const same = validateValues([mk({ value: 515, unit: "万元", display: "600万元", source: cell("B2") })], f);
+  assert.equal(formatValue(same.values[0]), "515万元");
+});
+
+test("percent cell: a fraction value shows the cell's own text, a points value shows value + %", () => {
+  const frac = validateValues([mk({ value: 0.18, display: "25%", source: cell("B3") })], files);
+  assert.equal(formatValue(frac.values[0]), "18%");
+  const points = validateValues([mk({ value: 18, unit: "%", display: "25%", source: cell("B3") })], files);
+  assert.equal(formatValue(points.values[0]), "18%");
+  const fixed = validateValues([mk({ value: 0.25, source: cell("B3") })], files);
+  assert.equal(fixed.values[0].value, 0.18);
+  assert.equal(formatValue(fixed.values[0]), "18%");
+});
+
+test("quote values drop the model display", () => {
+  const r = validateValues([mk({ value: 1234.5, unit: "万元", display: "9999万元", source: quote("营收 1,234.5 万元") })], files);
+  assert.equal(r.values.length, 1);
+  assert.equal(formatValue(r.values[0]), "1,234.5万元");
+});
+
+test("null source: kept only when the number is in what the user wrote", () => {
+  const user = "这个月新签了 12 家客户，团队是华东区";
+  const r = validateValues([
+    mk({ key: "a", value: 12 }),
+    mk({ key: "b", value: 13 }),
+    mk({ key: "c", value: "12" }),
+    mk({ key: "d", value: "华东区" }),
+    mk({ key: "e", value: 1 }),
+  ], [], user);
+  assert.deepEqual(r.values.map((v) => v.key), ["a", "c", "d"]);
+  assert.deepEqual(r.dropped.map((d) => d.key), ["b", "e"]);
+  assert.match(r.dropped[0].reason, /没有来源/);
+  assert.deepEqual(validateValues([mk({ key: "a", value: 12 })], []).values, []);
 });
 
 test("quote: a number inside a longer number does not match", () => {

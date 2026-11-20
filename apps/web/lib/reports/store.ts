@@ -43,12 +43,16 @@ export async function loadSources(deckId: string): Promise<SourceFile[]> {
 export async function saveTurn(opts: {
   deck: Deck; org: Org; userId: string; instruction: string; slideIndex: number | null;
   slides: string[]; values: DeckValue[]; charts: DeckChart[]; reply: string;
+  /** <data> entries the stream parser rejected as malformed; reported as notices. */
+  rejected: { key: string; reason: string }[];
+  /** Everything the employee wrote in this conversation; a value without a source must appear in it. */
+  userText: string;
 }): Promise<{ versionId: string; markdown: string; data: DeckData; notices: string[] }> {
   const { deck, org, userId, slideIndex } = opts;
   const scope = slideIndex === null ? "deck" : "slide";
   const incomingValues = dedupeByKey(opts.values);
   const incomingCharts = dedupeByKey(opts.charts);
-  const validation = validateValues(incomingValues, await loadSources(deck.id));
+  const validation = validateValues(incomingValues, await loadSources(deck.id), opts.userText);
 
   return withTransaction(async (tx) => {
     // Lock and re-read the deck so a Markdown edit saved during generation is the base for a slide replacement.
@@ -82,7 +86,7 @@ export async function saveTurn(opts: {
     });
     const notices = [...turnNotices({
       labels,
-      dropped: validation.dropped,
+      dropped: [...opts.rejected, ...validation.dropped],
       // A correction to a manually edited value was not applied; sourceChanged reports it instead.
       corrected: validation.corrected.filter((c) => !current[c.key]?.edited),
       sourceChanged: merged.sourceChanged,

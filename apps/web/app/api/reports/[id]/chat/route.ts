@@ -84,6 +84,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       const newSlides: string[] = [];
       const values: DeckValue[] = [];
       const charts: DeckChart[] = [];
+      const rejected: { key: string; reason: string }[] = [];
       let reply = "";
       let failed: string | null = null;
 
@@ -91,7 +92,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       const forward = (events: ReportEvent[]) => {
         for (const ev of events) {
           if (ev.type === "error") { failed = ev.message; return false; }
-          if (ev.type === "data") { values.push(...ev.values); charts.push(...ev.charts); send(ev); }
+          if (ev.type === "data") { values.push(...ev.values); charts.push(...ev.charts); rejected.push(...ev.rejected); send(ev); }
           else if (ev.type === "slide") { newSlides.push(ev.markdown); send({ ...ev, index: slideIndex === null ? ev.index : slideIndex + ev.index }); }
           else { reply = ev.text; send(ev); }
         }
@@ -124,7 +125,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         }
         if (abort.signal.aborted) return;
         try {
-          const saved = await saveTurn({ deck, org: m.org, userId: m.user.id, instruction: message, slideIndex, slides: newSlides, values, charts, reply });
+          const saved = await saveTurn({ deck, org: m.org, userId: m.user.id, instruction: message, slideIndex, slides: newSlides, values, charts, reply, rejected,
+            userText: [...stored.filter((s) => s.role === "user").map((s) => s.content), message].join("\n"),
+          });
           send({ type: "done", markdown: saved.markdown, data: saved.data, notices: saved.notices, versionId: saved.versionId });
         } catch (e) {
           const msg = (e as Error).message || "保存失败";

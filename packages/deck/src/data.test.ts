@@ -88,3 +88,39 @@ test("formatValue uses display when present, else value + unit", () => {
   assert.equal(formatValue({ ...val("x", 1234567), unit: "万元" }), "1,234,567万元");
   assert.equal(formatValue(val("x", "")), "");
 });
+
+test("derived values never keep a stored display", () => {
+  const out = computeDerived({ a: val("a", 1), b: val("b", 2), s: { ...der("s", "sum", ["a", "b"], "万元"), display: "999万元" } });
+  assert.equal(out.s.display, undefined);
+  assert.equal(formatValue(out.s), "3万元");
+});
+
+test("derived percent display: ratio with unit % shows the fraction as a percentage", () => {
+  const out = computeDerived({ p: val("p", 1), q: val("q", 4), r: der("r", "ratio", ["p", "q"], "%") });
+  assert.equal(out.r.value, 0.25);
+  assert.equal(formatValue(out.r), "25%");
+});
+
+test("derived percent display: diff of percent fractions with unit % shows a percentage", () => {
+  const out = computeDerived({
+    a: { ...val("a", 0.18), display: "18%" },
+    b: { ...val("b", 0.15), display: "15%" },
+    d: der("d", "diff", ["a", "b"], "%"),
+  });
+  assert.equal(formatValue(out.d), "3%");
+});
+
+test("derived in points (pct_change, or inputs in points) shows value + unit, no display", () => {
+  const out = computeDerived({
+    a: { ...val("a", 18), unit: "%" },
+    b: { ...val("b", 15), unit: "%" },
+    d: der("d", "diff", ["a", "b"], "%"),
+    x: val("x", 118),
+    y: val("y", 100),
+    g: { ...der("g", "pct_change", ["x", "y"], "%"), display: "40%" },
+  });
+  assert.equal(out.d.display, undefined);
+  assert.equal(formatValue(out.d), "3%");
+  assert.equal(out.g.display, undefined);
+  assert.equal(formatValue(out.g), "18%");
+});

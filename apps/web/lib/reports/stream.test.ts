@@ -58,3 +58,36 @@ test("text outside tags is ignored", () => {
   const ev = run(["好的，下面是内容 <slide>A</slide> 中间的话 <reply>r</reply> 结束"]);
   assert.deepEqual(ev.map((e) => e.type), ["slide", "reply"]);
 });
+
+test("<data> entries are checked field by field; bad ones are dropped and listed", () => {
+  const good = { key: "ok", label: "好", value: 3, unit: "家", display: "99家", source: { kind: "cell", fileId: "f", sheet: "S", cell: "B2" } };
+  const values = [
+    good,
+    { key: "bad key", label: "x", value: 1, source: null },
+    { key: "inf", label: "x", value: null, source: null },
+    { key: "obj", label: "x", value: { a: 1 }, source: null },
+    { key: "kind", label: "x", value: 1, source: { kind: "guess" } },
+    { key: "op", label: "x", value: 1, source: { kind: "derived", op: "pow", of: ["ok"] } },
+    { key: "of", label: "x", value: 1, source: { kind: "derived", op: "sum", of: "ok" } },
+    { key: "page", label: "x", value: 1, source: { kind: "quote", fileId: "f", page: "2", quote: "q" } },
+    { key: "cell", label: "x", value: 1, source: { kind: "cell", fileId: "f", sheet: "S", cell: 2 } },
+    { key: "q", label: "x", value: 1, source: { kind: "quote", fileId: "f", page: 2, quote: "有 1 个" } },
+    { key: "d", label: "x", value: 1, source: { kind: "derived", op: "pct_change", of: ["ok", "q"] } },
+    "not an object",
+  ];
+  const charts = [
+    { key: "c", type: "bar", categories: ["a"], series: [{ name: "s", valueKeys: ["ok"] }] },
+    { key: "pie", type: "pie", categories: ["a"], series: [] },
+    { key: "cats", type: "line", categories: "a", series: [] },
+    { key: "series", type: "table", categories: ["a"], series: [{ name: 1, valueKeys: ["ok"] }] },
+    { key: "vk", type: "bar", categories: ["a"], series: [{ name: "s", valueKeys: [1] }] },
+  ];
+  const ev = run([`<data>${JSON.stringify({ values, charts })}</data>`]);
+  assert.equal(ev.length, 1);
+  const d = ev[0] as Extract<ReportEvent, { type: "data" }>;
+  assert.deepEqual(d.values.map((v) => v.key), ["ok", "q", "d"]);
+  assert.equal(d.values[0].display, undefined);
+  assert.deepEqual(d.charts.map((c) => c.key), ["c"]);
+  assert.deepEqual(d.rejected.map((r) => r.key), ["bad key", "inf", "obj", "kind", "op", "of", "page", "cell", "?", "pie", "cats", "series", "vk"]);
+  assert.ok(d.rejected.every((r) => r.reason.length > 0));
+});

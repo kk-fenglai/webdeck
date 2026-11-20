@@ -19,14 +19,15 @@ Numbers
 - Never write a number, percentage or amount from the sources as literal text in a slide. Write {{v:key}} and define the value in the <data> block. Keys are lowercase letters, digits and underscores.
 - A number you calculate (sum, difference, growth rate, ratio, average) must be declared as a value with source {"kind":"derived","op":"sum"|"diff"|"pct_change"|"ratio"|"avg","of":[keys of other values]}. diff is of[0]-of[1]; pct_change is (of[0]-of[1])/of[1] in percent; ratio is of[0]/of[1]. Do the arithmetic yourself for "value" and use the same unit rules. Never calculate a figure in your head and write it as a plain value.
 - A value read from a spreadsheet has source {"kind":"cell","fileId":…,"sheet":…,"cell":"B2"}; the value must equal that cell. A value read from a document has source {"kind":"quote","fileId":…,"page":N,"quote":"exact words copied from the page"}.
-- A value the employee told you in chat, with no file behind it, has "source": null.
+- A value the employee told you in chat, with no file behind it, has "source": null. It is kept only if the employee actually wrote that number in this conversation.
+- Never write a "display" text: the server decides how a value is shown (value + unit; a spreadsheet percentage shows as the sheet shows it).
 - Every fact you cannot source: write [[待补充：what is missing]] in the slide instead of guessing. Never invent figures, names or reasons.
 - Charts go on a slide as {{chart:key}} and are defined in <data>: {"key","type":"bar"|"line"|"table","title","categories":[…],"series":[{"name","valueKeys":[value keys, one per category]}]}. Only reference keys that you define in <data> or that already exist in the current values.
 
 ${COPY_RULES}
 
 Output format (exactly this, nothing else outside the tags)
-<data>{"values":[{"key","label","value","unit"?,"display"?,"source"}],"charts":[…]}</data>
+<data>{"values":[{"key","label","value","unit"?,"source"}],"charts":[…]}</data>
 <slide>
 one slide of Markdown
 </slide>
@@ -124,7 +125,7 @@ const MOCK_DATA = {
     { key: "rev_q2", label: "第二季度收入", value: 1250, unit: "万元", source: { kind: "cell", fileId: "q3-sales.xlsx", sheet: "月度汇总", cell: "B6" } },
     { key: "rev_qoq", label: "收入环比", value: 12, unit: "%", source: { kind: "derived", op: "pct_change", of: ["rev_q3", "rev_q2"] } },
     { key: "cust_lost", label: "流失客户", value: 3, unit: "家", source: { kind: "cell", fileId: "q3-sales.xlsx", sheet: "月度汇总", cell: "B11" } },
-    { key: "margin_q3", label: "第三季度毛利率", value: 0.18, display: "18%", source: { kind: "cell", fileId: "q3-sales.xlsx", sheet: "月度汇总", cell: "B12" } },
+    { key: "margin_q3", label: "第三季度毛利率", value: 0.18, source: { kind: "cell", fileId: "q3-sales.xlsx", sheet: "月度汇总", cell: "B12" } },
   ],
   charts: [{ key: "rev_month", type: "bar", title: "月收入（万元）", categories: ["7月", "8月", "9月"], series: [{ name: "2026", valueKeys: ["rev_jul", "rev_aug", "rev_sep"] }] }],
 };

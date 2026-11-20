@@ -1,5 +1,5 @@
 // Checks the model's claimed value sources against the real uploaded files. Pure, no DB.
-import type { DeckValue } from "../../../../packages/deck/src/data";
+import { isPercentFraction, percentText, type DeckValue } from "../../../../packages/deck/src/data";
 import type { SheetCells } from "../extract/sheets";
 
 export type SourceFile = { id: string; name?: string; pages: { page: number; text: string }[]; sheets: SheetCells[] | null };
@@ -13,15 +13,29 @@ const close = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol;
 const sameNumber = (a: number, b: number) => close(a, b, 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)));
 const squash = (s: string) => s.replace(/\s+/g, "");
 
-export function validateValues(values: DeckValue[], files: SourceFile[]): ValidationResult {
+/**
+ * `userText` is everything the employee wrote in this conversation: a value with no source is kept only when
+ * it appears there. The model's `display` is never trusted: it is dropped from every value, and a percent
+ * cell gets its display from the cell itself.
+ */
+export function validateValues(values: DeckValue[], files: SourceFile[], userText = ""): ValidationResult {
   const out: DeckValue[] = [];
   const dropped: ValidationResult["dropped"] = [];
   const corrected: ValidationResult["corrected"] = [];
   const byId = new Map(files.map((f) => [f.id, f]));
+  const said = squash(userText);
 
-  for (const val of values) {
+  for (const withDisplay of values) {
+    const { display: _display, ...val } = withDisplay;
+    void _display;
     const src = val.source;
-    if (!src || src.kind === "derived") { out.push(val); continue; }
+    if (src?.kind === "derived") { out.push(val); continue; }
+    if (!src) {
+      const hasNumber = typeof val.value === "number" || /\d/.test(val.value);
+      if (!hasNumber || valueInQuote(val.value, said)) out.push(val);
+      else dropped.push({ key: val.key, reason: "没有来源文件，对话里也没有这个数" });
+      continue;
+    }
     const file = byId.get(src.fileId);
     if (!file) { dropped.push({ key: val.key, reason: "来源文件不存在" }); continue; }
 
@@ -37,10 +51,20 @@ export function validateValues(values: DeckValue[], files: SourceFile[]): Valida
       } else {
         ok = String(val.value).trim() === String(cell.v) || (!!cell.w && String(val.value).trim() === cell.w);
       }
-      if (ok) { out.push(val); continue; }
-      const to = percent && val.unit === "%" && typeof cell.v === "number" ? Math.round(cell.v * 100 * 1e8) / 1e8 : cell.v;
-      corrected.push({ key: val.key, from: val.value, to });
-      out.push({ ...val, value: to as number | string });
+      let kept: DeckValue = val;
+      if (!ok) {
+        const to = percent && val.unit === "%" && typeof cell.v === "number" ? Math.round(cell.v * 100 * 1e8) / 1e8 : cell.v;
+        corrected.push({ key: val.key, from: val.value, to });
+        kept = { ...val, value: to as number | string };
+      }
+      if (percent && typeof cell.v === "number" && typeof kept.value === "number") {
+        // The fraction shows as the sheet shows it ("18%"); a value in points carries unit "%".
+        kept = sameNumber(kept.value, cell.v)
+          ? { ...kept, unit: undefined, display: percentDisplay(cell.v, cell.w!) }
+          : { ...kept, unit: "%" };
+        if (kept.unit === undefined) delete kept.unit;
+      }
+      out.push(kept);
       continue;
     }
 
@@ -54,6 +78,12 @@ export function validateValues(values: DeckValue[], files: SourceFile[]): Valida
     out.push(val);
   }
   return { values: out, dropped, corrected };
+}
+
+/** The cell's own percent text when it is a plain percentage of v ("18%", "18.2%"), else v written as a percentage. */
+function percentDisplay(v: number, w: string): string {
+  const shown = { key: "", label: "", value: v, display: w.trim(), source: null, edited: null };
+  return isPercentFraction(shown) ? w.trim() : percentText(v);
 }
 
 // Whole numbers only: cannot start or end inside a longer number ("18" is not in "118", "1.8" or "18.5").

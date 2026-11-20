@@ -1,6 +1,6 @@
 // Pure helpers for the report studio UI and its server actions: which values a slide uses, manual edits,
 // failed chat turns, and what the preview shows while a turn is streaming. No DB, no React.
-import { computeDerived, formatValue, type DeckChart, type DeckData, type DeckValue } from "../../../../packages/deck/src/data";
+import { computeDerived, formatValue, isPercentFraction, percentText, type DeckChart, type DeckData, type DeckValue } from "../../../../packages/deck/src/data";
 import { assembleMarkdown } from "./turn";
 
 const VALUE_REF = /\{\{v[:：]\s*([\w.-]+)\s*\}\}/g;
@@ -36,25 +36,7 @@ export function slideValueKeys(slideMarkdown: string, data: DeckData): SlideKey[
 const NUMBER = /^-?\d[\d,]*(?:\.\d+)?$/;
 const toNumber = (t: string) => (NUMBER.test(t) ? Number(t.replace(/,/g, "")) : NaN);
 
-/**
- * A value stored as a fraction but shown as a percentage: a spreadsheet cell 0.18 formatted "18%" keeps
- * value 0.18 and display "18%". The display may be rounded, so it matches when it is within half a unit of
- * its last decimal (0.1823 shown "18%", 0.1823 shown "18.2%"). Values stored in points carry unit "%"
- * instead and need no special care.
- */
-export function isPercentFraction(v: DeckValue): boolean {
-  if (typeof v.value !== "number" || !v.display) return false;
-  const m = v.display.trim().match(/^(-?[\d,]*\.?\d+)\s*%$/);
-  if (!m) return false;
-  const shown = toNumber(m[1]);
-  return Number.isFinite(shown) && Math.abs(shown - v.value * 100) <= 0.5 * 10 ** -decimalsOf(v.display) + 1e-9;
-}
-
-/** Decimals used in a "12.5%" style display (0 when none). */
-const decimalsOf = (display: string) => display.match(/\.(\d+)\s*%/)?.[1].length ?? 0;
-
-/** A fraction written as a percentage with exactly the decimals it needs (0.175 → "17.5%", 0.16 → "16%"), at most 4. */
-const percentText = (fraction: number) => `${Number((fraction * 100).toFixed(4))}%`;
+export { isPercentFraction };
 
 /** The text a data cell starts with: what the slide shows (formatValue), so "18%" stays "18%". */
 export function editText(v: DeckValue): string {
