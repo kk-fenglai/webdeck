@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { grantProblem, grantableLevels, inheritedAccess, protectHtml, watermarkBackground } from "./sharing";
+import { grantProblem, grantableLevels, inheritedAccess, protectHtml, publishProblem, watermarkBackground } from "./sharing";
 import { DEFAULT_DOC_DEFAULTS, DEFAULT_SPACE_SETTINGS } from "./permissions-core";
 
 const ctx = { docDefaults: DEFAULT_DOC_DEFAULTS, space: DEFAULT_SPACE_SETTINGS };
@@ -76,4 +76,19 @@ test("protectHtml: view-only blocks selection, context menu and print; watermark
   assert.doesNotMatch(marked, /contextmenu/);
   assert.match(marked, /<body><div class="wd-watermark"/);
   assert.equal(protectHtml(html, { viewOnly: false, watermark: null }), html);
+});
+
+test("publishProblem: managers create the link; editors may only republish to a live one", () => {
+  assert.equal(publishProblem("manage", false, ctx), null);
+  assert.equal(publishProblem("manage", true, ctx), null);
+  assert.equal(publishProblem("edit", true, ctx), null);
+  assert.match(publishProblem("edit", false, ctx)!, /可管理/);
+  assert.ok(publishProblem("download", true, ctx));
+  assert.ok(publishProblem("view", true, ctx));
+  assert.ok(publishProblem(null, true, ctx));
+});
+
+test("publishProblem: a space or company that turns external sharing off blocks republishing too", () => {
+  assert.ok(publishProblem("edit", true, { ...ctx, space: { ...DEFAULT_SPACE_SETTINGS, allowExternalShare: false } }));
+  assert.ok(publishProblem("manage", true, { ...ctx, docDefaults: { ...DEFAULT_DOC_DEFAULTS, externalShare: false } }));
 });

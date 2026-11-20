@@ -11,7 +11,7 @@ type KFile = typeof knowledgeFiles.$inferSelect;
 
 export async function extractCardsForFile(fileId: string) {
   const [file] = await db.select().from(knowledgeFiles).where(eq(knowledgeFiles.id, fileId)).limit(1);
-  if (!file) return;
+  if (!file || file.purpose !== "knowledge") return; // report files never feed product cards
   await db.update(knowledgeFiles).set({ status: "extracting", error: null, updatedAt: new Date() }).where(eq(knowledgeFiles.id, fileId));
   const started = Date.now();
   try {

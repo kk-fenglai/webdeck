@@ -1,23 +1,41 @@
 "use server";
 import { cookies } from "next/headers";
-import { notFound, redirect } from "next/navigation";
+import { notFound, redirect, unstable_rethrow } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, asc, eq, ilike, inArray, isNull, or } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
-import { deckPermissions, deckValues, decks, departments, members, users } from "@/lib/db/schema";
+import { deckPermissions, deckSources, deckValues, decks, departments, knowledgeFiles, members, publications, users } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
 import { accessFor, loadSpace, requireLevel } from "@/lib/reports/permissions";
 import { loadDeckData } from "@/lib/reports/store";
 import { applyManualEdit } from "@/lib/reports/studio";
-import { publishDeck } from "@/lib/publish";
+import { publishDeck, revokePublication } from "@/lib/publish";
+import { deleteObject } from "@/lib/storage";
 import { shareUrl } from "@/lib/urls";
 import type { Action } from "@/lib/reports/permissions-core";
-import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/reports/sharing";
+import { grantProblem, inheritedAccess, LEVELS, publishProblem, type InheritedRow } from "@/lib/reports/sharing";
 import type { Level } from "@/lib/reports/types";
 
 /** Cookie holding the department last used for a new report (the default on /reports/new). */
 const LAST_DEPARTMENT = "report_dept";
+
+/** Result of a share-dialog action: expected failures come back as a message instead of a thrown error. */
+export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: string };
+
+/** An expected failure whose message is shown to the employee as is. */
+class ActionError extends Error {}
+
+async function attempt<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
+  try {
+    return { ok: true, value: await fn() };
+  } catch (e) {
+    unstable_rethrow(e);
+    if (e instanceof ActionError) return { ok: false, error: e.message };
+    if (e instanceof Error && e.message === "forbidden") return { ok: false, error: "没有权限" };
+    throw e;
+  }
+}
 
 /** The report in the caller's org, after checking the caller may perform `action` on it. */
 async function report(id: string, action: Action) {
@@ -82,13 +100,63 @@ export async function submitReport(deckId: string): Promise<void> {
   revalidatePath("/reports");
 }
 
-/** Publishes the current report (Markdown and numbers) to its short link; returns the link. */
-export async function publishReport(deckId: string): Promise<{ url: string; version: number }> {
-  const { m, deck } = await report(deckId, "shareExternal");
-  if (!deck.markdown.trim()) throw new Error("还没有内容");
-  const pub = await publishDeck(deck, m.org, m.user.id);
-  revalidatePath(`/reports/${deckId}`);
-  return { url: shareUrl(pub.slug), version: pub.version };
+/**
+ * Publishes the current report (Markdown and numbers) to its short link; returns the link. Creating the link
+ * needs 可管理; an editor may publish a new version to a link that is already live (spec §8, ruling 9).
+ * Runs with the deck row locked and re-read, so it cannot interleave with saving an AI turn.
+ */
+export async function publishReport(deckId: string): Promise<ActionResult<{ url: string; version: number }>> {
+  return attempt(async () => {
+    const { m, deck } = await report(deckId, "edit");
+    const access = await accessFor(m.user.id, m.org.id, deck);
+    const pub = await withTransaction(async (tx) => {
+      const [fresh] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
+      if (!fresh) throw new ActionError("汇报不存在");
+      if (!fresh.markdown.trim()) throw new ActionError("还没有内容");
+      const [link] = await tx.select({ revokedAt: publications.revokedAt }).from(publications).where(eq(publications.deckId, deckId)).limit(1);
+      const problem = publishProblem(access.level, !!link && !link.revokedAt, access);
+      if (problem) throw new ActionError(problem);
+      return publishDeck(fresh, m.org, m.user.id, {}, tx);
+    });
+    revalidatePath(`/reports/${deckId}`);
+    return { url: shareUrl(pub.slug), version: pub.version };
+  });
+}
+
+/** Turns the public link off (可管理 only). Publishing again later needs 可管理 too. */
+export async function revokeReportLink(deckId: string): Promise<ActionResult<null>> {
+  return attempt(async () => {
+    await report(deckId, "manage");
+    await revokePublication(deckId);
+    revalidatePath(`/reports/${deckId}`);
+    return null;
+  });
+}
+
+/**
+ * Deletes the report (可管理 only). Versions, values, charts, messages, permissions and the publication go
+ * with it (foreign-key cascade, as for proposals); report files no other deck uses are removed too.
+ */
+export async function deleteReport(deckId: string): Promise<ActionResult<null>> {
+  const result = await attempt(async () => {
+    const { m } = await report(deckId, "manage");
+    const files = await db.select({ id: knowledgeFiles.id, storageKey: knowledgeFiles.storageKey }).from(deckSources)
+      .innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId))
+      .where(and(eq(deckSources.deckId, deckId), eq(knowledgeFiles.purpose, "report")));
+    await db.delete(decks).where(and(eq(decks.id, deckId), eq(decks.orgId, m.org.id)));
+    for (const f of files) {
+      const [stillUsed] = await db.select({ deckId: deckSources.deckId }).from(deckSources).where(eq(deckSources.fileId, f.id)).limit(1);
+      if (stillUsed) continue;
+      await db.delete(knowledgeFiles).where(eq(knowledgeFiles.id, f.id));
+      if (f.storageKey) await deleteObject(f.storageKey);
+    }
+    return null;
+  });
+  if (result.ok) {
+    revalidatePath("/reports");
+    redirect("/reports");
+  }
+  return result;
 }
 
 // ---------- Sharing (spec 6.9) ----------
@@ -162,33 +230,39 @@ async function inOrg(orgId: string, p: Principal): Promise<boolean> {
 }
 
 /** Adds a collaborator, or replaces the level of an existing grant for the same principal. */
-export async function grant(deckId: string, principal: Principal, level: Level): Promise<ShareState> {
-  const { m, deck } = await report(deckId, "addCollaborator");
-  if (!LEVELS.includes(level) || !(await inOrg(m.org.id, principal))) throw new Error("协作者无效");
-  const access = await accessFor(m.user.id, m.org.id, deck);
-  const [existing] = await db.select({ id: deckPermissions.id }).from(deckPermissions)
-    .where(and(eq(deckPermissions.deckId, deckId), eq(deckPermissions.principalKind, principal.kind), eq(deckPermissions.principalId, principal.id))).limit(1);
-  const problem = grantProblem(access.level, level, !!existing, access);
-  if (problem) throw new Error(problem);
-  await db.insert(deckPermissions).values({ deckId, principalKind: principal.kind, principalId: principal.id, level })
-    .onConflictDoUpdate({ target: [deckPermissions.deckId, deckPermissions.principalKind, deckPermissions.principalId], set: { level } });
-  revalidatePath("/reports");
-  return shareState(m.org.id, deck);
+export async function grant(deckId: string, principal: Principal, level: Level): Promise<ActionResult<ShareState>> {
+  return attempt(async () => {
+    const { m, deck } = await report(deckId, "addCollaborator");
+    if (!LEVELS.includes(level) || !(await inOrg(m.org.id, principal))) throw new ActionError("协作者无效");
+    const access = await accessFor(m.user.id, m.org.id, deck);
+    const [existing] = await db.select({ id: deckPermissions.id }).from(deckPermissions)
+      .where(and(eq(deckPermissions.deckId, deckId), eq(deckPermissions.principalKind, principal.kind), eq(deckPermissions.principalId, principal.id))).limit(1);
+    const problem = grantProblem(access.level, level, !!existing, access);
+    if (problem) throw new ActionError(problem);
+    await db.insert(deckPermissions).values({ deckId, principalKind: principal.kind, principalId: principal.id, level })
+      .onConflictDoUpdate({ target: [deckPermissions.deckId, deckPermissions.principalKind, deckPermissions.principalId], set: { level } });
+    revalidatePath("/reports");
+    return shareState(m.org.id, deck);
+  });
 }
 
 /** Removes a collaborator (manage only). */
-export async function revoke(deckId: string, permissionId: string): Promise<ShareState> {
-  const { m, deck } = await report(deckId, "manage");
-  await db.delete(deckPermissions).where(and(eq(deckPermissions.id, permissionId), eq(deckPermissions.deckId, deckId)));
-  revalidatePath("/reports");
-  return shareState(m.org.id, deck);
+export async function revoke(deckId: string, permissionId: string): Promise<ActionResult<ShareState>> {
+  return attempt(async () => {
+    const { m, deck } = await report(deckId, "manage");
+    await db.delete(deckPermissions).where(and(eq(deckPermissions.id, permissionId), eq(deckPermissions.deckId, deckId)));
+    revalidatePath("/reports");
+    return shareState(m.org.id, deck);
+  });
 }
 
 /** Inherit the department space, private (own collaborators only), or visible to the whole org (manage only). */
-export async function setVisibility(deckId: string, visibility: Visibility): Promise<ShareState> {
-  const { m, deck } = await report(deckId, "manage");
-  if (!["inherit", "private", "org"].includes(visibility)) throw new Error("可见范围无效");
-  await db.update(decks).set({ visibility, updatedAt: new Date() }).where(eq(decks.id, deckId));
-  revalidatePath("/reports");
-  return shareState(m.org.id, { ...deck, visibility });
+export async function setVisibility(deckId: string, visibility: Visibility): Promise<ActionResult<ShareState>> {
+  return attempt(async () => {
+    const { m, deck } = await report(deckId, "manage");
+    if (!["inherit", "private", "org"].includes(visibility)) throw new ActionError("可见范围无效");
+    await db.update(decks).set({ visibility, updatedAt: new Date() }).where(eq(decks.id, deckId));
+    revalidatePath("/reports");
+    return shareState(m.org.id, { ...deck, visibility });
+  });
 }

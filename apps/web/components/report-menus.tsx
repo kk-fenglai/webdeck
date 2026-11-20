@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useFmt, useT } from "@/components/i18n";
-import { publishReport } from "@/app/(admin)/reports/actions";
+import { publishReport, revokeReportLink } from "@/app/(admin)/reports/actions";
 
 /** A text button that opens a small black-bordered panel below it; closes on outside click or Escape. */
 export function Menu({ label, align, children, buttonClass = "h-8 px-3 text-[14px]", panelClass = "w-[320px]", disabled = false }: {
@@ -53,16 +53,32 @@ function Versions({ versions }: { versions: { version: number; note: string; at:
   );
 }
 
-/** The external short link (publish / republish). Shown in the share dialog only to people who may share externally. */
-export function PublishPanel({ deckId, publication, empty }: { deckId: string; publication: { url: string; version: number } | null; empty: boolean }) {
+/**
+ * The external short link. Creating it (`canCreate`) and revoking it (`canRevoke`) need 可管理; an editor
+ * sees the panel only while a link is live and may publish the current content to it.
+ */
+export function PublishPanel({ deckId, publication, empty, canCreate, canRevoke }: {
+  deckId: string; publication: { url: string; version: number } | null; empty: boolean; canCreate: boolean; canRevoke: boolean;
+}) {
   const t = useT();
   const [pub, setPub] = useState(publication);
-  const [state, setState] = useState<"idle" | "busy" | "error">("idle");
-  const publish = async () => {
+  const [state, setState] = useState<"idle" | "busy">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const act = async <T,>(fn: () => Promise<{ ok: true; value: T } | { ok: false; error: string }>, done: (v: T) => void, failure: string) => {
     setState("busy");
-    try { setPub(await publishReport(deckId)); setState("idle"); } catch { setState("error"); }
+    setError(null);
+    try {
+      const r = await fn();
+      if (r.ok) done(r.value); else setError(r.error);
+    } catch { setError(failure); } finally { setState("idle"); }
   };
-  const disabled = empty || state === "busy";
+  const publish = () => act(() => publishReport(deckId), setPub, "发布失败，请重试");
+  const revoke = () => {
+    if (!window.confirm(t("撤销后，拿到链接的人将无法再打开。确定撤销？"))) return;
+    act(() => revokeReportLink(deckId), () => setPub(null), "撤销失败，请重试");
+  };
+  const canPublish = pub ? true : canCreate;
+  const disabled = empty || state === "busy" || !canPublish;
   return (
     <div className="space-y-3">
       <div className="font-semibold">{t("对外链接")}</div>
@@ -72,13 +88,17 @@ export function PublishPanel({ deckId, publication, empty }: { deckId: string; p
           <span className="block">{t("线上是第 {n} 版", { n: pub.version })}</span>
         </p>
       ) : (
-        <p>{t("还没有发布。发布后任何拿到链接的人都能看。")}</p>
+        <p>{t(canCreate ? "还没有发布。发布后任何拿到链接的人都能看。" : "只有可管理的人能生成对外链接。")}</p>
       )}
       <button type="button" onClick={publish} disabled={disabled}
         className={`h-8 w-full border border-black ${disabled ? "border-dashed" : "bg-black text-white"}`}>
         {t(state === "busy" ? "发布中…" : pub ? "发布当前内容" : "发布")}
       </button>
-      {state === "error" && <p className="font-semibold">{t("发布失败，请重试")}</p>}
+      {pub && canRevoke && (
+        <button type="button" onClick={revoke} disabled={state === "busy"}
+          className={`h-8 w-full border border-black ${state === "busy" ? "border-dashed" : ""}`}>{t("撤销公开链接")}</button>
+      )}
+      {error && <p className="font-semibold">{t(error)}</p>}
     </div>
   );
 }

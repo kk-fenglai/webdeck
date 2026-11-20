@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckMessages, decks, deckSources, deckVersions, departments, knowledgeFiles, publications, users } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
-import { accessFor } from "@/lib/reports/permissions";
+import { accessFor, levelFor } from "@/lib/reports/permissions";
 import { loadDeckData } from "@/lib/reports/store";
 import { shareUrl } from "@/lib/urls";
 import { ReportStudio } from "@/components/report-studio";
@@ -13,8 +13,10 @@ export const dynamic = "force-dynamic";
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const m = await requireMembership();
   const { id } = await params;
-  const [deck] = await db.select({ title: decks.title }).from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id), eq(decks.kind, "report"))).limit(1);
-  return { title: deck?.title ?? "WebDeck" };
+  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id), eq(decks.kind, "report"))).limit(1);
+  // the title is content too: only people who may open the report see it
+  const allowed = deck && (await levelFor(m.user.id, m.org.id, deck));
+  return { title: allowed ? deck.title : "WebDeck" };
 }
 
 export default async function ReportPage({ params }: { params: Promise<{ id: string }> }) {

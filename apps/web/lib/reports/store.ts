@@ -4,7 +4,7 @@ import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
 import { deckCharts, deckMessages, deckSources, deckValues, decks, knowledgeFiles, type orgs } from "@/lib/db/schema";
 import { findStyleProblems } from "@/lib/ai/style-rules";
-import { createVersion } from "@/lib/publish";
+import { createVersion, type DbExecutor } from "@/lib/publish";
 import { mergeValues } from "./merge";
 import { validateValues, type SourceFile } from "./sources";
 import { assembleMarkdown, carryReferencedValues, dedupeByKey, otherSlideNotices, pickCharts, reportSlides, turnNotices } from "./turn";
@@ -12,10 +12,10 @@ import { assembleMarkdown, carryReferencedValues, dedupeByKey, otherSlideNotices
 type Deck = typeof decks.$inferSelect;
 type Org = typeof orgs.$inferSelect;
 
-export async function loadDeckData(deckId: string): Promise<DeckData> {
+export async function loadDeckData(deckId: string, exec: DbExecutor = db): Promise<DeckData> {
   const [values, charts] = await Promise.all([
-    db.select({ key: deckValues.key, data: deckValues.data }).from(deckValues).where(eq(deckValues.deckId, deckId)),
-    db.select({ key: deckCharts.key, data: deckCharts.data }).from(deckCharts).where(eq(deckCharts.deckId, deckId)),
+    exec.select({ key: deckValues.key, data: deckValues.data }).from(deckValues).where(eq(deckValues.deckId, deckId)),
+    exec.select({ key: deckCharts.key, data: deckCharts.data }).from(deckCharts).where(eq(deckCharts.deckId, deckId)),
   ]);
   return {
     values: Object.fromEntries(values.map((r) => [r.key, r.data])),

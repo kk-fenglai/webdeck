@@ -52,7 +52,8 @@ export async function importUrl(formData: FormData) {
 export async function reextract(formData: FormData) {
   const m = await requireMembership();
   const id = String(formData.get("fileId"));
-  const [f] = await db.select({ id: knowledgeFiles.id }).from(knowledgeFiles).where(and(eq(knowledgeFiles.id, id), eq(knowledgeFiles.orgId, m.org.id))).limit(1);
+  // report files (purpose "report") belong to their report, never to the knowledge base
+  const [f] = await db.select({ id: knowledgeFiles.id }).from(knowledgeFiles).where(and(eq(knowledgeFiles.id, id), eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.purpose, "knowledge"))).limit(1);
   if (!f) return;
   await db.update(knowledgeFiles).set({ status: "extracting", error: null }).where(eq(knowledgeFiles.id, id));
   after(() => extractCardsForFile(id));
@@ -63,7 +64,7 @@ export async function reextract(formData: FormData) {
 export async function deleteFile(formData: FormData) {
   const m = await requireMembership();
   const id = String(formData.get("fileId"));
-  const [f] = await db.select().from(knowledgeFiles).where(and(eq(knowledgeFiles.id, id), eq(knowledgeFiles.orgId, m.org.id))).limit(1);
+  const [f] = await db.select().from(knowledgeFiles).where(and(eq(knowledgeFiles.id, id), eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.purpose, "knowledge"))).limit(1);
   if (!f) return;
   await db.delete(productCards).where(eq(productCards.fileId, id));
   await db.delete(knowledgeFiles).where(eq(knowledgeFiles.id, id));

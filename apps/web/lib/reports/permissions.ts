@@ -10,7 +10,7 @@
  */
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { deckPermissions, decks, departmentMembers, departments, members, orgs, spaceSettings } from "@/lib/db/schema";
+import { deckPermissions, decks, deckSources, departmentMembers, departments, members, orgs, spaceSettings } from "@/lib/db/schema";
 import { can, DEFAULT_DOC_DEFAULTS, DEFAULT_SPACE_SETTINGS, resolveLevel, type Action } from "./permissions-core";
 import type { DocDefaults, Level, SpaceSettings } from "./types";
 
@@ -78,4 +78,23 @@ export async function requireLevel(userId: string, orgId: string, deck: Permissi
   if (deck.kind !== "report") return level;
   if (!can(level, action, { docDefaults: await loadDocDefaults(orgId), space })) throw new Error("forbidden");
   return level;
+}
+
+/**
+ * Whether the user may download a report source file (knowledge_files.purpose = "report"): they need
+ * "download" on at least one report in the org that the file is attached to (deck_sources).
+ */
+export async function canDownloadReportFile(userId: string, orgId: string, fileId: string): Promise<boolean> {
+  const linked = await db
+    .select({ id: decks.id, orgId: decks.orgId, ownerId: decks.ownerId, kind: decks.kind, departmentId: decks.departmentId, visibility: decks.visibility })
+    .from(deckSources)
+    .innerJoin(decks, eq(decks.id, deckSources.deckId))
+    .where(and(eq(deckSources.fileId, fileId), eq(decks.orgId, orgId), eq(decks.kind, "report")));
+  for (const deck of linked) {
+    try {
+      await requireLevel(userId, orgId, deck, "download");
+      return true;
+    } catch { /* try the next linked report */ }
+  }
+  return false;
 }

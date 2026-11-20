@@ -33,6 +33,23 @@ export function grantProblem(
   return null;
 }
 
+/**
+ * Why the caller may not publish (null when allowed). Creating the public link needs "shareExternal"
+ * (可管理, external sharing allowed); an editor may publish a new version to a link that is already live,
+ * as long as external sharing is still allowed. Revoking the link needs "manage".
+ */
+export function publishProblem(
+  caller: Level | null,
+  hasLiveLink: boolean,
+  ctx: { docDefaults: DocDefaults; space: SpaceSettings | null },
+): string | null {
+  if (can(caller, "shareExternal", ctx)) return null;
+  const sharingOn = ctx.docDefaults.externalShare && (ctx.space ?? DEFAULT_SPACE_SETTINGS).allowExternalShare;
+  if (!sharingOn) return "公司或部门空间不允许对外分享";
+  if (hasLiveLink && can(caller, "edit", ctx)) return null;
+  return hasLiveLink ? "没有发布的权限" : "只有可管理的人能生成对外链接";
+}
+
 export type InheritedRow = { who: "owner" | "admins" | "lead" | "member" | "org"; name: string; level: Level; from: string | null };
 
 /**

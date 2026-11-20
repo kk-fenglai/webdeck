@@ -3,9 +3,9 @@ import { useEffect, useState } from "react";
 import { useT } from "@/components/i18n";
 import { Menu, PublishPanel } from "@/components/report-menus";
 import { can } from "@/lib/reports/permissions-core";
-import { grantableLevels, LEVEL_NAMES, type InheritedRow } from "@/lib/reports/sharing";
+import { grantableLevels, LEVEL_NAMES, publishProblem, type InheritedRow } from "@/lib/reports/sharing";
 import type { DocDefaults, Level, SpaceSettings } from "@/lib/reports/types";
-import { grant, loadShare, revoke, searchCollaborators, setVisibility, type Principal, type ShareState, type Visibility } from "@/app/(admin)/reports/actions";
+import { deleteReport, grant, loadShare, revoke, searchCollaborators, setVisibility, type ActionResult, type Principal, type ShareState, type Visibility } from "@/app/(admin)/reports/actions";
 
 export type ReportAccess = { level: Level | null; docDefaults: DocDefaults; space: SpaceSettings | null };
 
@@ -35,10 +35,13 @@ function ShareBody({ deckId, access, publication, empty }: { deckId: string; acc
   const canAdd = can(access.level, "addCollaborator", ctx);
   const canManage = can(access.level, "manage", ctx);
   const canShare = can(access.level, "shareExternal", ctx);
+  // editors may republish to a live link (ruling 9); creating and revoking it stay with 可管理
+  const canRepublish = !!publication && publishProblem(access.level, true, ctx) === null;
   const levels = access.level ? grantableLevels(access.level) : [];
 
   const [state, setState] = useState<ShareState | null>(null);
   const [failed, setFailed] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Result[]>([]);
   const [newLevel, setNewLevel] = useState<Level>("view");
@@ -53,10 +56,23 @@ function ShareBody({ deckId, access, publication, empty }: { deckId: string; acc
 
   const shown = canAdd && query.trim() ? results : [];
 
-  const run = async (fn: () => Promise<ShareState>) => {
+  const run = async (fn: () => Promise<ActionResult<ShareState>>) => {
     setBusy(true);
     setFailed(false);
-    try { setState(await fn()); } catch { setFailed(true); } finally { setBusy(false); }
+    setError(null);
+    try {
+      const r = await fn();
+      if (r.ok) setState(r.value); else setError(r.error);
+    } catch { setFailed(true); } finally { setBusy(false); }
+  };
+  const remove = async () => {
+    if (!window.confirm(t("删除后无法恢复，对外链接也会失效。确定删除这份汇报？"))) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await deleteReport(deckId);
+      if (!r.ok) setError(r.error);
+    } catch { setFailed(true); } finally { setBusy(false); }
   };
 
   const off = (disabled: boolean) => (disabled ? "border-dashed" : "");
@@ -141,11 +157,18 @@ function ShareBody({ deckId, access, publication, empty }: { deckId: string; acc
           </ul>
         )}
         {failed && state && <p className="font-semibold">{t("没有保存，请重试")}</p>}
+        {error && <p className="font-semibold">{t(error)}</p>}
       </section>
 
-      {canShare && (
+      {(canShare || canRepublish) && (
         <section className="border-t border-black pt-4">
-          <PublishPanel deckId={deckId} publication={publication} empty={empty} />
+          <PublishPanel deckId={deckId} publication={publication} empty={empty} canCreate={canShare} canRevoke={canManage} />
+        </section>
+      )}
+
+      {canManage && (
+        <section className="border-t border-black pt-4">
+          <button type="button" disabled={busy} onClick={remove} className={`h-8 w-full border border-black ${off(busy)}`}>{t("删除汇报")}</button>
         </section>
       )}
     </div>
