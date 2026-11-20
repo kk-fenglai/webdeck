@@ -31,6 +31,12 @@ const page = await context.newPage();
 const thumbs = (p) => p.locator('nav[aria-label="页面"] button');
 const deckFrame = (p) => p.frameLocator("section[aria-label='预览'] iframe");
 
+/** A turn is over when the send button is back (it reads 生成中… meanwhile); a failed turn shows 未完成. */
+async function finished(p) {
+  await p.getByRole("button", { name: "发送", exact: true }).waitFor();
+  assert(!(await p.getByText("未完成").count()), "the turn failed (未完成 shown in the chat)");
+}
+
 async function newReport(p) {
   await p.goto(`${base}/reports/new`);
   if (await p.getByText("还没有部门").count()) {
@@ -72,7 +78,7 @@ try {
   await thumbs(page).first().waitFor();
   const firstSlideMs = Date.now() - sentAt;
   ok(`first slide appeared`);
-  await page.getByText("已生成 8 页").waitFor();
+  await finished(page);
   ok("stream done");
 
   assert((await thumbs(page).count()) === 8, "expected 8 slides");
@@ -97,7 +103,8 @@ try {
   // AI rewrites slide 3 and the edited value survives
   await page.getByPlaceholder("说一句话让 AI 改，或拖入文件…").fill("标题改得更短");
   await page.getByRole("button", { name: "发送", exact: true }).click();
-  await page.getByText("已按要求改了第 3 页").waitFor();
+  await page.locator("section[aria-label='对话']").getByText("标题改得更短", { exact: true }).waitFor(); // sent: the button reads 生成中… from here
+  await finished(page);
   assert((await panel.getByLabel("7月收入").inputValue()).includes("430"), "edited value lost after the AI turn");
   assert((await frame.locator('section.slide[data-index="3"]').textContent()).includes("430"), "preview lost the edited value");
   ok("edited value 430 kept after the AI rewrote slide 3");
@@ -120,7 +127,9 @@ try {
   await pub.goto(href);
   const dataJson = await pub.locator("script#webdeck-data").textContent();
   assert(dataJson, "#webdeck-data missing on the public page");
-  assert(JSON.parse(dataJson) && dataJson.includes('"edited"'), "published data has no edited record");
+  const embedded = JSON.parse(dataJson);
+  const edited = Object.values(embedded.values ?? {}).find((v) => v && v.edited);
+  assert(edited && edited.value === 430 && edited.edited.original === 420, "published data has no edited record for 7月收入 (420 -> 430)");
   ok("public page has #webdeck-data with an edited value");
   await pub.close();
 
@@ -138,10 +147,17 @@ try {
   // interruption: close the page mid-stream, nothing may be saved
   const second = await context.newPage();
   const id2 = await newReport(second);
+  // close as soon as the first bytes of the chat stream arrive: the server has started and has about a second to go
+  const cdp = await context.newCDPSession(second);
+  await cdp.send("Network.enable");
+  const chatRequests = new Set();
+  const streaming = new Promise((resolve) => {
+    cdp.on("Network.requestWillBeSent", (e) => { if (e.request.url.includes("/chat")) chatRequests.add(e.requestId); });
+    cdp.on("Network.dataReceived", (e) => { if (chatRequests.has(e.requestId)) resolve(); });
+  });
   await second.getByPlaceholder("说一句话让 AI 改，或拖入文件…").fill("明天给老板做 Q3 汇报");
   await second.getByRole("button", { name: "发送", exact: true }).click();
-  await second.getByText("正在读材料…").first().waitFor();
-  await new Promise((r) => setTimeout(r, 300)); // the mock streams for about a second
+  await streaming;
   await second.close();
   await new Promise((r) => setTimeout(r, 3000));
   const check = await context.newPage();
