@@ -1,5 +1,7 @@
 // Markdown → WebDeck HTML. Browser-safe port of cli/webdeck.mjs (no fs access).
 import { marked } from "marked";
+import { renderChart } from "./chart";
+import { formatValue, type DeckData } from "./data";
 import { RUNTIME_CSS, RUNTIME_JS } from "./runtime.generated";
 import { fontLinks, getTheme, splitThemeCss } from "./themes";
 
@@ -20,6 +22,10 @@ export type BuildOptions = {
   head?: string;
   /** extra HTML appended at the end of <body> (tracker, etc.) */
   bodyEnd?: string;
+  /** structured values and charts referenced by {{v:key}} / {{chart:key}} */
+  data?: DeckData;
+  /** JSON written to <script type="application/json" id="webdeck-data"> */
+  embedData?: Record<string, unknown>;
 };
 
 export type BuildResult = { html: string; slides: number; meta: DeckMeta; slideTitles: string[] };
@@ -54,7 +60,29 @@ export const decodeEntities = (s: string) => s.replace(/&(#\d+|#x[0-9a-f]+|\w+);
 export const esc = (s: unknown) =>
   String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 
-function renderSlide(md: string, i: number): { html: string; title: string } {
+const missing = (key: string) => `<span class="wd-todo">缺少数据：${esc(key)}</span>`;
+
+/** Replaces {{chart:key}} paragraphs and {{v:key}} references, leaving <code>/<pre> content untouched. */
+function applyDataRefs(html: string, data?: DeckData): string {
+  html = html.replace(/<p>\s*\{\{chart[:：]\s*([\w.-]+)\s*\}\}\s*<\/p>/g, (_, key: string) => {
+    const chart = data?.charts[key];
+    return chart ? renderChart(chart, data!.values) : `<p>${missing(key)}</p>`;
+  });
+  return html
+    .split(/(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>)/g)
+    .map((part, idx) => {
+      if (idx % 2) return part;
+      return part
+        .replace(/\{\{v[:：]\s*([\w.-]+)\s*\}\}/g, (_, key: string) => {
+          const v = data?.values[key];
+          return v ? `<span class="wd-v" data-key="${esc(key)}">${esc(formatValue(v))}</span>` : missing(key);
+        })
+        .replace(/\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g, (_, key: string) => missing(key));
+    })
+    .join("");
+}
+
+function renderSlide(md: string, i: number, data?: DeckData): { html: string; title: string } {
   const classes = ["slide"];
   md = md.replace(/<!--\s*\.class:\s*([\w\s-]+?)\s*-->/g, (_, c: string) => { classes.push(...c.split(/\s+/)); return ""; });
   let useSteps = false;
@@ -69,7 +97,7 @@ function renderSlide(md: string, i: number): { html: string; title: string } {
     .replace(/\[\[(待补充|TODO|To confirm)[:：]?\s*([^\]]*)\]\]/g, (_, k: string, t: string) => `<span class="wd-todo" title="Not found in the approved knowledge base · 未在知识库中找到">${esc(k)}${t ? (k === "待补充" ? "：" : ": ") + esc(t) : ""}</span>`)
     .replace(/\{\{src[:：]\s*([^}]+)\}\}/g, (_, t: string) => `<span class="wd-src" title="${esc(t)}">${esc(t.length > 14 ? t.slice(0, 12) + "…" : t)}</span>`);
 
-  let html = marked.parse(md.trim(), { async: false }) as string;
+  let html = applyDataRefs(marked.parse(md.trim(), { async: false }) as string, data);
   if (useSteps) html = html.replace(/<li>/g, '<li class="wd-step">');
   if (classes.includes("split")) {
     const parts = html.split(/(?=<h3[\s>])/);
@@ -84,7 +112,7 @@ function renderSlide(md: string, i: number): { html: string; title: string } {
 export function buildDeck(src: string, opts: BuildOptions = {}): BuildResult {
   const parsed = parseFrontmatter(src);
   const meta: DeckMeta = { ...parsed.meta, ...Object.fromEntries(Object.entries(opts.meta ?? {}).filter(([, v]) => v != null && v !== "")) };
-  const rendered = splitSlides(parsed.body).map(renderSlide);
+  const rendered = splitSlides(parsed.body).map((s, i) => renderSlide(s, i, opts.data));
   const html = renderDocument(meta, rendered.map((r) => r.html), opts);
   return { html, slides: rendered.length, meta, slideTitles: rendered.map((r) => r.title) };
 }
@@ -105,7 +133,7 @@ function renderDocument(meta: DeckMeta, slides: string[], opts: BuildOptions): s
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="webdeck">
 <title>${esc(title)}</title>
-${meta.description ? `<meta name="description" content="${esc(meta.description)}">\n` : ""}${theme.fonts ? fontLinks(theme.fonts) + "\n" : ""}${opts.head ?? ""}<style>
+${meta.description ? `<meta name="description" content="${esc(meta.description)}">\n` : ""}${theme.fonts ? fontLinks(theme.fonts) + "\n" : ""}${opts.head ?? ""}${opts.embedData ? `<script type="application/json" id="webdeck-data">${JSON.stringify(opts.embedData).replace(/</g, "\\u003c")}</script>\n` : ""}<style>
 ${cssBefore}${RUNTIME_CSS}
 ${cssAfter}</style>
 </head>

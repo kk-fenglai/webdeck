@@ -1,0 +1,55 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { renderChart } from "./chart";
+import type { DeckChart, DeckValue } from "./data";
+
+const v = (key: string, value: number | string, extra: Partial<DeckValue> = {}): DeckValue => ({ key, label: key, value, source: null, edited: null, ...extra });
+const values = {
+  a1: v("a1", 50, { source: { kind: "cell", fileId: "sales.xlsx", sheet: "S", cell: "A1" } }),
+  a2: v("a2", 100, { source: { kind: "cell", fileId: "sales.xlsx", sheet: "S", cell: "A2" } }),
+  b1: v("b1", 25, { unit: "%", source: { kind: "quote", fileId: "memo.pdf", page: 1, quote: "q" } }),
+  b2: v("b2", 75, { source: { kind: "derived", op: "sum", of: ["a1", "b1"] } }),
+};
+const base: DeckChart = {
+  key: "c",
+  type: "bar",
+  title: "T",
+  categories: ["x", "y"],
+  series: [
+    { name: "A", valueKeys: ["a1", "a2"] },
+    { name: "B", valueKeys: ["b1", "b2"] },
+  ],
+};
+
+test("bar heights scale to the max value", () => {
+  const html = renderChart(base, values);
+  const h = [...html.matchAll(/<rect class="wd-bar"[^>]* height="([\d.]+)"/g)].map((m) => Number(m[1]));
+  assert.equal(h.length, 4);
+  assert.equal(h[1], Math.max(...h));
+  assert.ok(Math.abs(h[0] - h[1] / 2) < 0.2);
+});
+test("line chart emits one <polyline> per series", () => {
+  const html = renderChart({ ...base, type: "line" }, values);
+  assert.equal((html.match(/<polyline/g) ?? []).length, 2);
+});
+test("table type renders <table> with formatted values", () => {
+  const html = renderChart({ ...base, type: "table" }, values);
+  assert.match(html, /<table/);
+  assert.match(html, /<td>25%<\/td>/);
+  assert.match(html, /<td>100<\/td>/);
+  assert.doesNotMatch(html, /<svg/);
+});
+test("source caption lists distinct source files via .wd-src", () => {
+  const html = renderChart(base, values);
+  assert.equal((html.match(/class="wd-src"/g) ?? []).length, 2);
+  assert.match(html, /title="sales\.xlsx"/);
+  assert.match(html, /title="memo\.pdf"/);
+});
+test("svg uses var(--wd-chart-N) for series colours and has viewBox, no fixed width", () => {
+  const html = renderChart(base, values);
+  assert.match(html, /viewBox="0 0 640 300"/);
+  assert.match(html, /width="100%"/);
+  assert.match(html, /var\(--wd-chart-1\)/);
+  assert.match(html, /var\(--wd-chart-2\)/);
+  assert.doesNotMatch(html, /<svg[^>]* width="\d+"/);
+});
