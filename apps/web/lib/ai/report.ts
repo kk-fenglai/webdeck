@@ -1,8 +1,8 @@
 import { getTheme } from "@webdeck/deck";
 import { themeDesign } from "@webdeck/deck/designs";
 import type { DeckData } from "../../../../packages/deck/src/data";
-import { sheetsToPrompt } from "@/lib/extract/sheets";
 import type { SourceFile } from "@/lib/reports/sources";
+import { SOURCE_TRUNCATED, sourcesText } from "@/lib/reports/source-text";
 import { anthropic, MODEL, MOCK, logRun } from "./client";
 import { COPY_RULES } from "./style-rules";
 
@@ -21,6 +21,7 @@ Numbers
 - A value read from a spreadsheet has source {"kind":"cell","fileId":…,"sheet":…,"cell":"B2"}; the value must equal that cell. A value read from a document has source {"kind":"quote","fileId":…,"page":N,"quote":"exact words copied from the page"}.
 - A value the employee told you in chat, with no file behind it, has "source": null. It is kept only if the employee actually wrote that number in this conversation.
 - Never write a "display" text: the server decides how a value is shown (value + unit; a spreadsheet percentage shows as the sheet shows it).
+- If the source files contain "${SOURCE_TRUNCATED}", everything after it was not sent to you: never guess figures from the part you did not see; mark them [[待补充：…]].
 - Every fact you cannot source: write [[待补充：what is missing]] in the slide instead of guessing. Never invent figures, names or reasons.
 - Charts go on a slide as {{chart:key}} and are defined in <data>: {"key","type":"bar"|"line"|"table","title","categories":[…],"series":[{"name","valueKeys":[value keys, one per category]}]}. Only reference keys that you define in <data> or that already exist in the current values.
 
@@ -53,15 +54,6 @@ export type ReportStreamOpts = {
   /** Aborting stops the model request (client went away). */
   signal?: AbortSignal;
 };
-
-function sourcesText(sources: SourceFile[]) {
-  if (!sources.length) return "(no source files)";
-  return sources.map((f) => {
-    const sheets = f.sheets?.length ? `Sheets (cell address = shown text):\n${sheetsToPrompt(f.sheets)}` : "";
-    const pages = f.pages.map((p) => `[page ${p.page}]\n${p.text}`).join("\n\n");
-    return `<file id="${f.id}">\n${[sheets, pages].filter(Boolean).join("\n\n") || "(empty)"}\n</file>`;
-  }).join("\n\n");
-}
 
 const valuesText = (data: DeckData) => {
   const rows = Object.values(data.values).map((v) => ({ key: v.key, label: v.label, value: v.value, unit: v.unit, source: v.source }));
