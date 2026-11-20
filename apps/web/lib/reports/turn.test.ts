@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assembleMarkdown, carryReferencedValues, completedTurns, dedupeByKey, pickCharts, reportSlides, turnNotices } from "./turn";
+import { assembleMarkdown, carryReferencedValues, completedTurns, dedupeByKey, otherSlideNotices, pickCharts, reportSlides, turnNotices } from "./turn";
 import type { DeckChart, DeckValue } from "../../../../packages/deck/src/data";
 
 const val = (key: string, value: number | string, extra: Partial<DeckValue> = {}): DeckValue => ({
@@ -98,4 +98,26 @@ test("completedTurns keeps user+assistant pairs, skips failed turns and keeps th
   const msgs = [u("1"), a("r1"), u("failed"), u("2"), a("r2"), u("3"), a("r3"), u("pending")];
   assert.deepEqual(completedTurns(msgs, 10).map((m) => m.content), ["1", "r1", "2", "r2", "3", "r3"]);
   assert.deepEqual(completedTurns(msgs, 2).map((m) => m.content), ["2", "r2", "3", "r3"]);
+});
+
+test("otherSlideNotices names other pages that show a changed value, chart or derived value", () => {
+  const before = {
+    values: { a: val("a", 1, { label: "7月收入" }), b: val("b", 2), sum: val("sum", 3, { label: "合计", source: { kind: "derived", op: "sum", of: ["a", "b"] } }), same: val("same", 5) },
+    charts: { ch: chart("ch", ["b"]), t: { ...chart("t", ["a"]), title: "趋势" } },
+  };
+  const after = {
+    values: { ...before.values, a: val("a", 10, { label: "7月收入" }), sum: { ...before.values.sum, value: 12 } },
+    charts: { ...before.charts, t: { ...chart("t", ["a", "b"]), title: "趋势" } },
+  };
+  const slides = ["# {{v:a}}", "## new {{v:a}} {{v:same}}", "## {{v:sum}}", "{{chart:t}}", "{{v:same}} {{chart:ch}}"];
+  assert.deepEqual(otherSlideNotices({ slides, written: [1, 2], before, after }), [
+    "「7月收入」也出现在第 1、4 页，已一并更新",
+    "「合计」也出现在第 3 页，已一并更新",
+    "「趋势」也出现在第 4 页，已一并更新",
+  ]);
+});
+
+test("otherSlideNotices is empty when nothing shared changed", () => {
+  const data = { values: { a: val("a", 1) }, charts: {} };
+  assert.deepEqual(otherSlideNotices({ slides: ["{{v:a}}", "x"], written: [1, 2], before: data, after: { values: { a: val("a", 1), n: val("n", 2) }, charts: {} } }), []);
 });

@@ -59,7 +59,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   await db.insert(deckMessages).values({ deckId: deck.id, userId: m.user.id, role: "user", content: message, attachments, slideIndex });
 
   const abort = new AbortController();
-  req.signal.addEventListener("abort", () => abort.abort(), { once: true });
+  if (req.signal.aborted) abort.abort();
+  else req.signal.addEventListener("abort", () => abort.abort(), { once: true });
   const encoder = new TextEncoder();
   const logFailure = (error: string, stage: string) =>
     logRun({ orgId: m.org.id, deckId: deck.id, userId: m.user.id, kind: "report", input: { slide: slideIndex, instruction: message, stage }, durationMs: 0, status: "failed", error });
@@ -112,6 +113,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
           send({ type: "error", message: failed });
           return;
         }
+        if (abort.signal.aborted) return;
         try {
           const saved = await saveTurn({ deck, org: m.org, userId: m.user.id, instruction: message, slideIndex, slides: newSlides, values, charts, reply });
           send({ type: "done", markdown: saved.markdown, data: saved.data, notices: saved.notices, versionId: saved.versionId });

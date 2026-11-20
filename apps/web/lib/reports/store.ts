@@ -1,14 +1,13 @@
 // Report storage: loading a deck's values, charts and source files, and saving one chat turn.
 import { eq } from "drizzle-orm";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
-import { db, type schema } from "@/lib/db";
+import { db, withTransaction } from "@/lib/db";
 import { deckCharts, deckMessages, deckSources, deckValues, decks, knowledgeFiles, type orgs } from "@/lib/db/schema";
 import { findStyleProblems } from "@/lib/ai/style-rules";
 import { createVersion } from "@/lib/publish";
 import { mergeValues } from "./merge";
 import { validateValues, type SourceFile } from "./sources";
-import { assembleMarkdown, carryReferencedValues, dedupeByKey, pickCharts, turnNotices } from "./turn";
+import { assembleMarkdown, carryReferencedValues, dedupeByKey, otherSlideNotices, pickCharts, reportSlides, turnNotices } from "./turn";
 
 type Deck = typeof decks.$inferSelect;
 type Org = typeof orgs.$inferSelect;
@@ -51,8 +50,7 @@ export async function saveTurn(opts: {
   const incomingCharts = dedupeByKey(opts.charts);
   const validation = validateValues(incomingValues, await loadSources(deck.id));
 
-  // neon-http has no transactions; reports need node-postgres (local dev, RDS, self-hosted).
-  return (db as NodePgDatabase<typeof schema>).transaction(async (tx) => {
+  return withTransaction(async (tx) => {
     // Lock and re-read the deck so a Markdown edit saved during generation is the base for a slide replacement.
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
     if (!fresh) throw new Error("汇报不存在");
@@ -62,7 +60,8 @@ export async function saveTurn(opts: {
       tx.select({ key: deckCharts.key, data: deckCharts.data }).from(deckCharts).where(eq(deckCharts.deckId, deck.id)).for("update"),
     ]);
     const current = Object.fromEntries(valueRows.map((r) => [r.key, r.data]));
-    const charts = pickCharts(Object.fromEntries(chartRows.map((r) => [r.key, r.data])), incomingCharts, markdown, scope);
+    const currentCharts = Object.fromEntries(chartRows.map((r) => [r.key, r.data]));
+    const charts = pickCharts(currentCharts, incomingCharts, markdown, scope);
     const carried = scope === "deck" ? carryReferencedValues(current, validation.values, markdown, Object.values(charts)) : [];
     const merged = mergeValues(current, [...carried, ...validation.values], { scope });
     const data: DeckData = { values: merged.values, charts };
@@ -78,14 +77,18 @@ export async function saveTurn(opts: {
     await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: opts.reply, slideIndex });
 
     const labels = Object.fromEntries([...Object.values(current), ...incomingValues].map((v) => [v.key, v.label]));
-    const notices = turnNotices({
+    const written = opts.slides.filter((x) => x.trim()).length;
+    const shared = slideIndex === null ? [] : otherSlideNotices({
+      slides: reportSlides(markdown), written: [slideIndex, slideIndex + written], before: { values: current, charts: currentCharts }, after: data,
+    });
+    const notices = [...turnNotices({
       labels,
       dropped: validation.dropped,
       // A correction to a manually edited value was not applied; sourceChanged reports it instead.
       corrected: validation.corrected.filter((c) => !current[c.key]?.edited),
       sourceChanged: merged.sourceChanged,
       styleProblems: findStyleProblems(slideIndex === null ? markdown : opts.slides.join("\n\n")),
-    });
+    }), ...shared];
     return { versionId: version.id, markdown, data, notices };
   });
 }

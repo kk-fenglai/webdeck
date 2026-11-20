@@ -1,6 +1,6 @@
 // Pure helpers for saving one chat turn of a report: Markdown assembly, value/chart carry-over, notices. No DB.
 import { parseFrontmatter, splitSlides } from "../../../../packages/deck/src/markdown";
-import type { DeckChart, DeckValue } from "../../../../packages/deck/src/data";
+import type { DeckChart, DeckData, DeckValue } from "../../../../packages/deck/src/data";
 import type { ValidationResult } from "./sources";
 import type { MergeResult } from "./merge";
 
@@ -114,3 +114,35 @@ export function completedTurns(
   }
   return out.slice(-maxTurns * 2);
 }
+
+/**
+ * Slide-scope turns can change values and charts that other slides also show. Lists, per changed key,
+ * the other pages (1-based) that reference it directly, through a chart, or through a derived value
+ * (derived values are compared after recomputing), so the change is not silent.
+ */
+export function otherSlideNotices(o: {
+  slides: string[];
+  /** Indices [start, end) of the slides this turn wrote. */
+  written: [number, number];
+  before: DeckData;
+  after: DeckData;
+}): string[] {
+  const changedValues = Object.keys(o.after.values).filter((k) => o.before.values[k] && !same(o.before.values[k].value, o.after.values[k].value));
+  const changedCharts = Object.keys(o.after.charts).filter((k) => o.before.charts[k] && JSON.stringify(o.before.charts[k]) !== JSON.stringify(o.after.charts[k]));
+  if (!changedValues.length && !changedCharts.length) return [];
+  const pagesFor = (key: string, kind: "v" | "chart") => o.slides.flatMap((md, i) => {
+    if (i >= o.written[0] && i < o.written[1]) return [];
+    const charts = refs(md, CHART_REF);
+    const hit = kind === "chart"
+      ? charts.includes(key)
+      : refs(md, VALUE_REF).includes(key) || charts.some((c) => o.after.charts[c]?.series.some((s) => s.valueKeys.includes(key)));
+    return hit ? [i + 1] : [];
+  });
+  const line = (name: string, pages: number[]) => `「${name}」也出现在第 ${pages.join("、")} 页，已一并更新`;
+  return [
+    ...changedValues.map((k) => [o.after.values[k].label || k, pagesFor(k, "v")] as const),
+    ...changedCharts.map((k) => [o.after.charts[k].title || k, pagesFor(k, "chart")] as const),
+  ].filter(([, pages]) => pages.length).map(([name, pages]) => line(name, pages));
+}
+
+const same = (a: unknown, b: unknown) => (typeof a === "number" && typeof b === "number" ? a === b : String(a) === String(b));

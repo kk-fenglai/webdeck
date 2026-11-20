@@ -1,7 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
 import { buildDeck, esc, type DeckData } from "@webdeck/deck";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { db, type Db, type schema } from "@/lib/db";
+import { db, type Db, type Tx } from "@/lib/db";
 import { decks, deckVersions, publications, orgs, deckTranslations, publicationLangs } from "@/lib/db/schema";
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
@@ -9,8 +8,8 @@ import { shareUrl } from "@/lib/urls";
 
 type Deck = typeof decks.$inferSelect;
 type Org = typeof orgs.$inferSelect;
-/** The db itself or an open transaction on it (node-postgres). */
-export type DbExecutor = Db | Parameters<Parameters<NodePgDatabase<typeof schema>["transaction"]>[0]>[0];
+/** The db itself or an open transaction (either driver). */
+export type DbExecutor = Db | Tx;
 
 /** Renders a deck's Markdown into the single-file HTML that gets stored and served. */
 export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "customerName">, org: Pick<Org, "brand" | "name">, markdown: string, slug?: string, data?: DeckData) {
