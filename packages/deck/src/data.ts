@@ -30,6 +30,7 @@ export type DeckData = {
 
 export function formatValue(v: DeckValue): string {
   if (v.display) return v.display;
+  if (typeof v.value === "number" && !Number.isFinite(v.value)) return "";
   const text = typeof v.value === "number" ? v.value.toLocaleString("en-US") : v.value;
   return `${text}${v.unit ?? ""}`;
 }

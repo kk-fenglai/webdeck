@@ -21,5 +21,8 @@
   "license": "MIT",
   "dependencies": {
     "marked": "^14.1.0"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15"
   }
 }
