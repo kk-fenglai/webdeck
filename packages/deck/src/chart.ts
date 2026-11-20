@@ -57,11 +57,12 @@ function barSvg(chart: DeckChart, values: Record<string, DeckValue>): string {
   chart.series.forEach((s, si) => {
     chart.categories.forEach((_, ci) => {
       const v = values[s.valueKeys[ci]];
+      if (!v) return;
       const h = (Math.max(num(v), 0) / max) * PLOT_H;
       const x = PAD.l + step * ci + (step - groupW) / 2 + barW * si;
       const y = PAD.t + PLOT_H - h;
       bars += `<rect class="wd-bar" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${(barW * 0.9).toFixed(1)}" height="${h.toFixed(1)}" style="fill:${color(si)}"><title>${esc(s.name)} ${esc(chart.categories[ci])} ${esc(v ? formatValue(v) : "")}</title></rect>`;
-      if (v) bars += `<text x="${(x + barW * 0.45).toFixed(1)}" y="${(y - 4).toFixed(1)}" font-size="11" text-anchor="middle" fill="currentColor">${esc(formatValue(v))}</text>`;
+      bars += `<text x="${(x + barW * 0.45).toFixed(1)}" y="${(y - 4).toFixed(1)}" font-size="11" text-anchor="middle" fill="currentColor">${esc(formatValue(v))}</text>`;
     });
   });
   return axes(chart, max) + bars + legend(chart);
@@ -74,10 +75,11 @@ function lineSvg(chart: DeckChart, values: Record<string, DeckValue>): string {
   const step = PLOT_W / n;
   let out = "";
   chart.series.forEach((s, si) => {
-    const pts = chart.categories.map((_, ci) => {
+    const pts = chart.categories.flatMap((_, ci) => {
+      if (!values[s.valueKeys[ci]]) return [];
       const x = PAD.l + step * (ci + 0.5);
       const y = PAD.t + PLOT_H - (Math.max(num(values[s.valueKeys[ci]]), 0) / max) * PLOT_H;
-      return [x, y] as const;
+      return [[x, y] as const];
     });
     out += `<polyline fill="none" stroke-width="2" style="stroke:${color(si)}" points="${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")}"/>`;
     pts.forEach(([x, y]) => (out += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3" style="fill:${color(si)}"/>`));
@@ -99,7 +101,10 @@ export function renderChart(chart: DeckChart, values: Record<string, DeckValue>)
       ? tableHtml(chart, values)
       : `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img"${chart.title ? ` aria-label="${esc(chart.title)}"` : ""}>${chart.type === "line" ? lineSvg(chart, values) : barSvg(chart, values)}</svg>`;
   const files = sourceFiles(chart, values);
+  const absent = [...new Set(chart.series.flatMap((s) => s.valueKeys.slice(0, chart.categories.length)).filter((k) => !values[k]))];
+  const todo = absent.map((k) => `<span class="wd-todo">缺少数据：${esc(k)}</span>`).join(" ");
   const src = files.map((f) => `<span class="wd-src" title="${esc(f)}">${esc(f.length > 14 ? f.slice(0, 12) + "…" : f)}</span>`).join(" ");
-  const cap = chart.title || src ? `<figcaption>${chart.title ? esc(chart.title) : ""}${chart.title && src ? " " : ""}${src}</figcaption>` : "";
-  return `<figure class="wd-chart" data-key="${esc(chart.key)}">${body}${cap}</figure>`;
+  const cap = [chart.title ? esc(chart.title) : "", src, todo].filter(Boolean).join(" ");
+  const figcaption = cap ? `<figcaption>${cap}</figcaption>` : "";
+  return `<figure class="wd-chart" data-key="${esc(chart.key)}">${body}${figcaption}</figure>`;
 }

@@ -77,7 +77,10 @@ function applyDataRefs(html: string, data?: DeckData): string {
           const v = data?.values[key];
           return v ? `<span class="wd-v" data-key="${esc(key)}">${esc(formatValue(v))}</span>` : missing(key);
         })
-        .replace(/\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g, (_, key: string) => missing(key));
+        .replace(/\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g, (_, key: string) => {
+          const chart = data?.charts[key];
+          return chart ? renderChart(chart, data!.values) : missing(key);
+        });
     })
     .join("");
 }
@@ -104,7 +107,7 @@ function renderSlide(md: string, i: number, data?: DeckData): { html: string; ti
     const head = parts[0].startsWith("<h3") ? "" : (parts.shift() as string);
     if (parts.length) html = head + parts.map((p) => `<div class="col">\n${p}</div>`).join("\n");
   }
-  const notesHtml = notes.trim() ? `\n  <aside class="notes">${marked.parse(notes.trim(), { async: false })}</aside>` : "";
+  const notesHtml = notes.trim() ? `\n  <aside class="notes">${applyDataRefs(marked.parse(notes.trim(), { async: false }) as string, data)}</aside>` : "";
   const title = decodeEntities((html.match(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/)?.[1] ?? `第 ${i + 1} 页`).replace(/<[^>]+>/g, "")).trim();
   return { html: `<section class="${classes.join(" ")}" data-index="${i + 1}">\n${html}${notesHtml}\n</section>`, title };
 }

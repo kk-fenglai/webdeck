@@ -58,3 +58,13 @@ test("embedData is JSON-escaped into head", () => {
   assert.doesNotMatch(html, /<\/script><b>/);
   assert.match(html, /\\u003c\/script>/);
 });
+test("refs in speaker notes are replaced", () => {
+  const { html } = buildDeck("# t\n\n???\n数字 {{v:g}} 缺 {{v:nope}}", { data: data({ g: { value: 7 } }) });
+  assert.match(html, /<aside class="notes">[\s\S]*class="wd-v" data-key="g">7</);
+  assert.doesNotMatch(html, /\{\{v:/);
+});
+test("existing chart ref outside a lone paragraph still renders the chart", () => {
+  const { html } = buildDeck("# t\n\n{{chart:c}}\n{{chart:c}}\n\n- {{chart:c}}", { data: chartData() });
+  assert.equal((html.match(/<figure class="wd-chart"/g) ?? []).length, 3);
+  assert.doesNotMatch(html, /缺少数据/);
+});

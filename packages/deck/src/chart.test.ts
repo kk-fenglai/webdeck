@@ -53,3 +53,11 @@ test("svg uses var(--wd-chart-N) for series colours and has viewBox, no fixed wi
   assert.match(html, /var\(--wd-chart-2\)/);
   assert.doesNotMatch(html, /<svg[^>]* width="\d+"/);
 });
+test("missing valueKey is skipped and flagged in the caption", () => {
+  const html = renderChart({ ...base, series: [{ name: "A", valueKeys: ["a1", "gone"] }] }, values);
+  assert.equal((html.match(/<rect class="wd-bar"/g) ?? []).length, 1);
+  assert.match(html, /<figcaption>[^]*class="wd-todo">缺少数据：gone</);
+  const line = renderChart({ ...base, type: "line", series: [{ name: "A", valueKeys: ["a1", "gone"] }] }, values);
+  assert.match(line, /points="[\d.]+,[\d.]+"/);
+  assert.match(line, /缺少数据：gone/);
+});
