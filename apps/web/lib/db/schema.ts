@@ -4,6 +4,7 @@ import {
 import type { AdapterAccountType } from "next-auth/adapters";
 import { relations, sql } from "drizzle-orm";
 import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
+import type { SheetCells } from "@/lib/extract/sheets";
 import type { DocDefaults, Level } from "@/lib/reports/types";
 
 // ---------- Auth.js tables ----------
@@ -230,7 +231,7 @@ export const knowledgeFiles = pgTable("knowledge_files", {
   pages: jsonb("pages").$type<PageText[]>().notNull().default([]),
   pageCount: integer("page_count").notNull().default(0),
   purpose: text("purpose").$type<"knowledge" | "report">().notNull().default("knowledge"),
-  sheets: jsonb("sheets"),
+  sheets: jsonb("sheets").$type<SheetCells[]>(),
   status: text("status").$type<"uploaded" | "extracting" | "ready" | "failed">().notNull().default("uploaded"),
   error: text("error"),
   cardsExtracted: integer("cards_extracted").notNull().default(0),

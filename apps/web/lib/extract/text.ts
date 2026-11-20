@@ -1,5 +1,6 @@
 // Turns an uploaded file into per-page plain text. Pure functions, no DB.
 import type { FileKind, PageText } from "@/lib/db/schema";
+import type { SheetCells } from "./sheets";
 
 export function kindFromName(name: string, mime?: string | null): FileKind {
   const ext = (name.split(".").pop() ?? "").toLowerCase();
@@ -15,10 +16,18 @@ export function kindFromName(name: string, mime?: string | null): FileKind {
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
 export async function extractPages(kind: FileKind, data: Uint8Array, name: string): Promise<PageText[]> {
+  return (await extractContent(kind, data, name)).pages;
+}
+
+/** Like extractPages, but spreadsheets also return their cells (null for every other kind). */
+export async function extractContent(kind: FileKind, data: Uint8Array, name: string): Promise<{ pages: PageText[]; sheets: SheetCells[] | null }> {
+  if (kind === "xlsx" || kind === "csv") return sheetContent(data, kind === "csv");
+  return { pages: await extractTextPages(kind, data, name), sheets: null };
+}
+
+async function extractTextPages(kind: FileKind, data: Uint8Array, name: string): Promise<PageText[]> {
   switch (kind) {
     case "pdf": return pdfPages(data);
-    case "xlsx": return sheetPages(data);
-    case "csv": return sheetPages(data, true);
     case "pptx": return pptxPages(data);
     case "docx": return docxPages(data);
     case "image": return [];
@@ -33,15 +42,13 @@ async function pdfPages(data: Uint8Array): Promise<PageText[]> {
   return (text as string[]).map((t, i) => ({ page: i + 1, text: normalize(t) })).filter((p) => p.text.length > 0);
 }
 
-async function sheetPages(data: Uint8Array, csv = false): Promise<PageText[]> {
-  const XLSX = await import("xlsx");
-  const wb = csv ? XLSX.read(new TextDecoder().decode(data), { type: "string" }) : XLSX.read(data, { type: "array" });
-  return wb.SheetNames.map((sn, i) => {
-    const ws = wb.Sheets[sn];
-    const rows = XLSX.utils.sheet_to_json<string[]>(ws, { header: 1, blankrows: false, defval: "" }) as unknown[][];
-    const text = rows.map((r) => r.map((c) => String(c ?? "").trim()).join(" | ")).join("\n");
-    return { page: i + 1, label: sn, text: normalize(text) };
-  }).filter((p) => p.text.length > 0);
+async function sheetContent(data: Uint8Array, csv: boolean): Promise<{ pages: PageText[]; sheets: SheetCells[] }> {
+  const { readSheets, sheetsToPrompt } = await import("./sheets");
+  const sheets = readSheets(data, csv);
+  const pages = sheets
+    .map((sheet, i) => ({ page: i + 1, label: sheet.name, text: Object.keys(sheet.cells).length ? normalize(sheetsToPrompt([sheet])) : "" }))
+    .filter((p) => p.text.length > 0);
+  return { pages, sheets };
 }
 
 async function pptxPages(data: Uint8Array): Promise<PageText[]> {
