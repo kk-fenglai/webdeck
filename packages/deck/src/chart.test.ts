@@ -70,3 +70,32 @@ test("source caption shows file names from the map, 文件已删除 for unknown 
   const gone = renderChart(base, values, {});
   assert.equal((gone.match(/class="wd-src"/g) ?? []).length, 1, "two deleted files collapse into one caption");
 });
+
+const rects = (html: string) => [...html.matchAll(/<rect class="wd-bar"[^>]* y="([\d.-]+)" width="[\d.]+" height="([\d.]+)"/g)].map((m) => ({ y: Number(m[1]), h: Number(m[2]) }));
+const axisY = (html: string) => Number(html.match(/<line x1="[\d.]+" y1="([\d.]+)"/)![1]);
+
+test("an uncomputable value (value '') draws no bar or point and is listed as missing", () => {
+  const vals = { ...values, b1: v("b1", "", { source: { kind: "derived", op: "ratio", of: ["a1", "z"] } }) };
+  const bar = renderChart(base, vals);
+  assert.equal(rects(bar).length, 3);
+  assert.match(bar, /缺少数据：b1/);
+  const line = renderChart({ ...base, type: "line" }, vals);
+  assert.equal([...line.matchAll(/<circle /g)].length, 3);
+  assert.match(line, /缺少数据：b1/);
+});
+
+test("negative values are drawn below a zero baseline", () => {
+  const vals = { p: v("p", 100), n: v("n", -50) };
+  const chart: DeckChart = { key: "c", type: "bar", categories: ["x", "y"], series: [{ name: "A", valueKeys: ["p", "n"] }] };
+  const bar = renderChart(chart, vals);
+  const [pos, neg] = rects(bar);
+  const zero = axisY(bar);
+  assert.ok(Math.abs(pos.y + pos.h - zero) < 0.2, "positive bar ends at the baseline");
+  assert.ok(Math.abs(neg.y - zero) < 0.2, "negative bar starts at the baseline");
+  assert.ok(Math.abs(neg.h - pos.h / 2) < 0.2);
+  assert.match(bar, />-50</);
+  const line = renderChart({ ...chart, type: "line" }, vals);
+  const cy = [...line.matchAll(/<circle cx="[\d.]+" cy="([\d.]+)"/g)].map((m) => Number(m[1]));
+  const lineZero = axisY(line);
+  assert.ok(cy[0] < lineZero && cy[1] > lineZero);
+});

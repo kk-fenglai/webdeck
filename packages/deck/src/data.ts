@@ -28,6 +28,11 @@ export type DeckData = {
   charts: Record<string, DeckChart>;
 };
 
+/** A value the slide cannot show: absent, or a derived value that could not be computed (value ""). */
+export function isMissing(v: DeckValue | undefined): v is undefined {
+  return !v || v.value === "" || (typeof v.value === "number" && !Number.isFinite(v.value));
+}
+
 export function formatValue(v: DeckValue): string {
   if (v.display) return v.display;
   if (typeof v.value === "number" && !Number.isFinite(v.value)) return "";

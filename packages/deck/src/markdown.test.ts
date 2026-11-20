@@ -76,3 +76,9 @@ test("fileNames option names chart sources instead of file ids", () => {
   assert.match(html, /class="wd-src" title="销售\.xlsx"/);
   assert.doesNotMatch(html, /f-123/);
 });
+
+test("a value that could not be computed (value '') renders as missing, not an empty span", () => {
+  const html = buildDeck("# 增长 {{v:g}}", { data: data({ g: { value: "", source: { kind: "derived", op: "pct_change", of: ["a", "b"] } } }) }).html;
+  assert.match(html, /缺少数据：g/);
+  assert.doesNotMatch(html, /class="wd-v" data-key="g"/);
+});

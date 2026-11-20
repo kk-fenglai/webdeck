@@ -1,7 +1,7 @@
 // Markdown → WebDeck HTML. Browser-safe port of cli/webdeck.mjs (no fs access).
 import { marked } from "marked";
 import { renderChart } from "./chart";
-import { formatValue, type DeckData } from "./data";
+import { formatValue, isMissing, type DeckData } from "./data";
 import { RUNTIME_CSS, RUNTIME_JS } from "./runtime.generated";
 import { fontLinks, getTheme, splitThemeCss } from "./themes";
 
@@ -77,7 +77,7 @@ function applyDataRefs(html: string, data?: DeckData, fileNames?: Record<string,
       return part
         .replace(/\{\{v[:：]\s*([\w.-]+)\s*\}\}/g, (_, key: string) => {
           const v = data?.values[key];
-          return v ? `<span class="wd-v" data-key="${esc(key)}">${esc(formatValue(v))}</span>` : missing(key);
+          return !isMissing(v) ? `<span class="wd-v" data-key="${esc(key)}">${esc(formatValue(v))}</span>` : missing(key);
         })
         .replace(/\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g, (_, key: string) => {
           const chart = data?.charts[key];
