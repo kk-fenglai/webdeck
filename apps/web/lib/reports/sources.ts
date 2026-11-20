@@ -32,7 +32,8 @@ export function validateValues(values: DeckValue[], files: SourceFile[], userTex
     if (src?.kind === "derived") { out.push(val); continue; }
     if (!src) {
       const hasNumber = typeof val.value === "number" || /\d/.test(val.value);
-      if (!hasNumber || valueInQuote(val.value, said)) out.push(val);
+      // raw text keeps "2026 12" as two numbers; the squashed copy matches text values typed with spaces
+      if (!hasNumber || valueInQuote(val.value, userText) || valueInQuote(val.value, said)) out.push(val);
       else dropped.push({ key: val.key, reason: "没有来源文件，对话里也没有这个数" });
       continue;
     }

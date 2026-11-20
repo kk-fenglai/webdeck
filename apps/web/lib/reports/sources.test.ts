@@ -103,6 +103,7 @@ test("null source: kept only when the number is in what the user wrote", () => {
   assert.deepEqual(r.dropped.map((d) => d.key), ["b", "e"]);
   assert.match(r.dropped[0].reason, /没有来源/);
   assert.deepEqual(validateValues([mk({ key: "a", value: 12 })], []).values, []);
+  assert.equal(validateValues([mk({ value: 12 })], [], "2026 12 月").values.length, 1, "numbers separated by a space stay separate");
 });
 
 test("quote: a number inside a longer number does not match", () => {
