@@ -12,9 +12,9 @@ html[data-theme="monochrome"] {
   --wd-surface: #f2f2d2;
   --wd-stage: #e3e2cc;
   --wd-chart-1: var(--mono-ink);
-  --wd-chart-2: var(--mono-graphite);
-  --wd-chart-3: var(--mono-graphite-light);
-  --wd-chart-4: #bdbda4;
+  --wd-chart-2: #4a4a42;
+  --wd-chart-3: #6f6f64;
+  --wd-chart-4: #8a8a80;
   --wd-font: "Jost", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Hiragino Sans GB", sans-serif;
   --wd-serif: "Lora", "Noto Serif SC", "Noto Serif CJK SC", "Songti SC", Georgia, serif;
   --wd-mono: "JetBrains Mono", "Noto Sans SC", "Noto Sans CJK SC", ui-monospace, Menlo, monospace;

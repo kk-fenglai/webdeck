@@ -9,9 +9,9 @@ html[data-theme="vault"] {
   --wd-surface: rgba(0,0,0,.05);
   --wd-stage: #f2f1ee;
   --wd-chart-1: #1f3a2e;
-  --wd-chart-2: #c9a961;
+  --wd-chart-2: #8a6d1e;
   --wd-chart-3: #737373;
-  --wd-chart-4: #6f8f7c;
+  --wd-chart-4: #4f7a64;
   --wd-font: "Be Vietnam Pro", "Noto Sans SC", "PingFang SC", system-ui, sans-serif;
   --wd-serif: "Newsreader", "Noto Serif SC", Georgia, serif;
   --wd-mono: "DM Mono", "Noto Sans SC", ui-monospace, monospace;

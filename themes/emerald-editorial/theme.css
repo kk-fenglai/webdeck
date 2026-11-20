@@ -12,9 +12,9 @@ html[data-theme="emerald-editorial"] {
   --wd-surface: var(--ee-paper);
   --wd-stage: var(--ee-paper);
   --wd-chart-1: var(--ee-ink);
-  --wd-chart-2: var(--ee-paper);
-  --wd-chart-3: color-mix(in srgb, var(--ee-ink) 55%, var(--ee-emerald));
-  --wd-chart-4: color-mix(in srgb, var(--ee-ink) 30%, var(--ee-emerald));
+  --wd-chart-2: #0b6e4a;
+  --wd-chart-3: #4a5896;
+  --wd-chart-4: #1f5d70;
   --wd-font: "Manrope", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --wd-display: "Bodoni Moda", "Noto Serif SC", "Songti SC", "STSong", Didot, Georgia, serif;
   --wd-mono: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
@@ -205,4 +205,9 @@ html[data-theme="emerald-editorial"] {
   [data-theme="emerald-editorial"]:lang(zh) body.wd-read .slide.cover > p,
   [data-theme="emerald-editorial"]:lang(zh) body.wd-read .slide.center > p { font-size: 14px; letter-spacing: 0; }
   [data-theme="emerald-editorial"]:lang(zh) body.wd-read .slide th { font-size: 12px; }
+}
+
+/* navy statement pages: charts there use the light set */
+[data-theme="emerald-editorial"] .slide.center {
+  --wd-chart-1: var(--ee-emerald); --wd-chart-2: var(--ee-paper); --wd-chart-3: #2a8c7f; --wd-chart-4: #8a96c8;
 }

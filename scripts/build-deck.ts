@@ -6,5 +6,5 @@ import { buildDeck } from "../packages/deck/src/index.ts";
 
 const [input, output] = process.argv.slice(2);
 const dataFile = input.replace(/\.md$/, ".data.json");
-const data = existsSync(dataFile) ? JSON.parse(readFileSync(dataFile, "utf8")) : undefined;
+const data = dataFile !== input && existsSync(dataFile) ? JSON.parse(readFileSync(dataFile, "utf8")) : undefined;
 writeFileSync(output, buildDeck(readFileSync(input, "utf8"), { brand: { primary: "#1f3a2e", secondary: "#c9a961" }, data }).html);
