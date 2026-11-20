@@ -58,3 +58,25 @@ test("derived and null sources pass through unchanged", () => {
   assert.deepEqual(r.values, vals);
   assert.equal(r.dropped.length + r.corrected.length, 0);
 });
+
+test("quote: a number inside a longer number does not match", () => {
+  const f = (text: string): SourceFile[] => [{ id: "f1", pages: [{ page: 1, text }], sheets: null }];
+  const keeps = (value: number | string, text: string, q = text) =>
+    validateValues([mk({ value, source: quote(q, 1) })], f(text)).values.length === 1;
+  for (const text of ["营收 118 万", "营收 180 万", "营收 2018 年", "营收 18.5 万", "营收 1.8 万"]) assert.equal(keeps(18, text), false, text);
+  assert.equal(keeps(5, "共 1,234.5 万"), false);
+  assert.equal(keeps(234.5, "共 1,234.5 万"), false);
+  assert.equal(keeps(1234.5, "共 11234.5 万"), false);
+  assert.equal(keeps("18", "营收 118 万"), false);
+  assert.equal(keeps(18, "同比增长 18%"), true);
+  assert.equal(keeps(18, "增长 18，其中"), true);
+  assert.equal(keeps(1234.5, "共 1,234.5 万"), true);
+  assert.equal(keeps("18", "同比增长 18%"), true);
+  assert.equal(keeps("华东区", "负责华东区销售"), true);
+});
+
+test("cell source: string value \"18\" against numeric cell 0.18 is corrected to v", () => {
+  const r = validateValues([mk({ value: "18", source: cell("B3") })], files);
+  assert.equal(r.values[0].value, 0.18);
+  assert.deepEqual(r.corrected, [{ key: "k", from: "18", to: 0.18 }]);
+});

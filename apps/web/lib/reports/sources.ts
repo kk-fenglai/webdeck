@@ -56,9 +56,19 @@ export function validateValues(values: DeckValue[], files: SourceFile[]): Valida
   return { values: out, dropped, corrected };
 }
 
+// Whole numbers only: cannot start or end inside a longer number ("18" is not in "118", "1.8" or "18.5").
+// A following "%" or any non-digit is fine, so "18%" matches 18.
+const NUMBER_TOKEN = /(?<!\d)(?<!\d[.,])-?\d[\d,]*(?:\.\d+)?(?!\d)/g;
+
+function numbersIn(text: string): number[] {
+  return (text.match(NUMBER_TOKEN) ?? []).map((t) => Number(t.replace(/,+$/, "").replace(/,/g, ""))).filter(Number.isFinite);
+}
+
 function valueInQuote(value: number | string, quote: string): boolean {
-  if (typeof value === "string") return quote.includes(squash(value));
-  if (quote.includes(String(value)) || quote.includes(value.toLocaleString("en-US"))) return true;
-  const nums = quote.match(/-?\d[\d,]*(?:\.\d+)?/g) ?? [];
-  return nums.some((n) => sameNumber(Number(n.replace(/,/g, "")), value));
+  if (typeof value === "string") {
+    const text = squash(value);
+    if (/^-?\d[\d,]*(?:\.\d+)?$/.test(text)) return numbersIn(quote).some((n) => sameNumber(n, Number(text.replace(/,/g, ""))));
+    return quote.includes(text);
+  }
+  return numbersIn(quote).some((n) => sameNumber(n, value));
 }
