@@ -10,6 +10,7 @@ import { sendEmail } from "@/lib/email";
 import { appUrl } from "@/lib/urls";
 import { parseTheme } from "@webdeck/deck";
 import { hashUserPassword, verifyUserPassword, PASSWORD_MIN } from "@/lib/password";
+import type { DocDefaults } from "@/lib/reports/types";
 
 export async function updateBrand(formData: FormData) {
   const m = await requireAdmin();
@@ -131,4 +132,18 @@ export async function setPassword(formData: FormData) {
   await db.update(users).set({ passwordHash: await hashUserPassword(password) }).where(eq(users.id, m.user.id));
   revalidatePath("/settings");
   redirect("/settings?saved=password");
+}
+
+/** Company defaults for new reports (spec 6.9). Org admins only. */
+export async function saveDocDefaults(input: DocDefaults) {
+  const m = await requireAdmin();
+  const docDefaults: DocDefaults = {
+    externalShare: !!input.externalShare,
+    addCollaborators: input.addCollaborators === "manage" ? "manage" : "edit",
+    internalOnly: !!input.internalOnly,
+    download: input.download === "edit" ? "edit" : "download",
+    watermark: !!input.watermark,
+  };
+  await db.update(orgs).set({ settings: { ...m.org.settings, docDefaults } }).where(eq(orgs.id, m.org.id));
+  revalidatePath("/settings/departments");
 }

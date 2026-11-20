@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef } from "react";
+import { protectHtml } from "@/lib/reports/sharing";
 
 type Runtime = { go: (n: number) => void; mode: string };
 
@@ -8,13 +9,15 @@ type Runtime = { go: (n: number) => void; mode: string };
  * With `current`, the preview shows that slide (0-based) and keeps it across reloads; with `onSlideClick`,
  * clicking a slide reports its index instead of advancing the deck.
  * `variant="plain"` drops the rounded, shadowed admin frame (used by the black-and-white report studio).
+ * `viewOnly` blocks selecting, copying, the context menu and printing inside the iframe.
  */
-export function DeckPreview({ html, mode, onSlideClick, current, variant = "admin" }: {
+export function DeckPreview({ html, mode, onSlideClick, current, variant = "admin", viewOnly = false }: {
   html: string;
   mode: "read" | "present";
   onSlideClick?: (index: number) => void;
   current?: number;
   variant?: "admin" | "plain";
+  viewOnly?: boolean;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const click = useRef(onSlideClick);
@@ -23,10 +26,10 @@ export function DeckPreview({ html, mode, onSlideClick, current, variant = "admi
 
   const src = useMemo(() => {
     // pin the mode: the iframe may be measured before it reaches its final size
-    const doc = html.replace("</head>", `<meta name="webdeck:mode" content="${mode}"><base target="_blank"></head>`);
+    const doc = protectHtml(html, { viewOnly, watermark: null }).replace("</head>", `<meta name="webdeck:mode" content="${mode}"><base target="_blank"></head>`);
     const noHistory = (s: string) => s.replace("</head>", '<script>history.replaceState=function(){};</script></head>');
     return mode === "read" ? noHistory(doc) : noHistory(doc.replace("<main", '<script>location.hash="";</script><main'));
-  }, [html, mode]);
+  }, [html, mode, viewOnly]);
 
   // Brings the given slide into view inside the iframe (present: switch slide; read: scroll to its frame).
   const show = useCallback((index: number | undefined) => {

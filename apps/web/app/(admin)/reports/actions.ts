@@ -2,17 +2,19 @@
 import { cookies } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, isNull, or } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
-import { deckValues, decks, departments } from "@/lib/db/schema";
+import { deckPermissions, deckValues, decks, departments, members, users } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
-import { requireLevel } from "@/lib/reports/permissions";
+import { accessFor, loadSpace, requireLevel } from "@/lib/reports/permissions";
 import { loadDeckData } from "@/lib/reports/store";
 import { applyManualEdit } from "@/lib/reports/studio";
 import { publishDeck } from "@/lib/publish";
 import { shareUrl } from "@/lib/urls";
 import type { Action } from "@/lib/reports/permissions-core";
+import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/reports/sharing";
+import type { Level } from "@/lib/reports/types";
 
 /** Cookie holding the department last used for a new report (the default on /reports/new). */
 const LAST_DEPARTMENT = "report_dept";
@@ -87,4 +89,106 @@ export async function publishReport(deckId: string): Promise<{ url: string; vers
   const pub = await publishDeck(deck, m.org, m.user.id);
   revalidatePath(`/reports/${deckId}`);
   return { url: shareUrl(pub.slug), version: pub.version };
+}
+
+// ---------- Sharing (spec 6.9) ----------
+
+export type Principal = { kind: "user" | "department" | "role"; id: string };
+export type Visibility = "inherit" | "private" | "org";
+export type ShareState = {
+  visibility: Visibility;
+  grants: { id: string; kind: Principal["kind"]; principalId: string; name: string; level: Level }[];
+  inherited: InheritedRow[];
+};
+
+const ROLE_NAMES: Record<"admin" | "rep", string> = { admin: "角色：管理员", rep: "角色：成员" };
+
+/** Collaborators and inherited access of a report, for the share dialog. */
+export async function loadShare(deckId: string): Promise<ShareState> {
+  const { m, deck } = await report(deckId, "view");
+  return shareState(m.org.id, deck);
+}
+
+async function shareState(orgId: string, deck: typeof decks.$inferSelect): Promise<ShareState> {
+  const [rows, [owner], [dept], space] = await Promise.all([
+    db.select().from(deckPermissions).where(eq(deckPermissions.deckId, deck.id)),
+    db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, deck.ownerId)).limit(1),
+    deck.departmentId ? db.select({ name: departments.name }).from(departments).where(eq(departments.id, deck.departmentId)).limit(1) : Promise.resolve([]),
+    loadSpace(deck.departmentId),
+  ]);
+  const userIds = rows.filter((r) => r.principalKind === "user").map((r) => r.principalId);
+  const deptIds = rows.filter((r) => r.principalKind === "department").map((r) => r.principalId);
+  const [people, depts] = await Promise.all([
+    userIds.length ? db.select({ id: users.id, name: users.name, email: users.email }).from(users).where(inArray(users.id, userIds)) : [],
+    deptIds.length ? db.select({ id: departments.id, name: departments.name }).from(departments).where(and(eq(departments.orgId, orgId), inArray(departments.id, deptIds))) : [],
+  ]);
+  const names: Record<string, string> = {
+    ...Object.fromEntries(people.map((u) => [`user:${u.id}`, u.name || u.email || ""])),
+    ...Object.fromEntries(depts.map((d) => [`department:${d.id}`, d.name])),
+    "role:admin": ROLE_NAMES.admin, "role:rep": ROLE_NAMES.rep,
+  };
+  return {
+    visibility: deck.visibility,
+    grants: rows.map((r) => ({ id: r.id, kind: r.principalKind, principalId: r.principalId, name: names[`${r.principalKind}:${r.principalId}`] ?? "—", level: r.level })),
+    inherited: inheritedAccess({ visibility: deck.visibility, department: dept?.name ?? null, space, owner: owner?.name || owner?.email || "" }),
+  };
+}
+
+/** People, departments and roles of the caller's org matching the query (collaborators are internal only). */
+export async function searchCollaborators(deckId: string, query: string): Promise<(Principal & { name: string; detail: string })[]> {
+  const { m } = await report(deckId, "addCollaborator");
+  const q = query.trim().slice(0, 50);
+  const like = `%${q.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
+  const [people, depts] = await Promise.all([
+    db.select({ id: users.id, name: users.name, email: users.email }).from(members).innerJoin(users, eq(users.id, members.userId))
+      .where(and(eq(members.orgId, m.org.id), q ? or(ilike(users.name, like), ilike(users.email, like)) : undefined)).orderBy(asc(users.email)).limit(8),
+    db.select({ id: departments.id, name: departments.name }).from(departments)
+      .where(and(eq(departments.orgId, m.org.id), isNull(departments.archivedAt), q ? ilike(departments.name, like) : undefined)).orderBy(asc(departments.sortOrder), asc(departments.name)).limit(8),
+  ]);
+  const roles = (["admin", "rep"] as const).filter((r) => !q || ROLE_NAMES[r].includes(q));
+  return [
+    ...people.map((u) => ({ kind: "user" as const, id: u.id, name: u.name || u.email || "", detail: u.email ?? "" })),
+    ...depts.map((d) => ({ kind: "department" as const, id: d.id, name: d.name, detail: "部门" })),
+    ...roles.map((r) => ({ kind: "role" as const, id: r, name: ROLE_NAMES[r], detail: "角色" })),
+  ];
+}
+
+/** True when the principal belongs to the org (users: members; departments: the org's; roles: admin / rep). */
+async function inOrg(orgId: string, p: Principal): Promise<boolean> {
+  if (p.kind === "role") return p.id === "admin" || p.id === "rep";
+  if (p.kind === "user") return (await db.select({ id: members.id }).from(members).where(and(eq(members.orgId, orgId), eq(members.userId, p.id))).limit(1)).length > 0;
+  if (p.kind === "department") return (await db.select({ id: departments.id }).from(departments).where(and(eq(departments.orgId, orgId), eq(departments.id, p.id))).limit(1)).length > 0;
+  return false;
+}
+
+/** Adds a collaborator, or replaces the level of an existing grant for the same principal. */
+export async function grant(deckId: string, principal: Principal, level: Level): Promise<ShareState> {
+  const { m, deck } = await report(deckId, "addCollaborator");
+  if (!LEVELS.includes(level) || !(await inOrg(m.org.id, principal))) throw new Error("协作者无效");
+  const access = await accessFor(m.user.id, m.org.id, deck);
+  const [existing] = await db.select({ id: deckPermissions.id }).from(deckPermissions)
+    .where(and(eq(deckPermissions.deckId, deckId), eq(deckPermissions.principalKind, principal.kind), eq(deckPermissions.principalId, principal.id))).limit(1);
+  const problem = grantProblem(access.level, level, !!existing, access);
+  if (problem) throw new Error(problem);
+  await db.insert(deckPermissions).values({ deckId, principalKind: principal.kind, principalId: principal.id, level })
+    .onConflictDoUpdate({ target: [deckPermissions.deckId, deckPermissions.principalKind, deckPermissions.principalId], set: { level } });
+  revalidatePath("/reports");
+  return shareState(m.org.id, deck);
+}
+
+/** Removes a collaborator (manage only). */
+export async function revoke(deckId: string, permissionId: string): Promise<ShareState> {
+  const { m, deck } = await report(deckId, "manage");
+  await db.delete(deckPermissions).where(and(eq(deckPermissions.id, permissionId), eq(deckPermissions.deckId, deckId)));
+  revalidatePath("/reports");
+  return shareState(m.org.id, deck);
+}
+
+/** Inherit the department space, private (own collaborators only), or visible to the whole org (manage only). */
+export async function setVisibility(deckId: string, visibility: Visibility): Promise<ShareState> {
+  const { m, deck } = await report(deckId, "manage");
+  if (!["inherit", "private", "org"].includes(visibility)) throw new Error("可见范围无效");
+  await db.update(decks).set({ visibility, updatedAt: new Date() }).where(eq(decks.id, deckId));
+  revalidatePath("/reports");
+  return shareState(m.org.id, { ...deck, visibility });
 }

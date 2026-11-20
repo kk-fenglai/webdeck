@@ -16,14 +16,14 @@ import type { DocDefaults, Level, SpaceSettings } from "./types";
 
 export type PermissionDeck = Pick<typeof decks.$inferSelect, "id" | "orgId" | "ownerId" | "kind" | "departmentId" | "visibility">;
 
-async function loadSpace(departmentId: string | null): Promise<SpaceSettings | null> {
+export async function loadSpace(departmentId: string | null): Promise<SpaceSettings | null> {
   if (!departmentId) return null;
   const [row] = await db.select().from(spaceSettings).where(eq(spaceSettings.departmentId, departmentId)).limit(1);
   if (!row) return DEFAULT_SPACE_SETTINGS;
   return { defaultMemberLevel: row.defaultMemberLevel, allowExternalShare: row.allowExternalShare, allowDownload: row.allowDownload, watermark: row.watermark };
 }
 
-async function loadDocDefaults(orgId: string): Promise<DocDefaults> {
+export async function loadDocDefaults(orgId: string): Promise<DocDefaults> {
   const [row] = await db.select({ settings: orgs.settings }).from(orgs).where(eq(orgs.id, orgId)).limit(1);
   return { ...DEFAULT_DOC_DEFAULTS, ...row?.settings.docDefaults };
 }
@@ -60,6 +60,15 @@ async function resolve(userId: string, orgId: string, deck: PermissionDeck): Pro
 /** The user's final level on the deck, or null when they may not open it. */
 export async function levelFor(userId: string, orgId: string, deck: PermissionDeck): Promise<Level | null> {
   return (await resolve(userId, orgId, deck)).level;
+}
+
+/**
+ * Everything a page needs to decide what to show: the level, the space ceiling and the company defaults.
+ * Pass the result to `can()`; server actions still re-check with requireLevel.
+ */
+export async function accessFor(userId: string, orgId: string, deck: PermissionDeck): Promise<{ level: Level | null; space: SpaceSettings | null; docDefaults: DocDefaults }> {
+  const [{ level, space }, docDefaults] = await Promise.all([resolve(userId, orgId, deck), loadDocDefaults(orgId)]);
+  return { level, space, docDefaults };
 }
 
 /** Returns the user's level when it allows the action; otherwise throws new Error("forbidden"). */

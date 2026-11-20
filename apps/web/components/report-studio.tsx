@@ -8,6 +8,8 @@ import { ReportChat } from "@/components/report-chat";
 import { ReportPreview } from "@/components/report-preview";
 import { ReportDataPanel } from "@/components/report-data-panel";
 import { ReportMenus } from "@/components/report-menus";
+import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
+import { can } from "@/lib/reports/permissions-core";
 import { reportSlides } from "@/lib/reports/turn";
 import { markFailedTurns, parseSse, previewMarkdown, streamingData } from "@/lib/reports/studio";
 import { setReportTheme, submitReport } from "@/app/(admin)/reports/actions";
@@ -35,8 +37,10 @@ export type StudioProps = {
   /** userId → display name, for manual-edit marks. */
   people: Record<string, string>;
   me: string;
-  canEdit: boolean;
-  canShare: boolean;
+  /** The viewer's level with the company defaults and space ceiling; what the studio enables follows `can()`. */
+  access: ReportAccess;
+  /** Watermark text over the preview (space or company setting), or null. */
+  watermark: { name: string; date: string } | null;
   brand: { primary?: string; secondary?: string };
   versions: { version: number; note: string; at: string }[];
   publication: { url: string; version: number } | null;
@@ -47,7 +51,10 @@ const THROTTLE_MS = 150;
 /** The report workspace: chat on the left, live preview on the right, the selected slide's data beside it. */
 export function ReportStudio(props: StudioProps) {
   const t = useT();
-  const { deck, canEdit } = props;
+  const { deck, access } = props;
+  const ctx = { docDefaults: access.docDefaults, space: access.space };
+  const canEdit = can(access.level, "edit", ctx);
+  const canDownload = can(access.level, "download", ctx);
   const [markdown, setMarkdown] = useState(props.markdown);
   const [data, setData] = useState(props.data);
   const [theme, setTheme] = useState(deck.theme);
@@ -159,7 +166,8 @@ export function ReportStudio(props: StudioProps) {
           <ReportMenus.Versions versions={props.versions} />
         </div>
         <div className="flex items-center gap-2 justify-self-end">
-          <ReportMenus.Share deckId={deck.id} canShare={props.canShare} publication={props.publication} empty={!markdown.trim()} />
+          <ShareDialog deckId={deck.id} access={access} publication={props.publication} empty={!markdown.trim()} />
+          {canDownload && markdown.trim() && <a href={`/api/decks/${deck.id}/preview?download=1`} className={`${btn} inline-flex items-center`}>{t("下载")}</a>}
           {submitted ? (
             <span className={`${btn} inline-flex items-center border-dashed`}>{t("已提交")}</span>
           ) : (
@@ -181,6 +189,7 @@ export function ReportStudio(props: StudioProps) {
         <ReportPreview
           html={html} slides={build.slides} titles={build.slideTitles} mode={mode} onMode={setMode}
           current={current} onSelect={setSelected} generating={generating}
+          viewOnly={!canDownload} watermark={props.watermark}
         />
         {current !== null && (
           <ReportDataPanel

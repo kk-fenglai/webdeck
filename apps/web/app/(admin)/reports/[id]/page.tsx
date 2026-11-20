@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckMessages, decks, deckSources, deckVersions, departments, knowledgeFiles, publications, users } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
-import { levelFor, requireLevel } from "@/lib/reports/permissions";
+import { accessFor } from "@/lib/reports/permissions";
 import { loadDeckData } from "@/lib/reports/store";
 import { shareUrl } from "@/lib/urls";
 import { ReportStudio } from "@/components/report-studio";
@@ -17,18 +17,18 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   return { title: deck?.title ?? "WebDeck" };
 }
 
-const allowed = (p: Promise<unknown>) => p.then(() => true, () => false);
-
 export default async function ReportPage({ params }: { params: Promise<{ id: string }> }) {
   const m = await requireMembership();
   const { id } = await params;
   const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
   if (!deck || deck.kind !== "report") notFound();
-  if (!(await levelFor(m.user.id, m.org.id, deck))) notFound();
+  const access = await accessFor(m.user.id, m.org.id, deck);
+  if (!access.level) notFound();
+  const watermark = access.space?.watermark || access.docDefaults.watermark
+    ? { name: m.user.name || m.user.email, date: new Date().toLocaleDateString("en-CA") }
+    : null;
 
-  const [canEdit, canShare, data, messages, linked, versions, [pub], [dept]] = await Promise.all([
-    allowed(requireLevel(m.user.id, m.org.id, deck, "edit")),
-    allowed(requireLevel(m.user.id, m.org.id, deck, "shareExternal")),
+  const [data, messages, linked, versions, [pub], [dept]] = await Promise.all([
     loadDeckData(deck.id),
     db.select().from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
     db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name }).from(deckSources).innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deck.id)),
@@ -60,8 +60,8 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
       files={files}
       people={people}
       me={m.user.id}
-      canEdit={canEdit}
-      canShare={canShare}
+      access={access}
+      watermark={watermark}
       brand={{ primary: m.org.brand.primary, secondary: m.org.brand.secondary }}
       versions={versions.map((v) => ({ version: v.version, note: v.note ?? "", at: v.createdAt.toISOString() }))}
       publication={pub && !pub.revokedAt ? { url: shareUrl(pub.slug), version: pub.version } : null}

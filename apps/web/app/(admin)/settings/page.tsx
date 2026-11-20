@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { invites, notifyChannels } from "@/lib/db/schema";
@@ -31,6 +32,13 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       <PageHeader title={t("设置")} eyebrow={m.org.name}>{t("品牌、团队和提醒渠道。")}</PageHeader>
       {sp.saved && <p className="mb-6 note">{t("已保存。")}{sp.link && <> {t("邀请链接：")}<code className="break-all">{decodeURIComponent(sp.link)}</code> <CopyButton text={decodeURIComponent(sp.link)} className="btn-ghost h-7 ml-2" /></>}</p>}
       {sp.test && <p className={`mb-6 rounded-[4px] px-4 py-2 text-[13px] ${sp.test === "ok" ? "bg-sand text-ink" : "bg-rust/10 text-rust-deep"}`}>{sp.test === "ok" ? t("测试消息已发出，去群里看看。") : `${t("发送失败")}: ${sp.test}`}</p>}
+
+      {isAdmin && (
+        <Link href="/settings/departments" className="card mb-6 flex items-center justify-between gap-4 text-[14px]">
+          <span><span className="label block">{t("部门与汇报权限")}</span><span className="mt-1 block text-body">{t("部门、成员和负责人，空间安全设置，汇报的公司默认权限。")}</span></span>
+          <span aria-hidden="true">→</span>
+        </Link>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* 提醒 */}

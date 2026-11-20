@@ -53,8 +53,8 @@ function Versions({ versions }: { versions: { version: number; note: string; at:
   );
 }
 
-/** Sharing: for now the external short link (publish / republish). Collaborators come with the share dialog. */
-function Share({ deckId, canShare, publication, empty }: { deckId: string; canShare: boolean; publication: { url: string; version: number } | null; empty: boolean }) {
+/** The external short link (publish / republish). Shown in the share dialog only to people who may share externally. */
+export function PublishPanel({ deckId, publication, empty }: { deckId: string; publication: { url: string; version: number } | null; empty: boolean }) {
   const t = useT();
   const [pub, setPub] = useState(publication);
   const [state, setState] = useState<"idle" | "busy" | "error">("idle");
@@ -62,30 +62,25 @@ function Share({ deckId, canShare, publication, empty }: { deckId: string; canSh
     setState("busy");
     try { setPub(await publishReport(deckId)); setState("idle"); } catch { setState("error"); }
   };
-  const disabled = !canShare || empty || state === "busy";
+  const disabled = empty || state === "busy";
   return (
-    <Menu label={t("共享")} align="right">
-      {() => (
-        <div className="space-y-3 p-3">
-          <div className="font-semibold">{t("对外链接")}</div>
-          {pub ? (
-            <p>
-              <a href={pub.url} target="_blank" rel="noopener" className="break-all underline">{pub.url}</a>
-              <span className="block">{t("线上是第 {n} 版", { n: pub.version })}</span>
-            </p>
-          ) : (
-            <p>{t("还没有发布。发布后任何拿到链接的人都能看。")}</p>
-          )}
-          {!canShare && <p>{t("只有可管理的人能生成对外链接。")}</p>}
-          <button type="button" onClick={publish} disabled={disabled}
-            className={`h-8 w-full border border-black ${disabled ? "border-dashed" : "bg-black text-white"}`}>
-            {t(state === "busy" ? "发布中…" : pub ? "发布当前内容" : "发布")}
-          </button>
-          {state === "error" && <p className="font-semibold">{t("发布失败，请重试")}</p>}
-        </div>
+    <div className="space-y-3">
+      <div className="font-semibold">{t("对外链接")}</div>
+      {pub ? (
+        <p>
+          <a href={pub.url} target="_blank" rel="noopener" className="break-all underline">{pub.url}</a>
+          <span className="block">{t("线上是第 {n} 版", { n: pub.version })}</span>
+        </p>
+      ) : (
+        <p>{t("还没有发布。发布后任何拿到链接的人都能看。")}</p>
       )}
-    </Menu>
+      <button type="button" onClick={publish} disabled={disabled}
+        className={`h-8 w-full border border-black ${disabled ? "border-dashed" : "bg-black text-white"}`}>
+        {t(state === "busy" ? "发布中…" : pub ? "发布当前内容" : "发布")}
+      </button>
+      {state === "error" && <p className="font-semibold">{t("发布失败，请重试")}</p>}
+    </div>
   );
 }
 
-export const ReportMenus = { Versions, Share };
+export const ReportMenus = { Versions };

@@ -355,7 +355,7 @@ export const deckPermissions = pgTable("deck_permissions", {
   principalKind: text("principal_kind").$type<"user" | "department" | "role">().notNull(),
   principalId: text("principal_id").notNull(),
   level: text("level").$type<Level>().notNull(),
-}, (t) => [index("deck_permissions_deck").on(t.deckId)]);
+}, (t) => [index("deck_permissions_deck").on(t.deckId), uniqueIndex("deck_permissions_principal").on(t.deckId, t.principalKind, t.principalId)]);
 
 export const deckSources = pgTable("deck_sources", {
   deckId: text("deck_id").notNull().references(() => decks.id, { onDelete: "cascade" }),

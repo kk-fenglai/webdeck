@@ -36,6 +36,13 @@
       "when": 1795212375997,
       "tag": "0004_deck_message_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795213533791,
+      "tag": "0005_deck_permission_unique",
+      "breakpoints": true
     }
   ]
 }

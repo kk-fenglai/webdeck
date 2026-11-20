@@ -1,0 +1,90 @@
+/**
+ * Sharing rules for reports (spec 6.9) and the view-only page guard. Pure: no @/lib/db.
+ */
+import { can, DEFAULT_SPACE_SETTINGS } from "./permissions-core";
+import type { DocDefaults, Level, SpaceSettings } from "./types";
+
+/** Levels from highest to lowest. */
+export const LEVELS: Level[] = ["manage", "edit", "download", "view"];
+
+/** Chinese source labels (translated with t()). */
+export const LEVEL_NAMES: Record<Level, string> = { manage: "可管理", edit: "可编辑", download: "可查看/下载", view: "仅查看" };
+
+const rank = (l: Level) => LEVELS.length - LEVELS.indexOf(l);
+
+/** Levels a caller may hand out: never above their own. */
+export function grantableLevels(caller: Level): Level[] {
+  return LEVELS.filter((l) => rank(l) <= rank(caller));
+}
+
+/**
+ * Why the caller may not grant `requested` (null when allowed). Adding needs "addCollaborator";
+ * changing an existing grant's level needs "manage"; nobody grants above their own level.
+ */
+export function grantProblem(
+  caller: Level | null,
+  requested: Level,
+  replacing: boolean,
+  ctx: { docDefaults: DocDefaults; space: SpaceSettings | null },
+): string | null {
+  if (!caller || !can(caller, "addCollaborator", ctx)) return "没有添加协作者的权限";
+  if (replacing && !can(caller, "manage", ctx)) return "只有可管理的人能修改已有协作者的等级";
+  if (rank(requested) > rank(caller)) return "不能授予高于自己的等级";
+  return null;
+}
+
+export type InheritedRow = { who: "owner" | "admins" | "lead" | "member" | "org"; name: string; level: Level; from: string | null };
+
+/**
+ * Access a report gets without explicit grants, for the share dialog: owner and admins always,
+ * the department space when visibility is "inherit", everyone in the org when it is "org".
+ * `from` names the department space the row is inherited from.
+ */
+export function inheritedAccess(input: {
+  visibility: "inherit" | "private" | "org";
+  department: string | null;
+  space: SpaceSettings | null;
+  owner: string;
+}): InheritedRow[] {
+  const rows: InheritedRow[] = [
+    { who: "owner", name: input.owner, level: "manage", from: null },
+    { who: "admins", name: "", level: "manage", from: null },
+  ];
+  if (input.visibility === "inherit" && input.department) {
+    const space = input.space ?? DEFAULT_SPACE_SETTINGS;
+    const member = space.defaultMemberLevel === "download" && !space.allowDownload ? "view" : space.defaultMemberLevel;
+    rows.push({ who: "lead", name: input.department, level: "manage", from: input.department });
+    rows.push({ who: "member", name: input.department, level: member, from: input.department });
+  }
+  if (input.visibility === "org") rows.push({ who: "org", name: "", level: "view", from: null });
+  return rows;
+}
+
+const escapeXml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+
+/** A tiled CSS background with "name · date" in thin, small black text (spec 6.9 watermark). */
+export function watermarkBackground(name: string, date: string): string {
+  const text = escapeXml(`${name} · ${date}`);
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='260' height='150'><text x='20' y='90' transform='rotate(-20 130 75)' fill='#000' font-family='sans-serif' font-size='11' font-weight='300'>${text}</text></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg).replace(/'/g, "%27")}")`;
+}
+
+/** Blocks text selection, copying, the context menu and printing inside a report page. */
+const VIEW_ONLY_GUARD =
+  "<style>html,body{-webkit-user-select:none;user-select:none}@media print{body{display:none!important}}</style>" +
+  '<script>["contextmenu","copy","cut","dragstart"].forEach(function(t){document.addEventListener(t,function(e){e.preventDefault()},true)});' +
+  'document.addEventListener("keydown",function(e){if((e.ctrlKey||e.metaKey)&&/^[ps]$/i.test(e.key))e.preventDefault()},true);</script>';
+
+/**
+ * A report page as a restricted viewer sees it: the view-only guard when they may not download,
+ * and a watermark layer over the whole page when the space or company turns it on.
+ */
+export function protectHtml(html: string, opts: { viewOnly: boolean; watermark: { name: string; date: string } | null }): string {
+  let out = html;
+  if (opts.viewOnly) out = out.replace("</head>", `${VIEW_ONLY_GUARD}</head>`);
+  if (opts.watermark) {
+    const bg = watermarkBackground(opts.watermark.name, opts.watermark.date).replace(/"/g, "'");
+    out = out.replace(/<body([^>]*)>/, `<body$1><div class="wd-watermark" aria-hidden="true" style="position:fixed;inset:0;z-index:2147483647;pointer-events:none;background-image:${bg}"></div>`);
+  }
+  return out;
+}
