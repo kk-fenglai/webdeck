@@ -37,6 +37,8 @@ for (const t of index.themes) {
     }
   }
 
+  for (const n of [1, 2, 3, 4]) if (!new RegExp(`--wd-chart-${n}\\s*:`).test(css)) fail(`${at}/theme.css`, `missing --wd-chart-${n} (series colour for report charts)`);
+
   const desktop = css.replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
   if (/font-size\s*:\s*\d+px/.test(desktop) && !/@media\s*\(max-width:\s*760px\)/.test(css)) {
     fail(`${at}/theme.css`, "sets px font sizes but has no @media (max-width: 760px) block for phone article mode");

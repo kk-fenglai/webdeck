@@ -3,7 +3,7 @@
 // Regenerates the theme bundle first, so edits to themes/ show up without another step.
 //   CHROMIUM_PATH=/path/to/chrome node scripts/verify-themes.mjs [--out dir] [slug ...]
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,7 +15,7 @@ const oi = args.indexOf("--out");
 const out = resolve(oi >= 0 ? args.splice(oi, 2)[1] : join(tmpdir(), "webdeck-verify-themes"));
 const allSlugs = JSON.parse(readFileSync(join(root, "themes/index.json"), "utf8")).themes.map((t) => t.slug);
 const slugs = args.length ? args : allSlugs;
-const fixtures = [join(root, "examples/intro.md"), ...readdirSync(join(root, "examples/fixtures")).map((f) => join(root, "examples/fixtures", f))];
+const fixtures = [join(root, "examples/intro.md"), ...readdirSync(join(root, "examples/fixtures")).filter((f) => f.endsWith(".md")).map((f) => join(root, "examples/fixtures", f))];
 mkdirSync(out, { recursive: true });
 execFileSync("node", [join(root, "packages/deck/scripts/gen-runtime.mjs")]);
 
@@ -28,6 +28,7 @@ for (const slug of slugs) {
     const md = readFileSync(fx, "utf8").replace(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/, (_, fm) => `---\n${fm.split(/\r?\n/).filter((l) => !/^theme\s*:/.test(l)).join("\n")}\ntheme: ${slug}\n---\n`);
     const src = join(out, `${name}.md`);
     writeFileSync(src, md);
+    if (existsSync(fx.replace(/\.md$/, ".data.json"))) copyFileSync(fx.replace(/\.md$/, ".data.json"), join(out, `${name}.data.json`));
     execFileSync(join(root, "node_modules/.bin/tsx"), [join(root, "scripts/build-deck.ts"), src, join(out, `${name}.html`)]);
     const url = `file://${join(out, `${name}.html`)}`;
 

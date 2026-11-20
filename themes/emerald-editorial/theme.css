@@ -11,6 +11,10 @@ html[data-theme="emerald-editorial"] {
   --wd-accent: var(--ee-ink);
   --wd-surface: var(--ee-paper);
   --wd-stage: var(--ee-paper);
+  --wd-chart-1: var(--ee-ink);
+  --wd-chart-2: var(--ee-paper);
+  --wd-chart-3: color-mix(in srgb, var(--ee-ink) 55%, var(--ee-emerald));
+  --wd-chart-4: color-mix(in srgb, var(--ee-ink) 30%, var(--ee-emerald));
   --wd-font: "Manrope", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --wd-display: "Bodoni Moda", "Noto Serif SC", "Songti SC", "STSong", Didot, Georgia, serif;
   --wd-mono: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;

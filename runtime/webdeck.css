@@ -10,6 +10,10 @@
   --wd-stage: #e8e6df;
   --wd-font: "Inter", "PingFang SC", "Noto Sans SC", system-ui, -apple-system, sans-serif;
   --wd-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --wd-chart-1: #d9480f;
+  --wd-chart-2: #1c1b19;
+  --wd-chart-3: #6b6860;
+  --wd-chart-4: #f0a47c;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -88,8 +92,15 @@ body.wd-read .wd-deck { padding: 24px 0 96px; display: flex; flex-direction: col
 body.wd-read .wd-frame { width: min(1280px, calc(100vw - 32px)); aspect-ratio: 16 / 9; position: relative; overflow: hidden; border-radius: 14px; box-shadow: 0 4px 30px rgba(0,0,0,.12); }
 body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(var(--wd-scale, 1)); }
 
+/* report charts: build-time inline SVG, series colours come from the theme's --wd-chart-1..4 */
+.wd-chart { margin: 0; max-width: 640px; }
+.wd-chart svg { display: block; max-width: 100%; height: auto; }
+.wd-chart figcaption { margin-top: 8px; font-size: 16px; color: var(--wd-muted); }
+.wd-chart .wd-table { width: 100%; }
+
 /* article mode on phones: slides flow as readable sections instead of scaled 16:9 frames */
 @media (max-width: 760px) {
+  .wd-chart { width: 100%; max-width: none; }
   body.wd-read .wd-deck { padding: 12px 0 72px; gap: 12px; }
   body.wd-read .wd-frame { width: calc(100vw - 24px); aspect-ratio: auto; border-radius: 12px; box-shadow: 0 2px 16px rgba(0,0,0,.08); }
   body.wd-read .wd-frame .slide { position: static; transform: none !important; width: auto; height: auto; min-height: 0; padding: 28px 22px; overflow: visible; }

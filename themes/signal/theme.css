@@ -15,6 +15,10 @@ html[data-theme="signal"] {
   --wd-accent: var(--sg-gold);
   --wd-surface: var(--sg-bone-alt);
   --wd-stage: #D8D2C5;
+  --wd-chart-1: var(--sg-navy);
+  --wd-chart-2: #9A7A3C;
+  --wd-chart-3: #5A6270;
+  --wd-chart-4: var(--sg-gold);
   --wd-font: "DM Sans", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
   --wd-serif: "Source Serif 4", "Noto Sans SC", "PingFang SC", Georgia, serif;
   --wd-mono: "IBM Plex Mono", "Noto Sans SC", ui-monospace, Menlo, monospace;

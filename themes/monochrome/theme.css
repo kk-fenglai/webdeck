@@ -11,6 +11,10 @@ html[data-theme="monochrome"] {
   --wd-accent: var(--mono-ink);
   --wd-surface: #f2f2d2;
   --wd-stage: #e3e2cc;
+  --wd-chart-1: var(--mono-ink);
+  --wd-chart-2: var(--mono-graphite);
+  --wd-chart-3: var(--mono-graphite-light);
+  --wd-chart-4: #bdbda4;
   --wd-font: "Jost", "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Hiragino Sans GB", sans-serif;
   --wd-serif: "Lora", "Noto Serif SC", "Noto Serif CJK SC", "Songti SC", Georgia, serif;
   --wd-mono: "JetBrains Mono", "Noto Sans SC", "Noto Sans CJK SC", ui-monospace, Menlo, monospace;
@@ -197,3 +201,8 @@ html[data-theme="monochrome"]:lang(zh) .slide .wd-todo { font-size: .85em; }
   html[data-theme="monochrome"]:lang(zh) body.wd-read .slide.cover p { font-size: 14px; }
   html[data-theme="monochrome"]:lang(zh) body.wd-read .slide.center a { font-size: 13px; }
 }
+
+/* ink-only palette: lines past the first also differ by dash pattern */
+[data-theme="monochrome"] .wd-chart polyline:nth-of-type(2) { stroke-dasharray: 8 5; }
+[data-theme="monochrome"] .wd-chart polyline:nth-of-type(3) { stroke-dasharray: 2 5; }
+[data-theme="monochrome"] .wd-chart polyline:nth-of-type(4) { stroke-dasharray: 14 4 2 4; }
