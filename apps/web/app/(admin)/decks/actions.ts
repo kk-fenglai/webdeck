@@ -1,5 +1,5 @@
 "use server";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -13,6 +13,7 @@ async function ownDeck(id: string) {
   const m = await requireMembership();
   const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
   if (!deck) redirect("/decks");
+  if (deck.kind === "report") notFound(); // reports have their own actions and permission levels
   // reps edit their own decks; admins edit everything
   if (m.member.role !== "admin" && deck.ownerId !== m.user.id) redirect(`/decks/${id}?error=forbidden`);
   return { m, deck };

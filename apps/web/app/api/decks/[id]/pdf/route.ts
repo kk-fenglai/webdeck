@@ -22,7 +22,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const m = await requireMembership();
   const { id } = await ctx.params;
   const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck) return NextResponse.json({ error: "not found" }, { status: 404 });
+  if (!deck || deck.kind === "report") return NextResponse.json({ error: "not found" }, { status: 404 });
 
   const versionId = req.nextUrl.searchParams.get("version");
   let html: string;

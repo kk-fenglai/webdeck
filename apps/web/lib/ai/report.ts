@@ -136,8 +136,11 @@ const MOCK_SLIDES = [
 ];
 
 async function* mockChunks(o: ReportStreamOpts): AsyncGenerator<string> {
+  // Cite the first attached spreadsheet, so a matching local sample file verifies like real output.
+  const sheetFile = o.sources.find((f) => f.sheets?.length)?.id;
+  const data = sheetFile ? JSON.stringify(MOCK_DATA).replaceAll('"fileId":"q3-sales.xlsx"', `"fileId":${JSON.stringify(sheetFile)}`) : JSON.stringify(MOCK_DATA);
   const text = o.slideIndex === null
-    ? `<data>${JSON.stringify(MOCK_DATA)}</data>\n${MOCK_SLIDES.map((s) => `<slide>\n${s}\n</slide>`).join("\n")}\n<reply>已生成 8 页：结论、收入、客户、风险、下一步。流失原因和前三客户占比标了待补充；收入数字来自 q3-sales.xlsx。</reply>`
+    ? `<data>${data}</data>\n${MOCK_SLIDES.map((s) => `<slide>\n${s}\n</slide>`).join("\n")}\n<reply>已生成 8 页：结论、收入、客户、风险、下一步。流失原因和前三客户占比标了待补充；收入数字来自 q3-sales.xlsx。</reply>`
     : `<data>${JSON.stringify({ values: [], charts: [] })}</data>\n<slide>\n${o.markdown.trim()}\n\n<!-- revised: ${o.instruction} -->\n</slide>\n<reply>已按要求改了第 ${o.slideIndex + 1} 页。</reply>`;
   for (let i = 0; i < text.length; i += 12) yield text.slice(i, i + 12);
 }

@@ -6,6 +6,7 @@ import { useT } from "@/components/i18n";
 const NAV = [
   { href: "/dashboard", label: "看板" },
   { href: "/decks", label: "方案" },
+  { href: "/reports", label: "汇报" },
   { href: "/knowledge", label: "知识库" },
   { href: "/settings", label: "设置" },
 ];

@@ -4,15 +4,22 @@ import { db } from "@/lib/db";
 import { decks, deckTranslations } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
 import { renderDeckHtml } from "@/lib/publish";
+import { requireLevel } from "@/lib/reports/permissions";
+import { loadDeckData } from "@/lib/reports/store";
 
 export const dynamic = "force-dynamic";
 
-/** Owner-only preview of the current draft (or one of its translations) as the buyer would see it, without tracking. */
+/** Preview of the current draft (or one of its translations) as the reader would see it, without tracking. Reports need view level and render with their numbers. */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const m = await requireMembership();
   const { id } = await ctx.params;
   const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
   if (!deck) return NextResponse.json({ error: "not found" }, { status: 404 });
+  if (deck.kind === "report") {
+    try { await requireLevel(m.user.id, m.org.id, deck, "view"); } catch { return NextResponse.json({ error: "not found" }, { status: 404 }); }
+    const { html } = renderDeckHtml(deck, m.org, deck.markdown, undefined, await loadDeckData(deck.id));
+    return new NextResponse(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" } });
+  }
   const lang = req.nextUrl.searchParams.get("lang");
   let markdown = deck.markdown, l = deck.lang;
   if (lang && lang !== deck.lang) {

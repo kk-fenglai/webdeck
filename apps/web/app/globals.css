@@ -77,3 +77,8 @@ html[lang="zh-CN"] .sp { display: none; }
   .bar { @apply h-[3px] overflow-hidden rounded-full bg-sand; }
   .bar > i { @apply block h-full rounded-full bg-flame; }
 }
+
+/* Report studio and report pages: black and white only (focus ring and selection included). */
+.bw :focus-visible { outline: 2px solid #000; outline-offset: 2px; }
+.bw ::selection { background: #000; color: #fff; }
+.bw ::placeholder { color: #000; opacity: 1; font-style: italic; }

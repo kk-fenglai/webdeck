@@ -1,7 +1,8 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { buildDeck } from "@webdeck/deck";
 import { useT } from "@/components/i18n";
+import { DeckPreview } from "@/components/deck-preview";
 
 export function CopyButton({ text, label = "复制", className = "btn-ghost" }: { text: string; label?: string; className?: string }) {
   const [ok, setOk] = useState(false);
@@ -39,7 +40,6 @@ export function DeckEditor({
   const [msg, setMsg] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [mode, setMode] = useState<"read" | "present">("read");
-  const iframe = useRef<HTMLIFrameElement>(null);
 
   const built = useMemo(() => {
     try { return buildDeck(md, { meta: { title, lang, theme }, brand }); }
@@ -49,7 +49,6 @@ export function DeckEditor({
   // debounce the srcdoc swap so typing stays smooth
   const [doc, setDoc] = useState(built.html);
   useEffect(() => { const t = setTimeout(() => setDoc(built.html), 250); return () => clearTimeout(t); }, [built.html]);
-  const src = useMemo(() => doc.replace("<body>", `<body>` ).replace("</head>", `<base target="_blank"></head>`), [doc]);
 
   const dirty = md !== saved;
   const doSave = () => start(async () => {
@@ -108,11 +107,7 @@ export function DeckEditor({
           </div>
         </div>
         <div className="flex flex-1 items-stretch justify-center bg-linen p-4">
-          {mode === "read" ? (
-            <iframe ref={iframe} title="preview" srcDoc={src.replace("</head>", '<script>history.replaceState=function(){};</script></head>')} className="h-[70vh] w-[390px] max-w-full rounded-[18px] border border-line bg-card shadow-xl" />
-          ) : (
-            <iframe ref={iframe} title="preview" srcDoc={src.replace("<main", '<script>location.hash="";</script><main').replace("</head>", '<script>history.replaceState=function(){};</script></head>')} className="aspect-video w-full self-center rounded-[6px] border border-line bg-card shadow-xl" />
-          )}
+          <DeckPreview html={doc} mode={mode} />
         </div>
       </div>
     </div>

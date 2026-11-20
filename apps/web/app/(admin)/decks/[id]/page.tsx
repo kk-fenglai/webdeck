@@ -27,7 +27,7 @@ export default async function DeckPage({ params, searchParams }: { params: Promi
   const { t, lang } = await getI18n();
   const [row] = await db.select({ deck: decks, pub: publications, owner: users.name }).from(decks).leftJoin(publications, eq(publications.deckId, decks.id)).innerJoin(users, eq(users.id, decks.ownerId))
     .where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!row) notFound();
+  if (!row || row.deck.kind === "report") notFound();
   const { deck, pub } = row;
   const tab = sp.tab ?? "edit";
   const picks = sp.pick === undefined ? null : sp.pick.split(",").filter(isThemeSlug).slice(0, 3);
