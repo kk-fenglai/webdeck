@@ -20,6 +20,7 @@
 - 外贸方案（`kind = "proposal"`）行为不变：`/decks` 只列 proposal，旧权限规则（创建人和管理员）不变，`npm run verify:themes` 仍全过。
 - 密钥规则见 `~/.claude/CLAUDE.md`：不读 `.env*`、不打印密钥。测试账号 `test@gmail.com` / `test1234` 只出现在仅本地生效的脚本或文件里，不进入会发布到生产的代码。
 - 可单测的逻辑放在不依赖 `@/lib/db` 的纯模块里，用相对路径 import，测试文件与模块同目录，命名 `*.test.ts`。
+- **汇报界面只用黑白两色（用户补充要求）。** `/reports` 下的全部页面、`report-studio.tsx`、`share-dialog.tsx`、部门设置页：颜色只能是 `#000`、`#fff`（Tailwind 用 `black`/`white`，或 `ink`/`card` 当且仅当它们就是这两个值），不用灰色、强调色、阴影、渐变、圆角大于 4px。层次靠字重、字号、留白、1px 黑线、黑底反白；禁用状态用虚线边框。预览 iframe 里的汇报网页不受此限。界面元素能少则少。
 - 每个任务结束跑 `npm test`、`npm run typecheck -w web`、`npm run lint -w web`（不新增警告）。
 
 ## Review Focus
@@ -602,6 +603,8 @@ Run: 打开任一外贸方案编辑页，预览、切换、改字实时刷新都
 `/reports` 列出当前用户 `levelFor` 不为空的汇报，按部门、时间段筛选，显示草稿/已提交。`/reports/new` 选部门（默认上次用过的，存 cookie）和时间段（`periodFor` 预填，可改）。
 
 - [ ] **Step 3: `ReportStudio` 组件**
+
+工作台 `/reports/[id]` 占满整个视口（`fixed inset-0 bg-white text-black`，盖住后台的导航和米色背景），只保留一个极简顶栏：左边"← 汇报"返回，中间标题，右边"共享""提交""开始汇报"三个文字按钮。不显示后台的标签页栏；发布、版本放进"共享"和标题旁的一个文字菜单里。
 
 左栏：三个标签（部门、时间段、主题；主题点开是 `themeIndex` 列表，调 `setReportTheme`）、消息列表（含附件名和 `notices`）、输入框（拖放文件 → 附件接口）、"正在改第 N 页 ✕"。
 右栏：`DeckPreview`，收到 `slide` 事件时用已到达的页 + `data` 事件的数据重新 `buildDeck`，节流 150ms；底部缩略图；"开始汇报"新窗口打开 `/api/decks/[id]/preview?mode=present`；"提交"按钮调 `submitReport`。
