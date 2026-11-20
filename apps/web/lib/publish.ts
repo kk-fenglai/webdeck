@@ -1,10 +1,12 @@
 import { and, desc, eq } from "drizzle-orm";
 import { buildDeck, esc, type DeckData } from "@webdeck/deck";
 import { db, type Db, type Tx } from "@/lib/db";
-import { decks, deckVersions, publications, orgs, deckTranslations, publicationLangs } from "@/lib/db/schema";
+import { decks, deckVersions, publications, orgs, deckTranslations, publicationLangs, departments, users } from "@/lib/db/schema";
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
+import { reportEmbed, sameContent } from "@/lib/reports/content";
+import { loadDeckData } from "@/lib/reports/store";
 
 type Deck = typeof decks.$inferSelect;
 type Org = typeof orgs.$inferSelect;
@@ -12,7 +14,7 @@ type Org = typeof orgs.$inferSelect;
 export type DbExecutor = Db | Tx;
 
 /** Renders a deck's Markdown into the single-file HTML that gets stored and served. */
-export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "customerName">, org: Pick<Org, "brand" | "name">, markdown: string, slug?: string, data?: DeckData) {
+export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "customerName">, org: Pick<Org, "brand" | "name">, markdown: string, slug?: string, data?: DeckData, embedData?: Record<string, unknown>) {
   const company = org.brand.companyName || org.name;
   const description = deck.customerName ? `${company} · Proposal for ${deck.customerName}` : `${company} · Proposal`;
   const og = [
@@ -28,14 +30,15 @@ export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "cu
     brand: { primary: org.brand.primary, secondary: org.brand.secondary },
     head: og + "\n",
     data,
+    embedData,
   });
 }
 
-/** Saves a new immutable version of the deck and points the deck at it. `data` (reports) is rendered and snapshotted with it. */
-export async function createVersion(deck: Deck, org: Org, markdown: string, userId: string, note?: string, data?: DeckData, exec: DbExecutor = db) {
+/** Saves a new immutable version of the deck and points the deck at it. `data` (reports) is rendered and snapshotted with it; `embedFor` (published reports) builds the embedded data copy once the version number is known. */
+export async function createVersion(deck: Deck, org: Org, markdown: string, userId: string, note?: string, data?: DeckData, exec: DbExecutor = db, embedFor?: (version: number) => Record<string, unknown>) {
   const [last] = await exec.select({ version: deckVersions.version }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(1);
   const version = (last?.version ?? 0) + 1;
-  const built = renderDeckHtml(deck, org, markdown, undefined, data);
+  const built = renderDeckHtml(deck, org, markdown, undefined, data, embedFor?.(version));
   const [row] = await exec.insert(deckVersions).values({
     deckId: deck.id, version, markdown, html: built.html, slides: built.slides, slideTitles: built.slideTitles, note, data, createdBy: userId,
   }).returning();
@@ -47,16 +50,26 @@ export async function createVersion(deck: Deck, org: Org, markdown: string, user
 
 export type PublishSettings = { password?: string | null; clearPassword?: boolean; expiresAt?: Date | null; requireEmail?: boolean };
 
+async function reportEmbedFor(deck: Deck, data: DeckData) {
+  const [dept] = deck.departmentId ? await db.select({ name: departments.name }).from(departments).where(eq(departments.id, deck.departmentId)).limit(1) : [];
+  const [owner] = await db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, deck.ownerId)).limit(1);
+  return (version: number) => reportEmbed(deck, dept?.name ?? null, owner?.name ?? owner?.email ?? null, version, data);
+}
+
 /** Creates or updates the publication for a deck so the short link serves the deck's current version. */
 export async function publishDeck(deck: Deck, org: Org, userId: string, settings: PublishSettings = {}) {
+  const isReport = deck.kind === "report";
+  const data = isReport ? await loadDeckData(deck.id) : null;
   let versionId = deck.currentVersionId;
   let version: number | null = null;
   if (versionId) {
-    const [v] = await db.select({ id: deckVersions.id, version: deckVersions.version, markdown: deckVersions.markdown }).from(deckVersions).where(eq(deckVersions.id, versionId)).limit(1);
-    if (v && v.markdown === deck.markdown) version = v.version; else versionId = null;
+    const [v] = await db.select({ id: deckVersions.id, version: deckVersions.version, markdown: deckVersions.markdown, data: deckVersions.data, note: deckVersions.note }).from(deckVersions).where(eq(deckVersions.id, versionId)).limit(1);
+    // a report version made by a chat turn has no embedded data copy, so only an earlier publish snapshot can be reused
+    if (v && sameContent(v, deck, data) && (!isReport || v.note === "publish")) version = v.version; else versionId = null;
   }
   if (!versionId) {
-    const v = await createVersion(deck, org, deck.markdown, userId, "publish");
+    const embedFor = isReport ? await reportEmbedFor(deck, data!) : undefined;
+    const v = await createVersion(deck, org, deck.markdown, userId, "publish", data ?? undefined, db, embedFor);
     versionId = v.id; version = v.version;
   }
   const [existing] = await db.select().from(publications).where(eq(publications.deckId, deck.id)).limit(1);
