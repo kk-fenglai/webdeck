@@ -95,12 +95,16 @@ function tableHtml(chart: DeckChart, values: Record<string, DeckValue>): string 
   return `<table class="wd-table">${head}${rows}</table>`;
 }
 
-export function renderChart(chart: DeckChart, values: Record<string, DeckValue>): string {
+/**
+ * `fileNames` maps source file ids to the names shown under the chart; a file missing from the map shows
+ * "文件已删除". Without a map (CLI, fixtures) the ids are shown as they are.
+ */
+export function renderChart(chart: DeckChart, values: Record<string, DeckValue>, fileNames?: Record<string, string>): string {
   const body =
     chart.type === "table"
       ? tableHtml(chart, values)
       : `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img"${chart.title ? ` aria-label="${esc(chart.title)}"` : ""}>${chart.type === "line" ? lineSvg(chart, values) : barSvg(chart, values)}</svg>`;
-  const files = sourceFiles(chart, values);
+  const files = [...new Set(sourceFiles(chart, values).map((id) => (fileNames ? fileNames[id] ?? "文件已删除" : id)))];
   const absent = [...new Set(chart.series.flatMap((s) => s.valueKeys.slice(0, chart.categories.length)).filter((k) => !values[k]))];
   const todo = absent.map((k) => `<span class="wd-todo">缺少数据：${esc(k)}</span>`).join(" ");
   const src = files.map((f) => `<span class="wd-src" title="${esc(f)}">${esc(f.length > 14 ? f.slice(0, 12) + "…" : f)}</span>`).join(" ");

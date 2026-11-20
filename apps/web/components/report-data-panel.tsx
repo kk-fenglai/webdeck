@@ -3,7 +3,7 @@ import { useState } from "react";
 import { formatValue, type DeckData, type DeckValue } from "@webdeck/deck";
 import { useFmt, useT } from "@/components/i18n";
 import type { T } from "@/lib/i18n/core";
-import { parseEditInput, slideValueKeys } from "@/lib/reports/studio";
+import { editText, originalText, parseEditInput, slideValueKeys } from "@/lib/reports/studio";
 import { updateValue } from "@/app/(admin)/reports/actions";
 
 const OPS: Record<string, string> = { sum: "合计", diff: "差", pct_change: "增长率", ratio: "比值", avg: "平均" };
@@ -64,7 +64,7 @@ function Row({ deckId, k, via, data, files, people, canEdit, onSaved }: {
   const { fmtDate } = useFmt();
   const v = data.values[k];
   const [draft, setDraft] = useState<string | null>(null);
-  const [state, setState] = useState<"idle" | "saving" | "error">("idle");
+  const [state, setState] = useState<"idle" | "saving" | "error" | "invalid">("idle");
   if (!v) {
     return (
       <li className="border-b border-black px-4 py-3 text-[13px]">
@@ -77,8 +77,10 @@ function Row({ deckId, k, via, data, files, people, canEdit, onSaved }: {
   const editable = canEdit && !derived;
   const save = async () => {
     if (draft === null) return;
-    const value = parseEditInput(draft);
-    if (value === null || String(value) === String(v.value)) { setDraft(null); return; }
+    if (!draft.trim() || draft.trim() === editText(v)) { setDraft(null); setState("idle"); return; }
+    const value = parseEditInput(draft, v);
+    if (value === null) { setState("invalid"); return; }
+    if (value === v.value) { setDraft(null); setState("idle"); return; }
     setState("saving");
     try {
       onSaved(await updateValue(deckId, k, value));
@@ -98,7 +100,7 @@ function Row({ deckId, k, via, data, files, people, canEdit, onSaved }: {
         {editable ? (
           <input
             aria-label={v.label || k}
-            value={draft ?? String(v.value)}
+            value={draft ?? editText(v)}
             onChange={(e) => { setDraft(e.target.value); setState("idle"); }}
             onBlur={save}
             onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setDraft(null); setState("idle"); } }}
@@ -108,13 +110,13 @@ function Row({ deckId, k, via, data, files, people, canEdit, onSaved }: {
         ) : (
           <span className="flex h-8 w-full items-center border border-dashed border-black px-2 font-mono text-[14px]" title={derived ? t("算出来的数字只读") : t("只读")}>{formatValue(v) || "—"}</span>
         )}
-        {v.unit && <span className="shrink-0">{v.unit}</span>}
       </div>
       {state === "error" && <div className="mt-1 font-semibold">{t("没有保存，请重试")}</div>}
+      {state === "invalid" && <div className="mt-1 font-semibold">{t("请输入数字")}</div>}
       <div className="mt-1">{sourceText(v, data, files, t)}</div>
       {v.edited && (
         <div className="mt-1 inline-block bg-black px-1.5 py-0.5 text-white">
-          {t("手动修改")} · {people[v.edited.by] ?? t("未知用户")} · {fmtDate(v.edited.at)} · {t("原值")} {String(v.edited.original)}
+          {t("手动修改")} · {people[v.edited.by] ?? t("未知用户")} · {fmtDate(v.edited.at)} · {t("原值")} {originalText(v)}
         </div>
       )}
     </li>

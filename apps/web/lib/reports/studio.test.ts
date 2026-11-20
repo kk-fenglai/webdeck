@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyManualEdit, markFailedTurns, parseEditInput, parseSse, previewMarkdown, slideValueKeys, streamingData } from "./studio";
-import type { DeckData, DeckValue } from "../../../../packages/deck/src/data";
+import { applyManualEdit, editText, originalText, isPercentFraction, markFailedTurns, parseEditInput, parseSse, previewMarkdown, slideValueKeys, streamingData } from "./studio";
+import { formatValue, type DeckData, type DeckValue } from "../../../../packages/deck/src/data";
 
 const val = (key: string, value: number | string, extra: Partial<DeckValue> = {}): DeckValue => ({
   key, label: key, value, source: { kind: "cell", fileId: "f1", sheet: "S", cell: "B1" }, edited: null, ...extra,
@@ -45,11 +45,49 @@ test("applyManualEdit records who, when and the first original, and recomputes d
   assert.equal(data.values.a.value, 1, "input is not mutated");
 });
 
-test("applyManualEdit drops the stored display text so the new value shows", () => {
-  const values = { p: val("p", 18, { unit: "%", display: "18%" }) };
-  const out = applyManualEdit(values, "p", 17.6, "u1", "2026-11-20T00:00:00.000Z");
+test("applyManualEdit drops a non-percent display text so the new value shows", () => {
+  const values = { p: val("p", 1234.5, { display: "1,234.5" }) };
+  const out = applyManualEdit(values, "p", 1300, "u1", "2026-11-20T00:00:00.000Z");
   assert.equal(out.p.display, undefined);
-  assert.equal(out.p.value, 17.6);
+  assert.equal(out.p.value, 1300);
+});
+
+test("percent cell: 0.18 shown as 18% is edited as 17% and stays a percentage", () => {
+  const values = {
+    share: val("share", 0.18, { display: "18%" }),
+    base: val("base", 1000),
+    part: derived("part", "sum", ["share", "base"]),
+  };
+  assert.equal(isPercentFraction(values.share), true);
+  assert.equal(editText(values.share), "18%");
+  const typed = parseEditInput("17%", values.share);
+  assert.equal(typed, 0.17);
+  assert.equal(parseEditInput("17", values.share), 0.17);
+  const out = applyManualEdit(values, "share", typed as number, "u1", "2026-11-20T00:00:00.000Z");
+  assert.equal(out.share.value, 0.17);
+  assert.equal(out.share.display, "17%");
+  assert.equal(formatValue(out.share), "17%");
+  assert.deepEqual(out.share.edited, { by: "u1", at: "2026-11-20T00:00:00.000Z", original: 0.18 });
+  assert.equal(originalText(out.share), "18%");
+  assert.equal(originalText(applyManualEdit({ m: val("m", 515, { unit: "万元" }) }, "m", 600, "u1", "t").m), "515万元");
+  assert.equal(out.part.value, 1000.17, "derived values still compute from the number");
+  const precise = applyManualEdit({ r: val("r", 0.125, { display: "12.5%" }) }, "r", 0.1375, "u1", "t");
+  assert.equal(precise.r.display, "13.8%");
+});
+
+test("parseEditInput for a value: accepts its unit and commas, rejects text for numbers", () => {
+  const money = val("m", 420, { unit: "万元" });
+  assert.equal(editText(money), "420万元");
+  assert.equal(parseEditInput("600万元", money), 600);
+  assert.equal(parseEditInput("1,234", money), 1234);
+  assert.equal(parseEditInput("约 600", money), null);
+  assert.equal(parseEditInput("18", val("pts", 12, { unit: "%" })), 18);
+  assert.equal(parseEditInput("18%", val("pts", 12, { unit: "%" })), 18);
+  assert.equal(parseEditInput("华东", val("region", "华南")), "华东");
+});
+
+test("applyManualEdit refuses text for a number value", () => {
+  assert.throws(() => applyManualEdit(data.values, "a", "17%", "u1", "t"), /请输入数字/);
 });
 
 test("applyManualEdit refuses derived and unknown keys", () => {

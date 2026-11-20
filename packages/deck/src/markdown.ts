@@ -24,6 +24,8 @@ export type BuildOptions = {
   bodyEnd?: string;
   /** structured values and charts referenced by {{v:key}} / {{chart:key}} */
   data?: DeckData;
+  /** source file id → name, shown under charts (see renderChart) */
+  fileNames?: Record<string, string>;
   /** JSON written to <script type="application/json" id="webdeck-data"> */
   embedData?: Record<string, unknown>;
 };
@@ -63,10 +65,10 @@ export const esc = (s: unknown) =>
 const missing = (key: string) => `<span class="wd-todo">缺少数据：${esc(key)}</span>`;
 
 /** Replaces {{chart:key}} paragraphs and {{v:key}} references, leaving <code>/<pre> content untouched. */
-function applyDataRefs(html: string, data?: DeckData): string {
+function applyDataRefs(html: string, data?: DeckData, fileNames?: Record<string, string>): string {
   html = html.replace(/<p>\s*\{\{chart[:：]\s*([\w.-]+)\s*\}\}\s*<\/p>/g, (_, key: string) => {
     const chart = data?.charts[key];
-    return chart ? renderChart(chart, data!.values) : `<p>${missing(key)}</p>`;
+    return chart ? renderChart(chart, data!.values, fileNames) : `<p>${missing(key)}</p>`;
   });
   return html
     .split(/(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>)/g)
@@ -79,13 +81,13 @@ function applyDataRefs(html: string, data?: DeckData): string {
         })
         .replace(/\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g, (_, key: string) => {
           const chart = data?.charts[key];
-          return chart ? renderChart(chart, data!.values) : missing(key);
+          return chart ? renderChart(chart, data!.values, fileNames) : missing(key);
         });
     })
     .join("");
 }
 
-function renderSlide(md: string, i: number, data?: DeckData): { html: string; title: string } {
+function renderSlide(md: string, i: number, data?: DeckData, fileNames?: Record<string, string>): { html: string; title: string } {
   const classes = ["slide"];
   md = md.replace(/<!--\s*\.class:\s*([\w\s-]+?)\s*-->/g, (_, c: string) => { classes.push(...c.split(/\s+/)); return ""; });
   let useSteps = false;
@@ -100,14 +102,14 @@ function renderSlide(md: string, i: number, data?: DeckData): { html: string; ti
     .replace(/\[\[(待补充|TODO|To confirm)[:：]?\s*([^\]]*)\]\]/g, (_, k: string, t: string) => `<span class="wd-todo" title="Not found in the approved knowledge base · 未在知识库中找到">${esc(k)}${t ? (k === "待补充" ? "：" : ": ") + esc(t) : ""}</span>`)
     .replace(/\{\{src[:：]\s*([^}]+)\}\}/g, (_, t: string) => `<span class="wd-src" title="${esc(t)}">${esc(t.length > 14 ? t.slice(0, 12) + "…" : t)}</span>`);
 
-  let html = applyDataRefs(marked.parse(md.trim(), { async: false }) as string, data);
+  let html = applyDataRefs(marked.parse(md.trim(), { async: false }) as string, data, fileNames);
   if (useSteps) html = html.replace(/<li>/g, '<li class="wd-step">');
   if (classes.includes("split")) {
     const parts = html.split(/(?=<h3[\s>])/);
     const head = parts[0].startsWith("<h3") ? "" : (parts.shift() as string);
     if (parts.length) html = head + parts.map((p) => `<div class="col">\n${p}</div>`).join("\n");
   }
-  const notesHtml = notes.trim() ? `\n  <aside class="notes">${applyDataRefs(marked.parse(notes.trim(), { async: false }) as string, data)}</aside>` : "";
+  const notesHtml = notes.trim() ? `\n  <aside class="notes">${applyDataRefs(marked.parse(notes.trim(), { async: false }) as string, data, fileNames)}</aside>` : "";
   const title = decodeEntities((html.match(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/)?.[1] ?? `第 ${i + 1} 页`).replace(/<[^>]+>/g, "")).trim();
   return { html: `<section class="${classes.join(" ")}" data-index="${i + 1}">\n${html}${notesHtml}\n</section>`, title };
 }
@@ -115,7 +117,7 @@ function renderSlide(md: string, i: number, data?: DeckData): { html: string; ti
 export function buildDeck(src: string, opts: BuildOptions = {}): BuildResult {
   const parsed = parseFrontmatter(src);
   const meta: DeckMeta = { ...parsed.meta, ...Object.fromEntries(Object.entries(opts.meta ?? {}).filter(([, v]) => v != null && v !== "")) };
-  const rendered = splitSlides(parsed.body).map((s, i) => renderSlide(s, i, opts.data));
+  const rendered = splitSlides(parsed.body).map((s, i) => renderSlide(s, i, opts.data, opts.fileNames));
   const html = renderDocument(meta, rendered.map((r) => r.html), opts);
   return { html, slides: rendered.length, meta, slideTitles: rendered.map((r) => r.title) };
 }

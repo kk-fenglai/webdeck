@@ -29,6 +29,13 @@
       "when": 1795206170512,
       "tag": "0003_dazzling_malice",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795212375997,
+      "tag": "0004_deck_message_notices",
+      "breakpoints": true
     }
   ]
 }

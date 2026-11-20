@@ -70,6 +70,7 @@ export const REPORTS: Record<string, string> = {
   算出来的数字只读: "Calculated values are read-only",
   只读: "Read-only",
   "没有保存，请重试": "Not saved, please try again",
+  请输入数字: "Enter a number",
   无来源: "No source",
   公式: "Formula",
   合计: "sum",

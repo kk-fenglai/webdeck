@@ -1,6 +1,6 @@
 // Pure helpers for the report studio UI and its server actions: which values a slide uses, manual edits,
 // failed chat turns, and what the preview shows while a turn is streaming. No DB, no React.
-import { computeDerived, type DeckChart, type DeckData, type DeckValue } from "../../../../packages/deck/src/data";
+import { computeDerived, formatValue, type DeckChart, type DeckData, type DeckValue } from "../../../../packages/deck/src/data";
 import { assembleMarkdown } from "./turn";
 
 const VALUE_REF = /\{\{v[:：]\s*([\w.-]+)\s*\}\}/g;
@@ -33,10 +33,65 @@ export function slideValueKeys(slideMarkdown: string, data: DeckData): SlideKey[
   return out;
 }
 
+const NUMBER = /^-?\d[\d,]*(?:\.\d+)?$/;
+const toNumber = (t: string) => (NUMBER.test(t) ? Number(t.replace(/,/g, "")) : NaN);
+
+/**
+ * A value stored as a fraction but shown as a percentage: a spreadsheet cell 0.18 formatted "18%" keeps
+ * value 0.18 and display "18%". Values stored in points carry unit "%" instead and need no special care.
+ */
+export function isPercentFraction(v: DeckValue): boolean {
+  if (typeof v.value !== "number" || !v.display) return false;
+  const m = v.display.trim().match(/^(-?[\d,]*\.?\d+)\s*%$/);
+  if (!m) return false;
+  const shown = toNumber(m[1]);
+  return Number.isFinite(shown) && Math.abs(shown - v.value * 100) <= 0.05 + 1e-9;
+}
+
+/** Decimals used in a "12.5%" style display (0 when none), so a re-derived display keeps the same precision. */
+const decimalsOf = (display: string) => display.match(/\.(\d+)\s*%/)?.[1].length ?? 0;
+
+/** The text a data cell starts with: what the slide shows (formatValue), so "18%" stays "18%". */
+export function editText(v: DeckValue): string {
+  return formatValue(v);
+}
+
+/** The value before the first manual edit, written the way the slide wrote it ("18%", "515万元"). */
+export function originalText(v: DeckValue): string {
+  if (!v.edited) return "";
+  const original = v.edited.original;
+  if (typeof original === "number" && v.display && isPercentFraction(v)) return `${(original * 100).toFixed(decimalsOf(v.display))}%`;
+  const { display: _display, ...rest } = v;
+  void _display;
+  return formatValue({ ...rest, value: original });
+}
+
+/**
+ * What the employee typed into a data cell for value `v`, or null when blank or unusable.
+ * A trailing unit (e.g. "万元", "%") is accepted; thousands commas are allowed. For a percent-fraction
+ * value "17%" (or "17") means 0.17. A number value only accepts numbers, so derived values and charts
+ * never receive text; a text value takes the text as typed.
+ */
+export function parseEditInput(text: string, v?: DeckValue): number | string | null {
+  let t = text.trim();
+  if (!t) return null;
+  if (v && typeof v.value === "string") return t;
+  if (v?.unit && t.endsWith(v.unit)) t = t.slice(0, -v.unit.length).trim();
+  if (v && isPercentFraction(v)) {
+    const n = toNumber(t.replace(/\s*%$/, ""));
+    return Number.isFinite(n) ? Math.round(n * 1e8) / 1e10 : null;
+  }
+  const n = toNumber(t);
+  if (Number.isFinite(n)) return n;
+  return v ? null : t;
+}
+
 /**
  * The values after a manual edit in the data panel: the new value with `edited = { by, at, original }`
- * (original is the value before the first manual edit and survives later edits), stored display text dropped,
- * and every derived value recomputed. Derived values are read-only.
+ * (original is the value before the first manual edit and survives later edits), and every derived value
+ * recomputed. A percent-fraction value gets its "18%" display re-derived from the new value; any other
+ * stored display text is dropped so the new value shows. Derived values are read-only, and a number value
+ * only takes a number.
  */
 export function applyManualEdit(
   values: Record<string, DeckValue>,
@@ -48,21 +103,13 @@ export function applyManualEdit(
   const cur = values[key];
   if (!cur) throw new Error(`数字 ${key} 不存在`);
   if (cur.source?.kind === "derived") throw new Error("算出来的数字只读");
-  const { display: _display, ...rest } = cur;
-  void _display;
+  if (typeof cur.value === "number" && (typeof value !== "number" || !Number.isFinite(value))) throw new Error("请输入数字");
+  const { display, ...rest } = cur;
   const next: DeckValue = { ...rest, value, edited: { by, at, original: cur.edited ? cur.edited.original : cur.value } };
-  return computeDerived({ ...values, [key]: next });
-}
-
-/** What the employee typed into a data cell: a number when it reads as one (commas allowed), else the text; null when blank. */
-export function parseEditInput(text: string): number | string | null {
-  const t = text.trim();
-  if (!t) return null;
-  if (/^-?\d[\d,]*(?:\.\d+)?$/.test(t)) {
-    const n = Number(t.replace(/,/g, ""));
-    if (Number.isFinite(n)) return n;
+  if (display && isPercentFraction(cur) && typeof value === "number") {
+    next.display = `${(value * 100).toFixed(decimalsOf(display))}%`;
   }
-  return t;
+  return computeDerived({ ...values, [key]: next });
 }
 
 /** Marks user messages not directly followed by an assistant reply: those turns failed or were abandoned. */

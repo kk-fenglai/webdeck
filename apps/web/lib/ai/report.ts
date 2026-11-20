@@ -86,7 +86,7 @@ export async function* streamReport(opts: ReportStreamOpts): AsyncIterable<strin
       for await (const c of mockChunks(opts)) {
         opts.signal?.throwIfAborted();
         yield c;
-        await new Promise((r) => setTimeout(r, 40));
+        await new Promise((r) => setTimeout(r, MOCK_DELAY_MS));
       }
     } else {
       const stream = anthropic().messages.stream({
@@ -112,6 +112,9 @@ export async function* streamReport(opts: ReportStreamOpts): AsyncIterable<strin
 }
 
 // ---------- mock (WEBDECK_AI_MOCK=1), modelled on examples/fixtures/report-zh.md ----------
+// 48 characters every 25 ms: the first slide shows in about 1 s, the whole deck still streams visibly.
+const MOCK_CHUNK = 48;
+const MOCK_DELAY_MS = 25;
 const MOCK_DATA = {
   values: [
     { key: "rev_jul", label: "7月收入", value: 420, unit: "万元", source: { kind: "cell", fileId: "q3-sales.xlsx", sheet: "月度汇总", cell: "B2" } },
@@ -121,12 +124,13 @@ const MOCK_DATA = {
     { key: "rev_q2", label: "第二季度收入", value: 1250, unit: "万元", source: { kind: "cell", fileId: "q3-sales.xlsx", sheet: "月度汇总", cell: "B6" } },
     { key: "rev_qoq", label: "收入环比", value: 12, unit: "%", source: { kind: "derived", op: "pct_change", of: ["rev_q3", "rev_q2"] } },
     { key: "cust_lost", label: "流失客户", value: 3, unit: "家", source: { kind: "cell", fileId: "q3-sales.xlsx", sheet: "月度汇总", cell: "B11" } },
+    { key: "margin_q3", label: "第三季度毛利率", value: 0.18, display: "18%", source: { kind: "cell", fileId: "q3-sales.xlsx", sheet: "月度汇总", cell: "B12" } },
   ],
   charts: [{ key: "rev_month", type: "bar", title: "月收入（万元）", categories: ["7月", "8月", "9月"], series: [{ name: "2026", valueKeys: ["rev_jul", "rev_aug", "rev_sep"] }] }],
 };
 const MOCK_SLIDES = [
   "<!-- .class: cover -->\n# 第三季度经营汇报\n\n销售部 · 2026 年 7 月至 9 月",
-  "## 本季收入 {{v:rev_q3}}，环比增长 {{v:rev_qoq}}\n\n- 上季是 {{v:rev_q2}}\n- 三个月一个比一个高\n\n???\n先讲结论，后面分收入、客户和风险。",
+  "## 本季收入 {{v:rev_q3}}，环比增长 {{v:rev_qoq}}\n\n- 上季是 {{v:rev_q2}}\n- 毛利率 {{v:margin_q3}}\n- 三个月一个比一个高\n\n???\n先讲结论，后面分收入、客户和风险。",
   "## 收入每月都在涨\n\n{{chart:rev_month}}",
   "## 9 月收入 {{v:rev_sep}}，是全季最高\n\n- 7 月是 {{v:rev_jul}}，8 月是 {{v:rev_aug}}",
   "## 流失了 {{v:cust_lost}}客户\n\n- 原因：[[待补充：流失客户的原因]]",
@@ -137,10 +141,11 @@ const MOCK_SLIDES = [
 
 async function* mockChunks(o: ReportStreamOpts): AsyncGenerator<string> {
   // Cite the first attached spreadsheet, so a matching local sample file verifies like real output.
-  const sheetFile = o.sources.find((f) => f.sheets?.length)?.id;
-  const data = sheetFile ? JSON.stringify(MOCK_DATA).replaceAll('"fileId":"q3-sales.xlsx"', `"fileId":${JSON.stringify(sheetFile)}`) : JSON.stringify(MOCK_DATA);
+  const sheetFile = o.sources.find((f) => f.sheets?.length);
+  const data = sheetFile ? JSON.stringify(MOCK_DATA).replaceAll('"fileId":"q3-sales.xlsx"', `"fileId":${JSON.stringify(sheetFile.id)}`) : JSON.stringify(MOCK_DATA);
+  const cited = sheetFile?.name ?? "q3-sales.xlsx";
   const text = o.slideIndex === null
-    ? `<data>${data}</data>\n${MOCK_SLIDES.map((s) => `<slide>\n${s}\n</slide>`).join("\n")}\n<reply>已生成 8 页：结论、收入、客户、风险、下一步。流失原因和前三客户占比标了待补充；收入数字来自 q3-sales.xlsx。</reply>`
+    ? `<data>${data}</data>\n${MOCK_SLIDES.map((s) => `<slide>\n${s}\n</slide>`).join("\n")}\n<reply>已生成 8 页：结论、收入、客户、风险、下一步。流失原因和前三客户占比标了待补充；收入数字来自 ${cited}。</reply>`
     : `<data>${JSON.stringify({ values: [], charts: [] })}</data>\n<slide>\n${o.markdown.trim()}\n\n<!-- revised: ${o.instruction} -->\n</slide>\n<reply>已按要求改了第 ${o.slideIndex + 1} 页。</reply>`;
-  for (let i = 0; i < text.length; i += 12) yield text.slice(i, i + 12);
+  for (let i = 0; i < text.length; i += MOCK_CHUNK) yield text.slice(i, i + MOCK_CHUNK);
 }

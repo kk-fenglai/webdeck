@@ -9,6 +9,7 @@ import { requireLevel } from "@/lib/reports/permissions";
 import { loadDeckData, loadSources, saveTurn } from "@/lib/reports/store";
 import { ReportStreamParser, type ReportEvent } from "@/lib/reports/stream";
 import { completedTurns, reportSlides } from "@/lib/reports/turn";
+import { markFailedTurns } from "@/lib/reports/studio";
 import { streamReport } from "@/lib/ai/report";
 import { describeAiError, logRun } from "@/lib/ai/client";
 
@@ -18,21 +19,23 @@ export const maxDuration = 600;
 const MAX_MESSAGE = 4000;
 const HISTORY_TURNS = 10;
 
-type Body = { message: string; slideIndex: number | null; attachments: string[] };
+/** retryOf: id of an earlier failed user message this turn replaces; it is deleted so it does not come back. */
+type Body = { message: string; slideIndex: number | null; attachments: string[]; retryOf: string | null };
 
 function parseBody(raw: unknown): Body | null {
   if (!raw || typeof raw !== "object") return null;
-  const { message, slideIndex = null, attachments = [] } = raw as Record<string, unknown>;
+  const { message, slideIndex = null, attachments = [], retryOf = null } = raw as Record<string, unknown>;
   if (typeof message !== "string" || !message.trim() || message.length > MAX_MESSAGE) return null;
   if (slideIndex !== null && !(Number.isInteger(slideIndex) && (slideIndex as number) >= 0)) return null;
   if (!Array.isArray(attachments) || attachments.length > 20 || !attachments.every((a) => typeof a === "string")) return null;
-  return { message: message.trim(), slideIndex: slideIndex as number | null, attachments: attachments as string[] };
+  if (retryOf !== null && !(typeof retryOf === "string" && retryOf.length <= 64)) return null;
+  return { message: message.trim(), slideIndex: slideIndex as number | null, attachments: attachments as string[], retryOf: retryOf as string | null };
 }
 
 /**
- * One chat turn of the report studio. Streams the model output as server-sent events named after
- * ReportEvent.type (data, slide, reply, error); after a clean end it verifies, merges and saves the turn
- * and sends a final `done` event. Nothing is saved on error or when the client disconnects.
+ * One chat turn of the report studio. Sends `turn` with the stored user message id, then streams the model
+ * output as server-sent events named after ReportEvent.type (data, slide, reply, error); after a clean end it
+ * verifies, merges and saves the turn and sends a final `done` event. Nothing is saved on error or when the client disconnects.
  */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const m = await currentMembership();
@@ -48,17 +51,20 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   const body = parseBody(await req.json().catch(() => null));
   if (!body) return NextResponse.json({ error: "bad request" }, { status: 400 });
-  const { message, slideIndex, attachments } = body;
+  const { message, slideIndex, attachments, retryOf } = body;
   const slides = reportSlides(deck.markdown);
   if (slideIndex !== null && slideIndex >= slides.length) return NextResponse.json({ error: "slide not found" }, { status: 400 });
 
   const [stored, data, sources] = await Promise.all([
-    db.select({ role: deckMessages.role, content: deckMessages.content }).from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
+    db.select({ id: deckMessages.id, role: deckMessages.role, content: deckMessages.content }).from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
     loadDeckData(deck.id),
     loadSources(deck.id),
   ]);
   if (unlinkedAttachments(attachments, sources.map((s) => s.id)).length) return NextResponse.json({ error: "bad attachments" }, { status: 400 });
-  await db.insert(deckMessages).values({ deckId: deck.id, userId: m.user.id, role: "user", content: message, attachments, slideIndex });
+  // Only a user message that never got a reply may be replaced (and only in this deck).
+  const replaced = retryOf ? markFailedTurns(stored).find((s) => s.id === retryOf && s.failed) : undefined;
+  if (replaced) await db.delete(deckMessages).where(and(eq(deckMessages.id, replaced.id), eq(deckMessages.deckId, deck.id)));
+  const [userMessage] = await db.insert(deckMessages).values({ deckId: deck.id, userId: m.user.id, role: "user", content: message, attachments, slideIndex }).returning();
 
   const abort = new AbortController();
   if (req.signal.aborted) abort.abort();
@@ -73,6 +79,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         if (abort.signal.aborted) return;
         try { controller.enqueue(encoder.encode(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`)); } catch { abort.abort(); }
       };
+      send({ type: "turn", messageId: userMessage.id });
       const parser = new ReportStreamParser();
       const newSlides: string[] = [];
       const values: DeckValue[] = [];

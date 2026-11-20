@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { decks, deckTranslations } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
-import { renderDeckHtml } from "@/lib/publish";
+import { renderDeckHtml, sourceFileNames } from "@/lib/publish";
 import { requireLevel } from "@/lib/reports/permissions";
 import { loadDeckData } from "@/lib/reports/store";
 
@@ -17,7 +17,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   if (!deck) return NextResponse.json({ error: "not found" }, { status: 404 });
   if (deck.kind === "report") {
     try { await requireLevel(m.user.id, m.org.id, deck, "view"); } catch { return NextResponse.json({ error: "not found" }, { status: 404 }); }
-    const { html } = renderDeckHtml(deck, m.org, deck.markdown, undefined, await loadDeckData(deck.id));
+    const [data, names] = await Promise.all([loadDeckData(deck.id), sourceFileNames(deck.id)]);
+    const { html } = renderDeckHtml(deck, m.org, deck.markdown, undefined, data, undefined, names);
     return new NextResponse(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" } });
   }
   const lang = req.nextUrl.searchParams.get("lang");

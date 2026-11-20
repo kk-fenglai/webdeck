@@ -26,12 +26,12 @@ export async function loadDeckData(deckId: string): Promise<DeckData> {
 /** The files attached to this report (deck_sources), in the shape validateValues and the prompt expect. */
 export async function loadSources(deckId: string): Promise<SourceFile[]> {
   const rows = await db
-    .select({ id: knowledgeFiles.id, pages: knowledgeFiles.pages, sheets: knowledgeFiles.sheets })
+    .select({ id: knowledgeFiles.id, name: knowledgeFiles.name, pages: knowledgeFiles.pages, sheets: knowledgeFiles.sheets })
     .from(deckSources)
     .innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId))
     .where(eq(deckSources.deckId, deckId))
     .orderBy(deckSources.addedAt);
-  return rows.map((r) => ({ id: r.id, pages: r.pages.map((p) => ({ page: p.page, text: p.text })), sheets: r.sheets ?? null }));
+  return rows.map((r) => ({ id: r.id, name: r.name, pages: r.pages.map((p) => ({ page: p.page, text: p.text })), sheets: r.sheets ?? null }));
 }
 
 /**
@@ -74,7 +74,6 @@ export async function saveTurn(opts: {
     if (chartInserts.length) await tx.insert(deckCharts).values(chartInserts);
 
     const version = await createVersion(fresh, org, markdown, userId, opts.instruction.slice(0, 200), data, tx);
-    await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: opts.reply, slideIndex });
 
     const labels = Object.fromEntries([...Object.values(current), ...incomingValues].map((v) => [v.key, v.label]));
     const written = opts.slides.filter((x) => x.trim()).length;
@@ -89,6 +88,7 @@ export async function saveTurn(opts: {
       sourceChanged: merged.sourceChanged,
       styleProblems: findStyleProblems(slideIndex === null ? markdown : opts.slides.join("\n\n")),
     }), ...shared];
+    await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: opts.reply, slideIndex, notices: notices.length ? notices : null });
     return { versionId: version.id, markdown, data, notices };
   });
 }

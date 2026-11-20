@@ -383,5 +383,7 @@ export const deckMessages = pgTable("deck_messages", {
   content: text("content").notNull(),
   attachments: jsonb("attachments").$type<string[]>().notNull().default([]),
   slideIndex: integer("slide_index"),
+  /** assistant turns: notes from verification and merging, shown under the reply */
+  notices: jsonb("notices").$type<string[]>(),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 }, (t) => [index("deck_messages_deck_created").on(t.deckId, t.createdAt)]);

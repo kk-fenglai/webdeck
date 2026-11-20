@@ -61,3 +61,12 @@ test("missing valueKey is skipped and flagged in the caption", () => {
   assert.match(line, /points="[\d.]+,[\d.]+"/);
   assert.match(line, /缺少数据：gone/);
 });
+
+test("source caption shows file names from the map, 文件已删除 for unknown ids", () => {
+  const html = renderChart(base, values, { "sales.xlsx-id": "x", "sales.xlsx": "销售数据.xlsx" });
+  assert.match(html, /<span class="wd-src" title="销售数据\.xlsx">销售数据\.xlsx<\/span>/);
+  assert.match(html, /<span class="wd-src" title="文件已删除">文件已删除<\/span>/);
+  assert.doesNotMatch(html, /memo\.pdf/);
+  const gone = renderChart(base, values, {});
+  assert.equal((gone.match(/class="wd-src"/g) ?? []).length, 1, "two deleted files collapse into one caption");
+});

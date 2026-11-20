@@ -2,7 +2,7 @@
 import type { DeckValue } from "../../../../packages/deck/src/data";
 import type { SheetCells } from "../extract/sheets";
 
-export type SourceFile = { id: string; pages: { page: number; text: string }[]; sheets: SheetCells[] | null };
+export type SourceFile = { id: string; name?: string; pages: { page: number; text: string }[]; sheets: SheetCells[] | null };
 export type ValidationResult = {
   values: DeckValue[];
   dropped: { key: string; reason: string }[];

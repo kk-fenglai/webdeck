@@ -68,3 +68,11 @@ test("existing chart ref outside a lone paragraph still renders the chart", () =
   assert.equal((html.match(/<figure class="wd-chart"/g) ?? []).length, 3);
   assert.doesNotMatch(html, /缺少数据/);
 });
+
+test("fileNames option names chart sources instead of file ids", () => {
+  const d = chartData();
+  d.values.a1.source = { kind: "cell", fileId: "f-123", sheet: "S", cell: "B2" };
+  const { html } = buildDeck("# t\n\n{{chart:c}}", { data: d, fileNames: { "f-123": "销售.xlsx" } });
+  assert.match(html, /class="wd-src" title="销售\.xlsx"/);
+  assert.doesNotMatch(html, /f-123/);
+});

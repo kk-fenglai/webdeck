@@ -1,7 +1,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { buildDeck, esc, type DeckData } from "@webdeck/deck";
 import { db, type Db, type Tx } from "@/lib/db";
-import { decks, deckVersions, publications, orgs, deckTranslations, publicationLangs, departments, users, knowledgeFiles } from "@/lib/db/schema";
+import { decks, deckSources, deckVersions, publications, orgs, deckTranslations, publicationLangs, departments, users, knowledgeFiles } from "@/lib/db/schema";
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
@@ -14,7 +14,7 @@ type Org = typeof orgs.$inferSelect;
 export type DbExecutor = Db | Tx;
 
 /** Renders a deck's Markdown into the single-file HTML that gets stored and served. */
-export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "customerName">, org: Pick<Org, "brand" | "name">, markdown: string, slug?: string, data?: DeckData, embedData?: Record<string, unknown>) {
+export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "customerName">, org: Pick<Org, "brand" | "name">, markdown: string, slug?: string, data?: DeckData, embedData?: Record<string, unknown>, fileNames?: Record<string, string>) {
   const company = org.brand.companyName || org.name;
   const description = deck.customerName ? `${company} · Proposal for ${deck.customerName}` : `${company} · Proposal`;
   const og = [
@@ -31,14 +31,22 @@ export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "cu
     head: og + "\n",
     data,
     embedData,
+    fileNames,
   });
+}
+
+/** Names of the report's source files (deck_sources), shown under charts; files no longer attached show as deleted. */
+export async function sourceFileNames(deckId: string, exec: DbExecutor = db): Promise<Record<string, string>> {
+  const rows = await exec.select({ id: knowledgeFiles.id, name: knowledgeFiles.name }).from(deckSources)
+    .innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deckId));
+  return Object.fromEntries(rows.map((r) => [r.id, r.name]));
 }
 
 /** Saves a new immutable version of the deck and points the deck at it. `data` (reports) is rendered and snapshotted with it; `embedFor` (published reports) builds the embedded data copy once the version number is known. */
 export async function createVersion(deck: Deck, org: Org, markdown: string, userId: string, note?: string, data?: DeckData, exec: DbExecutor = db, embedFor?: (version: number) => Record<string, unknown>) {
   const [last] = await exec.select({ version: deckVersions.version }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(1);
   const version = (last?.version ?? 0) + 1;
-  const built = renderDeckHtml(deck, org, markdown, undefined, data, embedFor?.(version));
+  const built = renderDeckHtml(deck, org, markdown, undefined, data, embedFor?.(version), data ? await sourceFileNames(deck.id, exec) : undefined);
   const [row] = await exec.insert(deckVersions).values({
     deckId: deck.id, version, markdown, html: built.html, slides: built.slides, slideTitles: built.slideTitles, note, data, createdBy: userId,
   }).returning();

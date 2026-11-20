@@ -18,7 +18,7 @@ export type StudioMessage = {
   content: string;
   slideIndex: number | null;
   attachments: { id: string; name: string }[];
-  /** Notes from verification and merging; only known for turns finished in this session. */
+  /** Notes from verification and merging (assistant turns). */
   notices?: string[];
 };
 
@@ -65,11 +65,11 @@ export function ReportStudio(props: StudioProps) {
   const shownData = useMemo(() => (turn ? streamingData(data, turn.values, turn.charts) : data), [turn, data]);
   const build = useMemo(() => {
     try {
-      return buildDeck(shownMarkdown, { meta: { title: deck.title, lang: deck.lang, theme }, brand: props.brand, data: shownData });
+      return buildDeck(shownMarkdown, { meta: { title: deck.title, lang: deck.lang, theme }, brand: props.brand, data: shownData, fileNames: files });
     } catch (e) {
       return { html: `<pre>${(e as Error).message}</pre>`, slides: 0, slideTitles: [] as string[] };
     }
-  }, [shownMarkdown, shownData, theme, deck.title, deck.lang, props.brand]);
+  }, [shownMarkdown, shownData, files, theme, deck.title, deck.lang, props.brand]);
 
   // Throttle iframe reloads while slides stream in.
   const [html, setHtml] = useState(build.html);
@@ -85,7 +85,10 @@ export function ReportStudio(props: StudioProps) {
   const current = selected !== null && selected < build.slides ? selected : null;
 
   async function send(message: string, attachments: { id: string; name: string }[], slideIndex: number | null, replaceId?: string) {
-    const userMsg: StudioMessage = { id: `local-${Date.now()}`, role: "user", content: message, slideIndex, attachments };
+    const localId = `local-${Date.now()}`;
+    const userMsg: StudioMessage = { id: localId, role: "user", content: message, slideIndex, attachments };
+    // a failed message the server stored is replaced there too, so it does not come back after a reload
+    const retryOf = replaceId && !replaceId.startsWith("local-") ? replaceId : null;
     setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), userMsg]);
     setTurn({ slideIndex, slides: [], values: [], charts: [], reply: "" });
     setTurnError(null);
@@ -93,10 +96,11 @@ export function ReportStudio(props: StudioProps) {
     abort.current = ctrl;
     let finished = false;
     let reply = "";
+    let failure: string | null = null;
     try {
       const res = await fetch(`/api/reports/${deck.id}/chat`, {
         method: "POST", headers: { "content-type": "application/json" }, signal: ctrl.signal,
-        body: JSON.stringify({ message, slideIndex, attachments: attachments.map((a) => a.id) }),
+        body: JSON.stringify({ message, slideIndex, attachments: attachments.map((a) => a.id), retryOf }),
       });
       if (!res.ok || !res.body) throw new Error(res.status === 403 ? t("没有修改权限") : t("请求失败（{n}）", { n: res.status }));
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -108,10 +112,11 @@ export function ReportStudio(props: StudioProps) {
         buf = parsed.rest;
         for (const ev of parsed.events) {
           const payload = JSON.parse(ev.data);
-          if (ev.event === "data") setTurn((x) => x && { ...x, values: [...x.values, ...payload.values], charts: [...x.charts, ...payload.charts] });
+          if (ev.event === "turn") setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
+          else if (ev.event === "data") setTurn((x) => x && { ...x, values: [...x.values, ...payload.values], charts: [...x.charts, ...payload.charts] });
           else if (ev.event === "slide") setTurn((x) => x && { ...x, slides: [...x.slides, payload.markdown] });
           else if (ev.event === "reply") { reply = payload.text; setTurn((x) => x && { ...x, reply }); }
-          else if (ev.event === "error") throw new Error(payload.message);
+          else if (ev.event === "error") { failure = payload.message; ctrl.abort(); throw new Error(payload.message); }
           else if (ev.event === "done") {
             finished = true;
             setMarkdown(payload.markdown);
@@ -123,7 +128,8 @@ export function ReportStudio(props: StudioProps) {
       }
       if (!finished) throw new Error(t("连接中断，没有保存"));
     } catch (e) {
-      if (!ctrl.signal.aborted) setTurnError((e as Error).message);
+      // an abort we started on a model error still reports that error; an abort on unmount reports nothing
+      if (failure || !ctrl.signal.aborted) setTurnError(failure ?? (e as Error).message);
     } finally {
       setTurn(null);
       abort.current = null;

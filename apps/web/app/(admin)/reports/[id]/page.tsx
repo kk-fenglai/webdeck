@@ -54,7 +54,7 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
       markdown={deck.markdown}
       data={data}
       messages={messages.map((msg) => ({
-        id: msg.id, role: msg.role, content: msg.content, slideIndex: msg.slideIndex,
+        id: msg.id, role: msg.role, content: msg.content, slideIndex: msg.slideIndex, notices: msg.notices ?? undefined,
         attachments: msg.attachments.map((fid) => ({ id: fid, name: attachmentNames[fid] ?? "" })),
       }))}
       files={files}
