@@ -94,11 +94,8 @@ scripts/e2e-report.mjs         端到端脚本（本地）
   computeDerived(values: Record<string, DeckValue>): Record<string, DeckValue>
   ```
 
-- [ ] **Step 1: 建分支并加测试脚本**
+- [ ] **Step 1: 加测试脚本**（分支 `feat/report-studio` 已存在，设计文档和本计划已提交）
 
-```bash
-git switch -c feat/report-studio
-```
 root `package.json` 加 `"test": "node --import tsx --test \"packages/**/*.test.ts\" \"apps/web/lib/**/*.test.ts\""`。
 
 - [ ] **Step 2: 写失败的测试 `data.test.ts`**
@@ -134,7 +131,7 @@ Run: `npm test` → FAIL，`computeDerived` 未定义。
 - [ ] **Step 5: 跑测试确认通过；commit**
 
 ```bash
-git add package.json packages/deck/src/data.ts packages/deck/src/data.test.ts packages/deck/src/index.ts docs/superpowers
+git add package.json packages/deck/src/data.ts packages/deck/src/data.test.ts packages/deck/src/index.ts
 git commit -m "feat(deck): report data types and derived values"
 ```
 
