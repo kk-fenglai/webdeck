@@ -16,7 +16,7 @@ export default async function Dashboard() {
   const opened = d.sent.filter((s) => s.opens > 0).length;
   return (
     <>
-      <PageHeader eyebrow={m.org.name} title={t("最近 7 天")} actions={<Link href="/decks/new" className="btn-primary">{t("新建方案")}</Link>}>
+      <PageHeader eyebrow={m.org.name} title={t("最近 7 天")} actions={<Link href="/home#new" className="btn-primary">{t("新建方案")}</Link>}>
         {t("发出 → 打开 → 跟进。打开率低于 30% 时该换方案，不是换客户。")}
       </PageHeader>
 

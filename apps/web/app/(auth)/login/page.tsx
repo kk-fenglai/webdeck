@@ -19,8 +19,8 @@ type SP = { sent?: string; error?: string; next?: string; mode?: string; email?:
 
 /** Only allow same-site relative paths after login. */
 function safeNext(v: unknown) {
-  const s = String(v ?? "/dashboard");
-  return s.startsWith("/") && !s.startsWith("//") && !s.startsWith("/\\") ? s : "/dashboard";
+  const s = String(v ?? "/home");
+  return s.startsWith("/") && !s.startsWith("//") && !s.startsWith("/\\") ? s : "/home";
 }
 
 const ERRORS: Record<string, string> = {
@@ -41,7 +41,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const mode: Mode = sp.mode === "register" || sp.mode === "link" ? sp.mode : "password";
 
   const back = (m: Mode, extra: Record<string, string> = {}) => {
-    const q = new URLSearchParams({ ...(m !== "password" ? { mode: m } : {}), ...(next !== "/dashboard" ? { next } : {}), ...extra });
+    const q = new URLSearchParams({ ...(m !== "password" ? { mode: m } : {}), ...(next !== "/home" ? { next } : {}), ...extra });
     const s = q.toString();
     return `/login${s ? `?${s}` : ""}`;
   };
@@ -60,7 +60,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     const email = String(formData.get("email") ?? "").trim().toLowerCase();
     const password = String(formData.get("password") ?? "");
     const to = safeNext(formData.get("next"));
-    const fail = `/login?${new URLSearchParams({ error: "cred", email, ...(to !== "/dashboard" ? { next: to } : {}) })}`;
+    const fail = `/login?${new URLSearchParams({ error: "cred", email, ...(to !== "/home" ? { next: to } : {}) })}`;
     let ok = false;
     try {
       await signIn("password", { email, password, redirect: false });
@@ -78,7 +78,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     const password = String(formData.get("password") ?? "");
     const confirm = String(formData.get("confirm") ?? "");
     const to = safeNext(formData.get("next"));
-    const err = (code: string) => redirect(`/login?${new URLSearchParams({ mode: "register", error: code, email, ...(to !== "/dashboard" ? { next: to } : {}) })}`);
+    const err = (code: string) => redirect(`/login?${new URLSearchParams({ mode: "register", error: code, email, ...(to !== "/home" ? { next: to } : {}) })}`);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password) err("invalid");
     if (password.length < PASSWORD_MIN) err("short");
     if (password !== confirm) err("mismatch");

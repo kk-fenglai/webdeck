@@ -17,7 +17,7 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
   const sp = await searchParams;
   const { t } = await getI18n();
   const invite = sp.invite ? (await db.select({ inv: invites, org: orgs }).from(invites).innerJoin(orgs, eq(orgs.id, invites.orgId)).where(and(eq(invites.token, sp.invite), isNull(invites.acceptedAt))).limit(1))[0] : null;
-  if (!invite && (await currentMembership())) redirect("/dashboard");
+  if (!invite && (await currentMembership())) redirect("/home");
 
   async function createOrg(formData: FormData) {
     "use server";
@@ -30,7 +30,7 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
     const [org] = await db.insert(orgs).values({ name, slug: orgSlugFrom(name), brand: { companyName, primary: "#1f3a2e", secondary: "#c9a961", whatsapp }, settings: { repeatNotifyMinutes: 60, defaultLang: "en", defaultTheme: "vault" } }).returning();
     await db.insert(members).values({ orgId: org.id, userId: u.id, role: "admin", whatsapp });
     if (myName) await db.update(users).set({ name: myName }).where(eq(users.id, u.id));
-    redirect("/dashboard");
+    redirect("/home");
   }
 
   async function acceptInvite(formData: FormData) {
@@ -43,7 +43,7 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
     await db.insert(members).values({ orgId: inv.orgId, userId: u.id, role: inv.role }).onConflictDoNothing();
     await db.update(invites).set({ acceptedAt: new Date() }).where(eq(invites.id, inv.id));
     if (myName) await db.update(users).set({ name: myName }).where(eq(users.id, u.id));
-    redirect("/dashboard");
+    redirect("/home");
   }
 
   return (
