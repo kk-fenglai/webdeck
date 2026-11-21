@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { decks, deckTranslations, deckVersions, publicationLangs, publications } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
 import { ProposalStudio } from "@/components/proposal-studio";
-import { reviseSlideAction, saveMarkdown } from "../actions";
+import { reviseSlideAction, saveMarkdown } from "@/app/(admin)/decks/actions";
 import { PublishPanel } from "./publish-panel";
 import { AnalyticsPanel } from "./analytics-panel";
 import { VersionsPanel, SettingsPanel } from "./more-panels";
@@ -43,6 +43,7 @@ export default async function DeckPage({ params, searchParams }: { params: Promi
       markdown={deck.markdown}
       brand={brand}
       canRevise={aiAvailable()}
+      canEdit={m.member.role === "admin" || deck.ownerId === m.user.id}
       save={saveMarkdown.bind(null, deck.id)}
       revise={reviseSlideAction.bind(null, deck.id)}
       query={sp}
@@ -51,7 +52,7 @@ export default async function DeckPage({ params, searchParams }: { params: Promi
         analytics: <AnalyticsPanel deck={deck} pub={pub} slideTitles={latest?.slideTitles ?? []} />,
         languages: <TranslationsPanel deck={deck} pub={pub} translations={translations} publishedLangs={publishedLangs} msg={{ done: sp.done, error: sp.error && sp.error !== "forbidden" ? translateMsg(lang, sp.error) : undefined }} />,
         versions: <VersionsPanel deck={deck} pub={pub} versions={versions} restored={sp.restored} />,
-        theme: <ThemePicker deck={deck} slugs={pickSlugs} brand={brand} />,
+        theme: sp.pick !== undefined || sp.tab === "theme" ? <ThemePicker deck={deck} slugs={pickSlugs} brand={brand} /> : null,
         info: <SettingsPanel deck={deck} isAdmin={m.member.role === "admin"} />,
         publishLabel: t(live ? (publishedIsStale ? "发布新版本" : "发布设置") : "发布"),
       }}

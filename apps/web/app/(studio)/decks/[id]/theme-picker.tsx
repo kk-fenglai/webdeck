@@ -1,7 +1,7 @@
 import { buildDeck, getTheme, parseFrontmatter, splitSlides, type ThemeSlug } from "@webdeck/deck";
 import type { decks } from "@/lib/db/schema";
 import { getI18n } from "@/lib/i18n/server";
-import { setDeckTheme } from "../actions";
+import { setDeckTheme } from "@/app/(admin)/decks/actions";
 
 type Deck = typeof decks.$inferSelect;
 

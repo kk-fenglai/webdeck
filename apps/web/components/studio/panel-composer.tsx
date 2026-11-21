@@ -11,7 +11,8 @@ export function PanelComposer({ value, onChange, onSubmit, disabled = false, pla
   disabled?: boolean;
   placeholder: string;
   selectedLabel: string | null;
-  onClearSelected: () => void;
+  /** Omitted when nothing is selected: the line then names the default target without a clear button. */
+  onClearSelected?: () => void;
   onFiles?: (f: FileList) => void;
   attachments?: ReactNode;
   busy?: boolean;
@@ -24,9 +25,11 @@ export function PanelComposer({ value, onChange, onSubmit, disabled = false, pla
       {selectedLabel && (
         <div className="ml-3 flex items-center gap-1 text-xs text-muted">
           <span className="truncate">{selectedLabel}</span>
-          <button type="button" onClick={onClearSelected} aria-label={t("取消选择")} className="flex size-5 shrink-0 items-center justify-center rounded-full hover:bg-hover">
-            <X size={12} />
-          </button>
+          {onClearSelected && (
+            <button type="button" onClick={onClearSelected} aria-label={t("取消选择")} className="flex size-5 shrink-0 items-center justify-center rounded-full hover:bg-hover">
+              <X size={12} />
+            </button>
+          )}
         </div>
       )}
       {attachments}

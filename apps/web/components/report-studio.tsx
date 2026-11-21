@@ -231,6 +231,8 @@ export function ReportStudio(props: StudioProps) {
   const label = (key: string) => t(kind.more.find((m) => m.key === key)?.label ?? key);
 
   const moreItems = [
+    { key: "share", label: t("分享"), narrow: true, onSelect: () => setDialog("share") },
+    { key: "submit", label: t(submitted ? "已提交" : "提交"), narrow: true, disabled: submitted || !canEdit || generating || !hasContent, onSelect: () => void submit() },
     { key: "versions", label: label("versions"), onSelect: () => setDialog("versions") },
     ...(canDownload && hasContent ? [{ key: "download", label: label("download"), href: `/api/decks/${deck.id}/preview?download=1` }] : []),
     ...(canEdit ? [{ key: "theme", label: label("theme"), onSelect: () => setDialog("theme") }] : []),
@@ -244,12 +246,12 @@ export function ReportStudio(props: StudioProps) {
       <ShareDialog deckId={deck.id} access={access} publication={props.publication} empty={!hasContent}
         open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
       {submitted ? (
-        <button type="button" disabled aria-label={t("已提交")} className="btn-ghost h-9 gap-1.5 px-3">
-          <Check size={16} /><span className="hidden sm:inline">{t("已提交")}</span>
+        <button type="button" disabled aria-label={t("已提交")} className="btn-ghost h-9 gap-1.5 px-3 max-sm:hidden">
+          <Check size={16} /><span>{t("已提交")}</span>
         </button>
       ) : (
-        <button type="button" disabled={!canEdit || generating || !hasContent} onClick={submit} aria-label={t("提交")} className="btn-ghost h-9 gap-1.5 px-3">
-          <Check size={16} /><span className="hidden sm:inline">{t("提交")}</span>
+        <button type="button" disabled={!canEdit || generating || !hasContent} onClick={submit} aria-label={t("提交")} className="btn-ghost h-9 gap-1.5 px-3 max-sm:hidden">
+          <Check size={16} /><span>{t("提交")}</span>
         </button>
       )}
       <button type="button" disabled={!hasContent} aria-label={t(kind.primary)} className="btn-primary h-9 gap-1.5 px-3"
@@ -332,13 +334,13 @@ export function ReportStudio(props: StudioProps) {
           <Canvas html={html} mode={mode} onMode={setMode} current={current} onSelect={setSelected}
             viewOnly={!canDownload} watermark={props.watermark}
             empty={build.slides ? undefined : (
-              <p className="self-center text-base text-muted">{t(generating ? "正在读材料…" : "还没有内容。在右边说一句话，或拖入文件。")}</p>
+              <p className="self-center text-base text-muted">{t(generating ? "正在读材料…" : canEdit ? "还没有内容。在右边说一句话，或拖入文件。" : "还没有内容。")}</p>
             )} />
         }
         panels={panels}
         panel={panel}
         onPanel={setPanel}
-        composer={composer}
+        composer={canEdit ? composer : undefined}
       />
 
       <Dialog open={dialog === "versions"} onClose={() => setDialog(null)} title={label("versions")}>

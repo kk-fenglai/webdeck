@@ -28,9 +28,9 @@ export function ShareDialog({ deckId, access, publication, empty, open, onOpenCh
   return (
     <>
       <button type="button" onClick={() => onOpenChange(true)} aria-label={t("分享")}
-        className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line-strong bg-background px-3 text-sm font-semibold hover:bg-surface">
+        className="hidden h-9 items-center gap-1.5 rounded-full border border-line-strong bg-background px-3 text-sm font-semibold hover:bg-surface sm:inline-flex">
         <Share2 size={16} />
-        <span className="hidden sm:inline">{t("分享")}</span>
+        <span>{t("分享")}</span>
       </button>
       <Dialog open={open} onClose={() => onOpenChange(false)} title={t("分享")}>
         <ShareBody deckId={deckId} access={access} publication={publication} empty={empty} />

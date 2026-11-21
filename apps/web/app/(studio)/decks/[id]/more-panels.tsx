@@ -1,5 +1,5 @@
 import type { decks, publications } from "@/lib/db/schema";
-import { restoreVersion, updateDeckMeta, deleteDeck } from "../actions";
+import { restoreVersion, updateDeckMeta, deleteDeck } from "@/app/(admin)/decks/actions";
 import { LANGS } from "@/lib/templates";
 import { themeIndex } from "@webdeck/deck";
 import { Field } from "@/components/ui";

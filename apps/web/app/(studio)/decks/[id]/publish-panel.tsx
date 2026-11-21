@@ -1,7 +1,7 @@
 import QRCode from "qrcode";
 import type { decks, publications } from "@/lib/db/schema";
 import { shareUrl } from "@/lib/urls";
-import { publish, revoke } from "../actions";
+import { publish, revoke } from "@/app/(admin)/decks/actions";
 import { Field } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
 import { CopyButton, ConfirmButton } from "@/components/client";

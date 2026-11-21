@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { assembleMarkdown, carryReferencedValues, completedTurns, dedupeByKey, otherSlideNotices, pickCharts, reportSlides, turnNotices } from "./turn";
+import { assembleMarkdown, carryReferencedValues, completedTurns, dedupeByKey, otherSlideNotices, pickCharts, removeSlide, reportSlides, turnNotices } from "./turn";
 import type { DeckChart, DeckValue } from "../../../../packages/deck/src/data";
 
 const val = (key: string, value: number | string, extra: Partial<DeckValue> = {}): DeckValue => ({
@@ -34,6 +34,17 @@ test("slide scope keeps frontmatter and inserts every returned slide in place", 
 
 test("slide scope rejects an index outside the deck", () => {
   assert.throws(() => assembleMarkdown("# one", ["## x"], 3), /第 4 页不存在/);
+});
+
+test("removeSlide drops one page and keeps frontmatter", () => {
+  const md = removeSlide("---\ntitle: T\n---\n# one\n\n---\n\n## two\n\n---\n\n## three\n", 1);
+  assert.ok(md.startsWith("---\ntitle: T\n---\n"));
+  assert.deepEqual(reportSlides(md), ["# one", "## three"]);
+});
+
+test("removeSlide keeps the last page and rejects a missing one", () => {
+  assert.throws(() => removeSlide("# one", 0), /至少保留一页/);
+  assert.throws(() => removeSlide("# one\n\n---\n\n## two", 2), /第 3 页不存在/);
 });
 
 test("no slides is an error", () => {

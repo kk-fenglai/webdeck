@@ -1,5 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { Save, Send, Share2, Trash2 } from "lucide-react";
 import { buildDeck } from "@webdeck/deck";
 import { useT } from "@/components/i18n";
 import { StudioShell } from "@/components/studio/studio-shell";
@@ -8,7 +10,7 @@ import { Dialog } from "@/components/studio/dialog";
 import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
 import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
-import { assembleMarkdown, reportSlides } from "@/lib/reports/turn";
+import { assembleMarkdown, removeSlide, reportSlides } from "@/lib/reports/turn";
 import { langLabel } from "@/lib/langs";
 
 export type ProposalStudioProps = {
@@ -16,12 +18,14 @@ export type ProposalStudioProps = {
   markdown: string;
   brand: { primary?: string; secondary?: string };
   canRevise: boolean;
+  /** The deck's rep or an org admin; everyone else in the org may look but not change it (ownDeck still decides). */
+  canEdit: boolean;
   save: (md: string) => Promise<{ ok: boolean; version?: number; error?: string }>;
   revise: (md: string, slideIndex: number, instruction: string) => Promise<{ ok: boolean; markdown?: string; error?: string }>;
   /** The page URL's query; old ?tab= values open the matching panel or dialog. */
   query: Record<string, string | undefined>;
-  /** Server-rendered panels; `publishLabel` arrives translated. */
-  slots: { publish: ReactNode; analytics: ReactNode; languages: ReactNode; versions: ReactNode; theme: ReactNode; info: ReactNode; publishLabel: string };
+  /** Server-rendered panels; `publishLabel` arrives translated. `theme` is null until the URL asks for it (?tab=theme or ?pick=). */
+  slots: { publish: ReactNode; analytics: ReactNode; languages: ReactNode; versions: ReactNode; theme: ReactNode | null; info: ReactNode; publishLabel: string };
   styleWarning: string[] | null;
   generated: boolean;
   /** ?error=forbidden: the viewer is not the deck's rep or an admin. */
@@ -31,8 +35,9 @@ export type ProposalStudioProps = {
 type Message = { id: number; role: "user" | "assistant"; text: string; error?: boolean };
 
 /** The proposal studio: pages on the left, the live slide in the middle, AI / slide text / buyer analytics on the right. */
-export function ProposalStudio({ deck, markdown, brand, canRevise, save, revise, query, slots, styleWarning, generated, forbidden = false }: ProposalStudioProps) {
+export function ProposalStudio({ deck, markdown, brand, canRevise, canEdit, save, revise, query, slots, styleWarning, generated, forbidden = false }: ProposalStudioProps) {
   const t = useT();
+  const router = useRouter();
   const kind = STUDIO_KINDS.proposal;
   const [md, setMd] = useState(markdown);
   const [saved, setSaved] = useState(markdown);
@@ -42,6 +47,7 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, save, revise,
   const [dialog, setDialog] = useState<DialogKey | null>(() => resolveStudioQuery("proposal", query).dialog);
   const queryKey = JSON.stringify(query);
   const [seenQuery, setSeenQuery] = useState(queryKey);
+  const [notice] = useState(() => resolveStudioQuery("proposal", query).notice);
   const [mode, setMode] = useState<"read" | "present">("present");
   const [draft, setDraft] = useState<{ index: number; text: string } | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -113,7 +119,7 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, save, revise,
 
   async function sendRevise() {
     const instruction = text.trim();
-    if (!canRevise || revising || !instruction) return;
+    if (!canEdit || !canRevise || revising || !instruction) return;
     const page = target + 1;
     setMessages((ms) => [...ms, { id: Date.now(), role: "user", text: instruction }]);
     setText("");
@@ -141,32 +147,44 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, save, revise,
     if (!value.trim() || target >= slides.length) return;
     setMd(assembleMarkdown(md, [value], target));
   };
+  const deleteSlide = () => {
+    if (slides.length < 2 || !confirm(t("删除第 {n} 页？保存新版本后生效。", { n: target + 1 }))) return;
+    setMd(removeSlide(md, target));
+    setDraft(null);
+    setSelected(target > 0 ? target - 1 : 0);
+  };
 
   const label = (key: string) => t(kind.more.find((m) => m.key === key)?.label ?? key);
   const moreItems = [
+    { key: "share", label: t("分享"), narrow: true, onSelect: () => setDialog("share") },
     { key: "languages", label: label("languages"), onSelect: () => setDialog("languages") },
     { key: "versions", label: label("versions"), onSelect: () => setDialog("versions") },
-    { key: "theme", label: label("theme"), onSelect: () => setDialog("theme") },
+    // the theme previews build three whole decks, so the server renders them only once asked
+    ...(canEdit ? [{ key: "theme", label: label("theme"), onSelect: () => { setDialog("theme"); if (!slots.theme) router.replace(`/decks/${deck.id}?tab=theme`, { scroll: false }); } }] : []),
     { key: "pdf", label: label("pdf"), href: `/api/decks/${deck.id}/pdf` },
     { key: "info", label: label("info"), onSelect: () => setDialog("info") },
   ];
 
   const actions = (
     <>
-      {dirty && (
-        <button type="button" onClick={doSave} disabled={saving} className="btn-ghost h-9 px-3">
-          {t(saving ? "保存中…" : "保存新版本")}
+      {canEdit && dirty && (
+        <button type="button" onClick={doSave} disabled={saving} aria-label={t(saving ? "保存中…" : "保存新版本")} className="btn-ghost h-9 gap-1.5 px-3">
+          <Save size={16} /><span className="hidden sm:inline">{t(saving ? "保存中…" : "保存新版本")}</span>
         </button>
       )}
       <MoreMenu items={moreItems} />
-      <button type="button" onClick={() => setDialog("share")} className="btn-ghost h-9 px-3">{t("分享")}</button>
-      <button type="button" onClick={() => setDialog("publish")} className="btn-primary h-9 px-3">{slots.publishLabel}</button>
+      <button type="button" onClick={() => setDialog("share")} className="btn-ghost h-9 gap-1.5 px-3 max-sm:hidden"><Share2 size={16} />{t("分享")}</button>
+      {canEdit && (
+        <button type="button" onClick={() => setDialog("publish")} aria-label={slots.publishLabel} className="btn-primary h-9 gap-1.5 px-3">
+          <Send size={16} /><span className="hidden sm:inline">{slots.publishLabel}</span>
+        </button>
+      )}
     </>
   );
 
   const aiBody = (
     <div className="flex flex-col gap-3 px-4 pb-4 pt-1 text-sm">
-      {messages.length === 0 && <p className="text-muted">{t(canRevise ? "选中一页，说一句话让 AI 改这一页。" : "未配置 AI")}</p>}
+      {messages.length === 0 && <p className="text-muted">{t(!canEdit ? "只有方案的业务员或管理员可以修改这份方案。" : canRevise ? "选中一页，说一句话让 AI 改这一页。" : "未配置 AI")}</p>}
       {messages.map((m) => m.role === "user" ? (
         <div key={m.id} className="max-w-[85%] self-end whitespace-pre-wrap break-words rounded-[18px] bg-surface px-3 py-2">{m.text}</div>
       ) : (
@@ -180,8 +198,14 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, save, revise,
     <p className="px-4 pt-1 text-sm text-muted">{t("还没有页面")}</p>
   ) : (
     <div className="flex h-full flex-col">
-      <div className="shrink-0 px-4 pb-2 text-xs text-muted">{t("第 {n} 页", { n: target + 1 })}</div>
-      <textarea value={slideText} onChange={(e) => editSlide(e.target.value)} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
+      <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2">
+        <span className="text-xs text-muted">{t("第 {n} 页", { n: target + 1 })}</span>
+        {canEdit && <button type="button" onClick={deleteSlide} disabled={slides.length < 2} title={slides.length < 2 ? t("至少保留一页") : undefined}
+          className="inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-xs text-muted hover:bg-hover disabled:opacity-45">
+          <Trash2 size={14} />{t("删除此页")}
+        </button>}
+      </div>
+      <textarea value={slideText} onChange={(e) => editSlide(e.target.value)} readOnly={!canEdit} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
         className="min-h-[240px] flex-1 resize-none border-y border-line bg-background px-4 py-3 text-sm leading-[1.6] tabular-nums outline-none" />
       <p className="shrink-0 px-4 py-3 text-xs leading-5 text-muted">
         <span className="text-text">---</span> {t("分页")} · <span className="text-text">&lt;!-- .class: cover --&gt;</span> {t("封面")} · <span className="text-text">[[待补充: E0 认证]]</span> {t("高亮占位")} · <span className="text-text">{"{{src: 目录.pdf p.12}}"}</span> {t("来源标签")} · <span className="text-text">???</span> {t("之后是备注")} · ⌘S {t("保存")}
@@ -195,17 +219,18 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, save, revise,
     { key: "analytics" as const, label: t(kind.panels[2].label), body: <div ref={analyticsRef} className="px-4 pb-4 pt-1">{slots.analytics}</div> },
   ];
 
-  const composer = (
+  const composer = canEdit && (
     <PanelComposer value={text} onChange={setText} onSubmit={() => void sendRevise()} disabled={!canRevise} busy={revising}
       placeholder={t(canRevise ? "说一句话让 AI 改" : "未配置 AI")}
-      selectedLabel={current !== null ? t("正在改 第 {n} 页", { n: current + 1 }) : null} onClearSelected={() => setSelected(null)} />
+      selectedLabel={build.slides ? t("正在改 第 {n} 页", { n: target + 1 }) : null} onClearSelected={current !== null ? () => setSelected(null) : undefined} />
   );
 
   const notes = [
-    forbidden && <p key="forbidden" className="note-warn">{t("只有方案的业务员或管理员可以修改这份方案。")}</p>,
-    generated && <p key="generated" className="note">{t("已根据知识库生成初稿。标着「待补充」的是知识库里没有的事实，发出前请逐页检查；也可以选中一页对 agent 说一句话让它改。")}</p>,
-    styleWarning?.length ? <p key="style" className="note-warn">{t("这些措辞读起来像 AI 写的，建议换成具体事实：{words}", { words: styleWarning.join("、") })}</p> : null,
-    status && <p key="status" role="status" className={status.warn ? "note-warn" : "note"}>{status.text}</p>,
+    notice && !dialog && <p key="notice" role="status" className="note bg-background">{t(notice.key, notice.vars)}</p>,
+    forbidden && <p key="forbidden" className="note-warn bg-background">{t("只有方案的业务员或管理员可以修改这份方案。")}</p>,
+    generated && <p key="generated" className="note bg-background">{t("已根据知识库生成初稿。标着「待补充」的是知识库里没有的事实，发出前请逐页检查；也可以选中一页对 agent 说一句话让它改。")}</p>,
+    styleWarning?.length ? <p key="style" className="note-warn bg-background">{t("这些措辞读起来像 AI 写的，建议换成具体事实：{words}", { words: styleWarning.join("、") })}</p> : null,
+    status && <p key="status" role="status" className={`${status.warn ? "note-warn" : "note"} bg-background`}>{status.text}</p>,
   ].filter(Boolean);
 
   const online = deck.onlineVersion === null ? t("未发布")
@@ -233,13 +258,13 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, save, revise,
         panels={panels}
         panel={panel}
         onPanel={setPanel}
-        composer={composer}
+        composer={composer || undefined}
       />
 
       <Dialog open={dialog === "publish" || dialog === "share"} onClose={() => setDialog(null)} title={t("发布与分享")}>{slots.publish}</Dialog>
       <Dialog open={dialog === "languages"} onClose={() => setDialog(null)} title={label("languages")}>{slots.languages}</Dialog>
       <Dialog open={dialog === "versions"} onClose={() => setDialog(null)} title={label("versions")}>{slots.versions}</Dialog>
-      <Dialog open={dialog === "theme"} onClose={() => setDialog(null)} title={label("theme")}>{slots.theme}</Dialog>
+      <Dialog open={dialog === "theme"} onClose={() => setDialog(null)} title={label("theme")}>{slots.theme ?? <p className="px-5 py-4 text-sm text-muted">{t("加载中…")}</p>}</Dialog>
       <Dialog open={dialog === "info"} onClose={() => setDialog(null)} title={label("info")}>{slots.info}</Dialog>
     </>
   );

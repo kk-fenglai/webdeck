@@ -5,7 +5,7 @@ import { aiAvailable } from "@/lib/ai/client";
 import { Field } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
 import { ConfirmButton } from "@/components/client";
-import { removeTranslation, republishLanguages, translateAllStale, translateDeckAction } from "../actions";
+import { removeTranslation, republishLanguages, translateAllStale, translateDeckAction } from "@/app/(admin)/decks/actions";
 
 type Deck = typeof decks.$inferSelect; type Pub = typeof publications.$inferSelect; type Tr = typeof deckTranslations.$inferSelect;
 

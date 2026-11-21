@@ -36,6 +36,17 @@ export function assembleMarkdown(current: string, slides: string[], slideIndex: 
   return front + existing.join(SEPARATOR) + "\n";
 }
 
+/** The deck Markdown without the slide at `slideIndex`; frontmatter and the other slides are kept. The last page cannot go. */
+export function removeSlide(current: string, slideIndex: number): string {
+  const { body } = parseFrontmatter(current);
+  const front = current.slice(0, current.length - body.length);
+  const existing = reportSlides(current);
+  if (slideIndex < 0 || slideIndex >= existing.length) throw new Error(`第 ${slideIndex + 1} 页不存在`);
+  if (existing.length === 1) throw new Error("至少保留一页");
+  existing.splice(slideIndex, 1);
+  return front + existing.join(SEPARATOR) + "\n";
+}
+
 const refs = (markdown: string, re: RegExp) => [...markdown.matchAll(re)].map((m) => m[1]);
 
 /**
