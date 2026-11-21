@@ -16,7 +16,7 @@ const IMG = {
 
 export function Landing() {
   return (
-      <div id="top" className="relative flex flex-col bg-paper pb-[72px] font-sans text-ink lg:pb-0">
+      <div id="top" className="landing relative flex flex-col bg-paper pb-[72px] text-ink lg:pb-0">
         <Header />
         <main className="contents">
           <Hero />
@@ -116,7 +116,7 @@ function Header() {
     { label: "关于", href: "#about", cls: "hidden lg:inline" },
   ];
   return (
-    <header className="relative z-20 flex flex-col border-b border-line bg-paper">
+    <header className="relative z-20 flex flex-col border-b border-rule bg-paper">
       <div className="relative flex h-[116px] flex-wrap content-center items-center justify-between gap-x-6 gap-y-3 px-6 lg:h-24 lg:flex-nowrap lg:px-10">
         <a href="#top" className="flex items-center gap-2 py-[11px]" aria-label={t("WebDeck 首页")}>
           <LogoMark />
@@ -161,7 +161,7 @@ function Hero() {
             <Btn href={SIGNUP}>{t("免费开始")}</Btn>
             <Btn href="#features" kind="outline">{t("先看看功能")}</Btn>
           </div>
-          <div className="order-3 flex flex-col gap-7 border-t border-line pt-6 lg:order-none lg:grid lg:grid-cols-2">
+          <div className="order-3 flex flex-col gap-7 border-t border-rule pt-6 lg:order-none lg:grid lg:grid-cols-2">
             {[["适合谁", "1–30 人的外贸团队：工厂、贸易公司和出海品牌。"], ["发给谁", "海外买家。WhatsApp、邮件、二维码都能发，手机电脑都能打开。"]].map(([k, v]) => (
               <div key={k} className="flex flex-col gap-2">
                 <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-ash">{t(k)}</p>
@@ -369,7 +369,7 @@ function TheMath() {
             <p className="mt-3 font-serif text-[64px] leading-[0.9] tracking-[-0.02em] text-ink lg:text-[88px]">{usd(monthly)}</p>
             <p className="mt-2 text-lg text-body">{t("/ 月")}</p>
             <p className="mt-4 text-xl font-semibold text-rust-deep">{yearlyLine}</p>
-            <div className="my-5 border-t border-line" />
+            <div className="my-5 border-t border-rule" />
             <p className="font-mono text-xs tracking-[0.04em] text-stone">{formula}</p>
             <p className="mt-3 text-sm leading-[1.5] text-stone">{t("根据你填的数字估算，不是承诺。做法很简单：客户一打开就跟进，盯住他停留最久的那一页。")}</p>
             <Link href={SIGNUP} className="mt-6 inline-flex h-14 w-full items-center justify-center rounded-[4px] bg-ink px-[26px] text-[17px] font-semibold text-paper"><span>{t("免费开始")}</span></Link>
@@ -459,7 +459,7 @@ function Footer() {
       </div>
       <div className="mx-auto flex w-full max-w-[1280px] flex-col gap-7">
         <p className="font-display text-[56px] leading-[0.8] tracking-[-0.04em] text-ink lg:text-[204px]">WebDeck<span className="text-flame">.</span></p>
-        <div className="flex flex-col gap-4 border-t border-line pt-6 lg:flex-row lg:items-center lg:justify-between">
+        <div className="flex flex-col gap-4 border-t border-rule pt-6 lg:flex-row lg:items-center lg:justify-between">
           <p className="text-[15px] text-stone">© 2026 WebDeck</p>
           <p className="text-[15px] text-stone">{t("方案阅读页不设第三方 Cookie。")}</p>
         </div>

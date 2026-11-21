@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import { Cal_Sans, Gloock, IBM_Plex_Mono, Schibsted_Grotesk } from "next/font/google";
+import { Cal_Sans, Gloock, IBM_Plex_Mono, Inter, Schibsted_Grotesk } from "next/font/google";
 import { getLang } from "@/lib/i18n/server";
 import { I18nProvider } from "@/components/i18n";
 import "./globals.css";
 
+const inter = Inter({ variable: "--font-inter", subsets: ["latin"], weight: ["400", "500", "600", "700"] });
 const sans = Schibsted_Grotesk({ variable: "--font-schibsted", subsets: ["latin"], weight: ["400", "500", "600"] });
 const serif = Gloock({ variable: "--font-gloock", subsets: ["latin"], weight: "400" });
 const mono = IBM_Plex_Mono({ variable: "--font-plex-mono", subsets: ["latin"], weight: ["400", "500"] });
@@ -20,8 +21,8 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const lang = await getLang();
   return (
-    <html lang={lang === "en" ? "en" : "zh-CN"} className={`${sans.variable} ${serif.variable} ${mono.variable} ${display.variable} h-full`}>
-      <body className="flex min-h-full flex-col bg-paper font-sans text-ink">
+    <html lang={lang === "en" ? "en" : "zh-CN"} className={`${inter.variable} ${sans.variable} ${serif.variable} ${mono.variable} ${display.variable} h-full`}>
+      <body className="flex min-h-full flex-col bg-background font-sans text-text" suppressHydrationWarning>
         <I18nProvider lang={lang}>{children}</I18nProvider>
       </body>
     </html>
