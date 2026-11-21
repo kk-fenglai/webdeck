@@ -34,7 +34,6 @@ export const REPORTS: Record<string, string> = {
   撤销公开链接: "Revoke public link",
   "撤销后，拿到链接的人将无法再打开。确定撤销？": "People with the link will no longer be able to open it. Revoke?",
   "撤销失败，请重试": "Revoking failed, please try again",
-  删除汇报: "Delete report",
   "删除后无法恢复，对外链接也会失效。确定删除这份汇报？": "This cannot be undone and the public link stops working. Delete this report?",
   没有权限: "You don't have permission",
   还没有内容: "There is no content yet",

@@ -12,7 +12,7 @@ import { parseTheme } from "@webdeck/deck";
 async function ownDeck(id: string) {
   const m = await requireMembership();
   const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck) redirect("/decks");
+  if (!deck) redirect("/home?type=proposal");
   if (deck.kind === "report") notFound(); // reports have their own actions and permission levels
   // reps edit their own decks; admins edit everything
   if (m.member.role !== "admin" && deck.ownerId !== m.user.id) redirect(`/decks/${id}?error=forbidden`);
@@ -111,8 +111,8 @@ export async function deleteDeck(formData: FormData) {
   const id = String(formData.get("id"));
   await ownDeck(id);
   await db.delete(decks).where(eq(decks.id, id));
-  revalidatePath("/decks");
-  redirect("/decks");
+  revalidatePath("/home");
+  redirect("/home?type=proposal");
 }
 
 // ---------- M3: AI generation, revision, translation ----------

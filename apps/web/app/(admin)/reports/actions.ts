@@ -59,7 +59,7 @@ export async function startReport(input: { departmentId: string; period: string;
     lang: "zh-CN", theme: parseTheme(m.org.settings.defaultTheme), markdown: "",
   }).returning();
   (await cookies()).set(LAST_DEPARTMENT, dept.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
-  revalidatePath("/reports");
+  revalidatePath("/home");
   return { id: deck.id };
 }
 
@@ -107,7 +107,7 @@ export async function submitReport(deckId: string): Promise<void> {
   await report(deckId, "edit");
   await db.update(decks).set({ submittedAt: new Date(), updatedAt: new Date() }).where(eq(decks.id, deckId));
   revalidatePath(`/reports/${deckId}`);
-  revalidatePath("/reports");
+  revalidatePath("/home");
 }
 
 /**
@@ -175,7 +175,7 @@ export async function deleteReport(deckId: string): Promise<ActionResult<null>> 
     return null;
   });
   if (result.ok) {
-    revalidatePath("/reports");
+    revalidatePath("/home");
     redirect("/reports");
   }
   return result;
@@ -263,7 +263,7 @@ export async function grant(deckId: string, principal: Principal, level: Level):
     if (problem) throw new ActionError(problem);
     await db.insert(deckPermissions).values({ deckId, principalKind: principal.kind, principalId: principal.id, level })
       .onConflictDoUpdate({ target: [deckPermissions.deckId, deckPermissions.principalKind, deckPermissions.principalId], set: { level } });
-    revalidatePath("/reports");
+    revalidatePath("/home");
     return shareState(m.org.id, deck);
   });
 }
@@ -273,7 +273,7 @@ export async function revoke(deckId: string, permissionId: string): Promise<Acti
   return attempt(async () => {
     const { m, deck } = await report(deckId, "manage");
     await db.delete(deckPermissions).where(and(eq(deckPermissions.id, permissionId), eq(deckPermissions.deckId, deckId)));
-    revalidatePath("/reports");
+    revalidatePath("/home");
     return shareState(m.org.id, deck);
   });
 }
@@ -284,7 +284,7 @@ export async function setVisibility(deckId: string, visibility: Visibility): Pro
     const { m, deck } = await report(deckId, "manage");
     if (!["inherit", "private", "org"].includes(visibility)) throw new ActionError("可见范围无效");
     await db.update(decks).set({ visibility, updatedAt: new Date() }).where(eq(decks.id, deckId));
-    revalidatePath("/reports");
+    revalidatePath("/home");
     return shareState(m.org.id, { ...deck, visibility });
   });
 }
