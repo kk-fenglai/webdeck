@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { ArrowUp, Plus, X } from "lucide-react";
 import { useLang, useT } from "@/components/i18n";
@@ -17,6 +17,8 @@ const ACCEPT = ".docx,.xlsx,.xls,.csv,.pdf,.txt,.md";
 const KIND_COOKIE = "project_kind";
 /** Long enough to read which files were left out before the studio opens. */
 const FAILED_NOTICE_MS = 2000;
+/** The proposal brief, kept while generateDeck runs so an error redirect back to /home can restore it. */
+const BRIEF_KEY = "home_brief";
 
 /** The /home pill: one sentence (plus files for a report) creates a project and opens it. */
 export function Composer({ departments, defaultDepartment, defaultKind, aiAvailable }: {
@@ -41,6 +43,17 @@ export function Composer({ departments, defaultDepartment, defaultKind, aiAvaila
   const [busy, setBusy] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
 
+  // generateDeck failed and redirected to /home?error=…: put the brief back, and drop ?error so a reload doesn't repeat it
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("error")) return;
+    let brief: string | null = null;
+    try { brief = sessionStorage.getItem(BRIEF_KEY); sessionStorage.removeItem(BRIEF_KEY); } catch { /* no sessionStorage */ }
+    url.searchParams.delete("error");
+    window.history.replaceState(window.history.state, "", url.pathname + url.search);
+    if (brief) void Promise.resolve(brief).then((b) => { setKind("proposal"); setText(b); });
+  }, []);
+
   const report = kind === "report";
   const dept = departments.find((d) => d.id === deptId);
   const periodOptions = dept ? [...new Set([dept.period, ...(dept.periods ?? []), period].filter(Boolean))] : [];
@@ -48,6 +61,7 @@ export function Composer({ departments, defaultDepartment, defaultKind, aiAvaila
   const chooseKind = (k: Kind) => {
     setKind(k);
     setExpanded(false);
+    if (k === "proposal") setFiles([]);
     setError(null);
     try { document.cookie = `${KIND_COOKIE}=${k}; path=/; max-age=31536000; samesite=lax`; } catch { /* cookies blocked: the toggle just isn't remembered */ }
   };
@@ -92,7 +106,11 @@ export function Composer({ departments, defaultDepartment, defaultKind, aiAvaila
   }
 
   const onSubmit = (e: React.FormEvent<HTMLFormElement>) => {
-    if (!report) return;
+    if (!report) {
+      if (!aiAvailable || !text.trim()) { e.preventDefault(); return; }
+      try { sessionStorage.setItem(BRIEF_KEY, text.trim()); } catch { /* no sessionStorage: nothing to restore */ }
+      return;
+    }
     e.preventDefault();
     if (!text.trim() || busy) return;
     if (!expanded) { setExpanded(true); return; }
@@ -169,8 +187,8 @@ function Pill({ report, kind, onKind, text, onText, dragging, busy, onPick, aiAv
     <div {...dropHandlers}
       className={`composer-shadow flex h-12 items-center gap-1 rounded-[28px] border border-line pl-1 pr-2 lg:h-[52px] ${dragging ? "bg-surface" : "bg-background"}`}>
       <div className="lang shrink-0" role="group" aria-label={t("类型")}>
-        <button type="button" aria-pressed={kind === "report"} disabled={waiting} onClick={() => onKind("report")}>{t("汇报")}</button>
-        <button type="button" aria-pressed={kind === "proposal"} disabled={waiting} onClick={() => onKind("proposal")}>{t("方案")}</button>
+        <button type="button" aria-pressed={kind === "report"} disabled={waiting} onClick={() => onKind("report")}>{t("汇报@kind")}</button>
+        <button type="button" aria-pressed={kind === "proposal"} disabled={waiting} onClick={() => onKind("proposal")}>{t("方案@kind")}</button>
       </div>
       {report && (
         <button type="button" onClick={onPick} disabled={waiting} aria-label={t("添加文件")}
@@ -181,7 +199,7 @@ function Pill({ report, kind, onKind, text, onText, dragging, busy, onPick, aiAv
       ) : (
         <input value={text} onChange={(e) => onText(e.target.value)} disabled={waiting} aria-label={t("要做什么")}
           placeholder={t("说一句要做的汇报或方案，拖入 Word、Excel、PDF…")}
-          className="h-full min-w-0 flex-1 bg-transparent px-2 text-base text-text outline-none placeholder:text-placeholder" />
+          className="h-full min-w-0 flex-1 text-ellipsis bg-transparent px-2 text-base text-text outline-none placeholder:text-placeholder" />
       )}
       {!report && !aiAvailable ? (
         <Link href="/decks/new" className="flex h-9 shrink-0 items-center rounded-full px-3 text-sm font-semibold text-text hover:bg-hover">{t("填写表单新建")}</Link>

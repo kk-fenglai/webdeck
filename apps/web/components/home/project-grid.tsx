@@ -13,7 +13,7 @@ export async function ProjectGrid({ cards }: { cards: ProjectCard[] }) {
           <Cover card={card} />
           <div className="mt-3 truncate text-[14px] font-medium">{card.title}</div>
           <div className="mt-0.5 truncate text-[12px] text-muted">
-            {[t(card.kind === "report" ? "汇报" : "方案"), projectSubtitle(card, t), fmtDate(card.updatedAt)].filter(Boolean).join(" · ")}
+            {[t(card.kind === "report" ? "汇报@kind" : "方案@kind"), projectSubtitle(card, t), fmtDate(card.updatedAt)].filter(Boolean).join(" · ")}
           </div>
         </Link>
       ))}

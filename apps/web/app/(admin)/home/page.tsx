@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { cookies } from "next/headers";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -55,6 +56,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
           aiAvailable={aiAvailable()}
         />
         {sp.error && <p className="note-warn mt-3">{translateMsg(lang, sp.error)}</p>}
+        <p className="mt-3 px-2 text-right text-[12px] text-muted">
+          {t("不用 AI？填写表单新建")}{" "}
+          <Link href="/reports/new" className="underline underline-offset-2">{t("汇报@kind")}</Link>{" · "}
+          <Link href="/decks/new" className="underline underline-offset-2">{t("方案@kind")}</Link>
+        </p>
       </HomeHero>
       <ProjectFilters
         query={{ view: sp.view, type: sp.type, department: sp.department, period: sp.period }}
