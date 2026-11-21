@@ -16,6 +16,7 @@ export const SHELL: Record<string, string> = {
   展开侧边栏: "Expand sidebar",
   打开菜单: "Open menu",
   草稿: "Draft",
+  "已发布 · 打开 {n} 次": "Published · {n} opens",
   已发布: "Published",
   已撤回: "Revoked",
   复制: "Copy",
