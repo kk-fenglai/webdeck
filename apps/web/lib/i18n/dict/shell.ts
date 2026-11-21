@@ -48,4 +48,13 @@ export const SHELL: Record<string, string> = {
   预览模式: "Preview mode",
   "手机 · 文章": "Phone · Article",
   "电脑 · 放映": "Desktop · Slides",
+  "说一句要做的汇报或方案，拖入 Word、Excel、PDF…": "Describe a report or proposal in one sentence, or drop Word, Excel, PDF…",
+  "先在 设置 → 部门 里建部门": "Create a department first in Settings → Departments",
+  "正在创建…": "Creating…",
+  "正在生成…": "Generating…",
+  "这些文件没有读出来，没有带上：{names}": "These files couldn't be read and were left out: {names}",
+  "创建失败，请重试": "Couldn't create it. Please try again.",
+  填写表单新建: "Use the full form",
+  要做什么: "What to make",
 };
+

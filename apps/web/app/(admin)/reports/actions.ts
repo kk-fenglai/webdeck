@@ -46,21 +46,31 @@ async function report(id: string, action: Action) {
   return { m, deck };
 }
 
-export async function createReport(formData: FormData) {
+/** Creates an empty report and remembers its department; expected failures come back as a message, no redirect. */
+export async function startReport(input: { departmentId: string; period: string; title?: string }): Promise<{ id: string } | { error: string }> {
   const m = await requireMembership();
-  const departmentId = String(formData.get("departmentId") ?? "");
-  const period = String(formData.get("period") ?? "").trim().slice(0, 32);
+  const period = String(input.period ?? "").trim().slice(0, 32);
   const [dept] = await db.select().from(departments)
-    .where(and(eq(departments.id, departmentId), eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).limit(1);
-  if (!dept || !period) redirect("/reports/new?error=" + encodeURIComponent("请选择部门并填写时间段"));
-  const title = String(formData.get("title") ?? "").trim().slice(0, 120) || `${dept.name} ${period} 汇报`;
+    .where(and(eq(departments.id, String(input.departmentId ?? "")), eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).limit(1);
+  if (!dept || !period) return { error: "请选择部门并填写时间段" };
+  const title = String(input.title ?? "").trim().slice(0, 120) || `${dept.name} ${period} 汇报`;
   const [deck] = await db.insert(decks).values({
     orgId: m.org.id, ownerId: m.user.id, kind: "report", departmentId: dept.id, period, title,
     lang: "zh-CN", theme: parseTheme(m.org.settings.defaultTheme), markdown: "",
   }).returning();
   (await cookies()).set(LAST_DEPARTMENT, dept.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
   revalidatePath("/reports");
-  redirect(`/reports/${deck.id}`);
+  return { id: deck.id };
+}
+
+export async function createReport(formData: FormData) {
+  const r = await startReport({
+    departmentId: String(formData.get("departmentId") ?? ""),
+    period: String(formData.get("period") ?? ""),
+    title: String(formData.get("title") ?? ""),
+  });
+  if ("error" in r) redirect("/reports/new?error=" + encodeURIComponent(r.error));
+  redirect(`/reports/${r.id}`);
 }
 
 /**

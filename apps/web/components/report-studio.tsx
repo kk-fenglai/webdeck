@@ -13,6 +13,7 @@ import { can } from "@/lib/reports/permissions-core";
 import { reportSlides } from "@/lib/reports/turn";
 import { markFailedTurns, parseSse, previewMarkdown, streamingData } from "@/lib/reports/studio";
 import { setReportTheme, submitReport } from "@/app/(admin)/reports/actions";
+import { takeFirstTurn, type FirstTurn } from "@/lib/first-turn";
 
 export type StudioMessage = {
   id: string;
@@ -142,6 +143,21 @@ export function ReportStudio(props: StudioProps) {
       abort.current = null;
     }
   }
+
+  // The composer on /home leaves its sentence and files in sessionStorage; send them once as the first turn.
+  // The turn is kept in a ref and sent on a timer so a dev StrictMode remount (which aborts in-flight turns) still sends it.
+  const firstTurn = useRef<FirstTurn | null | undefined>(undefined);
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  useEffect(() => {
+    if (firstTurn.current === undefined) {
+      try { firstTurn.current = takeFirstTurn(sessionStorage, deck.id); } catch { firstTurn.current = null; }
+    }
+    const turn = firstTurn.current;
+    if (!turn || props.messages.length > 0) return;
+    const timer = setTimeout(() => { firstTurn.current = null; void sendRef.current(turn.message, turn.attachments, null); }, 0);
+    return () => clearTimeout(timer);
+  }, [deck.id, props.messages.length]);
 
   const changeTheme = async (slug: string) => {
     const prev = theme;

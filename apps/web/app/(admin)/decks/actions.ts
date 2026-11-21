@@ -124,13 +124,14 @@ import { publications } from "@/lib/db/schema";
 
 export async function generateDeck(formData: FormData) {
   const m = await requireMembership();
-  if (!aiAvailable()) redirect("/decks/new?error=" + encodeURIComponent("未配置 ANTHROPIC_API_KEY，无法生成"));
+  const back = formData.get("from") === "home" ? "/home?error=" : "/decks/new?error=";
+  if (!aiAvailable()) redirect(back + encodeURIComponent("未配置 ANTHROPIC_API_KEY，无法生成"));
   const s = (k: string) => String(formData.get(k) ?? "").trim();
   const brief: GenerationBrief = {
     brief: s("brief"), cardIds: formData.getAll("cardIds").map(String), lang: s("lang") || "en",
     incoterm: s("incoterm") || undefined, currency: s("currency") || undefined, customerName: s("customerName") || undefined, customerCountry: s("customerCountry") || undefined,
   };
-  if (!brief.brief) redirect("/decks/new?error=" + encodeURIComponent("请用一句话说明要做什么方案"));
+  if (!brief.brief) redirect(back + encodeURIComponent("请用一句话说明要做什么方案"));
   const cards = await retrieveCards(m.org.id, brief.brief, brief.cardIds);
   let markdown: string, title: string, styleProblems: string[], picks: string[];
   try {
@@ -140,7 +141,7 @@ export async function generateDeck(formData: FormData) {
     ]);
     markdown = r.markdown; title = s("title") || r.title; styleProblems = r.styleProblems; picks = shortlist;
   } catch (e) {
-    redirect("/decks/new?error=" + encodeURIComponent("生成失败：" + describeAiError(e)));
+    redirect(back + encodeURIComponent("生成失败：" + describeAiError(e)));
   }
   const [deck] = await db.insert(decks).values({ orgId: m.org.id, ownerId: m.user.id, title, customerName: brief.customerName ?? null, customerCountry: brief.customerCountry ?? null, lang: brief.lang, theme: parseTheme(picks[0], m.org.settings.defaultTheme, "vault"), markdown }).returning();
   await createVersion(deck, m.org, markdown, m.user.id, "AI 生成");

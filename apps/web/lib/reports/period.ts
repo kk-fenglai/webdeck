@@ -16,3 +16,12 @@ export function periodFor(cadence: Cadence, date: Date): string {
   const week = Math.ceil(((d.getTime() - yearStart) / 86400000 + 1) / 7);
   return `${d.getUTCFullYear()}-W${pad(week)}`;
 }
+
+/** The current period and the `count - 1` before it, newest first (the period choices when creating a report). */
+export function recentPeriods(cadence: Cadence, date: Date, count: number): string[] {
+  const y = date.getUTCFullYear();
+  const m = date.getUTCMonth();
+  const d = date.getUTCDate();
+  return Array.from({ length: count }, (_, i) => periodFor(cadence,
+    cadence === "weekly" ? new Date(Date.UTC(y, m, d - 7 * i)) : new Date(Date.UTC(y, m - (cadence === "quarterly" ? 3 * i : i), 1))));
+}
