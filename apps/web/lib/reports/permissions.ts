@@ -11,7 +11,7 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckPermissions, decks, deckSources, departmentMembers, departments, members, orgs, spaceSettings } from "@/lib/db/schema";
-import { can, DEFAULT_DOC_DEFAULTS, DEFAULT_SPACE_SETTINGS, resolveLevel, type Action } from "./permissions-core";
+import { can, DEFAULT_DOC_DEFAULTS, DEFAULT_SPACE_SETTINGS, resolveLevel, type Action, type Facts } from "./permissions-core";
 import type { DocDefaults, Level, SpaceSettings } from "./types";
 
 export type PermissionDeck = Pick<typeof decks.$inferSelect, "id" | "orgId" | "ownerId" | "kind" | "departmentId" | "visibility">;
@@ -60,6 +60,45 @@ async function resolve(userId: string, orgId: string, deck: PermissionDeck): Pro
 /** The user's final level on the deck, or null when they may not open it. */
 export async function levelFor(userId: string, orgId: string, deck: PermissionDeck): Promise<Level | null> {
   return (await resolve(userId, orgId, deck)).level;
+}
+
+/**
+ * levelFor for many decks of one org at once: four queries in total instead of about four per deck.
+ * Same rules as resolve(); used where a page lists every report the user may open.
+ */
+export async function levelsFor(userId: string, orgId: string, list: PermissionDeck[]): Promise<Map<string, Level | null>> {
+  const out = new Map<string, Level | null>();
+  const [member] = await db.select({ role: members.role }).from(members).where(and(eq(members.userId, userId), eq(members.orgId, orgId))).limit(1);
+  if (!member) return new Map(list.map((d) => [d.id, null]));
+  const reports = list.filter((d) => d.orgId === orgId && d.kind === "report");
+  const [userDepartments, grantRows, spaceRows] = reports.length === 0 ? [[], [], []] : await Promise.all([
+    db.select({ id: departmentMembers.departmentId, role: departmentMembers.role })
+      .from(departmentMembers)
+      .innerJoin(departments, eq(departments.id, departmentMembers.departmentId))
+      .where(and(eq(departmentMembers.userId, userId), eq(departments.orgId, orgId))),
+    db.select({ deckId: deckPermissions.deckId, principalKind: deckPermissions.principalKind, principalId: deckPermissions.principalId, level: deckPermissions.level })
+      .from(deckPermissions)
+      .innerJoin(decks, eq(decks.id, deckPermissions.deckId))
+      .where(and(eq(decks.orgId, orgId), eq(decks.kind, "report"))),
+    db.select({ space: spaceSettings })
+      .from(spaceSettings)
+      .innerJoin(departments, eq(departments.id, spaceSettings.departmentId))
+      .where(eq(departments.orgId, orgId)),
+  ]);
+  const grants = new Map<string, Facts["grants"]>();
+  for (const { deckId, ...g } of grantRows) grants.set(deckId, [...(grants.get(deckId) ?? []), g]);
+  const spaces = new Map<string, SpaceSettings>(spaceRows.map(({ space: r }) => [r.departmentId, { defaultMemberLevel: r.defaultMemberLevel, allowExternalShare: r.allowExternalShare, allowDownload: r.allowDownload, watermark: r.watermark }]));
+  for (const deck of list) {
+    if (deck.orgId !== orgId) { out.set(deck.id, null); continue; }
+    if (deck.kind !== "report") { out.set(deck.id, member.role === "admin" || deck.ownerId === userId ? "manage" : null); continue; }
+    out.set(deck.id, resolveLevel({
+      user: { id: userId, orgRole: member.role, departments: userDepartments },
+      deck: { ownerId: deck.ownerId, departmentId: deck.departmentId, visibility: deck.visibility },
+      grants: grants.get(deck.id) ?? [],
+      space: deck.departmentId ? spaces.get(deck.departmentId) ?? DEFAULT_SPACE_SETTINGS : null,
+    }));
+  }
+  return out;
 }
 
 /**

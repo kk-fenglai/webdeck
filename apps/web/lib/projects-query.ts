@@ -1,46 +1,49 @@
-import { and, eq, desc } from "drizzle-orm";
-import { splitSlides } from "@webdeck/deck";
+import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { decks, departments, users } from "@/lib/db/schema";
-import { deckListForOrg } from "@/lib/analytics";
-import { levelFor } from "@/lib/reports/permissions";
-import type { requireMembership } from "@/lib/tenant";
+import { decks, departments, publications, users, visits } from "@/lib/db/schema";
+import { levelsFor } from "@/lib/reports/permissions";
+import type { Membership } from "@/lib/tenant";
 import type { ProjectCard } from "@/lib/projects";
 
-type Membership = Awaited<ReturnType<typeof requireMembership>>;
-
-const LIMIT = 60;
-
-function coverOf(markdown: string): string {
-  const fm = markdown.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n/);
-  const head = fm ? fm[0] : "";
-  const first = splitSlides(markdown.slice(head.length))[0] ?? "";
-  return head + first;
-}
-
+/** Every project the user may open, without content: cards are filtered in memory, covers load per card. */
 export async function loadProjects(m: Membership): Promise<ProjectCard[]> {
+  const columns = {
+    id: decks.id, orgId: decks.orgId, kind: decks.kind, title: decks.title, theme: decks.theme, lang: decks.lang,
+    updatedAt: decks.updatedAt, ownerId: decks.ownerId, departmentId: decks.departmentId, visibility: decks.visibility,
+    period: decks.period, submittedAt: decks.submittedAt, owner: users.name, ownerEmail: users.email,
+  };
   const [proposals, reports] = await Promise.all([
-    deckListForOrg(m.org.id),
-    db.select({ deck: decks, department: departments.name, owner: users.name, ownerEmail: users.email })
+    db.select({ ...columns, pub: publications.id })
+      .from(decks).innerJoin(users, eq(users.id, decks.ownerId)).leftJoin(publications, eq(publications.deckId, decks.id))
+      .where(and(eq(decks.orgId, m.org.id), eq(decks.kind, "proposal"))).orderBy(desc(decks.updatedAt)),
+    db.select({ ...columns, department: departments.name })
       .from(decks).innerJoin(users, eq(users.id, decks.ownerId)).leftJoin(departments, eq(departments.id, decks.departmentId))
-      .where(and(eq(decks.orgId, m.org.id), eq(decks.kind, "report")))
-      .orderBy(desc(decks.updatedAt)).limit(LIMIT * 2),
+      .where(and(eq(decks.orgId, m.org.id), eq(decks.kind, "report"))).orderBy(desc(decks.updatedAt)),
   ]);
-  const levels = await Promise.all(reports.map((r) => levelFor(m.user.id, m.org.id, r.deck)));
+  const levels = await levelsFor(m.user.id, m.org.id, reports);
 
   const cards: ProjectCard[] = [
     ...proposals.map((r): ProjectCard => ({
-      id: r.deck.id, kind: "proposal", title: r.deck.title, theme: r.deck.theme, lang: r.deck.lang,
-      updatedAt: r.deck.updatedAt, ownerId: r.deck.ownerId, ownerName: r.owner || r.ownerEmail || "",
-      cover: coverOf(r.deck.markdown),
-      status: { kind: "proposal", published: Boolean(r.pub), opens: r.opens ?? 0 },
+      id: r.id, kind: "proposal", title: r.title, theme: r.theme, lang: r.lang,
+      updatedAt: r.updatedAt, ownerId: r.ownerId, ownerName: r.owner || r.ownerEmail || "",
+      status: { kind: "proposal", published: Boolean(r.pub), opens: 0 },
     })),
-    ...reports.filter((_, i) => levels[i]).map(({ deck, department, owner, ownerEmail }): ProjectCard => ({
-      id: deck.id, kind: "report", title: deck.title, theme: deck.theme, lang: deck.lang,
-      updatedAt: deck.updatedAt, ownerId: deck.ownerId, ownerName: owner || ownerEmail || "",
-      cover: coverOf(deck.markdown),
-      status: { kind: "report", departmentId: deck.departmentId, department, period: deck.period, submitted: Boolean(deck.submittedAt) },
+    ...reports.filter((r) => levels.get(r.id)).map((r): ProjectCard => ({
+      id: r.id, kind: "report", title: r.title, theme: r.theme, lang: r.lang,
+      updatedAt: r.updatedAt, ownerId: r.ownerId, ownerName: r.owner || r.ownerEmail || "",
+      status: { kind: "report", departmentId: r.departmentId, department: r.department, period: r.period, submitted: Boolean(r.submittedAt) },
     })),
   ];
-  return cards.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()).slice(0, LIMIT);
+  return cards.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+}
+
+/** Fills the open counts of the published proposals among the cards about to be shown. */
+export async function withOpens(cards: ProjectCard[]): Promise<ProjectCard[]> {
+  const ids = cards.filter((c) => c.status.kind === "proposal" && c.status.published).map((c) => c.id);
+  if (ids.length === 0) return cards;
+  const rows = await db.select({ deckId: publications.deckId, opens: count(visits.id) })
+    .from(publications).innerJoin(visits, eq(visits.publicationId, publications.id))
+    .where(inArray(publications.deckId, ids)).groupBy(publications.deckId);
+  const opens = new Map(rows.map((r) => [r.deckId, Number(r.opens)]));
+  return cards.map((c) => (c.status.kind === "proposal" && opens.has(c.id) ? { ...c, status: { ...c.status, opens: opens.get(c.id)! } } : c));
 }

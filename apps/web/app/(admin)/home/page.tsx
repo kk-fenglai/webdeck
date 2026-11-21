@@ -7,8 +7,8 @@ import { getI18n } from "@/lib/i18n/server";
 import { translateMsg } from "@/lib/i18n/core";
 import { periodFor, recentPeriods } from "@/lib/reports/period";
 import { aiAvailable } from "@/lib/ai/client";
-import { loadProjects } from "@/lib/projects-query";
-import { parseProjectQuery, selectProjects } from "@/lib/projects";
+import { loadProjects, withOpens } from "@/lib/projects-query";
+import { parseProjectQuery, selectProjects, SHOWN_PROJECTS } from "@/lib/projects";
 import { HomeHero } from "@/components/home/home-hero";
 import { ProjectFilters } from "@/components/home/project-filters";
 import { ProjectGrid } from "@/components/home/project-grid";
@@ -30,7 +30,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
       .where(and(eq(departmentsTable.orgId, m.org.id), isNull(departmentsTable.archivedAt))).orderBy(asc(departmentsTable.sortOrder), asc(departmentsTable.name)),
     cookies(),
   ]);
-  const cards = selectProjects(all, view, m.user.id, filter);
+  const cards = await withOpens(selectProjects(all, view, m.user.id, filter).slice(0, SHOWN_PROJECTS));
 
   const departments = new Map<string, string>();
   const periods = new Set<string>();
@@ -61,7 +61,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         departments={[...departments].map(([id, name]) => ({ id, name }))}
         periods={[...periods].sort().reverse()}
       />
-      <ProjectGrid cards={cards} brand={{ primary: m.org.brand.primary, secondary: m.org.brand.secondary }} />
+      <ProjectGrid cards={cards} />
     </>
   );
 }

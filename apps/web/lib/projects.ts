@@ -3,8 +3,6 @@ import type { T } from "@/lib/i18n/core";
 export type ProjectCard = {
   id: string; kind: "report" | "proposal"; title: string; theme: string; lang: string;
   updatedAt: Date; ownerId: string; ownerName: string;
-  /** Markdown of the first slide (frontmatter kept), for the thumbnail. */
-  cover: string;
   status:
     | { kind: "proposal"; published: boolean; opens: number }
     | { kind: "report"; departmentId: string | null; department: string | null; period: string | null; submitted: boolean };
@@ -31,6 +29,12 @@ export function projectSubtitle(card: ProjectCard, t: T): string {
   if (s.kind === "proposal") return s.published ? t("已发布 · 打开 {n} 次", { n: s.opens }) : t("草稿");
   return [s.department, s.period, t(s.submitted ? "已提交" : "草稿")].filter(Boolean).join(" · ");
 }
+
+/** At most this many cards are shown after the view and filters are applied. */
+export const SHOWN_PROJECTS = 60;
+
+/** Versioned by updatedAt so the browser may cache a cover until the project changes. */
+export const coverHref = (card: Pick<ProjectCard, "id" | "updatedAt">) => `/api/projects/${card.id}/cover?v=${card.updatedAt.getTime()}`;
 
 export const projectHref = (card: Pick<ProjectCard, "id" | "kind">) =>
   card.kind === "report" ? `/reports/${card.id}` : `/decks/${card.id}`;

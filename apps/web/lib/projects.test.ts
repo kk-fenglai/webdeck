@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { makeT } from "./i18n/core";
 import { parseProjectQuery, projectHref, projectSubtitle, selectProjects, type ProjectCard } from "./projects";
 
-const base = { theme: "vault", lang: "zh", cover: "# x" };
+const base = { theme: "vault", lang: "zh" };
 const at = (n: number) => new Date(2026, 10, 20 - n);
 const p1: ProjectCard = { ...base, id: "p1", kind: "proposal", title: "P1", updatedAt: at(0), ownerId: "me", ownerName: "Me", status: { kind: "proposal", published: true, opens: 5 } };
 const r1: ProjectCard = { ...base, id: "r1", kind: "report", title: "R1", updatedAt: at(1), ownerId: "me", ownerName: "Me", status: { kind: "report", departmentId: "sales", department: "销售部", period: "2026-Q3", submitted: true } };
