@@ -1,18 +1,23 @@
 "use client";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { buildDeck, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
+import { Check, FileText, Play, X } from "lucide-react";
+import { buildDeck, themeIndex, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
 import { useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
-import { ReportPreview } from "@/components/report-preview";
 import { ReportDataPanel } from "@/components/report-data-panel";
-import { ReportMenus } from "@/components/report-menus";
+import { VersionList } from "@/components/report-menus";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
+import { StudioShell } from "@/components/studio/studio-shell";
+import { Canvas } from "@/components/studio/canvas";
+import { Dialog } from "@/components/studio/dialog";
+import { MoreMenu } from "@/components/studio/more-menu";
+import { PanelComposer } from "@/components/studio/panel-composer";
+import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
 import { can } from "@/lib/reports/permissions-core";
 import { reportSlides } from "@/lib/reports/turn";
 import { markFailedTurns, parseSse, previewMarkdown, streamingData } from "@/lib/reports/studio";
-import { setReportTheme, submitReport } from "@/app/(admin)/reports/actions";
+import { deleteReport, setReportTheme, submitReport } from "@/app/(admin)/reports/actions";
 import { takeFirstTurn, type FirstTurn } from "@/lib/first-turn";
 
 export type StudioMessage = {
@@ -29,7 +34,7 @@ export type StudioMessage = {
 export type Turn = { slideIndex: number | null; slides: string[]; values: DeckValue[]; charts: DeckChart[]; reply: string };
 
 export type StudioProps = {
-  deck: { id: string; title: string; theme: string; lang: string; period: string; department: string; submitted: boolean };
+  deck: { id: string; title: string; theme: string; lang: string; period: string; department: string; owner: string; submitted: boolean };
   markdown: string;
   data: DeckData;
   messages: StudioMessage[];
@@ -45,17 +50,22 @@ export type StudioProps = {
   brand: { primary?: string; secondary?: string };
   versions: { version: number; note: string; at: string }[];
   publication: { url: string; version: number } | null;
+  /** The page URL's query; old ?tab= values open the matching panel or dialog. */
+  initialQuery: Record<string, string | undefined>;
 };
+
+type Attachment = { key: string; name: string; id?: string; status: "uploading" | "ready" | "failed"; error?: string };
 
 const THROTTLE_MS = 150;
 
-/** The report workspace: chat on the left, live preview on the right, the selected slide's data beside it. */
+/** The report studio: pages and source files on the left, the live slide in the middle, AI chat and the slide's data on the right. */
 export function ReportStudio(props: StudioProps) {
   const t = useT();
   const { deck, access } = props;
   const ctx = { docDefaults: access.docDefaults, space: access.space };
   const canEdit = can(access.level, "edit", ctx);
   const canDownload = can(access.level, "download", ctx);
+  const canManage = can(access.level, "manage", ctx);
   const [markdown, setMarkdown] = useState(props.markdown);
   const [data, setData] = useState(props.data);
   const [theme, setTheme] = useState(deck.theme);
@@ -66,6 +76,12 @@ export function ReportStudio(props: StudioProps) {
   const [selected, setSelected] = useState<number | null>(null);
   const [mode, setMode] = useState<"read" | "present">("present");
   const [submitted, setSubmitted] = useState(deck.submitted);
+  const [query] = useState(() => resolveStudioQuery("report", props.initialQuery));
+  const [panel, setPanel] = useState<PanelKey>(query.panel);
+  const [dialog, setDialog] = useState<DialogKey | null>(query.dialog);
+  const [text, setText] = useState("");
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [dragging, setDragging] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const router = useRouter();
 
@@ -169,52 +185,191 @@ export function ReportStudio(props: StudioProps) {
     try { await submitReport(deck.id); setSubmitted(true); } catch { /* stays a draft */ }
   };
 
+  async function upload(list: FileList | File[]) {
+    for (const file of Array.from(list)) {
+      const key = `${file.name}-${Date.now()}-${Math.random()}`;
+      setAttachments((xs) => [...xs, { key, name: file.name, status: "uploading" }]);
+      const body = new FormData();
+      body.append("file", file);
+      try {
+        const res = await fetch(`/api/reports/${deck.id}/files`, { method: "POST", body });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(json.error || t("上传失败"));
+        if (json.status === "failed") throw new Error(t("读取失败"));
+        setFiles((x) => ({ ...x, [json.fileId]: json.name }));
+        setAttachments((xs) => xs.map((a) => (a.key === key ? { ...a, id: json.fileId, status: "ready" } : a)));
+      } catch (e) {
+        setAttachments((xs) => xs.map((a) => (a.key === key ? { ...a, status: "failed", error: (e as Error).message } : a)));
+      }
+    }
+  }
+
+  const uploading = attachments.some((a) => a.status === "uploading");
+  const sendComposer = () => {
+    if (!canEdit || turn !== null || uploading || !text.trim()) return;
+    const ready = attachments.filter((a) => a.status === "ready" && a.id).map((a) => ({ id: a.id!, name: a.name }));
+    void send(text.trim(), ready, current);
+    setText("");
+    setAttachments([]);
+  };
+
+  const remove = async () => {
+    if (!window.confirm(t("删除后无法恢复，对外链接也会失效。确定删除这份汇报？"))) return;
+    try {
+      const r = await deleteReport(deck.id); // redirects on success
+      if (!r.ok) window.alert(t(r.error));
+    } catch (e) {
+      if (e && typeof e === "object" && "digest" in e) throw e; // the success redirect
+      window.alert(t("删除失败，请重试"));
+    }
+  };
+
   const timeline = markFailedTurns(messages);
   const generating = turn !== null;
-  const btn = "h-8 border border-black px-3 text-[14px]";
+  const hasContent = !!markdown.trim();
+  const kind = STUDIO_KINDS.report;
+  const label = (key: string) => t(kind.more.find((m) => m.key === key)?.label ?? key);
+
+  const moreItems = [
+    { key: "versions", label: label("versions"), onSelect: () => setDialog("versions") },
+    ...(canDownload && hasContent ? [{ key: "download", label: label("download"), href: `/api/decks/${deck.id}/preview?download=1` }] : []),
+    ...(canEdit ? [{ key: "theme", label: label("theme"), onSelect: () => setDialog("theme") }] : []),
+    { key: "info", label: label("info"), onSelect: () => setDialog("info") },
+    ...(canManage ? [{ key: "delete", label: label("delete"), danger: true, onSelect: () => void remove() }] : []),
+  ];
+
+  const actions = (
+    <>
+      <MoreMenu items={moreItems} />
+      <ShareDialog deckId={deck.id} access={access} publication={props.publication} empty={!hasContent}
+        open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
+      {submitted ? (
+        <button type="button" disabled aria-label={t("已提交")} className="btn-ghost h-9 gap-1.5 px-3">
+          <Check size={16} /><span className="hidden sm:inline">{t("已提交")}</span>
+        </button>
+      ) : (
+        <button type="button" disabled={!canEdit || generating || !hasContent} onClick={submit} aria-label={t("提交")} className="btn-ghost h-9 gap-1.5 px-3">
+          <Check size={16} /><span className="hidden sm:inline">{t("提交")}</span>
+        </button>
+      )}
+      <button type="button" disabled={!hasContent} aria-label={t(kind.primary)} className="btn-primary h-9 gap-1.5 px-3"
+        onClick={() => window.open(`/api/decks/${deck.id}/preview?mode=present`, "_blank", "noopener")}>
+        <Play size={16} /><span className="hidden sm:inline">{t(kind.primary)}</span>
+      </button>
+    </>
+  );
+
+  const fileList = Object.entries(files);
+  const assets = fileList.length > 0 && (
+    <div className="pb-3">
+      <div className="px-5 pb-1.5 pt-4 text-xs text-muted">{t("素材")}</div>
+      <ul className="flex flex-col gap-0.5 px-3">
+        {fileList.map(([id, name]) => (
+          <li key={id} title={name} className="flex h-9 items-center gap-2.5 px-2.5 text-sm">
+            <FileText size={16} className="shrink-0 text-muted" />
+            <span className="min-w-0 truncate">{name}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+
+  const panels = [
+    {
+      key: "ai" as const, label: t(kind.panels[0].label),
+      body: <ReportChat canEdit={canEdit} messages={timeline} turn={turn} turnError={turnError}
+        onRetry={(m) => void send(m.content, m.attachments.filter((a) => a.name), m.slideIndex, m.id)} />,
+    },
+    {
+      key: "data" as const, label: t(kind.panels[1].label),
+      body: current !== null ? (
+        <ReportDataPanel deckId={deck.id} index={current} slide={slides[current] ?? ""} data={shownData}
+          files={files} people={props.people} canEdit={canEdit} onSaved={setData} />
+      ) : (
+        <p className="px-4 pt-1 text-sm text-muted">{t("选一页查看它用到的数字")}</p>
+      ),
+    },
+  ];
+
+  const chips = attachments.length > 0 && (
+    <div className="flex flex-wrap gap-1.5 px-1">
+      {attachments.map((a) => (
+        <span key={a.key} title={a.error} className="inline-flex h-8 max-w-full items-center gap-1 rounded-full bg-surface pl-3 pr-1 text-xs">
+          <span className="truncate">{a.name}{a.status === "uploading" ? ` · ${t("上传中")}` : a.status === "failed" ? ` · ${a.error ?? t("失败")}` : ""}</span>
+          <button type="button" aria-label={t("移除")} onClick={() => setAttachments((xs) => xs.filter((x) => x.key !== a.key))}
+            className="flex size-6 shrink-0 items-center justify-center rounded-full text-muted hover:bg-hover"><X size={14} /></button>
+        </span>
+      ))}
+    </div>
+  );
+
+  const composer = (
+    <div className={`rounded-[28px] ${dragging ? "bg-surface" : ""}`}
+      onDragOver={(e) => { if (!canEdit) return; e.preventDefault(); setDragging(true); }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => { if (!canEdit) return; e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void upload(e.dataTransfer.files); }}>
+      <PanelComposer value={text} onChange={setText} onSubmit={sendComposer} disabled={!canEdit} busy={generating || uploading}
+        placeholder={t("说一句话让 AI 改，或拖入文件…")}
+        selectedLabel={current !== null ? t("正在改 第 {n} 页", { n: current + 1 }) : null} onClearSelected={() => setSelected(null)}
+        onFiles={(f) => void upload(f)} attachments={chips} />
+    </div>
+  );
+
+  const info: [string, string][] = [["标题", deck.title], ["部门", deck.department], ["时间段", deck.period], ["负责人", deck.owner]];
 
   return (
-    <div className="bw fixed inset-0 z-50 flex flex-col bg-white text-black">
-      <header className="grid h-12 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-4 border-b border-black px-4">
-        <Link href="/reports" className="justify-self-start text-[14px] hover:underline">{t("← 汇报")}</Link>
-        <div className="flex min-w-0 items-center gap-3">
-          <h1 className="truncate text-[15px] font-semibold">{deck.title}</h1>
-          <ReportMenus.Versions versions={props.versions} />
-        </div>
-        <div className="flex items-center gap-2 justify-self-end">
-          <ShareDialog deckId={deck.id} access={access} publication={props.publication} empty={!markdown.trim()} />
-          {canDownload && markdown.trim() && <a href={`/api/decks/${deck.id}/preview?download=1`} className={`${btn} inline-flex items-center`}>{t("下载")}</a>}
-          {submitted ? (
-            <span className={`${btn} inline-flex items-center border-dashed`}>{t("已提交")}</span>
-          ) : (
-            <button type="button" className={`${btn} ${!canEdit || generating || !markdown.trim() ? "border-dashed" : ""}`} disabled={!canEdit || generating || !markdown.trim()} onClick={submit}>{t("提交")}</button>
-          )}
-          <button type="button" className={`${btn} ${markdown.trim() ? "bg-black text-white" : "border-dashed"}`} disabled={!markdown.trim()}
-            onClick={() => window.open(`/api/decks/${deck.id}/preview?mode=present`, "_blank", "noopener")}>{t("开始汇报")}</button>
-        </div>
-      </header>
+    <>
+      <StudioShell
+        back={{ href: "/home", label: t("工程") }}
+        title={deck.title}
+        subtitle={[deck.department, deck.period].filter(Boolean).join(" · ")}
+        actions={actions}
+        pages={build.slideTitles}
+        current={current}
+        onSelect={setSelected}
+        assets={assets || undefined}
+        canvas={
+          <Canvas html={html} mode={mode} onMode={setMode} current={current} onSelect={setSelected}
+            viewOnly={!canDownload} watermark={props.watermark}
+            empty={build.slides ? undefined : (
+              <p className="self-center text-base text-muted">{t(generating ? "正在读材料…" : "还没有内容。在右边说一句话，或拖入文件。")}</p>
+            )} />
+        }
+        panels={panels}
+        panel={panel}
+        onPanel={setPanel}
+        composer={composer}
+      />
 
-      <div className="flex min-h-0 flex-1">
-        <ReportChat
-          deck={deck} theme={theme} onTheme={changeTheme} canEdit={canEdit}
-          messages={timeline} turn={turn} turnError={turnError}
-          selected={current} onClearSelected={() => setSelected(null)}
-          onFileLinked={(f) => setFiles((x) => ({ ...x, [f.id]: f.name }))}
-          onSend={send}
-        />
-        <ReportPreview
-          html={html} slides={build.slides} titles={build.slideTitles} mode={mode} onMode={setMode}
-          current={current} onSelect={setSelected} generating={generating}
-          viewOnly={!canDownload} watermark={props.watermark}
-        />
-        {current !== null && (
-          <ReportDataPanel
-            deckId={deck.id} index={current} slide={slides[current] ?? ""} data={shownData}
-            files={files} people={props.people} canEdit={canEdit}
-            onSaved={setData} onClose={() => setSelected(null)}
-          />
-        )}
-      </div>
-    </div>
+      <Dialog open={dialog === "versions"} onClose={() => setDialog(null)} title={label("versions")}>
+        <VersionList versions={props.versions} />
+      </Dialog>
+
+      <Dialog open={dialog === "theme"} onClose={() => setDialog(null)} title={label("theme")}>
+        <ul role="listbox" aria-label={t("主题")} className="flex flex-col gap-0.5 p-2">
+          {themeIndex.map((x) => (
+            <li key={x.slug}>
+              <button type="button" role="option" aria-selected={x.slug === theme} disabled={!canEdit}
+                className={`flex h-11 w-full items-center gap-2 rounded-full px-4 text-left text-sm hover:bg-hover disabled:cursor-not-allowed ${x.slug === theme ? "bg-surface" : ""}`}
+                onClick={() => { setDialog(null); if (x.slug !== theme) void changeTheme(x.slug); }}>
+                <span className="shrink-0 font-semibold">{x.name}</span>
+                <span className="min-w-0 truncate text-muted">{x.tagline}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </Dialog>
+
+      <Dialog open={dialog === "info"} onClose={() => setDialog(null)} title={label("info")}>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 px-5 py-4 text-sm">
+          {info.map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="text-muted">{t(k)}</dt>
+              <dd className="min-w-0 break-words">{v || "—"}</dd>
+            </div>
+          ))}
+        </dl>
+      </Dialog>
+    </>
   );
 }

@@ -29,23 +29,32 @@ context.setDefaultTimeout(TIMEOUT);
 await context.addCookies([{ name: "lang", value: "zh", url: base }]);
 const page = await context.newPage();
 const thumbs = (p) => p.locator('nav[aria-label="页面"] button');
-const deckFrame = (p) => p.frameLocator("section[aria-label='预览'] iframe");
+const deckFrame = (p) => p.frameLocator("main iframe");
+const tool = (p, name) => p.getByRole("group", { name: "工具" }).getByRole("button", { name, exact: true });
+const dataPanel = (p) => p.locator("section[aria-label='数据']");
 
-/** A turn is over when the send button is back (it reads 生成中… meanwhile); a failed turn shows 未完成. */
+/** A turn is over when the studio composer is no longer busy; a failed turn shows 未完成. */
 async function finished(p) {
-  await p.getByRole("button", { name: "发送", exact: true }).waitFor();
+  await p.locator('form[aria-busy="false"]').waitFor();
   assert(!(await p.getByText("未完成").count()), "the turn failed (未完成 shown in the chat)");
 }
 
-async function newReport(p) {
-  await p.goto(`${base}/reports/new`);
-  if (await p.getByText("还没有部门").count()) {
+/** Creates a report from the /home composer (sentence plus files); the studio sends the sentence as its first turn. */
+async function newReport(p, message, files = []) {
+  await p.goto(`${base}/home`);
+  await p.getByRole("group", { name: "类型" }).getByRole("button", { name: "汇报", exact: true }).click();
+  if (files.length) await p.locator('form#new input[type="file"]').setInputFiles(files);
+  await p.getByLabel("要做什么").fill(message);
+  await p.getByRole("button", { name: "发送", exact: true }).click();
+  const noDepartment = p.getByText("先在 设置 → 部门 里建部门");
+  await noDepartment.or(p.getByRole("button", { name: "开始", exact: true })).first().waitFor();
+  if (await noDepartment.count()) {
     await p.goto(`${base}/settings/departments`);
     await p.getByLabel("新部门名称").fill("销售部");
     await p.getByRole("button", { name: "添加部门" }).click();
     await p.getByLabel("部门名称").first().waitFor();
-    await p.goto(`${base}/reports/new`);
     ok("created a department");
+    return newReport(p, message, files);
   }
   await p.getByRole("button", { name: "开始", exact: true }).click();
   await p.waitForURL(/\/reports\/[0-9a-f-]{36}$/);
@@ -61,20 +70,13 @@ try {
   await page.waitForURL((u) => !u.pathname.startsWith("/login"));
   ok("logged in");
 
-  // new report
-  const deckId = await newReport(page);
-  ok(`created report ${deckId}`);
-
-  // attach the spreadsheet, ask for the Q3 report
-  await page.locator('input[type="file"]').setInputFiles(fixture);
-  await page.getByText("report-source.xlsx").first().waitFor();
-  await page.waitForFunction(() => !document.body.innerText.includes("上传中"));
-  assert(!(await page.getByText("读取失败").count()), "spreadsheet could not be read");
-  ok("uploaded report-source.xlsx");
-
-  await page.getByPlaceholder("说一句话让 AI 改，或拖入文件…").fill("明天给老板做 Q3 汇报");
+  // new report from /home with the spreadsheet; the studio sends the sentence on arrival
+  const deckId = await newReport(page, "明天给老板做 Q3 汇报", [fixture]);
   const sentAt = Date.now();
-  await page.getByRole("button", { name: "发送", exact: true }).click();
+  ok(`created report ${deckId}`);
+  await page.getByText("report-source.xlsx").first().waitFor();
+  ok("report-source.xlsx is attached");
+
   await thumbs(page).first().waitFor();
   const firstSlideMs = Date.now() - sentAt;
   ok(`first slide appeared`);
@@ -89,7 +91,8 @@ try {
 
   // edit a number on slide 3 in the data panel
   await thumbs(page).nth(2).click();
-  const panel = page.getByRole("complementary", { name: "数据" });
+  await tool(page, "数据").click();
+  const panel = dataPanel(page);
   const input = panel.getByLabel("7月收入");
   await input.waitFor();
   const before = await frame.locator('section.slide[data-index="3"]').textContent();
@@ -97,14 +100,16 @@ try {
   await input.fill("430");
   await input.press("Enter");
   await panel.getByText("手动修改").waitFor();
-  await page.waitForFunction(() => document.querySelector("section[aria-label='预览'] iframe")?.contentDocument?.querySelector('section.slide[data-index="3"]')?.textContent?.includes("430"));
+  await page.waitForFunction(() => document.querySelector("main iframe")?.contentDocument?.querySelector('section.slide[data-index="3"]')?.textContent?.includes("430"));
   ok("manual edit shows in the preview (slide 3 now has 430)");
 
   // AI rewrites slide 3 and the edited value survives
+  await tool(page, "AI").click();
   await page.getByPlaceholder("说一句话让 AI 改，或拖入文件…").fill("标题改得更短");
   await page.getByRole("button", { name: "发送", exact: true }).click();
   await page.locator("section[aria-label='对话']").getByText("标题改得更短", { exact: true }).waitFor(); // sent: the button reads 生成中… from here
   await finished(page);
+  await tool(page, "数据").click();
   assert((await panel.getByLabel("7月收入").inputValue()).includes("430"), "edited value lost after the AI turn");
   assert((await frame.locator('section.slide[data-index="3"]').textContent()).includes("430"), "preview lost the edited value");
   ok("edited value 430 kept after the AI rewrote slide 3");
@@ -114,7 +119,7 @@ try {
   await page.getByText("已提交").first().waitFor();
   ok("submitted");
 
-  await page.getByRole("button", { name: "共享", exact: true }).click();
+  await page.getByRole("button", { name: "分享", exact: true }).click();
   await page.getByRole("button", { name: /^发布/ }).click();
   const link = page.locator("a[href*='/p/']").first();
   await link.waitFor();
@@ -146,7 +151,6 @@ try {
 
   // interruption: close the page mid-stream, nothing may be saved
   const second = await context.newPage();
-  const id2 = await newReport(second);
   // close as soon as the first bytes of the chat stream arrive: the server has started and has about a second to go
   const cdp = await context.newCDPSession(second);
   await cdp.send("Network.enable");
@@ -155,16 +159,18 @@ try {
     cdp.on("Network.requestWillBeSent", (e) => { if (e.request.url.includes("/chat")) chatRequests.add(e.requestId); });
     cdp.on("Network.dataReceived", (e) => { if (chatRequests.has(e.requestId)) resolve(); });
   });
-  await second.getByPlaceholder("说一句话让 AI 改，或拖入文件…").fill("明天给老板做 Q3 汇报");
-  await second.getByRole("button", { name: "发送", exact: true }).click();
+  const id2 = await newReport(second, "明天给老板做 Q3 汇报");
   await streaming;
   await second.close();
   await new Promise((r) => setTimeout(r, 3000));
   const check = await context.newPage();
   await check.goto(`${base}/reports/${id2}`);
   await check.getByText("明天给老板做 Q3 汇报").first().waitFor();
-  // the versions button reads 版本 while there is no version, 第 N 版 once one is saved
-  assert(await check.getByRole("button", { name: "版本", exact: true }).count(), "the interrupted report has a saved version");
+  await check.getByRole("button", { name: "更多" }).click();
+  await check.getByRole("menuitem", { name: "版本", exact: true }).click();
+  await check.getByRole("dialog").waitFor();
+  assert(await check.getByText("每轮对话结束会保存一个版本。").count(), "the interrupted report has a saved version");
+  await check.keyboard.press("Escape");
   assert((await thumbs(check).count()) === 0, "interrupted turn left slides behind");
   assert(await check.getByText("未完成").count(), "interrupted turn is not marked as failed");
   ok("interrupted stream saved nothing (no version, no slides, turn marked 未完成)");

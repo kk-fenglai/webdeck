@@ -1,11 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
+import { Share2 } from "lucide-react";
 import { useT } from "@/components/i18n";
-import { Menu, PublishPanel } from "@/components/report-menus";
+import { PublishPanel } from "@/components/report-menus";
+import { Dialog } from "@/components/studio/dialog";
 import { can } from "@/lib/reports/permissions-core";
 import { grantableLevels, LEVEL_NAMES, publishProblem, type InheritedRow } from "@/lib/reports/sharing";
 import type { DocDefaults, Level, SpaceSettings } from "@/lib/reports/types";
-import { deleteReport, grant, loadShare, revoke, searchCollaborators, setVisibility, type ActionResult, type Principal, type ShareState, type Visibility } from "@/app/(admin)/reports/actions";
+import { grant, loadShare, revoke, searchCollaborators, setVisibility, type ActionResult, type Principal, type ShareState, type Visibility } from "@/app/(admin)/reports/actions";
 
 export type ReportAccess = { level: Level | null; docDefaults: DocDefaults; space: SpaceSettings | null };
 
@@ -18,14 +20,22 @@ type Result = Principal & { name: string; detail: string };
  * access and where it comes from, and the public link. What is enabled follows `can()` only; every action is
  * checked again on the server.
  */
-export function ShareDialog({ deckId, access, publication, empty }: {
+export function ShareDialog({ deckId, access, publication, empty, open, onOpenChange }: {
   deckId: string; access: ReportAccess; publication: { url: string; version: number } | null; empty: boolean;
+  open: boolean; onOpenChange: (open: boolean) => void;
 }) {
   const t = useT();
   return (
-    <Menu label={t("共享")} align="right" panelClass="w-[440px] max-h-[80vh] overflow-y-auto">
-      {() => <ShareBody deckId={deckId} access={access} publication={publication} empty={empty} />}
-    </Menu>
+    <>
+      <button type="button" onClick={() => onOpenChange(true)} aria-label={t("分享")}
+        className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line-strong bg-background px-3 text-sm font-semibold hover:bg-surface">
+        <Share2 size={16} />
+        <span className="hidden sm:inline">{t("分享")}</span>
+      </button>
+      <Dialog open={open} onClose={() => onOpenChange(false)} title={t("分享")}>
+        <ShareBody deckId={deckId} access={access} publication={publication} empty={empty} />
+      </Dialog>
+    </>
   );
 }
 
@@ -65,17 +75,7 @@ function ShareBody({ deckId, access, publication, empty }: { deckId: string; acc
       if (r.ok) setState(r.value); else setError(r.error);
     } catch { setFailed(true); } finally { setBusy(false); }
   };
-  const remove = async () => {
-    if (!window.confirm(t("删除后无法恢复，对外链接也会失效。确定删除这份汇报？"))) return;
-    setBusy(true);
-    setError(null);
-    try {
-      const r = await deleteReport(deckId);
-      if (!r.ok) setError(r.error);
-    } catch { setFailed(true); } finally { setBusy(false); }
-  };
-
-  const off = (disabled: boolean) => (disabled ? "border-dashed" : "");
+  const field = "h-9 rounded-full border border-line-strong bg-background px-3 text-sm outline-none disabled:opacity-45";
   const label = (r: InheritedRow) => ({
     owner: t("创建人 {name}", { name: r.name }),
     admins: t("公司管理员"),
@@ -85,24 +85,23 @@ function ShareBody({ deckId, access, publication, empty }: { deckId: string; acc
   })[r.who];
 
   return (
-    <div className="space-y-5 p-4 text-[13px]">
+    <div className="space-y-6 px-5 py-4 text-sm">
       <section className="space-y-2">
         <div className="font-semibold">{t("添加协作者")}</div>
         <div className="flex gap-2">
           <input value={query} onChange={(e) => setQuery(e.target.value)} disabled={!canAdd} aria-label={t("搜索人、部门或角色")}
-            placeholder={t("搜索人、部门或角色")} className={`h-8 min-w-0 flex-1 border border-black bg-white px-2 ${off(!canAdd)}`} />
-          <select value={newLevel} onChange={(e) => setNewLevel(e.target.value as Level)} disabled={!canAdd} aria-label={t("等级")}
-            className={`h-8 border border-black bg-white px-1 ${off(!canAdd)}`}>
+            placeholder={t("搜索人、部门或角色")} className={`${field} min-w-0 flex-1 placeholder:text-placeholder`} />
+          <select value={newLevel} onChange={(e) => setNewLevel(e.target.value as Level)} disabled={!canAdd} aria-label={t("等级")} className={field}>
             {levels.map((l) => <option key={l} value={l}>{t(LEVEL_NAMES[l])}</option>)}
           </select>
         </div>
-        {!canAdd && <p>{t("你没有添加协作者的权限。")}</p>}
+        {!canAdd && <p className="text-muted">{t("你没有添加协作者的权限。")}</p>}
         {shown.length > 0 && (
-          <ul className="border border-black">
+          <ul className="rounded-2xl border border-line">
             {shown.map((r) => (
-              <li key={`${r.kind}:${r.id}`} className="flex items-center justify-between gap-2 border-b border-black px-2 py-1.5 last:border-b-0">
-                <span className="min-w-0 truncate">{r.kind === "role" ? t(r.name) : r.name} <span className="text-[12px]">{r.kind === "user" ? r.detail : t(r.detail)}</span></span>
-                <button type="button" disabled={busy} className={`h-7 shrink-0 border border-black px-2 ${off(busy)}`}
+              <li key={`${r.kind}:${r.id}`} className="flex items-center justify-between gap-2 border-b border-line py-1.5 pl-4 pr-1.5 last:border-b-0">
+                <span className="min-w-0 truncate">{r.kind === "role" ? t(r.name) : r.name} <span className="text-xs text-muted">{r.kind === "user" ? r.detail : t(r.detail)}</span></span>
+                <button type="button" disabled={busy} className="btn-ghost h-8 shrink-0 px-3"
                   onClick={() => run(() => grant(deckId, { kind: r.kind, id: r.id }, newLevel)).then(() => setQuery(""))}>{t("添加")}</button>
               </li>
             ))}
@@ -112,45 +111,39 @@ function ShareBody({ deckId, access, publication, empty }: { deckId: string; acc
 
       <section className="space-y-2">
         <div className="font-semibold">{t("可见范围")}</div>
-        <div className="grid grid-cols-3" role="radiogroup" aria-label={t("可见范围")}>
-          {VISIBILITY.map(([v, name]) => {
-            const active = state?.visibility === v;
-            return (
-              <button key={v} type="button" role="radio" aria-checked={active} disabled={!canManage || busy || !state}
-                onClick={() => run(() => setVisibility(deckId, v))}
-                className={`h-8 border border-black [&+&]:border-l-0 ${active ? "bg-black text-white" : off(!canManage)}`}>{t(name)}</button>
-            );
-          })}
+        <div className="lang w-max max-w-full" role="radiogroup" aria-label={t("可见范围")}>
+          {VISIBILITY.map(([v, name]) => (
+            <button key={v} type="button" role="radio" aria-checked={state?.visibility === v} disabled={!canManage || busy || !state}
+              onClick={() => run(() => setVisibility(deckId, v))} className="disabled:cursor-not-allowed">{t(name)}</button>
+          ))}
         </div>
       </section>
 
       <section className="space-y-2">
         <div className="font-semibold">{t("有权限的人")}</div>
         {!state ? (
-          <p>{t(failed ? "加载失败" : "加载中…")}</p>
+          <p className="text-muted">{t(failed ? "加载失败" : "加载中…")}</p>
         ) : (
-          <ul className="space-y-1">
+          <ul>
             {state.grants.map((g) => (
-              <li key={g.id} className="flex items-center justify-between gap-2 border border-black px-2 py-1.5">
-                <span className="min-w-0 truncate">{g.kind === "role" ? t(g.name) : g.name}{g.kind === "department" && <span className="text-[12px]"> {t("部门")}</span>}</span>
+              <li key={g.id} className="flex items-center justify-between gap-2 border-b border-line py-2">
+                <span className="min-w-0 truncate">{g.kind === "role" ? t(g.name) : g.name}{g.kind === "department" && <span className="text-xs text-muted"> {t("部门")}</span>}</span>
                 <span className="flex shrink-0 items-center gap-1">
-                  <select value={g.level} disabled={!canManage || busy} aria-label={t("等级")}
+                  <select value={g.level} disabled={!canManage || busy} aria-label={t("等级")} className={field}
                     onChange={(e) => {
                       const level = e.target.value as Level;
                       // grants are keyed by principal, so this replaces the level
                       run(() => grant(deckId, { kind: g.kind, id: g.principalId }, level));
-                    }}
-                    className={`h-7 border border-black bg-white px-1 ${off(!canManage)}`}>
+                    }}>
                     {(Object.keys(LEVEL_NAMES) as Level[]).map((l) => <option key={l} value={l}>{t(LEVEL_NAMES[l])}</option>)}
                   </select>
-                  <button type="button" disabled={!canManage || busy} onClick={() => run(() => revoke(deckId, g.id))}
-                    className={`h-7 border border-black px-2 ${off(!canManage || busy)}`}>{t("移除")}</button>
+                  <button type="button" disabled={!canManage || busy} onClick={() => run(() => revoke(deckId, g.id))} className="btn-ghost h-9 px-3">{t("移除")}</button>
                 </span>
               </li>
             ))}
             {state.inherited.map((r, i) => (
-              <li key={`i${i}`} className="flex items-center justify-between gap-2 border border-dashed border-black px-2 py-1.5">
-                <span className="min-w-0 truncate">{label(r)}{r.from && <span className="text-[12px]"> · {t("继承自 {name}", { name: r.from })}</span>}</span>
+              <li key={`i${i}`} className="flex items-center justify-between gap-2 border-b border-line py-2 text-muted last:border-b-0">
+                <span className="min-w-0 truncate">{label(r)}{r.from && <span className="text-xs"> · {t("继承自 {name}", { name: r.from })}</span>}</span>
                 <span className="shrink-0">{t(LEVEL_NAMES[r.level])}</span>
               </li>
             ))}
@@ -161,14 +154,8 @@ function ShareBody({ deckId, access, publication, empty }: { deckId: string; acc
       </section>
 
       {(canShare || canRepublish) && (
-        <section className="border-t border-black pt-4">
+        <section className="border-t border-line pt-4">
           <PublishPanel deckId={deckId} publication={publication} empty={empty} canCreate={canShare} canRevoke={canManage} />
-        </section>
-      )}
-
-      {canManage && (
-        <section className="border-t border-black pt-4">
-          <button type="button" disabled={busy} onClick={remove} className={`h-8 w-full border border-black ${off(busy)}`}>{t("删除汇报")}</button>
         </section>
       )}
     </div>

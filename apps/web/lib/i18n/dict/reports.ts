@@ -57,7 +57,7 @@ export const REPORTS: Record<string, string> = {
   "已完成。": "Done.",
   "已写好 {n} 页…": "{n} slides written…",
   "正在读材料…": "Reading your files…",
-  "正在改第 {n} 页": "Editing slide {n}",
+  "正在改 第 {n} 页": "Editing slide {n}",
   取消选中: "Deselect",
   上传中: "uploading",
   上传失败: "Upload failed",
@@ -73,7 +73,7 @@ export const REPORTS: Record<string, string> = {
   "放映@view": "Slides",
   手机: "Phone",
   页面: "Slides",
-  "还没有内容。在左边说一句话，或拖入文件。": "Nothing here yet. Say something on the left, or drop files.",
+  "还没有内容。在右边说一句话，或拖入文件。": "Nothing here yet. Say something on the right, or drop files.",
   // data panel
   数据: "Data",
   "第 {n} 页的数据": "Data on slide {n}",
@@ -157,4 +157,10 @@ export const REPORTS: Record<string, string> = {
   允许对外分享: "Allow public links",
   允许下载和打印: "Allow download and print",
   显示水印: "Show watermark",
+  工程: "Projects",
+  分享: "Share",
+  素材: "Sources",
+  标题: "Title",
+  选一页查看它用到的数字: "Pick a slide to see the numbers it uses",
+  "删除失败，请重试": "Could not delete, please try again",
 };
