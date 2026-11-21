@@ -97,19 +97,4 @@ html[lang="zh-CN"] .font-serif { line-height: 1.15; }
   .note-warn { @apply rounded-2xl bg-surface px-4 py-2 text-sm font-semibold text-text; }
   .bar { @apply h-[3px] overflow-hidden rounded-full bg-surface; }
   .bar > i { @apply block h-full rounded-full bg-[#0d0d0d]; }
-
-  /* theme-lint:off */
-  /* Removed in Task 9 once app pages stop using them; restyled to the new theme meanwhile. */
-  .eyebrow { @apply text-xs font-medium text-muted; }
-  .h-serif { @apply font-sans font-normal text-text; }
-  .card-dark { @apply rounded-2xl border border-line bg-white p-6; }
-  .btn-accent { @apply bg-text text-white hover:bg-text/85; }
-  /* theme-lint:on */
 }
-
-/* theme-lint:off */
-/* Report studio and report pages: black and white only (focus ring and selection included). */
-.bw :focus-visible { outline: 2px solid #000; outline-offset: 2px; }
-.bw ::selection { background: #000; color: #fff; }
-.bw ::placeholder { color: #000; opacity: 1; font-style: italic; }
-/* theme-lint:on */

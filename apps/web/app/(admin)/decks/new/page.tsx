@@ -28,7 +28,7 @@ export default async function NewDeck({ searchParams }: { searchParams: Promise<
       {sp.error && <p className="mb-4 note-warn">{translateMsg(lang, sp.error)}</p>}
       <div className="grid gap-6 lg:grid-cols-2">
       <form action={generateDeck} className="card space-y-5">
-        <div><div className="label">{t("AI 生成")}</div><p className="mt-1 text-[13px] text-body">{t("agent 只引用知识库里「已审核」的卡片；找不到的事实会标成「待补充」，不会编数字。")}</p></div>
+        <div><div className="label">{t("AI 生成")}</div><p className="mt-1 text-[14px] text-muted">{t("agent 只引用知识库里「已审核」的卡片；找不到的事实会标成「待补充」，不会编数字。")}</p></div>
         {!ai && <p className="note-warn !text-[12px]">{t("未配置 ANTHROPIC_API_KEY，暂时无法生成。")}</p>}
         <Field label={t("一句话需求")}><textarea name="brief" rows={3} required className="input" placeholder={t("给德国客户 Müller 做一份 K 系列橱柜方案，FOB 宁波，MOQ 50 套，强调 E0 环保板材和 Blum 五金")} /></Field>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -43,16 +43,16 @@ export default async function NewDeck({ searchParams }: { searchParams: Promise<
         <Field label={t("方案标题（可留空让 agent 起）")}><input name="title" className="input" /></Field>
         <div>
           <div className="label mb-2">{t("指定产品（可选，不选则按需求自动挑）")}</div>
-          {cards.length === 0 ? <p className="text-[13px] text-ash">{t("知识库里还没有已审核的产品卡片。")}<Link href="/knowledge" className="link">{t("去导入资料 →")}</Link></p> : (
+          {cards.length === 0 ? <p className="text-[14px] text-muted">{t("知识库里还没有已审核的产品卡片。")}<Link href="/knowledge" className="link">{t("去导入资料 →")}</Link></p> : (
             <div className="grid max-h-[220px] gap-1 overflow-auto rounded-[4px] border border-line p-3 sm:grid-cols-2">
-              {cards.map((c) => <label key={c.id} className="flex items-center gap-2 text-[13px]"><input type="checkbox" name="cardIds" value={c.id} /> <span className="font-mono text-[12px]">{c.model}</span> {c.name}{c.category && <span className="text-ash">· {c.category}</span>}</label>)}
+              {cards.map((c) => <label key={c.id} className="flex items-center gap-2 text-[14px]"><input type="checkbox" name="cardIds" value={c.id} /> <span className="text-[12px]">{c.model}</span> {c.name}{c.category && <span className="text-muted">· {c.category}</span>}</label>)}
             </div>
           )}
         </div>
         <button className="btn-primary" type="submit" disabled={!ai}>{t("生成方案（约 30–90 秒）")}</button>
       </form>
       <form action={createDeck} className="card space-y-6">
-        <div><div className="label">{t("从模板开始")}</div><p className="mt-1 text-[13px] text-body">{t("八段式外贸方案骨架，手写或粘贴内容。")}</p></div>
+        <div><div className="label">{t("从模板开始")}</div><p className="mt-1 text-[14px] text-muted">{t("八段式外贸方案骨架，手写或粘贴内容。")}</p></div>
         <Field label={t("方案标题（客户看到的）")}><input name="title" required className="input" placeholder={t("例如：K-Series Kitchen Cabinet Proposal")} /></Field>
         <div className="grid gap-6 sm:grid-cols-2">
           <Field label={t("客户公司")}><input name="customerName" className="input" placeholder="Müller Küchen GmbH" /></Field>

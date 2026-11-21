@@ -24,12 +24,12 @@ export default async function NewReport({ searchParams }: { searchParams: Promis
   const options = depts.map((d) => ({ id: d.id, name: d.name, period: periodFor(d.cadence, now) }));
 
   return (
-    <div className="bw border border-black bg-white p-6 text-black lg:p-10">
+    <div>
       <Link href="/reports" className="text-[14px] underline-offset-4 hover:underline">{t("← 汇报")}</Link>
-      <h1 className="mt-4 border-b border-black pb-6 text-[32px] font-semibold leading-none">{t("新建汇报")}</h1>
-      {sp.error && <p className="mt-6 border border-black p-3 text-[14px]">{translateMsg(lang, sp.error)}</p>}
+      <h1 className="mb-8 mt-4 text-[24px] font-normal">{t("新建汇报")}</h1>
+      {sp.error && <p className="mb-6 note-warn text-[14px]">{translateMsg(lang, sp.error)}</p>}
       {options.length === 0 ? (
-        <p className="mt-8 text-[15px]">{t("还没有部门。请公司管理员先在设置里添加部门。")}</p>
+        <p className="mt-8 text-[14px]">{t("还没有部门。请公司管理员先在设置里添加部门。")}</p>
       ) : (
         <NewReportForm action={createReport} departments={options} defaultDepartment={options.some((o) => o.id === last) ? last! : options[0].id} />
       )}

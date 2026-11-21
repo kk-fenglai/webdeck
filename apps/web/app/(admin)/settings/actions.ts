@@ -8,6 +8,7 @@ import { requireAdmin, requireMembership } from "@/lib/tenant";
 import { token } from "@/lib/ids";
 import { sendEmail } from "@/lib/email";
 import { appUrl } from "@/lib/urls";
+import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import { parseTheme } from "@webdeck/deck";
 import { hashUserPassword, verifyUserPassword, PASSWORD_MIN } from "@/lib/password";
 import type { DocDefaults } from "@/lib/reports/types";
@@ -17,7 +18,7 @@ export async function updateBrand(formData: FormData) {
   const s = (k: string) => String(formData.get(k) ?? "").trim();
   await db.update(orgs).set({
     name: s("name") || m.org.name,
-    brand: { ...m.org.brand, companyName: s("companyName"), primary: s("primary") || "#1f3a2e", secondary: s("secondary") || "#c9a961", website: s("website"), whatsapp: s("whatsapp") },
+    brand: { ...m.org.brand, companyName: s("companyName"), primary: s("primary") || DEFAULT_BRAND.primary, secondary: s("secondary") || DEFAULT_BRAND.secondary, website: s("website"), whatsapp: s("whatsapp") },
     settings: { ...m.org.settings, repeatNotifyMinutes: Math.max(0, parseInt(s("repeatNotifyMinutes") || "60", 10) || 60), defaultLang: s("defaultLang") || "en", defaultTheme: parseTheme(s("defaultTheme"), m.org.settings.defaultTheme, "vault") },
   }).where(eq(orgs.id, m.org.id));
   revalidatePath("/settings");
@@ -44,7 +45,7 @@ export async function invite(formData: FormData) {
   const link = appUrl(`/onboarding?invite=${inv.token}`);
   await sendEmail({
     to: email, subject: `${m.user.name || m.user.email} 邀请你加入 ${m.org.name} 的 WebDeck`,
-    html: `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px"><h2 style="font-weight:500">加入 ${m.org.name}</h2><p>${m.user.name || m.user.email} 邀请你用 WebDeck 给海外客户发方案。</p><p><a href="${link}" style="display:inline-block;background:#111;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none">接受邀请</a></p><p style="font-size:13px;color:#777">用这个邮箱登录后即可加入。</p></div>`,
+    html: `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px"><h2 style="font-weight:500">加入 ${m.org.name}</h2><p>${m.user.name || m.user.email} 邀请你用 WebDeck 给海外客户发方案。</p><p><a href="${link}" style="display:inline-block;background:#0d0d0d;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none">接受邀请</a></p><p style="font-size:13px;color:#5d5d5d">用这个邮箱登录后即可加入。</p></div>`,
     text: `加入 ${m.org.name}：${link}`,
   });
   revalidatePath("/settings");

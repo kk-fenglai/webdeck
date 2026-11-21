@@ -15,8 +15,9 @@ export const dynamic = "force-dynamic";
 
 type Cadence = "weekly" | "monthly" | "quarterly";
 const CADENCE_NAMES: Record<Cadence, string> = { weekly: "每周", monthly: "每月", quarterly: "每季度" };
-const BTN = "h-8 border border-black px-3 text-[13px]";
-const INPUT = "h-8 border border-black bg-white px-2 text-[13px]";
+const BTN = "btn-ghost !h-8 !px-3";
+const BTN_PRIMARY = "btn-primary !h-8 !px-3";
+const INPUT = "h-8 rounded-full border border-line bg-white px-3 text-[14px] outline-none focus:border-line-strong";
 const on = (fd: FormData, k: string) => fd.get(k) === "on";
 
 /** Departments, their members and leads, space security settings, and the company defaults for reports (org admins). */
@@ -49,16 +50,16 @@ export default async function Departments() {
     </select>
   );
   const check = (name: string, checked: boolean, label: string) => (
-    <label className="flex items-center gap-2"><input type="checkbox" name={name} defaultChecked={checked} className="accent-black" /> {label}</label>
+    <label className="flex items-center gap-2"><input type="checkbox" name={name} defaultChecked={checked} className="accent-text" /> {label}</label>
   );
 
   return (
-    <div className="bw border border-black bg-white p-6 text-[14px] text-black lg:p-10">
+    <div className="text-[14px] text-text">
       <Link href="/settings" className="underline-offset-4 hover:underline">{t("← 设置")}</Link>
-      <h1 className="mt-4 border-b border-black pb-6 text-[32px] font-semibold leading-none">{t("部门与汇报权限")}</h1>
+      <h1 className="mb-8 mt-4 text-[24px] font-normal">{t("部门与汇报权限")}</h1>
 
-      <section className="mt-8 space-y-4">
-        <h2 className="text-[18px] font-semibold">{t("公司默认设置")}</h2>
+      <section className="space-y-4">
+        <h2 className="text-[16px] font-semibold">{t("公司默认设置")}</h2>
         <form className="space-y-3" action={async (fd: FormData) => {
           "use server";
           await saveDocDefaults({
@@ -84,19 +85,19 @@ export default async function Departments() {
             </select>
           </label>
           {check("watermark", docDefaults.watermark, t("查看时显示水印（查看人姓名和日期）"))}
-          <button type="submit" className={`${BTN} bg-black text-white`}>{t("保存")}</button>
+          <button type="submit" className={BTN_PRIMARY}>{t("保存")}</button>
         </form>
       </section>
 
-      <section className="mt-10 space-y-4 border-t border-black pt-8">
-        <h2 className="text-[18px] font-semibold">{t("部门")}</h2>
+      <section className="mt-10 space-y-4 border-t border-line pt-8">
+        <h2 className="text-[16px] font-semibold">{t("部门")}</h2>
         <form className="flex flex-wrap items-center gap-2" action={async (fd: FormData) => {
           "use server";
           await saveDepartment({ name: String(fd.get("name") ?? ""), cadence: String(fd.get("cadence")) as Cadence });
         }}>
           <input name="name" required maxLength={60} placeholder={t("新部门名称")} aria-label={t("新部门名称")} className={`${INPUT} w-56`} />
           {cadenceSelect("weekly")}
-          <button type="submit" className={`${BTN} bg-black text-white`}>{t("添加部门")}</button>
+          <button type="submit" className={BTN_PRIMARY}>{t("添加部门")}</button>
         </form>
 
         {depts.length === 0 && <p>{t("还没有部门。")}</p>}
@@ -105,7 +106,7 @@ export default async function Departments() {
           const space = { ...DEFAULT_SPACE_SETTINGS, ...spaces.find((s) => s.departmentId === d.id) };
           const outside = people.filter((p) => !deptMembers.some((r) => r.userId === p.id));
           return (
-            <article key={d.id} className={`space-y-4 border border-black p-4 ${d.archivedAt ? "border-dashed" : ""}`}>
+            <article key={d.id} className={`space-y-4 rounded-2xl border border-line p-4 ${d.archivedAt ? "border-dashed" : ""}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <form className="flex flex-wrap items-center gap-2" action={async (fd: FormData) => {
                   "use server";
@@ -126,8 +127,8 @@ export default async function Departments() {
                   <h3 className="font-semibold">{t("成员")}</h3>
                   <ul>
                     {deptMembers.map((r) => (
-                      <li key={r.userId} className="flex items-center justify-between gap-2 border-b border-black py-1.5">
-                        <span className="min-w-0 truncate">{nameOf[r.userId] ?? r.userId}{r.role === "lead" && <span className="ml-2 bg-black px-1.5 text-white">{t("负责人")}</span>}</span>
+                      <li key={r.userId} className="flex items-center justify-between gap-2 border-b border-line py-1.5">
+                        <span className="min-w-0 truncate">{nameOf[r.userId] ?? r.userId}{r.role === "lead" && <span className="ml-2 rounded-full bg-surface px-2 text-[12px] font-semibold">{t("负责人")}</span>}</span>
                         <span className="flex gap-1">
                           <form action={async () => { "use server"; await setDepartmentMember(d.id, r.userId, r.role === "lead" ? "member" : "lead"); }}>
                             <button type="submit" className={BTN}>{t(r.role === "lead" ? "设为成员" : "设为负责人")}</button>
