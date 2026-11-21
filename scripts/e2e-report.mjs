@@ -70,14 +70,20 @@ try {
   await page.waitForURL((u) => !u.pathname.startsWith("/login"));
   ok("logged in");
 
-  // new report from /home with the spreadsheet; the studio sends the sentence on arrival
+  // new report from /home with the spreadsheet; the studio sends the sentence on arrival.
+  // firstSlideMs starts when that first turn is sent (the chat request), as it did when the turn was sent from
+  // the studio: the upload and the studio's page load are not part of it.
+  let sentAt = 0;
+  const onChat = (r) => { if (!sentAt && /\/api\/reports\/[^/]+\/chat/.test(r.url())) sentAt = Date.now(); };
+  page.on("request", onChat);
   const deckId = await newReport(page, "明天给老板做 Q3 汇报", [fixture]);
-  const sentAt = Date.now();
   ok(`created report ${deckId}`);
   await page.getByText("report-source.xlsx").first().waitFor();
   ok("report-source.xlsx is attached");
 
   await thumbs(page).first().waitFor();
+  page.off("request", onChat);
+  assert(sentAt, "the studio never sent the first turn");
   const firstSlideMs = Date.now() - sentAt;
   ok(`first slide appeared`);
   await finished(page);
