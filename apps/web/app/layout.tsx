@@ -22,7 +22,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const lang = await getLang();
   return (
     <html lang={lang === "en" ? "en" : "zh-CN"} className={`${inter.variable} ${sans.variable} ${serif.variable} ${mono.variable} ${display.variable} h-full`}>
-      <body className="flex min-h-full flex-col bg-background font-sans text-text" suppressHydrationWarning>
+      <body className="flex min-h-full flex-col bg-background font-sans text-text accent-text" suppressHydrationWarning>
         <I18nProvider lang={lang}>{children}</I18nProvider>
       </body>
     </html>

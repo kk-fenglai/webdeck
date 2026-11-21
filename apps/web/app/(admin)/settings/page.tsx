@@ -125,7 +125,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         {/* 团队 */}
         <section className="card space-y-5">
           <div><div className="label">{t("团队")}</div><p className="mt-1 text-[14px] text-muted">{t("管理员看全公司的看板和方案；业务员只能改自己的方案。")}</p></div>
-          <ul className="divide-y divide-line/70">
+          <ul className="divide-y divide-line">
             {people.map(({ member, user }) => (
               <li key={member.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[14px]">
                 <div><span className="font-medium">{user.name || user.email}</span> <span className="text-muted">{user.email}</span></div>

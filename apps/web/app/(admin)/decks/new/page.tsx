@@ -30,7 +30,7 @@ export default async function NewDeck({ searchParams }: { searchParams: Promise<
       <form action={generateDeck} className="card space-y-5">
         <div><div className="label">{t("AI 生成")}</div><p className="mt-1 text-[14px] text-muted">{t("agent 只引用知识库里「已审核」的卡片；找不到的事实会标成「待补充」，不会编数字。")}</p></div>
         {!ai && <p className="note-warn !text-[12px]">{t("未配置 ANTHROPIC_API_KEY，暂时无法生成。")}</p>}
-        <Field label={t("一句话需求")}><textarea name="brief" rows={3} required className="input" placeholder={t("给德国客户 Müller 做一份 K 系列橱柜方案，FOB 宁波，MOQ 50 套，强调 E0 环保板材和 Blum 五金")} /></Field>
+        <Field label={t("一句话需求")}><textarea name="brief" rows={3} required className="input-area" placeholder={t("给德国客户 Müller 做一份 K 系列橱柜方案，FOB 宁波，MOQ 50 套，强调 E0 环保板材和 Blum 五金")} /></Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t("客户公司")}><input name="customerName" className="input" placeholder="Müller Küchen GmbH" /></Field>
           <Field label={t("客户国家 / 地区")}><input name="customerCountry" className="input" placeholder="Germany" /></Field>

@@ -45,7 +45,7 @@ export default async function Dashboard() {
           {d.feed.length === 0 ? (
             <Empty title={t("还没有客户打开过方案")}>{t("发布一份方案，把短链发到 WhatsApp 或邮件里。客户一打开，这里和你的邮箱会同时收到提醒。")}</Empty>
           ) : (
-            <ul className="divide-y divide-line/70">
+            <ul className="divide-y divide-line">
               {d.feed.map((f) => (
                 <li key={f.visit.id} className="flex items-start justify-between gap-4 py-3">
                   <div className="min-w-0">

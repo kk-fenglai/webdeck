@@ -1,6 +1,5 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { getI18n } from "@/lib/i18n/server";
 
 export function PageHeader({ title, eyebrow, actions, children }: { title: ReactNode; eyebrow?: ReactNode; actions?: ReactNode; children?: ReactNode }) {
   return (
@@ -33,13 +32,6 @@ export function Stat({ value, label, sub }: { value: ReactNode; label: ReactNode
       {sub && <div className="mt-1 text-[12px] text-muted">{sub}</div>}
     </div>
   );
-}
-
-export async function StatusPill({ status }: { status: "draft" | "published" | "revoked" }) {
-  const { t } = await getI18n();
-  const map = { draft: ["草稿", ""], published: ["已发布", "bg-surface text-text"], revoked: ["已撤回", "text-text"] } as const;
-  const [label, c] = map[status];
-  return <span className={`pill ${c}`}>{t(label)}</span>;
 }
 
 export function Empty({ title, children, action }: { title: ReactNode; children?: ReactNode; action?: ReactNode }) {

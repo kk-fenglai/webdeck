@@ -19,3 +19,17 @@ export function ConfirmButton({ children, confirm, className = "btn-danger", ...
     </button>
   );
 }
+
+/** File input with a translated button and file list; the browser's own "Choose files" text follows the OS language. */
+export function FilePicker({ name, accept, multiple = true }: { name: string; accept?: string; multiple?: boolean }) {
+  const t = useT();
+  const [names, setNames] = useState<string[]>([]);
+  return (
+    <label className="flex min-w-0 cursor-pointer items-center gap-3">
+      <input type="file" name={name} accept={accept} multiple={multiple} className="sr-only"
+        onChange={(e) => setNames(Array.from(e.target.files ?? []).map((f) => f.name))} />
+      <span className="btn-ghost h-9 shrink-0 px-4">{t("选择文件")}</span>
+      <span className="min-w-0 truncate text-[14px] text-muted">{names.length ? names.join("、") : t("未选择文件")}</span>
+    </label>
+  );
+}
