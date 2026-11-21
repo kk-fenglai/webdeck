@@ -56,7 +56,6 @@ export const DECK: Record<string, string> = {
   设备: "Device",
   地区: "Region",
   次数: "Visits",
-  最近: "Last",
   "同一链接被多台设备打开，可能被转发了。需要时可在「发布与分享」里撤回链接。": "The link was opened on several devices, so it may have been forwarded. You can revoke it under Publish & share.",
   提醒记录: "Alerts sent",
   暂无: "None yet",
