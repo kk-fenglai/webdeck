@@ -75,7 +75,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
           <aside className="space-y-4">
             <form action={uploadFiles} className="card space-y-4">
               <div className="label">{t("上传资料")}</div>
-              <input type="file" name="files" multiple accept=".pdf,.xlsx,.xls,.csv,.pptx,.docx,.txt,.md,.png,.jpg,.jpeg,.webp" className="block w-full text-[14px] file:mr-3 file:rounded-full file:border-0 file:bg-text file:px-4 file:py-2 file:file:text-[12px] file:uppercase file:text-white" />
+              <input type="file" name="files" multiple accept=".pdf,.xlsx,.xls,.csv,.pptx,.docx,.txt,.md,.png,.jpg,.jpeg,.webp" className="block w-full text-[14px] file:mr-3 file:rounded-full file:border-0 file:bg-text file:px-4 file:py-2 file:text-[12px] file:uppercase file:text-white" />
               <p className="text-[12px] text-muted">{t("PDF、Excel / CSV、PPT、Word、图片，单个 ≤ 50MB。Excel 和 CSV 按表头直接解析；PDF 和 PPT 由 Claude 抽取，每个参数都带页码来源。")}</p>
               <button className="btn-primary" type="submit">{t("上传并抽取")}</button>
             </form>
