@@ -14,7 +14,7 @@ import { getI18n } from "@/lib/i18n/server";
 export async function generateMetadata() { return { title: (await getI18n()).t("登录") }; }
 
 type Mode = "password" | "register" | "link";
-type SP = { sent?: string; error?: string; next?: string; mode?: string; email?: string };
+type SP = { sent?: string; error?: string; next?: string; mode?: string; email?: string; name?: string };
 
 /** Only allow same-site relative paths after login. */
 function safeNext(v: unknown) {
@@ -120,7 +120,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
                 <input name="email" type="email" required autoFocus defaultValue={sp.email} autoComplete="email" placeholder="you@company.com" className={input} />
               </Field>
               <Field label={t("姓名（可选）")}>
-                <input name="name" autoComplete="name" className={input} />
+                <input name="name" autoComplete="name" defaultValue={sp.name} className={input} />
               </Field>
               <div className="grid gap-6 sm:grid-cols-2">
                 <Field label={t("密码（至少 {n} 位）", { n: PASSWORD_MIN })}>
