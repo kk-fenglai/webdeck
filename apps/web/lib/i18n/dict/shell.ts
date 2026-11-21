@@ -56,5 +56,14 @@ export const SHELL: Record<string, string> = {
   "创建失败，请重试": "Couldn't create it. Please try again.",
   填写表单新建: "Use the full form",
   要做什么: "What to make",
+  // studio (components/studio, lib/studio-kinds.ts)
+  AI: "AI",
+  文字: "Text",
+  汇报信息: "Report info",
+  方案信息: "Proposal info",
+  更多: "More",
+  工具: "Tools",
+  取消选择: "Clear selection",
+  "文章@view": "Article",
+  "已回退到第 {n} 版": "Restored version {n}",
 };
-
