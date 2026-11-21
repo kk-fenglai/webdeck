@@ -16,18 +16,24 @@ function plotted(chart: DeckChart, values: Record<string, DeckValue>): Map<strin
   const out = new Map<string, number>();
   for (const s of chart.series) for (const k of s.valueKeys) {
     const v = values[k];
-    if (!isMissing(v) && typeof v.value === "number") out.set(k, v.value);
+    if (v && !isMissing(v) && typeof v.value === "number") out.set(k, v.value);
   }
   return out;
 }
 
-/** Vertical scale with the axis at zero: max ≥ 0 ≥ min, so negative values go below the baseline. */
+/**
+ * Vertical scale with the axis at zero: max ≥ 0 ≥ min, so negative values go below the baseline.
+ * With negative values the plot gives up NEG_RESERVE at the bottom so their value labels clear the category labels.
+ */
+const NEG_RESERVE = 18;
 function scale(nums: number[]) {
   const max = Math.max(0, ...nums);
   const min = Math.min(0, ...nums);
-  const span = max - min || 1;
-  const y = (n: number) => PAD.t + ((max - n) / span) * PLOT_H;
-  return { max: max === min ? 1 : max, min, y };
+  const top = max === 0 && min === 0 ? 1 : max; // nothing to plot above zero: keep the baseline at the bottom
+  const bottom = PAD.t + PLOT_H - (min < 0 ? NEG_RESERVE : 0);
+  const span = top - min;
+  const y = (n: number) => PAD.t + ((top - n) / span) * (bottom - PAD.t);
+  return { max: top, min, y, bottom };
 }
 
 function sourceFiles(chart: DeckChart, values: Record<string, DeckValue>): string[] {
@@ -62,7 +68,7 @@ function axes(chart: DeckChart, sc: ReturnType<typeof scale>): string {
   const base = `<line x1="${PAD.l}" y1="${zero}" x2="${W - PAD.r}" y2="${zero}" stroke="currentColor" stroke-opacity="0.4"/>`;
   const tick = (n: number, y: number) => `<text x="${PAD.l - 6}" y="${y.toFixed(1)}" font-size="11" text-anchor="end" fill="currentColor">${esc(n.toLocaleString("en-US"))}</text>`;
   const top = tick(sc.max, PAD.t + 4);
-  const bottom = sc.min < 0 ? tick(sc.min, PAD.t + PLOT_H) : "";
+  const bottom = sc.min < 0 ? tick(sc.min, sc.bottom) : "";
   return base + top + bottom + labels;
 }
 
@@ -113,7 +119,7 @@ function lineSvg(chart: DeckChart, values: Record<string, DeckValue>): string {
 function tableHtml(chart: DeckChart, values: Record<string, DeckValue>): string {
   const head = `<tr><th></th>${chart.series.map((s) => `<th>${esc(s.name)}</th>`).join("")}</tr>`;
   const rows = chart.categories
-    .map((c, ci) => `<tr><th>${esc(c)}</th>${chart.series.map((s) => { const v = values[s.valueKeys[ci]]; return `<td>${!isMissing(v) ? esc(formatValue(v)) : ""}</td>`; }).join("")}</tr>`)
+    .map((c, ci) => `<tr><th>${esc(c)}</th>${chart.series.map((s) => { const v = values[s.valueKeys[ci]]; return `<td>${v && !isMissing(v) ? esc(formatValue(v)) : ""}</td>`; }).join("")}</tr>`)
     .join("");
   return `<table class="wd-table">${head}${rows}</table>`;
 }

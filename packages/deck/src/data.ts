@@ -29,7 +29,7 @@ export type DeckData = {
 };
 
 /** A value the slide cannot show: absent, or a derived value that could not be computed (value ""). */
-export function isMissing(v: DeckValue | undefined): v is undefined {
+export function isMissing(v: DeckValue | undefined): boolean {
   return !v || v.value === "" || (typeof v.value === "number" && !Number.isFinite(v.value));
 }
 

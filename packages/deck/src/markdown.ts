@@ -77,7 +77,7 @@ function applyDataRefs(html: string, data?: DeckData, fileNames?: Record<string,
       return part
         .replace(/\{\{v[:：]\s*([\w.-]+)\s*\}\}/g, (_, key: string) => {
           const v = data?.values[key];
-          return !isMissing(v) ? `<span class="wd-v" data-key="${esc(key)}">${esc(formatValue(v))}</span>` : missing(key);
+          return v && !isMissing(v) ? `<span class="wd-v" data-key="${esc(key)}">${esc(formatValue(v))}</span>` : missing(key);
         })
         .replace(/\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g, (_, key: string) => {
           const chart = data?.charts[key];

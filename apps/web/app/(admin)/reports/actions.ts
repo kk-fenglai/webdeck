@@ -143,12 +143,24 @@ export async function deleteReport(deckId: string): Promise<ActionResult<null>> 
     const files = await db.select({ id: knowledgeFiles.id, storageKey: knowledgeFiles.storageKey }).from(deckSources)
       .innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId))
       .where(and(eq(deckSources.deckId, deckId), eq(knowledgeFiles.purpose, "report")));
-    await db.delete(decks).where(and(eq(decks.id, deckId), eq(decks.orgId, m.org.id)));
-    for (const f of files) {
-      const [stillUsed] = await db.select({ deckId: deckSources.deckId }).from(deckSources).where(eq(deckSources.fileId, f.id)).limit(1);
-      if (stillUsed) continue;
-      await db.delete(knowledgeFiles).where(eq(knowledgeFiles.id, f.id));
-      if (f.storageKey) await deleteObject(f.storageKey);
+    // DB deletes are atomic; storage objects go after commit, best effort (an orphaned object is not a failed delete).
+    const orphaned = await withTransaction(async (tx) => {
+      await tx.delete(decks).where(and(eq(decks.id, deckId), eq(decks.orgId, m.org.id)));
+      const keys: string[] = [];
+      for (const f of files) {
+        const [stillUsed] = await tx.select({ deckId: deckSources.deckId }).from(deckSources).where(eq(deckSources.fileId, f.id)).limit(1);
+        if (stillUsed) continue;
+        await tx.delete(knowledgeFiles).where(eq(knowledgeFiles.id, f.id));
+        if (f.storageKey) keys.push(f.storageKey);
+      }
+      return keys;
+    });
+    for (const key of orphaned) {
+      try {
+        await deleteObject(key);
+      } catch (e) {
+        console.error("deleteReport: could not delete storage object", key, e);
+      }
     }
     return null;
   });

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeDerived, formatValue, type DeckValue, type DerivedOp } from "./data";
+import { computeDerived, formatValue, isMissing, type DeckValue, type DerivedOp } from "./data";
 
 function val(key: string, value: number | string): DeckValue {
   return { key, label: key, value, source: null, edited: null };
@@ -123,4 +123,10 @@ test("derived in points (pct_change, or inputs in points) shows value + unit, no
   assert.equal(formatValue(out.d), "3%");
   assert.equal(out.g.display, undefined);
   assert.equal(formatValue(out.g), "18%");
+});
+
+test("isMissing is a plain boolean: a defined value with an empty result is still a value", () => {
+  const empty = val("k", "");
+  assert.equal(isMissing(empty), true);
+  if (isMissing(empty)) assert.equal(empty.key, "k"); // fails to typecheck while isMissing narrows to undefined
 });

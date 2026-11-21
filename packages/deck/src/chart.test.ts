@@ -99,3 +99,25 @@ test("negative values are drawn below a zero baseline", () => {
   const lineZero = axisY(line);
   assert.ok(cy[0] < lineZero && cy[1] > lineZero);
 });
+
+test("with no negative values the zero baseline stays at the bottom, even when all values are zero or missing", () => {
+  const chart: DeckChart = { key: "c", type: "bar", categories: ["x", "y"], series: [{ name: "A", valueKeys: ["p", "q"] }] };
+  const bottom = 300 - 40;
+  for (const vals of [{ p: v("p", 0), q: v("q", 0) }, { p: v("p", ""), q: v("q", "") }]) {
+    for (const type of ["bar", "line"] as const) {
+      const html = renderChart({ ...chart, type }, vals);
+      assert.ok(Math.abs(axisY(html) - bottom) < 0.2, `${type} baseline at plot bottom`);
+    }
+  }
+});
+
+test("the value label of a negative bar sits above the category labels", () => {
+  const vals = { p: v("p", 100), n: v("n", -50) };
+  const chart: DeckChart = { key: "c", type: "bar", categories: ["x", "y"], series: [{ name: "A", valueKeys: ["p", "n"] }] };
+  const html = renderChart(chart, vals);
+  const label = Number(html.match(/<text x="[\d.]+" y="([\d.]+)" font-size="11" text-anchor="middle"[^>]*>-50</)![1]);
+  const cat = Number(html.match(/<text x="[\d.]+" y="([\d.]+)" font-size="12" text-anchor="middle"[^>]*>y</)![1]);
+  const [, neg] = rects(html);
+  assert.ok(label > neg.y + neg.h, "label is below the bar end");
+  assert.ok(label + 4 < cat - 12 + 2 || label < cat - 12, `label ${label} clears category label ${cat}`);
+});
