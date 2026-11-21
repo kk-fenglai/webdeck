@@ -61,7 +61,9 @@ test("watermarkBackground: black SVG text, escaped", () => {
   assert.match(css, /^url\("data:image\/svg\+xml,/);
   const svg = decodeURIComponent(css.slice('url("data:image/svg+xml,'.length, -2));
   assert.match(svg, /A&lt;b&gt;&amp;&quot;c · 2026-11-20/);
+  // theme-lint:off — watermark SVG
   assert.match(svg, /fill='#000'/);
+  // theme-lint:on
   assert.doesNotMatch(css, /<b>/);
 });
 

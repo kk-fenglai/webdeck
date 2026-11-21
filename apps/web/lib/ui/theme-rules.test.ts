@@ -11,6 +11,9 @@ test("flags colors outside the ten", () => {
   assert.deepEqual(themeViolations(`style={{ color: "#16140f" }}`).map((x) => x.match), ["#16140f"]);
   assert.deepEqual(themeViolations(`bg-[#e8692e] text-black`).map((x) => x.match), ["#e8692e", "text-black"]);
 });
+test("flags Tailwind palette colours and opacity modifiers on tokens", () => {
+  assert.deepEqual(themeViolations(`text-red-600 bg-gray-100 hover:bg-text/85 border-line/50`).map((x) => x.match), ["text-red-600", "bg-gray-100", "bg-text/85", "border-line/50"]);
+});
 test("allows the ten colors and new tokens", () => {
   assert.deepEqual(themeViolations(`bg-surface hover:bg-hover text-muted border-line-strong bg-[#f3f3f3] rgba(0,0,0,0.1) bg-white text-white`), []);
 });

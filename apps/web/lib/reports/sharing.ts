@@ -82,7 +82,9 @@ const escapeXml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").
 /** A tiled CSS background with "name · date" in thin, small black text (spec 6.9 watermark). */
 export function watermarkBackground(name: string, date: string): string {
   const text = escapeXml(`${name} · ${date}`);
+  // theme-lint:off — watermark SVG
   const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='260' height='150'><text x='20' y='90' transform='rotate(-20 130 75)' fill='#000' font-family='sans-serif' font-size='11' font-weight='300'>${text}</text></svg>`;
+  // theme-lint:on
   return `url("data:image/svg+xml,${encodeURIComponent(svg).replace(/'/g, "%27")}")`;
 }
 

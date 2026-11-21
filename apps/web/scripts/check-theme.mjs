@@ -3,12 +3,9 @@ import { join, relative, resolve } from "node:path";
 import { themeViolations } from "../lib/ui/theme-rules.ts";
 
 const root = resolve(import.meta.dirname, "..");
-// Landing and public pages keep their own palette; the rest is non-workspace content (emails, deck/report themes) or the lint rules themselves.
-const SKIP = [
-  "components/landing/", "app/p/",
-  "lib/auth.ts", "lib/notify.ts", "lib/gate.ts", "lib/langs.ts", "lib/brand-defaults.ts",
-  "lib/reports/sharing.ts", "lib/reports/sharing.test.ts", "lib/ui/theme-rules.ts", "lib/ui/theme-rules.test.ts",
-];
+// Landing and public pages keep their own palette, and the rules can't lint themselves. Other non-workspace
+// output (emails, gate page, deck colours) is fenced in place with theme-lint:off/on so the rest of the file stays covered.
+const SKIP = ["components/landing/", "app/p/", "lib/ui/theme-rules.ts", "lib/ui/theme-rules.test.ts"];
 const EXT = /\.(tsx|ts|css)$/;
 
 function* walk(p) {
