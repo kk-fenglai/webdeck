@@ -66,4 +66,12 @@ export const SHELL: Record<string, string> = {
   取消选择: "Clear selection",
   "文章@view": "Article",
   "已回退到第 {n} 版": "Restored version {n}",
+  // proposal studio (components/proposal-studio.tsx)
+  "选中一页，说一句话让 AI 改这一页。": "Pick a slide and tell the AI what to change.",
+  还没有页面: "No slides yet",
+  未发布: "Not published",
+  "线上第 {n} 版": "Live: v{n}",
+  "当前第 {n} 版": "editing v{n}",
+  "说一句话让 AI 改": "Tell the AI what to change",
+  "未配置 AI": "AI not configured",
 };

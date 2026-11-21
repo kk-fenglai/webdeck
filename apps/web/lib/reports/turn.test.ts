@@ -121,3 +121,18 @@ test("otherSlideNotices is empty when nothing shared changed", () => {
   const data = { values: { a: val("a", 1) }, charts: {} };
   assert.deepEqual(otherSlideNotices({ slides: ["{{v:a}}", "x"], written: [1, 2], before: data, after: { values: { a: val("a", 1), n: val("n", 2) }, charts: {} } }), []);
 });
+
+// The proposal studio's text panel edits one slide of proposal Markdown with these helpers.
+test("proposal markdown: slide indices match the renderer and one-slide edits keep the rest", async () => {
+  const { proposalTemplate } = await import("../templates");
+  const { buildDeck } = await import("../../../../packages/deck/src/index");
+  const md = proposalTemplate("en", { company: "A", customer: "B", country: "DE", rep: "R", title: "T" });
+  const render = (src: string) => buildDeck(src, { meta: { title: "T", lang: "en", theme: "vault" } });
+  const slides = reportSlides(md);
+  assert.equal(slides.length, render(md).slides);
+  assert.equal(render(assembleMarkdown(md, [slides[1]], 1)).html, render(md).html);
+  const next = assembleMarkdown(md, ["## New page\n\ntext "], 2);
+  assert.ok(next.startsWith(md.slice(0, md.indexOf("\n---\n", 4) + 5)), "frontmatter kept");
+  assert.equal(reportSlides(next)[2], "## New page\n\ntext");
+  assert.deepEqual(reportSlides(next).filter((_, i) => i !== 2), slides.filter((_, i) => i !== 2));
+});

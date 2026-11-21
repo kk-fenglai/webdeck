@@ -29,7 +29,7 @@ export function Canvas({ html, mode, onMode, current, onSelect, viewOnly = false
       </div>
       <div className={`relative flex min-h-0 flex-1 items-stretch justify-center overflow-hidden ${mode === "present" ? "px-8 pb-8 pt-[72px]" : "px-4 pb-4 pt-[72px]"}`}>
         {empty ?? (
-          <DeckPreview html={html} mode={mode} variant="plain" single current={current ?? undefined} onSlideClick={onSelect} viewOnly={viewOnly} />
+          <DeckPreview html={html} mode={mode} single current={current ?? undefined} onSlideClick={onSelect} viewOnly={viewOnly} />
         )}
         {watermark && <div aria-hidden="true" data-watermark className="pointer-events-none absolute inset-0" style={{ backgroundImage: watermarkBackground(watermark.name, watermark.date) }} />}
       </div>

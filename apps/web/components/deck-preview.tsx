@@ -8,16 +8,15 @@ type Runtime = { go: (n: number) => void; mode: string };
  * Live preview of a built deck in an iframe, as a phone article ("read") or a 16:9 slide ("present").
  * With `current`, the preview shows that slide (0-based) and keeps it across reloads; with `onSlideClick`,
  * clicking a slide reports its index instead of advancing the deck.
- * `variant="plain"` fills its container with a bare thin-line frame (studio canvas); "admin" is the fixed-height editor frame.
+ * The preview fills its container with a bare thin-line frame (the studio canvas).
  * `single` (present mode) shows only the current slide: no deck chrome, steps fully shown, no keyboard, click or swipe navigation.
  * `viewOnly` blocks selecting, copying, the context menu and printing inside the iframe.
  */
-export function DeckPreview({ html, mode, onSlideClick, current, variant = "admin", viewOnly = false, single = false }: {
+export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = false, single = false }: {
   html: string;
   mode: "read" | "present";
   onSlideClick?: (index: number) => void;
   current?: number;
-  variant?: "admin" | "plain";
   viewOnly?: boolean;
   single?: boolean;
 }) {
@@ -61,20 +60,13 @@ export function DeckPreview({ html, mode, onSlideClick, current, variant = "admi
     }, true);
   };
 
-  if (variant === "plain") {
-    return mode === "read" ? (
-      <iframe ref={frame} title="preview" srcDoc={src} onLoad={onLoad} className="h-full w-[390px] max-w-full border border-line bg-white" />
-    ) : (
-      // a size container, so the frame can be the largest 16:9 box that fits both ways
-      <div className="flex h-full w-full items-center justify-center [container-type:size]">
-        <iframe ref={frame} title="preview" srcDoc={src} onLoad={onLoad} className="aspect-video w-[min(100cqw,calc(100cqh*16/9))] border border-line bg-white" />
-      </div>
-    );
-  }
   return mode === "read" ? (
-    <iframe ref={frame} title="preview" srcDoc={src} onLoad={onLoad} className="h-[70vh] w-[390px] max-w-full rounded-[18px] border border-line bg-white" />
+    <iframe ref={frame} title="preview" srcDoc={src} onLoad={onLoad} className="h-full w-[390px] max-w-full border border-line bg-white" />
   ) : (
-    <iframe ref={frame} title="preview" srcDoc={src} onLoad={onLoad} className="aspect-video w-full self-center rounded-[6px] border border-line bg-white" />
+    // a size container, so the frame can be the largest 16:9 box that fits both ways
+    <div className="flex h-full w-full items-center justify-center [container-type:size]">
+      <iframe ref={frame} title="preview" srcDoc={src} onLoad={onLoad} className="aspect-video w-[min(100cqw,calc(100cqh*16/9))] border border-line bg-white" />
+    </div>
   );
 }
 

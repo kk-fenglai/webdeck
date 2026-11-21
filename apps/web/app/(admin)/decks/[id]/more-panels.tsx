@@ -12,21 +12,21 @@ type V = { id: string; version: number; note: string | null; slides: number; cre
 export async function VersionsPanel({ deck, pub, versions, restored }: { deck: Deck; pub: Pub | null; versions: V[]; restored?: string }) {
   const { t, fmtDate } = await getI18n();
   return (
-    <section className="card p-0">
-      {restored && <p className="m-5 mb-0 note">{t("已把第 {n} 版的内容恢复为最新版本。到「发布与分享」发布后客户才会看到。", { n: restored })}</p>}
-      <ul className="divide-y divide-line/70">
+    <section className="py-2">
+      {restored && <p className="mx-5 my-3 note">{t("已把第 {n} 版的内容恢复为最新版本。到「发布与分享」发布后客户才会看到。", { n: restored })}</p>}
+      <ul className="divide-y divide-line">
         {versions.map((v, i) => (
-          <li key={v.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-[14px]">
+          <li key={v.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-sm">
             <div>
-              <span className="font-serif text-[18px]">{t("第 {n} 版", { n: v.version })}</span>
-              <span className="ml-2 text-ash">{t("{n} 页", { n: v.slides })} · {fmtDate(v.createdAt)}{v.note ? ` · ${translateNote(t, v.note)}` : ""}</span>
-              {pub?.versionId === v.id && !pub.revokedAt && <span className="ml-2 pill !border-ink bg-ink !text-paper">{t("线上")}</span>}
+              <span className="font-semibold tabular-nums">{t("第 {n} 版", { n: v.version })}</span>
+              <span className="ml-2 text-muted">{t("{n} 页", { n: v.slides })} · {fmtDate(v.createdAt)}{v.note ? ` · ${translateNote(t, v.note)}` : ""}</span>
+              {pub?.versionId === v.id && !pub.revokedAt && <span className="ml-2 pill !border-transparent bg-text !text-white">{t("线上")}</span>}
               {i === 0 && <span className="ml-2 pill">{t("最新")}</span>}
             </div>
             <div className="flex gap-2">
-              <a className="btn-ghost h-8" href={`/api/decks/${deck.id}/pdf?version=${v.id}`}>PDF</a>
+              <a className="btn-ghost h-8 px-3" href={`/api/decks/${deck.id}/pdf?version=${v.id}`}>PDF</a>
               {i !== 0 && (
-                <form action={restoreVersion}><input type="hidden" name="id" value={deck.id} /><input type="hidden" name="versionId" value={v.id} /><button className="btn-ghost h-8" type="submit">{t("回退到这版")}</button></form>
+                <form action={restoreVersion}><input type="hidden" name="id" value={deck.id} /><input type="hidden" name="versionId" value={v.id} /><button className="btn-ghost h-8 px-3" type="submit">{t("回退到这版")}</button></form>
               )}
             </div>
           </li>
@@ -39,8 +39,8 @@ export async function VersionsPanel({ deck, pub, versions, restored }: { deck: D
 export async function SettingsPanel({ deck, isAdmin }: { deck: Deck; isAdmin: boolean }) {
   const { t } = await getI18n();
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_1fr]">
-      <form action={updateDeckMeta} className="card space-y-5">
+    <div className="space-y-6 px-5 py-5">
+      <form action={updateDeckMeta} className="space-y-5">
         <input type="hidden" name="id" value={deck.id} />
         <Field label={t("方案标题")}><input name="title" className="input" defaultValue={deck.title} required /></Field>
         <div className="grid gap-5 sm:grid-cols-2">
@@ -53,9 +53,9 @@ export async function SettingsPanel({ deck, isAdmin }: { deck: Deck; isAdmin: bo
         </div>
         <button className="btn-primary" type="submit">{t("保存")}</button>
       </form>
-      <div className="card">
+      <div className="border-t border-line pt-5">
         <div className="label mb-2">{t("危险操作")}</div>
-        <p className="text-[13px] text-body">{t("删除方案会同时删除链接和全部阅读数据，不可恢复。")}{!isAdmin && t("（只有管理员或方案的业务员可以删除）")}</p>
+        <p className="text-sm text-muted">{t("删除方案会同时删除链接和全部阅读数据，不可恢复。")}{!isAdmin && t("（只有管理员或方案的业务员可以删除）")}</p>
         <form action={deleteDeck} className="mt-4"><input type="hidden" name="id" value={deck.id} /><ConfirmButton confirm={t("确定删除「{title}」？链接会立即失效。", { title: deck.title })} type="submit">{t("删除方案")}</ConfirmButton></form>
       </div>
     </div>

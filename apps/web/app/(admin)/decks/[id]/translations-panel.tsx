@@ -15,31 +15,31 @@ export async function TranslationsPanel({ deck, pub, translations, publishedLang
   const notLive = pub && !pub.revokedAt ? translations.filter((tr) => !publishedLangs.includes(tr.lang)) : [];
   const remaining = LANGS.filter((l) => l.code !== deck.lang && !translations.some((tr) => tr.lang === l.code));
   return (
-    <div className="grid gap-6 lg:grid-cols-[1.3fr_1fr]">
-      <section className="card space-y-5">
+    <div className="space-y-5 px-5 py-5">
+      <section className="space-y-5">
         {msg?.error && <p className="note-warn">{msg.error}</p>}
         {msg?.done && <p className="note">{msg.done === "published" ? t("已把所有语言版本同步到线上链接。") : msg.done === "all" ? t("已重新翻译所有过期版本。") : t("已生成 {lang} 版本。", { lang: langLabel(msg.done) })}</p>}
         <div>
           <div className="label">{t("主语言")}</div>
-          <div className="mt-1 text-[14px]">{langLabel(deck.lang)} <span className="text-ash">{t("· 在编辑器里修改的就是这一版")}</span></div>
+          <div className="mt-1 text-sm">{langLabel(deck.lang)} <span className="text-muted">{t("· 在编辑器里修改的就是这一版")}</span></div>
         </div>
         <div>
           <div className="label mb-2">{t("其他语言")}</div>
-          {translations.length === 0 ? <p className="text-[13px] text-ash">{t("还没有翻译。客户打开时会按浏览器语言自动选择已有版本，顶部可手动切换。")}</p> : (
-            <ul className="divide-y divide-line/70">
+          {translations.length === 0 ? <p className="text-sm text-muted">{t("还没有翻译。客户打开时会按浏览器语言自动选择已有版本，顶部可手动切换。")}</p> : (
+            <ul className="divide-y divide-line">
               {translations.map((tr) => (
-                <li key={tr.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-[14px]">
+                <li key={tr.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
                   <div>
                     <span className="font-medium">{langLabel(tr.lang)}</span>
-                    <span className="ml-2 text-[12px] text-ash">{fmtDate(tr.updatedAt)} · {tr.provider === "deepseek" ? "DeepSeek" : tr.provider === "mock" ? "mock" : "Claude"}</span>
-                    {tr.stale && <span className="ml-2 pill !border-flame !text-rust-deep">{t("需要同步翻译")}</span>}
+                    <span className="ml-2 text-xs text-muted">{fmtDate(tr.updatedAt)} · {tr.provider === "deepseek" ? "DeepSeek" : tr.provider === "mock" ? "mock" : "Claude"}</span>
+                    {tr.stale && <span className="ml-2 pill !text-text">{t("需要同步翻译")}</span>}
                     {pub && !pub.revokedAt && !publishedLangs.includes(tr.lang) && <span className="ml-2 pill">{t("未上线")}</span>}
-                    {publishedLangs.includes(tr.lang) && <span className="ml-2 pill !border-ink bg-ink !text-paper">{t("线上")}</span>}
+                    {publishedLangs.includes(tr.lang) && <span className="ml-2 pill !border-transparent bg-text !text-white">{t("线上")}</span>}
                   </div>
                   <div className="flex gap-2">
-                    <a className="btn-ghost h-8" href={`/api/decks/${deck.id}/preview?lang=${tr.lang}`} target="_blank" rel="noopener">{t("预览")}</a>
-                    <form action={translateDeckAction}><input type="hidden" name="id" value={deck.id} /><input type="hidden" name="lang" value={tr.lang} /><button className="btn-ghost h-8" type="submit">{t("重新翻译")}</button></form>
-                    <form action={removeTranslation}><input type="hidden" name="id" value={deck.id} /><input type="hidden" name="lang" value={tr.lang} /><ConfirmButton confirm={t("删除 {lang} 版本？", { lang: langLabel(tr.lang) })} className="btn-ghost h-8" type="submit">{t("删除")}</ConfirmButton></form>
+                    <a className="btn-ghost h-8 px-3" href={`/api/decks/${deck.id}/preview?lang=${tr.lang}`} target="_blank" rel="noopener">{t("预览")}</a>
+                    <form action={translateDeckAction}><input type="hidden" name="id" value={deck.id} /><input type="hidden" name="lang" value={tr.lang} /><button className="btn-ghost h-8 px-3" type="submit">{t("重新翻译")}</button></form>
+                    <form action={removeTranslation}><input type="hidden" name="id" value={deck.id} /><input type="hidden" name="lang" value={tr.lang} /><ConfirmButton confirm={t("删除 {lang} 版本？", { lang: langLabel(tr.lang) })} className="btn-ghost h-8 px-3" type="submit">{t("删除")}</ConfirmButton></form>
                   </div>
                 </li>
               ))}
@@ -54,12 +54,12 @@ export async function TranslationsPanel({ deck, pub, translations, publishedLang
           <input type="hidden" name="id" value={deck.id} />
           <div className="min-w-[200px]"><Field label={t("追加语言")}><select name="lang" className="input">{remaining.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select></Field></div>
           <button className="btn-primary" type="submit" disabled={!aiAvailable() || remaining.length === 0}>{t("翻译")}</button>
-          {!aiAvailable() && <span className="text-[12px] text-rust-deep">{t("未配置 ANTHROPIC_API_KEY")}</span>}
+          {!aiAvailable() && <span className="text-xs font-semibold">{t("未配置 ANTHROPIC_API_KEY")}</span>}
         </form>
       </section>
-      <aside className="space-y-4 text-[13px] text-body">
-        <div className="card">
-          <div className="label mb-2">{t("规则")}</div>
+      <aside className="grid gap-6 border-t border-line pt-5 text-sm text-muted sm:grid-cols-2">
+        <div>
+          <div className="label mb-2 text-text">{t("规则")}</div>
           <ul className="list-disc space-y-1 pl-4">
             <li>{t("术语表里的词在所有语言中保持一致；数字、单位、链接、来源标签和「待补充」占位不会被翻译改动。")}</li>
             <li>{t("主语言改动后，所有翻译标记为「需要同步翻译」，一键同步即可。")}</li>
@@ -67,8 +67,8 @@ export async function TranslationsPanel({ deck, pub, translations, publishedLang
             <li>{t("发布时会把所有翻译一起上线；之后新增的翻译用「同步到线上链接」推送。")}</li>
           </ul>
         </div>
-        <div className="card">
-          <div className="label mb-2">{t("成本")}</div>
+        <div>
+          <div className="label mb-2 text-text">{t("成本")}</div>
           <p>{t("配置了 DEEPSEEK_API_KEY 时批量翻译走 DeepSeek，成本约为 Claude 的十分之一；否则用 Claude 低档位。一份 8 页方案一种语言约几千 token。")}</p>
         </div>
       </aside>
