@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Builds every fixture deck in every theme with the web app's builder, checks for overflow, and saves screenshots for review.
+// Builds every fixture deck in every theme with the web app's builder, then checks present mode for overflow and the
+// web form (desktop and phone) for sideways scroll, content left hidden and text contrast, and saves web-form screenshots for review.
 // Regenerates the theme bundle first, so edits to themes/ show up without another step.
 //   CHROMIUM_PATH=/path/to/chrome node scripts/verify-themes.mjs [--out dir] [slug ...]
 import { execFileSync } from "node:child_process";
@@ -47,19 +48,58 @@ for (const slug of slugs) {
     }))) problems.push(`${name} present: ${o}`);
     await desk.close();
 
-    const read = await browser.newPage({ viewport: { width: 1280, height: 800 } });
-    await read.goto(`${url}?mode=read`);
-    await read.evaluate(() => document.fonts.ready);
-    await read.screenshot({ path: join(out, `${name}--desktop.png`), fullPage: true });
-    await read.close();
+    for (const [label, viewport, deviceScaleFactor] of [["desktop", { width: 1280, height: 800 }, 1], ["phone", { width: 390, height: 844 }, 2]]) {
+      const page = await browser.newPage({ viewport, deviceScaleFactor });
+      const bad = (msg) => problems.push(`${name} web ${label}: ${msg}`);
+      await page.goto(url);
+      await page.evaluate(() => document.fonts.ready);
+      const mode = await page.evaluate(() => window.webdeck.mode);
+      if (mode !== "web") bad(`default mode is ${mode}, expected web`);
 
-    const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
-    await phone.goto(`${url}?mode=read`);
-    await phone.evaluate(() => document.fonts.ready);
-    const wide = await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-    if (wide > 1) problems.push(`${name} phone: page scrolls sideways by ${wide}px`);
-    await phone.screenshot({ path: join(out, `${name}--phone.png`), fullPage: true });
-    await phone.close();
+      // with motion on: scroll the whole page the way a reader would, then every entrance must have finished
+      await page.evaluate(async () => {
+        const frame = () => new Promise((r) => requestAnimationFrame(r));
+        for (let y = 0; y < document.documentElement.scrollHeight; y += window.innerHeight / 2) { window.scrollTo(0, y); await frame(); await frame(); }
+        window.scrollTo(0, document.documentElement.scrollHeight);
+      });
+      const hidden = () => [...document.querySelectorAll(".wd-rv")].filter((el) => !el.closest(".wd-fold") && getComputedStyle(el).opacity < 0.99);
+      await page.waitForFunction(`(${hidden})().length === 0`, null, { timeout: 5000 }).catch(() => {});
+      const stuck = await page.evaluate(`(${hidden})().map((el) => el.tagName.toLowerCase() + ' "' + el.textContent.trim().slice(0, 30) + '"')`);
+      if (stuck.length) bad(`${stuck.length} .wd-rv element(s) still hidden after scrolling the whole page, first <${stuck[0]}>`);
+      const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      if (wide > 1) bad(`page scrolls sideways by ${wide}px`);
+
+      // with motion off the tone switches at once: check each section's body text against the page background, and shoot it.
+      // The background is on <body> and follows the current section, so a plain full-page shot would paint every
+      // section in the last one's tone; the sections are shot one by one and stacked instead.
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      const shots = [];
+      for (let n = 1; n <= await page.evaluate(() => window.webdeck.total); n++) {
+        const section = await page.evaluate((n) => {
+          window.webdeck.go(n);
+          const ctx = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
+          const paint = (...colors) => { for (const c of colors) { ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); } return [...ctx.getImageData(0, 0, 1, 1).data].slice(0, 3); };
+          const lum = (rgb) => { const [r, g, b] = rgb.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+          const bg = getComputedStyle(document.body).backgroundColor;
+          const back = lum(paint("#fff", bg));
+          const frame = document.getElementById(`slide-${n}`);
+          let worst = null;
+          for (const el of frame.querySelectorAll("p, li, td")) {
+            if (el.closest(".notes") || !el.textContent.trim()) continue;
+            const front = lum(paint("#fff", bg, getComputedStyle(el).color));
+            const ratio = (Math.max(front, back) + 0.05) / (Math.min(front, back) + 0.05);
+            if (!worst || ratio < worst.ratio) worst = { ratio, el: `<${el.tagName.toLowerCase()}> "${el.textContent.trim().slice(0, 30)}"` };
+          }
+          const r = frame.getBoundingClientRect();
+          return { worst, clip: { x: 0, y: r.top + window.scrollY, width: window.innerWidth, height: r.height } };
+        }, n);
+        if (section.worst && section.worst.ratio < 4.5) bad(`section ${n}: body text contrast ${section.worst.ratio.toFixed(2)} is below 4.5, ${section.worst.el}`);
+        shots.push((await page.screenshot({ clip: section.clip, fullPage: true })).toString("base64"));
+      }
+      await page.setContent(`<body style="margin:0">${shots.map((b) => `<img style="display:block;width:100%" src="data:image/png;base64,${b}">`).join("")}`);
+      await page.screenshot({ path: join(out, `${name}--web-${label}.png`), fullPage: true });
+      await page.close();
+    }
   }
 }
 await browser.close();
@@ -69,4 +109,4 @@ if (problems.length) {
   console.error(problems.map((p) => `✗ ${p}`).join("\n"));
   process.exit(1);
 }
-console.log(`✓ ${slugs.length} themes × ${fixtures.length} decks: no overflow`);
+console.log(`✓ ${slugs.length} themes × ${fixtures.length} decks: present mode fits, web form checks pass`);
