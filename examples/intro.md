@@ -68,4 +68,4 @@ webdeck build deck.md -o deck.html
 <!-- .class: center -->
 > 最好的 PPT，是一个链接。
 
-按 **M** 切换文章模式 · **N** 显示备注 · **F** 全屏
+按 **M** 切换放映 · 放映时按 **N** 显示备注 · **F** 全屏
