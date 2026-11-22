@@ -42,7 +42,6 @@ export function Composer({ departments, defaultDepartment, defaultKind, aiAvaila
   const [failed, setFailed] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
-
   // generateDeck failed and redirected to /home?error=…: put the brief back, and drop ?error so a reload doesn't repeat it
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -118,7 +117,7 @@ export function Composer({ departments, defaultDepartment, defaultKind, aiAvaila
   };
 
   return (
-    <form id="new" action={report ? undefined : generateDeck} onSubmit={onSubmit} className="scroll-mt-8">
+    <form action={report ? undefined : generateDeck} onSubmit={onSubmit} >
       <input type="hidden" name="brief" value={text.trim()} />
       <input type="hidden" name="lang" value={lang === "en" ? "en" : "zh-CN"} />
       <input type="hidden" name="from" value="home" />
@@ -183,9 +182,12 @@ function Pill({ report, kind, onKind, text, onText, dragging, busy, onPick, aiAv
   const t = useT();
   const { pending } = useFormStatus();
   const waiting = busy || pending;
+  const brief = useRef<HTMLInputElement>(null);
+  // A hard load of /home#new scrolls here but leaves focus on the page; in-app links get focus from the router.
+  useEffect(() => { if (window.location.hash === "#new") brief.current?.focus(); }, []);
   return (
     <div {...dropHandlers}
-      className={`composer-shadow flex h-12 items-center gap-1 rounded-[28px] border border-line pl-1 pr-2 lg:h-[52px] ${dragging ? "bg-surface" : "bg-background"}`}>
+      className={`composer-shadow flex h-12 items-center gap-1 rounded-[28px] border border-line pl-1 pr-2 focus-within:border-text lg:h-[52px] ${dragging ? "bg-surface" : "bg-background"}`}>
       <div className="lang shrink-0" role="group" aria-label={t("类型")}>
         <button type="button" aria-pressed={kind === "report"} disabled={waiting} onClick={() => onKind("report")}>{t("汇报@kind")}</button>
         <button type="button" aria-pressed={kind === "proposal"} disabled={waiting} onClick={() => onKind("proposal")}>{t("方案@kind")}</button>
@@ -197,9 +199,9 @@ function Pill({ report, kind, onKind, text, onText, dragging, busy, onPick, aiAv
       {pending && !report ? (
         <span className="min-w-0 flex-1 truncate px-2 text-base text-muted">{t("正在生成…")}</span>
       ) : (
-        <input value={text} onChange={(e) => onText(e.target.value)} disabled={waiting} aria-label={t("要做什么")}
+        <input ref={brief} id="new" value={text} onChange={(e) => onText(e.target.value)} disabled={waiting} aria-label={t("要做什么")}
           placeholder={t("说一句要做的汇报或方案，拖入 Word、Excel、PDF…")}
-          className="h-full min-w-0 flex-1 text-ellipsis bg-transparent px-2 text-base text-text outline-none placeholder:text-placeholder" />
+          className="h-full min-w-0 flex-1 scroll-mt-48 text-ellipsis bg-transparent px-2 text-base text-text outline-none placeholder:text-placeholder" />
       )}
       {!report && !aiAvailable ? (
         <Link href="/decks/new" className="flex h-9 shrink-0 items-center rounded-full px-3 text-sm font-semibold text-text hover:bg-hover">{t("填写表单新建")}</Link>
