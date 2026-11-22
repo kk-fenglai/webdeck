@@ -88,6 +88,7 @@ export const DECK: Record<string, string> = {
   "已发布第 {n} 版。客户手里已打开的页面会在 60 秒内提示刷新。": "Published v{n}. Pages buyers already have open will prompt a refresh within 60 seconds.",
   短链接: "Short link",
   复制链接: "Copy link",
+  复制邮件内容: "Copy email text",
   "发到 WhatsApp": "Send on WhatsApp",
   "线上版本：第 {n} 版 · 发布于 {a} · 最近更新 {b}": "Live: v{n} · published {a} · updated {b}",
   "编辑器已到第 {n} 版，点下方「发布当前版本」同步": "the editor is at v{n} — use “Publish current version” below to sync",

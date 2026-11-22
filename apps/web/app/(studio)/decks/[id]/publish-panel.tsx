@@ -30,6 +30,7 @@ export async function PublishPanel({ deck, pub, latestVersion, justPublished }: 
                 <a className="btn-ghost h-9 px-4" href={`/p/${pub!.slug}`} target="_blank" rel="noopener">{t("打开链接")}</a>
                 <a className="btn-ghost h-9 px-4" href={`https://wa.me/?text=${encodeURIComponent(waText)}`} target="_blank" rel="noopener">{t("发到 WhatsApp")}</a>
                 <a className="btn-ghost h-9 px-4" href={`mailto:?subject=${encodeURIComponent(deck.title)}&body=${encodeURIComponent(mailBody)}`}>{t("发邮件")}</a>
+                <CopyButton text={`${deck.title}\n\n${mailBody}`} label={t("复制邮件内容")} className="btn-ghost h-9 px-4" />
               </div>
               <p className="mt-2 text-xs text-muted">{t("线上版本：第 {n} 版 · 发布于 {a} · 最近更新 {b}", { n: pub!.version, a: fmtDate(pub!.publishedAt), b: fmtDate(pub!.updatedAt) })}{latestVersion > pub!.version ? " · " + t("编辑器已到第 {n} 版，点下方「发布当前版本」同步", { n: latestVersion }) : ""}</p>
             </div>

@@ -2,12 +2,37 @@
 import { useState } from "react";
 import { useT } from "@/components/i18n";
 
+/**
+ * Copies text to the clipboard. `navigator.clipboard` only exists on HTTPS and localhost, so on a plain-HTTP origin
+ * this falls back to selecting a hidden field. The field goes next to `near`: inside a modal <dialog> everything
+ * outside the dialog is inert and cannot be selected.
+ */
+async function copyText(text: string, near: HTMLElement): Promise<boolean> {
+  try {
+    if (navigator.clipboard) { await navigator.clipboard.writeText(text); return true; }
+  } catch { /* permission denied: try the fallback */ }
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.readOnly = true;
+  field.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+  (near.parentElement ?? document.body).appendChild(field);
+  field.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { /* not allowed */ }
+  field.remove();
+  near.focus();
+  return ok;
+}
+
 export function CopyButton({ text, label = "复制", className = "btn-ghost" }: { text: string; label?: string; className?: string }) {
-  const [ok, setOk] = useState(false);
+  const [state, setState] = useState<"idle" | "ok" | "failed">("idle");
   const t = useT();
   return (
-    <button type="button" className={className} onClick={async () => { try { await navigator.clipboard.writeText(text); setOk(true); setTimeout(() => setOk(false), 1500); } catch {} }}>
-      {ok ? t("已复制") : t(label)}
+    <button type="button" className={className} onClick={async (e) => {
+      setState((await copyText(text, e.currentTarget)) ? "ok" : "failed");
+      setTimeout(() => setState("idle"), 1500);
+    }}>
+      {state === "ok" ? t("已复制") : state === "failed" ? t("复制失败，请手动复制") : t(label)}
     </button>
   );
 }

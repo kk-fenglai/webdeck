@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { useFmt, useT } from "@/components/i18n";
 import { publishReport, revokeReportLink } from "@/app/(admin)/reports/actions";
+import { CopyButton } from "@/components/client";
 
 /** Version history (the "版本" dialog): one version per chat turn and per publish. */
 export function VersionList({ versions }: { versions: { version: number; note: string; at: string }[] }) {
@@ -61,6 +62,7 @@ export function PublishPanel({ deckId, publication, empty, canCreate, canRevoke 
         <button type="button" onClick={publish} disabled={disabled} className="btn-primary h-9 px-4">
           {t(state === "busy" ? "发布中…" : pub ? "发布当前内容" : "发布")}
         </button>
+        {pub && <CopyButton text={pub.url} label={t("复制链接")} className="btn-ghost h-9 px-4" />}
         {pub && canRevoke && (
           <button type="button" onClick={revoke} disabled={state === "busy"} className="btn-ghost h-9 px-4">{t("撤销公开链接")}</button>
         )}

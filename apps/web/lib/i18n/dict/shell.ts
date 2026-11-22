@@ -30,6 +30,7 @@ export const SHELL: Record<string, string> = {
   已撤回: "Revoked",
   复制: "Copy",
   已复制: "Copied",
+  "复制失败，请手动复制": "Couldn't copy. Select the text and copy it.",
   "已保存为第 {n} 版": "Saved as version {n}",
   保存失败: "Save failed",
   "{n} 页": "{n} slides",
