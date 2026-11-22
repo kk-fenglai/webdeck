@@ -81,7 +81,7 @@ export async function PublishPanel({ deck, pub, latestVersion, justPublished }: 
         <div>
           <div className="label mb-2 text-text">{t("客户会看到什么")}</div>
           <ul className="list-disc space-y-1 pl-4">
-            <li>{t("手机上是可滚动的文章模式，电脑上是 16:9 放映模式，按 M 切换。")}</li>
+            <li>{t("打开是一个可以滚动的网页，手机和电脑都一样；电脑上按 M 切到 16:9 放映。")}</li>
             <li>{t("WhatsApp / 邮件里显示带标题的预览卡片。")}</li>
             <li>{t("你修改后重新发布，已打开的页面 60 秒内提示刷新，不需要重发。")}</li>
             <li>{t("页面底部带隐私说明；不设第三方 Cookie。")}</li>

@@ -113,7 +113,7 @@ export const DECK: Record<string, string> = {
   撤回链接: "Revoke link",
   "确定让这个链接失效？客户打开时会看到「方案已撤回」。": "Revoke this link? Buyers will see “proposal withdrawn”.",
   客户会看到什么: "What the buyer sees",
-  "手机上是可滚动的文章模式，电脑上是 16:9 放映模式，按 M 切换。": "A scrollable article on phones and 16:9 slides on desktop; press M to switch.",
+  "打开是一个可以滚动的网页，手机和电脑都一样；电脑上按 M 切到 16:9 放映。": "It opens as one scrolling web page on phones and computers alike; on a computer, press M for 16:9 slides.",
   "WhatsApp / 邮件里显示带标题的预览卡片。": "A titled preview card in WhatsApp and email.",
   "你修改后重新发布，已打开的页面 60 秒内提示刷新，不需要重发。": "Republish after editing and open pages prompt a refresh within 60 seconds — no need to resend.",
   "页面底部带隐私说明；不设第三方 Cookie。": "A privacy note at the bottom; no third-party cookies.",
