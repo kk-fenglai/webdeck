@@ -1,20 +1,26 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { protectHtml } from "@/lib/reports/sharing";
 
-type Runtime = { go: (n: number) => void; mode: string };
+type Runtime = { go: (n: number) => void; index: number; mode: string };
+type Deck = Window & { webdeck?: Runtime };
+
+// The web form is laid out at a desktop width and scaled down to the canvas, so the author sees what a reader sees on a computer.
+const WEB_WIDTH = 1280;
 
 /**
- * Live preview of a built deck in an iframe, as a phone article ("read") or a 16:9 slide ("present").
- * With `current`, the preview shows that slide (0-based) and keeps it across reloads; with `onSlideClick`,
- * clicking a slide reports its index instead of advancing the deck.
+ * Live preview of a built deck in an iframe, as the scrolling web page ("web") or a 16:9 slide ("present").
+ * With `current`, the preview shows that slide (0-based); with `onSlideClick`, clicking a slide reports its index
+ * instead of advancing the deck. Scrolling the web page never changes `current`.
+ * A rebuilt `html` reloads the iframe and puts it back where it was, without replaying the entrance of what is in view.
  * The preview fills its container with a bare thin-line frame (the studio canvas).
- * `single` (present mode) shows only the current slide: no deck chrome, steps fully shown, no keyboard, click or swipe navigation.
+ * `single` is for a host with its own mode switch: no present button and no runtime shortcuts; in present mode also
+ * only the current slide: no deck chrome, steps fully shown, no click or swipe navigation.
  * `viewOnly` blocks selecting, copying, the context menu and printing inside the iframe.
  */
 export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = false, single = false }: {
   html: string;
-  mode: "read" | "present";
+  mode: "web" | "present";
   onSlideClick?: (index: number) => void;
   current?: number;
   viewOnly?: boolean;
@@ -25,53 +31,116 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
   const shown = useRef(current);
   const pinned = single && mode === "present";
   const pin = useRef(pinned);
+  // Where the web page is scrolled to: the runtime's current section and how far past its top edge.
+  const place = useRef<{ index: number; offset: number } | null>(null);
+  // A page the author picked by clicking it in the preview is already where they are looking; scrolling to its top would yank the page.
+  const picked = useRef<number | null>(null);
+  const [first] = useState(html);
+  const rebuilt = html !== first;
   useEffect(() => { click.current = onSlideClick; shown.current = current; pin.current = pinned; });
 
   const src = useMemo(() => {
     // pin the mode: the iframe may be measured before it reaches its final size
-    const doc = protectHtml(html, { viewOnly, watermark: null }).replace("</head>", `<meta name="webdeck:mode" content="${mode}"><base target="_blank"></head>`);
-    const noHistory = (s: string) => s.replace("</head>", '<script>history.replaceState=function(){};</script></head>');
-    const out = mode === "read" ? noHistory(doc) : noHistory(doc.replace("<main", '<script>location.hash="";</script><main'));
+    const doc = protectHtml(html, { viewOnly, watermark: null }).replace("</head>", `<meta name="webdeck:mode" content="${mode}"><base target="_blank"><script>history.replaceState=function(){};</script>${BOOTED}</head>`);
+    if (mode === "web") return doc.replace("</head>", `${single ? WEB_SINGLE : ""}${rebuilt ? STILL : ""}</head>`);
+    const out = doc.replace("<main", '<script>location.hash="";</script><main');
     return pinned ? out.replace("</head>", `${SINGLE}</head>`) : out;
-  }, [html, mode, viewOnly, pinned]);
+  }, [html, mode, viewOnly, pinned, single, rebuilt]);
 
-  // Brings the given slide into view inside the iframe (present: switch slide; read: scroll to its frame).
   const show = useCallback((index: number | undefined) => {
-    const win = frame.current?.contentWindow as (Window & { webdeck?: Runtime }) | null | undefined;
-    if (index === undefined || !win?.webdeck) return;
-    if (win.webdeck.mode === "present") win.webdeck.go(index + 1);
-    else win.document.getElementById(`slide-${index + 1}`)?.scrollIntoView({ block: "start" });
+    const win = frame.current?.contentWindow as Deck | null | undefined;
+    if (index !== undefined) win?.webdeck?.go(index + 1);
   }, []);
 
-  useEffect(() => { show(current); }, [current, show]);
+  useEffect(() => {
+    const inView = picked.current === current;
+    picked.current = null;
+    if (!inView) show(current);
+  }, [current, show]);
 
-  const onLoad = () => {
-    const win = frame.current?.contentWindow;
-    if (!win) return;
-    show(shown.current);
-    win.document.addEventListener("click", (e) => {
+  // Coming back from present mode, the selected page wins over where the web page was left.
+  useEffect(() => { if (shown.current !== undefined) place.current = null; }, [mode]);
+
+  // Runs inside the runtime's own boot, so the page is back in place before it can be painted anywhere else.
+  const onBoot = useCallback((el: HTMLIFrameElement) => {
+    const win = el.contentWindow as Deck | null;
+    if (!win?.webdeck) return;
+    const doc = win.document;
+    const web = win.webdeck.mode === "web";
+    const at = web && place.current ? doc.getElementById(`slide-${place.current.index + 1}`) : null;
+    if (at && place.current) win.scrollTo({ top: win.scrollY + at.getBoundingClientRect().top + place.current.offset, behavior: "instant" });
+    else show(shown.current);
+    // two frames: the runtime reveals the sections in view on the first one, still without motion
+    win.requestAnimationFrame(() => win.requestAnimationFrame(() => doc.documentElement.classList.remove("wd-still")));
+    if (web) {
+      win.addEventListener("scroll", () => {
+        const index = (win.webdeck?.index ?? 1) - 1;
+        const top = doc.getElementById(`slide-${index + 1}`)?.getBoundingClientRect().top;
+        if (top !== undefined) place.current = { index, offset: -top };
+      }, { passive: true });
+    }
+    doc.addEventListener("click", (e) => {
       if (!click.current && !pin.current) return;
       const target = e.target as Element | null;
       if (target?.closest("a,button,input,textarea,select")) return;
       const section = target?.closest("section.slide");
       if (!section) return;
       e.stopPropagation();
-      click.current?.(Number(section.getAttribute("data-index")) - 1);
+      const index = Number(section.getAttribute("data-index")) - 1;
+      if (click.current && index !== shown.current) picked.current = index;
+      click.current?.(index);
     }, true);
-  };
+  }, [show]);
 
-  return mode === "read" ? (
-    <iframe ref={frame} title="preview" srcDoc={src} onLoad={onLoad} className="h-full w-[390px] max-w-full border border-line bg-white" />
+  const attach = useCallback((el: HTMLIFrameElement | null) => {
+    frame.current = el;
+    if (!el) return;
+    const on = () => onBoot(el);
+    el.addEventListener(BOOT_EVENT, on);
+    return () => { el.removeEventListener(BOOT_EVENT, on); frame.current = null; };
+  }, [onBoot]);
+
+  return mode === "web" ? (
+    <Scaled>
+      {(style) => <iframe ref={attach} title="preview" srcDoc={src} className="absolute left-0 top-0 origin-top-left border-0" style={style} />}
+    </Scaled>
   ) : (
     // a size container, so the frame can be the largest 16:9 box that fits both ways
     <div className="flex h-full w-full items-center justify-center [container-type:size]">
-      <iframe ref={frame} title="preview" srcDoc={src} onLoad={onLoad} className="aspect-video w-[min(100cqw,calc(100cqh*16/9))] border border-line bg-white" />
+      <iframe ref={attach} title="preview" srcDoc={src} className="aspect-video w-[min(100cqw,calc(100cqh*16/9))] border border-line bg-white" />
+    </div>
+  );
+}
+
+/** Fills its container with a child laid out at least `WEB_WIDTH` wide and scaled down to fit; the child's height is one container-full. */
+function Scaled({ children }: { children: (style: CSSProperties) => ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    // fires once on observe, before the first paint
+    const observer = new ResizeObserver(() => setSize({ width: el.clientWidth, height: el.clientHeight }));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const scale = size ? Math.min(1, size.width / WEB_WIDTH) : 1;
+  return (
+    <div ref={box} className="relative h-full w-full overflow-hidden border border-line bg-white">
+      {size && size.width > 0 && children({ width: size.width / scale, height: size.height / scale, transform: `scale(${scale})` })}
     </div>
   );
 }
 
 // Capture listeners on window fire before the runtime's key handler (document) and swipe handlers (the deck).
+const NO_KEYS = '<script>window.addEventListener("keydown",function(e){if(!e.metaKey&&!e.ctrlKey&&!e.altKey)e.stopImmediatePropagation()},true);</script>';
 const SINGLE =
-  "<style>.wd-progress,.wd-counter,.wd-notes-panel{display:none!important}.wd-step{opacity:1!important;transform:none!important}</style>" +
-  '<script>window.addEventListener("keydown",function(e){if(!e.metaKey&&!e.ctrlKey&&!e.altKey)e.stopImmediatePropagation()},true);' +
-  '["touchstart","touchend"].forEach(function(t){window.addEventListener(t,function(e){e.stopPropagation()},{capture:true,passive:true})});</script>';
+  "<style>.wd-progress,.wd-counter,.wd-notes-panel{display:none!important}.wd-step{opacity:1!important;transform:none!important}</style>" + NO_KEYS +
+  '<script>["touchstart","touchend"].forEach(function(t){window.addEventListener(t,function(e){e.stopPropagation()},{capture:true,passive:true})});</script>';
+const WEB_SINGLE = "<style>.wd-counter{display:none!important}</style>" + NO_KEYS;
+// Passes the runtime's ready event up to the iframe element. The load event comes later: after images, and after frames
+// the browser may paint in between.
+const BOOT_EVENT = "webdeck:boot";
+const BOOTED = `<script>addEventListener("webdeck:ready",function(){frameElement&&frameElement.dispatchEvent(new Event("${BOOT_EVENT}"))})</script>`;
+// The runtime skips entrance motion while <html> has this class; the host takes it off once the page is back in place.
+const STILL = '<script>document.documentElement.classList.add("wd-still")</script>';

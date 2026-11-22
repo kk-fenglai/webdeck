@@ -19,21 +19,41 @@ async function ownDeck(id: string) {
   return { m, deck };
 }
 
+type Membership = Awaited<ReturnType<typeof requireMembership>>;
+
+async function insertProposal(m: Membership, v: { title: string; customerName: string | null; customerCountry: string | null; lang: string; theme: unknown }) {
+  const theme = parseTheme(v.theme, m.org.settings.defaultTheme, "vault");
+  const markdown = proposalTemplate(v.lang, {
+    title: v.title, company: m.org.brand.companyName || m.org.name, customer: v.customerName ?? "", country: v.customerCountry ?? "",
+    rep: m.user.name || m.user.email, whatsapp: m.member.whatsapp || m.org.brand.whatsapp,
+  });
+  const [deck] = await db.insert(decks).values({ orgId: m.org.id, ownerId: m.user.id, title: v.title, customerName: v.customerName, customerCountry: v.customerCountry, lang: v.lang, theme, markdown }).returning();
+  await createVersion(deck, m.org, markdown, m.user.id, "模板");
+  return deck;
+}
+
 export async function createDeck(formData: FormData) {
   const m = await requireMembership();
   const title = String(formData.get("title") ?? "").trim();
   if (!title) return;
-  const customerName = String(formData.get("customerName") ?? "").trim() || null;
-  const customerCountry = String(formData.get("customerCountry") ?? "").trim() || null;
-  const lang = String(formData.get("lang") ?? "en");
-  const theme = parseTheme(formData.get("theme"), m.org.settings.defaultTheme, "vault");
-  const markdown = proposalTemplate(lang, {
-    title, company: m.org.brand.companyName || m.org.name, customer: customerName ?? "", country: customerCountry ?? "",
-    rep: m.user.name || m.user.email, whatsapp: m.member.whatsapp || m.org.brand.whatsapp,
+  const deck = await insertProposal(m, {
+    title,
+    customerName: String(formData.get("customerName") ?? "").trim() || null,
+    customerCountry: String(formData.get("customerCountry") ?? "").trim() || null,
+    lang: String(formData.get("lang") ?? "en"),
+    theme: formData.get("theme"),
   });
-  const [deck] = await db.insert(decks).values({ orgId: m.org.id, ownerId: m.user.id, title, customerName, customerCountry, lang, theme, markdown }).returning();
-  await createVersion(deck, m.org, markdown, m.user.id, "模板");
   redirect(`/decks/${deck.id}`);
+}
+
+/** Creates a named proposal from the starter template in the org's default language; a missing name comes back as a message, no redirect. */
+export async function startProposal(input: { title: string }): Promise<{ id: string } | { error: string }> {
+  const m = await requireMembership();
+  const title = String(input.title ?? "").trim().slice(0, 120);
+  if (!title) return { error: "请填写工程名称" };
+  const deck = await insertProposal(m, { title, customerName: null, customerCountry: null, lang: m.org.settings.defaultLang ?? "en", theme: null });
+  revalidatePath("/home");
+  return { id: deck.id };
 }
 
 export async function saveMarkdown(id: string, markdown: string): Promise<{ ok: boolean; version?: number; error?: string }> {

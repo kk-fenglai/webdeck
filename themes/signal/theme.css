@@ -198,46 +198,92 @@ html[data-theme="signal"]:lang(zh) .slide th { font-size: 14px; }
 }
 [data-theme="signal"] .wd-counter button { color: var(--sg-warm); }
 
-/* @after-base: rules below load after runtime/webdeck.css so they win ties with its phone article-mode block */
-@media (max-width: 760px) {
-  [data-theme="signal"] body.wd-read .slide { padding: 64px 22px 30px; }
-  [data-theme="signal"] body.wd-read .slide:not(.cover):not(.center)::after { top: 24px; inset-inline: 22px; font-size: 10px; padding-bottom: 8px; }
-  [data-theme="signal"] body.wd-read .slide h1 { font-size: 34px; line-height: 1.1; }
-  [data-theme="signal"] body.wd-read .slide h2 { font-size: 27px; line-height: 1.2; margin-bottom: 18px; }
-  [data-theme="signal"] body.wd-read .slide h3 { font-size: 11px; gap: 10px; margin-bottom: 12px; }
-  [data-theme="signal"] body.wd-read .slide h3::before { width: 24px; }
-  [data-theme="signal"] body.wd-read .slide p,
-  [data-theme="signal"] body.wd-read .slide li { font-size: 16px; line-height: 1.6; }
-  [data-theme="signal"] body.wd-read .slide table { font-size: 14px; white-space: normal; }
-  [data-theme="signal"] body.wd-read .slide td .wd-todo { white-space: nowrap; }
-  [data-theme="signal"] body.wd-read .slide th { font-size: 10px; letter-spacing: .06em; }
-  [data-theme="signal"] body.wd-read .slide td:first-child { white-space: nowrap; }
-  [data-theme="signal"] body.wd-read .slide th,
-  [data-theme="signal"] body.wd-read .slide td { padding: 9px 10px 9px 0; }
-  [data-theme="signal"] body.wd-read .slide blockquote { font-size: 22px; padding: 0; border: 0; }
-  [data-theme="signal"] body.wd-read .slide blockquote::before { margin-bottom: 18px; }
-  [data-theme="signal"] body.wd-read .slide pre code { font-size: 13px; }
-  [data-theme="signal"] body.wd-read .slide.cover { padding: 48px 22px 32px; }
-  [data-theme="signal"] body.wd-read .slide.cover h1 { font-size: 38px; margin-bottom: 28px; }
-  [data-theme="signal"] body.wd-read .slide.cover h1::before { margin-bottom: 24px; }
-  [data-theme="signal"] body.wd-read .slide.cover p { font-size: 15px; padding-top: 14px; }
-  [data-theme="signal"] body.wd-read .slide.center { padding: 48px 22px 40px; }
-  [data-theme="signal"] body.wd-read .slide.center h2 { font-size: 32px; margin-bottom: 20px; }
-  [data-theme="signal"] body.wd-read .slide.center h2::before { margin-bottom: 22px; }
-  [data-theme="signal"] body.wd-read .slide.center blockquote { font-size: 25px; }
-  [data-theme="signal"] body.wd-read .slide.center > p { font-size: 15px; }
-  [data-theme="signal"] body.wd-read .slide.center blockquote + p { font-size: 11px; }
-  [data-theme="signal"] body.wd-read .slide.split { gap: 0; }
-  [data-theme="signal"] body.wd-read .slide.split > .col { padding: 18px 0 0; }
-  [data-theme="signal"] body.wd-read .slide.split > .col + .col { border-inline-start: 0; border-top: 1px solid var(--sg-rule); padding: 20px 0 0; margin-top: 8px; }
-  [data-theme="signal"] body.wd-read .slide .wd-src { font-size: 10px; }
-  html[data-theme="signal"]:lang(zh) body.wd-read .slide h3 { font-size: 13px; }
-  html[data-theme="signal"]:lang(zh) body.wd-read .slide th { font-size: 12px; }
-  html[data-theme="signal"]:lang(zh) body.wd-read .slide p,
-  html[data-theme="signal"]:lang(zh) body.wd-read .slide li { line-height: 1.75; }
-}
-
 /* navy slides: the bone-slide series colours would vanish on navy, so charts there use the light set */
 [data-theme="signal"] .slide.cover, [data-theme="signal"] .slide.center {
   --wd-chart-1: var(--sg-gold); --wd-chart-2: var(--sg-bone); --wd-chart-3: #8A96A8; --wd-chart-4: var(--sg-warm);
+}
+
+/* web form: bone and deeper bone for reading sections, navy for the cover and statements. The page colours live on
+ * <body>, so inside a section the per-surface roles point at the page's variables and every rule above follows the tone.
+ * The two golds are registered as colours so they fade with the background instead of flipping against it. */
+@property --sg-web-accent { syntax: "<color>"; inherits: true; initial-value: #806128; }
+@property --sg-web-mark { syntax: "<color>"; inherits: true; initial-value: #9A7A3C; }
+@media screen {
+  [data-theme="signal"] body.wd-web {
+    --wd-web-muted: #5A6270; --wd-web-line: #CAC4B4;
+    --wd-motion-dist: clamp(16px, 2vw, 24px); --wd-motion-dur: .9s; --wd-motion-gap: 110ms;
+  }
+  /* the 80px grid is on the page at 3% white all the time: invisible on bone, it appears as the page turns navy */
+  [data-theme="signal"] body.wd-web[data-tone] {
+    background-image: linear-gradient(rgba(255,255,255,.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.03) 1px, transparent 1px);
+    background-size: 80px 80px;
+  }
+  [data-theme="signal"] body.wd-web[data-tone="b"] { --wd-web-bg: var(--sg-bone-alt); --wd-web-line: #BDB6A4; }
+  [data-theme="signal"] body.wd-web[data-tone="band"],
+  [data-theme="signal"] body.wd-web[data-tone="cover"] {
+    --wd-web-bg: var(--sg-navy); --wd-web-fg: var(--sg-warm); --wd-web-muted: #8A96A8; --wd-web-line: #2E3D5C;
+    --wd-chart-1: var(--sg-gold); --wd-chart-2: var(--sg-bone); --wd-chart-3: #8A96A8; --wd-chart-4: var(--sg-warm);
+  }
+  [data-theme="signal"] body.wd-web .wd-deck {
+    --sg-web-accent: var(--sg-gold-deep); --sg-web-mark: #9A7A3C;
+    transition: --sg-web-accent .7s ease, --sg-web-mark .7s ease;
+  }
+  /* deep gold alone is 4.4:1 on the deeper bone */
+  [data-theme="signal"] body.wd-web[data-tone="b"] .wd-deck { --sg-web-accent: color-mix(in srgb, var(--sg-gold-deep) 90%, var(--sg-ink)); --sg-web-mark: #8C6E34; }
+  [data-theme="signal"] body.wd-web[data-tone="band"] .wd-deck,
+  [data-theme="signal"] body.wd-web[data-tone="cover"] .wd-deck { --sg-web-accent: var(--sg-gold); --sg-web-mark: var(--sg-gold); }
+  [data-theme="signal"] body.wd-web .slide {
+    --wd-bg: var(--wd-web-bg); --wd-fg: var(--wd-web-fg); --wd-muted: var(--wd-web-muted);
+    --wd-surface: color-mix(in srgb, var(--wd-web-fg) 8%, transparent);
+    --sg-rule: var(--wd-web-line); --sg-rule-strong: color-mix(in srgb, var(--wd-web-fg) 50%, transparent);
+    --sg-accent-text: var(--sg-web-accent); --sg-mark: var(--sg-web-mark); --sg-meta: var(--wd-web-muted);
+    --wd-chart-1: inherit; --wd-chart-2: inherit; --wd-chart-3: inherit; --wd-chart-4: inherit;
+  }
+  [data-theme="signal"] body.wd-web .slide.cover::before,
+  [data-theme="signal"] body.wd-web .slide.center::before { content: none; }
+  [data-theme="signal"] body.wd-web .slide:not(.cover):not(.center)::after { top: clamp(26px, 5vh, 52px); inset-inline: clamp(22px, 6vw, 96px); }
+
+  [data-theme="signal"] body.wd-web .slide h1 { font-size: clamp(34px, 5.4vw, 76px); }
+  [data-theme="signal"] body.wd-web .slide h2 { font-size: clamp(27px, 3.5vw, 48px); max-width: 30em; }
+  [data-theme="signal"] body.wd-web .slide h3 { font-size: clamp(11px, 1vw, 13px); }
+  [data-theme="signal"] body.wd-web .slide th { font-size: clamp(10px, .95vw, 12px); border-bottom-color: var(--sg-rule-strong); }
+  [data-theme="signal"] body.wd-web .slide th,
+  [data-theme="signal"] body.wd-web .slide td { padding: clamp(9px, 1vw, 13px) clamp(12px, 1.6vw, 20px) clamp(9px, 1vw, 13px) 0; }
+  [data-theme="signal"] body.wd-web .slide blockquote { padding: 0; color: var(--wd-web-fg); font-size: clamp(22px, 2.9vw, 38px); }
+  [data-theme="signal"] body.wd-web .slide blockquote::before { margin-bottom: clamp(18px, 2.2vw, 28px); }
+
+  [data-theme="signal"] body.wd-web .slide.cover h1 { font-size: clamp(38px, 7vw, 100px); margin-bottom: clamp(26px, 3.2vw, 44px); }
+  [data-theme="signal"] body.wd-web .slide.cover h1::before { margin-bottom: clamp(24px, 3vw, 40px); }
+  [data-theme="signal"] body.wd-web .slide.cover p { font-size: clamp(15px, 1.5vw, 20px); }
+  [data-theme="signal"] body.wd-web .slide.center h2 { font-size: clamp(32px, 5.4vw, 72px); max-width: 16em; }
+  [data-theme="signal"] body.wd-web .slide.center h2::before { margin-bottom: clamp(22px, 2.6vw, 34px); }
+  [data-theme="signal"] body.wd-web .slide.center blockquote { font-size: clamp(25px, 4vw, 56px); }
+  [data-theme="signal"] body.wd-web .slide.center > p { font-size: clamp(15px, 1.5vw, 20px); }
+  [data-theme="signal"] body.wd-web .slide.center blockquote + p { font-size: clamp(11px, 1vw, 13px); }
+  [data-theme="signal"] body.wd-web .slide.split { gap: 28px 0; }
+  [data-theme="signal"] body.wd-web .slide.split > .col { padding-inline-end: clamp(20px, 3.8vw, 56px); }
+  [data-theme="signal"] body.wd-web .slide.split > .col + .col { padding-inline: clamp(20px, 3.8vw, 56px) 0; }
+  html[data-theme="signal"]:lang(zh) body.wd-web .slide h3 { font-size: clamp(13px, 1.2vw, 15px); }
+  html[data-theme="signal"]:lang(zh) body.wd-web .slide th { font-size: clamp(12px, 1.1vw, 14px); }
+  html[data-theme="signal"]:lang(zh) body.wd-web .slide.center blockquote + p { font-size: clamp(13px, 1.2vw, 15px); }
+
+  /* chrome: hairline boxes and mono capitals */
+  [data-theme="signal"] body.wd-web .wd-progress { background: var(--sg-gold-deep); }
+  [data-theme="signal"] body.wd-web[data-tone="band"] .wd-progress,
+  [data-theme="signal"] body.wd-web[data-tone="cover"] .wd-progress { background: var(--sg-gold); }
+  [data-theme="signal"] body.wd-web .wd-counter button { border-radius: 0; }
+  [data-theme="signal"] body.wd-web .wd-nav { border-radius: 0; font: 500 11px/1 var(--wd-mono); letter-spacing: .1em; text-transform: uppercase; }
+  [data-theme="signal"] body.wd-web .wd-more { font: 500 11px/1.4 var(--wd-mono); letter-spacing: .14em; text-transform: uppercase; border-bottom-color: var(--sg-gold-deep); }
+  [data-theme="signal"] body.wd-web .wd-hint { border-width: 1px; border-radius: 0; }
+  [data-theme="signal"] body.wd-web .wd-tip { border-radius: 0; background: var(--sg-ink); color: var(--sg-warm); font-family: var(--wd-mono); }
+  html[data-theme="signal"]:lang(zh) body.wd-web .wd-nav,
+  html[data-theme="signal"]:lang(zh) body.wd-web .wd-more { letter-spacing: 0; text-transform: none; }
+}
+@media screen and (max-width: 760px) {
+  [data-theme="signal"] body.wd-web .slide.split { gap: 0; }
+  [data-theme="signal"] body.wd-web .slide.split > .col { padding: 18px 0 0; }
+  [data-theme="signal"] body.wd-web .slide.split > .col + .col { border-inline-start: 0; border-top: 1px solid var(--sg-rule); padding: 20px 0 0; margin-top: 8px; }
+}
+@media screen and (prefers-reduced-motion: reduce) {
+  [data-theme="signal"] body.wd-web .wd-deck { transition: none; }
 }

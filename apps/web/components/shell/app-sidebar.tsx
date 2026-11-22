@@ -2,9 +2,10 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { ChevronDown, PanelLeft } from "lucide-react";
+import { ChevronDown, PanelLeft, SquarePen } from "lucide-react";
 import { useT } from "@/components/i18n";
 import { NAV } from "./nav";
+import { NewProjectButton, NewProjectDialog } from "./new-project";
 
 export const DRAWER_EVENT = "shell:drawer";
 const COLLAPSE_KEY = "webdeck.sidebar.collapsed";
@@ -53,6 +54,10 @@ function SidebarBody({ org, user, logout, onCollapse, onNavigate }: Props & { on
         )}
       </div>
       <nav className="flex flex-col gap-0.5 px-3 pt-2">
+        <NewProjectButton onOpen={onNavigate} className="flex h-9 items-center gap-1.5 rounded-[10px] px-2.5 text-left text-sm tracking-[-0.15px] hover:bg-hover">
+          <SquarePen size={18} className="shrink-0" />
+          <span className="truncate">{t("新建工程")}</span>
+        </NewProjectButton>
         {NAV.map((n) => {
           const on = n.match(path, search);
           const Icon = n.icon;
@@ -108,6 +113,7 @@ export function AppSidebar(props: Props) {
 
   return (
     <>
+      <NewProjectDialog />
       {collapsed ? (
         <button type="button" onClick={() => setCollapse(false)} aria-label={t("展开侧边栏")}
           className="fixed left-3 top-[10px] z-20 hidden h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-hover lg:flex">

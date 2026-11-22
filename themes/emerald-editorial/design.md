@@ -1,6 +1,6 @@
 # Emerald Editorial · design
 
-Adapted from the Emerald Editorial template in beautiful-html-templates (MIT, see `../NOTICE`). The upstream system is a fixed 1920×1080 stage; this is the WebDeck version on a 1280×720 canvas, styled only through the Markdown element vocabulary, with a phone article mode.
+Adapted from the Emerald Editorial template in beautiful-html-templates (MIT, see `../NOTICE`). The upstream system is a fixed 1920×1080 stage; this is the WebDeck version on a 1280×720 canvas, styled only through the Markdown element vocabulary, with a scrolling web form (section 8).
 
 ## 1. Overview
 
@@ -12,7 +12,7 @@ A proposal that reads like the front of a serious magazine. One heavy display fa
 | --- | --- | --- |
 | `--ee-emerald` | `#3CD896` | Default page background. Text and rule colour on navy pages. Text in the table header band and in `strong` blocks. |
 | `--ee-ink` | `#0F1A5C` | All text on emerald. Every structural rule. Table header band. Background of `.center` pages, `pre` and `strong`. |
-| `--ee-paper` | `#F1E9D6` | `.wd-todo` slips, inline `code`, the stage behind the pages in article mode, the counter text. |
+| `--ee-paper` | `#F1E9D6` | `.wd-todo` slips, inline `code`, the stage behind the pages in read mode, the counter text. |
 | `--ee-rule` | `rgba(15,26,92,.22)` | Hairlines between table rows. Nothing else. |
 
 Colour flips are always emerald on navy or navy on emerald. Paper is a third surface for things that are not finished (open facts) or not prose (code). Do not add a fourth hue: no red for warnings, no yellow highlighter, no brand colours. Navy on emerald measures about 9:1, so small text stays in that direction.
@@ -106,6 +106,14 @@ When you rewrite a single slide in this theme:
 - Never add images, emoji, HTML or inline styles to imitate decoration. The theme draws the rules, folio and brackets.
 - If the content does not fit these limits, split it into two slides. Don't compress it.
 
-## 8. Phone article mode (below 760px)
+## 8. Web form
 
-Pages become flowing sections on the oat-paper stage, with square corners and no shadow. The masthead double rule and folio stay, scaled to 22px insets. Headlines drop to 32px (cover 44px, closing 44px). Body is 16px, `h3` 21px with a 2px rule. Step numerals are 22px in a 44px margin. Tables return to full width and wrap inside cells, with 10px uppercase heads and 13px cells. Quotes are 28px on navy pages. The cover keeps its brackets at 22px and is centred in at least 70% of the viewport height. Chinese uppercase chrome becomes 14px.
+The form a shared link opens in. Desktop and phone use one set of `clamp()` sizes: `h1` 40 to 92px, cover title 44 to 132px, `h2` 32 to 70px, closing headline 44 to 116px, statement quote 28 to 68px, `h3` 21 to 31px, body 16 to 22px, tracked uppercase lines 12 to 16px (Chinese 14 to 19px), step numerals 22 to 38px.
+
+The page is one long emerald field. Tones `a`, `b` and `cover` are all emerald with navy ink, so the saturated page never thins out into a paler alternate. `.center` sections are the `band` tone and flip to navy with emerald type, with the light chart set. The flip stays as rare as it is in the deck.
+
+Inside a section `--ee-ink` and `--ee-emerald` are remapped to `--wd-web-fg` and `--wd-web-bg`, so every ink rule, table band and `strong` block follows the tone and fades with the background. Oat-paper slips (`.wd-todo`, inline `code`) keep navy text on every tone.
+
+Each section is still a page. It fills its frame, the double-rule masthead sits at its head and the folio at its foot, and the content is centred between them. The cover fills the first screen as a centred playbill; its closing double rule sits above the scroll hint. The subtitle keeps its brackets.
+
+Motion is a little quicker and longer-travelled than the default: 22 to 40px, .7s, 80ms between blocks. Chrome is square: the present button has a 3px ink border, the section navigation and the table "more" button are tracked uppercase Manrope 800, the scroll hint is a square outline.

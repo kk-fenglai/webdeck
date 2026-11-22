@@ -5,7 +5,7 @@ import { Save, Send, Share2, Trash2 } from "lucide-react";
 import { buildDeck } from "@webdeck/deck";
 import { useT } from "@/components/i18n";
 import { StudioShell } from "@/components/studio/studio-shell";
-import { Canvas } from "@/components/studio/canvas";
+import { Canvas, type PreviewMode } from "@/components/studio/canvas";
 import { Dialog } from "@/components/studio/dialog";
 import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
@@ -48,7 +48,7 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, canEdit, save
   const queryKey = JSON.stringify(query);
   const [seenQuery, setSeenQuery] = useState(queryKey);
   const [notice] = useState(() => resolveStudioQuery("proposal", query).notice);
-  const [mode, setMode] = useState<"read" | "present">("present");
+  const [mode, setMode] = useState<PreviewMode>("web");
   const [draft, setDraft] = useState<{ index: number; text: string } | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");

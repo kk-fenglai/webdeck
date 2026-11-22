@@ -42,7 +42,6 @@ export function Composer({ departments, defaultDepartment, defaultKind, aiAvaila
   const [failed, setFailed] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
-
   // generateDeck failed and redirected to /home?error=…: put the brief back, and drop ?error so a reload doesn't repeat it
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -118,7 +117,7 @@ export function Composer({ departments, defaultDepartment, defaultKind, aiAvaila
   };
 
   return (
-    <form id="new" action={report ? undefined : generateDeck} onSubmit={onSubmit} className="scroll-mt-8">
+    <form action={report ? undefined : generateDeck} onSubmit={onSubmit} >
       <input type="hidden" name="brief" value={text.trim()} />
       <input type="hidden" name="lang" value={lang === "en" ? "en" : "zh-CN"} />
       <input type="hidden" name="from" value="home" />
@@ -185,7 +184,7 @@ function Pill({ report, kind, onKind, text, onText, dragging, busy, onPick, aiAv
   const waiting = busy || pending;
   return (
     <div {...dropHandlers}
-      className={`composer-shadow flex h-12 items-center gap-1 rounded-[28px] border border-line pl-1 pr-2 lg:h-[52px] ${dragging ? "bg-surface" : "bg-background"}`}>
+      className={`composer-shadow flex h-12 items-center gap-1 rounded-[28px] border border-line pl-1 pr-2 focus-within:border-text lg:h-[52px] ${dragging ? "bg-surface" : "bg-background"}`}>
       <div className="lang shrink-0" role="group" aria-label={t("类型")}>
         <button type="button" aria-pressed={kind === "report"} disabled={waiting} onClick={() => onKind("report")}>{t("汇报@kind")}</button>
         <button type="button" aria-pressed={kind === "proposal"} disabled={waiting} onClick={() => onKind("proposal")}>{t("方案@kind")}</button>

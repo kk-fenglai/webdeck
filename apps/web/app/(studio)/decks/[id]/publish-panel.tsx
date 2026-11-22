@@ -30,6 +30,7 @@ export async function PublishPanel({ deck, pub, latestVersion, justPublished }: 
                 <a className="btn-ghost h-9 px-4" href={`/p/${pub!.slug}`} target="_blank" rel="noopener">{t("打开链接")}</a>
                 <a className="btn-ghost h-9 px-4" href={`https://wa.me/?text=${encodeURIComponent(waText)}`} target="_blank" rel="noopener">{t("发到 WhatsApp")}</a>
                 <a className="btn-ghost h-9 px-4" href={`mailto:?subject=${encodeURIComponent(deck.title)}&body=${encodeURIComponent(mailBody)}`}>{t("发邮件")}</a>
+                <CopyButton text={`${deck.title}\n\n${mailBody}`} label={t("复制邮件内容")} className="btn-ghost h-9 px-4" />
               </div>
               <p className="mt-2 text-xs text-muted">{t("线上版本：第 {n} 版 · 发布于 {a} · 最近更新 {b}", { n: pub!.version, a: fmtDate(pub!.publishedAt), b: fmtDate(pub!.updatedAt) })}{latestVersion > pub!.version ? " · " + t("编辑器已到第 {n} 版，点下方「发布当前版本」同步", { n: latestVersion }) : ""}</p>
             </div>
@@ -81,7 +82,7 @@ export async function PublishPanel({ deck, pub, latestVersion, justPublished }: 
         <div>
           <div className="label mb-2 text-text">{t("客户会看到什么")}</div>
           <ul className="list-disc space-y-1 pl-4">
-            <li>{t("手机上是可滚动的文章模式，电脑上是 16:9 放映模式，按 M 切换。")}</li>
+            <li>{t("打开是一个可以滚动的网页，手机和电脑都一样；电脑上按 M 切到 16:9 放映。")}</li>
             <li>{t("WhatsApp / 邮件里显示带标题的预览卡片。")}</li>
             <li>{t("你修改后重新发布，已打开的页面 60 秒内提示刷新，不需要重发。")}</li>
             <li>{t("页面底部带隐私说明；不设第三方 Cookie。")}</li>

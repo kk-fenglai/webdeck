@@ -9,7 +9,7 @@ import { ReportDataPanel } from "@/components/report-data-panel";
 import { VersionList } from "@/components/report-menus";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
 import { StudioShell } from "@/components/studio/studio-shell";
-import { Canvas } from "@/components/studio/canvas";
+import { Canvas, type PreviewMode } from "@/components/studio/canvas";
 import { Dialog } from "@/components/studio/dialog";
 import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
@@ -74,7 +74,7 @@ export function ReportStudio(props: StudioProps) {
   const [turn, setTurn] = useState<Turn | null>(null);
   const [turnError, setTurnError] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
-  const [mode, setMode] = useState<"read" | "present">("present");
+  const [mode, setMode] = useState<PreviewMode>("web");
   const [submitted, setSubmitted] = useState(deck.submitted);
   const [query] = useState(() => resolveStudioQuery("report", props.initialQuery));
   const [panel, setPanel] = useState<PanelKey>(query.panel);

@@ -39,9 +39,18 @@ for (const t of index.themes) {
 
   for (const n of [1, 2, 3, 4]) if (!new RegExp(`--wd-chart-${n}\\s*:`).test(css)) fail(`${at}/theme.css`, `missing --wd-chart-${n} (series colour for report charts)`);
 
-  const desktop = css.replace(/@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}/g, "");
-  if (/font-size\s*:\s*\d+px/.test(desktop) && !/@media\s*\(max-width:\s*760px\)/.test(css)) {
-    fail(`${at}/theme.css`, "sets px font sizes but has no @media (max-width: 760px) block for phone article mode");
+  // The web form is one fluid layout for desktop and phone, so a theme that sets px sizes for the 16:9 canvas must restyle
+  // itself under body.wd-web. Those rules stay on screen (the PDF prints fixed 16:9 pages while body.wd-web is still set),
+  // and the old phone "article mode" (body.wd-read under a max-width query) is gone from the runtime.
+  const MEDIA = /@media([^{]*)\{((?:[^{}]*\{[^{}]*\})*[^{}]*)\}/g;
+  const outsideMedia = css.replace(MEDIA, "");
+  if (/font-size\s*:\s*\d+px/.test(outsideMedia) && !/body\.wd-web/.test(css)) {
+    fail(`${at}/theme.css`, "sets px font sizes but has no body.wd-web rules for the web form");
+  }
+  if (/\.wd-web/.test(outsideMedia)) fail(`${at}/theme.css`, "body.wd-web rules must be inside @media screen, or they change the printed 16:9 pages");
+  for (const [, query, body] of css.matchAll(MEDIA)) {
+    if (/\.wd-web/.test(body) && !/\bscreen\b/.test(query)) fail(`${at}/theme.css`, `body.wd-web rules must be inside @media screen, found in @media ${query.trim()}`);
+    if (/max-width/.test(query) && /body\.wd-read/.test(body)) fail(`${at}/theme.css`, `@media ${query.trim()} still styles body.wd-read (the removed phone article mode); move what is needed to body.wd-web`);
   }
 
   if (!LEGACY.has(t.slug)) {
