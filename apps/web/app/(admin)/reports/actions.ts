@@ -10,6 +10,7 @@ import { requireMembership } from "@/lib/tenant";
 import { accessFor, loadSpace, requireLevel } from "@/lib/reports/permissions";
 import { loadDeckData } from "@/lib/reports/store";
 import { applyManualEdit } from "@/lib/reports/studio";
+import { periodFor } from "@/lib/reports/period";
 import { publishDeck, revokePublication } from "@/lib/publish";
 import { deleteObject } from "@/lib/storage";
 import { shareUrl } from "@/lib/urls";
@@ -61,6 +62,19 @@ export async function startReport(input: { departmentId: string; period: string;
   (await cookies()).set(LAST_DEPARTMENT, dept.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
   revalidatePath("/home");
   return { id: deck.id };
+}
+
+/** What the new-project dialog needs to start a report: the org's departments with their current period, and the one used last. */
+export async function reportOptions(): Promise<{ departments: { id: string; name: string; period: string }[]; defaultDepartment: string | null }> {
+  const m = await requireMembership();
+  const rows = await db.select({ id: departments.id, name: departments.name, cadence: departments.cadence }).from(departments)
+    .where(and(eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).orderBy(asc(departments.sortOrder), asc(departments.name));
+  const now = new Date();
+  const last = (await cookies()).get(LAST_DEPARTMENT)?.value;
+  return {
+    departments: rows.map((d) => ({ id: d.id, name: d.name, period: periodFor(d.cadence, now) })),
+    defaultDepartment: rows.some((d) => d.id === last) ? last! : rows[0]?.id ?? null,
+  };
 }
 
 export async function createReport(formData: FormData) {

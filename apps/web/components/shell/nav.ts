@@ -1,4 +1,4 @@
-import { BookOpen, Clock, FolderOpen, LayoutDashboard, Settings, SquarePen, Users, type LucideIcon } from "lucide-react";
+import { BookOpen, Clock, FolderOpen, LayoutDashboard, Settings, Users, type LucideIcon } from "lucide-react";
 
 export type NavItem = {
   href: string;
@@ -12,7 +12,6 @@ const homeView = (view: string | null) => (path: string, search: URLSearchParams
   path === "/home" && (search.get("view") ?? null) === view;
 
 export const NAV: NavItem[] = [
-  { href: "/home#new", label: "新建工程", icon: SquarePen, match: () => false },
   { href: "/home", label: "最近", icon: Clock, match: homeView(null) },
   { href: "/home?view=mine", label: "我的工程", icon: FolderOpen, match: homeView("mine") },
   { href: "/home?view=shared", label: "分享给我的", icon: Users, match: homeView("shared") },

@@ -182,18 +182,6 @@ function Pill({ report, kind, onKind, text, onText, dragging, busy, onPick, aiAv
   const t = useT();
   const { pending } = useFormStatus();
   const waiting = busy || pending;
-  const brief = useRef<HTMLInputElement>(null);
-  // "New project" links to /home#new. The router focuses this input when it navigates here from another page, but a
-  // click made on /home itself, or a hard load, leaves focus where it was, so those two cases are handled here.
-  useEffect(() => {
-    const focus = () => brief.current?.focus();
-    if (window.location.hash === "#new") focus();
-    const onClick = (e: MouseEvent) => {
-      if ((e.target as Element | null)?.closest('a[href$="#new"]')) requestAnimationFrame(focus);
-    };
-    document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
-  }, []);
   return (
     <div {...dropHandlers}
       className={`composer-shadow flex h-12 items-center gap-1 rounded-[28px] border border-line pl-1 pr-2 focus-within:border-text lg:h-[52px] ${dragging ? "bg-surface" : "bg-background"}`}>
@@ -208,9 +196,9 @@ function Pill({ report, kind, onKind, text, onText, dragging, busy, onPick, aiAv
       {pending && !report ? (
         <span className="min-w-0 flex-1 truncate px-2 text-base text-muted">{t("正在生成…")}</span>
       ) : (
-        <input ref={brief} id="new" value={text} onChange={(e) => onText(e.target.value)} disabled={waiting} aria-label={t("要做什么")}
+        <input value={text} onChange={(e) => onText(e.target.value)} disabled={waiting} aria-label={t("要做什么")}
           placeholder={t("说一句要做的汇报或方案，拖入 Word、Excel、PDF…")}
-          className="h-full min-w-0 flex-1 scroll-mt-48 text-ellipsis bg-transparent px-2 text-base text-text outline-none placeholder:text-placeholder" />
+          className="h-full min-w-0 flex-1 text-ellipsis bg-transparent px-2 text-base text-text outline-none placeholder:text-placeholder" />
       )}
       {!report && !aiAvailable ? (
         <Link href="/decks/new" className="flex h-9 shrink-0 items-center rounded-full px-3 text-sm font-semibold text-text hover:bg-hover">{t("填写表单新建")}</Link>
