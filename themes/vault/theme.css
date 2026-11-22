@@ -38,14 +38,37 @@ html[data-theme="vault"] {
 [data-theme="vault"] .slide .wd-todo { background: #fff3bf; border-bottom: 2px solid #f0b400; padding: 0 4px; border-radius: 2px; }
 [data-theme="vault"] .slide .wd-src { display: inline-block; margin-inline-start: 6px; font-family: var(--wd-mono); font-size: 12px; color: rgba(0,0,0,.45); border: 1px solid rgba(0,0,0,.15); border-radius: 4px; padding: 0 5px; vertical-align: middle; cursor: help; }
 
-/* @after-base: rules below load after runtime/webdeck.css so they win ties with its phone article-mode block */
-@media (max-width: 760px) {
-  [data-theme="vault"] body.wd-read .slide h1, [data-theme="vault"] body.wd-read .slide.cover h1 { font-size: 40px; line-height: 1.02; }
-  [data-theme="vault"] body.wd-read .slide h2 { font-size: 30px; }
-  [data-theme="vault"] body.wd-read .slide h3 { font-size: 11px; margin-bottom: 8px; }
-  [data-theme="vault"] body.wd-read .slide p, [data-theme="vault"] body.wd-read .slide li { font-size: 16px; }
-  [data-theme="vault"] body.wd-read .slide th { font-size: 11px; }
-  [data-theme="vault"] body.wd-read .slide.center blockquote { font-size: 28px; }
-  [data-theme="vault"] body.wd-read .slide .wd-src { font-size: 10px; }
-  [data-theme="vault"] body.wd-read .slide.cover::after { height: 2px; }
+/* web form: page colours per section tone; every text colour below derives from --wd-web-fg so it follows the tone */
+@media screen {
+  [data-theme="vault"] body.wd-web { --wd-web-muted: rgba(0,0,0,.55); --wd-web-line: rgba(0,0,0,.12); }
+  [data-theme="vault"] body.wd-web[data-tone="b"] { --wd-web-bg: var(--wd-stage); }
+  [data-theme="vault"] body.wd-web[data-tone="band"] { --wd-web-bg: #0f1412; --wd-web-fg: #fff; --wd-web-muted: rgba(255,255,255,.62); --wd-web-line: rgba(255,255,255,.18); --wd-chart-1: #7fb59b; --wd-chart-2: #c9a961; --wd-chart-3: #a3a3a3; --wd-chart-4: #cfe3d8; }
+  [data-theme="vault"] body.wd-web[data-tone="cover"] { --wd-web-bg: var(--wd-brand); --wd-web-fg: #fff; --wd-web-muted: rgba(255,255,255,.82); --wd-web-line: rgba(255,255,255,.22); --wd-chart-1: #fff; --wd-chart-2: var(--wd-brand-2); --wd-chart-3: rgba(255,255,255,.6); --wd-chart-4: rgba(255,255,255,.35); }
+
+  [data-theme="vault"] body.wd-web .slide h1 { font-size: clamp(40px, 6.4vw, 92px); line-height: 1.02; color: color-mix(in srgb, var(--wd-web-fg) 88%, transparent); }
+  [data-theme="vault"] body.wd-web .slide h2 { font-size: clamp(30px, 4.2vw, 60px); line-height: 1.1; max-width: 18em; color: color-mix(in srgb, var(--wd-web-fg) 82%, transparent); }
+  [data-theme="vault"] body.wd-web .slide h3 { font-size: clamp(11px, 1vw, 14px); margin-bottom: 14px; color: color-mix(in srgb, var(--wd-web-fg) 52%, transparent); }
+  [data-theme="vault"] body.wd-web .slide p, [data-theme="vault"] body.wd-web .slide li { color: color-mix(in srgb, var(--wd-web-fg) 72%, transparent); }
+  [data-theme="vault"] body.wd-web .slide strong, [data-theme="vault"] body.wd-web .slide a { color: var(--wd-web-fg); }
+  [data-theme="vault"] body.wd-web .slide a { text-underline-offset: 4px; }
+  [data-theme="vault"] body.wd-web .slide li::marker { color: color-mix(in srgb, var(--wd-web-fg) 30%, transparent); }
+  [data-theme="vault"] body.wd-web .slide blockquote { border-color: var(--wd-web-line); color: color-mix(in srgb, var(--wd-web-fg) 80%, transparent); }
+  [data-theme="vault"] body.wd-web .slide blockquote p { color: inherit; margin: 0; }
+  [data-theme="vault"] body.wd-web .slide th { font-size: clamp(10px, .9vw, 13px); color: color-mix(in srgb, var(--wd-web-fg) 50%, transparent); }
+  [data-theme="vault"] body.wd-web .slide td { color: color-mix(in srgb, var(--wd-web-fg) 78%, transparent); }
+  [data-theme="vault"] body.wd-web .slide th, [data-theme="vault"] body.wd-web .slide td { padding: 16px 14px 16px 0; }
+  [data-theme="vault"] body.wd-web .slide .wd-todo { color: #000; }
+  [data-theme="vault"] body.wd-web .slide .wd-src { font-size: 11px; color: color-mix(in srgb, var(--wd-web-fg) 45%, transparent); border-color: var(--wd-web-line); }
+
+  [data-theme="vault"] body.wd-web .slide.cover { justify-content: flex-end; padding-bottom: clamp(96px, 16vh, 160px); }
+  [data-theme="vault"] body.wd-web .slide.cover::before { display: none; }
+  [data-theme="vault"] body.wd-web .slide.cover h1 { font-size: clamp(44px, 9vw, 150px); line-height: .95; max-width: 12em; color: var(--wd-web-fg); }
+  [data-theme="vault"] body.wd-web .slide.cover p { font-size: clamp(15px, 1.5vw, 22px); color: var(--wd-web-muted); }
+  [data-theme="vault"] body.wd-web .slide.cover::after { height: 2px; }
+  [data-theme="vault"] body.wd-web .slide.center blockquote { font-size: clamp(28px, 4.4vw, 64px); line-height: 1.15; max-width: 16em; margin-bottom: .6em; color: var(--wd-web-fg); }
+
+  [data-theme="vault"] body.wd-web .wd-progress { background: var(--wd-web-fg); opacity: .85; }
+  [data-theme="vault"] body.wd-web .wd-counter, [data-theme="vault"] body.wd-web .wd-more { font-size: 11px; letter-spacing: .05em; }
+  [data-theme="vault"] body.wd-web .wd-nav, [data-theme="vault"] body.wd-web .wd-more { font-family: var(--wd-mono); text-transform: uppercase; }
+  [data-theme="vault"] body.wd-web .wd-nav { font-size: 11px; letter-spacing: .04em; }
 }
