@@ -1,6 +1,6 @@
 # Signal design specification
 
-Adapted from the Signal template in [beautiful-html-templates](https://github.com/zarazhangrui/beautiful-html-templates) (MIT, see `../NOTICE`). The upstream is a viewport-fluid 1920×1080 deck with its own HTML components. This version keeps its design language and maps it onto the elements WebDeck Markdown produces, on a fixed 1280×720 canvas that turns into an article on phones.
+Adapted from the Signal template in [beautiful-html-templates](https://github.com/zarazhangrui/beautiful-html-templates) (MIT, see `../NOTICE`). The upstream is a viewport-fluid 1920×1080 deck with its own HTML components. This version keeps its design language and maps it onto the elements WebDeck Markdown produces, on a fixed 1280×720 canvas, with a scrolling web form (section 8).
 
 ## 1. Overview
 
@@ -112,13 +112,19 @@ When rewriting a single slide in this theme:
 - **Chinese.** Same structure. Emphasis renders as gold without italic, so choose a phrase that still reads as emphasis by colour alone. Use full-width punctuation and a space between Chinese and Latin words.
 - **Never** add HTML, inline styles, emoji, icons, or more than one `*emphasis*` in body text per slide.
 
-## 8. Phone article mode (below 760px)
+## 8. Web form
 
-Slides become stacked sections the width of the screen. The theme overrides the base phone block after it loads:
+The form a shared link opens in. Desktop and phone use one set of `clamp()` sizes: cover title 38 to 100px, statement 32 to 72px, pull quote 25 to 56px, `h1` 34 to 76px, slide `h2` 27 to 48px, body 16 to 22px, kickers 11 to 13px (13 to 15px in Chinese), table headers 10 to 12px (12 to 14px in Chinese).
 
-- Padding 64px top, 22px sides; the running head moves to 24px from the top at 10px mono, so the folio and gold lead-in survive.
-- Titles: cover 38px, statement 32px, slide `h2` 27px, quote 22 to 25px. Body 16px at 1.6 (1.75 in Chinese). Kickers 11px (13px in Chinese).
-- Tables stay tables at 14px. Cells wrap, so a short spec or price table fits the screen; the first column (model names) and `[[…]]` marks do not wrap, and a table that is still too wide scrolls inside itself, never the page. Mono headers drop to 10px with tighter tracking (12px in Chinese).
-- `.split` columns stack; the vertical hairline becomes a horizontal one between them.
-- Cover keeps its bottom-left composition in a tall navy block; `.center` keeps left alignment.
-- Navy and bone surfaces, the grid texture, and all marks are unchanged.
+Surfaces follow the deck's rule. Reading sections alternate bone (`a`) and the deeper bone `#E6E0D4` (`b`); the cover and every `.center` statement (`band`) are navy with warm text and the light chart set. Inside a section the per-surface roles (`--wd-fg`, `--wd-muted`, `--sg-rule`, `--sg-rule-strong`, `--sg-meta`) point at the page's `--wd-web-*` variables, so tables, links and marks follow the tone without further rules. The two golds (`--sg-accent-text`, `--sg-mark`) are registered colours set per tone, so they fade with the background: deep gold on bone, deep gold mixed 10% toward ink on the deeper bone (4.8:1), plain gold on navy.
+
+Decoration:
+
+- The 80px grid moves from the slide to the page background. At 3% white it cannot be seen on bone and appears as the page turns navy, edge to edge.
+- The running head stays on reading sections: hairline, gold lead-in and mono folio sit at the head of each section, aligned with the text column.
+- The 36px gold rule keeps every place it has in the deck.
+- The cover fills the first screen with its bottom-left composition; `.center` stays left-aligned on a vertical centre.
+- `.split` keeps its vertical hairline; below 760px the columns stack and the hairline turns horizontal.
+- Tables keep flush-left cells and the strong rule under the header. A table wider than a phone scrolls inside itself.
+
+Motion is measured: 16 to 24px of travel, .9s, 110ms between blocks. Chrome is square hairline boxes with mono capitals; the progress line is deep gold on bone and gold on navy.
