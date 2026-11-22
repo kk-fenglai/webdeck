@@ -248,15 +248,33 @@
     if (Math.abs(dx) > 40) (dx < 0 ? next : prev)();
   });
 
+  // While the tip shows, the mark's <title> is swapped for an aria-label: the browser would otherwise put its
+  // own tooltip next to ours. The name stays available to assistive tech either way.
+  var held = null;
+  function untip() {
+    tip.classList.remove("wd-on");
+    if (!held) return;
+    held.mark.appendChild(held.title);
+    held.mark.removeAttribute("aria-label");
+    held = null;
+  }
   deck.addEventListener("mousemove", function (e) {
-    var mark = e.target.closest && e.target.closest(".wd-bar, .wd-chart circle"), title = mark && mark.querySelector("title");
-    if (!title) { tip.classList.remove("wd-on"); return; }
-    tip.textContent = title.textContent;
-    tip.classList.add("wd-on");
+    var mark = e.target.closest && e.target.closest(".wd-bar, .wd-chart circle");
+    if (held && held.mark !== mark) untip();
+    if (!mark) return;
+    if (!held) {
+      var title = mark.querySelector("title");
+      if (!title) return;
+      held = { mark: mark, title: title };
+      mark.setAttribute("aria-label", title.textContent);
+      mark.removeChild(title);
+      tip.textContent = title.textContent;
+      tip.classList.add("wd-on");
+    }
     tip.style.left = Math.max(8, Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8)) + "px";
     tip.style.top = Math.max(8, e.clientY - 38) + "px";
   });
-  deck.addEventListener("mouseleave", function () { tip.classList.remove("wd-on"); });
+  deck.addEventListener("mouseleave", untip);
 
   // scrolling modes: the frame crossing the reference line (40% down the viewport) is the current slide,
   // so webdeck:slidechange (and dwell) keeps working while the reader scrolls
@@ -280,7 +298,7 @@
     if (best >= 0 && best !== index) go(best, "end");
   }
   function askTick() { if (mode !== "present" && raf === null) raf = requestAnimationFrame(scrollTick); }
-  window.addEventListener("scroll", function () { tip.classList.remove("wd-on"); askTick(); }, { passive: true });
+  window.addEventListener("scroll", function () { untip(); askTick(); }, { passive: true });
 
   window.addEventListener("resize", function () { layout(); askTick(); });
   window.addEventListener("hashchange", function () {

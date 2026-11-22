@@ -123,11 +123,15 @@ try {
   eq(await hidden(fresh, "#slide-3"), 0, "hidden elements in section 3 after its entrance");
   assert(await hidden(fresh, "#slide-5") > 0, "section 5 has not been reached, so its entrance should not have run");
   const box = await bar.boundingBox();
+  const name = await bar.locator("title").textContent();
   await fresh.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  eq([await fresh.locator(".wd-tip.wd-on").textContent(), await fresh.locator(".wd-tip").evaluate((t) => getComputedStyle(t).opacity > 0)], [await bar.locator("title").textContent(), true], "tooltip text");
+  eq([await fresh.locator(".wd-tip.wd-on").textContent(), await fresh.locator(".wd-tip").evaluate((t) => getComputedStyle(t).opacity > 0)], [name, true], "tooltip text");
+  eq([await bar.locator("title").count(), await bar.getAttribute("aria-label")], [0, name], "hovered mark: <title> (the browser's own tooltip) and aria-label");
   await fresh.waitForTimeout(250);
   await fresh.screenshot({ path: join(out, "chart-tooltip.png") });
-  ok(`bars grow on entry and the tooltip shows the <title> text (${await bar.locator("title").textContent()})`);
+  await fresh.mouse.move(2, 2);
+  eq([await fresh.locator(".wd-tip.wd-on").count(), await bar.locator("title").textContent(), await bar.getAttribute("aria-label")], [0, name, null], "mark after the pointer leaves");
+  ok(`bars grow on entry; hovering shows the <title> text in the tip (${name}) without the browser's second tooltip`);
 
   const counted = await fresh.evaluate(async () => {
     const values = () => [...document.querySelectorAll(".slide > :not(.notes) .wd-v, .slide > .wd-v")].map((v) => v.textContent);
