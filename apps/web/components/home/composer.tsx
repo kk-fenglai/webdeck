@@ -183,8 +183,17 @@ function Pill({ report, kind, onKind, text, onText, dragging, busy, onPick, aiAv
   const { pending } = useFormStatus();
   const waiting = busy || pending;
   const brief = useRef<HTMLInputElement>(null);
-  // A hard load of /home#new scrolls here but leaves focus on the page; in-app links get focus from the router.
-  useEffect(() => { if (window.location.hash === "#new") brief.current?.focus(); }, []);
+  // "New project" links to /home#new. The router focuses this input when it navigates here from another page, but a
+  // click made on /home itself, or a hard load, leaves focus where it was, so those two cases are handled here.
+  useEffect(() => {
+    const focus = () => brief.current?.focus();
+    if (window.location.hash === "#new") focus();
+    const onClick = (e: MouseEvent) => {
+      if ((e.target as Element | null)?.closest('a[href$="#new"]')) requestAnimationFrame(focus);
+    };
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, []);
   return (
     <div {...dropHandlers}
       className={`composer-shadow flex h-12 items-center gap-1 rounded-[28px] border border-line pl-1 pr-2 focus-within:border-text lg:h-[52px] ${dragging ? "bg-surface" : "bg-background"}`}>
