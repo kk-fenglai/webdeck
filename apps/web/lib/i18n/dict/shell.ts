@@ -64,7 +64,7 @@ export const SHELL: Record<string, string> = {
   更多: "More",
   工具: "Tools",
   取消选择: "Clear selection",
-  "文章@view": "Article",
+  "网页@view": "Web page",
   "已回退到第 {n} 版": "Restored version {n}",
   // proposal studio (components/proposal-studio.tsx)
   "选中一页，说一句话让 AI 改这一页。": "Pick a slide and tell the AI what to change.",

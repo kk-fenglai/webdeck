@@ -4,11 +4,13 @@ import { useT } from "@/components/i18n";
 import { DeckPreview } from "@/components/deck-preview";
 import { watermarkBackground } from "@/lib/reports/sharing";
 
-/** Studio canvas: the current page as a 16:9 slide ("present") or the whole deck as the phone article ("read"). */
+export type PreviewMode = "present" | "web";
+
+/** Studio canvas: the whole deck as the web page a reader gets ("web") or the current page as a 16:9 slide ("present"). */
 export function Canvas({ html, mode, onMode, current, onSelect, viewOnly = false, watermark = null, empty }: {
   html: string;
-  mode: "present" | "read";
-  onMode: (m: "present" | "read") => void;
+  mode: PreviewMode;
+  onMode: (m: PreviewMode) => void;
   current: number | null;
   onSelect: (index: number) => void;
   /** No selecting, copying, context menu or printing inside the canvas. */
@@ -24,7 +26,7 @@ export function Canvas({ html, mode, onMode, current, onSelect, viewOnly = false
       <div className="absolute right-3 top-3 z-10">
         <div className="lang" role="group" aria-label={t("预览模式")}>
           <button type="button" aria-pressed={mode === "present"} onClick={() => onMode("present")}>{t("放映@view")}</button>
-          <button type="button" aria-pressed={mode === "read"} onClick={() => onMode("read")}>{t("文章@view")}</button>
+          <button type="button" aria-pressed={mode === "web"} onClick={() => onMode("web")}>{t("网页@view")}</button>
         </div>
       </div>
       <div className={`relative flex min-h-0 flex-1 items-stretch justify-center overflow-hidden ${mode === "present" ? "px-8 pb-8 pt-[72px]" : "px-4 pb-4 pt-[72px]"}`}>
