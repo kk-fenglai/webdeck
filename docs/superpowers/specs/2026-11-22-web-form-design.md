@@ -51,7 +51,7 @@ PRD 第 0 节的第一原则说，汇报和方案由 AI 写成 HTML 网页。现
 
 **模式。** `"web" | "read" | "present"`，body 类名 `wd-web`、`wd-read`、`wd-present`。启动顺序：`?mode=` 参数，其次 `<meta name="webdeck:mode">`，否则 `web`，不再按屏幕宽度区分。`web` 和 `read` 都把每个 `section.slide` 包进 `.wd-frame#slide-N`。
 
-**API。** `webdeck.go(n)` 在 `web` 和 `read` 下立即滚动到第 n 段（不带平滑动画，`index` 同步更新），在 `present` 下切到第 n 页。未知的模式名按 `web` 处理。`webdeck.setMode`、`index`、`total`、`mode` 不变。`M` 键和右下角按钮在 `web` 与 `present` 之间切换。
+**API。** `webdeck.go(n)` 在 `web` 和 `read` 下立即滚动到第 n 段（不带平滑动画，`index` 同步更新），在 `present` 下切到第 n 页。未知的模式名按 `web` 处理。`webdeck.setMode`、`index`、`total`、`mode` 不变。`M` 键和右下角按钮在 `web` 与 `present` 之间切换。`window.webdeck` 可用后，在 `window` 上触发一次 `webdeck:ready`。
 
 **当前段。** 沿用现有规则：越过视口 40% 参考线的画框为当前段，变化时触发 `webdeck:slidechange` 并更新 `#/n`。
 
@@ -64,6 +64,8 @@ PRD 第 0 节的第一原则说，汇报和方案由 AI 写成 HTML 网页。现
 这四个变量用 `@property` 注册为颜色，过渡的是变量本身，所以由它们推出的文字和边线颜色跟背景一起渐变；不支持 `@property` 的浏览器直接切换。运行时给出由 `--wd-bg`、`--wd-fg` 推出的默认值，所以没有专门样式的主题也能用：默认各色调明暗不反转，只是 `b`、`band` 略深，`cover` 略带强调色。某个色调明暗反转的主题要在该色调下重设 `--wd-chart-1` 到 `--wd-chart-4`。网页形式下主题的文字颜色必须从这四个变量取值，不能写死。
 
 **进场。** JS 给每段的直接子块（列表取每个 `li`，表格取每行，`.split` 的 `div.col` 取其子块）加 `wd-rv` 和序号 `--wd-i`。画框进入视口的高度达到自身高度的 25%（画框比视口高时按视口高度的 25%）时，给其中的 `section.slide` 加 `wd-in`，只加一次；已经滚过的段也会加上。表格行只淡入不位移。隐藏状态只在 `body.wd-web .wd-rv` 下由 CSS 定义，所以没有 JS 时内容可见。动画参数是三个变量，主题可改：`--wd-motion-dist: 32px`、`--wd-motion-dur: .8s`、`--wd-motion-gap: 90ms`。760px 以下默认 18px、.6s、60ms。`prefers-reduced-motion: reduce` 时全部关闭。
+
+**静止。** `<html>` 带 `wd-still` 类名期间，进场、图表生长和数字滚动都不播放：此时被揭示的段直接显示为最终状态，还没滚到的段保持隐藏。嵌入方重建页面后恢复原位置时加上它，恢复完成后去掉，之后滚到的段照常进场。
 
 **数据。** `.wd-v` 进场时从 0 滚到目标值。`.wd-bar` 自下而上生长，折线描出。悬停柱和点时显示其 `<title>` 文本；悬停期间 `<title>` 换成同样内容的 `aria-label`，免得浏览器自带的提示和 `.wd-tip` 同时出现，移开后换回。数据行多于 7 行的表格只显示前 6 行（表头不计），其余行带 `wd-fold`，表格后面加一个 `button.wd-more` 展开按钮；折叠只在 `web` 下生效。悬停提示是 `.wd-tip`，显示时带 `wd-on`。柱子也用 `--wd-i` 排生长的先后，折线长度记在 `--wd-len`。
 

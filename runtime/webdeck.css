@@ -233,6 +233,10 @@ body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-o
   body.wd-web .wd-chart { overflow-x: auto; }
   body.wd-web .wd-chart svg { min-width: 680px; max-width: none; }
 }
+/* an embedder puts a rebuilt page back where it was: what is already in view appears at once, the rest still animates later */
+@media screen {
+  html.wd-still body.wd-web, html.wd-still body.wd-web *, html.wd-still body.wd-web *::before, html.wd-still body.wd-web *::after { transition: none !important; }
+}
 @media screen and (prefers-reduced-motion: reduce) {
   body.wd-web { transition: none; }
   body.wd-web .wd-rv, body.wd-web .wd-bar, body.wd-web .wd-chart polyline, body.wd-web .wd-chart circle {

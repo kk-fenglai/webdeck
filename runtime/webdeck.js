@@ -2,6 +2,7 @@
  * Expects: <main class="wd-deck"><section class="slide">…</section>…</main>
  * Modes:   web (default: one scrolling page), present (16:9 page flip), read (stacked 16:9 frames, used for PDF)
  * Emits:   window "webdeck:slidechange" CustomEvent { index, total, previous, dwellMs }
+ *          window "webdeck:ready" once, when window.webdeck is usable
  */
 (function () {
   "use strict";
@@ -23,7 +24,8 @@
   function each(list, fn) { Array.prototype.forEach.call(list, fn); }
   function steps(s) { return s.querySelectorAll(".wd-step"); }
   function frame(i) { return document.getElementById("slide-" + (i + 1)); }
-  function calm() { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
+  // html.wd-still: an embedder restoring a rebuilt page to where it was wants no entrance replay
+  function calm() { return root.classList.contains("wd-still") || window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
 
   // ---- web form: tones, titles, reveal order, charts, long tables ----
   var alt = false;
@@ -319,4 +321,5 @@
     next: next, prev: prev, go: function (i) { jump(i - 1); }, setMode: setMode,
     get index() { return index + 1; }, get total() { return slides.length; }, get mode() { return mode; }
   };
+  window.dispatchEvent(new CustomEvent("webdeck:ready"));
 })();

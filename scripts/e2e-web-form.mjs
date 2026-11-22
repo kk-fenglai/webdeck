@@ -187,6 +187,21 @@ try {
   eq(await english.locator(".wd-counter button").textContent(), "Back to page", "English back label");
   await english.context().close();
   ok("runtime strings follow <html lang>");
+  // what the studio does after a rebuild: restore the place on webdeck:ready with html.wd-still, then take the class off
+  const stillFile = join(out, "still.html");
+  writeFileSync(stillFile, readFileSync(join(out, "report.html"), "utf8").replace("</head>", `<script>document.documentElement.classList.add("wd-still");window.__ready=0;addEventListener("webdeck:ready",function(){window.__ready++;window.webdeck.go(3)})</script></head>`));
+  const still = await open(`file://${stillFile}`);
+  await still.waitForTimeout(100);
+  const values = () => still.evaluate(() => [...document.querySelectorAll(".slide > :not(.notes) .wd-v, .slide > .wd-v")].map((v) => v.textContent));
+  const settled = await values();
+  eq([await still.evaluate(() => window.__ready), (await state(still)).index, await frameTop(still, 3), await hidden(still, "#slide-3")], [1, 3, 0, 0], "ready count, index, section 3 top, hidden elements in section 3 right after boot");
+  assert(await still.locator(".wd-bar").first().evaluate((b) => b.getBoundingClientRect().height) > 50, "bar is not at full height right after a still boot");
+  assert(await hidden(still, "#slide-5") > 0, "a still boot revealed a section that was never in view");
+  await still.evaluate(() => { document.documentElement.classList.remove("wd-still"); window.webdeck.go(5); });
+  await still.waitForTimeout(200);
+  assert(JSON.stringify(await values()) !== JSON.stringify(settled), "motion did not come back after wd-still was removed");
+  await still.context().close();
+  ok("webdeck:ready fires once; with html.wd-still the restored section shows at once, later sections still animate");
   console.log(`screenshots: ${out}`);
 } finally {
   await browser.close();
