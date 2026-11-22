@@ -51,7 +51,7 @@ PRD 第 0 节的第一原则说，汇报和方案由 AI 写成 HTML 网页。现
 
 **模式。** `"web" | "read" | "present"`，body 类名 `wd-web`、`wd-read`、`wd-present`。启动顺序：`?mode=` 参数，其次 `<meta name="webdeck:mode">`，否则 `web`，不再按屏幕宽度区分。`web` 和 `read` 都把每个 `section.slide` 包进 `.wd-frame#slide-N`。
 
-**API。** `webdeck.go(n)` 在 `web` 和 `read` 下滚动到第 n 段，在 `present` 下切到第 n 页。`webdeck.setMode`、`index`、`total`、`mode` 不变。`M` 键和右下角按钮在 `web` 与 `present` 之间切换。
+**API。** `webdeck.go(n)` 在 `web` 和 `read` 下立即滚动到第 n 段（不带平滑动画，`index` 同步更新），在 `present` 下切到第 n 页。未知的模式名按 `web` 处理。`webdeck.setMode`、`index`、`total`、`mode` 不变。`M` 键和右下角按钮在 `web` 与 `present` 之间切换。
 
 **当前段。** 沿用现有规则：越过视口 40% 参考线的画框为当前段，变化时触发 `webdeck:slidechange` 并更新 `#/n`。
 
@@ -61,13 +61,13 @@ PRD 第 0 节的第一原则说，汇报和方案由 AI 写成 HTML 网页。现
 [data-theme="x"] body.wd-web[data-tone="band"] { --wd-web-bg: …; --wd-web-fg: …; --wd-web-muted: …; --wd-web-line: …; }
 ```
 
-运行时给出由 `--wd-bg`、`--wd-fg` 推出的默认值，所以没有专门样式的主题也能用。网页形式下主题的文字颜色必须从这四个变量取值，不能写死。
+这四个变量用 `@property` 注册为颜色，过渡的是变量本身，所以由它们推出的文字和边线颜色跟背景一起渐变；不支持 `@property` 的浏览器直接切换。运行时给出由 `--wd-bg`、`--wd-fg` 推出的默认值，所以没有专门样式的主题也能用：默认各色调明暗不反转，只是 `b`、`band` 略深，`cover` 略带强调色。某个色调明暗反转的主题要在该色调下重设 `--wd-chart-1` 到 `--wd-chart-4`。网页形式下主题的文字颜色必须从这四个变量取值，不能写死。
 
-**进场。** JS 给每段的直接子块（列表取每个 `li`，表格取每行）加 `wd-rv` 和序号 `--wd-i`。画框可见面积达到 25% 时加 `wd-in`，只加一次。隐藏状态只在 `body.wd-web .wd-rv` 下由 CSS 定义，所以没有 JS 时内容可见。动画参数是三个变量，主题可改：`--wd-motion-dist: 32px`、`--wd-motion-dur: .8s`、`--wd-motion-gap: 90ms`。760px 以下默认 18px、.6s、60ms。`prefers-reduced-motion: reduce` 时全部关闭。
+**进场。** JS 给每段的直接子块（列表取每个 `li`，表格取每行，`.split` 的 `div.col` 取其子块）加 `wd-rv` 和序号 `--wd-i`。画框进入视口的高度达到自身高度的 25%（画框比视口高时按视口高度的 25%）时，给其中的 `section.slide` 加 `wd-in`，只加一次；已经滚过的段也会加上。表格行只淡入不位移。隐藏状态只在 `body.wd-web .wd-rv` 下由 CSS 定义，所以没有 JS 时内容可见。动画参数是三个变量，主题可改：`--wd-motion-dist: 32px`、`--wd-motion-dur: .8s`、`--wd-motion-gap: 90ms`。760px 以下默认 18px、.6s、60ms。`prefers-reduced-motion: reduce` 时全部关闭。
 
-**数据。** `.wd-v` 进场时从 0 滚到目标值。`.wd-bar` 自下而上生长，折线描出。悬停柱和点时显示其 `<title>` 文本。多于 7 行的表格只显示前 6 行，加一个展开按钮。
+**数据。** `.wd-v` 进场时从 0 滚到目标值。`.wd-bar` 自下而上生长，折线描出。悬停柱和点时显示其 `<title>` 文本。数据行多于 7 行的表格只显示前 6 行（表头不计），其余行带 `wd-fold`，表格后面加一个 `button.wd-more` 展开按钮；折叠只在 `web` 下生效。悬停提示是 `.wd-tip`，显示时带 `wd-on`。柱子也用 `--wd-i` 排生长的先后，折线长度记在 `--wd-len`。
 
-**外框。** 进度条在 `web` 下跟随滚动比例。`.wd-nav` 是侧边章节导航，标题取自每页标题，宽度不足 900px 时隐藏，超过 12 页时只显示刻度，悬停显示标题。按钮在 `web` 下显示“放映”，宽度不足 900px 时隐藏；在 `present` 下显示页码和“返回网页”。封面段占满一屏，带 `.wd-hint` 滚动提示。演讲者备注只在 `present` 下可用。
+**外框。** 进度条在 `web` 下跟随滚动比例。`.wd-nav` 是侧边章节导航，每段一个 `button`（内含标题 `span` 和刻度 `i`），当前段的按钮带 `aria-current="true"`，点击平滑滚动到该段。标题取自每页标题，悬停或键盘聚焦时显示全部标题；窗口宽度达到 1500px 时常显当前段标题（更窄时会压住正文）。宽度不足 900px 时隐藏，超过 12 页时带 `wd-nav-ticks`，只显示刻度。按钮在 `web` 下显示“放映”，宽度不足 900px 时隐藏；在 `present` 下显示页码和“返回网页”。封面段占满一屏，带 `.wd-hint` 滚动提示；提示放在第一段的 `.wd-frame` 里，与 `.slide` 并列，仅当第一页是 `.cover` 时才有。演讲者备注只在 `present` 下可用。离开 `web`（包括导出 PDF 时切到 `read`）和打印前，正在滚动的数字立即落到最终值。
 
 **文案。** 运行时的界面文字按 `<html lang>` 取中文或英文。
 
@@ -81,8 +81,9 @@ PRD 第 0 节的第一原则说，汇报和方案由 AI 写成 HTML 网页。现
 
 ## 6. 验证
 
-- `scripts/lint-themes.mjs`：原来要求有手机文章样式，改为要求每个设置了 px 字号的主题都有 `body.wd-web` 规则。
-- `scripts/verify-themes.mjs`：保留放映溢出检查。新增网页形式检查，在 1280×800 和 390×844 下：页面不横向滚动；滚完全程后没有仍然隐藏的 `.wd-rv`；每段的正文与 `body` 背景的对比度不低于 4.5；截全页图供人工查看。
+- `scripts/lint-themes.mjs`：原来要求有手机文章样式，改为要求每个设置了 px 字号的主题都有 `body.wd-web` 规则。另外两条：`body.wd-web` 规则必须在 `@media screen` 内；不得再有 `max-width` 媒体查询下的 `body.wd-read` 规则。
+- `scripts/verify-themes.mjs`：保留放映溢出检查。新增网页形式检查，在 1280×800 和 390×844 下：页面不横向滚动；滚完全程后没有仍然隐藏的 `.wd-rv`；每段的正文与 `body` 背景的对比度不低于 4.5；截全页图供人工查看（背景在 `body` 上随当前段变化，所以逐段截图再拼成一张）。
+- `scripts/e2e-web-form.mjs`：在真实浏览器里检查启动模式、模式切换、`go`、滚动事件、图表、长表格、打印、减少动态效果、无 JS、界面文案。
 - 打印：`web` 下 `emulateMedia("print")` 后每个 `.slide` 是 1280×720。
 - 追踪：滚动经过各段时 `webdeck:slidechange` 触发，`index` 正确。
 - 体积：示例方案的成品 HTML 比改动前增加不超过 20 KB。
