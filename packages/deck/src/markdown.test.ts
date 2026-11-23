@@ -82,3 +82,91 @@ test("a value that could not be computed (value '') renders as missing, not an e
   assert.match(html, /缺少数据：g/);
   assert.doesNotMatch(html, /class="wd-v" data-key="g"/);
 });
+
+const EDITABLE = `---
+title: Demo
+---
+
+<!-- .class: cover -->
+# Proposal for **Acme**
+
+Prepared by Lee
+
+---
+
+## About us
+
+- Founded in [[To confirm: year]], exporting for [[To confirm: years]] years
+- Annual capacity {{v:cap}} {{src: company-profile.pdf p.3}}
+  - nested point
+- Same
+- Same
+
+> A quote
+
+1. First
+2. Second
+
+---
+
+## Prices
+
+| Item | Price |
+| --- | ---: |
+| Chair \`A\` | 12 |
+| Desk |  |
+
+{{chart:c}}
+
+???
+speaker note
+`;
+/** Every marked block of an editable build: its tag and the source text its range points at. */
+function marks(src: string, html: string) {
+  return [...html.matchAll(/<(\w+)[^>]* data-wd-at="(\d+):(\d+)"/g)].map((m) => [m[1], src.slice(+m[2], +m[3])]);
+}
+
+test("editable build locates every block of text in the source", () => {
+  const { html } = buildDeck(EDITABLE, { editable: true, data: { ...chartData(), values: { ...chartData().values, ...data({ cap: { value: 5 } }).values } } });
+  assert.deepEqual(marks(EDITABLE, html), [
+    ["h1", "Proposal for **Acme**"],
+    ["p", "Prepared by Lee"],
+    ["h2", "About us"],
+    ["span", "Founded in [[To confirm: year]], exporting for [[To confirm: years]] years"],
+    ["span", "Annual capacity {{v:cap}} {{src: company-profile.pdf p.3}}"],
+    ["span", "nested point"],
+    ["span", "Same"],
+    ["span", "Same"],
+    ["p", "A quote"],
+    ["span", "First"],
+    ["span", "Second"],
+    ["h2", "Prices"],
+    ["th", "Item"],
+    ["th", "Price"],
+    ["td", "Chair `A`"],
+    ["td", "12"],
+    ["td", "Desk"],
+    ["td", ""],
+  ]);
+  const ranges = [...html.matchAll(/data-wd-at="(\d+):(\d+)"/g)].map((m) => [+m[1], +m[2]]);
+  ranges.forEach(([start, end], i) => assert.ok(start <= end && (i === 0 || ranges[i - 1][1] <= start), `range ${i} follows the one before`));
+  assert.match(html, /<figure class="wd-chart/, "a chart paragraph still becomes a chart");
+});
+test("editable build keeps the source of each inline mark", () => {
+  const { html } = buildDeck(EDITABLE, { editable: true, data: data({ cap: { value: 5 } }) });
+  const raws = [...html.matchAll(/data-wd-raw="([^"]*)"/g)].map((m) => m[1]);
+  assert.deepEqual(raws, ["[[To confirm: year]]", "[[To confirm: years]]", "{{v:cap}}", "{{src: company-profile.pdf p.3}}", "{{chart:c}}"].slice(0, 4));
+});
+test("editable build shows the same content as the published one", () => {
+  const text = (html: string) => html.slice(html.indexOf("<main")).replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+  const opts = { data: { ...chartData(), values: { ...chartData().values, ...data({ cap: { value: 5 } }).values } } };
+  const published = buildDeck(EDITABLE, opts).html;
+  assert.equal(text(buildDeck(EDITABLE, { ...opts, editable: true }).html), text(published));
+  assert.doesNotMatch(published, /data-wd-(at|raw)/);
+});
+test("a block whose text is not verbatim in the source is left unmarked", () => {
+  const src = "- wrapped\n  line\n- plain\n\nWindows\r\n\r\nline";
+  assert.deepEqual(marks(src, buildDeck(src, { editable: true }).html), []);
+  const lf = "- wrapped\n  line\n- plain";
+  assert.deepEqual(marks(lf, buildDeck(lf, { editable: true }).html), [["span", "plain"]]);
+});

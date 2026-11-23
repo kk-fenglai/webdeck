@@ -1,0 +1,95 @@
+// Editing a deck's text in place: turning an edited block of the preview back into Markdown and writing it into the source.
+// Pure; the DOM wiring is in components/deck-editing.ts.
+
+/** Replace `[start, end)` of the deck source with `text`. */
+export type Splice = { start: number; end: number; text: string };
+
+export const applySplice = (md: string, s: Splice) => md.slice(0, s.start) + s.text + md.slice(s.end);
+
+/** What `inlineMarkdown` reads of a DOM node; a real Node fits it. */
+export type InlineNode = {
+  nodeType: number;
+  textContent: string | null;
+  childNodes: ArrayLike<InlineNode>;
+  tagName?: string;
+  getAttribute?: (name: string) => string | null;
+};
+
+const WRAP: Record<string, string> = { STRONG: "**", B: "**", EM: "*", I: "*", DEL: "~~", S: "~~" };
+const KNOWN = new Set([...Object.keys(WRAP), "A", "CODE", "BR"]);
+const raw = (node: InlineNode) => node.getAttribute?.("data-wd-raw") ?? null;
+
+/** Whether a block holds only inline content that `inlineMarkdown` can write back without loss. */
+export function isPlainInline(node: InlineNode): boolean {
+  return Array.from(node.childNodes).every((child) => child.nodeType !== 1 || raw(child) !== null || (KNOWN.has(child.tagName ?? "") && isPlainInline(child)));
+}
+
+function escapeText(text: string, cell: boolean): string {
+  const out = text
+    .replace(/[\n\u00a0]/g, " ")
+    .replace(/[\\`*[\]<]/g, "\\$&")
+    .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\_")
+    .replace(/&(?=#?\w+;)/g, "\\&");
+  return cell ? out.replace(/\|/g, "\\|") : out;
+}
+
+function inline(node: InlineNode, cell: boolean): string {
+  if (node.nodeType === 3) return escapeText(node.textContent ?? "", cell);
+  if (node.nodeType !== 1) return "";
+  const source = raw(node);
+  if (source !== null) return source;
+  const tag = node.tagName ?? "";
+  if (tag === "BR") return cell ? "<br>" : " ";
+  if (tag === "CODE") return node.textContent ? `\`${node.textContent}\`` : "";
+  const inner = Array.from(node.childNodes).map((child) => inline(child, cell)).join("");
+  // markers must hug the text: "**bold **" is not bold
+  const [, lead, body, trail] = inner.match(/^(\s*)([\s\S]*?)(\s*)$/) as RegExpMatchArray;
+  if (!body) return inner;
+  if (tag === "A") return `${lead}[${body}](${node.getAttribute?.("href") ?? ""})${trail}`;
+  const mark = WRAP[tag];
+  return mark ? `${lead}${mark}${body}${mark}${trail}` : inner;
+}
+
+/** The inline Markdown of an edited block. `cell` is for a table cell, where a pipe would end the cell. */
+export function inlineMarkdown(block: InlineNode, cell = false): string {
+  const text = Array.from(block.childNodes).map((child) => inline(child, cell)).join("").trim();
+  // at the start of a line these would open a heading, a quote or a list
+  return cell ? text : text.replace(/^([#>+-])(?=\s|#|$)/, "\\$1").replace(/^(\d+)([.)])(?=\s|$)/, "$1\\$2");
+}
+
+function line(md: string, start: number, end: number): [number, number] {
+  const to = md.indexOf("\n", end);
+  return [md.lastIndexOf("\n", start - 1) + 1, to < 0 ? md.length : to];
+}
+
+/**
+ * Adds a block holding `text` right after the block at `[start, end)`: the next list item after an item, a new
+ * paragraph after a paragraph or a heading. `at` is where the new block's text starts once the splice is applied.
+ */
+export function insertAfter(md: string, start: number, end: number, text: string): { splice: Splice; at: number } {
+  const [from, to] = line(md, start, end);
+  const lead = md.slice(from, start);
+  const item = /(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?$/.test(lead);
+  const prefix = item
+    ? lead.replace(/(\d+)([.)]\s+)$/, (_, n: string, rest: string) => `${Number(n) + 1}${rest}`).replace(/\[[xX]\](\s+)$/, "[ ]$1")
+    : lead.replace(/#+\s+$/, "");
+  const before = item ? `\n${prefix}` : `\n${prefix.trimEnd()}\n${prefix}`;
+  return { splice: { start: to, end: to, text: before + text }, at: to + before.length };
+}
+
+/** Removes the block at `[start, end)` together with its line, so no empty bullet or heading is left behind. */
+export function removeBlock(md: string, start: number, end: number): Splice {
+  const [from, to] = line(md, start, end);
+  let stop = Math.min(to + 1, md.length);
+  // a paragraph leaves its blank line behind; one between the neighbours is enough
+  if (md.slice(Math.max(0, from - 2), from) === "\n\n" && md[stop] === "\n") stop++;
+  return { start: from, end: stop, text: "" };
+}
+
+/** Where a range of the source ends up after `s`; null when the splice removed it. */
+export function shiftRange(range: [number, number], s: Splice): [number, number] | null {
+  if (range[1] <= s.start) return range;
+  const delta = s.text.length - (s.end - s.start);
+  if (range[0] >= s.end) return [range[0] + delta, range[1] + delta];
+  return null;
+}
