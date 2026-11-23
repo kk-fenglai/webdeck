@@ -9,7 +9,7 @@ export type PreviewEdit = {
   onSource: (md: string) => void;
   /** True while nothing may be edited (AI at work). */
   locked: boolean;
-} & Pick<Editing, "undo" | "redo" | "save" | "labels">;
+} & Pick<Editing, "undo" | "redo" | "save" | "data" | "labels">;
 
 type Runtime = { go: (n: number) => void; index: number; mode: string };
 type Deck = Window & { webdeck?: Runtime };
@@ -100,6 +100,7 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
         undo: () => editing.current?.undo(),
         redo: () => editing.current?.redo(),
         save: () => editing.current?.save(),
+        data: () => editing.current?.data?.(),
         labels: editing.current.labels,
       });
     }

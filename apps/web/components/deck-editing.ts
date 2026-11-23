@@ -11,6 +11,8 @@ export type Editing = {
   undo: () => void;
   redo: () => void;
   save: () => void;
+  /** A number or a chart that comes from the deck's data was clicked; those are changed in the data, not in the text. */
+  data?: () => void;
   labels: { bold: string; link: string; apply: string };
 };
 
@@ -214,6 +216,7 @@ export function attachEditing(win: Window, o: Editing): void {
   }, true);
   win.addEventListener("click", (e) => {
     const target = e.target as Element;
+    if (o.enabled() && target.closest?.(".wd-v[data-key],.wd-chart")) o.data?.();
     const el = blockOf(target);
     if (!el?.isContentEditable) return;
     if (doc.activeElement !== el) el.focus();

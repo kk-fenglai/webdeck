@@ -108,6 +108,19 @@ export async function updateValue(deckId: string, key: string, value: number | s
   return loadDeckData(deckId);
 }
 
+/**
+ * Saves text edited in place in the studio. It makes no version: versions are cut by AI turns and by publishing,
+ * and both read the Markdown saved here.
+ */
+export async function saveReportText(deckId: string, markdown: string): Promise<ActionResult<null>> {
+  return attempt(async () => {
+    await report(deckId, "edit");
+    if (!markdown.trim() || markdown.length > 400_000) throw new ActionError("内容无效");
+    await db.update(decks).set({ markdown, updatedAt: new Date() }).where(eq(decks.id, deckId));
+    return null;
+  });
+}
+
 /** Theme switch from the studio's theme tag. Takes effect in the preview at once and in the next version. */
 export async function setReportTheme(deckId: string, theme: string): Promise<void> {
   await report(deckId, "edit");

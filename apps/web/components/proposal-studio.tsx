@@ -5,6 +5,7 @@ import { Save, Send, Share2, Trash2 } from "lucide-react";
 import { buildDeck } from "@webdeck/deck";
 import { useT } from "@/components/i18n";
 import { StudioShell } from "@/components/studio/studio-shell";
+import { useHistory } from "@/components/studio/use-history";
 import { Canvas, type PreviewMode } from "@/components/studio/canvas";
 import { Dialog } from "@/components/studio/dialog";
 import { MoreMenu } from "@/components/studio/more-menu";
@@ -55,8 +56,6 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, canEdit, save
   const [revising, setRevising] = useState(false);
   const [status, setStatus] = useState<{ text: string; warn: boolean } | null>(null);
   const [saving, startSave] = useTransition();
-  // Earlier and undone states of the Markdown; edits made within a second of each other are one step.
-  const history = useRef({ past: [] as string[], future: [] as string[], at: 0 });
   const analyticsRef = useRef<HTMLDivElement>(null);
 
   // A server action (restore, theme change) refreshed the page: take the new Markdown unless there are unsaved edits.
@@ -85,24 +84,7 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, canEdit, save
   const target = current ?? 0;
   const dirty = md !== saved;
 
-  const edit = (next: string) => {
-    if (next === md) return;
-    const h = history.current;
-    const now = Date.now();
-    if (now - h.at > 1000) h.past.push(md);
-    h.at = now;
-    h.future = [];
-    setMd(next);
-  };
-  const step = (from: "past" | "future") => {
-    const h = history.current;
-    const next = h[from].pop();
-    if (next === undefined) return;
-    h[from === "past" ? "future" : "past"].push(md);
-    h.at = 0;
-    setMd(next);
-    setDraft(null);
-  };
+  const { edit, undo, redo } = useHistory(md, (next) => { setMd(next); setDraft(null); }, canEdit);
 
   const doSave = () => startSave(async () => {
     const snapshot = md;
@@ -111,13 +93,7 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, canEdit, save
     else setStatus({ text: r.error ?? t("保存失败"), warn: true });
   });
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey)) return;
-      const key = e.key.toLowerCase();
-      if (key === "s") { e.preventDefault(); if (dirty && !saving) doSave(); }
-      // text fields keep their own undo
-      else if ((key === "z" || key === "y") && canEdit && !(e.target as Element).closest?.("input,textarea,[contenteditable]")) { e.preventDefault(); step(key === "y" || e.shiftKey ? "future" : "past"); }
-    };
+    const onKey = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); if (dirty && !saving) doSave(); } };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
@@ -278,7 +254,7 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, canEdit, save
             {notes.length > 0 && <div className="flex shrink-0 flex-col gap-2 px-4 pt-3">{notes}</div>}
             <div className="relative min-h-0 flex-1">
               <Canvas html={shown.html} mode={mode} onMode={setMode} current={current} onSelect={setSelected}
-                edit={canEdit ? { source: shown.md, onSource: (next) => { edit(next); setDraft(null); }, locked: revising, undo: () => step("past"), redo: () => step("future"), save: () => { if (dirty && !saving) doSave(); } } : undefined}
+                edit={canEdit ? { source: shown.md, onSource: edit, locked: revising, undo, redo, save: () => { if (dirty && !saving) doSave(); } } : undefined}
                 empty={build.slides ? undefined : <p className="self-center text-base text-muted">{t("还没有页面")}</p>} />
             </div>
           </div>
