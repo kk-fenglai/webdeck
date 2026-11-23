@@ -26,6 +26,7 @@ export function isPlainInline(node: InlineNode): boolean {
 
 function escapeText(text: string, cell: boolean): string {
   const out = text
+    .replace(/\u200b/g, "")
     .replace(/[\n\u00a0]/g, " ")
     .replace(/[\\`*[\]<]/g, "\\$&")
     .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\_")

@@ -1,6 +1,15 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { protectHtml } from "@/lib/reports/sharing";
+import { attachEditing, type Editing } from "@/components/deck-editing";
+
+/** Editing the deck's text in place. `html` must be an editable build of `source`. */
+export type PreviewEdit = {
+  source: string;
+  onSource: (md: string) => void;
+  /** True while nothing may be edited (AI at work). */
+  locked: boolean;
+} & Pick<Editing, "undo" | "redo" | "save" | "labels">;
 
 type Runtime = { go: (n: number) => void; index: number; mode: string };
 type Deck = Window & { webdeck?: Runtime };
@@ -17,14 +26,17 @@ const WEB_WIDTH = 1280;
  * `single` is for a host with its own mode switch: no present button and no runtime shortcuts; in present mode also
  * only the current slide: no deck chrome, steps fully shown, no click or swipe navigation.
  * `viewOnly` blocks selecting, copying, the context menu and printing inside the iframe.
+ * With `edit`, text is edited where it stands. The page then already shows what was typed, so the `html` rebuilt from
+ * that edit does not reload it.
  */
-export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = false, single = false }: {
+export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = false, single = false, edit }: {
   html: string;
   mode: "web" | "present";
   onSlideClick?: (index: number) => void;
   current?: number;
   viewOnly?: boolean;
   single?: boolean;
+  edit?: PreviewEdit;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const click = useRef(onSlideClick);
@@ -36,16 +48,30 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
   // A page the author picked by clicking it in the preview is already where they are looking; scrolling to its top would yank the page.
   const picked = useRef<number | null>(null);
   const [first] = useState(html);
-  const rebuilt = html !== first;
-  useEffect(() => { click.current = onSlideClick; shown.current = current; pin.current = pinned; });
+  // What the iframe was loaded from, and the source its page shows now that edits were made in it.
+  const [loaded, setLoaded] = useState({ html, mode });
+  const [live, setLive] = useState(edit?.source);
+  // Each new `html` is judged once: a build of the source the page already shows is only taken note of.
+  const [seen, setSeen] = useState(html);
+  if (seen !== html || loaded.mode !== mode) {
+    setSeen(html);
+    if (loaded.mode !== mode || !(edit && edit.source === live)) {
+      setLoaded({ html, mode });
+      setLive(edit?.source);
+    }
+  }
+  const rebuilt = loaded.html !== first;
+  const editing = useRef(edit);
+  const built = useRef(live);
+  useEffect(() => { click.current = onSlideClick; shown.current = current; pin.current = pinned; editing.current = edit; built.current = live; });
 
   const src = useMemo(() => {
     // pin the mode: the iframe may be measured before it reaches its final size
-    const doc = protectHtml(html, { viewOnly, watermark: null }).replace("</head>", `<meta name="webdeck:mode" content="${mode}"><base target="_blank"><script>history.replaceState=function(){};</script>${BOOTED}</head>`);
-    if (mode === "web") return doc.replace("</head>", `${single ? WEB_SINGLE : ""}${rebuilt ? STILL : ""}</head>`);
+    const doc = protectHtml(loaded.html, { viewOnly, watermark: null }).replace("</head>", `<meta name="webdeck:mode" content="${loaded.mode}"><base target="_blank"><script>history.replaceState=function(){};</script>${BOOTED}</head>`);
+    if (loaded.mode === "web") return doc.replace("</head>", `${single ? WEB_SINGLE : ""}${rebuilt ? STILL : ""}</head>`);
     const out = doc.replace("<main", '<script>location.hash="";</script><main');
     return pinned ? out.replace("</head>", `${SINGLE}</head>`) : out;
-  }, [html, mode, viewOnly, pinned, single, rebuilt]);
+  }, [loaded, viewOnly, pinned, single, rebuilt]);
 
   const show = useCallback((index: number | undefined) => {
     const win = frame.current?.contentWindow as Deck | null | undefined;
@@ -66,6 +92,17 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
     const win = el.contentWindow as Deck | null;
     if (!win?.webdeck) return;
     const doc = win.document;
+    if (editing.current && built.current !== undefined) {
+      attachEditing(win, {
+        md: built.current,
+        enabled: () => !!editing.current && !editing.current.locked,
+        emit: (md) => { setLive(md); editing.current?.onSource(md); },
+        undo: () => editing.current?.undo(),
+        redo: () => editing.current?.redo(),
+        save: () => editing.current?.save(),
+        labels: editing.current.labels,
+      });
+    }
     const web = win.webdeck.mode === "web";
     const at = web && place.current ? doc.getElementById(`slide-${place.current.index + 1}`) : null;
     if (at && place.current) win.scrollTo({ top: win.scrollY + at.getBoundingClientRect().top + place.current.offset, behavior: "instant" });
@@ -82,7 +119,7 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
     doc.addEventListener("click", (e) => {
       if (!click.current && !pin.current) return;
       const target = e.target as Element | null;
-      if (target?.closest("a,button,input,textarea,select")) return;
+      if (target?.closest("a,button,input,textarea,select") && !target.closest("[contenteditable]")) return;
       const section = target?.closest("section.slide");
       if (!section) return;
       e.stopPropagation();

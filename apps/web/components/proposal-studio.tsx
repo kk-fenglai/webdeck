@@ -55,6 +55,8 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, canEdit, save
   const [revising, setRevising] = useState(false);
   const [status, setStatus] = useState<{ text: string; warn: boolean } | null>(null);
   const [saving, startSave] = useTransition();
+  // Earlier and undone states of the Markdown; edits made within a second of each other are one step.
+  const history = useRef({ past: [] as string[], future: [] as string[], at: 0 });
   const analyticsRef = useRef<HTMLDivElement>(null);
 
   // A server action (restore, theme change) refreshed the page: take the new Markdown unless there are unsaved edits.
@@ -70,18 +72,37 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, canEdit, save
   }
 
   const build = useMemo(() => {
-    try { return buildDeck(md, { meta: { title: deck.title, lang: deck.lang, theme: deck.theme }, brand }); }
-    catch (e) { return { html: `<pre>${(e as Error).message}</pre>`, slides: 0, slideTitles: [] as string[] }; }
-  }, [md, deck.title, deck.lang, deck.theme, brand]);
+    try { return { ...buildDeck(md, { meta: { title: deck.title, lang: deck.lang, theme: deck.theme }, brand, editable: canEdit }), md }; }
+    catch (e) { return { html: `<pre>${(e as Error).message}</pre>`, slides: 0, slideTitles: [] as string[], md }; }
+  }, [md, deck.title, deck.lang, deck.theme, brand, canEdit]);
 
-  // debounce the srcdoc swap so typing stays smooth
-  const [html, setHtml] = useState(build.html);
-  useEffect(() => { const timer = setTimeout(() => setHtml(build.html), 250); return () => clearTimeout(timer); }, [build.html]);
+  // debounce the srcdoc swap so typing stays smooth; the page and the Markdown it was built from travel together
+  const [shown, setShown] = useState({ html: build.html, md: build.md });
+  useEffect(() => { const timer = setTimeout(() => setShown({ html: build.html, md: build.md }), 250); return () => clearTimeout(timer); }, [build.html, build.md]);
 
   const slides = useMemo(() => reportSlides(md), [md]);
   const current = selected !== null && selected < build.slides ? selected : null;
   const target = current ?? 0;
   const dirty = md !== saved;
+
+  const edit = (next: string) => {
+    if (next === md) return;
+    const h = history.current;
+    const now = Date.now();
+    if (now - h.at > 1000) h.past.push(md);
+    h.at = now;
+    h.future = [];
+    setMd(next);
+  };
+  const step = (from: "past" | "future") => {
+    const h = history.current;
+    const next = h[from].pop();
+    if (next === undefined) return;
+    h[from === "past" ? "future" : "past"].push(md);
+    h.at = 0;
+    setMd(next);
+    setDraft(null);
+  };
 
   const doSave = () => startSave(async () => {
     const snapshot = md;
@@ -90,7 +111,13 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, canEdit, save
     else setStatus({ text: r.error ?? t("保存失败"), warn: true });
   });
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key === "s") { e.preventDefault(); if (dirty && !saving) doSave(); } };
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      const key = e.key.toLowerCase();
+      if (key === "s") { e.preventDefault(); if (dirty && !saving) doSave(); }
+      // text fields keep their own undo
+      else if ((key === "z" || key === "y") && canEdit && !(e.target as Element).closest?.("input,textarea,[contenteditable]")) { e.preventDefault(); step(key === "y" || e.shiftKey ? "future" : "past"); }
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
@@ -127,7 +154,7 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, canEdit, save
     try {
       const r = await revise(md, page, instruction);
       if (r.ok && r.markdown) {
-        setMd(r.markdown);
+        edit(r.markdown);
         setDraft(null);
         setMessages((ms) => [...ms, { id: Date.now(), role: "assistant", text: t("第 {n} 页已改好，确认后保存", { n: page }) }]);
       } else {
@@ -145,11 +172,11 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, canEdit, save
     setDraft({ index: target, text: value });
     // an emptied page stays as it was until there is text again: assembleMarkdown never writes an empty page
     if (!value.trim() || target >= slides.length) return;
-    setMd(assembleMarkdown(md, [value], target));
+    edit(assembleMarkdown(md, [value], target));
   };
   const deleteSlide = () => {
     if (slides.length < 2 || !confirm(t("删除第 {n} 页？保存新版本后生效。", { n: target + 1 }))) return;
-    setMd(removeSlide(md, target));
+    edit(removeSlide(md, target));
     setDraft(null);
     setSelected(target > 0 ? target - 1 : 0);
   };
@@ -250,7 +277,8 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, canEdit, save
           <div className="flex h-full min-h-0 flex-col">
             {notes.length > 0 && <div className="flex shrink-0 flex-col gap-2 px-4 pt-3">{notes}</div>}
             <div className="relative min-h-0 flex-1">
-              <Canvas html={html} mode={mode} onMode={setMode} current={current} onSelect={setSelected}
+              <Canvas html={shown.html} mode={mode} onMode={setMode} current={current} onSelect={setSelected}
+                edit={canEdit ? { source: shown.md, onSource: (next) => { edit(next); setDraft(null); }, locked: revising, undo: () => step("past"), redo: () => step("future"), save: () => { if (dirty && !saving) doSave(); } } : undefined}
                 empty={build.slides ? undefined : <p className="self-center text-base text-muted">{t("还没有页面")}</p>} />
             </div>
           </div>

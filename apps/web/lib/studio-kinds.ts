@@ -17,7 +17,7 @@ export const STUDIO_KINDS: Record<StudioKind, { panels: { key: PanelKey; label: 
     primary: "开始汇报",
   },
   proposal: {
-    panels: [{ key: "ai", label: "AI" }, { key: "text", label: "文字" }, { key: "analytics", label: "客户看了什么" }],
+    panels: [{ key: "ai", label: "AI" }, { key: "text", label: "高级@panel" }, { key: "analytics", label: "客户看了什么" }],
     more: [
       { key: "languages", label: "多语言" },
       { key: "versions", label: "版本" },
