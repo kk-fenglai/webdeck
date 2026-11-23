@@ -9,6 +9,7 @@ import { ReportDataPanel } from "@/components/report-data-panel";
 import { VersionList } from "@/components/report-menus";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
 import { StudioShell } from "@/components/studio/studio-shell";
+import { useHistory } from "@/components/studio/use-history";
 import { Canvas, type PreviewMode } from "@/components/studio/canvas";
 import { Dialog } from "@/components/studio/dialog";
 import { MoreMenu } from "@/components/studio/more-menu";
@@ -17,7 +18,7 @@ import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from 
 import { can } from "@/lib/reports/permissions-core";
 import { reportSlides } from "@/lib/reports/turn";
 import { markFailedTurns, parseSse, previewMarkdown, streamingData } from "@/lib/reports/studio";
-import { deleteReport, setReportTheme, submitReport } from "@/app/(admin)/reports/actions";
+import { deleteReport, saveReportText, setReportTheme, submitReport } from "@/app/(admin)/reports/actions";
 import { takeFirstTurn, type FirstTurn } from "@/lib/first-turn";
 
 export type StudioMessage = {
@@ -85,24 +86,60 @@ export function ReportStudio(props: StudioProps) {
   const abort = useRef<AbortController | null>(null);
   const router = useRouter();
 
+  // Text can be edited in place by whoever may edit and may select text in the preview; not while a turn streams.
+  const editable = canEdit && canDownload;
   const shownMarkdown = turn ? previewMarkdown(markdown, turn.slides, turn.slideIndex) : markdown;
   const shownData = useMemo(() => (turn ? streamingData(data, turn.values, turn.charts) : data), [turn, data]);
   const build = useMemo(() => {
     try {
-      return buildDeck(shownMarkdown, { meta: { title: deck.title, lang: deck.lang, theme }, brand: props.brand, data: shownData, fileNames: files });
+      return { ...buildDeck(shownMarkdown, { meta: { title: deck.title, lang: deck.lang, theme }, brand: props.brand, data: shownData, fileNames: files, editable: editable && !turn }), md: shownMarkdown };
     } catch (e) {
-      return { html: `<pre>${(e as Error).message}</pre>`, slides: 0, slideTitles: [] as string[] };
+      return { html: `<pre>${(e as Error).message}</pre>`, slides: 0, slideTitles: [] as string[], md: shownMarkdown };
     }
-  }, [shownMarkdown, shownData, files, theme, deck.title, deck.lang, props.brand]);
+  }, [shownMarkdown, shownData, files, theme, deck.title, deck.lang, props.brand, editable, turn]);
 
   // Throttle iframe reloads while slides stream in.
-  const [html, setHtml] = useState(build.html);
+  // The page and the Markdown it was built from travel together, so the preview knows which source it shows.
+  const [shown, setShown] = useState({ html: build.html, md: build.md });
   const lastSwap = useRef(0);
   useEffect(() => {
     const wait = Math.max(0, THROTTLE_MS - (Date.now() - lastSwap.current));
-    const timer = setTimeout(() => { lastSwap.current = Date.now(); setHtml(build.html); }, wait);
+    const timer = setTimeout(() => { lastSwap.current = Date.now(); setShown({ html: build.html, md: build.md }); }, wait);
     return () => clearTimeout(timer);
-  }, [build.html]);
+  }, [build.html, build.md]);
+
+  // Text edited in place is saved a second after the last change. `unsaved` is the newest Markdown not yet on the server.
+  const [saveState, setSaveState] = useState<"idle" | "pending" | "saved" | "failed">("idle");
+  const unsaved = useRef<string | null>(null);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saving = useRef<Promise<void>>(Promise.resolve());
+  const flush = () => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+    const next = unsaved.current;
+    if (next === null) return saving.current;
+    // one save at a time, in order, so an older save cannot land after a newer one
+    saving.current = saving.current.then(async () => {
+      const ok = await saveReportText(deck.id, next).then((r) => r.ok, () => false);
+      if (unsaved.current !== next) return;
+      if (ok) unsaved.current = null;
+      setSaveState(ok ? "saved" : "failed");
+    });
+    return saving.current;
+  };
+  const history = useHistory(markdown, (next) => {
+    setMarkdown(next);
+    unsaved.current = next;
+    setSaveState("pending");
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => void flush(), 1000);
+  }, editable && !turn);
+  useEffect(() => {
+    const onLeave = (e: BeforeUnloadEvent) => { if (unsaved.current !== null) { void flush(); e.preventDefault(); } };
+    window.addEventListener("beforeunload", onLeave);
+    return () => { window.removeEventListener("beforeunload", onLeave); void flush(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- flush only reads refs
+  }, []);
 
   useEffect(() => () => abort.current?.abort(), []);
   const slides = reportSlides(shownMarkdown);
@@ -116,6 +153,8 @@ export function ReportStudio(props: StudioProps) {
     setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), userMsg]);
     setTurn({ slideIndex, slides: [], values: [], charts: [], reply: "" });
     setTurnError(null);
+    // the turn starts from the Markdown on the server; text edited a moment ago must be there first
+    await flush();
     const ctrl = new AbortController();
     abort.current = ctrl;
     let finished = false;
@@ -242,6 +281,11 @@ export function ReportStudio(props: StudioProps) {
 
   const actions = (
     <>
+      {saveState === "failed" ? (
+        <button type="button" onClick={() => void flush()} className="text-xs font-semibold underline max-sm:hidden">{t("保存失败")} · {t("重试")}</button>
+      ) : saveState !== "idle" && (
+        <span role="status" className="text-xs text-muted max-sm:hidden">{t(saveState === "pending" ? "保存中…" : "已保存")}</span>
+      )}
       <MoreMenu items={moreItems} />
       <ShareDialog deckId={deck.id} access={access} publication={props.publication} empty={!hasContent}
         open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
@@ -331,8 +375,9 @@ export function ReportStudio(props: StudioProps) {
         onSelect={setSelected}
         assets={assets || undefined}
         canvas={
-          <Canvas html={html} mode={mode} onMode={setMode} current={current} onSelect={setSelected}
+          <Canvas html={shown.html} mode={mode} onMode={setMode} current={current} onSelect={setSelected}
             viewOnly={!canDownload} watermark={props.watermark}
+            edit={editable ? { source: shown.md, onSource: history.edit, locked: generating, undo: history.undo, redo: history.redo, save: () => void flush(), data: () => setPanel("data") } : undefined}
             empty={build.slides ? undefined : (
               <p className="self-center text-base text-muted">{t(generating ? "正在读材料…" : canEdit ? "还没有内容。在右边说一句话，或拖入文件。" : "还没有内容。")}</p>
             )} />

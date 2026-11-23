@@ -1,6 +1,10 @@
 // Proposal detail page: header, tabs, publish / analytics / languages / versions / info panels.
 export const DECK: Record<string, string> = {
   // header & tabs
+  "高级@panel": "Advanced",
+  加粗: "Bold",
+  链接: "Link",
+  确定: "OK",
   "← 方案": "← Proposals",
   打开链接: "Open link",
   "导出 PDF": "Export PDF",

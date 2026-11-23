@@ -5,6 +5,7 @@ import { Save, Send, Share2, Trash2 } from "lucide-react";
 import { buildDeck } from "@webdeck/deck";
 import { useT } from "@/components/i18n";
 import { StudioShell } from "@/components/studio/studio-shell";
+import { useHistory } from "@/components/studio/use-history";
 import { Canvas, type PreviewMode } from "@/components/studio/canvas";
 import { Dialog } from "@/components/studio/dialog";
 import { MoreMenu } from "@/components/studio/more-menu";
@@ -70,18 +71,20 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, canEdit, save
   }
 
   const build = useMemo(() => {
-    try { return buildDeck(md, { meta: { title: deck.title, lang: deck.lang, theme: deck.theme }, brand }); }
-    catch (e) { return { html: `<pre>${(e as Error).message}</pre>`, slides: 0, slideTitles: [] as string[] }; }
-  }, [md, deck.title, deck.lang, deck.theme, brand]);
+    try { return { ...buildDeck(md, { meta: { title: deck.title, lang: deck.lang, theme: deck.theme }, brand, editable: canEdit }), md }; }
+    catch (e) { return { html: `<pre>${(e as Error).message}</pre>`, slides: 0, slideTitles: [] as string[], md }; }
+  }, [md, deck.title, deck.lang, deck.theme, brand, canEdit]);
 
-  // debounce the srcdoc swap so typing stays smooth
-  const [html, setHtml] = useState(build.html);
-  useEffect(() => { const timer = setTimeout(() => setHtml(build.html), 250); return () => clearTimeout(timer); }, [build.html]);
+  // debounce the srcdoc swap so typing stays smooth; the page and the Markdown it was built from travel together
+  const [shown, setShown] = useState({ html: build.html, md: build.md });
+  useEffect(() => { const timer = setTimeout(() => setShown({ html: build.html, md: build.md }), 250); return () => clearTimeout(timer); }, [build.html, build.md]);
 
   const slides = useMemo(() => reportSlides(md), [md]);
   const current = selected !== null && selected < build.slides ? selected : null;
   const target = current ?? 0;
   const dirty = md !== saved;
+
+  const { edit, undo, redo } = useHistory(md, (next) => { setMd(next); setDraft(null); }, canEdit);
 
   const doSave = () => startSave(async () => {
     const snapshot = md;
@@ -127,7 +130,7 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, canEdit, save
     try {
       const r = await revise(md, page, instruction);
       if (r.ok && r.markdown) {
-        setMd(r.markdown);
+        edit(r.markdown);
         setDraft(null);
         setMessages((ms) => [...ms, { id: Date.now(), role: "assistant", text: t("第 {n} 页已改好，确认后保存", { n: page }) }]);
       } else {
@@ -145,11 +148,11 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, canEdit, save
     setDraft({ index: target, text: value });
     // an emptied page stays as it was until there is text again: assembleMarkdown never writes an empty page
     if (!value.trim() || target >= slides.length) return;
-    setMd(assembleMarkdown(md, [value], target));
+    edit(assembleMarkdown(md, [value], target));
   };
   const deleteSlide = () => {
     if (slides.length < 2 || !confirm(t("删除第 {n} 页？保存新版本后生效。", { n: target + 1 }))) return;
-    setMd(removeSlide(md, target));
+    edit(removeSlide(md, target));
     setDraft(null);
     setSelected(target > 0 ? target - 1 : 0);
   };
@@ -250,7 +253,8 @@ export function ProposalStudio({ deck, markdown, brand, canRevise, canEdit, save
           <div className="flex h-full min-h-0 flex-col">
             {notes.length > 0 && <div className="flex shrink-0 flex-col gap-2 px-4 pt-3">{notes}</div>}
             <div className="relative min-h-0 flex-1">
-              <Canvas html={html} mode={mode} onMode={setMode} current={current} onSelect={setSelected}
+              <Canvas html={shown.html} mode={mode} onMode={setMode} current={current} onSelect={setSelected}
+                edit={canEdit ? { source: shown.md, onSource: edit, locked: revising, undo, redo, save: () => { if (dirty && !saving) doSave(); } } : undefined}
                 empty={build.slides ? undefined : <p className="self-center text-base text-muted">{t("还没有页面")}</p>} />
             </div>
           </div>
