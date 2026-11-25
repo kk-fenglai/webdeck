@@ -48,23 +48,33 @@ async function report(id: string, action: Action) {
 }
 
 /** Creates an empty report and remembers its department; expected failures come back as a message, no redirect. */
-export async function startReport(input: { departmentId: string; period: string; title?: string }): Promise<{ id: string } | { error: string }> {
+/**
+ * Starts a web page: a deck written by talking to the AI. With a department it is that department's report for
+ * `period`; without one it belongs to its author alone until shared.
+ */
+export async function startReport(input: { departmentId?: string | null; period?: string; title?: string }): Promise<{ id: string } | { error: string }> {
   const m = await requireMembership();
-  const period = String(input.period ?? "").trim().slice(0, 32);
-  const [dept] = await db.select().from(departments)
-    .where(and(eq(departments.id, String(input.departmentId ?? "")), eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).limit(1);
-  if (!dept || !period) return { error: "请选择部门并填写时间段" };
-  const title = String(input.title ?? "").trim().slice(0, 120) || `${dept.name} ${period} 汇报`;
+  const given = String(input.title ?? "").trim().slice(0, 120);
+  let dept: typeof departments.$inferSelect | undefined;
+  let period: string | null = null;
+  if (input.departmentId) {
+    period = String(input.period ?? "").trim().slice(0, 32);
+    [dept] = await db.select().from(departments)
+      .where(and(eq(departments.id, String(input.departmentId)), eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).limit(1);
+    if (!dept || !period) return { error: "请选择部门并填写时间段" };
+  }
+  const title = given || (dept ? `${dept.name} ${period} 汇报` : "");
+  if (!title) return { error: "请填写工程名称" };
   const [deck] = await db.insert(decks).values({
-    orgId: m.org.id, ownerId: m.user.id, kind: "report", departmentId: dept.id, period, title,
+    orgId: m.org.id, ownerId: m.user.id, kind: "report", departmentId: dept?.id ?? null, period, title,
     lang: "zh-CN", theme: parseTheme(m.org.settings.defaultTheme), markdown: "",
   }).returning();
-  (await cookies()).set(LAST_DEPARTMENT, dept.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
+  if (dept) (await cookies()).set(LAST_DEPARTMENT, dept.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
   revalidatePath("/home");
   return { id: deck.id };
 }
 
-/** What the new-project dialog needs to start a report: the org's departments with their current period, and the one used last. */
+/** The departments a new web page can be filed under, each with its current period, and the one used last. */
 export async function reportOptions(): Promise<{ departments: { id: string; name: string; period: string }[]; defaultDepartment: string | null }> {
   const m = await requireMembership();
   const rows = await db.select({ id: departments.id, name: departments.name, cadence: departments.cadence }).from(departments)
