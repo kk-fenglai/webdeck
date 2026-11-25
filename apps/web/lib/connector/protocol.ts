@@ -75,7 +75,7 @@ Writing the slides
 
 Facts
 - Write only what the conversation established. A number, name, date or reason it did not give is written as a placeholder the user fills in later: [[To confirm: what is missing]], or [[待补充：缺什么]] in a Chinese page. Never fill a gap with a guess.
-- A number may be written as plain text. To let the user correct it in one place, or to chart it, define it in "values" and write {{v:key}} where it appears. A number you calculate is a value with "derived", so the server computes it.
+- A number may be written as plain text. To let the user correct it in one place, or to chart it, define it in "values" and write {{v:key}} where it appears. A number you calculate is a value with "derived", so the server computes it. A value's unit is shown with it, so do not write the unit again after {{v:key}}.
 - A chart is defined in "charts" and placed with {{chart:key}} alone on a line.
 
 Voice
