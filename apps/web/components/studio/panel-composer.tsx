@@ -4,7 +4,7 @@ import { ArrowUp, Plus, X } from "lucide-react";
 import { useT } from "@/components/i18n";
 
 /** Capsule input at the bottom of the AI panel, with the "editing page N ✕" line above it. */
-export function PanelComposer({ value, onChange, onSubmit, disabled = false, placeholder, selectedLabel, onClearSelected, onFiles, attachments, busy = false }: {
+export function PanelComposer({ value, onChange, onSubmit, disabled = false, placeholder, selectedLabel, onClearSelected, onFiles, attachments, busy = false, sendEmpty = false }: {
   value: string;
   onChange: (v: string) => void;
   onSubmit: () => void;
@@ -16,6 +16,8 @@ export function PanelComposer({ value, onChange, onSubmit, disabled = false, pla
   onFiles?: (f: FileList) => void;
   attachments?: ReactNode;
   busy?: boolean;
+  /** Lets the turn be sent with nothing typed, when files that are ready to go say enough. */
+  sendEmpty?: boolean;
 }) {
   const t = useT();
   const file = useRef<HTMLInputElement>(null);
@@ -33,7 +35,7 @@ export function PanelComposer({ value, onChange, onSubmit, disabled = false, pla
         </div>
       )}
       {attachments}
-      <form aria-busy={busy} onSubmit={(e) => { e.preventDefault(); if (!blocked && value.trim()) onSubmit(); }}
+      <form aria-busy={busy} onSubmit={(e) => { e.preventDefault(); if (!blocked && (value.trim() || sendEmpty)) onSubmit(); }}
         className="composer-shadow flex h-12 items-center gap-1 rounded-[28px] border border-line bg-background px-[3px]">
         {onFiles && (
           <>
@@ -46,7 +48,7 @@ export function PanelComposer({ value, onChange, onSubmit, disabled = false, pla
         )}
         <input value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} placeholder={placeholder} aria-label={placeholder}
           className={`min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder ${onFiles ? "" : "pl-3"}`} />
-        <button type="submit" disabled={blocked || !value.trim()} aria-label={t("发送")}
+        <button type="submit" disabled={blocked || !(value.trim() || sendEmpty)} aria-label={t("发送")}
           className="mr-[3px] flex size-9 shrink-0 items-center justify-center rounded-full bg-send text-white disabled:opacity-45">
           <ArrowUp size={18} strokeWidth={2.5} />
         </button>

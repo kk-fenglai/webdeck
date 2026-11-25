@@ -357,6 +357,22 @@ export const deckPermissions = pgTable("deck_permissions", {
   level: text("level").$type<Level>().notNull(),
 }, (t) => [index("deck_permissions_deck").on(t.deckId), uniqueIndex("deck_permissions_principal").on(t.deckId, t.principalKind, t.principalId)]);
 
+/**
+ * A member's access token for the Claude connector. Only the SHA-256 of the token is stored; `prefix` is its first
+ * characters, enough to tell tokens apart in a list. It acts as that member of that org, and stops when they leave it.
+ */
+export const apiTokens = pgTable("api_tokens", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  hash: text("hash").notNull().unique(),
+  prefix: text("prefix").notNull(),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+  lastUsedAt: timestamp("last_used_at", { mode: "date" }),
+  revokedAt: timestamp("revoked_at", { mode: "date" }),
+}, (t) => [index("api_tokens_user").on(t.userId)]);
+
 export const deckSources = pgTable("deck_sources", {
   deckId: text("deck_id").notNull().references(() => decks.id, { onDelete: "cascade" }),
   fileId: text("file_id").notNull().references(() => knowledgeFiles.id, { onDelete: "cascade" }),

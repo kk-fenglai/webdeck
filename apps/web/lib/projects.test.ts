@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { makeT } from "./i18n/core";
-import { parseProjectQuery, projectHref, projectSubtitle, selectProjects, type ProjectCard } from "./projects";
+import { parseProjectQuery, projectHref, projectSubtitle, projectKindLabel, selectProjects, type ProjectCard } from "./projects";
 
 const base = { theme: "vault", lang: "zh" };
 const at = (n: number) => new Date(2026, 10, 20 - n);
@@ -32,4 +32,10 @@ test("href", () => { assert.equal(projectHref(p1), "/decks/p1"); assert.equal(pr
 test("query parsing keeps old /reports?department= links working", () => {
   assert.deepEqual(parseProjectQuery({ type: "report", department: "sales" }), { view: "recent", filter: { kind: "report", departmentId: "sales" } });
   assert.deepEqual(parseProjectQuery({ view: "bogus" }).view, "recent");
+});
+
+test("a deck written with the AI is a web page until it is filed under a department", () => {
+  assert.equal(projectKindLabel(r1), "汇报@kind");
+  assert.equal(projectKindLabel({ ...r1, status: { ...r1.status, departmentId: null, department: null } } as ProjectCard), "网页@kind");
+  assert.equal(projectKindLabel(all.find((c) => c.kind === "proposal")!), "方案@kind");
 });

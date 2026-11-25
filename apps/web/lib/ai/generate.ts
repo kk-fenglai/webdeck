@@ -4,7 +4,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { glossary, members, orgs, productCards, users, type Brand, type GenerationBrief } from "@/lib/db/schema";
 import { splitSlides, parseFrontmatter, getTheme, themeIndex, isThemeSlug, type ThemeSlug } from "@webdeck/deck";
-import { anthropic, MODEL, MOCK, logRun } from "./client";
+import { anthropic, MODEL, MOCK, logRun, maxTokens } from "./client";
 import { Proposal, Revision, Shortlist, Translation, type ProposalT } from "./schemas";
 import { COPY_RULES, findStyleProblems } from "./style-rules";
 import { themeDesign } from "@webdeck/deck/designs";
@@ -76,7 +76,7 @@ export async function generateProposal(opts: { org: Org; userId: string; brief: 
         `\nApproved product cards (${opts.cards.length}):\n${opts.cards.map(cardToText).join("\n\n") || "(none — every product fact must be a [[TODO]])"}`,
       ].filter(Boolean).join("\n");
       const r = await anthropic().messages.parse({
-        model: MODEL, max_tokens: 16000,
+        model: MODEL, max_tokens: maxTokens(16000),
         output_config: { effort: "medium", format: zodOutputFormat(Proposal) },
         system: [{ type: "text", text: GEN_SYSTEM, cache_control: { type: "ephemeral" } }],
         messages: [{ role: "user", content: user }],
@@ -137,7 +137,7 @@ export async function reviseSlide(opts: { orgId: string; deckId: string; userId:
     if (MOCK) next = slides[i].trimEnd() + `\n\n<!-- revised: ${opts.instruction} -->`;
     else {
       const r = await anthropic().messages.parse({
-        model: MODEL, max_tokens: 8000,
+        model: MODEL, max_tokens: maxTokens(8000),
         output_config: { effort: "low", format: zodOutputFormat(Revision) },
         system: reviseSystem(opts.theme),
         messages: [{ role: "user", content: `Deck language: ${meta.lang ?? "en"}\n\nSlide ${opts.slideIndex} of ${slides.length}:\n<slide>\n${slides[i]}\n</slide>\n\nApproved product cards you may draw facts from:\n${cards.map(cardToText).join("\n\n") || "(none)"}\n\nInstruction: ${opts.instruction}` }],
@@ -184,7 +184,7 @@ export async function shortlistThemes(opts: { orgId: string; userId: string; bri
   const input = { brief: opts.brief.brief, customerCountry: opts.brief.customerCountry, pool };
   try {
     const r = await anthropic().messages.parse({
-      model: MODEL, max_tokens: 2000,
+      model: MODEL, max_tokens: maxTokens(2000),
       output_config: { effort: "low", format: zodOutputFormat(Shortlist) },
       system: [{ type: "text", text: SHORTLIST_SYSTEM }, { type: "text", text: `<index>\n${JSON.stringify(index)}\n</index>`, cache_control: { type: "ephemeral" } }],
       messages: [{ role: "user", content: `Rep language: ${opts.brief.lang}\nBuyer: ${opts.brief.customerName || "(not given)"}${opts.brief.customerCountry ? " · " + opts.brief.customerCountry : ""}\nBrief: ${opts.brief.brief}` }],
@@ -244,7 +244,7 @@ export async function translateMarkdown(opts: { orgId: string; deckId: string; u
     else if (process.env.DEEPSEEK_API_KEY) { out = await translateDeepSeek(prepared, opts.from, opts.to, [...glossaryMap.entries()]); provider = "deepseek"; }
     else {
       const r = await anthropic().messages.parse({
-        model: MODEL, max_tokens: 16000,
+        model: MODEL, max_tokens: maxTokens(16000),
         output_config: { effort: "low", format: zodOutputFormat(Translation) },
         system: [{ type: "text", text: translateSystem(opts.from, opts.to, [...glossaryMap.entries()]), cache_control: { type: "ephemeral" } }],
         messages: [{ role: "user", content: JSON.stringify({ segments: prepared }) }],

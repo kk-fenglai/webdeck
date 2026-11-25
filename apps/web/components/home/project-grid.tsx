@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { projectHref, projectSubtitle, type ProjectCard } from "@/lib/projects";
+import { projectHref, projectKindLabel, projectSubtitle, type ProjectCard } from "@/lib/projects";
 import { getI18n } from "@/lib/i18n/server";
 import { Cover } from "./cover";
 
@@ -13,7 +13,7 @@ export async function ProjectGrid({ cards }: { cards: ProjectCard[] }) {
           <Cover card={card} />
           <div className="mt-3 truncate text-[14px] font-medium">{card.title}</div>
           <div className="mt-0.5 truncate text-[12px] text-muted">
-            {[t(card.kind === "report" ? "汇报@kind" : "方案@kind"), projectSubtitle(card, t), fmtDate(card.updatedAt)].filter(Boolean).join(" · ")}
+            {[t(projectKindLabel(card)), projectSubtitle(card, t), fmtDate(card.updatedAt)].filter(Boolean).join(" · ")}
           </div>
         </Link>
       ))}

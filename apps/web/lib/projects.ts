@@ -24,6 +24,11 @@ export function selectProjects(cards: ProjectCard[], view: ProjectView, me: stri
     .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
 }
 
+/** What a project is called: a deck written with the AI is a web page, and a report once it is filed under a department. */
+export function projectKindLabel(card: ProjectCard): string {
+  return card.status.kind === "proposal" ? "方案@kind" : card.status.departmentId ? "汇报@kind" : "网页@kind";
+}
+
 export function projectSubtitle(card: ProjectCard, t: T): string {
   const s = card.status;
   if (s.kind === "proposal") return s.published ? t("已发布 · 打开 {n} 次", { n: s.opens }) : t("草稿");

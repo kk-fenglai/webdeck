@@ -1,4 +1,4 @@
-export type DerivedOp = "sum" | "diff" | "pct_change" | "ratio" | "avg";
+export type DerivedOp = "sum" | "diff" | "product" | "pct_change" | "ratio" | "avg";
 
 export type ValueSource =
   | { kind: "cell"; fileId: string; sheet: string; cell: string }
@@ -13,6 +13,8 @@ export type DeckValue = {
   display?: string;
   source: ValueSource | null;
   edited: { by: string; at: string; original: number | string } | null;
+  /** Set when the value came from a Claude conversation through the connector: no source file backs it. */
+  origin?: "claude";
 };
 
 export type DeckChart = {
@@ -53,6 +55,8 @@ function apply(op: DerivedOp, n: number[]): number | "" {
       return out(round(n.reduce((a, b) => a + b, 0), 8));
     case "avg":
       return out(round(n.reduce((a, b) => a + b, 0) / n.length, 8));
+    case "product":
+      return out(round(n.reduce((a, b) => a * b, 1), 8));
     case "diff":
       return n.length === 2 ? out(round(n[0] - n[1], 8)) : "";
     case "ratio":

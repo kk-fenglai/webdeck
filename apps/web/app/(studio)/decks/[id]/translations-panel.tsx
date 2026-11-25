@@ -54,7 +54,7 @@ export async function TranslationsPanel({ deck, pub, translations, publishedLang
           <input type="hidden" name="id" value={deck.id} />
           <div className="min-w-[200px]"><Field label={t("追加语言")}><select name="lang" className="input">{remaining.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select></Field></div>
           <button className="btn-primary" type="submit" disabled={!aiAvailable() || remaining.length === 0}>{t("翻译")}</button>
-          {!aiAvailable() && <span className="text-xs font-semibold">{t("未配置 ANTHROPIC_API_KEY")}</span>}
+          {!aiAvailable() && <span className="text-xs font-semibold">{t("未配置 AI 密钥")}</span>}
         </form>
       </section>
       <aside className="grid gap-6 border-t border-line pt-5 text-sm text-muted sm:grid-cols-2">

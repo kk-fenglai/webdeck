@@ -4,7 +4,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { knowledgeFiles, productCards, type CardSource, type CardSpecs, type PageText } from "@/lib/db/schema";
-import { anthropic, MODEL, MOCK, logRun, describeAiError } from "./client";
+import { anthropic, MODEL, MOCK, logRun, describeAiError, maxTokens } from "./client";
 import { ExtractedCards, type ExtractedCardT } from "./schemas";
 
 type KFile = typeof knowledgeFiles.$inferSelect;
@@ -55,7 +55,7 @@ async function extractWithClaude(file: KFile) {
     const doc = chunk.map((p) => `<page n="${p.page}"${p.label ? ` label="${p.label}"` : ""}>\n${p.text}\n</page>`).join("\n\n");
     const response = await anthropic().messages.parse({
       model: MODEL,
-      max_tokens: 16000,
+      max_tokens: maxTokens(16000),
       output_config: { effort: "medium", format: zodOutputFormat(ExtractedCards) },
       system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
       messages: [{ role: "user", content: `File: ${file.name} (${file.kind})\n\n${doc}\n\nExtract the product cards.` }],

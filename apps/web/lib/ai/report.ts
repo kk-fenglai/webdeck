@@ -3,10 +3,10 @@ import { themeDesign } from "@webdeck/deck/designs";
 import type { DeckData } from "../../../../packages/deck/src/data";
 import type { SourceFile } from "@/lib/reports/sources";
 import { SOURCE_TRUNCATED, sourcesText } from "@/lib/reports/source-text";
-import { anthropic, MODEL, MOCK, logRun } from "./client";
+import { anthropic, MODEL, MOCK, logRun, maxTokens } from "./client";
 import { COPY_RULES } from "./style-rules";
 
-export const REPORT_SYSTEM = `You help an employee build an internal work report that will be presented aloud, as WebDeck Markdown slides. You write the slides; the employee edits them afterwards.
+const REPORT_STYLE = `You help an employee build an internal work report that will be presented aloud, as WebDeck Markdown slides. You write the slides; the employee edits them afterwards.
 
 Report style (演讲型)
 - Each slide carries one point: a headline that states the point, plus 1 to 3 short lines, or one chart. If it does not fit, split it into two slides. No paragraphs.
@@ -14,15 +14,30 @@ Report style (演讲型)
 - Speaker notes go after a line containing only "???" at the end of a slide; keep them to what the speaker should say aloud.
 - A slide may start with <!-- .class: cover|split|center -->. Slides are separated by the <slide> tags below, never by "---".
 - Write in the report language given in the user message.
+`;
 
+const PAGE_STYLE = `You help someone turn what they say, and the files they give you, into a web page: one page that a reader scrolls through on their own and that can also be presented. You write it as WebDeck Markdown slides; each slide is one section of the page. The author edits it afterwards.
+
+Page style
+- First work out what this is from the instruction and the files: a work summary, a project introduction, an event plan, a product explanation, a training note, a pitch, or something else. Choose the sections that kind of content needs and the order a reader would want them in. Do not force a report outline onto it.
+- Open with a cover slide: <!-- .class: cover -->, an h1 title that names the subject, and one line under it.
+- Each slide carries one point: a headline that states the point, plus 1 to 3 short lines, or one table, or one chart. If it does not fit, split it into two slides. No paragraphs.
+- With no files and little detail, still write the whole structure the subject needs, and mark what you do not know as below. A page of placeholders the author can fill in is better than invented content.
+- Speaker notes are optional; they go after a line containing only "???" at the end of a slide.
+- A slide may start with <!-- .class: cover|split|center -->. Slides are separated by the <slide> tags below, never by "---".
+- Write the whole page in the language named as "Page language" in the user message. These rules being in English, or showing Chinese examples, says nothing about the page's language.
+- In a page that is not Chinese, a placeholder is written [[To confirm: what is missing]] instead of [[待补充：…]], and the <reply> is in the page's language too.
+`;
+
+const RULES = `
 Numbers
 - Never write a number, percentage or amount from the sources as literal text in a slide. Write {{v:key}} and define the value in the <data> block. Keys are lowercase letters, digits and underscores.
-- A number you calculate (sum, difference, growth rate, ratio, average) must be declared as a value with source {"kind":"derived","op":"sum"|"diff"|"pct_change"|"ratio"|"avg","of":[keys of other values]}. diff is of[0]-of[1]; pct_change is (of[0]-of[1])/of[1] in percent; ratio is of[0]/of[1]. Do the arithmetic yourself for "value" and use the same unit rules. Never calculate a figure in your head and write it as a plain value.
+- A number you calculate (sum, difference, product, growth rate, ratio, average) must be declared as a value with source {"kind":"derived","op":"sum"|"diff"|"product"|"pct_change"|"ratio"|"avg","of":[keys of other values]}. diff is of[0]-of[1]; product multiplies all of them (quantity × unit price); pct_change is (of[0]-of[1])/of[1] in percent; ratio is of[0]/of[1]. The server recomputes the value from the op, so the op must be the calculation you mean: never stand in one op for another. A calculation these ops cannot express in one step is built from several derived values; if that is not possible, write [[待补充：…]]. Do the arithmetic yourself for "value" and use the same unit rules. Never calculate a figure in your head and write it as a plain value.
 - A value read from a spreadsheet has source {"kind":"cell","fileId":…,"sheet":…,"cell":"B2"}; the value must equal that cell. A value read from a document has source {"kind":"quote","fileId":…,"page":N,"quote":"exact words copied from the page"}.
 - A value the employee told you in chat, with no file behind it, has "source": null. It is kept only if the employee actually wrote that number in this conversation.
 - Never write a "display" text: the server decides how a value is shown (value + unit; a spreadsheet percentage shows as the sheet shows it).
 - If the source files contain "${SOURCE_TRUNCATED}", everything after it was not sent to you: never guess figures from the part you did not see; mark them [[待补充：…]].
-- Every fact you cannot source: write [[待补充：what is missing]] in the slide instead of guessing. Never invent figures, names or reasons.
+- Every fact you cannot source: write [[待补充：what is missing]] in the slide instead of guessing. Never invent figures, names or reasons, and do not add steps, warnings or advice that neither the sources nor the employee gave.
 - Charts go on a slide as {{chart:key}} and are defined in <data>: {"key","type":"bar"|"line"|"table","title","categories":[…],"series":[{"name","valueKeys":[value keys, one per category]}]}. Only reference keys that you define in <data> or that already exist in the current values.
 
 ${COPY_RULES}
@@ -35,19 +50,28 @@ one slide of Markdown
 <slide>…</slide>
 <reply>a short note for the employee: the outline, which items are marked 待补充, and where each changed number comes from</reply>
 
+The <reply> is read by someone who has never seen this format. Write it in plain words, in the language of the slides: no {{…}}, no [[…]], no keys, tags or other syntax. Say "the version number" rather than a key, and "marked as to be filled in" rather than a placeholder's markup.
+
 Emit <data> first, then the slides in order, then <reply>. Valid JSON in <data>, with only the values and charts that are new or changed. When asked to change one slide, output exactly one <slide> that replaces it.`;
 
-function reportSystem(theme: string) {
+/** The system prompt for a department's report. */
+export const REPORT_SYSTEM = REPORT_STYLE + RULES;
+/** The system prompt for a web page: the same hard rules about numbers, sources and output, with the structure left to the content. */
+export const PAGE_SYSTEM = PAGE_STYLE + RULES;
+
+function reportSystem(theme: string, page: boolean) {
   const { meta } = getTheme(theme);
   const design = themeDesign(meta.slug);
   return [
-    { type: "text" as const, text: REPORT_SYSTEM },
+    { type: "text" as const, text: page ? PAGE_SYSTEM : REPORT_SYSTEM },
     { type: "text" as const, text: `<design theme="${meta.slug}">\n${design || `${meta.name}: ${meta.tagline}`}\n</design>`, cache_control: { type: "ephemeral" as const } },
   ];
 }
 
 export type ReportStreamOpts = {
   orgId: string; deckId: string; userId: string; theme: string; lang: string;
+  /** A web page rather than a department's report: the content decides the structure and the language. */
+  page: boolean;
   history: { role: "user" | "assistant"; content: string }[];
   instruction: string; markdown: string; data: DeckData;
   slideIndex: number | null; sources: SourceFile[];
@@ -64,7 +88,10 @@ export function reportUserMessage(o: ReportStreamOpts) {
   const scope = o.slideIndex === null
     ? o.markdown.trim() ? `Current report Markdown (revise it as instructed and output all slides):\n<report>\n${o.markdown}\n</report>` : "There is no report yet: write all slides."
     : `Change only slide ${o.slideIndex + 1}. Current slide Markdown:\n<slide>\n${o.markdown}\n</slide>\nOutput exactly one <slide> that replaces it.`;
-  return `Report language: ${o.lang}\n\nSource files:\n${sourcesText(o.sources)}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${valuesText(o.data)}\n\n${scope}\n\nInstruction: ${o.instruction}`;
+  const language = o.page
+    ? `Page language: the language the instruction at the end is written in, unless it asks for another one. When the instruction only asks to make or update the page from the files and says nothing more, use the language the files are written in (the page was started in ${o.lang})`
+    : `Report language: ${o.lang}`;
+  return `${language}\n\nSource files:\n${sourcesText(o.sources)}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${valuesText(o.data)}\n\n${scope}\n\nInstruction: ${o.instruction}`;
 }
 
 /** Streams the model's raw tagged output; feed it to ReportStreamParser. Logs usage once, on completion or failure. */
@@ -83,8 +110,8 @@ export async function* streamReport(opts: ReportStreamOpts): AsyncIterable<strin
       }
     } else {
       const stream = anthropic().messages.stream({
-        model: MODEL, max_tokens: 16000,
-        system: reportSystem(opts.theme),
+        model: MODEL, max_tokens: maxTokens(16000),
+        system: reportSystem(opts.theme, opts.page),
         messages: [...opts.history, { role: "user", content: reportUserMessage(opts) }],
       }, { signal: opts.signal });
       for await (const ev of stream) {

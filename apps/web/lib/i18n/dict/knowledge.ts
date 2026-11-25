@@ -1,7 +1,7 @@
 // Knowledge base page and its action messages.
 export const KNOWLEDGE: Record<string, string> = {
   "把产品目录、报价单、公司介绍喂进来，agent 只会引用这里「已审核」的事实。": "Feed in product catalogues, price lists and company profiles. The agent only cites facts approved here.",
-  "未配置 ANTHROPIC_API_KEY：PDF / PPT 不会自动抽取，Excel / CSV 仍可解析": "ANTHROPIC_API_KEY isn't set: PDF / PPT won't be extracted, Excel / CSV still parse",
+  "未配置 AI 密钥：PDF / PPT 不会自动抽取，Excel / CSV 仍可解析": "The AI key isn't set: PDF / PPT won't be extracted, Excel / CSV still parse",
   "AI mock 模式": "AI mock mode",
   "已收到，正在后台抽取产品卡片。刷新页面查看进度。": "Received — product cards are being extracted in the background. Refresh to see progress.",
   "卡片已保存。": "Card saved.",

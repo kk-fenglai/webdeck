@@ -5,17 +5,19 @@ import { revalidatePath } from "next/cache";
 import { and, asc, eq, ilike, inArray, isNull, or } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
-import { deckPermissions, deckSources, deckValues, decks, departments, knowledgeFiles, members, publications, users } from "@/lib/db/schema";
+import { deckPermissions, deckSources, deckValues, decks, departments, knowledgeFiles, members, users } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
 import { accessFor, loadSpace, requireLevel } from "@/lib/reports/permissions";
 import { loadDeckData } from "@/lib/reports/store";
 import { applyManualEdit } from "@/lib/reports/studio";
 import { periodFor } from "@/lib/reports/period";
-import { publishDeck, revokePublication } from "@/lib/publish";
+import { pageLang } from "@/lib/first-turn";
+import { revokePublication } from "@/lib/publish";
+import { publishReportAs, PublishRefused } from "@/lib/reports/publishing";
 import { deleteObject } from "@/lib/storage";
 import { shareUrl } from "@/lib/urls";
 import type { Action } from "@/lib/reports/permissions-core";
-import { grantProblem, inheritedAccess, LEVELS, publishProblem, type InheritedRow } from "@/lib/reports/sharing";
+import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/reports/sharing";
 import type { Level } from "@/lib/reports/types";
 
 /** Cookie holding the department last used for a new report (the default on /reports/new). */
@@ -48,23 +50,33 @@ async function report(id: string, action: Action) {
 }
 
 /** Creates an empty report and remembers its department; expected failures come back as a message, no redirect. */
-export async function startReport(input: { departmentId: string; period: string; title?: string }): Promise<{ id: string } | { error: string }> {
+/**
+ * Starts a web page: a deck written by talking to the AI. With a department it is that department's report for
+ * `period`; without one it belongs to its author alone until shared.
+ */
+export async function startReport(input: { departmentId?: string | null; period?: string; title?: string }): Promise<{ id: string } | { error: string }> {
   const m = await requireMembership();
-  const period = String(input.period ?? "").trim().slice(0, 32);
-  const [dept] = await db.select().from(departments)
-    .where(and(eq(departments.id, String(input.departmentId ?? "")), eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).limit(1);
-  if (!dept || !period) return { error: "请选择部门并填写时间段" };
-  const title = String(input.title ?? "").trim().slice(0, 120) || `${dept.name} ${period} 汇报`;
+  const given = String(input.title ?? "").trim().slice(0, 120);
+  let dept: typeof departments.$inferSelect | undefined;
+  let period: string | null = null;
+  if (input.departmentId) {
+    period = String(input.period ?? "").trim().slice(0, 32);
+    [dept] = await db.select().from(departments)
+      .where(and(eq(departments.id, String(input.departmentId)), eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).limit(1);
+    if (!dept || !period) return { error: "请选择部门并填写时间段" };
+  }
+  const title = given || (dept ? `${dept.name} ${period} 汇报` : "");
+  if (!title) return { error: "请填写工程名称" };
   const [deck] = await db.insert(decks).values({
-    orgId: m.org.id, ownerId: m.user.id, kind: "report", departmentId: dept.id, period, title,
-    lang: "zh-CN", theme: parseTheme(m.org.settings.defaultTheme), markdown: "",
+    orgId: m.org.id, ownerId: m.user.id, kind: "report", departmentId: dept?.id ?? null, period, title,
+    lang: dept ? "zh-CN" : pageLang(title), theme: parseTheme(m.org.settings.defaultTheme), markdown: "",
   }).returning();
-  (await cookies()).set(LAST_DEPARTMENT, dept.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
+  if (dept) (await cookies()).set(LAST_DEPARTMENT, dept.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
   revalidatePath("/home");
   return { id: deck.id };
 }
 
-/** What the new-project dialog needs to start a report: the org's departments with their current period, and the one used last. */
+/** The departments a new web page can be filed under, each with its current period, and the one used last. */
 export async function reportOptions(): Promise<{ departments: { id: string; name: string; period: string }[]; defaultDepartment: string | null }> {
   const m = await requireMembership();
   const rows = await db.select({ id: departments.id, name: departments.name, cadence: departments.cadence }).from(departments)
@@ -109,6 +121,32 @@ export async function updateValue(deckId: string, key: string, value: number | s
 }
 
 /**
+ * Renames a page and files it under a department (or takes it out of one). Whoever may edit may rename; changing the
+ * department or period changes who sees the page, so that needs 可管理.
+ */
+export async function updateReportInfo(deckId: string, input: { title: string; departmentId: string | null; period: string }): Promise<ActionResult<null>> {
+  return attempt(async () => {
+    const { m, deck } = await report(deckId, "edit");
+    const title = String(input.title ?? "").trim().slice(0, 120);
+    if (!title) throw new ActionError("请填写工程名称");
+    const departmentId = input.departmentId || null;
+    const period = departmentId ? String(input.period ?? "").trim().slice(0, 32) : null;
+    if (departmentId !== deck.departmentId || period !== deck.period) {
+      await requireLevel(m.user.id, m.org.id, deck, "manage");
+      if (departmentId) {
+        const [dept] = await db.select({ id: departments.id }).from(departments)
+          .where(and(eq(departments.id, departmentId), eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).limit(1);
+        if (!dept || !period) throw new ActionError("请选择部门并填写时间段");
+      }
+    }
+    await db.update(decks).set({ title, departmentId, period, updatedAt: new Date() }).where(eq(decks.id, deckId));
+    revalidatePath(`/reports/${deckId}`);
+    revalidatePath("/home");
+    return null;
+  });
+}
+
+/**
  * Saves text edited in place in the studio. It makes no version: versions are cut by AI turns and by publishing,
  * and both read the Markdown saved here.
  */
@@ -145,16 +183,7 @@ export async function submitReport(deckId: string): Promise<void> {
 export async function publishReport(deckId: string): Promise<ActionResult<{ url: string; version: number }>> {
   return attempt(async () => {
     const { m, deck } = await report(deckId, "edit");
-    const access = await accessFor(m.user.id, m.org.id, deck);
-    const pub = await withTransaction(async (tx) => {
-      const [fresh] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
-      if (!fresh) throw new ActionError("汇报不存在");
-      if (!fresh.markdown.trim()) throw new ActionError("还没有内容");
-      const [link] = await tx.select({ revokedAt: publications.revokedAt }).from(publications).where(eq(publications.deckId, deckId)).limit(1);
-      const problem = publishProblem(access.level, !!link && !link.revokedAt, access);
-      if (problem) throw new ActionError(problem);
-      return publishDeck(fresh, m.org, m.user.id, {}, tx);
-    });
+    const pub = await publishReportAs(m.user.id, m.org, deck).catch((e) => { throw e instanceof PublishRefused ? new ActionError(e.message) : e; });
     revalidatePath(`/reports/${deckId}`);
     return { url: shareUrl(pub.slug), version: pub.version };
   });

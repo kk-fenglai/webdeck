@@ -15,7 +15,7 @@ export const DECKS: Record<string, string> = {
   "一句话加知识库里的事实，生成一份可以直接发的方案；或者从模板手写。": "One sentence plus the facts in your knowledge base gives you a proposal ready to send — or write one from the template.",
   "AI 生成": "Generate with AI",
   "agent 只引用知识库里「已审核」的卡片；找不到的事实会标成「待补充」，不会编数字。": "The agent only cites approved cards from the knowledge base; anything it can't find is flagged as a gap, never made up.",
-  "未配置 ANTHROPIC_API_KEY，暂时无法生成。": "ANTHROPIC_API_KEY isn't set, so generation is unavailable.",
+  "未配置 AI 密钥，暂时无法生成。": "The AI key isn't set, so generation is unavailable.",
   "指定产品（可选，不选则按需求自动挑）": "Pick products (optional — otherwise chosen from the brief)",
   "知识库里还没有已审核的产品卡片。": "No approved product cards in the knowledge base yet.",
   "去导入资料 →": "Import material →",
@@ -25,10 +25,10 @@ export const DECKS: Record<string, string> = {
   "Vault（品牌色 + 衬线）": "Vault (brand colours + serif)",
   创建并打开编辑器: "Create and open the editor",
   // action messages (shown via translateMsg)
-  "未配置 ANTHROPIC_API_KEY，无法生成": "ANTHROPIC_API_KEY isn't set, so generation is unavailable",
+  "未配置 AI 密钥，无法生成": "The AI key isn't set, so generation is unavailable",
   请用一句话说明要做什么方案: "Describe the proposal in one sentence",
   生成失败: "Generation failed",
-  "未配置 ANTHROPIC_API_KEY": "ANTHROPIC_API_KEY isn't set",
+  "未配置 AI 密钥": "The AI key isn't set",
   翻译失败: "Translation failed",
   // version notes stored by actions
   模板: "Template",
