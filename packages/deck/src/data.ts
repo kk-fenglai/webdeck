@@ -13,6 +13,8 @@ export type DeckValue = {
   display?: string;
   source: ValueSource | null;
   edited: { by: string; at: string; original: number | string } | null;
+  /** Set when the value came from a Claude conversation through the connector: no source file backs it. */
+  origin?: "claude";
 };
 
 export type DeckChart = {

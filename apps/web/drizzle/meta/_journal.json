@@ -43,6 +43,13 @@
       "when": 1795213533791,
       "tag": "0005_deck_permission_unique",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795634707019,
+      "tag": "0006_api_tokens",
+      "breakpoints": true
     }
   ]
 }

@@ -6,12 +6,12 @@ import type { T } from "@/lib/i18n/core";
 import { editText, originalText, parseEditInput, slideValueKeys } from "@/lib/reports/studio";
 import { updateValue } from "@/app/(admin)/reports/actions";
 
-const OPS: Record<string, string> = { sum: "合计", diff: "差", pct_change: "增长率", ratio: "比值", avg: "平均" };
+const OPS: Record<string, string> = { sum: "合计", diff: "差", product: "乘积", pct_change: "增长率", ratio: "比值", avg: "平均" };
 
 /** Where a value comes from, in words: file · sheet · cell, file · page, or the formula. */
 function sourceText(v: DeckValue, data: DeckData, files: Record<string, string>, t: T): string {
   const src = v.source;
-  if (!src) return t("无来源");
+  if (!src) return t(v.origin === "claude" ? "来自 Claude 对话" : "无来源");
   if (src.kind === "derived") {
     const inputs = src.of.map((k) => data.values[k]?.label || k).join("、");
     return `${t("公式")}：${t(OPS[src.op] ?? src.op)}（${inputs}）`;

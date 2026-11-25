@@ -5,18 +5,19 @@ import { revalidatePath } from "next/cache";
 import { and, asc, eq, ilike, inArray, isNull, or } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
-import { deckPermissions, deckSources, deckValues, decks, departments, knowledgeFiles, members, publications, users } from "@/lib/db/schema";
+import { deckPermissions, deckSources, deckValues, decks, departments, knowledgeFiles, members, users } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
 import { accessFor, loadSpace, requireLevel } from "@/lib/reports/permissions";
 import { loadDeckData } from "@/lib/reports/store";
 import { applyManualEdit } from "@/lib/reports/studio";
 import { periodFor } from "@/lib/reports/period";
 import { pageLang } from "@/lib/first-turn";
-import { publishDeck, revokePublication } from "@/lib/publish";
+import { revokePublication } from "@/lib/publish";
+import { publishReportAs, PublishRefused } from "@/lib/reports/publishing";
 import { deleteObject } from "@/lib/storage";
 import { shareUrl } from "@/lib/urls";
 import type { Action } from "@/lib/reports/permissions-core";
-import { grantProblem, inheritedAccess, LEVELS, publishProblem, type InheritedRow } from "@/lib/reports/sharing";
+import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/reports/sharing";
 import type { Level } from "@/lib/reports/types";
 
 /** Cookie holding the department last used for a new report (the default on /reports/new). */
@@ -182,16 +183,7 @@ export async function submitReport(deckId: string): Promise<void> {
 export async function publishReport(deckId: string): Promise<ActionResult<{ url: string; version: number }>> {
   return attempt(async () => {
     const { m, deck } = await report(deckId, "edit");
-    const access = await accessFor(m.user.id, m.org.id, deck);
-    const pub = await withTransaction(async (tx) => {
-      const [fresh] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
-      if (!fresh) throw new ActionError("汇报不存在");
-      if (!fresh.markdown.trim()) throw new ActionError("还没有内容");
-      const [link] = await tx.select({ revokedAt: publications.revokedAt }).from(publications).where(eq(publications.deckId, deckId)).limit(1);
-      const problem = publishProblem(access.level, !!link && !link.revokedAt, access);
-      if (problem) throw new ActionError(problem);
-      return publishDeck(fresh, m.org, m.user.id, {}, tx);
-    });
+    const pub = await publishReportAs(m.user.id, m.org, deck).catch((e) => { throw e instanceof PublishRefused ? new ActionError(e.message) : e; });
     revalidatePath(`/reports/${deckId}`);
     return { url: shareUrl(pub.slug), version: pub.version };
   });

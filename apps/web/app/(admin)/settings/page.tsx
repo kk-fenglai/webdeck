@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { invites, notifyChannels } from "@/lib/db/schema";
+import { apiTokens, invites, notifyChannels } from "@/lib/db/schema";
 import { currentUser, requireMembership } from "@/lib/tenant";
 import { PASSWORD_MIN } from "@/lib/password";
 import { orgMembers } from "@/lib/notify";
@@ -10,6 +10,8 @@ import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import { Field, PageHeader } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
 import { CopyButton, ConfirmButton } from "@/components/client";
+import { ApiTokens } from "@/components/api-tokens";
+import { appUrl } from "@/lib/urls";
 import { addChannel, invite, removeChannel, removeMember, setPassword, setRole, testChannel, toggleEmail, updateBrand, updateProfile } from "./actions";
 
 export async function generateMetadata() { return { title: (await getI18n()).t("设置") }; }
@@ -24,6 +26,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const pwError = sp.pw === "wrong" ? t("当前密码不正确。") : sp.pw === "short" ? t("新密码至少 {n} 位。", { n: PASSWORD_MIN }) : sp.pw === "mismatch" ? t("两次输入的新密码不一致。") : null;
   const people = await orgMembers(m.org.id);
   const pending = isAdmin ? await db.select().from(invites).where(and(eq(invites.orgId, m.org.id), isNull(invites.acceptedAt))) : [];
+  const tokens = await db.select({ id: apiTokens.id, name: apiTokens.name, prefix: apiTokens.prefix, createdAt: apiTokens.createdAt, lastUsedAt: apiTokens.lastUsedAt }).from(apiTokens)
+    .where(and(eq(apiTokens.userId, m.user.id), eq(apiTokens.orgId, m.org.id), isNull(apiTokens.revokedAt))).orderBy(apiTokens.createdAt);
   const channels = await db.select().from(notifyChannels).where(eq(notifyChannels.orgId, m.org.id));
   const emailOn = !channels.some((c) => c.type === "email" && c.userId === m.user.id && !c.enabled);
   const hooks = channels.filter((c) => c.type !== "email" && (!c.userId || c.userId === m.user.id || isAdmin));
@@ -42,6 +46,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
       )}
 
       <div className="grid gap-6 lg:grid-cols-2">
+        <ApiTokens endpoint={appUrl("/api/mcp")} tokens={tokens.map((k) => ({ id: k.id, name: k.name, prefix: k.prefix, createdAt: fmtDate(k.createdAt), lastUsedAt: k.lastUsedAt ? fmtDate(k.lastUsedAt) : null }))} />
         {/* 提醒 */}
         <section className="card space-y-5">
           <div><div className="label">{t("我的提醒")}</div><p className="mt-1 text-[14px] text-muted">{t("客户首次打开你的方案时，60 秒内通知你。")}</p></div>

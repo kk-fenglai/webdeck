@@ -1,5 +1,22 @@
 // Settings page.
 export const SETTINGS: Record<string, string> = {
+  // access tokens for the Claude connector
+  访问令牌: "Access tokens",
+  "让 Claude 以你的身份新建、修改和发布你的网页。令牌等同于你本人，不要交给别人，也不要放进代码仓库。": "Lets Claude create, edit and publish your pages as you. A token is as good as you are: keep it to yourself and out of code repositories.",
+  "令牌只显示这一次，请现在复制。": "The token is shown only this once. Copy it now.",
+  复制令牌: "Copy token",
+  "在 Claude Code 里接入，执行这条命令：": "To connect Claude Code, run this command:",
+  复制命令: "Copy command",
+  "创建于 {date}": "Created {date}",
+  "最后使用 {date}": "Last used {date}",
+  还没有用过: "Never used",
+  撤销: "Revoke",
+  令牌名称: "Token name",
+  "例如：我的笔记本": "e.g. My laptop",
+  生成令牌: "Create token",
+  请给令牌起个名字: "Give the token a name",
+  "令牌数量已到上限，请先撤销不用的": "You have the maximum number of tokens. Revoke one you no longer use first.",
+  "撤销后，用这个令牌接入的 Claude 立刻不能再访问。确定撤销？": "Once revoked, any Claude connected with this token loses access at once. Revoke it?",
   "品牌、团队和提醒渠道。": "Brand, team and alert channels.",
   "已保存。": "Saved.",
   "邀请链接：": "Invite link: ",
