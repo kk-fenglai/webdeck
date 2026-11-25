@@ -105,7 +105,7 @@ npm run dev                                    # http://localhost:3000
 - 第一个登录的人创建公司空间并成为管理员，在「设置」里邀请业务员、填企微 / 钉钉机器人 Webhook。
 - 部署到 Vercel：Root Directory 选 `apps/web`，环境变量同 `.env.example`；`npm run build` 会先跑迁移再构建。
 - PDF 导出在 Vercel 上使用 `@sparticuz/chromium`，本地用 `CHROMIUM_PATH` 指向任意 Chromium。
-- AI 功能需要 `ANTHROPIC_API_KEY`（默认模型 `claude-opus-5-5`，可用 `CLAUDE_MODEL` 覆盖）；`DEEPSEEK_API_KEY` 可选，用于低成本批量翻译。Excel / CSV 不走模型，按表头直接解析。
+- AI 功能需要一个密钥，二选一。填 `DEEPSEEK_API_KEY` 时全部调用走 DeepSeek（默认模型 `deepseek-chat`，可用 `DEEPSEEK_MODEL` 覆盖；地址默认 `https://api.deepseek.com/anthropic`，可用 `DEEPSEEK_BASE_URL` 覆盖；单次输出上限默认 8192，可用 `DEEPSEEK_MAX_TOKENS` 覆盖）。不填时用 `ANTHROPIC_API_KEY`（默认模型 `claude-opus-5-5`，可用 `CLAUDE_MODEL` 覆盖）。`WEBDECK_AI_MOCK=1` 时不调用任何模型，返回固定样稿。Excel / CSV 不走模型，按表头直接解析。
 - 知识库文件上线前请配置 S3 兼容存储（`S3_*`），否则存在 Postgres 里（仅开发用）。
 
 ## 路线图

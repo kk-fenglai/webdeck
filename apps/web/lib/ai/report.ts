@@ -3,7 +3,7 @@ import { themeDesign } from "@webdeck/deck/designs";
 import type { DeckData } from "../../../../packages/deck/src/data";
 import type { SourceFile } from "@/lib/reports/sources";
 import { SOURCE_TRUNCATED, sourcesText } from "@/lib/reports/source-text";
-import { anthropic, MODEL, MOCK, logRun } from "./client";
+import { anthropic, MODEL, MOCK, logRun, maxTokens } from "./client";
 import { COPY_RULES } from "./style-rules";
 
 const REPORT_STYLE = `You help an employee build an internal work report that will be presented aloud, as WebDeck Markdown slides. You write the slides; the employee edits them afterwards.
@@ -104,7 +104,7 @@ export async function* streamReport(opts: ReportStreamOpts): AsyncIterable<strin
       }
     } else {
       const stream = anthropic().messages.stream({
-        model: MODEL, max_tokens: 16000,
+        model: MODEL, max_tokens: maxTokens(16000),
         system: reportSystem(opts.theme, opts.page),
         messages: [...opts.history, { role: "user", content: reportUserMessage(opts) }],
       }, { signal: opts.signal });

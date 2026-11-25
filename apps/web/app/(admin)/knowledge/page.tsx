@@ -34,7 +34,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader title={t("知识库")} eyebrow={m.org.name}>
-        {t("把产品目录、报价单、公司介绍喂进来，agent 只会引用这里「已审核」的事实。")}{!aiAvailable() && <span className="ml-2 pill ">{t("未配置 ANTHROPIC_API_KEY：PDF / PPT 不会自动抽取，Excel / CSV 仍可解析")}</span>}{MOCK && <span className="ml-2 pill ">{t("AI mock 模式")}</span>}
+        {t("把产品目录、报价单、公司介绍喂进来，agent 只会引用这里「已审核」的事实。")}{!aiAvailable() && <span className="ml-2 pill ">{t("未配置 AI 密钥：PDF / PPT 不会自动抽取，Excel / CSV 仍可解析")}</span>}{MOCK && <span className="ml-2 pill ">{t("AI mock 模式")}</span>}
       </PageHeader>
       {sp.error && <p className="mb-4 note-warn">{translateMsg(lang, sp.error)}</p>}
       {sp.queued && <p className="mb-4 note">{t("已收到，正在后台抽取产品卡片。刷新页面查看进度。")}</p>}

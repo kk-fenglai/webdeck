@@ -37,7 +37,7 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
     const message = text.trim();
     if (!message || busy) return;
     setFailed([]);
-    if (!aiAvailable) { setError("未配置 ANTHROPIC_API_KEY，无法生成"); return; }
+    if (!aiAvailable) { setError("未配置 AI 密钥，无法生成"); return; }
     setError(null);
     setBusy(true);
     let r: Awaited<ReturnType<typeof startReport>>;

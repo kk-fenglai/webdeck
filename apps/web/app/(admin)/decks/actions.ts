@@ -145,7 +145,7 @@ import { publications } from "@/lib/db/schema";
 export async function generateDeck(formData: FormData) {
   const m = await requireMembership();
   const back = formData.get("from") === "home" ? "/home?error=" : "/decks/new?error=";
-  if (!aiAvailable()) redirect(back + encodeURIComponent("未配置 ANTHROPIC_API_KEY，无法生成"));
+  if (!aiAvailable()) redirect(back + encodeURIComponent("未配置 AI 密钥，无法生成"));
   const s = (k: string) => String(formData.get(k) ?? "").trim();
   const brief: GenerationBrief = {
     brief: s("brief"), cardIds: formData.getAll("cardIds").map(String), lang: s("lang") || "en",
@@ -173,7 +173,7 @@ export async function generateDeck(formData: FormData) {
 export async function reviseSlideAction(id: string, markdown: string, slideIndex: number, instruction: string): Promise<{ ok: boolean; markdown?: string; error?: string }> {
   try {
     const { m, deck } = await ownDeck(id);
-    if (!aiAvailable()) return { ok: false, error: "未配置 ANTHROPIC_API_KEY" };
+    if (!aiAvailable()) return { ok: false, error: "未配置 AI 密钥" };
     const next = await reviseSlide({ orgId: m.org.id, deckId: id, userId: m.user.id, markdown, slideIndex, instruction, theme: deck.theme });
     return { ok: true, markdown: next };
   } catch (e) { return { ok: false, error: describeAiError(e) }; }
@@ -184,7 +184,7 @@ export async function translateDeckAction(formData: FormData) {
   const lang = String(formData.get("lang") ?? "");
   const { m, deck } = await ownDeck(id);
   if (!lang || lang === deck.lang) redirect(`/decks/${id}?tab=languages`);
-  if (!aiAvailable()) redirect(`/decks/${id}?tab=languages&error=${encodeURIComponent("未配置 ANTHROPIC_API_KEY")}`);
+  if (!aiAvailable()) redirect(`/decks/${id}?tab=languages&error=${encodeURIComponent("未配置 AI 密钥")}`);
   try {
     const { markdown, provider } = await translateMarkdown({ orgId: m.org.id, deckId: id, userId: m.user.id, markdown: deck.markdown, from: deck.lang, to: lang });
     await db.insert(deckTranslations).values({ deckId: id, lang, markdown, sourceVersionId: deck.currentVersionId, stale: false, provider, updatedAt: new Date() })
