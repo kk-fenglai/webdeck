@@ -56,6 +56,8 @@ export const SHELL: Record<string, string> = {
   "说一句要做的汇报或方案，拖入 Word、Excel、PDF…": "Describe a report or proposal in one sentence, or drop Word, Excel, PDF…",
   "说一句要做什么，拖入 Word、Excel、PPT、PDF…": "Say what you want to make, or drop Word, Excel, PPT, PDF…",
   "网页@kind": "Web page",
+  根据这些文件做一份网页: "Make a web page from these files",
+  "用上这些文件，更新这份网页": "Use these files to update this page",
   "部门（可不选）": "Department (optional)",
   不归入部门: "No department",
   "归入部门后，这份网页就是该部门的汇报，可以提交，部门成员按部门的设置看到它。": "Filed under a department, this page is that department's report: it can be submitted, and the department's members see it as the department's settings allow.",

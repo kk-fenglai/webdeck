@@ -247,9 +247,11 @@ export function ReportStudio(props: StudioProps) {
 
   const uploading = attachments.some((a) => a.status === "uploading");
   const sendComposer = () => {
-    if (!canEdit || turn !== null || uploading || !text.trim()) return;
     const ready = attachments.filter((a) => a.status === "ready" && a.id).map((a) => ({ id: a.id!, name: a.name }));
-    void send(text.trim(), ready, current);
+    // files alone are a request too: the sentence nobody typed is filled in
+    const message = text.trim() || (ready.length ? t(hasContent ? "用上这些文件，更新这份网页" : "根据这些文件做一份网页") : "");
+    if (!canEdit || turn !== null || uploading || !message) return;
+    void send(message, ready, current);
     setText("");
     setAttachments([]);
   };
@@ -359,7 +361,7 @@ export function ReportStudio(props: StudioProps) {
       <PanelComposer value={text} onChange={setText} onSubmit={sendComposer} disabled={!canEdit} busy={generating || uploading}
         placeholder={t("说一句话让 AI 改，或拖入文件…")}
         selectedLabel={current !== null ? t("正在改 第 {n} 页", { n: current + 1 }) : null} onClearSelected={() => setSelected(null)}
-        onFiles={(f) => void upload(f)} attachments={chips} />
+        onFiles={(f) => void upload(f)} attachments={chips} sendEmpty={attachments.some((a) => a.status === "ready")} />
     </div>
   );
 

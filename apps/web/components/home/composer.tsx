@@ -34,7 +34,8 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
   };
 
   async function start() {
-    const message = text.trim();
+    // files alone are a request too: the sentence nobody typed is filled in
+    const message = text.trim() || (files.length ? t("根据这些文件做一份网页") : "");
     if (!message || busy) return;
     setFailed([]);
     if (!aiAvailable) { setError("未配置 AI 密钥，无法生成"); return; }
@@ -72,7 +73,7 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
   return (
     <form onSubmit={(e) => { e.preventDefault(); void start(); }}>
       <Pill
-        text={text} onText={setText} dragging={dragging} busy={busy} onPick={() => picker.current?.click()}
+        text={text} onText={setText} dragging={dragging} busy={busy} onPick={() => picker.current?.click()} ready={!!text.trim() || files.length > 0}
         dropHandlers={{
           onDragOver: (e) => { e.preventDefault(); setDragging(true); },
           onDragLeave: () => setDragging(false),
@@ -100,7 +101,9 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
   );
 }
 
-function Pill({ text, onText, dragging, busy, onPick, dropHandlers }: {
+function Pill({ text, onText, dragging, busy, onPick, ready, dropHandlers }: {
+  /** There is something to send: a sentence, or files. */
+  ready: boolean;
   text: string;
   onText: (s: string) => void;
   dragging: boolean;
@@ -121,7 +124,7 @@ function Pill({ text, onText, dragging, busy, onPick, dropHandlers }: {
           placeholder={t("说一句要做什么，拖入 Word、Excel、PPT、PDF…")}
           className="h-full min-w-0 flex-1 text-ellipsis bg-transparent px-2 text-base text-text outline-none placeholder:text-placeholder" />
       )}
-      <button type="submit" disabled={busy || !text.trim()} aria-label={t("发送")}
+      <button type="submit" disabled={busy || !ready} aria-label={t("发送")}
         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-send text-background disabled:cursor-not-allowed"><ArrowUp size={20} /></button>
     </div>
   );
