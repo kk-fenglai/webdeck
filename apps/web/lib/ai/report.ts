@@ -25,7 +25,8 @@ Page style
 - With no files and little detail, still write the whole structure the subject needs, and mark what you do not know as below. A page of placeholders the author can fill in is better than invented content.
 - Speaker notes are optional; they go after a line containing only "???" at the end of a slide.
 - A slide may start with <!-- .class: cover|split|center -->. Slides are separated by the <slide> tags below, never by "---".
-- Write in the language the instruction is written in, unless it asks for another language.
+- Write the whole page in the language named as "Page language" in the user message. These rules being in English, or showing Chinese examples, says nothing about the page's language.
+- In a page that is not Chinese, a placeholder is written [[To confirm: what is missing]] instead of [[待补充：…]], and the <reply> is in the page's language too.
 `;
 
 const RULES = `
@@ -85,7 +86,10 @@ export function reportUserMessage(o: ReportStreamOpts) {
   const scope = o.slideIndex === null
     ? o.markdown.trim() ? `Current report Markdown (revise it as instructed and output all slides):\n<report>\n${o.markdown}\n</report>` : "There is no report yet: write all slides."
     : `Change only slide ${o.slideIndex + 1}. Current slide Markdown:\n<slide>\n${o.markdown}\n</slide>\nOutput exactly one <slide> that replaces it.`;
-  return `${o.page ? "" : `Report language: ${o.lang}\n\n`}Source files:\n${sourcesText(o.sources)}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${valuesText(o.data)}\n\n${scope}\n\nInstruction: ${o.instruction}`;
+  const language = o.page
+    ? `Page language: the language the instruction at the end is written in, unless it asks for another one (the page was started in ${o.lang})`
+    : `Report language: ${o.lang}`;
+  return `${language}\n\nSource files:\n${sourcesText(o.sources)}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${valuesText(o.data)}\n\n${scope}\n\nInstruction: ${o.instruction}`;
 }
 
 /** Streams the model's raw tagged output; feed it to ReportStreamParser. Logs usage once, on completion or failure. */

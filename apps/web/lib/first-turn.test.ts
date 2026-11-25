@@ -32,3 +32,7 @@ test("a new page starts in the interface language of its sentence", () => {
   assert.equal(pageLang("Launch plan for the new chair"), "en");
   assert.equal(pageLang("新品发布会 plan"), "zh-CN");
 });
+test("a cover that is still a placeholder does not become the page's name", () => {
+  const sentence = "A one-page introduction of our company";
+  assert.equal(titleFromFirstDraft(provisionalTitle(sentence), sentence, "# [[To confirm: company name]]\n\ntagline"), null);
+});
