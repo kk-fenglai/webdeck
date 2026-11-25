@@ -11,7 +11,7 @@ const TAGS = ["data", "slide", "reply"] as const;
 type Tag = (typeof TAGS)[number];
 
 const KEY = /^[\w.-]+$/;
-const OPS = ["sum", "diff", "pct_change", "ratio", "avg"];
+const OPS = ["sum", "diff", "product", "pct_change", "ratio", "avg"];
 const CHART_TYPES = ["bar", "line", "table"];
 const isStr = (x: unknown): x is string => typeof x === "string";
 const isStrArray = (x: unknown): x is string[] => Array.isArray(x) && x.every(isStr);

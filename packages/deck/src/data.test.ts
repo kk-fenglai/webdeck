@@ -130,3 +130,9 @@ test("isMissing is a plain boolean: a defined value with an empty result is stil
   assert.equal(isMissing(empty), true);
   if (isMissing(empty)) assert.equal(empty.key, "k"); // fails to typecheck while isMissing narrows to undefined
 });
+
+test("product multiplies its inputs: quantity times unit price", () => {
+  const out = computeDerived({ qty: val("qty", 168), price: val("price", 899), amount: der("amount", "product", ["qty", "price"], "元") });
+  assert.equal(out.amount.value, 151032);
+  assert.equal(formatValue(out.amount), "151,032元");
+});
