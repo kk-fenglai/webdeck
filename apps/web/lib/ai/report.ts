@@ -37,7 +37,7 @@ Numbers
 - A value the employee told you in chat, with no file behind it, has "source": null. It is kept only if the employee actually wrote that number in this conversation.
 - Never write a "display" text: the server decides how a value is shown (value + unit; a spreadsheet percentage shows as the sheet shows it).
 - If the source files contain "${SOURCE_TRUNCATED}", everything after it was not sent to you: never guess figures from the part you did not see; mark them [[待补充：…]].
-- Every fact you cannot source: write [[待补充：what is missing]] in the slide instead of guessing. Never invent figures, names or reasons.
+- Every fact you cannot source: write [[待补充：what is missing]] in the slide instead of guessing. Never invent figures, names or reasons, and do not add steps, warnings or advice that neither the sources nor the employee gave.
 - Charts go on a slide as {{chart:key}} and are defined in <data>: {"key","type":"bar"|"line"|"table","title","categories":[…],"series":[{"name","valueKeys":[value keys, one per category]}]}. Only reference keys that you define in <data> or that already exist in the current values.
 
 ${COPY_RULES}
@@ -49,6 +49,8 @@ one slide of Markdown
 </slide>
 <slide>…</slide>
 <reply>a short note for the employee: the outline, which items are marked 待补充, and where each changed number comes from</reply>
+
+The <reply> is read by someone who has never seen this format. Write it in plain words, in the language of the slides: no {{…}}, no [[…]], no keys, tags or other syntax. Say "the version number" rather than a key, and "marked as to be filled in" rather than a placeholder's markup.
 
 Emit <data> first, then the slides in order, then <reply>. Valid JSON in <data>, with only the values and charts that are new or changed. When asked to change one slide, output exactly one <slide> that replaces it.`;
 
@@ -87,7 +89,7 @@ export function reportUserMessage(o: ReportStreamOpts) {
     ? o.markdown.trim() ? `Current report Markdown (revise it as instructed and output all slides):\n<report>\n${o.markdown}\n</report>` : "There is no report yet: write all slides."
     : `Change only slide ${o.slideIndex + 1}. Current slide Markdown:\n<slide>\n${o.markdown}\n</slide>\nOutput exactly one <slide> that replaces it.`;
   const language = o.page
-    ? `Page language: the language the instruction at the end is written in, unless it asks for another one (the page was started in ${o.lang})`
+    ? `Page language: the language the instruction at the end is written in, unless it asks for another one. When the instruction only asks to make or update the page from the files and says nothing more, use the language the files are written in (the page was started in ${o.lang})`
     : `Report language: ${o.lang}`;
   return `${language}\n\nSource files:\n${sourcesText(o.sources)}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${valuesText(o.data)}\n\n${scope}\n\nInstruction: ${o.instruction}`;
 }
