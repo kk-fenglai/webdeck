@@ -30,3 +30,21 @@ export function takeFirstTurn(store: Pick<Storage, "getItem" | "removeItem">, de
     return null;
   }
 }
+
+/** A page started from one sentence is named after it until its first draft has a cover title. */
+export const provisionalTitle = (message: string) => message.trim().slice(0, 40);
+
+/** The interface language a new page starts in. The AI itself writes in the language of the sentence. */
+export function pageLang(text: string): "zh-CN" | "en" {
+  return /[\u3400-\u9fff]/.test(text) ? "zh-CN" : "en";
+}
+
+/**
+ * The name a page takes from its first draft: the cover's heading, when the page is still named after the sentence
+ * that started it. Null when the author has named it, or the draft has no heading.
+ */
+export function titleFromFirstDraft(current: string, firstMessage: string, markdown: string): string | null {
+  if (current !== provisionalTitle(firstMessage)) return null;
+  const heading = markdown.match(/^#{1,2}\s+(.+?)\s*$/m)?.[1].replace(/\*\*|\[\[|\]\]|\{\{[^}]*\}\}/g, "").trim();
+  return heading ? heading.slice(0, 120) : null;
+}

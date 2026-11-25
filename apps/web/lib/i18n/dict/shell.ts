@@ -58,6 +58,7 @@ export const SHELL: Record<string, string> = {
   "网页@kind": "Web page",
   "部门（可不选）": "Department (optional)",
   不归入部门: "No department",
+  "归入部门后，这份网页就是该部门的汇报，可以提交，部门成员按部门的设置看到它。": "Filed under a department, this page is that department's report: it can be submitted, and the department's members see it as the department's settings allow.",
   "一次最多 {n} 个文件，这些没有收下：{names}": "Up to {n} files at a time. These were left out: {names}",
   "先在 设置 → 部门 里建部门": "Create a department first in Settings → Departments",
   "正在创建…": "Creating…",

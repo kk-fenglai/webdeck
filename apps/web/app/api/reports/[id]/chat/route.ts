@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { and, asc, eq } from "drizzle-orm";
 import type { DeckChart, DeckValue } from "@webdeck/deck";
 import { db } from "@/lib/db";
@@ -10,6 +11,7 @@ import { loadDeckData, loadSources, saveTurn } from "@/lib/reports/store";
 import { ReportStreamParser, type ReportEvent } from "@/lib/reports/stream";
 import { completedTurns, reportSlides } from "@/lib/reports/turn";
 import { markFailedTurns } from "@/lib/reports/studio";
+import { titleFromFirstDraft } from "@/lib/first-turn";
 import { streamReport } from "@/lib/ai/report";
 import { describeAiError, logRun } from "@/lib/ai/client";
 
@@ -101,7 +103,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
       try {
         const chunks = streamReport({
-          orgId: m.org.id, deckId: deck.id, userId: m.user.id, theme: deck.theme, lang: deck.lang,
+          orgId: m.org.id, deckId: deck.id, userId: m.user.id, theme: deck.theme, lang: deck.lang, page: !deck.departmentId,
           history: completedTurns(stored, HISTORY_TURNS),
           instruction: message, markdown: slideIndex === null ? deck.markdown : slides[slideIndex], data,
           slideIndex, sources, signal: abort.signal,
@@ -128,6 +130,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
           const saved = await saveTurn({ deck, org: m.org, userId: m.user.id, instruction: message, slideIndex, slides: newSlides, values, charts, reply, rejected,
             userText: [...stored.filter((s) => s.role === "user").map((s) => s.content), message].join("\n"),
           });
+          const title = deck.markdown.trim() ? null : titleFromFirstDraft(deck.title, message, saved.markdown);
+          if (title) {
+            await db.update(decks).set({ title }).where(eq(decks.id, deck.id));
+            revalidatePath("/home");
+          }
           send({ type: "done", markdown: saved.markdown, data: saved.data, notices: saved.notices, versionId: saved.versionId });
         } catch (e) {
           const msg = (e as Error).message || "保存失败";

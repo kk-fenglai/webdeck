@@ -55,7 +55,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
 
   return (
     <ReportStudio
-      deck={{ id: deck.id, title: deck.title, theme: deck.theme, lang: deck.lang, period: deck.period ?? "", department: dept?.name ?? "", owner: owner?.name || owner?.email || "", submitted: !!deck.submittedAt }}
+      deck={{ id: deck.id, title: deck.title, theme: deck.theme, lang: deck.lang, period: deck.period ?? "", departmentId: deck.departmentId, department: dept?.name ?? "", owner: owner?.name || owner?.email || "", submitted: !!deck.submittedAt }}
       markdown={deck.markdown}
       data={data}
       messages={messages.map((msg) => ({

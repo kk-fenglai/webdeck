@@ -11,6 +11,7 @@ import { accessFor, loadSpace, requireLevel } from "@/lib/reports/permissions";
 import { loadDeckData } from "@/lib/reports/store";
 import { applyManualEdit } from "@/lib/reports/studio";
 import { periodFor } from "@/lib/reports/period";
+import { pageLang } from "@/lib/first-turn";
 import { publishDeck, revokePublication } from "@/lib/publish";
 import { deleteObject } from "@/lib/storage";
 import { shareUrl } from "@/lib/urls";
@@ -67,7 +68,7 @@ export async function startReport(input: { departmentId?: string | null; period?
   if (!title) return { error: "请填写工程名称" };
   const [deck] = await db.insert(decks).values({
     orgId: m.org.id, ownerId: m.user.id, kind: "report", departmentId: dept?.id ?? null, period, title,
-    lang: "zh-CN", theme: parseTheme(m.org.settings.defaultTheme), markdown: "",
+    lang: dept ? "zh-CN" : pageLang(title), theme: parseTheme(m.org.settings.defaultTheme), markdown: "",
   }).returning();
   if (dept) (await cookies()).set(LAST_DEPARTMENT, dept.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
   revalidatePath("/home");
@@ -116,6 +117,32 @@ export async function updateValue(deckId: string, key: string, value: number | s
     await tx.update(decks).set({ updatedAt: new Date() }).where(eq(decks.id, deckId));
   });
   return loadDeckData(deckId);
+}
+
+/**
+ * Renames a page and files it under a department (or takes it out of one). Whoever may edit may rename; changing the
+ * department or period changes who sees the page, so that needs 可管理.
+ */
+export async function updateReportInfo(deckId: string, input: { title: string; departmentId: string | null; period: string }): Promise<ActionResult<null>> {
+  return attempt(async () => {
+    const { m, deck } = await report(deckId, "edit");
+    const title = String(input.title ?? "").trim().slice(0, 120);
+    if (!title) throw new ActionError("请填写工程名称");
+    const departmentId = input.departmentId || null;
+    const period = departmentId ? String(input.period ?? "").trim().slice(0, 32) : null;
+    if (departmentId !== deck.departmentId || period !== deck.period) {
+      await requireLevel(m.user.id, m.org.id, deck, "manage");
+      if (departmentId) {
+        const [dept] = await db.select({ id: departments.id }).from(departments)
+          .where(and(eq(departments.id, departmentId), eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).limit(1);
+        if (!dept || !period) throw new ActionError("请选择部门并填写时间段");
+      }
+    }
+    await db.update(decks).set({ title, departmentId, period, updatedAt: new Date() }).where(eq(decks.id, deckId));
+    revalidatePath(`/reports/${deckId}`);
+    revalidatePath("/home");
+    return null;
+  });
 }
 
 /**

@@ -4,13 +4,11 @@ import { useRef, useState } from "react";
 import { ArrowUp, Plus, X } from "lucide-react";
 import { useLang, useT } from "@/components/i18n";
 import { translateMsg } from "@/lib/i18n/core";
-import { saveFirstTurn } from "@/lib/first-turn";
+import { provisionalTitle, saveFirstTurn } from "@/lib/first-turn";
 import { startReport } from "@/app/(admin)/reports/actions";
 
 const ACCEPT = ".docx,.xlsx,.xls,.csv,.pdf,.pptx,.txt,.md";
 const MAX_FILES = 10;
-/** The page is named after its first sentence until the first draft gives it a cover title. */
-export const PROVISIONAL_TITLE_CHARS = 40;
 /** Long enough to read which files were left out before the studio opens. */
 const FAILED_NOTICE_MS = 2000;
 
@@ -44,7 +42,7 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
     setBusy(true);
     let r: Awaited<ReturnType<typeof startReport>>;
     try {
-      r = await startReport({ title: message.slice(0, PROVISIONAL_TITLE_CHARS) });
+      r = await startReport({ title: provisionalTitle(message) });
     } catch {
       r = { error: "创建失败，请重试" };
     }

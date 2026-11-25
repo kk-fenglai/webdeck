@@ -6,6 +6,7 @@ import { buildDeck, themeIndex, type DeckChart, type DeckData, type DeckValue } 
 import { useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
 import { ReportDataPanel } from "@/components/report-data-panel";
+import { ReportInfo } from "@/components/report-info";
 import { VersionList } from "@/components/report-menus";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
 import { StudioShell } from "@/components/studio/studio-shell";
@@ -35,7 +36,8 @@ export type StudioMessage = {
 export type Turn = { slideIndex: number | null; slides: string[]; values: DeckValue[]; charts: DeckChart[]; reply: string };
 
 export type StudioProps = {
-  deck: { id: string; title: string; theme: string; lang: string; period: string; department: string; owner: string; submitted: boolean };
+  /** `departmentId` is null for a web page that is not filed under a department; such a page cannot be submitted. */
+  deck: { id: string; title: string; theme: string; lang: string; period: string; departmentId: string | null; department: string; owner: string; submitted: boolean };
   markdown: string;
   data: DeckData;
   messages: StudioMessage[];
@@ -271,7 +273,7 @@ export function ReportStudio(props: StudioProps) {
 
   const moreItems = [
     { key: "share", label: t("分享"), narrow: true, onSelect: () => setDialog("share") },
-    { key: "submit", label: t(submitted ? "已提交" : "提交"), narrow: true, disabled: submitted || !canEdit || generating || !hasContent, onSelect: () => void submit() },
+    ...(deck.departmentId ? [{ key: "submit", label: t(submitted ? "已提交" : "提交"), narrow: true, disabled: submitted || !canEdit || generating || !hasContent, onSelect: () => void submit() }] : []),
     { key: "versions", label: label("versions"), onSelect: () => setDialog("versions") },
     ...(canDownload && hasContent ? [{ key: "download", label: label("download"), href: `/api/decks/${deck.id}/preview?download=1` }] : []),
     ...(canEdit ? [{ key: "theme", label: label("theme"), onSelect: () => setDialog("theme") }] : []),
@@ -289,7 +291,7 @@ export function ReportStudio(props: StudioProps) {
       <MoreMenu items={moreItems} />
       <ShareDialog deckId={deck.id} access={access} publication={props.publication} empty={!hasContent}
         open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
-      {submitted ? (
+      {!deck.departmentId ? null : submitted ? (
         <button type="button" disabled aria-label={t("已提交")} className="btn-ghost h-9 gap-1.5 px-3 max-sm:hidden">
           <Check size={16} /><span>{t("已提交")}</span>
         </button>
@@ -361,8 +363,6 @@ export function ReportStudio(props: StudioProps) {
     </div>
   );
 
-  const info: [string, string][] = [["标题", deck.title], ["部门", deck.department], ["时间段", deck.period], ["负责人", deck.owner]];
-
   return (
     <>
       <StudioShell
@@ -408,14 +408,7 @@ export function ReportStudio(props: StudioProps) {
       </Dialog>
 
       <Dialog open={dialog === "info"} onClose={() => setDialog(null)} title={label("info")}>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 px-5 py-4 text-sm">
-          {info.map(([k, v]) => (
-            <div key={k} className="contents">
-              <dt className="text-muted">{t(k)}</dt>
-              <dd className="min-w-0 break-words">{v || "—"}</dd>
-            </div>
-          ))}
-        </dl>
+        <ReportInfo key={`${deck.title}|${deck.departmentId}|${deck.period}`} deck={deck} canEdit={canEdit} canManage={canManage} onSaved={() => setDialog(null)} />
       </Dialog>
     </>
   );
