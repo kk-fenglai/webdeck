@@ -2,6 +2,7 @@
 import { useRef, type ReactNode } from "react";
 import { ArrowUp, Plus, X } from "lucide-react";
 import { useT } from "@/components/i18n";
+import { UPLOAD_ACCEPT } from "@/lib/extract/formats";
 
 /** Capsule input at the bottom of the AI panel, with the "editing page N ✕" line above it. */
 export function PanelComposer({ value, onChange, onSubmit, disabled = false, placeholder, selectedLabel, onClearSelected, onFiles, attachments, busy = false, sendEmpty = false }: {
@@ -43,7 +44,7 @@ export function PanelComposer({ value, onChange, onSubmit, disabled = false, pla
               className="flex size-10 shrink-0 items-center justify-center rounded-full hover:bg-hover disabled:opacity-45">
               <Plus size={22} />
             </button>
-            <input ref={file} type="file" multiple hidden onChange={(e) => { if (e.target.files?.length) onFiles(e.target.files); e.target.value = ""; }} />
+            <input ref={file} type="file" multiple hidden accept={UPLOAD_ACCEPT} onChange={(e) => { if (e.target.files?.length) onFiles(e.target.files); e.target.value = ""; }} />
           </>
         )}
         <input value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} placeholder={placeholder} aria-label={placeholder}

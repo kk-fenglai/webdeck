@@ -3,7 +3,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, FileText, Play, X } from "lucide-react";
 import { buildDeck, themeIndex, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
-import { useT } from "@/components/i18n";
+import { useLang, useT } from "@/components/i18n";
+import { translateMsg } from "@/lib/i18n/core";
 import { ReportChat } from "@/components/report-chat";
 import { ReportDataPanel } from "@/components/report-data-panel";
 import { ReportInfo } from "@/components/report-info";
@@ -64,6 +65,7 @@ const THROTTLE_MS = 150;
 /** The report studio: pages and source files on the left, the live slide in the middle, AI chat and the slide's data on the right. */
 export function ReportStudio(props: StudioProps) {
   const t = useT();
+  const { lang } = useLang();
   const { deck, access } = props;
   const ctx = { docDefaults: access.docDefaults, space: access.space };
   const canEdit = can(access.level, "edit", ctx);
@@ -209,6 +211,8 @@ export function ReportStudio(props: StudioProps) {
   useEffect(() => {
     if (firstTurn.current === undefined) {
       try { firstTurn.current = takeFirstTurn(sessionStorage, deck.id); } catch { firstTurn.current = null; }
+      const lost = firstTurn.current?.failed ?? [];
+      if (lost.length) setAttachments(lost.map((f, i) => ({ key: `first-${i}`, name: f.name, status: "failed", error: f.reason })));
     }
     const turn = firstTurn.current;
     if (!turn || props.messages.length > 0) return;
@@ -236,7 +240,7 @@ export function ReportStudio(props: StudioProps) {
         const res = await fetch(`/api/reports/${deck.id}/files`, { method: "POST", body });
         const json = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(json.error || t("上传失败"));
-        if (json.status === "failed") throw new Error(t("读取失败"));
+        if (json.status === "failed") throw new Error(json.error || "读取失败");
         setFiles((x) => ({ ...x, [json.fileId]: json.name }));
         setAttachments((xs) => xs.map((a) => (a.key === key ? { ...a, id: json.fileId, status: "ready" } : a)));
       } catch (e) {
@@ -344,8 +348,8 @@ export function ReportStudio(props: StudioProps) {
   const chips = attachments.length > 0 && (
     <div className="flex flex-wrap gap-1.5 px-1">
       {attachments.map((a) => (
-        <span key={a.key} title={a.error} className="inline-flex h-8 max-w-full items-center gap-1 rounded-full bg-surface pl-3 pr-1 text-xs">
-          <span className="truncate">{a.name}{a.status === "uploading" ? ` · ${t("上传中")}` : a.status === "failed" ? ` · ${a.error ?? t("失败")}` : ""}</span>
+        <span key={a.key} title={a.error && translateMsg(lang, a.error)} className="inline-flex h-8 max-w-full items-center gap-1 rounded-full bg-surface pl-3 pr-1 text-xs">
+          <span className="truncate">{a.name}{a.status === "uploading" ? ` · ${t("上传中")}` : a.status === "failed" ? ` · ${a.error ? translateMsg(lang, a.error) : t("失败")}` : ""}</span>
           <button type="button" aria-label={t("移除")} onClick={() => setAttachments((xs) => xs.filter((x) => x.key !== a.key))}
             className="flex size-6 shrink-0 items-center justify-center rounded-full text-muted hover:bg-hover"><X size={14} /></button>
         </span>

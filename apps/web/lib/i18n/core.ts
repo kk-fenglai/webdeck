@@ -19,11 +19,11 @@ export function translate(lang: Lang, s: string, vars?: Vars) {
 }
 export const makeT = (lang: Lang): T => (s, vars) => translate(lang, s, vars);
 
-/** For messages built as "前缀：detail" (errors from actions/APIs): translate the prefix, keep the detail. */
+/** For messages built as "前缀：detail" (errors from actions/APIs): translate the prefix, and the detail when the dictionary has it. */
 export function translateMsg(lang: Lang, s: string) {
   if (lang === "zh" || DICT[s]) return translate(lang, s);
   const i = s.indexOf("：");
-  return i > 0 ? `${translate(lang, s.slice(0, i))}: ${s.slice(i + 1)}` : s;
+  return i > 0 ? `${translate(lang, s.slice(0, i))}: ${DICT[s.slice(i + 1)] ?? s.slice(i + 1)}` : s;
 }
 
 /** Device strings are stored in Chinese by lib/ua.ts ("手机 · iOS 微信"); translate their tokens. */

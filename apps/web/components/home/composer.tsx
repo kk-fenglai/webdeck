@@ -5,11 +5,11 @@ import { ArrowUp, Plus, X } from "lucide-react";
 import { useLang, useT } from "@/components/i18n";
 import { translateMsg } from "@/lib/i18n/core";
 import { provisionalTitle, saveFirstTurn } from "@/lib/first-turn";
+import { UPLOAD_ACCEPT } from "@/lib/extract/formats";
 import { startReport } from "@/app/(admin)/reports/actions";
 
-const ACCEPT = ".docx,.xlsx,.xls,.csv,.pdf,.pptx,.txt,.md";
 const MAX_FILES = 10;
-/** Long enough to read which files were left out before the studio opens. */
+/** Long enough to see that files were left out before the studio opens, where they stay listed with the reason. */
 const FAILED_NOTICE_MS = 2000;
 
 /** The /home pill: one sentence, with files if there are any, creates a web page and opens its studio, where the AI writes it. */
@@ -21,7 +21,7 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
   const [files, setFiles] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [failed, setFailed] = useState<string[]>([]);
+  const [failed, setFailed] = useState<{ name: string; reason: string }[]>([]);
   const [extra, setExtra] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -49,20 +49,20 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
     }
     if ("error" in r) { setError(r.error); setBusy(false); return; }
     const attachments: { id: string; name: string }[] = [];
-    const lost: string[] = [];
+    const lost: { name: string; reason: string }[] = [];
     for (const file of files) {
       const body = new FormData();
       body.append("file", file);
       try {
         const res = await fetch(`/api/reports/${r.id}/files`, { method: "POST", body });
         const json = await res.json().catch(() => ({}));
-        if (!res.ok || json.status === "failed" || !json.fileId) throw new Error();
+        if (!res.ok || json.status === "failed" || !json.fileId) throw new Error(typeof json.error === "string" ? json.error : "");
         attachments.push({ id: json.fileId, name: json.name ?? file.name });
-      } catch {
-        lost.push(file.name);
+      } catch (e) {
+        lost.push({ name: file.name, reason: (e as Error).message || "上传失败" });
       }
     }
-    try { saveFirstTurn(sessionStorage, r.id, { message, attachments }); } catch { /* no sessionStorage: the studio opens without a first turn */ }
+    try { saveFirstTurn(sessionStorage, r.id, { message, attachments, failed: lost }); } catch { /* no sessionStorage: the studio opens without a first turn */ }
     if (lost.length) {
       setFailed(lost);
       await new Promise((res) => setTimeout(res, FAILED_NOTICE_MS));
@@ -80,7 +80,7 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
           onDrop: (e) => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); },
         }}
       />
-      <input ref={picker} type="file" multiple hidden accept={ACCEPT} onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+      <input ref={picker} type="file" multiple hidden accept={UPLOAD_ACCEPT} onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
 
       {files.length > 0 && (
         <div className="mt-3 flex flex-wrap gap-2 px-2">
@@ -95,7 +95,12 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
       )}
 
       {extra.length > 0 && <p className="note-warn mt-3">{t("一次最多 {n} 个文件，这些没有收下：{names}", { n: MAX_FILES, names: extra.join("、") })}</p>}
-      {failed.length > 0 && <p className="note-warn mt-3">{t("这些文件没有读出来，没有带上：{names}", { names: failed.join("、") })}</p>}
+      {failed.length > 0 && (
+        <div className="note-warn mt-3">
+          {t("这些文件没有读出来，没有带上：")}
+          {failed.map((f, i) => <div key={`${f.name}-${i}`}>{f.name} · {translateMsg(lang, f.reason)}</div>)}
+        </div>
+      )}
       {error && <p className="note-warn mt-3">{translateMsg(lang, error)}</p>}
     </form>
   );
