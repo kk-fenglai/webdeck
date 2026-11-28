@@ -106,6 +106,7 @@ npm run dev                                    # http://localhost:3000
 - 部署到 Vercel：Root Directory 选 `apps/web`，环境变量同 `.env.example`；`npm run build` 会先跑迁移再构建。
 - PDF 导出在 Vercel 上使用 `@sparticuz/chromium`，本地用 `CHROMIUM_PATH` 指向任意 Chromium。
 - AI 功能需要一个密钥，二选一。填 `DEEPSEEK_API_KEY` 时全部调用走 DeepSeek（默认模型 `deepseek-chat`，可用 `DEEPSEEK_MODEL` 覆盖；地址默认 `https://api.deepseek.com/anthropic`，可用 `DEEPSEEK_BASE_URL` 覆盖；单次输出上限默认 8192，可用 `DEEPSEEK_MAX_TOKENS` 覆盖）。不填时用 `ANTHROPIC_API_KEY`（默认模型 `claude-opus-5-5`，可用 `CLAUDE_MODEL` 覆盖）。`WEBDECK_AI_MOCK=1` 时不调用任何模型，返回固定样稿。Excel / CSV 不走模型，按表头直接解析。
+- 上传的文档里有图片时（Word、PPT 里的图，或直接上传的 PNG、JPEG、GIF、WebP），会把图片交给能看图的模型，把读到的内容写进文档文字里。走 DeepSeek 时用 `deepseek-flash`（`deepseek-chat` 不看图），可用 `DEEPSEEK_VISION_MODEL` 覆盖；走 Claude 时用同一个模型。PDF 里的图片暂时不读。
 - 知识库文件上线前请配置 S3 兼容存储（`S3_*`），否则存在 Postgres 里（仅开发用）。
 
 ## 路线图
