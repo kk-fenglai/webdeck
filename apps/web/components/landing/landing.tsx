@@ -97,7 +97,7 @@ const FOOT = [
 export function Landing() {
   useEffect(initPage, []);
   return (
-    <main className="landing relative min-h-screen bg-white text-[#03041c] font-sans">
+    <main className="landing relative min-h-screen bg-(--bg) font-sans text-(--ink)">
       <Hero />
       <About />
       <Stats />
@@ -143,24 +143,15 @@ function initPage() {
   return () => { ac.abort(); io.disconnect(); };
 }
 
-function Squiggle({ color = "#f50963" }: { color?: string }) {
-  return (
-    <svg className="squiggle" viewBox="0 0 240 18" fill="none" preserveAspectRatio="none" aria-hidden="true">
-      <path d="M3 14C60 5 150 3 237 6C170 7 90 9 26 15" stroke={color} strokeWidth="3" strokeLinecap="round" />
-    </svg>
-  );
-}
-
-function Pink({ children }: { children: ReactNode }) {
-  return <span className="relative inline-block text-[#f50963]">{children}<Squiggle /></span>;
+/** The ink fragment of a two-tone `.h2`; the rest of the heading is grey. */
+function Em({ children }: { children: ReactNode }) {
+  return <span className="em">{children}</span>;
 }
 
 /** Chinese runs on without spaces between heading fragments; English needs them. */
 function useSp() {
   return useLang().lang === "en" ? " " : "";
 }
-
-const H2 = "font-display text-[40px] font-bold leading-[44px] tracking-[-2.8px] md:text-[70px] md:leading-[70px]";
 
 function Arrow({ size = 16 }: { size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14" /><path d="m12 5 7 7-7 7" /></svg>;
@@ -174,16 +165,15 @@ function A({ href, className, children }: { href: string; className?: string; ch
   return href.startsWith("/") ? <Link href={href} className={className}>{children}</Link> : <a href={href} className={className}>{children}</a>;
 }
 
-function Logo({ id }: { id: string }) {
+function Logo() {
   const t = useT();
   return (
     <a href="#" aria-label={t("WebDeck 首页")} className="block whitespace-nowrap">
-      <svg width="36" height="42" viewBox="0 0 36 42" className="mr-2 inline-block align-middle" aria-hidden="true">
-        <defs><linearGradient id={id} x1="0" y1="0" x2="1" y2="1"><stop stopColor="#f50963" /><stop offset="1" stopColor="#6364db" /></linearGradient></defs>
-        <rect x="10" y="4" width="24" height="18" fill="#6364db" />
-        <rect x="2" y="14" width="26" height="22" fill={`url(#${id})`} />
+      <svg width="36" height="42" viewBox="0 0 36 42" fill="currentColor" className="mr-2 inline-block align-middle" aria-hidden="true">
+        <rect x="10" y="4" width="24" height="18" opacity=".45" />
+        <rect x="2" y="14" width="26" height="22" />
       </svg>
-      <span className="font-display align-middle text-[28px] font-bold leading-[28px]">webdeck.</span>
+      <span className="title align-middle text-[28px] leading-[28px]">webdeck.</span>
     </a>
   );
 }
@@ -234,23 +224,23 @@ function About() {
     <section className="py-[120px]">
       <div className="mx-auto flex max-w-[1200px] flex-col gap-10 px-3 md:flex-row md:gap-0">
         <div className="reveal relative md:w-[600px]">
-          <h3 className="expert font-display absolute left-[-34px] top-[40px] hidden text-[100px] font-bold uppercase leading-[120px] md:block">{t("链接")}</h3>
-          <img src={U("1590649849991-e9af438ea77d", 900)} alt={t("有人在电脑前看方案")} className="relative ml-0 aspect-[0.74] w-full object-cover md:ml-[70px] md:w-[406px]" />
-          <div className="absolute bottom-0 right-0 w-[170px] bg-white px-[31px] pb-[8px] pt-[15px] shadow-[0_30px_50px_rgba(3,4,28,0.1)] md:bottom-[30px] md:right-[20px]">
-            <h4 className="font-display bg-clip-text text-[80px] font-bold leading-[80px] text-transparent [background-image:linear-gradient(78.5deg,#5a5bff_23.32%,#f43d55_83.37%)]">60</h4>
-            <p className="font-display text-[20px] font-bold leading-[26px] text-[#03041c]">{t("秒内收到首次打开提醒")}</p>
+          <h3 className="expert absolute left-[-34px] top-[40px] hidden text-[100px] font-medium uppercase leading-[120px] md:block">{t("链接")}</h3>
+          <img src={U("1590649849991-e9af438ea77d", 900)} alt={t("有人在电脑前看方案")} className="relative ml-0 aspect-[0.74] w-full rounded-[14px] object-cover md:ml-[70px] md:w-[406px]" />
+          <div className="card absolute bottom-0 right-0 w-[170px] px-[31px] pb-[12px] pt-[15px] shadow-[0_30px_50px_rgba(0,0,0,0.08)] md:bottom-[30px] md:right-[20px]">
+            <h4 className="text-[80px] font-medium leading-[80px] tracking-[-0.04em]">60</h4>
+            <p className="title text-[20px] leading-[26px]">{t("秒内收到首次打开提醒")}</p>
           </div>
         </div>
         <div className="reveal md:w-[576px]">
-          <span className="font-display text-[12px] font-bold uppercase leading-[26px] tracking-[1px] text-[#03041c]"><i className="not-italic">• </i>{t("为什么做 WebDeck")}</span>
-          <h3 className={`${H2} text-[#03041c]`}>{t("把 PPT 附件")}<br />{t("换成")}{sp}<Pink>{t("一个链接")}</Pink></h3>
-          <p className="mt-[30px] max-w-[481px] text-[16px] leading-[24px] tracking-[-0.32px] text-[#525258]">{t("30MB 的 PPT 在 WhatsApp 里打不开，发出去就没了下文。WebDeck 把方案和汇报做成网页：手机三秒打开，改一次所有链接同步，每一页谁看了、看了多久都有记录。")}</p>
+          <span className="label leading-[26px]"><i className="not-italic">• </i>{t("为什么做 WebDeck")}</span>
+          <h3 className="h2 mt-2">{t("把 PPT 附件")}<br />{t("换成")}{sp}<Em>{t("一个链接")}</Em></h3>
+          <p className="mt-[30px] max-w-[481px] text-[16px] leading-[24px] text-(--sub)">{t("30MB 的 PPT 在 WhatsApp 里打不开，发出去就没了下文。WebDeck 把方案和汇报做成网页：手机三秒打开，改一次所有链接同步，每一页谁看了、看了多久都有记录。")}</p>
           <div className="mt-[30px] flex flex-wrap items-center gap-3">
-            <span className="size-10 rounded-full bg-[linear-gradient(135deg,#6364db,#f50963)]"></span>
-            <h3 className="text-[16px] leading-[19.2px] text-[#525258]">{t("你好，我们是")}{sp}<span className="font-bold text-[#03041c]">{t("WebDeck 团队。")}</span></h3>
-            <span className="rounded-full border-2 border-[#eaeaef] px-5 text-[12px] font-medium uppercase leading-[26px] text-[#03041c]">{t("来自做外贸独立站的团队")}</span>
+            <span className="size-10 rounded-full bg-(--ink)"></span>
+            <h3 className="text-[16px] leading-[19.2px] text-(--sub)">{t("你好，我们是")}{sp}<span className="font-semibold text-(--ink)">{t("WebDeck 团队。")}</span></h3>
+            <span className="label rounded-full border border-(--line) px-4 leading-[26px]">{t("来自做外贸独立站的团队")}</span>
           </div>
-          <Link href={SIGNUP} className="font-display mt-10 inline-block bg-[#f50963] px-[30px] py-[10px] text-[16px] font-bold leading-[26px] tracking-[-0.32px] text-white transition-colors duration-300 hover:bg-[#03041c]">{t("免费开始")}</Link>
+          <Link href={SIGNUP} className="btn mt-10">{t("免费开始")}</Link>
         </div>
       </div>
     </section>
@@ -262,10 +252,10 @@ function Stats() {
   return (
     <section className="pb-[110px]">
       <div className="mx-auto max-w-[1200px] px-3">
-        <div className="stats-band reveal relative overflow-hidden bg-[#03041c] py-10">
-          <div className="relative flex flex-wrap gap-y-6 px-10 md:gap-y-0">
+        <div className="on-ink reveal rounded-[14px] py-10">
+          <div className="flex flex-wrap gap-y-6 px-10 md:gap-y-0">
             {STATS.map((s) => (
-              <div key={s.label} className="w-full text-center md:w-1/3"><p className="font-display text-[16px] font-bold uppercase leading-[26px] text-[#a3a3aa]">{t(s.label)}</p><h3 className="font-display text-[50px] font-bold uppercase leading-[60px] text-white">{t(s.value)}</h3></div>
+              <div key={s.label} className="w-full text-center md:w-1/3"><p className="label leading-[26px]">{t(s.label)}</p><h3 className="title text-[50px] uppercase leading-[60px]">{t(s.value)}</h3></div>
             ))}
           </div>
         </div>
@@ -281,16 +271,16 @@ function Services() {
     <div id="services" className="relative scroll-mt-[58px]">
       <div className="mx-auto max-w-[1200px] px-3 pb-[30px]">
         <div className="flex flex-wrap items-end justify-between gap-y-5">
-          <h3 className={`${H2} w-full max-w-[680px] text-[#03041c]`}>{t("方案和汇报，")}<br />{t("在这里")}{sp}<Pink>{t("一次做完")}</Pink>{t("。")}</h3>
-          <div className="w-full md:w-auto"><a href="#steps" className="font-display inline-flex items-center gap-1 border-b border-[#03041c] text-[14px] font-bold leading-[26px] tracking-[-0.28px] text-[#03041c]">{t("看看怎么用")}<Arrow /></a></div>
+          <h3 className="h2 w-full max-w-[680px]">{t("方案和汇报，")}<br />{t("在这里")}{sp}<Em>{t("一次做完")}</Em>{t("。")}</h3>
+          <div className="w-full md:w-auto"><a href="#steps" className="btn btn-line">{t("看看怎么用")}<Arrow /></a></div>
         </div>
         <div className="mt-[40px] flex flex-wrap gap-6">
           {SERVICES.map((s, i) => (
-            <div key={s.title} className={`reveal d${i} w-full border border-[#eaeaef] pb-[50px] pl-[30px] pr-[25px] pt-[50px] md:w-[calc(25%-18px)]`}>
-              <svg width="40" height="40" viewBox="0 0 24 24" fill="#e6e6fa" stroke="#6364db" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICONS[i]}</svg>
-              <h3 className="font-display mt-[24px] text-[24px] font-bold leading-[28.8px] text-[#03041c]"><Link href={SIGNUP} className="transition-colors duration-300 hover:text-[#f50963]">{t(s.title)}</Link></h3>
-              <p className="mt-[12px] text-[16px] leading-[22.4px] text-[#525258]">{t(s.body)}</p>
-              <Link href={SIGNUP} className="font-display mt-[30px] inline-flex h-[40px] items-center gap-1 border border-[#eaeaef] px-[18px] text-[14px] font-medium leading-[26px] text-[#03041c] transition-colors duration-300 hover:border-[#03041c] hover:bg-[#03041c] hover:text-white">{t("试一试")}<Chevron /></Link>
+            <div key={s.title} className={`card reveal d${i} w-full pb-[40px] pl-[30px] pr-[25px] pt-[40px] md:w-[calc(25%-18px)]`}>
+              <svg width="40" height="40" viewBox="0 0 24 24" className="fill-(--line)" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICONS[i]}</svg>
+              <h3 className="title mt-[24px] text-[24px] leading-[28.8px]"><Link href={SIGNUP}>{t(s.title)}</Link></h3>
+              <p className="mt-[12px] text-[16px] leading-[22.4px] text-(--sub)">{t(s.body)}</p>
+              <Link href={SIGNUP} className="btn btn-line mt-[30px]">{t("试一试")}<Chevron /></Link>
             </div>
           ))}
         </div>
@@ -303,16 +293,16 @@ function Steps() {
   const t = useT();
   const sp = useSp();
   return (
-    <section id="steps" className="mt-[90px] scroll-mt-[58px] bg-[#f0f0f5] pb-[125px] pt-[100px]">
+    <section id="steps" className="mt-[90px] scroll-mt-[58px] bg-(--band) pb-[125px] pt-[100px]">
       <div className="mx-auto max-w-[1200px] px-3">
-        <h3 className={`${H2} max-w-[880px] text-[#03041c]`}>{t("从资料到")}{sp}<Pink>{t("成交")}</Pink><br />{t("只要五步。")}</h3>
+        <h3 className="h2 max-w-[880px]">{t("从资料到")}{sp}<Em>{t("成交")}</Em><br />{t("只要五步。")}</h3>
         <div className="mt-[60px] flex flex-col gap-[10px]">
           {STEPS.map((s) => (
-            <div key={s.title} className="reveal flex flex-wrap items-center justify-between gap-y-3 bg-white px-5 py-[13px] shadow-[0_1px_2px_rgba(3,4,28,0.08)] md:px-10">
-              <h3 className="font-display w-full text-[20px] font-bold leading-[24px] text-[#03041c] md:w-[400px]"><Link href={SIGNUP} className="transition-colors duration-300 hover:text-[#f50963]">{t(s.title)}</Link></h3>
-              <span className="font-display flex w-full items-center gap-2 text-[14px] font-medium leading-[26px] text-[#525258] md:w-[180px]"><i className="size-6 rounded-full bg-[linear-gradient(135deg,#6364db,#f50963)]"></i>{t(s.who)}</span>
-              <span className="font-display w-full text-[14px] font-medium leading-[26px] text-[#525258] md:w-[200px]">{t(s.time)}</span>
-              <Link href={SIGNUP} className="font-display inline-flex h-[40px] w-full items-center gap-1 whitespace-nowrap border border-[#eaeaef] px-[18px] text-[14px] font-medium leading-[26px] tracking-[-0.28px] text-[#03041c] transition-colors duration-300 hover:border-[#03041c] hover:bg-[#03041c] hover:text-white md:w-[140px]">{t("去试试")}<Chevron /></Link>
+            <div key={s.title} className="card reveal flex flex-wrap items-center justify-between gap-y-3 px-5 py-[13px] md:px-10">
+              <h3 className="title w-full text-[20px] leading-[24px] md:w-[400px]"><Link href={SIGNUP}>{t(s.title)}</Link></h3>
+              <span className="flex w-full items-center gap-2 text-[14px] font-medium leading-[26px] text-(--sub) md:w-[180px]"><i className="size-6 rounded-full bg-(--line)"></i>{t(s.who)}</span>
+              <span className="w-full text-[14px] font-medium leading-[26px] text-(--sub) md:w-[200px]">{t(s.time)}</span>
+              <Link href={SIGNUP} className="btn btn-line w-full md:w-[140px]">{t("去试试")}<Chevron /></Link>
             </div>
           ))}
         </div>
@@ -328,16 +318,16 @@ function Roles() {
     <div id="roles" className="scroll-mt-[58px] pt-[115px]">
       <div className="mx-auto max-w-[1200px] px-3 pb-[40px]">
         <div className="flex flex-wrap items-end justify-between gap-y-5">
-          <h3 className={`${H2} text-[#03041c]`}>{t("一个工作台，")}{sp}<Pink>{t("每个角色")}</Pink><br />{t("都用得上")}</h3>
-          <div className="w-full md:w-auto"><Link href={SIGNUP} className="font-display inline-flex items-center gap-1 border-b border-[#03041c] text-[14px] font-bold leading-[26px] tracking-[-0.28px] text-[#03041c]">{t("注册试用")}<Arrow /></Link></div>
+          <h3 className="h2">{t("一个工作台，")}{sp}<Em>{t("每个角色")}</Em><br />{t("都用得上")}</h3>
+          <div className="w-full md:w-auto"><Link href={SIGNUP} className="btn btn-line">{t("注册试用")}<Arrow /></Link></div>
         </div>
         <div className="mt-[60px] overflow-hidden">
           <div id="team-track" className="flex gap-6 transition-transform duration-500">
             {ROLES.map((r) => (
               <div key={r.role} className="w-[276px] shrink-0">
-                <img src={U(r.img, 700)} alt={t(r.role)} className="h-[320px] w-full object-cover" loading="lazy" />
-                <h3 className="mt-[19px] text-[20px] font-bold leading-[22px] text-[#03041c]">{t(r.role)}</h3>
-                <span className="font-display mt-2 block text-[12px] font-medium uppercase leading-[12px] text-[#525258]">{t(r.task)}</span>
+                <img src={U(r.img, 700)} alt={t(r.role)} className="h-[320px] w-full rounded-[14px] object-cover" loading="lazy" />
+                <h3 className="title mt-[19px] text-[20px] leading-[22px]">{t(r.role)}</h3>
+                <span className="label mt-2 block leading-[12px]">{t(r.task)}</span>
               </div>
             ))}
           </div>
@@ -353,16 +343,16 @@ function Faq() {
   return (
     <section id="faq" className="scroll-mt-[58px] py-[88px]">
       <div className="mx-auto flex max-w-[1200px] flex-col gap-8 px-3 md:flex-row md:gap-0">
-        <h3 className="faq-side reveal font-display hidden w-[300px] shrink-0 text-[200px] font-bold uppercase leading-[240px] text-[rgba(213,213,223,0.5)] md:block">{t("问答")}</h3>
+        <h3 className="faq-side reveal hidden w-[300px] shrink-0 text-[200px] font-medium uppercase leading-[240px] md:block">{t("问答")}</h3>
         <div className="w-full md:w-[876px]">
           {FAQ.map((f, i) => (
-            <div key={f.q} className={`faq-item reveal border-b border-[#eaeaef] bg-white ${i === 0 ? "is-open rounded-t-[6px]" : ""}`}>
-              <h2 className="font-display text-[36px] font-bold leading-[43.2px]">
-                <button type="button" className="faq-btn font-display flex w-full items-center justify-between py-[25px] text-left text-[20px] font-bold leading-[31.2px] text-[#03041c] md:text-[26px]" aria-expanded={i === 0}>
+            <div key={f.q} className={`faq-item reveal border-b border-(--line) ${i === 0 ? "is-open" : ""}`}>
+              <h2>
+                <button type="button" className="faq-btn title flex w-full items-center justify-between py-[25px] text-left text-[20px] leading-[31.2px] md:text-[24px]" aria-expanded={i === 0}>
                   <span><i className="not-italic">• </i>{t(f.q)}</span><span className="faq-sign" aria-hidden="true"></span>
                 </button>
               </h2>
-              <div className="faq-a"><p className="pb-[34px] pl-[25px] pr-[30px] text-[16px] leading-[26px] text-[#525258]">{t(f.a)}</p></div>
+              <div className="faq-a"><p className="pb-[34px] pl-[25px] pr-[30px] text-[16px] leading-[26px] text-(--sub)">{t(f.a)}</p></div>
             </div>
           ))}
         </div>
@@ -375,17 +365,17 @@ function Cases() {
   const t = useT();
   const sp = useSp();
   return (
-    <div id="cases" className="scroll-mt-[58px] bg-[#03041c] pb-[80px] pt-[120px] text-white">
+    <div id="cases" className="on-ink scroll-mt-[58px] pb-[80px] pt-[120px]">
       <div className="mx-auto max-w-[1200px] px-3">
-        <h3 className={`${H2} max-w-[780px]`}>{t("三个")}{sp}<Pink>{t("示例")}</Pink>{sp}{t("看看大家怎么用")}</h3>
+        <h3 className="h2 max-w-[780px]">{t("三个")}{sp}<Em>{t("示例")}</Em>{sp}{t("看看大家怎么用")}</h3>
         <div className="mt-[60px] flex flex-col gap-[10px] md:flex-row">
           {CASES.map((c) => (
-            <div key={c.title} className="work-card reveal relative h-[650px] w-full overflow-hidden md:w-auto md:flex-1">
+            <div key={c.title} className="work-card reveal relative h-[650px] w-full overflow-hidden rounded-[14px] md:w-auto md:flex-1">
               <img src={U(c.img, 900)} alt={t(c.title)} className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
-              <span className="absolute inset-0 bg-[rgba(3,4,28,0.35)]"></span>
+              <span className="absolute inset-0 bg-black/40"></span>
               <div className="relative px-[40px] pt-[44px]">
-                <span className="font-display block text-[12px] font-bold uppercase leading-[26px] tracking-[3px]"><i className="not-italic">• </i>{t(c.tag)}</span>
-                <h3 className="font-display mt-1 text-[28px] font-bold leading-[33.6px]"><Link href={SIGNUP}>{t(c.title)}</Link></h3>
+                <span className="label block leading-[26px]"><i className="not-italic">• </i>{t(c.tag)}</span>
+                <h3 className="title mt-1 text-[28px] leading-[33.6px]"><Link href={SIGNUP}>{t(c.title)}</Link></h3>
               </div>
               <span className="work-more absolute inset-x-[40px] bottom-[20px] text-[16px] leading-[24px]">{t(c.more)}</span>
             </div>
@@ -402,18 +392,18 @@ function Alerts() {
   return (
     <section className="pb-[60px] pt-[60px] md:pt-[120px]">
       <div className="mx-auto max-w-[1200px] px-3">
-        <div className="relative overflow-hidden bg-[#6364db] text-white">
-          <svg className="bubble" viewBox="0 0 400 380" fill="none" stroke="#ffffff" strokeOpacity=".12" strokeWidth="12" aria-hidden="true"><path d="M60 40h280a30 30 0 0 1 30 30v190a30 30 0 0 1-30 30H190l-90 70 10-70H60a30 30 0 0 1-30-30V70a30 30 0 0 1 30-30z" /></svg>
+        <div className="on-ink relative overflow-hidden rounded-[14px]">
+          <svg className="bubble" viewBox="0 0 400 380" fill="none" stroke="#ffffff" strokeOpacity=".08" strokeWidth="12" aria-hidden="true"><path d="M60 40h280a30 30 0 0 1 30 30v190a30 30 0 0 1-30 30H190l-90 70 10-70H60a30 30 0 0 1-30-30V70a30 30 0 0 1 30-30z" /></svg>
           <div className="relative px-6 pt-[50px] text-center md:px-[100px] md:pt-[70px]">
-            <span className="font-display text-[16px] leading-[26px]">{t("示例提醒")}</span>
-            <h3 className="font-display mx-auto mt-1 max-w-[760px] text-[36px] font-bold leading-[40px] tracking-[-2.4px] md:text-[60px] md:leading-[60px]"><span className="relative inline-block">{t("打开@alert")}<Squiggle color="#ffffff" /></span>{sp}{t("的那一刻，你就知道")}</h3>
+            <span className="label leading-[26px]">{t("示例提醒")}</span>
+            <h3 className="h2 mx-auto mt-2 max-w-[760px]"><Em>{t("打开@alert")}</Em>{sp}{t("的那一刻，你就知道")}</h3>
             <div className="relative mt-[40px] text-left">
               {ALERTS.map((a, i) => (
                 <div key={a.name} className={`t-slide ${i === 0 ? "is-on" : ""}`}>
                   <div className="flex flex-col gap-5 md:flex-row md:items-center md:gap-0">
                     <div className="whitespace-nowrap md:w-[284px] md:shrink-0">
                       <img src={U(a.img, 200)} alt={a.name} className="mr-[14px] inline-block size-[70px] rounded-full object-cover align-middle" loading="lazy" />
-                      <div className="inline-block align-middle"><h3 className="text-[20px] font-bold leading-[24px]">{a.name}</h3><span className="font-display text-[12px] uppercase leading-[26px]">{a.city}</span></div>
+                      <div className="inline-block align-middle"><h3 className="title text-[20px] leading-[24px]">{a.name}</h3><span className="label leading-[26px]">{a.city}</span></div>
                     </div>
                     <p className="border-white/10 text-[20px] font-light leading-[28px] md:border-l md:py-[17px] md:pl-[49px]">{t(a.text)}</p>
                   </div>
@@ -425,8 +415,8 @@ function Alerts() {
             </div>
           </div>
           <div className="relative flex flex-wrap items-center gap-8 border-t border-white/10 px-6 py-[40px] md:gap-[60px] md:px-[100px]">
-            <h3 className="text-[16px] font-bold leading-[19.2px]">{t("能发到：")}</h3>
-            {CHANNELS.map((c) => <span key={c} className="font-display text-[20px] font-bold text-white/50">{t(c)}</span>)}
+            <h3 className="text-[16px] font-medium leading-[19.2px]">{t("能发到：")}</h3>
+            {CHANNELS.map((c) => <span key={c} className="title text-[20px] text-(--on-sub)">{t(c)}</span>)}
           </div>
         </div>
       </div>
@@ -440,15 +430,15 @@ function Guides() {
   return (
     <div className="pb-[30px]">
       <div className="mx-auto max-w-[1200px] px-3">
-        <h3 className={`${H2} mx-auto max-w-[580px] text-center text-[#03041c]`}>{t("上手前先看看")}{sp}<Pink>{t("指南")}</Pink></h3>
+        <h3 className="h2 mx-auto max-w-[580px] text-center">{t("上手前先看看")}{sp}<Em>{t("指南")}</Em></h3>
         <div className="mt-[60px] flex flex-wrap gap-6">
           {GUIDES.map((g) => (
-            <div key={g.title} className="reveal flex w-full flex-col gap-5 bg-white p-5 md:w-[calc(50%-12px)] md:flex-row">
-              <img src={U(g.img, 600)} alt={t(g.title)} className="h-[172px] w-full object-cover md:w-[213px] md:shrink-0" loading="lazy" />
+            <div key={g.title} className="card reveal flex w-full flex-col gap-5 p-5 md:w-[calc(50%-12px)] md:flex-row">
+              <img src={U(g.img, 600)} alt={t(g.title)} className="h-[172px] w-full rounded-[8px] object-cover md:w-[213px] md:shrink-0" loading="lazy" />
               <div>
-                <span className="font-display block text-[12px] font-medium uppercase leading-[26px] text-[#525258]">{t(g.cat)}</span>
-                <h3 className="font-display mt-[12px] text-[22px] font-bold leading-[25.3px] text-[#03041c]"><Link href={SIGNUP} className="transition-colors duration-300 hover:text-[#f50963]">{t(g.title)}</Link></h3>
-                <span className="mt-[12px] block text-[14px] leading-[26px] text-[#525258]">{t(g.who)}</span>
+                <span className="label block leading-[26px]">{t(g.cat)}</span>
+                <h3 className="title mt-[12px] text-[22px] leading-[27px]"><Link href={SIGNUP}>{t(g.title)}</Link></h3>
+                <span className="mt-[12px] block text-[14px] leading-[26px] text-(--sub)">{t(g.who)}</span>
               </div>
             </div>
           ))}
@@ -461,32 +451,32 @@ function Guides() {
 function Footer() {
   const t = useT();
   return (
-    <div className="bg-[#1d1d4d] pt-[93px] text-white">
+    <div className="on-ink pt-[93px]">
       <footer className="mx-auto max-w-[1200px] px-3 pb-[67px]">
         <div className="foot-grid grid gap-10 md:gap-0">
           <div>
-            <Logo id="wd-f" />
-            <p className="mt-[24px] max-w-[261px] text-[16px] font-medium leading-[26px] text-[#bdbdc6]">{t("外贸方案和部门汇报：一句话生成，一个链接发出。")}</p>
+            <Logo />
+            <p className="mt-[24px] max-w-[261px] text-[16px] leading-[26px] text-(--on-sub)">{t("外贸方案和部门汇报：一句话生成，一个链接发出。")}</p>
             <Link href={SIGNUP} className="mt-[12px] block text-[20px] font-medium leading-[26px]">{t("免费开始")}</Link>
-            <Link href={LOGIN} className="mt-[6px] block text-[16px] leading-[16px] text-[#b0b0b8]">{t("已有账号？登录")}</Link>
+            <Link href={LOGIN} className="mt-[6px] block text-[16px] leading-[16px] text-(--on-sub) transition-colors duration-300 hover:text-white">{t("已有账号？登录")}</Link>
           </div>
           {FOOT.map((c) => (
             <div key={c.title}>
-              <h3 className="font-display text-[24px] font-bold leading-[28.8px]">{t(c.title)}</h3>
-              <ul className="mt-[20px] flex flex-col gap-[17px] text-[16px] leading-[16px] text-[#b0b0b8]">
+              <h3 className="title text-[20px] leading-[28.8px]">{t(c.title)}</h3>
+              <ul className="mt-[20px] flex flex-col gap-[17px] text-[16px] leading-[16px] text-(--on-sub)">
                 {c.links.map((l) => <li key={l.label}><A href={l.href} className="transition-colors duration-300 hover:text-white"><i className="not-italic">• </i>{t(l.label)}</A></li>)}
               </ul>
             </div>
           ))}
           <div>
-            <h3 className="font-display text-[24px] font-bold leading-[28.8px]">{t("开源")}</h3>
-            <div className="mt-[20px] flex flex-col items-start gap-2 text-[14px] font-medium leading-[26px] text-[#b0b0b8]"><span className="border border-white/20 px-4">{t("WebDeck 格式")}</span><span className="border border-white/20 px-4">{t("MIT 协议")}</span></div>
-            <p className="mt-[20px] w-[206px] bg-white p-[10px] text-[14px] font-medium leading-[26px] text-[#525258]">{t("每份方案都是一个 HTML 文件，随时可以带走。")}</p>
+            <h3 className="title text-[20px] leading-[28.8px]">{t("开源")}</h3>
+            <div className="mt-[20px] flex flex-col items-start gap-2 text-[14px] font-medium leading-[26px] text-(--on-sub)"><span className="rounded-full border border-white/20 px-4">{t("WebDeck 格式")}</span><span className="rounded-full border border-white/20 px-4">{t("MIT 协议")}</span></div>
+            <p className="mt-[20px] w-[206px] rounded-[14px] bg-white px-[14px] py-[10px] text-[14px] leading-[24px] text-(--sub)">{t("每份方案都是一个 HTML 文件，随时可以带走。")}</p>
           </div>
         </div>
       </footer>
       <div className="border-t border-white/10">
-        <div className="mx-auto flex max-w-[1200px] flex-col justify-between gap-2 px-3 py-[20px] text-[14px] text-[#b0b0b8] md:flex-row">
+        <div className="mx-auto flex max-w-[1200px] flex-col justify-between gap-2 px-3 py-[20px] text-[14px] text-(--on-sub) md:flex-row">
           <span>© 2026 WebDeck.{" "}<span>{t("保留所有权利。")}</span></span>
           <span>{t("方案阅读页不设第三方 Cookie。")}</span>
         </div>
