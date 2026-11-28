@@ -58,7 +58,7 @@ async function pptxPages(data: Uint8Array): Promise<PageText[]> {
   const out: PageText[] = [];
   for (const n of names) {
     const xml = await zip.file(n)!.async("string");
-    const text = xmlText(xml, /<a:t[^>]*>([\s\S]*?)<\/a:t>/g, /<\/a:p>/g);
+    const text = xmlText(xml, /<a:t(?:\s[^>]*)?>([\s\S]*?)<\/a:t>/g, /<\/a:p>/g);
     if (text) out.push({ page: num(n), text });
   }
   return out;
@@ -70,7 +70,7 @@ async function docxPages(data: Uint8Array): Promise<PageText[]> {
   const zip = await JSZip.loadAsync(data);
   const xml = await zip.file("word/document.xml")?.async("string");
   if (!xml) return [];
-  const text = xmlText(xml, /<w:t[^>]*>([\s\S]*?)<\/w:t>/g, /<\/w:p>/g);
+  const text = xmlText(xml, /<w:t(?:\s[^>]*)?>([\s\S]*?)<\/w:t>/g, /<\/w:p>/g);
   return textPages(text, "docx");
 }
 
