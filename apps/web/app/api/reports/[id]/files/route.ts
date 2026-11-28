@@ -5,13 +5,14 @@ import { deckSources, decks, knowledgeFiles } from "@/lib/db/schema";
 import { currentMembership } from "@/lib/tenant";
 import { requireLevel } from "@/lib/reports/permissions";
 import { putObject } from "@/lib/storage";
-import { extractContent, kindFromName, MAX_FILE_BYTES } from "@/lib/extract/text";
+import { kindFromName, MAX_FILE_BYTES } from "@/lib/extract/text";
+import { readUpload } from "@/lib/ai/vision";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 /**
- * Attaches a file to a report chat: stores it, extracts text and spreadsheet cells synchronously, and links it
+ * Attaches a file to a report chat: stores it, extracts text, picture descriptions and spreadsheet cells synchronously, and links it
  * to the report through deck_sources. purpose "report" keeps it out of the knowledge base, and no product-card
  * extraction is run.
  */
@@ -36,10 +37,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const data = new Uint8Array(await f.arrayBuffer());
   const key = `${m.org.id}/${crypto.randomUUID()}/${encodeURIComponent(f.name)}`;
   await putObject(key, data, f.type || undefined);
-  let content: Awaited<ReturnType<typeof extractContent>> = { pages: [], sheets: null };
+  let content: Awaited<ReturnType<typeof readUpload>> = { pages: [], sheets: null };
   let status: "uploaded" | "failed" = "uploaded";
   let error: string | null = null;
-  try { content = await extractContent(kind, data, f.name); } catch (e) { status = "failed"; error = `读取失败：${(e as Error).message}`; }
+  try { content = await readUpload(kind, data, f.name, { orgId: m.org.id, userId: m.user.id }); } catch (e) { status = "failed"; error = `读取失败：${(e as Error).message}`; }
 
   const [row] = await db.insert(knowledgeFiles).values({
     orgId: m.org.id, name: f.name, kind, mime: f.type || null, size: f.size, storageKey: key,

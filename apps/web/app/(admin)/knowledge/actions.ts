@@ -4,10 +4,11 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { glossary, knowledgeFiles, productCards, type CardField, type CardSource } from "@/lib/db/schema";
+import { glossary, knowledgeFiles, productCards, type CardField, type CardSource, type PageText } from "@/lib/db/schema";
 import { requireAdmin, requireMembership } from "@/lib/tenant";
 import { putObject, deleteObject } from "@/lib/storage";
-import { extractPages, fetchUrlPages, kindFromName, MAX_FILE_BYTES } from "@/lib/extract/text";
+import { fetchUrlPages, kindFromName, MAX_FILE_BYTES } from "@/lib/extract/text";
+import { readUpload } from "@/lib/ai/vision";
 import { extractCardsForFile } from "@/lib/ai/extract";
 
 export async function uploadFiles(formData: FormData) {
@@ -21,9 +22,9 @@ export async function uploadFiles(formData: FormData) {
     const data = new Uint8Array(await f.arrayBuffer());
     const key = `${m.org.id}/${crypto.randomUUID()}/${encodeURIComponent(f.name)}`;
     await putObject(key, data, f.type || undefined);
-    let pages: Awaited<ReturnType<typeof extractPages>> = [];
+    let pages: PageText[] = [];
     let status: "uploaded" | "failed" = "uploaded"; let err: string | null = null;
-    try { pages = await extractPages(kind, data, f.name); } catch (e) { status = "failed"; err = `读取失败：${(e as Error).message}`; }
+    try { pages = (await readUpload(kind, data, f.name, { orgId: m.org.id, userId: m.user.id })).pages; } catch (e) { status = "failed"; err = `读取失败：${(e as Error).message}`; }
     const [row] = await db.insert(knowledgeFiles).values({ orgId: m.org.id, name: f.name, kind, mime: f.type || null, size: f.size, storageKey: key, pages, pageCount: pages.length, status, error: err, uploadedBy: m.user.id }).returning();
     if (status === "uploaded") ids.push(row.id);
   }
