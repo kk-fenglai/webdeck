@@ -51,7 +51,7 @@ AI 应用不能删除网页，不能改分享权限，也看不到“方案”�
 
 ### Claude Code
 
-**已验证**：连接、新建、读取、修改、发布，在真实的 Claude Code 里跑通过。`generate_page` 和上传文件未验证。
+**已验证**：连接、新建、读取、修改、发布，在真实的 Claude Code 里跑通过。`generate_page` 和上传文件没有在 Claude Code 里跑过，只用协议脚本和 Codex 验证过。
 
 生成令牌后，页面上会给出一条完整的命令，复制后在终端里执行：
 
@@ -82,7 +82,9 @@ claude mcp add --transport http webdeck <WebDeck 地址>/api/mcp --header "Autho
 
 ### Codex
 
-**未验证**：按 Codex 的文档写的。
+**已验证**（2026-11-28，codex-cli 0.169.0）：真实的 Codex 连上后上传了一份扫描版 PDF，调用 `generate_page`，再用 `read_page` 轮询到页面写好。
+
+Codex 调用会改动内容的工具前要你点同意。用 `codex exec` 无人值守运行时没有人点，调用会被拒绝；需要的话在下面的配置里加一行 `default_tools_approval_mode = "approve"`。
 
 先把令牌放进环境变量 `WEBDECK_TOKEN`（见下面“上传文件”一节），再在 `~/.codex/config.toml` 里加入：
 

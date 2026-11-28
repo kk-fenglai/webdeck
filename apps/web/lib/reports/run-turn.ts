@@ -72,11 +72,12 @@ export async function runTurn(o: {
       instruction: message, markdown: slideIndex === null ? deck.markdown : o.slides[slideIndex], data: o.data,
       slideIndex, sources: o.sources, signal,
     });
-    // When the loop stops early or the model throws, streamReport logs the run as failed itself.
+    // When the model throws, streamReport logs the run as failed with the reason. When the parser rejects the
+    // output, streamReport only knows its stream was dropped, so the parser's reason is logged below.
     let runLogged = false;
     try {
       for await (const chunk of chunks) {
-        if (signal?.aborted || !forward(parser.push(chunk))) { runLogged = true; break; }
+        if (signal?.aborted || !forward(parser.push(chunk))) break;
       }
     } catch (e) {
       runLogged = true;
