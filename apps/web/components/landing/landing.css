@@ -22,7 +22,6 @@ html[lang="zh-CN"] .landing .title, html[lang="zh-CN"] .landing .label { letter-
 .landing .btn-line { border-color: var(--line); background: transparent; color: var(--ink); }
 .landing .btn-line:hover { border-color: var(--ink); background: var(--ink); color: #ffffff; transform: none; }
 .landing .card { border: 1px solid var(--line); border-radius: 14px; background: #ffffff; }
-.landing > :not(.hero) img { filter: grayscale(1) contrast(1.06); }
 .landing .foot-grid { grid-template-columns: 1fr; }
 @media (min-width: 768px) { .landing .foot-grid { grid-template-columns: 400px 240px 260px 276px; } }
 .landing .hero { position: relative; height: 100vh; min-height: 660px; overflow: hidden; background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
