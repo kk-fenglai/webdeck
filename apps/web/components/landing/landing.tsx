@@ -1,13 +1,12 @@
 "use client";
 import "./landing.css";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useEffect, type FormEvent, type ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useLang, useT } from "@/components/i18n";
+import { DotHands } from "./dot-hands";
 
 const SIGNUP = "/login?mode=register";
 const LOGIN = "/login";
-const KIND_COOKIE = "project_kind";
 const U = (id: string, w: number) => `https://images.unsplash.com/photo-${id}?w=${w}&q=80&auto=format&fit=crop`;
 
 const NAV = [
@@ -16,18 +15,14 @@ const NAV = [
   { label: "角色@nav", href: "#roles" },
   { label: "问答", href: "#faq" },
   { label: "示例", href: "#cases" },
-  { label: "登录", href: LOGIN },
 ];
 
-const SLIDES = [
-  { img: "1541746972996-4e0b0f43e02a", eyebrow: "你好！外贸方案", title: "一句话写出外贸方案" },
-  { img: "1714974528737-3e6c7e4d11af", eyebrow: "你好！部门汇报", title: "资料拖进来，汇报就有了" },
-  { img: "1630487656049-6db93a53a7e9", eyebrow: "你好！阅读追踪", title: "客户看到哪页你都知道" },
-];
-
-const KINDS = [
-  { kind: "proposal", label: "外贸方案" },
-  { kind: "report", label: "部门汇报" },
+const FACTS = [
+  { label: "开源 · MIT", icon: "M10 1l8 4.5v9L10 19l-8-4.5v-9zM10 6l-4 2.3v4.4L10 15l4-2.3V8.3z" },
+  { label: "手机 3 秒打开", icon: "M1 5q4.5-3 9 0t9 0v3q-4.5 3-9 0t-9 0zm0 7q4.5-3 9 0t9 0v3q-4.5 3-9 0t-9 0z" },
+  { label: "60 秒打开提醒", icon: "M10 1a9 9 0 110 18 9 9 0 010-18zm0 3a6 6 0 100 12 6 6 0 000-12zm0 3a3 3 0 110 6 3 3 0 010-6z" },
+  { label: "一键导出 PDF", icon: "M1 17L7 6l3 5 3-7 6 13z" },
+  { label: "无第三方 Cookie", icon: "M10 1l9 4-9 4-9-4zm-9 8l9 4 9-4v3l-9 4-9-4zm0 5l9 4 9-4v2l-9 4-9-4z" },
 ];
 
 const STATS = [
@@ -95,7 +90,7 @@ const GUIDES = [
 ];
 
 const FOOT = [
-  { title: "产品", links: NAV.slice(0, 5) },
+  { title: "产品", links: NAV },
   { title: "账号", links: [{ label: "登录", href: LOGIN }, { label: "注册", href: SIGNUP }] },
 ];
 
@@ -118,40 +113,12 @@ export function Landing() {
   );
 }
 
-/** Drives the slider, select, menu, accordion, dots, reveal and sticky bar; every listener is torn down on unmount. */
+/** Drives the accordion, dots, reveal and sticky bar; every listener is torn down on unmount. */
 function initPage() {
   const ac = new AbortController();
   const on = { signal: ac.signal };
   const $$ = <E extends Element = HTMLElement>(s: string, r: ParentNode = document) => Array.from(r.querySelectorAll<E>(s) as NodeListOf<E>);
   const $ = <E extends Element = HTMLElement>(s: string) => document.querySelector<E>(s);
-  const slides = $$(".hero-slide");
-  const count = $("#hero-count");
-  let cur = 0;
-  const timer = slides.length > 1 ? setInterval(() => {
-    if ($(".hero-options.open") || slides[cur].contains(document.activeElement)) return;
-    slides[cur].classList.remove("is-on");
-    cur = (cur + 1) % slides.length;
-    slides[cur].classList.add("is-on");
-    if (count) count.textContent = "0" + (cur + 1);
-  }, 6000) : undefined;
-  $$(".hero-select").forEach((b) => {
-    const list = b.nextElementSibling as HTMLElement;
-    b.addEventListener("click", () => list.classList.toggle("open"), on);
-    $$("li", list).forEach((li) => li.addEventListener("click", () => {
-      b.querySelector(".hero-select-value")!.textContent = li.textContent;
-      b.dataset.kind = li.dataset.kind;
-      list.classList.remove("open");
-    }, on));
-  });
-  document.addEventListener("click", (e) => {
-    if (!(e.target as Element).closest(".hero-cell")) $$(".hero-options.open").forEach((l) => l.classList.remove("open"));
-  }, on);
-  const panel = $("#menu-panel"), close = $("#menu-close");
-  if (panel && close) {
-    $$(".menu-btn").forEach((b) => b.addEventListener("click", () => panel.classList.add("open"), on));
-    close.addEventListener("click", () => panel.classList.remove("open"), on);
-    $$("a", panel).forEach((a) => a.addEventListener("click", () => panel.classList.remove("open"), on));
-  }
   $$(".faq-btn").forEach((b) => b.addEventListener("click", () => {
     const item = b.closest(".faq-item")!;
     const was = item.classList.contains("is-open");
@@ -173,7 +140,7 @@ function initPage() {
   const onScroll = () => { if (bar && hero) bar.classList.toggle("stuck", window.scrollY > hero.offsetHeight * 0.6); };
   window.addEventListener("scroll", onScroll, { passive: true, signal: ac.signal });
   onScroll();
-  return () => { clearInterval(timer); ac.abort(); io.disconnect(); };
+  return () => { ac.abort(); io.disconnect(); };
 }
 
 function Squiggle({ color = "#f50963" }: { color?: string }) {
@@ -222,101 +189,41 @@ function Logo({ id }: { id: string }) {
 }
 
 function LangSwitch() {
+  const t = useT();
   const { lang, setLang } = useLang();
   return (
-    <>
-      <button type="button" className="lang-btn" data-lang="en" aria-pressed={lang === "en"} onClick={() => setLang("en")}>EN</button>
-      <span className="opacity-40">/</span>
-      <button type="button" className="lang-btn" data-lang="zh" aria-pressed={lang === "zh"} onClick={() => setLang("zh")}>中文</button>
-    </>
-  );
-}
-
-function MenuButton() {
-  const t = useT();
-  return (
-    <button type="button" aria-label={t("打开菜单")} className="menu-btn flex size-10 flex-col items-end justify-center gap-[6px] text-[20px] leading-[56px]">
-      <span className="block h-[2px] w-7 bg-current"></span><span className="block h-[2px] w-5 bg-current"></span><span className="block h-[2px] w-7 bg-current"></span>
-    </button>
+    <div className="hero-lang" role="group" aria-label={t("语言@nav")}>
+      <button type="button" aria-pressed={lang === "en"} onClick={() => setLang("en")}>EN</button>
+      <button type="button" aria-pressed={lang === "zh"} onClick={() => setLang("zh")}>中文</button>
+    </div>
   );
 }
 
 function Hero() {
   const t = useT();
   return (
-    <div className="relative">
-      <div id="site-top" className="absolute inset-x-0 top-0 z-30 h-0 text-white">
-        <div className="hidden h-[36px] items-center border-b border-white/10 md:flex">
-          <div className="mx-auto flex w-full max-w-[1200px] items-center px-3 text-[14px] font-medium text-white/70 font-display">
-            <span className="border-r border-white/10 pr-5 leading-[36px]">{t("WebDeck 格式开源 · MIT")}</span>
-            <span className="border-r border-white/10 px-5 leading-[36px]">{t("手机三秒打开")}</span>
-            <span className="px-5 leading-[36px]">{t("方案阅读页不设第三方 Cookie")}</span>
-          </div>
-        </div>
-        <div id="nav-bar" className="border-b border-white/10">
-          <header className="mx-auto hidden h-[58px] w-full max-w-[1200px] items-center justify-between px-3 md:flex">
-            <Logo id="wd-l" />
-            <div className="text-[16px] font-medium font-display">
-              {NAV.map((l) => <A key={l.label} href={l.href} className="ml-[44px] inline-block transition-colors duration-300 hover:text-[#6364db]">{t(l.label)}</A>)}
-            </div>
-            <MenuButton />
-          </header>
-          <div className="flex h-[58px] items-center justify-between px-3 md:hidden">
-            <Logo id="wd-m" />
-            <MenuButton />
-          </div>
-        </div>
-        <div id="lang-wrap" className="absolute right-[64px] top-[16px] flex items-center gap-2 text-[14px] font-medium font-display md:right-[calc(50%-588px)] md:top-[6px]" role="group" aria-label={t("语言@nav")}><LangSwitch /></div>
+    <section id="hero" className="hero">
+      <DotHands className="hero-dots" />
+      <nav id="nav-bar" className="hero-nav">
+        <a href="#" className="hero-brand" aria-label={t("WebDeck 首页")}>
+          <svg width="16" height="18" viewBox="0 0 16 18" fill="currentColor" aria-hidden="true"><rect x="5" y="2" width="11" height="8" opacity=".45" /><rect x="0" y="6" width="12" height="10" /></svg>
+          WebDeck
+        </a>
+        {NAV.map((l) => <A key={l.label} href={l.href} className="hero-link">{t(l.label)}</A>)}
+        <LangSwitch />
+        <Link href={LOGIN} className="hero-signin">{t("登录")}</Link>
+      </nav>
+      <div className="hero-copy">
+        <h1><span>{t("一句话生成，")}</span>{t("一个链接发出。")}</h1>
+        <p>{t("外贸方案和部门汇报做成网页，手机三秒打开，每一页谁看了多久都有记录。")}</p>
+        <div className="hero-cta"><Link href={SIGNUP}>{t("免费开始")}</Link></div>
       </div>
-      <div id="menu-panel" className="fixed inset-y-0 right-0 z-50 w-[300px] max-w-full flex-col gap-5 bg-white p-8 text-[#03041c]">
-        <button id="menu-close" type="button" aria-label={t("关闭菜单")} className="self-end text-[28px] leading-none">×</button>
-        {NAV.map((l) => <A key={l.label} href={l.href} className="font-display text-[24px] font-bold leading-[29px]">{t(l.label)}</A>)}
-      </div>
-      <div id="hero" className="relative h-[750px] overflow-hidden bg-[#03041c] text-white md:h-[950px]">
-        {SLIDES.map((s, i) => (
-          <div key={s.img} className={`hero-slide absolute inset-0 bg-[#171871] ${i === 0 ? "is-on" : ""}`}>
-            <img src={U(s.img, 1800)} alt={t("团队正在开会讨论")} className="absolute inset-0 h-full w-full object-cover opacity-60 mix-blend-luminosity" />
-            <div className="relative flex h-full flex-col items-center justify-end px-5 pb-[110px] text-center text-white md:pb-[310px]">
-              <span className="mb-[5px] text-[12px] font-medium uppercase leading-[26px] tracking-[8px] font-display md:text-[16px]">{t(s.eyebrow)}</span>
-              <h3 className="font-display max-w-[1176px] text-[30px] font-bold leading-[34px] md:text-[100px] md:leading-[100px] md:tracking-[-3px]">{t(s.title)}</h3>
-              <HeroForm />
-            </div>
-          </div>
+      <div className="hero-facts" role="list" aria-label={t("产品特点")}>
+        {FACTS.map((f) => (
+          <span key={f.label} role="listitem"><svg width="17" height="17" viewBox="0 0 20 20" fill="currentColor" fillRule="evenodd" aria-hidden="true"><path d={f.icon} /></svg>{t(f.label)}</span>
         ))}
-        <div className="absolute right-[25px] top-1/2 z-20 hidden items-center gap-2 text-[16px] font-bold font-display md:flex"><span id="hero-count">01</span><span className="block h-[2px] w-[50px] bg-[#f50963]"></span></div>
-        <div className="absolute bottom-[32px] left-1/2 z-20 hidden h-[40px] w-[24px] -translate-x-1/2 rounded-full border-2 border-white/70 md:block"><span className="mouse-dot"></span></div>
       </div>
-    </div>
-  );
-}
-
-function HeroForm() {
-  const t = useT();
-  const router = useRouter();
-  const submit = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const f = e.currentTarget;
-    const kind = f.querySelector<HTMLElement>(".hero-select")?.dataset.kind;
-    if (kind) document.cookie = `${KIND_COOKIE}=${kind}; path=/; max-age=31536000; samesite=lax`;
-    const q = new URLSearchParams({ mode: "register" });
-    for (const k of ["email", "name"]) {
-      const v = String(new FormData(f).get(k) ?? "").trim();
-      if (v) q.set(k, v);
-    }
-    router.push(`${LOGIN}?${q}`);
-  };
-  return (
-    <form className="hero-form relative mt-[26px] w-full max-w-[770px] rounded-[30px] bg-white p-3 text-[#03041c] md:h-[70px] md:rounded-[40px] md:p-0" onSubmit={submit}>
-      <div className="flex flex-wrap items-center md:h-[70px]">
-        <div className="hero-cell"><input type="text" name="name" autoComplete="name" placeholder={t("你的姓名")} aria-label={t("你的姓名")} className="hero-input font-display" /></div>
-        <div className="hero-cell"><input type="email" name="email" autoComplete="email" placeholder={t("你的邮箱")} aria-label={t("你的邮箱")} className="hero-input font-display" /></div>
-        <div className="hero-cell relative">
-          <button type="button" className="hero-select font-display" aria-haspopup="listbox"><span className="hero-select-value">{t("你要做什么")}</span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button>
-          <ul className="hero-options font-display">{KINDS.map((k) => <li key={k.kind} data-kind={k.kind}>{t(k.label)}</li>)}</ul>
-        </div>
-      </div>
-      <button type="submit" className="font-display mt-2 flex h-[50px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-[30px] bg-[#f50963] text-[14px] font-bold leading-[26px] text-white transition-colors duration-300 hover:bg-[#03041c] md:absolute md:right-[10px] md:top-[10px] md:mt-0 md:w-[170px]">{t("免费开始")}<Arrow /></button>
-    </form>
+    </section>
   );
 }
 
