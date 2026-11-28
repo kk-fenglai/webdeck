@@ -1,20 +1,22 @@
 // What the Claude connector does to a member's pages. Every function acts as the member the access token belongs to,
 // and only ever sees the pages that member created.
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, gte, isNull } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
-import { deckCharts, deckValues, decks, publications } from "@/lib/db/schema";
+import { deckCharts, deckMessages, deckSources, deckValues, decks, generations, knowledgeFiles, publications } from "@/lib/db/schema";
 import type { Membership } from "@/lib/tenant";
 import { createVersion } from "@/lib/publish";
+import { isRunning } from "@/lib/reports/running";
 import { loadDeckData } from "@/lib/reports/store";
 import { assembleMarkdown, reportSlides } from "@/lib/reports/turn";
 import { publishReportAs, PublishRefused } from "@/lib/reports/publishing";
 import { pageLang } from "@/lib/first-turn";
 import { appUrl, shareUrl } from "@/lib/urls";
 import { ConnectorError, contentProblem, mergeData, type ChartInput, type ValueInput } from "./content";
+import { turnState, type TurnState } from "./limits";
 
 const VERSION_NOTE = "来自 Claude";
-const studioUrl = (id: string) => appUrl(`/reports/${id}`);
+export const studioUrl = (id: string) => appUrl(`/reports/${id}`);
 const revisionOf = (deck: { updatedAt: Date }) => deck.updatedAt.toISOString();
 const mine = (m: Membership) => and(eq(decks.orgId, m.org.id), eq(decks.ownerId, m.user.id), eq(decks.kind, "report"));
 
@@ -35,15 +37,34 @@ export async function listPages(m: Membership) {
   return rows.map((r) => ({ id: r.id, title: r.title, updated_at: r.updatedAt.toISOString(), public_url: r.slug && !r.revokedAt ? shareUrl(r.slug) : null }));
 }
 
+/** Whether the page's last AI turn is being written, was saved, or failed and why. */
+async function lastTurn(deckId: string): Promise<TurnState> {
+  const [last] = await db.select({ role: deckMessages.role, createdAt: deckMessages.createdAt }).from(deckMessages)
+    .where(eq(deckMessages.deckId, deckId)).orderBy(desc(deckMessages.createdAt)).limit(1);
+  const running = isRunning(deckId);
+  if (last?.role !== "user" || running) return turnState({ lastRole: last?.role ?? null, running, failure: null });
+  const [run] = await db.select({ error: generations.error }).from(generations)
+    .where(and(eq(generations.deckId, deckId), eq(generations.kind, "report"), eq(generations.status, "failed"), gte(generations.createdAt, last.createdAt)))
+    .orderBy(desc(generations.createdAt)).limit(1);
+  return turnState({ lastRole: "user", running: false, failure: run?.error ?? null });
+}
+
+const sourcesOf = async (deckId: string) => {
+  const rows = await db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name, status: knowledgeFiles.status, error: knowledgeFiles.error, url: knowledgeFiles.sourceUrl })
+    .from(deckSources).innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deckId)).orderBy(deckSources.addedAt);
+  return rows.map((f) => ({ id: f.id, name: f.name, ...(f.url ? { url: f.url } : {}), ...(f.status === "failed" ? { read: false, error: f.error } : { read: true }) }));
+};
+
 export async function readPage(m: Membership, id: string) {
   const deck = await own(m, id);
-  const [data, pub] = await Promise.all([loadDeckData(deck.id), liveLink(deck.id)]);
+  const [data, pub, turn, sources] = await Promise.all([loadDeckData(deck.id), liveLink(deck.id), lastTurn(deck.id), sourcesOf(deck.id)]);
   return {
-    id: deck.id, title: deck.title, theme: deck.theme, revision: revisionOf(deck), studio_url: studioUrl(deck.id),
+    id: deck.id, title: deck.title, ...turn, theme: deck.theme, revision: revisionOf(deck), studio_url: studioUrl(deck.id),
     public_url: pub ? shareUrl(pub.slug) : null,
     slides: reportSlides(deck.markdown),
     values: Object.values(data.values).map((v) => ({ key: v.key, label: v.label, value: v.value, unit: v.unit, derived: v.source?.kind === "derived" ? { op: v.source.op, of: v.source.of } : undefined })),
     charts: Object.values(data.charts),
+    sources,
   };
 }
 
@@ -89,6 +110,7 @@ export async function createPage(m: Membership, input: { title: string; theme?: 
 
 export async function updatePage(m: Membership, input: { id: string; revision: string; title?: string; theme?: string; slide?: { number: number; markdown: string } } & Content) {
   const deck = await own(m, input.id);
+  if (isRunning(deck.id)) throw new ConnectorError("WebDeck is still writing this page. Wait until read_page reports the status \"ready\", then read it and make your change.");
   if (input.slides && !input.slides.some((s) => s.trim())) throw new ConnectorError("A page needs at least one slide.");
   if (input.slides && input.slide) throw new ConnectorError('Give either "slides" (the whole page) or "slide" (one slide), not both.');
   const revision = await withTransaction(async (tx) => {
