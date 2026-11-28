@@ -35,7 +35,7 @@ test("dates are kept as their formatted text", () => {
 
 test("truncates past maxCells and sets truncated", () => {
   const data = book((ws) => { for (const a of ["A1", "B1", "C1", "A2"]) ws[a] = { t: "n", v: 1 }; });
-  const [s] = readSheets(data, false, 3);
+  const [s] = readSheets(data, 3);
   assert.equal(Object.keys(s.cells).length, 3);
   assert.equal(s.truncated, true);
   assert.equal(readSheets(data)[0].truncated, false);
@@ -44,7 +44,7 @@ test("truncates past maxCells and sets truncated", () => {
 test("drops error and empty cells, reads csv", () => {
   const [s] = readSheets(book((ws) => { ws.A1 = { t: "e", v: 7 }; ws.A2 = { t: "s", v: "  " }; ws.A3 = { t: "s", v: "ok" }; }));
   assert.deepEqual(Object.keys(s.cells), ["A3"]);
-  const [c] = readSheets(new TextEncoder().encode("月,额\n9月,1234.5\n"), true);
+  const [c] = readSheets("月,额\n9月,1234.5\n");
   assert.equal(c.cells.B2.v, 1234.5);
 });
 

@@ -2,55 +2,125 @@
 import type { FileKind, PageText } from "@/lib/db/schema";
 import type JSZip from "jszip";
 import type { SheetCells } from "./sheets";
+import { extOf } from "./formats";
+import { exportFromIwork, imageMime, passwordProtected, sniff, UnreadableFile, type ImageMime, type Sniffed } from "./sniff";
 
-export function kindFromName(name: string, mime?: string | null): FileKind {
-  const ext = (name.split(".").pop() ?? "").toLowerCase();
-  if (ext === "pdf" || mime === "application/pdf") return "pdf";
-  if (["xlsx", "xls", "xlsm"].includes(ext)) return "xlsx";
-  if (ext === "csv") return "csv";
-  if (ext === "pptx") return "pptx";
-  if (ext === "docx") return "docx";
-  if (["png", "jpg", "jpeg", "webp", "gif"].includes(ext) || mime?.startsWith("image/")) return "image";
-  return "text";
-}
+export type { ImageMime };
+
+export { kindFromName } from "./formats";
+export { UnreadableFile } from "./sniff";
 
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 
-export type ImageMime = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
-/** A picture found in an uploaded file. Its id is the one its marker in the page text carries. */
-export type DocImage = { id: number; mime: ImageMime; data: Uint8Array };
+/**
+ * A picture found in an uploaded file. Its id is the one its marker in the page text carries. pdfPage is set when the
+ * picture is a whole PDF page rendered: a scanned page is to be transcribed, any other is looked at for its figures.
+ */
+export type DocImage = { id: number; mime: ImageMime; data: Uint8Array; pdfPage?: { number: number; scanned: boolean } };
 /** Smaller pictures are icons and bullets. */
 export const MIN_IMAGE_BYTES = 3 * 1024;
 export const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 export const MAX_IMAGES_PER_FILE = 20;
 
 // Private-use characters, which document text does not carry; fillImages strips any that do turn up.
-const MARK_OPEN = "\uE000", MARK_CLOSE = "\uE001";
-const MARK_CHAR = /[\uE000\uE001]/;
-const MARK_CHARS = /[\uE000\uE001]/g;
+const MARK_OPEN = "\uE000", MARK_CLOSE = "\uE001", MARK_SCAN = "\uE002";
+const MARK_CHAR = /[\uE000-\uE002]/;
+const MARK_CHARS = /[\uE000-\uE002]/g;
 const MARKER = /\uE000(\d+)\uE001/g;
-const imageMarker = (id: number) => `${MARK_OPEN}${id}${MARK_CLOSE}`;
+const SCAN_PAGE = /^\uE002(\d+)\uE001$/;
+export const imageMarker = (id: number) => `${MARK_OPEN}${id}${MARK_CLOSE}`;
+/** The whole text of a scanned page until fillImages puts the page's transcription in its place. */
+export const scanMarker = (id: number) => `${MARK_SCAN}${id}${MARK_CLOSE}`;
 
 /** Text only: pictures are dropped. */
-export async function extractPages(kind: FileKind, data: Uint8Array, name: string): Promise<PageText[]> {
-  return fillImages((await extractContent(kind, data, name)).pages, new Map());
+export async function extractPages(data: Uint8Array, name: string): Promise<PageText[]> {
+  return fillImages((await extractContent(data, name)).pages, new Map());
 }
 
 type Extracted = { pages: PageText[]; images: DocImage[] };
+export type Content = Extracted & {
+  /** What the bytes are, whatever the file is called. */
+  kind: FileKind;
+  /** Spreadsheet cells, null for every other kind. */
+  sheets: SheetCells[] | null;
+  /** PDF pages that gave no text and were not rendered either. */
+  unreadPages: number[];
+};
 
 /**
- * Pages, spreadsheet cells (null for every other kind) and pictures. A page's text holds a marker where each picture
- * sits, so the pages must go through fillImages before they are stored or shown.
+ * Reads a file by what its bytes are. A page's text holds a marker where each picture sits, so the pages must go
+ * through readablePages or fillImages before they are stored or shown. Throws UnreadableFile, whose message is for
+ * the person who uploaded the file, when the file cannot be turned into text.
  */
-export async function extractContent(kind: FileKind, data: Uint8Array, name: string): Promise<Extracted & { sheets: SheetCells[] | null }> {
-  if (kind === "xlsx" || kind === "csv") return { ...(await sheetContent(data, kind === "csv")), images: [] };
-  return { ...(await extractTextPages(kind, data, name)), sheets: null };
+export async function extractContent(data: Uint8Array, name: string): Promise<Content> {
+  try {
+    return await read(await sniff(data, name), data, name);
+  } catch (e) {
+    if (e instanceof UnreadableFile) throw e;
+    if (/password|encrypt/i.test((e as Error)?.message ?? "")) throw passwordProtected();
+    throw new UnreadableFile("文件打不开，可能已损坏，或者内容和扩展名不符", { cause: e });
+  }
+}
+
+async function read(file: Sniffed, data: Uint8Array, name: string): Promise<Content> {
+  const text = (kind: FileKind, got: Extracted): Content => ({ kind, sheets: null, unreadPages: [], ...got });
+  const words = (kind: FileKind, pages: PageText[]) => text(kind, { pages, images: [] });
+  switch (file.format) {
+    case "pdf": return { kind: "pdf", sheets: null, ...(await (await import("./pdf")).pdfContent(data)) };
+    case "sheet": return { kind: "xlsx", images: [], unreadPages: [], ...(await sheetContent(data).catch((e) => { throw extOf(name) === "numbers" ? exportFromIwork("numbers") : e; })) };
+    case "csv": return { kind: ["csv", "tsv"].includes(extOf(name)) ? "csv" : "xlsx", images: [], unreadPages: [], ...(await sheetContent(file.text)) };
+    case "image": {
+      if (data.length > MAX_IMAGE_BYTES) throw new UnreadableFile("图片超过 4MB，请压缩后再上传");
+      return text("image", { pages: [{ page: 1, text: imageMarker(1) }], images: [{ id: 1, mime: file.mime, data }] });
+    }
+    case "docx": return text("docx", await docxPages(file.zip));
+    case "pptx": return text("pptx", await pptxPages(file.zip));
+    case "odt": case "odp": {
+      const collector = imageCollector();
+      const pages = await (await import("./opendoc")).odfPages(file.zip, file.format === "odp", collector);
+      return text(file.format === "odp" ? "pptx" : "docx", { pages, images: collector.images });
+    }
+    case "epub": return words("text", await (await import("./opendoc")).epubPages(file.zip));
+    case "doc": return words("docx", textPages((await import("./legacy")).docText(file.cfb), name));
+    case "ppt": return words("pptx", (await import("./legacy")).pptSlides(file.cfb).map((s, i) => ({ page: i + 1, text: normalize(s) })).filter((p) => p.text));
+    case "rtf": return words("docx", textPages((await import("./legacy")).rtfText(data), name));
+    case "html": return words("text", textPages(htmlText(file.text), name));
+    case "text": return words("text", textPages(file.text, name));
+  }
+}
+
+/**
+ * The pages to store: each description where its picture sits, each scanned page as its transcription. A file that
+ * gives nothing throws, so it is stored as failed and not as an empty success. Scanned pages that were not read are
+ * named in a last entry, so whoever writes from these pages knows the text is incomplete.
+ */
+export function readablePages({ pages, images, unreadPages }: Pick<Content, "pages" | "images" | "unreadPages">, descriptions: Map<number, string>): PageText[] {
+  const filled = fillImages(pages, descriptions);
+  const missed = [...unreadPages, ...images.flatMap((i) => (i.pdfPage?.scanned && !descriptions.has(i.id) ? [i.pdfPage.number] : []))].sort((a, b) => a - b);
+  if (!filled.length) throw new UnreadableFile(images.length || missed.length ? "文件里只有图片或扫描页，没有读出文字" : "文件里没有读到文字");
+  if (missed.length) filled.push({ page: missed[0], text: `（第 ${pageRanges(missed)} 页是扫描页或空白页，没有读出来）` });
+  return filled;
+}
+
+/** [3, 4, 5, 9] → "3–5、9" */
+function pageRanges(sorted: number[]): string {
+  const runs: [number, number][] = [];
+  for (const n of sorted) {
+    const last = runs.at(-1);
+    if (last && n <= last[1] + 1) last[1] = n; else runs.push([n, n]);
+  }
+  return runs.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`)).join("、");
 }
 
 /** Puts each description where its picture sits, as a line "[图片：…]", and removes the markers that have none. */
 export function fillImages(pages: PageText[], descriptions: Map<number, string>): PageText[] {
   return pages.flatMap((page) => {
     if (!MARK_CHAR.test(page.text)) return [page];
+    const scan = page.text.match(SCAN_PAGE);
+    if (scan) {
+      const transcript = normalize((descriptions.get(Number(scan[1])) ?? "").replace(MARK_CHARS, ""));
+      return transcript ? [{ ...page, text: transcript }] : [];
+    }
     const text = page.text.split("\n").flatMap((line) => {
       if (!MARK_CHAR.test(line)) return [line];
       const filled = line
@@ -73,17 +143,8 @@ export function imageDescription(reply: string): string | null {
   return t;
 }
 
-function imageMime(d: Uint8Array): ImageMime | null {
-  const starts = (bytes: number[], at = 0) => bytes.every((b, i) => d[at + i] === b);
-  if (starts([0x89, 0x50, 0x4e, 0x47])) return "image/png";
-  if (starts([0xff, 0xd8, 0xff])) return "image/jpeg";
-  if (starts([0x47, 0x49, 0x46, 0x38])) return "image/gif";
-  if (starts([0x52, 0x49, 0x46, 0x46]) && starts([0x57, 0x45, 0x42, 0x50], 8)) return "image/webp";
-  return null;
-}
-
 /** Hands out image ids for one file: the same part gets the same id, a part that is not a usable picture gets null. */
-function imageCollector() {
+export function imageCollector() {
   const images: DocImage[] = [];
   const ids = new Map<string, number | null>();
   async function collect(key: string, load: () => Promise<Uint8Array | undefined>): Promise<number | null> {
@@ -99,41 +160,18 @@ function imageCollector() {
   }
   return { images, collect };
 }
-type Collector = ReturnType<typeof imageCollector>;
+export type Collector = ReturnType<typeof imageCollector>;
 
-async function extractTextPages(kind: FileKind, data: Uint8Array, name: string): Promise<Extracted> {
-  switch (kind) {
-    case "pdf": return { pages: await pdfPages(data), images: [] };
-    case "pptx": return pptxPages(data);
-    case "docx": return docxPages(data);
-    case "image": {
-      const { images, collect } = imageCollector();
-      const id = await collect(name, async () => data);
-      return { pages: id === null ? [] : [{ page: 1, text: imageMarker(id) }], images };
-    }
-    default: return { pages: textPages(new TextDecoder().decode(data), name), images: [] };
-  }
-}
-
-async function pdfPages(data: Uint8Array): Promise<PageText[]> {
-  const { extractText, getDocumentProxy } = await import("unpdf");
-  const pdf = await getDocumentProxy(new Uint8Array(data));
-  const { text } = await extractText(pdf, { mergePages: false });
-  return (text as string[]).map((t, i) => ({ page: i + 1, text: normalize(t) })).filter((p) => p.text.length > 0);
-}
-
-async function sheetContent(data: Uint8Array, csv: boolean): Promise<{ pages: PageText[]; sheets: SheetCells[] }> {
+async function sheetContent(data: Uint8Array | string): Promise<{ pages: PageText[]; sheets: SheetCells[] }> {
   const { readSheets, sheetsToPrompt } = await import("./sheets");
-  const sheets = readSheets(data, csv);
+  const sheets = readSheets(data);
   const pages = sheets
     .map((sheet, i) => ({ page: i + 1, label: sheet.name, text: Object.keys(sheet.cells).length ? normalize(sheetsToPrompt([sheet])) : "" }))
     .filter((p) => p.text.length > 0);
   return { pages, sheets };
 }
 
-async function pptxPages(data: Uint8Array): Promise<Extracted> {
-  const JSZip = (await import("jszip")).default;
-  const zip = await JSZip.loadAsync(data);
+async function pptxPages(zip: JSZip): Promise<Extracted> {
   const names = Object.keys(zip.files).filter((n) => /^ppt\/slides\/slide\d+\.xml$/.test(n)).sort((a, b) => num(a) - num(b));
   const collector = imageCollector();
   const pages: PageText[] = [];
@@ -146,9 +184,7 @@ async function pptxPages(data: Uint8Array): Promise<Extracted> {
   function num(s: string) { return parseInt(s.match(/slide(\d+)/)?.[1] ?? "0", 10); }
 }
 
-async function docxPages(data: Uint8Array): Promise<Extracted> {
-  const JSZip = (await import("jszip")).default;
-  const zip = await JSZip.loadAsync(data);
+async function docxPages(zip: JSZip): Promise<Extracted> {
   const part = "word/document.xml";
   const raw = await zip.file(part)?.async("string");
   if (!raw) return { pages: [], images: [] };
@@ -223,9 +259,13 @@ export async function fetchUrlPages(url: string): Promise<{ title: string; pages
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   const html = await r.text();
   const title = decode(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? url).trim();
-  const body = html.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<nav[\s\S]*?<\/nav>/gi, "").replace(/<footer[\s\S]*?<\/footer>/gi, "");
-  const text = decode(body.replace(/<(br|\/p|\/div|\/li|\/tr|\/h[1-6])[^>]*>/gi, "\n").replace(/<\/t[dh]>/gi, " | ").replace(/<[^>]+>/g, " "));
-  return { title, pages: textPages(text, url) };
+  return { title, pages: textPages(htmlText(html), url) };
+}
+
+/** What a reader sees of an HTML page, without its scripts, styles and navigation. */
+export function htmlText(html: string): string {
+  const body = html.replace(/<(script|style|nav|footer|head)\b[\s\S]*?<\/\1>/gi, "").replace(/<!--[\s\S]*?-->/g, "");
+  return decode(body.replace(/<(br|\/p|\/div|\/li|\/tr|\/h[1-6])[^>]*>/gi, "\n").replace(/<\/t[dh]>/gi, " | ").replace(/<[^>]+>/g, " "));
 }
 
 function xmlText(xml: string, runRe: RegExp, paraRe: RegExp) {
@@ -243,10 +283,11 @@ function xmlText(xml: string, runRe: RegExp, paraRe: RegExp) {
   return normalize(parts.join(" "));
 }
 
+export { decode as decodeEntities };
 function decode(s: string) {
   return s.replace(/&(#\d+|#x[0-9a-f]+|amp|lt|gt|quot|apos|nbsp);/gi, (m, e: string) => {
     if (e[0] === "#") return String.fromCodePoint(e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10));
     return ({ amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " } as Record<string, string>)[e.toLowerCase()] ?? m;
   });
 }
-function normalize(s: string) { return s.replace(/\r/g, "").replace(/[ \t ]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim(); }
+export function normalize(s: string) { return s.replace(/\r/g, "").replace(/[ \t ]+/g, " ").replace(/ *\n */g, "\n").replace(/\n{3,}/g, "\n\n").trim(); }

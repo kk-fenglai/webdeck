@@ -33,14 +33,18 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!(f instanceof File) || f.size === 0) return NextResponse.json({ error: "bad request" }, { status: 400 });
   if (f.size > MAX_FILE_BYTES) return NextResponse.json({ error: "文件超过 50MB" }, { status: 413 });
 
-  const kind = kindFromName(f.name, f.type);
+  let kind = kindFromName(f.name, f.type);
   const data = new Uint8Array(await f.arrayBuffer());
   const key = `${m.org.id}/${crypto.randomUUID()}/${encodeURIComponent(f.name)}`;
   await putObject(key, data, f.type || undefined);
-  let content: Awaited<ReturnType<typeof readUpload>> = { pages: [], sheets: null };
+  let content: Pick<Awaited<ReturnType<typeof readUpload>>, "pages" | "sheets"> = { pages: [], sheets: null };
   let status: "uploaded" | "failed" = "uploaded";
   let error: string | null = null;
-  try { content = await readUpload(kind, data, f.name, { orgId: m.org.id, userId: m.user.id }); } catch (e) { status = "failed"; error = `读取失败：${(e as Error).message}`; }
+  try {
+    const read = await readUpload(data, f.name, { orgId: m.org.id, userId: m.user.id });
+    content = read;
+    kind = read.kind;
+  } catch (e) { status = "failed"; error = `读取失败：${(e as Error).message}`; }
 
   const [row] = await db.insert(knowledgeFiles).values({
     orgId: m.org.id, name: f.name, kind, mime: f.type || null, size: f.size, storageKey: key,
@@ -48,5 +52,5 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     purpose: "report", status, error, uploadedBy: m.user.id,
   }).returning();
   await db.insert(deckSources).values({ deckId: deck.id, fileId: row.id }).onConflictDoNothing();
-  return NextResponse.json({ fileId: row.id, name: row.name, status: row.status });
+  return NextResponse.json({ fileId: row.id, name: row.name, status: row.status, error: row.error });
 }

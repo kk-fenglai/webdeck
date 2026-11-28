@@ -10,7 +10,7 @@ async function zipOf(path: string, xml: string): Promise<Uint8Array> {
 }
 
 const text = async (kind: "docx" | "pptx", path: string, xml: string) =>
-  (await extractPages(kind, await zipOf(path, xml), `file.${kind}`)).map((p) => p.text).join("\n");
+  (await extractPages(await zipOf(path, xml), `file.${kind}`)).map((p) => p.text).join("\n");
 
 test("docx: a table gives its cell text, not its markup", async () => {
   const got = await text("docx", "word/document.xml", `<w:document><w:body>
@@ -59,7 +59,7 @@ const joined = (pages: { text: string }[]) => pages.map((p) => p.text).join("\n"
 test("docx: a picture's description lands between the paragraphs around it", async () => {
   const shot = png();
   const data = await docx(para("第一步") + drawing("rId4") + para("第三步"), { rId4: "media/image1.png" }, { "word/media/image1.png": shot });
-  const { pages, images } = await extractContent("docx", data, "a.docx");
+  const { pages, images } = await extractContent(data, "a.docx");
   assert.equal(images.length, 1);
   assert.equal(images[0].mime, "image/png");
   assert.deepEqual(images[0].data, shot);
@@ -72,7 +72,7 @@ test("docx: an icon-sized picture or an unsupported format is left out", async (
     { rId1: "media/bullet.png", rId2: "media/chart.emf" },
     { "word/media/bullet.png": png(500), "word/media/chart.emf": bytes([1, 0, 0, 0], 5000) },
   );
-  const { pages, images } = await extractContent("docx", data, "a.docx");
+  const { pages, images } = await extractContent(data, "a.docx");
   assert.deepEqual(images, []);
   assert.equal(joined(pages), "第一步\n第三步");
 });
@@ -83,17 +83,17 @@ test("docx: a picture with no description leaves no trace in the text", async ()
     { rId1: "media/a.png", rId2: "media/b.png" },
     { "word/media/a.png": png(5000, 1), "word/media/b.png": png(5000, 2) },
   );
-  const { pages, images } = await extractContent("docx", data, "a.docx");
+  const { pages, images } = await extractContent(data, "a.docx");
   assert.deepEqual(images.map((i) => i.id), [1, 2]);
   assert.match(joined(pages), PRIVATE_USE);
   assert.equal(joined(fillImages(pages, new Map([[2, "确认对话框"]]))), "第一步\n第二步\n[图片：确认对话框]\n第三步");
   assert.equal(joined(fillImages(pages, new Map())), "第一步\n第二步\n第三步");
-  assert.equal(joined(await extractPages("docx", data, "a.docx")), "第一步\n第二步\n第三步");
+  assert.equal(joined(await extractPages(data, "a.docx")), "第一步\n第二步\n第三步");
 });
 
 test("docx: a picture used twice is one image, and only the first 20 pictures are kept", async () => {
   const twice = await docx(para("甲") + drawing("rId1") + para("乙") + drawing("rId1"), { rId1: "media/a.png" }, { "word/media/a.png": png() });
-  const got = await extractContent("docx", twice, "a.docx");
+  const got = await extractContent(twice, "a.docx");
   assert.equal(got.images.length, 1);
   assert.equal(joined(fillImages(got.pages, new Map([[1, "图"]]))), "甲\n[图片：图]\n乙");
 
@@ -104,7 +104,7 @@ test("docx: a picture used twice is one image, and only the first 20 pictures ar
     Object.fromEntries(ids.map((i) => [`rId${i}`, `media/i${i}.png`])),
     Object.fromEntries(ids.map((i) => [`word/media/i${i}.png`, png(5000, i)])),
   );
-  const kept = await extractContent("docx", many, "a.docx");
+  const kept = await extractContent(many, "a.docx");
   assert.equal(kept.images.length, MAX_IMAGES_PER_FILE);
   assert.deepEqual(kept.images[MAX_IMAGES_PER_FILE - 1].data, png(5000, MAX_IMAGES_PER_FILE));
   const filled = fillImages(kept.pages, new Map(kept.images.map((i) => [i.id, `图${i.id}`])));
@@ -121,18 +121,17 @@ test("pptx: a slide's picture lands on that slide", async () => {
     "ppt/slides/_rels/slide2.xml.rels": rels({ rId1: "../slideLayouts/slideLayout1.xml", rId2: "../media/image1.jpeg" }),
     "ppt/media/image1.jpeg": shot,
   });
-  const { pages, images } = await extractContent("pptx", data, "a.pptx");
+  const { pages, images } = await extractContent(data, "a.pptx");
   assert.deepEqual(images, [{ id: 1, mime: "image/jpeg", data: shot }]);
   assert.deepEqual(fillImages(pages, new Map([[1, "设置窗口"]])), [{ page: 1, text: "封面" }, { page: 2, text: "操作步骤\n[图片：设置窗口]" }]);
 });
 
 test("image file: one page that is its description, and no page without one", async () => {
   const shot = png();
-  const { pages, images } = await extractContent("image", shot, "shot.png");
+  const { pages, images } = await extractContent(shot, "shot.png");
   assert.deepEqual(images, [{ id: 1, mime: "image/png", data: shot }]);
   assert.deepEqual(fillImages(pages, new Map([[1, "登录页"]])), [{ page: 1, text: "[图片：登录页]" }]);
   assert.deepEqual(fillImages(pages, new Map()), []);
-  assert.deepEqual(await extractContent("image", bytes([0x42, 0x4d], 5000), "old.bmp"), { pages: [], sheets: null, images: [] });
 });
 
 test("a vision reply that describes nothing gives no description", () => {
