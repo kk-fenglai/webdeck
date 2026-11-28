@@ -6,7 +6,7 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: ["100.79.95.29"],
   transpilePackages: ["@webdeck/deck"],
   experimental: { serverActions: { bodySizeLimit: "60mb" } },
-  serverExternalPackages: ["@sparticuz/chromium", "playwright-core", "pg"],
+  serverExternalPackages: ["@sparticuz/chromium", "playwright-core", "pg", "@napi-rs/canvas"],
   turbopack: {
     rules: {
       "*.css": {

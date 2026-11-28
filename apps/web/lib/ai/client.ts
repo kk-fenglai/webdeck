@@ -11,6 +11,8 @@ const DEEPSEEK = process.env.DEEPSEEK_API_KEY
   : null;
 const PROVIDER = DEEPSEEK ? { name: "DeepSeek", key: "DEEPSEEK_API_KEY" } : { name: "Claude", key: "ANTHROPIC_API_KEY" };
 export const MODEL = DEEPSEEK ? process.env.DEEPSEEK_MODEL ?? "deepseek-chat" : process.env.CLAUDE_MODEL ?? "claude-opus-5-5";
+/** The model that is sent pictures. On DeepSeek's Anthropic endpoint only deepseek-flash reads them; the others answer about the text "[Unsupported Image]". */
+export const VISION_MODEL = DEEPSEEK ? process.env.DEEPSEEK_VISION_MODEL ?? "deepseek-flash" : MODEL;
 export const MOCK = process.env.WEBDECK_AI_MOCK === "1";
 
 /** The output tokens to ask for: what the call wants, within what the provider's model allows in one reply. */

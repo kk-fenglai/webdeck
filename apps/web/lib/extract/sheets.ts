@@ -24,10 +24,9 @@ function toCell(c: XLSX.CellObject): SheetCell | null {
   }
 }
 
-export function readSheets(data: Uint8Array, csv = false, maxCells = 50_000): SheetCells[] {
-  const wb = csv
-    ? XLSX.read(new TextDecoder().decode(data), { type: "string", cellDates: true })
-    : XLSX.read(data, { type: "array", cellDates: true });
+/** A string is the decoded text of a CSV, a tab-separated file or an HTML table; bytes are a workbook. */
+export function readSheets(data: Uint8Array | string, maxCells = 50_000): SheetCells[] {
+  const wb = XLSX.read(data, { type: typeof data === "string" ? "string" : "array", cellDates: true });
   let budget = maxCells;
   return wb.SheetNames.map((name) => {
     const ws = wb.Sheets[name];

@@ -1,25 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { revalidatePath } from "next/cache";
 import { and, asc, eq } from "drizzle-orm";
-import type { DeckChart, DeckValue } from "@webdeck/deck";
 import { db } from "@/lib/db";
 import { deckMessages, decks } from "@/lib/db/schema";
 import { currentMembership } from "@/lib/tenant";
 import { unlinkedAttachments } from "@/lib/reports/content";
 import { requireLevel } from "@/lib/reports/permissions";
-import { loadDeckData, loadSources, saveTurn } from "@/lib/reports/store";
-import { ReportStreamParser, type ReportEvent } from "@/lib/reports/stream";
-import { completedTurns, reportSlides } from "@/lib/reports/turn";
+import { MAX_MESSAGE, runTurn } from "@/lib/reports/run-turn";
+import { loadDeckData, loadSources } from "@/lib/reports/store";
+import { reportSlides } from "@/lib/reports/turn";
 import { markFailedTurns } from "@/lib/reports/studio";
-import { titleFromFirstDraft } from "@/lib/first-turn";
-import { streamReport } from "@/lib/ai/report";
-import { describeAiError, logRun } from "@/lib/ai/client";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 600;
-
-const MAX_MESSAGE = 4000;
-const HISTORY_TURNS = 10;
 
 /** retryOf: id of an earlier failed user message this turn replaces; it is deleted so it does not come back. */
 type Body = { message: string; slideIndex: number | null; attachments: string[]; retryOf: string | null };
@@ -72,8 +64,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (req.signal.aborted) abort.abort();
   else req.signal.addEventListener("abort", () => abort.abort(), { once: true });
   const encoder = new TextEncoder();
-  const logFailure = (error: string, stage: string) =>
-    logRun({ orgId: m.org.id, deckId: deck.id, userId: m.user.id, kind: "report", input: { slide: slideIndex, instruction: message, stage }, durationMs: 0, status: "failed", error });
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -82,65 +72,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         try { controller.enqueue(encoder.encode(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`)); } catch { abort.abort(); }
       };
       send({ type: "turn", messageId: userMessage.id });
-      const parser = new ReportStreamParser();
-      const newSlides: string[] = [];
-      const values: DeckValue[] = [];
-      const charts: DeckChart[] = [];
-      const rejected: { key: string; reason: string }[] = [];
-      let reply = "";
-      let failed: string | null = null;
-
-      // Forwards parsed events; returns false when the parser reported an error.
-      const forward = (events: ReportEvent[]) => {
-        for (const ev of events) {
-          if (ev.type === "error") { failed = ev.message; return false; }
-          if (ev.type === "data") { values.push(...ev.values); charts.push(...ev.charts); rejected.push(...ev.rejected); send(ev); }
-          else if (ev.type === "slide") { newSlides.push(ev.markdown); send({ ...ev, index: slideIndex === null ? ev.index : slideIndex + ev.index }); }
-          else { reply = ev.text; send(ev); }
-        }
-        return true;
-      };
-
       try {
-        const chunks = streamReport({
-          orgId: m.org.id, deckId: deck.id, userId: m.user.id, theme: deck.theme, lang: deck.lang, page: !deck.departmentId,
-          history: completedTurns(stored, HISTORY_TURNS),
-          instruction: message, markdown: slideIndex === null ? deck.markdown : slides[slideIndex], data,
-          slideIndex, sources, signal: abort.signal,
+        const turn = await runTurn({
+          deck, org: m.org, userId: m.user.id, message, slideIndex, slides, page: !deck.departmentId,
+          stored, data, sources, signal: abort.signal, onEvent: send,
         });
-        // When the loop stops early or the model throws, streamReport logs the run as failed itself.
-        let runLogged = false;
-        try {
-          for await (const chunk of chunks) {
-            if (abort.signal.aborted || !forward(parser.push(chunk))) { runLogged = true; break; }
-          }
-        } catch (e) {
-          runLogged = true;
-          failed = describeAiError(e);
-        }
-        if (abort.signal.aborted) return;
-        if (!failed) forward(parser.end());
-        if (failed) {
-          if (!runLogged) await logFailure(failed, "parse");
-          send({ type: "error", message: failed });
-          return;
-        }
-        if (abort.signal.aborted) return;
-        try {
-          const saved = await saveTurn({ deck, org: m.org, userId: m.user.id, instruction: message, slideIndex, slides: newSlides, values, charts, reply, rejected,
-            userText: [...stored.filter((s) => s.role === "user").map((s) => s.content), message].join("\n"),
-          });
-          const title = deck.markdown.trim() ? null : titleFromFirstDraft(deck.title, message, saved.markdown);
-          if (title) {
-            await db.update(decks).set({ title }).where(eq(decks.id, deck.id));
-            revalidatePath("/home");
-          }
-          send({ type: "done", markdown: saved.markdown, data: saved.data, notices: saved.notices, versionId: saved.versionId });
-        } catch (e) {
-          const msg = (e as Error).message || "保存失败";
-          await logFailure(msg, "save");
-          send({ type: "error", message: `没有保存：${msg}` });
-        }
+        if (turn.status === "saved") send({ type: "done", markdown: turn.markdown, data: turn.data, notices: turn.notices, versionId: turn.versionId });
+        else if (turn.status === "failed") send({ type: "error", message: turn.message });
       } finally {
         try { controller.close(); } catch { /* already closed by a disconnect */ }
       }

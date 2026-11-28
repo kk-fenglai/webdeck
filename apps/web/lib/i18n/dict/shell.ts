@@ -65,7 +65,7 @@ export const SHELL: Record<string, string> = {
   "先在 设置 → 部门 里建部门": "Create a department first in Settings → Departments",
   "正在创建…": "Creating…",
   "正在生成…": "Generating…",
-  "这些文件没有读出来，没有带上：{names}": "These files couldn't be read and were left out: {names}",
+  "这些文件没有读出来，没有带上：": "These files couldn't be read and were left out:",
   "创建失败，请重试": "Couldn't create it. Please try again.",
   填写表单新建: "Use the full form",
   要做什么: "What to make",
