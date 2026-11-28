@@ -254,14 +254,6 @@ export function textPages(text: string, _name: string): PageText[] {
   return pages;
 }
 
-export async function fetchUrlPages(url: string): Promise<{ title: string; pages: PageText[] }> {
-  const r = await fetch(url, { headers: { "user-agent": "WebDeckBot/1.0 (+https://webdeck.dev)" }, redirect: "follow", signal: AbortSignal.timeout(20_000) });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  const html = await r.text();
-  const title = decode(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1] ?? url).trim();
-  return { title, pages: textPages(htmlText(html), url) };
-}
-
 /** What a reader sees of an HTML page, without its scripts, styles and navigation. */
 export function htmlText(html: string): string {
   const body = html.replace(/<(script|style|nav|footer|head)\b[\s\S]*?<\/\1>/gi, "").replace(/<!--[\s\S]*?-->/g, "");

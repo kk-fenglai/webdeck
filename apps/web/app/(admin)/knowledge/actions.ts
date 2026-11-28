@@ -7,7 +7,8 @@ import { db } from "@/lib/db";
 import { glossary, knowledgeFiles, productCards, type CardField, type CardSource, type PageText } from "@/lib/db/schema";
 import { requireAdmin, requireMembership } from "@/lib/tenant";
 import { putObject, deleteObject } from "@/lib/storage";
-import { fetchUrlPages, kindFromName, MAX_FILE_BYTES } from "@/lib/extract/text";
+import { kindFromName, MAX_FILE_BYTES } from "@/lib/extract/text";
+import { fetchUrlPages } from "@/lib/extract/url";
 import { readUpload } from "@/lib/ai/vision";
 import { extractCardsForFile } from "@/lib/ai/extract";
 
