@@ -2,7 +2,7 @@
 // streams its events to the browser; the connector runs it with nobody listening.
 import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
-import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
+import type { DeckData } from "@webdeck/deck";
 import { db } from "@/lib/db";
 import { decks, type orgs } from "@/lib/db/schema";
 import { streamReport } from "@/lib/ai/report";
@@ -11,6 +11,7 @@ import { titleFromFirstDraft } from "@/lib/first-turn";
 import { markRunning } from "./running";
 import type { SourceFile } from "./sources";
 import { saveTurn } from "./store";
+import { endReason, newDraft, nextRepair, type AttemptEnd, type Repair } from "./attempts";
 import { ReportStreamParser, type ReportEvent } from "./stream";
 import { completedTurns } from "./turn";
 
@@ -25,10 +26,15 @@ export type TurnOutcome =
   /** The signal fired: nothing was saved and nobody is waiting for an answer. */
   | { status: "aborted" };
 
+/** What a turn reaches outside itself through. Tests replace it; everything else takes the default. */
+export type TurnIo = { stream: typeof streamReport; save: typeof saveTurn; log: typeof logRun };
+
 /**
  * Writes one turn: streams the model, checks and saves what it wrote as a new version with the assistant's reply,
- * and names a page after its first draft. Nothing is saved when the model fails or the signal fires; the user
- * message then stays without a reply, which is how a failed turn is recognised, and the reason is in the run log.
+ * and names a page after its first draft. A call that is cut off or that the parser rejects is repaired by up to
+ * MAX_REPAIRS further calls, which keep what was already accepted. Nothing is saved when the turn still fails or
+ * the signal fires; the user message then stays without a reply, which is how a failed turn is recognised, and the
+ * reason is the error of the turn's last row in the run log.
  */
 export async function runTurn(o: {
   deck: typeof decks.$inferSelect; org: typeof orgs.$inferSelect; userId: string;
@@ -41,56 +47,77 @@ export async function runTurn(o: {
   stored: { role: "user" | "assistant"; content: string }[];
   data: DeckData; sources: SourceFile[];
   signal?: AbortSignal; onEvent?: (ev: TurnEvent) => void;
-}): Promise<TurnOutcome> {
+}, io: TurnIo = { stream: streamReport, save: saveTurn, log: logRun }): Promise<TurnOutcome> {
   const { deck, org, userId, message, slideIndex, signal } = o;
   const release = markRunning(deck.id);
-  const logFailure = (error: string, stage: string) =>
-    logRun({ orgId: org.id, deckId: deck.id, userId, kind: "report", input: { slide: slideIndex, instruction: message, stage }, durationMs: 0, status: "failed", error });
-  const parser = new ReportStreamParser();
-  const newSlides: string[] = [];
-  const values: DeckValue[] = [];
-  const charts: DeckChart[] = [];
-  const rejected: { key: string; reason: string }[] = [];
-  let reply = "";
-  let failed: string | null = null;
+  const log = (extra: Record<string, unknown>, run: Pick<Parameters<typeof logRun>[0], "usage" | "durationMs" | "status" | "error">) =>
+    io.log({ orgId: org.id, deckId: deck.id, userId, kind: "report", input: { slide: slideIndex, instruction: message, ...extra }, ...run });
+  const draft = newDraft();
 
-  // Takes in parsed events; returns false when the parser reported an error.
-  const forward = (events: ReportEvent[]) => {
-    for (const ev of events) {
-      if (ev.type === "error") { failed = ev.message; return false; }
-      if (ev.type === "data") { values.push(...ev.values); charts.push(...ev.charts); rejected.push(...ev.rejected); o.onEvent?.(ev); }
-      else if (ev.type === "slide") { newSlides.push(ev.markdown); o.onEvent?.({ ...ev, index: slideIndex === null ? ev.index : slideIndex + ev.index }); }
-      else { reply = ev.text; o.onEvent?.(ev); }
+  /** One model call. Adds what it wrote to the draft, logs the call as its own run, and says how it ended. */
+  const attempt = async (repair: Repair | null): Promise<AttemptEnd> => {
+    const started = Date.now();
+    const parser = new ReportStreamParser();
+    let usage: Parameters<typeof logRun>[0]["usage"] = null;
+    let replied = false;
+    // Takes in parsed events; returns the parser's reason when it rejected the output.
+    const take = (events: ReportEvent[]) => {
+      for (const ev of events) {
+        if (ev.type === "error") return ev.message;
+        if (ev.type === "data") { draft.values.push(...ev.values); draft.charts.push(...ev.charts); draft.rejected.push(...ev.rejected); o.onEvent?.(ev); }
+        // the parser counts from 0 in every call; the slide's place is its place in the turn
+        else if (ev.type === "slide") { o.onEvent?.({ ...ev, index: (slideIndex ?? 0) + draft.slides.length }); draft.slides.push(ev.markdown); }
+        else { draft.reply = ev.text; replied = true; o.onEvent?.(ev); }
+      }
+      return null;
+    };
+    let end: AttemptEnd | null = null;
+    try {
+      for await (const part of io.stream({
+        orgId: org.id, deckId: deck.id, userId, theme: deck.theme, lang: deck.lang, page: o.page,
+        history: completedTurns(o.stored, HISTORY_TURNS),
+        instruction: message, markdown: slideIndex === null ? deck.markdown : o.slides[slideIndex], data: o.data,
+        slideIndex, sources: o.sources, repair, signal,
+      })) {
+        if (signal?.aborted) break;
+        if (typeof part === "string") {
+          const reason = take(parser.push(part));
+          if (reason === null) continue;
+          end = { kind: "rejected", reason };
+        } else {
+          usage = part.usage;
+          const reason = take(parser.end());
+          if (part.stop === "refused") end = { kind: "failed", message: "模型拒绝了这次请求" };
+          // a reply that arrived whole is the end of the output, whatever the limit cut after it
+          else if (part.stop === "truncated") end = replied ? { kind: "complete" } : { kind: "truncated" };
+          else end = reason === null ? { kind: "complete" } : { kind: "rejected", reason };
+        }
+        break;
+      }
+    } catch (e) {
+      end = { kind: "failed", message: describeAiError(e) };
     }
-    return true;
+    if (signal?.aborted) end = { kind: "aborted" };
+    end ??= { kind: "failed", message: "模型输出中断" };
+    await log(repair ? { attempt: draft.calls + 1, repair: repair.kind } : {}, {
+      usage, durationMs: Date.now() - started,
+      status: end.kind === "complete" ? "ok" : "failed", error: end.kind === "complete" ? undefined : endReason(end),
+    });
+    return end;
   };
 
   try {
-    const chunks = streamReport({
-      orgId: org.id, deckId: deck.id, userId, theme: deck.theme, lang: deck.lang, page: o.page,
-      history: completedTurns(o.stored, HISTORY_TURNS),
-      instruction: message, markdown: slideIndex === null ? deck.markdown : o.slides[slideIndex], data: o.data,
-      slideIndex, sources: o.sources, signal,
-    });
-    // When the model throws, streamReport logs the run as failed with the reason. When the parser rejects the
-    // output, streamReport only knows its stream was dropped, so the parser's reason is logged below.
-    let runLogged = false;
+    let last: AttemptEnd;
+    let repair: Repair | null = null;
+    do {
+      last = draft.last = await attempt(repair);
+      draft.calls++;
+      repair = signal?.aborted ? null : nextRepair(draft);
+    } while (repair);
+    if (signal?.aborted || last.kind === "aborted") return { status: "aborted" };
+    if (last.kind !== "complete") return { status: "failed", message: endReason(last) };
     try {
-      for await (const chunk of chunks) {
-        if (signal?.aborted || !forward(parser.push(chunk))) break;
-      }
-    } catch (e) {
-      runLogged = true;
-      failed = describeAiError(e);
-    }
-    if (signal?.aborted) return { status: "aborted" };
-    if (!failed) forward(parser.end());
-    if (failed) {
-      if (!runLogged) await logFailure(failed, "parse");
-      return { status: "failed", message: failed };
-    }
-    try {
-      const saved = await saveTurn({ deck, org, userId, instruction: message, slideIndex, slides: newSlides, values, charts, reply, rejected,
+      const saved = await io.save({ deck, org, userId, instruction: message, slideIndex, slides: draft.slides, values: draft.values, charts: draft.charts, reply: draft.reply, rejected: draft.rejected,
         userText: [...o.stored.filter((s) => s.role === "user").map((s) => s.content), message].join("\n"),
       });
       const title = deck.markdown.trim() ? null : titleFromFirstDraft(deck.title, message, saved.markdown);
@@ -101,7 +128,7 @@ export async function runTurn(o: {
       return { status: "saved", ...saved };
     } catch (e) {
       const msg = (e as Error).message || "保存失败";
-      await logFailure(msg, "save");
+      await log({ stage: "save" }, { durationMs: 0, status: "failed", error: msg });
       return { status: "failed", message: `没有保存：${msg}` };
     }
   } finally {
