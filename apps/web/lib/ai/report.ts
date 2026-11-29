@@ -1,9 +1,10 @@
 import { getTheme } from "@webdeck/deck";
 import { themeDesign } from "@webdeck/deck/designs";
-import type { DeckData } from "../../../../packages/deck/src/data";
+import type { DeckChart, DeckData, DeckValue } from "../../../../packages/deck/src/data";
+import type { Repair } from "@/lib/reports/attempts";
 import type { SourceFile } from "@/lib/reports/sources";
 import { SOURCE_TRUNCATED, sourcesText } from "@/lib/reports/source-text";
-import { anthropic, MODEL, MOCK, logRun, maxTokens } from "./client";
+import { anthropic, MODEL, MOCK, maxTokens } from "./client";
 import { COPY_RULES } from "./style-rules";
 
 const REPORT_STYLE = `You help an employee build an internal work report that will be presented aloud, as WebDeck Markdown slides. You write the slides; the employee edits them afterwards.
@@ -75,13 +76,15 @@ export type ReportStreamOpts = {
   history: { role: "user" | "assistant"; content: string }[];
   instruction: string; markdown: string; data: DeckData;
   slideIndex: number | null; sources: SourceFile[];
+  /** Set on a further call of the same turn, after one that was cut off or rejected. */
+  repair?: Repair | null;
   /** Aborting stops the model request (client went away). */
   signal?: AbortSignal;
 };
 
-const valuesText = (data: DeckData) => {
-  const rows = Object.values(data.values).map((v) => ({ key: v.key, label: v.label, value: v.value, unit: v.unit, source: v.source }));
-  return JSON.stringify({ values: rows, charts: Object.values(data.charts) });
+const dataText = (values: DeckValue[], charts: DeckChart[]) => {
+  const rows = values.map((v) => ({ key: v.key, label: v.label, value: v.value, unit: v.unit, source: v.source }));
+  return JSON.stringify({ values: rows, charts });
 };
 
 export function reportUserMessage(o: ReportStreamOpts) {
@@ -91,44 +94,64 @@ export function reportUserMessage(o: ReportStreamOpts) {
   const language = o.page
     ? `Page language: the language the instruction at the end is written in, unless it asks for another one. When the instruction only asks to make or update the page from the files and says nothing more, use the language the files are written in (the page was started in ${o.lang})`
     : `Report language: ${o.lang}`;
-  return `${language}\n\nSource files:\n${sourcesText(o.sources)}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${valuesText(o.data)}\n\n${scope}\n\nInstruction: ${o.instruction}`;
+  return `${language}\n\nSource files:\n${sourcesText(o.sources)}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${dataText(Object.values(o.data.values), Object.values(o.data.charts))}\n\n${scope}\n\nInstruction: ${o.instruction}`;
 }
 
-/** Streams the model's raw tagged output; feed it to ReportStreamParser. Logs usage once, on completion or failure. */
-export async function* streamReport(opts: ReportStreamOpts): AsyncIterable<string> {
-  const started = Date.now();
-  const input = { slide: opts.slideIndex, instruction: opts.instruction };
-  let usage: { input_tokens: number; output_tokens: number } | null = null;
-  let status: "ok" | "failed" = "failed";
-  let error: string | undefined = "stream abandoned";
-  try {
-    if (MOCK) {
-      for await (const c of mockChunks(opts)) {
-        opts.signal?.throwIfAborted();
-        yield c;
-        await new Promise((r) => setTimeout(r, MOCK_DELAY_MS));
-      }
-    } else {
-      const stream = anthropic().messages.stream({
-        model: MODEL, max_tokens: maxTokens(16000),
-        system: reportSystem(opts.theme, opts.page),
-        messages: [...opts.history, { role: "user", content: reportUserMessage(opts) }],
-      }, { signal: opts.signal });
-      for await (const ev of stream) {
-        if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") yield ev.delta.text;
-      }
-      const final = await stream.finalMessage();
-      usage = final.usage;
-      if (final.stop_reason === "refusal") throw new Error("模型拒绝了这次请求");
-      if (final.stop_reason === "max_tokens") throw new Error("输出过长被截断，请缩小范围后重试");
-    }
-    status = "ok"; error = undefined;
-  } catch (e) {
-    error = (e as Error).message;
-    throw e;
-  } finally {
-    await logRun({ orgId: opts.orgId, deckId: opts.deckId, userId: opts.userId, kind: "report", input, usage, durationMs: Date.now() - started, status, error });
+const problem = (r: Repair) => r.cause.kind === "truncated" ? "it reached the output length limit and was cut off" : `it was rejected: ${r.cause.reason}`;
+
+/**
+ * The conversation sent to the model. A retry repeats the request with the reason appended. A continuation shows
+ * the model what was accepted as its own earlier answer and asks, in a further user turn, only for the rest: the
+ * request before it stays byte-identical, so the provider's prompt cache still applies, and the model keeps the
+ * sources it cites and every key it defined. No assistant prefill: the last message is always the user's.
+ */
+export function reportMessages(o: ReportStreamOpts): { role: "user" | "assistant"; content: string }[] {
+  const request = reportUserMessage(o);
+  const r = o.repair;
+  if (!r) return [...o.history, { role: "user", content: request }];
+  if (r.kind === "retry") {
+    const brief = r.cause.kind === "truncated" ? " Write it more briefly so that it fits." : "";
+    return [...o.history, { role: "user", content: `${request}\n\nYour previous answer to this request was not used: ${problem(r)}. Nothing from it was kept. Write the complete output again in the required format.${brief}` }];
   }
+  const data = r.values.length || r.charts.length ? `<data>${dataText(r.values, r.charts)}</data>\n` : "";
+  const last = r.slides.at(-1)?.split("\n") ?? [];
+  const begins = last.find((l) => l.startsWith("#")) ?? last[0];
+  const n = r.slides.length;
+  const saved = [`${n} slide${n === 1 ? "" : "s"}${begins ? `, the last one beginning "${begins}"` : ""}`, ...(data ? ["the values and charts in <data>"] : [])].join(", and ");
+  return [
+    ...o.history,
+    { role: "user", content: request },
+    { role: "assistant", content: data + r.slides.map((s) => `<slide>\n${s}\n</slide>`).join("\n") },
+    { role: "user", content: `Your answer stopped before it was finished: ${problem(r)}.
+What is shown above as your answer is exactly what has been saved, and it must not be written again or changed: ${saved}.
+Write only what is missing, in the same format: the <slide>s not yet written, in order, then <reply> describing the whole result. Start with a <data> block only for values and charts that the slides use and that are not defined above; otherwise leave <data> out. If no slide is missing, write only <reply>.` },
+  ];
+}
+
+/** How the model's reply ended; the last thing streamReport yields. */
+export type StreamEnd = { stop: "complete" | "truncated" | "refused"; usage: { input_tokens: number; output_tokens: number } | null };
+
+/** Streams the model's raw tagged output for ReportStreamParser, then how it ended. Throws on an API error. */
+export async function* streamReport(opts: ReportStreamOpts): AsyncGenerator<string | StreamEnd> {
+  if (MOCK) {
+    for await (const c of mockChunks(opts)) {
+      opts.signal?.throwIfAborted();
+      yield c;
+      await new Promise((r) => setTimeout(r, MOCK_DELAY_MS));
+    }
+    yield { stop: "complete", usage: null };
+    return;
+  }
+  const stream = anthropic().messages.stream({
+    model: MODEL, max_tokens: maxTokens(16000),
+    system: reportSystem(opts.theme, opts.page),
+    messages: reportMessages(opts),
+  }, { signal: opts.signal });
+  for await (const ev of stream) {
+    if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") yield ev.delta.text;
+  }
+  const final = await stream.finalMessage();
+  yield { stop: final.stop_reason === "refusal" ? "refused" : final.stop_reason === "max_tokens" ? "truncated" : "complete", usage: final.usage };
 }
 
 // ---------- mock (WEBDECK_AI_MOCK=1), modelled on examples/fixtures/report-zh.md ----------

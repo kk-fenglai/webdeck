@@ -91,3 +91,13 @@ test("<data> entries are checked field by field; bad ones are dropped and listed
   assert.deepEqual(d.rejected.map((r) => r.key), ["bad key", "inf", "obj", "kind", "op", "of", "page", "cell", "?", "pie", "cats", "series", "vk"]);
   assert.ok(d.rejected.every((r) => r.reason.length > 0));
 });
+
+test("a <data> block may leave out the list it has nothing for", () => {
+  const p = new ReportStreamParser();
+  const events = [...p.push('<data>{"values":[{"key":"a","label":"A","value":1,"source":null}]}</data><slide>\n# T\n</slide>'), ...p.end()];
+  const data = events.find((e) => e.type === "data");
+  assert.ok(data && data.type === "data" && data.values.length === 1 && data.charts.length === 0);
+  assert.ok(!events.some((e) => e.type === "error"));
+  const q = new ReportStreamParser();
+  assert.ok(q.push('<data>{"values":"x"}</data>').some((e) => e.type === "error"));
+});
