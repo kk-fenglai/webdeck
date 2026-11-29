@@ -112,8 +112,9 @@ export class ReportStreamParser {
     if (tag === "slide") return [{ type: "slide", index: this.slides++, markdown: body.trim() }];
     if (tag === "reply") return [{ type: "reply", text: body.trim() }];
     try {
-      const j = JSON.parse(body) as { values?: unknown; charts?: unknown };
-      if (!j || typeof j !== "object" || !Array.isArray(j.values) || !Array.isArray(j.charts)) throw new Error("缺少 values 或 charts 数组");
+      // the model is told to send only what is new, so it often leaves out the list it has nothing for
+      const j = { values: [], charts: [], ...(JSON.parse(body) as { values?: unknown; charts?: unknown } | null) };
+      if (!Array.isArray(j.values) || !Array.isArray(j.charts)) throw new Error("values 和 charts 必须是数组");
       const rejected: { key: string; reason: string }[] = [];
       const keep = <T>(items: unknown[], check: (x: Record<string, unknown>) => T | string) => items.flatMap((x) => {
         const r = x && typeof x === "object" && !Array.isArray(x) ? check(x as Record<string, unknown>) : "不是对象";
