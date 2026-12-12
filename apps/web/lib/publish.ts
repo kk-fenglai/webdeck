@@ -1,7 +1,9 @@
+import { revalidatePath } from "next/cache";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { buildDeck, esc, type DeckData } from "@webdeck/deck";
-import { db, type Db, type Tx } from "@/lib/db";
-import { decks, deckSources, deckVersions, publications, orgs, deckTranslations, publicationLangs, departments, users, knowledgeFiles } from "@/lib/db/schema";
+import { buildDeck, decodeEntities, esc, type DeckData } from "@webdeck/deck";
+import { db, withTransaction, type Db, type Tx } from "@/lib/db";
+import { provisionalTitle } from "@/lib/first-turn";
+import { decks, deckMessages, deckSources, deckVersions, publications, orgs, deckTranslations, publicationLangs, departments, users, knowledgeFiles } from "@/lib/db/schema";
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
@@ -56,6 +58,44 @@ export async function createVersion(deck: Deck, org: Org, markdown: string, user
   // translations were made from an older version → need re-sync (PRD 5.4)
   if (last && markdown !== deck.markdown) await exec.update(deckTranslations).set({ stale: true }).where(eq(deckTranslations.deckId, deck.id));
   return row;
+}
+
+/** The source HTML of a free page's current version; null before its first version. */
+export async function currentPageHtml(deckId: string): Promise<string | null> {
+  const [row] = await db.select({ html: deckVersions.html }).from(decks)
+    .innerJoin(deckVersions, eq(deckVersions.id, decks.currentVersionId)).where(eq(decks.id, deckId)).limit(1);
+  return row?.html ?? null;
+}
+
+/** The text of the document's <title>, when it names something (not a [[…]] placeholder). */
+function documentTitle(html: string): string | null {
+  const text = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1];
+  const title = text ? decodeEntities(text).replace(/\s+/g, " ").trim() : "";
+  return title && !title.includes("[[") ? title.slice(0, 120) : null;
+}
+
+/**
+ * Saves a free page's HTML source as its next version, with the assistant's reply when there is one, in one transaction.
+ * The deck row is locked first, so two saves cannot take the same version number. A page still named after the sentence
+ * that started it (`note` on the first version) takes the document's <title> as its name.
+ */
+export async function createPageVersion(deck: Deck, html: string, userId: string, note: string, reply?: string): Promise<{ versionId: string; version: number }> {
+  const { saved, renamed } = await withTransaction(async (tx) => {
+    const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
+    if (!fresh) throw new Error("页面不存在");
+    const named = documentTitle(html);
+    const title = !fresh.currentVersionId && named && fresh.title === provisionalTitle(note) ? named : null;
+    const [last] = await tx.select({ version: deckVersions.version }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(1);
+    const version = (last?.version ?? 0) + 1;
+    const [row] = await tx.insert(deckVersions).values({
+      deckId: deck.id, version, markdown: "", html, slides: 1, slideTitles: [title ?? fresh.title], note: note.slice(0, 200), createdBy: userId,
+    }).returning();
+    await tx.update(decks).set({ currentVersionId: row.id, updatedAt: new Date(), ...(title ? { title } : {}) }).where(eq(decks.id, deck.id));
+    if (reply !== undefined) await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: reply });
+    return { saved: { versionId: row.id, version }, renamed: !!title };
+  });
+  if (renamed) revalidatePath("/home");
+  return saved;
 }
 
 export type PublishSettings = { password?: string | null; clearPassword?: boolean; expiresAt?: Date | null; requireEmail?: boolean };

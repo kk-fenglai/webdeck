@@ -22,7 +22,8 @@ function fakeIo(over: Partial<ImageIo> = {}) {
 
 const gen = (p: string) => `<img data-wd-gen="${p}" data-wd-aspect="4:3" alt="">`;
 const file = (id: string) => `<img data-wd-file="${id}" alt="">`;
-const run = (html: string, io: ImageIo) => resolveImages({ html, deck, userId: "u-1", signal: new AbortController().signal }, io);
+const linked = new Set(["f-mine", "f-other-org"]);
+const run = (html: string, io: ImageIo, files: ReadonlySet<string> = linked) => resolveImages({ html, deck, userId: "u-1", files, signal: new AbortController().signal }, io);
 const imgIds = (html: string) => [...html.matchAll(/data-wd-img="([^"]+)"( data-wd-ai)?/g)].map((m) => ({ id: m[1], ai: !!m[2] }));
 
 test("two generated slots and one uploaded file are all filled and stored", async () => {
@@ -69,6 +70,16 @@ test("a file of another organization is not used", async () => {
   assert.deepEqual(findSlots(r.html).map((s) => s.kind === "file" && s.fileId), ["f-other-org"]);
   assert.equal(f.rows.length, 0);
   assert.equal(f.puts.length, 0);
+});
+
+test("a same-org file that is not linked to the page is not read", async () => {
+  const reads: string[] = [];
+  const f = fakeIo({ readFile: async (_orgId, fileId) => { reads.push(fileId); return { data: new Uint8Array([9]), mime: "image/jpeg" }; } });
+  const r = await run(file("f-mine"), f.io, new Set(["f-linked"]));
+  assert.deepEqual({ uploaded: r.uploaded, failed: r.failed }, { uploaded: 0, failed: 1 });
+  assert.deepEqual(reads, []);
+  assert.equal(findSlots(r.html).length, 1);
+  assert.equal(f.rows.length + f.puts.length, 0);
 });
 
 test("a page without slots is returned unchanged", async () => {

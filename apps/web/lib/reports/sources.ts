@@ -1,8 +1,9 @@
 // Checks the model's claimed value sources against the real uploaded files. Pure, no DB.
 import { isPercentFraction, percentText, type DeckValue } from "../../../../packages/deck/src/data";
 import type { SheetCells } from "../extract/sheets";
+import type { FileKind } from "../db/schema";
 
-export type SourceFile = { id: string; name?: string; pages: { page: number; text: string }[]; sheets: SheetCells[] | null };
+export type SourceFile = { id: string; name?: string; kind?: FileKind; pages: { page: number; text: string }[]; sheets: SheetCells[] | null };
 export type ValidationResult = {
   values: DeckValue[];
   dropped: { key: string; reason: string }[];

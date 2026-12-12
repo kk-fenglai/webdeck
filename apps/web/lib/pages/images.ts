@@ -54,8 +54,9 @@ function realIo({ deck, userId }: Ctx): ImageIo {
 /**
  * Turns the page's image placeholders into stored images: an uploaded file is copied, a description is drawn by the image
  * model (at most MAX_IMAGES_PER_TURN per call, in parallel). A slot whose image fails stays a placeholder for a later turn.
+ * The html is model output, so a file slot is used only when its id is in `files`, the files linked to this page.
  */
-export async function resolveImages(o: Ctx & { html: string; signal: AbortSignal }, io: ImageIo = realIo(o)): Promise<{ html: string; generated: number; uploaded: number; leftover: number; failed: number }> {
+export async function resolveImages(o: Ctx & { html: string; files: ReadonlySet<string>; signal: AbortSignal }, io: ImageIo = realIo(o)): Promise<{ html: string; generated: number; uploaded: number; leftover: number; failed: number }> {
   const slots = findSlots(o.html);
   const gens = slots.filter((s) => s.kind === "gen");
   const files = slots.filter((s) => s.kind === "file");
@@ -74,6 +75,7 @@ export async function resolveImages(o: Ctx & { html: string; signal: AbortSignal
   // One copy per file, however many slots show it.
   const copies = new Map<string, Promise<string | null>>();
   const copy = (fileId: string) => {
+    if (!o.files.has(fileId)) return Promise.resolve(null);
     if (!copies.has(fileId)) copies.set(fileId, io.readFile(o.deck.orgId, fileId).then((b) => (b ? store(b, "upload", null) : null)));
     return copies.get(fileId)!;
   };

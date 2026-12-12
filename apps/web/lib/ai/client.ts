@@ -37,12 +37,12 @@ export function openai() {
 const usageOf = (u?: OpenAI.CompletionUsage | null): Usage | null => (u ? { input_tokens: u.prompt_tokens, output_tokens: u.completion_tokens } : null);
 
 /** One request whose answer must match `schema`. Throws when the model refuses or returns something the schema rejects. */
-export async function structured<S extends z.ZodType>(schema: S, opts: { name: string; system: string; user: string; maxTokens: number }): Promise<{ parsed: z.infer<S>; usage: Usage | null }> {
+export async function structured<S extends z.ZodType>(schema: S, opts: { name: string; system: string; user: string; maxTokens: number; signal?: AbortSignal }): Promise<{ parsed: z.infer<S>; usage: Usage | null }> {
   const r = await openai().chat.completions.parse({
     model: MODEL, max_tokens: maxTokens(opts.maxTokens),
     response_format: zodResponseFormat(schema, opts.name),
     messages: [{ role: "system", content: opts.system }, { role: "user", content: opts.user }],
-  });
+  }, { signal: opts.signal });
   const message = r.choices[0]?.message;
   if (message?.refusal) throw new Error("模型拒绝了该请求：" + message.refusal);
   if (!message?.parsed) throw new Error("模型输出无法解析");
