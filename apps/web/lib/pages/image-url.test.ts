@@ -1,0 +1,50 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { signImageToken, verifyImageToken } from "./image-url";
+
+process.env.AUTH_SECRET = "test-secret";
+
+const HOUR = 60 * 60_000;
+
+test("a fresh token names its image", async () => {
+  const t = await signImageToken("img-1", HOUR);
+  assert.equal(await verifyImageToken(t), "img-1");
+});
+
+test("the token is safe in a URL path segment", async () => {
+  const t = await signImageToken("图片/1?x=\"y\"", HOUR);
+  assert.match(t, /^[A-Za-z0-9_.-]+$/);
+  assert.equal(await verifyImageToken(t), "图片/1?x=\"y\"");
+});
+
+test("an expired token is refused", async () => {
+  const t = await signImageToken("img-1", HOUR);
+  assert.equal(await verifyImageToken(t, Date.now() + HOUR + 1), null);
+});
+
+test("a token with another image id swapped in is refused", async () => {
+  const t = await signImageToken("img-1", HOUR);
+  const other = await signImageToken("img-2", HOUR);
+  const forged = `${other.split(".")[0]}.${t.split(".")[1]}`;
+  assert.equal(await verifyImageToken(forged), null);
+});
+
+const B64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+test("a token with a changed signature is refused, even when only unused trailing bits change", async () => {
+  const t = await signImageToken("img-1", HOUR);
+  const flip = (c: string, bit: number) => B64URL[B64URL.indexOf(c) ^ bit];
+  assert.equal(await verifyImageToken(t.slice(0, -1) + flip(t.at(-1)!, 1)), null);
+  assert.equal(await verifyImageToken(t.slice(0, -1) + flip(t.at(-1)!, 32)), null);
+});
+
+test("a token signed with another secret is refused", async () => {
+  process.env.AUTH_SECRET = "other-secret";
+  const t = await signImageToken("img-1", HOUR);
+  process.env.AUTH_SECRET = "test-secret";
+  assert.equal(await verifyImageToken(t), null);
+});
+
+test("malformed tokens are refused without throwing", async () => {
+  for (const t of ["", ".", "abc", "abc.def", "a.b.c", "%%%.%%%"]) assert.equal(await verifyImageToken(t), null, t);
+});

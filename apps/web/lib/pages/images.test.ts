@@ -1,0 +1,87 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { resolveImages, MAX_IMAGES_PER_TURN, type ImageIo, type NewPageImage } from "./images";
+import { findSlots } from "./slots";
+
+const deck = { id: "deck-1", orgId: "org-1" };
+const png = { data: new Uint8Array([1, 2, 3]), mime: "image/png" };
+
+function fakeIo(over: Partial<ImageIo> = {}) {
+  const rows: NewPageImage[] = [];
+  const puts: { key: string; mime: string }[] = [];
+  const prompts: string[] = [];
+  const io: ImageIo = {
+    generate: async (prompt) => { prompts.push(prompt); return png; },
+    readFile: async (orgId, fileId) => (orgId === "org-1" && fileId === "f-mine" ? { data: new Uint8Array([9]), mime: "image/jpeg" } : null),
+    put: async (key, _data, mime) => { puts.push({ key, mime }); },
+    insertImage: async (row) => { rows.push(row); },
+    ...over,
+  };
+  return { io, rows, puts, prompts };
+}
+
+const gen = (p: string) => `<img data-wd-gen="${p}" data-wd-aspect="4:3" alt="">`;
+const file = (id: string) => `<img data-wd-file="${id}" alt="">`;
+const run = (html: string, io: ImageIo) => resolveImages({ html, deck, userId: "u-1", signal: new AbortController().signal }, io);
+const imgIds = (html: string) => [...html.matchAll(/data-wd-img="([^"]+)"( data-wd-ai)?/g)].map((m) => ({ id: m[1], ai: !!m[2] }));
+
+test("two generated slots and one uploaded file are all filled and stored", async () => {
+  const f = fakeIo();
+  const r = await run(`<body>${gen("a cat")}${file("f-mine")}${gen("a dog")}</body>`, f.io);
+  assert.deepEqual({ generated: r.generated, uploaded: r.uploaded, leftover: r.leftover, failed: r.failed }, { generated: 2, uploaded: 1, leftover: 0, failed: 0 });
+  assert.deepEqual(findSlots(r.html), []);
+  const placed = imgIds(r.html);
+  assert.deepEqual(placed.map((p) => p.ai), [true, false, true]);
+  assert.deepEqual(f.rows.map((row) => row.id).sort(), placed.map((p) => p.id).sort());
+  const byId = new Map(f.rows.map((row) => [row.id, row]));
+  assert.deepEqual(placed.map((p) => byId.get(p.id)!.source), ["ai", "upload", "ai"]);
+  assert.deepEqual(placed.map((p) => byId.get(p.id)!.prompt), ["a cat", null, "a dog"]);
+  assert.equal(byId.get(placed[1].id)!.mime, "image/jpeg");
+  for (const row of f.rows) {
+    assert.equal(row.orgId, "org-1");
+    assert.equal(row.deckId, "deck-1");
+    assert.equal(row.createdBy, "u-1");
+    assert.ok(f.puts.some((p) => p.key === row.key && p.mime === row.mime), "bytes stored under the row's key");
+  }
+  assert.equal(new Set(f.rows.map((row) => row.key)).size, 3);
+});
+
+test("a failed generation leaves its slot in place and is counted", async () => {
+  const f = fakeIo({ generate: async (prompt) => { if (prompt === "bad") throw new Error("model down"); return png; } });
+  const r = await run(`${gen("good")}${gen("bad")}`, f.io);
+  assert.deepEqual({ generated: r.generated, failed: r.failed, leftover: r.leftover }, { generated: 1, failed: 1, leftover: 0 });
+  assert.deepEqual(findSlots(r.html).map((s) => s.kind === "gen" && s.prompt), ["bad"]);
+  assert.equal(f.rows.length, 1);
+});
+
+test(`at most ${MAX_IMAGES_PER_TURN} images are generated per turn; the rest stay as placeholders`, async () => {
+  const f = fakeIo();
+  const r = await run(Array.from({ length: 9 }, (_, i) => gen(`p${i}`)).join(""), f.io);
+  assert.deepEqual({ generated: r.generated, leftover: r.leftover, failed: r.failed }, { generated: 6, leftover: 3, failed: 0 });
+  assert.equal(f.prompts.length, 6);
+  assert.equal(findSlots(r.html).length, 3);
+});
+
+test("a file of another organization is not used", async () => {
+  const f = fakeIo();
+  const r = await run(file("f-other-org"), f.io);
+  assert.deepEqual({ uploaded: r.uploaded, failed: r.failed }, { uploaded: 0, failed: 1 });
+  assert.deepEqual(findSlots(r.html).map((s) => s.kind === "file" && s.fileId), ["f-other-org"]);
+  assert.equal(f.rows.length, 0);
+  assert.equal(f.puts.length, 0);
+});
+
+test("a page without slots is returned unchanged", async () => {
+  const f = fakeIo();
+  const html = `<img src="https://example.com/a.png">`;
+  const r = await run(html, f.io);
+  assert.deepEqual(r, { html, generated: 0, uploaded: 0, leftover: 0, failed: 0 });
+});
+
+test("a file shown in two slots is stored once", async () => {
+  const f = fakeIo();
+  const r = await run(`${file("f-mine")}${file("f-mine")}`, f.io);
+  assert.equal(r.uploaded, 2);
+  assert.equal(f.rows.length, 1);
+  assert.deepEqual(imgIds(r.html).map((p) => p.id), [f.rows[0].id, f.rows[0].id]);
+});
