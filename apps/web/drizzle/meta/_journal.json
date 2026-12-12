@@ -50,6 +50,13 @@
       "when": 1795634707019,
       "tag": "0006_api_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797101687319,
+      "tag": "0007_account_settings",
+      "breakpoints": true
     }
   ]
 }

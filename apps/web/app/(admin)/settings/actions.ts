@@ -3,14 +3,13 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { invites, members, notifyChannels, orgs, users } from "@/lib/db/schema";
+import { invites, members, notifyChannels, orgs } from "@/lib/db/schema";
 import { requireAdmin, requireMembership } from "@/lib/tenant";
 import { token } from "@/lib/ids";
 import { sendEmail } from "@/lib/email";
 import { appUrl } from "@/lib/urls";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import { parseTheme } from "@webdeck/deck";
-import { hashUserPassword, verifyUserPassword, PASSWORD_MIN } from "@/lib/password";
 import type { DocDefaults } from "@/lib/reports/types";
 
 export async function updateBrand(formData: FormData) {
@@ -23,17 +22,6 @@ export async function updateBrand(formData: FormData) {
   }).where(eq(orgs.id, m.org.id));
   revalidatePath("/settings");
   redirect("/settings?saved=brand");
-}
-
-export async function updateProfile(formData: FormData) {
-  const m = await requireMembership();
-  const name = String(formData.get("name") ?? "").trim();
-  const title = String(formData.get("title") ?? "").trim();
-  const whatsapp = String(formData.get("whatsapp") ?? "").trim();
-  if (name) await db.update(users).set({ name }).where(eq(users.id, m.user.id));
-  await db.update(members).set({ title: title || null, whatsapp: whatsapp || null }).where(eq(members.id, m.member.id));
-  revalidatePath("/settings");
-  redirect("/settings?saved=profile");
 }
 
 export async function invite(formData: FormData) {
@@ -79,8 +67,8 @@ export async function addChannel(formData: FormData) {
   if (!["wecom", "dingtalk"].includes(type) || !/^https:\/\//.test(webhook)) return;
   if (scope === "org" && m.member.role !== "admin") return;
   await db.insert(notifyChannels).values({ orgId: m.org.id, userId: scope === "org" ? null : m.user.id, type, config: { webhook } });
-  revalidatePath("/settings");
-  redirect("/settings?saved=channel");
+  revalidatePath("/settings/account");
+  redirect("/settings/account?saved=channel");
 }
 
 export async function removeChannel(formData: FormData) {
@@ -90,8 +78,8 @@ export async function removeChannel(formData: FormData) {
   if (!c) return;
   if (c.userId !== m.user.id && m.member.role !== "admin") return;
   await db.delete(notifyChannels).where(eq(notifyChannels.id, id));
-  revalidatePath("/settings");
-  redirect("/settings");
+  revalidatePath("/settings/account");
+  redirect("/settings/account");
 }
 
 export async function toggleEmail(formData: FormData) {
@@ -100,8 +88,8 @@ export async function toggleEmail(formData: FormData) {
   const [existing] = await db.select().from(notifyChannels).where(and(eq(notifyChannels.orgId, m.org.id), eq(notifyChannels.userId, m.user.id), eq(notifyChannels.type, "email"))).limit(1);
   if (existing) await db.update(notifyChannels).set({ enabled }).where(eq(notifyChannels.id, existing.id));
   else await db.insert(notifyChannels).values({ orgId: m.org.id, userId: m.user.id, type: "email", config: {}, enabled });
-  revalidatePath("/settings");
-  redirect("/settings?saved=email");
+  revalidatePath("/settings/account");
+  redirect("/settings/account?saved=email");
 }
 
 export async function testChannel(formData: FormData) {
@@ -118,21 +106,7 @@ export async function testChannel(formData: FormData) {
     const j = (await r.json().catch(() => ({}))) as { errcode?: number; errmsg?: string };
     if (!r.ok || j.errcode) result = j.errmsg ?? `HTTP ${r.status}`;
   } catch (e) { result = (e as Error).message; }
-  redirect(`/settings?test=${encodeURIComponent(result)}`);
-}
-
-export async function setPassword(formData: FormData) {
-  const m = await requireMembership();
-  const current = String(formData.get("current") ?? "");
-  const password = String(formData.get("password") ?? "");
-  const confirm = String(formData.get("confirm") ?? "");
-  const [u] = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, m.user.id)).limit(1);
-  if (u?.passwordHash && !(await verifyUserPassword(current, u.passwordHash))) redirect("/settings?pw=wrong");
-  if (password.length < PASSWORD_MIN) redirect("/settings?pw=short");
-  if (password !== confirm) redirect("/settings?pw=mismatch");
-  await db.update(users).set({ passwordHash: await hashUserPassword(password) }).where(eq(users.id, m.user.id));
-  revalidatePath("/settings");
-  redirect("/settings?saved=password");
+  redirect(`/settings/account?test=${encodeURIComponent(result)}`);
 }
 
 /** Company defaults for new reports (spec 6.9). Org admins only. */
