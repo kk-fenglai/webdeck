@@ -100,3 +100,15 @@ export async function resolveImages(o: Ctx & { html: string; files: ReadonlySet<
     failed: results.filter(([, id]) => id === null).length,
   };
 }
+
+export function monthStartUtc(now: Date): Date {
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+}
+
+/** AI-generated page images since the first day of this month (UTC), for the organization or for one user of it. */
+export async function imagesThisMonth(orgId: string, userId?: string): Promise<number> {
+  const [{ db }, { pageImages }, { and, eq, gte, count }] = await Promise.all([import("@/lib/db"), import("@/lib/db/schema"), import("drizzle-orm")]);
+  const [row] = await db.select({ n: count() }).from(pageImages)
+    .where(and(eq(pageImages.orgId, orgId), eq(pageImages.source, "ai"), gte(pageImages.createdAt, monthStartUtc(new Date())), userId ? eq(pageImages.createdBy, userId) : undefined));
+  return row?.n ?? 0;
+}

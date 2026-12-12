@@ -41,4 +41,7 @@ export const PAGES: Record<string, string> = {
   "页面已更新。": "The page is updated.",
   部门不存在: "Department not found",
   版本不存在: "Version not found",
+  "AI 图片": "AI images",
+  "本月 AI 生成图片：{n} 张": "AI images generated this month: {n}",
+  "本月全公司 AI 生成图片：{n} 张": "AI images generated this month by your company: {n}",
 };

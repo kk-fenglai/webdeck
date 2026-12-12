@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveImages, MAX_IMAGES_PER_TURN, type ImageIo, type NewPageImage } from "./images";
+import { resolveImages, monthStartUtc, MAX_IMAGES_PER_TURN, type ImageIo, type NewPageImage } from "./images";
 import { findSlots } from "./slots";
 
 const deck = { id: "deck-1", orgId: "org-1" };
@@ -111,4 +111,11 @@ test("a generated svg or empty image is not stored", async () => {
   assert.deepEqual({ generated: r.generated, failed: r.failed }, { generated: 0, failed: 2 });
   assert.equal(findSlots(r.html).length, 2);
   assert.equal(f.puts.length + f.rows.length, 0);
+});
+
+test("monthStartUtc is the first instant of the UTC month", () => {
+  assert.equal(monthStartUtc(new Date("2026-12-12T08:30:00Z")).toISOString(), "2026-12-01T00:00:00.000Z");
+  assert.equal(monthStartUtc(new Date("2027-01-01T00:00:00Z")).toISOString(), "2027-01-01T00:00:00.000Z");
+  assert.equal(monthStartUtc(new Date("2026-12-31T23:59:59.999Z")).toISOString(), "2026-12-01T00:00:00.000Z");
+  assert.equal(monthStartUtc(new Date("2026-12-31T23:30:00-05:00")).toISOString(), "2027-01-01T00:00:00.000Z");
 });

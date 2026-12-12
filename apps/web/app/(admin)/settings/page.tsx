@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { invites } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
 import { orgMembers } from "@/lib/notify";
+import { imagesThisMonth } from "@/lib/pages/images";
 import { LANGS } from "@/lib/templates";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import { Field, PageHeader } from "@/components/ui";
@@ -20,6 +21,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const { t, fmtDate } = await getI18n();
   const isAdmin = m.member.role === "admin";
   const people = await orgMembers(m.org.id);
+  const orgImages = isAdmin ? await imagesThisMonth(m.org.id) : 0;
   const pending = isAdmin ? await db.select().from(invites).where(and(eq(invites.orgId, m.org.id), isNull(invites.acceptedAt))) : [];
 
   return (
@@ -37,6 +39,10 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           <span><span className="label block">{t("部门与汇报权限")}</span><span className="mt-1 block text-muted">{t("部门、成员和负责人，空间安全设置，汇报的公司默认权限。")}</span></span>
           <span aria-hidden="true">→</span>
         </Link>
+      )}
+
+      {isAdmin && (
+        <div className="card mb-6 text-[14px]"><div className="label">{t("AI 图片")}</div><p className="mt-1 text-muted">{t("本月全公司 AI 生成图片：{n} 张", { n: orgImages })}</p></div>
       )}
 
       <div className="grid gap-6 lg:grid-cols-2">

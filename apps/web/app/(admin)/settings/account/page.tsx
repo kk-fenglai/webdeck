@@ -7,6 +7,7 @@ import { Field, PageHeader } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
 import { ApiTokens } from "@/components/api-tokens";
 import { appUrl } from "@/lib/urls";
+import { imagesThisMonth } from "@/lib/pages/images";
 import { addChannel, removeChannel, testChannel, toggleEmail } from "../actions";
 import { cancelEmailChange, requestEmailChange, setLanguage, setPassword, updateProfile } from "./actions";
 
@@ -38,6 +39,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
     .where(and(eq(apiTokens.userId, m.user.id), eq(apiTokens.orgId, m.org.id), isNull(apiTokens.revokedAt))).orderBy(apiTokens.createdAt);
   const channels = await db.select().from(notifyChannels).where(eq(notifyChannels.orgId, m.org.id));
   const emailOn = !channels.some((c) => c.type === "email" && c.userId === m.user.id && !c.enabled);
+  const myImages = await imagesThisMonth(m.org.id, m.user.id);
   const hooks = channels.filter((c) => c.type !== "email" && (!c.userId || c.userId === m.user.id || isAdmin));
 
   return (
@@ -65,6 +67,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
               <button className="btn-ghost ml-auto h-8" type="submit">{t("保存")}</button>
             </div>
           </form>
+          <div className="border-t border-line pt-5 text-[14px]"><div className="label">{t("AI 图片")}</div><p className="mt-1 text-muted">{t("本月 AI 生成图片：{n} 张", { n: myImages })}</p></div>
         </section>
 
         <section className="card space-y-5">
