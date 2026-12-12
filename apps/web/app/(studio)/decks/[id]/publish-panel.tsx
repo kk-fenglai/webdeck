@@ -68,8 +68,8 @@ export async function PublishPanel({ deck, pub, latestVersion, justPublished, ac
         <input type="hidden" name="id" value={deck.id} />
         <div className="label">{t("访问控制（可选）")}</div>
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label={t(pub?.passwordHash ? "新密码（留空保持不变）" : "访问密码")} hint={t(pub?.passwordHash ? "当前已设密码" : "客户打开时需要输入")}>
-            <input name="password" type="text" className="input" autoComplete="off" placeholder={t("例如 mueller2026")} />
+          <Field label={t(pub?.passwordHash ? "新密码（留空保持不变）" : "访问密码")} hint={t(pub?.passwordHash ? "当前已设密码" : proposal ? "客户打开时需要输入" : "打开链接时需要输入")}>
+            <input name="password" type="text" className="input" autoComplete="off" placeholder={proposal ? t("例如 mueller2026") : undefined} />
           </Field>
           <Field label={t("有效期至")} hint={t("过期后显示「链接已过期」")}>
             <input name="expiresAt" type="date" className="input" defaultValue={pub?.expiresAt ? pub.expiresAt.toISOString().slice(0, 10) : ""} />

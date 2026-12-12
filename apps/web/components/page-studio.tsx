@@ -23,9 +23,12 @@ import { takeFirstTurn, type FirstTurn } from "@/lib/first-turn";
 import { reportOptions } from "@/app/(admin)/reports/actions";
 import { deletePage, restorePageVersion, updatePageInfo } from "@/app/(admin)/pages/actions";
 
-/** Lock polling: often while someone else edits, rarely otherwise; never while the tab is hidden or this studio's own turn runs. */
+/**
+ * Lock polling runs only while the page is held, and never while the tab is hidden or this studio's own turn runs. A free
+ * page is not polled, so an open tab does not keep the database awake: the lock is read again when the tab comes back
+ * into view or focus, and a turn that races someone else's gets a 409 from the chat route.
+ */
 const HELD_POLL_MS = 5_000;
-const IDLE_POLL_MS = 30_000;
 
 /** Where this studio's own turn is: the page streaming in, then its images placed and the version saving. */
 type TurnPhase = { step: "writing"; chars: number } | { step: "images"; generated: number; leftover: number };
@@ -97,9 +100,10 @@ export function PageStudio(props: PageStudioProps) {
   useEffect(() => {
     if (generating) return;
     const poll = () => { if (!document.hidden) void refreshLock(); };
-    const timer = setInterval(poll, lock.state === "free" ? IDLE_POLL_MS : HELD_POLL_MS);
+    const timer = lock.state === "free" ? undefined : setInterval(poll, HELD_POLL_MS);
     document.addEventListener("visibilitychange", poll);
-    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", poll); };
+    window.addEventListener("focus", poll);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", poll); window.removeEventListener("focus", poll); };
   }, [generating, lock.state, refreshLock]);
 
   useEffect(() => () => abort.current?.abort(), []);

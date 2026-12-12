@@ -38,6 +38,16 @@ async function page(id: string, action: Action) {
   return { m, deck };
 }
 
+/** As `page`, for the publish dialog's forms: a missing level comes back to the dialog as a message, not the error page. */
+async function publishTarget(id: string, action: Action) {
+  const r = await page(id, action).catch((e) => {
+    if (e instanceof Error && e.message === "forbidden") return null;
+    throw e;
+  });
+  if (!r) redirect(`/pages/${id}?tab=publish&error=${encodeURIComponent("没有权限")}`);
+  return r;
+}
+
 /** A live department of the caller's org, or undefined. */
 async function department(orgId: string, id: string) {
   const [dept] = await db.select({ id: departments.id }).from(departments)
@@ -76,7 +86,7 @@ export async function createPage(formData: FormData) {
  */
 export async function publishPage(formData: FormData) {
   const id = String(formData.get("id"));
-  const { m, deck } = await page(id, "edit");
+  const { m, deck } = await publishTarget(id, "edit");
   const password = String(formData.get("password") ?? "");
   const expires = String(formData.get("expiresAt") ?? "");
   const refused = await publishReportAs(m.user.id, m.org, deck, {
@@ -93,7 +103,7 @@ export async function publishPage(formData: FormData) {
 /** Turns the public link off (可管理 only). */
 export async function revokePageLink(formData: FormData) {
   const id = String(formData.get("id"));
-  await page(id, "manage");
+  await publishTarget(id, "manage");
   await revokePublication(id);
   revalidatePath(`/pages/${id}`);
   redirect(`/pages/${id}?tab=publish`);

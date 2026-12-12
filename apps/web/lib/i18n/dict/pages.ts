@@ -23,6 +23,7 @@ export const PAGES: Record<string, string> = {
   "删除后无法恢复，对外链接也会失效。确定删除这个页面？": "This can't be undone, and the public link stops working. Delete this page?",
   "回退失败，请重试": "Restore failed, please try again",
   // publish and analytics
+  打开链接时需要输入: "Required to open the link",
   "让链接立即失效。": "Turn the link off now.",
   "确定让这个链接失效？拿到链接的人将无法再打开。": "Turn this link off? People who have it will no longer be able to open it.",
   发布后这里会显示谁看了: "Once published, who viewed it shows here",

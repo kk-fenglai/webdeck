@@ -86,6 +86,8 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
         <div className="lang mt-1 w-fit" role="group" aria-label={t("类型")}>
           <button type="button" aria-pressed={page} disabled={busy} onClick={() => setKind("page")}>{t("网页@kind")}</button>
           <button type="button" aria-pressed={!page} disabled={busy} onClick={() => setKind("proposal")}>{t("方案@kind")}</button>
+          {/* a free page is named and filed on its own form, then written with the AI in its studio */}
+          <button type="button" aria-pressed={false} disabled={busy} onClick={() => { onClose(); router.push("/pages/new"); }}>{t("自由页面")}</button>
         </div>
       </div>
       {page && departments.length > 0 && (
