@@ -1,0 +1,159 @@
+// Pure helpers for saving one chat turn of a report: Markdown assembly, value/chart carry-over, notices. No DB.
+import { parseFrontmatter, splitSlides } from "../../../../packages/deck/src/markdown";
+import type { DeckChart, DeckData, DeckValue } from "../../../../packages/deck/src/data";
+import type { ValidationResult } from "./sources";
+import type { MergeResult } from "./merge";
+
+const SEPARATOR = "\n\n---\n\n";
+const VALUE_REF = /\{\{v[:：]\s*([\w.-]+)\s*\}\}/g;
+const CHART_REF = /\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g;
+
+/** One item per key, the last one winning, in the order the winners arrived. */
+export function dedupeByKey<T extends { key: string }>(items: T[]): T[] {
+  const byKey = new Map<string, T>();
+  for (const item of items) { byKey.delete(item.key); byKey.set(item.key, item); }
+  return [...byKey.values()];
+}
+
+/** The deck's slides, split the same way the renderer splits them (so indices match the preview). */
+export function reportSlides(markdown: string): string[] {
+  return splitSlides(parseFrontmatter(markdown).body).map((s) => s.trim());
+}
+
+/**
+ * The deck Markdown after a turn. Deck scope: the new slides are the whole deck. Slide scope: the slide at
+ * `slideIndex` is replaced by the returned slide(s); everything else, frontmatter included, is kept.
+ */
+export function assembleMarkdown(current: string, slides: string[], slideIndex: number | null): string {
+  const fresh = slides.map((s) => s.trim()).filter(Boolean);
+  if (!fresh.length) throw new Error("模型没有输出页面");
+  if (slideIndex === null) return fresh.join(SEPARATOR) + "\n";
+  const { body } = parseFrontmatter(current);
+  const front = current.slice(0, current.length - body.length);
+  const existing = reportSlides(current);
+  if (slideIndex < 0 || slideIndex >= existing.length) throw new Error(`第 ${slideIndex + 1} 页不存在`);
+  existing.splice(slideIndex, 1, ...fresh);
+  return front + existing.join(SEPARATOR) + "\n";
+}
+
+/** The deck Markdown without the slide at `slideIndex`; frontmatter and the other slides are kept. The last page cannot go. */
+export function removeSlide(current: string, slideIndex: number): string {
+  const { body } = parseFrontmatter(current);
+  const front = current.slice(0, current.length - body.length);
+  const existing = reportSlides(current);
+  if (slideIndex < 0 || slideIndex >= existing.length) throw new Error(`第 ${slideIndex + 1} 页不存在`);
+  if (existing.length === 1) throw new Error("至少保留一页");
+  existing.splice(slideIndex, 1);
+  return front + existing.join(SEPARATOR) + "\n";
+}
+
+const refs = (markdown: string, re: RegExp) => [...markdown.matchAll(re)].map((m) => m[1]);
+
+/**
+ * The model only re-emits values that are new or changed, so on a whole-deck turn the unedited values it
+ * still uses must be carried over (mergeValues drops unedited keys missing from incoming in deck scope).
+ * Returns the current unedited values reachable from the new Markdown, via charts and derived inputs,
+ * that are not in `incoming`. Edited values are kept by mergeValues itself.
+ */
+export function carryReferencedValues(
+  current: Record<string, DeckValue>,
+  incoming: DeckValue[],
+  markdown: string,
+  charts: DeckChart[],
+): DeckValue[] {
+  const incomingByKey = new Map(incoming.map((v) => [v.key, v]));
+  const lookup = (key: string) => incomingByKey.get(key) ?? current[key];
+  const seen = new Set<string>();
+  const queue = [...refs(markdown, VALUE_REF), ...charts.flatMap((c) => c.series.flatMap((s) => s.valueKeys))];
+  while (queue.length) {
+    const key = queue.pop()!;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const src = lookup(key)?.source;
+    if (src?.kind === "derived") queue.push(...src.of);
+  }
+  return [...seen].filter((k) => !incomingByKey.has(k) && current[k] && !current[k].edited).map((k) => current[k]);
+}
+
+/** Charts after a turn: incoming wins by key; a whole-deck turn keeps only charts the new Markdown references. */
+export function pickCharts(
+  current: Record<string, DeckChart>,
+  incoming: DeckChart[],
+  markdown: string,
+  scope: "deck" | "slide",
+): Record<string, DeckChart> {
+  const all: Record<string, DeckChart> = { ...current };
+  for (const c of incoming) all[c.key] = c;
+  if (scope === "slide") return all;
+  const used = new Set(refs(markdown, CHART_REF));
+  return Object.fromEntries(Object.entries(all).filter(([k]) => used.has(k)));
+}
+
+const text = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
+
+/** Chinese notes for the employee about what verification and merging changed. */
+export function turnNotices(o: {
+  labels: Record<string, string>;
+  dropped: ValidationResult["dropped"];
+  corrected: ValidationResult["corrected"];
+  sourceChanged: MergeResult["sourceChanged"];
+  styleProblems: string[];
+}): string[] {
+  const name = (key: string) => `「${o.labels[key] || key}」`;
+  return [
+    ...o.dropped.map((d) => `${name(d.key)}没有采用：${d.reason}`),
+    ...o.corrected.map((c) => `${name(c.key)}按来源文件改为 ${text(c.to)}（模型写的是 ${text(c.from)}）`),
+    ...o.sourceChanged.map((s) => `${name(s.key)}保留了手动修改的 ${text(s.edited)}，来源文件里现在是 ${text(s.fileNow)}`),
+    ...(o.styleProblems.length ? [`文案里有不建议的写法：${o.styleProblems.join("、")}`] : []),
+  ];
+}
+
+/**
+ * Model history from stored messages (oldest first): only completed turns, i.e. a user message directly
+ * followed by an assistant reply. Failed or abandoned turns leave a lone user message and are skipped.
+ */
+export function completedTurns(
+  messages: { role: "user" | "assistant"; content: string }[],
+  maxTurns: number,
+): { role: "user" | "assistant"; content: string }[] {
+  const out: { role: "user" | "assistant"; content: string }[] = [];
+  for (let i = 0; i + 1 < messages.length; i++) {
+    if (messages[i].role === "user" && messages[i + 1].role === "assistant") {
+      out.push({ role: "user", content: messages[i].content }, { role: "assistant", content: messages[i + 1].content });
+      i++;
+    }
+  }
+  return out.slice(-maxTurns * 2);
+}
+
+/**
+ * Slide-scope turns can change values and charts that other slides also show. Lists, per changed key,
+ * the other pages (1-based) that reference it directly, through a chart, or through a derived value
+ * (derived values are compared after recomputing), so the change is not silent.
+ */
+export function otherSlideNotices(o: {
+  slides: string[];
+  /** Indices [start, end) of the slides this turn wrote. */
+  written: [number, number];
+  before: DeckData;
+  after: DeckData;
+}): string[] {
+  const changedValues = Object.keys(o.after.values).filter((k) => o.before.values[k] && !same(o.before.values[k].value, o.after.values[k].value));
+  const changedCharts = Object.keys(o.after.charts).filter((k) => o.before.charts[k] && JSON.stringify(o.before.charts[k]) !== JSON.stringify(o.after.charts[k]));
+  if (!changedValues.length && !changedCharts.length) return [];
+  const pagesFor = (key: string, kind: "v" | "chart") => o.slides.flatMap((md, i) => {
+    if (i >= o.written[0] && i < o.written[1]) return [];
+    const charts = refs(md, CHART_REF);
+    const hit = kind === "chart"
+      ? charts.includes(key)
+      : refs(md, VALUE_REF).includes(key) || charts.some((c) => o.after.charts[c]?.series.some((s) => s.valueKeys.includes(key)));
+    return hit ? [i + 1] : [];
+  });
+  const line = (name: string, pages: number[]) => `「${name}」也出现在第 ${pages.join("、")} 页，已一并更新`;
+  return [
+    ...changedValues.map((k) => [o.after.values[k].label || k, pagesFor(k, "v")] as const),
+    ...changedCharts.map((k) => [o.after.charts[k].title || k, pagesFor(k, "chart")] as const),
+  ].filter(([, pages]) => pages.length).map(([name, pages]) => line(name, pages));
+}
+
+const same = (a: unknown, b: unknown) => (typeof a === "number" && typeof b === "number" ? a === b : String(a) === String(b));

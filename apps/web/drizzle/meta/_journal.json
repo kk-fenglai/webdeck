@@ -22,6 +22,34 @@
       "when": 1793822157528,
       "tag": "0002_user_password",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795206170512,
+      "tag": "0003_dazzling_malice",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795212375997,
+      "tag": "0004_deck_message_notices",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1795213533791,
+      "tag": "0005_deck_permission_unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1795634707019,
+      "tag": "0006_api_tokens",
+      "breakpoints": true
     }
   ]
 }

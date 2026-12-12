@@ -10,51 +10,11 @@
   --wd-stage: #e8e6df;
   --wd-font: "Inter", "PingFang SC", "Noto Sans SC", system-ui, -apple-system, sans-serif;
   --wd-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --wd-chart-1: #d9480f;
+  --wd-chart-2: #1c1b19;
+  --wd-chart-3: #6b6860;
+  --wd-chart-4: #7a5a2e;
 }
-[data-theme="dark"] {
-  --wd-bg: #15161a;
-  --wd-fg: #ecebe6;
-  --wd-muted: #9a988f;
-  --wd-accent: #ff8a4c;
-  --wd-surface: #1f2026;
-  --wd-stage: #0b0c0e;
-}
-/* vault theme — derived from the design-vault template: serif display, white paper, black ink at opacities, brand colour for accents */
-[data-theme="vault"] {
-  --wd-brand: #1f3a2e;
-  --wd-brand-2: #c9a961;
-  --wd-bg: #ffffff;
-  --wd-fg: #000000;
-  --wd-muted: rgba(0,0,0,.55);
-  --wd-accent: var(--wd-brand);
-  --wd-surface: rgba(0,0,0,.05);
-  --wd-stage: #f2f1ee;
-  --wd-font: "Be Vietnam Pro", "Noto Sans SC", "PingFang SC", system-ui, sans-serif;
-  --wd-serif: "Newsreader", "Noto Serif SC", Georgia, serif;
-  --wd-mono: "DM Mono", "Noto Sans SC", ui-monospace, monospace;
-}
-[data-theme="vault"] .slide h1, [data-theme="vault"] .slide h2, [data-theme="vault"] .slide blockquote { font-family: var(--wd-serif); font-weight: 400; letter-spacing: -.02em; }
-[data-theme="vault"] .slide h1 { font-size: 84px; color: rgba(0,0,0,.85); }
-[data-theme="vault"] .slide h2 { font-size: 52px; color: rgba(0,0,0,.75); }
-[data-theme="vault"] .slide h3 { font-family: var(--wd-mono); text-transform: uppercase; font-size: 16px; letter-spacing: .02em; color: rgba(0,0,0,.5); margin-bottom: 18px; }
-[data-theme="vault"] .slide p, [data-theme="vault"] .slide li { color: rgba(0,0,0,.72); font-size: 28px; }
-[data-theme="vault"] .slide strong { color: var(--wd-fg); font-weight: 500; }
-[data-theme="vault"] .slide li::marker { color: rgba(0,0,0,.3); }
-[data-theme="vault"] .slide th { font-family: var(--wd-mono); text-transform: uppercase; font-size: 14px; font-weight: 400; color: rgba(0,0,0,.5); }
-[data-theme="vault"] .slide th, [data-theme="vault"] .slide td { border-bottom-color: rgba(0,0,0,.1); }
-[data-theme="vault"] .slide.cover { background: var(--wd-brand); color: #fff; }
-[data-theme="vault"] .slide.cover::before { content: ""; position: absolute; inset: -40%; filter: blur(70px); opacity: .7; pointer-events: none;
-  background: radial-gradient(40% 50% at 30% 40%, var(--wd-brand-2), transparent 70%), radial-gradient(35% 45% at 72% 62%, #9aa0e8, transparent 70%), radial-gradient(30% 40% at 55% 22%, #dba4e0, transparent 70%); }
-[data-theme="vault"] .slide.cover > * { position: relative; }
-[data-theme="vault"] .slide.cover h1 { color: #fff; font-size: 120px; line-height: .95; letter-spacing: -.04em; }
-[data-theme="vault"] .slide.cover p { color: rgba(255,255,255,.85); }
-[data-theme="vault"] .slide.cover::after { display: none; }
-[data-theme="vault"] .slide.center blockquote { border: 0; padding: 0; font-size: 56px; color: rgba(0,0,0,.8); }
-[data-theme="vault"] .wd-counter { font-family: var(--wd-mono); text-transform: uppercase; font-size: 12px; background: rgba(0,0,0,.06); }
-[data-theme="vault"] .wd-progress { background: var(--wd-brand); }
-[data-theme="vault"] .slide .wd-todo { background: #fff3bf; border-bottom: 2px solid #f0b400; padding: 0 4px; border-radius: 2px; }
-[data-theme="vault"] .slide .wd-src { display: inline-block; margin-inline-start: 6px; font-family: var(--wd-mono); font-size: 12px; color: rgba(0,0,0,.45); border: 1px solid rgba(0,0,0,.15); border-radius: 4px; padding: 0 5px; vertical-align: middle; cursor: help; }
-
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
@@ -127,43 +87,162 @@ body.wd-present .slide.wd-active { opacity: 1; visibility: visible; }
 body.wd-present .slide .wd-step { opacity: 0; transform: translateY(8px); transition: opacity .3s, transform .3s; }
 body.wd-present .slide .wd-step.wd-shown { opacity: 1; transform: none; }
 
-/* ---------- read (article) mode ---------- */
+/* ---------- read mode: stacked 16:9 frames (PDF export, pinned previews) ---------- */
 body.wd-read .wd-deck { padding: 24px 0 96px; display: flex; flex-direction: column; align-items: center; gap: 24px; }
 body.wd-read .wd-frame { width: min(1280px, calc(100vw - 32px)); aspect-ratio: 16 / 9; position: relative; overflow: hidden; border-radius: 14px; box-shadow: 0 4px 30px rgba(0,0,0,.12); }
 body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(var(--wd-scale, 1)); }
 
-/* article mode on phones: slides flow as readable sections instead of scaled 16:9 frames */
-@media (max-width: 760px) {
-  body.wd-read .wd-deck { padding: 12px 0 72px; gap: 12px; }
-  body.wd-read .wd-frame { width: calc(100vw - 24px); aspect-ratio: auto; border-radius: 12px; box-shadow: 0 2px 16px rgba(0,0,0,.08); }
-  body.wd-read .wd-frame .slide { position: static; transform: none !important; width: auto; height: auto; min-height: 0; padding: 28px 22px; overflow: visible; }
-  body.wd-read .slide h1 { font-size: 36px; margin-bottom: 14px; }
-  body.wd-read .slide h2 { font-size: 28px; margin-bottom: 18px; }
-  body.wd-read .slide h3 { font-size: 18px; margin-bottom: 10px; }
-  body.wd-read .slide p, body.wd-read .slide li { font-size: 16px; line-height: 1.55; }
-  body.wd-read .slide p { margin-bottom: 12px; }
-  body.wd-read .slide li { margin-bottom: 8px; }
-  body.wd-read .slide blockquote { font-size: 22px; padding-inline-start: 16px; border-inline-start-width: 4px; }
-  body.wd-read .slide pre { padding: 14px 16px; border-radius: 10px; }
-  body.wd-read .slide pre code { font-size: 13px; }
-  body.wd-read .slide code { font-size: 0.9em; }
-  body.wd-read .slide table { display: block; overflow-x: auto; font-size: 14px; white-space: nowrap; }
-  body.wd-read .slide th, body.wd-read .slide td { padding: 8px 10px; }
-  body.wd-read .slide img { border-radius: 8px; }
-  body.wd-read .slide.cover { min-height: 62vh; padding: 40px 22px; justify-content: flex-end; }
-  body.wd-read .slide.cover h1 { font-size: 40px; }
-  body.wd-read .slide.cover p { font-size: 17px; }
-  body.wd-read .slide.cover::after { inset-inline-start: 22px; bottom: 28px; width: 72px; height: 6px; }
-  body.wd-read .slide.center { text-align: start; align-items: flex-start; }
-  body.wd-read .slide.split { display: flex; flex-direction: column; gap: 8px; }
-  body.wd-read .slide .wd-step { opacity: 1; transform: none; }
-  [data-theme="vault"] body.wd-read .slide h1, [data-theme="vault"] body.wd-read .slide.cover h1 { font-size: 40px; line-height: 1.02; }
-  [data-theme="vault"] body.wd-read .slide h2 { font-size: 30px; }
-  [data-theme="vault"] body.wd-read .slide h3 { font-size: 11px; margin-bottom: 8px; }
-  [data-theme="vault"] body.wd-read .slide p, [data-theme="vault"] body.wd-read .slide li { font-size: 16px; }
-  [data-theme="vault"] body.wd-read .slide th { font-size: 11px; }
-  [data-theme="vault"] body.wd-read .slide.center blockquote { font-size: 28px; }
-  [data-theme="vault"] body.wd-read .slide .wd-src { font-size: 10px; }
+/* report charts: build-time inline SVG, series colours come from the theme's --wd-chart-1..4 */
+.wd-chart { margin: 0; max-width: 640px; }
+.wd-chart svg { display: block; max-width: 100%; height: auto; }
+.wd-chart figcaption { margin-top: 8px; font-size: 16px; color: var(--wd-muted); }
+.wd-chart .wd-table { width: 100%; }
+
+/* ---------- web mode: one scrolling page, each slide a section ----------
+ * Everything is inside @media screen, so printing from web mode still gives one 16:9 slide per page.
+ * Sections are transparent: the page colours live on <body> as --wd-web-* and follow the current section's
+ * data-tone. Registering them as colours lets the browser interpolate, so every text and border colour
+ * derived from them fades together with the background. */
+@property --wd-web-bg { syntax: "<color>"; inherits: true; initial-value: transparent; }
+@property --wd-web-fg { syntax: "<color>"; inherits: true; initial-value: #000; }
+@property --wd-web-muted { syntax: "<color>"; inherits: true; initial-value: #000; }
+@property --wd-web-line { syntax: "<color>"; inherits: true; initial-value: transparent; }
+:root { --wd-motion-dist: 32px; --wd-motion-dur: .8s; --wd-motion-gap: 90ms; }
+.wd-nav, .wd-hint, .wd-tip, .wd-more { display: none; }
+
+@media screen {
+  body.wd-web {
+    --wd-web-bg: var(--wd-bg);
+    --wd-web-fg: var(--wd-fg);
+    --wd-web-muted: color-mix(in srgb, var(--wd-fg) 72%, var(--wd-bg));
+    --wd-web-line: color-mix(in srgb, var(--wd-fg) 15%, transparent);
+    height: auto; background: var(--wd-web-bg); color: var(--wd-web-fg);
+    transition: --wd-web-bg .7s ease, --wd-web-fg .7s ease, --wd-web-muted .7s ease, --wd-web-line .7s ease;
+  }
+  body.wd-web[data-tone="b"] { --wd-web-bg: color-mix(in srgb, var(--wd-bg) 95%, var(--wd-fg)); }
+  body.wd-web[data-tone="band"] { --wd-web-bg: color-mix(in srgb, var(--wd-bg) 88%, var(--wd-fg)); }
+  body.wd-web[data-tone="cover"] { --wd-web-bg: color-mix(in srgb, var(--wd-bg) 90%, var(--wd-accent)); }
+
+  body.wd-web .wd-frame { position: relative; display: flex; align-items: center; min-height: 100vh; min-height: 100svh; }
+  body.wd-web .wd-frame .slide {
+    width: 100%; max-width: 1180px; height: auto; margin: 0 auto; overflow: visible;
+    padding: clamp(72px, 12vh, 140px) clamp(22px, 6vw, 96px); background: transparent; color: inherit;
+  }
+
+  /* one fluid type scale for desktop and phone, replacing the 1280×720 pixel sizes */
+  body.wd-web .slide h1 { font-size: clamp(36px, 5.6vw, 80px); margin-bottom: .3em; }
+  body.wd-web .slide h2 { font-size: clamp(28px, 4vw, 56px); margin-bottom: .7em; max-width: 20em; }
+  body.wd-web .slide h3 { font-size: clamp(18px, 1.9vw, 26px); }
+  body.wd-web .slide p, body.wd-web .slide li { font-size: clamp(16px, 1.55vw, 22px); line-height: 1.6; }
+  body.wd-web .slide blockquote { font-size: clamp(22px, 2.6vw, 36px); color: var(--wd-web-muted); padding-inline-start: clamp(16px, 2vw, 28px); border-inline-start-width: 4px; }
+  body.wd-web .slide blockquote p { font-size: inherit; line-height: inherit; }
+  body.wd-web .slide pre code { font-size: clamp(13px, 1.2vw, 17px); }
+  body.wd-web .slide table { font-size: clamp(14px, 1.3vw, 19px); margin-bottom: 24px; }
+  body.wd-web .slide th { color: var(--wd-web-muted); }
+  body.wd-web .slide th, body.wd-web .slide td { border-bottom-color: var(--wd-web-line); }
+  body.wd-web .slide.split { gap: 24px clamp(32px, 6vw, 96px); }
+  body.wd-web .slide.center h2 { max-width: none; }
+  body.wd-web .wd-chart { width: 100%; max-width: 820px; }
+  body.wd-web .wd-chart figcaption { font-size: 13px; color: var(--wd-web-muted); }
+
+  body.wd-web .wd-frame[data-tone="cover"] .slide { min-height: 100vh; min-height: 100svh; }
+  body.wd-web .slide.cover h1 { font-size: clamp(40px, 7.4vw, 108px); }
+  body.wd-web .slide.cover p { font-size: clamp(17px, 1.8vw, 26px); color: var(--wd-web-muted); }
+  body.wd-web .slide.cover::after { inset-inline-start: clamp(22px, 6vw, 96px); bottom: clamp(56px, 9vh, 96px); height: 6px; }
+  body.wd-web .wd-hint {
+    display: block; position: absolute; left: 50%; bottom: 26px; width: 24px; height: 38px; margin-left: -12px;
+    border: 1.5px solid var(--wd-web-fg); border-radius: 14px; opacity: .7; pointer-events: none;
+  }
+  body.wd-web .wd-hint::after {
+    content: ""; position: absolute; left: 50%; top: 7px; width: 3px; height: 7px; margin-left: -1.5px; border-radius: 2px;
+    background: var(--wd-web-fg); animation: wd-hint 1.6s ease-in-out infinite;
+  }
+
+  /* entrance: hidden only once the runtime has set wd-web, so the content stays visible without JS */
+  body.wd-web .wd-rv {
+    opacity: 0; transform: translateY(var(--wd-motion-dist));
+    transition: opacity var(--wd-motion-dur) cubic-bezier(.2,.7,.2,1), transform var(--wd-motion-dur) cubic-bezier(.2,.7,.2,1);
+    transition-delay: calc(min(var(--wd-i, 0), 12) * var(--wd-motion-gap));
+  }
+  /* collapsed table borders belong to the table and stay put, so rows only fade: text sliding over fixed lines looks broken */
+  body.wd-web tr.wd-rv { transform: none; }
+  body.wd-web .wd-in .wd-rv { opacity: 1; transform: none; }
+  body.wd-web .wd-bar {
+    transform-box: fill-box; transform-origin: 50% 100%; transform: scaleY(0); cursor: pointer;
+    transition: transform 1s cubic-bezier(.2,.7,.2,1); transition-delay: calc(var(--wd-i, 0) * 70ms + .2s);
+  }
+  body.wd-web .wd-in .wd-bar { transform: none; }
+  body.wd-web .wd-bar:hover, body.wd-web .wd-chart circle:hover { opacity: .75; }
+  body.wd-web .wd-chart polyline { stroke-dasharray: var(--wd-len); stroke-dashoffset: var(--wd-len); transition: stroke-dashoffset 1.4s ease .2s; }
+  body.wd-web .wd-in .wd-chart polyline { stroke-dashoffset: 0; }
+  body.wd-web .wd-chart circle { opacity: 0; transition: opacity .4s ease 1.2s; cursor: pointer; }
+  body.wd-web .wd-in .wd-chart circle { opacity: 1; }
+
+  body.wd-web tr.wd-fold { display: none; }
+  body.wd-web .wd-more {
+    all: unset; display: block; width: max-content; cursor: pointer; margin: -8px 0 24px; padding-bottom: 2px;
+    font: 500 13px/1.4 var(--wd-font); color: var(--wd-web-fg); border-bottom: 1px solid var(--wd-web-line);
+  }
+  body.wd-web .wd-more:focus-visible, .wd-nav button:focus-visible { outline: 2px solid var(--wd-web-fg); outline-offset: 4px; }
+
+  /* chrome */
+  body.wd-web .wd-progress { height: 3px; transition: none; }
+  body.wd-web .wd-counter { inset-inline-end: 20px; bottom: 20px; padding: 0; background: none; }
+  body.wd-web .wd-counter button {
+    margin: 0; padding: 9px 14px; border: 1px solid var(--wd-web-line); border-radius: 999px; color: var(--wd-web-fg);
+    background: color-mix(in srgb, var(--wd-web-bg) 70%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  }
+  body.wd-web .wd-nav {
+    display: flex; flex-direction: column; align-items: flex-end; gap: 2px; z-index: 10;
+    position: fixed; inset-inline-end: 12px; top: 50%; transform: translateY(-50%); font: 500 12px/1 var(--wd-font);
+    padding: 8px 10px; border-radius: 10px; transition: background-color .25s;
+  }
+  /* the titles open over the content, so they get a backing while they are shown */
+  body.wd-web .wd-nav:hover, body.wd-web .wd-nav:focus-within { background: color-mix(in srgb, var(--wd-web-bg) 88%, transparent); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  .wd-nav button { all: unset; cursor: pointer; display: flex; align-items: center; gap: 10px; padding: 5px 0; color: var(--wd-web-fg); }
+  .wd-nav span { max-width: 220px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; opacity: 0; transform: translateX(6px); transition: opacity .25s, transform .25s; }
+  .wd-nav i { width: 18px; height: 2px; background: currentColor; opacity: .28; transition: width .3s, opacity .3s; }
+  .wd-nav:hover span, .wd-nav:focus-within span { opacity: .75; transform: none; }
+  .wd-nav [aria-current] i { width: 34px; opacity: 1; }
+  .wd-tip {
+    display: block; position: fixed; z-index: 20; pointer-events: none; white-space: nowrap; padding: 6px 10px; border-radius: 4px;
+    background: #111; color: #fff; font: 12px/1.3 var(--wd-font); opacity: 0; transition: opacity .15s;
+  }
+  .wd-tip.wd-on { opacity: 1; }
+}
+@keyframes wd-hint { 0% { opacity: 0; transform: translateY(0); } 40% { opacity: 1; } 100% { opacity: 0; transform: translateY(12px); } }
+
+/* only a wide window has room beside the text column to keep the current title showing */
+@media screen and (min-width: 1500px) {
+  .wd-nav:not(.wd-nav-ticks) [aria-current] span { opacity: .75; transform: none; }
+}
+@media screen and (max-width: 900px) {
+  body.wd-web .wd-nav, body.wd-web .wd-counter { display: none; }
+}
+@media screen and (max-width: 760px) {
+  :root { --wd-motion-dist: 18px; --wd-motion-dur: .6s; --wd-motion-gap: 60ms; }
+  body.wd-web .wd-frame { min-height: 72vh; min-height: 72svh; }
+  body.wd-web .wd-frame[data-tone="cover"] { min-height: 100vh; min-height: 100svh; }
+  body.wd-web .slide.split { grid-template-columns: 1fr; }
+  body.wd-web .slide.split > h2 { grid-column: auto; }
+  body.wd-web .slide table { display: block; overflow-x: auto; white-space: nowrap; }
+  body.wd-web .slide th, body.wd-web .slide td { padding: 8px 10px; }
+  body.wd-web .slide pre { padding: 14px 16px; border-radius: 10px; }
+  body.wd-web .slide img { border-radius: 8px; }
+  /* a chart squeezed to phone width has unreadable labels: keep it wide and let it scroll sideways */
+  body.wd-web .wd-chart { overflow-x: auto; }
+  body.wd-web .wd-chart svg { min-width: 680px; max-width: none; }
+}
+/* an embedder puts a rebuilt page back where it was: what is already in view appears at once, the rest still animates later */
+@media screen {
+  html.wd-still body.wd-web, html.wd-still body.wd-web *, html.wd-still body.wd-web *::before, html.wd-still body.wd-web *::after { transition: none !important; }
+}
+@media screen and (prefers-reduced-motion: reduce) {
+  body.wd-web { transition: none; }
+  body.wd-web .wd-rv, body.wd-web .wd-bar, body.wd-web .wd-chart polyline, body.wd-web .wd-chart circle {
+    opacity: 1; transform: none; stroke-dashoffset: 0; transition: none;
+  }
+  body.wd-web .wd-hint::after { animation: none; }
 }
 
 /* RTL (Arabic etc.): a few places the logical properties above do not cover */

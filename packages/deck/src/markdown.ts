@@ -1,10 +1,13 @@
 // Markdown → WebDeck HTML. Browser-safe port of cli/webdeck.mjs (no fs access).
-import { marked } from "marked";
+import { Marked, marked, type Token, type Tokens } from "marked";
+import { renderChart } from "./chart";
+import { formatValue, isMissing, type DeckData } from "./data";
 import { RUNTIME_CSS, RUNTIME_JS } from "./runtime.generated";
+import { fontLinks, getTheme, splitThemeCss } from "./themes";
 
 export type DeckMeta = {
   title?: string;
-  theme?: "light" | "dark" | "vault";
+  theme?: string;
   lang?: string;
   description?: string;
   [k: string]: string | undefined;
@@ -13,19 +16,26 @@ export type DeckMeta = {
 export type BuildOptions = {
   /** override frontmatter values */
   meta?: Partial<DeckMeta>;
-  /** brand colours for the vault theme */
+  /** brand colours, applied only to themes whose index entry has brand: true */
   brand?: { primary?: string; secondary?: string };
   /** extra HTML appended inside <head> (og tags, etc.) */
   head?: string;
   /** extra HTML appended at the end of <body> (tracker, etc.) */
   bodyEnd?: string;
+  /** structured values and charts referenced by {{v:key}} / {{chart:key}} */
+  data?: DeckData;
+  /** source file id → name, shown under charts (see renderChart) */
+  fileNames?: Record<string, string>;
+  /** JSON written to <script type="application/json" id="webdeck-data"> */
+  embedData?: Record<string, unknown>;
+  /**
+   * Studio preview only: every block of text that can be edited in place carries `data-wd-at="start:end"`, the range of
+   * its inline Markdown in `src`, and every inline mark (placeholder, source chip, value) carries its source in `data-wd-raw`.
+   */
+  editable?: boolean;
 };
 
 export type BuildResult = { html: string; slides: number; meta: DeckMeta; slideTitles: string[] };
-
-export const FONT_LINK =
-  '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' +
-  '<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500&family=DM+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400&display=swap" rel="stylesheet">';
 
 export function parseFrontmatter(src: string): { meta: DeckMeta; body: string } {
   const m = src.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
@@ -51,13 +61,183 @@ export function splitSlides(body: string): string[] {
   return slides.filter((s) => s.trim().length);
 }
 
+/** Where each slide of `body` starts and ends, for the slides splitSlides returns. */
+export function slideSpans(body: string): { start: number; end: number }[] {
+  const spans: { start: number; end: number }[] = [];
+  let fence = false;
+  let start = 0;
+  let at = 0;
+  for (const line of body.split("\n")) {
+    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
+    if (!fence && /^---\s*$/.test(line)) { spans.push({ start, end: Math.max(start, at - 1) }); start = at + line.length + 1; }
+    at += line.length + 1;
+  }
+  spans.push({ start, end: body.length });
+  return spans.filter((s) => body.slice(s.start, s.end).trim().length);
+}
+
 const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
 export const decodeEntities = (s: string) => s.replace(/&(#\d+|#x[0-9a-f]+|\w+);/gi, (m, e: string) => e[0] === "#" ? String.fromCodePoint(e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : (ENT[e] ?? m));
 
 export const esc = (s: unknown) =>
   String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 
-function renderSlide(md: string, i: number): { html: string; title: string } {
+const missing = (key: string, attrs = "") => `<span class="wd-todo"${attrs}>缺少数据：${esc(key)}</span>`;
+
+/** Replaces {{chart:key}} paragraphs and {{v:key}} references, leaving <code>/<pre> content untouched. */
+function applyDataRefs(html: string, data?: DeckData, fileNames?: Record<string, string>, editable = false): string {
+  const raw = (match: string) => (editable ? ` data-wd-raw="${esc(decodeEntities(match))}"` : "");
+  html = html.replace(/<p>\s*\{\{chart[:：]\s*([\w.-]+)\s*\}\}\s*<\/p>/g, (_, key: string) => {
+    const chart = data?.charts[key];
+    return chart ? renderChart(chart, data!.values, fileNames) : `<p>${missing(key)}</p>`;
+  });
+  return html
+    .split(/(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>)/g)
+    .map((part, idx) => {
+      if (idx % 2) return part;
+      return part
+        .replace(/\{\{v[:：]\s*([\w.-]+)\s*\}\}/g, (m: string, key: string) => {
+          const v = data?.values[key];
+          return v && !isMissing(v) ? `<span class="wd-v" data-key="${esc(key)}"${raw(m)}>${esc(formatValue(v))}</span>` : missing(key, raw(m));
+        })
+        .replace(/\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g, (_, key: string) => {
+          const chart = data?.charts[key];
+          return chart ? renderChart(chart, data!.values, fileNames) : missing(key);
+        });
+    })
+    .join("");
+}
+
+const TODO_MARK = /\[\[(待补充|TODO|To confirm)[:：]?\s*([^\]]*)\]\]/g;
+const SRC_MARK = /\{\{src[:：]\s*([^}]+)\}\}/g;
+
+/** Inline conventions for proposals: [[待补充: xxx]] → highlighted placeholder; {{src: file p.3}} → source chip. */
+function inlineMarks(md: string, editable: boolean): string {
+  const raw = (match: string) => (editable ? ` data-wd-raw="${esc(match)}"` : "");
+  return md
+    .replace(TODO_MARK, (m: string, k: string, t: string) => `<span class="wd-todo"${raw(m)} title="Not found in the approved knowledge base · 未在知识库中找到">${esc(k)}${t ? (k === "待补充" ? "：" : ": ") + esc(t) : ""}</span>`)
+    .replace(SRC_MARK, (m: string, t: string) => `<span class="wd-src"${raw(m)} title="${esc(t)}">${esc(t.length > 14 ? t.slice(0, 12) + "…" : t)}</span>`);
+}
+
+type Located = { at?: string };
+const located = (token: object) => (token as Located).at;
+// What may stand between two blocks of text in the source: indentation and the markers of lists, quotes, headings and tables.
+const MARKERS = /^[\s>#*+\-|:\d.)[\]xX]*$/;
+const CHART_ONLY = /^\{\{chart[:：]\s*[\w.-]+\s*\}\}$/;
+
+/**
+ * Marks each block of text in `tokens` with the range its inline Markdown occupies in `md`, shifted by `base`.
+ * A block is marked only when that range holds exactly the block's text, so anything unusual (wrapped lines inside a
+ * list or a quote, escaped pipes) stays unmarked rather than pointing at the wrong place.
+ */
+function locate(tokens: Token[], md: string, base: number): void {
+  let cursor = 0;
+  const mark = (token: Token, start: number, end: number) => { (token as Located).at = `${base + start}:${base + end}`; };
+  const text = (token: Token, value: string, limit: number) => {
+    const start = value ? md.indexOf(value, cursor) : -1;
+    if (start < 0 || start + value.length > limit || !MARKERS.test(md.slice(cursor, start)) || CHART_ONLY.test(value.trim())) return;
+    mark(token, start, start + value.length);
+    cursor = start + value.length;
+  };
+  const table = (token: Tokens.Table, start: number) => {
+    const lines = token.raw.split("\n");
+    let lineStart = start;
+    lines.forEach((line, row) => {
+      const cells = row === 0 ? token.header : row === 1 ? [] : token.rows[row - 2] ?? [];
+      const spans = cellSpans(line);
+      if (spans.length === cells.length) {
+        cells.forEach((cell, i) => {
+          const [from, to] = spans[i];
+          if (line.slice(from, to).replace(/\\\|/g, "|") === cell.text) mark(cell as unknown as Token, lineStart + from, lineStart + to);
+        });
+      }
+      lineStart += line.length + 1;
+    });
+  };
+  const visit = (token: Token, limit: number, start: number | null) => {
+    if (token.type === "heading" || token.type === "paragraph") text(token, (token as Tokens.Heading).text, limit);
+    else if (token.type === "text" && (token as Tokens.Text).tokens) text(token, (token as Tokens.Text).text, limit);
+    else if (token.type === "list") {
+      let itemStart = start;
+      for (const item of (token as Tokens.List).items) {
+        // a top-level item starts over at its own first character, so one unmarked item does not cost the ones after it
+        if (itemStart !== null && md.startsWith(item.raw, itemStart)) { cursor = itemStart; itemStart += item.raw.length; } else itemStart = null;
+        for (const child of item.tokens) visit(child, limit, null);
+      }
+    }
+    else if (token.type === "blockquote") for (const child of (token as Tokens.Blockquote).tokens) visit(child, limit, null);
+    else if (token.type === "table" && start !== null) table(token as Tokens.Table, start);
+  };
+  let offset = 0;
+  for (const token of tokens) {
+    cursor = offset;
+    visit(token, offset + token.raw.length, offset);
+    offset += token.raw.length;
+  }
+}
+
+/** The [start, end) of each cell's trimmed text in one table row, split the way GFM splits it. */
+function cellSpans(line: string): [number, number][] {
+  const pipes: number[] = [];
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === "\\") i++;
+    else if (line[i] === "|") pipes.push(i);
+  }
+  const bounds = [-1, ...pipes, line.length];
+  const spans: [number, number][] = [];
+  for (let i = 0; i + 1 < bounds.length; i++) {
+    let from = bounds[i] + 1;
+    let to = bounds[i + 1];
+    const edge = i === 0 || i + 2 === bounds.length;
+    if (edge && !line.slice(from, to).trim()) continue;
+    if (from < to && line[from] === " ") from++;
+    while (from < to && /\s/.test(line[from])) from++;
+    while (to > from && /\s/.test(line[to - 1])) to--;
+    if (from === to && !line.slice(bounds[i] + 1, bounds[i + 1]).trim()) from = to = Math.min(bounds[i] + 2, bounds[i + 1]);
+    spans.push([from, to]);
+  }
+  return spans;
+}
+
+const editor = new Marked({
+  renderer: {
+    heading(token) {
+      const at = located(token);
+      return at ? `<h${token.depth} data-wd-at="${at}">${this.parser.parseInline(token.tokens)}</h${token.depth}>\n` : false;
+    },
+    paragraph(token) {
+      const at = located(token);
+      return at ? `<p data-wd-at="${at}">${this.parser.parseInline(token.tokens)}</p>\n` : false;
+    },
+    tablecell(token) {
+      const at = located(token);
+      if (!at) return false;
+      const tag = token.header ? "th" : "td";
+      return `<${tag}${token.align ? ` align="${token.align}"` : ""} data-wd-at="${at}">${this.parser.parseInline(token.tokens)}</${tag}>\n`;
+    },
+    // the text of a tight list item; a span, because the item may also hold a nested list
+    text(token) {
+      const at = located(token);
+      return at && "tokens" in token && token.tokens ? `<span data-wd-at="${at}">${this.parser.parseInline(token.tokens)}</span>` : false;
+    },
+  },
+});
+
+/** Renders one slide's Markdown with its editable blocks located; `base` is where `md` starts in the deck source. */
+function editableHtml(md: string, base: number): string {
+  const tokens = editor.lexer(md);
+  // the lexer normalises some input (CRLF, tabs); positions would be off, so such a slide is simply not editable
+  if (tokens.map((t) => t.raw).join("") === md) locate(tokens, md, base);
+  return editor
+    .parser(tokens)
+    .split(/(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>)/g)
+    .map((part, idx) => (idx % 2 ? part : part.replace(new RegExp(`${TODO_MARK.source}|${SRC_MARK.source}`, "g"), (m) => inlineMarks(decodeEntities(m), true))))
+    .join("");
+}
+
+/** `at` is where `md` starts in the deck source; given, the slide is rendered editable. */
+function renderSlide(md: string, i: number, data?: DeckData, fileNames?: Record<string, string>, at?: number): { html: string; title: string } {
+  const source = md;
   const classes = ["slide"];
   md = md.replace(/<!--\s*\.class:\s*([\w\s-]+?)\s*-->/g, (_, c: string) => { classes.push(...c.split(/\s+/)); return ""; });
   let useSteps = false;
@@ -67,19 +247,16 @@ function renderSlide(md: string, i: number): { html: string; title: string } {
   const n = md.split(/^\?\?\?\s*$/m);
   if (n.length > 1) { md = n[0]; notes = n.slice(1).join("\n"); }
 
-  // inline conventions for proposals: [[待补充: xxx]] → highlighted placeholder; {{src: file p.3}} → source chip
-  md = md
-    .replace(/\[\[(待补充|TODO|To confirm)[:：]?\s*([^\]]*)\]\]/g, (_, k: string, t: string) => `<span class="wd-todo" title="Not found in the approved knowledge base · 未在知识库中找到">${esc(k)}${t ? (k === "待补充" ? "：" : ": ") + esc(t) : ""}</span>`)
-    .replace(/\{\{src[:：]\s*([^}]+)\}\}/g, (_, t: string) => `<span class="wd-src" title="${esc(t)}">${esc(t.length > 14 ? t.slice(0, 12) + "…" : t)}</span>`);
+  md = inlineMarks(md, false);
 
-  let html = marked.parse(md.trim(), { async: false }) as string;
+  let html = applyDataRefs(at === undefined ? (marked.parse(md.trim(), { async: false }) as string) : editableHtml(source.split(/^\?\?\?\s*$/m)[0], at), data, fileNames, at !== undefined);
   if (useSteps) html = html.replace(/<li>/g, '<li class="wd-step">');
   if (classes.includes("split")) {
     const parts = html.split(/(?=<h3[\s>])/);
     const head = parts[0].startsWith("<h3") ? "" : (parts.shift() as string);
     if (parts.length) html = head + parts.map((p) => `<div class="col">\n${p}</div>`).join("\n");
   }
-  const notesHtml = notes.trim() ? `\n  <aside class="notes">${marked.parse(notes.trim(), { async: false })}</aside>` : "";
+  const notesHtml = notes.trim() ? `\n  <aside class="notes">${applyDataRefs(marked.parse(notes.trim(), { async: false }) as string, data, fileNames)}</aside>` : "";
   const title = decodeEntities((html.match(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/)?.[1] ?? `第 ${i + 1} 页`).replace(/<[^>]+>/g, "")).trim();
   return { html: `<section class="${classes.join(" ")}" data-index="${i + 1}">\n${html}${notesHtml}\n</section>`, title };
 }
@@ -87,29 +264,36 @@ function renderSlide(md: string, i: number): { html: string; title: string } {
 export function buildDeck(src: string, opts: BuildOptions = {}): BuildResult {
   const parsed = parseFrontmatter(src);
   const meta: DeckMeta = { ...parsed.meta, ...Object.fromEntries(Object.entries(opts.meta ?? {}).filter(([, v]) => v != null && v !== "")) };
-  const rendered = splitSlides(parsed.body).map(renderSlide);
+  const slides = splitSlides(parsed.body);
+  const bodyStart = src.length - parsed.body.length;
+  const spans = opts.editable ? slideSpans(parsed.body) : [];
+  const rendered = slides.map((s, i) => {
+    const span = spans.length === slides.length && parsed.body.slice(spans[i].start, spans[i].end) === s ? spans[i] : undefined;
+    return renderSlide(s, i, opts.data, opts.fileNames, span && bodyStart + span.start);
+  });
   const html = renderDocument(meta, rendered.map((r) => r.html), opts);
   return { html, slides: rendered.length, meta, slideTitles: rendered.map((r) => r.title) };
 }
 
 function renderDocument(meta: DeckMeta, slides: string[], opts: BuildOptions): string {
   const title = meta.title || "WebDeck";
-  const theme = meta.theme === "dark" ? "dark" : meta.theme === "vault" ? "vault" : "light";
+  const { meta: theme, css: themeCss } = getTheme(meta.theme);
+  const [cssBefore, cssAfter] = splitThemeCss(themeCss);
   const brandStyle =
-    theme === "vault" && (opts.brand?.primary || opts.brand?.secondary)
+    theme.brand && (opts.brand?.primary || opts.brand?.secondary)
       ? ` style="${opts.brand?.primary ? `--wd-brand:${esc(opts.brand.primary)};` : ""}${opts.brand?.secondary ? `--wd-brand-2:${esc(opts.brand.secondary)};` : ""}"`
       : "";
   const rtl = /^(ar|he|fa|ur)(-|$)/i.test(meta.lang || "");
   return `<!DOCTYPE html>
-<html lang="${esc(meta.lang || "zh-CN")}"${rtl ? ' dir="rtl"' : ""} data-theme="${theme}"${brandStyle}>
+<html lang="${esc(meta.lang || "zh-CN")}"${rtl ? ' dir="rtl"' : ""} data-theme="${theme.slug}"${brandStyle}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="webdeck">
 <title>${esc(title)}</title>
-${meta.description ? `<meta name="description" content="${esc(meta.description)}">\n` : ""}${theme === "vault" ? FONT_LINK + "\n" : ""}${opts.head ?? ""}<style>
-${RUNTIME_CSS}
-</style>
+${meta.description ? `<meta name="description" content="${esc(meta.description)}">\n` : ""}${theme.fonts ? fontLinks(theme.fonts) + "\n" : ""}${opts.head ?? ""}${opts.embedData ? `<script type="application/json" id="webdeck-data">${JSON.stringify(opts.embedData).replace(/</g, "\\u003c")}</script>\n` : ""}<style>
+${cssBefore}${RUNTIME_CSS}
+${cssAfter}</style>
 </head>
 <body>
 <main class="wd-deck">

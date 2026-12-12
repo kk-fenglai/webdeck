@@ -1,0 +1,330 @@
+{
+  "values": {
+    "rev_jul": {
+      "key": "rev_jul",
+      "label": "7月收入",
+      "value": 420,
+      "unit": "万元",
+      "source": {
+        "kind": "cell",
+        "fileId": "q3-sales.xlsx",
+        "sheet": "月度汇总",
+        "cell": "B2"
+      },
+      "edited": null
+    },
+    "rev_aug": {
+      "key": "rev_aug",
+      "label": "8月收入",
+      "value": 465,
+      "unit": "万元",
+      "source": {
+        "kind": "cell",
+        "fileId": "q3-sales.xlsx",
+        "sheet": "月度汇总",
+        "cell": "B3"
+      },
+      "edited": null
+    },
+    "rev_sep": {
+      "key": "rev_sep",
+      "label": "9月收入",
+      "value": 515,
+      "unit": "万元",
+      "source": {
+        "kind": "cell",
+        "fileId": "q3-sales.xlsx",
+        "sheet": "月度汇总",
+        "cell": "B4"
+      },
+      "edited": null
+    },
+    "rev_q3": {
+      "key": "rev_q3",
+      "label": "第三季度收入",
+      "value": 1400,
+      "unit": "万元",
+      "source": {
+        "kind": "derived",
+        "op": "sum",
+        "of": [
+          "rev_jul",
+          "rev_aug",
+          "rev_sep"
+        ]
+      },
+      "edited": null
+    },
+    "rev_q2": {
+      "key": "rev_q2",
+      "label": "第二季度收入",
+      "value": 1250,
+      "unit": "万元",
+      "source": {
+        "kind": "cell",
+        "fileId": "q3-sales.xlsx",
+        "sheet": "月度汇总",
+        "cell": "B6"
+      },
+      "edited": null
+    },
+    "rev_gap": {
+      "key": "rev_gap",
+      "label": "收入较上季增加",
+      "value": 150,
+      "unit": "万元",
+      "source": {
+        "kind": "derived",
+        "op": "diff",
+        "of": [
+          "rev_q3",
+          "rev_q2"
+        ]
+      },
+      "edited": null
+    },
+    "rev_qoq": {
+      "key": "rev_qoq",
+      "label": "收入环比",
+      "value": 12,
+      "unit": "%",
+      "source": {
+        "kind": "derived",
+        "op": "pct_change",
+        "of": [
+          "rev_q3",
+          "rev_q2"
+        ]
+      },
+      "edited": null
+    },
+    "ord_jul": {
+      "key": "ord_jul",
+      "label": "7月订单",
+      "value": 1180,
+      "unit": "单",
+      "source": {
+        "kind": "cell",
+        "fileId": "q3-sales.xlsx",
+        "sheet": "月度汇总",
+        "cell": "C2"
+      },
+      "edited": null
+    },
+    "ord_aug": {
+      "key": "ord_aug",
+      "label": "8月订单",
+      "value": 1290,
+      "unit": "单",
+      "source": {
+        "kind": "cell",
+        "fileId": "q3-sales.xlsx",
+        "sheet": "月度汇总",
+        "cell": "C3"
+      },
+      "edited": null
+    },
+    "ord_sep": {
+      "key": "ord_sep",
+      "label": "9月订单",
+      "value": 1420,
+      "unit": "单",
+      "source": {
+        "kind": "cell",
+        "fileId": "q3-sales.xlsx",
+        "sheet": "月度汇总",
+        "cell": "C4"
+      },
+      "edited": null
+    },
+    "ord25_jul": {
+      "key": "ord25_jul",
+      "label": "去年7月订单",
+      "value": 1020,
+      "unit": "单",
+      "source": {
+        "kind": "cell",
+        "fileId": "q3-sales.xlsx",
+        "sheet": "月度汇总",
+        "cell": "D2"
+      },
+      "edited": null
+    },
+    "ord25_aug": {
+      "key": "ord25_aug",
+      "label": "去年8月订单",
+      "value": 1100,
+      "unit": "单",
+      "source": {
+        "kind": "cell",
+        "fileId": "q3-sales.xlsx",
+        "sheet": "月度汇总",
+        "cell": "D3"
+      },
+      "edited": null
+    },
+    "ord25_sep": {
+      "key": "ord25_sep",
+      "label": "去年9月订单",
+      "value": 1190,
+      "unit": "单",
+      "source": {
+        "kind": "cell",
+        "fileId": "q3-sales.xlsx",
+        "sheet": "月度汇总",
+        "cell": "D4"
+      },
+      "edited": null
+    },
+    "ord_q3": {
+      "key": "ord_q3",
+      "label": "第三季度订单",
+      "value": 3890,
+      "unit": "单",
+      "source": {
+        "kind": "derived",
+        "op": "sum",
+        "of": [
+          "ord_jul",
+          "ord_aug",
+          "ord_sep"
+        ]
+      },
+      "edited": null
+    },
+    "cust_begin": {
+      "key": "cust_begin",
+      "label": "季初客户数",
+      "value": 75,
+      "unit": "家",
+      "source": {
+        "kind": "cell",
+        "fileId": "q3-sales.xlsx",
+        "sheet": "月度汇总",
+        "cell": "B9"
+      },
+      "edited": null
+    },
+    "cust_new": {
+      "key": "cust_new",
+      "label": "新增客户",
+      "value": 14,
+      "unit": "家",
+      "source": {
+        "kind": "cell",
+        "fileId": "q3-sales.xlsx",
+        "sheet": "月度汇总",
+        "cell": "B10"
+      },
+      "edited": null
+    },
+    "cust_lost": {
+      "key": "cust_lost",
+      "label": "流失客户",
+      "value": 3,
+      "unit": "家",
+      "source": {
+        "kind": "cell",
+        "fileId": "q3-sales.xlsx",
+        "sheet": "月度汇总",
+        "cell": "B11"
+      },
+      "edited": null
+    },
+    "cust_gross": {
+      "key": "cust_gross",
+      "label": "新增后客户数",
+      "value": 89,
+      "unit": "家",
+      "source": {
+        "kind": "derived",
+        "op": "sum",
+        "of": [
+          "cust_begin",
+          "cust_new"
+        ]
+      },
+      "edited": null
+    },
+    "cust_total": {
+      "key": "cust_total",
+      "label": "季末客户数",
+      "value": 86,
+      "unit": "家",
+      "source": {
+        "kind": "derived",
+        "op": "diff",
+        "of": [
+          "cust_gross",
+          "cust_lost"
+        ]
+      },
+      "edited": null
+    },
+    "churn": {
+      "key": "churn",
+      "label": "客户流失率",
+      "value": 0.04,
+      "display": "4%",
+      "source": {
+        "kind": "derived",
+        "op": "ratio",
+        "of": [
+          "cust_lost",
+          "cust_begin"
+        ]
+      },
+      "edited": null
+    }
+  },
+  "charts": {
+    "rev_month": {
+      "key": "rev_month",
+      "type": "bar",
+      "title": "月收入（万元）",
+      "categories": [
+        "7月",
+        "8月",
+        "9月"
+      ],
+      "series": [
+        {
+          "name": "2026",
+          "valueKeys": [
+            "rev_jul",
+            "rev_aug",
+            "rev_sep"
+          ]
+        }
+      ]
+    },
+    "ord_trend": {
+      "key": "ord_trend",
+      "type": "line",
+      "title": "月订单数（单）",
+      "categories": [
+        "7月",
+        "8月",
+        "9月"
+      ],
+      "series": [
+        {
+          "name": "2026",
+          "valueKeys": [
+            "ord_jul",
+            "ord_aug",
+            "ord_sep"
+          ]
+        },
+        {
+          "name": "2025",
+          "valueKeys": [
+            "ord25_jul",
+            "ord25_aug",
+            "ord25_sep"
+          ]
+        }
+      ]
+    }
+  }
+}

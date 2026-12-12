@@ -1,6 +1,7 @@
 // Minimal buyer-facing gate pages (password / email / expired / revoked), vault-styled, EN + 中文.
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 
+// theme-lint:off — buyer-facing gate page
 function shell(title: string, body: string, brand = "#1f3a2e") {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500&family=DM+Mono&family=Newsreader:opsz,wght@6..72,400&display=swap" rel="stylesheet">
@@ -13,6 +14,7 @@ label{display:block;font-family:"DM Mono",monospace;text-transform:uppercase;fon
 input{width:100%;box-sizing:border-box;background:transparent;border:0;border-bottom:1px solid rgba(255,255,255,.4);color:#fff;font:16px inherit;padding:8px 0;outline:none;margin-bottom:22px}input:focus{border-color:#fff}
 button{all:unset;cursor:pointer;display:inline-flex;align-items:center;height:38px;padding:0 20px;border-radius:99px;background:#fff;color:#000;font-family:"DM Mono",monospace;text-transform:uppercase;font-size:13px}
 .err{color:#ffd166;font-size:13px;margin:-10px 0 16px}.small{font-size:12px;opacity:.6;margin-top:24px}
+// theme-lint:on
 </style></head><body><div class="fx"></div><div class="card">${body}</div></body></html>`;
 }
 

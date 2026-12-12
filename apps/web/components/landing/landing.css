@@ -1,0 +1,83 @@
+html:has(.landing) { color: #111111; }
+.landing { --bg: #f7f7f5; --band: #efefec; --ink: #111111; --mute: #9a9a9a; --sub: #7b7b7b; --line: #e4e4e0; --on-sub: rgba(255,255,255,.55); }
+.landing .reveal { opacity: 0; transform: translateY(40px); transition: opacity 1s ease, transform 1s ease; }
+.landing .reveal.in { opacity: 1; transform: none; }
+.landing .reveal.d1 { transition-delay: .1s; } .landing .reveal.d2 { transition-delay: .2s; } .landing .reveal.d3 { transition-delay: .3s; }
+/* This file is unlayered, so these classes beat any Tailwind utility on the same element. They own colour, weight and tracking; size and spacing stay in the markup. */
+.landing .h2 { font-size: clamp(34px, 4.2vw, 56px); font-weight: 500; line-height: 1.08; letter-spacing: -.035em; color: var(--ink); }
+.landing .em { color: var(--mute); }
+.landing .title { font-weight: 500; letter-spacing: -.02em; }
+.landing .title a { text-decoration: underline 1px transparent; text-underline-offset: 4px; transition: text-decoration-color .3s; }
+.landing .title a:hover { text-decoration-color: currentColor; }
+.landing .label { font-size: 12px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase; color: var(--mute); }
+.landing .on-ink { background: var(--ink); color: #ffffff; }
+.landing .on-ink .h2 { color: #ffffff; }
+.landing .on-ink .em { color: rgba(255,255,255,.5); }
+.landing .on-ink .label { color: var(--on-sub); }
+.landing .work-card .label { color: rgba(255,255,255,.85); }
+html[lang="zh-CN"] .landing .h2 { letter-spacing: 0; line-height: 1.25; }
+html[lang="zh-CN"] .landing .title, html[lang="zh-CN"] .landing .label { letter-spacing: 0; }
+.landing .btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 42px; padding: 0 21px; border: 1px solid var(--ink); border-radius: 999px; background: var(--ink); color: #ffffff; font-size: 14px; font-weight: 500; white-space: nowrap; transition: transform .25s, background .25s, color .25s, border-color .25s; }
+.landing .btn:hover { transform: translateY(-1px); }
+.landing .btn-line { border-color: var(--line); background: transparent; color: var(--ink); }
+.landing .btn-line:hover { border-color: var(--ink); background: var(--ink); color: #ffffff; transform: none; }
+.landing .card { border: 1px solid var(--line); border-radius: 14px; background: #ffffff; }
+.landing .foot-grid { grid-template-columns: 1fr; }
+@media (min-width: 768px) { .landing .foot-grid { grid-template-columns: 400px 240px 260px 276px; } }
+.landing .hero { position: relative; height: 100vh; min-height: 660px; overflow: hidden; background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
+.landing .hero-dots { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.landing .hero-nav { position: relative; z-index: 3; display: flex; align-items: center; justify-content: center; gap: clamp(18px, 2.6vw, 40px); padding-top: 36px; font-size: 13.5px; }
+.landing .hero-nav.stuck { position: fixed; inset: 0 0 auto 0; z-index: 40; padding-block: 9px; background: #ffffff; box-shadow: 0 1px 2px rgba(0,0,0,.08); animation: drop .3s ease-out; }
+@keyframes drop { from { transform: translateY(-100%); } }
+.landing .hero-brand { display: flex; align-items: center; gap: 8px; margin-right: 10px; font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+.landing .hero-link { color: #3a3a3a; transition: color .2s; }
+.landing .hero-link:hover { color: #000000; }
+.landing .hero-lang { display: flex; gap: 2px; margin-left: 10px; padding: 3px; border-radius: 999px; background: rgba(17,17,17,.06); }
+.landing .hero-lang button { padding: 6px 11px; border-radius: 999px; font-size: 12px; font-weight: 500; color: #6b6b6b; cursor: pointer; transition: background .25s, color .25s, box-shadow .25s; }
+.landing .hero-lang button[aria-pressed="true"] { background: #ffffff; color: #111111; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.landing .hero-signin { padding: 10px 21px; border-radius: 999px; background: #111111; color: #ffffff; font-weight: 500; transition: transform .25s; }
+.landing .hero-signin:hover { transform: translateY(-1px); }
+.landing .hero-copy { position: absolute; z-index: 3; left: 50%; top: 24.5%; width: min(92vw, 720px); transform: translateX(-50%); text-align: center; }
+.landing .hero-copy h1 { font-size: clamp(38px, 3.75vw, 68px); font-weight: 500; line-height: 1.04; letter-spacing: -.035em; }
+.landing .hero-copy h1 span { display: block; color: var(--mute); }
+.landing .hero-copy p { max-width: 340px; margin: 20px auto 0; color: var(--sub); font-size: clamp(13px, 1.02vw, 15.5px); line-height: 1.4; }
+html[lang="zh-CN"] .landing .hero-copy h1 { letter-spacing: 0; line-height: 1.22; }
+html[lang="zh-CN"] .landing .hero-copy p { line-height: 1.6; }
+.landing .hero-cta { position: relative; display: inline-block; margin-top: clamp(34px, 3.6vw, 52px); }
+.landing .hero-cta::before { content: ""; position: absolute; left: 10%; right: 10%; bottom: -6px; height: 16px; border-radius: 50%; background: linear-gradient(90deg, #ffcf5a, #7dffa8, #5ad7ff, #9b7bff, #ff6fd8, #ffb36b); filter: blur(9px); opacity: .85; transition: opacity .3s, filter .3s, bottom .3s; }
+.landing .hero-cta a { position: relative; display: block; padding: 11px 20px; border-radius: 999px; background: #111111; color: #ffffff; font-size: 13.5px; font-weight: 500; transition: transform .3s; }
+.landing .hero-cta:hover::before { bottom: -9px; filter: blur(12px); opacity: 1; }
+.landing .hero-cta:hover a { transform: translateY(-1px); }
+.landing .hero-facts { position: absolute; z-index: 3; bottom: clamp(28px, 6vh, 64px); width: 100%; display: flex; flex-wrap: wrap; justify-content: center; gap: clamp(26px, 4.6vw, 66px); padding: 0 16px; color: #8d8d8d; font-size: clamp(14px, 1.18vw, 17px); font-weight: 500; letter-spacing: -.01em; }
+.landing .hero-facts span { display: flex; align-items: center; gap: 7px; }
+@media (max-width: 760px) {
+  .landing .hero-nav { justify-content: space-between; gap: 10px; padding: 22px 18px 0; }
+  .landing .hero-link { display: none; }
+  .landing .hero-brand { margin-right: auto; }
+  .landing .hero-copy { top: 20%; }
+  .landing .hero-facts { gap: 14px 24px; font-size: 13px; }
+}
+.landing .expert, .landing .faq-side { writing-mode: vertical-rl; rotate: 180deg; color: var(--line); }
+html[lang="zh-CN"] .landing .expert, html[lang="zh-CN"] .landing .faq-side { rotate: none; }
+.landing .dot { width: 8px; height: 8px; border-radius: 50%; background: #cfcfca; transition: background .2s ease; cursor: pointer; }
+.landing .dot.is-on { background: var(--ink); outline: 1px solid var(--ink); outline-offset: 4px; }
+.landing .dot-w { background: rgba(255,255,255,.4); }
+.landing .dot-w.is-on { background: #ffffff; outline-color: #ffffff; }
+.landing .faq-sign { position: relative; flex: none; width: 14px; height: 14px; color: var(--sub); }
+.landing .faq-sign::before, .landing .faq-sign::after { content: ""; position: absolute; left: 0; top: 6px; width: 14px; height: 2px; background: currentColor; transition: transform .2s ease; }
+.landing .faq-sign::after { transform: rotate(90deg); }
+.landing .faq-item.is-open .faq-sign { color: var(--ink); }
+.landing .faq-item.is-open .faq-sign::after { transform: none; }
+.landing .faq-a { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .3s ease; }
+.landing .faq-a > p { overflow: hidden; min-height: 0; }
+.landing .faq-item:not(.is-open) .faq-a > p { padding-bottom: 0; }
+.landing .faq-item.is-open .faq-a { grid-template-rows: 1fr; }
+.landing .work-card img { transition: transform .5s ease; }
+.landing .work-card:hover img { transform: scale(1.05); }
+.landing .work-more { opacity: .3; transition: opacity .3s ease; }
+.landing .work-card:hover .work-more { opacity: 1; }
+.landing .t-slide { display: none; }
+.landing .t-slide.is-on { display: block; animation: fade .5s ease; }
+@keyframes fade { from { opacity: 0; } }
+.landing .bubble { position: absolute; right: 70px; top: 90px; width: 400px; height: 380px; }
+@media (prefers-reduced-motion: reduce) { .landing * { animation: none !important; transition: none !important; } .landing .reveal { opacity: 1; transform: none; } }

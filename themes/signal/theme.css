@@ -1,0 +1,289 @@
+/* signal theme — adapted from beautiful-html-templates "Signal" (MIT): navy and bone surfaces, one antique-gold accent, serif voice / sans substance / mono metadata, hairlines only */
+html[data-theme="signal"] {
+  --sg-navy: #1C2644;
+  --sg-bone: #F0ECE3;
+  --sg-bone-alt: #E6E0D4;
+  --sg-ink: #1A2030;
+  --sg-warm: #E2DCD0;
+  --sg-gold: #C8A870;
+  /* the same gold, deepened so small text on bone clears 4.5:1 */
+  --sg-gold-deep: #806128;
+
+  --wd-bg: var(--sg-bone);
+  --wd-fg: var(--sg-ink);
+  --wd-muted: #5A6270;
+  --wd-accent: var(--sg-gold);
+  --wd-surface: var(--sg-bone-alt);
+  --wd-stage: #D8D2C5;
+  --wd-chart-1: var(--sg-navy);
+  --wd-chart-2: #806128;
+  --wd-chart-3: #5A6270;
+  --wd-chart-4: #9A7A3C;
+  --wd-font: "DM Sans", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --wd-serif: "Source Serif 4", "Noto Sans SC", "PingFang SC", Georgia, serif;
+  --wd-mono: "IBM Plex Mono", "Noto Sans SC", ui-monospace, Menlo, monospace;
+
+  /* per-surface roles; navy slides redefine these */
+  --sg-rule: #CAC4B4;
+  --sg-rule-strong: color-mix(in srgb, var(--sg-ink) 55%, transparent);
+  --sg-accent-text: var(--sg-gold-deep);
+  /* rules and list marks on bone: plain gold is 1.9:1 there and vanishes at 1px */
+  --sg-mark: #9A7A3C;
+  --sg-meta: #5A6270;
+}
+
+/* ---------- surfaces: navy for cover and statements, bone for every reading slide ---------- */
+[data-theme="signal"] .slide.cover,
+[data-theme="signal"] .slide.center {
+  --wd-bg: var(--sg-navy);
+  --wd-fg: var(--sg-warm);
+  --wd-muted: #8A96A8;
+  --sg-rule: #2E3D5C;
+  --sg-rule-strong: #4E5A6E;
+  --sg-accent-text: var(--sg-gold);
+  --sg-mark: var(--sg-gold);
+  --sg-meta: #8A96A8;
+  color: var(--wd-fg);
+}
+[data-theme="signal"] .slide.cover::before,
+[data-theme="signal"] .slide.center::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background:
+    linear-gradient(rgba(255,255,255,.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,.03) 1px, transparent 1px);
+  background-size: 80px 80px;
+}
+[data-theme="signal"] .slide.cover > *,
+[data-theme="signal"] .slide.center > * { position: relative; }
+
+/* ---------- base slide ---------- */
+[data-theme="signal"] .wd-deck { counter-reset: sg-folio; }
+[data-theme="signal"] .slide { counter-increment: sg-folio; padding: 112px 80px 56px; color: var(--wd-fg); }
+
+/* running head on reading slides: hairline with a gold lead-in, mono folio at the right */
+[data-theme="signal"] .slide:not(.cover):not(.center)::after {
+  content: counter(sg-folio, decimal-leading-zero);
+  position: absolute; top: 44px; inset-inline: 80px;
+  padding-bottom: 10px;
+  font: 500 12px/1 var(--wd-mono); letter-spacing: .14em; text-align: end; color: var(--sg-meta);
+  background:
+    linear-gradient(var(--sg-mark), var(--sg-mark)) left bottom / 36px 2px no-repeat,
+    linear-gradient(var(--sg-rule), var(--sg-rule)) left bottom / 100% 1px no-repeat;
+}
+html[data-theme="signal"][dir="rtl"] .slide:not(.cover):not(.center)::after { background-position: right bottom, right bottom; }
+
+/* ---------- type ---------- */
+[data-theme="signal"] .slide h1,
+[data-theme="signal"] .slide h2 {
+  font-family: var(--wd-serif); font-weight: 600; color: var(--wd-fg);
+  font-optical-sizing: auto; text-wrap: balance;
+}
+[data-theme="signal"] .slide h1 { font-size: 66px; line-height: 1.06; letter-spacing: -.01em; }
+[data-theme="signal"] .slide h2 { font-size: 40px; line-height: 1.16; letter-spacing: -.01em; margin: 0 0 28px; max-width: 30em; }
+
+/* kicker: mono uppercase, gold, led by the 36px gold rule */
+[data-theme="signal"] .slide h3 {
+  display: flex; align-items: center; gap: 14px;
+  font: 500 13px/1.3 var(--wd-mono); letter-spacing: .16em; text-transform: uppercase;
+  color: var(--sg-accent-text); margin: 0 0 18px;
+}
+[data-theme="signal"] .slide h3::before { content: ""; flex: none; width: 36px; height: 1px; background: var(--sg-mark); }
+
+[data-theme="signal"] .slide p,
+[data-theme="signal"] .slide li { font-size: 22px; line-height: 1.55; }
+[data-theme="signal"] .slide p { margin: 0 0 16px; }
+[data-theme="signal"] .slide ul { padding-inline-start: 1.5em; }
+[data-theme="signal"] .slide ol { padding-inline-start: 2.1em; }
+[data-theme="signal"] .slide li { margin-bottom: 12px; padding-inline-start: .3em; }
+[data-theme="signal"] .slide ul > li::marker { content: "— "; font-family: var(--wd-mono); color: var(--sg-mark); }
+[data-theme="signal"] .slide ol > li::marker { content: counter(list-item, decimal-leading-zero) "  "; font: 500 .72em var(--wd-mono); color: var(--sg-accent-text); }
+
+/* the Signal moment: emphasis is italic serif in gold, in headlines and in body alike */
+[data-theme="signal"] .slide em { font-family: var(--wd-serif); font-style: italic; font-weight: inherit; color: var(--sg-accent-text); }
+[data-theme="signal"] .slide strong { color: var(--wd-fg); font-weight: 600; }
+
+[data-theme="signal"] .slide a {
+  color: var(--wd-fg); text-decoration: none;
+  border-bottom: 1px solid var(--sg-mark); padding-bottom: 1px;
+}
+
+/* ---------- tables: ruled like a printed schedule ---------- */
+[data-theme="signal"] .slide table { font-size: 20px; border-top: 1px solid var(--sg-rule-strong); border-bottom: 1px solid var(--sg-rule-strong); margin: 4px 0 20px; font-variant-numeric: tabular-nums lining-nums; }
+[data-theme="signal"] .slide th,
+[data-theme="signal"] .slide td { padding: 13px 20px 13px 0; border-bottom: 1px solid var(--sg-rule); vertical-align: top; }
+[data-theme="signal"] .slide th {
+  font: 500 12px/1.3 var(--wd-mono); letter-spacing: .14em; text-transform: uppercase;
+  color: var(--sg-meta); padding-top: 14px; padding-bottom: 12px;
+  border-bottom-color: var(--sg-rule-strong);
+}
+[data-theme="signal"] .slide tr:last-child td { border-bottom: 0; }
+[data-theme="signal"] .slide td:first-child { font-weight: 500; }
+
+/* ---------- quotes, code, images ---------- */
+[data-theme="signal"] .slide blockquote {
+  border: 0; padding: 0; margin: 0 0 28px;
+  font-family: var(--wd-serif); font-size: 34px; font-weight: 400; line-height: 1.3; letter-spacing: -.005em; color: var(--wd-fg);
+}
+[data-theme="signal"] .slide blockquote::before { content: ""; display: block; width: 36px; height: 1px; background: var(--sg-mark); margin-bottom: 28px; }
+[data-theme="signal"] .slide blockquote p { margin: 0; font-size: inherit; line-height: inherit; color: inherit; }
+[data-theme="signal"] .slide code { font-family: var(--wd-mono); border-radius: 0; background: var(--wd-surface); padding: 1px 6px; }
+[data-theme="signal"] .slide pre { border-radius: 0; background: var(--wd-surface); border-top: 1px solid var(--sg-rule-strong); padding: 22px 26px; }
+[data-theme="signal"] .slide pre code { font-size: 19px; padding: 0; }
+[data-theme="signal"] .slide img { border-radius: 0; }
+
+/* ---------- cover ---------- */
+[data-theme="signal"] .slide.cover { justify-content: flex-end; padding: 80px 80px 72px; }
+[data-theme="signal"] .slide.cover::after { content: none; }
+[data-theme="signal"] .slide.cover h1 { font-size: 76px; line-height: 1.02; letter-spacing: -.02em; max-width: 15em; margin: 0 0 40px; }
+[data-theme="signal"] .slide.cover h1::before { content: ""; display: block; width: 36px; height: 1px; background: var(--sg-mark); margin-bottom: 36px; }
+[data-theme="signal"] .slide.cover p {
+  font-size: 20px; line-height: 1.5; color: var(--wd-muted);
+  border-top: 1px solid var(--sg-rule); padding-top: 18px; margin: 0; max-width: none;
+}
+
+/* ---------- statement (.center): navy, set left on a vertical centre, not a centred poster ---------- */
+[data-theme="signal"] .slide.center { justify-content: center; align-items: flex-start; text-align: start; padding: 80px 160px 80px 80px; }
+[data-theme="signal"] .slide.center h2 { font-size: 56px; line-height: 1.08; margin-bottom: 32px; }
+[data-theme="signal"] .slide.center h2::before { content: ""; display: block; width: 36px; height: 1px; background: var(--sg-mark); margin-bottom: 32px; }
+[data-theme="signal"] .slide.center blockquote { font-size: 44px; line-height: 1.24; max-width: 22em; }
+[data-theme="signal"] .slide.center > p { color: var(--wd-muted); font-size: 20px; }
+[data-theme="signal"] .slide.center blockquote + p { font: 500 13px/1.5 var(--wd-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--wd-muted); }
+[data-theme="signal"] .slide.center > p strong { color: var(--wd-fg); }
+
+/* ---------- split: two columns parted by one vertical hairline ---------- */
+[data-theme="signal"] .slide.split { gap: 32px 0; }
+[data-theme="signal"] .slide.split > h2 { margin-bottom: 4px; }
+[data-theme="signal"] .slide.split > .col { padding-inline-end: 48px; }
+[data-theme="signal"] .slide.split > .col + .col { border-inline-start: 1px solid var(--sg-rule); padding-inline: 48px 0; }
+
+/* ---------- proposal marks ---------- */
+[data-theme="signal"] .slide .wd-todo {
+  color: var(--wd-fg);
+  background: color-mix(in srgb, var(--sg-gold) 16%, transparent);
+  border: 1px dashed var(--sg-accent-text);
+  padding: 0 .35em; margin: 0 .05em;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+  cursor: help;
+}
+[data-theme="signal"] .slide .wd-src {
+  display: inline-block; vertical-align: .35em; margin-inline-start: 6px;
+  font: 400 11px/1.5 var(--wd-mono); letter-spacing: .02em; color: var(--sg-meta);
+  border: 1px solid var(--sg-rule); padding: 0 6px; cursor: help;
+}
+
+/* ---------- Chinese: one family across roles, colour-only emphasis, no tracking ---------- */
+html[data-theme="signal"]:lang(zh) .slide h1,
+html[data-theme="signal"]:lang(zh) .slide h2,
+html[data-theme="signal"]:lang(zh) .slide blockquote { letter-spacing: 0; font-weight: 700; line-height: 1.25; }
+/* one face per sentence: Latin words in a Chinese headline would otherwise drop into the serif */
+html[data-theme="signal"]:lang(zh) .slide h1,
+html[data-theme="signal"]:lang(zh) .slide h2,
+html[data-theme="signal"]:lang(zh) .slide blockquote,
+html[data-theme="signal"]:lang(zh) .slide em { font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", var(--wd-font); }
+html[data-theme="signal"]:lang(zh) .slide blockquote { font-weight: 500; line-height: 1.4; }
+html[data-theme="signal"]:lang(zh) .slide em { font-style: normal; }
+html[data-theme="signal"]:lang(zh) .slide p,
+html[data-theme="signal"]:lang(zh) .slide li { line-height: 1.75; }
+html[data-theme="signal"]:lang(zh) .slide h3,
+html[data-theme="signal"]:lang(zh) .slide th,
+html[data-theme="signal"]:lang(zh) .slide.center blockquote + p { letter-spacing: 0; text-transform: none; }
+html[data-theme="signal"]:lang(zh) .slide h3 { font-size: 15px; }
+html[data-theme="signal"]:lang(zh) .slide th { font-size: 14px; }
+
+/* ---------- chrome ---------- */
+[data-theme="signal"] .wd-progress { height: 2px; background: var(--sg-mark); }
+[data-theme="signal"] .wd-counter {
+  font: 500 12px/1 var(--wd-mono); letter-spacing: .1em; color: var(--wd-muted);
+  background: color-mix(in srgb, var(--sg-ink) 88%, transparent); color: #8A96A8; border-radius: 0;
+}
+[data-theme="signal"] .wd-counter button { color: var(--sg-warm); }
+
+/* navy slides: the bone-slide series colours would vanish on navy, so charts there use the light set */
+[data-theme="signal"] .slide.cover, [data-theme="signal"] .slide.center {
+  --wd-chart-1: var(--sg-gold); --wd-chart-2: var(--sg-bone); --wd-chart-3: #8A96A8; --wd-chart-4: var(--sg-warm);
+}
+
+/* web form: bone and deeper bone for reading sections, navy for the cover and statements. The page colours live on
+ * <body>, so inside a section the per-surface roles point at the page's variables and every rule above follows the tone.
+ * The two golds are registered as colours so they fade with the background instead of flipping against it. */
+@property --sg-web-accent { syntax: "<color>"; inherits: true; initial-value: #806128; }
+@property --sg-web-mark { syntax: "<color>"; inherits: true; initial-value: #9A7A3C; }
+@media screen {
+  [data-theme="signal"] body.wd-web {
+    --wd-web-muted: #5A6270; --wd-web-line: #CAC4B4;
+    --wd-motion-dist: clamp(16px, 2vw, 24px); --wd-motion-dur: .9s; --wd-motion-gap: 110ms;
+  }
+  /* the 80px grid is on the page at 3% white all the time: invisible on bone, it appears as the page turns navy */
+  [data-theme="signal"] body.wd-web[data-tone] {
+    background-image: linear-gradient(rgba(255,255,255,.03) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.03) 1px, transparent 1px);
+    background-size: 80px 80px;
+  }
+  [data-theme="signal"] body.wd-web[data-tone="b"] { --wd-web-bg: var(--sg-bone-alt); --wd-web-line: #BDB6A4; }
+  [data-theme="signal"] body.wd-web[data-tone="band"],
+  [data-theme="signal"] body.wd-web[data-tone="cover"] {
+    --wd-web-bg: var(--sg-navy); --wd-web-fg: var(--sg-warm); --wd-web-muted: #8A96A8; --wd-web-line: #2E3D5C;
+    --wd-chart-1: var(--sg-gold); --wd-chart-2: var(--sg-bone); --wd-chart-3: #8A96A8; --wd-chart-4: var(--sg-warm);
+  }
+  [data-theme="signal"] body.wd-web .wd-deck {
+    --sg-web-accent: var(--sg-gold-deep); --sg-web-mark: #9A7A3C;
+    transition: --sg-web-accent .7s ease, --sg-web-mark .7s ease;
+  }
+  /* deep gold alone is 4.4:1 on the deeper bone */
+  [data-theme="signal"] body.wd-web[data-tone="b"] .wd-deck { --sg-web-accent: color-mix(in srgb, var(--sg-gold-deep) 90%, var(--sg-ink)); --sg-web-mark: #8C6E34; }
+  [data-theme="signal"] body.wd-web[data-tone="band"] .wd-deck,
+  [data-theme="signal"] body.wd-web[data-tone="cover"] .wd-deck { --sg-web-accent: var(--sg-gold); --sg-web-mark: var(--sg-gold); }
+  [data-theme="signal"] body.wd-web .slide {
+    --wd-bg: var(--wd-web-bg); --wd-fg: var(--wd-web-fg); --wd-muted: var(--wd-web-muted);
+    --wd-surface: color-mix(in srgb, var(--wd-web-fg) 8%, transparent);
+    --sg-rule: var(--wd-web-line); --sg-rule-strong: color-mix(in srgb, var(--wd-web-fg) 50%, transparent);
+    --sg-accent-text: var(--sg-web-accent); --sg-mark: var(--sg-web-mark); --sg-meta: var(--wd-web-muted);
+    --wd-chart-1: inherit; --wd-chart-2: inherit; --wd-chart-3: inherit; --wd-chart-4: inherit;
+  }
+  [data-theme="signal"] body.wd-web .slide.cover::before,
+  [data-theme="signal"] body.wd-web .slide.center::before { content: none; }
+  [data-theme="signal"] body.wd-web .slide:not(.cover):not(.center)::after { top: clamp(26px, 5vh, 52px); inset-inline: clamp(22px, 6vw, 96px); }
+
+  [data-theme="signal"] body.wd-web .slide h1 { font-size: clamp(34px, 5.4vw, 76px); }
+  [data-theme="signal"] body.wd-web .slide h2 { font-size: clamp(27px, 3.5vw, 48px); max-width: 30em; }
+  [data-theme="signal"] body.wd-web .slide h3 { font-size: clamp(11px, 1vw, 13px); }
+  [data-theme="signal"] body.wd-web .slide th { font-size: clamp(10px, .95vw, 12px); border-bottom-color: var(--sg-rule-strong); }
+  [data-theme="signal"] body.wd-web .slide th,
+  [data-theme="signal"] body.wd-web .slide td { padding: clamp(9px, 1vw, 13px) clamp(12px, 1.6vw, 20px) clamp(9px, 1vw, 13px) 0; }
+  [data-theme="signal"] body.wd-web .slide blockquote { padding: 0; color: var(--wd-web-fg); font-size: clamp(22px, 2.9vw, 38px); }
+  [data-theme="signal"] body.wd-web .slide blockquote::before { margin-bottom: clamp(18px, 2.2vw, 28px); }
+
+  [data-theme="signal"] body.wd-web .slide.cover h1 { font-size: clamp(38px, 7vw, 100px); margin-bottom: clamp(26px, 3.2vw, 44px); }
+  [data-theme="signal"] body.wd-web .slide.cover h1::before { margin-bottom: clamp(24px, 3vw, 40px); }
+  [data-theme="signal"] body.wd-web .slide.cover p { font-size: clamp(15px, 1.5vw, 20px); }
+  [data-theme="signal"] body.wd-web .slide.center h2 { font-size: clamp(32px, 5.4vw, 72px); max-width: 16em; }
+  [data-theme="signal"] body.wd-web .slide.center h2::before { margin-bottom: clamp(22px, 2.6vw, 34px); }
+  [data-theme="signal"] body.wd-web .slide.center blockquote { font-size: clamp(25px, 4vw, 56px); }
+  [data-theme="signal"] body.wd-web .slide.center > p { font-size: clamp(15px, 1.5vw, 20px); }
+  [data-theme="signal"] body.wd-web .slide.center blockquote + p { font-size: clamp(11px, 1vw, 13px); }
+  [data-theme="signal"] body.wd-web .slide.split { gap: 28px 0; }
+  [data-theme="signal"] body.wd-web .slide.split > .col { padding-inline-end: clamp(20px, 3.8vw, 56px); }
+  [data-theme="signal"] body.wd-web .slide.split > .col + .col { padding-inline: clamp(20px, 3.8vw, 56px) 0; }
+  html[data-theme="signal"]:lang(zh) body.wd-web .slide h3 { font-size: clamp(13px, 1.2vw, 15px); }
+  html[data-theme="signal"]:lang(zh) body.wd-web .slide th { font-size: clamp(12px, 1.1vw, 14px); }
+  html[data-theme="signal"]:lang(zh) body.wd-web .slide.center blockquote + p { font-size: clamp(13px, 1.2vw, 15px); }
+
+  /* chrome: hairline boxes and mono capitals */
+  [data-theme="signal"] body.wd-web .wd-progress { background: var(--sg-gold-deep); }
+  [data-theme="signal"] body.wd-web[data-tone="band"] .wd-progress,
+  [data-theme="signal"] body.wd-web[data-tone="cover"] .wd-progress { background: var(--sg-gold); }
+  [data-theme="signal"] body.wd-web .wd-counter button { border-radius: 0; }
+  [data-theme="signal"] body.wd-web .wd-nav { border-radius: 0; font: 500 11px/1 var(--wd-mono); letter-spacing: .1em; text-transform: uppercase; }
+  [data-theme="signal"] body.wd-web .wd-more { font: 500 11px/1.4 var(--wd-mono); letter-spacing: .14em; text-transform: uppercase; border-bottom-color: var(--sg-gold-deep); }
+  [data-theme="signal"] body.wd-web .wd-hint { border-width: 1px; border-radius: 0; }
+  [data-theme="signal"] body.wd-web .wd-tip { border-radius: 0; background: var(--sg-ink); color: var(--sg-warm); font-family: var(--wd-mono); }
+  html[data-theme="signal"]:lang(zh) body.wd-web .wd-nav,
+  html[data-theme="signal"]:lang(zh) body.wd-web .wd-more { letter-spacing: 0; text-transform: none; }
+}
+@media screen and (max-width: 760px) {
+  [data-theme="signal"] body.wd-web .slide.split { gap: 0; }
+  [data-theme="signal"] body.wd-web .slide.split > .col { padding: 18px 0 0; }
+  [data-theme="signal"] body.wd-web .slide.split > .col + .col { border-inline-start: 0; border-top: 1px solid var(--sg-rule); padding: 20px 0 0; margin-top: 8px; }
+}
+@media screen and (prefers-reduced-motion: reduce) {
+  [data-theme="signal"] body.wd-web .wd-deck { transition: none; }
+}

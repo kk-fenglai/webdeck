@@ -1,0 +1,59 @@
+"use client";
+import { useRef, type ReactNode } from "react";
+import { ArrowUp, Plus, X } from "lucide-react";
+import { useT } from "@/components/i18n";
+import { UPLOAD_ACCEPT } from "@/lib/extract/formats";
+
+/** Capsule input at the bottom of the AI panel, with the "editing page N ✕" line above it. */
+export function PanelComposer({ value, onChange, onSubmit, disabled = false, placeholder, selectedLabel, onClearSelected, onFiles, attachments, busy = false, sendEmpty = false }: {
+  value: string;
+  onChange: (v: string) => void;
+  onSubmit: () => void;
+  disabled?: boolean;
+  placeholder: string;
+  selectedLabel: string | null;
+  /** Omitted when nothing is selected: the line then names the default target without a clear button. */
+  onClearSelected?: () => void;
+  onFiles?: (f: FileList) => void;
+  attachments?: ReactNode;
+  busy?: boolean;
+  /** Lets the turn be sent with nothing typed, when files that are ready to go say enough. */
+  sendEmpty?: boolean;
+}) {
+  const t = useT();
+  const file = useRef<HTMLInputElement>(null);
+  const blocked = disabled || busy;
+  return (
+    <div className="flex flex-col gap-1.5">
+      {selectedLabel && (
+        <div className="ml-3 flex items-center gap-1 text-xs text-muted">
+          <span className="truncate">{selectedLabel}</span>
+          {onClearSelected && (
+            <button type="button" onClick={onClearSelected} aria-label={t("取消选择")} className="flex size-5 shrink-0 items-center justify-center rounded-full hover:bg-hover">
+              <X size={12} />
+            </button>
+          )}
+        </div>
+      )}
+      {attachments}
+      <form aria-busy={busy} onSubmit={(e) => { e.preventDefault(); if (!blocked && (value.trim() || sendEmpty)) onSubmit(); }}
+        className="composer-shadow flex h-12 items-center gap-1 rounded-[28px] border border-line bg-background px-[3px]">
+        {onFiles && (
+          <>
+            <button type="button" onClick={() => file.current?.click()} disabled={blocked} aria-label={t("添加文件")}
+              className="flex size-10 shrink-0 items-center justify-center rounded-full hover:bg-hover disabled:opacity-45">
+              <Plus size={22} />
+            </button>
+            <input ref={file} type="file" multiple hidden accept={UPLOAD_ACCEPT} onChange={(e) => { if (e.target.files?.length) onFiles(e.target.files); e.target.value = ""; }} />
+          </>
+        )}
+        <input value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} placeholder={placeholder} aria-label={placeholder}
+          className={`min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder ${onFiles ? "" : "pl-3"}`} />
+        <button type="submit" disabled={blocked || !(value.trim() || sendEmpty)} aria-label={t("发送")}
+          className="mr-[3px] flex size-9 shrink-0 items-center justify-center rounded-full bg-send text-white disabled:opacity-45">
+          <ArrowUp size={18} strokeWidth={2.5} />
+        </button>
+      </form>
+    </div>
+  );
+}

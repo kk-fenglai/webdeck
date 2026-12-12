@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "deck_permissions_principal" ON "deck_permissions" USING btree ("deck_id","principal_kind","principal_id");

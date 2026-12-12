@@ -1,0 +1,1 @@
+ALTER TABLE "deck_messages" ADD COLUMN "notices" jsonb;

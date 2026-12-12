@@ -1,7 +1,7 @@
 // Knowledge base page and its action messages.
 export const KNOWLEDGE: Record<string, string> = {
   "把产品目录、报价单、公司介绍喂进来，agent 只会引用这里「已审核」的事实。": "Feed in product catalogues, price lists and company profiles. The agent only cites facts approved here.",
-  "未配置 ANTHROPIC_API_KEY：PDF / PPT 不会自动抽取，Excel / CSV 仍可解析": "ANTHROPIC_API_KEY isn't set: PDF / PPT won't be extracted, Excel / CSV still parse",
+  "未配置 AI 密钥：PDF / PPT 不会自动抽取，Excel / CSV 仍可解析": "The AI key isn't set: PDF / PPT won't be extracted, Excel / CSV still parse",
   "AI mock 模式": "AI mock mode",
   "已收到，正在后台抽取产品卡片。刷新页面查看进度。": "Received — product cards are being extracted in the background. Refresh to see progress.",
   "卡片已保存。": "Card saved.",
@@ -26,6 +26,7 @@ export const KNOWLEDGE: Record<string, string> = {
   上传资料: "Upload files",
   "PDF、Excel / CSV、PPT、Word、图片，单个 ≤ 50MB。Excel 和 CSV 按表头直接解析；PDF 和 PPT 由 Claude 抽取，每个参数都带页码来源。": "PDF, Excel / CSV, PPT, Word or images, up to 50 MB each. Excel and CSV are parsed by their headers; PDF and PPT are extracted by Claude, with a page source on every spec.",
   上传并抽取: "Upload and extract",
+  "上传中…": "Uploading…",
   导入网页: "Import a web page",
   网址: "URL",
   抓取: "Fetch",
@@ -74,4 +75,18 @@ export const KNOWLEDGE: Record<string, string> = {
   "请输入 http(s) 开头的网址": "Enter a URL starting with http(s)",
   抓取失败: "Fetch failed",
   读取失败: "Read failed",
+  // why a file could not be read (lib/extract)
+  "文件有密码保护，请去掉密码后再上传": "the file is password-protected. Remove the password and upload it again",
+  认不出这个文件的格式: "this file's format is not recognised",
+  "不支持压缩包，请解压后上传里面的文件": "archives are not supported. Unzip it and upload the files inside",
+  "文件已损坏，读不出文字": "the file is damaged and its text cannot be read",
+  "这是 Word 95 或更早的格式，请另存为 .docx 再上传": "this is a Word 95 or older file. Save it as .docx and upload it again",
+  "图片超过 4MB，请压缩后再上传": "the picture is over 4 MB. Compress it and upload it again",
+  "文件打不开，可能已损坏，或者内容和扩展名不符": "the file cannot be opened. It may be damaged, or its content may not match its extension",
+  "文件里只有图片或扫描页，没有读出文字": "the file holds only pictures or scanned pages, and no text could be read from them",
+  文件里没有读到文字: "no text was found in the file",
+  "这本电子书有版权保护（DRM），读不出文字": "this e-book is rights-managed (DRM) and its text cannot be read",
+  "不支持这个 .pages 文件，请先导出为 Word 或 PDF 再上传": "this .pages file is not supported. Export it as Word or PDF first",
+  "不支持这个 .key 文件，请先导出为 PowerPoint 或 PDF 再上传": "this .key file is not supported. Export it as PowerPoint or PDF first",
+  "不支持这个 .numbers 文件，请先导出为 Excel 或 CSV 再上传": "this .numbers file is not supported. Export it as Excel or CSV first",
 };

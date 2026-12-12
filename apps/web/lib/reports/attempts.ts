@@ -1,0 +1,63 @@
+// One AI turn across its model calls: what has been accepted, how the latest call ended, and what a further call
+// is told. Pure, no DB.
+import type { DeckChart, DeckValue } from "../../../../packages/deck/src/data";
+
+/** Model calls a turn may add to its first one. */
+export const MAX_REPAIRS = 2;
+
+/** How one model call ended. */
+export type AttemptEnd =
+  | { kind: "complete" }
+  /** The output limit cut it off. */
+  | { kind: "truncated" }
+  /** The parser refused the output: invalid <data>, or it ended inside a tag. */
+  | { kind: "rejected"; reason: string }
+  /** The API failed or the model refused. Never repaired. */
+  | { kind: "failed"; message: string }
+  | { kind: "aborted" };
+
+type Repairable = Extract<AttemptEnd, { kind: "truncated" | "rejected" }>;
+
+/**
+ * A turn across its model calls. What is accepted is final: a later call adds to it and never rewrites it, so a
+ * slide is shown once and keeps its position.
+ */
+export type TurnDraft = {
+  slides: string[];
+  values: DeckValue[];
+  charts: DeckChart[];
+  /** <data> entries the parser dropped as malformed. */
+  rejected: { key: string; reason: string }[];
+  reply: string;
+  /** Model calls made so far. */
+  calls: number;
+  /** Null before the first call. */
+  last: AttemptEnd | null;
+};
+
+/** What a further model call in the same turn is told about the calls before it. */
+export type Repair =
+  /** Nothing was accepted: the whole turn is asked for again. */
+  | { kind: "retry"; cause: Repairable }
+  /** Something was accepted: only what is missing is asked for. */
+  | { kind: "continue"; cause: Repairable; slides: string[]; values: DeckValue[]; charts: DeckChart[] };
+
+export const newDraft = (): TurnDraft => ({ slides: [], values: [], charts: [], rejected: [], reply: "", calls: 0, last: null });
+
+/** The further call this turn should make, or null when it is finished or out of calls. A turn starts over at most once. */
+export function nextRepair(d: TurnDraft): Repair | null {
+  const cause = d.last;
+  if (!cause || (cause.kind !== "truncated" && cause.kind !== "rejected") || d.calls > MAX_REPAIRS) return null;
+  if (d.slides.length || d.values.length || d.charts.length) {
+    // copies: the draft goes on growing while the call that is told this runs
+    return { kind: "continue", cause, slides: [...d.slides], values: [...d.values], charts: [...d.charts] };
+  }
+  return d.calls === 1 ? { kind: "retry", cause } : null;
+}
+
+/** Why a call that did not complete stopped, for the run log and the person. */
+export function endReason(end: Exclude<AttemptEnd, { kind: "complete" }>): string {
+  if (end.kind === "truncated") return "输出过长被截断，请缩小范围后重试";
+  if (end.kind === "rejected") return end.reason;
+  return end.kind === "failed" ? end.message : "已中止";
+}

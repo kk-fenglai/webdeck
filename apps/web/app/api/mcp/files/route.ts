@@ -1,0 +1,71 @@
+import { NextRequest, NextResponse } from "next/server";
+import { membershipForToken } from "@/lib/api-auth";
+import { keepUpload, reading, UploadRefused } from "@/lib/connector/generation";
+import { CALLS_PER_MINUTE, rateLimit } from "@/lib/connector/limits";
+import { MAX_FILE_BYTES } from "@/lib/extract/text";
+import { refuseUpload, type UploadRequest } from "@/lib/upload-ticket";
+import type { Membership } from "@/lib/tenant";
+import { startUpload, takeUpload } from "@/lib/uploads";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 120;
+
+const perMinute = rateLimit(CALLS_PER_MINUTE, 60_000);
+/** A stalled upload holds the reading queue no longer than this. */
+const RECEIVE_MS = 60_000;
+/** Room for the multipart envelope around a file of the largest size. */
+const ENVELOPE = 1024 * 1024;
+
+const refuse = (status: number, error: string, headers?: Record<string, string>) => NextResponse.json({ error }, { status, headers });
+
+/**
+ * Uploads one file for a later generate_page, authorised by the same access token as the connector. Small files are sent here:
+ *   curl -F "file=@report.pdf" -H "Authorization: Bearer <token>" <site>/api/mcp/files
+ * Hosts cap request bodies (4.5 MB on Vercel), so a bigger file goes straight to storage: POST {name, size, type} for an
+ * upload_url, PUT the file there, then POST {key}. Either way the file is read at once, the way the site reads an upload,
+ * and the answer is its file_id or why it could not be read.
+ */
+export async function POST(req: NextRequest) {
+  const m = await membershipForToken(req.headers.get("authorization"));
+  if (!m) return refuse(401, "A valid WebDeck access token is required. Create one in WebDeck under Settings.", { "www-authenticate": "Bearer" });
+  if (!perMinute(m.tokenId).ok) return refuse(429, `Too many uploads: at most ${CALLS_PER_MINUTE} a minute. Wait a moment.`);
+  if (Number(req.headers.get("content-length")) > MAX_FILE_BYTES + ENVELOPE) return refuse(413, "The file is over 50 MB.");
+  if (req.headers.get("content-type")?.startsWith("application/json")) return throughStorage(m, await req.json().catch(() => ({})));
+  try {
+    // the body is taken off the socket inside the queue, so uploads sent together are not all in memory at once
+    return NextResponse.json(await reading(async () => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const slow = new Promise<"slow">((r) => { timer = setTimeout(r, RECEIVE_MS, "slow"); });
+      const form = await Promise.race([req.formData().catch(() => null), slow]).finally(() => clearTimeout(timer));
+      if (form === "slow") throw new UploadRefused(408, "The upload took too long to arrive.");
+      const f = form?.get("file");
+      if (!(f instanceof File)) throw new UploadRefused(400, 'Send the file as multipart form data in a field named "file".');
+      return keepUpload(m, { name: f.name, mime: f.type || null, data: new Uint8Array(await f.arrayBuffer()) });
+    }));
+  } catch (e) {
+    return failed(e);
+  }
+}
+
+/** {name, size, type} → where to PUT the file; {key} → that file, read and kept. */
+async function throughStorage(m: Membership, body: { key?: unknown; name?: string; size?: number; type?: string }) {
+  if (body.key === undefined) {
+    const refused = refuseUpload(body);
+    if (refused) return refuse(Number(body.size) > 0 ? 413 : 400, refused);
+    const t = await startUpload(m.org.id, body as UploadRequest);
+    return NextResponse.json({ upload_url: t.url, method: t.method, headers: t.headers, key: t.key });
+  }
+  try {
+    const f = await takeUpload(m.org.id, body.key);
+    if (!f) throw new UploadRefused(400, "Nothing was uploaded under this key, or it is not yours. PUT the file to upload_url first.");
+    return NextResponse.json(await reading(() => keepUpload(m, { ...f, key: body.key as string })));
+  } catch (e) {
+    return failed(e);
+  }
+}
+
+function failed(e: unknown) {
+  if (e instanceof UploadRefused) return refuse(e.status, e.message);
+  console.error("[webdeck] connector upload", e);
+  return refuse(500, "WebDeck could not keep this file because of an internal error.");
+}

@@ -1,0 +1,103 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { ReportStreamParser, type ReportEvent } from "./stream";
+
+const DATA = JSON.stringify({
+  values: [{ key: "a", label: "A", value: 1, source: null }],
+  charts: [{ key: "c", type: "bar", categories: ["x"], series: [{ name: "s", valueKeys: ["a"] }] }],
+});
+const FULL = `前言会被忽略\n<data>${DATA}</data>\n<slide>\n# 一\n{{v:a}}\n</slide>\n<slide>\n## 二\n</slide>\n<reply>已生成两页</reply>\n`;
+
+const run = (chunks: string[]) => {
+  const p = new ReportStreamParser();
+  const out: ReportEvent[] = [];
+  for (const c of chunks) out.push(...p.push(c));
+  out.push(...p.end());
+  return out;
+};
+
+test("emits data, slides in order, then reply", () => {
+  const ev = run([FULL]);
+  assert.deepEqual(ev.map((e) => e.type), ["data", "slide", "slide", "reply"]);
+  const d = ev[0] as Extract<ReportEvent, { type: "data" }>;
+  assert.equal(d.values[0].key, "a");
+  assert.equal(d.values[0].edited, null);
+  assert.equal(d.charts[0].key, "c");
+  assert.deepEqual(ev.slice(1, 3).map((e) => (e as { index: number }).index), [0, 1]);
+  assert.equal((ev[1] as { markdown: string }).markdown, "# 一\n{{v:a}}");
+  assert.equal((ev[3] as { text: string }).text, "已生成两页");
+});
+
+test("tags split across chunk boundaries are handled", () => {
+  const chunks = FULL.match(/[\s\S]{1,3}/g)!;
+  assert.deepEqual(run(chunks), run([FULL]));
+});
+
+test("a slide is emitted only when its closing tag arrives", () => {
+  const p = new ReportStreamParser();
+  assert.deepEqual(p.push("<slide>\n# 一\n正文"), []);
+  assert.deepEqual(p.push("</slid"), []);
+  const ev = p.push("e>");
+  assert.equal(ev.length, 1);
+  assert.equal(ev[0].type, "slide");
+});
+
+test("invalid JSON in <data> emits an error event and no data", () => {
+  const ev = run(["<data>{not json</data><slide>x</slide>"]);
+  assert.equal(ev.filter((e) => e.type === "data").length, 0);
+  assert.equal(ev[0].type, "error");
+});
+
+test("end() on a truncated stream emits error and does not emit the partial slide", () => {
+  const ev = run(["<slide>完整</slide><slide>半页没有结尾"]);
+  assert.deepEqual(ev.map((e) => e.type), ["slide", "error"]);
+  assert.equal((ev[0] as { markdown: string }).markdown, "完整");
+});
+
+test("text outside tags is ignored", () => {
+  const ev = run(["好的，下面是内容 <slide>A</slide> 中间的话 <reply>r</reply> 结束"]);
+  assert.deepEqual(ev.map((e) => e.type), ["slide", "reply"]);
+});
+
+test("<data> entries are checked field by field; bad ones are dropped and listed", () => {
+  const good = { key: "ok", label: "好", value: 3, unit: "家", display: "99家", source: { kind: "cell", fileId: "f", sheet: "S", cell: "B2" } };
+  const values = [
+    good,
+    { key: "bad key", label: "x", value: 1, source: null },
+    { key: "inf", label: "x", value: null, source: null },
+    { key: "obj", label: "x", value: { a: 1 }, source: null },
+    { key: "kind", label: "x", value: 1, source: { kind: "guess" } },
+    { key: "op", label: "x", value: 1, source: { kind: "derived", op: "pow", of: ["ok"] } },
+    { key: "of", label: "x", value: 1, source: { kind: "derived", op: "sum", of: "ok" } },
+    { key: "page", label: "x", value: 1, source: { kind: "quote", fileId: "f", page: "2", quote: "q" } },
+    { key: "cell", label: "x", value: 1, source: { kind: "cell", fileId: "f", sheet: "S", cell: 2 } },
+    { key: "q", label: "x", value: 1, source: { kind: "quote", fileId: "f", page: 2, quote: "有 1 个" } },
+    { key: "d", label: "x", value: 1, source: { kind: "derived", op: "pct_change", of: ["ok", "q"] } },
+    "not an object",
+  ];
+  const charts = [
+    { key: "c", type: "bar", categories: ["a"], series: [{ name: "s", valueKeys: ["ok"] }] },
+    { key: "pie", type: "pie", categories: ["a"], series: [] },
+    { key: "cats", type: "line", categories: "a", series: [] },
+    { key: "series", type: "table", categories: ["a"], series: [{ name: 1, valueKeys: ["ok"] }] },
+    { key: "vk", type: "bar", categories: ["a"], series: [{ name: "s", valueKeys: [1] }] },
+  ];
+  const ev = run([`<data>${JSON.stringify({ values, charts })}</data>`]);
+  assert.equal(ev.length, 1);
+  const d = ev[0] as Extract<ReportEvent, { type: "data" }>;
+  assert.deepEqual(d.values.map((v) => v.key), ["ok", "q", "d"]);
+  assert.equal(d.values[0].display, undefined);
+  assert.deepEqual(d.charts.map((c) => c.key), ["c"]);
+  assert.deepEqual(d.rejected.map((r) => r.key), ["bad key", "inf", "obj", "kind", "op", "of", "page", "cell", "?", "pie", "cats", "series", "vk"]);
+  assert.ok(d.rejected.every((r) => r.reason.length > 0));
+});
+
+test("a <data> block may leave out the list it has nothing for", () => {
+  const p = new ReportStreamParser();
+  const events = [...p.push('<data>{"values":[{"key":"a","label":"A","value":1,"source":null}]}</data><slide>\n# T\n</slide>'), ...p.end()];
+  const data = events.find((e) => e.type === "data");
+  assert.ok(data && data.type === "data" && data.values.length === 1 && data.charts.length === 0);
+  assert.ok(!events.some((e) => e.type === "error"));
+  const q = new ReportStreamParser();
+  assert.ok(q.push('<data>{"values":"x"}</data>').some((e) => e.type === "error"));
+});

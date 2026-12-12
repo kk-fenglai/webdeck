@@ -8,19 +8,18 @@ import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { hashUserPassword, PASSWORD_MIN } from "@/lib/password";
 import { Field } from "@/components/ui";
-import { LogoMark, Wordmark } from "@/components/brand";
 import { LangSwitch } from "@/components/i18n";
 import { getI18n } from "@/lib/i18n/server";
 
 export async function generateMetadata() { return { title: (await getI18n()).t("登录") }; }
 
 type Mode = "password" | "register" | "link";
-type SP = { sent?: string; error?: string; next?: string; mode?: string; email?: string };
+type SP = { sent?: string; error?: string; next?: string; mode?: string; email?: string; name?: string };
 
 /** Only allow same-site relative paths after login. */
 function safeNext(v: unknown) {
-  const s = String(v ?? "/dashboard");
-  return s.startsWith("/") && !s.startsWith("//") && !s.startsWith("/\\") ? s : "/dashboard";
+  const s = String(v ?? "/home");
+  return s.startsWith("/") && !s.startsWith("//") && !s.startsWith("/\\") ? s : "/home";
 }
 
 const ERRORS: Record<string, string> = {
@@ -41,7 +40,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const mode: Mode = sp.mode === "register" || sp.mode === "link" ? sp.mode : "password";
 
   const back = (m: Mode, extra: Record<string, string> = {}) => {
-    const q = new URLSearchParams({ ...(m !== "password" ? { mode: m } : {}), ...(next !== "/dashboard" ? { next } : {}), ...extra });
+    const q = new URLSearchParams({ ...(m !== "password" ? { mode: m } : {}), ...(next !== "/home" ? { next } : {}), ...extra });
     const s = q.toString();
     return `/login${s ? `?${s}` : ""}`;
   };
@@ -60,7 +59,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     const email = String(formData.get("email") ?? "").trim().toLowerCase();
     const password = String(formData.get("password") ?? "");
     const to = safeNext(formData.get("next"));
-    const fail = `/login?${new URLSearchParams({ error: "cred", email, ...(to !== "/dashboard" ? { next: to } : {}) })}`;
+    const fail = `/login?${new URLSearchParams({ error: "cred", email, ...(to !== "/home" ? { next: to } : {}) })}`;
     let ok = false;
     try {
       await signIn("password", { email, password, redirect: false });
@@ -78,7 +77,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     const password = String(formData.get("password") ?? "");
     const confirm = String(formData.get("confirm") ?? "");
     const to = safeNext(formData.get("next"));
-    const err = (code: string) => redirect(`/login?${new URLSearchParams({ mode: "register", error: code, email, ...(to !== "/dashboard" ? { next: to } : {}) })}`);
+    const err = (code: string) => redirect(`/login?${new URLSearchParams({ mode: "register", error: code, email, ...(to !== "/home" ? { next: to } : {}) })}`);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password) err("invalid");
     if (password.length < PASSWORD_MIN) err("short");
     if (password !== confirm) err("mismatch");
@@ -95,29 +94,15 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const submit = "btn-primary h-[52px] w-full text-[17px]";
 
   return (
-    <main className="flex min-h-screen flex-col bg-paper lg:flex-row">
-      <section className="hero-bg relative flex flex-col justify-between gap-10 rounded-b-[40px] px-6 pb-10 pt-6 lg:w-[52%] lg:rounded-b-none lg:rounded-r-[90px] lg:px-16 lg:py-12">
-        <div className="flex items-center justify-between gap-4"><Link href="/" className="flex items-center gap-2" aria-label={t("WebDeck 首页")}><LogoMark /><Wordmark /></Link><LangSwitch /></div>
-        <div className="flex flex-col gap-5">
-          <h2 className="font-serif text-[40px] font-normal leading-[0.98] tracking-[-0.02em] text-ink lg:text-[68px]">{t("发出去的方案，")}<span className="text-rust">{t("终于有回音了。")}</span></h2>
-          <p className="max-w-[460px] font-serif text-[19px] leading-[1.15] tracking-[-0.02em] text-body lg:text-[24px]">{t("客户一打开，你就知道他停在哪一页。")}</p>
-        </div>
-        <div className="float-card hidden w-[280px] rounded-[18px] bg-card p-4 lg:block">
-          <div className="flex items-center justify-between">
-            <span className="text-[13px] font-semibold">{t("客户打开了方案 · 21:14")}</span>
-            <span className="font-mono text-[10px] tracking-[0.1em] text-ash">WhatsApp</span>
-          </div>
-          <div className="mt-3 rounded-[11px] bg-sand px-3 py-2.5 text-[13px] leading-[1.4] text-ink">{t("Müller 正在看第 5 页：报价。")}</div>
-          <p className="mt-2.5 text-[11px] text-stone">{t("在报价页停留了 2 分 40 秒。")}</p>
-        </div>
-      </section>
-
-      <section className="flex flex-1 items-center justify-center px-6 py-12 lg:px-16">
-        <div className="w-full max-w-[420px]">
-          <p className="eyebrow">{t(sp.sent ? "WebDeck · 邮件链接" : mode === "register" ? "WebDeck · 新账号" : "WebDeck · 欢迎回来")}</p>
-          <h1 className="h-serif mt-4 text-[44px] leading-none lg:text-[56px]">{title}</h1>
+    <main className="flex min-h-screen items-center justify-center bg-background px-6 py-12">
+      <div className="w-full max-w-[400px]">
+        <div className="mb-10 flex items-center justify-between gap-4"><Link href="/" className="text-[17px] font-semibold" aria-label={t("WebDeck 首页")}>WebDeck</Link><LangSwitch /></div>
+        <div>
+          <p className="label">{t(sp.sent ? "WebDeck · 邮件链接" : mode === "register" ? "WebDeck · 新账号" : "WebDeck · 欢迎回来")}</p>
+          <h1 className="mt-2 text-[24px] font-normal">{title}</h1>
+          <p className="mt-2 text-[14px] text-muted">{t("发出去的方案，")}{t("终于有回音了。")}{t("客户一打开，你就知道他停在哪一页。")}</p>
           {sp.sent ? (
-            <p className="mt-5 text-[15px] leading-[1.55] text-body">{t("打开邮箱里的「登录 WebDeck」邮件，点击按钮即可进入。链接 24 小时内有效。")}{!process.env.RESEND_API_KEY && <span className="mt-2 block text-ash">{t("（开发模式：未配置 RESEND_API_KEY，登录链接已打印在服务器控制台）")}</span>}</p>
+            <p className="mt-5 text-[14px] leading-[1.55] text-muted">{t("打开邮箱里的「登录 WebDeck」邮件，点击按钮即可进入。链接 24 小时内有效。")}{!process.env.RESEND_API_KEY && <span className="mt-2 block text-muted">{t("（开发模式：未配置 RESEND_API_KEY，登录链接已打印在服务器控制台）")}</span>}</p>
           ) : mode === "link" ? (
             <form action={sendLink} className="mt-8 space-y-6">
               <input type="hidden" name="next" value={next} />
@@ -126,7 +111,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               </Field>
               {err && <p className="note-warn">{err}</p>}
               <button className={submit} type="submit">{t("发送登录链接")}</button>
-              <p className="text-[14px] text-stone">{t("无需密码。第一次登录会自动创建账号。")}<Link href={back("password")} className="link ml-1">{t("改用密码登录")}</Link></p>
+              <p className="text-[14px] text-muted">{t("无需密码。第一次登录会自动创建账号。")}<Link href={back("password")} className="link ml-1">{t("改用密码登录")}</Link></p>
             </form>
           ) : mode === "register" ? (
             <form action={register} className="mt-8 space-y-6">
@@ -135,7 +120,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
                 <input name="email" type="email" required autoFocus defaultValue={sp.email} autoComplete="email" placeholder="you@company.com" className={input} />
               </Field>
               <Field label={t("姓名（可选）")}>
-                <input name="name" autoComplete="name" className={input} />
+                <input name="name" autoComplete="name" defaultValue={sp.name} className={input} />
               </Field>
               <div className="grid gap-6 sm:grid-cols-2">
                 <Field label={t("密码（至少 {n} 位）", { n: PASSWORD_MIN })}>
@@ -147,7 +132,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
               </div>
               {err && <p className="note-warn">{err}</p>}
               <button className={submit} type="submit">{t("注册并登录")}</button>
-              <p className="text-[14px] text-stone">{t("已有账号？")}<Link href={back("password")} className="link">{t("去登录")}</Link></p>
+              <p className="text-[14px] text-muted">{t("已有账号？")}<Link href={back("password")} className="link">{t("去登录")}</Link></p>
             </form>
           ) : (
             <form action={passwordLogin} className="mt-8 space-y-6">
@@ -167,7 +152,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             </form>
           )}
         </div>
-      </section>
+      </div>
     </main>
   );
 }

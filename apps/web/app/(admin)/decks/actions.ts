@@ -1,5 +1,5 @@
 "use server";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
@@ -7,31 +7,53 @@ import { decks, deckVersions } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
 import { createVersion, publishDeck, revokePublication } from "@/lib/publish";
 import { proposalTemplate } from "@/lib/templates";
+import { parseTheme } from "@webdeck/deck";
 
 async function ownDeck(id: string) {
   const m = await requireMembership();
   const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck) redirect("/decks");
+  if (!deck) redirect("/home?type=proposal");
+  if (deck.kind === "report") notFound(); // reports have their own actions and permission levels
   // reps edit their own decks; admins edit everything
   if (m.member.role !== "admin" && deck.ownerId !== m.user.id) redirect(`/decks/${id}?error=forbidden`);
   return { m, deck };
+}
+
+type Membership = Awaited<ReturnType<typeof requireMembership>>;
+
+async function insertProposal(m: Membership, v: { title: string; customerName: string | null; customerCountry: string | null; lang: string; theme: unknown }) {
+  const theme = parseTheme(v.theme, m.org.settings.defaultTheme, "vault");
+  const markdown = proposalTemplate(v.lang, {
+    title: v.title, company: m.org.brand.companyName || m.org.name, customer: v.customerName ?? "", country: v.customerCountry ?? "",
+    rep: m.user.name || m.user.email, whatsapp: m.member.whatsapp || m.org.brand.whatsapp,
+  });
+  const [deck] = await db.insert(decks).values({ orgId: m.org.id, ownerId: m.user.id, title: v.title, customerName: v.customerName, customerCountry: v.customerCountry, lang: v.lang, theme, markdown }).returning();
+  await createVersion(deck, m.org, markdown, m.user.id, "模板");
+  return deck;
 }
 
 export async function createDeck(formData: FormData) {
   const m = await requireMembership();
   const title = String(formData.get("title") ?? "").trim();
   if (!title) return;
-  const customerName = String(formData.get("customerName") ?? "").trim() || null;
-  const customerCountry = String(formData.get("customerCountry") ?? "").trim() || null;
-  const lang = String(formData.get("lang") ?? "en");
-  const theme = String(formData.get("theme") ?? "vault");
-  const markdown = proposalTemplate(lang, {
-    title, company: m.org.brand.companyName || m.org.name, customer: customerName ?? "", country: customerCountry ?? "",
-    rep: m.user.name || m.user.email, whatsapp: m.member.whatsapp || m.org.brand.whatsapp,
+  const deck = await insertProposal(m, {
+    title,
+    customerName: String(formData.get("customerName") ?? "").trim() || null,
+    customerCountry: String(formData.get("customerCountry") ?? "").trim() || null,
+    lang: String(formData.get("lang") ?? "en"),
+    theme: formData.get("theme"),
   });
-  const [deck] = await db.insert(decks).values({ orgId: m.org.id, ownerId: m.user.id, title, customerName, customerCountry, lang, theme, markdown }).returning();
-  await createVersion(deck, m.org, markdown, m.user.id, "模板");
   redirect(`/decks/${deck.id}`);
+}
+
+/** Creates a named proposal from the starter template in the org's default language; a missing name comes back as a message, no redirect. */
+export async function startProposal(input: { title: string }): Promise<{ id: string } | { error: string }> {
+  const m = await requireMembership();
+  const title = String(input.title ?? "").trim().slice(0, 120);
+  if (!title) return { error: "请填写工程名称" };
+  const deck = await insertProposal(m, { title, customerName: null, customerCountry: null, lang: m.org.settings.defaultLang ?? "en", theme: null });
+  revalidatePath("/home");
+  return { id: deck.id };
 }
 
 export async function saveMarkdown(id: string, markdown: string): Promise<{ ok: boolean; version?: number; error?: string }> {
@@ -43,13 +65,26 @@ export async function saveMarkdown(id: string, markdown: string): Promise<{ ok: 
   } catch (e) { return { ok: false, error: (e as Error).message }; }
 }
 
+/** One-click theme change from the style picker; keeps the comparison open so the rep can switch back. */
+export async function setDeckTheme(formData: FormData) {
+  const id = String(formData.get("id"));
+  const { m, deck } = await ownDeck(id);
+  const theme = parseTheme(formData.get("theme"), deck.theme);
+  if (theme !== deck.theme) {
+    await db.update(decks).set({ theme, updatedAt: new Date() }).where(eq(decks.id, id));
+    await createVersion({ ...deck, theme }, m.org, deck.markdown, m.user.id, "更换主题");
+  }
+  revalidatePath(`/decks/${id}`);
+  redirect(`/decks/${id}?pick=${encodeURIComponent(String(formData.get("pick") ?? ""))}`);
+}
+
 export async function updateDeckMeta(formData: FormData) {
   const id = String(formData.get("id"));
   const { m, deck } = await ownDeck(id);
   const title = String(formData.get("title") ?? "").trim() || deck.title;
   const patch = {
     title, customerName: String(formData.get("customerName") ?? "").trim() || null, customerCountry: String(formData.get("customerCountry") ?? "").trim() || null,
-    lang: String(formData.get("lang") ?? deck.lang), theme: String(formData.get("theme") ?? deck.theme), updatedAt: new Date(),
+    lang: String(formData.get("lang") ?? deck.lang), theme: parseTheme(formData.get("theme"), deck.theme), updatedAt: new Date(),
   };
   await db.update(decks).set(patch).where(eq(decks.id, id));
   // metadata affects the rendered HTML → new version so the next publish picks it up
@@ -96,44 +131,50 @@ export async function deleteDeck(formData: FormData) {
   const id = String(formData.get("id"));
   await ownDeck(id);
   await db.delete(decks).where(eq(decks.id, id));
-  revalidatePath("/decks");
-  redirect("/decks");
+  revalidatePath("/home");
+  redirect("/home?type=proposal");
 }
 
 // ---------- M3: AI generation, revision, translation ----------
 import { deckTranslations, type GenerationBrief } from "@/lib/db/schema";
-import { generateProposal, retrieveCards, reviseSlide, translateMarkdown } from "@/lib/ai/generate";
+import { generateProposal, retrieveCards, reviseSlide, shortlistThemes, translateMarkdown } from "@/lib/ai/generate";
 import { aiAvailable, describeAiError } from "@/lib/ai/client";
 import { snapshotLanguages } from "@/lib/publish";
 import { publications } from "@/lib/db/schema";
 
 export async function generateDeck(formData: FormData) {
   const m = await requireMembership();
-  if (!aiAvailable()) redirect("/decks/new?error=" + encodeURIComponent("未配置 ANTHROPIC_API_KEY，无法生成"));
+  const back = formData.get("from") === "home" ? "/home?error=" : "/decks/new?error=";
+  if (!aiAvailable()) redirect(back + encodeURIComponent("未配置 AI 密钥，无法生成"));
   const s = (k: string) => String(formData.get(k) ?? "").trim();
   const brief: GenerationBrief = {
     brief: s("brief"), cardIds: formData.getAll("cardIds").map(String), lang: s("lang") || "en",
     incoterm: s("incoterm") || undefined, currency: s("currency") || undefined, customerName: s("customerName") || undefined, customerCountry: s("customerCountry") || undefined,
   };
-  if (!brief.brief) redirect("/decks/new?error=" + encodeURIComponent("请用一句话说明要做什么方案"));
+  if (!brief.brief) redirect(back + encodeURIComponent("请用一句话说明要做什么方案"));
   const cards = await retrieveCards(m.org.id, brief.brief, brief.cardIds);
-  let markdown: string, title: string;
+  let markdown: string, title: string, styleProblems: string[], picks: string[];
   try {
-    const r = await generateProposal({ org: m.org, userId: m.user.id, brief, cards, title: s("title") || undefined });
-    markdown = r.markdown; title = s("title") || r.title;
+    const [r, shortlist] = await Promise.all([
+      generateProposal({ org: m.org, userId: m.user.id, brief, cards, title: s("title") || undefined }),
+      shortlistThemes({ orgId: m.org.id, userId: m.user.id, brief }),
+    ]);
+    markdown = r.markdown; title = s("title") || r.title; styleProblems = r.styleProblems; picks = shortlist;
   } catch (e) {
-    redirect("/decks/new?error=" + encodeURIComponent("生成失败：" + describeAiError(e)));
+    redirect(back + encodeURIComponent("生成失败：" + describeAiError(e)));
   }
-  const [deck] = await db.insert(decks).values({ orgId: m.org.id, ownerId: m.user.id, title, customerName: brief.customerName ?? null, customerCountry: brief.customerCountry ?? null, lang: brief.lang, theme: "vault", markdown }).returning();
+  const [deck] = await db.insert(decks).values({ orgId: m.org.id, ownerId: m.user.id, title, customerName: brief.customerName ?? null, customerCountry: brief.customerCountry ?? null, lang: brief.lang, theme: parseTheme(picks[0], m.org.settings.defaultTheme, "vault"), markdown }).returning();
   await createVersion(deck, m.org, markdown, m.user.id, "AI 生成");
-  redirect(`/decks/${deck.id}?generated=1`);
+  const q = new URLSearchParams({ generated: "1", pick: picks.join(",") });
+  if (styleProblems.length) q.set("style", styleProblems.join(","));
+  redirect(`/decks/${deck.id}?${q}`);
 }
 
 export async function reviseSlideAction(id: string, markdown: string, slideIndex: number, instruction: string): Promise<{ ok: boolean; markdown?: string; error?: string }> {
   try {
-    const { m } = await ownDeck(id);
-    if (!aiAvailable()) return { ok: false, error: "未配置 ANTHROPIC_API_KEY" };
-    const next = await reviseSlide({ orgId: m.org.id, deckId: id, userId: m.user.id, markdown, slideIndex, instruction });
+    const { m, deck } = await ownDeck(id);
+    if (!aiAvailable()) return { ok: false, error: "未配置 AI 密钥" };
+    const next = await reviseSlide({ orgId: m.org.id, deckId: id, userId: m.user.id, markdown, slideIndex, instruction, theme: deck.theme });
     return { ok: true, markdown: next };
   } catch (e) { return { ok: false, error: describeAiError(e) }; }
 }
@@ -143,7 +184,7 @@ export async function translateDeckAction(formData: FormData) {
   const lang = String(formData.get("lang") ?? "");
   const { m, deck } = await ownDeck(id);
   if (!lang || lang === deck.lang) redirect(`/decks/${id}?tab=languages`);
-  if (!aiAvailable()) redirect(`/decks/${id}?tab=languages&error=${encodeURIComponent("未配置 ANTHROPIC_API_KEY")}`);
+  if (!aiAvailable()) redirect(`/decks/${id}?tab=languages&error=${encodeURIComponent("未配置 AI 密钥")}`);
   try {
     const { markdown, provider } = await translateMarkdown({ orgId: m.org.id, deckId: id, userId: m.user.id, markdown: deck.markdown, from: deck.lang, to: lang });
     await db.insert(deckTranslations).values({ deckId: id, lang, markdown, sourceVersionId: deck.currentVersionId, stale: false, provider, updatedAt: new Date() })

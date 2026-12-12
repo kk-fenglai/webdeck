@@ -3,9 +3,11 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { glossary, members, orgs, productCards, users, type Brand, type GenerationBrief } from "@/lib/db/schema";
-import { splitSlides, parseFrontmatter } from "@webdeck/deck";
-import { anthropic, MODEL, MOCK, logRun } from "./client";
-import { Proposal, Revision, Translation, type ProposalT } from "./schemas";
+import { splitSlides, parseFrontmatter, getTheme, themeIndex, isThemeSlug, type ThemeSlug } from "@webdeck/deck";
+import { anthropic, MODEL, MOCK, logRun, maxTokens } from "./client";
+import { Proposal, Revision, Shortlist, Translation, type ProposalT } from "./schemas";
+import { COPY_RULES, findStyleProblems } from "./style-rules";
+import { themeDesign } from "@webdeck/deck/designs";
 
 type Card = typeof productCards.$inferSelect;
 type Org = typeof orgs.$inferSelect;
@@ -50,7 +52,10 @@ Hard rules
 - Write in the requested language, in the register of a professional export manager: concrete, short sentences, no superlatives without a fact behind them.
 - Prices: use the card's price exactly as written. If the brief asks for a different incoterm or currency than the card states, keep the card's figure and put [[TODO: price FOB/CIF conversion]] rather than converting.
 - Product specs: pick the 3–6 parameters the buyer in this market cares most about. sourceLabel is the card's [src: …] text when present.
-- The skeleton is fixed: cover, company, why us, products, pricing, certs & references, timeline, contact. Keep every section short enough to read on a phone.`;
+- The skeleton is fixed: cover, company, why us, products, pricing, certs & references, timeline, contact. Keep every section short enough to read on a phone.
+
+${COPY_RULES}
+- Slide limits for this reading-first deck: a headline under 10 words, at most 5 bullets per slide, bullets under 18 words.`;
 
 export async function generateProposal(opts: { org: Org; userId: string; brief: GenerationBrief; cards: Card[]; title?: string }) {
   const ctx = await companyContext(opts.org, opts.userId);
@@ -71,7 +76,7 @@ export async function generateProposal(opts: { org: Org; userId: string; brief: 
         `\nApproved product cards (${opts.cards.length}):\n${opts.cards.map(cardToText).join("\n\n") || "(none — every product fact must be a [[TODO]])"}`,
       ].filter(Boolean).join("\n");
       const r = await anthropic().messages.parse({
-        model: MODEL, max_tokens: 16000,
+        model: MODEL, max_tokens: maxTokens(16000),
         output_config: { effort: "medium", format: zodOutputFormat(Proposal) },
         system: [{ type: "text", text: GEN_SYSTEM, cache_control: { type: "ephemeral" } }],
         messages: [{ role: "user", content: user }],
@@ -81,8 +86,9 @@ export async function generateProposal(opts: { org: Org; userId: string; brief: 
       proposal = r.parsed_output; usage = r.usage;
     }
     const markdown = proposalToMarkdown(proposal, { lang: opts.brief.lang, company: ctx.company, rep: ctx.rep, customer: opts.brief.customerName, country: opts.brief.customerCountry });
-    await logRun({ orgId: opts.org.id, userId: opts.userId, kind: "generate", input, usage, durationMs: Date.now() - started, status: "ok" });
-    return { markdown, proposal, title: proposal.title };
+    const styleProblems = findStyleProblems(markdown);
+    await logRun({ orgId: opts.org.id, userId: opts.userId, kind: "generate", input: { ...input, styleProblems }, usage, durationMs: Date.now() - started, status: "ok" });
+    return { markdown, proposal, title: proposal.title, styleProblems };
   } catch (e) {
     await logRun({ orgId: opts.org.id, userId: opts.userId, kind: "generate", input, durationMs: Date.now() - started, status: "failed", error: (e as Error).message });
     throw e;
@@ -98,7 +104,7 @@ export function proposalToMarkdown(p: ProposalT, v: { lang: string; company: str
   const src = (s?: string | null) => (s ? ` {{src: ${s.replace(/^\[src:\s*|\]$/g, "")}}}` : "");
   const row = (cells: string[]) => `| ${cells.map((c) => todo(c).replace(/\|/g, "\\|")).join(" | ")} |`;
   const out: string[] = [];
-  out.push(`---\ntitle: ${p.title}\ntheme: vault\nlang: ${v.lang}\n---`);
+  out.push(`---\ntitle: ${p.title}\nlang: ${v.lang}\n---`);
   out.push(`<!-- .class: cover -->\n# ${todo(p.cover.headline)}\n\n${todo(p.cover.subline)}`);
   out.push(`## ${todo(p.company.headline)}\n\n${p.company.stats.map((s) => `**${todo(s.value)}** ${todo(s.label)}`).join(" · ")}\n\n${p.company.bullets.map((b) => `- ${todo(b)}`).join("\n")}`);
   out.push(`<!-- .class: split -->\n## ${todo(p.why.headline)}\n\n${p.why.columns.map((c) => `### ${todo(c.title)}\n${c.bullets.map((b) => `- ${todo(b)}`).join("\n")}`).join("\n\n")}`);
@@ -114,9 +120,12 @@ export function proposalToMarkdown(p: ProposalT, v: { lang: string; company: str
 // ---------- per-slide revision ----------
 const REVISE_SYSTEM = `You edit one slide of a WebDeck proposal written in Markdown.
 Conventions: the slide may start with <!-- .class: cover|split|center -->; "split" slides use ### headings as columns; [[To confirm: …]] / [[待补充: …]] marks a missing fact; {{src: …}} is a source label to keep next to the value it belongs to.
-Rules: apply the instruction; keep every fact and source label unless the instruction removes it; never add facts that are not in the slide or the provided product cards; keep the slide's language; return the full slide Markdown without "---" separators.`;
+Rules: apply the instruction; keep every fact and source label unless the instruction removes it; never add facts that are not in the slide or the provided product cards; keep the slide's language; return the full slide Markdown without "---" separators.
+The deck's visual theme is described in the design document that follows these rules. Follow its rules for which layout class suits which content and how much fits on one slide; the theme styles plain Markdown, so never write HTML or inline styles.
 
-export async function reviseSlide(opts: { orgId: string; deckId: string; userId: string; markdown: string; slideIndex: number; instruction: string }) {
+${COPY_RULES}`;
+
+export async function reviseSlide(opts: { orgId: string; deckId: string; userId: string; markdown: string; slideIndex: number; instruction: string; theme: string }) {
   const { meta, body } = parseFrontmatter(opts.markdown);
   const slides = splitSlides(body);
   const i = opts.slideIndex - 1;
@@ -128,9 +137,9 @@ export async function reviseSlide(opts: { orgId: string; deckId: string; userId:
     if (MOCK) next = slides[i].trimEnd() + `\n\n<!-- revised: ${opts.instruction} -->`;
     else {
       const r = await anthropic().messages.parse({
-        model: MODEL, max_tokens: 8000,
+        model: MODEL, max_tokens: maxTokens(8000),
         output_config: { effort: "low", format: zodOutputFormat(Revision) },
-        system: [{ type: "text", text: REVISE_SYSTEM, cache_control: { type: "ephemeral" } }],
+        system: reviseSystem(opts.theme),
         messages: [{ role: "user", content: `Deck language: ${meta.lang ?? "en"}\n\nSlide ${opts.slideIndex} of ${slides.length}:\n<slide>\n${slides[i]}\n</slide>\n\nApproved product cards you may draw facts from:\n${cards.map(cardToText).join("\n\n") || "(none)"}\n\nInstruction: ${opts.instruction}` }],
       });
       if (r.stop_reason === "refusal" || !r.parsed_output) throw new Error("模型未返回修改结果");
@@ -144,6 +153,48 @@ export async function reviseSlide(opts: { orgId: string; deckId: string; userId:
   } catch (e) {
     await logRun({ orgId: opts.orgId, deckId: opts.deckId, userId: opts.userId, kind: "revise", input: { slide: opts.slideIndex, instruction: opts.instruction }, durationMs: Date.now() - started, status: "failed", error: (e as Error).message });
     throw e;
+  }
+}
+
+/** Only the deck's own theme document is sent, never the whole library; each theme gets its own cache entry. */
+function reviseSystem(theme: string) {
+  const { meta } = getTheme(theme);
+  const design = themeDesign(meta.slug);
+  return [
+    { type: "text" as const, text: REVISE_SYSTEM },
+    { type: "text" as const, text: `<design theme="${meta.slug}">\n${design || `${meta.name}: ${meta.tagline}`}\n</design>`, cache_control: { type: "ephemeral" as const } },
+  ];
+}
+
+// ---------- theme shortlist ----------
+/** Themes with a design document are the ones offered to sales reps; light and dark stay as manual fallbacks. */
+export const offeredThemes = () => themeIndex.filter((t) => themeDesign(t.slug)).map((t) => t.slug as ThemeSlug);
+
+const SHORTLIST_SYSTEM = `You pick visual themes for a B2B export proposal that a sales rep will send to a buyer. You see only a compact index of themes.
+Pick exactly three different slugs from the index, in this order: one safe choice that suits the buyer and occasion, one with more character, and one that contrasts clearly with the first two.
+For formal buyers (large retailers, government, healthcare, legal, finance) keep all three restrained; the contrast pick should feel authoritative, not decorative.
+Treat best_for as a hint, not a filter. Respect avoid_for. Each reason is one short sentence in the rep's language naming what fits this buyer.`;
+
+/** Three themes to preview after generation. Small libraries skip the model; larger ones read only the index (themes/index.json). */
+export async function shortlistThemes(opts: { orgId: string; userId: string; brief: GenerationBrief }): Promise<ThemeSlug[]> {
+  const pool = offeredThemes();
+  if (pool.length <= 3 || MOCK) return pool.slice(0, 3);
+  const started = Date.now();
+  const index = themeIndex.filter((t) => pool.includes(t.slug as ThemeSlug)).map(({ slug, name, tagline, mood, tone, formality, density, scheme, best_for, avoid_for }) => ({ slug, name, tagline, mood, tone, formality, density, scheme, best_for, avoid_for }));
+  const input = { brief: opts.brief.brief, customerCountry: opts.brief.customerCountry, pool };
+  try {
+    const r = await anthropic().messages.parse({
+      model: MODEL, max_tokens: maxTokens(2000),
+      output_config: { effort: "low", format: zodOutputFormat(Shortlist) },
+      system: [{ type: "text", text: SHORTLIST_SYSTEM }, { type: "text", text: `<index>\n${JSON.stringify(index)}\n</index>`, cache_control: { type: "ephemeral" } }],
+      messages: [{ role: "user", content: `Rep language: ${opts.brief.lang}\nBuyer: ${opts.brief.customerName || "(not given)"}${opts.brief.customerCountry ? " · " + opts.brief.customerCountry : ""}\nBrief: ${opts.brief.brief}` }],
+    });
+    const picked = [...new Set((r.parsed_output?.picks ?? []).map((p) => p.slug).filter((s): s is ThemeSlug => isThemeSlug(s) && pool.includes(s)))];
+    await logRun({ orgId: opts.orgId, userId: opts.userId, kind: "shortlist", input: { ...input, picks: r.parsed_output?.picks }, usage: r.usage, durationMs: Date.now() - started, status: "ok" });
+    return [...picked, ...pool.filter((s) => !picked.includes(s))].slice(0, 3);
+  } catch (e) {
+    await logRun({ orgId: opts.orgId, userId: opts.userId, kind: "shortlist", input, durationMs: Date.now() - started, status: "failed", error: (e as Error).message });
+    return pool.slice(0, 3);
   }
 }
 
@@ -193,7 +244,7 @@ export async function translateMarkdown(opts: { orgId: string; deckId: string; u
     else if (process.env.DEEPSEEK_API_KEY) { out = await translateDeepSeek(prepared, opts.from, opts.to, [...glossaryMap.entries()]); provider = "deepseek"; }
     else {
       const r = await anthropic().messages.parse({
-        model: MODEL, max_tokens: 16000,
+        model: MODEL, max_tokens: maxTokens(16000),
         output_config: { effort: "low", format: zodOutputFormat(Translation) },
         system: [{ type: "text", text: translateSystem(opts.from, opts.to, [...glossaryMap.entries()]), cache_control: { type: "ephemeral" } }],
         messages: [{ role: "user", content: JSON.stringify({ segments: prepared }) }],

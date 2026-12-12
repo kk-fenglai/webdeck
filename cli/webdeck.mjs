@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // WebDeck CLI — Markdown → single-file HTML deck
-import { readFileSync, writeFileSync, watch } from "node:fs";
+import { existsSync, readFileSync, writeFileSync, watch } from "node:fs";
 import { dirname, resolve, basename, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { marked } from "marked";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const runtimeDir = resolve(here, "../runtime");
+const themesDir = resolve(here, "../themes");
 
 const USAGE = `webdeck — HTML-native presentations
 
@@ -78,22 +79,31 @@ export function buildDeck(src) {
   return { html: renderDocument(meta, slides), slides: slides.length };
 }
 
+function loadTheme(slug) {
+  const { themes } = JSON.parse(readFileSync(join(themesDir, "index.json"), "utf8"));
+  const theme = themes.find((t) => t.slug === slug) ?? themes.find((t) => t.slug === "light");
+  const file = join(themesDir, theme.slug, "theme.css");
+  const css = existsSync(file) ? readFileSync(file, "utf8") : "";
+  const i = css.indexOf("/* @after-base");
+  return { theme, cssBefore: i < 0 ? css : css.slice(0, i), cssAfter: i < 0 ? "" : css.slice(i) };
+}
+
 function renderDocument(meta, slides) {
   const css = readFileSync(join(runtimeDir, "webdeck.css"), "utf8");
   const js = readFileSync(join(runtimeDir, "webdeck.js"), "utf8");
   const title = meta.title || "WebDeck";
-  const theme = meta.theme === "dark" ? "dark" : meta.theme === "vault" ? "vault" : "light";
-  const fonts = theme === "vault" ? '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500&family=DM+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400&display=swap" rel="stylesheet">\n' : "";
+  const { theme, cssBefore, cssAfter } = loadTheme(meta.theme);
+  const fonts = theme.fonts ? `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="${theme.fonts}" rel="stylesheet">\n` : "";
   return `<!DOCTYPE html>
-<html lang="${esc(meta.lang || "zh-CN")}"${/^(ar|he|fa|ur)(-|$)/i.test(meta.lang || "") ? ' dir="rtl"' : ""} data-theme="${theme}">
+<html lang="${esc(meta.lang || "zh-CN")}"${/^(ar|he|fa|ur)(-|$)/i.test(meta.lang || "") ? ' dir="rtl"' : ""} data-theme="${theme.slug}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="webdeck">
 <title>${esc(title)}</title>
 ${meta.description ? `<meta name="description" content="${esc(meta.description)}">\n` : ""}${fonts}<style>
-${css}
-</style>
+${cssBefore}${css}
+${cssAfter}</style>
 </head>
 <body>
 <main class="wd-deck">

@@ -1,0 +1,76 @@
+import { notFound } from "next/navigation";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { deckMessages, decks, deckSources, deckVersions, departments, knowledgeFiles, publications, users } from "@/lib/db/schema";
+import { requireMembership } from "@/lib/tenant";
+import { accessFor, levelFor } from "@/lib/reports/permissions";
+import { loadDeckData } from "@/lib/reports/store";
+import { shareUrl } from "@/lib/urls";
+import { ReportStudio } from "@/components/report-studio";
+
+export const dynamic = "force-dynamic";
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const m = await requireMembership();
+  const { id } = await params;
+  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id), eq(decks.kind, "report"))).limit(1);
+  // the title is content too: only people who may open the report see it
+  const allowed = deck && (await levelFor(m.user.id, m.org.id, deck));
+  return { title: allowed ? deck.title : "WebDeck" };
+}
+
+export default async function ReportPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const m = await requireMembership();
+  const { id } = await params;
+  const sp = await searchParams;
+  const initialQuery = Object.fromEntries(Object.entries(sp).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
+  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
+  if (!deck || deck.kind !== "report") notFound();
+  const access = await accessFor(m.user.id, m.org.id, deck);
+  if (!access.level) notFound();
+  const watermark = access.space?.watermark || access.docDefaults.watermark
+    ? { name: m.user.name || m.user.email, date: new Date().toLocaleDateString("en-CA") }
+    : null;
+
+  const [data, messages, linked, versions, [pub], [dept], [owner]] = await Promise.all([
+    loadDeckData(deck.id),
+    db.select().from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
+    db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name }).from(deckSources).innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deck.id)),
+    db.select({ version: deckVersions.version, note: deckVersions.note, createdAt: deckVersions.createdAt }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(30),
+    db.select().from(publications).where(eq(publications.deckId, deck.id)).limit(1),
+    deck.departmentId ? db.select({ name: departments.name }).from(departments).where(eq(departments.id, deck.departmentId)).limit(1) : Promise.resolve([]),
+    db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, deck.ownerId)).limit(1),
+  ]);
+
+  // Names for attachments of older messages whose file is no longer linked, and for editors of values.
+  const files: Record<string, string> = Object.fromEntries(linked.map((f) => [f.id, f.name]));
+  const attachmentIds = [...new Set(messages.flatMap((msg) => msg.attachments))].filter((fid) => !files[fid]);
+  const editorIds = [...new Set(Object.values(data.values).flatMap((v) => (v.edited ? [v.edited.by] : [])))];
+  const [oldFiles, editors] = await Promise.all([
+    attachmentIds.length ? db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name }).from(knowledgeFiles).where(and(eq(knowledgeFiles.orgId, m.org.id), inArray(knowledgeFiles.id, attachmentIds))) : [],
+    editorIds.length ? db.select({ id: users.id, name: users.name, email: users.email }).from(users).where(inArray(users.id, editorIds)) : [],
+  ]);
+  const attachmentNames = { ...files, ...Object.fromEntries(oldFiles.map((f) => [f.id, f.name])) };
+  const people = { ...Object.fromEntries(editors.map((u) => [u.id, u.name || u.email || ""])), [m.user.id]: m.user.name || m.user.email };
+
+  return (
+    <ReportStudio
+      deck={{ id: deck.id, title: deck.title, theme: deck.theme, lang: deck.lang, period: deck.period ?? "", departmentId: deck.departmentId, department: dept?.name ?? "", owner: owner?.name || owner?.email || "", submitted: !!deck.submittedAt }}
+      markdown={deck.markdown}
+      data={data}
+      messages={messages.map((msg) => ({
+        id: msg.id, role: msg.role, content: msg.content, slideIndex: msg.slideIndex, notices: msg.notices ?? undefined,
+        attachments: msg.attachments.map((fid) => ({ id: fid, name: attachmentNames[fid] ?? "" })),
+      }))}
+      files={files}
+      people={people}
+      me={m.user.id}
+      access={access}
+      watermark={watermark}
+      brand={{ primary: m.org.brand.primary, secondary: m.org.brand.secondary }}
+      versions={versions.map((v) => ({ version: v.version, note: v.note ?? "", at: v.createdAt.toISOString() }))}
+      publication={pub && !pub.revokedAt ? { url: shareUrl(pub.slug), version: pub.version } : null}
+      initialQuery={initialQuery}
+    />
+  );
+}
