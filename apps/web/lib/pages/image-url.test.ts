@@ -78,3 +78,8 @@ test("an image token never opens a document and a doc token never opens an image
 test("malformed doc tokens are refused without throwing", async () => {
   for (const t of ["", ".", "abc", "abc.def", "a.b.c", "%%%.%%%"]) assert.equal(await verifyDocToken(t), null, t);
 });
+
+test("a reader doc token carries its publication; a preview token has none", async () => {
+  assert.equal((await verifyDocToken(await signDocToken("ver-1", false, HOUR, "pub-1")))?.pub, "pub-1");
+  assert.equal((await verifyDocToken(await signDocToken("ver-1", true, HOUR)))?.pub, undefined);
+});

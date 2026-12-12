@@ -4,7 +4,7 @@ import { trackerScript } from "@webdeck/deck";
 import { loadPublication, loadPublicationLangs } from "@/lib/publish";
 import { langSwitcher, pickLang } from "@/lib/langs";
 import { gateToken, verifyPassword } from "@/lib/crypto";
-import { emailGate, passwordGate, unavailable } from "@/lib/gate";
+import { closedReason, emailGate, passwordGate, unavailable } from "@/lib/gate";
 import { auth } from "@/lib/auth";
 import { isMemberOf } from "@/lib/tenant";
 import { pageDocUrl } from "@/lib/pages/doc";
@@ -26,8 +26,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
   const { pub, deck, org } = row;
   const company = org.brand.companyName || org.name;
   const brand = org.brand.primary;
-  if (pub.revokedAt) return html(unavailable({ company, brand, reason: "revoked" }), 410);
-  if (pub.expiresAt && pub.expiresAt < new Date()) return html(unavailable({ company, brand, reason: "expired" }), 410);
+  const closed = closedReason(pub);
+  if (closed) return html(unavailable({ company, brand, reason: closed }), 410);
 
   const jar = await cookies();
   const q = req.nextUrl.searchParams;
@@ -53,7 +53,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
       labels: zh ? { updated: "页面已更新", reload: "刷新" } : { updated: "This page was updated", reload: "Reload" },
       email: email ?? undefined,
     });
-    const src = await pageDocUrl(pub.versionId, false, DOC_TTL);
+    const src = await pageDocUrl(pub.versionId, false, DOC_TTL, pub.id);
     return html(frameWrapper({ title: deck.title, lang: deck.lang, src, head: tracker }), 200, {
       "content-security-policy": wrapperCsp(new URL(appUrl("")).origin),
       "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0", vary: "cookie",

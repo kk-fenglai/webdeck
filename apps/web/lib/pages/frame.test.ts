@@ -22,6 +22,7 @@ test("pageHeaders carries the CSP and the hardening headers", () => {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "private, no-store",
+    "X-Robots-Tag": "noindex",
   });
 });
 

@@ -41,6 +41,13 @@ ${opts.error ? '<div class="err">Please enter a valid email · 请输入有效�
 <p class="small">Your email is shared only with ${esc(opts.company)} so they can follow up. 仅用于 ${esc(opts.company)} 与您联系。</p>`, opts.brand);
 }
 
+/** Why a publication's link no longer serves anything, or null while it is live. */
+export function closedReason(pub: { revokedAt: Date | null; expiresAt: Date | null }, now = new Date()): "revoked" | "expired" | null {
+  if (pub.revokedAt) return "revoked";
+  if (pub.expiresAt && pub.expiresAt < now) return "expired";
+  return null;
+}
+
 export function unavailable(opts: { company: string; brand?: string; reason: "expired" | "revoked" | "missing" }) {
   const msg = { expired: ["This link has expired.", "此链接已过期。"], revoked: ["This proposal is no longer available.", "此方案已被发布者撤回。"], missing: ["We couldn't find this proposal.", "找不到这份方案。"] }[opts.reason];
   return shell("WebDeck", `<p style="font-family:'DM Mono',monospace;text-transform:uppercase;font-size:11px;letter-spacing:.04em">${esc(opts.company)}</p><h1>${msg[0]}</h1><p>${msg[1]}</p><p class="small">Please ask the sender for a new link. 请向发送者索取新链接。</p>`, opts.brand);

@@ -27,6 +27,7 @@ export function pageHeaders(origin: string): Record<string, string> {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "private, no-store",
+    "X-Robots-Tag": "noindex",
   };
 }
 

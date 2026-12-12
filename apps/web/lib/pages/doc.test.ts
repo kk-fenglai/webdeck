@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pageDocUrl, servedPage } from "./doc";
+import { pageDocUrl, serveDoc, servedPage, servesVersion, type DocLoader } from "./doc";
+import { pageCsp } from "./frame";
+import { signDocToken } from "./image-url";
 import { verifyDocToken, verifyImageToken } from "./image-url";
 
 process.env.AUTH_SECRET = "test-secret";
@@ -47,4 +49,61 @@ test("pageDocUrl points at the doc route on the app origin with a token for that
   const claim = await verifyDocToken(url.slice("https://app.test/api/pages/doc/".length));
   assert.equal(claim?.versionId, "ver-1");
   assert.equal(claim?.badges, true);
+});
+
+type Pub = { revokedAt: Date | null; expiresAt: Date | null; versionId: string };
+const live: Pub = { revokedAt: null, expiresAt: null, versionId: "ver-1" };
+
+test("a publication serves only its live, unexpired version", () => {
+  const now = new Date("2026-12-12T00:00:00Z");
+  assert.equal(servesVersion(live, "ver-1", now), true);
+  assert.equal(servesVersion({ ...live, expiresAt: new Date("2026-12-13T00:00:00Z") }, "ver-1", now), true);
+  assert.equal(servesVersion({ ...live, revokedAt: new Date("2026-12-11T00:00:00Z") }, "ver-1", now), false);
+  assert.equal(servesVersion({ ...live, expiresAt: new Date("2026-12-11T00:00:00Z") }, "ver-1", now), false);
+  assert.equal(servesVersion(live, "ver-0", now), false);
+  assert.equal(servesVersion(null, "ver-1", now), false);
+});
+
+const loader = (pub: Pub | null = live): DocLoader => ({
+  version: async (id) => (id === "ver-1" ? { html: `<body><img data-wd-img="a"></body>`, deckId: "deck-1" } : null),
+  publication: async (id) => (id === "pub-1" ? pub : null),
+  ownedImages: async () => ["a"],
+});
+
+const assertPageHeaders = (res: Response) => {
+  assert.equal(res.headers.get("content-security-policy"), pageCsp("https://app.test"));
+  assert.equal(res.headers.get("x-robots-tag"), "noindex");
+  assert.equal(res.headers.get("cache-control"), "private, no-store");
+};
+
+test("a bad token gets 404 with the page headers", async () => {
+  for (const token of ["", "nope", await signDocToken("ver-1", false, -1)]) {
+    const res = await serveDoc(token, loader());
+    assert.equal(res.status, 404, token);
+    assertPageHeaders(res);
+  }
+});
+
+test("a reader token stops working once its publication is revoked or moves on", async () => {
+  const token = await signDocToken("ver-1", false, HOUR, "pub-1");
+  const ok = await serveDoc(token, loader());
+  assert.equal(ok.status, 200);
+  assertPageHeaders(ok);
+  assert.match(await ok.text(), /api\/pages\/img\//);
+  for (const pub of [{ ...live, revokedAt: new Date() }, { ...live, versionId: "ver-2" }, null]) {
+    const res = await serveDoc(token, loader(pub));
+    assert.equal(res.status, 404);
+    assertPageHeaders(res);
+  }
+});
+
+test("a preview token needs no publication", async () => {
+  const res = await serveDoc(await signDocToken("ver-1", true, HOUR), loader(null));
+  assert.equal(res.status, 200);
+});
+
+test("a loader failure still answers with the page headers", async () => {
+  const res = await serveDoc(await signDocToken("ver-1", true, HOUR), { ...loader(), version: async () => { throw new Error("db down"); } });
+  assert.equal(res.status, 500);
+  assertPageHeaders(res);
 });

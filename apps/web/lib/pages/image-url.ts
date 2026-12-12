@@ -2,7 +2,8 @@
 // token alone grants one image, or one page version, until it expires. Same HMAC scheme as the upload ticket in
 // lib/upload-ticket.ts. The purpose is part of the signed claim, so an image token never opens a document and vice versa.
 type ImageClaim = { p: "img"; id: string; exp: number };
-type DocClaim = { p: "doc"; v: string; b: boolean; exp: number };
+/** `pub`: the publication a reader token was issued for; studio preview tokens have none. */
+type DocClaim = { p: "doc"; v: string; b: boolean; exp: number; pub?: string };
 type Claim = ImageClaim | DocClaim;
 
 const enc = new TextEncoder();
@@ -40,11 +41,15 @@ export async function verifyImageToken(token: string, now = Date.now()): Promise
   return typeof claim?.id === "string" ? claim.id : null;
 }
 
-/** Token for `/api/pages/doc/<token>`: one page version, with or without AI badges. */
-export const signDocToken = (versionId: string, badges: boolean, ttlMs: number) => sign({ p: "doc", v: versionId, b: badges, exp: Date.now() + ttlMs });
+/** Token for `/api/pages/doc/<token>`: one page version, with or without AI badges, for a reader of `pub` or (without it) the studio. */
+export const signDocToken = (versionId: string, badges: boolean, ttlMs: number, pub?: string) =>
+  sign({ p: "doc", v: versionId, b: badges, exp: Date.now() + ttlMs, ...(pub ? { pub } : {}) });
+
+export type DocGrant = { versionId: string; badges: boolean; exp: number; pub?: string };
 
 /** The page version the token grants, or null. */
-export async function verifyDocToken(token: string, now = Date.now()): Promise<{ versionId: string; badges: boolean; exp: number } | null> {
+export async function verifyDocToken(token: string, now = Date.now()): Promise<DocGrant | null> {
   const claim = await verify(token, "doc", now);
-  return claim && typeof claim.v === "string" && typeof claim.b === "boolean" ? { versionId: claim.v, badges: claim.b, exp: claim.exp } : null;
+  if (!claim || typeof claim.v !== "string" || typeof claim.b !== "boolean" || (claim.pub !== undefined && typeof claim.pub !== "string")) return null;
+  return { versionId: claim.v, badges: claim.b, exp: claim.exp, ...(claim.pub ? { pub: claim.pub } : {}) };
 }
