@@ -5,7 +5,7 @@ import { answer } from "@/lib/connector/protocol";
 
 export const dynamic = "force-dynamic";
 /** generate_page answers at once and writes the page afterwards, in `after`; this is how long that may take. */
-export const maxDuration = 600;
+export const maxDuration = 300;
 
 const perMinute = rateLimit(CALLS_PER_MINUTE, 60_000);
 

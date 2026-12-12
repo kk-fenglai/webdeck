@@ -11,7 +11,7 @@ import { reportSlides } from "@/lib/reports/turn";
 import { markFailedTurns } from "@/lib/reports/studio";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 600;
+export const maxDuration = 300;
 
 /** retryOf: id of an earlier failed user message this turn replaces; it is deleted so it does not come back. */
 type Body = { message: string; slideIndex: number | null; attachments: string[]; retryOf: string | null };
