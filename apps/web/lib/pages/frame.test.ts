@@ -22,20 +22,22 @@ test("CSP meta goes at the document start, never at a textual <head>", () => {
   assert.ok(doc(`<!--<head>--><html><head></head></html>`).startsWith(META));
   assert.ok(doc(`<script>var s="<head>"</script><p>x</p>`).startsWith(META));
   assert.ok(doc(`<html><header>h</header></html>`).startsWith(META));
+  const cm = doc(`<!-- x --><!DOCTYPE html><p>x</p>`);
+  assert.ok(cm.startsWith(`<!-- x --><!DOCTYPE html>${META}`));
   const withType = doc(`<!DOCTYPE html>\n<!--<head>--><p>x</p>`);
   assert.ok(withType.startsWith(`<!DOCTYPE html>${META}`));
 });
 
 test("external scripts are removed, inline scripts stay", () => {
   const out = doc(`<head></head><body><script src="https://x.test/a.js"></script><script>var a=1;</script><SCRIPT type="module" SRC='b.js' async>
-</SCRIPT><script/src="https://slash.test/c.js"></script></body>`);
-  assert.doesNotMatch(out, /x\.test|b\.js|slash\.test/);
+</SCRIPT><script/src="https://slash.test/c.js"></script><script type="module"src="//quote.test/a.js"></script></body>`);
+  assert.doesNotMatch(out, /x\.test|b\.js|slash\.test|quote\.test/);
   assert.match(out, /<script>var a=1;<\/script>/);
 });
 
 test("page-supplied meta http-equiv is dropped, other meta stays", () => {
-  const out = doc(`<head><meta http-equiv="refresh" content="0;url=https://evil.test"><meta HTTP-EQUIV='Content-Security-Policy' content="default-src *"><meta/http-equiv="refresh" content="0;url=https://slash.test"><meta name="viewport" content="width=device-width"></head>`);
-  assert.doesNotMatch(out, /evil\.test|default-src \*|slash\.test/);
+  const out = doc(`<head><meta http-equiv="refresh" content="0;url=https://evil.test"><meta HTTP-EQUIV='Content-Security-Policy' content="default-src *"><meta/http-equiv="refresh" content="0;url=https://slash.test"><meta content="0;url=//quote.test"http-equiv="refresh"><meta name="viewport" content="width=device-width"></head>`);
+  assert.doesNotMatch(out, /evil\.test|default-src \*|slash\.test|quote\.test/);
   assert.match(out, /name="viewport"/);
   assert.equal(out.match(/http-equiv/gi)?.length, 1);
 });
