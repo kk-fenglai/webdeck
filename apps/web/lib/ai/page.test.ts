@@ -36,3 +36,7 @@ test("pageReply reads the note after the document only", () => {
   assert.equal(pageReply(`<html><p>&lt;reply&gt;</p></html>\n<reply> 好了 </reply>`), "好了");
   assert.equal(pageReply(`<html></html>`), "");
 });
+
+test("pageReply finds the note after a page with dotted capital I", () => {
+  assert.equal(pageReply(`<html><p>${"İ".repeat(12)}</p></html>\n<reply>好了</reply>`), "好了");
+});

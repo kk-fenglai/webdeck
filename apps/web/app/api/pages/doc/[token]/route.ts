@@ -18,8 +18,7 @@ const load: DocLoader = {
     return p ?? null;
   },
   async ownedImages(deckId, ids) {
-    const rows = await db.select({ id: pageImages.id }).from(pageImages).where(and(eq(pageImages.deckId, deckId), inArray(pageImages.id, ids)));
-    return rows.map((r) => r.id);
+    return db.select({ id: pageImages.id, source: pageImages.source }).from(pageImages).where(and(eq(pageImages.deckId, deckId), inArray(pageImages.id, ids)));
   },
 };
 

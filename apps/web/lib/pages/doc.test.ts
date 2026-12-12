@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { pageDocUrl, serveDoc, servedPage, servesVersion, type DocLoader } from "./doc";
+import { imageTokenExp, pageDocUrl, serveDoc, servedPage, servesVersion, type DocLoader } from "./doc";
 import { pageCsp } from "./frame";
 import { signDocToken } from "./image-url";
 import { verifyDocToken, verifyImageToken } from "./image-url";
@@ -13,40 +13,58 @@ const DAY = 24 * HOUR;
 const srcs = (html: string) => Object.fromEntries([...html.matchAll(/<img data-wd-img="([^"]+)"[^>]*?(?: src="([^"]*)")?>/g)].map((m) => [m[1], m[2] ?? null]));
 const tokenOf = (url: string) => url.replace("https://app.test/api/pages/img/", "");
 
+const ai = (id: string) => ({ id, source: "ai" as const });
+const upload = (id: string) => ({ id, source: "upload" as const });
+
 test("only images stored for this deck get a signed src", async () => {
   const html = `<body><img data-wd-img="mine"><img data-wd-img="theirs" src="https://evil.test/x.png"></body>`;
-  const out = await servedPage(html, new Set(["mine"]), { badges: false, exp: Date.now() + HOUR });
+  const out = await servedPage(html, [upload("mine")], { badges: false, exp: Date.now() + HOUR });
   const s = srcs(out);
   assert.ok(s.mine?.startsWith("https://app.test/api/pages/img/"));
-  assert.equal(await verifyImageToken(tokenOf(s.mine!)), "mine");
+  assert.equal((await verifyImageToken(tokenOf(s.mine!)))?.id, "mine");
   assert.equal(s.theirs, null);
   assert.doesNotMatch(out, /evil\.test/);
 });
 
-test("image tokens expire with the document token", async () => {
-  const now = Date.now();
-  const out = await servedPage(`<img data-wd-img="a">`, new Set(["a"]), { badges: false, exp: now + HOUR, now });
-  const t = tokenOf(srcs(out).a!);
-  assert.equal(await verifyImageToken(t, now + HOUR - 1000), "a");
-  assert.equal(await verifyImageToken(t, now + HOUR + 1000), null);
+test("image tokens expire on a fixed boundary, never after the document token", async () => {
+  const MIN15 = 15 * 60_000;
+  const now = Date.UTC(2026, 11, 12, 10, 7, 30);
+  assert.equal(imageTokenExp(now + HOUR, now), Date.UTC(2026, 11, 12, 11, 0));
+  assert.equal(imageTokenExp(now + 7 * DAY, now), Date.UTC(2026, 11, 13, 10, 0), "and within 24 hours");
+  assert.equal(imageTokenExp(now + 60_000, now), now + 60_000, "a document about to expire keeps its own expiry");
+  for (const [docTtl, n] of [[HOUR, now], [DAY, now + 5 * 60_000]] as const) {
+    const exp = imageTokenExp(n + docTtl, n);
+    assert.ok(exp <= n + docTtl && exp > n + docTtl - MIN15, `${docTtl}`);
+  }
 });
 
-test("image tokens never outlive 24 hours", async () => {
-  const now = Date.now();
-  const out = await servedPage(`<img data-wd-img="a">`, new Set(["a"]), { badges: false, exp: now + 7 * DAY, now });
-  assert.equal(await verifyImageToken(tokenOf(srcs(out).a!), now + DAY + 1000), null);
+test("two loads in the same window sign the same image URL, so the browser cache is reused", async () => {
+  const t0 = Date.UTC(2026, 11, 12, 10, 1);
+  const load = (now: number) => servedPage(`<img data-wd-img="a">`, [upload("a")], { badges: false, exp: now + DAY, now }).then((h) => srcs(h).a);
+  assert.equal(await load(t0), await load(t0 + 9 * 60_000));
+  assert.notEqual(await load(t0), await load(t0 + 20 * 60_000));
 });
 
-test("badges follow the document token", async () => {
-  const html = `<img data-wd-img="a" data-wd-ai>`;
-  assert.match(await servedPage(html, new Set(["a"]), { badges: true, exp: Date.now() + HOUR }), /data-wd-badge/);
-  assert.doesNotMatch(await servedPage(html, new Set(["a"]), { badges: false, exp: Date.now() + HOUR }), /data-wd-badge/);
+test("an image token expires with its window", async () => {
+  const now = Date.now();
+  const t = tokenOf(srcs(await servedPage(`<img data-wd-img="a">`, [upload("a")], { badges: false, exp: now + HOUR, now })).a!);
+  const exp = imageTokenExp(now + HOUR, now);
+  assert.deepEqual(await verifyImageToken(t, exp - 1000), { id: "a", exp });
+  assert.equal(await verifyImageToken(t, exp + 1), null);
+});
+
+test("badges follow the document token and the stored source, not the page's markup", async () => {
+  const html = `<img data-wd-img="a"><img data-wd-img="u" data-wd-ai>`;
+  const on = await servedPage(html, [ai("a"), upload("u")], { badges: true, exp: Date.now() + HOUR });
+  assert.equal((on.match(/<span data-wd-badge/g) ?? []).length, 1);
+  assert.match(on, /<span data-wd-badge[^>]*><img data-wd-img="a"/);
+  assert.doesNotMatch(await servedPage(html, [ai("a")], { badges: false, exp: Date.now() + HOUR }), /data-wd-badge/);
 });
 
 test("the badge label follows the token language", async () => {
-  const html = `<img data-wd-img="a" data-wd-ai>`;
-  assert.match(await servedPage(html, new Set(["a"]), { badges: true, lang: "en", exp: Date.now() + HOUR }), /content:"AI generated"/);
-  assert.match(await servedPage(html, new Set(["a"]), { badges: true, lang: "zh", exp: Date.now() + HOUR }), /content:"AI 生成"/);
+  const html = `<img data-wd-img="a">`;
+  assert.match(await servedPage(html, [ai("a")], { badges: true, lang: "en", exp: Date.now() + HOUR }), /content:"AI generated"/);
+  assert.match(await servedPage(html, [ai("a")], { badges: true, lang: "zh", exp: Date.now() + HOUR }), /content:"AI 生成"/);
 });
 
 test("pageDocUrl points at the doc route on the app origin with a token for that version", async () => {
@@ -73,7 +91,7 @@ test("a publication serves only its live, unexpired version", () => {
 const loader = (pub: Pub | null = live): DocLoader => ({
   version: async (id) => (id === "ver-1" ? { html: `<body><img data-wd-img="a"></body>`, deckId: "deck-1" } : null),
   publication: async (id) => (id === "pub-1" ? pub : null),
-  ownedImages: async () => ["a"],
+  ownedImages: async () => [upload("a")],
 });
 
 const assertPageHeaders = (res: Response) => {

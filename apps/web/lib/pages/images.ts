@@ -2,6 +2,8 @@ import { checkImage } from "./image-bytes";
 import { fillSlots, findSlots, type Aspect, type Slot } from "./slots";
 
 export const MAX_IMAGES_PER_TURN = 6;
+/** The model logRun records for calls made in mock mode; such images are not counted. */
+const MOCK_MODEL = "mock";
 
 type Bytes = { data: Uint8Array; mime: string };
 export type NewPageImage = { id: string; orgId: string; deckId: string; key: string; mime: string; source: "upload" | "ai"; prompt: string | null; createdBy: string };
@@ -21,10 +23,10 @@ type Ctx = { deck: { id: string; orgId: string }; userId: string };
 function realIo({ deck, userId }: Ctx): ImageIo {
   return {
     async generate(prompt, aspect, signal) {
-      const [{ generateImage }, { logRun, IMAGE_MODEL }] = await Promise.all([import("@/lib/ai/image"), import("@/lib/ai/client")]);
+      const [{ generateImage }, { logRun, IMAGE_MODEL, MOCK }] = await Promise.all([import("@/lib/ai/image"), import("@/lib/ai/client")]);
       const t0 = Date.now();
       const log = (status: "ok" | "failed", error?: string) =>
-        logRun({ orgId: deck.orgId, deckId: deck.id, userId, kind: "image", input: { prompt, aspect }, model: IMAGE_MODEL, durationMs: Date.now() - t0, status, error });
+        logRun({ orgId: deck.orgId, deckId: deck.id, userId, kind: "image", input: { prompt, aspect }, model: MOCK ? MOCK_MODEL : IMAGE_MODEL, durationMs: Date.now() - t0, status, error });
       try {
         const img = await generateImage(prompt, aspect, signal);
         await log("ok");
@@ -55,12 +57,13 @@ function realIo({ deck, userId }: Ctx): ImageIo {
  * Turns the page's image placeholders into stored images: an uploaded file is copied, a description is drawn by the image
  * model (at most MAX_IMAGES_PER_TURN per call, in parallel). A slot whose image fails stays a placeholder for a later turn.
  * The html is model output, so a file slot is used only when its id is in `files`, the files linked to this page.
+ * With `generate: false` (no time left in the turn) nothing is drawn and every description counts as left over.
  */
-export async function resolveImages(o: Ctx & { html: string; files: ReadonlySet<string>; signal: AbortSignal }, io: ImageIo = realIo(o)): Promise<{ html: string; generated: number; uploaded: number; leftover: number; failed: number }> {
+export async function resolveImages(o: Ctx & { html: string; files: ReadonlySet<string>; generate: boolean; signal: AbortSignal }, io: ImageIo = realIo(o)): Promise<{ html: string; generated: number; uploaded: number; leftover: number; failed: number }> {
   const slots = findSlots(o.html);
   const gens = slots.filter((s) => s.kind === "gen");
   const files = slots.filter((s) => s.kind === "file");
-  const batch = gens.slice(0, MAX_IMAGES_PER_TURN);
+  const batch = o.generate ? gens.slice(0, MAX_IMAGES_PER_TURN) : [];
 
   // Every image passes checkImage here, whichever io produced it.
   async function store(bytes: Bytes, source: NewPageImage["source"], prompt: string | null) {
@@ -90,7 +93,7 @@ export async function resolveImages(o: Ctx & { html: string; files: ReadonlySet<
   };
   const results = await Promise.all([...files, ...batch].map(settle));
 
-  const filled = new Map(results.filter((r): r is [Slot, string] => r[1] !== null).map(([s, imageId]) => [s.index, { imageId, ai: s.kind === "gen" }]));
+  const filled = new Map(results.filter((r): r is [Slot, string] => r[1] !== null).map(([s, imageId]) => [s.index, imageId]));
   const count = (kind: Slot["kind"]) => results.filter(([s, id]) => s.kind === kind && id !== null).length;
   return {
     html: fillSlots(o.html, filled),
@@ -105,10 +108,13 @@ export function monthStartUtc(now: Date): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 }
 
-/** Images drawn by the image model since the first day of this month (UTC), for the organization or for one user of it. Counts the run log, so deleting a page does not lower it. */
+/**
+ * Images drawn by the image model since the first day of this month (UTC), for the organization or for one user of it.
+ * Counts the run log, so deleting a page does not lower it; mock-mode placeholders are not counted.
+ */
 export async function imagesThisMonth(orgId: string, userId?: string): Promise<number> {
-  const [{ db }, { generations }, { and, eq, gte, count }] = await Promise.all([import("@/lib/db"), import("@/lib/db/schema"), import("drizzle-orm")]);
+  const [{ db }, { generations }, { and, eq, gte, count, isNull, ne, or }] = await Promise.all([import("@/lib/db"), import("@/lib/db/schema"), import("drizzle-orm")]);
   const [row] = await db.select({ n: count() }).from(generations)
-    .where(and(eq(generations.orgId, orgId), eq(generations.kind, "image"), eq(generations.status, "ok"), gte(generations.createdAt, monthStartUtc(new Date())), userId ? eq(generations.userId, userId) : undefined));
+    .where(and(eq(generations.orgId, orgId), eq(generations.kind, "image"), eq(generations.status, "ok"), or(isNull(generations.model), ne(generations.model, MOCK_MODEL)), gte(generations.createdAt, monthStartUtc(new Date())), userId ? eq(generations.userId, userId) : undefined));
   return row?.n ?? 0;
 }

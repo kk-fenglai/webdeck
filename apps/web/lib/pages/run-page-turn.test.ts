@@ -27,17 +27,24 @@ function fakeLock() {
 
 type Stream = Part[] | ((signal: AbortSignal) => AsyncGenerator<Part>);
 
+/** A turn clock that reads `t` and whose deadline fires only when the test calls `expire`. */
+function fakeClock() {
+  const deadline = new AbortController();
+  const c = { t: 0, budget: 0, now: () => c.t, deadline: (ms: number) => { c.budget = ms; return deadline.signal; }, expire: () => deadline.abort() };
+  return c;
+}
+
 function turn(o: {
-  current?: string | null; draft?: Stream; rewrite?: Part[]; edit?: EditAnswer | Error;
+  current?: string | null; draft?: Stream; rewrite?: Part[]; edit?: EditAnswer | Error | ((signal: AbortSignal) => Promise<EditAnswer>);
   acquire?: (n: number, renew: boolean) => boolean; lock?: ReturnType<typeof fakeLock>;
-  signal?: AbortSignal; beforeSave?: () => void;
+  signal?: AbortSignal; beforeSave?: () => void; clock?: ReturnType<typeof fakeClock>;
 } = {}) {
   const calls: string[] = [];
   const events: PageEvent[] = [];
   const saved: { html: string; note: string; base: string | null; reply: string | undefined }[] = [];
   const released: string[] = [];
   const logs: Parameters<PageTurnIo["log"]>[0][] = [];
-  const imageCalls: { html: string; files: ReadonlySet<string> }[] = [];
+  const imageCalls: { html: string; files: ReadonlySet<string>; generate: boolean }[] = [];
   let acquires = 0;
   const stream = (name: string, parts: Stream | undefined) => async function* (a: { signal: AbortSignal }) {
     calls.push(name);
@@ -47,14 +54,14 @@ function turn(o: {
   const io: PageTurnIo = {
     draft: stream("draft", o.draft),
     rewrite: stream("rewrite", o.rewrite),
-    edit: async () => {
+    edit: async (a) => {
       calls.push("edit");
       assert.ok(o.edit, "edit was not expected");
       if (o.edit instanceof Error) throw o.edit;
-      return o.edit;
+      return typeof o.edit === "function" ? o.edit(a.signal) : o.edit;
     },
     resolveImages: async (r) => {
-      imageCalls.push({ html: r.html, files: r.files });
+      imageCalls.push({ html: r.html, files: r.files, generate: r.generate });
       return { html: r.html, generated: 1, uploaded: 0, leftover: 2, failed: 0 };
     },
     save: async (_deck, html, _userId, note, base, reply) => {
@@ -67,6 +74,7 @@ function turn(o: {
     log: async (row) => { logs.push(row); },
     current: async () => (o.current == null ? null : { versionId: "v-base", html: o.current }),
     holder: async () => "王小明",
+    clock: o.clock ?? fakeClock(),
   };
   const outcome = runPageTurn({
     deck, userId: "user-1", message: "标题大一点，换成蓝色",
@@ -210,4 +218,67 @@ test("a turn aborted mid-stream saves nothing, logs the call and releases the lo
   assert.equal(t.saved.length, 0);
   assert.deepEqual(t.released, ["deck-1"]);
   assert.deepEqual(t.logs.map((l) => [l.status, l.error]), [["failed", "aborted"]]);
+});
+
+const TOO_SLOW = "这次修改太久了，没有保存，请换个简单点的说法再试";
+const GEN_PAGE = DOC.replace("</h1>", `</h1><img data-wd-gen="a chart" alt="">`);
+const emptyPatch: EditAnswer = { mode: "patch", edits: [], reply: "", usage: null };
+
+test("a turn gets about 280 seconds, and draws images when enough of it is left", async () => {
+  const clock = fakeClock();
+  const t = turn({ clock, draft: [DOC, end()] });
+  assert.equal((await t.outcome).status, "saved");
+  assert.ok(clock.budget >= 270_000 && clock.budget <= 285_000, `${clock.budget}`);
+  assert.equal(t.imageCalls[0].generate, true);
+});
+
+test("a page still streaming at the deadline is stopped and nothing is saved", async () => {
+  const clock = fakeClock();
+  const t = turn({
+    clock,
+    draft: async function* (signal) {
+      yield DOC.slice(0, 20);
+      clock.expire();
+      signal.throwIfAborted();
+      yield DOC.slice(20);
+      yield end();
+    },
+  });
+  assert.deepEqual(await t.outcome, { status: "failed", message: TOO_SLOW });
+  assert.equal(t.saved.length, 0);
+  assert.deepEqual(t.released, ["deck-1"]);
+  assert.deepEqual(t.logs.map((l) => [l.status, l.error]), [["failed", "timeout"]]);
+});
+
+test("an edit call cut off by the deadline fails the turn with the same message", async () => {
+  const clock = fakeClock();
+  const t = turn({
+    clock, current: DOC,
+    edit: (signal) => { clock.expire(); return Promise.reject(signal.reason); },
+  });
+  assert.deepEqual(await t.outcome, { status: "failed", message: TOO_SLOW });
+  assert.equal(t.saved.length, 0);
+  assert.deepEqual(t.calls, ["edit"]);
+});
+
+test("with too little time left, images are not drawn and the page is saved with them left over", async () => {
+  const clock = fakeClock();
+  const t = turn({ clock, draft: async function* () { clock.t = 160_000; yield DOC; yield end(); } });
+  assert.equal((await t.outcome).status, "saved");
+  assert.equal(t.imageCalls[0].generate, false);
+  assert.match(t.saved[0].reply ?? "", /还有 2 处图片没有生成/);
+});
+
+test("an empty patch on a page with images still to draw skips the rewrite and draws them", async () => {
+  const t = turn({ current: GEN_PAGE, edit: emptyPatch });
+  assert.equal((await t.outcome).status, "saved");
+  assert.deepEqual(t.calls, ["edit"]);
+  assert.equal(t.imageCalls[0].html, GEN_PAGE);
+  assert.equal(t.saved[0].html, GEN_PAGE);
+});
+
+test("an empty patch on a page with nothing left to draw is rewritten", async () => {
+  const t = turn({ current: DOC, edit: emptyPatch, rewrite: [DOC, end()] });
+  assert.equal((await t.outcome).status, "saved");
+  assert.deepEqual(t.calls, ["edit", "rewrite"]);
 });

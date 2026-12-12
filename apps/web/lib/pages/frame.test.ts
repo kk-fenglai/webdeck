@@ -1,9 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import vm from "node:vm";
 import { frameWrapper, pageCsp, pageDocument, pageHeaders, wrapperCsp } from "./frame";
 
 const url = (id: string) => `https://app.test/img/${id}?sig=1`;
-const doc = (src: string, badges = false) => pageDocument(src, url, { badges });
+/** Stored images: every id gets a URL; ids starting with "a" were drawn by the image model. */
+const image = (id: string) => ({ url: url(id), ai: id.startsWith("a") });
+const doc = (src: string, badges = false) => pageDocument(src, image, { badges });
 
 test("pageCsp is the exact header policy and sandboxes without allow-same-origin", () => {
   const csp = pageCsp("https://app.test");
@@ -43,7 +46,7 @@ test("stored images get src from imageUrl and the id is escaped", () => {
 });
 
 test("imageUrl output cannot break out of the src attribute", () => {
-  const out = pageDocument(`<img data-wd-img="a">`, () => `x" onerror="alert(1)`, { badges: false });
+  const out = pageDocument(`<img data-wd-img="a">`, () => ({ url: `x" onerror="alert(1)`, ai: false }), { badges: false });
   assert.doesNotMatch(out, /" onerror=/);
 });
 
@@ -58,13 +61,13 @@ test("scroll reporter goes before the last </body>, or at the end without one", 
   assert.match(bare, /wd:scroll/);
 });
 
-test("badges wrap AI images and add the label CSS only when enabled", () => {
-  const src = `<img data-wd-img="a" data-wd-ai alt=""><img data-wd-img="b" alt="">`;
+test("badges wrap the images stored as AI images, whatever attributes the page carries, and only when enabled", () => {
+  const src = `<img data-wd-img="a" alt=""><img data-wd-img="b" data-wd-ai alt="">`;
   const on = doc(src, true);
-  assert.match(on, /<span data-wd-badge style="position:relative;display:inline-block"><img data-wd-img="a" data-wd-ai[^>]*><\/span><img data-wd-img="b"/);
+  assert.match(on, /<span data-wd-badge style="position:relative;display:inline-block"><img data-wd-img="a"[^>]*><\/span><img data-wd-img="b"/);
+  assert.equal((on.match(/<span data-wd-badge/g) ?? []).length, 1, "the page's own data-wd-ai attribute decides nothing");
   assert.match(on, /<style>span\[data-wd-badge\]::after\{content:"AI 生成"/);
-  assert.match(doc(src, true), /content:"AI 生成"/);
-  assert.match(pageDocument(src, url, { badges: true, lang: "en" }), /content:"AI generated"/);
+  assert.match(pageDocument(src, image, { badges: true, lang: "en" }), /content:"AI generated"/);
   const off = doc(src, false);
   assert.doesNotMatch(off, /data-wd-badge|AI 生成|<style>/);
 });
@@ -81,14 +84,14 @@ test("frameWrapper loads the page by escaped src in a sandbox without allow-same
   assert.match(out, /<body style="margin:0;overflow:hidden">/);
 });
 
-test("frameWrapper checks message source, dispatches scroll and slidechange, includes head", () => {
+test("frameWrapper checks message source, dispatches scroll only, includes head", () => {
   const out = frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", head: `<script id="trk"></script>` });
   assert.match(out, /e\.source!==[a-z]+\.contentWindow/);
   assert.match(out, /wd:scroll/);
   assert.match(out, /isFinite/);
   assert.match(out, /d\.p<0\|\|d\.p>100/);
   assert.match(out, /new CustomEvent\("webdeck:scroll",\{detail:\{p:d\.p\}\}\)/);
-  assert.match(out, /new CustomEvent\("webdeck:slidechange",\{detail:\{index:0\}\}\)/);
+  assert.doesNotMatch(out, /webdeck:slidechange/, "the tracker reports the first enter itself");
   assert.match(out, /<script id="trk"><\/script><\/head>/);
 });
 
@@ -109,9 +112,9 @@ test("long hostile inputs finish quickly", () => {
 });
 
 test("a stored image imageUrl declines keeps no src at all", () => {
-  const out = pageDocument(`<img data-wd-img="x" src="https://evil.test/a.png" alt="a">`, () => null, { badges: false });
+  const out = pageDocument(`<img data-wd-img="x" src="https://evil.test/a.png" alt="a">`, () => null, { badges: true });
   assert.match(out, /<img data-wd-img="x" alt="a">/);
-  assert.doesNotMatch(out, /evil\.test|src=/);
+  assert.doesNotMatch(out, /evil\.test|src=|<span/);
 });
 
 test("wrapperCsp lets the wrapper frame only the app origin and run its own inline scripts", () => {
@@ -122,4 +125,42 @@ test("wrapperCsp lets the wrapper frame only the app origin and run its own inli
   assert.equal(dir("script-src"), "script-src 'unsafe-inline'");
   assert.equal(dir("connect-src"), "connect-src 'self'");
   assert.equal(dir("base-uri"), "base-uri 'none'");
+});
+
+test("the reporter goes before a </BODY> even after a dotted capital I", () => {
+  const out = doc(`<p>${"İ".repeat(10)}</p></BODY></HTML>`);
+  assert.ok(out.endsWith("</script></BODY></HTML>"), out.slice(-40));
+});
+
+/** Runs the scripts pageDocument injects against a stub document at `href`, and returns its click handler. */
+function clickHandler(href: string) {
+  const out = doc(`<body></body>`);
+  const script = /<script>([\s\S]*?)<\/script>/.exec(out)![1];
+  let click: ((e: unknown) => void) | undefined;
+  const document = { addEventListener: (type: string, fn: (e: unknown) => void, capture: unknown) => { if (type === "click") { assert.equal(capture, true); click = fn; } } };
+  vm.runInNewContext(script, { document, location: { href }, URL, addEventListener() {}, parent: { postMessage() {} } });
+  assert.ok(click, "a click handler is installed");
+  return click!;
+}
+
+function anchor(hrefAttr: string) {
+  const attrs: Record<string, string> = { href: hrefAttr };
+  const a = { getAttribute: (n: string) => attrs[n] ?? null, setAttribute: (n: string, v: string) => { attrs[n] = v; }, closest: (sel: string) => (sel === "a[href]" ? a : null) };
+  return { a, attrs };
+}
+
+test("links that leave the page open in a new tab; same-page # links stay", () => {
+  const click = clickHandler("https://app.test/api/pages/doc/tok");
+  for (const href of ["https://example.com/x", "/elsewhere", "other.html#top", "mailto:a@b.c"]) {
+    const { a, attrs } = anchor(href);
+    click({ target: a });
+    assert.equal(attrs.target, "_blank", href);
+    assert.equal(attrs.rel, "noopener", href);
+  }
+  for (const href of ["#pricing", "#", "javascript:void(0)"]) {
+    const { a, attrs } = anchor(href);
+    click({ target: a });
+    assert.equal(attrs.target, undefined, href);
+  }
+  click({ target: { closest: () => null } });
 });

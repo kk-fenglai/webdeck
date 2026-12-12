@@ -23,8 +23,8 @@ function fakeIo(over: Partial<ImageIo> = {}) {
 const gen = (p: string) => `<img data-wd-gen="${p}" data-wd-aspect="4:3" alt="">`;
 const file = (id: string) => `<img data-wd-file="${id}" alt="">`;
 const linked = new Set(["f-mine", "f-other-org"]);
-const run = (html: string, io: ImageIo, files: ReadonlySet<string> = linked) => resolveImages({ html, deck, userId: "u-1", files, signal: new AbortController().signal }, io);
-const imgIds = (html: string) => [...html.matchAll(/data-wd-img="([^"]+)"( data-wd-ai)?/g)].map((m) => ({ id: m[1], ai: !!m[2] }));
+const run = (html: string, io: ImageIo, files: ReadonlySet<string> = linked, generate = true) => resolveImages({ html, deck, userId: "u-1", files, generate, signal: new AbortController().signal }, io);
+const imgIds = (html: string) => [...html.matchAll(/data-wd-img="([^"]+)"/g)].map((m) => ({ id: m[1] }));
 
 test("two generated slots and one uploaded file are all filled and stored", async () => {
   const f = fakeIo();
@@ -32,7 +32,7 @@ test("two generated slots and one uploaded file are all filled and stored", asyn
   assert.deepEqual({ generated: r.generated, uploaded: r.uploaded, leftover: r.leftover, failed: r.failed }, { generated: 2, uploaded: 1, leftover: 0, failed: 0 });
   assert.deepEqual(findSlots(r.html), []);
   const placed = imgIds(r.html);
-  assert.deepEqual(placed.map((p) => p.ai), [true, false, true]);
+  assert.doesNotMatch(r.html, /data-wd-ai/, "the stored row says how an image was made");
   assert.deepEqual(f.rows.map((row) => row.id).sort(), placed.map((p) => p.id).sort());
   const byId = new Map(f.rows.map((row) => [row.id, row]));
   assert.deepEqual(placed.map((p) => byId.get(p.id)!.source), ["ai", "upload", "ai"]);
@@ -61,6 +61,14 @@ test(`at most ${MAX_IMAGES_PER_TURN} images are generated per turn; the rest sta
   assert.deepEqual({ generated: r.generated, leftover: r.leftover, failed: r.failed }, { generated: 6, leftover: 3, failed: 0 });
   assert.equal(f.prompts.length, 6);
   assert.equal(findSlots(r.html).length, 3);
+});
+
+test("without time to draw, uploads are placed and every drawing is left for later", async () => {
+  const f = fakeIo();
+  const r = await run(`${gen("a cat")}${file("f-mine")}${gen("a dog")}`, f.io, linked, false);
+  assert.deepEqual({ generated: r.generated, uploaded: r.uploaded, leftover: r.leftover, failed: r.failed }, { generated: 0, uploaded: 1, leftover: 2, failed: 0 });
+  assert.deepEqual(f.prompts, []);
+  assert.deepEqual(findSlots(r.html).map((s) => s.kind === "gen" && s.prompt), ["a cat", "a dog"]);
 });
 
 test("a file of another organization is not used", async () => {

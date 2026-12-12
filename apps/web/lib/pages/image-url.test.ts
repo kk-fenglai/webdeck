@@ -15,24 +15,24 @@ test("a doc token carries the badge language and rejects an unknown one", async 
 });
 
 test("a fresh token names its image", async () => {
-  const t = await signImageToken("img-1", HOUR);
-  assert.equal(await verifyImageToken(t), "img-1");
+  const t = await signImageToken("img-1", Date.now() + HOUR);
+  assert.equal((await verifyImageToken(t))?.id, "img-1");
 });
 
 test("the token is safe in a URL path segment", async () => {
-  const t = await signImageToken("图片/1?x=\"y\"", HOUR);
+  const t = await signImageToken("图片/1?x=\"y\"", Date.now() + HOUR);
   assert.match(t, /^[A-Za-z0-9_.-]+$/);
-  assert.equal(await verifyImageToken(t), "图片/1?x=\"y\"");
+  assert.equal((await verifyImageToken(t))?.id, "图片/1?x=\"y\"");
 });
 
 test("an expired token is refused", async () => {
-  const t = await signImageToken("img-1", HOUR);
+  const t = await signImageToken("img-1", Date.now() + HOUR);
   assert.equal(await verifyImageToken(t, Date.now() + HOUR + 1), null);
 });
 
 test("a token with another image id swapped in is refused", async () => {
-  const t = await signImageToken("img-1", HOUR);
-  const other = await signImageToken("img-2", HOUR);
+  const t = await signImageToken("img-1", Date.now() + HOUR);
+  const other = await signImageToken("img-2", Date.now() + HOUR);
   const forged = `${other.split(".")[0]}.${t.split(".")[1]}`;
   assert.equal(await verifyImageToken(forged), null);
 });
@@ -40,7 +40,7 @@ test("a token with another image id swapped in is refused", async () => {
 const B64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 
 test("a token with a changed signature is refused, even when only unused trailing bits change", async () => {
-  const t = await signImageToken("img-1", HOUR);
+  const t = await signImageToken("img-1", Date.now() + HOUR);
   const flip = (c: string, bit: number) => B64URL[B64URL.indexOf(c) ^ bit];
   assert.equal(await verifyImageToken(t.slice(0, -1) + flip(t.at(-1)!, 1)), null);
   assert.equal(await verifyImageToken(t.slice(0, -1) + flip(t.at(-1)!, 32)), null);
@@ -48,7 +48,7 @@ test("a token with a changed signature is refused, even when only unused trailin
 
 test("a token signed with another secret is refused", async () => {
   process.env.AUTH_SECRET = "other-secret";
-  const t = await signImageToken("img-1", HOUR);
+  const t = await signImageToken("img-1", Date.now() + HOUR);
   process.env.AUTH_SECRET = "test-secret";
   assert.equal(await verifyImageToken(t), null);
 });
@@ -79,7 +79,7 @@ test("a doc token with a changed body is refused", async () => {
 });
 
 test("an image token never opens a document and a doc token never opens an image", async () => {
-  assert.equal(await verifyDocToken(await signImageToken("ver-1", HOUR)), null);
+  assert.equal(await verifyDocToken(await signImageToken("ver-1", Date.now() + HOUR)), null);
   assert.equal(await verifyImageToken(await signDocToken("img-1", false, HOUR)), null);
 });
 

@@ -1,6 +1,6 @@
 // The model calls of a free page: writing the whole HTML document, editing it by replacements, rewriting it.
 import { z } from "zod";
-import type { Edit } from "@/lib/pages/patch";
+import { lastMatchIndex, type Edit } from "@/lib/pages/patch";
 import { MAX_SOURCE_CHARS, SOURCE_TRUNCATED } from "@/lib/reports/source-text";
 import { MOCK, streamText, structured, type StreamEnd, type Usage } from "./client";
 
@@ -19,12 +19,13 @@ Document
 - CSS only in <style> elements and style attributes; JavaScript only in inline <script> elements. Animations and interactions are welcome where they help the reader.
 - No external scripts, stylesheets, frames or media, and no network requests (fetch, XMLHttpRequest, WebSocket, form submission): the page runs in a sandbox that blocks them. The one exception is Google Fonts, through a <link> to fonts.googleapis.com.
 - The page must read well on a phone and on a wide screen.
+- A link to another page or site opens in a new tab: <a href="…" target="_blank" rel="noopener">. Links to a part of this page (href="#…") stay as they are.
 
 Images
 - Never write an image URL, a data: URL or a CSS url() image. Every picture is an <img> placeholder that WebDeck fills in:
   - A picture to be drawn: <img data-wd-gen="what the picture shows, in detail" data-wd-aspect="16:9" alt="…">. data-wd-aspect is one of 1:1, 4:3, 3:4, 16:9, 9:16. Add one only where a picture helps the reader.
   - An image the employee attached: <img data-wd-file="ID" alt="…">, where ID is exactly the id of an attached file marked image="yes". Prefer the employee's images to drawn ones.
-  - An image already in the page is an <img data-wd-img="…"> tag: keep its data-wd-img and data-wd-ai attributes exactly as they are. You may move it, restyle it or remove it.
+  - An image already in the page is an <img data-wd-img="…"> tag: keep its data-wd-img attribute exactly as it is. You may move it, restyle it or remove it.
 - Size and crop images with CSS (width, aspect-ratio, object-fit).`;
 
 const OUTPUT = `Output the complete HTML document and nothing else: no Markdown code fences, no text before it. After </html>, write one line:
@@ -76,7 +77,7 @@ function userMessage(o: Turn & { html?: string }): string {
 
 /** The note the model wrote after the document, or "" when it wrote none. */
 export function pageReply(output: string): string {
-  const tail = output.slice(output.toLowerCase().lastIndexOf("</html>") + 1);
+  const tail = output.slice(lastMatchIndex(output, /<\/html>/gi) + 1);
   return tail.match(/<reply>([\s\S]*?)(?:<\/reply>|$)/i)?.[1].trim() ?? "";
 }
 
@@ -103,12 +104,14 @@ const EditAnswer = z.object({
 
 export type PageEdit = ({ mode: "patch"; edits: Edit[]; reply: string } | { mode: "rewrite"; reply: string }) & { usage: Usage | null };
 
-/** Asks for the change as replacements; "rewrite" means the caller should call rewritePage next. */
+/**
+ * Asks for the change as replacements; "rewrite" means the caller should call rewritePage next. A patch may come
+ * back without edits: the caller decides whether that means a rewrite.
+ */
 export async function editPage(o: Turn & { html: string }): Promise<PageEdit> {
   if (MOCK) return mockEdit(o.html);
   const { parsed, usage } = await structured(EditAnswer, { name: "page_edit", system: EDIT_SYSTEM, user: userMessage(o), maxTokens: 8000, signal: o.signal });
-  // a patch without edits changes nothing, which is not what an instruction asks for
-  return parsed.mode === "patch" && parsed.edits.length ? { mode: "patch", edits: parsed.edits, reply: parsed.reply, usage } : { mode: "rewrite", reply: "", usage };
+  return parsed.mode === "patch" ? { mode: "patch", edits: parsed.edits, reply: parsed.reply, usage } : { mode: "rewrite", reply: "", usage };
 }
 
 // ---------- mock (WEBDECK_AI_MOCK=1): a fixed page with one image to draw, and an edit that recolours the <h1> ----------

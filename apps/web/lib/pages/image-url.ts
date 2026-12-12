@@ -34,13 +34,13 @@ async function verify<P extends Claim["p"]>(token: string, purpose: P, now: numb
   return claim as Extract<Claim, { p: P }>;
 }
 
-/** Token for `/api/pages/img/<token>`. */
-export const signImageToken = (imageId: string, ttlMs: number) => sign({ p: "img", id: imageId, exp: Date.now() + ttlMs });
+/** Token for `/api/pages/img/<token>`, valid until `exp` (ms). The same image and `exp` always give the same token. */
+export const signImageToken = (imageId: string, exp: number) => sign({ p: "img", id: imageId, exp });
 
-/** The image id the token grants, or null. */
-export async function verifyImageToken(token: string, now = Date.now()): Promise<string | null> {
+/** The image the token grants and when the grant ends, or null. */
+export async function verifyImageToken(token: string, now = Date.now()): Promise<{ id: string; exp: number } | null> {
   const claim = await verify(token, "img", now);
-  return typeof claim?.id === "string" ? claim.id : null;
+  return typeof claim?.id === "string" ? { id: claim.id, exp: claim.exp } : null;
 }
 
 /** Token for `/api/pages/doc/<token>`: one page version, with or without AI badges, for a reader of `pub` or (without it) the studio. */

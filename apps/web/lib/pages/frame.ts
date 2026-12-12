@@ -1,4 +1,5 @@
 import { esc } from "@webdeck/deck";
+import { lastMatchIndex } from "./patch";
 import { mapStoredImages, strip, tagBody } from "./slots";
 
 /**
@@ -40,24 +41,32 @@ export const isBadgeLang = (v: unknown): v is BadgeLang => typeof v === "string"
 const badgeCss = (lang: BadgeLang) => `span[data-wd-badge]::after{content:"${BADGE_LABELS[lang]}";position:absolute;right:6px;bottom:6px;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,.6);color:#fff;font:12px/1.4 system-ui,sans-serif;pointer-events:none}`;
 // theme-lint:on
 
-const SCROLL_REPORTER = `<script>(function(){var t=0,m=0;function r(){t=0;var d=document.documentElement,b=document.body,h=Math.max(d.scrollHeight,b?b.scrollHeight:0)||1;m=Math.max(m,Math.round((window.scrollY+innerHeight)/h*100));parent.postMessage({type:"wd:scroll",p:Math.max(0,Math.min(100,m))},"*")}function q(e){var el=e&&e.target;if(el&&el.nodeType===1&&el.scrollHeight>el.clientHeight)m=Math.max(m,Math.round((el.scrollTop+el.clientHeight)/el.scrollHeight*100));if(!t)t=setTimeout(r,200)}addEventListener("load",r);document.addEventListener("scroll",q,{capture:true,passive:true});addEventListener("resize",q)})()</script>`;
+// The frame may not navigate itself away (the wrapper frames only the app origin), so a link that leaves the document
+// opens in a new tab instead; a same-document # link stays.
+const LINK_OPENER = `document.addEventListener("click",function(e){var a=e.target&&e.target.closest&&e.target.closest("a[href]");if(!a)return;var h=a.getAttribute("href"),u;try{u=new URL(h,location.href)}catch(x){return}if(u.protocol==="javascript:"||(h.indexOf("#")>=0&&u.href.split("#")[0]===location.href.split("#")[0]))return;a.setAttribute("target","_blank");a.setAttribute("rel","noopener")},true)`;
+
+const REPORTER = `<script>(function(){var t=0,m=0;function r(){t=0;var d=document.documentElement,b=document.body,h=Math.max(d.scrollHeight,b?b.scrollHeight:0)||1;m=Math.max(m,Math.round((window.scrollY+innerHeight)/h*100));parent.postMessage({type:"wd:scroll",p:Math.max(0,Math.min(100,m))},"*")}function q(e){var el=e&&e.target;if(el&&el.nodeType===1&&el.scrollHeight>el.clientHeight)m=Math.max(m,Math.round((el.scrollTop+el.clientHeight)/el.scrollHeight*100));if(!t)t=setTimeout(r,200)}addEventListener("load",r);document.addEventListener("scroll",q,{capture:true,passive:true});addEventListener("resize",q);${LINK_OPENER}})()</script>`;
 
 function injectBodyEnd(html: string, inject: string): string {
-  const i = html.toLowerCase().lastIndexOf("</body");
+  const i = lastMatchIndex(html, /<\/body/gi);
   return i < 0 ? html + inject : html.slice(0, i) + inject + html.slice(i);
 }
 
+/** A stored image the page may show: its signed URL, and whether the image model drew it. */
+export type ServedImage = { url: string; ai: boolean };
+
 /**
- * The served page: stored images get their src (none when imageUrl returns null), optional AI badges, and the scroll reporter.
+ * The served page: stored images get their src (none, and no badge, when `image` returns null), AI badges when enabled,
+ * the scroll reporter and the link opener. Whether an image is AI comes from `image`, never from the page's markup.
  * Security lives in pageHeaders.
  */
-export function pageDocument(source: string, imageUrl: (id: string) => string | null, opts: { badges: boolean; lang?: BadgeLang }): string {
-  const html = mapStoredImages(source, ({ id, ai, tag }) => {
-    const url = imageUrl(id);
-    const img = `${tagBody(strip(tag, "src"))}${url === null ? "" : ` src="${esc(url)}"`}>`;
-    return opts.badges && ai ? `<span data-wd-badge style="position:relative;display:inline-block">${img}</span>` : img;
+export function pageDocument(source: string, image: (id: string) => ServedImage | null, opts: { badges: boolean; lang?: BadgeLang }): string {
+  const html = mapStoredImages(source, ({ id, tag }) => {
+    const found = image(id);
+    const img = `${tagBody(strip(tag, "src"))}${found ? ` src="${esc(found.url)}"` : ""}>`;
+    return opts.badges && found?.ai ? `<span data-wd-badge style="position:relative;display:inline-block">${img}</span>` : img;
   });
-  return injectBodyEnd(html, (opts.badges ? `<style>${badgeCss(opts.lang ?? "zh")}</style>` : "") + SCROLL_REPORTER);
+  return injectBodyEnd(html, (opts.badges ? `<style>${badgeCss(opts.lang ?? "zh")}</style>` : "") + REPORTER);
 }
 
 /**
@@ -77,7 +86,7 @@ export function wrapperCsp(appOrigin: string): string {
   ].join("; ");
 }
 
-const WRAPPER_SCRIPT = `<script>(function(){var f=document.getElementById("wd-frame");addEventListener("message",function(e){if(e.source!==f.contentWindow)return;var d=e.data;if(!d||d.type!=="wd:scroll"||typeof d.p!=="number"||!isFinite(d.p)||d.p<0||d.p>100)return;window.dispatchEvent(new CustomEvent("webdeck:scroll",{detail:{p:d.p}}))});addEventListener("load",function(){window.dispatchEvent(new CustomEvent("webdeck:slidechange",{detail:{index:0}}))})})()</script>`;
+const WRAPPER_SCRIPT = `<script>(function(){var f=document.getElementById("wd-frame");addEventListener("message",function(e){if(e.source!==f.contentWindow)return;var d=e.data;if(!d||d.type!=="wd:scroll"||typeof d.p!=="number"||!isFinite(d.p)||d.p<0||d.p>100)return;window.dispatchEvent(new CustomEvent("webdeck:scroll",{detail:{p:d.p}}))})})()</script>`;
 
 export function frameWrapper(o: {
   title: string;

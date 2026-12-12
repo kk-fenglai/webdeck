@@ -24,3 +24,8 @@ test("extractDocument unwraps a fenced document and rejects fragments", () => {
   assert.equal(extractDocument("Here:\n```html\n<!DOCTYPE html><html><body>x</body></html>\n```"), "<!DOCTYPE html><html><body>x</body></html>");
   assert.equal(extractDocument("<div>only a fragment</div>"), null);
 });
+
+test("extractDocument ends at </html> even after characters that lowercase longer (İ)", () => {
+  const doc = `<!DOCTYPE html><html><p>${"İ".repeat(8)}</p></HTML>`;
+  assert.equal(extractDocument(`${doc}\n<reply>ok</reply>`), doc);
+});

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aiImageIds, mapStoredImages, allImageIds, fillSlots, findSlots } from "./slots";
+import { mapStoredImages, allImageIds, fillSlots, findSlots } from "./slots";
 
 const PAGE = `<h1>x</h1><img data-wd-gen="a &quot;red&quot; fox &amp; hen" data-wd-aspect="4:3" alt="fox" class="hero"><p>t</p><img alt="logo" data-wd-file="f-1">`;
 
@@ -18,37 +18,63 @@ test("unknown or missing aspect becomes 16:9", () => {
 });
 
 test("fillSlots replaces only given slots and keeps other attributes", () => {
-  const out = fillSlots(PAGE, new Map([[1, { imageId: "img-2", ai: false }]]));
+  const out = fillSlots(PAGE, new Map([[1, "img-2"]]));
   assert.ok(out.includes(`data-wd-gen="a &quot;red&quot; fox &amp; hen"`));
-  assert.ok(out.includes(`<img alt="logo" data-wd-img="img-2">`) || /<img[^>]*data-wd-img="img-2"[^>]*alt="logo"|<img[^>]*alt="logo"[^>]*data-wd-img="img-2"/.test(out));
+  assert.ok(out.includes(`<img data-wd-img="img-2" alt="logo">`), out);
   assert.ok(!out.includes("data-wd-file"));
-  assert.ok(!out.includes("data-wd-ai"));
 });
 
-test("filled AI slot has data-wd-ai, drops placeholder attrs and src", () => {
-  const out = fillSlots(`<img src="x.png" data-wd-gen="p" data-wd-aspect="1:1" alt="a" class="c">`, new Map([[0, { imageId: "i1", ai: true }]]));
-  assert.match(out, /data-wd-img="i1"/);
-  assert.match(out, /data-wd-ai/);
-  assert.match(out, /alt="a"/);
-  assert.match(out, /class="c"/);
-  assert.doesNotMatch(out, /data-wd-gen|data-wd-aspect|src=/);
+test("a filled slot drops the placeholder attributes and src, keeps the rest", () => {
+  const out = fillSlots(`<img src="x.png" data-wd-gen="p" data-wd-aspect="1:1" alt="a" class="c">`, new Map([[0, "i1"]]));
+  assert.equal(out, `<img data-wd-img="i1" alt="a" class="c">`);
 });
 
-test("aiImageIds lists only AI images, allImageIds all", () => {
-  const html = `<img data-wd-img="a" data-wd-ai alt=""><img data-wd-img="b" alt=""><img data-wd-img="a" data-wd-ai>`;
-  assert.deepEqual(aiImageIds(html), ["a"]);
-  assert.deepEqual(allImageIds(html), ["a", "b"]);
+test("a quoted > does not end the tag", () => {
+  const gen = `<img data-wd-gen="chart: growth > 20%" data-wd-aspect="4:3" alt="g">`;
+  assert.deepEqual(findSlots(gen).map((s) => s.kind === "gen" && s.prompt), ["chart: growth > 20%"]);
+  assert.equal(fillSlots(gen, new Map([[0, "i1"]])), `<img data-wd-img="i1" alt="g">`);
+  const stored = `<p>x</p><img data-wd-img="abc" alt='a > b' class="hero"><p>y</p>`;
+  assert.deepEqual(allImageIds(stored), ["abc"]);
+  assert.equal(mapStoredImages(stored, (i) => `[${i.id}|${i.tag}]`), `<p>x</p>[abc|<img data-wd-img="abc" alt='a > b' class="hero">]<p>y</p>`);
 });
 
-test("mapStoredImages rewrites only stored image tags and reports ai", () => {
-  const html = `<img src="x.png"><img data-wd-img="a" data-wd-ai alt="">`;
-  const out = mapStoredImages(html, (i) => `[${i.id}:${i.ai}]`);
-  assert.equal(out, `<img src="x.png">[a:true]`);
+test("an attribute name inside another attribute's value is not an attribute", () => {
+  assert.deepEqual(findSlots(`<img alt=" data-wd-gen=fake" src="a.png">`), []);
+  assert.deepEqual(allImageIds(`<img title='x data-wd-img="evil"' data-wd-img="real">`), ["real"]);
+  const out = fillSlots(`<img alt="keep src=no data-wd-aspect=1:1" data-wd-file="f">`, new Map([[0, "i"]]));
+  assert.equal(out, `<img data-wd-img="i" alt="keep src=no data-wd-aspect=1:1">`);
+});
+
+test("allImageIds lists each stored image once", () => {
+  assert.deepEqual(allImageIds(`<img data-wd-img="a" alt=""><img data-wd-img="b" alt=""><img DATA-WD-IMG="a">`), ["a", "b"]);
+});
+
+test("mapStoredImages rewrites only stored image tags", () => {
+  const out = mapStoredImages(`<img src="x.png"><img data-wd-img="a" alt="">`, (i) => `[${i.id}]`);
+  assert.equal(out, `<img src="x.png">[a]`);
 });
 
 test("fillSlots drops a self-closing slash and stays fast on long trailing whitespace", () => {
-  assert.equal(fillSlots(`<img data-wd-file="f" alt="a" />`, new Map([[0, { imageId: "i", ai: false }]])), `<img data-wd-img="i" alt="a">`);
+  assert.equal(fillSlots(`<img data-wd-file="f" alt="a" />`, new Map([[0, "i"]])), `<img data-wd-img="i" alt="a">`);
   const t = Date.now();
-  fillSlots(`<img data-wd-file="f"${" ".repeat(50000)}x>`, new Map([[0, { imageId: "i", ai: false }]]));
+  fillSlots(`<img data-wd-file="f"${" ".repeat(50000)}x>`, new Map([[0, "i"]]));
   assert.ok(Date.now() - t < 200, `${Date.now() - t}ms`);
+});
+
+test("long hostile tags finish quickly", () => {
+  const inputs = [
+    `<img a="`.repeat(8000),
+    `<img a='x' b="`.repeat(4000) + ">",
+    `<img data-wd-gen="${">".repeat(50000)}`,
+    `<img data-wd-gen=${"=".repeat(50000)}>`,
+    `<img ${"a=".repeat(25000)}>`,
+    `<img${" data-wd-img".repeat(5000)}>`,
+  ];
+  for (const html of inputs) {
+    const t = Date.now();
+    findSlots(html);
+    fillSlots(html, new Map([[0, "i"]]));
+    mapStoredImages(html, () => "");
+    assert.ok(Date.now() - t < 200, `slow on ${JSON.stringify(html.slice(0, 24))}: ${Date.now() - t}ms`);
+  }
 });
