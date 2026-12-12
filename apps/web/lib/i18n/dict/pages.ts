@@ -44,4 +44,9 @@ export const PAGES: Record<string, string> = {
   "AI 图片": "AI images",
   "本月 AI 生成图片：{n} 张": "AI images generated this month: {n}",
   "本月全公司 AI 生成图片：{n} 张": "AI images generated this month by your company: {n}",
+  "这次修改太久了，没有保存，请换个简单点的说法再试": "This change took too long and was not saved. Try asking for something simpler.",
+  有人首次打开了你的页面: "Someone opened your page for the first time",
+  有人再次打开了你的页面: "Someone opened your page again",
+  "页面：{title}": "Page: {title}",
+  查看阅读情况: "See who read it",
 };

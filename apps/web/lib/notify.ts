@@ -10,7 +10,7 @@ const COUNTRY: Record<string, string> = { DE: "德国", US: "美国", GB: "英�
 export const countryName = (c?: string | null) => (c ? COUNTRY[c] ?? c : "未知地区");
 const SOURCE: Record<string, string> = { wa: "WhatsApp", em: "邮件", qr: "二维码", ref: "外部链接", direct: "直接打开" };
 
-/** Sends "your proposal was opened / clicked" alerts for one visit. Called from after() so it never blocks the beacon. */
+/** Sends "your proposal (or page) was opened / clicked" alerts for one visit. Called from after() so it never blocks the beacon. */
 export async function notifyVisit(opts: { publicationId: string; visitId: string; visitorId: string; kind: NotifyKind; action?: string }) {
   const [row] = await db
     .select({ pub: publications, deck: decks, org: orgs, owner: users, visit: visits, visitor: visitors })
@@ -39,20 +39,7 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
     }
   }
 
-  const who = deck.customerName ? `${deck.customerName}` : "一位客户";
-  const where = `${countryName(visit.country)}${visit.city ? " · " + visit.city : ""}`;
-  const via = SOURCE[visit.source ?? ""] ?? visit.source ?? "";
-  const headline =
-    opts.kind === "click" ? `${who} 点击了「${actionLabel(opts.action)}」` :
-    opts.kind === "first_open" ? `${who} 首次打开了你的方案` : `${who} 再次打开了你的方案`;
-  const link = appUrl(`/decks/${deck.id}?tab=analytics`);
-  const lines = [
-    `方案：${deck.title}`,
-    `地点：${where}`,
-    `设备：${visit.device ?? "未知"}${via ? " · 来自 " + via : ""}`,
-    visitor.email ? `邮箱：${visitor.email}` : null,
-    visitor.visits > 1 ? `这是该设备第 ${visitor.visits} 次打开` : null,
-  ].filter(Boolean) as string[];
+  const { headline, lines, link, linkLabel } = visitAlert({ kind: opts.kind, action: opts.action, deck, visit, visitor });
 
   // channels: owner's email (default on) + any wecom/dingtalk webhooks for the owner or the whole org
   const channels = await db.select().from(notifyChannels).where(and(eq(notifyChannels.orgId, org.id), eq(notifyChannels.enabled, true)));
@@ -65,7 +52,7 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
       const r = await sendEmail({
         to: owner.email!, subject: `${headline} · ${deck.title}`,
         // theme-lint:off — reminder email HTML
-        html: `<div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto;padding:24px"><p style="font-size:13px;color:#666">WebDeck 提醒</p><h2 style="font-weight:500;margin:0 0 12px">${headline}</h2>${lines.map((l) => `<p style="margin:4px 0;color:#333">${l}</p>`).join("")}<p style="margin-top:20px"><a href="${link}" style="display:inline-block;background:#111;color:#fff;padding:10px 18px;border-radius:99px;text-decoration:none">查看每页停留</a></p></div>`,
+        html: `<div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto;padding:24px"><p style="font-size:13px;color:#666">WebDeck 提醒</p><h2 style="font-weight:500;margin:0 0 12px">${headline}</h2>${lines.map((l) => `<p style="margin:4px 0;color:#333">${l}</p>`).join("")}<p style="margin-top:20px"><a href="${link}" style="display:inline-block;background:#111;color:#fff;padding:10px 18px;border-radius:99px;text-decoration:none">${linkLabel}</a></p></div>`,
         // theme-lint:on
         text: `${headline}\n${lines.join("\n")}\n${link}`,
       });
@@ -75,12 +62,12 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
   for (const c of mine) {
     if (c.type === "wecom" && c.config.webhook) {
       tasks.push(record("wecom", c.config.webhook, async () => {
-        const content = `**${headline}**\n${lines.map((l) => "> " + l).join("\n")}\n[查看每页停留](${link})`;
+        const content = `**${headline}**\n${lines.map((l) => "> " + l).join("\n")}\n[${linkLabel}](${link})`;
         await postJson(c.config.webhook!, { msgtype: "markdown", markdown: { content } });
       }));
     } else if (c.type === "dingtalk" && c.config.webhook) {
       tasks.push(record("dingtalk", c.config.webhook, async () => {
-        const text = `### ${headline}\n\n${lines.map((l) => "- " + l).join("\n")}\n\n[查看每页停留](${link})`;
+        const text = `### ${headline}\n\n${lines.map((l) => "- " + l).join("\n")}\n\n[${linkLabel}](${link})`;
         await postJson(c.config.webhook!, { msgtype: "markdown", markdown: { title: headline, text } });
       }));
     }
@@ -95,6 +82,40 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
       await db.insert(notifications).values({ orgId: org.id, publicationId: pub.id, visitorId: visitor.id, visitId: visit.id, kind: opts.kind, channel, target: target.slice(0, 80), status: "failed", error: (e as Error).message.slice(0, 500) });
     }
   }
+}
+
+/**
+ * The words and link of one alert. A free page is the employee's own page, not a proposal to a customer, and its
+ * analytics live in the page studio.
+ */
+export function visitAlert(o: {
+  kind: NotifyKind; action?: string;
+  deck: { id: string; kind: string; title: string; customerName: string | null };
+  visit: { country: string | null; city: string | null; device: string | null; source: string | null };
+  visitor: { email: string | null; visits: number };
+}) {
+  const { deck, visit, visitor } = o;
+  const page = deck.kind === "page";
+  const who = page ? "有人" : deck.customerName || "一位客户";
+  const sep = page ? "" : " ";
+  const what = page ? "页面" : "方案";
+  const where = `${countryName(visit.country)}${visit.city ? " · " + visit.city : ""}`;
+  const via = SOURCE[visit.source ?? ""] ?? visit.source ?? "";
+  const headline =
+    o.kind === "click" ? `${who}${sep}点击了「${actionLabel(o.action)}」` :
+    o.kind === "first_open" ? `${who}${sep}首次打开了你的${what}` : `${who}${sep}再次打开了你的${what}`;
+  const lines = [
+    `${what}：${deck.title}`,
+    `地点：${where}`,
+    `设备：${visit.device ?? "未知"}${via ? " · 来自 " + via : ""}`,
+    visitor.email ? `邮箱：${visitor.email}` : null,
+    visitor.visits > 1 ? `这是该设备第 ${visitor.visits} 次打开` : null,
+  ].filter((l): l is string => l !== null);
+  return {
+    headline, lines,
+    link: appUrl(page ? `/pages/${deck.id}?tab=analytics` : `/decks/${deck.id}?tab=analytics`),
+    linkLabel: page ? "查看阅读情况" : "查看每页停留",
+  };
 }
 
 async function postJson(url: string, body: unknown) {
