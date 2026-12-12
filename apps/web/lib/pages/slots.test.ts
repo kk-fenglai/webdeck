@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aiImageIds, allImageIds, fillSlots, findSlots } from "./slots";
+import { aiImageIds, mapStoredImages, allImageIds, fillSlots, findSlots } from "./slots";
 
 const PAGE = `<h1>x</h1><img data-wd-gen="a &quot;red&quot; fox &amp; hen" data-wd-aspect="4:3" alt="fox" class="hero"><p>t</p><img alt="logo" data-wd-file="f-1">`;
 
@@ -38,4 +38,10 @@ test("aiImageIds lists only AI images, allImageIds all", () => {
   const html = `<img data-wd-img="a" data-wd-ai alt=""><img data-wd-img="b" alt=""><img data-wd-img="a" data-wd-ai>`;
   assert.deepEqual(aiImageIds(html), ["a"]);
   assert.deepEqual(allImageIds(html), ["a", "b"]);
+});
+
+test("mapStoredImages rewrites only stored image tags and reports ai", () => {
+  const html = `<img src="x.png"><img data-wd-img="a" data-wd-ai alt="">`;
+  const out = mapStoredImages(html, (i) => `[${i.id}:${i.ai}]`);
+  assert.equal(out, `<img src="x.png">[a:true]`);
 });

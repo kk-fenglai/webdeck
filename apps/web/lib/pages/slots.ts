@@ -13,7 +13,7 @@ function attr(tag: string, name: string): string | null {
   return decodeEntities(m[1] ?? m[2] ?? m[3] ?? "");
 }
 
-const strip = (tag: string, name: string) => tag.replace(new RegExp(attrRe(name).source, "gi"), "");
+export const strip = (tag: string, name: string) => tag.replace(new RegExp(attrRe(name).source, "gi"), "");
 
 function slotOf(tag: string, index: number): Slot | null {
   const gen = attr(tag, "data-wd-gen");
@@ -58,3 +58,13 @@ function imageIds(html: string, aiOnly: boolean): string[] {
 
 export const aiImageIds = (html: string) => imageIds(html, true);
 export const allImageIds = (html: string) => imageIds(html, false);
+
+export type StoredImage = { id: string; ai: boolean; tag: string };
+
+/** Rewrites every stored image tag (`data-wd-img`); other <img> tags are left alone. */
+export function mapStoredImages(html: string, fn: (img: StoredImage) => string): string {
+  return html.replace(IMG, (tag) => {
+    const id = attr(tag, "data-wd-img");
+    return id ? fn({ id, ai: attrRe("data-wd-ai").test(tag), tag }) : tag;
+  });
+}
