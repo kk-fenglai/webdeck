@@ -9,7 +9,7 @@ import { publishProblem } from "@/lib/reports/sharing";
 export class PublishRefused extends Error {}
 
 /**
- * Publishes the report's current Markdown and numbers to its short link, as `userId`. Creating the link needs 可管理;
+ * Publishes the report's current Markdown and numbers, or a free page's current version, to its short link, as `userId`. Creating the link needs 可管理;
  * an editor may publish a new version to a link that is already live. A password or expiry already set on the link
  * is kept. Runs with the deck row locked and re-read, so it cannot interleave with saving a turn.
  */
@@ -17,8 +17,9 @@ export async function publishReportAs(userId: string, org: typeof orgs.$inferSel
   const access = await accessFor(userId, org.id, deck);
   return withTransaction(async (tx) => {
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
-    if (!fresh) throw new PublishRefused("汇报不存在");
-    if (!fresh.markdown.trim()) throw new PublishRefused("还没有内容");
+    if (!fresh) throw new PublishRefused(deck.kind === "page" ? "页面不存在" : "汇报不存在");
+    // a free page's content is its current version; its markdown stays empty
+    if (fresh.kind === "page" ? !fresh.currentVersionId : !fresh.markdown.trim()) throw new PublishRefused("还没有内容");
     const [link] = await tx.select({ revokedAt: publications.revokedAt }).from(publications).where(eq(publications.deckId, deck.id)).limit(1);
     const problem = publishProblem(access.level, !!link && !link.revokedAt, access);
     if (problem) throw new PublishRefused(problem);

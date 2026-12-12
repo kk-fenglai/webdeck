@@ -128,22 +128,9 @@ async function reportEmbedFor(deck: Deck, data: DeckData, exec: DbExecutor) {
  * Pass an open transaction as `exec` (with the deck row locked and re-read) so nothing interleaves.
  */
 export async function publishDeck(deck: Deck, org: Org, userId: string, settings: PublishSettings = {}, exec: DbExecutor = db) {
-  const isReport = deck.kind === "report";
-  const data = isReport ? await loadDeckData(deck.id, exec) : null;
-  let versionId = deck.currentVersionId;
-  let version: number | null = null;
-  if (versionId) {
-    const [v] = await exec.select({ id: deckVersions.id, version: deckVersions.version, markdown: deckVersions.markdown, data: deckVersions.data }).from(deckVersions).where(eq(deckVersions.id, versionId)).limit(1);
-    // a report always gets a fresh version: title, period, department and author live in the embedded data and <title>
-    if (v && sameContent(v, deck, data) && !isReport) version = v.version; else versionId = null;
-  }
-  if (!versionId) {
-    const embedFor = isReport ? await reportEmbedFor(deck, data!, exec) : undefined;
-    const v = await createVersion(deck, org, deck.markdown, userId, "publish", data ?? undefined, exec, embedFor);
-    versionId = v.id; version = v.version;
-  }
+  const { versionId, version } = await versionToPublish(deck, org, userId, exec);
   const [existing] = await exec.select().from(publications).where(eq(publications.deckId, deck.id)).limit(1);
-  const patch: Partial<typeof publications.$inferInsert> = { versionId: versionId!, version: version!, revokedAt: null, updatedAt: new Date() };
+  const patch: Partial<typeof publications.$inferInsert> = { versionId, version, revokedAt: null, updatedAt: new Date() };
   if (settings.clearPassword) patch.passwordHash = null;
   else if (settings.password) patch.passwordHash = await hashPassword(settings.password);
   if (settings.expiresAt !== undefined) patch.expiresAt = settings.expiresAt;
@@ -159,11 +146,33 @@ export async function publishDeck(deck: Deck, org: Org, userId: string, settings
       if (!clash) break;
       slug = shortSlug();
     }
-    [pub] = await exec.insert(publications).values({ deckId: deck.id, orgId: deck.orgId, slug, versionId: versionId!, version: version!, ...patch }).returning();
+    [pub] = await exec.insert(publications).values({ deckId: deck.id, orgId: deck.orgId, slug, versionId, version, ...patch }).returning();
   }
   await exec.update(decks).set({ status: "published", updatedAt: new Date() }).where(eq(decks.id, deck.id));
-  await snapshotLanguages(deck, org, pub.id, version!, exec);
+  // a free page is one document with no translations
+  if (deck.kind !== "page") await snapshotLanguages(deck, org, pub.id, version, exec);
   return pub;
+}
+
+/**
+ * The version the link will serve. A free page's version is already its served source, so its current version is
+ * published unchanged. Proposals reuse the current version when nothing changed since; reports always get a fresh one.
+ */
+async function versionToPublish(deck: Deck, org: Org, userId: string, exec: DbExecutor): Promise<{ versionId: string; version: number }> {
+  const current = deck.currentVersionId
+    ? (await exec.select({ id: deckVersions.id, version: deckVersions.version, markdown: deckVersions.markdown, data: deckVersions.data }).from(deckVersions).where(eq(deckVersions.id, deck.currentVersionId)).limit(1))[0]
+    : undefined;
+  if (deck.kind === "page") {
+    if (!current) throw new Error("还没有内容");
+    return { versionId: current.id, version: current.version };
+  }
+  const isReport = deck.kind === "report";
+  const data = isReport ? await loadDeckData(deck.id, exec) : null;
+  // a report always gets a fresh version: title, period, department and author live in the embedded data and <title>
+  if (current && !isReport && sameContent(current, deck, data)) return { versionId: current.id, version: current.version };
+  const embedFor = isReport ? await reportEmbedFor(deck, data!, exec) : undefined;
+  const v = await createVersion(deck, org, deck.markdown, userId, "publish", data ?? undefined, exec, embedFor);
+  return { versionId: v.id, version: v.version };
 }
 
 /** Renders every translation into HTML and stores it next to the publication, so the reader can switch languages. */

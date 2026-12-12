@@ -7,8 +7,14 @@ import { gateToken, verifyPassword } from "@/lib/crypto";
 import { emailGate, passwordGate, unavailable } from "@/lib/gate";
 import { auth } from "@/lib/auth";
 import { isMemberOf } from "@/lib/tenant";
+import { pageDocUrl } from "@/lib/pages/doc";
+import { frameWrapper, wrapperCsp } from "@/lib/pages/frame";
+import { appUrl } from "@/lib/urls";
 
 export const dynamic = "force-dynamic";
+
+/** How long a reader's page document link works; the reader gets a fresh one on every load. */
+const DOC_TTL = 24 * 60 * 60_000;
 
 const html = (body: string, status = 200, extra: Record<string, string> = {}) =>
   new NextResponse(body, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", "x-robots-tag": "noindex", ...extra } });
@@ -39,6 +45,20 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
   let owner = false;
   const session = await auth().catch(() => null);
   if (session?.user?.id) owner = await isMemberOf(session.user.id, org.id);
+
+  if (deck.kind === "page") {
+    const zh = deck.lang.startsWith("zh");
+    const tracker = trackerScript({
+      endpoint: "/api/t", slug, version: pub.version, owner, pollUrl: `/api/p/${slug}/version`,
+      labels: zh ? { updated: "页面已更新", reload: "刷新" } : { updated: "This page was updated", reload: "Reload" },
+      email: email ?? undefined,
+    });
+    const src = await pageDocUrl(pub.versionId, false, DOC_TTL);
+    return html(frameWrapper({ title: deck.title, lang: deck.lang, src, head: tracker }), 200, {
+      "content-security-policy": wrapperCsp(new URL(appUrl("")).origin),
+      "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0", vary: "cookie",
+    });
+  }
 
   // language: ?lang → cookie → Accept-Language → primary
   const extra = await loadPublicationLangs(pub.id);

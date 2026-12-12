@@ -39,13 +39,34 @@ function injectBodyEnd(html: string, inject: string): string {
   return i < 0 ? html + inject : html.slice(0, i) + inject + html.slice(i);
 }
 
-/** The served page: stored images get their src, optional AI badges, and the scroll reporter. Security lives in pageHeaders. */
-export function pageDocument(source: string, imageUrl: (id: string) => string, opts: { badges: boolean }): string {
+/**
+ * The served page: stored images get their src (none when imageUrl returns null), optional AI badges, and the scroll reporter.
+ * Security lives in pageHeaders.
+ */
+export function pageDocument(source: string, imageUrl: (id: string) => string | null, opts: { badges: boolean }): string {
   const html = mapStoredImages(source, ({ id, ai, tag }) => {
-    const img = `${tagBody(strip(tag, "src"))} src="${esc(imageUrl(id))}">`;
+    const url = imageUrl(id);
+    const img = `${tagBody(strip(tag, "src"))}${url === null ? "" : ` src="${esc(url)}"`}>`;
     return opts.badges && ai ? `<span data-wd-badge style="position:relative;display:inline-block">${img}</span>` : img;
   });
   return injectBodyEnd(html, (opts.badges ? `<style>${BADGE_CSS}</style>` : "") + SCROLL_REPORTER);
+}
+
+/**
+ * Policy for the page that frames a page document (the reader at /p/<slug> and the studio preview): it runs only its own
+ * inline scripts (the tracker and the scroll relay), talks only to its own origin, and frames only the app origin that
+ * serves page documents.
+ */
+export function wrapperCsp(appOrigin: string): string {
+  return [
+    "default-src 'none'",
+    "script-src 'unsafe-inline'",
+    "style-src 'unsafe-inline'",
+    "connect-src 'self'",
+    `frame-src ${appOrigin}`,
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join("; ");
 }
 
 const WRAPPER_SCRIPT = `<script>(function(){var f=document.getElementById("wd-frame");addEventListener("message",function(e){if(e.source!==f.contentWindow)return;var d=e.data;if(!d||d.type!=="wd:scroll"||typeof d.p!=="number"||!isFinite(d.p)||d.p<0||d.p>100)return;window.dispatchEvent(new CustomEvent("webdeck:scroll",{detail:{p:d.p}}))});addEventListener("load",function(){window.dispatchEvent(new CustomEvent("webdeck:slidechange",{detail:{index:0}}))})})()</script>`;

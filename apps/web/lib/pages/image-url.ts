@@ -1,20 +1,23 @@
-// Signed image tokens: the sandboxed page fetches its images from an opaque origin without cookies, so the token alone
-// grants one image until it expires. Same HMAC scheme as the upload ticket in lib/upload-ticket.ts.
-type ImageClaim = { id: string; exp: number };
+// Signed tokens for the sandboxed page: it loads its document and images from an opaque origin without cookies, so the
+// token alone grants one image, or one page version, until it expires. Same HMAC scheme as the upload ticket in
+// lib/upload-ticket.ts. The purpose is part of the signed claim, so an image token never opens a document and vice versa.
+type ImageClaim = { p: "img"; id: string; exp: number };
+type DocClaim = { p: "doc"; v: string; b: boolean; exp: number };
+type Claim = ImageClaim | DocClaim;
 
 const enc = new TextEncoder();
 const b64url = (b: Uint8Array) => Buffer.from(b).toString("base64url");
 
 const hmacKey = () => crypto.subtle.importKey("raw", enc.encode(process.env.AUTH_SECRET ?? ""), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 
-/** A URL-safe token (`[A-Za-z0-9_-]` and one `.`) for `/api/pages/img/<token>`. */
-export async function signImageToken(imageId: string, ttlMs: number): Promise<string> {
-  const body = b64url(enc.encode(JSON.stringify({ id: imageId, exp: Date.now() + ttlMs } satisfies ImageClaim)));
+/** A URL-safe token: `[A-Za-z0-9_-]` and one `.`. */
+async function sign(claim: Claim): Promise<string> {
+  const body = b64url(enc.encode(JSON.stringify(claim)));
   return `${body}.${b64url(new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(), enc.encode(body))))}`;
 }
 
-/** The image id the token grants, or null when it is malformed, tampered with or expired. */
-export async function verifyImageToken(token: string, now = Date.now()): Promise<string | null> {
+/** The claim when the token is well formed, untampered, of this purpose and unexpired; otherwise null. */
+async function verify<P extends Claim["p"]>(token: string, purpose: P, now: number): Promise<Extract<Claim, { p: P }> | null> {
   const [body, sig, extra] = token.split(".");
   if (!body || !sig || extra !== undefined) return null;
   const mac = Buffer.from(sig, "base64url");
@@ -22,7 +25,26 @@ export async function verifyImageToken(token: string, now = Date.now()): Promise
   if (b64url(mac) !== sig) return null;
   // subtle.verify compares in constant time.
   if (!(await crypto.subtle.verify("HMAC", await hmacKey(), mac, enc.encode(body)))) return null;
-  let claim: Partial<ImageClaim>;
+  let claim: Record<string, unknown>;
   try { claim = JSON.parse(Buffer.from(body, "base64url").toString()); } catch { return null; }
-  return typeof claim?.id === "string" && typeof claim.exp === "number" && claim.exp > now ? claim.id : null;
+  if (claim?.p !== purpose || typeof claim.exp !== "number" || claim.exp <= now) return null;
+  return claim as Extract<Claim, { p: P }>;
+}
+
+/** Token for `/api/pages/img/<token>`. */
+export const signImageToken = (imageId: string, ttlMs: number) => sign({ p: "img", id: imageId, exp: Date.now() + ttlMs });
+
+/** The image id the token grants, or null. */
+export async function verifyImageToken(token: string, now = Date.now()): Promise<string | null> {
+  const claim = await verify(token, "img", now);
+  return typeof claim?.id === "string" ? claim.id : null;
+}
+
+/** Token for `/api/pages/doc/<token>`: one page version, with or without AI badges. */
+export const signDocToken = (versionId: string, badges: boolean, ttlMs: number) => sign({ p: "doc", v: versionId, b: badges, exp: Date.now() + ttlMs });
+
+/** The page version the token grants, or null. */
+export async function verifyDocToken(token: string, now = Date.now()): Promise<{ versionId: string; badges: boolean; exp: number } | null> {
+  const claim = await verify(token, "doc", now);
+  return claim && typeof claim.v === "string" && typeof claim.b === "boolean" ? { versionId: claim.v, badges: claim.b, exp: claim.exp } : null;
 }

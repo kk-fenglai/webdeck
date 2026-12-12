@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { frameWrapper, pageCsp, pageDocument, pageHeaders } from "./frame";
+import { frameWrapper, pageCsp, pageDocument, pageHeaders, wrapperCsp } from "./frame";
 
 const url = (id: string) => `https://app.test/img/${id}?sig=1`;
 const doc = (src: string, badges = false) => pageDocument(src, url, { badges });
@@ -103,4 +103,20 @@ test("long hostile inputs finish quickly", () => {
       assert.ok(Date.now() - t < 200, `slow on ${JSON.stringify(src.slice(0, 24))}: ${Date.now() - t}ms`);
     }
   }
+});
+
+test("a stored image imageUrl declines keeps no src at all", () => {
+  const out = pageDocument(`<img data-wd-img="x" src="https://evil.test/a.png" alt="a">`, () => null, { badges: false });
+  assert.match(out, /<img data-wd-img="x" alt="a">/);
+  assert.doesNotMatch(out, /evil\.test|src=/);
+});
+
+test("wrapperCsp lets the wrapper frame only the app origin and run its own inline scripts", () => {
+  const csp = wrapperCsp("https://app.test");
+  const dir = (name: string) => csp.split("; ").find((d) => d.startsWith(name + " "));
+  assert.equal(dir("frame-src"), "frame-src https://app.test");
+  assert.equal(dir("default-src"), "default-src 'none'");
+  assert.equal(dir("script-src"), "script-src 'unsafe-inline'");
+  assert.equal(dir("connect-src"), "connect-src 'self'");
+  assert.equal(dir("base-uri"), "base-uri 'none'");
 });

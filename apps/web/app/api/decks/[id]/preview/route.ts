@@ -3,18 +3,20 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { decks, deckTranslations } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
-import { spaceKind } from "@/lib/kinds";
 import { renderDeckHtml, sourceFileNames } from "@/lib/publish";
-import { accessFor } from "@/lib/reports/permissions";
+import { pageDocUrl } from "@/lib/pages/doc";
+import { frameWrapper, wrapperCsp } from "@/lib/pages/frame";
+import { accessFor, requireLevel } from "@/lib/reports/permissions";
 import { can } from "@/lib/reports/permissions-core";
 import { protectHtml } from "@/lib/reports/sharing";
 import { loadDeckData } from "@/lib/reports/store";
+import { appUrl } from "@/lib/urls";
 
 export const dynamic = "force-dynamic";
 
 /**
  * Preview of the current draft (or one of its translations) as the reader would see it, without tracking.
- * Reports need view level and render with their numbers. `?download=1` returns the file (download level);
+ * Reports need view level and render with their numbers. Free pages need view level and frame their current version. `?download=1` returns the file (download level);
  * people who may not download get the view-only guard, and the watermark when the space or company turns it on.
  */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -37,7 +39,14 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const watermark = access.space?.watermark || access.docDefaults.watermark ? { name: m.user.name || m.user.email, date: new Date().toLocaleDateString("en-CA") } : null;
     return new NextResponse(protectHtml(html, { viewOnly: !canDownload, watermark }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" } });
   }
-  if (deck.kind === "page") return NextResponse.json({ error: "not found" }, { status: 404 });
+  if (deck.kind === "page") {
+    try { await requireLevel(m.user.id, m.org.id, deck, "view"); } catch { return NextResponse.json({ error: "not found" }, { status: 404 }); }
+    if (!deck.currentVersionId) return NextResponse.json({ error: "no content" }, { status: 404 });
+    const src = await pageDocUrl(deck.currentVersionId, true, 60 * 60_000);
+    return new NextResponse(frameWrapper({ title: deck.title, lang: deck.lang, src }), {
+      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", "content-security-policy": wrapperCsp(new URL(appUrl("")).origin) },
+    });
+  }
   const lang = req.nextUrl.searchParams.get("lang");
   let markdown = deck.markdown, l = deck.lang;
   if (lang && lang !== deck.lang) {
