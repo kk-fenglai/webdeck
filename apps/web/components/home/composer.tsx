@@ -1,4 +1,5 @@
 "use client";
+import { attachFile } from "@/lib/upload-client";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { ArrowUp, Plus, X } from "lucide-react";
@@ -51,10 +52,8 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
     const attachments: { id: string; name: string }[] = [];
     const lost: { name: string; reason: string }[] = [];
     for (const file of files) {
-      const body = new FormData();
-      body.append("file", file);
       try {
-        const res = await fetch(`/api/reports/${r.id}/files`, { method: "POST", body });
+        const res = await attachFile(`/api/reports/${r.id}/files`, file);
         const json = await res.json().catch(() => ({}));
         if (!res.ok || json.status === "failed" || !json.fileId) throw new Error(typeof json.error === "string" ? json.error : "");
         attachments.push({ id: json.fileId, name: json.name ?? file.name });

@@ -88,6 +88,11 @@ Having WebDeck write the page (generate_page)
 - A file on the user's computer is uploaded first, one command per file, with the same access token this connection uses:
   curl -sS -F "file=@/path/to/file" -H "Authorization: Bearer $WEBDECK_TOKEN" ${appUrl("/api/mcp/files")}
   It answers {"file_id": …} to pass in "file_ids", or {"error": …} saying why the file could not be read. Files up to 50 MB. If you cannot run commands or do not have the token, ask the user to run it, or use "text" and "urls".
+- A file over 4 MB may be refused by the host as too large. Send it in three steps instead:
+  curl -sS -H "Authorization: Bearer $WEBDECK_TOKEN" -H "content-type: application/json" -d '{"name":"report.pdf","size":<bytes>,"type":"application/pdf"}' ${appUrl("/api/mcp/files")}
+  curl -sS -X PUT -H "content-type: application/pdf" --data-binary @/path/to/report.pdf "<upload_url>"
+  curl -sS -H "Authorization: Bearer $WEBDECK_TOKEN" -H "content-type: application/json" -d '{"key":"<key>"}' ${appUrl("/api/mcp/files")}
+  The first answers {"upload_url", "headers", "key"}; send the content-type it gives. The last answers {"file_id": …} as above.
 - "urls" must be reachable from the public internet; addresses inside a private network are refused.
 - generate_page answers at once and the page is written afterwards. ${POLL}
 - When the status is "ready", check "sources" in what read_page returns: tell the user about any source with "read": false and its reason. When it is "failed", tell the user the reason in "error".

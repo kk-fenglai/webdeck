@@ -14,6 +14,7 @@ import { runTurn } from "@/lib/reports/run-turn";
 import { markRunning } from "@/lib/reports/running";
 import { loadSources } from "@/lib/reports/store";
 import { putObject } from "@/lib/storage";
+import { newKey } from "@/lib/upload-ticket";
 import { ConnectorError } from "./content";
 import { studioUrl } from "./pages";
 import { filesNotYours, GENERATIONS_PER_HOUR, MAX_SOURCES, oneAtATime, rateLimit, retryWhen } from "./limits";
@@ -37,9 +38,12 @@ export class UploadRefused extends Error {
 
 type Read = Awaited<ReturnType<typeof readUpload>>;
 
-async function keepFile(m: Membership, f: { name: string; mime: string | null; data: Uint8Array; sourceUrl?: string }, read: Read) {
-  const key = `${m.org.id}/${crypto.randomUUID()}/${encodeURIComponent(f.name)}`;
-  await putObject(key, f.data, f.mime ?? undefined);
+type Bytes = { name: string; mime: string | null; data: Uint8Array };
+
+/** Records a read file as a source; `key` is where it is already stored, else it is stored now. */
+async function keepFile(m: Membership, f: Bytes & { sourceUrl?: string; key?: string }, read: Read) {
+  const key = f.key ?? newKey(m.org.id, f.name);
+  if (!f.key) await putObject(key, f.data, f.mime ?? undefined);
   const [row] = await db.insert(knowledgeFiles).values({
     orgId: m.org.id, name: f.name, kind: read.kind, mime: f.mime, size: f.data.byteLength, storageKey: key, sourceUrl: f.sourceUrl ?? null,
     pages: read.pages, pageCount: read.pages.length, sheets: read.sheets, purpose: "report", status: "uploaded", uploadedBy: m.user.id,
@@ -51,17 +55,17 @@ async function keepFile(m: Membership, f: { name: string; mime: string | null; d
  * Reads an uploaded file the way the site does and keeps it for a later generate_page. A file that cannot be
  * read is not kept, and the reason is the refusal.
  */
-export async function keepUpload(m: Membership, f: File) {
-  if (f.size === 0) throw new UploadRefused(400, "The file is empty.");
-  if (f.size > MAX_FILE_BYTES) throw new UploadRefused(413, "The file is over 50 MB.");
-  const data = new Uint8Array(await f.arrayBuffer());
+export async function keepUpload(m: Membership, f: Bytes & { key?: string }) {
+  const data = f.data;
+  if (data.byteLength === 0) throw new UploadRefused(400, "The file is empty.");
+  if (data.byteLength > MAX_FILE_BYTES) throw new UploadRefused(413, "The file is over 50 MB.");
   let read: Read;
   try {
     read = await readUpload(data, f.name, { orgId: m.org.id, userId: m.user.id });
   } catch (e) {
     throw new UploadRefused(422, `WebDeck could not read this file: ${(e as Error).message}`);
   }
-  const row = await keepFile(m, { name: f.name, mime: f.type || null, data }, read);
+  const row = await keepFile(m, f, read);
   return { file_id: row.id, name: row.name, kind: row.kind, pages: row.pageCount };
 }
 

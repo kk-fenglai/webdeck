@@ -8,9 +8,15 @@ import { renderDeckHtml } from "@/lib/publish";
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
+/** Serverless Chromium (@sparticuz) on Vercel, or wherever no browser is installed. */
+const serverless = Boolean(process.env.VERCEL || !process.env.CHROMIUM_PATH);
+// Serverless Chromium ships no CJK fonts, so the families the themes name are fetched for the render; Google serves them
+// split by unicode-range, so only the characters on the slides are downloaded.
+const CJK_FONTS = '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@100..900&family=Noto+Serif+SC:wght@200..900&display=block">';
+
 async function launch() {
   const { chromium } = await import("playwright-core");
-  if (process.env.VERCEL || !process.env.CHROMIUM_PATH) {
+  if (serverless) {
     const sparticuz = (await import("@sparticuz/chromium")).default;
     return chromium.launch({ executablePath: await sparticuz.executablePath(), args: sparticuz.args, headless: true });
   }
@@ -38,7 +44,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const browser = await launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-    await page.setContent(html.replace("<body>", '<body class="wd-print">'), { waitUntil: "networkidle", timeout: 20_000 }).catch(() => {});
+    const doc = html.replace("<body>", '<body class="wd-print">');
+    await page.setContent(serverless ? doc.replace("</head>", CJK_FONTS + "</head>") : doc, { waitUntil: "networkidle", timeout: 20_000 }).catch(() => {});
     await page.evaluate(() => (window as unknown as { webdeck?: { setMode: (m: string) => void } }).webdeck?.setMode("read"));
     await page.emulateMedia({ media: "print" });
     await page.evaluate(() => (document as Document & { fonts: FontFaceSet }).fonts?.ready);

@@ -1,0 +1,95 @@
+# 部署到 Vercel + Neon
+
+正式环境的推荐组合：Vercel 跑网站，Neon 放数据库，Cloudflare R2 放上传的文件。适合用户主要在海外的情况。中国大陆访问 Vercel 不稳定，面向国内用户请改用国内服务器自建。
+
+部署好以后有公网 `https://` 地址，分享链接谁都能打开，claude.ai 网页版、手机版这类从云端调用的 AI 应用也能通过 MCP 接入（见 `docs/connect-ai-apps.md`）。
+
+## 需要准备的账号
+
+| 服务 | 用途 | 说明 |
+|---|---|---|
+| Vercel | 运行网站 | 需要 **Pro** 版。生成汇报和 MCP 接口单次最长运行 600 秒，Hobby 版上限是 300 秒 |
+| Neon | Postgres 数据库 | 地域选得离 Vercel 函数近一些 |
+| Cloudflare R2 | 存放上传的文件 | 也可以用 AWS S3 等任何兼容 S3 的存储 |
+| 域名 | 正式网址 | 在 Vercel 里绑定，证书自动签发 |
+| Resend | 发登录邮件、邀请、查看提醒 | 不配时链接只打印在服务器日志里 |
+| DeepSeek 或 Anthropic | AI 生成 | 二选一 |
+
+所有密钥都由你自己在 Vercel 后台填写，不要写进仓库里的任何文件。变量名和说明见 `apps/web/.env.example`。
+
+## 1. Neon：建数据库
+
+1. 在 Neon 新建一个项目，地域选择和 Vercel 函数相同或相近的地区。
+2. 复制连接串（Connection string），选 pooled 那一种。它就是 `DATABASE_URL`。
+
+不用手动建表。每次在 Vercel 上构建时，`npm run build` 会先执行数据库迁移。地址里含 `neon.tech` 时，代码会自动改用 Neon 的驱动。
+
+## 2. R2：建存储桶
+
+1. 在 Cloudflare R2 新建一个存储桶，比如 `webdeck`。
+2. 新建一个 API 令牌，权限选「对象读写」，范围只给这个存储桶。记下 Access Key ID 和 Secret Access Key。
+3. 端点地址是 `https://<你的 Cloudflare 账号 ID>.r2.cloudflarestorage.com`，地域填 `auto`。
+4. **配置 CORS。** 浏览器会把文件直接传到存储桶，不经过 Vercel（Vercel 一次请求最多只能带约 4.5 MB，而网站允许上传 50 MB）。所以存储桶要允许你的网站发来的上传请求。在存储桶的「设置 → CORS 策略」里填：
+
+   ```json
+   [
+     {
+       "AllowedOrigins": ["https://你的域名"],
+       "AllowedMethods": ["PUT"],
+       "AllowedHeaders": ["content-type"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
+
+   以后换域名，或者要在 Vercel 的预览地址上测试上传，就把那个地址也加进 `AllowedOrigins`。
+
+## 3. Vercel：建项目
+
+1. 在 Vercel 导入这个 GitHub 仓库。
+2. **Root Directory 选 `apps/web`。** 框架会自动识别为 Next.js。
+3. 函数地域（Settings → Functions → Region）选和 Neon 相同的地区。
+4. 在 Settings → Environment Variables 里填：
+
+   | 变量 | 值 |
+   |---|---|
+   | `DATABASE_URL` | 第 1 步的 Neon 连接串 |
+   | `AUTH_SECRET` | 用 `openssl rand -base64 32` 生成一串 |
+   | `NEXT_PUBLIC_APP_URL` | `https://你的域名` |
+   | `DEEPSEEK_API_KEY` 或 `ANTHROPIC_API_KEY` | 二选一 |
+   | `RESEND_API_KEY`、`EMAIL_FROM` | 发信用 |
+   | `S3_ENDPOINT`、`S3_BUCKET`、`S3_REGION`、`S3_ACCESS_KEY_ID`、`S3_SECRET_ACCESS_KEY` | 第 2 步的 R2 信息，`S3_REGION` 填 `auto` |
+
+   不要填 `WEBDECK_AI_MOCK` 和 `CHROMIUM_PATH`。在 Vercel 上，导出 PDF 会自动使用 `@sparticuz/chromium`。
+
+5. 部署。
+
+`NEXT_PUBLIC_APP_URL` 是在构建时写进页面的。改了域名，要重新部署一次才会生效。
+
+## 4. 绑定域名
+
+在 Vercel 的 Settings → Domains 里添加域名，按提示在域名服务商那里加 DNS 记录。证书会自动签发。
+
+## 5. 上线后
+
+1. 用你自己的邮箱注册，第一个注册的人会成为管理员。**不要在正式环境使用本地测试账号。**
+2. 在「设置」里邀请同事。
+3. 要让 AI 应用接入，在「设置」里生成访问令牌，接口地址是 `https://你的域名/api/mcp`，详见 `docs/connect-ai-apps.md`。
+
+## 检查清单
+
+上线前在预览部署上走一遍：
+
+- 新建一份汇报，在对话框里上传一个超过 5 MB 的文件（比如一份大 Excel），能正常读取。
+- 在知识库上传文件，能出现在列表里。
+- 导出一份中文方案的 PDF，打开后中文显示正常，不是方块。
+- 分享链接在手机上能打开。
+- 用 Claude Code 连 `https://你的域名/api/mcp`，能新建网页。
+
+`scripts/e2e-uploads.mjs` 能自动检查上传。它会用 `E2E_EMAIL`、`E2E_PASSWORD` 指定的账号登录，并留下几个以 `VERIFY-` 开头的测试文件，所以只在接了单独 Neon 分支的预览部署上用，不要用在正式环境。
+
+## 已知限制
+
+- **限流按实例计算。** 每分钟 60 次调用、每小时 20 次生成，这些计数记在每个运行实例的内存里。Vercel 会同时开多个实例，所以实际上限会比这个数宽松。
+- **没用上的上传不会自动清理。** 传到存储桶、但没有交给 WebDeck 读取的文件会一直留在存储桶里。可以在 R2 里设置生命周期规则，定期删除。
+- **导出 PDF 时会联网下载中文字体。** Vercel 上的浏览器不带中文字体，导出时会从 Google Fonts 下载 Noto Sans SC 和 Noto Serif SC，只下载页面上用到的字。

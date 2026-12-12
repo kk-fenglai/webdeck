@@ -7,6 +7,10 @@ const nextConfig: NextConfig = {
   transpilePackages: ["@webdeck/deck"],
   experimental: { serverActions: { bodySizeLimit: "60mb" } },
   serverExternalPackages: ["@sparticuz/chromium", "playwright-core", "pg", "@napi-rs/canvas"],
+  // The serverless Chromium is unpacked at run time from bin/*.br, which file tracing does not find on its own; without
+  // them PDF export fails on Vercel. The key is a glob ("[id]" would be a character class); the path is from apps/web to
+  // the workspace's hoisted node_modules.
+  outputFileTracingIncludes: { "/api/decks/*/pdf": ["../../node_modules/@sparticuz/chromium/bin/**"] },
   turbopack: {
     rules: {
       "*.css": {

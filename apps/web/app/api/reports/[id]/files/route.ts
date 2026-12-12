@@ -4,15 +4,15 @@ import { db } from "@/lib/db";
 import { deckSources, decks, knowledgeFiles } from "@/lib/db/schema";
 import { currentMembership } from "@/lib/tenant";
 import { requireLevel } from "@/lib/reports/permissions";
-import { putObject } from "@/lib/storage";
-import { kindFromName, MAX_FILE_BYTES } from "@/lib/extract/text";
+import { kindFromName } from "@/lib/extract/text";
+import { takeUpload } from "@/lib/uploads";
 import { readUpload } from "@/lib/ai/vision";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 /**
- * Attaches a file to a report chat: stores it, extracts text, picture descriptions and spreadsheet cells synchronously, and links it
+ * Attaches an uploaded file ({ key } from /api/uploads) to a report chat: extracts text, picture descriptions and spreadsheet cells synchronously, and links it
  * to the report through deck_sources. purpose "report" keeps it out of the knowledge base, and no product-card
  * extraction is run.
  */
@@ -28,15 +28,12 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
-  const form = await req.formData().catch(() => null);
-  const f = form?.get("file");
-  if (!(f instanceof File) || f.size === 0) return NextResponse.json({ error: "bad request" }, { status: 400 });
-  if (f.size > MAX_FILE_BYTES) return NextResponse.json({ error: "文件超过 50MB" }, { status: 413 });
+  const { key } = await req.json().catch(() => ({}));
+  const f = await takeUpload(m.org.id, key);
+  if (!f) return NextResponse.json({ error: "文件没有上传成功，请重试" }, { status: 400 });
 
-  let kind = kindFromName(f.name, f.type);
-  const data = new Uint8Array(await f.arrayBuffer());
-  const key = `${m.org.id}/${crypto.randomUUID()}/${encodeURIComponent(f.name)}`;
-  await putObject(key, data, f.type || undefined);
+  let kind = kindFromName(f.name, f.mime ?? "");
+  const data = f.data;
   let content: Pick<Awaited<ReturnType<typeof readUpload>>, "pages" | "sheets"> = { pages: [], sheets: null };
   let status: "uploaded" | "failed" = "uploaded";
   let error: string | null = null;
@@ -47,7 +44,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   } catch (e) { status = "failed"; error = `读取失败：${(e as Error).message}`; }
 
   const [row] = await db.insert(knowledgeFiles).values({
-    orgId: m.org.id, name: f.name, kind, mime: f.type || null, size: f.size, storageKey: key,
+    orgId: m.org.id, name: f.name, kind, mime: f.mime, size: data.byteLength, storageKey: key,
     pages: content.pages, pageCount: content.pages.length, sheets: content.sheets,
     purpose: "report", status, error, uploadedBy: m.user.id,
   }).returning();
