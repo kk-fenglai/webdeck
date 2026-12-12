@@ -27,7 +27,9 @@ test("mock edit recolours the heading and applies again to its own result", asyn
     assert.ok(applied?.ok);
     html = applied.html;
   }
+  // theme-lint:off — fixture of the mock edit
   assert.equal((html.match(/<h1 style="color:#2563eb">/g) ?? []).length, 1);
+  // theme-lint:on
 });
 
 test("pageReply reads the note after the document only", () => {

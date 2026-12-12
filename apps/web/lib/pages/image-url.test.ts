@@ -6,6 +6,14 @@ process.env.AUTH_SECRET = "test-secret";
 
 const HOUR = 60 * 60_000;
 
+test("a doc token carries the badge language and rejects an unknown one", async () => {
+  assert.equal((await verifyDocToken(await signDocToken("ver-1", true, HOUR, undefined, "en")))?.lang, "en");
+  assert.equal((await verifyDocToken(await signDocToken("ver-1", true, HOUR, undefined, "zh")))?.lang, "zh");
+  assert.equal((await verifyDocToken(await signDocToken("ver-1", false, HOUR)))?.lang, undefined);
+  assert.equal(await verifyDocToken(await signDocToken("ver-1", true, HOUR, undefined, "fr" as never)), null);
+  assert.equal(await verifyDocToken(await signDocToken("ver-1", true, HOUR, undefined, '"}x' as never)), null);
+});
+
 test("a fresh token names its image", async () => {
   const t = await signImageToken("img-1", HOUR);
   assert.equal(await verifyImageToken(t), "img-1");

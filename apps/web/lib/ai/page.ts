@@ -115,6 +115,7 @@ export async function editPage(o: Turn & { html: string }): Promise<PageEdit> {
 
 const MOCK_CHUNK = 48;
 const MOCK_DELAY_MS = 25;
+// theme-lint:off — sample page content, not app chrome
 const MOCK_PAGE = `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -141,6 +142,7 @@ const MOCK_PAGE = `<!DOCTYPE html>
 </body>
 </html>
 <reply>写好了一页示例页面，配了一张图；正文标成了待补充。</reply>`;
+// theme-lint:on
 
 async function* mockStream(text: string, signal: AbortSignal): AsyncGenerator<string | StreamEnd> {
   for (let i = 0; i < text.length; i += MOCK_CHUNK) {
@@ -154,6 +156,8 @@ async function* mockStream(text: string, signal: AbortSignal): AsyncGenerator<st
 function mockEdit(html: string): PageEdit {
   const h1 = html.match(/<h1\b[^>]*>/i)?.[0];
   if (!h1) return { mode: "rewrite", reply: "", usage: null };
+  // theme-lint:off — sample edit, page content
   const recoloured = `${h1.slice(0, -1).replace(/\sstyle\s*=\s*("[^"]*"|'[^']*')/i, "")} style="color:#2563eb">`;
+  // theme-lint:on
   return { mode: "patch", edits: [{ find: h1, replace: recoloured }], reply: "标题换成了蓝色。", usage: null };
 }

@@ -43,6 +43,12 @@ test("badges follow the document token", async () => {
   assert.doesNotMatch(await servedPage(html, new Set(["a"]), { badges: false, exp: Date.now() + HOUR }), /data-wd-badge/);
 });
 
+test("the badge label follows the token language", async () => {
+  const html = `<img data-wd-img="a" data-wd-ai>`;
+  assert.match(await servedPage(html, new Set(["a"]), { badges: true, lang: "en", exp: Date.now() + HOUR }), /content:"AI generated"/);
+  assert.match(await servedPage(html, new Set(["a"]), { badges: true, lang: "zh", exp: Date.now() + HOUR }), /content:"AI 生成"/);
+});
+
 test("pageDocUrl points at the doc route on the app origin with a token for that version", async () => {
   const url = await pageDocUrl("ver-1", true, HOUR);
   assert.ok(url.startsWith("https://app.test/api/pages/doc/"));

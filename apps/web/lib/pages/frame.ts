@@ -31,7 +31,14 @@ export function pageHeaders(origin: string): Record<string, string> {
   };
 }
 
-const BADGE_CSS = `span[data-wd-badge]::after{content:"AI";position:absolute;right:6px;bottom:6px;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,.6);color:#fff;font:12px/1.4 system-ui,sans-serif;pointer-events:none}`;
+/** The badge text comes only from this set, so nothing a token or a page carries reaches the CSS. */
+export const BADGE_LABELS = { zh: "AI 生成", en: "AI generated" } as const;
+export type BadgeLang = keyof typeof BADGE_LABELS;
+export const isBadgeLang = (v: unknown): v is BadgeLang => typeof v === "string" && Object.hasOwn(BADGE_LABELS, v);
+
+// theme-lint:off — badge drawn over the user's page, not app chrome
+const badgeCss = (lang: BadgeLang) => `span[data-wd-badge]::after{content:"${BADGE_LABELS[lang]}";position:absolute;right:6px;bottom:6px;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,.6);color:#fff;font:12px/1.4 system-ui,sans-serif;pointer-events:none}`;
+// theme-lint:on
 
 const SCROLL_REPORTER = `<script>(function(){var t=0,m=0;function r(){t=0;var d=document.documentElement,b=document.body,h=Math.max(d.scrollHeight,b?b.scrollHeight:0)||1;m=Math.max(m,Math.round((window.scrollY+innerHeight)/h*100));parent.postMessage({type:"wd:scroll",p:Math.max(0,Math.min(100,m))},"*")}function q(e){var el=e&&e.target;if(el&&el.nodeType===1&&el.scrollHeight>el.clientHeight)m=Math.max(m,Math.round((el.scrollTop+el.clientHeight)/el.scrollHeight*100));if(!t)t=setTimeout(r,200)}addEventListener("load",r);document.addEventListener("scroll",q,{capture:true,passive:true});addEventListener("resize",q)})()</script>`;
 
@@ -44,13 +51,13 @@ function injectBodyEnd(html: string, inject: string): string {
  * The served page: stored images get their src (none when imageUrl returns null), optional AI badges, and the scroll reporter.
  * Security lives in pageHeaders.
  */
-export function pageDocument(source: string, imageUrl: (id: string) => string | null, opts: { badges: boolean }): string {
+export function pageDocument(source: string, imageUrl: (id: string) => string | null, opts: { badges: boolean; lang?: BadgeLang }): string {
   const html = mapStoredImages(source, ({ id, ai, tag }) => {
     const url = imageUrl(id);
     const img = `${tagBody(strip(tag, "src"))}${url === null ? "" : ` src="${esc(url)}"`}>`;
     return opts.badges && ai ? `<span data-wd-badge style="position:relative;display:inline-block">${img}</span>` : img;
   });
-  return injectBodyEnd(html, (opts.badges ? `<style>${BADGE_CSS}</style>` : "") + SCROLL_REPORTER);
+  return injectBodyEnd(html, (opts.badges ? `<style>${badgeCss(opts.lang ?? "zh")}</style>` : "") + SCROLL_REPORTER);
 }
 
 /**

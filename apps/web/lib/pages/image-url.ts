@@ -1,9 +1,11 @@
 // Signed tokens for the sandboxed page: it loads its document and images from an opaque origin without cookies, so the
 // token alone grants one image, or one page version, until it expires. Same HMAC scheme as the upload ticket in
 // lib/upload-ticket.ts. The purpose is part of the signed claim, so an image token never opens a document and vice versa.
+import { isBadgeLang, type BadgeLang } from "./frame";
+
 type ImageClaim = { p: "img"; id: string; exp: number };
-/** `pub`: the publication a reader token was issued for; studio preview tokens have none. */
-type DocClaim = { p: "doc"; v: string; b: boolean; exp: number; pub?: string };
+/** `pub`: the publication a reader token was issued for; studio preview tokens have none. `lang`: the badge label of a preview token. */
+type DocClaim = { p: "doc"; v: string; b: boolean; exp: number; pub?: string; lang?: BadgeLang };
 type Claim = ImageClaim | DocClaim;
 
 const enc = new TextEncoder();
@@ -42,14 +44,14 @@ export async function verifyImageToken(token: string, now = Date.now()): Promise
 }
 
 /** Token for `/api/pages/doc/<token>`: one page version, with or without AI badges, for a reader of `pub` or (without it) the studio. */
-export const signDocToken = (versionId: string, badges: boolean, ttlMs: number, pub?: string) =>
-  sign({ p: "doc", v: versionId, b: badges, exp: Date.now() + ttlMs, ...(pub ? { pub } : {}) });
+export const signDocToken = (versionId: string, badges: boolean, ttlMs: number, pub?: string, lang?: BadgeLang) =>
+  sign({ p: "doc", v: versionId, b: badges, exp: Date.now() + ttlMs, ...(pub ? { pub } : {}), ...(lang ? { lang } : {}) });
 
-export type DocGrant = { versionId: string; badges: boolean; exp: number; pub?: string };
+export type DocGrant = { versionId: string; badges: boolean; exp: number; pub?: string; lang?: BadgeLang };
 
 /** The page version the token grants, or null. */
 export async function verifyDocToken(token: string, now = Date.now()): Promise<DocGrant | null> {
   const claim = await verify(token, "doc", now);
-  if (!claim || typeof claim.v !== "string" || typeof claim.b !== "boolean" || (claim.pub !== undefined && typeof claim.pub !== "string")) return null;
-  return { versionId: claim.v, badges: claim.b, exp: claim.exp, ...(claim.pub ? { pub: claim.pub } : {}) };
+  if (!claim || typeof claim.v !== "string" || typeof claim.b !== "boolean" || (claim.pub !== undefined && typeof claim.pub !== "string") || (claim.lang !== undefined && !isBadgeLang(claim.lang))) return null;
+  return { versionId: claim.v, badges: claim.b, exp: claim.exp, ...(claim.pub ? { pub: claim.pub } : {}), ...(claim.lang ? { lang: claim.lang } : {}) };
 }

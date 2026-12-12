@@ -105,10 +105,10 @@ export function monthStartUtc(now: Date): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
 }
 
-/** AI-generated page images since the first day of this month (UTC), for the organization or for one user of it. */
+/** Images drawn by the image model since the first day of this month (UTC), for the organization or for one user of it. Counts the run log, so deleting a page does not lower it. */
 export async function imagesThisMonth(orgId: string, userId?: string): Promise<number> {
-  const [{ db }, { pageImages }, { and, eq, gte, count }] = await Promise.all([import("@/lib/db"), import("@/lib/db/schema"), import("drizzle-orm")]);
-  const [row] = await db.select({ n: count() }).from(pageImages)
-    .where(and(eq(pageImages.orgId, orgId), eq(pageImages.source, "ai"), gte(pageImages.createdAt, monthStartUtc(new Date())), userId ? eq(pageImages.createdBy, userId) : undefined));
+  const [{ db }, { generations }, { and, eq, gte, count }] = await Promise.all([import("@/lib/db"), import("@/lib/db/schema"), import("drizzle-orm")]);
+  const [row] = await db.select({ n: count() }).from(generations)
+    .where(and(eq(generations.orgId, orgId), eq(generations.kind, "image"), eq(generations.status, "ok"), gte(generations.createdAt, monthStartUtc(new Date())), userId ? eq(generations.userId, userId) : undefined));
   return row?.n ?? 0;
 }

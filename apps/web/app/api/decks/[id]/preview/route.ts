@@ -11,6 +11,7 @@ import { can } from "@/lib/reports/permissions-core";
 import { protectHtml } from "@/lib/reports/sharing";
 import { loadDeckData } from "@/lib/reports/store";
 import { appUrl } from "@/lib/urls";
+import { getLang } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +43,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   if (deck.kind === "page") {
     try { await requireLevel(m.user.id, m.org.id, deck, "view"); } catch { return NextResponse.json({ error: "not found" }, { status: 404 }); }
     if (!deck.currentVersionId) return NextResponse.json({ error: "no content" }, { status: 404 });
-    const src = await pageDocUrl(deck.currentVersionId, true, 60 * 60_000);
+    const src = await pageDocUrl(deck.currentVersionId, true, 60 * 60_000, undefined, await getLang());
     return new NextResponse(frameWrapper({ title: deck.title, lang: deck.lang, src }), {
       headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", "content-security-policy": wrapperCsp(new URL(appUrl("")).origin) },
     });

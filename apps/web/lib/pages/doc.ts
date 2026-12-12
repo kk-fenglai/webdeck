@@ -1,6 +1,6 @@
 import { closedReason } from "@/lib/gate";
 import { appUrl } from "@/lib/urls";
-import { pageDocument, pageHeaders } from "./frame";
+import { pageDocument, pageHeaders, type BadgeLang } from "./frame";
 import { signDocToken, signImageToken, verifyDocToken } from "./image-url";
 import { allImageIds } from "./slots";
 
@@ -10,17 +10,17 @@ const MAX_IMAGE_TTL = 24 * 60 * 60_000;
  * Absolute URL of one page version's document on the app origin, the only origin the page CSP lets it load images from.
  * Reader URLs name their publication (`pub`), so they stop working when the link is revoked, expires or moves on.
  */
-export const pageDocUrl = async (versionId: string, badges: boolean, ttlMs: number, pub?: string) =>
-  appUrl(`/api/pages/doc/${await signDocToken(versionId, badges, ttlMs, pub)}`);
+export const pageDocUrl = async (versionId: string, badges: boolean, ttlMs: number, pub?: string, lang?: BadgeLang) =>
+  appUrl(`/api/pages/doc/${await signDocToken(versionId, badges, ttlMs, pub, lang)}`);
 
 /**
  * The HTML the doc route serves. Image ids come from model output, so only `owned` ids (images stored for this page's
  * deck) get a signed src; their tokens expire with the document token, and within 24 hours.
  */
-export async function servedPage(html: string, owned: ReadonlySet<string>, o: { badges: boolean; exp: number; now?: number }): Promise<string> {
+export async function servedPage(html: string, owned: ReadonlySet<string>, o: { badges: boolean; lang?: BadgeLang; exp: number; now?: number }): Promise<string> {
   const ttl = Math.min(o.exp - (o.now ?? Date.now()), MAX_IMAGE_TTL);
   const urls = new Map(await Promise.all([...owned].map(async (id) => [id, appUrl(`/api/pages/img/${await signImageToken(id, ttl)}`)] as const)));
-  return pageDocument(html, (id) => urls.get(id) ?? null, { badges: o.badges });
+  return pageDocument(html, (id) => urls.get(id) ?? null, { badges: o.badges, lang: o.lang });
 }
 
 type PublicationState = { revokedAt: Date | null; expiresAt: Date | null; versionId: string };
@@ -49,7 +49,7 @@ export async function serveDoc(token: string, load: DocLoader, now = Date.now())
     if (!v) return page("Not found", 404);
     const ids = allImageIds(v.html);
     const owned = new Set(ids.length ? await load.ownedImages(v.deckId, ids) : []);
-    return page(await servedPage(v.html, owned, { badges: claim.badges, exp: claim.exp, now }));
+    return page(await servedPage(v.html, owned, { badges: claim.badges, lang: claim.lang, exp: claim.exp, now }));
   } catch (e) {
     console.error("[webdeck] page doc", e);
     return page("Error", 500);

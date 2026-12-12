@@ -62,7 +62,9 @@ test("badges wrap AI images and add the label CSS only when enabled", () => {
   const src = `<img data-wd-img="a" data-wd-ai alt=""><img data-wd-img="b" alt="">`;
   const on = doc(src, true);
   assert.match(on, /<span data-wd-badge style="position:relative;display:inline-block"><img data-wd-img="a" data-wd-ai[^>]*><\/span><img data-wd-img="b"/);
-  assert.match(on, /<style>span\[data-wd-badge\]::after\{content:"AI"/);
+  assert.match(on, /<style>span\[data-wd-badge\]::after\{content:"AI 生成"/);
+  assert.match(doc(src, true), /content:"AI 生成"/);
+  assert.match(pageDocument(src, url, { badges: true, lang: "en" }), /content:"AI generated"/);
   const off = doc(src, false);
   assert.doesNotMatch(off, /data-wd-badge|AI 生成|<style>/);
 });
