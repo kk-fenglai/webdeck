@@ -108,7 +108,10 @@ export const decks = pgTable("decks", {
   markdown: text("markdown").notNull().default(""),
   currentVersionId: text("current_version_id"),
   status: text("status").$type<"draft" | "published" | "revoked">().notNull().default("draft"),
-  kind: text("kind").$type<"proposal" | "report">().notNull().default("proposal"),
+  kind: text("kind").$type<"proposal" | "report" | "page">().notNull().default("proposal"),
+  /** free pages: one editor at a time, see lib/pages/lock.ts */
+  lockedBy: text("locked_by").references(() => users.id),
+  lockedUntil: timestamp("locked_until", { mode: "date" }),
   departmentId: text("department_id").references(() => departments.id),
   period: text("period"),
   submittedAt: timestamp("submitted_at", { mode: "date" }),
@@ -409,3 +412,16 @@ export const deckMessages = pgTable("deck_messages", {
   notices: jsonb("notices").$type<string[]>(),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 }, (t) => [index("deck_messages_deck_created").on(t.deckId, t.createdAt)]);
+
+export const pageImages = pgTable("page_images", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  orgId: text("org_id").notNull(),
+  deckId: text("deck_id").notNull().references(() => decks.id, { onDelete: "cascade" }),
+  /** R2 object key */
+  key: text("key").notNull(),
+  mime: text("mime").notNull(),
+  source: text("source").$type<"upload" | "ai">().notNull(),
+  prompt: text("prompt"),
+  createdBy: text("created_by").references(() => users.id),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("page_images_org_created").on(t.orgId, t.createdAt)]);
