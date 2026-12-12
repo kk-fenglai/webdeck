@@ -27,18 +27,18 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
   const company = org.brand.companyName || org.name;
   const brand = org.brand.primary;
   const closed = closedReason(pub);
-  if (closed) return html(unavailable({ company, brand, reason: closed }), 410);
+  if (closed) return html(unavailable({ company, brand, reason: closed, kind: deck.kind }), 410);
 
   const jar = await cookies();
   const q = req.nextUrl.searchParams;
   if (pub.passwordHash) {
     const ok = jar.get(`wd_g_${slug}`)?.value === (await gateToken(slug, pub.passwordHash));
-    if (!ok) return html(passwordGate({ title: deck.title, company, brand, error: q.get("e") === "pw" }), 401);
+    if (!ok) return html(passwordGate({ title: deck.title, company, brand, error: q.get("e") === "pw", kind: deck.kind }), 401);
   }
   let email: string | null = null;
   if (pub.requireEmail) {
     email = jar.get(`wd_e_${slug}`)?.value ?? null;
-    if (!email) return html(emailGate({ title: deck.title, company, brand, error: q.get("e") === "em" }), 401);
+    if (!email) return html(emailGate({ title: deck.title, company, brand, error: q.get("e") === "em", kind: deck.kind }), 401);
   }
 
   // owner / team views are never counted (PRD 5.6)
