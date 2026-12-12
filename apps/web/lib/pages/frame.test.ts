@@ -94,3 +94,19 @@ test("frameWrapper checks message source, dispatches slidechange, includes head"
   assert.match(out, /detail:\{index:0\}/);
   assert.match(out, /<script id="trk"><\/script>/);
 });
+
+test("long hostile inputs finish quickly and keep the CSP at offset 0", () => {
+  const inputs = [
+    "<!--a-->".repeat(5000) + "<p>",
+    "<script>".repeat(5000),
+    '<script "'.repeat(5000),
+    "<meta '".repeat(5000),
+    "<img data-wd-img=\"a\" ".repeat(5000),
+  ];
+  for (const src of inputs) {
+    const t = Date.now();
+    const out = doc(src);
+    assert.ok(Date.now() - t < 200, `slow on ${src.slice(0, 12)}: ${Date.now() - t}ms`);
+    assert.ok(out.startsWith('<meta http-equiv="Content-Security-Policy"'));
+  }
+});

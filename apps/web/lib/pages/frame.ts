@@ -2,13 +2,12 @@ import { esc } from "@webdeck/deck";
 import { appUrl } from "../urls";
 import { mapStoredImages, strip } from "./slots";
 
-const QUOTED_TAG = (name: string) => new RegExp(`<${name}\\b(?:[^>"']|"[^"]*"|'[^']*')*>`, "gi");
 const HAS_SRC = /[\s/"']src\s*=/i;
 const HAS_HTTP_EQUIV = /[\s/"']http-equiv\s*=/i;
 
 const BADGE_CSS = `span[data-wd-badge]::after{content:"AI 生成";position:absolute;right:6px;bottom:6px;padding:2px 6px;border-radius:4px;background:rgba(0,0,0,.6);color:#fff;font:12px/1.4 system-ui,sans-serif;pointer-events:none}`;
 
-const SCROLL_REPORTER = `<script>(function(){var t=0,m=0;function r(){t=0;var d=document.documentElement,b=document.body,h=Math.max(d.scrollHeight,b?b.scrollHeight:0)||1;m=Math.max(m,Math.round((window.scrollY+innerHeight)/h*100));parent.postMessage({type:"wd:scroll",p:Math.max(0,Math.min(100,m))},"*")}function q(e){var el=e&&e.target;if(el&&el.nodeType===1&&el.scrollHeight>0)m=Math.max(m,Math.round((el.scrollTop+el.clientHeight)/el.scrollHeight*100));if(!t)t=setTimeout(r,200)}addEventListener("load",r);document.addEventListener("scroll",q,{capture:true,passive:true});addEventListener("resize",q)})()</script>`;
+const SCROLL_REPORTER = `<script>(function(){var t=0,m=0;function r(){t=0;var d=document.documentElement,b=document.body,h=Math.max(d.scrollHeight,b?b.scrollHeight:0)||1;m=Math.max(m,Math.round((window.scrollY+innerHeight)/h*100));parent.postMessage({type:"wd:scroll",p:Math.max(0,Math.min(100,m))},"*")}function q(e){var el=e&&e.target;if(el&&el.nodeType===1&&el.scrollHeight>el.clientHeight)m=Math.max(m,Math.round((el.scrollTop+el.clientHeight)/el.scrollHeight*100));if(!t)t=setTimeout(r,200)}addEventListener("load",r);document.addEventListener("scroll",q,{capture:true,passive:true});addEventListener("resize",q)})()</script>`;
 
 function csp(): string {
   const origin = appUrl("");
@@ -25,8 +24,73 @@ function csp(): string {
   return `<meta http-equiv="Content-Security-Policy" content="${esc(policy)}">`;
 }
 
+function openTagEnd(html: string, from: number): number {
+  let quote = "";
+  let prev = "";
+  for (let i = from; i < html.length; i++) {
+    const c = html[i];
+    if (quote) {
+      if (c === quote) quote = "";
+    } else if ((c === '"' || c === "'") && prev === "=") {
+      quote = c;
+    } else if (c === ">") {
+      return i + 1;
+    }
+    if (!quote && !/\s/.test(c)) prev = c;
+  }
+  return -1;
+}
+
+function stripUnsafeTags(html: string): string {
+  const open = /<(script|meta)(?=[\s/>])/gi;
+  const close = /<\/script(?=[\s/>])[^>]*>/gi;
+  let out = "";
+  let last = 0;
+  let scriptsClosed = true;
+  for (let m = open.exec(html); m; m = open.exec(html)) {
+    const name = m[1].toLowerCase();
+    const end = openTagEnd(html, m.index + m[0].length);
+    if (end < 0) break;
+    const tag = html.slice(m.index, end);
+    if (name === "meta") {
+      if (HAS_HTTP_EQUIV.test(tag)) {
+        out += html.slice(last, m.index);
+        last = end;
+      }
+      open.lastIndex = end;
+      continue;
+    }
+    let stop = end;
+    if (scriptsClosed) {
+      close.lastIndex = end;
+      const c = close.exec(html);
+      if (c) stop = c.index + c[0].length;
+      else scriptsClosed = false;
+    }
+    if (HAS_SRC.test(tag)) {
+      out += html.slice(last, m.index);
+      last = stop;
+    }
+    open.lastIndex = stop;
+  }
+  return out + html.slice(last);
+}
+
+function doctypeEnd(html: string): number {
+  let i = 0;
+  for (;;) {
+    while (i < html.length && /\s/.test(html[i])) i++;
+    if (!html.startsWith("<!--", i)) break;
+    const end = html.indexOf("-->", i + 4);
+    if (end < 0) return 0;
+    i = end + 3;
+  }
+  const m = /^<!doctype[^>]*>/i.exec(html.slice(i, i + 4096));
+  return m ? i + m[0].length : 0;
+}
+
 function injectHead(html: string, inject: string): string {
-  const at = /^(?:\s|<!--[\s\S]*?-->)*<!doctype[^>]*>/i.exec(html)?.[0].length ?? 0;
+  const at = doctypeEnd(html);
   return html.slice(0, at) + inject + html.slice(at);
 }
 
@@ -36,9 +100,7 @@ function injectBodyEnd(html: string, inject: string): string {
 }
 
 export function pageDocument(source: string, imageUrl: (id: string) => string, opts: { badges: boolean }): string {
-  let html = source
-    .replace(/<script\b(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/script\s*>/gi, (m) => (HAS_SRC.test(m.slice(0, m.indexOf(">") + 1)) ? "" : m))
-    .replace(QUOTED_TAG("meta"), (m) => (HAS_HTTP_EQUIV.test(m) ? "" : m));
+  let html = stripUnsafeTags(source);
   html = mapStoredImages(html, ({ id, ai, tag }) => {
     const body = strip(tag, "src").replace(/\s*\/?>$/, "");
     const img = `${body} src="${esc(imageUrl(id))}">`;
