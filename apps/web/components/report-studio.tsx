@@ -1,11 +1,9 @@
 "use client";
-import { attachFile } from "@/lib/upload-client";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, FileText, Play, X } from "lucide-react";
+import { Check, FileText, Play } from "lucide-react";
 import { buildDeck, themeIndex, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
-import { useLang, useT } from "@/components/i18n";
-import { translateMsg } from "@/lib/i18n/core";
+import { useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
 import { ReportDataPanel } from "@/components/report-data-panel";
 import { ReportInfo } from "@/components/report-info";
@@ -17,6 +15,7 @@ import { Canvas, type PreviewMode } from "@/components/studio/canvas";
 import { Dialog } from "@/components/studio/dialog";
 import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
+import { AttachmentChips, useAttachments } from "@/components/studio/attachments";
 import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
 import { can } from "@/lib/reports/permissions-core";
 import { reportSlides } from "@/lib/reports/turn";
@@ -59,14 +58,11 @@ export type StudioProps = {
   initialQuery: Record<string, string | undefined>;
 };
 
-type Attachment = { key: string; name: string; id?: string; status: "uploading" | "ready" | "failed"; error?: string };
-
 const THROTTLE_MS = 150;
 
 /** The report studio: pages and source files on the left, the live slide in the middle, AI chat and the slide's data on the right. */
 export function ReportStudio(props: StudioProps) {
   const t = useT();
-  const { lang } = useLang();
   const { deck, access } = props;
   const ctx = { docDefaults: access.docDefaults, space: access.space };
   const canEdit = can(access.level, "edit", ctx);
@@ -86,7 +82,7 @@ export function ReportStudio(props: StudioProps) {
   const [panel, setPanel] = useState<PanelKey>(query.panel);
   const [dialog, setDialog] = useState<DialogKey | null>(query.dialog);
   const [text, setText] = useState("");
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/reports/${deck.id}/files`, (id, name) => setFiles((x) => ({ ...x, [id]: name })));
   const [dragging, setDragging] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const router = useRouter();
@@ -219,7 +215,7 @@ export function ReportStudio(props: StudioProps) {
     if (!turn || props.messages.length > 0) return;
     const timer = setTimeout(() => { firstTurn.current = null; void sendRef.current(turn.message, turn.attachments, null); }, 0);
     return () => clearTimeout(timer);
-  }, [deck.id, props.messages.length]);
+  }, [deck.id, props.messages.length, setAttachments]);
 
   const changeTheme = async (slug: string) => {
     const prev = theme;
@@ -231,26 +227,7 @@ export function ReportStudio(props: StudioProps) {
     try { await submitReport(deck.id); setSubmitted(true); } catch { /* stays a draft */ }
   };
 
-  async function upload(list: FileList | File[]) {
-    for (const file of Array.from(list)) {
-      const key = `${file.name}-${Date.now()}-${Math.random()}`;
-      setAttachments((xs) => [...xs, { key, name: file.name, status: "uploading" }]);
-      try {
-        const res = await attachFile(`/api/reports/${deck.id}/files`, file);
-        const json = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(json.error || t("上传失败"));
-        if (json.status === "failed") throw new Error(json.error || "读取失败");
-        setFiles((x) => ({ ...x, [json.fileId]: json.name }));
-        setAttachments((xs) => xs.map((a) => (a.key === key ? { ...a, id: json.fileId, status: "ready" } : a)));
-      } catch (e) {
-        setAttachments((xs) => xs.map((a) => (a.key === key ? { ...a, status: "failed", error: (e as Error).message } : a)));
-      }
-    }
-  }
-
-  const uploading = attachments.some((a) => a.status === "uploading");
   const sendComposer = () => {
-    const ready = attachments.filter((a) => a.status === "ready" && a.id).map((a) => ({ id: a.id!, name: a.name }));
     // files alone are a request too: the sentence nobody typed is filled in
     const message = text.trim() || (ready.length ? t(hasContent ? "用上这些文件，更新这份网页" : "根据这些文件做一份网页") : "");
     if (!canEdit || turn !== null || uploading || !message) return;
@@ -330,7 +307,9 @@ export function ReportStudio(props: StudioProps) {
   const panels = [
     {
       key: "ai" as const, label: t(kind.panels[0].label),
-      body: <ReportChat canEdit={canEdit} messages={timeline} turn={turn} turnError={turnError}
+      body: <ReportChat canEdit={canEdit} messages={timeline} turnError={turnError}
+        hint={t(canEdit ? "把 Word、Excel、PDF 拖到下面，说一句要做什么，比如「明天给老板做 Q3 汇报」。" : "这份汇报你只能查看。")}
+        status={turn && (turn.reply || (turn.slides.length ? t("已写好 {n} 页…", { n: turn.slides.length }) : t("正在读材料…")))}
         onRetry={(m) => void send(m.content, m.attachments.filter((a) => a.name), m.slideIndex, m.id)} />,
     },
     {
@@ -344,17 +323,7 @@ export function ReportStudio(props: StudioProps) {
     },
   ];
 
-  const chips = attachments.length > 0 && (
-    <div className="flex flex-wrap gap-1.5 px-1">
-      {attachments.map((a) => (
-        <span key={a.key} title={a.error && translateMsg(lang, a.error)} className="inline-flex h-8 max-w-full items-center gap-1 rounded-full bg-surface pl-3 pr-1 text-xs">
-          <span className="truncate">{a.name}{a.status === "uploading" ? ` · ${t("上传中")}` : a.status === "failed" ? ` · ${a.error ? translateMsg(lang, a.error) : t("失败")}` : ""}</span>
-          <button type="button" aria-label={t("移除")} onClick={() => setAttachments((xs) => xs.filter((x) => x.key !== a.key))}
-            className="flex size-6 shrink-0 items-center justify-center rounded-full text-muted hover:bg-hover"><X size={14} /></button>
-        </span>
-      ))}
-    </div>
-  );
+  const chips = <AttachmentChips attachments={attachments} onRemove={(key) => setAttachments((xs) => xs.filter((x) => x.key !== key))} />;
 
   const composer = (
     <div className={`rounded-[28px] ${dragging ? "bg-surface" : ""}`}

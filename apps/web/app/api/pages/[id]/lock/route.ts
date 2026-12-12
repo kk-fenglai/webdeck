@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { decks } from "@/lib/db/schema";
 import { currentMembership } from "@/lib/tenant";
 import { requireLevel } from "@/lib/reports/permissions";
-import { lockHolderName, lockState } from "@/lib/pages/lock";
+import { lockView } from "@/lib/pages/lock";
 
 export const dynamic = "force-dynamic";
 
@@ -24,10 +24,8 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
-  const state = lockState(deck, m.user.id, new Date());
-  const name = typeof state === "object" ? await lockHolderName(deck.id) : null;
   return NextResponse.json(
-    { state: typeof state === "object" ? "held" : state, ...(name ? { name } : {}), versionId: deck.currentVersionId },
+    await lockView(deck, m.user.id),
     { headers: { "cache-control": "no-store" } },
   );
 }

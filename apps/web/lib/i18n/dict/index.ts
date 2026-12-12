@@ -7,8 +7,9 @@ import { DECK } from "./deck";
 import { KNOWLEDGE } from "./knowledge";
 import { SETTINGS } from "./settings";
 import { REPORTS } from "./reports";
+import { PAGES } from "./pages";
 
-const PARTS = { LANDING, SHELL, AUTH, DASHBOARD, DECKS, DECK, KNOWLEDGE, SETTINGS, REPORTS };
+const PARTS = { LANDING, SHELL, AUTH, DASHBOARD, DECKS, DECK, KNOWLEDGE, SETTINGS, REPORTS, PAGES };
 
 /** Chinese source string → English. One key means one translation everywhere. */
 export const DICT: Record<string, string> = Object.assign({}, ...Object.values(PARTS));

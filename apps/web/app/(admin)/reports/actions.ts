@@ -5,8 +5,9 @@ import { revalidatePath } from "next/cache";
 import { and, asc, eq, ilike, inArray, isNull, or } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
-import { deckPermissions, deckSources, deckValues, decks, departments, knowledgeFiles, members, users } from "@/lib/db/schema";
+import { deckPermissions, deckValues, decks, departments, members, users } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
+import { spaceKind } from "@/lib/kinds";
 import { accessFor, loadSpace, requireLevel } from "@/lib/reports/permissions";
 import { loadDeckData } from "@/lib/reports/store";
 import { applyManualEdit } from "@/lib/reports/studio";
@@ -14,7 +15,7 @@ import { periodFor } from "@/lib/reports/period";
 import { pageLang } from "@/lib/first-turn";
 import { revokePublication } from "@/lib/publish";
 import { publishReportAs, PublishRefused } from "@/lib/reports/publishing";
-import { deleteObject } from "@/lib/storage";
+import { deleteSpaceDeck } from "@/lib/reports/delete";
 import { shareUrl } from "@/lib/urls";
 import type { Action } from "@/lib/reports/permissions-core";
 import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/reports/sharing";
@@ -40,14 +41,18 @@ async function attempt<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
   }
 }
 
-/** The report in the caller's org, after checking the caller may perform `action` on it. */
-async function report(id: string, action: Action) {
+/** The deck in the caller's org whose kind `accepts`, after checking the caller may perform `action` on it. */
+async function spaceDeck(id: string, action: Action, accepts: (kind: string) => boolean) {
   const m = await requireMembership();
   const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck || deck.kind !== "report") notFound();
+  if (!deck || !accepts(deck.kind)) notFound();
   await requireLevel(m.user.id, m.org.id, deck, action);
   return { m, deck };
 }
+
+const report = (id: string, action: Action) => spaceDeck(id, action, (kind) => kind === "report");
+/** Sharing works the same for every kind that lives in a department space (reports and free pages). */
+const shared = (id: string, action: Action) => spaceDeck(id, action, spaceKind);
 
 /** Creates an empty report and remembers its department; expected failures come back as a message, no redirect. */
 /**
@@ -199,35 +204,11 @@ export async function revokeReportLink(deckId: string): Promise<ActionResult<nul
   });
 }
 
-/**
- * Deletes the report (可管理 only). Versions, values, charts, messages, permissions and the publication go
- * with it (foreign-key cascade, as for proposals); report files no other deck uses are removed too.
- */
+/** Deletes the report (可管理 only), with everything that belongs to it (see deleteSpaceDeck). */
 export async function deleteReport(deckId: string): Promise<ActionResult<null>> {
   const result = await attempt(async () => {
     const { m } = await report(deckId, "manage");
-    const files = await db.select({ id: knowledgeFiles.id, storageKey: knowledgeFiles.storageKey }).from(deckSources)
-      .innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId))
-      .where(and(eq(deckSources.deckId, deckId), eq(knowledgeFiles.purpose, "report")));
-    // DB deletes are atomic; storage objects go after commit, best effort (an orphaned object is not a failed delete).
-    const orphaned = await withTransaction(async (tx) => {
-      await tx.delete(decks).where(and(eq(decks.id, deckId), eq(decks.orgId, m.org.id)));
-      const keys: string[] = [];
-      for (const f of files) {
-        const [stillUsed] = await tx.select({ deckId: deckSources.deckId }).from(deckSources).where(eq(deckSources.fileId, f.id)).limit(1);
-        if (stillUsed) continue;
-        await tx.delete(knowledgeFiles).where(eq(knowledgeFiles.id, f.id));
-        if (f.storageKey) keys.push(f.storageKey);
-      }
-      return keys;
-    });
-    for (const key of orphaned) {
-      try {
-        await deleteObject(key);
-      } catch (e) {
-        console.error("deleteReport: could not delete storage object", key, e);
-      }
-    }
+    await deleteSpaceDeck(m.org.id, deckId);
     return null;
   });
   if (result.ok) {
@@ -249,9 +230,9 @@ export type ShareState = {
 
 const ROLE_NAMES: Record<"admin" | "rep", string> = { admin: "角色：管理员", rep: "角色：成员" };
 
-/** Collaborators and inherited access of a report, for the share dialog. */
+/** Collaborators and inherited access of a report or free page, for the share dialog. */
 export async function loadShare(deckId: string): Promise<ShareState> {
-  const { m, deck } = await report(deckId, "view");
+  const { m, deck } = await shared(deckId, "view");
   return shareState(m.org.id, deck);
 }
 
@@ -282,7 +263,7 @@ async function shareState(orgId: string, deck: typeof decks.$inferSelect): Promi
 
 /** People, departments and roles of the caller's org matching the query (collaborators are internal only). */
 export async function searchCollaborators(deckId: string, query: string): Promise<(Principal & { name: string; detail: string })[]> {
-  const { m } = await report(deckId, "addCollaborator");
+  const { m } = await shared(deckId, "addCollaborator");
   const q = query.trim().slice(0, 50);
   const like = `%${q.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
   const [people, depts] = await Promise.all([
@@ -310,7 +291,7 @@ async function inOrg(orgId: string, p: Principal): Promise<boolean> {
 /** Adds a collaborator, or replaces the level of an existing grant for the same principal. */
 export async function grant(deckId: string, principal: Principal, level: Level): Promise<ActionResult<ShareState>> {
   return attempt(async () => {
-    const { m, deck } = await report(deckId, "addCollaborator");
+    const { m, deck } = await shared(deckId, "addCollaborator");
     if (!LEVELS.includes(level) || !(await inOrg(m.org.id, principal))) throw new ActionError("协作者无效");
     const access = await accessFor(m.user.id, m.org.id, deck);
     const [existing] = await db.select({ id: deckPermissions.id }).from(deckPermissions)
@@ -327,7 +308,7 @@ export async function grant(deckId: string, principal: Principal, level: Level):
 /** Removes a collaborator (manage only). */
 export async function revoke(deckId: string, permissionId: string): Promise<ActionResult<ShareState>> {
   return attempt(async () => {
-    const { m, deck } = await report(deckId, "manage");
+    const { m, deck } = await shared(deckId, "manage");
     await db.delete(deckPermissions).where(and(eq(deckPermissions.id, permissionId), eq(deckPermissions.deckId, deckId)));
     revalidatePath("/home");
     return shareState(m.org.id, deck);
@@ -337,7 +318,7 @@ export async function revoke(deckId: string, permissionId: string): Promise<Acti
 /** Inherit the department space, private (own collaborators only), or visible to the whole org (manage only). */
 export async function setVisibility(deckId: string, visibility: Visibility): Promise<ActionResult<ShareState>> {
   return attempt(async () => {
-    const { m, deck } = await report(deckId, "manage");
+    const { m, deck } = await shared(deckId, "manage");
     if (!["inherit", "private", "org"].includes(visibility)) throw new ActionError("可见范围无效");
     await db.update(decks).set({ visibility, updatedAt: new Date() }).where(eq(decks.id, deckId));
     revalidatePath("/home");

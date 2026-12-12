@@ -5,6 +5,9 @@ export const LOCK_TTL_MS = 5 * 60_000;
 
 export type LockState = "free" | "mine" | { heldBy: string };
 
+/** What GET /api/pages/[id]/lock answers and the page studio shows: who edits, and the page's current version. */
+export type LockView = { state: "free" | "mine" | "held"; name?: string; versionId: string | null };
+
 export function lockState(row: { lockedBy: string | null; lockedUntil: Date | null }, me: string, now: Date): LockState {
   if (!row.lockedBy || !row.lockedUntil || row.lockedUntil <= now) return "free";
   return row.lockedBy === me ? "mine" : { heldBy: row.lockedBy };
@@ -50,6 +53,14 @@ export async function lockHolderName(deckId: string, except?: string, now: Date 
     .where(and(eq(decks.id, deckId), gt(decks.lockedUntil, now), ...(except ? [ne(decks.lockedBy, except)] : [])))
     .limit(1);
   return row?.name?.trim() || null;
+}
+
+/** Who edits the page now, as `me` sees it, with the page's current version. */
+export async function lockView(deck: { id: string; lockedBy: string | null; lockedUntil: Date | null; currentVersionId: string | null }, me: string): Promise<LockView> {
+  const state = lockState(deck, me, new Date());
+  if (typeof state !== "object") return { state, versionId: deck.currentVersionId };
+  const name = await lockHolderName(deck.id);
+  return { state: "held", ...(name ? { name } : {}), versionId: deck.currentVersionId };
 }
 
 /** What a turn that cannot take the lock tells its author. */

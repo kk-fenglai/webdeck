@@ -37,6 +37,19 @@ export async function deckAnalytics(publicationId: string) {
   return { summary, perSlide, clicks, recentVisits, slideByVisit, visitorList, alerts };
 }
 
+/** A free page's link is read as one document: opens, total time, and how far down readers scrolled. */
+export async function pageAnalytics(publicationId: string) {
+  const [summary] = await db.select({
+    visits: sql<number>`count(*)::int`,
+    totalDwell: sql<number>`coalesce(sum(${visits.totalDwellMs}),0)::bigint`,
+    maxScroll: sql<number>`coalesce(max(${visits.maxScroll}),0)::int`,
+  }).from(visits).where(eq(visits.publicationId, publicationId));
+  const recent = await db.select({ id: visits.id, startedAt: visits.startedAt, dwell: visits.totalDwellMs, scroll: visits.maxScroll, email: visitors.email })
+    .from(visits).innerJoin(visitors, eq(visitors.id, visits.visitorId))
+    .where(eq(visits.publicationId, publicationId)).orderBy(desc(visits.startedAt)).limit(50);
+  return { summary: { ...summary, totalDwell: Number(summary.totalDwell) }, recent };
+}
+
 /** Org-wide numbers for the admin dashboard: this week's sent / opened / unopened per rep + a live feed. */
 export async function orgDashboard(orgId: string, since: Date) {
   const sent = await db.select({

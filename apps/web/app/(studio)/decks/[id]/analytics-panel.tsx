@@ -92,7 +92,7 @@ export async function AnalyticsPanel({ deck, pub, slideTitles }: { deck: Deck; p
   );
 }
 
-function Stat({ value, label, sub }: { value: ReactNode; label: ReactNode; sub?: ReactNode }) {
+export function Stat({ value, label, sub }: { value: ReactNode; label: ReactNode; sub?: ReactNode }) {
   return (
     <div className="min-w-0">
       <div className="truncate text-[17px] font-semibold tabular-nums">{value}</div>
@@ -102,7 +102,7 @@ function Stat({ value, label, sub }: { value: ReactNode; label: ReactNode; sub?:
   );
 }
 
-function Empty({ title, children }: { title: ReactNode; children: ReactNode }) {
+export function Empty({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
     <div className="pt-2">
       <div className="text-sm font-semibold">{title}</div>
