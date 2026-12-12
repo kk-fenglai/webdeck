@@ -9,9 +9,9 @@ import { LANGS } from "@/lib/templates";
 import { Empty, Field, PageHeader, Tabs } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
 import { translateMsg } from "@/lib/i18n/core";
-import { ConfirmButton, FilePicker } from "@/components/client";
-import { UPLOAD_ACCEPT } from "@/lib/extract/formats";
-import { addTerm, approveAll, createCard, deleteCard, deleteFile, importUrl, reextract, removeTerm, setApproved, updateCard, uploadFiles } from "./actions";
+import { ConfirmButton } from "@/components/client";
+import { addTerm, approveAll, createCard, deleteCard, deleteFile, importUrl, reextract, removeTerm, setApproved, updateCard } from "./actions";
+import { UploadForm } from "./upload-form";
 
 export async function generateMetadata() { return { title: (await getI18n()).t("知识库") }; }
 export const dynamic = "force-dynamic";
@@ -74,12 +74,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
             )}
           </section>
           <aside className="space-y-4">
-            <form action={uploadFiles} className="card space-y-4">
-              <div className="label">{t("上传资料")}</div>
-              <FilePicker name="files" accept={UPLOAD_ACCEPT} />
-              <p className="text-[12px] text-muted">{t("PDF、Excel / CSV、PPT、Word、图片，单个 ≤ 50MB。Excel 和 CSV 按表头直接解析；PDF 和 PPT 由 Claude 抽取，每个参数都带页码来源。")}</p>
-              <button className="btn-primary" type="submit">{t("上传并抽取")}</button>
-            </form>
+            <UploadForm />
             <form action={importUrl} className="card space-y-4">
               <div className="label">{t("导入网页")}</div>
               <Field label={t("网址")}><input name="url" className="input" placeholder="https://www.yourcompany.com/products" /></Field>

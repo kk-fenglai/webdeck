@@ -183,6 +183,17 @@ curl -sS -F "file=@/路径/文件名.pdf" -H "Authorization: Bearer $WEBDECK_TOK
 
 - 能读的格式和网站上传相同：Word、Excel、PowerPoint、PDF（含扫描件）、WPS、图片、纯文本等。
 - 单个文件最多 50 MB。
+- 部署在 Vercel 上时，一次请求最多只能带约 4.5 MB，更大的文件要分三步传：先问 WebDeck 文件该传到哪里，再把文件直接传到存储，最后把存储位置告诉 WebDeck。AI 应用从接入说明里知道这三步，会自己照做：
+
+  ```bash
+  curl -sS -H "Authorization: Bearer $WEBDECK_TOKEN" -H "content-type: application/json" \
+    -d '{"name":"文件名.pdf","size":<字节数>,"type":"application/pdf"}' <WebDeck 地址>/api/mcp/files
+  # 返回 {"upload_url": …, "headers": …, "key": …}
+  curl -sS -X PUT -H "content-type: application/pdf" --data-binary @/路径/文件名.pdf "<upload_url>"
+  curl -sS -H "Authorization: Bearer $WEBDECK_TOKEN" -H "content-type: application/json" \
+    -d '{"key":"<key>"}' <WebDeck 地址>/api/mcp/files
+  # 返回 {"file_id": …}，和一步上传的结果一样
+  ```
 - 上传后没有用来生成网页的文件会留在服务器上，只有你自己的令牌能用它，界面上不显示。目前不会自动清理。
 
 ## 需要知道的几件事

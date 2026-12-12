@@ -26,6 +26,7 @@ export const KNOWLEDGE: Record<string, string> = {
   上传资料: "Upload files",
   "PDF、Excel / CSV、PPT、Word、图片，单个 ≤ 50MB。Excel 和 CSV 按表头直接解析；PDF 和 PPT 由 Claude 抽取，每个参数都带页码来源。": "PDF, Excel / CSV, PPT, Word or images, up to 50 MB each. Excel and CSV are parsed by their headers; PDF and PPT are extracted by Claude, with a page source on every spec.",
   上传并抽取: "Upload and extract",
+  "上传中…": "Uploading…",
   导入网页: "Import a web page",
   网址: "URL",
   抓取: "Fetch",

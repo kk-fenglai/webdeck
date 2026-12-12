@@ -11,7 +11,9 @@ export const storageMode = s3cfg ? "s3" : "db";
 
 async function s3() {
   const { S3Client } = await import("@aws-sdk/client-s3");
-  return new S3Client({ region: s3cfg!.region, endpoint: s3cfg!.endpoint, forcePathStyle: true, credentials: { accessKeyId: s3cfg!.accessKeyId, secretAccessKey: s3cfg!.secretAccessKey } });
+  // WHEN_REQUIRED: by default the SDK signs a CRC32 of the body into presigned PUT URLs, computed before the body exists,
+  // so the store refuses the real file with BadDigest.
+  return new S3Client({ region: s3cfg!.region, endpoint: s3cfg!.endpoint, forcePathStyle: true, requestChecksumCalculation: "WHEN_REQUIRED", credentials: { accessKeyId: s3cfg!.accessKeyId, secretAccessKey: s3cfg!.secretAccessKey } });
 }
 
 export async function putObject(key: string, data: Uint8Array, mime?: string) {
@@ -22,6 +24,14 @@ export async function putObject(key: string, data: Uint8Array, mime?: string) {
   }
   const b64 = Buffer.from(data).toString("base64");
   await db.insert(blobs).values({ key, mime, data: b64, size: data.byteLength }).onConflictDoUpdate({ target: blobs.key, set: { data: b64, mime, size: data.byteLength } });
+}
+
+/** A URL the browser can PUT exactly this object to, for a quarter of an hour. The size is signed, so a bigger file is refused by the store. */
+export async function presignPut(key: string, mime: string, size: number) {
+  const { PutObjectCommand } = await import("@aws-sdk/client-s3");
+  const { getSignedUrl } = await import("@aws-sdk/s3-request-presigner");
+  const cmd = new PutObjectCommand({ Bucket: s3cfg!.bucket, Key: key, ContentType: mime, ContentLength: size });
+  return getSignedUrl(await s3(), cmd, { expiresIn: 15 * 60, signableHeaders: new Set(["content-type", "content-length"]) });
 }
 
 export async function getObject(key: string): Promise<{ data: Uint8Array; mime?: string } | null> {

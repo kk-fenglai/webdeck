@@ -1,4 +1,5 @@
 "use client";
+import { attachFile } from "@/lib/upload-client";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Check, FileText, Play, X } from "lucide-react";
@@ -234,10 +235,8 @@ export function ReportStudio(props: StudioProps) {
     for (const file of Array.from(list)) {
       const key = `${file.name}-${Date.now()}-${Math.random()}`;
       setAttachments((xs) => [...xs, { key, name: file.name, status: "uploading" }]);
-      const body = new FormData();
-      body.append("file", file);
       try {
-        const res = await fetch(`/api/reports/${deck.id}/files`, { method: "POST", body });
+        const res = await attachFile(`/api/reports/${deck.id}/files`, file);
         const json = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(json.error || t("上传失败"));
         if (json.status === "failed") throw new Error(json.error || "读取失败");
