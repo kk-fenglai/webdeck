@@ -85,3 +85,19 @@ test("a file shown in two slots is stored once", async () => {
   assert.equal(f.rows.length, 1);
   assert.deepEqual(imgIds(r.html).map((p) => p.id), [f.rows[0].id, f.rows[0].id]);
 });
+
+test("an svg upload is not used", async () => {
+  const f = fakeIo({ readFile: async () => ({ data: new Uint8Array([60, 115, 118, 103]), mime: "image/svg+xml" }) });
+  const r = await run(file("f-mine"), f.io);
+  assert.deepEqual({ uploaded: r.uploaded, failed: r.failed }, { uploaded: 0, failed: 1 });
+  assert.equal(findSlots(r.html).length, 1);
+  assert.equal(f.puts.length + f.rows.length, 0);
+});
+
+test("a generated svg or empty image is not stored", async () => {
+  const f = fakeIo({ generate: async (prompt) => (prompt === "svg" ? { data: new Uint8Array([60]), mime: "image/svg+xml" } : { data: new Uint8Array(), mime: "image/png" }) });
+  const r = await run(`${gen("svg")}${gen("empty")}`, f.io);
+  assert.deepEqual({ generated: r.generated, failed: r.failed }, { generated: 0, failed: 2 });
+  assert.equal(findSlots(r.html).length, 2);
+  assert.equal(f.puts.length + f.rows.length, 0);
+});

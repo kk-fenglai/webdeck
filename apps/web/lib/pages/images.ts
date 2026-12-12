@@ -1,3 +1,4 @@
+import { checkImage } from "./image-bytes";
 import { fillSlots, findSlots, type Aspect, type Slot } from "./slots";
 
 export const MAX_IMAGES_PER_TURN = 6;
@@ -8,7 +9,7 @@ export type NewPageImage = { id: string; orgId: string; deckId: string; key: str
 /** Everything resolveImages touches outside itself, injected so tests run without a model, storage or database. */
 export type ImageIo = {
   generate: (prompt: string, aspect: Aspect, signal: AbortSignal) => Promise<Bytes>;
-  /** The bytes of an uploaded image file of this organization; null when there is no such image. */
+  /** The bytes of an uploaded file of this organization; null when there is no such file. */
   readFile: (orgId: string, fileId: string) => Promise<Bytes | null>;
   put: (key: string, data: Uint8Array, mime: string) => Promise<void>;
   insertImage: (row: NewPageImage) => Promise<void>;
@@ -38,8 +39,7 @@ function realIo({ deck, userId }: Ctx): ImageIo {
       const [f] = await db.select().from(knowledgeFiles).where(and(eq(knowledgeFiles.id, fileId), eq(knowledgeFiles.orgId, orgId))).limit(1);
       if (!f?.storageKey) return null;
       const obj = await getObject(f.storageKey);
-      const mime = f.mime ?? obj?.mime ?? "";
-      return obj && mime.startsWith("image/") ? { data: obj.data, mime } : null;
+      return obj ? { data: obj.data, mime: f.mime ?? obj.mime ?? "" } : null;
     },
     async put(key, data, mime) {
       await (await import("@/lib/storage")).putObject(key, data, mime);
@@ -61,11 +61,13 @@ export async function resolveImages(o: Ctx & { html: string; signal: AbortSignal
   const files = slots.filter((s) => s.kind === "file");
   const batch = gens.slice(0, MAX_IMAGES_PER_TURN);
 
+  // Every image passes checkImage here, whichever io produced it.
   async function store(bytes: Bytes, source: NewPageImage["source"], prompt: string | null) {
+    const { data, mime } = checkImage(bytes);
     const id = crypto.randomUUID();
     const key = `${o.deck.orgId}/page-images/${id}`;
-    await io.put(key, bytes.data, bytes.mime);
-    await io.insertImage({ id, orgId: o.deck.orgId, deckId: o.deck.id, key, mime: bytes.mime, source, prompt, createdBy: o.userId });
+    await io.put(key, data, mime);
+    await io.insertImage({ id, orgId: o.deck.orgId, deckId: o.deck.id, key, mime, source, prompt, createdBy: o.userId });
     return id;
   }
 
