@@ -1,53 +1,44 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { frameWrapper, pageDocument } from "./frame";
+import { frameWrapper, pageCsp, pageDocument, pageHeaders } from "./frame";
 
 const url = (id: string) => `https://app.test/img/${id}?sig=1`;
 const doc = (src: string, badges = false) => pageDocument(src, url, { badges });
 
-test("CSP meta comes first in the document and blocks connections", () => {
-  const out = doc(`<html><head><title>t</title></head><body>x</body></html>`);
-  assert.ok(out.startsWith(`<meta http-equiv="Content-Security-Policy"`));
-  assert.match(out, /connect-src 'none'/);
-  assert.match(out, /default-src 'none'/);
-  assert.match(out, /form-action 'none'/);
-  assert.match(out, /img-src http:\/\/localhost:3000 data: blob:/);
-  assert.match(out, /font-src https:\/\/fonts\.gstatic\.com/);
+test("pageCsp is the exact header policy and sandboxes without allow-same-origin", () => {
+  const csp = pageCsp("https://app.test");
+  assert.equal(
+    csp,
+    "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src https://app.test data: blob:; media-src https://app.test; connect-src 'none'; form-action 'none'; base-uri 'none'",
+  );
+  assert.ok(csp.startsWith("sandbox allow-scripts"));
+  assert.doesNotMatch(csp, /allow-same-origin/);
 });
 
-const META = '<meta http-equiv="Content-Security-Policy"';
-
-test("CSP meta goes at the document start, never at a textual <head>", () => {
-  assert.ok(doc(`<p>hi</p>`).startsWith(META));
-  assert.ok(doc(`<!--<head>--><html><head></head></html>`).startsWith(META));
-  assert.ok(doc(`<script>var s="<head>"</script><p>x</p>`).startsWith(META));
-  assert.ok(doc(`<html><header>h</header></html>`).startsWith(META));
-  const cm = doc(`<!-- x --><!DOCTYPE html><p>x</p>`);
-  assert.ok(cm.startsWith(`<!-- x --><!DOCTYPE html>${META}`));
-  const withType = doc(`<!DOCTYPE html>\n<!--<head>--><p>x</p>`);
-  assert.ok(withType.startsWith(`<!DOCTYPE html>${META}`));
+test("pageHeaders carries the CSP and the hardening headers", () => {
+  assert.deepEqual(pageHeaders("https://app.test"), {
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Security-Policy": pageCsp("https://app.test"),
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "no-referrer",
+    "Cache-Control": "private, no-store",
+  });
 });
 
-test("external scripts are removed, inline scripts stay", () => {
-  const out = doc(`<head></head><body><script src="https://x.test/a.js"></script><script>var a=1;</script><SCRIPT type="module" SRC='b.js' async>
-</SCRIPT><script/src="https://slash.test/c.js"></script><script type="module"src="//quote.test/a.js"></script></body>`);
-  assert.doesNotMatch(out, /x\.test|b\.js|slash\.test|quote\.test/);
-  assert.match(out, /<script>var a=1;<\/script>/);
-});
-
-test("page-supplied meta http-equiv is dropped, other meta stays", () => {
-  const out = doc(`<head><meta http-equiv="refresh" content="0;url=https://evil.test"><meta HTTP-EQUIV='Content-Security-Policy' content="default-src *"><meta/http-equiv="refresh" content="0;url=https://slash.test"><meta content="0;url=//quote.test"http-equiv="refresh"><meta name="viewport" content="width=device-width"></head>`);
-  assert.doesNotMatch(out, /evil\.test|default-src \*|slash\.test|quote\.test/);
-  assert.match(out, /name="viewport"/);
-  assert.equal(out.match(/http-equiv/gi)?.length, 1);
+test("pageDocument leaves page scripts and meta tags alone: the CSP header is the boundary", () => {
+  const head = `<!DOCTYPE html><html><head><meta http-equiv="refresh" content="0;url=https://evil.test"><script src="https://x.test/a.js"></script><script>var a=1;</script></head>`;
+  const out = doc(`${head}<body><p>x</p></body></html>`);
+  assert.ok(out.startsWith(head));
+  assert.doesNotMatch(out, /Content-Security-Policy/);
 });
 
 test("stored images get src from imageUrl and the id is escaped", () => {
-  const out = doc(`<img data-wd-img="abc" alt="x"><img data-wd-img="a&quot;b" src="old.png"><img src="keep.png">`);
+  const out = doc(`<img data-wd-img="abc" alt="x"><img data-wd-img="a&quot;b" src="old.png"><img src="keep.png"><img data-wd-img="c" />`);
   assert.match(out, /<img data-wd-img="abc" alt="x" src="https:\/\/app\.test\/img\/abc\?sig=1">/);
   assert.match(out, /src="https:\/\/app\.test\/img\/a&quot;b\?sig=1"/);
   assert.doesNotMatch(out, /old\.png/);
   assert.match(out, /<img src="keep\.png">/);
+  assert.match(out, /<img data-wd-img="c" src="https:\/\/app\.test\/img\/c\?sig=1">/);
 });
 
 test("imageUrl output cannot break out of the src attribute", () => {
@@ -55,58 +46,61 @@ test("imageUrl output cannot break out of the src attribute", () => {
   assert.doesNotMatch(out, /" onerror=/);
 });
 
-test("scroll reporter is appended before </body> and posts wd:scroll", () => {
-  const out = doc(`<body><p>x</p></body>`);
+test("scroll reporter goes before the last </body>, or at the end without one", () => {
+  const out = doc(`<body><p>x</p></body></html>`);
   const i = out.indexOf("wd:scroll");
-  assert.ok(i > out.indexOf("<p>x</p>") && i < out.indexOf("</body>"));
-  assert.doesNotMatch(out, /wd:height|ResizeObserver/);
-  assert.ok(doc(`<p>x</p>`).includes("wd:scroll"));
+  assert.ok(i > out.indexOf("<p>x</p>") && i < out.lastIndexOf("</body>"));
+  assert.ok(out.endsWith("</body></html>"));
+  const bare = doc(`<p>x</p>`);
+  assert.ok(bare.startsWith("<p>x</p><script>"));
+  assert.ok(bare.endsWith("</script>"));
+  assert.match(bare, /wd:scroll/);
 });
 
-test("badges wrap AI images only when enabled", () => {
+test("badges wrap AI images and add the label CSS only when enabled", () => {
   const src = `<img data-wd-img="a" data-wd-ai alt=""><img data-wd-img="b" alt="">`;
   const on = doc(src, true);
   assert.match(on, /<span data-wd-badge style="position:relative;display:inline-block"><img data-wd-img="a" data-wd-ai[^>]*><\/span><img data-wd-img="b"/);
-  assert.match(on, /AI 生成/);
+  assert.match(on, /<style>span\[data-wd-badge\]::after\{content:"AI 生成"/);
   const off = doc(src, false);
-  assert.doesNotMatch(off, /data-wd-badge|AI 生成/);
+  assert.doesNotMatch(off, /data-wd-badge|AI 生成|<style>/);
 });
 
-test("frameWrapper sandboxes without allow-same-origin and escapes srcdoc", () => {
-  const out = frameWrapper({ title: "T <x>", lang: "zh", srcdoc: `<p class="a">&amp;</p>` });
+test("frameWrapper loads the page by escaped src in a sandbox without allow-same-origin", () => {
+  const out = frameWrapper({ title: "T <x>", lang: "zh", src: `https://app.test/doc?t=a"b&c=1` });
   const sb = /sandbox="([^"]*)"/.exec(out)![1];
   assert.equal(sb, "allow-scripts allow-popups allow-popups-to-escape-sandbox");
-  assert.doesNotMatch(out, /allow-same-origin/);
-  assert.match(out, /srcdoc="&lt;p class=&quot;a&quot;&gt;&amp;amp;&lt;\/p&gt;"|srcdoc="&lt;p class=&quot;a&quot;&gt;&amp;amp;&lt;\/p&gt;"/);
+  assert.doesNotMatch(out, /allow-same-origin|srcdoc/);
+  assert.match(out, /<iframe id="wd-frame" [^>]*src="https:\/\/app\.test\/doc\?t=a&quot;b&amp;c=1"/);
   assert.match(out, /<title>T &lt;x&gt;<\/title>/);
   assert.match(out, /<html lang="zh">/);
   assert.match(out, /style="position:fixed;inset:0;width:100%;height:100%;border:0"/);
+  assert.match(out, /<body style="margin:0;overflow:hidden">/);
 });
 
-test("frameWrapper checks message source, dispatches slidechange, includes head", () => {
-  const out = frameWrapper({ title: "t", lang: "en", srcdoc: "", head: `<script id="trk"></script>` });
+test("frameWrapper checks message source, dispatches scroll and slidechange, includes head", () => {
+  const out = frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", head: `<script id="trk"></script>` });
   assert.match(out, /e\.source!==[a-z]+\.contentWindow/);
-  assert.doesNotMatch(out, /wd:height/);
   assert.match(out, /wd:scroll/);
-  assert.match(out, /webdeck:scroll/);
   assert.match(out, /isFinite/);
-  assert.match(out, /webdeck:slidechange/);
-  assert.match(out, /detail:\{index:0\}/);
-  assert.match(out, /<script id="trk"><\/script>/);
+  assert.match(out, /d\.p<0\|\|d\.p>100/);
+  assert.match(out, /new CustomEvent\("webdeck:scroll",\{detail:\{p:d\.p\}\}\)/);
+  assert.match(out, /new CustomEvent\("webdeck:slidechange",\{detail:\{index:0\}\}\)/);
+  assert.match(out, /<script id="trk"><\/script><\/head>/);
 });
 
-test("long hostile inputs finish quickly and keep the CSP at offset 0", () => {
+test("long hostile inputs finish quickly", () => {
   const inputs = [
     "<!--a-->".repeat(5000) + "<p>",
-    "<script>".repeat(5000),
-    '<script "'.repeat(5000),
-    "<meta '".repeat(5000),
     "<img data-wd-img=\"a\" ".repeat(5000),
+    `<img data-wd-img="a"${" ".repeat(50000)}x>`,
+    `<img data-wd-img="a" data-wd-ai${"\t".repeat(50000)}/x>`,
   ];
   for (const src of inputs) {
-    const t = Date.now();
-    const out = doc(src);
-    assert.ok(Date.now() - t < 200, `slow on ${src.slice(0, 12)}: ${Date.now() - t}ms`);
-    assert.ok(out.startsWith('<meta http-equiv="Content-Security-Policy"'));
+    for (const badges of [false, true]) {
+      const t = Date.now();
+      doc(src, badges);
+      assert.ok(Date.now() - t < 200, `slow on ${JSON.stringify(src.slice(0, 24))}: ${Date.now() - t}ms`);
+    }
   }
 });

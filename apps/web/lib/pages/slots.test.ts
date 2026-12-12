@@ -45,3 +45,10 @@ test("mapStoredImages rewrites only stored image tags and reports ai", () => {
   const out = mapStoredImages(html, (i) => `[${i.id}:${i.ai}]`);
   assert.equal(out, `<img src="x.png">[a:true]`);
 });
+
+test("fillSlots drops a self-closing slash and stays fast on long trailing whitespace", () => {
+  assert.equal(fillSlots(`<img data-wd-file="f" alt="a" />`, new Map([[0, { imageId: "i", ai: false }]])), `<img data-wd-img="i" alt="a">`);
+  const t = Date.now();
+  fillSlots(`<img data-wd-file="f"${" ".repeat(50000)}x>`, new Map([[0, { imageId: "i", ai: false }]]));
+  assert.ok(Date.now() - t < 200, `${Date.now() - t}ms`);
+});

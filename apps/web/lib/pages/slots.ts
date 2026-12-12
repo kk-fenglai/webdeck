@@ -21,6 +21,12 @@ function attr(tag: string, name: string): string | null {
 
 export const strip = (tag: string, name: string) => tag.replace(new RegExp(attrRe(name).source, "gi"), "");
 
+/** An open tag without its closing `>`, self-closing `/` and trailing whitespace. */
+export function tagBody(tag: string): string {
+  const body = tag.endsWith(">") ? tag.slice(0, -1) : tag;
+  return (body.endsWith("/") ? body.slice(0, -1) : body).trimEnd();
+}
+
 function slotOf(tag: string, index: number): Slot | null {
   const gen = attr(tag, "data-wd-gen");
   if (gen !== null) {
@@ -48,7 +54,7 @@ export function fillSlots(html: string, filled: Map<number, { imageId: string; a
     n++;
     const f = filled.get(s.index);
     if (!f) return tag;
-    const rest = ["data-wd-gen", "data-wd-aspect", "data-wd-file", "src"].reduce(strip, tag).replace(/^<img\b/i, "").replace(/\s*\/?>$/, "");
+    const rest = tagBody(["data-wd-gen", "data-wd-aspect", "data-wd-file", "src"].reduce(strip, tag)).replace(/^<img\b/i, "");
     return `<img data-wd-img="${f.imageId.replace(/"/g, "&quot;")}"${f.ai ? " data-wd-ai" : ""}${rest}>`;
   });
 }
