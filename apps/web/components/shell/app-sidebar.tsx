@@ -73,6 +73,8 @@ function SidebarBody({ org, user, logout, onCollapse, onNavigate }: Props & { on
       <div className="relative mt-auto border-t border-line p-5">
         {userOpen && (
           <div className="absolute inset-x-5 bottom-[calc(100%-8px)] z-10 rounded-2xl border border-line bg-background p-1.5">
+            <Link href="/settings/account" onClick={() => { setUserOpen(false); onNavigate?.(); }}
+              className="flex h-9 w-full items-center rounded-full px-3 text-sm hover:bg-hover">{t("个人账号")}</Link>
             <form action={logout}>
               <button type="submit" className="flex h-9 w-full items-center rounded-full px-3 text-sm hover:bg-hover">{t("退出")}</button>
             </form>

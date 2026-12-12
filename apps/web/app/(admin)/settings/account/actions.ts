@@ -1,0 +1,89 @@
+"use server";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { cookies } from "next/headers";
+import { and, eq, ne } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { members, users } from "@/lib/db/schema";
+import { requireMembership } from "@/lib/tenant";
+import { sendEmail } from "@/lib/email";
+import { appUrl } from "@/lib/urls";
+import { hashUserPassword, verifyUserPassword, PASSWORD_MIN } from "@/lib/password";
+import { isEmail, newEmailChange, normalizeEmail } from "@/lib/account";
+import { LANG_COOKIE, parseLang } from "@/lib/i18n/core";
+
+const PAGE = "/settings/account";
+
+export async function updateProfile(formData: FormData) {
+  const m = await requireMembership();
+  const name = String(formData.get("name") ?? "").trim();
+  const title = String(formData.get("title") ?? "").trim();
+  const whatsapp = String(formData.get("whatsapp") ?? "").trim();
+  if (name) await db.update(users).set({ name }).where(eq(users.id, m.user.id));
+  await db.update(members).set({ title: title || null, whatsapp: whatsapp || null }).where(eq(members.id, m.member.id));
+  revalidatePath(PAGE);
+  redirect(`${PAGE}?saved=profile`);
+}
+
+export async function setLanguage(formData: FormData) {
+  const m = await requireMembership();
+  const lang = parseLang(String(formData.get("lang") ?? ""));
+  await db.update(users).set({ lang }).where(eq(users.id, m.user.id));
+  (await cookies()).set(LANG_COOKIE, lang, { path: "/", maxAge: 31536000, sameSite: "lax" });
+  revalidatePath("/", "layout");
+  redirect(`${PAGE}?saved=lang`);
+}
+
+export async function setPassword(formData: FormData) {
+  const m = await requireMembership();
+  const current = String(formData.get("current") ?? "");
+  const password = String(formData.get("password") ?? "");
+  const confirm = String(formData.get("confirm") ?? "");
+  const [u] = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, m.user.id)).limit(1);
+  if (u?.passwordHash && !(await verifyUserPassword(current, u.passwordHash))) redirect(`${PAGE}?pw=wrong`);
+  if (password.length < PASSWORD_MIN) redirect(`${PAGE}?pw=short`);
+  if (password !== confirm) redirect(`${PAGE}?pw=mismatch`);
+  await db.update(users).set({ passwordHash: await hashUserPassword(password) }).where(eq(users.id, m.user.id));
+  revalidatePath(PAGE);
+  redirect(`${PAGE}?saved=password`);
+}
+
+/** Sends a confirmation link to the new address. The sign-in email changes only when that link is opened. */
+export async function requestEmailChange(formData: FormData) {
+  const m = await requireMembership();
+  const email = normalizeEmail(String(formData.get("email") ?? ""));
+  const [u] = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, m.user.id)).limit(1);
+  if (u?.passwordHash && !(await verifyUserPassword(String(formData.get("current") ?? ""), u.passwordHash))) redirect(`${PAGE}?em=wrong`);
+  if (!isEmail(email)) redirect(`${PAGE}?em=invalid`);
+  if (email === normalizeEmail(m.user.email)) redirect(`${PAGE}?em=same`);
+  const [taken] = await db.select({ id: users.id }).from(users).where(and(eq(users.email, email), ne(users.id, m.user.id))).limit(1);
+  if (taken) redirect(`${PAGE}?em=taken`);
+
+  const { token, hash, expiresAt } = newEmailChange(new Date());
+  await db.update(users).set({ pendingEmail: email, pendingEmailHash: hash, pendingEmailExpires: expiresAt }).where(eq(users.id, m.user.id));
+  const link = appUrl(`/api/account/confirm-email?token=${token}`);
+  const sent = await sendEmail({
+    to: email,
+    subject: "确认你的 WebDeck 登录邮箱",
+    // theme-lint:off — email HTML, not workspace UI
+    html: `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px">
+      <p style="font-size:14px;color:#555">WebDeck</p>
+      <h2 style="font-weight:500">确认新的登录邮箱</h2>
+      <p>${m.user.name || m.user.email} 想把 WebDeck 的登录邮箱改成这个地址。</p>
+      <p><a href="${link}" style="display:inline-block;background:#111;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none">确认修改</a></p>
+      <p style="font-size:13px;color:#777">链接 24 小时内有效。如果不是你本人操作，忽略这封邮件即可，登录邮箱不会改变。</p>
+    </div>`,
+    // theme-lint:on
+    text: `确认新的 WebDeck 登录邮箱：${link}`,
+  });
+  if (!sent.ok) redirect(`${PAGE}?em=send`);
+  revalidatePath(PAGE);
+  redirect(`${PAGE}?em=sent`);
+}
+
+export async function cancelEmailChange() {
+  const m = await requireMembership();
+  await db.update(users).set({ pendingEmail: null, pendingEmailHash: null, pendingEmailExpires: null }).where(eq(users.id, m.user.id));
+  revalidatePath(PAGE);
+  redirect(PAGE);
+}

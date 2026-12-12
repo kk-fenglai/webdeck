@@ -1,5 +1,24 @@
 // Settings page.
 export const SETTINGS: Record<string, string> = {
+  // personal account page
+  个人账号: "My account",
+  "你的资料、登录方式、界面语言和提醒。": "Your profile, sign-in, interface language and alerts.",
+  "公司品牌和团队。": "Company brand and team.",
+  界面语言: "Interface language",
+  "记在你的账号上，换一台设备登录也一样。": "Saved to your account, so it follows you to any device you sign in on.",
+  登录邮箱: "Sign-in email",
+  "现在用 {email} 登录。改成新邮箱前，要先打开发到新邮箱的确认链接。": "You sign in with {email}. To switch to a new address, open the confirmation link we send to it first.",
+  新邮箱: "New email",
+  发送确认邮件: "Send confirmation email",
+  取消修改: "Cancel change",
+  "等待 {email} 确认，{date} 前有效。": "Waiting for {email} to confirm. The link works until {date}.",
+  "确认邮件已发出。打开新邮箱里的链接后，登录邮箱才会修改。": "Confirmation email sent. Your sign-in email changes once you open the link in the new inbox.",
+  "登录邮箱已修改。以后请用新邮箱登录。": "Sign-in email changed. Use the new address from now on.",
+  "这个邮箱地址无效，或者确认链接已经失效。": "That email address is not valid, or the confirmation link no longer works.",
+  "新邮箱和现在的登录邮箱相同。": "That is already your sign-in email.",
+  "这个邮箱已经被另一个账号使用。": "Another account already uses that email.",
+  "确认链接已过期，请重新发起修改。": "The confirmation link has expired. Start the change again.",
+  "确认邮件发送失败，请稍后再试。": "The confirmation email could not be sent. Try again later.",
   // access tokens for the Claude connector
   访问令牌: "Access tokens",
   "让 Claude 以你的身份新建、修改和发布你的网页。令牌等同于你本人，不要交给别人，也不要放进代码仓库。": "Lets Claude create, edit and publish your pages as you. A token is as good as you are: keep it to yourself and out of code repositories.",
@@ -17,7 +36,6 @@ export const SETTINGS: Record<string, string> = {
   请给令牌起个名字: "Give the token a name",
   "令牌数量已到上限，请先撤销不用的": "You have the maximum number of tokens. Revoke one you no longer use first.",
   "撤销后，用这个令牌接入的 Claude 立刻不能再访问。确定撤销？": "Once revoked, any Claude connected with this token loses access at once. Revoke it?",
-  "品牌、团队和提醒渠道。": "Brand, team and alert channels.",
   "已保存。": "Saved.",
   "邀请链接：": "Invite link: ",
   "测试消息已发出，去群里看看。": "Test message sent — check the group.",
