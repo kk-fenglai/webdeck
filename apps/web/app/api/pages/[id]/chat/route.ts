@@ -9,7 +9,7 @@ import { MAX_MESSAGE } from "@/lib/reports/run-turn";
 import { sourceBody } from "@/lib/reports/source-text";
 import { loadSources } from "@/lib/reports/store";
 import { markFailedTurns } from "@/lib/reports/studio";
-import { lockHolderName, lockState } from "@/lib/pages/lock";
+import { busyMessage, lockHolderName, lockState } from "@/lib/pages/lock";
 import { runPageTurn, type PageEvent } from "@/lib/pages/run-page-turn";
 
 export const dynamic = "force-dynamic";
@@ -30,7 +30,7 @@ function parseBody(raw: unknown): Body | null {
 /**
  * One chat turn of a free page. Sends `turn` with the stored user message id, then server-sent events named after
  * PageEvent.type (progress, images, reply) and a final `done` or `error`. Nothing is saved on error or when the
- * client disconnects. Answers 409 without storing the message while someone else holds the page's lock.
+ * client disconnects. Answers 409 without storing the message while the page's lock is held, by anyone.
  */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const m = await currentMembership();
@@ -47,8 +47,9 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const body = parseBody(await req.json().catch(() => null));
   if (!body) return NextResponse.json({ error: "bad request" }, { status: 400 });
   const { message, attachments, retryOf } = body;
-  if (typeof lockState(deck, m.user.id, new Date()) === "object") {
-    return NextResponse.json({ error: `${(await lockHolderName(deck.id)) ?? "其他成员"} 正在让 AI 修改，请稍等` }, { status: 409 });
+  // "mine" is busy too: this user already has a turn running on the page (another tab, a double submit).
+  if (lockState(deck, m.user.id, new Date()) !== "free") {
+    return NextResponse.json({ error: busyMessage(await lockHolderName(deck.id, m.user.id)) }, { status: 409 });
   }
 
   const [stored, sources] = await Promise.all([

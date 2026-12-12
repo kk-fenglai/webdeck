@@ -3,9 +3,9 @@ import type { decks } from "@/lib/db/schema";
 import { describeAiError, logRun, type StreamEnd, type Usage } from "@/lib/ai/client";
 import { draftPage, editPage, pageReply, rewritePage, type PageAttachment } from "@/lib/ai/page";
 import { pageLang } from "@/lib/first-turn";
-import { createPageVersion, currentPageHtml } from "@/lib/publish";
+import { createPageVersion, currentPageVersion } from "@/lib/publish";
 import { resolveImages } from "./images";
-import { acquireLock, lockHolderName, releaseLock } from "./lock";
+import { acquireLock, busyMessage, lockHolderName, releaseLock } from "./lock";
 import { applyEdits, extractDocument } from "./patch";
 
 type Deck = typeof decks.$inferSelect;
@@ -24,16 +24,16 @@ export type PageTurnIo = {
   draft: typeof draftPage; edit: typeof editPage; rewrite: typeof rewritePage;
   resolveImages: typeof resolveImages;
   save: typeof createPageVersion; acquire: typeof acquireLock; release: typeof releaseLock; log: typeof logRun;
-  /** The page's current HTML, read after the lock is taken; null before the first version. */
-  current: typeof currentPageHtml;
-  /** The lock holder's display name, for the "someone is editing" message. */
-  holder: (deckId: string) => Promise<string | null>;
+  /** The page's current version, read after the lock is taken; null before the first version. */
+  current: typeof currentPageVersion;
+  /** The display name of a lock holder other than `userId`, for the busy message. */
+  holder: (deckId: string, userId: string) => Promise<string | null>;
 };
 
 const defaultIo: PageTurnIo = {
   draft: draftPage, edit: editPage, rewrite: rewritePage, resolveImages,
   save: createPageVersion, acquire: acquireLock, release: releaseLock, log: logRun,
-  current: currentPageHtml, holder: (deckId) => lockHolderName(deckId),
+  current: currentPageVersion, holder: (deckId, userId) => lockHolderName(deckId, userId),
 };
 
 /** Characters between two progress events while the page streams; the first chunk always sends one. */
@@ -66,7 +66,7 @@ export async function runPageTurn(o: {
   signal: AbortSignal; onEvent: (e: PageEvent) => void;
 }, io: PageTurnIo = defaultIo): Promise<PageTurnOutcome> {
   const { deck, userId, message, attachments, signal } = o;
-  const busy = async (): Promise<PageTurnOutcome> => ({ status: "failed", message: `${(await io.holder(deck.id)) ?? "其他成员"} 正在让 AI 修改，请稍等` });
+  const busy = async (): Promise<PageTurnOutcome> => ({ status: "failed", message: busyMessage(await io.holder(deck.id, userId)) });
   const stopIfAborted = () => { if (signal.aborted) throw new Stop({ status: "aborted" }); };
   const log = (stage: string, started: number, usage: Usage | null, error?: string, extra: Record<string, unknown> = {}) =>
     io.log({ orgId: deck.orgId, deckId: deck.id, userId, kind: "page", input: { stage, instruction: message, ...extra }, usage, durationMs: Date.now() - started, status: error ? "failed" : "ok", error });
@@ -85,10 +85,13 @@ export async function runPageTurn(o: {
         if (!reported || out.length - reported >= PROGRESS_STEP) { reported = out.length; o.onEvent({ type: "progress", chars: out.length }); }
       }
     } catch (e) {
-      await log(stage, started, null, describeAiError(e));
+      await log(stage, started, null, signal.aborted ? "aborted" : describeAiError(e));
       throw e;
     }
-    stopIfAborted();
+    if (signal.aborted) {
+      await log(stage, started, end?.usage ?? null, "aborted");
+      stopIfAborted();
+    }
     const html = extractDocument(out);
     const error = end?.stop === "refused" ? "模型拒绝了这次请求" : html ? undefined : INCOMPLETE;
     await log(stage, started, end?.usage ?? null, error);
@@ -103,7 +106,7 @@ export async function runPageTurn(o: {
     try {
       answer = await io.edit({ html: current, message, attachments, signal });
     } catch (e) {
-      await log("edit", started, null, describeAiError(e));
+      await log("edit", started, null, signal.aborted ? "aborted" : describeAiError(e));
       throw e;
     }
     if (answer.mode === "rewrite") {
@@ -116,13 +119,14 @@ export async function runPageTurn(o: {
     return html ? { html, reply: answer.reply } : null;
   };
 
-  if (!(await io.acquire(deck.id, userId))) return busy();
+  // Strict: a turn already running for this same user (another tab, a double submit) also keeps this one out.
+  if (!(await io.acquire(deck.id, userId, { renew: false }))) return busy();
   try {
     stopIfAborted();
     const current = await io.current(deck.id);
     const result = current === null
       ? await written("draft", io.draft({ message, attachments, signal }))
-      : (await patched(current)) ?? await written("rewrite", io.rewrite({ html: current, message, attachments, signal }));
+      : (await patched(current.html)) ?? await written("rewrite", io.rewrite({ html: current.html, message, attachments, signal }));
     stopIfAborted();
 
     const images = await io.resolveImages({ deck, userId, html: result.html, files: new Set(attachments.map((a) => a.id)), signal });
@@ -132,10 +136,10 @@ export async function runPageTurn(o: {
     const reply = [result.reply || (zh ? "页面已更新。" : "The page is updated."), imageNote(images, zh)].filter(Boolean).join("\n\n");
 
     // A turn can outlast the lock's lifetime: renew it, and save nothing if someone else took the page meanwhile.
-    if (!(await io.acquire(deck.id, userId))) return await busy();
+    if (!(await io.acquire(deck.id, userId, { renew: true }))) return await busy();
     let saved: Awaited<ReturnType<typeof io.save>>;
     try {
-      saved = await io.save(deck, images.html, userId, message, reply);
+      saved = await io.save(deck, images.html, userId, message, current?.versionId ?? null, reply);
     } catch (e) {
       const msg = (e as Error).message || "保存失败";
       await log("save", Date.now(), null, msg);

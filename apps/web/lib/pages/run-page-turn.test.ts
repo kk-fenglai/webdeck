@@ -12,21 +12,37 @@ type EditAnswer = Awaited<ReturnType<PageTurnIo["edit"]>>;
 
 const deck = { id: "deck-1", orgId: "org-1", title: "写一页 Q3 总结", lang: "zh-CN" } as typeof decks.$inferSelect;
 
+/** One lock shared by every turn given it: free, or held by one user until released. */
+function fakeLock() {
+  let holder: string | null = null;
+  return {
+    acquire: async (_deckId: string, userId: string, o: { renew: boolean }) => {
+      if (holder && !(o.renew && holder === userId)) return false;
+      holder = userId;
+      return true;
+    },
+    release: async (_deckId: string, userId: string) => { if (holder === userId) holder = null; },
+  };
+}
+
+type Stream = Part[] | ((signal: AbortSignal) => AsyncGenerator<Part>);
+
 function turn(o: {
-  current?: string | null; draft?: Part[]; rewrite?: Part[]; edit?: EditAnswer | Error;
-  acquire?: (n: number) => boolean; signal?: AbortSignal; beforeSave?: () => void;
+  current?: string | null; draft?: Stream; rewrite?: Part[]; edit?: EditAnswer | Error;
+  acquire?: (n: number, renew: boolean) => boolean; lock?: ReturnType<typeof fakeLock>;
+  signal?: AbortSignal; beforeSave?: () => void;
 } = {}) {
   const calls: string[] = [];
   const events: PageEvent[] = [];
-  const saved: { html: string; note: string; reply: string | undefined }[] = [];
+  const saved: { html: string; note: string; base: string | null; reply: string | undefined }[] = [];
   const released: string[] = [];
   const logs: Parameters<PageTurnIo["log"]>[0][] = [];
   const imageCalls: { html: string; files: ReadonlySet<string> }[] = [];
   let acquires = 0;
-  const stream = (name: string, parts: Part[] | undefined) => async function* () {
+  const stream = (name: string, parts: Stream | undefined) => async function* (a: { signal: AbortSignal }) {
     calls.push(name);
     assert.ok(parts, `${name} was not expected`);
-    for (const p of parts) yield p;
+    yield* typeof parts === "function" ? parts(a.signal) : parts;
   };
   const io: PageTurnIo = {
     draft: stream("draft", o.draft),
@@ -41,15 +57,15 @@ function turn(o: {
       imageCalls.push({ html: r.html, files: r.files });
       return { html: r.html, generated: 1, uploaded: 0, leftover: 2, failed: 0 };
     },
-    save: async (_deck, html, _userId, note, reply) => {
+    save: async (_deck, html, _userId, note, base, reply) => {
       o.beforeSave?.();
-      saved.push({ html, note, reply });
+      saved.push({ html, note, base, reply });
       return { versionId: "v-new", version: 2 };
     },
-    acquire: async () => (o.acquire ? o.acquire(++acquires) : true),
-    release: async (deckId) => { released.push(deckId); },
+    acquire: async (deckId, userId, a) => (o.lock ? o.lock.acquire(deckId, userId, a) : o.acquire ? o.acquire(++acquires, a.renew) : true),
+    release: async (deckId, userId) => { released.push(deckId); await o.lock?.release(deckId, userId); },
     log: async (row) => { logs.push(row); },
-    current: async () => (o.current === undefined ? null : o.current),
+    current: async () => (o.current == null ? null : { versionId: "v-base", html: o.current }),
     holder: async () => "王小明",
   };
   const outcome = runPageTurn({
@@ -68,6 +84,7 @@ test("the first turn drafts the whole page, fills images and saves it", async ()
   assert.equal(t.saved.length, 1);
   assert.equal(t.saved[0].html, DOC);
   assert.equal(t.saved[0].note, "标题大一点，换成蓝色");
+  assert.equal(t.saved[0].base, null, "a first draft expects no version yet");
   assert.ok(t.saved[0].reply?.startsWith("写好了"));
   assert.deepEqual([...t.imageCalls[0].files], ["f-1"], "only files linked to the page may fill a slot");
   assert.ok(t.events.some((e) => e.type === "progress" && e.chars > 0));
@@ -83,6 +100,7 @@ test("an edit with valid replacements saves the patched page without a rewrite",
   assert.equal((await t.outcome).status, "saved");
   assert.deepEqual(t.calls, ["edit"]);
   assert.equal(t.saved[0].html, DOC.replace("color:red", "color:blue"));
+  assert.equal(t.saved[0].base, "v-base", "the save is checked against the version the turn read");
   assert.ok(t.saved[0].reply?.startsWith("改成蓝色了"));
 });
 
@@ -115,6 +133,13 @@ test("a lock held by someone else fails without calling the model", async () => 
   assert.equal(t.saved.length, 0);
 });
 
+test("the first take is strict and the renewal before saving is not", async () => {
+  const seen: boolean[] = [];
+  const t = turn({ acquire: (_n, renew) => { seen.push(renew); return true; }, draft: [DOC, end()] });
+  assert.equal((await t.outcome).status, "saved");
+  assert.deepEqual(seen, [false, true]);
+});
+
 test("a lock lost before saving fails the turn without saving", async () => {
   const t = turn({ acquire: (n) => n === 1, draft: [DOC, end()] });
   assert.deepEqual(await t.outcome, { status: "failed", message: "王小明 正在让 AI 修改，请稍等" });
@@ -142,4 +167,47 @@ test("an aborted turn saves nothing", async () => {
   assert.deepEqual(await t.outcome, { status: "aborted" });
   assert.equal(t.saved.length, 0);
   assert.deepEqual(t.released, ["deck-1"]);
+});
+
+test("a second turn by the same user while the first runs fails without calling the model", async () => {
+  const lock = fakeLock();
+  let finish!: () => void;
+  const gate = new Promise<void>((r) => { finish = r; });
+  const first = turn({ lock, draft: async function* () { yield DOC; await gate; yield end(); } });
+  await new Promise((r) => setTimeout(r, 0));
+  const second = turn({ lock, draft: [DOC, end()] });
+  assert.deepEqual(await second.outcome, { status: "failed", message: "王小明 正在让 AI 修改，请稍等" });
+  assert.deepEqual(second.calls, []);
+  assert.deepEqual(second.released, [], "a turn that never held the lock does not release it");
+  finish();
+  assert.equal((await first.outcome).status, "saved");
+  assert.equal(first.saved.length + second.saved.length, 1);
+});
+
+test("a page that got a new version meanwhile saves nothing", async () => {
+  const t = turn({
+    current: DOC, edit: { mode: "patch", edits: [{ find: "color:red", replace: "color:blue" }], reply: "", usage: null },
+    beforeSave: () => { throw new Error("页面在这期间有了新版本，请再试一次"); },
+  });
+  assert.deepEqual(await t.outcome, { status: "failed", message: "没有保存：页面在这期间有了新版本，请再试一次" });
+  assert.equal(t.saved.length, 0);
+  assert.deepEqual(t.released, ["deck-1"]);
+});
+
+test("a turn aborted mid-stream saves nothing, logs the call and releases the lock", async () => {
+  const abort = new AbortController();
+  const t = turn({
+    signal: abort.signal,
+    draft: async function* (signal) {
+      yield DOC.slice(0, 20);
+      abort.abort();
+      signal.throwIfAborted();
+      yield DOC.slice(20);
+      yield end();
+    },
+  });
+  assert.deepEqual(await t.outcome, { status: "aborted" });
+  assert.equal(t.saved.length, 0);
+  assert.deepEqual(t.released, ["deck-1"]);
+  assert.deepEqual(t.logs.map((l) => [l.status, l.error]), [["failed", "aborted"]]);
 });

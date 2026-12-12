@@ -60,12 +60,14 @@ export async function createVersion(deck: Deck, org: Org, markdown: string, user
   return row;
 }
 
-/** The source HTML of a free page's current version; null before its first version. */
-export async function currentPageHtml(deckId: string): Promise<string | null> {
-  const [row] = await db.select({ html: deckVersions.html }).from(decks)
+/** A free page's current version and its source HTML; null before its first version. */
+export async function currentPageVersion(deckId: string): Promise<{ versionId: string; html: string } | null> {
+  const [row] = await db.select({ versionId: deckVersions.id, html: deckVersions.html }).from(decks)
     .innerJoin(deckVersions, eq(deckVersions.id, decks.currentVersionId)).where(eq(decks.id, deckId)).limit(1);
-  return row?.html ?? null;
+  return row ?? null;
 }
+
+export const STALE_PAGE = "页面在这期间有了新版本，请再试一次";
 
 /** The text of the document's <title>, when it names something (not a [[…]] placeholder). */
 function documentTitle(html: string): string | null {
@@ -76,13 +78,15 @@ function documentTitle(html: string): string | null {
 
 /**
  * Saves a free page's HTML source as its next version, with the assistant's reply when there is one, in one transaction.
- * The deck row is locked first, so two saves cannot take the same version number. A page still named after the sentence
+ * The deck row is locked first, so two saves cannot take the same version number, and the save fails with STALE_PAGE
+ * unless the page is still at `base`, the version the turn started from (null for a first draft). A page still named after the sentence
  * that started it (`note` on the first version) takes the document's <title> as its name.
  */
-export async function createPageVersion(deck: Deck, html: string, userId: string, note: string, reply?: string): Promise<{ versionId: string; version: number }> {
+export async function createPageVersion(deck: Deck, html: string, userId: string, note: string, base: string | null, reply?: string): Promise<{ versionId: string; version: number }> {
   const { saved, renamed } = await withTransaction(async (tx) => {
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
     if (!fresh) throw new Error("页面不存在");
+    if (fresh.currentVersionId !== base) throw new Error(STALE_PAGE);
     const named = documentTitle(html);
     const title = !fresh.currentVersionId && named && fresh.title === provisionalTitle(note) ? named : null;
     const [last] = await tx.select({ version: deckVersions.version }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(1);
@@ -94,7 +98,10 @@ export async function createPageVersion(deck: Deck, html: string, userId: string
     if (reply !== undefined) await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: reply });
     return { saved: { versionId: row.id, version }, renamed: !!title };
   });
-  if (renamed) revalidatePath("/home");
+  // the version is committed: a failed cache refresh must not report the turn as unsaved
+  if (renamed) {
+    try { revalidatePath("/home"); } catch (e) { console.error("[webdeck] revalidate after page rename", e); }
+  }
   return saved;
 }
 
