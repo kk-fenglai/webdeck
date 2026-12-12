@@ -31,7 +31,7 @@ export async function TranslationsPanel({ deck, pub, translations, publishedLang
                 <li key={tr.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
                   <div>
                     <span className="font-medium">{langLabel(tr.lang)}</span>
-                    <span className="ml-2 text-xs text-muted">{fmtDate(tr.updatedAt)} · {tr.provider === "deepseek" ? "DeepSeek" : tr.provider === "mock" ? "mock" : "Claude"}</span>
+                    <span className="ml-2 text-xs text-muted">{fmtDate(tr.updatedAt)} · {tr.provider === "deepseek" ? "DeepSeek" : tr.provider === "claude" ? "Claude" : tr.provider}</span>
                     {tr.stale && <span className="ml-2 pill !text-text">{t("需要同步翻译")}</span>}
                     {pub && !pub.revokedAt && !publishedLangs.includes(tr.lang) && <span className="ml-2 pill">{t("未上线")}</span>}
                     {publishedLangs.includes(tr.lang) && <span className="ml-2 pill !border-transparent bg-text !text-white">{t("线上")}</span>}
@@ -69,7 +69,7 @@ export async function TranslationsPanel({ deck, pub, translations, publishedLang
         </div>
         <div>
           <div className="label mb-2 text-text">{t("成本")}</div>
-          <p>{t("配置了 DEEPSEEK_API_KEY 时批量翻译走 DeepSeek，成本约为 Claude 的十分之一；否则用 Claude 低档位。一份 8 页方案一种语言约几千 token。")}</p>
+          <p>{t("翻译使用 OPENAI_MODEL 指定的模型。一份 8 页方案一种语言约几千 token。")}</p>
         </div>
       </aside>
     </div>

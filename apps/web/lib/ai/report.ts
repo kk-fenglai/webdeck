@@ -4,7 +4,7 @@ import type { DeckChart, DeckData, DeckValue } from "../../../../packages/deck/s
 import type { Repair } from "@/lib/reports/attempts";
 import type { SourceFile } from "@/lib/reports/sources";
 import { SOURCE_TRUNCATED, sourcesText } from "@/lib/reports/source-text";
-import { anthropic, MODEL, MOCK, maxTokens } from "./client";
+import { MOCK, streamText, type StreamEnd } from "./client";
 import { COPY_RULES } from "./style-rules";
 
 const REPORT_STYLE = `You help an employee build an internal work report that will be presented aloud, as WebDeck Markdown slides. You write the slides; the employee edits them afterwards.
@@ -63,10 +63,7 @@ export const PAGE_SYSTEM = PAGE_STYLE + RULES;
 function reportSystem(theme: string, page: boolean) {
   const { meta } = getTheme(theme);
   const design = themeDesign(meta.slug);
-  return [
-    { type: "text" as const, text: page ? PAGE_SYSTEM : REPORT_SYSTEM },
-    { type: "text" as const, text: `<design theme="${meta.slug}">\n${design || `${meta.name}: ${meta.tagline}`}\n</design>`, cache_control: { type: "ephemeral" as const } },
-  ];
+  return `${page ? PAGE_SYSTEM : REPORT_SYSTEM}\n\n<design theme="${meta.slug}">\n${design || `${meta.name}: ${meta.tagline}`}\n</design>`;
 }
 
 export type ReportStreamOpts = {
@@ -128,8 +125,7 @@ Write only what is missing, in the same format: the <slide>s not yet written, in
   ];
 }
 
-/** How the model's reply ended; the last thing streamReport yields. */
-export type StreamEnd = { stop: "complete" | "truncated" | "refused"; usage: { input_tokens: number; output_tokens: number } | null };
+export type { StreamEnd };
 
 /** Streams the model's raw tagged output for ReportStreamParser, then how it ended. Throws on an API error. */
 export async function* streamReport(opts: ReportStreamOpts): AsyncGenerator<string | StreamEnd> {
@@ -142,16 +138,7 @@ export async function* streamReport(opts: ReportStreamOpts): AsyncGenerator<stri
     yield { stop: "complete", usage: null };
     return;
   }
-  const stream = anthropic().messages.stream({
-    model: MODEL, max_tokens: maxTokens(16000),
-    system: reportSystem(opts.theme, opts.page),
-    messages: reportMessages(opts),
-  }, { signal: opts.signal });
-  for await (const ev of stream) {
-    if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") yield ev.delta.text;
-  }
-  const final = await stream.finalMessage();
-  yield { stop: final.stop_reason === "refusal" ? "refused" : final.stop_reason === "max_tokens" ? "truncated" : "complete", usage: final.usage };
+  yield* streamText({ system: reportSystem(opts.theme, opts.page), messages: reportMessages(opts), maxTokens: 16000, signal: opts.signal });
 }
 
 // ---------- mock (WEBDECK_AI_MOCK=1), modelled on examples/fixtures/report-zh.md ----------
