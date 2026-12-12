@@ -50,6 +50,12 @@ export function publishProblem(
   return hasLiveLink ? "没有发布的权限" : "只有可管理的人能生成对外链接";
 }
 
+/**
+ * The link settings (password, expiry, email gate) a publish may apply: only 可管理 sets them. An editor's publish
+ * keeps the link's settings, whatever the form sent.
+ */
+export const linkSettings = <S extends object>(caller: Level | null, settings: S): Partial<S> => (caller === "manage" ? settings : {});
+
 export type InheritedRow = { who: "owner" | "admins" | "lead" | "member" | "org"; name: string; level: Level; from: string | null };
 
 /**

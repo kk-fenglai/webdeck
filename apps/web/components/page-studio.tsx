@@ -46,8 +46,8 @@ type PageStudioProps = {
   /** Who edits the page as the page loaded, and its current version. */
   lock: LockView;
   initialQuery: Record<string, string | undefined>;
-  /** Server-rendered dialog and panel bodies. */
-  slots: { publish: ReactNode; analytics: ReactNode };
+  /** Server-rendered dialog and panel bodies; null for a viewer, who gets neither. */
+  slots: { publish: ReactNode; analytics: ReactNode } | null;
 };
 
 /**
@@ -278,7 +278,7 @@ export function PageStudio(props: PageStudioProps) {
         hint={t(canEdit ? "说一句要做什么页面，比如「做一个新品发布活动页，蓝色调」。可以拖入文件和图片。" : "这个页面你只能查看。")}
         onRetry={(m) => void send(m.content, m.attachments.filter((a) => a.name), m.id)} />,
     },
-    { key: "analytics" as const, label: t(kind.panels[1].label), body: props.slots.analytics },
+    ...(props.slots ? [{ key: "analytics" as const, label: t(kind.panels[1].label), body: props.slots.analytics }] : []),
   ];
 
   const chips = <AttachmentChips attachments={attachments} onRemove={(key) => setAttachments((xs) => xs.filter((x) => x.key !== key))} />;
@@ -322,7 +322,7 @@ export function PageStudio(props: PageStudioProps) {
 
       <Dialog open={dialog === "publish"} onClose={() => setDialog(null)} title={t(kind.primary)}>
         {props.initialQuery.error && <p className="note-warn mx-5 mt-4">{translateMsg(lang, props.initialQuery.error)}</p>}
-        {props.slots.publish}
+        {props.slots?.publish}
       </Dialog>
 
       <Dialog open={dialog === "versions"} onClose={() => setDialog(null)} title={label("versions")}>

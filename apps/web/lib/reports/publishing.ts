@@ -3,7 +3,7 @@ import { withTransaction } from "@/lib/db";
 import { decks, publications, type orgs } from "@/lib/db/schema";
 import { publishDeck, type PublishSettings } from "@/lib/publish";
 import { accessFor } from "@/lib/reports/permissions";
-import { publishProblem } from "@/lib/reports/sharing";
+import { linkSettings, publishProblem } from "@/lib/reports/sharing";
 
 /** Publishing was refused for a reason the person can be told as it is. */
 export class PublishRefused extends Error {}
@@ -11,7 +11,7 @@ export class PublishRefused extends Error {}
 /**
  * Publishes the report's current Markdown and numbers, or a free page's current version, to its short link, as `userId`. Creating the link needs 可管理;
  * an editor may publish a new version to a link that is already live. A password or expiry already set on the link
- * is kept unless `settings` changes it. Runs with the deck row locked and re-read, so it cannot interleave with saving a turn.
+ * is kept unless `settings` changes it, and only 可管理 may change it (linkSettings). Runs with the deck row locked and re-read, so it cannot interleave with saving a turn.
  */
 export async function publishReportAs(userId: string, org: typeof orgs.$inferSelect, deck: typeof decks.$inferSelect, settings: PublishSettings = {}) {
   const access = await accessFor(userId, org.id, deck);
@@ -23,6 +23,6 @@ export async function publishReportAs(userId: string, org: typeof orgs.$inferSel
     const [link] = await tx.select({ revokedAt: publications.revokedAt }).from(publications).where(eq(publications.deckId, deck.id)).limit(1);
     const problem = publishProblem(access.level, !!link && !link.revokedAt, access);
     if (problem) throw new PublishRefused(problem);
-    return publishDeck(fresh, org, userId, settings, tx);
+    return publishDeck(fresh, org, userId, linkSettings(access.level, settings), tx);
   });
 }

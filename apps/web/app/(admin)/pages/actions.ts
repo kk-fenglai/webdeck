@@ -82,7 +82,8 @@ export async function createPage(formData: FormData) {
 
 /**
  * The publish dialog's form: publishes the page's current version to its short link with the link's password, expiry
- * and email gate. Who may create or update the link follows publishProblem (creating it needs 可管理).
+ * and email gate. Who may create or update the link follows publishProblem (creating it needs 可管理); only 可管理
+ * changes the access settings, an editor's publish keeps them (publishReportAs).
  */
 export async function publishPage(formData: FormData) {
   const id = String(formData.get("id"));

@@ -12,10 +12,11 @@ type FormAction = (formData: FormData) => Promise<void>;
 
 /**
  * Short link, QR code and access control of a proposal, or of a free page when given the page actions. A page has no
- * WhatsApp or email text: those are written for a customer proposal.
+ * WhatsApp or email text: those are written for a customer proposal. Without `canManage` (a page's editor) the panel
+ * only publishes: the access settings and revoking are 可管理's, and the server keeps them out of an editor's publish too.
  */
-export async function PublishPanel({ deck, pub, latestVersion, justPublished, actions = { publish, revoke } }: {
-  deck: Deck; pub: Pub | null; latestVersion: number; justPublished: boolean; actions?: { publish: FormAction; revoke: FormAction };
+export async function PublishPanel({ deck, pub, latestVersion, justPublished, actions = { publish, revoke }, canManage = true }: {
+  deck: Deck; pub: Pub | null; latestVersion: number; justPublished: boolean; actions?: { publish: FormAction; revoke: FormAction }; canManage?: boolean;
 }) {
   const { t, fmtDate } = await getI18n();
   const proposal = deck.kind !== "page";
@@ -66,6 +67,7 @@ export async function PublishPanel({ deck, pub, latestVersion, justPublished, ac
 
       <form action={actions.publish} className="space-y-5 border-t border-line pt-6">
         <input type="hidden" name="id" value={deck.id} />
+        {canManage && <>
         <div className="label">{t("访问控制（可选）")}</div>
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label={t(pub?.passwordHash ? "新密码（留空保持不变）" : "访问密码")} hint={t(pub?.passwordHash ? "当前已设密码" : proposal ? "客户打开时需要输入" : "打开链接时需要输入")}>
@@ -79,9 +81,10 @@ export async function PublishPanel({ deck, pub, latestVersion, justPublished, ac
           <label className="flex items-center gap-2"><input type="checkbox" name="requireEmail" defaultChecked={pub?.requireEmail ?? false} /> {t("需要留邮箱才能查看")}</label>
           {pub?.passwordHash && <label className="flex items-center gap-2"><input type="checkbox" name="clearPassword" /> {t("取消密码")}</label>}
         </div>
+        </>}
         <button className="btn-primary" type="submit">{live ? (latestVersion > pub!.version ? t("发布当前版本（第 {n} 版）", { n: latestVersion }) : t("保存设置")) : t("发布")}</button>
       </form>
-      {live && (
+      {live && canManage && (
         <form action={actions.revoke} className="border-t border-line pt-6">
           <input type="hidden" name="id" value={deck.id} />
           <div className="flex flex-wrap items-center justify-between gap-4">

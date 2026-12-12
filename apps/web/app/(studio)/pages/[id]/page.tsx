@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { deckMessages, decks, deckSources, deckVersions, departments, knowledgeFiles, publications, users } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
 import { accessFor, levelFor } from "@/lib/reports/permissions";
+import { can } from "@/lib/reports/permissions-core";
 import { lockView } from "@/lib/pages/lock";
 import { shareUrl } from "@/lib/urls";
 import { PageStudio } from "@/components/page-studio";
@@ -53,6 +54,8 @@ export default async function FreePage({ params, searchParams }: { params: Promi
     : [];
   const attachmentNames = { ...files, ...Object.fromEntries(oldFiles.map((f) => [f.id, f.name])) };
   const latest = versions[0]?.version ?? 0;
+  // Readers' emails and the link's settings are for the people who work on the page, not for viewers.
+  const canEdit = can(access.level, "edit", access);
 
   return (
     <PageStudio
@@ -68,10 +71,11 @@ export default async function FreePage({ params, searchParams }: { params: Promi
       published={!!pub && !pub.revokedAt ? { url: shareUrl(pub.slug), version: pub.version } : null}
       lock={lock}
       initialQuery={initialQuery}
-      slots={{
-        publish: <PublishPanel deck={deck} pub={pub ?? null} latestVersion={latest} justPublished={initialQuery.published === "1"} actions={{ publish: publishPage, revoke: revokePageLink }} />,
+      slots={canEdit ? {
+        publish: <PublishPanel deck={deck} pub={pub ?? null} latestVersion={latest} justPublished={initialQuery.published === "1"}
+          actions={{ publish: publishPage, revoke: revokePageLink }} canManage={access.level === "manage"} />,
         analytics: <PageAnalyticsPanel pub={pub ?? null} />,
-      }}
+      } : null}
     />
   );
 }
