@@ -5,6 +5,12 @@ export type Slot = { index: number; tag: string } & ({ kind: "gen"; prompt: stri
 
 const ASPECTS: readonly string[] = ["1:1", "4:3", "3:4", "16:9", "9:16"];
 const IMG = /<img\b[^>]*>/gi;
+// A tag cannot extend past the last ">", so matching only the prefix keeps unterminated tags from rescanning the tail.
+const imgTags = (html: string) => html.slice(0, html.lastIndexOf(">") + 1).matchAll(IMG);
+function replaceImgs(html: string, fn: (tag: string) => string): string {
+  const cut = html.lastIndexOf(">") + 1;
+  return html.slice(0, cut).replace(IMG, fn) + html.slice(cut);
+}
 const attrRe = (name: string) => new RegExp(`\\s${name}(?:\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+)))?(?=[\\s/>])`, "i");
 
 function attr(tag: string, name: string): string | null {
@@ -27,7 +33,7 @@ function slotOf(tag: string, index: number): Slot | null {
 
 export function findSlots(html: string): Slot[] {
   const out: Slot[] = [];
-  for (const m of html.matchAll(IMG)) {
+  for (const m of imgTags(html)) {
     const s = slotOf(m[0], out.length);
     if (s) out.push(s);
   }
@@ -36,7 +42,7 @@ export function findSlots(html: string): Slot[] {
 
 export function fillSlots(html: string, filled: Map<number, { imageId: string; ai: boolean }>): string {
   let n = 0;
-  return html.replace(IMG, (tag) => {
+  return replaceImgs(html, (tag) => {
     const s = slotOf(tag, n);
     if (!s) return tag;
     n++;
@@ -49,7 +55,7 @@ export function fillSlots(html: string, filled: Map<number, { imageId: string; a
 
 function imageIds(html: string, aiOnly: boolean): string[] {
   const ids = new Set<string>();
-  for (const m of html.matchAll(IMG)) {
+  for (const m of imgTags(html)) {
     const id = attr(m[0], "data-wd-img");
     if (id && (!aiOnly || attrRe("data-wd-ai").test(m[0]))) ids.add(id);
   }
@@ -63,7 +69,7 @@ export type StoredImage = { id: string; ai: boolean; tag: string };
 
 /** Rewrites every stored image tag (`data-wd-img`); other <img> tags are left alone. */
 export function mapStoredImages(html: string, fn: (img: StoredImage) => string): string {
-  return html.replace(IMG, (tag) => {
+  return replaceImgs(html, (tag) => {
     const id = attr(tag, "data-wd-img");
     return id ? fn({ id, ai: attrRe("data-wd-ai").test(tag), tag }) : tag;
   });
