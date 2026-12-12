@@ -149,5 +149,5 @@ export const DECK: Record<string, string> = {
   "阅读端按浏览器语言自动选择，顶部药丸可切换；阿拉伯语自动右到左排版。": "The reader picks the browser language and offers a switch at the top; Arabic is laid out right-to-left.",
   "发布时会把所有翻译一起上线；之后新增的翻译用「同步到线上链接」推送。": "Publishing takes all translations live; push later ones with “Push language versions to the live link”.",
   成本: "Cost",
-  "配置了 DEEPSEEK_API_KEY 时批量翻译走 DeepSeek，成本约为 Claude 的十分之一；否则用 Claude 低档位。一份 8 页方案一种语言约几千 token。": "With DEEPSEEK_API_KEY set, bulk translation runs on DeepSeek at about a tenth of Claude's cost; otherwise a low-tier Claude model is used. An 8-slide proposal is a few thousand tokens per language.",
+  "翻译使用 OPENAI_MODEL 指定的模型。一份 8 页方案一种语言约几千 token。": "Translation uses the model named in OPENAI_MODEL. An 8-slide proposal is a few thousand tokens per language.",
 };

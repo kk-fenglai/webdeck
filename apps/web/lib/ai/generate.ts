@@ -1,10 +1,9 @@
 // Proposal generation (PRD 5.2), per-slide revision (5.4) and translation (5.3).
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { glossary, members, orgs, productCards, users, type Brand, type GenerationBrief } from "@/lib/db/schema";
 import { splitSlides, parseFrontmatter, getTheme, themeIndex, isThemeSlug, type ThemeSlug } from "@webdeck/deck";
-import { anthropic, MODEL, MOCK, logRun, maxTokens } from "./client";
+import { structured, MODEL, MOCK, logRun } from "./client";
 import { Proposal, Revision, Shortlist, Translation, type ProposalT } from "./schemas";
 import { COPY_RULES, findStyleProblems } from "./style-rules";
 import { themeDesign } from "@webdeck/deck/designs";
@@ -75,15 +74,7 @@ export async function generateProposal(opts: { org: Org; userId: string; brief: 
         `\nBrief from the sales rep:\n${opts.brief.brief}`,
         `\nApproved product cards (${opts.cards.length}):\n${opts.cards.map(cardToText).join("\n\n") || "(none — every product fact must be a [[TODO]])"}`,
       ].filter(Boolean).join("\n");
-      const r = await anthropic().messages.parse({
-        model: MODEL, max_tokens: maxTokens(16000),
-        output_config: { effort: "medium", format: zodOutputFormat(Proposal) },
-        system: [{ type: "text", text: GEN_SYSTEM, cache_control: { type: "ephemeral" } }],
-        messages: [{ role: "user", content: user }],
-      });
-      if (r.stop_reason === "refusal") throw new Error("模型拒绝了该请求：" + (r.stop_details?.explanation ?? ""));
-      if (!r.parsed_output) throw new Error("模型输出无法解析");
-      proposal = r.parsed_output; usage = r.usage;
+      ({ parsed: proposal, usage } = await structured(Proposal, { name: "proposal", maxTokens: 16000, system: GEN_SYSTEM, user }));
     }
     const markdown = proposalToMarkdown(proposal, { lang: opts.brief.lang, company: ctx.company, rep: ctx.rep, customer: opts.brief.customerName, country: opts.brief.customerCountry });
     const styleProblems = findStyleProblems(markdown);
@@ -136,14 +127,11 @@ export async function reviseSlide(opts: { orgId: string; deckId: string; userId:
     let next: string; let usage: { input_tokens: number; output_tokens: number } | null = null;
     if (MOCK) next = slides[i].trimEnd() + `\n\n<!-- revised: ${opts.instruction} -->`;
     else {
-      const r = await anthropic().messages.parse({
-        model: MODEL, max_tokens: maxTokens(8000),
-        output_config: { effort: "low", format: zodOutputFormat(Revision) },
-        system: reviseSystem(opts.theme),
-        messages: [{ role: "user", content: `Deck language: ${meta.lang ?? "en"}\n\nSlide ${opts.slideIndex} of ${slides.length}:\n<slide>\n${slides[i]}\n</slide>\n\nApproved product cards you may draw facts from:\n${cards.map(cardToText).join("\n\n") || "(none)"}\n\nInstruction: ${opts.instruction}` }],
+      const r = await structured(Revision, {
+        name: "revision", maxTokens: 8000, system: reviseSystem(opts.theme),
+        user: `Deck language: ${meta.lang ?? "en"}\n\nSlide ${opts.slideIndex} of ${slides.length}:\n<slide>\n${slides[i]}\n</slide>\n\nApproved product cards you may draw facts from:\n${cards.map(cardToText).join("\n\n") || "(none)"}\n\nInstruction: ${opts.instruction}`,
       });
-      if (r.stop_reason === "refusal" || !r.parsed_output) throw new Error("模型未返回修改结果");
-      next = r.parsed_output.markdown.replace(/^\s*---\s*$/gm, "").trim(); usage = r.usage;
+      next = r.parsed.markdown.replace(/^\s*---\s*$/gm, "").trim(); usage = r.usage;
     }
     slides[i] = next.trim();
     const fm = opts.markdown.match(/^---\r?\n[\s\S]*?\r?\n---\r?\n/)?.[0] ?? "";
@@ -156,14 +144,11 @@ export async function reviseSlide(opts: { orgId: string; deckId: string; userId:
   }
 }
 
-/** Only the deck's own theme document is sent, never the whole library; each theme gets its own cache entry. */
+/** Only the deck's own theme document is sent, never the whole library. */
 function reviseSystem(theme: string) {
   const { meta } = getTheme(theme);
   const design = themeDesign(meta.slug);
-  return [
-    { type: "text" as const, text: REVISE_SYSTEM },
-    { type: "text" as const, text: `<design theme="${meta.slug}">\n${design || `${meta.name}: ${meta.tagline}`}\n</design>`, cache_control: { type: "ephemeral" as const } },
-  ];
+  return `${REVISE_SYSTEM}\n\n<design theme="${meta.slug}">\n${design || `${meta.name}: ${meta.tagline}`}\n</design>`;
 }
 
 // ---------- theme shortlist ----------
@@ -183,14 +168,13 @@ export async function shortlistThemes(opts: { orgId: string; userId: string; bri
   const index = themeIndex.filter((t) => pool.includes(t.slug as ThemeSlug)).map(({ slug, name, tagline, mood, tone, formality, density, scheme, best_for, avoid_for }) => ({ slug, name, tagline, mood, tone, formality, density, scheme, best_for, avoid_for }));
   const input = { brief: opts.brief.brief, customerCountry: opts.brief.customerCountry, pool };
   try {
-    const r = await anthropic().messages.parse({
-      model: MODEL, max_tokens: maxTokens(2000),
-      output_config: { effort: "low", format: zodOutputFormat(Shortlist) },
-      system: [{ type: "text", text: SHORTLIST_SYSTEM }, { type: "text", text: `<index>\n${JSON.stringify(index)}\n</index>`, cache_control: { type: "ephemeral" } }],
-      messages: [{ role: "user", content: `Rep language: ${opts.brief.lang}\nBuyer: ${opts.brief.customerName || "(not given)"}${opts.brief.customerCountry ? " · " + opts.brief.customerCountry : ""}\nBrief: ${opts.brief.brief}` }],
+    const r = await structured(Shortlist, {
+      name: "theme_shortlist", maxTokens: 2000,
+      system: `${SHORTLIST_SYSTEM}\n\n<index>\n${JSON.stringify(index)}\n</index>`,
+      user: `Rep language: ${opts.brief.lang}\nBuyer: ${opts.brief.customerName || "(not given)"}${opts.brief.customerCountry ? " · " + opts.brief.customerCountry : ""}\nBrief: ${opts.brief.brief}`,
     });
-    const picked = [...new Set((r.parsed_output?.picks ?? []).map((p) => p.slug).filter((s): s is ThemeSlug => isThemeSlug(s) && pool.includes(s)))];
-    await logRun({ orgId: opts.orgId, userId: opts.userId, kind: "shortlist", input: { ...input, picks: r.parsed_output?.picks }, usage: r.usage, durationMs: Date.now() - started, status: "ok" });
+    const picked = [...new Set(r.parsed.picks.map((p) => p.slug).filter((s): s is ThemeSlug => isThemeSlug(s) && pool.includes(s)))];
+    await logRun({ orgId: opts.orgId, userId: opts.userId, kind: "shortlist", input: { ...input, picks: r.parsed.picks }, usage: r.usage, durationMs: Date.now() - started, status: "ok" });
     return [...picked, ...pool.filter((s) => !picked.includes(s))].slice(0, 3);
   } catch (e) {
     await logRun({ orgId: opts.orgId, userId: opts.userId, kind: "shortlist", input, durationMs: Date.now() - started, status: "failed", error: (e as Error).message });
@@ -239,25 +223,22 @@ export async function translateMarkdown(opts: { orgId: string; deckId: string; u
   const prepared = segs.map((s) => ({ id: s.id, text: lock(s.text) }));
   const started = Date.now();
   try {
-    let out: { id: number; text: string }[]; let usage: { input_tokens: number; output_tokens: number } | null = null; let provider = "claude";
+    let out: { id: number; text: string }[]; let usage: { input_tokens: number; output_tokens: number } | null = null; let provider = MODEL;
     if (MOCK) { out = prepared.map((s) => ({ id: s.id, text: `[${opts.to}] ${s.text}` })); provider = "mock"; }
-    else if (process.env.DEEPSEEK_API_KEY) { out = await translateDeepSeek(prepared, opts.from, opts.to, [...glossaryMap.entries()]); provider = "deepseek"; }
     else {
-      const r = await anthropic().messages.parse({
-        model: MODEL, max_tokens: maxTokens(16000),
-        output_config: { effort: "low", format: zodOutputFormat(Translation) },
-        system: [{ type: "text", text: translateSystem(opts.from, opts.to, [...glossaryMap.entries()]), cache_control: { type: "ephemeral" } }],
-        messages: [{ role: "user", content: JSON.stringify({ segments: prepared }) }],
+      const r = await structured(Translation, {
+        name: "translation", maxTokens: 16000,
+        system: translateSystem(opts.from, opts.to, [...glossaryMap.entries()]),
+        user: JSON.stringify({ segments: prepared }),
       });
-      if (r.stop_reason === "refusal" || !r.parsed_output) throw new Error("翻译失败");
-      out = r.parsed_output.segments; usage = r.usage;
+      out = r.parsed.segments; usage = r.usage;
     }
     const map = new Map<number, string>();
     for (const s of out) map.set(s.id, s.text.replace(/⟦(\d+)⟧/g, (_, n) => locked[+n] ?? ""));
     for (const s of prepared) if (!map.has(s.id)) map.set(s.id, s.text.replace(/⟦(\d+)⟧/g, (_, n) => locked[+n] ?? ""));
     let result = reassemble(template, map).replace(/^lang:\s*.*$/m, `lang: ${opts.to}`);
     for (const [term, fixed] of glossaryMap) if (term !== fixed) result = result.split(term).join(fixed);
-    await logRun({ orgId: opts.orgId, deckId: opts.deckId, userId: opts.userId, kind: "translate", input: { from: opts.from, to: opts.to, segments: segs.length }, model: provider === "claude" ? MODEL : provider, usage, durationMs: Date.now() - started, status: "ok" });
+    await logRun({ orgId: opts.orgId, deckId: opts.deckId, userId: opts.userId, kind: "translate", input: { from: opts.from, to: opts.to, segments: segs.length }, model: provider, usage, durationMs: Date.now() - started, status: "ok" });
     return { markdown: result, provider };
   } catch (e) {
     await logRun({ orgId: opts.orgId, deckId: opts.deckId, userId: opts.userId, kind: "translate", input: { from: opts.from, to: opts.to }, durationMs: Date.now() - started, status: "failed", error: (e as Error).message });
@@ -269,23 +250,6 @@ function translateSystem(from: string, to: string, gl: [string, string][]) {
   return `You translate segments of a B2B export sales proposal from ${from} to ${to}.
 Return every segment id with its translation. Keep markers like ⟦3⟧ exactly where they are — they stand for numbers, links and protected terms. Do not translate or alter them.
 Keep Markdown inline formatting. Use the register of a professional sales document in ${to}.${gl.length ? `\nGlossary (always render the left side as the right side): ${gl.map(([a, b]) => `${a} → ${b}`).join("; ")}` : ""}`;
-}
-
-/** DeepSeek (OpenAI-compatible JSON mode) for bulk translation at low cost; falls back to Claude when the key is absent. */
-async function translateDeepSeek(segs: { id: number; text: string }[], from: string, to: string, gl: [string, string][]) {
-  const r = await fetch("https://api.deepseek.com/chat/completions", {
-    method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}` },
-    body: JSON.stringify({
-      model: process.env.DEEPSEEK_MODEL ?? "deepseek-chat", temperature: 0.2, response_format: { type: "json_object" },
-      messages: [{ role: "system", content: translateSystem(from, to, gl) + '\nRespond as JSON: {"segments":[{"id":0,"text":"..."}]}' }, { role: "user", content: JSON.stringify({ segments: segs }) }],
-    }),
-    signal: AbortSignal.timeout(120_000),
-  });
-  if (!r.ok) throw new Error(`DeepSeek HTTP ${r.status}`);
-  const j = (await r.json()) as { choices: { message: { content: string } }[] };
-  const parsed = Translation.safeParse(JSON.parse(j.choices[0].message.content));
-  if (!parsed.success) throw new Error("DeepSeek 返回格式错误");
-  return parsed.data.segments;
 }
 
 // ---------- mock proposal (local runs without an API key) ----------
