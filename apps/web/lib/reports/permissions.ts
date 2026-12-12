@@ -11,7 +11,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckPermissions, decks, deckSources, departmentMembers, departments, members, orgs, spaceSettings } from "@/lib/db/schema";
-import { spaceKind } from "@/lib/kinds";
+import { SPACE_KINDS, spaceKind } from "@/lib/kinds";
 import { can, DEFAULT_DOC_DEFAULTS, DEFAULT_SPACE_SETTINGS, resolveLevel, type Action, type Facts } from "./permissions-core";
 import type { DocDefaults, Level, SpaceSettings } from "./types";
 
@@ -80,7 +80,7 @@ export async function levelsFor(userId: string, orgId: string, list: PermissionD
     db.select({ deckId: deckPermissions.deckId, principalKind: deckPermissions.principalKind, principalId: deckPermissions.principalId, level: deckPermissions.level })
       .from(deckPermissions)
       .innerJoin(decks, eq(decks.id, deckPermissions.deckId))
-      .where(and(eq(decks.orgId, orgId), inArray(decks.kind, ["report", "page"]))),
+      .where(and(eq(decks.orgId, orgId), inArray(decks.kind, [...SPACE_KINDS]))),
     db.select({ space: spaceSettings })
       .from(spaceSettings)
       .innerJoin(departments, eq(departments.id, spaceSettings.departmentId))

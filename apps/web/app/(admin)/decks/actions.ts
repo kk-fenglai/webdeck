@@ -5,6 +5,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { decks, deckVersions } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
+import { spaceKind } from "@/lib/kinds";
 import { createVersion, publishDeck, revokePublication } from "@/lib/publish";
 import { proposalTemplate } from "@/lib/templates";
 import { parseTheme } from "@webdeck/deck";
@@ -13,7 +14,7 @@ async function ownDeck(id: string) {
   const m = await requireMembership();
   const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
   if (!deck) redirect("/home?type=proposal");
-  if (deck.kind === "report") notFound(); // reports have their own actions and permission levels
+  if (spaceKind(deck.kind)) notFound(); // reports and pages have their own actions and permission levels
   // reps edit their own decks; admins edit everything
   if (m.member.role !== "admin" && deck.ownerId !== m.user.id) redirect(`/decks/${id}?error=forbidden`);
   return { m, deck };

@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { decks, deckTranslations } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
+import { spaceKind } from "@/lib/kinds";
 import { renderDeckHtml, sourceFileNames } from "@/lib/publish";
 import { accessFor } from "@/lib/reports/permissions";
 import { can } from "@/lib/reports/permissions-core";
@@ -36,6 +37,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     const watermark = access.space?.watermark || access.docDefaults.watermark ? { name: m.user.name || m.user.email, date: new Date().toLocaleDateString("en-CA") } : null;
     return new NextResponse(protectHtml(html, { viewOnly: !canDownload, watermark }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" } });
   }
+  if (deck.kind === "page") return NextResponse.json({ error: "not found" }, { status: 404 });
   const lang = req.nextUrl.searchParams.get("lang");
   let markdown = deck.markdown, l = deck.lang;
   if (lang && lang !== deck.lang) {
