@@ -12,14 +12,18 @@ import { markRunning } from "./running";
 import type { SourceFile } from "./sources";
 import { saveTurn } from "./store";
 import { endReason, newDraft, nextRepair, type AttemptEnd, type Repair } from "./attempts";
-import { ReportStreamParser, type ReportEvent } from "./stream";
+import { ReportStreamParser, type ReportEvent, type ReportTag } from "./stream";
 import { completedTurns } from "./turn";
 
 const HISTORY_TURNS = 10;
 /** The longest instruction one turn takes. */
 export const MAX_MESSAGE = 4000;
 
-export type TurnEvent = Exclude<ReportEvent, { type: "error" }>;
+export type TurnEvent = Exclude<ReportEvent, { type: "error" }>
+  /** The model started writing a part; a slide's index is its place in the turn, as on the slide event. */
+  | { type: "writing"; part: Exclude<ReportTag, "slide"> }
+  | { type: "writing"; part: "slide"; index: number }
+  | { type: "saving" };
 export type TurnOutcome =
   | ({ status: "saved" } & Awaited<ReturnType<typeof saveTurn>>)
   | { status: "failed"; message: string }
@@ -60,6 +64,8 @@ export async function runTurn(o: {
     const parser = new ReportStreamParser();
     let usage: Parameters<typeof logRun>[0]["usage"] = null;
     let replied = false;
+    // the part being written, with the slides finished before it, so the next slide counts as a new part
+    let writing: string | null = null;
     // Takes in parsed events; returns the parser's reason when it rejected the output.
     const take = (events: ReportEvent[]) => {
       for (const ev of events) {
@@ -82,6 +88,13 @@ export async function runTurn(o: {
         if (signal?.aborted) break;
         if (typeof part === "string") {
           const reason = take(parser.push(part));
+          const open = parser.open;
+          const now = open && `${open} ${draft.slides.length}`;
+          if (now !== writing) {
+            writing = now;
+            if (open === "slide") o.onEvent?.({ type: "writing", part: "slide", index: (slideIndex ?? 0) + draft.slides.length });
+            else if (open) o.onEvent?.({ type: "writing", part: open });
+          }
           if (reason === null) continue;
           end = { kind: "rejected", reason };
         } else {
@@ -116,6 +129,7 @@ export async function runTurn(o: {
     } while (repair);
     if (signal?.aborted || last.kind === "aborted") return { status: "aborted" };
     if (last.kind !== "complete") return { status: "failed", message: endReason(last) };
+    o.onEvent?.({ type: "saving" });
     try {
       const saved = await io.save({ deck, org, userId, instruction: message, slideIndex, slides: draft.slides, values: draft.values, charts: draft.charts, reply: draft.reply, rejected: draft.rejected,
         userText: [...o.stored.filter((s) => s.role === "user").map((s) => s.content), message].join("\n"),

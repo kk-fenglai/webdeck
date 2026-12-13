@@ -5,6 +5,7 @@ import { Check, FileText, Play, Send, Trash2 } from "lucide-react";
 import { buildDeck, themeIndex, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
+import type { TurnStep } from "@/components/turn-status";
 import { ReportDataPanel } from "@/components/slides-data-panel";
 import { ReportInfo } from "@/components/slides-info";
 import { VersionList } from "@/components/slides-menus";
@@ -34,8 +35,16 @@ export type StudioMessage = {
   notices?: string[];
 };
 
+/** Where a chat turn is, in the order the server reports it. */
+type TurnPhase =
+  | { kind: "start" } | { kind: "reading"; files: string[] } | { kind: "data" }
+  | { kind: "slide"; index: number } | { kind: "reply" } | { kind: "saving" };
+
 /** A chat turn in flight: what has streamed so far. */
-export type Turn = { slideIndex: number | null; slides: string[]; values: DeckValue[]; charts: DeckChart[]; reply: string };
+export type Turn = { slideIndex: number | null; phase: TurnPhase; files: string[]; slides: string[]; values: DeckValue[]; charts: DeckChart[]; reply: string };
+
+/** A slide's first heading as plain text, for "just wrote" under the current step; value and chart references become "…". */
+const slideHeading = (md: string) => /^#{1,6}\s+(.+)$/m.exec(md)?.[1].replace(/\{\{[^}]*\}\}/g, "…").replace(/[*_`]/g, "").trim();
 
 export type StudioProps = {
   /** `departmentId` is null for slides not filed under a department; those cannot be submitted. */
@@ -201,7 +210,7 @@ export function SlidesStudio(props: StudioProps) {
     // a failed message the server stored is replaced there too, so it does not come back after a reload
     const retryOf = replaceId && !replaceId.startsWith("local-") ? replaceId : null;
     setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), userMsg]);
-    setTurn({ slideIndex, slides: [], values: [], charts: [], reply: "" });
+    setTurn({ slideIndex, phase: { kind: "start" }, files: attachments.map((a) => a.name).filter(Boolean), slides: [], values: [], charts: [], reply: "" });
     setTurnError(null);
     // the turn starts from the Markdown on the server; text edited a moment ago must be there first
     await flush();
@@ -225,7 +234,13 @@ export function SlidesStudio(props: StudioProps) {
         buf = parsed.rest;
         for (const ev of parsed.events) {
           const payload = JSON.parse(ev.data);
-          if (ev.event === "turn") setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
+          if (ev.event === "turn") {
+            setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
+            setTurn((x) => x && { ...x, phase: { kind: "reading", files: x.files } });
+          } else if (ev.event === "writing") {
+            const phase: TurnPhase = payload.part === "slide" ? { kind: "slide", index: payload.index } : { kind: payload.part === "data" ? "data" : "reply" };
+            setTurn((x) => x && { ...x, phase });
+          } else if (ev.event === "saving") setTurn((x) => x && { ...x, phase: { kind: "saving" } });
           else if (ev.event === "data") setTurn((x) => x && { ...x, values: [...x.values, ...payload.values], charts: [...x.charts, ...payload.charts] });
           else if (ev.event === "slide") setTurn((x) => x && { ...x, slides: [...x.slides, payload.markdown] });
           else if (ev.event === "reply") { reply = payload.text; setTurn((x) => x && { ...x, reply }); }
@@ -399,12 +414,34 @@ export function SlidesStudio(props: StudioProps) {
     </div>
   );
 
+  const step = turn && turnStep(turn);
+  function turnStep({ phase, slideIndex, slides, values, charts }: Turn): TurnStep {
+    switch (phase.kind) {
+      case "start": return { title: t("开始干活"), detail: t("收到，正在叫醒 AI") };
+      case "reading": return { title: t("正在读材料"), detail: phase.files.length ? phase.files.join("、") : t("读你的要求和现有内容") };
+      case "data": return { title: t("正在整理数字"), detail: t("从材料里取出要用的数字和图表") };
+      case "slide": {
+        const last = slides.at(-1);
+        const heading = last && slideHeading(last);
+        // the slide closed and the model has not started the next part yet
+        const finished = slides.length > phase.index - (slideIndex ?? 0);
+        return {
+          title: finished ? t("已写好 {n} 页", { n: slides.length }) : t(slideIndex === null ? "正在写第 {n} 页" : "正在改第 {n} 页", { n: phase.index + 1 }),
+          detail: heading ? t("刚写完：{title}", { title: heading })
+            : values.length || charts.length ? t("已取出 {n} 个数字、{m} 张图表", { n: values.length, m: charts.length }) : undefined,
+        };
+      }
+      case "reply": return { title: t("正在写总结"), detail: t("告诉你改了什么、缺什么") };
+      case "saving": return { title: t("正在保存"), detail: t("存成新版本") };
+    }
+  }
+
   const panels = [
     {
       key: "ai" as const, label: t(kind.panels[0].label),
       body: <ReportChat canEdit={canEdit} messages={timeline} turnError={turnError}
         hint={t(canEdit ? "把 Word、Excel、PDF 拖到下面，说一句要做什么，比如「明天给老板做 Q3 汇报」。" : "这份幻灯片你只能查看。")}
-        status={turn && (turn.reply || (turn.slides.length ? t("已写好 {n} 页…", { n: turn.slides.length }) : t("正在读材料…")))}
+        status={step}
         onRetry={(m) => void send(m.content, m.attachments.filter((a) => a.name), m.slideIndex, m.id)} />,
     },
     {
@@ -453,7 +490,7 @@ export function SlidesStudio(props: StudioProps) {
             viewOnly={!canDownload} watermark={props.watermark}
             edit={editable ? { source: shown.md, onSource: history.edit, locked: generating, undo: history.undo, redo: history.redo, save: () => void flush(), data: () => setPanel("data") } : undefined}
             empty={build.slides ? undefined : (
-              <p className="self-center text-base text-muted">{t(generating ? "正在读材料…" : canEdit ? "还没有内容。在右边说一句话，或拖入文件。" : "还没有内容。")}</p>
+              <p className="self-center text-base text-muted">{step ? step.title : t(canEdit ? "还没有内容。在右边说一句话，或拖入文件。" : "还没有内容。")}</p>
             )} />
             </div>
           </div>

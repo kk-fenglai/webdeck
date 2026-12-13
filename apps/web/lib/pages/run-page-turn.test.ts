@@ -65,6 +65,8 @@ function turn(o: {
     resolveImages: async (r) => {
       imageCalls.push({ html: r.html, files: r.files, generate: r.generate, signal: r.signal });
       o.onImages?.(r.signal);
+      r.onProgress?.(0, 1);
+      r.onProgress?.(1, 1);
       return { html: r.html, generated: 1, uploaded: 0, leftover: 2, failed: 0 };
     },
     save: async (_deck, html, _userId, note, base, reply) => {
@@ -101,6 +103,7 @@ test("the first turn drafts the whole page, fills images and saves it", async ()
   assert.ok(t.events.some((e) => e.type === "progress" && e.chars > 0));
   assert.deepEqual(t.events.find((e) => e.type === "images"), { type: "images", generated: 1, leftover: 2, failed: 0 });
   assert.ok(t.events.some((e) => e.type === "reply"));
+  assert.deepEqual(t.events.filter((e) => e.type !== "progress").map((e) => e.type), ["drawing", "drawing", "images", "saving", "reply"]);
   assert.equal(t.logs.length, 1);
   assert.equal(t.logs[0].kind, "page");
   assert.deepEqual(t.released, ["deck-1"]);

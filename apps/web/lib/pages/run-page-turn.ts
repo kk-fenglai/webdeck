@@ -13,7 +13,10 @@ type Deck = typeof decks.$inferSelect;
 
 export type PageEvent =
   | { type: "progress"; chars: number }
+  /** Pictures being drawn: `done` of `total` are finished. */
+  | { type: "drawing"; done: number; total: number }
   | { type: "images"; generated: number; leftover: number; failed: number }
+  | { type: "saving" }
   | { type: "reply"; text: string }
   | { type: "done"; versionId: string }
   | { type: "error"; message: string };
@@ -157,7 +160,8 @@ export async function runPageTurn(o: {
 
     const generate = deadlineAt - io.clock.now() >= IMAGE_RESERVE_MS;
     // Images stop at the deadline too (unfinished ones stay placeholders), so the save still fits in the route's limit.
-    const images = await io.resolveImages({ deck, userId, html: result.html, files: new Set(attachments.map((a) => a.id)), generate, signal: modelSignal });
+    const images = await io.resolveImages({ deck, userId, html: result.html, files: new Set(attachments.map((a) => a.id)), generate, signal: modelSignal,
+      onProgress: (done, total) => o.onEvent({ type: "drawing", done, total }) });
     o.onEvent({ type: "images", generated: images.generated, leftover: images.leftover, failed: images.failed });
     stopIfAborted();
     const zh = pageLang(message) === "zh-CN";
@@ -166,6 +170,7 @@ export async function runPageTurn(o: {
     // A turn can outlast the lock's lifetime: renew it, and save nothing if someone else took the page meanwhile.
     if (!(await io.acquire(deck.id, userId, { renew: true }))) return await busy();
     let saved: Awaited<ReturnType<typeof io.save>>;
+    o.onEvent({ type: "saving" });
     try {
       saved = await io.save(deck, images.html, userId, message, current?.versionId ?? null, reply);
     } catch (e) {

@@ -2,13 +2,14 @@
 import { useEffect, useRef } from "react";
 import { useT } from "@/components/i18n";
 import type { StudioMessage } from "@/components/slides-studio";
+import { TurnStatus, type TurnStep } from "@/components/turn-status";
 
 /** A studio's AI panel: the conversation with the turn in flight; the input is the studio's PanelComposer. */
 export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry }: {
   canEdit: boolean;
   messages: (StudioMessage & { failed: boolean })[];
-  /** What the turn in flight is doing, already translated; null when no turn runs. */
-  status: string | null;
+  /** What the turn in flight is doing; null when no turn runs. */
+  status: TurnStep | null;
   /** Shown while there are no messages yet. */
   hint: string;
   turnError: string | null;
@@ -16,7 +17,7 @@ export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry
 }) {
   const t = useT();
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [messages.length, status, turnError]);
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [messages.length, status?.title, turnError]);
 
   const busy = status !== null;
   return (
@@ -53,7 +54,7 @@ export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry
           )}
         </div>
       )))}
-      {busy && <div className="text-muted">{status}</div>}
+      {status && <TurnStatus step={status} />}
       <div ref={end} />
     </section>
   );

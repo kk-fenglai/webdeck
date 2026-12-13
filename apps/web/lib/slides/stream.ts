@@ -8,7 +8,8 @@ export type ReportEvent =
   | { type: "error"; message: string };
 
 const TAGS = ["data", "slide", "reply"] as const;
-type Tag = (typeof TAGS)[number];
+export type ReportTag = (typeof TAGS)[number];
+type Tag = ReportTag;
 
 const KEY = /^[\w.-]+$/;
 const OPS = ["sum", "diff", "product", "pct_change", "ratio", "avg"];
@@ -100,6 +101,11 @@ export class ReportStreamParser {
       this.buf = this.buf.slice(end + close.length);
       out.push(...this.emit(tag, body));
     }
+  }
+
+  /** The tag whose body is arriving now, or null between tags. */
+  get open(): Tag | null {
+    return TAGS.find((t) => this.buf.startsWith(`<${t}>`)) ?? null;
   }
 
   end(): ReportEvent[] {

@@ -127,3 +127,18 @@ test("monthStartUtc is the first instant of the UTC month", () => {
   assert.equal(monthStartUtc(new Date("2026-12-31T23:59:59.999Z")).toISOString(), "2026-12-01T00:00:00.000Z");
   assert.equal(monthStartUtc(new Date("2026-12-31T23:30:00-05:00")).toISOString(), "2027-01-01T00:00:00.000Z");
 });
+
+test("drawing reports progress: none done first, then one more per finished drawing, failures included; uploads are not counted", async () => {
+  const f = fakeIo({ generate: async (prompt) => { if (prompt === "bad") throw new Error("model down"); return png; } });
+  const seen: [number, number][] = [];
+  await resolveImages({ html: `${gen("good")}${file("f-mine")}${gen("bad")}`, deck, userId: "u-1", files: linked, generate: true,
+    signal: new AbortController().signal, onProgress: (done, total) => seen.push([done, total]) }, f.io);
+  assert.deepEqual(seen, [[0, 2], [1, 2], [2, 2]]);
+});
+
+test("nothing to draw reports no progress", async () => {
+  const seen: unknown[] = [];
+  await resolveImages({ html: file("f-mine"), deck, userId: "u-1", files: linked, generate: true,
+    signal: new AbortController().signal, onProgress: (...a) => seen.push(a) }, fakeIo().io);
+  assert.deepEqual(seen, []);
+});
