@@ -424,4 +424,4 @@ export const pageImages = pgTable("page_images", {
   prompt: text("prompt"),
   createdBy: text("created_by").references(() => users.id),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
-}, (t) => [index("page_images_org_created").on(t.orgId, t.createdAt)]);
+}, (t) => [index("page_images_org_created").on(t.orgId, t.createdAt), index("page_images_deck").on(t.deckId)]);

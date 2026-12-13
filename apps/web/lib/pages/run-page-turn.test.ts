@@ -38,13 +38,15 @@ function turn(o: {
   current?: string | null; draft?: Stream; rewrite?: Part[]; edit?: EditAnswer | Error | ((signal: AbortSignal) => Promise<EditAnswer>);
   acquire?: (n: number, renew: boolean) => boolean; lock?: ReturnType<typeof fakeLock>;
   signal?: AbortSignal; beforeSave?: () => void; clock?: ReturnType<typeof fakeClock>;
+  lockHeld?: boolean; onImages?: (signal: AbortSignal) => void;
 } = {}) {
   const calls: string[] = [];
   const events: PageEvent[] = [];
   const saved: { html: string; note: string; base: string | null; reply: string | undefined }[] = [];
   const released: string[] = [];
   const logs: Parameters<PageTurnIo["log"]>[0][] = [];
-  const imageCalls: { html: string; files: ReadonlySet<string>; generate: boolean }[] = [];
+  const imageCalls: { html: string; files: ReadonlySet<string>; generate: boolean; signal: AbortSignal }[] = [];
+  const takes: boolean[] = [];
   let acquires = 0;
   const stream = (name: string, parts: Stream | undefined) => async function* (a: { signal: AbortSignal }) {
     calls.push(name);
@@ -61,7 +63,8 @@ function turn(o: {
       return typeof o.edit === "function" ? o.edit(a.signal) : o.edit;
     },
     resolveImages: async (r) => {
-      imageCalls.push({ html: r.html, files: r.files, generate: r.generate });
+      imageCalls.push({ html: r.html, files: r.files, generate: r.generate, signal: r.signal });
+      o.onImages?.(r.signal);
       return { html: r.html, generated: 1, uploaded: 0, leftover: 2, failed: 0 };
     },
     save: async (_deck, html, _userId, note, base, reply) => {
@@ -69,7 +72,7 @@ function turn(o: {
       saved.push({ html, note, base, reply });
       return { versionId: "v-new", version: 2 };
     },
-    acquire: async (deckId, userId, a) => (o.lock ? o.lock.acquire(deckId, userId, a) : o.acquire ? o.acquire(++acquires, a.renew) : true),
+    acquire: async (deckId, userId, a) => (takes.push(a.renew), o.lock ? o.lock.acquire(deckId, userId, a) : o.acquire ? o.acquire(++acquires, a.renew) : true),
     release: async (deckId, userId) => { released.push(deckId); await o.lock?.release(deckId, userId); },
     log: async (row) => { logs.push(row); },
     current: async () => (o.current == null ? null : { versionId: "v-base", html: o.current }),
@@ -79,9 +82,9 @@ function turn(o: {
   const outcome = runPageTurn({
     deck, userId: "user-1", message: "标题大一点，换成蓝色",
     attachments: [{ id: "f-1", name: "logo.png", text: "a logo", isImage: true }],
-    signal: o.signal ?? new AbortController().signal, onEvent: (e) => events.push(e),
+    signal: o.signal ?? new AbortController().signal, onEvent: (e) => events.push(e), lockHeld: o.lockHeld,
   }, io);
-  return { outcome, calls, events, saved, released, logs, imageCalls };
+  return { outcome, calls, events, saved, released, logs, imageCalls, takes };
 }
 
 test("the first turn drafts the whole page, fills images and saves it", async () => {
@@ -281,4 +284,18 @@ test("an empty patch on a page with nothing left to draw is rewritten", async ()
   const t = turn({ current: DOC, edit: emptyPatch, rewrite: [DOC, end()] });
   assert.equal((await t.outcome).status, "saved");
   assert.deepEqual(t.calls, ["edit", "rewrite"]);
+});
+
+test("a turn whose caller already holds the lock only renews it, and still releases it", async () => {
+  const t = turn({ lockHeld: true, draft: [DOC, end()] });
+  assert.equal((await t.outcome).status, "saved");
+  assert.deepEqual(t.takes, [true], "no strict take: the caller took the lock before storing the message");
+  assert.deepEqual(t.released, ["deck-1"]);
+});
+
+test("images stop at the turn's deadline, and the page is still saved with what was drawn", async () => {
+  const clock = fakeClock();
+  const t = turn({ clock, draft: [DOC, end()], onImages: (signal) => { clock.expire(); assert.ok(signal.aborted, "the image phase sees the deadline"); } });
+  assert.equal((await t.outcome).status, "saved");
+  assert.equal(t.saved.length, 1);
 });

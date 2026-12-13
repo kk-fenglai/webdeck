@@ -67,7 +67,7 @@ function imageNote(r: { generated: number; leftover: number; failed: number }, z
  * Writes one turn under the page's lock: the first turn drafts the whole page; later turns ask for replacements and
  * fall back to one full rewrite when they do not apply. Image placeholders are then filled and the page is saved as a
  * new version with the reply. Nothing is saved when the turn fails, the lock is lost, or the signal fires; the lock is
- * released in every case. Model calls stop at the turn's deadline (TURN_BUDGET_MS), and images are drawn only when
+ * released in every case (also when the caller took it: `lockHeld`). Model calls stop at the turn's deadline (TURN_BUDGET_MS), and images are drawn only when
  * IMAGE_RESERVE_MS of it is left.
  */
 export async function runPageTurn(o: {
@@ -75,6 +75,8 @@ export async function runPageTurn(o: {
   /** The files linked to the page: what the model may cite, and the only files an image slot may show. */
   attachments: PageAttachment[];
   signal: AbortSignal; onEvent: (e: PageEvent) => void;
+  /** The caller already took the lock strictly (before storing the message); the turn only renews and releases it. */
+  lockHeld?: boolean;
 }, io: PageTurnIo = defaultIo): Promise<PageTurnOutcome> {
   const { deck, userId, message, attachments, signal } = o;
   const deadlineAt = io.clock.now() + TURN_BUDGET_MS;
@@ -144,7 +146,7 @@ export async function runPageTurn(o: {
   };
 
   // Strict: a turn already running for this same user (another tab, a double submit) also keeps this one out.
-  if (!(await io.acquire(deck.id, userId, { renew: false }))) return busy();
+  if (!o.lockHeld && !(await io.acquire(deck.id, userId, { renew: false }))) return busy();
   try {
     stopIfAborted();
     const current = await io.current(deck.id);
@@ -154,7 +156,8 @@ export async function runPageTurn(o: {
     stopIfStopped();
 
     const generate = deadlineAt - io.clock.now() >= IMAGE_RESERVE_MS;
-    const images = await io.resolveImages({ deck, userId, html: result.html, files: new Set(attachments.map((a) => a.id)), generate, signal });
+    // Images stop at the deadline too (unfinished ones stay placeholders), so the save still fits in the route's limit.
+    const images = await io.resolveImages({ deck, userId, html: result.html, files: new Set(attachments.map((a) => a.id)), generate, signal: modelSignal });
     o.onEvent({ type: "images", generated: images.generated, leftover: images.leftover, failed: images.failed });
     stopIfAborted();
     const zh = pageLang(message) === "zh-CN";

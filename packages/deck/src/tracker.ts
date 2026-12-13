@@ -14,7 +14,8 @@ export type TrackerConfig = {
 };
 
 export function trackerScript(cfg: TrackerConfig): string {
-  const config = JSON.stringify({ pollMs: 60000, labels: { updated: "This proposal was updated", reload: "Reload" }, ...cfg });
+  // Config values come from visitors (the gate's email): no "<", so none can close this script element.
+  const config = JSON.stringify({ pollMs: 60000, labels: { updated: "This proposal was updated", reload: "Reload" }, ...cfg }).replace(/</g, "\\u003c");
   return `<script data-webdeck-tracker>(function(){
 var C=${config};
 if(C.owner){console.debug("[webdeck] owner view, tracking off");}

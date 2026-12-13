@@ -1,0 +1,1 @@
+CREATE INDEX "page_images_deck" ON "page_images" USING btree ("deck_id");

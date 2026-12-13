@@ -9,7 +9,7 @@ import { MAX_MESSAGE } from "@/lib/reports/run-turn";
 import { sourceBody } from "@/lib/reports/source-text";
 import { loadSources } from "@/lib/reports/store";
 import { markFailedTurns } from "@/lib/reports/studio";
-import { busyMessage, lockHolderName, lockState } from "@/lib/pages/lock";
+import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
 import { runPageTurn, type PageEvent } from "@/lib/pages/run-page-turn";
 
 export const dynamic = "force-dynamic";
@@ -30,7 +30,8 @@ function parseBody(raw: unknown): Body | null {
 /**
  * One chat turn of a free page. Sends `turn` with the stored user message id, then server-sent events named after
  * PageEvent.type (progress, images, reply) and a final `done` or `error`. Nothing is saved on error or when the
- * client disconnects. Answers 409 without storing the message while the page's lock is held, by anyone.
+ * client disconnects. Takes the page's lock before storing the message, and answers 409 without storing it while the
+ * lock is held, by anyone.
  */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const m = await currentMembership();
@@ -47,20 +48,26 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const body = parseBody(await req.json().catch(() => null));
   if (!body) return NextResponse.json({ error: "bad request" }, { status: 400 });
   const { message, attachments, retryOf } = body;
-  // "mine" is busy too: this user already has a turn running on the page (another tab, a double submit).
-  if (lockState(deck, m.user.id, new Date()) !== "free") {
-    return NextResponse.json({ error: busyMessage(await lockHolderName(deck.id, m.user.id)) }, { status: 409 });
-  }
-
   const [stored, sources] = await Promise.all([
     db.select({ id: deckMessages.id, role: deckMessages.role }).from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
     loadSources(deck.id),
   ]);
   if (unlinkedAttachments(attachments, sources.map((s) => s.id)).length) return NextResponse.json({ error: "bad attachments" }, { status: 400 });
-  // Only a user message that never got a reply may be replaced (and only in this deck).
-  const replaced = retryOf ? markFailedTurns(stored).find((s) => s.id === retryOf && s.failed) : undefined;
-  if (replaced) await db.delete(deckMessages).where(and(eq(deckMessages.id, replaced.id), eq(deckMessages.deckId, deck.id)));
-  const [userMessage] = await db.insert(deckMessages).values({ deckId: deck.id, userId: m.user.id, role: "user", content: message, attachments }).returning();
+  // Strict: a turn already running, by anyone and also by this user (another tab, a double submit), keeps this one out
+  // before its message is stored. From here the lock is released by runPageTurn, or below if storing fails.
+  if (!(await acquireLock(deck.id, m.user.id, { renew: false }))) {
+    return NextResponse.json({ error: busyMessage(await lockHolderName(deck.id, m.user.id)) }, { status: 409 });
+  }
+  let userMessage: typeof deckMessages.$inferSelect;
+  try {
+    // Only a user message that never got a reply may be replaced (and only in this deck).
+    const replaced = retryOf ? markFailedTurns(stored).find((s) => s.id === retryOf && s.failed) : undefined;
+    if (replaced) await db.delete(deckMessages).where(and(eq(deckMessages.id, replaced.id), eq(deckMessages.deckId, deck.id)));
+    [userMessage] = await db.insert(deckMessages).values({ deckId: deck.id, userId: m.user.id, role: "user", content: message, attachments }).returning();
+  } catch (e) {
+    await releaseLock(deck.id, m.user.id).catch(() => {});
+    throw e;
+  }
 
   const abort = new AbortController();
   if (req.signal.aborted) abort.abort();
@@ -76,7 +83,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       send({ type: "turn", messageId: userMessage.id });
       try {
         const turn = await runPageTurn({
-          deck, userId: m.user.id, message, signal: abort.signal, onEvent: send,
+          deck, userId: m.user.id, message, signal: abort.signal, onEvent: send, lockHeld: true,
           attachments: sources.map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
         });
         if (turn.status === "saved") send({ type: "done", versionId: turn.versionId });
