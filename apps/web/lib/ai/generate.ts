@@ -7,6 +7,7 @@ import { structured, MODEL, MOCK, logRun } from "./client";
 import { Proposal, Revision, Shortlist, Translation, type ProposalT } from "./schemas";
 import { COPY_RULES, findStyleProblems } from "./style-rules";
 import { themeDesign } from "@webdeck/deck/designs";
+import { lockProtected } from "./protect";
 
 type Card = typeof productCards.$inferSelect;
 type Org = typeof orgs.$inferSelect;
@@ -211,16 +212,14 @@ function reassemble(template: (string | number)[], map: Map<number, string>) {
   return template.map((t) => (typeof t === "string" ? t.replace(/\u0000(\d+)\u0000/g, (_, id) => map.get(+id) ?? "") : "")).join("\n");
 }
 
-const PROTECT = /(\[\[[^\]]*\]\]|\{\{src:[^}]*\}\}|\]\([^)]*\)|https?:\/\/\S+|`[^`]*`|\*\*|\d[\d.,%]*\s?(?:mm|cm|m|kg|g|pcs|sets|USD|EUR|€|\$|¥)?)/g;
 
 export async function translateMarkdown(opts: { orgId: string; deckId: string; userId: string; markdown: string; from: string; to: string }) {
   const terms = await db.select().from(glossary).where(eq(glossary.orgId, opts.orgId));
   const { segs, template } = segment(opts.markdown);
   // lock glossary terms and protected tokens behind ⟦n⟧ markers so the model cannot alter them
   const locked: string[] = [];
-  const lock = (s: string) => s.replace(PROTECT, (m) => { locked.push(m); return `⟦${locked.length - 1}⟧`; });
   const glossaryMap = new Map(terms.map((t) => [t.term, t.translations[opts.to] || t.term]));
-  const prepared = segs.map((s) => ({ id: s.id, text: lock(s.text) }));
+  const prepared = segs.map((s) => ({ id: s.id, text: lockProtected(s.text, locked) }));
   const started = Date.now();
   try {
     let out: { id: number; text: string }[]; let usage: { input_tokens: number; output_tokens: number } | null = null; let provider = MODEL;
@@ -247,9 +246,9 @@ export async function translateMarkdown(opts: { orgId: string; deckId: string; u
 }
 
 function translateSystem(from: string, to: string, gl: [string, string][]) {
-  return `You translate segments of a B2B export sales proposal from ${from} to ${to}.
-Return every segment id with its translation. Keep markers like ⟦3⟧ exactly where they are — they stand for numbers, links and protected terms. Do not translate or alter them.
-Keep Markdown inline formatting. Use the register of a professional sales document in ${to}.${gl.length ? `\nGlossary (always render the left side as the right side): ${gl.map(([a, b]) => `${a} → ${b}`).join("; ")}` : ""}`;
+  return `You translate segments of a business slide deck from ${from} to ${to}.
+Return every segment id with its translation. Keep markers like ⟦3⟧ exactly where they are — they stand for numbers, data values, links and protected terms. Do not translate or alter them.
+Keep Markdown inline formatting. Use the register of a professional business document in ${to}.${gl.length ? `\nGlossary (always render the left side as the right side): ${gl.map(([a, b]) => `${a} → ${b}`).join("; ")}` : ""}`;
 }
 
 // ---------- mock proposal (local runs without an API key) ----------

@@ -157,7 +157,7 @@ export async function publishDeck(deck: Deck, org: Org, userId: string, settings
 
 /**
  * The version the link will serve. A free page's version is already its served source, so its current version is
- * published unchanged. Proposals reuse the current version when nothing changed since; reports always get a fresh one.
+ * published unchanged. Slides always get a fresh one.
  */
 async function versionToPublish(deck: Deck, org: Org, userId: string, exec: DbExecutor): Promise<{ versionId: string; version: number }> {
   const current = deck.currentVersionId
@@ -174,13 +174,22 @@ async function versionToPublish(deck: Deck, org: Org, userId: string, exec: DbEx
   return { versionId: v.id, version: v.version };
 }
 
-/** Renders every translation into HTML and stores it next to the publication, so the reader can switch languages. */
+/**
+ * Renders every translation into HTML and stores it next to the publication, so the reader can switch languages. Each
+ * language is rendered with the published version's numbers, so every language shows the same values.
+ */
 export async function snapshotLanguages(deck: Deck, org: Org, publicationId: string, version: number, exec: DbExecutor = db) {
   const trs = await exec.select().from(deckTranslations).where(eq(deckTranslations.deckId, deck.id));
-  const [pub] = await exec.select({ slug: publications.slug }).from(publications).where(eq(publications.id, publicationId)).limit(1);
+  const [pub] = await exec.select({ slug: publications.slug, data: deckVersions.data }).from(publications)
+    .innerJoin(deckVersions, eq(deckVersions.id, publications.versionId)).where(eq(publications.id, publicationId)).limit(1);
   await exec.delete(publicationLangs).where(eq(publicationLangs.publicationId, publicationId));
-  if (!trs.length) return;
-  const rows = trs.map((t) => ({ publicationId, lang: t.lang, version, html: renderDeckHtml({ ...deck, lang: t.lang }, org, t.markdown, pub?.slug).html }));
+  if (!trs.length || !pub) return;
+  const data = pub.data ?? undefined;
+  const [embedFor, names] = data ? await Promise.all([reportEmbedFor(deck, data, exec), sourceFileNames(deck.id, exec)]) : [undefined, undefined];
+  const rows = trs.map((t) => ({
+    publicationId, lang: t.lang, version,
+    html: renderDeckHtml({ ...deck, lang: t.lang }, org, t.markdown, pub.slug, data, embedFor?.(version), names).html,
+  }));
   await exec.insert(publicationLangs).values(rows);
 }
 
