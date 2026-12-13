@@ -1,7 +1,7 @@
 import type { publications } from "@/lib/db/schema";
 import { pageAnalytics } from "@/lib/analytics";
 import { getI18n } from "@/lib/i18n/server";
-import { Empty, Stat } from "@/app/(studio)/decks/[id]/analytics-panel";
+import { Empty, Stat } from "@/app/(studio)/slides/[id]/analytics-panel";
 
 /** The page studio's "谁看了" panel: opens, total time and deepest scroll of the public link, then each recent open. */
 export async function PageAnalyticsPanel({ pub }: { pub: typeof publications.$inferSelect | null }) {

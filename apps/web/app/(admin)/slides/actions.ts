@@ -5,18 +5,19 @@ import { revalidatePath } from "next/cache";
 import { and, asc, eq, ilike, inArray, isNull, or } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
-import { deckPermissions, deckValues, decks, departments, members, users } from "@/lib/db/schema";
-import { requireMembership } from "@/lib/tenant";
+import { deckPermissions, deckTranslations, deckValues, deckVersions, decks, departments, members, publications, users } from "@/lib/db/schema";
+import { requireMembership, type Membership } from "@/lib/tenant";
 import { isSlides } from "@/lib/kinds";
 import { accessFor, loadSpace, requireLevel } from "@/lib/slides/permissions";
 import { loadDeckData } from "@/lib/slides/store";
 import { applyManualEdit } from "@/lib/slides/studio";
 import { periodFor } from "@/lib/slides/period";
 import { pageLang } from "@/lib/first-turn";
-import { revokePublication } from "@/lib/publish";
+import { createVersion, revokePublication, snapshotLanguages } from "@/lib/publish";
+import { translateMarkdown } from "@/lib/ai/generate";
+import { aiAvailable, describeAiError } from "@/lib/ai/client";
 import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
-import { shareUrl } from "@/lib/urls";
 import type { Action } from "@/lib/slides/permissions-core";
 import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/slides/sharing";
 import type { Level } from "@/lib/slides/types";
@@ -126,10 +127,10 @@ export async function updateValue(deckId: string, key: string, value: number | s
 }
 
 /**
- * Renames a page and files it under a department (or takes it out of one). Whoever may edit may rename; changing the
- * department or period changes who sees the page, so that needs 可管理.
+ * Renames the slides, sets who they are for, and files them under a department (or takes them out of one). Whoever may
+ * edit may rename; changing the department or period changes who sees them, so that needs 可管理.
  */
-export async function updateReportInfo(deckId: string, input: { title: string; departmentId: string | null; period: string }): Promise<ActionResult<null>> {
+export async function updateReportInfo(deckId: string, input: { title: string; departmentId: string | null; period: string; customerName?: string; customerCountry?: string }): Promise<ActionResult<null>> {
   return attempt(async () => {
     const { m, deck } = await report(deckId, "edit");
     const title = String(input.title ?? "").trim().slice(0, 120);
@@ -144,7 +145,11 @@ export async function updateReportInfo(deckId: string, input: { title: string; d
         if (!dept || !period) throw new ActionError("请选择部门并填写时间段");
       }
     }
-    await db.update(decks).set({ title, departmentId, period, updatedAt: new Date() }).where(eq(decks.id, deckId));
+    const customer = (v: string | undefined, was: string | null) => (v === undefined ? was : v.trim().slice(0, 120) || null);
+    await db.update(decks).set({
+      title, departmentId, period, updatedAt: new Date(),
+      customerName: customer(input.customerName, deck.customerName), customerCountry: customer(input.customerCountry, deck.customerCountry),
+    }).where(eq(decks.id, deckId));
     revalidatePath(`/slides/${deckId}`);
     revalidatePath("/home");
     return null;
@@ -180,28 +185,111 @@ export async function submitReport(deckId: string): Promise<void> {
   revalidatePath("/home");
 }
 
+/** As `report`, for the dialogs' forms: a missing level comes back to the dialog as a message, not the error page. */
+async function formTarget(id: string, action: Action, tab: string) {
+  const r = await report(id, action).catch((e) => {
+    if (e instanceof Error && e.message === "forbidden") return null;
+    throw e;
+  });
+  if (!r) redirect(`/slides/${id}?tab=${tab}&error=${encodeURIComponent("没有权限")}`);
+  return r;
+}
+
 /**
- * Publishes the current report (Markdown and numbers) to its short link; returns the link. Creating the link
- * needs 可管理; an editor may publish a new version to a link that is already live (spec §8, ruling 9).
- * Runs with the deck row locked and re-read, so it cannot interleave with saving an AI turn.
+ * Publishes the current slides (Markdown, numbers and translations) to the short link, with the link's password,
+ * expiry and email gate. Creating the link needs 可管理, an editor may publish to a live one, and only 可管理 changes the
+ * access settings (publishReportAs).
  */
-export async function publishReport(deckId: string): Promise<ActionResult<{ url: string; version: number }>> {
+export async function publishSlides(formData: FormData) {
+  const id = String(formData.get("id"));
+  const { m, deck } = await formTarget(id, "edit", "publish");
+  const password = String(formData.get("password") ?? "");
+  const expires = String(formData.get("expiresAt") ?? "");
+  const refused = await publishReportAs(m.user.id, m.org, deck, {
+    password: password || undefined,
+    clearPassword: formData.get("clearPassword") === "on",
+    expiresAt: expires ? new Date(expires + "T23:59:59") : null,
+    requireEmail: formData.get("requireEmail") === "on",
+  }).then(() => null, (e) => { if (e instanceof PublishRefused) return e.message; throw e; });
+  if (refused) redirect(`/slides/${id}?tab=publish&error=${encodeURIComponent(refused)}`);
+  revalidatePath(`/slides/${id}`);
+  redirect(`/slides/${id}?tab=publish&published=1`);
+}
+
+/** Turns the public link off (可管理 only). */
+export async function revokeSlidesLink(formData: FormData) {
+  const id = String(formData.get("id"));
+  await formTarget(id, "manage", "publish");
+  await revokePublication(id);
+  revalidatePath(`/slides/${id}`);
+  redirect(`/slides/${id}?tab=publish`);
+}
+
+/** Makes an earlier version's Markdown the draft again; the link keeps what was published until the next publish. */
+export async function restoreSlidesVersion(deckId: string, version: number): Promise<ActionResult<{ markdown: string }>> {
   return attempt(async () => {
     const { m, deck } = await report(deckId, "edit");
-    const pub = await publishReportAs(m.user.id, m.org, deck).catch((e) => { throw e instanceof PublishRefused ? new ActionError(e.message) : e; });
+    const [v] = await db.select({ markdown: deckVersions.markdown }).from(deckVersions)
+      .where(and(eq(deckVersions.deckId, deckId), eq(deckVersions.version, version))).limit(1);
+    if (!v) throw new ActionError("版本不存在");
+    await db.update(decks).set({ markdown: v.markdown, updatedAt: new Date() }).where(eq(decks.id, deckId));
+    await createVersion({ ...deck, markdown: v.markdown }, m.org, v.markdown, m.user.id, `回退到第 ${version} 版`, await loadDeckData(deckId));
     revalidatePath(`/slides/${deckId}`);
-    return { url: shareUrl(pub.slug), version: pub.version };
+    return { markdown: v.markdown };
   });
 }
 
-/** Turns the public link off (可管理 only). Publishing again later needs 可管理 too. */
-export async function revokeReportLink(deckId: string): Promise<ActionResult<null>> {
-  return attempt(async () => {
-    await report(deckId, "manage");
-    await revokePublication(deckId);
-    revalidatePath(`/slides/${deckId}`);
-    return null;
-  });
+// ---------- Translations: editing them spends AI quota, so they need 可编辑 ----------
+
+const languagesTab = (id: string, q: Record<string, string> = {}) => `/slides/${id}?${new URLSearchParams({ tab: "languages", ...q })}`;
+
+async function translateInto(m: Membership, deck: typeof decks.$inferSelect, lang: string) {
+  const { markdown, provider } = await translateMarkdown({ orgId: m.org.id, deckId: deck.id, userId: m.user.id, markdown: deck.markdown, from: deck.lang, to: lang });
+  const row = { markdown, sourceVersionId: deck.currentVersionId, stale: false, provider, updatedAt: new Date() };
+  await db.insert(deckTranslations).values({ deckId: deck.id, lang, ...row })
+    .onConflictDoUpdate({ target: [deckTranslations.deckId, deckTranslations.lang], set: row });
+}
+
+export async function translateSlides(formData: FormData) {
+  const id = String(formData.get("id"));
+  const lang = String(formData.get("lang") ?? "");
+  const { m, deck } = await formTarget(id, "edit", "languages");
+  if (!lang || lang === deck.lang) redirect(languagesTab(id));
+  if (!aiAvailable()) redirect(languagesTab(id, { error: "未配置 AI 密钥" }));
+  const failed = await translateInto(m, deck, lang).then(() => null, (e) => "翻译失败：" + describeAiError(e));
+  if (failed) redirect(languagesTab(id, { error: failed }));
+  revalidatePath(`/slides/${id}`);
+  redirect(languagesTab(id, { done: lang }));
+}
+
+export async function translateAllStaleSlides(formData: FormData) {
+  const id = String(formData.get("id"));
+  const { m, deck } = await formTarget(id, "edit", "languages");
+  const stale = await db.select({ lang: deckTranslations.lang }).from(deckTranslations).where(and(eq(deckTranslations.deckId, id), eq(deckTranslations.stale, true)));
+  for (const { lang } of stale) {
+    const failed = await translateInto(m, deck, lang).then(() => null, (e) => `${lang} 翻译失败：` + describeAiError(e));
+    if (failed) redirect(languagesTab(id, { error: failed }));
+  }
+  revalidatePath(`/slides/${id}`);
+  redirect(languagesTab(id, { done: "all" }));
+}
+
+export async function removeSlidesTranslation(formData: FormData) {
+  const id = String(formData.get("id"));
+  await formTarget(id, "edit", "languages");
+  await db.delete(deckTranslations).where(and(eq(deckTranslations.deckId, id), eq(deckTranslations.lang, String(formData.get("lang")))));
+  revalidatePath(`/slides/${id}`);
+  redirect(languagesTab(id));
+}
+
+/** Pushes the current translations to the live link without publishing a new version. */
+export async function republishSlidesLanguages(formData: FormData) {
+  const id = String(formData.get("id"));
+  const { m, deck } = await formTarget(id, "edit", "languages");
+  const [pub] = await db.select().from(publications).where(eq(publications.deckId, id)).limit(1);
+  if (pub && !pub.revokedAt) await snapshotLanguages(deck, m.org, pub.id, pub.version);
+  revalidatePath(`/slides/${id}`);
+  redirect(languagesTab(id, { done: "published" }));
 }
 
 /** Deletes the report (可管理 only), with everything that belongs to it (see deleteSpaceDeck). */

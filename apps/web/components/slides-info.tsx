@@ -12,7 +12,7 @@ type Options = Awaited<ReturnType<typeof reportOptions>>;
  * department's report, which can then be submitted; only someone who manages the page may change where it is filed.
  */
 export function ReportInfo({ deck, canEdit, canManage, onSaved }: {
-  deck: { id: string; title: string; departmentId: string | null; department: string; period: string; owner: string };
+  deck: { id: string; title: string; departmentId: string | null; department: string; period: string; owner: string; customerName: string; customerCountry: string };
   canEdit: boolean;
   canManage: boolean;
   onSaved: () => void;
@@ -23,6 +23,8 @@ export function ReportInfo({ deck, canEdit, canManage, onSaved }: {
   const [title, setTitle] = useState(deck.title);
   const [deptId, setDeptId] = useState(deck.departmentId ?? "");
   const [period, setPeriod] = useState(deck.period);
+  const [customerName, setCustomerName] = useState(deck.customerName);
+  const [customerCountry, setCustomerCountry] = useState(deck.customerCountry);
   const [options, setOptions] = useState<Options | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +38,8 @@ export function ReportInfo({ deck, canEdit, canManage, onSaved }: {
 
   if (!canEdit) {
     const rows: [string, string][] = [["标题", deck.title], ["部门", deck.department], ["时间段", deck.period], ["负责人", deck.owner]];
+    if (deck.customerName) rows.push(["客户公司", deck.customerName]);
+    if (deck.customerCountry) rows.push(["客户国家 / 地区", deck.customerCountry]);
     return (
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 px-5 py-4 text-sm">
         {rows.map(([k, v]) => (
@@ -49,14 +53,15 @@ export function ReportInfo({ deck, canEdit, canManage, onSaved }: {
   }
 
   const departments = options?.departments ?? [];
-  const changed = title.trim() !== deck.title || deptId !== (deck.departmentId ?? "") || (deptId !== "" && period.trim() !== deck.period);
+  const changed = title.trim() !== deck.title || deptId !== (deck.departmentId ?? "") || (deptId !== "" && period.trim() !== deck.period)
+    || customerName.trim() !== deck.customerName || customerCountry.trim() !== deck.customerCountry;
   const ready = title.trim() !== "" && (deptId === "" || period.trim() !== "");
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!ready || busy) return;
     setBusy(true);
     setError(null);
-    const r = await updateReportInfo(deck.id, { title, departmentId: deptId || null, period }).catch(() => ({ ok: false as const, error: "保存失败" }));
+    const r = await updateReportInfo(deck.id, { title, departmentId: deptId || null, period, customerName, customerCountry }).catch(() => ({ ok: false as const, error: "保存失败" }));
     setBusy(false);
     if (!r.ok) { setError(r.error); return; }
     router.refresh();
@@ -87,7 +92,17 @@ export function ReportInfo({ deck, canEdit, canManage, onSaved }: {
           </label>
         )}
       </div>
-      {canManage && <p className="text-xs text-muted">{t("归入部门后，这份网页就是该部门的汇报，可以提交，部门成员按部门的设置看到它。")}</p>}
+      {canManage && <p className="text-xs text-muted">{t("归入部门后，这份幻灯片就是该部门的汇报，可以提交，部门成员按部门的设置看到它。")}</p>}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <label className="block text-sm font-semibold">
+          {t("客户公司（可不填）")}
+          <input maxLength={120} value={customerName} disabled={busy} onChange={(e) => setCustomerName(e.target.value)} className="input mt-1 block" />
+        </label>
+        <label className="block text-sm font-semibold">
+          {t("客户国家 / 地区（可不填）")}
+          <input maxLength={120} value={customerCountry} disabled={busy} onChange={(e) => setCustomerCountry(e.target.value)} className="input mt-1 block" />
+        </label>
+      </div>
       <p className="text-sm text-muted">{t("负责人")} · {deck.owner || "—"}</p>
       {error && <p className="note-warn">{translateMsg(lang, error)}</p>}
       <div className="flex justify-end">

@@ -1,12 +1,19 @@
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { deckMessages, decks, deckSources, deckVersions, departments, knowledgeFiles, publications, users } from "@/lib/db/schema";
+import { deckMessages, decks, deckSources, deckTranslations, deckVersions, departments, knowledgeFiles, publicationLangs, publications, users } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
 import { accessFor, levelFor } from "@/lib/slides/permissions";
+import { can } from "@/lib/slides/permissions-core";
+import { getLang } from "@/lib/i18n/server";
+import { translateMsg } from "@/lib/i18n/core";
+import { publishSlides, revokeSlidesLink } from "@/app/(admin)/slides/actions";
+import { PublishPanel } from "./publish-panel";
+import { AnalyticsPanel } from "./analytics-panel";
+import { TranslationsPanel } from "./translations-panel";
 import { loadDeckData } from "@/lib/slides/store";
 import { shareUrl } from "@/lib/urls";
-import { ReportStudio } from "@/components/slides-studio";
+import { SlidesStudio } from "@/components/slides-studio";
 import { isSlides, SLIDES_KINDS } from "@/lib/kinds";
 
 export const dynamic = "force-dynamic";
@@ -15,12 +22,12 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const m = await requireMembership();
   const { id } = await params;
   const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id), inArray(decks.kind, SLIDES_KINDS))).limit(1);
-  // the title is content too: only people who may open the report see it
+  // the title is content too: only people who may open the slides see them
   const allowed = deck && (await levelFor(m.user.id, m.org.id, deck));
   return { title: allowed ? deck.title : "WebDeck" };
 }
 
-export default async function ReportPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function SlidesPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const m = await requireMembership();
   const { id } = await params;
   const sp = await searchParams;
@@ -37,7 +44,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
     loadDeckData(deck.id),
     db.select().from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
     db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name }).from(deckSources).innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deck.id)),
-    db.select({ version: deckVersions.version, note: deckVersions.note, createdAt: deckVersions.createdAt }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(30),
+    db.select({ version: deckVersions.version, note: deckVersions.note, createdAt: deckVersions.createdAt, slideTitles: deckVersions.slideTitles }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(30),
     db.select().from(publications).where(eq(publications.deckId, deck.id)).limit(1),
     deck.departmentId ? db.select({ name: departments.name }).from(departments).where(eq(departments.id, deck.departmentId)).limit(1) : Promise.resolve([]),
     db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, deck.ownerId)).limit(1),
@@ -54,9 +61,21 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   const attachmentNames = { ...files, ...Object.fromEntries(oldFiles.map((f) => [f.id, f.name])) };
   const people = { ...Object.fromEntries(editors.map((u) => [u.id, u.name || u.email || ""])), [m.user.id]: m.user.name || m.user.email };
 
+  // Link settings, readers and translations are for the people who work on the slides, not for viewers.
+  const canEdit = can(access.level, "edit", access);
+  const [translations, publishedLangs] = canEdit ? await Promise.all([
+    db.select().from(deckTranslations).where(eq(deckTranslations.deckId, deck.id)).orderBy(deckTranslations.lang),
+    pub ? db.select({ lang: publicationLangs.lang }).from(publicationLangs).where(eq(publicationLangs.publicationId, pub.id)).then((rs) => rs.map((r) => r.lang)) : [],
+  ]) : [[], []];
+  const latest = versions[0];
+  const error = initialQuery.error && initialQuery.error !== "forbidden" ? translateMsg(await getLang(), initialQuery.error) : undefined;
+
   return (
-    <ReportStudio
-      deck={{ id: deck.id, title: deck.title, theme: deck.theme, lang: deck.lang, period: deck.period ?? "", departmentId: deck.departmentId, department: dept?.name ?? "", owner: owner?.name || owner?.email || "", submitted: !!deck.submittedAt }}
+    <SlidesStudio
+      deck={{
+        id: deck.id, title: deck.title, theme: deck.theme, lang: deck.lang, period: deck.period ?? "", departmentId: deck.departmentId, department: dept?.name ?? "",
+        owner: owner?.name || owner?.email || "", submitted: !!deck.submittedAt, customerName: deck.customerName ?? "", customerCountry: deck.customerCountry ?? "",
+      }}
       markdown={deck.markdown}
       data={data}
       messages={messages.map((msg) => ({
@@ -72,6 +91,14 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
       versions={versions.map((v) => ({ version: v.version, note: v.note ?? "", at: v.createdAt.toISOString() }))}
       publication={pub && !pub.revokedAt ? { url: shareUrl(pub.slug), version: pub.version } : null}
       initialQuery={initialQuery}
+      slots={canEdit ? {
+        publish: <PublishPanel deck={deck} pub={pub ?? null} latestVersion={latest?.version ?? 0} justPublished={initialQuery.published === "1"}
+          actions={{ publish: publishSlides, revoke: revokeSlidesLink }} canManage={access.level === "manage"} />,
+        analytics: <AnalyticsPanel deck={deck} pub={pub ?? null} slideTitles={latest?.slideTitles ?? []} />,
+        languages: <TranslationsPanel deck={deck} pub={pub ?? null} translations={translations} publishedLangs={publishedLangs}
+          msg={{ done: initialQuery.done, error: initialQuery.tab === "languages" ? error : undefined }} />,
+      } : null}
+      error={initialQuery.tab === "publish" ? error : undefined}
     />
   );
 }

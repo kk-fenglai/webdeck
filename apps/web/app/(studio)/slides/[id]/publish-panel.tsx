@@ -1,7 +1,6 @@
 import QRCode from "qrcode";
 import type { decks, publications } from "@/lib/db/schema";
 import { shareUrl } from "@/lib/urls";
-import { publish, revoke } from "@/app/(admin)/decks/actions";
 import { Field } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
 import { CopyButton, ConfirmButton } from "@/components/client";
@@ -11,20 +10,20 @@ type Deck = typeof decks.$inferSelect; type Pub = typeof publications.$inferSele
 type FormAction = (formData: FormData) => Promise<void>;
 
 /**
- * Short link, QR code and access control of a proposal, or of a free page when given the page actions. A page has no
- * WhatsApp or email text: those are written for a customer proposal. Without `canManage` (a page's editor) the panel
- * only publishes: the access settings and revoking are 可管理's, and the server keeps them out of an editor's publish too.
+ * Short link, QR code and access control of slides or a free page. A page has no WhatsApp or email text: those are
+ * written for slides sent to a customer. Without `canManage` (an editor) the panel only publishes: the access settings
+ * and revoking are 可管理's, and the server keeps them out of an editor's publish too.
  */
-export async function PublishPanel({ deck, pub, latestVersion, justPublished, actions = { publish, revoke }, canManage = true }: {
-  deck: Deck; pub: Pub | null; latestVersion: number; justPublished: boolean; actions?: { publish: FormAction; revoke: FormAction }; canManage?: boolean;
+export async function PublishPanel({ deck, pub, latestVersion, justPublished, actions, canManage }: {
+  deck: Deck; pub: Pub | null; latestVersion: number; justPublished: boolean; actions: { publish: FormAction; revoke: FormAction }; canManage: boolean;
 }) {
   const { t, fmtDate } = await getI18n();
-  const proposal = deck.kind !== "page";
+  const slides = deck.kind !== "page";
   const live = pub && !pub.revokedAt;
   const url = pub ? shareUrl(pub.slug) : null;
   const qr = url ? await QRCode.toString(shareUrl(pub!.slug, "qr"), { type: "svg", margin: 1, width: 180, color: { dark: "#0d0d0d", light: "#ffffff" } }) : null;
   const waText = `${deck.title}\n${url ? shareUrl(pub!.slug, "wa") : ""}`;
-  const mailBody = `Hi${deck.customerName ? " " + deck.customerName : ""},\n\nPlease find our proposal here: ${url ? shareUrl(pub!.slug, "em") : ""}\n\nIt opens on any phone, no download needed.\n`;
+  const mailBody = `Hi${deck.customerName ? " " + deck.customerName : ""},\n\nPlease find our slides here: ${url ? shareUrl(pub!.slug, "em") : ""}\n\nIt opens on any phone, no download needed.\n`;
 
   return (
     <div className="space-y-6 px-5 py-5">
@@ -38,7 +37,7 @@ export async function PublishPanel({ deck, pub, latestVersion, justPublished, ac
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <CopyButton text={url!} label={t("复制链接")} className="btn-ghost h-9 px-4" />
                 <a className="btn-ghost h-9 px-4" href={`/p/${pub!.slug}`} target="_blank" rel="noopener">{t("打开链接")}</a>
-                {proposal && (
+                {slides && (
                   <>
                     <a className="btn-ghost h-9 px-4" href={`https://wa.me/?text=${encodeURIComponent(waText)}`} target="_blank" rel="noopener">{t("发到 WhatsApp")}</a>
                     <a className="btn-ghost h-9 px-4" href={`mailto:?subject=${encodeURIComponent(deck.title)}&body=${encodeURIComponent(mailBody)}`}>{t("发邮件")}</a>
@@ -70,8 +69,8 @@ export async function PublishPanel({ deck, pub, latestVersion, justPublished, ac
         {canManage && <>
         <div className="label">{t("访问控制（可选）")}</div>
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label={t(pub?.passwordHash ? "新密码（留空保持不变）" : "访问密码")} hint={t(pub?.passwordHash ? "当前已设密码" : proposal ? "客户打开时需要输入" : "打开链接时需要输入")}>
-            <input name="password" type="text" className="input" autoComplete="off" placeholder={proposal ? t("例如 mueller2026") : undefined} />
+          <Field label={t(pub?.passwordHash ? "新密码（留空保持不变）" : "访问密码")} hint={t(pub?.passwordHash ? "当前已设密码" : slides ? "客户打开时需要输入" : "打开链接时需要输入")}>
+            <input name="password" type="text" className="input" autoComplete="off" placeholder={slides ? t("例如 mueller2026") : undefined} />
           </Field>
           <Field label={t("有效期至")} hint={t("过期后显示「链接已过期」")}>
             <input name="expiresAt" type="date" className="input" defaultValue={pub?.expiresAt ? pub.expiresAt.toISOString().slice(0, 10) : ""} />
@@ -88,13 +87,13 @@ export async function PublishPanel({ deck, pub, latestVersion, justPublished, ac
         <form action={actions.revoke} className="border-t border-line pt-6">
           <input type="hidden" name="id" value={deck.id} />
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <p className="min-w-0 flex-1 text-sm text-muted">{t(proposal ? "让链接立即失效。适用于链接被转发给第三方，或报价已经作废。" : "让链接立即失效。")}</p>
-            <ConfirmButton confirm={t(proposal ? "确定让这个链接失效？客户打开时会看到「方案已撤回」。" : "确定让这个链接失效？拿到链接的人将无法再打开。")} type="submit">{t("撤回链接")}</ConfirmButton>
+            <p className="min-w-0 flex-1 text-sm text-muted">{t(slides ? "让链接立即失效。适用于链接被转发给第三方，或报价已经作废。" : "让链接立即失效。")}</p>
+            <ConfirmButton confirm={t(slides ? "确定让这个链接失效？客户打开时会看到「方案已撤回」。" : "确定让这个链接失效？拿到链接的人将无法再打开。")} type="submit">{t("撤回链接")}</ConfirmButton>
           </div>
         </form>
       )}
 
-      {proposal && <div className="grid gap-6 border-t border-line pt-6 text-sm text-muted sm:grid-cols-2">
+      {slides && <div className="grid gap-6 border-t border-line pt-6 text-sm text-muted sm:grid-cols-2">
         <div>
           <div className="label mb-2 text-text">{t("客户会看到什么")}</div>
           <ul className="list-disc space-y-1 pl-4">

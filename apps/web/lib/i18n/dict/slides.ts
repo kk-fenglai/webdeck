@@ -165,4 +165,17 @@ export const REPORTS: Record<string, string> = {
   标题: "Title",
   选一页查看它用到的数字: "Pick a slide to see the numbers it uses",
   "删除失败，请重试": "Could not delete, please try again",
+  // merged slides studio
+  幻灯片: "Slides",
+  幻灯片信息: "Slide info",
+  "客户公司（可不填）": "Customer company (optional)",
+  "客户国家 / 地区（可不填）": "Customer country / region (optional)",
+  "把第 {n} 版恢复成最新版本？发布后读者才会看到。": "Make version {n} the latest again? Readers see it once you publish.",
+  "恢复失败，请重试": "Could not restore, please try again",
+  "用上这些文件，更新这份幻灯片": "Use these files to update the slides",
+  "根据这些文件做一份幻灯片": "Make slides from these files",
+  "删除后无法恢复，对外链接也会失效。确定删除这份幻灯片？": "This cannot be undone and the public link stops working. Delete these slides?",
+  "这份幻灯片你只能查看。": "You can only view these slides.",
+  "归入部门后，这份幻灯片就是该部门的汇报，可以提交，部门成员按部门的设置看到它。": "Filed under a department, these slides become that department's report: they can be submitted, and its members see them as the department allows.",
+  "删除第 {n} 页？": "Delete slide {n}?",
 };

@@ -1,9 +1,9 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, FileText, Play } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Check, FileText, Play, Send, Trash2 } from "lucide-react";
 import { buildDeck, themeIndex, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
-import { useT } from "@/components/i18n";
+import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
 import { ReportDataPanel } from "@/components/slides-data-panel";
 import { ReportInfo } from "@/components/slides-info";
@@ -18,9 +18,10 @@ import { PanelComposer } from "@/components/studio/panel-composer";
 import { AttachmentChips, useAttachments } from "@/components/studio/attachments";
 import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
 import { can } from "@/lib/slides/permissions-core";
-import { reportSlides } from "@/lib/slides/turn";
+import { assembleMarkdown, removeSlide, reportSlides } from "@/lib/slides/turn";
 import { markFailedTurns, parseSse, previewMarkdown, streamingData } from "@/lib/slides/studio";
-import { deleteReport, saveReportText, setReportTheme, submitReport } from "@/app/(admin)/slides/actions";
+import { deleteReport, restoreSlidesVersion, saveReportText, setReportTheme, submitReport } from "@/app/(admin)/slides/actions";
+import { translateMsg } from "@/lib/i18n/core";
 import { takeFirstTurn, type FirstTurn } from "@/lib/first-turn";
 
 export type StudioMessage = {
@@ -37,8 +38,11 @@ export type StudioMessage = {
 export type Turn = { slideIndex: number | null; slides: string[]; values: DeckValue[]; charts: DeckChart[]; reply: string };
 
 export type StudioProps = {
-  /** `departmentId` is null for a web page that is not filed under a department; such a page cannot be submitted. */
-  deck: { id: string; title: string; theme: string; lang: string; period: string; departmentId: string | null; department: string; owner: string; submitted: boolean };
+  /** `departmentId` is null for slides not filed under a department; those cannot be submitted. */
+  deck: {
+    id: string; title: string; theme: string; lang: string; period: string; departmentId: string | null; department: string; owner: string; submitted: boolean;
+    customerName: string; customerCountry: string;
+  };
   markdown: string;
   data: DeckData;
   messages: StudioMessage[];
@@ -56,13 +60,21 @@ export type StudioProps = {
   publication: { url: string; version: number } | null;
   /** The page URL's query; old ?tab= values open the matching panel or dialog. */
   initialQuery: Record<string, string | undefined>;
+  /** Server-rendered dialogs and the readers panel, for people who may edit; null for viewers. */
+  slots: { publish: ReactNode; analytics: ReactNode; languages: ReactNode } | null;
+  /** A publish dialog form that came back refused, already translated. */
+  error?: string;
 };
 
 const THROTTLE_MS = 150;
 
-/** The report studio: pages and source files on the left, the live slide in the middle, AI chat and the slide's data on the right. */
-export function ReportStudio(props: StudioProps) {
+/**
+ * The slides studio: pages and source files on the left, the live slide in the middle, and on the right AI chat, the
+ * slide's data, its Markdown and who read it.
+ */
+export function SlidesStudio(props: StudioProps) {
   const t = useT();
+  const { lang } = useLang();
   const { deck, access } = props;
   const ctx = { docDefaults: access.docDefaults, space: access.space };
   const canEdit = can(access.level, "edit", ctx);
@@ -78,9 +90,20 @@ export function ReportStudio(props: StudioProps) {
   const [selected, setSelected] = useState<number | null>(null);
   const [mode, setMode] = useState<PreviewMode>("web");
   const [submitted, setSubmitted] = useState(deck.submitted);
-  const [query] = useState(() => resolveStudioQuery("report", props.initialQuery));
+  const [query, setQuery] = useState(() => resolveStudioQuery("slides", props.initialQuery));
   const [panel, setPanel] = useState<PanelKey>(query.panel);
   const [dialog, setDialog] = useState<DialogKey | null>(query.dialog);
+  // The dialogs' forms redirect back with a new ?tab=… (published, an error, a translation done): follow it.
+  const queryKey = JSON.stringify(props.initialQuery);
+  const [seenQuery, setSeenQuery] = useState(queryKey);
+  if (queryKey !== seenQuery) {
+    const next = resolveStudioQuery("slides", props.initialQuery);
+    setSeenQuery(queryKey);
+    setQuery(next);
+    setDialog(next.dialog);
+  }
+  const [draft, setDraft] = useState<{ index: number; text: string } | null>(null);
+  const analyticsRef = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
   const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/slides/${deck.id}/files`, (id, name) => setFiles((x) => ({ ...x, [id]: name })));
   const [dragging, setDragging] = useState(false);
@@ -145,6 +168,32 @@ export function ReportStudio(props: StudioProps) {
   useEffect(() => () => abort.current?.abort(), []);
   const slides = reportSlides(shownMarkdown);
   const current = selected !== null && selected < build.slides ? selected : null;
+  const target = current ?? 0;
+
+  // The readers panel is server-rendered; mark the selected page's dwell row in it.
+  useEffect(() => {
+    const root = analyticsRef.current;
+    if (!root || panel !== "analytics") return;
+    root.querySelectorAll("[data-slide]").forEach((el) => el.removeAttribute("aria-current"));
+    if (current === null) return;
+    const row = root.querySelector(`[data-slide="${current + 1}"]`);
+    row?.setAttribute("aria-current", "true");
+    row?.scrollIntoView({ block: "nearest" });
+  }, [current, panel]);
+
+  const slideText = draft && draft.index === target ? draft.text : slides[target] ?? "";
+  const editSlide = (value: string) => {
+    setDraft({ index: target, text: value });
+    // an emptied page stays as it was until there is text again: assembleMarkdown never writes an empty page
+    if (!value.trim() || target >= slides.length) return;
+    history.edit(assembleMarkdown(markdown, [value], target));
+  };
+  const deleteSlide = () => {
+    if (slides.length < 2 || !window.confirm(t("删除第 {n} 页？", { n: target + 1 }))) return;
+    history.edit(removeSlide(markdown, target));
+    setDraft(null);
+    setSelected(target > 0 ? target - 1 : 0);
+  };
 
   async function send(message: string, attachments: { id: string; name: string }[], slideIndex: number | null, replaceId?: string) {
     const localId = `local-${Date.now()}`;
@@ -229,7 +278,7 @@ export function ReportStudio(props: StudioProps) {
 
   const sendComposer = () => {
     // files alone are a request too: the sentence nobody typed is filled in
-    const message = text.trim() || (ready.length ? t(hasContent ? "用上这些文件，更新这份网页" : "根据这些文件做一份网页") : "");
+    const message = text.trim() || (ready.length ? t(hasContent ? "用上这些文件，更新这份幻灯片" : "根据这些文件做一份幻灯片") : "");
     if (!canEdit || turn !== null || uploading || !message) return;
     void send(message, ready, current);
     setText("");
@@ -237,7 +286,7 @@ export function ReportStudio(props: StudioProps) {
   };
 
   const remove = async () => {
-    if (!window.confirm(t("删除后无法恢复，对外链接也会失效。确定删除这份汇报？"))) return;
+    if (!window.confirm(t("删除后无法恢复，对外链接也会失效。确定删除这份幻灯片？"))) return;
     try {
       const r = await deleteReport(deck.id); // redirects on success
       if (!r.ok) window.alert(t(r.error));
@@ -247,17 +296,35 @@ export function ReportStudio(props: StudioProps) {
     }
   };
 
+  const [restoring, setRestoring] = useState(false);
+  const restore = async (version: number) => {
+    if (restoring || !window.confirm(t("把第 {n} 版恢复成最新版本？发布后读者才会看到。", { n: version }))) return;
+    setRestoring(true);
+    await flush();
+    const r = await restoreSlidesVersion(deck.id, version).catch(() => ({ ok: false as const, error: "恢复失败，请重试" }));
+    setRestoring(false);
+    if (!r.ok) { window.alert(translateMsg(lang, r.error)); return; }
+    setMarkdown(r.value.markdown);
+    setDraft(null);
+    setDialog(null);
+    router.refresh();
+  };
+
   const timeline = markFailedTurns(messages);
   const generating = turn !== null;
   const hasContent = !!markdown.trim();
-  const kind = STUDIO_KINDS.report;
+  const kind = STUDIO_KINDS.slides;
   const label = (key: string) => t(kind.more.find((m) => m.key === key)?.label ?? key);
 
   const moreItems = [
     { key: "share", label: t("分享"), narrow: true, onSelect: () => setDialog("share") },
     ...(deck.departmentId ? [{ key: "submit", label: t(submitted ? "已提交" : "提交"), narrow: true, disabled: submitted || !canEdit || generating || !hasContent, onSelect: () => void submit() }] : []),
+    ...(props.slots ? [{ key: "languages", label: label("languages"), onSelect: () => setDialog("languages") }] : []),
     { key: "versions", label: label("versions"), onSelect: () => setDialog("versions") },
-    ...(canDownload && hasContent ? [{ key: "download", label: label("download"), href: `/api/decks/${deck.id}/preview?download=1` }] : []),
+    ...(canDownload && hasContent ? [
+      { key: "download", label: label("download"), href: `/api/decks/${deck.id}/preview?download=1` },
+      { key: "pdf", label: label("pdf"), href: `/api/decks/${deck.id}/pdf` },
+    ] : []),
     ...(canEdit ? [{ key: "theme", label: label("theme"), onSelect: () => setDialog("theme") }] : []),
     { key: "info", label: label("info"), onSelect: () => setDialog("info") },
     ...(canManage ? [{ key: "delete", label: label("delete"), danger: true, onSelect: () => void remove() }] : []),
@@ -271,7 +338,7 @@ export function ReportStudio(props: StudioProps) {
         <span role="status" className="text-xs text-muted max-sm:hidden">{t(saveState === "pending" ? "保存中…" : "已保存")}</span>
       )}
       <MoreMenu items={moreItems} />
-      <ShareDialog deckId={deck.id} access={access} publication={props.publication} empty={!hasContent}
+      <ShareDialog deckId={deck.id} access={access}
         open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
       {!deck.departmentId ? null : submitted ? (
         <button type="button" disabled aria-label={t("已提交")} className="btn-ghost h-9 gap-1.5 px-3 max-sm:hidden">
@@ -282,12 +349,21 @@ export function ReportStudio(props: StudioProps) {
           <Check size={16} /><span>{t("提交")}</span>
         </button>
       )}
-      <button type="button" disabled={!hasContent} aria-label={t(kind.primary)} className="btn-primary h-9 gap-1.5 px-3"
+      <button type="button" disabled={!hasContent} aria-label={t("放映")} className="btn-ghost h-9 gap-1.5 px-3"
         onClick={() => window.open(`/api/decks/${deck.id}/preview?mode=present`, "_blank", "noopener")}>
-        <Play size={16} /><span className="hidden sm:inline">{t(kind.primary)}</span>
+        <Play size={16} /><span className="hidden sm:inline">{t("放映")}</span>
       </button>
+      {props.slots && (
+        <button type="button" onClick={() => setDialog("publish")} aria-label={t(props.publication ? "发布设置" : kind.primary)} className="btn-primary h-9 gap-1.5 px-3">
+          <Send size={16} /><span className="hidden sm:inline">{t(props.publication ? "发布设置" : kind.primary)}</span>
+        </button>
+      )}
     </>
   );
+
+  const notes = [
+    query.notice && !dialog && <p key="notice" role="status" className="note bg-background">{t(query.notice.key, query.notice.vars)}</p>,
+  ].filter(Boolean);
 
   const fileList = Object.entries(files);
   const assets = fileList.length > 0 && (
@@ -304,11 +380,30 @@ export function ReportStudio(props: StudioProps) {
     </div>
   );
 
+  const textBody = slides.length === 0 ? (
+    <p className="px-4 pt-1 text-sm text-muted">{t("还没有页面")}</p>
+  ) : (
+    <div className="flex h-full flex-col">
+      <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2">
+        <span className="text-xs text-muted">{t("第 {n} 页", { n: target + 1 })}</span>
+        {editable && <button type="button" onClick={deleteSlide} disabled={slides.length < 2 || generating} title={slides.length < 2 ? t("至少保留一页") : undefined}
+          className="inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-xs text-muted hover:bg-hover disabled:opacity-45">
+          <Trash2 size={14} />{t("删除此页")}
+        </button>}
+      </div>
+      <textarea value={slideText} onChange={(e) => editSlide(e.target.value)} readOnly={!editable || generating} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
+        className="min-h-[240px] flex-1 resize-none border-y border-line bg-background px-4 py-3 text-sm leading-[1.6] tabular-nums outline-none" />
+      <p className="shrink-0 px-4 py-3 text-xs leading-5 text-muted">
+        <span className="text-text">---</span> {t("分页")} · <span className="text-text">&lt;!-- .class: cover --&gt;</span> {t("封面")} · <span className="text-text">[[待补充: E0 认证]]</span> {t("高亮占位")} · <span className="text-text">{"{{src: 目录.pdf p.12}}"}</span> {t("来源标签")} · <span className="text-text">???</span> {t("之后是备注")}
+      </p>
+    </div>
+  );
+
   const panels = [
     {
       key: "ai" as const, label: t(kind.panels[0].label),
       body: <ReportChat canEdit={canEdit} messages={timeline} turnError={turnError}
-        hint={t(canEdit ? "把 Word、Excel、PDF 拖到下面，说一句要做什么，比如「明天给老板做 Q3 汇报」。" : "这份汇报你只能查看。")}
+        hint={t(canEdit ? "把 Word、Excel、PDF 拖到下面，说一句要做什么，比如「明天给老板做 Q3 汇报」。" : "这份幻灯片你只能查看。")}
         status={turn && (turn.reply || (turn.slides.length ? t("已写好 {n} 页…", { n: turn.slides.length }) : t("正在读材料…")))}
         onRetry={(m) => void send(m.content, m.attachments.filter((a) => a.name), m.slideIndex, m.id)} />,
     },
@@ -321,6 +416,8 @@ export function ReportStudio(props: StudioProps) {
         <p className="px-4 pt-1 text-sm text-muted">{t("选一页查看它用到的数字")}</p>
       ),
     },
+    { key: "text" as const, label: t(kind.panels[2].label), body: textBody },
+    ...(props.slots ? [{ key: "analytics" as const, label: t(kind.panels[3].label), body: <div ref={analyticsRef} className="px-4 pb-4 pt-1">{props.slots.analytics}</div> }] : []),
   ];
 
   const chips = <AttachmentChips attachments={attachments} onRemove={(key) => setAttachments((xs) => xs.filter((x) => x.key !== key))} />;
@@ -342,19 +439,24 @@ export function ReportStudio(props: StudioProps) {
       <StudioShell
         back={{ href: "/home", label: t("工程") }}
         title={deck.title}
-        subtitle={[deck.department, deck.period].filter(Boolean).join(" · ")}
+        subtitle={[deck.customerName, deck.department, deck.period].filter(Boolean).join(" · ")}
         actions={actions}
         pages={build.slideTitles}
         current={current}
         onSelect={setSelected}
         assets={assets || undefined}
         canvas={
+          <div className="flex h-full min-h-0 flex-col">
+            {notes.length > 0 && <div className="flex shrink-0 flex-col gap-2 px-4 pt-3">{notes}</div>}
+            <div className="relative min-h-0 flex-1">
           <Canvas html={shown.html} mode={mode} onMode={setMode} current={current} onSelect={setSelected}
             viewOnly={!canDownload} watermark={props.watermark}
             edit={editable ? { source: shown.md, onSource: history.edit, locked: generating, undo: history.undo, redo: history.redo, save: () => void flush(), data: () => setPanel("data") } : undefined}
             empty={build.slides ? undefined : (
               <p className="self-center text-base text-muted">{t(generating ? "正在读材料…" : canEdit ? "还没有内容。在右边说一句话，或拖入文件。" : "还没有内容。")}</p>
             )} />
+            </div>
+          </div>
         }
         panels={panels}
         panel={panel}
@@ -362,8 +464,16 @@ export function ReportStudio(props: StudioProps) {
         composer={canEdit ? composer : undefined}
       />
 
+      {props.slots && <>
+        <Dialog open={dialog === "publish"} onClose={() => setDialog(null)} title={t("发布与分享")}>
+          {props.error && <p className="note-warn mx-5 mt-5">{props.error}</p>}
+          {props.slots.publish}
+        </Dialog>
+        <Dialog open={dialog === "languages"} onClose={() => setDialog(null)} title={label("languages")}>{props.slots.languages}</Dialog>
+      </>}
+
       <Dialog open={dialog === "versions"} onClose={() => setDialog(null)} title={label("versions")}>
-        <VersionList versions={props.versions} />
+        <VersionList versions={props.versions} restore={canEdit ? (v) => void restore(v) : undefined} busy={restoring || generating} />
       </Dialog>
 
       <Dialog open={dialog === "theme"} onClose={() => setDialog(null)} title={label("theme")}>

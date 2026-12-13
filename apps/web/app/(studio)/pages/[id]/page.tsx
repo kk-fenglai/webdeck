@@ -9,7 +9,7 @@ import { lockView } from "@/lib/pages/lock";
 import { shareUrl } from "@/lib/urls";
 import { PageStudio } from "@/components/page-studio";
 import { publishPage, revokePageLink } from "@/app/(admin)/pages/actions";
-import { PublishPanel } from "@/app/(studio)/decks/[id]/publish-panel";
+import { PublishPanel } from "@/app/(studio)/slides/[id]/publish-panel";
 import { PageAnalyticsPanel } from "./analytics-panel";
 
 export const dynamic = "force-dynamic";

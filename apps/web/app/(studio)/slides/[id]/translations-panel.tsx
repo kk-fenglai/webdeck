@@ -5,7 +5,7 @@ import { aiAvailable } from "@/lib/ai/client";
 import { Field } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
 import { ConfirmButton } from "@/components/client";
-import { removeTranslation, republishLanguages, translateAllStale, translateDeckAction } from "@/app/(admin)/decks/actions";
+import { removeSlidesTranslation, republishSlidesLanguages, translateAllStaleSlides, translateSlides } from "@/app/(admin)/slides/actions";
 
 type Deck = typeof decks.$inferSelect; type Pub = typeof publications.$inferSelect; type Tr = typeof deckTranslations.$inferSelect;
 
@@ -38,8 +38,8 @@ export async function TranslationsPanel({ deck, pub, translations, publishedLang
                   </div>
                   <div className="flex gap-2">
                     <a className="btn-ghost h-8 px-3" href={`/api/decks/${deck.id}/preview?lang=${tr.lang}`} target="_blank" rel="noopener">{t("预览")}</a>
-                    <form action={translateDeckAction}><input type="hidden" name="id" value={deck.id} /><input type="hidden" name="lang" value={tr.lang} /><button className="btn-ghost h-8 px-3" type="submit">{t("重新翻译")}</button></form>
-                    <form action={removeTranslation}><input type="hidden" name="id" value={deck.id} /><input type="hidden" name="lang" value={tr.lang} /><ConfirmButton confirm={t("删除 {lang} 版本？", { lang: langLabel(tr.lang) })} className="btn-ghost h-8 px-3" type="submit">{t("删除")}</ConfirmButton></form>
+                    <form action={translateSlides}><input type="hidden" name="id" value={deck.id} /><input type="hidden" name="lang" value={tr.lang} /><button className="btn-ghost h-8 px-3" type="submit">{t("重新翻译")}</button></form>
+                    <form action={removeSlidesTranslation}><input type="hidden" name="id" value={deck.id} /><input type="hidden" name="lang" value={tr.lang} /><ConfirmButton confirm={t("删除 {lang} 版本？", { lang: langLabel(tr.lang) })} className="btn-ghost h-8 px-3" type="submit">{t("删除")}</ConfirmButton></form>
                   </div>
                 </li>
               ))}
@@ -47,10 +47,10 @@ export async function TranslationsPanel({ deck, pub, translations, publishedLang
           )}
         </div>
         <div className="flex flex-wrap gap-2 border-t border-line pt-4">
-          {stale.length > 0 && <form action={translateAllStale}><input type="hidden" name="id" value={deck.id} /><button className="btn-primary" type="submit">{t("一键同步 {n} 个过期版本", { n: stale.length })}</button></form>}
-          {notLive.length > 0 && <form action={republishLanguages}><input type="hidden" name="id" value={deck.id} /><button className="btn-ghost" type="submit">{t("把语言版本同步到线上链接")}</button></form>}
+          {stale.length > 0 && <form action={translateAllStaleSlides}><input type="hidden" name="id" value={deck.id} /><button className="btn-primary" type="submit">{t("一键同步 {n} 个过期版本", { n: stale.length })}</button></form>}
+          {notLive.length > 0 && <form action={republishSlidesLanguages}><input type="hidden" name="id" value={deck.id} /><button className="btn-ghost" type="submit">{t("把语言版本同步到线上链接")}</button></form>}
         </div>
-        <form action={translateDeckAction} className="flex flex-wrap items-end gap-3 border-t border-line pt-5">
+        <form action={translateSlides} className="flex flex-wrap items-end gap-3 border-t border-line pt-5">
           <input type="hidden" name="id" value={deck.id} />
           <div className="min-w-[200px]"><Field label={t("追加语言")}><select name="lang" className="input">{remaining.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select></Field></div>
           <button className="btn-primary" type="submit" disabled={!aiAvailable() || remaining.length === 0}>{t("翻译")}</button>
