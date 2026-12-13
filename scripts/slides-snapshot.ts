@@ -19,7 +19,7 @@ const COUNTED = ["deck_versions", "deck_messages", "deck_translations", "deck_so
 async function take(out: string) {
   const { db } = await import("../apps/web/lib/db");
   const { sql } = await import("drizzle-orm");
-  const { levelsFor } = await import("../apps/web/lib/reports/permissions");
+  const { levelsFor } = await import("../apps/web/lib/slides/permissions");
   const rows = async <T>(q: ReturnType<typeof sql>) => {
     const r = (await db.execute(q)) as unknown as { rows?: T[] } | T[];
     return Array.isArray(r) ? r : (r.rows ?? []);
