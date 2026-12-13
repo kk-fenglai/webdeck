@@ -3,7 +3,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useLang, useT } from "@/components/i18n";
 import { translateMsg } from "@/lib/i18n/core";
-import { reportOptions, updateReportInfo } from "@/app/(admin)/reports/actions";
+import { reportOptions, updateReportInfo } from "@/app/(admin)/slides/actions";
 
 type Options = Awaited<ReturnType<typeof reportOptions>>;
 

@@ -6,7 +6,7 @@ import { DECKS } from "./decks";
 import { DECK } from "./deck";
 import { KNOWLEDGE } from "./knowledge";
 import { SETTINGS } from "./settings";
-import { REPORTS } from "./reports";
+import { REPORTS } from "./slides";
 import { PAGES } from "./pages";
 
 const PARTS = { LANDING, SHELL, AUTH, DASHBOARD, DECKS, DECK, KNOWLEDGE, SETTINGS, REPORTS, PAGES };

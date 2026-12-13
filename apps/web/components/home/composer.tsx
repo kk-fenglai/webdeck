@@ -7,7 +7,7 @@ import { useLang, useT } from "@/components/i18n";
 import { translateMsg } from "@/lib/i18n/core";
 import { provisionalTitle, saveFirstTurn } from "@/lib/first-turn";
 import { UPLOAD_ACCEPT } from "@/lib/extract/formats";
-import { startReport } from "@/app/(admin)/reports/actions";
+import { startReport } from "@/app/(admin)/slides/actions";
 import { startPage } from "@/app/(admin)/pages/actions";
 
 const MAX_FILES = 10;
@@ -21,7 +21,7 @@ const FAILED_NOTICE_MS = 2000;
 type Kind = "report" | "proposal" | "page";
 const KINDS: [Kind, string][] = [["report", "汇报@kind"], ["proposal", "方案@kind"], ["page", "自由页面"]];
 /** Where each created kind's studio lives. */
-const STUDIO: Record<Exclude<Kind, "proposal">, string> = { report: "/reports/", page: "/pages/" };
+const STUDIO: Record<Exclude<Kind, "proposal">, string> = { report: "/slides/", page: "/pages/" };
 
 /** The /home pill: one sentence, with files if there are any, creates a project and opens its studio, where the AI writes it. */
 export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
@@ -71,7 +71,7 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
     const lost: { name: string; reason: string }[] = [];
     for (const file of files) {
       try {
-        const res = await attachFile(`/api/reports/${r.id}/files`, file);
+        const res = await attachFile(`/api/slides/${r.id}/files`, file);
         const json = await res.json().catch(() => ({}));
         if (!res.ok || json.status === "failed" || !json.fileId) throw new Error(typeof json.error === "string" ? json.error : "");
         attachments.push({ id: json.fileId, name: json.name ?? file.name });

@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useLang, useT } from "@/components/i18n";
 import { translateMsg } from "@/lib/i18n/core";
 import { Dialog } from "@/components/studio/dialog";
-import { reportOptions, startReport } from "@/app/(admin)/reports/actions";
+import { reportOptions, startReport } from "@/app/(admin)/slides/actions";
 import { startProposal } from "@/app/(admin)/decks/actions";
 
 const NEW_PROJECT_EVENT = "shell:new-project";
@@ -71,7 +71,7 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
       r = { error: "创建失败，请重试" };
     }
     if ("error" in r) { setError(r.error); setBusy(false); return; }
-    router.push(page ? `/reports/${r.id}` : `/decks/${r.id}`);
+    router.push(page ? `/slides/${r.id}` : `/decks/${r.id}`);
   };
 
   return (

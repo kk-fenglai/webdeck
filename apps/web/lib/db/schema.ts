@@ -5,7 +5,8 @@ import type { AdapterAccountType } from "next-auth/adapters";
 import { relations, sql } from "drizzle-orm";
 import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
 import type { SheetCells } from "@/lib/extract/sheets";
-import type { DocDefaults, Level } from "@/lib/reports/types";
+import type { DocDefaults, Level } from "@/lib/slides/types";
+import type { DeckKind } from "@/lib/kinds";
 
 // ---------- Auth.js tables ----------
 export const users = pgTable("users", {
@@ -108,7 +109,7 @@ export const decks = pgTable("decks", {
   markdown: text("markdown").notNull().default(""),
   currentVersionId: text("current_version_id"),
   status: text("status").$type<"draft" | "published" | "revoked">().notNull().default("draft"),
-  kind: text("kind").$type<"proposal" | "report" | "page">().notNull().default("proposal"),
+  kind: text("kind").$type<DeckKind>().notNull().default("slides"),
   /** free pages: one editor at a time, see lib/pages/lock.ts */
   lockedBy: text("locked_by").references(() => users.id),
   lockedUntil: timestamp("locked_until", { mode: "date" }),

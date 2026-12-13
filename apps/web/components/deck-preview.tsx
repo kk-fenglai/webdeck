@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { protectHtml } from "@/lib/reports/sharing";
+import { protectHtml } from "@/lib/slides/sharing";
 import { attachEditing, type Editing } from "@/components/deck-editing";
 
 /** Editing the deck's text in place. `html` must be an editable build of `source`. */

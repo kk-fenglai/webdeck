@@ -4,7 +4,7 @@ import { and, asc, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { departments } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
-import { periodFor } from "@/lib/reports/period";
+import { periodFor } from "@/lib/slides/period";
 import { getI18n } from "@/lib/i18n/server";
 import { translateMsg } from "@/lib/i18n/core";
 import { createReport } from "../actions";
@@ -25,7 +25,7 @@ export default async function NewReport({ searchParams }: { searchParams: Promis
 
   return (
     <div>
-      <Link href="/reports" className="text-[14px] underline-offset-4 hover:underline">{t("← 汇报")}</Link>
+      <Link href="/slides" className="text-[14px] underline-offset-4 hover:underline">{t("← 汇报")}</Link>
       <h1 className="mb-8 mt-4 text-[24px] font-normal">{t("新建汇报")}</h1>
       {sp.error && <p className="mb-6 note-warn text-[14px]">{translateMsg(lang, sp.error)}</p>}
       {options.length === 0 ? (

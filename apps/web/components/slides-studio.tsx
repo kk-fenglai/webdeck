@@ -5,9 +5,9 @@ import { Check, FileText, Play } from "lucide-react";
 import { buildDeck, themeIndex, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
 import { useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
-import { ReportDataPanel } from "@/components/report-data-panel";
-import { ReportInfo } from "@/components/report-info";
-import { VersionList } from "@/components/report-menus";
+import { ReportDataPanel } from "@/components/slides-data-panel";
+import { ReportInfo } from "@/components/slides-info";
+import { VersionList } from "@/components/slides-menus";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
 import { StudioShell } from "@/components/studio/studio-shell";
 import { useHistory } from "@/components/studio/use-history";
@@ -17,10 +17,10 @@ import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
 import { AttachmentChips, useAttachments } from "@/components/studio/attachments";
 import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
-import { can } from "@/lib/reports/permissions-core";
-import { reportSlides } from "@/lib/reports/turn";
-import { markFailedTurns, parseSse, previewMarkdown, streamingData } from "@/lib/reports/studio";
-import { deleteReport, saveReportText, setReportTheme, submitReport } from "@/app/(admin)/reports/actions";
+import { can } from "@/lib/slides/permissions-core";
+import { reportSlides } from "@/lib/slides/turn";
+import { markFailedTurns, parseSse, previewMarkdown, streamingData } from "@/lib/slides/studio";
+import { deleteReport, saveReportText, setReportTheme, submitReport } from "@/app/(admin)/slides/actions";
 import { takeFirstTurn, type FirstTurn } from "@/lib/first-turn";
 
 export type StudioMessage = {
@@ -82,7 +82,7 @@ export function ReportStudio(props: StudioProps) {
   const [panel, setPanel] = useState<PanelKey>(query.panel);
   const [dialog, setDialog] = useState<DialogKey | null>(query.dialog);
   const [text, setText] = useState("");
-  const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/reports/${deck.id}/files`, (id, name) => setFiles((x) => ({ ...x, [id]: name })));
+  const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/slides/${deck.id}/files`, (id, name) => setFiles((x) => ({ ...x, [id]: name })));
   const [dragging, setDragging] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const router = useRouter();
@@ -162,7 +162,7 @@ export function ReportStudio(props: StudioProps) {
     let reply = "";
     let failure: string | null = null;
     try {
-      const res = await fetch(`/api/reports/${deck.id}/chat`, {
+      const res = await fetch(`/api/slides/${deck.id}/chat`, {
         method: "POST", headers: { "content-type": "application/json" }, signal: ctrl.signal,
         body: JSON.stringify({ message, slideIndex, attachments: attachments.map((a) => a.id), retryOf }),
       });

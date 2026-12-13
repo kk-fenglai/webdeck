@@ -3,7 +3,6 @@ import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { decks, deckTranslations, deckVersions, publicationLangs, publications } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
-import { spaceKind } from "@/lib/kinds";
 import { ProposalStudio } from "@/components/proposal-studio";
 import { reviseSlideAction, saveMarkdown } from "@/app/(admin)/decks/actions";
 import { PublishPanel } from "./publish-panel";
@@ -26,7 +25,7 @@ export default async function DeckPage({ params, searchParams }: { params: Promi
   const { t, lang } = await getI18n();
   const [row] = await db.select({ deck: decks, pub: publications }).from(decks).leftJoin(publications, eq(publications.deckId, decks.id))
     .where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!row || spaceKind(row.deck.kind)) notFound();
+  if (!row || row.deck.kind === "page") notFound();
   const { deck, pub } = row;
   const picks = sp.pick === undefined ? [] : sp.pick.split(",").filter(isThemeSlug).slice(0, 3);
   const pickSlugs = picks.length ? picks : offeredThemes().slice(0, 3);

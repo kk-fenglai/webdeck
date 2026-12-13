@@ -3,12 +3,13 @@ import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckMessages, decks } from "@/lib/db/schema";
 import { currentMembership } from "@/lib/tenant";
-import { unlinkedAttachments } from "@/lib/reports/content";
-import { requireLevel } from "@/lib/reports/permissions";
-import { MAX_MESSAGE, runTurn } from "@/lib/reports/run-turn";
-import { loadDeckData, loadSources } from "@/lib/reports/store";
-import { reportSlides } from "@/lib/reports/turn";
-import { markFailedTurns } from "@/lib/reports/studio";
+import { unlinkedAttachments } from "@/lib/slides/content";
+import { requireLevel } from "@/lib/slides/permissions";
+import { MAX_MESSAGE, runTurn } from "@/lib/slides/run-turn";
+import { loadDeckData, loadSources } from "@/lib/slides/store";
+import { reportSlides } from "@/lib/slides/turn";
+import { markFailedTurns } from "@/lib/slides/studio";
+import { isSlides } from "@/lib/kinds";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -36,7 +37,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!m) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const { id } = await ctx.params;
   const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck || deck.kind !== "report") return NextResponse.json({ error: "not found" }, { status: 404 });
+  if (!deck || !isSlides(deck.kind)) return NextResponse.json({ error: "not found" }, { status: 404 });
   try {
     await requireLevel(m.user.id, m.org.id, deck, "edit");
   } catch {

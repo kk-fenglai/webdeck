@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useFmt, useT } from "@/components/i18n";
-import { publishReport, revokeReportLink } from "@/app/(admin)/reports/actions";
+import { publishReport, revokeReportLink } from "@/app/(admin)/slides/actions";
 import { CopyButton } from "@/components/client";
 
 /**

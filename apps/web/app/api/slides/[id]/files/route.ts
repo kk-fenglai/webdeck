@@ -3,8 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckSources, decks, knowledgeFiles } from "@/lib/db/schema";
 import { currentMembership } from "@/lib/tenant";
-import { requireLevel } from "@/lib/reports/permissions";
-import { spaceKind } from "@/lib/kinds";
+import { requireLevel } from "@/lib/slides/permissions";
 import { kindFromName } from "@/lib/extract/text";
 import { takeUpload } from "@/lib/uploads";
 import { readUpload } from "@/lib/ai/vision";
@@ -22,7 +21,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!m) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const { id } = await ctx.params;
   const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck || !spaceKind(deck.kind)) return NextResponse.json({ error: "not found" }, { status: 404 });
+  if (!deck) return NextResponse.json({ error: "not found" }, { status: 404 });
   try {
     await requireLevel(m.user.id, m.org.id, deck, "edit");
   } catch {

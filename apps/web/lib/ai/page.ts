@@ -1,7 +1,7 @@
 // The model calls of a free page: writing the whole HTML document, editing it by replacements, rewriting it.
 import { z } from "zod";
 import { lastMatchIndex, type Edit } from "@/lib/pages/patch";
-import { MAX_SOURCE_CHARS, SOURCE_TRUNCATED } from "@/lib/reports/source-text";
+import { MAX_SOURCE_CHARS, SOURCE_TRUNCATED } from "@/lib/slides/source-text";
 import { MOCK, streamText, structured, type StreamEnd, type Usage } from "./client";
 
 /** A file linked to the page. `text` is its extracted text; for a picture, the description of what it shows. */

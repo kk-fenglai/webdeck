@@ -1,7 +1,7 @@
 import "../connector/test-env";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { reportMessages, type ReportStreamOpts, type StreamEnd } from "../ai/report";
+import { reportMessages, type ReportStreamOpts, type StreamEnd } from "../ai/slides";
 import type { decks, orgs } from "../db/schema";
 import { runTurn, type TurnEvent, type TurnIo } from "./run-turn";
 

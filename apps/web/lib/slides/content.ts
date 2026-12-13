@@ -1,22 +1,6 @@
-// Pure helpers for publishing a report: deciding whether a stored version still matches the draft,
-// and building the machine-readable copy of the report's data embedded in the published page.
+// Pure helpers for slides: checking chat attachments, and building the machine-readable copy of the deck's data
+// embedded in the published page.
 import type { DeckData, DeckValue } from "../../../../packages/deck/src/data";
-
-/** JSON.stringify with object keys sorted, so equal data compares equal whatever the key order. */
-function stable(x: unknown): string {
-  if (Array.isArray(x)) return `[${x.map(stable).join(",")}]`;
-  if (x && typeof x === "object") {
-    const o = x as Record<string, unknown>;
-    return `{${Object.keys(o).filter((k) => o[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${stable(o[k])}`).join(",")}}`;
-  }
-  return JSON.stringify(x) ?? "null";
-}
-
-/** True when a stored version already shows the deck's current Markdown and numbers (proposals: data null on both sides). */
-export function sameContent(v: { markdown: string; data: DeckData | null }, deck: { markdown: string }, data: DeckData | null): boolean {
-  if (v.markdown !== deck.markdown) return false;
-  return stable(v.data) === stable(data);
-}
 
 /** Attachment ids the caller sent that are not linked to this report. */
 export function unlinkedAttachments(ids: string[], linked: Iterable<string>): string[] {

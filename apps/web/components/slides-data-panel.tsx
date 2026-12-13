@@ -3,8 +3,8 @@ import { useState } from "react";
 import { formatValue, type DeckData, type DeckValue } from "@webdeck/deck";
 import { useFmt, useT } from "@/components/i18n";
 import type { T } from "@/lib/i18n/core";
-import { editText, originalText, parseEditInput, slideValueKeys } from "@/lib/reports/studio";
-import { updateValue } from "@/app/(admin)/reports/actions";
+import { editText, originalText, parseEditInput, slideValueKeys } from "@/lib/slides/studio";
+import { updateValue } from "@/app/(admin)/slides/actions";
 
 const OPS: Record<string, string> = { sum: "合计", diff: "差", product: "乘积", pct_change: "增长率", ratio: "比值", avg: "平均" };
 

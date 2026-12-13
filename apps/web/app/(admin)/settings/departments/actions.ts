@@ -4,8 +4,8 @@ import { and, eq, max } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { departmentMembers, departments, members, spaceSettings } from "@/lib/db/schema";
 import { requireAdmin } from "@/lib/tenant";
-import { LEVELS } from "@/lib/reports/sharing";
-import type { SpaceSettings } from "@/lib/reports/types";
+import { LEVELS } from "@/lib/slides/sharing";
+import type { SpaceSettings } from "@/lib/slides/types";
 
 type Cadence = "weekly" | "monthly" | "quarterly";
 const CADENCES: Cadence[] = ["weekly", "monthly", "quarterly"];

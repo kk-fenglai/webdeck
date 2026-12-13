@@ -11,7 +11,7 @@ import { Dialog } from "@/components/studio/dialog";
 import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
 import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
-import { assembleMarkdown, removeSlide, reportSlides } from "@/lib/reports/turn";
+import { assembleMarkdown, removeSlide, reportSlides } from "@/lib/slides/turn";
 import { langLabel } from "@/lib/langs";
 
 export type ProposalStudioProps = {

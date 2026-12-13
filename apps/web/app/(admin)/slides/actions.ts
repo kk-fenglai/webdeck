@@ -7,19 +7,19 @@ import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
 import { deckPermissions, deckValues, decks, departments, members, users } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
-import { spaceKind } from "@/lib/kinds";
-import { accessFor, loadSpace, requireLevel } from "@/lib/reports/permissions";
-import { loadDeckData } from "@/lib/reports/store";
-import { applyManualEdit } from "@/lib/reports/studio";
-import { periodFor } from "@/lib/reports/period";
+import { isSlides } from "@/lib/kinds";
+import { accessFor, loadSpace, requireLevel } from "@/lib/slides/permissions";
+import { loadDeckData } from "@/lib/slides/store";
+import { applyManualEdit } from "@/lib/slides/studio";
+import { periodFor } from "@/lib/slides/period";
 import { pageLang } from "@/lib/first-turn";
 import { revokePublication } from "@/lib/publish";
-import { publishReportAs, PublishRefused } from "@/lib/reports/publishing";
-import { deleteSpaceDeck } from "@/lib/reports/delete";
+import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
+import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { shareUrl } from "@/lib/urls";
-import type { Action } from "@/lib/reports/permissions-core";
-import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/reports/sharing";
-import type { Level } from "@/lib/reports/types";
+import type { Action } from "@/lib/slides/permissions-core";
+import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/slides/sharing";
+import type { Level } from "@/lib/slides/types";
 
 /** Cookie holding the department last used for a new report (the default on /reports/new). */
 const LAST_DEPARTMENT = "report_dept";
@@ -50,9 +50,9 @@ async function spaceDeck(id: string, action: Action, accepts: (kind: string) => 
   return { m, deck };
 }
 
-const report = (id: string, action: Action) => spaceDeck(id, action, (kind) => kind === "report");
-/** Sharing works the same for every kind that lives in a department space (reports and free pages). */
-const shared = (id: string, action: Action) => spaceDeck(id, action, spaceKind);
+const report = (id: string, action: Action) => spaceDeck(id, action, isSlides);
+/** Sharing works the same for every kind (slides and free pages). */
+const shared = (id: string, action: Action) => spaceDeck(id, action, () => true);
 
 /** Creates an empty report and remembers its department; expected failures come back as a message, no redirect. */
 /**
@@ -73,7 +73,7 @@ export async function startReport(input: { departmentId?: string | null; period?
   const title = given || (dept ? `${dept.name} ${period} 汇报` : "");
   if (!title) return { error: "请填写工程名称" };
   const [deck] = await db.insert(decks).values({
-    orgId: m.org.id, ownerId: m.user.id, kind: "report", departmentId: dept?.id ?? null, period, title,
+    orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: dept?.id ?? null, period, title,
     lang: dept ? "zh-CN" : pageLang(title), theme: parseTheme(m.org.settings.defaultTheme), markdown: "",
   }).returning();
   if (dept) (await cookies()).set(LAST_DEPARTMENT, dept.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
@@ -100,8 +100,8 @@ export async function createReport(formData: FormData) {
     period: String(formData.get("period") ?? ""),
     title: String(formData.get("title") ?? ""),
   });
-  if ("error" in r) redirect("/reports/new?error=" + encodeURIComponent(r.error));
-  redirect(`/reports/${r.id}`);
+  if ("error" in r) redirect("/slides/new?error=" + encodeURIComponent(r.error));
+  redirect(`/slides/${r.id}`);
 }
 
 /**
@@ -145,7 +145,7 @@ export async function updateReportInfo(deckId: string, input: { title: string; d
       }
     }
     await db.update(decks).set({ title, departmentId, period, updatedAt: new Date() }).where(eq(decks.id, deckId));
-    revalidatePath(`/reports/${deckId}`);
+    revalidatePath(`/slides/${deckId}`);
     revalidatePath("/home");
     return null;
   });
@@ -169,14 +169,14 @@ export async function setReportTheme(deckId: string, theme: string): Promise<voi
   await report(deckId, "edit");
   if (!isThemeSlug(theme)) throw new Error("主题不存在");
   await db.update(decks).set({ theme, updatedAt: new Date() }).where(eq(decks.id, deckId));
-  revalidatePath(`/reports/${deckId}`);
+  revalidatePath(`/slides/${deckId}`);
 }
 
 /** Marks the report as submitted (only submitted reports are read by later boss Q&A). */
 export async function submitReport(deckId: string): Promise<void> {
   await report(deckId, "edit");
   await db.update(decks).set({ submittedAt: new Date(), updatedAt: new Date() }).where(eq(decks.id, deckId));
-  revalidatePath(`/reports/${deckId}`);
+  revalidatePath(`/slides/${deckId}`);
   revalidatePath("/home");
 }
 
@@ -189,7 +189,7 @@ export async function publishReport(deckId: string): Promise<ActionResult<{ url:
   return attempt(async () => {
     const { m, deck } = await report(deckId, "edit");
     const pub = await publishReportAs(m.user.id, m.org, deck).catch((e) => { throw e instanceof PublishRefused ? new ActionError(e.message) : e; });
-    revalidatePath(`/reports/${deckId}`);
+    revalidatePath(`/slides/${deckId}`);
     return { url: shareUrl(pub.slug), version: pub.version };
   });
 }
@@ -199,7 +199,7 @@ export async function revokeReportLink(deckId: string): Promise<ActionResult<nul
   return attempt(async () => {
     await report(deckId, "manage");
     await revokePublication(deckId);
-    revalidatePath(`/reports/${deckId}`);
+    revalidatePath(`/slides/${deckId}`);
     return null;
   });
 }
@@ -213,7 +213,7 @@ export async function deleteReport(deckId: string): Promise<ActionResult<null>> 
   });
   if (result.ok) {
     revalidatePath("/home");
-    redirect("/reports");
+    redirect("/slides");
   }
   return result;
 }

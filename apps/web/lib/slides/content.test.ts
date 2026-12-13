@@ -1,29 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { reportEmbed, sameContent, unlinkedAttachments } from "./content";
+import { reportEmbed, unlinkedAttachments } from "./content";
 import type { DeckData, DeckValue } from "../../../../packages/deck/src/data";
 
 const val = (key: string, value: number | string, extra: Partial<DeckValue> = {}): DeckValue => ({ key, label: key, value, source: null, edited: null, ...extra });
 const data = (...vs: DeckValue[]): DeckData => ({ values: Object.fromEntries(vs.map((v) => [v.key, v])), charts: {} });
-
-test("same markdown, different value → not same", () => {
-  assert.equal(sameContent({ markdown: "# a", data: data(val("x", 1)) }, { markdown: "# a" }, data(val("x", 2))), false);
-});
-
-test("same markdown and equal data regardless of key order → same", () => {
-  const a = { values: { x: val("x", 1), y: val("y", 2) }, charts: {} };
-  const b = { charts: {}, values: { y: { edited: null, source: null, value: 2, label: "y", key: "y" }, x: val("x", 1) } };
-  assert.equal(sameContent({ markdown: "# a", data: a }, { markdown: "# a" }, b), true);
-});
-
-test("proposal (data null on both) compares markdown only", () => {
-  assert.equal(sameContent({ markdown: "# a", data: null }, { markdown: "# a" }, null), true);
-  assert.equal(sameContent({ markdown: "# a", data: null }, { markdown: "# b" }, null), false);
-});
-
-test("report with a stored version that has no data is not same", () => {
-  assert.equal(sameContent({ markdown: "# a", data: null }, { markdown: "# a" }, data(val("x", 1))), false);
-});
 
 test("reportEmbed carries metadata, values and charts but not source quotes", () => {
   const d = data(

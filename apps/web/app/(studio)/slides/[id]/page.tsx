@@ -3,17 +3,18 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckMessages, decks, deckSources, deckVersions, departments, knowledgeFiles, publications, users } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
-import { accessFor, levelFor } from "@/lib/reports/permissions";
-import { loadDeckData } from "@/lib/reports/store";
+import { accessFor, levelFor } from "@/lib/slides/permissions";
+import { loadDeckData } from "@/lib/slides/store";
 import { shareUrl } from "@/lib/urls";
-import { ReportStudio } from "@/components/report-studio";
+import { ReportStudio } from "@/components/slides-studio";
+import { isSlides, SLIDES_KINDS } from "@/lib/kinds";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const m = await requireMembership();
   const { id } = await params;
-  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id), eq(decks.kind, "report"))).limit(1);
+  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id), inArray(decks.kind, SLIDES_KINDS))).limit(1);
   // the title is content too: only people who may open the report see it
   const allowed = deck && (await levelFor(m.user.id, m.org.id, deck));
   return { title: allowed ? deck.title : "WebDeck" };
@@ -25,7 +26,7 @@ export default async function ReportPage({ params, searchParams }: { params: Pro
   const sp = await searchParams;
   const initialQuery = Object.fromEntries(Object.entries(sp).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
   const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck || deck.kind !== "report") notFound();
+  if (!deck || !isSlides(deck.kind)) notFound();
   const access = await accessFor(m.user.id, m.org.id, deck);
   if (!access.level) notFound();
   const watermark = access.space?.watermark || access.docDefaults.watermark

@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { decks } from "@/lib/db/schema";
 import { currentMembership } from "@/lib/tenant";
-import { requireLevel } from "@/lib/reports/permissions";
+import { requireLevel } from "@/lib/slides/permissions";
 import { lockView } from "@/lib/pages/lock";
 
 export const dynamic = "force-dynamic";

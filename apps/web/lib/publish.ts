@@ -7,8 +7,8 @@ import { decks, deckMessages, deckSources, deckVersions, publications, orgs, dec
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
-import { reportEmbed, sameContent } from "@/lib/reports/content";
-import { loadDeckData } from "@/lib/reports/store";
+import { reportEmbed } from "@/lib/slides/content";
+import { loadDeckData } from "@/lib/slides/store";
 
 type Deck = typeof decks.$inferSelect;
 type Org = typeof orgs.$inferSelect;
@@ -18,9 +18,10 @@ export type DbExecutor = Db | Tx;
 /** Renders a deck's Markdown into the single-file HTML that gets stored and served. */
 export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "customerName" | "kind">, org: Pick<Org, "brand" | "name">, markdown: string, slug?: string, data?: DeckData, embedData?: Record<string, unknown>, fileNames?: Record<string, string>) {
   const company = org.brand.companyName || org.name;
-  const description = deck.kind === "report"
-    ? `${company} · ${deck.lang.startsWith("zh") ? "工作汇报" : "Report"}`
-    : deck.customerName ? `${company} · Proposal for ${deck.customerName}` : `${company} · Proposal`;
+  const zh = deck.lang.startsWith("zh");
+  const description = deck.customerName
+    ? `${company} · ${zh ? `给 ${deck.customerName} 的幻灯片` : `Slides for ${deck.customerName}`}`
+    : `${company} · ${zh ? "幻灯片" : "Slides"}`;
   const og = [
     `<meta property="og:type" content="website">`,
     `<meta property="og:title" content="${esc(deck.title)}">`,
@@ -166,12 +167,10 @@ async function versionToPublish(deck: Deck, org: Org, userId: string, exec: DbEx
     if (!current) throw new Error("还没有内容");
     return { versionId: current.id, version: current.version };
   }
-  const isReport = deck.kind === "report";
-  const data = isReport ? await loadDeckData(deck.id, exec) : null;
-  // a report always gets a fresh version: title, period, department and author live in the embedded data and <title>
-  if (current && !isReport && sameContent(current, deck, data)) return { versionId: current.id, version: current.version };
-  const embedFor = isReport ? await reportEmbedFor(deck, data!, exec) : undefined;
-  const v = await createVersion(deck, org, deck.markdown, userId, "publish", data ?? undefined, exec, embedFor);
+  const data = await loadDeckData(deck.id, exec);
+  // always a fresh version: title, period, department and author live in the embedded data and <title>
+  const embedFor = await reportEmbedFor(deck, data, exec);
+  const v = await createVersion(deck, org, deck.markdown, userId, "publish", data, exec, embedFor);
   return { versionId: v.id, version: v.version };
 }
 

@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import type { DeckData } from "@webdeck/deck";
 import { db } from "@/lib/db";
 import { decks, type orgs } from "@/lib/db/schema";
-import { streamReport } from "@/lib/ai/report";
+import { streamReport } from "@/lib/ai/slides";
 import { describeAiError, logRun } from "@/lib/ai/client";
 import { titleFromFirstDraft } from "@/lib/first-turn";
 import { markRunning } from "./running";

@@ -1,5 +1,5 @@
 // What a connector token may ask for, and how fast. Pure: the clock is passed in.
-import { MAX_SOURCE_CHARS } from "../reports/source-text";
+import { MAX_SOURCE_CHARS } from "../slides/source-text";
 
 /** Calls a token may make in a minute; a runaway loop stops here. */
 export const CALLS_PER_MINUTE = 60;

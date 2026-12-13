@@ -1,9 +1,9 @@
 import { getTheme } from "@webdeck/deck";
 import { themeDesign } from "@webdeck/deck/designs";
 import type { DeckChart, DeckData, DeckValue } from "../../../../packages/deck/src/data";
-import type { Repair } from "@/lib/reports/attempts";
-import type { SourceFile } from "@/lib/reports/sources";
-import { SOURCE_TRUNCATED, sourcesText } from "@/lib/reports/source-text";
+import type { Repair } from "@/lib/slides/attempts";
+import type { SourceFile } from "@/lib/slides/sources";
+import { SOURCE_TRUNCATED, sourcesText } from "@/lib/slides/source-text";
 import { MOCK, streamText, type StreamEnd } from "./client";
 import { COPY_RULES } from "./style-rules";
 

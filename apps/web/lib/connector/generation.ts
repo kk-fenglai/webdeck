@@ -10,9 +10,9 @@ import { readUpload } from "@/lib/ai/vision";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
 import { fetchUrl } from "@/lib/extract/url";
 import { pageLang, provisionalTitle } from "@/lib/first-turn";
-import { runTurn } from "@/lib/reports/run-turn";
-import { markRunning } from "@/lib/reports/running";
-import { loadSources } from "@/lib/reports/store";
+import { runTurn } from "@/lib/slides/run-turn";
+import { markRunning } from "@/lib/slides/running";
+import { loadSources } from "@/lib/slides/store";
 import { putObject } from "@/lib/storage";
 import { newKey } from "@/lib/upload-ticket";
 import { ConnectorError } from "./content";
@@ -119,7 +119,7 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
 
   const { deck, message } = await withTransaction(async (tx) => {
     const [deck] = await tx.insert(decks).values({
-      orgId: m.org.id, ownerId: m.user.id, kind: "report", departmentId: null, period: null, title: provisionalTitle(instruction),
+      orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: null, period: null, title: provisionalTitle(instruction),
       lang: pageLang(instruction), theme: input.theme ?? parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
     }).returning();
     if (fileIds.length) await tx.insert(deckSources).values(fileIds.map((fileId) => ({ deckId: deck.id, fileId })));

@@ -9,11 +9,11 @@ import { requireMembership } from "@/lib/tenant";
 import { pageLang } from "@/lib/first-turn";
 import { createPageVersion, revokePublication } from "@/lib/publish";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
-import { requireLevel } from "@/lib/reports/permissions";
-import type { Action } from "@/lib/reports/permissions-core";
-import { deleteSpaceDeck } from "@/lib/reports/delete";
-import { publishReportAs, PublishRefused } from "@/lib/reports/publishing";
-import type { ActionResult } from "@/app/(admin)/reports/actions";
+import { requireLevel } from "@/lib/slides/permissions";
+import type { Action } from "@/lib/slides/permissions-core";
+import { deleteSpaceDeck } from "@/lib/slides/delete";
+import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
+import type { ActionResult } from "@/app/(admin)/slides/actions";
 
 /** An expected failure whose message is shown to the employee as is. */
 class ActionError extends Error {}

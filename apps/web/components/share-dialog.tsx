@@ -2,12 +2,12 @@
 import { useEffect, useState } from "react";
 import { Share2 } from "lucide-react";
 import { useT } from "@/components/i18n";
-import { PublishPanel } from "@/components/report-menus";
+import { PublishPanel } from "@/components/slides-menus";
 import { Dialog } from "@/components/studio/dialog";
-import { can } from "@/lib/reports/permissions-core";
-import { grantableLevels, LEVEL_NAMES, publishProblem, type InheritedRow } from "@/lib/reports/sharing";
-import type { DocDefaults, Level, SpaceSettings } from "@/lib/reports/types";
-import { grant, loadShare, revoke, searchCollaborators, setVisibility, type ActionResult, type Principal, type ShareState, type Visibility } from "@/app/(admin)/reports/actions";
+import { can } from "@/lib/slides/permissions-core";
+import { grantableLevels, LEVEL_NAMES, publishProblem, type InheritedRow } from "@/lib/slides/sharing";
+import type { DocDefaults, Level, SpaceSettings } from "@/lib/slides/types";
+import { grant, loadShare, revoke, searchCollaborators, setVisibility, type ActionResult, type Principal, type ShareState, type Visibility } from "@/app/(admin)/slides/actions";
 
 export type ReportAccess = { level: Level | null; docDefaults: DocDefaults; space: SpaceSettings | null };
 

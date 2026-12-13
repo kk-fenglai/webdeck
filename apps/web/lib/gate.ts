@@ -1,11 +1,11 @@
 // Minimal buyer-facing gate pages (password / email / expired / revoked), vault-styled, EN + 中文.
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 
-export type GateKind = "proposal" | "report" | "page";
+import type { DeckKind } from "@/lib/kinds";
+
 /** What the link opens, in English, in Chinese, and in Chinese with its measure word. */
-const NOUN: Record<GateKind, [string, string, string]> = {
-  proposal: ["proposal", "方案", "这份方案"],
-  report: ["report", "汇报", "这份汇报"],
+const NOUN: Record<DeckKind, [string, string, string]> = {
+  slides: ["deck", "幻灯片", "这份幻灯片"],
   page: ["page", "页面", "这个页面"],
 };
 
@@ -26,8 +26,8 @@ button{all:unset;cursor:pointer;display:inline-flex;align-items:center;height:38
 </style></head><body><div class="fx"></div><div class="card">${body}</div></body></html>`;
 }
 
-export function passwordGate(opts: { title: string; company: string; brand?: string; error?: boolean; kind?: GateKind }) {
-  const [en, zh] = NOUN[opts.kind ?? "proposal"];
+export function passwordGate(opts: { title: string; company: string; brand?: string; error?: boolean; kind?: DeckKind }) {
+  const [en, zh] = NOUN[opts.kind ?? "slides"];
   return shell(opts.title, `
 <p style="font-family:'DM Mono',monospace;text-transform:uppercase;font-size:11px;letter-spacing:.04em">${esc(opts.company)}</p>
 <h1>${esc(opts.title)}</h1>
@@ -38,8 +38,8 @@ ${opts.error ? '<div class="err">Wrong password · 密码不正确</div>' : ""}
 <button type="submit">Open · 打开</button></form>`, opts.brand);
 }
 
-export function emailGate(opts: { title: string; company: string; brand?: string; error?: boolean; kind?: GateKind }) {
-  const [en] = NOUN[opts.kind ?? "proposal"];
+export function emailGate(opts: { title: string; company: string; brand?: string; error?: boolean; kind?: DeckKind }) {
+  const [en] = NOUN[opts.kind ?? "slides"];
   return shell(opts.title, `
 <p style="font-family:'DM Mono',monospace;text-transform:uppercase;font-size:11px;letter-spacing:.04em">${esc(opts.company)}</p>
 <h1>${esc(opts.title)}</h1>
@@ -58,8 +58,8 @@ export function closedReason(pub: { revokedAt: Date | null; expiresAt: Date | nu
   return null;
 }
 
-export function unavailable(opts: { company: string; brand?: string; reason: "expired" | "revoked" | "missing"; kind?: GateKind }) {
-  const [en, zh, thisZh] = NOUN[opts.kind ?? "proposal"];
+export function unavailable(opts: { company: string; brand?: string; reason: "expired" | "revoked" | "missing"; kind?: DeckKind }) {
+  const [en, zh, thisZh] = NOUN[opts.kind ?? "slides"];
   const msg = { expired: ["This link has expired.", "此链接已过期。"], revoked: [`This ${en} is no longer available.`, `此${zh}已被发布者撤回。`], missing: [`We couldn't find this ${en}.`, `找不到${thisZh}。`] }[opts.reason];
   return shell("WebDeck", `<p style="font-family:'DM Mono',monospace;text-transform:uppercase;font-size:11px;letter-spacing:.04em">${esc(opts.company)}</p><h1>${msg[0]}</h1><p>${msg[1]}</p><p class="small">Please ask the sender for a new link. 请向发送者索取新链接。</p>`, opts.brand);
 }

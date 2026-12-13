@@ -105,3 +105,16 @@ test("can(): addCollaborator follows docDefaults.addCollaborators", () => {
   assert.equal(can("download", "edit", ctx("edit")), false);
   assert.equal(can("edit", "manage", ctx("edit")), false);
 });
+
+test("former proposals (no department, visible to the org): owner and admins manage, other members only view", () => {
+  const proposal = { departmentId: null, visibility: "org" as const };
+  assert.equal(resolveLevel(facts({ user: { id: "owner" }, deck: proposal, space: null })), "manage");
+  assert.equal(resolveLevel(facts({ user: { orgRole: "admin" }, deck: proposal, space: null })), "manage");
+  assert.equal(resolveLevel(facts({ deck: proposal, space: null })), "view");
+});
+
+test("new slides without a department are private to the owner (and admins)", () => {
+  const fresh = { departmentId: null, visibility: "inherit" as const };
+  assert.equal(resolveLevel(facts({ user: { id: "owner" }, deck: fresh, space: null })), "manage");
+  assert.equal(resolveLevel(facts({ deck: fresh, space: null })), null);
+});

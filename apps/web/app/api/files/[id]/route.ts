@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { knowledgeFiles } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
 import { getObject } from "@/lib/storage";
-import { canDownloadReportFile } from "@/lib/reports/permissions";
+import { canDownloadReportFile } from "@/lib/slides/permissions";
 
 export const dynamic = "force-dynamic";
 

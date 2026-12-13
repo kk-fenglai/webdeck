@@ -2,8 +2,8 @@ import { eq } from "drizzle-orm";
 import { withTransaction } from "@/lib/db";
 import { decks, publications, type orgs } from "@/lib/db/schema";
 import { publishDeck, type PublishSettings } from "@/lib/publish";
-import { accessFor } from "@/lib/reports/permissions";
-import { linkSettings, publishProblem } from "@/lib/reports/sharing";
+import { accessFor } from "@/lib/slides/permissions";
+import { linkSettings, publishProblem } from "@/lib/slides/sharing";
 
 /** Publishing was refused for a reason the person can be told as it is. */
 export class PublishRefused extends Error {}
