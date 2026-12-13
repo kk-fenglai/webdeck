@@ -1,7 +1,6 @@
 import { count, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { decks, departments, publications, users, visits } from "@/lib/db/schema";
-import { isSlides } from "@/lib/kinds";
 import { levelsFor } from "@/lib/slides/permissions";
 import type { Membership } from "@/lib/tenant";
 import type { ProjectCard } from "@/lib/projects";
@@ -19,7 +18,7 @@ export async function loadProjects(m: Membership): Promise<ProjectCard[]> {
     .where(eq(decks.orgId, m.org.id)).orderBy(desc(decks.updatedAt));
   const levels = await levelsFor(m.user.id, m.org.id, rows);
   return rows.filter((r) => levels.get(r.id)).map((r): ProjectCard => ({
-    id: r.id, kind: isSlides(r.kind) ? "slides" : "page", title: r.title, theme: r.theme, lang: r.lang,
+    id: r.id, kind: r.kind, title: r.title, theme: r.theme, lang: r.lang,
     updatedAt: r.updatedAt, ownerId: r.ownerId, ownerName: r.owner || r.ownerEmail || "",
     departmentId: r.departmentId, department: r.department, period: r.period, submitted: Boolean(r.submittedAt),
     published: Boolean(r.pub && !r.revokedAt), opens: 0,

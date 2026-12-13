@@ -71,6 +71,13 @@
       "when": 1797196546260,
       "tag": "0009_page_images_deck",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797201234311,
+      "tag": "0010_slides_kind",
+      "breakpoints": true
     }
   ]
 }

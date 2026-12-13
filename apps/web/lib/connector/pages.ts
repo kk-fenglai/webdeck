@@ -1,6 +1,6 @@
 // What the Claude connector does to a member's pages. Every function acts as the member the access token belongs to,
 // and only ever sees the pages that member created.
-import { and, desc, eq, gte, inArray, isNull } from "drizzle-orm";
+import { and, desc, eq, gte, isNull } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
 import { deckCharts, deckMessages, deckSources, deckValues, decks, generations, knowledgeFiles, publications } from "@/lib/db/schema";
@@ -14,12 +14,11 @@ import { pageLang } from "@/lib/first-turn";
 import { appUrl, shareUrl } from "@/lib/urls";
 import { ConnectorError, contentProblem, mergeData, type ChartInput, type ValueInput } from "./content";
 import { turnState, type TurnState } from "./limits";
-import { SLIDES_KINDS } from "@/lib/kinds";
 
 const VERSION_NOTE = "来自 Claude";
 export const studioUrl = (id: string) => appUrl(`/slides/${id}`);
 const revisionOf = (deck: { updatedAt: Date }) => deck.updatedAt.toISOString();
-const mine = (m: Membership) => and(eq(decks.orgId, m.org.id), eq(decks.ownerId, m.user.id), inArray(decks.kind, SLIDES_KINDS));
+const mine = (m: Membership) => and(eq(decks.orgId, m.org.id), eq(decks.ownerId, m.user.id), eq(decks.kind, "slides"));
 
 async function own(m: Membership, id: string) {
   const [deck] = await db.select().from(decks).where(and(eq(decks.id, String(id)), mine(m))).limit(1);

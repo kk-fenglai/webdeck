@@ -5,10 +5,9 @@
  * - A deck from another org, or a user who is not a member of orgId, gets null.
  * - Every other case: DingTalk-style levels via resolveLevel (permissions-core.ts).
  */
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckPermissions, decks, deckSources, departmentMembers, departments, members, orgs, spaceSettings } from "@/lib/db/schema";
-import { SLIDES_KINDS } from "@/lib/kinds";
 import { can, DEFAULT_DOC_DEFAULTS, DEFAULT_SPACE_SETTINGS, resolveLevel, type Action, type Facts } from "./permissions-core";
 import type { DocDefaults, Level, SpaceSettings } from "./types";
 
@@ -120,7 +119,7 @@ export async function canDownloadReportFile(userId: string, orgId: string, fileI
     .select({ id: decks.id, orgId: decks.orgId, ownerId: decks.ownerId, kind: decks.kind, departmentId: decks.departmentId, visibility: decks.visibility })
     .from(deckSources)
     .innerJoin(decks, eq(decks.id, deckSources.deckId))
-    .where(and(eq(deckSources.fileId, fileId), eq(decks.orgId, orgId), inArray(decks.kind, SLIDES_KINDS)));
+    .where(and(eq(deckSources.fileId, fileId), eq(decks.orgId, orgId), eq(decks.kind, "slides")));
   for (const deck of linked) {
     try {
       await requireLevel(userId, orgId, deck, "download");
