@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { FileText, Send } from "lucide-react";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
-import { VersionList } from "@/components/report-menus";
-import type { StudioMessage } from "@/components/report-studio";
+import { VersionList } from "@/components/slides-menus";
+import type { StudioMessage } from "@/components/slides-studio";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
 import { AttachmentChips, useAttachments } from "@/components/studio/attachments";
 import { Dialog } from "@/components/studio/dialog";
@@ -15,12 +15,12 @@ import { StudioShell } from "@/components/studio/studio-shell";
 import { translateMsg } from "@/lib/i18n/core";
 import type { LockView } from "@/lib/pages/lock";
 import { translatePageMessage } from "@/lib/pages/messages";
-import { can } from "@/lib/reports/permissions-core";
-import { markFailedTurns, parseSse } from "@/lib/reports/studio";
-import { watermarkBackground } from "@/lib/reports/sharing";
+import { can } from "@/lib/slides/permissions-core";
+import { markFailedTurns, parseSse } from "@/lib/slides/studio";
+import { watermarkBackground } from "@/lib/slides/sharing";
 import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
 import { takeFirstTurn, type FirstTurn } from "@/lib/first-turn";
-import { reportOptions } from "@/app/(admin)/reports/actions";
+import { reportOptions } from "@/app/(admin)/slides/actions";
 import { deletePage, restorePageVersion, updatePageInfo } from "@/app/(admin)/pages/actions";
 
 /**
@@ -73,7 +73,7 @@ export function PageStudio(props: PageStudioProps) {
   const [versionId, setVersionId] = useState(props.lock.versionId);
   const [text, setText] = useState("");
   const [dragging, setDragging] = useState(false);
-  const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/reports/${deck.id}/files`, (id, name) => setFiles((x) => ({ ...x, [id]: name })));
+  const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/slides/${deck.id}/files`, (id, name) => setFiles((x) => ({ ...x, [id]: name })));
   const abort = useRef<AbortController | null>(null);
   const generating = turn !== null;
 
@@ -242,7 +242,7 @@ export function PageStudio(props: PageStudioProps) {
   const actions = (
     <>
       <MoreMenu items={moreItems} />
-      <ShareDialog deckId={deck.id} access={access} empty={!hasContent} open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
+      <ShareDialog deckId={deck.id} access={access} open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
       {canEdit && (
         <button type="button" disabled={!hasContent || generating} aria-label={t(kind.primary)} className="btn-primary h-9 gap-1.5 px-3" onClick={() => setDialog("publish")}>
           <Send size={16} /><span className="hidden sm:inline">{t(kind.primary)}</span>

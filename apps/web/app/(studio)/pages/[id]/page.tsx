@@ -3,13 +3,13 @@ import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckMessages, decks, deckSources, deckVersions, departments, knowledgeFiles, publications, users } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
-import { accessFor, levelFor } from "@/lib/reports/permissions";
-import { can } from "@/lib/reports/permissions-core";
+import { accessFor, levelFor } from "@/lib/slides/permissions";
+import { can } from "@/lib/slides/permissions-core";
 import { lockView } from "@/lib/pages/lock";
 import { shareUrl } from "@/lib/urls";
 import { PageStudio } from "@/components/page-studio";
 import { publishPage, revokePageLink } from "@/app/(admin)/pages/actions";
-import { PublishPanel } from "@/app/(studio)/decks/[id]/publish-panel";
+import { PublishPanel } from "@/app/(studio)/slides/[id]/publish-panel";
 import { PageAnalyticsPanel } from "./analytics-panel";
 
 export const dynamic = "force-dynamic";

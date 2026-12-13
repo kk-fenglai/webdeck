@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 import { useT } from "@/components/i18n";
 import { DeckPreview, type PreviewEdit } from "@/components/deck-preview";
-import { watermarkBackground } from "@/lib/reports/sharing";
+import { watermarkBackground } from "@/lib/slides/sharing";
 
 export type PreviewMode = "present" | "web";
 

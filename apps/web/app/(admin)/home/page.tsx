@@ -24,9 +24,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
   const departments = new Map<string, string>();
   const periods = new Set<string>();
   for (const c of all) {
-    if (c.status.kind !== "report") continue;
-    if (c.status.departmentId && c.status.department) departments.set(c.status.departmentId, c.status.department);
-    if (c.status.period) periods.add(c.status.period);
+    if (c.departmentId && c.department) departments.set(c.departmentId, c.department);
+    if (c.period) periods.add(c.period);
   }
 
   return (
@@ -36,8 +35,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         {sp.error && <p className="note-warn mt-3">{translateMsg(lang, sp.error)}</p>}
         <p className="mt-3 px-2 text-right text-[12px] text-muted">
           {t("不用 AI？填写表单新建")}{" "}
-          <Link href="/reports/new" className="underline underline-offset-2">{t("汇报@kind")}</Link>{" · "}
-          <Link href="/decks/new" className="underline underline-offset-2">{t("方案@kind")}</Link>
+          <Link href="/slides/new" className="underline underline-offset-2">{t("幻灯片")}</Link>
         </p>
       </HomeHero>
       <ProjectFilters

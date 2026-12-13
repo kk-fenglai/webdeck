@@ -98,7 +98,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         </section>
 
         <section className="card space-y-5">
-          <div><div className="label">{t("我的提醒")}</div><p className="mt-1 text-[14px] text-muted">{t("客户首次打开你的方案时，60 秒内通知你。")}</p></div>
+          <div><div className="label">{t("我的提醒")}</div><p className="mt-1 text-[14px] text-muted">{t("有人首次打开你发布的内容时，60 秒内通知你。")}</p></div>
           <form action={toggleEmail} className="flex items-center justify-between gap-4 rounded-[4px] bg-surface px-4 py-3 text-[14px]">
             <label className="flex items-center gap-2"><input type="checkbox" name="enabled" defaultChecked={emailOn} /> {t("邮件提醒到 {email}", { email: m.user.email })}</label>
             <button className="btn-ghost h-8" type="submit">{t("保存")}</button>
@@ -121,8 +121,8 @@ export default async function Account({ searchParams }: { searchParams: Promise<
               <Field label={t("Webhook 地址")} hint={t("群设置 → 群机器人 → 添加 → 复制 Webhook。钉钉机器人安全设置请选「自定义关键词：WebDeck」。")}><input name="webhook" className="input" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…" required /></Field>
             </div>
             <div className="flex flex-wrap items-center gap-4 text-[14px]">
-              <label className="flex items-center gap-2"><input type="radio" name="scope" value="me" defaultChecked /> {t("只提醒我的方案")}</label>
-              {isAdmin && <label className="flex items-center gap-2"><input type="radio" name="scope" value="org" /> {t("全公司的方案都发到这里")}</label>}
+              <label className="flex items-center gap-2"><input type="radio" name="scope" value="me" defaultChecked /> {t("只提醒我发布的")}</label>
+              {isAdmin && <label className="flex items-center gap-2"><input type="radio" name="scope" value="org" /> {t("全公司发布的都发到这里")}</label>}
               <button className="btn-primary ml-auto" type="submit">{t("添加")}</button>
             </div>
           </form>

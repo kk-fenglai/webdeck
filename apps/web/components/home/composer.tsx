@@ -7,21 +7,20 @@ import { useLang, useT } from "@/components/i18n";
 import { translateMsg } from "@/lib/i18n/core";
 import { provisionalTitle, saveFirstTurn } from "@/lib/first-turn";
 import { UPLOAD_ACCEPT } from "@/lib/extract/formats";
-import { startReport } from "@/app/(admin)/reports/actions";
+import { startReport } from "@/app/(admin)/slides/actions";
 import { startPage } from "@/app/(admin)/pages/actions";
+import type { DeckKind } from "@/lib/kinds";
 
 const MAX_FILES = 10;
 /** Long enough to see that files were left out before the studio opens, where they stay listed with the reason. */
 const FAILED_NOTICE_MS = 2000;
 
-/**
- * What the sentence makes. A report (the default) or a free page is created here and its studio writes the first
- * version from the sentence and files; a proposal opens the proposal form with the sentence as its brief.
- */
-type Kind = "report" | "proposal" | "page";
-const KINDS: [Kind, string][] = [["report", "汇报@kind"], ["proposal", "方案@kind"], ["page", "自由页面"]];
-/** Where each created kind's studio lives. */
-const STUDIO: Record<Exclude<Kind, "proposal">, string> = { report: "/reports/", page: "/pages/" };
+/** What the sentence makes, and where its studio lives; the studio writes the first version from the sentence and files. */
+type Kind = DeckKind;
+const KINDS: { kind: Kind; label: string; studio: string; fromFiles: string }[] = [
+  { kind: "slides", label: "幻灯片", studio: "/slides/", fromFiles: "根据这些文件做一份幻灯片" },
+  { kind: "page", label: "自由页面", studio: "/pages/", fromFiles: "根据这些文件做一份网页" },
+];
 
 /** The /home pill: one sentence, with files if there are any, creates a project and opens its studio, where the AI writes it. */
 export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
@@ -35,7 +34,8 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
   const [failed, setFailed] = useState<{ name: string; reason: string }[]>([]);
   const [extra, setExtra] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  const [kind, setKind] = useState<Kind>("report");
+  const [kind, setKind] = useState<Kind>("slides");
+  const chosen = KINDS.find((k) => k.kind === kind)!;
   const picker = useRef<HTMLInputElement>(null);
 
   const addFiles = (list: FileList | null) => {
@@ -47,15 +47,9 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
 
   async function start() {
     // files alone are a request too: the sentence nobody typed is filled in
-    const message = text.trim() || (files.length ? t("根据这些文件做一份网页") : "");
+    const message = text.trim() || (files.length ? t(chosen.fromFiles) : "");
     if (!message || busy) return;
     setFailed([]);
-    if (kind === "proposal") {
-      // proposals are written from the knowledge base, not from attached files
-      if (files.length) { setError("方案不能带文件，请先移除文件"); return; }
-      router.push(`/decks/new?brief=${encodeURIComponent(message)}`);
-      return;
-    }
     if (!aiAvailable) { setError("未配置 AI 密钥，无法生成"); return; }
     setError(null);
     setBusy(true);
@@ -71,7 +65,7 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
     const lost: { name: string; reason: string }[] = [];
     for (const file of files) {
       try {
-        const res = await attachFile(`/api/reports/${r.id}/files`, file);
+        const res = await attachFile(`/api/slides/${r.id}/files`, file);
         const json = await res.json().catch(() => ({}));
         if (!res.ok || json.status === "failed" || !json.fileId) throw new Error(typeof json.error === "string" ? json.error : "");
         attachments.push({ id: json.fileId, name: json.name ?? file.name });
@@ -84,7 +78,7 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
       setFailed(lost);
       await new Promise((res) => setTimeout(res, FAILED_NOTICE_MS));
     }
-    router.push(STUDIO[kind] + r.id);
+    router.push(chosen.studio + r.id);
   }
 
   return (
@@ -98,8 +92,8 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
         }}
       />
       <div className="lang mt-3 w-fit" role="group" aria-label={t("类型")}>
-        {KINDS.map(([k, name]) => (
-          <button key={k} type="button" aria-pressed={kind === k} disabled={busy} onClick={() => { setKind(k); setError(null); }}>{t(name)}</button>
+        {KINDS.map((k) => (
+          <button key={k.kind} type="button" aria-pressed={kind === k.kind} disabled={busy} onClick={() => { setKind(k.kind); setError(null); }}>{t(k.label)}</button>
         ))}
       </div>
       <input ref={picker} type="file" multiple hidden accept={UPLOAD_ACCEPT} onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />

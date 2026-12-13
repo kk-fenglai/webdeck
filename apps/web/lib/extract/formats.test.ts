@@ -147,7 +147,7 @@ test("doc and wps: body, footnotes and text boxes are read, headers and field co
     { body: body.length, footnotes: footnote.length, headers: header.length, textboxes: textbox.length },
   );
   const want = "季度总结\nSales were up 18%.\n型号\n单价\n\n数据来自财务部\n文本框里的话";
-  for (const name of ["report.doc", "report.wps", "report"]) {
+  for (const name of ["report.doc", "report.wps", "report"]) { // kind-audit:ok
     const got = await extractContent(data, name);
     assert.equal(got.kind, "docx", name);
     assert.equal(joined(got.pages), want, name);

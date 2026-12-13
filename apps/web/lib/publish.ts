@@ -7,8 +7,8 @@ import { decks, deckMessages, deckSources, deckVersions, publications, orgs, dec
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
-import { reportEmbed, sameContent } from "@/lib/reports/content";
-import { loadDeckData } from "@/lib/reports/store";
+import { reportEmbed } from "@/lib/slides/content";
+import { loadDeckData } from "@/lib/slides/store";
 
 type Deck = typeof decks.$inferSelect;
 type Org = typeof orgs.$inferSelect;
@@ -18,9 +18,10 @@ export type DbExecutor = Db | Tx;
 /** Renders a deck's Markdown into the single-file HTML that gets stored and served. */
 export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "customerName" | "kind">, org: Pick<Org, "brand" | "name">, markdown: string, slug?: string, data?: DeckData, embedData?: Record<string, unknown>, fileNames?: Record<string, string>) {
   const company = org.brand.companyName || org.name;
-  const description = deck.kind === "report"
-    ? `${company} · ${deck.lang.startsWith("zh") ? "工作汇报" : "Report"}`
-    : deck.customerName ? `${company} · Proposal for ${deck.customerName}` : `${company} · Proposal`;
+  const zh = deck.lang.startsWith("zh");
+  const description = deck.customerName
+    ? `${company} · ${zh ? `给 ${deck.customerName} 的幻灯片` : `Slides for ${deck.customerName}`}`
+    : `${company} · ${zh ? "幻灯片" : "Slides"}`;
   const og = [
     `<meta property="og:type" content="website">`,
     `<meta property="og:title" content="${esc(deck.title)}">`,
@@ -156,7 +157,7 @@ export async function publishDeck(deck: Deck, org: Org, userId: string, settings
 
 /**
  * The version the link will serve. A free page's version is already its served source, so its current version is
- * published unchanged. Proposals reuse the current version when nothing changed since; reports always get a fresh one.
+ * published unchanged. Slides always get a fresh one.
  */
 async function versionToPublish(deck: Deck, org: Org, userId: string, exec: DbExecutor): Promise<{ versionId: string; version: number }> {
   const current = deck.currentVersionId
@@ -166,22 +167,29 @@ async function versionToPublish(deck: Deck, org: Org, userId: string, exec: DbEx
     if (!current) throw new Error("还没有内容");
     return { versionId: current.id, version: current.version };
   }
-  const isReport = deck.kind === "report";
-  const data = isReport ? await loadDeckData(deck.id, exec) : null;
-  // a report always gets a fresh version: title, period, department and author live in the embedded data and <title>
-  if (current && !isReport && sameContent(current, deck, data)) return { versionId: current.id, version: current.version };
-  const embedFor = isReport ? await reportEmbedFor(deck, data!, exec) : undefined;
-  const v = await createVersion(deck, org, deck.markdown, userId, "publish", data ?? undefined, exec, embedFor);
+  const data = await loadDeckData(deck.id, exec);
+  // always a fresh version: title, period, department and author live in the embedded data and <title>
+  const embedFor = await reportEmbedFor(deck, data, exec);
+  const v = await createVersion(deck, org, deck.markdown, userId, "publish", data, exec, embedFor);
   return { versionId: v.id, version: v.version };
 }
 
-/** Renders every translation into HTML and stores it next to the publication, so the reader can switch languages. */
+/**
+ * Renders every translation into HTML and stores it next to the publication, so the reader can switch languages. Each
+ * language is rendered with the published version's numbers, so every language shows the same values.
+ */
 export async function snapshotLanguages(deck: Deck, org: Org, publicationId: string, version: number, exec: DbExecutor = db) {
   const trs = await exec.select().from(deckTranslations).where(eq(deckTranslations.deckId, deck.id));
-  const [pub] = await exec.select({ slug: publications.slug }).from(publications).where(eq(publications.id, publicationId)).limit(1);
+  const [pub] = await exec.select({ slug: publications.slug, data: deckVersions.data }).from(publications)
+    .innerJoin(deckVersions, eq(deckVersions.id, publications.versionId)).where(eq(publications.id, publicationId)).limit(1);
   await exec.delete(publicationLangs).where(eq(publicationLangs.publicationId, publicationId));
-  if (!trs.length) return;
-  const rows = trs.map((t) => ({ publicationId, lang: t.lang, version, html: renderDeckHtml({ ...deck, lang: t.lang }, org, t.markdown, pub?.slug).html }));
+  if (!trs.length || !pub) return;
+  const data = pub.data ?? undefined;
+  const [embedFor, names] = data ? await Promise.all([reportEmbedFor(deck, data, exec), sourceFileNames(deck.id, exec)]) : [undefined, undefined];
+  const rows = trs.map((t) => ({
+    publicationId, lang: t.lang, version,
+    html: renderDeckHtml({ ...deck, lang: t.lang }, org, t.markdown, pub.slug, data, embedFor?.(version), names).html,
+  }));
   await exec.insert(publicationLangs).values(rows);
 }
 

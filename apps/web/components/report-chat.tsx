@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef } from "react";
 import { useT } from "@/components/i18n";
-import type { StudioMessage } from "@/components/report-studio";
+import type { StudioMessage } from "@/components/slides-studio";
 
 /** A studio's AI panel: the conversation with the turn in flight; the input is the studio's PanelComposer. */
 export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry }: {

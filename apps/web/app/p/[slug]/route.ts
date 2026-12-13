@@ -70,9 +70,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
   const tracker = trackerScript({
     endpoint: "/api/t", slug, version: pub.version, owner,
     pollUrl: `/api/p/${slug}/version`,
-    labels: deck.kind === "report"
-      ? chosen.startsWith("zh") ? { updated: "汇报已更新", reload: "刷新" } : { updated: "This report was updated", reload: "Reload" }
-      : chosen.startsWith("zh") ? { updated: "方案已更新", reload: "刷新" } : { updated: "This proposal was updated", reload: "Reload" },
+    labels: chosen.startsWith("zh") ? { updated: "幻灯片已更新", reload: "刷新" } : { updated: "These slides were updated", reload: "Reload" },
     email: email ?? undefined,
   });
   const out = pageHtml.replace("</body>", `${switcher}${tracker}\n</body>`);

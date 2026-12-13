@@ -3,12 +3,12 @@ import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckMessages, decks } from "@/lib/db/schema";
 import { currentMembership } from "@/lib/tenant";
-import { unlinkedAttachments } from "@/lib/reports/content";
-import { requireLevel } from "@/lib/reports/permissions";
-import { MAX_MESSAGE } from "@/lib/reports/run-turn";
-import { sourceBody } from "@/lib/reports/source-text";
-import { loadSources } from "@/lib/reports/store";
-import { markFailedTurns } from "@/lib/reports/studio";
+import { unlinkedAttachments } from "@/lib/slides/content";
+import { requireLevel } from "@/lib/slides/permissions";
+import { MAX_MESSAGE } from "@/lib/slides/run-turn";
+import { sourceBody } from "@/lib/slides/source-text";
+import { loadSources } from "@/lib/slides/store";
+import { markFailedTurns } from "@/lib/slides/studio";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
 import { runPageTurn, type PageEvent } from "@/lib/pages/run-page-turn";
 

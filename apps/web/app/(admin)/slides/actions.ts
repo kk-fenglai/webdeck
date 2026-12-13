@@ -1,0 +1,416 @@
+"use server";
+import { cookies } from "next/headers";
+import { notFound, redirect, unstable_rethrow } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { and, asc, eq, ilike, inArray, isNull, or } from "drizzle-orm";
+import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
+import { db, withTransaction } from "@/lib/db";
+import { deckPermissions, deckTranslations, deckValues, deckVersions, decks, departments, members, publications, users } from "@/lib/db/schema";
+import { requireMembership, type Membership } from "@/lib/tenant";
+import { isSlides } from "@/lib/kinds";
+import { accessFor, loadSpace, requireLevel } from "@/lib/slides/permissions";
+import { loadDeckData } from "@/lib/slides/store";
+import { applyManualEdit } from "@/lib/slides/studio";
+import { periodFor } from "@/lib/slides/period";
+import { pageLang } from "@/lib/first-turn";
+import { createVersion, revokePublication, snapshotLanguages } from "@/lib/publish";
+import { translateMarkdown } from "@/lib/ai/translate";
+import { aiAvailable, describeAiError } from "@/lib/ai/client";
+import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
+import { deleteSpaceDeck } from "@/lib/slides/delete";
+import type { Action } from "@/lib/slides/permissions-core";
+import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/slides/sharing";
+import type { Level } from "@/lib/slides/types";
+
+/** Cookie holding the department last used for new slides (the default on /slides/new). */
+const LAST_DEPARTMENT = "report_dept";
+
+/** Result of a share-dialog action: expected failures come back as a message instead of a thrown error. */
+export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: string };
+
+/** An expected failure whose message is shown to the employee as is. */
+class ActionError extends Error {}
+
+async function attempt<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
+  try {
+    return { ok: true, value: await fn() };
+  } catch (e) {
+    unstable_rethrow(e);
+    if (e instanceof ActionError) return { ok: false, error: e.message };
+    if (e instanceof Error && e.message === "forbidden") return { ok: false, error: "没有权限" };
+    throw e;
+  }
+}
+
+/** The deck in the caller's org whose kind `accepts`, after checking the caller may perform `action` on it. */
+async function spaceDeck(id: string, action: Action, accepts: (kind: string) => boolean) {
+  const m = await requireMembership();
+  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
+  if (!deck || !accepts(deck.kind)) notFound();
+  await requireLevel(m.user.id, m.org.id, deck, action);
+  return { m, deck };
+}
+
+/** The slides in the caller's org, after checking the caller may perform `action` on them. */
+const slides = (id: string, action: Action) => spaceDeck(id, action, isSlides);
+/** Sharing works the same for every kind (slides and free pages). */
+const shared = (id: string, action: Action) => spaceDeck(id, action, () => true);
+
+/** Creates an empty report and remembers its department; expected failures come back as a message, no redirect. */
+/**
+ * Starts a web page: a deck written by talking to the AI. With a department it is that department's report for
+ * `period`; without one it belongs to its author alone until shared.
+ */
+export async function startReport(input: { departmentId?: string | null; period?: string; title?: string }): Promise<{ id: string } | { error: string }> {
+  const m = await requireMembership();
+  const given = String(input.title ?? "").trim().slice(0, 120);
+  let dept: typeof departments.$inferSelect | undefined;
+  let period: string | null = null;
+  if (input.departmentId) {
+    period = String(input.period ?? "").trim().slice(0, 32);
+    [dept] = await db.select().from(departments)
+      .where(and(eq(departments.id, String(input.departmentId)), eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).limit(1);
+    if (!dept || !period) return { error: "请选择部门并填写时间段" };
+  }
+  const title = given || (dept ? `${dept.name} ${period} 汇报` : "");
+  if (!title) return { error: "请填写工程名称" };
+  const [deck] = await db.insert(decks).values({
+    orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: dept?.id ?? null, period, title,
+    lang: dept ? "zh-CN" : pageLang(title), theme: parseTheme(m.org.settings.defaultTheme), markdown: "",
+  }).returning();
+  if (dept) (await cookies()).set(LAST_DEPARTMENT, dept.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
+  revalidatePath("/home");
+  return { id: deck.id };
+}
+
+/** The departments a new web page can be filed under, each with its current period, and the one used last. */
+export async function reportOptions(): Promise<{ departments: { id: string; name: string; period: string }[]; defaultDepartment: string | null }> {
+  const m = await requireMembership();
+  const rows = await db.select({ id: departments.id, name: departments.name, cadence: departments.cadence }).from(departments)
+    .where(and(eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).orderBy(asc(departments.sortOrder), asc(departments.name));
+  const now = new Date();
+  const last = (await cookies()).get(LAST_DEPARTMENT)?.value;
+  return {
+    departments: rows.map((d) => ({ id: d.id, name: d.name, period: periodFor(d.cadence, now) })),
+    defaultDepartment: rows.some((d) => d.id === last) ? last! : rows[0]?.id ?? null,
+  };
+}
+
+export async function createReport(formData: FormData) {
+  const r = await startReport({
+    departmentId: String(formData.get("departmentId") ?? ""),
+    period: String(formData.get("period") ?? ""),
+    title: String(formData.get("title") ?? ""),
+  });
+  if ("error" in r) redirect("/slides/new?error=" + encodeURIComponent(r.error));
+  redirect(`/slides/${r.id}`);
+}
+
+/**
+ * A manual edit from the data panel. Saved at once to deck_values (no version; versions are made at the end
+ * of each chat turn and on publish). Runs under a row lock so it cannot interleave with saving an AI turn.
+ */
+export async function updateValue(deckId: string, key: string, value: number | string): Promise<DeckData> {
+  const { m } = await slides(deckId, "edit");
+  if (typeof value === "string" ? !value.trim() || value.length > 200 : !Number.isFinite(value)) throw new Error("数字无效");
+  await withTransaction(async (tx) => {
+    await tx.select({ id: decks.id }).from(decks).where(eq(decks.id, deckId)).for("update");
+    const rows = await tx.select({ key: deckValues.key, data: deckValues.data }).from(deckValues).where(eq(deckValues.deckId, deckId)).for("update");
+    const before = Object.fromEntries(rows.map((r) => [r.key, r.data]));
+    const after = applyManualEdit(before, key, value, m.user.id, new Date().toISOString());
+    for (const [k, v] of Object.entries(after)) {
+      if (JSON.stringify(v) === JSON.stringify(before[k])) continue;
+      await tx.update(deckValues).set({ data: v }).where(and(eq(deckValues.deckId, deckId), eq(deckValues.key, k)));
+    }
+    await tx.update(decks).set({ updatedAt: new Date() }).where(eq(decks.id, deckId));
+  });
+  return loadDeckData(deckId);
+}
+
+/**
+ * Renames the slides, sets who they are for, and files them under a department (or takes them out of one). Whoever may
+ * edit may rename; changing the department or period changes who sees them, so that needs 可管理.
+ */
+export async function updateReportInfo(deckId: string, input: { title: string; departmentId: string | null; period: string; customerName?: string; customerCountry?: string }): Promise<ActionResult<null>> {
+  return attempt(async () => {
+    const { m, deck } = await slides(deckId, "edit");
+    const title = String(input.title ?? "").trim().slice(0, 120);
+    if (!title) throw new ActionError("请填写工程名称");
+    const departmentId = input.departmentId || null;
+    const period = departmentId ? String(input.period ?? "").trim().slice(0, 32) : null;
+    if (departmentId !== deck.departmentId || period !== deck.period) {
+      await requireLevel(m.user.id, m.org.id, deck, "manage");
+      if (departmentId) {
+        const [dept] = await db.select({ id: departments.id }).from(departments)
+          .where(and(eq(departments.id, departmentId), eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).limit(1);
+        if (!dept || !period) throw new ActionError("请选择部门并填写时间段");
+      }
+    }
+    const customer = (v: string | undefined, was: string | null) => (v === undefined ? was : v.trim().slice(0, 120) || null);
+    await db.update(decks).set({
+      title, departmentId, period, updatedAt: new Date(),
+      customerName: customer(input.customerName, deck.customerName), customerCountry: customer(input.customerCountry, deck.customerCountry),
+    }).where(eq(decks.id, deckId));
+    revalidatePath(`/slides/${deckId}`);
+    revalidatePath("/home");
+    return null;
+  });
+}
+
+/**
+ * Saves text edited in place in the studio. It makes no version: versions are cut by AI turns and by publishing,
+ * and both read the Markdown saved here.
+ */
+export async function saveReportText(deckId: string, markdown: string): Promise<ActionResult<null>> {
+  return attempt(async () => {
+    await slides(deckId, "edit");
+    if (!markdown.trim() || markdown.length > 400_000) throw new ActionError("内容无效");
+    await db.update(decks).set({ markdown, updatedAt: new Date() }).where(eq(decks.id, deckId));
+    return null;
+  });
+}
+
+/** Theme switch from the studio's theme tag. Takes effect in the preview at once and in the next version. */
+export async function setReportTheme(deckId: string, theme: string): Promise<void> {
+  await slides(deckId, "edit");
+  if (!isThemeSlug(theme)) throw new Error("主题不存在");
+  await db.update(decks).set({ theme, updatedAt: new Date() }).where(eq(decks.id, deckId));
+  revalidatePath(`/slides/${deckId}`);
+}
+
+/** Marks the report as submitted (only submitted reports are read by later boss Q&A). */
+export async function submitReport(deckId: string): Promise<void> {
+  await slides(deckId, "edit");
+  await db.update(decks).set({ submittedAt: new Date(), updatedAt: new Date() }).where(eq(decks.id, deckId));
+  revalidatePath(`/slides/${deckId}`);
+  revalidatePath("/home");
+}
+
+/** As `slides`, for the dialogs' forms: a missing level comes back to the dialog as a message, not the error page. */
+async function formTarget(id: string, action: Action, tab: string) {
+  const r = await slides(id, action).catch((e) => {
+    if (e instanceof Error && e.message === "forbidden") return null;
+    throw e;
+  });
+  if (!r) redirect(`/slides/${id}?tab=${tab}&error=${encodeURIComponent("没有权限")}`);
+  return r;
+}
+
+/**
+ * Publishes the current slides (Markdown, numbers and translations) to the short link, with the link's password,
+ * expiry and email gate. Creating the link needs 可管理, an editor may publish to a live one, and only 可管理 changes the
+ * access settings (publishReportAs).
+ */
+export async function publishSlides(formData: FormData) {
+  const id = String(formData.get("id"));
+  const { m, deck } = await formTarget(id, "edit", "publish");
+  const password = String(formData.get("password") ?? "");
+  const expires = String(formData.get("expiresAt") ?? "");
+  const refused = await publishReportAs(m.user.id, m.org, deck, {
+    password: password || undefined,
+    clearPassword: formData.get("clearPassword") === "on",
+    expiresAt: expires ? new Date(expires + "T23:59:59") : null,
+    requireEmail: formData.get("requireEmail") === "on",
+  }).then(() => null, (e) => { if (e instanceof PublishRefused) return e.message; throw e; });
+  if (refused) redirect(`/slides/${id}?tab=publish&error=${encodeURIComponent(refused)}`);
+  revalidatePath(`/slides/${id}`);
+  redirect(`/slides/${id}?tab=publish&published=1`);
+}
+
+/** Turns the public link off (可管理 only). */
+export async function revokeSlidesLink(formData: FormData) {
+  const id = String(formData.get("id"));
+  await formTarget(id, "manage", "publish");
+  await revokePublication(id);
+  revalidatePath(`/slides/${id}`);
+  redirect(`/slides/${id}?tab=publish`);
+}
+
+/** Makes an earlier version's Markdown the draft again; the link keeps what was published until the next publish. */
+export async function restoreSlidesVersion(deckId: string, version: number): Promise<ActionResult<{ markdown: string }>> {
+  return attempt(async () => {
+    const { m, deck } = await slides(deckId, "edit");
+    const [v] = await db.select({ markdown: deckVersions.markdown }).from(deckVersions)
+      .where(and(eq(deckVersions.deckId, deckId), eq(deckVersions.version, version))).limit(1);
+    if (!v) throw new ActionError("版本不存在");
+    await db.update(decks).set({ markdown: v.markdown, updatedAt: new Date() }).where(eq(decks.id, deckId));
+    await createVersion({ ...deck, markdown: v.markdown }, m.org, v.markdown, m.user.id, `回退到第 ${version} 版`, await loadDeckData(deckId));
+    revalidatePath(`/slides/${deckId}`);
+    return { markdown: v.markdown };
+  });
+}
+
+// ---------- Translations: editing them spends AI quota, so they need 可编辑 ----------
+
+const languagesTab = (id: string, q: Record<string, string> = {}) => `/slides/${id}?${new URLSearchParams({ tab: "languages", ...q })}`;
+
+async function translateInto(m: Membership, deck: typeof decks.$inferSelect, lang: string) {
+  const { markdown, provider } = await translateMarkdown({ orgId: m.org.id, deckId: deck.id, userId: m.user.id, markdown: deck.markdown, from: deck.lang, to: lang });
+  const row = { markdown, sourceVersionId: deck.currentVersionId, stale: false, provider, updatedAt: new Date() };
+  await db.insert(deckTranslations).values({ deckId: deck.id, lang, ...row })
+    .onConflictDoUpdate({ target: [deckTranslations.deckId, deckTranslations.lang], set: row });
+}
+
+export async function translateSlides(formData: FormData) {
+  const id = String(formData.get("id"));
+  const lang = String(formData.get("lang") ?? "");
+  const { m, deck } = await formTarget(id, "edit", "languages");
+  if (!lang || lang === deck.lang) redirect(languagesTab(id));
+  if (!aiAvailable()) redirect(languagesTab(id, { error: "未配置 AI 密钥" }));
+  const failed = await translateInto(m, deck, lang).then(() => null, (e) => "翻译失败：" + describeAiError(e));
+  if (failed) redirect(languagesTab(id, { error: failed }));
+  revalidatePath(`/slides/${id}`);
+  redirect(languagesTab(id, { done: lang }));
+}
+
+export async function translateAllStaleSlides(formData: FormData) {
+  const id = String(formData.get("id"));
+  const { m, deck } = await formTarget(id, "edit", "languages");
+  const stale = await db.select({ lang: deckTranslations.lang }).from(deckTranslations).where(and(eq(deckTranslations.deckId, id), eq(deckTranslations.stale, true)));
+  for (const { lang } of stale) {
+    const failed = await translateInto(m, deck, lang).then(() => null, (e) => `${lang} 翻译失败：` + describeAiError(e));
+    if (failed) redirect(languagesTab(id, { error: failed }));
+  }
+  revalidatePath(`/slides/${id}`);
+  redirect(languagesTab(id, { done: "all" }));
+}
+
+export async function removeSlidesTranslation(formData: FormData) {
+  const id = String(formData.get("id"));
+  await formTarget(id, "edit", "languages");
+  await db.delete(deckTranslations).where(and(eq(deckTranslations.deckId, id), eq(deckTranslations.lang, String(formData.get("lang")))));
+  revalidatePath(`/slides/${id}`);
+  redirect(languagesTab(id));
+}
+
+/** Pushes the current translations to the live link without publishing a new version. */
+export async function republishSlidesLanguages(formData: FormData) {
+  const id = String(formData.get("id"));
+  const { m, deck } = await formTarget(id, "edit", "languages");
+  const [pub] = await db.select().from(publications).where(eq(publications.deckId, id)).limit(1);
+  if (pub && !pub.revokedAt) await snapshotLanguages(deck, m.org, pub.id, pub.version);
+  revalidatePath(`/slides/${id}`);
+  redirect(languagesTab(id, { done: "published" }));
+}
+
+/** Deletes the report (可管理 only), with everything that belongs to it (see deleteSpaceDeck). */
+export async function deleteReport(deckId: string): Promise<ActionResult<null>> {
+  const result = await attempt(async () => {
+    const { m } = await slides(deckId, "manage");
+    await deleteSpaceDeck(m.org.id, deckId);
+    return null;
+  });
+  if (result.ok) {
+    revalidatePath("/home");
+    redirect("/slides");
+  }
+  return result;
+}
+
+// ---------- Sharing (spec 6.9) ----------
+
+export type Principal = { kind: "user" | "department" | "role"; id: string };
+export type Visibility = "inherit" | "private" | "org";
+export type ShareState = {
+  visibility: Visibility;
+  grants: { id: string; kind: Principal["kind"]; principalId: string; name: string; level: Level }[];
+  inherited: InheritedRow[];
+};
+
+const ROLE_NAMES: Record<"admin" | "rep", string> = { admin: "角色：管理员", rep: "角色：成员" };
+
+/** Collaborators and inherited access of a report or free page, for the share dialog. */
+export async function loadShare(deckId: string): Promise<ShareState> {
+  const { m, deck } = await shared(deckId, "view");
+  return shareState(m.org.id, deck);
+}
+
+async function shareState(orgId: string, deck: typeof decks.$inferSelect): Promise<ShareState> {
+  const [rows, [owner], [dept], space] = await Promise.all([
+    db.select().from(deckPermissions).where(eq(deckPermissions.deckId, deck.id)),
+    db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, deck.ownerId)).limit(1),
+    deck.departmentId ? db.select({ name: departments.name }).from(departments).where(eq(departments.id, deck.departmentId)).limit(1) : Promise.resolve([]),
+    loadSpace(deck.departmentId),
+  ]);
+  const userIds = rows.filter((r) => r.principalKind === "user").map((r) => r.principalId);
+  const deptIds = rows.filter((r) => r.principalKind === "department").map((r) => r.principalId);
+  const [people, depts] = await Promise.all([
+    userIds.length ? db.select({ id: users.id, name: users.name, email: users.email }).from(users).where(inArray(users.id, userIds)) : [],
+    deptIds.length ? db.select({ id: departments.id, name: departments.name }).from(departments).where(and(eq(departments.orgId, orgId), inArray(departments.id, deptIds))) : [],
+  ]);
+  const names: Record<string, string> = {
+    ...Object.fromEntries(people.map((u) => [`user:${u.id}`, u.name || u.email || ""])),
+    ...Object.fromEntries(depts.map((d) => [`department:${d.id}`, d.name])),
+    "role:admin": ROLE_NAMES.admin, "role:rep": ROLE_NAMES.rep,
+  };
+  return {
+    visibility: deck.visibility,
+    grants: rows.map((r) => ({ id: r.id, kind: r.principalKind, principalId: r.principalId, name: names[`${r.principalKind}:${r.principalId}`] ?? "—", level: r.level })),
+    inherited: inheritedAccess({ visibility: deck.visibility, department: dept?.name ?? null, space, owner: owner?.name || owner?.email || "" }),
+  };
+}
+
+/** People, departments and roles of the caller's org matching the query (collaborators are internal only). */
+export async function searchCollaborators(deckId: string, query: string): Promise<(Principal & { name: string; detail: string })[]> {
+  const { m } = await shared(deckId, "addCollaborator");
+  const q = query.trim().slice(0, 50);
+  const like = `%${q.replace(/[\\%_]/g, (c) => "\\" + c)}%`;
+  const [people, depts] = await Promise.all([
+    db.select({ id: users.id, name: users.name, email: users.email }).from(members).innerJoin(users, eq(users.id, members.userId))
+      .where(and(eq(members.orgId, m.org.id), q ? or(ilike(users.name, like), ilike(users.email, like)) : undefined)).orderBy(asc(users.email)).limit(8),
+    db.select({ id: departments.id, name: departments.name }).from(departments)
+      .where(and(eq(departments.orgId, m.org.id), isNull(departments.archivedAt), q ? ilike(departments.name, like) : undefined)).orderBy(asc(departments.sortOrder), asc(departments.name)).limit(8),
+  ]);
+  const roles = (["admin", "rep"] as const).filter((r) => !q || ROLE_NAMES[r].includes(q));
+  return [
+    ...people.map((u) => ({ kind: "user" as const, id: u.id, name: u.name || u.email || "", detail: u.email ?? "" })),
+    ...depts.map((d) => ({ kind: "department" as const, id: d.id, name: d.name, detail: "部门" })),
+    ...roles.map((r) => ({ kind: "role" as const, id: r, name: ROLE_NAMES[r], detail: "角色" })),
+  ];
+}
+
+/** True when the principal belongs to the org (users: members; departments: the org's; roles: admin / rep). */
+async function inOrg(orgId: string, p: Principal): Promise<boolean> {
+  if (p.kind === "role") return p.id === "admin" || p.id === "rep";
+  if (p.kind === "user") return (await db.select({ id: members.id }).from(members).where(and(eq(members.orgId, orgId), eq(members.userId, p.id))).limit(1)).length > 0;
+  if (p.kind === "department") return (await db.select({ id: departments.id }).from(departments).where(and(eq(departments.orgId, orgId), eq(departments.id, p.id))).limit(1)).length > 0;
+  return false;
+}
+
+/** Adds a collaborator, or replaces the level of an existing grant for the same principal. */
+export async function grant(deckId: string, principal: Principal, level: Level): Promise<ActionResult<ShareState>> {
+  return attempt(async () => {
+    const { m, deck } = await shared(deckId, "addCollaborator");
+    if (!LEVELS.includes(level) || !(await inOrg(m.org.id, principal))) throw new ActionError("协作者无效");
+    const access = await accessFor(m.user.id, m.org.id, deck);
+    const [existing] = await db.select({ id: deckPermissions.id }).from(deckPermissions)
+      .where(and(eq(deckPermissions.deckId, deckId), eq(deckPermissions.principalKind, principal.kind), eq(deckPermissions.principalId, principal.id))).limit(1);
+    const problem = grantProblem(access.level, level, !!existing, access);
+    if (problem) throw new ActionError(problem);
+    await db.insert(deckPermissions).values({ deckId, principalKind: principal.kind, principalId: principal.id, level })
+      .onConflictDoUpdate({ target: [deckPermissions.deckId, deckPermissions.principalKind, deckPermissions.principalId], set: { level } });
+    revalidatePath("/home");
+    return shareState(m.org.id, deck);
+  });
+}
+
+/** Removes a collaborator (manage only). */
+export async function revoke(deckId: string, permissionId: string): Promise<ActionResult<ShareState>> {
+  return attempt(async () => {
+    const { m, deck } = await shared(deckId, "manage");
+    await db.delete(deckPermissions).where(and(eq(deckPermissions.id, permissionId), eq(deckPermissions.deckId, deckId)));
+    revalidatePath("/home");
+    return shareState(m.org.id, deck);
+  });
+}
+
+/** Inherit the department space, private (own collaborators only), or visible to the whole org (manage only). */
+export async function setVisibility(deckId: string, visibility: Visibility): Promise<ActionResult<ShareState>> {
+  return attempt(async () => {
+    const { m, deck } = await shared(deckId, "manage");
+    if (!["inherit", "private", "org"].includes(visibility)) throw new ActionError("可见范围无效");
+    await db.update(decks).set({ visibility, updatedAt: new Date() }).where(eq(decks.id, deckId));
+    revalidatePath("/home");
+    return shareState(m.org.id, { ...deck, visibility });
+  });
+}

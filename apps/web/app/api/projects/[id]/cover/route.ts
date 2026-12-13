@@ -3,10 +3,10 @@ import { and, eq } from "drizzle-orm";
 import { buildDeck, splitSlides } from "@webdeck/deck";
 import { db } from "@/lib/db";
 import { decks } from "@/lib/db/schema";
-import { spaceKind } from "@/lib/kinds";
 import { requireMembership } from "@/lib/tenant";
-import { levelFor } from "@/lib/reports/permissions";
-import { loadDeckData } from "@/lib/reports/store";
+import { levelFor } from "@/lib/slides/permissions";
+import { loadDeckData } from "@/lib/slides/store";
+import { isSlides } from "@/lib/kinds";
 
 export const dynamic = "force-dynamic";
 
@@ -24,8 +24,8 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   const { id } = await ctx.params;
   const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
   if (!deck) return NextResponse.json({ error: "not found" }, { status: 404 });
-  if (spaceKind(deck.kind) && !(await levelFor(m.user.id, m.org.id, deck))) return NextResponse.json({ error: "not found" }, { status: 404 });
-  const data = deck.kind === "report" ? await loadDeckData(deck.id) : undefined;
+  if (!(await levelFor(m.user.id, m.org.id, deck))) return NextResponse.json({ error: "not found" }, { status: 404 });
+  const data = isSlides(deck.kind) ? await loadDeckData(deck.id) : undefined;
   const { html } = buildDeck(firstSlide(deck.kind === "page" ? "" : deck.markdown), {
     meta: { title: deck.title, lang: deck.lang, theme: deck.theme },
     brand: { primary: m.org.brand.primary, secondary: m.org.brand.secondary },

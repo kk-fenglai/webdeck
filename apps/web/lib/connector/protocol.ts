@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { themeIndex } from "@webdeck/deck";
 import { BANNED_PHRASES } from "@/lib/ai/style-rules";
-import { MAX_MESSAGE } from "@/lib/reports/run-turn";
+import { MAX_MESSAGE } from "@/lib/slides/run-turn";
 import { appUrl } from "@/lib/urls";
 import { ConnectorError, MAX_SLIDES } from "./content";
 import { POLL, startGeneration, type Caller, type Later } from "./generation";

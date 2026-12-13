@@ -10,7 +10,7 @@ import { sendEmail } from "@/lib/email";
 import { appUrl } from "@/lib/urls";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import { parseTheme } from "@webdeck/deck";
-import type { DocDefaults } from "@/lib/reports/types";
+import type { DocDefaults } from "@/lib/slides/types";
 
 export async function updateBrand(formData: FormData) {
   const m = await requireAdmin();

@@ -1,0 +1,137 @@
+// One AI turn on a web page or report, from the stored user message to the saved version. The studio's chat route
+// streams its events to the browser; the connector runs it with nobody listening.
+import { revalidatePath } from "next/cache";
+import { eq } from "drizzle-orm";
+import type { DeckData } from "@webdeck/deck";
+import { db } from "@/lib/db";
+import { decks, type orgs } from "@/lib/db/schema";
+import { streamReport } from "@/lib/ai/slides";
+import { describeAiError, logRun } from "@/lib/ai/client";
+import { titleFromFirstDraft } from "@/lib/first-turn";
+import { markRunning } from "./running";
+import type { SourceFile } from "./sources";
+import { saveTurn } from "./store";
+import { endReason, newDraft, nextRepair, type AttemptEnd, type Repair } from "./attempts";
+import { ReportStreamParser, type ReportEvent } from "./stream";
+import { completedTurns } from "./turn";
+
+const HISTORY_TURNS = 10;
+/** The longest instruction one turn takes. */
+export const MAX_MESSAGE = 4000;
+
+export type TurnEvent = Exclude<ReportEvent, { type: "error" }>;
+export type TurnOutcome =
+  | ({ status: "saved" } & Awaited<ReturnType<typeof saveTurn>>)
+  | { status: "failed"; message: string }
+  /** The signal fired: nothing was saved and nobody is waiting for an answer. */
+  | { status: "aborted" };
+
+/** What a turn reaches outside itself through. Tests replace it; everything else takes the default. */
+export type TurnIo = { stream: typeof streamReport; save: typeof saveTurn; log: typeof logRun };
+
+/**
+ * Writes one turn: streams the model, checks and saves what it wrote as a new version with the assistant's reply,
+ * and names a page after its first draft. A call that is cut off or that the parser rejects is repaired by up to
+ * MAX_REPAIRS further calls, which keep what was already accepted. Nothing is saved when the turn still fails or
+ * the signal fires; the user message then stays without a reply, which is how a failed turn is recognised, and the
+ * reason is the error of the turn's last row in the run log.
+ */
+export async function runTurn(o: {
+  deck: typeof decks.$inferSelect; org: typeof orgs.$inferSelect; userId: string;
+  message: string; slideIndex: number | null;
+  /** The page's own Markdown split into slides, when one slide is being changed. */
+  slides: string[];
+  /** A web page, where the content decides the structure, rather than a report written to be presented aloud. */
+  page: boolean;
+  /** The conversation before this turn's user message. */
+  stored: { role: "user" | "assistant"; content: string }[];
+  data: DeckData; sources: SourceFile[];
+  signal?: AbortSignal; onEvent?: (ev: TurnEvent) => void;
+}, io: TurnIo = { stream: streamReport, save: saveTurn, log: logRun }): Promise<TurnOutcome> {
+  const { deck, org, userId, message, slideIndex, signal } = o;
+  const release = markRunning(deck.id);
+  const log = (extra: Record<string, unknown>, run: Pick<Parameters<typeof logRun>[0], "usage" | "durationMs" | "status" | "error">) =>
+    io.log({ orgId: org.id, deckId: deck.id, userId, kind: "report", input: { slide: slideIndex, instruction: message, ...extra }, ...run }); // kind-audit:ok
+  const draft = newDraft();
+
+  /** One model call. Adds what it wrote to the draft, logs the call as its own run, and says how it ended. */
+  const attempt = async (repair: Repair | null): Promise<AttemptEnd> => {
+    const started = Date.now();
+    const parser = new ReportStreamParser();
+    let usage: Parameters<typeof logRun>[0]["usage"] = null;
+    let replied = false;
+    // Takes in parsed events; returns the parser's reason when it rejected the output.
+    const take = (events: ReportEvent[]) => {
+      for (const ev of events) {
+        if (ev.type === "error") return ev.message;
+        if (ev.type === "data") { draft.values.push(...ev.values); draft.charts.push(...ev.charts); draft.rejected.push(...ev.rejected); o.onEvent?.(ev); }
+        // the parser counts from 0 in every call; the slide's place is its place in the turn
+        else if (ev.type === "slide") { o.onEvent?.({ ...ev, index: (slideIndex ?? 0) + draft.slides.length }); draft.slides.push(ev.markdown); }
+        else { draft.reply = ev.text; replied = true; o.onEvent?.(ev); }
+      }
+      return null;
+    };
+    let end: AttemptEnd | null = null;
+    try {
+      for await (const part of io.stream({
+        orgId: org.id, deckId: deck.id, userId, theme: deck.theme, lang: deck.lang, page: o.page,
+        history: completedTurns(o.stored, HISTORY_TURNS),
+        instruction: message, markdown: slideIndex === null ? deck.markdown : o.slides[slideIndex], data: o.data,
+        slideIndex, sources: o.sources, repair, signal,
+      })) {
+        if (signal?.aborted) break;
+        if (typeof part === "string") {
+          const reason = take(parser.push(part));
+          if (reason === null) continue;
+          end = { kind: "rejected", reason };
+        } else {
+          usage = part.usage;
+          const reason = take(parser.end());
+          if (part.stop === "refused") end = { kind: "failed", message: "模型拒绝了这次请求" };
+          // a reply that arrived whole is the end of the output, whatever the limit cut after it
+          else if (part.stop === "truncated") end = replied ? { kind: "complete" } : { kind: "truncated" };
+          else end = reason === null ? { kind: "complete" } : { kind: "rejected", reason };
+        }
+        break;
+      }
+    } catch (e) {
+      end = { kind: "failed", message: describeAiError(e) };
+    }
+    if (signal?.aborted) end = { kind: "aborted" };
+    end ??= { kind: "failed", message: "模型输出中断" };
+    await log(repair ? { attempt: draft.calls + 1, repair: repair.kind } : {}, {
+      usage, durationMs: Date.now() - started,
+      status: end.kind === "complete" ? "ok" : "failed", error: end.kind === "complete" ? undefined : endReason(end),
+    });
+    return end;
+  };
+
+  try {
+    let last: AttemptEnd;
+    let repair: Repair | null = null;
+    do {
+      last = draft.last = await attempt(repair);
+      draft.calls++;
+      repair = signal?.aborted ? null : nextRepair(draft);
+    } while (repair);
+    if (signal?.aborted || last.kind === "aborted") return { status: "aborted" };
+    if (last.kind !== "complete") return { status: "failed", message: endReason(last) };
+    try {
+      const saved = await io.save({ deck, org, userId, instruction: message, slideIndex, slides: draft.slides, values: draft.values, charts: draft.charts, reply: draft.reply, rejected: draft.rejected,
+        userText: [...o.stored.filter((s) => s.role === "user").map((s) => s.content), message].join("\n"),
+      });
+      const title = deck.markdown.trim() ? null : titleFromFirstDraft(deck.title, message, saved.markdown);
+      if (title) {
+        await db.update(decks).set({ title }).where(eq(decks.id, deck.id));
+        revalidatePath("/home");
+      }
+      return { status: "saved", ...saved };
+    } catch (e) {
+      const msg = (e as Error).message || "保存失败";
+      await log({ stage: "save" }, { durationMs: 0, status: "failed", error: msg });
+      return { status: "failed", message: `没有保存：${msg}` };
+    }
+  } finally {
+    release();
+  }
+}

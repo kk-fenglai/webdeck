@@ -5,6 +5,10 @@ const nextConfig: NextConfig = {
   // the HTML but refuses the client scripts, so the page shows and nothing on it responds.
   allowedDevOrigins: ["100.79.95.29"],
   transpilePackages: ["@webdeck/deck"],
+  // Reports and proposals became one kind, slides: links already sent keep working. The query (?tab=…) is passed on.
+  redirects: async () => ["/reports", "/decks", "/api/reports"].map((from) => ({
+    source: `${from}/:path*`, destination: `${from.startsWith("/api") ? "/api/slides" : "/slides"}/:path*`, permanent: true,
+  })),
   experimental: { serverActions: { bodySizeLimit: "60mb" } },
   serverExternalPackages: ["@sparticuz/chromium", "playwright-core", "pg", "@napi-rs/canvas"],
   // The serverless Chromium is unpacked at run time from bin/*.br, which file tracing does not find on its own; without

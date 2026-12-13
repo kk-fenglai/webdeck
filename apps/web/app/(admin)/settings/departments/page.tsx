@@ -4,9 +4,9 @@ import { db } from "@/lib/db";
 import { departmentMembers, departments, members, spaceSettings, users } from "@/lib/db/schema";
 import { requireAdmin } from "@/lib/tenant";
 import { getI18n } from "@/lib/i18n/server";
-import { DEFAULT_DOC_DEFAULTS, DEFAULT_SPACE_SETTINGS } from "@/lib/reports/permissions-core";
-import { LEVEL_NAMES, LEVELS } from "@/lib/reports/sharing";
-import type { Level } from "@/lib/reports/types";
+import { DEFAULT_DOC_DEFAULTS, DEFAULT_SPACE_SETTINGS } from "@/lib/slides/permissions-core";
+import { LEVEL_NAMES, LEVELS } from "@/lib/slides/sharing";
+import type { Level } from "@/lib/slides/types";
 import { saveDocDefaults } from "../actions";
 import { archiveDepartment, saveDepartment, saveSpaceSettings, setDepartmentMember } from "./actions";
 

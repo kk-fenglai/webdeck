@@ -17,10 +17,11 @@ test("a free page's alert speaks of a page and links to the page's analytics", (
   assert.equal(visitAlert({ kind: "repeat_open", deck: { id: "pg-1", kind: "page", title: "x", customerName: null }, visit, visitor }).headline, "有人再次打开了你的页面");
 });
 
-test("a proposal's alert keeps its proposal wording and deck link", () => {
-  const a = visitAlert({ kind: "first_open", deck: { id: "d-1", kind: "proposal", title: "报价", customerName: "Müller" }, visit, visitor: { email: "m@x.de", visits: 3 } });
-  assert.equal(a.headline, "Müller 首次打开了你的方案");
-  assert.deepEqual(a.lines, ["方案：报价", "地点：德国 · Berlin", "设备：iPhone · 来自 直接打开", "邮箱：m@x.de", "这是该设备第 3 次打开"]);
-  assert.equal(a.link, "https://app.test/decks/d-1?tab=analytics");
+test("a slides alert names the customer when there is one and links to the slides' analytics", () => {
+  const a = visitAlert({ kind: "first_open", deck: { id: "d-1", kind: "slides", title: "报价", customerName: "Müller" }, visit, visitor: { email: "m@x.de", visits: 3 } });
+  assert.equal(a.headline, "Müller 首次打开了你的幻灯片");
+  assert.deepEqual(a.lines, ["幻灯片：报价", "地点：德国 · Berlin", "设备：iPhone · 来自 直接打开", "邮箱：m@x.de", "这是该设备第 3 次打开"]);
+  assert.equal(a.link, "https://app.test/slides/d-1?tab=analytics");
   assert.equal(a.linkLabel, "查看每页停留");
+  assert.equal(visitAlert({ kind: "first_open", deck: { id: "d-2", kind: "slides", title: "周报", customerName: null }, visit, visitor }).headline, "有人首次打开了你的幻灯片");
 });

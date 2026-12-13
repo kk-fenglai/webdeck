@@ -10,9 +10,9 @@ import { readUpload } from "@/lib/ai/vision";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
 import { fetchUrl } from "@/lib/extract/url";
 import { pageLang, provisionalTitle } from "@/lib/first-turn";
-import { runTurn } from "@/lib/reports/run-turn";
-import { markRunning } from "@/lib/reports/running";
-import { loadSources } from "@/lib/reports/store";
+import { runTurn } from "@/lib/slides/run-turn";
+import { markRunning } from "@/lib/slides/running";
+import { loadSources } from "@/lib/slides/store";
 import { putObject } from "@/lib/storage";
 import { newKey } from "@/lib/upload-ticket";
 import { ConnectorError } from "./content";
@@ -46,7 +46,7 @@ async function keepFile(m: Membership, f: Bytes & { sourceUrl?: string; key?: st
   if (!f.key) await putObject(key, f.data, f.mime ?? undefined);
   const [row] = await db.insert(knowledgeFiles).values({
     orgId: m.org.id, name: f.name, kind: read.kind, mime: f.mime, size: f.data.byteLength, storageKey: key, sourceUrl: f.sourceUrl ?? null,
-    pages: read.pages, pageCount: read.pages.length, sheets: read.sheets, purpose: "report", status: "uploaded", uploadedBy: m.user.id,
+    pages: read.pages, pageCount: read.pages.length, sheets: read.sheets, purpose: "report", status: "uploaded", uploadedBy: m.user.id, // kind-audit:ok
   }).returning();
   return row;
 }
@@ -77,13 +77,13 @@ async function keepUrl(m: Membership, url: string): Promise<{ id: string; failed
     if (!got.pages.length) throw new Error("网页里没有读到文字");
     const [row] = await db.insert(knowledgeFiles).values({
       orgId: m.org.id, name: got.title.slice(0, 120) || url, kind: "url", sourceUrl: url, size: got.pages.reduce((n, p) => n + p.text.length, 0),
-      pages: got.pages, pageCount: got.pages.length, purpose: "report", uploadedBy: m.user.id,
+      pages: got.pages, pageCount: got.pages.length, purpose: "report", uploadedBy: m.user.id, // kind-audit:ok
     }).returning();
     return { id: row.id, failed: null };
   } catch (e) {
     const error = `读取失败：${(e as Error).message}`;
     const [row] = await db.insert(knowledgeFiles).values({
-      orgId: m.org.id, name: url.slice(0, 120), kind: "url", sourceUrl: url, purpose: "report", status: "failed", error, uploadedBy: m.user.id,
+      orgId: m.org.id, name: url.slice(0, 120), kind: "url", sourceUrl: url, purpose: "report", status: "failed", error, uploadedBy: m.user.id, // kind-audit:ok
     }).returning();
     return { id: row.id, failed: `${url}: ${error}` };
   }
@@ -119,7 +119,7 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
 
   const { deck, message } = await withTransaction(async (tx) => {
     const [deck] = await tx.insert(decks).values({
-      orgId: m.org.id, ownerId: m.user.id, kind: "report", departmentId: null, period: null, title: provisionalTitle(instruction),
+      orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: null, period: null, title: provisionalTitle(instruction),
       lang: pageLang(instruction), theme: input.theme ?? parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
     }).returning();
     if (fileIds.length) await tx.insert(deckSources).values(fileIds.map((fileId) => ({ deckId: deck.id, fileId })));
@@ -159,6 +159,6 @@ async function write(m: Membership, deck: typeof decks.$inferSelect, o: { messag
     });
   } catch (e) {
     console.error("[webdeck] connector generation", deck.id, e);
-    await logRun({ ...who, deckId: deck.id, kind: "report", input: { slide: null, instruction: o.instruction, stage: "connector" }, durationMs: 0, status: "failed", error: (e as Error).message });
+    await logRun({ ...who, deckId: deck.id, kind: "report", input: { slide: null, instruction: o.instruction, stage: "connector" }, durationMs: 0, status: "failed", error: (e as Error).message }); // kind-audit:ok
   }
 }

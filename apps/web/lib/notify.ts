@@ -22,8 +22,7 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
     .innerJoin(visitors, eq(visitors.id, opts.visitorId))
     .where(eq(publications.id, opts.publicationId))
     .limit(1);
-  // Reports are internal work reports, not customer proposals: no "a customer opened it" alerts.
-  if (!row || row.deck.kind === "report") return;
+  if (!row) return;
   const { pub, deck, org, owner, visit, visitor } = row;
 
   // merge repeated opens within the org's window (PRD 5.6: first open always alerts; repeats are coalesced)
@@ -84,10 +83,7 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
   }
 }
 
-/**
- * The words and link of one alert. A free page is the employee's own page, not a proposal to a customer, and its
- * analytics live in the page studio.
- */
+/** The words and link of one alert; each kind's analytics live in its own studio. */
 export function visitAlert(o: {
   kind: NotifyKind; action?: string;
   deck: { id: string; kind: string; title: string; customerName: string | null };
@@ -96,9 +92,9 @@ export function visitAlert(o: {
 }) {
   const { deck, visit, visitor } = o;
   const page = deck.kind === "page";
-  const who = page ? "有人" : deck.customerName || "一位客户";
-  const sep = page ? "" : " ";
-  const what = page ? "页面" : "方案";
+  const who = deck.customerName || "有人";
+  const sep = deck.customerName ? " " : "";
+  const what = page ? "页面" : "幻灯片";
   const where = `${countryName(visit.country)}${visit.city ? " · " + visit.city : ""}`;
   const via = SOURCE[visit.source ?? ""] ?? visit.source ?? "";
   const headline =
@@ -113,7 +109,7 @@ export function visitAlert(o: {
   ].filter((l): l is string => l !== null);
   return {
     headline, lines,
-    link: appUrl(page ? `/pages/${deck.id}?tab=analytics` : `/decks/${deck.id}?tab=analytics`),
+    link: appUrl(`/${page ? "pages" : "slides"}/${deck.id}?tab=analytics`),
     linkLabel: page ? "查看阅读情况" : "查看每页停留",
   };
 }

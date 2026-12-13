@@ -1,29 +1,20 @@
-export type StudioKind = "report" | "proposal" | "page";
+export type StudioKind = "slides" | "page";
 export type PanelKey = "ai" | "data" | "text" | "analytics";
 export type DialogKey = "publish" | "share" | "languages" | "versions" | "theme" | "info";
 type MoreKey = DialogKey | "download" | "pdf" | "delete";
 
 /** What differs between the studios (spec §6.4). Labels are Chinese source strings for t(). */
 export const STUDIO_KINDS: Record<StudioKind, { panels: { key: PanelKey; label: string }[]; more: { key: MoreKey; label: string }[]; primary: string }> = {
-  report: {
-    panels: [{ key: "ai", label: "AI" }, { key: "data", label: "数据" }],
-    more: [
-      { key: "versions", label: "版本" },
-      { key: "download", label: "下载" },
-      { key: "theme", label: "换个风格" },
-      { key: "info", label: "汇报信息" },
-      { key: "delete", label: "删除" },
-    ],
-    primary: "开始汇报",
-  },
-  proposal: {
-    panels: [{ key: "ai", label: "AI" }, { key: "text", label: "高级@panel" }, { key: "analytics", label: "客户看了什么" }],
+  slides: {
+    panels: [{ key: "ai", label: "AI" }, { key: "data", label: "数据" }, { key: "text", label: "高级@panel" }, { key: "analytics", label: "谁看了" }],
     more: [
       { key: "languages", label: "多语言" },
       { key: "versions", label: "版本" },
-      { key: "theme", label: "换个风格" },
+      { key: "download", label: "下载" },
       { key: "pdf", label: "导出 PDF" },
-      { key: "info", label: "方案信息" },
+      { key: "theme", label: "换个风格" },
+      { key: "info", label: "幻灯片信息" },
+      { key: "delete", label: "删除" },
     ],
     primary: "发布",
   },
@@ -39,8 +30,7 @@ export const STUDIO_KINDS: Record<StudioKind, { panels: { key: PanelKey; label: 
 };
 
 const DIALOGS: Record<StudioKind, DialogKey[]> = {
-  report: ["share", "versions", "theme", "info"],
-  proposal: ["publish", "share", "languages", "versions", "theme", "info"],
+  slides: ["publish", "share", "languages", "versions", "theme", "info"],
   page: ["publish", "share", "versions", "info"],
 };
 
