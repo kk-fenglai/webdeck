@@ -7,7 +7,6 @@ import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
 import { deckPermissions, deckTranslations, deckValues, deckVersions, decks, departments, members, publications, users } from "@/lib/db/schema";
 import { requireMembership, type Membership } from "@/lib/tenant";
-import { isSlides } from "@/lib/kinds";
 import { accessFor, loadSpace, requireLevel } from "@/lib/slides/permissions";
 import { loadDeckData } from "@/lib/slides/store";
 import { applyManualEdit } from "@/lib/slides/studio";
@@ -52,7 +51,7 @@ async function spaceDeck(id: string, action: Action, accepts: (kind: string) => 
 }
 
 /** The slides in the caller's org, after checking the caller may perform `action` on them. */
-const slides = (id: string, action: Action) => spaceDeck(id, action, isSlides);
+const slides = (id: string, action: Action) => spaceDeck(id, action, (kind) => kind === "slides");
 /** Sharing works the same for every kind (slides and free pages). */
 const shared = (id: string, action: Action) => spaceDeck(id, action, () => true);
 

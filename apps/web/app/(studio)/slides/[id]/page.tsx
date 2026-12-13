@@ -14,14 +14,13 @@ import { TranslationsPanel } from "./translations-panel";
 import { loadDeckData } from "@/lib/slides/store";
 import { shareUrl } from "@/lib/urls";
 import { SlidesStudio } from "@/components/slides-studio";
-import { isSlides, SLIDES_KINDS } from "@/lib/kinds";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const m = await requireMembership();
   const { id } = await params;
-  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id), inArray(decks.kind, SLIDES_KINDS))).limit(1);
+  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id), eq(decks.kind, "slides"))).limit(1);
   // the title is content too: only people who may open the slides see them
   const allowed = deck && (await levelFor(m.user.id, m.org.id, deck));
   return { title: allowed ? deck.title : "WebDeck" };
@@ -33,7 +32,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
   const sp = await searchParams;
   const initialQuery = Object.fromEntries(Object.entries(sp).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
   const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck || !isSlides(deck.kind)) notFound();
+  if (!deck || deck.kind !== "slides") notFound();
   const access = await accessFor(m.user.id, m.org.id, deck);
   if (!access.level) notFound();
   const watermark = access.space?.watermark || access.docDefaults.watermark
