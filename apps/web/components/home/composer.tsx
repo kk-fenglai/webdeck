@@ -8,12 +8,22 @@ import { translateMsg } from "@/lib/i18n/core";
 import { provisionalTitle, saveFirstTurn } from "@/lib/first-turn";
 import { UPLOAD_ACCEPT } from "@/lib/extract/formats";
 import { startReport } from "@/app/(admin)/reports/actions";
+import { startPage } from "@/app/(admin)/pages/actions";
 
 const MAX_FILES = 10;
 /** Long enough to see that files were left out before the studio opens, where they stay listed with the reason. */
 const FAILED_NOTICE_MS = 2000;
 
-/** The /home pill: one sentence, with files if there are any, creates a web page and opens its studio, where the AI writes it. */
+/**
+ * What the sentence makes. A report (the default) or a free page is created here and its studio writes the first
+ * version from the sentence and files; a proposal opens the proposal form with the sentence as its brief.
+ */
+type Kind = "report" | "proposal" | "page";
+const KINDS: [Kind, string][] = [["report", "汇报@kind"], ["proposal", "方案@kind"], ["page", "自由页面"]];
+/** Where each created kind's studio lives. */
+const STUDIO: Record<Exclude<Kind, "proposal">, string> = { report: "/reports/", page: "/pages/" };
+
+/** The /home pill: one sentence, with files if there are any, creates a project and opens its studio, where the AI writes it. */
 export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
   const t = useT();
   const { lang } = useLang();
@@ -25,6 +35,7 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
   const [failed, setFailed] = useState<{ name: string; reason: string }[]>([]);
   const [extra, setExtra] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [kind, setKind] = useState<Kind>("report");
   const picker = useRef<HTMLInputElement>(null);
 
   const addFiles = (list: FileList | null) => {
@@ -39,12 +50,19 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
     const message = text.trim() || (files.length ? t("根据这些文件做一份网页") : "");
     if (!message || busy) return;
     setFailed([]);
+    if (kind === "proposal") {
+      // proposals are written from the knowledge base, not from attached files
+      if (files.length) { setError("方案不能带文件，请先移除文件"); return; }
+      router.push(`/decks/new?brief=${encodeURIComponent(message)}`);
+      return;
+    }
     if (!aiAvailable) { setError("未配置 AI 密钥，无法生成"); return; }
     setError(null);
     setBusy(true);
-    let r: Awaited<ReturnType<typeof startReport>>;
+    let r: { id: string } | { error: string };
     try {
-      r = await startReport({ title: provisionalTitle(message) });
+      const title = provisionalTitle(message);
+      r = kind === "page" ? await startPage({ title }) : await startReport({ title });
     } catch {
       r = { error: "创建失败，请重试" };
     }
@@ -66,7 +84,7 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
       setFailed(lost);
       await new Promise((res) => setTimeout(res, FAILED_NOTICE_MS));
     }
-    router.push(`/reports/${r.id}`);
+    router.push(STUDIO[kind] + r.id);
   }
 
   return (
@@ -79,6 +97,11 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
           onDrop: (e) => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); },
         }}
       />
+      <div className="lang mt-3 w-fit" role="group" aria-label={t("类型")}>
+        {KINDS.map(([k, name]) => (
+          <button key={k} type="button" aria-pressed={kind === k} disabled={busy} onClick={() => { setKind(k); setError(null); }}>{t(name)}</button>
+        ))}
+      </div>
       <input ref={picker} type="file" multiple hidden accept={UPLOAD_ACCEPT} onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
 
       {files.length > 0 && (

@@ -3,14 +3,15 @@
  * levelFor / requireLevel; do not write ad-hoc checks elsewhere.
  *
  * - A deck from another org, or a user who is not a member of orgId, gets null.
- * - kind = "report": DingTalk-style levels via resolveLevel (permissions-core.ts).
+ * - kind = "report" or "page" (spaceKind): DingTalk-style levels via resolveLevel (permissions-core.ts).
  * - kind = "proposal": today's rule, unchanged. "manage" for the owner or an org admin,
  *   null otherwise; requireLevel lets that "manage" through for every action, ignoring
  *   docDefaults and space settings, so callers can use these functions uniformly.
  */
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckPermissions, decks, deckSources, departmentMembers, departments, members, orgs, spaceSettings } from "@/lib/db/schema";
+import { SPACE_KINDS, spaceKind } from "@/lib/kinds";
 import { can, DEFAULT_DOC_DEFAULTS, DEFAULT_SPACE_SETTINGS, resolveLevel, type Action, type Facts } from "./permissions-core";
 import type { DocDefaults, Level, SpaceSettings } from "./types";
 
@@ -33,7 +34,7 @@ async function resolve(userId: string, orgId: string, deck: PermissionDeck): Pro
   const [member] = await db.select({ role: members.role }).from(members).where(and(eq(members.userId, userId), eq(members.orgId, orgId))).limit(1);
   if (!member) return { level: null, space: null };
 
-  if (deck.kind !== "report") {
+  if (!spaceKind(deck.kind)) {
     return { level: member.role === "admin" || deck.ownerId === userId ? "manage" : null, space: null };
   }
 
@@ -70,7 +71,7 @@ export async function levelsFor(userId: string, orgId: string, list: PermissionD
   const out = new Map<string, Level | null>();
   const [member] = await db.select({ role: members.role }).from(members).where(and(eq(members.userId, userId), eq(members.orgId, orgId))).limit(1);
   if (!member) return new Map(list.map((d) => [d.id, null]));
-  const reports = list.filter((d) => d.orgId === orgId && d.kind === "report");
+  const reports = list.filter((d) => d.orgId === orgId && spaceKind(d.kind));
   const [userDepartments, grantRows, spaceRows] = reports.length === 0 ? [[], [], []] : await Promise.all([
     db.select({ id: departmentMembers.departmentId, role: departmentMembers.role })
       .from(departmentMembers)
@@ -79,7 +80,7 @@ export async function levelsFor(userId: string, orgId: string, list: PermissionD
     db.select({ deckId: deckPermissions.deckId, principalKind: deckPermissions.principalKind, principalId: deckPermissions.principalId, level: deckPermissions.level })
       .from(deckPermissions)
       .innerJoin(decks, eq(decks.id, deckPermissions.deckId))
-      .where(and(eq(decks.orgId, orgId), eq(decks.kind, "report"))),
+      .where(and(eq(decks.orgId, orgId), inArray(decks.kind, [...SPACE_KINDS]))),
     db.select({ space: spaceSettings })
       .from(spaceSettings)
       .innerJoin(departments, eq(departments.id, spaceSettings.departmentId))
@@ -90,7 +91,7 @@ export async function levelsFor(userId: string, orgId: string, list: PermissionD
   const spaces = new Map<string, SpaceSettings>(spaceRows.map(({ space: r }) => [r.departmentId, { defaultMemberLevel: r.defaultMemberLevel, allowExternalShare: r.allowExternalShare, allowDownload: r.allowDownload, watermark: r.watermark }]));
   for (const deck of list) {
     if (deck.orgId !== orgId) { out.set(deck.id, null); continue; }
-    if (deck.kind !== "report") { out.set(deck.id, member.role === "admin" || deck.ownerId === userId ? "manage" : null); continue; }
+    if (!spaceKind(deck.kind)) { out.set(deck.id, member.role === "admin" || deck.ownerId === userId ? "manage" : null); continue; }
     out.set(deck.id, resolveLevel({
       user: { id: userId, orgRole: member.role, departments: userDepartments },
       deck: { ownerId: deck.ownerId, departmentId: deck.departmentId, visibility: deck.visibility },
@@ -114,7 +115,7 @@ export async function accessFor(userId: string, orgId: string, deck: PermissionD
 export async function requireLevel(userId: string, orgId: string, deck: PermissionDeck, action: Action): Promise<Level> {
   const { level, space } = await resolve(userId, orgId, deck);
   if (!level) throw new Error("forbidden");
-  if (deck.kind !== "report") return level;
+  if (!spaceKind(deck.kind)) return level;
   if (!can(level, action, { docDefaults: await loadDocDefaults(orgId), space })) throw new Error("forbidden");
   return level;
 }

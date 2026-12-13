@@ -1,0 +1,411 @@
+"use client";
+import { useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { FileText, Send } from "lucide-react";
+import { useLang, useT } from "@/components/i18n";
+import { ReportChat } from "@/components/report-chat";
+import { VersionList } from "@/components/report-menus";
+import type { StudioMessage } from "@/components/report-studio";
+import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
+import { AttachmentChips, useAttachments } from "@/components/studio/attachments";
+import { Dialog } from "@/components/studio/dialog";
+import { MoreMenu } from "@/components/studio/more-menu";
+import { PanelComposer } from "@/components/studio/panel-composer";
+import { StudioShell } from "@/components/studio/studio-shell";
+import { translateMsg } from "@/lib/i18n/core";
+import type { LockView } from "@/lib/pages/lock";
+import { translatePageMessage } from "@/lib/pages/messages";
+import { can } from "@/lib/reports/permissions-core";
+import { markFailedTurns, parseSse } from "@/lib/reports/studio";
+import { watermarkBackground } from "@/lib/reports/sharing";
+import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
+import { takeFirstTurn, type FirstTurn } from "@/lib/first-turn";
+import { reportOptions } from "@/app/(admin)/reports/actions";
+import { deletePage, restorePageVersion, updatePageInfo } from "@/app/(admin)/pages/actions";
+
+/**
+ * Lock polling runs only while the page is held, and never while the tab is hidden or this studio's own turn runs. A free
+ * page is not polled, so an open tab does not keep the database awake: the lock is read again when the tab comes back
+ * into view or focus, and a turn that races someone else's gets a 409 from the chat route.
+ */
+const HELD_POLL_MS = 5_000;
+
+/** Where this studio's own turn is: the page streaming in, then its images placed and the version saving. */
+type TurnPhase = { step: "writing"; chars: number } | { step: "images"; generated: number; leftover: number };
+
+type PageStudioProps = {
+  deck: { id: string; title: string; departmentId: string | null; department: string; owner: string };
+  messages: StudioMessage[];
+  /** fileId → name for files linked to the page. */
+  files: Record<string, string>;
+  access: ReportAccess;
+  watermark: { name: string; date: string } | null;
+  /** Newest first. */
+  versions: { id: string; version: number; note: string; at: string }[];
+  published: { url: string; version: number } | null;
+  /** Who edits the page as the page loaded, and its current version. */
+  lock: LockView;
+  initialQuery: Record<string, string | undefined>;
+  /** Server-rendered dialog and panel bodies; null for a viewer, who gets neither. */
+  slots: { publish: ReactNode; analytics: ReactNode } | null;
+};
+
+/**
+ * The free-page studio: the sandboxed preview of the current version in the middle, AI chat and "who viewed" on the
+ * right. One person at a time has the AI edit the page; everyone else's composer waits and their preview follows.
+ */
+export function PageStudio(props: PageStudioProps) {
+  const t = useT();
+  const { lang } = useLang();
+  const router = useRouter();
+  const { deck, access } = props;
+  const ctx = { docDefaults: access.docDefaults, space: access.space };
+  const canEdit = can(access.level, "edit", ctx);
+  const canManage = can(access.level, "manage", ctx);
+  const [query] = useState(() => resolveStudioQuery("page", props.initialQuery));
+  const [panel, setPanel] = useState<PanelKey>(query.panel);
+  const [dialog, setDialog] = useState<DialogKey | null>(query.dialog);
+  const [messages, setMessages] = useState(props.messages);
+  const [files, setFiles] = useState(props.files);
+  const [turn, setTurn] = useState<TurnPhase | null>(null);
+  const [turnError, setTurnError] = useState<string | null>(null);
+  const [lock, setLock] = useState(props.lock);
+  const [versionId, setVersionId] = useState(props.lock.versionId);
+  const [text, setText] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/reports/${deck.id}/files`, (id, name) => setFiles((x) => ({ ...x, [id]: name })));
+  const abort = useRef<AbortController | null>(null);
+  const generating = turn !== null;
+
+  // The server's messages replace ours whenever it sends new ones (after a turn, or a colleague's turn), but not mid-turn.
+  const [serverMessages, setServerMessages] = useState(props.messages);
+  if (props.messages !== serverMessages && !generating) {
+    setServerMessages(props.messages);
+    setMessages(props.messages);
+  }
+
+  const shownVersion = useRef(versionId);
+  shownVersion.current = versionId;
+  const refreshLock = useCallback(async () => {
+    const res = await fetch(`/api/pages/${deck.id}/lock`, { cache: "no-store" }).catch(() => null);
+    if (!res?.ok) return;
+    const next = (await res.json()) as LockView;
+    setLock(next);
+    if (next.versionId !== shownVersion.current) {
+      setVersionId(next.versionId);
+      router.refresh(); // messages, versions and link status of the new version
+    }
+  }, [deck.id, router]);
+
+  useEffect(() => {
+    if (generating) return;
+    const poll = () => { if (!document.hidden) void refreshLock(); };
+    const timer = lock.state === "free" ? undefined : setInterval(poll, HELD_POLL_MS);
+    document.addEventListener("visibilitychange", poll);
+    window.addEventListener("focus", poll);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", poll); window.removeEventListener("focus", poll); };
+  }, [generating, lock.state, refreshLock]);
+
+  useEffect(() => () => abort.current?.abort(), []);
+
+  async function send(message: string, sent: { id: string; name: string }[], replaceId?: string) {
+    const before = messages;
+    const localId = `local-${Date.now()}`;
+    // a failed message the server stored is replaced there too, so it does not come back after a reload
+    const retryOf = replaceId && !replaceId.startsWith("local-") ? replaceId : null;
+    setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), { id: localId, role: "user", content: message, slideIndex: null, attachments: sent }]);
+    setTurn({ step: "writing", chars: 0 });
+    setTurnError(null);
+    const ctrl = new AbortController();
+    abort.current = ctrl;
+    let finished = false;
+    let reply = "";
+    let failure: string | null = null;
+    try {
+      const res = await fetch(`/api/pages/${deck.id}/chat`, {
+        method: "POST", headers: { "content-type": "application/json" }, signal: ctrl.signal,
+        body: JSON.stringify({ message, attachments: sent.map((a) => a.id), retryOf }),
+      });
+      if (res.status === 409) {
+        // someone took the page first; nothing was stored, so the sentence goes back into the composer
+        setMessages(before);
+        setText(message);
+        setAttachments(sent.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
+        void refreshLock();
+        return;
+      }
+      if (!res.ok || !res.body) throw new Error(res.status === 403 ? t("没有修改权限") : t("请求失败（{n}）", { n: res.status }));
+      const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+      let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        const parsed = parseSse(buf + value);
+        buf = parsed.rest;
+        for (const ev of parsed.events) {
+          const payload = JSON.parse(ev.data);
+          if (ev.event === "turn") setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
+          else if (ev.event === "progress") setTurn({ step: "writing", chars: payload.chars });
+          else if (ev.event === "images") setTurn({ step: "images", generated: payload.generated, leftover: payload.leftover });
+          else if (ev.event === "reply") reply = payload.text;
+          else if (ev.event === "error") { failure = translatePageMessage(lang, payload.message); ctrl.abort(); throw new Error(failure); }
+          else if (ev.event === "done") {
+            finished = true;
+            setVersionId(payload.versionId);
+            setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex: null, attachments: [] }]);
+            router.refresh(); // version list and link status
+          }
+        }
+      }
+      if (!finished) throw new Error(t("连接中断，没有保存"));
+    } catch (e) {
+      // an abort we started on a model error still reports that error; an abort on unmount reports nothing
+      if (failure || !ctrl.signal.aborted) setTurnError(failure ?? (e as Error).message);
+    } finally {
+      setTurn(null);
+      abort.current = null;
+    }
+  }
+
+  // The composer on /home leaves its sentence and files in sessionStorage; send them once as the first turn.
+  // The turn is kept in a ref and sent on a timer so a dev StrictMode remount (which aborts in-flight turns) still sends it.
+  const firstTurn = useRef<FirstTurn | null | undefined>(undefined);
+  const sendRef = useRef(send);
+  sendRef.current = send;
+  useEffect(() => {
+    if (firstTurn.current === undefined) {
+      try { firstTurn.current = takeFirstTurn(sessionStorage, deck.id); } catch { firstTurn.current = null; }
+      const lost = firstTurn.current?.failed ?? [];
+      if (lost.length) setAttachments(lost.map((f, i) => ({ key: `first-${i}`, name: f.name, status: "failed", error: f.reason })));
+    }
+    const first = firstTurn.current;
+    if (!first || props.messages.length > 0) return;
+    const timer = setTimeout(() => { firstTurn.current = null; void sendRef.current(first.message, first.attachments); }, 0);
+    return () => clearTimeout(timer);
+  }, [deck.id, props.messages.length, setAttachments]);
+
+  const hasContent = versionId !== null;
+  // another person's turn, or this person's in another tab: the composer waits until the lock is free
+  const heldBy = generating || lock.state === "free" ? null
+    : lock.state === "mine" ? t("你正在另一个窗口让 AI 修改")
+    : lock.name ? t("{name} 正在让 AI 修改", { name: lock.name }) : t("有人正在让 AI 修改");
+
+  const sendComposer = () => {
+    // files alone are a request too: the sentence nobody typed is filled in
+    const message = text.trim() || (ready.length ? t(hasContent ? "用上这些文件，更新这个页面" : "根据这些文件做一个页面") : "");
+    if (!canEdit || generating || heldBy || uploading || !message) return;
+    void send(message, ready);
+    setText("");
+    setAttachments([]);
+  };
+
+  const remove = async () => {
+    if (!window.confirm(t("删除后无法恢复，对外链接也会失效。确定删除这个页面？"))) return;
+    try {
+      const r = await deletePage(deck.id); // redirects on success
+      if (!r.ok) window.alert(translateMsg(lang, r.error));
+    } catch (e) {
+      if (e && typeof e === "object" && "digest" in e) throw e; // the success redirect
+      window.alert(t("删除失败，请重试"));
+    }
+  };
+
+  const [restoring, setRestoring] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const restore = async (version: number) => {
+    const target = props.versions.find((v) => v.version === version);
+    if (!target || restoring) return;
+    setRestoring(true);
+    setRestoreError(null);
+    try {
+      const r = await restorePageVersion(deck.id, target.id);
+      if (!r.ok) { setRestoreError(translatePageMessage(lang, r.error)); return; }
+      setVersionId(r.value.versionId);
+      setDialog(null);
+      router.refresh();
+    } catch {
+      setRestoreError(t("回退失败，请重试"));
+    } finally {
+      setRestoring(false);
+    }
+  };
+
+  const kind = STUDIO_KINDS.page;
+  const label = (key: string) => t(kind.more.find((m) => m.key === key)?.label ?? key);
+  const moreItems = [
+    { key: "share", label: t("分享"), narrow: true, onSelect: () => setDialog("share") },
+    { key: "versions", label: label("versions"), onSelect: () => setDialog("versions") },
+    { key: "info", label: label("info"), onSelect: () => setDialog("info") },
+    ...(canManage ? [{ key: "delete", label: label("delete"), danger: true, onSelect: () => void remove() }] : []),
+  ];
+
+  const actions = (
+    <>
+      <MoreMenu items={moreItems} />
+      <ShareDialog deckId={deck.id} access={access} empty={!hasContent} open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
+      {canEdit && (
+        <button type="button" disabled={!hasContent || generating} aria-label={t(kind.primary)} className="btn-primary h-9 gap-1.5 px-3" onClick={() => setDialog("publish")}>
+          <Send size={16} /><span className="hidden sm:inline">{t(kind.primary)}</span>
+        </button>
+      )}
+    </>
+  );
+
+  const fileList = Object.entries(files);
+  const assets = fileList.length > 0 && (
+    <div className="pb-3">
+      <div className="px-5 pb-1.5 pt-4 text-xs text-muted">{t("素材")}</div>
+      <ul className="flex flex-col gap-0.5 px-3">
+        {fileList.map(([id, name]) => (
+          <li key={id} title={name} className="flex h-9 items-center gap-2.5 px-2.5 text-sm">
+            <FileText size={16} className="shrink-0 text-muted" />
+            <span className="min-w-0 truncate">{name}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+
+  const status = turn === null ? null
+    : turn.step === "writing" ? (turn.chars ? t("正在写页面…已写 {n} 字", { n: turn.chars }) : t("正在写页面…"))
+    : turn.leftover ? t("生成了 {n} 张图，还有 {m} 张没生成，可以说'补上剩下的图'", { n: turn.generated, m: turn.leftover })
+    : turn.generated ? t("生成了 {n} 张图", { n: turn.generated }) : t("正在保存…");
+
+  const panels = [
+    {
+      key: "ai" as const, label: t(kind.panels[0].label),
+      body: <ReportChat canEdit={canEdit} messages={markFailedTurns(messages)} status={status} turnError={turnError}
+        hint={t(canEdit ? "说一句要做什么页面，比如「做一个新品发布活动页，蓝色调」。可以拖入文件和图片。" : "这个页面你只能查看。")}
+        onRetry={(m) => void send(m.content, m.attachments.filter((a) => a.name), m.id)} />,
+    },
+    ...(props.slots ? [{ key: "analytics" as const, label: t(kind.panels[1].label), body: props.slots.analytics }] : []),
+  ];
+
+  const chips = <AttachmentChips attachments={attachments} onRemove={(key) => setAttachments((xs) => xs.filter((x) => x.key !== key))} />;
+  const composer = (
+    <div className={`rounded-[28px] ${dragging ? "bg-surface" : ""}`}
+      onDragOver={(e) => { if (!canEdit || heldBy) return; e.preventDefault(); setDragging(true); }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => { if (!canEdit || heldBy) return; e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void upload(e.dataTransfer.files); }}>
+      <PanelComposer value={text} onChange={setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null} busy={generating || uploading}
+        placeholder={t(hasContent ? "说一句话让 AI 改，或拖入文件…" : "描述你要的页面，可以拖入文件或图片…")}
+        selectedLabel={heldBy} onFiles={(f) => void upload(f)} attachments={chips} sendEmpty={attachments.some((a) => a.status === "ready")} />
+    </div>
+  );
+
+  const canvas = hasContent ? (
+    <div className="relative flex min-h-0 flex-1 p-4">
+      <iframe src={`/api/decks/${deck.id}/preview?v=${versionId}`} title={deck.title} className="size-full rounded-2xl border border-line bg-background" />
+      {props.watermark && <div aria-hidden="true" data-watermark className="pointer-events-none absolute inset-4" style={{ backgroundImage: watermarkBackground(props.watermark.name, props.watermark.date) }} />}
+    </div>
+  ) : (
+    <p className="m-auto text-base text-muted">{t(generating ? "正在写页面…" : canEdit ? "还没有内容。在右边说一句话，或拖入文件。" : "还没有内容。")}</p>
+  );
+
+  return (
+    <>
+      <StudioShell
+        back={{ href: "/home", label: t("工程") }}
+        title={deck.title}
+        subtitle={deck.department || undefined}
+        actions={actions}
+        pages={[]}
+        current={null}
+        onSelect={() => {}}
+        assets={assets || undefined}
+        canvas={canvas}
+        panels={panels}
+        panel={panel}
+        onPanel={setPanel}
+        composer={canEdit ? composer : undefined}
+      />
+
+      <Dialog open={dialog === "publish"} onClose={() => setDialog(null)} title={t(kind.primary)}>
+        {props.initialQuery.error && <p className="note-warn mx-5 mt-4">{translateMsg(lang, props.initialQuery.error)}</p>}
+        {props.slots?.publish}
+      </Dialog>
+
+      <Dialog open={dialog === "versions"} onClose={() => setDialog(null)} title={label("versions")}>
+        {restoreError && <p className="note-warn mx-5 mt-4">{restoreError}</p>}
+        <VersionList versions={props.versions} restore={canEdit ? (v) => void restore(v) : undefined} busy={restoring || generating || heldBy !== null} />
+      </Dialog>
+
+      <Dialog open={dialog === "info"} onClose={() => setDialog(null)} title={label("info")}>
+        <PageInfo key={`${deck.title}|${deck.departmentId}`} deck={deck} canEdit={canEdit} canManage={canManage} onSaved={() => setDialog(null)} />
+      </Dialog>
+    </>
+  );
+}
+
+type Options = Awaited<ReturnType<typeof reportOptions>>;
+
+/** A page's name and the department space it is filed under; only someone who manages the page may move it. */
+function PageInfo({ deck, canEdit, canManage, onSaved }: {
+  deck: PageStudioProps["deck"]; canEdit: boolean; canManage: boolean; onSaved: () => void;
+}) {
+  const t = useT();
+  const { lang } = useLang();
+  const router = useRouter();
+  const [title, setTitle] = useState(deck.title);
+  const [deptId, setDeptId] = useState(deck.departmentId ?? "");
+  const [options, setOptions] = useState<Options | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!canManage) return;
+    let live = true;
+    reportOptions().then((o) => { if (live) setOptions(o); }).catch(() => { /* the department stays as it is */ });
+    return () => { live = false; };
+  }, [canManage]);
+
+  if (!canEdit) {
+    const rows: [string, string][] = [["标题", deck.title], ["部门", deck.department], ["负责人", deck.owner]];
+    return (
+      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-3 px-5 py-4 text-sm">
+        {rows.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-muted">{t(k)}</dt>
+            <dd className="min-w-0 break-words">{v || "—"}</dd>
+          </div>
+        ))}
+      </dl>
+    );
+  }
+
+  const changed = title.trim() !== deck.title || deptId !== (deck.departmentId ?? "");
+  const save = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !changed || busy) return;
+    setBusy(true);
+    setError(null);
+    const r = await updatePageInfo(deck.id, { title, departmentId: deptId || null }).catch(() => ({ ok: false as const, error: "保存失败" }));
+    setBusy(false);
+    if (!r.ok) { setError(r.error); return; }
+    router.refresh();
+    onSaved();
+  };
+
+  return (
+    <form onSubmit={save} className="space-y-5 p-5">
+      <label className="block text-sm font-semibold">
+        {t("标题")}
+        <input required maxLength={120} value={title} disabled={busy} onChange={(e) => setTitle(e.target.value)} className="input mt-1 block" />
+      </label>
+      <label className="block text-sm font-semibold">
+        {t("部门（可不选）")}
+        <select value={deptId} disabled={busy || !canManage || options === null} className="input mt-1 block" onChange={(e) => setDeptId(e.target.value)}>
+          <option value="">{t("不归入部门")}</option>
+          {/* until the list loads, the current department is the only one known */}
+          {options === null && deck.departmentId && <option value={deck.departmentId}>{deck.department}</option>}
+          {(options?.departments ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </select>
+      </label>
+      <p className="text-sm text-muted">{t("负责人")} · {deck.owner || "—"}</p>
+      {error && <p className="note-warn">{translateMsg(lang, error)}</p>}
+      <div className="flex justify-end">
+        <button type="submit" className="btn-primary" disabled={!title.trim() || !changed || busy}>{t(busy ? "保存中…" : "保存")}</button>
+      </div>
+    </form>
+  );
+}

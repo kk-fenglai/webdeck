@@ -28,3 +28,10 @@ test("labels and notices have English", () => {
   keys.push("已发布", "已回退到第 {n} 版");
   for (const k of keys) assert.ok(DICT[k], k);
 });
+test("page analytics panel and dialogs", () => {
+  assert.equal(resolveStudioQuery("page", { tab: "analytics" }).panel, "analytics");
+  assert.equal(resolveStudioQuery("page", { tab: "languages" }).dialog, null);
+  assert.equal(resolveStudioQuery("page", { tab: "theme" }).dialog, null);
+  assert.equal(resolveStudioQuery("page", { tab: "publish" }).dialog, "publish");
+  assert.equal(resolveStudioQuery("page", { tab: "versions" }).dialog, "versions");
+});

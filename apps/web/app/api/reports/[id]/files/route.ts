@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { deckSources, decks, knowledgeFiles } from "@/lib/db/schema";
 import { currentMembership } from "@/lib/tenant";
 import { requireLevel } from "@/lib/reports/permissions";
+import { spaceKind } from "@/lib/kinds";
 import { kindFromName } from "@/lib/extract/text";
 import { takeUpload } from "@/lib/uploads";
 import { readUpload } from "@/lib/ai/vision";
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 /**
- * Attaches an uploaded file ({ key } from /api/uploads) to a report chat: extracts text, picture descriptions and spreadsheet cells synchronously, and links it
+ * Attaches an uploaded file ({ key } from /api/uploads) to a report or free page chat: extracts text, picture descriptions and spreadsheet cells synchronously, and links it
  * to the report through deck_sources. purpose "report" keeps it out of the knowledge base, and no product-card
  * extraction is run.
  */
@@ -21,7 +22,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!m) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const { id } = await ctx.params;
   const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck || deck.kind !== "report") return NextResponse.json({ error: "not found" }, { status: 404 });
+  if (!deck || !spaceKind(deck.kind)) return NextResponse.json({ error: "not found" }, { status: 404 });
   try {
     await requireLevel(m.user.id, m.org.id, deck, "edit");
   } catch {

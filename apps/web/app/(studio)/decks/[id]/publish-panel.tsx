@@ -8,8 +8,18 @@ import { CopyButton, ConfirmButton } from "@/components/client";
 
 type Deck = typeof decks.$inferSelect; type Pub = typeof publications.$inferSelect;
 
-export async function PublishPanel({ deck, pub, latestVersion, justPublished }: { deck: Deck; pub: Pub | null; latestVersion: number; justPublished: boolean }) {
+type FormAction = (formData: FormData) => Promise<void>;
+
+/**
+ * Short link, QR code and access control of a proposal, or of a free page when given the page actions. A page has no
+ * WhatsApp or email text: those are written for a customer proposal. Without `canManage` (a page's editor) the panel
+ * only publishes: the access settings and revoking are 可管理's, and the server keeps them out of an editor's publish too.
+ */
+export async function PublishPanel({ deck, pub, latestVersion, justPublished, actions = { publish, revoke }, canManage = true }: {
+  deck: Deck; pub: Pub | null; latestVersion: number; justPublished: boolean; actions?: { publish: FormAction; revoke: FormAction }; canManage?: boolean;
+}) {
   const { t, fmtDate } = await getI18n();
+  const proposal = deck.kind !== "page";
   const live = pub && !pub.revokedAt;
   const url = pub ? shareUrl(pub.slug) : null;
   const qr = url ? await QRCode.toString(shareUrl(pub!.slug, "qr"), { type: "svg", margin: 1, width: 180, color: { dark: "#0d0d0d", light: "#ffffff" } }) : null;
@@ -28,9 +38,13 @@ export async function PublishPanel({ deck, pub, latestVersion, justPublished }: 
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <CopyButton text={url!} label={t("复制链接")} className="btn-ghost h-9 px-4" />
                 <a className="btn-ghost h-9 px-4" href={`/p/${pub!.slug}`} target="_blank" rel="noopener">{t("打开链接")}</a>
-                <a className="btn-ghost h-9 px-4" href={`https://wa.me/?text=${encodeURIComponent(waText)}`} target="_blank" rel="noopener">{t("发到 WhatsApp")}</a>
-                <a className="btn-ghost h-9 px-4" href={`mailto:?subject=${encodeURIComponent(deck.title)}&body=${encodeURIComponent(mailBody)}`}>{t("发邮件")}</a>
-                <CopyButton text={`${deck.title}\n\n${mailBody}`} label={t("复制邮件内容")} className="btn-ghost h-9 px-4" />
+                {proposal && (
+                  <>
+                    <a className="btn-ghost h-9 px-4" href={`https://wa.me/?text=${encodeURIComponent(waText)}`} target="_blank" rel="noopener">{t("发到 WhatsApp")}</a>
+                    <a className="btn-ghost h-9 px-4" href={`mailto:?subject=${encodeURIComponent(deck.title)}&body=${encodeURIComponent(mailBody)}`}>{t("发邮件")}</a>
+                    <CopyButton text={`${deck.title}\n\n${mailBody}`} label={t("复制邮件内容")} className="btn-ghost h-9 px-4" />
+                  </>
+                )}
               </div>
               <p className="mt-2 text-xs text-muted">{t("线上版本：第 {n} 版 · 发布于 {a} · 最近更新 {b}", { n: pub!.version, a: fmtDate(pub!.publishedAt), b: fmtDate(pub!.updatedAt) })}{latestVersion > pub!.version ? " · " + t("编辑器已到第 {n} 版，点下方「发布当前版本」同步", { n: latestVersion }) : ""}</p>
             </div>
@@ -51,12 +65,13 @@ export async function PublishPanel({ deck, pub, latestVersion, justPublished }: 
         </div>
       )}
 
-      <form action={publish} className="space-y-5 border-t border-line pt-6">
+      <form action={actions.publish} className="space-y-5 border-t border-line pt-6">
         <input type="hidden" name="id" value={deck.id} />
+        {canManage && <>
         <div className="label">{t("访问控制（可选）")}</div>
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label={t(pub?.passwordHash ? "新密码（留空保持不变）" : "访问密码")} hint={t(pub?.passwordHash ? "当前已设密码" : "客户打开时需要输入")}>
-            <input name="password" type="text" className="input" autoComplete="off" placeholder={t("例如 mueller2026")} />
+          <Field label={t(pub?.passwordHash ? "新密码（留空保持不变）" : "访问密码")} hint={t(pub?.passwordHash ? "当前已设密码" : proposal ? "客户打开时需要输入" : "打开链接时需要输入")}>
+            <input name="password" type="text" className="input" autoComplete="off" placeholder={proposal ? t("例如 mueller2026") : undefined} />
           </Field>
           <Field label={t("有效期至")} hint={t("过期后显示「链接已过期」")}>
             <input name="expiresAt" type="date" className="input" defaultValue={pub?.expiresAt ? pub.expiresAt.toISOString().slice(0, 10) : ""} />
@@ -66,19 +81,20 @@ export async function PublishPanel({ deck, pub, latestVersion, justPublished }: 
           <label className="flex items-center gap-2"><input type="checkbox" name="requireEmail" defaultChecked={pub?.requireEmail ?? false} /> {t("需要留邮箱才能查看")}</label>
           {pub?.passwordHash && <label className="flex items-center gap-2"><input type="checkbox" name="clearPassword" /> {t("取消密码")}</label>}
         </div>
+        </>}
         <button className="btn-primary" type="submit">{live ? (latestVersion > pub!.version ? t("发布当前版本（第 {n} 版）", { n: latestVersion }) : t("保存设置")) : t("发布")}</button>
       </form>
-      {live && (
-        <form action={revoke} className="border-t border-line pt-6">
+      {live && canManage && (
+        <form action={actions.revoke} className="border-t border-line pt-6">
           <input type="hidden" name="id" value={deck.id} />
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <p className="min-w-0 flex-1 text-sm text-muted">{t("让链接立即失效。适用于链接被转发给第三方，或报价已经作废。")}</p>
-            <ConfirmButton confirm={t("确定让这个链接失效？客户打开时会看到「方案已撤回」。")} type="submit">{t("撤回链接")}</ConfirmButton>
+            <p className="min-w-0 flex-1 text-sm text-muted">{t(proposal ? "让链接立即失效。适用于链接被转发给第三方，或报价已经作废。" : "让链接立即失效。")}</p>
+            <ConfirmButton confirm={t(proposal ? "确定让这个链接失效？客户打开时会看到「方案已撤回」。" : "确定让这个链接失效？拿到链接的人将无法再打开。")} type="submit">{t("撤回链接")}</ConfirmButton>
           </div>
         </form>
       )}
 
-      <div className="grid gap-6 border-t border-line pt-6 text-sm text-muted sm:grid-cols-2">
+      {proposal && <div className="grid gap-6 border-t border-line pt-6 text-sm text-muted sm:grid-cols-2">
         <div>
           <div className="label mb-2 text-text">{t("客户会看到什么")}</div>
           <ul className="list-disc space-y-1 pl-4">
@@ -97,7 +113,7 @@ export async function PublishPanel({ deck, pub, latestVersion, justPublished }: 
             <li>{t("你和同事自己打开链接不计入。")}</li>
           </ul>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

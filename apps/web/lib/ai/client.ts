@@ -12,6 +12,8 @@ const BASE_URL = process.env.OPENAI_BASE_URL ?? "https://openrouter.ai/api/v1";
 export const MODEL = process.env.OPENAI_MODEL ?? "google/gemini-4-neon";
 /** The model that is sent pictures; it must accept image input. */
 export const VISION_MODEL = process.env.OPENAI_VISION_MODEL ?? MODEL;
+/** The model that draws page images; it must output images through chat completions. */
+export const IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL ?? "google/gemini-nano-banana-3";
 export const MOCK = process.env.WEBDECK_AI_MOCK === "1";
 
 export type Usage = { input_tokens: number; output_tokens: number };
@@ -27,7 +29,7 @@ export function aiAvailable() {
 }
 
 let _client: OpenAI | null = null;
-function openai() {
+export function openai() {
   if (!_client) _client = new OpenAI({ baseURL: BASE_URL, apiKey: process.env.OPENAI_API_KEY, timeout: 10 * 60_000, maxRetries: 2 });
   return _client;
 }
@@ -35,12 +37,12 @@ function openai() {
 const usageOf = (u?: OpenAI.CompletionUsage | null): Usage | null => (u ? { input_tokens: u.prompt_tokens, output_tokens: u.completion_tokens } : null);
 
 /** One request whose answer must match `schema`. Throws when the model refuses or returns something the schema rejects. */
-export async function structured<S extends z.ZodType>(schema: S, opts: { name: string; system: string; user: string; maxTokens: number }): Promise<{ parsed: z.infer<S>; usage: Usage | null }> {
+export async function structured<S extends z.ZodType>(schema: S, opts: { name: string; system: string; user: string; maxTokens: number; signal?: AbortSignal }): Promise<{ parsed: z.infer<S>; usage: Usage | null }> {
   const r = await openai().chat.completions.parse({
     model: MODEL, max_tokens: maxTokens(opts.maxTokens),
     response_format: zodResponseFormat(schema, opts.name),
     messages: [{ role: "system", content: opts.system }, { role: "user", content: opts.user }],
-  });
+  }, { signal: opts.signal });
   const message = r.choices[0]?.message;
   if (message?.refusal) throw new Error("模型拒绝了该请求：" + message.refusal);
   if (!message?.parsed) throw new Error("模型输出无法解析");
@@ -81,7 +83,7 @@ export async function describeImage(opts: { system: string; text: string; mime: 
   return { text: r.choices[0]?.message?.content ?? "", usage: usageOf(r.usage) };
 }
 
-export async function logRun(row: { orgId: string; deckId?: string | null; userId?: string | null; kind: "generate" | "revise" | "translate" | "extract" | "shortlist" | "report"; input: Record<string, unknown>; model?: string; usage?: Usage | null; durationMs: number; status: "ok" | "failed"; error?: string }) {
+export async function logRun(row: { orgId: string; deckId?: string | null; userId?: string | null; kind: typeof generations.$inferInsert.kind; input: Record<string, unknown>; model?: string; usage?: Usage | null; durationMs: number; status: "ok" | "failed"; error?: string }) {
   try {
     await db.insert(generations).values({
       orgId: row.orgId, deckId: row.deckId ?? null, userId: row.userId ?? null, kind: row.kind, input: row.input, model: row.model ?? (MOCK ? "mock" : MODEL),

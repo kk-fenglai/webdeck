@@ -26,12 +26,12 @@ export async function loadDeckData(deckId: string, exec: DbExecutor = db): Promi
 /** The files attached to this report (deck_sources), in the shape validateValues and the prompt expect. */
 export async function loadSources(deckId: string): Promise<SourceFile[]> {
   const rows = await db
-    .select({ id: knowledgeFiles.id, name: knowledgeFiles.name, pages: knowledgeFiles.pages, sheets: knowledgeFiles.sheets })
+    .select({ id: knowledgeFiles.id, name: knowledgeFiles.name, kind: knowledgeFiles.kind, pages: knowledgeFiles.pages, sheets: knowledgeFiles.sheets })
     .from(deckSources)
     .innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId))
     .where(eq(deckSources.deckId, deckId))
     .orderBy(deckSources.addedAt);
-  return rows.map((r) => ({ id: r.id, name: r.name, pages: r.pages.map((p) => ({ page: p.page, text: p.text })), sheets: r.sheets ?? null }));
+  return rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, pages: r.pages.map((p) => ({ page: p.page, text: p.text })), sheets: r.sheets ?? null }));
 }
 
 /**

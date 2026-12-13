@@ -18,10 +18,11 @@ type Result = Principal & { name: string; detail: string };
 /**
  * The share dialog (spec 6.9): add people, departments or roles at a level, choose the visibility, see who has
  * access and where it comes from, and the public link. What is enabled follows `can()` only; every action is
- * checked again on the server.
+ * checked again on the server. `publication` is null when the deck has no link yet, and undefined when the link lives
+ * in its own publish dialog (free pages), so this one leaves it out.
  */
 export function ShareDialog({ deckId, access, publication, empty, open, onOpenChange }: {
-  deckId: string; access: ReportAccess; publication: { url: string; version: number } | null; empty: boolean;
+  deckId: string; access: ReportAccess; publication?: { url: string; version: number } | null; empty: boolean;
   open: boolean; onOpenChange: (open: boolean) => void;
 }) {
   const t = useT();
@@ -39,7 +40,7 @@ export function ShareDialog({ deckId, access, publication, empty, open, onOpenCh
   );
 }
 
-function ShareBody({ deckId, access, publication, empty }: { deckId: string; access: ReportAccess; publication: { url: string; version: number } | null; empty: boolean }) {
+function ShareBody({ deckId, access, publication, empty }: { deckId: string; access: ReportAccess; publication?: { url: string; version: number } | null; empty: boolean }) {
   const t = useT();
   const ctx = { docDefaults: access.docDefaults, space: access.space };
   const canAdd = can(access.level, "addCollaborator", ctx);
@@ -153,7 +154,7 @@ function ShareBody({ deckId, access, publication, empty }: { deckId: string; acc
         {error && <p className="font-semibold">{t(error)}</p>}
       </section>
 
-      {(canShare || canRepublish) && (
+      {publication !== undefined && (canShare || canRepublish) && (
         <section className="border-t border-line pt-4">
           <PublishPanel deckId={deckId} publication={publication} empty={empty} canCreate={canShare} canRevoke={canManage} />
         </section>

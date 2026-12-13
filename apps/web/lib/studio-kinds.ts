@@ -1,9 +1,9 @@
-export type StudioKind = "report" | "proposal";
+export type StudioKind = "report" | "proposal" | "page";
 export type PanelKey = "ai" | "data" | "text" | "analytics";
 export type DialogKey = "publish" | "share" | "languages" | "versions" | "theme" | "info";
 type MoreKey = DialogKey | "download" | "pdf" | "delete";
 
-/** What differs between the two studios (spec §6.4). Labels are Chinese source strings for t(). */
+/** What differs between the studios (spec §6.4). Labels are Chinese source strings for t(). */
 export const STUDIO_KINDS: Record<StudioKind, { panels: { key: PanelKey; label: string }[]; more: { key: MoreKey; label: string }[]; primary: string }> = {
   report: {
     panels: [{ key: "ai", label: "AI" }, { key: "data", label: "数据" }],
@@ -27,11 +27,21 @@ export const STUDIO_KINDS: Record<StudioKind, { panels: { key: PanelKey; label: 
     ],
     primary: "发布",
   },
+  page: {
+    panels: [{ key: "ai", label: "AI" }, { key: "analytics", label: "谁看了" }],
+    more: [
+      { key: "versions", label: "版本" },
+      { key: "info", label: "页面信息" },
+      { key: "delete", label: "删除" },
+    ],
+    primary: "发布",
+  },
 };
 
 const DIALOGS: Record<StudioKind, DialogKey[]> = {
   report: ["share", "versions", "theme", "info"],
   proposal: ["publish", "share", "languages", "versions", "theme", "info"],
+  page: ["publish", "share", "versions", "info"],
 };
 
 // Old ?tab= values (links in reminder emails, server action redirects) that now open a dialog.

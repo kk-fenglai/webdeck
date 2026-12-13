@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { grantProblem, grantableLevels, inheritedAccess, protectHtml, publishProblem, watermarkBackground } from "./sharing";
+import { grantProblem, grantableLevels, inheritedAccess, linkSettings, protectHtml, publishProblem, watermarkBackground } from "./sharing";
 import { DEFAULT_DOC_DEFAULTS, DEFAULT_SPACE_SETTINGS } from "./permissions-core";
 
 const ctx = { docDefaults: DEFAULT_DOC_DEFAULTS, space: DEFAULT_SPACE_SETTINGS };
@@ -93,4 +93,10 @@ test("publishProblem: managers create the link; editors may only republish to a 
 test("publishProblem: a space or company that turns external sharing off blocks republishing too", () => {
   assert.ok(publishProblem("edit", true, { ...ctx, space: { ...DEFAULT_SPACE_SETTINGS, allowExternalShare: false } }));
   assert.ok(publishProblem("manage", true, { ...ctx, docDefaults: { ...DEFAULT_DOC_DEFAULTS, externalShare: false } }));
+});
+
+test("linkSettings: only 可管理 changes a link's password, expiry or email gate", () => {
+  const settings = { password: "x", clearPassword: true, expiresAt: null, requireEmail: false };
+  assert.deepEqual(linkSettings("manage", settings), settings);
+  for (const level of ["edit", "download", "view", null] as const) assert.deepEqual(linkSettings(level, settings), {}, String(level));
 });

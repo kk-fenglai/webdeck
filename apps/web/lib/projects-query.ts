@@ -1,6 +1,7 @@
 import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { decks, departments, publications, users, visits } from "@/lib/db/schema";
+import { SPACE_KINDS } from "@/lib/kinds";
 import { levelsFor } from "@/lib/reports/permissions";
 import type { Membership } from "@/lib/tenant";
 import type { ProjectCard } from "@/lib/projects";
@@ -18,7 +19,7 @@ export async function loadProjects(m: Membership): Promise<ProjectCard[]> {
       .where(and(eq(decks.orgId, m.org.id), eq(decks.kind, "proposal"))).orderBy(desc(decks.updatedAt)),
     db.select({ ...columns, department: departments.name })
       .from(decks).innerJoin(users, eq(users.id, decks.ownerId)).leftJoin(departments, eq(departments.id, decks.departmentId))
-      .where(and(eq(decks.orgId, m.org.id), eq(decks.kind, "report"))).orderBy(desc(decks.updatedAt)),
+      .where(and(eq(decks.orgId, m.org.id), inArray(decks.kind, [...SPACE_KINDS]))).orderBy(desc(decks.updatedAt)),
   ]);
   const levels = await levelsFor(m.user.id, m.org.id, reports);
 
@@ -29,7 +30,7 @@ export async function loadProjects(m: Membership): Promise<ProjectCard[]> {
       status: { kind: "proposal", published: Boolean(r.pub), opens: 0 },
     })),
     ...reports.filter((r) => levels.get(r.id)).map((r): ProjectCard => ({
-      id: r.id, kind: "report", title: r.title, theme: r.theme, lang: r.lang,
+      id: r.id, kind: r.kind === "page" ? "page" : "report", title: r.title, theme: r.theme, lang: r.lang,
       updatedAt: r.updatedAt, ownerId: r.ownerId, ownerName: r.owner || r.ownerEmail || "",
       status: { kind: "report", departmentId: r.departmentId, department: r.department, period: r.period, submitted: Boolean(r.submittedAt) },
     })),

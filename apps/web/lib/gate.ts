@@ -1,6 +1,14 @@
 // Minimal buyer-facing gate pages (password / email / expired / revoked), vault-styled, EN + 中文.
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 
+export type GateKind = "proposal" | "report" | "page";
+/** What the link opens, in English, in Chinese, and in Chinese with its measure word. */
+const NOUN: Record<GateKind, [string, string, string]> = {
+  proposal: ["proposal", "方案", "这份方案"],
+  report: ["report", "汇报", "这份汇报"],
+  page: ["page", "页面", "这个页面"],
+};
+
 // theme-lint:off — buyer-facing gate page
 function shell(title: string, body: string, brand = "#1f3a2e") {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title>
@@ -18,22 +26,24 @@ button{all:unset;cursor:pointer;display:inline-flex;align-items:center;height:38
 </style></head><body><div class="fx"></div><div class="card">${body}</div></body></html>`;
 }
 
-export function passwordGate(opts: { title: string; company: string; brand?: string; error?: boolean }) {
+export function passwordGate(opts: { title: string; company: string; brand?: string; error?: boolean; kind?: GateKind }) {
+  const [en, zh] = NOUN[opts.kind ?? "proposal"];
   return shell(opts.title, `
 <p style="font-family:'DM Mono',monospace;text-transform:uppercase;font-size:11px;letter-spacing:.04em">${esc(opts.company)}</p>
 <h1>${esc(opts.title)}</h1>
-<p>This proposal is password protected. 此方案需要密码查看。</p>
+<p>This ${en} is password protected. 此${zh}需要密码查看。</p>
 <form method="post"><input type="hidden" name="kind" value="password">
 <label>Password · 密码</label><input type="password" name="password" autofocus required>
 ${opts.error ? '<div class="err">Wrong password · 密码不正确</div>' : ""}
 <button type="submit">Open · 打开</button></form>`, opts.brand);
 }
 
-export function emailGate(opts: { title: string; company: string; brand?: string; error?: boolean }) {
+export function emailGate(opts: { title: string; company: string; brand?: string; error?: boolean; kind?: GateKind }) {
+  const [en] = NOUN[opts.kind ?? "proposal"];
   return shell(opts.title, `
 <p style="font-family:'DM Mono',monospace;text-transform:uppercase;font-size:11px;letter-spacing:.04em">${esc(opts.company)}</p>
 <h1>${esc(opts.title)}</h1>
-<p>Leave your work email to view this proposal. 留下工作邮箱即可查看。</p>
+<p>Leave your work email to view this ${en}. 留下工作邮箱即可查看。</p>
 <form method="post"><input type="hidden" name="kind" value="email">
 <label>Email · 邮箱</label><input type="email" name="email" placeholder="you@company.com" autofocus required>
 ${opts.error ? '<div class="err">Please enter a valid email · 请输入有效邮箱</div>' : ""}
@@ -41,7 +51,15 @@ ${opts.error ? '<div class="err">Please enter a valid email · 请输入有效�
 <p class="small">Your email is shared only with ${esc(opts.company)} so they can follow up. 仅用于 ${esc(opts.company)} 与您联系。</p>`, opts.brand);
 }
 
-export function unavailable(opts: { company: string; brand?: string; reason: "expired" | "revoked" | "missing" }) {
-  const msg = { expired: ["This link has expired.", "此链接已过期。"], revoked: ["This proposal is no longer available.", "此方案已被发布者撤回。"], missing: ["We couldn't find this proposal.", "找不到这份方案。"] }[opts.reason];
+/** Why a publication's link no longer serves anything, or null while it is live. */
+export function closedReason(pub: { revokedAt: Date | null; expiresAt: Date | null }, now = new Date()): "revoked" | "expired" | null {
+  if (pub.revokedAt) return "revoked";
+  if (pub.expiresAt && pub.expiresAt < now) return "expired";
+  return null;
+}
+
+export function unavailable(opts: { company: string; brand?: string; reason: "expired" | "revoked" | "missing"; kind?: GateKind }) {
+  const [en, zh, thisZh] = NOUN[opts.kind ?? "proposal"];
+  const msg = { expired: ["This link has expired.", "此链接已过期。"], revoked: [`This ${en} is no longer available.`, `此${zh}已被发布者撤回。`], missing: [`We couldn't find this ${en}.`, `找不到${thisZh}。`] }[opts.reason];
   return shell("WebDeck", `<p style="font-family:'DM Mono',monospace;text-transform:uppercase;font-size:11px;letter-spacing:.04em">${esc(opts.company)}</p><h1>${msg[0]}</h1><p>${msg[1]}</p><p class="small">Please ask the sender for a new link. 请向发送者索取新链接。</p>`, opts.brand);
 }

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { makeT } from "./i18n/core";
+import { spaceKind } from "./kinds";
 import { parseProjectQuery, projectHref, projectSubtitle, projectKindLabel, selectProjects, type ProjectCard } from "./projects";
 
 const base = { theme: "vault", lang: "zh" };
@@ -38,4 +39,18 @@ test("a deck written with the AI is a web page until it is filed under a departm
   assert.equal(projectKindLabel(r1), "汇报@kind");
   assert.equal(projectKindLabel({ ...r1, status: { ...r1.status, departmentId: null, department: null } } as ProjectCard), "网页@kind");
   assert.equal(projectKindLabel(all.find((c) => c.kind === "proposal")!), "方案@kind");
+});
+
+const g1: ProjectCard = { ...base, id: "g1", kind: "page", title: "G1", updatedAt: at(4), ownerId: "me", ownerName: "Me", status: { kind: "report", departmentId: "sales", department: "销售部", period: null, submitted: false } };
+
+test("a page links to /pages/<id> and is called a free page", () => {
+  assert.equal(projectHref({ id: "x", kind: "page" }), "/pages/x");
+  assert.equal(projectKindLabel(g1), "自由页面");
+});
+test("kind filter keeps only pages", () => assert.deepEqual(ids(selectProjects([...all, g1], "recent", "me", { kind: "page" })), ["g1"]));
+test("query parsing accepts type=page", () => assert.deepEqual(parseProjectQuery({ type: "page" }).filter, { kind: "page" }));
+test("spaceKind is true for the kinds resolveLevel governs", () => {
+  assert.equal(spaceKind("report"), true);
+  assert.equal(spaceKind("page"), true);
+  assert.equal(spaceKind("proposal"), false);
 });

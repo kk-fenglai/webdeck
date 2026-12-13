@@ -59,6 +59,7 @@
    | `OPENAI_API_KEY` | OpenRouter 的 API key |
    | `OPENAI_BASE_URL` | 可不填，默认 `https://openrouter.ai/api/v1` |
    | `OPENAI_MODEL` | 可不填，默认 `google/gemini-4-neon` |
+   | `OPENAI_IMAGE_MODEL` | 可不填，默认 `google/gemini-nano-banana-3`，自由页面的 AI 配图用它，同样走 OpenRouter |
    | `RESEND_API_KEY`、`EMAIL_FROM` | 发信用 |
    | `S3_ENDPOINT`、`S3_BUCKET`、`S3_REGION`、`S3_ACCESS_KEY_ID`、`S3_SECRET_ACCESS_KEY` | 第 2 步的 R2 信息，`S3_REGION` 填 `auto` |
 

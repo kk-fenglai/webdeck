@@ -38,6 +38,7 @@ export const REPORTS: Record<string, string> = {
   没有权限: "You don't have permission",
   还没有内容: "There is no content yet",
   汇报不存在: "Report not found",
+  页面不存在: "Page not found",
   没有发布的权限: "You don't have permission to publish",
   只有可管理的人能生成对外链接: "Only people who can manage this report can create a public link",
   公司或部门空间不允许对外分享: "External sharing is turned off for the company or department space",
