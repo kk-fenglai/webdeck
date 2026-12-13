@@ -1,5 +1,12 @@
 // App shell, shared UI and editor (components/*).
 export const SHELL: Record<string, string> = {
+  // the AI's current step in a studio chat (components/turn-status.tsx and both studios)
+  开始干活: "Getting started",
+  "收到，正在叫醒 AI": "Got it, waking the AI up",
+  正在保存: "Saving",
+  存成新版本: "Saving as a new version",
+  "{n} 秒": "{n}s",
+  "这一步比平时久，还在进行，请稍等": "This step is taking longer than usual. Still working on it.",
   看板: "Dashboard",
   方案: "Proposals",
   知识库: "Knowledge base",

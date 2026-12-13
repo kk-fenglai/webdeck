@@ -59,7 +59,7 @@ function realIo({ deck, userId }: Ctx): ImageIo {
  * The html is model output, so a file slot is used only when its id is in `files`, the files linked to this page.
  * With `generate: false` (no time left in the turn) nothing is drawn and every description counts as left over.
  */
-export async function resolveImages(o: Ctx & { html: string; files: ReadonlySet<string>; generate: boolean; signal: AbortSignal }, io: ImageIo = realIo(o)): Promise<{ html: string; generated: number; uploaded: number; leftover: number; failed: number }> {
+export async function resolveImages(o: Ctx & { html: string; files: ReadonlySet<string>; generate: boolean; signal: AbortSignal; onProgress?: (done: number, total: number) => void }, io: ImageIo = realIo(o)): Promise<{ html: string; generated: number; uploaded: number; leftover: number; failed: number }> {
   const slots = findSlots(o.html);
   const gens = slots.filter((s) => s.kind === "gen");
   const files = slots.filter((s) => s.kind === "file");
@@ -83,14 +83,18 @@ export async function resolveImages(o: Ctx & { html: string; files: ReadonlySet<
     return copies.get(fileId)!;
   };
 
+  let drawn = 0;
   const settle = async (s: Slot): Promise<[Slot, string | null]> => {
     try {
       return [s, s.kind === "gen" ? await store(await io.generate(s.prompt, s.aspect, o.signal), "ai", s.prompt) : await copy(s.fileId)];
     } catch (e) {
       console.error("[webdeck] page image", e);
       return [s, null];
+    } finally {
+      if (s.kind === "gen") o.onProgress?.(++drawn, batch.length);
     }
   };
+  if (batch.length) o.onProgress?.(0, batch.length);
   const results = await Promise.all([...files, ...batch].map(settle));
 
   const filled = new Map(results.filter((r): r is [Slot, string] => r[1] !== null).map(([s, imageId]) => [s.index, imageId]));

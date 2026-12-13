@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { FileText, Send } from "lucide-react";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
+import type { TurnStep } from "@/components/turn-status";
 import { VersionList } from "@/components/slides-menus";
 import type { StudioMessage } from "@/components/slides-studio";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
@@ -30,8 +31,10 @@ import { deletePage, restorePageVersion, updatePageInfo } from "@/app/(admin)/pa
  */
 const HELD_POLL_MS = 5_000;
 
-/** Where this studio's own turn is: the page streaming in, then its images placed and the version saving. */
-type TurnPhase = { step: "writing"; chars: number } | { step: "images"; generated: number; leftover: number };
+/** Where this studio's own turn is, in the order the server reports it. */
+type TurnPhase =
+  | { step: "start" } | { step: "thinking" } | { step: "writing"; chars: number }
+  | { step: "drawing"; done: number; total: number } | { step: "saving" };
 
 type PageStudioProps = {
   deck: { id: string; title: string; departmentId: string | null; department: string; owner: string };
@@ -114,7 +117,7 @@ export function PageStudio(props: PageStudioProps) {
     // a failed message the server stored is replaced there too, so it does not come back after a reload
     const retryOf = replaceId && !replaceId.startsWith("local-") ? replaceId : null;
     setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), { id: localId, role: "user", content: message, slideIndex: null, attachments: sent }]);
-    setTurn({ step: "writing", chars: 0 });
+    setTurn({ step: "start" });
     setTurnError(null);
     const ctrl = new AbortController();
     abort.current = ctrl;
@@ -144,9 +147,12 @@ export function PageStudio(props: PageStudioProps) {
         buf = parsed.rest;
         for (const ev of parsed.events) {
           const payload = JSON.parse(ev.data);
-          if (ev.event === "turn") setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
-          else if (ev.event === "progress") setTurn({ step: "writing", chars: payload.chars });
-          else if (ev.event === "images") setTurn({ step: "images", generated: payload.generated, leftover: payload.leftover });
+          if (ev.event === "turn") {
+            setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
+            setTurn({ step: "thinking" });
+          } else if (ev.event === "progress") setTurn({ step: "writing", chars: payload.chars });
+          else if (ev.event === "drawing") setTurn({ step: "drawing", done: payload.done, total: payload.total });
+          else if (ev.event === "saving") setTurn({ step: "saving" });
           else if (ev.event === "reply") reply = payload.text;
           else if (ev.event === "error") { failure = translatePageMessage(lang, payload.message); ctrl.abort(); throw new Error(failure); }
           else if (ev.event === "done") {
@@ -266,10 +272,18 @@ export function PageStudio(props: PageStudioProps) {
     </div>
   );
 
-  const status = turn === null ? null
-    : turn.step === "writing" ? (turn.chars ? t("正在写页面…已写 {n} 字", { n: turn.chars }) : t("正在写页面…"))
-    : turn.leftover ? t("生成了 {n} 张图，还有 {m} 张没生成，可以说'补上剩下的图'", { n: turn.generated, m: turn.leftover })
-    : turn.generated ? t("生成了 {n} 张图", { n: turn.generated }) : t("正在保存…");
+  const status = turn && turnStep(turn);
+  function turnStep(phase: TurnPhase): TurnStep {
+    switch (phase.step) {
+      case "start": return { title: t("开始干活"), detail: t("收到，正在叫醒 AI") };
+      case "thinking": return hasContent
+        ? { title: t("正在想怎么改"), detail: t("读你的要求和现在的页面") }
+        : { title: t("正在构思页面"), detail: t("读你的要求和材料") };
+      case "writing": return { title: t("正在写页面"), detail: phase.chars ? t("已写 {n} 字", { n: phase.chars.toLocaleString() }) : undefined };
+      case "drawing": return { title: t("正在画图"), detail: t("已画好 {n} 张，共 {m} 张", { n: phase.done, m: phase.total }) };
+      case "saving": return { title: t("正在保存"), detail: t("存成新版本") };
+    }
+  }
 
   const panels = [
     {
@@ -299,7 +313,7 @@ export function PageStudio(props: PageStudioProps) {
       {props.watermark && <div aria-hidden="true" data-watermark className="pointer-events-none absolute inset-4" style={{ backgroundImage: watermarkBackground(props.watermark.name, props.watermark.date) }} />}
     </div>
   ) : (
-    <p className="m-auto text-base text-muted">{t(generating ? "正在写页面…" : canEdit ? "还没有内容。在右边说一句话，或拖入文件。" : "还没有内容。")}</p>
+    <p className="m-auto text-base text-muted">{status ? status.title : t(canEdit ? "还没有内容。在右边说一句话，或拖入文件。" : "还没有内容。")}</p>
   );
 
   return (

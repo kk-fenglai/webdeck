@@ -160,3 +160,18 @@ test("output cut off after a whole reply is complete", async () => {
   assert.equal(t.calls.length, 1);
   assert.equal(t.logs[0].status, "ok");
 });
+
+test("each part the model starts is reported as it opens, and saving is reported before the save", async () => {
+  const t = turn([[
+    '<data>{"values":[{"key":"a","label":"a","value":1,"source":null}]', ",\"charts\":[]}</data><slide>\n# 封", "面\n</slide><slide>\n## 收", "入\n</slide><reply>好", "</reply>", end(),
+  ]]);
+  assert.equal((await t.outcome).status, "saved");
+  const steps = t.events.flatMap((ev) => (ev.type === "writing" ? [ev.part === "slide" ? `slide ${ev.index}` : ev.part] : ev.type === "saving" ? ["saving"] : []));
+  assert.deepEqual(steps, ["data", "slide 0", "slide 1", "reply", "saving"]);
+});
+
+test("a one-slide change reports the slide it is writing at its own place", async () => {
+  const t = turn([[ "<slide>\n## 二", "改\n</slide><reply>改好了</reply>", end()]], { slideIndex: 1 });
+  assert.equal((await t.outcome).status, "saved");
+  assert.deepEqual(t.events.filter((ev) => ev.type === "writing").map((ev) => ev.type === "writing" && ev.part === "slide" && ev.index), [1]);
+});
