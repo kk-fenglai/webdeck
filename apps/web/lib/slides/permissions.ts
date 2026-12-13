@@ -112,8 +112,8 @@ export async function requireLevel(userId: string, orgId: string, deck: Permissi
 }
 
 /**
- * Whether the user may download a report source file (knowledge_files.purpose = "report"): they need
- * "download" on at least one report in the org that the file is attached to (deck_sources).
+ * Whether the user may download a source file of slides (a knowledge file with the slides purpose): they need
+ * "download" on at least one deck in the org that the file is attached to (deck_sources).
  */
 export async function canDownloadReportFile(userId: string, orgId: string, fileId: string): Promise<boolean> {
   const linked = await db

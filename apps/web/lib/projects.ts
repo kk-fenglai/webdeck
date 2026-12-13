@@ -39,7 +39,7 @@ export function parseProjectQuery(sp: Record<string, string | undefined>): { vie
   const view: ProjectView = sp.view === "mine" || sp.view === "shared" ? sp.view : "recent";
   const filter: ProjectFilter = {};
   // type=report and type=proposal are links from before the slides merge
-  if (sp.type === "slides" || sp.type === "report" || sp.type === "proposal") filter.kind = "slides";
+  if (sp.type === "slides" || sp.type === "report" || sp.type === "proposal") filter.kind = "slides"; // kind-audit:ok
   else if (sp.type === "page") filter.kind = "page";
   if (sp.department) filter.departmentId = sp.department;
   const period = sp.period?.trim();

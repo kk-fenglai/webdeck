@@ -39,8 +39,8 @@ test("after a restart nothing is being written and nothing was logged: the page 
   assert.deepEqual(turnState({ lastRole: "user", running: false, failure: null }), { status: "failed", error: INTERRUPTED });
 });
 
-const file = (id: string, over: Partial<{ orgId: string; uploadedBy: string | null; purpose: "knowledge" | "report"; status: string }> = {}) =>
-  ({ id, orgId: "org-1", uploadedBy: "me", purpose: "report" as const, status: "uploaded", ...over });
+const file = (id: string, over: Partial<{ orgId: string; uploadedBy: string | null; purpose: "knowledge" | "report"; status: string }> = {}) => // kind-audit:ok
+  ({ id, orgId: "org-1", uploadedBy: "me", purpose: "report" as const, status: "uploaded", ...over }); // kind-audit:ok
 const me = { orgId: "org-1", userId: "me" };
 
 test("my own uploads can be used", () => {

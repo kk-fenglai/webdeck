@@ -53,7 +53,7 @@ export async function importUrl(formData: FormData) {
 export async function reextract(formData: FormData) {
   const m = await requireMembership();
   const id = String(formData.get("fileId"));
-  // report files (purpose "report") belong to their report, never to the knowledge base
+  // source files of slides belong to their slides, never to the knowledge base
   const [f] = await db.select({ id: knowledgeFiles.id }).from(knowledgeFiles).where(and(eq(knowledgeFiles.id, id), eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.purpose, "knowledge"))).limit(1);
   if (!f) return;
   await db.update(knowledgeFiles).set({ status: "extracting", error: null }).where(eq(knowledgeFiles.id, id));

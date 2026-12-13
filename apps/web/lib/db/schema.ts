@@ -240,7 +240,7 @@ export const knowledgeFiles = pgTable("knowledge_files", {
   sourceUrl: text("source_url"),            // for kind = url
   pages: jsonb("pages").$type<PageText[]>().notNull().default([]),
   pageCount: integer("page_count").notNull().default(0),
-  purpose: text("purpose").$type<"knowledge" | "report">().notNull().default("knowledge"),
+  purpose: text("purpose").$type<"knowledge" | "report">().notNull().default("knowledge"), // kind-audit:ok
   sheets: jsonb("sheets").$type<SheetCells[]>(),
   status: text("status").$type<"uploaded" | "extracting" | "ready" | "failed">().notNull().default("uploaded"),
   error: text("error"),
@@ -318,13 +318,12 @@ export const publicationLangs = pgTable("publication_langs", {
 }, (t) => [uniqueIndex("publication_langs_pub_lang").on(t.publicationId, t.lang)]);
 
 /** AI generation runs (brief, selected cards, result) for auditability. */
-export type GenerationBrief = { brief: string; cardIds: string[]; incoterm?: string; currency?: string; customerName?: string; customerCountry?: string; lang: string };
 export const generations = pgTable("generations", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
   orgId: text("org_id").notNull(),
   deckId: text("deck_id"),
   userId: text("user_id"),
-  kind: text("kind").$type<"generate" | "revise" | "translate" | "extract" | "shortlist" | "report" | "page" | "image">().notNull(),
+  kind: text("kind").$type<"generate" | "revise" | "translate" | "extract" | "shortlist" | "report" | "page" | "image">().notNull(), // kind-audit:ok
   input: jsonb("input").$type<Record<string, unknown>>().notNull().default({}),
   model: text("model"),
   inputTokens: integer("input_tokens"),

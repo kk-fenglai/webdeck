@@ -10,7 +10,7 @@ import { translateMsg } from "@/lib/i18n/core";
 import { createReport } from "../actions";
 import { NewReportForm } from "./new-report-form";
 
-export async function generateMetadata() { return { title: (await getI18n()).t("新建汇报") }; }
+export async function generateMetadata() { return { title: (await getI18n()).t("新建幻灯片") }; }
 export const dynamic = "force-dynamic";
 
 export default async function NewReport({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
@@ -25,8 +25,8 @@ export default async function NewReport({ searchParams }: { searchParams: Promis
 
   return (
     <div>
-      <Link href="/slides" className="text-[14px] underline-offset-4 hover:underline">{t("← 汇报")}</Link>
-      <h1 className="mb-8 mt-4 text-[24px] font-normal">{t("新建汇报")}</h1>
+      <Link href="/home" className="text-[14px] underline-offset-4 hover:underline">{t("← 首页")}</Link>
+      <h1 className="mb-8 mt-4 text-[24px] font-normal">{t("新建幻灯片")}</h1>
       {sp.error && <p className="mb-6 note-warn text-[14px]">{translateMsg(lang, sp.error)}</p>}
       {options.length === 0 ? (
         <p className="mt-8 text-[14px]">{t("还没有部门。请公司管理员先在设置里添加部门。")}</p>

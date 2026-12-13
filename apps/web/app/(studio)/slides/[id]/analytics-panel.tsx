@@ -87,7 +87,7 @@ export async function AnalyticsPanel({ deck, pub, slideTitles }: { deck: Deck; p
           ))}</ul>
         )}
       </section>
-      <p className="text-xs text-muted">{t("方案「{title}」· 停留时长按页面切换和切后台事件计算，误差约 1–2 秒。", { title: deck.title })}</p>
+      <p className="text-xs text-muted">{t("幻灯片「{title}」· 停留时长按页面切换和切后台事件计算，误差约 1–2 秒。", { title: deck.title })}</p>
     </div>
   );
 }

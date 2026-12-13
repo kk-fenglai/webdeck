@@ -133,11 +133,15 @@ test("otherSlideNotices is empty when nothing shared changed", () => {
   assert.deepEqual(otherSlideNotices({ slides: ["{{v:a}}", "x"], written: [1, 2], before: data, after: { values: { a: val("a", 1), n: val("n", 2) }, charts: {} } }), []);
 });
 
-// The proposal studio's text panel edits one slide of proposal Markdown with these helpers.
-test("proposal markdown: slide indices match the renderer and one-slide edits keep the rest", async () => {
-  const { proposalTemplate } = await import("../templates");
+// The studio's Markdown panel edits one slide with these helpers; decks made before the merge open with frontmatter.
+test("markdown with frontmatter: slide indices match the renderer and one-slide edits keep the rest", async () => {
   const { buildDeck } = await import("../../../../packages/deck/src/index");
-  const md = proposalTemplate("en", { company: "A", customer: "B", country: "DE", rep: "R", title: "T" });
+  const md = [
+    "---", "title: T", "lang: en", "---", "", "<!-- .class: cover -->", "# T", "", "For B", "",
+    "---", "", "## Why us", "", "- one {{src: catalog.pdf p.2}}", "- two", "",
+    "---", "", "<!-- .class: split -->", "## Products", "", "### A", "x", "", "### B", "[[待补充: E0]]", "",
+    "---", "", "## Contact", "", "R", "", "???", "notes",
+  ].join("\n");
   const render = (src: string) => buildDeck(src, { meta: { title: "T", lang: "en", theme: "vault" } });
   const slides = reportSlides(md);
   assert.equal(slides.length, render(md).slides);

@@ -45,12 +45,12 @@ test("labels", () => {
   assert.equal(projectKindLabel(g1), "自由页面");
 });
 test("query parsing maps the old report and proposal types to slides", () => {
-  assert.deepEqual(parseProjectQuery({ type: "report", department: "sales" }), { view: "recent", filter: { kind: "slides", departmentId: "sales" } });
-  assert.deepEqual(parseProjectQuery({ type: "proposal" }).filter, { kind: "slides" });
+  assert.deepEqual(parseProjectQuery({ type: "report", department: "sales" }), { view: "recent", filter: { kind: "slides", departmentId: "sales" } }); // kind-audit:ok
+  assert.deepEqual(parseProjectQuery({ type: "proposal" }).filter, { kind: "slides" }); // kind-audit:ok
   assert.deepEqual(parseProjectQuery({ type: "page" }).filter, { kind: "page" });
   assert.deepEqual(parseProjectQuery({ view: "bogus" }).view, "recent");
 });
 test("stored kinds from before the merge read as slides", () => {
-  for (const k of ["slides", "report", "proposal"]) assert.equal(isSlides(k), true, k);
+  for (const k of ["slides", "report", "proposal"]) assert.equal(isSlides(k), true, k); // kind-audit:ok
   assert.equal(isSlides("page"), false);
 });

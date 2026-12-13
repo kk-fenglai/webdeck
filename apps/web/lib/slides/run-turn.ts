@@ -51,7 +51,7 @@ export async function runTurn(o: {
   const { deck, org, userId, message, slideIndex, signal } = o;
   const release = markRunning(deck.id);
   const log = (extra: Record<string, unknown>, run: Pick<Parameters<typeof logRun>[0], "usage" | "durationMs" | "status" | "error">) =>
-    io.log({ orgId: org.id, deckId: deck.id, userId, kind: "report", input: { slide: slideIndex, instruction: message, ...extra }, ...run });
+    io.log({ orgId: org.id, deckId: deck.id, userId, kind: "report", input: { slide: slideIndex, instruction: message, ...extra }, ...run }); // kind-audit:ok
   const draft = newDraft();
 
   /** One model call. Adds what it wrote to the draft, logs the call as its own run, and says how it ended. */

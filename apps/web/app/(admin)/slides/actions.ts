@@ -14,7 +14,7 @@ import { applyManualEdit } from "@/lib/slides/studio";
 import { periodFor } from "@/lib/slides/period";
 import { pageLang } from "@/lib/first-turn";
 import { createVersion, revokePublication, snapshotLanguages } from "@/lib/publish";
-import { translateMarkdown } from "@/lib/ai/generate";
+import { translateMarkdown } from "@/lib/ai/translate";
 import { aiAvailable, describeAiError } from "@/lib/ai/client";
 import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
@@ -22,7 +22,7 @@ import type { Action } from "@/lib/slides/permissions-core";
 import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/slides/sharing";
 import type { Level } from "@/lib/slides/types";
 
-/** Cookie holding the department last used for a new report (the default on /reports/new). */
+/** Cookie holding the department last used for new slides (the default on /slides/new). */
 const LAST_DEPARTMENT = "report_dept";
 
 /** Result of a share-dialog action: expected failures come back as a message instead of a thrown error. */
@@ -51,7 +51,8 @@ async function spaceDeck(id: string, action: Action, accepts: (kind: string) => 
   return { m, deck };
 }
 
-const report = (id: string, action: Action) => spaceDeck(id, action, isSlides);
+/** The slides in the caller's org, after checking the caller may perform `action` on them. */
+const slides = (id: string, action: Action) => spaceDeck(id, action, isSlides);
 /** Sharing works the same for every kind (slides and free pages). */
 const shared = (id: string, action: Action) => spaceDeck(id, action, () => true);
 
@@ -110,7 +111,7 @@ export async function createReport(formData: FormData) {
  * of each chat turn and on publish). Runs under a row lock so it cannot interleave with saving an AI turn.
  */
 export async function updateValue(deckId: string, key: string, value: number | string): Promise<DeckData> {
-  const { m } = await report(deckId, "edit");
+  const { m } = await slides(deckId, "edit");
   if (typeof value === "string" ? !value.trim() || value.length > 200 : !Number.isFinite(value)) throw new Error("数字无效");
   await withTransaction(async (tx) => {
     await tx.select({ id: decks.id }).from(decks).where(eq(decks.id, deckId)).for("update");
@@ -132,7 +133,7 @@ export async function updateValue(deckId: string, key: string, value: number | s
  */
 export async function updateReportInfo(deckId: string, input: { title: string; departmentId: string | null; period: string; customerName?: string; customerCountry?: string }): Promise<ActionResult<null>> {
   return attempt(async () => {
-    const { m, deck } = await report(deckId, "edit");
+    const { m, deck } = await slides(deckId, "edit");
     const title = String(input.title ?? "").trim().slice(0, 120);
     if (!title) throw new ActionError("请填写工程名称");
     const departmentId = input.departmentId || null;
@@ -162,7 +163,7 @@ export async function updateReportInfo(deckId: string, input: { title: string; d
  */
 export async function saveReportText(deckId: string, markdown: string): Promise<ActionResult<null>> {
   return attempt(async () => {
-    await report(deckId, "edit");
+    await slides(deckId, "edit");
     if (!markdown.trim() || markdown.length > 400_000) throw new ActionError("内容无效");
     await db.update(decks).set({ markdown, updatedAt: new Date() }).where(eq(decks.id, deckId));
     return null;
@@ -171,7 +172,7 @@ export async function saveReportText(deckId: string, markdown: string): Promise<
 
 /** Theme switch from the studio's theme tag. Takes effect in the preview at once and in the next version. */
 export async function setReportTheme(deckId: string, theme: string): Promise<void> {
-  await report(deckId, "edit");
+  await slides(deckId, "edit");
   if (!isThemeSlug(theme)) throw new Error("主题不存在");
   await db.update(decks).set({ theme, updatedAt: new Date() }).where(eq(decks.id, deckId));
   revalidatePath(`/slides/${deckId}`);
@@ -179,15 +180,15 @@ export async function setReportTheme(deckId: string, theme: string): Promise<voi
 
 /** Marks the report as submitted (only submitted reports are read by later boss Q&A). */
 export async function submitReport(deckId: string): Promise<void> {
-  await report(deckId, "edit");
+  await slides(deckId, "edit");
   await db.update(decks).set({ submittedAt: new Date(), updatedAt: new Date() }).where(eq(decks.id, deckId));
   revalidatePath(`/slides/${deckId}`);
   revalidatePath("/home");
 }
 
-/** As `report`, for the dialogs' forms: a missing level comes back to the dialog as a message, not the error page. */
+/** As `slides`, for the dialogs' forms: a missing level comes back to the dialog as a message, not the error page. */
 async function formTarget(id: string, action: Action, tab: string) {
-  const r = await report(id, action).catch((e) => {
+  const r = await slides(id, action).catch((e) => {
     if (e instanceof Error && e.message === "forbidden") return null;
     throw e;
   });
@@ -228,7 +229,7 @@ export async function revokeSlidesLink(formData: FormData) {
 /** Makes an earlier version's Markdown the draft again; the link keeps what was published until the next publish. */
 export async function restoreSlidesVersion(deckId: string, version: number): Promise<ActionResult<{ markdown: string }>> {
   return attempt(async () => {
-    const { m, deck } = await report(deckId, "edit");
+    const { m, deck } = await slides(deckId, "edit");
     const [v] = await db.select({ markdown: deckVersions.markdown }).from(deckVersions)
       .where(and(eq(deckVersions.deckId, deckId), eq(deckVersions.version, version))).limit(1);
     if (!v) throw new ActionError("版本不存在");
@@ -295,7 +296,7 @@ export async function republishSlidesLanguages(formData: FormData) {
 /** Deletes the report (可管理 only), with everything that belongs to it (see deleteSpaceDeck). */
 export async function deleteReport(deckId: string): Promise<ActionResult<null>> {
   const result = await attempt(async () => {
-    const { m } = await report(deckId, "manage");
+    const { m } = await slides(deckId, "manage");
     await deleteSpaceDeck(m.org.id, deckId);
     return null;
   });

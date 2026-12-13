@@ -69,7 +69,7 @@ export async function TranslationsPanel({ deck, pub, translations, publishedLang
         </div>
         <div>
           <div className="label mb-2 text-text">{t("成本")}</div>
-          <p>{t("翻译使用 OPENAI_MODEL 指定的模型。一份 8 页方案一种语言约几千 token。")}</p>
+          <p>{t("翻译使用 OPENAI_MODEL 指定的模型。一份 8 页幻灯片一种语言约几千 token。")}</p>
         </div>
       </aside>
     </div>

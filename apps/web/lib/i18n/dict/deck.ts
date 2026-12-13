@@ -67,7 +67,7 @@ export const DECK: Record<string, string> = {
   再次打开: "Opened again",
   失败: "failed",
   已合并: "merged",
-  "方案「{title}」· 停留时长按页面切换和切后台事件计算，误差约 1–2 秒。": "“{title}” · read time is measured from slide changes and tab switches, accurate to about 1–2 seconds.",
+  "幻灯片「{title}」· 停留时长按页面切换和切后台事件计算，误差约 1–2 秒。": "“{title}” · read time is measured from slide changes and tab switches, accurate to about 1–2 seconds.",
   "WhatsApp 聊天": "WhatsApp chat",
   索取正式报价: "Request a quote",
   预约通话: "Book a call",
@@ -149,5 +149,5 @@ export const DECK: Record<string, string> = {
   "阅读端按浏览器语言自动选择，顶部药丸可切换；阿拉伯语自动右到左排版。": "The reader picks the browser language and offers a switch at the top; Arabic is laid out right-to-left.",
   "发布时会把所有翻译一起上线；之后新增的翻译用「同步到线上链接」推送。": "Publishing takes all translations live; push later ones with “Push language versions to the live link”.",
   成本: "Cost",
-  "翻译使用 OPENAI_MODEL 指定的模型。一份 8 页方案一种语言约几千 token。": "Translation uses the model named in OPENAI_MODEL. An 8-slide proposal is a few thousand tokens per language.",
+  "翻译使用 OPENAI_MODEL 指定的模型。一份 8 页幻灯片一种语言约几千 token。": "Translation uses the model named in OPENAI_MODEL. An 8-slide deck is a few thousand tokens per language.",
 };

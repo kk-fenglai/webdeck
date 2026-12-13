@@ -12,7 +12,7 @@ export async function deleteSpaceDeck(orgId: string, deckId: string): Promise<vo
   const [files, images] = await Promise.all([
     db.select({ id: knowledgeFiles.id, storageKey: knowledgeFiles.storageKey }).from(deckSources)
       .innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId))
-      .where(and(eq(deckSources.deckId, deckId), eq(knowledgeFiles.purpose, "report"))),
+      .where(and(eq(deckSources.deckId, deckId), eq(knowledgeFiles.purpose, "report"))), // kind-audit:ok
     db.select({ key: pageImages.key }).from(pageImages).where(eq(pageImages.deckId, deckId)),
   ]);
   const orphaned = await withTransaction(async (tx) => {

@@ -57,13 +57,13 @@ export function turnState(o: { lastRole: "user" | "assistant" | null; running: b
   return { status: "failed", error: o.failure ?? INTERRUPTED };
 }
 
-type FileRow = { id: string; orgId: string; uploadedBy: string | null; purpose: "knowledge" | "report"; status: string };
+type FileRow = { id: string; orgId: string; uploadedBy: string | null; purpose: "knowledge" | "report"; status: string }; // kind-audit:ok
 
 /**
  * The asked-for ids that are not files this member uploaded for pages. Someone else's file, a knowledge-base file
  * and an id that does not exist are all the same answer, so an id tells nothing about files that are not yours.
  */
 export function filesNotYours(ids: string[], rows: FileRow[], who: { orgId: string; userId: string }): string[] {
-  const mine = new Set(rows.filter((f) => f.orgId === who.orgId && f.uploadedBy === who.userId && f.purpose === "report" && f.status !== "failed").map((f) => f.id));
+  const mine = new Set(rows.filter((f) => f.orgId === who.orgId && f.uploadedBy === who.userId && f.purpose === "report" && f.status !== "failed").map((f) => f.id)); // kind-audit:ok
   return ids.filter((id) => !mine.has(id));
 }

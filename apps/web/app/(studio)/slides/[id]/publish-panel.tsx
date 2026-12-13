@@ -87,8 +87,8 @@ export async function PublishPanel({ deck, pub, latestVersion, justPublished, ac
         <form action={actions.revoke} className="border-t border-line pt-6">
           <input type="hidden" name="id" value={deck.id} />
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <p className="min-w-0 flex-1 text-sm text-muted">{t(slides ? "让链接立即失效。适用于链接被转发给第三方，或报价已经作废。" : "让链接立即失效。")}</p>
-            <ConfirmButton confirm={t(slides ? "确定让这个链接失效？客户打开时会看到「方案已撤回」。" : "确定让这个链接失效？拿到链接的人将无法再打开。")} type="submit">{t("撤回链接")}</ConfirmButton>
+            <p className="min-w-0 flex-1 text-sm text-muted">{t("让链接立即失效。")}</p>
+            <ConfirmButton confirm={t("确定让这个链接失效？拿到链接的人将无法再打开。")} type="submit">{t("撤回链接")}</ConfirmButton>
           </div>
         </form>
       )}

@@ -45,7 +45,7 @@ async function lastTurn(deckId: string): Promise<TurnState> {
   const running = isRunning(deckId);
   if (last?.role !== "user" || running) return turnState({ lastRole: last?.role ?? null, running, failure: null });
   const [run] = await db.select({ error: generations.error }).from(generations)
-    .where(and(eq(generations.deckId, deckId), eq(generations.kind, "report"), eq(generations.status, "failed"), gte(generations.createdAt, last.createdAt)))
+    .where(and(eq(generations.deckId, deckId), eq(generations.kind, "report"), eq(generations.status, "failed"), gte(generations.createdAt, last.createdAt))) // kind-audit:ok
     .orderBy(desc(generations.createdAt)).limit(1);
   return turnState({ lastRole: "user", running: false, failure: run?.error ?? null });
 }

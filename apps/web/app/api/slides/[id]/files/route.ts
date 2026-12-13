@@ -12,9 +12,8 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 /**
- * Attaches an uploaded file ({ key } from /api/uploads) to a report or free page chat: extracts text, picture descriptions and spreadsheet cells synchronously, and links it
- * to the report through deck_sources. purpose "report" keeps it out of the knowledge base, and no product-card
- * extraction is run.
+ * Attaches an uploaded file ({ key } from /api/uploads) to a slides or free page chat: extracts text, picture descriptions and spreadsheet cells synchronously, and links it
+ * to the deck through deck_sources. Its purpose keeps it out of the knowledge base, and no product-card extraction is run.
  */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const m = await currentMembership();
@@ -46,7 +45,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const [row] = await db.insert(knowledgeFiles).values({
     orgId: m.org.id, name: f.name, kind, mime: f.mime, size: data.byteLength, storageKey: key,
     pages: content.pages, pageCount: content.pages.length, sheets: content.sheets,
-    purpose: "report", status, error, uploadedBy: m.user.id,
+    purpose: "report", status, error, uploadedBy: m.user.id, // kind-audit:ok
   }).returning();
   await db.insert(deckSources).values({ deckId: deck.id, fileId: row.id }).onConflictDoNothing();
   return NextResponse.json({ fileId: row.id, name: row.name, status: row.status, error: row.error });

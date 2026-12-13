@@ -13,7 +13,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   const { id } = await ctx.params;
   const [f] = await db.select().from(knowledgeFiles).where(and(eq(knowledgeFiles.id, id), eq(knowledgeFiles.orgId, m.org.id))).limit(1);
   if (!f) return NextResponse.json({ error: "not found" }, { status: 404 });
-  if (f.purpose === "report" && !(await canDownloadReportFile(m.user.id, m.org.id, f.id))) return NextResponse.json({ error: "not found" }, { status: 404 });
+  if (f.purpose === "report" && !(await canDownloadReportFile(m.user.id, m.org.id, f.id))) return NextResponse.json({ error: "not found" }, { status: 404 }); // kind-audit:ok
   if (f.kind === "url" && f.sourceUrl) return NextResponse.redirect(f.sourceUrl);
   if (!f.storageKey) return NextResponse.json({ error: "no file" }, { status: 404 });
   const obj = await getObject(f.storageKey);

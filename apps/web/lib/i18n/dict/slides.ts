@@ -3,7 +3,8 @@ export const REPORTS: Record<string, string> = {
   // nav, list, new
   汇报: "Reports",
   "← 汇报": "← Reports",
-  新建汇报: "New report",
+  "← 首页": "← Home",
+  新建幻灯片: "New slides",
   部门: "Department",
   时间段: "Period",
   全部部门: "All departments",
@@ -37,7 +38,7 @@ export const REPORTS: Record<string, string> = {
   "删除后无法恢复，对外链接也会失效。确定删除这份汇报？": "This cannot be undone and the public link stops working. Delete this report?",
   没有权限: "You don't have permission",
   还没有内容: "There is no content yet",
-  汇报不存在: "Report not found",
+  幻灯片不存在: "Slides not found",
   页面不存在: "Page not found",
   没有发布的权限: "You don't have permission to publish",
   只有可管理的人能生成对外链接: "Only people who can manage this report can create a public link",
@@ -178,4 +179,12 @@ export const REPORTS: Record<string, string> = {
   "这份幻灯片你只能查看。": "You can only view these slides.",
   "归入部门后，这份幻灯片就是该部门的汇报，可以提交，部门成员按部门的设置看到它。": "Filed under a department, these slides become that department's report: they can be submitted, and its members see them as the department allows.",
   "删除第 {n} 页？": "Delete slide {n}?",
+  // formerly the proposal form's, still used by the studio and its actions
+  客户公司: "Buyer company",
+  "客户国家 / 地区": "Buyer country / region",
+  主题: "Theme",
+  "AI 生成": "Generate with AI",
+  "未配置 AI 密钥，无法生成": "The AI key isn't set, so generation is unavailable",
+  "未配置 AI 密钥": "The AI key isn't set",
+  翻译失败: "Translation failed",
 };
