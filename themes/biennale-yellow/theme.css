@@ -163,6 +163,8 @@ html[data-theme="biennale-yellow"] {
 [data-theme="biennale-yellow"] .slide.split > .col h3 { border-bottom: 1px solid var(--wd-fg); padding-bottom: 12px; margin-bottom: 4px; }
 [data-theme="biennale-yellow"] .slide.split > .col p,
 [data-theme="biennale-yellow"] .slide.split > .col li { font-size: 20px; }
+/* on the sun panel a sun bullet disappears into the fill: the square turns solid ink */
+[data-theme="biennale-yellow"] .slide.split > .col:first-of-type ul > li::before { background: var(--wd-fg); }
 
 /* ---------- proposal marks ---------- */
 [data-theme="biennale-yellow"] .slide .wd-todo {
@@ -181,7 +183,7 @@ html[data-theme="biennale-yellow"]:lang(zh) .slide blockquote,
 html[data-theme="biennale-yellow"]:lang(zh) .slide td:first-child { letter-spacing: 0; }
 html[data-theme="biennale-yellow"]:lang(zh) .slide h1 { line-height: 1.1; }
 html[data-theme="biennale-yellow"]:lang(zh) .slide h2 { line-height: 1.22; font-weight: 500; }
-html[data-theme="biennale-yellow"]:lang(zh) .slide.cover h1 { font-size: 100px; line-height: 1.08; }
+html[data-theme="biennale-yellow"]:lang(zh) .slide.cover h1 { font-size: 100px; line-height: 1.08; font-weight: 500; }
 html[data-theme="biennale-yellow"]:lang(zh) .slide.center h2 { font-size: 60px; line-height: 1.18; }
 html[data-theme="biennale-yellow"]:lang(zh) .slide blockquote { font-style: normal; line-height: 1.4; }
 html[data-theme="biennale-yellow"]:lang(zh) .slide p,
@@ -273,6 +275,7 @@ html[data-theme="biennale-yellow"]:lang(zh) .slide.center blockquote + p { font-
   [data-theme="biennale-yellow"] body.wd-web .slide.split > .col:nth-of-type(2):last-of-type { grid-column: auto; grid-row: auto; }
   [data-theme="biennale-yellow"] body.wd-web .slide.split > h2 { grid-column: 1 / -1; margin-bottom: 0; }
   [data-theme="biennale-yellow"] body.wd-web .slide.split > .col:first-of-type { background: var(--by-sun); padding: clamp(18px, 2.6vw, 34px); }
+  [data-theme="biennale-yellow"] body.wd-web .wd-frame[data-tone="band"] .slide ul > li::before { background: var(--wd-web-fg); }
   [data-theme="biennale-yellow"] body.wd-web .slide.split > .col:not(:first-of-type) { padding-block: clamp(18px, 2.6vw, 34px); }
   [data-theme="biennale-yellow"] body.wd-web .slide.split > .col p,
   [data-theme="biennale-yellow"] body.wd-web .slide.split > .col li { font-size: clamp(16px, 1.45vw, 20px); }
