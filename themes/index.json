@@ -165,6 +165,34 @@
       "fonts": "https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;600;700&family=Instrument+Sans:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&display=swap",
       "brand": false,
       "source": "beautiful-html-templates/blue-professional"
+    },
+    {
+      "slug": "cobalt-grid",
+      "name": "Cobalt Grid",
+      "tagline": "方格纸底上的电光钴蓝衬线大字，配阶梯状的像素故障竖纹和细细的钴蓝发丝线；奶油纸与钴蓝两色印刷。",
+      "mood": [
+        "editorial",
+        "design-research",
+        "studious",
+        "modernist",
+        "tech-print",
+        "monochrome"
+      ],
+      "tone": [
+        "considered",
+        "literary",
+        "studious",
+        "quietly-modern",
+        "editorial"
+      ],
+      "formality": "high",
+      "density": "medium",
+      "scheme": "light",
+      "best_for": "想读起来像一份安静而认真的设计/研究简报、艺术出版物或趋势报告的场合：工作室年报、机构能力介绍、设计研究、建筑/艺术/学术类材料，以及任何只要一种强调色、要印刷账簿般沉静而非企业式光鲜的方案。",
+      "avoid_for": "需要温暖、多彩活力或随意俏皮语气的场合；钴蓝、奶油纸加方格的配色刻意克制、近乎严苛。",
+      "fonts": "https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..500;1,6..72,400..500&family=Hanken+Grotesk:wght@400..700&family=DM+Mono:wght@400;500&family=Noto+Serif+SC:wght@400;500;700&display=swap",
+      "brand": false,
+      "source": "beautiful-html-templates/cobalt-grid"
     }
   ]
 }
