@@ -104,7 +104,7 @@ export function Composer({ aiAvailable, brand, defaultTheme }: { aiAvailable: bo
         </div>
         {kind === "slides" && (
           <div className="lang w-fit">
-            <button type="button" disabled={busy} onClick={() => setPicking(true)}>{theme === defaultTheme ? t("风格") : getTheme(theme).name}</button>
+            <button type="button" disabled={busy} aria-haspopup="dialog" onClick={() => setPicking(true)}>{t("风格")} · {getTheme(theme).name}</button>
           </div>
         )}
       </div>
