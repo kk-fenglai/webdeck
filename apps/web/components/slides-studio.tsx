@@ -478,9 +478,7 @@ export function SlidesStudio(props: StudioProps) {
         title={deck.title}
         subtitle={[deck.customerName, deck.department, deck.period].filter(Boolean).join(" · ")}
         actions={actions}
-        pages={build.slideTitles}
-        current={current}
-        onSelect={setSelected}
+        pages={{ titles: build.slideTitles, current, onSelect: setSelected }}
         assets={assets || undefined}
         canvas={
           <div className="flex h-full min-h-0 flex-col">

@@ -85,6 +85,7 @@ export const SHELL: Record<string, string> = {
   更多: "More",
   工具: "Tools",
   取消选择: "Clear selection",
+  拖动调整宽度: "Drag to resize",
   "网页@view": "Web page",
   "已回退到第 {n} 版": "Restored version {n}",
   // proposal studio (components/proposal-studio.tsx)

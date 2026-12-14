@@ -50,7 +50,7 @@ export function PanelComposer({ value, onChange, onSubmit, disabled = false, pla
         <input value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} placeholder={placeholder} aria-label={placeholder}
           className={`min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder ${onFiles ? "" : "pl-3"}`} />
         <button type="submit" disabled={blocked || !(value.trim() || sendEmpty)} aria-label={t("发送")}
-          className="mr-[3px] flex size-9 shrink-0 items-center justify-center rounded-full bg-send text-white disabled:opacity-45">
+          className="mr-[3px] flex size-9 shrink-0 items-center justify-center rounded-full bg-text text-white disabled:cursor-not-allowed disabled:bg-send">
           <ArrowUp size={18} strokeWidth={2.5} />
         </button>
       </form>

@@ -323,9 +323,6 @@ export function PageStudio(props: PageStudioProps) {
         title={deck.title}
         subtitle={deck.department || undefined}
         actions={actions}
-        pages={[]}
-        current={null}
-        onSelect={() => {}}
         assets={assets || undefined}
         canvas={canvas}
         panels={panels}

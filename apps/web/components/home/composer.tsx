@@ -146,7 +146,7 @@ function Pill({ text, onText, dragging, busy, onPick, ready, dropHandlers }: {
           className="h-full min-w-0 flex-1 text-ellipsis bg-transparent px-2 text-base text-text outline-none placeholder:text-placeholder" />
       )}
       <button type="submit" disabled={busy || !ready} aria-label={t("发送")}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-send text-background disabled:cursor-not-allowed"><ArrowUp size={20} /></button>
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-text text-background disabled:cursor-not-allowed disabled:bg-send"><ArrowUp size={20} /></button>
     </div>
   );
 }
