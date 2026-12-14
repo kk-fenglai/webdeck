@@ -5,6 +5,15 @@ import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 
 const UPSTREAM = "https://github.com/zarazhangrui/beautiful-html-templates";
 
+/** Readable text colour on a hex background (white on dark, near-black on light). */
+const inkOn = (hex: string) => {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
+  if (!m) return "#ffffff";
+  const h = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6 ? "#111111" : "#ffffff";
+};
+
 /** Thumbnail picker for deck themes. Vault has no image: its tile paints the org's brand colours. */
 export function ThemeGrid({ value, onPick, disabled, brand }: {
   value: string;
@@ -18,15 +27,16 @@ export function ThemeGrid({ value, onPick, disabled, brand }: {
       <ul role="listbox" aria-label={t("主题")} className="grid grid-cols-2 gap-3 sm:grid-cols-3">
         {themesByFormality().map((x) => {
           const on = x.slug === value;
+          const bg = brand?.primary ?? DEFAULT_BRAND.primary;
           return (
-            <li key={x.slug}>
+            <li key={x.slug} role="presentation">
               <button type="button" role="option" aria-selected={on} disabled={disabled} title={x.tagline} onClick={() => onPick(x.slug)}
-                className="group block w-full text-left disabled:cursor-not-allowed">
-                <span className={`relative block aspect-video w-full overflow-hidden rounded-lg border ${on ? "border-text outline outline-2 outline-text" : "border-line group-hover:border-text"}`}>
-                  {x.brand && x.slug === "vault" ? (
-                    <span className="flex size-full flex-col items-start justify-end gap-2 p-3" style={{ background: brand?.primary ?? DEFAULT_BRAND.primary }}>
+                className="group block w-full text-left disabled:cursor-not-allowed disabled:opacity-60">
+                <span className={`relative block aspect-video w-full overflow-hidden rounded-lg border ${on ? "border-text outline outline-2 outline-text" : "border-line group-enabled:group-hover:border-text"}`}>
+                  {x.brand ? (
+                    <span className="flex size-full flex-col items-start justify-end gap-2 p-3" style={{ background: bg }}>
                       <span className="h-0.5 w-10" style={{ background: brand?.secondary ?? DEFAULT_BRAND.secondary }} />
-                      <span className="text-sm font-semibold text-white">{x.name}</span>
+                      <span className="text-sm font-semibold" style={{ color: inkOn(bg) }}>{x.name}</span>
                     </span>
                   ) : (
                     // eslint-disable-next-line @next/next/no-img-element
@@ -42,7 +52,7 @@ export function ThemeGrid({ value, onPick, disabled, brand }: {
       <p className="mt-4 text-xs text-muted">
         {t("部分主题改编自 beautiful-html-templates（MIT，© Zara Zhang）")}
         {" "}
-        <a href={UPSTREAM} target="_blank" rel="noreferrer" className="underline">GitHub</a>
+        <a href={UPSTREAM} target="_blank" rel="noreferrer" className="underline">{t("查看来源")}</a>
       </p>
     </div>
   );
