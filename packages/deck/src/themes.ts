@@ -33,6 +33,17 @@ export const getTheme = (slug: unknown): ThemeMeta => {
   return themeIndex.find((t) => t.slug === want)!;
 };
 
+const FORMALITY_ORDER = ["high", "medium-high", "medium", "medium-low", "low"];
+
+/** Picker order: most formal first, index order within a level (sort is stable). */
+export const themesByFormality = (): readonly ThemeMeta[] => {
+  const rank = (t: ThemeMeta) => {
+    const i = FORMALITY_ORDER.indexOf(t.formality);
+    return i < 0 ? FORMALITY_ORDER.length : i;
+  };
+  return [...themeIndex].sort((a, b) => rank(a) - rank(b));
+};
+
 const AFTER_BASE = "/* @after-base";
 
 /** Theme CSS goes before runtime/webdeck.css; anything after an `@after-base` marker goes after it. */

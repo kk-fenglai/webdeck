@@ -1,5 +1,7 @@
 // App shell, shared UI and editor (components/*).
 export const SHELL: Record<string, string> = {
+  // theme picker credit line (components/theme-grid.tsx)
+  "部分主题改编自 beautiful-html-templates（MIT，© Zara Zhang）": "Some themes are adapted from beautiful-html-templates (MIT, © Zara Zhang)",
   // the AI's current step in a studio chat (components/turn-status.tsx and both studios)
   开始干活: "Getting started",
   "收到，正在叫醒 AI": "Got it, waking the AI up",

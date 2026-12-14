@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Check, FileText, Play, Send, Trash2 } from "lucide-react";
-import { buildDeck, themeIndex, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
+import { buildDeck, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
 import type { TurnStep } from "@/components/turn-status";
@@ -14,6 +14,7 @@ import { StudioShell } from "@/components/studio/studio-shell";
 import { useHistory } from "@/components/studio/use-history";
 import { Canvas, type PreviewMode } from "@/components/studio/canvas";
 import { Dialog } from "@/components/studio/dialog";
+import { ThemeGrid } from "@/components/theme-grid";
 import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
 import { AttachmentChips, useAttachments } from "@/components/studio/attachments";
@@ -519,18 +520,8 @@ export function SlidesStudio(props: StudioProps) {
       </Dialog>
 
       <Dialog open={dialog === "theme"} onClose={() => setDialog(null)} title={label("theme")}>
-        <ul role="listbox" aria-label={t("主题")} className="flex flex-col gap-0.5 p-2">
-          {themeIndex.map((x) => (
-            <li key={x.slug}>
-              <button type="button" role="option" aria-selected={x.slug === theme.slug} disabled={!canEdit}
-                className={`flex h-11 w-full items-center gap-2 rounded-full px-4 text-left text-sm hover:bg-hover disabled:cursor-not-allowed ${x.slug === theme.slug ? "bg-surface" : ""}`}
-                onClick={() => { setDialog(null); if (x.slug !== theme.slug) void changeTheme(x.slug); }}>
-                <span className="shrink-0 font-semibold">{x.name}</span>
-                <span className="min-w-0 truncate text-muted">{x.tagline}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <ThemeGrid value={theme.slug} disabled={!canEdit} brand={props.brand}
+          onPick={(slug) => { setDialog(null); if (slug !== theme.slug) void changeTheme(slug); }} />
       </Dialog>
 
       <Dialog open={dialog === "info"} onClose={() => setDialog(null)} title={label("info")}>
