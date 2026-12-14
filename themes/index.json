@@ -218,6 +218,33 @@
       "fonts": "https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400..600;1,400&family=Geist:wght@400..600&family=Noto+Serif+SC:wght@400;500&display=swap",
       "brand": false,
       "source": "beautiful-html-templates/cartesian"
+    },
+    {
+      "slug": "biennale-yellow",
+      "name": "Biennale Yellow",
+      "tagline": "暖羊皮纸上的太阳黄，配深靛蓝的 Instrument Serif 衬线大字和柔和的日晕光；像一张双年展海报。",
+      "mood": [
+        "editorial",
+        "atmospheric",
+        "warm",
+        "cultural-institution",
+        "poster-like"
+      ],
+      "tone": [
+        "literary",
+        "considered",
+        "contemplative",
+        "warm-modern",
+        "Dutch-editorial"
+      ],
+      "formality": "high",
+      "density": "medium",
+      "scheme": "light",
+      "best_for": "想读起来像双年展海报或美术馆年度节目册的场合：展览方案、艺术机构公告、设计大会手册、策展提案、文学出版物、工作室回顾；也适合任何想要荷兰编辑式氛围、并且只用一种鲜明标志色的方案。",
+      "avoid_for": "需要强烈视觉冲击或多彩高饱和活力的场合；暖纸底加单一黄色的配色刻意安静、偏氛围。",
+      "fonts": "https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Archivo:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Serif+SC:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap",
+      "brand": false,
+      "source": "beautiful-html-templates/biennale-yellow"
     }
   ]
 }
