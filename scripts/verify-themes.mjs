@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { chromium } from "playwright-core";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -25,13 +25,13 @@ const problems = [];
 
 for (const slug of slugs) {
   for (const fx of fixtures) {
-    const name = `${slug}--${fx.split("/").pop().replace(/\.md$/, "")}`;
+    const name = `${slug}--${fx.split(/[\\/]/).pop().replace(/\.md$/, "")}`;
     const md = readFileSync(fx, "utf8").replace(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/, (_, fm) => `---\n${fm.split(/\r?\n/).filter((l) => !/^theme\s*:/.test(l)).join("\n")}\ntheme: ${slug}\n---\n`);
     const src = join(out, `${name}.md`);
     writeFileSync(src, md);
     if (existsSync(fx.replace(/\.md$/, ".data.json"))) copyFileSync(fx.replace(/\.md$/, ".data.json"), join(out, `${name}.data.json`));
-    execFileSync(join(root, "node_modules/.bin/tsx"), [join(root, "scripts/build-deck.ts"), src, join(out, `${name}.html`)]);
-    const url = `file://${join(out, `${name}.html`)}`;
+    execFileSync(process.execPath, [join(root, "node_modules/tsx/dist/cli.mjs"), join(root, "scripts/build-deck.ts"), src, join(out, `${name}.html`)]);
+    const url = pathToFileURL(join(out, `${name}.html`)).href;
 
     const desk = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     await desk.goto(`${url}?mode=present`);
