@@ -9,6 +9,9 @@ import { provisionalTitle, saveFirstTurn } from "@/lib/first-turn";
 import { UPLOAD_ACCEPT } from "@/lib/extract/formats";
 import { startReport } from "@/app/(admin)/slides/actions";
 import { startPage } from "@/app/(admin)/pages/actions";
+import { getTheme } from "@webdeck/deck";
+import { Dialog } from "@/components/studio/dialog";
+import { ThemeGrid } from "@/components/theme-grid";
 import type { DeckKind } from "@/lib/kinds";
 
 const MAX_FILES = 10;
@@ -23,7 +26,7 @@ const KINDS: { kind: Kind; label: string; studio: string; fromFiles: string }[] 
 ];
 
 /** The /home pill: one sentence, with files if there are any, creates a project and opens its studio, where the AI writes it. */
-export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
+export function Composer({ aiAvailable, brand, defaultTheme }: { aiAvailable: boolean; brand: { primary?: string; secondary?: string }; defaultTheme: string }) {
   const t = useT();
   const { lang } = useLang();
   const router = useRouter();
@@ -35,6 +38,8 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
   const [extra, setExtra] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [kind, setKind] = useState<Kind>("slides");
+  const [theme, setTheme] = useState(defaultTheme);
+  const [picking, setPicking] = useState(false);
   const chosen = KINDS.find((k) => k.kind === kind)!;
   const picker = useRef<HTMLInputElement>(null);
 
@@ -56,7 +61,7 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
     let r: { id: string } | { error: string };
     try {
       const title = provisionalTitle(message);
-      r = kind === "page" ? await startPage({ title }) : await startReport({ title });
+      r = kind === "page" ? await startPage({ title }) : await startReport({ title, theme });
     } catch {
       r = { error: "创建失败，请重试" };
     }
@@ -91,11 +96,21 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
           onDrop: (e) => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); },
         }}
       />
-      <div className="lang mt-3 w-fit" role="group" aria-label={t("类型")}>
-        {KINDS.map((k) => (
-          <button key={k.kind} type="button" aria-pressed={kind === k.kind} disabled={busy} onClick={() => { setKind(k.kind); setError(null); }}>{t(k.label)}</button>
-        ))}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="lang w-fit" role="group" aria-label={t("类型")}>
+          {KINDS.map((k) => (
+            <button key={k.kind} type="button" aria-pressed={kind === k.kind} disabled={busy} onClick={() => { setKind(k.kind); setError(null); }}>{t(k.label)}</button>
+          ))}
+        </div>
+        {kind === "slides" && (
+          <div className="lang w-fit">
+            <button type="button" disabled={busy} onClick={() => setPicking(true)}>{theme === defaultTheme ? t("风格") : getTheme(theme).name}</button>
+          </div>
+        )}
       </div>
+      <Dialog open={picking} onClose={() => setPicking(false)} title={t("风格")}>
+        <ThemeGrid value={theme} brand={brand} onPick={(slug) => { setTheme(slug); setPicking(false); }} />
+      </Dialog>
       <input ref={picker} type="file" multiple hidden accept={UPLOAD_ACCEPT} onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
 
       {files.length > 0 && (

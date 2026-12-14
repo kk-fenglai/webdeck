@@ -60,7 +60,7 @@ const shared = (id: string, action: Action) => spaceDeck(id, action, () => true)
  * Starts a web page: a deck written by talking to the AI. With a department it is that department's report for
  * `period`; without one it belongs to its author alone until shared.
  */
-export async function startReport(input: { departmentId?: string | null; period?: string; title?: string }): Promise<{ id: string } | { error: string }> {
+export async function startReport(input: { departmentId?: string | null; period?: string; title?: string; theme?: string }): Promise<{ id: string } | { error: string }> {
   const m = await requireMembership();
   const given = String(input.title ?? "").trim().slice(0, 120);
   let dept: typeof departments.$inferSelect | undefined;
@@ -75,7 +75,7 @@ export async function startReport(input: { departmentId?: string | null; period?
   if (!title) return { error: "请填写工程名称" };
   const [deck] = await db.insert(decks).values({
     orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: dept?.id ?? null, period, title,
-    lang: dept ? "zh-CN" : pageLang(title), theme: parseTheme(m.org.settings.defaultTheme), markdown: "",
+    lang: dept ? "zh-CN" : pageLang(title), theme: parseTheme(input.theme, m.org.settings.defaultTheme), markdown: "",
   }).returning();
   if (dept) (await cookies()).set(LAST_DEPARTMENT, dept.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
   revalidatePath("/home");
