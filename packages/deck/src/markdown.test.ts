@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildDeck } from "./markdown";
+import { buildDeck, type BuildOptions } from "./markdown";
 import type { DeckChart, DeckData, DeckValue } from "./data";
+import { themeCss } from "./theme-css";
+
+const build = (src: string, opts: Omit<BuildOptions, "themeCss"> = {}) => buildDeck(src, { themeCss, ...opts });
 
 function data(vals: Record<string, Partial<DeckValue>>, charts: Record<string, DeckChart> = {}): DeckData {
   const values: Record<string, DeckValue> = {};
@@ -22,49 +25,49 @@ const chartData = () =>
   data({ a1: { value: 1 }, a2: { value: 2 }, a3: { value: 3 }, b1: { value: 4 }, b2: { value: 5 }, b3: { value: 6 } }, { c: chart });
 
 test("value reference renders formatted value", () => {
-  const { html } = buildDeck("# 增长 {{v:g}}", { data: data({ g: { value: 18, unit: "%" } }) });
+  const { html } = build("# 增长 {{v:g}}", { data: data({ g: { value: 18, unit: "%" } }) });
   assert.match(html, /<span class="wd-v" data-key="g">18%<\/span>/);
 });
 test("unknown value key renders a todo chip, no braces left", () => {
-  const { html } = buildDeck("# {{v:nope}}", { data: data({}) });
+  const { html } = build("# {{v:nope}}", { data: data({}) });
   assert.match(html, /class="wd-todo"[^>]*>缺少数据：nope/);
   assert.doesNotMatch(html, /\{\{v:/);
 });
 test("no data option leaves {{v:}} as todo too", () => {
-  const { html } = buildDeck("# {{v:x}}\n\n{{chart:y}}");
+  const { html } = build("# {{v:x}}\n\n{{chart:y}}");
   assert.match(html, /缺少数据：x/);
   assert.match(html, /缺少数据：y/);
   assert.doesNotMatch(html, /\{\{(v|chart):/);
 });
 test("chart line becomes a figure with one rect per bar", () => {
-  const { html } = buildDeck("# t\n\n{{chart:c}}", { data: chartData() });
+  const { html } = build("# t\n\n{{chart:c}}", { data: chartData() });
   assert.match(html, /<figure class="wd-chart"/);
   assert.equal((html.match(/<rect class="wd-bar"/g) ?? []).length, 6);
   assert.doesNotMatch(html, /<p>\s*<figure/);
 });
 test("unknown chart key renders a todo chip", () => {
-  const { html } = buildDeck("# t\n\n{{chart:zzz}}", { data: chartData() });
+  const { html } = build("# t\n\n{{chart:zzz}}", { data: chartData() });
   assert.match(html, /缺少数据：zzz/);
 });
 test("value inside inline code and code blocks is not replaced", () => {
-  const { html } = buildDeck("# t\n\n`{{v:g}}` and {{v:g}}\n\n```\n{{v:g}}\n```", { data: data({ g: { value: 5 } }) });
+  const { html } = build("# t\n\n`{{v:g}}` and {{v:g}}\n\n```\n{{v:g}}\n```", { data: data({ g: { value: 5 } }) });
   assert.match(html, /<code>\{\{v:g\}\}<\/code>/);
   assert.match(html, /<pre><code>\{\{v:g\}\}/);
   assert.equal((html.match(/class="wd-v"/g) ?? []).length, 1);
 });
 test("embedData is JSON-escaped into head", () => {
-  const { html } = buildDeck("# x", { embedData: { title: "</script><b>" } });
+  const { html } = build("# x", { embedData: { title: "</script><b>" } });
   assert.match(html, /<script type="application\/json" id="webdeck-data">/);
   assert.doesNotMatch(html, /<\/script><b>/);
   assert.match(html, /\\u003c\/script>/);
 });
 test("refs in speaker notes are replaced", () => {
-  const { html } = buildDeck("# t\n\n???\n数字 {{v:g}} 缺 {{v:nope}}", { data: data({ g: { value: 7 } }) });
+  const { html } = build("# t\n\n???\n数字 {{v:g}} 缺 {{v:nope}}", { data: data({ g: { value: 7 } }) });
   assert.match(html, /<aside class="notes">[\s\S]*class="wd-v" data-key="g">7</);
   assert.doesNotMatch(html, /\{\{v:/);
 });
 test("existing chart ref outside a lone paragraph still renders the chart", () => {
-  const { html } = buildDeck("# t\n\n{{chart:c}}\n{{chart:c}}\n\n- {{chart:c}}", { data: chartData() });
+  const { html } = build("# t\n\n{{chart:c}}\n{{chart:c}}\n\n- {{chart:c}}", { data: chartData() });
   assert.equal((html.match(/<figure class="wd-chart"/g) ?? []).length, 3);
   assert.doesNotMatch(html, /缺少数据/);
 });
@@ -72,15 +75,21 @@ test("existing chart ref outside a lone paragraph still renders the chart", () =
 test("fileNames option names chart sources instead of file ids", () => {
   const d = chartData();
   d.values.a1.source = { kind: "cell", fileId: "f-123", sheet: "S", cell: "B2" };
-  const { html } = buildDeck("# t\n\n{{chart:c}}", { data: d, fileNames: { "f-123": "销售.xlsx" } });
+  const { html } = build("# t\n\n{{chart:c}}", { data: d, fileNames: { "f-123": "销售.xlsx" } });
   assert.match(html, /class="wd-src" title="销售\.xlsx"/);
   assert.doesNotMatch(html, /f-123/);
 });
 
 test("a value that could not be computed (value '') renders as missing, not an empty span", () => {
-  const html = buildDeck("# 增长 {{v:g}}", { data: data({ g: { value: "", source: { kind: "derived", op: "pct_change", of: ["a", "b"] } } }) }).html;
+  const html = build("# 增长 {{v:g}}", { data: data({ g: { value: "", source: { kind: "derived", op: "pct_change", of: ["a", "b"] } } }) }).html;
   assert.match(html, /缺少数据：g/);
   assert.doesNotMatch(html, /class="wd-v" data-key="g"/);
+});
+
+test("buildDeck inlines only the chosen theme", () => {
+  const { html } = build("# t", { meta: { theme: "signal" } });
+  assert.ok(html.includes('[data-theme="signal"]'));
+  assert.ok(!html.includes('[data-theme="monochrome"]'));
 });
 
 const EDITABLE = `---
@@ -127,7 +136,7 @@ function marks(src: string, html: string) {
 }
 
 test("editable build locates every block of text in the source", () => {
-  const { html } = buildDeck(EDITABLE, { editable: true, data: { ...chartData(), values: { ...chartData().values, ...data({ cap: { value: 5 } }).values } } });
+  const { html } = build(EDITABLE, { editable: true, data: { ...chartData(), values: { ...chartData().values, ...data({ cap: { value: 5 } }).values } } });
   assert.deepEqual(marks(EDITABLE, html), [
     ["h1", "Proposal for **Acme**"],
     ["p", "Prepared by Lee"],
@@ -153,20 +162,20 @@ test("editable build locates every block of text in the source", () => {
   assert.match(html, /<figure class="wd-chart/, "a chart paragraph still becomes a chart");
 });
 test("editable build keeps the source of each inline mark", () => {
-  const { html } = buildDeck(EDITABLE, { editable: true, data: data({ cap: { value: 5 } }) });
+  const { html } = build(EDITABLE, { editable: true, data: data({ cap: { value: 5 } }) });
   const raws = [...html.matchAll(/data-wd-raw="([^"]*)"/g)].map((m) => m[1]);
   assert.deepEqual(raws, ["[[To confirm: year]]", "[[To confirm: years]]", "{{v:cap}}", "{{src: company-profile.pdf p.3}}", "{{chart:c}}"].slice(0, 4));
 });
 test("editable build shows the same content as the published one", () => {
   const text = (html: string) => html.slice(html.indexOf("<main")).replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
   const opts = { data: { ...chartData(), values: { ...chartData().values, ...data({ cap: { value: 5 } }).values } } };
-  const published = buildDeck(EDITABLE, opts).html;
-  assert.equal(text(buildDeck(EDITABLE, { ...opts, editable: true }).html), text(published));
+  const published = build(EDITABLE, opts).html;
+  assert.equal(text(build(EDITABLE, { ...opts, editable: true }).html), text(published));
   assert.doesNotMatch(published, /data-wd-(at|raw)/);
 });
 test("a block whose text is not verbatim in the source is left unmarked", () => {
   const src = "- wrapped\n  line\n- plain\n\nWindows\r\n\r\nline";
-  assert.deepEqual(marks(src, buildDeck(src, { editable: true }).html), []);
+  assert.deepEqual(marks(src, build(src, { editable: true }).html), []);
   const lf = "- wrapped\n  line\n- plain";
-  assert.deepEqual(marks(lf, buildDeck(lf, { editable: true }).html), [["span", "plain"]]);
+  assert.deepEqual(marks(lf, build(lf, { editable: true }).html), [["span", "plain"]]);
 });

@@ -66,7 +66,7 @@ test("critical: a model display never reaches the slide; the cell value does", (
   assert.equal(r.values[0].value, 515);
   assert.equal(r.values[0].display, undefined);
   assert.equal(formatValue(r.values[0]), "515万元");
-  const html = buildDeck("# 收入 {{v:rev}}", { data: { values: { rev: r.values[0] }, charts: {} } }).html;
+  const html = buildDeck("# 收入 {{v:rev}}", { data: { values: { rev: r.values[0] }, charts: {} }, themeCss: () => "" }).html;
   assert.match(html, /515万元/);
   assert.doesNotMatch(html.slice(html.indexOf("<main"), html.indexOf("</main>")), /600/);
   // matching value, lying display

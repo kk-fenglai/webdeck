@@ -14,6 +14,7 @@ import { TranslationsPanel } from "./translations-panel";
 import { loadDeckData } from "@/lib/slides/store";
 import { shareUrl } from "@/lib/urls";
 import { SlidesStudio } from "@/components/slides-studio";
+import { themeCss } from "@webdeck/deck/theme-css";
 
 export const dynamic = "force-dynamic";
 
@@ -75,6 +76,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
         id: deck.id, title: deck.title, theme: deck.theme, lang: deck.lang, period: deck.period ?? "", departmentId: deck.departmentId, department: dept?.name ?? "",
         owner: owner?.name || owner?.email || "", submitted: !!deck.submittedAt, customerName: deck.customerName ?? "", customerCountry: deck.customerCountry ?? "",
       }}
+      themeCss={themeCss(deck.theme)}
       markdown={deck.markdown}
       data={data}
       messages={messages.map((msg) => ({

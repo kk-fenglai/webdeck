@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { buildDeck, decodeEntities, esc, type DeckData } from "@webdeck/deck";
+import { themeCss } from "@webdeck/deck/theme-css";
 import { db, withTransaction, type Db, type Tx } from "@/lib/db";
 import { provisionalTitle } from "@/lib/first-turn";
 import { decks, deckMessages, deckSources, deckVersions, publications, orgs, deckTranslations, publicationLangs, departments, users, knowledgeFiles } from "@/lib/db/schema";
@@ -37,6 +38,7 @@ export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "cu
     data,
     embedData,
     fileNames,
+    themeCss,
   });
 }
 

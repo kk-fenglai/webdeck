@@ -61,7 +61,7 @@ export const REPORT_SYSTEM = REPORT_STYLE + RULES;
 export const PAGE_SYSTEM = PAGE_STYLE + RULES;
 
 function reportSystem(theme: string, page: boolean) {
-  const { meta } = getTheme(theme);
+  const meta = getTheme(theme);
   const design = themeDesign(meta.slug);
   return `${page ? PAGE_SYSTEM : REPORT_SYSTEM}\n\n<design theme="${meta.slug}">\n${design || `${meta.name}: ${meta.tagline}`}\n</design>`;
 }

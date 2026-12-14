@@ -53,6 +53,8 @@ export type StudioProps = {
     customerName: string; customerCountry: string;
   };
   markdown: string;
+  /** The CSS of the deck's theme, so the first render is already styled; other themes are fetched on switch. */
+  themeCss: string;
   data: DeckData;
   messages: StudioMessage[];
   /** fileId → name for files still attached to the report (deck_sources). */
@@ -91,7 +93,7 @@ export function SlidesStudio(props: StudioProps) {
   const canManage = can(access.level, "manage", ctx);
   const [markdown, setMarkdown] = useState(props.markdown);
   const [data, setData] = useState(props.data);
-  const [theme, setTheme] = useState(deck.theme);
+  const [theme, setTheme] = useState({ slug: deck.theme, css: props.themeCss });
   const [messages, setMessages] = useState(props.messages);
   const [files, setFiles] = useState(props.files);
   const [turn, setTurn] = useState<Turn | null>(null);
@@ -125,7 +127,7 @@ export function SlidesStudio(props: StudioProps) {
   const shownData = useMemo(() => (turn ? streamingData(data, turn.values, turn.charts) : data), [turn, data]);
   const build = useMemo(() => {
     try {
-      return { ...buildDeck(shownMarkdown, { meta: { title: deck.title, lang: deck.lang, theme }, brand: props.brand, data: shownData, fileNames: files, editable: editable && !turn }), md: shownMarkdown };
+      return { ...buildDeck(shownMarkdown, { meta: { title: deck.title, lang: deck.lang, theme: theme.slug }, brand: props.brand, data: shownData, fileNames: files, editable: editable && !turn, themeCss: () => theme.css }), md: shownMarkdown };
     } catch (e) {
       return { html: `<pre>${(e as Error).message}</pre>`, slides: 0, slideTitles: [] as string[], md: shownMarkdown };
     }
@@ -281,9 +283,14 @@ export function SlidesStudio(props: StudioProps) {
     return () => clearTimeout(timer);
   }, [deck.id, props.messages.length, setAttachments]);
 
+  // The new theme shows only once its CSS has arrived; if that or saving it fails, the old theme stays.
   const changeTheme = async (slug: string) => {
     const prev = theme;
-    setTheme(slug);
+    try {
+      const res = await fetch(`/api/themes/${encodeURIComponent(slug)}`);
+      if (!res.ok) return;
+      setTheme({ slug, css: await res.text() });
+    } catch { return; }
     try { await setReportTheme(deck.id, slug); } catch { setTheme(prev); }
   };
 
@@ -515,9 +522,9 @@ export function SlidesStudio(props: StudioProps) {
         <ul role="listbox" aria-label={t("主题")} className="flex flex-col gap-0.5 p-2">
           {themeIndex.map((x) => (
             <li key={x.slug}>
-              <button type="button" role="option" aria-selected={x.slug === theme} disabled={!canEdit}
-                className={`flex h-11 w-full items-center gap-2 rounded-full px-4 text-left text-sm hover:bg-hover disabled:cursor-not-allowed ${x.slug === theme ? "bg-surface" : ""}`}
-                onClick={() => { setDialog(null); if (x.slug !== theme) void changeTheme(x.slug); }}>
+              <button type="button" role="option" aria-selected={x.slug === theme.slug} disabled={!canEdit}
+                className={`flex h-11 w-full items-center gap-2 rounded-full px-4 text-left text-sm hover:bg-hover disabled:cursor-not-allowed ${x.slug === theme.slug ? "bg-surface" : ""}`}
+                onClick={() => { setDialog(null); if (x.slug !== theme.slug) void changeTheme(x.slug); }}>
                 <span className="shrink-0 font-semibold">{x.name}</span>
                 <span className="min-w-0 truncate text-muted">{x.tagline}</span>
               </button>

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { buildDeck, splitSlides } from "@webdeck/deck";
+import { themeCss } from "@webdeck/deck/theme-css";
 import { db } from "@/lib/db";
 import { decks } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
@@ -30,6 +31,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     brand: { primary: m.org.brand.primary, secondary: m.org.brand.secondary },
     head: THUMB_HEAD,
     data,
+    themeCss,
   });
   return new NextResponse(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, max-age=300" } });
 }
