@@ -193,6 +193,31 @@
       "fonts": "https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..500;1,6..72,400..500&family=Hanken+Grotesk:wght@400..700&family=DM+Mono:wght@400;500&family=Noto+Serif+SC:wght@400;500;700&display=swap",
       "brand": false,
       "source": "beautiful-html-templates/cobalt-grid"
+    },
+    {
+      "slug": "cartesian",
+      "name": "Cartesian",
+      "tagline": "暖石色纸面配 Playfair 古典衬线标题，背后是圆规画出的细线圆环；安静、讲究、不慌不忙。",
+      "mood": [
+        "quiet",
+        "considered",
+        "elegant",
+        "warm-minimal"
+      ],
+      "tone": [
+        "classical",
+        "literary",
+        "restrained",
+        "confident-quiet"
+      ],
+      "formality": "high",
+      "density": "low",
+      "scheme": "light",
+      "best_for": "想显得安静、深思熟虑、成熟稳重的场合：投资论点、白皮书、咨询交付、长篇研究、画廊与文化类材料；也适合编辑专题、创始人的反思，以及任何“克制本身就是信息”的方案，包括科技和金融行业。",
+      "avoid_for": "需要视觉热度、多种强调色或紧迫感的场合；暖中性色板刻意低能量。",
+      "fonts": "https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400..600;1,400&family=Geist:wght@400..600&family=Noto+Serif+SC:wght@400;500&display=swap",
+      "brand": false,
+      "source": "beautiful-html-templates/cartesian"
     }
   ]
 }

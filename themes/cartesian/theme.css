@@ -1,0 +1,280 @@
+/* cartesian theme — adapted from beautiful-html-templates "Cartesian" (MIT): warm stone paper, ink Playfair headlines at
+ * weight 400, a quiet grotesque body in grey, taupe tracked capitals for labels, 1px taupe hairlines for every structure,
+ * and compass-drafted rings (a solid circle with a dashed one inside) behind the content.
+ * Fonts: upstream Inter is on the lint's overused list, swapped for Geist. */
+html[data-theme="cartesian"] {
+  --ct-stone: #EDE8E0;
+  --ct-stone-deep: #E2DBD1;
+  --ct-ink: #1A1A1A;
+  --ct-grey: #5A5A5A;
+  --ct-taupe: #8A8178;
+  /* the same taupe darkened so small labels clear 4.5:1 on both stones; #8A8178 is 3.2:1 and kept for large numerals */
+  --ct-taupe-text: #645C53;
+  --ct-line: #B8B0A4;
+
+  --wd-bg: var(--ct-stone);
+  --wd-fg: var(--ct-ink);
+  --wd-muted: var(--ct-grey);
+  --wd-accent: var(--ct-ink);
+  --wd-surface: var(--ct-stone-deep);
+  --wd-stage: #DDD6CB;
+  --wd-chart-1: var(--ct-ink);
+  --wd-chart-2: var(--ct-taupe);
+  --wd-chart-3: var(--ct-line);
+  --wd-chart-4: var(--ct-grey);
+  --wd-font: "Geist", "Noto Serif SC", "Songti SC", "SimSun", sans-serif;
+  --wd-serif: "Playfair Display", "Noto Serif SC", "Songti SC", "SimSun", Georgia, serif;
+
+  /* tracing-paper fill of the upstream card */
+  --ct-veil: rgba(255, 255, 255, .3);
+}
+
+/* ---------- base slide: stone paper, the drafting guide on the left, one compass ring in the top corner ---------- */
+[data-theme="cartesian"] .slide { padding: 92px 112px 56px 128px; color: var(--wd-fg); isolation: isolate; }
+[data-theme="cartesian"] .wd-deck { counter-reset: ct-col; }
+[data-theme="cartesian"] .slide.split { counter-reset: ct-col; }
+
+/* the compass ring: one element draws both circles, the solid border outside and the dashed outline (which follows the
+ * radius) inset at 10%; z-index -1 inside the isolated slide keeps it under the text */
+[data-theme="cartesian"] .slide::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none; border-radius: 50%;
+  top: -150px; inset-inline-end: -150px; width: 420px; height: 420px;
+  border: 1px solid var(--ct-line); outline: 1px dashed var(--ct-line); outline-offset: -42px; opacity: .55;
+}
+/* a floor-to-ceiling hairline at 6% of the width: the alignment guide of drafting paper */
+[data-theme="cartesian"] .slide:not(.cover):not(.center)::after {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  top: 0; bottom: 0; inset-inline-start: 76px; width: 1px; background: var(--ct-line); opacity: .7;
+}
+
+/* ---------- type: Playfair 400 in ink for every headline, grey grotesque body ---------- */
+[data-theme="cartesian"] .slide h1,
+[data-theme="cartesian"] .slide h2 {
+  font-family: var(--wd-serif); font-weight: 400; color: var(--wd-fg); letter-spacing: 0; text-wrap: balance;
+}
+[data-theme="cartesian"] .slide h1 { font-size: 64px; line-height: 1.1; }
+[data-theme="cartesian"] .slide h2 { font-size: 42px; line-height: 1.12; margin: 0 0 30px; max-width: 26em; }
+
+/* h3 is the upstream label: small tracked capitals in taupe */
+[data-theme="cartesian"] .slide h3 {
+  font: 500 13px/1.3 var(--wd-font); letter-spacing: .22em; text-transform: uppercase;
+  color: var(--ct-taupe-text); margin: 0 0 18px;
+}
+
+[data-theme="cartesian"] .slide p,
+[data-theme="cartesian"] .slide li { font-size: 21px; line-height: 1.6; color: var(--wd-muted); }
+[data-theme="cartesian"] .slide p { margin: 0 0 16px; max-width: 46em; }
+
+/* lists are the agenda rows: a 1px taupe hairline under every item */
+[data-theme="cartesian"] .slide ul,
+[data-theme="cartesian"] .slide ol { list-style: none; padding-inline-start: 0; margin: 0 0 20px; border-top: 1px solid var(--ct-line); }
+[data-theme="cartesian"] .slide li { position: relative; margin: 0; padding-block: 10px; border-bottom: 1px solid var(--ct-line); }
+[data-theme="cartesian"] .slide ul > li { padding-inline-start: 30px; }
+/* the bullet is a small drafted ring, the nav dot of upstream drawn as a circle */
+[data-theme="cartesian"] .slide ul > li::before {
+  content: ""; position: absolute; inset-inline-start: 2px; top: calc(10px + .8em - 4px);
+  width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--ct-taupe);
+}
+/* ordered rows carry the upstream agenda numeral: Playfair in taupe, 01 02 03 */
+[data-theme="cartesian"] .slide ol { counter-reset: ct-row; }
+[data-theme="cartesian"] .slide ol > li { counter-increment: ct-row; padding-inline-start: 56px; }
+[data-theme="cartesian"] .slide ol > li::before {
+  content: counter(ct-row, decimal-leading-zero); position: absolute; inset-inline-start: 0; top: 10px;
+  font: 400 1.2em/1.33 var(--wd-serif); color: var(--ct-taupe);
+}
+
+[data-theme="cartesian"] .slide strong { color: var(--wd-fg); font-weight: 600; }
+/* emphasis is Playfair italic, the one place upstream lets the italic appear */
+[data-theme="cartesian"] .slide em { font-family: var(--wd-serif); font-style: italic; color: var(--wd-fg); }
+[data-theme="cartesian"] .slide a { color: var(--wd-fg); text-decoration: none; border-bottom: 1px solid var(--ct-line); padding-bottom: 1px; }
+
+/* ---------- tables: hairlines only, tracked taupe header ---------- */
+[data-theme="cartesian"] .slide table { font-size: 19px; margin: 4px 0 20px; border-top: 1px solid var(--ct-line); font-variant-numeric: tabular-nums lining-nums; }
+[data-theme="cartesian"] .slide th,
+[data-theme="cartesian"] .slide td { padding: 13px 24px 13px 0; border-bottom: 1px solid var(--ct-line); vertical-align: top; }
+[data-theme="cartesian"] .slide th {
+  font: 500 12px/1.3 var(--wd-font); letter-spacing: .18em; text-transform: uppercase; color: var(--ct-taupe-text);
+  padding-top: 15px; padding-bottom: 12px;
+}
+[data-theme="cartesian"] .slide td { color: var(--wd-muted); }
+[data-theme="cartesian"] .slide td:first-child { color: var(--wd-fg); }
+
+/* ---------- quotes, code, images ---------- */
+[data-theme="cartesian"] .slide blockquote {
+  margin: 0 0 24px; padding: 4px 0 4px 28px; border: 0; border-inline-start: 1px solid var(--ct-line);
+  font: 400 30px/1.3 var(--wd-serif); color: var(--wd-fg);
+}
+[data-theme="cartesian"] .slide blockquote p { margin: 0; font: inherit; color: inherit; max-width: none; }
+[data-theme="cartesian"] .slide code { border-radius: 0; background: var(--ct-stone-deep); color: var(--wd-fg); }
+[data-theme="cartesian"] .slide pre { border-radius: 0; background: var(--ct-veil); border: 1px solid var(--ct-line); padding: 20px 26px; }
+[data-theme="cartesian"] .slide pre code { background: none; font-size: 18px; }
+[data-theme="cartesian"] .slide img { border-radius: 0; border: 1px solid var(--ct-line); }
+[data-theme="cartesian"] .slide .wd-chart { margin-bottom: 16px; }
+
+/* ---------- cover: the large compass ring low on the right, the short ink rule at the left edge ---------- */
+[data-theme="cartesian"] .slide.cover { justify-content: center; padding: 72px 112px; }
+[data-theme="cartesian"] .slide.cover::before {
+  top: auto; inset-inline-end: 64px; bottom: 72px; width: 384px; height: 384px; outline-offset: -38px; opacity: .8;
+}
+/* upstream's horizontal accent: the system's only ink line, 20% of the width, 15% up from the bottom */
+[data-theme="cartesian"] .slide.cover::after {
+  content: ""; position: absolute; inset-inline-start: 0; bottom: 108px; width: 256px; height: 1px; border-radius: 0; background: var(--ct-ink);
+}
+[data-theme="cartesian"] .slide.cover h1 { font-size: 72px; line-height: 1.08; max-width: 12em; margin: 0 0 26px; }
+[data-theme="cartesian"] .slide.cover p { font-size: 21px; line-height: 1.55; color: var(--wd-muted); max-width: 32em; margin: 0 0 10px; }
+[data-theme="cartesian"] .slide.cover p + p { font: 500 13px/1.5 var(--wd-font); letter-spacing: .2em; text-transform: uppercase; color: var(--ct-taupe-text); margin-top: 22px; }
+
+/* ---------- statement (.center): centred inside the big drafted ring of upstream's closing slide ---------- */
+[data-theme="cartesian"] .slide.center { justify-content: center; align-items: center; text-align: center; padding: 72px 168px; }
+[data-theme="cartesian"] .slide.center::before {
+  top: 50%; left: 50%; inset-inline-end: auto; width: 600px; height: 600px; margin: -300px 0 0 -300px;
+  outline-offset: -90px; opacity: .6;
+}
+[data-theme="cartesian"] .slide.center h2 { font-size: 50px; line-height: 1.12; margin: 0 0 24px; max-width: 18em; }
+[data-theme="cartesian"] .slide.center > p { max-width: 34em; }
+[data-theme="cartesian"] .slide.center > p:last-child { margin-bottom: 0; }
+/* the quote mark: a large Playfair glyph in pale taupe above the statement */
+[data-theme="cartesian"] .slide.center blockquote { border: 0; padding: 0; margin: 0 0 26px; font-size: 40px; line-height: 1.22; max-width: 20em; }
+[data-theme="cartesian"] .slide.center blockquote::before {
+  content: "\201C"; display: block; font: 400 104px/.6 var(--wd-serif); color: var(--ct-line); margin: 28px 0 8px;
+}
+/* the paragraph after a quote is the attribution: tracked taupe capitals */
+[data-theme="cartesian"] .slide.center blockquote + p { font: 500 13px/1.5 var(--wd-font); letter-spacing: .2em; text-transform: uppercase; color: var(--ct-taupe-text); }
+[data-theme="cartesian"] .slide.center blockquote + p strong { color: inherit; font-weight: 600; }
+
+/* ---------- split: two tracing-paper cards, each opened by a ringed roman numeral ---------- */
+[data-theme="cartesian"] .slide.split { gap: 28px 40px; }
+[data-theme="cartesian"] .slide.split > h2 { margin-bottom: 4px; }
+[data-theme="cartesian"] .slide.split > .col { counter-increment: ct-col; background: var(--ct-veil); border: 1px solid var(--ct-line); padding: 26px 32px 18px; }
+[data-theme="cartesian"] .slide.split > .col::before {
+  content: counter(ct-col, upper-roman); display: flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; margin-bottom: 18px; border: 1px solid var(--ct-line); border-radius: 50%;
+  font: 400 15px/1 var(--wd-serif); color: var(--ct-taupe);
+}
+/* inside a card h3 is the card headline: Playfair in ink, sentence case */
+[data-theme="cartesian"] .slide.split > .col h3 { font: 400 26px/1.15 var(--wd-serif); letter-spacing: 0; text-transform: none; color: var(--wd-fg); margin: 0 0 16px; }
+[data-theme="cartesian"] .slide.split > .col p,
+[data-theme="cartesian"] .slide.split > .col li { font-size: 19px; }
+
+/* ---------- proposal marks ---------- */
+[data-theme="cartesian"] .slide .wd-todo {
+  color: var(--wd-fg); background: var(--ct-veil); border: 1px dashed var(--ct-taupe-text);
+  padding: 0 .35em; margin: 0 .05em; -webkit-box-decoration-break: clone; box-decoration-break: clone; cursor: help;
+}
+[data-theme="cartesian"] .slide .wd-src {
+  display: inline-block; vertical-align: .35em; margin-inline-start: 6px; padding: 0 7px;
+  font: 500 11px/1.5 var(--wd-font); letter-spacing: .08em; color: var(--ct-taupe-text); border: 1px solid var(--ct-line); cursor: help;
+}
+
+/* ---------- Chinese: Noto Serif SC under both voices (upstream strategy A), no tracking, no capitals, no bold Hanzi ---------- */
+html[data-theme="cartesian"]:lang(zh) .slide h1,
+html[data-theme="cartesian"]:lang(zh) .slide h2,
+html[data-theme="cartesian"]:lang(zh) .slide blockquote,
+html[data-theme="cartesian"]:lang(zh) .slide.split > .col h3 { font-family: "Noto Serif SC", "Songti SC", "SimSun", var(--wd-serif); font-weight: 500; letter-spacing: 0; line-height: 1.3; }
+html[data-theme="cartesian"]:lang(zh) .slide blockquote { line-height: 1.45; }
+html[data-theme="cartesian"]:lang(zh) .slide p,
+html[data-theme="cartesian"]:lang(zh) .slide li,
+html[data-theme="cartesian"]:lang(zh) .slide td { line-height: 1.75; }
+html[data-theme="cartesian"]:lang(zh) .slide em { font-family: inherit; font-style: normal; }
+html[data-theme="cartesian"]:lang(zh) .slide strong { font-weight: 500; }
+html[data-theme="cartesian"]:lang(zh) .slide h3,
+html[data-theme="cartesian"]:lang(zh) .slide th,
+html[data-theme="cartesian"]:lang(zh) .slide.cover p + p,
+html[data-theme="cartesian"]:lang(zh) .slide.center blockquote + p { letter-spacing: .04em; text-transform: none; }
+html[data-theme="cartesian"]:lang(zh) .slide h3 { font-size: 15px; }
+html[data-theme="cartesian"]:lang(zh) .slide th { font-size: 14px; }
+html[data-theme="cartesian"]:lang(zh) .slide.cover p + p,
+html[data-theme="cartesian"]:lang(zh) .slide.center blockquote + p { font-size: 15px; }
+
+/* ---------- chrome: a 1px ink progress line, square counter in tracked taupe ---------- */
+[data-theme="cartesian"] .wd-progress { height: 1px; background: var(--ct-ink); }
+[data-theme="cartesian"] .wd-counter {
+  font: 500 12px/1 var(--wd-font); letter-spacing: .16em; border-radius: 0;
+  background: color-mix(in srgb, var(--ct-stone) 92%, transparent); color: var(--ct-taupe-text); border: 1px solid var(--ct-line);
+}
+[data-theme="cartesian"] .wd-counter button { color: var(--ct-ink); }
+
+/* web form: stone throughout as upstream (one plane, no dark surface). Reading tone b and the statement band step down to
+ * the deeper stone. The drafting guide becomes one hairline running down the reading sections, the rings stay on the
+ * cover and the statements, sized to the window and kept inside it. */
+@media screen {
+  [data-theme="cartesian"] body.wd-web {
+    --wd-web-bg: var(--ct-stone); --wd-web-fg: var(--ct-ink); --wd-web-muted: var(--ct-grey); --wd-web-line: var(--ct-line);
+    --wd-motion-dist: clamp(14px, 1.8vw, 22px); --wd-motion-dur: .9s; --wd-motion-gap: 110ms;
+  }
+  [data-theme="cartesian"] body.wd-web[data-tone="cover"] { --wd-web-bg: var(--ct-stone); }
+  [data-theme="cartesian"] body.wd-web[data-tone="b"] { --wd-web-bg: #E8E2D9; }
+  [data-theme="cartesian"] body.wd-web[data-tone="band"] { --wd-web-bg: var(--ct-stone-deep); }
+  [data-theme="cartesian"] body.wd-web .slide {
+    --wd-bg: var(--wd-web-bg); --wd-fg: var(--wd-web-fg); --wd-muted: var(--wd-web-muted); --ct-line: var(--wd-web-line);
+  }
+
+  /* reading sections: no corner ring; the guide moves to the frame so it runs unbroken from one section to the next */
+  [data-theme="cartesian"] body.wd-web .slide:not(.cover):not(.center)::before,
+  [data-theme="cartesian"] body.wd-web .slide:not(.cover):not(.center)::after { content: none; }
+  [data-theme="cartesian"] body.wd-web .wd-frame[data-tone="a"]::before,
+  [data-theme="cartesian"] body.wd-web .wd-frame[data-tone="b"]::before {
+    content: ""; position: absolute; top: 0; bottom: 0; width: 1px; pointer-events: none; background: var(--wd-web-line); opacity: .7;
+    inset-inline-start: calc(max(0px, (100% - 1180px) / 2) + clamp(9px, 2.6vw, 44px));
+  }
+
+  [data-theme="cartesian"] body.wd-web .slide h1 { font-size: clamp(34px, 5vw, 68px); }
+  [data-theme="cartesian"] body.wd-web .slide h2 { font-size: clamp(28px, 3.6vw, 50px); max-width: 24em; }
+  [data-theme="cartesian"] body.wd-web .slide h3 { font-size: clamp(11px, 1vw, 13px); }
+  [data-theme="cartesian"] body.wd-web .slide p,
+  [data-theme="cartesian"] body.wd-web .slide li { font-size: clamp(16px, 1.5vw, 21px); }
+  [data-theme="cartesian"] body.wd-web .slide li { padding-block: clamp(8px, 1vw, 12px); }
+  [data-theme="cartesian"] body.wd-web .slide ul > li::before { top: calc(clamp(8px, 1vw, 12px) + .8em - 4px); }
+  [data-theme="cartesian"] body.wd-web .slide ol > li::before { top: clamp(8px, 1vw, 12px); }
+  [data-theme="cartesian"] body.wd-web .slide ol > li { padding-inline-start: clamp(40px, 4.4vw, 56px); }
+  [data-theme="cartesian"] body.wd-web .slide th { font-size: clamp(10px, .95vw, 12px); color: var(--ct-taupe-text); }
+  [data-theme="cartesian"] body.wd-web .slide th,
+  [data-theme="cartesian"] body.wd-web .slide td { padding: clamp(9px, 1vw, 13px) clamp(14px, 1.9vw, 24px) clamp(9px, 1vw, 13px) 0; }
+  [data-theme="cartesian"] body.wd-web .slide blockquote { color: var(--wd-web-fg); font-size: clamp(21px, 2.3vw, 32px); padding: 4px 0 4px clamp(16px, 2vw, 28px); border-inline-start-width: 1px; }
+  [data-theme="cartesian"] body.wd-web .slide blockquote p { font-size: inherit; line-height: inherit; }
+
+  [data-theme="cartesian"] body.wd-web .slide.cover h1 { font-size: clamp(40px, 6.6vw, 96px); }
+  [data-theme="cartesian"] body.wd-web .slide.cover p { font-size: clamp(16px, 1.6vw, 22px); }
+  [data-theme="cartesian"] body.wd-web .slide.cover p + p { font-size: clamp(11px, 1vw, 13px); }
+  [data-theme="cartesian"] body.wd-web .slide.cover::before {
+    inset-inline-end: 0; bottom: clamp(64px, 12vh, 120px);
+    width: clamp(220px, 34vw, 440px); height: clamp(220px, 34vw, 440px); outline-offset: calc(clamp(220px, 34vw, 440px) * -.1);
+  }
+  [data-theme="cartesian"] body.wd-web .slide.cover::after { inset-inline-start: 0; bottom: clamp(96px, 15vh, 150px); width: clamp(110px, 20vw, 256px); height: 1px; }
+
+  [data-theme="cartesian"] body.wd-web .slide.center { padding-inline: clamp(22px, 10vw, 180px); }
+  [data-theme="cartesian"] body.wd-web .slide.center::before {
+    --ct-ring: clamp(300px, 50vw, 640px);
+    width: var(--ct-ring); height: var(--ct-ring); margin: calc(var(--ct-ring) / -2) 0 0 calc(var(--ct-ring) / -2); outline-offset: calc(var(--ct-ring) * -.15);
+  }
+  [data-theme="cartesian"] body.wd-web .slide.center h2 { font-size: clamp(30px, 4.4vw, 62px); max-width: 16em; }
+  [data-theme="cartesian"] body.wd-web .slide.center blockquote { font-size: clamp(24px, 3.4vw, 46px); padding: 0; border: 0; }
+  [data-theme="cartesian"] body.wd-web .slide.center blockquote::before { font-size: clamp(72px, 7.5vw, 120px); }
+  [data-theme="cartesian"] body.wd-web .slide.center blockquote + p { font-size: clamp(11px, 1vw, 13px); }
+  [data-theme="cartesian"] body.wd-web .slide.split { gap: clamp(18px, 2.4vw, 28px) clamp(16px, 3vw, 40px); }
+  [data-theme="cartesian"] body.wd-web .slide.split > .col { padding: clamp(18px, 2vw, 26px) clamp(18px, 2.4vw, 32px) clamp(10px, 1.2vw, 18px); }
+  [data-theme="cartesian"] body.wd-web .slide.split > .col h3 { font-size: clamp(21px, 2vw, 28px); }
+  [data-theme="cartesian"] body.wd-web .slide.split > .col p,
+  [data-theme="cartesian"] body.wd-web .slide.split > .col li { font-size: clamp(16px, 1.4vw, 19px); }
+  html[data-theme="cartesian"]:lang(zh) body.wd-web .slide h3 { font-size: clamp(13px, 1.2vw, 15px); }
+  html[data-theme="cartesian"]:lang(zh) body.wd-web .slide.split > .col h3 { font-size: clamp(20px, 1.9vw, 26px); }
+  html[data-theme="cartesian"]:lang(zh) body.wd-web .slide th { font-size: clamp(12px, 1.1vw, 14px); }
+  html[data-theme="cartesian"]:lang(zh) body.wd-web .slide.cover p + p,
+  html[data-theme="cartesian"]:lang(zh) body.wd-web .slide.center blockquote + p { font-size: clamp(13px, 1.2vw, 15px); }
+
+  /* chrome: square hairline boxes, upstream's nav dots, a 1px ink progress line */
+  [data-theme="cartesian"] body.wd-web .wd-progress { height: 1px; background: var(--wd-web-fg); }
+  [data-theme="cartesian"] body.wd-web .wd-counter { border: 0; background: none; }
+  [data-theme="cartesian"] body.wd-web .wd-counter button { border-radius: 0; border-color: var(--wd-web-line); color: var(--wd-web-fg); font: 500 12px/1 var(--wd-font); letter-spacing: .12em; }
+  [data-theme="cartesian"] body.wd-web .wd-nav { border-radius: 0; font: 500 11px/1 var(--wd-font); letter-spacing: .14em; text-transform: uppercase; }
+  [data-theme="cartesian"] body.wd-web .wd-nav i { width: 7px; height: 7px; border-radius: 50%; background: var(--wd-web-line); opacity: 1; transition: background-color .3s, transform .3s; }
+  [data-theme="cartesian"] body.wd-web .wd-nav [aria-current] i { width: 7px; background: var(--wd-web-fg); transform: scale(1.3); }
+  [data-theme="cartesian"] body.wd-web .wd-more { font: 500 11px/1.4 var(--wd-font); letter-spacing: .18em; text-transform: uppercase; }
+  [data-theme="cartesian"] body.wd-web .wd-hint { border-width: 1px; border-color: var(--wd-web-line); }
+  [data-theme="cartesian"] body.wd-web .wd-tip { border-radius: 0; background: var(--ct-ink); color: var(--ct-stone); }
+  html[data-theme="cartesian"]:lang(zh) body.wd-web .wd-nav,
+  html[data-theme="cartesian"]:lang(zh) body.wd-web .wd-more { letter-spacing: .04em; text-transform: none; }
+}
+@media screen and (max-width: 760px) {
+  [data-theme="cartesian"] body.wd-web .slide.split { gap: 16px; }
+}
