@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useLang, useT } from "@/components/i18n";
 import { translateMsg } from "@/lib/i18n/core";
 import { CopyButton } from "@/components/client";
+import { SettingsRow, SettingsSection, smallBtn } from "@/components/settings-list";
 import { createApiToken, revokeApiToken } from "@/app/(admin)/settings/token-actions";
 
 export type TokenRow = { id: string; name: string; prefix: string; createdAt: string; lastUsedAt: string | null };
@@ -41,38 +42,29 @@ export function ApiTokens({ tokens, endpoint }: { tokens: TokenRow[]; endpoint: 
   const command = fresh ? `claude mcp add --transport http webdeck ${endpoint} --header "Authorization: Bearer ${fresh}"` : "";
 
   return (
-    <section className="card space-y-5">
-      <div>
-        <div className="label">{t("访问令牌")}</div>
-        <p className="mt-1 text-[14px] text-muted">{t("让 Claude 以你的身份新建、修改和发布你的网页。令牌等同于你本人，不要交给别人，也不要放进代码仓库。")}</p>
-      </div>
+    <SettingsSection title={t("访问令牌")} description={t("让 Claude 以你的身份新建、修改和发布你的网页。令牌等同于你本人，不要交给别人，也不要放进代码仓库。")}>
       {fresh && (
-        <div className="space-y-3 rounded-[4px] bg-surface px-4 py-3 text-[14px]">
+        <div className="my-3 space-y-3 rounded-2xl bg-surface px-4 py-3 text-[14px]">
           <p className="font-semibold">{t("令牌只显示这一次，请现在复制。")}</p>
-          <div className="flex flex-wrap items-center gap-2"><code className="min-w-0 break-all">{fresh}</code><CopyButton text={fresh} label={t("复制令牌")} /></div>
+          <div className="flex flex-wrap items-center gap-2"><code className="min-w-0 break-all">{fresh}</code><CopyButton text={fresh} label={t("复制令牌")} className={smallBtn} /></div>
           <p className="text-muted">{t("在 Claude Code 里接入，执行这条命令：")}</p>
-          <div className="flex flex-wrap items-center gap-2"><code className="min-w-0 break-all">{command}</code><CopyButton text={command} label={t("复制命令")} /></div>
+          <div className="flex flex-wrap items-center gap-2"><code className="min-w-0 break-all">{command}</code><CopyButton text={command} label={t("复制命令")} className={smallBtn} /></div>
         </div>
       )}
-      <ul className="space-y-2">
-        {tokens.map((k) => (
-          <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 rounded-[4px] bg-surface px-4 py-3 text-[14px]">
-            <div className="min-w-0">
-              <span className="font-semibold">{k.name}</span> <code className="text-muted">{k.prefix}…</code>
-              <div className="text-xs text-muted">{t("创建于 {date}", { date: k.createdAt })} · {k.lastUsedAt ? t("最后使用 {date}", { date: k.lastUsedAt }) : t("还没有用过")}</div>
-            </div>
-            <button type="button" className="btn-ghost h-8" onClick={() => void revoke(k.id)}>{t("撤销")}</button>
-          </li>
-        ))}
-      </ul>
-      <form onSubmit={create} className="flex flex-wrap items-end gap-2">
-        <label className="block min-w-0 flex-1 text-sm font-semibold">
-          {t("令牌名称")}
-          <input value={name} maxLength={60} disabled={busy} onChange={(e) => setName(e.target.value)} placeholder={t("例如：我的笔记本")} className="input mt-1 block" />
-        </label>
-        <button type="submit" className="btn-primary" disabled={busy || !name.trim()}>{t("生成令牌")}</button>
+      {tokens.map((k) => (
+        <SettingsRow key={k.id} label={<>{k.name} <code className="text-muted">{k.prefix}…</code></>}
+          sub={<>{t("创建于 {date}", { date: k.createdAt })} · {k.lastUsedAt ? t("最后使用 {date}", { date: k.lastUsedAt }) : t("还没有用过")}</>}>
+          <button type="button" className={smallBtn} onClick={() => void revoke(k.id)}>{t("撤销")}</button>
+        </SettingsRow>
+      ))}
+      <form onSubmit={create} className="flex flex-wrap items-center gap-x-6 gap-y-2 py-3">
+        <label className="min-w-0 flex-1 text-sm text-text" htmlFor="token-name">{t("生成令牌")}</label>
+        <div className="flex items-center gap-2">
+          <input id="token-name" value={name} maxLength={60} disabled={busy} onChange={(e) => setName(e.target.value)} placeholder={t("例如：我的笔记本")} aria-label={t("令牌名称")} className="input h-8 w-[200px]" />
+          <button type="submit" className={smallBtn} disabled={busy || !name.trim()}>{t("生成")}</button>
+        </div>
       </form>
-      {error && <p className="note-warn">{translateMsg(lang, error)}</p>}
-    </section>
+      {error && <p className="note-warn my-3">{translateMsg(lang, error)}</p>}
+    </SettingsSection>
   );
 }
