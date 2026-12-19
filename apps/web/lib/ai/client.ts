@@ -1,4 +1,5 @@
 import OpenAI from "openai";
+import { LengthFinishReasonError } from "openai/core/error";
 import { zodResponseFormat } from "openai/helpers/zod";
 import type { z } from "zod";
 import { db } from "@/lib/db";
@@ -91,6 +92,9 @@ export async function logRun(row: { orgId: string; deckId?: string | null; userI
     });
   } catch (e) { console.error("[webdeck] logRun", e); }
 }
+
+/** True when a structured call stopped at its token limit before the answer was complete. */
+export const hitLengthLimit = (e: unknown) => e instanceof LengthFinishReasonError;
 
 /** Human-readable error for the UI; typed SDK classes, most specific first. */
 export function describeAiError(e: unknown): string {

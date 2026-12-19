@@ -52,6 +52,7 @@ export const PAGES: Record<string, string> = {
   "{name} 正在让 AI 修改，请稍等": "{name} is having the AI edit this page. Please wait.",
   "这个页面正在修改中，请稍等": "Someone is editing this page. Please wait.",
   "AI 没有写出完整的页面，请再试一次": "The AI did not write a complete page. Please try again.",
+  "这次要写的内容太多，AI 一次写不完，没有保存。请拆成几次，每次只提一部分": "This request is too big for the AI to finish in one go, so nothing was saved. Please split it into a few smaller requests.",
   模型拒绝了这次请求: "The model refused this request",
   没有保存: "Not saved",
   "页面在这期间有了新版本，请再试一次": "The page got a new version meanwhile. Please try again.",
