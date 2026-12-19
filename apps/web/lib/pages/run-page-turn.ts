@@ -1,6 +1,6 @@
 // One AI turn on a free page, from the employee's sentence to the saved version. The chat route streams its events.
 import type { decks } from "@/lib/db/schema";
-import { describeAiError, logRun, type StreamEnd, type Usage } from "@/lib/ai/client";
+import { describeAiError, hitLengthLimit, logRun, type StreamEnd, type Usage } from "@/lib/ai/client";
 import { draftPage, editPage, pageReply, rewritePage, type PageAttachment } from "@/lib/ai/page";
 import { pageLang } from "@/lib/first-turn";
 import { createPageVersion, currentPageVersion } from "@/lib/publish";
@@ -52,6 +52,7 @@ const TOO_SLOW = "这次修改太久了，没有保存，请换个简单点的�
 /** Characters between two progress events while the page streams; the first chunk always sends one. */
 const PROGRESS_STEP = 400;
 const INCOMPLETE = "AI 没有写出完整的页面，请再试一次";
+const TOO_BIG = "这次要写的内容太多，AI 一次写不完，没有保存。请拆成几次，每次只提一部分";
 
 /** Ends the turn early with this outcome. */
 class Stop extends Error {
@@ -119,7 +120,7 @@ export async function runPageTurn(o: {
       stopIfStopped();
     }
     const html = extractDocument(out);
-    const error = end?.stop === "refused" ? "模型拒绝了这次请求" : html ? undefined : INCOMPLETE;
+    const error = end?.stop === "refused" ? "模型拒绝了这次请求" : html ? undefined : end?.stop === "truncated" ? TOO_BIG : INCOMPLETE;
     await log(stage, started, end?.usage ?? null, error);
     if (error || !html) throw new Stop({ status: "failed", message: error ?? INCOMPLETE });
     return { html, reply: pageReply(out) };
@@ -128,6 +129,7 @@ export async function runPageTurn(o: {
   /**
    * The replacements applied to the current page, or null when they do not apply and the page must be rewritten.
    * No replacements at all is a rewrite too, unless the page still has pictures to draw: then the turn only draws them.
+   * So is an answer cut off at its token limit: the replacements were too many to list.
    */
   const patched = async (current: string) => {
     const started = Date.now();
@@ -136,6 +138,7 @@ export async function runPageTurn(o: {
       answer = await io.edit({ html: current, message, attachments, signal: modelSignal });
     } catch (e) {
       await log("edit", started, null, callError(e));
+      if (hitLengthLimit(e) && !modelSignal.aborted) return null;
       throw e;
     }
     if (answer.mode === "rewrite" || (!answer.edits.length && !findSlots(current).some((s) => s.kind === "gen"))) {

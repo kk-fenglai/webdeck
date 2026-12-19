@@ -1,6 +1,7 @@
 import "../connector/test-env";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { LengthFinishReasonError } from "openai/core/error";
 import type { StreamEnd } from "../ai/client";
 import type { decks } from "../db/schema";
 import { runPageTurn, type PageEvent, type PageTurnIo } from "./run-page-turn";
@@ -134,8 +135,24 @@ test("an edit that asks for a rewrite gets one", async () => {
 });
 
 test("a rewrite without </html> fails and saves nothing", async () => {
-  const t = turn({ current: DOC, edit: { mode: "rewrite", reply: "", usage: null }, rewrite: ["<!DOCTYPE html><html><body><h1>cut", end("truncated")] });
+  const t = turn({ current: DOC, edit: { mode: "rewrite", reply: "", usage: null }, rewrite: ["<!DOCTYPE html><html><body><h1>cut", end()] });
   assert.deepEqual(await t.outcome, { status: "failed", message: "AI 没有写出完整的页面，请再试一次" });
+  assert.equal(t.saved.length, 0);
+  assert.deepEqual(t.released, ["deck-1"]);
+});
+
+test("an edit cut off at its token limit falls back to a rewrite", async () => {
+  const rewritten = DOC.replace("color:red", "color:navy");
+  const t = turn({ current: DOC, edit: new LengthFinishReasonError(), rewrite: [rewritten, end()] });
+  assert.equal((await t.outcome).status, "saved");
+  assert.deepEqual(t.calls, ["edit", "rewrite"]);
+  assert.equal(t.saved[0].html, rewritten);
+});
+
+test("a rewrite cut off at its token limit asks for smaller requests and saves nothing", async () => {
+  const t = turn({ current: DOC, edit: new LengthFinishReasonError(), rewrite: ["<!DOCTYPE html><html><body><h1>cut", end("truncated")] });
+  assert.deepEqual(await t.outcome, { status: "failed", message: "这次要写的内容太多，AI 一次写不完，没有保存。请拆成几次，每次只提一部分" });
+  assert.deepEqual(t.calls, ["edit", "rewrite"]);
   assert.equal(t.saved.length, 0);
   assert.deepEqual(t.released, ["deck-1"]);
 });
