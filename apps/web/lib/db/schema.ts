@@ -7,6 +7,7 @@ import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
 import type { SheetCells } from "@/lib/extract/sheets";
 import type { DocDefaults, Level } from "@/lib/slides/types";
 import type { DeckKind } from "@/lib/kinds";
+import type { Answers } from "@/lib/pages/survey";
 
 // ---------- Auth.js tables ----------
 export const users = pgTable("users", {
@@ -425,3 +426,15 @@ export const pageImages = pgTable("page_images", {
   createdBy: text("created_by").references(() => users.id),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 }, (t) => [index("page_images_org_created").on(t.orgId, t.createdAt), index("page_images_deck").on(t.deckId)]);
+
+/** A reader's answers to a free page's questions; every submission is kept, the newest per name counts. */
+export const pageResponses = pgTable("page_responses", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  deckId: text("deck_id").notNull().references(() => decks.id, { onDelete: "cascade" }),
+  /** the published version the reader answered */
+  version: integer("version").notNull(),
+  name: text("name").notNull(),
+  answers: jsonb("answers").$type<Answers>().notNull(),
+  ipHash: text("ip_hash").notNull(),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("page_responses_deck_created").on(t.deckId, t.createdAt)]);

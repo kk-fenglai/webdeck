@@ -11,6 +11,7 @@ import { PageStudio } from "@/components/page-studio";
 import { publishPage, revokePageLink } from "@/app/(admin)/pages/actions";
 import { PublishPanel } from "@/app/(studio)/slides/[id]/publish-panel";
 import { PageAnalyticsPanel } from "./analytics-panel";
+import { PageAnswersPanel } from "./answers-panel";
 
 export const dynamic = "force-dynamic";
 
@@ -75,6 +76,7 @@ export default async function FreePage({ params, searchParams }: { params: Promi
         publish: <PublishPanel deck={deck} pub={pub ?? null} latestVersion={latest} justPublished={initialQuery.published === "1"}
           actions={{ publish: publishPage, revoke: revokePageLink }} canManage={access.level === "manage"} />,
         analytics: <PageAnalyticsPanel pub={pub ?? null} />,
+        answers: <PageAnswersPanel deckId={deck.id} pub={pub ?? null} />,
       } : null}
     />
   );

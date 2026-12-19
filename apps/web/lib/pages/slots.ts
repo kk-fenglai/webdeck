@@ -4,17 +4,16 @@ export type Aspect = "1:1" | "4:3" | "3:4" | "16:9" | "9:16";
 export type Slot = { index: number; tag: string } & ({ kind: "gen"; prompt: string; aspect: Aspect } | { kind: "file"; fileId: string });
 
 const ASPECTS: readonly string[] = ["1:1", "4:3", "3:4", "16:9", "9:16"];
-const IMG_OPEN = /<img\b/gi;
 const isSpace = (c: string) => c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f";
 
 /**
- * Each `<img>` open tag as [start, end). As in a browser, a quote opens a value only after `=`, and a `>` inside a
- * quoted value does not end the tag. A tag that never closes ends the scan: the rest is text. One pass, so linear.
+ * Each open tag named `name` (lowercase) as [start, end). As in a browser, a quote opens a value only after `=`, and a
+ * `>` inside a quoted value does not end the tag. A tag that never closes ends the scan: the rest is text. One pass, so linear.
  */
-function imgTagSpans(html: string): [number, number][] {
+export function openTagSpans(html: string, name: string): [number, number][] {
   const out: [number, number][] = [];
-  IMG_OPEN.lastIndex = 0;
-  for (let m = IMG_OPEN.exec(html); m; m = IMG_OPEN.exec(html)) {
+  const open = new RegExp(`<${name}(?![\\w-])`, "gi");
+  for (let m = open.exec(html); m; m = open.exec(html)) {
     let i = m.index + m[0].length;
     let quote = "";
     let afterEq = false;
@@ -27,7 +26,7 @@ function imgTagSpans(html: string): [number, number][] {
     }
     if (i >= html.length) break;
     out.push([m.index, i + 1]);
-    IMG_OPEN.lastIndex = i + 1;
+    open.lastIndex = i + 1;
   }
   return out;
 }
@@ -35,30 +34,30 @@ function imgTagSpans(html: string): [number, number][] {
 function replaceImgs(html: string, fn: (tag: string) => string): string {
   let out = "";
   let at = 0;
-  for (const [start, end] of imgTagSpans(html)) {
+  for (const [start, end] of openTagSpans(html, "img")) {
     out += html.slice(at, start) + fn(html.slice(start, end));
     at = end;
   }
   return out + html.slice(at);
 }
 
-const imgTags = (html: string) => imgTagSpans(html).map(([start, end]) => html.slice(start, end));
+const imgTags = (html: string) => openTagSpans(html, "img").map(([start, end]) => html.slice(start, end));
 
 type Attr = { name: string; value: string; start: number; end: number };
 // Name, then an optional value; the scan resumes after each value, so text inside a value is never read as a name.
 const ATTR = /([^\s/>=][^\s/>=]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*)))?/g;
 
-/** The attributes of one `<img …>` tag, names lowercased, values decoded, with their spans in the tag. */
+/** The attributes of one open tag, names lowercased, values decoded, with their spans in the tag. */
 function attrs(tag: string): Attr[] {
   const out: Attr[] = [];
-  ATTR.lastIndex = 4;
+  ATTR.lastIndex = /^<[^\s/>]*/.exec(tag)![0].length;
   for (let m = ATTR.exec(tag); m; m = ATTR.exec(tag)) {
     out.push({ name: m[1].toLowerCase(), value: decodeEntities(m[2] ?? m[3] ?? m[4] ?? ""), start: m.index, end: m.index + m[0].length });
   }
   return out;
 }
 
-const attr = (tag: string, name: string): string | null => attrs(tag).find((a) => a.name === name)?.value ?? null;
+export const attr = (tag: string, name: string): string | null => attrs(tag).find((a) => a.name === name)?.value ?? null;
 
 /** The tag without any `name` attribute, and without the whitespace before each. */
 export function strip(tag: string, name: string): string {

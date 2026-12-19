@@ -50,7 +50,7 @@ type PageStudioProps = {
   lock: LockView;
   initialQuery: Record<string, string | undefined>;
   /** Server-rendered dialog and panel bodies; null for a viewer, who gets neither. */
-  slots: { publish: ReactNode; analytics: ReactNode } | null;
+  slots: { publish: ReactNode; analytics: ReactNode; answers: ReactNode } | null;
 };
 
 /**
@@ -292,7 +292,10 @@ export function PageStudio(props: PageStudioProps) {
         hint={t(canEdit ? "说一句要做什么页面，比如「做一个新品发布活动页，蓝色调」。可以拖入文件和图片。" : "这个页面你只能查看。")}
         onRetry={(m) => void send(m.content, m.attachments.filter((a) => a.name), m.id)} />,
     },
-    ...(props.slots ? [{ key: "analytics" as const, label: t(kind.panels[1].label), body: props.slots.analytics }] : []),
+    ...(props.slots ? [
+      { key: "analytics" as const, label: t(kind.panels[1].label), body: props.slots.analytics },
+      { key: "answers" as const, label: t(kind.panels[2].label), body: props.slots.answers },
+    ] : []),
   ];
 
   const chips = <AttachmentChips attachments={attachments} onRemove={(key) => setAttachments((xs) => xs.filter((x) => x.key !== key))} />;
