@@ -15,5 +15,8 @@ test("themeCss returns the theme's own rules", () => {
 });
 
 test("themesByFormality orders formal first and keeps index order within a level", () => {
-  assert.deepEqual(themesByFormality().map((t) => t.slug), ["signal", "monochrome", "vault", "emerald-editorial", "light", "dark"]);
+  assert.deepEqual(themesByFormality().map((t) => t.slug), [
+    "signal", "monochrome", "cobalt-grid", "cartesian", "biennale-yellow", "vellum",
+    "vault", "emerald-editorial", "blue-professional", "light", "dark",
+  ]);
 });
