@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
-import { describeAnswers, nameKey, parseQuestions, parseSubmission, SURVEY_RUNTIME, tally, type Question } from "./survey";
+import { describeAnswers, nameKey, parseQuestions, parseSubmission, SURVEY_RUNTIME, tally, type Question, type ResponseRow } from "./survey";
 
 const PAGE = `<div data-wd-survey>
   <fieldset data-wd-question="budget">
@@ -96,7 +96,7 @@ test("nameKey ignores case and spacing", () => {
 
 test("tally counts each person's latest submission only", () => {
   const at = (m: number) => new Date(Date.UTC(2026, 0, 1, 0, m));
-  const rows = [
+  const rows: ResponseRow[] = [
     { name: "ann lee", answers: { budget: ["high"] }, createdAt: at(5) },
     { name: "Bob", answers: { budget: ["low"], channels: ["email", "ads"] }, createdAt: at(4) },
     { name: " Ann  Lee", answers: { budget: ["low"], channels: ["email"] }, createdAt: at(3) },
