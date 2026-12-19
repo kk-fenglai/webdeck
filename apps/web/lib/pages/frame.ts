@@ -1,6 +1,7 @@
 import { esc } from "@webdeck/deck";
 import { lastMatchIndex } from "./patch";
 import { mapStoredImages, strip, tagBody } from "./slots";
+import { SURVEY_RUNTIME } from "./survey";
 
 /**
  * The page document's security policy, sent as an HTTP response header by the route that serves it.
@@ -57,7 +58,7 @@ export type ServedImage = { url: string; ai: boolean };
 
 /**
  * The served page: stored images get their src (none, and no badge, when `image` returns null), AI badges when enabled,
- * the scroll reporter and the link opener. Whether an image is AI comes from `image`, never from the page's markup.
+ * the scroll reporter and the link opener, and the questions' name field and submit button when the page asks any. Whether an image is AI comes from `image`, never from the page's markup.
  * Security lives in pageHeaders.
  */
 export function pageDocument(source: string, image: (id: string) => ServedImage | null, opts: { badges: boolean; lang?: BadgeLang }): string {
@@ -66,7 +67,8 @@ export function pageDocument(source: string, image: (id: string) => ServedImage 
     const img = `${tagBody(strip(tag, "src"))}${found ? ` src="${esc(found.url)}"` : ""}>`;
     return opts.badges && found?.ai ? `<span data-wd-badge style="position:relative;display:inline-block">${img}</span>` : img;
   });
-  return injectBodyEnd(html, (opts.badges ? `<style>${badgeCss(opts.lang ?? "zh")}</style>` : "") + REPORTER);
+  const survey = /data-wd-question/i.test(html) ? `<script>${SURVEY_RUNTIME}</script>` : "";
+  return injectBodyEnd(html, (opts.badges ? `<style>${badgeCss(opts.lang ?? "zh")}</style>` : "") + REPORTER + survey);
 }
 
 /**
@@ -86,7 +88,11 @@ export function wrapperCsp(appOrigin: string): string {
   ].join("; ");
 }
 
-const WRAPPER_SCRIPT = `<script>(function(){var f=document.getElementById("wd-frame");addEventListener("message",function(e){if(e.source!==f.contentWindow)return;var d=e.data;if(!d||d.type!=="wd:scroll"||typeof d.p!=="number"||!isFinite(d.p)||d.p<0||d.p>100)return;window.dispatchEvent(new CustomEvent("webdeck:scroll",{detail:{p:d.p}}))})})()</script>`;
+/**
+ * Relays the frame's messages: scroll depth to the tracker, and answers to `answersUrl` (on this page's own origin, so
+ * the link's gate cookies go with them). Without `answersUrl` (the studio preview) answers are refused as "preview".
+ */
+const wrapperScript = (answersUrl: string | undefined) => `<script>(function(){var f=document.getElementById("wd-frame"),A=${JSON.stringify(answersUrl ?? null).replace(/</g, "\\u003c")};function done(id,ok,error){f.contentWindow.postMessage({type:"wd:answers:done",id:id,ok:ok,error:error},"*")}function answer(d){var id=typeof d.id==="number"&&isFinite(d.id)?d.id:0,a=d.answers,body;if(typeof d.name!=="string"||d.name.length>200||!a||typeof a!=="object"||Array.isArray(a)||Object.keys(a).length>100)return done(id,false,"invalid");if(!A)return done(id,false,"preview");try{body=JSON.stringify({name:d.name,answers:a})}catch(x){return done(id,false,"invalid")}if(body.length>16000)return done(id,false,"invalid");fetch(A,{method:"POST",headers:{"content-type":"application/json"},body:body,credentials:"same-origin"}).then(function(r){if(r.ok)return done(id,true);if(r.status===429)return r.json().then(function(j){done(id,false,j&&j.error==="full"?"full":"rate")},function(){done(id,false,"rate")});done(id,false,r.status===400?"invalid":r.status===401||r.status===403||r.status===404||r.status===410?"closed":"network")},function(){done(id,false,"network")})}addEventListener("message",function(e){if(e.source!==f.contentWindow)return;var d=e.data;if(!d)return;if(d.type==="wd:answers")return answer(d);if(d.type!=="wd:scroll"||typeof d.p!=="number"||!isFinite(d.p)||d.p<0||d.p>100)return;window.dispatchEvent(new CustomEvent("webdeck:scroll",{detail:{p:d.p}}))})})()</script>`;
 
 export function frameWrapper(o: {
   title: string;
@@ -95,6 +101,8 @@ export function frameWrapper(o: {
   src: string;
   /** Raw markup inserted into <head>; pass only server-built markup such as the tracker, never page content. */
   head?: string;
+  /** Where the reader's answers to the page's questions are posted; none in the studio preview. */
+  answersUrl?: string;
 }): string {
-  return `<!doctype html><html lang="${esc(o.lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(o.title)}</title>${o.head ?? ""}</head><body style="margin:0;overflow:hidden"><iframe id="wd-frame" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" src="${esc(o.src)}" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>${WRAPPER_SCRIPT}</body></html>`;
+  return `<!doctype html><html lang="${esc(o.lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(o.title)}</title>${o.head ?? ""}</head><body style="margin:0;overflow:hidden"><iframe id="wd-frame" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" src="${esc(o.src)}" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>${wrapperScript(o.answersUrl)}</body></html>`;
 }
