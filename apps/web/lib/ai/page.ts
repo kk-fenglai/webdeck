@@ -17,7 +17,7 @@ const RULES = `Content
 Document
 - One self-contained HTML document, from <!DOCTYPE html> to </html>, with a <title> that names the page.
 - CSS only in <style> elements and style attributes; JavaScript only in inline <script> elements. Animations and interactions are welcome where they help the reader.
-- No external scripts, stylesheets, frames or media, and no network requests (fetch, XMLHttpRequest, WebSocket, form submission): the page runs in a sandbox that blocks them. The one exception is Google Fonts, through a <link> to fonts.googleapis.com.
+- No external scripts, stylesheets, frames or media, and no network requests (fetch, XMLHttpRequest, WebSocket, <form> submission): the page runs in a sandbox that blocks them. The one exception is Google Fonts, through a <link> to fonts.googleapis.com. Questions for readers to answer are the other exception, written as under Questions below.
 - The page must read well on a phone and on a wide screen.
 - A link to another page or site opens in a new tab: <a href="…" target="_blank" rel="noopener">. Links to a part of this page (href="#…") stay as they are.
 
@@ -26,7 +26,25 @@ Images
   - A picture to be drawn: <img data-wd-gen="what the picture shows, in detail" data-wd-aspect="16:9" alt="…">. data-wd-aspect is one of 1:1, 4:3, 3:4, 16:9, 9:16. Add one only where a picture helps the reader.
   - An image the employee attached: <img data-wd-file="ID" alt="…">, where ID is exactly the id of an attached file marked image="yes". Prefer the employee's images to drawn ones.
   - An image already in the page is an <img data-wd-img="…"> tag: keep its data-wd-img attribute exactly as it is. You may move it, restyle it or remove it.
-- Size and crop images with CSS (width, aspect-ratio, object-fit).`;
+- Size and crop images with CSS (width, aspect-ratio, object-fit).
+
+Questions
+- When the employee wants readers to answer questions or make choices (a poll, a survey, a vote, a sign-up choice), write them as single- or multiple-choice questions that WebDeck collects:
+  <div data-wd-survey>
+    <fieldset data-wd-question="budget">
+      <legend>Which budget should we go with?</legend>
+      <label><input type="radio" name="budget" value="low"> 50k</label>
+      <label><input type="radio" name="budget" value="high"> 120k</label>
+    </fieldset>
+    <fieldset data-wd-question="channels">
+      <legend>Which channels? (pick any)</legend>
+      <label><input type="checkbox" name="channels" value="email"> Email</label>
+      <label><input type="checkbox" name="channels" value="ads"> Ads</label>
+    </fieldset>
+  </div>
+- Each question is a <fieldset data-wd-question="ID"> with a <legend> and one <label> around each <input>. type="radio" for a single choice, type="checkbox" for several; never both in one question. Each input's name is the question's ID. IDs and values use only a-z, 0-9, _ and -, at most 40 characters, unique within the page (values unique within their question). All questions go inside one <div data-wd-survey>, and fieldsets do not nest.
+- Do not write a name field, a submit button or a <form>: WebDeck adds the name field and the submit button at the end of the data-wd-survey container. Style the questions to suit the page.
+- When you change a page that has questions, keep the data-wd-question IDs and option values of existing questions exactly as they are, so earlier answers still count. Give a new question or option a new ID or value.`;
 
 const OUTPUT = `Output the complete HTML document and nothing else: no Markdown code fences, no text before it. After </html>, write one line:
 <reply>a short note to the employee in the page's language and in plain words: what the page contains or what changed, and which facts are marked to be filled in</reply>`;
