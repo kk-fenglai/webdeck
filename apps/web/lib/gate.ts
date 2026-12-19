@@ -2,6 +2,7 @@
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 
 import type { DeckKind } from "@/lib/kinds";
+import { gateToken } from "@/lib/crypto";
 
 /** What the link opens, in English, in Chinese, and in Chinese with its measure word. */
 const NOUN: Record<DeckKind, [string, string, string]> = {
@@ -62,4 +63,16 @@ export function unavailable(opts: { company: string; brand?: string; reason: "ex
   const [en, zh, thisZh] = NOUN[opts.kind ?? "slides"];
   const msg = { expired: ["This link has expired.", "此链接已过期。"], revoked: [`This ${en} is no longer available.`, `此${zh}已被发布者撤回。`], missing: [`We couldn't find this ${en}.`, `找不到${thisZh}。`] }[opts.reason];
   return shell("WebDeck", `<p style="font-family:'DM Mono',monospace;text-transform:uppercase;font-size:11px;letter-spacing:.04em">${esc(opts.company)}</p><h1>${msg[0]}</h1><p>${msg[1]}</p><p class="small">Please ask the sender for a new link. 请向发送者索取新链接。</p>`, opts.brand);
+}
+
+/**
+ * The first gate of a publication a reader has not passed, judged by the cookies the gate form sets (path /p/<slug>),
+ * or, once through, the email they gave when the link asks for one.
+ */
+export async function readerGate(slug: string, pub: { passwordHash: string | null; requireEmail: boolean }, cookie: (name: string) => string | undefined):
+  Promise<{ blocked: "password" | "email" } | { blocked: null; email: string | null }> {
+  if (pub.passwordHash && cookie(`wd_g_${slug}`) !== (await gateToken(slug, pub.passwordHash))) return { blocked: "password" };
+  if (!pub.requireEmail) return { blocked: null, email: null };
+  const email = cookie(`wd_e_${slug}`);
+  return email ? { blocked: null, email } : { blocked: "email" };
 }
