@@ -44,7 +44,7 @@ const defaultIo: PageTurnIo = {
 };
 
 /** How long the model may work on one turn, inside the chat route's 300 s limit with room left to save. */
-const TURN_BUDGET_MS = 280_000;
+export const TURN_BUDGET_MS = 280_000;
 /** Images are drawn only when at least this much of the budget is left; otherwise they wait for a later turn. */
 const IMAGE_RESERVE_MS = 130_000;
 const TOO_SLOW = "这次修改太久了，没有保存，请换个简单点的说法再试";
@@ -80,10 +80,13 @@ export async function runPageTurn(o: {
   signal: AbortSignal; onEvent: (e: PageEvent) => void;
   /** The caller already took the lock strictly (before storing the message); the turn only renews and releases it. */
   lockHeld?: boolean;
+  /** How long the model may work, when the request already spent part of its time limit; TURN_BUDGET_MS otherwise. */
+  budgetMs?: number;
 }, io: PageTurnIo = defaultIo): Promise<PageTurnOutcome> {
   const { deck, userId, message, attachments, signal } = o;
-  const deadlineAt = io.clock.now() + TURN_BUDGET_MS;
-  const deadline = io.clock.deadline(TURN_BUDGET_MS);
+  const budget = o.budgetMs ?? TURN_BUDGET_MS;
+  const deadlineAt = io.clock.now() + budget;
+  const deadline = io.clock.deadline(budget);
   /** What the model calls get: fires when the employee leaves or the turn runs out of time. */
   const modelSignal = AbortSignal.any([signal, deadline]);
   const busy = async (): Promise<PageTurnOutcome> => ({ status: "failed", message: busyMessage(await io.holder(deck.id, userId)) });

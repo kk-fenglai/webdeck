@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ConnectorError, contentProblem, mergeData, MAX_SLIDES } from "./content";
+import { ConnectorError, contentProblem, freePageHtml, mergeData, MAX_SLIDES } from "./content";
 
 const empty = { values: {}, charts: {} };
 
@@ -42,4 +42,16 @@ test("a chart or a formula that points at a missing value is refused", () => {
   assert.match(contentProblem(["## x"], chart)!, /one value key per category/);
   const derived = mergeData(empty, [{ key: "t", label: "T", value: 0, derived: { op: "sum", of: ["gone"] } }]);
   assert.match(contentProblem(["## x"], derived)!, /derived from "gone"/);
+});
+
+test("a Free page is saved as the one HTML document in what was passed", () => {
+  const doc = "<!DOCTYPE html><html><head><title>Launch</title></head><body><h1>Launch</h1></body></html>";
+  assert.equal(freePageHtml(doc), doc);
+  assert.equal(freePageHtml("Here is the page:\n```html\n" + doc + "\n```"), doc, "text and fences around the document are dropped");
+});
+test("HTML that is not a whole document, or is too long, is refused with what to fix", () => {
+  for (const html of ["", "<h1>Launch</h1>", "<!DOCTYPE html><html><body>cut off"]) {
+    assert.throws(() => freePageHtml(html), (e: Error) => e instanceof ConnectorError && /from "<!DOCTYPE html>" to "<\/html>"/.test(e.message), JSON.stringify(html));
+  }
+  assert.throws(() => freePageHtml(`<html>${"x".repeat(400_001)}</html>`), /too long/);
 });
