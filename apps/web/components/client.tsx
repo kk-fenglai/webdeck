@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useT } from "@/components/i18n";
 
 /**
@@ -62,15 +62,19 @@ export function FilePicker({ name, accept, multiple = true }: { name: string; ac
 /**
  * The publish panel's password switch. Off publishes without a password; on shows the field, which is required unless
  * the link already has one (empty then keeps it). Switching off a link that had one sends `clearPassword`.
- * The checkbox carries `data-pw-toggle` so the panel's "who can open it" line can follow it in CSS.
+ * The checkbox carries `data-pw-toggle` so the panel's "who can open it" line can follow it in CSS. It stays disabled
+ * until hydrated: ticked before that, the field would not appear and the link would publish without a password.
+ * The caller keys it on `hasPassword`, so a refresh that brings a new password does not leave a stale "off" that clears it.
  */
 export function PasswordSwitch({ hasPassword, hint, placeholder }: { hasPassword: boolean; hint: string; placeholder?: string }) {
   const [on, setOn] = useState(hasPassword);
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
   const t = useT();
   return (
     <div className="space-y-3">
       <label className="flex w-fit items-center gap-2 text-sm">
-        <input type="checkbox" data-pw-toggle checked={on} onChange={(e) => setOn(e.target.checked)} /> {t("设置访问密码")}
+        <input type="checkbox" data-pw-toggle checked={on} disabled={!ready} onChange={(e) => setOn(e.target.checked)} /> {t("设置访问密码")}
       </label>
       {on ? (
         <label className="block max-w-sm">

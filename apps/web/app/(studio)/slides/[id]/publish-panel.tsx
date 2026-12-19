@@ -68,7 +68,7 @@ export async function PublishPanel({ deck, pub, latestVersion, justPublished, ac
         <input type="hidden" name="id" value={deck.id} />
         {canManage && <>
         <div className="label">{t("访问控制（可选）")}</div>
-        <PasswordSwitch hasPassword={!!pub?.passwordHash} hint={t(slides ? "客户打开时需要输入" : "打开链接时需要输入")} placeholder={slides ? t("例如 mueller2026") : undefined} />
+        <PasswordSwitch key={String(!!pub?.passwordHash)} hasPassword={!!pub?.passwordHash} hint={t(slides ? "客户打开时需要输入" : "打开链接时需要输入")} placeholder={slides ? t("例如 mueller2026") : undefined} />
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label={t("有效期至")} hint={t("过期后显示「链接已过期」")}>
             <input name="expiresAt" type="date" className="input" defaultValue={pub?.expiresAt ? pub.expiresAt.toISOString().slice(0, 10) : ""} />
