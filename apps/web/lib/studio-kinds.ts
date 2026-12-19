@@ -1,5 +1,5 @@
 export type StudioKind = "slides" | "page";
-export type PanelKey = "ai" | "data" | "text" | "analytics";
+export type PanelKey = "ai" | "data" | "text" | "analytics" | "answers";
 export type DialogKey = "publish" | "share" | "languages" | "versions" | "theme" | "info";
 type MoreKey = DialogKey | "download" | "pdf" | "delete";
 
@@ -19,7 +19,7 @@ export const STUDIO_KINDS: Record<StudioKind, { panels: { key: PanelKey; label: 
     primary: "发布",
   },
   page: {
-    panels: [{ key: "ai", label: "AI" }, { key: "analytics", label: "谁看了" }],
+    panels: [{ key: "ai", label: "AI" }, { key: "analytics", label: "谁看了" }, { key: "answers", label: "回答" }],
     more: [
       { key: "versions", label: "版本" },
       { key: "info", label: "页面信息" },
