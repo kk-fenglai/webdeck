@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filesNotYours, GENERATIONS_PER_HOUR, INTERRUPTED, oneAtATime, rateLimit, retryWhen, turnState } from "./limits";
+import { filesNotYours, GENERATIONS_PER_HOUR, INTERRUPTED, MAX_ATTEMPTS, oneAtATime, rateLimit, RESUME_WITHIN_MS, resumable, retryWhen, TURN_INTERRUPTED, turnState } from "./limits";
 
 const HOUR = 60 * 60_000;
 
@@ -24,19 +24,33 @@ test("a wait of under a minute is still told as one minute", () => {
   assert.equal(retryWhen(Date.UTC(2026, 0, 1, 0, 5, 20), Date.UTC(2026, 0, 1, 0, 5, 0)), "at 00:05 UTC (in 1 minute)");
 });
 
+const turn = (o: Partial<Parameters<typeof turnState>[0]>) => turnState({ lastRole: "user", running: false, failure: null, attempts: 1, ...o });
+
 test("a page with no conversation, or whose last turn was answered, is ready", () => {
-  assert.deepEqual(turnState({ lastRole: null, running: false, failure: null }), { status: "ready" });
-  assert.deepEqual(turnState({ lastRole: "assistant", running: false, failure: null }), { status: "ready" });
+  assert.deepEqual(turn({ lastRole: null }), { status: "ready" });
+  assert.deepEqual(turn({ lastRole: "assistant", attempts: 2 }), { status: "ready" });
 });
-test("an unanswered instruction is generating while this process writes it, and ready once the reply is saved", () => {
-  assert.deepEqual(turnState({ lastRole: "user", running: true, failure: null }), { status: "generating" });
-  assert.deepEqual(turnState({ lastRole: "assistant", running: false, failure: null }), { status: "ready" });
+test("an unanswered instruction is generating while someone holds the page", () => {
+  assert.deepEqual(turn({ running: true }), { status: "generating" });
+  assert.deepEqual(turn({ running: true, attempts: 2 }), { status: "generating" });
 });
-test("an unanswered instruction nobody is writing has failed, with the logged reason", () => {
-  assert.deepEqual(turnState({ lastRole: "user", running: false, failure: "连接 DeepSeek API 失败" }), { status: "failed", error: "连接 DeepSeek API 失败" });
+test("an unanswered instruction nobody is writing has failed, with the logged reason, and is not retried", () => {
+  assert.deepEqual(turn({ failure: "连接 DeepSeek API 失败" }), { status: "failed", error: "连接 DeepSeek API 失败" });
 });
-test("after a restart nothing is being written and nothing was logged: the page reads as failed, never as generating", () => {
-  assert.deepEqual(turnState({ lastRole: "user", running: false, failure: null }), { status: "failed", error: INTERRUPTED });
+test("a generation cut off by a restart, with nothing logged, is resumed once and then reads as failed", () => {
+  assert.deepEqual(turn({ attempts: 1 }), { status: "resume" });
+  assert.deepEqual(turn({ attempts: MAX_ATTEMPTS }), { status: "failed", error: INTERRUPTED });
+  assert.match(INTERRUPTED, /Call generate_page again/);
+});
+test("an interrupted generation is resumed only soon after it started, and never over something saved since", () => {
+  const startedAt = new Date(Date.UTC(2026, 0, 1));
+  const after = (ms: number) => new Date(startedAt.getTime() + ms);
+  assert.equal(resumable({ startedAt, now: after(6 * 60_000), saved: false }), true);
+  assert.equal(resumable({ startedAt, now: after(6 * 60_000), saved: true }), false, "the user or update_page saved the page meanwhile");
+  assert.equal(resumable({ startedAt, now: after(RESUME_WITHIN_MS), saved: false }), false, "a read_page days later does not start the old instruction");
+});
+test("a studio turn cut off by a restart has no request to resume from, so it reads as failed", () => {
+  assert.deepEqual(turn({ attempts: 0 }), { status: "failed", error: TURN_INTERRUPTED });
 });
 
 const file = (id: string, over: Partial<{ orgId: string; uploadedBy: string | null; purpose: "knowledge" | "report"; status: string }> = {}) => // kind-audit:ok

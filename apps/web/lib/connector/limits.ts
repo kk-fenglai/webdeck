@@ -45,16 +45,36 @@ export function oneAtATime() {
 /** A page's last AI turn, as read_page reports it. */
 export type TurnState = { status: "ready" } | { status: "generating" } | { status: "failed"; error: string };
 
-export const INTERRUPTED = "Generation was interrupted before it finished (WebDeck restarted). Nothing was saved. Call generate_page again.";
+/** How many times one generate_page call is started: the first run, and one more after an interruption. */
+export const MAX_ATTEMPTS = 2;
+export const INTERRUPTED = "Generation was interrupted before it finished (WebDeck restarted) and could not be resumed. Nothing it wrote was saved. Call generate_page again.";
+/** The stage a generate_page run logs when it starts, with its request; read_page counts them to know whether a run was resumed. */
+export const GENERATION_START = "connector-start";
+export const TURN_INTERRUPTED = "The last change to this page was interrupted before it finished (WebDeck restarted). Nothing was saved.";
 
 /**
- * A turn is a user message answered by an assistant message. A last message without an answer is being written
- * when this process is writing it, and failed otherwise: with the logged reason, or interrupted when there is none.
+ * A turn is a user message answered by an assistant message. A last message without an answer is being written while
+ * someone holds the page (`running`), failed with the logged reason when there is one, and was otherwise interrupted.
+ * `attempts` counts the generate_page runs started for that message: an interrupted generation that has had only its
+ * first run is to be resumed; a studio turn (no runs) or a resumed one has failed.
  */
-export function turnState(o: { lastRole: "user" | "assistant" | null; running: boolean; failure: string | null }): TurnState {
+export function turnState(o: { lastRole: "user" | "assistant" | null; running: boolean; failure: string | null; attempts: number }): TurnState | { status: "resume" } {
   if (o.lastRole !== "user") return { status: "ready" };
   if (o.running) return { status: "generating" };
-  return { status: "failed", error: o.failure ?? INTERRUPTED };
+  if (o.failure) return { status: "failed", error: o.failure };
+  if (o.attempts === 0) return { status: "failed", error: TURN_INTERRUPTED };
+  return o.attempts < MAX_ATTEMPTS ? { status: "resume" } : { status: "failed", error: INTERRUPTED };
+}
+
+/** How long after its first run an interrupted generation is still restarted: past the lock's lifetime, with room for polling. */
+export const RESUME_WITHIN_MS = 15 * 60_000;
+
+/**
+ * Whether an interrupted generation may be restarted: soon after it started, and only while nothing has been saved
+ * to the page since, so a late read_page never writes the old instruction over the user's own edits.
+ */
+export function resumable(o: { startedAt: Date; now: Date; saved: boolean }): boolean {
+  return !o.saved && o.now.getTime() - o.startedAt.getTime() < RESUME_WITHIN_MS;
 }
 
 type FileRow = { id: string; orgId: string; uploadedBy: string | null; purpose: "knowledge" | "report"; status: string }; // kind-audit:ok

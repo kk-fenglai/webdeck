@@ -1,24 +1,32 @@
 // What the Claude connector does to a member's pages. Every function acts as the member the access token belongs to,
 // and only ever sees the pages that member created.
-import { and, desc, eq, gte, isNull } from "drizzle-orm";
+import { and, count, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
 import { deckCharts, deckMessages, deckSources, deckValues, decks, generations, knowledgeFiles, publications } from "@/lib/db/schema";
 import type { Membership } from "@/lib/tenant";
-import { createVersion } from "@/lib/publish";
+import type { DeckKind } from "@/lib/kinds";
+import { createPageVersion, createVersion, currentPageVersion } from "@/lib/publish";
+import { acquireLock, lockState, releaseLock } from "@/lib/pages/lock";
+import { projectHref } from "@/lib/projects";
 import { isRunning } from "@/lib/slides/running";
+import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { loadDeckData } from "@/lib/slides/store";
 import { assembleMarkdown, reportSlides } from "@/lib/slides/turn";
 import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
 import { pageLang } from "@/lib/first-turn";
 import { appUrl, shareUrl } from "@/lib/urls";
-import { ConnectorError, contentProblem, mergeData, type ChartInput, type ValueInput } from "./content";
-import { turnState, type TurnState } from "./limits";
+import { ConnectorError, contentProblem, freePageHtml, mergeData, type ChartInput, type ValueInput } from "./content";
+import { GENERATION_START, INTERRUPTED, turnState, type TurnState } from "./limits";
+
+type Deck = typeof decks.$inferSelect;
 
 const VERSION_NOTE = "来自 Claude";
-export const studioUrl = (id: string) => appUrl(`/slides/${id}`);
+export const studioUrl = (deck: { id: string; kind: DeckKind }) => appUrl(projectHref(deck));
 const revisionOf = (deck: { updatedAt: Date }) => deck.updatedAt.toISOString();
-const mine = (m: Membership) => and(eq(decks.orgId, m.org.id), eq(decks.ownerId, m.user.id), eq(decks.kind, "slides"));
+const mine = (m: Membership) => and(eq(decks.orgId, m.org.id), eq(decks.ownerId, m.user.id));
+/** The run-log kind of a page's AI turns. */
+export const logKind = (kind: DeckKind) => (kind === "page" ? "page" : "report"); // kind-audit:ok
 
 async function own(m: Membership, id: string) {
   const [deck] = await db.select().from(decks).where(and(eq(decks.id, String(id)), mine(m))).limit(1);
@@ -26,27 +34,36 @@ async function own(m: Membership, id: string) {
   return deck;
 }
 
+/**
+ * Whether an AI turn holds the page now. The lock lives in the database, so this holds whichever server instance is
+ * writing; the in-process mark covers a studio turn on slides, which takes no lock.
+ */
+const busy = (deck: Pick<Deck, "id" | "lockedBy" | "lockedUntil">) => isRunning(deck.id) || lockState(deck, "", new Date()) !== "free";
+const STILL_WRITING = "WebDeck is still writing this page. Wait until read_page reports the status \"ready\", then read it and make your change.";
+
 const liveLink = async (deckId: string) => {
   const [pub] = await db.select().from(publications).where(and(eq(publications.deckId, deckId), isNull(publications.revokedAt))).limit(1);
   return pub ?? null;
 };
 
 export async function listPages(m: Membership) {
-  const rows = await db.select({ id: decks.id, title: decks.title, updatedAt: decks.updatedAt, slug: publications.slug, revokedAt: publications.revokedAt })
+  const rows = await db.select({ id: decks.id, kind: decks.kind, title: decks.title, updatedAt: decks.updatedAt, slug: publications.slug, revokedAt: publications.revokedAt })
     .from(decks).leftJoin(publications, eq(publications.deckId, decks.id)).where(mine(m)).orderBy(desc(decks.updatedAt)).limit(100);
-  return rows.map((r) => ({ id: r.id, title: r.title, updated_at: r.updatedAt.toISOString(), public_url: r.slug && !r.revokedAt ? shareUrl(r.slug) : null }));
+  return rows.map((r) => ({ id: r.id, kind: r.kind, title: r.title, updated_at: r.updatedAt.toISOString(), public_url: r.slug && !r.revokedAt ? shareUrl(r.slug) : null }));
 }
 
-/** Whether the page's last AI turn is being written, was saved, or failed and why. */
-async function lastTurn(deckId: string): Promise<TurnState> {
+/** Whether the page's last AI turn is being written, was saved, failed and why, or was interrupted and is to be resumed. */
+async function lastTurn(deck: Deck): Promise<TurnState | { status: "resume" }> {
   const [last] = await db.select({ role: deckMessages.role, createdAt: deckMessages.createdAt }).from(deckMessages)
-    .where(eq(deckMessages.deckId, deckId)).orderBy(desc(deckMessages.createdAt)).limit(1);
-  const running = isRunning(deckId);
-  if (last?.role !== "user" || running) return turnState({ lastRole: last?.role ?? null, running, failure: null });
-  const [run] = await db.select({ error: generations.error }).from(generations)
-    .where(and(eq(generations.deckId, deckId), eq(generations.kind, "report"), eq(generations.status, "failed"), gte(generations.createdAt, last.createdAt))) // kind-audit:ok
-    .orderBy(desc(generations.createdAt)).limit(1);
-  return turnState({ lastRole: "user", running: false, failure: run?.error ?? null });
+    .where(eq(deckMessages.deckId, deck.id)).orderBy(desc(deckMessages.createdAt)).limit(1);
+  const running = busy(deck);
+  if (last?.role !== "user" || running) return turnState({ lastRole: last?.role ?? null, running, failure: null, attempts: 0 });
+  const since = and(eq(generations.deckId, deck.id), eq(generations.kind, logKind(deck.kind)), gte(generations.createdAt, last.createdAt));
+  const [[run], [started]] = await Promise.all([
+    db.select({ error: generations.error }).from(generations).where(and(since, eq(generations.status, "failed"))).orderBy(desc(generations.createdAt)).limit(1),
+    db.select({ n: count() }).from(generations).where(and(since, sql`${generations.input}->>'stage' = ${GENERATION_START}`)),
+  ]);
+  return turnState({ lastRole: "user", running: false, failure: run?.error ?? null, attempts: started?.n ?? 0 });
 }
 
 const sourcesOf = async (deckId: string) => {
@@ -55,12 +72,25 @@ const sourcesOf = async (deckId: string) => {
   return rows.map((f) => ({ id: f.id, name: f.name, ...(f.url ? { url: f.url } : {}), ...(f.status === "failed" ? { read: false, error: f.error } : { read: true }) }));
 };
 
-export async function readPage(m: Membership, id: string) {
+/**
+ * Restarts an interrupted generation. Resolves to whether it is being written again; false when there was nothing
+ * to restart it from.
+ */
+export type Resume = (deck: Deck) => Promise<boolean>;
+
+/** One page as read_page returns it: slides with their values and charts, or a Free page's HTML. */
+export async function readPage(m: Membership, id: string, resume: Resume) {
   const deck = await own(m, id);
-  const [data, pub, turn, sources] = await Promise.all([loadDeckData(deck.id), liveLink(deck.id), lastTurn(deck.id), sourcesOf(deck.id)]);
+  const last = await lastTurn(deck);
+  const turn: TurnState = last.status !== "resume" ? last
+    : (await resume(deck)) ? { status: "generating" } : { status: "failed", error: INTERRUPTED };
+  const [pub, sources] = await Promise.all([liveLink(deck.id), sourcesOf(deck.id)]);
+  const head = { id: deck.id, kind: deck.kind, title: deck.title, ...turn };
+  const tail = { revision: revisionOf(deck), studio_url: studioUrl(deck), public_url: pub ? shareUrl(pub.slug) : null };
+  if (deck.kind === "page") return { ...head, ...tail, html: (await currentPageVersion(deck.id))?.html ?? null, sources };
+  const data = await loadDeckData(deck.id);
   return {
-    id: deck.id, title: deck.title, ...turn, theme: deck.theme, revision: revisionOf(deck), studio_url: studioUrl(deck.id),
-    public_url: pub ? shareUrl(pub.slug) : null,
+    ...head, theme: deck.theme, ...tail,
     slides: reportSlides(deck.markdown),
     values: Object.values(data.values).map((v) => ({ key: v.key, label: v.label, value: v.value, unit: v.unit, derived: v.source?.kind === "derived" ? { op: v.source.op, of: v.source.of } : undefined })),
     charts: Object.values(data.charts),
@@ -91,11 +121,43 @@ const theme = (slug: string | undefined, fallback: string) => {
   return slug;
 };
 
-export async function createPage(m: Membership, input: { title: string; theme?: string } & Required<Pick<Content, "slides">> & Content) {
-  const title = String(input.title ?? "").trim().slice(0, 120);
-  if (!title) throw new ConnectorError("A page needs a title.");
-  const slides = input.slides.map((s) => s.trim()).filter(Boolean);
-  if (!slides.length) throw new ConnectorError("A page needs at least one slide.");
+const pageTitle = (title: unknown) => {
+  const t = String(title ?? "").trim().slice(0, 120);
+  if (!t) throw new ConnectorError("A page needs a title.");
+  return t;
+};
+
+/** What only slides take; a Free page refuses each by name, so the caller learns which kind it was talking to. */
+const SLIDES_ONLY = ["slides", "slide", "values", "charts", "theme"] as const;
+function refuseSlidesOnly(input: Partial<Record<(typeof SLIDES_ONLY)[number], unknown>>) {
+  const given = SLIDES_ONLY.filter((k) => input[k] !== undefined);
+  if (given.length) throw new ConnectorError(`A Free page is one HTML document with its own design: it takes "html", not ${given.map((k) => `"${k}"`).join(", ")}. Those belong to slides (kind "slides").`);
+}
+
+export type CreateInput = { kind?: DeckKind; title: string; html?: string; theme?: string } & Content;
+
+export async function createPage(m: Membership, input: CreateInput) {
+  const title = pageTitle(input.title);
+  if (input.kind === "page") {
+    refuseSlidesOnly(input);
+    if (input.html === undefined) throw new ConnectorError('A Free page needs its HTML document in "html".');
+    const html = freePageHtml(input.html);
+    const [deck] = await db.insert(decks).values({
+      orgId: m.org.id, ownerId: m.user.id, kind: "page", departmentId: null, period: null, title,
+      lang: pageLang(title + html.replace(/<[^>]*>/g, " ").slice(0, 2000)), theme: parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
+    }).returning();
+    try {
+      await createPageVersion(deck, html, m.user.id, VERSION_NOTE, null);
+    } catch (e) {
+      await db.delete(decks).where(eq(decks.id, deck.id));
+      throw e;
+    }
+    const [saved] = await db.select({ updatedAt: decks.updatedAt }).from(decks).where(eq(decks.id, deck.id)).limit(1);
+    return { id: deck.id, kind: deck.kind, revision: revisionOf(saved), studio_url: studioUrl(deck) };
+  }
+  if (input.html !== undefined) throw new ConnectorError('Slides take "slides", not "html". For a page written as one HTML document, pass kind "page".');
+  const slides = (input.slides ?? []).map((s) => s.trim()).filter(Boolean);
+  if (!slides.length) throw new ConnectorError('Slides need at least one slide in "slides".');
   const data = mergeData({ values: {}, charts: {} }, input.values, input.charts);
   const markdown = assembleMarkdown("", slides, null);
   return withTransaction(async (tx) => {
@@ -104,35 +166,74 @@ export async function createPage(m: Membership, input: { title: string; theme?: 
       lang: pageLang(title + slides.join("\n").slice(0, 400)), theme: theme(input.theme, m.org.settings.defaultTheme ?? ""), markdown: "",
     }).returning();
     const revision = await save(tx, m, deck, markdown, data);
-    return { id: deck.id, revision, studio_url: studioUrl(deck.id) };
+    return { id: deck.id, kind: deck.kind, revision, studio_url: studioUrl(deck) };
   });
 }
 
-export async function updatePage(m: Membership, input: { id: string; revision: string; title?: string; theme?: string; slide?: { number: number; markdown: string } } & Content) {
+export type UpdateInput = { id: string; revision: string; title?: string; html?: string; theme?: string; slide?: { number: number; markdown: string } } & Content;
+
+const changedNote = async (deck: Deck, revision: string) => {
+  const pub = await liveLink(deck.id);
+  return {
+    id: deck.id, kind: deck.kind, revision, studio_url: studioUrl(deck),
+    ...(pub ? { note: `The public link ${shareUrl(pub.slug)} still shows the version published earlier. Tell the user; it updates only when they ask you to publish again.` } : {}),
+  };
+};
+const STALE = "The page changed after you read it. Call read_page again and redo your change on what it returns.";
+
+export async function updatePage(m: Membership, input: UpdateInput) {
   const deck = await own(m, input.id);
-  if (isRunning(deck.id)) throw new ConnectorError("WebDeck is still writing this page. Wait until read_page reports the status \"ready\", then read it and make your change.");
+  if (busy(deck)) throw new ConnectorError(STILL_WRITING);
+  return deck.kind === "page" ? updateFreePage(m, deck, input) : updateSlides(m, deck, input);
+}
+
+/** A Free page changes under its edit lock, like a studio turn, so it cannot land in the middle of one. */
+async function updateFreePage(m: Membership, deck: Deck, input: UpdateInput) {
+  refuseSlidesOnly(input);
+  const title = input.title === undefined ? undefined : pageTitle(input.title);
+  const html = input.html === undefined ? undefined : freePageHtml(input.html);
+  if (!(await acquireLock(deck.id, m.user.id, { renew: false }))) throw new ConnectorError(STILL_WRITING);
+  try {
+    const [fresh] = await db.select().from(decks).where(eq(decks.id, deck.id)).limit(1);
+    if (!fresh || revisionOf(fresh) !== input.revision) throw new ConnectorError(STALE);
+    // the version first: a rename must not be kept when the save it came with fails
+    if (html !== undefined) await createPageVersion(fresh, html, m.user.id, VERSION_NOTE, fresh.currentVersionId).catch((e) => { throw new ConnectorError(`Nothing was saved: ${(e as Error).message}`); });
+    if (title !== undefined) await db.update(decks).set({ title, updatedAt: new Date() }).where(eq(decks.id, deck.id));
+  } finally {
+    await releaseLock(deck.id, m.user.id);
+  }
+  const [saved] = await db.select({ updatedAt: decks.updatedAt }).from(decks).where(eq(decks.id, deck.id)).limit(1);
+  return changedNote(deck, revisionOf(saved));
+}
+
+async function updateSlides(m: Membership, deck: Deck, input: UpdateInput) {
+  if (input.html !== undefined) throw new ConnectorError('This page is slides: change it with "slides" or "slide", not "html".');
   if (input.slides && !input.slides.some((s) => s.trim())) throw new ConnectorError("A page needs at least one slide.");
   if (input.slides && input.slide) throw new ConnectorError('Give either "slides" (the whole page) or "slide" (one slide), not both.');
   const revision = await withTransaction(async (tx) => {
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
-    if (!fresh || revisionOf(fresh) !== input.revision) throw new ConnectorError("The page changed after you read it. Call read_page again and redo your change on what it returns.");
+    if (!fresh || revisionOf(fresh) !== input.revision) throw new ConnectorError(STALE);
     const count = reportSlides(fresh.markdown).length;
     if (input.slide && !(Number.isInteger(input.slide.number) && input.slide.number >= 1 && input.slide.number <= count)) throw new ConnectorError(`The page has ${count} slides; there is no slide ${input.slide.number}.`);
     const markdown = input.slides ? assembleMarkdown(fresh.markdown, input.slides.map((s) => s.trim()), null)
       : input.slide ? assembleMarkdown(fresh.markdown, [input.slide.markdown.trim()], input.slide.number - 1)
       : fresh.markdown;
     const data = mergeData(await loadDeckData(deck.id, tx), input.values, input.charts);
-    const title = input.title === undefined ? fresh.title : String(input.title).trim().slice(0, 120);
-    if (!title) throw new ConnectorError("A page needs a title.");
+    const title = input.title === undefined ? fresh.title : pageTitle(input.title);
     const next = { ...fresh, title, theme: theme(input.theme, fresh.theme) };
     await tx.update(decks).set({ title: next.title, theme: next.theme }).where(eq(decks.id, deck.id));
     return save(tx, m, next, markdown, data);
   });
+  return changedNote(deck, revision);
+}
+
+/** Deletes one of the caller's own pages, with its versions, files only it used, and its public link. */
+export async function deletePage(m: Membership, id: string) {
+  const deck = await own(m, id);
+  if (busy(deck)) throw new ConnectorError("WebDeck is still writing this page. Wait until read_page reports the status \"ready\" or \"failed\", then delete it.");
   const pub = await liveLink(deck.id);
-  return {
-    id: deck.id, revision, studio_url: studioUrl(deck.id),
-    ...(pub ? { note: `The public link ${shareUrl(pub.slug)} still shows the version published earlier. Tell the user; it updates only when they ask you to publish again.` } : {}),
-  };
+  await deleteSpaceDeck(m.org.id, deck.id);
+  return { id: deck.id, kind: deck.kind, title: deck.title, deleted: true, ...(pub ? { note: `Its public link ${shareUrl(pub.slug)} no longer opens.` } : {}) };
 }
 
 export async function publishPage(m: Membership, id: string) {

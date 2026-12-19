@@ -1,5 +1,6 @@
 // What the Claude connector accepts as a page's content: the checks, and turning Claude's values into deck values. Pure.
 import { computeDerived, type DeckChart, type DeckData, type DeckValue, type DerivedOp } from "../../../../packages/deck/src/data";
+import { extractDocument } from "../pages/patch";
 
 export const MAX_SLIDES = 60;
 const MAX_CHARS = 400_000;
@@ -61,4 +62,12 @@ export function contentProblem(slides: string[], data: DeckData): string | null 
     if (missing) return `Value "${v.key}" is derived from "${missing}", which is not defined.`;
   }
   return null;
+}
+
+/** A Free page's HTML as it is saved: the one complete document in what Claude passed. A refusal says what to fix. */
+export function freePageHtml(html: string): string {
+  const doc = extractDocument(html);
+  if (!doc) throw new ConnectorError('A Free page is one complete HTML document, from "<!DOCTYPE html>" to "</html>". Pass the whole document in "html".');
+  if (doc.length > MAX_CHARS) throw new ConnectorError(`The page is too long: at most ${MAX_CHARS} characters of HTML.`);
+  return doc;
 }
