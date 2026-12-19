@@ -245,6 +245,32 @@
       "fonts": "https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Archivo:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Serif+SC:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap",
       "brand": false,
       "source": "beautiful-html-templates/biennale-yellow"
+    },
+    {
+      "slug": "vellum",
+      "name": "Vellum",
+      "tagline": "深长春花蓝的单色底，暖黄色的 Cormorant 斜体衬线大字，左下角一枚灰青色打字机注签；安静、学究气。",
+      "mood": [
+        "scholarly",
+        "literary",
+        "considered",
+        "quiet",
+        "intellectual"
+      ],
+      "tone": [
+        "literary",
+        "considered",
+        "patient",
+        "intelligent"
+      ],
+      "formality": "high",
+      "density": "low",
+      "scheme": "dark",
+      "best_for": "想显得有学养、有文气、安静而聪明的场合：研究综述、白皮书、学术与政策简报、咨询交付物、长篇编辑稿、创始人反思；也适合任何想要沉静、深思的氛围而不要热闹视觉的方案，包括科技、商业和创作者类内容。",
+      "avoid_for": "需要视觉热度或冲击力的场合；深蓝配暖黄斜体衬线的气质刻意放慢节奏。",
+      "fonts": "https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400;1,500&family=DM+Sans:wght@400;500&family=Courier+Prime&family=LXGW+WenKai+TC:wght@400;700&family=Noto+Serif+SC:wght@400;500;700&family=Noto+Sans+SC:wght@400&display=swap",
+      "brand": false,
+      "source": "beautiful-html-templates/vellum"
     }
   ]
 }
