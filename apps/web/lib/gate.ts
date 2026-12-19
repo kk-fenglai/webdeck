@@ -1,4 +1,5 @@
-// Minimal buyer-facing gate pages (password / email / expired / revoked), vault-styled, EN + 中文.
+// Buyer-facing gate pages (password / email / expired / revoked): a plain cover in the publisher's brand colour,
+// Chinese first with English beneath.
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 
 import type { DeckKind } from "@/lib/kinds";
@@ -10,46 +11,110 @@ const NOUN: Record<DeckKind, [string, string, string]> = {
   page: ["page", "页面", "这个页面"],
 };
 
-// theme-lint:off — buyer-facing gate page
-function shell(title: string, body: string, brand = "#1f3a2e") {
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500&family=DM+Mono&family=Newsreader:opsz,wght@6..72,400&display=swap" rel="stylesheet">
-<style>
-html,body{margin:0;height:100%}body{display:grid;place-items:center;background:${brand};color:#fff;font-family:"Be Vietnam Pro","Noto Sans SC",system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
-.fx{position:fixed;inset:-30%;filter:blur(70px);opacity:.6;background:radial-gradient(40% 50% at 30% 40%,#c9a961,transparent 70%),radial-gradient(35% 45% at 70% 60%,#9aa0e8,transparent 70%);pointer-events:none}
-.card{position:relative;width:min(420px,calc(100vw - 32px));padding:36px 32px;border-radius:10px;background:rgba(0,0,0,.35);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:inset 0 .6px 2.5px -1px rgba(255,255,255,.2),0 20px 60px rgba(0,0,0,.3)}
-h1{font-family:Newsreader,Georgia,serif;font-weight:400;font-size:32px;line-height:1.15;letter-spacing:-.02em;margin:0 0 8px}p{margin:0 0 20px;opacity:.8;font-size:15px;line-height:1.5}
-label{display:block;font-family:"DM Mono",monospace;text-transform:uppercase;font-size:11px;letter-spacing:.04em;opacity:.7;margin-bottom:6px}
-input{width:100%;box-sizing:border-box;background:transparent;border:0;border-bottom:1px solid rgba(255,255,255,.4);color:#fff;font:16px inherit;padding:8px 0;outline:none;margin-bottom:22px}input:focus{border-color:#fff}
-button{all:unset;cursor:pointer;display:inline-flex;align-items:center;height:38px;padding:0 20px;border-radius:99px;background:#fff;color:#000;font-family:"DM Mono",monospace;text-transform:uppercase;font-size:13px}
-.err{color:#ffd166;font-size:13px;margin:-10px 0 16px}.small{font-size:12px;opacity:.6;margin-top:24px}
+type Rgb = [number, number, number];
+// theme-lint:off — buyer-facing gate page, coloured by the publisher's brand
+const DEFAULT_BRAND = "#1f3a2e";
+const WHITE: Rgb = [255, 255, 255];
+const BLACK: Rgb = [0, 0, 0]; // pure black: with white, the better of the two always clears 4.5:1
 // theme-lint:on
-</style></head><body><div class="fx"></div><div class="card">${body}</div></body></html>`;
+
+function parseHex(s: string): Rgb | null {
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(s.trim());
+  if (!m) return null;
+  const h = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
+  return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as Rgb;
+}
+const hex = (c: Rgb) => "#" + c.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("");
+const mix = (a: Rgb, b: Rgb, t: number) => a.map((v, i) => Math.round(v + (b[i] - v) * t)) as Rgb;
+const luminance = (c: Rgb) => {
+  const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+export const contrast = (a: Rgb, b: Rgb) => { const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+
+/** Ink faded toward the background as far as `max`, but never below `min` contrast against it. */
+function fade(ink: Rgb, bg: Rgb, max: number, min: number) {
+  for (let t = max; t > 0; t -= 0.02) if (contrast(mix(ink, bg, t), bg) >= min) return mix(ink, bg, t);
+  return ink;
+}
+
+/** The page colours for a brand: whichever of near-black or white reads better on it, and quieter steps of that ink. */
+export function gatePalette(brand?: string) {
+  const bg = parseHex(brand ?? "") ?? parseHex(DEFAULT_BRAND)!;
+  const ink = contrast(WHITE, bg) >= contrast(BLACK, bg) ? WHITE : BLACK;
+  return { bg: hex(bg), ink: hex(ink), muted: hex(fade(ink, bg, 0.32, 4.5)), line: hex(fade(ink, bg, 0.5, 3)) };
+}
+
+/** Chinese as the main line, English beneath it (or beside it, inline) in a smaller, quieter face. */
+const bi = (zh: string, en: string) => `${zh}<span class="en" lang="en">${en}</span>`;
+
+function shell(title: string, company: string, body: string, brand?: string) {
+  const c = gatePalette(brand);
+  return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="${c.bg}"><title>${esc(title)}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:${c.bg};--ink:${c.ink};--muted:${c.muted};--line:${c.line}}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:400 16px/1.6 "Be Vietnam Pro","Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;-webkit-font-smoothing:antialiased;overflow-wrap:anywhere}
+.wrap{width:100%;max-width:528px;margin:0 auto;padding:0 24px}
+header{padding-top:32px}
+.org{margin:0;padding-bottom:14px;border-bottom:1px solid var(--line);font-size:14px;font-weight:500;letter-spacing:.01em}
+main{flex:1;display:flex;align-items:center;padding:56px 0 72px}
+main>.wrap>:last-child{margin-bottom:0}
+h1{margin:0 0 16px;font-size:30px;line-height:1.3;font-weight:600;letter-spacing:-.01em}
+h1 .en{display:block;margin-top:6px;font-size:16px;line-height:1.5;font-weight:400;letter-spacing:0;color:var(--muted)}
+.lead{margin:0 0 36px;font-size:16px}
+.lead .en,.note .en{display:block;font-size:14px;color:var(--muted)}
+form{margin:0 0 32px}
+label{display:block;margin-bottom:8px;font-size:15px;font-weight:500}
+label .en,button .en,.err .en{margin-left:8px;font-size:13px;font-weight:400}
+label .en{color:var(--muted)}
+input{display:block;width:100%;height:48px;margin:0 0 20px;padding:0 14px;border:1px solid var(--line);border-radius:6px;background:transparent;color:var(--ink);font:inherit;font-size:16px;transition:border-color .15s,box-shadow .15s}
+input::placeholder{color:var(--muted);opacity:1}
+input:hover{border-color:var(--ink)}
+input:focus{outline:none;border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+input[aria-invalid=true]{border-color:var(--ink);border-width:2px;padding:0 13px}
+.err{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 2px;margin:-8px 0 20px;font-size:14px;font-weight:500}
+.err::before{content:"!";flex:none;align-self:center;display:inline-grid;place-items:center;width:18px;height:18px;margin-right:8px;border-radius:50%;background:var(--ink);color:var(--bg);font-size:12px;font-weight:600;line-height:1}
+button{display:inline-flex;align-items:baseline;justify-content:center;min-width:132px;height:48px;padding:13px 24px 0;border:0;border-radius:6px;background:var(--ink);color:var(--bg);font:inherit;font-size:15px;font-weight:600;line-height:1.4;cursor:pointer;transition:box-shadow .15s}
+button .en{font-weight:400}
+button:hover{box-shadow:0 0 0 3px var(--line)}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
+.note{margin:0;padding-top:20px;border-top:1px solid var(--line);font-size:14px;line-height:1.6}
+.note .en{font-size:13px}
+@media (min-width:768px){header{padding-top:48px}h1{font-size:36px}h1 .en{font-size:17px}main{padding-bottom:96px}}
+@media (forced-colors:active){input:focus{outline:2px solid Highlight;outline-offset:2px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<header><div class="wrap"><p class="org">${esc(company)}</p></div></header>
+<main><div class="wrap">${body}</div></main>
+</body></html>`;
 }
 
 export function passwordGate(opts: { title: string; company: string; brand?: string; error?: boolean; kind?: DeckKind }) {
   const [en, zh] = NOUN[opts.kind ?? "slides"];
-  return shell(opts.title, `
-<p style="font-family:'DM Mono',monospace;text-transform:uppercase;font-size:11px;letter-spacing:.04em">${esc(opts.company)}</p>
+  const err = opts.error ? ' aria-invalid="true" aria-describedby="gate-err"' : "";
+  return shell(opts.title, opts.company, `
 <h1>${esc(opts.title)}</h1>
-<p>This ${en} is password protected. 此${zh}需要密码查看。</p>
+<p class="lead">${bi(`此${zh}需要密码查看。`, `This ${en} is password protected.`)}</p>
 <form method="post"><input type="hidden" name="kind" value="password">
-<label>Password · 密码</label><input type="password" name="password" autofocus required>
-${opts.error ? '<div class="err">Wrong password · 密码不正确</div>' : ""}
-<button type="submit">Open · 打开</button></form>`, opts.brand);
+<label for="gate-pw">${bi("密码", "Password")}</label><input id="gate-pw" type="password" name="password" autocomplete="current-password" autofocus required${err}>
+${opts.error ? `<p class="err" id="gate-err" role="alert">${bi("密码不正确", "Wrong password")}</p>` : ""}
+<button type="submit">${bi("打开", "Open")}</button></form>`, opts.brand);
 }
 
 export function emailGate(opts: { title: string; company: string; brand?: string; error?: boolean; kind?: DeckKind }) {
-  const [en] = NOUN[opts.kind ?? "slides"];
-  return shell(opts.title, `
-<p style="font-family:'DM Mono',monospace;text-transform:uppercase;font-size:11px;letter-spacing:.04em">${esc(opts.company)}</p>
+  const [en, zh] = NOUN[opts.kind ?? "slides"];
+  const err = opts.error ? ' aria-invalid="true" aria-describedby="gate-err"' : "";
+  return shell(opts.title, opts.company, `
 <h1>${esc(opts.title)}</h1>
-<p>Leave your work email to view this ${en}. 留下工作邮箱即可查看。</p>
+<p class="lead">${bi(`留下工作邮箱即可查看此${zh}。`, `Leave your work email to view this ${en}.`)}</p>
 <form method="post"><input type="hidden" name="kind" value="email">
-<label>Email · 邮箱</label><input type="email" name="email" placeholder="you@company.com" autofocus required>
-${opts.error ? '<div class="err">Please enter a valid email · 请输入有效邮箱</div>' : ""}
-<button type="submit">Continue · 继续</button></form>
-<p class="small">Your email is shared only with ${esc(opts.company)} so they can follow up. 仅用于 ${esc(opts.company)} 与您联系。</p>`, opts.brand);
+<label for="gate-em">${bi("工作邮箱", "Work email")}</label><input id="gate-em" type="email" name="email" placeholder="you@company.com" autocomplete="email" autofocus required${err}>
+${opts.error ? `<p class="err" id="gate-err" role="alert">${bi("请输入有效邮箱", "Please enter a valid email")}</p>` : ""}
+<button type="submit">${bi("继续", "Continue")}</button></form>
+<p class="note">${bi(`邮箱仅提供给 ${esc(opts.company)}，用于与您联系。`, `Your email is shared only with ${esc(opts.company)} so they can follow up.`)}</p>`, opts.brand);
 }
 
 /** Why a publication's link no longer serves anything, or null while it is live. */
@@ -61,8 +126,10 @@ export function closedReason(pub: { revokedAt: Date | null; expiresAt: Date | nu
 
 export function unavailable(opts: { company: string; brand?: string; reason: "expired" | "revoked" | "missing"; kind?: DeckKind }) {
   const [en, zh, thisZh] = NOUN[opts.kind ?? "slides"];
-  const msg = { expired: ["This link has expired.", "此链接已过期。"], revoked: [`This ${en} is no longer available.`, `此${zh}已被发布者撤回。`], missing: [`We couldn't find this ${en}.`, `找不到${thisZh}。`] }[opts.reason];
-  return shell("WebDeck", `<p style="font-family:'DM Mono',monospace;text-transform:uppercase;font-size:11px;letter-spacing:.04em">${esc(opts.company)}</p><h1>${msg[0]}</h1><p>${msg[1]}</p><p class="small">Please ask the sender for a new link. 请向发送者索取新链接。</p>`, opts.brand);
+  const [msgZh, msgEn] = { expired: ["此链接已过期", "This link has expired"], revoked: [`此${zh}已被发布者撤回`, `This ${en} is no longer available`], missing: [`找不到${thisZh}`, `We couldn't find this ${en}`] }[opts.reason];
+  return shell(msgZh, opts.company, `
+<h1>${bi(msgZh, msgEn)}</h1>
+<p class="lead">${bi("请向发送者索取新链接。", "Please ask the sender for a new link.")}</p>`, opts.brand);
 }
 
 /**
