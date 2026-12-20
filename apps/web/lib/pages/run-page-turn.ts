@@ -1,6 +1,6 @@
 // One AI turn on a free page, from the employee's sentence to the saved version. The chat route streams its events.
 import type { decks } from "@/lib/db/schema";
-import { describeAiError, logRun, type StreamEnd, type Usage } from "@/lib/ai/client";
+import { describeAiError, hitLengthLimit, logRun, type StreamEnd, type Usage } from "@/lib/ai/client";
 import { draftPage, editPage, pageReply, rewritePage, type PageAttachment } from "@/lib/ai/page";
 import { pageLang } from "@/lib/first-turn";
 import { createPageVersion, currentPageVersion } from "@/lib/publish";
@@ -44,7 +44,7 @@ const defaultIo: PageTurnIo = {
 };
 
 /** How long the model may work on one turn, inside the chat route's 300 s limit with room left to save. */
-const TURN_BUDGET_MS = 280_000;
+export const TURN_BUDGET_MS = 280_000;
 /** Images are drawn only when at least this much of the budget is left; otherwise they wait for a later turn. */
 const IMAGE_RESERVE_MS = 130_000;
 const TOO_SLOW = "这次修改太久了，没有保存，请换个简单点的说法再试";
@@ -52,6 +52,7 @@ const TOO_SLOW = "这次修改太久了，没有保存，请换个简单点的�
 /** Characters between two progress events while the page streams; the first chunk always sends one. */
 const PROGRESS_STEP = 400;
 const INCOMPLETE = "AI 没有写出完整的页面，请再试一次";
+const TOO_BIG = "这次要写的内容太多，AI 一次写不完，没有保存。请拆成几次，每次只提一部分";
 
 /** Ends the turn early with this outcome. */
 class Stop extends Error {
@@ -80,10 +81,13 @@ export async function runPageTurn(o: {
   signal: AbortSignal; onEvent: (e: PageEvent) => void;
   /** The caller already took the lock strictly (before storing the message); the turn only renews and releases it. */
   lockHeld?: boolean;
+  /** How long the model may work, when the request already spent part of its time limit; TURN_BUDGET_MS otherwise. */
+  budgetMs?: number;
 }, io: PageTurnIo = defaultIo): Promise<PageTurnOutcome> {
   const { deck, userId, message, attachments, signal } = o;
-  const deadlineAt = io.clock.now() + TURN_BUDGET_MS;
-  const deadline = io.clock.deadline(TURN_BUDGET_MS);
+  const budget = o.budgetMs ?? TURN_BUDGET_MS;
+  const deadlineAt = io.clock.now() + budget;
+  const deadline = io.clock.deadline(budget);
   /** What the model calls get: fires when the employee leaves or the turn runs out of time. */
   const modelSignal = AbortSignal.any([signal, deadline]);
   const busy = async (): Promise<PageTurnOutcome> => ({ status: "failed", message: busyMessage(await io.holder(deck.id, userId)) });
@@ -119,7 +123,7 @@ export async function runPageTurn(o: {
       stopIfStopped();
     }
     const html = extractDocument(out);
-    const error = end?.stop === "refused" ? "模型拒绝了这次请求" : html ? undefined : INCOMPLETE;
+    const error = end?.stop === "refused" ? "模型拒绝了这次请求" : html ? undefined : end?.stop === "truncated" ? TOO_BIG : INCOMPLETE;
     await log(stage, started, end?.usage ?? null, error);
     if (error || !html) throw new Stop({ status: "failed", message: error ?? INCOMPLETE });
     return { html, reply: pageReply(out) };
@@ -128,6 +132,7 @@ export async function runPageTurn(o: {
   /**
    * The replacements applied to the current page, or null when they do not apply and the page must be rewritten.
    * No replacements at all is a rewrite too, unless the page still has pictures to draw: then the turn only draws them.
+   * So is an answer cut off at its token limit: the replacements were too many to list.
    */
   const patched = async (current: string) => {
     const started = Date.now();
@@ -136,6 +141,7 @@ export async function runPageTurn(o: {
       answer = await io.edit({ html: current, message, attachments, signal: modelSignal });
     } catch (e) {
       await log("edit", started, null, callError(e));
+      if (hitLengthLimit(e) && !modelSignal.aborted) return null;
       throw e;
     }
     if (answer.mode === "rewrite" || (!answer.edits.length && !findSlots(current).some((s) => s.kind === "gen"))) {

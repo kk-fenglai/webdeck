@@ -27,6 +27,8 @@ test("labels and notices have English", () => {
 });
 test("page analytics panel and dialogs", () => {
   assert.equal(resolveStudioQuery("page", { tab: "analytics" }).panel, "analytics");
+  assert.equal(resolveStudioQuery("page", { tab: "answers" }).panel, "answers");
+  assert.equal(resolveStudioQuery("slides", { tab: "answers" }).panel, "ai");
   assert.equal(resolveStudioQuery("page", { tab: "languages" }).dialog, null);
   assert.equal(resolveStudioQuery("page", { tab: "theme" }).dialog, null);
   assert.equal(resolveStudioQuery("page", { tab: "publish" }).dialog, "publish");

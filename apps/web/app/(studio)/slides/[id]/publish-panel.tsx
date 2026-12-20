@@ -3,7 +3,7 @@ import type { decks, publications } from "@/lib/db/schema";
 import { shareUrl } from "@/lib/urls";
 import { Field } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
-import { CopyButton, ConfirmButton } from "@/components/client";
+import { CopyButton, ConfirmButton, PasswordSwitch } from "@/components/client";
 
 type Deck = typeof decks.$inferSelect; type Pub = typeof publications.$inferSelect;
 
@@ -64,24 +64,31 @@ export async function PublishPanel({ deck, pub, latestVersion, justPublished, ac
         </div>
       )}
 
-      <form action={actions.publish} className="space-y-5 border-t border-line pt-6">
+      <form action={actions.publish} className="group space-y-5 border-t border-line pt-6">
         <input type="hidden" name="id" value={deck.id} />
         {canManage && <>
         <div className="label">{t("访问控制（可选）")}</div>
+        <PasswordSwitch key={String(!!pub?.passwordHash)} hasPassword={!!pub?.passwordHash} hint={t(slides ? "客户打开时需要输入" : "打开链接时需要输入")} placeholder={slides ? t("例如 mueller2026") : undefined} />
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label={t(pub?.passwordHash ? "新密码（留空保持不变）" : "访问密码")} hint={t(pub?.passwordHash ? "当前已设密码" : slides ? "客户打开时需要输入" : "打开链接时需要输入")}>
-            <input name="password" type="text" className="input" autoComplete="off" placeholder={slides ? t("例如 mueller2026") : undefined} />
-          </Field>
           <Field label={t("有效期至")} hint={t("过期后显示「链接已过期」")}>
             <input name="expiresAt" type="date" className="input" defaultValue={pub?.expiresAt ? pub.expiresAt.toISOString().slice(0, 10) : ""} />
           </Field>
         </div>
         <div className="flex flex-wrap gap-6 text-sm">
           <label className="flex items-center gap-2"><input type="checkbox" name="requireEmail" defaultChecked={pub?.requireEmail ?? false} /> {t("需要留邮箱才能查看")}</label>
-          {pub?.passwordHash && <label className="flex items-center gap-2"><input type="checkbox" name="clearPassword" /> {t("取消密码")}</label>}
         </div>
         </>}
-        <button className="btn-primary" type="submit">{live ? (latestVersion > pub!.version ? t("发布当前版本（第 {n} 版）", { n: latestVersion }) : t("保存设置")) : t("发布")}</button>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <button className="btn-primary" type="submit">{live ? (latestVersion > pub!.version ? t("发布当前版本（第 {n} 版）", { n: latestVersion }) : t("保存设置")) : t("发布")}</button>
+          {canManage ? (
+            <p className="text-sm text-muted">
+              <span className="group-has-[[data-pw-toggle]:checked]:hidden">{t("拿到链接的人都能打开")}</span>
+              <span className="hidden group-has-[[data-pw-toggle]:checked]:inline">{t("需要密码才能打开")}</span>
+            </p>
+          ) : (
+            <p className="text-sm text-muted">{t(pub?.passwordHash ? "需要密码才能打开" : "拿到链接的人都能打开")}</p>
+          )}
+        </div>
       </form>
       {live && canManage && (
         <form action={actions.revoke} className="border-t border-line pt-6">

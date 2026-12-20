@@ -18,15 +18,17 @@ const list = async () => ((await answer({ jsonrpc: "2.0", id: 1, method: "tools/
 const call = async (name: string, args: unknown) =>
   ((await answer({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } }, caller, later)) as { result: { isError?: boolean; content: { text: string }[] } }).result;
 
-test("the server lists the five page tools and generate_page", async () => {
-  assert.deepEqual((await list()).map((t) => t.name), ["list_pages", "read_page", "create_page", "generate_page", "update_page", "publish_page"]);
+test("the server lists the page tools, generate_page and delete_page", async () => {
+  assert.deepEqual((await list()).map((t) => t.name), ["list_pages", "read_page", "create_page", "generate_page", "update_page", "publish_page", "delete_page"]);
 });
 
-test("generate_page asks for one instruction, takes text, URLs and file ids, and offers the web page or slides", async () => {
+test("generate_page asks for one instruction, takes a title, the kind, text, URLs and file ids, and a reading or presenting mode for slides", async () => {
   const tool = (await list()).find((t) => t.name === "generate_page")!;
   assert.deepEqual(tool.inputSchema.required, ["instruction"]);
-  assert.deepEqual(Object.keys(tool.inputSchema.properties), ["instruction", "text", "urls", "file_ids", "mode", "theme"]);
-  assert.deepEqual(tool.inputSchema.properties.mode.enum, ["web", "present"]);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ["instruction", "title", "kind", "text", "urls", "file_ids", "mode", "theme"]);
+  assert.deepEqual(tool.inputSchema.properties.kind.enum, ["slides", "page"]);
+  assert.deepEqual(tool.inputSchema.properties.mode.enum, ["read", "present"]);
+  assert.equal(tool.inputSchema.properties.title.maxLength, 120);
   assert.equal(tool.inputSchema.properties.urls.maxItems, 10);
   assert.equal(tool.inputSchema.properties.file_ids.maxItems, 10);
   assert.equal(tool.inputSchema.properties.instruction.maxLength, 4000);
@@ -53,6 +55,11 @@ test("arguments that do not fit are refused before anything is created", async (
     ["an instruction over 4000 characters", { instruction: "x".repeat(4001) }, /instruction/],
     ["text over 120,000 characters", { instruction: "make a page", text: "x".repeat(120_001) }, /text/],
     ["a mode that does not exist", { instruction: "make a page", mode: "slides" }, /mode/],
+    ["the old mode that read like a web page", { instruction: "make a page", mode: "web" }, /mode/],
+    ["a kind that does not exist", { instruction: "make a page", kind: "web" }, /kind/],
+    ["a Free page with a slides mode", { instruction: "make a page", kind: "page", mode: "present" }, /Free page designs its own look: it takes no "mode"/],
+    ["a Free page with a theme", { instruction: "make a page", kind: "page", theme: "vault" }, /takes no "theme"/],
+    ["an empty title", { instruction: "make a page", title: "  " }, /"title" is empty/],
     ["eleven URLs", { instruction: "make a page", urls: urls(11) }, /urls/],
     ["six URLs and five files", { instruction: "make a page", urls: urls(6), file_ids: ["a", "b", "c", "d", "e"] }, /at most 10 files and URLs together; this call has 11/],
     ["a file path instead of a URL", { instruction: "make a page", urls: ["/home/me/report.pdf"] }, /is not an http\(s\) URL/],
@@ -65,6 +72,46 @@ test("arguments that do not fit are refused before anything is created", async (
     assert.match(r.content[0].text, reason, what);
   }
   assert.equal(scheduled.length, 0, "no generation was started");
+});
+
+test("every tool and the server instructions say how slides and a Free page differ", async () => {
+  const tools = await list();
+  const described = (name: string) => tools.find((t) => t.name === name)!;
+  for (const name of ["create_page", "generate_page"]) {
+    assert.deepEqual(described(name).inputSchema.properties.kind.enum, ["slides", "page"], name);
+    assert.match((described(name).inputSchema.properties.kind as { description?: string }).description ?? "", /Free page, one HTML document/, name);
+  }
+  assert.match((described("generate_page").inputSchema.properties.mode as { description?: string }).description ?? "", /never a Free page/);
+  assert.match(described("read_page").description, /Free page comes back as its HTML document in "html"/);
+  assert.match(described("read_page").description, /restarted once by itself/);
+  assert.match(described("update_page").description, /For a Free page, give the whole new HTML document in "html"/);
+  assert.match(INSTRUCTIONS, /Free page \(kind "page"\): one free-scrolling HTML web page/);
+  assert.match(INSTRUCTIONS, /Writing a Free page/);
+});
+
+test("delete_page takes one id and is to be called only when the user asks", async () => {
+  const tool = (await list()).find((t) => t.name === "delete_page")!;
+  assert.deepEqual(tool.inputSchema.required, ["id"]);
+  assert.match(tool.description, /only when the user has asked, in so many words, to delete/);
+  assert.match(tool.description, /cannot be undone/);
+});
+
+test("create_page refuses content of the other kind before anything is created", async () => {
+  const doc = "<!DOCTYPE html><html><body>hi</body></html>";
+  const refused: [string, unknown, RegExp][] = [
+    ["a Free page without html", { kind: "page", title: "Launch" }, /needs its HTML document in "html"/],
+    ["a Free page with slides", { kind: "page", title: "Launch", html: doc, slides: ["## a"] }, /takes "html", not "slides"/],
+    ["a Free page with a theme and values", { kind: "page", title: "Launch", html: doc, theme: "vault", values: [] }, /not "values", "theme"/],
+    ["a Free page that is not a document", { kind: "page", title: "Launch", html: "<h1>hi</h1>" }, /one complete HTML document/],
+    ["slides given html", { title: "Launch", html: doc }, /pass kind "page"/],
+    ["slides with no slides", { kind: "slides", title: "Launch" }, /at least one slide/],
+    ["no title", { kind: "page", title: " ", html: doc }, /needs a title/],
+  ];
+  for (const [what, args, reason] of refused) {
+    const r = await call("create_page", args);
+    assert.equal(r.isError, true, what);
+    assert.match(r.content[0].text, reason, what);
+  }
 });
 
 const form = () => { const body = new FormData(); body.append("file", new File(["hello"], "note.txt", { type: "text/plain" })); return body; };

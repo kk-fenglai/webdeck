@@ -4,7 +4,7 @@ import { trackerScript } from "@webdeck/deck";
 import { loadPublication, loadPublicationLangs } from "@/lib/publish";
 import { langSwitcher, pickLang } from "@/lib/langs";
 import { gateToken, verifyPassword } from "@/lib/crypto";
-import { closedReason, emailGate, passwordGate, unavailable } from "@/lib/gate";
+import { closedReason, emailGate, passwordGate, readerGate, unavailable } from "@/lib/gate";
 import { auth } from "@/lib/auth";
 import { isMemberOf } from "@/lib/tenant";
 import { pageDocUrl } from "@/lib/pages/doc";
@@ -31,15 +31,12 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
 
   const jar = await cookies();
   const q = req.nextUrl.searchParams;
-  if (pub.passwordHash) {
-    const ok = jar.get(`wd_g_${slug}`)?.value === (await gateToken(slug, pub.passwordHash));
-    if (!ok) return html(passwordGate({ title: deck.title, company, brand, error: q.get("e") === "pw", kind: deck.kind }), 401);
+  const gate = await readerGate(slug, pub, (name) => jar.get(name)?.value);
+  if (gate.blocked) {
+    const opts = { title: deck.title, company, brand, kind: deck.kind };
+    return html(gate.blocked === "password" ? passwordGate({ ...opts, error: q.get("e") === "pw" }) : emailGate({ ...opts, error: q.get("e") === "em" }), 401);
   }
-  let email: string | null = null;
-  if (pub.requireEmail) {
-    email = jar.get(`wd_e_${slug}`)?.value ?? null;
-    if (!email) return html(emailGate({ title: deck.title, company, brand, error: q.get("e") === "em", kind: deck.kind }), 401);
-  }
+  const { email } = gate;
 
   // owner / team views are never counted (PRD 5.6)
   let owner = false;
@@ -54,7 +51,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
       email: email ?? undefined,
     });
     const src = await pageDocUrl(pub.versionId, false, DOC_TTL, pub.id);
-    return html(frameWrapper({ title: deck.title, lang: deck.lang, src, head: tracker }), 200, {
+    return html(frameWrapper({ title: deck.title, lang: deck.lang, src, head: tracker, answersUrl: `/p/${slug}/answers` }), 200, {
       "content-security-policy": wrapperCsp(new URL(appUrl("")).origin),
       "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0", vary: "cookie",
     });

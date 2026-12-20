@@ -164,3 +164,79 @@ test("links that leave the page open in a new tab; same-page # links stay", () =
   }
   click({ target: { closest: () => null } });
 });
+
+test("the questions script is added only to a page that asks questions, after the reporter", () => {
+  assert.doesNotMatch(doc(`<body><p>x</p></body>`), /wd:answers/);
+  const out = doc(`<body><fieldset DATA-WD-QUESTION="q"></fieldset></body>`);
+  assert.ok(out.indexOf("wd:scroll") < out.indexOf("wd:answers"));
+  assert.ok(out.endsWith("</script></body>"));
+});
+
+/** Runs the wrapper's script with a stub frame and fetch; returns a way to post from a window and what came back. */
+function wrapper(answersUrl: string | undefined, respond: () => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>) {
+  const out = frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", answersUrl });
+  const script = /<script>([\s\S]*?)<\/script><\/body>/.exec(out)![1];
+  const replies: unknown[] = [];
+  const fetches: { url: string; init: { method: string; headers: Record<string, string>; body: string; credentials: string } }[] = [];
+  const frame = { contentWindow: { postMessage: (m: unknown, target: string) => { assert.equal(target, "*"); replies.push(JSON.parse(JSON.stringify(m))); } } };
+  let onMessage: (e: unknown) => void = () => {};
+  vm.runInNewContext(script, {
+    document: { getElementById: (id: string) => (id === "wd-frame" ? frame : null) },
+    addEventListener: (t: string, fn: (e: unknown) => void) => { if (t === "message") onMessage = fn; },
+    fetch: (url: string, init: (typeof fetches)[number]["init"]) => { fetches.push({ url, init }); return respond(); },
+    JSON, Object, Array, isFinite,
+  });
+  const send = async (data: unknown, source: unknown = frame.contentWindow) => { onMessage({ source, data }); await new Promise((r) => setTimeout(r, 0)); };
+  return { replies, fetches, send };
+}
+
+const answers = { type: "wd:answers", id: 7, name: "Ann", answers: { q: ["a"] } };
+const res = (status: number, body: unknown = {}) => async () => ({ ok: status < 300, status, json: async () => body });
+
+test("the wrapper posts the frame's answers to its answers URL and reports success", async () => {
+  const w = wrapper("/p/abc/answers", res(200));
+  await w.send(answers);
+  assert.equal(w.fetches.length, 1);
+  assert.equal(w.fetches[0].url, "/p/abc/answers");
+  assert.deepEqual({ ...w.fetches[0].init, headers: { ...w.fetches[0].init.headers } }, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Ann", answers: { q: ["a"] } }), credentials: "same-origin",
+  });
+  assert.deepEqual(w.replies, [{ type: "wd:answers:done", id: 7, ok: true }]);
+});
+
+test("the wrapper maps the answers route's refusals to what the frame shows", async () => {
+  const cases: [() => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>, string][] = [
+    [res(400, { error: "invalid" }), "invalid"], [res(401), "closed"], [res(403), "closed"], [res(404), "closed"], [res(410), "closed"],
+    [res(429, { error: "rate" }), "rate"], [res(429, { error: "full" }), "full"], [res(500), "network"],
+    [() => Promise.reject(new Error("offline")), "network"],
+  ];
+  for (const [respond, error] of cases) {
+    const w = wrapper("/p/abc/answers", respond);
+    await w.send(answers);
+    assert.deepEqual(w.replies, [{ type: "wd:answers:done", id: 7, ok: false, error }], error);
+  }
+});
+
+test("the wrapper without an answers URL answers preview and sends nothing", async () => {
+  const w = wrapper(undefined, res(200));
+  await w.send(answers);
+  assert.deepEqual(w.fetches, []);
+  assert.deepEqual(w.replies, [{ type: "wd:answers:done", id: 7, ok: false, error: "preview" }]);
+});
+
+test("the wrapper ignores other windows and refuses malformed answers", async () => {
+  const w = wrapper("/p/abc/answers", res(200));
+  await w.send(answers, {});
+  assert.deepEqual(w.replies, []);
+  for (const bad of [{ ...answers, name: 1 }, { ...answers, name: "x".repeat(201) }, { ...answers, answers: [] }, { ...answers, answers: null }, { ...answers, answers: { q: ["x".repeat(17000)] } }]) {
+    await w.send(bad);
+  }
+  assert.deepEqual(w.fetches, []);
+  assert.equal(w.replies.length, 5);
+  assert.ok(w.replies.every((r) => (r as { error: string }).error === "invalid"));
+});
+
+test("the answers URL cannot close the wrapper's script", () => {
+  const out = frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", answersUrl: `/p/x</script><script>alert(1)//` });
+  assert.equal((out.match(/<\/script>/g) ?? []).length, 1);
+});
