@@ -22,7 +22,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, justPubl
   placeholders: { total: number; pages: number[] };
   justPublished: boolean; actions: { publish: FormAction; revoke: FormAction }; canManage: boolean;
 }) {
-  const { t, fmtDate } = await getI18n();
+  const { t, lang, fmtDate } = await getI18n();
   const slides = deck.kind !== "page";
   const live = pub && !pub.revokedAt;
   const url = pub ? shareUrl(pub.slug) : null;
@@ -87,7 +87,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, justPubl
         {placeholders.total > 0 && (
           <p role="status" className="note-warn">
             {placeholders.pages.length
-              ? t("还有 {n} 处待补充，在第 {pages} 页。现在发布，对方会看到这些标记。", { n: placeholders.total, pages: placeholders.pages.join("、") })
+              ? t("还有 {n} 处待补充，在第 {pages} 页。现在发布，对方会看到这些标记。", { n: placeholders.total, pages: placeholders.pages.join(lang === "zh" ? "、" : ", ") })
               : t("还有 {n} 处待补充。现在发布，对方会看到这些标记。", { n: placeholders.total })}
           </p>
         )}
