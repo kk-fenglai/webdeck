@@ -5,7 +5,7 @@ export const LOCK_TTL_MS = 5 * 60_000;
 
 export type LockState = "free" | "mine" | { heldBy: string };
 
-/** What GET /api/pages/[id]/lock answers and the page studio shows: who edits, and the page's current version. */
+/** What GET /api/pages/[id]/lock answers and the studios show: who edits, and the page's current version. */
 export type LockView = { state: "free" | "mine" | "held"; name?: string; versionId: string | null };
 
 export function lockState(row: { lockedBy: string | null; lockedUntil: Date | null }, me: string, now: Date): LockState {

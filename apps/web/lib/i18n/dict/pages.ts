@@ -14,7 +14,6 @@ export const PAGES: Record<string, string> = {
   "根据这些文件做一个页面": "Make a page from these files",
   "{name} 正在让 AI 修改": "{name} is having the AI edit this page",
   "有人正在让 AI 修改": "Someone is having the AI edit this page",
-  "你正在另一个窗口让 AI 修改": "You are having the AI edit this page in another window",
   正在想怎么改: "Working out the changes",
   读你的要求和现在的页面: "Reading your request and the current page",
   正在构思页面: "Planning the page",

@@ -5,6 +5,9 @@ import { deckMessages, decks } from "@/lib/db/schema";
 import { currentMembership } from "@/lib/tenant";
 import { unlinkedAttachments } from "@/lib/slides/content";
 import { requireLevel } from "@/lib/slides/permissions";
+import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
+import { TOO_SLOW, TURN_BUDGET_MS } from "@/lib/pages/run-page-turn";
+import { turnResponse } from "@/lib/pages/turn-stream";
 import { MAX_MESSAGE, runTurn } from "@/lib/slides/run-turn";
 import { loadDeckData, loadSources } from "@/lib/slides/store";
 import { reportSlides } from "@/lib/slides/turn";
@@ -29,7 +32,9 @@ function parseBody(raw: unknown): Body | null {
 /**
  * One chat turn of the report studio. Sends `turn` with the stored user message id, then streams the model
  * output as server-sent events named after ReportEvent.type (data, slide, reply, error); after a clean end it
- * verifies, merges and saves the turn and sends a final `done` event. Nothing is saved on error or when the client disconnects.
+ * verifies, merges and saves the turn and sends a final `done` event, or `answered` when the AI only replied. Nothing
+ * is saved on error. The turn runs under the page's lock and goes on when the client disconnects; while the lock is
+ * held, by anyone, the answer is 409 and the message is not stored.
  */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const m = await currentMembership();
@@ -55,38 +60,32 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     loadSources(deck.id),
   ]);
   if (unlinkedAttachments(attachments, sources.map((s) => s.id)).length) return NextResponse.json({ error: "bad attachments" }, { status: 400 });
-  // Only a user message that never got a reply may be replaced (and only in this deck).
-  const replaced = retryOf ? markFailedTurns(stored).find((s) => s.id === retryOf && s.failed) : undefined;
-  if (replaced) await db.delete(deckMessages).where(and(eq(deckMessages.id, replaced.id), eq(deckMessages.deckId, deck.id)));
-  const [userMessage] = await db.insert(deckMessages).values({ deckId: deck.id, userId: m.user.id, role: "user", content: message, attachments, slideIndex }).returning();
+  // One turn at a time, by anyone and also by this user (another tab, a double submit): the lock also tells a page
+  // opened meanwhile that it is being written.
+  if (!(await acquireLock(deck.id, m.user.id, { renew: false }))) {
+    return NextResponse.json({ error: busyMessage(await lockHolderName(deck.id, m.user.id)) }, { status: 409 });
+  }
+  const release = () => releaseLock(deck.id, m.user.id).catch((e) => console.error("[webdeck] release page lock", deck.id, e));
+  let userMessage: typeof deckMessages.$inferSelect;
+  try {
+    // Only a user message that never got a reply may be replaced (and only in this deck).
+    const replaced = retryOf ? markFailedTurns(stored).find((s) => s.id === retryOf && s.failed) : undefined;
+    if (replaced) await db.delete(deckMessages).where(and(eq(deckMessages.id, replaced.id), eq(deckMessages.deckId, deck.id)));
+    [userMessage] = await db.insert(deckMessages).values({ deckId: deck.id, userId: m.user.id, role: "user", content: message, attachments, slideIndex }).returning();
+  } catch (e) {
+    await release();
+    throw e;
+  }
 
-  const abort = new AbortController();
-  if (req.signal.aborted) abort.abort();
-  else req.signal.addEventListener("abort", () => abort.abort(), { once: true });
-  const encoder = new TextEncoder();
-
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const send = (ev: { type: string } & Record<string, unknown>) => {
-        if (abort.signal.aborted) return;
-        try { controller.enqueue(encoder.encode(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`)); } catch { abort.abort(); }
-      };
-      send({ type: "turn", messageId: userMessage.id });
-      try {
-        const turn = await runTurn({
-          deck, org: m.org, userId: m.user.id, message, slideIndex, slides, page: !deck.departmentId,
-          stored, data, sources, signal: abort.signal, onEvent: send,
-        });
-        if (turn.status === "saved") send({ type: "done", markdown: turn.markdown, data: turn.data, notices: turn.notices, versionId: turn.versionId });
-        else if (turn.status === "failed") send({ type: "error", message: turn.message });
-      } finally {
-        try { controller.close(); } catch { /* already closed by a disconnect */ }
-      }
-    },
-    cancel() { abort.abort(); },
-  });
-
-  return new Response(stream, {
-    headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store, no-transform", "x-accel-buffering": "no" },
+  return turnResponse(async (send) => {
+    send({ type: "turn", messageId: userMessage.id });
+    // released before the last event: whoever hears that the turn ended may start the next one at once
+    const turn = await runTurn({
+      deck, org: m.org, userId: m.user.id, message, slideIndex, slides, page: !deck.departmentId,
+      stored, data, sources, mayAsk: true, signal: AbortSignal.timeout(TURN_BUDGET_MS), onEvent: send,
+    }).finally(release);
+    if (turn.status === "saved") send({ type: "done", markdown: turn.markdown, data: turn.data, notices: turn.notices, versionId: turn.versionId });
+    else if (turn.status === "replied") send({ type: "answered" });
+    else send({ type: "error", message: turn.status === "aborted" ? TOO_SLOW : turn.message });
   });
 }

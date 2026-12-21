@@ -14,8 +14,13 @@ type FormAction = (formData: FormData) => Promise<void>;
  * written for slides sent to a customer. Without `canManage` (an editor) the panel only publishes: the access settings
  * and revoking are 可管理's, and the server keeps them out of an editor's publish too.
  */
-export async function PublishPanel({ deck, pub, latestVersion, justPublished, actions, canManage }: {
-  deck: Deck; pub: Pub | null; latestVersion: number; justPublished: boolean; actions: { publish: FormAction; revoke: FormAction }; canManage: boolean;
+export async function PublishPanel({ deck, pub, outdated, placeholders, justPublished, actions, canManage }: {
+  deck: Deck; pub: Pub | null;
+  /** The content changed since the link was published. */
+  outdated: boolean;
+  /** What is still marked to be filled in; `pages` is empty where there are no page numbers. */
+  placeholders: { total: number; pages: number[] };
+  justPublished: boolean; actions: { publish: FormAction; revoke: FormAction }; canManage: boolean;
 }) {
   const { t, fmtDate } = await getI18n();
   const slides = deck.kind !== "page";
@@ -45,7 +50,8 @@ export async function PublishPanel({ deck, pub, latestVersion, justPublished, ac
                   </>
                 )}
               </div>
-              <p className="mt-2 text-xs text-muted">{t("线上版本：第 {n} 版 · 发布于 {a} · 最近更新 {b}", { n: pub!.version, a: fmtDate(pub!.publishedAt), b: fmtDate(pub!.updatedAt) })}{latestVersion > pub!.version ? " · " + t("编辑器已到第 {n} 版，点下方「发布当前版本」同步", { n: latestVersion }) : ""}</p>
+              <p className="mt-2 text-xs text-muted">{t("线上版本：第 {n} 版 · 发布于 {a} · 最近更新 {b}", { n: pub!.version, a: fmtDate(pub!.publishedAt), b: fmtDate(pub!.updatedAt) })}</p>
+              {outdated && <p className="mt-2 text-sm">{t("发布后又改过内容，客户看到的还是旧的。点下方「发布更新」同步。")}</p>}
             </div>
             <div className="flex items-start gap-5">
               <div className="shrink-0 rounded-2xl border border-line p-2" dangerouslySetInnerHTML={{ __html: qr! }} />
@@ -78,8 +84,15 @@ export async function PublishPanel({ deck, pub, latestVersion, justPublished, ac
           <label className="flex items-center gap-2"><input type="checkbox" name="requireEmail" defaultChecked={pub?.requireEmail ?? false} /> {t("需要留邮箱才能查看")}</label>
         </div>
         </>}
+        {placeholders.total > 0 && (
+          <p role="status" className="note-warn">
+            {placeholders.pages.length
+              ? t("还有 {n} 处待补充，在第 {pages} 页。现在发布，对方会看到这些标记。", { n: placeholders.total, pages: placeholders.pages.join("、") })
+              : t("还有 {n} 处待补充。现在发布，对方会看到这些标记。", { n: placeholders.total })}
+          </p>
+        )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <button className="btn-primary" type="submit">{live ? (latestVersion > pub!.version ? t("发布当前版本（第 {n} 版）", { n: latestVersion }) : t("保存设置")) : t("发布")}</button>
+          <button className="btn-primary" type="submit">{t(!live ? "发布" : outdated ? "发布更新" : "保存设置")}</button>
           {canManage ? (
             <p className="text-sm text-muted">
               <span className="group-has-[[data-pw-toggle]:checked]:hidden">{t("拿到链接的人都能打开")}</span>

@@ -10,7 +10,8 @@ import { sourceBody } from "@/lib/slides/source-text";
 import { loadSources } from "@/lib/slides/store";
 import { markFailedTurns } from "@/lib/slides/studio";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
-import { runPageTurn, type PageEvent } from "@/lib/pages/run-page-turn";
+import { runPageTurn } from "@/lib/pages/run-page-turn";
+import { turnResponse } from "@/lib/pages/turn-stream";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -29,8 +30,8 @@ function parseBody(raw: unknown): Body | null {
 
 /**
  * One chat turn of a free page. Sends `turn` with the stored user message id, then server-sent events named after
- * PageEvent.type (progress, images, reply) and a final `done` or `error`. Nothing is saved on error or when the
- * client disconnects. Takes the page's lock before storing the message, and answers 409 without storing it while the
+ * PageEvent.type (progress, images, reply) and a final `done` or `error`. Nothing is saved on error; the turn
+ * goes on when the client disconnects. Takes the page's lock before storing the message, and answers 409 without storing it while the
  * lock is held, by anyone.
  */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -69,33 +70,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     throw e;
   }
 
-  const abort = new AbortController();
-  if (req.signal.aborted) abort.abort();
-  else req.signal.addEventListener("abort", () => abort.abort(), { once: true });
-  const encoder = new TextEncoder();
-
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const send = (ev: PageEvent | { type: "turn"; messageId: string }) => {
-        if (abort.signal.aborted) return;
-        try { controller.enqueue(encoder.encode(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`)); } catch { abort.abort(); }
-      };
-      send({ type: "turn", messageId: userMessage.id });
-      try {
-        const turn = await runPageTurn({
-          deck, userId: m.user.id, message, signal: abort.signal, onEvent: send, lockHeld: true,
-          attachments: sources.map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
-        });
-        if (turn.status === "saved") send({ type: "done", versionId: turn.versionId });
-        else if (turn.status === "failed") send({ type: "error", message: turn.message });
-      } finally {
-        try { controller.close(); } catch { /* already closed by a disconnect */ }
-      }
-    },
-    cancel() { abort.abort(); },
-  });
-
-  return new Response(stream, {
-    headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store, no-transform", "x-accel-buffering": "no" },
+  return turnResponse(async (send) => {
+    send({ type: "turn", messageId: userMessage.id });
+    const turn = await runPageTurn({
+      deck, userId: m.user.id, message, company: m.org.brand.companyName || m.org.name, signal: new AbortController().signal, onEvent: send, lockHeld: true,
+      attachments: sources.map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
+    });
+    if (turn.status === "saved") send({ type: "done", versionId: turn.versionId });
+    else if (turn.status === "failed") send({ type: "error", message: turn.message });
   });
 }
