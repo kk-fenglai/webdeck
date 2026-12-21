@@ -17,8 +17,8 @@
   var mode = null;
   var root = document.documentElement, body = document.body;
   var T = /^zh/i.test(root.lang || "")
-    ? { present: "放映", back: "返回网页", pages: " 页", noNotes: "（本页无备注）", more: "展开全部 {n} 行", nav: "章节" }
-    : { present: "Present", back: "Back to page", pages: " slides", noNotes: "(No notes for this slide)", more: "Show all {n} rows", nav: "Sections" };
+    ? { present: "放映", back: "返回网页", pages: " 页", noNotes: "（本页无备注）", more: "展开全部 {n} 行", nav: "章节", swipe: "左右滑动看完整内容" }
+    : { present: "Present", back: "Back to page", pages: " slides", noNotes: "(No notes for this slide)", more: "Show all {n} rows", nav: "Sections", swipe: "Swipe sideways to see all of it" };
 
   function el(tag, cls) { var e = document.createElement(tag); e.className = cls; return e; }
   function each(list, fn) { Array.prototype.forEach.call(list, fn); }
@@ -48,9 +48,23 @@
     var b = el("button", "wd-more");
     b.type = "button";
     b.textContent = T.more.replace("{n}", rows.length);
-    b.onclick = function () { hidden.forEach(function (r) { r.classList.remove("wd-fold"); }); b.remove(); };
+    b.onclick = function () { hidden.forEach(function (r) { r.classList.remove("wd-fold"); }); b.remove(); swipeHint(t); };
     t.parentNode.insertBefore(b, t.nextSibling);
   }
+
+  // On a phone a wide table or chart scrolls sideways and looks merely cut off: a line above it says so until it is scrolled.
+  function swipeHint(node) {
+    var before = node.previousElementSibling, hint = before && before.classList.contains("wd-swipe") ? before : null;
+    var wide = getComputedStyle(node).overflowX === "auto" && node.scrollWidth > node.clientWidth + 8;
+    if (wide === !!hint) return;
+    if (hint) { hint.remove(); return; }
+    hint = el("div", "wd-swipe");
+    hint.setAttribute("aria-hidden", "true");
+    hint.textContent = T.swipe;
+    node.parentNode.insertBefore(hint, node);
+    node.addEventListener("scroll", function () { hint.classList.add("wd-done"); }, { once: true, passive: true });
+  }
+  function swipeHints(s) { each(s.querySelectorAll("table, .wd-chart"), function (t) { if (!t.closest(".notes")) swipeHint(t); }); }
 
   function tag(node, n) {
     if (node.classList.contains("notes")) return n;
@@ -97,6 +111,7 @@
     var s = slides[i];
     if (s.classList.contains("wd-in")) return;
     s.classList.add("wd-in");
+    swipeHints(s);
     if (!calm()) each(s.querySelectorAll(".wd-v"), count);
   }
 
@@ -302,7 +317,11 @@
   function askTick() { if (mode !== "present" && raf === null) raf = requestAnimationFrame(scrollTick); }
   window.addEventListener("scroll", function () { untip(); askTick(); }, { passive: true });
 
-  window.addEventListener("resize", function () { layout(); askTick(); });
+  window.addEventListener("resize", function () {
+    layout();
+    if (mode === "web") slides.forEach(function (s) { if (s.classList.contains("wd-in")) swipeHints(s); });
+    askTick();
+  });
   window.addEventListener("hashchange", function () {
     var n = parseInt((location.hash.match(/^#\/(\d+)/) || [])[1], 10);
     if (n && n - 1 !== index) jump(n - 1);
