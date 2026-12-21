@@ -1,6 +1,7 @@
 // Pure helpers for the report studio UI and its server actions: which values a slide uses, manual edits,
 // failed chat turns, and what the preview shows while a turn is streaming. No DB, no React.
 import { computeDerived, formatValue, isPercentFraction, percentText, type DeckChart, type DeckData, type DeckValue } from "../../../../packages/deck/src/data";
+import { checkDerived } from "./derived";
 import { assembleMarkdown } from "./turn";
 
 const VALUE_REF = /\{\{v[:：]\s*([\w.-]+)\s*\}\}/g;
@@ -119,7 +120,7 @@ export function previewMarkdown(base: string, streamed: string[], slideIndex: nu
 /** Data for the preview while streaming: incoming values and charts on top of the saved ones, manual edits winning, derived recomputed. */
 export function streamingData(current: DeckData, values: DeckValue[], charts: DeckChart[]): DeckData {
   const merged: Record<string, DeckValue> = { ...current.values };
-  for (const v of values) if (!current.values[v.key]?.edited) merged[v.key] = v;
+  for (const v of checkDerived(values, current.values).values) if (!current.values[v.key]?.edited) merged[v.key] = v;
   const forCompute = Object.fromEntries(Object.entries(merged).map(([k, v]) => [k, v.edited ? { ...v, source: null } : v]));
   const computed = computeDerived(forCompute);
   const out = Object.fromEntries(Object.entries(merged).map(([k, v]) => [k, v.edited ? v : computed[k]]));

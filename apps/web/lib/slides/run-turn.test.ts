@@ -14,10 +14,11 @@ const data = (values: { key: string; value: number }[]) => `<data>${JSON.stringi
 const slide = (md: string) => `<slide>\n${md}\n</slide>`;
 
 /** A turn whose model calls play the given scripts in order; a call beyond the scripts fails the test. */
-function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal; afterCall?: (n: number) => void } = {}) {
+function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal; afterCall?: (n: number) => void; mayAsk?: boolean } = {}) {
   const calls: ReportStreamOpts[] = [];
   const events: TurnEvent[] = [];
   const saved: Saved[] = [];
+  const replies: string[] = [];
   const logs: Logged[] = [];
   const io: TurnIo = {
     stream: async function* (opts) {
@@ -34,16 +35,17 @@ function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal;
       }
     },
     save: async (t) => { saved.push(t); return { versionId: "v1", markdown: t.slides.join("\n\n---\n\n"), data: { values: {}, charts: {} }, notices: [] }; },
+    reply: async (r) => { replies.push(r.reply); },
     log: async (row) => { logs.push(row); },
   };
   const outcome = runTurn({
     deck: { id: "deck-1", theme: "default", lang: "zh-CN", title: "季度汇报", markdown: "# 旧的一页" } as typeof decks.$inferSelect,
-    org: { id: "org-1" } as typeof orgs.$inferSelect, userId: "user-1",
+    org: { id: "org-1", name: "小王家具厂", brand: {} } as typeof orgs.$inferSelect, userId: "user-1",
     message: "写第三季度汇报", slideIndex: o.slideIndex ?? null, slides: ["# 一", "## 二", "## 三"], page: true,
-    stored: [], data: { values: {}, charts: {} }, sources: [], signal: o.signal, onEvent: (ev) => events.push(ev),
+    stored: [], data: { values: {}, charts: {} }, sources: [], mayAsk: o.mayAsk ?? true, signal: o.signal, onEvent: (ev) => events.push(ev),
   }, io);
   const slides = () => events.flatMap((ev) => (ev.type === "slide" ? [[ev.index, ev.markdown]] : []));
-  return { outcome, calls, events, saved, logs, slides };
+  return { outcome, calls, events, saved, replies, logs, slides };
 }
 
 test("a page cut off after two slides is finished by a call that writes only the rest", async () => {
@@ -174,4 +176,33 @@ test("a one-slide change reports the slide it is writing at its own place", asyn
   const t = turn([[ "<slide>\n## 二", "改\n</slide><reply>改好了</reply>", end()]], { slideIndex: 1 });
   assert.equal((await t.outcome).status, "saved");
   assert.deepEqual(t.events.filter((ev) => ev.type === "writing").map((ev) => ev.type === "writing" && ev.part === "slide" && ev.index), [1]);
+});
+
+test("an answer without a page is kept as a reply: no version, no error", async () => {
+  const t = turn([["<reply>想做什么？</reply>", end()]]);
+  assert.deepEqual(await t.outcome, { status: "replied", reply: "想做什么？" });
+  assert.deepEqual(t.replies, ["想做什么？"]);
+  assert.equal(t.saved.length, 0);
+});
+
+test("with nobody to answer, a question fails the turn and is its logged reason", async () => {
+  const t = turn([["<reply>想做什么？</reply>", end()]], { mayAsk: false });
+  assert.deepEqual(await t.outcome, { status: "failed", message: "想做什么？" });
+  assert.equal(t.logs.at(-1)?.error, "想做什么？");
+  assert.deepEqual([t.replies.length, t.saved.length], [0, 0]);
+});
+
+test("an answer that changes numbers but writes no page goes to the save, which refuses it", async () => {
+  const t = turn([[data([{ key: "a", value: 1 }]), "<reply>改好了</reply>", end()]]);
+  await t.outcome;
+  assert.deepEqual([t.replies.length, t.saved.length], [0, 1]);
+});
+
+test("a change to a page keeps the page's language and the author's company is a known fact", async () => {
+  const t = turn([[slide("# 一"), "<reply>完</reply>", end()]]);
+  await t.outcome;
+  const sent = (markdown: string) => reportMessages({ ...t.calls[0], instruction: "add a cover", markdown })[0].content;
+  assert.match(sent("# 旧的一页"), /^Page language: the language the current page is written in/);
+  assert.match(sent(""), /^Page language: the language the instruction at the end is written in/);
+  assert.match(sent(""), /小王家具厂/);
 });

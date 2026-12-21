@@ -6,7 +6,7 @@ import { findSlots } from "../pages/slots";
 import { parseQuestions } from "../pages/survey";
 import { DRAFT_SYSTEM, EDIT_SYSTEM, REWRITE_SYSTEM, draftPage, editPage, pageReply } from "./page";
 
-const turn = { message: "写一页", attachments: [], signal: new AbortController().signal };
+const turn = { message: "写一页", company: "小王家具厂", attachments: [], signal: new AbortController().signal };
 
 test("mock draft streams a whole page with one image to draw and a reply", async () => {
   let out = "";
@@ -50,6 +50,14 @@ test("every page prompt carries the questions contract", () => {
     assert.match(prompt, /type="checkbox"/);
     assert.match(prompt, /Do not write a name field, a submit button/);
     assert.match(prompt, /keep the data-wd-question IDs and option values/);
+  }
+});
+
+test("a change keeps the page's language; only a first draft follows the message", () => {
+  assert.match(DRAFT_SYSTEM, /in the language of the employee's message/);
+  for (const prompt of [EDIT_SYSTEM, REWRITE_SYSTEM]) {
+    assert.match(prompt, /Keep the page in the language it is written in/);
+    assert.doesNotMatch(prompt, /in the language of the employee's message/);
   }
 });
 

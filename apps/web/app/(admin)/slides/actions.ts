@@ -5,14 +5,15 @@ import { revalidatePath } from "next/cache";
 import { and, asc, eq, ilike, inArray, isNull, or } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
-import { deckPermissions, deckTranslations, deckValues, deckVersions, decks, departments, members, publications, users } from "@/lib/db/schema";
+import { deckPermissions, deckTranslations, deckValues, decks, departments, members, publications, users } from "@/lib/db/schema";
 import { requireMembership, type Membership } from "@/lib/tenant";
 import { accessFor, loadSpace, requireLevel } from "@/lib/slides/permissions";
-import { loadDeckData } from "@/lib/slides/store";
+import { loadDeckData, restoreVersion } from "@/lib/slides/store";
 import { applyManualEdit } from "@/lib/slides/studio";
 import { periodFor } from "@/lib/slides/period";
-import { pageLang } from "@/lib/first-turn";
-import { createVersion, revokePublication, snapshotLanguages } from "@/lib/publish";
+import { nextTitle, pageLang } from "@/lib/first-turn";
+import { revokePublication, snapshotLanguages } from "@/lib/publish";
+import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
 import { translateMarkdown } from "@/lib/ai/translate";
 import { aiAvailable, describeAiError } from "@/lib/ai/client";
 import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
@@ -162,9 +163,10 @@ export async function updateReportInfo(deckId: string, input: { title: string; d
  */
 export async function saveReportText(deckId: string, markdown: string): Promise<ActionResult<null>> {
   return attempt(async () => {
-    await slides(deckId, "edit");
+    const { deck } = await slides(deckId, "edit");
     if (!markdown.trim() || markdown.length > 400_000) throw new ActionError("内容无效");
-    await db.update(decks).set({ markdown, updatedAt: new Date() }).where(eq(decks.id, deckId));
+    const title = nextTitle(deck.title, deck.markdown, markdown) ?? deck.title;
+    await db.update(decks).set({ markdown, title, updatedAt: new Date() }).where(eq(decks.id, deckId));
     return null;
   });
 }
@@ -225,17 +227,22 @@ export async function revokeSlidesLink(formData: FormData) {
   redirect(`/slides/${id}?tab=publish`);
 }
 
-/** Makes an earlier version's Markdown the draft again; the link keeps what was published until the next publish. */
-export async function restoreSlidesVersion(deckId: string, version: number): Promise<ActionResult<{ markdown: string }>> {
+/**
+ * Makes an earlier version, with the numbers it had, the draft again; the link keeps what was published until the next
+ * publish. Takes the edit lock, so it cannot land in the middle of an AI turn.
+ */
+export async function restoreSlidesVersion(deckId: string, version: number): Promise<ActionResult<{ markdown: string; data: DeckData }>> {
   return attempt(async () => {
-    const { m, deck } = await slides(deckId, "edit");
-    const [v] = await db.select({ markdown: deckVersions.markdown }).from(deckVersions)
-      .where(and(eq(deckVersions.deckId, deckId), eq(deckVersions.version, version))).limit(1);
-    if (!v) throw new ActionError("版本不存在");
-    await db.update(decks).set({ markdown: v.markdown, updatedAt: new Date() }).where(eq(decks.id, deckId));
-    await createVersion({ ...deck, markdown: v.markdown }, m.org, v.markdown, m.user.id, `回退到第 ${version} 版`, await loadDeckData(deckId));
-    revalidatePath(`/slides/${deckId}`);
-    return { markdown: v.markdown };
+    const { m } = await slides(deckId, "edit");
+    if (!(await acquireLock(deckId, m.user.id, { renew: false }))) throw new ActionError(busyMessage(await lockHolderName(deckId, m.user.id)));
+    try {
+      const restored = await restoreVersion(deckId, m.org, m.user.id, version);
+      if (!restored) throw new ActionError("版本不存在");
+      revalidatePath(`/slides/${deckId}`);
+      return { markdown: restored.markdown, data: restored.data };
+    } finally {
+      await releaseLock(deckId, m.user.id);
+    }
   });
 }
 

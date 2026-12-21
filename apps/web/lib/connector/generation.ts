@@ -233,7 +233,7 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
     if (deck.kind === "page") {
       lockHandedOver = true;
       const turn = await runPageTurn({
-        deck, userId: m.user.id, message: r.instruction, signal: new AbortController().signal, onEvent: () => {}, lockHeld: true,
+        deck, userId: m.user.id, message: r.instruction, company: m.org.brand.companyName || m.org.name, signal: new AbortController().signal, onEvent: () => {}, lockHeld: true,
         // the request's time limit counts from its start, and gathering the material spent part of it
         budgetMs: TURN_BUDGET_MS - (Date.now() - startedAt),
         attachments: sources.filter((s) => !failed.has(s.id)).map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
@@ -242,7 +242,7 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
     } else {
       await runTurn({
         deck, org: m.org, userId: m.user.id, message: r.instruction, slideIndex: null, slides: [], page: r.read,
-        stored: [], data: { values: {}, charts: {} }, sources,
+        stored: [], data: { values: {}, charts: {} }, sources, mayAsk: false,
       });
     }
   } catch (e) {

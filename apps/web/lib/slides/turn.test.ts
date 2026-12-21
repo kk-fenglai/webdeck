@@ -99,8 +99,8 @@ test("turnNotices describes dropped, corrected and source-changed values and sty
 });
 
 test("turnNotices falls back to the key and is empty when nothing happened", () => {
-  assert.deepEqual(turnNotices({ labels: {}, dropped: [], corrected: [], sourceChanged: [], styleProblems: [] }), []);
-  assert.deepEqual(turnNotices({ labels: {}, dropped: [{ key: "x", reason: "r" }], corrected: [], sourceChanged: [], styleProblems: [] }), ["「x」没有采用：r"]);
+  assert.deepEqual(turnNotices({ labels: {}, dropped: [], corrected: [], sourceChanged: [], mismatched: [], styleProblems: [] }), []);
+  assert.deepEqual(turnNotices({ labels: {}, dropped: [{ key: "x", reason: "r" }], corrected: [], sourceChanged: [], mismatched: [], styleProblems: [] }), ["「x」没有采用：r"]);
 });
 
 test("completedTurns keeps user+assistant pairs, skips failed turns and keeps the last N", () => {

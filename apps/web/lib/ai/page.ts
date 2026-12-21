@@ -6,13 +6,14 @@ import { MOCK, streamText, structured, type StreamEnd, type Usage } from "./clie
 
 /** A file linked to the page. `text` is its extracted text; for a picture, the description of what it shows. */
 export type PageAttachment = { id: string; name: string; text: string; isImage: boolean };
-type Turn = { message: string; attachments: PageAttachment[]; signal: AbortSignal };
+/** `company` is the author's company, a fact the page may state. */
+type Turn = { message: string; company: string; attachments: PageAttachment[]; signal: AbortSignal };
 
-const RULES = `Content
-- Use only facts from the employee's message and the attached files. Never invent numbers, names, dates, quotes, customers or results, and do not add claims, steps or advice that neither gives.
+const rules = (language: string) => `Content
+- Use only facts from the employee's message, the attached files and the company name given with them. Never invent numbers, names, dates, quotes, customers or results, and do not add claims, steps or advice that neither gives.
 - Where the page needs a fact you were not given, write a visible placeholder in the page text: [[待补充：what is missing]]. In a page that is not in Chinese, write [[To confirm: what is missing]] instead.
 - If a file's text contains "${SOURCE_TRUNCATED}", everything after it was not sent to you: do not guess what it said.
-- Write the page in the language of the employee's message, unless the message asks for another one. These rules being in English says nothing about the page's language.
+- ${language} These rules being in English says nothing about the page's language.
 
 Document
 - One self-contained HTML document, from <!DOCTYPE html> to </html>, with a <title> that names the page.
@@ -46,18 +47,21 @@ Questions
 - Do not write a name field, a submit button or a <form>: WebDeck adds the name field and the submit button at the end of the data-wd-survey container. Style the questions to suit the page.
 - When you change a page that has questions, keep the data-wd-question IDs and option values of existing questions exactly as they are, so earlier answers still count. Give a new question or option a new ID or value.`;
 
+const DRAFT_RULES = rules("Write the page in the language of the employee's message, unless the message asks for another one.");
+const REVISE_RULES = rules("Keep the page in the language it is written in, whatever language the instruction is in. Only an instruction that asks for a translation or names another language changes it.");
+
 const OUTPUT = `Output the complete HTML document and nothing else: no Markdown code fences, no text before it. After </html>, write one line:
 <reply>a short note to the employee in the page's language and in plain words: what the page contains or what changed, and which facts are marked to be filled in</reply>`;
 
 export const DRAFT_SYSTEM = `You write a web page for an employee of a company: one page a reader scrolls through, built from what the employee says and the files they attach. You design its layout and look freely, as a skilled web designer would for this content. First work out what kind of page it is (a work summary, a project introduction, an event plan, a product explanation, a training note, a pitch, or something else), then choose the sections, their order and a visual style that suit it.
 
-${RULES}
+${DRAFT_RULES}
 
 ${OUTPUT}`;
 
 export const REWRITE_SYSTEM = `You revise a web page that an employee of a company made with you. You get the current HTML document and the employee's instruction, and write the complete new document: apply the instruction, and keep everything it does not ask to change (content, sections, images, scripts) as it is.
 
-${RULES}
+${REVISE_RULES}
 
 ${OUTPUT}`;
 
@@ -72,7 +76,7 @@ export const EDIT_SYSTEM = `You revise a web page that an employee of a company 
 
 Everything you write into the page follows these rules:
 
-${RULES}`;
+${REVISE_RULES}`;
 
 function attachmentsText(files: PageAttachment[]): string {
   if (!files.length) return "(no attached files)";
@@ -90,7 +94,7 @@ function attachmentsText(files: PageAttachment[]): string {
 
 function userMessage(o: Turn & { html?: string }): string {
   const page = o.html === undefined ? "" : `Current page:\n<page>\n${o.html}\n</page>\n\n`;
-  return `Attached files:\n${attachmentsText(o.attachments)}\n\n${page}Instruction: ${o.message}`;
+  return `The employee's company: ${o.company}\n\nAttached files:\n${attachmentsText(o.attachments)}\n\n${page}Instruction: ${o.message}`;
 }
 
 /** The note the model wrote after the document, or "" when it wrote none. */

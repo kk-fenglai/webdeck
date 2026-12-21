@@ -7,10 +7,10 @@ import { db } from "@/lib/db";
 import { decks, type orgs } from "@/lib/db/schema";
 import { streamReport } from "@/lib/ai/slides";
 import { describeAiError, logRun } from "@/lib/ai/client";
-import { titleFromFirstDraft } from "@/lib/first-turn";
+import { nextTitle } from "@/lib/first-turn";
 import { markRunning } from "./running";
 import type { SourceFile } from "./sources";
-import { saveTurn } from "./store";
+import { saveReply, saveTurn } from "./store";
 import { endReason, newDraft, nextRepair, type AttemptEnd, type Repair } from "./attempts";
 import { ReportStreamParser, type ReportEvent, type ReportTag } from "./stream";
 import { completedTurns } from "./turn";
@@ -26,12 +26,14 @@ export type TurnEvent = Exclude<ReportEvent, { type: "error" }>
   | { type: "saving" };
 export type TurnOutcome =
   | ({ status: "saved" } & Awaited<ReturnType<typeof saveTurn>>)
+  /** The AI answered without writing a page: it needs to know more first. The reply is saved, no version is made. */
+  | { status: "replied"; reply: string }
   | { status: "failed"; message: string }
-  /** The signal fired: nothing was saved and nobody is waiting for an answer. */
+  /** The signal fired: nothing was saved and the caller stopped the turn. */
   | { status: "aborted" };
 
 /** What a turn reaches outside itself through. Tests replace it; everything else takes the default. */
-export type TurnIo = { stream: typeof streamReport; save: typeof saveTurn; log: typeof logRun };
+export type TurnIo = { stream: typeof streamReport; save: typeof saveTurn; reply: typeof saveReply; log: typeof logRun };
 
 /**
  * Writes one turn: streams the model, checks and saves what it wrote as a new version with the assistant's reply,
@@ -50,8 +52,10 @@ export async function runTurn(o: {
   /** The conversation before this turn's user message. */
   stored: { role: "user" | "assistant"; content: string }[];
   data: DeckData; sources: SourceFile[];
+  /** Whether the AI may answer with a question instead of a page; without it such a turn fails, with the answer as the reason. */
+  mayAsk: boolean;
   signal?: AbortSignal; onEvent?: (ev: TurnEvent) => void;
-}, io: TurnIo = { stream: streamReport, save: saveTurn, log: logRun }): Promise<TurnOutcome> {
+}, io: TurnIo = { stream: streamReport, save: saveTurn, reply: saveReply, log: logRun }): Promise<TurnOutcome> {
   const { deck, org, userId, message, slideIndex, signal } = o;
   const release = markRunning(deck.id);
   const log = (extra: Record<string, unknown>, run: Pick<Parameters<typeof logRun>[0], "usage" | "durationMs" | "status" | "error">) =>
@@ -81,6 +85,7 @@ export async function runTurn(o: {
     try {
       for await (const part of io.stream({
         orgId: org.id, deckId: deck.id, userId, theme: deck.theme, lang: deck.lang, page: o.page,
+        company: org.brand.companyName || org.name,
         history: completedTurns(o.stored, HISTORY_TURNS),
         instruction: message, markdown: slideIndex === null ? deck.markdown : o.slides[slideIndex], data: o.data,
         slideIndex, sources: o.sources, repair, signal,
@@ -129,12 +134,22 @@ export async function runTurn(o: {
     } while (repair);
     if (signal?.aborted || last.kind === "aborted") return { status: "aborted" };
     if (last.kind !== "complete") return { status: "failed", message: endReason(last) };
+    const asked = !draft.slides.some((s) => s.trim()) && !draft.values.length && !draft.charts.length ? draft.reply : "";
+    if (asked && !o.mayAsk) {
+      await log({ stage: "save" }, { durationMs: 0, status: "failed", error: asked });
+      return { status: "failed", message: asked };
+    }
     o.onEvent?.({ type: "saving" });
     try {
+      if (asked) {
+        await io.reply({ deckId: deck.id, slideIndex, reply: asked });
+        return { status: "replied", reply: asked };
+      }
+      const said = [...o.stored.filter((s) => s.role === "user").map((s) => s.content), message];
       const saved = await io.save({ deck, org, userId, instruction: message, slideIndex, slides: draft.slides, values: draft.values, charts: draft.charts, reply: draft.reply, rejected: draft.rejected,
-        userText: [...o.stored.filter((s) => s.role === "user").map((s) => s.content), message].join("\n"),
+        userText: said.join("\n"),
       });
-      const title = deck.markdown.trim() ? null : titleFromFirstDraft(deck.title, message, saved.markdown);
+      const title = nextTitle(deck.title, deck.markdown, saved.markdown, said);
       if (title) {
         await db.update(decks).set({ title }).where(eq(decks.id, deck.id));
         revalidatePath("/home");

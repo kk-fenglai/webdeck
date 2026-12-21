@@ -47,7 +47,7 @@ const defaultIo: PageTurnIo = {
 export const TURN_BUDGET_MS = 280_000;
 /** Images are drawn only when at least this much of the budget is left; otherwise they wait for a later turn. */
 const IMAGE_RESERVE_MS = 130_000;
-const TOO_SLOW = "这次修改太久了，没有保存，请换个简单点的说法再试";
+export const TOO_SLOW = "这次修改太久了，没有保存，请换个简单点的说法再试";
 
 /** Characters between two progress events while the page streams; the first chunk always sends one. */
 const PROGRESS_STEP = 400;
@@ -76,6 +76,8 @@ function imageNote(r: { generated: number; leftover: number; failed: number }, z
  */
 export async function runPageTurn(o: {
   deck: Deck; userId: string; message: string;
+  /** The name of the author's company, for the AI. */
+  company: string;
   /** The files linked to the page: what the model may cite, and the only files an image slot may show. */
   attachments: PageAttachment[];
   signal: AbortSignal; onEvent: (e: PageEvent) => void;
@@ -84,11 +86,11 @@ export async function runPageTurn(o: {
   /** How long the model may work, when the request already spent part of its time limit; TURN_BUDGET_MS otherwise. */
   budgetMs?: number;
 }, io: PageTurnIo = defaultIo): Promise<PageTurnOutcome> {
-  const { deck, userId, message, attachments, signal } = o;
+  const { deck, userId, message, company, attachments, signal } = o;
   const budget = o.budgetMs ?? TURN_BUDGET_MS;
   const deadlineAt = io.clock.now() + budget;
   const deadline = io.clock.deadline(budget);
-  /** What the model calls get: fires when the employee leaves or the turn runs out of time. */
+  /** What the model calls get: fires when the caller stops the turn or it runs out of time. */
   const modelSignal = AbortSignal.any([signal, deadline]);
   const busy = async (): Promise<PageTurnOutcome> => ({ status: "failed", message: busyMessage(await io.holder(deck.id, userId)) });
   const stopIfAborted = () => { if (signal.aborted) throw new Stop({ status: "aborted" }); };
@@ -138,7 +140,7 @@ export async function runPageTurn(o: {
     const started = Date.now();
     let answer: Awaited<ReturnType<typeof io.edit>>;
     try {
-      answer = await io.edit({ html: current, message, attachments, signal: modelSignal });
+      answer = await io.edit({ html: current, message, company, attachments, signal: modelSignal });
     } catch (e) {
       await log("edit", started, null, callError(e));
       if (hitLengthLimit(e) && !modelSignal.aborted) return null;
@@ -160,8 +162,8 @@ export async function runPageTurn(o: {
     stopIfAborted();
     const current = await io.current(deck.id);
     const result = current === null
-      ? await written("draft", io.draft({ message, attachments, signal: modelSignal }))
-      : (await patched(current.html)) ?? await written("rewrite", io.rewrite({ html: current.html, message, attachments, signal: modelSignal }));
+      ? await written("draft", io.draft({ message, company, attachments, signal: modelSignal }))
+      : (await patched(current.html)) ?? await written("rewrite", io.rewrite({ html: current.html, message, company, attachments, signal: modelSignal }));
     stopIfStopped();
 
     const generate = deadlineAt - io.clock.now() >= IMAGE_RESERVE_MS;

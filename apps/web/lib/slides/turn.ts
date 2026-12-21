@@ -3,6 +3,7 @@ import { parseFrontmatter, splitSlides } from "../../../../packages/deck/src/mar
 import type { DeckChart, DeckData, DeckValue } from "../../../../packages/deck/src/data";
 import type { ValidationResult } from "./sources";
 import type { MergeResult } from "./merge";
+import type { DerivedCheck } from "./derived";
 
 const SEPARATOR = "\n\n---\n\n";
 const VALUE_REF = /\{\{v[:：]\s*([\w.-]+)\s*\}\}/g;
@@ -97,6 +98,7 @@ export function turnNotices(o: {
   dropped: ValidationResult["dropped"];
   corrected: ValidationResult["corrected"];
   sourceChanged: MergeResult["sourceChanged"];
+  mismatched: DerivedCheck["mismatched"];
   styleProblems: string[];
 }): string[] {
   const name = (key: string) => `「${o.labels[key] || key}」`;
@@ -104,6 +106,7 @@ export function turnNotices(o: {
     ...o.dropped.map((d) => `${name(d.key)}没有采用：${d.reason}`),
     ...o.corrected.map((c) => `${name(c.key)}按来源文件改为 ${text(c.to)}（模型写的是 ${text(c.from)}）`),
     ...o.sourceChanged.map((s) => `${name(s.key)}保留了手动修改的 ${text(s.edited)}，来源文件里现在是 ${text(s.fileNow)}`),
+    ...o.mismatched.map((m) => `${name(m.key)}按公式算出来是 ${m.shown}，AI 自己算的是 ${m.claimed}，请核对`),
     ...(o.styleProblems.length ? [`文案里有不建议的写法：${o.styleProblems.join("、")}`] : []),
   ];
 }
