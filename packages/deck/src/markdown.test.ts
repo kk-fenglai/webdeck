@@ -179,3 +179,12 @@ test("a block whose text is not verbatim in the source is left unmarked", () => 
   const lf = "- wrapped\n  line\n- plain";
   assert.deepEqual(marks(lf, build(lf, { editable: true }).html), [["span", "plain"]]);
 });
+
+test("a unit the slide repeats after a value shows once, also past bold and in an editable build", () => {
+  const values = data({ moq: { value: 30, unit: "个" }, lead: { value: 40, unit: "天" } });
+  const src = "- 起订 **{{v:moq}}** 个\n- 下单后 {{v:lead}} 天交货 &hearts;\n- {{v:moq}} 个性化方案";
+  for (const editable of [false, true]) {
+    const text = build(src, { data: values, editable }).html.match(/<ul>[\s\S]*<\/ul>/)![0].replace(/<[^>]+>/g, "");
+    assert.deepEqual(text.trim().split("\n").map((l) => l.trim()), ["起订 30个", "下单后 40天交货 &hearts;", "30个 个性化方案"]);
+  }
+});

@@ -1,7 +1,7 @@
 // Markdown → WebDeck HTML. Browser-safe port of cli/webdeck.mjs (no fs access).
 import { Marked, marked, type Token, type Tokens } from "marked";
 import { renderChart } from "./chart";
-import { formatValue, isMissing, type DeckData } from "./data";
+import { dropRepeatedUnit, formatValue, isMissing, type DeckData } from "./data";
 import { RUNTIME_CSS, RUNTIME_JS } from "./runtime.generated";
 import { fontLinks, getTheme, splitThemeCss, type ThemeSlug } from "./themes";
 
@@ -86,6 +86,9 @@ export const esc = (s: unknown) =>
 
 const missing = (key: string, attrs = "") => `<span class="wd-todo"${attrs}>缺少数据：${esc(key)}</span>`;
 
+/** A {{v:key}} with the inline marks that close right after it and the text up to the next tag or reference. */
+const VALUE_THEN_TEXT = /(\{\{v[:：]\s*([\w.-]+)\s*\}\})((?:<\/(?:strong|em|del|a)>)*)([^<{]*)/g;
+
 /** Replaces {{chart:key}} paragraphs and {{v:key}} references, leaving <code>/<pre> content untouched. */
 function applyDataRefs(html: string, data?: DeckData, fileNames?: Record<string, string>, editable = false): string {
   const raw = (match: string) => (editable ? ` data-wd-raw="${esc(decodeEntities(match))}"` : "");
@@ -98,9 +101,11 @@ function applyDataRefs(html: string, data?: DeckData, fileNames?: Record<string,
     .map((part, idx) => {
       if (idx % 2) return part;
       return part
-        .replace(/\{\{v[:：]\s*([\w.-]+)\s*\}\}/g, (m: string, key: string) => {
+        .replace(VALUE_THEN_TEXT, (_, m: string, key: string, close: string, after: string) => {
           const v = data?.values[key];
-          return v && !isMissing(v) ? `<span class="wd-v" data-key="${esc(key)}"${raw(m)}>${esc(formatValue(v))}</span>` : missing(key, raw(m));
+          return v && !isMissing(v)
+            ? `<span class="wd-v" data-key="${esc(key)}"${raw(m)}>${esc(formatValue(v))}</span>${close}${dropRepeatedUnit(v, after)}`
+            : missing(key, raw(m)) + close + after;
         })
         .replace(/\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g, (_, key: string) => {
           const chart = data?.charts[key];
@@ -110,7 +115,8 @@ function applyDataRefs(html: string, data?: DeckData, fileNames?: Record<string,
     .join("");
 }
 
-const TODO_MARK = /\[\[(待补充|TODO|To confirm)[:：]?\s*([^\]]*)\]\]/g;
+/** A fact still to be filled in: [[待补充：…]], [[TODO: …]], [[To confirm: …]]. */
+export const TODO_MARK = /\[\[(待补充|TODO|To confirm)[:：]?\s*([^\]]*)\]\]/g;
 const SRC_MARK = /\{\{src[:：]\s*([^}]+)\}\}/g;
 
 /** Inline conventions for proposals: [[待补充: xxx]] → highlighted placeholder; {{src: file p.3}} → source chip. */

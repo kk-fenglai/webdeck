@@ -39,7 +39,33 @@ export function formatValue(v: DeckValue): string {
   if (v.display) return v.display;
   if (typeof v.value === "number" && !Number.isFinite(v.value)) return "";
   const text = typeof v.value === "number" ? v.value.toLocaleString("en-US") : v.value;
-  return `${text}${v.unit ?? ""}`;
+  const unit = v.unit?.trim() ?? "";
+  // "45 days" and "320 USD", but "45天" and "3.2M": one letter reads as part of the number
+  return `${text}${/^\p{Script=Latin}{2}/u.test(unit) ? " " : ""}${unit}`;
+}
+
+let words: Intl.Segmenter | undefined;
+
+/** Whether `unit`, which `text` starts with, ends there as a word: 个 does in "个起订", not in "个性化". */
+function endsAsWord(text: string, unit: string): boolean {
+  const next = text.slice(unit.length);
+  if (!next || !/^[\p{L}\p{N}]/u.test(next) || /[^\p{L}\p{N}]$/u.test(unit)) return true;
+  if (/[\p{Script=Latin}\p{N}]$/u.test(unit)) return !/^[\p{Script=Latin}\p{N}]/u.test(next);
+  // the segmenter takes "天内" as one word, but the unit still ends before it
+  if (/^[内后前起以]/.test(next)) return true;
+  words ??= new Intl.Segmenter("zh", { granularity: "word" });
+  return [...words.segment(text)].some((w) => w.index === unit.length);
+}
+
+/**
+ * The text after a shown value without the value's own unit at its start: a value shows with its unit, and the writer
+ * of the slide often adds the unit again ("{{v:moq}} 个" would read "30个 个").
+ */
+export function dropRepeatedUnit(v: DeckValue, after: string): string {
+  const unit = v.display ? (v.display.trim().endsWith("%") ? "%" : "") : v.unit?.trim() ?? "";
+  if (!unit) return after;
+  const rest = after.replace(/^[ \t\u00a0]+/, "");
+  return rest.slice(0, unit.length).toLowerCase() === unit.toLowerCase() && endsAsWord(rest, rest.slice(0, unit.length)) ? rest.slice(unit.length) : after;
 }
 
 const round = (n: number, digits: number) => {
