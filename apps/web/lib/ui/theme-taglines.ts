@@ -1,0 +1,16 @@
+import type { ThemeSlug } from "@webdeck/deck";
+
+/** What each theme looks like, for the picker, as t() source strings. The index's own taglines address the AI and are in either language. */
+export const THEME_TAGLINES: Record<ThemeSlug, string> = {
+  "light": "暖米白纸面，近黑色墨字，一抹焦橙强调色。",
+  "dark": "炭黑底，暖色浅字，橙色强调。",
+  "vault": "白纸黑字，Newsreader 衬线标题，封面用公司品牌色。",
+  "emerald-editorial": "杂志封面式的商务风：祖母绿、藏青和纸色，双线报头装饰，粗重的 Bodoni 衬线大字。",
+  "signal": "深藏青底，骨白纸色，只用一抹哑金强调；沉稳，有机构感。",
+  "monochrome": "象牙色账本纸，全黑文字；Lora 衬线标题，Jost 正文，不用任何颜色。",
+  "blue-professional": "奶油色纸面配一抹电光钴蓝；干净、现代、专业。",
+  "cobalt-grid": "方格纸底上的电光钴蓝衬线大字，配阶梯状的像素竖纹和细线；奶油纸与钴蓝两色印刷。",
+  "cartesian": "暖石色纸面配 Playfair 古典衬线标题，背后是圆规画出的细线圆环；安静、讲究、不慌不忙。",
+  "biennale-yellow": "暖羊皮纸上的太阳黄，配深靛蓝的 Instrument Serif 衬线大字和柔和的日晕光；像一张双年展海报。",
+  "vellum": "深长春花蓝的单色底，暖黄色的 Cormorant 斜体衬线大字，左下角一枚灰青色打字机注签；安静、学究气。",
+};

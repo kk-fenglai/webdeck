@@ -2,6 +2,7 @@
 import { themesByFormality } from "@webdeck/deck";
 import { useT } from "@/components/i18n";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
+import { THEME_TAGLINES } from "@/lib/ui/theme-taglines";
 
 const UPSTREAM = "https://github.com/zarazhangrui/beautiful-html-templates";
 
@@ -30,7 +31,7 @@ export function ThemeGrid({ value, onPick, disabled, brand }: {
           const bg = brand?.primary ?? DEFAULT_BRAND.primary;
           return (
             <li key={x.slug} role="presentation">
-              <button type="button" role="option" aria-selected={on} disabled={disabled} title={x.tagline} onClick={() => onPick(x.slug)}
+              <button type="button" role="option" aria-selected={on} disabled={disabled} title={t(THEME_TAGLINES[x.slug])} onClick={() => onPick(x.slug)}
                 className="group block w-full text-left disabled:cursor-not-allowed disabled:opacity-60">
                 <span className={`relative block aspect-video w-full overflow-hidden rounded-lg border ${on ? "border-text outline outline-2 outline-text" : "border-line group-enabled:group-hover:border-text"}`}>
                   {x.brand ? (
