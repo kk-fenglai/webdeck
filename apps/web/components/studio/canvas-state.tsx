@@ -9,7 +9,7 @@ export function UnfinishedTurn({ last, error, onRetry }: { last: LastMessage; er
   const t = useT();
   return (
     <div role="status" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
-      <span className="min-w-0">{t("上次没有写完")}{error ? `：${error}` : ""}</span>
+      <span className="min-w-0">{t("上次没有写完")}{error ? ` · ${error}` : ""}</span>
       <button type="button" className="btn-ghost h-8 px-3" onClick={() => onRetry(last)}>{t("重试")}</button>
     </div>
   );

@@ -35,6 +35,11 @@ export type TurnOutcome =
 /** What a turn reaches outside itself through. Tests replace it; everything else takes the default. */
 export type TurnIo = { stream: typeof streamReport; save: typeof saveTurn; reply: typeof saveReply; log: typeof logRun };
 
+async function rename(deckId: string, title: string) {
+  await db.update(decks).set({ title }).where(eq(decks.id, deckId));
+  revalidatePath("/home");
+}
+
 /**
  * Writes one turn: streams the model, checks and saves what it wrote as a new version with the assistant's reply,
  * and names a page after its first draft. A call that is cut off or that the parser rejects is repaired by up to
@@ -150,10 +155,8 @@ export async function runTurn(o: {
         userText: said.join("\n"),
       });
       const title = nextTitle(deck.title, deck.markdown, saved.markdown, said);
-      if (title) {
-        await db.update(decks).set({ title }).where(eq(decks.id, deck.id));
-        revalidatePath("/home");
-      }
+      // the version is saved: a failed rename must not report the turn as unsaved
+      if (title) await rename(deck.id, title).catch((e) => console.error("[webdeck] name page", deck.id, e));
       return { status: "saved", ...saved };
     } catch (e) {
       const msg = (e as Error).message || "保存失败";
