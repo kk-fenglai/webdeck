@@ -26,7 +26,7 @@ export function UploadForm() {
     <form onSubmit={submit} className="card space-y-4">
       <div className="label">{t("上传资料")}</div>
       <FilePicker name="files" accept={UPLOAD_ACCEPT} />
-      <p className="text-[12px] text-muted">{t("PDF、Excel / CSV、PPT、Word、图片，单个 ≤ 50MB。Excel 和 CSV 按表头直接解析；PDF 和 PPT 由 Claude 抽取，每个参数都带页码来源。")}</p>
+      <p className="text-[12px] text-muted">{t("PDF、PPT、Word、Excel 或 CSV，单个 ≤ 50MB。Excel 和 CSV 按表头直接读，不用 AI；其余由 AI 读。每个参数都带来源。图片不会整理成产品卡片。")}</p>
       <button className="btn-primary" type="submit" disabled={busy}>{t(busy ? "上传中…" : "上传并抽取")}</button>
     </form>
   );
