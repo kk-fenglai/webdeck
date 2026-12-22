@@ -1,0 +1,79 @@
+// Getting a user into an org: their company's, their own personal one, or a colleague's by invite.
+import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { db, withTransaction, type Tx } from "@/lib/db";
+import { decks, invites, knowledgeFiles, members, orgs, productCards, users } from "@/lib/db/schema";
+import { DEFAULT_BRAND } from "@/lib/brand-defaults";
+import { orgSlugFrom } from "@/lib/ids";
+import type { Lang } from "@/lib/i18n/core";
+
+/** What a new org is: a company with a name, or one person who works without a company. */
+export type NewWorkspace = { kind: "company"; name: string; publicName: string } | { kind: "personal"; lang: Lang };
+
+/**
+ * The name of a personal space. Readers see it where a company's name would be (link previews, the password page), so
+ * without the person's name it is a neutral one, never the email.
+ */
+export function personalSpaceName(userName: string | null, lang: Lang): string {
+  return userName?.trim() || (lang === "zh" ? "WebDeck 用户" : "WebDeck user");
+}
+
+/** Everything that puts a user into an org runs under the user's row lock, so repeated clicks take turns. */
+async function lockUser(tx: Tx, userId: string) {
+  const [u] = await tx.select({ name: users.name }).from(users).where(eq(users.id, userId)).for("update");
+  if (!u) throw new Error("user not found");
+  return u;
+}
+
+/** Makes the user the admin of a new org. Someone who already belongs to one keeps it, so a second click adds nothing. */
+export async function createWorkspace(userId: string, myName: string, space: NewWorkspace): Promise<void> {
+  await withTransaction(async (tx) => {
+    const user = await lockUser(tx, userId);
+    const [already] = await tx.select({ id: members.id }).from(members).where(eq(members.userId, userId)).limit(1);
+    if (already) return;
+    const personal = space.kind === "personal";
+    const name = personal ? personalSpaceName(myName || user.name, space.lang) : space.name;
+    const [org] = await tx.insert(orgs).values({
+      name, slug: orgSlugFrom(name),
+      brand: { ...DEFAULT_BRAND, ...(personal ? {} : { companyName: space.publicName || space.name }) },
+      settings: { repeatNotifyMinutes: 60, defaultLang: "en", defaultTheme: "vault", ...(personal ? { personalOf: userId } : {}) },
+    }).returning({ id: orgs.id });
+    await tx.insert(members).values({ orgId: org.id, userId, role: "admin" });
+    if (myName) await tx.update(users).set({ name: myName }).where(eq(users.id, userId));
+  });
+}
+
+/** Joins the org of an open invite. False when the invite is unknown or already used. */
+export async function acceptInvite(userId: string, token: string, myName: string): Promise<boolean> {
+  return withTransaction(async (tx) => {
+    await lockUser(tx, userId);
+    const [inv] = await tx.select().from(invites).where(and(eq(invites.token, token), isNull(invites.acceptedAt))).for("update");
+    if (!inv) return false;
+    await tx.insert(members).values({ orgId: inv.orgId, userId, role: inv.role }).onConflictDoNothing();
+    await tx.update(invites).set({ acceptedAt: new Date() }).where(eq(invites.id, inv.id));
+    if (myName) await tx.update(users).set({ name: myName }).where(eq(users.id, userId));
+    await leaveUnusedPersonalSpace(tx, userId, inv.orgId);
+    return true;
+  });
+}
+
+/**
+ * The app shows one org per user, so a personal space nobody has worked in would hide the team just joined. The user
+ * leaves it then; a space with anything in it, or anyone else, stays as it is.
+ */
+async function leaveUnusedPersonalSpace(tx: Tx, userId: string, joinedOrgId: string) {
+  const [own] = await tx.select({ id: orgs.id }).from(members).innerJoin(orgs, eq(orgs.id, members.orgId))
+    .where(and(eq(members.userId, userId), ne(orgs.id, joinedOrgId), sql`${orgs.settings}->>'personalOf' = ${userId}`)).limit(1);
+  if (!own) return;
+  const used = [
+    await tx.select({ id: decks.id }).from(decks).where(eq(decks.orgId, own.id)).limit(1),
+    await tx.select({ id: knowledgeFiles.id }).from(knowledgeFiles).where(eq(knowledgeFiles.orgId, own.id)).limit(1),
+    await tx.select({ id: productCards.id }).from(productCards).where(eq(productCards.orgId, own.id)).limit(1),
+    await tx.select({ id: members.id }).from(members).where(and(eq(members.orgId, own.id), ne(members.userId, userId))).limit(1),
+  ].some((rows) => rows.length > 0);
+  if (!used) await tx.delete(members).where(and(eq(members.orgId, own.id), eq(members.userId, userId)));
+}
+
+/** A personal space is signed with its person's name, so it follows a change of that name. */
+export async function renamePersonalSpace(org: typeof orgs.$inferSelect, userId: string, name: string): Promise<void> {
+  if (org.settings.personalOf === userId) await db.update(orgs).set({ name }).where(eq(orgs.id, org.id));
+}

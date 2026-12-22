@@ -105,7 +105,6 @@ export const SHELL: Record<string, string> = {
   删除此页: "Delete slide",
   "汇报@kind": "Report",
   "方案@kind": "Proposal",
-  "不用 AI？填写表单新建": "No AI? Fill in a form:",
   找不到这个页面: "Page not found",
   "它可能已被删除，或者你没有权限打开。": "It may have been deleted, or you don't have access to it.",
   回到工程: "Back to projects",

@@ -1,13 +1,15 @@
 import { cache } from "react";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { pickLang } from "@/lib/langs";
 import { currentUser } from "@/lib/tenant";
 import { LANG_COOKIE, makeFmt, makeT, parseLang, type Lang } from "./core";
 
-/** This device's choice (the `lang` cookie) first; on a device that has not chosen, the signed-in user's saved language. */
+/** This device's choice (the `lang` cookie), then the signed-in user's saved language, then the browser's, then English. */
 export const getLang = cache(async (): Promise<Lang> => {
   const cookie = (await cookies()).get(LANG_COOKIE)?.value;
   if (cookie) return parseLang(cookie);
-  return parseLang((await currentUser())?.lang);
+  const saved = (await currentUser())?.lang;
+  return parseLang(saved ?? pickLang(["en", "zh"], null, undefined, (await headers()).get("accept-language")));
 });
 
 /** t + formatters for the current request's language. */

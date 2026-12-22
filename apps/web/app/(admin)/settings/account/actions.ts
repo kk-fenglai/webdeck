@@ -6,6 +6,7 @@ import { and, eq, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { members, users } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
+import { renamePersonalSpace } from "@/lib/workspace";
 import { sendEmail } from "@/lib/email";
 import { appUrl } from "@/lib/urls";
 import { hashUserPassword, verifyUserPassword, PASSWORD_MIN } from "@/lib/password";
@@ -18,9 +19,11 @@ export async function updateProfile(formData: FormData) {
   const m = await requireMembership();
   const name = String(formData.get("name") ?? "").trim();
   const title = String(formData.get("title") ?? "").trim();
-  const whatsapp = String(formData.get("whatsapp") ?? "").trim();
-  if (name) await db.update(users).set({ name }).where(eq(users.id, m.user.id));
-  await db.update(members).set({ title: title || null, whatsapp: whatsapp || null }).where(eq(members.id, m.member.id));
+  if (name) {
+    await db.update(users).set({ name }).where(eq(users.id, m.user.id));
+    await renamePersonalSpace(m.org, m.user.id, name);
+  }
+  await db.update(members).set({ title: title || null }).where(eq(members.id, m.member.id));
   revalidatePath(PAGE);
   redirect(`${PAGE}?saved=profile`);
 }

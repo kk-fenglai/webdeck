@@ -3,6 +3,7 @@ import "./landing.css";
 import Link from "next/link";
 import { useEffect, type ReactNode } from "react";
 import { useLang, useT } from "@/components/i18n";
+import type { GuideCard } from "@/lib/guides";
 import { DotHands } from "./dot-hands";
 
 const SIGNUP = "/login?mode=register";
@@ -38,16 +39,16 @@ const ICONS: ReactNode[] = [
   <><path d="M3 12a9 9 0 0 1 15-6.7L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-15 6.7L3 16" /><path d="M3 21v-5h5" /></>,
 ];
 const SERVICES = [
-  { title: "知识库", body: "导入 PDF 目录、Excel 报价和旧 PPT，每个参数都带来源，审核过才会被引用。" },
-  { title: "AI 写方案", body: "一句话说清客户和产品，只用知识库里的事实；缺的数据标「待补充」，不编数字。" },
+  { title: "知识库", body: "导入 PDF 目录、Excel 报价和旧 PPT，整理成产品卡片，每个参数都带来源，由你审核。" },
+  { title: "AI 写方案", body: "一句话说清客户和产品，附上目录和报价单。AI 照你给的资料写，缺的数据标「待补充」。" },
   { title: "链接发布", body: "短链接加二维码，WhatsApp 里带预览卡片；可设密码和有效期，随时撤回。" },
   { title: "打开提醒", body: "客户首次打开 60 秒内通知你，每页停留多久、从哪国打开一目了然。" },
 ];
 
 const STEPS = [
-  { title: "把目录和报价放进知识库", who: "业务员", time: "约 10 分钟" },
+  { title: "附上目录和报价单", who: "业务员", time: "拖进输入框就行" },
   { title: "一句话生成方案", who: "AI", time: "约 1 分钟" },
-  { title: "挑一个封面和主题", who: "业务员", time: "约 1 分钟" },
+  { title: "挑一个风格", who: "业务员", time: "约 1 分钟" },
   { title: "发出链接或二维码", who: "业务员", time: "3 秒" },
   { title: "客户打开时收到提醒", who: "销售主管", time: "60 秒内" },
 ];
@@ -63,38 +64,25 @@ const ROLES = [
 
 const FAQ = [
   { q: "买家坚持要文件怎么办？", a: "方案可以一键导出 PDF，内容和链接里的一样。" },
-  { q: "AI 会编数字吗？", a: "不会。它只用知识库里审核过的资料，缺的数据会标「待补充」，等你来填。" },
+  { q: "AI 会编数字吗？", a: "它被要求只用你说的话和你附上的文件，缺的数据标「待补充」。来自文件的数字都能查到出处，发出前请自己核对一遍。" },
   { q: "内部汇报也能用吗？", a: "能。部门汇报和外贸方案用同一个创作区，按部门设置谁能看、谁能改。" },
   { q: "我的方案会被锁在这里吗？", a: "不会。WebDeck 格式开源（MIT），每份方案都是一个 HTML 文件，随时可以带走。" },
 ];
 
-const CASES = [
-  { img: "1511376979163-f804dff7ad7b", tag: "示例 · 橱柜出口", title: "一份方案，二十位买家", more: "三位业务员先跟进在报价页停留最久的那位买家。" },
-  { img: "1507206130118-b5907f817163", tag: "示例 · 部门汇报", title: "销售部的季度汇报", more: "拖入 Excel 和周报，AI 起草，每个数字都标了出处。" },
-  { img: "1568992687947-868a62a9f521", tag: "示例 · 多语言", title: "德语买家看德语版", more: "同一份方案翻成德语，术语全程一致。" },
-];
-
 const ALERTS = [
-  { img: "1532170579297-281918c8ae72", name: "Lukas Müller", city: "Berlin", text: "Müller 正在看《K 系列橱柜方案》第 5 页：报价，已经停留 2 分 40 秒。" },
-  { img: "1654765437547-6b572f52ee1a", name: "Sofía Ruiz", city: "Madrid", text: "Sofía 第 3 次打开了方案，新增 2 台设备，可能转给了老板。" },
-  { img: "1612242879330-cd06b2696e56", name: "Omar Haddad", city: "Dubai", text: "Omar 在手机上看完了全部 8 页，最后停在付款条款。" },
+  { img: "1532170579297-281918c8ae72", name: "Lukas Müller", city: "Berlin", text: "Müller 首次打开了你的幻灯片。德国 · Berlin，手机，来自 WhatsApp。" },
+  { img: "1654765437547-6b572f52ee1a", name: "Sofía Ruiz", city: "Madrid", text: "Sofía 再次打开了你的幻灯片。这是该设备第 3 次打开。" },
+  { img: "1612242879330-cd06b2696e56", name: "Omar Haddad", city: "Dubai", text: "Omar 首次打开了你的幻灯片。点进去能看到每一页停了多久。" },
   { img: "1606143412458-acc5f86de897", name: "Emma Clarke", city: "London", text: "企业微信已通知业务员 Lin Wei：Emma 刚刚打开了方案。" },
 ];
 const CHANNELS = ["WhatsApp", "邮件@channel", "微信", "二维码", "PDF"];
-
-const GUIDES = [
-  { img: "1517048676732-d65bc937f952", cat: "知识库", title: "怎样把旧 PPT 和报价单导进知识库", who: "适合：业务员" },
-  { img: "1553028826-f4804a6dba3b", cat: "方案", title: "一句话该怎么写，AI 才写得准", who: "适合：业务员" },
-  { img: "1524508762098-fd966ffb6ef9", cat: "汇报", title: "部门月报：从一堆 Excel 到一份汇报", who: "适合：部门负责人" },
-  { img: "1563461660947-507ef49e9c47", cat: "跟进", title: "客户都打开了，先跟进哪一位", who: "适合：销售主管" },
-];
 
 const FOOT = [
   { title: "产品", links: NAV },
   { title: "账号", links: [{ label: "登录", href: LOGIN }, { label: "注册", href: SIGNUP }] },
 ];
 
-export function Landing() {
+export function Landing({ guides }: { guides: GuideCard[] }) {
   useEffect(initPage, []);
   return (
     <main className="landing relative min-h-screen bg-(--bg) font-sans text-(--ink)">
@@ -105,9 +93,9 @@ export function Landing() {
       <Steps />
       <Roles />
       <Faq />
-      <Cases />
+      <Cases cards={guides.filter((g) => g.kind === "example")} />
       <Alerts />
-      <Guides />
+      <Guides cards={guides.filter((g) => g.kind === "guide")} />
       <Footer />
     </main>
   );
@@ -234,7 +222,7 @@ function About() {
         <div className="reveal md:w-[576px]">
           <span className="label leading-[26px]"><i className="not-italic">• </i>{t("为什么做 WebDeck")}</span>
           <h3 className="h2 mt-2">{t("把 PPT 附件")}<br />{t("换成")}{sp}<Em>{t("一个链接")}</Em></h3>
-          <p className="mt-[30px] max-w-[481px] text-[16px] leading-[24px] text-(--sub)">{t("30MB 的 PPT 在 WhatsApp 里打不开，发出去就没了下文。WebDeck 把方案和汇报做成网页：手机三秒打开，改一次所有链接同步，每一页谁看了、看了多久都有记录。")}</p>
+          <p className="mt-[30px] max-w-[481px] text-[16px] leading-[24px] text-(--sub)">{t("30MB 的 PPT 在 WhatsApp 里打不开，发出去就没了下文。WebDeck 把方案和汇报做成网页：手机三秒打开，改完重新发布，原来的链接就是新的，每一页谁看了、看了多久都有记录。")}</p>
           <div className="mt-[30px] flex flex-wrap items-center gap-3">
             <span className="size-10 rounded-full bg-(--ink)"></span>
             <h3 className="text-[16px] leading-[19.2px] text-(--sub)">{t("你好，我们是")}{sp}<span className="font-semibold text-(--ink)">{t("WebDeck 团队。")}</span></h3>
@@ -361,24 +349,24 @@ function Faq() {
   );
 }
 
-function Cases() {
+function Cases({ cards }: { cards: GuideCard[] }) {
   const t = useT();
   const sp = useSp();
   return (
     <div id="cases" className="on-ink scroll-mt-[58px] pb-[80px] pt-[120px]">
       <div className="mx-auto max-w-[1200px] px-3">
-        <h3 className="h2 max-w-[780px]">{t("三个")}{sp}<Em>{t("示例")}</Em>{sp}{t("看看大家怎么用")}</h3>
+        <h3 className="h2 max-w-[780px]">{t("三个")}{sp}<Em>{t("示例")}</Em>{sp}{t("，照着做一遍")}</h3>
         <div className="mt-[60px] flex flex-col gap-[10px] md:flex-row">
-          {CASES.map((c) => (
-            <div key={c.title} className="work-card reveal relative h-[650px] w-full overflow-hidden rounded-[14px] md:w-auto md:flex-1">
-              <img src={U(c.img, 900)} alt={t(c.title)} className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
+          {cards.map((c) => (
+            <Link key={c.slug} href={`/guides/${c.slug}`} className="work-card reveal relative h-[650px] block w-full overflow-hidden rounded-[14px] md:w-auto md:flex-1">
+              <img src={U(c.img, 900)} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
               <span className="absolute inset-0 bg-black/40"></span>
               <div className="relative px-[40px] pt-[44px]">
-                <span className="label block leading-[26px]"><i className="not-italic">• </i>{t(c.tag)}</span>
-                <h3 className="title mt-1 text-[28px] leading-[33.6px]"><Link href={SIGNUP}>{t(c.title)}</Link></h3>
+                <span className="label block leading-[26px]"><i className="not-italic">• </i>{c.tag}</span>
+                <h3 className="title mt-1 text-[28px] leading-[33.6px]">{c.title}</h3>
               </div>
-              <span className="work-more absolute inset-x-[40px] bottom-[20px] text-[16px] leading-[24px]">{t(c.more)}</span>
-            </div>
+              <span className="work-more absolute inset-x-[40px] bottom-[20px] text-[16px] leading-[24px]">{c.note}</span>
+            </Link>
           ))}
         </div>
       </div>
@@ -424,7 +412,7 @@ function Alerts() {
   );
 }
 
-function Guides() {
+function Guides({ cards }: { cards: GuideCard[] }) {
   const t = useT();
   const sp = useSp();
   return (
@@ -432,13 +420,13 @@ function Guides() {
       <div className="mx-auto max-w-[1200px] px-3">
         <h3 className="h2 mx-auto max-w-[580px] text-center">{t("上手前先看看")}{sp}<Em>{t("指南")}</Em></h3>
         <div className="mt-[60px] flex flex-wrap gap-6">
-          {GUIDES.map((g) => (
-            <div key={g.title} className="card reveal flex w-full flex-col gap-5 p-5 md:w-[calc(50%-12px)] md:flex-row">
-              <img src={U(g.img, 600)} alt={t(g.title)} className="h-[172px] w-full rounded-[8px] object-cover md:w-[213px] md:shrink-0" loading="lazy" />
+          {cards.map((g) => (
+            <div key={g.slug} className="card reveal relative flex w-full flex-col gap-5 p-5 md:w-[calc(50%-12px)] md:flex-row">
+              <img src={U(g.img, 600)} alt="" className="h-[172px] w-full rounded-[8px] object-cover md:w-[213px] md:shrink-0" loading="lazy" />
               <div>
-                <span className="label block leading-[26px]">{t(g.cat)}</span>
-                <h3 className="title mt-[12px] text-[22px] leading-[27px]"><Link href={SIGNUP}>{t(g.title)}</Link></h3>
-                <span className="mt-[12px] block text-[14px] leading-[26px] text-(--sub)">{t(g.who)}</span>
+                <span className="label block leading-[26px]">{g.tag}</span>
+                <h3 className="title mt-[12px] text-[22px] leading-[27px]"><Link href={`/guides/${g.slug}`} className="after:absolute after:inset-0">{g.title}</Link></h3>
+                <span className="mt-[12px] block text-[14px] leading-[26px] text-(--sub)">{g.note}</span>
               </div>
             </div>
           ))}

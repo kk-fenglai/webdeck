@@ -55,7 +55,9 @@ export const verificationTokens = pgTable("verification_tokens", {
 
 // ---------- Tenancy ----------
 export type Brand = { companyName?: string; primary?: string; secondary?: string; logoUrl?: string; website?: string; whatsapp?: string };
-export type OrgSettings = { repeatNotifyMinutes?: number; defaultLang?: string; defaultTheme?: string; docDefaults?: DocDefaults };
+export type OrgSettings = { repeatNotifyMinutes?: number; defaultLang?: string; defaultTheme?: string; docDefaults?: DocDefaults;
+  /** The user this org is the personal space of: it has no company, and its name is that user's. Gone once a company is filled in. */
+  personalOf?: string };
 
 export const orgs = pgTable("orgs", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),

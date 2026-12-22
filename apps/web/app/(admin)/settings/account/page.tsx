@@ -45,11 +45,10 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const myImages = await imagesThisMonth(m.org.id, m.user.id);
   const hooks = channels.filter((c) => c.type !== "email" && (!c.userId || c.userId === m.user.id || isAdmin));
 
-  const profileForm = (focus: "name" | "title" | "whatsapp") => (
+  const profileForm = (focus: "name" | "title") => (
     <form action={updateProfile} className="space-y-5">
       {focus === "name" ? <Field label={t("名字")}><input name="name" className="input" defaultValue={m.user.name ?? ""} placeholder="Lin Wei" autoFocus /></Field> : <input type="hidden" name="name" value={m.user.name ?? ""} />}
       {focus === "title" ? <Field label={t("职位（英文）")}><input name="title" className="input" defaultValue={m.member.title ?? ""} placeholder="Export Manager" autoFocus /></Field> : <input type="hidden" name="title" value={m.member.title ?? ""} />}
-      {focus === "whatsapp" ? <Field label={t("WhatsApp（含国家码）")}><input name="whatsapp" className="input" defaultValue={m.member.whatsapp ?? ""} placeholder="8613800000000" autoFocus /></Field> : <input type="hidden" name="whatsapp" value={m.member.whatsapp ?? ""} />}
       <div className="flex justify-end"><button className="btn-primary h-10" type="submit">{t("保存")}</button></div>
     </form>
   );
@@ -63,7 +62,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
       {emailNote && !emailFailed && <p className="mb-6 note">{emailNote}</p>}
       {sp.test && <p className="mb-6 note">{sp.test === "ok" ? t("测试消息已发出，去群里看看。") : `${t("发送失败")}: ${sp.test}`}</p>}
 
-      <SettingsSection title={t("常规")} description={t("名字、职位和 WhatsApp 出现在方案的联系页和新建方案的模板里。")}>
+      <SettingsSection title={t("常规")} description={t("同事在工程和看板里看到你的名字。个人空间发出去的页面也用它署名。")}>
         <SettingsRow label={t("名字")}>
           <span className="text-text">{m.user.name || unset}</span>
           <DialogButton label={t("编辑")} title={t("名字")}>{profileForm("name")}</DialogButton>
@@ -71,10 +70,6 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         <SettingsRow label={t("职位（英文）")}>
           <span className="text-text">{m.member.title || unset}</span>
           <DialogButton label={t("编辑")} title={t("职位（英文）")}>{profileForm("title")}</DialogButton>
-        </SettingsRow>
-        <SettingsRow label="WhatsApp">
-          <span className="text-text">{m.member.whatsapp || unset}</span>
-          <DialogButton label={t("编辑")} title={t("WhatsApp（含国家码）")}>{profileForm("whatsapp")}</DialogButton>
         </SettingsRow>
         <SettingsRow label={t("界面语言")} sub={t("记在你的账号上，换一台设备登录也一样。")}>
           <form action={setLanguage}>

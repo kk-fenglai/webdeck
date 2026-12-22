@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Landing } from "@/components/landing/landing";
+import { guideCards } from "@/lib/guides";
 import { getLang } from "@/lib/i18n/server";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -10,6 +11,6 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
-export default function Home() {
-  return <Landing />;
+export default async function Home() {
+  return <Landing guides={guideCards(await getLang())} />;
 }
