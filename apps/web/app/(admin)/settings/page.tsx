@@ -9,6 +9,7 @@ import { LANGS } from "@/lib/templates";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import { Field, PageHeader } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
+import { InSpace } from "@/components/shell/in-space";
 import { CopyButton, ConfirmButton } from "@/components/client";
 import { invite, removeMember, setRole, updateBrand } from "./actions";
 
@@ -17,6 +18,7 @@ export const dynamic = "force-dynamic";
 
 export default async function Settings({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const m = await requireMembership();
+  const space = m.org.id;
   const sp = await searchParams;
   const { t, fmtDate } = await getI18n();
   const isAdmin = m.member.role === "admin";
@@ -25,7 +27,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const pending = isAdmin ? await db.select().from(invites).where(and(eq(invites.orgId, m.org.id), isNull(invites.acceptedAt))) : [];
 
   return (
-    <>
+    <InSpace space={space}>
       <PageHeader title={t("设置")} eyebrow={m.org.name}>{t("公司品牌和团队。")}</PageHeader>
       {sp.saved && <p className="mb-6 note">{t("已保存。")}{sp.link && <> {t("邀请链接：")}<code className="break-all">{decodeURIComponent(sp.link)}</code> <CopyButton text={decodeURIComponent(sp.link)} className="btn-ghost h-7 ml-2" /></>}</p>}
 
@@ -50,7 +52,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <section className="card space-y-5">
           <div><div className="label">{t("公司与品牌")}{!isAdmin && t("（仅管理员可改）")}</div><p className="mt-1 text-[14px] text-muted">{t("品牌色用于 Vault 主题的封面和强调色，所有业务员的方案统一。")}</p></div>
           {m.org.settings.personalOf && <p className="note">{t("这是个人空间，发出去的页面用你的名字署名。填上对外公司名并保存，就改用公司署名；已经发出的链接要重新发布。")}</p>}
-          <form action={updateBrand} className="space-y-4">
+          <form action={updateBrand.bind(null, space)} className="space-y-4">
             <fieldset disabled={!isAdmin} className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field label={t("公司名称（后台）")}><input name="name" className="input" defaultValue={m.org.name} /></Field>
@@ -81,8 +83,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                 <div className="flex items-center gap-2">
                   {isAdmin && member.id !== m.member.id ? (
                     <>
-                      <form action={setRole} className="flex items-center gap-1"><input type="hidden" name="memberId" value={member.id} /><select name="role" defaultValue={member.role} className="input !w-auto !py-1 text-[14px]"><option value="rep">{t("业务员")}</option><option value="admin">{t("管理员")}</option></select><button className="btn-ghost h-8" type="submit">{t("改")}</button></form>
-                      <form action={removeMember}><input type="hidden" name="memberId" value={member.id} /><ConfirmButton confirm={t("移除 {email}？其方案会保留。", { email: user.email ?? "" })} className="btn-ghost h-8" type="submit">{t("移除")}</ConfirmButton></form>
+                      <form action={setRole.bind(null, space)} className="flex items-center gap-1"><input type="hidden" name="memberId" value={member.id} /><select name="role" defaultValue={member.role} className="input !w-auto !py-1 text-[14px]"><option value="rep">{t("业务员")}</option><option value="admin">{t("管理员")}</option></select><button className="btn-ghost h-8" type="submit">{t("改")}</button></form>
+                      <form action={removeMember.bind(null, space)}><input type="hidden" name="memberId" value={member.id} /><ConfirmButton confirm={t("移除 {email}？其方案会保留。", { email: user.email ?? "" })} className="btn-ghost h-8" type="submit">{t("移除")}</ConfirmButton></form>
                     </>
                   ) : <span className="pill">{t(member.role === "admin" ? "管理员" : "业务员")}</span>}
                 </div>
@@ -92,7 +94,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           {isAdmin && (
             <>
               {pending.length > 0 && <div className="text-[14px] text-muted">{t("待接受：")}{pending.map((p) => `${p.email} (${fmtDate(p.createdAt, false)})`).join(", ")}</div>}
-              <form action={invite} className="flex flex-wrap items-end gap-3 border-t border-line pt-5">
+              <form action={invite.bind(null, space)} className="flex flex-wrap items-end gap-3 border-t border-line pt-5">
                 <div className="min-w-[220px] flex-1"><Field label={t("邀请同事（邮箱）")}><input name="email" type="email" required className="input" placeholder="colleague@company.com" /></Field></div>
                 <Field label={t("角色")}><select name="role" className="input"><option value="rep">{t("业务员")}</option><option value="admin">{t("管理员")}</option></select></Field>
                 <button className="btn-primary" type="submit">{t("发送邀请")}</button>
@@ -101,6 +103,6 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           )}
         </section>
       </div>
-    </>
+    </InSpace>
   );
 }

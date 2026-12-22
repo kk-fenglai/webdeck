@@ -7,7 +7,7 @@ import { sendFile } from "@/lib/upload-client";
 import { addUploads } from "./actions";
 
 /** Sends each file straight to storage, then hands the keys to the server to read and extract. */
-export function UploadForm() {
+export function UploadForm({ space }: { space: string }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   async function submit(e: React.FormEvent<HTMLFormElement>) {
@@ -18,9 +18,9 @@ export function UploadForm() {
     const keys: string[] = [];
     const failed: string[] = [];
     for (const f of files) {
-      try { keys.push(await sendFile(f)); } catch (err) { failed.push(`${f.name}：${(err as Error).message}`); }
+      try { keys.push(await sendFile(f, space)); } catch (err) { failed.push(`${f.name}：${(err as Error).message}`); }
     }
-    await addUploads(keys, failed.join("；") || null);
+    await addUploads(space, keys, failed.join("；") || null);
   }
   return (
     <form onSubmit={submit} className="card space-y-4">

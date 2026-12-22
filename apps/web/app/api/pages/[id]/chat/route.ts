@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
 import { authorOf } from "@/lib/author";
 import { db } from "@/lib/db";
-import { deckMessages, decks } from "@/lib/db/schema";
-import { currentMembership } from "@/lib/tenant";
+import { deckMessages } from "@/lib/db/schema";
+import { currentProject, currentUser } from "@/lib/tenant";
 import { unlinkedAttachments } from "@/lib/slides/content";
 import { requireLevel } from "@/lib/slides/permissions";
 import { MAX_MESSAGE } from "@/lib/slides/run-turn";
@@ -36,11 +36,11 @@ function parseBody(raw: unknown): Body | null {
  * lock is held, by anyone.
  */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const m = await currentMembership();
-  if (!m) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!(await currentUser())) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const { id } = await ctx.params;
-  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck || deck.kind !== "page") return NextResponse.json({ error: "not found" }, { status: 404 });
+  const m = await currentProject(id);
+  if (!m || m.deck.kind !== "page") return NextResponse.json({ error: "not found" }, { status: 404 });
+  const { deck } = m;
   try {
     await requireLevel(m.user.id, m.org.id, deck, "edit");
   } catch {

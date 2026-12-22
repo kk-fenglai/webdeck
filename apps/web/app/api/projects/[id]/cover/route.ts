@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
 import { buildDeck, splitSlides } from "@webdeck/deck";
 import { themeCss } from "@webdeck/deck/theme-css";
-import { db } from "@/lib/db";
-import { decks } from "@/lib/db/schema";
-import { requireMembership } from "@/lib/tenant";
+import { requireProject } from "@/lib/tenant";
 import { levelFor } from "@/lib/slides/permissions";
 import { loadDeckData } from "@/lib/slides/store";
 import { pageDocUrl } from "@/lib/pages/doc";
@@ -31,10 +28,10 @@ const emptyPage = (lang: string) =>
 
 /** The first slide of a project (a free page's current version, framed) as a standalone page, for the /home card thumbnails. Same access as opening the project. */
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
-  const m = await requireMembership();
   const { id } = await ctx.params;
-  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck) return NextResponse.json({ error: "not found" }, { status: 404 });
+  const m = await requireProject(id);
+  if (!m) return NextResponse.json({ error: "not found" }, { status: 404 });
+  const { deck } = m;
   if (!(await levelFor(m.user.id, m.org.id, deck))) return NextResponse.json({ error: "not found" }, { status: 404 });
   if (deck.kind === "page") {
     const lang = await getLang();

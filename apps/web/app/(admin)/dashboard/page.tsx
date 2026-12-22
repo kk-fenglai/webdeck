@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { NewProjectButton } from "@/components/shell/new-project";
+import { InSpace } from "@/components/shell/in-space";
 import { requireMembership } from "@/lib/tenant";
 import { orgDashboard } from "@/lib/analytics";
 import { countryLabel, deviceLabel } from "@/lib/i18n/core";
@@ -16,7 +17,7 @@ export default async function Dashboard() {
   const d = await orgDashboard(m.org.id, since);
   const opened = d.sent.filter((s) => s.opens > 0).length;
   return (
-    <>
+    <InSpace space={m.org.id}>
       <PageHeader eyebrow={m.org.name} title={t("最近 7 天")} actions={<NewProjectButton className="btn-primary">{t("新建工程")}</NewProjectButton>}>
         {t("发出 → 打开 → 跟进。打开率低于 30% 时该改内容，不是换读者。")}
       </PageHeader>
@@ -60,6 +61,6 @@ export default async function Dashboard() {
           )}
         </section>
       </div>
-    </>
+    </InSpace>
   );
 }

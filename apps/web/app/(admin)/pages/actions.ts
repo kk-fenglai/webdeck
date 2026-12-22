@@ -5,7 +5,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { parseTheme } from "@webdeck/deck";
 import { db } from "@/lib/db";
 import { decks, deckVersions, departments } from "@/lib/db/schema";
-import { requireMembership } from "@/lib/tenant";
+import { requireProject, requireSpace } from "@/lib/tenant";
 import { htmlLang } from "@/lib/content-lang";
 import { pageLang } from "@/lib/first-turn";
 import { createPageVersion, revokePublication } from "@/lib/publish";
@@ -30,11 +30,11 @@ async function attempt<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
   }
 }
 
-/** The free page in the caller's org, after checking the caller may perform `action` on it. */
+/** The free page, with the caller in the org it belongs to, after checking the caller may perform `action` on it. */
 async function page(id: string, action: Action) {
-  const m = await requireMembership();
-  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck || deck.kind !== "page") notFound();
+  const m = await requireProject(id);
+  if (!m || m.deck.kind !== "page") notFound();
+  const { deck } = m;
   await requireLevel(m.user.id, m.org.id, deck, action);
   return { m, deck };
 }
@@ -60,8 +60,8 @@ async function department(orgId: string, id: string) {
  * Starts an empty free page. Filed under a department it lives in that department's space; without one it belongs to
  * its author alone until shared. The AI writes its first version from the studio's first turn.
  */
-export async function startPage(input: { title?: string; departmentId?: string | null }): Promise<{ id: string } | { error: string }> {
-  const m = await requireMembership();
+export async function startPage(space: string, input: { title?: string; departmentId?: string | null }): Promise<{ id: string } | { error: string }> {
+  const m = await requireSpace(space);
   const title = String(input.title ?? "").trim().slice(0, 120);
   if (!title) return { error: "请填写工程名称" };
   const departmentId = input.departmentId ? String(input.departmentId) : null;
@@ -75,8 +75,8 @@ export async function startPage(input: { title?: string; departmentId?: string |
 }
 
 /** The /pages/new form. */
-export async function createPage(formData: FormData) {
-  const r = await startPage({ title: String(formData.get("title") ?? ""), departmentId: String(formData.get("departmentId") ?? "") || null });
+export async function createPage(space: string, formData: FormData) {
+  const r = await startPage(space, { title: String(formData.get("title") ?? ""), departmentId: String(formData.get("departmentId") ?? "") || null });
   if ("error" in r) redirect("/pages/new?error=" + encodeURIComponent(r.error));
   redirect(`/pages/${r.id}`);
 }

@@ -12,7 +12,7 @@ type Options = Awaited<ReturnType<typeof reportOptions>>;
  * department's report, which can then be submitted; only someone who manages the page may change where it is filed.
  */
 export function ReportInfo({ deck, canEdit, canManage, onSaved }: {
-  deck: { id: string; title: string; departmentId: string | null; department: string; period: string; owner: string; customerName: string; customerCountry: string };
+  deck: { id: string; space: string; title: string; departmentId: string | null; department: string; period: string; owner: string; customerName: string; customerCountry: string };
   canEdit: boolean;
   canManage: boolean;
   onSaved: () => void;
@@ -32,9 +32,9 @@ export function ReportInfo({ deck, canEdit, canManage, onSaved }: {
   useEffect(() => {
     if (!canManage) return;
     let live = true;
-    reportOptions().then((o) => { if (live) setOptions(o); }).catch(() => { /* the department stays as it is */ });
+    reportOptions(deck.space).then((o) => { if (live) setOptions(o); }).catch(() => { /* the department stays as it is */ });
     return () => { live = false; };
-  }, [canManage]);
+  }, [canManage, deck.space]);
 
   if (!canEdit) {
     const rows: [string, string][] = [["标题", deck.title], ["部门", deck.department], ["时间段", deck.period], ["负责人", deck.owner]];

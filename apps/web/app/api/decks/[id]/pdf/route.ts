@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { decks, deckVersions } from "@/lib/db/schema";
-import { requireMembership } from "@/lib/tenant";
+import { deckVersions } from "@/lib/db/schema";
+import { requireProject } from "@/lib/tenant";
 import { renderDeckHtml, sourceFileNames } from "@/lib/publish";
 import { accessFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
@@ -32,10 +32,10 @@ async function launch() {
  * needs download level, and carries the watermark when the space or company turns it on.
  */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const m = await requireMembership();
   const { id } = await ctx.params;
-  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck || deck.kind === "page") return NextResponse.json({ error: "not found" }, { status: 404 });
+  const m = await requireProject(id);
+  if (!m || m.deck.kind === "page") return NextResponse.json({ error: "not found" }, { status: 404 });
+  const { deck } = m;
   const access = await accessFor(m.user.id, m.org.id, deck);
   if (!access.level) return NextResponse.json({ error: "not found" }, { status: 404 });
   if (!can(access.level, "download", access)) return NextResponse.json({ error: "forbidden" }, { status: 403 });

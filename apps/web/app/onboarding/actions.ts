@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import { getLang } from "@/lib/i18n/server";
 import { loginUrl } from "@/lib/next-path";
-import { currentUser } from "@/lib/tenant";
+import { currentUser, enterSpace } from "@/lib/tenant";
 import { acceptInvite, createWorkspace } from "@/lib/workspace";
 
 /** Why the company form came back, with what was typed in it. */
@@ -34,5 +34,8 @@ export async function skipCompany(formData: FormData): Promise<void> {
 export async function joinTeam(formData: FormData): Promise<void> {
   const token = field(formData, "token");
   const u = await signedIn(`/onboarding?invite=${encodeURIComponent(token)}`);
-  redirect((await acceptInvite(u.id, token, field(formData, "myName"))) ? "/home" : "/onboarding");
+  const joined = await acceptInvite(u.id, token, field(formData, "myName"));
+  if (!joined) redirect("/onboarding");
+  await enterSpace(u.id, joined);
+  redirect("/home");
 }

@@ -1,8 +1,8 @@
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { deckMessages, decks, deckSources, deckTranslations, deckVersions, departments, knowledgeFiles, publicationLangs, publications, users } from "@/lib/db/schema";
-import { requireMembership } from "@/lib/tenant";
+import { deckMessages, deckSources, deckTranslations, deckVersions, departments, knowledgeFiles, publicationLangs, publications, users } from "@/lib/db/schema";
+import { requireProject } from "@/lib/tenant";
 import { accessFor, levelFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
 import { getLang } from "@/lib/i18n/server";
@@ -23,21 +23,20 @@ import { themeCss } from "@webdeck/deck/theme-css";
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
-  const m = await requireMembership();
   const { id } = await params;
-  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id), eq(decks.kind, "slides"))).limit(1);
+  const m = await requireProject(id);
   // the title is content too: only people who may open the slides see them
-  const allowed = deck && (await levelFor(m.user.id, m.org.id, deck));
-  return { title: allowed ? deck.title : "WebDeck" };
+  const allowed = m?.deck.kind === "slides" && (await levelFor(m.user.id, m.org.id, m.deck));
+  return { title: allowed ? m.deck.title : "WebDeck" };
 }
 
 export default async function SlidesPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const m = await requireMembership();
   const { id } = await params;
+  const m = await requireProject(id);
+  if (!m || m.deck.kind !== "slides") notFound();
+  const { deck } = m;
   const sp = await searchParams;
   const initialQuery = Object.fromEntries(Object.entries(sp).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
-  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck || deck.kind !== "slides") notFound();
   const access = await accessFor(m.user.id, m.org.id, deck);
   if (!access.level) notFound();
   const watermark = access.space?.watermark || access.docDefaults.watermark
@@ -83,7 +82,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
   return (
     <SlidesStudio
       deck={{
-        id: deck.id, title: deck.title, theme: deck.theme, lang: deck.lang, period: deck.period ?? "", departmentId: deck.departmentId, department: dept?.name ?? "",
+        id: deck.id, space: deck.orgId, title: deck.title, theme: deck.theme, lang: deck.lang, period: deck.period ?? "", departmentId: deck.departmentId, department: dept?.name ?? "",
         owner: owner?.name || owner?.email || "", submitted: !!deck.submittedAt, customerName: deck.customerName ?? "", customerCountry: deck.customerCountry ?? "",
       }}
       themeCss={themeCss(deck.theme)}

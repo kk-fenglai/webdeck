@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { invites, members, notifyChannels, orgs } from "@/lib/db/schema";
-import { requireAdmin, requireMembership } from "@/lib/tenant";
+import { requireSpace, requireSpaceAdmin } from "@/lib/tenant";
 import { token } from "@/lib/ids";
 import { sendEmail } from "@/lib/email";
 import { appUrl } from "@/lib/urls";
@@ -12,8 +12,8 @@ import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import { parseTheme } from "@webdeck/deck";
 import type { DocDefaults } from "@/lib/slides/types";
 
-export async function updateBrand(formData: FormData) {
-  const m = await requireAdmin();
+export async function updateBrand(space: string, formData: FormData) {
+  const m = await requireSpaceAdmin(space);
   const s = (k: string) => String(formData.get(k) ?? "").trim();
   const name = s("name") || m.org.name;
   // filling in a company turns a personal space into that company's
@@ -27,8 +27,8 @@ export async function updateBrand(formData: FormData) {
   redirect("/settings?saved=brand");
 }
 
-export async function invite(formData: FormData) {
-  const m = await requireAdmin();
+export async function invite(space: string, formData: FormData) {
+  const m = await requireSpaceAdmin(space);
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const role = formData.get("role") === "admin" ? "admin" : "rep";
   if (!email) return;
@@ -43,8 +43,8 @@ export async function invite(formData: FormData) {
   redirect(`/settings?saved=invite&link=${encodeURIComponent(link)}`);
 }
 
-export async function removeMember(formData: FormData) {
-  const m = await requireAdmin();
+export async function removeMember(space: string, formData: FormData) {
+  const m = await requireSpaceAdmin(space);
   const id = String(formData.get("memberId"));
   if (id === m.member.id) return;
   await db.delete(members).where(and(eq(members.id, id), eq(members.orgId, m.org.id)));
@@ -52,8 +52,8 @@ export async function removeMember(formData: FormData) {
   redirect("/settings");
 }
 
-export async function setRole(formData: FormData) {
-  const m = await requireAdmin();
+export async function setRole(space: string, formData: FormData) {
+  const m = await requireSpaceAdmin(space);
   const id = String(formData.get("memberId"));
   const role = formData.get("role") === "admin" ? "admin" : "rep";
   if (id === m.member.id) return;
@@ -62,8 +62,8 @@ export async function setRole(formData: FormData) {
   redirect("/settings");
 }
 
-export async function addChannel(formData: FormData) {
-  const m = await requireMembership();
+export async function addChannel(space: string, formData: FormData) {
+  const m = await requireSpace(space);
   const type = String(formData.get("type")) as "wecom" | "dingtalk";
   const webhook = String(formData.get("webhook") ?? "").trim();
   const scope = String(formData.get("scope") ?? "me");
@@ -74,8 +74,8 @@ export async function addChannel(formData: FormData) {
   redirect("/settings/account?saved=channel");
 }
 
-export async function removeChannel(formData: FormData) {
-  const m = await requireMembership();
+export async function removeChannel(space: string, formData: FormData) {
+  const m = await requireSpace(space);
   const id = String(formData.get("channelId"));
   const [c] = await db.select().from(notifyChannels).where(and(eq(notifyChannels.id, id), eq(notifyChannels.orgId, m.org.id))).limit(1);
   if (!c) return;
@@ -85,8 +85,8 @@ export async function removeChannel(formData: FormData) {
   redirect("/settings/account");
 }
 
-export async function toggleEmail(formData: FormData) {
-  const m = await requireMembership();
+export async function toggleEmail(space: string, formData: FormData) {
+  const m = await requireSpace(space);
   const enabled = formData.get("enabled") === "on";
   const [existing] = await db.select().from(notifyChannels).where(and(eq(notifyChannels.orgId, m.org.id), eq(notifyChannels.userId, m.user.id), eq(notifyChannels.type, "email"))).limit(1);
   if (existing) await db.update(notifyChannels).set({ enabled }).where(eq(notifyChannels.id, existing.id));
@@ -95,8 +95,8 @@ export async function toggleEmail(formData: FormData) {
   redirect("/settings/account?saved=email");
 }
 
-export async function testChannel(formData: FormData) {
-  const m = await requireMembership();
+export async function testChannel(space: string, formData: FormData) {
+  const m = await requireSpace(space);
   const id = String(formData.get("channelId"));
   const [c] = await db.select().from(notifyChannels).where(and(eq(notifyChannels.id, id), eq(notifyChannels.orgId, m.org.id))).limit(1);
   if (!c?.config.webhook) return;
@@ -113,8 +113,8 @@ export async function testChannel(formData: FormData) {
 }
 
 /** Company defaults for new reports (spec 6.9). Org admins only. */
-export async function saveDocDefaults(input: DocDefaults) {
-  const m = await requireAdmin();
+export async function saveDocDefaults(space: string, input: DocDefaults) {
+  const m = await requireSpaceAdmin(space);
   const docDefaults: DocDefaults = {
     externalShare: !!input.externalShare,
     addCollaborators: input.addCollaborators === "manage" ? "manage" : "edit",

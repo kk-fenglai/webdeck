@@ -9,6 +9,7 @@ import { LANGS } from "@/lib/templates";
 import { Empty, Field, PageHeader, Tabs } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
 import { translateMsg } from "@/lib/i18n/core";
+import { InSpace } from "@/components/shell/in-space";
 import { ConfirmButton } from "@/components/client";
 import { addTerm, approveAll, createCard, deleteCard, deleteFile, importUrl, reextract, removeTerm, setApproved, updateCard } from "./actions";
 import { UploadForm } from "./upload-form";
@@ -22,6 +23,7 @@ const STATUS: Record<string, [string, string]> = { uploaded: ["排队中", "bg-s
 
 export default async function Knowledge({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const m = await requireMembership();
+  const space = m.org.id;
   const sp = await searchParams;
   const { t, lang, fmtDate } = await getI18n();
   const tab = sp.tab ?? "files";
@@ -39,7 +41,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
   const isAdmin = m.member.role === "admin";
 
   return (
-    <>
+    <InSpace space={space}>
       <PageHeader title={t("知识库")} eyebrow={m.org.name}>
         {t("把产品目录和报价单传上来，整理成产品卡片。AI 写页面时会引用与要求相关、「已审核」的卡片；幻灯片里引用的数字，可以在工作台的「数据」里看到来源。")}{MOCK && <span className="ml-2 pill ">{t("AI mock 模式")}</span>}
       </PageHeader>
@@ -71,9 +73,9 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                         {f.status === "ready" && f.cardsExtracted === 0 && <div className="mt-1 text-[12px]">{t(noCardsReason(f))}</div>}
                       </div>
                       <div className="flex gap-2">
-                        {f.status === "ready" && f.cardsExtracted > 0 && isAdmin && <form action={approveAll}><input type="hidden" name="fileId" value={f.id} /><button className="btn-ghost h-8" type="submit">{t("全部标为已审核")}</button></form>}
-                        {(f.status === "ready" || f.status === "failed") && <form action={reextract}><input type="hidden" name="fileId" value={f.id} /><button className="btn-ghost h-8" type="submit">{t("重新抽取")}</button></form>}
-                        <form action={deleteFile}><input type="hidden" name="fileId" value={f.id} /><ConfirmButton confirm={t("删除「{name}」及其抽取的卡片？", { name: f.name })} className="btn-ghost h-8" type="submit">{t("删除")}</ConfirmButton></form>
+                        {f.status === "ready" && f.cardsExtracted > 0 && isAdmin && <form action={approveAll.bind(null, space)}><input type="hidden" name="fileId" value={f.id} /><button className="btn-ghost h-8" type="submit">{t("全部标为已审核")}</button></form>}
+                        {(f.status === "ready" || f.status === "failed") && <form action={reextract.bind(null, space)}><input type="hidden" name="fileId" value={f.id} /><button className="btn-ghost h-8" type="submit">{t("重新抽取")}</button></form>}
+                        <form action={deleteFile.bind(null, space)}><input type="hidden" name="fileId" value={f.id} /><ConfirmButton confirm={t("删除「{name}」及其抽取的卡片？", { name: f.name })} className="btn-ghost h-8" type="submit">{t("删除")}</ConfirmButton></form>
                       </div>
                     </li>
                   );
@@ -82,8 +84,8 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
             )}
           </section>
           <aside className="space-y-4">
-            <UploadForm />
-            <form action={importUrl} className="card space-y-4">
+            <UploadForm space={space} />
+            <form action={importUrl.bind(null, space)} className="card space-y-4">
               <div className="label">{t("导入网页")}</div>
               <Field label={t("网址")}><input name="url" className="input" placeholder="https://www.yourcompany.com/products" /></Field>
               <button className="btn-ghost" type="submit">{t("抓取")}</button>
@@ -96,7 +98,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-[14px] text-muted">{t("未审核的卡片不会被 AI 引用。点开卡片可以逐字段修改；修改后的值失去原始来源标记。")}</p>
-            {isAdmin && cards.some((c) => !c.approved) && <form action={approveAll}><button className="btn-ghost h-8" type="submit">{t("全部标为已审核")}</button></form>}
+            {isAdmin && cards.some((c) => !c.approved) && <form action={approveAll.bind(null, space)}><button className="btn-ghost h-8" type="submit">{t("全部标为已审核")}</button></form>}
           </div>
           {cards.length === 0 ? <Empty title={t("还没有产品卡片")}>{t("上传资料后自动生成，或者在下方手工录入一张。")}</Empty> : (
             <ul className="space-y-3">
@@ -108,9 +110,9 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                         <span className="text-[14px]">{c.model}</span> <span className="font-medium">{c.name}</span>{c.category && <span className="ml-2 text-muted">{c.category}</span>}
                         <div className="mt-0.5 text-[12px] text-muted">{[c.priceRange && `${t("价格")} ${c.priceRange.value}`, c.moq && `MOQ ${c.moq.value}`, c.leadTime && `${t("交期")} ${c.leadTime.value}`, c.certs && `${t("认证")} ${c.certs.value.join(", ")}`].filter(Boolean).join(" · ") || t("缺少价格 / MOQ / 交期")} · {t("{n} 个参数", { n: Object.keys(c.specs).length })} · {t("来源")} {c.fileId ? fileName.get(c.fileId) ?? t("已删除的文件") : t("手工录入")}</div>
                       </div>
-                      <form action={setApproved}><input type="hidden" name="cardId" value={c.id} /><input type="hidden" name="approved" value={c.approved ? "0" : "1"} /><button type="submit" className={`pill ${c.approved ? "bg-surface text-text" : "bg-surface text-text"}`}>{t(c.approved ? "已审核" : "待审核 · 点击通过")}</button></form>
+                      <form action={setApproved.bind(null, space)}><input type="hidden" name="cardId" value={c.id} /><input type="hidden" name="approved" value={c.approved ? "0" : "1"} /><button type="submit" className={`pill ${c.approved ? "bg-surface text-text" : "bg-surface text-text"}`}>{t(c.approved ? "已审核" : "待审核 · 点击通过")}</button></form>
                     </summary>
-                    <form action={updateCard} className="space-y-4 border-t border-line px-5 py-4">
+                    <form action={updateCard.bind(null, space)} className="space-y-4 border-t border-line px-5 py-4">
                       <input type="hidden" name="cardId" value={c.id} />
                       <div className="grid gap-4 sm:grid-cols-3">
                         <Field label={t("型号")}><input name="model" className="input" defaultValue={c.model} /></Field>
@@ -140,7 +142,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                         <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" name="approved" defaultChecked={c.approved} /> {t("已审核，AI 可以引用")}</label>
                         <div className="flex gap-2">
                           <button className="btn-primary h-8" type="submit">{t("保存")}</button>
-                          <button className="btn-ghost h-8" type="submit" formAction={deleteCard}>{t("删除卡片")}</button>
+                          <button className="btn-ghost h-8" type="submit" formAction={deleteCard.bind(null, space)}>{t("删除卡片")}</button>
                         </div>
                       </div>
                     </form>
@@ -149,7 +151,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
               ))}
             </ul>
           )}
-          <form action={createCard} className="card space-y-4">
+          <form action={createCard.bind(null, space)} className="card space-y-4">
             <div className="label">{t("手工录入一张卡片")}</div>
             <div className="grid gap-4 sm:grid-cols-3">
               <Field label={t("型号")}><input name="model" required className="input" /></Field>
@@ -175,12 +177,12 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
               <table className="w-full text-[14px]">
                 <thead><tr className="label text-left"><th className="px-5 py-3 font-normal">{t("术语")}</th><th className="px-5 py-3 font-normal">{t("固定译法")}</th><th className="px-5 py-3 font-normal"></th></tr></thead>
                 <tbody>{terms.map((g) => (
-                  <tr key={g.id} className="border-t border-line"><td className="px-5 py-2 font-medium">{g.term}</td><td className="px-5 py-2 text-muted">{Object.entries(g.translations).map(([l, v]) => `${l}: ${v}`).join(" · ") || t("各语言原样保留")}{g.note && <span className="ml-2 text-muted">{g.note}</span>}</td><td className="px-5 py-2 text-right"><form action={removeTerm}><input type="hidden" name="termId" value={g.id} /><button className="btn-ghost h-7" type="submit">{t("删除")}</button></form></td></tr>
+                  <tr key={g.id} className="border-t border-line"><td className="px-5 py-2 font-medium">{g.term}</td><td className="px-5 py-2 text-muted">{Object.entries(g.translations).map(([l, v]) => `${l}: ${v}`).join(" · ") || t("各语言原样保留")}{g.note && <span className="ml-2 text-muted">{g.note}</span>}</td><td className="px-5 py-2 text-right"><form action={removeTerm.bind(null, space)}><input type="hidden" name="termId" value={g.id} /><button className="btn-ghost h-7" type="submit">{t("删除")}</button></form></td></tr>
                 ))}</tbody>
               </table>
             )}
           </section>
-          <form action={addTerm} className="card space-y-4">
+          <form action={addTerm.bind(null, space)} className="card space-y-4">
             <div className="label">{t("添加术语")}</div>
             <Field label={t("术语（原文）")}><input name="term" required className="input" placeholder={t("K-Series / E1 板材 / Kaiyue")} /></Field>
             <div className="grid grid-cols-2 gap-3">
@@ -191,7 +193,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
           </form>
         </div>
       )}
-    </>
+    </InSpace>
   );
 }
 
