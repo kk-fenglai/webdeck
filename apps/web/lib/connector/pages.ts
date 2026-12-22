@@ -233,7 +233,7 @@ export async function deletePage(m: Membership, id: string) {
 
 export async function publishPage(m: Membership, id: string) {
   const deck = await own(m, id);
-  const pub = await publishReportAs(m.user.id, m.org, deck).catch((e) => { throw e instanceof PublishRefused ? new ConnectorError(e.message) : e; });
+  const { pub } = await publishReportAs(m.user.id, m.org, deck).catch((e) => { throw e instanceof PublishRefused ? new ConnectorError(e.message) : e; });
   const [now] = await db.select({ updatedAt: decks.updatedAt }).from(decks).where(eq(decks.id, deck.id)).limit(1);
   // publishing touches the page, so the revision Claude holds is renewed here rather than by another read
   return { id: deck.id, public_url: shareUrl(pub.slug), version: pub.version, revision: revisionOf(now) };

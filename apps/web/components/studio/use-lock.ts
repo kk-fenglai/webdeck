@@ -3,6 +3,19 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { T } from "@/lib/i18n/core";
 import type { LockView } from "@/lib/pages/lock";
 
+/** The lock with its start on this browser's clock; null when it is free. */
+export type Lock = LockView & { startedAt: number | null };
+
+/** Reads of one turn differ by their network time; within this much the start already shown stays, so the count never steps back. */
+const SAME_TURN_MS = 5_000;
+
+function onThisClock(view: LockView, before?: Lock): Lock {
+  if (view.state === "free") return { ...view, startedAt: null };
+  const startedAt = Date.now() - (view.elapsedMs ?? 0);
+  const shown = before?.startedAt;
+  return { ...view, startedAt: shown && Math.abs(shown - startedAt) < SAME_TURN_MS ? shown : startedAt };
+}
+
 /**
  * Lock polling runs only while the page is held, and never while the tab is hidden or this studio's own turn runs. A free
  * page is not polled, so an open tab does not keep the database awake: the lock is read again when the tab comes back
@@ -11,17 +24,18 @@ import type { LockView } from "@/lib/pages/lock";
 const HELD_POLL_MS = 5_000;
 
 /** Whether an AI turn holds the page: someone else's, or this person's from another window or from before a reload. */
-export function useLock(o: { deckId: string; initial: LockView; ownTurn: boolean; onRead: (next: LockView, before: LockView) => void }) {
+export function useLock(o: { deckId: string; initial: LockView; ownTurn: boolean; onRead: (next: Lock, before: Lock) => void }) {
   const { deckId, ownTurn } = o;
-  const [lock, setLock] = useState(o.initial);
+  const [lock, setState] = useState(() => onThisClock(o.initial));
+  const setLock = useCallback((view: LockView) => setState((before) => onThisClock(view, before)), []);
   const latest = useRef({ lock, onRead: o.onRead });
   useEffect(() => { latest.current = { lock, onRead: o.onRead }; });
   const refreshLock = useCallback(async () => {
     const res = await fetch(`/api/pages/${deckId}/lock`, { cache: "no-store" }).catch(() => null);
     if (!res?.ok) return;
-    const next = (await res.json()) as LockView;
     const { lock: before, onRead } = latest.current;
-    setLock(next);
+    const next = onThisClock((await res.json()) as LockView, before);
+    setState(next);
     onRead(next, before);
   }, [deckId]);
 

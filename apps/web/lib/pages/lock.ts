@@ -5,13 +5,22 @@ export const LOCK_TTL_MS = 5 * 60_000;
 
 export type LockState = "free" | "mine" | { heldBy: string };
 
-/** What GET /api/pages/[id]/lock answers and the studios show: who edits, and the page's current version. */
-export type LockView = { state: "free" | "mine" | "held"; name?: string; versionId: string | null };
+/**
+ * What GET /api/pages/[id]/lock answers and the studios show: who edits, for how long already (`elapsedMs`, absent when
+ * free), and the page's current version. A duration, not a time: the reader's clock may be off.
+ */
+export type LockView = { state: "free" | "mine" | "held"; name?: string; elapsedMs?: number; versionId: string | null };
 
 export function lockState(row: { lockedBy: string | null; lockedUntil: Date | null }, me: string, now: Date): LockState {
   if (!row.lockedBy || !row.lockedUntil || row.lockedUntil <= now) return "free";
   return row.lockedBy === me ? "mine" : { heldBy: row.lockedBy };
 }
+
+/**
+ * How long the lock has been held. It is taken once, as the turn starts, for LOCK_TTL_MS; the one renewal is a free
+ * page's, right before its version is saved, so only that last moment counts from zero again.
+ */
+export const heldForMs = (lockedUntil: Date, now: Date) => Math.max(0, now.getTime() - (lockedUntil.getTime() - LOCK_TTL_MS));
 
 // db is imported lazily so the pure lockState stays testable without DATABASE_URL.
 const getDb = async () => (await import("@/lib/db")).db;
@@ -57,10 +66,13 @@ export async function lockHolderName(deckId: string, except?: string, now: Date 
 
 /** Who edits the page now, as `me` sees it, with the page's current version. */
 export async function lockView(deck: { id: string; lockedBy: string | null; lockedUntil: Date | null; currentVersionId: string | null }, me: string): Promise<LockView> {
-  const state = lockState(deck, me, new Date());
-  if (typeof state !== "object") return { state, versionId: deck.currentVersionId };
+  const now = new Date();
+  const state = lockState(deck, me, now);
+  if (state === "free" || !deck.lockedUntil) return { state: "free", versionId: deck.currentVersionId };
+  const held = { elapsedMs: heldForMs(deck.lockedUntil, now), versionId: deck.currentVersionId };
+  if (state === "mine") return { state, ...held };
   const name = await lockHolderName(deck.id);
-  return { state: "held", ...(name ? { name } : {}), versionId: deck.currentVersionId };
+  return { state: "held", ...(name ? { name } : {}), ...held };
 }
 
 /** What a turn that cannot take the lock tells its author. */

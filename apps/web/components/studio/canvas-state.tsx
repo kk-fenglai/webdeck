@@ -1,6 +1,7 @@
 "use client";
 import { useT } from "@/components/i18n";
 import type { StudioMessage } from "@/components/slides-studio";
+import { TurnStatus, type TurnProgress } from "@/components/turn-status";
 
 type LastMessage = StudioMessage & { failed: boolean };
 
@@ -15,9 +16,14 @@ export function UnfinishedTurn({ last, error, onRetry }: { last: LastMessage; er
   );
 }
 
+/** The turn in flight over a page that has content, on a phone only: a wide window shows the chat beside the page. */
+export function CanvasTurn({ turn }: { turn: TurnProgress }) {
+  return <div className="shrink-0 px-4 pt-3 lg:hidden"><div className="note bg-background"><TurnStatus turn={turn} /></div></div>;
+}
+
 /** What the main view shows while the page has no content: the step in progress, how the last turn ended, or how to start. */
 export function EmptyCanvas({ status, last, error, canEdit, onRetry }: {
-  status: string | null;
+  status: TurnProgress | null;
   last: LastMessage | undefined;
   error: string | null;
   canEdit: boolean;
@@ -26,7 +32,12 @@ export function EmptyCanvas({ status, last, error, canEdit, onRetry }: {
   const t = useT();
   return (
     <div className="m-auto max-w-[520px] px-6 text-center text-base text-muted">
-      {status ?? (
+      {status ? (
+        <>
+          <span className="max-lg:hidden">{status.title}</span>
+          <div className="text-left text-sm text-text lg:hidden"><TurnStatus turn={status} /></div>
+        </>
+      ) : (
         !canEdit ? t("还没有内容。")
           : last?.failed ? <UnfinishedTurn last={last} error={error} onRetry={onRetry} />
           : last ? <p className="whitespace-pre-wrap text-text">{last.content}</p>

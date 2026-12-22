@@ -3,7 +3,7 @@ import type { decks, publications } from "@/lib/db/schema";
 import { shareUrl } from "@/lib/urls";
 import { Field } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
-import { CopyButton, ConfirmButton, PasswordSwitch } from "@/components/client";
+import { CopyButton, ConfirmButton, PasswordSwitch, SubmitButton } from "@/components/client";
 
 type Deck = typeof decks.$inferSelect; type Pub = typeof publications.$inferSelect;
 
@@ -14,13 +14,14 @@ type FormAction = (formData: FormData) => Promise<void>;
  * written for slides sent to a customer. Without `canManage` (an editor) the panel only publishes: the access settings
  * and revoking are 可管理's, and the server keeps them out of an editor's publish too.
  */
-export async function PublishPanel({ deck, pub, outdated, placeholders, justPublished, actions, canManage }: {
+export async function PublishPanel({ deck, pub, outdated, placeholders, published, actions, canManage }: {
   deck: Deck; pub: Pub | null;
   /** The content changed since the link was published. */
   outdated: boolean;
   /** What is still marked to be filled in; `pages` is empty where there are no page numbers. */
   placeholders: { total: number; pages: number[] };
-  justPublished: boolean; actions: { publish: FormAction; revoke: FormAction }; canManage: boolean;
+  /** ?published= of the form's redirect: "1" when readers got something new, "same" when only the settings were saved. */
+  published: string | undefined; actions: { publish: FormAction; revoke: FormAction }; canManage: boolean;
 }) {
   const { t, lang, fmtDate } = await getI18n();
   const slides = deck.kind !== "page";
@@ -34,7 +35,8 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, justPubl
     <div className="space-y-6 px-5 py-5">
       {live ? (
         <>
-          {justPublished && <p className="note">{t("已发布第 {n} 版。客户手里已打开的页面会在 60 秒内提示刷新。", { n: pub!.version })}</p>}
+          {published === "1" && <p className="note">{t("已发布第 {n} 版。客户手里已打开的页面会在 60 秒内提示刷新。", { n: pub!.version })}</p>}
+          {published === "same" && <p className="note">{t("已保存，线上仍是第 {n} 版。", { n: pub!.version })}</p>}
           <section id="deck-share" className="scroll-mt-4 space-y-5">
             <div>
               <div className="label mb-2">{t("短链接")}</div>
@@ -92,7 +94,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, justPubl
           </p>
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <button className="btn-primary" type="submit">{t(!live ? "发布" : outdated ? "发布更新" : "保存设置")}</button>
+          <SubmitButton className="btn-primary" pendingLabel={t(live && !outdated ? "保存中…" : "发布中…")}>{t(!live ? "发布" : outdated ? "发布更新" : "保存设置")}</SubmitButton>
           {canManage ? (
             <p className="text-sm text-muted">
               <span className="group-has-[[data-pw-toggle]:checked]:hidden">{t("拿到链接的人都能打开")}</span>
