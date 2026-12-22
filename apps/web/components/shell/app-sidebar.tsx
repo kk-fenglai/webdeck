@@ -56,7 +56,7 @@ function SidebarBody({ space, spaces, user, logout, onCollapse, onNavigate }: Pr
           <div className="absolute inset-x-4 top-[46px] z-10 max-h-[60vh] overflow-y-auto rounded-2xl border border-line bg-background p-1.5">
             <div className="px-3 py-1.5 text-xs text-muted">{t("切换空间")}</div>
             {spaces.map((s) => (
-              <form key={s.id} action={switchSpace.bind(null, s.id)}>
+              <form key={s.id} action={async () => { await switchSpace(s.id); setOrgOpen(false); onNavigate?.(); }}>
                 <button type="submit" disabled={s.id === space} aria-current={s.id === space ? "true" : undefined}
                   className="flex min-h-9 w-full items-center gap-2 rounded-[10px] px-3 py-1.5 text-left text-sm enabled:hover:bg-hover">
                   <span className="min-w-0 flex-1">
