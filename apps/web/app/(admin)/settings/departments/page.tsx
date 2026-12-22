@@ -148,7 +148,7 @@ export default async function Departments() {
                         "use server";
                         await setDepartmentMember(space, d.id, String(fd.get("userId")), fd.get("role") === "lead" ? "lead" : "member");
                       }}>
-                        <select name="userId" aria-label={t("成员")} className={`${INPUT} min-w-0 flex-1`}>
+                        <select name="userId" aria-label={t("成员")} className={`${INPUT} min-w-32 flex-1`}>
                           {outside.map((p) => <option key={p.id} value={p.id}>{p.name ? `${p.name} · ${p.email}` : p.email}</option>)}
                         </select>
                         <select name="role" aria-label={t("角色")} className={INPUT}>

@@ -58,7 +58,7 @@ export function ApiTokens({ space, tokens, endpoint }: { space: string; tokens: 
         </SettingsRow>
       ))}
       <form onSubmit={create} className="flex flex-wrap items-center gap-x-6 gap-y-2 py-3">
-        <label className="min-w-0 flex-1 text-sm text-text" htmlFor="token-name">{t("生成令牌")}</label>
+        <label className="flex-auto text-sm text-text" htmlFor="token-name">{t("生成令牌")}</label>
         <div className="flex items-center gap-2">
           <input id="token-name" value={name} maxLength={60} disabled={busy} onChange={(e) => setName(e.target.value)} placeholder={t("例如：我的笔记本")} aria-label={t("令牌名称")} className="input h-8 w-[200px]" />
           <button type="submit" className={smallBtn} disabled={busy || !name.trim()}>{t("生成")}</button>

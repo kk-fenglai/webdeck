@@ -1,4 +1,4 @@
-// WebDeck's own rules: one way to the server log, one way out to other services. eslint.config.mjs includes them, and `npm run lint:rules` runs them
+// WebDeck's own rules: one way to the server log, one way out to other services, no text squeezed to a strip. eslint.config.mjs includes them, and `npm run lint:rules` runs them
 // alone before every build, where nothing in a file can switch them off (--no-inline-config).
 import { dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -89,7 +89,34 @@ const oneWayOut = {
   rules: { "webdeck/time-limits": "error" },
 };
 
-export const rules = [oneLog, onePdfReader, oneWayOut];
+/** The names in a className, whichever way it is put together. */
+const classesOf = (element, sourceCode) => {
+  const attribute = element.openingElement.attributes.find((a) => a.name?.name === "className");
+  return attribute ? sourceCode.getText(attribute.value).split(/[\s"'`{}]+/) : [];
+};
+
+const noStrips = {
+  create(context) {
+    const { sourceCode } = context;
+    return {
+      JSXElement(node) {
+        const own = classesOf(node, sourceCode);
+        if (!own.includes("flex-1") || own.some((c) => c.startsWith("min-w-") && c !== "min-w-0")) return;
+        const row = sourceCode.getAncestors(node).findLast((a) => a.type === "JSXElement");
+        if (row && classesOf(row, sourceCode).includes("flex-wrap")) context.report({ node: node.openingElement, message: "Give this a least width (min-w-40), or flex-auto for a short text: flex-1 counts as no width at all when a flex-wrap row decides whether to wrap, so on a phone it is squeezed to a strip instead." });
+      },
+    };
+  },
+};
+
+const roomForText = {
+  name: "webdeck/room-for-text",
+  files: ["**/*.{jsx,tsx}"],
+  plugins: { layout: { rules: { "no-strips": noStrips } } },
+  rules: { "layout/no-strips": "error" },
+};
+
+export const rules = [oneLog, onePdfReader, oneWayOut, roomForText];
 
 const lintRules = [
   { ignores: [".next/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },
