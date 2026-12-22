@@ -86,12 +86,16 @@ export function inheritedAccess(input: {
 
 const escapeXml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 
-/** A tiled CSS background with "name · date" in thin, small black text (spec 6.9 watermark). */
+const TILE = { width: 260, height: 150 };
+/** "name · date" in thin, small black text (spec 6.9 watermark), as the SVG of one tile. */
+// theme-lint:off — watermark SVG
+const watermarkText = (name: string, date: string) =>
+  `<text x='20' y='90' transform='rotate(-20 130 75)' fill='#000' font-family='"Noto Sans SC",sans-serif' font-size='11' font-weight='300'>${escapeXml(`${name} · ${date}`)}</text>`;
+// theme-lint:on
+
+/** The watermark as a tiled CSS background. An image cannot use the page's fonts, so this is for a reader's own browser, which has fonts for their name. */
 export function watermarkBackground(name: string, date: string): string {
-  const text = escapeXml(`${name} · ${date}`);
-  // theme-lint:off — watermark SVG
-  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='260' height='150'><text x='20' y='90' transform='rotate(-20 130 75)' fill='#000' font-family='sans-serif' font-size='11' font-weight='300'>${text}</text></svg>`;
-  // theme-lint:on
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${TILE.width}' height='${TILE.height}'>${watermarkText(name, date)}</svg>`;
   return `url("data:image/svg+xml,${encodeURIComponent(svg).replace(/'/g, "%27")}")`;
 }
 
@@ -109,8 +113,10 @@ export function protectHtml(html: string, opts: { viewOnly: boolean; watermark: 
   let out = html;
   if (opts.viewOnly) out = out.replace("</head>", `${VIEW_ONLY_GUARD}</head>`);
   if (opts.watermark) {
-    const bg = watermarkBackground(opts.watermark.name, opts.watermark.date).replace(/"/g, "'");
-    out = out.replace(/<body([^>]*)>/, `<body$1><div class="wd-watermark" aria-hidden="true" style="position:fixed;inset:0;z-index:2147483647;pointer-events:none;background-image:${bg}"></div>`);
+    const { name, date } = opts.watermark;
+    const layer = `<svg class="wd-watermark" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;z-index:2147483647;pointer-events:none;user-select:none"><pattern id="wd-watermark" width="${TILE.width}" height="${TILE.height}" patternUnits="userSpaceOnUse">${watermarkText(name, date)}</pattern><rect width="100%" height="100%" fill="url(#wd-watermark)"/></svg>`;
+    // the tag after the head: a page's styles and scripts can name <body> too
+    out = out.replace(/<\/head>\s*<body[^>]*>/, (tag) => tag + layer);
   }
   return out;
 }

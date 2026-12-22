@@ -1,0 +1,48 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+
+// scripts/check-pdf.mjs runs this file as it is, on nothing but the files the deployed route gets: import packages only.
+
+/**
+ * On Vercel the browser comes from @sparticuz/chromium, the only one that fits in a function. It is built for Amazon Linux
+ * on x64, so a developer's own machine and a self-hosted server name theirs in CHROMIUM_PATH. The launch is all that differs.
+ */
+async function launch() {
+  const { chromium } = await import("playwright-core");
+  const installed = process.env.VERCEL ? undefined : process.env.CHROMIUM_PATH;
+  if (installed) return chromium.launch({ executablePath: installed, args: ["--no-sandbox"], headless: true });
+  const { default: sparticuz } = await import("@sparticuz/chromium");
+  return chromium.launch({ executablePath: await sparticuz.executablePath(), args: sparticuz.args, headless: true });
+}
+
+/** Answered from the font packages below, never by the network. */
+const FONT_HOST = "https://fonts.invalid/";
+const CJK_FONTS = ["noto-sans-sc", "noto-serif-sc"];
+const fontDir = (name: string) => dirname(createRequire(join(process.cwd(), "package.json")).resolve(`@fontsource-variable/${name}/index.css`));
+
+/** The Chinese fonts the themes name. The serverless browser has none; they are split by unicode-range, so only the parts a page uses are read. */
+const cjkFontCss = () => CJK_FONTS.map((name) => readFileSync(join(fontDir(name), "index.css"), "utf8")
+  .replace(/ SC Variable'/g, " SC'").replaceAll("url(./files/", `url(${FONT_HOST}${name}/`)).join("\n");
+
+const LOAD_MS = 20_000;
+
+/** Prints a deck's HTML: one 16:9 page per slide, selectable text, clickable links. */
+export async function renderPdf(html: string): Promise<Uint8Array> {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+    await page.route(`${FONT_HOST}**`, (route) => {
+      const [name, file] = new URL(route.request().url()).pathname.slice(1).split("/");
+      return route.fulfill({ path: join(fontDir(name), "files", file), contentType: "font/woff2", headers: { "access-control-allow-origin": "*" } });
+    });
+    const doc = html.replace("</head>", () => `<style>${cjkFontCss()}</style></head>`);
+    await page.setContent(doc, { waitUntil: "networkidle", timeout: LOAD_MS }).catch((e: Error) => { if (e.name !== "TimeoutError") throw e; });
+    await page.evaluate(() => (window as unknown as { webdeck?: { setMode: (m: string) => void } }).webdeck?.setMode("read"));
+    await page.emulateMedia({ media: "print" });
+    await page.evaluate(() => document.fonts.ready.then(() => {}));
+    return await page.pdf({ width: "1280px", height: "720px", printBackground: true, preferCSSPageSize: true, margin: { top: "0", right: "0", bottom: "0", left: "0" } });
+  } finally {
+    await browser.close();
+  }
+}

@@ -8,14 +8,17 @@ export function GrowingTextarea({ value, className = "", ...rest }: Omit<Compone
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
+    let width = -1;
     const fit = () => {
+      width = el.clientWidth;
       el.style.height = "auto";
       el.style.height = `${el.scrollHeight}px`;
     };
     fit();
-    // a narrower window wraps the same text into more lines
-    window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
+    // a narrower box wraps the same text into more lines; one inside a closed panel has no width, and no height to read, until it opens
+    const watch = new ResizeObserver(() => { if (el.clientWidth !== width) fit(); });
+    watch.observe(el);
+    return () => watch.disconnect();
   }, [value]);
   return (
     <textarea ref={box} rows={1} value={value} {...rest} className={`min-w-0 flex-1 resize-none bg-transparent outline-none placeholder:text-placeholder ${className}`}
