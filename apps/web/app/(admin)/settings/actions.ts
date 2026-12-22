@@ -15,10 +15,13 @@ import type { DocDefaults } from "@/lib/slides/types";
 export async function updateBrand(formData: FormData) {
   const m = await requireAdmin();
   const s = (k: string) => String(formData.get(k) ?? "").trim();
+  const name = s("name") || m.org.name;
+  // filling in a company turns a personal space into that company's
+  const personalOf = s("companyName") || name !== m.org.name ? undefined : m.org.settings.personalOf;
   await db.update(orgs).set({
-    name: s("name") || m.org.name,
-    brand: { ...m.org.brand, companyName: s("companyName"), primary: s("primary") || DEFAULT_BRAND.primary, secondary: s("secondary") || DEFAULT_BRAND.secondary, website: s("website"), whatsapp: s("whatsapp") },
-    settings: { ...m.org.settings, repeatNotifyMinutes: Math.max(0, parseInt(s("repeatNotifyMinutes") || "60", 10) || 60), defaultLang: s("defaultLang") || "en", defaultTheme: parseTheme(s("defaultTheme"), m.org.settings.defaultTheme, "vault") },
+    name,
+    brand: { ...m.org.brand, companyName: s("companyName"), primary: s("primary") || DEFAULT_BRAND.primary, secondary: s("secondary") || DEFAULT_BRAND.secondary, website: s("website") },
+    settings: { ...m.org.settings, personalOf, repeatNotifyMinutes: Math.max(0, parseInt(s("repeatNotifyMinutes") || "60", 10) || 60), defaultLang: s("defaultLang") || "en", defaultTheme: parseTheme(s("defaultTheme"), m.org.settings.defaultTheme, "vault") },
   }).where(eq(orgs.id, m.org.id));
   revalidatePath("/settings");
   redirect("/settings?saved=brand");

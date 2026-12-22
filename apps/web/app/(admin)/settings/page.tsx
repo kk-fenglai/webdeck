@@ -49,6 +49,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         {/* 品牌 */}
         <section className="card space-y-5">
           <div><div className="label">{t("公司与品牌")}{!isAdmin && t("（仅管理员可改）")}</div><p className="mt-1 text-[14px] text-muted">{t("品牌色用于 Vault 主题的封面和强调色，所有业务员的方案统一。")}</p></div>
+          {m.org.settings.personalOf && <p className="note">{t("这是个人空间，发出去的页面用你的名字署名。填上对外公司名并保存，就改用公司署名；已经发出的链接要重新发布。")}</p>}
           <form action={updateBrand} className="space-y-4">
             <fieldset disabled={!isAdmin} className="space-y-4">
               <div className="grid gap-4 sm:grid-cols-2">
@@ -58,10 +59,9 @@ export default async function Settings({ searchParams }: { searchParams: Promise
               <div className="grid gap-4 sm:grid-cols-3">
                 <Field label={t("主色")}><div className="flex items-center gap-2"><input type="color" name="primary" defaultValue={m.org.brand.primary ?? DEFAULT_BRAND.primary} className="h-9 w-12 cursor-pointer rounded border-0 bg-transparent" /><span className="text-[12px] text-muted">{m.org.brand.primary ?? DEFAULT_BRAND.primary}</span></div></Field>
                 <Field label={t("辅色")}><div className="flex items-center gap-2"><input type="color" name="secondary" defaultValue={m.org.brand.secondary ?? DEFAULT_BRAND.secondary} className="h-9 w-12 cursor-pointer rounded border-0 bg-transparent" /><span className="text-[12px] text-muted">{m.org.brand.secondary ?? DEFAULT_BRAND.secondary}</span></div></Field>
-                <Field label={t("公司 WhatsApp")}><input name="whatsapp" className="input" defaultValue={m.org.brand.whatsapp ?? ""} /></Field>
-              </div>
-              <div className="grid gap-4 sm:grid-cols-3">
                 <Field label={t("网站")}><input name="website" className="input" defaultValue={m.org.brand.website ?? ""} placeholder="https://" /></Field>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
                 <Field label={t("默认语言")}><select name="defaultLang" className="input" defaultValue={m.org.settings.defaultLang ?? "en"}>{LANGS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select></Field>
                 <Field label={t("重复打开提醒合并（分钟）")} hint={t("同一设备在此时间内再次打开不重复提醒")}><input name="repeatNotifyMinutes" type="number" min={0} className="input" defaultValue={m.org.settings.repeatNotifyMinutes ?? 60} /></Field>
               </div>

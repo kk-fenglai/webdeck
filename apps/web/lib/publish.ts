@@ -112,7 +112,7 @@ export type PublishSettings = { password?: string | null; clearPassword?: boolea
 
 async function reportEmbedFor(deck: Deck, data: DeckData, exec: DbExecutor) {
   const [dept] = deck.departmentId ? await exec.select({ name: departments.name }).from(departments).where(eq(departments.id, deck.departmentId)).limit(1) : [];
-  const [owner] = await exec.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, deck.ownerId)).limit(1);
+  const [owner] = await exec.select({ name: users.name }).from(users).where(eq(users.id, deck.ownerId)).limit(1);
   const fileIds = [...new Set(Object.values(data.values).flatMap((v) => (v.source && v.source.kind !== "derived" ? [v.source.fileId] : [])))];
   const userIds = [...new Set(Object.values(data.values).flatMap((v) => (v.edited ? [v.edited.by] : [])))];
   const [files, editors] = await Promise.all([
@@ -123,7 +123,7 @@ async function reportEmbedFor(deck: Deck, data: DeckData, exec: DbExecutor) {
     files: Object.fromEntries(files.map((f) => [f.id, f.name])),
     users: Object.fromEntries(editors.flatMap((u) => (u.name ? [[u.id, u.name]] : []))),
   };
-  return (version: number) => reportEmbed(deck, dept?.name ?? null, owner?.name ?? owner?.email ?? null, version, data, new Date(), names);
+  return (version: number) => reportEmbed(deck, dept?.name ?? null, owner?.name || null, version, data, new Date(), names);
 }
 
 /**

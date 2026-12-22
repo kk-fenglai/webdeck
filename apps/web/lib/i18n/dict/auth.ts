@@ -50,7 +50,8 @@ export const AUTH: Record<string, string> = {
   "对外公司名（出现在方案里）": "Public company name (shown in proposals)",
   "例如：Kaiyue Cabinetry": "e.g. Kaiyue Cabinetry",
   你的名字: "Your name",
-  "WhatsApp 号码（含国家码，可选）": "WhatsApp number (with country code, optional)",
-  "用于方案里的「WhatsApp 一键聊天」按钮": "Used for the “Chat on WhatsApp” button in proposals",
+  "请填写公司名称。": "Enter the company name.",
+  "跳过，个人使用": "Skip, it's just me",
+  "不用建公司。你发出去的页面用你的名字署名，公司信息以后可以在「设置」里补填。": "No company needed. Pages you send are signed with your name, and you can add a company later in Settings.",
   创建并进入: "Create and continue",
 };
