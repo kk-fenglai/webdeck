@@ -22,10 +22,10 @@ import { markRunning } from "./running";
 import { sourcesText } from "./source-text";
 import type { SourceFile } from "./sources";
 import { saveReply, saveTurn } from "./store";
-import { continuation, endReason, newDraft, nextRepair, type AttemptEnd, type Repair } from "./attempts";
+import { continuation, endReason, failedEnd, newDraft, nextRepair, partSaved, type AttemptEnd, type Repair } from "./attempts";
 import { ReportStreamParser, type ReportEvent, type ReportTag } from "./stream";
 import { completedTurns } from "./turn";
-import { msg, type Message } from "@/lib/i18n/errors";
+import { msg, sentence, type Message } from "@/lib/i18n/errors";
 
 const HISTORY_TURNS = 10;
 export { MAX_MESSAGE } from "@/lib/message-limit";
@@ -38,8 +38,8 @@ export type TurnEvent = Exclude<ReportEvent, { type: "error" | "lang" | "replyLa
   | { type: "pause"; pause: Pause | null }
   | { type: "saving" };
 export type TurnOutcome =
-  /** `partial`: the turn could not finish a new page, and what is saved are its first slides. */
-  | ({ status: "saved"; partial: boolean } & Awaited<ReturnType<typeof saveTurn>>)
+  /** `partial`: set when the turn could not finish a new page and what is saved are its first slides: says so, and why. */
+  | ({ status: "saved"; partial: Message | null } & Awaited<ReturnType<typeof saveTurn>>)
   /** The AI answered without writing a page: it needs to know more first. The reply is saved, no version is made. */
   | { status: "replied"; reply: string }
   | { status: "failed"; message: Message }
@@ -63,9 +63,9 @@ async function rename(deckId: string, title: string) {
  * or the signal fires; the user message then stays without a reply, which is how a failed turn is recognised, and the
  * reason is the error of the turn's last row in the run log.
  *
- * One exception: when the time runs out or the model stays silent while a page is written for the first time, the slides
- * it finished are saved, with a reply that says so, and a turn with `resume` writes the rest. A page that had content
- * keeps it: a part of the new version would take the place of a whole one.
+ * One exception: when a page is written for the first time and the time runs out, the model stays silent or the call fails,
+ * the slides it finished are saved, with a reply that says so and why, and a turn with `resume` writes the rest. A page
+ * that had content keeps it: a part of the new version would take the place of a whole one.
  */
 export async function runTurn(o: {
   deck: typeof decks.$inferSelect; org: typeof orgs.$inferSelect; userId: string;
@@ -163,7 +163,7 @@ export async function runTurn(o: {
         } else {
           usage = part.usage;
           const refused = take(parser.end());
-          if (part.stop === "refused") end = { kind: "failed", message: msg("ai.refused") };
+          if (part.stop === "refused") end = failedEnd(msg("ai.refused"));
           // a reply that arrived whole is the end of the output, whatever the limit cut after it
           else if (part.stop !== "complete" && replied) end = { kind: "complete" };
           else if (part.stop === "truncated") end = { kind: "truncated" };
@@ -173,7 +173,10 @@ export async function runTurn(o: {
         break;
       }
     } catch (e) {
-      if (!modelSignal.aborted) end = { kind: "failed", message: describeAiError(e, at()) };
+      if (!modelSignal.aborted) {
+        end = failedEnd(describeAiError(e, at()));
+        if (replied && end.kind !== "refused") end = { kind: "complete" };
+      }
     }
     if (signal?.aborted) end = { kind: "aborted" };
     else if (!end && time.deadline.aborted) end = replied ? { kind: "complete" } : { kind: "timeout", message: describeAiError(new AiTimeout(), at()) };
@@ -201,7 +204,8 @@ export async function runTurn(o: {
     } while (repair);
     if (signal?.aborted || last.kind === "aborted") return { status: "aborted" };
     const isNew = slideIndex === null && (o.resume || !deck.markdown.trim());
-    const partial = (last.kind === "timeout" || last.kind === "stalled") && isNew && draft.slides.slice(kept.slides).some((s) => s.trim());
+    const pages = draft.slides.filter((s) => s.trim()).length;
+    const partial = isNew && draft.slides.slice(kept.slides).some((s) => s.trim()) ? partSaved(last, pages) : null;
     if (last.kind !== "complete" && !partial) return { status: "failed", message: endReason(last) };
     const asked = !draft.slides.some((s) => s.trim()) && !draft.values.length && !draft.charts.length ? draft.reply : "";
     if (asked && !o.mayAsk) {
@@ -210,9 +214,8 @@ export async function runTurn(o: {
       return { status: "failed", message: reason };
     }
     const noticeLang = addedTextLang(draft.replyLang, o.uiLang);
-    const pages = draft.slides.filter((s) => s.trim()).length;
     if (partial || !draft.reply) {
-      draft.reply = partial ? translate(noticeLang, "这次没能全部写完。前 {n} 页已经写好，存成了一版；后面的还没有写。点「继续写」，AI 会接着写剩下的，不会改动这 {n} 页。", { n: pages }) : translate(noticeLang, "已完成。");
+      draft.reply = partial ? translate(noticeLang, "{saved}。点「继续写」，AI 会接着写剩下的，不会改动这 {n} 页。", { saved: sentence(noticeLang, partial), n: pages }) : translate(noticeLang, "已完成。");
       o.onEvent?.({ type: "reply", text: draft.reply });
     }
     o.onEvent?.({ type: "saving" });
@@ -227,7 +230,7 @@ export async function runTurn(o: {
       const title = nextTitle(deck.title, deck.markdown, saved.markdown, said);
       // the version is saved: a failed rename must not report the turn as unsaved
       if (title) await rename(deck.id, title).catch((e) => logFailure("name page", e, { deck: deck.id }));
-      if (partial) await log({ stage: PARTIAL, slides: pages }, { durationMs: 0, status: "failed", error: msg("ai.partial", { n: pages }) });
+      if (partial) await log({ stage: PARTIAL, slides: pages }, { durationMs: 0, status: "failed", error: partial });
       return { status: "saved", partial, ...saved };
     } catch (e) {
       const reason = describeSaveError(e, { deck: deck.id });

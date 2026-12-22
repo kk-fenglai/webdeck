@@ -335,7 +335,8 @@ export function SlidesStudio(props: StudioProps) {
             finished = true;
             setMarkdown(payload.markdown);
             setData(payload.data);
-            setUnfinished(payload.partial);
+            setUnfinished(payload.partial !== null);
+            if (payload.partial) setTurnError(readMessage(payload.partial));
             setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex, attachments: [], notices: payload.notices }]);
             router.refresh(); // version list and link status
           }
@@ -502,7 +503,7 @@ export function SlidesStudio(props: StudioProps) {
       </p>
     ),
     hasContent && canEdit && !generating && last?.failed && <div key="unfinished" className="note bg-background"><UnfinishedTurn kept last={last} error={shownError} onRetry={retry} /></div>,
-    hasContent && missingSlides && heldBy === null && <div key="missing" className="note bg-background"><UnfinishedPage pages={slides.length} onContinue={goOn} /></div>,
+    hasContent && missingSlides && heldBy === null && <div key="missing" className="note bg-background"><UnfinishedPage pages={slides.length} error={shownError} onContinue={goOn} /></div>,
   ].filter(Boolean);
 
   const fileList = Object.entries(files);

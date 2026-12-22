@@ -54,14 +54,14 @@ async function asRequest<T>(run: () => Promise<T>): Promise<T> {
   return r;
 }
 
-type Ended = { status: "saved"; partial?: boolean } | { status: "failed"; message: Message };
+type Ended = { status: "saved"; partial?: Message | null } | { status: "failed"; message: Message };
 /** Sends one message to a page's chat route and reads its events to the end. */
 async function say(id: string, message: string, o: { resume?: boolean; retryOf?: string; attachments?: string[] } = {}): Promise<Ended> {
   const { kind } = await deckOf(id);
   const res = await asRequest(() => routes[kind](new NextRequest(`http://localhost:3000/chat/${id}`, { method: "POST", body: JSON.stringify({ message, ...o }) }), { params: Promise.resolve({ id }) }));
   const body = await res.text();
   assert.equal(res.status, 200, body);
-  const last = JSON.parse(body.trim().split("\n\n").at(-1)!.split("\ndata: ")[1]) as { type: string; message: Message; partial?: boolean };
+  const last = JSON.parse(body.trim().split("\n\n").at(-1)!.split("\ndata: ")[1]) as { type: string; message: Message; partial?: Message | null };
   assert.ok(last.type === "done" || last.type === "error", last.type);
   return last.type === "done" ? { status: "saved", partial: last.partial } : { status: "failed", message: last.message };
 }
@@ -203,6 +203,104 @@ test("a new page is written in parts: what was finished is there after a reload,
   assert.deepEqual(await lastRun(id), { error: null, unfinished: null });
 });
 
+/** Two finished slides and the start of a third, and then the fault. */
+const HALFWAY: [name: string, how: (...parts: string[]) => Answer, own: string, reason: string, tells: RegExp][] = [
+  ["the connection is lost", (...parts) => cutAfter("destroy", ...parts), "ai.interrupted", "ai.part.interrupted", /连接中途断了/],
+  ["the provider reports an error", (...parts) => stream(...parts, { error: { code: 502, message: "SECRET-WORDS" } }), "ai.interrupted", "ai.part.interrupted", /连接中途断了/],
+  ["there are too many requests", (...parts) => stream(...parts, { error: { code: 429, message: "SECRET-WORDS" } }), "ai.busy", "ai.part.busy", /用 AI 的人太多/],
+  ["the credit runs out", (...parts) => stream(...parts, { error: { code: 402, message: "SECRET-WORDS", metadata: { limit_source: "openrouter_credits" } } }), "ai.noCredit", "ai.part.noCredit", /额度用完了，请联系网站管理员充值/],
+];
+const HALF = "<slide>\n## 写到一半";
+for (const [name, how, own, reason, tells] of HALFWAY) {
+  test(`new slides, ${name} halfway: the finished ones are saved with the true reason, once and without another request; going on adds to them`, async () => {
+    const { id } = await newDeck("slides");
+    /** The turn said `n` slides are saved and why the rest is missing, live, in the chat and after a reload, and nowhere that nothing was saved. */
+    const saysWhy = async (ended: Ended, n: number) => {
+      assert.ok(ended.status === "saved" && ended.partial, JSON.stringify(ended));
+      assert.deepEqual(ended.partial, { code: "ai.partial", params: { n, reason: { code: reason } } });
+      const { error, unfinished } = await lastRun(id);
+      assert.deepEqual(error, ended.partial);
+      assert.deepEqual(unfinished, { instruction: "做第 51 周销售周报，华东 51" });
+      for (const said of [sentence("zh", error!), (await messagesOf(id)).at(-1)!.content]) {
+        assert.match(said, tells);
+        assert.ok(said.includes(`前 ${n} 页已经写好`), said);
+        assert.doesNotMatch(said, /没有保存|没有完成|不会成功|半/);
+      }
+      assert.ok(await isFree(id));
+    };
+    provide([how(data("east", 51) + slides(...WEEK_51.slice(0, 2)), HALF)]);
+    const first = await logged(() => play(say(id, "做第 51 周销售周报，华东 51")));
+    assert.equal(requests.length, 1);
+    assert.doesNotMatch(first.raw, /SECRET/);
+    await saysWhy(first.result, 2);
+    const part = await content(id);
+    assert.deepEqual(reportSlides(part.markdown), WEEK_51.slice(0, 2));
+    assert.equal(part.versions.length, 1);
+    assert.deepEqual((await runs(id)).map((r) => [r.input.stage ?? null, code(r.error)]), [[null, own], ["partial", "ai.partial"]], "one call, and the note that a part was saved");
+
+    provide([how(slides(WEEK_51[2]), HALF)]);
+    const more = await logged(() => play(say(id, "继续写完剩下的页", { resume: true })));
+    assert.equal(requests.length, 1);
+    await saysWhy(more.result, 3);
+    const longer = await content(id);
+    assert.deepEqual(reportSlides(longer.markdown), WEEK_51, "the first two are what they were");
+    assert.deepEqual([longer.versions.length, longer.data.values.east.value, (await runs(id)).length], [2, 51, 4]);
+
+    provide([how(HALF)]);
+    const vain = await logged(() => play(say(id, "继续写完剩下的页", { resume: true })));
+    assert.ok(vain.result.status === "failed");
+    assert.equal(code(vain.result.message), own);
+    assert.deepEqual(await content(id), longer, "going on without a new slide changes nothing");
+    assert.ok((await lastRun(id)).unfinished, "and can be tried again");
+
+    provide([stream(slides("## 附录"), "<reply>都写完了</reply>", END)]);
+    const last = await play(say(id, "继续写完剩下的页", { resume: true }));
+    assert.ok(last.status === "saved" && !last.partial);
+    assert.deepEqual(reportSlides((await deckOf(id)).markdown), [...WEEK_51, "## 附录"]);
+    assert.deepEqual(await lastRun(id), { error: null, unfinished: null });
+  });
+
+  test(`new slides, ${name} before one is finished: no empty page is saved`, async () => {
+    const { id } = await newDeck("slides");
+    const empty = await content(id);
+    provide([how(data("east", 51), HALF)]);
+    const { result } = await logged(() => play(say(id, "做第 51 周销售周报，华东 51")));
+    assert.ok(result.status === "failed");
+    assert.equal(code(result.message), own);
+    assert.deepEqual(await content(id), empty);
+    assert.deepEqual(await lastRun(id), { error: result.message, unfinished: null });
+  });
+
+  test(`slides that have content, ${name} halfway through the new ones: they stay whole`, async () => {
+    const { id } = await withContent("slides");
+    const old = await content(id);
+    provide([how(twoSlides, HALF)]);
+    const { result } = await logged(() => play(say(id, "按上周版式更新成第 52 周")));
+    assert.ok(result.status === "failed");
+    assert.equal(code(result.message), own);
+    assert.deepEqual(await content(id), old);
+  });
+}
+
+test("new slides whose content is declined halfway are not saved", async () => {
+  for (const end of [{ finish: "content_filter" }, { error: { code: 403, message: "no", metadata: { reasons: ["violence"], flagged_input: "x" } } }]) {
+    const { id } = await newDeck("slides");
+    provide([stream(slides(WEEK_51[0]), end)]);
+    const { result } = await logged(() => play(say(id, "写三页")));
+    assert.ok(result.status === "failed", JSON.stringify(result));
+    assert.equal(code(result.message), "ai.refused");
+    assert.equal((await content(id)).markdown, "");
+  }
+});
+
+test("a connection lost after the closing reply arrived takes nothing away: the page is whole", async () => {
+  const { id } = await newDeck("slides");
+  provide([cutAfter("destroy", slides("# 一", "## 二"), "<reply>写好了</reply>")]);
+  const { result } = await logged(() => play(say(id, "写两页")));
+  assert.deepEqual(result, { status: "saved", partial: null });
+  assert.deepEqual(await lastRun(id), { error: null, unfinished: null });
+});
+
 test("what the cancelled request sends later is in nothing that is saved", async () => {
   const { id } = await newDeck("slides");
   provide([stream(slides("# 一"), "<slide>\n## GHOST", 48_000, "\n</slide>", slides("# GHOST"), "<reply>GHOST</reply>", END), stream(5000, slides("## 二"), "<reply>好了</reply>", END)]);
@@ -248,5 +346,11 @@ test("through the connector: the reason is what read_page says, and a page writt
   const part = await generate("slides", [stream(slides("# Pumps")), SILENT]);
   assert.equal(part.status, "ready");
   assert.deepEqual((part as { slides: string[] }).slides, ["# Pumps"]);
-  assert.match((part as { incomplete: string }).incomplete, /first 1 slides? .*update_page/);
+  assert.match((part as { incomplete: string }).incomplete, /first 1 slides? .*stopped partway.*update_page/);
+  const broke = await generate("slides", [stream(slides("# Pumps", "## Types"), { error: { code: 402, message: "x", metadata: { limit_source: "openrouter_credits" } } })]);
+  assert.equal(broke.status, "ready");
+  assert.deepEqual((broke as { slides: string[] }).slides, ["# Pumps", "## Types"]);
+  const { incomplete } = broke as { incomplete: string };
+  assert.match(incomplete, /first 2 slides are written and saved.*AI credit has run out.*site administrator.*update_page/);
+  assert.doesNotMatch(incomplete, /nothing was saved|not finished|\.\./);
 });

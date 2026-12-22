@@ -40,7 +40,7 @@ function parseBody(raw: unknown): Body | null {
  * One chat turn of the report studio. Sends `turn` with the stored user message id, then streams the model
  * output as server-sent events named after ReportEvent.type (data, slide, reply, error); after a clean end it
  * verifies, merges and saves the turn and sends a final `done` event, or `answered` when the AI only replied. Nothing
- * is saved on error; of a new page that ran out of time, the finished slides are (`partial` on `done`). The turn runs under the page's lock and goes on when the client disconnects; while the lock is
+ * is saved on error; of a new page that ran out of time or whose call failed, the finished slides are (`partial` on `done`). The turn runs under the page's lock and goes on when the client disconnects; while the lock is
  * held, by anyone, the answer is 409 and the message is not stored.
  */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {

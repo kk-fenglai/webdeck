@@ -2,7 +2,7 @@
 // is told. Pure, no DB.
 import type { DeckChart, DeckValue } from "../../../../packages/deck/src/data";
 import type { Rejected } from "./stream";
-import { msg, type Message } from "../i18n/errors";
+import { msg, type ErrorCode, type Message } from "../i18n/errors";
 
 /** Model calls a turn may add to its first one. */
 export const MAX_REPAIRS = 2;
@@ -18,8 +18,10 @@ export type AttemptEnd =
   | { kind: "stalled"; message: Message }
   /** The turn's time ran out. Never repaired. */
   | { kind: "timeout"; message: Message }
-  /** The API failed or the model refused. Never repaired. */
+  /** The API failed, or the connection to it. Never repaired. */
   | { kind: "failed"; message: Message }
+  /** The model or its provider declined the content. Never repaired, and what was written before it is not kept. */
+  | { kind: "refused"; message: Message }
   | { kind: "aborted" };
 
 type Repairable = Extract<AttemptEnd, { kind: "truncated" | "rejected" | "stalled" }>;
@@ -71,6 +73,24 @@ export function nextRepair(d: TurnDraft): Repair | null {
 /** Asks for what `d` still lacks. Copies: the draft goes on growing while the call that is told this runs. */
 export const continuation = (d: TurnDraft, cause: Extract<Repair, { kind: "continue" }>["cause"]): Repair =>
   ({ kind: "continue", cause, slides: [...d.slides], values: [...d.values], charts: [...d.charts], lang: d.lang });
+
+/** How a call that threw ended, from the reason it was given. */
+export const failedEnd = (message: Message): AttemptEnd => ({ kind: message.code === "ai.refused" ? "refused" : "failed", message });
+
+const PART_REASON: Partial<Record<ErrorCode, Extract<ErrorCode, `ai.part.${string}`>>> = {
+  "ai.timeout": "ai.part.timeout", "ai.stalled": "ai.part.stalled", "ai.interrupted": "ai.part.interrupted", "ai.unreachable": "ai.part.unreachable", "ai.busy": "ai.part.busy",
+  "ai.queueFull": "ai.part.queueFull", "ai.noCredit": "ai.part.noCredit", "ai.creditShort": "ai.part.creditShort", "ai.unavailable": "ai.part.unavailable",
+};
+
+/**
+ * What a turn says that ended this way with `pages` slides of a new page written: that they are saved, and why the rest is
+ * missing. Null when they are not kept: the content was declined, the caller stopped the turn, or its last call was cut
+ * off or malformed.
+ */
+export function partSaved(end: AttemptEnd, pages: number): Message | null {
+  if (end.kind !== "timeout" && end.kind !== "stalled" && end.kind !== "failed") return null;
+  return msg("ai.partial", { n: pages, reason: { code: PART_REASON[end.message.code] ?? "ai.part.failed" } });
+}
 
 /** Why a call that did not complete stopped, for the run log and the person. */
 export function endReason(end: Exclude<AttemptEnd, { kind: "complete" }>): Message {
