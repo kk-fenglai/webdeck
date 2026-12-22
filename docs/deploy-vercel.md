@@ -69,6 +69,10 @@
 
 `NEXT_PUBLIC_APP_URL` 是在构建时写进页面的。改了域名，要重新部署一次才会生效。
 
+### 哪些分支不部署
+
+Vercel 每天能部署的次数有上限，每个分支每推送一次就用掉一次。`apps/web/vercel.json` 让 `daily-snapshot`（每日快照）和 `wip/` 开头的分支不部署，其他分支照常。没做完、只想先存到 GitHub 的工作，推到 `wip/<名字>`；要看预览或准备合并时，再用 `fix/…`、`feat/…` 这类名字推送。分支里要有这个文件才生效，旧分支先并入 `main`。
+
 ### AI 用不了时看哪里
 
 在 Vercel 的 Logs 里搜 `[webdeck] AI`。每一行写明是哪一种，后面的 `reason`、`limitSource` 是服务商给的原因代码。括号里是用户看到的意思。
