@@ -358,15 +358,15 @@ function Cases({ cards }: { cards: GuideCard[] }) {
         <h3 className="h2 max-w-[780px]">{t("三个")}{sp}<Em>{t("示例")}</Em>{sp}{t("照着做一遍")}</h3>
         <div className="mt-[60px] flex flex-col gap-[10px] md:flex-row">
           {cards.map((c) => (
-            <div key={c.slug} className="work-card reveal relative h-[650px] w-full overflow-hidden rounded-[14px] md:w-auto md:flex-1">
+            <Link key={c.slug} href={`/guides/${c.slug}`} className="work-card reveal relative h-[650px] block w-full overflow-hidden rounded-[14px] md:w-auto md:flex-1">
               <img src={U(c.img, 900)} alt="" className="absolute inset-0 h-full w-full object-cover" loading="lazy" />
               <span className="absolute inset-0 bg-black/40"></span>
               <div className="relative px-[40px] pt-[44px]">
                 <span className="label block leading-[26px]"><i className="not-italic">• </i>{c.tag}</span>
-                <h3 className="title mt-1 text-[28px] leading-[33.6px]"><Link href={`/guides/${c.slug}`} className="after:absolute after:inset-0">{c.title}</Link></h3>
+                <h3 className="title mt-1 text-[28px] leading-[33.6px]">{c.title}</h3>
               </div>
               <span className="work-more absolute inset-x-[40px] bottom-[20px] text-[16px] leading-[24px]">{c.note}</span>
-            </div>
+            </Link>
           ))}
         </div>
       </div>
