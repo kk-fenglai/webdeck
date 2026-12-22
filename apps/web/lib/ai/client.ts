@@ -58,7 +58,8 @@ export function aiAvailable() {
 }
 
 let _client: OpenAI | null = null;
-export function openai() {
+/** Not exported: a call goes through streamText, structured, describeImage or complete, which wait for held credit. */
+function openai() {
   if (!process.env.OPENAI_API_KEY) throw new AiNotConfigured();
   if (!_client) _client = new OpenAI({ baseURL: BASE_URL, apiKey: process.env.OPENAI_API_KEY, timeout: 10 * 60_000, maxRetries: 2 });
   return _client;
@@ -213,6 +214,7 @@ async function* streamChat(body: Omit<OpenAI.ChatCompletionCreateParamsStreaming
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expectWithin = (ms: number) => { clearTimeout(timer); timer = setTimeout(() => silence.abort(), ms); };
   let usage: Usage | null = null;
+  let answering = false;
   try {
     let sentAt = 0;
     const stream = await whenCreditFrees(async () => {
@@ -226,6 +228,7 @@ async function* streamChat(body: Omit<OpenAI.ChatCompletionCreateParamsStreaming
         throw e;
       }
     }, { ...o, trace, retryUntil: retryLimit(o) });
+    answering = true;
     let finish: string | null = null; // some providers send reasons of their own
     let refused = false;
     for await (const chunk of stream) {
@@ -249,7 +252,7 @@ async function* streamChat(body: Omit<OpenAI.ChatCompletionCreateParamsStreaming
   } catch (e) {
     if (!silence.signal.aborted || o.signal?.aborted) {
       // a connection lost while the answer arrives comes as the runtime's own error, not as one of the SDK's
-      throw e instanceof OpenAI.OpenAIError ? e : Object.assign(new OpenAI.APIError(undefined, undefined, "the stream broke off", undefined), { cause: e });
+      throw !answering || e instanceof OpenAI.OpenAIError ? e : Object.assign(new OpenAI.APIError(undefined, undefined, "the stream broke off", undefined), { cause: e });
     }
     yield { stop: "stalled", usage };
   } finally {

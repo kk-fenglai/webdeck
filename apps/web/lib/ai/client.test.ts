@@ -4,9 +4,9 @@ import assert from "node:assert/strict";
 import OpenAI from "openai";
 import { ContentFilterFinishReasonError, LengthFinishReasonError } from "openai/core/error";
 import { msg, sentence } from "../i18n/errors";
-import { AiFailure, AiStalled, AiTimeout, describeAiError, openai } from "./client";
+import { AiFailure, AiStalled, AiTimeout, describeAiError, streamText } from "./client";
 
-const thrown = (f: () => unknown) => { try { f(); } catch (e) { return e; } assert.fail("did not throw"); };
+const thrown = async (work: Promise<unknown>) => work.then(() => assert.fail("did not throw"), (e: unknown) => e);
 
 /** What the employee reads for `e`, and what the server log gets. */
 function described(e: unknown) {
@@ -14,11 +14,11 @@ function described(e: unknown) {
   try { return { shown: describeAiError(e), logged: log.mock.calls.map((c) => c.arguments.join(" ")).join("\n") }; } finally { log.mock.restore(); }
 }
 
-test("without a key the employee reads what to do, and the server log names the variable", () => {
+test("without a key the employee reads what to do, and the server log names the variable", async () => {
   const before = process.env.OPENAI_API_KEY;
   delete process.env.OPENAI_API_KEY;
   try {
-    const { shown, logged } = described(thrown(openai));
+    const { shown, logged } = described(await thrown(streamText({ system: "s", messages: [], maxTokens: 1 }).next()));
     assert.deepEqual(shown, msg("ai.unavailable"));
     assert.match(logged, /OPENAI_API_KEY is not set/);
   } finally { if (before !== undefined) process.env.OPENAI_API_KEY = before; }

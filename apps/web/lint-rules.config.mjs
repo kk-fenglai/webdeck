@@ -36,7 +36,7 @@ const requestMessage = "Use fetchWithin from @/lib/net/fetch-within: it has a ti
 const CLIENTS = [
   { from: /^(node:)?(https?|http2|net|tls|dgram)$|^(undici|axios|got|node-fetch|ws)$/, files: ["lib/net/public-fetch.ts"], use: "fetchWithin from @/lib/net/fetch-within, or fetchPublic from @/lib/net/public-fetch for an address a person typed" },
   { from: /^resend$|^nodemailer$/, files: ["lib/email.ts"], use: "sendEmail from @/lib/email" },
-  { from: /^openai(\/|$)|^@anthropic-ai\//, files: ["lib/ai/client.ts"], use: "structured, streamText or openai() from @/lib/ai/client" },
+  { from: /^openai(\/|$)|^@anthropic-ai\//, files: ["lib/ai/client.ts"], use: "structured, streamText, describeImage or complete from @/lib/ai/client" },
   { from: /^@aws-sdk\//, files: ["lib/storage.ts"], use: "putObject, getObject or deleteObject from @/lib/storage" },
   { from: /^pg$|^@neondatabase\//, files: ["lib/db/index.ts"], use: "db from @/lib/db" },
   { from: /^(playwright(-core)?|puppeteer(-core)?|@sparticuz\/chromium)$/, files: ["lib/slides/pdf.ts"], use: "renderPdf from @/lib/slides/pdf" },
