@@ -26,29 +26,36 @@ export const GUIDES: Guide[] = [
     title: { zh: "怎样把旧 PPT 和报价单导进知识库", en: "Bringing old decks and price lists into the knowledge base" },
     note: { zh: "适合：业务员", en: "For sales reps" },
     intro: {
-      zh: "知识库把散在 PPT、PDF 和 Excel 里的产品资料整理成产品卡片：型号、价格、起订量、交期、认证和参数各归各位，并记下出自哪个文件。",
-      en: "The knowledge base turns product details scattered over decks, PDFs and spreadsheets into product cards: model, price, MOQ, lead time, certificates and specs, each with the file it came from.",
+      zh: "知识库把散在 PPT、PDF 和 Excel 里的产品资料整理成产品卡片：型号、价格、起订量、交期、认证和参数各归各位，并记下出自哪个文件。你审核过的卡片，AI 写页面时会引用。",
+      en: "The knowledge base turns product details scattered over decks, PDFs and spreadsheets into product cards: model, price, MOQ, lead time, certificates and specs, each with the file it came from. The AI draws on the cards you approve when it writes a page.",
     },
     steps: [
       {
         title: { zh: "上传资料", en: "Upload your files" },
         body: {
-          zh: "登录后点左侧的[[知识库]]，在[[上传资料]]里选文件，点[[上传并抽取]]。支持 PDF、Excel、CSV、PPT、Word 和图片，单个文件不超过 50 MB。公司网站上的产品页可以在[[导入网页]]里填网址。",
-          en: "After signing in, open [[知识库]] on the left, choose files under [[上传资料]] and click [[上传并抽取]]. It takes PDF, Excel, CSV, PowerPoint, Word and images, up to 50 MB each. For a product page on your website, enter its address under [[导入网页]].",
+          zh: "登录后点左侧的[[知识库]]，在[[上传资料]]里选文件，点[[上传并抽取]]。支持 PDF、Excel、CSV、PPT 和 Word，单个文件不超过 50 MB。图片不会整理成产品卡片。公司网站上的产品页可以在[[导入网页]]里填网址。",
+          en: "After signing in, open [[知识库]] on the left, choose files under [[上传资料]] and click [[上传并抽取]]. It takes PDF, Excel, CSV, PowerPoint and Word, up to 50 MB each. Images are not turned into product cards. For a product page on your website, enter its address under [[导入网页]].",
         },
       },
       {
         title: { zh: "等它抽取，再刷新页面", en: "Let it extract, then refresh" },
         body: {
-          zh: "抽取在后台进行，刷新页面看进度。Excel 和 CSV 按表头直接读，所以第一行写清楚“型号、价格、MOQ”这样的列名，结果会准得多。PPT 和 PDF 由 AI 读。",
-          en: "Extraction runs in the background, so refresh the page to see how far it is. Excel and CSV are read by their header row, so clear column names such as Model, Price and MOQ give much better results. The AI reads decks and PDFs.",
+          zh: "抽取在后台进行，刷新页面看进度。Excel 和 CSV 按表头直接读，表头里要有“型号”或“货号”这一列，没有就整理不出卡片；价格、MOQ、交期也各用一列写清楚。PDF、PPT、Word 和网页由 AI 读，AI 用不了时会显示[[失败]]。",
+          en: "Extraction runs in the background, so refresh the page to see how far it is. Excel and CSV are read by their header row. It needs a column named Model or SKU, or no cards come out. Give price, MOQ and lead time a clearly named column each. The AI reads PDFs, decks, Word files and web pages, and they show [[失败]] when the AI isn't available.",
         },
       },
       {
         title: { zh: "逐张核对产品卡片", en: "Check the product cards" },
         body: {
-          zh: "打开[[产品卡片]]，点开一张就能改每个字段。字段旁边标着来自哪个文件、第几页，点一下能打开原文件。没问题就点[[待审核 · 点击通过]]。管理员可以用[[全部标为已审核]]一次通过。",
-          en: "Open [[产品卡片]] and click a card to edit any field. Next to a field you see the file and page it came from, and a click opens that file. When a card is right, click [[待审核 · 点击通过]]. An admin can pass them all with [[全部标为已审核]].",
+          zh: "打开[[产品卡片]]，点开一张就能改每个字段。字段旁边标着来自哪个文件、第几页，点一下能打开原文件。没问题就点[[待审核 · 点击通过]]，没通过的卡片 AI 不会引用。管理员可以用[[全部标为已审核]]一次通过。",
+          en: "Open [[产品卡片]] and click a card to edit any field. Next to a field you see the file and page it came from, and a click opens that file. When a card is right, click [[待审核 · 点击通过]]. The AI does not use cards that are still pending. An admin can pass them all with [[全部标为已审核]].",
+        },
+      },
+      {
+        title: { zh: "让 AI 引用这些卡片", en: "Have the AI use the cards" },
+        body: {
+          zh: "在首页写要求时带上型号或品名，例如“给德国客户介绍 K-200，写上价格和交期”，AI 会引用对应的已审核卡片，不用再附那份报价单。只说“做一份产品目录”，它会参考全部已审核的卡片，一次最多 40 张。幻灯片里来自卡片的数字，打开[[数据]]能看到是哪张卡片、出自哪个文件。自由页面没有[[数据]]，要自己对照卡片核对。",
+          en: "Name the model or product in your request on the home page, for example “Introduce the K-200 to a German buyer, with price and lead time”. The AI draws on the approved cards that match, so you need not attach the price list again. If you only ask for “a product catalogue”, it looks at all approved cards, up to 40 at a time. For slides, open [[数据]] to see which card and file a number came from. Free pages have no [[数据]], so check them against the cards yourself.",
         },
       },
       {
@@ -61,8 +68,12 @@ export const GUIDES: Guide[] = [
     ],
     tips: [
       {
-        zh: "做幻灯片时，AI 读的是你当次附上的文件。要用报价单里的数字，就把那份报价单一起拖进输入框。",
-        en: "When it writes slides, the AI reads the files you attach to that request. To use figures from a price list, drop that price list into the box as well.",
+        zh: "要求和卡片不是同一种语言时，写上型号最稳妥，只写品名可能对不上。",
+        en: "When your request and the cards are in different languages, give the model number. A product name alone may not match.",
+      },
+      {
+        zh: "这次的报价和卡片不一样，就把新报价写进要求或附上文件。AI 被要求以你这次给的为准，卡片不会变。",
+        en: "If this quote differs from the card, write the new price in your request or attach the file. The AI is told to use what you give it this time. The card itself does not change.",
       },
       {
         zh: "手工改过的字段会失去原来的来源标记，因为它已经不是文件里的原文。",
@@ -76,8 +87,8 @@ export const GUIDES: Guide[] = [
     title: { zh: "一句话该怎么写，AI 才写得准", en: "What to say in one sentence so the AI gets it right" },
     note: { zh: "适合：业务员", en: "For sales reps" },
     intro: {
-      zh: "AI 只用两样东西：你说的话，和你附上的文件。没给它的，它会标成待补充，留给你填。所以关键不是写得长，而是把事实说全。",
-      en: "The AI works from two things: what you say and the files you attach. What it was not given, it marks as still to be confirmed. So the sentence does not need to be long. It needs the facts.",
+      zh: "AI 只用三样东西：你说的话、你附上的文件，还有知识库里已审核、和要求相关的产品卡片。这些里面没有的，它会标成待补充，留给你填。所以关键不是写得长，而是把事实说全。",
+      en: "The AI works from three things: what you say, the files you attach, and the approved product cards in your knowledge base that fit the request. What none of them says, it marks as still to be confirmed. So the sentence does not need to be long. It needs the facts.",
     },
     steps: [
       {
@@ -90,15 +101,15 @@ export const GUIDES: Guide[] = [
       {
         title: { zh: "把材料一起拖进去", en: "Drop your files in with it" },
         body: {
-          zh: "首页的输入框一次收 10 个文件，Word、Excel、PPT、PDF 和图片都行。文件里已经有的数字不用再打一遍，说“按附件里的报价”就可以。",
-          en: "The box on the home page takes up to 10 files at a time: Word, Excel, PowerPoint, PDF and images. There is no need to retype numbers that are in a file. “Use the prices in the attachment” is enough.",
+          zh: "首页的输入框一次收 10 个文件，Word、Excel、PPT、PDF 和图片都行。文件里已经有的数字不用再打一遍，说“按附件里的报价”就可以。产品已经在[[知识库]]里审核过的，写上型号，不附文件也行。",
+          en: "The box on the home page takes up to 10 files at a time: Word, Excel, PowerPoint, PDF and images. There is no need to retype numbers that are in a file. “Use the prices in the attachment” is enough. For a product already approved in [[知识库]], the model number will do, with no file.",
         },
       },
       {
         title: { zh: "选类型和风格，再发送", en: "Pick a type and a style, then send" },
         body: {
-          zh: "输入框下面选[[幻灯片]]或[[自由页面]]。幻灯片一页讲一件事，能放映，也能导出 PDF；自由页面是一整张网页，适合活动介绍或问卷。幻灯片还可以先选[[风格]]，之后也能换。",
-          en: "Under the box, choose [[幻灯片]] or [[自由页面]]. Slides make one point each, can be presented and export to PDF. A free page is one whole web page, good for an event or a survey. For slides you can also choose a [[风格]] first, and change it later.",
+          zh: "输入框下面选[[幻灯片]]或[[自由页面]]。幻灯片一页讲一件事，能放映，也能导出 PDF；自由页面是一整张网页，适合活动介绍或问卷。幻灯片还可以先选[[风格]]，之后也能换。看到 AI 开始写了，就可以离开页面，写完会自动保存，回来接着看。",
+          en: "Under the box, choose [[幻灯片]] or [[自由页面]]. Slides make one point each, can be presented and export to PDF. A free page is one whole web page, good for an event or a survey. For slides you can also choose a [[风格]] first, and change it later. Once you see the AI writing, you can leave the page. The result is saved when it is done, and you can pick it up when you come back.",
         },
       },
       {
@@ -111,8 +122,8 @@ export const GUIDES: Guide[] = [
       {
         title: { zh: "发出前补齐空缺", en: "Fill the gaps before you send" },
         body: {
-          zh: "AI 不知道的地方会高亮标出来。逐个补上：点文字直接改，或者告诉 AI 答案。再打开[[数据]]，看这一页的数字各来自哪个文件。",
-          en: "Whatever the AI did not know is highlighted. Fill in each one by clicking the text, or by telling the AI the answer. Then open [[数据]] to see which file each number on the slide came from.",
+          zh: "AI 不知道的地方会高亮标出来。逐个补上：点文字直接改，或者告诉 AI 答案。发布前，[[发布]]窗口会提示还有几处待补充，幻灯片还会写明在第几页。幻灯片可以再打开[[数据]]，看这一页的数字来自哪个文件或哪张产品卡片。",
+          en: "Whatever the AI did not know is highlighted. Fill in each one by clicking the text, or by telling the AI the answer. Before you publish, the [[发布]] window tells you how many are left and, for slides, on which ones. For slides, also open [[数据]] to see which file or product card the numbers came from.",
         },
       },
     ],
@@ -142,8 +153,8 @@ export const GUIDES: Guide[] = [
       {
         title: { zh: "新建这个月的汇报", en: "Create this month's report" },
         body: {
-          zh: "点左侧的[[新建工程]]，写名称，选部门。[[时间段]]会按部门的周期填好当月，做上个月的就改一下。",
-          en: "Click [[新建工程]] on the left, give it a name and choose the department. [[时间段]] is filled in with the current month from the cadence. Change it if you are reporting on last month. Reports filed under a department are written in Chinese for now.",
+          zh: "点左侧的[[新建工程]]，写名称，选部门。[[时间段]]会按部门的周期填好当月，做上个月的就改一下。汇报用新建的人的界面语言写：界面是中文就写中文，是英文就写英文。",
+          en: "Click [[新建工程]] on the left, give it a name and choose the department. [[时间段]] is filled in with the current month from the cadence. Change it if you are reporting on last month. The report is written in the interface language of the person who creates it, English or Chinese.",
         },
       },
       {
@@ -266,8 +277,8 @@ export const GUIDES: Guide[] = [
       {
         title: { zh: "看记录，改了再发布", en: "Read the records, update, publish again" },
         body: {
-          zh: "在[[谁看了]]里看哪些邮箱打开过、哪几页停得久。价格变了，改完重新发布，大家手里的链接打开就是新的，不用再发一遍。",
-          en: "[[谁看了]] shows which emails opened it and where they spent time. When a price changes, edit and publish again. The link everyone already has opens the new version.",
+          zh: "在[[谁看了]]里看哪些邮箱打开过、哪几页停得久。价格变了，改完点[[发布更新]]，大家手里的链接打开就是新的，不用再发一遍。",
+          en: "[[谁看了]] shows which emails opened it and where they spent time. When a price changes, edit it and click [[发布更新]]. The link everyone already has opens the new version.",
         },
       },
     ],

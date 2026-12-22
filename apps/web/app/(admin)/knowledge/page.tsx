@@ -33,8 +33,9 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader title={t("知识库")} eyebrow={m.org.name}>
-        {t("把产品目录和报价单传上来，整理成产品卡片。AI 写页面时会引用与要求相关、「已审核」的卡片；幻灯片里引用的数字，可以在工作台的「数据」里看到来源。")}{!aiAvailable() && <span className="ml-2 pill ">{t("未配置 AI 密钥：PDF / PPT 不会自动抽取，Excel / CSV 仍可解析")}</span>}{MOCK && <span className="ml-2 pill ">{t("AI mock 模式")}</span>}
+        {t("把产品目录和报价单传上来，整理成产品卡片。AI 写页面时会引用与要求相关、「已审核」的卡片；幻灯片里引用的数字，可以在工作台的「数据」里看到来源。")}{MOCK && <span className="ml-2 pill ">{t("AI mock 模式")}</span>}
       </PageHeader>
+      {!aiAvailable() && <p className="mb-4 note-warn">{t("AI 暂时用不了，现在只有 Excel 和 CSV 能整理出产品卡片。PDF、PPT、Word 和网页会显示「失败」，请等 AI 恢复后再传。这不是你的问题；如果一直这样，请联系网站管理员。")}</p>}
       {sp.error && <p className="mb-4 note-warn">{translateMsg(lang, sp.error)}</p>}
       {sp.queued && <p className="mb-4 note">{t("已收到，正在后台抽取产品卡片。刷新页面查看进度。")}</p>}
       {sp.saved && <p className="mb-4 note">{t("卡片已保存。")}</p>}
@@ -50,7 +51,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
       {tab === "files" && (
         <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
           <section className="card p-0">
-            {files.length === 0 ? <div className="p-6"><Empty title={t("还没有资料")}>{t("上传一份产品目录 PDF 或报价 Excel，几分钟后这里会出现产品卡片。")}</Empty></div> : (
+            {files.length === 0 ? <div className="p-6"><Empty title={t("还没有资料")}>{t(aiAvailable() ? "上传一份产品目录 PDF 或报价 Excel，几分钟后刷新页面，就能在「产品卡片」里看到结果。" : "现在请先传 Excel 或 CSV 报价单，表头里要有「型号」或「货号」这一列。传完刷新页面，就能在「产品卡片」里看到结果。")}</Empty></div> : (
               <ul className="divide-y divide-line">
                 {files.map((f) => {
                   const [st, cls] = STATUS[f.status];
