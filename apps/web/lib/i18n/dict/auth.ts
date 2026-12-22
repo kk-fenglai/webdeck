@@ -28,6 +28,8 @@ export const AUTH: Record<string, string> = {
   注册新账号: "Create an account",
   用邮件链接登录: "Sign in with an email link",
   "登录链接无效或已过期，请重新发送。": "The sign-in link is invalid or expired. Please request a new one.",
+  "登录邮件没有发出去。可以再试一次；如果设过密码，也可以改用密码登录。": "The sign-in email was not sent. You can try again, or sign in with a password if you have set one.",
+  "登录邮件没有发出去。请检查邮箱地址是否正确。": "The sign-in email was not sent. Please check that the address is correct.",
   "邮箱或密码不正确。": "Wrong email or password.",
   "这个邮箱已经注册过了，请直接登录。": "This email is already registered — please sign in.",
   "这个邮箱之前用邮件链接登录过。请先用邮件链接登录，再到「设置」里设置密码。": "This email has signed in with an email link before. Sign in with a link first, then set a password in Settings.",
