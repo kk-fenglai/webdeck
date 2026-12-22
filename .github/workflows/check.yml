@@ -1,0 +1,55 @@
+name: check
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # One job: a second one would install the dependencies again and is billed as at least one more minute.
+  check:
+    runs-on: ubuntu-24.04-arm # finishes sooner than the x64 runner and costs less per minute
+    timeout-minutes: 10
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+      NODE_COMPILE_CACHE: /tmp/node-compile-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - id: install
+        run: npm ci --no-audit --no-fund
+
+      # Each check runs even when the one before it failed, so one run shows everything that is broken.
+      - name: lint:rules
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run lint:rules -w web
+      - name: tsc
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # The second line is for the tests in packages/deck. Its tsconfig names ES2020, which its code is past.
+        run: |
+          (cd apps/web && npx next typegen) && npm run typecheck -w web || failed=1
+          npx tsc -p packages/deck --lib es2022,dom || failed=1
+          exit ${failed:-0}
+      - name: tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # On the runner's two cores node runs one test file at a time, so the two halves run side by side.
+        run: |
+          NODE_OPTIONS=--test-shard=2/2 npm test > "$RUNNER_TEMP/second-half.txt" 2>&1 & second=$!
+          failed=0
+          NODE_OPTIONS=--test-shard=1/2 npm test || failed=1
+          wait $second || failed=1
+          cat "$RUNNER_TEMP/second-half.txt"
+          exit $failed
