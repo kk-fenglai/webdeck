@@ -1,0 +1,24 @@
+"use client";
+import { useLayoutEffect, useRef, type ComponentProps } from "react";
+import { sendsOnEnter } from "@/lib/ui/enter-key";
+
+/** A message box that is as tall as its text, up to the caller's max-height, then scrolls. Enter submits its form. */
+export function GrowingTextarea({ value, className = "", ...rest }: Omit<ComponentProps<"textarea">, "value" | "ref" | "rows" | "onKeyDown"> & { value: string }) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    fit();
+    // a narrower window wraps the same text into more lines
+    window.addEventListener("resize", fit);
+    return () => window.removeEventListener("resize", fit);
+  }, [value]);
+  return (
+    <textarea ref={box} rows={1} value={value} {...rest} className={`min-w-0 flex-1 resize-none bg-transparent outline-none placeholder:text-placeholder ${className}`}
+      onKeyDown={(e) => { if (sendsOnEnter(e)) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
+  );
+}

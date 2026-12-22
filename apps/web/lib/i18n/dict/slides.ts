@@ -200,7 +200,10 @@ export const REPORTS: Record<string, string> = {
   "客户国家 / 地区": "Buyer country / region",
   主题: "Theme",
   "AI 生成": "Generate with AI",
-  "未配置 AI 密钥，无法生成": "The AI key isn't set, so generation is unavailable",
-  "未配置 AI 密钥": "The AI key isn't set",
+  "AI 暂时用不了。这不是你的问题，请稍后再试；如果一直这样，请联系网站管理员。": "The AI isn't available right now. You did nothing wrong. Please try again later, and contact the site administrator if this keeps happening.",
+  "AI 暂时用不了，现在不能生成。这不是你的问题，请稍后再来；如果一直这样，请联系网站管理员。": "The AI isn't available right now, so nothing can be generated. You did nothing wrong. Please come back later, and contact the site administrator if this keeps happening.",
+  "你写的文字会保留在这个浏览器里，文件到时需要重新添加。": "The text you write is kept in this browser. Files will need to be added again.",
+  "刷新后文件没有保留，请重新添加：{names}": "Files are not kept when the page reloads. Please add them again: {names}",
+  "内容太长了：现在 {n} 字，最多 {max} 字。请删减一些，或把资料存成文件，用左边的加号添加。": "This is too long: {n} characters, and the limit is {max}. Shorten it, or save the material as a file and add it with the plus button.",
   翻译失败: "Translation failed",
 };
