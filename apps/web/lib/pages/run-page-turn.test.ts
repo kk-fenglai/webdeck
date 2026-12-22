@@ -188,12 +188,12 @@ test("the lock is released after a model error", async () => {
 
 test("a draft the provider breaks off is reported in words, and logged on the server once with how far it got", async (c) => {
   const log = c.mock.method(console, "error", () => {});
-  const t = turn({ draft: async function* () { yield "<!DOCTYPE html>"; throw new OpenAI.APIError(undefined, { message: "Network connection lost." }, undefined, undefined); } });
+  const t = turn({ draft: async function* () { yield "<!DOCTYPE html>"; throw new OpenAI.APIError(undefined, { message: "Network connection lost.", code: 502 }, undefined, undefined); } });
   assert.deepEqual(await t.outcome, { status: "failed", message: AI_INTERRUPTED });
   assert.deepEqual(t.logs.map((l) => l.error), [AI_INTERRUPTED]);
   assert.equal(log.mock.callCount(), 1);
   const line = JSON.parse(log.mock.calls[0].arguments[1] as string);
-  assert.deepEqual([line.stage, line.deck, line.chars, line.message], ["draft", "deck-1", 15, "Network connection lost."]);
+  assert.deepEqual([line.stage, line.deck, line.chars, line.http, line.code, line.message], ["draft", "deck-1", 15, "stream", 502, undefined]);
 });
 
 test("the lock is released when saving throws", async () => {
