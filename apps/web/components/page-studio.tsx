@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FileText, Send } from "lucide-react";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
-import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/components/turn-status";
+import { pauseStep, SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/components/turn-status";
 import { VersionList } from "@/components/slides-menus";
 import type { StudioMessage } from "@/components/slides-studio";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
@@ -29,7 +29,7 @@ import { errorInUrl, msg, readMessage, sentence, type Message } from "@/lib/i18n
 /** Where this studio's own turn is, in the order the server reports it. */
 type TurnPhase =
   | { step: "start" } | { step: "thinking" } | { step: "writing"; chars: number }
-  | { step: "drawing"; done: number; total: number } | { step: "saving" };
+  | { step: "drawing"; done: number; total: number } | { step: "saving" } | { step: "queued" } | { step: "asked-again" };
 
 type PageStudioProps = {
   deck: { id: string; space: string; title: string; departmentId: string | null; department: string; owner: string };
@@ -43,6 +43,8 @@ type PageStudioProps = {
   published: { url: string; version: number } | null;
   /** Who edits the page as the page loaded, and its current version. */
   lock: LockView;
+  /** Why the last turn failed, as the server recorded it; null when it did not. */
+  lastError: Message | null;
   initialQuery: Record<string, string | undefined>;
   /** Server-rendered dialog and panel bodies; null for a viewer, who gets neither. */
   slots: { publish: ReactNode; analytics: ReactNode; answers: ReactNode } | null;
@@ -140,7 +142,8 @@ export function PageStudio(props: PageStudioProps) {
             stored = true;
             setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
             setTurn({ step: "thinking" });
-          } else if (ev.event === "progress") setTurn({ step: "writing", chars: payload.chars });
+          } else if (ev.event === "pause") setTurn({ step: payload.pause ?? "thinking" });
+          else if (ev.event === "progress") setTurn({ step: "writing", chars: payload.chars });
           else if (ev.event === "drawing") setTurn({ step: "drawing", done: payload.done, total: payload.total });
           else if (ev.event === "saving") setTurn({ step: "saving" });
           else if (ev.event === "reply") reply = payload.text;
@@ -265,8 +268,10 @@ export function PageStudio(props: PageStudioProps) {
 
   const timeline = markFailedTurns(messages);
   const last = timeline.at(-1);
+  // a turn followed from here says it first; after a reload, or on another device, the server's record does
+  const shownError = turnError ?? props.lastError;
   const retry = (m: StudioMessage) => void send(m.content, m.attachments.filter((a) => a.name), m.id);
-  const status: TurnProgress | null = turn ? { ...turnStep(turn), startedAt: clock.startedAt, slowAt: clock.heardAt + SLOW_STEP_MS }
+  const status: TurnProgress | null = turn ? { ...turnStep(turn), startedAt: clock.startedAt, slowAt: turn.step === "queued" ? Infinity : clock.heardAt + SLOW_STEP_MS }
     : heldBy !== null ? { title: heldBy, detail: t("写好后会自动显示在这里"), startedAt: lock.startedAt, slowAt: (lock.startedAt ?? Infinity) + SLOW_TURN_MS } : null;
   function turnStep(phase: TurnPhase): TurnStep {
     switch (phase.step) {
@@ -277,13 +282,14 @@ export function PageStudio(props: PageStudioProps) {
       case "writing": return { title: t("正在写页面"), detail: phase.chars ? t("已写 {n} 字", { n: phase.chars.toLocaleString() }) : undefined };
       case "drawing": return { title: t("正在画图"), detail: t("已画好 {n} 张，共 {m} 张", { n: phase.done, m: phase.total }) };
       case "saving": return { title: t("正在保存"), detail: t("存成新版本") };
+      case "queued": case "asked-again": return pauseStep(phase.step, t("AI 刚才没有回应，这次从头写"), t);
     }
   }
 
   const panels = [
     {
       key: "ai" as const, label: t(kind.panels[0].label),
-      body: <ReportChat canEdit={canEdit} messages={timeline} status={status} turnError={turnError}
+      body: <ReportChat canEdit={canEdit} messages={timeline} status={status} turnError={shownError}
         hint={t(canEdit ? "说一句要做什么页面，比如「做一个新品发布活动页，蓝色调」。可以拖入文件和图片。" : "这个页面你只能查看。")}
         onRetry={retry} />,
     },
@@ -308,14 +314,14 @@ export function PageStudio(props: PageStudioProps) {
   const canvas = hasContent ? (
     <>
     {status && <CanvasTurn turn={status} />}
-    {canEdit && !generating && !heldBy && last?.failed && <div className="note mx-4 mt-3 shrink-0 bg-background"><UnfinishedTurn last={last} error={turnError} onRetry={retry} /></div>}
+    {canEdit && !generating && !heldBy && last?.failed && <div className="note mx-4 mt-3 shrink-0 bg-background"><UnfinishedTurn kept last={last} error={shownError} onRetry={retry} /></div>}
     <div className="relative flex min-h-0 flex-1 p-4">
       <iframe src={`/api/decks/${deck.id}/preview?v=${versionId}`} title={deck.title} className="size-full rounded-2xl border border-line bg-background" />
       {props.watermark && <div aria-hidden="true" data-watermark className="pointer-events-none absolute inset-4" style={{ backgroundImage: watermarkBackground(props.watermark.name, props.watermark.date) }} />}
     </div>
     </>
   ) : (
-    <EmptyCanvas status={status} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
+    <EmptyCanvas status={status} last={last} error={shownError} canEdit={canEdit} onRetry={retry} />
   );
 
   return (

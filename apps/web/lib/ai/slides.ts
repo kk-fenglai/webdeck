@@ -6,7 +6,7 @@ import type { Repair } from "@/lib/slides/attempts";
 import type { SourceFile } from "@/lib/slides/sources";
 import { SOURCE_TRUNCATED, sourcesText } from "@/lib/slides/source-text";
 import { cardFacts, cardsText, type CardSelection } from "@/lib/knowledge/cards";
-import { MOCK, streamText, type StreamEnd } from "./client";
+import { MOCK, streamText, type CallOpts, type StreamEnd } from "./client";
 import { PLAIN_REPLY, REPLY_LANGUAGE, replyContextText, type ReplyContext } from "./reply-language";
 import { COPY_RULES } from "./style-rules";
 
@@ -107,8 +107,8 @@ export type ReportStreamOpts = {
   knowledge: CardSelection;
   /** Set on a further call of the same turn, after one that was cut off or rejected. */
   repair?: Repair | null;
-  /** Aborting stops the model request (client went away). */
-  signal?: AbortSignal;
+  /** How the request is sent, watched and stopped. */
+  call?: CallOpts;
 };
 
 const dataText = (values: DeckValue[], charts: DeckChart[]) => {
@@ -130,7 +130,14 @@ export function reportUserMessage(o: ReportStreamOpts) {
   return `${language}\n\n${author}\n\nSource files:\n${sourcesText(o.sources)}${cards}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${dataText(Object.values(o.data.values), Object.values(o.data.charts))}\n\n${scope}\n\n${replyContextText(o.reply)}\n\nInstruction: ${o.instruction}`;
 }
 
-const problem = (r: Repair) => r.cause.kind === "truncated" ? "it reached the output length limit and was cut off" : `it was rejected: ${r.cause.detail}`;
+function problem({ cause }: Repair) {
+  switch (cause.kind) {
+    case "truncated": return "it reached the output length limit and was cut off";
+    case "rejected": return `it was rejected: ${cause.detail}`;
+    case "stalled": return "the connection broke off";
+    case "timeout": return "the time for it ran out";
+  }
+}
 
 /**
  * The conversation sent to the model. A retry repeats the request with the reason appended. A continuation shows
@@ -141,7 +148,8 @@ const problem = (r: Repair) => r.cause.kind === "truncated" ? "it reached the ou
 export function reportMessages(o: ReportStreamOpts): { role: "user" | "assistant"; content: string }[] {
   const request = reportUserMessage(o);
   const r = o.repair;
-  if (!r) return [...o.history, { role: "user", content: request }];
+  // a silent model wrote nothing to correct: the same request again
+  if (!r || (r.kind === "retry" && r.cause.kind === "stalled")) return [...o.history, { role: "user", content: request }];
   if (r.kind === "retry") {
     const brief = r.cause.kind === "truncated" ? " Write it more briefly so that it fits." : "";
     return [...o.history, { role: "user", content: `${request}\n\nYour previous answer to this request was not used: ${problem(r)}. Nothing from it was kept. Write the complete output again in the required format.${brief}` }];
@@ -168,14 +176,14 @@ export type { StreamEnd };
 export async function* streamReport(opts: ReportStreamOpts): AsyncGenerator<string | StreamEnd> {
   if (MOCK) {
     for await (const c of mockChunks(opts)) {
-      opts.signal?.throwIfAborted();
+      opts.call?.signal?.throwIfAborted();
       yield c;
       await new Promise((r) => setTimeout(r, MOCK_DELAY_MS));
     }
     yield { stop: "complete", usage: null };
     return;
   }
-  yield* streamText({ system: reportSystem(opts.theme, opts.page, opts.knowledge.cards.length > 0), messages: reportMessages(opts), maxTokens: 16000, signal: opts.signal });
+  yield* streamText({ system: reportSystem(opts.theme, opts.page, opts.knowledge.cards.length > 0), messages: reportMessages(opts), maxTokens: 16000, ...opts.call });
 }
 
 // ---------- mock (WEBDECK_AI_MOCK=1), modelled on examples/fixtures/report-zh.md ----------

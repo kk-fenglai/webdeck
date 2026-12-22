@@ -69,6 +69,25 @@
 
 `NEXT_PUBLIC_APP_URL` 是在构建时写进页面的。改了域名，要重新部署一次才会生效。
 
+### 哪些分支不部署
+
+Vercel 每天能部署的次数有上限，每个分支每推送一次就用掉一次。`apps/web/vercel.json` 让 `daily-snapshot`（每日快照）和 `wip/` 开头的分支不部署，其他分支照常。没做完、只想先存到 GitHub 的工作，推到 `wip/<名字>`；要看预览或准备合并时，再用 `fix/…`、`feat/…` 这类名字推送。分支里要有这个文件才生效，旧分支先并入 `main`。
+
+### AI 用不了时看哪里
+
+在 Vercel 的 Logs 里搜 `[webdeck] AI`。每一行写明是哪一种，后面的 `reason`、`limitSource` 是服务商给的原因代码。括号里是用户看到的意思。
+
+| 日志里的话 | 去哪里，做什么 |
+|---|---|
+| `AI credit is used up`（额度用完） | 先看 `limitSource`。没有这一项，或是 `openrouter_credits`：到 [OpenRouter → Credits](https://openrouter.ai/settings/credits) 充值。`openrouter_key_limit`：调高这把密钥的消费上限。`openrouter_guardrail_budget`、`openrouter_workspace_budget`：调高预算，或等它重置。用别的服务商就到那家充值 |
+| `AI credit does not cover this one request`（额度不够这一次） | 余额太低，到 OpenRouter → Credits 充值 |
+| `AI call is waiting…`、`AI credit is held by requests in progress`（排队；排队后仍没轮到） | 余额偏低时，OpenRouter 限制同时进行的请求。偶尔出现不用管，经常出现就充值 |
+| `AI stopped answering`、`AI ran out of time`（没有回应；到时间没写完） | 看 `textMs`，它是等到第一段字用了多少毫秒，`none` 表示一直没等到。经常出现，或这个数一直很大，说明模型变慢，可以换 `OPENAI_MODEL` |
+| `AI declined the content`（内容被拦） | 是内容的问题，不用处理网站 |
+| `AI is unavailable…`、`AI call failed` 且 `http` 是 401、403、404 | 检查 `OPENAI_API_KEY` 和 `OPENAI_MODEL` |
+
+成功的请求也会记首字用时，在数据库 `generations` 表的 `input` 里，同样叫 `textMs`。
+
 ## 4. 绑定域名
 
 在 Vercel 的 Settings → Domains 里添加域名，按提示在域名服务商那里加 DNS 记录。证书会自动签发。

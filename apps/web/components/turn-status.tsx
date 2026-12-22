@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useT } from "@/components/i18n";
+import type { T } from "@/lib/i18n/core";
 
 /** What the AI is doing right now, already translated: a short title and an optional line under it. */
 export type TurnStep = { title: string; detail?: string };
@@ -12,6 +13,13 @@ export type TurnProgress = TurnStep & {
   /** From here on a line says it is taking longer than usual. */
   slowAt: number;
 };
+
+/** Why the AI writes nothing for now. `kept` is what happens to what it wrote before it went silent. */
+export function pauseStep(pause: "queued" | "asked-again", kept: string, t: T): TurnStep {
+  return pause === "queued"
+    ? { title: t("正在排队"), detail: t("网站同时在处理别的 AI 请求，轮到就开始") }
+    : { title: t("正在重新请求 AI"), detail: kept };
+}
 
 /** A step of this studio's own turn is slow when nothing new has arrived for this long. */
 export const SLOW_STEP_MS = 15_000;
@@ -37,7 +45,7 @@ export function TurnStatus({ turn }: { turn: TurnProgress }) {
       </svg>
       <div key={turn.title} role="status" className="turn-step min-w-0">
         <div className="font-semibold">{turn.title}</div>
-        {detail && <div className="truncate text-xs text-muted">{detail}</div>}
+        {detail && <div className="line-clamp-2 text-xs text-muted">{detail}</div>}
       </div>
       {/* the server and the browser may render it on either side of a second */}
       {turn.startedAt !== null && <div suppressHydrationWarning className="ml-auto shrink-0 text-xs tabular-nums text-muted">{t("{n} 秒", { n: Math.max(0, Math.floor((now - turn.startedAt) / 1000)) })}</div>}

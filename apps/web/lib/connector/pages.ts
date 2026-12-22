@@ -12,6 +12,7 @@ import { acquireLock, lockState, releaseLock } from "@/lib/pages/lock";
 import { UserError } from "@/lib/errors";
 import { projectHref } from "@/lib/projects";
 import { isRunning } from "@/lib/slides/running";
+import { lastRun, logKind } from "@/lib/slides/last-run";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { loadDeckData, replaceDeckData } from "@/lib/slides/store";
 import { assembleMarkdown, reportSlides } from "@/lib/slides/turn";
@@ -34,8 +35,6 @@ const VERSION_NOTE = "来自 Claude";
 export const studioUrl = (deck: { id: string; kind: DeckKind }) => appUrl(projectHref(deck));
 const revisionOf = (deck: { updatedAt: Date }) => deck.updatedAt.toISOString();
 const mine = (m: Membership) => and(eq(decks.orgId, m.org.id), eq(decks.ownerId, m.user.id));
-/** The run-log kind of a page's AI turns. */
-export const logKind = (kind: DeckKind) => (kind === "page" ? "page" : "report"); // kind-audit:ok
 
 async function own(m: Membership, id: string) {
   const [deck] = await db.select().from(decks).where(and(eq(decks.id, String(id)), mine(m))).limit(1);
@@ -61,18 +60,24 @@ export async function listPages(m: Membership) {
   return rows.map((r) => ({ id: r.id, kind: r.kind, title: r.title, updated_at: r.updatedAt.toISOString(), public_url: r.slug && !r.revokedAt ? shareUrl(r.slug) : null }));
 }
 
+const FINISH_IT = "Tell the user. To finish it, write the missing slides yourself with update_page, or have the user open studio_url and choose \"Keep writing\".";
+
 /** Whether the page's last AI turn is being written, was saved, failed and why, or was interrupted and is to be resumed. */
-async function lastTurn(deck: Deck): Promise<TurnState | { status: "resume" }> {
+async function lastTurn(deck: Deck): Promise<(TurnState & { incomplete?: string }) | { status: "resume" }> {
   const [last] = await db.select({ role: deckMessages.role, createdAt: deckMessages.createdAt }).from(deckMessages)
     .where(eq(deckMessages.deckId, deck.id)).orderBy(desc(deckMessages.createdAt)).limit(1);
   const running = busy(deck);
-  if (last?.role !== "user" || running) return turnState({ lastRole: last?.role ?? null, running, failure: null, attempts: 0 });
+  if (last?.role !== "user" || running) {
+    const state = turnState({ lastRole: last?.role ?? null, running, failure: null, attempts: 0 });
+    const run = state.status === "ready" ? await lastRun(deck) : null;
+    return run?.unfinished && run.error && state.status === "ready" ? { ...state, incomplete: `${sentence("en", run.error)}. ${FINISH_IT}` } : state;
+  }
   const since = and(eq(generations.deckId, deck.id), eq(generations.kind, logKind(deck.kind)), gte(generations.createdAt, last.createdAt));
-  const [[run], [started]] = await Promise.all([
-    db.select({ error: generations.error }).from(generations).where(and(since, eq(generations.status, "failed"))).orderBy(desc(generations.createdAt)).limit(1),
+  const [{ error }, [started]] = await Promise.all([
+    lastRun(deck),
     db.select({ n: count() }).from(generations).where(and(since, sql`${generations.input}->>'stage' = ${GENERATION_START}`)),
   ]);
-  return turnState({ lastRole: "user", running: false, failure: run?.error ? sentence("en", run.error) : null, attempts: started?.n ?? 0 });
+  return turnState({ lastRole: "user", running: false, failure: error ? sentence("en", error) : null, attempts: started?.n ?? 0 });
 }
 
 const sourcesOf = async (deckId: string) => {
@@ -91,7 +96,7 @@ export type Resume = (deck: Deck) => Promise<boolean>;
 export async function readPage(m: Membership, id: string, resume: Resume) {
   const deck = await own(m, id);
   const last = await lastTurn(deck);
-  const turn: TurnState = last.status !== "resume" ? last
+  const turn: TurnState & { incomplete?: string } = last.status !== "resume" ? last
     : (await resume(deck)) ? { status: "generating" } : { status: "failed", error: INTERRUPTED };
   const [pub, sources] = await Promise.all([liveLink(deck.id), sourcesOf(deck.id)]);
   const head = { id: deck.id, kind: deck.kind, title: deck.title, ...turn };

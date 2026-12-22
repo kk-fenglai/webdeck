@@ -94,6 +94,23 @@ export const ERRORS = {
 
   // the AI
   "ai.unavailable": { zh: "AI 暂时用不了。这不是你的问题，请稍后再试；如果一直这样，请联系网站管理员。", en: "The AI isn't available right now. You did nothing wrong. Please try again later, and contact the site administrator if this keeps happening." },
+  "ai.noCredit": { zh: "网站的 AI 额度用完了，请联系网站管理员充值。充值之前再试也不会成功，这不是你的问题", en: "The site's AI credit has run out. Please contact the site administrator to top it up. You did nothing wrong, and trying again before then will not help." },
+  "ai.creditShort": { zh: "网站剩下的 AI 额度不够做这一次，请联系网站管理员充值。直接再试不会成功；减少材料或内容后也许可以", en: "The site's remaining AI credit does not cover this request. Please contact the site administrator to top it up. Trying the same again will not help; a request with less material may still work." },
+  "ai.queueFull": { zh: "网站正在处理的 AI 请求太多，排了队还没轮到，这次没有完成。这不是你的问题，请过几分钟再试", en: "The site is working on too many AI requests, and this one did not get its turn. You did nothing wrong. Please try again in a few minutes." },
+  "ai.stalled": { zh: "AI 一直没有回应，或者写到一半停住了，这次没有完成。这不是你的问题，请过几分钟再试", en: "The AI did not answer, or stopped partway, so this was not finished. You did nothing wrong. Please try again in a few minutes." },
+  "ai.timeout": { zh: "AI 到时间还没有写完，这次没有保存。请减少材料或页数，分几次来写", en: "The AI did not finish in the time it had, so nothing was saved. Please use less material or fewer pages, and write it in several steps." },
+  "ai.partial": { zh: "前 {n} 页已经写好并存成一版，后面的还没有写。{reason}", en: "The first {n} slides are written and saved, and the rest is still missing. {reason}" },
+  // why the rest of "ai.partial" is missing. The reasons below say that nothing was finished or saved, which would contradict it.
+  "ai.part.timeout": { zh: "AI 到时间还没有写完，可以接着写", en: "The AI ran out of time and can go on from here" },
+  "ai.part.stalled": { zh: "AI 写到一半停住了，没有再回应。这不是你的问题，请过几分钟再继续", en: "The AI stopped partway and did not answer again. You did nothing wrong. Please go on in a few minutes" },
+  "ai.part.interrupted": { zh: "和 AI 的连接中途断了。这不是你的问题，现在就可以继续", en: "The connection to the AI dropped partway. You did nothing wrong, and you can go on right away" },
+  "ai.part.unreachable": { zh: "连不上 AI。这不是你的问题，请过一会儿再继续", en: "The AI could not be reached. You did nothing wrong. Please go on in a little while" },
+  "ai.part.busy": { zh: "现在用 AI 的人太多。这不是你的问题，请过一两分钟再继续", en: "The AI is too busy right now. You did nothing wrong. Please go on in a minute or two" },
+  "ai.part.queueFull": { zh: "网站正在处理的 AI 请求太多，排了队还没轮到。这不是你的问题，请过几分钟再继续", en: "The site is working on too many AI requests, and this one did not get its turn. You did nothing wrong. Please go on in a few minutes" },
+  "ai.part.noCredit": { zh: "网站的 AI 额度用完了，请联系网站管理员充值。这不是你的问题，充值之后就可以继续", en: "The site's AI credit has run out. Please contact the site administrator to top it up. You did nothing wrong, and you can go on after that" },
+  "ai.part.creditShort": { zh: "网站剩下的 AI 额度不够写完，请联系网站管理员充值。这不是你的问题，充值之后就可以继续", en: "The site's remaining AI credit does not cover the rest. Please contact the site administrator to top it up. You did nothing wrong, and you can go on after that" },
+  "ai.part.unavailable": { zh: "AI 暂时用不了。这不是你的问题，请稍后再继续；如果一直这样，请联系网站管理员", en: "The AI isn't available right now. You did nothing wrong. Please go on later, and contact the site administrator if this keeps happening" },
+  "ai.part.failed": { zh: "AI 出了点问题。这不是你的问题，请过一会儿再继续；如果一直这样，请联系网站管理员", en: "Something went wrong with the AI. You did nothing wrong. Please go on in a little while, and contact the site administrator if this keeps happening" },
   "ai.interrupted": { zh: "和 AI 的连接中途断了，这次没有完成，请再试一次", en: "The connection to the AI dropped before it finished. Please try again." },
   "ai.unreachable": { zh: "连不上 AI，这次没有完成，请过一会儿再试", en: "The AI could not be reached, so this was not finished. Please try again in a little while." },
   "ai.busy": { zh: "现在用 AI 的人太多，这次没有完成，请过一两分钟再试", en: "The AI is too busy right now, so this was not finished. Please try again in a minute or two." },

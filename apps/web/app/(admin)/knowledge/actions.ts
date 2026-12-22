@@ -12,6 +12,7 @@ import { kindFromName } from "@/lib/extract/text";
 import { takeUpload } from "@/lib/uploads";
 import { fetchUrlPages } from "@/lib/extract/url";
 import { readUpload } from "@/lib/ai/vision";
+import { PATIENCE_MS } from "@/lib/ai/client";
 import { extractCardsForFile } from "@/lib/ai/extract";
 import { errorQuery, msg, type Message } from "@/lib/i18n/errors";
 
@@ -30,7 +31,10 @@ export async function addUploads(space: string, keys: string[]) {
     const [row] = await db.insert(knowledgeFiles).values({ orgId: m.org.id, name: f.name, kind, mime: f.mime, size: f.data.byteLength, storageKey: key, pages, pageCount: pages.length, status, error: err, uploadedBy: m.user.id }).returning();
     if (status === "uploaded") ids.push(row.id);
   }
-  if (ids.length) after(async () => { for (const id of ids) await extractCardsForFile(id); });
+  if (ids.length) after(async () => {
+    const retryUntil = Date.now() + PATIENCE_MS;
+    for (const id of ids) await extractCardsForFile(id, retryUntil);
+  });
   revalidatePath("/knowledge");
   redirect(`/knowledge${missing ? `?${errorQuery(msg("upload.someMissing"))}` : ids.length ? "?queued=" + ids.length : ""}`);
 }

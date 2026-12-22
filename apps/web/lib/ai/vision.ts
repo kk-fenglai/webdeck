@@ -2,12 +2,14 @@
 import type { FileKind, PageText } from "@/lib/db/schema";
 import { extractContent, imageDescription, readablePages, type DocImage } from "@/lib/extract/text";
 import type { SheetCells } from "@/lib/extract/sheets";
-import { aiAvailable, describeAiError, describeImage, logRun, MOCK, VISION_MODEL } from "./client";
+import { aiAvailable, describeAiError, describeImage, logRun, MOCK, VISION_MODEL, type CallOpts } from "./client";
 import { type Message } from "@/lib/i18n/errors";
 
 const IN_FLIGHT = 4;
 /** For all the pictures of one file: the upload request waits for them. */
 const BUDGET_MS = 90_000;
+/** A picture may be sent again until this long after the first, so that its answer still fits the budget. */
+const RETRY_MS = 60_000;
 
 const RULES = `- Never guess text you cannot read; say it is unreadable.
 - Answer in the language most of the text in the image is written in, or in Chinese if it has no text. File names and product names in another language do not change that.
@@ -68,7 +70,7 @@ export async function describeImages(images: DocImage[], ctx: Ctx): Promise<Map<
   await Promise.all(Array.from({ length: IN_FLIGHT }, async () => {
     for (let image = queue.shift(); image; image = queue.shift()) {
       try {
-        const description = imageDescription(MOCK ? `（模拟）第 ${image.id} 张图片的说明` : await describe(image, ctx.name, usage, signal));
+        const description = imageDescription(MOCK ? `（模拟）第 ${image.id} 张图片的说明` : await describe(image, ctx.name, usage, { signal, retryUntil: started + RETRY_MS, at: { stage: "vision", model: VISION_MODEL } }));
         if (description) out.set(image.id, description);
       } catch (e) {
         errors.push(describeAiError(e, { stage: "vision", model: VISION_MODEL, afterMs: Date.now() - started }));
@@ -84,9 +86,9 @@ export async function describeImages(images: DocImage[], ctx: Ctx): Promise<Map<
   return out;
 }
 
-async function describe(image: DocImage, name: string, usage: { input_tokens: number; output_tokens: number }, signal: AbortSignal): Promise<string> {
+async function describe(image: DocImage, name: string, usage: { input_tokens: number; output_tokens: number }, call: CallOpts): Promise<string> {
   const mode = modeOf(image);
-  const r = await describeImage({ system: mode.system, text: mode.about(name, image.pdfPage?.number), mime: image.mime, data: image.data, maxTokens: mode.maxTokens, signal });
+  const r = await describeImage({ system: mode.system, text: mode.about(name, image.pdfPage?.number), mime: image.mime, data: image.data, maxTokens: mode.maxTokens, ...call });
   usage.input_tokens += r.usage?.input_tokens ?? 0;
   usage.output_tokens += r.usage?.output_tokens ?? 0;
   return r.text;

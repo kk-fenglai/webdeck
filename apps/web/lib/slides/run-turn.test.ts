@@ -6,6 +6,7 @@ import { reportMessages, type ReportStreamOpts, type StreamEnd } from "../ai/sli
 import type { decks, orgs } from "../db/schema";
 import { msg } from "../i18n/errors";
 import type { KnowledgeCard } from "../knowledge/cards";
+import { turnClock, type TurnClock } from "../ai/turn-time";
 import { runTurn, type TurnEvent, type TurnIo } from "./run-turn";
 
 type Part = string | StreamEnd | Error;
@@ -17,19 +18,22 @@ const data = (values: { key: string; value: number }[]) => `<data>${JSON.stringi
 const slide = (md: string) => `<slide>\n${md}\n</slide>`;
 
 /** A turn whose model calls play the given scripts in order; a call beyond the scripts fails the test. */
-function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal; afterCall?: (n: number) => void; mayAsk?: boolean; message?: string; stored?: Parameters<typeof runTurn>[0]["stored"]; cards?: Record<string, KnowledgeCard[]>; uiLang?: "zh" | "en"; org?: Pick<typeof orgs.$inferSelect, "name" | "brand" | "settings"> } = {}) {
+function turn(scripts: (Part[] | ((call: NonNullable<ReportStreamOpts["call"]>) => AsyncGenerator<string | StreamEnd>))[], o: { clock?: TurnClock; markdown?: string; slides?: string[]; data?: Parameters<typeof runTurn>[0]["data"]; resume?: boolean; slideIndex?: number; signal?: AbortSignal; afterCall?: (n: number) => void; mayAsk?: boolean; message?: string; stored?: Parameters<typeof runTurn>[0]["stored"]; cards?: Record<string, KnowledgeCard[]>; uiLang?: "zh" | "en"; org?: Pick<typeof orgs.$inferSelect, "name" | "brand" | "settings"> } = {}) {
   const calls: ReportStreamOpts[] = [];
   const events: TurnEvent[] = [];
   const saved: Saved[] = [];
   const replies: string[] = [];
   const logs: Logged[] = [];
   const io: TurnIo = {
+    clock: o.clock ?? turnClock,
     stream: async function* (opts) {
       calls.push(opts);
       const n = calls.length;
       try {
         assert.ok(scripts[n - 1], `model call ${n} was not expected`);
-        for (const part of scripts[n - 1]) {
+        const script = scripts[n - 1];
+        if (typeof script === "function") { yield* script(opts.call!); return; }
+        for (const part of script) {
           if (part instanceof Error) throw part;
           yield part;
         }
@@ -43,10 +47,10 @@ function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal;
     cards: async (orgId) => o.cards?.[orgId] ?? [],
   };
   const outcome = runTurn({
-    deck: { id: "deck-1", theme: "default", lang: "zh-CN", title: "季度汇报", markdown: "# 旧的一页" } as typeof decks.$inferSelect,
+    deck: { id: "deck-1", theme: "default", lang: "zh-CN", title: "季度汇报", markdown: o.markdown ?? "# 旧的一页" } as typeof decks.$inferSelect,
     org: { id: "org-1", ...(o.org ?? { name: "小王家具厂", brand: {}, settings: {} }) } as typeof orgs.$inferSelect, userId: "user-1",
-    message: o.message ?? "写第三季度汇报", slideIndex: o.slideIndex ?? null, uiLang: o.uiLang ?? "en", slides: ["# 一", "## 二", "## 三"], page: true,
-    stored: o.stored ?? [], data: { values: {}, charts: {} }, sources: [], mayAsk: o.mayAsk ?? true, signal: o.signal, onEvent: (ev) => events.push(ev),
+    message: o.message ?? "写第三季度汇报", slideIndex: o.slideIndex ?? null, uiLang: o.uiLang ?? "en", slides: o.slides ?? ["# 一", "## 二", "## 三"], page: true,
+    stored: o.stored ?? [], data: o.data ?? { values: {}, charts: {} }, sources: [], mayAsk: o.mayAsk ?? true, resume: o.resume, signal: o.signal, onEvent: (ev) => events.push(ev),
   }, io);
   const slides = () => events.flatMap((ev) => (ev.type === "slide" ? [[ev.index, ev.markdown]] : []));
   return { outcome, calls, events, saved, replies, logs, slides };
@@ -323,4 +327,115 @@ test("a turn the model wrote no reply for says so in the language of its notices
     assert.equal(t.saved[0].reply, text);
     assert.deepEqual(t.events.filter((ev) => ev.type === "reply"), [{ type: "reply", text }]);
   }
+});
+
+/** A turn clock that stands still and whose deadline fires when the test says so. */
+function fakeClock() {
+  const over = new AbortController();
+  const c = { t: 0, now: () => c.t, deadline: () => over.signal, expire: () => over.abort() };
+  return c;
+}
+const THREE = [slide("# 封面"), slide("## 收入 {{v:a}}"), slide("## 风险")];
+const TITLES = ["# 封面", "## 收入 {{v:a}}", "## 风险"];
+const errorsOf = (t: ReturnType<typeof turn>) => t.logs.map((l) => (l.error as { code?: string } | undefined)?.code ?? null);
+
+test("a new page whose time runs out keeps its finished slides, says how many there are, and records why", async () => {
+  for (const [uiLang, says] of [["zh", /前 3 页已经写好.*点「继续写」/], ["en", /first 3 slides.*Keep writing/i]] as const) {
+    const clock = fakeClock();
+    const t = turn([async function* () { yield data([{ key: "a", value: 1 }]) + THREE.join(""); yield "<slide>\n## 写到一半"; clock.expire(); yield "GHOST"; }], { clock, markdown: "", slides: [], uiLang });
+    const out = await t.outcome;
+    assert.ok(out.status === "saved" && out.partial);
+    assert.deepEqual(t.saved.map((s) => s.slides), [TITLES]);
+    assert.match(t.saved[0].reply, says);
+    assert.equal(t.calls.length, 1);
+    assert.deepEqual(errorsOf(t), ["ai.timeout", "ai.partial"]);
+    assert.deepEqual([t.logs[1].input.stage, t.logs[1].input.slides, t.logs[1].status], ["partial", 3, "failed"]);
+    assert.ok(t.logs[0].input.chars, "how far it got");
+    assert.doesNotMatch(JSON.stringify([t.saved, t.events]), /GHOST|一半/);
+  }
+});
+
+test("nothing is saved at the end of the time when no slide is finished, or when the page had content", async () => {
+  const cut = (text: string, clock: ReturnType<typeof fakeClock>) => async function* () { yield text; clock.expire(); yield ""; };
+  const none = fakeClock();
+  const empty = turn([cut("<slide>\n# 一半", none)], { clock: none, markdown: "", slides: [] });
+  const old = fakeClock();
+  const whole = turn([cut(THREE.join(""), old)], { clock: old });
+  const one = fakeClock();
+  const single = turn([cut(slide("## 改好的"), one)], { clock: one, slideIndex: 1 });
+  for (const t of [empty, whole, single]) {
+    assert.deepEqual(await t.outcome, { status: "failed", message: msg("ai.timeout") });
+    assert.deepEqual([t.saved.length, errorsOf(t)], [0, ["ai.timeout"]]);
+  }
+});
+
+test("a turn whose reply arrived before the end of the time is whole", async () => {
+  const clock = fakeClock();
+  const t = turn([async function* () { yield THREE.join("") + "<reply>写好了</reply>"; clock.expire(); yield ""; }], { clock, markdown: "", slides: [] });
+  const out = await t.outcome;
+  assert.ok(out.status === "saved" && !out.partial);
+  assert.deepEqual(errorsOf(t), [null]);
+});
+
+test("a model silent from the start gets the same request once more; silent again, the turn fails", async () => {
+  const good = turn([[end("stalled")], [THREE.join(""), "<reply>好</reply>", end()]], { markdown: "", slides: [] });
+  assert.equal((await good.outcome).status, "saved");
+  assert.deepEqual(reportMessages(good.calls[1]), reportMessages(good.calls[0]));
+  assert.deepEqual(good.events.filter((e) => e.type === "pause"), [{ type: "pause", pause: "asked-again" }]);
+  assert.deepEqual([good.saved.length, good.slides().length], [1, 3]);
+
+  const bad = turn([[end("stalled")], [end("stalled")]], { markdown: "", slides: [] });
+  assert.deepEqual(await bad.outcome, { status: "failed", message: msg("ai.stalled") });
+  assert.deepEqual([bad.saved.length, bad.calls.length], [0, 2]);
+});
+
+test("a model that stops after two slides is asked only for the rest, and no slide comes twice", async () => {
+  const t = turn([[THREE[0], THREE[1], "<slide>\n## 一半", end("stalled")], [THREE[2], "<reply>好</reply>", end()]], { markdown: "", slides: [] });
+  assert.equal((await t.outcome).status, "saved");
+  assert.equal(t.calls[1].repair?.kind, "continue");
+  assert.deepEqual(t.slides(), TITLES.map((s, i) => [i, s]));
+  assert.deepEqual(t.saved.map((s) => s.slides), [TITLES]);
+});
+
+test("a second silence after some slides keeps them on a new page, and an existing page as it was", async () => {
+  const scripts = () => [[THREE[0], end("stalled")], [THREE[1], end("stalled")]];
+  const t = turn(scripts(), { markdown: "", slides: [] });
+  const out = await t.outcome;
+  assert.ok(out.status === "saved" && out.partial);
+  assert.deepEqual(t.saved[0].slides, TITLES.slice(0, 2));
+  const old = turn(scripts());
+  assert.deepEqual(await old.outcome, { status: "failed", message: msg("ai.stalled") });
+  assert.equal(old.saved.length, 0);
+});
+
+test("a silence with too little time left is not followed by another request", async () => {
+  const clock = fakeClock();
+  const t = turn([async function* () { clock.t = 200_000; yield end("stalled"); }], { clock, markdown: "", slides: [] });
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("ai.stalled") });
+  assert.equal(t.calls.length, 1);
+});
+
+test("going on with a part-written page asks only for the rest and saves its slides and numbers unchanged before it", async () => {
+  const a = { key: "a", label: "收入", value: 7, source: null } as never;
+  const t = turn([[slide("## 展望"), "<reply>都写完了</reply>", end()]], { resume: true, markdown: TITLES.join("\n\n---\n\n"), slides: TITLES, data: { values: { a }, charts: {} } });
+  const out = await t.outcome;
+  assert.ok(out.status === "saved" && !out.partial);
+  assert.deepEqual(t.saved[0].slides, [...TITLES, "## 展望"]);
+  assert.deepEqual(t.saved[0].values, [], "a number that is there already is not sent as a new one");
+  assert.deepEqual(t.slides(), [[3, "## 展望"]]);
+  const sent = reportMessages(t.calls[0]);
+  assert.deepEqual(sent.map((m) => m.role), ["user", "assistant", "user"]);
+  for (const s of TITLES) assert.ok(sent[1].content.includes(s));
+  assert.equal(t.logs[0].input.resume, true);
+});
+
+test("going on that gets nowhere saves nothing; one that adds a slide keeps it", async () => {
+  const o = { resume: true, markdown: "# 封面", slides: ["# 封面"] };
+  const stuck = turn([[end("stalled")], [end("stalled")]], o);
+  assert.equal((await stuck.outcome).status, "failed");
+  assert.equal(stuck.saved.length, 0);
+  const more = turn([[THREE[1], end("stalled")], [end("stalled")]], o);
+  const out = await more.outcome;
+  assert.ok(out.status === "saved" && out.partial);
+  assert.deepEqual(more.saved[0].slides, TITLES.slice(0, 2));
 });

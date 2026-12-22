@@ -52,10 +52,10 @@ function turn(o: {
   const imageCalls: { html: string; files: ReadonlySet<string>; generate: boolean; signal: AbortSignal }[] = [];
   const takes: boolean[] = [];
   let acquires = 0;
-  const stream = (name: string, parts: Stream | undefined) => async function* (a: { signal: AbortSignal }) {
+  const stream = (name: string, parts: Stream | undefined) => async function* (a: { call: { signal: AbortSignal } }) {
     calls.push(name);
     assert.ok(parts, `${name} was not expected`);
-    yield* typeof parts === "function" ? parts(a.signal) : parts;
+    yield* typeof parts === "function" ? parts(a.call.signal) : parts;
   };
   const io: PageTurnIo = {
     draft: stream("draft", o.draft),
@@ -64,7 +64,7 @@ function turn(o: {
       calls.push("edit");
       assert.ok(o.edit, "edit was not expected");
       if (o.edit instanceof Error) throw o.edit;
-      return typeof o.edit === "function" ? o.edit(a.signal) : o.edit;
+      return typeof o.edit === "function" ? o.edit(a.call.signal) : o.edit;
     },
     resolveImages: async (r) => {
       imageCalls.push({ html: r.html, files: r.files, generate: r.generate, signal: r.signal });
@@ -257,7 +257,7 @@ test("a turn aborted mid-stream saves nothing, logs the call and releases the lo
   assert.deepEqual(t.logs.map((l) => [l.status, l.error]), [["failed", msg("aborted")]]);
 });
 
-const TOO_SLOW = msg("timeout");
+const TOO_SLOW = msg("ai.timeout");
 const GEN_PAGE = DOC.replace("</h1>", `</h1><img data-wd-gen="a chart" alt="">`);
 const emptyPatch: EditAnswer = { mode: "patch", edits: [], reply: "", replyLang: null, usage: null };
 
@@ -284,7 +284,7 @@ test("a page still streaming at the deadline is stopped and nothing is saved", a
   assert.deepEqual(await t.outcome, { status: "failed", message: TOO_SLOW });
   assert.equal(t.saved.length, 0);
   assert.deepEqual(t.released, ["deck-1"]);
-  assert.deepEqual(t.logs.map((l) => [l.status, l.error]), [["failed", msg("timeout")]]);
+  assert.deepEqual(t.logs.map((l) => [l.status, l.error]), [["failed", TOO_SLOW]]);
 });
 
 test("an edit call cut off by the deadline fails the turn with the same message", async () => {
@@ -384,4 +384,30 @@ test("a reply without a usable mark, or no reply at all, gets the interface lang
     await en.outcome;
     assert.equal(en.saved[0].reply, `The page is updated.\n\n${EN_NOTE}`);
   }
+});
+
+test("a silent model is asked for the page once more from the start, and nothing of the first answer is kept", async () => {
+  const n = { draft: 0 };
+  const t = turn({ draft: async function* () { if (n.draft++ === 0) { yield "<!DOCTYPE html><html>GHOST"; yield end("stalled"); } else { yield DOC; yield end(); } } });
+  assert.equal((await t.outcome).status, "saved");
+  assert.deepEqual(t.calls, ["draft", "draft"]);
+  assert.deepEqual(t.saved.map((s) => s.html), [DOC]);
+  assert.deepEqual(t.events.filter((e) => e.type === "pause"), [{ type: "pause", pause: "asked-again" }]);
+  assert.deepEqual(t.logs.map((l) => [l.status, l.input.repair]), [["failed", undefined], ["ok", "retry"]]);
+});
+
+test("a second silence, or one with too little time left, fails the turn with its reason", async () => {
+  const twice = turn({ draft: [end("stalled")] });
+  assert.deepEqual(await twice.outcome, { status: "failed", message: msg("ai.stalled") });
+  assert.deepEqual([twice.calls.length, twice.saved.length], [2, 0]);
+  const clock = fakeClock();
+  const late = turn({ clock, draft: async function* () { clock.t = 200_000; yield end("stalled"); } });
+  assert.deepEqual(await late.outcome, { status: "failed", message: msg("ai.stalled") });
+  assert.equal(late.calls.length, 1);
+});
+
+test("a page that is whole when its stream breaks off is used", async () => {
+  const t = turn({ draft: [DOC, end("stalled")] });
+  assert.equal((await t.outcome).status, "saved");
+  assert.equal(t.calls.length, 1);
 });

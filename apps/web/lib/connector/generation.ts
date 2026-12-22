@@ -15,7 +15,8 @@ import { fetchUrl } from "@/lib/extract/url";
 import { parseLang } from "@/lib/i18n/core";
 import { pageLang, provisionalTitle } from "@/lib/first-turn";
 import { acquireLock, LOCK_TTL_MS, releaseLock } from "@/lib/pages/lock";
-import { runPageTurn, TURN_BUDGET_MS } from "@/lib/pages/run-page-turn";
+import { TURN_BUDGET_MS } from "@/lib/ai/turn-time";
+import { runPageTurn } from "@/lib/pages/run-page-turn";
 import { runTurn } from "@/lib/slides/run-turn";
 import { markRunning } from "@/lib/slides/running";
 import { sourceBody } from "@/lib/slides/source-text";
@@ -23,7 +24,8 @@ import { loadSources } from "@/lib/slides/store";
 import { putObject } from "@/lib/storage";
 import { newKey } from "@/lib/upload-ticket";
 import { ConnectorError } from "./content";
-import { logKind, studioUrl } from "./pages";
+import { logKind } from "@/lib/slides/last-run";
+import { studioUrl } from "./pages";
 import { filesNotYours, GENERATION_START, GENERATIONS_PER_HOUR, MAX_ATTEMPTS, MAX_SOURCES, oneAtATime, rateLimit, resumable, retryWhen } from "./limits";
 import { msg, sentence } from "@/lib/i18n/errors";
 
@@ -230,19 +232,20 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
     if (gave && !sources.some((s) => s.pages.length || s.sheets?.length)) throw new UserError(msg("turn.material"));
     const [user] = await db.select({ lang: users.lang }).from(users).where(eq(users.id, m.user.id)).limit(1);
     const uiLang = parseLang(user?.lang);
+    // the request's time limit counts from its start, and gathering the material spent part of it
+    const budgetMs = TURN_BUDGET_MS - (Date.now() - startedAt);
     if (deck.kind === "page") {
       lockHandedOver = true;
       const turn = await runPageTurn({
         deck, userId: m.user.id, message: r.instruction, replyContext: { earlier: [], uiLang }, author: authorOf(m.org), signal: new AbortController().signal, onEvent: () => {}, lockHeld: true,
-        // the request's time limit counts from its start, and gathering the material spent part of it
-        budgetMs: TURN_BUDGET_MS - (Date.now() - startedAt),
+        budgetMs,
         attachments: sources.filter((s) => !failed.has(s.id)).map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
       });
       if (turn.status === "failed") throw new UserError(turn.message);
     } else {
       await runTurn({
         deck, org: m.org, userId: m.user.id, message: r.instruction, slideIndex: null, uiLang, slides: [], page: r.read,
-        stored: [], data: { values: {}, charts: {} }, sources, mayAsk: false,
+        stored: [], data: { values: {}, charts: {} }, sources, mayAsk: false, budgetMs,
       });
     }
   } catch (e) {

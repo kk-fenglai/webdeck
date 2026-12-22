@@ -6,6 +6,7 @@ import { requireProject } from "@/lib/tenant";
 import { accessFor, levelFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
 import { lockView } from "@/lib/pages/lock";
+import { lastRun } from "@/lib/slides/last-run";
 import { currentPageVersion, loadPublication } from "@/lib/publish";
 import { htmlPlaceholders } from "@/lib/slides/placeholders";
 import { shareUrl } from "@/lib/urls";
@@ -38,7 +39,7 @@ export default async function FreePage({ params, searchParams }: { params: Promi
     ? { name: m.user.name || m.user.email, date: new Date().toLocaleDateString("en-CA") }
     : null;
 
-  const [messages, linked, versions, [pub], [dept], [owner], lock] = await Promise.all([
+  const [messages, linked, versions, [pub], [dept], [owner], lock, last] = await Promise.all([
     db.select().from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
     db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name }).from(deckSources).innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deck.id)),
     db.select({ id: deckVersions.id, version: deckVersions.version, note: deckVersions.note, createdAt: deckVersions.createdAt }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(30),
@@ -46,6 +47,7 @@ export default async function FreePage({ params, searchParams }: { params: Promi
     deck.departmentId ? db.select({ name: departments.name }).from(departments).where(eq(departments.id, deck.departmentId)).limit(1) : Promise.resolve([]),
     db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, deck.ownerId)).limit(1),
     lockView(deck, m.user.id),
+    lastRun(deck),
   ]);
 
   // Names for attachments of older messages whose file is no longer linked.
@@ -75,6 +77,7 @@ export default async function FreePage({ params, searchParams }: { params: Promi
       versions={versions.map((v) => ({ id: v.id, version: v.version, note: v.note ?? "", at: v.createdAt.toISOString() }))}
       published={!!pub && !pub.revokedAt ? { url: shareUrl(pub.slug), version: pub.version } : null}
       lock={lock}
+      lastError={last.error}
       initialQuery={initialQuery}
       slots={canEdit ? {
         publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={htmlPlaceholders(current?.html ?? "")} published={initialQuery.published}

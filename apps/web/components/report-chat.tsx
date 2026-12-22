@@ -6,7 +6,7 @@ import { TurnStatus, type TurnProgress } from "@/components/turn-status";
 import { sentence, type Message } from "@/lib/i18n/errors";
 
 /** A studio's AI panel: the conversation with the turn in flight; the input is the studio's PanelComposer. */
-export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry }: {
+export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry, onContinue }: {
   canEdit: boolean;
   messages: (StudioMessage & { failed: boolean })[];
   /** What the turn in flight is doing; null when no turn runs. */
@@ -15,6 +15,8 @@ export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry
   hint: string;
   turnError: Message | null;
   onRetry: (m: StudioMessage) => void;
+  /** Set while only a part of the page is written: writes the rest. */
+  onContinue?: () => void;
 }) {
   const t = useT();
   const { lang } = useLang();
@@ -54,6 +56,7 @@ export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry
               {m.notices.map((n, k) => <li key={k}>· {n}</li>)}
             </ul>
           )}
+          {onContinue && !busy && canEdit && i === messages.length - 1 && <button type="button" className="btn-ghost mt-2 h-8 px-3" onClick={onContinue}>{t("继续写")}</button>}
         </div>
       )))}
       {status && <TurnStatus turn={status} />}

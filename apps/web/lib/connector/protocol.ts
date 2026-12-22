@@ -112,7 +112,7 @@ Having WebDeck write the page (generate_page)
   The first answers {"upload_url", "headers", "key"}; send the content-type it gives. The last answers {"file_id": …} as above.
 - "urls" must be reachable from the public internet; addresses inside a private network are refused.
 - generate_page answers at once and the page is written afterwards. ${POLL} If WebDeck restarts meanwhile, the generation starts again once by itself.
-- When the status is "ready", check "sources" in what read_page returns: tell the user about any source with "read": false and its reason. When it is "failed", tell the user the reason in "error".
+- When the status is "ready", check "sources" in what read_page returns: tell the user about any source with "read": false and its reason. When it is "failed", tell the user the reason in "error". When it has "incomplete", only the first slides were written: tell the user, with the reason it gives, and offer to write the rest.
 - WebDeck's model writes only what the material, the instruction and the company's reviewed product cards in WebDeck say, and marks what is missing as a placeholder. Do not put facts in the instruction that the user did not give you.
 
 Writing the slides
