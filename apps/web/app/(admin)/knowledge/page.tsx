@@ -38,6 +38,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
     return <Src s={s} place={sourcePlace(t, { file: s.fileName ?? "", kind: file?.kind, page: s.page, sheet: sheetName(file, s.page) })} />;
   };
   const approved = cards.filter((c) => c.approved).length;
+  const withApproved = new Set(cards.filter((c) => c.approved).map((c) => c.fileId));
   const isAdmin = m.member.role === "admin";
 
   return (
@@ -59,7 +60,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
       <Tabs base="/knowledge" current={tab} tabs={[{ key: "files", label: `${t("资料")} (${files.length})` }, { key: "cards", label: `${t("产品卡片")} (${cards.length})` }, { key: "glossary", label: `${t("术语表")} (${terms.length})` }]} />
 
       {tab === "files" && (
-        <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_360px]">
           <section className="card p-0">
             {files.length === 0 ? <div className="p-6"><Empty title={t("还没有资料")}>{t(aiAvailable() ? "上传一份产品目录 PDF 或报价 Excel，几分钟后刷新页面，就能在「产品卡片」里看到结果。" : "现在请先传 Excel 或 CSV 报价单，表头里要有「型号」「产品型号」或「货号」这样一列。传完刷新页面，就能在「产品卡片」里看到结果。")}</Empty></div> : (
               <ul className="divide-y divide-line">
@@ -72,9 +73,9 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                         <div className="mt-0.5 text-[12px] text-muted">{f.kind !== "csv" && `${t(f.kind === "xlsx" ? "{n} 个工作表" : "{n} 页@file", { n: f.pageCount })} · `}{(f.size / 1024).toFixed(0)} KB · {fmtDate(f.createdAt)} · <span className={`pill ${cls}`}>{t(st)}</span>{f.status === "ready" && ` · ${t("{n} 张卡片", { n: f.cardsExtracted })}`}{f.error && <span className="text-text"> · {translateMsg(lang, f.error)}</span>}</div>
                         {f.status === "ready" && f.cardsExtracted === 0 && <div className="mt-1 text-[12px]">{t(noCardsReason(f))}</div>}
                       </div>
-                      <div className="flex gap-2">
+                      <div className="flex flex-wrap gap-2">
                         {f.status === "ready" && f.cardsExtracted > 0 && isAdmin && <form action={approveAll.bind(null, space)}><input type="hidden" name="fileId" value={f.id} /><button className="btn-ghost h-8" type="submit">{t("全部标为已审核")}</button></form>}
-                        {(f.status === "ready" || f.status === "failed") && <form action={reextract.bind(null, space)}><input type="hidden" name="fileId" value={f.id} /><button className="btn-ghost h-8" type="submit">{t("重新抽取")}</button></form>}
+                        {(f.status === "ready" || f.status === "failed") && <form action={reextract.bind(null, space)}><input type="hidden" name="fileId" value={f.id} />{withApproved.has(f.id) ? <ConfirmButton confirm={t("重新抽取后，这个文件的卡片要重新审核，审核前 AI 不会引用。手工改过的内容也会丢失。确定重新抽取？")} className="btn-ghost h-8" type="submit">{t("重新抽取")}</ConfirmButton> : <button className="btn-ghost h-8" type="submit">{t("重新抽取")}</button>}</form>}
                         <form action={deleteFile.bind(null, space)}><input type="hidden" name="fileId" value={f.id} /><ConfirmButton confirm={t("删除「{name}」及其抽取的卡片？", { name: f.name })} className="btn-ghost h-8" type="submit">{t("删除")}</ConfirmButton></form>
                       </div>
                     </li>
@@ -128,10 +129,10 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                       <Field label={<>{t("认证（逗号分隔）")}{source(c.certs?.source)}</>}><input name="certs" className="input" defaultValue={c.certs?.value.join(", ") ?? ""} /></Field>
                       <div>
                         <div className="label mb-2">{t("参数")}</div>
-                        <div className="grid gap-2 sm:grid-cols-2">
+                        <div className="grid gap-4 sm:grid-cols-2 sm:gap-2">
                           {[...Object.entries(c.specs), ["", { value: "" }] as const].slice(0, 20).map(([k, v], i) => (
-                            <div key={i} className="flex items-center gap-2 text-[14px]">
-                              <input name={`spec_key_${i}`} defaultValue={k} placeholder={t("参数名")} className="input !w-[40%]" />
+                            <div key={i} className="flex flex-wrap items-center gap-2 text-[14px] sm:flex-nowrap">
+                              <input name={`spec_key_${i}`} defaultValue={k} placeholder={t("参数名")} className="input sm:!w-[40%]" />
                               <input name={`spec_val_${i}`} defaultValue={v.value} placeholder={t("值")} className="input" />
                               {source((v as CardField).source)}
                             </div>
