@@ -195,7 +195,7 @@ function nameColumn(header: string[], rows: string[][], model: number): number {
 }
 
 const TOTAL = /^(?:合计|总计|小计|共计|(?:sub|grand)?[\s-]*total)\s*(?:金额|数量|amount|qty|quantity|price)?\s*(?:[(（:：].*)?$/i;
-const isTotal = (row: string[]) => row.some((cell) => TOTAL.test(headerText(cell)));
+const isTotal = (cell: string) => TOTAL.test(headerText(cell));
 
 const HAS_CURRENCY = /[a-z\p{Sc}元]|人民币|美金/iu;
 const PRICE_WORD = String.raw`(?:unit\s*)?price|单?价|报价|售价`;
@@ -238,8 +238,9 @@ export function cardsFromTables(pages: PageText[]): ExtractedCardT[] {
     const known = new Set([iModel, iName, iPrice, iMoq, iLead, iCerts, iPack, iCat].filter((i) => i >= 0));
     for (const row of body) {
       const code = row[iCode] ?? "";
-      const model = row[iModel] || (row.filter(Boolean).length >= 2 ? code : "");
-      if (!model || isTotal(row)) continue;
+      // A row with its own model is a product whatever its other cells say: TOTAL is also a brand.
+      const model = row[iModel] || (row.filter(Boolean).length >= 2 && !isTotal(row[iName] ?? "") ? code : "");
+      if (!model || isTotal(model)) continue;
       // One model sold under several item numbers is several products. Any other repeat is the same product again.
       const seen = codes.get(model.toLowerCase());
       if (seen && (!code || seen.has("") || seen.has(code))) continue;

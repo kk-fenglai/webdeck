@@ -195,4 +195,14 @@ test("a total row gives no card", async () => {
     }
   }
   assert.deepEqual((await table([["型号", "价格"], ["Total-500", "10"]])).map((c) => c.model), ["Total-500"]);
+  assert.equal((await table([["货号", "型号", "品名", "价格"], ["8801", "K-200", "封边机", "10"], ["8802", "", "合计", "10"]])).length, 1);
+});
+
+test("a product keeps its card when its brand or name is Total", async () => {
+  const [brand] = await table([["型号", "品名", "品牌", "价格"], ["TG109", "角磨机", "TOTAL", "20"]]);
+  assert.deepEqual([brand?.model, brand?.name, specs(brand)], ["TG109", "角磨机", { 品牌: "TOTAL" }]);
+  const [coded] = await table([["货号", "型号", "品名", "品牌"], ["8801", "", "角磨机", "TOTAL"]]);
+  assert.deepEqual([coded?.model, coded?.name], ["8801", "角磨机"]);
+  const [named] = await table([["Model", "Name", "Price"], ["TG109", "Total", "20"]]);
+  assert.deepEqual([named?.model, named?.name], ["TG109", "Total"]);
 });
