@@ -40,9 +40,11 @@ test("image tokens expire on a fixed boundary, never after the document token", 
 
 test("two loads in the same window sign the same image URL, so the browser cache is reused", async () => {
   const t0 = Date.UTC(2026, 11, 12, 10, 1);
-  const load = (now: number) => servedPage(`<img data-wd-img="a">`, [upload("a")], { badges: false, exp: now + DAY, now }).then((h) => srcs(h).a);
-  assert.equal(await load(t0), await load(t0 + 9 * 60_000));
-  assert.notEqual(await load(t0), await load(t0 + 20 * 60_000));
+  for (const pub of [undefined, "pub-1"]) {
+    const load = (now: number) => servedPage(`<img data-wd-img="a">`, [upload("a")], { badges: false, exp: now + DAY, pub, now }).then((h) => srcs(h).a);
+    assert.equal(await load(t0), await load(t0 + 9 * 60_000));
+    assert.notEqual(await load(t0), await load(t0 + 20 * 60_000));
+  }
 });
 
 test("an image token expires with its window", async () => {
