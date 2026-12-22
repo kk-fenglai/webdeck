@@ -3,7 +3,7 @@ import { and, eq, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { sendEmail } from "@/lib/email";
-import { logFailure, withCode } from "@/lib/errors";
+import { logMail } from "@/lib/errors";
 import { appUrl } from "@/lib/urls";
 import { checkEmailChange, hashEmailToken } from "@/lib/account";
 
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
   }
   await db.update(users).set({ ...clear, email, emailVerified: new Date() }).where(eq(users.id, u.id));
   if (u.email) {
-    const log = (why: string) => logFailure("notice to the old sign-in address", withCode(new Error("not sent, or may not have been"), why));
+    const log = (why: string) => logMail("notice to the old sign-in address", why);
     await sendEmail({
       to: u.email,
       subject: "你的 WebDeck 登录邮箱已修改",

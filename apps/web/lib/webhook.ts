@@ -1,4 +1,8 @@
-import { codeOf, noConnection } from "@/lib/errors";
+import { codeOf, whyNoAnswer } from "@/lib/errors";
+import { fetchWithin } from "@/lib/net/fetch-within";
+
+/** A person waits for the test message. Not sent again after it: the group may have got the alert. */
+const ANSWER_WITHIN_MS = 10_000;
 
 /**
  * Posts an alert to a WeCom or DingTalk robot. Returns null, or why it failed as a status or error code: the address holds the
@@ -6,11 +10,16 @@ import { codeOf, noConnection } from "@/lib/errors";
  */
 export async function postWebhook(url: string, body: unknown): Promise<string | null> {
   try {
-    const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    if (!r.ok) return `HTTP ${r.status}`;
-    const { errcode } = ((await r.json().catch(() => null)) ?? {}) as { errcode?: unknown };
-    return errcode ? `errcode ${codeOf(errcode) ?? "?"}` : null;
+    return await fetchWithin(ANSWER_WITHIN_MS, url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, async (r) => {
+      if (!r.ok) return `HTTP ${r.status}`;
+      const errcode = errcodeIn(await r.text());
+      return errcode ? `errcode ${codeOf(errcode) ?? "?"}` : null;
+    });
   } catch (e) {
-    return noConnection(e);
+    return whyNoAnswer(e);
   }
+}
+
+function errcodeIn(answer: string): unknown {
+  try { return (JSON.parse(answer) as { errcode?: unknown } | null)?.errcode; } catch { return undefined; }
 }

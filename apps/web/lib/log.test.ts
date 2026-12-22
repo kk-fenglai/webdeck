@@ -76,7 +76,7 @@ const web = fileURLToPath(new URL("..", import.meta.url));
 const lint = (config: string) => new ESLint({ cwd: web, overrideConfigFile: config, allowInlineConfig: false });
 
 test("lint refuses every other way to the log in a new file, and says what to use", async () => {
-  const eslint = lint("lint-log.config.mjs");
+  const eslint = lint("lint-rules.config.mjs");
   const refusedIn = async (filePath: string, code: string) => (await eslint.lintText(code, { filePath }))[0]?.messages.map((m) => m.message).join("\n") ?? "";
   for (const code of ["console.error(e);", "console.log(1);", "const { warn } = console;", "globalThis.console.info(1);", "run().catch(console.error);", "process.stdout.write(x);",
     "// eslint-disable-next-line no-restricted-globals\nconsole.error(e);"]) {
@@ -88,8 +88,8 @@ test("lint refuses every other way to the log in a new file, and says what to us
   }
 });
 
-test("nothing in the server's code writes to the log by itself", async () => {
-  const results = await lint("lint-log.config.mjs").lintFiles(["app", "lib", "components", "*.ts"]);
+test("nothing in the server's code writes to the log, or asks another service, by itself", async () => {
+  const results = await lint("lint-rules.config.mjs").lintFiles(["app", "lib", "components", "*.ts"]);
   assert.ok(results.length > 200, `${results.length} files`);
   assert.deepEqual(results.flatMap((r) => r.messages.map((m) => `${r.filePath}:${m.line} ${m.message}`)), []);
 });

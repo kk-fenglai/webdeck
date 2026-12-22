@@ -8,6 +8,7 @@ import { members, users } from "@/lib/db/schema";
 import { requireMembership, requireSpace } from "@/lib/tenant";
 import { renamePersonalSpace } from "@/lib/workspace";
 import { sendEmail } from "@/lib/email";
+import { logMail } from "@/lib/errors";
 import { appUrl } from "@/lib/urls";
 import { hashUserPassword, verifyUserPassword, PASSWORD_MIN } from "@/lib/password";
 import { isEmail, newEmailChange, normalizeEmail } from "@/lib/account";
@@ -65,6 +66,10 @@ export async function requestEmailChange(formData: FormData) {
   const { token, hash, expiresAt } = newEmailChange(new Date());
   await db.update(users).set({ pendingEmail: email, pendingEmailHash: hash, pendingEmailExpires: expiresAt }).where(eq(users.id, m.user.id));
   const link = appUrl(`/api/account/confirm-email?token=${token}`);
+  const failed = (em: string) => (why: string) => {
+    logMail("confirmation to the new sign-in address", why);
+    return em;
+  };
   const em = await sendEmail({
     to: email,
     subject: "确认你的 WebDeck 登录邮箱",
@@ -78,7 +83,7 @@ export async function requestEmailChange(formData: FormData) {
     </div>`,
     // theme-lint:on
     text: `确认新的 WebDeck 登录邮箱：${link}`,
-  }, { sent: () => "sent", notSent: () => "send", unsure: () => "unsure" });
+  }, { sent: () => "sent", notSent: failed("send"), unsure: failed("unsure") });
   revalidatePath(PAGE);
   redirect(`${PAGE}?em=${em}`);
 }

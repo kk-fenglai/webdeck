@@ -14,7 +14,9 @@ async function s3() {
   const { S3Client } = await import("@aws-sdk/client-s3");
   // WHEN_REQUIRED: by default the SDK signs a CRC32 of the body into presigned PUT URLs, computed before the body exists,
   // so the store refuses the real file with BadDigest.
-  return new S3Client({ region: s3cfg!.region, endpoint: s3cfg!.endpoint, forcePathStyle: true, requestChecksumCalculation: "WHEN_REQUIRED", credentials: { accessKeyId: s3cfg!.accessKeyId, secretAccessKey: s3cfg!.secretAccessKey } });
+  // connectionTimeout: only until the store takes the connection, so a slow transfer of a big file is not cut; the SDK tries
+  // three times. Not requestTimeout: it counts the upload itself, and the wait before the body of a big one is sent.
+  return new S3Client({ requestHandler: { connectionTimeout: 10_000 }, region: s3cfg!.region, endpoint: s3cfg!.endpoint, forcePathStyle: true, requestChecksumCalculation: "WHEN_REQUIRED", credentials: { accessKeyId: s3cfg!.accessKeyId, secretAccessKey: s3cfg!.secretAccessKey } });
 }
 
 export async function putObject(key: string, data: Uint8Array, mime?: string) {
