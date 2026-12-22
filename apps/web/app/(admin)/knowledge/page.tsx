@@ -59,7 +59,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
       {tab === "files" && (
         <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
           <section className="card p-0">
-            {files.length === 0 ? <div className="p-6"><Empty title={t("还没有资料")}>{t(aiAvailable() ? "上传一份产品目录 PDF 或报价 Excel，几分钟后刷新页面，就能在「产品卡片」里看到结果。" : "现在请先传 Excel 或 CSV 报价单，表头里要有「型号」或「货号」这一列。传完刷新页面，就能在「产品卡片」里看到结果。")}</Empty></div> : (
+            {files.length === 0 ? <div className="p-6"><Empty title={t("还没有资料")}>{t(aiAvailable() ? "上传一份产品目录 PDF 或报价 Excel，几分钟后刷新页面，就能在「产品卡片」里看到结果。" : "现在请先传 Excel 或 CSV 报价单，表头里要有「型号」「产品型号」或「货号」这样一列。传完刷新页面，就能在「产品卡片」里看到结果。")}</Empty></div> : (
               <ul className="divide-y divide-line">
                 {files.map((f) => {
                   const [st, cls] = STATUS[f.status];
