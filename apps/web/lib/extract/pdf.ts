@@ -31,7 +31,8 @@ export async function pdfContent(data: Uint8Array): Promise<{ pages: PageText[];
   const factory = await unpdf.createIsomorphicCanvasFactory(() => import("@napi-rs/canvas")).catch(() => null);
   let pdf: Pdf;
   try {
-    pdf = await unpdf.getDocumentProxy(new Uint8Array(data), factory ? { CanvasFactory: factory } : {});
+    // verbosity 0: PDF.js warnings quote font names and other content of the file, and would go to the server log
+    pdf = await unpdf.getDocumentProxy(new Uint8Array(data), { verbosity: 0, ...(factory && { CanvasFactory: factory }) });
   } catch (e) {
     if ((e as Error)?.name === "PasswordException") throw passwordProtected();
     throw e;

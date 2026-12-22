@@ -1,10 +1,11 @@
-import test from "node:test";
+import test, { mock } from "node:test";
 import assert from "node:assert/strict";
+import { format } from "node:util";
 import { sentence } from "../i18n/errors";
 import JSZip from "jszip";
 import * as CFB from "cfb";
 import * as XLSX from "xlsx";
-import { extractContent, extractPages, fillImages, readablePages, UnreadableFile, MAX_IMAGES_PER_FILE } from "./text";
+import { extractContent, extractPages, fillImages, imageMarker, readablePages, UnreadableFile, MAX_IMAGES_PER_FILE } from "./text";
 import { kindFromName, UPLOAD_ACCEPT } from "./formats";
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
@@ -336,6 +337,16 @@ test("a file that gives no text at all is a failure, not an empty success", asyn
   assert.throws(() => readablePages(scanOnly, new Map()), (e: Error) => e instanceof UnreadableFile && e.message === "file.onlyPictures");
   const empty = await extractContent(await zip({ "word/document.xml": "<w:document><w:body></w:body></w:document>" }), "empty.docx");
   assert.throws(() => readablePages(empty, new Map()), (e: Error) => e instanceof UnreadableFile && e.message === "file.noText");
+});
+
+test("pdf: reading a damaged file prints nothing from it, and still gives its words", async () => {
+  const damaged = pdf([`/MARK-colour cs BT /MARK-font 14 Tf 40 700 Td (Words of a damaged page.) Tj ET ${image(600, 400)}`], "/Filter /MARK-filter");
+  const printed: string[] = [];
+  const spies = (["error", "warn", "log", "info", "debug"] as const).map((k) => mock.method(console, k, (...a: unknown[]) => { printed.push(format(...a)); }));
+  const got = await extractContent(damaged, "damaged.pdf").finally(() => spies.forEach((s) => s.mock.restore()));
+  assert.deepEqual(got.pages, [{ page: 1, text: "Words of a damaged page.\n" + imageMarker(1) }]);
+  assert.deepEqual(got.images.map((i) => [i.id, i.mime, i.pdfPage]), [[1, "image/png", { number: 1, scanned: false }]]);
+  assert.deepEqual(printed, []);
 });
 
 test("pdf: a password-protected file fails with a message that says so", async () => {

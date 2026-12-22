@@ -1,11 +1,13 @@
-// The one rule that keeps content out of the server log. eslint.config.mjs includes it, and `npm run lint:log` runs it
-// alone before every build, where nothing in a file can switch it off (--no-inline-config).
+// The rules that keep content out of the server log. eslint.config.mjs includes them, and `npm run lint:log` runs them
+// alone before every build, where nothing in a file can switch them off (--no-inline-config).
 import nextTs from "eslint-config-next/typescript";
 
 const parser = nextTs.find((c) => c.languageOptions?.parser).languageOptions.parser;
 const message = "Use logFailure from @/lib/errors: it is the only way to write to the server log, and it leaves out messages, SQL, addresses and page content.";
 
-export const logRule = {
+const pdfMessage = "Read PDFs with pdfContent from @/lib/extract/pdf: PDF.js prints parts of the file to the log unless it is told not to, and that is the one place that tells it.";
+
+const oneLog = {
   name: "webdeck/one-log",
   files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
   // scripts/ run by hand or in a build and print to whoever started them; tests replace console to read it
@@ -16,10 +18,20 @@ export const logRule = {
   },
 };
 
+const onePdfReader = {
+  name: "webdeck/one-pdf-reader",
+  files: oneLog.files,
+  // scripts/ and tests for the reason above
+  ignores: ["lib/extract/pdf.ts", "scripts/**", "**/*.test.ts"],
+  rules: { "no-restricted-syntax": ["error", { selector: "Literal[value=/^(unpdf|pdfjs-dist)\\b/]", message: pdfMessage }] },
+};
+
+export const logRules = [oneLog, onePdfReader];
+
 const lintLog = [
   { ignores: [".next/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },
   { files: ["**/*.{ts,tsx,mts,cts}"], languageOptions: { parser } },
-  logRule,
+  ...logRules,
 ];
 
 export default lintLog;
