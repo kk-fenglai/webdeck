@@ -224,7 +224,7 @@ test("no text of any sample chart is cut off by the edge of its drawing", () => 
   for (const s of samples) for (const type of ["bar", "line"] as const) assert.deepEqual(cutTexts(draw(s, type)), [], `${s.name}, ${type}`);
   for (const file of readdirSync(FIXTURES).filter((f) => f.endsWith(".data.json"))) {
     const data = studioData(readJson(file), wordsFor());
-    for (const chart of Object.values(data.charts)) assert.deepEqual(cutTexts(render(chart, data.values, wordsFor(), chart.key)), [], `${file}, ${chart.key}`);
+    for (const [key, chart] of Object.entries(data.charts)) assert.deepEqual(cutTexts(render(chart, data.values, wordsFor(), key)), [], `${file}, ${key}`);
   }
 });
 
