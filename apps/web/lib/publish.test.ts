@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
 import { db } from "./db";
 import { decks, deckSources, deckTranslations, deckVersions, departments, knowledgeFiles, orgs, publicationLangs, publications, users } from "./db/schema";
-import { createVersion, loadPublication, publishDeck, type PublishSettings } from "./publish";
+import { createPageVersion, createVersion, loadPublication, publishDeck, renderDeckHtml, snapshotLanguages, type PublishSettings } from "./publish";
 import { slidesPage } from "./reader-page";
 import { replaceDeckData } from "./slides/store";
 
@@ -13,11 +13,12 @@ before(migrated);
 
 const SECRETS = [
   "成本表", "底价目录", "K-200 内部卡片", "附件工作表", "卡片工作表", "B2", "B9", "编辑小王", "负责人林伟", "销售一部", "1399", "777.77", "没用到的图", "没用到的数字", "2026-W51",
+  "内部批注", "cost_price", "nowhere", "gone", "data-key=",
 ];
 const MARKDOWN = [
-  "# 封边机报价方案",
-  "## 价格 {{v:price}} {{src: 作者手写的引用}}\n\n{{chart:price}}\n\n{{chart:untitled}}\n\n{{chart:missing}}\n\n???\n备注里提到 id=\"webdeck-data\" 和 $& $1\n\n{{chart:price}}",
-  "## 代码\n\n```\n<script type=\"application/json\" id=\"webdeck-data\">{}</script>\n<figcaption><span class=\"wd-src\" title=\"x\">x</span></figcaption>\n    if (!calm()) each(s.querySelectorAll(\".wd-v\"), count);\n```\n\n<script type=\"application/json\" id=\"webdeck-data\">{\"mine\":1}</script>",
+  "<!-- .class: cover -->\n<!-- 内部批注：底价 {{v:price}} -->\n# 封边机报价方案\n\n含税<!-- 内部批注\n{{v:cost_price}} -->价",
+  "## 价格 {{v:price}} {{src: 作者手写的引用}}\n\n{{chart:price}}\n\n{{chart:untitled}}\n\n{{chart:missing}}\n\n成本 {{v:cost_price}}，运费 {{v:nowhere}}\n\n{{chart:nowhere}}\n\n???\n备注里提到 id=\"webdeck-data\" 和 $& $1<!-- 内部批注 -->\n\n{{chart:price}}",
+  "## 代码\n\n```\n<script type=\"application/json\" id=\"webdeck-data\">{}</script>\n<figcaption><span class=\"wd-src\" title=\"x\">x</span></figcaption>\n    if (!calm()) each(s.querySelectorAll(\".wd-v\"), count);\n<!-- 代码里的注释 -->\n<!-- .class: center -->\n```\n\n行内 `<!-- 也是正文 -->`\n\n<script type=\"application/json\" id=\"webdeck-data\">{\"mine\":1}</script>",
 ].join("\n\n---\n\n");
 const ENGLISH = MARKDOWN.replace("# 封边机报价方案", "# The offer for our edge banding machine").replace("## 价格", "## The price for you").replace("备注里提到", "The note says");
 
@@ -39,9 +40,10 @@ async function draft() {
     values: {
       price: value("price", 1180, { source: cell("B2"), edited: { by: editor.id, at: "2026-12-20T01:00:00Z", original: 1399 } }),
       card: value("card", 1050, { source: { kind: "card", cardId: "card-id", field: "priceRange", card: "K-200 内部卡片", file: "底价目录.pdf", page: 3, sheet: "卡片工作表" } }),
+      cost_price: value("cost_price", 0, { value: "", label: "成本价 <含税>", source: { kind: "derived", op: "ratio", of: ["price", "gone"] } }),
       unused: value("unused", 777.77, { label: "没用到的数字", source: cell("B9") }),
     },
-    charts: { price: chart("price", "价格对比 $&", ["price", "card"]), untitled: chart("untitled", undefined, ["price"]), missing: chart("missing", undefined, ["card", "gone"]), unused: chart("unused", "没用到的图", ["unused"]) },
+    charts: { price: chart("price", "价格对比 $&", ["price", "card"]), untitled: chart("untitled", undefined, ["price"]), missing: chart("missing", undefined, ["card", "gone", "nowhere", "cost_price"]), unused: chart("unused", "没用到的图", ["unused"]) },
   };
   await replaceDeckData(deck.id, data, db);
   const fresh = async () => (await db.select().from(decks).where(eq(decks.id, deck.id)))[0];
@@ -68,7 +70,18 @@ function assertPublic(html: string) {
   assert.ok(html.includes("if (!calm()) each(s.querySelectorAll(&quot;.wd-v&quot;), count);"));
   assert.ok(!html.includes(COUNT_UP), "the numbers count up");
   const captions = [...html.matchAll(/<figcaption>(.*?)<\/figcaption>/g)].map((m) => m[1].replace(/<[^>]+>/g, ""));
-  assert.deepEqual(captions.map((c) => c.replace(/(缺少数据：|Missing data: )/, "missing ")), ["价格对比 $&amp;", "missing gone", "价格对比 $&amp;"]);
+  const english = html.includes('<html lang="en"');
+  // the name is Chinese, so an English page says only that something is missing
+  const [nameless, named] = english ? ["Missing data", "Missing data"] : ["缺少数据", "缺少数据：成本价 &lt;含税&gt;"];
+  assert.deepEqual(captions, ["价格对比 $&amp;", english ? nameless : `${nameless} ${named}`, "价格对比 $&amp;"]);
+  const text = html.replace(/<[^>]+>/g, "");
+  assert.ok(text.includes(`成本 ${named}，运费 ${nameless}\n`), "missing values in the text");
+  const slides = html.slice(html.indexOf("<main"), html.lastIndexOf("</main>"));
+  assert.ok(!slides.includes("<!--"));
+  assert.ok(text.includes("含税价"));
+  assert.match(slides, /<section class="slide cover" data-index="1">/);
+  assert.match(slides, /<section class="slide" data-index="3">/);
+  for (const code of ["代码里的注释", ".class: center", "也是正文"]) assert.ok(slides.includes(`&lt;!-- ${code} --&gt;`), code);
   assert.equal((html.match(/<figure class="wd-chart"/g) ?? []).length, 4);
 }
 
@@ -105,11 +118,12 @@ const LEGACY = {
   },
 };
 
-/** A page as it was stored then: the data block in <head>, the source names after each chart's title, and numbers that count up. */
-const asStored = (html: string, { data, chips }: (typeof LEGACY)[keyof typeof LEGACY]) => {
+/** A page as it was stored then: the data block in <head>, the source names after each chart's title, numbers that count up, the comments of the Markdown, and keys in place of names. */
+const asStored = (studioHtml: string, { data, chips }: (typeof LEGACY)[keyof typeof LEGACY]) => {
   const names = chips.join(" ");
-  return html
-    .replace(/<script type="application\/json" id="webdeck-data">.*?<\/script>/, () => `<script type="application/json" id="webdeck-data">${data}</script>`)
+  return studioHtml
+    .replace("<style>\n", (style) => `<script type="application/json" id="webdeck-data">${data}</script>\n${style}`)
+    .replace(/(缺少数据：|Missing data: )成本价 &lt;含税&gt;/g, "$1cost_price")
     .replace("    swipeHints(s);\n", (line) => line + COUNT_UP)
     .replace(/(<figure class="wd-chart"[^>]*>)([\s\S]*?)(?:<figcaption>(.*?)<\/figcaption>)?<\/figure>/g, (_, open: string, drawing: string, caption = "") => {
       const [title, todo] = caption.startsWith("<span") ? ["", caption] : [caption, ""];
@@ -117,10 +131,13 @@ const asStored = (html: string, { data, chips }: (typeof LEGACY)[keyof typeof LE
     });
 };
 
-async function storeAs(deckId: string, form: (typeof LEGACY)[keyof typeof LEGACY]) {
+async function storeAs({ deck, org }: Pick<Awaited<ReturnType<typeof draft>>, "deck" | "org">, form: (typeof LEGACY)[keyof typeof LEGACY]) {
+  const deckId = deck.id;
+  const page = (lang: string, markdown: string, data: DeckData | null, slug?: string) => asStored(renderDeckHtml({ ...deck, lang }, org, markdown, { fileNames: {} }, data ?? undefined, slug).html.replace(/ ?<span class="wd-src" title="(文件已删除|File deleted|底价目录\.pdf|K-200 内部卡片)">[^<]*<\/span>/g, "").replace("<figcaption> ", "<figcaption>").replace("<figcaption></figcaption>", ""), form);
   const [pub] = await db.select().from(publications).where(eq(publications.deckId, deckId));
-  for (const v of await db.select().from(deckVersions).where(eq(deckVersions.deckId, deckId))) await db.update(deckVersions).set({ html: asStored(v.html, form) }).where(eq(deckVersions.id, v.id));
-  for (const l of await db.select().from(publicationLangs).where(eq(publicationLangs.publicationId, pub.id))) await db.update(publicationLangs).set({ html: asStored(l.html, form) }).where(eq(publicationLangs.id, l.id));
+  for (const v of await db.select().from(deckVersions).where(eq(deckVersions.deckId, deckId))) await db.update(deckVersions).set({ html: page(deck.lang, v.markdown, v.data) }).where(eq(deckVersions.id, v.id));
+  const pubData = (await loadPublication(pub.slug))!.data;
+  for (const l of await db.select().from(publicationLangs).where(eq(publicationLangs.publicationId, pub.id))) await db.update(publicationLangs).set({ html: page(l.lang, ENGLISH, pubData, pub.slug) }).where(eq(publicationLangs.id, l.id));
   return (await loadPublication(pub.slug))!.html;
 }
 
@@ -129,8 +146,8 @@ for (const [name, form] of Object.entries(LEGACY)) {
     const d = await draft();
     await d.publish();
     const today = await d.served();
-    const old = await storeAs(d.deck.id, form);
-    for (const s of ["1399", "没用到的图", form.chips[0], COUNT_UP]) assert.ok(old.includes(s), `the earlier form had ${s}`);
+    const old = await storeAs(d, form);
+    for (const s of ["1399", "没用到的图", form.chips[0], COUNT_UP, "<!-- 内部批注", '<span class="wd-todo">缺少数据：cost_price</span>', 'class="wd-v" data-key="price"']) assert.ok(old.includes(s), `the earlier form had ${s}`);
     const now = await d.served();
     for (const lang of ["zh", "en", "plain"] as const) { assertPublic(now[lang].html); assert.equal(now[lang].html, today[lang].html); }
     assert.equal((await loadPublication((await db.select().from(publications).where(eq(publications.deckId, d.deck.id)))[0].slug))!.html, old);
@@ -142,7 +159,7 @@ test("publishing again without a change keeps the version, also after a change t
   assert.equal((await d.publish()).version, 1);
   assert.equal((await d.publish()).version, 1);
   assert.equal((await d.publish({ requireEmail: true })).version, 1);
-  await storeAs(d.deck.id, LEGACY["names only"]);
+  await storeAs(d, LEGACY["names only"]);
   assert.equal((await d.publish()).version, 1);
   assertPublic((await d.served()).en.html);
 });
@@ -179,4 +196,66 @@ test("a version saved while editing names each chart's sources and was never pub
   assert.match(saved.html, /class="wd-src" title="成本表 \$1\.xlsx"/);
   assert.match(saved.html, /class="wd-src" title="底价目录\.pdf"/);
   assert.equal((await d.publish()).version, saved.version + 1);
+});
+
+test("a change to the title or the customer shows in no language of the link before it is published, also when its languages are updated", async () => {
+  const d = await draft();
+  const title = 'Q&A "报价" <2026> $& &amp;lt;';
+  await db.update(decks).set({ title, customerName: "Müller & Söhne" }).where(eq(decks.id, d.deck.id));
+  const pub = await d.publish();
+  const before = await d.served();
+  await db.update(decks).set({ title: "内部代号", customerName: "秘密客户" }).where(eq(decks.id, d.deck.id));
+  await snapshotLanguages(await d.fresh(), d.org, pub.id, pub.version);
+  const after = await d.served();
+  for (const lang of ["zh", "en"] as const) {
+    assert.equal(after[lang].html, before[lang].html);
+    assert.match(after[lang].html, /<title>Q&amp;A &quot;报价&quot; &lt;2026&gt; \$&amp; &amp;amp;lt;<\/title>/);
+  }
+  assert.match(after.en.html, /<meta property="og:description" content="Kaiyue · Slides for Müller &amp; Söhne">/);
+  assert.equal((await loadPublication(pub.slug))!.title, title);
+  await d.publish();
+  assert.equal((await loadPublication(pub.slug))!.title, "内部代号");
+  assert.match((await d.served()).en.html, /<title>内部代号<\/title>[\s\S]*Slides for 秘密客户/);
+});
+
+/** A free page called `title` with one version, whose own <title> is `own`. */
+async function freePage(title: string, own: string) {
+  const [owner] = await db.insert(users).values({ email: `${crypto.randomUUID()}@example.com` }).returning();
+  const [org] = await db.insert(orgs).values({ name: "Kaiyue", slug: crypto.randomUUID() }).returning();
+  const [deck] = await db.insert(decks).values({ orgId: org.id, ownerId: owner.id, kind: "page", title, lang: "en" }).returning();
+  const fresh = async () => (await db.select().from(decks).where(eq(decks.id, deck.id)))[0];
+  const save = async (n: number) => createPageVersion(await fresh(), `<!doctype html><html lang="en"><head><title>${own}</title></head><body>${n}</body></html>`, owner.id, "note", (await fresh()).currentVersionId);
+  await save(1);
+  const publish = async () => publishDeck(await fresh(), org, owner.id);
+  const rename = (to: string) => db.update(decks).set({ title: to }).where(eq(decks.id, deck.id));
+  const shown = async () => (await loadPublication((await db.select().from(publications).where(eq(publications.deckId, deck.id)))[0].slug))!.title;
+  /** As versions published before the title was recorded with them. */
+  const forget = () => db.update(deckVersions).set({ slideTitles: [title] }).where(eq(deckVersions.deckId, deck.id));
+  return { save, publish, rename, shown, forget };
+}
+
+test("a free page goes by the title it was published under, until it is published again", async () => {
+  const p = await freePage("Brief for the boss", "Spring fair");
+  await p.rename('Fair & "friends" <1>');
+  assert.equal((await p.publish()).version, 1);
+  assert.equal(await p.shown(), 'Fair & "friends" <1>');
+  await p.rename("Secret name");
+  await p.save(2);
+  assert.equal(await p.shown(), 'Fair & "friends" <1>');
+  assert.equal((await p.publish()).version, 2);
+  assert.equal(await p.shown(), "Secret name");
+});
+
+test("a free page published before its title was recorded keeps it, and once renamed goes by its own <title>", async () => {
+  const p = await freePage("Spring", "Spring fair &amp; more");
+  await p.publish();
+  await p.forget();
+  assert.equal(await p.shown(), "Spring");
+  await p.rename("Secret name");
+  assert.equal(await p.shown(), "Spring fair & more");
+  const untitled = await freePage("Brief for the boss", "[[To confirm: name]]");
+  await untitled.publish();
+  await untitled.forget();
+  await untitled.rename("Secret name");
+  assert.equal(await untitled.shown(), "Kaiyue");
 });

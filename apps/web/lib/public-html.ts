@@ -1,11 +1,18 @@
 // What a public link may show of a page stored in deck_versions or publication_langs. Pages stored by earlier versions
 // hold what only the company should see, and they are cleaned when they are served, not in the database.
-import { langAttrs } from "@webdeck/deck";
+import { decodeEntities, esc, langAttrs, missingMarks, stripComments, wordsFor, type DeckData } from "@webdeck/deck";
+import type { DeckKind } from "@/lib/kinds";
 
 /** Written by the builder in <head>, where the text around it is escaped: only the builder's own block can match there. */
 const PUBLISH_DATA = /<script type="application\/json" id="webdeck-data">[^<]*<\/script>\n?/;
 const CHART = /<figure class="wd-chart" data-key="[^"]*"(?: data-phone)?>[\s\S]*?<\/figure>/g;
 const CHART_SOURCE = / ?<span class="wd-src" title="[^"]*">[^<]*<\/span>/g;
+
+/** The key of a value or chart, which only the studio uses: a click there opens the data panel. */
+const DATA_KEY = /(<(?:span class="wd-v"|figure class="wd-chart")) data-key="[^"]*"/g;
+/** Marks for missing data with keys in them, side by side: a chart's caption lists its own that way. */
+const MISSING = /<span class="wd-todo">(?:缺少数据：|Missing data: )[^<]*<\/span>(?: <span class="wd-todo">(?:缺少数据：|Missing data: )[^<]*<\/span>)*/g;
+const MISSING_KEY = /：([^<]*)<|: ([^<]*)</g;
 
 /** What started the numbers counting up from 0, the same line in every runtime that did. Text quoting it has its quotes escaped. */
 const COUNT_UP = '    if (!calm()) each(s.querySelectorAll(".wd-v"), count);\n';
@@ -21,16 +28,84 @@ export const wasPublished = (html: string) => PUBLISH_DATA.test(splitHead(html)[
 /** The slides page saying it is in `lang`: the runtime takes its buttons' words from there. */
 export const inLang = (html: string, lang: string) => html.replace(/<html lang="[^"]*"(?: dir="rtl")?/, () => `<html ${langAttrs(lang)}`);
 
+/** The slides' own markup, without the scripts and styles around it. */
+function onSlides(html: string, fn: (slides: string) => string): string {
+  const start = html.indexOf('<main class="wd-deck">');
+  const end = html.lastIndexOf("\n</main>\n<script>");
+  return start < 0 || end < start ? html : html.slice(0, start) + fn(html.slice(start, end)) + html.slice(end);
+}
+
 /**
  * The slides page without its publish data (numbers with their origin and earlier value, file names, people), without
- * the source names under its charts, and without the numbers counting up. A {{src: …}} the author wrote stays, and so
- * does everything else in the text.
+ * the source names under its charts, the comments of its Markdown and the keys of its data, and without the numbers
+ * counting up. Missing data goes by its name in `data`, the published version's. A {{src: …}} the author wrote stays,
+ * and so does everything else in the text.
  */
-export function publicHtml(html: string): string {
+export function publicHtml(html: string, data: DeckData | null): string {
   const [head, rest] = splitHead(html);
-  return head.replace(PUBLISH_DATA, "") + rest.replace(COUNT_UP, "").replace(CHART, (figure) =>
-    figure.replace(/<figcaption>([\s\S]*)<\/figcaption>/, (_, caption: string) => {
-      const kept = caption.replace(CHART_SOURCE, "").trim();
+  const w = wordsFor(head.match(/<html lang="([^"]*)"/)?.[1]);
+  const marks = (keys: string[]) => missingMarks(keys, data?.values, w, true);
+  const keysOf = (run: string) => [...run.matchAll(MISSING_KEY)].map((m) => decodeEntities(m[1] ?? m[2]));
+  return head.replace(PUBLISH_DATA, "") + onSlides(rest.replace(COUNT_UP, ""), (slides) => stripComments(slides)
+    .replace(CHART, (figure) => figure.replace(/<figcaption>([\s\S]*)<\/figcaption>/, (_, caption: string) => {
+      const kept = caption.replace(CHART_SOURCE, "").trim().replace(MISSING, (run) => marks(keysOf(run)));
       return kept && `<figcaption>${kept}</figcaption>`;
-    }));
+    }))
+    .replace(MISSING, (run) => keysOf(run).map((key) => marks([key])).join(" "))
+    .replace(DATA_KEY, "$1"));
+}
+
+const headText = (html: string, tag: RegExp) => {
+  const text = splitHead(html)[0].match(tag)?.[1];
+  return text === undefined ? null : decodeEntities(text);
+};
+const TITLE = /<title>([\s\S]*?)<\/title>/;
+const customerOf = (html: string) => headText(html, /<meta property="og:description" content="([^"]*)">/)?.match(/ · (?:给 (.+) 的幻灯片|(?:Slides|Proposal) for (.+))$/)?.slice(1).find(Boolean) ?? null;
+
+/** What a chat app shows under the title of a shared link. */
+export function shareDescription(company: string, customer: string | null, lang: string): string {
+  const zh = lang.startsWith("zh");
+  return `${company} · ${customer ? (zh ? `给 ${customer} 的幻灯片` : `Slides for ${customer}`) : zh ? "幻灯片" : "Slides"}`;
+}
+
+/**
+ * A translation of the slides page `main` under the title and the customer `main` was published with. Its own may be the
+ * draft's: the languages of a link can be updated without publishing the slides again.
+ */
+export function namedAs(main: string, translation: string): string {
+  const title = headText(main, TITLE);
+  const [, rest] = splitHead(translation);
+  let [head] = splitHead(translation);
+  const meta = (name: string, text: string) => { head = head.replace(new RegExp(`(<meta (?:name|property)="${name}" content=")[^"]*"`), (_, open: string) => `${open}${esc(text)}"`); };
+  if (title !== null) {
+    head = head.replace(TITLE, () => `<title>${esc(title)}</title>`);
+    meta("og:title", title);
+  }
+  const customer = customerOf(main);
+  if (customerOf(translation) !== customer) {
+    const company = headText(translation, /<meta property="og:site_name" content="([^"]*)">/) ?? "";
+    const text = shareDescription(company, customer, translation.match(/<html lang="([^"]*)"/)?.[1] ?? "");
+    meta("description", text);
+    meta("og:description", text);
+  }
+  return head + rest;
+}
+
+/** The text of a free page's <title>, when it names something (not a [[…]] placeholder). */
+export function documentTitle(html: string): string | null {
+  const text = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1];
+  const title = text ? decodeEntities(text).replace(/\s+/g, " ").trim() : "";
+  return title && !title.includes("[[") ? title.slice(0, 120) : null;
+}
+
+/**
+ * The title a version was published under; `draft` is what the deck is called now. Slides carry it in their HTML. A free
+ * page's version records it as its second title, after the one it was saved under. Published before that was recorded,
+ * a page renamed since may have been so before or after publishing, so it goes by the <title> its readers can already
+ * see, else by null.
+ */
+export function publishedTitle(v: { kind: DeckKind; html: string; slideTitles: string[] }, draft: string): string | null {
+  if (v.kind !== "page") return headText(v.html, TITLE);
+  const [saved, published] = v.slideTitles;
+  return published ?? (saved === draft ? draft : documentTitle(v.html));
 }

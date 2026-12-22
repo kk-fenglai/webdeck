@@ -1,9 +1,8 @@
 // Build-time SVG charts for report decks. Browser-safe, no dependencies.
 import { formatNumber, formatValue, isMissing, type DeckChart, type DeckValue } from "./data";
+import { esc } from "./html";
+import { missingMarks } from "./missing";
 import { wordsFor, type Words } from "./words";
-
-const esc = (s: unknown) =>
-  String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 
 /** One drawing of a chart: its size in SVG units and where the text goes. */
 type Layout = {
@@ -205,8 +204,9 @@ function tableHtml(chart: DeckChart, values: Record<string, DeckValue>): string 
 /**
  * `fileNames` maps source file ids to the names shown under the chart; a file missing from the map shows
  * as deleted. Without a map, as on a published page, the chart does not say where its numbers come from. `w` is the page's words.
+ * For `readers` of a published page the chart carries no keys.
  */
-export function renderChart(chart: DeckChart, values: Record<string, DeckValue>, fileNames?: Record<string, string>, w: Words = wordsFor()): string {
+export function renderChart(chart: DeckChart, values: Record<string, DeckValue>, fileNames?: Record<string, string>, w: Words = wordsFor(), readers = false): string {
   const phone = chart.type === "table" ? null : narrow(chart, values);
   // direction: a right-to-left page would otherwise flip what text-anchor="start" and "end" mean
   const body = chart.type === "table"
@@ -214,9 +214,9 @@ export function renderChart(chart: DeckChart, values: Record<string, DeckValue>,
     : svg(chart, values, wide(chart)) + (phone ? svg(chart, values, phone, ' class="wd-phone" direction="ltr"') : "");
   const files = fileNames ? sourceNames(chart, values, w, fileNames) : [];
   const absent = [...new Set(chart.series.flatMap((s) => s.valueKeys.slice(0, chart.categories.length)).filter((k) => isMissing(values[k])))];
-  const todo = absent.map((k) => `<span class="wd-todo">${w.missing}${esc(k)}</span>`).join(" ");
+  const todo = missingMarks(absent, values, w, readers);
   const src = files.map((f) => `<span class="wd-src" title="${esc(f)}">${esc(f.length > 14 ? f.slice(0, 12) + "…" : f)}</span>`).join(" ");
   const cap = [chart.title ? esc(chart.title) : "", src, todo].filter(Boolean).join(" ");
   const figcaption = cap ? `<figcaption>${cap}</figcaption>` : "";
-  return `<figure class="wd-chart" data-key="${esc(chart.key)}"${phone ? " data-phone" : ""}>${body}${figcaption}</figure>`;
+  return `<figure class="wd-chart"${readers ? "" : ` data-key="${esc(chart.key)}"`}${phone ? " data-phone" : ""}>${body}${figcaption}</figure>`;
 }

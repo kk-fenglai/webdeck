@@ -207,3 +207,33 @@ test("the renderer's own words follow the page's language, English for any but C
   for (const words of ["缺少数据：gone", "知识库", "文件已删除", "待补充：price", "未在知识库中找到"]) assert.ok(zh.main.includes(words), words);
   assert.deepEqual(zh.titles, ["第 1 页"]);
 });
+
+const READERS = { publishedAt: new Date("2026-12-22T06:00:00Z") };
+
+test("missing data goes by its name; without one the studio shows the key and readers only that data is missing", () => {
+  const d = data({ cost_price: { value: "", label: "Unit cost" }, code: { value: "" }, local: { value: "", label: "成本价" } });
+  const said = (key: string, lang: string, opts = {}) => build(`{{v:${key}}}`, { data: d, meta: { lang }, ...opts }).html.match(/<span class="wd-todo"[^>]*>([^<]*)/)![1];
+  assert.deepEqual(["cost_price", "code", "gone", "local"].map((k) => said(k, "en")), ["Missing data: Unit cost", "Missing data: code", "Missing data: gone", "Missing data: 成本价"]);
+  assert.deepEqual(["cost_price", "code", "gone", "local"].map((k) => said(k, "en", READERS)), ["Missing data: Unit cost", "Missing data", "Missing data", "Missing data"]);
+  assert.deepEqual(["code", "local"].map((k) => said(k, "zh-CN", READERS)), ["缺少数据", "缺少数据：成本价"]);
+});
+
+test("comments stay in the studio preview and leave the published page; layout instructions work in both", () => {
+  const src = "<!-- .class: split -->\n<!-- steps -->\n## T <!-- a -->\n\n<!-- b\n### no\n-->\n\n### L\n\n- one <!-- c -->\n\n### R\n\ntext\n\n???\nnote <!-- d -->";
+  const studio = build(src, { editable: true }).html;
+  const published = build(src, READERS).html;
+  for (const c of "abcd") assert.ok(studio.includes(`<!-- ${c}`), c);
+  const main = published.slice(published.indexOf("<main"), published.indexOf("</main>"));
+  assert.doesNotMatch(main, /<!--/);
+  for (const html of [studio, main]) assert.match(html, /<section class="slide split"[\s\S]*<li class="wd-step">/);
+  assert.match(main, /<h2>T <\/h2>[\s\S]*<li class="wd-step">one <\/li>[\s\S]*<h3>R<\/h3>[\s\S]*<aside class="notes"><p>note <\/p>/);
+});
+
+test("a layout instruction written as code is text, and one after the code still counts", () => {
+  for (const code of ["```html\n<!-- .class: center -->\n```", "```\n```\n\n~~~\n<!-- .class: center -->\n~~~", "`<!-- .class: center -->`", "```x``` `<!-- .class: center -->`", "```\r\n<!-- .class: center -->\r\n```\r\n"]) {
+    const { html } = build(`${code}\n\n<!-- .class: cover -->\n# T`, READERS);
+    assert.match(html, /<section class="slide cover"/, code);
+    assert.match(html, /&lt;!-- \.class: center --&gt;/, code);
+  }
+  assert.match(build("a ` tick\n<!-- .class: cover -->\nb ` tick").html, /class="slide cover"/);
+});

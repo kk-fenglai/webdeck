@@ -1,4 +1,4 @@
-import { decodeEntities } from "@webdeck/deck";
+import { decodeEntities, tagEnd } from "@webdeck/deck";
 
 export type Aspect = "1:1" | "4:3" | "3:4" | "16:9" | "9:16";
 export type Slot = { index: number; tag: string } & ({ kind: "gen"; prompt: string; aspect: Aspect } | { kind: "file"; fileId: string });
@@ -7,26 +7,17 @@ const ASPECTS: readonly string[] = ["1:1", "4:3", "3:4", "16:9", "9:16"];
 const isSpace = (c: string) => c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f";
 
 /**
- * Each open tag named `name` (lowercase) as [start, end). As in a browser, a quote opens a value only after `=`, and a
- * `>` inside a quoted value does not end the tag. A tag that never closes ends the scan: the rest is text. One pass, so linear.
+ * Each open tag named `name` (lowercase) as [start, end). A tag that never closes ends the scan: the rest is text.
+ * One pass, so linear.
  */
 export function openTagSpans(html: string, name: string): [number, number][] {
   const out: [number, number][] = [];
   const open = new RegExp(`<${name}(?![\\w-])`, "gi");
   for (let m = open.exec(html); m; m = open.exec(html)) {
-    let i = m.index + m[0].length;
-    let quote = "";
-    let afterEq = false;
-    for (; i < html.length; i++) {
-      const c = html[i];
-      if (quote) { if (c === quote) quote = ""; }
-      else if (c === ">") break;
-      else if (afterEq && (c === '"' || c === "'")) quote = c;
-      if (!isSpace(c)) afterEq = c === "=" && !quote;
-    }
-    if (i >= html.length) break;
-    out.push([m.index, i + 1]);
-    open.lastIndex = i + 1;
+    const end = tagEnd(html, m.index + m[0].length);
+    if (end < 0) break;
+    out.push([m.index, end]);
+    open.lastIndex = end;
   }
   return out;
 }
@@ -78,6 +69,15 @@ export function tagBody(tag: string): string {
   const body = tag.endsWith(">") ? tag.slice(0, -1) : tag;
   return (body.endsWith("/") ? body.slice(0, -1) : body).trimEnd();
 }
+
+const INTERNAL = ["data-wd-gen", "data-wd-file", "data-wd-img"];
+
+/**
+ * The page without what its picture tags tell only WebDeck: the description a picture is drawn from and the ids of files
+ * and images. The attributes stay, empty, because the page's own CSS may select by them.
+ */
+export const withoutImageNotes = (html: string) => replaceImgs(html, (tag) =>
+  attrs(tag).filter((a) => INTERNAL.includes(a.name)).reduceRight((out, a) => `${out.slice(0, a.start)}${a.name}=""${out.slice(a.end)}`, tag));
 
 function slotOf(tag: string, index: number): Slot | null {
   const gen = attr(tag, "data-wd-gen");

@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { revalidatePath } from "next/cache";
 import { and, desc, eq, ne } from "drizzle-orm";
-import { buildDeck, decodeEntities, esc, type DeckData } from "@webdeck/deck";
+import { buildDeck, esc, type DeckData } from "@webdeck/deck";
 import { themeCss } from "@webdeck/deck/theme-css";
 import { db, withTransaction, type Db, type Tx } from "@/lib/db";
 import { contentLang, pageText, slidesLang, slidesText } from "@/lib/content-lang";
@@ -10,7 +10,7 @@ import { decks, deckMessages, deckSources, deckVersions, publications, orgs, dec
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
-import { publicHtml, wasPublished } from "@/lib/public-html";
+import { documentTitle, publicHtml, publishedTitle, shareDescription, wasPublished } from "@/lib/public-html";
 import { loadDeckData } from "@/lib/slides/store";
 
 type Deck = typeof decks.$inferSelect;
@@ -24,10 +24,7 @@ export type PageFor = { publishedAt: Date } | { fileNames: Record<string, string
 /** Renders a deck's Markdown into the single-file HTML that gets stored and served. */
 export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "customerName" | "kind">, org: Pick<Org, "brand" | "name">, markdown: string, pageFor: PageFor, data?: DeckData, slug?: string) {
   const company = org.brand.companyName || org.name;
-  const zh = deck.lang.startsWith("zh");
-  const description = deck.customerName
-    ? `${company} · ${zh ? `给 ${deck.customerName} 的幻灯片` : `Slides for ${deck.customerName}`}`
-    : `${company} · ${zh ? "幻灯片" : "Slides"}`;
+  const description = shareDescription(company, deck.customerName, deck.lang);
   const og = [
     `<meta property="og:type" content="website">`,
     `<meta property="og:title" content="${esc(deck.title)}">`,
@@ -75,13 +72,6 @@ export async function currentPageVersion(deckId: string): Promise<{ versionId: s
 }
 
 export const STALE_PAGE = "页面在这期间有了新版本，请再试一次";
-
-/** The text of the document's <title>, when it names something (not a [[…]] placeholder). */
-function documentTitle(html: string): string | null {
-  const text = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1];
-  const title = text ? decodeEntities(text).replace(/\s+/g, " ").trim() : "";
-  return title && !title.includes("[[") ? title.slice(0, 120) : null;
-}
 
 /**
  * Saves a free page's HTML source as its next version, with the assistant's reply when there is one, in one transaction.
@@ -147,27 +137,29 @@ export async function publishDeck(draft: Deck, org: Org, userId: string, setting
   return pub;
 }
 
-/** Whether readers of `current` already see the page `html`, which is what publishing now would write. False for a version that was never published. */
-export const alreadyPublished = (current: string, html: string) => wasPublished(current) && publicHtml(current) === publicHtml(html);
+/** Whether readers of `current` already see the page `html`, which is what publishing now would write with the same `data`. False for a version that was never published. */
+export const alreadyPublished = (current: string, html: string, data: DeckData | null) => wasPublished(current) && publicHtml(current, data) === publicHtml(html, data);
 
 /**
  * The version the link will serve. A free page's version is already its served source, so its current version is
- * published unchanged. Slides get a fresh one, unless their current version is this same page already published: a
+ * published unchanged; only the title it is published under is recorded with it (publishedTitle). Slides get a fresh
+ * one, unless their current version is this same page already published: a
  * double click, or a change to the link's settings only.
  */
 async function versionToPublish(deck: Deck, org: Org, userId: string, exec: DbExecutor): Promise<{ versionId: string; version: number }> {
   const current = deck.currentVersionId
-    ? (await exec.select({ id: deckVersions.id, version: deckVersions.version, html: deckVersions.html, data: deckVersions.data }).from(deckVersions).where(eq(deckVersions.id, deck.currentVersionId)).limit(1))[0]
+    ? (await exec.select({ id: deckVersions.id, version: deckVersions.version, html: deckVersions.html, data: deckVersions.data, slideTitles: deckVersions.slideTitles }).from(deckVersions).where(eq(deckVersions.id, deck.currentVersionId)).limit(1))[0]
     : undefined;
   if (deck.kind === "page") {
     if (!current) throw new Error("还没有内容");
+    await exec.update(deckVersions).set({ slideTitles: [current.slideTitles[0] ?? deck.title, deck.title] }).where(eq(deckVersions.id, current.id));
     return { versionId: current.id, version: current.version };
   }
   const data = await loadDeckData(deck.id, exec);
   const publishedAt = new Date();
   // compared as rendered pages: title, theme, customer and brand live only in the HTML. The numbers are compared too, as
   // liveIsOutdated does: a change to one the page does not show is saved with a version, or the studio would go on offering to publish it
-  if (current && isDeepStrictEqual(data, current.data ?? { values: {}, charts: {} }) && alreadyPublished(current.html, renderDeckHtml(deck, org, deck.markdown, { publishedAt }, data).html)) {
+  if (current && isDeepStrictEqual(data, current.data ?? { values: {}, charts: {} }) && alreadyPublished(current.html, renderDeckHtml(deck, org, deck.markdown, { publishedAt }, data).html, data)) {
     return { versionId: current.id, version: current.version };
   }
   const v = await createVersion(deck, org, deck.markdown, userId, "publish", data, exec, publishedAt);
@@ -205,12 +197,15 @@ export async function revokePublication(deckId: string) {
 
 export async function loadPublication(slug: string) {
   const [row] = await db
-    .select({ pub: publications, deck: decks, org: orgs, html: deckVersions.html, markdown: deckVersions.markdown, slides: deckVersions.slides })
+    .select({ pub: publications, deck: decks, org: orgs, html: deckVersions.html, markdown: deckVersions.markdown, slides: deckVersions.slides, data: deckVersions.data, slideTitles: deckVersions.slideTitles })
     .from(publications)
     .innerJoin(decks, eq(decks.id, publications.deckId))
     .innerJoin(orgs, eq(orgs.id, publications.orgId))
     .innerJoin(deckVersions, eq(deckVersions.id, publications.versionId))
     .where(and(eq(publications.slug, slug)))
     .limit(1);
-  return row ?? null;
+  if (!row) return null;
+  const { slideTitles, ...rest } = row;
+  // deck.title is the draft's: what readers see is `title`
+  return { ...rest, title: publishedTitle({ kind: row.deck.kind, html: row.html, slideTitles }, row.deck.title) ?? (row.org.brand.companyName || row.org.name) };
 }

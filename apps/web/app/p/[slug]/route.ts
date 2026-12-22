@@ -26,7 +26,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
   const { slug } = await ctx.params;
   const row = await loadPublication(slug);
   if (!row) return html(unavailable({ company: "WebDeck", reason: "missing" }), 404);
-  const { pub, deck, org } = row;
+  const { pub, deck, org, title } = row;
   const company = org.brand.companyName || org.name;
   const brand = org.brand.primary;
   const closed = closedReason(pub);
@@ -36,7 +36,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
   const q = req.nextUrl.searchParams;
   const gate = await readerGate(slug, pub, (name) => jar.get(name)?.value);
   if (gate.blocked) {
-    const opts = { title: deck.title, company, brand, kind: deck.kind };
+    const opts = { title, company, brand, kind: deck.kind };
     return html(gate.blocked === "password" ? passwordGate({ ...opts, error: q.get("e") === "pw" }) : emailGate({ ...opts, error: q.get("e") === "em" }), 401);
   }
   const { email } = gate;
@@ -55,7 +55,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
     });
     const src = await pageDocUrl(pub.versionId, false, DOC_TTL, pub.id);
     const note = pagePrivacyNote({ lang: htmlLang(row.html) ?? deck.lang, email: !!email, questions: parseQuestions(row.html).length > 0 });
-    return html(frameWrapper({ title: deck.title, lang: deck.lang, src, head: tracker, answersUrl: `/p/${slug}/answers`, note }), 200, {
+    return html(frameWrapper({ title, lang: deck.lang, src, head: tracker, answersUrl: `/p/${slug}/answers`, note }), 200, {
       "content-security-policy": wrapperCsp(new URL(appUrl("")).origin),
       "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0", vary: "cookie",
     });
