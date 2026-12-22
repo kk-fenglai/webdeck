@@ -15,7 +15,7 @@ const data = (values: { key: string; value: number }[]) => `<data>${JSON.stringi
 const slide = (md: string) => `<slide>\n${md}\n</slide>`;
 
 /** A turn whose model calls play the given scripts in order; a call beyond the scripts fails the test. */
-function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal; afterCall?: (n: number) => void; mayAsk?: boolean; message?: string; cards?: Record<string, KnowledgeCard[]>; org?: Pick<typeof orgs.$inferSelect, "name" | "brand" | "settings"> } = {}) {
+function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal; afterCall?: (n: number) => void; mayAsk?: boolean; message?: string; stored?: Parameters<typeof runTurn>[0]["stored"]; cards?: Record<string, KnowledgeCard[]>; org?: Pick<typeof orgs.$inferSelect, "name" | "brand" | "settings"> } = {}) {
   const calls: ReportStreamOpts[] = [];
   const events: TurnEvent[] = [];
   const saved: Saved[] = [];
@@ -43,8 +43,8 @@ function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal;
   const outcome = runTurn({
     deck: { id: "deck-1", theme: "default", lang: "zh-CN", title: "季度汇报", markdown: "# 旧的一页" } as typeof decks.$inferSelect,
     org: { id: "org-1", ...(o.org ?? { name: "小王家具厂", brand: {}, settings: {} }) } as typeof orgs.$inferSelect, userId: "user-1",
-    message: o.message ?? "写第三季度汇报", slideIndex: o.slideIndex ?? null, slides: ["# 一", "## 二", "## 三"], page: true,
-    stored: [], data: { values: {}, charts: {} }, sources: [], mayAsk: o.mayAsk ?? true, signal: o.signal, onEvent: (ev) => events.push(ev),
+    message: o.message ?? "写第三季度汇报", slideIndex: o.slideIndex ?? null, uiLang: "en", slides: ["# 一", "## 二", "## 三"], page: true,
+    stored: o.stored ?? [], data: { values: {}, charts: {} }, sources: [], mayAsk: o.mayAsk ?? true, signal: o.signal, onEvent: (ev) => events.push(ev),
   }, io);
   const slides = () => events.flatMap((ev) => (ev.type === "slide" ? [[ev.index, ev.markdown]] : []));
   return { outcome, calls, events, saved, replies, logs, slides };
@@ -270,4 +270,12 @@ test("a turn without matching cards sends no card section", async () => {
   const t = turn([[slide("# 封面"), "<reply>好了</reply>", end()]], { cards: { "org-1": [card("a", "K-200")] } });
   await t.outcome;
   assert.doesNotMatch(reportMessages(t.calls[0])[0].content, /product cards/i);
+});
+
+test("the model gets every earlier user message for the reply's language, also one whose turn failed", async () => {
+  const t = turn([[slide("# 一"), "<reply>好了</reply>", end()]], {
+    message: "OK", stored: [{ role: "user", content: "写一份英文方案" }, { role: "assistant", content: "Done." }, { role: "user", content: "标题短一点" }],
+  });
+  assert.equal((await t.outcome).status, "saved");
+  assert.deepEqual(t.calls[0].reply, { earlier: ["写一份英文方案", "标题短一点"], uiLang: "en" });
 });

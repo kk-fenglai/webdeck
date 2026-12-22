@@ -3,6 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { authorOf } from "@/lib/author";
 import { db } from "@/lib/db";
 import { deckMessages } from "@/lib/db/schema";
+import { getLang } from "@/lib/i18n/server";
 import { currentProject, currentUser } from "@/lib/tenant";
 import { unlinkedAttachments } from "@/lib/slides/content";
 import { requireLevel } from "@/lib/slides/permissions";
@@ -50,9 +51,10 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const body = parseBody(await req.json().catch(() => null));
   if (!body) return NextResponse.json({ error: "bad request" }, { status: 400 });
   const { message, attachments, retryOf } = body;
-  const [stored, sources] = await Promise.all([
-    db.select({ id: deckMessages.id, role: deckMessages.role }).from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
+  const [stored, sources, uiLang] = await Promise.all([
+    db.select({ id: deckMessages.id, role: deckMessages.role, content: deckMessages.content }).from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
     loadSources(deck.id),
+    getLang(),
   ]);
   if (unlinkedAttachments(attachments, sources.map((s) => s.id)).length) return NextResponse.json({ error: "bad attachments" }, { status: 400 });
   // Strict: a turn already running, by anyone and also by this user (another tab, a double submit), keeps this one out
@@ -74,7 +76,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   return turnResponse(async (send) => {
     send({ type: "turn", messageId: userMessage.id });
     const turn = await runPageTurn({
-      deck, userId: m.user.id, message, author: authorOf(m.org), signal: new AbortController().signal, onEvent: send, lockHeld: true,
+      deck, userId: m.user.id, message, replyContext: { earlier: stored.filter((s) => s.role === "user").map((s) => s.content), uiLang }, author: authorOf(m.org), signal: new AbortController().signal, onEvent: send, lockHeld: true,
       attachments: sources.map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
     });
     if (turn.status === "saved") send({ type: "done", versionId: turn.versionId });

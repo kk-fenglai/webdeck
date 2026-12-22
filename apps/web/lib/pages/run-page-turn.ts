@@ -2,6 +2,7 @@
 import type { decks } from "@/lib/db/schema";
 import { describeAiError, hitLengthLimit, logRun, type StreamEnd, type Usage } from "@/lib/ai/client";
 import { draftPage, editPage, pageReply, rewritePage, type PageAttachment } from "@/lib/ai/page";
+import type { ReplyContext } from "@/lib/ai/reply-language";
 import type { Author } from "@/lib/author";
 import { htmlLang } from "@/lib/content-lang";
 import { pageLang } from "@/lib/first-turn";
@@ -82,6 +83,7 @@ function imageNote(r: { generated: number; leftover: number; failed: number }, z
  */
 export async function runPageTurn(o: {
   deck: Deck; userId: string; message: string;
+  replyContext: ReplyContext;
   author: Author;
   /** The files linked to the page: what the model may cite, and the only files an image slot may show. */
   attachments: PageAttachment[];
@@ -91,7 +93,7 @@ export async function runPageTurn(o: {
   /** How long the model may work, when the request already spent part of its time limit; TURN_BUDGET_MS otherwise. */
   budgetMs?: number;
 }, io: PageTurnIo = defaultIo): Promise<PageTurnOutcome> {
-  const { deck, userId, message, author, attachments, signal } = o;
+  const { deck, userId, message, replyContext, author, attachments, signal } = o;
   const budget = o.budgetMs ?? TURN_BUDGET_MS;
   const deadlineAt = io.clock.now() + budget;
   const deadline = io.clock.deadline(budget);
@@ -145,7 +147,7 @@ export async function runPageTurn(o: {
     const started = Date.now();
     let answer: Awaited<ReturnType<typeof io.edit>>;
     try {
-      answer = await io.edit({ html: current, message, author, attachments, knowledge, signal: modelSignal });
+      answer = await io.edit({ html: current, message, reply: replyContext, author, attachments, knowledge, signal: modelSignal });
     } catch (e) {
       await log("edit", started, null, callError(e));
       if (hitLengthLimit(e) && !modelSignal.aborted) return null;
@@ -171,8 +173,8 @@ export async function runPageTurn(o: {
     const current = await io.current(deck.id);
     const knowledge = selectCards(await io.cards(deck.orgId), { message, context: [deck.title, current?.html ?? "", ...attachments.map((a) => a.text)].join("\n"), cited: [] });
     const result = current === null
-      ? await written("draft", io.draft({ message, author, attachments, knowledge, signal: modelSignal }))
-      : (await patched(current.html, knowledge)) ?? await written("rewrite", io.rewrite({ html: current.html, message, author, attachments, knowledge, signal: modelSignal }));
+      ? await written("draft", io.draft({ message, reply: replyContext, author, attachments, knowledge, signal: modelSignal }))
+      : (await patched(current.html, knowledge)) ?? await written("rewrite", io.rewrite({ html: current.html, message, reply: replyContext, author, attachments, knowledge, signal: modelSignal }));
     stopIfStopped();
 
     const generate = deadlineAt - io.clock.now() >= IMAGE_RESERVE_MS;

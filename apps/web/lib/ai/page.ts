@@ -5,11 +5,12 @@ import { lastMatchIndex, type Edit } from "@/lib/pages/patch";
 import { MAX_SOURCE_CHARS, SOURCE_TRUNCATED } from "@/lib/slides/source-text";
 import { cardsText, type CardSelection } from "@/lib/knowledge/cards";
 import { MOCK, streamText, structured, type StreamEnd, type Usage } from "./client";
+import { REPLY_LANGUAGE, replyContextText, type ReplyContext } from "./reply-language";
 
 /** A file linked to the page. `text` is its extracted text; for a picture, the description of what it shows. */
 export type PageAttachment = { id: string; name: string; text: string; isImage: boolean };
 /** `knowledge` is the reviewed product cards the message is about. */
-type Turn = { message: string; author: Author; attachments: PageAttachment[]; knowledge: CardSelection; signal: AbortSignal };
+type Turn = { message: string; reply: ReplyContext; author: Author; attachments: PageAttachment[]; knowledge: CardSelection; signal: AbortSignal };
 
 const rules = (language: string) => `Content
 - Use only facts from the employee's message, the attached files and the company name given with them. Never invent numbers, names, dates, quotes, customers or results, and do not add claims, steps or advice that neither gives.
@@ -54,7 +55,9 @@ const DRAFT_RULES = rules("Write the page in the language of the employee's mess
 const REVISE_RULES = rules("Keep the page in the language it is written in, whatever language the instruction is in. Only an instruction that asks for a translation or names another language changes it.");
 
 const OUTPUT = `Output the complete HTML document and nothing else: no Markdown code fences, no text before it. After </html>, write one line:
-<reply>a short note to the employee in the page's language and in plain words: what the page contains or what changed, and which facts are marked to be filled in</reply>`;
+<reply>a short note to the employee in plain words: what the page contains or what changed, and which facts are marked to be filled in</reply>
+
+${REPLY_LANGUAGE}`;
 
 export const DRAFT_SYSTEM = `You write a web page for an employee of a company: one page a reader scrolls through, built from what the employee says and the files they attach. You design its layout and look freely, as a skilled web designer would for this content. First work out what kind of page it is (a work summary, a project introduction, an event plan, a product explanation, a training note, a pitch, or something else), then choose the sections, their order and a visual style that suit it.
 
@@ -75,7 +78,9 @@ export const EDIT_SYSTEM = `You revise a web page that an employee of a company 
   - Edits are applied in order, each to the result of the ones before. Two edits must not overlap.
 - "rewrite": when the instruction changes the whole page (a new style or layout, a different structure, another language) or would need very many edits. Leave "edits" empty and "reply" empty: the page is then rewritten in a separate step.
 
-"reply", for a patch: a short note to the employee in the language of the instruction and in plain words, saying what changed and what is still marked to be filled in.
+"reply", for a patch: a short note to the employee in plain words, saying what changed and what is still marked to be filled in.
+
+${REPLY_LANGUAGE}
 
 Everything you write into the page follows these rules:
 
@@ -101,7 +106,7 @@ export function pageUserMessage(o: Turn & { html?: string }): string {
   const page = o.html === undefined ? "" : `Current page:\n<page>\n${o.html}\n</page>\n\n`;
   const cards = o.knowledge.cards.length ? `${CARDS_INTRO}\n${cardsText(o.knowledge)}\n\n` : "";
   const author = o.author.kind === "company" ? `The employee's company: ${o.author.name}` : personLine(o.author);
-  return `${author}\n\nAttached files:\n${attachmentsText(o.attachments)}\n\n${cards}${page}Instruction: ${o.message}`;
+  return `${author}\n\nAttached files:\n${attachmentsText(o.attachments)}\n\n${cards}${page}${replyContextText(o.reply)}\n\nInstruction: ${o.message}`;
 }
 
 /** The note the model wrote after the document, or "" when it wrote none. */

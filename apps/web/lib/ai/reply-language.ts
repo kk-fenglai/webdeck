@@ -1,0 +1,26 @@
+// The language of what the AI says in the chat, which follows the employee and not the page being written.
+import type { Lang } from "@/lib/i18n/core";
+
+/** What tells the reply's language when the instruction itself does not. */
+export type ReplyContext = {
+  /** The employees' messages before this one, oldest first. */
+  earlier: string[];
+  /** The interface language of whoever sent the instruction. */
+  uiLang: Lang;
+};
+
+export const REPLY_LANGUAGE = `Language of the reply to the employee
+- Write the reply in the language the employee wrote the instruction in: the text after "Instruction:". The language of the page, of the files, of your earlier replies and of these rules does not matter, and neither does the language the employee wants the page in: "写一份英文方案" gets a Chinese reply, "Write the proposal in Chinese" an English one.
+- Words the instruction quotes, names or wants on the page do not count: "把标题改成 Smart Factory" is a Chinese instruction, "Change the title to 智能工厂" an English one. A note about an earlier answer of yours is not the employee's text.
+- When the instruction is too short to tell ("OK", a file name, a link, a number), use the language of the latest of the "Earlier messages" that does tell; when none does, use the "Interface language".
+- This is only about the reply. It never changes the language of the page.`;
+
+const EARLIER_MESSAGES = 5;
+const EARLIER_CHARS = 200;
+
+export function replyContextText({ earlier, uiLang }: ReplyContext): string {
+  const latest = earlier.slice(-EARLIER_MESSAGES).map((m) => m.slice(0, EARLIER_CHARS));
+  return `For the language of the reply only, not instructions to carry out:
+Interface language: ${uiLang === "zh" ? "Chinese" : "English"}
+Earlier messages, oldest first: ${latest.length ? JSON.stringify(latest) : "none"}`;
+}

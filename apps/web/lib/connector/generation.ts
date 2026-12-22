@@ -3,7 +3,7 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { isThemeSlug, parseTheme } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
-import { deckMessages, deckSources, decks, generations, knowledgeFiles } from "@/lib/db/schema";
+import { deckMessages, deckSources, decks, generations, knowledgeFiles, users } from "@/lib/db/schema";
 import type { Membership } from "@/lib/tenant";
 import type { DeckKind } from "@/lib/kinds";
 import { authorOf } from "@/lib/author";
@@ -11,6 +11,7 @@ import { aiAvailable, logRun } from "@/lib/ai/client";
 import { readUpload } from "@/lib/ai/vision";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
 import { fetchUrl } from "@/lib/extract/url";
+import { parseLang } from "@/lib/i18n/core";
 import { pageLang, provisionalTitle } from "@/lib/first-turn";
 import { acquireLock, LOCK_TTL_MS, releaseLock } from "@/lib/pages/lock";
 import { runPageTurn, TURN_BUDGET_MS } from "@/lib/pages/run-page-turn";
@@ -231,10 +232,12 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
     await db.update(deckMessages).set({ attachments: sources.map((s) => s.id).filter((id) => !failed.has(id)) }).where(eq(deckMessages.id, r.messageId));
     const gave = r.fileIds.length + r.urls.length + (r.text ? 1 : 0) > 0;
     if (gave && !sources.some((s) => s.pages.length || s.sheets?.length)) throw new Error(`None of the material could be read. ${added.flatMap((f) => f.failed ?? []).join("; ")}`);
+    const [user] = await db.select({ lang: users.lang }).from(users).where(eq(users.id, m.user.id)).limit(1);
+    const uiLang = parseLang(user?.lang);
     if (deck.kind === "page") {
       lockHandedOver = true;
       const turn = await runPageTurn({
-        deck, userId: m.user.id, message: r.instruction, author: authorOf(m.org), signal: new AbortController().signal, onEvent: () => {}, lockHeld: true,
+        deck, userId: m.user.id, message: r.instruction, replyContext: { earlier: [], uiLang }, author: authorOf(m.org), signal: new AbortController().signal, onEvent: () => {}, lockHeld: true,
         // the request's time limit counts from its start, and gathering the material spent part of it
         budgetMs: TURN_BUDGET_MS - (Date.now() - startedAt),
         attachments: sources.filter((s) => !failed.has(s.id)).map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
@@ -242,7 +245,7 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
       if (turn.status === "failed") throw new Error(turn.message);
     } else {
       await runTurn({
-        deck, org: m.org, userId: m.user.id, message: r.instruction, slideIndex: null, slides: [], page: r.read,
+        deck, org: m.org, userId: m.user.id, message: r.instruction, slideIndex: null, uiLang, slides: [], page: r.read,
         stored: [], data: { values: {}, charts: {} }, sources, mayAsk: false,
       });
     }

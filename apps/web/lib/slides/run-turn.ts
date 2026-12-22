@@ -9,6 +9,7 @@ import { streamReport } from "@/lib/ai/slides";
 import { authorOf } from "@/lib/author";
 import { describeAiError, logRun } from "@/lib/ai/client";
 import { langCode } from "@/lib/content-lang";
+import type { Lang } from "@/lib/i18n/core";
 import { nextTitle } from "@/lib/first-turn";
 import { NO_CARDS } from "@/lib/knowledge/cards";
 import { loadApprovedCards } from "@/lib/knowledge/load";
@@ -56,6 +57,8 @@ async function rename(deckId: string, title: string) {
 export async function runTurn(o: {
   deck: typeof decks.$inferSelect; org: typeof orgs.$inferSelect; userId: string;
   message: string; slideIndex: number | null;
+  /** The interface language of whoever sent the message. */
+  uiLang: Lang;
   /** The page's own Markdown split into slides, when one slide is being changed. */
   slides: string[];
   /** A web page, where the content decides the structure, rather than a report written to be presented aloud. */
@@ -73,7 +76,8 @@ export async function runTurn(o: {
     io.log({ orgId: org.id, deckId: deck.id, userId, kind: "report", input: { slide: slideIndex, instruction: message, ...extra }, ...run }); // kind-audit:ok
   const draft = newDraft();
   const markdown = slideIndex === null ? deck.markdown : o.slides[slideIndex];
-  const said = [...o.stored.filter((s) => s.role === "user").map((s) => s.content), message];
+  const earlier = o.stored.filter((s) => s.role === "user").map((s) => s.content);
+  const said = [...earlier, message];
   let knowledge = NO_CARDS;
 
   /** One model call. Adds what it wrote to the draft, logs the call as its own run, and says how it ended. */
@@ -102,7 +106,7 @@ export async function runTurn(o: {
         orgId: org.id, deckId: deck.id, userId, theme: deck.theme, lang: deck.lang, page: o.page,
         author: authorOf(org),
         history: completedTurns(o.stored, HISTORY_TURNS),
-        instruction: message, markdown, data: o.data,
+        instruction: message, reply: { earlier, uiLang: o.uiLang }, markdown, data: o.data,
         slideIndex, sources: o.sources, knowledge, repair, signal,
       })) {
         if (signal?.aborted) break;
