@@ -127,7 +127,7 @@ const QUOTES_INPUT = new Set([400, 403, 413, 422]);
 
 /** One line in the server log for a failed call: what is needed to find the cause, without keys, prompts or answers. */
 function logFailure(e: unknown, status: number | undefined, at: Record<string, unknown>) {
-  const line: Record<string, unknown> = { ...at, model: MODEL, error: (e as Error)?.constructor?.name ?? typeof e };
+  const line: Record<string, unknown> = { model: MODEL, ...at, error: (e as Error)?.constructor?.name ?? typeof e };
   if (e instanceof OpenAI.APIError) {
     const raw = e.error as { message?: unknown; metadata?: { provider_name?: unknown } } | undefined;
     const text = e.error === undefined ? e.message : raw?.message;
