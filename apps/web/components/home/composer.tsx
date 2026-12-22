@@ -34,7 +34,7 @@ const KINDS: { kind: Kind; label: string; studio: string; fromFiles: string }[] 
  * it. Until then the entry survives a reload, in this browser and for this account. The caller keys it on `userId`, so
  * one account's text is never saved as another's.
  */
-export function Composer({ userId, aiAvailable, brand, defaultTheme }: { userId: string; aiAvailable: boolean; brand: { primary?: string; secondary?: string }; defaultTheme: string }) {
+export function Composer({ userId, space, aiAvailable, brand, defaultTheme }: { userId: string; space: string; aiAvailable: boolean; brand: { primary?: string; secondary?: string }; defaultTheme: string }) {
   const t = useT();
   const { lang } = useLang();
   const router = useRouter();
@@ -104,7 +104,7 @@ export function Composer({ userId, aiAvailable, brand, defaultTheme }: { userId:
     let r: { id: string } | { error: string };
     try {
       const title = provisionalTitle(message);
-      r = kind === "page" ? await startPage({ title }) : await startReport({ title, theme });
+      r = kind === "page" ? await startPage(space, { title }) : await startReport(space, { title, theme });
     } catch {
       r = { error: "创建失败，请重试" };
     }
@@ -113,7 +113,7 @@ export function Composer({ userId, aiAvailable, brand, defaultTheme }: { userId:
     const lost: { name: string; reason: string }[] = [];
     for (const file of files) {
       try {
-        const res = await attachFile(`/api/slides/${r.id}/files`, file);
+        const res = await attachFile(`/api/slides/${r.id}/files`, file, space);
         const json = await res.json().catch(() => ({}));
         if (!res.ok || json.status === "failed" || !json.fileId) throw new Error(typeof json.error === "string" ? json.error : "");
         attachments.push({ id: json.fileId, name: json.name ?? file.name });

@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { decks, deckTranslations } from "@/lib/db/schema";
-import { requireMembership } from "@/lib/tenant";
+import { deckTranslations } from "@/lib/db/schema";
+import { requireProject } from "@/lib/tenant";
 import { renderDeckHtml, sourceFileNames } from "@/lib/publish";
 import { pageDocUrl } from "@/lib/pages/doc";
 import { frameWrapper, wrapperCsp } from "@/lib/pages/frame";
@@ -22,10 +22,10 @@ export const dynamic = "force-dynamic";
  * Free pages need view level and frame their current version.
  */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const m = await requireMembership();
   const { id } = await ctx.params;
-  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck) return NextResponse.json({ error: "not found" }, { status: 404 });
+  const m = await requireProject(id);
+  if (!m) return NextResponse.json({ error: "not found" }, { status: 404 });
+  const { deck } = m;
   if (deck.kind === "page") {
     try { await requireLevel(m.user.id, m.org.id, deck, "view"); } catch { return NextResponse.json({ error: "not found" }, { status: 404 }); }
     if (!deck.currentVersionId) return NextResponse.json({ error: "no content" }, { status: 404 });

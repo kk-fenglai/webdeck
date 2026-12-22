@@ -6,7 +6,7 @@ import { and, asc, eq, ilike, inArray, isNull, ne, or } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
 import { deckPermissions, deckTranslations, deckValues, decks, departments, members, publications, users } from "@/lib/db/schema";
-import { requireMembership, type Membership } from "@/lib/tenant";
+import { memberOfSpace, requireProject, requireSpace, type Membership } from "@/lib/tenant";
 import { accessFor, loadSpace, requireLevel } from "@/lib/slides/permissions";
 import { loadDeckData, restoreVersion } from "@/lib/slides/store";
 import { applyManualEdit } from "@/lib/slides/studio";
@@ -45,16 +45,16 @@ async function attempt<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
   }
 }
 
-/** The deck in the caller's org whose kind `accepts`, after checking the caller may perform `action` on it. */
+/** The deck whose kind `accepts`, with the caller in the org it belongs to, after checking the caller may perform `action` on it. */
 async function spaceDeck(id: string, action: Action, accepts: (kind: string) => boolean) {
-  const m = await requireMembership();
-  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck || !accepts(deck.kind)) notFound();
+  const m = await requireProject(id);
+  if (!m || !accepts(m.deck.kind)) notFound();
+  const { deck } = m;
   await requireLevel(m.user.id, m.org.id, deck, action);
   return { m, deck };
 }
 
-/** The slides in the caller's org, after checking the caller may perform `action` on them. */
+/** The slides, after checking the caller may perform `action` on them. */
 const slides = (id: string, action: Action) => spaceDeck(id, action, (kind) => kind === "slides");
 /** Sharing works the same for every kind (slides and free pages). */
 const shared = (id: string, action: Action) => spaceDeck(id, action, () => true);
@@ -64,8 +64,8 @@ const shared = (id: string, action: Action) => spaceDeck(id, action, () => true)
  * Starts a web page: a deck written by talking to the AI. With a department it is that department's report for
  * `period`, in the author's interface language; without one it belongs to its author alone until shared.
  */
-export async function startReport(input: { departmentId?: string | null; period?: string; title?: string; theme?: string }): Promise<{ id: string } | { error: string }> {
-  const m = await requireMembership();
+export async function startReport(space: string, input: { departmentId?: string | null; period?: string; title?: string; theme?: string }): Promise<{ id: string } | { error: string }> {
+  const m = await requireSpace(space);
   const given = String(input.title ?? "").trim().slice(0, 120);
   let dept: typeof departments.$inferSelect | undefined;
   let period: string | null = null;
@@ -88,9 +88,10 @@ export async function startReport(input: { departmentId?: string | null; period?
   return { id: deck.id };
 }
 
-/** The departments a new web page can be filed under, each with its current period, and the one used last. */
-export async function reportOptions(): Promise<{ departments: { id: string; name: string; period: string }[]; defaultDepartment: string | null }> {
-  const m = await requireMembership();
+/** The departments of a space that a project can be filed under, each with its current period, and the one used last. */
+export async function reportOptions(space: string): Promise<{ departments: { id: string; name: string; period: string }[]; defaultDepartment: string | null }> {
+  const m = await memberOfSpace(space);
+  if (!m) return { departments: [], defaultDepartment: null };
   const rows = await db.select({ id: departments.id, name: departments.name, cadence: departments.cadence }).from(departments)
     .where(and(eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).orderBy(asc(departments.sortOrder), asc(departments.name));
   const now = new Date();
@@ -101,8 +102,8 @@ export async function reportOptions(): Promise<{ departments: { id: string; name
   };
 }
 
-export async function createReport(formData: FormData) {
-  const r = await startReport({
+export async function createReport(space: string, formData: FormData) {
+  const r = await startReport(space, {
     departmentId: String(formData.get("departmentId") ?? ""),
     period: String(formData.get("period") ?? ""),
     title: String(formData.get("title") ?? ""),
@@ -361,7 +362,7 @@ async function shareState(orgId: string, deck: typeof decks.$inferSelect): Promi
   };
 }
 
-/** People, departments and roles of the caller's org matching the query (collaborators are internal only). */
+/** People, departments and roles of the project's org matching the query (collaborators are internal only). */
 export async function searchCollaborators(deckId: string, query: string): Promise<(Principal & { name: string; detail: string })[]> {
   const { m } = await shared(deckId, "addCollaborator");
   const q = query.trim().slice(0, 50);

@@ -5,7 +5,7 @@ import { after } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { glossary, knowledgeFiles, productCards, type CardField, type CardSource, type PageText } from "@/lib/db/schema";
-import { requireAdmin, requireMembership } from "@/lib/tenant";
+import { requireSpace, requireSpaceAdmin } from "@/lib/tenant";
 import { deleteObject } from "@/lib/storage";
 import { kindFromName } from "@/lib/extract/text";
 import { takeUpload } from "@/lib/uploads";
@@ -14,8 +14,8 @@ import { readUpload } from "@/lib/ai/vision";
 import { extractCardsForFile } from "@/lib/ai/extract";
 
 /** Reads and extracts files the browser already sent to storage (keys from /api/uploads). `failed` lists files that never arrived. */
-export async function addUploads(keys: string[], failed: string | null) {
-  const m = await requireMembership();
+export async function addUploads(space: string, keys: string[], failed: string | null) {
+  const m = await requireSpace(space);
   const ids: string[] = [];
   let error = failed;
   for (const key of keys) {
@@ -33,8 +33,8 @@ export async function addUploads(keys: string[], failed: string | null) {
   redirect(`/knowledge${error ? `?error=${encodeURIComponent(error)}` : ids.length ? "?queued=" + ids.length : ""}`);
 }
 
-export async function importUrl(formData: FormData) {
-  const m = await requireMembership();
+export async function importUrl(space: string, formData: FormData) {
+  const m = await requireSpace(space);
   const url = String(formData.get("url") ?? "").trim();
   if (!/^https?:\/\//.test(url)) redirect("/knowledge?error=" + encodeURIComponent("请输入 http(s) 开头的网址"));
   let row: { id: string } | null = null; // eslint-disable-line prefer-const
@@ -50,8 +50,8 @@ export async function importUrl(formData: FormData) {
   redirect("/knowledge?queued=1");
 }
 
-export async function reextract(formData: FormData) {
-  const m = await requireMembership();
+export async function reextract(space: string, formData: FormData) {
+  const m = await requireSpace(space);
   const id = String(formData.get("fileId"));
   // source files of slides belong to their slides, never to the knowledge base
   const [f] = await db.select({ id: knowledgeFiles.id }).from(knowledgeFiles).where(and(eq(knowledgeFiles.id, id), eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.purpose, "knowledge"))).limit(1);
@@ -62,8 +62,8 @@ export async function reextract(formData: FormData) {
   redirect("/knowledge?queued=1");
 }
 
-export async function deleteFile(formData: FormData) {
-  const m = await requireMembership();
+export async function deleteFile(space: string, formData: FormData) {
+  const m = await requireSpace(space);
   const id = String(formData.get("fileId"));
   const [f] = await db.select().from(knowledgeFiles).where(and(eq(knowledgeFiles.id, id), eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.purpose, "knowledge"))).limit(1);
   if (!f) return;
@@ -80,8 +80,8 @@ function field(formData: FormData, k: string, prev?: CardField | null): CardFiel
   return { value: v, source: prev?.value === v ? prev.source : undefined };
 }
 
-export async function updateCard(formData: FormData) {
-  const m = await requireMembership();
+export async function updateCard(space: string, formData: FormData) {
+  const m = await requireSpace(space);
   const id = String(formData.get("cardId"));
   const [c] = await db.select().from(productCards).where(and(eq(productCards.id, id), eq(productCards.orgId, m.org.id))).limit(1);
   if (!c) return;
@@ -104,15 +104,15 @@ export async function updateCard(formData: FormData) {
   redirect(`/knowledge?tab=cards&saved=${id}`);
 }
 
-export async function setApproved(formData: FormData) {
-  const m = await requireMembership();
+export async function setApproved(space: string, formData: FormData) {
+  const m = await requireSpace(space);
   const id = String(formData.get("cardId")); const on = formData.get("approved") === "1";
   await db.update(productCards).set({ approved: on, approvedBy: on ? m.user.id : null, approvedAt: on ? new Date() : null, updatedAt: new Date() }).where(and(eq(productCards.id, id), eq(productCards.orgId, m.org.id)));
   revalidatePath("/knowledge");
 }
 
-export async function approveAll(formData: FormData) {
-  const m = await requireAdmin();
+export async function approveAll(space: string, formData: FormData) {
+  const m = await requireSpaceAdmin(space);
   const fileId = String(formData.get("fileId") ?? "");
   const where = fileId ? and(eq(productCards.orgId, m.org.id), eq(productCards.fileId, fileId)) : eq(productCards.orgId, m.org.id);
   await db.update(productCards).set({ approved: true, approvedBy: m.user.id, approvedAt: new Date() }).where(where);
@@ -120,15 +120,15 @@ export async function approveAll(formData: FormData) {
   redirect("/knowledge?tab=cards");
 }
 
-export async function deleteCard(formData: FormData) {
-  const m = await requireMembership();
+export async function deleteCard(space: string, formData: FormData) {
+  const m = await requireSpace(space);
   await db.delete(productCards).where(and(eq(productCards.id, String(formData.get("cardId"))), eq(productCards.orgId, m.org.id)));
   revalidatePath("/knowledge");
   redirect("/knowledge?tab=cards");
 }
 
-export async function createCard(formData: FormData) {
-  const m = await requireMembership();
+export async function createCard(space: string, formData: FormData) {
+  const m = await requireSpace(space);
   const s = (k: string) => String(formData.get(k) ?? "").trim();
   if (!s("model")) return;
   const manual: CardSource = { fileId: "", fileName: "手工录入" };
@@ -142,8 +142,8 @@ export async function createCard(formData: FormData) {
   redirect("/knowledge?tab=cards");
 }
 
-export async function addTerm(formData: FormData) {
-  const m = await requireMembership();
+export async function addTerm(space: string, formData: FormData) {
+  const m = await requireSpace(space);
   const term = String(formData.get("term") ?? "").trim();
   if (!term) return;
   const translations: Record<string, string> = {};
@@ -153,8 +153,8 @@ export async function addTerm(formData: FormData) {
   redirect("/knowledge?tab=glossary");
 }
 
-export async function removeTerm(formData: FormData) {
-  const m = await requireMembership();
+export async function removeTerm(space: string, formData: FormData) {
+  const m = await requireSpace(space);
   await db.delete(glossary).where(and(eq(glossary.id, String(formData.get("termId"))), eq(glossary.orgId, m.org.id)));
   revalidatePath("/knowledge");
   redirect("/knowledge?tab=glossary");

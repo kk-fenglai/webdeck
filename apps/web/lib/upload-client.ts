@@ -1,8 +1,8 @@
-// Browser side of a direct upload: ask where to send the file, send it there, and return its key.
-export async function sendFile(file: File): Promise<string> {
+/** Browser side of a direct upload: asks where to send the file for use in `space`, sends it there, and returns its key. */
+export async function sendFile(file: File, space: string): Promise<string> {
   const res = await fetch("/api/uploads", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: file.name, size: file.size, type: file.type }),
+    body: JSON.stringify({ name: file.name, size: file.size, type: file.type, space }),
   });
   const ticket = await res.json().catch(() => ({}));
   if (res.status === 413) throw new Error("文件超过 50MB");
@@ -12,8 +12,8 @@ export async function sendFile(file: File): Promise<string> {
   return ticket.key;
 }
 
-/** Sends the file, then attaches it where `url` says, as { key }. */
-export async function attachFile(url: string, file: File) {
-  const key = await sendFile(file);
+/** Sends the file, then attaches it where `url` says, as { key }. `space` is the one the project there belongs to. */
+export async function attachFile(url: string, file: File, space: string) {
+  const key = await sendFile(file, space);
   return fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key }) });
 }

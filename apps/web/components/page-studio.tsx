@@ -32,7 +32,7 @@ type TurnPhase =
   | { step: "drawing"; done: number; total: number } | { step: "saving" };
 
 type PageStudioProps = {
-  deck: { id: string; title: string; departmentId: string | null; department: string; owner: string };
+  deck: { id: string; space: string; title: string; departmentId: string | null; department: string; owner: string };
   messages: StudioMessage[];
   /** fileId → name for files linked to the page. */
   files: Record<string, string>;
@@ -72,7 +72,7 @@ export function PageStudio(props: PageStudioProps) {
   const [versionId, setVersionId] = useState(props.lock.versionId);
   const [text, setText] = useState("");
   const [dragging, setDragging] = useState(false);
-  const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/slides/${deck.id}/files`, (id, name) => setFiles((x) => ({ ...x, [id]: name })));
+  const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/slides/${deck.id}/files`, deck.space, (id, name) => setFiles((x) => ({ ...x, [id]: name })));
   const abort = useRef<AbortController | null>(null);
   const generating = turn !== null;
 
@@ -366,9 +366,9 @@ function PageInfo({ deck, canEdit, canManage, onSaved }: {
   useEffect(() => {
     if (!canManage) return;
     let live = true;
-    reportOptions().then((o) => { if (live) setOptions(o); }).catch(() => { /* the department stays as it is */ });
+    reportOptions(deck.space).then((o) => { if (live) setOptions(o); }).catch(() => { /* the department stays as it is */ });
     return () => { live = false; };
-  }, [canManage]);
+  }, [canManage, deck.space]);
 
   if (!canEdit) {
     const rows: [string, string][] = [["标题", deck.title], ["部门", deck.department], ["负责人", deck.owner]];

@@ -5,7 +5,7 @@ import { cookies } from "next/headers";
 import { and, eq, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { members, users } from "@/lib/db/schema";
-import { requireMembership } from "@/lib/tenant";
+import { requireMembership, requireSpace } from "@/lib/tenant";
 import { renamePersonalSpace } from "@/lib/workspace";
 import { sendEmail } from "@/lib/email";
 import { appUrl } from "@/lib/urls";
@@ -15,13 +15,13 @@ import { LANG_COOKIE, parseLang } from "@/lib/i18n/core";
 
 const PAGE = "/settings/account";
 
-export async function updateProfile(formData: FormData) {
-  const m = await requireMembership();
+export async function updateProfile(space: string, formData: FormData) {
+  const m = await requireSpace(space);
   const name = String(formData.get("name") ?? "").trim();
   const title = String(formData.get("title") ?? "").trim();
   if (name) {
     await db.update(users).set({ name }).where(eq(users.id, m.user.id));
-    await renamePersonalSpace(m.org, m.user.id, name);
+    await renamePersonalSpace(db, m.user.id, name);
   }
   await db.update(members).set({ title: title || null }).where(eq(members.id, m.member.id));
   revalidatePath(PAGE);

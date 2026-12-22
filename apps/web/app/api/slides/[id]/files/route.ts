@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { deckSources, decks, knowledgeFiles } from "@/lib/db/schema";
-import { currentMembership } from "@/lib/tenant";
+import { deckSources, knowledgeFiles } from "@/lib/db/schema";
+import { currentProject, currentUser } from "@/lib/tenant";
 import { requireLevel } from "@/lib/slides/permissions";
 import { kindFromName } from "@/lib/extract/text";
 import { takeUpload } from "@/lib/uploads";
@@ -16,11 +15,11 @@ export const maxDuration = 120;
  * to the deck through deck_sources. Its purpose keeps it out of the knowledge base, and no product-card extraction is run.
  */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const m = await currentMembership();
-  if (!m) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!(await currentUser())) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const { id } = await ctx.params;
-  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck) return NextResponse.json({ error: "not found" }, { status: 404 });
+  const m = await currentProject(id);
+  if (!m) return NextResponse.json({ error: "not found" }, { status: 404 });
+  const { deck } = m;
   try {
     await requireLevel(m.user.id, m.org.id, deck, "edit");
   } catch {

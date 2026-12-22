@@ -2,8 +2,9 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { ChevronDown, PanelLeft, SquarePen } from "lucide-react";
+import { Check, ChevronDown, PanelLeft, SquarePen } from "lucide-react";
 import { useT } from "@/components/i18n";
+import { switchSpace } from "@/app/(admin)/space-actions";
 import { NAV } from "./nav";
 import { NewProjectButton, NewProjectDialog } from "./new-project";
 
@@ -20,38 +21,59 @@ function readCollapsed() {
 }
 
 type Props = {
-  org: { name: string };
+  /** The space shown, one of `spaces`. */
+  space: string;
+  spaces: { id: string; name: string; personal: boolean }[];
   user: { name: string; email: string; role: string };
   logout: () => void | Promise<void>;
 };
 
-function SidebarBody({ org, user, logout, onCollapse, onNavigate }: Props & { onCollapse?: () => void; onNavigate?: () => void }) {
+function SidebarBody({ space, spaces, user, logout, onCollapse, onNavigate }: Props & { onCollapse?: () => void; onNavigate?: () => void }) {
   const t = useT();
   const path = usePathname();
   const search = useSearchParams();
   const [orgOpen, setOrgOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
+  const org = spaces.find((s) => s.id === space);
+  const several = spaces.length > 1;
   const display = user.name || user.email;
 
   return (
     <>
       <div className="relative flex h-[52px] shrink-0 items-center justify-between px-4">
         <button type="button" onClick={() => setOrgOpen((v) => !v)} aria-expanded={orgOpen}
-          className="flex h-8 items-center gap-1 rounded-lg px-2 text-base font-semibold hover:bg-hover">
-          WebDeck <ChevronDown size={16} />
+          className={`rounded-lg px-2 text-left hover:bg-hover ${several ? "min-w-0 py-0.5" : "h-8"}`}>
+          <span className="flex items-center gap-1 text-base font-semibold leading-5">WebDeck <ChevronDown size={16} /></span>
+          {several && <span className="block truncate text-xs text-muted">{org?.name}</span>}
         </button>
         {onCollapse && (
           <button type="button" onClick={onCollapse} aria-label={t("收起侧边栏")}
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-hover">
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-hover">
             <PanelLeft size={18} />
           </button>
         )}
-        {orgOpen && (
+        {orgOpen && (several ? (
+          <div className="absolute inset-x-4 top-[46px] z-10 max-h-[60vh] overflow-y-auto rounded-2xl border border-line bg-background p-1.5">
+            <div className="px-3 py-1.5 text-xs text-muted">{t("切换空间")}</div>
+            {spaces.map((s) => (
+              <form key={s.id} action={switchSpace.bind(null, s.id)}>
+                <button type="submit" disabled={s.id === space} aria-current={s.id === space ? "true" : undefined}
+                  className="flex min-h-9 w-full items-center gap-2 rounded-[10px] px-3 py-1.5 text-left text-sm enabled:hover:bg-hover">
+                  <span className="min-w-0 flex-1">
+                    <span className={`block truncate ${s.id === space ? "font-medium" : ""}`}>{s.name}</span>
+                    {s.personal && <span className="block text-xs text-muted">{t("个人空间")}</span>}
+                  </span>
+                  {s.id === space && <Check size={16} className="shrink-0" />}
+                </button>
+              </form>
+            ))}
+          </div>
+        ) : (
           <div className="absolute left-4 top-[46px] z-10 min-w-[180px] rounded-2xl border border-line bg-background p-3">
             <div className="text-xs text-muted">{t("组织")}</div>
-            <div className="mt-0.5 truncate text-sm font-medium">{org.name}</div>
+            <div className="mt-0.5 truncate text-sm font-medium">{org?.name}</div>
           </div>
-        )}
+        ))}
       </div>
       <nav className="flex flex-col gap-0.5 px-3 pt-2">
         <NewProjectButton onOpen={onNavigate} className="flex h-9 items-center gap-1.5 rounded-[10px] px-2.5 text-left text-sm tracking-[-0.15px] hover:bg-hover">
@@ -115,7 +137,7 @@ export function AppSidebar(props: Props) {
 
   return (
     <>
-      <NewProjectDialog />
+      <NewProjectDialog key={props.space} space={props.space} />
       {collapsed ? (
         <button type="button" onClick={() => setCollapse(false)} aria-label={t("展开侧边栏")}
           className="fixed left-3 top-[10px] z-20 hidden h-8 w-8 items-center justify-center rounded-lg text-muted hover:bg-hover lg:flex">

@@ -1,6 +1,6 @@
 // Getting a user into an org: their company's, their own personal one, or a colleague's by invite.
-import { and, eq, isNull, ne, sql } from "drizzle-orm";
-import { db, withTransaction, type Tx } from "@/lib/db";
+import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
+import { withTransaction, type Db, type Tx } from "@/lib/db";
 import { decks, invites, knowledgeFiles, members, orgs, productCards, users } from "@/lib/db/schema";
 import { UNNAMED_SPACE } from "@/lib/author";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
@@ -43,23 +43,26 @@ export async function createWorkspace(userId: string, myName: string, space: New
   });
 }
 
-/** Joins the org of an open invite. False when the invite is unknown or already used. */
-export async function acceptInvite(userId: string, token: string, myName: string): Promise<boolean> {
+/** Joins the org of an open invite and returns its id. Null when the invite is unknown or already used. */
+export async function acceptInvite(userId: string, token: string, myName: string): Promise<string | null> {
   return withTransaction(async (tx) => {
     await lockUser(tx, userId);
     const [inv] = await tx.select().from(invites).where(and(eq(invites.token, token), isNull(invites.acceptedAt))).for("update");
-    if (!inv) return false;
+    if (!inv) return null;
     await tx.insert(members).values({ orgId: inv.orgId, userId, role: inv.role }).onConflictDoNothing();
     await tx.update(invites).set({ acceptedAt: new Date() }).where(eq(invites.id, inv.id));
-    if (myName) await tx.update(users).set({ name: myName }).where(eq(users.id, userId));
+    if (myName) {
+      await tx.update(users).set({ name: myName }).where(eq(users.id, userId));
+      await renamePersonalSpace(tx, userId, myName);
+    }
     await leaveUnusedPersonalSpace(tx, userId, inv.orgId);
-    return true;
+    return inv.orgId;
   });
 }
 
 /**
- * The app shows one org per user, so a personal space nobody has worked in would hide the team just joined. The user
- * leaves it then; a space with anything in it, or anyone else, stays as it is.
+ * A personal space nobody has worked in is only an empty choice next to the team just joined, so the user leaves it. A
+ * space with anything in it, or anyone else, stays, and the user switches between the two.
  */
 async function leaveUnusedPersonalSpace(tx: Tx, userId: string, joinedOrgId: string) {
   const [own] = await tx.select({ id: orgs.id }).from(members).innerJoin(orgs, eq(orgs.id, members.orgId))
@@ -74,7 +77,10 @@ async function leaveUnusedPersonalSpace(tx: Tx, userId: string, joinedOrgId: str
   if (!used) await tx.delete(members).where(and(eq(members.orgId, own.id), eq(members.userId, userId)));
 }
 
-/** A personal space is signed with its person's name, so it follows a change of that name. */
-export async function renamePersonalSpace(org: typeof orgs.$inferSelect, userId: string, name: string): Promise<void> {
-  if (org.settings.personalOf === userId) await db.update(orgs).set({ name }).where(eq(orgs.id, org.id));
+/** A personal space is signed with its person's name, so it follows a change of that name made in any space. */
+export async function renamePersonalSpace(on: Db | Tx, userId: string, name: string): Promise<void> {
+  await on.update(orgs).set({ name }).where(and(
+    sql`${orgs.settings}->>'personalOf' = ${userId}`,
+    inArray(orgs.id, on.select({ id: members.orgId }).from(members).where(eq(members.userId, userId))),
+  ));
 }

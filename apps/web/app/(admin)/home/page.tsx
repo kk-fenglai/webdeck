@@ -5,6 +5,7 @@ import { parseTheme } from "@webdeck/deck";
 import { aiAvailable } from "@/lib/ai/client";
 import { loadProjects, withOpens } from "@/lib/projects-query";
 import { parseProjectQuery, selectProjects, SHOWN_PROJECTS } from "@/lib/projects";
+import { InSpace } from "@/components/shell/in-space";
 import { HomeHero } from "@/components/home/home-hero";
 import { ProjectFilters } from "@/components/home/project-filters";
 import { ProjectGrid } from "@/components/home/project-grid";
@@ -29,9 +30,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
   }
 
   return (
-    <>
+    <InSpace space={m.org.id}>
       <HomeHero title={t("今天要做什么？")}>
-        <Composer key={m.user.id} userId={m.user.id} aiAvailable={aiAvailable()} brand={{ primary: m.org.brand.primary, secondary: m.org.brand.secondary }} defaultTheme={parseTheme(m.org.settings.defaultTheme)} />
+        <Composer key={m.user.id} userId={m.user.id} space={m.org.id} aiAvailable={aiAvailable()} brand={{ primary: m.org.brand.primary, secondary: m.org.brand.secondary }} defaultTheme={parseTheme(m.org.settings.defaultTheme)} />
         {sp.error && <p className="note-warn mt-3">{translateMsg(lang, sp.error)}</p>}
       </HomeHero>
       <ProjectFilters
@@ -40,6 +41,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
         periods={[...periods].sort().reverse()}
       />
       <ProjectGrid cards={cards} />
-    </>
+    </InSpace>
   );
 }

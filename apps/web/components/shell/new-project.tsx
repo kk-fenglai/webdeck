@@ -19,7 +19,7 @@ export function NewProjectButton({ className, children, onOpen }: { className?: 
   );
 }
 
-export function NewProjectDialog() {
+export function NewProjectDialog({ space }: { space: string }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -29,13 +29,13 @@ export function NewProjectDialog() {
   }, []);
   return (
     <Dialog open={open} onClose={() => setOpen(false)} title={t("新建工程")}>
-      <NewProjectForm onClose={() => setOpen(false)} />
+      <NewProjectForm space={space} onClose={() => setOpen(false)} />
     </Dialog>
   );
 }
 
 /** Name and an optional department, which makes the slides that department's report. Creates them and opens the studio; a free page has its own form. */
-function NewProjectForm({ onClose }: { onClose: () => void }) {
+function NewProjectForm({ space, onClose }: { space: string; onClose: () => void }) {
   const t = useT();
   const { lang } = useLang();
   const router = useRouter();
@@ -48,9 +48,9 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     let live = true;
-    reportOptions().then((o) => { if (live) setOptions(o); }).catch(() => { /* no departments to offer; a page needs none */ });
+    reportOptions(space).then((o) => { if (live) setOptions(o); }).catch(() => { /* no departments to offer; a page needs none */ });
     return () => { live = false; };
-  }, []);
+  }, [space]);
 
   const departments = options?.departments ?? [];
   const ready = title.trim() !== "" && (deptId === "" || period.trim() !== "");
@@ -62,7 +62,7 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
     setError(null);
     let r: { id: string } | { error: string };
     try {
-      r = await startReport({ departmentId: deptId || null, period, title });
+      r = await startReport(space, { departmentId: deptId || null, period, title });
     } catch {
       r = { error: "创建失败，请重试" };
     }

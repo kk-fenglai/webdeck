@@ -13,7 +13,7 @@ export type TokenRow = { id: string; name: string; prefix: string; createdAt: st
  * A member's access tokens for the Claude connector. A new token is shown once, with the command that connects
  * Claude Code to this WebDeck; after that only its first characters are known.
  */
-export function ApiTokens({ tokens, endpoint }: { tokens: TokenRow[]; endpoint: string }) {
+export function ApiTokens({ space, tokens, endpoint }: { space: string; tokens: TokenRow[]; endpoint: string }) {
   const t = useT();
   const { lang } = useLang();
   const router = useRouter();
@@ -27,7 +27,7 @@ export function ApiTokens({ tokens, endpoint }: { tokens: TokenRow[]; endpoint: 
     if (busy || !name.trim()) return;
     setBusy(true);
     setError(null);
-    const r = await createApiToken(name).catch(() => ({ ok: false as const, error: "创建失败，请重试" }));
+    const r = await createApiToken(space, name).catch(() => ({ ok: false as const, error: "创建失败，请重试" }));
     setBusy(false);
     if (!r.ok) { setError(r.error); return; }
     setFresh(r.token);

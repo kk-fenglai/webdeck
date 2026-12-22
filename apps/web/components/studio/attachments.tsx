@@ -7,8 +7,8 @@ import { attachFile } from "@/lib/upload-client";
 
 export type Attachment = { key: string; name: string; id?: string; status: "uploading" | "ready" | "failed"; error?: string };
 
-/** Files added to the studio composer, uploaded to `url` one by one as they arrive; `onReady` learns each stored file. */
-export function useAttachments(url: string, onReady: (id: string, name: string) => void) {
+/** Files added to the composer of a studio whose project is in `space`, uploaded to `url` one by one as they arrive; `onReady` learns each stored file. */
+export function useAttachments(url: string, space: string, onReady: (id: string, name: string) => void) {
   const t = useT();
   const [attachments, setAttachments] = useState<Attachment[]>([]);
 
@@ -17,7 +17,7 @@ export function useAttachments(url: string, onReady: (id: string, name: string) 
       const key = `${file.name}-${Date.now()}-${Math.random()}`;
       setAttachments((xs) => [...xs, { key, name: file.name, status: "uploading" }]);
       try {
-        const res = await attachFile(url, file);
+        const res = await attachFile(url, file, space);
         const json = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(json.error || t("上传失败"));
         if (json.status === "failed") throw new Error(json.error || "读取失败");

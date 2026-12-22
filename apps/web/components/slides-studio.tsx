@@ -53,7 +53,7 @@ const slideHeading = (md: string) => /^#{1,6}\s+(.+)$/m.exec(md)?.[1].replace(/\
 export type StudioProps = {
   /** `departmentId` is null for slides not filed under a department; those cannot be submitted. */
   deck: {
-    id: string; title: string; theme: string; lang: string; period: string; departmentId: string | null; department: string; owner: string; submitted: boolean;
+    id: string; space: string; title: string; theme: string; lang: string; period: string; departmentId: string | null; department: string; owner: string; submitted: boolean;
     customerName: string; customerCountry: string;
   };
   markdown: string;
@@ -127,7 +127,7 @@ export function SlidesStudio(props: StudioProps) {
   const [draft, setDraft] = useState<{ index: number; text: string } | null>(null);
   const analyticsRef = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
-  const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/slides/${deck.id}/files`, (id, name) => setFiles((x) => ({ ...x, [id]: name })));
+  const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/slides/${deck.id}/files`, deck.space, (id, name) => setFiles((x) => ({ ...x, [id]: name })));
   const [dragging, setDragging] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const router = useRouter();

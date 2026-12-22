@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq, max } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { departmentMembers, departments, members, spaceSettings } from "@/lib/db/schema";
-import { requireAdmin } from "@/lib/tenant";
+import { requireSpaceAdmin } from "@/lib/tenant";
 import { LEVELS } from "@/lib/slides/sharing";
 import type { SpaceSettings } from "@/lib/slides/types";
 
@@ -19,8 +19,8 @@ async function ownDepartment(orgId: string, id: string) {
 }
 
 /** Creates a department, or renames it / changes its cadence. Org admins only. */
-export async function saveDepartment(input: { id?: string; name: string; cadence: Cadence }) {
-  const m = await requireAdmin();
+export async function saveDepartment(space: string, input: { id?: string; name: string; cadence: Cadence }) {
+  const m = await requireSpaceAdmin(space);
   const name = input.name.trim().slice(0, 60);
   if (!name || !CADENCES.includes(input.cadence)) throw new Error("部门名称或周期无效");
   if (input.id) {
@@ -37,16 +37,16 @@ export async function saveDepartment(input: { id?: string; name: string; cadence
  * Archives (or restores) a department. Archiving only hides it from the choices for new reports;
  * existing reports and everyone's access stay as they are.
  */
-export async function archiveDepartment(id: string, archived = true) {
-  const m = await requireAdmin();
+export async function archiveDepartment(space: string, id: string, archived = true) {
+  const m = await requireSpaceAdmin(space);
   await ownDepartment(m.org.id, id);
   await db.update(departments).set({ archivedAt: archived ? new Date() : null }).where(eq(departments.id, id));
   revalidatePath(PAGE);
 }
 
 /** Adds a member, changes their role (lead / member), or removes them with null. */
-export async function setDepartmentMember(departmentId: string, userId: string, role: "lead" | "member" | null) {
-  const m = await requireAdmin();
+export async function setDepartmentMember(space: string, departmentId: string, userId: string, role: "lead" | "member" | null) {
+  const m = await requireSpaceAdmin(space);
   await ownDepartment(m.org.id, departmentId);
   if (role === null) {
     await db.delete(departmentMembers).where(and(eq(departmentMembers.departmentId, departmentId), eq(departmentMembers.userId, userId)));
@@ -61,8 +61,8 @@ export async function setDepartmentMember(departmentId: string, userId: string, 
 }
 
 /** The space's security settings; reports in the department can only be stricter than these. */
-export async function saveSpaceSettings(departmentId: string, input: SpaceSettings) {
-  const m = await requireAdmin();
+export async function saveSpaceSettings(space: string, departmentId: string, input: SpaceSettings) {
+  const m = await requireSpaceAdmin(space);
   await ownDepartment(m.org.id, departmentId);
   if (!LEVELS.includes(input.defaultMemberLevel)) throw new Error("等级无效");
   const values = {

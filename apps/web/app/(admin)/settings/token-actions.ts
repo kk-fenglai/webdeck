@@ -3,12 +3,12 @@ import { revalidatePath } from "next/cache";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { apiTokens } from "@/lib/db/schema";
-import { requireMembership } from "@/lib/tenant";
+import { requireMembership, requireSpace } from "@/lib/tenant";
 import { MAX_TOKENS, newToken } from "@/lib/api-tokens";
 
 /** Makes an access token for the caller. The token itself is returned here and nowhere else, ever. */
-export async function createApiToken(name: string): Promise<{ ok: true; token: string } | { ok: false; error: string }> {
-  const m = await requireMembership();
+export async function createApiToken(space: string, name: string): Promise<{ ok: true; token: string } | { ok: false; error: string }> {
+  const m = await requireSpace(space);
   const label = String(name ?? "").trim().slice(0, 60);
   if (!label) return { ok: false, error: "请给令牌起个名字" };
   const live = await db.select({ id: apiTokens.id }).from(apiTokens)
