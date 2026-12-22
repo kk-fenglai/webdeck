@@ -7,7 +7,7 @@ import type { SourceFile } from "@/lib/slides/sources";
 import { SOURCE_TRUNCATED, sourcesText } from "@/lib/slides/source-text";
 import { cardFacts, cardsText, type CardSelection } from "@/lib/knowledge/cards";
 import { MOCK, streamText, type StreamEnd } from "./client";
-import { REPLY_LANGUAGE, replyContextText, type ReplyContext } from "./reply-language";
+import { PLAIN_REPLY, REPLY_LANGUAGE, replyContextText, type ReplyContext } from "./reply-language";
 import { COPY_RULES } from "./style-rules";
 
 const REPORT_STYLE = `You help an employee build an internal work report that will be presented aloud, as WebDeck Markdown slides. You write the slides; the employee edits them afterwards.
@@ -57,7 +57,7 @@ one slide of Markdown
 <reply-lang>the code of the language the reply is written in</reply-lang>
 <reply>a short note for the employee: the outline, which items are marked 待补充, and where each changed number comes from</reply>
 
-The <reply> is read by someone who has never seen this format. Write it in plain words: no {{…}}, no [[…]], no keys, tags or other syntax. Say "the version number" rather than a key, and "marked as to be filled in" rather than a placeholder's markup. Do not state how many slides there are, and mention a cover only if one of the slides has the cover class.
+${PLAIN_REPLY} Say "the version number" rather than a key. Do not state how many slides there are, and mention a cover only if one of the slides has the cover class.
 
 ${REPLY_LANGUAGE}
 

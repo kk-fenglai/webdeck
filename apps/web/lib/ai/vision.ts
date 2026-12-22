@@ -70,7 +70,7 @@ export async function describeImages(images: DocImage[], ctx: Ctx): Promise<Map<
         const description = imageDescription(MOCK ? `（模拟）第 ${image.id} 张图片的说明` : await describe(image, ctx.name, usage, signal));
         if (description) out.set(image.id, description);
       } catch (e) {
-        errors.push(describeAiError(e));
+        errors.push(describeAiError(e, { stage: "vision", afterMs: Date.now() - started }));
       }
     }
   }));

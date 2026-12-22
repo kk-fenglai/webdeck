@@ -20,7 +20,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, publishe
   outdated: boolean;
   /** What is still marked to be filled in; `pages` is empty where there are no page numbers. */
   placeholders: { total: number; pages: number[] };
-  /** ?published= of the form's redirect: "1" when readers got something new, "same" when only the settings were saved. */
+  /** ?published= of the form's redirect: "1" for a new version or a link that was not live, "updated" when the version stayed and its title or languages changed, "same" when only the settings were saved. */
   published: string | undefined; actions: { publish: FormAction; revoke: FormAction }; canManage: boolean;
 }) {
   const { t, lang, fmtDate } = await getI18n();
@@ -36,6 +36,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, publishe
       {live ? (
         <>
           {published === "1" && <p className="note">{t("已发布第 {n} 版。客户手里已打开的页面会在 60 秒内提示刷新。", { n: pub!.version })}</p>}
+          {published === "updated" && <p className="note">{t("已更新，线上是第 {n} 版。", { n: pub!.version })}</p>}
           {published === "same" && <p className="note">{t("已保存，线上仍是第 {n} 版。", { n: pub!.version })}</p>}
           <section id="deck-share" className="scroll-mt-4 space-y-5">
             <div>

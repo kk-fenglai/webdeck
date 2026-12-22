@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { decks, type orgs } from "@/lib/db/schema";
 import { streamReport } from "@/lib/ai/slides";
 import { authorOf } from "@/lib/author";
-import { describeAiError, logRun } from "@/lib/ai/client";
+import { AI_INTERRUPTED, AI_REFUSED, describeAiError, logRun } from "@/lib/ai/client";
 import { addedTextLang } from "@/lib/ai/reply-language";
 import { langCode } from "@/lib/content-lang";
 import { translate, type Lang } from "@/lib/i18n/core";
@@ -87,6 +87,7 @@ export async function runTurn(o: {
     const parser = new ReportStreamParser();
     let usage: Parameters<typeof logRun>[0]["usage"] = null;
     let replied = false;
+    let chars = 0;
     // the part being written, with the slides finished before it, so the next slide counts as a new part
     let writing: string | null = null;
     // Takes in parsed events; returns the parser's reason when it rejected the output.
@@ -114,6 +115,7 @@ export async function runTurn(o: {
       })) {
         if (signal?.aborted) break;
         if (typeof part === "string") {
+          chars += part.length;
           const reason = take(parser.push(part));
           const open = parser.open;
           const now = open && `${open} ${draft.slides.length}`;
@@ -127,7 +129,7 @@ export async function runTurn(o: {
         } else {
           usage = part.usage;
           const reason = take(parser.end());
-          if (part.stop === "refused") end = { kind: "failed", message: "模型拒绝了这次请求" };
+          if (part.stop === "refused") end = { kind: "failed", message: AI_REFUSED };
           // a reply that arrived whole is the end of the output, whatever the limit cut after it
           else if (part.stop === "truncated") end = replied ? { kind: "complete" } : { kind: "truncated" };
           else end = reason === null ? { kind: "complete" } : { kind: "rejected", reason };
@@ -135,10 +137,10 @@ export async function runTurn(o: {
         break;
       }
     } catch (e) {
-      end = { kind: "failed", message: describeAiError(e) };
+      if (!signal?.aborted) end = { kind: "failed", message: describeAiError(e, { stage: repair ? `slides-${repair.kind}` : "slides", deck: deck.id, afterMs: Date.now() - started, chars }) };
     }
     if (signal?.aborted) end = { kind: "aborted" };
-    end ??= { kind: "failed", message: "模型输出中断" };
+    end ??= { kind: "failed", message: AI_INTERRUPTED };
     await log({ ...(knowledge.cards.length ? { cards: knowledge.cards.length } : {}), ...(repair ? { attempt: draft.calls + 1, repair: repair.kind } : {}) }, {
       usage, durationMs: Date.now() - started,
       status: end.kind === "complete" ? "ok" : "failed", error: end.kind === "complete" ? undefined : endReason(end),

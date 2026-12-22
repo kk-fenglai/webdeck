@@ -221,7 +221,7 @@ export async function publishSlides(formData: FormData) {
   }).catch((e) => { if (e instanceof PublishRefused) return e; throw e; });
   if (done instanceof PublishRefused) redirect(`/slides/${id}?tab=publish&error=${encodeURIComponent(done.message)}`);
   revalidatePath(`/slides/${id}`);
-  redirect(`/slides/${id}?tab=publish&published=${done.changed ? "1" : "same"}`);
+  redirect(`/slides/${id}?tab=publish&published=${done.outcome === "new" ? "1" : done.outcome}`);
 }
 
 /** Turns the public link off (可管理 only). */

@@ -5,7 +5,7 @@ import { lastMatchIndex, type Edit } from "@/lib/pages/patch";
 import { MAX_SOURCE_CHARS, SOURCE_TRUNCATED } from "@/lib/slides/source-text";
 import { cardsText, type CardSelection } from "@/lib/knowledge/cards";
 import { MOCK, streamText, structured, type StreamEnd, type Usage } from "./client";
-import { REPLY_LANGUAGE, replyContextText, type ReplyContext } from "./reply-language";
+import { PLAIN_REPLY, REPLY_LANGUAGE, replyContextText, type ReplyContext } from "./reply-language";
 
 /** A file linked to the page. `text` is its extracted text; for a picture, the description of what it shows. */
 export type PageAttachment = { id: string; name: string; text: string; isImage: boolean };
@@ -58,6 +58,8 @@ const OUTPUT = `Output the complete HTML document and nothing else: no Markdown 
 <reply-lang>the code of the language the reply is written in, whatever language the page is in: en, de, zh-CN …</reply-lang>
 <reply>a short note to the employee in plain words: what the page contains or what changed, and which facts are marked to be filled in</reply>
 
+${PLAIN_REPLY}
+
 ${REPLY_LANGUAGE}`;
 
 export const DRAFT_SYSTEM = `You write a web page for an employee of a company: one page a reader scrolls through, built from what the employee says and the files they attach. You design its layout and look freely, as a skilled web designer would for this content. First work out what kind of page it is (a work summary, a project introduction, an event plan, a product explanation, a training note, a pitch, or something else), then choose the sections, their order and a visual style that suit it.
@@ -81,6 +83,8 @@ export const EDIT_SYSTEM = `You revise a web page that an employee of a company 
 
 "reply", for a patch: a short note to the employee in plain words, saying what changed and what is still marked to be filled in.
 "replyLang", for a patch: the code of the language "reply" is written in, whatever language the page is in: en, de, zh-CN …
+
+${PLAIN_REPLY}
 
 ${REPLY_LANGUAGE}
 

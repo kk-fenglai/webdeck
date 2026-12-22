@@ -16,6 +16,9 @@ export const REPLY_LANGUAGE = `Language of the reply to the employee
 - When the instruction is too short to tell ("OK", a file name, a link, a number), use the language of the latest of the "Earlier messages" that does tell; when none does, use the "Interface language".
 - This is only about the reply. It never changes the language of the page.`;
 
+/** How every reply is worded, whatever the model was writing. */
+export const PLAIN_REPLY = `The reply is read by someone who has never seen this format. Write it in plain words: no {{…}}, no [[…]], no keys, tags or other syntax. Never quote a placeholder's markup: say in the language of the reply that something is still to be filled in ("待补充" in a Chinese reply, "to be filled in" in an English one).`;
+
 /**
  * The language of the words WebDeck adds to a reply: Chinese under a Chinese reply, English under any other. `named` is
  * the code the model gave for its reply; when it gave none, or one that names no language, the interface language decides.

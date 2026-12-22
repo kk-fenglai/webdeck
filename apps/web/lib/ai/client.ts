@@ -1,5 +1,5 @@
 import OpenAI from "openai";
-import { LengthFinishReasonError } from "openai/core/error";
+import { ContentFilterFinishReasonError, LengthFinishReasonError } from "openai/core/error";
 import { zodResponseFormat } from "openai/helpers/zod";
 import type { z } from "zod";
 import { db } from "@/lib/db";
@@ -27,6 +27,17 @@ export function maxTokens(wanted: number) {
 
 /** What employees read when no call can be made. They cannot fix it, so the cause goes to the server log instead. */
 export const AI_UNAVAILABLE = "AI 暂时用不了。这不是你的问题，请稍后再试；如果一直这样，请联系网站管理员。";
+
+export const AI_INTERRUPTED = "和 AI 的连接中途断了，这次没有完成，请再试一次";
+const AI_UNREACHABLE = "连不上 AI，这次没有完成，请过一会儿再试";
+const AI_BUSY = "现在用 AI 的人太多，这次没有完成，请过一两分钟再试";
+const AI_REJECTED = "AI 处理不了这次的内容，可能是太长了，请减少文字或文件后再试";
+const AI_TOO_LONG = "内容太多，AI 一次写不完，请减少内容后再试";
+export const AI_REFUSED = "AI 拒绝了这次请求，请换个说法或换份内容再试";
+const AI_FAILED = "AI 出了点问题，这次没有完成，请再试一次；如果一直这样，请联系网站管理员";
+
+/** A failed call whose message is already what the person should read; describeAiError returns it as it is. */
+export class AiFailure extends Error {}
 
 class AiNotConfigured extends Error {
   constructor() { super("OPENAI_API_KEY is not set"); }
@@ -60,8 +71,8 @@ export async function structured<S extends z.ZodType>(schema: S, opts: { name: s
     messages: [{ role: "system", content: opts.system }, { role: "user", content: opts.user }],
   }, { signal: opts.signal });
   const message = r.choices[0]?.message;
-  if (message?.refusal) throw new Error("模型拒绝了该请求：" + message.refusal);
-  if (!message?.parsed) throw new Error("模型输出无法解析");
+  if (message?.refusal) throw new AiFailure(AI_REFUSED);
+  if (!message?.parsed) throw new Error("the answer has no parsed content");
   return { parsed: message.parsed as z.infer<S>, usage: usageOf(r.usage) };
 }
 
@@ -111,16 +122,52 @@ export async function logRun(row: { orgId: string; deckId?: string | null; userI
 /** True when a structured call stopped at its token limit before the answer was complete. */
 export const hitLengthLimit = (e: unknown) => e instanceof LengthFinishReasonError;
 
-/** Human-readable error for the UI; typed SDK classes, most specific first. */
-export function describeAiError(e: unknown): string {
+/** Answers that refuse what was sent: the provider's message can quote it, so the log leaves the message out. */
+const QUOTES_INPUT = new Set([400, 403, 413, 422]);
+
+/** One line in the server log for a failed call: what is needed to find the cause, without keys, prompts or answers. */
+function logFailure(e: unknown, status: number | undefined, at: Record<string, unknown>) {
+  const line: Record<string, unknown> = { ...at, model: MODEL, error: (e as Error)?.constructor?.name ?? typeof e };
+  if (e instanceof OpenAI.APIError) {
+    const raw = e.error as { message?: unknown; metadata?: { provider_name?: unknown } } | undefined;
+    const text = e.error === undefined ? e.message : raw?.message;
+    Object.assign(line, {
+      // "stream": the provider answered 200 and reported the error while it was writing
+      http: e.status ?? (e instanceof OpenAI.APIConnectionError ? "none" : "stream"), code: e.code ?? undefined, type: e.type ?? undefined,
+      provider: raw?.metadata?.provider_name, requestId: e.requestID ?? undefined,
+      message: typeof text === "string" && !(status && QUOTES_INPUT.has(status)) ? text.slice(0, 200) : undefined,
+    });
+  } else {
+    // not the message: a database or parse error quotes the data it failed on
+    line.stack = (e as Error)?.stack?.split("\n").filter((l) => /^\s+at /.test(l)).slice(0, 4).map((l) => l.trim());
+  }
+  const cause = (e as Error)?.cause as { code?: unknown } | undefined;
+  if (typeof cause?.code === "string") line.cause = cause.code;
+  console.error("[webdeck] AI call failed", JSON.stringify(line));
+}
+
+/**
+ * What the person reads when a call failed: what happened and what to do, never the provider's own words, which go to
+ * the server log with `at`, where the call was made. The same sentences stand beside the chat's retry button, after
+ * "翻译失败：", under a file in the knowledge base and in what the connector reports, so they name no button.
+ */
+export function describeAiError(e: unknown, at: Record<string, unknown> = {}): string {
+  if (e instanceof AiFailure) return e.message;
   if (e instanceof AiNotConfigured || e instanceof OpenAI.AuthenticationError) {
     // not e.message of a rejected key: providers quote part of the key in it
     console.error("[webdeck] AI is unavailable:", e instanceof AiNotConfigured ? e.message : `the provider rejected OPENAI_API_KEY (HTTP ${e.status})`);
     return AI_UNAVAILABLE;
   }
-  if (e instanceof OpenAI.RateLimitError) return "AI 接口触发限流，请稍后再试";
-  if (e instanceof OpenAI.BadRequestError) return `请求被拒绝：${e.message}`;
-  if (e instanceof OpenAI.APIConnectionError) return "连接 AI 接口失败";
-  if (e instanceof OpenAI.APIError) return e.status === 402 ? "AI 接口余额不足，请到服务商处充值" : `AI 接口错误 ${e.status}：${e.message}`;
-  return (e as Error)?.message ?? String(e);
+  const api = e instanceof OpenAI.APIError ? e : null;
+  // an error sent while streaming has no HTTP status; its code is one with some providers (OpenRouter)
+  const status = api ? api.status ?? (Number(api.code) || undefined) : undefined;
+  logFailure(e, status, at);
+  if (e instanceof LengthFinishReasonError) return AI_TOO_LONG;
+  if (e instanceof ContentFilterFinishReasonError) return AI_REFUSED;
+  if (e instanceof OpenAI.APIConnectionError) return AI_UNREACHABLE;
+  if (status === 429) return AI_BUSY;
+  if (status === 400 || status === 413 || status === 422) return AI_REJECTED;
+  // no credit, no access, no such model: nothing the person can change
+  if (status === 401 || status === 402 || status === 403 || status === 404) return AI_UNAVAILABLE;
+  return api && api.status === undefined ? AI_INTERRUPTED : AI_FAILED;
 }

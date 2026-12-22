@@ -2,7 +2,7 @@ import "../connector/test-env";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DRAFT_SYSTEM, EDIT_SYSTEM, REWRITE_SYSTEM, pageUserMessage } from "./page";
-import { REPLY_LANGUAGE, addedTextLang, type ReplyContext } from "./reply-language";
+import { PLAIN_REPLY, REPLY_LANGUAGE, addedTextLang, type ReplyContext } from "./reply-language";
 import { PAGE_SYSTEM, REPORT_SYSTEM, reportMessages, type ReportStreamOpts } from "./slides";
 
 const author = { kind: "company" as const, name: "Acme" };
@@ -14,6 +14,10 @@ const slides = (instruction: string, o: Partial<ReportStreamOpts> = {}) => repor
   markdown: "", data: { values: {}, charts: {} }, slideIndex: null, sources: [], knowledge, ...o,
 }).at(-1)!.content;
 const freePage = (message: string, html?: string, reply = none) => pageUserMessage({ message, reply, author, attachments: [], knowledge, html, signal: new AbortController().signal });
+
+test("every prompt that writes a reply asks once for plain words without placeholder marks", () => {
+  for (const prompt of [REPORT_SYSTEM, PAGE_SYSTEM, DRAFT_SYSTEM, REWRITE_SYSTEM, EDIT_SYSTEM]) assert.equal(prompt.split(PLAIN_REPLY).length, 2);
+});
 
 test("every prompt that writes a reply carries the one reply-language rule, and no other", () => {
   for (const prompt of [REPORT_SYSTEM, PAGE_SYSTEM, DRAFT_SYSTEM, REWRITE_SYSTEM, EDIT_SYSTEM]) {
