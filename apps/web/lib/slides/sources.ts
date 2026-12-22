@@ -1,7 +1,8 @@
-// Checks the model's claimed value sources against the real uploaded files. Pure, no DB.
+// Checks the model's claimed value sources against the real uploaded files and product cards. Pure, no DB.
 import { isPercentFraction, percentText, type DeckValue } from "../../../../packages/deck/src/data";
 import type { SheetCells } from "../extract/sheets";
 import type { FileKind } from "../db/schema";
+import { cardFacts, cardLabel, type KnowledgeCard } from "../knowledge/cards";
 
 export type SourceFile = { id: string; name?: string; kind?: FileKind; pages: { page: number; text: string }[]; sheets: SheetCells[] | null };
 export type ValidationResult = {
@@ -17,14 +18,15 @@ const squash = (s: string) => s.replace(/\s+/g, "");
 /**
  * `userText` is everything the employee wrote in this conversation: a value with no source is kept only when
  * it appears there. The model's `display` is never trusted: it is dropped from every value, and a percent
- * cell gets its display from the cell itself.
+ * cell gets its display from the cell itself. `cards` are the company's reviewed cards: a value that cites any other
+ * is dropped, and one that cites these gets the names of its card and file from the card.
  */
-export function validateValues(values: DeckValue[], files: SourceFile[], userText = ""): ValidationResult {
+export function validateValues(values: DeckValue[], files: SourceFile[], userText = "", cards: KnowledgeCard[] = []): ValidationResult {
   const out: DeckValue[] = [];
   const dropped: ValidationResult["dropped"] = [];
   const corrected: ValidationResult["corrected"] = [];
   const byId = new Map(files.map((f) => [f.id, f]));
-  const said = squash(userText);
+  const cardsById = new Map(cards.map((c) => [c.id, c]));
 
   for (const withDisplay of values) {
     const { display: _display, ...val } = withDisplay;
@@ -33,9 +35,18 @@ export function validateValues(values: DeckValue[], files: SourceFile[], userTex
     if (src?.kind === "derived") { out.push(val); continue; }
     if (!src) {
       const hasNumber = typeof val.value === "number" || /\d/.test(val.value);
-      // raw text keeps "2026 12" as two numbers; the squashed copy matches text values typed with spaces
-      if (!hasNumber || valueInQuote(val.value, userText) || valueInQuote(val.value, said)) out.push(val);
+      if (!hasNumber || valueInText(val.value, userText)) out.push(val);
       else dropped.push({ key: val.key, reason: "没有来源文件，对话里也没有这个数" });
+      continue;
+    }
+    if (src.kind === "card") {
+      const card = cardsById.get(src.cardId);
+      if (!card) { dropped.push({ key: val.key, reason: "知识库里没有这张已审核的卡片" }); continue; }
+      const fact = cardFacts(card).find((f) => f.field === src.field);
+      if (!fact) { dropped.push({ key: val.key, reason: `卡片「${cardLabel(card)}」没有 ${src.field} 这一项` }); continue; }
+      if (!valueInText(val.value, fact.text)) { dropped.push({ key: val.key, reason: `数值不在卡片「${cardLabel(card)}」的这一项里` }); continue; }
+      const { file, page } = fact;
+      out.push({ ...val, source: { kind: "card", cardId: card.id, field: fact.field, card: cardLabel(card), ...(file ? { file } : {}), ...(page ? { page } : {}) } });
       continue;
     }
     const file = byId.get(src.fileId);
@@ -95,6 +106,9 @@ const NUMBER_TOKEN = /(?<!\d)(?<!\d[.,])-?\d[\d,]*(?:\.\d+)?(?!\d)/g;
 function numbersIn(text: string): number[] {
   return (text.match(NUMBER_TOKEN) ?? []).map((t) => Number(t.replace(/,+$/, "").replace(/,/g, ""))).filter(Number.isFinite);
 }
+
+/** Raw text keeps "2026 12" as two numbers; the squashed copy matches text values typed with spaces. */
+const valueInText = (value: number | string, text: string) => valueInQuote(value, text) || valueInQuote(value, squash(text));
 
 function valueInQuote(value: number | string, quote: string): boolean {
   if (typeof value === "string") {

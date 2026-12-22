@@ -41,3 +41,15 @@ test("unlinkedAttachments lists ids not linked to the report", () => {
   assert.deepEqual(unlinkedAttachments(["a", "b", "c"], ["a", "c"]), ["b"]);
   assert.deepEqual(unlinkedAttachments([], ["a"]), []);
 });
+
+test("a value from a product card is embedded with the card's and file's names, without the card's id", () => {
+  const d = data(
+    val("moq", 5, { source: { kind: "card", cardId: "card-id-1", field: "moq", card: "K-200 封边机", file: "目录.pdf", page: 3 } }),
+    val("price", 1180, { source: { kind: "card", cardId: "card-id-2", field: "priceRange", card: "K-300 封边机" } }),
+  );
+  const out = reportEmbed({ title: "t", period: null }, null, null, 1, d);
+  const values = out.values as Record<string, DeckValue>;
+  assert.deepEqual(values.moq.source, { kind: "card", field: "moq", card: "K-200 封边机", file: "目录.pdf", page: 3 });
+  assert.deepEqual(values.price.source, { kind: "card", field: "priceRange", card: "K-300 封边机" });
+  assert.ok(!JSON.stringify(out).includes("card-id"));
+});

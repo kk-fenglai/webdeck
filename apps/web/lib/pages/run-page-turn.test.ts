@@ -78,6 +78,7 @@ function turn(o: {
     acquire: async (deckId, userId, a) => (takes.push(a.renew), o.lock ? o.lock.acquire(deckId, userId, a) : o.acquire ? o.acquire(++acquires, a.renew) : true),
     release: async (deckId, userId) => { released.push(deckId); await o.lock?.release(deckId, userId); },
     log: async (row) => { logs.push(row); },
+    cards: async () => [],
     current: async () => (o.current == null ? null : { versionId: "v-base", html: o.current }),
     holder: async () => "王小明",
     clock: o.clock ?? fakeClock(),

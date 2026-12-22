@@ -36,8 +36,9 @@ function scale(nums: number[]) {
   return { max: top, min, y, bottom };
 }
 
-function sourceFiles(chart: DeckChart, values: Record<string, DeckValue>): string[] {
-  const files = new Set<string>();
+/** The names of the files, or of the product cards typed by hand, that the chart's numbers come from. */
+function sourceNames(chart: DeckChart, values: Record<string, DeckValue>, fileNames?: Record<string, string>): string[] {
+  const names = new Set<string>();
   const seen = new Set<string>();
   const walk = (key: string) => {
     if (seen.has(key)) return;
@@ -45,10 +46,11 @@ function sourceFiles(chart: DeckChart, values: Record<string, DeckValue>): strin
     const src = values[key]?.source;
     if (!src) return;
     if (src.kind === "derived") src.of.forEach(walk);
-    else files.add(src.fileId);
+    else if (src.kind === "card") names.add(src.file ?? src.card ?? "知识库");
+    else names.add(fileNames ? fileNames[src.fileId] ?? "文件已删除" : src.fileId);
   };
   chart.series.forEach((s) => s.valueKeys.forEach(walk));
-  return [...files];
+  return [...names];
 }
 
 function legend(chart: DeckChart): string {
@@ -133,7 +135,7 @@ export function renderChart(chart: DeckChart, values: Record<string, DeckValue>,
     chart.type === "table"
       ? tableHtml(chart, values)
       : `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img"${chart.title ? ` aria-label="${esc(chart.title)}"` : ""}>${chart.type === "line" ? lineSvg(chart, values) : barSvg(chart, values)}</svg>`;
-  const files = [...new Set(sourceFiles(chart, values).map((id) => (fileNames ? fileNames[id] ?? "文件已删除" : id)))];
+  const files = sourceNames(chart, values, fileNames);
   const absent = [...new Set(chart.series.flatMap((s) => s.valueKeys.slice(0, chart.categories.length)).filter((k) => isMissing(values[k])))];
   const todo = absent.map((k) => `<span class="wd-todo">缺少数据：${esc(k)}</span>`).join(" ");
   const src = files.map((f) => `<span class="wd-src" title="${esc(f)}">${esc(f.length > 14 ? f.slice(0, 12) + "…" : f)}</span>`).join(" ");

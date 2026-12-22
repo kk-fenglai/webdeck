@@ -112,7 +112,7 @@ Having WebDeck write the page (generate_page)
 - "urls" must be reachable from the public internet; addresses inside a private network are refused.
 - generate_page answers at once and the page is written afterwards. ${POLL} If WebDeck restarts meanwhile, the generation starts again once by itself.
 - When the status is "ready", check "sources" in what read_page returns: tell the user about any source with "read": false and its reason. When it is "failed", tell the user the reason in "error".
-- WebDeck's model writes only what the material and the instruction say, and marks what is missing as a placeholder. Do not put facts in the instruction that the user did not give you.
+- WebDeck's model writes only what the material, the instruction and the company's reviewed product cards in WebDeck say, and marks what is missing as a placeholder. Do not put facts in the instruction that the user did not give you.
 
 Writing the slides
 - Work out what the content is (a summary, an introduction, a plan, a how-to …) and choose the sections it needs. At most ${MAX_SLIDES} slides.

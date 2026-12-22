@@ -3,6 +3,9 @@ import type { decks } from "@/lib/db/schema";
 import { describeAiError, hitLengthLimit, logRun, type StreamEnd, type Usage } from "@/lib/ai/client";
 import { draftPage, editPage, pageReply, rewritePage, type PageAttachment } from "@/lib/ai/page";
 import { pageLang } from "@/lib/first-turn";
+import type { CardSelection } from "@/lib/knowledge/cards";
+import { loadApprovedCards } from "@/lib/knowledge/load";
+import { selectCards } from "@/lib/knowledge/select";
 import { createPageVersion, currentPageVersion } from "@/lib/publish";
 import { resolveImages } from "./images";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "./lock";
@@ -28,6 +31,7 @@ export type PageTurnIo = {
   draft: typeof draftPage; edit: typeof editPage; rewrite: typeof rewritePage;
   resolveImages: typeof resolveImages;
   save: typeof createPageVersion; acquire: typeof acquireLock; release: typeof releaseLock; log: typeof logRun;
+  cards: typeof loadApprovedCards;
   /** The page's current version, read after the lock is taken; null before the first version. */
   current: typeof currentPageVersion;
   /** The display name of a lock holder other than `userId`, for the busy message. */
@@ -38,7 +42,7 @@ export type PageTurnIo = {
 
 const defaultIo: PageTurnIo = {
   draft: draftPage, edit: editPage, rewrite: rewritePage, resolveImages,
-  save: createPageVersion, acquire: acquireLock, release: releaseLock, log: logRun,
+  save: createPageVersion, acquire: acquireLock, release: releaseLock, log: logRun, cards: loadApprovedCards,
   current: currentPageVersion, holder: (deckId, userId) => lockHolderName(deckId, userId),
   clock: { now: Date.now, deadline: (ms) => AbortSignal.timeout(ms) },
 };
@@ -136,11 +140,11 @@ export async function runPageTurn(o: {
    * No replacements at all is a rewrite too, unless the page still has pictures to draw: then the turn only draws them.
    * So is an answer cut off at its token limit: the replacements were too many to list.
    */
-  const patched = async (current: string) => {
+  const patched = async (current: string, knowledge: CardSelection) => {
     const started = Date.now();
     let answer: Awaited<ReturnType<typeof io.edit>>;
     try {
-      answer = await io.edit({ html: current, message, company, attachments, signal: modelSignal });
+      answer = await io.edit({ html: current, message, company, attachments, knowledge, signal: modelSignal });
     } catch (e) {
       await log("edit", started, null, callError(e));
       if (hitLengthLimit(e) && !modelSignal.aborted) return null;
@@ -161,9 +165,10 @@ export async function runPageTurn(o: {
   try {
     stopIfAborted();
     const current = await io.current(deck.id);
+    const knowledge = selectCards(await io.cards(deck.orgId), { message, context: [deck.title, current?.html ?? "", ...attachments.map((a) => a.text)].join("\n"), cited: [] });
     const result = current === null
-      ? await written("draft", io.draft({ message, company, attachments, signal: modelSignal }))
-      : (await patched(current.html)) ?? await written("rewrite", io.rewrite({ html: current.html, message, company, attachments, signal: modelSignal }));
+      ? await written("draft", io.draft({ message, company, attachments, knowledge, signal: modelSignal }))
+      : (await patched(current.html, knowledge)) ?? await written("rewrite", io.rewrite({ html: current.html, message, company, attachments, knowledge, signal: modelSignal }));
     stopIfStopped();
 
     const generate = deadlineAt - io.clock.now() >= IMAGE_RESERVE_MS;

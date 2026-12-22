@@ -8,7 +8,11 @@ import { decks, type orgs } from "@/lib/db/schema";
 import { streamReport } from "@/lib/ai/slides";
 import { describeAiError, logRun } from "@/lib/ai/client";
 import { nextTitle } from "@/lib/first-turn";
+import { NO_CARDS } from "@/lib/knowledge/cards";
+import { loadApprovedCards } from "@/lib/knowledge/load";
+import { selectCards } from "@/lib/knowledge/select";
 import { markRunning } from "./running";
+import { sourcesText } from "./source-text";
 import type { SourceFile } from "./sources";
 import { saveReply, saveTurn } from "./store";
 import { endReason, newDraft, nextRepair, type AttemptEnd, type Repair } from "./attempts";
@@ -33,7 +37,8 @@ export type TurnOutcome =
   | { status: "aborted" };
 
 /** What a turn reaches outside itself through. Tests replace it; everything else takes the default. */
-export type TurnIo = { stream: typeof streamReport; save: typeof saveTurn; reply: typeof saveReply; log: typeof logRun };
+export type TurnIo = { stream: typeof streamReport; save: typeof saveTurn; reply: typeof saveReply; log: typeof logRun; cards: typeof loadApprovedCards };
+const defaultIo: TurnIo = { stream: streamReport, save: saveTurn, reply: saveReply, log: logRun, cards: loadApprovedCards };
 
 async function rename(deckId: string, title: string) {
   await db.update(decks).set({ title }).where(eq(decks.id, deckId));
@@ -41,11 +46,11 @@ async function rename(deckId: string, title: string) {
 }
 
 /**
- * Writes one turn: streams the model, checks and saves what it wrote as a new version with the assistant's reply,
- * and names a page after its first draft. A call that is cut off or that the parser rejects is repaired by up to
- * MAX_REPAIRS further calls, which keep what was already accepted. Nothing is saved when the turn still fails or
- * the signal fires; the user message then stays without a reply, which is how a failed turn is recognised, and the
- * reason is the error of the turn's last row in the run log.
+ * Writes one turn: picks the reviewed product cards the instruction is about, streams the model, checks and saves
+ * what it wrote as a new version with the assistant's reply, and names a page after its first draft. A call that is
+ * cut off or that the parser rejects is repaired by up to MAX_REPAIRS further calls, which keep what was already
+ * accepted. Nothing is saved when the turn still fails or the signal fires; the user message then stays without a
+ * reply, which is how a failed turn is recognised, and the reason is the error of the turn's last row in the run log.
  */
 export async function runTurn(o: {
   deck: typeof decks.$inferSelect; org: typeof orgs.$inferSelect; userId: string;
@@ -60,12 +65,15 @@ export async function runTurn(o: {
   /** Whether the AI may answer with a question instead of a page; without it such a turn fails, with the answer as the reason. */
   mayAsk: boolean;
   signal?: AbortSignal; onEvent?: (ev: TurnEvent) => void;
-}, io: TurnIo = { stream: streamReport, save: saveTurn, reply: saveReply, log: logRun }): Promise<TurnOutcome> {
+}, io: TurnIo = defaultIo): Promise<TurnOutcome> {
   const { deck, org, userId, message, slideIndex, signal } = o;
   const release = markRunning(deck.id);
   const log = (extra: Record<string, unknown>, run: Pick<Parameters<typeof logRun>[0], "usage" | "durationMs" | "status" | "error">) =>
     io.log({ orgId: org.id, deckId: deck.id, userId, kind: "report", input: { slide: slideIndex, instruction: message, ...extra }, ...run }); // kind-audit:ok
   const draft = newDraft();
+  const markdown = slideIndex === null ? deck.markdown : o.slides[slideIndex];
+  const said = [...o.stored.filter((s) => s.role === "user").map((s) => s.content), message];
+  let knowledge = NO_CARDS;
 
   /** One model call. Adds what it wrote to the draft, logs the call as its own run, and says how it ended. */
   const attempt = async (repair: Repair | null): Promise<AttemptEnd> => {
@@ -92,8 +100,8 @@ export async function runTurn(o: {
         orgId: org.id, deckId: deck.id, userId, theme: deck.theme, lang: deck.lang, page: o.page,
         company: org.brand.companyName || org.name,
         history: completedTurns(o.stored, HISTORY_TURNS),
-        instruction: message, markdown: slideIndex === null ? deck.markdown : o.slides[slideIndex], data: o.data,
-        slideIndex, sources: o.sources, repair, signal,
+        instruction: message, markdown, data: o.data,
+        slideIndex, sources: o.sources, knowledge, repair, signal,
       })) {
         if (signal?.aborted) break;
         if (typeof part === "string") {
@@ -122,7 +130,7 @@ export async function runTurn(o: {
     }
     if (signal?.aborted) end = { kind: "aborted" };
     end ??= { kind: "failed", message: "模型输出中断" };
-    await log(repair ? { attempt: draft.calls + 1, repair: repair.kind } : {}, {
+    await log({ ...(knowledge.cards.length ? { cards: knowledge.cards.length } : {}), ...(repair ? { attempt: draft.calls + 1, repair: repair.kind } : {}) }, {
       usage, durationMs: Date.now() - started,
       status: end.kind === "complete" ? "ok" : "failed", error: end.kind === "complete" ? undefined : endReason(end),
     });
@@ -130,6 +138,10 @@ export async function runTurn(o: {
   };
 
   try {
+    knowledge = selectCards(await io.cards(org.id), {
+      message, context: [deck.title, markdown, ...said, sourcesText(o.sources)].join("\n"),
+      cited: Object.values(o.data.values).flatMap((v) => (v.source?.kind === "card" ? [v.source.cardId] : [])),
+    });
     let last: AttemptEnd;
     let repair: Repair | null = null;
     do {
@@ -150,7 +162,6 @@ export async function runTurn(o: {
         await io.reply({ deckId: deck.id, slideIndex, reply: asked });
         return { status: "replied", reply: asked };
       }
-      const said = [...o.stored.filter((s) => s.role === "user").map((s) => s.content), message];
       const saved = await io.save({ deck, org, userId, instruction: message, slideIndex, slides: draft.slides, values: draft.values, charts: draft.charts, reply: draft.reply, rejected: draft.rejected,
         userText: said.join("\n"),
       });

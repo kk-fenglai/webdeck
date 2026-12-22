@@ -4,6 +4,7 @@ import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
 import { deckCharts, deckMessages, deckSources, deckValues, deckVersions, decks, knowledgeFiles, type orgs } from "@/lib/db/schema";
 import { findStyleProblems } from "@/lib/ai/style-rules";
+import { approvedCards } from "@/lib/knowledge/load";
 import { nextTitle } from "@/lib/first-turn";
 import { createVersion, type DbExecutor } from "@/lib/publish";
 import { checkDerived } from "./derived";
@@ -47,9 +48,9 @@ export async function loadSources(deckId: string): Promise<SourceFile[]> {
 }
 
 /**
- * Verifies and saves one finished AI turn in a single transaction: values are checked against the source
- * files, merged into the deck_values read inside the transaction (so a manual edit made during generation
- * wins), values/charts are rewritten, the Markdown is assembled (slide scope replaces only that slide), a
+ * Verifies and saves one finished AI turn in a single transaction: values are checked against the source files and
+ * the reviewed product cards, merged into the deck_values read inside the transaction (so a manual edit made during
+ * generation wins), values/charts are rewritten, the Markdown is assembled (slide scope replaces only that slide), a
  * version with the data snapshot is created and the assistant reply is stored.
  */
 export async function saveTurn(opts: {
@@ -64,7 +65,8 @@ export async function saveTurn(opts: {
   const scope = slideIndex === null ? "deck" : "slide";
   const incomingValues = dedupeByKey(opts.values);
   const incomingCharts = dedupeByKey(opts.charts);
-  const sources = await loadSources(deck.id);
+  const citedCards = [...new Set(incomingValues.flatMap((v) => (v.source?.kind === "card" ? [v.source.cardId] : [])))];
+  const [sources, cards] = await Promise.all([loadSources(deck.id), citedCards.length ? approvedCards(org.id, citedCards) : []]);
 
   return withTransaction(async (tx) => {
     // Lock and re-read the deck so a Markdown edit saved during generation is the base for a slide replacement.
@@ -78,7 +80,7 @@ export async function saveTurn(opts: {
     const current = Object.fromEntries(valueRows.map((r) => [r.key, r.data]));
     const currentCharts = Object.fromEntries(chartRows.map((r) => [r.key, r.data]));
     const checked = checkDerived(incomingValues, current);
-    const validation = validateValues(checked.values, sources, opts.userText);
+    const validation = validateValues(checked.values, sources, opts.userText, cards);
     const charts = pickCharts(currentCharts, incomingCharts, markdown, scope);
     const carried = scope === "deck" ? carryReferencedValues(current, validation.values, markdown, Object.values(charts)) : [];
     const merged = mergeValues(current, [...carried, ...validation.values], { scope });

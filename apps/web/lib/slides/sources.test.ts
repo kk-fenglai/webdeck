@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { validateValues, type SourceFile } from "./sources";
+import type { KnowledgeCard } from "../knowledge/cards";
 import { formatValue, type DeckValue } from "../../../../packages/deck/src/data";
 import { buildDeck } from "../../../../packages/deck/src/markdown";
 
@@ -126,4 +127,46 @@ test("cell source: string value \"18\" against numeric cell 0.18 is corrected to
   const r = validateValues([mk({ value: "18", source: cell("B3") })], files);
   assert.equal(r.values[0].value, 0.18);
   assert.deepEqual(r.corrected, [{ key: "k", from: "18", to: 0.18 }]);
+});
+
+const read = (value: string, page = 3) => ({ value, source: { fileId: "f9", fileName: "目录.pdf", page, quote: `原文：${value}` } });
+const card: KnowledgeCard = {
+  id: "c1", model: "K-200", name: "封边机", category: "板材机械", description: null,
+  specs: { 功率: read("15 kW", 4), 重量: { value: "1,250 kg" } },
+  priceRange: read("USD 1,180-1,300 FOB Ningbo"), moq: { value: "5 台", source: { fileId: "", fileName: "手工录入" } },
+  certs: null, leadTime: { value: "30 天", source: { fileId: "f9", fileName: "目录.pdf", page: 3 } }, packing: null,
+};
+const from = (field: string, cardId = "c1") => ({ kind: "card" as const, cardId, field });
+const check = (over: Partial<DeckValue>, cards = [card]) => validateValues([mk(over)], [], "", cards);
+
+test("card source: a value in the cited field is kept with the card, file and page it came from", () => {
+  assert.deepEqual(check({ value: 1180, unit: "USD", source: from("priceRange") }).values[0].source,
+    { kind: "card", cardId: "c1", field: "priceRange", card: "K-200 封边机", file: "目录.pdf", page: 3 });
+  assert.equal(check({ value: "USD 1,180-1,300", source: from("priceRange") }).values.length, 1);
+  assert.deepEqual(check({ value: 15, unit: "kW", source: from("spec:功率") }).values[0].source,
+    { kind: "card", cardId: "c1", field: "spec:功率", card: "K-200 封边机", file: "目录.pdf", page: 4 });
+});
+
+test("card source: a field typed or changed by hand names the card but no file", () => {
+  for (const [field, value] of [["moq", 5], ["leadTime", 30], ["spec:重量", 1250]] as const) {
+    assert.deepEqual(check({ value, source: from(field) }).values[0].source, { kind: "card", cardId: "c1", field, card: "K-200 封边机" });
+  }
+});
+
+test("card source: names the model wrote itself are replaced by the card's", () => {
+  const r = check({ value: 5, source: { ...from("moq"), card: "别的产品", file: "假的.pdf", page: 9 } });
+  assert.deepEqual(r.values[0].source, { kind: "card", cardId: "c1", field: "moq", card: "K-200 封边机" });
+});
+
+test("card source: a number the field does not say, a missing field and an unavailable card are dropped", () => {
+  const dropped = (over: Partial<DeckValue>, cards?: KnowledgeCard[]) => {
+    const r = check(over, cards);
+    assert.equal(r.values.length, 0);
+    return r.dropped[0].reason;
+  };
+  assert.match(dropped({ value: 118, source: from("priceRange") }), /数值不在/);
+  assert.match(dropped({ value: 5, source: from("priceRange") }), /数值不在/);
+  assert.match(dropped({ value: 5, source: from("packing") }), /packing/);
+  assert.match(dropped({ value: 5, source: from("moq") }, []), /已审核/);
+  assert.match(dropped({ value: 5, source: from("moq", "someone-elses") }), /已审核/);
 });
