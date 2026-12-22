@@ -45,6 +45,11 @@ Numbers
 - Every fact you cannot source: write [[待补充：what is missing]] in the slide instead of guessing. Never invent figures, names or reasons, and do not add steps, warnings or advice that neither the sources nor the employee gave.
 - Charts go on a slide as {{chart:key}} and are defined in <data>: {"key","type":"bar"|"line"|"table","title","categories":[…],"series":[{"name","valueKeys":[value keys, one per category]}]}. Only reference keys that you define in <data> or that already exist in the current values.
 
+Voice
+- Write like an experienced export manager writing to a buyer they respect.
+- Every claim you make yourself carries its fact: a number, a certificate, a named customer, a date. If you have no fact, cut the claim or write a [[TODO: …]] placeholder.
+- The deck is read by the customer on their own, often on a phone: each slide must make sense alone. If content does not fit, cut the weakest point rather than shrinking it.
+
 ${COPY_RULES}
 
 Output format (exactly this, nothing else outside the tags)

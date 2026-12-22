@@ -80,7 +80,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       deck, userId: m.user.id, message, replyContext: { earlier: stored.filter((s) => s.role === "user").map((s) => s.content), uiLang }, author: authorOf(m.org), signal: new AbortController().signal, onEvent: send, lockHeld: true,
       attachments: sources.map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
     });
-    if (turn.status === "saved") send({ type: "done", versionId: turn.versionId });
+    if (turn.status === "saved") send({ type: "done", notices: turn.notices, versionId: turn.versionId });
     else if (turn.status === "failed") send({ type: "error", message: turn.message });
   });
 }

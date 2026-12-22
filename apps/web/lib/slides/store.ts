@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
 import { deckCharts, deckMessages, deckSources, deckValues, deckVersions, decks, knowledgeFiles, type orgs } from "@/lib/db/schema";
-import { findStyleProblems } from "@/lib/ai/style-rules";
+import { wordingNotices } from "@/lib/ai/style-rules";
 import { cardFacts } from "@/lib/knowledge/cards";
 import { approvedCards, cardSheetFiles } from "@/lib/knowledge/load";
 import { contentLang, htmlLang, slidesText } from "@/lib/content-lang";
@@ -114,8 +114,7 @@ export async function saveTurn(opts: {
       corrected: validation.corrected.filter((c) => !current[c.key]?.edited),
       sourceChanged: merged.sourceChanged,
       mismatched: checked.mismatched,
-      styleProblems: findStyleProblems(slideIndex === null ? markdown : opts.slides.join("\n\n")),
-    }, opts.noticeLang), ...shared];
+    }, opts.noticeLang), ...wordingNotices(slidesText(slideIndex === null ? markdown : assembleMarkdown("", opts.slides, null)), opts.noticeLang), ...shared];
     await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: opts.reply, slideIndex, notices: notices.length ? notices : null });
     return { versionId: version.id, markdown, data, notices };
   });

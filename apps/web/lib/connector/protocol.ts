@@ -1,7 +1,7 @@
 // The Claude connector as an MCP server: tool definitions and JSON-RPC handling. Stateless: every request stands alone.
 import { z } from "zod";
 import { themeIndex } from "@webdeck/deck";
-import { BANNED_PHRASES } from "@/lib/ai/style-rules";
+import { COPY_RULES } from "@/lib/ai/style-rules";
 import { failureLog } from "@/lib/errors";
 import { MAX_MESSAGE } from "@/lib/slides/run-turn";
 import { appUrl } from "@/lib/urls";
@@ -53,7 +53,7 @@ const TOOLS = [
     name: "generate_page",
     description: `Has WebDeck's own model read material and write a new private page from it, slides or a Free page. Use it when the content is in files, at URLs or in a long text rather than in what you would write yourself. Returns at once with the page's id, the link to open it in WebDeck and the status "generating"; the page is written afterwards. ${POLL} At most ${GENERATIONS_PER_HOUR} generations an hour.`,
     input: z.object({
-      instruction: z.string().min(1).max(MAX_MESSAGE).describe("one instruction: what the page is for and who reads it, as the user put it"),
+      instruction: z.string().min(1).max(MAX_MESSAGE).describe("one instruction: what the page is for and who reads it, as the user put it, with any wording they asked for word for word"),
       title: z.string().max(120).optional().describe("the page's name in WebDeck; omit to have it named after what WebDeck writes"),
       kind: Kind,
       text: z.string().max(MAX_TEXT_CHARS).optional().describe("material as text: notes, a transcript, a document's contents"),
@@ -136,9 +136,8 @@ Facts
 - In slides, a number may be written as plain text. To let the user correct it in one place, or to chart it, define it in "values" and write {{v:key}} where it appears. A number you calculate is a value with "derived", so the server computes it. A value's unit is shown with it, so do not write the unit again after {{v:key}}.
 - In slides, a chart is defined in "charts" and placed with {{chart:key}} alone on a line. A Free page has no values or charts: write numbers into its HTML.
 
-Voice
-- Specific, short, plain. No emoji, no exclamation marks.
-- Never use these phrases or close variants: ${BANNED_PHRASES.join(", ")}.
+${COPY_RULES}
+- After a save, and in read_page, "notices" names the discouraged wording the page has. Tell the user which words these are. Reword only what you chose yourself; what the user asked for, or what was already in the page, stays unless they say otherwise.
 
 Themes for slides: ${themeIndex.map((t) => `${t.slug} (${t.tagline})`).join("; ")}.`;
 

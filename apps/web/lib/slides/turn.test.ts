@@ -83,34 +83,31 @@ test("pickCharts: incoming wins; deck scope keeps only charts the Markdown refer
   assert.deepEqual(Object.keys(slide).sort(), ["fresh", "keep", "old"]);
 });
 
-test("turnNotices describes dropped, corrected and source-changed values and style problems in the reply's language", () => {
+test("turnNotices describes dropped, corrected and source-changed values in the reply's language", () => {
   const what = {
     labels: { a: "7月收入", b: "8月收入", c: "流失客户" },
     dropped: [{ key: "a", reason: msg("value.noSheet", { sheet: "月度汇总" }) }],
     corrected: [{ key: "b", from: 460, to: 465 }],
     sourceChanged: [{ key: "c", edited: 4, fileNow: 3 }],
     mismatched: [{ key: "a", claimed: "25%", shown: "300%" }],
-    styleProblems: ["赋能", "emoji"],
   };
   assert.deepEqual(turnNotices(what, "zh"), [
     "「7月收入」没有采用：找不到工作表 月度汇总",
     "「8月收入」按来源文件改为 465（模型写的是 460）",
     "「流失客户」保留了手动修改的 4，来源文件里现在是 3",
     "「7月收入」按公式算出来是 300%，AI 自己算的是 25%，请核对",
-    "文案里有不建议的写法：赋能、emoji",
   ]);
   assert.deepEqual(turnNotices(what, "en"), [
     "“7月收入” was left out: there is no sheet 月度汇总",
     "“8月收入” was changed to 465 as in the source file (the AI wrote 460)",
     "“流失客户” keeps your own edit, 4; the source file now has 3",
     "“7月收入” comes to 300% by its formula, but the AI worked out 25%; please check",
-    "The text has wording we advise against: 赋能, emoji",
   ]);
 });
 
 test("turnNotices falls back to the key and is empty when nothing happened", () => {
-  assert.deepEqual(turnNotices({ labels: {}, dropped: [], corrected: [], sourceChanged: [], mismatched: [], styleProblems: [] }, "zh"), []);
-  assert.deepEqual(turnNotices({ labels: {}, dropped: [{ key: "x", reason: msg("value.notObject") }], corrected: [], sourceChanged: [], mismatched: [], styleProblems: [] }, "zh"), ["「x」没有采用：不是对象"]);
+  assert.deepEqual(turnNotices({ labels: {}, dropped: [], corrected: [], sourceChanged: [], mismatched: [] }, "zh"), []);
+  assert.deepEqual(turnNotices({ labels: {}, dropped: [{ key: "x", reason: msg("value.notObject") }], corrected: [], sourceChanged: [], mismatched: [] }, "zh"), ["「x」没有采用：不是对象"]);
 });
 
 test("completedTurns keeps user+assistant pairs, skips failed turns and keeps the last N", () => {

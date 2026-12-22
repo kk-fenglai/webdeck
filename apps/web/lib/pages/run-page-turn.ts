@@ -3,8 +3,9 @@ import type { decks } from "@/lib/db/schema";
 import { AiFailure, describeAiError, hitLengthLimit, logRun, type StreamEnd, type Usage } from "@/lib/ai/client";
 import { draftPage, editPage, pageReply, rewritePage, type PageAttachment } from "@/lib/ai/page";
 import { addedTextLang, type ReplyContext } from "@/lib/ai/reply-language";
+import { wordingNotices } from "@/lib/ai/style-rules";
 import type { Author } from "@/lib/author";
-import { htmlLang } from "@/lib/content-lang";
+import { htmlLang, pageText } from "@/lib/content-lang";
 import { describeSaveError, failureLog } from "@/lib/errors";
 import { translate, type Lang } from "@/lib/i18n/core";
 import type { CardSelection } from "@/lib/knowledge/cards";
@@ -26,10 +27,10 @@ export type PageEvent =
   | { type: "images"; generated: number; leftover: number; failed: number }
   | { type: "saving" }
   | { type: "reply"; text: string }
-  | { type: "done"; versionId: string }
+  | { type: "done"; notices: string[]; versionId: string }
   | { type: "error"; message: Message };
 
-export type PageTurnOutcome = { status: "saved"; versionId: string } | { status: "failed"; message: Message } | { status: "aborted" };
+export type PageTurnOutcome = { status: "saved"; notices: string[]; versionId: string } | { status: "failed"; message: Message } | { status: "aborted" };
 
 /** What a turn reaches outside itself through. Tests replace it; everything else takes the default. */
 export type PageTurnIo = {
@@ -190,20 +191,21 @@ export async function runPageTurn(o: {
     stopIfAborted();
     const added = addedTextLang(result.replyLang, replyContext.uiLang);
     const reply = [result.reply || translate(added, "页面已更新。"), imageNote(images, added)].filter(Boolean).join("\n\n");
+    const notices = wordingNotices(pageText(images.html), added);
 
     // A turn can outlast the lock's lifetime: renew it, and save nothing if someone else took the page meanwhile.
     if (!(await io.acquire(deck.id, userId, { renew: true }))) return await busy();
     let saved: Awaited<ReturnType<typeof io.save>>;
     o.onEvent({ type: "saving" });
     try {
-      saved = await io.save(deck, images.html, userId, message, current?.versionId ?? null, reply, result.lang);
+      saved = await io.save(deck, images.html, userId, message, current?.versionId ?? null, { text: reply, notices }, result.lang);
     } catch (e) {
       const reason = describeSaveError(e, { deck: deck.id });
       await log("save", Date.now(), null, reason);
       return { status: "failed", message: reason };
     }
     o.onEvent({ type: "reply", text: reply });
-    return { status: "saved", versionId: saved.versionId };
+    return { status: "saved", notices, versionId: saved.versionId };
   } catch (e) {
     if (signal.aborted) return { status: "aborted" };
     if (e instanceof Stop) return e.outcome;
