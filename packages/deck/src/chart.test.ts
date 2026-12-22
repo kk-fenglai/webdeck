@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { renderChart } from "./chart";
 import type { DeckChart, DeckValue } from "./data";
 
+/** The wide drawing alone; a chart that fits a phone carries a second one after it. */
+const renderWide = (...args: Parameters<typeof renderChart>) => renderChart(...args).replace(/<svg class="wd-phone"[^]*?<\/svg>/, "");
+const phoneOf = (html: string) => html.match(/<svg class="wd-phone"[^]*?<\/svg>/)?.[0];
+
 const v = (key: string, value: number | string, extra: Partial<DeckValue> = {}): DeckValue => ({ key, label: key, value, source: null, edited: null, ...extra });
 const values = {
   a1: v("a1", 50, { source: { kind: "cell", fileId: "sales.xlsx", sheet: "S", cell: "A1" } }),
@@ -22,31 +26,31 @@ const base: DeckChart = {
 };
 
 test("bar heights scale to the max value", () => {
-  const html = renderChart(base, values);
+  const html = renderWide(base, values);
   const h = [...html.matchAll(/<rect class="wd-bar"[^>]* height="([\d.]+)"/g)].map((m) => Number(m[1]));
   assert.equal(h.length, 4);
   assert.equal(h[1], Math.max(...h));
   assert.ok(Math.abs(h[0] - h[1] / 2) < 0.2);
 });
 test("line chart emits one <polyline> per series", () => {
-  const html = renderChart({ ...base, type: "line" }, values);
+  const html = renderWide({ ...base, type: "line" }, values);
   assert.equal((html.match(/<polyline/g) ?? []).length, 2);
 });
 test("table type renders <table> with formatted values", () => {
-  const html = renderChart({ ...base, type: "table" }, values);
+  const html = renderWide({ ...base, type: "table" }, values);
   assert.match(html, /<table/);
   assert.match(html, /<td>25%<\/td>/);
   assert.match(html, /<td>100<\/td>/);
   assert.doesNotMatch(html, /<svg/);
 });
 test("source caption lists distinct source files via .wd-src", () => {
-  const html = renderChart(base, values);
+  const html = renderWide(base, values);
   assert.equal((html.match(/class="wd-src"/g) ?? []).length, 2);
   assert.match(html, /title="sales\.xlsx"/);
   assert.match(html, /title="memo\.pdf"/);
 });
 test("svg uses var(--wd-chart-N) for series colours and has viewBox, no fixed width", () => {
-  const html = renderChart(base, values);
+  const html = renderWide(base, values);
   assert.match(html, /viewBox="0 0 640 300"/);
   assert.match(html, /width="100%"/);
   assert.match(html, /var\(--wd-chart-1\)/);
@@ -54,26 +58,26 @@ test("svg uses var(--wd-chart-N) for series colours and has viewBox, no fixed wi
   assert.doesNotMatch(html, /<svg[^>]* width="\d+"/);
 });
 test("missing valueKey is skipped and flagged in the caption", () => {
-  const html = renderChart({ ...base, series: [{ name: "A", valueKeys: ["a1", "gone"] }] }, values);
+  const html = renderWide({ ...base, series: [{ name: "A", valueKeys: ["a1", "gone"] }] }, values);
   assert.equal((html.match(/<rect class="wd-bar"/g) ?? []).length, 1);
   assert.match(html, /<figcaption>[^]*class="wd-todo">缺少数据：gone</);
-  const line = renderChart({ ...base, type: "line", series: [{ name: "A", valueKeys: ["a1", "gone"] }] }, values);
+  const line = renderWide({ ...base, type: "line", series: [{ name: "A", valueKeys: ["a1", "gone"] }] }, values);
   assert.match(line, /points="[\d.]+,[\d.]+"/);
   assert.match(line, /缺少数据：gone/);
 });
 
 test("source caption shows file names from the map, 文件已删除 for unknown ids", () => {
-  const html = renderChart(base, values, { "sales.xlsx-id": "x", "sales.xlsx": "销售数据.xlsx" });
+  const html = renderWide(base, values, { "sales.xlsx-id": "x", "sales.xlsx": "销售数据.xlsx" });
   assert.match(html, /<span class="wd-src" title="销售数据\.xlsx">销售数据\.xlsx<\/span>/);
   assert.match(html, /<span class="wd-src" title="文件已删除">文件已删除<\/span>/);
   assert.doesNotMatch(html, /memo\.pdf/);
-  const gone = renderChart(base, values, {});
+  const gone = renderWide(base, values, {});
   assert.equal((gone.match(/class="wd-src"/g) ?? []).length, 1, "two deleted files collapse into one caption");
 });
 
 test("source caption names the file a product card was read from, or the card when a person typed it", () => {
   const from = (extra: object) => ({ source: { kind: "card" as const, cardId: "secret-id", field: "moq", card: "K-200 封边机", ...extra } });
-  const html = renderChart({ ...base, series: [{ name: "A", valueKeys: ["a1", "a2"] }] }, { a1: v("a1", 5, from({ file: "目录.pdf", page: 3 })), a2: v("a2", 6, from({})) }, {});
+  const html = renderWide({ ...base, series: [{ name: "A", valueKeys: ["a1", "a2"] }] }, { a1: v("a1", 5, from({ file: "目录.pdf", page: 3 })), a2: v("a2", 6, from({})) }, {});
   assert.deepEqual([...html.matchAll(/class="wd-src" title="([^"]+)"/g)].map((m) => m[1]), ["目录.pdf", "K-200 封边机"]);
   assert.doesNotMatch(html, /secret-id/);
 });
@@ -83,10 +87,10 @@ const axisY = (html: string) => Number(html.match(/<line x1="[\d.]+" y1="([\d.]+
 
 test("an uncomputable value (value '') draws no bar or point and is listed as missing", () => {
   const vals = { ...values, b1: v("b1", "", { source: { kind: "derived", op: "ratio", of: ["a1", "z"] } }) };
-  const bar = renderChart(base, vals);
+  const bar = renderWide(base, vals);
   assert.equal(rects(bar).length, 3);
   assert.match(bar, /缺少数据：b1/);
-  const line = renderChart({ ...base, type: "line" }, vals);
+  const line = renderWide({ ...base, type: "line" }, vals);
   assert.equal([...line.matchAll(/<circle /g)].length, 3);
   assert.match(line, /缺少数据：b1/);
 });
@@ -94,14 +98,14 @@ test("an uncomputable value (value '') draws no bar or point and is listed as mi
 test("negative values are drawn below a zero baseline", () => {
   const vals = { p: v("p", 100), n: v("n", -50) };
   const chart: DeckChart = { key: "c", type: "bar", categories: ["x", "y"], series: [{ name: "A", valueKeys: ["p", "n"] }] };
-  const bar = renderChart(chart, vals);
+  const bar = renderWide(chart, vals);
   const [pos, neg] = rects(bar);
   const zero = axisY(bar);
   assert.ok(Math.abs(pos.y + pos.h - zero) < 0.2, "positive bar ends at the baseline");
   assert.ok(Math.abs(neg.y - zero) < 0.2, "negative bar starts at the baseline");
   assert.ok(Math.abs(neg.h - pos.h / 2) < 0.2);
   assert.match(bar, />-50</);
-  const line = renderChart({ ...chart, type: "line" }, vals);
+  const line = renderWide({ ...chart, type: "line" }, vals);
   const cy = [...line.matchAll(/<circle cx="[\d.]+" cy="([\d.]+)"/g)].map((m) => Number(m[1]));
   const lineZero = axisY(line);
   assert.ok(cy[0] < lineZero && cy[1] > lineZero);
@@ -112,7 +116,7 @@ test("with no negative values the zero baseline stays at the bottom, even when a
   const bottom = 300 - 40;
   for (const vals of [{ p: v("p", 0), q: v("q", 0) }, { p: v("p", ""), q: v("q", "") }]) {
     for (const type of ["bar", "line"] as const) {
-      const html = renderChart({ ...chart, type }, vals);
+      const html = renderWide({ ...chart, type }, vals);
       assert.ok(Math.abs(axisY(html) - bottom) < 0.2, `${type} baseline at plot bottom`);
     }
   }
@@ -121,10 +125,46 @@ test("with no negative values the zero baseline stays at the bottom, even when a
 test("the value label of a negative bar sits above the category labels", () => {
   const vals = { p: v("p", 100), n: v("n", -50) };
   const chart: DeckChart = { key: "c", type: "bar", categories: ["x", "y"], series: [{ name: "A", valueKeys: ["p", "n"] }] };
-  const html = renderChart(chart, vals);
+  const html = renderWide(chart, vals);
   const label = Number(html.match(/<text x="[\d.]+" y="([\d.]+)" font-size="11" text-anchor="middle"[^>]*>-50</)![1]);
   const cat = Number(html.match(/<text x="[\d.]+" y="([\d.]+)" font-size="12" text-anchor="middle"[^>]*>y</)![1]);
   const [, neg] = rects(html);
   assert.ok(label > neg.y + neg.h, "label is below the bar end");
   assert.ok(label + 4 < cat - 12 + 2 || label < cat - 12, `label ${label} clears category label ${cat}`);
+});
+
+const market = (names: string[], type: "bar" | "line" = "bar", unit = "%"): [DeckChart, Record<string, DeckValue>] => [
+  { key: "m", type, title: "Market share", categories: names, series: [{ name: "Share", valueKeys: names.map((_, i) => `m${i}`) }] },
+  Object.fromEntries(names.map((_, i) => [`m${i}`, v(`m${i}`, 40 - i * 4, { unit })])),
+];
+
+test("a chart with few categories carries a phone drawing with every category and value at 12 units in 320", () => {
+  const html = renderChart(...market(["Germany", "France", "Netherlands", "Other markets"]));
+  assert.match(html, /<figure class="wd-chart" data-key="m" data-phone>/);
+  const phone = phoneOf(html)!;
+  assert.match(phone, /viewBox="0 0 320 /);
+  assert.deepEqual([...new Set([...phone.matchAll(/font-size="(\d+)"/g)].map((m) => m[1]))], ["12"]);
+  const texts = [...phone.matchAll(/<text [^>]*>([^<]+)</g)].map((m) => m[1]);
+  assert.deepEqual(texts, ["Germany", "France", "Netherlands", "Other", "markets", "40%", "36%", "32%", "28%"]);
+  assert.equal((phone.match(/class="wd-bar"/g) ?? []).length, 4);
+});
+
+test("a chart whose labels cannot fit a phone keeps only the wide drawing", () => {
+  const countries = ["Germany", "France", "Netherlands", "Belgium", "Austria", "Switzerland", "Denmark", "Sweden"];
+  for (const type of ["bar", "line"] as const) {
+    const html = renderChart(...market(countries, type));
+    assert.equal(phoneOf(html), undefined);
+    assert.doesNotMatch(html, /data-phone/);
+  }
+  assert.ok(phoneOf(renderChart(...market(countries.map((_, i) => `${i + 1}月`)))), "eight short categories fit");
+  assert.equal(phoneOf(renderChart(...market(["a", "b", "c", "d"], "bar", "thousand pieces"))), undefined, "values too long for their bars");
+});
+
+test("the phone drawing keeps the legend inside its width, wrapping it onto more lines", () => {
+  const names = ["Trail500 thermos", "Office350 mug", "Accessories and spare parts"];
+  const chart: DeckChart = { key: "c", type: "line", categories: ["2024", "2025"], series: names.map((name) => ({ name, valueKeys: ["a1", "a2"] })) };
+  const rows = [...phoneOf(renderChart(chart, values))!.matchAll(/<text x="([\d.]+)" y="([\d.]+)"[^>]*><tspan/g)].map((m) => [Number(m[1]), Number(m[2])]);
+  assert.equal(rows.length, 3);
+  assert.equal(rows[2][0], 4, "the third name starts a new line");
+  assert.ok(rows[2][1] > rows[0][1]);
 });

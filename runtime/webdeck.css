@@ -95,6 +95,8 @@ body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-o
 /* report charts: build-time inline SVG, series colours come from the theme's --wd-chart-1..4 */
 .wd-chart { margin: 0; max-width: 640px; }
 .wd-chart svg { display: block; max-width: 100%; height: auto; }
+/* a chart few enough in categories carries a second drawing for phones; everything else shows the wide one */
+.wd-chart .wd-phone { display: none; }
 .wd-chart figcaption { margin-top: 8px; font-size: 16px; color: var(--wd-muted); }
 .wd-chart .wd-table { width: 100%; }
 
@@ -224,17 +226,24 @@ body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-o
 }
 @media screen and (max-width: 760px) {
   :root { --wd-motion-dist: 18px; --wd-motion-dur: .6s; --wd-motion-gap: 60ms; }
-  body.wd-web .wd-frame { min-height: 72vh; min-height: 72svh; }
+  /* The current section is the one 40% down the screen, so a section must reach past that line when its top is at the
+     top of the screen, and the last one when its bottom is at the bottom. Shorter ones would never count as read. */
+  body.wd-web .wd-frame { min-height: 44vh; min-height: 44svh; }
+  body.wd-web .wd-frame:last-child { min-height: 72vh; min-height: 72svh; }
+  body.wd-web .wd-frame:not([data-tone="cover"]) .slide { padding-block: 56px; }
   body.wd-web .wd-frame[data-tone="cover"] { min-height: 100vh; min-height: 100svh; }
   body.wd-web .slide.split { grid-template-columns: 1fr; }
   body.wd-web .slide.split > h2 { grid-column: auto; }
-  body.wd-web .slide table { display: block; overflow-x: auto; white-space: nowrap; }
+  body.wd-web .slide table { display: block; overflow-x: auto; }
+  body.wd-web .slide .wd-wide, body.wd-web .slide td .wd-v, body.wd-web .wd-nb { white-space: nowrap; }
   body.wd-web .slide th, body.wd-web .slide td { padding: 8px 10px; }
   body.wd-web .slide pre { padding: 14px 16px; border-radius: 10px; }
   body.wd-web .slide img { border-radius: 8px; }
-  /* a chart squeezed to phone width has unreadable labels: keep it wide and let it scroll sideways */
+  /* the wide drawing squeezed to phone width has unreadable labels: without a phone drawing, keep it wide and let it scroll sideways */
   body.wd-web .wd-chart { overflow-x: auto; }
   body.wd-web .wd-chart svg { min-width: 680px; max-width: none; }
+  body.wd-web .wd-chart[data-phone] svg:not(.wd-phone) { display: none; }
+  body.wd-web .wd-chart .wd-phone { display: block; min-width: 0; max-width: 480px; }
 }
 /* an embedder puts a rebuilt page back where it was: what is already in view appears at once, the rest still animates later */
 @media screen {
