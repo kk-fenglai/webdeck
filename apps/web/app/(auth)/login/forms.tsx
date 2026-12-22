@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 import { useT } from "@/components/i18n";
 import { Field } from "@/components/ui";
 import { loginUrl } from "@/lib/next-path";
-import { passwordLogin, register } from "./actions";
+import { passwordLogin, register, sendLink } from "./actions";
 
 const SUBMIT = "btn-primary h-[52px] w-full text-[17px]";
 
@@ -29,6 +29,23 @@ export function PasswordForm({ next, passwordMin, notice }: Props & { notice: st
         <Link href={loginUrl(next, { mode: "register" })} className="link">{t("注册新账号")}</Link>
         <Link href={loginUrl(next, { mode: "link" })} className="link">{t("用邮件链接登录")}</Link>
       </p>
+    </form>
+  );
+}
+
+export function LinkForm({ next, notice }: { next: string; notice: string | null }) {
+  const t = useT();
+  const [state, action, pending] = useActionState(sendLink, null);
+  const error = state ? t(state.error) : notice;
+  return (
+    <form action={action} className="mt-8 space-y-6">
+      <input type="hidden" name="next" value={next} />
+      <Field label={t("工作邮箱")}>
+        <input name="email" type="email" required autoFocus defaultValue={state?.email} placeholder="you@company.com" className="input" />
+      </Field>
+      {error && <p role="alert" className="note-warn">{error}</p>}
+      <button className={SUBMIT} type="submit" disabled={pending}>{t("发送登录链接")}</button>
+      <p className="text-[14px] text-muted">{t("无需密码。第一次登录会自动创建账号。")}<Link href={loginUrl(next)} className="link ml-1">{t("改用密码登录")}</Link></p>
     </form>
   );
 }

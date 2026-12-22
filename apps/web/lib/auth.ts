@@ -34,9 +34,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     Resend({
       from: mailFrom(),
       apiKey: process.env.RESEND_API_KEY ?? "missing",
-      async sendVerificationRequest({ identifier, url }) {
+      sendVerificationRequest({ identifier, url }) {
         const host = new URL(url).host;
-        await sendEmail({
+        const sending = sendEmail({
           to: identifier,
           subject: `登录 WebDeck（${host}）`,
           // theme-lint:off — sign-in email HTML, not workspace UI
@@ -48,7 +48,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           </div>`,
           // theme-lint:on
           text: `登录 WebDeck：${url}`,
+        }).then(({ ok, error }) => {
+          if (!ok) throw Object.assign(new AuthError("the sign-in mail was not sent"), { code: error?.replace(/[^\w.]+/g, "-") });
         });
+        // Auth.js starts waiting for this only after other work; a failure before that would count as unhandled, which can end the process.
+        sending.catch(() => {});
+        return sending;
       },
     }),
   ],
