@@ -61,8 +61,10 @@ for (const name of ["plain", "sources"]) writeFileSync(name + ".pdf", await rend
 `);
   writeFileSync(join(cwd, "plain.html"), deck());
   writeFileSync(join(cwd, "sources.html"), deck({ f1: FILE }));
-  // the environment of the function, without the build's secrets
-  execFileSync(process.execPath, ["print.mjs"], { cwd, env: { PATH: process.env.PATH, VERCEL: "1" }, stdio: "inherit", timeout: 120_000 });
+  // the environment of the function, without the build's secrets; its own TMPDIR, or a browser unpacked there earlier would be used
+  const TMPDIR = join(root, "tmp");
+  mkdirSync(TMPDIR);
+  execFileSync(process.execPath, ["print.mjs"], { cwd, env: { PATH: process.env.PATH, VERCEL: "1", TMPDIR }, stdio: "inherit", timeout: 120_000 });
 
   for (const name of ["plain", "sources"]) {
     const pdf = readFileSync(join(cwd, `${name}.pdf`));
