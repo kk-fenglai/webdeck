@@ -9,7 +9,9 @@ import { closedReason, emailGate, passwordGate, readerGate, unavailable } from "
 import { auth } from "@/lib/auth";
 import { isMemberOf } from "@/lib/tenant";
 import { pageDocUrl } from "@/lib/pages/doc";
-import { frameWrapper, wrapperCsp } from "@/lib/pages/frame";
+import { frameWrapper, injectBodyEnd, wrapperCsp } from "@/lib/pages/frame";
+import { parseQuestions } from "@/lib/pages/survey";
+import { pagePrivacyNote, slidesPrivacyNote } from "@/lib/privacy-note";
 import { appUrl } from "@/lib/urls";
 
 export const dynamic = "force-dynamic";
@@ -52,7 +54,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
       email: email ?? undefined,
     });
     const src = await pageDocUrl(pub.versionId, false, DOC_TTL, pub.id);
-    return html(frameWrapper({ title: deck.title, lang: deck.lang, src, head: tracker, answersUrl: `/p/${slug}/answers` }), 200, {
+    const note = pagePrivacyNote({ lang: htmlLang(row.html) ?? deck.lang, email: !!email, questions: parseQuestions(row.html).length > 0 });
+    return html(frameWrapper({ title: deck.title, lang: deck.lang, src, head: tracker, answersUrl: `/p/${slug}/answers`, note }), 200, {
       "content-security-policy": wrapperCsp(new URL(appUrl("")).origin),
       "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0", vary: "cookie",
     });
@@ -73,7 +76,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
     labels: chosen.startsWith("zh") ? { updated: "幻灯片已更新", reload: "刷新" } : { updated: "These slides were updated", reload: "Reload" },
     email: email ?? undefined,
   });
-  const out = pageHtml.replace("</body>", `${switcher}${tracker}\n</body>`);
+  const out = injectBodyEnd(pageHtml, `${slidesPrivacyNote({ lang: chosen, email: !!email })}${switcher}${tracker}\n`);
   const res = html(out, 200, { "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0", "x-webdeck-lang": chosen, vary: "accept-language, cookie" });
   if (q.get("lang") && available.includes(q.get("lang")!)) res.cookies.set(`wd_l_${slug}`, chosen, { path: `/p/${slug}`, maxAge: 60 * 60 * 24 * 90, sameSite: "lax" });
   return res;

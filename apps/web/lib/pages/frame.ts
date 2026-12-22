@@ -48,7 +48,8 @@ const LINK_OPENER = `document.addEventListener("click",function(e){var a=e.targe
 
 const REPORTER = `<script>(function(){var t=0,m=0;function r(){t=0;var d=document.documentElement,b=document.body,h=Math.max(d.scrollHeight,b?b.scrollHeight:0)||1;m=Math.max(m,Math.round((window.scrollY+innerHeight)/h*100));parent.postMessage({type:"wd:scroll",p:Math.max(0,Math.min(100,m))},"*")}function q(e){var el=e&&e.target;if(el&&el.nodeType===1&&el.scrollHeight>el.clientHeight)m=Math.max(m,Math.round((el.scrollTop+el.clientHeight)/el.scrollHeight*100));if(!t)t=setTimeout(r,200)}addEventListener("load",r);document.addEventListener("scroll",q,{capture:true,passive:true});addEventListener("resize",q);${LINK_OPENER}})()</script>`;
 
-function injectBodyEnd(html: string, inject: string): string {
+/** Puts markup at the end of the document's body. `inject` is inserted as it is: nothing in it is read as a replacement pattern. */
+export function injectBodyEnd(html: string, inject: string): string {
   const i = lastMatchIndex(html, /<\/body/gi);
   return i < 0 ? html + inject : html.slice(0, i) + inject + html.slice(i);
 }
@@ -103,6 +104,11 @@ export function frameWrapper(o: {
   head?: string;
   /** Where the reader's answers to the page's questions are posted; none in the studio preview. */
   answersUrl?: string;
+  /** Raw markup of the strip under the frame, server-built like `head`; the frame then takes the height that is left. */
+  note?: string;
 }): string {
-  return `<!doctype html><html lang="${esc(o.lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(o.title)}</title>${o.head ?? ""}</head><body style="margin:0;overflow:hidden"><iframe id="wd-frame" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" src="${esc(o.src)}" style="position:fixed;inset:0;width:100%;height:100%;border:0"></iframe>${wrapperScript(o.answersUrl)}</body></html>`;
+  const [body, frame] = o.note
+    ? ["position:fixed;inset:0;display:flex;flex-direction:column", "flex:1;min-height:0;width:100%"]
+    : ["", "position:fixed;inset:0;width:100%;height:100%"];
+  return `<!doctype html><html lang="${esc(o.lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(o.title)}</title>${o.head ?? ""}</head><body style="margin:0;overflow:hidden${body && `;${body}`}"><iframe id="wd-frame" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" src="${esc(o.src)}" style="${frame};border:0"></iframe>${o.note ?? ""}${wrapperScript(o.answersUrl)}</body></html>`;
 }
