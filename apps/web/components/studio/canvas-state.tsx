@@ -18,6 +18,17 @@ export function UnfinishedTurn({ last, error, kept = false, onRetry }: { last: L
   );
 }
 
+/** Says in the main view that only the first slides are written, with the way to have the rest written. */
+export function UnfinishedPage({ pages, onContinue }: { pages: number; onContinue: () => void }) {
+  const t = useT();
+  return (
+    <div role="status" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
+      <span className="min-w-0">{t("只写好了前 {n} 页，后面的还没有写", { n: pages })}</span>
+      <button type="button" className="btn-ghost h-8 px-3" onClick={onContinue}>{t("继续写")}</button>
+    </div>
+  );
+}
+
 /** The turn in flight over a page that has content, on a phone only: a wide window shows the chat beside the page. */
 export function CanvasTurn({ turn }: { turn: TurnProgress }) {
   return <div className="shrink-0 px-4 pt-3 lg:hidden"><div className="note bg-background"><TurnStatus turn={turn} /></div></div>;

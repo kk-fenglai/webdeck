@@ -102,7 +102,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
       versions={versions.map((v) => ({ version: v.version, note: v.note ?? "", at: v.createdAt.toISOString() }))}
       publication={live ? { url: shareUrl(live.slug), version: live.version, outdated } : null}
       lock={lock}
-      lastError={last.error}
+      lastRun={{ error: last.error, unfinished: last.unfinished !== null }}
       initialQuery={initialQuery}
       slots={canEdit ? {
         publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={slidePlaceholders(deck.markdown, data)} published={initialQuery.published}

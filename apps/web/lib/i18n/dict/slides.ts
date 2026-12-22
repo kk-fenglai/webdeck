@@ -44,6 +44,10 @@ export const REPORTS: Record<string, string> = {
   "未完成，": "Not finished, ",
   重试: "retry",
   "已完成。": "Done.",
+  "这次没能全部写完。前 {n} 页已经写好，存成了一版；后面的还没有写。点「继续写」，AI 会接着写剩下的，不会改动这 {n} 页。": "This could not be finished in one go. The first {n} slides are written and saved as a version; the rest is still missing. Choose “Keep writing” and the AI writes the rest, without changing these {n}.",
+  "只写好了前 {n} 页，后面的还没有写": "Only the first {n} slides are written; the rest is still missing",
+  继续写: "Keep writing",
+  继续写完剩下的页: "Write the remaining slides",
   "AI 刚才停住了，写好的页会保留，接着往下写": "The AI stopped partway. The finished slides are kept, and it goes on from there",
   // notices under a reply, in the reply's language
   "「{name}」没有采用：{reason}": "“{name}” was left out: {reason}",

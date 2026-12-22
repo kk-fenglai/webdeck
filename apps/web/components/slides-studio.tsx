@@ -14,7 +14,7 @@ import { StudioShell } from "@/components/studio/studio-shell";
 import { useHistory } from "@/components/studio/use-history";
 import { Canvas, type PreviewMode } from "@/components/studio/canvas";
 import { Dialog } from "@/components/studio/dialog";
-import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
+import { CanvasTurn, EmptyCanvas, UnfinishedPage, UnfinishedTurn } from "@/components/studio/canvas-state";
 import { heldText, useLock } from "@/components/studio/use-lock";
 import { ThemeGrid } from "@/components/theme-grid";
 import { MoreMenu } from "@/components/studio/more-menu";
@@ -79,8 +79,8 @@ export type StudioProps = {
   publication: { url: string; version: number; outdated: boolean } | null;
   /** Whether an AI turn was writing the slides as the page loaded. */
   lock: LockView;
-  /** Why the last AI turn failed, as the server recorded it; null when it did not. */
-  lastError: Message | null;
+  /** How the last AI turn ended, as the server recorded it: why it failed, and whether the page still lacks slides. */
+  lastRun: { error: Message | null; unfinished: boolean };
   /** The page URL's query; old ?tab= values open the matching panel or dialog. */
   initialQuery: Record<string, string | undefined>;
   /** Server-rendered dialogs and the readers panel, for people who may edit; null for viewers. */
@@ -190,6 +190,8 @@ export function SlidesStudio(props: StudioProps) {
     });
     return saving.current;
   };
+  /** Only the first slides of this page are written: the turn that made it was cut off. */
+  const [unfinished, setUnfinished] = useState(props.lastRun.unfinished);
   const [serverMessages, setServerMessages] = useState(props.messages);
   if (props.messages !== serverMessages) {
     setServerMessages(props.messages);
@@ -199,6 +201,7 @@ export function SlidesStudio(props: StudioProps) {
       if (props.lock.state === "free") {
         setBehind(null);
         setMessages(props.messages);
+        setUnfinished(props.lastRun.unfinished);
         setTurnError(null);
         // text typed here that never reached the server is not on it either: it stays
         if (saveState !== "pending" && saveState !== "failed") {
@@ -264,15 +267,17 @@ export function SlidesStudio(props: StudioProps) {
     setSelected(target > 0 ? target - 1 : 0);
   };
 
-  async function send(message: string, attachments: { id: string; name: string }[], slideIndex: number | null, replaceId?: string) {
+  /** `resume` has the slides written that a page saved in part still lacks; the message is then only what the chat shows. */
+  async function send(message: string, attachments: { id: string; name: string }[], slideIndex: number | null, replaceId?: string, resume = false) {
     const before = messages;
     const localId = `local-${Date.now()}`;
     const userMsg: StudioMessage = { id: localId, role: "user", content: message, slideIndex, attachments };
     // a failed message the server stored is replaced there too, so it does not come back after a reload
     const retryOf = replaceId && !replaceId.startsWith("local-") ? replaceId : null;
     setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), userMsg]);
-    setTurn({ slideIndex, phase: { kind: "start" }, files: attachments.map((a) => a.name).filter(Boolean), slides: [], values: [], charts: [], reply: "" });
+    setTurn({ slideIndex, phase: { kind: "start" }, files: attachments.map((a) => a.name).filter(Boolean), slides: resume ? reportSlides(markdown) : [], values: [], charts: [], reply: "" });
     setTurnError(null);
+    setUnfinished(resume);
     const startedAt = Date.now();
     setClock({ startedAt, heardAt: startedAt });
     // the turn starts from the Markdown on the server; text edited a moment ago must be there first
@@ -286,11 +291,12 @@ export function SlidesStudio(props: StudioProps) {
     try {
       const res = await fetch(`/api/slides/${deck.id}/chat`, {
         method: "POST", headers: { "content-type": "application/json" }, signal: ctrl.signal,
-        body: JSON.stringify({ message, slideIndex, attachments: attachments.map((a) => a.id), retryOf }),
+        body: JSON.stringify({ message, slideIndex, attachments: attachments.map((a) => a.id), retryOf, resume }),
       });
       if (res.status === 409) {
         // someone took the page first; nothing was stored, so the sentence goes back into the composer
         setMessages(before);
+        setUnfinished(unfinished);
         setText(message);
         setAttachments(attachments.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
         void refreshLock();
@@ -329,6 +335,7 @@ export function SlidesStudio(props: StudioProps) {
             finished = true;
             setMarkdown(payload.markdown);
             setData(payload.data);
+            setUnfinished(payload.partial);
             setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex, attachments: [], notices: payload.notices }]);
             router.refresh(); // version list and link status
           }
@@ -422,9 +429,11 @@ export function SlidesStudio(props: StudioProps) {
 
   const timeline = markFailedTurns(messages);
   const last = timeline.at(-1);
+  const retry = (m: StudioMessage) => void send(m.content, m.attachments.filter((a) => a.name), m.slideIndex, m.id, unfinished);
+  const goOn = () => void send(t("继续写完剩下的页"), [], null, undefined, true);
   // a turn followed from here says it first; after a reload, or on another device, the server's record does
-  const shownError = turnError ?? props.lastError;
-  const retry = (m: StudioMessage) => void send(m.content, m.attachments.filter((a) => a.name), m.slideIndex, m.id);
+  const shownError = turnError ?? props.lastRun.error;
+  const missingSlides = unfinished && canEdit && !generating && !last?.failed;
   const hasContent = !!markdown.trim();
   const outdated = !!props.publication && (props.publication.outdated || markdown !== props.markdown || editedOver === props.data);
   const publishLabel = t(outdated ? "发布更新" : props.publication ? "发布设置" : STUDIO_KINDS.slides.primary);
@@ -493,6 +502,7 @@ export function SlidesStudio(props: StudioProps) {
       </p>
     ),
     hasContent && canEdit && !generating && last?.failed && <div key="unfinished" className="note bg-background"><UnfinishedTurn kept last={last} error={shownError} onRetry={retry} /></div>,
+    hasContent && missingSlides && heldBy === null && <div key="missing" className="note bg-background"><UnfinishedPage pages={slides.length} onContinue={goOn} /></div>,
   ].filter(Boolean);
 
   const fileList = Object.entries(files);
@@ -557,7 +567,7 @@ export function SlidesStudio(props: StudioProps) {
   const panels = [
     {
       key: "ai" as const, label: t(kind.panels[0].label),
-      body: <ReportChat canEdit={canEdit} messages={timeline} turnError={shownError}
+      body: <ReportChat canEdit={canEdit} messages={timeline} turnError={shownError} onContinue={missingSlides && heldBy === null ? goOn : undefined}
         hint={t(canEdit ? "把 Word、Excel、PDF 拖到下面，说一句要做什么，比如「明天给老板做 Q3 汇报」。" : "这份幻灯片你只能查看。")}
         status={progress}
         onRetry={retry} />,

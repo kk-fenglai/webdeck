@@ -12,7 +12,7 @@ import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage
 import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
 import { ResponseCookies } from "next/dist/server/web/spec-extension/cookies";
 import { db } from "../db";
-import { deckMessages, deckSources, deckVersions, decks, generations, knowledgeFiles, members, orgs, users } from "../db/schema";
+import { deckMessages, deckSources, deckValues, deckVersions, decks, generations, knowledgeFiles, members, orgs, users } from "../db/schema";
 import { sentence, type Message } from "../i18n/errors";
 import { startGeneration } from "../connector/generation";
 import { readPage } from "../connector/pages";
@@ -54,16 +54,16 @@ async function asRequest<T>(run: () => Promise<T>): Promise<T> {
   return r;
 }
 
-type Ended = { status: "saved" } | { status: "failed"; message: Message };
+type Ended = { status: "saved"; partial?: boolean } | { status: "failed"; message: Message };
 /** Sends one message to a page's chat route and reads its events to the end. */
-async function say(id: string, message: string, o: { retryOf?: string; attachments?: string[] } = {}): Promise<Ended> {
+async function say(id: string, message: string, o: { resume?: boolean; retryOf?: string; attachments?: string[] } = {}): Promise<Ended> {
   const { kind } = await deckOf(id);
   const res = await asRequest(() => routes[kind](new NextRequest(`http://localhost:3000/chat/${id}`, { method: "POST", body: JSON.stringify({ message, ...o }) }), { params: Promise.resolve({ id }) }));
   const body = await res.text();
   assert.equal(res.status, 200, body);
-  const last = JSON.parse(body.trim().split("\n\n").at(-1)!.split("\ndata: ")[1]) as { type: string; message: Message; };
+  const last = JSON.parse(body.trim().split("\n\n").at(-1)!.split("\ndata: ")[1]) as { type: string; message: Message; partial?: boolean };
   assert.ok(last.type === "done" || last.type === "error", last.type);
-  return last.type === "done" ? { status: "saved" } : { status: "failed", message: last.message };
+  return last.type === "done" ? { status: "saved", partial: last.partial } : { status: "failed", message: last.message };
 }
 /** What a page that is opened again says about its last turn. */
 const lastRun = async (id: string) => (await import("../slides/last-run")).lastRun(await deckOf(id));
@@ -139,14 +139,14 @@ for (const kind of ["slides", "page"] as const) for (const [name, answer, why, a
       const asks = (await messagesOf(id)).filter((m) => m.content === "按上周版式更新成第 52 周");
       assert.deepEqual(asks.map((m) => m.attachments), [[file]], "the request is there once, with its file");
       retryOf = asks[0].id;
-      assert.deepEqual(await lastRun(id), { error: result.message });
+      assert.deepEqual(await lastRun(id), { error: result.message, unfinished: null });
     }
     provide(kind === "slides" ? [stream(twoSlides, "<reply>更新了</reply>", END)] : [stream(JSON.stringify({ mode: "rewrite", edits: [], reply: "", replyLang: "zh-CN" }), END), stream(page("第 52 周"), "<reply>更新了</reply>", END)]);
     assert.equal((await play(say(id, "按上周版式更新成第 52 周", { attachments: [file], retryOf }))).status, "saved");
     const now = await content(id);
     assert.match(now.html ?? now.markdown, /第 52 周/);
     assert.equal(now.versions.length, old.versions.length + 1, "the failed ones left no version");
-    assert.deepEqual(await lastRun(id), { error: null });
+    assert.deepEqual(await lastRun(id), { error: null, unfinished: null });
   });
 }
 
@@ -170,6 +170,37 @@ test("a small change refused for credit is not followed by a rewrite, and one wh
   await logged(() => play(say(deck.id, "标题大一点")));
   assert.deepEqual(requests.map((r) => r.body.max_tokens), [8000, 32000]);
   assert.equal(code((await lastRun(deck.id)).error), "ai.noCredit");
+});
+
+test("a new page is written in parts: what was finished is there after a reload, and going on adds the rest without touching it", async () => {
+  const { id } = await newDeck("slides");
+  provide([stream(data("east", 51) + slides(WEEK_51[0]), 60_000 - 20_000, slides(WEEK_51[1]), ...Array.from({ length: 20 }, () => [20_000, " "]).flat())]);
+  const first = await logged(() => play(say(id, "做第 51 周销售周报，华东 51")));
+  assert.ok(first.result.status === "saved" && first.result.partial);
+  const part = await content(id);
+  assert.deepEqual(reportSlides(part.markdown), WEEK_51.slice(0, 2));
+  assert.equal(part.versions.length, 1);
+  const line = first.lines.find((l) => l.step === "AI ran out of time")!.at;
+  assert.deepEqual([line.stage, line.deck, line.requests], ["slides", id, 1]);
+  assert.ok((line.afterMs as number) >= 279_000 && (line.textMs as number) < 5000 && (line.chars as number) > 50, JSON.stringify(line));
+
+  const { error, unfinished } = await lastRun(id);
+  assert.match(sentence("zh", error!), /前 2 页已经写好/);
+  assert.deepEqual(unfinished, { instruction: "做第 51 周销售周报，华东 51" });
+
+  provide([SPENT]);
+  await logged(() => play(say(id, "继续写完剩下的页", { resume: true })));
+  assert.deepEqual(await content(id), part, "going on in vain changes nothing");
+  assert.ok((await lastRun(id)).unfinished, "and can be tried again");
+
+  provide([stream(slides(WEEK_51[2]), "<reply>都写完了</reply>", END)]);
+  const more = await play(say(id, "继续写完剩下的页", { resume: true }));
+  assert.ok(more.status === "saved" && !more.partial);
+  const all = await content(id);
+  assert.deepEqual(reportSlides(all.markdown), WEEK_51);
+  assert.equal(all.data.values.east.value, 51);
+  assert.equal((await db.select().from(deckValues).where(eq(deckValues.deckId, id))).length, 1);
+  assert.deepEqual(await lastRun(id), { error: null, unfinished: null });
 });
 
 test("what the cancelled request sends later is in nothing that is saved", async () => {
@@ -196,7 +227,7 @@ test("a run that went well keeps how long the first text and the whole turn took
   }
 });
 
-test("through the connector: the reason is what read_page says", async () => {
+test("through the connector: the reason is what read_page says, and a page written in part says what is missing", async () => {
   const generate = async (kind: "slides" | "page", next: Answer[], after: Answer | null = null) => {
     provide(next, after);
     let work: (() => Promise<void>) | null = null;
@@ -213,4 +244,8 @@ test("through the connector: the reason is what read_page says", async () => {
     assert.equal(requests.length, 2);
     assert.ok(requests[1].at - requests[0].at >= 120_000);
   }
+  const part = await generate("slides", [stream(slides("# Pumps")), SILENT]);
+  assert.equal(part.status, "ready");
+  assert.deepEqual((part as { slides: string[] }).slides, ["# Pumps"]);
+  assert.match((part as { incomplete: string }).incomplete, /first 1 slides? .*update_page/);
 });

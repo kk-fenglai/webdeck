@@ -99,6 +99,7 @@ export const ERRORS = {
   "ai.queueFull": { zh: "网站正在处理的 AI 请求太多，排了队还没轮到，这次没有完成。这不是你的问题，请过几分钟再试", en: "The site is working on too many AI requests, and this one did not get its turn. You did nothing wrong. Please try again in a few minutes." },
   "ai.stalled": { zh: "AI 一直没有回应，或者写到一半停住了，这次没有完成。这不是你的问题，请过几分钟再试", en: "The AI did not answer, or stopped partway, so this was not finished. You did nothing wrong. Please try again in a few minutes." },
   "ai.timeout": { zh: "AI 到时间还没有写完，这次没有保存。请减少材料或页数，分几次来写", en: "The AI did not finish in the time it had, so nothing was saved. Please use less material or fewer pages, and write it in several steps." },
+  "ai.partial": { zh: "AI 没能一次写完：前 {n} 页已经写好并存成一版，后面的还没有写", en: "The AI could not finish in one go: the first {n} slides are written and saved, and the rest is still missing" },
   "ai.interrupted": { zh: "和 AI 的连接中途断了，这次没有完成，请再试一次", en: "The connection to the AI dropped before it finished. Please try again." },
   "ai.unreachable": { zh: "连不上 AI，这次没有完成，请过一会儿再试", en: "The AI could not be reached, so this was not finished. Please try again in a little while." },
   "ai.busy": { zh: "现在用 AI 的人太多，这次没有完成，请过一两分钟再试", en: "The AI is too busy right now, so this was not finished. Please try again in a minute or two." },

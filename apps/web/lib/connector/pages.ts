@@ -60,12 +60,18 @@ export async function listPages(m: Membership) {
   return rows.map((r) => ({ id: r.id, kind: r.kind, title: r.title, updated_at: r.updatedAt.toISOString(), public_url: r.slug && !r.revokedAt ? shareUrl(r.slug) : null }));
 }
 
+const FINISH_IT = "Tell the user. To finish it, write the missing slides yourself with update_page, or have the user open studio_url and choose \"Keep writing\".";
+
 /** Whether the page's last AI turn is being written, was saved, failed and why, or was interrupted and is to be resumed. */
-async function lastTurn(deck: Deck): Promise<TurnState | { status: "resume" }> {
+async function lastTurn(deck: Deck): Promise<(TurnState & { incomplete?: string }) | { status: "resume" }> {
   const [last] = await db.select({ role: deckMessages.role, createdAt: deckMessages.createdAt }).from(deckMessages)
     .where(eq(deckMessages.deckId, deck.id)).orderBy(desc(deckMessages.createdAt)).limit(1);
   const running = busy(deck);
-  if (last?.role !== "user" || running) return turnState({ lastRole: last?.role ?? null, running, failure: null, attempts: 0 });
+  if (last?.role !== "user" || running) {
+    const state = turnState({ lastRole: last?.role ?? null, running, failure: null, attempts: 0 });
+    const run = state.status === "ready" ? await lastRun(deck) : null;
+    return run?.unfinished && run.error && state.status === "ready" ? { ...state, incomplete: `${sentence("en", run.error)}. ${FINISH_IT}` } : state;
+  }
   const since = and(eq(generations.deckId, deck.id), eq(generations.kind, logKind(deck.kind)), gte(generations.createdAt, last.createdAt));
   const [{ error }, [started]] = await Promise.all([
     lastRun(deck),
@@ -90,7 +96,7 @@ export type Resume = (deck: Deck) => Promise<boolean>;
 export async function readPage(m: Membership, id: string, resume: Resume) {
   const deck = await own(m, id);
   const last = await lastTurn(deck);
-  const turn: TurnState = last.status !== "resume" ? last
+  const turn: TurnState & { incomplete?: string } = last.status !== "resume" ? last
     : (await resume(deck)) ? { status: "generating" } : { status: "failed", error: INTERRUPTED };
   const [pub, sources] = await Promise.all([liveLink(deck.id), sourcesOf(deck.id)]);
   const head = { id: deck.id, kind: deck.kind, title: deck.title, ...turn };

@@ -135,6 +135,7 @@ function problem({ cause }: Repair) {
     case "truncated": return "it reached the output length limit and was cut off";
     case "rejected": return `it was rejected: ${cause.detail}`;
     case "stalled": return "the connection broke off";
+    case "timeout": return "the time for it ran out";
   }
 }
 

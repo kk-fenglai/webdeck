@@ -52,7 +52,7 @@ export type Repair =
   /** Nothing was accepted: the whole turn is asked for again. */
   | { kind: "retry"; cause: Repairable }
   /** Something was accepted: only what is missing is asked for. */
-  | { kind: "continue"; cause: Repairable; slides: string[]; values: DeckValue[]; charts: DeckChart[]; lang: string | null };
+  | { kind: "continue"; cause: Repairable | { kind: "timeout" }; slides: string[]; values: DeckValue[]; charts: DeckChart[]; lang: string | null };
 
 export const newDraft = (): TurnDraft => ({ slides: [], values: [], charts: [], rejected: [], reply: "", lang: null, replyLang: null, calls: 0, stalls: 0, last: null });
 
@@ -64,12 +64,13 @@ export function nextRepair(d: TurnDraft): Repair | null {
   const cause = d.last;
   if (!cause || (cause.kind !== "truncated" && cause.kind !== "rejected" && cause.kind !== "stalled") || d.calls > MAX_REPAIRS) return null;
   if (cause.kind === "stalled" && d.stalls > 1) return null;
-  if (d.slides.length || d.values.length || d.charts.length) {
-    // copies: the draft goes on growing while the call that is told this runs
-    return { kind: "continue", cause, slides: [...d.slides], values: [...d.values], charts: [...d.charts], lang: d.lang };
-  }
+  if (d.slides.length || d.values.length || d.charts.length) return continuation(d, cause);
   return d.calls === 1 ? { kind: "retry", cause } : null;
 }
+
+/** Asks for what `d` still lacks. Copies: the draft goes on growing while the call that is told this runs. */
+export const continuation = (d: TurnDraft, cause: Extract<Repair, { kind: "continue" }>["cause"]): Repair =>
+  ({ kind: "continue", cause, slides: [...d.slides], values: [...d.values], charts: [...d.charts], lang: d.lang });
 
 /** Why a call that did not complete stopped, for the run log and the person. */
 export function endReason(end: Exclude<AttemptEnd, { kind: "complete" }>): Message {
