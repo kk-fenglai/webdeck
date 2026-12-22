@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { trackerScript } from "@webdeck/deck";
 import { loadPublication, loadPublicationLangs } from "@/lib/publish";
+import { htmlLang } from "@/lib/content-lang";
 import { langSwitcher, pickLang } from "@/lib/langs";
 import { gateToken, verifyPassword } from "@/lib/crypto";
 import { closedReason, emailGate, passwordGate, readerGate, unavailable } from "@/lib/gate";
@@ -58,10 +59,12 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
   }
 
   // language: ?lang → cookie → Accept-Language → primary
-  const extra = await loadPublicationLangs(pub.id);
-  const available = [deck.lang, ...extra.map((l) => l.lang)];
+  // primary is the published version's language: the draft may have moved on to another since
+  const primary = htmlLang(row.html, deck.lang);
+  const extra = (await loadPublicationLangs(pub.id)).filter((l) => l.lang !== primary);
+  const available = [primary, ...extra.map((l) => l.lang)];
   const chosen = pickLang(available, q.get("lang"), jar.get(`wd_l_${slug}`)?.value, req.headers.get("accept-language"));
-  const pageHtml = chosen === deck.lang ? row.html : (extra.find((l) => l.lang === chosen)?.html ?? row.html);
+  const pageHtml = chosen === primary ? row.html : (extra.find((l) => l.lang === chosen)?.html ?? row.html);
   const switcher = available.length > 1 ? langSwitcher(available, chosen, `/p/${slug}`) : "";
 
   const tracker = trackerScript({

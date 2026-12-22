@@ -188,3 +188,22 @@ test("a unit the slide repeats after a value shows once, also past bold and in a
     assert.deepEqual(text.trim().split("\n").map((l) => l.trim()), ["起订 30个", "下单后 40天交货 &hearts;", "30个 个性化方案"]);
   }
 });
+
+test("the renderer's own words follow the page's language, English for any but Chinese", () => {
+  const src = "{{v:gone}} {{chart:gone}}\n\n{{chart:c}}\n\n[[待补充：price]] [[待补充]]";
+  const d = data({ a: { value: 1, source: { kind: "card", cardId: "id", field: "moq" } }, b: { value: 2, source: { kind: "cell", fileId: "f", sheet: "s", cell: "A1" } } });
+  d.charts.c = { key: "c", type: "bar", categories: ["1", "2", "3"], series: [{ name: "A", valueKeys: ["a", "b", "nope"] }] };
+  const page = (lang: string) => {
+    const r = build(src, { data: d, fileNames: {}, meta: { lang } });
+    return { main: r.html.slice(r.html.indexOf("<main"), r.html.indexOf("</main>")), titles: r.slideTitles };
+  };
+  for (const lang of ["en", "de"]) {
+    const { main, titles } = page(lang);
+    assert.doesNotMatch(main, /\p{Script=Han}/u, lang);
+    for (const words of ["Missing data: gone", "Missing data: nope", "Knowledge base", "File deleted", "To confirm: price"]) assert.ok(main.includes(words), `${lang}: ${words}`);
+    assert.deepEqual(titles, ["Slide 1"]);
+  }
+  const zh = page("zh-CN");
+  for (const words of ["缺少数据：gone", "知识库", "文件已删除", "待补充：price", "未在知识库中找到"]) assert.ok(zh.main.includes(words), words);
+  assert.deepEqual(zh.titles, ["第 1 页"]);
+});
