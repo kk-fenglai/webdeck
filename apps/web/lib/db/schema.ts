@@ -1,5 +1,5 @@
 import {
-  pgTable, text, timestamp, integer, boolean, jsonb, primaryKey, uniqueIndex, index, bigserial,
+  customType, pgTable, text, timestamp, integer, boolean, jsonb, primaryKey, uniqueIndex, index, bigserial,
 } from "drizzle-orm/pg-core";
 import type { AdapterAccountType } from "next-auth/adapters";
 import { relations, sql } from "drizzle-orm";
@@ -8,6 +8,10 @@ import type { SheetCells } from "@/lib/extract/sheets";
 import type { DocDefaults, Level } from "@/lib/slides/types";
 import type { DeckKind } from "@/lib/kinds";
 import type { Answers } from "@/lib/pages/survey";
+import { packMessage, storedMessage, type Message } from "../i18n/errors"; // relative: drizzle-kit loads this file
+
+/** Why something failed: a code with its parameters in a text column, so it is read in the reader's language. */
+const failure = customType<{ data: Message; driverData: string }>({ dataType: () => "text", toDriver: packMessage, fromDriver: storedMessage });
 
 // ---------- Auth.js tables ----------
 export const users = pgTable("users", {
@@ -208,7 +212,7 @@ export const notifications = pgTable("notifications", {
   channel: text("channel").notNull(),
   target: text("target"),
   status: text("status").$type<"sent" | "failed" | "skipped">().notNull(),
-  error: text("error"),
+  error: text("error"), // a state or an HTTP status for whoever runs the site; no page shows it
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 }, (t) => [index("notifications_pub_created").on(t.publicationId, t.createdAt)]);
 
@@ -246,7 +250,7 @@ export const knowledgeFiles = pgTable("knowledge_files", {
   purpose: text("purpose").$type<"knowledge" | "report">().notNull().default("knowledge"), // kind-audit:ok
   sheets: jsonb("sheets").$type<SheetCells[]>(),
   status: text("status").$type<"uploaded" | "extracting" | "ready" | "failed">().notNull().default("uploaded"),
-  error: text("error"),
+  error: failure("error"),
   cardsExtracted: integer("cards_extracted").notNull().default(0),
   uploadedBy: text("uploaded_by").references(() => users.id),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
@@ -333,7 +337,7 @@ export const generations = pgTable("generations", {
   outputTokens: integer("output_tokens"),
   durationMs: integer("duration_ms"),
   status: text("status").$type<"ok" | "failed">().notNull(),
-  error: text("error"),
+  error: failure("error"),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 }, (t) => [index("generations_org_created").on(t.orgId, t.createdAt)]);
 

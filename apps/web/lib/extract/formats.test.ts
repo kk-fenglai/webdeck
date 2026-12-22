@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { sentence } from "../i18n/errors";
 import JSZip from "jszip";
 import * as CFB from "cfb";
 import * as XLSX from "xlsx";
@@ -17,7 +18,7 @@ const GBK_HELLO = [0xc4, 0xe3, 0xba, 0xc3, 0xa3, 0xac, 0xca, 0xc0, 0xbd, 0xe7];
 const joined = (pages: { text: string }[]) => pages.map((p) => p.text).join("\n");
 const read = async (data: Uint8Array, name: string) => joined(await extractPages(data, name));
 const fails = (data: Uint8Array, name: string, message: RegExp) =>
-  assert.rejects(extractContent(data, name), (e: Error) => e instanceof UnreadableFile && message.test(e.message));
+  assert.rejects(extractContent(data, name), (e: Error) => e instanceof UnreadableFile && message.test(sentence("zh", e.said)));
 
 async function zip(files: Record<string, string | Uint8Array>): Promise<Uint8Array> {
   const z = new JSZip();
@@ -332,9 +333,9 @@ test("pdf: a page with no text whose words are drawn as outlines is rendered for
 
 test("a file that gives no text at all is a failure, not an empty success", async () => {
   const scanOnly = await extractContent(pdf([image(600, 800)]), "scan.pdf");
-  assert.throws(() => readablePages(scanOnly, new Map()), (e: Error) => e instanceof UnreadableFile && /只有图片或扫描页/.test(e.message));
+  assert.throws(() => readablePages(scanOnly, new Map()), (e: Error) => e instanceof UnreadableFile && e.message === "file.onlyPictures");
   const empty = await extractContent(await zip({ "word/document.xml": "<w:document><w:body></w:body></w:document>" }), "empty.docx");
-  assert.throws(() => readablePages(empty, new Map()), (e: Error) => e instanceof UnreadableFile && /没有读到文字/.test(e.message));
+  assert.throws(() => readablePages(empty, new Map()), (e: Error) => e instanceof UnreadableFile && e.message === "file.noText");
 });
 
 test("pdf: a password-protected file fails with a message that says so", async () => {

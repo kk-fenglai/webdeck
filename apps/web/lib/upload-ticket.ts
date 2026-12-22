@@ -2,6 +2,7 @@
 // through a function body, so the host's request size limit (4.5 MB on Vercel) does not cap uploads.
 // Pure helpers only (no database), so they are testable on their own.
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
+import { msg, type Message } from "@/lib/i18n/errors";
 
 export const UPLOAD_TTL_MS = 15 * 60_000;
 
@@ -23,10 +24,10 @@ export function nameOfKey(key: string) {
 export type UploadRequest = { name: string; size: number; type?: string };
 
 /** Why a requested upload is refused, or null. */
-export function refuseUpload(r: Partial<UploadRequest>): string | null {
-  if (typeof r.name !== "string" || !r.name.trim() || r.name.length > 255) return "A file name is required.";
-  if (typeof r.size !== "number" || !Number.isInteger(r.size) || r.size <= 0) return "The file is empty.";
-  if (r.size > MAX_FILE_BYTES) return "The file is over 50 MB.";
+export function refuseUpload(r: Partial<UploadRequest>): Message | null {
+  if (typeof r.name !== "string" || !r.name.trim() || r.name.length > 255) return msg("upload.name");
+  if (typeof r.size !== "number" || !Number.isInteger(r.size) || r.size <= 0) return msg("upload.empty");
+  if (r.size > MAX_FILE_BYTES) return msg("upload.tooBig", { n: MAX_FILE_BYTES / 1024 / 1024 });
   return null;
 }
 

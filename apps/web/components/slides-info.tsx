@@ -2,8 +2,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useLang, useT } from "@/components/i18n";
-import { translateMsg } from "@/lib/i18n/core";
 import { reportOptions, updateReportInfo } from "@/app/(admin)/slides/actions";
+import { msg, sentence, type Message } from "@/lib/i18n/errors";
 
 type Options = Awaited<ReturnType<typeof reportOptions>>;
 
@@ -27,7 +27,7 @@ export function ReportInfo({ deck, canEdit, canManage, onSaved }: {
   const [customerCountry, setCustomerCountry] = useState(deck.customerCountry);
   const [options, setOptions] = useState<Options | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Message | null>(null);
 
   useEffect(() => {
     if (!canManage) return;
@@ -61,7 +61,7 @@ export function ReportInfo({ deck, canEdit, canManage, onSaved }: {
     if (!ready || busy) return;
     setBusy(true);
     setError(null);
-    const r = await updateReportInfo(deck.id, { title, departmentId: deptId || null, period, customerName, customerCountry }).catch(() => ({ ok: false as const, error: "保存失败" }));
+    const r = await updateReportInfo(deck.id, { title, departmentId: deptId || null, period, customerName, customerCountry }).catch(() => ({ ok: false as const, error: msg("project.info") }));
     setBusy(false);
     if (!r.ok) { setError(r.error); return; }
     router.refresh();
@@ -104,7 +104,7 @@ export function ReportInfo({ deck, canEdit, canManage, onSaved }: {
         </label>
       </div>
       <p className="text-sm text-muted">{t("负责人")} · {deck.owner || "—"}</p>
-      {error && <p className="note-warn">{translateMsg(lang, error)}</p>}
+      {error && <p className="note-warn">{sentence(lang, error)}</p>}
       <div className="flex justify-end">
         <button type="submit" className="btn-primary" disabled={!ready || !changed || busy}>{t(busy ? "保存中…" : "保存")}</button>
       </div>

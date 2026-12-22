@@ -1,8 +1,10 @@
+import { readMessage, type Message } from "@/lib/i18n/errors";
+
 /**
  * The composer's sentence and uploaded files, handed to the studio through sessionStorage and sent as its first chat
  * turn. failed are the files that could not be read, with the reason, which the studio shows and does not send.
  */
-export type FirstTurn = { message: string; attachments: { id: string; name: string }[]; failed: { name: string; reason: string }[] };
+export type FirstTurn = { message: string; attachments: { id: string; name: string }[]; failed: { name: string; reason: Message }[] };
 
 export function firstTurnKey(deckId: string): string {
   return `webdeck:first:${deckId}`;
@@ -29,7 +31,7 @@ export function takeFirstTurn(store: Pick<Storage, "getItem" | "removeItem">, de
       ? attachments.filter((a): a is { id: string; name: string } => !!a && typeof a.id === "string" && typeof a.name === "string").map((a) => ({ id: a.id, name: a.name }))
       : [];
     const lost = Array.isArray(failed)
-      ? failed.filter((f): f is { name: string; reason: string } => !!f && typeof f.name === "string" && typeof f.reason === "string").map((f) => ({ name: f.name, reason: f.reason }))
+      ? failed.filter((f): f is { name: string; reason: unknown } => !!f && typeof f.name === "string").map((f) => ({ name: f.name, reason: readMessage(f.reason) }))
       : [];
     return { message, attachments: files, failed: lost };
   } catch {

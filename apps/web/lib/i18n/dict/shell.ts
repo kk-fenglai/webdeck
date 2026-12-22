@@ -22,7 +22,6 @@ export const SHELL: Record<string, string> = {
   工程名称: "Project name",
   创建并进入工作台: "Create and open the studio",
   取消: "Cancel",
-  请填写工程名称: "Enter a project name",
   最近: "Recent",
   "今天要做什么？": "What are we making today?",
   "说一句要做什么…": "Say what you want to make…",
@@ -34,7 +33,6 @@ export const SHELL: Record<string, string> = {
   组织: "Organization",
   切换空间: "Switch space",
   个人空间: "Personal space",
-  "你已不在这个空间里，刚才的操作没有执行。": "You are no longer in that space, so nothing was changed.",
   收起侧边栏: "Collapse sidebar",
   展开侧边栏: "Expand sidebar",
   打开菜单: "Open menu",
@@ -81,7 +79,6 @@ export const SHELL: Record<string, string> = {
   "正在创建…": "Creating…",
   "正在生成…": "Generating…",
   "这些文件没有读出来，没有带上：": "These files couldn't be read and were left out:",
-  "创建失败，请重试": "Couldn't create it. Please try again.",
   填写表单新建: "Use the full form",
   要做什么: "What to make",
   // studio (components/studio, lib/studio-kinds.ts)

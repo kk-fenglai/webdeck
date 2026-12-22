@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { grantProblem, grantableLevels, inheritedAccess, linkSettings, protectHtml, publishProblem, watermarkBackground } from "./sharing";
+import { msg } from "../i18n/errors";
 import { DEFAULT_DOC_DEFAULTS, DEFAULT_SPACE_SETTINGS } from "./permissions-core";
 
 const ctx = { docDefaults: DEFAULT_DOC_DEFAULTS, space: DEFAULT_SPACE_SETTINGS };
@@ -8,7 +9,7 @@ const ctx = { docDefaults: DEFAULT_DOC_DEFAULTS, space: DEFAULT_SPACE_SETTINGS }
 test("grantProblem: editors may add collaborators up to their own level", () => {
   assert.equal(grantProblem("edit", "edit", false, ctx), null);
   assert.equal(grantProblem("edit", "view", false, ctx), null);
-  assert.match(grantProblem("edit", "manage", false, ctx)!, /高于/);
+  assert.deepEqual(grantProblem("edit", "manage", false, ctx), msg("share.level"));
 });
 
 test("grantProblem: viewers and downloaders cannot add collaborators by default", () => {
@@ -84,7 +85,7 @@ test("publishProblem: managers create the link; editors may only republish to a 
   assert.equal(publishProblem("manage", false, ctx), null);
   assert.equal(publishProblem("manage", true, ctx), null);
   assert.equal(publishProblem("edit", true, ctx), null);
-  assert.match(publishProblem("edit", false, ctx)!, /可管理/);
+  assert.deepEqual(publishProblem("edit", false, ctx), msg("publish.manage"));
   assert.ok(publishProblem("download", true, ctx));
   assert.ok(publishProblem("view", true, ctx));
   assert.ok(publishProblem(null, true, ctx));

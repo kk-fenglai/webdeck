@@ -31,9 +31,9 @@ export async function extractCardsForFile(fileId: string) {
     await db.update(knowledgeFiles).set({ status: "ready", cardsExtracted: cards.length, updatedAt: new Date() }).where(eq(knowledgeFiles.id, fileId));
     await logRun({ orgId: file.orgId, userId: file.uploadedBy, kind: "extract", input: { fileId, kind: file.kind, pages: file.pageCount }, usage, durationMs: Date.now() - started, status: "ok" });
   } catch (e) {
-    const msg = describeAiError(e, { stage: "extract", file: fileId, afterMs: Date.now() - started });
-    await db.update(knowledgeFiles).set({ status: "failed", error: msg.slice(0, 500), updatedAt: new Date() }).where(eq(knowledgeFiles.id, fileId));
-    await logRun({ orgId: file.orgId, userId: file.uploadedBy, kind: "extract", input: { fileId, kind: file.kind }, durationMs: Date.now() - started, status: "failed", error: msg });
+    const error = describeAiError(e, { stage: "extract", file: fileId, afterMs: Date.now() - started });
+    await db.update(knowledgeFiles).set({ status: "failed", error, updatedAt: new Date() }).where(eq(knowledgeFiles.id, fileId));
+    await logRun({ orgId: file.orgId, userId: file.uploadedBy, kind: "extract", input: { fileId, kind: file.kind }, durationMs: Date.now() - started, status: "failed", error });
   }
 }
 

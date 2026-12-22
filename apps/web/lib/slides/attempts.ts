@@ -2,6 +2,7 @@
 // is told. Pure, no DB.
 import type { DeckChart, DeckValue } from "../../../../packages/deck/src/data";
 import type { Rejected } from "./stream";
+import { msg, type Message } from "../i18n/errors";
 
 /** Model calls a turn may add to its first one. */
 export const MAX_REPAIRS = 2;
@@ -12,9 +13,9 @@ export type AttemptEnd =
   /** The output limit cut it off. */
   | { kind: "truncated" }
   /** The parser refused the output: invalid <data>, or it ended inside a tag. `detail` is for the model alone, see ReportEvent. */
-  | { kind: "rejected"; reason: string; detail?: string }
+  | { kind: "rejected"; reason: Message; detail: string }
   /** The API failed or the model refused. Never repaired. */
-  | { kind: "failed"; message: string }
+  | { kind: "failed"; message: Message }
   | { kind: "aborted" };
 
 type Repairable = Extract<AttemptEnd, { kind: "truncated" | "rejected" }>;
@@ -61,8 +62,8 @@ export function nextRepair(d: TurnDraft): Repair | null {
 }
 
 /** Why a call that did not complete stopped, for the run log and the person. */
-export function endReason(end: Exclude<AttemptEnd, { kind: "complete" }>): string {
-  if (end.kind === "truncated") return "输出过长被截断，请缩小范围后重试";
+export function endReason(end: Exclude<AttemptEnd, { kind: "complete" }>): Message {
+  if (end.kind === "truncated") return msg("ai.truncated");
   if (end.kind === "rejected") return end.reason;
-  return end.kind === "failed" ? end.message : "已中止";
+  return end.kind === "failed" ? end.message : msg("aborted");
 }

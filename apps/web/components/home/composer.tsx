@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowUp, Plus, X } from "lucide-react";
 import { useLang, useT } from "@/components/i18n";
-import { translateMsg } from "@/lib/i18n/core";
 import { provisionalTitle, saveFirstTurn } from "@/lib/first-turn";
 import { clearHomeDraft, readHomeDraft, saveHomeDraft } from "@/lib/home-draft";
 import { MAX_MESSAGE } from "@/lib/message-limit";
@@ -17,6 +16,7 @@ import { Dialog } from "@/components/studio/dialog";
 import { ThemeGrid } from "@/components/theme-grid";
 import { GrowingTextarea } from "@/components/growing-textarea";
 import type { DeckKind } from "@/lib/kinds";
+import { msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
 
 const noSubscribe = () => () => {};
 const MAX_FILES = 10;
@@ -42,8 +42,8 @@ export function Composer({ userId, space, aiAvailable, brand, defaultTheme }: { 
   const [text, setText] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [failed, setFailed] = useState<{ name: string; reason: string }[]>([]);
+  const [error, setError] = useState<Message | null>(null);
+  const [failed, setFailed] = useState<{ name: string; reason: Message }[]>([]);
   const [extra, setExtra] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [kind, setKind] = useState<Kind>("slides");
@@ -97,26 +97,26 @@ export function Composer({ userId, space, aiAvailable, brand, defaultTheme }: { 
     if (!aiAvailable || !message || busy) return;
     setFailed([]);
     if (message.length > MAX_MESSAGE) {
-      setError(t("内容太长了：现在 {n} 字，最多 {max} 字。请删减一些，或把资料存成文件，用左边的加号添加。", { n: message.length, max: MAX_MESSAGE }));
+      setError(msg("turn.tooLong", { n: message.length, max: MAX_MESSAGE }));
       return;
     }
     setError(null);
     setBusy(true);
-    let r: { id: string } | { error: string };
+    let r: { id: string } | { error: Message };
     try {
       const title = provisionalTitle(message);
       r = kind === "page" ? await startPage(space, { title }) : await startReport(space, { title, theme });
     } catch {
-      r = { error: "创建失败，请重试" };
+      r = { error: msg("project.create") };
     }
     if ("error" in r) { setError(r.error); setBusy(false); return; }
     const attachments: { id: string; name: string }[] = [];
-    const lost: { name: string; reason: string }[] = [];
+    const lost: { name: string; reason: Message }[] = [];
     for (const file of files) {
       try {
         const res = await attachFile(`/api/slides/${r.id}/files`, file, space);
         const json = await res.json().catch(() => ({}));
-        if (!res.ok || json.status === "failed" || !json.fileId) throw new UserError(typeof json.error === "string" ? json.error : "");
+        if (!res.ok || json.status === "failed" || !json.fileId) throw new UserError(readMessage(json.error));
         attachments.push({ id: json.fileId, name: json.name ?? file.name });
       } catch (e) {
         lost.push({ name: file.name, reason: uploadProblem(e) });
@@ -183,10 +183,10 @@ export function Composer({ userId, space, aiAvailable, brand, defaultTheme }: { 
       {failed.length > 0 && (
         <div className="note-warn mt-3">
           {t("这些文件没有读出来，没有带上：")}
-          {failed.map((f, i) => <div key={`${f.name}-${i}`}>{f.name} · {translateMsg(lang, f.reason)}</div>)}
+          {failed.map((f, i) => <div key={`${f.name}-${i}`}>{f.name} · {sentence(lang, f.reason)}</div>)}
         </div>
       )}
-      {error && <p className="note-warn mt-3">{translateMsg(lang, error)}</p>}
+      {error && <p className="note-warn mt-3">{sentence(lang, error)}</p>}
     </form>
   );
 }

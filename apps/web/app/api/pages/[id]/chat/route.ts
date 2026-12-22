@@ -3,6 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { authorOf } from "@/lib/author";
 import { db } from "@/lib/db";
 import { deckMessages } from "@/lib/db/schema";
+import type { Refused } from "@/lib/i18n/errors";
 import { getLang } from "@/lib/i18n/server";
 import { currentProject, currentUser } from "@/lib/tenant";
 import { unlinkedAttachments } from "@/lib/slides/content";
@@ -60,7 +61,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   // Strict: a turn already running, by anyone and also by this user (another tab, a double submit), keeps this one out
   // before its message is stored. From here the lock is released by runPageTurn, or below if storing fails.
   if (!(await acquireLock(deck.id, m.user.id, { renew: false }))) {
-    return NextResponse.json({ error: busyMessage(await lockHolderName(deck.id, m.user.id)) }, { status: 409 });
+    return NextResponse.json({ error: busyMessage(await lockHolderName(deck.id, m.user.id)) } satisfies Refused, { status: 409 });
   }
   let userMessage: typeof deckMessages.$inferSelect;
   try {

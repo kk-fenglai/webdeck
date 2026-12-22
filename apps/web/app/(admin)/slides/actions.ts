@@ -16,7 +16,7 @@ import { nextTitle, pageLang } from "@/lib/first-turn";
 import { revokePublication, snapshotLanguages } from "@/lib/publish";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
 import { translateMarkdown } from "@/lib/ai/translate";
-import { aiAvailable, AI_UNAVAILABLE, describeAiError } from "@/lib/ai/client";
+import { aiAvailable, describeAiError } from "@/lib/ai/client";
 import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { reportDefaults } from "@/lib/slides/new-report";
@@ -25,20 +25,21 @@ import { UserError } from "@/lib/errors";
 import type { Action } from "@/lib/slides/permissions-core";
 import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/slides/sharing";
 import type { Level } from "@/lib/slides/types";
+import { errorQuery, msg, type Message } from "@/lib/i18n/errors";
 
 /** Cookie holding the department last used for new slides (the default on /slides/new). */
 const LAST_DEPARTMENT = "report_dept";
 
-/** Result of a share-dialog action: expected failures come back as a message instead of a thrown error. */
-export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: string };
+/** Result of a share-dialog action: expected failures come back as a reason instead of a thrown error. */
+export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: Message };
 
 async function attempt<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
   try {
     return { ok: true, value: await fn() };
   } catch (e) {
     unstable_rethrow(e);
-    if (e instanceof UserError) return { ok: false, error: e.message };
-    if (e instanceof Error && e.message === "forbidden") return { ok: false, error: "没有权限" };
+    if (e instanceof UserError) return { ok: false, error: e.said };
+    if (e instanceof Error && e.message === "forbidden") return { ok: false, error: msg("forbidden") };
     throw e;
   }
 }
@@ -62,7 +63,7 @@ const shared = (id: string, action: Action) => spaceDeck(id, action, () => true)
  * Starts a web page: a deck written by talking to the AI. With a department it is that department's report for
  * `period`, in the author's interface language; without one it belongs to its author alone until shared.
  */
-export async function startReport(space: string, input: { departmentId?: string | null; period?: string; title?: string; theme?: string }): Promise<{ id: string } | { error: string }> {
+export async function startReport(space: string, input: { departmentId?: string | null; period?: string; title?: string; theme?: string }): Promise<{ id: string } | { error: Message }> {
   const m = await requireSpace(space);
   const given = String(input.title ?? "").trim().slice(0, 120);
   let dept: typeof departments.$inferSelect | undefined;
@@ -72,11 +73,11 @@ export async function startReport(space: string, input: { departmentId?: string 
     period = String(input.period ?? "").trim().slice(0, 32);
     [dept] = await db.select().from(departments)
       .where(and(eq(departments.id, String(input.departmentId)), eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).limit(1);
-    if (!dept || !period) return { error: "请选择部门并填写时间段" };
+    if (!dept || !period) return { error: msg("department.period") };
     report = reportDefaults(await getLang(), dept.name, period);
   }
   const title = given || report?.title;
-  if (!title) return { error: "请填写工程名称" };
+  if (!title) return { error: msg("project.name") };
   const [deck] = await db.insert(decks).values({
     orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: dept?.id ?? null, period, title,
     lang: report?.lang ?? pageLang(title), theme: parseTheme(input.theme, m.org.settings.defaultTheme), markdown: "",
@@ -106,7 +107,7 @@ export async function createReport(space: string, formData: FormData) {
     period: String(formData.get("period") ?? ""),
     title: String(formData.get("title") ?? ""),
   });
-  if ("error" in r) redirect("/slides/new?error=" + encodeURIComponent(r.error));
+  if ("error" in r) redirect(`/slides/new?${errorQuery(r.error)}`);
   redirect(`/slides/${r.id}`);
 }
 
@@ -139,7 +140,7 @@ export async function updateReportInfo(deckId: string, input: { title: string; d
   return attempt(async () => {
     const { m, deck } = await slides(deckId, "edit");
     const title = String(input.title ?? "").trim().slice(0, 120);
-    if (!title) throw new UserError("请填写工程名称");
+    if (!title) throw new UserError(msg("project.name"));
     const departmentId = input.departmentId || null;
     const period = departmentId ? String(input.period ?? "").trim().slice(0, 32) : null;
     if (departmentId !== deck.departmentId || period !== deck.period) {
@@ -147,7 +148,7 @@ export async function updateReportInfo(deckId: string, input: { title: string; d
       if (departmentId) {
         const [dept] = await db.select({ id: departments.id }).from(departments)
           .where(and(eq(departments.id, departmentId), eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).limit(1);
-        if (!dept || !period) throw new UserError("请选择部门并填写时间段");
+        if (!dept || !period) throw new UserError(msg("department.period"));
       }
     }
     const customer = (v: string | undefined, was: string | null) => (v === undefined ? was : v.trim().slice(0, 120) || null);
@@ -168,7 +169,7 @@ export async function updateReportInfo(deckId: string, input: { title: string; d
 export async function saveReportText(deckId: string, markdown: string): Promise<ActionResult<null>> {
   return attempt(async () => {
     const { deck } = await slides(deckId, "edit");
-    if (!markdown.trim() || markdown.length > 400_000) throw new UserError("内容无效");
+    if (!markdown.trim() || markdown.length > 400_000) throw new UserError(msg("content.invalid"));
     const title = nextTitle(deck.title, deck.markdown, markdown) ?? deck.title;
     await db.update(decks).set({ markdown, title, lang: contentLang(slidesText(markdown), deck.lang), updatedAt: new Date() }).where(eq(decks.id, deckId));
     return null;
@@ -197,7 +198,7 @@ async function formTarget(id: string, action: Action, tab: string) {
     if (e instanceof Error && e.message === "forbidden") return null;
     throw e;
   });
-  if (!r) redirect(`/slides/${id}?tab=${tab}&error=${encodeURIComponent("没有权限")}`);
+  if (!r) redirect(`/slides/${id}?tab=${tab}&${errorQuery(msg("forbidden"))}`);
   return r;
 }
 
@@ -217,7 +218,7 @@ export async function publishSlides(formData: FormData) {
     expiresAt: expires ? new Date(expires + "T23:59:59") : null,
     requireEmail: formData.get("requireEmail") === "on",
   }).catch((e) => { if (e instanceof PublishRefused) return e; throw e; });
-  if (done instanceof PublishRefused) redirect(`/slides/${id}?tab=publish&error=${encodeURIComponent(done.message)}`);
+  if (done instanceof PublishRefused) redirect(`/slides/${id}?tab=publish&${errorQuery(done.said)}`);
   revalidatePath(`/slides/${id}`);
   redirect(`/slides/${id}?tab=publish&published=${done.outcome === "new" ? "1" : done.outcome}`);
 }
@@ -241,7 +242,7 @@ export async function restoreSlidesVersion(deckId: string, version: number): Pro
     if (!(await acquireLock(deckId, m.user.id, { renew: false }))) throw new UserError(busyMessage(await lockHolderName(deckId, m.user.id)));
     try {
       const restored = await restoreVersion(deckId, m.org, m.user.id, version);
-      if (!restored) throw new UserError("版本不存在");
+      if (!restored) throw new UserError(msg("version.missing"));
       revalidatePath(`/slides/${deckId}`);
       return { markdown: restored.markdown, data: restored.data };
     } finally {
@@ -253,6 +254,8 @@ export async function restoreSlidesVersion(deckId: string, version: number): Pro
 // ---------- Translations: editing them spends AI quota, so they need 可编辑 ----------
 
 const languagesTab = (id: string, q: Record<string, string> = {}) => `/slides/${id}?${new URLSearchParams({ tab: "languages", ...q })}`;
+const languagesFailed = (id: string, e: Message) => `${languagesTab(id)}&${errorQuery(e)}`;
+const translateFailed = (e: unknown) => msg("translate.failed", { reason: describeAiError(e) });
 
 async function translateInto(m: Membership, deck: typeof decks.$inferSelect, lang: string) {
   const { markdown, provider } = await translateMarkdown({ orgId: m.org.id, deckId: deck.id, userId: m.user.id, markdown: deck.markdown, from: deck.lang, to: lang });
@@ -266,9 +269,9 @@ export async function translateSlides(formData: FormData) {
   const lang = String(formData.get("lang") ?? "");
   const { m, deck } = await formTarget(id, "edit", "languages");
   if (!lang || lang === deck.lang) redirect(languagesTab(id));
-  if (!aiAvailable()) redirect(languagesTab(id, { error: AI_UNAVAILABLE }));
-  const failed = await translateInto(m, deck, lang).then(() => null, (e) => "翻译失败：" + describeAiError(e));
-  if (failed) redirect(languagesTab(id, { error: failed }));
+  if (!aiAvailable()) redirect(languagesFailed(id, msg("ai.unavailable")));
+  const failed = await translateInto(m, deck, lang).then(() => null, translateFailed);
+  if (failed) redirect(languagesFailed(id, failed));
   revalidatePath(`/slides/${id}`);
   redirect(languagesTab(id, { done: lang }));
 }
@@ -278,8 +281,8 @@ export async function translateAllStaleSlides(formData: FormData) {
   const { m, deck } = await formTarget(id, "edit", "languages");
   const stale = await db.select({ lang: deckTranslations.lang }).from(deckTranslations).where(and(eq(deckTranslations.deckId, id), eq(deckTranslations.stale, true), ne(deckTranslations.lang, deck.lang)));
   for (const { lang } of stale) {
-    const failed = await translateInto(m, deck, lang).then(() => null, (e) => "翻译失败：" + describeAiError(e));
-    if (failed) redirect(languagesTab(id, { error: failed }));
+    const failed = await translateInto(m, deck, lang).then(() => null, translateFailed);
+    if (failed) redirect(languagesFailed(id, failed));
   }
   revalidatePath(`/slides/${id}`);
   redirect(languagesTab(id, { done: "all" }));
@@ -391,7 +394,7 @@ async function inOrg(orgId: string, p: Principal): Promise<boolean> {
 export async function grant(deckId: string, principal: Principal, level: Level): Promise<ActionResult<ShareState>> {
   return attempt(async () => {
     const { m, deck } = await shared(deckId, "addCollaborator");
-    if (!LEVELS.includes(level) || !(await inOrg(m.org.id, principal))) throw new UserError("协作者无效");
+    if (!LEVELS.includes(level) || !(await inOrg(m.org.id, principal))) throw new UserError(msg("share.collaborator"));
     const access = await accessFor(m.user.id, m.org.id, deck);
     const [existing] = await db.select({ id: deckPermissions.id }).from(deckPermissions)
       .where(and(eq(deckPermissions.deckId, deckId), eq(deckPermissions.principalKind, principal.kind), eq(deckPermissions.principalId, principal.id))).limit(1);
@@ -418,7 +421,7 @@ export async function revoke(deckId: string, permissionId: string): Promise<Acti
 export async function setVisibility(deckId: string, visibility: Visibility): Promise<ActionResult<ShareState>> {
   return attempt(async () => {
     const { m, deck } = await shared(deckId, "manage");
-    if (!["inherit", "private", "org"].includes(visibility)) throw new UserError("可见范围无效");
+    if (!["inherit", "private", "org"].includes(visibility)) throw new UserError(msg("share.visibility"));
     await db.update(decks).set({ visibility, updatedAt: new Date() }).where(eq(decks.id, deckId));
     revalidatePath("/home");
     return shareState(m.org.id, { ...deck, visibility });

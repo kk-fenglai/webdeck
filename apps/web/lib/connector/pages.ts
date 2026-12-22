@@ -19,6 +19,7 @@ import { contentLang, firstLang, htmlLang, langCode, pageText, slidesText } from
 import { appUrl, shareUrl } from "@/lib/urls";
 import { ConnectorError, contentProblem, freePageHtml, mergeData, type ChartInput, type ValueInput } from "./content";
 import { GENERATION_START, INTERRUPTED, turnState, type TurnState } from "./limits";
+import { sentence } from "@/lib/i18n/errors";
 
 type Deck = typeof decks.$inferSelect;
 
@@ -64,13 +65,13 @@ async function lastTurn(deck: Deck): Promise<TurnState | { status: "resume" }> {
     db.select({ error: generations.error }).from(generations).where(and(since, eq(generations.status, "failed"))).orderBy(desc(generations.createdAt)).limit(1),
     db.select({ n: count() }).from(generations).where(and(since, sql`${generations.input}->>'stage' = ${GENERATION_START}`)),
   ]);
-  return turnState({ lastRole: "user", running: false, failure: run?.error ?? null, attempts: started?.n ?? 0 });
+  return turnState({ lastRole: "user", running: false, failure: run?.error ? sentence("en", run.error) : null, attempts: started?.n ?? 0 });
 }
 
 const sourcesOf = async (deckId: string) => {
   const rows = await db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name, status: knowledgeFiles.status, error: knowledgeFiles.error, url: knowledgeFiles.sourceUrl })
     .from(deckSources).innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deckId)).orderBy(deckSources.addedAt);
-  return rows.map((f) => ({ id: f.id, name: f.name, ...(f.url ? { url: f.url } : {}), ...(f.status === "failed" ? { read: false, error: f.error } : { read: true }) }));
+  return rows.map((f) => ({ id: f.id, name: f.name, ...(f.url ? { url: f.url } : {}), ...(f.status === "failed" ? { read: false, error: f.error && sentence("en", f.error) } : { read: true }) }));
 };
 
 /**
@@ -194,7 +195,7 @@ async function updateFreePage(m: Membership, deck: Deck, input: UpdateInput) {
     const [fresh] = await db.select().from(decks).where(eq(decks.id, deck.id)).limit(1);
     if (!fresh || revisionOf(fresh) !== input.revision) throw new ConnectorError(STALE);
     // the version first: a rename must not be kept when the save it came with fails
-    if (html !== undefined) await createPageVersion(fresh, html, m.user.id, VERSION_NOTE, fresh.currentVersionId).catch((e) => { throw e instanceof UserError ? new ConnectorError(`Nothing was saved: ${e.message}`) : e; });
+    if (html !== undefined) await createPageVersion(fresh, html, m.user.id, VERSION_NOTE, fresh.currentVersionId).catch((e) => { throw e instanceof UserError ? new ConnectorError(`Nothing was saved: ${sentence("en", e.said)}`) : e; });
     if (title !== undefined) await db.update(decks).set({ title, updatedAt: new Date() }).where(eq(decks.id, deck.id));
   } finally {
     await releaseLock(deck.id, m.user.id);
@@ -235,7 +236,7 @@ export async function deletePage(m: Membership, id: string) {
 
 export async function publishPage(m: Membership, id: string) {
   const deck = await own(m, id);
-  const { pub } = await publishReportAs(m.user.id, m.org, deck).catch((e) => { throw e instanceof PublishRefused ? new ConnectorError(e.message) : e; });
+  const { pub } = await publishReportAs(m.user.id, m.org, deck).catch((e) => { throw e instanceof PublishRefused ? new ConnectorError(sentence("en", e.said)) : e; });
   const [now] = await db.select({ updatedAt: decks.updatedAt }).from(decks).where(eq(decks.id, deck.id)).limit(1);
   // publishing touches the page, so the revision Claude holds is renewed here rather than by another read
   return { id: deck.id, public_url: shareUrl(pub.slug), version: pub.version, revision: revisionOf(now) };

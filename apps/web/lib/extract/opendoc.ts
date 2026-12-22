@@ -3,12 +3,13 @@ import type JSZip from "jszip";
 import type { PageText } from "@/lib/db/schema";
 import { decodeEntities, htmlText, imageMarker, normalize, textPages, type Collector } from "./text";
 import { passwordProtected, UnreadableFile } from "./sniff";
+import { msg } from "@/lib/i18n/errors";
 
 /** An .odt is split like any long text; an .odp gives one page per slide. Pictures are marked where they sit. */
 export async function odfPages(zip: JSZip, slides: boolean, { collect }: Collector): Promise<PageText[]> {
   if ((await zip.file("META-INF/manifest.xml")?.async("string"))?.includes("manifest:encryption-data")) throw passwordProtected();
   const xml = await zip.file("content.xml")?.async("string");
-  if (!xml) throw new UnreadableFile("文件已损坏，读不出文字");
+  if (!xml) throw new UnreadableFile(msg("file.damaged"));
   const body = xml.slice(Math.max(0, xml.indexOf("<office:body"))).replace(/<(text:tracked-changes|office:annotation|text:note-citation|svg:title|svg:desc)\b[\s\S]*?<\/\1>/g, "");
   const marks: string[] = [];
   for (const [, href] of body.matchAll(IMAGE)) {
@@ -37,7 +38,7 @@ export async function epubPages(zip: JSZip): Promise<PageText[]> {
   const container = await zip.file("META-INF/container.xml")?.async("string");
   const opfPath = container?.match(/<rootfile\b[^>]*\bfull-path="([^"]+)"/)?.[1];
   const opf = opfPath ? await zip.file(opfPath)?.async("string") : undefined;
-  if (!opfPath || !opf) throw new UnreadableFile("文件已损坏，读不出文字");
+  if (!opfPath || !opf) throw new UnreadableFile(msg("file.damaged"));
   const dir = opfPath.includes("/") ? opfPath.slice(0, opfPath.lastIndexOf("/") + 1) : "";
   const attr = (tag: string, name: string) => tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1];
   const hrefs = new Map<string, string>();
@@ -51,7 +52,7 @@ export async function epubPages(zip: JSZip): Promise<PageText[]> {
   for (const [tag] of opf.matchAll(/<itemref\b[^>]*>/g)) {
     const href = hrefs.get(attr(tag, "idref") ?? "");
     if (!href) continue;
-    if (locked.includes(`"${dir}${href}"`)) throw new UnreadableFile("这本电子书有版权保护（DRM），读不出文字");
+    if (locked.includes(`"${dir}${href}"`)) throw new UnreadableFile(msg("file.drm"));
     const html = await zip.file(dir + decodeURIComponent(decodeEntities(href)).split("#")[0])?.async("string");
     if (html) chapters.push(htmlText(html));
   }

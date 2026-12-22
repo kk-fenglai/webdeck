@@ -1,5 +1,6 @@
 import { and, eq, gt, ne, or, isNull, lte } from "drizzle-orm";
 import { decks, users } from "@/lib/db/schema";
+import { msg, type Message } from "@/lib/i18n/errors";
 
 export const LOCK_TTL_MS = 5 * 60_000;
 
@@ -76,4 +77,4 @@ export async function lockView(deck: { id: string; lockedBy: string | null; lock
 }
 
 /** What a turn that cannot take the lock tells its author. */
-export const busyMessage = (holder: string | null) => (holder ? `${holder} 正在让 AI 修改，请稍等` : "这个页面正在修改中，请稍等");
+export const busyMessage = (holder: string | null): Message => (holder ? msg("page.busyBy", { name: holder }) : msg("page.busy"));

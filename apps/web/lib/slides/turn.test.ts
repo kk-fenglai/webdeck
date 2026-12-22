@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { msg } from "../i18n/core";
+import { msg } from "../i18n/errors";
 import { assembleMarkdown, carryReferencedValues, completedTurns, dedupeByKey, otherSlideNotices, pickCharts, removeSlide, reportSlides, turnNotices } from "./turn";
 import type { DeckChart, DeckValue } from "../../../../packages/deck/src/data";
 
@@ -34,7 +34,7 @@ test("slide scope keeps frontmatter and inserts every returned slide in place", 
 });
 
 test("slide scope rejects an index outside the deck", () => {
-  assert.throws(() => assembleMarkdown("# one", ["## x"], 3), /那一页已经不在了/);
+  assert.throws(() => assembleMarkdown("# one", ["## x"], 3), { message: "slide.gone" });
 });
 
 test("removeSlide drops one page and keeps frontmatter", () => {
@@ -44,12 +44,12 @@ test("removeSlide drops one page and keeps frontmatter", () => {
 });
 
 test("removeSlide keeps the last page and rejects a missing one", () => {
-  assert.throws(() => removeSlide("# one", 0), /至少保留一页/);
-  assert.throws(() => removeSlide("# one\n\n---\n\n## two", 2), /第 3 页不存在/);
+  assert.throws(() => removeSlide("# one", 0), { message: "slide.last" });
+  assert.throws(() => removeSlide("# one\n\n---\n\n## two", 2), { said: msg("slide.missing", { n: 3 }) });
 });
 
 test("no slides is an error", () => {
-  assert.throws(() => assembleMarkdown("# one", [], null), /没有输出页面/);
+  assert.throws(() => assembleMarkdown("# one", [], null), { message: "ai.noSlides" });
 });
 
 test("carryReferencedValues keeps unedited values the new deck still uses, following charts and derived inputs", () => {
@@ -86,7 +86,7 @@ test("pickCharts: incoming wins; deck scope keeps only charts the Markdown refer
 test("turnNotices describes dropped, corrected and source-changed values and style problems in the reply's language", () => {
   const what = {
     labels: { a: "7月收入", b: "8月收入", c: "流失客户" },
-    dropped: [{ key: "a", reason: msg("找不到工作表 {sheet}", { sheet: "月度汇总" }) }],
+    dropped: [{ key: "a", reason: msg("value.noSheet", { sheet: "月度汇总" }) }],
     corrected: [{ key: "b", from: 460, to: 465 }],
     sourceChanged: [{ key: "c", edited: 4, fileNow: 3 }],
     mismatched: [{ key: "a", claimed: "25%", shown: "300%" }],
@@ -110,7 +110,7 @@ test("turnNotices describes dropped, corrected and source-changed values and sty
 
 test("turnNotices falls back to the key and is empty when nothing happened", () => {
   assert.deepEqual(turnNotices({ labels: {}, dropped: [], corrected: [], sourceChanged: [], mismatched: [], styleProblems: [] }, "zh"), []);
-  assert.deepEqual(turnNotices({ labels: {}, dropped: [{ key: "x", reason: msg("r") }], corrected: [], sourceChanged: [], mismatched: [], styleProblems: [] }, "zh"), ["「x」没有采用：r"]);
+  assert.deepEqual(turnNotices({ labels: {}, dropped: [{ key: "x", reason: msg("value.notObject") }], corrected: [], sourceChanged: [], mismatched: [], styleProblems: [] }, "zh"), ["「x」没有采用：不是对象"]);
 });
 
 test("completedTurns keeps user+assistant pairs, skips failed turns and keeps the last N", () => {

@@ -5,15 +5,16 @@ import { db } from "@/lib/db";
 import { apiTokens } from "@/lib/db/schema";
 import { requireMembership, requireSpace } from "@/lib/tenant";
 import { MAX_TOKENS, newToken } from "@/lib/api-tokens";
+import { msg, type Message } from "@/lib/i18n/errors";
 
 /** Makes an access token for the caller. The token itself is returned here and nowhere else, ever. */
-export async function createApiToken(space: string, name: string): Promise<{ ok: true; token: string } | { ok: false; error: string }> {
+export async function createApiToken(space: string, name: string): Promise<{ ok: true; token: string } | { ok: false; error: Message }> {
   const m = await requireSpace(space);
   const label = String(name ?? "").trim().slice(0, 60);
-  if (!label) return { ok: false, error: "请给令牌起个名字" };
+  if (!label) return { ok: false, error: msg("token.name") };
   const live = await db.select({ id: apiTokens.id }).from(apiTokens)
     .where(and(eq(apiTokens.userId, m.user.id), eq(apiTokens.orgId, m.org.id), isNull(apiTokens.revokedAt)));
-  if (live.length >= MAX_TOKENS) return { ok: false, error: "令牌数量已到上限，请先撤销不用的" };
+  if (live.length >= MAX_TOKENS) return { ok: false, error: msg("token.limit") };
   const { token, hash, prefix } = newToken();
   await db.insert(apiTokens).values({ userId: m.user.id, orgId: m.org.id, name: label, hash, prefix });
   revalidatePath("/settings/account");

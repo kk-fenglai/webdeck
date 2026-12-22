@@ -2,9 +2,9 @@ import "../connector/test-env";
 import test from "node:test";
 import assert from "node:assert/strict";
 import OpenAI from "openai";
-import { AI_INTERRUPTED } from "../ai/client";
 import { reportMessages, type ReportStreamOpts, type StreamEnd } from "../ai/slides";
 import type { decks, orgs } from "../db/schema";
+import { msg } from "../i18n/errors";
 import type { KnowledgeCard } from "../knowledge/cards";
 import { runTurn, type TurnEvent, type TurnIo } from "./run-turn";
 
@@ -91,7 +91,7 @@ test("invalid <data> with nothing kept is asked for again once, with the parser'
   const sent = reportMessages(t.calls[1]);
   assert.deepEqual(sent.map((m) => m.role), ["user"]);
   assert.ok(repair.cause.detail && sent[0].content.includes(repair.cause.detail));
-  assert.match(t.logs[0].error ?? "", /JSON/);
+  assert.deepEqual(t.logs[0].error, msg("ai.badData"));
   assert.equal(t.logs[1].input.repair, "retry");
 });
 
@@ -103,13 +103,13 @@ test("after two repairs the turn fails with the last call's own reason and saves
   ]);
   const outcome = await t.outcome;
   assert.ok(outcome.status === "failed");
-  assert.match(outcome.message, /<slide>/);
+  assert.deepEqual(outcome.message, msg("ai.cutOff"));
   assert.equal(t.calls.length, 3);
   assert.equal(t.saved.length, 0);
   assert.deepEqual(t.slides(), [[0, "# 一"], [1, "## 二"], [2, "## 三"]]);
-  assert.equal(t.logs.at(-1)?.error, outcome.message);
+  assert.deepEqual(t.logs.at(-1)?.error, outcome.message);
   assert.deepEqual(t.logs.map((l) => l.status), ["failed", "failed", "failed"]);
-  assert.notEqual(t.logs[0].error, outcome.message);
+  assert.notDeepEqual(t.logs[0].error, outcome.message);
 });
 
 test("a one-slide change that is cut off is asked for again, and its slide is shown once at its own place", async () => {
@@ -127,9 +127,9 @@ test("a turn that keeps nothing starts over only once", async () => {
   const t = turn([["<slide>\n半", end("truncated")], ["<slide>\n半", end("truncated")]]);
   const outcome = await t.outcome;
   assert.ok(outcome.status === "failed");
-  assert.match(outcome.message, /截断/);
+  assert.deepEqual(outcome.message, msg("ai.truncated"));
   assert.equal(t.calls.length, 2);
-  assert.equal(t.logs.at(-1)?.error, outcome.message);
+  assert.deepEqual(t.logs.at(-1)?.error, outcome.message);
 });
 
 test("an abort between two calls stops the turn: no further call, nothing saved", async () => {
@@ -151,9 +151,9 @@ test("an abort during a call stops the turn", async () => {
 
 test("an API error or a refusal is not repaired", async () => {
   const failed = turn([[slide("# 一"), new OpenAI.APIError(undefined, { message: "connection reset" }, undefined, undefined)]]);
-  assert.deepEqual(await failed.outcome, { status: "failed", message: AI_INTERRUPTED });
+  assert.deepEqual(await failed.outcome, { status: "failed", message: msg("ai.interrupted") });
   assert.equal(failed.calls.length, 1);
-  assert.equal(failed.logs[0].error, AI_INTERRUPTED);
+  assert.deepEqual(failed.logs[0].error, msg("ai.interrupted"));
 
   const refused = turn([[end("refused")]]);
   assert.equal((await refused.outcome).status, "failed");
@@ -191,8 +191,8 @@ test("an answer without a page is kept as a reply: no version, no error", async 
 
 test("with nobody to answer, a question fails the turn and is its logged reason", async () => {
   const t = turn([["<reply>想做什么？</reply>", end()]], { mayAsk: false });
-  assert.deepEqual(await t.outcome, { status: "failed", message: "想做什么？" });
-  assert.equal(t.logs.at(-1)?.error, "想做什么？");
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("ai.asked", { reply: "想做什么？" }) });
+  assert.deepEqual(t.logs.at(-1)?.error, msg("ai.asked", { reply: "想做什么？" }));
   assert.deepEqual([t.replies.length, t.saved.length], [0, 0]);
 });
 
