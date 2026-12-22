@@ -89,7 +89,7 @@ export const LANDING: Record<string, string> = {
   "我的方案会被锁在这里吗？": "Are my proposals locked in?",
   "不会。WebDeck 格式开源（MIT），每份方案都是一个 HTML 文件，随时可以带走。": "No. The WebDeck format is open source (MIT). Every proposal is one HTML file you can take with you.",
   "三个": "Three",
-  "照着做一遍": "to follow step by step",
+  "，照着做一遍": "to follow step by step",
   "示例提醒": "Example alerts",
   "打开@alert": "Opened.",
   "的那一刻，你就知道": "You know right away.",

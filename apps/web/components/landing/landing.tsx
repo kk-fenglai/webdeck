@@ -355,7 +355,7 @@ function Cases({ cards }: { cards: GuideCard[] }) {
   return (
     <div id="cases" className="on-ink scroll-mt-[58px] pb-[80px] pt-[120px]">
       <div className="mx-auto max-w-[1200px] px-3">
-        <h3 className="h2 max-w-[780px]">{t("三个")}{sp}<Em>{t("示例")}</Em>{sp}{t("照着做一遍")}</h3>
+        <h3 className="h2 max-w-[780px]">{t("三个")}{sp}<Em>{t("示例")}</Em>{sp}{t("，照着做一遍")}</h3>
         <div className="mt-[60px] flex flex-col gap-[10px] md:flex-row">
           {cards.map((c) => (
             <Link key={c.slug} href={`/guides/${c.slug}`} className="work-card reveal relative h-[650px] block w-full overflow-hidden rounded-[14px] md:w-auto md:flex-1">

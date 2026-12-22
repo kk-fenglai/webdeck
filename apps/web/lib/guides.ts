@@ -323,14 +323,14 @@ export const GUIDES: Guide[] = [
       },
     ],
     tips: [
-      { zh: "讲稿可以让 AI 写进备注：“给每页写两三句讲稿，放在备注里。”备注不显示在页面上。", en: "The AI can write your talking points: “Add two or three sentences of speaker notes to each slide.” Notes do not show on the page." },
+      { zh: "讲稿可以让 AI 写进备注：“给每页写两三句讲稿，放在备注里。”放映时按 N 键显示。备注会跟着链接一起发出去，别写不想让读者看到的话。", en: "The AI can write your talking points: “Add two or three sentences of speaker notes to each slide.” Press N while presenting to show them. Notes go out with the link, so leave out anything readers should not see." },
     ],
   },
   {
     slug: "german-version", kind: "example", img: "1568992687947-868a62a9f521",
     tag: { zh: "示例 · 多语言", en: "Example · Multilingual" },
     title: { zh: "德语买家看德语版", en: "German buyers read it in German" },
-    note: { zh: "同一个链接，按读者的浏览器语言显示，型号和品牌名保持不变。", en: "One link that follows the reader's browser language, with models and brand names left as they are." },
+    note: { zh: "同一个链接，按读者的浏览器语言显示，型号和品牌名可以固定不译。", en: "One link that follows the reader's browser language, with models and brand names kept as you set them." },
     intro: {
       zh: "假设你有一份英文产品方案，德国买家想看德语。不用另做一份：翻译加在同一份幻灯片里，用同一个链接。",
       en: "Say you have a proposal in English and a German buyer would rather read German. There is no need for a second copy. The translation lives with the same slides, under the same link.",
