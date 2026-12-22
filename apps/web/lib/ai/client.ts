@@ -4,17 +4,18 @@ import { zodResponseFormat } from "openai/helpers/zod";
 import type { z } from "zod";
 import { db } from "@/lib/db";
 import { generations } from "@/lib/db/schema";
+import { filled } from "@/lib/env";
 
 /**
  * Every call goes to one OpenAI-compatible endpoint: OpenRouter by default, so any model it lists (Gemini, Claude, DeepSeek…)
  * is a matter of OPENAI_MODEL. Point OPENAI_BASE_URL elsewhere to use another compatible provider.
  */
-const BASE_URL = process.env.OPENAI_BASE_URL ?? "https://openrouter.ai/api/v1";
-export const MODEL = process.env.OPENAI_MODEL ?? "google/gemini-4-neon";
+const BASE_URL = filled(process.env.OPENAI_BASE_URL) ?? "https://openrouter.ai/api/v1";
+export const MODEL = filled(process.env.OPENAI_MODEL) ?? "google/gemini-4-neon";
 /** The model that is sent pictures; it must accept image input. */
-export const VISION_MODEL = process.env.OPENAI_VISION_MODEL ?? MODEL;
+export const VISION_MODEL = filled(process.env.OPENAI_VISION_MODEL) ?? MODEL;
 /** The model that draws page images; it must output images through chat completions. */
-export const IMAGE_MODEL = process.env.OPENAI_IMAGE_MODEL ?? "google/gemini-nano-banana-3";
+export const IMAGE_MODEL = filled(process.env.OPENAI_IMAGE_MODEL) ?? "google/gemini-nano-banana-3";
 export const MOCK = process.env.WEBDECK_AI_MOCK === "1";
 
 export type Usage = { input_tokens: number; output_tokens: number };

@@ -5,7 +5,7 @@ import { DrizzleAdapter } from "@auth/drizzle-adapter";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { users, accounts, sessions, verificationTokens } from "@/lib/db/schema";
-import { sendEmail } from "@/lib/email";
+import { mailFrom, sendEmail } from "@/lib/email";
 import { verifyUserPassword } from "@/lib/password";
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -28,7 +28,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       },
     }),
     Resend({
-      from: process.env.EMAIL_FROM ?? "WebDeck <onboarding@resend.dev>",
+      from: mailFrom(),
       apiKey: process.env.RESEND_API_KEY ?? "missing",
       async sendVerificationRequest({ identifier, url }) {
         const host = new URL(url).host;
