@@ -2,7 +2,7 @@
 import { cookies } from "next/headers";
 import { notFound, redirect, unstable_rethrow } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { and, asc, eq, ilike, inArray, isNull, ne, or } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, isNull, or } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
 import { deckPermissions, deckTranslations, deckValues, decks, departments, members, publications, users } from "@/lib/db/schema";
@@ -11,7 +11,6 @@ import { accessFor, loadSpace, requireLevel } from "@/lib/slides/permissions";
 import { loadDeckData, restoreVersion } from "@/lib/slides/store";
 import { applyManualEdit } from "@/lib/slides/studio";
 import { periodFor } from "@/lib/slides/period";
-import { contentLang, slidesText } from "@/lib/content-lang";
 import { nextTitle, pageLang } from "@/lib/first-turn";
 import { revokePublication, snapshotLanguages } from "@/lib/publish";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
@@ -171,7 +170,7 @@ export async function saveReportText(deckId: string, markdown: string): Promise<
     const { deck } = await slides(deckId, "edit");
     if (!markdown.trim() || markdown.length > 400_000) throw new ActionError("内容无效");
     const title = nextTitle(deck.title, deck.markdown, markdown) ?? deck.title;
-    await db.update(decks).set({ markdown, title, lang: contentLang(slidesText(markdown), deck.lang), updatedAt: new Date() }).where(eq(decks.id, deckId));
+    await db.update(decks).set({ markdown, title, updatedAt: new Date() }).where(eq(decks.id, deckId));
     return null;
   });
 }
@@ -277,7 +276,7 @@ export async function translateSlides(formData: FormData) {
 export async function translateAllStaleSlides(formData: FormData) {
   const id = String(formData.get("id"));
   const { m, deck } = await formTarget(id, "edit", "languages");
-  const stale = await db.select({ lang: deckTranslations.lang }).from(deckTranslations).where(and(eq(deckTranslations.deckId, id), eq(deckTranslations.stale, true), ne(deckTranslations.lang, deck.lang)));
+  const stale = await db.select({ lang: deckTranslations.lang }).from(deckTranslations).where(and(eq(deckTranslations.deckId, id), eq(deckTranslations.stale, true)));
   for (const { lang } of stale) {
     const failed = await translateInto(m, deck, lang).then(() => null, (e) => "翻译失败：" + describeAiError(e));
     if (failed) redirect(languagesTab(id, { error: failed }));

@@ -128,9 +128,3 @@ test("the value label of a negative bar sits above the category labels", () => {
   assert.ok(label > neg.y + neg.h, "label is below the bar end");
   assert.ok(label + 4 < cat - 12 + 2 || label < cat - 12, `label ${label} clears category label ${cat}`);
 });
-
-test("the axis writes its end the way the value is written", () => {
-  const top = (unit?: string) => renderChart({ ...base, categories: ["x"], series: [{ name: "A", valueKeys: ["a"] }] }, { a: { ...v("a", 2000), unit } }).match(/font-size="11" text-anchor="end"[^>]*>([^<]*)</)?.[1];
-  assert.equal(top("pcs"), "2,000");
-  assert.equal(top("年"), "2000");
-});

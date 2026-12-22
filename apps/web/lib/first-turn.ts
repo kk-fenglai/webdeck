@@ -40,7 +40,7 @@ export function takeFirstTurn(store: Pick<Storage, "getItem" | "removeItem">, de
 /** A page started from one sentence is named after it until it has a cover title. */
 export const provisionalTitle = (message: string) => message.trim().replace(/\s+/g, " ").slice(0, 40).trim();
 
-/** The language a new page starts in, guessed from the sentence that starts it; once written, its content decides (contentLang). */
+/** The interface language a new page starts in. The AI itself writes in the language of the sentence. */
 export function pageLang(text: string): "zh-CN" | "en" {
   return /[\u3400-\u9fff]/.test(text) ? "zh-CN" : "en";
 }

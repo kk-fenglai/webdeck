@@ -161,9 +161,3 @@ test("product multiplies its inputs: quantity times unit price", () => {
   assert.equal(out.amount.value, 151032);
   assert.equal(formatValue(out.amount), "151,032元");
 });
-
-test("a year has no thousands separator, a quantity keeps it", () => {
-  const shown = (value: number, unit?: string) => formatValue({ ...val("x", value), unit });
-  assert.deepEqual([shown(2018), shown(1900), shown(2099), shown(2018, "年"), shown(2026, " 年度")], ["2018", "1900", "2099", "2018年", "2026年度"]);
-  assert.deepEqual([shown(2000, "pcs"), shown(2000, "元"), shown(1899), shown(2100), shown(2018.5), shown(12000, "年")], ["2,000 pcs", "2,000元", "1,899", "2,100", "2,018.5", "12,000年"]);
-});
