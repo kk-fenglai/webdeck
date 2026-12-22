@@ -48,7 +48,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     html = v.html;
   } else {
     const [data, names] = await Promise.all([loadDeckData(deck.id), sourceFileNames(deck.id)]);
-    html = renderDeckHtml(deck, m.org, deck.markdown, undefined, data, undefined, names).html;
+    html = renderDeckHtml(deck, m.org, deck.markdown, { fileNames: names }, data).html;
   }
   const watermark = access.space?.watermark || access.docDefaults.watermark ? { name: m.user.name || m.user.email, date: new Date().toLocaleDateString("en-CA") } : null;
   html = protectHtml(html, { viewOnly: false, watermark });

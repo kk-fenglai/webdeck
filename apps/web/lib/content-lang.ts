@@ -119,6 +119,9 @@ export const slidesText = (markdown: string) =>
     .replace(/<!--[\s\S]*?-->|\{\{[^}]*\}\}|https?:\/\/\S+/g, " ")
     .replace(TODO_MARK, " $2 ");
 
+/** The language a saved slides page is written in. Pages saved before 2026-12-22 may name another on their <html>. */
+export const slidesLang = (page: { html: string; markdown: string }, fallback: string) => contentLang(slidesText(page.markdown), htmlLang(page.html) ?? fallback);
+
 /** What a free page's readers read. */
 export const pageText = (html: string) =>
   decodeEntities(html.replace(/<!--[\s\S]*?-->|<(script|style|head)\b[\s\S]*?<\/\1\s*>|<[^>]*>/gi, " ")).replace(TODO_MARK, " $2 ");

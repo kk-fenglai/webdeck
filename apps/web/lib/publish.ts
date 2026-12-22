@@ -1,15 +1,16 @@
+import { isDeepStrictEqual } from "node:util";
 import { revalidatePath } from "next/cache";
-import { and, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { buildDeck, decodeEntities, esc, type DeckData } from "@webdeck/deck";
 import { themeCss } from "@webdeck/deck/theme-css";
 import { db, withTransaction, type Db, type Tx } from "@/lib/db";
-import { contentLang, htmlLang, pageText, slidesText } from "@/lib/content-lang";
+import { contentLang, pageText, slidesLang, slidesText } from "@/lib/content-lang";
 import { provisionalTitle } from "@/lib/first-turn";
-import { decks, deckMessages, deckSources, deckVersions, publications, orgs, deckTranslations, publicationLangs, departments, users, knowledgeFiles } from "@/lib/db/schema";
+import { decks, deckMessages, deckSources, deckVersions, publications, orgs, deckTranslations, publicationLangs, knowledgeFiles } from "@/lib/db/schema";
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
-import { publishedAtOf, reportEmbed } from "@/lib/slides/content";
+import { publicHtml, wasPublished } from "@/lib/public-html";
 import { loadDeckData } from "@/lib/slides/store";
 
 type Deck = typeof decks.$inferSelect;
@@ -17,8 +18,11 @@ type Org = typeof orgs.$inferSelect;
 /** The db itself or an open transaction (either driver). */
 export type DbExecutor = Db | Tx;
 
+/** Who a page is rendered for: readers of the public link, or the people working on it, who see where a chart's numbers come from. */
+export type PageFor = { publishedAt: Date } | { fileNames: Record<string, string> };
+
 /** Renders a deck's Markdown into the single-file HTML that gets stored and served. */
-export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "customerName" | "kind">, org: Pick<Org, "brand" | "name">, markdown: string, slug?: string, data?: DeckData, embedData?: Record<string, unknown>, fileNames?: Record<string, string>) {
+export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "customerName" | "kind">, org: Pick<Org, "brand" | "name">, markdown: string, pageFor: PageFor, data?: DeckData, slug?: string) {
   const company = org.brand.companyName || org.name;
   const zh = deck.lang.startsWith("zh");
   const description = deck.customerName
@@ -37,8 +41,7 @@ export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "cu
     brand: { primary: org.brand.primary, secondary: org.brand.secondary },
     head: og + "\n",
     data,
-    embedData,
-    fileNames,
+    ...pageFor,
     themeCss,
   });
 }
@@ -50,11 +53,11 @@ export async function sourceFileNames(deckId: string, exec: DbExecutor = db): Pr
   return Object.fromEntries(rows.map((r) => [r.id, r.name]));
 }
 
-/** Saves a new immutable version of the deck, in the language `deck.lang` names, and points the deck at it. `data` (reports) is rendered and snapshotted with it; `embedFor` (published reports) builds the embedded data copy once the version number is known. */
-export async function createVersion(deck: Deck, org: Org, markdown: string, userId: string, note?: string, data?: DeckData, exec: DbExecutor = db, embedFor?: (version: number) => Record<string, unknown>) {
+/** Saves a new immutable version of the deck, in the language `deck.lang` names, and points the deck at it. `data` is rendered and snapshotted with it; `publishedAt` makes it the page readers get. */
+export async function createVersion(deck: Deck, org: Org, markdown: string, userId: string, note?: string, data?: DeckData, exec: DbExecutor = db, publishedAt?: Date) {
   const [last] = await exec.select({ version: deckVersions.version }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(1);
   const version = (last?.version ?? 0) + 1;
-  const built = renderDeckHtml(deck, org, markdown, undefined, data, embedFor?.(version), data ? await sourceFileNames(deck.id, exec) : undefined);
+  const built = renderDeckHtml(deck, org, markdown, publishedAt ? { publishedAt } : { fileNames: await sourceFileNames(deck.id, exec) }, data);
   const [row] = await exec.insert(deckVersions).values({
     deckId: deck.id, version, markdown, html: built.html, slides: built.slides, slideTitles: built.slideTitles, note, data, createdBy: userId,
   }).returning();
@@ -111,22 +114,6 @@ export async function createPageVersion(deck: Deck, html: string, userId: string
 
 export type PublishSettings = { password?: string | null; clearPassword?: boolean; expiresAt?: Date | null; requireEmail?: boolean };
 
-async function reportEmbedFor(deck: Deck, data: DeckData, exec: DbExecutor) {
-  const [dept] = deck.departmentId ? await exec.select({ name: departments.name }).from(departments).where(eq(departments.id, deck.departmentId)).limit(1) : [];
-  const [owner] = await exec.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, deck.ownerId)).limit(1);
-  const fileIds = [...new Set(Object.values(data.values).flatMap((v) => (v.source && "fileId" in v.source ? [v.source.fileId] : [])))];
-  const userIds = [...new Set(Object.values(data.values).flatMap((v) => (v.edited ? [v.edited.by] : [])))];
-  const [files, editors] = await Promise.all([
-    fileIds.length ? exec.select({ id: knowledgeFiles.id, name: knowledgeFiles.name }).from(knowledgeFiles).where(and(eq(knowledgeFiles.orgId, deck.orgId), inArray(knowledgeFiles.id, fileIds))) : [],
-    userIds.length ? exec.select({ id: users.id, name: users.name, email: users.email }).from(users).where(inArray(users.id, userIds)) : [],
-  ]);
-  const names = {
-    files: Object.fromEntries(files.map((f) => [f.id, f.name])),
-    users: Object.fromEntries(editors.flatMap((u) => (u.name ? [[u.id, u.name]] : []))),
-  };
-  return (version: number, publishedAt = new Date()) => reportEmbed(deck, dept?.name ?? null, owner?.name || null, version, data, publishedAt, names);
-}
-
 /**
  * Creates or updates the publication for a deck so the short link serves the deck's current version.
  * Pass an open transaction as `exec` (with the deck row locked and re-read) so nothing interleaves.
@@ -160,14 +147,8 @@ export async function publishDeck(draft: Deck, org: Org, userId: string, setting
   return pub;
 }
 
-/**
- * Whether publishing now would write exactly the page `current` already is: `render` gives the page as it would be
- * published under that number and time. False for a version that was never published.
- */
-export function alreadyPublished(current: { version: number; html: string }, render: (version: number, publishedAt: Date) => string): boolean {
-  const at = publishedAtOf(current.html);
-  return at !== null && render(current.version, at) === current.html;
-}
+/** Whether readers of `current` already see the page `html`, which is what publishing now would write. False for a version that was never published. */
+export const alreadyPublished = (current: string, html: string) => wasPublished(current) && publicHtml(current) === publicHtml(html);
 
 /**
  * The version the link will serve. A free page's version is already its served source, so its current version is
@@ -176,22 +157,20 @@ export function alreadyPublished(current: { version: number; html: string }, ren
  */
 async function versionToPublish(deck: Deck, org: Org, userId: string, exec: DbExecutor): Promise<{ versionId: string; version: number }> {
   const current = deck.currentVersionId
-    ? (await exec.select({ id: deckVersions.id, version: deckVersions.version, html: deckVersions.html }).from(deckVersions).where(eq(deckVersions.id, deck.currentVersionId)).limit(1))[0]
+    ? (await exec.select({ id: deckVersions.id, version: deckVersions.version, html: deckVersions.html, data: deckVersions.data }).from(deckVersions).where(eq(deckVersions.id, deck.currentVersionId)).limit(1))[0]
     : undefined;
   if (deck.kind === "page") {
     if (!current) throw new Error("还没有内容");
     return { versionId: current.id, version: current.version };
   }
-  const loaded = await loadDeckData(deck.id, exec);
-  // the rows come in no fixed order, and the page's data copy keeps the order it is given
-  const byKey = <T,>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
-  const data = { values: byKey(loaded.values), charts: byKey(loaded.charts) };
-  // compared as rendered pages: title, period, department, author and brand live only in the HTML
-  const [embedFor, names] = await Promise.all([reportEmbedFor(deck, data, exec), sourceFileNames(deck.id, exec)]);
-  if (current && alreadyPublished(current, (version, at) => renderDeckHtml(deck, org, deck.markdown, undefined, data, embedFor(version, at), names).html)) {
+  const data = await loadDeckData(deck.id, exec);
+  const publishedAt = new Date();
+  // compared as rendered pages: title, theme, customer and brand live only in the HTML. The numbers are compared too, as
+  // liveIsOutdated does: a change to one the page does not show is saved with a version, or the studio would go on offering to publish it
+  if (current && isDeepStrictEqual(data, current.data ?? { values: {}, charts: {} }) && alreadyPublished(current.html, renderDeckHtml(deck, org, deck.markdown, { publishedAt }, data).html)) {
     return { versionId: current.id, version: current.version };
   }
-  const v = await createVersion(deck, org, deck.markdown, userId, "publish", data, exec, embedFor);
+  const v = await createVersion(deck, org, deck.markdown, userId, "publish", data, exec, publishedAt);
   return { versionId: v.id, version: v.version };
 }
 
@@ -201,17 +180,16 @@ async function versionToPublish(deck: Deck, org: Org, userId: string, exec: DbEx
  * the language the published version is itself written in is left out.
  */
 export async function snapshotLanguages(deck: Deck, org: Org, publicationId: string, version: number, exec: DbExecutor = db) {
-  const [pub] = await exec.select({ slug: publications.slug, data: deckVersions.data, html: deckVersions.html }).from(publications)
+  const [pub] = await exec.select({ slug: publications.slug, data: deckVersions.data, html: deckVersions.html, markdown: deckVersions.markdown }).from(publications)
     .innerJoin(deckVersions, eq(deckVersions.id, publications.versionId)).where(eq(publications.id, publicationId)).limit(1);
   await exec.delete(publicationLangs).where(eq(publicationLangs.publicationId, publicationId));
   if (!pub) return;
-  const trs = await exec.select().from(deckTranslations).where(and(eq(deckTranslations.deckId, deck.id), ne(deckTranslations.lang, htmlLang(pub.html) ?? deck.lang)));
+  const trs = await exec.select().from(deckTranslations).where(and(eq(deckTranslations.deckId, deck.id), ne(deckTranslations.lang, slidesLang(pub, deck.lang))));
   if (!trs.length) return;
-  const data = pub.data ?? undefined;
-  const [embedFor, names] = data ? await Promise.all([reportEmbedFor(deck, data, exec), sourceFileNames(deck.id, exec)]) : [undefined, undefined];
+  const publishedAt = new Date();
   const rows = trs.map((t) => ({
     publicationId, lang: t.lang, version,
-    html: renderDeckHtml({ ...deck, lang: t.lang }, org, t.markdown, pub.slug, data, embedFor?.(version), names).html,
+    html: renderDeckHtml({ ...deck, lang: t.lang }, org, t.markdown, { publishedAt }, pub.data ?? undefined, pub.slug).html,
   }));
   await exec.insert(publicationLangs).values(rows);
 }
@@ -227,7 +205,7 @@ export async function revokePublication(deckId: string) {
 
 export async function loadPublication(slug: string) {
   const [row] = await db
-    .select({ pub: publications, deck: decks, org: orgs, html: deckVersions.html, slides: deckVersions.slides })
+    .select({ pub: publications, deck: decks, org: orgs, html: deckVersions.html, markdown: deckVersions.markdown, slides: deckVersions.slides })
     .from(publications)
     .innerJoin(decks, eq(decks.id, publications.deckId))
     .innerJoin(orgs, eq(orgs.id, publications.orgId))

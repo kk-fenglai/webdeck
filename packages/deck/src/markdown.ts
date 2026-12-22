@@ -25,10 +25,10 @@ export type BuildOptions = {
   bodyEnd?: string;
   /** structured values and charts referenced by {{v:key}} / {{chart:key}} */
   data?: DeckData;
-  /** source file id → name, shown under charts (see renderChart) */
+  /** source file id → name; given, each chart names where its numbers come from (see renderChart) */
   fileNames?: Record<string, string>;
-  /** JSON written to <script type="application/json" id="webdeck-data"> */
-  embedData?: Record<string, unknown>;
+  /** when the page was published, written to <script type="application/json" id="webdeck-data"> */
+  publishedAt?: Date;
   /**
    * Studio preview only: every block of text that can be edited in place carries `data-wd-at="start:end"`, the range of
    * its inline Markdown in `src`, and every inline mark (placeholder, source chip, value) carries its source in `data-wd-raw`.
@@ -285,6 +285,9 @@ export function buildDeck(src: string, opts: BuildOptions): BuildResult {
   return { html, slides: rendered.length, meta, slideTitles: rendered.map((r) => r.title) };
 }
 
+/** The attributes of <html> that say which language a page is in and which way it reads. */
+export const langAttrs = (lang: string) => `lang="${esc(lang)}"${/^(ar|he|fa|ur)(-|$)/i.test(lang) ? ' dir="rtl"' : ""}`;
+
 function renderDocument(meta: DeckMeta, slides: string[], opts: BuildOptions): string {
   const title = meta.title || "WebDeck";
   const theme = getTheme(meta.theme);
@@ -293,15 +296,14 @@ function renderDocument(meta: DeckMeta, slides: string[], opts: BuildOptions): s
     theme.brand && (opts.brand?.primary || opts.brand?.secondary)
       ? ` style="${opts.brand?.primary ? `--wd-brand:${esc(opts.brand.primary)};` : ""}${opts.brand?.secondary ? `--wd-brand-2:${esc(opts.brand.secondary)};` : ""}"`
       : "";
-  const rtl = /^(ar|he|fa|ur)(-|$)/i.test(meta.lang || "");
   return `<!DOCTYPE html>
-<html lang="${esc(meta.lang || DEFAULT_LANG)}"${rtl ? ' dir="rtl"' : ""} data-theme="${theme.slug}"${brandStyle}>
+<html ${langAttrs(meta.lang || DEFAULT_LANG)} data-theme="${theme.slug}"${brandStyle}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="webdeck">
 <title>${esc(title)}</title>
-${meta.description ? `<meta name="description" content="${esc(meta.description)}">\n` : ""}${theme.fonts ? fontLinks(theme.fonts) + "\n" : ""}${opts.head ?? ""}${opts.embedData ? `<script type="application/json" id="webdeck-data">${JSON.stringify(opts.embedData).replace(/</g, "\\u003c")}</script>\n` : ""}<style>
+${meta.description ? `<meta name="description" content="${esc(meta.description)}">\n` : ""}${theme.fonts ? fontLinks(theme.fonts) + "\n" : ""}${opts.head ?? ""}${opts.publishedAt ? `<script type="application/json" id="webdeck-data">${JSON.stringify({ publishedAt: opts.publishedAt })}</script>\n` : ""}<style>
 ${cssBefore}${RUNTIME_CSS}
 ${cssAfter}</style>
 </head>
