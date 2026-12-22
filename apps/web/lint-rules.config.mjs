@@ -1,4 +1,4 @@
-// WebDeck's own rules: one way to the server log, one way out to other services, no text squeezed to a strip. eslint.config.mjs includes them, and `npm run lint:rules` runs them
+// WebDeck's own rules: one way to the server log, one way out to other services, no text squeezed to a strip, one way for made content into a browser. eslint.config.mjs includes them, and `npm run lint:rules` runs them
 // alone before every build, where nothing in a file can switch them off (--no-inline-config).
 import { dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -80,6 +80,50 @@ const timeLimits = {
   },
 };
 
+/** Who may do each of these, and what everyone else uses. People write the HTML of slides and pages, and it must not run as WebDeck's own. */
+const MADE = {
+  html: { files: ["lib/html-response.ts", "lib/pages/frame.ts"], use: "Answer with HTML through @/lib/html-response: slidesResponse for slides, framingPage around framed content, htmlDownload for a file, ownPage for a page with nothing in it that people made. It sets the headers that keep made content away from the viewer's account." },
+  type: { files: ["lib/file-response.ts", "app/api/pages/img/[token]/route.ts"], use: "Send a stored file with fileResponse from @/lib/file-response. The type recorded with an upload is the uploader's word, and a browser would run a page sent under it as WebDeck's own." },
+  frame: { files: ["components/content-frame.tsx", "lib/pages/frame.ts", "lib/slides/frame.ts"], use: "Use ContentFrame from @/components/content-frame, with src a route that answers through @/lib/html-response, or srcDoc what sealSlides from @/lib/slides/seal returned. In a page built on the server use frameWrapper or slidesReader." },
+  insert: { files: [], use: "Do not put HTML from a string into WebDeck's own page: its scripts would have the viewer's account. Render elements, show a drawing as <img src=\"data:…\">, and show slides or a page in ContentFrame from @/components/content-frame." },
+};
+const INSERTS = new Set(["innerHTML", "outerHTML", "srcdoc", "insertAdjacentHTML", "createContextualFragment", "setHTMLUnsafe", "parseHTMLUnsafe"]);
+const fixed = (node) => node?.type === "Literal" || (node?.type === "TemplateLiteral" && node.expressions.length === 0);
+
+const madeContent = {
+  create(context) {
+    const file = relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/");
+    const refuse = (node, what) => { if (!MADE[what].files.includes(file)) context.report({ node, message: MADE[what].use }); };
+    const words = (node, value) => {
+      if (/\b(?:text\/html|application\/xhtml\+xml)\b/i.test(value)) refuse(node, "html");
+      if (/<iframe\b/i.test(value)) refuse(node, "frame");
+    };
+    const attribute = (node) => node.name.name;
+    return {
+      Literal: (node) => { if (typeof node.value === "string") words(node, node.value); },
+      TemplateElement: (node) => words(node, node.value.raw),
+      // a header whose value is worked out: what a stored or fetched file says of itself
+      Property: (node) => { if (file.startsWith("app/") && /^content-type$/i.test(node.key.name ?? node.key.value ?? "") && !fixed(node.value)) refuse(node, "type"); },
+      "CallExpression[callee.property.name=/^(set|append)$/]": (node) => { if (file.startsWith("app/") && /^content-type$/i.test(text(node.arguments[0]) ?? "") && !fixed(node.arguments[1])) refuse(node, "type"); },
+      JSXAttribute: (node) => { if (attribute(node) === "dangerouslySetInnerHTML") refuse(node, "insert"); },
+      "Property[key.name='dangerouslySetInnerHTML']": (node) => refuse(node, "insert"),
+      "JSXOpeningElement[name.name=/^(iframe|frame|embed|object)$/]": (node) => refuse(node, "frame"),
+      "CallExpression[callee.property.name='createElement']": (node) => { if (/^(iframe|frame|embed|object)$/i.test(text(node.arguments[0]) ?? "")) refuse(node, "frame"); },
+      "CallExpression[callee.object.name='document'][callee.property.name=/^write(ln)?$/]": (node) => refuse(node, "insert"),
+      MemberExpression: (node) => { if (INSERTS.has(node.computed ? text(node.property) : node.property.name)) refuse(node, "insert"); },
+    };
+  },
+};
+
+const madeContentKeptApart = {
+  name: "webdeck/made-content",
+  files: oneLog.files,
+  // scripts/ and tests for the reason above
+  ignores: ["scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-content": { rules: { "made-content": madeContent } } },
+  rules: { "webdeck-content/made-content": "error" },
+};
+
 const oneWayOut = {
   name: "webdeck/one-way-out",
   files: oneLog.files,
@@ -116,7 +160,7 @@ const roomForText = {
   rules: { "layout/no-strips": "error" },
 };
 
-export const rules = [oneLog, onePdfReader, oneWayOut, roomForText];
+export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart];
 
 const lintRules = [
   { ignores: [".next/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },
