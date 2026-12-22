@@ -104,7 +104,7 @@ npm run dev                                    # http://localhost:3000
 - 项目有三种：方案、汇报，以及自由页面。自由页面由 AI 写成一整页 HTML，用对话修改，配图可以上传，也可以让 AI 生成；预览在沙箱 iframe 里，同一时间只有一个人在改。
 - 登录是邮箱魔法链接。没配 Resend 时链接直接打印在终端。
 - 第一个登录的人创建公司空间并成为管理员（个人使用可以跳过，用自己的名字署名），在「设置」里邀请业务员、填企微 / 钉钉机器人 Webhook。
-- 部署到 Vercel + Neon：步骤见 `docs/deploy-vercel.md`。Root Directory 选 `apps/web`，环境变量见 `apps/web/.env.example`；`npm run build` 会先跑迁移再构建。
+- 部署到 Vercel + Neon：步骤见 `docs/deploy-vercel.md`。Root Directory 选 `apps/web`，环境变量见 `apps/web/.env.example`；`npm run build` 会先跑迁移再构建。推送和合并只到 GitHub，不会自动部署；正式站怎么手动部署见同一份文档的「更新正式站」。
 - PDF 导出在 Vercel 上使用 `@sparticuz/chromium`，本地用 `CHROMIUM_PATH` 指向任意 Chromium。
 - AI 功能走兼容 OpenAI 的接口，需要 `OPENAI_API_KEY`。地址默认是 OpenRouter（`https://openrouter.ai/api/v1`），可用 `OPENAI_BASE_URL` 换成别的服务；模型默认 `google/gemini-4-neon`，可用 `OPENAI_MODEL` 覆盖；自由页面里的 AI 配图用图片模型，默认 `google/gemini-nano-banana-3`，同样走 OpenRouter，可用 `OPENAI_IMAGE_MODEL` 覆盖；需要限制单次输出时设 `OPENAI_MAX_TOKENS`。模型必须支持结构化输出（structured outputs）。`WEBDECK_AI_MOCK=1` 时不调用任何模型，返回固定样稿。Excel / CSV 不走模型，按表头直接解析。
 - 上传的文件按内容识别格式，不只看扩展名，改错扩展名或没有扩展名的文件也能读。能读出文字的格式：
