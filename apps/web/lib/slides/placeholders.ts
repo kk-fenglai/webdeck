@@ -6,7 +6,7 @@ import { CHART_REF, refs, reportSlides, VALUE_REF } from "./turn";
 const count = (text: string) => [...text.matchAll(TODO_MARK)].length;
 
 /**
- * The placeholders in the slides, and the values and charts shown as "缺少数据" because the deck does not have them,
+ * The placeholders in the slides, and the values and charts shown as missing data because the deck does not have them,
  * without the speaker notes; and the pages (1-based) that have any.
  */
 export function slidePlaceholders(markdown: string, data: DeckData): { total: number; pages: number[] } {

@@ -1,5 +1,6 @@
 // Build-time SVG charts for report decks. Browser-safe, no dependencies.
-import { formatValue, isMissing, type DeckChart, type DeckValue } from "./data";
+import { formatNumber, formatValue, isMissing, type DeckChart, type DeckValue } from "./data";
+import { wordsFor, type Words } from "./words";
 
 const esc = (s: unknown) =>
   String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
@@ -51,7 +52,7 @@ function narrow(chart: DeckChart, values: Record<string, DeckValue>): Layout | n
   const bars = chart.type === "bar";
   const { max, min } = scale([...nums.values()], wide(chart));
   // every bar carries its value, so only a line needs the axis numbers
-  const l = bars ? 4 : Math.ceil(Math.max(...[max, min].map((n) => textWidth(n.toLocaleString("en-US"))))) + 8;
+  const l = bars ? 4 : Math.ceil(Math.max(...[max, min].map((n) => textWidth(axisNumber(chart, values, n))))) + 8;
   const step = (w - l - 4) / Math.max(chart.categories.length, 1);
   const group = 0.9;
   const labels = chart.categories.map((c) => wrapLabel(c, step - 4));
@@ -76,6 +77,10 @@ function narrow(chart: DeckChart, values: Record<string, DeckValue>): Layout | n
 }
 
 const color = (i: number) => `var(--wd-chart-${(i % 4) + 1})`;
+
+/** An end of the axis as text. It is one of the values, whose unit tells a year from a quantity. */
+const axisNumber = (chart: DeckChart, values: Record<string, DeckValue>, n: number) =>
+  formatNumber(n, chart.series.flatMap((s) => s.valueKeys).map((k) => values[k]).find((v) => v?.value === n)?.unit);
 
 /** The numbers a chart can plot, keyed by value key; missing and non-numeric values are left out. */
 function plotted(chart: DeckChart, values: Record<string, DeckValue>): Map<string, number> {
@@ -103,7 +108,7 @@ function scale(nums: number[], { h, pad }: Layout) {
 }
 
 /** The names of the files, or of the product cards typed by hand, that the chart's numbers come from. */
-function sourceNames(chart: DeckChart, values: Record<string, DeckValue>, fileNames?: Record<string, string>): string[] {
+function sourceNames(chart: DeckChart, values: Record<string, DeckValue>, w: Words, fileNames?: Record<string, string>): string[] {
   const names = new Set<string>();
   const seen = new Set<string>();
   const walk = (key: string) => {
@@ -112,8 +117,8 @@ function sourceNames(chart: DeckChart, values: Record<string, DeckValue>, fileNa
     const src = values[key]?.source;
     if (!src) return;
     if (src.kind === "derived") src.of.forEach(walk);
-    else if (src.kind === "card") names.add(src.file ?? src.card ?? "知识库");
-    else names.add(fileNames ? fileNames[src.fileId] ?? "文件已删除" : src.fileId);
+    else if (src.kind === "card") names.add(src.file ?? src.card ?? w.knowledge);
+    else names.add(fileNames ? fileNames[src.fileId] ?? w.fileDeleted : src.fileId);
   };
   chart.series.forEach((s) => s.valueKeys.forEach(walk));
   return [...names];
@@ -128,7 +133,7 @@ function legend(chart: DeckChart, at: Layout["legend"]): string {
 
 const stepOf = (chart: DeckChart, { w, pad }: Layout) => (w - pad.l - pad.r) / Math.max(chart.categories.length, 1);
 
-function axes(chart: DeckChart, sc: ReturnType<typeof scale>, at: Layout): string {
+function axes(chart: DeckChart, sc: ReturnType<typeof scale>, values: Record<string, DeckValue>, at: Layout): string {
   const { w, h, pad } = at;
   const step = stepOf(chart, at);
   const labels = at.labels
@@ -136,7 +141,7 @@ function axes(chart: DeckChart, sc: ReturnType<typeof scale>, at: Layout): strin
     .join("");
   const zero = sc.y(0).toFixed(1);
   const base = `<line x1="${pad.l}" y1="${zero}" x2="${w - pad.r}" y2="${zero}" stroke="currentColor" stroke-opacity="0.4"/>`;
-  const tick = (n: number, y: number) => `<text x="${pad.l - 6}" y="${y.toFixed(1)}" font-size="${at.valueSize}" text-anchor="end" fill="currentColor">${esc(n.toLocaleString("en-US"))}</text>`;
+  const tick = (n: number, y: number) => `<text x="${pad.l - 6}" y="${y.toFixed(1)}" font-size="${at.valueSize}" text-anchor="end" fill="currentColor">${esc(axisNumber(chart, values, n))}</text>`;
   const top = at.ticks ? tick(sc.max, pad.t + 4) : "";
   const bottom = at.ticks && sc.min < 0 ? tick(sc.min, sc.bottom) : "";
   return base + top + bottom + labels;
@@ -164,7 +169,7 @@ function barSvg(chart: DeckChart, values: Record<string, DeckValue>, at: Layout)
       bars += `<text x="${(x + barW * 0.45).toFixed(1)}" y="${labelY.toFixed(1)}" font-size="${at.valueSize}" text-anchor="middle" fill="currentColor">${esc(formatValue(v))}</text>`;
     });
   });
-  return axes(chart, sc, at) + bars + legend(chart, at.legend);
+  return axes(chart, sc, values, at) + bars + legend(chart, at.legend);
 }
 
 function lineSvg(chart: DeckChart, values: Record<string, DeckValue>, at: Layout): string {
@@ -181,7 +186,7 @@ function lineSvg(chart: DeckChart, values: Record<string, DeckValue>, at: Layout
     out += `<polyline fill="none" stroke-width="2" style="stroke:${color(si)}" points="${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")}"/>`;
     pts.forEach(([x, y]) => (out += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3" style="fill:${color(si)}"/>`));
   });
-  return axes(chart, sc, at) + out + legend(chart, at.legend);
+  return axes(chart, sc, values, at) + out + legend(chart, at.legend);
 }
 
 function svg(chart: DeckChart, values: Record<string, DeckValue>, at: Layout, attrs = ""): string {
@@ -199,17 +204,17 @@ function tableHtml(chart: DeckChart, values: Record<string, DeckValue>): string 
 
 /**
  * `fileNames` maps source file ids to the names shown under the chart; a file missing from the map shows
- * "文件已删除". Without a map (CLI, fixtures) the ids are shown as they are.
+ * as deleted. Without a map (CLI, fixtures) the ids are shown as they are. `w` is the page's words.
  */
-export function renderChart(chart: DeckChart, values: Record<string, DeckValue>, fileNames?: Record<string, string>): string {
+export function renderChart(chart: DeckChart, values: Record<string, DeckValue>, fileNames?: Record<string, string>, w: Words = wordsFor()): string {
   const phone = chart.type === "table" ? null : narrow(chart, values);
   // direction: a right-to-left page would otherwise flip what text-anchor="start" and "end" mean
   const body = chart.type === "table"
     ? tableHtml(chart, values)
     : svg(chart, values, wide(chart)) + (phone ? svg(chart, values, phone, ' class="wd-phone" direction="ltr"') : "");
-  const files = sourceNames(chart, values, fileNames);
+  const files = sourceNames(chart, values, w, fileNames);
   const absent = [...new Set(chart.series.flatMap((s) => s.valueKeys.slice(0, chart.categories.length)).filter((k) => isMissing(values[k])))];
-  const todo = absent.map((k) => `<span class="wd-todo">缺少数据：${esc(k)}</span>`).join(" ");
+  const todo = absent.map((k) => `<span class="wd-todo">${w.missing}${esc(k)}</span>`).join(" ");
   const src = files.map((f) => `<span class="wd-src" title="${esc(f)}">${esc(f.length > 14 ? f.slice(0, 12) + "…" : f)}</span>`).join(" ");
   const cap = [chart.title ? esc(chart.title) : "", src, todo].filter(Boolean).join(" ");
   const figcaption = cap ? `<figcaption>${cap}</figcaption>` : "";

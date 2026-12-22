@@ -129,3 +129,10 @@ test("the MCP endpoint still answers nothing without an access token", async () 
   const res = await mcp(new NextRequest("http://localhost/api/mcp", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) }));
   assert.equal(res.status, 401);
 });
+
+test("create_page takes the language of the page, and does not ask for it", async () => {
+  const tool = (await list()).find((t) => t.name === "create_page")!;
+  assert.ok("lang" in tool.inputSchema.properties);
+  assert.ok(!tool.inputSchema.required?.includes("lang"));
+  assert.match(INSTRUCTIONS, /call create_page, with the language you write in as "lang"/);
+});

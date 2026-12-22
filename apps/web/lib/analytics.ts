@@ -2,6 +2,12 @@ import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { decks, events, notifications, publications, users, visitors, visits } from "@/lib/db/schema";
 
+/**
+ * Which open of its device a visit is, counted in the database, so it holds however few visits are loaded. For queries
+ * that join other tables: only there does drizzle write the outer columns with their table's name.
+ */
+export const visitNumber = sql<number>`(select count(*) from ${visits} v where v.publication_id = ${visits.publicationId} and v.visitor_id = ${visits.visitorId} and (v.started_at, v.id) <= (${visits.startedAt}, ${visits.id}))::int`;
+
 export async function deckAnalytics(publicationId: string) {
   const [summary] = await db.select({
     visits: sql<number>`count(*)::int`,
@@ -23,7 +29,7 @@ export async function deckAnalytics(publicationId: string) {
     n: sql<number>`count(*)::int`,
   }).from(events).where(and(eq(events.publicationId, publicationId), eq(events.type, "click"))).groupBy(sql`${events.payload}->>'a'`);
 
-  const recentVisits = await db.select({ visit: visits, visitor: visitors }).from(visits).innerJoin(visitors, eq(visitors.id, visits.visitorId))
+  const recentVisits = await db.select({ visit: visits, visitor: visitors, number: visitNumber }).from(visits).innerJoin(visitors, eq(visitors.id, visits.visitorId))
     .where(eq(visits.publicationId, publicationId)).orderBy(desc(visits.startedAt)).limit(50);
 
   const visitIds = recentVisits.map((r) => r.visit.id);
@@ -69,7 +75,7 @@ export async function orgDashboard(orgId: string, since: Date) {
     cur.sent++; if (r.opens > 0) cur.opened++; else cur.unopened++; byRep.set(k, cur);
   }
 
-  const feed = await db.select({ visit: visits, visitor: visitors, title: decks.title, customer: decks.customerName, deckId: decks.id, owner: users.name })
+  const feed = await db.select({ visit: visits, visitor: visitors, number: visitNumber, title: decks.title, customer: decks.customerName, deckId: decks.id, owner: users.name })
     .from(visits).innerJoin(publications, eq(publications.id, visits.publicationId)).innerJoin(decks, eq(decks.id, publications.deckId)).innerJoin(users, eq(users.id, decks.ownerId))
     .innerJoin(visitors, eq(visitors.id, visits.visitorId))
     .where(and(eq(publications.orgId, orgId), eq(decks.kind, "slides"))).orderBy(desc(visits.startedAt)).limit(20);

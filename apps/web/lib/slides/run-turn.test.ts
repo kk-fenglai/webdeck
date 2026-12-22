@@ -208,6 +208,33 @@ test("a change to a page keeps the page's language and the author's company is a
   assert.match(sent(""), /^Page language: the language the instruction at the end is written in/);
   assert.match(sent(""), /小王家具厂/);
 });
+test("a report starts in the language it was created in and then keeps the one it is written in, whatever was recorded for it", async () => {
+  const t = turn([[slide("# 一"), "<reply>完</reply>", end()]]);
+  await t.outcome;
+  const sent = (markdown: string, lang: string) => reportMessages({ ...t.calls[0], page: false, instruction: "改标题", markdown, lang })[0].content;
+  assert.match(sent("", "zh-CN"), /^Report language: zh-CN\n/);
+  assert.match(sent("# Trail500 报价", "en"), /^Report language: the language the current report is written in/);
+  assert.equal(sent("# Trail500 报价", "en"), sent("# Trail500 报价", "zh-CN"));
+});
+
+test("the language the AI names is saved with the deck, whatever its slides hold more of, and is shown to nobody", async () => {
+  const chinese = "## 规格\n\n食品级不锈钢内胆，外壳喷塑，白盒包装，外箱五层瓦楞纸";
+  const english = "## Specifications\n\nStainless steel for the body, and a lid with a silicone ring for the seal";
+  for (const [named, md, lang] of [["en", chinese, "en"], ["zh-CN", english, "zh-CN"], ["zh", english, "zh-CN"], ["en-US", chinese, "en"], ["EN", chinese, "en"], ["English", english, null], ["", english, null], [null, english, null]] as const) {
+    const t = turn([[`${named === null ? "" : `<lang>${named}</lang>\n`}${slide(md)}`, "<reply>完</reply>", end()]]);
+    assert.equal((await t.outcome).status, "saved", String(named));
+    assert.equal(t.saved[0].lang, lang, String(named));
+    assert.deepEqual([t.saved[0].slides, t.saved[0].reply], [[md], "完"]);
+    assert.ok(!JSON.stringify(t.events).includes("lang"), String(named));
+  }
+});
+
+test("a language named before the cut is kept, and shown to the call that finishes the page", async () => {
+  const t = turn([["<lang>de</lang>", slide("# Angebot"), end("truncated")], [slide("## Preis"), "<reply>fertig</reply>", end()]]);
+  await t.outcome;
+  assert.equal(t.saved[0].lang, "de");
+  assert.match(reportMessages(t.calls[1])[1].content, /^<lang>de<\/lang>\n/);
+});
 
 test("a personal space's name does not reach the AI as a company", async () => {
   const sent = async (name: string) => {

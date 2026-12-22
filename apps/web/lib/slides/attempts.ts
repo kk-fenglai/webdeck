@@ -29,6 +29,8 @@ export type TurnDraft = {
   /** <data> entries the parser dropped as malformed. */
   rejected: { key: string; reason: string }[];
   reply: string;
+  /** The language the model said it writes in; null until it names a valid one. */
+  lang: string | null;
   /** Model calls made so far. */
   calls: number;
   /** Null before the first call. */
@@ -40,9 +42,9 @@ export type Repair =
   /** Nothing was accepted: the whole turn is asked for again. */
   | { kind: "retry"; cause: Repairable }
   /** Something was accepted: only what is missing is asked for. */
-  | { kind: "continue"; cause: Repairable; slides: string[]; values: DeckValue[]; charts: DeckChart[] };
+  | { kind: "continue"; cause: Repairable; slides: string[]; values: DeckValue[]; charts: DeckChart[]; lang: string | null };
 
-export const newDraft = (): TurnDraft => ({ slides: [], values: [], charts: [], rejected: [], reply: "", calls: 0, last: null });
+export const newDraft = (): TurnDraft => ({ slides: [], values: [], charts: [], rejected: [], reply: "", lang: null, calls: 0, last: null });
 
 /** The further call this turn should make, or null when it is finished or out of calls. A turn starts over at most once. */
 export function nextRepair(d: TurnDraft): Repair | null {
@@ -50,7 +52,7 @@ export function nextRepair(d: TurnDraft): Repair | null {
   if (!cause || (cause.kind !== "truncated" && cause.kind !== "rejected") || d.calls > MAX_REPAIRS) return null;
   if (d.slides.length || d.values.length || d.charts.length) {
     // copies: the draft goes on growing while the call that is told this runs
-    return { kind: "continue", cause, slides: [...d.slides], values: [...d.values], charts: [...d.charts] };
+    return { kind: "continue", cause, slides: [...d.slides], values: [...d.values], charts: [...d.charts], lang: d.lang };
   }
   return d.calls === 1 ? { kind: "retry", cause } : null;
 }

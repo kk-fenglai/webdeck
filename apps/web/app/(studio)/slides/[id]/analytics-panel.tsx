@@ -45,7 +45,7 @@ export async function AnalyticsPanel({ deck, pub, slideTitles }: { deck: Deck; p
       <section>
         <div className="label mb-2">{t("时间线")}</div>
         <ul className="divide-y divide-line">
-          {a.recentVisits.map(({ visit, visitor }) => {
+          {a.recentVisits.map(({ visit, visitor, number }) => {
             const per = dwellByVisit.get(visit.id);
             const top = per ? [...per.entries()].sort((x, y) => y[1] - x[1]).slice(0, 2) : [];
             return (
@@ -54,7 +54,7 @@ export async function AnalyticsPanel({ deck, pub, slideTitles }: { deck: Deck; p
                   <span className="text-xs tabular-nums text-muted">{fmtDate(visit.startedAt)}</span>
                   <span className="font-semibold tabular-nums">{fmtDuration(visit.totalDwellMs)}</span>
                 </div>
-                <div className="mt-1 break-words">{visitor.email ? <span className="font-medium">{visitor.email}</span> : <span>{t("设备 {id}", { id: visitor.vid.slice(0, 6) })}</span>}{visitor.visits > 1 && <span className="ml-2 pill">{t("第 {n} 次", { n: visitor.visits })}</span>}</div>
+                <div className="mt-1 break-words">{visitor.email ? <span className="font-medium">{visitor.email}</span> : <span>{t("设备 {id}", { id: visitor.vid.slice(0, 6) })}</span>}{visitor.visits > 1 && <span className="ml-2 pill">{t("第 {n} 次", { n: number })}</span>}</div>
                 <div className="mt-0.5 text-xs text-muted">{countryLabel(lang, visit.country)}{visit.city ? " · " + visit.city : ""} · {deviceLabel(lang, visit.device)} · {t("来源")} {({ wa: "WhatsApp", em: t("邮件"), qr: t("二维码"), ref: t("外部链接"), direct: t("直接打开") } as Record<string, string>)[visit.source ?? ""] ?? visit.source} · {t("语言")} {visit.deckLang || visit.lang} · {t(visit.mode === "present" ? "放映" : "文章")} · {t("第 {n} 版", { n: visit.version ?? "?" })} · {t("滚动 {n}%", { n: visit.maxScroll })}</div>
                 {top.length > 0 && <div className="mt-1 text-xs">{t("停留最久：")}{top.map(([s, d]) => `${slideName(s)} ${fmtDuration(d)}`).join(lang === "en" ? ", " : "，")}</div>}
               </li>

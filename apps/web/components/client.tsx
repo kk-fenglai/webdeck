@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { useFormStatus } from "react-dom";
 import { useT } from "@/components/i18n";
 
 /**
@@ -37,9 +38,17 @@ export function CopyButton({ text, label = "复制", className = "btn-ghost" }: 
   );
 }
 
-export function ConfirmButton({ children, confirm, className = "btn-danger", ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { confirm: string }) {
+/** A form's submit button: off, and saying what it is doing, until the form's action has finished. */
+export function SubmitButton({ children, pendingLabel, disabled, className }: { children: React.ReactNode; pendingLabel?: string; disabled?: boolean; className: string }) {
+  const { pending } = useFormStatus();
+  return <button type="submit" className={className} disabled={disabled || pending} aria-busy={pending}>{pending && pendingLabel ? pendingLabel : children}</button>;
+}
+
+/** Asks before it acts; in a form it is off while the form's action runs. */
+export function ConfirmButton({ children, confirm, disabled, className = "btn-danger", ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { confirm: string }) {
+  const { pending } = useFormStatus();
   return (
-    <button {...rest} className={className} onClick={(e) => { if (!window.confirm(confirm)) e.preventDefault(); }}>
+    <button {...rest} className={className} disabled={disabled || pending} onClick={(e) => { if (!window.confirm(confirm)) e.preventDefault(); }}>
       {children}
     </button>
   );

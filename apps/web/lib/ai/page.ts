@@ -19,6 +19,7 @@ const rules = (language: string) => `Content
 
 Document
 - One self-contained HTML document, from <!DOCTYPE html> to </html>, with a <title> that names the page.
+- <html lang="…"> is the code of the language you write the headlines and sentences for the reader in: en, de, zh-CN. Tables, quotations, names and technical terms in another language do not count. When the page changes language, change it too.
 - CSS only in <style> elements and style attributes; JavaScript only in inline <script> elements. Animations and interactions are welcome where they help the reader.
 - No external scripts, stylesheets, frames or media, and no network requests (fetch, XMLHttpRequest, WebSocket, <form> submission): the page runs in a sandbox that blocks them. The one exception is Google Fonts, through a <link> to fonts.googleapis.com. Questions for readers to answer are the other exception, written as under Questions below.
 - The page must read well on a phone and on a wide screen.

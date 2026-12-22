@@ -168,3 +168,9 @@ test("the phone drawing keeps the legend inside its width, wrapping it onto more
   assert.equal(rows[2][0], 4, "the third name starts a new line");
   assert.ok(rows[2][1] > rows[0][1]);
 });
+
+test("the axis writes its end the way the value is written", () => {
+  const top = (unit?: string) => renderChart({ ...base, categories: ["x"], series: [{ name: "A", valueKeys: ["a"] }] }, { a: { ...v("a", 2000), unit } }).match(/font-size="11" text-anchor="end"[^>]*>([^<]*)</)?.[1];
+  assert.equal(top("pcs"), "2,000");
+  assert.equal(top("年"), "2000");
+});

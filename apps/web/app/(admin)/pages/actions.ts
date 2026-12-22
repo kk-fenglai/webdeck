@@ -6,6 +6,7 @@ import { parseTheme } from "@webdeck/deck";
 import { db } from "@/lib/db";
 import { decks, deckVersions, departments } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
+import { htmlLang } from "@/lib/content-lang";
 import { pageLang } from "@/lib/first-turn";
 import { createPageVersion, revokePublication } from "@/lib/publish";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
@@ -90,15 +91,15 @@ export async function publishPage(formData: FormData) {
   const { m, deck } = await publishTarget(id, "edit");
   const password = String(formData.get("password") ?? "");
   const expires = String(formData.get("expiresAt") ?? "");
-  const refused = await publishReportAs(m.user.id, m.org, deck, {
+  const done = await publishReportAs(m.user.id, m.org, deck, {
     password: password || undefined,
     clearPassword: formData.get("clearPassword") === "on",
     expiresAt: expires ? new Date(expires + "T23:59:59") : null,
     requireEmail: formData.get("requireEmail") === "on",
-  }).then(() => null, (e) => { if (e instanceof PublishRefused) return e.message; throw e; });
-  if (refused) redirect(`/pages/${id}?tab=publish&error=${encodeURIComponent(refused)}`);
+  }).catch((e) => { if (e instanceof PublishRefused) return e; throw e; });
+  if (done instanceof PublishRefused) redirect(`/pages/${id}?tab=publish&error=${encodeURIComponent(done.message)}`);
   revalidatePath(`/pages/${id}`);
-  redirect(`/pages/${id}?tab=publish&published=1`);
+  redirect(`/pages/${id}?tab=publish&published=${done.changed ? "1" : "same"}`);
 }
 
 /** Turns the public link off (可管理 only). */
@@ -154,7 +155,7 @@ export async function restorePageVersion(deckId: string, versionId: string): Pro
     if (!v) throw new ActionError("版本不存在");
     if (!(await acquireLock(deckId, m.user.id, { renew: false }))) throw new ActionError(busyMessage(await lockHolderName(deckId, m.user.id)));
     try {
-      const saved = await createPageVersion(deck, v.html, m.user.id, `回退到第 ${v.version} 版`, deck.currentVersionId)
+      const saved = await createPageVersion(deck, v.html, m.user.id, `回退到第 ${v.version} 版`, deck.currentVersionId, undefined, htmlLang(v.html))
         .catch((e) => { throw new ActionError((e as Error).message); });
       revalidatePath(`/pages/${deckId}`);
       return saved;
