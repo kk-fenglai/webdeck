@@ -18,6 +18,7 @@ export const REPORTS: Record<string, string> = {
   "还没有部门。请公司管理员先在设置里添加部门。": "No departments yet. Ask a company admin to add them in Settings.",
   "标题（可选）": "Title (optional)",
   "不填则用「部门 时间段 汇报」": "Defaults to “department period report”",
+  "{department} {period} 汇报": "{department} {period} report",
   开始: "Start",
   请选择部门并填写时间段: "Choose a department and enter a period",
   // studio top bar and menus

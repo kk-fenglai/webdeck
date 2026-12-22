@@ -17,6 +17,8 @@ import { translateMarkdown } from "@/lib/ai/translate";
 import { aiAvailable, describeAiError } from "@/lib/ai/client";
 import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
+import { reportDefaults } from "@/lib/slides/new-report";
+import { getLang } from "@/lib/i18n/server";
 import type { Action } from "@/lib/slides/permissions-core";
 import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/slides/sharing";
 import type { Level } from "@/lib/slides/types";
@@ -58,24 +60,26 @@ const shared = (id: string, action: Action) => spaceDeck(id, action, () => true)
 /** Creates an empty report and remembers its department; expected failures come back as a message, no redirect. */
 /**
  * Starts a web page: a deck written by talking to the AI. With a department it is that department's report for
- * `period`; without one it belongs to its author alone until shared.
+ * `period`, in the author's interface language; without one it belongs to its author alone until shared.
  */
 export async function startReport(input: { departmentId?: string | null; period?: string; title?: string; theme?: string }): Promise<{ id: string } | { error: string }> {
   const m = await requireMembership();
   const given = String(input.title ?? "").trim().slice(0, 120);
   let dept: typeof departments.$inferSelect | undefined;
   let period: string | null = null;
+  let report: ReturnType<typeof reportDefaults> | undefined;
   if (input.departmentId) {
     period = String(input.period ?? "").trim().slice(0, 32);
     [dept] = await db.select().from(departments)
       .where(and(eq(departments.id, String(input.departmentId)), eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).limit(1);
     if (!dept || !period) return { error: "请选择部门并填写时间段" };
+    report = reportDefaults(await getLang(), dept.name, period);
   }
-  const title = given || (dept ? `${dept.name} ${period} 汇报` : "");
+  const title = given || report?.title;
   if (!title) return { error: "请填写工程名称" };
   const [deck] = await db.insert(decks).values({
     orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: dept?.id ?? null, period, title,
-    lang: dept ? "zh-CN" : pageLang(title), theme: parseTheme(input.theme, m.org.settings.defaultTheme), markdown: "",
+    lang: report?.lang ?? pageLang(title), theme: parseTheme(input.theme, m.org.settings.defaultTheme), markdown: "",
   }).returning();
   if (dept) (await cookies()).set(LAST_DEPARTMENT, dept.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
   revalidatePath("/home");

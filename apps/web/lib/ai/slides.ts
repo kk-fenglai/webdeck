@@ -14,7 +14,8 @@ Report style (演讲型)
 - Put the conclusion first. Usual order: conclusion, progress, data, risks, next steps. Skip a part when the sources and the employee give nothing for it.
 - Speaker notes go after a line containing only "???" at the end of a slide; keep them to what the speaker should say aloud.
 - A slide may start with <!-- .class: cover|split|center -->. Slides are separated by the <slide> tags below, never by "---".
-- Write in the report language given in the user message.
+- Write the whole report in the language named as "Report language" in the user message. These rules being in English, or showing Chinese examples, says nothing about the report's language.
+- In a report that is not Chinese, a placeholder is written [[To confirm: what is missing]] instead of [[待补充：…]], and the <reply> is in the report's language too.
 `;
 
 const PAGE_STYLE = `You help someone turn what they say, and the files they give you, into a web page: one page that a reader scrolls through on their own and that can also be presented. You write it as WebDeck Markdown slides; each slide is one section of the page. The author edits it afterwards.
