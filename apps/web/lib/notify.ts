@@ -2,7 +2,7 @@ import { and, desc, eq, gt } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { decks, members, notifications, notifyChannels, orgs, publications, users, visitors, visits } from "@/lib/db/schema";
 import { visitNumber } from "@/lib/analytics";
-import { sendEmail } from "@/lib/email";
+import { sendEmail, type SendEnds } from "@/lib/email";
 import { appUrl } from "@/lib/urls";
 import { postWebhook } from "@/lib/webhook";
 
@@ -11,6 +11,9 @@ export type NotifyKind = "first_open" | "repeat_open" | "click";
 const COUNTRY: Record<string, string> = { DE: "德国", US: "美国", GB: "英国", FR: "法国", ES: "西班牙", IT: "意大利", NL: "荷兰", AE: "阿联酋", SA: "沙特", BR: "巴西", MX: "墨西哥", JP: "日本", KR: "韩国", AU: "澳大利亚", CA: "加拿大", IN: "印度", RU: "俄罗斯", TR: "土耳其", PL: "波兰", VN: "越南", TH: "泰国", ID: "印尼", MY: "马来西亚", SG: "新加坡", PH: "菲律宾", EG: "埃及", ZA: "南非", NG: "尼日利亚", CN: "中国", HK: "中国香港", TW: "中国台湾" };
 export const countryName = (c?: string | null) => (c ? COUNTRY[c] ?? c : "未知地区");
 const SOURCE: Record<string, string> = { wa: "WhatsApp", em: "邮件", qr: "二维码", ref: "外部链接", direct: "直接打开" };
+
+/** An alert's record: why it failed, or null. One that may have arrived is recorded as failed too, with the reason telling them apart. */
+const RECORD: SendEnds<string | null> = { sent: () => null, notSent: (why) => why, unsure: (why) => why };
 
 /** Sends "your proposal (or page) was opened / clicked" alerts for one visit. Called from after() so it never blocks the beacon. */
 export async function notifyVisit(opts: { publicationId: string; visitId: string; visitorId: string; kind: NotifyKind; action?: string }) {
@@ -56,19 +59,19 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
         html: `<div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto;padding:24px"><p style="font-size:13px;color:#666">WebDeck 提醒</p><h2 style="font-weight:500;margin:0 0 12px">${headline}</h2>${lines.map((l) => `<p style="margin:4px 0;color:#333">${l}</p>`).join("")}<p style="margin-top:20px"><a href="${link}" style="display:inline-block;background:#111;color:#fff;padding:10px 18px;border-radius:99px;text-decoration:none">${linkLabel}</a></p></div>`,
         // theme-lint:on
         text: `${headline}\n${lines.join("\n")}\n${link}`,
-      }, { sent: () => null, notSent: (why) => why, unsure: (why) => why });
+      }, RECORD);
     }));
   }
   for (const c of mine) {
     if (c.type === "wecom" && c.config.webhook) {
       tasks.push(record("wecom", c.config.webhook, async () => {
         const content = `**${headline}**\n${lines.map((l) => "> " + l).join("\n")}\n[${linkLabel}](${link})`;
-        return postWebhook(c.config.webhook!, { msgtype: "markdown", markdown: { content } });
+        return postWebhook(c.config.webhook!, { msgtype: "markdown", markdown: { content } }, RECORD);
       }));
     } else if (c.type === "dingtalk" && c.config.webhook) {
       tasks.push(record("dingtalk", c.config.webhook, async () => {
         const text = `### ${headline}\n\n${lines.map((l) => "- " + l).join("\n")}\n\n[${linkLabel}](${link})`;
-        return postWebhook(c.config.webhook!, { msgtype: "markdown", markdown: { title: headline, text } });
+        return postWebhook(c.config.webhook!, { msgtype: "markdown", markdown: { title: headline, text } }, RECORD);
       }));
     }
   }

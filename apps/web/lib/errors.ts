@@ -24,10 +24,14 @@ type Fields = Record<string, unknown>;
 /** The connection was there and broke: the service may have done what it was asked. */
 const BROKEN_OFF = new Set<unknown>(["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"]);
 
+/** There never was a connection, so the service was asked nothing: no such address, or nobody there takes one. */
+export const NEVER_CONNECTED = ["ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH", "ENOTFOUND", "EAI_AGAIN", "ERR_INVALID_URL"];
+export const neverConnected = (e: unknown) => NEVER_CONNECTED.includes(String(firstCode(chain(e))));
+
 /** Why a request got no answer, as a state or a code an administrator can look up: a failed fetch can quote the whole address. */
 export function whyNoAnswer(e: unknown): string {
   const causes = chain(e);
-  const code = causes.map((x) => codeOf(x.code)).find((c) => c !== undefined);
+  const code = firstCode(causes);
   // fetch gives up connecting after 10 s by itself, which can come first
   if (code === "UND_ERR_CONNECT_TIMEOUT" || causes.some((x) => x.name === "TimeoutError")) return "timed out";
   if (BROKEN_OFF.has(code)) return "no answer";
@@ -40,6 +44,8 @@ function chain(e: unknown): Fields[] {
   for (let x = e; x && typeof x === "object" && out.length < 6; x = (x as Fields).cause ?? (x as Fields).err) out.push(x as Fields);
   return out;
 }
+
+const firstCode = (causes: Fields[]) => causes.map((x) => codeOf(x.code)).find((c) => c !== undefined);
 
 /** What the database server itself reported; drivers mark it with a severity. */
 const fromDatabase = (e: unknown) => chain(e).find((x) => "severity" in x && typeof x.code === "string" && /^[0-9A-Z]{5}$/.test(x.code));
@@ -66,7 +72,7 @@ function errorFields(e: unknown): Fields {
     http: codeOf((top?.$metadata as Fields | undefined)?.httpStatusCode), code: codeOf(top?.code),
     ...(database
       ? { sqlstate: database.code, table: identifier(database.table), constraint: identifier(database.constraint) }
-      : { cause: causes.map((c) => codeOf(c.code)).find((c) => c !== undefined) }),
+      : { cause: firstCode(causes) }),
     // an error of Auth.js stands where it was wrapped; what it wraps stands where it happened
     stack: frames((top?.cause as Fields | undefined)?.err as Fields | undefined) ?? frames(top),
   };
