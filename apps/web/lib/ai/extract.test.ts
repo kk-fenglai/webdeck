@@ -90,7 +90,7 @@ test("the usual ways to head a model column all give cards", async () => {
   }
 });
 
-const OTHERS = ["适用型号", "配套型号", "兼容型号", "对应型号", "参考型号", "电机型号", "客户型号", "客户货号", "型号数量", "型号 数量", "型号年份", "型号说明", "产品适用型号", "产品型号数量", "型号（适用）",
+const OTHERS = ["适用型号", "配套型号", "兼容型号", "对应型号", "参考型号", "电机型号", "客户型号", "客户货号", "型号数量", "型号 数量", "型号年份", "产品适用型号", "产品型号数量", "型号（适用）",
   "Compatible Model", "Suitable for model", "For Model", "Motor Model", "Reference Model", "Customer Model", "Customer Item No.", "Model Qty", "Model Quantity", "Model No. Qty", "Model Year", "Product Model Qty", "Product Compatible Model", "Model Compatibility"];
 
 test("a column about other models or about counts is never the model, and stays in the specs", async () => {
@@ -108,15 +108,16 @@ test("a column about other models or about counts is never the model, and stays 
 
 test("with several identifying columns the model wins over the item number, whatever their order", async () => {
   for (const [best, other] of [
-    ["型号", "货号"], ["Model", "SKU"], ["Model", "Item No."], ["型号", "编号"], ["产品型号", "货号"], ["Product Model", "Item No."], ["型号", "产品编号"], ["Model", "Product Code"],
-    ["型号", "规格型号"], ["货号", "规格型号"], ["Part No.", "Machine Model"], ["货号", "机器型号"], ["Model No.", "Item Description"], ["货号", "Item"],
+    ["型号", "货号"], ["Model", "SKU"], ["Model", "Item No."], ["型号", "编号"], ["产品型号", "货号"], ["Product Model", "Part No."], ["Product Model", "Item No."], ["型号", "产品编号"], ["Model", "Product Code"],
+    ["型号", "规格型号"], ["货号", "规格型号"], ["Part No.", "Machine Model"], ["货号", "机器型号"], ["Model No.", "Item Size"], ["货号", "Item"],
+    ["Item No.", "Model Description"], ["Model", "Model Photo"], ["型号", "型号图片"], ["Model", "Model Remarks"], ["型号", "型号备注"], ["产品型号", "型号图片"], ["货号", "型号图片"], ["型号", "型号（图片）"],
   ]) {
     for (const header of [[best, other], [other, best]]) {
       const [card] = await table([[...header, "价格"], [...header.map((h) => (h === best ? "K-200" : "8801")), "1180"]]);
       assert.deepEqual([card.model, card.name, specs(card)], ["K-200", "K-200", { [other]: "8801" }], header.join());
     }
   }
-  for (const header of [["货号", "SKU"], ["Part No.", "Model"], ["Model", "Part No."]]) assert.equal((await table([header, ["A-1", "B-1"]]))[0].model, "A-1", header.join());
+  for (const header of [["货号", "SKU"], ["货号", "Part No."], ["Part No.", "货号"], ["Part No.", "Model"], ["Model", "Part No."]]) assert.equal((await table([header, ["A-1", "B-1"]]))[0].model, "A-1", header.join());
 });
 
 test("a column that counts the rows is not the item number when there is another", async () => {
@@ -162,4 +163,36 @@ test("the reason for no cards names only headers that work", async () => {
   assert.ok(works.length > 2 && fails.length);
   for (const h of works) assert.equal((await table([[h, "价格"], ["K-200", "1"]])).length, 1, h);
   for (const h of [...fails, "Compatible Model"]) assert.equal((await table([[h, "价格"], ["K-200", "1"]])).length, 0, h);
+});
+
+test("a header that only starts like the model gives way to a real one, and serves alone", async () => {
+  for (const [loose, own, field] of [["Model Series", "Model", "category"], ["型号系列", "型号", "category"], ["Model Type", "SKU", "category"]] as const) {
+    for (const header of [[loose, own], [own, loose]]) {
+      const [card] = await table([header, header.map((h) => (h === own ? "K-200" : "K"))]);
+      assert.deepEqual([card.model, card[field]], ["K-200", "K"], header.join());
+    }
+  }
+  for (const loose of ["Model Series", "型号图片", "Model / Size", "Model Description", "型号及尺寸"]) {
+    assert.equal((await table([[loose, "Price"], ["K-200", "1180"]]))[0]?.model, "K-200", loose);
+  }
+});
+
+test("an item column that is not the model is the product name when no other column is", async () => {
+  const name = async (header: string[], row: string[]) => { const [c] = await table([header, row]); return [c.model, c.name, specs(c)]; };
+  assert.deepEqual(await name(["Item", "Item No.", "Price"], ["Chair", "C-1", "20"]), ["C-1", "Chair", {}]);
+  assert.deepEqual(await name(["Item Name", "SKU", "Price"], ["Chair", "C-1", "20"]), ["C-1", "Chair", {}]);
+  assert.deepEqual(await name(["Model", "Item Description", "Price"], ["C-1", "Chair", "20"]), ["C-1", "Chair", {}]);
+  assert.deepEqual(await name(["Item", "Item Name", "SKU"], ["Seating", "Chair", "C-1"]), ["C-1", "Chair", { Item: "Seating" }]);
+  assert.deepEqual(await name(["Item", "Name", "SKU"], ["Seating", "Chair", "C-1"]), ["C-1", "Chair", { Item: "Seating" }]);
+  assert.deepEqual(await name(["Item", "Model", "Price"], ["1", "C-1", "20"]), ["C-1", "C-1", { Item: "1" }]);
+  assert.deepEqual(await name(["Item Name", "Item Description"], ["Chair", "Oak"]), ["Chair", "Chair", { "Item Description": "Oak" }]);
+});
+
+test("a total row gives no card", async () => {
+  for (const total of ["合计", "合 计", "总计", "小计", "合计：", "合计金额", "Total", "TOTAL:", "Subtotal", "Sub-total", "Sub Total", "Grand Total", "Total (USD)", "Total Amount"]) {
+    for (const header of [["货号", "型号", "价格"], ["型号", "货号", "价格"], ["型号", "品名", "价格"]]) {
+      assert.deepEqual((await table([header, ["8801", "K-200", "10"], [total, "", "10"], ["", total, "10"]])).length, 1, `${total} ${header}`);
+    }
+  }
+  assert.deepEqual((await table([["型号", "价格"], ["Total-500", "10"]])).map((c) => c.model), ["Total-500"]);
 });
