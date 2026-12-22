@@ -21,9 +21,16 @@ const identifier = (v: unknown) => (typeof v === "string" && /^[A-Za-z_][\w$]{0,
 
 type Fields = Record<string, unknown>;
 
-/** Why a service could not be reached, as a code an administrator can look up: a failed fetch can quote the whole address. */
-export function noConnection(e: unknown): string {
-  const code = chain(e).map((x) => codeOf(x.code)).find((c) => c !== undefined);
+/** The connection was there and broke: the service may have done what it was asked. */
+const BROKEN_OFF = new Set<unknown>(["UND_ERR_SOCKET", "ECONNRESET", "EPIPE"]);
+
+/** Why a request got no answer, as a state or a code an administrator can look up: a failed fetch can quote the whole address. */
+export function whyNoAnswer(e: unknown): string {
+  const causes = chain(e);
+  const code = causes.map((x) => codeOf(x.code)).find((c) => c !== undefined);
+  // fetch gives up connecting after 10 s by itself, which can come first
+  if (code === "UND_ERR_CONNECT_TIMEOUT" || causes.some((x) => x.name === "TimeoutError")) return "timed out";
+  if (BROKEN_OFF.has(code)) return "no answer";
   return code === undefined ? "no connection" : `no connection (${code})`;
 }
 

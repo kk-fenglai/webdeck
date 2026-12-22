@@ -1,6 +1,6 @@
 import { Resend } from "resend";
 import { filled } from "@/lib/env";
-import { codeOf, noConnection, printMail } from "@/lib/errors";
+import { codeOf, whyNoAnswer, printMail } from "@/lib/errors";
 
 export type Mail = { to: string; subject: string; html: string; text?: string };
 
@@ -40,6 +40,6 @@ async function askResend(key: string, mail: Mail): Promise<[end: keyof MailEnds<
     // Only a 4xx says the mail was not taken; Resend does not say so of a 5xx, which can also come from a gateway in front of it.
     return [status >= 400 && status < 500 ? "notSent" : "unsure", [`HTTP ${status}`, codeOf(error.name)].filter(Boolean).join(" ")];
   } catch (e) {
-    return ["unsure", noConnection(e)];
+    return ["unsure", whyNoAnswer(e)];
   }
 }

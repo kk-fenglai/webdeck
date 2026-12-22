@@ -14,7 +14,7 @@ import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-asyn
 import { ResponseCookies } from "next/dist/server/web/spec-extension/cookies";
 import { newEmailChange } from "./account";
 import { db } from "./db";
-import { decks, deckVersions, invites, members, notifications, orgs, publications, users, visitors, visits } from "./db/schema";
+import { decks, deckVersions, invites, members, notifications, notifyChannels, orgs, publications, users, visitors, visits } from "./db/schema";
 import { acceptInvite } from "./workspace";
 
 process.env.AUTH_SECRET = "only-for-this-test";
@@ -38,7 +38,7 @@ before(async () => {
   cookie = `authjs.session-token=${await encode({ token: { sub: "admin" }, secret: process.env.AUTH_SECRET!, salt: "authjs.session-token" })}`;
 });
 
-type Answer = (signal?: AbortSignal | null) => Promise<Response>;
+type Answer = (signal?: AbortSignal | null, url?: string) => Promise<Response>;
 const refuse: Answer = async () => Response.json({ statusCode: 403, name: "validation_error", message: "MARK@example.com may not" }, { status: 403 });
 const accept: Answer = async () => Response.json({ id: "1" });
 const silent: Answer = (signal) => new Promise((_, reject) => { signal?.addEventListener("abort", () => reject(signal.reason)); setTimeout(() => reject(new Error("waited for ever")), 1000); });
@@ -48,7 +48,7 @@ async function as(answer: Answer, run: () => Promise<unknown>) {
   const lines: string[] = [], timeout = AbortSignal.timeout.bind(AbortSignal);
   const spies = [
     mock.method(AbortSignal, "timeout", () => timeout(30)),
-    mock.method(globalThis, "fetch", (_: unknown, init?: RequestInit) => answer(init?.signal)),
+    mock.method(globalThis, "fetch", (url: unknown, init?: RequestInit) => answer(init?.signal, String(url))),
     ...(["error", "warn", "log", "info", "debug"] as const).map((k) => mock.method(console, k, (...a: unknown[]) => { lines.push(format(...a)); })),
   ];
   const cookies = new ResponseCookies(new Headers());
@@ -110,4 +110,24 @@ test("the record of an alert tells a refusal from no answer", async () => {
   for (const answer of [accept, refuse, silent]) await as(answer, () => notifyVisit({ publicationId: "pub", visitId: "v", visitorId: "vr", kind: "first_open" }));
   const rows = await db.select({ status: notifications.status, error: notifications.error }).from(notifications).orderBy(notifications.createdAt);
   assert.deepEqual(rows, [{ status: "sent", error: null }, { status: "failed", error: "HTTP 403 validation_error" }, { status: "failed", error: "timed out" }]);
+});
+
+test("one alert channel that never answers neither holds up nor loses the others", async () => {
+  await db.delete(notifications);
+  await db.insert(notifyChannels).values([
+    { orgId: "org", type: "wecom", config: { webhook: "https://robot.example.com/silent" } },
+    { orgId: "org", type: "dingtalk", config: { webhook: "https://robot.example.com/ok" } },
+  ]);
+  let before: unknown[] = [];
+  const answer: Answer = async (signal, url) => {
+    if (!url!.endsWith("/silent")) return url!.includes("robot") ? Response.json({ errcode: 0 }) : accept();
+    // what is recorded while this one is still being waited for
+    setTimeout(async () => { before = await db.select({ channel: notifications.channel }).from(notifications); }, 300);
+    return new Promise((_, reject) => { signal?.addEventListener("abort", () => setTimeout(() => reject(signal.reason), 600)); setTimeout(() => reject(new Error("waited for ever")), 2000); });
+  };
+  const { log } = await as(answer, () => notifyVisit({ publicationId: "pub", visitId: "v", visitorId: "vr", kind: "first_open" }));
+  const rows = await db.select({ channel: notifications.channel, status: notifications.status, error: notifications.error }).from(notifications).orderBy(notifications.channel);
+  assert.deepEqual(rows, [{ channel: "dingtalk", status: "sent", error: null }, { channel: "email", status: "sent", error: null }, { channel: "wecom", status: "failed", error: "timed out" }]);
+  assert.equal(before.length, 2);
+  assert.equal(log, "");
 });
