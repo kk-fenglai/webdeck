@@ -88,12 +88,14 @@ test("turnNotices describes dropped, corrected and source-changed values and sty
     dropped: [{ key: "a", reason: "来源文件不存在" }],
     corrected: [{ key: "b", from: 460, to: 465 }],
     sourceChanged: [{ key: "c", edited: 4, fileNow: 3 }],
+    mismatched: [{ key: "a", claimed: "25%", shown: "300%" }],
     styleProblems: ["赋能", "emoji"],
   });
   assert.deepEqual(notices, [
     "「7月收入」没有采用：来源文件不存在",
     "「8月收入」按来源文件改为 465（模型写的是 460）",
     "「流失客户」保留了手动修改的 4，来源文件里现在是 3",
+    "「7月收入」按公式算出来是 300%，AI 自己算的是 25%，请核对",
     "文案里有不建议的写法：赋能、emoji",
   ]);
 });
