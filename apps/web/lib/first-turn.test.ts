@@ -35,6 +35,11 @@ test("a page named after its first sentence takes the cover title of its first d
   assert.equal(named("# 活动方案", { current: "我自己起的名字" }), null, "a name the author chose is kept");
   assert.equal(named("- no heading"), null);
 });
+test("a page started from several lines gets a one-line name, and still takes the cover title", () => {
+  const lines = "给德国客户做方案\n\n产品 Alpine 500\nMOQ 1000";
+  assert.equal(provisionalTitle(lines), "给德国客户做方案 产品 Alpine 500 MOQ 1000");
+  assert.equal(named("# Alpine 500", { current: provisionalTitle(lines), messages: [lines] }), "Alpine 500");
+});
 test("the name can still come from a later turn, when the first ones made no cover", () => {
   assert.equal(named("# 书柜报价", { current: "？？？", messages: ["？？？", "给法国客户做报价"] }), "书柜报价");
 });

@@ -24,13 +24,27 @@ export function maxTokens(wanted: number) {
   return Math.min(wanted, Number(process.env.OPENAI_MAX_TOKENS) || wanted);
 }
 
-/** True when calls can be made (an API key is configured, or mock mode is on). */
+/** What employees read when no call can be made. They cannot fix it, so the cause goes to the server log instead. */
+export const AI_UNAVAILABLE = "AI 暂时用不了。这不是你的问题，请稍后再试；如果一直这样，请联系网站管理员。";
+
+class AiNotConfigured extends Error {
+  constructor() { super("OPENAI_API_KEY is not set"); }
+}
+
+let reported = false;
+/** True when calls can be made (an API key is configured, or mock mode is on). When not, says why in the server log once. */
 export function aiAvailable() {
-  return MOCK || !!process.env.OPENAI_API_KEY;
+  const available = MOCK || !!process.env.OPENAI_API_KEY;
+  if (!available && !reported) {
+    reported = true;
+    console.error("[webdeck] AI is unavailable: OPENAI_API_KEY is not set");
+  }
+  return available;
 }
 
 let _client: OpenAI | null = null;
 export function openai() {
+  if (!process.env.OPENAI_API_KEY) throw new AiNotConfigured();
   if (!_client) _client = new OpenAI({ baseURL: BASE_URL, apiKey: process.env.OPENAI_API_KEY, timeout: 10 * 60_000, maxRetries: 2 });
   return _client;
 }
@@ -98,7 +112,11 @@ export const hitLengthLimit = (e: unknown) => e instanceof LengthFinishReasonErr
 
 /** Human-readable error for the UI; typed SDK classes, most specific first. */
 export function describeAiError(e: unknown): string {
-  if (e instanceof OpenAI.AuthenticationError) return "AI 接口密钥无效或未配置（OPENAI_API_KEY）";
+  if (e instanceof AiNotConfigured || e instanceof OpenAI.AuthenticationError) {
+    // not e.message of a rejected key: providers quote part of the key in it
+    console.error("[webdeck] AI is unavailable:", e instanceof AiNotConfigured ? e.message : `the provider rejected OPENAI_API_KEY (HTTP ${e.status})`);
+    return AI_UNAVAILABLE;
+  }
   if (e instanceof OpenAI.RateLimitError) return "AI 接口触发限流，请稍后再试";
   if (e instanceof OpenAI.BadRequestError) return `请求被拒绝：${e.message}`;
   if (e instanceof OpenAI.APIConnectionError) return "连接 AI 接口失败";

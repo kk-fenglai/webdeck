@@ -1,7 +1,7 @@
 import type { decks, deckTranslations, publications } from "@/lib/db/schema";
 import { LANGS } from "@/lib/templates";
 import { langLabel } from "@/lib/langs";
-import { aiAvailable } from "@/lib/ai/client";
+import { aiAvailable, AI_UNAVAILABLE } from "@/lib/ai/client";
 import { Field } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
 import { ConfirmButton } from "@/components/client";
@@ -54,7 +54,7 @@ export async function TranslationsPanel({ deck, pub, translations, publishedLang
           <input type="hidden" name="id" value={deck.id} />
           <div className="min-w-[200px]"><Field label={t("追加语言")}><select name="lang" className="input">{remaining.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select></Field></div>
           <button className="btn-primary" type="submit" disabled={!aiAvailable() || remaining.length === 0}>{t("翻译")}</button>
-          {!aiAvailable() && <span className="text-xs font-semibold">{t("未配置 AI 密钥")}</span>}
+          {!aiAvailable() && <span className="text-xs font-semibold">{t(AI_UNAVAILABLE)}</span>}
         </form>
       </section>
       <aside className="grid gap-6 border-t border-line pt-5 text-sm text-muted sm:grid-cols-2">

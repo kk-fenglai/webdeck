@@ -20,8 +20,7 @@ import { ReportStreamParser, type ReportEvent, type ReportTag } from "./stream";
 import { completedTurns } from "./turn";
 
 const HISTORY_TURNS = 10;
-/** The longest instruction one turn takes. */
-export const MAX_MESSAGE = 4000;
+export { MAX_MESSAGE } from "@/lib/message-limit";
 
 export type TurnEvent = Exclude<ReportEvent, { type: "error" }>
   /** The model started writing a part; a slide's index is its place in the turn, as on the slide event. */

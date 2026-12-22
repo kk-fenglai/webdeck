@@ -15,7 +15,7 @@ import { nextTitle, pageLang } from "@/lib/first-turn";
 import { revokePublication, snapshotLanguages } from "@/lib/publish";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
 import { translateMarkdown } from "@/lib/ai/translate";
-import { aiAvailable, describeAiError } from "@/lib/ai/client";
+import { aiAvailable, AI_UNAVAILABLE, describeAiError } from "@/lib/ai/client";
 import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { reportDefaults } from "@/lib/slides/new-report";
@@ -266,7 +266,7 @@ export async function translateSlides(formData: FormData) {
   const lang = String(formData.get("lang") ?? "");
   const { m, deck } = await formTarget(id, "edit", "languages");
   if (!lang || lang === deck.lang) redirect(languagesTab(id));
-  if (!aiAvailable()) redirect(languagesTab(id, { error: "未配置 AI 密钥" }));
+  if (!aiAvailable()) redirect(languagesTab(id, { error: AI_UNAVAILABLE }));
   const failed = await translateInto(m, deck, lang).then(() => null, (e) => "翻译失败：" + describeAiError(e));
   if (failed) redirect(languagesTab(id, { error: failed }));
   revalidatePath(`/slides/${id}`);
@@ -278,7 +278,7 @@ export async function translateAllStaleSlides(formData: FormData) {
   const { m, deck } = await formTarget(id, "edit", "languages");
   const stale = await db.select({ lang: deckTranslations.lang }).from(deckTranslations).where(and(eq(deckTranslations.deckId, id), eq(deckTranslations.stale, true)));
   for (const { lang } of stale) {
-    const failed = await translateInto(m, deck, lang).then(() => null, (e) => `${lang} 翻译失败：` + describeAiError(e));
+    const failed = await translateInto(m, deck, lang).then(() => null, (e) => "翻译失败：" + describeAiError(e));
     if (failed) redirect(languagesTab(id, { error: failed }));
   }
   revalidatePath(`/slides/${id}`);

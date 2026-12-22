@@ -31,7 +31,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
   return (
     <>
       <HomeHero title={t("今天要做什么？")}>
-        <Composer aiAvailable={aiAvailable()} brand={{ primary: m.org.brand.primary, secondary: m.org.brand.secondary }} defaultTheme={parseTheme(m.org.settings.defaultTheme)} />
+        <Composer key={m.user.id} userId={m.user.id} aiAvailable={aiAvailable()} brand={{ primary: m.org.brand.primary, secondary: m.org.brand.secondary }} defaultTheme={parseTheme(m.org.settings.defaultTheme)} />
         {sp.error && <p className="note-warn mt-3">{translateMsg(lang, sp.error)}</p>}
       </HomeHero>
       <ProjectFilters
