@@ -4,6 +4,7 @@ import { glossary, knowledgeFiles, productCards, type CardField, type CardSource
 import { requireMembership } from "@/lib/tenant";
 import { aiAvailable, MOCK } from "@/lib/ai/client";
 import { noCardsReason } from "@/lib/ai/extract";
+import { reextractWarnings } from "@/lib/knowledge/reextract-warning";
 import { sheetName, sourcePlace } from "@/lib/knowledge/source-place";
 import { LANGS } from "@/lib/templates";
 import { Empty, Field, PageHeader, Tabs } from "@/components/ui";
@@ -38,7 +39,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
     return <Src s={s} place={sourcePlace(t, { file: s.fileName ?? "", kind: file?.kind, page: s.page, sheet: sheetName(file, s.page) })} />;
   };
   const approved = cards.filter((c) => c.approved).length;
-  const withApproved = new Set(cards.filter((c) => c.approved).map((c) => c.fileId));
+  const warnings = reextractWarnings(cards);
   const isAdmin = m.member.role === "admin";
 
   return (
@@ -75,7 +76,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {f.status === "ready" && f.cardsExtracted > 0 && isAdmin && <form action={approveAll.bind(null, space)}><input type="hidden" name="fileId" value={f.id} /><button className="btn-ghost h-8" type="submit">{t("全部标为已审核")}</button></form>}
-                        {(f.status === "ready" || f.status === "failed") && <form action={reextract.bind(null, space)}><input type="hidden" name="fileId" value={f.id} />{withApproved.has(f.id) ? <ConfirmButton confirm={t("重新抽取后，这个文件的卡片要重新审核，审核前 AI 不会引用。手工改过的内容也会丢失。确定重新抽取？")} className="btn-ghost h-8" type="submit">{t("重新抽取")}</ConfirmButton> : <button className="btn-ghost h-8" type="submit">{t("重新抽取")}</button>}</form>}
+                        {(f.status === "ready" || f.status === "failed") && <form action={reextract.bind(null, space)}><input type="hidden" name="fileId" value={f.id} />{warnings.has(f.id) ? <ConfirmButton confirm={t(warnings.get(f.id)!)} className="btn-ghost h-8" type="submit">{t("重新抽取")}</ConfirmButton> : <button className="btn-ghost h-8" type="submit">{t("重新抽取")}</button>}</form>}
                         <form action={deleteFile.bind(null, space)}><input type="hidden" name="fileId" value={f.id} /><ConfirmButton confirm={t("删除「{name}」及其抽取的卡片？", { name: f.name })} className="btn-ghost h-8" type="submit">{t("删除")}</ConfirmButton></form>
                       </div>
                     </li>
