@@ -1,11 +1,11 @@
-// The slides page a public link answers with: the language the reader gets, and what is added to the stored HTML.
+// The slides page a public link answers with: the language the reader gets, and what goes around the stored HTML.
 import { trackerScript } from "@webdeck/deck";
 import { htmlLang, slidesLang } from "@/lib/content-lang";
 import { langSwitcher, pickLang } from "@/lib/langs";
-import { injectBodyEnd } from "@/lib/pages/frame";
 import { slidesPrivacyNote } from "@/lib/privacy-note";
 import { inLang, namedAs, publicHtml } from "@/lib/public-html";
 import { loadPublicationLangs, type loadPublication } from "@/lib/publish";
+import { slidesReader } from "@/lib/slides/frame";
 
 type Reader = {
   /** ?lang=, the language cookie and Accept-Language, in the order they count. */
@@ -15,7 +15,7 @@ type Reader = {
   owner: boolean;
 };
 
-export async function slidesPage({ pub, deck, html, markdown, data }: NonNullable<Awaited<ReturnType<typeof loadPublication>>>, { want, email, owner }: Reader) {
+export async function slidesPage({ pub, deck, title, html, markdown, data }: NonNullable<Awaited<ReturnType<typeof loadPublication>>>, { want, email, owner }: Reader) {
   const { slug, version } = pub;
   // primary is the published version's language: the draft may have moved on to another since
   const primary = slidesLang({ html, markdown }, deck.lang);
@@ -34,5 +34,5 @@ export async function slidesPage({ pub, deck, html, markdown, data }: NonNullabl
     labels: lang.startsWith("zh") ? { updated: "幻灯片已更新", reload: "刷新" } : { updated: "These slides were updated", reload: "Reload" },
     email: email ?? undefined,
   });
-  return { lang, available, html: injectBodyEnd(publicHtml(stored, data), `${slidesPrivacyNote({ lang, email: !!email })}${switcher}${tracker}\n`) };
+  return { lang, available, html: slidesReader({ html: publicHtml(stored, data), lang, title, langs: available, end: slidesPrivacyNote({ lang, email: !!email }) + switcher, head: tracker }) };
 }
