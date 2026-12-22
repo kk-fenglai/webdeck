@@ -17,7 +17,7 @@ const SECRETS = [
 const MARKDOWN = [
   "# 封边机报价方案",
   "## 价格 {{v:price}} {{src: 作者手写的引用}}\n\n{{chart:price}}\n\n{{chart:untitled}}\n\n{{chart:missing}}\n\n???\n备注里提到 id=\"webdeck-data\" 和 $& $1\n\n{{chart:price}}",
-  "## 代码\n\n```\n<script type=\"application/json\" id=\"webdeck-data\">{}</script>\n<figcaption><span class=\"wd-src\" title=\"x\">x</span></figcaption>\n```\n\n<script type=\"application/json\" id=\"webdeck-data\">{\"mine\":1}</script>",
+  "## 代码\n\n```\n<script type=\"application/json\" id=\"webdeck-data\">{}</script>\n<figcaption><span class=\"wd-src\" title=\"x\">x</span></figcaption>\n    if (!calm()) each(s.querySelectorAll(\".wd-v\"), count);\n```\n\n<script type=\"application/json\" id=\"webdeck-data\">{\"mine\":1}</script>",
 ].join("\n\n---\n\n");
 const ENGLISH = MARKDOWN.replace("# 封边机报价方案", "# The offer for our edge banding machine").replace("## 价格", "## The price for you").replace("备注里提到", "The note says");
 
@@ -65,6 +65,8 @@ function assertPublic(html: string) {
   assert.match(html, /id=&quot;webdeck-data&quot; .{1,3} \$&amp; \$1/);
   assert.match(html, /&lt;span class=&quot;wd-src&quot; title=&quot;x&quot;&gt;x&lt;\/span&gt;/);
   assert.ok(html.includes('<script type="application/json" id="webdeck-data">{"mine":1}</script>'));
+  assert.ok(html.includes("if (!calm()) each(s.querySelectorAll(&quot;.wd-v&quot;), count);"));
+  assert.ok(!html.includes(COUNT_UP), "the numbers count up");
   const captions = [...html.matchAll(/<figcaption>(.*?)<\/figcaption>/g)].map((m) => m[1].replace(/<[^>]+>/g, ""));
   assert.deepEqual(captions.map((c) => c.replace(/(缺少数据：|Missing data: )/, "missing ")), ["价格对比 $&amp;", "missing gone", "价格对比 $&amp;"]);
   assert.equal((html.match(/<figure class="wd-chart"/g) ?? []).length, 4);
@@ -85,6 +87,8 @@ test("a published page and its translation carry nothing internal, in the page o
 const META = `"title":"给客户的报价","department":"销售一部","period":"2026-W51","author":"负责人林伟","version":1,"publishedAt":"2026-12-22T06:19:46.123Z"`;
 const EDITED = (by: string) => `"edited":{${by}"at":"2026-12-20T01:00:00Z","original":1399}`;
 const UNUSED = `"charts":{"unused":{"key":"unused","type":"bar","title":"没用到的图 \\u003c/script>","categories":[],"series":[]}}`;
+// How the runtime of those versions (db18708 to 6344f8a) set the numbers counting when a section came in.
+const COUNT_UP = '    if (!calm()) each(s.querySelectorAll(".wd-v"), count);\n';
 const chip = (name: string, short = name) => `<span class="wd-src" title="${name}">${short}</span>`;
 const LEGACY = {
   "file ids": {
@@ -101,11 +105,12 @@ const LEGACY = {
   },
 };
 
-/** A page as it was stored then: the data block in <head>, and the source names after each chart's title. */
+/** A page as it was stored then: the data block in <head>, the source names after each chart's title, and numbers that count up. */
 const asStored = (html: string, { data, chips }: (typeof LEGACY)[keyof typeof LEGACY]) => {
   const names = chips.join(" ");
   return html
     .replace(/<script type="application\/json" id="webdeck-data">.*?<\/script>/, () => `<script type="application/json" id="webdeck-data">${data}</script>`)
+    .replace("    swipeHints(s);\n", (line) => line + COUNT_UP)
     .replace(/(<figure class="wd-chart"[^>]*>)([\s\S]*?)(?:<figcaption>(.*?)<\/figcaption>)?<\/figure>/g, (_, open: string, drawing: string, caption = "") => {
       const [title, todo] = caption.startsWith("<span") ? ["", caption] : [caption, ""];
       return `${open}${drawing}<figcaption>${[title, names, todo].filter(Boolean).join(" ")}</figcaption></figure>`;
@@ -125,7 +130,7 @@ for (const [name, form] of Object.entries(LEGACY)) {
     await d.publish();
     const today = await d.served();
     const old = await storeAs(d.deck.id, form);
-    for (const s of ["1399", "没用到的图", form.chips[0]]) assert.ok(old.includes(s), `the earlier form had ${s}`);
+    for (const s of ["1399", "没用到的图", form.chips[0], COUNT_UP]) assert.ok(old.includes(s), `the earlier form had ${s}`);
     const now = await d.served();
     for (const lang of ["zh", "en", "plain"] as const) { assertPublic(now[lang].html); assert.equal(now[lang].html, today[lang].html); }
     assert.equal((await loadPublication((await db.select().from(publications).where(eq(publications.deckId, d.deck.id)))[0].slug))!.html, old);

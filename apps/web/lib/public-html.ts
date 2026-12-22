@@ -7,6 +7,9 @@ const PUBLISH_DATA = /<script type="application\/json" id="webdeck-data">[^<]*<\
 const CHART = /<figure class="wd-chart" data-key="[^"]*"(?: data-phone)?>[\s\S]*?<\/figure>/g;
 const CHART_SOURCE = / ?<span class="wd-src" title="[^"]*">[^<]*<\/span>/g;
 
+/** What started the numbers counting up from 0, the same line in every runtime that did. Text quoting it has its quotes escaped. */
+const COUNT_UP = '    if (!calm()) each(s.querySelectorAll(".wd-v"), count);\n';
+
 const splitHead = (html: string) => {
   const end = Math.max(0, html.indexOf("</head>"));
   return [html.slice(0, end), html.slice(end)] as const;
@@ -19,12 +22,13 @@ export const wasPublished = (html: string) => PUBLISH_DATA.test(splitHead(html)[
 export const inLang = (html: string, lang: string) => html.replace(/<html lang="[^"]*"(?: dir="rtl")?/, () => `<html ${langAttrs(lang)}`);
 
 /**
- * The slides page without its publish data (numbers with their origin and earlier value, file names, people) and without
- * the source names under its charts. A {{src: …}} the author wrote stays, and so does everything else in the text.
+ * The slides page without its publish data (numbers with their origin and earlier value, file names, people), without
+ * the source names under its charts, and without the numbers counting up. A {{src: …}} the author wrote stays, and so
+ * does everything else in the text.
  */
 export function publicHtml(html: string): string {
   const [head, rest] = splitHead(html);
-  return head.replace(PUBLISH_DATA, "") + rest.replace(CHART, (figure) =>
+  return head.replace(PUBLISH_DATA, "") + rest.replace(COUNT_UP, "").replace(CHART, (figure) =>
     figure.replace(/<figcaption>([\s\S]*)<\/figcaption>/, (_, caption: string) => {
       const kept = caption.replace(CHART_SOURCE, "").trim();
       return kept && `<figcaption>${kept}</figcaption>`;

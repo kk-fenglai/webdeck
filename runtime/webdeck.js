@@ -136,35 +136,11 @@
     each(s.querySelectorAll(".wd-chart polyline"), function (p) { p.style.setProperty("--wd-len", Math.ceil(lineLength(p.points))); });
   });
 
-  var counting = [];
-  function count(node) {
-    var text = node.textContent, m = text.match(/-?\d[\d,]*(\.\d+)?/);
-    if (!m || node.closest(".notes")) return;
-    var target = parseFloat(m[0].replace(/,/g, "")), dec = m[1] ? m[1].length - 1 : 0, comma = m[0].indexOf(",") >= 0;
-    var job = { node: node, text: text }, t0 = performance.now();
-    counting.push(job);
-    (function tickCount(now) {
-      if (job.done) return;
-      var p = Math.min(1, (now - t0) / 1100);
-      if (p === 1) { job.done = true; node.textContent = text; return; }
-      var v = (target * (1 - Math.pow(1 - p, 3))).toFixed(dec);
-      if (comma) v = Number(v).toLocaleString("en-US", { minimumFractionDigits: dec });
-      node.textContent = text.replace(m[0], v);
-      requestAnimationFrame(tickCount);
-    })(t0);
-  }
-  // a mode change or a print must never capture a half-counted number
-  function settle() {
-    counting.forEach(function (j) { j.done = true; j.node.textContent = j.text; });
-    counting = [];
-  }
-
   function reveal(i) {
     var s = slides[i];
     if (s.classList.contains("wd-in")) return;
     s.classList.add("wd-in");
     swipeHints(s);
-    if (!calm()) each(s.querySelectorAll(".wd-v"), count);
   }
 
   // ---- chrome ----
@@ -190,7 +166,6 @@
   function setMode(m) {
     if (m !== "present" && m !== "read") m = "web";
     if (m === mode) return;
-    settle();
     mode = m;
     body.classList.toggle("wd-present", m === "present");
     body.classList.toggle("wd-read", m === "read");
@@ -378,7 +353,7 @@
     var n = parseInt((location.hash.match(/^#\/(\d+)/) || [])[1], 10);
     if (n && n - 1 !== index) jump(n - 1);
   });
-  window.addEventListener("beforeprint", function () { settle(); body.classList.remove("wd-show-notes"); });
+  window.addEventListener("beforeprint", function () { body.classList.remove("wd-show-notes"); });
 
   // ---- boot ----
   var start = parseInt((location.hash.match(/^#\/(\d+)/) || [])[1], 10);
