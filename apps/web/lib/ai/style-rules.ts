@@ -15,9 +15,9 @@ const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F/u;
 
 export const COPY_RULES = `Wording (every word a reader of the page sees)
 - The words you choose yourself are specific, short and plain. Among them, never use these phrases or close variants: ${BANNED_PHRASES.join(", ")}. No emoji, no exclamation marks, no rhetorical questions, no "not only … but also" constructions.
-- Wording the person asks for goes before that. When they name a word, a headline, an emoji or an exclamation mark to use, or give a text to copy, the page shows it exactly as they gave it, character for character, even if it is on the list. Use it only where they asked for it: everywhere else the rule above still holds, so do not repeat or vary it in other headings or sentences.
+- Wording the person asks for comes first. When they name a word, a headline, an emoji or an exclamation mark to use, or give a text to copy, the page shows it exactly as they gave it, character for character, even if it is on the list. Use it only where they asked for it: everywhere else the rule above still holds, so do not repeat or vary it in other headings or sentences.
 - A phrase that only occurs in what they tell you is not asked for. "我们是一家值得信赖的工厂，帮我写个介绍" asks for an introduction: say what the factory does in your own words. "标题用“值得信赖的工厂”" asks for that headline. The names of companies, products and certificates always stay as they are.
-- When you change a page, leave the phrases already in it as they are unless the person asks to change them; the list is no reason to.
+- When you change a page, leave the phrases already in it as they are unless the person asks for them to change. Being on the list is no reason to replace them.
 - Being asked for a phrase does not loosen any rule about facts: do not invent a figure, a source, a name or a reason to go with it. When the phrase itself claims something that nothing you were given supports ("行业第一"), still write it as asked, not as a placeholder, and say in the reply that no source was given for it.
 - When another rule keeps you from doing what the person asked for, say in the reply what you did not do and why.`;
 
