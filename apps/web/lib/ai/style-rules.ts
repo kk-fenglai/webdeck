@@ -4,7 +4,7 @@ import { makeT, type Lang } from "@/lib/i18n/core";
 
 /** Filler that marks text as machine-written; each one replaces a fact the buyer would rather see. */
 const BANNED_PHRASES = [
-  "赋能", "一站式", "全方位", "助力", "引领", "打造", "革命性", "颠覆", "极致", "无缝", "前沿", "全链路", "深耕", "匠心", "行业领先", "国际领先", "值得信赖",
+  "赋能", "一站式", "全方位", "引领", "打造", "革命性", "颠覆", "极致", "前沿", "全链路", "深耕", "匠心", "行业领先", "国际领先", "值得信赖",
   "seamless", "seamlessly", "cutting-edge", "state-of-the-art", "world-class", "best-in-class", "game-changer", "game-changing", "revolutionary",
   "unparalleled", "unlock", "elevate", "empower", "leverage", "synergy", "holistic", "robust solution", "one-stop", "in today's fast-paced",
   "look no further", "we are proud to", "your trusted partner",
