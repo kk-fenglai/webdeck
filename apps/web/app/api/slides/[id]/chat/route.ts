@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckMessages } from "@/lib/db/schema";
+import { getLang } from "@/lib/i18n/server";
 import { currentProject, currentUser } from "@/lib/tenant";
 import { unlinkedAttachments } from "@/lib/slides/content";
 import { requireLevel } from "@/lib/slides/permissions";
@@ -54,10 +55,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const slides = reportSlides(deck.markdown);
   if (slideIndex !== null && slideIndex >= slides.length) return NextResponse.json({ error: "slide not found" }, { status: 400 });
 
-  const [stored, data, sources] = await Promise.all([
+  const [stored, data, sources, uiLang] = await Promise.all([
     db.select({ id: deckMessages.id, role: deckMessages.role, content: deckMessages.content }).from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
     loadDeckData(deck.id),
     loadSources(deck.id),
+    getLang(),
   ]);
   if (unlinkedAttachments(attachments, sources.map((s) => s.id)).length) return NextResponse.json({ error: "bad attachments" }, { status: 400 });
   // One turn at a time, by anyone and also by this user (another tab, a double submit): the lock also tells a page
@@ -81,7 +83,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     send({ type: "turn", messageId: userMessage.id });
     // released before the last event: whoever hears that the turn ended may start the next one at once
     const turn = await runTurn({
-      deck, org: m.org, userId: m.user.id, message, slideIndex, slides, page: !deck.departmentId,
+      deck, org: m.org, userId: m.user.id, message, slideIndex, uiLang, slides, page: !deck.departmentId,
       stored, data, sources, mayAsk: true, signal: AbortSignal.timeout(TURN_BUDGET_MS), onEvent: send,
     }).finally(release);
     if (turn.status === "saved") send({ type: "done", markdown: turn.markdown, data: turn.data, notices: turn.notices, versionId: turn.versionId });

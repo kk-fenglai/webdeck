@@ -7,6 +7,7 @@ import type { SourceFile } from "@/lib/slides/sources";
 import { SOURCE_TRUNCATED, sourcesText } from "@/lib/slides/source-text";
 import { cardFacts, cardsText, type CardSelection } from "@/lib/knowledge/cards";
 import { MOCK, streamText, type StreamEnd } from "./client";
+import { REPLY_LANGUAGE, replyContextText, type ReplyContext } from "./reply-language";
 import { COPY_RULES } from "./style-rules";
 
 const REPORT_STYLE = `You help an employee build an internal work report that will be presented aloud, as WebDeck Markdown slides. You write the slides; the employee edits them afterwards.
@@ -17,7 +18,7 @@ Report style (演讲型)
 - Speaker notes go after a line containing only "???" at the end of a slide; keep them to what the speaker should say aloud.
 - A slide may start with <!-- .class: cover|split|center -->. Slides are separated by the <slide> tags below, never by "---".
 - Write the whole report in the language named as "Report language" in the user message. These rules being in English, or showing Chinese examples, says nothing about the report's language.
-- In a report that is not Chinese, a placeholder is written [[To confirm: what is missing]] instead of [[待补充：…]], and the <reply> is in the report's language too.
+- In a report that is not Chinese, a placeholder is written [[To confirm: what is missing]] instead of [[待补充：…]].
 `;
 
 const PAGE_STYLE = `You help someone turn what they say, and the files they give you, into a web page: one page that a reader scrolls through on their own and that can also be presented. You write it as WebDeck Markdown slides; each slide is one section of the page. The author edits it afterwards.
@@ -30,7 +31,7 @@ Page style
 - Speaker notes are optional; they go after a line containing only "???" at the end of a slide.
 - A slide may start with <!-- .class: cover|split|center -->. Slides are separated by the <slide> tags below, never by "---".
 - Write the whole page in the language named as "Page language" in the user message. These rules being in English, or showing Chinese examples, says nothing about the page's language.
-- In a page that is not Chinese, a placeholder is written [[To confirm: what is missing]] instead of [[待补充：…]], and the <reply> is in the page's language too.
+- In a page that is not Chinese, a placeholder is written [[To confirm: what is missing]] instead of [[待补充：…]].
 `;
 
 const RULES = `
@@ -55,7 +56,9 @@ one slide of Markdown
 <slide>…</slide>
 <reply>a short note for the employee: the outline, which items are marked 待补充, and where each changed number comes from</reply>
 
-The <reply> is read by someone who has never seen this format. Write it in plain words, in the language of the slides: no {{…}}, no [[…]], no keys, tags or other syntax. Say "the version number" rather than a key, and "marked as to be filled in" rather than a placeholder's markup. Do not state how many slides there are, and mention a cover only if one of the slides has the cover class.
+The <reply> is read by someone who has never seen this format. Write it in plain words: no {{…}}, no [[…]], no keys, tags or other syntax. Say "the version number" rather than a key, and "marked as to be filled in" rather than a placeholder's markup. Do not state how many slides there are, and mention a cover only if one of the slides has the cover class.
+
+${REPLY_LANGUAGE}
 
 When the instruction gives no idea at all of what to make or change (only punctuation, a stray character) and no file explains it, write no <lang>, no <data> and no <slide>: output only a <reply> that asks, in one short question, what the person wants.
 
@@ -90,7 +93,7 @@ export type ReportStreamOpts = {
   page: boolean;
   author: Author;
   history: { role: "user" | "assistant"; content: string }[];
-  instruction: string; markdown: string; data: DeckData;
+  instruction: string; reply: ReplyContext; markdown: string; data: DeckData;
   slideIndex: number | null; sources: SourceFile[];
   /** The reviewed product cards this request is about. */
   knowledge: CardSelection;
@@ -116,7 +119,7 @@ export function reportUserMessage(o: ReportStreamOpts) {
     : `Page language: the language the instruction at the end is written in, unless it asks for another one. When the instruction only asks to make or update the page from the files and says nothing more, use the language the files are written in (the page was started in ${o.lang})`;
   const cards = o.knowledge.cards.length ? `\n\nReviewed product cards:\n${cardsText(o.knowledge)}` : "";
   const author = o.author.kind === "company" ? `The author's company: ${o.author.name} (a known fact: where the page names the sender, use it instead of a placeholder)` : personLine(o.author);
-  return `${language}\n\n${author}\n\nSource files:\n${sourcesText(o.sources)}${cards}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${dataText(Object.values(o.data.values), Object.values(o.data.charts))}\n\n${scope}\n\nInstruction: ${o.instruction}`;
+  return `${language}\n\n${author}\n\nSource files:\n${sourcesText(o.sources)}${cards}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${dataText(Object.values(o.data.values), Object.values(o.data.charts))}\n\n${scope}\n\n${replyContextText(o.reply)}\n\nInstruction: ${o.instruction}`;
 }
 
 const problem = (r: Repair) => r.cause.kind === "truncated" ? "it reached the output length limit and was cut off" : `it was rejected: ${r.cause.reason}`;
