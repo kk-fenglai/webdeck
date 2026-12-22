@@ -68,6 +68,10 @@ export const GUIDES: Guide[] = [
     ],
     tips: [
       {
+        zh: "产品卡片属于你当前所在的空间，AI 只引用这个空间里审核过的卡片。卡片放在公司、你却在个人空间时，AI 引用不到：先点左上角的 WebDeck，在[[切换空间]]里选公司，再新建页面。只有一个空间时没有这一项，不用切换。",
+        en: "Product cards belong to the space you are in, and the AI only uses the approved cards of that space. If the cards are in your company and you are in your personal space, the AI cannot use them. Click WebDeck at the top left, pick the company under [[切换空间]], then start the page. If you have only one space, the option is not there and you need not switch.",
+      },
+      {
         zh: "要求和卡片不是同一种语言时，写上型号最稳妥，只写品名可能对不上。",
         en: "When your request and the cards are in different languages, give the model number. A product name alone may not match.",
       },
@@ -231,6 +235,7 @@ export const GUIDES: Guide[] = [
       },
     ],
     tips: [
+      { zh: "客户打开链接时，页面底部有一句话写明会记录哪些访问信息，不用客户点同意。幻灯片滚到最后能看到，放映时不显示；自由页面一直显示在窗口底部。", en: "When a buyer opens the link, a line at the bottom of the page says what is recorded about the visit. They do not have to click to agree. On slides it comes after the last one and is hidden while presenting. On a free page it stays at the bottom of the window." },
       { zh: "你和同事自己打开链接不计入。", en: "Openings by you and your colleagues are not counted." },
       { zh: "同一个链接在好几台设备上打开，可能是被转发了，也可能只是同一个人换了手机。", en: "One link opened on several devices may have been forwarded. It may also be one person switching to a phone." },
       { zh: "停留时间只说明页面开着，不等于对方想买。用它来排顺序，别用它下结论。", en: "Time on a slide means the page was open, not that they want to buy. Use it to set the order, not to draw conclusions." },
