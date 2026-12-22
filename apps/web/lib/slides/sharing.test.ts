@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { grantProblem, grantableLevels, inheritedAccess, linkSettings, protectHtml, publishProblem, watermarkBackground } from "./sharing";
+import { buildDeck } from "@webdeck/deck";
 import { msg } from "../i18n/errors";
 import { DEFAULT_DOC_DEFAULTS, DEFAULT_SPACE_SETTINGS } from "./permissions-core";
 
@@ -77,8 +78,17 @@ test("protectHtml: view-only blocks selection, context menu and print; watermark
   assert.doesNotMatch(guarded, /wd-watermark/);
   const marked = protectHtml(html, { viewOnly: false, watermark: { name: "林伟", date: "2026-11-20" } });
   assert.doesNotMatch(marked, /contextmenu/);
-  assert.match(marked, /<body><div class="wd-watermark"/);
+  assert.match(marked, /<body><svg class="wd-watermark"/);
+  assert.match(marked, /林伟 · 2026-11-20/);
   assert.equal(protectHtml(html, { viewOnly: false, watermark: null }), html);
+});
+
+test("protectHtml: the watermark of a built deck is an element of its body", () => {
+  const { html } = buildDeck("# 标题", { meta: { title: "t", lang: "zh-CN", theme: "vault" }, for: "readers", themeCss: () => "/* colours of <body> */" });
+  const marked = protectHtml(html, { viewOnly: false, watermark: { name: "林伟", date: "2026-11-20" } });
+  const body = marked.slice(marked.indexOf("</head>"));
+  assert.match(body, /^<\/head>\s*<body[^>]*><svg class="wd-watermark"/);
+  assert.equal(marked.split("wd-watermark\"").length, html.split("wd-watermark\"").length + 2, "written once: its class and its pattern");
 });
 
 test("publishProblem: managers create the link; editors may only republish to a live one", () => {
