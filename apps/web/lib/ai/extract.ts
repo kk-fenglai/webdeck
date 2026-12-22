@@ -107,10 +107,22 @@ const COL = {
   packing: /(pack|包装|carton|ctn|箱)/i,
   category: /(category|类别|系列|series|type)/i,
 };
+/** A sheet's cells by row, read back from the text sheetsToPrompt wrote ("A2=K-200 | C2=10"). Empty cells are "". */
+function tableRows(text: string): string[][] {
+  const rows = new Map<string, string[]>();
+  for (const [, letters, row, value] of text.matchAll(/(?:^|\n| \| )([A-Z]{1,3})(\d+)=([\s\S]*?)(?=\n[A-Z]{1,3}\d+=| \| [A-Z]{1,3}\d+=|\n\(内容过长，已截断\)|$)/g)) {
+    const column = [...letters].reduce((n, l) => n * 26 + l.charCodeAt(0) - 64, 0) - 1;
+    const cells = rows.get(row) ?? [];
+    cells[column] = value.replace(/\s+/g, " ").trim();
+    rows.set(row, cells);
+  }
+  return [...rows.values()].map((cells) => Array.from(cells, (c) => c ?? ""));
+}
+
 export function cardsFromTables(pages: PageText[]): ExtractedCardT[] {
   const out: ExtractedCardT[] = [];
   for (const p of pages) {
-    const rows = p.text.split("\n").map((l) => l.split(" | ").map((c) => c.trim()));
+    const rows = tableRows(p.text);
     const hi = rows.findIndex((r) => r.filter(Boolean).length >= 2 && r.some((c) => COL.model.test(c)));
     if (hi < 0) continue;
     const header = rows[hi];
