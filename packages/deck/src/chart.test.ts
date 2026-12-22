@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
 import { renderChart as render } from "./chart";
 import type { DeckChart, DeckValue } from "./data";
 import { studioData } from "./shown";
@@ -190,4 +191,55 @@ test("the axis writes its end the way the value is written", () => {
   const top = (unit?: string) => renderChart({ ...base, categories: ["x"], series: [{ name: "A", valueKeys: ["a"] }] }, { a: { ...v("a", 2000), unit } }).match(/font-size="11" text-anchor="end"[^>]*>([^<]*)</)?.[1];
   assert.equal(top("pcs"), "2,000");
   assert.equal(top("年"), "2000");
+});
+
+type Series = { name: string; values: number[] };
+type Sample = { name: string; unit?: string; categories: string[]; series: Series[]; shown?: string[]; axis?: string[] };
+const FIXTURES = new URL("../../../examples/fixtures/", import.meta.url);
+const readJson = (path: string) => JSON.parse(readFileSync(new URL(path, FIXTURES), "utf8"));
+const { numbers, shapes } = readJson("numbers/charts.json") as { numbers: (Pick<Sample, "name" | "unit" | "shown" | "axis"> & { values: number[] })[]; shapes: Sample[] };
+const samples: Sample[] = [...numbers.map((n) => ({ ...n, categories: ["一月", "二月", "三月"], series: [{ name: "Sales", values: n.values }] })), ...shapes];
+const draw = ({ unit, categories, series }: Sample, type: "bar" | "line") => {
+  const vals: Record<string, DeckValue> = {};
+  return renderChart({ key: "c", type, categories, series: series.map((s, k) => ({ name: s.name, valueKeys: s.values.map((n, i) => { const key = `${k}_${i}`; vals[key] = v(key, n, { unit }); return key; }) })) }, vals);
+};
+
+/** The widest each kind of character came out in any theme, as scripts/verify-charts.mjs measured it. For letters and spaces, the average over a long name in the widest font. */
+const WIDEST: [RegExp, number][] = [[/[0-9]/, 0.75], [/[,.]/, 0.333], [/-/, 0.636], [/%/, 0.95], [/[\u2e80-\uffef■]/, 1.01], [/./, 0.56]];
+const drawnWidth = (text: string, size: number) => size * [...text].reduce((sum, c) => sum + WIDEST.find(([like]) => like.test(c))![1], 0);
+
+/** The texts of every drawing in `html` that reach past its edges. */
+function cutTexts(html: string): string[] {
+  return [...html.matchAll(/<svg[^>]*viewBox="0 0 (\d+) (\d+)"[^>]*>([^]*?)<\/svg>/g)].flatMap(([, w, h, body]) =>
+    [...body.matchAll(/<text x="([\d.-]+)" y="([\d.-]+)" font-size="(\d+)"(?: text-anchor="(\w+)")?[^>]*>([^]*?)<\/text>/g)].flatMap(([, x, y, size, anchor, inner]) => {
+      const text = inner.replace(/<[^>]*>/g, "");
+      const width = drawnWidth(text, Number(size));
+      const left = Number(x) - (anchor === "end" ? width : anchor === "middle" ? width / 2 : 0);
+      const past = Math.max(-left, left + width - Number(w), 0.8 * Number(size) - Number(y), Number(y) + 0.25 * Number(size) - Number(h));
+      return past > 0 ? [`"${text}" by ${past.toFixed(1)} of ${w}×${h}`] : [];
+    }));
+}
+
+test("no text of any sample chart is cut off by the edge of its drawing", () => {
+  for (const s of samples) for (const type of ["bar", "line"] as const) assert.deepEqual(cutTexts(draw(s, type)), [], `${s.name}, ${type}`);
+  for (const file of readdirSync(FIXTURES).filter((f) => f.endsWith(".data.json"))) {
+    const data = studioData(readJson(file), wordsFor());
+    for (const chart of Object.values(data.charts)) assert.deepEqual(cutTexts(render(chart, data.values, wordsFor(), chart.key)), [], `${file}, ${chart.key}`);
+  }
+});
+
+test("the axis and the bars say each sample number in full", () => {
+  const texts = (html: string, anchor: string) => [...html.matchAll(new RegExp(`text-anchor="${anchor}"[^>]*>([^<]*)<`, "g"))].map((m) => m[1]);
+  const wideOf = (s: Sample, type: "bar" | "line") => draw(s, type).replace(/<svg class="wd-phone"[^]*?<\/svg>/, "");
+  for (const s of samples.filter((s) => s.axis)) {
+    for (const type of ["bar", "line"] as const) assert.deepEqual(texts(wideOf(s, type), "end"), s.axis, `${s.name}, ${type}`);
+    assert.deepEqual(texts(wideOf(s, "bar"), "middle").slice(-3), s.shown, s.name);
+  }
+});
+
+test("charts of short numbers keep the same plot, and the longest numbers leave most of the drawing to it", () => {
+  const plotLeft = (name: string) => Number(draw(samples.find((s) => s.name === name)!, "line").match(/<line x1="([\d.]+)"/)![1]);
+  assert.equal(plotLeft("two digits"), 48);
+  assert.equal(plotLeft("percent"), 48);
+  assert.ok(plotLeft("the longest whole number a cell keeps exactly") < 640 / 3);
 });
