@@ -8,8 +8,9 @@ import { decks, type orgs } from "@/lib/db/schema";
 import { streamReport } from "@/lib/ai/slides";
 import { authorOf } from "@/lib/author";
 import { describeAiError, logRun } from "@/lib/ai/client";
+import { addedTextLang } from "@/lib/ai/reply-language";
 import { langCode } from "@/lib/content-lang";
-import type { Lang } from "@/lib/i18n/core";
+import { translate, type Lang } from "@/lib/i18n/core";
 import { nextTitle } from "@/lib/first-turn";
 import { NO_CARDS } from "@/lib/knowledge/cards";
 import { loadApprovedCards } from "@/lib/knowledge/load";
@@ -25,7 +26,7 @@ import { completedTurns } from "./turn";
 const HISTORY_TURNS = 10;
 export { MAX_MESSAGE } from "@/lib/message-limit";
 
-export type TurnEvent = Exclude<ReportEvent, { type: "error" | "lang" }>
+export type TurnEvent = Exclude<ReportEvent, { type: "error" | "lang" | "replyLang" }>
   /** The model started writing a part; a slide's index is its place in the turn, as on the slide event. */
   | { type: "writing"; part: Exclude<ReportTag, "slide"> }
   | { type: "writing"; part: "slide"; index: number }
@@ -92,7 +93,9 @@ export async function runTurn(o: {
     const take = (events: ReportEvent[]) => {
       for (const ev of events) {
         if (ev.type === "error") return ev.message;
-        if (ev.type === "lang") { draft.lang = langCode(ev.code) ?? draft.lang; continue; }
+        // the first one counts: a <lang> before the reply is a slip for <reply-lang>
+        if (ev.type === "lang") { draft.lang ??= langCode(ev.code); continue; }
+        if (ev.type === "replyLang") { draft.replyLang = langCode(ev.code) ?? draft.replyLang; continue; }
         if (ev.type === "data") { draft.values.push(...ev.values); draft.charts.push(...ev.charts); draft.rejected.push(...ev.rejected); o.onEvent?.(ev); }
         // the parser counts from 0 in every call; the slide's place is its place in the turn
         else if (ev.type === "slide") { o.onEvent?.({ ...ev, index: (slideIndex ?? 0) + draft.slides.length }); draft.slides.push(ev.markdown); }
@@ -162,13 +165,18 @@ export async function runTurn(o: {
       await log({ stage: "save" }, { durationMs: 0, status: "failed", error: asked });
       return { status: "failed", message: asked };
     }
+    const noticeLang = addedTextLang(draft.replyLang, o.uiLang);
+    if (!draft.reply) {
+      draft.reply = translate(noticeLang, "已完成。");
+      o.onEvent?.({ type: "reply", text: draft.reply });
+    }
     o.onEvent?.({ type: "saving" });
     try {
       if (asked) {
         await io.reply({ deckId: deck.id, slideIndex, reply: asked });
         return { status: "replied", reply: asked };
       }
-      const saved = await io.save({ deck, org, userId, instruction: message, slideIndex, slides: draft.slides, values: draft.values, charts: draft.charts, reply: draft.reply, lang: draft.lang, rejected: draft.rejected,
+      const saved = await io.save({ deck, org, userId, instruction: message, slideIndex, slides: draft.slides, values: draft.values, charts: draft.charts, reply: draft.reply, lang: draft.lang, noticeLang, rejected: draft.rejected,
         userText: said.join("\n"),
       });
       const title = nextTitle(deck.title, deck.markdown, saved.markdown, said);

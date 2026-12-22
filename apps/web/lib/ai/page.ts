@@ -54,7 +54,8 @@ Questions
 const DRAFT_RULES = rules("Write the page in the language of the employee's message, unless the message asks for another one.");
 const REVISE_RULES = rules("Keep the page in the language it is written in, whatever language the instruction is in. Only an instruction that asks for a translation or names another language changes it.");
 
-const OUTPUT = `Output the complete HTML document and nothing else: no Markdown code fences, no text before it. After </html>, write one line:
+const OUTPUT = `Output the complete HTML document and nothing else: no Markdown code fences, no text before it. After </html>, write two lines:
+<reply-lang>the code of the language the reply is written in, whatever language the page is in: en, de, zh-CN …</reply-lang>
 <reply>a short note to the employee in plain words: what the page contains or what changed, and which facts are marked to be filled in</reply>
 
 ${REPLY_LANGUAGE}`;
@@ -76,9 +77,10 @@ export const EDIT_SYSTEM = `You revise a web page that an employee of a company 
 - "patch": a list of edits, each replacing one exact piece of the current document ("find") with new text ("replace"). Use it whenever the change touches a limited part of the page: a heading, a colour, a font size, one section, one picture.
   - "find" is copied character for character from the current document, spaces and quotes included, and occurs exactly once in it. Include enough surrounding text to make it unique, but keep it short.
   - Edits are applied in order, each to the result of the ones before. Two edits must not overlap.
-- "rewrite": when the instruction changes the whole page (a new style or layout, a different structure, another language) or would need very many edits. Leave "edits" empty and "reply" empty: the page is then rewritten in a separate step.
+- "rewrite": when the instruction changes the whole page (a new style or layout, a different structure, another language) or would need very many edits. Leave "edits", "replyLang" and "reply" empty: the page is then rewritten in a separate step.
 
 "reply", for a patch: a short note to the employee in plain words, saying what changed and what is still marked to be filled in.
+"replyLang", for a patch: the code of the language "reply" is written in, whatever language the page is in: en, de, zh-CN …
 
 ${REPLY_LANGUAGE}
 
@@ -109,23 +111,26 @@ export function pageUserMessage(o: Turn & { html?: string }): string {
   return `${author}\n\nAttached files:\n${attachmentsText(o.attachments)}\n\n${cards}${page}${replyContextText(o.reply)}\n\nInstruction: ${o.message}`;
 }
 
-/** The note the model wrote after the document, or "" when it wrote none. */
-export function pageReply(output: string): string {
+/** The language tag of the reply, closed or alone on its line. */
+const REPLY_LANG = /<reply-lang>[ \t]*([\w-]*)[ \t]*(?:<\/reply-lang>|$)/im;
+
+/** The note the model wrote after the document, "" when it wrote none, and the language it says the note is in. */
+export function pageReply(output: string): { text: string; lang: string | null } {
   const tail = output.slice(lastMatchIndex(output, /<\/html>/gi) + 1);
-  return tail.match(/<reply>([\s\S]*?)(?:<\/reply>|$)/i)?.[1].trim() ?? "";
+  return { text: tail.replace(REPLY_LANG, "").match(/<reply>([\s\S]*?)(?:<\/reply>|$)/i)?.[1].trim() ?? "", lang: tail.match(REPLY_LANG)?.[1] || null };
 }
 
 const PAGE_TOKENS = 32000;
 
 /** Streams a whole new page: the HTML document, then <reply>, then how the call ended. */
 export async function* draftPage(o: Turn): AsyncGenerator<string | StreamEnd> {
-  if (MOCK) return yield* mockStream(MOCK_PAGE, o.signal);
+  if (MOCK) return yield* mockStream(MOCK_PAGE + MOCK_REPLY[o.reply.uiLang], o.signal);
   yield* streamText({ system: DRAFT_SYSTEM, messages: [{ role: "user", content: pageUserMessage(o) }], maxTokens: PAGE_TOKENS, signal: o.signal });
 }
 
 /** Streams the page written again from the current one, in the same format as draftPage. */
 export async function* rewritePage(o: Turn & { html: string }): AsyncGenerator<string | StreamEnd> {
-  if (MOCK) return yield* mockStream(MOCK_PAGE, o.signal);
+  if (MOCK) return yield* mockStream(MOCK_PAGE + MOCK_REPLY[o.reply.uiLang], o.signal);
   yield* streamText({ system: REWRITE_SYSTEM, messages: [{ role: "user", content: pageUserMessage(o) }], maxTokens: PAGE_TOKENS, signal: o.signal });
 }
 
@@ -133,19 +138,20 @@ export async function* rewritePage(o: Turn & { html: string }): AsyncGenerator<s
 const EditAnswer = z.object({
   mode: z.enum(["patch", "rewrite"]),
   edits: z.array(z.object({ find: z.string(), replace: z.string() })),
+  replyLang: z.string(),
   reply: z.string(),
 });
 
-export type PageEdit = ({ mode: "patch"; edits: Edit[]; reply: string } | { mode: "rewrite"; reply: string }) & { usage: Usage | null };
+export type PageEdit = ({ mode: "patch"; edits: Edit[]; reply: string; replyLang: string | null } | { mode: "rewrite"; reply: string }) & { usage: Usage | null };
 
 /**
  * Asks for the change as replacements; "rewrite" means the caller should call rewritePage next. A patch may come
  * back without edits: the caller decides whether that means a rewrite.
  */
 export async function editPage(o: Turn & { html: string }): Promise<PageEdit> {
-  if (MOCK) return mockEdit(o.html);
+  if (MOCK) return mockEdit(o);
   const { parsed, usage } = await structured(EditAnswer, { name: "page_edit", system: EDIT_SYSTEM, user: pageUserMessage(o), maxTokens: 8000, signal: o.signal });
-  return parsed.mode === "patch" ? { mode: "patch", edits: parsed.edits, reply: parsed.reply, usage } : { mode: "rewrite", reply: "", usage };
+  return parsed.mode === "patch" ? { mode: "patch", edits: parsed.edits, reply: parsed.reply, replyLang: parsed.replyLang, usage } : { mode: "rewrite", reply: "", usage };
 }
 
 // ---------- mock (WEBDECK_AI_MOCK=1): a fixed page with one image to draw, and an edit that recolours the <h1> ----------
@@ -178,7 +184,11 @@ const MOCK_PAGE = `<!DOCTYPE html>
 </section>
 </body>
 </html>
-<reply>写好了一页示例页面，配了一张图；正文标成了待补充。</reply>`;
+`;
+const MOCK_REPLY = {
+  zh: "<reply-lang>zh-CN</reply-lang>\n<reply>写好了一页示例页面，配了一张图；正文标成了待补充。</reply>",
+  en: "<reply-lang>en</reply-lang>\n<reply>A sample page is ready, with one picture; the text is marked to be filled in.</reply>",
+};
 // theme-lint:on
 
 async function* mockStream(text: string, signal: AbortSignal): AsyncGenerator<string | StreamEnd> {
@@ -190,11 +200,11 @@ async function* mockStream(text: string, signal: AbortSignal): AsyncGenerator<st
   yield { stop: "complete", usage: null };
 }
 
-function mockEdit(html: string): PageEdit {
+function mockEdit({ html, reply }: Turn & { html: string }): PageEdit {
   const h1 = html.match(/<h1\b[^>]*>/i)?.[0];
   if (!h1) return { mode: "rewrite", reply: "", usage: null };
   // theme-lint:off — sample edit, page content
   const recoloured = `${h1.slice(0, -1).replace(/\sstyle\s*=\s*("[^"]*"|'[^']*')/i, "")} style="color:#2563eb">`;
   // theme-lint:on
-  return { mode: "patch", edits: [{ find: h1, replace: recoloured }], reply: "标题换成了蓝色。", usage: null };
+  return { mode: "patch", edits: [{ find: h1, replace: recoloured }], ...(reply.uiLang === "en" ? { reply: "The title is now blue.", replyLang: "en" } : { reply: "标题换成了蓝色。", replyLang: "zh-CN" }), usage: null };
 }

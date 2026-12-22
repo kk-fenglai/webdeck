@@ -9,6 +9,9 @@ export const parseLang = (v: string | null | undefined): Lang => (v === "zh" ? "
 
 export type Vars = Record<string, string | number>;
 export type T = (s: string, vars?: Vars) => string;
+/** A message kept apart from its language, for code that runs before the language is known. */
+export type Message = { key: string; vars?: Vars };
+export const msg = (key: string, vars?: Vars): Message => (vars ? { key, vars } : { key });
 
 const fill = (s: string, vars?: Vars) => (vars ? s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m)) : s);
 

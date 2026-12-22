@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { DICT } from "../i18n/dict";
 import { ReportStreamParser, type ReportEvent } from "./stream";
 
 const DATA = JSON.stringify({
@@ -89,7 +90,7 @@ test("<data> entries are checked field by field; bad ones are dropped and listed
   assert.equal(d.values[0].display, undefined);
   assert.deepEqual(d.charts.map((c) => c.key), ["c"]);
   assert.deepEqual(d.rejected.map((r) => r.key), ["bad key", "inf", "obj", "kind", "op", "of", "page", "cell", "?", "pie", "cats", "series", "vk"]);
-  assert.ok(d.rejected.every((r) => r.reason.length > 0));
+  assert.ok(d.rejected.every((r) => DICT[r.reason.key]));
 });
 
 test("a <data> block may leave out the list it has nothing for", () => {
@@ -139,4 +140,19 @@ test("no part is open while the language arrives", () => {
   const p = new ReportStreamParser();
   p.push("<lang>e");
   assert.equal(p.open, null);
+});
+
+test("the reply's language comes out on its own, apart from the page's, and never in a slide or the reply", () => {
+  const marked = (mark: string) => FULL.replace("<reply>", `${mark}<reply>`);
+  for (const [text, code] of [
+    [marked("<reply-lang>zh-CN</reply-lang>\n"), "zh-CN"],
+    [FULL.replace("<reply>", "<reply><reply-lang>zh-CN</reply-lang>\n"), "zh-CN"],
+    [marked("<reply-lang></reply-lang>"), ""],
+    [marked("<reply-lang>zh-CN\n"), null],
+  ] as const) for (const n of [1, 7, 10_000]) {
+    const chunks = `<lang>en</lang>${text}`.match(new RegExp(`[\\s\\S]{1,${n}}`, "g"))!;
+    const ev = run(chunks);
+    assert.deepEqual(ev.flatMap((e) => (e.type === "replyLang" ? [e.code] : [])), code === null ? [] : [code], text);
+    assert.deepEqual(ev.filter((e) => e.type !== "replyLang"), run([`<lang>en</lang>${FULL}`]), text);
+  }
 });

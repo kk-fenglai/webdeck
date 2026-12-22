@@ -54,6 +54,7 @@ Output format (exactly this, nothing else outside the tags)
 one slide of Markdown
 </slide>
 <slide>…</slide>
+<reply-lang>the code of the language the reply is written in</reply-lang>
 <reply>a short note for the employee: the outline, which items are marked 待补充, and where each changed number comes from</reply>
 
 The <reply> is read by someone who has never seen this format. Write it in plain words: no {{…}}, no [[…]], no keys, tags or other syntax. Say "the version number" rather than a key, and "marked as to be filled in" rather than a placeholder's markup. Do not state how many slides there are, and mention a cover only if one of the slides has the cover class.
@@ -64,7 +65,9 @@ When the instruction gives no idea at all of what to make or change (only punctu
 
 <lang> names the language you write the headlines and sentences for the reader in. Tables, quotations, names and technical terms in another language do not count, and neither does the language of the instruction. It is never shown to anyone: do not mention it in <reply>. When asked to change one slide, leave <lang> out.
 
-Emit <lang> first, then <data>, then the slides in order, then <reply>. Valid JSON in <data>, with only the values and charts that are new or changed. When asked to change one slide, output exactly one <slide> that replaces it. When you revise a page and output all its slides, copy every slide the instruction does not ask to change exactly as it is, word for word and in its own language.`;
+<reply-lang> names the language you write the <reply> in, which may differ from <lang>. Always write it, right before <reply>, also when you change one slide. It changes nothing in the slides, and <reply> does not mention it.
+
+Emit <lang> first, then <data>, then the slides in order, then <reply-lang> and <reply>. Valid JSON in <data>, with only the values and charts that are new or changed. When asked to change one slide, output exactly one <slide> that replaces it. When you revise a page and output all its slides, copy every slide the instruction does not ask to change exactly as it is, word for word and in its own language.`;
 
 /** The system prompt for a department's report. */
 export const REPORT_SYSTEM = REPORT_STYLE + RULES;
@@ -150,7 +153,7 @@ export function reportMessages(o: ReportStreamOpts): { role: "user" | "assistant
     { role: "assistant", content: lang + data + r.slides.map((s) => `<slide>\n${s}\n</slide>`).join("\n") },
     { role: "user", content: `Your answer stopped before it was finished: ${problem(r)}.
 What is shown above as your answer is exactly what has been saved, and it must not be written again or changed: ${saved}.
-Write only what is missing, in the same format: the <slide>s not yet written, in order, then <reply> describing the whole result. Start with a <data> block only for values and charts that the slides use and that are not defined above; otherwise leave <data> out. If no slide is missing, write only <reply>.` },
+Write only what is missing, in the same format: the <slide>s not yet written, in order, then <reply-lang> and <reply> describing the whole result. Start with a <data> block only for values and charts that the slides use and that are not defined above; otherwise leave <data> out. If no slide is missing, write only <reply-lang> and <reply>.` },
   ];
 }
 
@@ -216,8 +219,10 @@ async function* mockChunks(o: ReportStreamOpts): AsyncGenerator<string> {
   const written = JSON.stringify({ ...MOCK_DATA, values: [...MOCK_DATA.values, ...fromCard.values] });
   const data = sheetFile ? written.replaceAll('"fileId":"q3-sales.xlsx"', `"fileId":${JSON.stringify(sheetFile.id)}`) : written;
   const cited = sheetFile?.name ?? "q3-sales.xlsx";
-  const text = !/[\p{L}\p{N}]/u.test(o.instruction) ? "<reply>想做什么内容？说一句就行，比如「给客户做一份报价」。</reply>" : o.slideIndex === null
-    ? `<lang>zh-CN</lang>\n<data>${data}</data>\n${[...MOCK_SLIDES, ...fromCard.slides].map((s) => `<slide>\n${s}\n</slide>`).join("\n")}\n<reply>已生成初稿：结论、收入、客户、风险、下一步。流失原因和前三客户占比标了待补充；收入数字来自 ${cited}。</reply>`
-    : `<data>${JSON.stringify({ values: [], charts: [] })}</data>\n<slide>\n${o.markdown.trim()}\n\n<!-- revised: ${o.instruction} -->\n</slide>\n<reply>已按要求改了第 ${o.slideIndex + 1} 页。</reply>`;
+  const en = o.reply.uiLang === "en";
+  const reply = (zh: string, english: string) => `<reply-lang>${en ? "en" : "zh-CN"}</reply-lang>\n<reply>${en ? english : zh}</reply>`;
+  const text = !/[\p{L}\p{N}]/u.test(o.instruction) ? reply("想做什么内容？说一句就行，比如「给客户做一份报价」。", "What would you like to make? One sentence is enough, such as “a quotation for a customer”.") : o.slideIndex === null
+    ? `<lang>zh-CN</lang>\n<data>${data}</data>\n${[...MOCK_SLIDES, ...fromCard.slides].map((s) => `<slide>\n${s}\n</slide>`).join("\n")}\n${reply(`已生成初稿：结论、收入、客户、风险、下一步。流失原因和前三客户占比标了待补充；收入数字来自 ${cited}。`, `The first draft is ready: conclusion, revenue, customers, risks and next steps. The reason for the lost customers and the top three customers' share are marked to be filled in; the revenue figures come from ${cited}.`)}`
+    : `<data>${JSON.stringify({ values: [], charts: [] })}</data>\n<slide>\n${o.markdown.trim()}\n\n<!-- revised: ${o.instruction} -->\n</slide>\n${reply(`已按要求改了第 ${o.slideIndex + 1} 页。`, `Slide ${o.slideIndex + 1} is changed as you asked.`)}`;
   for (let i = 0; i < text.length; i += MOCK_CHUNK) yield text.slice(i, i + MOCK_CHUNK);
 }

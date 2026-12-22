@@ -1,6 +1,7 @@
 // Pure helpers for saving one chat turn of a report: Markdown assembly, value/chart carry-over, notices. No DB.
 import { parseFrontmatter, splitSlides } from "../../../../packages/deck/src/markdown";
 import type { DeckChart, DeckData, DeckValue } from "../../../../packages/deck/src/data";
+import { makeT, type Lang } from "../i18n/core";
 import type { ValidationResult } from "./sources";
 import type { MergeResult } from "./merge";
 import type { DerivedCheck } from "./derived";
@@ -92,7 +93,7 @@ export function pickCharts(
 
 const text = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
 
-/** Chinese notes for the employee about what verification and merging changed. */
+/** Notes for the employee, in `lang`, about what verification and merging changed. */
 export function turnNotices(o: {
   labels: Record<string, string>;
   dropped: ValidationResult["dropped"];
@@ -100,14 +101,15 @@ export function turnNotices(o: {
   sourceChanged: MergeResult["sourceChanged"];
   mismatched: DerivedCheck["mismatched"];
   styleProblems: string[];
-}): string[] {
-  const name = (key: string) => `「${o.labels[key] || key}」`;
+}, lang: Lang): string[] {
+  const t = makeT(lang);
+  const name = (key: string) => o.labels[key] || key;
   return [
-    ...o.dropped.map((d) => `${name(d.key)}没有采用：${d.reason}`),
-    ...o.corrected.map((c) => `${name(c.key)}按来源文件改为 ${text(c.to)}（模型写的是 ${text(c.from)}）`),
-    ...o.sourceChanged.map((s) => `${name(s.key)}保留了手动修改的 ${text(s.edited)}，来源文件里现在是 ${text(s.fileNow)}`),
-    ...o.mismatched.map((m) => `${name(m.key)}按公式算出来是 ${m.shown}，AI 自己算的是 ${m.claimed}，请核对`),
-    ...(o.styleProblems.length ? [`文案里有不建议的写法：${o.styleProblems.join("、")}`] : []),
+    ...o.dropped.map((d) => t("「{name}」没有采用：{reason}", { name: name(d.key), reason: t(d.reason.key, d.reason.vars) })),
+    ...o.corrected.map((c) => t("「{name}」按来源文件改为 {to}（模型写的是 {from}）", { name: name(c.key), to: text(c.to), from: text(c.from) })),
+    ...o.sourceChanged.map((s) => t("「{name}」保留了手动修改的 {edited}，来源文件里现在是 {now}", { name: name(s.key), edited: text(s.edited), now: text(s.fileNow) })),
+    ...o.mismatched.map((m) => t("「{name}」按公式算出来是 {shown}，AI 自己算的是 {claimed}，请核对", { name: name(m.key), shown: m.shown, claimed: m.claimed })),
+    ...(o.styleProblems.length ? [t("文案里有不建议的写法：{words}", { words: o.styleProblems.join(lang === "zh" ? "、" : ", ") })] : []),
   ];
 }
 
@@ -140,7 +142,8 @@ export function otherSlideNotices(o: {
   written: [number, number];
   before: DeckData;
   after: DeckData;
-}): string[] {
+}, lang: Lang): string[] {
+  const t = makeT(lang);
   const changedValues = Object.keys(o.after.values).filter((k) => o.before.values[k] && !same(o.before.values[k].value, o.after.values[k].value));
   const changedCharts = Object.keys(o.after.charts).filter((k) => o.before.charts[k] && JSON.stringify(o.before.charts[k]) !== JSON.stringify(o.after.charts[k]));
   if (!changedValues.length && !changedCharts.length) return [];
@@ -152,7 +155,7 @@ export function otherSlideNotices(o: {
       : refs(md, VALUE_REF).includes(key) || charts.some((c) => o.after.charts[c]?.series.some((s) => s.valueKeys.includes(key)));
     return hit ? [i + 1] : [];
   });
-  const line = (name: string, pages: number[]) => `「${name}」也出现在第 ${pages.join("、")} 页，已一并更新`;
+  const line = (name: string, pages: number[]) => t("「{name}」也出现在第 {pages} 页，已一并更新", { name, pages: pages.join(lang === "zh" ? "、" : ", ") });
   return [
     ...changedValues.map((k) => [o.after.values[k].label || k, pagesFor(k, "v")] as const),
     ...changedCharts.map((k) => [o.after.charts[k].title || k, pagesFor(k, "chart")] as const),

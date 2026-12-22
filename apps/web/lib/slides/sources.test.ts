@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { translate } from "../i18n/core";
 import { validateValues, type SourceFile } from "./sources";
 import type { KnowledgeCard } from "../knowledge/cards";
 import { formatValue, type DeckValue } from "../../../../packages/deck/src/data";
@@ -44,14 +45,14 @@ test("quote source: quote must be in page text ignoring whitespace, value must b
   assert.equal(ok.values.length, 1);
   const bad = validateValues([mk({ value: 77, source: quote("本月营收 1,234.5 万元") })], files);
   assert.equal(bad.values.length, 0);
-  assert.match(bad.dropped[0].reason, /数值/);
+  assert.match(bad.dropped[0].reason.key, /数值/);
 });
 
 test("quote not found drops the value with a reason", () => {
   const r = validateValues([mk({ key: "a", source: quote("没有这句话") }), mk({ key: "b", source: quote("本月营收", 9) })], files);
   assert.equal(r.values.length, 0);
   assert.equal(r.dropped.length, 2);
-  assert.ok(r.dropped.every((d) => d.reason.length > 0));
+  assert.ok(r.dropped.every((d) => d.reason.key.length > 0));
 });
 
 test("derived values pass through, display dropped", () => {
@@ -102,7 +103,7 @@ test("null source: kept only when the number is in what the user wrote", () => {
   ], [], user);
   assert.deepEqual(r.values.map((v) => v.key), ["a", "c", "d"]);
   assert.deepEqual(r.dropped.map((d) => d.key), ["b", "e"]);
-  assert.match(r.dropped[0].reason, /没有来源/);
+  assert.match(r.dropped[0].reason.key, /没有来源/);
   assert.deepEqual(validateValues([mk({ key: "a", value: 12 })], []).values, []);
   assert.equal(validateValues([mk({ value: 12 })], [], "2026 12 月").values.length, 1, "numbers separated by a space stay separate");
 });
@@ -168,7 +169,7 @@ test("card source: a number the field does not say, a missing field and an unava
   const dropped = (over: Partial<DeckValue>, cards?: KnowledgeCard[]) => {
     const r = check(over, cards);
     assert.equal(r.values.length, 0);
-    return r.dropped[0].reason;
+    return translate("zh", r.dropped[0].reason.key, r.dropped[0].reason.vars);
   };
   assert.match(dropped({ value: 118, source: from("priceRange") }), /数值不在/);
   assert.match(dropped({ value: 5, source: from("priceRange") }), /数值不在/);

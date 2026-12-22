@@ -8,10 +8,12 @@ import { cardFacts } from "@/lib/knowledge/cards";
 import { approvedCards, cardSheetFiles } from "@/lib/knowledge/load";
 import { contentLang, htmlLang, slidesText } from "@/lib/content-lang";
 import { nextTitle } from "@/lib/first-turn";
+import type { Lang } from "@/lib/i18n/core";
 import { createVersion, type DbExecutor } from "@/lib/publish";
 import { checkDerived } from "./derived";
 import { mergeValues } from "./merge";
 import { validateValues, type SourceFile } from "./sources";
+import type { Rejected } from "./stream";
 import { assembleMarkdown, carryReferencedValues, dedupeByKey, otherSlideNotices, pickCharts, reportSlides, turnNotices } from "./turn";
 
 type Deck = typeof decks.$inferSelect;
@@ -60,8 +62,10 @@ export async function saveTurn(opts: {
   slides: string[]; values: DeckValue[]; charts: DeckChart[]; reply: string;
   /** The language the AI said the deck is written in; null when it named none. A turn on one slide leaves the deck's as it is. */
   lang: string | null;
+  /** The language of the notices, which are read together with the reply. */
+  noticeLang: Lang;
   /** <data> entries the stream parser rejected as malformed; reported as notices. */
-  rejected: { key: string; reason: string }[];
+  rejected: Rejected[];
   /** Everything the employee wrote in this conversation; a value without a source must appear in it. */
   userText: string;
 }): Promise<{ versionId: string; markdown: string; data: DeckData; notices: string[] }> {
@@ -100,7 +104,7 @@ export async function saveTurn(opts: {
     const written = opts.slides.filter((x) => x.trim()).length;
     const shared = slideIndex === null ? [] : otherSlideNotices({
       slides: reportSlides(markdown), written: [slideIndex, slideIndex + written], before: { values: current, charts: currentCharts }, after: data,
-    });
+    }, opts.noticeLang);
     const notices = [...turnNotices({
       labels,
       dropped: [...opts.rejected, ...validation.dropped],
@@ -109,7 +113,7 @@ export async function saveTurn(opts: {
       sourceChanged: merged.sourceChanged,
       mismatched: checked.mismatched,
       styleProblems: findStyleProblems(slideIndex === null ? markdown : opts.slides.join("\n\n")),
-    }), ...shared];
+    }, opts.noticeLang), ...shared];
     await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: opts.reply, slideIndex, notices: notices.length ? notices : null });
     return { versionId: version.id, markdown, data, notices };
   });
