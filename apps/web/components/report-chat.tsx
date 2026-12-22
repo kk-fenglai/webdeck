@@ -2,14 +2,14 @@
 import { useEffect, useRef } from "react";
 import { useT } from "@/components/i18n";
 import type { StudioMessage } from "@/components/slides-studio";
-import { TurnStatus, type TurnStep } from "@/components/turn-status";
+import { TurnStatus, type TurnProgress } from "@/components/turn-status";
 
 /** A studio's AI panel: the conversation with the turn in flight; the input is the studio's PanelComposer. */
 export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry }: {
   canEdit: boolean;
   messages: (StudioMessage & { failed: boolean })[];
   /** What the turn in flight is doing; null when no turn runs. */
-  status: TurnStep | null;
+  status: TurnProgress | null;
   /** Shown while there are no messages yet. */
   hint: string;
   turnError: string | null;
@@ -54,7 +54,7 @@ export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry
           )}
         </div>
       )))}
-      {status && <TurnStatus step={status} />}
+      {status && <TurnStatus turn={status} />}
       <div ref={end} />
     </section>
   );

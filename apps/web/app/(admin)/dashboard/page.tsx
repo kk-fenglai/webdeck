@@ -51,7 +51,7 @@ export default async function Dashboard() {
                 <li key={f.visit.id} className="flex items-start justify-between gap-4 py-3">
                   <div className="min-w-0">
                     <div className="truncate text-[14px]"><span className="font-medium">{f.customer || t("客户")}</span> {t("打开了")} <Link href={`/slides/${f.deckId}?tab=analytics`} className="link">{f.title}</Link></div>
-                    <div className="mt-0.5 text-[12px] text-muted">{countryLabel(lang, f.visit.country)}{f.visit.city ? " · " + f.visit.city : ""} · {deviceLabel(lang, f.visit.device)} · {t("停留 {d}", { d: fmtDuration(f.visit.totalDwellMs) })}{f.visitor.visits > 1 ? " · " + t("第 {n} 次", { n: f.visitor.visits }) : ""} · {f.owner}</div>
+                    <div className="mt-0.5 text-[12px] text-muted">{countryLabel(lang, f.visit.country)}{f.visit.city ? " · " + f.visit.city : ""} · {deviceLabel(lang, f.visit.device)} · {t("停留 {d}", { d: fmtDuration(f.visit.totalDwellMs) })}{f.visitor.visits > 1 ? " · " + t("第 {n} 次", { n: f.number }) : ""} · {f.owner}</div>
                   </div>
                   <div className="shrink-0 text-[12px] text-muted">{fmtDate(f.visit.startedAt)}</div>
                 </li>

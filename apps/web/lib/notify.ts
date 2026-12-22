@@ -1,6 +1,7 @@
 import { and, desc, eq, gt } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { decks, members, notifications, notifyChannels, orgs, publications, users, visitors, visits } from "@/lib/db/schema";
+import { visitNumber } from "@/lib/analytics";
 import { sendEmail } from "@/lib/email";
 import { appUrl } from "@/lib/urls";
 
@@ -13,7 +14,7 @@ const SOURCE: Record<string, string> = { wa: "WhatsApp", em: "邮件", qr: "二�
 /** Sends "your proposal (or page) was opened / clicked" alerts for one visit. Called from after() so it never blocks the beacon. */
 export async function notifyVisit(opts: { publicationId: string; visitId: string; visitorId: string; kind: NotifyKind; action?: string }) {
   const [row] = await db
-    .select({ pub: publications, deck: decks, org: orgs, owner: users, visit: visits, visitor: visitors })
+    .select({ pub: publications, deck: decks, org: orgs, owner: users, visit: visits, visitor: visitors, number: visitNumber })
     .from(publications)
     .innerJoin(decks, eq(decks.id, publications.deckId))
     .innerJoin(orgs, eq(orgs.id, publications.orgId))
@@ -23,7 +24,7 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
     .where(eq(publications.id, opts.publicationId))
     .limit(1);
   if (!row) return;
-  const { pub, deck, org, owner, visit, visitor } = row;
+  const { pub, deck, org, owner, visit, visitor, number } = row;
 
   // merge repeated opens within the org's window (PRD 5.6: first open always alerts; repeats are coalesced)
   if (opts.kind === "repeat_open") {
@@ -38,7 +39,7 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
     }
   }
 
-  const { headline, lines, link, linkLabel } = visitAlert({ kind: opts.kind, action: opts.action, deck, visit, visitor });
+  const { headline, lines, link, linkLabel } = visitAlert({ kind: opts.kind, action: opts.action, deck, visit, visitor, number });
 
   // channels: owner's email (default on) + any wecom/dingtalk webhooks for the owner or the whole org
   const channels = await db.select().from(notifyChannels).where(and(eq(notifyChannels.orgId, org.id), eq(notifyChannels.enabled, true)));
@@ -88,7 +89,9 @@ export function visitAlert(o: {
   kind: NotifyKind; action?: string;
   deck: { id: string; kind: string; title: string; customerName: string | null };
   visit: { country: string | null; city: string | null; device: string | null; source: string | null };
-  visitor: { email: string | null; visits: number };
+  visitor: { email: string | null };
+  /** Which open of this device the visit is. */
+  number: number;
 }) {
   const { deck, visit, visitor } = o;
   const page = deck.kind === "page";
@@ -105,7 +108,7 @@ export function visitAlert(o: {
     `地点：${where}`,
     `设备：${visit.device ?? "未知"}${via ? " · 来自 " + via : ""}`,
     visitor.email ? `邮箱：${visitor.email}` : null,
-    visitor.visits > 1 ? `这是该设备第 ${visitor.visits} 次打开` : null,
+    o.number > 1 ? `这是该设备第 ${o.number} 次打开` : null,
   ].filter((l): l is string => l !== null);
   return {
     headline, lines,

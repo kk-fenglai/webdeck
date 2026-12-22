@@ -55,3 +55,9 @@ export function reportEmbed(
     charts: data.charts,
   };
 }
+
+/** When a version was published, as its data copy says; null for a version that was saved but never published. */
+export function publishedAtOf(html: string): Date | null {
+  const json = html.match(/<script type="application\/json" id="webdeck-data">([\s\S]*?)<\/script>/)?.[1];
+  return json ? new Date((JSON.parse(json) as { publishedAt: string }).publishedAt) : null;
+}

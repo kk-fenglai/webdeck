@@ -8,7 +8,7 @@ import { decks, deckMessages, deckSources, deckVersions, publications, orgs, dec
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
-import { reportEmbed } from "@/lib/slides/content";
+import { publishedAtOf, reportEmbed } from "@/lib/slides/content";
 import { loadDeckData } from "@/lib/slides/store";
 
 type Deck = typeof decks.$inferSelect;
@@ -123,7 +123,7 @@ async function reportEmbedFor(deck: Deck, data: DeckData, exec: DbExecutor) {
     files: Object.fromEntries(files.map((f) => [f.id, f.name])),
     users: Object.fromEntries(editors.flatMap((u) => (u.name ? [[u.id, u.name]] : []))),
   };
-  return (version: number) => reportEmbed(deck, dept?.name ?? null, owner?.name || null, version, data, new Date(), names);
+  return (version: number, publishedAt = new Date()) => reportEmbed(deck, dept?.name ?? null, owner?.name || null, version, data, publishedAt, names);
 }
 
 /**
@@ -158,20 +158,36 @@ export async function publishDeck(deck: Deck, org: Org, userId: string, settings
 }
 
 /**
+ * Whether publishing now would write exactly the page `current` already is: `render` gives the page as it would be
+ * published under that number and time. False for a version that was never published.
+ */
+export function alreadyPublished(current: { version: number; html: string }, render: (version: number, publishedAt: Date) => string): boolean {
+  const at = publishedAtOf(current.html);
+  return at !== null && render(current.version, at) === current.html;
+}
+
+/**
  * The version the link will serve. A free page's version is already its served source, so its current version is
- * published unchanged. Slides always get a fresh one.
+ * published unchanged. Slides get a fresh one, unless their current version is this same page already published: a
+ * double click, or a change to the link's settings only.
  */
 async function versionToPublish(deck: Deck, org: Org, userId: string, exec: DbExecutor): Promise<{ versionId: string; version: number }> {
   const current = deck.currentVersionId
-    ? (await exec.select({ id: deckVersions.id, version: deckVersions.version, markdown: deckVersions.markdown, data: deckVersions.data }).from(deckVersions).where(eq(deckVersions.id, deck.currentVersionId)).limit(1))[0]
+    ? (await exec.select({ id: deckVersions.id, version: deckVersions.version, html: deckVersions.html }).from(deckVersions).where(eq(deckVersions.id, deck.currentVersionId)).limit(1))[0]
     : undefined;
   if (deck.kind === "page") {
     if (!current) throw new Error("还没有内容");
     return { versionId: current.id, version: current.version };
   }
-  const data = await loadDeckData(deck.id, exec);
-  // always a fresh version: title, period, department and author live in the embedded data and <title>
-  const embedFor = await reportEmbedFor(deck, data, exec);
+  const loaded = await loadDeckData(deck.id, exec);
+  // the rows come in no fixed order, and the page's data copy keeps the order it is given
+  const byKey = <T,>(o: Record<string, T>) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
+  const data = { values: byKey(loaded.values), charts: byKey(loaded.charts) };
+  // compared as rendered pages: title, period, department, author and brand live only in the HTML
+  const [embedFor, names] = await Promise.all([reportEmbedFor(deck, data, exec), sourceFileNames(deck.id, exec)]);
+  if (current && alreadyPublished(current, (version, at) => renderDeckHtml(deck, org, deck.markdown, undefined, data, embedFor(version, at), names).html)) {
+    return { versionId: current.id, version: current.version };
+  }
   const v = await createVersion(deck, org, deck.markdown, userId, "publish", data, exec, embedFor);
   return { versionId: v.id, version: v.version };
 }

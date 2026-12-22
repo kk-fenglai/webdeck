@@ -5,7 +5,7 @@ import { Check, FileText, Play, Send, Trash2 } from "lucide-react";
 import { buildDeck, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
-import type { TurnStep } from "@/components/turn-status";
+import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/components/turn-status";
 import { ReportDataPanel } from "@/components/slides-data-panel";
 import { ReportInfo } from "@/components/slides-info";
 import { VersionList } from "@/components/slides-menus";
@@ -14,7 +14,7 @@ import { StudioShell } from "@/components/studio/studio-shell";
 import { useHistory } from "@/components/studio/use-history";
 import { Canvas, type PreviewMode } from "@/components/studio/canvas";
 import { Dialog } from "@/components/studio/dialog";
-import { EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
+import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
 import { heldText, useLock } from "@/components/studio/use-lock";
 import { ThemeGrid } from "@/components/theme-grid";
 import { MoreMenu } from "@/components/studio/more-menu";
@@ -106,6 +106,8 @@ export function SlidesStudio(props: StudioProps) {
   const [messages, setMessages] = useState(props.messages);
   const [files, setFiles] = useState(props.files);
   const [turn, setTurn] = useState<Turn | null>(null);
+  /** When the turn in flight started and last sent something. */
+  const [clock, setClock] = useState({ startedAt: 0, heardAt: 0 });
   const [turnError, setTurnError] = useState<string | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [mode, setMode] = useState<PreviewMode>("web");
@@ -132,10 +134,10 @@ export function SlidesStudio(props: StudioProps) {
 
   // A turn this studio does not follow (started before a reload, in another window, by a colleague) ended: its result
   // is on the server, and nothing here may be edited until it has arrived.
-  const [behind, setBehind] = useState(false);
+  const [behind, setBehind] = useState<{ startedAt: number | null } | null>(null);
   const { lock, setLock, refreshLock } = useLock({
     deckId: deck.id, initial: props.lock, ownTurn: turn !== null,
-    onRead: (next, before) => { if (next.state === "free" && before.state !== "free") { setBehind(true); router.refresh(); } },
+    onRead: (next, before) => { if (next.state === "free" && before.state !== "free") { setBehind({ startedAt: before.startedAt }); router.refresh(); } },
   });
   const heldBy = turn ? null : heldText(t, lock) ?? (behind ? t("AI 正在写") : null);
   const generating = turn !== null || heldBy !== null;
@@ -188,7 +190,7 @@ export function SlidesStudio(props: StudioProps) {
       setLock(props.lock);
       // still held: this answer was read before the turn ended, or another turn has begun
       if (props.lock.state === "free") {
-        setBehind(false);
+        setBehind(null);
         setMessages(props.messages);
         setTurnError(null);
         // text typed here that never reached the server is not on it either: it stays
@@ -264,6 +266,8 @@ export function SlidesStudio(props: StudioProps) {
     setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), userMsg]);
     setTurn({ slideIndex, phase: { kind: "start" }, files: attachments.map((a) => a.name).filter(Boolean), slides: [], values: [], charts: [], reply: "" });
     setTurnError(null);
+    const startedAt = Date.now();
+    setClock({ startedAt, heardAt: startedAt });
     // the turn starts from the Markdown on the server; text edited a moment ago must be there first
     await flush();
     const ctrl = new AbortController();
@@ -293,6 +297,7 @@ export function SlidesStudio(props: StudioProps) {
         if (done) break;
         const parsed = parseSse(buf + value);
         buf = parsed.rest;
+        if (parsed.events.length) setClock({ startedAt, heardAt: Date.now() });
         for (const ev of parsed.events) {
           const payload = JSON.parse(ev.data);
           if (ev.event === "turn") {
@@ -324,7 +329,7 @@ export function SlidesStudio(props: StudioProps) {
       // an abort we started on a model error still reports that error; an abort on unmount reports nothing
       if (failure) setTurnError(failure);
       // the connection broke, not the turn: it goes on, or has ended, on the server, so wait for it like after a reload
-      else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", versionId: null });
+      else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", elapsedMs: Date.now() - startedAt, versionId: null });
       else if (!ctrl.signal.aborted) setTurnError((e as Error).message);
     } finally {
       setTurn(null);
@@ -498,7 +503,9 @@ export function SlidesStudio(props: StudioProps) {
     </div>
   );
 
-  const step = turn ? turnStep(turn) : heldBy !== null ? { title: heldBy, detail: t("写好后会自动显示在这里") } : null;
+  const heldSince = lock.startedAt ?? behind?.startedAt ?? null;
+  const progress: TurnProgress | null = turn ? { ...turnStep(turn), startedAt: clock.startedAt, slowAt: clock.heardAt + SLOW_STEP_MS }
+    : heldBy !== null ? { title: heldBy, detail: t("写好后会自动显示在这里"), startedAt: heldSince, slowAt: heldSince === null ? Infinity : heldSince + SLOW_TURN_MS } : null;
   function turnStep({ phase, slideIndex, slides, values, charts }: Turn): TurnStep {
     switch (phase.kind) {
       case "start": return { title: t("开始干活"), detail: t("收到，正在叫醒 AI") };
@@ -525,7 +532,7 @@ export function SlidesStudio(props: StudioProps) {
       key: "ai" as const, label: t(kind.panels[0].label),
       body: <ReportChat canEdit={canEdit} messages={timeline} turnError={turnError}
         hint={t(canEdit ? "把 Word、Excel、PDF 拖到下面，说一句要做什么，比如「明天给老板做 Q3 汇报」。" : "这份幻灯片你只能查看。")}
-        status={step}
+        status={progress}
         onRetry={retry} />,
     },
     {
@@ -566,13 +573,14 @@ export function SlidesStudio(props: StudioProps) {
         assets={assets || undefined}
         canvas={
           <div className="flex h-full min-h-0 flex-col">
+            {progress && build.slides > 0 && <CanvasTurn turn={progress} />}
             {notes.length > 0 && <div className="flex shrink-0 flex-col gap-2 px-4 pt-3">{notes}</div>}
             <div className="relative min-h-0 flex-1">
           <Canvas html={shown.html} mode={mode} onMode={setMode} current={current} onSelect={setSelected}
             viewOnly={!canDownload} watermark={props.watermark}
             edit={editable ? { source: shown.md, onSource: history.edit, locked: generating, undo: history.undo, redo: history.redo, save: () => void flush(), data: () => setPanel("data") } : undefined}
             empty={build.slides ? undefined : (
-              <EmptyCanvas status={step?.title ?? null} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
+              <EmptyCanvas status={progress} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
             )} />
             </div>
           </div>

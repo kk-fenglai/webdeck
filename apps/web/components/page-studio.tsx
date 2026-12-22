@@ -4,13 +4,13 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FileText, Send } from "lucide-react";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
-import type { TurnStep } from "@/components/turn-status";
+import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/components/turn-status";
 import { VersionList } from "@/components/slides-menus";
 import type { StudioMessage } from "@/components/slides-studio";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
 import { AttachmentChips, useAttachments } from "@/components/studio/attachments";
 import { Dialog } from "@/components/studio/dialog";
-import { EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
+import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
 import { heldText, useLock } from "@/components/studio/use-lock";
 import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
@@ -66,6 +66,8 @@ export function PageStudio(props: PageStudioProps) {
   const [messages, setMessages] = useState(props.messages);
   const [files, setFiles] = useState(props.files);
   const [turn, setTurn] = useState<TurnPhase | null>(null);
+  /** When the turn in flight started and last sent something. */
+  const [clock, setClock] = useState({ startedAt: 0, heardAt: 0 });
   const [turnError, setTurnError] = useState<string | null>(null);
   const [versionId, setVersionId] = useState(props.lock.versionId);
   const [text, setText] = useState("");
@@ -100,6 +102,8 @@ export function PageStudio(props: PageStudioProps) {
     setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), { id: localId, role: "user", content: message, slideIndex: null, attachments: sent }]);
     setTurn({ step: "start" });
     setTurnError(null);
+    const startedAt = Date.now();
+    setClock({ startedAt, heardAt: startedAt });
     const ctrl = new AbortController();
     abort.current = ctrl;
     let finished = false;
@@ -127,6 +131,7 @@ export function PageStudio(props: PageStudioProps) {
         if (done) break;
         const parsed = parseSse(buf + value);
         buf = parsed.rest;
+        if (parsed.events.length) setClock({ startedAt, heardAt: Date.now() });
         for (const ev of parsed.events) {
           const payload = JSON.parse(ev.data);
           if (ev.event === "turn") {
@@ -151,7 +156,7 @@ export function PageStudio(props: PageStudioProps) {
       // an abort we started on a model error still reports that error; an abort on unmount reports nothing
       if (failure) setTurnError(failure);
       // the connection broke, not the turn: it goes on, or has ended, on the server, so wait for it like after a reload
-      else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", versionId });
+      else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", elapsedMs: Date.now() - startedAt, versionId });
       else if (!ctrl.signal.aborted) setTurnError((e as Error).message);
     } finally {
       setTurn(null);
@@ -259,7 +264,8 @@ export function PageStudio(props: PageStudioProps) {
   const timeline = markFailedTurns(messages);
   const last = timeline.at(-1);
   const retry = (m: StudioMessage) => void send(m.content, m.attachments.filter((a) => a.name), m.id);
-  const status = turn ? turnStep(turn) : heldBy !== null ? { title: heldBy, detail: t("写好后会自动显示在这里") } : null;
+  const status: TurnProgress | null = turn ? { ...turnStep(turn), startedAt: clock.startedAt, slowAt: clock.heardAt + SLOW_STEP_MS }
+    : heldBy !== null ? { title: heldBy, detail: t("写好后会自动显示在这里"), startedAt: lock.startedAt, slowAt: (lock.startedAt ?? Infinity) + SLOW_TURN_MS } : null;
   function turnStep(phase: TurnPhase): TurnStep {
     switch (phase.step) {
       case "start": return { title: t("开始干活"), detail: t("收到，正在叫醒 AI") };
@@ -299,6 +305,7 @@ export function PageStudio(props: PageStudioProps) {
 
   const canvas = hasContent ? (
     <>
+    {status && <CanvasTurn turn={status} />}
     {canEdit && !generating && !heldBy && last?.failed && <div className="note mx-4 mt-3 shrink-0 bg-background"><UnfinishedTurn last={last} error={turnError} onRetry={retry} /></div>}
     <div className="relative flex min-h-0 flex-1 p-4">
       <iframe src={`/api/decks/${deck.id}/preview?v=${versionId}`} title={deck.title} className="size-full rounded-2xl border border-line bg-background" />
@@ -306,7 +313,7 @@ export function PageStudio(props: PageStudioProps) {
     </div>
     </>
   ) : (
-    <EmptyCanvas status={status?.title ?? null} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
+    <EmptyCanvas status={status} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
   );
 
   return (

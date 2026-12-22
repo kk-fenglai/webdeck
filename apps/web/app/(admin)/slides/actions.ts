@@ -211,15 +211,15 @@ export async function publishSlides(formData: FormData) {
   const { m, deck } = await formTarget(id, "edit", "publish");
   const password = String(formData.get("password") ?? "");
   const expires = String(formData.get("expiresAt") ?? "");
-  const refused = await publishReportAs(m.user.id, m.org, deck, {
+  const done = await publishReportAs(m.user.id, m.org, deck, {
     password: password || undefined,
     clearPassword: formData.get("clearPassword") === "on",
     expiresAt: expires ? new Date(expires + "T23:59:59") : null,
     requireEmail: formData.get("requireEmail") === "on",
-  }).then(() => null, (e) => { if (e instanceof PublishRefused) return e.message; throw e; });
-  if (refused) redirect(`/slides/${id}?tab=publish&error=${encodeURIComponent(refused)}`);
+  }).catch((e) => { if (e instanceof PublishRefused) return e; throw e; });
+  if (done instanceof PublishRefused) redirect(`/slides/${id}?tab=publish&error=${encodeURIComponent(done.message)}`);
   revalidatePath(`/slides/${id}`);
-  redirect(`/slides/${id}?tab=publish&published=1`);
+  redirect(`/slides/${id}?tab=publish&published=${done.changed ? "1" : "same"}`);
 }
 
 /** Turns the public link off (可管理 only). */
