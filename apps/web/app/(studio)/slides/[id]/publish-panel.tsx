@@ -56,9 +56,10 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, publishe
               <p className="mt-2 text-xs text-muted">{t("线上版本：第 {n} 版 · 发布于 {a} · 最近更新 {b}", { n: pub!.version, a: fmtDate(pub!.publishedAt), b: fmtDate(pub!.updatedAt) })}</p>
               {outdated && <p className="mt-2 text-sm">{t("发布后又改过内容，客户看到的还是旧的。点下方「发布更新」同步。")}</p>}
             </div>
-            <div className="flex items-start gap-5">
+            <div className="flex flex-wrap items-start gap-5">
               <div className="shrink-0 rounded-2xl border border-line p-2" dangerouslySetInnerHTML={{ __html: qr! }} />
-              <div className="text-sm text-muted">
+              {/* beside the code when the button fits there, below it when not */}
+              <div className="grow basis-[min-content] text-sm text-muted">
                 <div className="label mb-1">{t("二维码")}</div>
                 {t("展会、名片、样品箱上都能贴。扫码打开计为「二维码」来源。")}
                 <div className="mt-3"><a className="btn-ghost h-9 px-4" href={`data:image/svg+xml;utf8,${encodeURIComponent(qr!)}`} download={`${deck.title}-qr.svg`}>{t("下载 SVG")}</a></div>
