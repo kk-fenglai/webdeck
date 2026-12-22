@@ -45,7 +45,7 @@ const TOOLS = [
   tool({
     name: "create_page",
     description: 'Creates a new private WebDeck page from content you write, and returns its id and the link to open it in WebDeck. Slides (kind "slides", the default) take "slides" and optionally "values", "charts" and "theme". A Free page (kind "page") takes one complete HTML document in "html". Only the user can see it until it is published.',
-    input: z.object({ kind: Kind, title: z.string(), slides: Slides.optional(), html: Html, theme: Theme, values: z.array(Value).optional(), charts: z.array(Chart).optional() }),
+    input: z.object({ kind: Kind, title: z.string(), lang: z.string().optional().describe('the code of the language you write the page in, such as "en", "de" or "zh-CN". Tables, quotations, names and technical terms in another language do not count. It picks the language of the buttons and hints readers see'), slides: Slides.optional(), html: Html, theme: Theme, values: z.array(Value).optional(), charts: z.array(Chart).optional() }),
     run: (m, a) => createPage(m, a),
   }),
   tool({
@@ -93,7 +93,7 @@ Two kinds of page
 - If the user does not say which, make slides. The kind of a page never changes; to switch, make a new page.
 
 How to work
-- There are two ways to make a page. When the content is what you and the user have discussed, write it yourself and call create_page. When the content is in files, at URLs, or in a text too long to rewrite, call generate_page and WebDeck's own model reads the material and writes the page: it reads Word, Excel, PowerPoint and PDF files including old Office formats and scanned pages, and pictures.
+- There are two ways to make a page. When the content is what you and the user have discussed, write it yourself and call create_page, with the language you write in as "lang". When the content is in files, at URLs, or in a text too long to rewrite, call generate_page and WebDeck's own model reads the material and writes the page: it reads Word, Excel, PowerPoint and PDF files including old Office formats and scanned pages, and pictures.
 - Either way, do it straight away; do not ask the user to approve an outline first. Afterwards give them the studio_url and one sentence on how the page is organised.
 - To change a page: read_page, then update_page with the revision you were given. If it is refused because the page changed, read it again.
 - New pages are private. Publish only when the user asks to, with publish_page. After changing a published page, tell the user its public link still shows the old version until they ask you to publish again.

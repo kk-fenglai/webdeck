@@ -6,6 +6,7 @@ import { parseTheme } from "@webdeck/deck";
 import { db } from "@/lib/db";
 import { decks, deckVersions, departments } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
+import { htmlLang } from "@/lib/content-lang";
 import { pageLang } from "@/lib/first-turn";
 import { createPageVersion, revokePublication } from "@/lib/publish";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
@@ -154,7 +155,7 @@ export async function restorePageVersion(deckId: string, versionId: string): Pro
     if (!v) throw new ActionError("版本不存在");
     if (!(await acquireLock(deckId, m.user.id, { renew: false }))) throw new ActionError(busyMessage(await lockHolderName(deckId, m.user.id)));
     try {
-      const saved = await createPageVersion(deck, v.html, m.user.id, `回退到第 ${v.version} 版`, deck.currentVersionId)
+      const saved = await createPageVersion(deck, v.html, m.user.id, `回退到第 ${v.version} 版`, deck.currentVersionId, undefined, htmlLang(v.html))
         .catch((e) => { throw new ActionError((e as Error).message); });
       revalidatePath(`/pages/${deckId}`);
       return saved;

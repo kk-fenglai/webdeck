@@ -5,11 +5,18 @@ export type ReportEvent =
   | { type: "data"; values: DeckValue[]; charts: DeckChart[]; rejected: { key: string; reason: string }[] }
   | { type: "slide"; index: number; markdown: string }
   | { type: "reply"; text: string }
+  /** The language the model says it writes in, as it wrote it. For the server only. */
+  | { type: "lang"; code: string }
   | { type: "error"; message: string };
 
-const TAGS = ["data", "slide", "reply"] as const;
-export type ReportTag = (typeof TAGS)[number];
-type Tag = ReportTag;
+const PARTS = ["data", "slide", "reply"] as const;
+export type ReportTag = (typeof PARTS)[number];
+const TAGS = [...PARTS, "lang"] as const;
+type Tag = (typeof TAGS)[number];
+/** A <lang> written inside another part, closed or alone on its line. */
+const LANG = /<lang>[ \t]*([\w-]*)[ \t]*(?:<\/lang>|$)\s*/gm;
+/** A <lang> longer than this was never closed. */
+const MAX_LANG = 40;
 
 const KEY = /^[\w.-]+$/;
 const OPS = ["sum", "diff", "product", "pct_change", "ratio", "avg"];
@@ -97,6 +104,7 @@ export class ReportStreamParser {
         return out;
       }
       const start = at + tag.length + 2;
+      if (tag === "lang" && this.unclosedLang(start)) { this.buf = this.buf.slice(start); continue; }
       const close = `</${tag}>`;
       const end = this.buf.indexOf(close, start);
       if (end === -1) { this.buf = this.buf.slice(at); return out; }
@@ -106,20 +114,34 @@ export class ReportStreamParser {
     }
   }
 
-  /** The tag whose body is arriving now, or null between tags. */
-  get open(): Tag | null {
-    return TAGS.find((t) => this.buf.startsWith(`<${t}>`)) ?? null;
+  /** Whether the <lang> whose body starts at `start` is not going to be closed: a slip there must not swallow the page. */
+  private unclosedLang(start: number): boolean {
+    const rest = this.buf.slice(start);
+    const next = rest.indexOf("<");
+    if (next === -1) return rest.length > MAX_LANG;
+    const tail = rest.slice(next, next + "</lang>".length);
+    return !"</lang>".startsWith(tail);
+  }
+
+  /** The part whose body is arriving now, or null between parts. */
+  get open(): ReportTag | null {
+    return PARTS.find((t) => this.buf.startsWith(`<${t}>`)) ?? null;
   }
 
   end(): ReportEvent[] {
-    const open = TAGS.find((t) => this.buf.startsWith(`<${t}>`));
+    const open = this.open;
     this.buf = "";
     return open ? [{ type: "error", message: `输出在 <${open}> 处中断，内容不完整` }] : [];
   }
 
   private emit(tag: Tag, body: string): ReportEvent[] {
-    if (tag === "slide") return [{ type: "slide", index: this.slides++, markdown: body.trim() }];
-    if (tag === "reply") return [{ type: "reply", text: body.trim() }];
+    if (tag === "lang") return [{ type: "lang", code: body.trim() }];
+    if (tag !== "data") {
+      // a <lang> written inside a slide or the reply is still no text for a reader
+      const langs = [...body.matchAll(LANG)].map((m): ReportEvent => ({ type: "lang", code: m[1] }));
+      const text = body.replace(LANG, "").trim();
+      return [...langs, tag === "slide" ? { type: "slide", index: this.slides++, markdown: text } : { type: "reply", text }];
+    }
     try {
       // the model is told to send only what is new, so it often leaves out the list it has nothing for
       const j = { values: [], charts: [], ...(JSON.parse(body) as { values?: unknown; charts?: unknown } | null) };

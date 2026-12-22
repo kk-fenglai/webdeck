@@ -112,3 +112,31 @@ test("a card source keeps only the card id and field, and needs both", () => {
   assert.deepEqual(ev.values.map((v) => v.source), [{ kind: "card", cardId: "c1", field: "moq" }]);
   assert.deepEqual(ev.rejected.map((r) => r.key), ["b"]);
 });
+
+test("the language comes out on its own, and never in a slide or the reply", () => {
+  const texts = (ev: ReportEvent[]) => JSON.stringify(ev.filter((e) => e.type !== "lang"));
+  const langs = (ev: ReportEvent[]) => ev.flatMap((e) => (e.type === "lang" ? [e.code] : []));
+  for (const text of [
+    `<lang>en</lang>\n${FULL}`,
+    FULL.replace("<slide>\n# 一", "<slide>\n<lang>en</lang>\n# 一"),
+    FULL.replace("<slide>\n# 一", "<slide>\n<lang>en\n# 一"),
+    FULL.replace("已生成两页", "已生成两页\n<lang>en</lang>"),
+  ]) for (const chunks of [[text], text.match(/[\s\S]{1,3}/g)!]) {
+    assert.deepEqual(langs(run(chunks)), ["en"], text);
+    assert.equal(texts(run(chunks)), texts(run([FULL])), text);
+  }
+});
+
+test("a <lang> that is never closed loses nothing after it", () => {
+  for (const slip of ["<lang>en\n", "<lang>\n", "<lang>en<lang>", `<lang>${"en ".repeat(30)}`]) for (const n of [3, 10_000]) {
+    const ev = run((slip + FULL).match(new RegExp(`[\\s\\S]{1,${n}}`, "g"))!);
+    assert.deepEqual(ev, run([FULL]), slip);
+  }
+  assert.deepEqual(run(["<lang>en"]), []);
+});
+
+test("no part is open while the language arrives", () => {
+  const p = new ReportStreamParser();
+  p.push("<lang>e");
+  assert.equal(p.open, null);
+});

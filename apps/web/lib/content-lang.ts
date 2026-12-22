@@ -1,5 +1,9 @@
-// The language a page is written in, read from what it says. It becomes <html lang> and picks the reader's interface words.
+// The language a page is written in: <html lang>, and the reader's interface words. Whoever writes the page names it.
+// The text is asked only when nobody did, and then never by which language there is more of: an offer in one language
+// may well hold more words of another, in its specifications or a customer's praise.
 import { decodeEntities, parseFrontmatter, splitSlides, TODO_MARK } from "@webdeck/deck";
+import { pageLang } from "@/lib/first-turn";
+import { LANGS } from "@/lib/templates";
 
 /** Frequent short words that set the languages in Latin letters apart. A word two of them share helps neither. */
 const LATIN_WORDS: Record<string, Set<string>> = Object.fromEntries(Object.entries({
@@ -28,18 +32,33 @@ const SCRIPTS = [
 type ScriptLang = (typeof SCRIPTS)[number]["lang"];
 const scriptOf = (lang: string): ScriptLang => SCRIPTS.find((s) => s.of?.test(lang))?.lang ?? "en";
 
-/** Fewer words than this say too little to change a page's language. */
-const ENOUGH = 3;
-/** A page changes language only when the new one outweighs the old this many times, so an edit to a mixed page does not flip it back and forth. */
-const CLEARLY = 1.5;
-/** A heading or a bullet in Latin letters that is no sentence counts this much of one: "SUS304 Stainless Steel" stands in pages of any language. */
-const FRAGMENT = 1 / 3;
+const KNOWN = new Intl.DisplayNames(["en"], { type: "language", fallback: "none" });
+
+/** A language code as a page stores it ("en" for en-US, "zh-CN" for zh or zh_TW), or null when `raw` names no language. */
+export function langCode(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  try {
+    const { language } = new Intl.Locale(raw.trim().replace(/_/g, "-"));
+    if (/^(und|mul|zxx)$/.test(language) || !KNOWN.of(language)) return null;
+    return LANGS.find((l) => l.code.split("-")[0] === language)?.code ?? language;
+  } catch {
+    return null;
+  }
+}
+
+/** The language an HTML document names on its <html>. */
+export const htmlLang = (html: string): string | null => langCode(html.match(/<html\b[^>]*?\slang\s*=\s*["']?([^"'\s>]+)/i)?.[1]);
+
+/** With fewer words than this in a language, a page has hardly any of it. */
+const HARDLY = 3;
 
 const matches = (text: string, re: RegExp) => text.match(re) ?? [];
 /** Words in Latin letters. A letter on its own (T/T, 12 h) is none, nor is one with a digit in it (SUS304). */
 const latinWords = (text: string) => matches(text, /(?<![\p{L}\p{N}])\p{Script=Latin}{2,}(?![\p{L}\p{N}])/gu);
 const HAN_RUN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]+/gu;
 const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/gu;
+/** Chinese company names and addresses, which stand in pages of any language. */
+const HAN_NAMES = /\p{Script=Han}{2,20}(?:有限公司|有限责任公司|集团)|(?:\p{Script=Han}{0,8}[省市区县镇乡村路街道号幢栋楼层室][\s\d-]*){2,}/gu;
 
 /** How many words of each script `text` holds. Two characters of Chinese or Japanese say about as much as one word elsewhere. */
 const WORDS: Record<ScriptLang, (text: string) => number> = {
@@ -52,62 +71,44 @@ const WORDS: Record<ScriptLang, (text: string) => number> = {
   en: (text) => latinWords(text).length,
 };
 
-/** Whether a line says something in its script. In Latin letters it may only name a material, a certificate or a model, so there it takes two of a language's common words. */
-const isSentence = (script: ScriptLang, line: string) => {
-  if (script !== "en") return true;
-  const words = new Set(latinWords(line));
-  return Object.values(LATIN_WORDS).some((common) => [...words].filter((w) => common.has(w)).length >= 2);
-};
-
-const TABLE_ROW = /^\s*\||\S\s+\|\s+\S/;
-/** Chinese company names and addresses, which stand in pages of any language. */
-const HAN_NAMES = /\p{Script=Han}{2,20}(?:有限公司|有限责任公司|集团)|(?:\p{Script=Han}{0,8}[省市区县镇乡村路街道号幢栋楼层室][\s\d-]*){2,}/gu;
-
-function latinLang(words: string[], current: string): string {
-  const scores = Object.entries(LATIN_WORDS).map(([lang, common]) => ({ lang, n: words.filter((w) => common.has(w)).length })).sort((a, b) => b.n - a.n);
-  const [best, second] = scores;
-  const own = scores.find((s) => current.toLowerCase().split("-")[0] === s.lang);
-  if (best === own) return current;
-  if (best.n >= ENOUGH && best.n > second.n && best.n >= CLEARLY * (own?.n ?? 0)) return best.lang;
-  return scriptOf(current) === "en" ? current : "en";
-}
-
-/**
- * The script the page speaks to its reader in. It leaves `was` when hardly a word of `was` is left, or when another
- * script's sentences clearly outweigh it. Tables count only for the first: a quote in one language often has its
- * specifications in another.
- */
-function scriptIn(text: string, was: ScriptLang): ScriptLang {
-  const body = text.split("\n").filter((line) => line.trim() && !TABLE_ROW.test(line));
-  const all = (s: ScriptLang) => WORDS[s](text);
-  const sentences = (s: ScriptLang) => body.filter((line) => isSentence(s, line)).reduce((n, line) => n + WORDS[s](line), 0);
-  const speaks = (s: ScriptLang) => FRAGMENT * WORDS[s](body.join("\n")) + (1 - FRAGMENT) * sentences(s);
-  const others = SCRIPTS.map((s) => s.lang).filter((s) => s !== was);
-  const most = (of: (s: ScriptLang) => number) => others.reduce((a, b) => (of(b) > of(a) ? b : a));
-  const present = most(all);
-  if (all(was) < ENOUGH && all(present) >= ENOUGH) return present;
-  const speaking = most(speaks);
-  return sentences(speaking) >= ENOUGH && speaks(speaking) >= CLEARLY * speaks(was) ? speaking : was;
-}
-
-/**
- * The language `text` is written in, or `current` when it does not clearly say another. Names, addresses and
- * specifications in another language change nothing.
- */
-export function contentLang(text: string, current: string): string {
+function normal(text: string): string {
   const seen = new Set<string>();
   // a phrase repeated on every page counts once
-  const plain = text.normalize("NFC").toLowerCase().replace(HAN_NAMES, " ")
+  return text.normalize("NFC").toLowerCase().replace(HAN_NAMES, " ")
     .replace(HAN_RUN, (run) => (seen.has(run) ? " " : (seen.add(run), run)));
-  const was = scriptOf(current);
-  const script = scriptIn(plain, was);
-  if (script === "en") return latinLang(latinWords(plain), current);
-  if (script === "zh-CN" && WORDS[script](plain) >= ENOUGH) {
-    const share = matches(plain, KANA).length / (2 * WORDS[script](plain));
-    if (share > 0.2) return "ja";
-    if (share < 0.05 && !/^zh\b/i.test(current)) return "zh-CN";
-  }
-  return script === was ? current : script;
+}
+
+/** The language of the script `text` holds most of; null when it hardly holds any. */
+function langPresent(text: string): string | null {
+  const script = SCRIPTS.map((s) => s.lang).reduce((a, b) => (WORDS[b](text) > WORDS[a](text) ? b : a));
+  if (WORDS[script](text) < HARDLY) return null;
+  return script === "zh-CN" ? hanLang(text) : script === "en" ? latinLang(text) : script;
+}
+
+const hanLang = (text: string) => (matches(text, KANA).length > 0.2 * [...matches(text, HAN_RUN).join("")].length ? "ja" : "zh-CN");
+
+/** The language whose common words `text` has most of; English when none stands out. */
+function latinLang(text: string): string {
+  const words = latinWords(text);
+  const [best, second] = Object.entries(LATIN_WORDS).map(([lang, common]) => ({ lang, n: words.filter((w) => common.has(w)).length })).sort((a, b) => b.n - a.n);
+  return best.n >= HARDLY && best.n > second.n ? best.lang : "en";
+}
+
+/**
+ * The language of a saved page whose writer named none. It stays `current` while the text, its tables and quotations
+ * included, still has some of it, and among languages that share a script, where that cannot be told.
+ */
+export function contentLang(text: string, current: string): string {
+  // Greek or Hindi, say: nothing here counts their words
+  if (scriptOf(current) === "en" && new Intl.Locale(current).maximize().script !== "Latn") return current;
+  const plain = normal(text);
+  return WORDS[scriptOf(current)](plain) >= HARDLY ? current : langPresent(plain) ?? current;
+}
+
+/** The language of a new page whose writer named none: Chinese or Japanese when it holds any, else what is there, else as its title. */
+export function firstLang(text: string, title: string): string {
+  const plain = normal(text);
+  return WORDS["zh-CN"](plain) >= HARDLY ? hanLang(plain) : langPresent(plain) ?? pageLang(title);
 }
 
 /** What a slide deck's readers read: no speaker notes, comments, references to data, addresses or placeholder labels. */
@@ -118,13 +119,6 @@ export const slidesText = (markdown: string) =>
     .replace(/<!--[\s\S]*?-->|\{\{[^}]*\}\}|https?:\/\/\S+/g, " ")
     .replace(TODO_MARK, " $2 ");
 
-const BLOCK = /<\/?(?:p|div|section|article|header|footer|main|nav|h[1-6]|ul|ol|li|dl|dt|dd|table|blockquote|figcaption|button|br)\b[^>]*>/gi;
-
-/** What a free page's readers read, a line for each block and a "|" row for each table row, as in Markdown. */
+/** What a free page's readers read. */
 export const pageText = (html: string) =>
-  decodeEntities(html.replace(/<!--[\s\S]*?-->|<(script|style|head)\b[\s\S]*?<\/\1\s*>/gi, " ").replace(/\s+/g, " ")
-    .replace(/<table\b.*?<\/table\s*>/gi, (table) => `\n${table.replace(/<tr\b[^>]*>/gi, "\n| ").replace(/<[^>]*>/g, " ")}\n`)
-    .replace(BLOCK, "\n").replace(/<[^>]*>/g, " ")).replace(TODO_MARK, " $2 ");
-
-/** The language a rendered deck was stored in, which stays while its draft moves on to another; `fallback` when it names none. */
-export const htmlLang = (html: string, fallback: string) => html.match(/<html\b[^>]*?\slang="([^"]+)"/i)?.[1] ?? fallback;
+  decodeEntities(html.replace(/<!--[\s\S]*?-->|<(script|style|head)\b[\s\S]*?<\/\1\s*>|<[^>]*>/gi, " ")).replace(TODO_MARK, " $2 ");

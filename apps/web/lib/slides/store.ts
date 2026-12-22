@@ -5,6 +5,7 @@ import { db, withTransaction } from "@/lib/db";
 import { deckCharts, deckMessages, deckSources, deckValues, deckVersions, decks, knowledgeFiles, type orgs } from "@/lib/db/schema";
 import { findStyleProblems } from "@/lib/ai/style-rules";
 import { approvedCards } from "@/lib/knowledge/load";
+import { contentLang, htmlLang, slidesText } from "@/lib/content-lang";
 import { nextTitle } from "@/lib/first-turn";
 import { createVersion, type DbExecutor } from "@/lib/publish";
 import { checkDerived } from "./derived";
@@ -56,6 +57,8 @@ export async function loadSources(deckId: string): Promise<SourceFile[]> {
 export async function saveTurn(opts: {
   deck: Deck; org: Org; userId: string; instruction: string; slideIndex: number | null;
   slides: string[]; values: DeckValue[]; charts: DeckChart[]; reply: string;
+  /** The language the AI said the deck is written in; null when it named none. A turn on one slide leaves the deck's as it is. */
+  lang: string | null;
   /** <data> entries the stream parser rejected as malformed; reported as notices. */
   rejected: { key: string; reason: string }[];
   /** Everything the employee wrote in this conversation; a value without a source must appear in it. */
@@ -88,7 +91,8 @@ export async function saveTurn(opts: {
 
     await replaceDeckData(deck.id, data, tx);
 
-    const version = await createVersion(fresh, org, markdown, userId, opts.instruction.slice(0, 200), data, tx);
+    const lang = slideIndex !== null ? fresh.lang : opts.lang ?? contentLang(slidesText(markdown), fresh.lang);
+    const version = await createVersion({ ...fresh, lang }, org, markdown, userId, opts.instruction.slice(0, 200), data, tx);
 
     const labels = Object.fromEntries([...Object.values(current), ...incomingValues].map((v) => [v.key, v.label]));
     const written = opts.slides.filter((x) => x.trim()).length;
@@ -121,14 +125,14 @@ export async function saveReply(opts: { deckId: string; slideIndex: number | nul
 export async function restoreVersion(deckId: string, org: Org, userId: string, version: number): Promise<{ markdown: string; data: DeckData } | null> {
   return withTransaction(async (tx) => {
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
-    const [old] = await tx.select({ markdown: deckVersions.markdown, data: deckVersions.data }).from(deckVersions)
+    const [old] = await tx.select({ markdown: deckVersions.markdown, data: deckVersions.data, html: deckVersions.html }).from(deckVersions)
       .where(and(eq(deckVersions.deckId, deckId), eq(deckVersions.version, version))).limit(1);
     if (!fresh || !old) return null;
     if (old.data) await replaceDeckData(deckId, old.data, tx);
     const data = old.data ?? (await loadDeckData(deckId, tx));
     const title = nextTitle(fresh.title, fresh.markdown, old.markdown) ?? fresh.title;
     if (title !== fresh.title) await tx.update(decks).set({ title }).where(eq(decks.id, deckId));
-    await createVersion({ ...fresh, title }, org, old.markdown, userId, `回退到第 ${version} 版`, data, tx);
+    await createVersion({ ...fresh, title, lang: htmlLang(old.html) ?? fresh.lang }, org, old.markdown, userId, `回退到第 ${version} 版`, data, tx);
     return { markdown: old.markdown, data };
   });
 }

@@ -14,7 +14,7 @@ import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { loadDeckData, replaceDeckData } from "@/lib/slides/store";
 import { assembleMarkdown, reportSlides } from "@/lib/slides/turn";
 import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
-import { pageLang } from "@/lib/first-turn";
+import { contentLang, firstLang, htmlLang, langCode, pageText, slidesText } from "@/lib/content-lang";
 import { appUrl, shareUrl } from "@/lib/urls";
 import { ConnectorError, contentProblem, freePageHtml, mergeData, type ChartInput, type ValueInput } from "./content";
 import { GENERATION_START, INTERRUPTED, turnState, type TurnState } from "./limits";
@@ -129,7 +129,7 @@ function refuseSlidesOnly(input: Partial<Record<(typeof SLIDES_ONLY)[number], un
   if (given.length) throw new ConnectorError(`A Free page is one HTML document with its own design: it takes "html", not ${given.map((k) => `"${k}"`).join(", ")}. Those belong to slides (kind "slides").`);
 }
 
-export type CreateInput = { kind?: DeckKind; title: string; html?: string; theme?: string } & Content;
+export type CreateInput = { kind?: DeckKind; title: string; html?: string; theme?: string; lang?: string } & Content;
 
 export async function createPage(m: Membership, input: CreateInput) {
   const title = pageTitle(input.title);
@@ -137,12 +137,13 @@ export async function createPage(m: Membership, input: CreateInput) {
     refuseSlidesOnly(input);
     if (input.html === undefined) throw new ConnectorError('A Free page needs its HTML document in "html".');
     const html = freePageHtml(input.html);
+    const lang = langCode(input.lang) ?? htmlLang(html) ?? firstLang(pageText(html), title);
     const [deck] = await db.insert(decks).values({
       orgId: m.org.id, ownerId: m.user.id, kind: "page", departmentId: null, period: null, title,
-      lang: pageLang(title + html.replace(/<[^>]*>/g, " ").slice(0, 2000)), theme: parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
+      lang, theme: parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
     }).returning();
     try {
-      await createPageVersion(deck, html, m.user.id, VERSION_NOTE, null);
+      await createPageVersion(deck, html, m.user.id, VERSION_NOTE, null, undefined, lang);
     } catch (e) {
       await db.delete(decks).where(eq(decks.id, deck.id));
       throw e;
@@ -158,7 +159,7 @@ export async function createPage(m: Membership, input: CreateInput) {
   return withTransaction(async (tx) => {
     const [deck] = await tx.insert(decks).values({
       orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: null, period: null, title,
-      lang: pageLang(title + slides.join("\n").slice(0, 400)), theme: theme(input.theme, m.org.settings.defaultTheme ?? ""), markdown: "",
+      lang: langCode(input.lang) ?? firstLang(slidesText(markdown), title), theme: theme(input.theme, m.org.settings.defaultTheme ?? ""), markdown: "",
     }).returning();
     const revision = await save(tx, m, deck, markdown, data);
     return { id: deck.id, kind: deck.kind, revision, studio_url: studioUrl(deck) };
@@ -215,7 +216,7 @@ async function updateSlides(m: Membership, deck: Deck, input: UpdateInput) {
       : fresh.markdown;
     const data = mergeData(await loadDeckData(deck.id, tx), input.values, input.charts);
     const title = input.title === undefined ? fresh.title : pageTitle(input.title);
-    const next = { ...fresh, title, theme: theme(input.theme, fresh.theme) };
+    const next = { ...fresh, title, theme: theme(input.theme, fresh.theme), lang: contentLang(slidesText(markdown), fresh.lang) };
     await tx.update(decks).set({ title: next.title, theme: next.theme }).where(eq(decks.id, deck.id));
     return save(tx, m, next, markdown, data);
   });

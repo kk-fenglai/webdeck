@@ -60,7 +60,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
 
   // language: ?lang → cookie → Accept-Language → primary
   // primary is the published version's language: the draft may have moved on to another since
-  const primary = htmlLang(row.html, deck.lang);
+  const primary = htmlLang(row.html) ?? deck.lang;
   const extra = (await loadPublicationLangs(pub.id)).filter((l) => l.lang !== primary);
   const available = [primary, ...extra.map((l) => l.lang)];
   const chosen = pickLang(available, q.get("lang"), jar.get(`wd_l_${slug}`)?.value, req.headers.get("accept-language"));
