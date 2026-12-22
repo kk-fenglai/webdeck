@@ -104,6 +104,8 @@ body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-o
 /* report charts: build-time inline SVG, series colours come from the theme's --wd-chart-1..4 */
 .wd-chart { margin: 0; max-width: 640px; }
 .wd-chart svg { display: block; max-width: 100%; height: auto; }
+/* a chart few enough in categories carries a second drawing for phones; everything else shows the wide one */
+.wd-chart .wd-phone { display: none; }
 .wd-chart figcaption { margin-top: 8px; font-size: 16px; color: var(--wd-muted); }
 .wd-chart .wd-table { width: 100%; }
 
@@ -117,7 +119,7 @@ body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-o
 @property --wd-web-muted { syntax: "<color>"; inherits: true; initial-value: #000; }
 @property --wd-web-line { syntax: "<color>"; inherits: true; initial-value: transparent; }
 :root { --wd-motion-dist: 32px; --wd-motion-dur: .8s; --wd-motion-gap: 90ms; }
-.wd-nav, .wd-hint, .wd-tip, .wd-more { display: none; }
+.wd-nav, .wd-hint, .wd-tip, .wd-more, .wd-swipe { display: none; }
 
 @media screen {
   body.wd-web {
@@ -194,6 +196,9 @@ body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-o
   }
   body.wd-web .wd-more:focus-visible, .wd-nav button:focus-visible { outline: 2px solid var(--wd-web-fg); outline-offset: 4px; }
 
+  body.wd-web .wd-swipe { display: block; margin: 0 0 10px; font: 500 13px/1.4 var(--wd-font); color: var(--wd-web-muted); transition: opacity .3s; }
+  body.wd-web .wd-swipe.wd-done { opacity: 0; }
+
   /* chrome */
   body.wd-web .wd-progress { height: 3px; transition: none; }
   body.wd-web .wd-counter { inset-inline-end: 20px; bottom: 20px; padding: 0; background: none; }
@@ -230,17 +235,29 @@ body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-o
 }
 @media screen and (max-width: 760px) {
   :root { --wd-motion-dist: 18px; --wd-motion-dur: .6s; --wd-motion-gap: 60ms; }
-  body.wd-web .wd-frame { min-height: 72vh; min-height: 72svh; }
+  /* The current section is the one 40% down the screen, so a section must reach past that line when its top is at the
+     top of the screen, and the last one when its bottom is at the bottom. Shorter ones would never count as read. */
+  body.wd-web .wd-frame { min-height: 44vh; min-height: 44svh; }
+  body.wd-web .wd-frame:last-child { min-height: 72vh; min-height: 72svh; }
+  /* a theme that prints a rule or a page number at a section's edge sets --wd-phone-pad to clear it */
+  body.wd-web .wd-frame:not([data-tone="cover"]) .slide { padding-block: var(--wd-phone-pad, 56px); }
   body.wd-web .wd-frame[data-tone="cover"] { min-height: 100vh; min-height: 100svh; }
   body.wd-web .slide.split { grid-template-columns: 1fr; }
   body.wd-web .slide.split > h2 { grid-column: auto; }
-  body.wd-web .slide table { display: block; overflow-x: auto; white-space: nowrap; }
-  body.wd-web .slide th, body.wd-web .slide td { padding: 8px 10px; }
+  body.wd-web .slide table { display: block; overflow-x: auto; }
+  body.wd-web .slide .wd-wide, body.wd-web .slide td .wd-v, body.wd-web .wd-nb { white-space: nowrap; }
+  body.wd-web .slide th, body.wd-web .slide td { padding: 8px 6px; }
   body.wd-web .slide pre { padding: 14px 16px; border-radius: 10px; }
   body.wd-web .slide img { border-radius: 8px; }
-  /* a chart squeezed to phone width has unreadable labels: keep it wide and let it scroll sideways */
+  /* the wide drawing squeezed to phone width has unreadable labels: without a phone drawing, keep it wide and let it scroll sideways */
   body.wd-web .wd-chart { overflow-x: auto; }
   body.wd-web .wd-chart svg { min-width: 680px; max-width: none; }
+  body.wd-web .wd-chart[data-phone] svg:not(.wd-phone) { display: none; }
+  body.wd-web .wd-chart .wd-phone { display: block; min-width: 0; max-width: 480px; }
+}
+/* an embedder puts a rebuilt page back where it was: what is already in view appears at once, the rest still animates later */
+@media screen {
+  html.wd-still body.wd-web, html.wd-still body.wd-web *, html.wd-still body.wd-web *::before, html.wd-still body.wd-web *::after { transition: none !important; }
 }
 @media screen and (prefers-reduced-motion: reduce) {
   body.wd-web { transition: none; }
@@ -391,6 +408,7 @@ body.wd-read .wd-progress { display: none; }
  * Expects: <main class="wd-deck"><section class="slide">…</section>…</main>
  * Modes:   web (default: one scrolling page), present (16:9 page flip), read (stacked 16:9 frames, used for PDF)
  * Emits:   window "webdeck:slidechange" CustomEvent { index, total, previous, dwellMs }
+ *          window "webdeck:ready" once, when window.webdeck is usable
  */
 (function () {
   "use strict";
@@ -405,14 +423,15 @@ body.wd-read .wd-progress { display: none; }
   var mode = null;
   var root = document.documentElement, body = document.body;
   var T = /^zh/i.test(root.lang || "")
-    ? { present: "放映", back: "返回网页", pages: " 页", noNotes: "（本页无备注）", more: "展开全部 {n} 行", nav: "章节" }
-    : { present: "Present", back: "Back to page", pages: " slides", noNotes: "(No notes for this slide)", more: "Show all {n} rows", nav: "Sections" };
+    ? { present: "放映", back: "返回网页", pages: " 页", noNotes: "（本页无备注）", more: "展开全部 {n} 行", nav: "章节", swipe: "左右滑动看完整内容" }
+    : { present: "Present", back: "Back to page", pages: " slides", noNotes: "(No notes for this slide)", more: "Show all {n} rows", nav: "Sections", swipe: "Swipe sideways to see all of it" };
 
   function el(tag, cls) { var e = document.createElement(tag); e.className = cls; return e; }
   function each(list, fn) { Array.prototype.forEach.call(list, fn); }
   function steps(s) { return s.querySelectorAll(".wd-step"); }
   function frame(i) { return document.getElementById("slide-" + (i + 1)); }
-  function calm() { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
+  // html.wd-still: an embedder restoring a rebuilt page to where it was wants no entrance replay
+  function calm() { return root.classList.contains("wd-still") || window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
 
   // ---- web form: tones, titles, reveal order, charts, long tables ----
   var alt = false;
@@ -427,17 +446,76 @@ body.wd-read .wd-progress { display: none; }
     return (h && h.textContent.replace(/\s+/g, " ").trim()) || String(i + 1);
   });
 
+  // Up to 12 rows fit on about one phone screen, so they all show. A longer table shows 10 and always folds at least 3:
+  // a button that hides one or two rows costs more than the rows would.
+  var FOLD_OVER = 12, FOLD_TO = 10;
   function foldTable(t) {
     var rows = Array.prototype.filter.call(t.querySelectorAll("tr"), function (r) { return r.querySelector("td"); });
-    if (rows.length <= 7) return;
-    var hidden = rows.slice(6);
+    if (rows.length <= FOLD_OVER) return;
+    var hidden = rows.slice(FOLD_TO);
     hidden.forEach(function (r) { r.classList.add("wd-fold"); });
     var b = el("button", "wd-more");
     b.type = "button";
     b.textContent = T.more.replace("{n}", rows.length);
-    b.onclick = function () { hidden.forEach(function (r) { r.classList.remove("wd-fold"); }); b.remove(); };
+    b.onclick = function () { hidden.forEach(function (r) { r.classList.remove("wd-fold"); }); b.remove(); swipeHint(t); };
     t.parentNode.insertBefore(b, t.nextSibling);
   }
+
+  // On a phone a table of up to four columns wraps its text to fit; one with more keeps its lines whole and scrolls
+  // sideways. Wrapped text must not part a number from its unit or currency, or a model number at its hyphen.
+  var PHONE = window.matchMedia("(max-width: 760px)");
+  var MODEL = /(?=[\p{Script=Latin}/.-]*\d)(?=[\d/.-]*\p{Script=Latin})[\p{Script=Latin}\d]+(?:[/.-][\p{Script=Latin}\d]+)+/u;
+  var AMOUNT = /(?:(?:[A-Z]{3}|\p{Sc})\s?)?[-+±]?\p{Nd}[\p{Nd}.,]*(?:\s?[-–~×]\s?\p{Nd}[\p{Nd}.,]*)*(?:\s?(?:\p{Script=Han}{1,2}|[°µ]?\p{L}[\p{L}²³/.]{0,6}(?![\p{L}\p{Nd}])|[%‰°]|\p{Sc}))?/u;
+  var KEEP = new RegExp(MODEL.source + "|" + AMOUNT.source, "gu");
+  var phoneReady = false;
+  function phoneTables() {
+    if (phoneReady || !PHONE.matches) return;
+    phoneReady = true;
+    each(deck.querySelectorAll("table"), function (t) {
+      if (t.closest(".notes")) return;
+      var cols = Math.max.apply(null, Array.prototype.map.call(t.rows, function (r) { return r.cells.length; }));
+      if (cols > 4) t.classList.add("wd-wide");
+      else each(t.querySelectorAll("th, td"), keepTogether);
+    });
+  }
+  function keepTogether(cell) {
+    // the studio reads an editable cell's markup back into the source, so it stays as built
+    if (cell.dataset.wdAt) return;
+    var walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT), parts = [], text = "", node;
+    while ((node = walker.nextNode())) { parts.push({ node: node, at: text.length }); text += node.data; }
+    // last match first: wrapping one leaves the text before it where it was
+    Array.from(text.matchAll(KEEP)).reverse().forEach(function (m) {
+      var end = m.index + m[0].length;
+      if (m[0].length > 20 || /^[\d.,]+$/.test(m[0])) return;
+      var from = parts.filter(function (p) { return p.at <= m.index; }).pop();
+      var to = parts.filter(function (p) { return p.at < end; }).pop();
+      if (from === to && from.node.parentNode.closest(".wd-v")) return;
+      var range = document.createRange();
+      range.setStart(from.node, m.index - from.at);
+      range.setEnd(to.node, end - to.at);
+      // a number in its own element is taken in with that element, never cut out of it
+      if (from !== to) {
+        if (!range.startOffset && from.node.parentNode !== cell) range.setStartBefore(from.node.parentNode);
+        if (range.endOffset === to.node.length && to.node.parentNode !== cell) range.setEndAfter(to.node.parentNode);
+        if ([range.startContainer, range.endContainer].some(function (c) { return c !== cell && c.parentNode !== cell; })) return;
+      }
+      range.surroundContents(el("span", "wd-nb"));
+    });
+  }
+
+  // On a phone a wide table or chart scrolls sideways and looks merely cut off: a line above it says so until it is scrolled.
+  function swipeHint(node) {
+    var before = node.previousElementSibling, hint = before && before.classList.contains("wd-swipe") ? before : null;
+    var wide = getComputedStyle(node).overflowX === "auto" && node.scrollWidth > node.clientWidth + 8;
+    if (wide === !!hint) return;
+    if (hint) { hint.remove(); return; }
+    hint = el("div", "wd-swipe");
+    hint.setAttribute("aria-hidden", "true");
+    hint.textContent = T.swipe;
+    node.parentNode.insertBefore(hint, node);
+    node.addEventListener("scroll", function () { hint.classList.add("wd-done"); }, { once: true, passive: true });
+  }
+  function swipeHints(s) { each(s.querySelectorAll("table, .wd-chart"), function (t) { if (!t.closest(".notes")) swipeHint(t); }); }
 
   function tag(node, n) {
     if (node.classList.contains("notes")) return n;
@@ -449,42 +527,26 @@ body.wd-read .wd-progress { display: none; }
     return n;
   }
 
+  // not getTotalLength(): one of a chart's two drawings is not rendered, and measuring that may throw
+  function lineLength(points) {
+    var sum = 0;
+    for (var i = 1; i < points.length; i++) sum += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    return sum;
+  }
+
   slides.forEach(function (s) {
     each(s.querySelectorAll("table"), function (t) { if (!t.closest(".notes")) foldTable(t); });
     var n = 0;
     each(s.children, function (c) { n = tag(c, n); });
-    each(s.querySelectorAll(".wd-bar"), function (b, k) { b.style.setProperty("--wd-i", k); });
-    each(s.querySelectorAll(".wd-chart polyline"), function (p) { p.style.setProperty("--wd-len", Math.ceil(p.getTotalLength())); });
+    each(s.querySelectorAll(".wd-chart svg"), function (g) { each(g.querySelectorAll(".wd-bar"), function (b, k) { b.style.setProperty("--wd-i", k); }); });
+    each(s.querySelectorAll(".wd-chart polyline"), function (p) { p.style.setProperty("--wd-len", Math.ceil(lineLength(p.points))); });
   });
-
-  var counting = [];
-  function count(node) {
-    var text = node.textContent, m = text.match(/-?\d[\d,]*(\.\d+)?/);
-    if (!m || node.closest(".notes")) return;
-    var target = parseFloat(m[0].replace(/,/g, "")), dec = m[1] ? m[1].length - 1 : 0, comma = m[0].indexOf(",") >= 0;
-    var job = { node: node, text: text }, t0 = performance.now();
-    counting.push(job);
-    (function tickCount(now) {
-      if (job.done) return;
-      var p = Math.min(1, (now - t0) / 1100);
-      if (p === 1) { job.done = true; node.textContent = text; return; }
-      var v = (target * (1 - Math.pow(1 - p, 3))).toFixed(dec);
-      if (comma) v = Number(v).toLocaleString("en-US", { minimumFractionDigits: dec });
-      node.textContent = text.replace(m[0], v);
-      requestAnimationFrame(tickCount);
-    })(t0);
-  }
-  // a mode change or a print must never capture a half-counted number
-  function settle() {
-    counting.forEach(function (j) { j.done = true; j.node.textContent = j.text; });
-    counting = [];
-  }
 
   function reveal(i) {
     var s = slides[i];
     if (s.classList.contains("wd-in")) return;
     s.classList.add("wd-in");
-    if (!calm()) each(s.querySelectorAll(".wd-v"), count);
+    swipeHints(s);
   }
 
   // ---- chrome ----
@@ -510,7 +572,6 @@ body.wd-read .wd-progress { display: none; }
   function setMode(m) {
     if (m !== "present" && m !== "read") m = "web";
     if (m === mode) return;
-    settle();
     mode = m;
     body.classList.toggle("wd-present", m === "present");
     body.classList.toggle("wd-read", m === "read");
@@ -547,7 +608,7 @@ body.wd-read .wd-progress { display: none; }
     } else if (mode === "read") {
       var f = deck.querySelector(".wd-frame");
       root.style.setProperty("--wd-scale", (f ? f.clientWidth : window.innerWidth) / W);
-    }
+    } else phoneTables();
   }
 
   // ---- navigation ----
@@ -637,15 +698,33 @@ body.wd-read .wd-progress { display: none; }
     if (Math.abs(dx) > 40) (dx < 0 ? next : prev)();
   });
 
+  // While the tip shows, the mark's <title> is swapped for an aria-label: the browser would otherwise put its
+  // own tooltip next to ours. The name stays available to assistive tech either way.
+  var held = null;
+  function untip() {
+    tip.classList.remove("wd-on");
+    if (!held) return;
+    held.mark.appendChild(held.title);
+    held.mark.removeAttribute("aria-label");
+    held = null;
+  }
   deck.addEventListener("mousemove", function (e) {
-    var mark = e.target.closest && e.target.closest(".wd-bar, .wd-chart circle"), title = mark && mark.querySelector("title");
-    if (!title) { tip.classList.remove("wd-on"); return; }
-    tip.textContent = title.textContent;
-    tip.classList.add("wd-on");
+    var mark = e.target.closest && e.target.closest(".wd-bar, .wd-chart circle");
+    if (held && held.mark !== mark) untip();
+    if (!mark) return;
+    if (!held) {
+      var title = mark.querySelector("title");
+      if (!title) return;
+      held = { mark: mark, title: title };
+      mark.setAttribute("aria-label", title.textContent);
+      mark.removeChild(title);
+      tip.textContent = title.textContent;
+      tip.classList.add("wd-on");
+    }
     tip.style.left = Math.max(8, Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8)) + "px";
     tip.style.top = Math.max(8, e.clientY - 38) + "px";
   });
-  deck.addEventListener("mouseleave", function () { tip.classList.remove("wd-on"); });
+  deck.addEventListener("mouseleave", untip);
 
   // scrolling modes: the frame crossing the reference line (40% down the viewport) is the current slide,
   // so webdeck:slidechange (and dwell) keeps working while the reader scrolls
@@ -669,14 +748,18 @@ body.wd-read .wd-progress { display: none; }
     if (best >= 0 && best !== index) go(best, "end");
   }
   function askTick() { if (mode !== "present" && raf === null) raf = requestAnimationFrame(scrollTick); }
-  window.addEventListener("scroll", function () { tip.classList.remove("wd-on"); askTick(); }, { passive: true });
+  window.addEventListener("scroll", function () { untip(); askTick(); }, { passive: true });
 
-  window.addEventListener("resize", function () { layout(); askTick(); });
+  window.addEventListener("resize", function () {
+    layout();
+    if (mode === "web") slides.forEach(function (s) { if (s.classList.contains("wd-in")) swipeHints(s); });
+    askTick();
+  });
   window.addEventListener("hashchange", function () {
     var n = parseInt((location.hash.match(/^#\/(\d+)/) || [])[1], 10);
     if (n && n - 1 !== index) jump(n - 1);
   });
-  window.addEventListener("beforeprint", function () { settle(); body.classList.remove("wd-show-notes"); });
+  window.addEventListener("beforeprint", function () { body.classList.remove("wd-show-notes"); });
 
   // ---- boot ----
   var start = parseInt((location.hash.match(/^#\/(\d+)/) || [])[1], 10);
@@ -690,6 +773,7 @@ body.wd-read .wd-progress { display: none; }
     next: next, prev: prev, go: function (i) { jump(i - 1); }, setMode: setMode,
     get index() { return index + 1; }, get total() { return slides.length; }, get mode() { return mode; }
   };
+  window.dispatchEvent(new CustomEvent("webdeck:ready"));
 })();
 
 </script>
