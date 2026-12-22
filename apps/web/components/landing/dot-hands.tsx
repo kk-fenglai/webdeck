@@ -1,5 +1,4 @@
 "use client";
-import { cookies } from "next/headers";
 import { useEffect, useRef } from "react";
 
 declare global {
@@ -212,6 +211,3 @@ export function DotHands({ className }: { className?: string }) {
   }, []);
   return <canvas ref={ref} className={className} aria-hidden="true" />;
 }
-
-/** Deliberate build error, reverted in the next commit. */
-export const buildProbe = () => cookies();
