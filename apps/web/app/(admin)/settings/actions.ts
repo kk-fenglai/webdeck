@@ -7,7 +7,7 @@ import { invites, members, notifyChannels, orgs } from "@/lib/db/schema";
 import { requireSpace, requireSpaceAdmin } from "@/lib/tenant";
 import { token } from "@/lib/ids";
 import { sendEmail } from "@/lib/email";
-import { logFailure, withCode } from "@/lib/errors";
+import { logMail } from "@/lib/errors";
 import { postWebhook } from "@/lib/webhook";
 import { appUrl } from "@/lib/urls";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
@@ -37,7 +37,7 @@ export async function invite(space: string, formData: FormData) {
   const [inv] = await db.insert(invites).values({ orgId: m.org.id, email, role, token: token() }).returning();
   const link = appUrl(`/onboarding?invite=${inv.token}`);
   const failed = (saved: string) => (why: string) => {
-    logFailure("invite mail", withCode(new Error("not sent, or may not have been"), why));
+    logMail("invite mail", why);
     return saved;
   };
   const saved = await sendEmail({

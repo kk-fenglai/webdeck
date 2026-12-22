@@ -96,9 +96,13 @@ for (const [name, answer, code] of [["goes out", accept, null], ["is refused", r
   });
 }
 
-test("asking for a new sign-in address: sent, not sent and unsure are three answers", async () => {
-  const ask = async (answer: Answer) => (await as(answer, () => account.requestEmailChange(form({ email: "mark-next@example.com" })))).to.search;
-  assert.deepEqual([await ask(accept), await ask(refuse), await ask(silent)], ["?em=sent", "?em=send", "?em=unsure"]);
+test("asking for a new sign-in address: sent, not sent and unsure are three answers, and the log says why", async () => {
+  for (const [answer, search, code] of [[accept, "?em=sent", null], [refuse, "?em=send", "HTTP-403-validation_error"], [silent, "?em=unsure", "timed-out"]] as const) {
+    const { to, log } = await as(answer, () => account.requestEmailChange(form({ email: "mark-next@example.com" })));
+    assert.equal(to.search, search);
+    if (code) assert.match(log, new RegExp(`^\\[webdeck\\] confirmation to the new sign-in address .*"code":"${code}"[^\\n]*$`)); else assert.equal(log, "");
+    assert.doesNotMatch(log, LEAK);
+  }
 });
 
 test("the record of an alert tells a refusal from no answer", async () => {
