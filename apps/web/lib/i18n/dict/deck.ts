@@ -8,6 +8,7 @@ export const DECK: Record<string, string> = {
   "← 方案": "← Proposals",
   打开链接: "Open link",
   "导出 PDF": "Export PDF",
+  导出时显示数据来源: "Sources in exports",
   发布新版本: "Publish new version",
   发布设置: "Publishing settings",
   发布: "Publish",

@@ -1,7 +1,8 @@
 // Build-time SVG charts for report decks. Browser-safe, no dependencies.
-import { formatNumber, formatValue, isMissing, type DeckChart, type DeckValue } from "./data";
+import { formatNumber, formatValue, isMissing } from "./data";
 import { esc } from "./html";
 import { missingMarks } from "./missing";
+import type { ShownChart, ShownValue } from "./shown";
 import { wordsFor, type Words } from "./words";
 
 /** One drawing of a chart: its size in SVG units and where the text goes. */
@@ -19,7 +20,7 @@ type Layout = {
   legend: { x: number; y: number }[];
 };
 
-const wide = (chart: DeckChart): Layout => ({
+const wide = (chart: ShownChart): Layout => ({
   w: 640, h: 300, pad: { l: 48, r: 16, t: 16, b: 40 }, group: 0.7, valueSize: 11, ticks: true,
   labels: chart.categories.map((c) => [c]),
   legend: chart.series.map((_, i) => ({ x: 48 + i * 120, y: 294 })),
@@ -45,7 +46,7 @@ function wrapLabel(label: string, max: number): string[] | null {
  * The drawing for phones, about as many units wide as a phone's text column has pixels, so text keeps its size.
  * Null when the labels do not fit; the wide drawing then scrolls sideways.
  */
-function narrow(chart: DeckChart, values: Record<string, DeckValue>): Layout | null {
+function narrow(chart: ShownChart, values: Record<string, ShownValue>): Layout | null {
   const w = 320;
   const nums = plotted(chart, values);
   const bars = chart.type === "bar";
@@ -78,11 +79,11 @@ function narrow(chart: DeckChart, values: Record<string, DeckValue>): Layout | n
 const color = (i: number) => `var(--wd-chart-${(i % 4) + 1})`;
 
 /** An end of the axis as text. It is one of the values, whose unit tells a year from a quantity. */
-const axisNumber = (chart: DeckChart, values: Record<string, DeckValue>, n: number) =>
+const axisNumber = (chart: ShownChart, values: Record<string, ShownValue>, n: number) =>
   formatNumber(n, chart.series.flatMap((s) => s.valueKeys).map((k) => values[k]).find((v) => v?.value === n)?.unit);
 
 /** The numbers a chart can plot, keyed by value key; missing and non-numeric values are left out. */
-function plotted(chart: DeckChart, values: Record<string, DeckValue>): Map<string, number> {
+function plotted(chart: ShownChart, values: Record<string, ShownValue>): Map<string, number> {
   const out = new Map<string, number>();
   for (const s of chart.series) for (const k of s.valueKeys) {
     const v = values[k];
@@ -106,33 +107,16 @@ function scale(nums: number[], { h, pad }: Layout) {
   return { max: top, min, y, bottom };
 }
 
-/** The names of the files, or of the product cards typed by hand, that the chart's numbers come from. */
-function sourceNames(chart: DeckChart, values: Record<string, DeckValue>, w: Words, fileNames: Record<string, string>): string[] {
-  const names = new Set<string>();
-  const seen = new Set<string>();
-  const walk = (key: string) => {
-    if (seen.has(key)) return;
-    seen.add(key);
-    const src = values[key]?.source;
-    if (!src) return;
-    if (src.kind === "derived") src.of.forEach(walk);
-    else if (src.kind === "card") names.add(src.file ?? src.card ?? w.knowledge);
-    else names.add(fileNames[src.fileId] ?? w.fileDeleted);
-  };
-  chart.series.forEach((s) => s.valueKeys.forEach(walk));
-  return [...names];
-}
-
-function legend(chart: DeckChart, at: Layout["legend"]): string {
+function legend(chart: ShownChart, at: Layout["legend"]): string {
   if (chart.series.length < 2) return "";
   return chart.series
     .map((s, i) => `<text x="${at[i].x}" y="${at[i].y}" font-size="12" fill="currentColor"><tspan style="fill:${color(i)}">■</tspan> ${esc(s.name)}</text>`)
     .join("");
 }
 
-const stepOf = (chart: DeckChart, { w, pad }: Layout) => (w - pad.l - pad.r) / Math.max(chart.categories.length, 1);
+const stepOf = (chart: ShownChart, { w, pad }: Layout) => (w - pad.l - pad.r) / Math.max(chart.categories.length, 1);
 
-function axes(chart: DeckChart, sc: ReturnType<typeof scale>, values: Record<string, DeckValue>, at: Layout): string {
+function axes(chart: ShownChart, sc: ReturnType<typeof scale>, values: Record<string, ShownValue>, at: Layout): string {
   const { w, h, pad } = at;
   const step = stepOf(chart, at);
   const labels = at.labels
@@ -146,7 +130,7 @@ function axes(chart: DeckChart, sc: ReturnType<typeof scale>, values: Record<str
   return base + top + bottom + labels;
 }
 
-function barSvg(chart: DeckChart, values: Record<string, DeckValue>, at: Layout): string {
+function barSvg(chart: ShownChart, values: Record<string, ShownValue>, at: Layout): string {
   const nums = plotted(chart, values);
   const sc = scale([...nums.values()], at);
   const zero = sc.y(0);
@@ -171,7 +155,7 @@ function barSvg(chart: DeckChart, values: Record<string, DeckValue>, at: Layout)
   return axes(chart, sc, values, at) + bars + legend(chart, at.legend);
 }
 
-function lineSvg(chart: DeckChart, values: Record<string, DeckValue>, at: Layout): string {
+function lineSvg(chart: ShownChart, values: Record<string, ShownValue>, at: Layout): string {
   const nums = plotted(chart, values);
   const sc = scale([...nums.values()], at);
   const step = stepOf(chart, at);
@@ -188,12 +172,12 @@ function lineSvg(chart: DeckChart, values: Record<string, DeckValue>, at: Layout
   return axes(chart, sc, values, at) + out + legend(chart, at.legend);
 }
 
-function svg(chart: DeckChart, values: Record<string, DeckValue>, at: Layout, attrs = ""): string {
+function svg(chart: ShownChart, values: Record<string, ShownValue>, at: Layout, attrs = ""): string {
   const label = chart.title ? ` aria-label="${esc(chart.title)}"` : "";
   return `<svg${attrs} viewBox="0 0 ${at.w} ${at.h}" width="100%" role="img"${label}>${chart.type === "line" ? lineSvg(chart, values, at) : barSvg(chart, values, at)}</svg>`;
 }
 
-function tableHtml(chart: DeckChart, values: Record<string, DeckValue>): string {
+function tableHtml(chart: ShownChart, values: Record<string, ShownValue>): string {
   const head = `<tr><th></th>${chart.series.map((s) => `<th>${esc(s.name)}</th>`).join("")}</tr>`;
   const rows = chart.categories
     .map((c, ci) => `<tr><th>${esc(c)}</th>${chart.series.map((s) => { const v = values[s.valueKeys[ci]]; return `<td>${v && !isMissing(v) ? esc(formatValue(v)) : ""}</td>`; }).join("")}</tr>`)
@@ -201,22 +185,18 @@ function tableHtml(chart: DeckChart, values: Record<string, DeckValue>): string 
   return `<table class="wd-table">${head}${rows}</table>`;
 }
 
-/**
- * `fileNames` maps source file ids to the names shown under the chart; a file missing from the map shows
- * as deleted. Without a map, as on a published page, the chart does not say where its numbers come from. `w` is the page's words.
- * For `readers` of a published page the chart carries no keys.
- */
-export function renderChart(chart: DeckChart, values: Record<string, DeckValue>, fileNames?: Record<string, string>, w: Words = wordsFor(), readers = false): string {
+/** `w` is the page's words. `key` is the chart's own, given only in the studio, where a click on the chart looks it up. */
+export function renderChart(chart: ShownChart, values: Record<string, ShownValue>, w: Words = wordsFor(), key?: string): string {
+  const readers = key === undefined;
   const phone = chart.type === "table" ? null : narrow(chart, values);
   // direction: a right-to-left page would otherwise flip what text-anchor="start" and "end" mean
   const body = chart.type === "table"
     ? tableHtml(chart, values)
     : svg(chart, values, wide(chart)) + (phone ? svg(chart, values, phone, ' class="wd-phone" direction="ltr"') : "");
-  const files = fileNames ? sourceNames(chart, values, w, fileNames) : [];
   const absent = [...new Set(chart.series.flatMap((s) => s.valueKeys.slice(0, chart.categories.length)).filter((k) => isMissing(values[k])))];
   const todo = missingMarks(absent, values, w, readers);
-  const src = files.map((f) => `<span class="wd-src" title="${esc(f)}">${esc(f.length > 14 ? f.slice(0, 12) + "…" : f)}</span>`).join(" ");
+  const src = (chart.sources ?? []).map((f) => `<span class="wd-src" title="${esc(f)}">${esc(f.length > 14 ? f.slice(0, 12) + "…" : f)}</span>`).join(" ");
   const cap = [chart.title ? esc(chart.title) : "", src, todo].filter(Boolean).join(" ");
   const figcaption = cap ? `<figcaption>${cap}</figcaption>` : "";
-  return `<figure class="wd-chart"${readers ? "" : ` data-key="${esc(chart.key)}"`}${phone ? " data-phone" : ""}>${body}${figcaption}</figure>`;
+  return `<figure class="wd-chart"${readers ? "" : ` data-key="${esc(key)}"`}${phone ? " data-phone" : ""}>${body}${figcaption}</figure>`;
 }

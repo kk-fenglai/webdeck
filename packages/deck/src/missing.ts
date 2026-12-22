@@ -1,4 +1,3 @@
-import type { DeckValue } from "./data";
 import { esc } from "./html";
 import type { Words } from "./words";
 
@@ -6,7 +5,7 @@ import type { Words } from "./words";
  * The marks for numbers a page has no value for. The people who work on the page see each one's name, or its key when it
  * has none; `readers` see the name when it is in the page's language, and never a key.
  */
-export function missingMarks(keys: string[], values: Record<string, DeckValue> | undefined, w: Words, readers: boolean, attrs = ""): string {
+export function missingMarks(keys: string[], values: Record<string, { label?: string }> | undefined, w: Words, readers: boolean, attrs = ""): string {
   const names = keys.map((key) => {
     const label = values && Object.hasOwn(values, key) ? values[key].label?.trim() : "";
     const name = label && label !== key ? label : "";

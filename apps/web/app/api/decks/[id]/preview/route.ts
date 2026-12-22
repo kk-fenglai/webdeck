@@ -3,13 +3,12 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckTranslations } from "@/lib/db/schema";
 import { requireProject } from "@/lib/tenant";
-import { renderDeckHtml, sourceFileNames } from "@/lib/publish";
+import { draftForReaders } from "@/lib/publish";
 import { pageDocUrl } from "@/lib/pages/doc";
 import { frameWrapper, wrapperCsp } from "@/lib/pages/frame";
 import { accessFor, requireLevel } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
 import { protectHtml } from "@/lib/slides/sharing";
-import { loadDeckData } from "@/lib/slides/store";
 import { appUrl } from "@/lib/urls";
 import { getLang } from "@/lib/i18n/server";
 
@@ -17,8 +16,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * Preview of the current draft (or one of its translations, `?lang=`) as the reader would see it, without tracking.
- * Slides need view level and render with their numbers; `?download=1` returns the file (download level), and people
- * who may not download get the view-only guard, and the watermark when the space or company turns it on.
+ * Slides need view level and render with their numbers; `?download=1` returns the file (download level), with the source
+ * names under its charts only for `&sources=1`, and people who may not download get the view-only guard, and the watermark when the space or company turns it on.
  * Free pages need view level and frame their current version.
  */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
@@ -47,8 +46,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     if (!t) return NextResponse.json({ error: "no translation" }, { status: 404 });
     markdown = t.markdown; l = lang;
   }
-  const [data, names] = await Promise.all([loadDeckData(deck.id), sourceFileNames(deck.id)]);
-  const { html } = renderDeckHtml({ ...deck, lang: l }, m.org, markdown, { fileNames: names }, data);
+  const html = await draftForReaders({ ...deck, lang: l, markdown }, m.org, { sources: download && req.nextUrl.searchParams.get("sources") === "1" });
   if (download) {
     const file = encodeURIComponent(`${deck.title || "slides"}.html`);
     return new NextResponse(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", "content-disposition": `attachment; filename="slides.html"; filename*=UTF-8''${file}` } });

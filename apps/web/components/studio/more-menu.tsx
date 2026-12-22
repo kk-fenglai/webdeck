@@ -1,10 +1,10 @@
 "use client";
 import { Fragment, useEffect, useRef, useState } from "react";
-import { MoreHorizontal } from "lucide-react";
+import { Check, MoreHorizontal } from "lucide-react";
 import { useT } from "@/components/i18n";
 
-/** `narrow`: only listed below the sm breakpoint, where the top bar folds those buttons into this menu. */
-type Item = { key: string; label: string; onSelect?: () => void; href?: string; danger?: boolean; narrow?: boolean; disabled?: boolean };
+/** `checked`: a setting for the items above it, so choosing it leaves the menu open. `narrow`: only listed below the sm breakpoint, where the top bar folds those buttons into this menu. */
+type Item = { key: string; label: string; onSelect?: () => void; href?: string; danger?: boolean; narrow?: boolean; disabled?: boolean; checked?: boolean };
 
 /** "More" secondary button with a dropdown; closes on an outside click, Esc, or choosing an item. Labels arrive translated. */
 export function MoreMenu({ items }: { items: Item[] }) {
@@ -36,7 +36,12 @@ export function MoreMenu({ items }: { items: Item[] }) {
             <Fragment key={it.key}>
               {/* no red in the palette: a rule sets destructive items apart */}
               {it.danger && i > 0 && <div role="separator" className="my-1 h-px shrink-0 bg-line" />}
-              {it.href ? (
+              {it.checked !== undefined ? (
+                <button role="menuitemcheckbox" type="button" aria-checked={it.checked} onClick={it.onSelect} className={`${cls} gap-2`}>
+                  <span aria-hidden className={`grid size-4 shrink-0 place-items-center rounded border ${it.checked ? "border-text bg-text text-white" : "border-line-strong"}`}>{it.checked && <Check size={12} strokeWidth={3} />}</span>
+                  {it.label}
+                </button>
+              ) : it.href ? (
                 <a role="menuitem" href={it.href} onClick={() => { it.onSelect?.(); setOpen(false); }} className={`${cls} ${it.narrow ? "sm:hidden" : ""}`}>{it.label}</a>
               ) : (
                 <button role="menuitem" type="button" disabled={it.disabled} onClick={() => { setOpen(false); it.onSelect?.(); }}

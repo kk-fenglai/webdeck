@@ -4,6 +4,7 @@ import { renderChart } from "./chart";
 import { dropRepeatedUnit, formatValue, isMissing, type DeckData } from "./data";
 import { esc, stripComments } from "./html";
 import { missingMarks } from "./missing";
+import { studioData, type ReaderData, type ShownData } from "./shown";
 import { RUNTIME_CSS, RUNTIME_JS } from "./runtime.generated";
 import { DEFAULT_LANG, wordsFor, type Words } from "./words";
 import { fontLinks, getTheme, splitThemeCss, type ThemeSlug } from "./themes";
@@ -16,7 +17,29 @@ export type DeckMeta = {
   [k: string]: string | undefined;
 };
 
-export type BuildOptions = {
+/** Who the page is for. When it was published is a separate matter: an export is for readers and was never published. */
+export type Audience =
+  | {
+      /** Anyone outside the studio. The page carries no comments of its Markdown and no keys. */
+      for: "readers";
+      data?: ReaderData;
+      /** written to <script type="application/json" id="webdeck-data"> */
+      publishedAt?: Date;
+    }
+  | {
+      /** The people working on the page. */
+      for: "studio";
+      data?: DeckData;
+      /** source file id → name; given, each chart names where its numbers come from, and a file missing from the map shows as deleted */
+      fileNames?: Record<string, string>;
+      /**
+       * Every block of text that can be edited in place carries `data-wd-at="start:end"`, the range of its inline Markdown
+       * in `src`, and every inline mark (placeholder, source chip, value) carries its source in `data-wd-raw`.
+       */
+      editable?: boolean;
+    };
+
+export type BuildOptions = Audience & {
   /** override frontmatter values */
   meta?: Partial<DeckMeta>;
   /** brand colours, applied only to themes whose index entry has brand: true */
@@ -25,20 +48,6 @@ export type BuildOptions = {
   head?: string;
   /** extra HTML appended at the end of <body> (tracker, etc.) */
   bodyEnd?: string;
-  /** structured values and charts referenced by {{v:key}} / {{chart:key}} */
-  data?: DeckData;
-  /** source file id → name; given, each chart names where its numbers come from (see renderChart) */
-  fileNames?: Record<string, string>;
-  /**
-   * When the page was published, written to <script type="application/json" id="webdeck-data">. Given, the page is the one
-   * readers get: without the comments of its Markdown, and without the keys of its values and charts.
-   */
-  publishedAt?: Date;
-  /**
-   * Studio preview only: every block of text that can be edited in place carries `data-wd-at="start:end"`, the range of
-   * its inline Markdown in `src`, and every inline mark (placeholder, source chip, value) carries its source in `data-wd-raw`.
-   */
-  editable?: boolean;
   /** the CSS of a theme: on the server `themeCss` from `@webdeck/deck/theme-css`, in the browser the CSS it has fetched */
   themeCss: (slug: ThemeSlug) => string;
 };
@@ -87,19 +96,19 @@ export function slideSpans(body: string): { start: number; end: number }[] {
 const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
 export const decodeEntities = (s: string) => s.replace(/&(#\d+|#x[0-9a-f]+|\w+);/gi, (m, e: string) => e[0] === "#" ? String.fromCodePoint(e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : (ENT[e] ?? m));
 
-/** What every slide of one page is rendered with. `readers`: the page is published, so it carries no comments and no keys. */
-type Page = { w: Words; data?: DeckData; fileNames?: Record<string, string>; readers: boolean };
+/** What every slide of one page is rendered with. */
+type Page = { w: Words; data?: ShownData; readers: boolean };
 
 /** A {{v:key}} with the inline marks that close right after it and the text up to the next tag or reference. */
 const VALUE_THEN_TEXT = /(\{\{v[:：]\s*([\w.-]+)\s*\}\})((?:<\/(?:strong|em|del|a)>)*)([^<{]*)/g;
 
 /** Replaces {{chart:key}} paragraphs and {{v:key}} references, leaving <code>/<pre> content untouched. */
-function applyDataRefs(html: string, { w, data, fileNames, readers }: Page, editable = false): string {
+function applyDataRefs(html: string, { w, data, readers }: Page, editable = false): string {
   const missing = (key: string, attrs = "") => missingMarks([key], data?.values, w, readers, attrs);
   const raw = (match: string) => (editable ? ` data-wd-raw="${esc(decodeEntities(match))}"` : "");
   html = html.replace(/<p>\s*\{\{chart[:：]\s*([\w.-]+)\s*\}\}\s*<\/p>/g, (_, key: string) => {
     const chart = data?.charts[key];
-    return chart ? renderChart(chart, data!.values, fileNames, w, readers) : `<p>${missing(key)}</p>`;
+    return chart ? renderChart(chart, data!.values, w, readers ? undefined : key) : `<p>${missing(key)}</p>`;
   });
   return html
     .split(/(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>)/g)
@@ -114,7 +123,7 @@ function applyDataRefs(html: string, { w, data, fileNames, readers }: Page, edit
         })
         .replace(/\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g, (_, key: string) => {
           const chart = data?.charts[key];
-          return chart ? renderChart(chart, data!.values, fileNames, w, readers) : missing(key);
+          return chart ? renderChart(chart, data!.values, w, readers ? undefined : key) : missing(key);
         });
     })
     .join("");
@@ -292,8 +301,9 @@ export function buildDeck(src: string, opts: BuildOptions): BuildResult {
   const meta: DeckMeta = { ...parsed.meta, ...Object.fromEntries(Object.entries(opts.meta ?? {}).filter(([, v]) => v != null && v !== "")) };
   const slides = splitSlides(parsed.body);
   const bodyStart = src.length - parsed.body.length;
-  const spans = opts.editable ? slideSpans(parsed.body) : [];
-  const page: Page = { w: wordsFor(meta.lang || undefined), data: opts.data, fileNames: opts.fileNames, readers: !!opts.publishedAt };
+  const spans = opts.for === "studio" && opts.editable ? slideSpans(parsed.body) : [];
+  const w = wordsFor(meta.lang || undefined);
+  const page: Page = opts.for === "readers" ? { w, data: opts.data, readers: true } : { w, data: opts.data && studioData(opts.data, w, opts.fileNames), readers: false };
   const rendered = slides.map((s, i) => {
     const span = spans.length === slides.length && parsed.body.slice(spans[i].start, spans[i].end) === s ? spans[i] : undefined;
     return renderSlide(s, i, page, span && bodyStart + span.start);
@@ -307,6 +317,7 @@ export const langAttrs = (lang: string) => `lang="${esc(lang)}"${/^(ar|he|fa|ur)
 
 function renderDocument(meta: DeckMeta, slides: string[], opts: BuildOptions): string {
   const title = meta.title || "WebDeck";
+  const publishedAt = opts.for === "readers" ? opts.publishedAt : undefined;
   const theme = getTheme(meta.theme);
   const [cssBefore, cssAfter] = splitThemeCss(opts.themeCss(theme.slug));
   const brandStyle =
@@ -320,13 +331,13 @@ function renderDocument(meta: DeckMeta, slides: string[], opts: BuildOptions): s
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="webdeck">
 <title>${esc(title)}</title>
-${meta.description ? `<meta name="description" content="${esc(meta.description)}">\n` : ""}${theme.fonts ? fontLinks(theme.fonts) + "\n" : ""}${opts.head ?? ""}${opts.publishedAt ? `<script type="application/json" id="webdeck-data">${JSON.stringify({ publishedAt: opts.publishedAt })}</script>\n` : ""}<style>
+${meta.description ? `<meta name="description" content="${esc(meta.description)}">\n` : ""}${theme.fonts ? fontLinks(theme.fonts) + "\n" : ""}${opts.head ?? ""}${publishedAt ? `<script type="application/json" id="webdeck-data">${JSON.stringify({ publishedAt })}</script>\n` : ""}<style>
 ${cssBefore}${RUNTIME_CSS}
 ${cssAfter}</style>
 </head>
 <body>
 <main class="wd-deck">
-${opts.publishedAt ? stripComments(slides.join("\n\n")) : slides.join("\n\n")}
+${opts.for === "readers" ? stripComments(slides.join("\n\n")) : slides.join("\n\n")}
 </main>
 <script>
 ${RUNTIME_JS}

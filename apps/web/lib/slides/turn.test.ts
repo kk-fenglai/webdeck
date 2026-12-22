@@ -153,7 +153,7 @@ test("markdown with frontmatter: slide indices match the renderer and one-slide 
     "---", "", "<!-- .class: split -->", "## Products", "", "### A", "x", "", "### B", "[[待补充: E0]]", "",
     "---", "", "## Contact", "", "R", "", "???", "notes",
   ].join("\n");
-  const render = (src: string) => buildDeck(src, { meta: { title: "T", lang: "en", theme: "vault" }, themeCss: () => "" });
+  const render = (src: string) => buildDeck(src, { for: "studio", meta: { title: "T", lang: "en", theme: "vault" }, themeCss: () => "" });
   const slides = reportSlides(md);
   assert.equal(slides.length, render(md).slides);
   assert.equal(render(assembleMarkdown(md, [slides[1]], 1)).html, render(md).html);

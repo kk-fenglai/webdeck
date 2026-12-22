@@ -149,7 +149,7 @@ export function SlidesStudio(props: StudioProps) {
   const shownData = useMemo(() => (turn ? streamingData(data, turn.values, turn.charts) : data), [turn, data]);
   const build = useMemo(() => {
     try {
-      return { ...buildDeck(shownMarkdown, { meta: { title: deck.title, lang: deck.lang, theme: theme.slug }, brand: props.brand, data: shownData, fileNames: files, editable: editable && !turn, themeCss: () => theme.css }), md: shownMarkdown };
+      return { ...buildDeck(shownMarkdown, { for: "studio", meta: { title: deck.title, lang: deck.lang, theme: theme.slug }, brand: props.brand, data: shownData, fileNames: files, editable: editable && !turn, themeCss: () => theme.css }), md: shownMarkdown };
     } catch (e) {
       return { html: `<pre>${(e as Error).message}</pre>`, slides: 0, slideTitles: [] as string[], md: shownMarkdown };
     }
@@ -390,6 +390,7 @@ export function SlidesStudio(props: StudioProps) {
     }
   };
 
+  const [withSources, setWithSources] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const restore = async (version: number) => {
     if (restoring || !window.confirm(t("把第 {n} 版恢复成最新版本？发布后读者才会看到。", { n: version }))) return;
@@ -420,8 +421,9 @@ export function SlidesStudio(props: StudioProps) {
     ...(props.slots ? [{ key: "languages", label: label("languages"), onSelect: () => setDialog("languages") }] : []),
     { key: "versions", label: label("versions"), onSelect: () => setDialog("versions") },
     ...(canDownload && hasContent ? [
-      { key: "download", label: label("download"), href: `/api/decks/${deck.id}/preview?download=1` },
-      { key: "pdf", label: label("pdf"), href: `/api/decks/${deck.id}/pdf` },
+      { key: "download", label: label("download"), href: `/api/decks/${deck.id}/preview?download=1${withSources ? "&sources=1" : ""}` },
+      { key: "pdf", label: label("pdf"), href: `/api/decks/${deck.id}/pdf${withSources ? "?sources=1" : ""}` },
+      ...(Object.keys(data.charts).length ? [{ key: "sources", label: t("导出时显示数据来源"), checked: withSources, onSelect: () => setWithSources((v) => !v) }] : []),
     ] : []),
     ...(canEdit ? [{ key: "theme", label: label("theme"), onSelect: () => setDialog("theme") }] : []),
     { key: "info", label: label("info"), onSelect: () => setDialog("info") },

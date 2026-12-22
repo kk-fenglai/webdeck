@@ -35,8 +35,11 @@ export type DeckData = {
   charts: Record<string, DeckChart>;
 };
 
+/** The part of a value that is written out. */
+type Quantity = Pick<DeckValue, "value" | "unit" | "display">;
+
 /** A value the slide cannot show: absent, or a derived value that could not be computed (value ""). */
-export function isMissing(v: DeckValue | undefined): boolean {
+export function isMissing(v: Quantity | undefined): boolean {
   return !v || v.value === "" || (typeof v.value === "number" && !Number.isFinite(v.value));
 }
 
@@ -45,7 +48,7 @@ const isYear = (n: number, unit = "") => Number.isInteger(n) && n >= 1900 && n <
 
 export const formatNumber = (n: number, unit?: string): string => (isYear(n, unit) ? String(n) : n.toLocaleString("en-US"));
 
-export function formatValue(v: DeckValue): string {
+export function formatValue(v: Quantity): string {
   if (v.display) return v.display;
   if (typeof v.value === "number" && !Number.isFinite(v.value)) return "";
   const text = typeof v.value === "number" ? formatNumber(v.value, v.unit) : v.value;
@@ -71,7 +74,7 @@ function endsAsWord(text: string, unit: string): boolean {
  * The text after a shown value without the value's own unit at its start: a value shows with its unit, and the writer
  * of the slide often adds the unit again ("{{v:moq}} 个" would read "30个 个").
  */
-export function dropRepeatedUnit(v: DeckValue, after: string): string {
+export function dropRepeatedUnit(v: Quantity, after: string): string {
   const unit = v.display ? (v.display.trim().endsWith("%") ? "%" : "") : v.unit?.trim() ?? "";
   if (!unit) return after;
   const rest = after.replace(/^[ \t\u00a0]+/, "");

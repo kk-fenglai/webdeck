@@ -40,6 +40,9 @@ function onSlides(html: string, fn: (slides: string) => string): string {
  * the source names under its charts, the comments of its Markdown and the keys of its data, and without the numbers
  * counting up. Missing data goes by its name in `data`, the published version's. A {{src: …}} the author wrote stays,
  * and so does everything else in the text.
+ *
+ * A page published today has only its publish data to take off. The rest is for links published by versions before 80dce37, whose
+ * stored pages nobody has rendered again; it can go when none of those is served any more.
  */
 export function publicHtml(html: string, data: DeckData | null): string {
   const [head, rest] = splitHead(html);

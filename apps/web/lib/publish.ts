@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { revalidatePath } from "next/cache";
 import { and, desc, eq, ne } from "drizzle-orm";
-import { buildDeck, esc, type DeckData } from "@webdeck/deck";
+import { buildDeck, esc, readerData, type Audience, type DeckData } from "@webdeck/deck";
 import { themeCss } from "@webdeck/deck/theme-css";
 import { db, withTransaction, type Db, type Tx } from "@/lib/db";
 import { contentLang, pageText, slidesLang, slidesText } from "@/lib/content-lang";
@@ -19,11 +19,8 @@ type Org = typeof orgs.$inferSelect;
 /** The db itself or an open transaction (either driver). */
 export type DbExecutor = Db | Tx;
 
-/** Who a page is rendered for: readers of the public link, or the people working on it, who see where a chart's numbers come from. */
-export type PageFor = { publishedAt: Date } | { fileNames: Record<string, string> };
-
 /** Renders a deck's Markdown into the single-file HTML that gets stored and served. */
-export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "customerName" | "kind">, org: Pick<Org, "brand" | "name">, markdown: string, pageFor: PageFor, data?: DeckData, slug?: string) {
+export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "customerName" | "kind">, org: Pick<Org, "brand" | "name">, markdown: string, audience: Audience, slug?: string) {
   const company = org.brand.companyName || org.name;
   const description = shareDescription(company, deck.customerName, deck.lang);
   const og = [
@@ -38,8 +35,7 @@ export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "cu
     meta: { title: deck.title, lang: deck.lang, theme: deck.theme, description },
     brand: { primary: org.brand.primary, secondary: org.brand.secondary },
     head: og + "\n",
-    data,
-    ...pageFor,
+    ...audience,
     themeCss,
   });
 }
@@ -51,11 +47,22 @@ export async function sourceFileNames(deckId: string, exec: DbExecutor = db): Pr
   return Object.fromEntries(rows.map((r) => [r.id, r.name]));
 }
 
+/**
+ * The draft as readers would get it: every way it reaches someone without being published goes through here (presenting
+ * it, looking at one of its languages, the downloaded page, the PDF). `sources` adds the source names under its charts.
+ */
+export async function draftForReaders(deck: Deck, org: Org, { sources = false } = {}): Promise<string> {
+  const [data, names] = await Promise.all([loadDeckData(deck.id), sources ? sourceFileNames(deck.id) : undefined]);
+  return renderDeckHtml(deck, org, deck.markdown, { for: "readers", data: readerData(data, names) }).html;
+}
+
 /** Saves a new immutable version of the deck, in the language `deck.lang` names, and points the deck at it. `data` is rendered and snapshotted with it; `publishedAt` makes it the page readers get. */
 export async function createVersion(deck: Deck, org: Org, markdown: string, userId: string, note?: string, data?: DeckData, exec: DbExecutor = db, publishedAt?: Date) {
   const [last] = await exec.select({ version: deckVersions.version }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(1);
   const version = (last?.version ?? 0) + 1;
-  const built = renderDeckHtml(deck, org, markdown, publishedAt ? { publishedAt } : { fileNames: await sourceFileNames(deck.id, exec) }, data);
+  const built = renderDeckHtml(deck, org, markdown, publishedAt
+    ? { for: "readers", publishedAt, data: data && readerData(data) }
+    : { for: "studio", fileNames: await sourceFileNames(deck.id, exec), data });
   const [row] = await exec.insert(deckVersions).values({
     deckId: deck.id, version, markdown, html: built.html, slides: built.slides, slideTitles: built.slideTitles, note, data, createdBy: userId,
   }).returning();
@@ -161,7 +168,7 @@ async function versionToPublish(deck: Deck, org: Org, userId: string, exec: DbEx
   const publishedAt = new Date();
   // compared as rendered pages: title, theme, customer and brand live only in the HTML. The numbers are compared too, as
   // liveIsOutdated does: a change to one the page does not show is saved with a version, or the studio would go on offering to publish it
-  if (current && isDeepStrictEqual(data, current.data ?? { values: {}, charts: {} }) && alreadyPublished(current.html, renderDeckHtml(deck, org, deck.markdown, { publishedAt }, data).html, data)) {
+  if (current && isDeepStrictEqual(data, current.data ?? { values: {}, charts: {} }) && alreadyPublished(current.html, renderDeckHtml(deck, org, deck.markdown, { for: "readers", publishedAt, data: readerData(data) }).html, data)) {
     return { versionId: current.id, version: current.version };
   }
   const v = await createVersion(deck, org, deck.markdown, userId, "publish", data, exec, publishedAt);
@@ -183,7 +190,7 @@ export async function snapshotLanguages(deck: Deck, org: Org, publicationId: str
   const publishedAt = new Date();
   const rows = trs.map((t) => ({
     publicationId, lang: t.lang, version,
-    html: renderDeckHtml({ ...deck, lang: t.lang }, org, t.markdown, { publishedAt }, pub.data ?? undefined, pub.slug).html,
+    html: renderDeckHtml({ ...deck, lang: t.lang }, org, t.markdown, { for: "readers", publishedAt, data: pub.data ? readerData(pub.data) : undefined }, pub.slug).html,
   }));
   await exec.insert(publicationLangs).values(rows);
 }
