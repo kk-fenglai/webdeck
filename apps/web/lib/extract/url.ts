@@ -1,11 +1,17 @@
 // Reading what a URL points at: a web page as its text, or a file to hand to the same reader as an upload.
 import { fetchPublic, type Fetched } from "@/lib/net/public-fetch";
 import type { PageText } from "@/lib/db/schema";
+import { UserError } from "@/lib/errors";
 import { decodeEntities, htmlText, MAX_FILE_BYTES, textPages } from "./text";
+
+const refusal = (status: number) =>
+  status === 404 || status === 410 ? "网址上没有内容，请检查网址"
+    : status === 401 || status === 403 || status === 429 ? "这个网站不让 WebDeck 读取，请把内容存成文件再上传"
+    : "这个网站现在打不开，请稍后再试";
 
 async function fetched(url: string): Promise<Fetched> {
   const r = await fetchPublic(url, { maxBytes: MAX_FILE_BYTES });
-  if (r.status < 200 || r.status >= 300) throw new Error(`HTTP ${r.status}`);
+  if (r.status < 200 || r.status >= 300) throw new UserError(refusal(r.status));
   return r;
 }
 

@@ -7,6 +7,7 @@ import { invites, members, notifyChannels, orgs } from "@/lib/db/schema";
 import { requireSpace, requireSpaceAdmin } from "@/lib/tenant";
 import { token } from "@/lib/ids";
 import { sendEmail } from "@/lib/email";
+import { postWebhook } from "@/lib/webhook";
 import { appUrl } from "@/lib/urls";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import { parseTheme } from "@webdeck/deck";
@@ -103,12 +104,7 @@ export async function testChannel(space: string, formData: FormData) {
   const body = c.type === "wecom"
     ? { msgtype: "markdown", markdown: { content: `**WebDeck 测试消息**\n> 来自 ${m.org.name} · ${m.user.name || m.user.email}\n> 客户打开方案时，提醒会发到这里。` } }
     : { msgtype: "markdown", markdown: { title: "WebDeck 测试消息", text: `### WebDeck 测试消息\n\n来自 ${m.org.name} · ${m.user.name || m.user.email}\n\n客户打开方案时，提醒会发到这里。` } };
-  let result = "ok";
-  try {
-    const r = await fetch(c.config.webhook, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    const j = (await r.json().catch(() => ({}))) as { errcode?: number; errmsg?: string };
-    if (!r.ok || j.errcode) result = j.errmsg ?? `HTTP ${r.status}`;
-  } catch (e) { result = (e as Error).message; }
+  const result = (await postWebhook(c.config.webhook, body)) ?? "ok";
   redirect(`/settings/account?test=${encodeURIComponent(result)}`);
 }
 

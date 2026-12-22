@@ -1,4 +1,5 @@
 import { stripComments } from "@webdeck/deck";
+import { failureLog } from "@/lib/errors";
 import { closedReason } from "@/lib/gate";
 import { appUrl } from "@/lib/urls";
 import { pageDocument, pageHeaders, type BadgeLang } from "./frame";
@@ -71,7 +72,7 @@ export async function serveDoc(token: string, load: DocLoader, now = Date.now())
     // the studio works on the stored page; a reader's copy carries nothing that is only for making it
     return page(claim.pub ? withoutImageNotes(served) : served);
   } catch (e) {
-    console.error("[webdeck] page doc", e);
+    console.error("[webdeck] page doc", failureLog(e));
     return page("Error", 500);
   }
 }

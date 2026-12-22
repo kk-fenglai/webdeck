@@ -3,7 +3,7 @@ import { useState } from "react";
 import { FilePicker } from "@/components/client";
 import { useT } from "@/components/i18n";
 import { UPLOAD_ACCEPT } from "@/lib/extract/formats";
-import { sendFile } from "@/lib/upload-client";
+import { sendFile, uploadProblem } from "@/lib/upload-client";
 import { addUploads } from "./actions";
 
 /** Sends each file straight to storage, then hands the keys to the server to read and extract. */
@@ -18,7 +18,7 @@ export function UploadForm({ space }: { space: string }) {
     const keys: string[] = [];
     const failed: string[] = [];
     for (const f of files) {
-      try { keys.push(await sendFile(f, space)); } catch (err) { failed.push(`${f.name}：${(err as Error).message}`); }
+      try { keys.push(await sendFile(f, space)); } catch (err) { failed.push(`${f.name}：${uploadProblem(err)}`); }
     }
     await addUploads(space, keys, failed.join("；") || null);
   }

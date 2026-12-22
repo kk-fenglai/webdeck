@@ -1,6 +1,7 @@
 // Pure helpers for saving one chat turn of a report: Markdown assembly, value/chart carry-over, notices. No DB.
 import { parseFrontmatter, splitSlides } from "../../../../packages/deck/src/markdown";
 import type { DeckChart, DeckData, DeckValue } from "../../../../packages/deck/src/data";
+import { UserError } from "../errors";
 import { makeT, type Lang } from "../i18n/core";
 import type { ValidationResult } from "./sources";
 import type { MergeResult } from "./merge";
@@ -28,12 +29,12 @@ export function reportSlides(markdown: string): string[] {
  */
 export function assembleMarkdown(current: string, slides: string[], slideIndex: number | null): string {
   const fresh = slides.map((s) => s.trim()).filter(Boolean);
-  if (!fresh.length) throw new Error("模型没有输出页面");
+  if (!fresh.length) throw new UserError("AI 没有输出页面，请再试一次");
   if (slideIndex === null) return fresh.join(SEPARATOR) + "\n";
   const { body } = parseFrontmatter(current);
   const front = current.slice(0, current.length - body.length);
   const existing = reportSlides(current);
-  if (slideIndex < 0 || slideIndex >= existing.length) throw new Error(`第 ${slideIndex + 1} 页不存在`);
+  if (slideIndex < 0 || slideIndex >= existing.length) throw new UserError("要改的那一页已经不在了，请刷新页面再试");
   existing.splice(slideIndex, 1, ...fresh);
   return front + existing.join(SEPARATOR) + "\n";
 }
@@ -43,8 +44,8 @@ export function removeSlide(current: string, slideIndex: number): string {
   const { body } = parseFrontmatter(current);
   const front = current.slice(0, current.length - body.length);
   const existing = reportSlides(current);
-  if (slideIndex < 0 || slideIndex >= existing.length) throw new Error(`第 ${slideIndex + 1} 页不存在`);
-  if (existing.length === 1) throw new Error("至少保留一页");
+  if (slideIndex < 0 || slideIndex >= existing.length) throw new UserError(`第 ${slideIndex + 1} 页不存在`);
+  if (existing.length === 1) throw new UserError("至少保留一页");
   existing.splice(slideIndex, 1);
   return front + existing.join(SEPARATOR) + "\n";
 }

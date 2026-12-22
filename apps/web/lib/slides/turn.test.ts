@@ -34,7 +34,7 @@ test("slide scope keeps frontmatter and inserts every returned slide in place", 
 });
 
 test("slide scope rejects an index outside the deck", () => {
-  assert.throws(() => assembleMarkdown("# one", ["## x"], 3), /第 4 页不存在/);
+  assert.throws(() => assembleMarkdown("# one", ["## x"], 3), /那一页已经不在了/);
 });
 
 test("removeSlide drops one page and keeps frontmatter", () => {

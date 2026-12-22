@@ -5,6 +5,7 @@ import { LengthFinishReasonError } from "openai/core/error";
 import OpenAI from "openai";
 import { AI_INTERRUPTED, type StreamEnd } from "../ai/client";
 import type { decks } from "../db/schema";
+import { UserError } from "../errors";
 import { runPageTurn, type PageEvent, type PageTurnIo } from "./run-page-turn";
 
 const DOC = `<!DOCTYPE html><html><head><title>Q3 总结</title></head><body><h1 style="color:red">Q3</h1></body></html>`;
@@ -230,7 +231,7 @@ test("a second turn by the same user while the first runs fails without calling 
 test("a page that got a new version meanwhile saves nothing", async () => {
   const t = turn({
     current: DOC, edit: { mode: "patch", edits: [{ find: "color:red", replace: "color:blue" }], reply: "", replyLang: null, usage: null },
-    beforeSave: () => { throw new Error("页面在这期间有了新版本，请再试一次"); },
+    beforeSave: () => { throw new UserError("页面在这期间有了新版本，请再试一次"); },
   });
   assert.deepEqual(await t.outcome, { status: "failed", message: "没有保存：页面在这期间有了新版本，请再试一次" });
   assert.equal(t.saved.length, 0);

@@ -6,6 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { glossary, knowledgeFiles, productCards, type CardField, type CardSource, type PageText } from "@/lib/db/schema";
 import { requireSpace, requireSpaceAdmin } from "@/lib/tenant";
+import { describeFailure, READ_FAILED } from "@/lib/errors";
 import { deleteObject } from "@/lib/storage";
 import { kindFromName } from "@/lib/extract/text";
 import { takeUpload } from "@/lib/uploads";
@@ -24,7 +25,7 @@ export async function addUploads(space: string, keys: string[], failed: string |
     let kind = kindFromName(f.name, f.mime ?? "");
     let pages: PageText[] = [];
     let status: "uploaded" | "failed" = "uploaded"; let err: string | null = null;
-    try { ({ kind, pages } = await readUpload(f.data, f.name, { orgId: m.org.id, userId: m.user.id })); } catch (e) { status = "failed"; err = `读取失败：${(e as Error).message}`; }
+    try { ({ kind, pages } = await readUpload(f.data, f.name, { orgId: m.org.id, userId: m.user.id })); } catch (e) { status = "failed"; err = `读取失败：${describeFailure(e, READ_FAILED, { stage: "read upload" })}`; }
     const [row] = await db.insert(knowledgeFiles).values({ orgId: m.org.id, name: f.name, kind, mime: f.mime, size: f.data.byteLength, storageKey: key, pages, pageCount: pages.length, status, error: err, uploadedBy: m.user.id }).returning();
     if (status === "uploaded") ids.push(row.id);
   }
@@ -42,7 +43,7 @@ export async function importUrl(space: string, formData: FormData) {
     const { title, pages } = await fetchUrlPages(url);
     [row] = await db.insert(knowledgeFiles).values({ orgId: m.org.id, name: title.slice(0, 120) || url, kind: "url", sourceUrl: url, size: pages.reduce((s, p) => s + p.text.length, 0), pages, pageCount: pages.length, uploadedBy: m.user.id }).returning();
   } catch (e) {
-    redirect("/knowledge?error=" + encodeURIComponent(`抓取失败：${(e as Error).message}`));
+    redirect("/knowledge?error=" + encodeURIComponent(`抓取失败：${describeFailure(e, READ_FAILED, { stage: "import url" })}`));
   }
   const id = row!.id;
   after(() => extractCardsForFile(id));

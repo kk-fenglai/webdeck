@@ -7,6 +7,7 @@ import { db, withTransaction, type Db, type Tx } from "@/lib/db";
 import { contentLang, pageText, slidesLang, slidesText } from "@/lib/content-lang";
 import { followTitle } from "@/lib/first-turn";
 import { decks, deckMessages, deckSources, deckVersions, publications, orgs, deckTranslations, publicationLangs, knowledgeFiles } from "@/lib/db/schema";
+import { failureLog, UserError } from "@/lib/errors";
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
@@ -82,8 +83,8 @@ export const STALE_PAGE = "页面在这期间有了新版本，请再试一次";
 export async function createPageVersion(deck: Deck, html: string, userId: string, note: string, base: string | null, reply?: string, lang?: string | null): Promise<{ versionId: string; version: number }> {
   const { saved, renamed } = await withTransaction(async (tx) => {
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
-    if (!fresh) throw new Error("页面不存在");
-    if (fresh.currentVersionId !== base) throw new Error(STALE_PAGE);
+    if (!fresh) throw new UserError("页面不存在");
+    if (fresh.currentVersionId !== base) throw new UserError(STALE_PAGE);
     const [before] = base ? await tx.select({ html: deckVersions.html }).from(deckVersions).where(eq(deckVersions.id, base)).limit(1) : [];
     const said = await tx.select({ content: deckMessages.content }).from(deckMessages).where(and(eq(deckMessages.deckId, deck.id), eq(deckMessages.role, "user")));
     const title = followTitle(fresh.title, before ? documentTitle(before.html) : null, documentTitle(html), said.map((s) => s.content));
@@ -98,7 +99,7 @@ export async function createPageVersion(deck: Deck, html: string, userId: string
   });
   // the version is committed: a failed cache refresh must not report the turn as unsaved
   if (renamed) {
-    try { revalidatePath("/home"); } catch (e) { console.error("[webdeck] revalidate after page rename", e); }
+    try { revalidatePath("/home"); } catch (e) { console.error("[webdeck] revalidate after page rename", failureLog(e)); }
   }
   return saved;
 }
@@ -152,7 +153,7 @@ async function versionToPublish(deck: Deck, org: Org, userId: string, exec: DbEx
     ? (await exec.select({ id: deckVersions.id, version: deckVersions.version, html: deckVersions.html, data: deckVersions.data, slideTitles: deckVersions.slideTitles }).from(deckVersions).where(eq(deckVersions.id, deck.currentVersionId)).limit(1))[0]
     : undefined;
   if (deck.kind === "page") {
-    if (!current) throw new Error("还没有内容");
+    if (!current) throw new UserError("还没有内容");
     await exec.update(deckVersions).set({ slideTitles: [current.slideTitles[0] ?? deck.title, deck.title] }).where(eq(deckVersions.id, current.id));
     return { versionId: current.id, version: current.version };
   }

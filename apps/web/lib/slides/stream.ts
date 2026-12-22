@@ -13,7 +13,10 @@ export type ReportEvent =
   | { type: "lang"; code: string }
   /** The language the model says its reply is in, as it wrote it. For the server only. */
   | { type: "replyLang"; code: string }
-  | { type: "error"; message: string };
+  /** `message` is for the person. `detail` tells the model what to repair and can quote what it wrote, so it goes nowhere else. */
+  | { type: "error"; message: string; detail?: string };
+
+const BAD_DATA = "AI 写的数据格式有误（JSON），这次没有保存，请再试一次";
 
 const PARTS = ["data", "slide", "reply"] as const;
 export type ReportTag = (typeof PARTS)[number];
@@ -173,7 +176,7 @@ export class ReportStreamParser {
       const charts = keep(j.charts, checkChart);
       return [{ type: "data", values, charts, rejected }];
     } catch (e) {
-      return [{ type: "error", message: `<data> 不是有效的 JSON：${(e as Error).message}` }];
+      return [{ type: "error", message: BAD_DATA, detail: `<data> 不是有效的 JSON：${(e as Error).message}` }];
     }
   }
 }

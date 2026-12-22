@@ -8,6 +8,7 @@ import type { Membership } from "@/lib/tenant";
 import type { DeckKind } from "@/lib/kinds";
 import { createPageVersion, createVersion, currentPageVersion } from "@/lib/publish";
 import { acquireLock, lockState, releaseLock } from "@/lib/pages/lock";
+import { UserError } from "@/lib/errors";
 import { projectHref } from "@/lib/projects";
 import { isRunning } from "@/lib/slides/running";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
@@ -193,7 +194,7 @@ async function updateFreePage(m: Membership, deck: Deck, input: UpdateInput) {
     const [fresh] = await db.select().from(decks).where(eq(decks.id, deck.id)).limit(1);
     if (!fresh || revisionOf(fresh) !== input.revision) throw new ConnectorError(STALE);
     // the version first: a rename must not be kept when the save it came with fails
-    if (html !== undefined) await createPageVersion(fresh, html, m.user.id, VERSION_NOTE, fresh.currentVersionId).catch((e) => { throw new ConnectorError(`Nothing was saved: ${(e as Error).message}`); });
+    if (html !== undefined) await createPageVersion(fresh, html, m.user.id, VERSION_NOTE, fresh.currentVersionId).catch((e) => { throw e instanceof UserError ? new ConnectorError(`Nothing was saved: ${e.message}`) : e; });
     if (title !== undefined) await db.update(decks).set({ title, updatedAt: new Date() }).where(eq(decks.id, deck.id));
   } finally {
     await releaseLock(deck.id, m.user.id);

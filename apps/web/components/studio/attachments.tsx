@@ -2,14 +2,14 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import { useLang, useT } from "@/components/i18n";
+import { UserError } from "@/lib/errors";
 import { translateMsg } from "@/lib/i18n/core";
-import { attachFile } from "@/lib/upload-client";
+import { attachFile, uploadProblem } from "@/lib/upload-client";
 
 export type Attachment = { key: string; name: string; id?: string; status: "uploading" | "ready" | "failed"; error?: string };
 
 /** Files added to the composer of a studio whose project is in `space`, uploaded to `url` one by one as they arrive; `onReady` learns each stored file. */
 export function useAttachments(url: string, space: string, onReady: (id: string, name: string) => void) {
-  const t = useT();
   const [attachments, setAttachments] = useState<Attachment[]>([]);
 
   async function upload(list: FileList | File[]) {
@@ -19,12 +19,12 @@ export function useAttachments(url: string, space: string, onReady: (id: string,
       try {
         const res = await attachFile(url, file, space);
         const json = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(json.error || t("上传失败"));
-        if (json.status === "failed") throw new Error(json.error || "读取失败");
+        if (!res.ok) throw new UserError(json.error || "上传失败");
+        if (json.status === "failed") throw new UserError(json.error || "读取失败");
         onReady(json.fileId, json.name);
         setAttachments((xs) => xs.map((a) => (a.key === key ? { ...a, id: json.fileId, status: "ready" } : a)));
       } catch (e) {
-        setAttachments((xs) => xs.map((a) => (a.key === key ? { ...a, status: "failed", error: (e as Error).message } : a)));
+        setAttachments((xs) => xs.map((a) => (a.key === key ? { ...a, status: "failed", error: uploadProblem(e) } : a)));
       }
     }
   }

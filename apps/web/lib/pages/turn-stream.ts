@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { failureLog } from "@/lib/errors";
 
 type TurnStreamEvent = { type: string } & Record<string, unknown>;
 
@@ -18,7 +19,7 @@ export function turnResponse(run: (send: (ev: TurnStreamEvent) => void) => Promi
     try { reader?.enqueue(encoder.encode(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`)); } catch { reader = null; }
   };
   keepAlive(run(send)
-    .catch((e) => console.error("[webdeck] chat turn", e))
+    .catch((e) => console.error("[webdeck] chat turn", failureLog(e)))
     .finally(() => { try { reader?.close(); } catch { /* the reader left at this moment */ } }));
   return new Response(stream, {
     headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store, no-transform", "x-accel-buffering": "no" },

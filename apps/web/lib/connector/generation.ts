@@ -9,6 +9,7 @@ import type { DeckKind } from "@/lib/kinds";
 import { authorOf } from "@/lib/author";
 import { aiAvailable, logRun } from "@/lib/ai/client";
 import { readUpload } from "@/lib/ai/vision";
+import { describeFailure, failureLog, READ_FAILED, UserError } from "@/lib/errors";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
 import { fetchUrl } from "@/lib/extract/url";
 import { parseLang } from "@/lib/i18n/core";
@@ -70,7 +71,7 @@ export async function keepUpload(m: Membership, f: Bytes & { key?: string }) {
   try {
     read = await readUpload(data, f.name, { orgId: m.org.id, userId: m.user.id });
   } catch (e) {
-    throw new UploadRefused(422, `WebDeck could not read this file: ${(e as Error).message}`);
+    throw new UploadRefused(422, `WebDeck could not read this file: ${describeFailure(e, "it hit an internal error. Try again; if it keeps happening, contact the site's administrator.", { stage: "read upload" })}`);
   }
   const row = await keepFile(m, f, read);
   return { file_id: row.id, name: row.name, kind: row.kind, pages: row.pageCount };
@@ -81,14 +82,14 @@ async function keepUrl(m: Membership, url: string): Promise<{ id: string; failed
   try {
     const got = await fetchUrl(url);
     if (got.is === "file") return { id: (await keepFile(m, { ...got, sourceUrl: url }, await readUpload(got.data, got.name, { orgId: m.org.id, userId: m.user.id }))).id, failed: null };
-    if (!got.pages.length) throw new Error("网页里没有读到文字");
+    if (!got.pages.length) throw new UserError("网页里没有读到文字");
     const [row] = await db.insert(knowledgeFiles).values({
       orgId: m.org.id, name: got.title.slice(0, 120) || url, kind: "url", sourceUrl: url, size: got.pages.reduce((n, p) => n + p.text.length, 0),
       pages: got.pages, pageCount: got.pages.length, purpose: "report", uploadedBy: m.user.id, // kind-audit:ok
     }).returning();
     return { id: row.id, failed: null };
   } catch (e) {
-    const error = `读取失败：${(e as Error).message}`;
+    const error = `读取失败：${describeFailure(e, READ_FAILED, { stage: "read url" })}`;
     const [row] = await db.insert(knowledgeFiles).values({
       orgId: m.org.id, name: url.slice(0, 120), kind: "url", sourceUrl: url, purpose: "report", status: "failed", error, uploadedBy: m.user.id, // kind-audit:ok
     }).returning();
@@ -231,7 +232,7 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
       .where(and(eq(deckSources.deckId, deck.id), eq(knowledgeFiles.status, "failed")))).map((f) => f.id));
     await db.update(deckMessages).set({ attachments: sources.map((s) => s.id).filter((id) => !failed.has(id)) }).where(eq(deckMessages.id, r.messageId));
     const gave = r.fileIds.length + r.urls.length + (r.text ? 1 : 0) > 0;
-    if (gave && !sources.some((s) => s.pages.length || s.sheets?.length)) throw new Error(`None of the material could be read. ${added.flatMap((f) => f.failed ?? []).join("; ")}`);
+    if (gave && !sources.some((s) => s.pages.length || s.sheets?.length)) throw new UserError(`None of the material could be read. ${added.flatMap((f) => f.failed ?? []).join("; ")}`);
     const [user] = await db.select({ lang: users.lang }).from(users).where(eq(users.id, m.user.id)).limit(1);
     const uiLang = parseLang(user?.lang);
     if (deck.kind === "page") {
@@ -242,7 +243,7 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
         budgetMs: TURN_BUDGET_MS - (Date.now() - startedAt),
         attachments: sources.filter((s) => !failed.has(s.id)).map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
       });
-      if (turn.status === "failed") throw new Error(turn.message);
+      if (turn.status === "failed") throw new UserError(turn.message);
     } else {
       await runTurn({
         deck, org: m.org, userId: m.user.id, message: r.instruction, slideIndex: null, uiLang, slides: [], page: r.read,
@@ -250,10 +251,10 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
       });
     }
   } catch (e) {
-    console.error("[webdeck] connector generation", deck.id, e);
-    await logRun({ ...who, deckId: deck.id, kind: logKind(deck.kind), input: { slide: null, instruction: r.instruction, stage: "connector" }, durationMs: 0, status: "failed", error: (e as Error).message });
+    const error = describeFailure(e, "WebDeck could not write this page because of an internal error. Try again; if it keeps happening, contact the site's administrator.", { stage: "connector", deck: deck.id });
+    await logRun({ ...who, deckId: deck.id, kind: logKind(deck.kind), input: { slide: null, instruction: r.instruction, stage: "connector" }, durationMs: 0, status: "failed", error });
   } finally {
     release();
-    if (!lockHandedOver) await releaseLock(deck.id, m.user.id).catch((e) => console.error("[webdeck] release page lock", deck.id, e));
+    if (!lockHandedOver) await releaseLock(deck.id, m.user.id).catch((e) => console.error("[webdeck] release page lock", failureLog(e, { deck: deck.id })));
   }
 }

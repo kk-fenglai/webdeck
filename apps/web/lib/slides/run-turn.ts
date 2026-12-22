@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { decks, type orgs } from "@/lib/db/schema";
 import { streamReport } from "@/lib/ai/slides";
 import { authorOf } from "@/lib/author";
+import { describeSaveError, failureLog } from "@/lib/errors";
 import { AI_INTERRUPTED, AI_REFUSED, describeAiError, logRun } from "@/lib/ai/client";
 import { addedTextLang } from "@/lib/ai/reply-language";
 import { langCode } from "@/lib/content-lang";
@@ -90,10 +91,10 @@ export async function runTurn(o: {
     let chars = 0;
     // the part being written, with the slides finished before it, so the next slide counts as a new part
     let writing: string | null = null;
-    // Takes in parsed events; returns the parser's reason when it rejected the output.
+    // Takes in parsed events; returns why when the parser rejected the output.
     const take = (events: ReportEvent[]) => {
       for (const ev of events) {
-        if (ev.type === "error") return ev.message;
+        if (ev.type === "error") return { reason: ev.message, detail: ev.detail };
         // the first one counts: a <lang> before the reply is a slip for <reply-lang>
         if (ev.type === "lang") { draft.lang ??= langCode(ev.code); continue; }
         if (ev.type === "replyLang") { draft.replyLang = langCode(ev.code) ?? draft.replyLang; continue; }
@@ -116,7 +117,7 @@ export async function runTurn(o: {
         if (signal?.aborted) break;
         if (typeof part === "string") {
           chars += part.length;
-          const reason = take(parser.push(part));
+          const refused = take(parser.push(part));
           const open = parser.open;
           const now = open && `${open} ${draft.slides.length}`;
           if (now !== writing) {
@@ -124,15 +125,15 @@ export async function runTurn(o: {
             if (open === "slide") o.onEvent?.({ type: "writing", part: "slide", index: (slideIndex ?? 0) + draft.slides.length });
             else if (open) o.onEvent?.({ type: "writing", part: open });
           }
-          if (reason === null) continue;
-          end = { kind: "rejected", reason };
+          if (refused === null) continue;
+          end = { kind: "rejected", ...refused };
         } else {
           usage = part.usage;
-          const reason = take(parser.end());
+          const refused = take(parser.end());
           if (part.stop === "refused") end = { kind: "failed", message: AI_REFUSED };
           // a reply that arrived whole is the end of the output, whatever the limit cut after it
           else if (part.stop === "truncated") end = replied ? { kind: "complete" } : { kind: "truncated" };
-          else end = reason === null ? { kind: "complete" } : { kind: "rejected", reason };
+          else end = refused === null ? { kind: "complete" } : { kind: "rejected", ...refused };
         }
         break;
       }
@@ -183,12 +184,12 @@ export async function runTurn(o: {
       });
       const title = nextTitle(deck.title, deck.markdown, saved.markdown, said);
       // the version is saved: a failed rename must not report the turn as unsaved
-      if (title) await rename(deck.id, title).catch((e) => console.error("[webdeck] name page", deck.id, e));
+      if (title) await rename(deck.id, title).catch((e) => console.error("[webdeck] name page", failureLog(e, { deck: deck.id })));
       return { status: "saved", ...saved };
     } catch (e) {
-      const msg = (e as Error).message || "保存失败";
-      await log({ stage: "save" }, { durationMs: 0, status: "failed", error: msg });
-      return { status: "failed", message: `没有保存：${msg}` };
+      const reason = describeSaveError(e, { deck: deck.id });
+      await log({ stage: "save" }, { durationMs: 0, status: "failed", error: reason });
+      return { status: "failed", message: reason };
     }
   } finally {
     release();
