@@ -98,7 +98,6 @@ function toRow(c: ExtractedCardT, file: KFile): typeof productCards.$inferInsert
 
 // ---------- deterministic table parser (xlsx / csv) ----------
 const COL = {
-  model: /^(model|sku|item\s*no|item|型号|货号|编号|part\s*no|p\/n|code)/i,
   name: /^(name|product|description|品名|名称|产品|desc)/i,
   price: /(price|单价|价格|fob|cif|exw|usd|eur|rmb|\$)/i,
   moq: /(moq|起订|最小订购|min.*order)/i,
@@ -119,7 +118,55 @@ function tableRows(text: string): string[][] {
   return [...rows.values()].map((cells) => Array.from(cells, (c) => c ?? ""));
 }
 
-const headerRow = (rows: string[][]) => rows.findIndex((r) => r.filter(Boolean).length >= 2 && r.some((c) => COL.model.test(c)));
+/** How a column that identifies the product can start, best first. A table with several takes the best, then the leftmost. */
+const MODEL_STARTS = [
+  /^(?:model|型号)/i,
+  /^(?:(?:产品|商品|货品|本公司|公司|我司|我方|工厂|厂家)型号|(?:product|item|goods|our|company|factory)[\s_-]*model)/i,
+  /^(?:sku|货号|编号|part\s*no|p\/n|code|item[\s_-]*(?:no(?![a-z])|number|code|#))/i,
+  /^(?:(?:产品|商品|货品|本公司|公司|我司|工厂)货号|(?:产品|货品)(?:编号|编码|代码)|款号|(?:product|goods|article|art\.?|style|our)[\s_-]*(?:(?:item|part|ref\.?)[\s_-]*)?(?:no(?![a-z])|number|code(?![a-z])|sku|id(?![a-z])))/i,
+  // The machine a spare part fits, or a size, when the table also has a number for the product itself.
+  /^(?:(?:机器|设备|整机)型号|(?:产品|商品)?规格[/／、&及与和]?型号|(?:machine|equipment)[\s_-]*model|spec(?:s|ifications?)?[\s_/&-]*model)/i,
+  /^item/i,
+];
+const OWN_MODEL = 1, OWN_CODE = 3;
+/** What turns "model" into something else: a count, a year, a price, a list title, a note, or the models it fits. */
+const NOT_A_MODEL = new RegExp([
+  String.raw`^s?[\s_.-]*(?:(?:no|numbers?|#)(?![a-z])[\s_.-]*)?(?:(?:qty|quantity|quantities|counts?|years?|price|cost|total|lists?|compatib\w*)(?![a-z])|数|个数|总数|总计|合计|年|单价|价格|表|清单|列表|一览|目录|对照|说明|适用|兼容|配套|对应|请|详?见|以[下上]|如[下上]|均)`,
+  String.raw`^[^(（]*[(（]\s*(?:compatible|适用|兼容|配套|对应|参考)\s*[)）]`,
+  String.raw`^[\s_-]*[a-z]{0,4}-?\d{2,}`,
+].join("|"), "i");
+const SENTENCE = /[。！？!；]|[:：]\s*(?!model|sku|item|型号|货号)\S|(?<![a-z])(?:please|refer|see|is|are|will|subject)(?![a-z])/i;
+/** "产品适用型号", "Product Motor Model": starts like a product name, but holds the model of something else. */
+const MODEL_OF_PRODUCT = /^(?:产品|product)(?:(?!名|name|and(?![a-z]))[^/／、,，&+()（）及与和])*(?:型号|model)/i;
+
+const headerText = (cell: string) => cell.replace(/(?<=\p{Script=Han})\s+(?=\p{Script=Han})/gu, "");
+/** The place in MODEL_STARTS of a header that names the product's own model or item number, or -1. */
+function modelRank(cell: string): number {
+  const text = headerText(cell);
+  const rank = MODEL_STARTS.findIndex((re) => re.test(text));
+  if (rank < 0) return -1;
+  const rest = text.replace(MODEL_STARTS[rank], "");
+  return NOT_A_MODEL.test(rest) || SENTENCE.test(rest.replace(/[(（][^)）]*[)）]/g, " ")) ? -1 : rank;
+}
+const isName = (cell: string) => COL.name.test(cell) && !MODEL_STARTS.some((re) => re.test(headerText(cell))) && !MODEL_OF_PRODUCT.test(headerText(cell));
+
+/** A label under the model cell means the sheet lists one product downwards ("型号 | K-200", then "价格 | 1180"). */
+const FIELD_LABEL = /^(?:品名|名称|产品名称|(?:product\s*)?name|单价|价格|(?:unit\s*)?price|moq|起订量|交期|lead\s*time|规格|材质|尺寸|重量|功率|电压|颜色|品牌|数量|日期|客户|有效期|date|customer|power|voltage|material|size|weight|colou?r)\s*(?:[(（][^)）]*[)）])?\s*[:：]?$/i;
+const headerRow = (rows: string[][]) => rows.findIndex((r, i) =>
+  r.filter(Boolean).length >= 2 && r.some((c, col) => modelRank(c) >= 0 && !FIELD_LABEL.test(rows[i + 1]?.[col] ?? "")));
+
+/**
+ * The column with the model, and the item number column that stands in where a row has no model. "Item No." and "编号"
+ * often only count the rows, so a column starting at 1 is used last.
+ */
+function modelColumns(header: string[], rows: string[][]): { model: number; code: number } {
+  const ranked = header.map((h, i) => ({ i, rank: modelRank(h) })).filter((c) => c.rank >= 0).map((c) => {
+    const first = rows.find((r) => r[c.i])?.[c.i];
+    return { ...c, rank: c.rank > OWN_MODEL && /^0*1$/.test(first ?? "") ? MODEL_STARTS.length : c.rank };
+  }).sort((a, b) => a.rank - b.rank || a.i - b.i);
+  const code = ranked[0].rank <= OWN_MODEL ? ranked.find((c) => c.rank > OWN_MODEL && c.rank <= OWN_CODE) : undefined;
+  return { model: ranked[0].i, code: code?.i ?? -1 };
+}
 
 const HAS_CURRENCY = /[a-z\p{Sc}元]|人民币|美金/iu;
 const PRICE_WORD = String.raw`(?:unit\s*)?price|单?价|报价|售价`;
@@ -144,22 +191,29 @@ export function noCardsReason({ kind, pages }: Pick<KFile, "kind" | "pages">): s
   if (kind !== "xlsx" && kind !== "csv") return "AI 没有在里面找到产品。请换一份写有型号的资料，或者在「产品卡片」里手工录入。";
   if (cardsFromTables(pages).length) return "这份表格现在能整理出卡片了，请点「重新抽取」。";
   if (pages.some((p) => headerRow(tableRows(p.text)) >= 0)) return "找到了表头，但型号那一列下面是空的。请每行填一个产品和它的型号，再重新上传。";
-  return "没有找到产品表头。表头要有一列以「型号」「货号」「Model」或「SKU」开头，旁边至少还有一列，例如品名或价格。改好后请重新上传。";
+  return "没有找到产品表头。表头要有一列写「型号」「产品型号」「货号」「Model」或「SKU」，旁边至少还有一列，例如品名或价格。「适用型号」这样的列不算。改好后请重新上传。";
 }
 
 export function cardsFromTables(pages: PageText[]): ExtractedCardT[] {
   const out: ExtractedCardT[] = [];
+  const codes = new Map<string, Set<string>>();
   for (const p of pages) {
     const rows = tableRows(p.text);
     const hi = headerRow(rows);
     if (hi < 0) continue;
     const header = rows[hi];
-    const idx = (re: RegExp) => header.findIndex((h) => re.test(h));
-    const iModel = idx(COL.model), iName = idx(COL.name), iPrice = idx(COL.price), iMoq = idx(COL.moq), iLead = idx(COL.lead), iCerts = idx(COL.certs), iPack = idx(COL.packing), iCat = idx(COL.category);
+    const { model: iModel, code: iCode } = modelColumns(header, rows.slice(hi + 1));
+    const idx = (re: RegExp) => header.findIndex((h, i) => i !== iModel && re.test(h));
+    const iName = header.findIndex((h, i) => i !== iModel && isName(h)), iPrice = idx(COL.price), iMoq = idx(COL.moq), iLead = idx(COL.lead), iCerts = idx(COL.certs), iPack = idx(COL.packing), iCat = idx(COL.category);
     const known = new Set([iModel, iName, iPrice, iMoq, iLead, iCerts, iPack, iCat].filter((i) => i >= 0));
     for (let r = hi + 1; r < rows.length; r++) {
-      const row = rows[r]; const model = row[iModel];
+      const row = rows[r]; const code = row[iCode] ?? "";
+      const model = row[iModel] || (row.filter(Boolean).length >= 2 ? code : "");
       if (!model) continue;
+      // One model sold under several item numbers is several products. Any other repeat is the same product again.
+      const seen = codes.get(model.toLowerCase());
+      if (seen && (!code || seen.has("") || seen.has(code))) continue;
+      codes.set(model.toLowerCase(), new Set([...(seen ?? []), code]));
       const src = { page: p.page, quote: row.filter(Boolean).join(" | ").slice(0, 120) };
       const specs = header.map((h, i) => ({ h, i })).filter(({ h, i }) => h && !known.has(i) && row[i]).map(({ h, i }) => ({ key: h, value: row[i], source: src }));
       out.push({
@@ -172,7 +226,7 @@ export function cardsFromTables(pages: PageText[]): ExtractedCardT[] {
       });
     }
   }
-  return dedupe(out);
+  return out;
 }
 
 /** Mock extractor for local runs without an API key: model-number-looking tokens + "key: value" lines nearby. */

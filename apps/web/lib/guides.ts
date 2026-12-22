@@ -40,8 +40,8 @@ export const GUIDES: Guide[] = [
       {
         title: { zh: "等它抽取，再刷新页面", en: "Let it extract, then refresh" },
         body: {
-          zh: "抽取在后台进行，刷新页面看进度。Excel 和 CSV 按表头直接读，表头里要有“型号”或“货号”这一列，没有就整理不出卡片，文件下面会写明原因；价格、MOQ、交期也各用一列写清楚。PDF、PPT、Word 和网页由 AI 读，AI 用不了时会显示[[失败]]。",
-          en: "Extraction runs in the background, so refresh the page to see how far it is. Excel and CSV are read by their header row. It needs a column named Model or SKU, or no cards come out and the file's row says why. Give price, MOQ and lead time a clearly named column each. The AI reads PDFs, decks, Word files and web pages, and they show [[失败]] when the AI isn't available.",
+          zh: "抽取在后台进行，刷新页面看进度。Excel 和 CSV 按表头直接读，表头里要有“型号”“产品型号”或“货号”这样一列，没有就整理不出卡片，文件下面会写明原因；价格、MOQ、交期也各用一列写清楚。PDF、PPT、Word 和网页由 AI 读，AI 用不了时会显示[[失败]]。",
+          en: "Extraction runs in the background, so refresh the page to see how far it is. Excel and CSV are read by their header row. It needs a column named Model, Product Model or SKU, or no cards come out and the file's row says why. Give price, MOQ and lead time a clearly named column each. The AI reads PDFs, decks, Word files and web pages, and they show [[失败]] when the AI isn't available.",
         },
       },
       {
