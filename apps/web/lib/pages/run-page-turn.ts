@@ -6,7 +6,7 @@ import { addedTextLang, type ReplyContext } from "@/lib/ai/reply-language";
 import { wordingNotices } from "@/lib/ai/style-rules";
 import type { Author } from "@/lib/author";
 import { htmlLang, pageText } from "@/lib/content-lang";
-import { describeSaveError, failureLog } from "@/lib/errors";
+import { describeSaveError, logFailure } from "@/lib/errors";
 import { translate, type Lang } from "@/lib/i18n/core";
 import type { CardSelection } from "@/lib/knowledge/cards";
 import { loadApprovedCards } from "@/lib/knowledge/load";
@@ -108,7 +108,7 @@ export async function runPageTurn(o: {
   };
   const stopped = () => msg(signal.aborted ? "aborted" : "timeout");
   /** Logs a model call that threw, and returns what to throw on: a failure with its reason, unless the turn was stopped. */
-  const failedCall = async (stage: string, started: number, e: unknown, chars?: number) => {
+  const failedCall = async (stage: "draft" | "rewrite" | "edit", started: number, e: unknown, chars?: number) => {
     const failure = modelSignal.aborted ? null : new AiFailure(describeAiError(e, { stage, deck: deck.id, afterMs: Date.now() - started, chars }));
     await log(stage, started, null, failure?.said ?? stopped());
     return failure ?? e;
@@ -212,6 +212,6 @@ export async function runPageTurn(o: {
     if (deadline.aborted) return { status: "failed", message: msg("timeout") };
     return { status: "failed", message: describeAiError(e, { stage: "page", deck: deck.id }) };
   } finally {
-    await io.release(deck.id, userId).catch((e) => console.error("[webdeck] release page lock", failureLog(e, { deck: deck.id })));
+    await io.release(deck.id, userId).catch((e) => logFailure("release page lock", e, { deck: deck.id }));
   }
 }

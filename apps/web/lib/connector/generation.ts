@@ -9,7 +9,7 @@ import type { DeckKind } from "@/lib/kinds";
 import { authorOf } from "@/lib/author";
 import { aiAvailable, logRun } from "@/lib/ai/client";
 import { readUpload } from "@/lib/ai/vision";
-import { describeFailure, describeReadError, failureLog, UserError } from "@/lib/errors";
+import { describeFailure, describeReadError, logFailure, UserError } from "@/lib/errors";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
 import { fetchUrl } from "@/lib/extract/url";
 import { parseLang } from "@/lib/i18n/core";
@@ -250,6 +250,6 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
     await logRun({ ...who, deckId: deck.id, kind: logKind(deck.kind), input: { slide: null, instruction: r.instruction, stage: "connector" }, durationMs: 0, status: "failed", error });
   } finally {
     release();
-    if (!lockHandedOver) await releaseLock(deck.id, m.user.id).catch((e) => console.error("[webdeck] release page lock", failureLog(e, { deck: deck.id })));
+    if (!lockHandedOver) await releaseLock(deck.id, m.user.id).catch((e) => logFailure("release page lock", e, { deck: deck.id }));
   }
 }

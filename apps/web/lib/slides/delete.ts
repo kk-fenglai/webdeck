@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db, withTransaction } from "@/lib/db";
 import { decks, deckSources, generations, knowledgeFiles, pageImages } from "@/lib/db/schema";
-import { failureLog } from "@/lib/errors";
+import { logFailure } from "@/lib/errors";
 import { deleteObject } from "@/lib/storage";
 import { GENERATION_START } from "@/lib/connector/limits";
 
@@ -35,7 +35,7 @@ export async function deleteSpaceDeck(orgId: string, deckId: string): Promise<vo
       await deleteObject(key);
     } catch (e) {
       // the end of an upload's key is its file name
-      console.error("[webdeck] delete stored file", failureLog(e, { deck: deckId, key: key.split("/").slice(0, 2).join("/") }));
+      logFailure("delete stored file", e, { deck: deckId, key: key.split("/").slice(0, 2).join("/") });
     }
   }
 }

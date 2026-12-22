@@ -7,7 +7,7 @@ import { db, withTransaction, type Db, type Tx } from "@/lib/db";
 import { contentLang, pageText, slidesLang, slidesText } from "@/lib/content-lang";
 import { followTitle } from "@/lib/first-turn";
 import { decks, deckMessages, deckSources, deckVersions, publications, orgs, deckTranslations, publicationLangs, knowledgeFiles } from "@/lib/db/schema";
-import { failureLog, UserError } from "@/lib/errors";
+import { logFailure, UserError } from "@/lib/errors";
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
@@ -105,7 +105,7 @@ export async function createPageVersion(deck: Deck, html: string, userId: string
   });
   // the version is committed: a failed cache refresh must not report the turn as unsaved
   if (renamed) {
-    try { revalidatePath("/home"); } catch (e) { console.error("[webdeck] revalidate after page rename", failureLog(e)); }
+    try { revalidatePath("/home"); } catch (e) { logFailure("revalidate after page rename", e); }
   }
   return saved;
 }

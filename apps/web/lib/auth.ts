@@ -1,4 +1,4 @@
-import NextAuth from "next-auth";
+import NextAuth, { AuthError } from "next-auth";
 import Resend from "next-auth/providers/resend";
 import Credentials from "next-auth/providers/credentials";
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
@@ -6,7 +6,11 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { users, accounts, sessions, verificationTokens } from "@/lib/db/schema";
 import { mailFrom, sendEmail } from "@/lib/email";
+import { logFailure, printWithoutContent } from "@/lib/errors";
 import { verifyUserPassword } from "@/lib/password";
+
+// Auth.js prints an error's SQL, email address and token, and so does Next.js for one that nobody caught. Both print only its kind and place.
+printWithoutContent(AuthError, "AuthError");
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: DrizzleAdapter(db, { usersTable: users, accountsTable: accounts, sessionsTable: sessions, verificationTokensTable: verificationTokens }),
@@ -59,4 +63,5 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     },
   },
   trustHost: true,
+  logger: { error: (e) => logFailure("sign-in", e) },
 });

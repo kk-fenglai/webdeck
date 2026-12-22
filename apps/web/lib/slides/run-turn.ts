@@ -7,7 +7,7 @@ import { db } from "@/lib/db";
 import { decks, type orgs } from "@/lib/db/schema";
 import { streamReport } from "@/lib/ai/slides";
 import { authorOf } from "@/lib/author";
-import { describeSaveError, failureLog } from "@/lib/errors";
+import { describeSaveError, logFailure } from "@/lib/errors";
 import { describeAiError, logRun } from "@/lib/ai/client";
 import { addedTextLang } from "@/lib/ai/reply-language";
 import { langCode } from "@/lib/content-lang";
@@ -186,7 +186,7 @@ export async function runTurn(o: {
       });
       const title = nextTitle(deck.title, deck.markdown, saved.markdown, said);
       // the version is saved: a failed rename must not report the turn as unsaved
-      if (title) await rename(deck.id, title).catch((e) => console.error("[webdeck] name page", failureLog(e, { deck: deck.id })));
+      if (title) await rename(deck.id, title).catch((e) => logFailure("name page", e, { deck: deck.id }));
       return { status: "saved", ...saved };
     } catch (e) {
       const reason = describeSaveError(e, { deck: deck.id });
