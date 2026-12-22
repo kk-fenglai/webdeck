@@ -31,7 +31,7 @@ async function open(md, mode = "web") {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.setContent(buildDeck(md, { editable: true, themeCss }).html.replace("</head>", `<meta name="webdeck:mode" content="${mode}"></head>`));
+  await page.setContent(buildDeck(md, { for: "studio", editable: true, themeCss }).html.replace("</head>", `<meta name="webdeck:mode" content="${mode}"></head>`));
   await page.waitForFunction(() => !!window.webdeck);
   // the studio keeps the runtime's shortcuts (M, F, arrows) away from the page the same way
   // and a click on a slide selects its page there instead of advancing the deck
@@ -129,7 +129,7 @@ for (const [name, md] of [["template", TEMPLATE], ["proposal-filled", fixture("p
   let d = 0; while (d < live.length && live[d] === fresh[d]) d++;
   check("the edited page matches a rebuild of its source", live === fresh, live === fresh ? "" : `${JSON.stringify(live.slice(d - 30, d + 30))} vs ${JSON.stringify(fresh.slice(d - 30, d + 30))}`);
   check("no page errors while editing", errors.length === 0, errors.join("; "));
-  check("the published build carries no editing marks", !/data-wd-(at|raw)|contenteditable/.test(buildDeck(want, { themeCss }).html));
+  check("the published build carries no editing marks", !/data-wd-(at|raw)|contenteditable/.test(buildDeck(want, { for: "readers", themeCss }).html));
   await page.close();
 }
 

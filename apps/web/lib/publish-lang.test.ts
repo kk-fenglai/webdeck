@@ -1,6 +1,7 @@
 import "./connector/test-env";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readerData } from "@webdeck/deck";
 import { decks, deckVersions, publications, users, type orgs } from "./db/schema";
 import { htmlLang } from "./content-lang";
 import { publishDeck, renderDeckHtml, type DbExecutor } from "./publish";
@@ -33,7 +34,7 @@ async function published(lang: string, markdown: string) {
   const row = { id: "deck-1", orgId: "org-1", ownerId: "user-1", kind: "slides", title: "Trail500", theme: "vault", lang, markdown, currentVersionId: "v-1", departmentId: null, customerName: null, period: null };
   const deck = row as unknown as typeof decks.$inferSelect;
   const data = { values: {}, charts: {} };
-  const html = renderDeckHtml(deck, org, markdown, { publishedAt: new Date("2026-12-01T08:00:00Z") }, data).html;
+  const html = renderDeckHtml(deck, org, markdown, { for: "readers", publishedAt: new Date("2026-12-01T08:00:00Z"), data: readerData(data) }).html;
   const { exec, rows } = store([
     [decks, [row]], [users, [{ id: "user-1", name: "Lin", email: "test@gmail.com" }]],
     [deckVersions, [{ id: "v-1", version: 1, markdown, html, data }]],

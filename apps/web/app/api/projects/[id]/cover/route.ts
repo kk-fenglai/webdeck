@@ -44,6 +44,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   }
   const data = deck.kind === "slides" ? await loadDeckData(deck.id) : undefined;
   const { html } = buildDeck(firstSlide(deck.markdown), {
+    for: "studio",
     meta: { title: deck.title, lang: deck.lang, theme: deck.theme },
     brand: { primary: m.org.brand.primary, secondary: m.org.brand.secondary },
     head: THUMB_HEAD,

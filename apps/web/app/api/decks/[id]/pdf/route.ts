@@ -1,13 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
-import { db } from "@/lib/db";
-import { deckVersions } from "@/lib/db/schema";
 import { requireProject } from "@/lib/tenant";
-import { renderDeckHtml, sourceFileNames } from "@/lib/publish";
+import { draftForReaders } from "@/lib/publish";
 import { accessFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
 import { protectHtml } from "@/lib/slides/sharing";
-import { loadDeckData } from "@/lib/slides/store";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -29,7 +25,8 @@ async function launch() {
 
 /**
  * PDF export of slides: one 16:9 page per slide, selectable text, clickable links (PRD 5.8). A PDF is a download, so it
- * needs download level, and carries the watermark when the space or company turns it on.
+ * needs download level, and carries the watermark when the space or company turns it on. `?sources=1` adds the source
+ * names under the charts.
  */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
@@ -40,18 +37,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   if (!access.level) return NextResponse.json({ error: "not found" }, { status: 404 });
   if (!can(access.level, "download", access)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
-  const versionId = req.nextUrl.searchParams.get("version");
-  let html: string;
-  if (versionId) {
-    const [v] = await db.select({ html: deckVersions.html }).from(deckVersions).where(and(eq(deckVersions.id, versionId), eq(deckVersions.deckId, deck.id))).limit(1);
-    if (!v) return NextResponse.json({ error: "version not found" }, { status: 404 });
-    html = v.html;
-  } else {
-    const [data, names] = await Promise.all([loadDeckData(deck.id), sourceFileNames(deck.id)]);
-    html = renderDeckHtml(deck, m.org, deck.markdown, { fileNames: names }, data).html;
-  }
   const watermark = access.space?.watermark || access.docDefaults.watermark ? { name: m.user.name || m.user.email, date: new Date().toLocaleDateString("en-CA") } : null;
-  html = protectHtml(html, { viewOnly: false, watermark });
+  const html = protectHtml(await draftForReaders(deck, m.org, { sources: req.nextUrl.searchParams.get("sources") === "1" }), { viewOnly: false, watermark });
 
   const started = Date.now();
   const browser = await launch();

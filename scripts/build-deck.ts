@@ -9,4 +9,4 @@ const [input, output] = process.argv.slice(2);
 const dataFile = input.replace(/\.md$/, ".data.json");
 const data: DeckData | undefined = dataFile !== input && existsSync(dataFile) ? JSON.parse(readFileSync(dataFile, "utf8")) : undefined;
 const fileNames = Object.fromEntries(Object.values(data?.values ?? {}).flatMap((v) => (v.source && "fileId" in v.source ? [[v.source.fileId, v.source.fileId]] : [])));
-writeFileSync(output, buildDeck(readFileSync(input, "utf8"), { brand: { primary: "#1f3a2e", secondary: "#c9a961" }, data, fileNames, themeCss }).html);
+writeFileSync(output, buildDeck(readFileSync(input, "utf8"), { for: "studio", brand: { primary: "#1f3a2e", secondary: "#c9a961" }, data, fileNames, themeCss }).html);

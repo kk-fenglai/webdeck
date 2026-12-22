@@ -136,7 +136,7 @@ const asStored = (studioHtml: string, { data, chips }: (typeof LEGACY)[keyof typ
 
 async function storeAs({ deck, org }: Pick<Awaited<ReturnType<typeof draft>>, "deck" | "org">, form: (typeof LEGACY)[keyof typeof LEGACY]) {
   const deckId = deck.id;
-  const page = (lang: string, markdown: string, data: DeckData | null, slug?: string) => asStored(renderDeckHtml({ ...deck, lang }, org, markdown, { fileNames: {} }, data ?? undefined, slug).html.replace(/ ?<span class="wd-src" title="(文件已删除|File deleted|底价目录\.pdf|K-200 内部卡片)">[^<]*<\/span>/g, "").replace("<figcaption> ", "<figcaption>").replace("<figcaption></figcaption>", ""), form);
+  const page = (lang: string, markdown: string, data: DeckData | null, slug?: string) => asStored(renderDeckHtml({ ...deck, lang }, org, markdown, { for: "studio", fileNames: {}, data: data ?? undefined }, slug).html.replace(/ ?<span class="wd-src" title="(文件已删除|File deleted|底价目录\.pdf|K-200 内部卡片)">[^<]*<\/span>/g, "").replace("<figcaption> ", "<figcaption>").replace("<figcaption></figcaption>", ""), form);
   const [pub] = await db.select().from(publications).where(eq(publications.deckId, deckId));
   for (const v of await db.select().from(deckVersions).where(eq(deckVersions.deckId, deckId))) await db.update(deckVersions).set({ html: page(deck.lang, v.markdown, v.data) }).where(eq(deckVersions.id, v.id));
   const pubData = (await loadPublication(pub.slug))!.data;

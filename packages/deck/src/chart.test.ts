@@ -1,8 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { renderChart } from "./chart";
+import { renderChart as render } from "./chart";
 import type { DeckChart, DeckValue } from "./data";
+import { studioData } from "./shown";
+import { wordsFor } from "./words";
 
+/** The chart as the studio shows it. */
+const renderChart = (chart: DeckChart, values: Record<string, DeckValue>, fileNames?: Record<string, string>) => {
+  const d = studioData({ values, charts: { c: chart } }, wordsFor(), fileNames);
+  return render(d.charts.c, d.values, wordsFor(), chart.key);
+};
 /** The wide drawing alone; a chart that fits a phone carries a second one after it. */
 const renderWide = (...args: Parameters<typeof renderChart>) => renderChart(...args).replace(/<svg class="wd-phone"[^]*?<\/svg>/, "");
 const phoneOf = (html: string) => html.match(/<svg class="wd-phone"[^]*?<\/svg>/)?.[0];
