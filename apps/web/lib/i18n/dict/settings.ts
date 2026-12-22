@@ -51,6 +51,8 @@ export const SETTINGS: Record<string, string> = {
   "撤销后，用这个令牌接入的 Claude 立刻不能再访问。确定撤销？": "Once revoked, any Claude connected with this token loses access at once. Revoke it?",
   "已保存。": "Saved.",
   "邀请链接：": "Invite link: ",
+  "邀请已建好，但邮件没有发出去。请把下面的链接发给对方。": "The invitation is ready, but the email was not sent. Please send them the link below yourself.",
+  "邀请已建好，但不确定邮件有没有发出去。请直接把下面的链接发给对方。": "The invitation is ready, but we can't tell whether the email was sent. Please send them the link below yourself.",
   "测试消息已发出，去群里看看。": "Test message sent — check the group.",
   发送失败: "Send failed",
   "当前密码不正确。": "The current password is wrong.",
