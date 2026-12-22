@@ -145,7 +145,8 @@
     counting.push(job);
     (function tickCount(now) {
       if (job.done) return;
-      var p = Math.min(1, (now - t0) / 1100);
+      // a frame is stamped when it starts, which can be before t0
+      var p = Math.min(1, Math.max(0, now - t0) / 1100);
       if (p === 1) { job.done = true; node.textContent = text; return; }
       var v = (target * (1 - Math.pow(1 - p, 3))).toFixed(dec);
       if (comma) v = Number(v).toLocaleString("en-US", { minimumFractionDigits: dec });
@@ -164,7 +165,8 @@
     if (s.classList.contains("wd-in")) return;
     s.classList.add("wd-in");
     swipeHints(s);
-    if (!calm()) each(s.querySelectorAll(".wd-v"), count);
+    // the builder marks the numbers that may move; an unmarked one (a price, a MOQ, a year) is right from its first frame
+    if (!calm()) each(s.querySelectorAll(".wd-v[data-count]"), count);
   }
 
   // ---- chrome ----

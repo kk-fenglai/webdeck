@@ -38,7 +38,7 @@ export function isMissing(v: DeckValue | undefined): boolean {
 }
 
 /** 2018 and 2018年, not 2,018: a whole number from 1900 to 2099 with no unit, or with the unit "year", reads as a year. */
-const isYear = (n: number, unit = "") => Number.isInteger(n) && n >= 1900 && n <= 2099 && /^(?:年[度份]?)?$/.test(unit.trim());
+export const isYear = (n: number, unit = "") => Number.isInteger(n) && n >= 1900 && n <= 2099 && /^(?:年[度份]?)?$/.test(unit.trim());
 
 export const formatNumber = (n: number, unit?: string): string => (isYear(n, unit) ? String(n) : n.toLocaleString("en-US"));
 

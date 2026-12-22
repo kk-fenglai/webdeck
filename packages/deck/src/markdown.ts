@@ -1,6 +1,7 @@
 // Markdown → WebDeck HTML. Browser-safe port of cli/webdeck.mjs (no fs access).
 import { Marked, marked, type Token, type Tokens } from "marked";
 import { renderChart } from "./chart";
+import { countsUp } from "./count-up";
 import { dropRepeatedUnit, formatValue, isMissing, type DeckData } from "./data";
 import { RUNTIME_CSS, RUNTIME_JS } from "./runtime.generated";
 import { DEFAULT_LANG, wordsFor, type Words } from "./words";
@@ -105,7 +106,7 @@ function applyDataRefs(html: string, w: Words, data?: DeckData, fileNames?: Reco
         .replace(VALUE_THEN_TEXT, (_, m: string, key: string, close: string, after: string) => {
           const v = data?.values[key];
           return v && !isMissing(v)
-            ? `<span class="wd-v" data-key="${esc(key)}"${raw(m)}>${esc(formatValue(v))}</span>${close}${dropRepeatedUnit(v, after)}`
+            ? `<span class="wd-v" data-key="${esc(key)}"${countsUp(v) ? " data-count" : ""}${raw(m)}>${esc(formatValue(v))}</span>${close}${dropRepeatedUnit(v, after)}`
             : missing(key, w, raw(m)) + close + after;
         })
         .replace(/\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g, (_, key: string) => {

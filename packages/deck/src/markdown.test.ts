@@ -26,7 +26,7 @@ const chartData = () =>
 
 test("value reference renders formatted value", () => {
   const { html } = build("# 增长 {{v:g}}", { data: data({ g: { value: 18, unit: "%" } }) });
-  assert.match(html, /<span class="wd-v" data-key="g">18%<\/span>/);
+  assert.match(html, /<span class="wd-v" data-key="g" data-count>18%<\/span>/);
 });
 test("unknown value key renders a todo chip, no braces left", () => {
   const { html } = build("# {{v:nope}}", { data: data({}) });

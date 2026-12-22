@@ -25,6 +25,9 @@ execFileSync("node", [join(root, "packages/deck/scripts/gen-runtime.mjs")]);
 const fx = join(root, "examples/fixtures");
 const zh = build("report", readFileSync(join(fx, "report-zh.md"), "utf8").replace(/^theme:.*$/m, "theme: vault") + LONG_TABLE, join(fx, "report-zh.data.json"));
 const en = build("proposal", readFileSync(join(fx, "proposal-filled.md"), "utf8"));
+const value = (key, label, value, unit) => ({ key, label, value, unit, source: null, edited: null });
+writeFileSync(join(out, "offer-values.json"), JSON.stringify({ values: { price: value("price", "Unit price", 4.2, "USD"), moq: value("moq", "MOQ", 1000, "pcs"), year: value("year", "Founded", 2018), rate: value("rate", "On time", 98, "%") }, charts: {} }));
+const offer = build("offer", "---\nlang: en\n---\n# Offer\n\n---\n\n## Terms\n\n| Price | MOQ | Since | On time |\n| --- | --- | --- | --- |\n| {{v:price}} | {{v:moq}} | {{v:year}} | {{v:rate}} |\n", join(out, "offer-values.json"));
 const pin = (mode) => {
   const file = join(out, `pinned-${mode}.html`);
   writeFileSync(file, readFileSync(join(out, "report.html"), "utf8").replace("</head>", `<meta name="webdeck:mode" content="${mode}"></head>`));
@@ -145,6 +148,23 @@ try {
   eq(counted.after, final, "values right after leaving web mode mid count-up");
   ok("leaving web mode (the PDF route does) settles numbers that were still counting up");
   await fresh.context().close();
+
+  for (const viewport of [DESKTOP, PHONE]) {
+    const terms = await open(offer, { viewport });
+    const texts = await terms.evaluate(async () => {
+      const seen = {};
+      const note = () => document.querySelectorAll(".wd-v").forEach((v) => { (seen[v.dataset.key] ??= new Set()).add(v.textContent); });
+      note();
+      new MutationObserver(note).observe(document.querySelector(".wd-deck"), { subtree: true, childList: true, characterData: true });
+      window.webdeck.go(2);
+      await new Promise((r) => setTimeout(r, 1500));
+      return Object.fromEntries(Object.entries(seen).map(([k, s]) => [k, [...s]]));
+    });
+    eq([texts.price, texts.moq, texts.year], [["4.2 USD"], ["1,000 pcs"], ["2018"]], "every text a price, a MOQ and a year ever had");
+    assert(texts.rate.length > 5, "the percentage did not count up");
+    await terms.context().close();
+  }
+  ok("a price, a MOQ and a year never show another number while a percentage beside them counts up");
 
   await page.emulateMedia({ media: "print" });
   eq(await page.evaluate(() => [...new Set([...document.querySelectorAll(".slide")].map((s) => { const r = s.getBoundingClientRect(); return `${r.width}×${r.height}`; }))]), ["1280×720"], "slide boxes under print media, from web mode");
