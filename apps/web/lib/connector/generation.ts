@@ -6,6 +6,7 @@ import { db, withTransaction } from "@/lib/db";
 import { deckMessages, deckSources, decks, generations, knowledgeFiles } from "@/lib/db/schema";
 import type { Membership } from "@/lib/tenant";
 import type { DeckKind } from "@/lib/kinds";
+import { authorOf } from "@/lib/author";
 import { aiAvailable, logRun } from "@/lib/ai/client";
 import { readUpload } from "@/lib/ai/vision";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
@@ -233,7 +234,7 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
     if (deck.kind === "page") {
       lockHandedOver = true;
       const turn = await runPageTurn({
-        deck, userId: m.user.id, message: r.instruction, company: m.org.brand.companyName || m.org.name, signal: new AbortController().signal, onEvent: () => {}, lockHeld: true,
+        deck, userId: m.user.id, message: r.instruction, author: authorOf(m.org), signal: new AbortController().signal, onEvent: () => {}, lockHeld: true,
         // the request's time limit counts from its start, and gathering the material spent part of it
         budgetMs: TURN_BUDGET_MS - (Date.now() - startedAt),
         attachments: sources.filter((s) => !failed.has(s.id)).map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),

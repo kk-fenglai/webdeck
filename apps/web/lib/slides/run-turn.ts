@@ -6,6 +6,7 @@ import type { DeckData } from "@webdeck/deck";
 import { db } from "@/lib/db";
 import { decks, type orgs } from "@/lib/db/schema";
 import { streamReport } from "@/lib/ai/slides";
+import { authorOf } from "@/lib/author";
 import { describeAiError, logRun } from "@/lib/ai/client";
 import { nextTitle } from "@/lib/first-turn";
 import { NO_CARDS } from "@/lib/knowledge/cards";
@@ -97,7 +98,7 @@ export async function runTurn(o: {
     try {
       for await (const part of io.stream({
         orgId: org.id, deckId: deck.id, userId, theme: deck.theme, lang: deck.lang, page: o.page,
-        company: org.brand.companyName || org.name,
+        author: authorOf(org),
         history: completedTurns(o.stored, HISTORY_TURNS),
         instruction: message, markdown, data: o.data,
         slideIndex, sources: o.sources, knowledge, repair, signal,

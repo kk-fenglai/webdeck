@@ -6,7 +6,7 @@ import { findSlots } from "../pages/slots";
 import { parseQuestions } from "../pages/survey";
 import { DRAFT_SYSTEM, EDIT_SYSTEM, REWRITE_SYSTEM, draftPage, editPage, pageReply } from "./page";
 
-const turn = { message: "写一页", company: "小王家具厂", attachments: [], knowledge: { cards: [], omitted: 0 }, signal: new AbortController().signal };
+const turn = { message: "写一页", author: { kind: "company" as const, name: "小王家具厂" }, attachments: [], knowledge: { cards: [], omitted: 0 }, signal: new AbortController().signal };
 
 test("mock draft streams a whole page with one image to draw and a reply", async () => {
   let out = "";

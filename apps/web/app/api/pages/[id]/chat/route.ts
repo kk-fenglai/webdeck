@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
+import { authorOf } from "@/lib/author";
 import { db } from "@/lib/db";
 import { deckMessages, decks } from "@/lib/db/schema";
 import { currentMembership } from "@/lib/tenant";
@@ -73,7 +74,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   return turnResponse(async (send) => {
     send({ type: "turn", messageId: userMessage.id });
     const turn = await runPageTurn({
-      deck, userId: m.user.id, message, company: m.org.brand.companyName || m.org.name, signal: new AbortController().signal, onEvent: send, lockHeld: true,
+      deck, userId: m.user.id, message, author: authorOf(m.org), signal: new AbortController().signal, onEvent: send, lockHeld: true,
       attachments: sources.map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
     });
     if (turn.status === "saved") send({ type: "done", versionId: turn.versionId });

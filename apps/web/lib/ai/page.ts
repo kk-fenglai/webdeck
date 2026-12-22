@@ -1,5 +1,6 @@
 // The model calls of a free page: writing the whole HTML document, editing it by replacements, rewriting it.
 import { z } from "zod";
+import { personLine, type Author } from "@/lib/author";
 import { lastMatchIndex, type Edit } from "@/lib/pages/patch";
 import { MAX_SOURCE_CHARS, SOURCE_TRUNCATED } from "@/lib/slides/source-text";
 import { cardsText, type CardSelection } from "@/lib/knowledge/cards";
@@ -7,8 +8,8 @@ import { MOCK, streamText, structured, type StreamEnd, type Usage } from "./clie
 
 /** A file linked to the page. `text` is its extracted text; for a picture, the description of what it shows. */
 export type PageAttachment = { id: string; name: string; text: string; isImage: boolean };
-/** `company` is the author's company, a fact the page may state; `knowledge` the reviewed product cards the message is about. */
-type Turn = { message: string; company: string; attachments: PageAttachment[]; knowledge: CardSelection; signal: AbortSignal };
+/** `knowledge` is the reviewed product cards the message is about. */
+type Turn = { message: string; author: Author; attachments: PageAttachment[]; knowledge: CardSelection; signal: AbortSignal };
 
 const rules = (language: string) => `Content
 - Use only facts from the employee's message, the attached files and the company name given with them. Never invent numbers, names, dates, quotes, customers or results, and do not add claims, steps or advice that neither gives.
@@ -95,10 +96,11 @@ function attachmentsText(files: PageAttachment[]): string {
 
 const CARDS_INTRO = `Reviewed product cards of the company, one JSON object per line. They are a source of facts like the attached files. Use only the cards the instruction is about, copy their figures, currencies, trade terms and units exactly and never convert them, and do not mention the cards in the page. Where the message or a file gives another figure, use that one. If the list says that more cards were not sent, do not state how many products the company has.`;
 
-function userMessage(o: Turn & { html?: string }): string {
+export function pageUserMessage(o: Turn & { html?: string }): string {
   const page = o.html === undefined ? "" : `Current page:\n<page>\n${o.html}\n</page>\n\n`;
   const cards = o.knowledge.cards.length ? `${CARDS_INTRO}\n${cardsText(o.knowledge)}\n\n` : "";
-  return `The employee's company: ${o.company}\n\nAttached files:\n${attachmentsText(o.attachments)}\n\n${cards}${page}Instruction: ${o.message}`;
+  const author = o.author.kind === "company" ? `The employee's company: ${o.author.name}` : personLine(o.author);
+  return `${author}\n\nAttached files:\n${attachmentsText(o.attachments)}\n\n${cards}${page}Instruction: ${o.message}`;
 }
 
 /** The note the model wrote after the document, or "" when it wrote none. */
@@ -112,13 +114,13 @@ const PAGE_TOKENS = 32000;
 /** Streams a whole new page: the HTML document, then <reply>, then how the call ended. */
 export async function* draftPage(o: Turn): AsyncGenerator<string | StreamEnd> {
   if (MOCK) return yield* mockStream(MOCK_PAGE, o.signal);
-  yield* streamText({ system: DRAFT_SYSTEM, messages: [{ role: "user", content: userMessage(o) }], maxTokens: PAGE_TOKENS, signal: o.signal });
+  yield* streamText({ system: DRAFT_SYSTEM, messages: [{ role: "user", content: pageUserMessage(o) }], maxTokens: PAGE_TOKENS, signal: o.signal });
 }
 
 /** Streams the page written again from the current one, in the same format as draftPage. */
 export async function* rewritePage(o: Turn & { html: string }): AsyncGenerator<string | StreamEnd> {
   if (MOCK) return yield* mockStream(MOCK_PAGE, o.signal);
-  yield* streamText({ system: REWRITE_SYSTEM, messages: [{ role: "user", content: userMessage(o) }], maxTokens: PAGE_TOKENS, signal: o.signal });
+  yield* streamText({ system: REWRITE_SYSTEM, messages: [{ role: "user", content: pageUserMessage(o) }], maxTokens: PAGE_TOKENS, signal: o.signal });
 }
 
 // Structured outputs need an object at the root, so the two modes share one shape.
@@ -136,7 +138,7 @@ export type PageEdit = ({ mode: "patch"; edits: Edit[]; reply: string } | { mode
  */
 export async function editPage(o: Turn & { html: string }): Promise<PageEdit> {
   if (MOCK) return mockEdit(o.html);
-  const { parsed, usage } = await structured(EditAnswer, { name: "page_edit", system: EDIT_SYSTEM, user: userMessage(o), maxTokens: 8000, signal: o.signal });
+  const { parsed, usage } = await structured(EditAnswer, { name: "page_edit", system: EDIT_SYSTEM, user: pageUserMessage(o), maxTokens: 8000, signal: o.signal });
   return parsed.mode === "patch" ? { mode: "patch", edits: parsed.edits, reply: parsed.reply, usage } : { mode: "rewrite", reply: "", usage };
 }
 

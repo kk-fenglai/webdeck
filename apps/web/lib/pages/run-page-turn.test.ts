@@ -84,7 +84,7 @@ function turn(o: {
     clock: o.clock ?? fakeClock(),
   };
   const outcome = runPageTurn({
-    deck, userId: "user-1", message: "标题大一点，换成蓝色", company: "小王家具厂",
+    deck, userId: "user-1", message: "标题大一点，换成蓝色", author: { kind: "company", name: "小王家具厂" },
     attachments: [{ id: "f-1", name: "logo.png", text: "a logo", isImage: true }],
     signal: o.signal ?? new AbortController().signal, onEvent: (e) => events.push(e), lockHeld: o.lockHeld,
   }, io);

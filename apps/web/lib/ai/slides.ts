@@ -1,6 +1,7 @@
 import { getTheme } from "@webdeck/deck";
 import { themeDesign } from "@webdeck/deck/designs";
 import type { DeckChart, DeckData, DeckValue } from "../../../../packages/deck/src/data";
+import { personLine, type Author } from "@/lib/author";
 import type { Repair } from "@/lib/slides/attempts";
 import type { SourceFile } from "@/lib/slides/sources";
 import { SOURCE_TRUNCATED, sourcesText } from "@/lib/slides/source-text";
@@ -84,8 +85,7 @@ export type ReportStreamOpts = {
   orgId: string; deckId: string; userId: string; theme: string; lang: string;
   /** A web page rather than a department's report: the content decides the structure and the language. */
   page: boolean;
-  /** The author's company, a fact the page may state. */
-  company: string;
+  author: Author;
   history: { role: "user" | "assistant"; content: string }[];
   instruction: string; markdown: string; data: DeckData;
   slideIndex: number | null; sources: SourceFile[];
@@ -110,7 +110,8 @@ export function reportUserMessage(o: ReportStreamOpts) {
     : o.markdown.trim() ? "Page language: the language the current page is written in, whatever language the instruction is in. Only an instruction that asks for a translation or names another language changes it"
     : `Page language: the language the instruction at the end is written in, unless it asks for another one. When the instruction only asks to make or update the page from the files and says nothing more, use the language the files are written in (the page was started in ${o.lang})`;
   const cards = o.knowledge.cards.length ? `\n\nReviewed product cards:\n${cardsText(o.knowledge)}` : "";
-  return `${language}\n\nThe author's company: ${o.company} (a known fact: where the page names the sender, use it instead of a placeholder)\n\nSource files:\n${sourcesText(o.sources)}${cards}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${dataText(Object.values(o.data.values), Object.values(o.data.charts))}\n\n${scope}\n\nInstruction: ${o.instruction}`;
+  const author = o.author.kind === "company" ? `The author's company: ${o.author.name} (a known fact: where the page names the sender, use it instead of a placeholder)` : personLine(o.author);
+  return `${language}\n\n${author}\n\nSource files:\n${sourcesText(o.sources)}${cards}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${dataText(Object.values(o.data.values), Object.values(o.data.charts))}\n\n${scope}\n\nInstruction: ${o.instruction}`;
 }
 
 const problem = (r: Repair) => r.cause.kind === "truncated" ? "it reached the output length limit and was cut off" : `it was rejected: ${r.cause.reason}`;
