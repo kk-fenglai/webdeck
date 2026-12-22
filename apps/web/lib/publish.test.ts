@@ -2,7 +2,7 @@ import { migrated } from "./db/test-db";
 import test, { before } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
-import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
+import { decodeEntities, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
 import { db } from "./db";
 import { deckMessages, decks, deckSources, deckTranslations, deckVersions, departments, knowledgeFiles, members, orgs, publicationLangs, publications, users } from "./db/schema";
 import { createPageVersion, createVersion, loadPublication, publishDeck, renderDeckHtml, snapshotLanguages, type PublishSettings } from "./publish";
@@ -63,8 +63,12 @@ async function draft() {
   };
 }
 
-function assertPublic(html: string) {
-  for (const s of SECRETS) assert.ok(!html.includes(s), `the source has ${s}`);
+/** The slides' own document, which the page around it carries escaped. */
+const slidesIn = (page: string) => decodeEntities(page.match(/ srcdoc="([^"]*)"/)![1]);
+
+function assertPublic(page: string) {
+  const html = slidesIn(page);
+  for (const s of SECRETS) assert.ok(!page.includes(s) && !html.includes(s), `the source has ${s}`);
   assert.doesNotMatch(html.slice(0, html.indexOf("</head>")), /webdeck-data"|publishedAt/);
   assert.match(html, /<span class="wd-src" title="作者手写的引用">作者手写的引用<\/span>/);
   assert.match(html, /id=&quot;webdeck-data&quot; .{1,3} \$&amp; \$1/);
@@ -94,7 +98,7 @@ test("a published page and its translation carry nothing internal, in the page o
   const { zh, en, plain } = await d.served();
   assert.deepEqual([zh.lang, en.lang, plain.lang], ["zh-CN", "en", "zh-CN"]);
   assert.match(en.html, /The offer for our edge banding machine/);
-  for (const page of [zh, en, plain]) { assertPublic(page.html); assert.match(page.html, /id="wd-privacy"[\s\S]*id="wd-lang"[\s\S]*data-webdeck-tracker/); }
+  for (const page of [zh, en, plain]) { assertPublic(page.html); assert.match(slidesIn(page.html), /id="wd-privacy"[\s\S]*id="wd-lang"/); assert.ok(page.html.includes("data-webdeck-tracker") && !slidesIn(page.html).includes("data-webdeck-tracker"), "the visit is recorded by the page around the slides"); }
   const stored = [...await db.select({ html: deckVersions.html }).from(deckVersions).where(eq(deckVersions.deckId, d.deck.id)), ...await db.select({ html: publicationLangs.html }).from(publicationLangs)];
   for (const { html } of stored) for (const s of SECRETS) assert.ok(!html.includes(s), `stored with ${s}`);
 });
