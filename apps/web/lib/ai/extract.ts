@@ -119,11 +119,39 @@ function tableRows(text: string): string[][] {
   return [...rows.values()].map((cells) => Array.from(cells, (c) => c ?? ""));
 }
 
+const headerRow = (rows: string[][]) => rows.findIndex((r) => r.filter(Boolean).length >= 2 && r.some((c) => COL.model.test(c)));
+
+const HAS_CURRENCY = /[a-z\p{Sc}元]|人民币|美金/iu;
+const PRICE_WORD = String.raw`(?:unit\s*)?price|单?价|报价|售价`;
+const UNIT_WORD = "pcs?|pieces?|sets?|units?|pairs?|rolls?|box(?:es)?|cartons?|ctns?|kgs?|g|tons?|mt|t|m|m2|m3|cbm|sqm|㎡|m²|m³|台|件|个|套|只|张|箱|米|吨|公斤|千克|平方米|平方|立方米|立方|对|双|卷|根|块|片|支|条|把|瓶|包|袋|打|组|副";
+/** What a price header can add to a bare number: a currency, a trade or tax term, or the unit the price is for. */
+const PRICE_TERMS = [
+  /\p{Sc}|(?<!单)元|人民币|美金|英镑|港币|港纸|卢布|卢比|dollar|yuan/iu,
+  /(?:usd|eur|rmb|cny|gbp|fob|cif|exw)(?![a-z])/i,
+  /(?<![a-z])(?:euros?|cnh|jpy|krw|hkd|twd|ntd|sgd|myr|thb|vnd|idr|php|inr|aud|nzd|cad|chf|sek|nok|dkk|pln|czk|huf|try|rub|uah|aed|sar|ils|egp|zar|ngn|kes|brl|mxn|clp|cop|ars|pen)(?![a-z])/i,
+  /(?<![a-z])(?:cfr|cnf|c&f|c&i|fca|fas|cpt|cip|dap|dpu|dat|ddp|ddu|ex[\s-]*works|ex[\s-]*factory|vat|tax)(?![a-z])|离岸|到岸|出厂|到厂|含税|未税|含运/i,
+  new RegExp(String.raw`[/／]\s*(?!${PRICE_WORD})[^\s/／]|(?<![a-z])per(?![a-z])|每|[(（[]\s*(?:${UNIT_WORD})\s*[)）\]]`, "i"),
+];
+
+/** The price as the table gives it. A bare number keeps its header when the header says what the number means. */
+function priceText(cell: string, header: string): string {
+  return !HAS_CURRENCY.test(cell) && PRICE_TERMS.some((re) => re.test(header)) ? `${cell} (${header})` : cell;
+}
+
+/** Why a file that was read gave no cards, as an interface string that also says what to do about it. */
+export function noCardsReason({ kind, pages }: Pick<KFile, "kind" | "pages">): string {
+  if (kind === "image") return "图片不会整理成产品卡片。请传 Excel、CSV、PDF、PPT 或 Word。";
+  if (kind !== "xlsx" && kind !== "csv") return "AI 没有在里面找到产品。请换一份写有型号的资料，或者在「产品卡片」里手工录入。";
+  if (cardsFromTables(pages).length) return "这份表格现在能整理出卡片了，请点「重新抽取」。";
+  if (pages.some((p) => headerRow(tableRows(p.text)) >= 0)) return "找到了表头，但型号那一列下面是空的。请每行填一个产品和它的型号，再重新上传。";
+  return "没有找到产品表头。表头要有一列以「型号」「货号」「Model」或「SKU」开头，旁边至少还有一列，例如品名或价格。改好后请重新上传。";
+}
+
 export function cardsFromTables(pages: PageText[]): ExtractedCardT[] {
   const out: ExtractedCardT[] = [];
   for (const p of pages) {
     const rows = tableRows(p.text);
-    const hi = rows.findIndex((r) => r.filter(Boolean).length >= 2 && r.some((c) => COL.model.test(c)));
+    const hi = headerRow(rows);
     if (hi < 0) continue;
     const header = rows[hi];
     const idx = (re: RegExp) => header.findIndex((h) => re.test(h));
@@ -136,7 +164,7 @@ export function cardsFromTables(pages: PageText[]): ExtractedCardT[] {
       const specs = header.map((h, i) => ({ h, i })).filter(({ h, i }) => h && !known.has(i) && row[i]).map(({ h, i }) => ({ key: h, value: row[i], source: src }));
       out.push({
         model, name: iName >= 0 && row[iName] ? row[iName] : model, category: iCat >= 0 ? row[iCat] || null : null, description: null, specs,
-        priceRange: iPrice >= 0 && row[iPrice] ? { value: `${row[iPrice]}${/[a-z$€¥]/i.test(row[iPrice]) ? "" : " (" + header[iPrice] + ")"}`, source: src } : null,
+        priceRange: iPrice >= 0 && row[iPrice] ? { value: priceText(row[iPrice], header[iPrice]), source: src } : null,
         moq: iMoq >= 0 && row[iMoq] ? { value: row[iMoq], source: src } : null,
         certs: iCerts >= 0 && row[iCerts] ? { value: row[iCerts].split(/[,，;/、]/).map((s) => s.trim()).filter(Boolean), source: src } : null,
         leadTime: iLead >= 0 && row[iLead] ? { value: row[iLead], source: src } : null,

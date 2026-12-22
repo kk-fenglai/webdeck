@@ -1,8 +1,10 @@
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { glossary, knowledgeFiles, productCards } from "@/lib/db/schema";
+import { glossary, knowledgeFiles, productCards, type CardField, type CardSource } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
 import { aiAvailable, MOCK } from "@/lib/ai/client";
+import { noCardsReason } from "@/lib/ai/extract";
+import { sheetName, sourcePlace } from "@/lib/knowledge/source-place";
 import { LANGS } from "@/lib/templates";
 import { Empty, Field, PageHeader, Tabs } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
@@ -27,6 +29,12 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
   const cards = await db.select().from(productCards).where(eq(productCards.orgId, m.org.id)).orderBy(desc(productCards.updatedAt));
   const terms = await db.select().from(glossary).where(eq(glossary.orgId, m.org.id)).orderBy(glossary.term);
   const fileName = new Map(files.map((f) => [f.id, f.name]));
+  const fileById = new Map(files.map((f) => [f.id, f]));
+  const source = (s?: CardSource | null) => {
+    if (!s) return null;
+    const file = fileById.get(s.fileId);
+    return <Src s={s} place={sourcePlace(t, { file: s.fileName ?? "", kind: file?.kind, page: s.page, sheet: sheetName(file, s.page) })} />;
+  };
   const approved = cards.filter((c) => c.approved).length;
   const isAdmin = m.member.role === "admin";
 
@@ -59,7 +67,8 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                     <li key={f.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-[14px]">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2"><span className="pill">{t(KIND[f.kind])}</span><span className="truncate font-medium">{f.kind === "url" ? <a href={f.sourceUrl!} target="_blank" rel="noopener" className="hover:text-text">{f.name}</a> : <a href={`/api/files/${f.id}`} target="_blank" className="hover:text-text">{f.name}</a>}</span></div>
-                        <div className="mt-0.5 text-[12px] text-muted">{t(f.kind === "xlsx" ? "{n} 个工作表" : "{n} 页", { n: f.pageCount })} · {(f.size / 1024).toFixed(0)} KB · {fmtDate(f.createdAt)} · <span className={`pill ${cls}`}>{t(st)}</span>{f.status === "ready" && ` · ${t("{n} 张卡片", { n: f.cardsExtracted })}`}{f.error && <span className="text-text"> · {translateMsg(lang, f.error)}</span>}</div>
+                        <div className="mt-0.5 text-[12px] text-muted">{f.kind !== "csv" && `${t(f.kind === "xlsx" ? "{n} 个工作表" : "{n} 页", { n: f.pageCount })} · `}{(f.size / 1024).toFixed(0)} KB · {fmtDate(f.createdAt)} · <span className={`pill ${cls}`}>{t(st)}</span>{f.status === "ready" && ` · ${t("{n} 张卡片", { n: f.cardsExtracted })}`}{f.error && <span className="text-text"> · {translateMsg(lang, f.error)}</span>}</div>
+                        {f.status === "ready" && f.cardsExtracted === 0 && <div className="mt-1 text-[12px]">{t(noCardsReason(f))}</div>}
                       </div>
                       <div className="flex gap-2">
                         {f.status === "ready" && f.cardsExtracted > 0 && isAdmin && <form action={approveAll}><input type="hidden" name="fileId" value={f.id} /><button className="btn-ghost h-8" type="submit">{t("全部标为已审核")}</button></form>}
@@ -111,10 +120,10 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                       <Field label={t("一句话描述")}><input name="description" className="input" defaultValue={c.description ?? ""} /></Field>
                       <div className="grid gap-4 sm:grid-cols-4">
                         {(["priceRange", "moq", "leadTime", "packing"] as const).map((k) => (
-                          <Field key={k} label={<>{t({ priceRange: "价格", moq: "MOQ", leadTime: "交期", packing: "包装" }[k])} <Src s={c[k]?.source} /></>}><input name={k} className="input" defaultValue={c[k]?.value ?? ""} /></Field>
+                          <Field key={k} label={<>{t({ priceRange: "价格", moq: "MOQ", leadTime: "交期", packing: "包装" }[k])} {source(c[k]?.source)}</>}><input name={k} className="input" defaultValue={c[k]?.value ?? ""} /></Field>
                         ))}
                       </div>
-                      <Field label={<>{t("认证（逗号分隔）")}<Src s={c.certs?.source} /></>}><input name="certs" className="input" defaultValue={c.certs?.value.join(", ") ?? ""} /></Field>
+                      <Field label={<>{t("认证（逗号分隔）")}{source(c.certs?.source)}</>}><input name="certs" className="input" defaultValue={c.certs?.value.join(", ") ?? ""} /></Field>
                       <div>
                         <div className="label mb-2">{t("参数")}</div>
                         <div className="grid gap-2 sm:grid-cols-2">
@@ -122,7 +131,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                             <div key={i} className="flex items-center gap-2 text-[14px]">
                               <input name={`spec_key_${i}`} defaultValue={k} placeholder={t("参数名")} className="input !w-[40%]" />
                               <input name={`spec_val_${i}`} defaultValue={v.value} placeholder={t("值")} className="input" />
-                              <Src s={(v as { source?: { fileId: string; page?: number; quote?: string; fileName?: string } }).source} />
+                              {source((v as CardField).source)}
                             </div>
                           ))}
                         </div>
@@ -186,9 +195,8 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
   );
 }
 
-function Src({ s }: { s?: { fileId: string; page?: number; quote?: string; fileName?: string } | null }) {
-  if (!s) return null;
-  const label = `${s.fileName ?? "src"}${s.page ? ` p.${s.page}` : ""}`;
+function Src({ s, place }: { s: CardSource; place: string | null }) {
+  const label = [s.fileName ?? "src", place].filter(Boolean).join(" · ");
   const href = s.fileId ? `/api/files/${s.fileId}${s.page ? `#page=${s.page}` : ""}` : undefined;
   const el = <span className="ml-1 inline-block rounded border border-line px-1 text-[12px] normal-case text-muted" title={s.quote ?? label}>{label}</span>;
   return href ? <a href={href} target="_blank" rel="noopener">{el}</a> : el;

@@ -12,7 +12,7 @@ export type EmbedNames = { files: Record<string, string>; users: Record<string, 
 
 /**
  * The data copy written into <script id="webdeck-data">: metadata, every value with its origin and edit record,
- * chart definitions. No source text and no internal ids: files and product cards appear by name, editors by display name
+ * chart definitions. No source text, no internal ids and no sheet names of product cards: files and product cards appear by name, editors by display name
  * (omitted when unknown).
  */
 export function reportEmbed(
@@ -28,8 +28,8 @@ export function reportEmbed(
   for (const [k, v] of Object.entries(data.values)) {
     let source: unknown = v.source;
     if (v.source?.kind === "card") {
-      const { cardId: _cardId, ...rest } = v.source;
-      void _cardId;
+      const { cardId: _cardId, sheet: _sheet, ...rest } = v.source;
+      void _cardId; void _sheet;
       source = rest;
     } else if (v.source && v.source.kind !== "derived") {
       const { fileId, ...rest } = v.source;

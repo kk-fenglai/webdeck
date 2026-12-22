@@ -7,8 +7,8 @@ export type KnowledgeCard = {
   priceRange: CardField | null; moq: CardField | null; certs: CardField<string[]> | null; leadTime: CardField | null; packing: CardField | null;
 };
 
-/** One citable field of a card; `file` and `page` say where its text was read, absent when a person typed it. */
-export type CardFact = { field: string; text: string; file?: string; page?: number };
+/** One citable field of a card; `fileId`, `file` and `page` say where its text was read, absent when a person typed it. */
+export type CardFact = { field: string; text: string; fileId?: string; file?: string; page?: number };
 
 export const SPEC_FIELD = "spec:";
 /** The fields a value may cite besides specs, with the names the interface shows for them. */
@@ -23,7 +23,7 @@ function fact(field: string, f: CardField<string | string[]> | null | undefined)
   if (!text) return [];
   // a field edited by hand before edits dropped the source still names the file, but has lost its quote
   const read = f?.source?.fileId && f.source.quote ? f.source : null;
-  return [{ field, text, ...(read?.fileName ? { file: read.fileName } : {}), ...(read?.fileName && read.page ? { page: read.page } : {}) }];
+  return [{ field, text, ...(read?.fileName ? { fileId: read.fileId, file: read.fileName } : {}), ...(read?.fileName && read.page ? { page: read.page } : {}) }];
 }
 
 export function cardFacts(c: KnowledgeCard): CardFact[] {

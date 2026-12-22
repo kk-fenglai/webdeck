@@ -4,6 +4,7 @@ import { formatValue, type DeckData, type DeckValue } from "@webdeck/deck";
 import { useFmt, useT } from "@/components/i18n";
 import type { T } from "@/lib/i18n/core";
 import { FIELD_LABELS, SPEC_FIELD } from "@/lib/knowledge/cards";
+import { sourcePlace } from "@/lib/knowledge/source-place";
 import { editText, originalText, parseEditInput, slideValueKeys } from "@/lib/slides/studio";
 import { updateValue } from "@/app/(admin)/slides/actions";
 
@@ -19,12 +20,13 @@ function sourceText(v: DeckValue, data: DeckData, files: Record<string, string>,
   }
   if (src.kind === "card") {
     const field = src.field.startsWith(SPEC_FIELD) ? src.field.slice(SPEC_FIELD.length) : t(FIELD_LABELS[src.field] ?? src.field);
-    const read = src.file ? [src.file, ...(src.page ? [t("第 {n} 页", { n: src.page })] : [])] : [t("手工录入")];
+    const read = src.file ? [src.file, sourcePlace(t, { file: src.file, page: src.page, sheet: src.sheet })] : [t("手工录入")];
     return [t("知识库"), src.card, field, ...read].filter(Boolean).join(" · ");
   }
   const file = files[src.fileId];
   if (!file) return t("文件已删除");
-  return src.kind === "cell" ? `${file} · ${src.sheet} · ${src.cell}` : `${file} · ${t("第 {n} 页", { n: src.page })}`;
+  const at = src.kind === "cell" ? [sourcePlace(t, { file, sheet: src.sheet }), src.cell] : [sourcePlace(t, { file, page: src.page })];
+  return [file, ...at].filter(Boolean).join(" · ");
 }
 
 /** The selected slide's numbers (the studio's 数据 panel): label, value, source and manual-edit mark. */

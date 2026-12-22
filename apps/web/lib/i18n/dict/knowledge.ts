@@ -21,6 +21,16 @@ export const KNOWLEDGE: Record<string, string> = {
   已完成: "Done",
   "{n} 个工作表": "{n} sheets",
   "{n} 张卡片": "{n} cards",
+  // why a file gave no cards (noCardsReason)
+  "图片不会整理成产品卡片。请传 Excel、CSV、PDF、PPT 或 Word。": "Images are not turned into product cards. Upload an Excel, CSV, PDF, PPT or Word file instead.",
+  "AI 没有在里面找到产品。请换一份写有型号的资料，或者在「产品卡片」里手工录入。": "The AI found no products in it. Upload a file that gives model numbers, or add the products by hand under \"Product cards\".",
+  "这份表格现在能整理出卡片了，请点「重新抽取」。": "This file can now be turned into cards. Click \"Re-extract\".",
+  "找到了表头，但型号那一列下面是空的。请每行填一个产品和它的型号，再重新上传。": "The header row is there, but the model column is empty below it. Put one product with its model number on each row, then upload the file again.",
+  "没有找到产品表头。表头要有一列以「型号」「货号」「Model」或「SKU」开头，旁边至少还有一列，例如品名或价格。改好后请重新上传。": "No product header row was found. One column header must start with \"Model\" or \"SKU\" (型号 and 货号 also work), with at least one more column, such as name or price. Fix the file and upload it again.",
+  // where in a file a value was read (sourcePlace)
+  "工作表「{name}」": "sheet “{name}”",
+  "第 {n} 个工作表": "sheet {n}",
+  "第 {n} 页@source": "page {n}",
   "删除「{name}」及其抽取的卡片？": "Delete “{name}” and the cards extracted from it?",
   全部标为已审核: "Approve all",
   重新抽取: "Re-extract",
