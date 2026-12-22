@@ -57,6 +57,17 @@ export const ERRORS = {
   "share.manage": { zh: "只有可管理的人能修改已有协作者的等级", en: "Only people who can manage this report can change an existing collaborator's level" },
   "share.level": { zh: "不能授予高于自己的等级", en: "You can't grant a level higher than your own" },
 
+  // exporting a PDF
+  "pdf.failed": {
+    zh: "PDF 没有导出来，是 WebDeck 这边出了问题，幻灯片没有变。请再试一次；急用的话，先用「下载」拿到网页文件。如果一直这样，请联系网站管理员",
+    en: "The PDF could not be made because of a problem in WebDeck. Your slides are unchanged. Please try again, or choose Download to get them as a web page file for now. If it keeps happening, contact the site's administrator",
+  },
+  "pdf.slow": {
+    zh: "导出 PDF 花的时间太长，已经停下，幻灯片没有变。页数很多或图片很大时会这样。请再试一次，或者先用「下载」拿到网页文件",
+    en: "Making the PDF took too long and was stopped. Your slides are unchanged. This can happen with many slides or large pictures. Please try again, or choose Download to get them as a web page file",
+  },
+  "pdf.connection": { zh: "和 WebDeck 的连接断了，PDF 没有导出来。请检查网络，再试一次", en: "The connection to WebDeck was lost, so the PDF was not made. Check your network and try again" },
+
   // saving
   "save.refused": { zh: "没有保存：{reason}", en: "Not saved: {reason}" },
   "save.failed": { zh: "这次没有保存，原来的内容没有变。请再试一次；如果一直这样，请联系网站管理员", en: "This was not saved, and your earlier content is unchanged. Please try again. If it keeps happening, contact the site's administrator" },

@@ -11,10 +11,13 @@ const nextConfig: NextConfig = {
   })),
   experimental: { serverActions: { bodySizeLimit: "60mb" } },
   serverExternalPackages: ["@sparticuz/chromium", "playwright-core", "pg", "@napi-rs/canvas"],
-  // The serverless Chromium is unpacked at run time from bin/*.br, which file tracing does not find on its own; without
-  // them PDF export fails on Vercel. The key is a glob ("[id]" would be a character class); the path is from apps/web to
-  // the workspace's hoisted node_modules.
-  outputFileTracingIncludes: { "/api/decks/*/pdf": ["../../node_modules/@sparticuz/chromium/bin/**"] },
+  // PDF export reads files from these packages by paths put together at run time, which file tracing cannot see, so they are
+  // shipped whole; scripts/check-pdf.mjs prints a PDF from the traced files alone. The key is a glob ("[id]" would be a
+  // character class); the paths are from apps/web to the workspace's hoisted node_modules.
+  outputFileTracingIncludes: {
+    "/api/decks/*/pdf": ["@sparticuz/chromium", "playwright-core", "@fontsource-variable/noto-sans-sc", "@fontsource-variable/noto-serif-sc"]
+      .map((name) => `../../node_modules/${name}/**`),
+  },
   turbopack: {
     rules: {
       "*.css": {
