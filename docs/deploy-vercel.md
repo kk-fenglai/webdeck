@@ -12,7 +12,7 @@
 | Neon | Postgres 数据库 | 地域选得离 Vercel 函数近一些 |
 | Cloudflare R2 | 存放上传的文件 | 也可以用 AWS S3 等任何兼容 S3 的存储 |
 | 域名 | 正式网址 | 在 Vercel 里绑定，证书自动签发 |
-| Resend | 发登录邮件、邀请、查看提醒 | 不配时链接只打印在服务器日志里 |
+| Resend | 发登录邮件、邀请、查看提醒 | 不配时邮件发不出去，服务器日志里只记一行“没有配置邮件”（英文），不会打印登录链接 |
 | OpenRouter | AI 生成 | 默认用 `google/gemini-4-neon`；也可以换成任何兼容 OpenAI 接口的服务 |
 
 所有密钥都由你自己在 Vercel 后台填写，不要写进仓库里的任何文件。变量名和说明见 `apps/web/.env.example`。

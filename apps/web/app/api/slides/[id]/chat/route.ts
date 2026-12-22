@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckMessages } from "@/lib/db/schema";
-import { failureLog } from "@/lib/errors";
+import { logFailure } from "@/lib/errors";
 import { getLang } from "@/lib/i18n/server";
 import { currentProject, currentUser } from "@/lib/tenant";
 import { unlinkedAttachments } from "@/lib/slides/content";
@@ -69,7 +69,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!(await acquireLock(deck.id, m.user.id, { renew: false }))) {
     return NextResponse.json({ error: busyMessage(await lockHolderName(deck.id, m.user.id)) } satisfies Refused, { status: 409 });
   }
-  const release = () => releaseLock(deck.id, m.user.id).catch((e) => console.error("[webdeck] release page lock", failureLog(e, { deck: deck.id })));
+  const release = () => releaseLock(deck.id, m.user.id).catch((e) => logFailure("release page lock", e, { deck: deck.id }));
   let userMessage: typeof deckMessages.$inferSelect;
   try {
     // Only a user message that never got a reply may be replaced (and only in this deck).

@@ -27,10 +27,10 @@ export function noConnection(e: unknown): string {
   return code === undefined ? "no connection" : `no connection (${code})`;
 }
 
-/** The error and what caused it, outermost first. */
+/** The error and what caused it, outermost first. Auth.js keeps the error it wraps in `cause.err`. */
 function chain(e: unknown): Fields[] {
   const out: Fields[] = [];
-  for (let x = e; x && typeof x === "object" && out.length < 5; x = (x as Fields).cause) out.push(x as Fields);
+  for (let x = e; x && typeof x === "object" && out.length < 6; x = (x as Fields).cause ?? (x as Fields).err) out.push(x as Fields);
   return out;
 }
 
@@ -49,24 +49,61 @@ function frames(e: Fields | undefined): string[] | undefined {
 }
 
 /** What may be logged about an error: its type, codes, the database's own names and where it was thrown. Never its message. */
-export function errorFields(e: unknown): Fields {
+function errorFields(e: unknown): Fields {
   const [top, ...causes] = chain(e);
   const database = fromDatabase(e);
-  const type = top?.constructor?.name ?? typeof e;
+  const error = top?.constructor?.name ?? typeof e;
   const name = codeOf(top?.name);
   return {
-    error: type, name: name === type || name === "Error" ? undefined : name,
+    error, name: name === error || name === "Error" ? undefined : name, type: codeOf(top?.type),
     http: codeOf((top?.$metadata as Fields | undefined)?.httpStatusCode), code: codeOf(top?.code),
     ...(database
       ? { sqlstate: database.code, table: identifier(database.table), constraint: identifier(database.constraint) }
       : { cause: causes.map((c) => codeOf(c.code)).find((c) => c !== undefined) }),
-    stack: frames(top),
+    // an error of Auth.js stands where it was wrapped; what it wraps stands where it happened
+    stack: frames((top?.cause as Fields | undefined)?.err as Fields | undefined) ?? frames(top),
   };
 }
 
-/** One log line for a failed step: `at` says which step and which page. */
-export const failureLog = (e: unknown, at: Fields = {}): string =>
-  JSON.stringify({ ...at, ...errorFields(e), ...(e instanceof UserError ? { said: e.said.code } : {}) });
+/** What a log line says failed. A closed list, so no text made at run time fits; a new place to log from adds its own. */
+type Step =
+  | "AI call failed" | "AI is unavailable: OPENAI_API_KEY is not set" | "AI is unavailable: the provider rejected OPENAI_API_KEY (HTTP 401)"
+  | "chat turn" | "close pool" | "connector" | "connector upload" | "delete stored file" | "failed" | "logRun"
+  | "mail is not configured: RESEND_API_KEY is not set" | "name page" | "notify" | "page doc" | "page image" | "pdf export"
+  | "release page lock" | "revalidate after page rename" | "sign-in";
+
+/** Where it failed: ids, names from our own code and numbers. */
+export type At = {
+  stage?: "connector" | "draft" | "edit" | "extract" | "image" | "import url" | "page" | "read upload" | "read url" | "rewrite" | "save" | "slides" | "slides-continue" | "slides-retry" | "translate" | "vision";
+  deck?: string; publication?: string; file?: string; key?: string; tool?: string; kind?: string; image?: "gen" | "file";
+  model?: string; provider?: string; requestId?: string; http?: number | "none" | "stream";
+  ms?: number; afterMs?: number; chars?: number;
+};
+type Staged = At & { stage: NonNullable<At["stage"]> };
+/** An id or a name is one word; anything else someone put in its place shows as "?". */
+const oneWord = (v: unknown) => (typeof v !== "string" || /^[\w./:-]{1,80}$/.test(v) ? v : "?");
+
+/**
+ * The only way anything is written to the server log (lint-log.config.mjs refuses `console` everywhere else): what failed,
+ * where, and of the error only what errorFields picks. Without an error the step says it all.
+ */
+export function logFailure(step: Step, ...failure: [] | [e: unknown, at?: At]) {
+  if (!failure.length) return console.error(`[webdeck] ${step}`);
+  const [e, { stage, ...at } = {}] = failure;
+  const where = Object.fromEntries(Object.entries(at).map(([k, v]) => [k, oneWord(v)]));
+  const { http, ...fields } = errorFields(e);
+  console.error(`[webdeck] ${step}`, JSON.stringify({ stage, ...where, ...fields, http: at.http ?? http, ...(e instanceof UserError ? { said: e.said.code } : {}) }));
+}
+
+/** Prints a mail nobody can send, sign-in link included, for whoever runs WebDeck on their own machine. False on Vercel, whose log others can read. */
+export function printMail(mail: { to: string; subject: string; body: string }): boolean {
+  if (process.env.VERCEL) {
+    logFailure("mail is not configured: RESEND_API_KEY is not set");
+    return false;
+  }
+  console.log(`\n[webdeck mail → ${mail.to}] ${mail.subject}\n${mail.body}\n`);
+  return true;
+}
 
 /**
  * Makes errors of this class print as errorFields wherever they are logged, also by Next.js, which logs every error nobody caught.
@@ -75,21 +112,21 @@ export const failureLog = (e: unknown, at: Fields = {}): string =>
 export function printWithoutContent(errorClass: { prototype: object }, name: string) {
   Object.defineProperty(errorClass.prototype, "name", { configurable: true, writable: true, value: name });
   Object.defineProperty(errorClass.prototype, Symbol.for("nodejs.util.inspect.custom"), {
-    configurable: true, value(this: unknown) { return `database error ${JSON.stringify(errorFields(this))}`; },
+    configurable: true, value(this: unknown) { return `${name} ${JSON.stringify(errorFields(this))}`; },
   });
 }
 
 /** What the person reads about a failure: the error's own reason when it has one for them, else `fallback`, and then the log gets the rest. */
-export function describeFailure(e: unknown, fallback: Message, at: { stage: string } & Fields): Message {
+export function describeFailure(e: unknown, fallback: Message, at: Staged): Message {
   if (e instanceof UserError) return e.said;
-  console.error("[webdeck] failed", failureLog(e, at));
+  logFailure("failed", e, at);
   return fallback;
 }
 
 /** Why a file or an address could not be read. */
-export const describeReadError = (e: unknown, at: { stage: string } & Fields): Message =>
+export const describeReadError = (e: unknown, at: Staged): Message =>
   msg("read.failed", { reason: describeFailure(e, msg("read.internal"), at) });
 
 /** What the person reads when a turn could not be saved. A save is one transaction, so a failed one left everything as it was. */
-export const describeSaveError = (e: unknown, at: Fields): Message =>
+export const describeSaveError = (e: unknown, at: At): Message =>
   e instanceof UserError ? msg("save.refused", { reason: e.said }) : describeFailure(e, msg(e instanceof CommitUnknown ? "save.unknown" : "save.failed"), { stage: "save", ...at });

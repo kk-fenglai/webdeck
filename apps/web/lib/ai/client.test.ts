@@ -76,8 +76,9 @@ test("the server log names the cause and never quotes what was sent", () => {
   const [label, line] = log.mock.calls[0].arguments as [string, string];
   log.mock.restore();
   assert.equal(label, "[webdeck] AI call failed");
-  const { model, ...rest } = JSON.parse(line);
+  const { model, stack, ...rest } = JSON.parse(line);
   assert.ok(model);
+  assert.match(stack[0], /client\.test\.ts/);
   assert.deepEqual(rest, { stage: "draft", deck: "d1", afterMs: 66_000, chars: 12, error: "APIError", http: "stream", code: 502, provider: "Google", requestId: "req-1" });
   assert.equal(JSON.parse(described(FAILURES[3][1]).logged.replace(/^.*?failed /, "")).cause, "ECONNRESET");
 });
@@ -96,7 +97,7 @@ test("no failure puts a fragment of the key in the log or in what the person rea
     assert.doesNotMatch(JSON.stringify(shown) + logged, /FAKE-KEY-PART/, `${e.status} ${e.code}`);
     assert.match(logged, /"provider":"[^"]+"/);
   }
-  assert.match(described(errors[1]).logged, /"http":"stream","code":401/);
+  assert.match(described(errors[1]).logged, /"http":"stream".*"code":401/);
 });
 
 test("a failure that already has its reason is passed on as it is and logged once", () => {

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { membershipForToken } from "@/lib/api-auth";
 import { keepUpload, reading, UploadRefused } from "@/lib/connector/generation";
 import { CALLS_PER_MINUTE, rateLimit } from "@/lib/connector/limits";
-import { failureLog } from "@/lib/errors";
+import { logFailure } from "@/lib/errors";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
 import { refuseUpload, type UploadRequest } from "@/lib/upload-ticket";
 import type { Membership } from "@/lib/tenant";
@@ -68,6 +68,6 @@ async function throughStorage(m: Membership, body: { key?: unknown; name?: strin
 
 function failed(e: unknown) {
   if (e instanceof UploadRefused) return refuse(e.status, e.message);
-  console.error("[webdeck] connector upload", failureLog(e));
+  logFailure("connector upload", e);
   return refuse(500, "WebDeck could not keep this file because of an internal error.");
 }

@@ -2,7 +2,7 @@ import * as schema from "./schema";
 import type { NeonHttpDatabase } from "drizzle-orm/neon-http";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { NeonDatabase } from "drizzle-orm/neon-serverless";
-import { CommitUnknown, failureLog, printWithoutContent, sqlState } from "@/lib/errors";
+import { CommitUnknown, logFailure, printWithoutContent, sqlState } from "@/lib/errors";
 import { isNeonUrl } from "./driver";
 
 // A failed query's error carries the SQL, its parameters and the row. Taken with require, as the drivers below are, so it is the class they throw.
@@ -77,6 +77,6 @@ async function transact<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
     return await drizzle(pool, { schema }).transaction(fn);
   } finally {
     // the transaction has ended either way: a pool that closes badly must not report a committed one as failed
-    await pool.end().catch((e) => console.error("[webdeck] close pool", failureLog(e)));
+    await pool.end().catch((e) => logFailure("close pool", e));
   }
 }

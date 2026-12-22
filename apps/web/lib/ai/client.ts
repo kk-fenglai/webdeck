@@ -5,7 +5,7 @@ import type { z } from "zod";
 import { db } from "@/lib/db";
 import { generations } from "@/lib/db/schema";
 import { filled } from "@/lib/env";
-import { codeOf, errorFields, failureLog, UserError } from "@/lib/errors";
+import { logFailure, UserError, type At } from "@/lib/errors";
 import { msg, type Message } from "@/lib/i18n/errors";
 
 /**
@@ -40,7 +40,7 @@ export function aiAvailable() {
   const available = MOCK || !!process.env.OPENAI_API_KEY;
   if (!available && !reported) {
     reported = true;
-    console.error("[webdeck] AI is unavailable: OPENAI_API_KEY is not set");
+    logFailure("AI is unavailable: OPENAI_API_KEY is not set");
   }
   return available;
 }
@@ -107,7 +107,7 @@ export async function logRun(row: { orgId: string; deckId?: string | null; userI
       orgId: row.orgId, deckId: row.deckId ?? null, userId: row.userId ?? null, kind: row.kind, input: row.input, model: row.model ?? (MOCK ? "mock" : MODEL),
       inputTokens: row.usage?.input_tokens ?? null, outputTokens: row.usage?.output_tokens ?? null, durationMs: row.durationMs, status: row.status, error: row.error,
     });
-  } catch (e) { console.error("[webdeck] logRun", failureLog(e, { kind: row.kind, deck: row.deckId ?? undefined })); }
+  } catch (e) { logFailure("logRun", e, { kind: row.kind, deck: row.deckId ?? undefined }); }
 }
 
 /** True when a structured call stopped at its token limit before the answer was complete. */
@@ -117,42 +117,30 @@ export const hitLengthLimit = (e: unknown) => e instanceof LengthFinishReasonErr
 const API_HOST = URL.canParse(BASE_URL) ? new URL(BASE_URL).host : undefined;
 
 /**
- * What the server log gets about a failed call: who failed and how. Never the provider's message, whatever the status:
- * it can quote the key (also in an error sent while streaming, or passed on by a gateway as a 5xx) or what was sent.
- */
-function failureFields(e: unknown, at: Record<string, unknown>): string {
-  const { stack, ...fields } = errorFields(e);
-  if (e instanceof OpenAI.APIError) {
-    const raw = e.error as { metadata?: { provider_name?: unknown } } | undefined;
-    return JSON.stringify({
-      model: MODEL, ...at, ...fields,
-      // "stream": the provider answered 200 and reported the error while it was writing
-      http: e.status ?? (e instanceof OpenAI.APIConnectionError ? "none" : "stream"), code: codeOf(e.code), type: codeOf(e.type),
-      provider: raw?.metadata?.provider_name ?? API_HOST, requestId: e.requestID ?? undefined,
-    });
-  }
-  return JSON.stringify({ model: MODEL, ...at, ...fields, stack });
-}
-
-/**
  * What the person reads when a call failed: what happened and what to do, never the provider's own words. The server
- * log gets failureFields with `at`, where the call was made. The same reasons stand beside the chat's retry button,
+ * log gets who failed and how, with `at`, where the call was made. The same reasons stand beside the chat's retry button,
  * after "Translation failed:", under a file in the knowledge base and in what the connector reports, so they name no button.
  */
-export function describeAiError(e: unknown, at: Record<string, unknown> = {}): Message {
+export function describeAiError(e: unknown, at: At = {}): Message {
   if (e instanceof AiFailure) return e.said;
   if (e instanceof AiNotConfigured) {
-    console.error("[webdeck] AI is unavailable:", e.message);
-    return msg("ai.unavailable");
-  }
-  if (e instanceof OpenAI.AuthenticationError) {
-    console.error(`[webdeck] AI is unavailable: the provider rejected OPENAI_API_KEY (HTTP ${e.status})`, failureFields(e, at));
+    logFailure("AI is unavailable: OPENAI_API_KEY is not set");
     return msg("ai.unavailable");
   }
   const api = e instanceof OpenAI.APIError ? e : null;
+  const provider = (api?.error as { metadata?: { provider_name?: unknown } } | undefined)?.metadata?.provider_name;
+  const where: At = { model: MODEL, ...at, ...(api && {
+    // "stream": the provider answered 200 and reported the error while it was writing
+    http: api.status ?? (api instanceof OpenAI.APIConnectionError ? "none" : "stream"),
+    provider: typeof provider === "string" ? provider.replace(/\s+/g, "-") : API_HOST, requestId: api.requestID ?? undefined,
+  }) };
+  if (e instanceof OpenAI.AuthenticationError) {
+    logFailure("AI is unavailable: the provider rejected OPENAI_API_KEY (HTTP 401)", e, where);
+    return msg("ai.unavailable");
+  }
   // an error sent while streaming has no HTTP status; its code is one with some providers (OpenRouter)
   const status = api ? api.status ?? (Number(api.code) || undefined) : undefined;
-  console.error("[webdeck] AI call failed", failureFields(e, at));
+  logFailure("AI call failed", e, where);
   if (e instanceof LengthFinishReasonError) return msg("ai.tooLong");
   if (e instanceof ContentFilterFinishReasonError) return msg("ai.refused");
   if (e instanceof OpenAI.APIConnectionError) return msg("ai.unreachable");

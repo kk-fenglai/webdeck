@@ -2,7 +2,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { events, publications, visitors, visits } from "@/lib/db/schema";
-import { failureLog } from "@/lib/errors";
+import { logFailure } from "@/lib/errors";
 import { deviceFromUA } from "@/lib/ua";
 import { notifyVisit } from "@/lib/notify";
 
@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
       try {
         if (isNewVisit) await notifyVisit({ publicationId: pub.id, visitId: body.sid.slice(0, 64), visitorId: visitor.id, kind: visitCount <= 1 ? "first_open" : "repeat_open" });
         for (const c of clicks) await notifyVisit({ publicationId: pub.id, visitId: body.sid.slice(0, 64), visitorId: visitor.id, kind: "click", action: c.a });
-      } catch (e) { console.error("[webdeck notify]", failureLog(e, { publication: pub.id })); }
+      } catch (e) { logFailure("notify", e, { publication: pub.id }); }
     });
   }
   return NextResponse.json({ ok: true });

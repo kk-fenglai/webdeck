@@ -5,7 +5,7 @@ import { accessFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
 import { protectHtml } from "@/lib/slides/sharing";
 import { renderPdf } from "@/lib/slides/pdf";
-import { failureLog } from "@/lib/errors";
+import { logFailure } from "@/lib/errors";
 import { msg, type Refused } from "@/lib/i18n/errors";
 
 export const maxDuration = 60;
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   try {
     pdf = await renderPdf(html);
   } catch (e) {
-    console.error("[webdeck] pdf export", failureLog(e, { deck: deck.id, ms: Date.now() - started }));
+    logFailure("pdf export", e, { deck: deck.id, ms: Date.now() - started });
     return NextResponse.json({ error: msg("pdf.failed") } satisfies Refused, { status: 500 });
   }
   const name = encodeURIComponent(deck.title.replace(/[\\/:*?"<>|]+/g, "-")) + ".pdf";

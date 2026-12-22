@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { themeIndex } from "@webdeck/deck";
 import { COPY_RULES } from "@/lib/ai/style-rules";
-import { failureLog } from "@/lib/errors";
+import { logFailure } from "@/lib/errors";
 import { MAX_MESSAGE } from "@/lib/slides/run-turn";
 import { appUrl } from "@/lib/urls";
 import { ConnectorError, MAX_SLIDES } from "./content";
@@ -170,7 +170,7 @@ export async function answer(msg: Rpc, m: Caller, later: Later): Promise<object 
         return result(msg.id, text(JSON.stringify(await found.run(m, args.data, later), null, 2)));
       } catch (e) {
         if (e instanceof ConnectorError) return result(msg.id, text(e.message, true));
-        console.error("[webdeck] connector", failureLog(e, { tool: found.name }));
+        logFailure("connector", e, { tool: found.name });
         return result(msg.id, text("WebDeck could not finish this because of an internal error, and it may not have been saved. Check with read_page or list_pages before you try again; if it keeps happening, tell the user to contact the site's administrator.", true));
       }
     }
