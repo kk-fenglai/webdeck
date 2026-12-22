@@ -1,0 +1,70 @@
+"use client";
+import Link from "next/link";
+import { useActionState, useState } from "react";
+import { useT } from "@/components/i18n";
+import { Field } from "@/components/ui";
+import { loginUrl } from "@/lib/next-path";
+import { passwordLogin, register } from "./actions";
+
+const SUBMIT = "btn-primary h-[52px] w-full text-[17px]";
+
+type Props = { next: string; passwordMin: number };
+
+export function PasswordForm({ next, passwordMin, notice }: Props & { notice: string | null }) {
+  const t = useT();
+  const [state, action, pending] = useActionState(passwordLogin, null);
+  const error = state ? t(state.error, { n: passwordMin }) : notice;
+  return (
+    <form action={action} className="mt-8 space-y-6">
+      <input type="hidden" name="next" value={next} />
+      <Field label={t("工作邮箱")}>
+        <input name="email" type="email" required autoFocus defaultValue={state?.email} autoComplete="email" placeholder="you@company.com" className="input" />
+      </Field>
+      <Field label={t("密码")}>
+        <input name="password" type="password" required autoComplete="current-password" className="input" />
+      </Field>
+      {error && <p role="alert" className="note-warn">{error}</p>}
+      <button className={SUBMIT} type="submit" disabled={pending}>{t("登录")}</button>
+      <p className="flex justify-between text-[14px]">
+        <Link href={loginUrl(next, { mode: "register" })} className="link">{t("注册新账号")}</Link>
+        <Link href={loginUrl(next, { mode: "link" })} className="link">{t("用邮件链接登录")}</Link>
+      </p>
+    </form>
+  );
+}
+
+export function RegisterForm({ next, passwordMin }: Props) {
+  const t = useT();
+  const [state, action, pending] = useActionState(register, null);
+  const [mismatch, setMismatch] = useState(false);
+  const error = mismatch ? t("两次输入的密码不一致。") : state && !pending ? t(state.error, { n: passwordMin }) : null;
+  // Two different passwords never leave the browser, so nothing typed is lost.
+  const check = (e: React.FormEvent<HTMLFormElement>) => {
+    const typed = new FormData(e.currentTarget);
+    const differ = typed.get("password") !== typed.get("confirm");
+    setMismatch(differ);
+    if (differ) e.preventDefault();
+  };
+  return (
+    <form action={action} onSubmit={check} className="mt-8 space-y-6">
+      <input type="hidden" name="next" value={next} />
+      <Field label={t("工作邮箱")}>
+        <input name="email" type="email" required autoFocus defaultValue={state?.email} autoComplete="email" placeholder="you@company.com" className="input" />
+      </Field>
+      <Field label={t("姓名（可选）")}>
+        <input name="name" autoComplete="name" defaultValue={state?.name} className="input" />
+      </Field>
+      <div className="grid gap-6 sm:grid-cols-2">
+        <Field label={t("密码（至少 {n} 位）", { n: passwordMin })}>
+          <input name="password" type="password" required minLength={passwordMin} autoComplete="new-password" className="input" />
+        </Field>
+        <Field label={t("确认密码")}>
+          <input name="confirm" type="password" required minLength={passwordMin} autoComplete="new-password" className="input" />
+        </Field>
+      </div>
+      {error && <p role="alert" className="note-warn">{error}</p>}
+      <button className={SUBMIT} type="submit" disabled={pending}>{t("注册并登录")}</button>
+      <p className="text-[14px] text-muted">{t("已有账号？")}<Link href={loginUrl(next)} className="link">{t("去登录")}</Link></p>
+    </form>
+  );
+}

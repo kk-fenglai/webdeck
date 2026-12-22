@@ -1,36 +1,18 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { AuthError } from "next-auth";
-import { eq } from "drizzle-orm";
-import { signIn } from "@/lib/auth";
 import { currentUser } from "@/lib/tenant";
-import { db } from "@/lib/db";
-import { users } from "@/lib/db/schema";
-import { hashUserPassword, PASSWORD_MIN } from "@/lib/password";
+import { PASSWORD_MIN } from "@/lib/password";
 import { Field } from "@/components/ui";
 import { LangSwitch } from "@/components/i18n";
 import { getI18n } from "@/lib/i18n/server";
+import { loginUrl, safeNext } from "@/lib/next-path";
+import { sendLink } from "./actions";
+import { PasswordForm, RegisterForm } from "./forms";
 
 export async function generateMetadata() { return { title: (await getI18n()).t("登录") }; }
 
 type Mode = "password" | "register" | "link";
-type SP = { sent?: string; error?: string; next?: string; mode?: string; email?: string; name?: string };
-
-/** Only allow same-site relative paths after login. */
-function safeNext(v: unknown) {
-  const s = String(v ?? "/home");
-  return s.startsWith("/") && !s.startsWith("//") && !s.startsWith("/\\") ? s : "/home";
-}
-
-const ERRORS: Record<string, string> = {
-  "1": "登录链接无效或已过期，请重新发送。",
-  cred: "邮箱或密码不正确。",
-  exists: "这个邮箱已经注册过了，请直接登录。",
-  linkonly: "这个邮箱之前用邮件链接登录过。请先用邮件链接登录，再到「设置」里设置密码。",
-  short: "密码至少 {n} 位。",
-  mismatch: "两次输入的密码不一致。",
-  invalid: "请填写有效的邮箱和密码。",
-};
+type SP = { sent?: string; error?: string; next?: string; mode?: string };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
@@ -38,60 +20,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const next = safeNext(sp.next);
   if (await currentUser()) redirect(next);
   const mode: Mode = sp.mode === "register" || sp.mode === "link" ? sp.mode : "password";
-
-  const back = (m: Mode, extra: Record<string, string> = {}) => {
-    const q = new URLSearchParams({ ...(m !== "password" ? { mode: m } : {}), ...(next !== "/home" ? { next } : {}), ...extra });
-    const s = q.toString();
-    return `/login${s ? `?${s}` : ""}`;
-  };
-
-  async function sendLink(formData: FormData) {
-    "use server";
-    const email = String(formData.get("email") ?? "").trim().toLowerCase();
-    const to = safeNext(formData.get("next"));
-    if (!email) return;
-    await signIn("resend", { email, redirectTo: to, redirect: false });
-    redirect("/login?sent=1");
-  }
-
-  async function passwordLogin(formData: FormData) {
-    "use server";
-    const email = String(formData.get("email") ?? "").trim().toLowerCase();
-    const password = String(formData.get("password") ?? "");
-    const to = safeNext(formData.get("next"));
-    const fail = `/login?${new URLSearchParams({ error: "cred", email, ...(to !== "/home" ? { next: to } : {}) })}`;
-    let ok = false;
-    try {
-      await signIn("password", { email, password, redirect: false });
-      ok = true;
-    } catch (e) {
-      if (!(e instanceof AuthError)) throw e;
-    }
-    redirect(ok ? to : fail);
-  }
-
-  async function register(formData: FormData) {
-    "use server";
-    const email = String(formData.get("email") ?? "").trim().toLowerCase();
-    const name = String(formData.get("name") ?? "").trim();
-    const password = String(formData.get("password") ?? "");
-    const confirm = String(formData.get("confirm") ?? "");
-    const to = safeNext(formData.get("next"));
-    const err = (code: string) => redirect(`/login?${new URLSearchParams({ mode: "register", error: code, email, ...(to !== "/home" ? { next: to } : {}) })}`);
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password) err("invalid");
-    if (password.length < PASSWORD_MIN) err("short");
-    if (password !== confirm) err("mismatch");
-    const [existing] = await db.select({ id: users.id, passwordHash: users.passwordHash }).from(users).where(eq(users.email, email)).limit(1);
-    if (existing) err(existing.passwordHash ? "exists" : "linkonly");
-    await db.insert(users).values({ email, name: name || null, passwordHash: await hashUserPassword(password) });
-    await signIn("password", { email, password, redirect: false });
-    redirect(to);
-  }
-
-  const err = sp.error ? t(ERRORS[sp.error] ?? ERRORS["1"], { n: PASSWORD_MIN }) : null;
-  const input = "input";
+  // Auth.js sends a failed email link back here; the forms answer their own errors.
+  const linkError = sp.error ? t("登录链接无效或已过期，请重新发送。") : null;
   const title = t(sp.sent ? "邮件已发出" : mode === "register" ? "注册" : "登录");
-  const submit = "btn-primary h-[52px] w-full text-[17px]";
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-6 py-12">
@@ -107,49 +38,16 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <form action={sendLink} className="mt-8 space-y-6">
               <input type="hidden" name="next" value={next} />
               <Field label={t("工作邮箱")}>
-                <input name="email" type="email" required autoFocus defaultValue={sp.email} placeholder="you@company.com" className={input} />
+                <input name="email" type="email" required autoFocus placeholder="you@company.com" className="input" />
               </Field>
-              {err && <p className="note-warn">{err}</p>}
-              <button className={submit} type="submit">{t("发送登录链接")}</button>
-              <p className="text-[14px] text-muted">{t("无需密码。第一次登录会自动创建账号。")}<Link href={back("password")} className="link ml-1">{t("改用密码登录")}</Link></p>
+              {linkError && <p className="note-warn">{linkError}</p>}
+              <button className="btn-primary h-[52px] w-full text-[17px]" type="submit">{t("发送登录链接")}</button>
+              <p className="text-[14px] text-muted">{t("无需密码。第一次登录会自动创建账号。")}<Link href={loginUrl(next)} className="link ml-1">{t("改用密码登录")}</Link></p>
             </form>
           ) : mode === "register" ? (
-            <form action={register} className="mt-8 space-y-6">
-              <input type="hidden" name="next" value={next} />
-              <Field label={t("工作邮箱")}>
-                <input name="email" type="email" required autoFocus defaultValue={sp.email} autoComplete="email" placeholder="you@company.com" className={input} />
-              </Field>
-              <Field label={t("姓名（可选）")}>
-                <input name="name" autoComplete="name" defaultValue={sp.name} className={input} />
-              </Field>
-              <div className="grid gap-6 sm:grid-cols-2">
-                <Field label={t("密码（至少 {n} 位）", { n: PASSWORD_MIN })}>
-                  <input name="password" type="password" required minLength={PASSWORD_MIN} autoComplete="new-password" className={input} />
-                </Field>
-                <Field label={t("确认密码")}>
-                  <input name="confirm" type="password" required minLength={PASSWORD_MIN} autoComplete="new-password" className={input} />
-                </Field>
-              </div>
-              {err && <p className="note-warn">{err}</p>}
-              <button className={submit} type="submit">{t("注册并登录")}</button>
-              <p className="text-[14px] text-muted">{t("已有账号？")}<Link href={back("password")} className="link">{t("去登录")}</Link></p>
-            </form>
+            <RegisterForm next={next} passwordMin={PASSWORD_MIN} />
           ) : (
-            <form action={passwordLogin} className="mt-8 space-y-6">
-              <input type="hidden" name="next" value={next} />
-              <Field label={t("工作邮箱")}>
-                <input name="email" type="email" required autoFocus defaultValue={sp.email} autoComplete="email" placeholder="you@company.com" className={input} />
-              </Field>
-              <Field label={t("密码")}>
-                <input name="password" type="password" required autoComplete="current-password" className={input} />
-              </Field>
-              {err && <p className="note-warn">{err}</p>}
-              <button className={submit} type="submit">{t("登录")}</button>
-              <p className="flex justify-between text-[14px]">
-                <Link href={back("register")} className="link">{t("注册新账号")}</Link>
-                <Link href={back("link")} className="link">{t("用邮件链接登录")}</Link>
-              </p>
-            </form>
+            <PasswordForm next={next} passwordMin={PASSWORD_MIN} notice={linkError} />
           )}
         </div>
       </div>

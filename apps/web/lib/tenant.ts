@@ -1,9 +1,11 @@
 import { cache } from "react";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { eq, and } from "drizzle-orm";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { members, orgs, users } from "@/lib/db/schema";
+import { loginUrl, PATH_HEADER } from "@/lib/next-path";
 
 export type Membership = {
   user: { id: string; email: string; name: string | null };
@@ -28,10 +30,10 @@ export const currentMembership = cache(async (): Promise<Membership | null> => {
   return { user: { id: u.id, email: u.email!, name: u.name }, org: rows[0].org, member: rows[0].member };
 });
 
-/** Redirects to /login or /onboarding as needed; returns the membership otherwise. */
+/** Redirects to /login (and back here afterwards) or /onboarding as needed; returns the membership otherwise. */
 export async function requireMembership(): Promise<Membership> {
   const u = await currentUser();
-  if (!u) redirect("/login");
+  if (!u) redirect(loginUrl((await headers()).get(PATH_HEADER)));
   const m = await currentMembership();
   if (!m) redirect("/onboarding");
   return m;
