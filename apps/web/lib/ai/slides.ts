@@ -33,10 +33,10 @@ Page style
 const RULES = `
 Numbers
 - Never write a number, percentage or amount from the sources as literal text in a slide. Write {{v:key}} and define the value in the <data> block. Keys are lowercase letters, digits and underscores.
-- A number you calculate (sum, difference, product, growth rate, ratio, average) must be declared as a value with source {"kind":"derived","op":"sum"|"diff"|"product"|"pct_change"|"ratio"|"avg","of":[keys of other values]}. diff is of[0]-of[1]; product multiplies all of them (quantity × unit price); pct_change is (of[0]-of[1])/of[1] in percent; ratio is of[0]/of[1]. The server recomputes the value from the op, so the op must be the calculation you mean: never stand in one op for another. A calculation these ops cannot express in one step is built from several derived values; if that is not possible, write [[待补充：…]]. Do the arithmetic yourself for "value" and use the same unit rules. Never calculate a figure in your head and write it as a plain value.
+- A number you calculate (sum, difference, product, growth rate, ratio, average) must be declared as a value with source {"kind":"derived","op":"sum"|"diff"|"product"|"pct_change"|"ratio"|"avg","of":[keys of other values]}. diff is of[0]-of[1]; product multiplies all of them (quantity × unit price); pct_change is (of[0]-of[1])/of[1] in percent; ratio is of[0]/of[1]. A share of a whole (成交占比, a conversion rate, a margin) is a ratio with "of":[part, whole] and unit "%"; pct_change only compares one measure at two times, "of":[new, old]. The server recomputes the value from the op, so the op must be the calculation you mean: never stand in one op for another. A calculation these ops cannot express in one step is built from several derived values; if that is not possible, write [[待补充：…]]. Do the arithmetic yourself for "value" and use the same unit rules. Never calculate a figure in your head and write it as a plain value.
 - A value read from a spreadsheet has source {"kind":"cell","fileId":…,"sheet":…,"cell":"B2"}; the value must equal that cell. A value read from a document has source {"kind":"quote","fileId":…,"page":N,"quote":"exact words copied from the page"}.
 - A value the employee told you in chat, with no file behind it, has "source": null. It is kept only if the employee actually wrote that number in this conversation.
-- Never write a "display" text: the server decides how a value is shown (value + unit; a spreadsheet percentage shows as the sheet shows it).
+- Never write a "display" text: the server decides how a value is shown (value + unit; a spreadsheet percentage shows as the sheet shows it). The unit is already part of what {{v:key}} shows, so never write it again after the reference: "起订 {{v:moq}}", not "起订 {{v:moq}} 个".
 - If the source files contain "${SOURCE_TRUNCATED}", everything after it was not sent to you: never guess figures from the part you did not see; mark them [[待补充：…]].
 - Every fact you cannot source: write [[待补充：what is missing]] in the slide instead of guessing. Never invent figures, names or reasons, and do not add steps, warnings or advice that neither the sources nor the employee gave.
 - Charts go on a slide as {{chart:key}} and are defined in <data>: {"key","type":"bar"|"line"|"table","title","categories":[…],"series":[{"name","valueKeys":[value keys, one per category]}]}. Only reference keys that you define in <data> or that already exist in the current values.
@@ -51,9 +51,11 @@ one slide of Markdown
 <slide>…</slide>
 <reply>a short note for the employee: the outline, which items are marked 待补充, and where each changed number comes from</reply>
 
-The <reply> is read by someone who has never seen this format. Write it in plain words, in the language of the slides: no {{…}}, no [[…]], no keys, tags or other syntax. Say "the version number" rather than a key, and "marked as to be filled in" rather than a placeholder's markup.
+The <reply> is read by someone who has never seen this format. Write it in plain words, in the language of the slides: no {{…}}, no [[…]], no keys, tags or other syntax. Say "the version number" rather than a key, and "marked as to be filled in" rather than a placeholder's markup. Do not state how many slides there are, and mention a cover only if one of the slides has the cover class.
 
-Emit <data> first, then the slides in order, then <reply>. Valid JSON in <data>, with only the values and charts that are new or changed. When asked to change one slide, output exactly one <slide> that replaces it.`;
+When the instruction gives no idea at all of what to make or change (only punctuation, a stray character) and no file explains it, write no <data> and no <slide>: output only a <reply> that asks, in one short question, what the person wants.
+
+Emit <data> first, then the slides in order, then <reply>. Valid JSON in <data>, with only the values and charts that are new or changed. When asked to change one slide, output exactly one <slide> that replaces it. When you revise a page and output all its slides, copy every slide the instruction does not ask to change exactly as it is, word for word and in its own language.`;
 
 /** The system prompt for a department's report. */
 export const REPORT_SYSTEM = REPORT_STYLE + RULES;
@@ -70,6 +72,8 @@ export type ReportStreamOpts = {
   orgId: string; deckId: string; userId: string; theme: string; lang: string;
   /** A web page rather than a department's report: the content decides the structure and the language. */
   page: boolean;
+  /** The author's company, a fact the page may state. */
+  company: string;
   history: { role: "user" | "assistant"; content: string }[];
   instruction: string; markdown: string; data: DeckData;
   slideIndex: number | null; sources: SourceFile[];
@@ -88,10 +92,10 @@ export function reportUserMessage(o: ReportStreamOpts) {
   const scope = o.slideIndex === null
     ? o.markdown.trim() ? `Current report Markdown (revise it as instructed and output all slides):\n<report>\n${o.markdown}\n</report>` : "There is no report yet: write all slides."
     : `Change only slide ${o.slideIndex + 1}. Current slide Markdown:\n<slide>\n${o.markdown}\n</slide>\nOutput exactly one <slide> that replaces it.`;
-  const language = o.page
-    ? `Page language: the language the instruction at the end is written in, unless it asks for another one. When the instruction only asks to make or update the page from the files and says nothing more, use the language the files are written in (the page was started in ${o.lang})`
-    : `Report language: ${o.lang}`;
-  return `${language}\n\nSource files:\n${sourcesText(o.sources)}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${dataText(Object.values(o.data.values), Object.values(o.data.charts))}\n\n${scope}\n\nInstruction: ${o.instruction}`;
+  const language = !o.page ? `Report language: ${o.lang}`
+    : o.markdown.trim() ? "Page language: the language the current page is written in, whatever language the instruction is in. Only an instruction that asks for a translation or names another language changes it"
+    : `Page language: the language the instruction at the end is written in, unless it asks for another one. When the instruction only asks to make or update the page from the files and says nothing more, use the language the files are written in (the page was started in ${o.lang})`;
+  return `${language}\n\nThe author's company: ${o.company} (a known fact: where the page names the sender, use it instead of a placeholder)\n\nSource files:\n${sourcesText(o.sources)}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${dataText(Object.values(o.data.values), Object.values(o.data.charts))}\n\n${scope}\n\nInstruction: ${o.instruction}`;
 }
 
 const problem = (r: Repair) => r.cause.kind === "truncated" ? "it reached the output length limit and was cut off" : `it was rejected: ${r.cause.reason}`;
@@ -174,7 +178,7 @@ async function* mockChunks(o: ReportStreamOpts): AsyncGenerator<string> {
   const sheetFile = o.sources.find((f) => f.sheets?.length);
   const data = sheetFile ? JSON.stringify(MOCK_DATA).replaceAll('"fileId":"q3-sales.xlsx"', `"fileId":${JSON.stringify(sheetFile.id)}`) : JSON.stringify(MOCK_DATA);
   const cited = sheetFile?.name ?? "q3-sales.xlsx";
-  const text = o.slideIndex === null
+  const text = !/[\p{L}\p{N}]/u.test(o.instruction) ? "<reply>想做什么内容？说一句就行，比如「给客户做一份报价」。</reply>" : o.slideIndex === null
     ? `<data>${data}</data>\n${MOCK_SLIDES.map((s) => `<slide>\n${s}\n</slide>`).join("\n")}\n<reply>已生成 8 页：结论、收入、客户、风险、下一步。流失原因和前三客户占比标了待补充；收入数字来自 ${cited}。</reply>`
     : `<data>${JSON.stringify({ values: [], charts: [] })}</data>\n<slide>\n${o.markdown.trim()}\n\n<!-- revised: ${o.instruction} -->\n</slide>\n<reply>已按要求改了第 ${o.slideIndex + 1} 页。</reply>`;
   for (let i = 0; i < text.length; i += MOCK_CHUNK) yield text.slice(i, i + MOCK_CHUNK);

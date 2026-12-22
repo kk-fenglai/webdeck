@@ -3,7 +3,7 @@
 import { and, count, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
-import { deckCharts, deckMessages, deckSources, deckValues, decks, generations, knowledgeFiles, publications } from "@/lib/db/schema";
+import { deckMessages, deckSources, decks, generations, knowledgeFiles, publications } from "@/lib/db/schema";
 import type { Membership } from "@/lib/tenant";
 import type { DeckKind } from "@/lib/kinds";
 import { createPageVersion, createVersion, currentPageVersion } from "@/lib/publish";
@@ -11,7 +11,7 @@ import { acquireLock, lockState, releaseLock } from "@/lib/pages/lock";
 import { projectHref } from "@/lib/projects";
 import { isRunning } from "@/lib/slides/running";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
-import { loadDeckData } from "@/lib/slides/store";
+import { loadDeckData, replaceDeckData } from "@/lib/slides/store";
 import { assembleMarkdown, reportSlides } from "@/lib/slides/turn";
 import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
 import { pageLang } from "@/lib/first-turn";
@@ -36,7 +36,7 @@ async function own(m: Membership, id: string) {
 
 /**
  * Whether an AI turn holds the page now. The lock lives in the database, so this holds whichever server instance is
- * writing; the in-process mark covers a studio turn on slides, which takes no lock.
+ * writing; the in-process mark covers a turn here that outlasted its lock.
  */
 const busy = (deck: Pick<Deck, "id" | "lockedBy" | "lockedUntil">) => isRunning(deck.id) || lockState(deck, "", new Date()) !== "free";
 const STILL_WRITING = "WebDeck is still writing this page. Wait until read_page reports the status \"ready\", then read it and make your change.";
@@ -104,12 +104,7 @@ type Content = { slides?: string[]; values?: ValueInput[]; charts?: ChartInput[]
 async function save(tx: Parameters<Parameters<typeof withTransaction>[0]>[0], m: Membership, deck: typeof decks.$inferSelect, markdown: string, data: DeckData) {
   const problem = contentProblem(reportSlides(markdown), data);
   if (problem) throw new ConnectorError(problem);
-  await tx.delete(deckValues).where(eq(deckValues.deckId, deck.id));
-  await tx.delete(deckCharts).where(eq(deckCharts.deckId, deck.id));
-  const values = Object.values(data.values).map((v) => ({ deckId: deck.id, key: v.key, data: v }));
-  const charts = Object.values(data.charts).map((c) => ({ deckId: deck.id, key: c.key, data: c }));
-  if (values.length) await tx.insert(deckValues).values(values);
-  if (charts.length) await tx.insert(deckCharts).values(charts);
+  await replaceDeckData(deck.id, data, tx);
   await createVersion(deck, m.org, markdown, m.user.id, VERSION_NOTE, data, tx);
   const [saved] = await tx.select({ updatedAt: decks.updatedAt }).from(decks).where(eq(decks.id, deck.id)).limit(1);
   return revisionOf(saved);

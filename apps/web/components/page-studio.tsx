@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FileText, Send } from "lucide-react";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
@@ -10,6 +10,8 @@ import type { StudioMessage } from "@/components/slides-studio";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
 import { AttachmentChips, useAttachments } from "@/components/studio/attachments";
 import { Dialog } from "@/components/studio/dialog";
+import { EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
+import { heldText, useLock } from "@/components/studio/use-lock";
 import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
 import { StudioShell } from "@/components/studio/studio-shell";
@@ -23,13 +25,6 @@ import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from 
 import { takeFirstTurn, type FirstTurn } from "@/lib/first-turn";
 import { reportOptions } from "@/app/(admin)/slides/actions";
 import { deletePage, restorePageVersion, updatePageInfo } from "@/app/(admin)/pages/actions";
-
-/**
- * Lock polling runs only while the page is held, and never while the tab is hidden or this studio's own turn runs. A free
- * page is not polled, so an open tab does not keep the database awake: the lock is read again when the tab comes back
- * into view or focus, and a turn that races someone else's gets a 409 from the chat route.
- */
-const HELD_POLL_MS = 5_000;
 
 /** Where this studio's own turn is, in the order the server reports it. */
 type TurnPhase =
@@ -72,7 +67,6 @@ export function PageStudio(props: PageStudioProps) {
   const [files, setFiles] = useState(props.files);
   const [turn, setTurn] = useState<TurnPhase | null>(null);
   const [turnError, setTurnError] = useState<string | null>(null);
-  const [lock, setLock] = useState(props.lock);
   const [versionId, setVersionId] = useState(props.lock.versionId);
   const [text, setText] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -87,27 +81,14 @@ export function PageStudio(props: PageStudioProps) {
     setMessages(props.messages);
   }
 
-  const shownVersion = useRef(versionId);
-  shownVersion.current = versionId;
-  const refreshLock = useCallback(async () => {
-    const res = await fetch(`/api/pages/${deck.id}/lock`, { cache: "no-store" }).catch(() => null);
-    if (!res?.ok) return;
-    const next = (await res.json()) as LockView;
-    setLock(next);
-    if (next.versionId !== shownVersion.current) {
+  const { lock, setLock, refreshLock } = useLock({
+    deckId: deck.id, initial: props.lock, ownTurn: generating,
+    onRead: (next) => {
+      if (next.versionId === versionId) return;
       setVersionId(next.versionId);
       router.refresh(); // messages, versions and link status of the new version
-    }
-  }, [deck.id, router]);
-
-  useEffect(() => {
-    if (generating) return;
-    const poll = () => { if (!document.hidden) void refreshLock(); };
-    const timer = lock.state === "free" ? undefined : setInterval(poll, HELD_POLL_MS);
-    document.addEventListener("visibilitychange", poll);
-    window.addEventListener("focus", poll);
-    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", poll); window.removeEventListener("focus", poll); };
-  }, [generating, lock.state, refreshLock]);
+    },
+  });
 
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -122,6 +103,7 @@ export function PageStudio(props: PageStudioProps) {
     const ctrl = new AbortController();
     abort.current = ctrl;
     let finished = false;
+    let stored = false;
     let reply = "";
     let failure: string | null = null;
     try {
@@ -148,6 +130,7 @@ export function PageStudio(props: PageStudioProps) {
         for (const ev of parsed.events) {
           const payload = JSON.parse(ev.data);
           if (ev.event === "turn") {
+            stored = true;
             setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
             setTurn({ step: "thinking" });
           } else if (ev.event === "progress") setTurn({ step: "writing", chars: payload.chars });
@@ -163,10 +146,13 @@ export function PageStudio(props: PageStudioProps) {
           }
         }
       }
-      if (!finished) throw new Error(t("连接中断，没有保存"));
+      if (!finished) throw new Error(t("连接中断"));
     } catch (e) {
       // an abort we started on a model error still reports that error; an abort on unmount reports nothing
-      if (failure || !ctrl.signal.aborted) setTurnError(failure ?? (e as Error).message);
+      if (failure) setTurnError(failure);
+      // the connection broke, not the turn: it goes on, or has ended, on the server, so wait for it like after a reload
+      else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", versionId });
+      else if (!ctrl.signal.aborted) setTurnError((e as Error).message);
     } finally {
       setTurn(null);
       abort.current = null;
@@ -192,9 +178,7 @@ export function PageStudio(props: PageStudioProps) {
 
   const hasContent = versionId !== null;
   // another person's turn, or this person's in another tab: the composer waits until the lock is free
-  const heldBy = generating || lock.state === "free" ? null
-    : lock.state === "mine" ? t("你正在另一个窗口让 AI 修改")
-    : lock.name ? t("{name} 正在让 AI 修改", { name: lock.name }) : t("有人正在让 AI 修改");
+  const heldBy = generating ? null : heldText(t, lock);
 
   const sendComposer = () => {
     // files alone are a request too: the sentence nobody typed is filled in
@@ -250,7 +234,7 @@ export function PageStudio(props: PageStudioProps) {
       <MoreMenu items={moreItems} />
       <ShareDialog deckId={deck.id} access={access} open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
       {canEdit && (
-        <button type="button" disabled={!hasContent || generating} aria-label={t(kind.primary)} className="btn-primary h-9 gap-1.5 px-3" onClick={() => setDialog("publish")}>
+        <button type="button" disabled={!hasContent || generating || heldBy !== null} aria-label={t(kind.primary)} className="btn-primary h-9 gap-1.5 px-3" onClick={() => setDialog("publish")}>
           <Send size={16} /><span className="hidden sm:inline">{t(kind.primary)}</span>
         </button>
       )}
@@ -272,7 +256,10 @@ export function PageStudio(props: PageStudioProps) {
     </div>
   );
 
-  const status = turn && turnStep(turn);
+  const timeline = markFailedTurns(messages);
+  const last = timeline.at(-1);
+  const retry = (m: StudioMessage) => void send(m.content, m.attachments.filter((a) => a.name), m.id);
+  const status = turn ? turnStep(turn) : heldBy !== null ? { title: heldBy, detail: t("写好后会自动显示在这里") } : null;
   function turnStep(phase: TurnPhase): TurnStep {
     switch (phase.step) {
       case "start": return { title: t("开始干活"), detail: t("收到，正在叫醒 AI") };
@@ -288,9 +275,9 @@ export function PageStudio(props: PageStudioProps) {
   const panels = [
     {
       key: "ai" as const, label: t(kind.panels[0].label),
-      body: <ReportChat canEdit={canEdit} messages={markFailedTurns(messages)} status={status} turnError={turnError}
+      body: <ReportChat canEdit={canEdit} messages={timeline} status={status} turnError={turnError}
         hint={t(canEdit ? "说一句要做什么页面，比如「做一个新品发布活动页，蓝色调」。可以拖入文件和图片。" : "这个页面你只能查看。")}
-        onRetry={(m) => void send(m.content, m.attachments.filter((a) => a.name), m.id)} />,
+        onRetry={retry} />,
     },
     ...(props.slots ? [
       { key: "analytics" as const, label: t(kind.panels[1].label), body: props.slots.analytics },
@@ -311,12 +298,15 @@ export function PageStudio(props: PageStudioProps) {
   );
 
   const canvas = hasContent ? (
+    <>
+    {canEdit && !generating && !heldBy && last?.failed && <div className="note mx-4 mt-3 shrink-0 bg-background"><UnfinishedTurn last={last} error={turnError} onRetry={retry} /></div>}
     <div className="relative flex min-h-0 flex-1 p-4">
       <iframe src={`/api/decks/${deck.id}/preview?v=${versionId}`} title={deck.title} className="size-full rounded-2xl border border-line bg-background" />
       {props.watermark && <div aria-hidden="true" data-watermark className="pointer-events-none absolute inset-4" style={{ backgroundImage: watermarkBackground(props.watermark.name, props.watermark.date) }} />}
     </div>
+    </>
   ) : (
-    <p className="m-auto text-base text-muted">{status ? status.title : t(canEdit ? "还没有内容。在右边说一句话，或拖入文件。" : "还没有内容。")}</p>
+    <EmptyCanvas status={status?.title ?? null} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
   );
 
   return (

@@ -1,10 +1,12 @@
 // Report storage: loading a deck's values, charts and source files, and saving one chat turn.
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
-import { deckCharts, deckMessages, deckSources, deckValues, decks, knowledgeFiles, type orgs } from "@/lib/db/schema";
+import { deckCharts, deckMessages, deckSources, deckValues, deckVersions, decks, knowledgeFiles, type orgs } from "@/lib/db/schema";
 import { findStyleProblems } from "@/lib/ai/style-rules";
+import { nextTitle } from "@/lib/first-turn";
 import { createVersion, type DbExecutor } from "@/lib/publish";
+import { checkDerived } from "./derived";
 import { mergeValues } from "./merge";
 import { validateValues, type SourceFile } from "./sources";
 import { assembleMarkdown, carryReferencedValues, dedupeByKey, otherSlideNotices, pickCharts, reportSlides, turnNotices } from "./turn";
@@ -21,6 +23,16 @@ export async function loadDeckData(deckId: string, exec: DbExecutor = db): Promi
     values: Object.fromEntries(values.map((r) => [r.key, r.data])),
     charts: Object.fromEntries(charts.map((r) => [r.key, r.data])),
   };
+}
+
+/** Makes `data` the deck's values and charts, dropping every other one. */
+export async function replaceDeckData(deckId: string, data: DeckData, exec: DbExecutor): Promise<void> {
+  await exec.delete(deckValues).where(eq(deckValues.deckId, deckId));
+  await exec.delete(deckCharts).where(eq(deckCharts.deckId, deckId));
+  const values = Object.values(data.values).map((v) => ({ deckId, key: v.key, data: v }));
+  const charts = Object.values(data.charts).map((c) => ({ deckId, key: c.key, data: c }));
+  if (values.length) await exec.insert(deckValues).values(values);
+  if (charts.length) await exec.insert(deckCharts).values(charts);
 }
 
 /** The files attached to this report (deck_sources), in the shape validateValues and the prompt expect. */
@@ -52,7 +64,7 @@ export async function saveTurn(opts: {
   const scope = slideIndex === null ? "deck" : "slide";
   const incomingValues = dedupeByKey(opts.values);
   const incomingCharts = dedupeByKey(opts.charts);
-  const validation = validateValues(incomingValues, await loadSources(deck.id), opts.userText);
+  const sources = await loadSources(deck.id);
 
   return withTransaction(async (tx) => {
     // Lock and re-read the deck so a Markdown edit saved during generation is the base for a slide replacement.
@@ -65,17 +77,14 @@ export async function saveTurn(opts: {
     ]);
     const current = Object.fromEntries(valueRows.map((r) => [r.key, r.data]));
     const currentCharts = Object.fromEntries(chartRows.map((r) => [r.key, r.data]));
+    const checked = checkDerived(incomingValues, current);
+    const validation = validateValues(checked.values, sources, opts.userText);
     const charts = pickCharts(currentCharts, incomingCharts, markdown, scope);
     const carried = scope === "deck" ? carryReferencedValues(current, validation.values, markdown, Object.values(charts)) : [];
     const merged = mergeValues(current, [...carried, ...validation.values], { scope });
     const data: DeckData = { values: merged.values, charts };
 
-    await tx.delete(deckValues).where(eq(deckValues.deckId, deck.id));
-    await tx.delete(deckCharts).where(eq(deckCharts.deckId, deck.id));
-    const valueInserts = Object.values(data.values).map((v) => ({ deckId: deck.id, key: v.key, data: v }));
-    const chartInserts = Object.values(data.charts).map((c) => ({ deckId: deck.id, key: c.key, data: c }));
-    if (valueInserts.length) await tx.insert(deckValues).values(valueInserts);
-    if (chartInserts.length) await tx.insert(deckCharts).values(chartInserts);
+    await replaceDeckData(deck.id, data, tx);
 
     const version = await createVersion(fresh, org, markdown, userId, opts.instruction.slice(0, 200), data, tx);
 
@@ -90,9 +99,34 @@ export async function saveTurn(opts: {
       // A correction to a manually edited value was not applied; sourceChanged reports it instead.
       corrected: validation.corrected.filter((c) => !current[c.key]?.edited),
       sourceChanged: merged.sourceChanged,
+      mismatched: checked.mismatched,
       styleProblems: findStyleProblems(slideIndex === null ? markdown : opts.slides.join("\n\n")),
     }), ...shared];
     await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: opts.reply, slideIndex, notices: notices.length ? notices : null });
     return { versionId: version.id, markdown, data, notices };
+  });
+}
+
+/** Stores the AI's answer to a message that asked for no change it could make: the conversation goes on, no version is made. */
+export async function saveReply(opts: { deckId: string; slideIndex: number | null; reply: string }): Promise<void> {
+  await db.insert(deckMessages).values({ deckId: opts.deckId, userId: null, role: "assistant", content: opts.reply, slideIndex: opts.slideIndex });
+}
+
+/**
+ * Makes an earlier version the draft again, as the newest version: its Markdown and the values and charts it was saved
+ * with, since later turns drop the ones they no longer use. Null when the deck has no such version.
+ */
+export async function restoreVersion(deckId: string, org: Org, userId: string, version: number): Promise<{ markdown: string; data: DeckData } | null> {
+  return withTransaction(async (tx) => {
+    const [fresh] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
+    const [old] = await tx.select({ markdown: deckVersions.markdown, data: deckVersions.data }).from(deckVersions)
+      .where(and(eq(deckVersions.deckId, deckId), eq(deckVersions.version, version))).limit(1);
+    if (!fresh || !old) return null;
+    if (old.data) await replaceDeckData(deckId, old.data, tx);
+    const data = old.data ?? (await loadDeckData(deckId, tx));
+    const title = nextTitle(fresh.title, fresh.markdown, old.markdown) ?? fresh.title;
+    if (title !== fresh.title) await tx.update(decks).set({ title }).where(eq(decks.id, deckId));
+    await createVersion({ ...fresh, title }, org, old.markdown, userId, `回退到第 ${version} 版`, data, tx);
+    return { markdown: old.markdown, data };
   });
 }

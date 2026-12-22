@@ -51,11 +51,12 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
   // What the iframe was loaded from, and the source its page shows now that edits were made in it.
   const [loaded, setLoaded] = useState({ html, mode });
   const [live, setLive] = useState(edit?.source);
-  // Each new `html` is judged once: a build of the source the page already shows is only taken note of.
-  const [seen, setSeen] = useState(html);
-  if (seen !== html || loaded.mode !== mode) {
-    setSeen(html);
-    if (loaded.mode !== mode || !(edit && edit.source === live)) {
+  // Each new `html` is judged once: the build of an edit made in the page is only taken note of. A new build of the same
+  // source is something else, such as a number changed in the data panel, which the page does not show yet.
+  const [seen, setSeen] = useState({ html, source: edit?.source });
+  if (seen.html !== html || loaded.mode !== mode) {
+    setSeen({ html, source: edit?.source });
+    if (loaded.mode !== mode || !(edit && edit.source === live && edit.source !== seen.source)) {
       setLoaded({ html, mode });
       setLive(edit?.source);
     }

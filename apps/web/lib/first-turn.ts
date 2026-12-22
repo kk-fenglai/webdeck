@@ -37,7 +37,7 @@ export function takeFirstTurn(store: Pick<Storage, "getItem" | "removeItem">, de
   }
 }
 
-/** A page started from one sentence is named after it until its first draft has a cover title. */
+/** A page started from one sentence is named after it until it has a cover title. */
 export const provisionalTitle = (message: string) => message.trim().slice(0, 40);
 
 /** The interface language a new page starts in. The AI itself writes in the language of the sentence. */
@@ -45,14 +45,22 @@ export function pageLang(text: string): "zh-CN" | "en" {
   return /[\u3400-\u9fff]/.test(text) ? "zh-CN" : "en";
 }
 
-/**
- * The name a page takes from its first draft: the cover's heading, when the page is still named after the sentence
- * that started it. Null when the author has named it, or the draft has no heading that names anything yet.
- */
-export function titleFromFirstDraft(current: string, firstMessage: string, markdown: string): string | null {
-  if (current !== provisionalTitle(firstMessage)) return null;
+/** The first heading as plain text: what a page is named after. Null when it names nothing yet, or holds a number that only shows once rendered. */
+export function coverTitle(markdown: string): string | null {
   const heading = markdown.match(/^#{1,2}\s+(.+?)\s*$/m)?.[1];
-  // a cover that is still a placeholder ("[[To confirm: company name]]") is not a name
-  if (!heading || heading.includes("[[")) return null;
-  return heading.replace(/\*\*|\{\{[^}]*\}\}/g, "").trim().slice(0, 120) || null;
+  // "[[To confirm: company name]]" is not a name, and "报价 {{v:total}}" without its value is half of one
+  if (!heading || heading.includes("[[") || heading.includes("{{")) return null;
+  const text = heading.replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\*\*|~~|`/g, "").replace(/\\([\\`*_~[\]<>#&])/g, "$1");
+  return text.trim().slice(0, 120).trim() || null;
+}
+
+/**
+ * The page's new name after its Markdown went from `before` to `after`, or null to keep `current`. A name taken from
+ * the sentence that started the page (one of `messages`) or from its cover follows the cover; a name the author chose
+ * stays.
+ */
+export function nextTitle(current: string, before: string, after: string, messages: string[] = []): string | null {
+  if (coverTitle(before) !== current && !messages.some((m) => provisionalTitle(m) === current)) return null;
+  const title = coverTitle(after);
+  return title === current ? null : title;
 }

@@ -111,7 +111,7 @@ export const decks = pgTable("decks", {
   currentVersionId: text("current_version_id"),
   status: text("status").$type<"draft" | "published" | "revoked">().notNull().default("draft"),
   kind: text("kind").$type<DeckKind>().notNull().default("slides"),
-  /** free pages: one editor at a time, see lib/pages/lock.ts */
+  /** one AI turn at a time, see lib/pages/lock.ts */
   lockedBy: text("locked_by").references(() => users.id),
   lockedUntil: timestamp("locked_until", { mode: "date" }),
   departmentId: text("department_id").references(() => departments.id),

@@ -108,7 +108,7 @@ body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-o
 @property --wd-web-muted { syntax: "<color>"; inherits: true; initial-value: #000; }
 @property --wd-web-line { syntax: "<color>"; inherits: true; initial-value: transparent; }
 :root { --wd-motion-dist: 32px; --wd-motion-dur: .8s; --wd-motion-gap: 90ms; }
-.wd-nav, .wd-hint, .wd-tip, .wd-more { display: none; }
+.wd-nav, .wd-hint, .wd-tip, .wd-more, .wd-swipe { display: none; }
 
 @media screen {
   body.wd-web {
@@ -184,6 +184,9 @@ body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-o
     font: 500 13px/1.4 var(--wd-font); color: var(--wd-web-fg); border-bottom: 1px solid var(--wd-web-line);
   }
   body.wd-web .wd-more:focus-visible, .wd-nav button:focus-visible { outline: 2px solid var(--wd-web-fg); outline-offset: 4px; }
+
+  body.wd-web .wd-swipe { display: block; margin: 0 0 10px; font: 500 13px/1.4 var(--wd-font); color: var(--wd-web-muted); transition: opacity .3s; }
+  body.wd-web .wd-swipe.wd-done { opacity: 0; }
 
   /* chrome */
   body.wd-web .wd-progress { height: 3px; transition: none; }

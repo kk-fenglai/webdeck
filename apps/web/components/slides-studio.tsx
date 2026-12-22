@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { Check, FileText, Play, Send, Trash2 } from "lucide-react";
 import { buildDeck, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
 import { useLang, useT } from "@/components/i18n";
@@ -14,16 +14,19 @@ import { StudioShell } from "@/components/studio/studio-shell";
 import { useHistory } from "@/components/studio/use-history";
 import { Canvas, type PreviewMode } from "@/components/studio/canvas";
 import { Dialog } from "@/components/studio/dialog";
+import { EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
+import { heldText, useLock } from "@/components/studio/use-lock";
 import { ThemeGrid } from "@/components/theme-grid";
 import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
 import { AttachmentChips, useAttachments } from "@/components/studio/attachments";
 import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
+import type { LockView } from "@/lib/pages/lock";
+import { translatePageMessage } from "@/lib/pages/messages";
 import { can } from "@/lib/slides/permissions-core";
 import { assembleMarkdown, removeSlide, reportSlides } from "@/lib/slides/turn";
 import { markFailedTurns, parseSse, previewMarkdown, streamingData } from "@/lib/slides/studio";
 import { deleteReport, restoreSlidesVersion, saveReportText, setReportTheme, submitReport } from "@/app/(admin)/slides/actions";
-import { translateMsg } from "@/lib/i18n/core";
 import { takeFirstTurn, type FirstTurn } from "@/lib/first-turn";
 
 export type StudioMessage = {
@@ -69,7 +72,10 @@ export type StudioProps = {
   watermark: { name: string; date: string } | null;
   brand: { primary?: string; secondary?: string };
   versions: { version: number; note: string; at: string }[];
-  publication: { url: string; version: number } | null;
+  /** `outdated`: the slides changed since the link was published. */
+  publication: { url: string; version: number; outdated: boolean } | null;
+  /** Whether an AI turn was writing the slides as the page loaded. */
+  lock: LockView;
   /** The page URL's query; old ?tab= values open the matching panel or dialog. */
   initialQuery: Record<string, string | undefined>;
   /** Server-rendered dialogs and the readers panel, for people who may edit; null for viewers. */
@@ -94,6 +100,8 @@ export function SlidesStudio(props: StudioProps) {
   const canManage = can(access.level, "manage", ctx);
   const [markdown, setMarkdown] = useState(props.markdown);
   const [data, setData] = useState(props.data);
+  /** The server's data a number was edited over; until the page is read again, the link is behind by that edit. */
+  const [editedOver, setEditedOver] = useState<DeckData | null>(null);
   const [theme, setTheme] = useState({ slug: deck.theme, css: props.themeCss });
   const [messages, setMessages] = useState(props.messages);
   const [files, setFiles] = useState(props.files);
@@ -122,8 +130,18 @@ export function SlidesStudio(props: StudioProps) {
   const abort = useRef<AbortController | null>(null);
   const router = useRouter();
 
+  // A turn this studio does not follow (started before a reload, in another window, by a colleague) ended: its result
+  // is on the server, and nothing here may be edited until it has arrived.
+  const [behind, setBehind] = useState(false);
+  const { lock, setLock, refreshLock } = useLock({
+    deckId: deck.id, initial: props.lock, ownTurn: turn !== null,
+    onRead: (next, before) => { if (next.state === "free" && before.state !== "free") { setBehind(true); router.refresh(); } },
+  });
+  const heldBy = turn ? null : heldText(t, lock) ?? (behind ? t("AI 正在写") : null);
+  const generating = turn !== null || heldBy !== null;
+
   // Text can be edited in place by whoever may edit and may select text in the preview; not while a turn streams.
-  const editable = canEdit && canDownload;
+  const editable = canEdit && canDownload && heldBy === null;
   const shownMarkdown = turn ? previewMarkdown(markdown, turn.slides, turn.slideIndex) : markdown;
   const shownData = useMemo(() => (turn ? streamingData(data, turn.values, turn.charts) : data), [turn, data]);
   const build = useMemo(() => {
@@ -162,6 +180,36 @@ export function SlidesStudio(props: StudioProps) {
       setSaveState(ok ? "saved" : "failed");
     });
     return saving.current;
+  };
+  const [serverMessages, setServerMessages] = useState(props.messages);
+  if (props.messages !== serverMessages) {
+    setServerMessages(props.messages);
+    if (behind) {
+      setLock(props.lock);
+      // still held: this answer was read before the turn ended, or another turn has begun
+      if (props.lock.state === "free") {
+        setBehind(false);
+        setMessages(props.messages);
+        setTurnError(null);
+        // text typed here that never reached the server is not on it either: it stays
+        if (saveState !== "pending" && saveState !== "failed") {
+          setMarkdown(props.markdown);
+          setData(props.data);
+          setDraft(null);
+        }
+      }
+    }
+  }
+
+  // Publishing reads the slides from the server: what was just typed must be there first, and the dialog, which the
+  // server renders, must describe those slides.
+  const [unpublishable, setUnpublishable] = useState(false);
+  const [opening, startOpening] = useTransition();
+  const openPublish = async () => {
+    await flush();
+    setUnpublishable(unsaved.current !== null);
+    if (unsaved.current !== null) return;
+    startOpening(() => { router.refresh(); setDialog("publish"); });
   };
   const history = useHistory(markdown, (next) => {
     setMarkdown(next);
@@ -208,6 +256,7 @@ export function SlidesStudio(props: StudioProps) {
   };
 
   async function send(message: string, attachments: { id: string; name: string }[], slideIndex: number | null, replaceId?: string) {
+    const before = messages;
     const localId = `local-${Date.now()}`;
     const userMsg: StudioMessage = { id: localId, role: "user", content: message, slideIndex, attachments };
     // a failed message the server stored is replaced there too, so it does not come back after a reload
@@ -220,6 +269,7 @@ export function SlidesStudio(props: StudioProps) {
     const ctrl = new AbortController();
     abort.current = ctrl;
     let finished = false;
+    let stored = false;
     let reply = "";
     let failure: string | null = null;
     try {
@@ -227,6 +277,14 @@ export function SlidesStudio(props: StudioProps) {
         method: "POST", headers: { "content-type": "application/json" }, signal: ctrl.signal,
         body: JSON.stringify({ message, slideIndex, attachments: attachments.map((a) => a.id), retryOf }),
       });
+      if (res.status === 409) {
+        // someone took the page first; nothing was stored, so the sentence goes back into the composer
+        setMessages(before);
+        setText(message);
+        setAttachments(attachments.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
+        void refreshLock();
+        return;
+      }
       if (!res.ok || !res.body) throw new Error(res.status === 403 ? t("没有修改权限") : t("请求失败（{n}）", { n: res.status }));
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let buf = "";
@@ -238,6 +296,7 @@ export function SlidesStudio(props: StudioProps) {
         for (const ev of parsed.events) {
           const payload = JSON.parse(ev.data);
           if (ev.event === "turn") {
+            stored = true;
             setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
             setTurn((x) => x && { ...x, phase: { kind: "reading", files: x.files } });
           } else if (ev.event === "writing") {
@@ -247,8 +306,11 @@ export function SlidesStudio(props: StudioProps) {
           else if (ev.event === "data") setTurn((x) => x && { ...x, values: [...x.values, ...payload.values], charts: [...x.charts, ...payload.charts] });
           else if (ev.event === "slide") setTurn((x) => x && { ...x, slides: [...x.slides, payload.markdown] });
           else if (ev.event === "reply") { reply = payload.text; setTurn((x) => x && { ...x, reply }); }
-          else if (ev.event === "error") { failure = payload.message; ctrl.abort(); throw new Error(payload.message); }
-          else if (ev.event === "done") {
+          else if (ev.event === "error") { failure = translatePageMessage(lang, payload.message); ctrl.abort(); throw new Error(payload.message); }
+          else if (ev.event === "answered") {
+            finished = true;
+            setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex, attachments: [] }]);
+          } else if (ev.event === "done") {
             finished = true;
             setMarkdown(payload.markdown);
             setData(payload.data);
@@ -257,10 +319,13 @@ export function SlidesStudio(props: StudioProps) {
           }
         }
       }
-      if (!finished) throw new Error(t("连接中断，没有保存"));
+      if (!finished) throw new Error(t("连接中断"));
     } catch (e) {
       // an abort we started on a model error still reports that error; an abort on unmount reports nothing
-      if (failure || !ctrl.signal.aborted) setTurnError(failure ?? (e as Error).message);
+      if (failure) setTurnError(failure);
+      // the connection broke, not the turn: it goes on, or has ended, on the server, so wait for it like after a reload
+      else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", versionId: null });
+      else if (!ctrl.signal.aborted) setTurnError((e as Error).message);
     } finally {
       setTurn(null);
       abort.current = null;
@@ -302,7 +367,7 @@ export function SlidesStudio(props: StudioProps) {
   const sendComposer = () => {
     // files alone are a request too: the sentence nobody typed is filled in
     const message = text.trim() || (ready.length ? t(hasContent ? "用上这些文件，更新这份幻灯片" : "根据这些文件做一份幻灯片") : "");
-    if (!canEdit || turn !== null || uploading || !message) return;
+    if (!canEdit || generating || uploading || !message) return;
     void send(message, ready, current);
     setText("");
     setAttachments([]);
@@ -326,16 +391,20 @@ export function SlidesStudio(props: StudioProps) {
     await flush();
     const r = await restoreSlidesVersion(deck.id, version).catch(() => ({ ok: false as const, error: "恢复失败，请重试" }));
     setRestoring(false);
-    if (!r.ok) { window.alert(translateMsg(lang, r.error)); return; }
+    if (!r.ok) { window.alert(translatePageMessage(lang, r.error)); return; }
     setMarkdown(r.value.markdown);
+    setData(r.value.data);
     setDraft(null);
     setDialog(null);
     router.refresh();
   };
 
   const timeline = markFailedTurns(messages);
-  const generating = turn !== null;
+  const last = timeline.at(-1);
+  const retry = (m: StudioMessage) => void send(m.content, m.attachments.filter((a) => a.name), m.slideIndex, m.id);
   const hasContent = !!markdown.trim();
+  const outdated = !!props.publication && (props.publication.outdated || markdown !== props.markdown || editedOver === props.data);
+  const publishLabel = t(outdated ? "发布更新" : props.publication ? "发布设置" : STUDIO_KINDS.slides.primary);
   const kind = STUDIO_KINDS.slides;
   const label = (key: string) => t(kind.more.find((m) => m.key === key)?.label ?? key);
 
@@ -377,8 +446,8 @@ export function SlidesStudio(props: StudioProps) {
         <Play size={16} /><span className="hidden sm:inline">{t("放映")}</span>
       </button>
       {props.slots && (
-        <button type="button" onClick={() => setDialog("publish")} aria-label={t(props.publication ? "发布设置" : kind.primary)} className="btn-primary h-9 gap-1.5 px-3">
-          <Send size={16} /><span className="hidden sm:inline">{t(props.publication ? "发布设置" : kind.primary)}</span>
+        <button type="button" disabled={generating || opening} onClick={() => void openPublish()} aria-label={publishLabel} className="btn-primary h-9 gap-1.5 px-3">
+          <Send size={16} /><span className="hidden sm:inline">{publishLabel}</span>
         </button>
       )}
     </>
@@ -386,6 +455,13 @@ export function SlidesStudio(props: StudioProps) {
 
   const notes = [
     query.notice && !dialog && <p key="notice" role="status" className="note bg-background">{t(query.notice.key, query.notice.vars)}</p>,
+    unpublishable && saveState === "failed" && (
+      <p key="unsaved" role="alert" className="note-warn flex flex-wrap items-center gap-x-3 gap-y-2">
+        {t("刚才的修改没有保存成功，现在发布会漏掉它们。")}
+        <button type="button" className="btn-ghost h-8 px-3" onClick={() => void openPublish()}>{t("重新保存并发布")}</button>
+      </p>
+    ),
+    hasContent && canEdit && !generating && last?.failed && <div key="unfinished" className="note bg-background"><UnfinishedTurn last={last} error={turnError} onRetry={retry} /></div>,
   ].filter(Boolean);
 
   const fileList = Object.entries(files);
@@ -422,7 +498,7 @@ export function SlidesStudio(props: StudioProps) {
     </div>
   );
 
-  const step = turn && turnStep(turn);
+  const step = turn ? turnStep(turn) : heldBy !== null ? { title: heldBy, detail: t("写好后会自动显示在这里") } : null;
   function turnStep({ phase, slideIndex, slides, values, charts }: Turn): TurnStep {
     switch (phase.kind) {
       case "start": return { title: t("开始干活"), detail: t("收到，正在叫醒 AI") };
@@ -450,13 +526,13 @@ export function SlidesStudio(props: StudioProps) {
       body: <ReportChat canEdit={canEdit} messages={timeline} turnError={turnError}
         hint={t(canEdit ? "把 Word、Excel、PDF 拖到下面，说一句要做什么，比如「明天给老板做 Q3 汇报」。" : "这份幻灯片你只能查看。")}
         status={step}
-        onRetry={(m) => void send(m.content, m.attachments.filter((a) => a.name), m.slideIndex, m.id)} />,
+        onRetry={retry} />,
     },
     {
       key: "data" as const, label: t(kind.panels[1].label),
       body: current !== null ? (
         <ReportDataPanel deckId={deck.id} index={current} slide={slides[current] ?? ""} data={shownData}
-          files={files} people={props.people} canEdit={canEdit} onSaved={setData} />
+          files={files} people={props.people} canEdit={canEdit && heldBy === null} onSaved={(next) => { setData(next); setEditedOver(props.data); }} />
       ) : (
         <p className="px-4 pt-1 text-sm text-muted">{t("选一页查看它用到的数字")}</p>
       ),
@@ -472,9 +548,9 @@ export function SlidesStudio(props: StudioProps) {
       onDragOver={(e) => { if (!canEdit) return; e.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => { if (!canEdit) return; e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void upload(e.dataTransfer.files); }}>
-      <PanelComposer value={text} onChange={setText} onSubmit={sendComposer} disabled={!canEdit} busy={generating || uploading}
+      <PanelComposer value={text} onChange={setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null} busy={generating || uploading}
         placeholder={t("说一句话让 AI 改，或拖入文件…")}
-        selectedLabel={current !== null ? t("正在改 第 {n} 页", { n: current + 1 }) : null} onClearSelected={() => setSelected(null)}
+        selectedLabel={heldBy ?? (current !== null ? t("正在改 第 {n} 页", { n: current + 1 }) : null)} onClearSelected={heldBy ? undefined : () => setSelected(null)}
         onFiles={(f) => void upload(f)} attachments={chips} sendEmpty={attachments.some((a) => a.status === "ready")} />
     </div>
   );
@@ -496,7 +572,7 @@ export function SlidesStudio(props: StudioProps) {
             viewOnly={!canDownload} watermark={props.watermark}
             edit={editable ? { source: shown.md, onSource: history.edit, locked: generating, undo: history.undo, redo: history.redo, save: () => void flush(), data: () => setPanel("data") } : undefined}
             empty={build.slides ? undefined : (
-              <p className="self-center text-base text-muted">{step ? step.title : t(canEdit ? "还没有内容。在右边说一句话，或拖入文件。" : "还没有内容。")}</p>
+              <EmptyCanvas status={step?.title ?? null} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
             )} />
             </div>
           </div>

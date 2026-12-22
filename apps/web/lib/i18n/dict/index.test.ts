@@ -4,8 +4,13 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { DICT, dictConflicts } from "./index";
+import { THEME_TAGLINES } from "../../ui/theme-taglines";
 
 test("no key has two different English translations", () => assert.deepEqual(dictConflicts(), []));
+
+test("every theme is described in both languages", () => {
+  for (const zh of Object.values(THEME_TAGLINES)) assert.ok(DICT[zh] && !/[一-鿿]/.test(DICT[zh]), zh);
+});
 
 test("every Chinese t() string in the app has English", () => {
   const web = fileURLToPath(new URL("../../../", import.meta.url));
