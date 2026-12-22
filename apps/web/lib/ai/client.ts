@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { generations } from "@/lib/db/schema";
 import { filled } from "@/lib/env";
 import { codeOf, errorFields, failureLog, UserError } from "@/lib/errors";
+import { msg, type Message } from "@/lib/i18n/errors";
 
 /**
  * Every call goes to one OpenAI-compatible endpoint: OpenRouter by default, so any model it lists (Gemini, Claude, DeepSeek…)
@@ -26,18 +27,7 @@ export function maxTokens(wanted: number) {
   return Math.min(wanted, Number(process.env.OPENAI_MAX_TOKENS) || wanted);
 }
 
-/** What employees read when no call can be made. They cannot fix it, so the cause goes to the server log instead. */
-export const AI_UNAVAILABLE = "AI 暂时用不了。这不是你的问题，请稍后再试；如果一直这样，请联系网站管理员。";
-
-export const AI_INTERRUPTED = "和 AI 的连接中途断了，这次没有完成，请再试一次";
-const AI_UNREACHABLE = "连不上 AI，这次没有完成，请过一会儿再试";
-const AI_BUSY = "现在用 AI 的人太多，这次没有完成，请过一两分钟再试";
-const AI_REJECTED = "AI 处理不了这次的内容，可能是太长了，请减少文字或文件后再试";
-const AI_TOO_LONG = "内容太多，AI 一次写不完，请减少内容后再试";
-export const AI_REFUSED = "AI 拒绝了这次请求，请换个说法或换份内容再试";
-const AI_FAILED = "AI 出了点问题，这次没有完成，请再试一次；如果一直这样，请联系网站管理员";
-
-/** A failed call whose message is already what the person should read; describeAiError returns it as it is. */
+/** A failed call whose reason for the person is already known; describeAiError returns it as it is. */
 export class AiFailure extends UserError {}
 
 class AiNotConfigured extends Error {
@@ -72,7 +62,7 @@ export async function structured<S extends z.ZodType>(schema: S, opts: { name: s
     messages: [{ role: "system", content: opts.system }, { role: "user", content: opts.user }],
   }, { signal: opts.signal });
   const message = r.choices[0]?.message;
-  if (message?.refusal) throw new AiFailure(AI_REFUSED);
+  if (message?.refusal) throw new AiFailure(msg("ai.refused"));
   if (!message?.parsed) throw new Error("the answer has no parsed content");
   return { parsed: message.parsed as z.infer<S>, usage: usageOf(r.usage) };
 }
@@ -111,11 +101,11 @@ export async function describeImage(opts: { system: string; text: string; mime: 
   return { text: r.choices[0]?.message?.content ?? "", usage: usageOf(r.usage) };
 }
 
-export async function logRun(row: { orgId: string; deckId?: string | null; userId?: string | null; kind: typeof generations.$inferInsert.kind; input: Record<string, unknown>; model?: string; usage?: Usage | null; durationMs: number; status: "ok" | "failed"; error?: string }) {
+export async function logRun(row: { orgId: string; deckId?: string | null; userId?: string | null; kind: typeof generations.$inferInsert.kind; input: Record<string, unknown>; model?: string; usage?: Usage | null; durationMs: number; status: "ok" | "failed"; error?: Message }) {
   try {
     await db.insert(generations).values({
       orgId: row.orgId, deckId: row.deckId ?? null, userId: row.userId ?? null, kind: row.kind, input: row.input, model: row.model ?? (MOCK ? "mock" : MODEL),
-      inputTokens: row.usage?.input_tokens ?? null, outputTokens: row.usage?.output_tokens ?? null, durationMs: row.durationMs, status: row.status, error: row.error?.slice(0, 1000),
+      inputTokens: row.usage?.input_tokens ?? null, outputTokens: row.usage?.output_tokens ?? null, durationMs: row.durationMs, status: row.status, error: row.error,
     });
   } catch (e) { console.error("[webdeck] logRun", failureLog(e, { kind: row.kind, deck: row.deckId ?? undefined })); }
 }
@@ -146,29 +136,29 @@ function failureFields(e: unknown, at: Record<string, unknown>): string {
 
 /**
  * What the person reads when a call failed: what happened and what to do, never the provider's own words. The server
- * log gets failureFields with `at`, where the call was made. The same sentences stand beside the chat's retry button,
- * after "翻译失败：", under a file in the knowledge base and in what the connector reports, so they name no button.
+ * log gets failureFields with `at`, where the call was made. The same reasons stand beside the chat's retry button,
+ * after "Translation failed:", under a file in the knowledge base and in what the connector reports, so they name no button.
  */
-export function describeAiError(e: unknown, at: Record<string, unknown> = {}): string {
-  if (e instanceof AiFailure) return e.message;
+export function describeAiError(e: unknown, at: Record<string, unknown> = {}): Message {
+  if (e instanceof AiFailure) return e.said;
   if (e instanceof AiNotConfigured) {
     console.error("[webdeck] AI is unavailable:", e.message);
-    return AI_UNAVAILABLE;
+    return msg("ai.unavailable");
   }
   if (e instanceof OpenAI.AuthenticationError) {
     console.error(`[webdeck] AI is unavailable: the provider rejected OPENAI_API_KEY (HTTP ${e.status})`, failureFields(e, at));
-    return AI_UNAVAILABLE;
+    return msg("ai.unavailable");
   }
   const api = e instanceof OpenAI.APIError ? e : null;
   // an error sent while streaming has no HTTP status; its code is one with some providers (OpenRouter)
   const status = api ? api.status ?? (Number(api.code) || undefined) : undefined;
   console.error("[webdeck] AI call failed", failureFields(e, at));
-  if (e instanceof LengthFinishReasonError) return AI_TOO_LONG;
-  if (e instanceof ContentFilterFinishReasonError) return AI_REFUSED;
-  if (e instanceof OpenAI.APIConnectionError) return AI_UNREACHABLE;
-  if (status === 429) return AI_BUSY;
-  if (status === 400 || status === 413 || status === 422) return AI_REJECTED;
+  if (e instanceof LengthFinishReasonError) return msg("ai.tooLong");
+  if (e instanceof ContentFilterFinishReasonError) return msg("ai.refused");
+  if (e instanceof OpenAI.APIConnectionError) return msg("ai.unreachable");
+  if (status === 429) return msg("ai.busy");
+  if (status === 400 || status === 413 || status === 422) return msg("ai.rejected");
   // no credit, no access, no such model: nothing the person can change
-  if (status === 401 || status === 402 || status === 403 || status === 404) return AI_UNAVAILABLE;
-  return api && api.status === undefined ? AI_INTERRUPTED : AI_FAILED;
+  if (status === 401 || status === 402 || status === 403 || status === 404) return msg("ai.unavailable");
+  return msg(api && api.status === undefined ? "ai.interrupted" : "ai.failed");
 }

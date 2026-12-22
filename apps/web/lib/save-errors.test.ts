@@ -10,7 +10,7 @@ import { db } from "./db";
 import { decks, deckVersions, generations, knowledgeFiles, members, orgs, users } from "./db/schema";
 import { logRun } from "./ai/client";
 import type { StreamEnd } from "./ai/slides";
-import { translateMsg } from "./i18n/core";
+import { msg, sentence } from "./i18n/errors";
 import { createPageVersion } from "./publish";
 import { runPageTurn, type PageTurnOutcome } from "./pages/run-page-turn";
 import { runTurn, type TurnOutcome } from "./slides/run-turn";
@@ -97,9 +97,9 @@ for (const kind of ["slides", "page"] as const) for (const how of ["constraint",
 
     assert.ok(result.status === "failed");
     const errors = await records(id);
-    assert.doesNotMatch(result.message + errors.join() + log, LEAK);
-    assert.match(result.message, /没有保存.*原来的内容没有变.*再试一次.*联系网站管理员/);
-    assert.match(translateMsg("en", result.message), /^This was not saved.*unchanged.*try again.*administrator/);
+    assert.doesNotMatch(JSON.stringify([result.message, errors]) + log, LEAK);
+    assert.match(sentence("zh", result.message), /没有保存.*原来的内容没有变.*再试一次.*联系网站管理员/);
+    assert.match(sentence("en", result.message), /^This was not saved.*unchanged.*try again.*administrator/);
     assert.deepEqual(errors, [result.message]);
     for (const part of ['"stage":"save"', '"sqlstate":"23514"', `"deck":"${id}"`, '"constraint":"save_must_fail"', '"stack":["at ']) assert.ok(log.includes(part), `${part} in ${log}`);
 
@@ -115,17 +115,16 @@ for (const kind of ["slides", "page"] as const) for (const how of ["constraint",
     mock.method(db, "transaction", async (fn: (tx: never) => Promise<unknown>) => { await real(fn); throw new Error("Connection terminated: MARK"); });
     const { result, log } = await logged(() => turn());
     assert.ok(result.status === "failed");
-    assert.doesNotMatch(result.message + log, LEAK);
-    assert.match(result.message, /不能确定.*刷新/);
-    assert.match(translateMsg("en", result.message), /can't tell.*Refresh/);
+    assert.doesNotMatch(JSON.stringify(result.message) + log, LEAK);
+    assert.match(sentence("zh", result.message), /不能确定.*刷新/);
+    assert.match(sentence("en", result.message), /can't tell.*Refresh/);
     assert.equal((await stored(id)).versions, versions + 1);
   });
 
-  if (how === "constraint") test(`${kind}: a reason written for the person is shown as it is`, async () => {
+  if (how === "constraint") test(`${kind}: a reason meant for the person is kept`, async () => {
     const { id, turn } = await KINDS[kind]();
     const gone = await logged(() => turn(() => db.delete(decks).where(eq(decks.id, id))));
-    assert.deepEqual(gone.result, { status: "failed", message: kind === "page" ? "没有保存：页面不存在" : "没有保存：幻灯片不存在" });
-    assert.match(translateMsg("en", (gone.result as { message: string }).message), /^Not saved: .*not found$/);
+    assert.deepEqual(gone.result, { status: "failed", message: msg("save.refused", { reason: msg(kind === "page" ? "page.missing" : "slides.missing") }) });
   });
 }
 
@@ -133,15 +132,15 @@ test("a page that got a new version meanwhile still says so", async () => {
   const { id, turn } = await KINDS.page();
   const { deck } = await stored(id);
   const r = await turn(() => createPageVersion(deck, html("Other"), who.user.id, "other", deck.currentVersionId));
-  assert.deepEqual(r, { status: "failed", message: "没有保存：页面在这期间有了新版本，请再试一次" });
+  assert.deepEqual(r, { status: "failed", message: msg("save.refused", { reason: msg("page.stale") }) });
 });
 
 test("data the model broke is not quoted to the person or in the run record", async () => {
   const { id, turn } = await KINDS.slides();
   const { result } = await logged(() => turn(undefined, '<data>{"values":[{"key":"MARK-key" MARK-value}]}</data>'));
   assert.ok(result.status === "failed");
-  assert.doesNotMatch(result.message + (await records(id)).join(), LEAK);
-  assert.match(translateMsg("en", result.message), /^The AI wrote its data in a broken format/);
+  assert.doesNotMatch(JSON.stringify([result.message, await records(id)]), LEAK);
+  assert.match(sentence("en", result.message), /^The AI wrote its data in a broken format/);
 });
 
 test("a run record that cannot be written logs no content", async () => {
@@ -154,8 +153,8 @@ test("connector: material that cannot be kept, and a save that fails, leave no c
   let work = async () => {};
   const { id } = await startGeneration(who, { instruction: "MARK-request", text: "MARK-text" }, (w) => { work = w; });
   const made = await logged(() => refusing("knowledge_files", "constraint", () => work()));
-  const errors = (await records(id)).join();
-  assert.match(errors, /internal error/);
+  const errors = JSON.stringify(await records(id));
+  assert.deepEqual(await records(id), [msg("turn.internal")]);
   assert.match(made.log, /"stage":"connector".*"sqlstate":"23514"/);
   assert.doesNotMatch(errors + made.log, LEAK);
 
@@ -173,7 +172,6 @@ test("connector: an address that cannot be opened is reported in words, without 
   const { id } = await startGeneration(who, { instruction: "make a page", urls: ["http://mark-host.invalid/MARK"] }, (w) => { work = w; });
   await logged(() => work());
   const [file] = await db.select({ error: knowledgeFiles.error }).from(knowledgeFiles).where(eq(knowledgeFiles.sourceUrl, "http://mark-host.invalid/MARK"));
-  assert.equal(file.error, "读取失败：网址打不开，请检查网址，或稍后再试");
-  assert.match(translateMsg("en", file.error), /^Read failed: the address cannot be opened/);
-  assert.match((await records(id)).join(), /None of the material could be read.*网址打不开/);
+  assert.match(sentence("en", file.error!), /^Read failed: .*the address cannot be opened/);
+  assert.deepEqual(await records(id), [msg("turn.material")]);
 });

@@ -9,11 +9,11 @@ import { sheetName, sourcePlace } from "@/lib/knowledge/source-place";
 import { LANGS } from "@/lib/templates";
 import { Empty, Field, PageHeader, Tabs } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
-import { translateMsg } from "@/lib/i18n/core";
 import { InSpace } from "@/components/shell/in-space";
 import { ConfirmButton } from "@/components/client";
 import { addTerm, approveAll, createCard, deleteCard, deleteFile, importUrl, reextract, removeTerm, setApproved, updateCard } from "./actions";
 import { UploadForm } from "./upload-form";
+import { errorInUrl, sentence } from "@/lib/i18n/errors";
 
 export async function generateMetadata() { return { title: (await getI18n()).t("知识库") }; }
 export const dynamic = "force-dynamic";
@@ -26,6 +26,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
   const m = await requireMembership();
   const space = m.org.id;
   const sp = await searchParams;
+  const error = errorInUrl(sp.error);
   const { t, lang, fmtDate } = await getI18n();
   const tab = sp.tab ?? "files";
   const files = await db.select().from(knowledgeFiles).where(and(eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.purpose, "knowledge"))).orderBy(desc(knowledgeFiles.createdAt));
@@ -48,7 +49,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
         {t("把产品目录和报价单传上来，整理成产品卡片。AI 写页面时会引用与要求相关、「已审核」的卡片；幻灯片里引用的数字，可以在工作台的「数据」里看到来源。")}{MOCK && <span className="ml-2 pill ">{t("AI mock 模式")}</span>}
       </PageHeader>
       {!aiAvailable() && <p className="mb-4 note-warn">{t("AI 暂时用不了，现在只有 Excel 和 CSV 能整理出产品卡片。PDF、PPT、Word 和网页会显示「失败」，请等 AI 恢复后再传。这不是你的问题；如果一直这样，请联系网站管理员。")}</p>}
-      {sp.error && <p className="mb-4 note-warn">{translateMsg(lang, sp.error)}</p>}
+      {error && <p className="mb-4 note-warn">{sentence(lang, error)}</p>}
       {sp.queued && <p className="mb-4 note">{t("已收到，正在后台抽取产品卡片。刷新页面查看进度。")}</p>}
       {sp.saved && <p className="mb-4 note">{t("卡片已保存。")}</p>}
 
@@ -71,7 +72,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                     <li key={f.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-[14px]">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2"><span className="pill">{t(KIND[f.kind])}</span><span className="truncate font-medium">{f.kind === "url" ? <a href={f.sourceUrl!} target="_blank" rel="noopener" className="hover:text-text">{f.name}</a> : <a href={`/api/files/${f.id}`} target="_blank" className="hover:text-text">{f.name}</a>}</span></div>
-                        <div className="mt-0.5 text-[12px] text-muted">{f.kind !== "csv" && `${t(f.kind === "xlsx" ? "{n} 个工作表" : "{n} 页@file", { n: f.pageCount })} · `}{(f.size / 1024).toFixed(0)} KB · {fmtDate(f.createdAt)} · <span className={`pill ${cls}`}>{t(st)}</span>{f.status === "ready" && ` · ${t("{n} 张卡片", { n: f.cardsExtracted })}`}{f.error && <span className="text-text"> · {translateMsg(lang, f.error)}</span>}</div>
+                        <div className="mt-0.5 text-[12px] text-muted">{f.kind !== "csv" && `${t(f.kind === "xlsx" ? "{n} 个工作表" : "{n} 页@file", { n: f.pageCount })} · `}{(f.size / 1024).toFixed(0)} KB · {fmtDate(f.createdAt)} · <span className={`pill ${cls}`}>{t(st)}</span>{f.status === "ready" && ` · ${t("{n} 张卡片", { n: f.cardsExtracted })}`}{f.error && <span className="text-text"> · {sentence(lang, f.error)}</span>}</div>
                         {f.status === "ready" && f.cardsExtracted === 0 && <div className="mt-1 text-[12px]">{t(noCardsReason(f))}</div>}
                       </div>
                       <div className="flex flex-wrap gap-2">

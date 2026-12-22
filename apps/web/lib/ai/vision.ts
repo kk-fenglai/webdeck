@@ -3,6 +3,7 @@ import type { FileKind, PageText } from "@/lib/db/schema";
 import { extractContent, imageDescription, readablePages, type DocImage } from "@/lib/extract/text";
 import type { SheetCells } from "@/lib/extract/sheets";
 import { aiAvailable, describeAiError, describeImage, logRun, MOCK, VISION_MODEL } from "./client";
+import { type Message } from "@/lib/i18n/errors";
 
 const IN_FLIGHT = 4;
 /** For all the pictures of one file: the upload request waits for them. */
@@ -61,7 +62,7 @@ export async function describeImages(images: DocImage[], ctx: Ctx): Promise<Map<
   if (!images.length || !aiAvailable()) return out;
   const started = Date.now();
   const usage = { input_tokens: 0, output_tokens: 0 };
-  const errors: string[] = [];
+  const errors: Message[] = [];
   const signal = AbortSignal.timeout(BUDGET_MS);
   const queue = [...images];
   await Promise.all(Array.from({ length: IN_FLIGHT }, async () => {

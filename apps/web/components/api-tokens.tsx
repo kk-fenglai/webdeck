@@ -2,10 +2,10 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useLang, useT } from "@/components/i18n";
-import { translateMsg } from "@/lib/i18n/core";
 import { CopyButton } from "@/components/client";
 import { SettingsRow, SettingsSection, smallBtn } from "@/components/settings-list";
 import { createApiToken, revokeApiToken } from "@/app/(admin)/settings/token-actions";
+import { msg, sentence, type Message } from "@/lib/i18n/errors";
 
 export type TokenRow = { id: string; name: string; prefix: string; createdAt: string; lastUsedAt: string | null };
 
@@ -19,7 +19,7 @@ export function ApiTokens({ space, tokens, endpoint }: { space: string; tokens: 
   const router = useRouter();
   const [name, setName] = useState("");
   const [fresh, setFresh] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Message | null>(null);
   const [busy, setBusy] = useState(false);
 
   const create = async (e: React.FormEvent) => {
@@ -27,7 +27,7 @@ export function ApiTokens({ space, tokens, endpoint }: { space: string; tokens: 
     if (busy || !name.trim()) return;
     setBusy(true);
     setError(null);
-    const r = await createApiToken(space, name).catch(() => ({ ok: false as const, error: "创建失败，请重试" }));
+    const r = await createApiToken(space, name).catch(() => ({ ok: false as const, error: msg("project.create") }));
     setBusy(false);
     if (!r.ok) { setError(r.error); return; }
     setFresh(r.token);
@@ -64,7 +64,7 @@ export function ApiTokens({ space, tokens, endpoint }: { space: string; tokens: 
           <button type="submit" className={smallBtn} disabled={busy || !name.trim()}>{t("生成")}</button>
         </div>
       </form>
-      {error && <p className="note-warn my-3">{translateMsg(lang, error)}</p>}
+      {error && <p className="note-warn my-3">{sentence(lang, error)}</p>}
     </SettingsSection>
   );
 }

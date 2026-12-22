@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useRef } from "react";
-import { useT } from "@/components/i18n";
+import { useLang, useT } from "@/components/i18n";
 import type { StudioMessage } from "@/components/slides-studio";
 import { TurnStatus, type TurnProgress } from "@/components/turn-status";
+import { sentence, type Message } from "@/lib/i18n/errors";
 
 /** A studio's AI panel: the conversation with the turn in flight; the input is the studio's PanelComposer. */
 export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry }: {
@@ -12,10 +13,11 @@ export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry
   status: TurnProgress | null;
   /** Shown while there are no messages yet. */
   hint: string;
-  turnError: string | null;
+  turnError: Message | null;
   onRetry: (m: StudioMessage) => void;
 }) {
   const t = useT();
+  const { lang } = useLang();
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [messages.length, status?.title, turnError]);
 
@@ -38,7 +40,7 @@ export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry
           </div>
           {m.failed && !(busy && i === messages.length - 1) && (
             <div className="mt-1 text-right text-xs text-muted">
-              {i === messages.length - 1 && turnError ? `${turnError} · ` : ""}{t("未完成，")}
+              {i === messages.length - 1 && turnError ? `${sentence(lang, turnError)} · ` : ""}{t("未完成，")}
               <button type="button" className="rounded-full font-semibold text-text underline disabled:cursor-not-allowed disabled:opacity-45" disabled={!canEdit || busy}
                 onClick={() => onRetry(m)}>{t("重试")}</button>
             </div>

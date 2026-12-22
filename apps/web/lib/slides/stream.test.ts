@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DICT } from "../i18n/dict";
+import { ERRORS } from "../i18n/errors";
 import { ReportStreamParser, type ReportEvent } from "./stream";
 
 const DATA = JSON.stringify({
@@ -90,7 +90,7 @@ test("<data> entries are checked field by field; bad ones are dropped and listed
   assert.equal(d.values[0].display, undefined);
   assert.deepEqual(d.charts.map((c) => c.key), ["c"]);
   assert.deepEqual(d.rejected.map((r) => r.key), ["bad key", "inf", "obj", "kind", "op", "of", "page", "cell", "?", "pie", "cats", "series", "vk"]);
-  assert.ok(d.rejected.every((r) => DICT[r.reason.key]));
+  assert.ok(d.rejected.every((r) => ERRORS[r.reason.code]));
 });
 
 test("a <data> block may leave out the list it has nothing for", () => {

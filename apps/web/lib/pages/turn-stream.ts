@@ -1,7 +1,16 @@
 import { after } from "next/server";
 import { failureLog } from "@/lib/errors";
+import type { Message } from "@/lib/i18n/errors";
+import type { TurnEvent } from "@/lib/slides/run-turn";
+import type { DeckData } from "../../../../packages/deck/src/data";
+import type { PageEvent } from "./run-page-turn";
 
-type TurnStreamEvent = { type: string } & Record<string, unknown>;
+/** What a turn of either kind of page sends. */
+type TurnStreamEvent = PageEvent | TurnEvent
+  | { type: "turn"; messageId: string }
+  | { type: "done"; markdown: string; data: DeckData; notices: string[]; versionId: string }
+  | { type: "answered" }
+  | { type: "error"; message: Message };
 
 /**
  * Answers a chat request with the turn's events as server-sent events. The turn belongs to the page, not to the

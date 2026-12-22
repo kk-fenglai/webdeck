@@ -6,6 +6,7 @@ import { makeT, type Lang } from "../i18n/core";
 import type { ValidationResult } from "./sources";
 import type { MergeResult } from "./merge";
 import type { DerivedCheck } from "./derived";
+import { msg, sentence } from "../i18n/errors";
 
 const SEPARATOR = "\n\n---\n\n";
 export const VALUE_REF = /\{\{v[:：]\s*([\w.-]+)\s*\}\}/g;
@@ -29,12 +30,12 @@ export function reportSlides(markdown: string): string[] {
  */
 export function assembleMarkdown(current: string, slides: string[], slideIndex: number | null): string {
   const fresh = slides.map((s) => s.trim()).filter(Boolean);
-  if (!fresh.length) throw new UserError("AI 没有输出页面，请再试一次");
+  if (!fresh.length) throw new UserError(msg("ai.noSlides"));
   if (slideIndex === null) return fresh.join(SEPARATOR) + "\n";
   const { body } = parseFrontmatter(current);
   const front = current.slice(0, current.length - body.length);
   const existing = reportSlides(current);
-  if (slideIndex < 0 || slideIndex >= existing.length) throw new UserError("要改的那一页已经不在了，请刷新页面再试");
+  if (slideIndex < 0 || slideIndex >= existing.length) throw new UserError(msg("slide.gone"));
   existing.splice(slideIndex, 1, ...fresh);
   return front + existing.join(SEPARATOR) + "\n";
 }
@@ -44,8 +45,8 @@ export function removeSlide(current: string, slideIndex: number): string {
   const { body } = parseFrontmatter(current);
   const front = current.slice(0, current.length - body.length);
   const existing = reportSlides(current);
-  if (slideIndex < 0 || slideIndex >= existing.length) throw new UserError(`第 ${slideIndex + 1} 页不存在`);
-  if (existing.length === 1) throw new UserError("至少保留一页");
+  if (slideIndex < 0 || slideIndex >= existing.length) throw new UserError(msg("slide.missing", { n: slideIndex + 1 }));
+  if (existing.length === 1) throw new UserError(msg("slide.last"));
   existing.splice(slideIndex, 1);
   return front + existing.join(SEPARATOR) + "\n";
 }
@@ -106,7 +107,7 @@ export function turnNotices(o: {
   const t = makeT(lang);
   const name = (key: string) => o.labels[key] || key;
   return [
-    ...o.dropped.map((d) => t("「{name}」没有采用：{reason}", { name: name(d.key), reason: t(d.reason.key, d.reason.vars) })),
+    ...o.dropped.map((d) => t("「{name}」没有采用：{reason}", { name: name(d.key), reason: sentence(lang, d.reason) })),
     ...o.corrected.map((c) => t("「{name}」按来源文件改为 {to}（模型写的是 {from}）", { name: name(c.key), to: text(c.to), from: text(c.from) })),
     ...o.sourceChanged.map((s) => t("「{name}」保留了手动修改的 {edited}，来源文件里现在是 {now}", { name: name(s.key), edited: text(s.edited), now: text(s.fileNow) })),
     ...o.mismatched.map((m) => t("「{name}」按公式算出来是 {shown}，AI 自己算的是 {claimed}，请核对", { name: name(m.key), shown: m.shown, claimed: m.claimed })),

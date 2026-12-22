@@ -9,9 +9,6 @@ export const parseLang = (v: string | null | undefined): Lang => (v === "zh" ? "
 
 export type Vars = Record<string, string | number>;
 export type T = (s: string, vars?: Vars) => string;
-/** A message kept apart from its language, for code that runs before the language is known. */
-export type Message = { key: string; vars?: Vars };
-export const msg = (key: string, vars?: Vars): Message => (vars ? { key, vars } : { key });
 
 const fill = (s: string, vars?: Vars) => (vars ? s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m)) : s);
 
@@ -21,13 +18,6 @@ export function translate(lang: Lang, s: string, vars?: Vars) {
   return fill(lang === "en" ? DICT[s] ?? DICT[base] ?? base : base, vars);
 }
 export const makeT = (lang: Lang): T => (s, vars) => translate(lang, s, vars);
-
-/** For messages built as "前缀：detail" (errors from actions/APIs): translate the prefix, and the detail when the dictionary has it. */
-export function translateMsg(lang: Lang, s: string) {
-  if (lang === "zh" || DICT[s]) return translate(lang, s);
-  const i = s.indexOf("：");
-  return i > 0 ? `${translate(lang, s.slice(0, i))}: ${DICT[s.slice(i + 1)] ?? s.slice(i + 1)}` : s;
-}
 
 /** Device strings are stored in Chinese by lib/ua.ts ("手机 · iOS 微信"); translate their tokens. */
 const DEVICE_EN: Record<string, string> = { 手机: "Phone", 平板: "Tablet", 电脑: "Desktop", 微信: "WeChat", 其他: "Other", 浏览器: "Browser", 未知: "Unknown" };

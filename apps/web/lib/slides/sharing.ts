@@ -3,6 +3,7 @@
  */
 import { can, DEFAULT_SPACE_SETTINGS } from "./permissions-core";
 import type { DocDefaults, Level, SpaceSettings } from "./types";
+import { msg, type Message } from "@/lib/i18n/errors";
 
 /** Levels from highest to lowest. */
 export const LEVELS: Level[] = ["manage", "edit", "download", "view"];
@@ -26,10 +27,10 @@ export function grantProblem(
   requested: Level,
   replacing: boolean,
   ctx: { docDefaults: DocDefaults; space: SpaceSettings | null },
-): string | null {
-  if (!caller || !can(caller, "addCollaborator", ctx)) return "没有添加协作者的权限";
-  if (replacing && !can(caller, "manage", ctx)) return "只有可管理的人能修改已有协作者的等级";
-  if (rank(requested) > rank(caller)) return "不能授予高于自己的等级";
+): Message | null {
+  if (!caller || !can(caller, "addCollaborator", ctx)) return msg("share.forbidden");
+  if (replacing && !can(caller, "manage", ctx)) return msg("share.manage");
+  if (rank(requested) > rank(caller)) return msg("share.level");
   return null;
 }
 
@@ -42,12 +43,12 @@ export function publishProblem(
   caller: Level | null,
   hasLiveLink: boolean,
   ctx: { docDefaults: DocDefaults; space: SpaceSettings | null },
-): string | null {
+): Message | null {
   if (can(caller, "shareExternal", ctx)) return null;
   const sharingOn = ctx.docDefaults.externalShare && (ctx.space ?? DEFAULT_SPACE_SETTINGS).allowExternalShare;
-  if (!sharingOn) return "公司或部门空间不允许对外分享";
+  if (!sharingOn) return msg("publish.external");
   if (hasLiveLink && can(caller, "edit", ctx)) return null;
-  return hasLiveLink ? "没有发布的权限" : "只有可管理的人能生成对外链接";
+  return hasLiveLink ? msg("publish.forbidden") : msg("publish.manage");
 }
 
 /**

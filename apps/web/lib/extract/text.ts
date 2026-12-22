@@ -4,6 +4,7 @@ import type JSZip from "jszip";
 import type { SheetCells } from "./sheets";
 import { extOf } from "./formats";
 import { exportFromIwork, imageMime, passwordProtected, sniff, UnreadableFile, type ImageMime, type Sniffed } from "./sniff";
+import { msg } from "@/lib/i18n/errors";
 
 export type { ImageMime };
 
@@ -49,7 +50,7 @@ export type Content = Extracted & {
 
 /**
  * Reads a file by what its bytes are. A page's text holds a marker where each picture sits, so the pages must go
- * through readablePages or fillImages before they are stored or shown. Throws UnreadableFile, whose message is for
+ * through readablePages or fillImages before they are stored or shown. Throws UnreadableFile, whose reason is for
  * the person who uploaded the file, when the file cannot be turned into text.
  */
 export async function extractContent(data: Uint8Array, name: string): Promise<Content> {
@@ -58,7 +59,7 @@ export async function extractContent(data: Uint8Array, name: string): Promise<Co
   } catch (e) {
     if (e instanceof UnreadableFile) throw e;
     if (/password|encrypt/i.test((e as Error)?.message ?? "")) throw passwordProtected();
-    throw new UnreadableFile("文件打不开，可能已损坏，或者内容和扩展名不符", { cause: e });
+    throw new UnreadableFile(msg("file.unopened"), { cause: e });
   }
 }
 
@@ -70,7 +71,7 @@ async function read(file: Sniffed, data: Uint8Array, name: string): Promise<Cont
     case "sheet": return { kind: "xlsx", images: [], unreadPages: [], ...(await sheetContent(data).catch((e) => { throw extOf(name) === "numbers" ? exportFromIwork("numbers") : e; })) };
     case "csv": return { kind: ["csv", "tsv"].includes(extOf(name)) ? "csv" : "xlsx", images: [], unreadPages: [], ...(await sheetContent(file.text)) };
     case "image": {
-      if (data.length > MAX_IMAGE_BYTES) throw new UnreadableFile("图片超过 4MB，请压缩后再上传");
+      if (data.length > MAX_IMAGE_BYTES) throw new UnreadableFile(msg("file.picture", { n: MAX_IMAGE_BYTES / 1024 / 1024 }));
       return text("image", { pages: [{ page: 1, text: imageMarker(1) }], images: [{ id: 1, mime: file.mime, data }] });
     }
     case "docx": return text("docx", await docxPages(file.zip));
@@ -97,7 +98,7 @@ async function read(file: Sniffed, data: Uint8Array, name: string): Promise<Cont
 export function readablePages({ pages, images, unreadPages }: Pick<Content, "pages" | "images" | "unreadPages">, descriptions: Map<number, string>): PageText[] {
   const filled = fillImages(pages, descriptions);
   const missed = [...unreadPages, ...images.flatMap((i) => (i.pdfPage?.scanned && !descriptions.has(i.id) ? [i.pdfPage.number] : []))].sort((a, b) => a - b);
-  if (!filled.length) throw new UnreadableFile(images.length || missed.length ? "文件里只有图片或扫描页，没有读出文字" : "文件里没有读到文字");
+  if (!filled.length) throw new UnreadableFile(images.length || missed.length ? msg("file.onlyPictures") : msg("file.noText"));
   if (missed.length) filled.push({ page: missed[0], text: `（第 ${pageRanges(missed)} 页是扫描页或空白页，没有读出来）` });
   return filled;
 }

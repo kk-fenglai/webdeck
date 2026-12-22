@@ -1,23 +1,24 @@
 import type { decks, deckTranslations, publications } from "@/lib/db/schema";
 import { LANGS } from "@/lib/templates";
 import { langLabel } from "@/lib/langs";
-import { aiAvailable, AI_UNAVAILABLE } from "@/lib/ai/client";
+import { aiAvailable } from "@/lib/ai/client";
 import { Field } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
 import { ConfirmButton, SubmitButton } from "@/components/client";
 import { removeSlidesTranslation, republishSlidesLanguages, translateAllStaleSlides, translateSlides } from "@/app/(admin)/slides/actions";
+import { sentence, type Message } from "@/lib/i18n/errors";
 
 type Deck = typeof decks.$inferSelect; type Pub = typeof publications.$inferSelect; type Tr = typeof deckTranslations.$inferSelect;
 
-export async function TranslationsPanel({ deck, pub, translations, publishedLangs, msg }: { deck: Deck; pub: Pub | null; translations: Tr[]; publishedLangs: string[]; msg?: { done?: string; error?: string } }) {
-  const { t, fmtDate } = await getI18n();
+export async function TranslationsPanel({ deck, pub, translations, publishedLangs, msg }: { deck: Deck; pub: Pub | null; translations: Tr[]; publishedLangs: string[]; msg?: { done?: string; error: Message | null } }) {
+  const { t, lang, fmtDate } = await getI18n();
   const stale = translations.filter((tr) => tr.stale);
   const notLive = pub && !pub.revokedAt ? translations.filter((tr) => !publishedLangs.includes(tr.lang)) : [];
   const remaining = LANGS.filter((l) => l.code !== deck.lang && !translations.some((tr) => tr.lang === l.code));
   return (
     <div className="space-y-5 px-5 py-5">
       <section className="space-y-5">
-        {msg?.error && <p className="note-warn">{msg.error}</p>}
+        {msg?.error && <p className="note-warn">{sentence(lang, msg.error)}</p>}
         {msg?.done && <p className="note">{msg.done === "published" ? t("已把所有语言版本同步到线上链接。") : msg.done === "all" ? t("已重新翻译所有过期版本。") : t("已生成 {lang} 版本。", { lang: langLabel(msg.done) })}</p>}
         <div>
           <div className="label">{t("主语言")}</div>
@@ -54,7 +55,7 @@ export async function TranslationsPanel({ deck, pub, translations, publishedLang
           <input type="hidden" name="id" value={deck.id} />
           <div className="min-w-[200px]"><Field label={t("追加语言")}><select name="lang" className="input">{remaining.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select></Field></div>
           <SubmitButton className="btn-primary" pendingLabel={t("翻译中…")} disabled={!aiAvailable() || remaining.length === 0}>{t("翻译")}</SubmitButton>
-          {!aiAvailable() && <span className="text-xs font-semibold">{t(AI_UNAVAILABLE)}</span>}
+          {!aiAvailable() && <span className="text-xs font-semibold">{sentence(lang, { code: "ai.unavailable" })}</span>}
         </form>
       </section>
       <aside className="grid gap-6 border-t border-line pt-5 text-sm text-muted sm:grid-cols-2">

@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { deckSources, knowledgeFiles } from "@/lib/db/schema";
-import { describeFailure, READ_FAILED } from "@/lib/errors";
+import { describeReadError } from "@/lib/errors";
 import { currentProject, currentUser } from "@/lib/tenant";
 import { requireLevel } from "@/lib/slides/permissions";
 import { kindFromName } from "@/lib/extract/text";
 import { takeUpload } from "@/lib/uploads";
 import { readUpload } from "@/lib/ai/vision";
+import { msg, type Message, type Refused } from "@/lib/i18n/errors";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -29,18 +30,18 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   const { key } = await req.json().catch(() => ({}));
   const f = await takeUpload(m.org.id, key);
-  if (!f) return NextResponse.json({ error: "文件没有上传成功，请重试" }, { status: 400 });
+  if (!f) return NextResponse.json({ error: msg("upload.missing") } satisfies Refused, { status: 400 });
 
   let kind = kindFromName(f.name, f.mime ?? "");
   const data = f.data;
   let content: Pick<Awaited<ReturnType<typeof readUpload>>, "pages" | "sheets"> = { pages: [], sheets: null };
   let status: "uploaded" | "failed" = "uploaded";
-  let error: string | null = null;
+  let error: Message | null = null;
   try {
     const read = await readUpload(data, f.name, { orgId: m.org.id, userId: m.user.id });
     content = read;
     kind = read.kind;
-  } catch (e) { status = "failed"; error = `读取失败：${describeFailure(e, READ_FAILED, { stage: "read upload", deck: deck.id })}`; }
+  } catch (e) { status = "failed"; error = describeReadError(e, { stage: "read upload", deck: deck.id }); }
 
   const [row] = await db.insert(knowledgeFiles).values({
     orgId: m.org.id, name: f.name, kind, mime: f.mime, size: data.byteLength, storageKey: key,
@@ -48,5 +49,5 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     purpose: "report", status, error, uploadedBy: m.user.id, // kind-audit:ok
   }).returning();
   await db.insert(deckSources).values({ deckId: deck.id, fileId: row.id }).onConflictDoNothing();
-  return NextResponse.json({ fileId: row.id, name: row.name, status: row.status, error: row.error });
+  return NextResponse.json({ fileId: row.id, name: row.name, status: row.status, error: row.error } satisfies Refused);
 }

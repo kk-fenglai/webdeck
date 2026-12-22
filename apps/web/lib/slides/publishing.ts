@@ -7,8 +7,9 @@ import { publicHtml, publishedTitle } from "@/lib/public-html";
 import { publishDeck, type DbExecutor, type PublishSettings } from "@/lib/publish";
 import { accessFor } from "@/lib/slides/permissions";
 import { linkSettings, publishProblem } from "@/lib/slides/sharing";
+import { msg } from "@/lib/i18n/errors";
 
-/** Publishing was refused for a reason the person can be told as it is. */
+/** Publishing was refused for a reason the person can be told. */
 export class PublishRefused extends UserError {}
 
 /**
@@ -22,9 +23,9 @@ export async function publishReportAs(userId: string, org: typeof orgs.$inferSel
   const access = await accessFor(userId, org.id, deck);
   return withTransaction(async (tx) => {
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
-    if (!fresh) throw new PublishRefused(deck.kind === "page" ? "页面不存在" : "幻灯片不存在");
+    if (!fresh) throw new PublishRefused(deck.kind === "page" ? msg("page.missing") : msg("slides.missing"));
     // a free page's content is its current version; its markdown stays empty
-    if (fresh.kind === "page" ? !fresh.currentVersionId : !fresh.markdown.trim()) throw new PublishRefused("还没有内容");
+    if (fresh.kind === "page" ? !fresh.currentVersionId : !fresh.markdown.trim()) throw new PublishRefused(msg("content.none"));
     const [link] = await tx.select({ id: publications.id, revokedAt: publications.revokedAt, versionId: publications.versionId, html: deckVersions.html, slideTitles: deckVersions.slideTitles })
       .from(publications).innerJoin(deckVersions, eq(deckVersions.id, publications.versionId)).where(eq(publications.deckId, deck.id)).limit(1);
     const live = !!link && !link.revokedAt;

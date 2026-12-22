@@ -5,8 +5,9 @@ import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP } from "node:net";
 import { UserError } from "@/lib/errors";
+import { msg } from "@/lib/i18n/errors";
 
-/** The URL is not one this server will fetch. The message is shown to the person who gave the URL. */
+/** The URL is not one this server will fetch. The reason is shown to the person who gave the URL. */
 export class UrlRefused extends UserError {}
 
 const NOT_PUBLIC = new BlockList();
@@ -42,7 +43,7 @@ export type FetchOptions = {
 };
 
 const MAX_HOPS = 5;
-const REFUSED = "不能抓取内网或本机地址";
+const REFUSED = msg("url.private");
 
 /**
  * GETs a public http(s) URL and returns the body, following up to five redirects. Throws UrlRefused when the URL,
@@ -58,7 +59,7 @@ export async function fetchPublic(url: string, opts: FetchOptions): Promise<Fetc
     if (!r.location) return { url: current, status: r.status, contentType: r.contentType, disposition: r.disposition, data: r.data };
     current = new URL(r.location, current).href;
   }
-  throw new UrlRefused("跳转次数过多");
+  throw new UrlRefused(msg("url.redirects"));
 }
 
 type Hop = Omit<Fetched, "url"> & { location: string | null };
@@ -67,12 +68,12 @@ function get(url: string, opts: FetchOptions, signal: AbortSignal): Promise<Hop>
   const isPublic = opts.isPublic ?? isPublicAddress;
   const resolve = opts.resolve ?? resolveAll;
   let u: URL;
-  try { u = new URL(url); } catch { return Promise.reject(new UrlRefused("网址无效")); }
-  if (u.protocol !== "http:" && u.protocol !== "https:") return Promise.reject(new UrlRefused("只能抓取 http(s) 网址"));
+  try { u = new URL(url); } catch { return Promise.reject(new UrlRefused(msg("url.invalid"))); }
+  if (u.protocol !== "http:" && u.protocol !== "https:") return Promise.reject(new UrlRefused(msg("url.notHttp")));
   const host = u.hostname.replace(/^\[|\]$/g, "");
   if (isIP(host) && !isPublic(host)) return Promise.reject(new UrlRefused(REFUSED));
 
-  const tooBig = () => new UrlRefused(`文件超过 ${Math.round(opts.maxBytes / 1024 / 1024)}MB`);
+  const tooBig = () => new UrlRefused(msg("url.tooBig", { n: Math.round(opts.maxBytes / 1024 / 1024) }));
   return new Promise<Hop>((done, fail) => {
     const req = (u.protocol === "https:" ? https : http).get(u, {
       signal, agent: false,
@@ -99,8 +100,8 @@ function get(url: string, opts: FetchOptions, signal: AbortSignal): Promise<Hop>
         chunks.push(c);
       });
       res.on("end", () => done({ status, location: null, contentType: header("content-type"), disposition: header("content-disposition"), data: new Uint8Array(Buffer.concat(chunks)) }));
-      res.on("error", (e) => fail(new UserError("网址打不开，请检查网址，或稍后再试", { cause: e })));
+      res.on("error", (e) => fail(new UserError(msg("url.unopened"), { cause: e })));
     });
-    req.on("error", (e) => fail(e instanceof UserError ? e : new UserError(signal.aborted ? "网页太久没有响应，请稍后再试" : "网址打不开，请检查网址，或稍后再试", { cause: e })));
+    req.on("error", (e) => fail(e instanceof UserError ? e : new UserError(msg(signal.aborted ? "url.slow" : "url.unopened"), { cause: e })));
   });
 }

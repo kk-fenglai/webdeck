@@ -13,6 +13,7 @@ import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
 import { documentTitle, publicHtml, publishedTitle, shareDescription, wasPublished } from "@/lib/public-html";
 import { loadDeckData } from "@/lib/slides/store";
+import { msg } from "@/lib/i18n/errors";
 
 type Deck = typeof decks.$inferSelect;
 type Org = typeof orgs.$inferSelect;
@@ -79,19 +80,17 @@ export async function currentPageVersion(deckId: string): Promise<{ versionId: s
   return row ?? null;
 }
 
-export const STALE_PAGE = "页面在这期间有了新版本，请再试一次";
-
 /**
  * Saves a free page's HTML source as its next version, with the assistant's reply when there is one, in one transaction.
- * The deck row is locked first, so two saves cannot take the same version number, and the save fails with STALE_PAGE
+ * The deck row is locked first, so two saves cannot take the same version number, and the save fails with page.stale
  * unless the page is still at `base`, the version the turn started from (null for a first draft). A page still named after a
  * message to the AI, or after its last version's <title>, takes the document's <title> as its name (followTitle). `lang` is the language its writer named.
  */
 export async function createPageVersion(deck: Deck, html: string, userId: string, note: string, base: string | null, reply?: string, lang?: string | null): Promise<{ versionId: string; version: number }> {
   const { saved, renamed } = await withTransaction(async (tx) => {
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
-    if (!fresh) throw new UserError("页面不存在");
-    if (fresh.currentVersionId !== base) throw new UserError(STALE_PAGE);
+    if (!fresh) throw new UserError(msg("page.missing"));
+    if (fresh.currentVersionId !== base) throw new UserError(msg("page.stale"));
     const [before] = base ? await tx.select({ html: deckVersions.html }).from(deckVersions).where(eq(deckVersions.id, base)).limit(1) : [];
     const said = await tx.select({ content: deckMessages.content }).from(deckMessages).where(and(eq(deckMessages.deckId, deck.id), eq(deckMessages.role, "user")));
     const title = followTitle(fresh.title, before ? documentTitle(before.html) : null, documentTitle(html), said.map((s) => s.content));
@@ -160,7 +159,7 @@ async function versionToPublish(deck: Deck, org: Org, userId: string, exec: DbEx
     ? (await exec.select({ id: deckVersions.id, version: deckVersions.version, html: deckVersions.html, data: deckVersions.data, slideTitles: deckVersions.slideTitles }).from(deckVersions).where(eq(deckVersions.id, deck.currentVersionId)).limit(1))[0]
     : undefined;
   if (deck.kind === "page") {
-    if (!current) throw new UserError("还没有内容");
+    if (!current) throw new UserError(msg("content.none"));
     await exec.update(deckVersions).set({ slideTitles: [current.slideTitles[0] ?? deck.title, deck.title] }).where(eq(deckVersions.id, current.id));
     return { versionId: current.id, version: current.version };
   }

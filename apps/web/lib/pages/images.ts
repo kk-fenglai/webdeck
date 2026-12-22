@@ -1,6 +1,7 @@
 import { failureLog } from "@/lib/errors";
 import { checkImage } from "./image-bytes";
 import { fillSlots, findSlots, type Aspect, type Slot } from "./slots";
+import { msg, type Message } from "@/lib/i18n/errors";
 
 export const MAX_IMAGES_PER_TURN = 6;
 /** The model logRun records for calls made in mock mode; such images are not counted. */
@@ -26,16 +27,16 @@ function realIo({ deck, userId }: Ctx): ImageIo {
     async generate(prompt, aspect, signal) {
       const [{ generateImage }, { AiFailure, describeAiError, logRun, IMAGE_MODEL, MOCK }] = await Promise.all([import("@/lib/ai/image"), import("@/lib/ai/client")]);
       const t0 = Date.now();
-      const log = (status: "ok" | "failed", error?: string) =>
+      const log = (status: "ok" | "failed", error?: Message) =>
         logRun({ orgId: deck.orgId, deckId: deck.id, userId, kind: "image", input: { prompt, aspect }, model: MOCK ? MOCK_MODEL : IMAGE_MODEL, durationMs: Date.now() - t0, status, error });
       try {
         const img = await generateImage(prompt, aspect, signal);
         await log("ok");
         return img;
       } catch (e) {
-        const stopped = signal.reason?.name === "TimeoutError" ? "timeout" : "aborted";
+        const stopped = msg(signal.reason?.name === "TimeoutError" ? "timeout" : "aborted");
         const failure = new AiFailure(signal.aborted ? stopped : describeAiError(e, { stage: "image", model: IMAGE_MODEL, deck: deck.id, afterMs: Date.now() - t0 }));
-        await log("failed", failure.message);
+        await log("failed", failure.said);
         throw failure;
       }
     },

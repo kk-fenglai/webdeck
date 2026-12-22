@@ -1,10 +1,13 @@
 // Which errors a person may read, and what the server log gets about the others. Imported by browser code too.
+import { msg, type Message } from "./i18n/errors";
 
 /**
- * An error whose message was written for the person using WebDeck, so it is shown to them as it is. Every other error is
- * unexpected: its message can quote SQL, page content or what was asked for, so nobody reads it and no log or record keeps it.
+ * An error with a reason for the person using WebDeck, `said`, which becomes a sentence where they read it. Every other
+ * error is unexpected: its message can quote SQL, page content or what was asked for, so nobody reads it and no log or record keeps it.
  */
-export class UserError extends Error {}
+export class UserError extends Error {
+  constructor(readonly said: Message, options?: ErrorOptions) { super(said.code, options); }
+}
 
 /** The connection broke while a finished transaction was being committed: the database may or may not have kept it. */
 export class CommitUnknown extends Error {
@@ -63,7 +66,7 @@ export function errorFields(e: unknown): Fields {
 
 /** One log line for a failed step: `at` says which step and which page. */
 export const failureLog = (e: unknown, at: Fields = {}): string =>
-  JSON.stringify({ ...at, ...errorFields(e), ...(e instanceof UserError ? { said: e.message } : {}) });
+  JSON.stringify({ ...at, ...errorFields(e), ...(e instanceof UserError ? { said: e.said.code } : {}) });
 
 /**
  * Makes errors of this class print as errorFields wherever they are logged, also by Next.js, which logs every error nobody caught.
@@ -76,18 +79,17 @@ export function printWithoutContent(errorClass: { prototype: object }, name: str
   });
 }
 
-/** What the person reads about a failure: the error's own words when they were written for them, else `fallback`, and then the log gets the rest. */
-export function describeFailure(e: unknown, fallback: string, at: { stage: string } & Fields): string {
-  if (e instanceof UserError) return e.message;
+/** What the person reads about a failure: the error's own reason when it has one for them, else `fallback`, and then the log gets the rest. */
+export function describeFailure(e: unknown, fallback: Message, at: { stage: string } & Fields): Message {
+  if (e instanceof UserError) return e.said;
   console.error("[webdeck] failed", failureLog(e, at));
   return fallback;
 }
 
-export const SAVE_FAILED = "这次没有保存，原来的内容没有变。请再试一次；如果一直这样，请联系网站管理员";
-export const SAVE_UNKNOWN = "保存时和数据库的连接断了，不能确定这次有没有保存。请刷新页面看一看，内容没有变就再试一次；如果一直这样，请联系网站管理员";
-/** Follows "读取失败：". */
-export const READ_FAILED = "WebDeck 没能读完它，请再试一次；如果一直这样，请联系网站管理员";
+/** Why a file or an address could not be read. */
+export const describeReadError = (e: unknown, at: { stage: string } & Fields): Message =>
+  msg("read.failed", { reason: describeFailure(e, msg("read.internal"), at) });
 
 /** What the person reads when a turn could not be saved. A save is one transaction, so a failed one left everything as it was. */
-export const describeSaveError = (e: unknown, at: Fields): string =>
-  e instanceof UserError ? `没有保存：${e.message}` : describeFailure(e, e instanceof CommitUnknown ? SAVE_UNKNOWN : SAVE_FAILED, { stage: "save", ...at });
+export const describeSaveError = (e: unknown, at: Fields): Message =>
+  e instanceof UserError ? msg("save.refused", { reason: e.said }) : describeFailure(e, msg(e instanceof CommitUnknown ? "save.unknown" : "save.failed"), { stage: "save", ...at });

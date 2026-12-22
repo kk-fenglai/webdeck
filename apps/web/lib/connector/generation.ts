@@ -9,7 +9,7 @@ import type { DeckKind } from "@/lib/kinds";
 import { authorOf } from "@/lib/author";
 import { aiAvailable, logRun } from "@/lib/ai/client";
 import { readUpload } from "@/lib/ai/vision";
-import { describeFailure, failureLog, READ_FAILED, UserError } from "@/lib/errors";
+import { describeFailure, describeReadError, failureLog, UserError } from "@/lib/errors";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
 import { fetchUrl } from "@/lib/extract/url";
 import { parseLang } from "@/lib/i18n/core";
@@ -25,6 +25,7 @@ import { newKey } from "@/lib/upload-ticket";
 import { ConnectorError } from "./content";
 import { logKind, studioUrl } from "./pages";
 import { filesNotYours, GENERATION_START, GENERATIONS_PER_HOUR, MAX_ATTEMPTS, MAX_SOURCES, oneAtATime, rateLimit, resumable, retryWhen } from "./limits";
+import { msg, sentence } from "@/lib/i18n/errors";
 
 /** The member a token speaks for, and which token it is. */
 export type Caller = Membership & { tokenId: string };
@@ -71,29 +72,28 @@ export async function keepUpload(m: Membership, f: Bytes & { key?: string }) {
   try {
     read = await readUpload(data, f.name, { orgId: m.org.id, userId: m.user.id });
   } catch (e) {
-    throw new UploadRefused(422, `WebDeck could not read this file: ${describeFailure(e, "it hit an internal error. Try again; if it keeps happening, contact the site's administrator.", { stage: "read upload" })}`);
+    throw new UploadRefused(422, `WebDeck could not read this file: ${sentence("en", describeFailure(e, msg("read.internal"), { stage: "read upload" }))}`);
   }
   const row = await keepFile(m, f, read);
   return { file_id: row.id, name: row.name, kind: row.kind, pages: row.pageCount };
 }
 
 /** What a URL points at, kept as a source. A URL that cannot be fetched or read is kept as a failed source with the reason, as a failed upload is in the studio. */
-async function keepUrl(m: Membership, url: string): Promise<{ id: string; failed: string | null }> {
+async function keepUrl(m: Membership, url: string): Promise<string> {
   try {
     const got = await fetchUrl(url);
-    if (got.is === "file") return { id: (await keepFile(m, { ...got, sourceUrl: url }, await readUpload(got.data, got.name, { orgId: m.org.id, userId: m.user.id }))).id, failed: null };
-    if (!got.pages.length) throw new UserError("网页里没有读到文字");
+    if (got.is === "file") return (await keepFile(m, { ...got, sourceUrl: url }, await readUpload(got.data, got.name, { orgId: m.org.id, userId: m.user.id }))).id;
+    if (!got.pages.length) throw new UserError(msg("url.noText"));
     const [row] = await db.insert(knowledgeFiles).values({
       orgId: m.org.id, name: got.title.slice(0, 120) || url, kind: "url", sourceUrl: url, size: got.pages.reduce((n, p) => n + p.text.length, 0),
       pages: got.pages, pageCount: got.pages.length, purpose: "report", uploadedBy: m.user.id, // kind-audit:ok
     }).returning();
-    return { id: row.id, failed: null };
+    return row.id;
   } catch (e) {
-    const error = `读取失败：${describeFailure(e, READ_FAILED, { stage: "read url" })}`;
     const [row] = await db.insert(knowledgeFiles).values({
-      orgId: m.org.id, name: url.slice(0, 120), kind: "url", sourceUrl: url, purpose: "report", status: "failed", error, uploadedBy: m.user.id, // kind-audit:ok
+      orgId: m.org.id, name: url.slice(0, 120), kind: "url", sourceUrl: url, purpose: "report", status: "failed", error: describeReadError(e, { stage: "read url" }), uploadedBy: m.user.id, // kind-audit:ok
     }).returning();
-    return { id: row.id, failed: `${url}: ${error}` };
+    return row.id;
   }
 }
 
@@ -200,19 +200,14 @@ async function gather(m: Membership, deck: Deck, r: Request) {
   const kept = await db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name, url: knowledgeFiles.sourceUrl }).from(deckSources)
     .innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deck.id));
   const textName = deck.lang === "zh-CN" ? "随请求提供的文字.txt" : "Text given with the request.txt";
-  const added: { id: string; failed: string | null }[] = [];
   await reading(async () => {
-    const keep = async (f: { id: string; failed: string | null }) => {
-      added.push(f);
-      await db.insert(deckSources).values({ deckId: deck.id, fileId: f.id });
-    };
+    const keep = (fileId: string) => db.insert(deckSources).values({ deckId: deck.id, fileId });
     if (r.text && !kept.some((f) => f.name === textName && !f.url && !r.fileIds.includes(f.id))) {
       const data = new TextEncoder().encode(r.text);
-      await keep({ id: (await keepFile(m, { name: textName, mime: "text/plain", data }, await readUpload(data, textName, who))).id, failed: null });
+      await keep((await keepFile(m, { name: textName, mime: "text/plain", data }, await readUpload(data, textName, who))).id);
     }
     for (const url of r.urls) if (!kept.some((f) => f.url === url)) await keep(await keepUrl(m, url));
   });
-  return added;
 }
 
 /**
@@ -225,14 +220,14 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
   // a page turn releases the lock itself; releasing it again after that could drop a studio turn that took it since
   let lockHandedOver = false;
   try {
-    const added = await gather(m, deck, r);
+    await gather(m, deck, r);
     const sources = await loadSources(deck.id);
     // the message lists what was read and sent with it, as a studio message does
     const failed = new Set((await db.select({ id: knowledgeFiles.id }).from(deckSources).innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId))
       .where(and(eq(deckSources.deckId, deck.id), eq(knowledgeFiles.status, "failed")))).map((f) => f.id));
     await db.update(deckMessages).set({ attachments: sources.map((s) => s.id).filter((id) => !failed.has(id)) }).where(eq(deckMessages.id, r.messageId));
     const gave = r.fileIds.length + r.urls.length + (r.text ? 1 : 0) > 0;
-    if (gave && !sources.some((s) => s.pages.length || s.sheets?.length)) throw new UserError(`None of the material could be read. ${added.flatMap((f) => f.failed ?? []).join("; ")}`);
+    if (gave && !sources.some((s) => s.pages.length || s.sheets?.length)) throw new UserError(msg("turn.material"));
     const [user] = await db.select({ lang: users.lang }).from(users).where(eq(users.id, m.user.id)).limit(1);
     const uiLang = parseLang(user?.lang);
     if (deck.kind === "page") {
@@ -251,7 +246,7 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
       });
     }
   } catch (e) {
-    const error = describeFailure(e, "WebDeck could not write this page because of an internal error. Try again; if it keeps happening, contact the site's administrator.", { stage: "connector", deck: deck.id });
+    const error = describeFailure(e, msg("turn.internal"), { stage: "connector", deck: deck.id });
     await logRun({ ...who, deckId: deck.id, kind: logKind(deck.kind), input: { slide: null, instruction: r.instruction, stage: "connector" }, durationMs: 0, status: "failed", error });
   } finally {
     release();

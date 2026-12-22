@@ -22,13 +22,13 @@ import { PanelComposer } from "@/components/studio/panel-composer";
 import { AttachmentChips, useAttachments } from "@/components/studio/attachments";
 import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
 import type { LockView } from "@/lib/pages/lock";
-import { translatePageMessage } from "@/lib/pages/messages";
 import { can } from "@/lib/slides/permissions-core";
 import { assembleMarkdown, removeSlide, reportSlides } from "@/lib/slides/turn";
 import { UserError } from "@/lib/errors";
 import { markFailedTurns, parseSse, previewMarkdown, streamingData } from "@/lib/slides/studio";
 import { deleteReport, restoreSlidesVersion, saveReportText, setReportTheme, submitReport } from "@/app/(admin)/slides/actions";
 import { takeFirstTurn, type FirstTurn } from "@/lib/first-turn";
+import { msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
 
 export type StudioMessage = {
   id: string;
@@ -81,8 +81,8 @@ export type StudioProps = {
   initialQuery: Record<string, string | undefined>;
   /** Server-rendered dialogs and the readers panel, for people who may edit; null for viewers. */
   slots: { publish: ReactNode; analytics: ReactNode; languages: ReactNode } | null;
-  /** A publish dialog form that came back refused, already translated. */
-  error?: string;
+  /** Why a form of the publish dialog came back; null when none did. */
+  error: Message | null;
 };
 
 const THROTTLE_MS = 150;
@@ -109,7 +109,7 @@ export function SlidesStudio(props: StudioProps) {
   const [turn, setTurn] = useState<Turn | null>(null);
   /** When the turn in flight started and last sent something. */
   const [clock, setClock] = useState({ startedAt: 0, heardAt: 0 });
-  const [turnError, setTurnError] = useState<string | null>(null);
+  const [turnError, setTurnError] = useState<Message | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [mode, setMode] = useState<PreviewMode>("web");
   const [submitted, setSubmitted] = useState(deck.submitted);
@@ -276,7 +276,7 @@ export function SlidesStudio(props: StudioProps) {
     let finished = false;
     let stored = false;
     let reply = "";
-    let failure: string | null = null;
+    let failure: Message | null = null;
     try {
       const res = await fetch(`/api/slides/${deck.id}/chat`, {
         method: "POST", headers: { "content-type": "application/json" }, signal: ctrl.signal,
@@ -290,7 +290,7 @@ export function SlidesStudio(props: StudioProps) {
         void refreshLock();
         return;
       }
-      if (!res.ok || !res.body) throw new UserError(res.status === 403 ? t("没有修改权限") : t("请求失败（{n}）", { n: res.status }));
+      if (!res.ok || !res.body) throw new UserError(res.status === 403 ? msg("turn.forbidden") : msg("turn.request", { status: res.status }));
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let buf = "";
       for (;;) {
@@ -312,7 +312,7 @@ export function SlidesStudio(props: StudioProps) {
           else if (ev.event === "data") setTurn((x) => x && { ...x, values: [...x.values, ...payload.values], charts: [...x.charts, ...payload.charts] });
           else if (ev.event === "slide") setTurn((x) => x && { ...x, slides: [...x.slides, payload.markdown] });
           else if (ev.event === "reply") { reply = payload.text; setTurn((x) => x && { ...x, reply }); }
-          else if (ev.event === "error") { failure = translatePageMessage(lang, payload.message); ctrl.abort(); throw new Error(payload.message); }
+          else if (ev.event === "error") { failure = readMessage(payload.message); ctrl.abort(); throw new UserError(failure); }
           else if (ev.event === "answered") {
             finished = true;
             setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex, attachments: [] }]);
@@ -325,13 +325,13 @@ export function SlidesStudio(props: StudioProps) {
           }
         }
       }
-      if (!finished) throw new Error(t("连接中断"));
+      if (!finished) throw new UserError(msg("turn.connection"));
     } catch (e) {
       // an abort we started on a model error still reports that error; an abort on unmount reports nothing
       if (failure) setTurnError(failure);
       // the connection broke, not the turn: it goes on, or has ended, on the server, so wait for it like after a reload
       else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", elapsedMs: Date.now() - startedAt, versionId: null });
-      else if (!ctrl.signal.aborted) setTurnError(e instanceof UserError ? e.message : t("连接中断"));
+      else if (!ctrl.signal.aborted) setTurnError(e instanceof UserError ? e.said : msg("turn.connection"));
     } finally {
       setTurn(null);
       abort.current = null;
@@ -383,7 +383,7 @@ export function SlidesStudio(props: StudioProps) {
     if (!window.confirm(t("删除后无法恢复，对外链接也会失效。确定删除这份幻灯片？"))) return;
     try {
       const r = await deleteReport(deck.id); // redirects on success
-      if (!r.ok) window.alert(t(r.error));
+      if (!r.ok) window.alert(sentence(lang, r.error));
     } catch (e) {
       if (e && typeof e === "object" && "digest" in e) throw e; // the success redirect
       window.alert(t("删除失败，请重试"));
@@ -396,9 +396,9 @@ export function SlidesStudio(props: StudioProps) {
     if (restoring || !window.confirm(t("把第 {n} 版恢复成最新版本？发布后读者才会看到。", { n: version }))) return;
     setRestoring(true);
     await flush();
-    const r = await restoreSlidesVersion(deck.id, version).catch(() => ({ ok: false as const, error: "恢复失败，请重试" }));
+    const r = await restoreSlidesVersion(deck.id, version).catch(() => ({ ok: false as const, error: msg("version.restore") }));
     setRestoring(false);
-    if (!r.ok) { window.alert(translatePageMessage(lang, r.error)); return; }
+    if (!r.ok) { window.alert(sentence(lang, r.error)); return; }
     setMarkdown(r.value.markdown);
     setData(r.value.data);
     setDraft(null);
@@ -596,7 +596,7 @@ export function SlidesStudio(props: StudioProps) {
 
       {props.slots && <>
         <Dialog open={dialog === "publish"} onClose={() => setDialog(null)} title={t("发布与分享")}>
-          {props.error && <p className="note-warn mx-5 mt-5">{props.error}</p>}
+          {props.error && <p className="note-warn mx-5 mt-5">{sentence(lang, props.error)}</p>}
           {props.slots.publish}
         </Dialog>
         <Dialog open={dialog === "languages"} onClose={() => setDialog(null)} title={label("languages")}>{props.slots.languages}</Dialog>

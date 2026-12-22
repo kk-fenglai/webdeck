@@ -5,8 +5,6 @@ import { deckMessages, deckSources, deckTranslations, deckVersions, departments,
 import { requireProject } from "@/lib/tenant";
 import { accessFor, levelFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
-import { getLang } from "@/lib/i18n/server";
-import { translateMsg } from "@/lib/i18n/core";
 import { publishSlides, revokeSlidesLink } from "@/app/(admin)/slides/actions";
 import { PublishPanel } from "./publish-panel";
 import { AnalyticsPanel } from "./analytics-panel";
@@ -19,6 +17,7 @@ import { parseTheme } from "@webdeck/deck";
 import { shareUrl } from "@/lib/urls";
 import { SlidesStudio } from "@/components/slides-studio";
 import { themeCss } from "@webdeck/deck/theme-css";
+import { errorInUrl } from "@/lib/i18n/errors";
 
 export const dynamic = "force-dynamic";
 
@@ -77,7 +76,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
     : [];
   const outdated = !!liveVersion && liveIsOutdated({ title: deck.title, theme: parseTheme(deck.theme), markdown: deck.markdown, data }, liveVersion);
   const latest = versions[0];
-  const error = initialQuery.error && initialQuery.error !== "forbidden" ? translateMsg(await getLang(), initialQuery.error) : undefined;
+  const error = errorInUrl(initialQuery.error);
 
   return (
     <SlidesStudio
@@ -107,9 +106,9 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
           actions={{ publish: publishSlides, revoke: revokeSlidesLink }} canManage={access.level === "manage"} />,
         analytics: <AnalyticsPanel deck={deck} pub={pub ?? null} slideTitles={latest?.slideTitles ?? []} />,
         languages: <TranslationsPanel deck={deck} pub={pub ?? null} translations={translations} publishedLangs={publishedLangs}
-          msg={{ done: initialQuery.done, error: initialQuery.tab === "languages" ? error : undefined }} />,
+          msg={{ done: initialQuery.done, error: initialQuery.tab === "languages" ? error : null }} />,
       } : null}
-      error={initialQuery.tab === "publish" ? error : undefined}
+      error={initialQuery.tab === "publish" ? error : null}
     />
   );
 }

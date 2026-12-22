@@ -6,44 +6,45 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { glossary, knowledgeFiles, productCards, type CardField, type CardSource, type PageText } from "@/lib/db/schema";
 import { requireSpace, requireSpaceAdmin } from "@/lib/tenant";
-import { describeFailure, READ_FAILED } from "@/lib/errors";
+import { describeFailure, describeReadError } from "@/lib/errors";
 import { deleteObject } from "@/lib/storage";
 import { kindFromName } from "@/lib/extract/text";
 import { takeUpload } from "@/lib/uploads";
 import { fetchUrlPages } from "@/lib/extract/url";
 import { readUpload } from "@/lib/ai/vision";
 import { extractCardsForFile } from "@/lib/ai/extract";
+import { errorQuery, msg, type Message } from "@/lib/i18n/errors";
 
-/** Reads and extracts files the browser already sent to storage (keys from /api/uploads). `failed` lists files that never arrived. */
-export async function addUploads(space: string, keys: string[], failed: string | null) {
+/** Reads and extracts files the browser already sent to storage (keys from /api/uploads). The form itself lists files it could not send. */
+export async function addUploads(space: string, keys: string[]) {
   const m = await requireSpace(space);
   const ids: string[] = [];
-  let error = failed;
+  let missing = false;
   for (const key of keys) {
     const f = await takeUpload(m.org.id, key);
-    if (!f) { error = [error, "有文件没有上传成功，请重试"].filter(Boolean).join("；"); continue; }
+    if (!f) { missing = true; continue; }
     let kind = kindFromName(f.name, f.mime ?? "");
     let pages: PageText[] = [];
-    let status: "uploaded" | "failed" = "uploaded"; let err: string | null = null;
-    try { ({ kind, pages } = await readUpload(f.data, f.name, { orgId: m.org.id, userId: m.user.id })); } catch (e) { status = "failed"; err = `读取失败：${describeFailure(e, READ_FAILED, { stage: "read upload" })}`; }
+    let status: "uploaded" | "failed" = "uploaded"; let err: Message | null = null;
+    try { ({ kind, pages } = await readUpload(f.data, f.name, { orgId: m.org.id, userId: m.user.id })); } catch (e) { status = "failed"; err = describeReadError(e, { stage: "read upload" }); }
     const [row] = await db.insert(knowledgeFiles).values({ orgId: m.org.id, name: f.name, kind, mime: f.mime, size: f.data.byteLength, storageKey: key, pages, pageCount: pages.length, status, error: err, uploadedBy: m.user.id }).returning();
     if (status === "uploaded") ids.push(row.id);
   }
   if (ids.length) after(async () => { for (const id of ids) await extractCardsForFile(id); });
   revalidatePath("/knowledge");
-  redirect(`/knowledge${error ? `?error=${encodeURIComponent(error)}` : ids.length ? "?queued=" + ids.length : ""}`);
+  redirect(`/knowledge${missing ? `?${errorQuery(msg("upload.someMissing"))}` : ids.length ? "?queued=" + ids.length : ""}`);
 }
 
 export async function importUrl(space: string, formData: FormData) {
   const m = await requireSpace(space);
   const url = String(formData.get("url") ?? "").trim();
-  if (!/^https?:\/\//.test(url)) redirect("/knowledge?error=" + encodeURIComponent("请输入 http(s) 开头的网址"));
+  if (!/^https?:\/\//.test(url)) redirect(`/knowledge?${errorQuery(msg("url.scheme"))}`);
   let row: { id: string } | null = null; // eslint-disable-line prefer-const
   try {
     const { title, pages } = await fetchUrlPages(url);
     [row] = await db.insert(knowledgeFiles).values({ orgId: m.org.id, name: title.slice(0, 120) || url, kind: "url", sourceUrl: url, size: pages.reduce((s, p) => s + p.text.length, 0), pages, pageCount: pages.length, uploadedBy: m.user.id }).returning();
   } catch (e) {
-    redirect("/knowledge?error=" + encodeURIComponent(`抓取失败：${describeFailure(e, READ_FAILED, { stage: "import url" })}`));
+    redirect(`/knowledge?${errorQuery(msg("url.failed", { reason: describeFailure(e, msg("read.internal"), { stage: "import url" }) }))}`);
   }
   const id = row!.id;
   after(() => extractCardsForFile(id));

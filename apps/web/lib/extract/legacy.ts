@@ -1,6 +1,7 @@
 // Text from the binary Office formats (.doc, .ppt and their WPS twins .wps, .dps) and from RTF. Pure, no DB.
 import * as CFB from "cfb";
 import { passwordProtected, UnreadableFile } from "./sniff";
+import { msg } from "@/lib/i18n/errors";
 
 function stream(cfb: CFB.CFB$Container, name: string): DataView | null {
   const entry = CFB.find(cfb, `/${name}`);
@@ -25,12 +26,12 @@ function byteChars(bytes: Uint8Array): string {
  */
 export function docText(cfb: CFB.CFB$Container): string {
   const doc = stream(cfb, "WordDocument");
-  if (!doc || doc.byteLength < 0x1aa) throw new UnreadableFile("文件已损坏，读不出文字");
+  if (!doc || doc.byteLength < 0x1aa) throw new UnreadableFile(msg("file.damaged"));
   const flags = doc.getUint16(0x0a, true);
   if (flags & 0x0100) throw passwordProtected();
   if (doc.getUint16(0, true) !== 0xa5ec || doc.getUint16(2, true) < 0xc1) return wordMarks(word95Text(doc, flags));
   const table = stream(cfb, flags & 0x0200 ? "1Table" : "0Table");
-  if (!table) throw new UnreadableFile("文件已损坏，读不出文字");
+  if (!table) throw new UnreadableFile(msg("file.damaged"));
 
   // character counts of the document's parts, in the order the parts follow each other
   const [body, footnotes, headers, macros, comments, endnotes, textboxes] = [0x4c, 0x50, 0x54, 0x58, 0x5c, 0x60, 0x64].map((at) => doc.getInt32(at, true));
@@ -40,7 +41,7 @@ export function docText(cfb: CFB.CFB$Container): string {
   let at = doc.getUint32(0x1a2, true);
   const end = at + doc.getUint32(0x1a6, true);
   while (at < end && table.getUint8(at) === 1) at += 3 + table.getUint16(at + 1, true);
-  if (at >= end || table.getUint8(at) !== 2) throw new UnreadableFile("文件已损坏，读不出文字");
+  if (at >= end || table.getUint8(at) !== 2) throw new UnreadableFile(msg("file.damaged"));
   const size = table.getUint32(at + 1, true);
   const pieces = (size - 4) / 12;
   const cps = at + 5, pcds = cps + (pieces + 1) * 4;
@@ -63,7 +64,7 @@ export function docText(cfb: CFB.CFB$Container): string {
 
 /** Word 6 and 95 keep the text as one run of bytes in the code page of the machine that wrote it, unless the file was fast-saved. */
 function word95Text(doc: DataView, flags: number): string {
-  const old = new UnreadableFile("这是 Word 95 或更早的格式，请另存为 .docx 再上传");
+  const old = new UnreadableFile(msg("file.word95"));
   if (doc.getUint16(0, true) !== 0xa5dc || flags & 0x0004) throw old;
   const bytes = bytesOf(doc, doc.getUint32(0x18, true), doc.getUint32(0x1c, true));
   // the file does not say which code page: GBK is the likely one here, and guessing another would store mojibake
@@ -124,7 +125,7 @@ function deepTexts(v: DataView, from: number, to: number, out: string[] = []): s
  */
 export function pptSlides(cfb: CFB.CFB$Container): string[] {
   const doc = stream(cfb, "PowerPoint Document");
-  if (!doc) throw new UnreadableFile("文件已损坏，读不出文字");
+  if (!doc) throw new UnreadableFile(msg("file.damaged"));
   const user = stream(cfb, "Current User");
   if (user && user.byteLength >= 20 && user.getUint32(12, true) === 0xf3d1c4df) throw passwordProtected();
   try {

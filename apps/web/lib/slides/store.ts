@@ -16,6 +16,7 @@ import { mergeValues } from "./merge";
 import { validateValues, type SourceFile } from "./sources";
 import type { Rejected } from "./stream";
 import { assembleMarkdown, carryReferencedValues, dedupeByKey, otherSlideNotices, pickCharts, reportSlides, turnNotices } from "./turn";
+import { msg } from "@/lib/i18n/errors";
 
 type Deck = typeof decks.$inferSelect;
 type Org = typeof orgs.$inferSelect;
@@ -81,7 +82,7 @@ export async function saveTurn(opts: {
   return withTransaction(async (tx) => {
     // Lock and re-read the deck so a Markdown edit saved during generation is the base for a slide replacement.
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
-    if (!fresh) throw new UserError("幻灯片不存在");
+    if (!fresh) throw new UserError(msg("slides.missing"));
     const markdown = assembleMarkdown(fresh.markdown, opts.slides, slideIndex);
     const [valueRows, chartRows] = await Promise.all([
       tx.select({ key: deckValues.key, data: deckValues.data }).from(deckValues).where(eq(deckValues.deckId, deck.id)).for("update"),

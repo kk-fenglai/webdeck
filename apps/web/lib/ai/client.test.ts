@@ -3,8 +3,8 @@ import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import OpenAI from "openai";
 import { ContentFilterFinishReasonError, LengthFinishReasonError } from "openai/core/error";
-import { translateMsg } from "../i18n/core";
-import { AI_INTERRUPTED, AI_UNAVAILABLE, AiFailure, describeAiError, openai } from "./client";
+import { msg, sentence } from "../i18n/errors";
+import { AiFailure, describeAiError, openai } from "./client";
 
 const thrown = (f: () => unknown) => { try { f(); } catch (e) { return e; } assert.fail("did not throw"); };
 
@@ -19,21 +19,22 @@ test("without a key the employee reads what to do, and the server log names the 
   delete process.env.OPENAI_API_KEY;
   try {
     const { shown, logged } = described(thrown(openai));
-    assert.equal(shown, AI_UNAVAILABLE);
+    assert.deepEqual(shown, msg("ai.unavailable"));
     assert.match(logged, /OPENAI_API_KEY is not set/);
   } finally { if (before !== undefined) process.env.OPENAI_API_KEY = before; }
 });
 
 test("a rejected key reads the same, and the log says so without quoting the provider's message", () => {
   const { shown, logged } = described(new OpenAI.AuthenticationError(401, undefined, "Incorrect API key provided: part-of-key", new Headers()));
-  assert.equal(shown, AI_UNAVAILABLE);
+  assert.deepEqual(shown, msg("ai.unavailable"));
   assert.match(logged, /rejected OPENAI_API_KEY \(HTTP 401\)/);
   assert.doesNotMatch(logged, /part-of-key/);
 });
 
 test("the message is in both languages and free of setup terms, also after a prefix", () => {
-  for (const s of [AI_UNAVAILABLE, translateMsg("en", AI_UNAVAILABLE), translateMsg("en", "翻译失败：" + AI_UNAVAILABLE)]) assert.doesNotMatch(s, /密钥|配置|API|\bkey\b/i);
-  assert.match(translateMsg("en", "翻译失败：" + AI_UNAVAILABLE), /^Translation failed: The AI isn't available/);
+  const translation = msg("translate.failed", { reason: msg("ai.unavailable") });
+  for (const s of [sentence("zh", translation), sentence("en", translation), sentence("en", msg("ai.unavailable"))]) assert.doesNotMatch(s, /密钥|配置|API|\bkey\b/i);
+  assert.match(sentence("en", translation), /^Translation failed: The AI isn't available/);
 });
 
 const h = new Headers({ "x-request-id": "req-1" });
@@ -59,9 +60,9 @@ const FAILURES: [name: string, e: unknown, shown: RegExp][] = [
 test("every failure says what to do in both languages, without the provider's words", () => {
   for (const [name, e, expected] of FAILURES) {
     const { shown } = described(e);
-    assert.match(shown, expected, name);
-    assert.doesNotMatch(shown, /undefined|null|接口|[a-z]{3}/, name);
-    for (const s of [translateMsg("en", shown), translateMsg("en", "翻译失败：" + shown)]) {
+    assert.match(sentence("zh", shown), expected, name);
+    assert.doesNotMatch(sentence("zh", shown), /undefined|null|接口|[a-z]{3}/, name);
+    for (const s of [sentence("en", shown), sentence("en", msg("translate.failed", { reason: shown }))]) {
       assert.doesNotMatch(s, /[\u4e00-\u9fff：]|undefined/, name);
       assert.match(s, /[Pp]lease/, name);
     }
@@ -92,12 +93,12 @@ test("no failure puts a fragment of the key in the log or in what the person rea
     new OpenAI.APIError(undefined, undefined, message, h), new OpenAI.APIConnectionError({ message, cause: new Error(message) }));
   for (const e of errors) {
     const { shown, logged } = described(e);
-    assert.doesNotMatch(shown + logged, /FAKE-KEY-PART/, `${e.status} ${e.code}`);
+    assert.doesNotMatch(JSON.stringify(shown) + logged, /FAKE-KEY-PART/, `${e.status} ${e.code}`);
     assert.match(logged, /"provider":"[^"]+"/);
   }
   assert.match(described(errors[1]).logged, /"http":"stream","code":401/);
 });
 
-test("a failure already in words is passed on as it is and logged once", () => {
-  assert.deepEqual(described(new AiFailure(AI_INTERRUPTED)), { shown: AI_INTERRUPTED, logged: "" });
+test("a failure that already has its reason is passed on as it is and logged once", () => {
+  assert.deepEqual(described(new AiFailure(msg("ai.interrupted"))), { shown: msg("ai.interrupted"), logged: "" });
 });

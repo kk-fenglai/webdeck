@@ -8,12 +8,13 @@ import { currentProject, currentUser } from "@/lib/tenant";
 import { unlinkedAttachments } from "@/lib/slides/content";
 import { requireLevel } from "@/lib/slides/permissions";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
-import { TOO_SLOW, TURN_BUDGET_MS } from "@/lib/pages/run-page-turn";
+import { TURN_BUDGET_MS } from "@/lib/pages/run-page-turn";
 import { turnResponse } from "@/lib/pages/turn-stream";
 import { MAX_MESSAGE, runTurn } from "@/lib/slides/run-turn";
 import { loadDeckData, loadSources } from "@/lib/slides/store";
 import { reportSlides } from "@/lib/slides/turn";
 import { markFailedTurns } from "@/lib/slides/studio";
+import { msg, type Refused } from "@/lib/i18n/errors";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -66,7 +67,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   // One turn at a time, by anyone and also by this user (another tab, a double submit): the lock also tells a page
   // opened meanwhile that it is being written.
   if (!(await acquireLock(deck.id, m.user.id, { renew: false }))) {
-    return NextResponse.json({ error: busyMessage(await lockHolderName(deck.id, m.user.id)) }, { status: 409 });
+    return NextResponse.json({ error: busyMessage(await lockHolderName(deck.id, m.user.id)) } satisfies Refused, { status: 409 });
   }
   const release = () => releaseLock(deck.id, m.user.id).catch((e) => console.error("[webdeck] release page lock", failureLog(e, { deck: deck.id })));
   let userMessage: typeof deckMessages.$inferSelect;
@@ -89,6 +90,6 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     }).finally(release);
     if (turn.status === "saved") send({ type: "done", markdown: turn.markdown, data: turn.data, notices: turn.notices, versionId: turn.versionId });
     else if (turn.status === "replied") send({ type: "answered" });
-    else send({ type: "error", message: turn.status === "aborted" ? TOO_SLOW : turn.message });
+    else send({ type: "error", message: turn.status === "aborted" ? msg("timeout") : turn.message });
   });
 }

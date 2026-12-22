@@ -15,9 +15,7 @@ import { heldText, useLock } from "@/components/studio/use-lock";
 import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
 import { StudioShell } from "@/components/studio/studio-shell";
-import { translateMsg } from "@/lib/i18n/core";
 import type { LockView } from "@/lib/pages/lock";
-import { translatePageMessage } from "@/lib/pages/messages";
 import { can } from "@/lib/slides/permissions-core";
 import { UserError } from "@/lib/errors";
 import { markFailedTurns, parseSse } from "@/lib/slides/studio";
@@ -26,6 +24,7 @@ import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from 
 import { takeFirstTurn, type FirstTurn } from "@/lib/first-turn";
 import { reportOptions } from "@/app/(admin)/slides/actions";
 import { deletePage, restorePageVersion, updatePageInfo } from "@/app/(admin)/pages/actions";
+import { errorInUrl, msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
 
 /** Where this studio's own turn is, in the order the server reports it. */
 type TurnPhase =
@@ -62,6 +61,8 @@ export function PageStudio(props: PageStudioProps) {
   const canEdit = can(access.level, "edit", ctx);
   const canManage = can(access.level, "manage", ctx);
   const [query] = useState(() => resolveStudioQuery("page", props.initialQuery));
+  /** Why a form of the publish dialog came back. */
+  const refused = errorInUrl(props.initialQuery.error);
   const [panel, setPanel] = useState<PanelKey>(query.panel);
   const [dialog, setDialog] = useState<DialogKey | null>(query.dialog);
   const [messages, setMessages] = useState(props.messages);
@@ -69,7 +70,7 @@ export function PageStudio(props: PageStudioProps) {
   const [turn, setTurn] = useState<TurnPhase | null>(null);
   /** When the turn in flight started and last sent something. */
   const [clock, setClock] = useState({ startedAt: 0, heardAt: 0 });
-  const [turnError, setTurnError] = useState<string | null>(null);
+  const [turnError, setTurnError] = useState<Message | null>(null);
   const [versionId, setVersionId] = useState(props.lock.versionId);
   const [text, setText] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -110,7 +111,7 @@ export function PageStudio(props: PageStudioProps) {
     let finished = false;
     let stored = false;
     let reply = "";
-    let failure: string | null = null;
+    let failure: Message | null = null;
     try {
       const res = await fetch(`/api/pages/${deck.id}/chat`, {
         method: "POST", headers: { "content-type": "application/json" }, signal: ctrl.signal,
@@ -124,7 +125,7 @@ export function PageStudio(props: PageStudioProps) {
         void refreshLock();
         return;
       }
-      if (!res.ok || !res.body) throw new UserError(res.status === 403 ? t("没有修改权限") : t("请求失败（{n}）", { n: res.status }));
+      if (!res.ok || !res.body) throw new UserError(res.status === 403 ? msg("turn.forbidden") : msg("turn.request", { status: res.status }));
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let buf = "";
       for (;;) {
@@ -143,7 +144,7 @@ export function PageStudio(props: PageStudioProps) {
           else if (ev.event === "drawing") setTurn({ step: "drawing", done: payload.done, total: payload.total });
           else if (ev.event === "saving") setTurn({ step: "saving" });
           else if (ev.event === "reply") reply = payload.text;
-          else if (ev.event === "error") { failure = translatePageMessage(lang, payload.message); ctrl.abort(); throw new Error(failure); }
+          else if (ev.event === "error") { failure = readMessage(payload.message); ctrl.abort(); throw new UserError(failure); }
           else if (ev.event === "done") {
             finished = true;
             setVersionId(payload.versionId);
@@ -152,13 +153,13 @@ export function PageStudio(props: PageStudioProps) {
           }
         }
       }
-      if (!finished) throw new Error(t("连接中断"));
+      if (!finished) throw new UserError(msg("turn.connection"));
     } catch (e) {
       // an abort we started on a model error still reports that error; an abort on unmount reports nothing
       if (failure) setTurnError(failure);
       // the connection broke, not the turn: it goes on, or has ended, on the server, so wait for it like after a reload
       else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", elapsedMs: Date.now() - startedAt, versionId });
-      else if (!ctrl.signal.aborted) setTurnError(e instanceof UserError ? e.message : t("连接中断"));
+      else if (!ctrl.signal.aborted) setTurnError(e instanceof UserError ? e.said : msg("turn.connection"));
     } finally {
       setTurn(null);
       abort.current = null;
@@ -199,7 +200,7 @@ export function PageStudio(props: PageStudioProps) {
     if (!window.confirm(t("删除后无法恢复，对外链接也会失效。确定删除这个页面？"))) return;
     try {
       const r = await deletePage(deck.id); // redirects on success
-      if (!r.ok) window.alert(translateMsg(lang, r.error));
+      if (!r.ok) window.alert(sentence(lang, r.error));
     } catch (e) {
       if (e && typeof e === "object" && "digest" in e) throw e; // the success redirect
       window.alert(t("删除失败，请重试"));
@@ -207,7 +208,7 @@ export function PageStudio(props: PageStudioProps) {
   };
 
   const [restoring, setRestoring] = useState(false);
-  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [restoreError, setRestoreError] = useState<Message | null>(null);
   const restore = async (version: number) => {
     const target = props.versions.find((v) => v.version === version);
     if (!target || restoring) return;
@@ -215,12 +216,12 @@ export function PageStudio(props: PageStudioProps) {
     setRestoreError(null);
     try {
       const r = await restorePageVersion(deck.id, target.id);
-      if (!r.ok) { setRestoreError(translatePageMessage(lang, r.error)); return; }
+      if (!r.ok) { setRestoreError(r.error); return; }
       setVersionId(r.value.versionId);
       setDialog(null);
       router.refresh();
     } catch {
-      setRestoreError(t("回退失败，请重试"));
+      setRestoreError(msg("version.restore"));
     } finally {
       setRestoring(false);
     }
@@ -333,12 +334,12 @@ export function PageStudio(props: PageStudioProps) {
       />
 
       <Dialog open={dialog === "publish"} onClose={() => setDialog(null)} title={t(kind.primary)}>
-        {props.initialQuery.error && <p className="note-warn mx-5 mt-4">{translateMsg(lang, props.initialQuery.error)}</p>}
+        {refused && <p className="note-warn mx-5 mt-4">{sentence(lang, refused)}</p>}
         {props.slots?.publish}
       </Dialog>
 
       <Dialog open={dialog === "versions"} onClose={() => setDialog(null)} title={label("versions")}>
-        {restoreError && <p className="note-warn mx-5 mt-4">{restoreError}</p>}
+        {restoreError && <p className="note-warn mx-5 mt-4">{sentence(lang, restoreError)}</p>}
         <VersionList versions={props.versions} restore={canEdit ? (v) => void restore(v) : undefined} busy={restoring || generating || heldBy !== null} />
       </Dialog>
 
@@ -362,7 +363,7 @@ function PageInfo({ deck, canEdit, canManage, onSaved }: {
   const [deptId, setDeptId] = useState(deck.departmentId ?? "");
   const [options, setOptions] = useState<Options | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Message | null>(null);
 
   useEffect(() => {
     if (!canManage) return;
@@ -391,7 +392,7 @@ function PageInfo({ deck, canEdit, canManage, onSaved }: {
     if (!title.trim() || !changed || busy) return;
     setBusy(true);
     setError(null);
-    const r = await updatePageInfo(deck.id, { title, departmentId: deptId || null }).catch(() => ({ ok: false as const, error: "保存失败" }));
+    const r = await updatePageInfo(deck.id, { title, departmentId: deptId || null }).catch(() => ({ ok: false as const, error: msg("project.info") }));
     setBusy(false);
     if (!r.ok) { setError(r.error); return; }
     router.refresh();
@@ -414,7 +415,7 @@ function PageInfo({ deck, canEdit, canManage, onSaved }: {
         </select>
       </label>
       <p className="text-sm text-muted">{t("负责人")} · {deck.owner || "—"}</p>
-      {error && <p className="note-warn">{translateMsg(lang, error)}</p>}
+      {error && <p className="note-warn">{sentence(lang, error)}</p>}
       <div className="flex justify-end">
         <button type="submit" className="btn-primary" disabled={!title.trim() || !changed || busy}>{t(busy ? "保存中…" : "保存")}</button>
       </div>

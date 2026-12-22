@@ -47,8 +47,6 @@ export const SETTINGS: Record<string, string> = {
   令牌名称: "Token name",
   "例如：我的笔记本": "e.g. My laptop",
   生成令牌: "Create token",
-  请给令牌起个名字: "Give the token a name",
-  "令牌数量已到上限，请先撤销不用的": "You have the maximum number of tokens. Revoke one you no longer use first.",
   "撤销后，用这个令牌接入的 Claude 立刻不能再访问。确定撤销？": "Once revoked, any Claude connected with this token loses access at once. Revoke it?",
   "已保存。": "Saved.",
   "邀请链接：": "Invite link: ",

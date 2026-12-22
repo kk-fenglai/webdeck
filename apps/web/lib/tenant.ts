@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { members, users } from "@/lib/db/schema";
 import { loginUrl, PATH_HEADER } from "@/lib/next-path";
 import { membershipIn, membershipsOf, pickSpace, projectOf, SPACE_COOKIE, spaceCookie, type Membership, type Project, type SpaceUser } from "@/lib/spaces";
+import { errorQuery, msg } from "@/lib/i18n/errors";
 
 export type { Membership, Project };
 
@@ -87,7 +88,7 @@ export async function enterSpace(userId: string, orgId: string): Promise<void> {
 export async function requireSpace(space: string): Promise<Membership> {
   const u = await requireUser();
   const m = await memberOfSpace(space);
-  if (!m) redirect("/home?error=" + encodeURIComponent("你已不在这个空间里，刚才的操作没有执行。"));
+  if (!m) redirect(`/home?${errorQuery(msg("space.left"))}`);
   await enterSpace(u.id, m.org.id);
   return m;
 }

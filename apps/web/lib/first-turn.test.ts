@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { msg } from "./i18n/errors";
 import { coverTitle, nextTitle, pageLang, provisionalTitle, saveFirstTurn, takeFirstTurn } from "./first-turn";
 
 function memoryStorage(init: Record<string, string> = {}) {
@@ -18,9 +19,10 @@ test("round trip and single use", () => {
   assert.equal(takeFirstTurn(s, "d1"), null);
 });
 test("files that could not be read travel with their reason", () => {
+  const reason = msg("read.failed", { reason: msg("file.unsupported", { ext: "dwg" }) });
   const s = memoryStorage();
-  saveFirstTurn(s, "d1", { message: "做 Q3 汇报", attachments: [], failed: [{ name: "图纸.dwg", reason: "读取失败：不支持 .dwg 格式的文件" }] });
-  assert.deepEqual(takeFirstTurn(s, "d1")?.failed, [{ name: "图纸.dwg", reason: "读取失败：不支持 .dwg 格式的文件" }]);
+  saveFirstTurn(s, "d1", { message: "做 Q3 汇报", attachments: [], failed: [{ name: "图纸.dwg", reason }] });
+  assert.deepEqual(takeFirstTurn(s, "d1")?.failed, [{ name: "图纸.dwg", reason }]);
 });
 test("bad JSON is dropped", () => { const s = memoryStorage({ "webdeck:first:d1": "{" }); assert.equal(takeFirstTurn(s, "d1"), null); assert.equal(s.getItem("webdeck:first:d1"), null); });
 test("empty message is dropped", () => { const s = memoryStorage(); saveFirstTurn(s, "d1", { message: "  ", attachments: [] }); assert.equal(takeFirstTurn(s, "d1"), null); });

@@ -3,9 +3,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { LengthFinishReasonError } from "openai/core/error";
 import OpenAI from "openai";
-import { AI_INTERRUPTED, type StreamEnd } from "../ai/client";
+import type { StreamEnd } from "../ai/client";
 import type { decks } from "../db/schema";
 import { UserError } from "../errors";
+import { msg } from "../i18n/errors";
 import { runPageTurn, type PageEvent, type PageTurnIo } from "./run-page-turn";
 
 const DOC = `<!DOCTYPE html><html><head><title>Q3 总结</title></head><body><h1 style="color:red">Q3</h1></body></html>`;
@@ -139,7 +140,7 @@ test("an edit that asks for a rewrite gets one", async () => {
 
 test("a rewrite without </html> fails and saves nothing", async () => {
   const t = turn({ current: DOC, edit: { mode: "rewrite", reply: "", usage: null }, rewrite: ["<!DOCTYPE html><html><body><h1>cut", end()] });
-  assert.deepEqual(await t.outcome, { status: "failed", message: "AI 没有写出完整的页面，请再试一次" });
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("ai.incomplete") });
   assert.equal(t.saved.length, 0);
   assert.deepEqual(t.released, ["deck-1"]);
 });
@@ -154,7 +155,7 @@ test("an edit cut off at its token limit falls back to a rewrite", async () => {
 
 test("a rewrite cut off at its token limit asks for smaller requests and saves nothing", async () => {
   const t = turn({ current: DOC, edit: new LengthFinishReasonError(), rewrite: ["<!DOCTYPE html><html><body><h1>cut", end("truncated")] });
-  assert.deepEqual(await t.outcome, { status: "failed", message: "这次要写的内容太多，AI 一次写不完，没有保存。请拆成几次，每次只提一部分" });
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("ai.tooBig") });
   assert.deepEqual(t.calls, ["edit", "rewrite"]);
   assert.equal(t.saved.length, 0);
   assert.deepEqual(t.released, ["deck-1"]);
@@ -162,7 +163,7 @@ test("a rewrite cut off at its token limit asks for smaller requests and saves n
 
 test("a lock held by someone else fails without calling the model", async () => {
   const t = turn({ acquire: () => false, draft: [DOC, end()] });
-  assert.deepEqual(await t.outcome, { status: "failed", message: "王小明 正在让 AI 修改，请稍等" });
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("page.busyBy", { name: "王小明" }) });
   assert.deepEqual(t.calls, []);
   assert.equal(t.saved.length, 0);
 });
@@ -176,22 +177,22 @@ test("the first take is strict and the renewal before saving is not", async () =
 
 test("a lock lost before saving fails the turn without saving", async () => {
   const t = turn({ acquire: (n) => n === 1, draft: [DOC, end()] });
-  assert.deepEqual(await t.outcome, { status: "failed", message: "王小明 正在让 AI 修改，请稍等" });
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("page.busyBy", { name: "王小明" }) });
   assert.equal(t.saved.length, 0);
 });
 
 test("the lock is released after a model error", async () => {
   const t = turn({ current: DOC, edit: new OpenAI.APIError(undefined, { message: "Network connection lost." }, undefined, undefined) });
-  assert.deepEqual(await t.outcome, { status: "failed", message: AI_INTERRUPTED });
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("ai.interrupted") });
   assert.deepEqual(t.released, ["deck-1"]);
-  assert.deepEqual(t.logs.map((l) => [l.status, l.error]), [["failed", AI_INTERRUPTED]]);
+  assert.deepEqual(t.logs.map((l) => [l.status, l.error]), [["failed", msg("ai.interrupted")]]);
 });
 
 test("a draft the provider breaks off is reported in words, and logged on the server once with how far it got", async (c) => {
   const log = c.mock.method(console, "error", () => {});
   const t = turn({ draft: async function* () { yield "<!DOCTYPE html>"; throw new OpenAI.APIError(undefined, { message: "Network connection lost.", code: 502 }, undefined, undefined); } });
-  assert.deepEqual(await t.outcome, { status: "failed", message: AI_INTERRUPTED });
-  assert.deepEqual(t.logs.map((l) => l.error), [AI_INTERRUPTED]);
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("ai.interrupted") });
+  assert.deepEqual(t.logs.map((l) => l.error), [msg("ai.interrupted")]);
   assert.equal(log.mock.callCount(), 1);
   const line = JSON.parse(log.mock.calls[0].arguments[1] as string);
   assert.deepEqual([line.stage, line.deck, line.chars, line.http, line.code, line.message], ["draft", "deck-1", 15, "stream", 502, undefined]);
@@ -220,7 +221,7 @@ test("a second turn by the same user while the first runs fails without calling 
   const first = turn({ lock, draft: async function* () { yield DOC; await gate; yield end(); } });
   await new Promise((r) => setTimeout(r, 0));
   const second = turn({ lock, draft: [DOC, end()] });
-  assert.deepEqual(await second.outcome, { status: "failed", message: "王小明 正在让 AI 修改，请稍等" });
+  assert.deepEqual(await second.outcome, { status: "failed", message: msg("page.busyBy", { name: "王小明" }) });
   assert.deepEqual(second.calls, []);
   assert.deepEqual(second.released, [], "a turn that never held the lock does not release it");
   finish();
@@ -231,9 +232,9 @@ test("a second turn by the same user while the first runs fails without calling 
 test("a page that got a new version meanwhile saves nothing", async () => {
   const t = turn({
     current: DOC, edit: { mode: "patch", edits: [{ find: "color:red", replace: "color:blue" }], reply: "", replyLang: null, usage: null },
-    beforeSave: () => { throw new UserError("页面在这期间有了新版本，请再试一次"); },
+    beforeSave: () => { throw new UserError(msg("page.stale")); },
   });
-  assert.deepEqual(await t.outcome, { status: "failed", message: "没有保存：页面在这期间有了新版本，请再试一次" });
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("save.refused", { reason: msg("page.stale") }) });
   assert.equal(t.saved.length, 0);
   assert.deepEqual(t.released, ["deck-1"]);
 });
@@ -253,10 +254,10 @@ test("a turn aborted mid-stream saves nothing, logs the call and releases the lo
   assert.deepEqual(await t.outcome, { status: "aborted" });
   assert.equal(t.saved.length, 0);
   assert.deepEqual(t.released, ["deck-1"]);
-  assert.deepEqual(t.logs.map((l) => [l.status, l.error]), [["failed", "aborted"]]);
+  assert.deepEqual(t.logs.map((l) => [l.status, l.error]), [["failed", msg("aborted")]]);
 });
 
-const TOO_SLOW = "这次修改太久了，没有保存，请换个简单点的说法再试";
+const TOO_SLOW = msg("timeout");
 const GEN_PAGE = DOC.replace("</h1>", `</h1><img data-wd-gen="a chart" alt="">`);
 const emptyPatch: EditAnswer = { mode: "patch", edits: [], reply: "", replyLang: null, usage: null };
 
@@ -283,7 +284,7 @@ test("a page still streaming at the deadline is stopped and nothing is saved", a
   assert.deepEqual(await t.outcome, { status: "failed", message: TOO_SLOW });
   assert.equal(t.saved.length, 0);
   assert.deepEqual(t.released, ["deck-1"]);
-  assert.deepEqual(t.logs.map((l) => [l.status, l.error]), [["failed", "timeout"]]);
+  assert.deepEqual(t.logs.map((l) => [l.status, l.error]), [["failed", msg("timeout")]]);
 });
 
 test("an edit call cut off by the deadline fails the turn with the same message", async () => {

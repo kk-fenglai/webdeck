@@ -8,7 +8,7 @@ import { decks, type orgs } from "@/lib/db/schema";
 import { streamReport } from "@/lib/ai/slides";
 import { authorOf } from "@/lib/author";
 import { describeSaveError, failureLog } from "@/lib/errors";
-import { AI_INTERRUPTED, AI_REFUSED, describeAiError, logRun } from "@/lib/ai/client";
+import { describeAiError, logRun } from "@/lib/ai/client";
 import { addedTextLang } from "@/lib/ai/reply-language";
 import { langCode } from "@/lib/content-lang";
 import { translate, type Lang } from "@/lib/i18n/core";
@@ -23,6 +23,7 @@ import { saveReply, saveTurn } from "./store";
 import { endReason, newDraft, nextRepair, type AttemptEnd, type Repair } from "./attempts";
 import { ReportStreamParser, type ReportEvent, type ReportTag } from "./stream";
 import { completedTurns } from "./turn";
+import { msg, type Message } from "@/lib/i18n/errors";
 
 const HISTORY_TURNS = 10;
 export { MAX_MESSAGE } from "@/lib/message-limit";
@@ -36,7 +37,7 @@ export type TurnOutcome =
   | ({ status: "saved" } & Awaited<ReturnType<typeof saveTurn>>)
   /** The AI answered without writing a page: it needs to know more first. The reply is saved, no version is made. */
   | { status: "replied"; reply: string }
-  | { status: "failed"; message: string }
+  | { status: "failed"; message: Message }
   /** The signal fired: nothing was saved and the caller stopped the turn. */
   | { status: "aborted" };
 
@@ -130,7 +131,7 @@ export async function runTurn(o: {
         } else {
           usage = part.usage;
           const refused = take(parser.end());
-          if (part.stop === "refused") end = { kind: "failed", message: AI_REFUSED };
+          if (part.stop === "refused") end = { kind: "failed", message: msg("ai.refused") };
           // a reply that arrived whole is the end of the output, whatever the limit cut after it
           else if (part.stop === "truncated") end = replied ? { kind: "complete" } : { kind: "truncated" };
           else end = refused === null ? { kind: "complete" } : { kind: "rejected", ...refused };
@@ -141,7 +142,7 @@ export async function runTurn(o: {
       if (!signal?.aborted) end = { kind: "failed", message: describeAiError(e, { stage: repair ? `slides-${repair.kind}` : "slides", deck: deck.id, afterMs: Date.now() - started, chars }) };
     }
     if (signal?.aborted) end = { kind: "aborted" };
-    end ??= { kind: "failed", message: AI_INTERRUPTED };
+    end ??= { kind: "failed", message: msg("ai.interrupted") };
     await log({ ...(knowledge.cards.length ? { cards: knowledge.cards.length } : {}), ...(repair ? { attempt: draft.calls + 1, repair: repair.kind } : {}) }, {
       usage, durationMs: Date.now() - started,
       status: end.kind === "complete" ? "ok" : "failed", error: end.kind === "complete" ? undefined : endReason(end),
@@ -165,8 +166,9 @@ export async function runTurn(o: {
     if (last.kind !== "complete") return { status: "failed", message: endReason(last) };
     const asked = !draft.slides.some((s) => s.trim()) && !draft.values.length && !draft.charts.length ? draft.reply : "";
     if (asked && !o.mayAsk) {
-      await log({ stage: "save" }, { durationMs: 0, status: "failed", error: asked });
-      return { status: "failed", message: asked };
+      const reason = msg("ai.asked", { reply: asked });
+      await log({ stage: "save" }, { durationMs: 0, status: "failed", error: reason });
+      return { status: "failed", message: reason };
     }
     const noticeLang = addedTextLang(draft.replyLang, o.uiLang);
     if (!draft.reply) {

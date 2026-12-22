@@ -3,11 +3,12 @@ import { fetchPublic, type Fetched } from "@/lib/net/public-fetch";
 import type { PageText } from "@/lib/db/schema";
 import { UserError } from "@/lib/errors";
 import { decodeEntities, htmlText, MAX_FILE_BYTES, textPages } from "./text";
+import { msg } from "@/lib/i18n/errors";
 
 const refusal = (status: number) =>
-  status === 404 || status === 410 ? "网址上没有内容，请检查网址"
-    : status === 401 || status === 403 || status === 429 ? "这个网站不让 WebDeck 读取，请把内容存成文件再上传"
-    : "这个网站现在打不开，请稍后再试";
+  status === 404 || status === 410 ? msg("url.nothing")
+    : status === 401 || status === 403 || status === 429 ? msg("url.refused")
+    : msg("url.down");
 
 async function fetched(url: string): Promise<Fetched> {
   const r = await fetchPublic(url, { maxBytes: MAX_FILE_BYTES });

@@ -16,14 +16,15 @@ import type { Action } from "@/lib/slides/permissions-core";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
 import type { ActionResult } from "@/app/(admin)/slides/actions";
+import { errorQuery, msg, type Message } from "@/lib/i18n/errors";
 
 async function attempt<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
   try {
     return { ok: true, value: await fn() };
   } catch (e) {
     unstable_rethrow(e);
-    if (e instanceof UserError) return { ok: false, error: e.message };
-    if (e instanceof Error && e.message === "forbidden") return { ok: false, error: "没有权限" };
+    if (e instanceof UserError) return { ok: false, error: e.said };
+    if (e instanceof Error && e.message === "forbidden") return { ok: false, error: msg("forbidden") };
     throw e;
   }
 }
@@ -43,7 +44,7 @@ async function publishTarget(id: string, action: Action) {
     if (e instanceof Error && e.message === "forbidden") return null;
     throw e;
   });
-  if (!r) redirect(`/pages/${id}?tab=publish&error=${encodeURIComponent("没有权限")}`);
+  if (!r) redirect(`/pages/${id}?tab=publish&${errorQuery(msg("forbidden"))}`);
   return r;
 }
 
@@ -58,12 +59,12 @@ async function department(orgId: string, id: string) {
  * Starts an empty free page. Filed under a department it lives in that department's space; without one it belongs to
  * its author alone until shared. The AI writes its first version from the studio's first turn.
  */
-export async function startPage(space: string, input: { title?: string; departmentId?: string | null }): Promise<{ id: string } | { error: string }> {
+export async function startPage(space: string, input: { title?: string; departmentId?: string | null }): Promise<{ id: string } | { error: Message }> {
   const m = await requireSpace(space);
   const title = String(input.title ?? "").trim().slice(0, 120);
-  if (!title) return { error: "请填写工程名称" };
+  if (!title) return { error: msg("project.name") };
   const departmentId = input.departmentId ? String(input.departmentId) : null;
-  if (departmentId && !(await department(m.org.id, departmentId))) return { error: "部门不存在" };
+  if (departmentId && !(await department(m.org.id, departmentId))) return { error: msg("department.missing") };
   const [deck] = await db.insert(decks).values({
     orgId: m.org.id, ownerId: m.user.id, kind: "page", departmentId, title,
     lang: pageLang(title), theme: parseTheme(m.org.settings.defaultTheme), markdown: "",
@@ -75,7 +76,7 @@ export async function startPage(space: string, input: { title?: string; departme
 /** The /pages/new form. */
 export async function createPage(space: string, formData: FormData) {
   const r = await startPage(space, { title: String(formData.get("title") ?? ""), departmentId: String(formData.get("departmentId") ?? "") || null });
-  if ("error" in r) redirect("/pages/new?error=" + encodeURIComponent(r.error));
+  if ("error" in r) redirect(`/pages/new?${errorQuery(r.error)}`);
   redirect(`/pages/${r.id}`);
 }
 
@@ -95,7 +96,7 @@ export async function publishPage(formData: FormData) {
     expiresAt: expires ? new Date(expires + "T23:59:59") : null,
     requireEmail: formData.get("requireEmail") === "on",
   }).catch((e) => { if (e instanceof PublishRefused) return e; throw e; });
-  if (done instanceof PublishRefused) redirect(`/pages/${id}?tab=publish&error=${encodeURIComponent(done.message)}`);
+  if (done instanceof PublishRefused) redirect(`/pages/${id}?tab=publish&${errorQuery(done.said)}`);
   revalidatePath(`/pages/${id}`);
   redirect(`/pages/${id}?tab=publish&published=${done.outcome === "new" ? "1" : done.outcome}`);
 }
@@ -114,11 +115,11 @@ export async function updatePageInfo(deckId: string, input: { title: string; dep
   return attempt(async () => {
     const { m, deck } = await page(deckId, "edit");
     const title = String(input.title ?? "").trim().slice(0, 120);
-    if (!title) throw new UserError("请填写工程名称");
+    if (!title) throw new UserError(msg("project.name"));
     const departmentId = input.departmentId || null;
     if (departmentId !== deck.departmentId) {
       await requireLevel(m.user.id, m.org.id, deck, "manage");
-      if (departmentId && !(await department(m.org.id, departmentId))) throw new UserError("部门不存在");
+      if (departmentId && !(await department(m.org.id, departmentId))) throw new UserError(msg("department.missing"));
     }
     await db.update(decks).set({ title, departmentId, updatedAt: new Date() }).where(eq(decks.id, deckId));
     revalidatePath(`/pages/${deckId}`);
@@ -150,7 +151,7 @@ export async function restorePageVersion(deckId: string, versionId: string): Pro
     const { m, deck } = await page(deckId, "edit");
     const [v] = await db.select({ html: deckVersions.html, version: deckVersions.version }).from(deckVersions)
       .where(and(eq(deckVersions.id, versionId), eq(deckVersions.deckId, deckId))).limit(1);
-    if (!v) throw new UserError("版本不存在");
+    if (!v) throw new UserError(msg("version.missing"));
     if (!(await acquireLock(deckId, m.user.id, { renew: false }))) throw new UserError(busyMessage(await lockHolderName(deckId, m.user.id)));
     try {
       const saved = await createPageVersion(deck, v.html, m.user.id, `回退到第 ${v.version} 版`, deck.currentVersionId, undefined, htmlLang(v.html));

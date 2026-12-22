@@ -1,6 +1,6 @@
 // Incremental parser for the report model's tagged output. Pure, no DB.
 import type { DeckChart, DeckValue, DerivedOp, ValueSource } from "../../../../packages/deck/src/data";
-import { msg, type Message } from "../i18n/core";
+import { msg, type Message } from "../i18n/errors";
 
 /** A <data> entry left out, and why. */
 export type Rejected = { key: string; reason: Message };
@@ -14,9 +14,7 @@ export type ReportEvent =
   /** The language the model says its reply is in, as it wrote it. For the server only. */
   | { type: "replyLang"; code: string }
   /** `message` is for the person. `detail` tells the model what to repair and can quote what it wrote, so it goes nowhere else. */
-  | { type: "error"; message: string; detail?: string };
-
-const BAD_DATA = "AI 写的数据格式有误（JSON），这次没有保存，请再试一次";
+  | { type: "error"; message: Message; detail: string };
 
 const PARTS = ["data", "slide", "reply"] as const;
 export type ReportTag = (typeof PARTS)[number];
@@ -41,31 +39,31 @@ type Refused = { reason: Message };
 
 function checkSource(src: unknown): ValueSource | null | Refused {
   if (src === null || src === undefined) return null;
-  if (typeof src !== "object") return { reason: msg("来源格式不对") };
+  if (typeof src !== "object") return { reason: msg("value.source") };
   const s = src as Record<string, unknown>;
   if (s.kind === "cell") {
-    return isStr(s.fileId) && isStr(s.sheet) && isStr(s.cell) ? { kind: "cell", fileId: s.fileId, sheet: s.sheet, cell: s.cell } : { reason: msg("单元格来源缺少 fileId、sheet 或 cell") };
+    return isStr(s.fileId) && isStr(s.sheet) && isStr(s.cell) ? { kind: "cell", fileId: s.fileId, sheet: s.sheet, cell: s.cell } : { reason: msg("value.cellSource") };
   }
   if (s.kind === "quote") {
     return isStr(s.fileId) && typeof s.page === "number" && Number.isInteger(s.page) && isStr(s.quote)
-      ? { kind: "quote", fileId: s.fileId, page: s.page, quote: s.quote } : { reason: msg("引用来源缺少 fileId、页码或原文") };
+      ? { kind: "quote", fileId: s.fileId, page: s.page, quote: s.quote } : { reason: msg("value.quoteSource") };
   }
   if (s.kind === "card") {
-    return isStr(s.cardId) && isStr(s.field) ? { kind: "card", cardId: s.cardId, field: s.field } : { reason: msg("卡片来源缺少 cardId 或 field") };
+    return isStr(s.cardId) && isStr(s.field) ? { kind: "card", cardId: s.cardId, field: s.field } : { reason: msg("value.cardSource") };
   }
   if (s.kind === "derived") {
-    if (!isStr(s.op) || !OPS.includes(s.op)) return { reason: msg("不支持的公式 {op}", { op: String(s.op) }) };
-    return isStrArray(s.of) && s.of.length ? { kind: "derived", op: s.op as DerivedOp, of: s.of } : { reason: msg("公式缺少 of 列表") };
+    if (!isStr(s.op) || !OPS.includes(s.op)) return { reason: msg("value.formula", { op: String(s.op) }) };
+    return isStrArray(s.of) && s.of.length ? { kind: "derived", op: s.op as DerivedOp, of: s.of } : { reason: msg("value.formulaOf") };
   }
-  return { reason: msg("不认识的来源类型 {kind}", { kind: String(s.kind) }) };
+  return { reason: msg("value.sourceKind", { type: String(s.kind) }) };
 }
 
 /** A model value with only the fields the deck keeps (the model's display text is never taken), or why it was rejected. */
 function checkValue(v: Record<string, unknown>): DeckValue | Refused {
-  if (!isStr(v.key) || !KEY.test(v.key)) return { reason: msg("key 不合法") };
+  if (!isStr(v.key) || !KEY.test(v.key)) return { reason: msg("value.key") };
   const ok = (typeof v.value === "number" && Number.isFinite(v.value)) || isStr(v.value);
-  if (!ok) return { reason: msg("数值不是数字或文字") };
-  if (v.unit !== undefined && v.unit !== null && !isStr(v.unit)) return { reason: msg("单位不是文字") };
+  if (!ok) return { reason: msg("value.type") };
+  if (v.unit !== undefined && v.unit !== null && !isStr(v.unit)) return { reason: msg("value.unit") };
   const source = checkSource(v.source);
   if (source && "reason" in source) return source;
   return {
@@ -75,11 +73,11 @@ function checkValue(v: Record<string, unknown>): DeckValue | Refused {
 }
 
 function checkChart(c: Record<string, unknown>): DeckChart | Refused {
-  if (!isStr(c.key) || !KEY.test(c.key)) return { reason: msg("图表 key 不合法") };
-  if (!isStr(c.type) || !CHART_TYPES.includes(c.type)) return { reason: msg("不支持的图表类型 {type}", { type: String(c.type) }) };
-  if (!isStrArray(c.categories)) return { reason: msg("图表分类不是文字列表") };
+  if (!isStr(c.key) || !KEY.test(c.key)) return { reason: msg("chart.key") };
+  if (!isStr(c.type) || !CHART_TYPES.includes(c.type)) return { reason: msg("chart.type", { type: String(c.type) }) };
+  if (!isStrArray(c.categories)) return { reason: msg("chart.categories") };
   const series = c.series;
-  if (!Array.isArray(series) || !series.every((s) => s && typeof s === "object" && isStr(s.name) && isStrArray(s.valueKeys))) return { reason: msg("图表系列格式不对") };
+  if (!Array.isArray(series) || !series.every((s) => s && typeof s === "object" && isStr(s.name) && isStrArray(s.valueKeys))) return { reason: msg("chart.series") };
   return {
     key: c.key, type: c.type as DeckChart["type"], ...(isStr(c.title) ? { title: c.title } : {}), categories: c.categories,
     series: (series as { name: string; valueKeys: string[] }[]).map((s) => ({ name: s.name, valueKeys: s.valueKeys })),
@@ -149,7 +147,7 @@ export class ReportStreamParser {
   end(): ReportEvent[] {
     const open = this.open;
     this.buf = "";
-    return open ? [{ type: "error", message: `输出在 <${open}> 处中断，内容不完整` }] : [];
+    return open ? [{ type: "error", message: msg("ai.cutOff"), detail: `输出在 <${open}> 处中断，内容不完整` }] : [];
   }
 
   private emit(tag: Tag, body: string): ReportEvent[] {
@@ -166,7 +164,7 @@ export class ReportStreamParser {
       if (!Array.isArray(j.values) || !Array.isArray(j.charts)) throw new Error("values 和 charts 必须是数组");
       const rejected: Rejected[] = [];
       const keep = <T extends object>(items: unknown[], check: (x: Record<string, unknown>) => T | Refused) => items.flatMap((x) => {
-        const r = x && typeof x === "object" && !Array.isArray(x) ? check(x as Record<string, unknown>) : { reason: msg("不是对象") };
+        const r = x && typeof x === "object" && !Array.isArray(x) ? check(x as Record<string, unknown>) : { reason: msg("value.notObject") };
         if (!isRefused(r)) return [r];
         const key = (x as { key?: unknown } | null)?.key;
         rejected.push({ key: typeof key === "string" ? key : "?", reason: r.reason });
@@ -176,7 +174,7 @@ export class ReportStreamParser {
       const charts = keep(j.charts, checkChart);
       return [{ type: "data", values, charts, rejected }];
     } catch (e) {
-      return [{ type: "error", message: BAD_DATA, detail: `<data> 不是有效的 JSON：${(e as Error).message}` }];
+      return [{ type: "error", message: msg("ai.badData"), detail: `<data> 不是有效的 JSON：${(e as Error).message}` }];
     }
   }
 }
