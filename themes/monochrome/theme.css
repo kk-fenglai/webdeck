@@ -229,3 +229,4 @@ html[data-theme="monochrome"]:lang(zh) .slide .wd-todo { font-size: .85em; }
   [data-theme="monochrome"] body.wd-web .slide.split > .col,
   [data-theme="monochrome"] body.wd-web .slide.split > .col + .col { padding: 0; border: 0; }
 }
+[data-theme="monochrome"] { --wd-phone-pad: 84px 40px; }

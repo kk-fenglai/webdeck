@@ -251,3 +251,4 @@ html[data-theme="vellum"]:lang(zh) .slide th { letter-spacing: 0; }
   [data-theme="vellum"] body.wd-web .slide.split > .col + .col { border-inline-start: 0; border-top: 1px solid var(--wd-web-line); }
   [data-theme="vellum"] body.wd-web .slide.split > .col { padding: 22px 18px; }
 }
+[data-theme="vellum"] { --wd-phone-pad: 56px 76px; }

@@ -28,7 +28,7 @@ const wide = (chart: DeckChart): Layout => ({
 const FULL_WIDTH = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/;
 /** Estimated width of 12-unit text, slightly generous: there is no font to measure with at build time. */
 const textWidth = (s: string) =>
-  12 * [...s].reduce((sum, c) => sum + (FULL_WIDTH.test(c) ? 1 : /[\s.,:;'|!()iIjlt-]/.test(c) ? 0.36 : /[A-Zmw%@&]/.test(c) ? 0.74 : 0.6), 0);
+  12 * [...s].reduce((sum, c) => sum + (FULL_WIDTH.test(c) ? 1 : /[\s.,:;'|!()iIjlt-]/.test(c) ? 0.36 : /[rf]/.test(c) ? 0.42 : /[A-Zmw%@&]/.test(c) ? 0.74 : /\d/.test(c) ? 0.64 : 0.57), 0);
 
 /** `label` on at most two lines of `max` units, or null when it does not fit. */
 function wrapLabel(label: string, max: number): string[] | null {
@@ -56,7 +56,7 @@ function narrow(chart: DeckChart, values: Record<string, DeckValue>): Layout | n
   const group = 0.9;
   const labels = chart.categories.map((c) => wrapLabel(c, step - 4));
   if (labels.some((x) => !x)) return null;
-  const valueRoom = chart.series.length > 1 ? (step * group) / chart.series.length : step - 4;
+  const valueRoom = chart.series.length > 1 ? (step * group) / chart.series.length : step - 2;
   if (bars && [...nums.keys()].some((k) => textWidth(formatValue(values[k])) > valueRoom)) return null;
 
   const legend: Layout["legend"] = [];
@@ -72,7 +72,7 @@ function narrow(chart: DeckChart, values: Record<string, DeckValue>): Layout | n
     x += width + 12;
   }
   const h = legend.length ? y + 6 : plotBottom + 8 + lines * 14;
-  return { w, h, pad: { l, r: 4, t: 16, b: h - plotBottom }, group: chart.series.length > 1 ? group : 0.7, valueSize: 12, ticks: !bars, labels: labels as string[][], legend };
+  return { w, h, pad: { l, r: 4, t: 20, b: h - plotBottom }, group: chart.series.length > 1 ? group : 0.7, valueSize: 12, ticks: !bars, labels: labels as string[][], legend };
 }
 
 const color = (i: number) => `var(--wd-chart-${(i % 4) + 1})`;

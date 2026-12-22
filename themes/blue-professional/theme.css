@@ -262,4 +262,7 @@ html[data-theme="blue-professional"]:lang(zh) .slide th { font-size: 15px; }
 }
 @media screen and (max-width: 760px) {
   [data-theme="blue-professional"] body.wd-web .slide.split { gap: 16px; }
+  [data-theme="blue-professional"] body.wd-web .slide th,
+  [data-theme="blue-professional"] body.wd-web .slide td { padding-inline: 8px; }
 }
+[data-theme="blue-professional"] { --wd-phone-pad: 92px 40px; }
