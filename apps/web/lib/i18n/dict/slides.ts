@@ -108,6 +108,7 @@ export const REPORTS: Record<string, string> = {
   原值: "was",
   // share dialog and view-only
   下载: "Download",
+  "正在导出 PDF，通常要几秒，页数多时会久一些…": "Making the PDF. This usually takes a few seconds, longer with many slides…",
   添加协作者: "Add collaborators",
   "搜索人、部门或角色": "Search people, departments or roles",
   等级: "Level",

@@ -25,6 +25,7 @@ import type { LockView } from "@/lib/pages/lock";
 import { can } from "@/lib/slides/permissions-core";
 import { assembleMarkdown, removeSlide, reportSlides } from "@/lib/slides/turn";
 import { UserError } from "@/lib/errors";
+import { savePdf } from "@/lib/slides/pdf-client";
 import { markFailedTurns, parseSse, previewMarkdown, streamingData } from "@/lib/slides/studio";
 import { deleteReport, restoreSlidesVersion, saveReportText, setReportTheme, submitReport } from "@/app/(admin)/slides/actions";
 import { takeFirstTurn, type FirstTurn } from "@/lib/first-turn";
@@ -130,6 +131,8 @@ export function SlidesStudio(props: StudioProps) {
   const [text, setText] = useState("");
   const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/slides/${deck.id}/files`, deck.space, (id, name) => setFiles((x) => ({ ...x, [id]: name })));
   const [dragging, setDragging] = useState(false);
+  /** A PDF being made, or why the last one was not. */
+  const [pdf, setPdf] = useState<"busy" | Message | null>(null);
   const abort = useRef<AbortController | null>(null);
   const router = useRouter();
 
@@ -406,6 +409,11 @@ export function SlidesStudio(props: StudioProps) {
     router.refresh();
   };
 
+  const exportPdf = async () => {
+    setPdf("busy");
+    setPdf(await savePdf(`/api/decks/${deck.id}/pdf${withSources ? "?sources=1" : ""}`));
+  };
+
   const timeline = markFailedTurns(messages);
   const last = timeline.at(-1);
   const retry = (m: StudioMessage) => void send(m.content, m.attachments.filter((a) => a.name), m.slideIndex, m.id);
@@ -422,7 +430,7 @@ export function SlidesStudio(props: StudioProps) {
     { key: "versions", label: label("versions"), onSelect: () => setDialog("versions") },
     ...(canDownload && hasContent ? [
       { key: "download", label: label("download"), href: `/api/decks/${deck.id}/preview?download=1${withSources ? "&sources=1" : ""}` },
-      { key: "pdf", label: label("pdf"), href: `/api/decks/${deck.id}/pdf${withSources ? "?sources=1" : ""}` },
+      { key: "pdf", label: label("pdf"), disabled: pdf === "busy", onSelect: () => void exportPdf() },
       ...(Object.keys(data.charts).length ? [{ key: "sources", label: t("导出时显示数据来源"), checked: withSources, onSelect: () => setWithSources((v) => !v) }] : []),
     ] : []),
     ...(canEdit ? [{ key: "theme", label: label("theme"), onSelect: () => setDialog("theme") }] : []),
@@ -463,6 +471,13 @@ export function SlidesStudio(props: StudioProps) {
 
   const notes = [
     query.notice && !dialog && <p key="notice" role="status" className="note bg-background">{t(query.notice.key, query.notice.vars)}</p>,
+    pdf === "busy" && <p key="pdf" role="status" className="note bg-background">{t("正在导出 PDF，通常要几秒，页数多时会久一些…")}</p>,
+    pdf && pdf !== "busy" && (
+      <p key="pdf" role="alert" className="note-warn flex flex-wrap items-center gap-x-3 gap-y-2">
+        {sentence(lang, pdf)}
+        <button type="button" className="btn-ghost h-8 px-3" onClick={() => setPdf(null)}>{t("关闭")}</button>
+      </p>
+    ),
     unpublishable && saveState === "failed" && (
       <p key="unsaved" role="alert" className="note-warn flex flex-wrap items-center gap-x-3 gap-y-2">
         {t("刚才的修改没有保存成功，现在发布会漏掉它们。")}
