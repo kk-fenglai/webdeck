@@ -82,6 +82,9 @@ test("lint refuses every other way to the log in a new file, and says what to us
     for (const file of ["app/api/new/route.ts", "lib/new.ts", "components/new.tsx", "proxy.ts"]) assert.match(await refusedIn(file, code), /Use logFailure from @\/lib\/errors/, `${file}: ${code}`);
   }
   assert.equal(await refusedIn("lib/errors.ts", "console.error(1);"), "");
+  for (const code of ['import { extractText } from "unpdf";', 'const u = await import("unpdf");', 'import * as p from "pdfjs-dist/legacy/build/pdf.mjs";']) {
+    assert.match(await refusedIn("lib/new.ts", code), /Read PDFs with pdfContent/, code);
+  }
 });
 
 test("nothing in the server's code writes to the log by itself", async () => {
