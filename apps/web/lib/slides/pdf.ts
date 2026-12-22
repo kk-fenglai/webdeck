@@ -25,16 +25,38 @@ const fontDir = (name: string) => dirname(createRequire(join(process.cwd(), "pac
 const cjkFontCss = () => CJK_FONTS.map((name) => readFileSync(join(fontDir(name), "index.css"), "utf8")
   .replace(/ SC Variable'/g, " SC'").replaceAll("url(./files/", `url(${FONT_HOST}${name}/`)).join("\n");
 
+/** Where the themes' other fonts come from. The browser may go nowhere else. */
+const FONT_SERVICES = ["https://fonts.googleapis.com/", "https://fonts.gstatic.com/"];
+
 const LOAD_MS = 20_000;
 
-/** Prints a deck's HTML: one 16:9 page per slide, selectable text, clickable links. */
-export async function renderPdf(html: string): Promise<Uint8Array> {
+/** An outside picture as the server fetched it; null when it may not or cannot be had. */
+export type PictureLoader = (url: string) => Promise<{ data: Uint8Array; type: string | null } | null>;
+
+/**
+ * Prints a deck's HTML: one 16:9 page per slide, selectable text, clickable links. The browser runs beside the server,
+ * inside its network, and the HTML is a person's: every request is refused but the fonts, and pictures come from `picture`.
+ */
+export async function renderPdf(html: string, picture: PictureLoader): Promise<Uint8Array> {
   const browser = await launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-    await page.route(`${FONT_HOST}**`, (route) => {
-      const [name, file] = new URL(route.request().url()).pathname.slice(1).split("/");
-      return route.fulfill({ path: join(fontDir(name), "files", file), contentType: "font/woff2", headers: { "access-control-allow-origin": "*" } });
+    await page.routeWebSocket(/.*/, (socket) => socket.close());
+    await page.route("**/*", async (route) => {
+      const url = route.request().url();
+      try {
+        if (url.startsWith(FONT_HOST)) {
+          const [name, file] = new URL(url).pathname.slice(1).split("/");
+          if (!CJK_FONTS.includes(name) || !/^[\w-]+\.woff2$/.test(file)) return await route.abort();
+          return await route.fulfill({ path: join(fontDir(name), "files", file), contentType: "font/woff2", headers: { "access-control-allow-origin": "*" } });
+        }
+        if (FONT_SERVICES.some((s) => url.startsWith(s))) return await route.continue();
+        const got = route.request().resourceType() === "image" ? await picture(url) : null;
+        if (!got) return await route.abort();
+        await route.fulfill({ body: Buffer.from(got.data), ...(got.type ? { contentType: got.type } : {}) });
+      } catch {
+        // the page was printed and closed before the answer came
+      }
     });
     const doc = html.replace("</head>", () => `<style>${cjkFontCss()}</style></head>`);
     await page.setContent(doc, { waitUntil: "networkidle", timeout: LOAD_MS }).catch((e: Error) => { if (e.name !== "TimeoutError") throw e; });
