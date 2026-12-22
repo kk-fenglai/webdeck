@@ -35,6 +35,7 @@ export const KNOWLEDGE: Record<string, string> = {
   "删除「{name}」及其抽取的卡片？": "Delete “{name}” and the cards extracted from it?",
   全部标为已审核: "Approve all",
   重新抽取: "Re-extract",
+  "重新抽取后，这个文件的卡片要重新审核，审核前 AI 不会引用。手工改过的内容也会丢失。确定重新抽取？": "After re-extraction, this file's cards must be approved again, and the AI won't cite them until then. Edits made by hand will also be lost. Re-extract?",
   上传资料: "Upload files",
   "PDF、PPT、Word、Excel 或 CSV，单个 ≤ 50MB。Excel 和 CSV 按表头直接读，不用 AI；其余由 AI 读。每个参数都带来源。图片不会整理成产品卡片。": "PDF, PPT, Word, Excel or CSV, up to 50 MB each. Excel and CSV are read by their headers, without the AI. The AI reads the rest. Every spec keeps its source. Images are not turned into product cards.",
   上传并抽取: "Upload and extract",
