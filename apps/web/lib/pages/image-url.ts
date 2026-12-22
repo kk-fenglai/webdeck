@@ -3,8 +3,9 @@
 // lib/upload-ticket.ts. The purpose is part of the signed claim, so an image token never opens a document and vice versa.
 import { isBadgeLang, type BadgeLang } from "./frame";
 
-type ImageClaim = { p: "img"; id: string; exp: number };
-/** `pub`: the publication a reader token was issued for; studio preview tokens have none. `lang`: the badge label of a preview token. */
+/** `pub`: the publication a reader token was issued for; studio preview tokens have none. */
+type ImageClaim = { p: "img"; id: string; exp: number; pub?: string };
+/** `pub`: as in ImageClaim. `lang`: the badge label of a preview token. */
 type DocClaim = { p: "doc"; v: string; b: boolean; exp: number; pub?: string; lang?: BadgeLang };
 type Claim = ImageClaim | DocClaim;
 
@@ -34,13 +35,14 @@ async function verify<P extends Claim["p"]>(token: string, purpose: P, now: numb
   return claim as Extract<Claim, { p: P }>;
 }
 
-/** Token for `/api/pages/img/<token>`, valid until `exp` (ms). The same image and `exp` always give the same token. */
-export const signImageToken = (imageId: string, exp: number) => sign({ p: "img", id: imageId, exp });
+/** Token for `/api/pages/img/<token>`, valid until `exp` (ms). The same image, `exp` and `pub` always give the same token. */
+export const signImageToken = (imageId: string, exp: number, pub?: string) => sign({ p: "img", id: imageId, exp, ...(pub ? { pub } : {}) });
 
-/** The image the token grants and when the grant ends, or null. */
-export async function verifyImageToken(token: string, now = Date.now()): Promise<{ id: string; exp: number } | null> {
+/** The image the token grants, when the grant ends and the publication it depends on, or null. */
+export async function verifyImageToken(token: string, now = Date.now()): Promise<{ id: string; exp: number; pub?: string } | null> {
   const claim = await verify(token, "img", now);
-  return typeof claim?.id === "string" ? { id: claim.id, exp: claim.exp } : null;
+  if (!claim || typeof claim.id !== "string" || (claim.pub !== undefined && typeof claim.pub !== "string")) return null;
+  return { id: claim.id, exp: claim.exp, ...(claim.pub ? { pub: claim.pub } : {}) };
 }
 
 /** Token for `/api/pages/doc/<token>`: one page version, with or without AI badges, for a reader of `pub` or (without it) the studio. */
