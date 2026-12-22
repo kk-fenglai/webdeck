@@ -20,16 +20,13 @@ type Layout = {
   legend: { x: number; y: number }[];
 };
 
-const wide = (chart: ShownChart): Layout => ({
-  w: 640, h: 300, pad: { l: 48, r: 16, t: 16, b: 40 }, group: 0.7, valueSize: 11, ticks: true,
-  labels: chart.categories.map((c) => [c]),
-  legend: chart.series.map((_, i) => ({ x: 48 + i * 120, y: 294 })),
-});
-
 const FULL_WIDTH = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/;
-/** Estimated width of 12-unit text, slightly generous: there is no font to measure with at build time. */
-const textWidth = (s: string) =>
-  12 * [...s].reduce((sum, c) => sum + (FULL_WIDTH.test(c) ? 1 : /[\s.,:;'|!()iIjlt-]/.test(c) ? 0.36 : /[rf]/.test(c) ? 0.42 : /[A-Zmw%@&]/.test(c) ? 0.74 : /\d/.test(c) ? 0.64 : 0.57), 0);
+/** Estimated width of text in most fonts: there is no font to measure with at build time. */
+const textWidth = (s: string, size = 12) =>
+  size * [...s].reduce((sum, c) => sum + (FULL_WIDTH.test(c) ? 1 : /[\s.,:;'|!()iIjlt]/.test(c) ? 0.36 : /[rf]/.test(c) ? 0.42 : /[A-Zmw%@&]/.test(c) ? 0.74 : /[\d-]/.test(c) ? 0.64 : 0.57), 0);
+
+/** The width to keep free for text at the edge of a drawing, enough in every theme's font: Vault's draws a 4 as wide as 0.75 of its size. scripts/verify-charts.mjs measures them. */
+const roomFor = (s: string, size: number) => 1.2 * textWidth(s, size);
 
 /** `label` on at most two lines of `max` units, or null when it does not fit. */
 function wrapLabel(label: string, max: number): string[] | null {
@@ -42,6 +39,39 @@ function wrapLabel(label: string, max: number): string[] | null {
   return out.length <= 2 && out.every((l) => textWidth(l) <= max) ? out : null;
 }
 
+/** How far before the plot the axis numbers end. */
+const TICK_GAP = 6;
+
+/** The room left of the plot that the axis numbers take, written at `size`. */
+function axisRoom(chart: ShownChart, values: Record<string, ShownValue>, size: number): number {
+  const { max, min } = ends([...plotted(chart, values).values()]);
+  return Math.ceil(Math.max(...[max, min].map((n) => roomFor(axisNumber(chart, values, n), size)))) + TICK_GAP + 2;
+}
+
+/** Where each series' name goes: in rows from (`left`, `y`) that stay within `w`, at least `column` apart. */
+function legendAt(chart: ShownChart, left: number, y: number, w: number, column = 0): Layout["legend"] {
+  const at: Layout["legend"] = [];
+  let x = left;
+  if (chart.series.length > 1) for (const s of chart.series) {
+    const width = roomFor(`■ ${s.name}`, 12);
+    if (x > left && x + width > w) { x = left; y += 18; }
+    at.push({ x, y });
+    x += Math.max(column, width + 12);
+  }
+  return at;
+}
+
+/** The drawing for everything wider than a phone. */
+function wide(chart: ShownChart, values: Record<string, ShownValue>): Layout {
+  const w = 640;
+  const plotBottom = 260;
+  // short numbers all get the same room, so the charts of a deck line up
+  const l = Math.max(48, axisRoom(chart, values, 11));
+  const legend = legendAt(chart, l, plotBottom + 34, w, 120);
+  const h = (legend.at(-1)?.y ?? plotBottom + 34) + 6;
+  return { w, h, pad: { l, r: 16, t: 16, b: h - plotBottom }, group: 0.7, valueSize: 11, ticks: true, labels: chart.categories.map((c) => [c]), legend };
+}
+
 /**
  * The drawing for phones, about as many units wide as a phone's text column has pixels, so text keeps its size.
  * Null when the labels do not fit; the wide drawing then scrolls sideways.
@@ -50,9 +80,8 @@ function narrow(chart: ShownChart, values: Record<string, ShownValue>): Layout |
   const w = 320;
   const nums = plotted(chart, values);
   const bars = chart.type === "bar";
-  const { max, min } = scale([...nums.values()], wide(chart));
   // every bar carries its value, so only a line needs the axis numbers
-  const l = bars ? 4 : Math.ceil(Math.max(...[max, min].map((n) => textWidth(axisNumber(chart, values, n))))) + 8;
+  const l = bars ? 4 : axisRoom(chart, values, 12);
   const step = (w - l - 4) / Math.max(chart.categories.length, 1);
   const group = 0.9;
   const labels = chart.categories.map((c) => wrapLabel(c, step - 4));
@@ -60,19 +89,11 @@ function narrow(chart: ShownChart, values: Record<string, ShownValue>): Layout |
   const valueRoom = chart.series.length > 1 ? (step * group) / chart.series.length : step - 2;
   if (bars && [...nums.keys()].some((k) => textWidth(formatValue(values[k])) > valueRoom)) return null;
 
-  const legend: Layout["legend"] = [];
   const lines = Math.max(1, ...labels.map((x) => x!.length));
   const plotBottom = 216;
-  let x = 4;
-  let y = plotBottom + 16 + lines * 14 + 8;
-  if (chart.series.length > 1) for (const s of chart.series) {
-    const width = textWidth(`■ ${s.name}`) + 4;
-    if (width > w - 8) return null;
-    if (x + width > w) { x = 4; y += 18; }
-    legend.push({ x, y });
-    x += width + 12;
-  }
-  const h = legend.length ? y + 6 : plotBottom + 8 + lines * 14;
+  if (chart.series.length > 1 && chart.series.some((s) => roomFor(`■ ${s.name}`, 12) > w - 8)) return null;
+  const legend = legendAt(chart, 4, plotBottom + 16 + lines * 14 + 8, w);
+  const h = legend.length ? legend.at(-1)!.y + 6 : plotBottom + 8 + lines * 14;
   return { w, h, pad: { l, r: 4, t: 20, b: h - plotBottom }, group: chart.series.length > 1 ? group : 0.7, valueSize: 12, ticks: !bars, labels: labels as string[][], legend };
 }
 
@@ -92,19 +113,23 @@ function plotted(chart: ShownChart, values: Record<string, ShownValue>): Map<str
   return out;
 }
 
+/** The two ends of the axis: max ≥ 0 ≥ min. With nothing to plot above zero max is 1, which keeps the baseline at the bottom. */
+function ends(nums: number[]) {
+  const max = Math.max(0, ...nums);
+  const min = Math.min(0, ...nums);
+  return { max: max === 0 && min === 0 ? 1 : max, min };
+}
+
 /**
  * Vertical scale with the axis at zero: max ≥ 0 ≥ min, so negative values go below the baseline.
  * With negative values the plot gives up NEG_RESERVE at the bottom so their value labels clear the category labels.
  */
 const NEG_RESERVE = 18;
 function scale(nums: number[], { h, pad }: Layout) {
-  const max = Math.max(0, ...nums);
-  const min = Math.min(0, ...nums);
-  const top = max === 0 && min === 0 ? 1 : max; // nothing to plot above zero: keep the baseline at the bottom
+  const { max, min } = ends(nums);
   const bottom = h - pad.b - (min < 0 ? NEG_RESERVE : 0);
-  const span = top - min;
-  const y = (n: number) => pad.t + ((top - n) / span) * (bottom - pad.t);
-  return { max: top, min, y, bottom };
+  const y = (n: number) => pad.t + ((max - n) / (max - min)) * (bottom - pad.t);
+  return { max, min, y, bottom };
 }
 
 function legend(chart: ShownChart, at: Layout["legend"]): string {
@@ -114,17 +139,23 @@ function legend(chart: ShownChart, at: Layout["legend"]): string {
     .join("");
 }
 
+/** The middle of `text` when it is to be at `x`, moved as far as it takes to keep the text within the drawing. */
+function middle(x: number, text: string, size: number, { w }: Layout): string {
+  const half = Math.min(roomFor(text, size), w) / 2;
+  return Math.min(Math.max(x, half), w - half).toFixed(1);
+}
+
 const stepOf = (chart: ShownChart, { w, pad }: Layout) => (w - pad.l - pad.r) / Math.max(chart.categories.length, 1);
 
 function axes(chart: ShownChart, sc: ReturnType<typeof scale>, values: Record<string, ShownValue>, at: Layout): string {
   const { w, h, pad } = at;
   const step = stepOf(chart, at);
   const labels = at.labels
-    .flatMap((lines, i) => lines.map((line, k) => `<text x="${(pad.l + step * (i + 0.5)).toFixed(1)}" y="${h - pad.b + 16 + k * 14}" font-size="12" text-anchor="middle" fill="currentColor">${esc(line)}</text>`))
+    .flatMap((lines, i) => lines.map((line, k) => `<text x="${middle(pad.l + step * (i + 0.5), line, 12, at)}" y="${h - pad.b + 16 + k * 14}" font-size="12" text-anchor="middle" fill="currentColor">${esc(line)}</text>`))
     .join("");
   const zero = sc.y(0).toFixed(1);
   const base = `<line x1="${pad.l}" y1="${zero}" x2="${w - pad.r}" y2="${zero}" stroke="currentColor" stroke-opacity="0.4"/>`;
-  const tick = (n: number, y: number) => `<text x="${pad.l - 6}" y="${y.toFixed(1)}" font-size="${at.valueSize}" text-anchor="end" fill="currentColor">${esc(axisNumber(chart, values, n))}</text>`;
+  const tick = (n: number, y: number) => `<text x="${pad.l - TICK_GAP}" y="${y.toFixed(1)}" font-size="${at.valueSize}" text-anchor="end" fill="currentColor">${esc(axisNumber(chart, values, n))}</text>`;
   const top = at.ticks ? tick(sc.max, pad.t + 4) : "";
   const bottom = at.ticks && sc.min < 0 ? tick(sc.min, sc.bottom) : "";
   return base + top + bottom + labels;
@@ -149,7 +180,7 @@ function barSvg(chart: ShownChart, values: Record<string, ShownValue>, at: Layou
       const x = at.pad.l + step * ci + (step - groupW) / 2 + barW * si;
       const labelY = value < 0 ? top + h + 14 : top - 4;
       bars += `<rect class="wd-bar" x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${(barW * 0.9).toFixed(1)}" height="${h.toFixed(1)}" style="fill:${color(si)}"><title>${esc(s.name)} ${esc(chart.categories[ci])} ${esc(formatValue(v))}</title></rect>`;
-      bars += `<text x="${(x + barW * 0.45).toFixed(1)}" y="${labelY.toFixed(1)}" font-size="${at.valueSize}" text-anchor="middle" fill="currentColor">${esc(formatValue(v))}</text>`;
+      bars += `<text x="${middle(x + barW * 0.45, formatValue(v), at.valueSize, at)}" y="${labelY.toFixed(1)}" font-size="${at.valueSize}" text-anchor="middle" fill="currentColor">${esc(formatValue(v))}</text>`;
     });
   });
   return axes(chart, sc, values, at) + bars + legend(chart, at.legend);
@@ -174,7 +205,8 @@ function lineSvg(chart: ShownChart, values: Record<string, ShownValue>, at: Layo
 
 function svg(chart: ShownChart, values: Record<string, ShownValue>, at: Layout, attrs = ""): string {
   const label = chart.title ? ` aria-label="${esc(chart.title)}"` : "";
-  return `<svg${attrs} viewBox="0 0 ${at.w} ${at.h}" width="100%" role="img"${label}>${chart.type === "line" ? lineSvg(chart, values, at) : barSvg(chart, values, at)}</svg>`;
+  // direction: a right-to-left page would otherwise flip what text-anchor="start" and "end" mean
+  return `<svg${attrs} direction="ltr" viewBox="0 0 ${at.w} ${at.h}" width="100%" role="img"${label}>${chart.type === "line" ? lineSvg(chart, values, at) : barSvg(chart, values, at)}</svg>`;
 }
 
 function tableHtml(chart: ShownChart, values: Record<string, ShownValue>): string {
@@ -189,10 +221,9 @@ function tableHtml(chart: ShownChart, values: Record<string, ShownValue>): strin
 export function renderChart(chart: ShownChart, values: Record<string, ShownValue>, w: Words = wordsFor(), key?: string): string {
   const readers = key === undefined;
   const phone = chart.type === "table" ? null : narrow(chart, values);
-  // direction: a right-to-left page would otherwise flip what text-anchor="start" and "end" mean
   const body = chart.type === "table"
     ? tableHtml(chart, values)
-    : svg(chart, values, wide(chart)) + (phone ? svg(chart, values, phone, ' class="wd-phone" direction="ltr"') : "");
+    : svg(chart, values, wide(chart, values)) + (phone ? svg(chart, values, phone, ' class="wd-phone"') : "");
   const absent = [...new Set(chart.series.flatMap((s) => s.valueKeys.slice(0, chart.categories.length)).filter((k) => isMissing(values[k])))];
   const todo = missingMarks(absent, values, w, readers);
   const src = (chart.sources ?? []).map((f) => `<span class="wd-src" title="${esc(f)}">${esc(f.length > 14 ? f.slice(0, 12) + "…" : f)}</span>`).join(" ");

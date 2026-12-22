@@ -193,6 +193,19 @@ test("a change to what readers see makes a new version", async () => {
   await next("the company");
 });
 
+test("a link keeps the charts as they were drawn when it was published, and publishing again without a change draws them anew", async () => {
+  const d = await draft();
+  const pub = await d.publish();
+  const charts = async () => ((await d.served()).zh.html.match(/<svg[^]*?<\/svg>/g) ?? []).join("");
+  const now = await charts();
+  // the axis numbers where the builder used to put them, whatever their length
+  const stored = (await db.select().from(deckVersions).where(eq(deckVersions.id, pub.versionId)))[0].html;
+  await db.update(deckVersions).set({ html: stored.replaceAll('<text x="42"', '<text x="41"') }).where(eq(deckVersions.id, pub.versionId));
+  assert.notEqual(await charts(), now);
+  assert.equal((await d.publish()).version, pub.version + 1);
+  assert.equal(await charts(), now);
+});
+
 test("a version saved while editing names each chart's sources and was never published, so the first publish makes its own", async () => {
   const d = await draft();
   const saved = await createVersion(d.deck, d.org, MARKDOWN, d.owner.id, "AI", d.data);
