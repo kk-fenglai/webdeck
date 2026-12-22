@@ -120,9 +120,10 @@ function tableRows(text: string): string[][] {
 
 /** How a column that identifies the product can start, best first. A table with several takes the best, then the leftmost. */
 const MODEL_STARTS = [
-  /^(?:model|型号)/i,
+  // Next to a part number, "Model" may be the machine the part fits, so neither outranks the other.
+  /^(?:model|型号|part\s*no|p\/n)/i,
   /^(?:(?:产品|商品|货品|本公司|公司|我司|我方|工厂|厂家)型号|(?:product|item|goods|our|company|factory)[\s_-]*model)/i,
-  /^(?:sku|货号|编号|part\s*no|p\/n|code|item[\s_-]*(?:no(?![a-z])|number|code|#))/i,
+  /^(?:sku|货号|编号|code|item[\s_-]*(?:no(?![a-z])|number|code|#))/i,
   /^(?:(?:产品|商品|货品|本公司|公司|我司|工厂)货号|(?:产品|货品)(?:编号|编码|代码)|款号|(?:product|goods|article|art\.?|style|our)[\s_-]*(?:(?:item|part|ref\.?)[\s_-]*)?(?:no(?![a-z])|number|code(?![a-z])|sku|id(?![a-z])))/i,
   // The machine a spare part fits, or a size, when the table also has a number for the product itself.
   /^(?:(?:机器|设备|整机)型号|(?:产品|商品)?规格[/／、&及与和]?型号|(?:machine|equipment)[\s_-]*model|spec(?:s|ifications?)?[\s_/&-]*model)/i,
@@ -164,7 +165,7 @@ function modelColumns(header: string[], rows: string[][]): { model: number; code
     const first = rows.find((r) => r[c.i])?.[c.i];
     return { ...c, rank: c.rank > OWN_MODEL && /^0*1$/.test(first ?? "") ? MODEL_STARTS.length : c.rank };
   }).sort((a, b) => a.rank - b.rank || a.i - b.i);
-  const code = ranked[0].rank <= OWN_MODEL ? ranked.find((c) => c.rank > OWN_MODEL && c.rank <= OWN_CODE) : undefined;
+  const code = ranked[0].rank <= OWN_MODEL ? ranked.find((c) => c.i !== ranked[0].i && c.rank <= OWN_CODE && !/model|型号/i.test(headerText(header[c.i]))) : undefined;
   return { model: ranked[0].i, code: code?.i ?? -1 };
 }
 

@@ -116,7 +116,7 @@ test("with several identifying columns the model wins over the item number, what
       assert.deepEqual([card.model, card.name, specs(card)], ["K-200", "K-200", { [other]: "8801" }], header.join());
     }
   }
-  assert.equal((await table([["货号", "SKU"], ["A-1", "B-1"]]))[0].model, "A-1");
+  for (const header of [["货号", "SKU"], ["Part No.", "Model"], ["Model", "Part No."]]) assert.equal((await table([header, ["A-1", "B-1"]]))[0].model, "A-1", header.join());
 });
 
 test("a column that counts the rows is not the item number when there is another", async () => {
@@ -128,6 +128,7 @@ test("a column that counts the rows is not the item number when there is another
 test("no product is lost when item numbers tell apart what the model does not", async () => {
   const got = await table([["货号", "型号", "颜色"], ["8801", "K-200", "红"], ["8802", "K-200", "蓝"], ["8803", "", "绿"], ["8801", "K-200", "红"], ["以上价格含税", "", ""]]);
   assert.deepEqual(got.map((c) => [c.model, specs(c)["颜色"]]), [["K-200", "红"], ["K-200", "蓝"], ["8803", "绿"]]);
+  assert.equal((await table([["Model", "Part No."], ["Hilux", "90915"], ["Hilux", "90916"]])).length, 2);
   assert.equal((await table([["型号", "颜色"], ["K-200", "红"], ["k-200", "蓝"]])).length, 1);
 });
 
