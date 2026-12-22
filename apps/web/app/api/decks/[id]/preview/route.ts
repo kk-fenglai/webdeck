@@ -48,7 +48,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     markdown = t.markdown; l = lang;
   }
   const [data, names] = await Promise.all([loadDeckData(deck.id), sourceFileNames(deck.id)]);
-  const { html } = renderDeckHtml({ ...deck, lang: l }, m.org, markdown, undefined, data, undefined, names);
+  const { html } = renderDeckHtml({ ...deck, lang: l }, m.org, markdown, { fileNames: names }, data);
   if (download) {
     const file = encodeURIComponent(`${deck.title || "slides"}.html`);
     return new NextResponse(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", "content-disposition": `attachment; filename="slides.html"; filename*=UTF-8''${file}` } });

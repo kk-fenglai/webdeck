@@ -44,7 +44,7 @@ test("table type renders <table> with formatted values", () => {
   assert.doesNotMatch(html, /<svg/);
 });
 test("source caption lists distinct source files via .wd-src", () => {
-  const html = renderWide(base, values);
+  const html = renderWide(base, values, { "sales.xlsx": "sales.xlsx", "memo.pdf": "memo.pdf" });
   assert.equal((html.match(/class="wd-src"/g) ?? []).length, 2);
   assert.match(html, /title="sales\.xlsx"/);
   assert.match(html, /title="memo\.pdf"/);
@@ -80,6 +80,16 @@ test("source caption names the file a product card was read from, or the card wh
   const html = renderWide({ ...base, series: [{ name: "A", valueKeys: ["a1", "a2"] }] }, { a1: v("a1", 5, from({ file: "目录.pdf", page: 3 })), a2: v("a2", 6, from({})) }, {});
   assert.deepEqual([...html.matchAll(/class="wd-src" title="([^"]+)"/g)].map((m) => m[1]), ["目录.pdf", "K-200 封边机"]);
   assert.doesNotMatch(html, /secret-id/);
+});
+
+test("without file names a chart keeps its title and missing marks and does not say where its numbers come from", () => {
+  const card = v("a1", 5, { source: { kind: "card", cardId: "secret-id", field: "moq", card: "K-200 封边机", file: "目录.pdf" } });
+  const caption = (chart: Partial<DeckChart>) => renderChart({ ...base, ...chart }, { ...values, a1: card }).match(/<figcaption>.*<\/figcaption>/)?.[0];
+  const gone = [{ name: "A", valueKeys: ["a1", "gone"] }];
+  assert.equal(caption({}), "<figcaption>T</figcaption>");
+  assert.equal(caption({ series: gone }), '<figcaption>T <span class="wd-todo">缺少数据：gone</span></figcaption>');
+  assert.equal(caption({ title: undefined, series: gone }), '<figcaption><span class="wd-todo">缺少数据：gone</span></figcaption>');
+  assert.equal(caption({ title: undefined }), undefined);
 });
 
 const rects = (html: string) => [...html.matchAll(/<rect class="wd-bar"[^>]* y="([\d.-]+)" width="[\d.]+" height="([\d.]+)"/g)].map((m) => ({ y: Number(m[1]), h: Number(m[2]) }));

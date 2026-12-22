@@ -108,7 +108,7 @@ function scale(nums: number[], { h, pad }: Layout) {
 }
 
 /** The names of the files, or of the product cards typed by hand, that the chart's numbers come from. */
-function sourceNames(chart: DeckChart, values: Record<string, DeckValue>, w: Words, fileNames?: Record<string, string>): string[] {
+function sourceNames(chart: DeckChart, values: Record<string, DeckValue>, w: Words, fileNames: Record<string, string>): string[] {
   const names = new Set<string>();
   const seen = new Set<string>();
   const walk = (key: string) => {
@@ -118,7 +118,7 @@ function sourceNames(chart: DeckChart, values: Record<string, DeckValue>, w: Wor
     if (!src) return;
     if (src.kind === "derived") src.of.forEach(walk);
     else if (src.kind === "card") names.add(src.file ?? src.card ?? w.knowledge);
-    else names.add(fileNames ? fileNames[src.fileId] ?? w.fileDeleted : src.fileId);
+    else names.add(fileNames[src.fileId] ?? w.fileDeleted);
   };
   chart.series.forEach((s) => s.valueKeys.forEach(walk));
   return [...names];
@@ -204,7 +204,7 @@ function tableHtml(chart: DeckChart, values: Record<string, DeckValue>): string 
 
 /**
  * `fileNames` maps source file ids to the names shown under the chart; a file missing from the map shows
- * as deleted. Without a map (CLI, fixtures) the ids are shown as they are. `w` is the page's words.
+ * as deleted. Without a map, as on a published page, the chart does not say where its numbers come from. `w` is the page's words.
  */
 export function renderChart(chart: DeckChart, values: Record<string, DeckValue>, fileNames?: Record<string, string>, w: Words = wordsFor()): string {
   const phone = chart.type === "table" ? null : narrow(chart, values);
@@ -212,7 +212,7 @@ export function renderChart(chart: DeckChart, values: Record<string, DeckValue>,
   const body = chart.type === "table"
     ? tableHtml(chart, values)
     : svg(chart, values, wide(chart)) + (phone ? svg(chart, values, phone, ' class="wd-phone" direction="ltr"') : "");
-  const files = sourceNames(chart, values, w, fileNames);
+  const files = fileNames ? sourceNames(chart, values, w, fileNames) : [];
   const absent = [...new Set(chart.series.flatMap((s) => s.valueKeys.slice(0, chart.categories.length)).filter((k) => isMissing(values[k])))];
   const todo = absent.map((k) => `<span class="wd-todo">${w.missing}${esc(k)}</span>`).join(" ");
   const src = files.map((f) => `<span class="wd-src" title="${esc(f)}">${esc(f.length > 14 ? f.slice(0, 12) + "…" : f)}</span>`).join(" ");

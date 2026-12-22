@@ -1,0 +1,28 @@
+// What a public link may show of a page stored in deck_versions or publication_langs. Pages stored by earlier versions
+// hold what only the company should see, and they are cleaned when they are served, not in the database.
+
+/** Written by the builder in <head>, where the text around it is escaped: only the builder's own block can match there. */
+const PUBLISH_DATA = /<script type="application\/json" id="webdeck-data">[^<]*<\/script>\n?/;
+const CHART = /<figure class="wd-chart" data-key="[^"]*"(?: data-phone)?>[\s\S]*?<\/figure>/g;
+const CHART_SOURCE = / ?<span class="wd-src" title="[^"]*">[^<]*<\/span>/g;
+
+const splitHead = (html: string) => {
+  const end = Math.max(0, html.indexOf("</head>"));
+  return [html.slice(0, end), html.slice(end)] as const;
+};
+
+/** Whether a publish made this slides page: a version saved while editing has no publish data. */
+export const wasPublished = (html: string) => PUBLISH_DATA.test(splitHead(html)[0]);
+
+/**
+ * The slides page without its publish data (numbers with their origin and earlier value, file names, people) and without
+ * the source names under its charts. A {{src: …}} the author wrote stays, and so does everything else in the text.
+ */
+export function publicHtml(html: string): string {
+  const [head, rest] = splitHead(html);
+  return head.replace(PUBLISH_DATA, "") + rest.replace(CHART, (figure) =>
+    figure.replace(/<figcaption>([\s\S]*)<\/figcaption>/, (_, caption: string) => {
+      const kept = caption.replace(CHART_SOURCE, "").trim();
+      return kept && `<figcaption>${kept}</figcaption>`;
+    }));
+}

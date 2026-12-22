@@ -56,11 +56,10 @@ test("value inside inline code and code blocks is not replaced", () => {
   assert.match(html, /<pre><code>\{\{v:g\}\}/);
   assert.equal((html.match(/class="wd-v"/g) ?? []).length, 1);
 });
-test("embedData is JSON-escaped into head", () => {
-  const { html } = build("# x", { embedData: { title: "</script><b>" } });
-  assert.match(html, /<script type="application\/json" id="webdeck-data">/);
-  assert.doesNotMatch(html, /<\/script><b>/);
-  assert.match(html, /\\u003c\/script>/);
+test("a published page says when it was published, and nothing else about the deck's data", () => {
+  const { html } = build("# x", { publishedAt: new Date("2026-12-22T06:19:46.123Z"), data: chartData() });
+  assert.equal(html.match(/<script type="application\/json" id="webdeck-data">(.*?)<\/script>/)?.[1], '{"publishedAt":"2026-12-22T06:19:46.123Z"}');
+  assert.doesNotMatch(build("# x", { data: chartData() }).html, /id="webdeck-data"/);
 });
 test("refs in speaker notes are replaced", () => {
   const { html } = build("# t\n\n???\n数字 {{v:g}} 缺 {{v:nope}}", { data: data({ g: { value: 7 } }) });

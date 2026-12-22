@@ -136,12 +136,10 @@ try {
   // the public page
   const pub = await context.newPage();
   await pub.goto(href);
-  const dataJson = await pub.locator("script#webdeck-data").textContent();
-  assert(dataJson, "#webdeck-data missing on the public page");
-  const embedded = JSON.parse(dataJson);
-  const edited = Object.values(embedded.values ?? {}).find((v) => v && v.edited);
-  assert(edited && edited.value === 430 && edited.edited.original === 420, "published data has no edited record for 7月收入 (420 -> 430)");
-  ok("public page has #webdeck-data with an edited value");
+  const source = await (await pub.request.get(href)).text();
+  assert(source.includes("430"), "the public page does not show the edited value");
+  for (const inner of ["webdeck-data", "report-source.xlsx"]) assert(!source.includes(inner), `the public page's source has ${inner}`);
+  ok("public page shows the edited value, and its source has no data copy or source file name");
   await pub.close();
 
   const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, locale: "zh-CN" });

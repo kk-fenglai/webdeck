@@ -1,17 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { trackerScript } from "@webdeck/deck";
-import { loadPublication, loadPublicationLangs } from "@/lib/publish";
+import { loadPublication } from "@/lib/publish";
+import { slidesPage } from "@/lib/reader-page";
 import { htmlLang } from "@/lib/content-lang";
-import { langSwitcher, pickLang } from "@/lib/langs";
 import { gateToken, verifyPassword } from "@/lib/crypto";
 import { closedReason, emailGate, passwordGate, readerGate, unavailable } from "@/lib/gate";
 import { auth } from "@/lib/auth";
 import { isMemberOf } from "@/lib/tenant";
 import { pageDocUrl } from "@/lib/pages/doc";
-import { frameWrapper, injectBodyEnd, wrapperCsp } from "@/lib/pages/frame";
+import { frameWrapper, wrapperCsp } from "@/lib/pages/frame";
 import { parseQuestions } from "@/lib/pages/survey";
-import { pagePrivacyNote, slidesPrivacyNote } from "@/lib/privacy-note";
+import { pagePrivacyNote } from "@/lib/privacy-note";
 import { appUrl } from "@/lib/urls";
 
 export const dynamic = "force-dynamic";
@@ -61,24 +61,11 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
     });
   }
 
-  // language: ?lang → cookie → Accept-Language → primary
-  // primary is the published version's language: the draft may have moved on to another since
-  const primary = htmlLang(row.html) ?? deck.lang;
-  const extra = (await loadPublicationLangs(pub.id)).filter((l) => l.lang !== primary);
-  const available = [primary, ...extra.map((l) => l.lang)];
-  const chosen = pickLang(available, q.get("lang"), jar.get(`wd_l_${slug}`)?.value, req.headers.get("accept-language"));
-  const pageHtml = chosen === primary ? row.html : (extra.find((l) => l.lang === chosen)?.html ?? row.html);
-  const switcher = available.length > 1 ? langSwitcher(available, chosen, `/p/${slug}`) : "";
-
-  const tracker = trackerScript({
-    endpoint: "/api/t", slug, version: pub.version, owner,
-    pollUrl: `/api/p/${slug}/version`,
-    labels: chosen.startsWith("zh") ? { updated: "幻灯片已更新", reload: "刷新" } : { updated: "These slides were updated", reload: "Reload" },
-    email: email ?? undefined,
+  const { html: out, lang, available } = await slidesPage(row, {
+    want: { param: q.get("lang"), cookie: jar.get(`wd_l_${slug}`)?.value, header: req.headers.get("accept-language") }, email, owner,
   });
-  const out = injectBodyEnd(pageHtml, `${slidesPrivacyNote({ lang: chosen, email: !!email })}${switcher}${tracker}\n`);
-  const res = html(out, 200, { "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0", "x-webdeck-lang": chosen, vary: "accept-language, cookie" });
-  if (q.get("lang") && available.includes(q.get("lang")!)) res.cookies.set(`wd_l_${slug}`, chosen, { path: `/p/${slug}`, maxAge: 60 * 60 * 24 * 90, sameSite: "lax" });
+  const res = html(out, 200, { "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0", "x-webdeck-lang": lang, vary: "accept-language, cookie" });
+  if (q.get("lang") && available.includes(q.get("lang")!)) res.cookies.set(`wd_l_${slug}`, lang, { path: `/p/${slug}`, maxAge: 60 * 60 * 24 * 90, sameSite: "lax" });
   return res;
 }
 

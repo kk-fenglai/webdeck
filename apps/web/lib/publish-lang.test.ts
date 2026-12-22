@@ -3,7 +3,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { decks, deckVersions, publications, users, type orgs } from "./db/schema";
 import { htmlLang } from "./content-lang";
-import { reportEmbed } from "./slides/content";
 import { publishDeck, renderDeckHtml, type DbExecutor } from "./publish";
 
 type Row = Record<string, unknown>;
@@ -34,7 +33,7 @@ async function published(lang: string, markdown: string) {
   const row = { id: "deck-1", orgId: "org-1", ownerId: "user-1", kind: "slides", title: "Trail500", theme: "vault", lang, markdown, currentVersionId: "v-1", departmentId: null, customerName: null, period: null };
   const deck = row as unknown as typeof decks.$inferSelect;
   const data = { values: {}, charts: {} };
-  const html = renderDeckHtml(deck, org, markdown, undefined, data, reportEmbed(deck, null, "Lin", 1, data, new Date("2026-12-01T08:00:00Z")), {}).html;
+  const html = renderDeckHtml(deck, org, markdown, { publishedAt: new Date("2026-12-01T08:00:00Z") }, data).html;
   const { exec, rows } = store([
     [decks, [row]], [users, [{ id: "user-1", name: "Lin", email: "test@gmail.com" }]],
     [deckVersions, [{ id: "v-1", version: 1, markdown, html, data }]],
