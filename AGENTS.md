@@ -8,7 +8,7 @@
 - A small read or write change (a question that needs digging, a copy or style tweak, a one-file fix) goes to a sub-chat: a new agent in the main workspace, not the main session itself:
   `orca agent launch --agent claude --worktree path:C:\Users\davin\OneDrive\Desktop\webdeck --prompt "<task>"`
 - Agents already working in a worktree or sub-chat do their task there and never dispatch again.
-- Never merge, push or delete branches without the user's answer. A push to `main` deploys production on Vercel.
+- Never merge, push or delete branches without the user's answer. A push or merge to `main` only reaches GitHub: automatic deployments are off (`apps/web/vercel.json`), and the user deploys production by hand (`docs/deploy-vercel.md`).
 
 ## Running the tests
 
