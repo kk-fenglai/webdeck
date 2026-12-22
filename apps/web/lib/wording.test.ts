@@ -54,7 +54,7 @@ test("every system prompt that writes a page carries the wording rule once; a ne
 });
 
 test("the list of phrases is written in one file only", () => {
-  const listed = ["赋能", "一站式", "全方位", "引领", "seamless", "cutting-edge", "world-class", "game-changer"];
+  const listed = ["赋能", "一站式", "全方位", "引领", "unparalleled", "cutting-edge", "world-class", "game-changer"];
   assert.deepEqual(SOURCES.filter(({ code }) => listed.filter((p) => code.includes(p)).length > 2 || /never use these phrases/i.test(code)).map((s) => s.file), ["lib/ai/style-rules.ts"]);
 });
 
@@ -66,17 +66,17 @@ test("the notice names each phrase and emoji, in the language of the reply", () 
 
 const LISTED = [
   "赋能", "一站式", "全方位", "引领", "打造", "革命性", "颠覆", "极致", "前沿", "全链路", "深耕", "匠心", "行业领先", "国际领先", "值得信赖",
-  "seamless", "seamlessly", "cutting-edge", "state-of-the-art", "world-class", "best-in-class", "game-changer", "game-changing", "revolutionary",
+  "seamlessly", "cutting-edge", "state-of-the-art", "world-class", "best-in-class", "game-changer", "game-changing", "revolutionary",
   "unparalleled", "unlock", "elevate", "empower", "leverage", "synergy", "holistic", "robust solution", "one-stop", "in today's fast-paced",
   "look no further", "we are proud to", "your trusted partner",
 ];
-for (const product of ["无缝钢管", "电助力自行车"]) test(`the product name ${product} gets no notice, and every listed phrase beside it still does`, () => {
+for (const product of ["无缝钢管", "电助力自行车", "seamless steel pipe"]) test(`the product name ${product} gets no notice, and every listed phrase beside it still does`, () => {
   assert.deepEqual(wordingNotices(`我们生产${product}`, "zh"), []);
   assert.deepEqual(wordingNotices(`我们生产${product}。${LISTED.join(" ")}`, "zh"), [`文案里有不建议的写法：${LISTED.join("、")}`]);
 });
 
 test("only what a reader sees is looked at", () => {
-  const unseen = `<!DOCTYPE html><html><head><title>t</title><style>.seamless{content:"赋能"}</style></head><body class="leverage"><!-- 一站式 --><script>const unlock = "🚀"</script><img alt="世界一站式" data-wd-gen="打造"><p>采购服务</p></body></html>`;
+  const unseen = `<!DOCTYPE html><html><head><title>t</title><style>.holistic{content:"赋能"}</style></head><body class="leverage"><!-- 一站式 --><script>const unlock = "🚀"</script><img alt="世界一站式" data-wd-gen="打造"><p>采购服务</p></body></html>`;
   assert.deepEqual(wordingNotices(pageText(unseen), "zh"), []);
   assert.deepEqual(wordingNotices(pageText(unseen.replace("采购服务", "&#19968;站式采购服务")), "zh"), ["文案里有不建议的写法：一站式"]);
   assert.deepEqual(wordingNotices(slidesText("<!-- 一站式 -->\n# 采购服务\n\nhttps://example.com/unlock\n\n???\n打造"), "zh"), []);
