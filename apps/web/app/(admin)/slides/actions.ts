@@ -21,6 +21,7 @@ import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { reportDefaults } from "@/lib/slides/new-report";
 import { getLang } from "@/lib/i18n/server";
+import { UserError } from "@/lib/errors";
 import type { Action } from "@/lib/slides/permissions-core";
 import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/slides/sharing";
 import type { Level } from "@/lib/slides/types";
@@ -31,15 +32,12 @@ const LAST_DEPARTMENT = "report_dept";
 /** Result of a share-dialog action: expected failures come back as a message instead of a thrown error. */
 export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
-/** An expected failure whose message is shown to the employee as is. */
-class ActionError extends Error {}
-
 async function attempt<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
   try {
     return { ok: true, value: await fn() };
   } catch (e) {
     unstable_rethrow(e);
-    if (e instanceof ActionError) return { ok: false, error: e.message };
+    if (e instanceof UserError) return { ok: false, error: e.message };
     if (e instanceof Error && e.message === "forbidden") return { ok: false, error: "没有权限" };
     throw e;
   }
@@ -141,7 +139,7 @@ export async function updateReportInfo(deckId: string, input: { title: string; d
   return attempt(async () => {
     const { m, deck } = await slides(deckId, "edit");
     const title = String(input.title ?? "").trim().slice(0, 120);
-    if (!title) throw new ActionError("请填写工程名称");
+    if (!title) throw new UserError("请填写工程名称");
     const departmentId = input.departmentId || null;
     const period = departmentId ? String(input.period ?? "").trim().slice(0, 32) : null;
     if (departmentId !== deck.departmentId || period !== deck.period) {
@@ -149,7 +147,7 @@ export async function updateReportInfo(deckId: string, input: { title: string; d
       if (departmentId) {
         const [dept] = await db.select({ id: departments.id }).from(departments)
           .where(and(eq(departments.id, departmentId), eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).limit(1);
-        if (!dept || !period) throw new ActionError("请选择部门并填写时间段");
+        if (!dept || !period) throw new UserError("请选择部门并填写时间段");
       }
     }
     const customer = (v: string | undefined, was: string | null) => (v === undefined ? was : v.trim().slice(0, 120) || null);
@@ -170,7 +168,7 @@ export async function updateReportInfo(deckId: string, input: { title: string; d
 export async function saveReportText(deckId: string, markdown: string): Promise<ActionResult<null>> {
   return attempt(async () => {
     const { deck } = await slides(deckId, "edit");
-    if (!markdown.trim() || markdown.length > 400_000) throw new ActionError("内容无效");
+    if (!markdown.trim() || markdown.length > 400_000) throw new UserError("内容无效");
     const title = nextTitle(deck.title, deck.markdown, markdown) ?? deck.title;
     await db.update(decks).set({ markdown, title, lang: contentLang(slidesText(markdown), deck.lang), updatedAt: new Date() }).where(eq(decks.id, deckId));
     return null;
@@ -240,10 +238,10 @@ export async function revokeSlidesLink(formData: FormData) {
 export async function restoreSlidesVersion(deckId: string, version: number): Promise<ActionResult<{ markdown: string; data: DeckData }>> {
   return attempt(async () => {
     const { m } = await slides(deckId, "edit");
-    if (!(await acquireLock(deckId, m.user.id, { renew: false }))) throw new ActionError(busyMessage(await lockHolderName(deckId, m.user.id)));
+    if (!(await acquireLock(deckId, m.user.id, { renew: false }))) throw new UserError(busyMessage(await lockHolderName(deckId, m.user.id)));
     try {
       const restored = await restoreVersion(deckId, m.org, m.user.id, version);
-      if (!restored) throw new ActionError("版本不存在");
+      if (!restored) throw new UserError("版本不存在");
       revalidatePath(`/slides/${deckId}`);
       return { markdown: restored.markdown, data: restored.data };
     } finally {
@@ -393,12 +391,12 @@ async function inOrg(orgId: string, p: Principal): Promise<boolean> {
 export async function grant(deckId: string, principal: Principal, level: Level): Promise<ActionResult<ShareState>> {
   return attempt(async () => {
     const { m, deck } = await shared(deckId, "addCollaborator");
-    if (!LEVELS.includes(level) || !(await inOrg(m.org.id, principal))) throw new ActionError("协作者无效");
+    if (!LEVELS.includes(level) || !(await inOrg(m.org.id, principal))) throw new UserError("协作者无效");
     const access = await accessFor(m.user.id, m.org.id, deck);
     const [existing] = await db.select({ id: deckPermissions.id }).from(deckPermissions)
       .where(and(eq(deckPermissions.deckId, deckId), eq(deckPermissions.principalKind, principal.kind), eq(deckPermissions.principalId, principal.id))).limit(1);
     const problem = grantProblem(access.level, level, !!existing, access);
-    if (problem) throw new ActionError(problem);
+    if (problem) throw new UserError(problem);
     await db.insert(deckPermissions).values({ deckId, principalKind: principal.kind, principalId: principal.id, level })
       .onConflictDoUpdate({ target: [deckPermissions.deckId, deckPermissions.principalKind, deckPermissions.principalId], set: { level } });
     revalidatePath("/home");
@@ -420,7 +418,7 @@ export async function revoke(deckId: string, permissionId: string): Promise<Acti
 export async function setVisibility(deckId: string, visibility: Visibility): Promise<ActionResult<ShareState>> {
   return attempt(async () => {
     const { m, deck } = await shared(deckId, "manage");
-    if (!["inherit", "private", "org"].includes(visibility)) throw new ActionError("可见范围无效");
+    if (!["inherit", "private", "org"].includes(visibility)) throw new UserError("可见范围无效");
     await db.update(decks).set({ visibility, updatedAt: new Date() }).where(eq(decks.id, deckId));
     revalidatePath("/home");
     return shareState(m.org.id, { ...deck, visibility });

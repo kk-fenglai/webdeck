@@ -1,10 +1,11 @@
 // Tells what an uploaded file is from its bytes. The name only settles what the bytes leave open.
 import type JSZip from "jszip";
 import type { CFB$Container } from "cfb";
+import { UserError } from "@/lib/errors";
 import { extOf } from "./formats";
 
 /** A file the extractor cannot turn into text. Its message is shown to the person who uploaded it. */
-export class UnreadableFile extends Error {}
+export class UnreadableFile extends UserError {}
 
 export const passwordProtected = () => new UnreadableFile("文件有密码保护，请去掉密码后再上传");
 export const unsupported = (name: string) => {

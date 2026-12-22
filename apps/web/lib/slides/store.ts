@@ -8,6 +8,7 @@ import { cardFacts } from "@/lib/knowledge/cards";
 import { approvedCards, cardSheetFiles } from "@/lib/knowledge/load";
 import { contentLang, htmlLang, slidesText } from "@/lib/content-lang";
 import { nextTitle } from "@/lib/first-turn";
+import { UserError } from "@/lib/errors";
 import type { Lang } from "@/lib/i18n/core";
 import { createVersion, type DbExecutor } from "@/lib/publish";
 import { checkDerived } from "./derived";
@@ -80,7 +81,7 @@ export async function saveTurn(opts: {
   return withTransaction(async (tx) => {
     // Lock and re-read the deck so a Markdown edit saved during generation is the base for a slide replacement.
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
-    if (!fresh) throw new Error("幻灯片不存在");
+    if (!fresh) throw new UserError("幻灯片不存在");
     const markdown = assembleMarkdown(fresh.markdown, opts.slides, slideIndex);
     const [valueRows, chartRows] = await Promise.all([
       tx.select({ key: deckValues.key, data: deckValues.data }).from(deckValues).where(eq(deckValues.deckId, deck.id)).for("update"),
@@ -121,7 +122,7 @@ export async function saveTurn(opts: {
 
 /** Stores the AI's answer to a message that asked for no change it could make: the conversation goes on, no version is made. */
 export async function saveReply(opts: { deckId: string; slideIndex: number | null; reply: string }): Promise<void> {
-  await db.insert(deckMessages).values({ deckId: opts.deckId, userId: null, role: "assistant", content: opts.reply, slideIndex: opts.slideIndex });
+  await withTransaction((tx) => tx.insert(deckMessages).values({ deckId: opts.deckId, userId: null, role: "assistant", content: opts.reply, slideIndex: opts.slideIndex }));
 }
 
 /**

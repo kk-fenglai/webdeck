@@ -11,20 +11,18 @@ import { pageLang } from "@/lib/first-turn";
 import { createPageVersion, revokePublication } from "@/lib/publish";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
 import { requireLevel } from "@/lib/slides/permissions";
+import { UserError } from "@/lib/errors";
 import type { Action } from "@/lib/slides/permissions-core";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
 import type { ActionResult } from "@/app/(admin)/slides/actions";
-
-/** An expected failure whose message is shown to the employee as is. */
-class ActionError extends Error {}
 
 async function attempt<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
   try {
     return { ok: true, value: await fn() };
   } catch (e) {
     unstable_rethrow(e);
-    if (e instanceof ActionError) return { ok: false, error: e.message };
+    if (e instanceof UserError) return { ok: false, error: e.message };
     if (e instanceof Error && e.message === "forbidden") return { ok: false, error: "没有权限" };
     throw e;
   }
@@ -116,11 +114,11 @@ export async function updatePageInfo(deckId: string, input: { title: string; dep
   return attempt(async () => {
     const { m, deck } = await page(deckId, "edit");
     const title = String(input.title ?? "").trim().slice(0, 120);
-    if (!title) throw new ActionError("请填写工程名称");
+    if (!title) throw new UserError("请填写工程名称");
     const departmentId = input.departmentId || null;
     if (departmentId !== deck.departmentId) {
       await requireLevel(m.user.id, m.org.id, deck, "manage");
-      if (departmentId && !(await department(m.org.id, departmentId))) throw new ActionError("部门不存在");
+      if (departmentId && !(await department(m.org.id, departmentId))) throw new UserError("部门不存在");
     }
     await db.update(decks).set({ title, departmentId, updatedAt: new Date() }).where(eq(decks.id, deckId));
     revalidatePath(`/pages/${deckId}`);
@@ -152,11 +150,10 @@ export async function restorePageVersion(deckId: string, versionId: string): Pro
     const { m, deck } = await page(deckId, "edit");
     const [v] = await db.select({ html: deckVersions.html, version: deckVersions.version }).from(deckVersions)
       .where(and(eq(deckVersions.id, versionId), eq(deckVersions.deckId, deckId))).limit(1);
-    if (!v) throw new ActionError("版本不存在");
-    if (!(await acquireLock(deckId, m.user.id, { renew: false }))) throw new ActionError(busyMessage(await lockHolderName(deckId, m.user.id)));
+    if (!v) throw new UserError("版本不存在");
+    if (!(await acquireLock(deckId, m.user.id, { renew: false }))) throw new UserError(busyMessage(await lockHolderName(deckId, m.user.id)));
     try {
-      const saved = await createPageVersion(deck, v.html, m.user.id, `回退到第 ${v.version} 版`, deck.currentVersionId, undefined, htmlLang(v.html))
-        .catch((e) => { throw new ActionError((e as Error).message); });
+      const saved = await createPageVersion(deck, v.html, m.user.id, `回退到第 ${v.version} 版`, deck.currentVersionId, undefined, htmlLang(v.html));
       revalidatePath(`/pages/${deckId}`);
       return saved;
     } finally {

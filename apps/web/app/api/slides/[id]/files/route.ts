@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { deckSources, knowledgeFiles } from "@/lib/db/schema";
+import { describeFailure, READ_FAILED } from "@/lib/errors";
 import { currentProject, currentUser } from "@/lib/tenant";
 import { requireLevel } from "@/lib/slides/permissions";
 import { kindFromName } from "@/lib/extract/text";
@@ -39,7 +40,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const read = await readUpload(data, f.name, { orgId: m.org.id, userId: m.user.id });
     content = read;
     kind = read.kind;
-  } catch (e) { status = "failed"; error = `读取失败：${(e as Error).message}`; }
+  } catch (e) { status = "failed"; error = `读取失败：${describeFailure(e, READ_FAILED, { stage: "read upload", deck: deck.id })}`; }
 
   const [row] = await db.insert(knowledgeFiles).values({
     orgId: m.org.id, name: f.name, kind, mime: f.mime, size: data.byteLength, storageKey: key,

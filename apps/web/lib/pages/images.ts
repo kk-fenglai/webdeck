@@ -1,3 +1,4 @@
+import { failureLog } from "@/lib/errors";
 import { checkImage } from "./image-bytes";
 import { fillSlots, findSlots, type Aspect, type Slot } from "./slots";
 
@@ -90,7 +91,7 @@ export async function resolveImages(o: Ctx & { html: string; files: ReadonlySet<
     try {
       return [s, s.kind === "gen" ? await store(await io.generate(s.prompt, s.aspect, o.signal), "ai", s.prompt) : await copy(s.fileId)];
     } catch (e) {
-      console.error("[webdeck] page image", e);
+      console.error("[webdeck] page image", failureLog(e, { deck: o.deck.id, image: s.kind }));
       return [s, null];
     } finally {
       if (s.kind === "gen") o.onProgress?.(++drawn, batch.length);

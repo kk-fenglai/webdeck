@@ -2,13 +2,14 @@ import { isDeepStrictEqual } from "node:util";
 import { eq } from "drizzle-orm";
 import { withTransaction } from "@/lib/db";
 import { decks, deckVersions, publicationLangs, publications, type orgs } from "@/lib/db/schema";
+import { UserError } from "@/lib/errors";
 import { publicHtml, publishedTitle } from "@/lib/public-html";
 import { publishDeck, type DbExecutor, type PublishSettings } from "@/lib/publish";
 import { accessFor } from "@/lib/slides/permissions";
 import { linkSettings, publishProblem } from "@/lib/slides/sharing";
 
 /** Publishing was refused for a reason the person can be told as it is. */
-export class PublishRefused extends Error {}
+export class PublishRefused extends UserError {}
 
 /**
  * Publishes the report's current Markdown and numbers, or a free page's current version, to its short link, as `userId`. Creating the link needs 可管理;

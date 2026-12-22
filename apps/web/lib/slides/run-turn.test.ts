@@ -90,7 +90,7 @@ test("invalid <data> with nothing kept is asked for again once, with the parser'
   assert.ok(repair?.kind === "retry" && repair.cause.kind === "rejected");
   const sent = reportMessages(t.calls[1]);
   assert.deepEqual(sent.map((m) => m.role), ["user"]);
-  assert.ok(sent[0].content.includes(repair.cause.reason));
+  assert.ok(repair.cause.detail && sent[0].content.includes(repair.cause.detail));
   assert.match(t.logs[0].error ?? "", /JSON/);
   assert.equal(t.logs[1].input.repair, "retry");
 });

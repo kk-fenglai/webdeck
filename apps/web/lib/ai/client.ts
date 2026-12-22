@@ -5,6 +5,7 @@ import type { z } from "zod";
 import { db } from "@/lib/db";
 import { generations } from "@/lib/db/schema";
 import { filled } from "@/lib/env";
+import { codeOf, errorFields, failureLog, UserError } from "@/lib/errors";
 
 /**
  * Every call goes to one OpenAI-compatible endpoint: OpenRouter by default, so any model it lists (Gemini, Claude, DeepSeek…)
@@ -37,7 +38,7 @@ export const AI_REFUSED = "AI 拒绝了这次请求，请换个说法或换份�
 const AI_FAILED = "AI 出了点问题，这次没有完成，请再试一次；如果一直这样，请联系网站管理员";
 
 /** A failed call whose message is already what the person should read; describeAiError returns it as it is. */
-export class AiFailure extends Error {}
+export class AiFailure extends UserError {}
 
 class AiNotConfigured extends Error {
   constructor() { super("OPENAI_API_KEY is not set"); }
@@ -116,7 +117,7 @@ export async function logRun(row: { orgId: string; deckId?: string | null; userI
       orgId: row.orgId, deckId: row.deckId ?? null, userId: row.userId ?? null, kind: row.kind, input: row.input, model: row.model ?? (MOCK ? "mock" : MODEL),
       inputTokens: row.usage?.input_tokens ?? null, outputTokens: row.usage?.output_tokens ?? null, durationMs: row.durationMs, status: row.status, error: row.error?.slice(0, 1000),
     });
-  } catch (e) { console.error("[webdeck] logRun", e); }
+  } catch (e) { console.error("[webdeck] logRun", failureLog(e, { kind: row.kind, deck: row.deckId ?? undefined })); }
 }
 
 /** True when a structured call stopped at its token limit before the answer was complete. */
@@ -125,29 +126,22 @@ export const hitLengthLimit = (e: unknown) => e instanceof LengthFinishReasonErr
 /** The host calls go to; only the host, since an address can carry credentials. Names the provider when an error does not. */
 const API_HOST = URL.canParse(BASE_URL) ? new URL(BASE_URL).host : undefined;
 
-/** A provider's error code or type, unless it wrote a sentence there. */
-const errorCode = (v: unknown) => (typeof v === "number" || (typeof v === "string" && /^[\w.-]{1,60}$/.test(v)) ? v : undefined);
-
 /**
  * What the server log gets about a failed call: who failed and how. Never the provider's message, whatever the status:
  * it can quote the key (also in an error sent while streaming, or passed on by a gateway as a 5xx) or what was sent.
  */
 function failureFields(e: unknown, at: Record<string, unknown>): string {
-  const fields: Record<string, unknown> = { model: MODEL, ...at, error: (e as Error)?.constructor?.name ?? typeof e };
+  const { stack, ...fields } = errorFields(e);
   if (e instanceof OpenAI.APIError) {
     const raw = e.error as { metadata?: { provider_name?: unknown } } | undefined;
-    Object.assign(fields, {
+    return JSON.stringify({
+      model: MODEL, ...at, ...fields,
       // "stream": the provider answered 200 and reported the error while it was writing
-      http: e.status ?? (e instanceof OpenAI.APIConnectionError ? "none" : "stream"), code: errorCode(e.code), type: errorCode(e.type),
+      http: e.status ?? (e instanceof OpenAI.APIConnectionError ? "none" : "stream"), code: codeOf(e.code), type: codeOf(e.type),
       provider: raw?.metadata?.provider_name ?? API_HOST, requestId: e.requestID ?? undefined,
     });
-  } else {
-    // not the message: a database or parse error quotes the data it failed on
-    fields.stack = (e as Error)?.stack?.split("\n").filter((l) => /^\s+at /.test(l)).slice(0, 4).map((l) => l.trim());
   }
-  const cause = (e as Error)?.cause as { code?: unknown } | undefined;
-  if (typeof cause?.code === "string") fields.cause = cause.code;
-  return JSON.stringify(fields);
+  return JSON.stringify({ model: MODEL, ...at, ...fields, stack });
 }
 
 /**

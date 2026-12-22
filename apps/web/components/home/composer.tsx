@@ -1,5 +1,6 @@
 "use client";
-import { attachFile } from "@/lib/upload-client";
+import { UserError } from "@/lib/errors";
+import { attachFile, uploadProblem } from "@/lib/upload-client";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowUp, Plus, X } from "lucide-react";
@@ -115,10 +116,10 @@ export function Composer({ userId, space, aiAvailable, brand, defaultTheme }: { 
       try {
         const res = await attachFile(`/api/slides/${r.id}/files`, file, space);
         const json = await res.json().catch(() => ({}));
-        if (!res.ok || json.status === "failed" || !json.fileId) throw new Error(typeof json.error === "string" ? json.error : "");
+        if (!res.ok || json.status === "failed" || !json.fileId) throw new UserError(typeof json.error === "string" ? json.error : "");
         attachments.push({ id: json.fileId, name: json.name ?? file.name });
       } catch (e) {
-        lost.push({ name: file.name, reason: (e as Error).message || "上传失败" });
+        lost.push({ name: file.name, reason: uploadProblem(e) });
       }
     }
     try {

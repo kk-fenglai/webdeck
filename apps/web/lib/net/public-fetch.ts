@@ -4,9 +4,10 @@ import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP } from "node:net";
+import { UserError } from "@/lib/errors";
 
 /** The URL is not one this server will fetch. The message is shown to the person who gave the URL. */
-export class UrlRefused extends Error {}
+export class UrlRefused extends UserError {}
 
 const NOT_PUBLIC = new BlockList();
 for (const [net, bits] of [
@@ -98,8 +99,8 @@ function get(url: string, opts: FetchOptions, signal: AbortSignal): Promise<Hop>
         chunks.push(c);
       });
       res.on("end", () => done({ status, location: null, contentType: header("content-type"), disposition: header("content-disposition"), data: new Uint8Array(Buffer.concat(chunks)) }));
-      res.on("error", fail);
+      res.on("error", (e) => fail(new UserError("网址打不开，请检查网址，或稍后再试", { cause: e })));
     });
-    req.on("error", (e) => fail(signal.aborted ? new Error("抓取超时") : e));
+    req.on("error", (e) => fail(e instanceof UserError ? e : new UserError(signal.aborted ? "网页太久没有响应，请稍后再试" : "网址打不开，请检查网址，或稍后再试", { cause: e })));
   });
 }

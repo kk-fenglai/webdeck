@@ -19,6 +19,7 @@ import { translateMsg } from "@/lib/i18n/core";
 import type { LockView } from "@/lib/pages/lock";
 import { translatePageMessage } from "@/lib/pages/messages";
 import { can } from "@/lib/slides/permissions-core";
+import { UserError } from "@/lib/errors";
 import { markFailedTurns, parseSse } from "@/lib/slides/studio";
 import { watermarkBackground } from "@/lib/slides/sharing";
 import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
@@ -123,7 +124,7 @@ export function PageStudio(props: PageStudioProps) {
         void refreshLock();
         return;
       }
-      if (!res.ok || !res.body) throw new Error(res.status === 403 ? t("没有修改权限") : t("请求失败（{n}）", { n: res.status }));
+      if (!res.ok || !res.body) throw new UserError(res.status === 403 ? t("没有修改权限") : t("请求失败（{n}）", { n: res.status }));
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let buf = "";
       for (;;) {
@@ -157,7 +158,7 @@ export function PageStudio(props: PageStudioProps) {
       if (failure) setTurnError(failure);
       // the connection broke, not the turn: it goes on, or has ended, on the server, so wait for it like after a reload
       else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", elapsedMs: Date.now() - startedAt, versionId });
-      else if (!ctrl.signal.aborted) setTurnError((e as Error).message);
+      else if (!ctrl.signal.aborted) setTurnError(e instanceof UserError ? e.message : t("连接中断"));
     } finally {
       setTurn(null);
       abort.current = null;

@@ -4,6 +4,7 @@ import { decks, members, notifications, notifyChannels, orgs, publications, user
 import { visitNumber } from "@/lib/analytics";
 import { sendEmail } from "@/lib/email";
 import { appUrl } from "@/lib/urls";
+import { postWebhook } from "@/lib/webhook";
 
 export type NotifyKind = "first_open" | "repeat_open" | "click";
 
@@ -56,31 +57,28 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
         // theme-lint:on
         text: `${headline}\n${lines.join("\n")}\n${link}`,
       });
-      if (!r.ok) throw new Error(r.error);
+      return r.ok ? null : r.error ?? "error";
     }));
   }
   for (const c of mine) {
     if (c.type === "wecom" && c.config.webhook) {
       tasks.push(record("wecom", c.config.webhook, async () => {
         const content = `**${headline}**\n${lines.map((l) => "> " + l).join("\n")}\n[${linkLabel}](${link})`;
-        await postJson(c.config.webhook!, { msgtype: "markdown", markdown: { content } });
+        return postWebhook(c.config.webhook!, { msgtype: "markdown", markdown: { content } });
       }));
     } else if (c.type === "dingtalk" && c.config.webhook) {
       tasks.push(record("dingtalk", c.config.webhook, async () => {
         const text = `### ${headline}\n\n${lines.map((l) => "- " + l).join("\n")}\n\n[${linkLabel}](${link})`;
-        await postJson(c.config.webhook!, { msgtype: "markdown", markdown: { title: headline, text } });
+        return postWebhook(c.config.webhook!, { msgtype: "markdown", markdown: { title: headline, text } });
       }));
     }
   }
   await Promise.all(tasks);
 
-  async function record(channel: string, target: string, fn: () => Promise<void>) {
-    try {
-      await fn();
-      await db.insert(notifications).values({ orgId: org.id, publicationId: pub.id, visitorId: visitor.id, visitId: visit.id, kind: opts.kind, channel, target: target.slice(0, 80), status: "sent" });
-    } catch (e) {
-      await db.insert(notifications).values({ orgId: org.id, publicationId: pub.id, visitorId: visitor.id, visitId: visit.id, kind: opts.kind, channel, target: target.slice(0, 80), status: "failed", error: (e as Error).message.slice(0, 500) });
-    }
+  /** Sends one alert and records it; `send` returns why it failed, or null. */
+  async function record(channel: string, target: string, send: () => Promise<string | null>) {
+    const error = await send();
+    await db.insert(notifications).values({ orgId: org.id, publicationId: pub.id, visitorId: visitor.id, visitId: visit.id, kind: opts.kind, channel, target: target.slice(0, 80), status: error ? "failed" : "sent", error });
   }
 }
 
@@ -115,13 +113,6 @@ export function visitAlert(o: {
     link: appUrl(`/${page ? "pages" : "slides"}/${deck.id}?tab=analytics`),
     linkLabel: page ? "查看阅读情况" : "查看每页停留",
   };
-}
-
-async function postJson(url: string, body: unknown) {
-  const r = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  const j = (await r.json().catch(() => ({}))) as { errcode?: number; errmsg?: string };
-  if (j.errcode) throw new Error(j.errmsg ?? `errcode ${j.errcode}`);
 }
 
 export function actionLabel(a?: string) {

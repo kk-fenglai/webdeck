@@ -5,6 +5,7 @@ import { draftPage, editPage, pageReply, rewritePage, type PageAttachment } from
 import { addedTextLang, type ReplyContext } from "@/lib/ai/reply-language";
 import type { Author } from "@/lib/author";
 import { htmlLang } from "@/lib/content-lang";
+import { describeSaveError, failureLog } from "@/lib/errors";
 import { translate, type Lang } from "@/lib/i18n/core";
 import type { CardSelection } from "@/lib/knowledge/cards";
 import { loadApprovedCards } from "@/lib/knowledge/load";
@@ -198,9 +199,9 @@ export async function runPageTurn(o: {
     try {
       saved = await io.save(deck, images.html, userId, message, current?.versionId ?? null, reply, result.lang);
     } catch (e) {
-      const msg = (e as Error).message || "保存失败";
-      await log("save", Date.now(), null, msg);
-      return { status: "failed", message: `没有保存：${msg}` };
+      const reason = describeSaveError(e, { deck: deck.id });
+      await log("save", Date.now(), null, reason);
+      return { status: "failed", message: reason };
     }
     o.onEvent({ type: "reply", text: reply });
     return { status: "saved", versionId: saved.versionId };
@@ -210,6 +211,6 @@ export async function runPageTurn(o: {
     if (deadline.aborted) return { status: "failed", message: TOO_SLOW };
     return { status: "failed", message: describeAiError(e, { stage: "page", deck: deck.id }) };
   } finally {
-    await io.release(deck.id, userId).catch((e) => console.error("[webdeck] release page lock", e));
+    await io.release(deck.id, userId).catch((e) => console.error("[webdeck] release page lock", failureLog(e, { deck: deck.id })));
   }
 }
