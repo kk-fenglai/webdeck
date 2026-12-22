@@ -3,16 +3,18 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { knowledgeFiles, productCards, type CardSource, type CardSpecs, type PageText } from "@/lib/db/schema";
-import { structured, MOCK, logRun, describeAiError } from "./client";
+import { structured, MOCK, logRun, describeAiError, newTrace, traceAt, traceInput, type CallOpts, type Trace } from "./client";
 import { ExtractedCards, type ExtractedCardT } from "./schemas";
 
 type KFile = typeof knowledgeFiles.$inferSelect;
 
-export async function extractCardsForFile(fileId: string) {
+/** `retryUntil`: see CallOpts. Files read one after the other in one request share its time, so they share this too. */
+export async function extractCardsForFile(fileId: string, retryUntil?: number) {
   const [file] = await db.select().from(knowledgeFiles).where(eq(knowledgeFiles.id, fileId)).limit(1);
   if (!file || file.purpose !== "knowledge") return; // report files never feed product cards
   await db.update(knowledgeFiles).set({ status: "extracting", error: null, updatedAt: new Date() }).where(eq(knowledgeFiles.id, fileId));
   const started = Date.now();
+  const trace = newTrace();
   try {
     let cards: ExtractedCardT[] = [];
     let usage: { input_tokens: number; output_tokens: number } | null = null;
@@ -20,7 +22,7 @@ export async function extractCardsForFile(fileId: string) {
     else if (file.kind === "image") cards = [];
     else if (MOCK) cards = mockCards(file.pages);
     else {
-      const r = await extractWithModel(file);
+      const r = await extractWithModel(file, { retryUntil, trace, at: { stage: "extract", file: fileId } });
       cards = r.cards; usage = r.usage;
     }
     // replace previous cards from this file
@@ -29,13 +31,16 @@ export async function extractCardsForFile(fileId: string) {
       await db.insert(productCards).values(cards.map((c) => toRow(c, file)));
     }
     await db.update(knowledgeFiles).set({ status: "ready", cardsExtracted: cards.length, updatedAt: new Date() }).where(eq(knowledgeFiles.id, fileId));
-    await logRun({ orgId: file.orgId, userId: file.uploadedBy, kind: "extract", input: { fileId, kind: file.kind, pages: file.pageCount }, usage, durationMs: Date.now() - started, status: "ok" });
+    await logRun({ orgId: file.orgId, userId: file.uploadedBy, kind: "extract", input: { fileId, kind: file.kind, pages: file.pageCount, ...asked(trace) }, usage, durationMs: Date.now() - started, status: "ok" });
   } catch (e) {
-    const error = describeAiError(e, { stage: "extract", file: fileId, afterMs: Date.now() - started });
+    const error = describeAiError(e, { stage: "extract", file: fileId, afterMs: Date.now() - started, ...(trace.requests ? traceAt(trace) : {}) });
     await db.update(knowledgeFiles).set({ status: "failed", error, updatedAt: new Date() }).where(eq(knowledgeFiles.id, fileId));
-    await logRun({ orgId: file.orgId, userId: file.uploadedBy, kind: "extract", input: { fileId, kind: file.kind }, durationMs: Date.now() - started, status: "failed", error });
+    await logRun({ orgId: file.orgId, userId: file.uploadedBy, kind: "extract", input: { fileId, kind: file.kind, ...asked(trace) }, durationMs: Date.now() - started, status: "failed", error });
   }
 }
+
+/** Tables are read without the model: then there is nothing to say about it. */
+const asked = (t: Trace) => (t.requests ? traceInput(t) : {});
 
 const SYSTEM = `You extract product data from an exporter's catalogue / price list / company profile into structured product cards.
 
@@ -46,7 +51,7 @@ Rules
 - Keep the catalogue's language for names and specs (Chinese stays Chinese, English stays English).
 - Prefer at most 40 cards per call; if there are more, pick the ones with the richest data and mention the rest in notes.`;
 
-async function extractWithModel(file: KFile) {
+async function extractWithModel(file: KFile, call: CallOpts) {
   const chunks = chunkPages(file.pages, 60_000);
   const all: ExtractedCardT[] = [];
   let input_tokens = 0, output_tokens = 0;
@@ -54,7 +59,7 @@ async function extractWithModel(file: KFile) {
     const doc = chunk.map((p) => `<page n="${p.page}"${p.label ? ` label="${p.label}"` : ""}>\n${p.text}\n</page>`).join("\n\n");
     const { parsed, usage } = await structured(ExtractedCards, {
       name: "product_cards", maxTokens: 16000, system: SYSTEM,
-      user: `File: ${file.name} (${file.kind})\n\n${doc}\n\nExtract the product cards.`,
+      user: `File: ${file.name} (${file.kind})\n\n${doc}\n\nExtract the product cards.`, ...call,
     });
     all.push(...parsed.cards);
     input_tokens += usage?.input_tokens ?? 0; output_tokens += usage?.output_tokens ?? 0;

@@ -2,7 +2,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { glossary } from "@/lib/db/schema";
-import { AiFailure, describeAiError, structured, MODEL, MOCK, logRun } from "./client";
+import { AiFailure, describeAiError, newTrace, structured, traceAt, traceInput, MODEL, MOCK, logRun } from "./client";
 import { Translation } from "./schemas";
 import { lockProtected } from "./protect";
 
@@ -42,6 +42,7 @@ export async function translateMarkdown(opts: { orgId: string; deckId: string; u
   const glossaryMap = new Map(terms.map((t) => [t.term, t.translations[opts.to] || t.term]));
   const prepared = segs.map((s) => ({ id: s.id, text: lockProtected(s.text, locked) }));
   const started = Date.now();
+  const trace = newTrace();
   try {
     let out: { id: number; text: string }[]; let usage: { input_tokens: number; output_tokens: number } | null = null; let provider = MODEL;
     if (MOCK) { out = prepared.map((s) => ({ id: s.id, text: `[${opts.to}] ${s.text}` })); provider = "mock"; }
@@ -50,6 +51,7 @@ export async function translateMarkdown(opts: { orgId: string; deckId: string; u
         name: "translation", maxTokens: 16000,
         system: translateSystem(opts.from, opts.to, [...glossaryMap.entries()]),
         user: JSON.stringify({ segments: prepared }),
+        trace, at: { stage: "translate", deck: opts.deckId },
       });
       out = r.parsed.segments; usage = r.usage;
     }
@@ -58,11 +60,11 @@ export async function translateMarkdown(opts: { orgId: string; deckId: string; u
     for (const s of prepared) if (!map.has(s.id)) map.set(s.id, s.text.replace(/⟦(\d+)⟧/g, (_, n) => locked[+n] ?? ""));
     let result = reassemble(template, map).replace(/^lang:\s*.*$/m, `lang: ${opts.to}`);
     for (const [term, fixed] of glossaryMap) if (term !== fixed) result = result.split(term).join(fixed);
-    await logRun({ orgId: opts.orgId, deckId: opts.deckId, userId: opts.userId, kind: "translate", input: { from: opts.from, to: opts.to, segments: segs.length }, model: provider, usage, durationMs: Date.now() - started, status: "ok" });
+    await logRun({ orgId: opts.orgId, deckId: opts.deckId, userId: opts.userId, kind: "translate", input: { from: opts.from, to: opts.to, segments: segs.length, ...traceInput(trace) }, model: provider, usage, durationMs: Date.now() - started, status: "ok" });
     return { markdown: result, provider };
   } catch (e) {
-    const reason = describeAiError(e, { stage: "translate", deck: opts.deckId, afterMs: Date.now() - started });
-    await logRun({ orgId: opts.orgId, deckId: opts.deckId, userId: opts.userId, kind: "translate", input: { from: opts.from, to: opts.to }, durationMs: Date.now() - started, status: "failed", error: reason });
+    const reason = describeAiError(e, { stage: "translate", deck: opts.deckId, afterMs: Date.now() - started, ...traceAt(trace) });
+    await logRun({ orgId: opts.orgId, deckId: opts.deckId, userId: opts.userId, kind: "translate", input: { from: opts.from, to: opts.to, ...traceInput(trace) }, durationMs: Date.now() - started, status: "failed", error: reason });
     throw new AiFailure(reason);
   }
 }

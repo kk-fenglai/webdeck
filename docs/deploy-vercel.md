@@ -69,6 +69,19 @@
 
 `NEXT_PUBLIC_APP_URL` 是在构建时写进页面的。改了域名，要重新部署一次才会生效。
 
+### AI 用不了时看哪里
+
+在 Vercel 的 Logs 里搜 `[webdeck] AI`。每一行写明是哪一种，后面的 `reason`、`limitSource` 是服务商给的原因代码。括号里是用户看到的意思。
+
+| 日志里的话 | 去哪里，做什么 |
+|---|---|
+| `AI credit is used up`（额度用完） | 先看 `limitSource`。没有这一项，或是 `openrouter_credits`：到 [OpenRouter → Credits](https://openrouter.ai/settings/credits) 充值。`openrouter_key_limit`：调高这把密钥的消费上限。`openrouter_guardrail_budget`、`openrouter_workspace_budget`：调高预算，或等它重置。用别的服务商就到那家充值 |
+| `AI credit does not cover this one request`（额度不够这一次） | 余额太低，到 OpenRouter → Credits 充值 |
+| `AI call is waiting…`、`AI credit is held by requests in progress`（排队；排队后仍没轮到） | 余额偏低时，OpenRouter 限制同时进行的请求。偶尔出现不用管，经常出现就充值 |
+| `AI ran out of time`（到时间没写完） | 经常出现说明模型变慢，可以换 `OPENAI_MODEL` |
+| `AI declined the content`（内容被拦） | 是内容的问题，不用处理网站 |
+| `AI is unavailable…`、`AI call failed` 且 `http` 是 401、403、404 | 检查 `OPENAI_API_KEY` 和 `OPENAI_MODEL` |
+
 ## 4. 绑定域名
 
 在 Vercel 的 Settings → Domains 里添加域名，按提示在域名服务商那里加 DNS 记录。证书会自动签发。

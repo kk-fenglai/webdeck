@@ -1,8 +1,9 @@
 // One AI turn on a free page, from the employee's sentence to the saved version. The chat route streams its events.
 import type { decks } from "@/lib/db/schema";
-import { AiFailure, describeAiError, hitLengthLimit, logRun, type StreamEnd, type Usage } from "@/lib/ai/client";
+import { AiFailure, AiTimeout, describeAiError, hitLengthLimit, logRun, newTrace, traceAt, traceInput, type CallOpts, type Pause, type StreamEnd, type Trace, type Usage } from "@/lib/ai/client";
 import { draftPage, editPage, pageReply, rewritePage, type PageAttachment } from "@/lib/ai/page";
 import { addedTextLang, type ReplyContext } from "@/lib/ai/reply-language";
+import { TURN_BUDGET_MS, turnClock, turnTime, type TurnClock } from "@/lib/ai/turn-time";
 import { wordingNotices } from "@/lib/ai/style-rules";
 import type { Author } from "@/lib/author";
 import { htmlLang, pageText } from "@/lib/content-lang";
@@ -22,6 +23,8 @@ type Deck = typeof decks.$inferSelect;
 
 export type PageEvent =
   | { type: "progress"; chars: number }
+  /** Nothing is written for now, and why; null when the request is on its way again. */
+  | { type: "pause"; pause: Pause | null }
   /** Pictures being drawn: `done` of `total` are finished. */
   | { type: "drawing"; done: number; total: number }
   | { type: "images"; generated: number; leftover: number; failed: number }
@@ -42,19 +45,16 @@ export type PageTurnIo = {
   current: typeof currentPageVersion;
   /** The display name of a lock holder other than `userId`, for the busy message. */
   holder: (deckId: string, userId: string) => Promise<string | null>;
-  /** The turn's time: `deadline(ms)` is a signal that fires `ms` from now. */
-  clock: { now: () => number; deadline: (ms: number) => AbortSignal };
+  clock: TurnClock;
 };
 
 const defaultIo: PageTurnIo = {
   draft: draftPage, edit: editPage, rewrite: rewritePage, resolveImages,
   save: createPageVersion, acquire: acquireLock, release: releaseLock, log: logRun, cards: loadApprovedCards,
   current: currentPageVersion, holder: (deckId, userId) => lockHolderName(deckId, userId),
-  clock: { now: Date.now, deadline: (ms) => AbortSignal.timeout(ms) },
+  clock: turnClock,
 };
 
-/** How long the model may work on one turn, inside the chat route's 300 s limit with room left to save. */
-export const TURN_BUDGET_MS = 280_000;
 /** Images are drawn only when at least this much of the budget is left; otherwise they wait for a later turn. */
 const IMAGE_RESERVE_MS = 130_000;
 
@@ -95,50 +95,59 @@ export async function runPageTurn(o: {
   budgetMs?: number;
 }, io: PageTurnIo = defaultIo): Promise<PageTurnOutcome> {
   const { deck, userId, message, replyContext, author, attachments, signal } = o;
-  const budget = o.budgetMs ?? TURN_BUDGET_MS;
-  const deadlineAt = io.clock.now() + budget;
-  const deadline = io.clock.deadline(budget);
+  const time = turnTime(io.clock, o.budgetMs ?? TURN_BUDGET_MS);
+  const { deadline } = time;
   /** What the model calls get: fires when the caller stops the turn or it runs out of time. */
   const modelSignal = AbortSignal.any([signal, deadline]);
   const busy = async (): Promise<PageTurnOutcome> => ({ status: "failed", message: busyMessage(await io.holder(deck.id, userId)) });
   const stopIfAborted = () => { if (signal.aborted) throw new Stop({ status: "aborted" }); };
   const stopIfStopped = () => {
     stopIfAborted();
-    if (deadline.aborted) throw new Stop({ status: "failed", message: msg("timeout") });
+    if (deadline.aborted) throw new Stop({ status: "failed", message: msg("ai.timeout") });
   };
-  const stopped = () => msg(signal.aborted ? "aborted" : "timeout");
+  type ModelStage = "draft" | "rewrite" | "edit";
+  const callFor = (stage: ModelStage, trace: Trace): CallOpts & { signal: AbortSignal } =>
+    ({ signal: modelSignal, retryUntil: time.retryUntil, trace, at: { stage, deck: deck.id }, onPause: (pause) => o.onEvent({ type: "pause", pause }) });
+  const atOf = (stage: ModelStage, started: number, trace: Trace, chars?: number) => ({ stage, deck: deck.id, afterMs: Date.now() - started, chars, ...traceAt(trace) });
+  /** Why a call that was stopped ended; the server log gets a line when it was the time. */
+  const stopped = (stage: ModelStage, started: number, trace: Trace, chars?: number) =>
+    signal.aborted ? msg("aborted") : describeAiError(new AiTimeout(), atOf(stage, started, trace, chars));
   /** Logs a model call that threw, and returns what to throw on: a failure with its reason, unless the turn was stopped. */
-  const failedCall = async (stage: "draft" | "rewrite" | "edit", started: number, e: unknown, chars?: number) => {
-    const failure = modelSignal.aborted ? null : new AiFailure(describeAiError(e, { stage, deck: deck.id, afterMs: Date.now() - started, chars }));
-    await log(stage, started, null, failure?.said ?? stopped());
+  const failedCall = async (stage: ModelStage, started: number, trace: Trace, e: unknown, chars?: number) => {
+    const failure = modelSignal.aborted ? null : new AiFailure(describeAiError(e, atOf(stage, started, trace, chars)));
+    await log(stage, started, null, failure?.said ?? stopped(stage, started, trace, chars), { ...traceInput(trace), chars });
     return failure ?? e;
   };
   const log = (stage: string, started: number, usage: Usage | null, error?: Message, extra: Record<string, unknown> = {}) =>
     io.log({ orgId: deck.orgId, deckId: deck.id, userId, kind: "page", input: { stage, instruction: message, ...extra }, usage, durationMs: Date.now() - started, status: error ? "failed" : "ok", error });
 
+  type Result = { html: string; reply: string; replyLang: string | null; lang: string | null };
+
   /** Reads one streamed document to its end; logs the call. */
-  const written = async (stage: "draft" | "rewrite", parts: AsyncGenerator<string | StreamEnd>) => {
+  const written = async (stage: "draft" | "rewrite", write: (call: CallOpts & { signal: AbortSignal }) => AsyncGenerator<string | StreamEnd>): Promise<Result> => {
     const started = Date.now();
+    const trace = newTrace();
     let out = "";
     let end: StreamEnd | null = null;
     let reported = 0;
     try {
-      for await (const part of parts) {
+      for await (const part of write(callFor(stage, trace))) {
         if (modelSignal.aborted) break;
         if (typeof part !== "string") { end = part; break; }
         out += part;
         if (!reported || out.length - reported >= PROGRESS_STEP) { reported = out.length; o.onEvent({ type: "progress", chars: out.length }); }
       }
     } catch (e) {
-      throw await failedCall(stage, started, e, out.length);
+      throw await failedCall(stage, started, trace, e, out.length);
     }
     if (modelSignal.aborted) {
-      await log(stage, started, end?.usage ?? null, stopped());
+      await log(stage, started, end?.usage ?? null, stopped(stage, started, trace, out.length), { ...traceInput(trace), chars: out.length });
       stopIfStopped();
     }
     const html = extractDocument(out);
+    const extra = { ...traceInput(trace), chars: out.length };
     const error = end?.stop === "refused" ? msg("ai.refused") : html ? undefined : msg(end?.stop === "truncated" ? "ai.tooBig" : "ai.incomplete");
-    await log(stage, started, end?.usage ?? null, error);
+    await log(stage, started, end?.usage ?? null, error, extra);
     if (error || !html) throw new Stop({ status: "failed", message: error ?? msg("ai.incomplete") });
     const reply = pageReply(out);
     return { html, reply: reply.text, replyLang: reply.lang, lang: htmlLang(html) };
@@ -149,23 +158,24 @@ export async function runPageTurn(o: {
    * No replacements at all is a rewrite too, unless the page still has pictures to draw: then the turn only draws them.
    * So is an answer cut off at its token limit: the replacements were too many to list.
    */
-  const patched = async (current: string, knowledge: CardSelection) => {
+  const patched = async (current: string, knowledge: CardSelection): Promise<Result | null> => {
     const started = Date.now();
+    const trace = newTrace();
     let answer: Awaited<ReturnType<typeof io.edit>>;
     try {
-      answer = await io.edit({ html: current, message, reply: replyContext, author, attachments, knowledge, signal: modelSignal });
+      answer = await io.edit({ html: current, message, reply: replyContext, author, attachments, knowledge, call: callFor("edit", trace) });
     } catch (e) {
-      const failure = await failedCall("edit", started, e);
+      const failure = await failedCall("edit", started, trace, e);
       if (hitLengthLimit(e) && !modelSignal.aborted) return null;
       throw failure;
     }
     if (answer.mode === "rewrite" || (!answer.edits.length && !findSlots(current).some((s) => s.kind === "gen"))) {
-      await log("edit", started, answer.usage, undefined, { mode: "rewrite" });
+      await log("edit", started, answer.usage, undefined, { mode: "rewrite", ...traceInput(trace) });
       return null;
     }
     const applied = applyEdits(current, answer.edits);
     const html = applied.ok ? extractDocument(applied.html) : null;
-    await log("edit", started, answer.usage, undefined, { mode: "patch", edits: answer.edits.length, ...(applied.ok ? {} : { rejected: applied.reason }) });
+    await log("edit", started, answer.usage, undefined, { mode: "patch", edits: answer.edits.length, ...traceInput(trace), ...(applied.ok ? {} : { rejected: applied.reason }) });
     if (!html) return null;
     // a change to a part of the page names a language only by changing the one the document had
     const lang = htmlLang(html);
@@ -179,11 +189,11 @@ export async function runPageTurn(o: {
     const current = await io.current(deck.id);
     const knowledge = selectCards(await io.cards(deck.orgId), { message, context: [deck.title, current?.html ?? "", ...attachments.map((a) => a.text)].join("\n"), cited: [] });
     const result = current === null
-      ? await written("draft", io.draft({ message, reply: replyContext, author, attachments, knowledge, signal: modelSignal }))
-      : (await patched(current.html, knowledge)) ?? await written("rewrite", io.rewrite({ html: current.html, message, reply: replyContext, author, attachments, knowledge, signal: modelSignal }));
+      ? await written("draft", (call) => io.draft({ message, reply: replyContext, author, attachments, knowledge, call }))
+      : (await patched(current.html, knowledge)) ?? await written("rewrite", (call) => io.rewrite({ html: current.html, message, reply: replyContext, author, attachments, knowledge, call }));
     stopIfStopped();
 
-    const generate = deadlineAt - io.clock.now() >= IMAGE_RESERVE_MS;
+    const generate = time.left() >= IMAGE_RESERVE_MS;
     // Images stop at the deadline too (unfinished ones stay placeholders), so the save still fits in the route's limit.
     const images = await io.resolveImages({ deck, userId, html: result.html, files: new Set(attachments.map((a) => a.id)), generate, signal: modelSignal,
       onProgress: (done, total) => o.onEvent({ type: "drawing", done, total }) });
@@ -209,7 +219,7 @@ export async function runPageTurn(o: {
   } catch (e) {
     if (signal.aborted) return { status: "aborted" };
     if (e instanceof Stop) return e.outcome;
-    if (deadline.aborted) return { status: "failed", message: msg("timeout") };
+    if (deadline.aborted) return { status: "failed", message: msg("ai.timeout") };
     return { status: "failed", message: describeAiError(e, { stage: "page", deck: deck.id }) };
   } finally {
     await io.release(deck.id, userId).catch((e) => logFailure("release page lock", e, { deck: deck.id }));

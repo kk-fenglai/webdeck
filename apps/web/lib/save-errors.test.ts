@@ -67,7 +67,7 @@ const KINDS: Record<"slides" | "page", () => Promise<Made>> = {
     const turn = async (before?: () => Promise<unknown>, answerText = "<slide>\n# MARK-slide\n</slide><reply>MARK-reply</reply>") => runTurn({
       deck: (await stored(row.id)).deck, org: who.org, userId: who.user.id, message: "MARK-request", slideIndex: null, uiLang: "zh", slides: ["# Before"], page: true,
       stored: [], data: { values: {}, charts: {} }, sources: [], mayAsk: true,
-    }, { stream: async function* () { yield answerText; await before?.(); yield end; }, save: saveTurn, reply: saveReply, log: logRun, cards: async () => [] });
+    }, { stream: async function* () { yield answerText; await before?.(); yield end; }, save: saveTurn, reply: saveReply, log: logRun, cards: async () => [], clock: { now: Date.now, deadline: () => new AbortController().signal } });
     assert.equal((await turn()).status, "saved");
     return { id: row.id, turn };
   },

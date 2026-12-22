@@ -11,6 +11,8 @@ export const SHELL: Record<string, string> = {
   存成新版本: "Saving as a new version",
   "{n} 秒": "{n}s",
   "这一步比平时久，还在进行，请稍等": "This step is taking longer than usual. Still working on it.",
+  正在排队: "Waiting for a turn",
+  "网站同时在处理别的 AI 请求，轮到就开始": "The site is working on other AI requests. Yours starts when they are done",
   看板: "Dashboard",
   方案: "Proposals",
   知识库: "Knowledge base",

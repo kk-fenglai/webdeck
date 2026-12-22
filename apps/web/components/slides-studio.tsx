@@ -5,7 +5,7 @@ import { Check, FileText, Play, Send, Trash2 } from "lucide-react";
 import { buildDeck, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
-import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/components/turn-status";
+import { pauseStep, SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/components/turn-status";
 import { ReportDataPanel } from "@/components/slides-data-panel";
 import { ReportInfo } from "@/components/slides-info";
 import { VersionList } from "@/components/slides-menus";
@@ -44,7 +44,8 @@ export type StudioMessage = {
 /** Where a chat turn is, in the order the server reports it. */
 type TurnPhase =
   | { kind: "start" } | { kind: "reading"; files: string[] } | { kind: "data" }
-  | { kind: "slide"; index: number } | { kind: "reply" } | { kind: "saving" };
+  | { kind: "slide"; index: number } | { kind: "reply" } | { kind: "saving" }
+  | { kind: "queued" };
 
 /** A chat turn in flight: what has streamed so far. */
 export type Turn = { slideIndex: number | null; phase: TurnPhase; files: string[]; slides: string[]; values: DeckValue[]; charts: DeckChart[]; reply: string };
@@ -308,6 +309,9 @@ export function SlidesStudio(props: StudioProps) {
             stored = true;
             setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
             setTurn((x) => x && { ...x, phase: { kind: "reading", files: x.files } });
+          } else if (ev.event === "pause") {
+            const pause: "queued" | null = payload.pause;
+            setTurn((x) => x && { ...x, phase: pause ? { kind: pause } : { kind: "reading", files: x.files } });
           } else if (ev.event === "writing") {
             const phase: TurnPhase = payload.part === "slide" ? { kind: "slide", index: payload.index } : { kind: payload.part === "data" ? "data" : "reply" };
             setTurn((x) => x && { ...x, phase });
@@ -522,7 +526,7 @@ export function SlidesStudio(props: StudioProps) {
   );
 
   const heldSince = lock.startedAt ?? behind?.startedAt ?? null;
-  const progress: TurnProgress | null = turn ? { ...turnStep(turn), startedAt: clock.startedAt, slowAt: clock.heardAt + SLOW_STEP_MS }
+  const progress: TurnProgress | null = turn ? { ...turnStep(turn), startedAt: clock.startedAt, slowAt: turn.phase.kind === "queued" ? Infinity : clock.heardAt + SLOW_STEP_MS }
     : heldBy !== null ? { title: heldBy, detail: t("写好后会自动显示在这里"), startedAt: heldSince, slowAt: heldSince === null ? Infinity : heldSince + SLOW_TURN_MS } : null;
   function turnStep({ phase, slideIndex, slides, values, charts }: Turn): TurnStep {
     switch (phase.kind) {
@@ -542,6 +546,7 @@ export function SlidesStudio(props: StudioProps) {
       }
       case "reply": return { title: t("正在写总结"), detail: t("告诉你改了什么、缺什么") };
       case "saving": return { title: t("正在保存"), detail: t("存成新版本") };
+      case "queued": return pauseStep(t);
     }
   }
 

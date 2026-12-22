@@ -13,7 +13,7 @@ const slides = (instruction: string, o: Partial<ReportStreamOpts> = {}) => repor
   orgId: "o", deckId: "d", userId: "u", theme: "vault", lang: "en", page: true, author, history: [], instruction, reply: none,
   markdown: "", data: { values: {}, charts: {} }, slideIndex: null, sources: [], knowledge, ...o,
 }).at(-1)!.content;
-const freePage = (message: string, html?: string, reply = none) => pageUserMessage({ message, reply, author, attachments: [], knowledge, html, signal: new AbortController().signal });
+const freePage = (message: string, html?: string, reply = none) => pageUserMessage({ message, reply, author, attachments: [], knowledge, html, call: { signal: new AbortController().signal } });
 
 test("every prompt that writes a reply asks once for plain words without placeholder marks", () => {
   for (const prompt of [REPORT_SYSTEM, PAGE_SYSTEM, DRAFT_SYSTEM, REWRITE_SYSTEM, EDIT_SYSTEM]) assert.equal(prompt.split(PLAIN_REPLY).length, 2);

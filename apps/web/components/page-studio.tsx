@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FileText, Send } from "lucide-react";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
-import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/components/turn-status";
+import { pauseStep, SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/components/turn-status";
 import { VersionList } from "@/components/slides-menus";
 import type { StudioMessage } from "@/components/slides-studio";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
@@ -29,7 +29,7 @@ import { errorInUrl, msg, readMessage, sentence, type Message } from "@/lib/i18n
 /** Where this studio's own turn is, in the order the server reports it. */
 type TurnPhase =
   | { step: "start" } | { step: "thinking" } | { step: "writing"; chars: number }
-  | { step: "drawing"; done: number; total: number } | { step: "saving" };
+  | { step: "drawing"; done: number; total: number } | { step: "saving" } | { step: "queued" };
 
 type PageStudioProps = {
   deck: { id: string; space: string; title: string; departmentId: string | null; department: string; owner: string };
@@ -140,7 +140,8 @@ export function PageStudio(props: PageStudioProps) {
             stored = true;
             setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
             setTurn({ step: "thinking" });
-          } else if (ev.event === "progress") setTurn({ step: "writing", chars: payload.chars });
+          } else if (ev.event === "pause") setTurn({ step: payload.pause ?? "thinking" });
+          else if (ev.event === "progress") setTurn({ step: "writing", chars: payload.chars });
           else if (ev.event === "drawing") setTurn({ step: "drawing", done: payload.done, total: payload.total });
           else if (ev.event === "saving") setTurn({ step: "saving" });
           else if (ev.event === "reply") reply = payload.text;
@@ -266,7 +267,7 @@ export function PageStudio(props: PageStudioProps) {
   const timeline = markFailedTurns(messages);
   const last = timeline.at(-1);
   const retry = (m: StudioMessage) => void send(m.content, m.attachments.filter((a) => a.name), m.id);
-  const status: TurnProgress | null = turn ? { ...turnStep(turn), startedAt: clock.startedAt, slowAt: clock.heardAt + SLOW_STEP_MS }
+  const status: TurnProgress | null = turn ? { ...turnStep(turn), startedAt: clock.startedAt, slowAt: turn.step === "queued" ? Infinity : clock.heardAt + SLOW_STEP_MS }
     : heldBy !== null ? { title: heldBy, detail: t("写好后会自动显示在这里"), startedAt: lock.startedAt, slowAt: (lock.startedAt ?? Infinity) + SLOW_TURN_MS } : null;
   function turnStep(phase: TurnPhase): TurnStep {
     switch (phase.step) {
@@ -277,6 +278,7 @@ export function PageStudio(props: PageStudioProps) {
       case "writing": return { title: t("正在写页面"), detail: phase.chars ? t("已写 {n} 字", { n: phase.chars.toLocaleString() }) : undefined };
       case "drawing": return { title: t("正在画图"), detail: t("已画好 {n} 张，共 {m} 张", { n: phase.done, m: phase.total }) };
       case "saving": return { title: t("正在保存"), detail: t("存成新版本") };
+      case "queued": return pauseStep(t);
     }
   }
 

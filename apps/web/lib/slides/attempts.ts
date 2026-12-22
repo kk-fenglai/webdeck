@@ -14,6 +14,8 @@ export type AttemptEnd =
   | { kind: "truncated" }
   /** The parser refused the output: invalid <data>, or it ended inside a tag. `detail` is for the model alone, see ReportEvent. */
   | { kind: "rejected"; reason: Message; detail: string }
+  /** The turn's time ran out. Never repaired. */
+  | { kind: "timeout"; message: Message }
   /** The API failed or the model refused. Never repaired. */
   | { kind: "failed"; message: Message }
   | { kind: "aborted" };

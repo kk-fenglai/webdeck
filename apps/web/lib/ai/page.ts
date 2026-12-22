@@ -4,14 +4,14 @@ import { personLine, type Author } from "@/lib/author";
 import { lastMatchIndex, type Edit } from "@/lib/pages/patch";
 import { MAX_SOURCE_CHARS, SOURCE_TRUNCATED } from "@/lib/slides/source-text";
 import { cardsText, type CardSelection } from "@/lib/knowledge/cards";
-import { MOCK, streamText, structured, type StreamEnd, type Usage } from "./client";
+import { MOCK, streamText, structured, type CallOpts, type StreamEnd, type Usage } from "./client";
 import { PLAIN_REPLY, REPLY_LANGUAGE, replyContextText, type ReplyContext } from "./reply-language";
 import { COPY_RULES } from "./style-rules";
 
 /** A file linked to the page. `text` is its extracted text; for a picture, the description of what it shows. */
 export type PageAttachment = { id: string; name: string; text: string; isImage: boolean };
 /** `knowledge` is the reviewed product cards the message is about. */
-type Turn = { message: string; reply: ReplyContext; author: Author; attachments: PageAttachment[]; knowledge: CardSelection; signal: AbortSignal };
+type Turn = { message: string; reply: ReplyContext; author: Author; attachments: PageAttachment[]; knowledge: CardSelection; call: CallOpts & { signal: AbortSignal } };
 
 const rules = (language: string) => `Content
 - Use only facts from the employee's message, the attached files and the company name given with them. Never invent numbers, names, dates, quotes, customers or results, and do not add claims, steps or advice that neither gives.
@@ -131,14 +131,14 @@ const PAGE_TOKENS = 32000;
 
 /** Streams a whole new page: the HTML document, then <reply>, then how the call ended. */
 export async function* draftPage(o: Turn): AsyncGenerator<string | StreamEnd> {
-  if (MOCK) return yield* mockStream(MOCK_PAGE + MOCK_REPLY[o.reply.uiLang], o.signal);
-  yield* streamText({ system: DRAFT_SYSTEM, messages: [{ role: "user", content: pageUserMessage(o) }], maxTokens: PAGE_TOKENS, signal: o.signal });
+  if (MOCK) return yield* mockStream(MOCK_PAGE + MOCK_REPLY[o.reply.uiLang], o.call.signal);
+  yield* streamText({ system: DRAFT_SYSTEM, messages: [{ role: "user", content: pageUserMessage(o) }], maxTokens: PAGE_TOKENS, ...o.call });
 }
 
 /** Streams the page written again from the current one, in the same format as draftPage. */
 export async function* rewritePage(o: Turn & { html: string }): AsyncGenerator<string | StreamEnd> {
-  if (MOCK) return yield* mockStream(MOCK_PAGE + MOCK_REPLY[o.reply.uiLang], o.signal);
-  yield* streamText({ system: REWRITE_SYSTEM, messages: [{ role: "user", content: pageUserMessage(o) }], maxTokens: PAGE_TOKENS, signal: o.signal });
+  if (MOCK) return yield* mockStream(MOCK_PAGE + MOCK_REPLY[o.reply.uiLang], o.call.signal);
+  yield* streamText({ system: REWRITE_SYSTEM, messages: [{ role: "user", content: pageUserMessage(o) }], maxTokens: PAGE_TOKENS, ...o.call });
 }
 
 // Structured outputs need an object at the root, so the two modes share one shape.
@@ -157,7 +157,7 @@ export type PageEdit = ({ mode: "patch"; edits: Edit[]; reply: string; replyLang
  */
 export async function editPage(o: Turn & { html: string }): Promise<PageEdit> {
   if (MOCK) return mockEdit(o);
-  const { parsed, usage } = await structured(EditAnswer, { name: "page_edit", system: EDIT_SYSTEM, user: pageUserMessage(o), maxTokens: 8000, signal: o.signal });
+  const { parsed, usage } = await structured(EditAnswer, { name: "page_edit", system: EDIT_SYSTEM, user: pageUserMessage(o), maxTokens: 8000, ...o.call });
   return parsed.mode === "patch" ? { mode: "patch", edits: parsed.edits, reply: parsed.reply, replyLang: parsed.replyLang, usage } : { mode: "rewrite", reply: "", usage };
 }
 

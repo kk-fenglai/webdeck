@@ -7,9 +7,10 @@ import { db } from "@/lib/db";
 import { decks, type orgs } from "@/lib/db/schema";
 import { streamReport } from "@/lib/ai/slides";
 import { authorOf } from "@/lib/author";
-import { describeSaveError, logFailure } from "@/lib/errors";
-import { describeAiError, logRun } from "@/lib/ai/client";
+import { describeSaveError, logFailure, type At } from "@/lib/errors";
+import { AiTimeout, describeAiError, logRun, newTrace, traceAt, traceInput, type Pause } from "@/lib/ai/client";
 import { addedTextLang } from "@/lib/ai/reply-language";
+import { TURN_BUDGET_MS, turnClock, turnTime, type TurnClock } from "@/lib/ai/turn-time";
 import { langCode } from "@/lib/content-lang";
 import { translate, type Lang } from "@/lib/i18n/core";
 import { nextTitle } from "@/lib/first-turn";
@@ -32,6 +33,8 @@ export type TurnEvent = Exclude<ReportEvent, { type: "error" | "lang" | "replyLa
   /** The model started writing a part; a slide's index is its place in the turn, as on the slide event. */
   | { type: "writing"; part: Exclude<ReportTag, "slide"> }
   | { type: "writing"; part: "slide"; index: number }
+  /** Nothing is written for now, and why; null when the request is on its way again. */
+  | { type: "pause"; pause: Pause | null }
   | { type: "saving" };
 export type TurnOutcome =
   | ({ status: "saved" } & Awaited<ReturnType<typeof saveTurn>>)
@@ -42,8 +45,8 @@ export type TurnOutcome =
   | { status: "aborted" };
 
 /** What a turn reaches outside itself through. Tests replace it; everything else takes the default. */
-export type TurnIo = { stream: typeof streamReport; save: typeof saveTurn; reply: typeof saveReply; log: typeof logRun; cards: typeof loadApprovedCards };
-const defaultIo: TurnIo = { stream: streamReport, save: saveTurn, reply: saveReply, log: logRun, cards: loadApprovedCards };
+export type TurnIo = { stream: typeof streamReport; save: typeof saveTurn; reply: typeof saveReply; log: typeof logRun; cards: typeof loadApprovedCards; clock: TurnClock };
+const defaultIo: TurnIo = { stream: streamReport, save: saveTurn, reply: saveReply, log: logRun, cards: loadApprovedCards, clock: turnClock };
 
 async function rename(deckId: string, title: string) {
   await db.update(decks).set({ title }).where(eq(decks.id, deckId));
@@ -54,8 +57,9 @@ async function rename(deckId: string, title: string) {
  * Writes one turn: picks the reviewed product cards the instruction is about, streams the model, checks and saves
  * what it wrote as a new version with the assistant's reply, and names a page after its first draft. A call that is
  * cut off or that the parser rejects is repaired by up to MAX_REPAIRS further calls, which keep what was already
- * accepted. Nothing is saved when the turn still fails or the signal fires; the user message then stays without a
- * reply, which is how a failed turn is recognised, and the reason is the error of the turn's last row in the run log.
+ * accepted. Nothing is saved when the turn still fails
+ * or the signal fires; the user message then stays without a reply, which is how a failed turn is recognised, and the
+ * reason is the error of the turn's last row in the run log.
  */
 export async function runTurn(o: {
   deck: typeof decks.$inferSelect; org: typeof orgs.$inferSelect; userId: string;
@@ -71,10 +75,15 @@ export async function runTurn(o: {
   data: DeckData; sources: SourceFile[];
   /** Whether the AI may answer with a question instead of a page; without it such a turn fails, with the answer as the reason. */
   mayAsk: boolean;
+  /** How long the model may work, when the request already spent part of its time limit; TURN_BUDGET_MS otherwise. */
+  budgetMs?: number;
   signal?: AbortSignal; onEvent?: (ev: TurnEvent) => void;
 }, io: TurnIo = defaultIo): Promise<TurnOutcome> {
   const { deck, org, userId, message, slideIndex, signal } = o;
   const release = markRunning(deck.id);
+  const time = turnTime(io.clock, o.budgetMs ?? TURN_BUDGET_MS);
+  /** What the model calls get: fires when the caller stops the turn or it runs out of time. */
+  const modelSignal = signal ? AbortSignal.any([signal, time.deadline]) : time.deadline;
   const log = (extra: Record<string, unknown>, run: Pick<Parameters<typeof logRun>[0], "usage" | "durationMs" | "status" | "error">) =>
     io.log({ orgId: org.id, deckId: deck.id, userId, kind: "report", input: { slide: slideIndex, instruction: message, ...extra }, ...run }); // kind-audit:ok
   const draft = newDraft();
@@ -90,6 +99,9 @@ export async function runTurn(o: {
     let usage: Parameters<typeof logRun>[0]["usage"] = null;
     let replied = false;
     let chars = 0;
+    const trace = newTrace();
+    const stage = repair ? `slides-${repair.kind}` as const : "slides";
+    const at = (): At => ({ stage, deck: deck.id, afterMs: Date.now() - started, chars, ...traceAt(trace) });
     // the part being written, with the slides finished before it, so the next slide counts as a new part
     let writing: string | null = null;
     // Takes in parsed events; returns why when the parser rejected the output.
@@ -113,10 +125,12 @@ export async function runTurn(o: {
         author: authorOf(org),
         history: completedTurns(o.stored, HISTORY_TURNS),
         instruction: message, reply: { earlier, uiLang: o.uiLang }, markdown, data: o.data,
-        slideIndex, sources: o.sources, knowledge, repair, signal,
+        slideIndex, sources: o.sources, knowledge, repair,
+        call: { signal: modelSignal, retryUntil: time.retryUntil, trace, at: { stage, deck: deck.id }, onPause: (pause) => o.onEvent?.({ type: "pause", pause }) },
       })) {
         if (signal?.aborted) break;
         if (typeof part === "string") {
+          if (time.deadline.aborted) break;
           chars += part.length;
           const refused = take(parser.push(part));
           const open = parser.open;
@@ -133,17 +147,19 @@ export async function runTurn(o: {
           const refused = take(parser.end());
           if (part.stop === "refused") end = { kind: "failed", message: msg("ai.refused") };
           // a reply that arrived whole is the end of the output, whatever the limit cut after it
-          else if (part.stop === "truncated") end = replied ? { kind: "complete" } : { kind: "truncated" };
+          else if (part.stop !== "complete" && replied) end = { kind: "complete" };
+          else if (part.stop === "truncated") end = { kind: "truncated" };
           else end = refused === null ? { kind: "complete" } : { kind: "rejected", ...refused };
         }
         break;
       }
     } catch (e) {
-      if (!signal?.aborted) end = { kind: "failed", message: describeAiError(e, { stage: repair ? `slides-${repair.kind}` : "slides", deck: deck.id, afterMs: Date.now() - started, chars }) };
+      if (!modelSignal.aborted) end = { kind: "failed", message: describeAiError(e, at()) };
     }
     if (signal?.aborted) end = { kind: "aborted" };
+    else if (!end && time.deadline.aborted) end = replied ? { kind: "complete" } : { kind: "timeout", message: describeAiError(new AiTimeout(), at()) };
     end ??= { kind: "failed", message: msg("ai.interrupted") };
-    await log({ ...(knowledge.cards.length ? { cards: knowledge.cards.length } : {}), ...(repair ? { attempt: draft.calls + 1, repair: repair.kind } : {}) }, {
+    await log({ ...(knowledge.cards.length ? { cards: knowledge.cards.length } : {}), ...(repair ? { attempt: draft.calls + 1, repair: repair.kind } : {}), ...traceInput(trace), chars }, {
       usage, durationMs: Date.now() - started,
       status: end.kind === "complete" ? "ok" : "failed", error: end.kind === "complete" ? undefined : endReason(end),
     });
@@ -160,7 +176,7 @@ export async function runTurn(o: {
     do {
       last = draft.last = await attempt(repair);
       draft.calls++;
-      repair = signal?.aborted ? null : nextRepair(draft);
+      repair = modelSignal.aborted ? null : nextRepair(draft);
     } while (repair);
     if (signal?.aborted || last.kind === "aborted") return { status: "aborted" };
     if (last.kind !== "complete") return { status: "failed", message: endReason(last) };

@@ -6,6 +6,7 @@ import { reportMessages, type ReportStreamOpts, type StreamEnd } from "../ai/sli
 import type { decks, orgs } from "../db/schema";
 import { msg } from "../i18n/errors";
 import type { KnowledgeCard } from "../knowledge/cards";
+import { turnClock, type TurnClock } from "../ai/turn-time";
 import { runTurn, type TurnEvent, type TurnIo } from "./run-turn";
 
 type Part = string | StreamEnd | Error;
@@ -17,19 +18,22 @@ const data = (values: { key: string; value: number }[]) => `<data>${JSON.stringi
 const slide = (md: string) => `<slide>\n${md}\n</slide>`;
 
 /** A turn whose model calls play the given scripts in order; a call beyond the scripts fails the test. */
-function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal; afterCall?: (n: number) => void; mayAsk?: boolean; message?: string; stored?: Parameters<typeof runTurn>[0]["stored"]; cards?: Record<string, KnowledgeCard[]>; uiLang?: "zh" | "en"; org?: Pick<typeof orgs.$inferSelect, "name" | "brand" | "settings"> } = {}) {
+function turn(scripts: (Part[] | ((call: NonNullable<ReportStreamOpts["call"]>) => AsyncGenerator<string | StreamEnd>))[], o: { clock?: TurnClock; markdown?: string; slides?: string[]; data?: Parameters<typeof runTurn>[0]["data"]; slideIndex?: number; signal?: AbortSignal; afterCall?: (n: number) => void; mayAsk?: boolean; message?: string; stored?: Parameters<typeof runTurn>[0]["stored"]; cards?: Record<string, KnowledgeCard[]>; uiLang?: "zh" | "en"; org?: Pick<typeof orgs.$inferSelect, "name" | "brand" | "settings"> } = {}) {
   const calls: ReportStreamOpts[] = [];
   const events: TurnEvent[] = [];
   const saved: Saved[] = [];
   const replies: string[] = [];
   const logs: Logged[] = [];
   const io: TurnIo = {
+    clock: o.clock ?? turnClock,
     stream: async function* (opts) {
       calls.push(opts);
       const n = calls.length;
       try {
         assert.ok(scripts[n - 1], `model call ${n} was not expected`);
-        for (const part of scripts[n - 1]) {
+        const script = scripts[n - 1];
+        if (typeof script === "function") { yield* script(opts.call!); return; }
+        for (const part of script) {
           if (part instanceof Error) throw part;
           yield part;
         }
@@ -43,10 +47,10 @@ function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal;
     cards: async (orgId) => o.cards?.[orgId] ?? [],
   };
   const outcome = runTurn({
-    deck: { id: "deck-1", theme: "default", lang: "zh-CN", title: "季度汇报", markdown: "# 旧的一页" } as typeof decks.$inferSelect,
+    deck: { id: "deck-1", theme: "default", lang: "zh-CN", title: "季度汇报", markdown: o.markdown ?? "# 旧的一页" } as typeof decks.$inferSelect,
     org: { id: "org-1", ...(o.org ?? { name: "小王家具厂", brand: {}, settings: {} }) } as typeof orgs.$inferSelect, userId: "user-1",
-    message: o.message ?? "写第三季度汇报", slideIndex: o.slideIndex ?? null, uiLang: o.uiLang ?? "en", slides: ["# 一", "## 二", "## 三"], page: true,
-    stored: o.stored ?? [], data: { values: {}, charts: {} }, sources: [], mayAsk: o.mayAsk ?? true, signal: o.signal, onEvent: (ev) => events.push(ev),
+    message: o.message ?? "写第三季度汇报", slideIndex: o.slideIndex ?? null, uiLang: o.uiLang ?? "en", slides: o.slides ?? ["# 一", "## 二", "## 三"], page: true,
+    stored: o.stored ?? [], data: o.data ?? { values: {}, charts: {} }, sources: [], mayAsk: o.mayAsk ?? true, signal: o.signal, onEvent: (ev) => events.push(ev),
   }, io);
   const slides = () => events.flatMap((ev) => (ev.type === "slide" ? [[ev.index, ev.markdown]] : []));
   return { outcome, calls, events, saved, replies, logs, slides };
@@ -323,4 +327,36 @@ test("a turn the model wrote no reply for says so in the language of its notices
     assert.equal(t.saved[0].reply, text);
     assert.deepEqual(t.events.filter((ev) => ev.type === "reply"), [{ type: "reply", text }]);
   }
+});
+
+/** A turn clock that stands still and whose deadline fires when the test says so. */
+function fakeClock() {
+  const over = new AbortController();
+  const c = { t: 0, now: () => c.t, deadline: () => over.signal, expire: () => over.abort() };
+  return c;
+}
+const THREE = [slide("# 封面"), slide("## 收入 {{v:a}}"), slide("## 风险")];
+const TITLES = ["# 封面", "## 收入 {{v:a}}", "## 风险"];
+const errorsOf = (t: ReturnType<typeof turn>) => t.logs.map((l) => (l.error as { code?: string } | undefined)?.code ?? null);
+
+test("nothing is saved at the end of the time when no slide is finished, or when the page had content", async () => {
+  const cut = (text: string, clock: ReturnType<typeof fakeClock>) => async function* () { yield text; clock.expire(); yield ""; };
+  const none = fakeClock();
+  const empty = turn([cut("<slide>\n# 一半", none)], { clock: none, markdown: "", slides: [] });
+  const old = fakeClock();
+  const whole = turn([cut(THREE.join(""), old)], { clock: old });
+  const one = fakeClock();
+  const single = turn([cut(slide("## 改好的"), one)], { clock: one, slideIndex: 1 });
+  for (const t of [empty, whole, single]) {
+    assert.deepEqual(await t.outcome, { status: "failed", message: msg("ai.timeout") });
+    assert.deepEqual([t.saved.length, errorsOf(t)], [0, ["ai.timeout"]]);
+  }
+});
+
+test("a turn whose reply arrived before the end of the time is whole", async () => {
+  const clock = fakeClock();
+  const t = turn([async function* () { yield THREE.join("") + "<reply>写好了</reply>"; clock.expire(); yield ""; }], { clock, markdown: "", slides: [] });
+  const out = await t.outcome;
+  assert.ok(out.status === "saved");
+  assert.deepEqual(errorsOf(t), [null]);
 });

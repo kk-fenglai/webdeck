@@ -18,7 +18,7 @@ Earlier messages, oldest first: none`;
 function prompts(org: Org) {
   const author = authorOf(org);
   return {
-    page: pageUserMessage({ author, message: "写一页", reply, attachments: [], knowledge, signal: new AbortController().signal }),
+    page: pageUserMessage({ author, message: "写一页", reply, attachments: [], knowledge, call: { signal: new AbortController().signal } }),
     slides: reportUserMessage({
       author, orgId: "org-1", deckId: "deck-1", userId: "user-1", theme: "vault", lang: "zh-CN", page: false, history: [],
       instruction: "写一页", reply, markdown: "", data: { values: {}, charts: {} }, slideIndex: null, sources: [], knowledge,

@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useT } from "@/components/i18n";
+import type { T } from "@/lib/i18n/core";
 
 /** What the AI is doing right now, already translated: a short title and an optional line under it. */
 export type TurnStep = { title: string; detail?: string };
@@ -12,6 +13,11 @@ export type TurnProgress = TurnStep & {
   /** From here on a line says it is taking longer than usual. */
   slowAt: number;
 };
+
+/** Why the AI writes nothing for now. */
+export function pauseStep(t: T): TurnStep {
+  return { title: t("正在排队"), detail: t("网站同时在处理别的 AI 请求，轮到就开始") };
+}
 
 /** A step of this studio's own turn is slow when nothing new has arrived for this long. */
 export const SLOW_STEP_MS = 15_000;
