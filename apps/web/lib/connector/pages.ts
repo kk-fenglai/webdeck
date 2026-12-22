@@ -12,6 +12,7 @@ import { acquireLock, lockState, releaseLock } from "@/lib/pages/lock";
 import { UserError } from "@/lib/errors";
 import { projectHref } from "@/lib/projects";
 import { isRunning } from "@/lib/slides/running";
+import { lastRun, logKind } from "@/lib/slides/last-run";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { loadDeckData, replaceDeckData } from "@/lib/slides/store";
 import { assembleMarkdown, reportSlides } from "@/lib/slides/turn";
@@ -34,8 +35,6 @@ const VERSION_NOTE = "来自 Claude";
 export const studioUrl = (deck: { id: string; kind: DeckKind }) => appUrl(projectHref(deck));
 const revisionOf = (deck: { updatedAt: Date }) => deck.updatedAt.toISOString();
 const mine = (m: Membership) => and(eq(decks.orgId, m.org.id), eq(decks.ownerId, m.user.id));
-/** The run-log kind of a page's AI turns. */
-export const logKind = (kind: DeckKind) => (kind === "page" ? "page" : "report"); // kind-audit:ok
 
 async function own(m: Membership, id: string) {
   const [deck] = await db.select().from(decks).where(and(eq(decks.id, String(id)), mine(m))).limit(1);
@@ -68,11 +67,11 @@ async function lastTurn(deck: Deck): Promise<TurnState | { status: "resume" }> {
   const running = busy(deck);
   if (last?.role !== "user" || running) return turnState({ lastRole: last?.role ?? null, running, failure: null, attempts: 0 });
   const since = and(eq(generations.deckId, deck.id), eq(generations.kind, logKind(deck.kind)), gte(generations.createdAt, last.createdAt));
-  const [[run], [started]] = await Promise.all([
-    db.select({ error: generations.error }).from(generations).where(and(since, eq(generations.status, "failed"))).orderBy(desc(generations.createdAt)).limit(1),
+  const [{ error }, [started]] = await Promise.all([
+    lastRun(deck),
     db.select({ n: count() }).from(generations).where(and(since, sql`${generations.input}->>'stage' = ${GENERATION_START}`)),
   ]);
-  return turnState({ lastRole: "user", running: false, failure: run?.error ? sentence("en", run.error) : null, attempts: started?.n ?? 0 });
+  return turnState({ lastRole: "user", running: false, failure: error ? sentence("en", error) : null, attempts: started?.n ?? 0 });
 }
 
 const sourcesOf = async (deckId: string) => {

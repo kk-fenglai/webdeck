@@ -24,7 +24,8 @@ import { loadSources } from "@/lib/slides/store";
 import { putObject } from "@/lib/storage";
 import { newKey } from "@/lib/upload-ticket";
 import { ConnectorError } from "./content";
-import { logKind, studioUrl } from "./pages";
+import { logKind } from "@/lib/slides/last-run";
+import { studioUrl } from "./pages";
 import { filesNotYours, GENERATION_START, GENERATIONS_PER_HOUR, MAX_ATTEMPTS, MAX_SOURCES, oneAtATime, rateLimit, resumable, retryWhen } from "./limits";
 import { msg, sentence } from "@/lib/i18n/errors";
 

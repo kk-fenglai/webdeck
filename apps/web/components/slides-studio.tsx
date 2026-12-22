@@ -79,6 +79,8 @@ export type StudioProps = {
   publication: { url: string; version: number; outdated: boolean } | null;
   /** Whether an AI turn was writing the slides as the page loaded. */
   lock: LockView;
+  /** Why the last AI turn failed, as the server recorded it; null when it did not. */
+  lastError: Message | null;
   /** The page URL's query; old ?tab= values open the matching panel or dialog. */
   initialQuery: Record<string, string | undefined>;
   /** Server-rendered dialogs and the readers panel, for people who may edit; null for viewers. */
@@ -420,6 +422,8 @@ export function SlidesStudio(props: StudioProps) {
 
   const timeline = markFailedTurns(messages);
   const last = timeline.at(-1);
+  // a turn followed from here says it first; after a reload, or on another device, the server's record does
+  const shownError = turnError ?? props.lastError;
   const retry = (m: StudioMessage) => void send(m.content, m.attachments.filter((a) => a.name), m.slideIndex, m.id);
   const hasContent = !!markdown.trim();
   const outdated = !!props.publication && (props.publication.outdated || markdown !== props.markdown || editedOver === props.data);
@@ -488,7 +492,7 @@ export function SlidesStudio(props: StudioProps) {
         <button type="button" className="btn-ghost h-8 px-3" onClick={() => void openPublish()}>{t("重新保存并发布")}</button>
       </p>
     ),
-    hasContent && canEdit && !generating && last?.failed && <div key="unfinished" className="note bg-background"><UnfinishedTurn last={last} error={turnError} onRetry={retry} /></div>,
+    hasContent && canEdit && !generating && last?.failed && <div key="unfinished" className="note bg-background"><UnfinishedTurn kept last={last} error={shownError} onRetry={retry} /></div>,
   ].filter(Boolean);
 
   const fileList = Object.entries(files);
@@ -553,7 +557,7 @@ export function SlidesStudio(props: StudioProps) {
   const panels = [
     {
       key: "ai" as const, label: t(kind.panels[0].label),
-      body: <ReportChat canEdit={canEdit} messages={timeline} turnError={turnError}
+      body: <ReportChat canEdit={canEdit} messages={timeline} turnError={shownError}
         hint={t(canEdit ? "把 Word、Excel、PDF 拖到下面，说一句要做什么，比如「明天给老板做 Q3 汇报」。" : "这份幻灯片你只能查看。")}
         status={progress}
         onRetry={retry} />,
@@ -603,7 +607,7 @@ export function SlidesStudio(props: StudioProps) {
             viewOnly={!canDownload} watermark={props.watermark}
             edit={editable ? { source: shown.md, onSource: history.edit, locked: generating, undo: history.undo, redo: history.redo, save: () => void flush(), data: () => setPanel("data") } : undefined}
             empty={build.slides ? undefined : (
-              <EmptyCanvas status={progress} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
+              <EmptyCanvas status={progress} last={last} error={shownError} canEdit={canEdit} onRetry={retry} />
             )} />
             </div>
           </div>

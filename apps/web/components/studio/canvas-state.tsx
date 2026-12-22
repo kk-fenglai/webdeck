@@ -6,13 +6,13 @@ import { sentence, type Message } from "@/lib/i18n/errors";
 
 type LastMessage = StudioMessage & { failed: boolean };
 
-/** Says in the main view that the last turn wrote nothing, with a retry: the chat that says it too is a closed drawer on a phone. */
-export function UnfinishedTurn({ last, error, onRetry }: { last: LastMessage; error: Message | null; onRetry: (m: StudioMessage) => void }) {
+/** Says in the main view that the last turn wrote nothing, with a retry: the chat that says it too is a closed drawer on a phone. `kept`: over a page with content, which is as it was. */
+export function UnfinishedTurn({ last, error, kept = false, onRetry }: { last: LastMessage; error: Message | null; kept?: boolean; onRetry: (m: StudioMessage) => void }) {
   const t = useT();
   const { lang } = useLang();
   return (
     <div role="status" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
-      <span className="min-w-0">{t("上次没有写完")}{error ? ` · ${sentence(lang, error)}` : ""}</span>
+      <span className="min-w-0">{t(kept ? "上次没有写完，页面还是原来的内容" : "上次没有写完")}{error ? ` · ${sentence(lang, error)}` : ""}</span>
       <button type="button" className="btn-ghost h-8 px-3" onClick={() => onRetry(last)}>{t("重试")}</button>
     </div>
   );

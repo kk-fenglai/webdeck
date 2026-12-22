@@ -73,6 +73,7 @@ export const REPORTS: Record<string, string> = {
   "AI 正在写": "The AI is writing",
   写好后会自动显示在这里: "The result appears here when it is done",
   上次没有写完: "The last request was not finished",
+  "上次没有写完，页面还是原来的内容": "The last request was not finished; the page is as it was before",
   "还没有内容。点右上角的对话图标，说一句话或添加文件。": "Nothing here yet. Tap the chat icon at the top right to say something or add files.",
   "刚才的修改没有保存成功，现在发布会漏掉它们。": "Your last changes were not saved, so publishing now would leave them out.",
   重新保存并发布: "Save again and publish",
