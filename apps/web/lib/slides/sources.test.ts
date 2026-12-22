@@ -147,6 +147,12 @@ test("card source: a value in the cited field is kept with the card, file and pa
     { kind: "card", cardId: "c1", field: "spec:功率", card: "K-200 封边机", file: "目录.pdf", page: 4 });
 });
 
+test("card source: a value read from a spreadsheet also gets the name of its sheet", () => {
+  const files = new Map([["f9", { kind: "xlsx" as const, pages: [{ page: 3, text: "", label: "出口报价" }] }]]);
+  assert.deepEqual(validateValues([mk({ value: 1180, source: from("priceRange") })], [], "", [card], files).values[0].source,
+    { kind: "card", cardId: "c1", field: "priceRange", card: "K-200 封边机", file: "目录.pdf", page: 3, sheet: "出口报价" });
+});
+
 test("card source: a field typed or changed by hand names the card but no file", () => {
   for (const [field, value] of [["moq", 5], ["leadTime", 30], ["spec:重量", 1250]] as const) {
     assert.deepEqual(check({ value, source: from(field) }).values[0].source, { kind: "card", cardId: "c1", field, card: "K-200 封边机" });

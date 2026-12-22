@@ -4,7 +4,8 @@ import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
 import { deckCharts, deckMessages, deckSources, deckValues, deckVersions, decks, knowledgeFiles, type orgs } from "@/lib/db/schema";
 import { findStyleProblems } from "@/lib/ai/style-rules";
-import { approvedCards } from "@/lib/knowledge/load";
+import { cardFacts } from "@/lib/knowledge/cards";
+import { approvedCards, cardSheetFiles } from "@/lib/knowledge/load";
 import { contentLang, htmlLang, slidesText } from "@/lib/content-lang";
 import { nextTitle } from "@/lib/first-turn";
 import { createVersion, type DbExecutor } from "@/lib/publish";
@@ -70,6 +71,7 @@ export async function saveTurn(opts: {
   const incomingCharts = dedupeByKey(opts.charts);
   const citedCards = [...new Set(incomingValues.flatMap((v) => (v.source?.kind === "card" ? [v.source.cardId] : [])))];
   const [sources, cards] = await Promise.all([loadSources(deck.id), citedCards.length ? approvedCards(org.id, citedCards) : []]);
+  const cardFiles = await cardSheetFiles(org.id, [...new Set(cards.flatMap((c) => cardFacts(c).flatMap((f) => f.fileId ?? [])))]);
 
   return withTransaction(async (tx) => {
     // Lock and re-read the deck so a Markdown edit saved during generation is the base for a slide replacement.
@@ -83,7 +85,7 @@ export async function saveTurn(opts: {
     const current = Object.fromEntries(valueRows.map((r) => [r.key, r.data]));
     const currentCharts = Object.fromEntries(chartRows.map((r) => [r.key, r.data]));
     const checked = checkDerived(incomingValues, current);
-    const validation = validateValues(checked.values, sources, opts.userText, cards);
+    const validation = validateValues(checked.values, sources, opts.userText, cards, cardFiles);
     const charts = pickCharts(currentCharts, incomingCharts, markdown, scope);
     const carried = scope === "deck" ? carryReferencedValues(current, validation.values, markdown, Object.values(charts)) : [];
     const merged = mergeValues(current, [...carried, ...validation.values], { scope });

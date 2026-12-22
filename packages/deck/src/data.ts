@@ -3,8 +3,11 @@ export type DerivedOp = "sum" | "diff" | "product" | "pct_change" | "ratio" | "a
 export type ValueSource =
   | { kind: "cell"; fileId: string; sheet: string; cell: string }
   | { kind: "quote"; fileId: string; page: number; quote: string }
-  /** A field of a reviewed product card. The server fills in the names, which outlive the card itself; no file: a person typed it. */
-  | { kind: "card"; cardId: string; field: string; card?: string; file?: string; page?: number }
+  /**
+   * A field of a reviewed product card. The server fills in the names, which outlive the card itself; no file: a person typed it.
+   * In a spreadsheet `page` counts sheets and `sheet` is the name; values saved before `sheet` was recorded have only the number.
+   */
+  | { kind: "card"; cardId: string; field: string; card?: string; file?: string; page?: number; sheet?: string }
   | { kind: "derived"; op: DerivedOp; of: string[] };
 
 export type DeckValue = {

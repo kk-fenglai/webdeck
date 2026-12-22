@@ -3,6 +3,7 @@ import { isPercentFraction, percentText, type DeckValue } from "../../../../pack
 import type { SheetCells } from "../extract/sheets";
 import type { FileKind } from "../db/schema";
 import { cardFacts, cardLabel, type KnowledgeCard } from "../knowledge/cards";
+import { sheetName, type CardFiles } from "../knowledge/source-place";
 
 export type SourceFile = { id: string; name?: string; kind?: FileKind; pages: { page: number; text: string }[]; sheets: SheetCells[] | null };
 export type ValidationResult = {
@@ -19,9 +20,10 @@ const squash = (s: string) => s.replace(/\s+/g, "");
  * `userText` is everything the employee wrote in this conversation: a value with no source is kept only when
  * it appears there. The model's `display` is never trusted: it is dropped from every value, and a percent
  * cell gets its display from the cell itself. `cards` are the company's reviewed cards: a value that cites any other
- * is dropped, and one that cites these gets the names of its card and file from the card.
+ * is dropped, and one that cites these gets the names of its card and file from the card, and of its sheet from `cardFiles`,
+ * the files those cards were read from.
  */
-export function validateValues(values: DeckValue[], files: SourceFile[], userText = "", cards: KnowledgeCard[] = []): ValidationResult {
+export function validateValues(values: DeckValue[], files: SourceFile[], userText = "", cards: KnowledgeCard[] = [], cardFiles: CardFiles = new Map()): ValidationResult {
   const out: DeckValue[] = [];
   const dropped: ValidationResult["dropped"] = [];
   const corrected: ValidationResult["corrected"] = [];
@@ -46,7 +48,8 @@ export function validateValues(values: DeckValue[], files: SourceFile[], userTex
       if (!fact) { dropped.push({ key: val.key, reason: `卡片「${cardLabel(card)}」没有 ${src.field} 这一项` }); continue; }
       if (!valueInText(val.value, fact.text)) { dropped.push({ key: val.key, reason: `数值不在卡片「${cardLabel(card)}」的这一项里` }); continue; }
       const { file, page } = fact;
-      out.push({ ...val, source: { kind: "card", cardId: card.id, field: fact.field, card: cardLabel(card), ...(file ? { file } : {}), ...(page ? { page } : {}) } });
+      const sheet = fact.fileId ? sheetName(cardFiles.get(fact.fileId), page) : undefined;
+      out.push({ ...val, source: { kind: "card", cardId: card.id, field: fact.field, card: cardLabel(card), ...(file ? { file } : {}), ...(page ? { page } : {}), ...(sheet ? { sheet } : {}) } });
       continue;
     }
     const file = byId.get(src.fileId);
