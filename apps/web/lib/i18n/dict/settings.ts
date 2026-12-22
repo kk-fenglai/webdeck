@@ -33,6 +33,7 @@ export const SETTINGS: Record<string, string> = {
   "这个邮箱已经被另一个账号使用。": "Another account already uses that email.",
   "确认链接已过期，请重新发起修改。": "The confirmation link has expired. Start the change again.",
   "确认邮件发送失败，请稍后再试。": "The confirmation email could not be sent. Try again later.",
+  "不确定确认邮件有没有发出去。请先看看新邮箱，也看看垃圾邮件；没有收到，就取消修改后再试一次。": "We can't tell whether the confirmation email was sent. Check the new inbox and its spam folder first. If it isn't there, cancel the change and try again.",
   // access tokens for the Claude connector
   访问令牌: "Access tokens",
   "让 Claude 以你的身份新建、修改和发布你的网页。令牌等同于你本人，不要交给别人，也不要放进代码仓库。": "Lets Claude create, edit and publish your pages as you. A token is as good as you are: keep it to yourself and out of code repositories.",

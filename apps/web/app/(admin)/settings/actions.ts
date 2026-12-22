@@ -39,7 +39,7 @@ export async function invite(space: string, formData: FormData) {
     to: email, subject: `${m.user.name || m.user.email} 邀请你加入 ${m.org.name} 的 WebDeck`,
     html: `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px"><h2 style="font-weight:500">加入 ${m.org.name}</h2><p>${m.user.name || m.user.email} 邀请你用 WebDeck 给海外客户发方案。</p><p><a href="${link}" style="display:inline-block;background:#0d0d0d;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none">接受邀请</a></p><p style="font-size:13px;color:#5d5d5d">用这个邮箱登录后即可加入。</p></div>`,
     text: `加入 ${m.org.name}：${link}`,
-  });
+  }, { sent: () => {}, notSent: () => {}, unsure: () => {} });
   revalidatePath("/settings");
   redirect(`/settings?saved=invite&link=${encodeURIComponent(link)}`);
 }

@@ -25,5 +25,5 @@ test("a refused alert is reported by code, never with the robot's address or the
 test("a refused email is reported by status and code, without the account's address", async () => {
   process.env.RESEND_API_KEY = "fake";
   replies(403, { statusCode: 403, name: "validation_error", message: "You can only send testing emails to your own email address (MARK@example.com)." });
-  assert.deepEqual(await sendEmail({ to: "a@example.com", subject: "s", html: "h" }), { ok: false, error: "HTTP 403 validation_error" });
+  assert.equal(await sendEmail({ to: "a@example.com", subject: "s", html: "h" }, { sent: () => "sent", notSent: (why) => why, unsure: (why) => `unsure: ${why}` }), "HTTP 403 validation_error");
 });

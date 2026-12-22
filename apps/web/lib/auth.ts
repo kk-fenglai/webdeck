@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { users, accounts, sessions, verificationTokens } from "@/lib/db/schema";
 import { mailFrom, sendEmail } from "@/lib/email";
-import { logFailure, printWithoutContent } from "@/lib/errors";
+import { logFailure, printWithoutContent, withCode } from "@/lib/errors";
 import { verifyUserPassword } from "@/lib/password";
 
 // Auth.js prints an error's SQL, email address and token, and so does Next.js for one that nobody caught. Both print only its kind and place.
@@ -36,6 +36,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       apiKey: process.env.RESEND_API_KEY ?? "missing",
       sendVerificationRequest({ identifier, url }) {
         const host = new URL(url).host;
+        const failed = (unsure: boolean) => (why: string) => { throw Object.assign(withCode(new AuthError("the sign-in mail was not sent, or may not have been"), why), { unsure }); };
         const sending = sendEmail({
           to: identifier,
           subject: `登录 WebDeck（${host}）`,
@@ -48,9 +49,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           </div>`,
           // theme-lint:on
           text: `登录 WebDeck：${url}`,
-        }).then(({ ok, error }) => {
-          if (!ok) throw Object.assign(new AuthError("the sign-in mail was not sent"), { code: error?.replace(/[^\w.]+/g, "-") });
-        });
+        }, { sent: () => {}, notSent: failed(false), unsure: failed(true) });
         // Auth.js starts waiting for this only after other work; a failure before that would count as unhandled, which can end the process.
         sending.catch(() => {});
         return sending;

@@ -4,8 +4,6 @@ import "next/dist/server/node-environment-baseline";
 import { migrated } from "./db/test-db";
 import test, { after, before, mock } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { format } from "node:util";
 import { sql } from "drizzle-orm";
 import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
@@ -22,6 +20,7 @@ delete process.env.RESEND_BASE_URL;
 const NEXT = "/settings/account";
 const LEAK = /MARK|example\.com|callback\/resend|token=/i;
 const NOT_SENT = "登录邮件没有发出去。可以再试一次；如果设过密码，也可以改用密码登录。";
+const UNSURE = "不确定登录邮件有没有发出去。请先看看邮箱，也看看垃圾邮件；没有收到再重试。";
 const CHECK_ADDRESS = "登录邮件没有发出去。请检查邮箱地址是否正确。";
 
 type Actions = typeof import("../app/(auth)/login/actions");
@@ -70,18 +69,18 @@ async function sendLink(email: string, answer?: () => Promise<Response>) {
 
 const refuse = (statusCode: number, name: string) => async () => Response.json({ statusCode, name, message: "MARK@example.com may not" }, { status: statusCode });
 const accept = async () => Response.json({ id: "1" });
-const FAILS: [name: string, code: string, answer: () => Promise<Response>][] = [
-  ["refuses the address", "HTTP-403-validation_error", refuse(403, "validation_error")],
-  ["has had too many", "HTTP-429-rate_limit_exceeded", refuse(429, "rate_limit_exceeded")],
-  ["is broken", "HTTP-500-application_error", async () => new Response("<h1>MARK</h1>", { status: 500 })],
-  ["cannot be reached", "application_error", async () => { throw new TypeError("fetch failed: MARK"); }],
+const FAILS: [name: string, said: string, code: string, answer: () => Promise<Response>][] = [
+  ["refuses the address", NOT_SENT, "HTTP-403-validation_error", refuse(403, "validation_error")],
+  ["has had too many", NOT_SENT, "HTTP-429-rate_limit_exceeded", refuse(429, "rate_limit_exceeded")],
+  ["is broken", UNSURE, "HTTP-500-application_error", async () => new Response("<h1>MARK</h1>", { status: 500 })],
+  ["hangs up", UNSURE, "no-answer", async () => { throw new TypeError("fetch failed: MARK"); }],
 ];
 
-for (const [name, code, answer] of FAILS) test(`Resend ${name}: the form says the mail was not sent, and the log says why`, async () => {
+for (const [name, said, code, answer] of FAILS) test(`Resend ${name}: the form says ${said === UNSURE ? "nobody knows whether the mail went out" : "the mail was not sent"}, and the log says why`, async () => {
   setEnv("fake");
   const { to, back, log } = await sendLink("mark-new@example.com", answer);
   assert.equal(to, undefined);
-  assert.deepEqual(back, { error: NOT_SENT, email: "mark-new@example.com" });
+  assert.deepEqual(back, { error: said, email: "mark-new@example.com" });
   assert.doesNotMatch(log, LEAK);
   assert.match(log, new RegExp(`^\\[webdeck\\] sign-in .*"code":"${code}"`));
 });
@@ -142,22 +141,14 @@ test("nobody can tell from the answer whether an address has an account", async 
     const { to, back, log } = await sendLink(email, answer);
     return { to, back: back && { ...back, email: "" }, log };
   };
-  for (const answer of [accept, ...FAILS.map(([, , a]) => a)]) {
+  for (const answer of [accept, ...FAILS.map(([, , , a]) => a)]) {
     const nobody = await seen("mark-nobody@example.com", answer);
     assert.deepEqual(await seen("mark-link@example.com", answer), nobody);
     assert.deepEqual(await seen("mark-password@example.com", answer), nobody);
   }
 });
 
-test("both sentences exist in English", () => {
+test("the sentences exist in English", () => {
   for (const said of [NOT_SENT, CHECK_ADDRESS]) assert.match(AUTH[said] ?? "", /was not sent/);
-});
-
-test("whoever sends a mail looks at whether it went out", () => {
-  const root = fileURLToPath(new URL("..", import.meta.url));
-  const ignored = ["lib", "app"].flatMap((dir) => readdirSync(`${root}${dir}`, { recursive: true, encoding: "utf8" }).map((f) => `${dir}/${f}`))
-    .filter((f) => /\.tsx?$/.test(f) && !f.endsWith(".test.ts"))
-    .filter((f) => /^\s*(?:await |void )?sendEmail\(/m.test(readFileSync(root + f, "utf8")));
-  // Known: the invitation's page shows the link to copy instead, and the notice to the old address has nobody to tell.
-  assert.deepEqual(ignored.sort(), ["app/(admin)/settings/actions.ts", "app/api/account/confirm-email/route.ts"], "use what sendEmail returns: { ok: false } means the mail was not sent");
+  assert.match(AUTH[UNSURE] ?? "", /can't tell/);
 });
