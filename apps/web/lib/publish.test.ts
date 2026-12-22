@@ -212,10 +212,10 @@ test("a link whose charts were drawn with narrow margins shows their text past t
   d.data.values.price.value = 199499;
   await replaceDeckData(d.deck.id, d.data, db);
   const pub = await d.publish();
-  const shows = (html: string) => [...html.matchAll(/<style>\.wd-chart svg\{[^}]*overflow:visible/g)].map((m) => m.index);
+  const shows = (html: string) => [...html.matchAll(/<style>\.wd-chart svg\{[^}]*overflow:visible/g)].map((m) => m.index!);
   const today = await d.served();
   for (const lang of ["zh", "en", "plain"] as const) assert.deepEqual(shows(today[lang].html), [], "charts drawn now need nothing");
-  const before = (html: string) => html.replaceAll('<svg direction="ltr" viewBox=', "<svg viewBox=");
+  const before = (html: string) => html.replaceAll('<svg direction="ltr" viewBox=', "<svg viewBox=").replace(/<text x="[\d.]+"( y="[\d.]+" font-size="11" text-anchor="end")/g, '<text x="42"$1');
   const [version] = await db.select().from(deckVersions).where(eq(deckVersions.id, pub.versionId));
   const [english] = await db.select().from(publicationLangs).where(eq(publicationLangs.publicationId, pub.id));
   await db.update(deckVersions).set({ html: before(version.html) }).where(eq(deckVersions.id, version.id));
