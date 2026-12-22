@@ -19,12 +19,12 @@ export function privacyText({ kind, lang, email, questions }: Recorded): string 
   // clicks inside a free page stay in its sandboxed frame, so none are recorded there
   const slides = kind === "slides";
   if (isZh(lang)) {
-    const items = ["打开时间和次数", "所在国家和城市", "设备和浏览器", "语言", "访问来源", slides ? "各页停留时间" : "停留时间", "看到的位置", ...(slides ? ["点击的按钮"] : []), ...(email ? ["您填写的邮箱"] : [])];
-    return `本页会记录您的访问情况，供发送方了解：${items.join("、")}；并用存在浏览器里的编号识别同一台设备。`
+    const items = ["打开时间和次数", "国家和城市", "设备和浏览器", "语言", "访问来源", slides ? "各页停留时间" : "停留时间", "浏览到的位置", ...(slides ? ["按钮点击"] : []), ...(email ? ["您填写的邮箱"] : [])];
+    return `本页会记录您的访问，供发送方了解：${items.join("、")}；并用存在浏览器里的编号识别同一台设备。`
       + (questions ? "提交回答时，还会保存您的姓名、回答，以及由 IP 地址生成的编号（用于防止频繁提交）。" : "");
   }
-  const items = ["when and how often you open it", "your country and city", "device and browser", "language", "where you came from", slides ? "time on each section" : "reading time", "how far you scroll", ...(slides ? ["buttons you click"] : []), ...(email ? ["the email you gave"] : [])];
-  return `This page records your visit for the sender: ${items.slice(0, -1).join(", ")} and ${items.at(-1)}. An ID kept in your browser recognises the same device.`
+  const items = ["when and how often you open it", "country and city", "device", "browser", "language", "how you got here", slides ? "time per section" : "reading time", "scrolling", ...(slides ? ["button clicks"] : []), ...(email ? ["the email you gave"] : [])];
+  return `This page records your visit for the sender: ${items.slice(0, -1).join(", ")} and ${items.at(-1)}. An ID kept in your browser recognises this device.`
     + (questions ? " If you submit answers, your name, your answers and a code made from your IP address (to limit repeat submissions) are saved too." : "");
 }
 
@@ -35,11 +35,11 @@ const TEXT = "box-sizing:border-box;margin:0;text-align:center;text-wrap:pretty"
 
 /**
  * For the end of the slides' body: the last thing on the scrolling page, in the colours of the section above it. The
- * side padding keeps it clear of the fixed "Present" button. Decks stored before the scrolling form have only --wd-bg
- * and --wd-fg. Hidden when presenting and in print.
+ * side padding keeps it clear of the fixed "Present" button. Decks stored before the scrolling form have only the
+ * plain theme colours, on a --wd-stage background. Hidden when presenting and in print.
  */
 export const slidesPrivacyNote = (o: Omit<Recorded, "kind" | "questions">) =>
-  `<style>#wd-privacy{display:none}@media screen{body:not(.wd-present) #wd-privacy{display:block;${TEXT};padding:20px max(120px,calc(50% - 440px)) 24px;font:400 12px/1.6 var(--wd-font,system-ui),system-ui,sans-serif;letter-spacing:0;background:var(--wd-bg);color:color-mix(in srgb,var(--wd-fg) 72%,var(--wd-bg))}body.wd-web #wd-privacy{background:none;color:var(--wd-web-muted)}}@media screen and (max-width:900px){body:not(.wd-present) #wd-privacy{padding:16px 22px 20px}}</style>${element({ ...o, kind: "slides" })}`;
+  `<style>#wd-privacy{display:none}@media screen{body:not(.wd-present) #wd-privacy{display:block;${TEXT};padding:20px max(120px,calc(50% - 440px)) 24px;font:400 12px/1.6 var(--wd-font,system-ui),system-ui,sans-serif;letter-spacing:0;background:var(--wd-stage);color:color-mix(in srgb,var(--wd-fg) 72%,var(--wd-stage))}body.wd-web #wd-privacy{background:none;color:var(--wd-web-muted)}}@media screen and (max-width:900px){body:not(.wd-present) #wd-privacy{padding:16px 22px 20px}}</style>${element({ ...o, kind: "slides" })}`;
 
 /**
  * For frameWrapper: a strip under the frame. It is outside the page's own document, whose styles and scripts cannot

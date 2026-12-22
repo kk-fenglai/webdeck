@@ -7,7 +7,7 @@ import { pagePrivacyNote, privacyText, slidesPrivacyNote } from "./privacy-note"
 const slides = (lang: string, email = false) => privacyText({ kind: "slides", lang, email });
 
 test("the note follows the page's language: Chinese, English, and English for every other language", () => {
-  for (const lang of ["zh-CN", "zh"]) assert.match(slides(lang), /^本页会记录您的访问情况/);
+  for (const lang of ["zh-CN", "zh"]) assert.match(slides(lang), /^本页会记录您的访问/);
   assert.match(slides("en"), /^This page records your visit/);
   for (const lang of ["de", "ar", "ja"]) assert.equal(slides(lang), slides("en"));
   assert.match(slidesPrivacyNote({ lang: "ar", email: false }), /lang="en" dir="ltr"/, "the English text keeps its direction on a right-to-left page");
@@ -16,7 +16,7 @@ test("the note follows the page's language: Chinese, English, and English for ev
 
 test("slides name every kind of thing that is recorded", () => {
   for (const word of ["时间和次数", "国家和城市", "设备和浏览器", "语言", "来源", "停留", "位置", "点击", "编号"]) assert.ok(slides("zh-CN").includes(word), word);
-  for (const word of ["when and how often", "country and city", "device and browser", "language", "came from", "time on", "scroll", "click", "ID"]) assert.ok(slides("en").includes(word), word);
+  for (const word of ["when and how often", "country and city", "device", "browser", "language", "how you got here", "time per section", "scroll", "click", "ID"]) assert.ok(slides("en").includes(word), word);
 });
 
 test("an email is mentioned only where the link asked for one", () => {
