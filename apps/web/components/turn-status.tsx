@@ -45,7 +45,7 @@ export function TurnStatus({ turn }: { turn: TurnProgress }) {
       </svg>
       <div key={turn.title} role="status" className="turn-step min-w-0">
         <div className="font-semibold">{turn.title}</div>
-        {detail && <div className="truncate text-xs text-muted">{detail}</div>}
+        {detail && <div className="line-clamp-2 text-xs text-muted">{detail}</div>}
       </div>
       {/* the server and the browser may render it on either side of a second */}
       {turn.startedAt !== null && <div suppressHydrationWarning className="ml-auto shrink-0 text-xs tabular-nums text-muted">{t("{n} 秒", { n: Math.max(0, Math.floor((now - turn.startedAt) / 1000)) })}</div>}
