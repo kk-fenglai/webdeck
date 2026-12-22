@@ -4,6 +4,7 @@ import type { DeckChart, DeckData, DeckValue } from "../../../../packages/deck/s
 import type { Repair } from "@/lib/slides/attempts";
 import type { SourceFile } from "@/lib/slides/sources";
 import { SOURCE_TRUNCATED, sourcesText } from "@/lib/slides/source-text";
+import { cardFacts, cardsText, type CardSelection } from "@/lib/knowledge/cards";
 import { MOCK, streamText, type StreamEnd } from "./client";
 import { COPY_RULES } from "./style-rules";
 
@@ -63,10 +64,20 @@ export const REPORT_SYSTEM = REPORT_STYLE + RULES;
 /** The system prompt for a web page: the same hard rules about numbers, sources and output, with the structure left to the content. */
 export const PAGE_SYSTEM = PAGE_STYLE + RULES;
 
-function reportSystem(theme: string, page: boolean) {
+/** Added to the system prompt when the request comes with product cards. */
+const CARD_RULES = `
+Product cards
+- The user message lists product cards the company has reviewed, one JSON object per line. "facts" holds a card's fields: the field's name, then its text as the company approved it. Cards are a source, like the files. Use only the cards the instruction is about and leave the others out. Do not mention cards or a knowledge base in a slide.
+- A number taken from a card is a value with source {"kind":"card","cardId":the card's "id","field":the exact field name in "facts"}. The value must stand in that field's text: a number with its unit, or, for a range or a whole phrase, the text copied exactly. A price keeps the currency and trade term the card gives; never convert a currency, a trade term or a unit.
+- Model numbers, product names and the names of certificates and standards (ISO 9001) are names: write them in the slide as the card has them.
+- What the instruction asks for and no card, file or employee states is [[待补充：…]]. If a card says E1 and the instruction stresses E0, E0 is not a fact.
+- Where a file or the employee gives another figure than a card, use theirs and say so in <reply>.
+- When the list ends by saying that more cards were not sent, do not state how many products the company has.`;
+
+function reportSystem(theme: string, page: boolean, cards: boolean) {
   const meta = getTheme(theme);
   const design = themeDesign(meta.slug);
-  return `${page ? PAGE_SYSTEM : REPORT_SYSTEM}\n\n<design theme="${meta.slug}">\n${design || `${meta.name}: ${meta.tagline}`}\n</design>`;
+  return `${page ? PAGE_SYSTEM : REPORT_SYSTEM}${cards ? `\n${CARD_RULES}` : ""}\n\n<design theme="${meta.slug}">\n${design || `${meta.name}: ${meta.tagline}`}\n</design>`;
 }
 
 export type ReportStreamOpts = {
@@ -78,6 +89,8 @@ export type ReportStreamOpts = {
   history: { role: "user" | "assistant"; content: string }[];
   instruction: string; markdown: string; data: DeckData;
   slideIndex: number | null; sources: SourceFile[];
+  /** The reviewed product cards this request is about. */
+  knowledge: CardSelection;
   /** Set on a further call of the same turn, after one that was cut off or rejected. */
   repair?: Repair | null;
   /** Aborting stops the model request (client went away). */
@@ -96,7 +109,8 @@ export function reportUserMessage(o: ReportStreamOpts) {
   const language = !o.page ? `Report language: ${o.lang}`
     : o.markdown.trim() ? "Page language: the language the current page is written in, whatever language the instruction is in. Only an instruction that asks for a translation or names another language changes it"
     : `Page language: the language the instruction at the end is written in, unless it asks for another one. When the instruction only asks to make or update the page from the files and says nothing more, use the language the files are written in (the page was started in ${o.lang})`;
-  return `${language}\n\nThe author's company: ${o.company} (a known fact: where the page names the sender, use it instead of a placeholder)\n\nSource files:\n${sourcesText(o.sources)}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${dataText(Object.values(o.data.values), Object.values(o.data.charts))}\n\n${scope}\n\nInstruction: ${o.instruction}`;
+  const cards = o.knowledge.cards.length ? `\n\nReviewed product cards:\n${cardsText(o.knowledge)}` : "";
+  return `${language}\n\nThe author's company: ${o.company} (a known fact: where the page names the sender, use it instead of a placeholder)\n\nSource files:\n${sourcesText(o.sources)}${cards}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${dataText(Object.values(o.data.values), Object.values(o.data.charts))}\n\n${scope}\n\nInstruction: ${o.instruction}`;
 }
 
 const problem = (r: Repair) => r.cause.kind === "truncated" ? "it reached the output length limit and was cut off" : `it was rejected: ${r.cause.reason}`;
@@ -143,7 +157,7 @@ export async function* streamReport(opts: ReportStreamOpts): AsyncGenerator<stri
     yield { stop: "complete", usage: null };
     return;
   }
-  yield* streamText({ system: reportSystem(opts.theme, opts.page), messages: reportMessages(opts), maxTokens: 16000, signal: opts.signal });
+  yield* streamText({ system: reportSystem(opts.theme, opts.page, opts.knowledge.cards.length > 0), messages: reportMessages(opts), maxTokens: 16000, signal: opts.signal });
 }
 
 // ---------- mock (WEBDECK_AI_MOCK=1), modelled on examples/fixtures/report-zh.md ----------
@@ -174,13 +188,26 @@ const MOCK_SLIDES = [
   "<!-- .class: center -->\n## 需要的支持\n\n仓库增加两名临时工，十月前到位",
 ];
 
+/** A slide that cites the first product card's numbers, the way a real answer would. */
+function mockCard(o: ReportStreamOpts) {
+  const card = o.knowledge.cards[0];
+  if (!card) return { values: [], slides: [] };
+  const values = cardFacts(card).flatMap(({ field, text }, i) => {
+    const number = field === "name" || field === "description" ? undefined : text.match(/\d[\d,]*(?:\.\d+)?/)?.[0];
+    return number ? [{ key: `card_${i}`, label: field, value: Number(number.replaceAll(",", "")), source: { kind: "card", cardId: card.id, field } }] : [];
+  });
+  return { values, slides: [`## ${card.model}\n\n${values.map((v) => `- ${v.label}：{{v:${v.key}}}`).join("\n")}`] };
+}
+
 async function* mockChunks(o: ReportStreamOpts): AsyncGenerator<string> {
   // Cite the first attached spreadsheet, so a matching local sample file verifies like real output.
   const sheetFile = o.sources.find((f) => f.sheets?.length);
-  const data = sheetFile ? JSON.stringify(MOCK_DATA).replaceAll('"fileId":"q3-sales.xlsx"', `"fileId":${JSON.stringify(sheetFile.id)}`) : JSON.stringify(MOCK_DATA);
+  const fromCard = mockCard(o);
+  const written = JSON.stringify({ ...MOCK_DATA, values: [...MOCK_DATA.values, ...fromCard.values] });
+  const data = sheetFile ? written.replaceAll('"fileId":"q3-sales.xlsx"', `"fileId":${JSON.stringify(sheetFile.id)}`) : written;
   const cited = sheetFile?.name ?? "q3-sales.xlsx";
   const text = !/[\p{L}\p{N}]/u.test(o.instruction) ? "<reply>想做什么内容？说一句就行，比如「给客户做一份报价」。</reply>" : o.slideIndex === null
-    ? `<data>${data}</data>\n${MOCK_SLIDES.map((s) => `<slide>\n${s}\n</slide>`).join("\n")}\n<reply>已生成 8 页：结论、收入、客户、风险、下一步。流失原因和前三客户占比标了待补充；收入数字来自 ${cited}。</reply>`
+    ? `<data>${data}</data>\n${[...MOCK_SLIDES, ...fromCard.slides].map((s) => `<slide>\n${s}\n</slide>`).join("\n")}\n<reply>已生成初稿：结论、收入、客户、风险、下一步。流失原因和前三客户占比标了待补充；收入数字来自 ${cited}。</reply>`
     : `<data>${JSON.stringify({ values: [], charts: [] })}</data>\n<slide>\n${o.markdown.trim()}\n\n<!-- revised: ${o.instruction} -->\n</slide>\n<reply>已按要求改了第 ${o.slideIndex + 1} 页。</reply>`;
   for (let i = 0; i < text.length; i += MOCK_CHUNK) yield text.slice(i, i + MOCK_CHUNK);
 }

@@ -3,18 +3,24 @@ import { useState } from "react";
 import { formatValue, type DeckData, type DeckValue } from "@webdeck/deck";
 import { useFmt, useT } from "@/components/i18n";
 import type { T } from "@/lib/i18n/core";
+import { FIELD_LABELS, SPEC_FIELD } from "@/lib/knowledge/cards";
 import { editText, originalText, parseEditInput, slideValueKeys } from "@/lib/slides/studio";
 import { updateValue } from "@/app/(admin)/slides/actions";
 
 const OPS: Record<string, string> = { sum: "合计", diff: "差", product: "乘积", pct_change: "增长率", ratio: "比值", avg: "平均" };
 
-/** Where a value comes from, in words: file · sheet · cell, file · page, or the formula. */
+/** Where a value comes from, in words: file · sheet · cell, file · page, card · field · file · page, or the formula. */
 function sourceText(v: DeckValue, data: DeckData, files: Record<string, string>, t: T): string {
   const src = v.source;
   if (!src) return t(v.origin === "claude" ? "来自 Claude 对话" : "无来源");
   if (src.kind === "derived") {
     const inputs = src.of.map((k) => data.values[k]?.label || k).join("、");
     return `${t("公式")}：${t(OPS[src.op] ?? src.op)}（${inputs}）`;
+  }
+  if (src.kind === "card") {
+    const field = src.field.startsWith(SPEC_FIELD) ? src.field.slice(SPEC_FIELD.length) : t(FIELD_LABELS[src.field] ?? src.field);
+    const read = src.file ? [src.file, ...(src.page ? [t("第 {n} 页", { n: src.page })] : [])] : [t("手工录入")];
+    return [t("知识库"), src.card, field, ...read].filter(Boolean).join(" · ");
   }
   const file = files[src.fileId];
   if (!file) return t("文件已删除");

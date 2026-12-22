@@ -3,7 +3,6 @@ import { db } from "@/lib/db";
 import { glossary, knowledgeFiles, productCards } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
 import { aiAvailable, MOCK } from "@/lib/ai/client";
-import { storageMode } from "@/lib/storage";
 import { LANGS } from "@/lib/templates";
 import { Empty, Field, PageHeader, Tabs } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
@@ -34,7 +33,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader title={t("知识库")} eyebrow={m.org.name}>
-        {t("把产品目录、报价单、公司介绍喂进来，agent 只会引用这里「已审核」的事实。")}{!aiAvailable() && <span className="ml-2 pill ">{t("未配置 AI 密钥：PDF / PPT 不会自动抽取，Excel / CSV 仍可解析")}</span>}{MOCK && <span className="ml-2 pill ">{t("AI mock 模式")}</span>}
+        {t("把产品目录和报价单传上来，整理成产品卡片。AI 写页面时会引用与要求相关、「已审核」的卡片；幻灯片里引用的数字，可以在工作台的「数据」里看到来源。")}{!aiAvailable() && <span className="ml-2 pill ">{t("未配置 AI 密钥：PDF / PPT 不会自动抽取，Excel / CSV 仍可解析")}</span>}{MOCK && <span className="ml-2 pill ">{t("AI mock 模式")}</span>}
       </PageHeader>
       {sp.error && <p className="mb-4 note-warn">{translateMsg(lang, sp.error)}</p>}
       {sp.queued && <p className="mb-4 note">{t("已收到，正在后台抽取产品卡片。刷新页面查看进度。")}</p>}
@@ -79,7 +78,6 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
               <Field label={t("网址")}><input name="url" className="input" placeholder="https://www.yourcompany.com/products" /></Field>
               <button className="btn-ghost" type="submit">{t("抓取")}</button>
             </form>
-            <p className="px-1 text-[12px] text-muted">{t("文件存储：")}{t(storageMode === "s3" ? "对象存储" : "数据库（开发模式，上线请配置 S3 兼容存储）")}</p>
           </aside>
         </div>
       )}
@@ -87,7 +85,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
       {tab === "cards" && (
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-[14px] text-muted">{t("未审核的卡片默认不会被 agent 引用。点开卡片可以逐字段修改；修改后的值失去原始来源标记。")}</p>
+            <p className="text-[14px] text-muted">{t("未审核的卡片不会被 AI 引用。点开卡片可以逐字段修改；修改后的值失去原始来源标记。")}</p>
             {isAdmin && cards.some((c) => !c.approved) && <form action={approveAll}><button className="btn-ghost h-8" type="submit">{t("全部标为已审核")}</button></form>}
           </div>
           {cards.length === 0 ? <Empty title={t("还没有产品卡片")}>{t("上传资料后自动生成，或者在下方手工录入一张。")}</Empty> : (
@@ -129,7 +127,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                         </div>
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-3">
-                        <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" name="approved" defaultChecked={c.approved} /> {t("已审核，agent 可以引用")}</label>
+                        <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" name="approved" defaultChecked={c.approved} /> {t("已审核，AI 可以引用")}</label>
                         <div className="flex gap-2">
                           <button className="btn-primary h-8" type="submit">{t("保存")}</button>
                           <button className="btn-ghost h-8" type="submit" formAction={deleteCard}>{t("删除卡片")}</button>

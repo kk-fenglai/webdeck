@@ -113,7 +113,7 @@ export type PublishSettings = { password?: string | null; clearPassword?: boolea
 async function reportEmbedFor(deck: Deck, data: DeckData, exec: DbExecutor) {
   const [dept] = deck.departmentId ? await exec.select({ name: departments.name }).from(departments).where(eq(departments.id, deck.departmentId)).limit(1) : [];
   const [owner] = await exec.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, deck.ownerId)).limit(1);
-  const fileIds = [...new Set(Object.values(data.values).flatMap((v) => (v.source && v.source.kind !== "derived" ? [v.source.fileId] : [])))];
+  const fileIds = [...new Set(Object.values(data.values).flatMap((v) => (v.source && "fileId" in v.source ? [v.source.fileId] : [])))];
   const userIds = [...new Set(Object.values(data.values).flatMap((v) => (v.edited ? [v.edited.by] : [])))];
   const [files, editors] = await Promise.all([
     fileIds.length ? exec.select({ id: knowledgeFiles.id, name: knowledgeFiles.name }).from(knowledgeFiles).where(and(eq(knowledgeFiles.orgId, deck.orgId), inArray(knowledgeFiles.id, fileIds))) : [],

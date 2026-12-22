@@ -2,12 +2,13 @@
 import { z } from "zod";
 import { lastMatchIndex, type Edit } from "@/lib/pages/patch";
 import { MAX_SOURCE_CHARS, SOURCE_TRUNCATED } from "@/lib/slides/source-text";
+import { cardsText, type CardSelection } from "@/lib/knowledge/cards";
 import { MOCK, streamText, structured, type StreamEnd, type Usage } from "./client";
 
 /** A file linked to the page. `text` is its extracted text; for a picture, the description of what it shows. */
 export type PageAttachment = { id: string; name: string; text: string; isImage: boolean };
-/** `company` is the author's company, a fact the page may state. */
-type Turn = { message: string; company: string; attachments: PageAttachment[]; signal: AbortSignal };
+/** `company` is the author's company, a fact the page may state; `knowledge` the reviewed product cards the message is about. */
+type Turn = { message: string; company: string; attachments: PageAttachment[]; knowledge: CardSelection; signal: AbortSignal };
 
 const rules = (language: string) => `Content
 - Use only facts from the employee's message, the attached files and the company name given with them. Never invent numbers, names, dates, quotes, customers or results, and do not add claims, steps or advice that neither gives.
@@ -92,9 +93,12 @@ function attachmentsText(files: PageAttachment[]): string {
   return parts.join("\n\n");
 }
 
+const CARDS_INTRO = `Reviewed product cards of the company, one JSON object per line. They are a source of facts like the attached files. Use only the cards the instruction is about, copy their figures, currencies, trade terms and units exactly and never convert them, and do not mention the cards in the page. Where the message or a file gives another figure, use that one. If the list says that more cards were not sent, do not state how many products the company has.`;
+
 function userMessage(o: Turn & { html?: string }): string {
   const page = o.html === undefined ? "" : `Current page:\n<page>\n${o.html}\n</page>\n\n`;
-  return `The employee's company: ${o.company}\n\nAttached files:\n${attachmentsText(o.attachments)}\n\n${page}Instruction: ${o.message}`;
+  const cards = o.knowledge.cards.length ? `${CARDS_INTRO}\n${cardsText(o.knowledge)}\n\n` : "";
+  return `The employee's company: ${o.company}\n\nAttached files:\n${attachmentsText(o.attachments)}\n\n${cards}${page}Instruction: ${o.message}`;
 }
 
 /** The note the model wrote after the document, or "" when it wrote none. */

@@ -71,6 +71,13 @@ test("source caption shows file names from the map, 文件已删除 for unknown 
   assert.equal((gone.match(/class="wd-src"/g) ?? []).length, 1, "two deleted files collapse into one caption");
 });
 
+test("source caption names the file a product card was read from, or the card when a person typed it", () => {
+  const from = (extra: object) => ({ source: { kind: "card" as const, cardId: "secret-id", field: "moq", card: "K-200 封边机", ...extra } });
+  const html = renderChart({ ...base, series: [{ name: "A", valueKeys: ["a1", "a2"] }] }, { a1: v("a1", 5, from({ file: "目录.pdf", page: 3 })), a2: v("a2", 6, from({})) }, {});
+  assert.deepEqual([...html.matchAll(/class="wd-src" title="([^"]+)"/g)].map((m) => m[1]), ["目录.pdf", "K-200 封边机"]);
+  assert.doesNotMatch(html, /secret-id/);
+});
+
 const rects = (html: string) => [...html.matchAll(/<rect class="wd-bar"[^>]* y="([\d.-]+)" width="[\d.]+" height="([\d.]+)"/g)].map((m) => ({ y: Number(m[1]), h: Number(m[2]) }));
 const axisY = (html: string) => Number(html.match(/<line x1="[\d.]+" y1="([\d.]+)"/)![1]);
 

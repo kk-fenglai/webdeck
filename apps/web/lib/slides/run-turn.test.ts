@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { reportMessages, type ReportStreamOpts, type StreamEnd } from "../ai/slides";
 import type { decks, orgs } from "../db/schema";
+import type { KnowledgeCard } from "../knowledge/cards";
 import { runTurn, type TurnEvent, type TurnIo } from "./run-turn";
 
 type Part = string | StreamEnd | Error;
@@ -14,7 +15,7 @@ const data = (values: { key: string; value: number }[]) => `<data>${JSON.stringi
 const slide = (md: string) => `<slide>\n${md}\n</slide>`;
 
 /** A turn whose model calls play the given scripts in order; a call beyond the scripts fails the test. */
-function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal; afterCall?: (n: number) => void; mayAsk?: boolean } = {}) {
+function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal; afterCall?: (n: number) => void; mayAsk?: boolean; message?: string; cards?: Record<string, KnowledgeCard[]> } = {}) {
   const calls: ReportStreamOpts[] = [];
   const events: TurnEvent[] = [];
   const saved: Saved[] = [];
@@ -37,11 +38,12 @@ function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal;
     save: async (t) => { saved.push(t); return { versionId: "v1", markdown: t.slides.join("\n\n---\n\n"), data: { values: {}, charts: {} }, notices: [] }; },
     reply: async (r) => { replies.push(r.reply); },
     log: async (row) => { logs.push(row); },
+    cards: async (orgId) => o.cards?.[orgId] ?? [],
   };
   const outcome = runTurn({
     deck: { id: "deck-1", theme: "default", lang: "zh-CN", title: "季度汇报", markdown: "# 旧的一页" } as typeof decks.$inferSelect,
     org: { id: "org-1", name: "小王家具厂", brand: {} } as typeof orgs.$inferSelect, userId: "user-1",
-    message: "写第三季度汇报", slideIndex: o.slideIndex ?? null, slides: ["# 一", "## 二", "## 三"], page: true,
+    message: o.message ?? "写第三季度汇报", slideIndex: o.slideIndex ?? null, slides: ["# 一", "## 二", "## 三"], page: true,
     stored: [], data: { values: {}, charts: {} }, sources: [], mayAsk: o.mayAsk ?? true, signal: o.signal, onEvent: (ev) => events.push(ev),
   }, io);
   const slides = () => events.flatMap((ev) => (ev.type === "slide" ? [[ev.index, ev.markdown]] : []));
@@ -205,4 +207,26 @@ test("a change to a page keeps the page's language and the author's company is a
   assert.match(sent("# 旧的一页"), /^Page language: the language the current page is written in/);
   assert.match(sent(""), /^Page language: the language the instruction at the end is written in/);
   assert.match(sent(""), /小王家具厂/);
+});
+
+const card = (id: string, model: string): KnowledgeCard => ({
+  id, model, name: "封边机", category: null, description: null, specs: {}, priceRange: null, moq: { value: "5 台" }, certs: null, leadTime: null, packing: null,
+});
+
+test("every call of a turn gets the company's own cards that the instruction is about", async () => {
+  const t = turn([
+    [slide("# 封面"), "<slide>\n半", end("truncated")],
+    [slide("## 二"), "<reply>好了</reply>", end()],
+  ], { message: "写 K-200 的报价", cards: { "org-1": [card("mine", "K-200"), card("unasked", "Z-9")], "org-2": [card("theirs", "K-200")] } });
+  assert.equal((await t.outcome).status, "saved");
+  assert.deepEqual(t.calls.map((c) => c.knowledge.cards.map((k) => k.id)), [["mine"], ["mine"]]);
+  const sent = reportMessages(t.calls[0])[0].content;
+  assert.match(sent, /"id":"mine"/);
+  assert.match(sent, /"moq":"5 台"/);
+});
+
+test("a turn without matching cards sends no card section", async () => {
+  const t = turn([[slide("# 封面"), "<reply>好了</reply>", end()]], { cards: { "org-1": [card("a", "K-200")] } });
+  await t.outcome;
+  assert.doesNotMatch(reportMessages(t.calls[0])[0].content, /product cards/i);
 });
