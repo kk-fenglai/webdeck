@@ -94,7 +94,7 @@ export const withCode = <E extends Error>(e: E, why: string) => Object.assign(e,
 const oneWord = (v: unknown) => (typeof v !== "string" || /^[\w./:-]{1,80}$/.test(v) ? v : "?");
 
 /**
- * The only way anything is written to the server log (lint-log.config.mjs refuses `console` everywhere else): what failed,
+ * The only way anything is written to the server log (lint-rules.config.mjs refuses `console` everywhere else): what failed,
  * where, and of the error only what errorFields picks. Without an error the step says it all.
  */
 export function logFailure(step: Step, ...failure: [] | [e: unknown, at?: At]) {

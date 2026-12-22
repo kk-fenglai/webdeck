@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "lint:log": "eslint -c lint-log.config.mjs --no-inline-config .",
+    "lint:rules": "eslint -c lint-rules.config.mjs --no-inline-config .",
     "typecheck": "tsc --noEmit",
     "check:theme": "node --import tsx scripts/check-theme.mjs",
     "check:pdf": "node --import tsx scripts/check-pdf.mjs",
@@ -15,7 +15,7 @@
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
-    "prebuild": "npm run lint:log && node ../../packages/deck/scripts/gen-runtime.mjs && node scripts/migrate-if-db.mjs",
+    "prebuild": "npm run lint:rules && node ../../packages/deck/scripts/gen-runtime.mjs && node scripts/migrate-if-db.mjs",
     "postbuild": "npm run check:pdf -- --in-vercel-build",
     "predev": "node ../../packages/deck/scripts/gen-runtime.mjs"
   },
