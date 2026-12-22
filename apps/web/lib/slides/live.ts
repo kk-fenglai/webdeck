@@ -1,6 +1,6 @@
 // Whether the public link shows what the studio shows. Pure, no DB.
 import { isDeepStrictEqual } from "node:util";
-import { esc } from "../../../../packages/deck/src/markdown";
+import { esc } from "../../../../packages/deck/src/html";
 import type { DeckData } from "../../../../packages/deck/src/data";
 
 /**

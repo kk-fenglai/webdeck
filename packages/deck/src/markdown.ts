@@ -2,6 +2,8 @@
 import { Marked, marked, type Token, type Tokens } from "marked";
 import { renderChart } from "./chart";
 import { dropRepeatedUnit, formatValue, isMissing, type DeckData } from "./data";
+import { esc, stripComments } from "./html";
+import { missingMarks } from "./missing";
 import { RUNTIME_CSS, RUNTIME_JS } from "./runtime.generated";
 import { DEFAULT_LANG, wordsFor, type Words } from "./words";
 import { fontLinks, getTheme, splitThemeCss, type ThemeSlug } from "./themes";
@@ -27,7 +29,10 @@ export type BuildOptions = {
   data?: DeckData;
   /** source file id → name; given, each chart names where its numbers come from (see renderChart) */
   fileNames?: Record<string, string>;
-  /** when the page was published, written to <script type="application/json" id="webdeck-data"> */
+  /**
+   * When the page was published, written to <script type="application/json" id="webdeck-data">. Given, the page is the one
+   * readers get: without the comments of its Markdown, and without the keys of its values and charts.
+   */
   publishedAt?: Date;
   /**
    * Studio preview only: every block of text that can be edited in place carries `data-wd-at="start:end"`, the range of
@@ -82,20 +87,19 @@ export function slideSpans(body: string): { start: number; end: number }[] {
 const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };
 export const decodeEntities = (s: string) => s.replace(/&(#\d+|#x[0-9a-f]+|\w+);/gi, (m, e: string) => e[0] === "#" ? String.fromCodePoint(e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : (ENT[e] ?? m));
 
-export const esc = (s: unknown) =>
-  String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
-
-const missing = (key: string, w: Words, attrs = "") => `<span class="wd-todo"${attrs}>${w.missing}${esc(key)}</span>`;
+/** What every slide of one page is rendered with. `readers`: the page is published, so it carries no comments and no keys. */
+type Page = { w: Words; data?: DeckData; fileNames?: Record<string, string>; readers: boolean };
 
 /** A {{v:key}} with the inline marks that close right after it and the text up to the next tag or reference. */
 const VALUE_THEN_TEXT = /(\{\{v[:：]\s*([\w.-]+)\s*\}\})((?:<\/(?:strong|em|del|a)>)*)([^<{]*)/g;
 
 /** Replaces {{chart:key}} paragraphs and {{v:key}} references, leaving <code>/<pre> content untouched. */
-function applyDataRefs(html: string, w: Words, data?: DeckData, fileNames?: Record<string, string>, editable = false): string {
+function applyDataRefs(html: string, { w, data, fileNames, readers }: Page, editable = false): string {
+  const missing = (key: string, attrs = "") => missingMarks([key], data?.values, w, readers, attrs);
   const raw = (match: string) => (editable ? ` data-wd-raw="${esc(decodeEntities(match))}"` : "");
   html = html.replace(/<p>\s*\{\{chart[:：]\s*([\w.-]+)\s*\}\}\s*<\/p>/g, (_, key: string) => {
     const chart = data?.charts[key];
-    return chart ? renderChart(chart, data!.values, fileNames, w) : `<p>${missing(key, w)}</p>`;
+    return chart ? renderChart(chart, data!.values, fileNames, w, readers) : `<p>${missing(key)}</p>`;
   });
   return html
     .split(/(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>)/g)
@@ -105,12 +109,12 @@ function applyDataRefs(html: string, w: Words, data?: DeckData, fileNames?: Reco
         .replace(VALUE_THEN_TEXT, (_, m: string, key: string, close: string, after: string) => {
           const v = data?.values[key];
           return v && !isMissing(v)
-            ? `<span class="wd-v" data-key="${esc(key)}"${raw(m)}>${esc(formatValue(v))}</span>${close}${dropRepeatedUnit(v, after)}`
-            : missing(key, w, raw(m)) + close + after;
+            ? `<span class="wd-v"${readers ? "" : ` data-key="${esc(key)}"`}${raw(m)}>${esc(formatValue(v))}</span>${close}${dropRepeatedUnit(v, after)}`
+            : missing(key, raw(m)) + close + after;
         })
         .replace(/\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g, (_, key: string) => {
           const chart = data?.charts[key];
-          return chart ? renderChart(chart, data!.values, fileNames, w) : missing(key, w);
+          return chart ? renderChart(chart, data!.values, fileNames, w, readers) : missing(key);
         });
     })
     .join("");
@@ -244,13 +248,26 @@ function editableHtml(md: string, w: Words, base: number): string {
     .join("");
 }
 
+/** Code, which matches first and is left as it is, or a layout instruction: `<!-- .class: cover -->`, `<!-- steps -->`. */
+const DIRECTIVE = new RegExp([
+  "^[ \\t]*(`{3,}(?![^\\n]*`)|~{3,})[^\\n]*(?:\\n(?![ \\t]*\\1[`~]*[ \\t]*$)[^\\n]*)*(?:\\n[^\\n]*)?",
+  "(?<!`)(`+)(?!`)[^\\n]*?(?<!`)\\2(?!`)",
+  "<!--\\s*\\.class:\\s*([\\w\\s-]+?)\\s*-->",
+  "<!--\\s*(steps)\\s*-->",
+].join("|"), "gm");
+
 /** `at` is where `md` starts in the deck source; given, the slide is rendered editable. */
-function renderSlide(md: string, i: number, w: Words, data?: DeckData, fileNames?: Record<string, string>, at?: number): { html: string; title: string } {
+function renderSlide(md: string, i: number, page: Page, at?: number): { html: string; title: string } {
+  const { w } = page;
   const source = md;
   const classes = ["slide"];
-  md = md.replace(/<!--\s*\.class:\s*([\w\s-]+?)\s*-->/g, (_, c: string) => { classes.push(...c.split(/\s+/)); return ""; });
   let useSteps = false;
-  md = md.replace(/<!--\s*steps\s*-->/g, () => { useSteps = true; return ""; });
+  md = md.replace(DIRECTIVE, (match: string, _fence, _tick, names?: string, steps?: string) => {
+    if (names) classes.push(...names.split(/\s+/));
+    else if (steps) useSteps = true;
+    else return match;
+    return "";
+  });
 
   let notes = "";
   const n = md.split(/^\?\?\?\s*$/m);
@@ -258,14 +275,14 @@ function renderSlide(md: string, i: number, w: Words, data?: DeckData, fileNames
 
   md = inlineMarks(md, w, false);
 
-  let html = applyDataRefs(at === undefined ? (marked.parse(md.trim(), { async: false }) as string) : editableHtml(source.split(/^\?\?\?\s*$/m)[0], w, at), w, data, fileNames, at !== undefined);
+  let html = applyDataRefs(at === undefined ? (marked.parse(md.trim(), { async: false }) as string) : editableHtml(source.split(/^\?\?\?\s*$/m)[0], w, at), page, at !== undefined);
   if (useSteps) html = html.replace(/<li>/g, '<li class="wd-step">');
   if (classes.includes("split")) {
     const parts = html.split(/(?=<h3[\s>])/);
     const head = parts[0].startsWith("<h3") ? "" : (parts.shift() as string);
     if (parts.length) html = head + parts.map((p) => `<div class="col">\n${p}</div>`).join("\n");
   }
-  const notesHtml = notes.trim() ? `\n  <aside class="notes">${applyDataRefs(marked.parse(notes.trim(), { async: false }) as string, w, data, fileNames)}</aside>` : "";
+  const notesHtml = notes.trim() ? `\n  <aside class="notes">${applyDataRefs(marked.parse(notes.trim(), { async: false }) as string, page)}</aside>` : "";
   const title = decodeEntities((html.match(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/)?.[1] ?? w.slide(i + 1)).replace(/<[^>]+>/g, "")).trim();
   return { html: `<section class="${classes.join(" ")}" data-index="${i + 1}">\n${html}${notesHtml}\n</section>`, title };
 }
@@ -276,10 +293,10 @@ export function buildDeck(src: string, opts: BuildOptions): BuildResult {
   const slides = splitSlides(parsed.body);
   const bodyStart = src.length - parsed.body.length;
   const spans = opts.editable ? slideSpans(parsed.body) : [];
-  const words = wordsFor(meta.lang || undefined);
+  const page: Page = { w: wordsFor(meta.lang || undefined), data: opts.data, fileNames: opts.fileNames, readers: !!opts.publishedAt };
   const rendered = slides.map((s, i) => {
     const span = spans.length === slides.length && parsed.body.slice(spans[i].start, spans[i].end) === s ? spans[i] : undefined;
-    return renderSlide(s, i, words, opts.data, opts.fileNames, span && bodyStart + span.start);
+    return renderSlide(s, i, page, span && bodyStart + span.start);
   });
   const html = renderDocument(meta, rendered.map((r) => r.html), opts);
   return { html, slides: rendered.length, meta, slideTitles: rendered.map((r) => r.title) };
@@ -309,7 +326,7 @@ ${cssAfter}</style>
 </head>
 <body>
 <main class="wd-deck">
-${slides.join("\n\n")}
+${opts.publishedAt ? stripComments(slides.join("\n\n")) : slides.join("\n\n")}
 </main>
 <script>
 ${RUNTIME_JS}

@@ -6,7 +6,7 @@ import { requireProject } from "@/lib/tenant";
 import { accessFor, levelFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
 import { lockView } from "@/lib/pages/lock";
-import { currentPageVersion } from "@/lib/publish";
+import { currentPageVersion, loadPublication } from "@/lib/publish";
 import { htmlPlaceholders } from "@/lib/slides/placeholders";
 import { shareUrl } from "@/lib/urls";
 import { PageStudio } from "@/components/page-studio";
@@ -59,6 +59,8 @@ export default async function FreePage({ params, searchParams }: { params: Promi
   // Readers' emails and the link's settings are for the people who work on the page, not for viewers.
   const canEdit = can(access.level, "edit", access);
   const current = canEdit ? await currentPageVersion(deck.id) : null;
+  const live = canEdit && pub ? await loadPublication(pub.slug) : null;
+  const outdated = !!live && (latest > live.pub.version || live.title !== deck.title);
 
   return (
     <PageStudio
@@ -75,7 +77,7 @@ export default async function FreePage({ params, searchParams }: { params: Promi
       lock={lock}
       initialQuery={initialQuery}
       slots={canEdit ? {
-        publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={latest > (pub?.version ?? latest)} placeholders={htmlPlaceholders(current?.html ?? "")} published={initialQuery.published}
+        publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={htmlPlaceholders(current?.html ?? "")} published={initialQuery.published}
           actions={{ publish: publishPage, revoke: revokePageLink }} canManage={access.level === "manage"} />,
         analytics: <PageAnalyticsPanel pub={pub ?? null} />,
         answers: <PageAnswersPanel deckId={deck.id} pub={pub ?? null} />,

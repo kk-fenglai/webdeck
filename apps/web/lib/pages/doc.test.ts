@@ -121,6 +121,19 @@ test("a reader token stops working once its publication is revoked or moves on",
   }
 });
 
+test("a reader's document has no prompts, ids or comments, and the studio's is unchanged", async () => {
+  const html = `<!doctype html><html><head><title>T</title><style>img[data-wd-gen]{background:#eee}/* <!-- css --> */</style></head><body><!-- for the AI: file-9 --><img data-wd-gen="a > secret &quot;prompt&quot;" data-wd-aspect="4:3" alt="Our hall"><img DATA-WD-FILE='file-1' alt="Logo"><img alt="Team" data-wd-img="a"><img data-wd-img="other-deck"><p title="<!-- kept -->">1 &lt;!-- 2</p><script>var s = "<!-- kept -->"</script><pre>&lt;!-- code --&gt;</pre></body></html>`;
+  const load = { ...loader(), version: async () => ({ html, deckId: "deck-1" }) };
+  const reader = await (await serveDoc(await signDocToken("ver-1", false, HOUR, "pub-1"), load)).text();
+  for (const s of ["secret", "file-1", "file-9", "other-deck", '"a"']) assert.ok(!reader.includes(s), s);
+  for (const s of [
+    '<body><img data-wd-gen="" data-wd-aspect="4:3" alt="Our hall"><img data-wd-file="" alt="Logo"><img alt="Team" data-wd-img="" src="https://app.test/api/pages/img/',
+    '<p title="<!-- kept -->">1 &lt;!-- 2</p><script>var s = "<!-- kept -->"</script><pre>&lt;!-- code --&gt;</pre>', "/* <!-- css --> */",
+  ]) assert.ok(reader.includes(s), s);
+  const studio = await (await serveDoc(await signDocToken("ver-1", true, HOUR), load)).text();
+  for (const s of ['data-wd-gen="a > secret &quot;prompt&quot;"', "DATA-WD-FILE='file-1'", "<!-- for the AI: file-9 -->", 'data-wd-img="a"']) assert.ok(studio.includes(s), s);
+});
+
 test("a preview token needs no publication", async () => {
   const res = await serveDoc(await signDocToken("ver-1", true, HOUR), loader(null));
   assert.equal(res.status, 200);
