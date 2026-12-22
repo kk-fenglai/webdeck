@@ -65,7 +65,7 @@ export async function requestEmailChange(formData: FormData) {
   const { token, hash, expiresAt } = newEmailChange(new Date());
   await db.update(users).set({ pendingEmail: email, pendingEmailHash: hash, pendingEmailExpires: expiresAt }).where(eq(users.id, m.user.id));
   const link = appUrl(`/api/account/confirm-email?token=${token}`);
-  const sent = await sendEmail({
+  const em = await sendEmail({
     to: email,
     subject: "确认你的 WebDeck 登录邮箱",
     // theme-lint:off — email HTML, not workspace UI
@@ -78,10 +78,9 @@ export async function requestEmailChange(formData: FormData) {
     </div>`,
     // theme-lint:on
     text: `确认新的 WebDeck 登录邮箱：${link}`,
-  });
-  if (!sent.ok) redirect(`${PAGE}?em=send`);
+  }, { sent: () => "sent", notSent: () => "send", unsure: () => "unsure" });
   revalidatePath(PAGE);
-  redirect(`${PAGE}?em=sent`);
+  redirect(`${PAGE}?em=${em}`);
 }
 
 export async function cancelEmailChange() {

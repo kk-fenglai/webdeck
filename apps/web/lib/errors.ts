@@ -68,8 +68,8 @@ function errorFields(e: unknown): Fields {
 /** What a log line says failed. A closed list, so no text made at run time fits; a new place to log from adds its own. */
 type Step =
   | "AI call failed" | "AI is unavailable: OPENAI_API_KEY is not set" | "AI is unavailable: the provider rejected OPENAI_API_KEY (HTTP 401)"
-  | "chat turn" | "close pool" | "connector" | "connector upload" | "delete stored file" | "failed" | "logRun"
-  | "mail is not configured: RESEND_API_KEY is not set" | "name page" | "notify" | "page doc" | "page image" | "pdf export"
+  | "chat turn" | "close pool" | "connector" | "connector upload" | "delete stored file" | "failed" | "invite mail" | "logRun"
+  | "mail is not configured: RESEND_API_KEY is not set" | "name page" | "notice to the old sign-in address" | "notify" | "page doc" | "page image" | "pdf export"
   | "release page lock" | "revalidate after page rename" | "sign-in";
 
 /** Where it failed: ids, names from our own code and numbers. */
@@ -80,6 +80,9 @@ export type At = {
   ms?: number; afterMs?: number; chars?: number;
 };
 type Staged = At & { stage: NonNullable<At["stage"]> };
+/** `e` with the reason as its code. The log keeps a code only when it is one word. */
+export const withCode = <E extends Error>(e: E, why: string) => Object.assign(e, { code: why.replace(/[^\w.]+/g, "-") });
+
 /** An id or a name is one word; anything else someone put in its place shows as "?". */
 const oneWord = (v: unknown) => (typeof v !== "string" || /^[\w./:-]{1,80}$/.test(v) ? v : "?");
 

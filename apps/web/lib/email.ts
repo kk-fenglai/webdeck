@@ -4,24 +4,42 @@ import { codeOf, noConnection, printMail } from "@/lib/errors";
 
 export type Mail = { to: string; subject: string; html: string; text?: string };
 
+/**
+ * What to do with each way a mail can end; a caller has to say all three. `why` is a status and error code of Resend's, or a
+ * state: its message can name other addresses of the account.
+ */
+export type MailEnds<T> = {
+  sent: () => T;
+  /** Refused, or there is no key to send with: certainly no mail. */
+  notSent: (why: string) => T;
+  /** No answer, or one that does not settle it: the mail may arrive. Sending it again is for a person to decide. */
+  unsure: (why: string) => T;
+};
+
 export const mailFrom = () => filled(process.env.EMAIL_FROM) ?? "WebDeck <onboarding@resend.dev>";
 
-/**
- * Sends via Resend when configured; otherwise prints the mail to the server console (development), except on Vercel,
- * where the mail counts as not sent. `error` is Resend's status and error code: its message can name other addresses of the account.
- */
-export async function sendEmail(mail: Mail): Promise<{ ok: boolean; error?: string }> {
+/** A person waits for this. Every caller runs far longer: Vercel stops a function after 300 s unless it asks for less, and none that sends mail does. */
+const ANSWER_WITHIN_MS = 10_000;
+
+/** Sends via Resend when configured; otherwise prints the mail to the server console (development), except on Vercel, where it is not sent. */
+export async function sendEmail<T>(mail: Mail, ends: MailEnds<T>): Promise<T> {
   const key = process.env.RESEND_API_KEY;
-  if (!key) return printMail({ to: mail.to, subject: mail.subject, body: mail.text ?? mail.html }) ? { ok: true } : { ok: false, error: "not configured" };
+  if (!key) return printMail({ to: mail.to, subject: mail.subject, body: mail.text ?? mail.html }) ? ends.sent() : ends.notSent("not configured");
+  const [end, why] = await askResend(key, mail);
+  return ends[end](why);
+}
+
+async function askResend(key: string, mail: Mail): Promise<[end: keyof MailEnds<unknown>, why: string]> {
+  const signal = AbortSignal.timeout(ANSWER_WITHIN_MS);
   try {
-    const resend = new Resend(key);
-    const { error } = await resend.emails.send({
-      from: mailFrom(),
-      to: mail.to, subject: mail.subject, html: mail.html, text: mail.text,
-    });
-    if (error) return { ok: false, error: [error.statusCode && `HTTP ${error.statusCode}`, codeOf(error.name)].filter(Boolean).join(" ") || "error" };
-    return { ok: true };
+    const { data, error } = await new Resend(key).emails.send({ from: mailFrom(), to: mail.to, subject: mail.subject, html: mail.html, text: mail.text }, { signal });
+    if (data) return ["sent", ""];
+    // The library reports a time-out and a broken connection alike, as an error without a status.
+    const status = error?.statusCode;
+    if (!status) return ["unsure", signal.aborted ? "timed out" : "no answer"];
+    // Only a 4xx says the mail was not taken; Resend does not say so of a 5xx, which can also come from a gateway in front of it.
+    return [status >= 400 && status < 500 ? "notSent" : "unsure", [`HTTP ${status}`, codeOf(error.name)].filter(Boolean).join(" ")];
   } catch (e) {
-    return { ok: false, error: noConnection(e) };
+    return ["unsure", noConnection(e)];
   }
 }

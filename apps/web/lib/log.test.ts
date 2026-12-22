@@ -59,14 +59,15 @@ test("the types refuse an error's words, an object, a field and a step of one's 
 test("without a mail key: printed on one's own machine, never on Vercel, where it counts as not sent", async () => {
   const before = { key: process.env.RESEND_API_KEY, vercel: process.env.VERCEL };
   const restore = (name: string, v: string | undefined) => { if (v === undefined) delete process.env[name]; else process.env[name] = v; };
+  const ends = { sent: () => "sent", notSent: (why: string) => `not sent: ${why}`, unsure: (why: string) => `unsure: ${why}` };
   const mail = { to: "MARK@example.com", subject: "MARK-subject", html: "MARK-html", text: "http://localhost/api/auth/callback/resend?token=MARK" };
   try {
     delete process.env.RESEND_API_KEY;
     process.env.VERCEL = "1";
-    assert.deepEqual(await logged(() => sendEmail(mail)), { result: { ok: false, error: "not configured" }, log: "[webdeck] mail is not configured: RESEND_API_KEY is not set" });
+    assert.deepEqual(await logged(() => sendEmail(mail, ends)), { result: "not sent: not configured", log: "[webdeck] mail is not configured: RESEND_API_KEY is not set" });
     delete process.env.VERCEL;
-    const own = await logged(() => sendEmail(mail));
-    assert.deepEqual(own.result, { ok: true });
+    const own = await logged(() => sendEmail(mail, ends));
+    assert.equal(own.result, "sent");
     assert.equal(own.log, `\n[webdeck mail → ${mail.to}] ${mail.subject}\n${mail.text}\n`);
   } finally { restore("RESEND_API_KEY", before.key); restore("VERCEL", before.vercel); }
 });

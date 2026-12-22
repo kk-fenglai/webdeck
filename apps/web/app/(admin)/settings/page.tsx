@@ -16,11 +16,18 @@ import { invite, removeMember, setRole, updateBrand } from "./actions";
 export async function generateMetadata() { return { title: (await getI18n()).t("设置") }; }
 export const dynamic = "force-dynamic";
 
+/** What is said instead of "saved" when the invitation's mail did not go out, or may not have. */
+const INVITE_NOTES = new Map([
+  ["invite-not-sent", "邀请已建好，但邮件没有发出去。请把下面的链接发给对方。"],
+  ["invite-unsure", "邀请已建好，但不确定邮件有没有发出去。请直接把下面的链接发给对方。"],
+]);
+
 export default async function Settings({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const m = await requireMembership();
   const space = m.org.id;
   const sp = await searchParams;
   const { t, fmtDate } = await getI18n();
+  const inviteNote = INVITE_NOTES.get(sp.saved ?? "");
   const isAdmin = m.member.role === "admin";
   const people = await orgMembers(m.org.id);
   const orgImages = isAdmin ? await imagesThisMonth(m.org.id) : 0;
@@ -29,7 +36,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   return (
     <InSpace space={space}>
       <PageHeader title={t("设置")} eyebrow={m.org.name}>{t("公司品牌和团队。")}</PageHeader>
-      {sp.saved && <p className="mb-6 note">{t("已保存。")}{sp.link && <> {t("邀请链接：")}<code className="break-all">{decodeURIComponent(sp.link)}</code> <CopyButton text={decodeURIComponent(sp.link)} className="btn-ghost h-7 ml-2" /></>}</p>}
+      {sp.saved && <p className="mb-6 note">{inviteNote ? <span role="alert" className="block font-semibold">{t(inviteNote)}</span> : t("已保存。")}{sp.link && <> {t("邀请链接：")}<code className="break-all">{decodeURIComponent(sp.link)}</code> <CopyButton text={decodeURIComponent(sp.link)} className="btn-ghost h-7 ml-2" /></>}</p>}
 
       <Link href="/settings/account" className="card mb-6 flex items-center justify-between gap-4 text-[14px]">
         <span><span className="label block">{t("个人账号")}</span><span className="mt-1 block text-muted">{t("你的资料、登录方式、界面语言和提醒。")}</span></span>

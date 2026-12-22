@@ -50,14 +50,13 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
 
   if (!emailOff && owner.email) {
     tasks.push(record("email", owner.email, async () => {
-      const r = await sendEmail({
+      return sendEmail({
         to: owner.email!, subject: `${headline} · ${deck.title}`,
         // theme-lint:off — reminder email HTML
         html: `<div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto;padding:24px"><p style="font-size:13px;color:#666">WebDeck 提醒</p><h2 style="font-weight:500;margin:0 0 12px">${headline}</h2>${lines.map((l) => `<p style="margin:4px 0;color:#333">${l}</p>`).join("")}<p style="margin-top:20px"><a href="${link}" style="display:inline-block;background:#111;color:#fff;padding:10px 18px;border-radius:99px;text-decoration:none">${linkLabel}</a></p></div>`,
         // theme-lint:on
         text: `${headline}\n${lines.join("\n")}\n${link}`,
-      });
-      return r.ok ? null : r.error ?? "error";
+      }, { sent: () => null, notSent: (why) => why, unsure: (why) => why });
     }));
   }
   for (const c of mine) {

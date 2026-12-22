@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { appUrl, shareUrl } from "./urls";
 import { sendEmail } from "./email";
 
+const MAIL_ENDS = { sent: () => "sent", notSent: (why: string) => why, unsure: (why: string) => why };
 const realFetch = globalThis.fetch;
 const realEnv = { ...process.env };
 afterEach(() => { globalThis.fetch = realFetch; process.env = { ...realEnv }; });
@@ -57,7 +58,7 @@ for (const [name, value] of UNFILLED) {
   test(`EMAIL_FROM ${name}: mail is sent from the default address`, async () => {
     setEnv({ RESEND_API_KEY: "fake-key", EMAIL_FROM: value });
     const sent = captureFetch({ id: "1" });
-    assert.deepEqual(await sendEmail({ to: "a@example.com", subject: "s", html: "h" }), { ok: true });
+    assert.equal(await sendEmail({ to: "a@example.com", subject: "s", html: "h" }, MAIL_ENDS), "sent");
     assert.equal(sent[0].body.from, "WebDeck <onboarding@resend.dev>");
   });
 
@@ -89,7 +90,7 @@ test("filled-in values are used", async () => {
 
   setEnv({ RESEND_API_KEY: "fake-key", EMAIL_FROM: "Us <us@example.com>" });
   const mail = captureFetch({ id: "1" });
-  await sendEmail({ to: "a@example.com", subject: "s", html: "h" });
+  await sendEmail({ to: "a@example.com", subject: "s", html: "h" }, MAIL_ENDS);
   assert.equal(mail[0].body.from, "Us <us@example.com>");
 
   assert.equal(await signedRegion("eu-west-3"), "eu-west-3");

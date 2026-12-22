@@ -7,6 +7,7 @@ import { invites, members, notifyChannels, orgs } from "@/lib/db/schema";
 import { requireSpace, requireSpaceAdmin } from "@/lib/tenant";
 import { token } from "@/lib/ids";
 import { sendEmail } from "@/lib/email";
+import { logFailure, withCode } from "@/lib/errors";
 import { postWebhook } from "@/lib/webhook";
 import { appUrl } from "@/lib/urls";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
@@ -35,13 +36,17 @@ export async function invite(space: string, formData: FormData) {
   if (!email) return;
   const [inv] = await db.insert(invites).values({ orgId: m.org.id, email, role, token: token() }).returning();
   const link = appUrl(`/onboarding?invite=${inv.token}`);
-  await sendEmail({
+  const failed = (saved: string) => (why: string) => {
+    logFailure("invite mail", withCode(new Error("not sent, or may not have been"), why));
+    return saved;
+  };
+  const saved = await sendEmail({
     to: email, subject: `${m.user.name || m.user.email} 邀请你加入 ${m.org.name} 的 WebDeck`,
     html: `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px"><h2 style="font-weight:500">加入 ${m.org.name}</h2><p>${m.user.name || m.user.email} 邀请你用 WebDeck 给海外客户发方案。</p><p><a href="${link}" style="display:inline-block;background:#0d0d0d;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none">接受邀请</a></p><p style="font-size:13px;color:#5d5d5d">用这个邮箱登录后即可加入。</p></div>`,
     text: `加入 ${m.org.name}：${link}`,
-  });
+  }, { sent: () => "invite", notSent: failed("invite-not-sent"), unsure: failed("invite-unsure") });
   revalidatePath("/settings");
-  redirect(`/settings?saved=invite&link=${encodeURIComponent(link)}`);
+  redirect(`/settings?saved=${saved}&link=${encodeURIComponent(link)}`);
 }
 
 export async function removeMember(space: string, formData: FormData) {

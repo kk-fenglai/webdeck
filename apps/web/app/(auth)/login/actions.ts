@@ -15,7 +15,7 @@ export type LoginState = { error: string; email: string; name?: string } | null;
 const field = (formData: FormData, name: string) => String(formData.get(name) ?? "");
 
 /**
- * Sends the sign-in mail; why it was not sent, or null when it was. Auth.js throws its own errors. Any other error, which here is
+ * Sends the sign-in mail; null when it was sent, else what to say. Auth.js throws its own errors. Any other error, which here is
  * an address it does not take, comes back as the address of the error page.
  */
 async function linkNotSent(email: string, redirectTo: string): Promise<string | null> {
@@ -25,6 +25,7 @@ async function linkNotSent(email: string, redirectTo: string): Promise<string | 
     if (to.searchParams.has("error")) return "登录邮件没有发出去。请检查邮箱地址是否正确。";
   } catch (e) {
     if (!(e instanceof AuthError)) throw e;
+    if ("unsure" in e && e.unsure) return "不确定登录邮件有没有发出去。请先看看邮箱，也看看垃圾邮件；没有收到再重试。";
   }
   return "登录邮件没有发出去。可以再试一次；如果设过密码，也可以改用密码登录。";
 }

@@ -25,9 +25,10 @@ const EMAIL_NOTES: Record<string, string> = {
   taken: "这个邮箱已经被另一个账号使用。",
   expired: "确认链接已过期，请重新发起修改。",
   send: "确认邮件发送失败，请稍后再试。",
+  unsure: "不确定确认邮件有没有发出去。请先看看新邮箱，也看看垃圾邮件；没有收到，就取消修改后再试一次。",
 };
-/** Notes that mean the change did not go through: shown inside the reopened dialog, not above the page. */
-const EMAIL_FAILURES = new Set(["wrong", "invalid", "same", "taken", "send"]);
+/** Notes that mean no change was asked for: shown inside the reopened dialog, not above the page. Once one waits to be confirmed there is no dialog. */
+const EMAIL_FAILURES = new Set(["wrong", "invalid", "same", "taken"]);
 
 export default async function Account({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const m = await requireMembership();
