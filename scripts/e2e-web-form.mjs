@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Drives the runtime's web form in a real browser, on a built deck opened from disk (no server needed).
 //   CHROMIUM_PATH=/path/to/chrome node scripts/e2e-web-form.mjs [--out dir]
-// The deck is the report fixture (charts, live values) plus a slide with a 9-row table, which no fixture has.
+// The deck is the report fixture (charts, live values) plus a slide with a 14-row table, which no fixture has.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,7 +14,7 @@ const oi = process.argv.indexOf("--out");
 const out = resolve(oi >= 0 ? process.argv[oi + 1] : join(tmpdir(), "webdeck-e2e-web-form"));
 mkdirSync(out, { recursive: true });
 
-const LONG_TABLE = `\n---\n\n## 各区域订单\n\n| 区域 | 订单 | 同比 |\n| --- | --- | --- |\n${["华东", "华南", "华北", "华中", "西南", "西北", "东北", "港澳台", "海外"].map((r, i) => `| ${r} | ${(i + 3) * 110} | ${i + 2}% |`).join("\n")}\n`;
+const LONG_TABLE = `\n---\n\n## 各区域订单\n\n| 区域 | 订单 | 同比 |\n| --- | --- | --- |\n${Array.from({ length: 14 }, (_, i) => `| 区域 ${i + 1} | ${(i + 3) * 110} | ${i + 2}% |`).join("\n")}\n`;
 const build = (name, md, dataFile) => {
   writeFileSync(join(out, `${name}.md`), md);
   if (dataFile) copyFileSync(dataFile, join(out, `${name}.data.json`));
@@ -102,15 +102,15 @@ try {
 
   const table = page.locator(`#slide-${total} table`);
   const rowsShown = () => table.locator("tr").evaluateAll((rows) => rows.filter((r) => r.offsetParent !== null).length);
-  eq(await rowsShown(), 7, "rows shown while folded (header + 6)");
+  eq(await rowsShown(), 11, "rows shown while folded (header + 10)");
   await page.waitForTimeout(1500);
   await page.screenshot({ path: join(out, "table-folded.png") });
-  eq(await page.locator(".wd-more").textContent(), "展开全部 9 行", "expand button label");
+  eq(await page.locator(".wd-more").textContent(), "展开全部 14 行", "expand button label");
   await page.locator(".wd-more").click();
-  eq([await rowsShown(), await page.locator(".wd-more").count()], [10, 0], "rows shown after expanding");
+  eq([await rowsShown(), await page.locator(".wd-more").count()], [15, 0], "rows shown after expanding");
   await page.waitForTimeout(900);
   await page.screenshot({ path: join(out, "table-expanded.png") });
-  ok("a 9-row table folds to 6 rows and expands");
+  ok("a 14-row table folds to 10 rows and expands");
 
   const fresh = await open(zh);
   const bar = fresh.locator(".wd-bar").first();
@@ -165,7 +165,7 @@ try {
   ok("with prefers-reduced-motion nothing is hidden");
 
   const noJs = await open(zh, { javaScriptEnabled: false });
-  eq([await noJs.locator(".wd-frame, .wd-rv, .wd-fold").count(), await hidden(noJs), await noJs.locator(".slide tr").count()], [0, 0, 10], "without JS: runtime markup, hidden elements, table rows");
+  eq([await noJs.locator(".wd-frame, .wd-rv, .wd-fold").count(), await hidden(noJs), await noJs.locator(".slide tr").count()], [0, 0, 15], "without JS: runtime markup, hidden elements, table rows");
   await noJs.context().close();
   ok("with JS disabled all content is visible");
 
@@ -173,13 +173,14 @@ try {
   await phone.evaluate(() => window.webdeck.go(3));
   await phone.waitForTimeout(1800);
   const chart = await phone.evaluate(() => {
-    const svg = document.querySelector("#slide-3 .wd-chart svg"), fig = svg.parentElement;
-    return { textPx: 11 * svg.getBoundingClientRect().width / 640, scrolls: fig.scrollWidth > fig.clientWidth, page: document.documentElement.scrollWidth - window.innerWidth };
+    const svg = [...document.querySelectorAll("#slide-3 .wd-chart svg")].find((g) => g.getClientRects().length), fig = svg.parentElement;
+    const smallest = Math.min(...[...svg.querySelectorAll("text")].map((t) => Number(t.getAttribute("font-size"))));
+    return { textPx: smallest * svg.getBoundingClientRect().width / svg.viewBox.baseVal.width, hidden: fig.scrollWidth - fig.clientWidth, page: document.documentElement.scrollWidth - window.innerWidth };
   });
-  assert(chart.textPx >= 10 && chart.scrolls && chart.page <= 0, `phone chart: ${JSON.stringify(chart)}`);
+  assert(chart.textPx >= 10 && chart.hidden <= 0 && chart.page <= 0, `phone chart: ${JSON.stringify(chart)}`);
   await phone.screenshot({ path: join(out, "chart-phone.png") });
   await phone.context().close();
-  ok(`on a phone the chart's smallest labels render at ${chart.textPx.toFixed(1)}px and the chart scrolls sideways inside the page`);
+  ok(`on a phone the chart's smallest labels render at ${chart.textPx.toFixed(1)}px and the whole chart shows without scrolling`);
 
   const english = await open(en);
   eq([await english.locator(".wd-counter button").textContent(), await english.locator(".wd-nav").getAttribute("aria-label")], ["Present", "Sections"], "English strings for lang=en");

@@ -42,7 +42,8 @@ test("no data option leaves {{v:}} as todo too", () => {
 test("chart line becomes a figure with one rect per bar", () => {
   const { html } = build("# t\n\n{{chart:c}}", { data: chartData() });
   assert.match(html, /<figure class="wd-chart"/);
-  assert.equal((html.match(/<rect class="wd-bar"/g) ?? []).length, 6);
+  const [wide, phone] = html.split('<svg class="wd-phone"');
+  for (const drawing of [wide, phone]) assert.equal((drawing.match(/<rect class="wd-bar"/g) ?? []).length, 6);
   assert.doesNotMatch(html, /<p>\s*<figure/);
 });
 test("unknown chart key renders a todo chip", () => {

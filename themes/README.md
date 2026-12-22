@@ -68,7 +68,8 @@ AI 生成的设计会自动滑向最常见的选择，看多了就是一眼能�
   - 版式类：`.cover` 封面，`.center` 居中，`.split` 两栏（`h2` 横跨两栏，每个 `h3` 开始一栏，栏是 `div.col`）。
   - 方案专用：`.wd-todo` 待补充的事实，`.wd-src` 来源标签。
   - 界面元素：`.wd-counter` 页码，`.wd-progress` 进度条。
-  - 汇报图表：`figure.wd-chart` 是构建时生成的内联 SVG，系列色读 `var(--wd-chart-1)` 到 `var(--wd-chart-4)`，文字用 `currentColor`。每个主题必须在变量块里定义这四个颜色（lint 会检查），取自本主题 `design.md` 的色板，不引入新色相；四色要在主题底色上都看得清，也要互相分得开。
+  - 手机上每段上下留白默认 56px。主题在段落顶部或底部放横线、页码时，用 `--wd-phone-pad: <上> <下>` 留出位置，否则标题会贴上去。
+  - 汇报图表：`figure.wd-chart` 是构建时生成的内联 SVG，系列色读 `var(--wd-chart-1)` 到 `var(--wd-chart-4)`，文字用 `currentColor`；类目放得下时还带一张手机用的 `svg.wd-phone`。每个主题必须在变量块里定义这四个颜色（lint 会检查），取自本主题 `design.md` 的色板，不引入新色相；四色要在主题底色上都看得清，也要互相分得开。
 - 需要装饰元素时用 `::before`、`::after` 或背景，不要求作者写 HTML。
 - 用了 px 字号就必须有 `body.wd-web` 规则，lint 会检查。不要再写 `@media (max-width: 760px)` 下的 `body.wd-read` 规则，手机文章模式已经并入网页形式。
 - 中文：字体栈里拉丁字体在前，中文字体在后。中文不加字间距，不做大写变换，行高放宽。

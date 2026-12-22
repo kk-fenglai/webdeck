@@ -245,3 +245,4 @@ html[data-theme="emerald-editorial"] {
   [data-theme="emerald-editorial"]:lang(zh) body.wd-web .wd-nav,
   [data-theme="emerald-editorial"]:lang(zh) body.wd-web .wd-more { letter-spacing: 0; text-transform: none; }
 }
+[data-theme="emerald-editorial"] { --wd-phone-pad: 76px 72px; }

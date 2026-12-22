@@ -287,3 +287,4 @@ html[data-theme="signal"]:lang(zh) .slide th { font-size: 14px; }
 @media screen and (prefers-reduced-motion: reduce) {
   [data-theme="signal"] body.wd-web .wd-deck { transition: none; }
 }
+[data-theme="signal"] { --wd-phone-pad: 84px 40px; }

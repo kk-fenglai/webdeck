@@ -352,3 +352,4 @@ html[data-theme="cobalt-grid"]:lang(zh) .slide em { font-style: normal; backgrou
   [data-theme="cobalt-grid"] body.wd-web .slide ul > li { padding-inline-start: 26px; }
   [data-theme="cobalt-grid"] body.wd-web .slide.split > .col + .col { margin-top: 18px; }
 }
+[data-theme="cobalt-grid"] { --wd-phone-pad: 88px 40px; }
