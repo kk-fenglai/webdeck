@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { sendEmail } from "./email";
-import { postWebhook } from "./webhook";
+import { postWebhook, testCode, testNote } from "./webhook";
 
 afterEach(() => mock.restoreAll());
 const url = "https://robot.example.com/send?key=MARK-KEY";
+const ask = (to: string) => postWebhook(to, {}, { sent: () => "sent", notSent: (why) => `not sent: ${why}`, unsure: (why) => `unsure: ${why}` });
 const replies = (status: number, body: unknown) => {
   mock.restoreAll();
   mock.method(globalThis, "fetch", async () => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } }));
@@ -14,37 +15,56 @@ const replies = (status: number, body: unknown) => {
 
 test("a refused alert is reported by code, never with the robot's address or the service's words", async () => {
   replies(200, { errcode: 93000, errmsg: `invalid webhook url ${url}` });
-  assert.equal(await postWebhook(url, {}), "errcode 93000");
+  assert.equal(await ask(url), "not sent: errcode 93000");
+  replies(404, {});
+  assert.equal(await ask(url), "not sent: HTTP 404");
   replies(500, {});
-  assert.equal(await postWebhook(url, {}), "HTTP 500");
+  assert.equal(await ask(url), "unsure: HTTP 500");
   replies(200, { errcode: 0, errmsg: "ok" });
-  assert.equal(await postWebhook(url, {}), null);
+  assert.equal(await ask(url), "sent");
   mock.restoreAll();
-  assert.equal(await postWebhook("https://[MARK-KEY", {}), "no connection (ERR_INVALID_URL)");
-  assert.equal(await postWebhook("http://127.0.0.1:1/?key=MARK-KEY", {}), "no connection");
+  assert.equal(await ask("https://[MARK-KEY"), "not sent: no connection (ERR_INVALID_URL)");
+  assert.equal(await ask("http://127.0.0.1:1/?key=MARK-KEY"), "unsure: no connection"); // a port fetch refuses
 });
 
 const says = (res: ServerResponse, body: string) => { res.writeHead(200, { "content-type": "application/json" }); res.write(body); };
-const ROBOTS: [name: string, how: (res: ServerResponse) => void, why: string | null][] = [
-  ["takes the alert", (res) => { says(res, '{"errcode":0}'); res.end(); }, null],
-  ["never answers", () => {}, "timed out"],
-  ["starts to answer and stops", (res) => says(res, '{"errcode"'), "timed out"],
-  ["answers a little at a time without end", (res) => { says(res, '{"errcode":0'); const t = setInterval(() => res.write(" "), 50); res.on("close", () => clearInterval(t)); }, "timed out"],
-  ["takes it only after the time is up", (res) => { setTimeout(() => { says(res, '{"errcode":0}'); res.end(); }, 700); }, "timed out"],
-  ["hangs up without an answer", (res) => { res.destroy(); }, "no answer"],
-  ["breaks off while it answers", (res) => { says(res, '{"errcode"'); setTimeout(() => res.destroy(), 50); }, "no answer"],
+const ROBOTS: [name: string, how: (res: ServerResponse) => void, why: string][] = [
+  ["takes the alert", (res) => { says(res, '{"errcode":0}'); res.end(); }, "sent"],
+  ["never answers", () => {}, "unsure: timed out"],
+  ["starts to answer and stops", (res) => says(res, '{"errcode"'), "unsure: timed out"],
+  ["answers a little at a time without end", (res) => { says(res, '{"errcode":0'); const t = setInterval(() => res.write(" "), 50); res.on("close", () => clearInterval(t)); }, "unsure: timed out"],
+  ["takes it only after the time is up", (res) => { setTimeout(() => { says(res, '{"errcode":0}'); res.end(); }, 700); }, "unsure: timed out"],
+  ["hangs up without an answer", (res) => { res.destroy(); }, "unsure: no answer"],
+  ["breaks off while it answers", (res) => { says(res, '{"errcode"'); setTimeout(() => res.destroy(), 50); }, "unsure: no answer"],
 ];
-for (const [name, how, why] of ROBOTS) test(`a robot that ${name}: ${why ?? "sent"}, asked once, within 10 seconds`, { timeout: 5000 }, async () => {
+for (const [name, how, why] of ROBOTS) test(`a robot that ${name}: ${why}, asked once, within 10 seconds`, { timeout: 5000 }, async () => {
   let asked = 0;
   const server = createServer((req, res) => { req.resume().on("end", () => { asked++; how(res); }); });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const limits: number[] = [], timeout = AbortSignal.timeout.bind(AbortSignal);
   mock.method(AbortSignal, "timeout", (ms: number) => { limits.push(ms); return timeout(500); });
   try {
-    assert.equal(await postWebhook(`http://127.0.0.1:${(server.address() as AddressInfo).port}/?key=MARK-KEY`, {}), why);
+    assert.equal(await ask(`http://127.0.0.1:${(server.address() as AddressInfo).port}/?key=MARK-KEY`), why);
     await new Promise((r) => setTimeout(r, 400)); // a late answer, or a rejection nobody handled, would surface now
     assert.deepEqual([asked, limits], [1, [10_000]]);
   } finally { server.closeAllConnections(); server.close(); }
+});
+
+test("a robot nobody can connect to: certainly not sent", async () => {
+  const server = createServer();
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const { port } = server.address() as AddressInfo;
+  await new Promise((r) => server.close(r));
+  assert.equal(await ask(`http://127.0.0.1:${port}/?key=MARK-KEY`), "not sent: no connection (ECONNREFUSED)");
+});
+
+test("the page says of a test message only what WebDeck itself put into its address", () => {
+  const says = (test?: string) => testNote(test, (zh) => zh);
+  assert.equal(says("ok"), "测试消息已发出，去群里看看。");
+  assert.equal(says("unsure"), "不确定有没有发到群里，请先去群里看看。");
+  for (const why of ["errcode 93000", "errcode -1", "errcode ?", "HTTP 404", "no connection (ENOTFOUND)"]) assert.equal(says(testCode(why)), `发送失败: ${why}`);
+  assert.equal(says(testCode("errcode call-0800-MARK")), "发送失败: errcode ?");
+  for (const other of [undefined, "", "timed out", "call 0800", "errcode 1 call 0800", "HTTP 404\ncall 0800", "no connection (MARK)", "OK"]) assert.equal(says(other), null, other);
 });
 
 test("a refused email is reported by status and code, without the account's address", async () => {

@@ -111,7 +111,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, publishe
         <form action={actions.revoke} className="border-t border-line pt-6">
           <input type="hidden" name="id" value={deck.id} />
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <p className="min-w-0 flex-1 text-sm text-muted">{t("让链接立即失效。")}</p>
+            <p className="min-w-32 flex-1 text-sm text-muted">{t("让链接立即失效。")}</p>
             <ConfirmButton confirm={t("确定让这个链接失效？拿到链接的人将无法再打开。")} type="submit">{t("撤回链接")}</ConfirmButton>
           </div>
         </form>

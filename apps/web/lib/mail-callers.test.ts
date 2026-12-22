@@ -116,6 +116,16 @@ test("the record of an alert tells a refusal from no answer", async () => {
   assert.deepEqual(rows, [{ status: "sent", error: null }, { status: "failed", error: "HTTP 403 validation_error" }, { status: "failed", error: "timed out" }]);
 });
 
+test("the record of a robot's alert keeps the reason, also when the alert may have arrived", async () => {
+  await db.delete(notifications);
+  await db.insert(notifyChannels).values({ orgId: "org", type: "wecom", config: { webhook: "https://robot.example.com/x" } });
+  const robots: Answer[] = [async () => Response.json({ errcode: 0 }), async () => Response.json({ errcode: 93000 }), async () => new Response("", { status: 502 }), silent];
+  for (const robot of robots) await as((signal, url) => (url!.includes("robot") ? robot(signal) : accept()), () => notifyVisit({ publicationId: "pub", visitId: "v", visitorId: "vr", kind: "first_open" }));
+  const rows = await db.select({ status: notifications.status, error: notifications.error }).from(notifications).where(eq(notifications.channel, "wecom")).orderBy(notifications.createdAt);
+  assert.deepEqual(rows, [{ status: "sent", error: null }, { status: "failed", error: "errcode 93000" }, { status: "failed", error: "HTTP 502" }, { status: "failed", error: "timed out" }]);
+  await db.delete(notifyChannels);
+});
+
 test("one alert channel that never answers neither holds up nor loses the others", async () => {
   await db.delete(notifications);
   await db.insert(notifyChannels).values([
@@ -134,4 +144,20 @@ test("one alert channel that never answers neither holds up nor loses the others
   assert.deepEqual(rows, [{ channel: "dingtalk", status: "sent", error: null }, { channel: "email", status: "sent", error: null }, { channel: "wecom", status: "failed", error: "timed out" }]);
   assert.equal(before.length, 2);
   assert.equal(log, "");
+});
+
+test("a robot's test message: sent, not sent and unsure are three answers, and nothing of the robot's gets into the address", async () => {
+  const [robot] = await db.insert(notifyChannels).values({ orgId: "org", userId: "admin", type: "wecom", config: { webhook: "https://robot.example.com/send?key=MARK" } }).returning();
+  const broken = (code: string): Answer => async () => { throw new TypeError("fetch failed", { cause: Object.assign(new Error("MARK"), { code }) }); };
+  for (const [answer, test] of [
+    [async () => Response.json({ errcode: 0 }), "ok"],
+    [async () => Response.json({ errcode: 93000, errmsg: "MARK" }), "errcode 93000"], [async () => Response.json({ errcode: "MARK" }), "errcode ?"],
+    [async () => new Response("MARK", { status: 404 }), "HTTP 404"], [broken("ENOTFOUND"), "no connection (ENOTFOUND)"],
+    [silent, "unsure"], [broken("UND_ERR_SOCKET"), "unsure"], [async () => new Response("MARK", { status: 502 }), "unsure"], [broken("CERT_HAS_EXPIRED"), "unsure"],
+  ] as [Answer, string][]) {
+    const { to } = await as(answer, () => settings.testChannel("org", form({ channelId: robot.id })));
+    assert.equal(to.pathname, "/settings/account");
+    assert.deepEqual([...to.searchParams], [["test", test]]);
+  }
+  await db.delete(notifyChannels);
 });

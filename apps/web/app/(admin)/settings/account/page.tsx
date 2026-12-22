@@ -9,6 +9,7 @@ import { InSpace } from "@/components/shell/in-space";
 import { ApiTokens } from "@/components/api-tokens";
 import { DialogButton, SettingsRow, SettingsSection, SubmitOnChange, Switch, smallBtn } from "@/components/settings-list";
 import { appUrl } from "@/lib/urls";
+import { testNote } from "@/lib/webhook";
 import { imagesThisMonth } from "@/lib/pages/images";
 import { addChannel, removeChannel, testChannel, toggleEmail } from "../actions";
 import { cancelEmailChange, requestEmailChange, setLanguage, setPassword, updateProfile } from "./actions";
@@ -41,6 +42,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const pending = me?.pendingEmail && me.pendingEmailExpires && me.pendingEmailExpires > new Date() ? me.pendingEmail : null;
   const pwError = sp.pw === "wrong" ? t("当前密码不正确。") : sp.pw === "short" ? t("新密码至少 {n} 位。", { n: PASSWORD_MIN }) : sp.pw === "mismatch" ? t("两次输入的新密码不一致。") : null;
   const emailNote = sp.em && EMAIL_NOTES[sp.em] ? t(EMAIL_NOTES[sp.em]) : null;
+  const tested = testNote(sp.test, t);
   const tokens = await db.select({ id: apiTokens.id, name: apiTokens.name, prefix: apiTokens.prefix, createdAt: apiTokens.createdAt, lastUsedAt: apiTokens.lastUsedAt }).from(apiTokens)
     .where(and(eq(apiTokens.userId, m.user.id), eq(apiTokens.orgId, m.org.id), isNull(apiTokens.revokedAt))).orderBy(apiTokens.createdAt);
   const channels = await db.select().from(notifyChannels).where(eq(notifyChannels.orgId, m.org.id));
@@ -64,7 +66,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         <PageHeader title={t("个人账号")} eyebrow={m.user.email}>{t("你的资料、登录方式、界面语言和提醒。")}</PageHeader>
         {sp.saved && <p className="mb-6 note">{t("已保存。")}</p>}
         {emailNote && !emailFailed && <p className="mb-6 note">{emailNote}</p>}
-        {sp.test && <p className="mb-6 note">{sp.test === "ok" ? t("测试消息已发出，去群里看看。") : `${t("发送失败")}: ${sp.test}`}</p>}
+        {tested && <p className="mb-6 note">{tested}</p>}
 
         <SettingsSection title={t("常规")} description={t("同事在工程和看板里看到你的名字。个人空间发出去的页面也用它署名。")}>
           <SettingsRow label={t("名字")}>
