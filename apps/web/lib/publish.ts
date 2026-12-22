@@ -81,12 +81,12 @@ export async function currentPageVersion(deckId: string): Promise<{ versionId: s
 }
 
 /**
- * Saves a free page's HTML source as its next version, with the assistant's reply when there is one, in one transaction.
+ * Saves a free page's HTML source as its next version, with the assistant's reply and its notices when there is one, in one transaction.
  * The deck row is locked first, so two saves cannot take the same version number, and the save fails with page.stale
  * unless the page is still at `base`, the version the turn started from (null for a first draft). A page still named after a
  * message to the AI, or after its last version's <title>, takes the document's <title> as its name (followTitle). `lang` is the language its writer named.
  */
-export async function createPageVersion(deck: Deck, html: string, userId: string, note: string, base: string | null, reply?: string, lang?: string | null): Promise<{ versionId: string; version: number }> {
+export async function createPageVersion(deck: Deck, html: string, userId: string, note: string, base: string | null, reply?: { text: string; notices: string[] }, lang?: string | null): Promise<{ versionId: string; version: number }> {
   const { saved, renamed } = await withTransaction(async (tx) => {
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
     if (!fresh) throw new UserError(msg("page.missing"));
@@ -100,7 +100,7 @@ export async function createPageVersion(deck: Deck, html: string, userId: string
       deckId: deck.id, version, markdown: "", html, slides: 1, slideTitles: [title ?? fresh.title], note: note.slice(0, 200), createdBy: userId,
     }).returning();
     await tx.update(decks).set({ currentVersionId: row.id, lang: lang ?? contentLang(pageText(html), fresh.lang), updatedAt: new Date(), ...(title ? { title } : {}) }).where(eq(decks.id, deck.id));
-    if (reply !== undefined) await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: reply });
+    if (reply) await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: reply.text, notices: reply.notices.length ? reply.notices : null });
     return { saved: { versionId: row.id, version }, renamed: !!title };
   });
   // the version is committed: a failed cache refresh must not report the turn as unsaved

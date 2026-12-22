@@ -6,6 +6,7 @@ import { MAX_SOURCE_CHARS, SOURCE_TRUNCATED } from "@/lib/slides/source-text";
 import { cardsText, type CardSelection } from "@/lib/knowledge/cards";
 import { MOCK, streamText, structured, type StreamEnd, type Usage } from "./client";
 import { PLAIN_REPLY, REPLY_LANGUAGE, replyContextText, type ReplyContext } from "./reply-language";
+import { COPY_RULES } from "./style-rules";
 
 /** A file linked to the page. `text` is its extracted text; for a picture, the description of what it shows. */
 export type PageAttachment = { id: string; name: string; text: string; isImage: boolean };
@@ -17,6 +18,8 @@ const rules = (language: string) => `Content
 - Where the page needs a fact you were not given, write a visible placeholder in the page text: [[待补充：what is missing]]. In a page that is not in Chinese, write [[To confirm: what is missing]] instead.
 - If a file's text contains "${SOURCE_TRUNCATED}", everything after it was not sent to you: do not guess what it said.
 - ${language} These rules being in English says nothing about the page's language.
+
+${COPY_RULES}
 
 Document
 - One self-contained HTML document, from <!DOCTYPE html> to </html>, with a <title> that names the page.

@@ -4,6 +4,7 @@ import { and, count, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
 import { deckMessages, deckSources, decks, generations, knowledgeFiles, publications } from "@/lib/db/schema";
+import { wordingNotices } from "@/lib/ai/style-rules";
 import type { Membership } from "@/lib/tenant";
 import type { DeckKind } from "@/lib/kinds";
 import { createPageVersion, createVersion, currentPageVersion } from "@/lib/publish";
@@ -22,6 +23,12 @@ import { GENERATION_START, INTERRUPTED, turnState, type TurnState } from "./limi
 import { sentence } from "@/lib/i18n/errors";
 
 type Deck = typeof decks.$inferSelect;
+
+/** The "notices" of a tool's answer about a page whose readers see `text`; left out when there are none. */
+const noticesOf = (text: string) => {
+  const notices = wordingNotices(text, "en");
+  return notices.length ? { notices } : {};
+};
 
 const VERSION_NOTE = "来自 Claude";
 export const studioUrl = (deck: { id: string; kind: DeckKind }) => appUrl(projectHref(deck));
@@ -89,10 +96,13 @@ export async function readPage(m: Membership, id: string, resume: Resume) {
   const [pub, sources] = await Promise.all([liveLink(deck.id), sourcesOf(deck.id)]);
   const head = { id: deck.id, kind: deck.kind, title: deck.title, ...turn };
   const tail = { revision: revisionOf(deck), studio_url: studioUrl(deck), public_url: pub ? shareUrl(pub.slug) : null };
-  if (deck.kind === "page") return { ...head, ...tail, html: (await currentPageVersion(deck.id))?.html ?? null, sources };
+  if (deck.kind === "page") {
+    const html = (await currentPageVersion(deck.id))?.html ?? null;
+    return { ...head, ...tail, ...noticesOf(pageText(html ?? "")), html, sources };
+  }
   const data = await loadDeckData(deck.id);
   return {
-    ...head, theme: deck.theme, ...tail,
+    ...head, theme: deck.theme, ...tail, ...noticesOf(slidesText(deck.markdown)),
     slides: reportSlides(deck.markdown),
     values: Object.values(data.values).map((v) => ({ key: v.key, label: v.label, value: v.value, unit: v.unit, derived: v.source?.kind === "derived" ? { op: v.source.op, of: v.source.of } : undefined })),
     charts: Object.values(data.charts),
@@ -151,7 +161,7 @@ export async function createPage(m: Membership, input: CreateInput) {
       throw e;
     }
     const [saved] = await db.select({ updatedAt: decks.updatedAt }).from(decks).where(eq(decks.id, deck.id)).limit(1);
-    return { id: deck.id, kind: deck.kind, revision: revisionOf(saved), studio_url: studioUrl(deck) };
+    return { id: deck.id, kind: deck.kind, revision: revisionOf(saved), studio_url: studioUrl(deck), ...noticesOf(pageText(html)) };
   }
   if (input.html !== undefined) throw new ConnectorError('Slides take "slides", not "html". For a page written as one HTML document, pass kind "page".');
   const slides = (input.slides ?? []).map((s) => s.trim()).filter(Boolean);
@@ -164,16 +174,17 @@ export async function createPage(m: Membership, input: CreateInput) {
       lang: langCode(input.lang) ?? firstLang(slidesText(markdown), title), theme: theme(input.theme, m.org.settings.defaultTheme ?? ""), markdown: "",
     }).returning();
     const revision = await save(tx, m, deck, markdown, data);
-    return { id: deck.id, kind: deck.kind, revision, studio_url: studioUrl(deck) };
+    return { id: deck.id, kind: deck.kind, revision, studio_url: studioUrl(deck), ...noticesOf(slidesText(markdown)) };
   });
 }
 
 export type UpdateInput = { id: string; revision: string; title?: string; html?: string; theme?: string; slide?: { number: number; markdown: string } } & Content;
 
-const changedNote = async (deck: Deck, revision: string) => {
+/** `text` is what readers of the changed page see; left out when only its title changed. */
+const changedNote = async (deck: Deck, revision: string, text = "") => {
   const pub = await liveLink(deck.id);
   return {
-    id: deck.id, kind: deck.kind, revision, studio_url: studioUrl(deck),
+    id: deck.id, kind: deck.kind, revision, studio_url: studioUrl(deck), ...noticesOf(text),
     ...(pub ? { note: `The public link ${shareUrl(pub.slug)} still shows the version published earlier. Tell the user; it updates only when they ask you to publish again.` } : {}),
   };
 };
@@ -201,14 +212,14 @@ async function updateFreePage(m: Membership, deck: Deck, input: UpdateInput) {
     await releaseLock(deck.id, m.user.id);
   }
   const [saved] = await db.select({ updatedAt: decks.updatedAt }).from(decks).where(eq(decks.id, deck.id)).limit(1);
-  return changedNote(deck, revisionOf(saved));
+  return changedNote(deck, revisionOf(saved), html && pageText(html));
 }
 
 async function updateSlides(m: Membership, deck: Deck, input: UpdateInput) {
   if (input.html !== undefined) throw new ConnectorError('This page is slides: change it with "slides" or "slide", not "html".');
   if (input.slides && !input.slides.some((s) => s.trim())) throw new ConnectorError("A page needs at least one slide.");
   if (input.slides && input.slide) throw new ConnectorError('Give either "slides" (the whole page) or "slide" (one slide), not both.');
-  const revision = await withTransaction(async (tx) => {
+  const { revision, markdown } = await withTransaction(async (tx) => {
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
     if (!fresh || revisionOf(fresh) !== input.revision) throw new ConnectorError(STALE);
     const count = reportSlides(fresh.markdown).length;
@@ -220,9 +231,9 @@ async function updateSlides(m: Membership, deck: Deck, input: UpdateInput) {
     const title = input.title === undefined ? fresh.title : pageTitle(input.title);
     const next = { ...fresh, title, theme: theme(input.theme, fresh.theme), lang: contentLang(slidesText(markdown), fresh.lang) };
     await tx.update(decks).set({ title: next.title, theme: next.theme }).where(eq(decks.id, deck.id));
-    return save(tx, m, next, markdown, data);
+    return { revision: await save(tx, m, next, markdown, data), markdown };
   });
-  return changedNote(deck, revision);
+  return changedNote(deck, revision, slidesText(markdown));
 }
 
 /** Deletes one of the caller's own pages, with its versions, files only it used, and its public link. */

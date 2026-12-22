@@ -46,7 +46,7 @@ function turn(o: {
 } = {}) {
   const calls: string[] = [];
   const events: PageEvent[] = [];
-  const saved: { html: string; note: string; base: string | null; reply: string | undefined; lang: string | null | undefined }[] = [];
+  const saved: { html: string; note: string; base: string | null; reply: string | undefined; notices: string[] | undefined; lang: string | null | undefined }[] = [];
   const released: string[] = [];
   const logs: Parameters<PageTurnIo["log"]>[0][] = [];
   const imageCalls: { html: string; files: ReadonlySet<string>; generate: boolean; signal: AbortSignal }[] = [];
@@ -75,7 +75,7 @@ function turn(o: {
     },
     save: async (_deck, html, _userId, note, base, reply, lang) => {
       o.beforeSave?.();
-      saved.push({ html, note, base, reply, lang });
+      saved.push({ html, note, base, reply: reply?.text, notices: reply?.notices, lang });
       return { versionId: "v-new", version: 2 };
     },
     acquire: async (deckId, userId, a) => (takes.push(a.renew), o.lock ? o.lock.acquire(deckId, userId, a) : o.acquire ? o.acquire(++acquires, a.renew) : true),
@@ -97,7 +97,7 @@ function turn(o: {
 test("the first turn drafts the whole page, fills images and saves it", async () => {
   const t = turn({ draft: [DOC.slice(0, 30), DOC.slice(30) + "\n<reply>写好了</reply>", end()] });
   const out = await t.outcome;
-  assert.deepEqual(out, { status: "saved", versionId: "v-new" });
+  assert.deepEqual(out, { status: "saved", notices: [], versionId: "v-new" });
   assert.deepEqual(t.calls, ["draft"]);
   assert.equal(t.saved.length, 1);
   assert.equal(t.saved[0].html, DOC);

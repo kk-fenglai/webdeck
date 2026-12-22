@@ -66,7 +66,7 @@ export default async function FreePage({ params, searchParams }: { params: Promi
     <PageStudio
       deck={{ id: deck.id, space: deck.orgId, title: deck.title, departmentId: deck.departmentId, department: dept?.name ?? "", owner: owner?.name || owner?.email || "" }}
       messages={messages.map((msg) => ({
-        id: msg.id, role: msg.role, content: msg.content, slideIndex: null,
+        id: msg.id, role: msg.role, content: msg.content, slideIndex: null, notices: msg.notices ?? undefined,
         attachments: msg.attachments.map((fid) => ({ id: fid, name: attachmentNames[fid] ?? "" })),
       }))}
       files={files}

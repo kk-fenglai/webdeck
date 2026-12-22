@@ -102,7 +102,6 @@ export function turnNotices(o: {
   corrected: ValidationResult["corrected"];
   sourceChanged: MergeResult["sourceChanged"];
   mismatched: DerivedCheck["mismatched"];
-  styleProblems: string[];
 }, lang: Lang): string[] {
   const t = makeT(lang);
   const name = (key: string) => o.labels[key] || key;
@@ -111,7 +110,6 @@ export function turnNotices(o: {
     ...o.corrected.map((c) => t("「{name}」按来源文件改为 {to}（模型写的是 {from}）", { name: name(c.key), to: text(c.to), from: text(c.from) })),
     ...o.sourceChanged.map((s) => t("「{name}」保留了手动修改的 {edited}，来源文件里现在是 {now}", { name: name(s.key), edited: text(s.edited), now: text(s.fileNow) })),
     ...o.mismatched.map((m) => t("「{name}」按公式算出来是 {shown}，AI 自己算的是 {claimed}，请核对", { name: name(m.key), shown: m.shown, claimed: m.claimed })),
-    ...(o.styleProblems.length ? [t("文案里有不建议的写法：{words}", { words: o.styleProblems.join(lang === "zh" ? "、" : ", ") })] : []),
   ];
 }
 
