@@ -4,7 +4,7 @@ import { and, desc, eq, ne } from "drizzle-orm";
 import { buildDeck, decodeEntities, esc, type DeckData } from "@webdeck/deck";
 import { themeCss } from "@webdeck/deck/theme-css";
 import { db, withTransaction, type Db, type Tx } from "@/lib/db";
-import { contentLang, htmlLang, pageText, slidesText } from "@/lib/content-lang";
+import { contentLang, pageText, slidesLang, slidesText } from "@/lib/content-lang";
 import { provisionalTitle } from "@/lib/first-turn";
 import { decks, deckMessages, deckSources, deckVersions, publications, orgs, deckTranslations, publicationLangs, knowledgeFiles } from "@/lib/db/schema";
 import { shortSlug } from "@/lib/ids";
@@ -180,11 +180,11 @@ async function versionToPublish(deck: Deck, org: Org, userId: string, exec: DbEx
  * the language the published version is itself written in is left out.
  */
 export async function snapshotLanguages(deck: Deck, org: Org, publicationId: string, version: number, exec: DbExecutor = db) {
-  const [pub] = await exec.select({ slug: publications.slug, data: deckVersions.data, html: deckVersions.html }).from(publications)
+  const [pub] = await exec.select({ slug: publications.slug, data: deckVersions.data, html: deckVersions.html, markdown: deckVersions.markdown }).from(publications)
     .innerJoin(deckVersions, eq(deckVersions.id, publications.versionId)).where(eq(publications.id, publicationId)).limit(1);
   await exec.delete(publicationLangs).where(eq(publicationLangs.publicationId, publicationId));
   if (!pub) return;
-  const trs = await exec.select().from(deckTranslations).where(and(eq(deckTranslations.deckId, deck.id), ne(deckTranslations.lang, htmlLang(pub.html) ?? deck.lang)));
+  const trs = await exec.select().from(deckTranslations).where(and(eq(deckTranslations.deckId, deck.id), ne(deckTranslations.lang, slidesLang(pub, deck.lang))));
   if (!trs.length) return;
   const publishedAt = new Date();
   const rows = trs.map((t) => ({
@@ -205,7 +205,7 @@ export async function revokePublication(deckId: string) {
 
 export async function loadPublication(slug: string) {
   const [row] = await db
-    .select({ pub: publications, deck: decks, org: orgs, html: deckVersions.html, slides: deckVersions.slides })
+    .select({ pub: publications, deck: decks, org: orgs, html: deckVersions.html, markdown: deckVersions.markdown, slides: deckVersions.slides })
     .from(publications)
     .innerJoin(decks, eq(decks.id, publications.deckId))
     .innerJoin(orgs, eq(orgs.id, publications.orgId))

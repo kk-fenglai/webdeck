@@ -285,6 +285,9 @@ export function buildDeck(src: string, opts: BuildOptions): BuildResult {
   return { html, slides: rendered.length, meta, slideTitles: rendered.map((r) => r.title) };
 }
 
+/** The attributes of <html> that say which language a page is in and which way it reads. */
+export const langAttrs = (lang: string) => `lang="${esc(lang)}"${/^(ar|he|fa|ur)(-|$)/i.test(lang) ? ' dir="rtl"' : ""}`;
+
 function renderDocument(meta: DeckMeta, slides: string[], opts: BuildOptions): string {
   const title = meta.title || "WebDeck";
   const theme = getTheme(meta.theme);
@@ -293,9 +296,8 @@ function renderDocument(meta: DeckMeta, slides: string[], opts: BuildOptions): s
     theme.brand && (opts.brand?.primary || opts.brand?.secondary)
       ? ` style="${opts.brand?.primary ? `--wd-brand:${esc(opts.brand.primary)};` : ""}${opts.brand?.secondary ? `--wd-brand-2:${esc(opts.brand.secondary)};` : ""}"`
       : "";
-  const rtl = /^(ar|he|fa|ur)(-|$)/i.test(meta.lang || "");
   return `<!DOCTYPE html>
-<html lang="${esc(meta.lang || DEFAULT_LANG)}"${rtl ? ' dir="rtl"' : ""} data-theme="${theme.slug}"${brandStyle}>
+<html ${langAttrs(meta.lang || DEFAULT_LANG)} data-theme="${theme.slug}"${brandStyle}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
