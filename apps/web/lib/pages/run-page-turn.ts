@@ -3,6 +3,7 @@ import type { decks } from "@/lib/db/schema";
 import { describeAiError, hitLengthLimit, logRun, type StreamEnd, type Usage } from "@/lib/ai/client";
 import { draftPage, editPage, pageReply, rewritePage, type PageAttachment } from "@/lib/ai/page";
 import type { Author } from "@/lib/author";
+import { htmlLang } from "@/lib/content-lang";
 import { pageLang } from "@/lib/first-turn";
 import type { CardSelection } from "@/lib/knowledge/cards";
 import { loadApprovedCards } from "@/lib/knowledge/load";
@@ -132,7 +133,7 @@ export async function runPageTurn(o: {
     const error = end?.stop === "refused" ? "模型拒绝了这次请求" : html ? undefined : end?.stop === "truncated" ? TOO_BIG : INCOMPLETE;
     await log(stage, started, end?.usage ?? null, error);
     if (error || !html) throw new Stop({ status: "failed", message: error ?? INCOMPLETE });
-    return { html, reply: pageReply(out) };
+    return { html, reply: pageReply(out), lang: htmlLang(html) };
   };
 
   /**
@@ -157,7 +158,10 @@ export async function runPageTurn(o: {
     const applied = applyEdits(current, answer.edits);
     const html = applied.ok ? extractDocument(applied.html) : null;
     await log("edit", started, answer.usage, undefined, { mode: "patch", edits: answer.edits.length, ...(applied.ok ? {} : { rejected: applied.reason }) });
-    return html ? { html, reply: answer.reply } : null;
+    if (!html) return null;
+    // a change to a part of the page names a language only by changing the one the document had
+    const lang = htmlLang(html);
+    return { html, reply: answer.reply, lang: lang === htmlLang(current) ? null : lang };
   };
 
   // Strict: a turn already running for this same user (another tab, a double submit) also keeps this one out.
@@ -185,7 +189,7 @@ export async function runPageTurn(o: {
     let saved: Awaited<ReturnType<typeof io.save>>;
     o.onEvent({ type: "saving" });
     try {
-      saved = await io.save(deck, images.html, userId, message, current?.versionId ?? null, reply);
+      saved = await io.save(deck, images.html, userId, message, current?.versionId ?? null, reply, result.lang);
     } catch (e) {
       const msg = (e as Error).message || "保存失败";
       await log("save", Date.now(), null, msg);

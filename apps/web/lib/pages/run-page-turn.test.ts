@@ -43,7 +43,7 @@ function turn(o: {
 } = {}) {
   const calls: string[] = [];
   const events: PageEvent[] = [];
-  const saved: { html: string; note: string; base: string | null; reply: string | undefined }[] = [];
+  const saved: { html: string; note: string; base: string | null; reply: string | undefined; lang: string | null | undefined }[] = [];
   const released: string[] = [];
   const logs: Parameters<PageTurnIo["log"]>[0][] = [];
   const imageCalls: { html: string; files: ReadonlySet<string>; generate: boolean; signal: AbortSignal }[] = [];
@@ -70,9 +70,9 @@ function turn(o: {
       r.onProgress?.(1, 1);
       return { html: r.html, generated: 1, uploaded: 0, leftover: 2, failed: 0 };
     },
-    save: async (_deck, html, _userId, note, base, reply) => {
+    save: async (_deck, html, _userId, note, base, reply, lang) => {
       o.beforeSave?.();
-      saved.push({ html, note, base, reply });
+      saved.push({ html, note, base, reply, lang });
       return { versionId: "v-new", version: 2 };
     },
     acquire: async (deckId, userId, a) => (takes.push(a.renew), o.lock ? o.lock.acquire(deckId, userId, a) : o.acquire ? o.acquire(++acquires, a.renew) : true),
@@ -319,4 +319,23 @@ test("images stop at the turn's deadline, and the page is still saved with what 
   const t = turn({ clock, draft: [DOC, end()], onImages: (signal) => { clock.expire(); assert.ok(signal.aborted, "the image phase sees the deadline"); } });
   assert.equal((await t.outcome).status, "saved");
   assert.equal(t.saved.length, 1);
+});
+
+test("a page the AI writes whole takes the language on its <html>; a change to a part of it takes none", async () => {
+  const named = (lang: string) => DOC.replace("<html>", `<html lang="${lang}">`);
+  const draft = async (doc: string) => { const t = turn({ draft: [doc, end()] }); await t.outcome; return t.saved[0].lang; };
+  assert.equal(await draft(named("en-US")), "en");
+  assert.equal(await draft(named("zh")), "zh-CN");
+  assert.equal(await draft(named("English")), null);
+  assert.equal(await draft(DOC), null);
+  const rewrite = turn({ current: named("zh-CN"), edit: { mode: "rewrite", reply: "", usage: null }, rewrite: [named("de"), end()] });
+  await rewrite.outcome;
+  assert.equal(rewrite.saved[0].lang, "de");
+  const patch = async (find: string, replace: string) => {
+    const t = turn({ current: named("zh-CN"), edit: { mode: "patch", edits: [{ find, replace }], reply: "", usage: null } });
+    await t.outcome;
+    return t.saved[0].lang;
+  };
+  assert.equal(await patch("color:red", "color:blue"), null);
+  assert.equal(await patch('lang="zh-CN"', 'lang="en"'), "en");
 });

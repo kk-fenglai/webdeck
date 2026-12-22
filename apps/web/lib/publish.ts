@@ -1,8 +1,9 @@
 import { revalidatePath } from "next/cache";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { buildDeck, decodeEntities, esc, type DeckData } from "@webdeck/deck";
 import { themeCss } from "@webdeck/deck/theme-css";
 import { db, withTransaction, type Db, type Tx } from "@/lib/db";
+import { contentLang, htmlLang, pageText, slidesText } from "@/lib/content-lang";
 import { provisionalTitle } from "@/lib/first-turn";
 import { decks, deckMessages, deckSources, deckVersions, publications, orgs, deckTranslations, publicationLangs, departments, users, knowledgeFiles } from "@/lib/db/schema";
 import { shortSlug } from "@/lib/ids";
@@ -49,7 +50,7 @@ export async function sourceFileNames(deckId: string, exec: DbExecutor = db): Pr
   return Object.fromEntries(rows.map((r) => [r.id, r.name]));
 }
 
-/** Saves a new immutable version of the deck and points the deck at it. `data` (reports) is rendered and snapshotted with it; `embedFor` (published reports) builds the embedded data copy once the version number is known. */
+/** Saves a new immutable version of the deck, in the language `deck.lang` names, and points the deck at it. `data` (reports) is rendered and snapshotted with it; `embedFor` (published reports) builds the embedded data copy once the version number is known. */
 export async function createVersion(deck: Deck, org: Org, markdown: string, userId: string, note?: string, data?: DeckData, exec: DbExecutor = db, embedFor?: (version: number) => Record<string, unknown>) {
   const [last] = await exec.select({ version: deckVersions.version }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(1);
   const version = (last?.version ?? 0) + 1;
@@ -57,7 +58,7 @@ export async function createVersion(deck: Deck, org: Org, markdown: string, user
   const [row] = await exec.insert(deckVersions).values({
     deckId: deck.id, version, markdown, html: built.html, slides: built.slides, slideTitles: built.slideTitles, note, data, createdBy: userId,
   }).returning();
-  await exec.update(decks).set({ markdown, currentVersionId: row.id, updatedAt: new Date() }).where(eq(decks.id, deck.id));
+  await exec.update(decks).set({ markdown, lang: deck.lang, currentVersionId: row.id, updatedAt: new Date() }).where(eq(decks.id, deck.id));
   // translations were made from an older version → need re-sync (PRD 5.4)
   if (last && markdown !== deck.markdown) await exec.update(deckTranslations).set({ stale: true }).where(eq(deckTranslations.deckId, deck.id));
   return row;
@@ -83,9 +84,9 @@ function documentTitle(html: string): string | null {
  * Saves a free page's HTML source as its next version, with the assistant's reply when there is one, in one transaction.
  * The deck row is locked first, so two saves cannot take the same version number, and the save fails with STALE_PAGE
  * unless the page is still at `base`, the version the turn started from (null for a first draft). A page still named after the sentence
- * that started it (`note` on the first version) takes the document's <title> as its name.
+ * that started it (`note` on the first version) takes the document's <title> as its name. `lang` is the language its writer named.
  */
-export async function createPageVersion(deck: Deck, html: string, userId: string, note: string, base: string | null, reply?: string): Promise<{ versionId: string; version: number }> {
+export async function createPageVersion(deck: Deck, html: string, userId: string, note: string, base: string | null, reply?: string, lang?: string | null): Promise<{ versionId: string; version: number }> {
   const { saved, renamed } = await withTransaction(async (tx) => {
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
     if (!fresh) throw new Error("页面不存在");
@@ -97,7 +98,7 @@ export async function createPageVersion(deck: Deck, html: string, userId: string
     const [row] = await tx.insert(deckVersions).values({
       deckId: deck.id, version, markdown: "", html, slides: 1, slideTitles: [title ?? fresh.title], note: note.slice(0, 200), createdBy: userId,
     }).returning();
-    await tx.update(decks).set({ currentVersionId: row.id, updatedAt: new Date(), ...(title ? { title } : {}) }).where(eq(decks.id, deck.id));
+    await tx.update(decks).set({ currentVersionId: row.id, lang: lang ?? contentLang(pageText(html), fresh.lang), updatedAt: new Date(), ...(title ? { title } : {}) }).where(eq(decks.id, deck.id));
     if (reply !== undefined) await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: reply });
     return { saved: { versionId: row.id, version }, renamed: !!title };
   });
@@ -130,7 +131,9 @@ async function reportEmbedFor(deck: Deck, data: DeckData, exec: DbExecutor) {
  * Creates or updates the publication for a deck so the short link serves the deck's current version.
  * Pass an open transaction as `exec` (with the deck row locked and re-read) so nothing interleaves.
  */
-export async function publishDeck(deck: Deck, org: Org, userId: string, settings: PublishSettings = {}, exec: DbExecutor = db) {
+export async function publishDeck(draft: Deck, org: Org, userId: string, settings: PublishSettings = {}, exec: DbExecutor = db) {
+  // before anything is rendered, so a page recorded in the wrong language is published in its own
+  const deck = { ...draft, lang: contentLang(slidesText(draft.markdown), draft.lang) };
   const { versionId, version } = await versionToPublish(deck, org, userId, exec);
   const [existing] = await exec.select().from(publications).where(eq(publications.deckId, deck.id)).limit(1);
   const patch: Partial<typeof publications.$inferInsert> = { versionId, version, revokedAt: null, updatedAt: new Date() };
@@ -194,14 +197,16 @@ async function versionToPublish(deck: Deck, org: Org, userId: string, exec: DbEx
 
 /**
  * Renders every translation into HTML and stores it next to the publication, so the reader can switch languages. Each
- * language is rendered with the published version's numbers, so every language shows the same values.
+ * language is rendered with the published version's numbers, so every language shows the same values. A translation into
+ * the language the published version is itself written in is left out.
  */
 export async function snapshotLanguages(deck: Deck, org: Org, publicationId: string, version: number, exec: DbExecutor = db) {
-  const trs = await exec.select().from(deckTranslations).where(eq(deckTranslations.deckId, deck.id));
-  const [pub] = await exec.select({ slug: publications.slug, data: deckVersions.data }).from(publications)
+  const [pub] = await exec.select({ slug: publications.slug, data: deckVersions.data, html: deckVersions.html }).from(publications)
     .innerJoin(deckVersions, eq(deckVersions.id, publications.versionId)).where(eq(publications.id, publicationId)).limit(1);
   await exec.delete(publicationLangs).where(eq(publicationLangs.publicationId, publicationId));
-  if (!trs.length || !pub) return;
+  if (!pub) return;
+  const trs = await exec.select().from(deckTranslations).where(and(eq(deckTranslations.deckId, deck.id), ne(deckTranslations.lang, htmlLang(pub.html) ?? deck.lang)));
+  if (!trs.length) return;
   const data = pub.data ?? undefined;
   const [embedFor, names] = data ? await Promise.all([reportEmbedFor(deck, data, exec), sourceFileNames(deck.id, exec)]) : [undefined, undefined];
   const rows = trs.map((t) => ({
