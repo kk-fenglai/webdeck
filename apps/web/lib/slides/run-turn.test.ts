@@ -15,7 +15,7 @@ const data = (values: { key: string; value: number }[]) => `<data>${JSON.stringi
 const slide = (md: string) => `<slide>\n${md}\n</slide>`;
 
 /** A turn whose model calls play the given scripts in order; a call beyond the scripts fails the test. */
-function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal; afterCall?: (n: number) => void; mayAsk?: boolean; message?: string; cards?: Record<string, KnowledgeCard[]> } = {}) {
+function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal; afterCall?: (n: number) => void; mayAsk?: boolean; message?: string; cards?: Record<string, KnowledgeCard[]>; org?: Pick<typeof orgs.$inferSelect, "name" | "brand" | "settings"> } = {}) {
   const calls: ReportStreamOpts[] = [];
   const events: TurnEvent[] = [];
   const saved: Saved[] = [];
@@ -42,7 +42,7 @@ function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal;
   };
   const outcome = runTurn({
     deck: { id: "deck-1", theme: "default", lang: "zh-CN", title: "季度汇报", markdown: "# 旧的一页" } as typeof decks.$inferSelect,
-    org: { id: "org-1", name: "小王家具厂", brand: {} } as typeof orgs.$inferSelect, userId: "user-1",
+    org: { id: "org-1", ...(o.org ?? { name: "小王家具厂", brand: {}, settings: {} }) } as typeof orgs.$inferSelect, userId: "user-1",
     message: o.message ?? "写第三季度汇报", slideIndex: o.slideIndex ?? null, slides: ["# 一", "## 二", "## 三"], page: true,
     stored: [], data: { values: {}, charts: {} }, sources: [], mayAsk: o.mayAsk ?? true, signal: o.signal, onEvent: (ev) => events.push(ev),
   }, io);
@@ -207,6 +207,20 @@ test("a change to a page keeps the page's language and the author's company is a
   assert.match(sent("# 旧的一页"), /^Page language: the language the current page is written in/);
   assert.match(sent(""), /^Page language: the language the instruction at the end is written in/);
   assert.match(sent(""), /小王家具厂/);
+});
+
+test("a personal space's name does not reach the AI as a company", async () => {
+  const sent = async (name: string) => {
+    const t = turn([[slide("# 一"), "<reply>完</reply>", end()]], { org: { name, brand: {}, settings: { personalOf: "user-1" } } });
+    await t.outcome;
+    return reportMessages(t.calls[0])[0].content;
+  };
+  const named = await sent("林薇");
+  assert.match(named, /林薇/);
+  assert.doesNotMatch(named, /company: 林薇/);
+  assert.match(named, /without a company/);
+  assert.doesNotMatch(await sent("WebDeck 用户"), /WebDeck 用户/);
+  assert.doesNotMatch(await sent("WebDeck user"), /WebDeck user/);
 });
 
 const card = (id: string, model: string): KnowledgeCard => ({
