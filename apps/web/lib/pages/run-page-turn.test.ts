@@ -2,7 +2,8 @@ import "../connector/test-env";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { LengthFinishReasonError } from "openai/core/error";
-import type { StreamEnd } from "../ai/client";
+import OpenAI from "openai";
+import { AI_INTERRUPTED, type StreamEnd } from "../ai/client";
 import type { decks } from "../db/schema";
 import { runPageTurn, type PageEvent, type PageTurnIo } from "./run-page-turn";
 
@@ -179,10 +180,20 @@ test("a lock lost before saving fails the turn without saving", async () => {
 });
 
 test("the lock is released after a model error", async () => {
-  const t = turn({ current: DOC, edit: new Error("模型挂了") });
-  assert.deepEqual(await t.outcome, { status: "failed", message: "模型挂了" });
+  const t = turn({ current: DOC, edit: new OpenAI.APIError(undefined, { message: "Network connection lost." }, undefined, undefined) });
+  assert.deepEqual(await t.outcome, { status: "failed", message: AI_INTERRUPTED });
   assert.deepEqual(t.released, ["deck-1"]);
-  assert.equal(t.logs[0].status, "failed");
+  assert.deepEqual(t.logs.map((l) => [l.status, l.error]), [["failed", AI_INTERRUPTED]]);
+});
+
+test("a draft the provider breaks off is reported in words, and logged on the server once with how far it got", async (c) => {
+  const log = c.mock.method(console, "error", () => {});
+  const t = turn({ draft: async function* () { yield "<!DOCTYPE html>"; throw new OpenAI.APIError(undefined, { message: "Network connection lost." }, undefined, undefined); } });
+  assert.deepEqual(await t.outcome, { status: "failed", message: AI_INTERRUPTED });
+  assert.deepEqual(t.logs.map((l) => l.error), [AI_INTERRUPTED]);
+  assert.equal(log.mock.callCount(), 1);
+  const line = JSON.parse(log.mock.calls[0].arguments[1] as string);
+  assert.deepEqual([line.stage, line.deck, line.chars, line.message], ["draft", "deck-1", 15, "Network connection lost."]);
 });
 
 test("the lock is released when saving throws", async () => {

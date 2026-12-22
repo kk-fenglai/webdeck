@@ -5,7 +5,7 @@ import { buildDeck, esc, type DeckData } from "@webdeck/deck";
 import { themeCss } from "@webdeck/deck/theme-css";
 import { db, withTransaction, type Db, type Tx } from "@/lib/db";
 import { contentLang, pageText, slidesLang, slidesText } from "@/lib/content-lang";
-import { provisionalTitle } from "@/lib/first-turn";
+import { followTitle } from "@/lib/first-turn";
 import { decks, deckMessages, deckSources, deckVersions, publications, orgs, deckTranslations, publicationLangs, knowledgeFiles } from "@/lib/db/schema";
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
@@ -76,16 +76,17 @@ export const STALE_PAGE = "页面在这期间有了新版本，请再试一次";
 /**
  * Saves a free page's HTML source as its next version, with the assistant's reply when there is one, in one transaction.
  * The deck row is locked first, so two saves cannot take the same version number, and the save fails with STALE_PAGE
- * unless the page is still at `base`, the version the turn started from (null for a first draft). A page still named after the sentence
- * that started it (`note` on the first version) takes the document's <title> as its name. `lang` is the language its writer named.
+ * unless the page is still at `base`, the version the turn started from (null for a first draft). A page still named after a
+ * message to the AI, or after its last version's <title>, takes the document's <title> as its name (followTitle). `lang` is the language its writer named.
  */
 export async function createPageVersion(deck: Deck, html: string, userId: string, note: string, base: string | null, reply?: string, lang?: string | null): Promise<{ versionId: string; version: number }> {
   const { saved, renamed } = await withTransaction(async (tx) => {
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
     if (!fresh) throw new Error("页面不存在");
     if (fresh.currentVersionId !== base) throw new Error(STALE_PAGE);
-    const named = documentTitle(html);
-    const title = !fresh.currentVersionId && named && fresh.title === provisionalTitle(note) ? named : null;
+    const [before] = base ? await tx.select({ html: deckVersions.html }).from(deckVersions).where(eq(deckVersions.id, base)).limit(1) : [];
+    const said = await tx.select({ content: deckMessages.content }).from(deckMessages).where(and(eq(deckMessages.deckId, deck.id), eq(deckMessages.role, "user")));
+    const title = followTitle(fresh.title, before ? documentTitle(before.html) : null, documentTitle(html), said.map((s) => s.content));
     const [last] = await tx.select({ version: deckVersions.version }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(1);
     const version = (last?.version ?? 0) + 1;
     const [row] = await tx.insert(deckVersions).values({

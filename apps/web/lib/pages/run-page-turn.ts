@@ -1,6 +1,6 @@
 // One AI turn on a free page, from the employee's sentence to the saved version. The chat route streams its events.
 import type { decks } from "@/lib/db/schema";
-import { describeAiError, hitLengthLimit, logRun, type StreamEnd, type Usage } from "@/lib/ai/client";
+import { AI_REFUSED, AiFailure, describeAiError, hitLengthLimit, logRun, type StreamEnd, type Usage } from "@/lib/ai/client";
 import { draftPage, editPage, pageReply, rewritePage, type PageAttachment } from "@/lib/ai/page";
 import { addedTextLang, type ReplyContext } from "@/lib/ai/reply-language";
 import type { Author } from "@/lib/author";
@@ -106,8 +106,12 @@ export async function runPageTurn(o: {
     stopIfAborted();
     if (deadline.aborted) throw new Stop({ status: "failed", message: TOO_SLOW });
   };
-  /** The run-log error of a model call that threw. */
-  const callError = (e: unknown) => (signal.aborted ? "aborted" : deadline.aborted ? "timeout" : describeAiError(e));
+  /** Logs a model call that threw, and returns what to throw on: a failure in words, unless the turn was stopped. */
+  const failedCall = async (stage: string, started: number, e: unknown, chars?: number) => {
+    const failure = modelSignal.aborted ? null : new AiFailure(describeAiError(e, { stage, deck: deck.id, afterMs: Date.now() - started, chars }));
+    await log(stage, started, null, failure?.message ?? (signal.aborted ? "aborted" : "timeout"));
+    return failure ?? e;
+  };
   const log = (stage: string, started: number, usage: Usage | null, error?: string, extra: Record<string, unknown> = {}) =>
     io.log({ orgId: deck.orgId, deckId: deck.id, userId, kind: "page", input: { stage, instruction: message, ...extra }, usage, durationMs: Date.now() - started, status: error ? "failed" : "ok", error });
 
@@ -125,15 +129,14 @@ export async function runPageTurn(o: {
         if (!reported || out.length - reported >= PROGRESS_STEP) { reported = out.length; o.onEvent({ type: "progress", chars: out.length }); }
       }
     } catch (e) {
-      await log(stage, started, null, callError(e));
-      throw e;
+      throw await failedCall(stage, started, e, out.length);
     }
     if (modelSignal.aborted) {
       await log(stage, started, end?.usage ?? null, signal.aborted ? "aborted" : "timeout");
       stopIfStopped();
     }
     const html = extractDocument(out);
-    const error = end?.stop === "refused" ? "模型拒绝了这次请求" : html ? undefined : end?.stop === "truncated" ? TOO_BIG : INCOMPLETE;
+    const error = end?.stop === "refused" ? AI_REFUSED : html ? undefined : end?.stop === "truncated" ? TOO_BIG : INCOMPLETE;
     await log(stage, started, end?.usage ?? null, error);
     if (error || !html) throw new Stop({ status: "failed", message: error ?? INCOMPLETE });
     const reply = pageReply(out);
@@ -151,9 +154,9 @@ export async function runPageTurn(o: {
     try {
       answer = await io.edit({ html: current, message, reply: replyContext, author, attachments, knowledge, signal: modelSignal });
     } catch (e) {
-      await log("edit", started, null, callError(e));
+      const failure = await failedCall("edit", started, e);
       if (hitLengthLimit(e) && !modelSignal.aborted) return null;
-      throw e;
+      throw failure;
     }
     if (answer.mode === "rewrite" || (!answer.edits.length && !findSlots(current).some((s) => s.kind === "gen"))) {
       await log("edit", started, answer.usage, undefined, { mode: "rewrite" });
@@ -205,7 +208,7 @@ export async function runPageTurn(o: {
     if (signal.aborted) return { status: "aborted" };
     if (e instanceof Stop) return e.outcome;
     if (deadline.aborted) return { status: "failed", message: TOO_SLOW };
-    return { status: "failed", message: describeAiError(e) };
+    return { status: "failed", message: describeAiError(e, { stage: "page", deck: deck.id }) };
   } finally {
     await io.release(deck.id, userId).catch((e) => console.error("[webdeck] release page lock", e));
   }

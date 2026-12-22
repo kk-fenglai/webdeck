@@ -55,12 +55,19 @@ export function coverTitle(markdown: string): string | null {
 }
 
 /**
- * The page's new name after its Markdown went from `before` to `after`, or null to keep `current`. A name taken from
- * the sentence that started the page (one of `messages`) or from its cover follows the cover; a name the author chose
- * stays.
+ * The new name of a page whose own title went from `before` to `after` (null: it has none), or null to keep `current`.
+ * A name taken from the sentence that started the page (one of `messages`) or from its title follows the title; a name
+ * the author chose stays.
+ */
+export function followTitle(current: string, before: string | null, after: string | null, messages: string[] = []): string | null {
+  if (before !== current && !messages.some((m) => provisionalTitle(m) === current)) return null;
+  return after === current ? null : after;
+}
+
+/**
+ * The page's new name after its Markdown went from `before` to `after`, or null to keep `current`: followTitle
+ * with the cover as the page's title.
  */
 export function nextTitle(current: string, before: string, after: string, messages: string[] = []): string | null {
-  if (coverTitle(before) !== current && !messages.some((m) => provisionalTitle(m) === current)) return null;
-  const title = coverTitle(after);
-  return title === current ? null : title;
+  return followTitle(current, coverTitle(before), coverTitle(after), messages);
 }

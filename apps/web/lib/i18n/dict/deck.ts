@@ -51,7 +51,8 @@ export const DECK: Record<string, string> = {
   外部链接: "external link",
   直接打开: "direct",
   语言: "language",
-  放映: "slides",
+  放映: "Present",
+  "放映@visit": "slides",
   文章: "article",
   "第 {n} 版": "v{n}",
   "停留最久：": "Longest on: ",
@@ -90,6 +91,7 @@ export const DECK: Record<string, string> = {
   "确定删除「{title}」？链接会立即失效。": "Delete “{title}”? The link stops working immediately.",
   // publish
   "翻译中…": "Translating…",
+  "已更新，线上是第 {n} 版。": "Updated. The link shows v{n}.",
   "已保存，线上仍是第 {n} 版。": "Saved. The link still shows v{n}.",
   "已发布第 {n} 版。客户手里已打开的页面会在 60 秒内提示刷新。": "Published v{n}. Pages buyers already have open will prompt a refresh within 60 seconds.",
   短链接: "Short link",

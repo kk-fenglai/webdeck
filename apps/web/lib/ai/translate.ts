@@ -2,7 +2,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { glossary } from "@/lib/db/schema";
-import { structured, MODEL, MOCK, logRun } from "./client";
+import { AiFailure, describeAiError, structured, MODEL, MOCK, logRun } from "./client";
 import { Translation } from "./schemas";
 import { lockProtected } from "./protect";
 
@@ -61,8 +61,9 @@ export async function translateMarkdown(opts: { orgId: string; deckId: string; u
     await logRun({ orgId: opts.orgId, deckId: opts.deckId, userId: opts.userId, kind: "translate", input: { from: opts.from, to: opts.to, segments: segs.length }, model: provider, usage, durationMs: Date.now() - started, status: "ok" });
     return { markdown: result, provider };
   } catch (e) {
-    await logRun({ orgId: opts.orgId, deckId: opts.deckId, userId: opts.userId, kind: "translate", input: { from: opts.from, to: opts.to }, durationMs: Date.now() - started, status: "failed", error: (e as Error).message });
-    throw e;
+    const reason = describeAiError(e, { stage: "translate", deck: opts.deckId, afterMs: Date.now() - started });
+    await logRun({ orgId: opts.orgId, deckId: opts.deckId, userId: opts.userId, kind: "translate", input: { from: opts.from, to: opts.to }, durationMs: Date.now() - started, status: "failed", error: reason });
+    throw new AiFailure(reason);
   }
 }
 

@@ -129,6 +129,7 @@ function el(tag: string, extra: Record<string, unknown> = {}): El {
     getAttribute(k: string) { return e.attrs[k] ?? null; },
     listeners: {} as Record<string, (ev: unknown) => void>,
     addEventListener(t: string, fn: (ev: unknown) => void) { (e.listeners as Record<string, (ev: unknown) => void>)[t] = fn; },
+    attachShadow() { e.shadow = el("#shadow"); return e.shadow; },
     ...extra,
   };
   return e;
@@ -179,7 +180,8 @@ function runtime(lang: string) {
 test("the runtime adds a name field and submit button to the survey container", () => {
   const r = runtime("zh-CN");
   assert.equal(r.host.children.length, 1);
-  const box = r.host.children[0];
+  const box = r.host.children[0].shadow as El;
+  assert.ok(box, "the page's own styles for label, input and button must not reach the field");
   assert.ok(box.children.includes(r.button) && box.children.includes(r.status));
   assert.equal(r.button.textContent, "提交");
   assert.equal(r.name.required, true);

@@ -4,9 +4,11 @@ import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
 import { db } from "./db";
-import { decks, deckSources, deckTranslations, deckVersions, departments, knowledgeFiles, orgs, publicationLangs, publications, users } from "./db/schema";
+import { deckMessages, decks, deckSources, deckTranslations, deckVersions, departments, knowledgeFiles, members, orgs, publicationLangs, publications, users } from "./db/schema";
 import { createPageVersion, createVersion, loadPublication, publishDeck, renderDeckHtml, snapshotLanguages, type PublishSettings } from "./publish";
+import { provisionalTitle } from "./first-turn";
 import { slidesPage } from "./reader-page";
+import { publishReportAs } from "./slides/publishing";
 import { replaceDeckData } from "./slides/store";
 
 before(migrated);
@@ -30,6 +32,7 @@ async function draft() {
   const [owner] = await db.insert(users).values({ email: `${crypto.randomUUID()}@example.com`, name: "负责人林伟" }).returning();
   const [editor] = await db.insert(users).values({ email: `${crypto.randomUUID()}@example.com`, name: "编辑小王" }).returning();
   const [org] = await db.insert(orgs).values({ name: "Kaiyue", slug: crypto.randomUUID() }).returning();
+  await db.insert(members).values({ orgId: org.id, userId: owner.id, role: "admin" });
   const [department] = await db.insert(departments).values({ orgId: org.id, name: "销售一部" }).returning();
   const [file] = await db.insert(knowledgeFiles).values({ orgId: org.id, name: "成本表 $1.xlsx", kind: "xlsx", uploadedBy: owner.id }).returning();
   const [deck] = await db.insert(decks).values({ orgId: org.id, ownerId: owner.id, departmentId: department.id, period: "2026-W51", kind: "slides", title: "给客户的报价", lang: "zh-CN", theme: "vault", markdown: MARKDOWN }).returning();
@@ -222,16 +225,21 @@ test("a change to the title or the customer shows in no language of the link bef
 async function freePage(title: string, own: string) {
   const [owner] = await db.insert(users).values({ email: `${crypto.randomUUID()}@example.com` }).returning();
   const [org] = await db.insert(orgs).values({ name: "Kaiyue", slug: crypto.randomUUID() }).returning();
+  await db.insert(members).values({ orgId: org.id, userId: owner.id, role: "admin" });
   const [deck] = await db.insert(decks).values({ orgId: org.id, ownerId: owner.id, kind: "page", title, lang: "en" }).returning();
   const fresh = async () => (await db.select().from(decks).where(eq(decks.id, deck.id)))[0];
-  const save = async (n: number) => createPageVersion(await fresh(), `<!doctype html><html lang="en"><head><title>${own}</title></head><body>${n}</body></html>`, owner.id, "note", (await fresh()).currentVersionId);
+  const save = async (n: number, own_ = own) => createPageVersion(await fresh(), `<!doctype html><html lang="en"><head><title>${own_}</title></head><body>${n}</body></html>`, owner.id, "note", (await fresh()).currentVersionId);
   await save(1);
   const publish = async () => publishDeck(await fresh(), org, owner.id);
   const rename = (to: string) => db.update(decks).set({ title: to }).where(eq(decks.id, deck.id));
   const shown = async () => (await loadPublication((await db.select().from(publications).where(eq(publications.deckId, deck.id)))[0].slug))!.title;
   /** As versions published before the title was recorded with them. */
   const forget = () => db.update(deckVersions).set({ slideTitles: [title] }).where(eq(deckVersions.deckId, deck.id));
-  return { save, publish, rename, shown, forget };
+  const say = (content: string) => db.insert(deckMessages).values({ deckId: deck.id, userId: owner.id, role: "user", content });
+  const name = async () => (await fresh()).title;
+  /** As the publish dialog's form does. */
+  const submit = async (settings?: PublishSettings) => (await publishReportAs(owner.id, org, await fresh(), settings)).outcome;
+  return { save, publish, rename, shown, forget, say, name, submit };
 }
 
 test("a free page goes by the title it was published under, until it is published again", async () => {
@@ -258,4 +266,74 @@ test("a free page published before its title was recorded keeps it, and once ren
   await untitled.forget();
   await untitled.rename("Secret name");
   assert.equal(await untitled.shown(), "Kaiyue");
+});
+
+test("a free page's name follows its <title> while it came from there, and a name the author chose stays", async () => {
+  const p = await freePage("Spring fair", "Spring fair");
+  await p.publish();
+  await p.save(2, "Q&amp;A &lt;live&gt;");
+  assert.equal(await p.name(), "Q&A <live>");
+  assert.equal(await p.shown(), "Spring fair", "readers keep the published title until it is published again");
+  await p.publish();
+  assert.equal(await p.shown(), "Q&A <live>");
+  await p.save(3, "[[To confirm: name]]");
+  assert.equal(await p.name(), "Q&A <live>", "a placeholder names nothing");
+  await p.save(4, "Later");
+  assert.equal(await p.name(), "Q&A <live>", "the version before had no title of its own to follow");
+  await p.rename("My own name");
+  await p.save(5, "Another");
+  assert.equal(await p.name(), "My own name");
+});
+
+test("going back to an earlier version takes its <title> back", async () => {
+  const p = await freePage("First", "First");
+  await p.save(2, "Second");
+  assert.equal(await p.name(), "Second");
+  await p.save(1, "First");
+  assert.equal(await p.name(), "First");
+});
+
+test("a page still named after its first sentence is named by the first version that has a title", async () => {
+  const sentence = "Make a page for the spring fair, with a short survey at the end";
+  const p = await freePage(provisionalTitle(sentence), "[[To confirm: name]]");
+  await p.say(sentence);
+  await p.save(2, "Spring fair");
+  assert.equal(await p.name(), "Spring fair");
+});
+
+test("a <title> over the name's length is cut the same way each time, so the name goes on following it", async () => {
+  const long = `${"a".repeat(119)}\u{1F389} fair`;
+  const p = await freePage("Start", "Start");
+  await p.save(2, long);
+  assert.equal(await p.name(), "a".repeat(119));
+  await p.save(3, `${"b".repeat(119)} c&#0;d`);
+  assert.equal(await p.name(), "b".repeat(119));
+  await p.save(4, "Short&#0;er");
+  assert.equal(await p.name(), "Short er");
+});
+
+test("publishing a free page says whether readers got a new version, a new title, or nothing new", async () => {
+  const p = await freePage("Spring", "Spring");
+  assert.equal(await p.submit(), "new");
+  assert.equal(await p.submit(), "same");
+  assert.equal(await p.submit({ password: "p", expiresAt: new Date(Date.now() + 86_400_000), requireEmail: true }), "same");
+  await p.rename("Autumn");
+  assert.equal(await p.submit({ clearPassword: true }), "updated");
+  assert.equal(await p.submit(), "same");
+  await p.save(2);
+  assert.equal(await p.submit(), "new");
+  await p.forget();
+  assert.equal(await p.submit(), "updated", "published before titles were recorded: readers saw its <title>");
+});
+
+test("publishing slides says the same: a new title is a new version, a new translation is an update", async () => {
+  const d = await draft();
+  const submit = async (settings?: PublishSettings) => (await publishReportAs(d.owner.id, d.org, await d.fresh(), settings)).outcome;
+  assert.equal(await submit(), "new");
+  assert.equal(await submit({ password: "p" }), "same");
+  await db.update(deckTranslations).set({ markdown: ENGLISH.replace("The offer", "Our offer") }).where(eq(deckTranslations.deckId, d.deck.id));
+  assert.equal(await submit(), "updated");
+  assert.equal(await submit(), "same");
+  await db.update(decks).set({ title: "新标题" }).where(eq(decks.id, d.deck.id));
+  assert.equal(await submit(), "new");
 });

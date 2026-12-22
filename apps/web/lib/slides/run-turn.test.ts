@@ -1,6 +1,8 @@
 import "../connector/test-env";
 import test from "node:test";
 import assert from "node:assert/strict";
+import OpenAI from "openai";
+import { AI_INTERRUPTED } from "../ai/client";
 import { reportMessages, type ReportStreamOpts, type StreamEnd } from "../ai/slides";
 import type { decks, orgs } from "../db/schema";
 import type { KnowledgeCard } from "../knowledge/cards";
@@ -148,10 +150,10 @@ test("an abort during a call stops the turn", async () => {
 });
 
 test("an API error or a refusal is not repaired", async () => {
-  const failed = turn([[slide("# 一"), new Error("connection reset")]]);
-  assert.deepEqual(await failed.outcome, { status: "failed", message: "connection reset" });
+  const failed = turn([[slide("# 一"), new OpenAI.APIError(undefined, { message: "connection reset" }, undefined, undefined)]]);
+  assert.deepEqual(await failed.outcome, { status: "failed", message: AI_INTERRUPTED });
   assert.equal(failed.calls.length, 1);
-  assert.equal(failed.logs[0].error, "connection reset");
+  assert.equal(failed.logs[0].error, AI_INTERRUPTED);
 
   const refused = turn([[end("refused")]]);
   assert.equal((await refused.outcome).status, "failed");

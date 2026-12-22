@@ -94,8 +94,9 @@ export function namedAs(main: string, translation: string): string {
 /** The text of a free page's <title>, when it names something (not a [[…]] placeholder). */
 export function documentTitle(html: string): string | null {
   const text = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1];
-  const title = text ? decodeEntities(text).replace(/\s+/g, " ").trim() : "";
-  return title && !title.includes("[[") ? title.slice(0, 120) : null;
+  // the control characters an entity can name cannot be stored, and neither can half of an emoji cut in two
+  const title = text ? decodeEntities(text).replace(/[\s\0-\x1f]+/g, " ").trim() : "";
+  return title && !title.includes("[[") ? title.slice(0, 120).replace(/[\ud800-\udbff]$/, "").trim() : null;
 }
 
 /**
