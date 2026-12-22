@@ -2,6 +2,7 @@
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
 import { db, withTransaction, type Tx } from "@/lib/db";
 import { decks, invites, knowledgeFiles, members, orgs, productCards, users } from "@/lib/db/schema";
+import { UNNAMED_SPACE } from "@/lib/author";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import { orgSlugFrom } from "@/lib/ids";
 import type { Lang } from "@/lib/i18n/core";
@@ -14,7 +15,7 @@ export type NewWorkspace = { kind: "company"; name: string; publicName: string }
  * without the person's name it is a neutral one, never the email.
  */
 export function personalSpaceName(userName: string | null, lang: Lang): string {
-  return userName?.trim() || (lang === "zh" ? "WebDeck 用户" : "WebDeck user");
+  return userName?.trim() || UNNAMED_SPACE[lang];
 }
 
 /** Everything that puts a user into an org runs under the user's row lock, so repeated clicks take turns. */
