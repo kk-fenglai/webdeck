@@ -31,6 +31,7 @@ export const KNOWLEDGE: Record<string, string> = {
   "工作表「{name}」": "sheet “{name}”",
   "第 {n} 个工作表": "sheet {n}",
   "第 {n} 页@source": "page {n}",
+  "{n} 页@file": "{n} pages",
   "删除「{name}」及其抽取的卡片？": "Delete “{name}” and the cards extracted from it?",
   全部标为已审核: "Approve all",
   重新抽取: "Re-extract",

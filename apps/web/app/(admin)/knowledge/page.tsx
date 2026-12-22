@@ -67,7 +67,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                     <li key={f.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-[14px]">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2"><span className="pill">{t(KIND[f.kind])}</span><span className="truncate font-medium">{f.kind === "url" ? <a href={f.sourceUrl!} target="_blank" rel="noopener" className="hover:text-text">{f.name}</a> : <a href={`/api/files/${f.id}`} target="_blank" className="hover:text-text">{f.name}</a>}</span></div>
-                        <div className="mt-0.5 text-[12px] text-muted">{f.kind !== "csv" && `${t(f.kind === "xlsx" ? "{n} 个工作表" : "{n} 页", { n: f.pageCount })} · `}{(f.size / 1024).toFixed(0)} KB · {fmtDate(f.createdAt)} · <span className={`pill ${cls}`}>{t(st)}</span>{f.status === "ready" && ` · ${t("{n} 张卡片", { n: f.cardsExtracted })}`}{f.error && <span className="text-text"> · {translateMsg(lang, f.error)}</span>}</div>
+                        <div className="mt-0.5 text-[12px] text-muted">{f.kind !== "csv" && `${t(f.kind === "xlsx" ? "{n} 个工作表" : "{n} 页@file", { n: f.pageCount })} · `}{(f.size / 1024).toFixed(0)} KB · {fmtDate(f.createdAt)} · <span className={`pill ${cls}`}>{t(st)}</span>{f.status === "ready" && ` · ${t("{n} 张卡片", { n: f.cardsExtracted })}`}{f.error && <span className="text-text"> · {translateMsg(lang, f.error)}</span>}</div>
                         {f.status === "ready" && f.cardsExtracted === 0 && <div className="mt-1 text-[12px]">{t(noCardsReason(f))}</div>}
                       </div>
                       <div className="flex gap-2">
@@ -195,9 +195,12 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
   );
 }
 
+/** One line. The place in the file matters most: a long file name is cut first, and a phone leaves it to the card's heading. */
 function Src({ s, place }: { s: CardSource; place: string | null }) {
-  const label = [s.fileName ?? "src", place].filter(Boolean).join(" · ");
+  const name = s.fileName ?? "src";
   const href = s.fileId ? `/api/files/${s.fileId}${s.page ? `#page=${s.page}` : ""}` : undefined;
-  const el = <span className="ml-1 inline-block rounded border border-line px-1 text-[12px] normal-case text-muted" title={s.quote ?? label}>{label}</span>;
-  return href ? <a href={href} target="_blank" rel="noopener">{el}</a> : el;
+  const box = "ml-1 inline-flex max-w-[140px] shrink-0 rounded border border-line px-1 align-bottom text-[12px] sm:max-w-[172px] normal-case text-muted";
+  const text = <><span className={`min-w-0 truncate ${place ? "max-sm:hidden" : ""}`}>{name}</span>{place && <span className="max-w-[min(100%,150px)] shrink-0 truncate"><span className="whitespace-pre max-sm:hidden"> · </span>{place}</span>}</>;
+  const title = [[name, place].filter(Boolean).join(" · "), s.quote].filter(Boolean).join("\n");
+  return href ? <a href={href} target="_blank" rel="noopener" title={title} className={box}>{text}</a> : <span title={title} className={box}>{text}</span>;
 }
