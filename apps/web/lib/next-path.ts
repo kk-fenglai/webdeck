@@ -10,7 +10,8 @@ export function safeNext(v: unknown): string {
   if (!s.startsWith("/")) return HOME;
   try {
     const u = new URL(s, HERE);
-    return u.origin === HERE ? u.pathname + u.search + u.hash : HOME;
+    // "/.//host" is on this site until it is normalized: the path left over, "//host", is another site to a browser
+    return u.origin === HERE && !u.pathname.startsWith("//") ? u.pathname + u.search + u.hash : HOME;
   } catch {
     return HOME;
   }
