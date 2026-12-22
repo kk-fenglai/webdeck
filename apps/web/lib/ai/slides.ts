@@ -106,8 +106,10 @@ export function reportUserMessage(o: ReportStreamOpts) {
   const scope = o.slideIndex === null
     ? o.markdown.trim() ? `Current report Markdown (revise it as instructed and output all slides):\n<report>\n${o.markdown}\n</report>` : "There is no report yet: write all slides."
     : `Change only slide ${o.slideIndex + 1}. Current slide Markdown:\n<slide>\n${o.markdown}\n</slide>\nOutput exactly one <slide> that replaces it.`;
-  const language = !o.page ? `Report language: ${o.lang}`
-    : o.markdown.trim() ? "Page language: the language the current page is written in, whatever language the instruction is in. Only an instruction that asks for a translation or names another language changes it"
+  const name = o.page ? "page" : "report";
+  const label = o.page ? "Page language" : "Report language";
+  const language = o.markdown.trim() ? `${label}: the language the current ${name} is written in, whatever language the instruction is in. Tables, names and technical terms in another language do not count. Only an instruction that asks for a translation or names another language changes it`
+    : !o.page ? `Report language: ${o.lang}`
     : `Page language: the language the instruction at the end is written in, unless it asks for another one. When the instruction only asks to make or update the page from the files and says nothing more, use the language the files are written in (the page was started in ${o.lang})`;
   const cards = o.knowledge.cards.length ? `\n\nReviewed product cards:\n${cardsText(o.knowledge)}` : "";
   const author = o.author.kind === "company" ? `The author's company: ${o.author.name} (a known fact: where the page names the sender, use it instead of a placeholder)` : personLine(o.author);

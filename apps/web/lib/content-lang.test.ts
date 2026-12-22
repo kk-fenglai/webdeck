@@ -77,3 +77,41 @@ test("the stored page names the language it was published in", () => {
   assert.equal(htmlLang('<!DOCTYPE html>\n<html lang="zh-CN" data-theme="vault">', "en"), "zh-CN");
   assert.equal(htmlLang("<html>", "en"), "en");
 });
+
+// Chinese quotes whose specifications are in English, and English or German ones with Chinese in them
+const QUOTE = `# Trail500 报价
+
+| 项目 | 规格 |
+|---|---|
+| Material | SUS304 Stainless Steel |
+| Capacity | 500 ml |
+| Lid | PP lid, silicone seal ring |
+| Certificates | FDA, LFGB, BPA free |
+| Payment | T/T 30% deposit, 70% before shipment |
+
+以上价格含税，有效期三十天。`;
+const LONG_ROWS = Array.from({ length: 20 }, (_, i) => `| Option ${"abcdefghijklmnopqrst"[i]} | Suitable for the trail and the office, with a lid of your choice |`).join("\n");
+const CHINESE: Record<string, string> = {
+  "a quote with an English table": QUOTE,
+  "a quote with a long English table full of sentences": `# 保温杯报价\n\n| 型号 | 说明 |\n|---|---|\n${LONG_ROWS}\n\n以上价格含税，有效期三十天。`,
+  "a quote with its specifications as English bullets": "# Trail500 报价\n\n- Material: SUS304 Stainless Steel\n- Lid: PP lid, silicone seal ring\n- Certificates: FDA, LFGB, BPA free\n- Packing: white box, master carton\n\n以上价格含税，有效期三十天，付款方式为三成定金，发货前付清尾款。",
+  "a quote that cites an English payment term": "# 保温杯报价\n\n- 单价含税，有效期三十天\n- 三成定金，发货前付清尾款\n- 交期四十五天，海运到汉堡港\n- Payment by T/T, balance against the copy of the bill of lading",
+  "a department report full of English product terms": "# 第三季度销售汇报\n\n---\n\n## Trail500 卖得最好\n\n- Amazon Best Seller, Prime Day Deal, Lightning Deal\n- 德国站的退货率降了一半\n\n---\n\n## 下季度计划\n\n- 上线 Office350 Travel Mug Gift Set\n- 和 Müller Outdoor GmbH 续约",
+};
+const FOREIGN: Record<string, [string, string]> = {
+  "an English proposal with a Chinese specification table": ["en", "# Vacuum bottles for your stores\n\n| 项目 | 规格 |\n|---|---|\n| 材质 | 食品级三零四不锈钢内胆，外壳喷塑 |\n| 容量 | 五百毫升，可定制其他容量 |\n| 杯盖 | 食品级聚丙烯杯盖，硅胶密封圈 |\n| 包装 | 白盒包装，外箱五层瓦楞纸 |\n\nWe ship from Ningbo to the port of Hamburg in 45 days."],
+  "an English proposal with a Chinese address": ["en", `# Vacuum bottles for your stores\n\nVisit us at the factory in Hangzhou.\n\n${COMPANY}\n浙江省杭州市余杭区文一西路 1218 号 3 幢 501 室`],
+  "an English proposal with Chinese specification bullets": ["en", "# Vacuum bottles for your stores\n\n- We ship to Germany and France from our own factory\n- The price is valid for 30 days\n- 材质：食品级不锈钢\n- 杯盖：聚丙烯，硅胶密封圈\n- 包装：白盒，外箱"],
+  "a German proposal with an English table and a Chinese company name": ["de", `# Isolierflaschen für Ihre Filialen\n\n${COMPANY}\n\n| Item | Value |\n|---|---|\n| Material | Stainless steel for food |\n| Warranty | 2 years from the date of delivery |\n\nDie Lieferung nach Hamburg dauert 45 Tage und ist im Preis enthalten.\n\nWir fertigen mit Ihrem Logo.`],
+};
+for (const [name, md] of Object.entries(CHINESE)) test(`${name} is Chinese, also after it was taken for English`, () => {
+  for (const current of ["zh-CN", "en"]) assert.equal(slides(md, current), "zh-CN", current);
+});
+for (const [name, [lang, md]] of Object.entries(FOREIGN)) test(`${name} is not Chinese, also after it was taken for Chinese`, () => {
+  for (const current of [lang, "zh-CN"]) assert.equal(slides(md, current), lang, current);
+});
+test("a free page's tables are told from its text", () => {
+  const cells = (row: string) => row.split("|").slice(1, -1).map((c) => `<td><p>${c}</p></td>`).join("\n");
+  const html = `<html><body><h1>保温杯报价</h1><table>${LONG_ROWS.split("\n").map((r) => `<tr>\n${cells(r)}\n</tr>`).join("")}</table><p>以上价格含税，有效期三十天。</p></body></html>`;
+  for (const current of ["zh-CN", "en"]) assert.equal(contentLang(pageText(html), current), "zh-CN", current);
+});

@@ -208,6 +208,14 @@ test("a change to a page keeps the page's language and the author's company is a
   assert.match(sent(""), /^Page language: the language the instruction at the end is written in/);
   assert.match(sent(""), /小王家具厂/);
 });
+test("a report starts in the language it was created in and then keeps the one it is written in, whatever was recorded for it", async () => {
+  const t = turn([[slide("# 一"), "<reply>完</reply>", end()]]);
+  await t.outcome;
+  const sent = (markdown: string, lang: string) => reportMessages({ ...t.calls[0], page: false, instruction: "改标题", markdown, lang })[0].content;
+  assert.match(sent("", "zh-CN"), /^Report language: zh-CN\n/);
+  assert.match(sent("# Trail500 报价", "en"), /^Report language: the language the current report is written in/);
+  assert.equal(sent("# Trail500 报价", "en"), sent("# Trail500 报价", "zh-CN"));
+});
 
 test("a personal space's name does not reach the AI as a company", async () => {
   const sent = async (name: string) => {
