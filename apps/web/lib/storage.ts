@@ -2,9 +2,10 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { blobs } from "@/lib/db/schema";
+import { filled } from "@/lib/env";
 
 const s3cfg = process.env.S3_BUCKET && process.env.S3_ENDPOINT && process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY
-  ? { bucket: process.env.S3_BUCKET, endpoint: process.env.S3_ENDPOINT, region: process.env.S3_REGION ?? "auto", accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY }
+  ? { bucket: process.env.S3_BUCKET, endpoint: process.env.S3_ENDPOINT, region: filled(process.env.S3_REGION) ?? "auto", accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY }
   : null;
 
 export const storageMode = s3cfg ? "s3" : "db";
