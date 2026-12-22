@@ -15,7 +15,7 @@ test("placeholders are counted with the pages they are on, speaker notes left ou
 });
 
 test("a value or chart the deck does not have counts too, as the page shows it as missing", () => {
-  const data = { values: { rev: { key: "rev", label: "收入", value: 420, source: null }, lost: { key: "lost", label: "流失", value: "", source: null } }, charts: {} };
+  const data = { values: { rev: { key: "rev", label: "收入", value: 420, source: null, edited: null }, lost: { key: "lost", label: "流失", value: "", source: null, edited: null } }, charts: {} };
   assert.deepEqual(slidePlaceholders("## 收入 {{v:rev}}\n\n---\n\n## 流失 {{v:lost}}，{{v:gone}}\n\n---\n\n{{chart:rev_month}}", data), { total: 3, pages: [2, 3] });
 });
 
