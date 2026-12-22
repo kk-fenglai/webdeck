@@ -6,8 +6,8 @@ import type { MergeResult } from "./merge";
 import type { DerivedCheck } from "./derived";
 
 const SEPARATOR = "\n\n---\n\n";
-const VALUE_REF = /\{\{v[:：]\s*([\w.-]+)\s*\}\}/g;
-const CHART_REF = /\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g;
+export const VALUE_REF = /\{\{v[:：]\s*([\w.-]+)\s*\}\}/g;
+export const CHART_REF = /\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g;
 
 /** One item per key, the last one winning, in the order the winners arrived. */
 export function dedupeByKey<T extends { key: string }>(items: T[]): T[] {
@@ -48,7 +48,7 @@ export function removeSlide(current: string, slideIndex: number): string {
   return front + existing.join(SEPARATOR) + "\n";
 }
 
-const refs = (markdown: string, re: RegExp) => [...markdown.matchAll(re)].map((m) => m[1]);
+export const refs = (markdown: string, re: RegExp) => [...markdown.matchAll(re)].map((m) => m[1]);
 
 /**
  * The model only re-emits values that are new or changed, so on a whole-deck turn the unedited values it
