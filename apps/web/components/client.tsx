@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useFormStatus } from "react-dom";
 import { useT } from "@/components/i18n";
 
@@ -68,6 +68,8 @@ export function FilePicker({ name, accept, multiple = true }: { name: string; ac
   );
 }
 
+const noSubscribe = () => () => {};
+
 /**
  * The publish panel's password switch. Off publishes without a password; on shows the field, which is required unless
  * the link already has one (empty then keeps it). Switching off a link that had one sends `clearPassword`.
@@ -77,8 +79,7 @@ export function FilePicker({ name, accept, multiple = true }: { name: string; ac
  */
 export function PasswordSwitch({ hasPassword, hint, placeholder }: { hasPassword: boolean; hint: string; placeholder?: string }) {
   const [on, setOn] = useState(hasPassword);
-  const [ready, setReady] = useState(false);
-  useEffect(() => setReady(true), []);
+  const ready = useSyncExternalStore(noSubscribe, () => true, () => false);
   const t = useT();
   return (
     <div className="space-y-3">
