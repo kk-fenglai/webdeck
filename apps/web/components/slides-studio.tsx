@@ -45,7 +45,7 @@ export type StudioMessage = {
 type TurnPhase =
   | { kind: "start" } | { kind: "reading"; files: string[] } | { kind: "data" }
   | { kind: "slide"; index: number } | { kind: "reply" } | { kind: "saving" }
-  | { kind: "queued" };
+  | { kind: "queued" } | { kind: "asked-again" };
 
 /** A chat turn in flight: what has streamed so far. */
 export type Turn = { slideIndex: number | null; phase: TurnPhase; files: string[]; slides: string[]; values: DeckValue[]; charts: DeckChart[]; reply: string };
@@ -310,7 +310,7 @@ export function SlidesStudio(props: StudioProps) {
             setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
             setTurn((x) => x && { ...x, phase: { kind: "reading", files: x.files } });
           } else if (ev.event === "pause") {
-            const pause: "queued" | null = payload.pause;
+            const pause: "queued" | "asked-again" | null = payload.pause;
             setTurn((x) => x && { ...x, phase: pause ? { kind: pause } : { kind: "reading", files: x.files } });
           } else if (ev.event === "writing") {
             const phase: TurnPhase = payload.part === "slide" ? { kind: "slide", index: payload.index } : { kind: payload.part === "data" ? "data" : "reply" };
@@ -546,7 +546,7 @@ export function SlidesStudio(props: StudioProps) {
       }
       case "reply": return { title: t("正在写总结"), detail: t("告诉你改了什么、缺什么") };
       case "saving": return { title: t("正在保存"), detail: t("存成新版本") };
-      case "queued": return pauseStep(t);
+      case "queued": case "asked-again": return pauseStep(phase.kind, slides.length ? t("AI 刚才停住了，写好的页会保留，接着往下写") : t("AI 刚才没有回应，换一次请求再试"), t);
     }
   }
 

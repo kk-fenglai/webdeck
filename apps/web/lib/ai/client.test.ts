@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import OpenAI from "openai";
 import { ContentFilterFinishReasonError, LengthFinishReasonError } from "openai/core/error";
 import { msg, sentence } from "../i18n/errors";
-import { AiFailure, AiTimeout, describeAiError, openai } from "./client";
+import { AiFailure, AiStalled, AiTimeout, describeAiError, openai } from "./client";
 
 const thrown = (f: () => unknown) => { try { f(); } catch (e) { return e; } assert.fail("did not throw"); };
 
@@ -51,6 +51,7 @@ const FAILURES: [name: string, e: unknown, shown: RegExp][] = [
   ["moderation", new OpenAI.PermissionDeniedError(403, { message: "Flagged: SECRET-TEXT", metadata: { flagged_input: "SECRET-TEXT" } }, undefined, h), /换个说法/],
   ["a server error", new OpenAI.InternalServerError(503, { message: "Service unavailable" }, undefined, h), /请再试一次.*联系网站管理员/],
   ["an error object without a message", new OpenAI.InternalServerError(500, { input: "SECRET-TEXT" }, undefined, h), /请再试一次/],
+  ["a silent model", new AiStalled(), /不是你的问题，请过几分钟再试/],
   ["the end of the time", new AiTimeout(), /请减少材料或页数/],
   ["an answer over its limit", new LengthFinishReasonError(), /请减少内容/],
   ["a filtered answer", new ContentFilterFinishReasonError(), /换个说法/],

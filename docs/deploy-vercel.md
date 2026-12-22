@@ -78,9 +78,11 @@
 | `AI credit is used up`（额度用完） | 先看 `limitSource`。没有这一项，或是 `openrouter_credits`：到 [OpenRouter → Credits](https://openrouter.ai/settings/credits) 充值。`openrouter_key_limit`：调高这把密钥的消费上限。`openrouter_guardrail_budget`、`openrouter_workspace_budget`：调高预算，或等它重置。用别的服务商就到那家充值 |
 | `AI credit does not cover this one request`（额度不够这一次） | 余额太低，到 OpenRouter → Credits 充值 |
 | `AI call is waiting…`、`AI credit is held by requests in progress`（排队；排队后仍没轮到） | 余额偏低时，OpenRouter 限制同时进行的请求。偶尔出现不用管，经常出现就充值 |
-| `AI ran out of time`（到时间没写完） | 经常出现说明模型变慢，可以换 `OPENAI_MODEL` |
+| `AI stopped answering`、`AI ran out of time`（没有回应；到时间没写完） | 看 `textMs`，它是等到第一段字用了多少毫秒，`none` 表示一直没等到。经常出现，或这个数一直很大，说明模型变慢，可以换 `OPENAI_MODEL` |
 | `AI declined the content`（内容被拦） | 是内容的问题，不用处理网站 |
 | `AI is unavailable…`、`AI call failed` 且 `http` 是 401、403、404 | 检查 `OPENAI_API_KEY` 和 `OPENAI_MODEL` |
+
+成功的请求也会记首字用时，在数据库 `generations` 表的 `input` 里，同样叫 `textMs`。
 
 ## 4. 绑定域名
 

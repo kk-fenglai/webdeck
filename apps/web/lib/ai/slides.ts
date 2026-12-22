@@ -130,7 +130,13 @@ export function reportUserMessage(o: ReportStreamOpts) {
   return `${language}\n\n${author}\n\nSource files:\n${sourcesText(o.sources)}${cards}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${dataText(Object.values(o.data.values), Object.values(o.data.charts))}\n\n${scope}\n\n${replyContextText(o.reply)}\n\nInstruction: ${o.instruction}`;
 }
 
-const problem = (r: Repair) => r.cause.kind === "truncated" ? "it reached the output length limit and was cut off" : `it was rejected: ${r.cause.detail}`;
+function problem({ cause }: Repair) {
+  switch (cause.kind) {
+    case "truncated": return "it reached the output length limit and was cut off";
+    case "rejected": return `it was rejected: ${cause.detail}`;
+    case "stalled": return "the connection broke off";
+  }
+}
 
 /**
  * The conversation sent to the model. A retry repeats the request with the reason appended. A continuation shows
@@ -141,7 +147,8 @@ const problem = (r: Repair) => r.cause.kind === "truncated" ? "it reached the ou
 export function reportMessages(o: ReportStreamOpts): { role: "user" | "assistant"; content: string }[] {
   const request = reportUserMessage(o);
   const r = o.repair;
-  if (!r) return [...o.history, { role: "user", content: request }];
+  // a silent model wrote nothing to correct: the same request again
+  if (!r || (r.kind === "retry" && r.cause.kind === "stalled")) return [...o.history, { role: "user", content: request }];
   if (r.kind === "retry") {
     const brief = r.cause.kind === "truncated" ? " Write it more briefly so that it fits." : "";
     return [...o.history, { role: "user", content: `${request}\n\nYour previous answer to this request was not used: ${problem(r)}. Nothing from it was kept. Write the complete output again in the required format.${brief}` }];

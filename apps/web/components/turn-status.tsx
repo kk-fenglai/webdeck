@@ -14,9 +14,11 @@ export type TurnProgress = TurnStep & {
   slowAt: number;
 };
 
-/** Why the AI writes nothing for now. */
-export function pauseStep(t: T): TurnStep {
-  return { title: t("正在排队"), detail: t("网站同时在处理别的 AI 请求，轮到就开始") };
+/** Why the AI writes nothing for now. `kept` is what happens to what it wrote before it went silent. */
+export function pauseStep(pause: "queued" | "asked-again", kept: string, t: T): TurnStep {
+  return pause === "queued"
+    ? { title: t("正在排队"), detail: t("网站同时在处理别的 AI 请求，轮到就开始") }
+    : { title: t("正在重新请求 AI"), detail: kept };
 }
 
 /** A step of this studio's own turn is slow when nothing new has arrived for this long. */

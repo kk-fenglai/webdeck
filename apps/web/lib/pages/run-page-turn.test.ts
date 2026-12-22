@@ -385,3 +385,29 @@ test("a reply without a usable mark, or no reply at all, gets the interface lang
     assert.equal(en.saved[0].reply, `The page is updated.\n\n${EN_NOTE}`);
   }
 });
+
+test("a silent model is asked for the page once more from the start, and nothing of the first answer is kept", async () => {
+  const n = { draft: 0 };
+  const t = turn({ draft: async function* () { if (n.draft++ === 0) { yield "<!DOCTYPE html><html>GHOST"; yield end("stalled"); } else { yield DOC; yield end(); } } });
+  assert.equal((await t.outcome).status, "saved");
+  assert.deepEqual(t.calls, ["draft", "draft"]);
+  assert.deepEqual(t.saved.map((s) => s.html), [DOC]);
+  assert.deepEqual(t.events.filter((e) => e.type === "pause"), [{ type: "pause", pause: "asked-again" }]);
+  assert.deepEqual(t.logs.map((l) => [l.status, l.input.repair]), [["failed", undefined], ["ok", "retry"]]);
+});
+
+test("a second silence, or one with too little time left, fails the turn with its reason", async () => {
+  const twice = turn({ draft: [end("stalled")] });
+  assert.deepEqual(await twice.outcome, { status: "failed", message: msg("ai.stalled") });
+  assert.deepEqual([twice.calls.length, twice.saved.length], [2, 0]);
+  const clock = fakeClock();
+  const late = turn({ clock, draft: async function* () { clock.t = 200_000; yield end("stalled"); } });
+  assert.deepEqual(await late.outcome, { status: "failed", message: msg("ai.stalled") });
+  assert.equal(late.calls.length, 1);
+});
+
+test("a page that is whole when its stream breaks off is used", async () => {
+  const t = turn({ draft: [DOC, end("stalled")] });
+  assert.equal((await t.outcome).status, "saved");
+  assert.equal(t.calls.length, 1);
+});

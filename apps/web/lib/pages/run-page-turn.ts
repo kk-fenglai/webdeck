@@ -1,6 +1,6 @@
 // One AI turn on a free page, from the employee's sentence to the saved version. The chat route streams its events.
 import type { decks } from "@/lib/db/schema";
-import { AiFailure, AiTimeout, describeAiError, hitLengthLimit, logRun, newTrace, traceAt, traceInput, type CallOpts, type Pause, type StreamEnd, type Trace, type Usage } from "@/lib/ai/client";
+import { AiFailure, AiStalled, AiTimeout, describeAiError, hitLengthLimit, logRun, newTrace, traceAt, traceInput, type CallOpts, type Pause, type StreamEnd, type Trace, type Usage } from "@/lib/ai/client";
 import { draftPage, editPage, pageReply, rewritePage, type PageAttachment } from "@/lib/ai/page";
 import { addedTextLang, type ReplyContext } from "@/lib/ai/reply-language";
 import { TURN_BUDGET_MS, turnClock, turnTime, type TurnClock } from "@/lib/ai/turn-time";
@@ -80,7 +80,8 @@ function imageNote(r: { generated: number; leftover: number; failed: number }, l
  * fall back to one full rewrite when they do not apply. Image placeholders are then filled and the page is saved as a
  * new version with the reply. Nothing is saved when the turn fails, the lock is lost, or the signal fires; the lock is
  * released in every case (also when the caller took it: `lockHeld`). Model calls stop at the turn's deadline (TURN_BUDGET_MS), and images are drawn only when
- * IMAGE_RESERVE_MS of it is left.
+ * IMAGE_RESERVE_MS of it is left. A model that goes silent is asked again once, from the start: a page is one document, and
+ * the first half of one is no page, so it can be neither continued nor saved.
  */
 export async function runPageTurn(o: {
   deck: Deck; userId: string; message: string;
@@ -119,12 +120,12 @@ export async function runPageTurn(o: {
     return failure ?? e;
   };
   const log = (stage: string, started: number, usage: Usage | null, error?: Message, extra: Record<string, unknown> = {}) =>
-    io.log({ orgId: deck.orgId, deckId: deck.id, userId, kind: "page", input: { stage, instruction: message, ...extra }, usage, durationMs: Date.now() - started, status: error ? "failed" : "ok", error });
+    io.log({ orgId: deck.orgId, deckId: deck.id, userId, kind: "page", input: { stage, instruction: message, ...extra, turnMs: time.spent() }, usage, durationMs: Date.now() - started, status: error ? "failed" : "ok", error });
 
   type Result = { html: string; reply: string; replyLang: string | null; lang: string | null };
 
-  /** Reads one streamed document to its end; logs the call. */
-  const written = async (stage: "draft" | "rewrite", write: (call: CallOpts & { signal: AbortSignal }) => AsyncGenerator<string | StreamEnd>): Promise<Result> => {
+  /** Reads one streamed document to its end; logs the call. After a silence it asks for the document once more (`again`). */
+  const written = async (stage: "draft" | "rewrite", write: (call: CallOpts & { signal: AbortSignal }) => AsyncGenerator<string | StreamEnd>, again = false): Promise<Result> => {
     const started = Date.now();
     const trace = newTrace();
     let out = "";
@@ -145,7 +146,14 @@ export async function runPageTurn(o: {
       stopIfStopped();
     }
     const html = extractDocument(out);
-    const extra = { ...traceInput(trace), chars: out.length };
+    const extra = { ...(again ? { repair: "retry" } : {}), ...traceInput(trace), chars: out.length };
+    if (end?.stop === "stalled" && !html) {
+      const message = describeAiError(new AiStalled(), atOf(stage, started, trace, out.length));
+      await log(stage, started, end.usage, message, extra);
+      if (again || !time.mayAskAgain()) throw new Stop({ status: "failed", message });
+      o.onEvent({ type: "pause", pause: "asked-again" });
+      return written(stage, write, true);
+    }
     const error = end?.stop === "refused" ? msg("ai.refused") : html ? undefined : msg(end?.stop === "truncated" ? "ai.tooBig" : "ai.incomplete");
     await log(stage, started, end?.usage ?? null, error, extra);
     if (error || !html) throw new Stop({ status: "failed", message: error ?? msg("ai.incomplete") });

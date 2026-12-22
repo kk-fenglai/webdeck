@@ -81,7 +81,7 @@ function errorFields(e: unknown): Fields {
 /** What a log line says failed. A closed list, so no text made at run time fits; a new place to log from adds its own. */
 type Step =
   | "AI call failed" | "AI call is waiting: requests in progress hold the credit" | "AI credit does not cover this one request"
-  | "AI credit is held by requests in progress" | "AI credit is used up" | "AI declined the content" | "AI ran out of time"
+  | "AI credit is held by requests in progress" | "AI credit is used up" | "AI declined the content" | "AI ran out of time" | "AI stopped answering"
   | "AI is unavailable: OPENAI_API_KEY is not set" | "AI is unavailable: the provider rejected OPENAI_API_KEY (HTTP 401)"
   | "chat turn" | "close pool" | "confirmation to the new sign-in address" | "connector" | "connector upload" | "delete stored file" | "failed" | "invite mail" | "logRun"
   | "mail is not configured: RESEND_API_KEY is not set" | "name page" | "notice to the old sign-in address" | "notify" | "page doc" | "page image" | "pdf export"
@@ -95,8 +95,8 @@ export type At = {
   /** Why an AI provider refused, and which limit it names: words from the lists in lib/ai/client.ts. */
   reason?: string; limitSource?: string;
   ms?: number; afterMs?: number; chars?: number;
-  /** AI calls: requests sent and time spent waiting for credit. */
-  requests?: number; waitedMs?: number;
+  /** AI calls: requests sent, time spent waiting for credit, and how long until the model's first sign and first text. */
+  requests?: number; waitedMs?: number; signMs?: number | "none"; textMs?: number | "none";
 };
 type Staged = At & { stage: NonNullable<At["stage"]> };
 /** `e` with the reason as its code. The log keeps a code only when it is one word. */

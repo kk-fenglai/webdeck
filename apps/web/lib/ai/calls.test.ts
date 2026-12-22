@@ -1,10 +1,10 @@
-// What a call does when the provider refuses, or is full: against a service in this process, on a clock the test moves.
-import { END, HELD, SPENT, TOO_BIG, logged, play, provide, refuse, requests, stopClock, stream, whole, type Answer } from "./fake-provider.test";
+// What a call does when the provider refuses, is full, or goes silent: against a service in this process, on a clock the test moves.
+import { END, HELD, KEEP_ALIVE, SILENT, SPENT, TOO_BIG, logged, play, provide, refuse, requests, stopClock, stream, whole, type Answer } from "./fake-provider.test";
 import test, { before } from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
 import { msg, sentence, type Message } from "../i18n/errors";
-import { complete, describeAiError, describeImage, newTrace, streamText, structured, type CallOpts, type Pause } from "./client";
+import { complete, describeAiError, describeImage, FIRST_SIGN_MS, newTrace, NEXT_SIGN_MS, streamText, structured, type CallOpts, type Pause } from "./client";
 
 before(() => stopClock());
 
@@ -56,7 +56,7 @@ test("each refusal is told apart, asked once, and logged by its codes alone, how
 
 test("the words for used-up credit name the site administrator, and no provider, amount or company administrator", () => {
   assert.match(sentence("zh", msg("ai.noCredit")), /^网站的 AI 额度用完了，请联系网站管理员充值/);
-  for (const code of ["ai.noCredit", "ai.creditShort", "ai.queueFull", "ai.timeout"] as const) {
+  for (const code of ["ai.noCredit", "ai.creditShort", "ai.queueFull", "ai.stalled", "ai.timeout"] as const) {
     assert.doesNotMatch(sentence("zh", msg(code)), /OpenRouter|余额|美元|\$|公司管理员/, code);
     assert.doesNotMatch(sentence("en", msg(code)), /OpenRouter|balance|\$|company admin/i, code);
   }
@@ -127,4 +127,62 @@ test("a failure in the body of a 200 is a failure of the provider, not a broken 
   provide([(res) => { res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id: "g", error: { code: 402, ...NO_FIELDS } })); }]);
   const { result } = await logged(() => play(saidBy(complete({ model: "m", messages: [] }, {}))));
   assert.deepEqual(result, msg("ai.noCredit"));
+});
+
+const elapsed = async (answer: Answer) => {
+  provide([answer]);
+  const from = Date.now();
+  const got = await play(ask());
+  return { ...got, took: Date.now() - from, gone: requests[0].gone };
+};
+
+test("a model that sends nothing, or only keep-alives, is given up after the first limit and cancelled", async () => {
+  const alive = Array.from({ length: 60 }, () => [KEEP_ALIVE, 5000] as const).flat();
+  for (const answer of [SILENT, stream(), stream(...alive)]) {
+    const got = await elapsed(answer);
+    assert.deepEqual([got.stop, got.text, got.said], ["stalled", "", null]);
+    assert.ok(got.took >= FIRST_SIGN_MS && got.took <= FIRST_SIGN_MS + 5000, `${got.took}`);
+    assert.ok(got.gone(), "the request is hung up");
+  }
+});
+
+test("a slow model is left alone: the slowest start seen on the live site, and a long thought", async () => {
+  assert.deepEqual((await elapsed(stream(115_000, "late", END))).text, "late");
+  const thought = Array.from({ length: 6 }, () => [30_000, { thinks: "hm" }] as const).flat();
+  const trace = newTrace();
+  provide([stream(...thought, "late", END)]);
+  assert.equal((await play(ask({ trace }))).text, "late");
+  assert.ok(trace.signMs! < 35_000 && trace.textMs! >= 180_000, JSON.stringify(trace));
+});
+
+test("a stream that stops halfway ends as stalled, and what it sends later never arrives", async () => {
+  const got = await elapsed(stream("one ", 2000, "two ", NEXT_SIGN_MS + 20_000, "GHOST", END));
+  assert.deepEqual([got.stop, got.text], ["stalled", "one two "]);
+  assert.ok(got.took < NEXT_SIGN_MS + 10_000, `${got.took}`);
+});
+
+test("a stream that ends without saying it is finished is not taken for a whole answer", async () => {
+  provide([(res) => { void stream("half")(res, { body: { model: "", messages: [] }, gone: () => false }); setTimeout(() => res.end(), 1000); }]);
+  assert.equal((await play(ask())).stop, "stalled");
+});
+
+test("a JSON answer is asked for once more after a silence, and only once", async () => {
+  provide([stream('{"ok":fa', NEXT_SIGN_MS * 3), WAYS["streamed JSON"].good]);
+  const pauses: (Pause | null)[] = [];
+  assert.deepEqual(await play(WAYS["streamed JSON"].call({ onPause: (p) => pauses.push(p) })), { ok: true });
+  assert.deepEqual(pauses, ["asked-again"]);
+
+  provide([], SILENT);
+  const { result, lines } = await logged(() => play(saidBy(WAYS["streamed JSON"].call())));
+  assert.deepEqual(result, msg("ai.stalled"));
+  assert.equal(requests.length, 2);
+  assert.equal(lines.at(-1)?.step, "AI stopped answering");
+});
+
+test("a stop while the model writes ends the call and is not taken for its end", async () => {
+  provide([stream("one", 60_000)]);
+  const stop = new AbortController();
+  setTimeout(() => stop.abort(), 5000);
+  const got = await logged(() => play(ask({ signal: stop.signal })));
+  assert.equal(got.result.stop, null);
 });

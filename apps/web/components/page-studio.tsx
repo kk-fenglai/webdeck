@@ -29,7 +29,7 @@ import { errorInUrl, msg, readMessage, sentence, type Message } from "@/lib/i18n
 /** Where this studio's own turn is, in the order the server reports it. */
 type TurnPhase =
   | { step: "start" } | { step: "thinking" } | { step: "writing"; chars: number }
-  | { step: "drawing"; done: number; total: number } | { step: "saving" } | { step: "queued" };
+  | { step: "drawing"; done: number; total: number } | { step: "saving" } | { step: "queued" } | { step: "asked-again" };
 
 type PageStudioProps = {
   deck: { id: string; space: string; title: string; departmentId: string | null; department: string; owner: string };
@@ -278,7 +278,7 @@ export function PageStudio(props: PageStudioProps) {
       case "writing": return { title: t("正在写页面"), detail: phase.chars ? t("已写 {n} 字", { n: phase.chars.toLocaleString() }) : undefined };
       case "drawing": return { title: t("正在画图"), detail: t("已画好 {n} 张，共 {m} 张", { n: phase.done, m: phase.total }) };
       case "saving": return { title: t("正在保存"), detail: t("存成新版本") };
-      case "queued": return pauseStep(t);
+      case "queued": case "asked-again": return pauseStep(phase.step, t("AI 刚才没有回应，这次从头写"), t);
     }
   }
 

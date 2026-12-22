@@ -14,13 +14,15 @@ export type AttemptEnd =
   | { kind: "truncated" }
   /** The parser refused the output: invalid <data>, or it ended inside a tag. `detail` is for the model alone, see ReportEvent. */
   | { kind: "rejected"; reason: Message; detail: string }
+  /** The model went silent, or its stream broke off without an end. `message` is for the person. */
+  | { kind: "stalled"; message: Message }
   /** The turn's time ran out. Never repaired. */
   | { kind: "timeout"; message: Message }
   /** The API failed or the model refused. Never repaired. */
   | { kind: "failed"; message: Message }
   | { kind: "aborted" };
 
-type Repairable = Extract<AttemptEnd, { kind: "truncated" | "rejected" }>;
+type Repairable = Extract<AttemptEnd, { kind: "truncated" | "rejected" | "stalled" }>;
 
 /**
  * A turn across its model calls. What is accepted is final: a later call adds to it and never rewrites it, so a
@@ -39,6 +41,8 @@ export type TurnDraft = {
   replyLang: string | null;
   /** Model calls made so far. */
   calls: number;
+  /** Calls so far that ended in silence. */
+  stalls: number;
   /** Null before the first call. */
   last: AttemptEnd | null;
 };
@@ -50,12 +54,16 @@ export type Repair =
   /** Something was accepted: only what is missing is asked for. */
   | { kind: "continue"; cause: Repairable; slides: string[]; values: DeckValue[]; charts: DeckChart[]; lang: string | null };
 
-export const newDraft = (): TurnDraft => ({ slides: [], values: [], charts: [], rejected: [], reply: "", lang: null, replyLang: null, calls: 0, last: null });
+export const newDraft = (): TurnDraft => ({ slides: [], values: [], charts: [], rejected: [], reply: "", lang: null, replyLang: null, calls: 0, stalls: 0, last: null });
 
-/** The further call this turn should make, or null when it is finished or out of calls. A turn starts over at most once. */
+/**
+ * The further call this turn should make, or null when it is finished or out of calls. A turn starts over at most once,
+ * and is asked for again after a silence at most once.
+ */
 export function nextRepair(d: TurnDraft): Repair | null {
   const cause = d.last;
-  if (!cause || (cause.kind !== "truncated" && cause.kind !== "rejected") || d.calls > MAX_REPAIRS) return null;
+  if (!cause || (cause.kind !== "truncated" && cause.kind !== "rejected" && cause.kind !== "stalled") || d.calls > MAX_REPAIRS) return null;
+  if (cause.kind === "stalled" && d.stalls > 1) return null;
   if (d.slides.length || d.values.length || d.charts.length) {
     // copies: the draft goes on growing while the call that is told this runs
     return { kind: "continue", cause, slides: [...d.slides], values: [...d.values], charts: [...d.charts], lang: d.lang };
@@ -67,5 +75,5 @@ export function nextRepair(d: TurnDraft): Repair | null {
 export function endReason(end: Exclude<AttemptEnd, { kind: "complete" }>): Message {
   if (end.kind === "truncated") return msg("ai.truncated");
   if (end.kind === "rejected") return end.reason;
-  return end.kind === "failed" ? end.message : msg("aborted");
+  return end.kind === "aborted" ? msg("aborted") : end.message;
 }

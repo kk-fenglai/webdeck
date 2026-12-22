@@ -8,7 +8,7 @@ import { decks, type orgs } from "@/lib/db/schema";
 import { streamReport } from "@/lib/ai/slides";
 import { authorOf } from "@/lib/author";
 import { describeSaveError, logFailure, type At } from "@/lib/errors";
-import { AiTimeout, describeAiError, logRun, newTrace, traceAt, traceInput, type Pause } from "@/lib/ai/client";
+import { AiStalled, AiTimeout, describeAiError, logRun, newTrace, traceAt, traceInput, type Pause } from "@/lib/ai/client";
 import { addedTextLang } from "@/lib/ai/reply-language";
 import { TURN_BUDGET_MS, turnClock, turnTime, type TurnClock } from "@/lib/ai/turn-time";
 import { langCode } from "@/lib/content-lang";
@@ -57,7 +57,7 @@ async function rename(deckId: string, title: string) {
  * Writes one turn: picks the reviewed product cards the instruction is about, streams the model, checks and saves
  * what it wrote as a new version with the assistant's reply, and names a page after its first draft. A call that is
  * cut off or that the parser rejects is repaired by up to MAX_REPAIRS further calls, which keep what was already
- * accepted. Nothing is saved when the turn still fails
+ * accepted. A model that goes silent is asked again once, in the same way. Nothing is saved when the turn still fails
  * or the signal fires; the user message then stays without a reply, which is how a failed turn is recognised, and the
  * reason is the error of the turn's last row in the run log.
  */
@@ -85,7 +85,7 @@ export async function runTurn(o: {
   /** What the model calls get: fires when the caller stops the turn or it runs out of time. */
   const modelSignal = signal ? AbortSignal.any([signal, time.deadline]) : time.deadline;
   const log = (extra: Record<string, unknown>, run: Pick<Parameters<typeof logRun>[0], "usage" | "durationMs" | "status" | "error">) =>
-    io.log({ orgId: org.id, deckId: deck.id, userId, kind: "report", input: { slide: slideIndex, instruction: message, ...extra }, ...run }); // kind-audit:ok
+    io.log({ orgId: org.id, deckId: deck.id, userId, kind: "report", input: { slide: slideIndex, instruction: message, ...extra, turnMs: time.spent() }, ...run }); // kind-audit:ok
   const draft = newDraft();
   const markdown = slideIndex === null ? deck.markdown : o.slides[slideIndex];
   const earlier = o.stored.filter((s) => s.role === "user").map((s) => s.content);
@@ -149,6 +149,7 @@ export async function runTurn(o: {
           // a reply that arrived whole is the end of the output, whatever the limit cut after it
           else if (part.stop !== "complete" && replied) end = { kind: "complete" };
           else if (part.stop === "truncated") end = { kind: "truncated" };
+          else if (part.stop === "stalled") end = { kind: "stalled", message: describeAiError(new AiStalled(), at()) };
           else end = refused === null ? { kind: "complete" } : { kind: "rejected", ...refused };
         }
         break;
@@ -176,7 +177,9 @@ export async function runTurn(o: {
     do {
       last = draft.last = await attempt(repair);
       draft.calls++;
-      repair = modelSignal.aborted ? null : nextRepair(draft);
+      if (last.kind === "stalled") draft.stalls++;
+      repair = modelSignal.aborted || (last.kind === "stalled" && !time.mayAskAgain()) ? null : nextRepair(draft);
+      if (repair?.cause.kind === "stalled") o.onEvent?.({ type: "pause", pause: "asked-again" });
     } while (repair);
     if (signal?.aborted || last.kind === "aborted") return { status: "aborted" };
     if (last.kind !== "complete") return { status: "failed", message: endReason(last) };

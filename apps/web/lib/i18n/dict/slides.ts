@@ -44,6 +44,7 @@ export const REPORTS: Record<string, string> = {
   "未完成，": "Not finished, ",
   重试: "retry",
   "已完成。": "Done.",
+  "AI 刚才停住了，写好的页会保留，接着往下写": "The AI stopped partway. The finished slides are kept, and it goes on from there",
   // notices under a reply, in the reply's language
   "「{name}」没有采用：{reason}": "“{name}” was left out: {reason}",
   "「{name}」按来源文件改为 {to}（模型写的是 {from}）": "“{name}” was changed to {to} as in the source file (the AI wrote {from})",

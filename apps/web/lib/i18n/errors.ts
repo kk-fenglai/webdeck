@@ -97,6 +97,7 @@ export const ERRORS = {
   "ai.noCredit": { zh: "网站的 AI 额度用完了，请联系网站管理员充值。充值之前再试也不会成功，这不是你的问题", en: "The site's AI credit has run out. Please contact the site administrator to top it up. You did nothing wrong, and trying again before then will not help." },
   "ai.creditShort": { zh: "网站剩下的 AI 额度不够做这一次，请联系网站管理员充值。直接再试不会成功；减少材料或内容后也许可以", en: "The site's remaining AI credit does not cover this request. Please contact the site administrator to top it up. Trying the same again will not help; a request with less material may still work." },
   "ai.queueFull": { zh: "网站正在处理的 AI 请求太多，排了队还没轮到，这次没有完成。这不是你的问题，请过几分钟再试", en: "The site is working on too many AI requests, and this one did not get its turn. You did nothing wrong. Please try again in a few minutes." },
+  "ai.stalled": { zh: "AI 一直没有回应，或者写到一半停住了，这次没有完成。这不是你的问题，请过几分钟再试", en: "The AI did not answer, or stopped partway, so this was not finished. You did nothing wrong. Please try again in a few minutes." },
   "ai.timeout": { zh: "AI 到时间还没有写完，这次没有保存。请减少材料或页数，分几次来写", en: "The AI did not finish in the time it had, so nothing was saved. Please use less material or fewer pages, and write it in several steps." },
   "ai.interrupted": { zh: "和 AI 的连接中途断了，这次没有完成，请再试一次", en: "The connection to the AI dropped before it finished. Please try again." },
   "ai.unreachable": { zh: "连不上 AI，这次没有完成，请过一会儿再试", en: "The AI could not be reached, so this was not finished. Please try again in a little while." },

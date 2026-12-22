@@ -360,3 +360,30 @@ test("a turn whose reply arrived before the end of the time is whole", async () 
   assert.ok(out.status === "saved");
   assert.deepEqual(errorsOf(t), [null]);
 });
+
+test("a model silent from the start gets the same request once more; silent again, the turn fails", async () => {
+  const good = turn([[end("stalled")], [THREE.join(""), "<reply>好</reply>", end()]], { markdown: "", slides: [] });
+  assert.equal((await good.outcome).status, "saved");
+  assert.deepEqual(reportMessages(good.calls[1]), reportMessages(good.calls[0]));
+  assert.deepEqual(good.events.filter((e) => e.type === "pause"), [{ type: "pause", pause: "asked-again" }]);
+  assert.deepEqual([good.saved.length, good.slides().length], [1, 3]);
+
+  const bad = turn([[end("stalled")], [end("stalled")]], { markdown: "", slides: [] });
+  assert.deepEqual(await bad.outcome, { status: "failed", message: msg("ai.stalled") });
+  assert.deepEqual([bad.saved.length, bad.calls.length], [0, 2]);
+});
+
+test("a model that stops after two slides is asked only for the rest, and no slide comes twice", async () => {
+  const t = turn([[THREE[0], THREE[1], "<slide>\n## 一半", end("stalled")], [THREE[2], "<reply>好</reply>", end()]], { markdown: "", slides: [] });
+  assert.equal((await t.outcome).status, "saved");
+  assert.equal(t.calls[1].repair?.kind, "continue");
+  assert.deepEqual(t.slides(), TITLES.map((s, i) => [i, s]));
+  assert.deepEqual(t.saved.map((s) => s.slides), [TITLES]);
+});
+
+test("a silence with too little time left is not followed by another request", async () => {
+  const clock = fakeClock();
+  const t = turn([async function* () { clock.t = 200_000; yield end("stalled"); }], { clock, markdown: "", slides: [] });
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("ai.stalled") });
+  assert.equal(t.calls.length, 1);
+});
