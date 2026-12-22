@@ -242,7 +242,8 @@ test("through the connector: the reason is what read_page says, and a page writt
     const silent = await generate(kind, [], SILENT);
     assert.match((silent as { error: string }).error, /did not answer/);
     assert.equal(requests.length, 2);
-    assert.ok(requests[1].at - requests[0].at >= 120_000);
+    // the 120 s count from sending; a request is noted when it arrives, which the clock may put a step later
+    assert.ok(requests[1].at - requests[0].at >= 115_000);
   }
   const part = await generate("slides", [stream(slides("# Pumps")), SILENT]);
   assert.equal(part.status, "ready");
