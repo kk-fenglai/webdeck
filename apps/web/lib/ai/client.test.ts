@@ -77,8 +77,25 @@ test("the server log names the cause and never quotes what was sent", () => {
   assert.equal(label, "[webdeck] AI call failed");
   const { model, ...rest } = JSON.parse(line);
   assert.ok(model);
-  assert.deepEqual(rest, { stage: "draft", deck: "d1", afterMs: 66_000, chars: 12, error: "APIError", http: "stream", code: 502, provider: "Google", requestId: "req-1", message: "Network connection lost." });
+  assert.deepEqual(rest, { stage: "draft", deck: "d1", afterMs: 66_000, chars: 12, error: "APIError", http: "stream", code: 502, provider: "Google", requestId: "req-1" });
   assert.equal(JSON.parse(described(FAILURES[3][1]).logged.replace(/^.*?failed /, "")).cause, "ECONNRESET");
+});
+
+test("no failure puts a fragment of the key in the log or in what the person reads, whatever its status", () => {
+  const message = "Incorrect API key provided: FAKE-KEY-PART";
+  const errors = [401, 402, 403, 404, 429, 500, 502].flatMap((status) => [
+    OpenAI.APIError.generate(status, { error: { message, code: status } }, undefined, h),
+    // reported while streaming: no HTTP status, only the provider's code
+    new OpenAI.APIError(undefined, { message, code: status }, undefined, h),
+  ]);
+  errors.push(new OpenAI.APIError(undefined, { message, code: "invalid_api_key" }, undefined, h), new OpenAI.APIError(undefined, { message, code: message, type: message }, undefined, h),
+    new OpenAI.APIError(undefined, undefined, message, h), new OpenAI.APIConnectionError({ message, cause: new Error(message) }));
+  for (const e of errors) {
+    const { shown, logged } = described(e);
+    assert.doesNotMatch(shown + logged, /FAKE-KEY-PART/, `${e.status} ${e.code}`);
+    assert.match(logged, /"provider":"[^"]+"/);
+  }
+  assert.match(described(errors[1]).logged, /"http":"stream","code":401/);
 });
 
 test("a failure already in words is passed on as it is and logged once", () => {

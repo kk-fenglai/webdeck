@@ -122,46 +122,53 @@ export async function logRun(row: { orgId: string; deckId?: string | null; userI
 /** True when a structured call stopped at its token limit before the answer was complete. */
 export const hitLengthLimit = (e: unknown) => e instanceof LengthFinishReasonError;
 
-/** Answers that refuse what was sent: the provider's message can quote it, so the log leaves the message out. */
-const QUOTES_INPUT = new Set([400, 403, 413, 422]);
+/** The host calls go to; only the host, since an address can carry credentials. Names the provider when an error does not. */
+const API_HOST = URL.canParse(BASE_URL) ? new URL(BASE_URL).host : undefined;
 
-/** One line in the server log for a failed call: what is needed to find the cause, without keys, prompts or answers. */
-function logFailure(e: unknown, status: number | undefined, at: Record<string, unknown>) {
-  const line: Record<string, unknown> = { model: MODEL, ...at, error: (e as Error)?.constructor?.name ?? typeof e };
+/** A provider's error code or type, unless it wrote a sentence there. */
+const errorCode = (v: unknown) => (typeof v === "number" || (typeof v === "string" && /^[\w.-]{1,60}$/.test(v)) ? v : undefined);
+
+/**
+ * What the server log gets about a failed call: who failed and how. Never the provider's message, whatever the status:
+ * it can quote the key (also in an error sent while streaming, or passed on by a gateway as a 5xx) or what was sent.
+ */
+function failureFields(e: unknown, at: Record<string, unknown>): string {
+  const fields: Record<string, unknown> = { model: MODEL, ...at, error: (e as Error)?.constructor?.name ?? typeof e };
   if (e instanceof OpenAI.APIError) {
-    const raw = e.error as { message?: unknown; metadata?: { provider_name?: unknown } } | undefined;
-    const text = e.error === undefined ? e.message : raw?.message;
-    Object.assign(line, {
+    const raw = e.error as { metadata?: { provider_name?: unknown } } | undefined;
+    Object.assign(fields, {
       // "stream": the provider answered 200 and reported the error while it was writing
-      http: e.status ?? (e instanceof OpenAI.APIConnectionError ? "none" : "stream"), code: e.code ?? undefined, type: e.type ?? undefined,
-      provider: raw?.metadata?.provider_name, requestId: e.requestID ?? undefined,
-      message: typeof text === "string" && !(status && QUOTES_INPUT.has(status)) ? text.slice(0, 200) : undefined,
+      http: e.status ?? (e instanceof OpenAI.APIConnectionError ? "none" : "stream"), code: errorCode(e.code), type: errorCode(e.type),
+      provider: raw?.metadata?.provider_name ?? API_HOST, requestId: e.requestID ?? undefined,
     });
   } else {
     // not the message: a database or parse error quotes the data it failed on
-    line.stack = (e as Error)?.stack?.split("\n").filter((l) => /^\s+at /.test(l)).slice(0, 4).map((l) => l.trim());
+    fields.stack = (e as Error)?.stack?.split("\n").filter((l) => /^\s+at /.test(l)).slice(0, 4).map((l) => l.trim());
   }
   const cause = (e as Error)?.cause as { code?: unknown } | undefined;
-  if (typeof cause?.code === "string") line.cause = cause.code;
-  console.error("[webdeck] AI call failed", JSON.stringify(line));
+  if (typeof cause?.code === "string") fields.cause = cause.code;
+  return JSON.stringify(fields);
 }
 
 /**
- * What the person reads when a call failed: what happened and what to do, never the provider's own words, which go to
- * the server log with `at`, where the call was made. The same sentences stand beside the chat's retry button, after
- * "翻译失败：", under a file in the knowledge base and in what the connector reports, so they name no button.
+ * What the person reads when a call failed: what happened and what to do, never the provider's own words. The server
+ * log gets failureFields with `at`, where the call was made. The same sentences stand beside the chat's retry button,
+ * after "翻译失败：", under a file in the knowledge base and in what the connector reports, so they name no button.
  */
 export function describeAiError(e: unknown, at: Record<string, unknown> = {}): string {
   if (e instanceof AiFailure) return e.message;
-  if (e instanceof AiNotConfigured || e instanceof OpenAI.AuthenticationError) {
-    // not e.message of a rejected key: providers quote part of the key in it
-    console.error("[webdeck] AI is unavailable:", e instanceof AiNotConfigured ? e.message : `the provider rejected OPENAI_API_KEY (HTTP ${e.status})`);
+  if (e instanceof AiNotConfigured) {
+    console.error("[webdeck] AI is unavailable:", e.message);
+    return AI_UNAVAILABLE;
+  }
+  if (e instanceof OpenAI.AuthenticationError) {
+    console.error(`[webdeck] AI is unavailable: the provider rejected OPENAI_API_KEY (HTTP ${e.status})`, failureFields(e, at));
     return AI_UNAVAILABLE;
   }
   const api = e instanceof OpenAI.APIError ? e : null;
   // an error sent while streaming has no HTTP status; its code is one with some providers (OpenRouter)
   const status = api ? api.status ?? (Number(api.code) || undefined) : undefined;
-  logFailure(e, status, at);
+  console.error("[webdeck] AI call failed", failureFields(e, at));
   if (e instanceof LengthFinishReasonError) return AI_TOO_LONG;
   if (e instanceof ContentFilterFinishReasonError) return AI_REFUSED;
   if (e instanceof OpenAI.APIConnectionError) return AI_UNREACHABLE;

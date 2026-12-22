@@ -23,7 +23,7 @@ type Ctx = { deck: { id: string; orgId: string }; userId: string };
 function realIo({ deck, userId }: Ctx): ImageIo {
   return {
     async generate(prompt, aspect, signal) {
-      const [{ generateImage }, { logRun, IMAGE_MODEL, MOCK }] = await Promise.all([import("@/lib/ai/image"), import("@/lib/ai/client")]);
+      const [{ generateImage }, { AiFailure, describeAiError, logRun, IMAGE_MODEL, MOCK }] = await Promise.all([import("@/lib/ai/image"), import("@/lib/ai/client")]);
       const t0 = Date.now();
       const log = (status: "ok" | "failed", error?: string) =>
         logRun({ orgId: deck.orgId, deckId: deck.id, userId, kind: "image", input: { prompt, aspect }, model: MOCK ? MOCK_MODEL : IMAGE_MODEL, durationMs: Date.now() - t0, status, error });
@@ -32,8 +32,10 @@ function realIo({ deck, userId }: Ctx): ImageIo {
         await log("ok");
         return img;
       } catch (e) {
-        await log("failed", (e as Error)?.message ?? String(e));
-        throw e;
+        const stopped = signal.reason?.name === "TimeoutError" ? "timeout" : "aborted";
+        const failure = new AiFailure(signal.aborted ? stopped : describeAiError(e, { stage: "image", model: IMAGE_MODEL, deck: deck.id, afterMs: Date.now() - t0 }));
+        await log("failed", failure.message);
+        throw failure;
       }
     },
     async readFile(orgId, fileId) {
