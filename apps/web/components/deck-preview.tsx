@@ -1,6 +1,8 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { newNonce, sealSlides } from "@/lib/slides/seal";
 import { protectHtml } from "@/lib/slides/sharing";
+import { ContentFrame } from "@/components/content-frame";
 import { attachEditing, type Editing } from "@/components/deck-editing";
 
 /** Editing the deck's text in place. `html` must be an editable build of `source`. */
@@ -18,7 +20,7 @@ type Deck = Window & { webdeck?: Runtime };
 const WEB_WIDTH = 1280;
 
 /**
- * Live preview of a built deck in an iframe, as the scrolling web page ("web") or a 16:9 slide ("present").
+ * Live preview of a built deck in an iframe that runs no script but WebDeck's own, as the scrolling web page ("web") or a 16:9 slide ("present").
  * With `current`, the preview shows that slide (0-based); with `onSlideClick`, clicking a slide reports its index
  * instead of advancing the deck. Scrolling the web page never changes `current`.
  * A rebuilt `html` reloads the iframe and puts it back where it was, without replaying the entrance of what is in view.
@@ -69,9 +71,10 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
   const src = useMemo(() => {
     // pin the mode: the iframe may be measured before it reaches its final size
     const doc = protectHtml(loaded.html, { viewOnly, watermark: null }).replace("</head>", `<meta name="webdeck:mode" content="${loaded.mode}"><base target="_blank"><script>history.replaceState=function(){};</script>${BOOTED}</head>`);
-    if (loaded.mode === "web") return doc.replace("</head>", `${single ? WEB_SINGLE : ""}${rebuilt ? STILL : ""}</head>`);
+    // sealed last: the scripts added here are among those that may run
+    if (loaded.mode === "web") return sealSlides(doc.replace("</head>", `${single ? WEB_SINGLE : ""}${rebuilt ? STILL : ""}</head>`), newNonce());
     const out = doc.replace("<main", '<script>location.hash="";</script><main');
-    return pinned ? out.replace("</head>", `${SINGLE}</head>`) : out;
+    return sealSlides(pinned ? out.replace("</head>", `${SINGLE}</head>`) : out, newNonce());
   }, [loaded, viewOnly, pinned, single, rebuilt]);
 
   const show = useCallback((index: number | undefined) => {
@@ -141,12 +144,12 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
 
   return mode === "web" ? (
     <Scaled>
-      {(style) => <iframe ref={attach} title="preview" srcDoc={src} className="absolute left-0 top-0 origin-top-left border-0" style={style} />}
+      {(style) => <ContentFrame ref={attach} title="preview" srcDoc={src} className="absolute left-0 top-0 origin-top-left border-0" style={style} />}
     </Scaled>
   ) : (
     // a size container, so the frame can be the largest 16:9 box that fits both ways
     <div className="flex h-full w-full items-center justify-center [container-type:size]">
-      <iframe ref={attach} title="preview" srcDoc={src} className="aspect-video w-[min(100cqw,calc(100cqh*16/9))] border border-line bg-white" />
+      <ContentFrame ref={attach} title="preview" srcDoc={src} className="aspect-video w-[min(100cqw,calc(100cqh*16/9))] border border-line bg-white" />
     </div>
   );
 }
