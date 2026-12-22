@@ -1,12 +1,15 @@
+import { revalidatePath } from "next/cache";
 import { and, desc, eq, inArray } from "drizzle-orm";
-import { buildDeck, esc, type DeckData } from "@webdeck/deck";
-import { db, type Db, type Tx } from "@/lib/db";
-import { decks, deckSources, deckVersions, publications, orgs, deckTranslations, publicationLangs, departments, users, knowledgeFiles } from "@/lib/db/schema";
+import { buildDeck, decodeEntities, esc, type DeckData } from "@webdeck/deck";
+import { themeCss } from "@webdeck/deck/theme-css";
+import { db, withTransaction, type Db, type Tx } from "@/lib/db";
+import { provisionalTitle } from "@/lib/first-turn";
+import { decks, deckMessages, deckSources, deckVersions, publications, orgs, deckTranslations, publicationLangs, departments, users, knowledgeFiles } from "@/lib/db/schema";
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
-import { reportEmbed, sameContent } from "@/lib/reports/content";
-import { loadDeckData } from "@/lib/reports/store";
+import { reportEmbed } from "@/lib/slides/content";
+import { loadDeckData } from "@/lib/slides/store";
 
 type Deck = typeof decks.$inferSelect;
 type Org = typeof orgs.$inferSelect;
@@ -16,9 +19,10 @@ export type DbExecutor = Db | Tx;
 /** Renders a deck's Markdown into the single-file HTML that gets stored and served. */
 export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "customerName" | "kind">, org: Pick<Org, "brand" | "name">, markdown: string, slug?: string, data?: DeckData, embedData?: Record<string, unknown>, fileNames?: Record<string, string>) {
   const company = org.brand.companyName || org.name;
-  const description = deck.kind === "report"
-    ? `${company} · ${deck.lang.startsWith("zh") ? "工作汇报" : "Report"}`
-    : deck.customerName ? `${company} · Proposal for ${deck.customerName}` : `${company} · Proposal`;
+  const zh = deck.lang.startsWith("zh");
+  const description = deck.customerName
+    ? `${company} · ${zh ? `给 ${deck.customerName} 的幻灯片` : `Slides for ${deck.customerName}`}`
+    : `${company} · ${zh ? "幻灯片" : "Slides"}`;
   const og = [
     `<meta property="og:type" content="website">`,
     `<meta property="og:title" content="${esc(deck.title)}">`,
@@ -34,6 +38,7 @@ export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "cu
     data,
     embedData,
     fileNames,
+    themeCss,
   });
 }
 
@@ -56,6 +61,51 @@ export async function createVersion(deck: Deck, org: Org, markdown: string, user
   // translations were made from an older version → need re-sync (PRD 5.4)
   if (last && markdown !== deck.markdown) await exec.update(deckTranslations).set({ stale: true }).where(eq(deckTranslations.deckId, deck.id));
   return row;
+}
+
+/** A free page's current version and its source HTML; null before its first version. */
+export async function currentPageVersion(deckId: string): Promise<{ versionId: string; html: string } | null> {
+  const [row] = await db.select({ versionId: deckVersions.id, html: deckVersions.html }).from(decks)
+    .innerJoin(deckVersions, eq(deckVersions.id, decks.currentVersionId)).where(eq(decks.id, deckId)).limit(1);
+  return row ?? null;
+}
+
+export const STALE_PAGE = "页面在这期间有了新版本，请再试一次";
+
+/** The text of the document's <title>, when it names something (not a [[…]] placeholder). */
+function documentTitle(html: string): string | null {
+  const text = html.match(/<title\b[^>]*>([\s\S]*?)<\/title>/i)?.[1];
+  const title = text ? decodeEntities(text).replace(/\s+/g, " ").trim() : "";
+  return title && !title.includes("[[") ? title.slice(0, 120) : null;
+}
+
+/**
+ * Saves a free page's HTML source as its next version, with the assistant's reply when there is one, in one transaction.
+ * The deck row is locked first, so two saves cannot take the same version number, and the save fails with STALE_PAGE
+ * unless the page is still at `base`, the version the turn started from (null for a first draft). A page still named after the sentence
+ * that started it (`note` on the first version) takes the document's <title> as its name.
+ */
+export async function createPageVersion(deck: Deck, html: string, userId: string, note: string, base: string | null, reply?: string): Promise<{ versionId: string; version: number }> {
+  const { saved, renamed } = await withTransaction(async (tx) => {
+    const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
+    if (!fresh) throw new Error("页面不存在");
+    if (fresh.currentVersionId !== base) throw new Error(STALE_PAGE);
+    const named = documentTitle(html);
+    const title = !fresh.currentVersionId && named && fresh.title === provisionalTitle(note) ? named : null;
+    const [last] = await tx.select({ version: deckVersions.version }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(1);
+    const version = (last?.version ?? 0) + 1;
+    const [row] = await tx.insert(deckVersions).values({
+      deckId: deck.id, version, markdown: "", html, slides: 1, slideTitles: [title ?? fresh.title], note: note.slice(0, 200), createdBy: userId,
+    }).returning();
+    await tx.update(decks).set({ currentVersionId: row.id, updatedAt: new Date(), ...(title ? { title } : {}) }).where(eq(decks.id, deck.id));
+    if (reply !== undefined) await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: reply });
+    return { saved: { versionId: row.id, version }, renamed: !!title };
+  });
+  // the version is committed: a failed cache refresh must not report the turn as unsaved
+  if (renamed) {
+    try { revalidatePath("/home"); } catch (e) { console.error("[webdeck] revalidate after page rename", e); }
+  }
+  return saved;
 }
 
 export type PublishSettings = { password?: string | null; clearPassword?: boolean; expiresAt?: Date | null; requireEmail?: boolean };
@@ -81,22 +131,9 @@ async function reportEmbedFor(deck: Deck, data: DeckData, exec: DbExecutor) {
  * Pass an open transaction as `exec` (with the deck row locked and re-read) so nothing interleaves.
  */
 export async function publishDeck(deck: Deck, org: Org, userId: string, settings: PublishSettings = {}, exec: DbExecutor = db) {
-  const isReport = deck.kind === "report";
-  const data = isReport ? await loadDeckData(deck.id, exec) : null;
-  let versionId = deck.currentVersionId;
-  let version: number | null = null;
-  if (versionId) {
-    const [v] = await exec.select({ id: deckVersions.id, version: deckVersions.version, markdown: deckVersions.markdown, data: deckVersions.data }).from(deckVersions).where(eq(deckVersions.id, versionId)).limit(1);
-    // a report always gets a fresh version: title, period, department and author live in the embedded data and <title>
-    if (v && sameContent(v, deck, data) && !isReport) version = v.version; else versionId = null;
-  }
-  if (!versionId) {
-    const embedFor = isReport ? await reportEmbedFor(deck, data!, exec) : undefined;
-    const v = await createVersion(deck, org, deck.markdown, userId, "publish", data ?? undefined, exec, embedFor);
-    versionId = v.id; version = v.version;
-  }
+  const { versionId, version } = await versionToPublish(deck, org, userId, exec);
   const [existing] = await exec.select().from(publications).where(eq(publications.deckId, deck.id)).limit(1);
-  const patch: Partial<typeof publications.$inferInsert> = { versionId: versionId!, version: version!, revokedAt: null, updatedAt: new Date() };
+  const patch: Partial<typeof publications.$inferInsert> = { versionId, version, revokedAt: null, updatedAt: new Date() };
   if (settings.clearPassword) patch.passwordHash = null;
   else if (settings.password) patch.passwordHash = await hashPassword(settings.password);
   if (settings.expiresAt !== undefined) patch.expiresAt = settings.expiresAt;
@@ -112,20 +149,49 @@ export async function publishDeck(deck: Deck, org: Org, userId: string, settings
       if (!clash) break;
       slug = shortSlug();
     }
-    [pub] = await exec.insert(publications).values({ deckId: deck.id, orgId: deck.orgId, slug, versionId: versionId!, version: version!, ...patch }).returning();
+    [pub] = await exec.insert(publications).values({ deckId: deck.id, orgId: deck.orgId, slug, versionId, version, ...patch }).returning();
   }
   await exec.update(decks).set({ status: "published", updatedAt: new Date() }).where(eq(decks.id, deck.id));
-  await snapshotLanguages(deck, org, pub.id, version!, exec);
+  // a free page is one document with no translations
+  if (deck.kind !== "page") await snapshotLanguages(deck, org, pub.id, version, exec);
   return pub;
 }
 
-/** Renders every translation into HTML and stores it next to the publication, so the reader can switch languages. */
+/**
+ * The version the link will serve. A free page's version is already its served source, so its current version is
+ * published unchanged. Slides always get a fresh one.
+ */
+async function versionToPublish(deck: Deck, org: Org, userId: string, exec: DbExecutor): Promise<{ versionId: string; version: number }> {
+  const current = deck.currentVersionId
+    ? (await exec.select({ id: deckVersions.id, version: deckVersions.version, markdown: deckVersions.markdown, data: deckVersions.data }).from(deckVersions).where(eq(deckVersions.id, deck.currentVersionId)).limit(1))[0]
+    : undefined;
+  if (deck.kind === "page") {
+    if (!current) throw new Error("还没有内容");
+    return { versionId: current.id, version: current.version };
+  }
+  const data = await loadDeckData(deck.id, exec);
+  // always a fresh version: title, period, department and author live in the embedded data and <title>
+  const embedFor = await reportEmbedFor(deck, data, exec);
+  const v = await createVersion(deck, org, deck.markdown, userId, "publish", data, exec, embedFor);
+  return { versionId: v.id, version: v.version };
+}
+
+/**
+ * Renders every translation into HTML and stores it next to the publication, so the reader can switch languages. Each
+ * language is rendered with the published version's numbers, so every language shows the same values.
+ */
 export async function snapshotLanguages(deck: Deck, org: Org, publicationId: string, version: number, exec: DbExecutor = db) {
   const trs = await exec.select().from(deckTranslations).where(eq(deckTranslations.deckId, deck.id));
-  const [pub] = await exec.select({ slug: publications.slug }).from(publications).where(eq(publications.id, publicationId)).limit(1);
+  const [pub] = await exec.select({ slug: publications.slug, data: deckVersions.data }).from(publications)
+    .innerJoin(deckVersions, eq(deckVersions.id, publications.versionId)).where(eq(publications.id, publicationId)).limit(1);
   await exec.delete(publicationLangs).where(eq(publicationLangs.publicationId, publicationId));
-  if (!trs.length) return;
-  const rows = trs.map((t) => ({ publicationId, lang: t.lang, version, html: renderDeckHtml({ ...deck, lang: t.lang }, org, t.markdown, pub?.slug).html }));
+  if (!trs.length || !pub) return;
+  const data = pub.data ?? undefined;
+  const [embedFor, names] = data ? await Promise.all([reportEmbedFor(deck, data, exec), sourceFileNames(deck.id, exec)]) : [undefined, undefined];
+  const rows = trs.map((t) => ({
+    publicationId, lang: t.lang, version,
+    html: renderDeckHtml({ ...deck, lang: t.lang }, org, t.markdown, pub.slug, data, embedFor?.(version), names).html,
+  }));
   await exec.insert(publicationLangs).values(rows);
 }
 

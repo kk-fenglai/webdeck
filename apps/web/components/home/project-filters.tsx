@@ -22,7 +22,7 @@ export function ProjectFilters({ query, departments, periods }: {
     return s ? `/home?${s}` : "/home";
   };
   const go = (patch: Partial<Query>) => router.push(href(patch));
-  const types: [string | undefined, string][] = [[undefined, t("全部")], ["report", t("汇报")], ["proposal", t("方案")]];
+  const types: [string | undefined, string][] = [[undefined, t("全部")], ["slides", t("幻灯片")], ["page", t("自由页面")]];
   const select = "h-9 rounded-full border border-line-strong bg-background px-3 text-[14px] font-medium hover:bg-surface";
   return (
     <div className="mt-8 flex flex-wrap items-center gap-2">

@@ -1,5 +1,16 @@
 // App shell, shared UI and editor (components/*).
 export const SHELL: Record<string, string> = {
+  // theme picker credit line (components/theme-grid.tsx)
+  风格: "Style",
+  查看来源: "View source",
+  "部分主题改编自 beautiful-html-templates（MIT，© Zara Zhang）": "Some themes are adapted from beautiful-html-templates (MIT, © Zara Zhang)",
+  // the AI's current step in a studio chat (components/turn-status.tsx and both studios)
+  开始干活: "Getting started",
+  "收到，正在叫醒 AI": "Got it, waking the AI up",
+  正在保存: "Saving",
+  存成新版本: "Saving as a new version",
+  "{n} 秒": "{n}s",
+  "这一步比平时久，还在进行，请稍等": "This step is taking longer than usual. Still working on it.",
   看板: "Dashboard",
   方案: "Proposals",
   知识库: "Knowledge base",
@@ -56,6 +67,7 @@ export const SHELL: Record<string, string> = {
   "说一句要做的汇报或方案，拖入 Word、Excel、PDF…": "Describe a report or proposal in one sentence, or drop Word, Excel, PDF…",
   "说一句要做什么，拖入 Word、Excel、PPT、PDF…": "Say what you want to make, or drop Word, Excel, PPT, PDF…",
   "网页@kind": "Web page",
+  自由页面: "Free page",
   根据这些文件做一份网页: "Make a web page from these files",
   "用上这些文件，更新这份网页": "Use these files to update this page",
   "部门（可不选）": "Department (optional)",
@@ -77,6 +89,7 @@ export const SHELL: Record<string, string> = {
   更多: "More",
   工具: "Tools",
   取消选择: "Clear selection",
+  拖动调整宽度: "Drag to resize",
   "网页@view": "Web page",
   "已回退到第 {n} 版": "Restored version {n}",
   // proposal studio (components/proposal-studio.tsx)

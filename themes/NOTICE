@@ -1,6 +1,5 @@
-The Emerald Editorial, Signal and Monochrome themes (themes/emerald-editorial,
-themes/signal, themes/monochrome) and the design method in themes/README.md are
-adapted from:
+Every theme whose themes/index.json entry has a "source" field, and the design
+method in themes/README.md, are adapted from:
 
   frontend-slides           https://github.com/zarazhangrui/frontend-slides
   beautiful-html-templates  https://github.com/zarazhangrui/beautiful-html-templates

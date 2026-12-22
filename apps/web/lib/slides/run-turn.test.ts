@@ -1,0 +1,177 @@
+import "../connector/test-env";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { reportMessages, type ReportStreamOpts, type StreamEnd } from "../ai/slides";
+import type { decks, orgs } from "../db/schema";
+import { runTurn, type TurnEvent, type TurnIo } from "./run-turn";
+
+type Part = string | StreamEnd | Error;
+type Saved = Parameters<TurnIo["save"]>[0];
+type Logged = Parameters<TurnIo["log"]>[0];
+
+const end = (stop: StreamEnd["stop"] = "complete"): StreamEnd => ({ stop, usage: { input_tokens: 100, output_tokens: 50 } });
+const data = (values: { key: string; value: number }[]) => `<data>${JSON.stringify({ values: values.map((v) => ({ ...v, label: v.key, source: null })), charts: [] })}</data>`;
+const slide = (md: string) => `<slide>\n${md}\n</slide>`;
+
+/** A turn whose model calls play the given scripts in order; a call beyond the scripts fails the test. */
+function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal; afterCall?: (n: number) => void } = {}) {
+  const calls: ReportStreamOpts[] = [];
+  const events: TurnEvent[] = [];
+  const saved: Saved[] = [];
+  const logs: Logged[] = [];
+  const io: TurnIo = {
+    stream: async function* (opts) {
+      calls.push(opts);
+      const n = calls.length;
+      try {
+        assert.ok(scripts[n - 1], `model call ${n} was not expected`);
+        for (const part of scripts[n - 1]) {
+          if (part instanceof Error) throw part;
+          yield part;
+        }
+      } finally {
+        o.afterCall?.(n);
+      }
+    },
+    save: async (t) => { saved.push(t); return { versionId: "v1", markdown: t.slides.join("\n\n---\n\n"), data: { values: {}, charts: {} }, notices: [] }; },
+    log: async (row) => { logs.push(row); },
+  };
+  const outcome = runTurn({
+    deck: { id: "deck-1", theme: "default", lang: "zh-CN", title: "季度汇报", markdown: "# 旧的一页" } as typeof decks.$inferSelect,
+    org: { id: "org-1" } as typeof orgs.$inferSelect, userId: "user-1",
+    message: "写第三季度汇报", slideIndex: o.slideIndex ?? null, slides: ["# 一", "## 二", "## 三"], page: true,
+    stored: [], data: { values: {}, charts: {} }, sources: [], signal: o.signal, onEvent: (ev) => events.push(ev),
+  }, io);
+  const slides = () => events.flatMap((ev) => (ev.type === "slide" ? [[ev.index, ev.markdown]] : []));
+  return { outcome, calls, events, saved, logs, slides };
+}
+
+test("a page cut off after two slides is finished by a call that writes only the rest", async () => {
+  const t = turn([
+    [data([{ key: "a", value: 1 }]), slide("# 封面"), slide("## 收入 {{v:a}}"), "<slide>\n## 写到一半", end("truncated")],
+    [data([{ key: "a", value: 2 }, { key: "b", value: 3 }]) + slide("## 风险 {{v:b}}"), "<reply>共三页</reply>", end()],
+  ]);
+  assert.equal((await t.outcome).status, "saved");
+  assert.equal(t.calls.length, 2);
+  assert.deepEqual(t.slides(), [[0, "# 封面"], [1, "## 收入 {{v:a}}"], [2, "## 风险 {{v:b}}"]]);
+  assert.deepEqual(t.saved[0].slides, ["# 封面", "## 收入 {{v:a}}", "## 风险 {{v:b}}"]);
+  assert.equal(t.saved[0].reply, "共三页");
+  // every call's values reach the save in arrival order, where the last one for a key wins
+  assert.deepEqual(t.saved[0].values.map((v) => [v.key, v.value]), [["a", 1], ["a", 2], ["b", 3]]);
+
+  const sent = reportMessages(t.calls[1]);
+  assert.deepEqual(sent.map((m) => m.role), ["user", "assistant", "user"]);
+  assert.equal(sent[0].content, reportMessages(t.calls[0])[0].content);
+  assert.equal(sent[1].content.match(/<slide>/g)?.length, 2);
+  assert.match(sent[1].content, /"key":"a"/);
+  assert.doesNotMatch(sent[1].content, /写到一半/);
+  assert.match(sent[2].content, /output length limit/);
+  assert.match(sent[2].content, /2 slides, the last one beginning "## 收入 \{\{v:a\}\}"/);
+
+  assert.deepEqual(t.logs.map((l) => [l.status, l.input.repair, l.input.attempt]), [["failed", undefined, undefined], ["ok", "continue", 2]]);
+  assert.deepEqual(t.logs.map((l) => l.usage?.output_tokens), [50, 50]);
+});
+
+test("invalid <data> with nothing kept is asked for again once, with the parser's reason", async () => {
+  const t = turn([
+    ["<data>{\"values\": [oops}</data>", slide("# 不该出现"), end()],
+    [data([{ key: "a", value: 1 }]), slide("# 封面"), "<reply>好了</reply>", end()],
+  ]);
+  assert.equal((await t.outcome).status, "saved");
+  assert.deepEqual(t.slides(), [[0, "# 封面"]]);
+  assert.deepEqual(t.saved[0].slides, ["# 封面"]);
+  const repair = t.calls[1].repair;
+  assert.ok(repair?.kind === "retry" && repair.cause.kind === "rejected");
+  const sent = reportMessages(t.calls[1]);
+  assert.deepEqual(sent.map((m) => m.role), ["user"]);
+  assert.ok(sent[0].content.includes(repair.cause.reason));
+  assert.match(t.logs[0].error ?? "", /JSON/);
+  assert.equal(t.logs[1].input.repair, "retry");
+});
+
+test("after two repairs the turn fails with the last call's own reason and saves nothing", async () => {
+  const t = turn([
+    [slide("# 一"), "<slide>\n半", end("truncated")],
+    [slide("## 二"), "<slide>\n半", end("truncated")],
+    [slide("## 三"), "<slide>\n没有写完", end()],
+  ]);
+  const outcome = await t.outcome;
+  assert.ok(outcome.status === "failed");
+  assert.match(outcome.message, /<slide>/);
+  assert.equal(t.calls.length, 3);
+  assert.equal(t.saved.length, 0);
+  assert.deepEqual(t.slides(), [[0, "# 一"], [1, "## 二"], [2, "## 三"]]);
+  assert.equal(t.logs.at(-1)?.error, outcome.message);
+  assert.deepEqual(t.logs.map((l) => l.status), ["failed", "failed", "failed"]);
+  assert.notEqual(t.logs[0].error, outcome.message);
+});
+
+test("a one-slide change that is cut off is asked for again, and its slide is shown once at its own place", async () => {
+  const t = turn([
+    ["<slide>\n## 改到一半", end("truncated")],
+    [slide("## 改好的第三页"), "<reply>改了第三页</reply>", end()],
+  ], { slideIndex: 2 });
+  assert.equal((await t.outcome).status, "saved");
+  assert.deepEqual(t.slides(), [[2, "## 改好的第三页"]]);
+  assert.equal(t.calls[1].repair?.kind, "retry");
+  assert.match(reportMessages(t.calls[1])[0].content, /Change only slide 3[\s\S]*output length limit/);
+});
+
+test("a turn that keeps nothing starts over only once", async () => {
+  const t = turn([["<slide>\n半", end("truncated")], ["<slide>\n半", end("truncated")]]);
+  const outcome = await t.outcome;
+  assert.ok(outcome.status === "failed");
+  assert.match(outcome.message, /截断/);
+  assert.equal(t.calls.length, 2);
+  assert.equal(t.logs.at(-1)?.error, outcome.message);
+});
+
+test("an abort between two calls stops the turn: no further call, nothing saved", async () => {
+  const ctrl = new AbortController();
+  const t = turn([[slide("# 一"), "<slide>\n半", end("truncated")]], { signal: ctrl.signal, afterCall: () => ctrl.abort() });
+  assert.deepEqual(await t.outcome, { status: "aborted" });
+  assert.equal(t.calls.length, 1);
+  assert.equal(t.saved.length, 0);
+});
+
+test("an abort during a call stops the turn", async () => {
+  const ctrl = new AbortController();
+  const t = turn([[slide("# 一"), slide("## 二"), "<reply>完</reply>", end()]], { signal: ctrl.signal });
+  t.events.push = (ev) => { ctrl.abort(); return Array.prototype.push.call(t.events, ev); };
+  assert.deepEqual(await t.outcome, { status: "aborted" });
+  assert.deepEqual(t.slides(), [[0, "# 一"]]);
+  assert.equal(t.saved.length, 0);
+});
+
+test("an API error or a refusal is not repaired", async () => {
+  const failed = turn([[slide("# 一"), new Error("connection reset")]]);
+  assert.deepEqual(await failed.outcome, { status: "failed", message: "connection reset" });
+  assert.equal(failed.calls.length, 1);
+  assert.equal(failed.logs[0].error, "connection reset");
+
+  const refused = turn([[end("refused")]]);
+  assert.equal((await refused.outcome).status, "failed");
+  assert.equal(refused.calls.length, 1);
+});
+
+test("output cut off after a whole reply is complete", async () => {
+  const t = turn([[slide("# 一"), "<reply>完</reply>", "\n多出来的", end("truncated")]]);
+  assert.equal((await t.outcome).status, "saved");
+  assert.equal(t.calls.length, 1);
+  assert.equal(t.logs[0].status, "ok");
+});
+
+test("each part the model starts is reported as it opens, and saving is reported before the save", async () => {
+  const t = turn([[
+    '<data>{"values":[{"key":"a","label":"a","value":1,"source":null}]', ",\"charts\":[]}</data><slide>\n# 封", "面\n</slide><slide>\n## 收", "入\n</slide><reply>好", "</reply>", end(),
+  ]]);
+  assert.equal((await t.outcome).status, "saved");
+  const steps = t.events.flatMap((ev) => (ev.type === "writing" ? [ev.part === "slide" ? `slide ${ev.index}` : ev.part] : ev.type === "saving" ? ["saving"] : []));
+  assert.deepEqual(steps, ["data", "slide 0", "slide 1", "reply", "saving"]);
+});
+
+test("a one-slide change reports the slide it is writing at its own place", async () => {
+  const t = turn([[ "<slide>\n## 二", "改\n</slide><reply>改好了</reply>", end()]], { slideIndex: 1 });
+  assert.equal((await t.outcome).status, "saved");
+  assert.deepEqual(t.events.filter((ev) => ev.type === "writing").map((ev) => ev.type === "writing" && ev.part === "slide" && ev.index), [1]);
+});

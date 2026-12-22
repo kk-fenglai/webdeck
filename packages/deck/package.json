@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./runtime": "./src/runtime.generated.ts",
-    "./designs": "./src/designs.ts"
+    "./designs": "./src/designs.ts",
+    "./theme-css": "./src/theme-css.ts"
   },
   "scripts": {
     "gen": "node scripts/gen-runtime.mjs"

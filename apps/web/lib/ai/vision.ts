@@ -2,7 +2,7 @@
 import type { FileKind, PageText } from "@/lib/db/schema";
 import { extractContent, imageDescription, readablePages, type DocImage } from "@/lib/extract/text";
 import type { SheetCells } from "@/lib/extract/sheets";
-import { anthropic, aiAvailable, describeAiError, logRun, maxTokens, MOCK, VISION_MODEL } from "./client";
+import { aiAvailable, describeAiError, describeImage, logRun, MOCK, VISION_MODEL } from "./client";
 
 const IN_FLIGHT = 4;
 /** For all the pictures of one file: the upload request waits for them. */
@@ -85,14 +85,8 @@ export async function describeImages(images: DocImage[], ctx: Ctx): Promise<Map<
 
 async function describe(image: DocImage, name: string, usage: { input_tokens: number; output_tokens: number }, signal: AbortSignal): Promise<string> {
   const mode = modeOf(image);
-  const response = await anthropic().messages.create({
-    model: VISION_MODEL, max_tokens: maxTokens(mode.maxTokens), system: mode.system,
-    messages: [{ role: "user", content: [
-      { type: "image", source: { type: "base64", media_type: image.mime, data: Buffer.from(image.data).toString("base64") } },
-      { type: "text", text: mode.about(name, image.pdfPage?.number) },
-    ] }],
-  }, { signal, maxRetries: 1 });
-  usage.input_tokens += response.usage.input_tokens;
-  usage.output_tokens += response.usage.output_tokens;
-  return response.content.map((b) => (b.type === "text" ? b.text : "")).join("");
+  const r = await describeImage({ system: mode.system, text: mode.about(name, image.pdfPage?.number), mime: image.mime, data: image.data, maxTokens: mode.maxTokens, signal });
+  usage.input_tokens += r.usage?.input_tokens ?? 0;
+  usage.output_tokens += r.usage?.output_tokens ?? 0;
+  return r.text;
 }

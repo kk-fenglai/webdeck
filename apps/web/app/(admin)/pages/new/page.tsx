@@ -1,0 +1,42 @@
+import { and, asc, eq, isNull } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { departments } from "@/lib/db/schema";
+import { requireMembership } from "@/lib/tenant";
+import { getI18n } from "@/lib/i18n/server";
+import { translateMsg } from "@/lib/i18n/core";
+import { createPage } from "../actions";
+
+export async function generateMetadata() { return { title: (await getI18n()).t("新建自由页面") }; }
+export const dynamic = "force-dynamic";
+
+/** A free page by name, optionally filed under a department; its studio then writes it with the AI. */
+export default async function NewPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+  const m = await requireMembership();
+  const sp = await searchParams;
+  const { t, lang } = await getI18n();
+  const depts = await db.select({ id: departments.id, name: departments.name }).from(departments)
+    .where(and(eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).orderBy(asc(departments.sortOrder), asc(departments.name));
+
+  return (
+    <div>
+      <h1 className="mb-8 mt-4 text-[24px] font-normal">{t("新建自由页面")}</h1>
+      {sp.error && <p className="mb-6 note-warn text-[14px]">{translateMsg(lang, sp.error)}</p>}
+      <form action={createPage} className="max-w-[480px] space-y-6">
+        <label className="block text-[14px] font-semibold">
+          {t("工程名称")}
+          <input name="title" required maxLength={120} className="input mt-1 block" />
+        </label>
+        {depts.length > 0 && (
+          <label className="block text-[14px] font-semibold">
+            {t("部门（可不选）")}
+            <select name="departmentId" defaultValue="" className="input mt-1 block">
+              <option value="">{t("不归入部门")}</option>
+              {depts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </label>
+        )}
+        <button type="submit" className="btn-primary">{t("创建并进入工作台")}</button>
+      </form>
+    </div>
+  );
+}

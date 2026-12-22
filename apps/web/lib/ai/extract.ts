@@ -1,10 +1,9 @@
-// Knowledge file → product cards. Spreadsheets are parsed deterministically; prose (PDF / PPTX / DOCX / URL) goes through Claude
+// Knowledge file → product cards. Spreadsheets are parsed deterministically; prose (PDF / PPTX / DOCX / URL) goes through the model
 // with a schema that forces a page + quote for every value.
-import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { knowledgeFiles, productCards, type CardSource, type CardSpecs, type PageText } from "@/lib/db/schema";
-import { anthropic, MODEL, MOCK, logRun, describeAiError, maxTokens } from "./client";
+import { structured, MOCK, logRun, describeAiError } from "./client";
 import { ExtractedCards, type ExtractedCardT } from "./schemas";
 
 type KFile = typeof knowledgeFiles.$inferSelect;
@@ -21,7 +20,7 @@ export async function extractCardsForFile(fileId: string) {
     else if (file.kind === "image") cards = [];
     else if (MOCK) cards = mockCards(file.pages);
     else {
-      const r = await extractWithClaude(file);
+      const r = await extractWithModel(file);
       cards = r.cards; usage = r.usage;
     }
     // replace previous cards from this file
@@ -47,23 +46,18 @@ Rules
 - Keep the catalogue's language for names and specs (Chinese stays Chinese, English stays English).
 - Prefer at most 40 cards per call; if there are more, pick the ones with the richest data and mention the rest in notes.`;
 
-async function extractWithClaude(file: KFile) {
+async function extractWithModel(file: KFile) {
   const chunks = chunkPages(file.pages, 60_000);
   const all: ExtractedCardT[] = [];
   let input_tokens = 0, output_tokens = 0;
   for (const chunk of chunks) {
     const doc = chunk.map((p) => `<page n="${p.page}"${p.label ? ` label="${p.label}"` : ""}>\n${p.text}\n</page>`).join("\n\n");
-    const response = await anthropic().messages.parse({
-      model: MODEL,
-      max_tokens: maxTokens(16000),
-      output_config: { effort: "medium", format: zodOutputFormat(ExtractedCards) },
-      system: [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }],
-      messages: [{ role: "user", content: `File: ${file.name} (${file.kind})\n\n${doc}\n\nExtract the product cards.` }],
+    const { parsed, usage } = await structured(ExtractedCards, {
+      name: "product_cards", maxTokens: 16000, system: SYSTEM,
+      user: `File: ${file.name} (${file.kind})\n\n${doc}\n\nExtract the product cards.`,
     });
-    if (response.stop_reason === "refusal") throw new Error("模型拒绝了该请求：" + (response.stop_details?.explanation ?? ""));
-    if (!response.parsed_output) throw new Error("模型输出无法解析为产品卡片");
-    all.push(...response.parsed_output.cards);
-    input_tokens += response.usage.input_tokens; output_tokens += response.usage.output_tokens;
+    all.push(...parsed.cards);
+    input_tokens += usage?.input_tokens ?? 0; output_tokens += usage?.output_tokens ?? 0;
   }
   return { cards: dedupe(all), usage: { input_tokens, output_tokens } };
 }

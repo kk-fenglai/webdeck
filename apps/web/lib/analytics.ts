@@ -37,6 +37,19 @@ export async function deckAnalytics(publicationId: string) {
   return { summary, perSlide, clicks, recentVisits, slideByVisit, visitorList, alerts };
 }
 
+/** A free page's link is read as one document: opens, total time, and how far down readers scrolled. */
+export async function pageAnalytics(publicationId: string) {
+  const [summary] = await db.select({
+    visits: sql<number>`count(*)::int`,
+    totalDwell: sql<number>`coalesce(sum(${visits.totalDwellMs}),0)::bigint`,
+    maxScroll: sql<number>`coalesce(max(${visits.maxScroll}),0)::int`,
+  }).from(visits).where(eq(visits.publicationId, publicationId));
+  const recent = await db.select({ id: visits.id, startedAt: visits.startedAt, dwell: visits.totalDwellMs, scroll: visits.maxScroll, email: visitors.email })
+    .from(visits).innerJoin(visitors, eq(visitors.id, visits.visitorId))
+    .where(eq(visits.publicationId, publicationId)).orderBy(desc(visits.startedAt)).limit(50);
+  return { summary: { ...summary, totalDwell: Number(summary.totalDwell) }, recent };
+}
+
 /** Org-wide numbers for the admin dashboard: this week's sent / opened / unopened per rep + a live feed. */
 export async function orgDashboard(orgId: string, since: Date) {
   const sent = await db.select({
@@ -47,7 +60,7 @@ export async function orgDashboard(orgId: string, since: Date) {
   }).from(publications)
     .innerJoin(decks, eq(decks.id, publications.deckId))
     .innerJoin(users, eq(users.id, decks.ownerId))
-    .where(and(eq(publications.orgId, orgId), eq(decks.kind, "proposal"), gte(publications.publishedAt, since)))
+    .where(and(eq(publications.orgId, orgId), eq(decks.kind, "slides"), gte(publications.publishedAt, since)))
     .orderBy(desc(publications.publishedAt));
 
   const byRep = new Map<string, { name: string; sent: number; opened: number; unopened: number }>();
@@ -59,12 +72,12 @@ export async function orgDashboard(orgId: string, since: Date) {
   const feed = await db.select({ visit: visits, visitor: visitors, title: decks.title, customer: decks.customerName, deckId: decks.id, owner: users.name })
     .from(visits).innerJoin(publications, eq(publications.id, visits.publicationId)).innerJoin(decks, eq(decks.id, publications.deckId)).innerJoin(users, eq(users.id, decks.ownerId))
     .innerJoin(visitors, eq(visitors.id, visits.visitorId))
-    .where(and(eq(publications.orgId, orgId), eq(decks.kind, "proposal"))).orderBy(desc(visits.startedAt)).limit(20);
+    .where(and(eq(publications.orgId, orgId), eq(decks.kind, "slides"))).orderBy(desc(visits.startedAt)).limit(20);
 
   const [totals] = await db.select({
     decks: sql<number>`count(*)::int`,
     published: sql<number>`count(*) filter (where ${decks.status} = 'published')::int`,
-  }).from(decks).where(and(eq(decks.orgId, orgId), eq(decks.kind, "proposal")));
+  }).from(decks).where(and(eq(decks.orgId, orgId), eq(decks.kind, "slides")));
 
   return { sent, byRep: [...byRep.values()].sort((a, b) => b.sent - a.sent), feed, totals };
 }
@@ -75,5 +88,5 @@ export async function deckListForOrg(orgId: string) {
     opens: sql<number>`(select count(*) from ${visits} v where v.publication_id = ${publications.id})::int`,
     lastOpened: sql<Date | null>`(select max(v.started_at) from ${visits} v where v.publication_id = ${publications.id})`,
   }).from(decks).innerJoin(users, eq(users.id, decks.ownerId)).leftJoin(publications, eq(publications.deckId, decks.id))
-    .where(and(eq(decks.orgId, orgId), eq(decks.kind, "proposal"))).orderBy(desc(decks.updatedAt));
+    .where(and(eq(decks.orgId, orgId), eq(decks.kind, "slides"))).orderBy(desc(decks.updatedAt));
 }

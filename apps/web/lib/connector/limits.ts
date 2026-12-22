@@ -1,5 +1,5 @@
 // What a connector token may ask for, and how fast. Pure: the clock is passed in.
-import { MAX_SOURCE_CHARS } from "../reports/source-text";
+import { MAX_SOURCE_CHARS } from "../slides/source-text";
 
 /** Calls a token may make in a minute; a runaway loop stops here. */
 export const CALLS_PER_MINUTE = 60;
@@ -45,25 +45,45 @@ export function oneAtATime() {
 /** A page's last AI turn, as read_page reports it. */
 export type TurnState = { status: "ready" } | { status: "generating" } | { status: "failed"; error: string };
 
-export const INTERRUPTED = "Generation was interrupted before it finished (WebDeck restarted). Nothing was saved. Call generate_page again.";
+/** How many times one generate_page call is started: the first run, and one more after an interruption. */
+export const MAX_ATTEMPTS = 2;
+export const INTERRUPTED = "Generation was interrupted before it finished (WebDeck restarted) and could not be resumed. Nothing it wrote was saved. Call generate_page again.";
+/** The stage a generate_page run logs when it starts, with its request; read_page counts them to know whether a run was resumed. */
+export const GENERATION_START = "connector-start";
+export const TURN_INTERRUPTED = "The last change to this page was interrupted before it finished (WebDeck restarted). Nothing was saved.";
 
 /**
- * A turn is a user message answered by an assistant message. A last message without an answer is being written
- * when this process is writing it, and failed otherwise: with the logged reason, or interrupted when there is none.
+ * A turn is a user message answered by an assistant message. A last message without an answer is being written while
+ * someone holds the page (`running`), failed with the logged reason when there is one, and was otherwise interrupted.
+ * `attempts` counts the generate_page runs started for that message: an interrupted generation that has had only its
+ * first run is to be resumed; a studio turn (no runs) or a resumed one has failed.
  */
-export function turnState(o: { lastRole: "user" | "assistant" | null; running: boolean; failure: string | null }): TurnState {
+export function turnState(o: { lastRole: "user" | "assistant" | null; running: boolean; failure: string | null; attempts: number }): TurnState | { status: "resume" } {
   if (o.lastRole !== "user") return { status: "ready" };
   if (o.running) return { status: "generating" };
-  return { status: "failed", error: o.failure ?? INTERRUPTED };
+  if (o.failure) return { status: "failed", error: o.failure };
+  if (o.attempts === 0) return { status: "failed", error: TURN_INTERRUPTED };
+  return o.attempts < MAX_ATTEMPTS ? { status: "resume" } : { status: "failed", error: INTERRUPTED };
 }
 
-type FileRow = { id: string; orgId: string; uploadedBy: string | null; purpose: "knowledge" | "report"; status: string };
+/** How long after its first run an interrupted generation is still restarted: past the lock's lifetime, with room for polling. */
+export const RESUME_WITHIN_MS = 15 * 60_000;
+
+/**
+ * Whether an interrupted generation may be restarted: soon after it started, and only while nothing has been saved
+ * to the page since, so a late read_page never writes the old instruction over the user's own edits.
+ */
+export function resumable(o: { startedAt: Date; now: Date; saved: boolean }): boolean {
+  return !o.saved && o.now.getTime() - o.startedAt.getTime() < RESUME_WITHIN_MS;
+}
+
+type FileRow = { id: string; orgId: string; uploadedBy: string | null; purpose: "knowledge" | "report"; status: string }; // kind-audit:ok
 
 /**
  * The asked-for ids that are not files this member uploaded for pages. Someone else's file, a knowledge-base file
  * and an id that does not exist are all the same answer, so an id tells nothing about files that are not yours.
  */
 export function filesNotYours(ids: string[], rows: FileRow[], who: { orgId: string; userId: string }): string[] {
-  const mine = new Set(rows.filter((f) => f.orgId === who.orgId && f.uploadedBy === who.userId && f.purpose === "report" && f.status !== "failed").map((f) => f.id));
+  const mine = new Set(rows.filter((f) => f.orgId === who.orgId && f.uploadedBy === who.userId && f.purpose === "report" && f.status !== "failed").map((f) => f.id)); // kind-audit:ok
   return ids.filter((id) => !mine.has(id));
 }

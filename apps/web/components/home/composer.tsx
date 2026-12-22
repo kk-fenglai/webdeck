@@ -7,14 +7,26 @@ import { useLang, useT } from "@/components/i18n";
 import { translateMsg } from "@/lib/i18n/core";
 import { provisionalTitle, saveFirstTurn } from "@/lib/first-turn";
 import { UPLOAD_ACCEPT } from "@/lib/extract/formats";
-import { startReport } from "@/app/(admin)/reports/actions";
+import { startReport } from "@/app/(admin)/slides/actions";
+import { startPage } from "@/app/(admin)/pages/actions";
+import { getTheme } from "@webdeck/deck";
+import { Dialog } from "@/components/studio/dialog";
+import { ThemeGrid } from "@/components/theme-grid";
+import type { DeckKind } from "@/lib/kinds";
 
 const MAX_FILES = 10;
 /** Long enough to see that files were left out before the studio opens, where they stay listed with the reason. */
 const FAILED_NOTICE_MS = 2000;
 
-/** The /home pill: one sentence, with files if there are any, creates a web page and opens its studio, where the AI writes it. */
-export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
+/** What the sentence makes, and where its studio lives; the studio writes the first version from the sentence and files. */
+type Kind = DeckKind;
+const KINDS: { kind: Kind; label: string; studio: string; fromFiles: string }[] = [
+  { kind: "slides", label: "幻灯片", studio: "/slides/", fromFiles: "根据这些文件做一份幻灯片" },
+  { kind: "page", label: "自由页面", studio: "/pages/", fromFiles: "根据这些文件做一份网页" },
+];
+
+/** The /home pill: one sentence, with files if there are any, creates a project and opens its studio, where the AI writes it. */
+export function Composer({ aiAvailable, brand, defaultTheme }: { aiAvailable: boolean; brand: { primary?: string; secondary?: string }; defaultTheme: string }) {
   const t = useT();
   const { lang } = useLang();
   const router = useRouter();
@@ -25,6 +37,10 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
   const [failed, setFailed] = useState<{ name: string; reason: string }[]>([]);
   const [extra, setExtra] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [kind, setKind] = useState<Kind>("slides");
+  const [theme, setTheme] = useState(defaultTheme);
+  const [picking, setPicking] = useState(false);
+  const chosen = KINDS.find((k) => k.kind === kind)!;
   const picker = useRef<HTMLInputElement>(null);
 
   const addFiles = (list: FileList | null) => {
@@ -36,15 +52,16 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
 
   async function start() {
     // files alone are a request too: the sentence nobody typed is filled in
-    const message = text.trim() || (files.length ? t("根据这些文件做一份网页") : "");
+    const message = text.trim() || (files.length ? t(chosen.fromFiles) : "");
     if (!message || busy) return;
     setFailed([]);
     if (!aiAvailable) { setError("未配置 AI 密钥，无法生成"); return; }
     setError(null);
     setBusy(true);
-    let r: Awaited<ReturnType<typeof startReport>>;
+    let r: { id: string } | { error: string };
     try {
-      r = await startReport({ title: provisionalTitle(message) });
+      const title = provisionalTitle(message);
+      r = kind === "page" ? await startPage({ title }) : await startReport({ title, theme });
     } catch {
       r = { error: "创建失败，请重试" };
     }
@@ -53,7 +70,7 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
     const lost: { name: string; reason: string }[] = [];
     for (const file of files) {
       try {
-        const res = await attachFile(`/api/reports/${r.id}/files`, file);
+        const res = await attachFile(`/api/slides/${r.id}/files`, file);
         const json = await res.json().catch(() => ({}));
         if (!res.ok || json.status === "failed" || !json.fileId) throw new Error(typeof json.error === "string" ? json.error : "");
         attachments.push({ id: json.fileId, name: json.name ?? file.name });
@@ -66,7 +83,7 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
       setFailed(lost);
       await new Promise((res) => setTimeout(res, FAILED_NOTICE_MS));
     }
-    router.push(`/reports/${r.id}`);
+    router.push(chosen.studio + r.id);
   }
 
   return (
@@ -79,6 +96,21 @@ export function Composer({ aiAvailable }: { aiAvailable: boolean }) {
           onDrop: (e) => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); },
         }}
       />
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="lang w-fit" role="group" aria-label={t("类型")}>
+          {KINDS.map((k) => (
+            <button key={k.kind} type="button" aria-pressed={kind === k.kind} disabled={busy} onClick={() => { setKind(k.kind); setError(null); }}>{t(k.label)}</button>
+          ))}
+        </div>
+        {kind === "slides" && (
+          <div className="lang w-fit">
+            <button type="button" disabled={busy} aria-haspopup="dialog" onClick={() => setPicking(true)}>{t("风格")} · {getTheme(theme).name}</button>
+          </div>
+        )}
+      </div>
+      <Dialog open={picking} onClose={() => setPicking(false)} title={t("风格")}>
+        <ThemeGrid value={theme} brand={brand} onPick={(slug) => { setTheme(slug); setPicking(false); }} />
+      </Dialog>
       <input ref={picker} type="file" multiple hidden accept={UPLOAD_ACCEPT} onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
 
       {files.length > 0 && (
@@ -129,7 +161,7 @@ function Pill({ text, onText, dragging, busy, onPick, ready, dropHandlers }: {
           className="h-full min-w-0 flex-1 text-ellipsis bg-transparent px-2 text-base text-text outline-none placeholder:text-placeholder" />
       )}
       <button type="submit" disabled={busy || !ready} aria-label={t("发送")}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-send text-background disabled:cursor-not-allowed"><ArrowUp size={20} /></button>
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-text text-background disabled:cursor-not-allowed disabled:bg-send"><ArrowUp size={20} /></button>
     </div>
   );
 }

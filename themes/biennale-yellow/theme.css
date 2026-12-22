@@ -1,0 +1,319 @@
+/* biennale-yellow theme — adapted from beautiful-html-templates "Biennale Yellow" (MIT): warm parchment, one deep indigo
+ * ink for every letter and every rule, Instrument Serif display at weight 400 set tight, Archivo tracked capitals for
+ * labels, and solar yellow used three ways: soft sun blooms, a flooded panel, and translucent poster tiles on the cover.
+ * The blooms are plain CSS gradients with no blur filter; they are the system's only depth, there are no shadows. */
+html[data-theme="biennale-yellow"] {
+  --by-paper: #E9E5DB;
+  --by-paper-deep: #DCD6C4;
+  --by-sun: #F1EE2E;
+  --by-ink: #1B2566;
+  /* soft rule: the same ink at 20%, upstream's row separator */
+  --by-soft: rgba(27, 37, 102, .2);
+  /* the sun darkened for chart lines, the same hue; plain sun is invisible on parchment */
+  --by-sun-deep: #8F8A1A;
+
+  --wd-bg: var(--by-paper);
+  --wd-fg: var(--by-ink);
+  --wd-muted: var(--by-ink);
+  --wd-accent: var(--by-ink);
+  --wd-surface: var(--by-paper-deep);
+  --wd-stage: #D3CDBB;
+  --wd-chart-1: var(--by-ink);
+  --wd-chart-2: #E26B4A;
+  --wd-chart-3: #8285A0;
+  --wd-chart-4: var(--by-sun-deep);
+  --wd-font: "Archivo", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --wd-serif: "Instrument Serif", "Noto Serif SC", "Songti SC", "SimSun", Georgia, serif;
+  --wd-mono: "JetBrains Mono", "Noto Sans SC", ui-monospace, monospace;
+
+  /* upstream's atmospheric layers, kept as variables so the web form can hang the same ones on its frames.
+   * sun bloom: hot core, softer bloom, haze edge, fading into paper (upstream stops). ember: the small peach counter-bloom. */
+  --by-bloom-corner:
+    radial-gradient(ellipse 52% 46% at 94% 4%, rgba(241, 238, 46, .62) 0%, rgba(241, 238, 46, .34) 38%, rgba(240, 218, 124, .14) 62%, rgba(233, 229, 219, 0) 84%),
+    radial-gradient(circle 360px at 0% 100%, rgba(226, 107, 74, .15) 0%, rgba(226, 107, 74, 0) 70%);
+  --by-bloom-center:
+    radial-gradient(ellipse 70% 62% at 50% 50%, rgba(241, 238, 46, .85) 0%, rgba(248, 243, 155, .58) 34%, rgba(240, 218, 124, .24) 58%, rgba(233, 229, 219, 0) 80%),
+    radial-gradient(circle 400px at 8% 92%, rgba(226, 107, 74, .16) 0%, rgba(226, 107, 74, 0) 70%);
+  /* cover: a bloom above an 8-row x 4-column underprint of translucent sun tiles (upstream b1-b4 positions) */
+  --by-cover-bloom:
+    radial-gradient(ellipse 42% 38% at 52% 42%, rgba(241, 238, 46, .95) 0%, rgba(241, 238, 46, .65) 38%, rgba(240, 218, 124, .22) 65%, rgba(233, 229, 219, 0) 88%),
+    radial-gradient(ellipse 28% 30% at 88% 16%, rgba(226, 107, 74, .22) 0%, rgba(226, 107, 74, 0) 70%);
+  --by-cover-tiles:
+    linear-gradient(rgba(241, 238, 46, .55), rgba(241, 238, 46, .55)) 0% 40% / 25% 37.5% no-repeat,
+    linear-gradient(rgba(241, 238, 46, .4), rgba(241, 238, 46, .4)) 100% 0% / 25% 37.5% no-repeat,
+    linear-gradient(rgba(241, 238, 46, .7), rgba(241, 238, 46, .7)) 0% 100% / 50% 37.5% no-repeat,
+    linear-gradient(rgba(241, 238, 46, .45), rgba(241, 238, 46, .45)) 100% 83.333% / 50% 25% no-repeat;
+}
+
+/* ---------- base slide: parchment with one sun bloom in the top corner and an ember bloom opposite ---------- */
+[data-theme="biennale-yellow"] .slide {
+  padding: 72px 92px 60px; color: var(--wd-fg);
+  background: var(--by-bloom-corner), var(--wd-bg);
+}
+[data-theme="biennale-yellow"] .slide.cover::after { content: none; }
+
+/* ---------- type: Instrument Serif 400, tight and slightly negative; everything in ink ---------- */
+[data-theme="biennale-yellow"] .slide h1,
+[data-theme="biennale-yellow"] .slide h2 {
+  font-family: var(--wd-serif); font-weight: 400; color: var(--wd-fg); text-wrap: balance;
+}
+[data-theme="biennale-yellow"] .slide h1 { font-size: 72px; line-height: .94; letter-spacing: -.018em; }
+/* h2 is upstream's topbar: the headline over a 1px ink rule running the width of the slide */
+[data-theme="biennale-yellow"] .slide h2 {
+  font-size: 50px; line-height: 1.02; letter-spacing: -.01em;
+  margin: 0 0 30px; padding-bottom: 16px; border-bottom: 1px solid var(--wd-fg);
+}
+
+/* h3 is the micro-label: Archivo 600 capitals, wide tracking, ink */
+[data-theme="biennale-yellow"] .slide h3 {
+  font: 600 13px/1.3 var(--wd-font); letter-spacing: .18em; text-transform: uppercase; color: var(--wd-fg); margin: 0 0 16px;
+}
+
+[data-theme="biennale-yellow"] .slide p,
+[data-theme="biennale-yellow"] .slide li { font-size: 21px; line-height: 1.55; color: var(--wd-fg); }
+[data-theme="biennale-yellow"] .slide p { margin: 0 0 16px; max-width: 46em; }
+
+/* lists are upstream's strand rows: soft ink rule under each item */
+[data-theme="biennale-yellow"] .slide ul,
+[data-theme="biennale-yellow"] .slide ol { list-style: none; padding-inline-start: 0; margin: 0 0 20px; }
+[data-theme="biennale-yellow"] .slide li { position: relative; margin: 0; padding-block: 10px 11px; border-bottom: 1px solid var(--by-soft); }
+[data-theme="biennale-yellow"] .slide ul > li { padding-inline-start: 30px; }
+/* the bullet is the lit chart bar in miniature: a sun square with a 1px ink stroke */
+[data-theme="biennale-yellow"] .slide ul > li::before {
+  content: ""; position: absolute; inset-inline-start: 1px; top: calc(10px + .775em - 5px);
+  width: 10px; height: 10px; background: var(--by-sun); border: 1px solid var(--wd-fg);
+}
+/* ordered rows carry the strand numeral: Instrument Serif, 01 02 03 */
+[data-theme="biennale-yellow"] .slide ol { counter-reset: by-row; }
+[data-theme="biennale-yellow"] .slide ol > li { counter-increment: by-row; padding-inline-start: 58px; }
+[data-theme="biennale-yellow"] .slide ol > li::before {
+  content: counter(by-row, decimal-leading-zero); position: absolute; inset-inline-start: 0; top: 6px;
+  font: 400 30px/1.15 var(--wd-serif); letter-spacing: -.01em; color: var(--wd-fg);
+}
+
+[data-theme="biennale-yellow"] .slide strong { color: var(--wd-fg); font-weight: 600; }
+[data-theme="biennale-yellow"] .slide a { color: var(--wd-fg); text-decoration: none; border-bottom: 1px solid var(--wd-fg); padding-bottom: 1px; }
+
+/* ---------- tables: upstream's ledger. Tracked capitals over an ink rule, soft rules between rows, serif first cell ---------- */
+[data-theme="biennale-yellow"] .slide table { font-size: 19px; margin: 4px 0 20px; font-variant-numeric: tabular-nums lining-nums; }
+[data-theme="biennale-yellow"] .slide th,
+[data-theme="biennale-yellow"] .slide td { padding: 12px 24px 12px 0; border-bottom: 1px solid var(--by-soft); vertical-align: baseline; color: var(--wd-fg); }
+[data-theme="biennale-yellow"] .slide th {
+  font: 600 12px/1.3 var(--wd-font); letter-spacing: .18em; text-transform: uppercase;
+  border-bottom-color: var(--wd-fg); padding-bottom: 10px;
+}
+[data-theme="biennale-yellow"] .slide td:first-child { font: 400 25px/1.15 var(--wd-serif); }
+
+/* ---------- quotes, code, images: square, no shadows ---------- */
+[data-theme="biennale-yellow"] .slide blockquote {
+  margin: 0 0 24px; padding: 2px 0 2px 26px; border: 0; border-inline-start: 1px solid var(--wd-fg);
+  font: italic 400 34px/1.12 var(--wd-serif); letter-spacing: -.005em; color: var(--wd-fg);
+}
+[data-theme="biennale-yellow"] .slide blockquote p { margin: 0; font: inherit; color: inherit; max-width: none; }
+[data-theme="biennale-yellow"] .slide code { border-radius: 0; background: var(--by-paper-deep); color: var(--wd-fg); }
+[data-theme="biennale-yellow"] .slide pre { border-radius: 0; background: var(--by-paper-deep); padding: 20px 26px; }
+[data-theme="biennale-yellow"] .slide pre code { background: none; font-size: 18px; }
+[data-theme="biennale-yellow"] .slide img { border-radius: 0; }
+[data-theme="biennale-yellow"] .slide .wd-chart { margin-bottom: 16px; }
+
+/* ---------- cover: the poster. Sun tiles and the central bloom behind, a huge serif title low on the left,
+ * the subtitle on a 1px ink rule like upstream's footer band, then a tracked meta line ---------- */
+[data-theme="biennale-yellow"] .slide.cover {
+  justify-content: flex-end; padding: 64px 92px 64px;
+  background: var(--by-cover-bloom), var(--by-cover-tiles), var(--wd-bg);
+}
+[data-theme="biennale-yellow"] .slide.cover h1 { font-size: 112px; line-height: .9; letter-spacing: -.02em; max-width: 10.5em; margin: 0 0 34px; }
+[data-theme="biennale-yellow"] .slide.cover p {
+  font-size: 20px; line-height: 1.5; color: var(--wd-fg); max-width: none; margin: 0;
+  border-top: 1px solid var(--wd-fg); padding-top: 14px;
+}
+[data-theme="biennale-yellow"] .slide.cover p + p {
+  border-top: 0; padding-top: 10px; font: 600 13px/1.5 var(--wd-font); letter-spacing: .18em; text-transform: uppercase;
+}
+
+/* ---------- statement (.center): upstream's manifesto. A large bloom in the middle of the page, the statement set
+ * flush left in serif display, an ember bloom low in the opposite corner ---------- */
+[data-theme="biennale-yellow"] .slide.center {
+  justify-content: center; align-items: flex-start; text-align: start; padding: 72px 132px;
+  background: var(--by-bloom-center), var(--wd-bg);
+}
+[data-theme="biennale-yellow"] .slide.center h2 { font-size: 68px; line-height: 1.02; letter-spacing: -.015em; border: 0; padding: 0; margin: 0 0 26px; max-width: 15em; }
+[data-theme="biennale-yellow"] .slide.center > p { max-width: 34em; }
+[data-theme="biennale-yellow"] .slide.center > p:last-child { margin-bottom: 0; }
+/* a quote here is the manifesto: Instrument Serif italic at display scale, no rule */
+[data-theme="biennale-yellow"] .slide.center blockquote { border: 0; padding: 0; margin: 0 0 30px; font-size: 54px; line-height: 1.06; max-width: 17em; }
+/* the paragraph after a quote is the attribution: tracked capitals on a short ink rule */
+[data-theme="biennale-yellow"] .slide.center blockquote + p {
+  font: 600 13px/1.5 var(--wd-font); letter-spacing: .2em; text-transform: uppercase;
+  border-top: 1px solid var(--wd-fg); padding-top: 12px; min-width: 18em;
+}
+[data-theme="biennale-yellow"] .slide.center blockquote + p strong { font-weight: 600; }
+
+/* ---------- split: upstream's programme spread. The left half of the slide is a flooded sun panel holding the
+ * headline and the first group; the second group runs down the parchment half from the top ---------- */
+[data-theme="biennale-yellow"] .slide.split {
+  grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr; gap: 0 128px; padding: 64px 64px 56px;
+  background: linear-gradient(90deg, var(--by-sun) 0 50%, rgba(0, 0, 0, 0) 50%), var(--wd-bg);
+}
+[data-theme="biennale-yellow"] .slide.split > h2 { grid-column: 1; grid-row: 1; margin-bottom: 26px; }
+[data-theme="biennale-yellow"] .slide.split > .col { grid-column: 1; grid-row: 2; min-width: 0; }
+[data-theme="biennale-yellow"] .slide.split > .col ~ .col { grid-column: 2; grid-row: auto; }
+[data-theme="biennale-yellow"] .slide.split > .col:nth-of-type(2):last-of-type { grid-row: 1 / 3; }
+/* the column label sits on a full ink rule, as upstream's "Strand · Title · Anchor" head */
+[data-theme="biennale-yellow"] .slide.split > .col h3 { border-bottom: 1px solid var(--wd-fg); padding-bottom: 12px; margin-bottom: 4px; }
+[data-theme="biennale-yellow"] .slide.split > .col p,
+[data-theme="biennale-yellow"] .slide.split > .col li { font-size: 20px; }
+/* on the sun panel a sun bullet disappears into the fill: the square turns solid ink */
+[data-theme="biennale-yellow"] .slide.split > .col:first-of-type ul > li::before { background: var(--wd-fg); }
+
+/* ---------- proposal marks ---------- */
+[data-theme="biennale-yellow"] .slide .wd-todo {
+  color: var(--wd-fg); background: rgba(241, 238, 46, .55); border: 1px dashed var(--wd-fg);
+  padding: 0 .35em; margin: 0 .05em; -webkit-box-decoration-break: clone; box-decoration-break: clone; cursor: help;
+}
+[data-theme="biennale-yellow"] .slide .wd-src {
+  display: inline-block; vertical-align: .35em; margin-inline-start: 6px; padding: 0 7px;
+  font: 400 11px/1.5 var(--wd-mono); letter-spacing: .04em; color: var(--wd-fg); border: 1px solid var(--by-soft); cursor: help;
+}
+
+/* ---------- Chinese: Noto Serif SC under the serif, Noto Sans SC under Archivo; no tracking, no capitals ---------- */
+html[data-theme="biennale-yellow"]:lang(zh) .slide h1,
+html[data-theme="biennale-yellow"]:lang(zh) .slide h2,
+html[data-theme="biennale-yellow"]:lang(zh) .slide blockquote,
+html[data-theme="biennale-yellow"]:lang(zh) .slide td:first-child { letter-spacing: 0; }
+html[data-theme="biennale-yellow"]:lang(zh) .slide h1 { line-height: 1.1; }
+html[data-theme="biennale-yellow"]:lang(zh) .slide h2 { line-height: 1.22; font-weight: 500; }
+html[data-theme="biennale-yellow"]:lang(zh) .slide.cover h1 { font-size: 100px; line-height: 1.08; font-weight: 500; }
+html[data-theme="biennale-yellow"]:lang(zh) .slide.center h2 { font-size: 60px; line-height: 1.18; }
+html[data-theme="biennale-yellow"]:lang(zh) .slide blockquote { font-style: normal; line-height: 1.4; }
+html[data-theme="biennale-yellow"]:lang(zh) .slide p,
+html[data-theme="biennale-yellow"]:lang(zh) .slide li,
+html[data-theme="biennale-yellow"]:lang(zh) .slide td { line-height: 1.75; }
+html[data-theme="biennale-yellow"]:lang(zh) .slide td:first-child { font-size: 21px; line-height: 1.5; }
+html[data-theme="biennale-yellow"]:lang(zh) .slide ol > li::before { top: 8px; }
+html[data-theme="biennale-yellow"]:lang(zh) .slide em { font-style: normal; font-family: var(--wd-serif); }
+html[data-theme="biennale-yellow"]:lang(zh) .slide strong { font-weight: 600; }
+html[data-theme="biennale-yellow"]:lang(zh) .slide h3,
+html[data-theme="biennale-yellow"]:lang(zh) .slide th,
+html[data-theme="biennale-yellow"]:lang(zh) .slide.cover p + p,
+html[data-theme="biennale-yellow"]:lang(zh) .slide.center blockquote + p { letter-spacing: .04em; text-transform: none; }
+html[data-theme="biennale-yellow"]:lang(zh) .slide h3 { font-size: 15px; }
+html[data-theme="biennale-yellow"]:lang(zh) .slide th { font-size: 14px; }
+html[data-theme="biennale-yellow"]:lang(zh) .slide.cover p + p,
+html[data-theme="biennale-yellow"]:lang(zh) .slide.center blockquote + p { font-size: 15px; }
+
+/* ---------- chrome: a 1px ink progress line, the page number in JetBrains Mono at 75% as upstream ---------- */
+[data-theme="biennale-yellow"] .wd-progress { height: 1px; background: var(--by-ink); }
+[data-theme="biennale-yellow"] .wd-counter {
+  font: 400 12px/1 var(--wd-mono); letter-spacing: .08em; border-radius: 0; background: none; color: var(--by-ink); opacity: .75;
+}
+[data-theme="biennale-yellow"] .wd-counter button { color: var(--by-ink); }
+
+/* web form: parchment for the cover and reading tones, the deeper parchment for tone b, and the statement band becomes
+ * upstream's flooded sun panel across the whole window. The atmosphere moves from the slide to the full-width frame:
+ * tiles and bloom behind the cover, a corner bloom on reading sections, all inside the frame (no sideways scroll). */
+@media screen {
+  [data-theme="biennale-yellow"] body.wd-web {
+    --wd-web-bg: var(--by-paper); --wd-web-fg: var(--by-ink);
+    --wd-web-muted: color-mix(in srgb, var(--by-ink) 82%, var(--by-paper)); --wd-web-line: var(--by-soft);
+    --wd-motion-dist: clamp(14px, 1.8vw, 22px); --wd-motion-dur: .8s; --wd-motion-gap: 100ms;
+  }
+  [data-theme="biennale-yellow"] body.wd-web[data-tone="cover"] { --wd-web-bg: var(--by-paper); }
+  [data-theme="biennale-yellow"] body.wd-web[data-tone="b"] { --wd-web-bg: color-mix(in srgb, var(--by-paper) 50%, var(--by-paper-deep)); }
+  [data-theme="biennale-yellow"] body.wd-web[data-tone="band"] {
+    --wd-web-bg: var(--by-sun); --wd-web-muted: color-mix(in srgb, var(--by-ink) 85%, var(--by-sun)); --wd-web-line: rgba(27, 37, 102, .3);
+    --wd-chart-4: #8285A0;
+  }
+  [data-theme="biennale-yellow"] body.wd-web .slide {
+    --wd-bg: var(--wd-web-bg); --wd-fg: var(--wd-web-fg); --wd-muted: var(--wd-web-muted); --by-soft: var(--wd-web-line);
+    background: none;
+  }
+
+  [data-theme="biennale-yellow"] body.wd-web .wd-frame { isolation: isolate; }
+  [data-theme="biennale-yellow"] body.wd-web .wd-frame::before {
+    content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  }
+  [data-theme="biennale-yellow"] body.wd-web .wd-frame[data-tone="cover"]::before { background: var(--by-cover-bloom), var(--by-cover-tiles); }
+  [data-theme="biennale-yellow"] body.wd-web .wd-frame[data-tone="a"]::before {
+    background: radial-gradient(circle clamp(220px, 42vw, 620px) at 100% 0%, rgba(241, 238, 46, .55) 0%, rgba(241, 238, 46, .26) 42%, rgba(240, 218, 124, .1) 66%, rgba(233, 229, 219, 0) 100%);
+  }
+  [data-theme="biennale-yellow"] body.wd-web .wd-frame[data-tone="b"]::before {
+    background: radial-gradient(circle clamp(200px, 36vw, 520px) at 0% 100%, rgba(226, 107, 74, .13) 0%, rgba(226, 107, 74, 0) 70%);
+  }
+
+  [data-theme="biennale-yellow"] body.wd-web .slide h1 { font-size: clamp(36px, 5.4vw, 76px); }
+  [data-theme="biennale-yellow"] body.wd-web .slide h2 { font-size: clamp(30px, 4vw, 56px); max-width: none; padding-bottom: clamp(10px, 1.2vw, 16px); margin-bottom: clamp(20px, 2.4vw, 32px); }
+  [data-theme="biennale-yellow"] body.wd-web .slide h3 { font-size: clamp(11px, 1vw, 13px); }
+  [data-theme="biennale-yellow"] body.wd-web .slide p,
+  [data-theme="biennale-yellow"] body.wd-web .slide li { font-size: clamp(16px, 1.5vw, 21px); }
+  [data-theme="biennale-yellow"] body.wd-web .slide li { padding-block: clamp(8px, 1vw, 11px); }
+  [data-theme="biennale-yellow"] body.wd-web .slide ul > li::before { top: calc(clamp(8px, 1vw, 11px) + .775em - 5px); }
+  [data-theme="biennale-yellow"] body.wd-web .slide ol > li { padding-inline-start: clamp(42px, 4.4vw, 58px); }
+  [data-theme="biennale-yellow"] body.wd-web .slide ol > li::before { top: clamp(4px, .6vw, 6px); font-size: clamp(24px, 2.4vw, 30px); }
+  [data-theme="biennale-yellow"] body.wd-web .slide th { font-size: clamp(10px, .95vw, 12px); color: var(--wd-web-fg); border-bottom-color: var(--wd-web-fg); }
+  [data-theme="biennale-yellow"] body.wd-web .slide th,
+  [data-theme="biennale-yellow"] body.wd-web .slide td { padding: clamp(9px, 1vw, 12px) clamp(14px, 1.9vw, 24px) clamp(9px, 1vw, 12px) 0; }
+  [data-theme="biennale-yellow"] body.wd-web .slide td:first-child { font-size: clamp(19px, 1.9vw, 25px); }
+  [data-theme="biennale-yellow"] body.wd-web .slide blockquote { color: var(--wd-web-fg); font-size: clamp(22px, 2.5vw, 34px); padding: 2px 0 2px clamp(16px, 2vw, 26px); border-inline-start-width: 1px; }
+  [data-theme="biennale-yellow"] body.wd-web .slide blockquote p { font-size: inherit; line-height: inherit; }
+
+  [data-theme="biennale-yellow"] body.wd-web .wd-frame[data-tone="cover"] .slide { justify-content: flex-end; }
+  [data-theme="biennale-yellow"] body.wd-web .slide.cover h1 { font-size: clamp(48px, 9vw, 128px); margin-bottom: clamp(20px, 3vw, 36px); }
+  [data-theme="biennale-yellow"] body.wd-web .slide.cover p { font-size: clamp(16px, 1.6vw, 21px); }
+  [data-theme="biennale-yellow"] body.wd-web .slide.cover p + p { font-size: clamp(11px, 1vw, 13px); }
+
+  [data-theme="biennale-yellow"] body.wd-web .slide.center { padding-inline: clamp(22px, 8vw, 132px); }
+  [data-theme="biennale-yellow"] body.wd-web .slide.center h2 { font-size: clamp(34px, 5.4vw, 76px); max-width: 15em; }
+  [data-theme="biennale-yellow"] body.wd-web .slide.center blockquote { font-size: clamp(28px, 4.2vw, 60px); padding: 0; border: 0; }
+  [data-theme="biennale-yellow"] body.wd-web .slide.center blockquote + p { font-size: clamp(11px, 1vw, 13px); min-width: 0; }
+
+  /* the programme spread on the web: the headline spans, the first group sits on a flooded sun panel */
+  [data-theme="biennale-yellow"] body.wd-web .slide.split { grid-template-rows: none; gap: clamp(18px, 2.4vw, 28px) clamp(20px, 4vw, 56px); }
+  [data-theme="biennale-yellow"] body.wd-web .slide.split > h2,
+  [data-theme="biennale-yellow"] body.wd-web .slide.split > .col,
+  [data-theme="biennale-yellow"] body.wd-web .slide.split > .col ~ .col,
+  [data-theme="biennale-yellow"] body.wd-web .slide.split > .col:nth-of-type(2):last-of-type { grid-column: auto; grid-row: auto; }
+  [data-theme="biennale-yellow"] body.wd-web .slide.split > h2 { grid-column: 1 / -1; margin-bottom: 0; }
+  [data-theme="biennale-yellow"] body.wd-web .slide.split > .col:first-of-type { background: var(--by-sun); padding: clamp(18px, 2.6vw, 34px); }
+  [data-theme="biennale-yellow"] body.wd-web .wd-frame[data-tone="band"] .slide ul > li::before { background: var(--wd-web-fg); }
+  [data-theme="biennale-yellow"] body.wd-web .slide.split > .col:not(:first-of-type) { padding-block: clamp(18px, 2.6vw, 34px); }
+  [data-theme="biennale-yellow"] body.wd-web .slide.split > .col p,
+  [data-theme="biennale-yellow"] body.wd-web .slide.split > .col li { font-size: clamp(16px, 1.45vw, 20px); }
+
+  html[data-theme="biennale-yellow"]:lang(zh) body.wd-web .slide h3 { font-size: clamp(13px, 1.2vw, 15px); }
+  html[data-theme="biennale-yellow"]:lang(zh) body.wd-web .slide th { font-size: clamp(12px, 1.1vw, 14px); }
+  html[data-theme="biennale-yellow"]:lang(zh) body.wd-web .slide td:first-child { font-size: clamp(16px, 1.5vw, 20px); }
+  html[data-theme="biennale-yellow"]:lang(zh) body.wd-web .slide.cover h1 { font-size: clamp(44px, 8vw, 112px); }
+  html[data-theme="biennale-yellow"]:lang(zh) body.wd-web .slide.center h2 { font-size: clamp(32px, 4.8vw, 66px); }
+  html[data-theme="biennale-yellow"]:lang(zh) body.wd-web .slide.cover p + p,
+  html[data-theme="biennale-yellow"]:lang(zh) body.wd-web .slide.center blockquote + p { font-size: clamp(13px, 1.2vw, 15px); }
+
+  /* chrome: mono page counter without a pill, ink tick rail for the chapter nav, a 1px ink progress line */
+  [data-theme="biennale-yellow"] body.wd-web .wd-progress { height: 1px; background: var(--wd-web-fg); }
+  [data-theme="biennale-yellow"] body.wd-web .wd-counter { border: 0; background: none; opacity: 1; }
+  [data-theme="biennale-yellow"] body.wd-web .wd-counter button {
+    border-radius: 0; border-color: var(--wd-web-fg); color: var(--wd-web-fg); font: 400 12px/1 var(--wd-mono); letter-spacing: .06em;
+  }
+  [data-theme="biennale-yellow"] body.wd-web .wd-nav { border-radius: 0; font: 600 11px/1 var(--wd-font); letter-spacing: .16em; text-transform: uppercase; }
+  [data-theme="biennale-yellow"] body.wd-web .wd-nav i { height: 1px; opacity: .4; }
+  [data-theme="biennale-yellow"] body.wd-web .wd-nav [aria-current] i { opacity: 1; }
+  [data-theme="biennale-yellow"] body.wd-web .wd-more { font: 600 11px/1.4 var(--wd-font); letter-spacing: .18em; text-transform: uppercase; border-bottom-color: var(--wd-web-fg); }
+  [data-theme="biennale-yellow"] body.wd-web .wd-hint { border-width: 1px; border-radius: 0; }
+  [data-theme="biennale-yellow"] body.wd-web .wd-tip { border-radius: 0; background: var(--by-ink); color: var(--by-paper); font-family: var(--wd-mono); }
+  html[data-theme="biennale-yellow"]:lang(zh) body.wd-web .wd-nav,
+  html[data-theme="biennale-yellow"]:lang(zh) body.wd-web .wd-more { letter-spacing: .04em; text-transform: none; }
+}
+@media screen and (max-width: 760px) {
+  [data-theme="biennale-yellow"] body.wd-web .slide.split { gap: 16px; }
+  [data-theme="biennale-yellow"] body.wd-web .slide.split > .col:not(:first-of-type) { padding-block: 4px 0; }
+  /* square corners stay square on the phone too */
+  [data-theme="biennale-yellow"] body.wd-web .slide pre,
+  [data-theme="biennale-yellow"] body.wd-web .slide img { border-radius: 0; }
+  /* a portrait frame stretches the cover's ellipse into a column; the phone gets a round sun instead */
+  [data-theme="biennale-yellow"] body.wd-web .wd-frame[data-tone="cover"]::before {
+    background:
+      radial-gradient(circle 62vw at 50% 36%, rgba(241, 238, 46, .95) 0%, rgba(241, 238, 46, .65) 38%, rgba(240, 218, 124, .22) 65%, rgba(233, 229, 219, 0) 88%),
+      radial-gradient(circle 40vw at 92% 10%, rgba(226, 107, 74, .2) 0%, rgba(226, 107, 74, 0) 70%),
+      var(--by-cover-tiles);
+  }
+}

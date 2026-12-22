@@ -5,7 +5,9 @@ import type { AdapterAccountType } from "next-auth/adapters";
 import { relations, sql } from "drizzle-orm";
 import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
 import type { SheetCells } from "@/lib/extract/sheets";
-import type { DocDefaults, Level } from "@/lib/reports/types";
+import type { DocDefaults, Level } from "@/lib/slides/types";
+import type { DeckKind } from "@/lib/kinds";
+import type { Answers } from "@/lib/pages/survey";
 
 // ---------- Auth.js tables ----------
 export const users = pgTable("users", {
@@ -16,6 +18,12 @@ export const users = pgTable("users", {
   image: text("image"),
   /** scrypt hash for email + password login; null when the account only uses magic links */
   passwordHash: text("password_hash"),
+  /** interface language chosen on the account page; a device's own `lang` cookie still wins */
+  lang: text("lang").$type<"en" | "zh">(),
+  /** a sign-in email change waiting for the new address to confirm it (lib/account.ts) */
+  pendingEmail: text("pending_email"),
+  pendingEmailHash: text("pending_email_hash").unique(),
+  pendingEmailExpires: timestamp("pending_email_expires", { mode: "date" }),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 });
 
@@ -102,7 +110,10 @@ export const decks = pgTable("decks", {
   markdown: text("markdown").notNull().default(""),
   currentVersionId: text("current_version_id"),
   status: text("status").$type<"draft" | "published" | "revoked">().notNull().default("draft"),
-  kind: text("kind").$type<"proposal" | "report">().notNull().default("proposal"),
+  kind: text("kind").$type<DeckKind>().notNull().default("slides"),
+  /** free pages: one editor at a time, see lib/pages/lock.ts */
+  lockedBy: text("locked_by").references(() => users.id),
+  lockedUntil: timestamp("locked_until", { mode: "date" }),
   departmentId: text("department_id").references(() => departments.id),
   period: text("period"),
   submittedAt: timestamp("submitted_at", { mode: "date" }),
@@ -230,7 +241,7 @@ export const knowledgeFiles = pgTable("knowledge_files", {
   sourceUrl: text("source_url"),            // for kind = url
   pages: jsonb("pages").$type<PageText[]>().notNull().default([]),
   pageCount: integer("page_count").notNull().default(0),
-  purpose: text("purpose").$type<"knowledge" | "report">().notNull().default("knowledge"),
+  purpose: text("purpose").$type<"knowledge" | "report">().notNull().default("knowledge"), // kind-audit:ok
   sheets: jsonb("sheets").$type<SheetCells[]>(),
   status: text("status").$type<"uploaded" | "extracting" | "ready" | "failed">().notNull().default("uploaded"),
   error: text("error"),
@@ -308,13 +319,12 @@ export const publicationLangs = pgTable("publication_langs", {
 }, (t) => [uniqueIndex("publication_langs_pub_lang").on(t.publicationId, t.lang)]);
 
 /** AI generation runs (brief, selected cards, result) for auditability. */
-export type GenerationBrief = { brief: string; cardIds: string[]; incoterm?: string; currency?: string; customerName?: string; customerCountry?: string; lang: string };
 export const generations = pgTable("generations", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
   orgId: text("org_id").notNull(),
   deckId: text("deck_id"),
   userId: text("user_id"),
-  kind: text("kind").$type<"generate" | "revise" | "translate" | "extract" | "shortlist" | "report">().notNull(),
+  kind: text("kind").$type<"generate" | "revise" | "translate" | "extract" | "shortlist" | "report" | "page" | "image">().notNull(), // kind-audit:ok
   input: jsonb("input").$type<Record<string, unknown>>().notNull().default({}),
   model: text("model"),
   inputTokens: integer("input_tokens"),
@@ -403,3 +413,28 @@ export const deckMessages = pgTable("deck_messages", {
   notices: jsonb("notices").$type<string[]>(),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 }, (t) => [index("deck_messages_deck_created").on(t.deckId, t.createdAt)]);
+
+export const pageImages = pgTable("page_images", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  orgId: text("org_id").notNull(),
+  deckId: text("deck_id").notNull().references(() => decks.id, { onDelete: "cascade" }),
+  /** R2 object key */
+  key: text("key").notNull(),
+  mime: text("mime").notNull(),
+  source: text("source").$type<"upload" | "ai">().notNull(),
+  prompt: text("prompt"),
+  createdBy: text("created_by").references(() => users.id),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("page_images_org_created").on(t.orgId, t.createdAt), index("page_images_deck").on(t.deckId)]);
+
+/** A reader's answers to a free page's questions; every submission is kept, the newest per name counts. */
+export const pageResponses = pgTable("page_responses", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  deckId: text("deck_id").notNull().references(() => decks.id, { onDelete: "cascade" }),
+  /** the published version the reader answered */
+  version: integer("version").notNull(),
+  name: text("name").notNull(),
+  answers: jsonb("answers").$type<Answers>().notNull(),
+  ipHash: text("ip_hash").notNull(),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("page_responses_deck_created").on(t.deckId, t.createdAt)]);

@@ -3,7 +3,7 @@ import { Marked, marked, type Token, type Tokens } from "marked";
 import { renderChart } from "./chart";
 import { formatValue, isMissing, type DeckData } from "./data";
 import { RUNTIME_CSS, RUNTIME_JS } from "./runtime.generated";
-import { fontLinks, getTheme, splitThemeCss } from "./themes";
+import { fontLinks, getTheme, splitThemeCss, type ThemeSlug } from "./themes";
 
 export type DeckMeta = {
   title?: string;
@@ -33,6 +33,8 @@ export type BuildOptions = {
    * its inline Markdown in `src`, and every inline mark (placeholder, source chip, value) carries its source in `data-wd-raw`.
    */
   editable?: boolean;
+  /** the CSS of a theme: on the server `themeCss` from `@webdeck/deck/theme-css`, in the browser the CSS it has fetched */
+  themeCss: (slug: ThemeSlug) => string;
 };
 
 export type BuildResult = { html: string; slides: number; meta: DeckMeta; slideTitles: string[] };
@@ -261,7 +263,7 @@ function renderSlide(md: string, i: number, data?: DeckData, fileNames?: Record<
   return { html: `<section class="${classes.join(" ")}" data-index="${i + 1}">\n${html}${notesHtml}\n</section>`, title };
 }
 
-export function buildDeck(src: string, opts: BuildOptions = {}): BuildResult {
+export function buildDeck(src: string, opts: BuildOptions): BuildResult {
   const parsed = parseFrontmatter(src);
   const meta: DeckMeta = { ...parsed.meta, ...Object.fromEntries(Object.entries(opts.meta ?? {}).filter(([, v]) => v != null && v !== "")) };
   const slides = splitSlides(parsed.body);
@@ -277,8 +279,8 @@ export function buildDeck(src: string, opts: BuildOptions = {}): BuildResult {
 
 function renderDocument(meta: DeckMeta, slides: string[], opts: BuildOptions): string {
   const title = meta.title || "WebDeck";
-  const { meta: theme, css: themeCss } = getTheme(meta.theme);
-  const [cssBefore, cssAfter] = splitThemeCss(themeCss);
+  const theme = getTheme(meta.theme);
+  const [cssBefore, cssAfter] = splitThemeCss(opts.themeCss(theme.slug));
   const brandStyle =
     theme.brand && (opts.brand?.primary || opts.brand?.secondary)
       ? ` style="${opts.brand?.primary ? `--wd-brand:${esc(opts.brand.primary)};` : ""}${opts.brand?.secondary ? `--wd-brand-2:${esc(opts.brand.secondary)};` : ""}"`

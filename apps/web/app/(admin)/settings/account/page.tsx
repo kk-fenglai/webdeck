@@ -1,0 +1,155 @@
+import { and, eq, isNull } from "drizzle-orm";
+import { db } from "@/lib/db";
+import { apiTokens, notifyChannels } from "@/lib/db/schema";
+import { currentUser, requireMembership } from "@/lib/tenant";
+import { PASSWORD_MIN } from "@/lib/password";
+import { Field, PageHeader } from "@/components/ui";
+import { getI18n } from "@/lib/i18n/server";
+import { ApiTokens } from "@/components/api-tokens";
+import { DialogButton, SettingsRow, SettingsSection, SubmitOnChange, Switch, smallBtn } from "@/components/settings-list";
+import { appUrl } from "@/lib/urls";
+import { imagesThisMonth } from "@/lib/pages/images";
+import { addChannel, removeChannel, testChannel, toggleEmail } from "../actions";
+import { cancelEmailChange, requestEmailChange, setLanguage, setPassword, updateProfile } from "./actions";
+
+export async function generateMetadata() { return { title: (await getI18n()).t("个人账号") }; }
+export const dynamic = "force-dynamic";
+
+const EMAIL_NOTES: Record<string, string> = {
+  sent: "确认邮件已发出。打开新邮箱里的链接后，登录邮箱才会修改。",
+  changed: "登录邮箱已修改。以后请用新邮箱登录。",
+  wrong: "当前密码不正确。",
+  invalid: "这个邮箱地址无效，或者确认链接已经失效。",
+  same: "新邮箱和现在的登录邮箱相同。",
+  taken: "这个邮箱已经被另一个账号使用。",
+  expired: "确认链接已过期，请重新发起修改。",
+  send: "确认邮件发送失败，请稍后再试。",
+};
+/** Notes that mean the change did not go through: shown inside the reopened dialog, not above the page. */
+const EMAIL_FAILURES = new Set(["wrong", "invalid", "same", "taken", "send"]);
+
+export default async function Account({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const m = await requireMembership();
+  const sp = await searchParams;
+  const { lang, t, fmtDate } = await getI18n();
+  const me = await currentUser();
+  const isAdmin = m.member.role === "admin";
+  const hasPassword = Boolean(me?.passwordHash);
+  const pending = me?.pendingEmail && me.pendingEmailExpires && me.pendingEmailExpires > new Date() ? me.pendingEmail : null;
+  const pwError = sp.pw === "wrong" ? t("当前密码不正确。") : sp.pw === "short" ? t("新密码至少 {n} 位。", { n: PASSWORD_MIN }) : sp.pw === "mismatch" ? t("两次输入的新密码不一致。") : null;
+  const emailNote = sp.em && EMAIL_NOTES[sp.em] ? t(EMAIL_NOTES[sp.em]) : null;
+  const tokens = await db.select({ id: apiTokens.id, name: apiTokens.name, prefix: apiTokens.prefix, createdAt: apiTokens.createdAt, lastUsedAt: apiTokens.lastUsedAt }).from(apiTokens)
+    .where(and(eq(apiTokens.userId, m.user.id), eq(apiTokens.orgId, m.org.id), isNull(apiTokens.revokedAt))).orderBy(apiTokens.createdAt);
+  const channels = await db.select().from(notifyChannels).where(eq(notifyChannels.orgId, m.org.id));
+  const emailOn = !channels.some((c) => c.type === "email" && c.userId === m.user.id && !c.enabled);
+  const myImages = await imagesThisMonth(m.org.id, m.user.id);
+  const hooks = channels.filter((c) => c.type !== "email" && (!c.userId || c.userId === m.user.id || isAdmin));
+
+  const profileForm = (focus: "name" | "title" | "whatsapp") => (
+    <form action={updateProfile} className="space-y-5">
+      {focus === "name" ? <Field label={t("名字")}><input name="name" className="input" defaultValue={m.user.name ?? ""} placeholder="Lin Wei" autoFocus /></Field> : <input type="hidden" name="name" value={m.user.name ?? ""} />}
+      {focus === "title" ? <Field label={t("职位（英文）")}><input name="title" className="input" defaultValue={m.member.title ?? ""} placeholder="Export Manager" autoFocus /></Field> : <input type="hidden" name="title" value={m.member.title ?? ""} />}
+      {focus === "whatsapp" ? <Field label={t("WhatsApp（含国家码）")}><input name="whatsapp" className="input" defaultValue={m.member.whatsapp ?? ""} placeholder="8613800000000" autoFocus /></Field> : <input type="hidden" name="whatsapp" value={m.member.whatsapp ?? ""} />}
+      <div className="flex justify-end"><button className="btn-primary h-10" type="submit">{t("保存")}</button></div>
+    </form>
+  );
+  const unset = <span className="text-placeholder">{t("未填写")}</span>;
+  const emailFailed = sp.em && EMAIL_FAILURES.has(sp.em);
+
+  return (
+    <div className="mx-auto max-w-[720px]">
+      <PageHeader title={t("个人账号")} eyebrow={m.user.email}>{t("你的资料、登录方式、界面语言和提醒。")}</PageHeader>
+      {sp.saved && <p className="mb-6 note">{t("已保存。")}</p>}
+      {emailNote && !emailFailed && <p className="mb-6 note">{emailNote}</p>}
+      {sp.test && <p className="mb-6 note">{sp.test === "ok" ? t("测试消息已发出，去群里看看。") : `${t("发送失败")}: ${sp.test}`}</p>}
+
+      <SettingsSection title={t("常规")} description={t("名字、职位和 WhatsApp 出现在方案的联系页和新建方案的模板里。")}>
+        <SettingsRow label={t("名字")}>
+          <span className="text-text">{m.user.name || unset}</span>
+          <DialogButton label={t("编辑")} title={t("名字")}>{profileForm("name")}</DialogButton>
+        </SettingsRow>
+        <SettingsRow label={t("职位（英文）")}>
+          <span className="text-text">{m.member.title || unset}</span>
+          <DialogButton label={t("编辑")} title={t("职位（英文）")}>{profileForm("title")}</DialogButton>
+        </SettingsRow>
+        <SettingsRow label="WhatsApp">
+          <span className="text-text">{m.member.whatsapp || unset}</span>
+          <DialogButton label={t("编辑")} title={t("WhatsApp（含国家码）")}>{profileForm("whatsapp")}</DialogButton>
+        </SettingsRow>
+        <SettingsRow label={t("界面语言")} sub={t("记在你的账号上，换一台设备登录也一样。")}>
+          <form action={setLanguage}>
+            <SubmitOnChange>
+              <select name="lang" defaultValue={lang} aria-label={t("界面语言")} className="h-8 cursor-pointer rounded-full border border-line bg-white px-3 text-sm text-text outline-none hover:bg-surface focus:border-line-strong">
+                <option value="zh">中文</option>
+                <option value="en">English</option>
+              </select>
+            </SubmitOnChange>
+          </form>
+        </SettingsRow>
+        <SettingsRow label={t("本月 AI 图片")}>
+          <span className="text-text">{t("{n} 张", { n: myImages })}</span>
+        </SettingsRow>
+      </SettingsSection>
+
+      <SettingsSection title={t("登录与安全")}>
+        <SettingsRow label={t("登录邮箱")} sub={pending ? t("等待 {email} 确认，{date} 前有效。", { email: pending, date: fmtDate(me!.pendingEmailExpires!) }) : null}>
+          <span className="text-text">{m.user.email}</span>
+          {pending ? (
+            <form action={cancelEmailChange}><button className={smallBtn} type="submit">{t("取消修改")}</button></form>
+          ) : (
+            <DialogButton label={t("修改")} title={t("修改登录邮箱")} defaultOpen={Boolean(emailFailed)}>
+              <form action={requestEmailChange} className="space-y-5">
+                <p className="text-[13px] leading-[1.5] text-muted">{t("现在用 {email} 登录。改成新邮箱前，要先打开发到新邮箱的确认链接。", { email: m.user.email })}</p>
+                {emailFailed && <p className="note-warn">{emailNote}</p>}
+                <Field label={t("新邮箱")}><input name="email" type="email" className="input" autoComplete="email" required autoFocus /></Field>
+                {hasPassword && <Field label={t("当前密码")}><input name="current" type="password" className="input" autoComplete="current-password" required /></Field>}
+                <div className="flex justify-end"><button className="btn-primary h-10" type="submit">{t("发送确认邮件")}</button></div>
+              </form>
+            </DialogButton>
+          )}
+        </SettingsRow>
+        <SettingsRow label={t("登录密码")} sub={hasPassword ? null : t("还没有设置密码。设置后可以用邮箱 + 密码登录，邮件链接登录照常可用。")}>
+          <span className="text-text">{hasPassword ? "••••••••" : t("未设置")}</span>
+          <DialogButton label={t(hasPassword ? "修改" : "设置")} title={t(hasPassword ? "修改密码" : "设置密码")} defaultOpen={Boolean(pwError)}>
+            <form action={setPassword} className="space-y-5">
+              {pwError && <p className="note-warn">{pwError}</p>}
+              {hasPassword && <Field label={t("当前密码")}><input name="current" type="password" className="input" autoComplete="current-password" required autoFocus /></Field>}
+              <Field label={t("新密码（至少 {n} 位）", { n: PASSWORD_MIN })}><input name="password" type="password" className="input" minLength={PASSWORD_MIN} autoComplete="new-password" required /></Field>
+              <Field label={t("确认新密码")}><input name="confirm" type="password" className="input" minLength={PASSWORD_MIN} autoComplete="new-password" required /></Field>
+              <div className="flex justify-end"><button className="btn-primary h-10" type="submit">{t(hasPassword ? "修改密码" : "设置密码")}</button></div>
+            </form>
+          </DialogButton>
+        </SettingsRow>
+      </SettingsSection>
+
+      <SettingsSection title={t("我的提醒")} description={t("有人首次打开你发布的内容时，60 秒内通知你。")}>
+        <SettingsRow label={t("邮件提醒")} sub={t("发到 {email}", { email: m.user.email })}>
+          <form action={toggleEmail}><SubmitOnChange><Switch name="enabled" defaultChecked={emailOn} label={t("邮件提醒")} /></SubmitOnChange></form>
+        </SettingsRow>
+        {hooks.map((c) => (
+          <SettingsRow key={c.id} label={<>{t(c.type === "wecom" ? "企业微信" : "钉钉")} <span className="text-muted">· {t(c.userId ? "仅我" : "全公司")}</span></>} sub={`${c.config.webhook?.slice(0, 48)}…`}>
+            <form action={testChannel}><input type="hidden" name="channelId" value={c.id} /><button className={smallBtn} type="submit">{t("测试")}</button></form>
+            <form action={removeChannel}><input type="hidden" name="channelId" value={c.id} /><button className={smallBtn} type="submit">{t("删除")}</button></form>
+          </SettingsRow>
+        ))}
+        <SettingsRow label={t("群机器人")} sub={t("把提醒发到企业微信或钉钉群。")}>
+          <DialogButton label={t("添加")} title={t("添加群机器人")}>
+            <form action={addChannel} className="space-y-5">
+              <div className="grid gap-4 sm:grid-cols-[120px_1fr]">
+                <Field label={t("类型")}><select name="type" className="input"><option value="wecom">{t("企业微信")}</option><option value="dingtalk">{t("钉钉")}</option></select></Field>
+                <Field label={t("Webhook 地址")} hint={t("群设置 → 群机器人 → 添加 → 复制 Webhook。钉钉机器人安全设置请选「自定义关键词：WebDeck」。")}><input name="webhook" className="input" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…" required /></Field>
+              </div>
+              <div className="flex flex-wrap items-center gap-4 text-[14px]">
+                <label className="flex items-center gap-2"><input type="radio" name="scope" value="me" defaultChecked /> {t("只提醒我发布的")}</label>
+                {isAdmin && <label className="flex items-center gap-2"><input type="radio" name="scope" value="org" /> {t("全公司发布的都发到这里")}</label>}
+                <button className="btn-primary ml-auto h-10" type="submit">{t("添加")}</button>
+              </div>
+            </form>
+          </DialogButton>
+        </SettingsRow>
+      </SettingsSection>
+
+      <ApiTokens endpoint={appUrl("/api/mcp")} tokens={tokens.map((k) => ({ id: k.id, name: k.name, prefix: k.prefix, createdAt: fmtDate(k.createdAt), lastUsedAt: k.lastUsedAt ? fmtDate(k.lastUsedAt) : null }))} />
+    </div>
+  );
+}

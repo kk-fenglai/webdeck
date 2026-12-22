@@ -2,12 +2,11 @@
 import { useEffect, useState } from "react";
 import { Share2 } from "lucide-react";
 import { useT } from "@/components/i18n";
-import { PublishPanel } from "@/components/report-menus";
 import { Dialog } from "@/components/studio/dialog";
-import { can } from "@/lib/reports/permissions-core";
-import { grantableLevels, LEVEL_NAMES, publishProblem, type InheritedRow } from "@/lib/reports/sharing";
-import type { DocDefaults, Level, SpaceSettings } from "@/lib/reports/types";
-import { grant, loadShare, revoke, searchCollaborators, setVisibility, type ActionResult, type Principal, type ShareState, type Visibility } from "@/app/(admin)/reports/actions";
+import { can } from "@/lib/slides/permissions-core";
+import { grantableLevels, LEVEL_NAMES, type InheritedRow } from "@/lib/slides/sharing";
+import type { DocDefaults, Level, SpaceSettings } from "@/lib/slides/types";
+import { grant, loadShare, revoke, searchCollaborators, setVisibility, type ActionResult, type Principal, type ShareState, type Visibility } from "@/app/(admin)/slides/actions";
 
 export type ReportAccess = { level: Level | null; docDefaults: DocDefaults; space: SpaceSettings | null };
 
@@ -16,12 +15,12 @@ const VISIBILITY: [Visibility, string][] = [["inherit", "继承部门空间"], [
 type Result = Principal & { name: string; detail: string };
 
 /**
- * The share dialog (spec 6.9): add people, departments or roles at a level, choose the visibility, see who has
- * access and where it comes from, and the public link. What is enabled follows `can()` only; every action is
- * checked again on the server.
+ * The share dialog (spec 6.9): add people, departments or roles at a level, choose the visibility, and see who has
+ * access and where it comes from. The public link lives in the publish dialog. What is enabled follows `can()` only;
+ * every action is checked again on the server.
  */
-export function ShareDialog({ deckId, access, publication, empty, open, onOpenChange }: {
-  deckId: string; access: ReportAccess; publication: { url: string; version: number } | null; empty: boolean;
+export function ShareDialog({ deckId, access, open, onOpenChange }: {
+  deckId: string; access: ReportAccess;
   open: boolean; onOpenChange: (open: boolean) => void;
 }) {
   const t = useT();
@@ -33,20 +32,17 @@ export function ShareDialog({ deckId, access, publication, empty, open, onOpenCh
         <span>{t("分享")}</span>
       </button>
       <Dialog open={open} onClose={() => onOpenChange(false)} title={t("分享")}>
-        <ShareBody deckId={deckId} access={access} publication={publication} empty={empty} />
+        <ShareBody deckId={deckId} access={access} />
       </Dialog>
     </>
   );
 }
 
-function ShareBody({ deckId, access, publication, empty }: { deckId: string; access: ReportAccess; publication: { url: string; version: number } | null; empty: boolean }) {
+function ShareBody({ deckId, access }: { deckId: string; access: ReportAccess }) {
   const t = useT();
   const ctx = { docDefaults: access.docDefaults, space: access.space };
   const canAdd = can(access.level, "addCollaborator", ctx);
   const canManage = can(access.level, "manage", ctx);
-  const canShare = can(access.level, "shareExternal", ctx);
-  // editors may republish to a live link (ruling 9); creating and revoking it stay with 可管理
-  const canRepublish = !!publication && publishProblem(access.level, true, ctx) === null;
   const levels = access.level ? grantableLevels(access.level) : [];
 
   const [state, setState] = useState<ShareState | null>(null);
@@ -153,11 +149,6 @@ function ShareBody({ deckId, access, publication, empty }: { deckId: string; acc
         {error && <p className="font-semibold">{t(error)}</p>}
       </section>
 
-      {(canShare || canRepublish) && (
-        <section className="border-t border-line pt-4">
-          <PublishPanel deckId={deckId} publication={publication} empty={empty} canCreate={canShare} canRevoke={canManage} />
-        </section>
-      )}
     </div>
   );
 }

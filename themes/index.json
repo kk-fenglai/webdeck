@@ -140,6 +140,137 @@
       "fonts": "https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400;1,500&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@300;400;500;700&family=Noto+Serif+SC:wght@400;500;700&display=swap",
       "brand": false,
       "source": "beautiful-html-templates/monochrome"
+    },
+    {
+      "slug": "blue-professional",
+      "name": "Blue Professional",
+      "tagline": "奶油色纸面配一抹电光钴蓝；干净、现代、专业。",
+      "mood": [
+        "professional",
+        "modern",
+        "calm",
+        "trustworthy"
+      ],
+      "tone": [
+        "clean",
+        "considered",
+        "polished",
+        "neutral"
+      ],
+      "formality": "medium-high",
+      "density": "medium",
+      "scheme": "light",
+      "best_for": "想显得现代、克制又有分量的场合：B2B SaaS 路演、咨询交付、顾问更新、投资人报告；也适合研究综述、内部评审、服务型企业的品牌材料，专业而不僵硬。",
+      "avoid_for": "需要热烈、俏皮或刻意随意的场合；冷静的电光蓝会显得过于端正。",
+      "fonts": "https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;600;700&family=Instrument+Sans:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&display=swap",
+      "brand": false,
+      "source": "beautiful-html-templates/blue-professional"
+    },
+    {
+      "slug": "cobalt-grid",
+      "name": "Cobalt Grid",
+      "tagline": "方格纸底上的电光钴蓝衬线大字，配阶梯状的像素故障竖纹和细细的钴蓝发丝线；奶油纸与钴蓝两色印刷。",
+      "mood": [
+        "editorial",
+        "design-research",
+        "studious",
+        "modernist",
+        "tech-print",
+        "monochrome"
+      ],
+      "tone": [
+        "considered",
+        "literary",
+        "studious",
+        "quietly-modern",
+        "editorial"
+      ],
+      "formality": "high",
+      "density": "medium",
+      "scheme": "light",
+      "best_for": "想读起来像一份安静而认真的设计/研究简报、艺术出版物或趋势报告的场合：工作室年报、机构能力介绍、设计研究、建筑/艺术/学术类材料，以及任何只要一种强调色、要印刷账簿般沉静而非企业式光鲜的方案。",
+      "avoid_for": "需要温暖、多彩活力或随意俏皮语气的场合；钴蓝、奶油纸加方格的配色刻意克制、近乎严苛。",
+      "fonts": "https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..500;1,6..72,400..500&family=Hanken+Grotesk:wght@400..700&family=DM+Mono:wght@400;500&family=Noto+Serif+SC:wght@400;500;700&display=swap",
+      "brand": false,
+      "source": "beautiful-html-templates/cobalt-grid"
+    },
+    {
+      "slug": "cartesian",
+      "name": "Cartesian",
+      "tagline": "暖石色纸面配 Playfair 古典衬线标题，背后是圆规画出的细线圆环；安静、讲究、不慌不忙。",
+      "mood": [
+        "quiet",
+        "considered",
+        "elegant",
+        "warm-minimal"
+      ],
+      "tone": [
+        "classical",
+        "literary",
+        "restrained",
+        "confident-quiet"
+      ],
+      "formality": "high",
+      "density": "low",
+      "scheme": "light",
+      "best_for": "想显得安静、深思熟虑、成熟稳重的场合：投资论点、白皮书、咨询交付、长篇研究、画廊与文化类材料；也适合编辑专题、创始人的反思，以及任何“克制本身就是信息”的方案，包括科技和金融行业。",
+      "avoid_for": "需要视觉热度、多种强调色或紧迫感的场合；暖中性色板刻意低能量。",
+      "fonts": "https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400..600;1,400&family=Geist:wght@400..600&family=Noto+Serif+SC:wght@400;500&display=swap",
+      "brand": false,
+      "source": "beautiful-html-templates/cartesian"
+    },
+    {
+      "slug": "biennale-yellow",
+      "name": "Biennale Yellow",
+      "tagline": "暖羊皮纸上的太阳黄，配深靛蓝的 Instrument Serif 衬线大字和柔和的日晕光；像一张双年展海报。",
+      "mood": [
+        "editorial",
+        "atmospheric",
+        "warm",
+        "cultural-institution",
+        "poster-like"
+      ],
+      "tone": [
+        "literary",
+        "considered",
+        "contemplative",
+        "warm-modern",
+        "Dutch-editorial"
+      ],
+      "formality": "high",
+      "density": "medium",
+      "scheme": "light",
+      "best_for": "想读起来像双年展海报或美术馆年度节目册的场合：展览方案、艺术机构公告、设计大会手册、策展提案、文学出版物、工作室回顾；也适合任何想要荷兰编辑式氛围、并且只用一种鲜明标志色的方案。",
+      "avoid_for": "需要强烈视觉冲击或多彩高饱和活力的场合；暖纸底加单一黄色的配色刻意安静、偏氛围。",
+      "fonts": "https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Archivo:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Serif+SC:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap",
+      "brand": false,
+      "source": "beautiful-html-templates/biennale-yellow"
+    },
+    {
+      "slug": "vellum",
+      "name": "Vellum",
+      "tagline": "深长春花蓝的单色底，暖黄色的 Cormorant 斜体衬线大字，左下角一枚灰青色打字机注签；安静、学究气。",
+      "mood": [
+        "scholarly",
+        "literary",
+        "considered",
+        "quiet",
+        "intellectual"
+      ],
+      "tone": [
+        "literary",
+        "considered",
+        "patient",
+        "intelligent"
+      ],
+      "formality": "high",
+      "density": "low",
+      "scheme": "dark",
+      "best_for": "想显得有学养、有文气、安静而聪明的场合：研究综述、白皮书、学术与政策简报、咨询交付物、长篇编辑稿、创始人反思；也适合任何想要沉静、深思的氛围而不要热闹视觉的方案，包括科技、商业和创作者类内容。",
+      "avoid_for": "需要视觉热度或冲击力的场合；深蓝配暖黄斜体衬线的气质刻意放慢节奏。",
+      "fonts": "https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400;1,500&family=DM+Sans:wght@400;500&family=Courier+Prime&family=LXGW+WenKai+TC:wght@400;700&family=Noto+Serif+SC:wght@400;500;700&family=Noto+Sans+SC:wght@400&display=swap",
+      "brand": false,
+      "source": "beautiful-html-templates/vellum"
     }
   ]
 }

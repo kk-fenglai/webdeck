@@ -1,0 +1,354 @@
+/* cobalt-grid theme — adapted from beautiful-html-templates "Cobalt Grid" (MIT): a two-colour risograph system, cream paper
+ * and one electric cobalt ink for everything; a permanent graph-paper grid, 1.5px cobalt hairlines framing every slide,
+ * Newsreader 400 statements over Hanken Grotesk body and DM Mono chrome, and the stair-stepped pixel-glitch column of
+ * vertical scanlines (with an 8×8 QR patch) on declarative slides. Flat, square, no shadows. */
+html[data-theme="cobalt-grid"] {
+  --cg-paper: #F0EBDE;
+  --cg-paper-2: #E6E0CE;
+  --cg-ink: #1F2BE0;
+  /* ink at ~85% on paper: secondary text that still clears 4.5:1 on both paper tones */
+  --cg-ink-meta: #3E48E0;
+  --cg-grid: color-mix(in srgb, var(--cg-ink) 10%, transparent);
+  --cg-faint: color-mix(in srgb, var(--cg-ink) 18%, transparent);
+
+  --wd-bg: var(--cg-paper);
+  --wd-fg: var(--cg-ink);
+  --wd-muted: var(--cg-ink-meta);
+  --wd-accent: var(--cg-ink);
+  --wd-surface: var(--cg-paper-2);
+  --wd-stage: #DCD5C1;
+  /* one hue only: cobalt, deep cobalt, and two lighter cobalts */
+  --wd-chart-1: var(--cg-ink);
+  --wd-chart-2: #0F176E;
+  --wd-chart-3: #7A82EA;
+  --wd-chart-4: #B4B8F2;
+  --wd-font: "Hanken Grotesk", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+  --wd-serif: "Newsreader", "Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, serif;
+  --wd-mono: "DM Mono", "Noto Serif SC", ui-monospace, Menlo, monospace;
+
+  /* the pixel-glitch column: vertical scanlines cut by a stair-stepped mask (upstream's cover and quote SVGs) */
+  --cg-scan: repeating-linear-gradient(90deg, var(--cg-ink) 0 3.5px, transparent 3.5px 9px);
+  --cg-stair: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M36 0h38v14h-38zM22 14h50v12h-50zM34 26h46v11h-46zM16 37h60v13h-60zM28 50h48v11h-48zM18 61h62v14h-62zM34 75h44v12h-44zM22 87h50v13h-50z'/%3E%3C/svg%3E");
+  --cg-stair-q: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M20 0h50v14h-50zM34 14h46v13h-46zM14 27h62v14h-62zM26 41h50v13h-50zM22 54h56v14h-56zM36 68h44v13h-44zM20 81h60v14h-60z'/%3E%3C/svg%3E");
+  /* the 8×8 QR patch, paper-filled so it stays a discrete object over the scanlines */
+  --cg-qr: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-2 -2 86 86' shape-rendering='crispEdges'%3E%3Crect x='-2' y='-2' width='86' height='86' fill='%23F0EBDE'/%3E%3Cpath fill='%231F2BE0' d='M2 2h8v8h-8zM12 2h8v8h-8zM22 2h8v8h-8zM42 2h8v8h-8zM62 2h8v8h-8zM72 2h8v8h-8zM2 12h8v8h-8zM22 12h8v8h-8zM62 12h8v8h-8zM2 22h8v8h-8zM12 22h8v8h-8zM22 22h8v8h-8zM42 22h8v8h-8zM52 22h8v8h-8zM72 22h8v8h-8zM32 32h8v8h-8zM52 32h8v8h-8zM62 32h8v8h-8zM2 42h8v8h-8zM22 42h8v8h-8zM32 42h8v8h-8zM72 42h8v8h-8zM12 52h8v8h-8zM42 52h8v8h-8zM62 52h8v8h-8zM72 52h8v8h-8zM2 62h8v8h-8zM12 62h8v8h-8zM32 62h8v8h-8zM52 62h8v8h-8zM72 62h8v8h-8zM2 72h8v8h-8zM32 72h8v8h-8zM42 72h8v8h-8zM52 72h8v8h-8zM62 72h8v8h-8z'/%3E%3C/svg%3E");
+}
+
+/* ---------- the canvas: paper, the permanent 32px graph-paper grid, and the two 1.5px cobalt hairlines ---------- */
+[data-theme="cobalt-grid"] .wd-deck { counter-reset: cg-folio; }
+[data-theme="cobalt-grid"] .slide {
+  counter-increment: cg-folio; padding: 68px 46px 72px; color: var(--wd-fg);
+  background:
+    linear-gradient(var(--cg-ink), var(--cg-ink)) 46px 19px / calc(100% - 92px) 1.5px no-repeat,
+    linear-gradient(var(--cg-ink), var(--cg-ink)) 46px calc(100% - 14px) / calc(100% - 92px) 1.5px no-repeat,
+    linear-gradient(to right, var(--cg-grid) 1px, transparent 1px) 0 0 / 32px 32px,
+    linear-gradient(to bottom, var(--cg-grid) 1px, transparent 1px) 0 0 / 32px 32px,
+    var(--cg-paper);
+}
+/* folio: DM Mono, top-right just under the top hairline (the present-mode counter owns the bottom-right corner) */
+[data-theme="cobalt-grid"] .slide:not(.cover)::after {
+  content: counter(cg-folio, decimal-leading-zero);
+  position: absolute; inset-inline-end: 46px; top: 32px;
+  font: 400 12px/1 var(--wd-mono); letter-spacing: .06em; color: var(--cg-ink);
+}
+
+/* ---------- type: serif statements, grotesk substance, mono chrome; one ink ---------- */
+[data-theme="cobalt-grid"] .slide h1,
+[data-theme="cobalt-grid"] .slide h2 {
+  font-family: var(--wd-serif); font-weight: 400; color: var(--cg-ink); letter-spacing: -.005em;
+  font-optical-sizing: auto; text-wrap: balance;
+}
+[data-theme="cobalt-grid"] .slide h1 { font-size: 72px; line-height: .96; letter-spacing: -.008em; }
+/* every reading slide's h2 is the upstream topbar: a big serif headline over a 1.5px cobalt rule */
+[data-theme="cobalt-grid"] .slide h2 {
+  font-size: 52px; line-height: 1; margin: 0 0 26px; padding-bottom: 14px;
+  border-bottom: 1.5px solid var(--cg-ink);
+}
+
+/* h3 is the micro label: Hanken 600, uppercase, tracked .18em */
+[data-theme="cobalt-grid"] .slide h3 {
+  font: 600 13px/1.3 var(--wd-font); letter-spacing: .18em; text-transform: uppercase;
+  color: var(--cg-ink); margin: 0 0 14px;
+}
+
+[data-theme="cobalt-grid"] .slide p,
+[data-theme="cobalt-grid"] .slide li { font-size: 22px; line-height: 1.5; color: var(--cg-ink); }
+[data-theme="cobalt-grid"] .slide p { margin: 0 0 14px; }
+
+/* lists are index rows: faint 18% cobalt dividers; ul marks are one solid grid "pixel", ol counts 01. in mono */
+[data-theme="cobalt-grid"] .slide ul,
+[data-theme="cobalt-grid"] .slide ol { list-style: none; padding-inline-start: 0; }
+[data-theme="cobalt-grid"] .slide li { position: relative; margin: 0; padding-block: 9px; padding-inline: 34px 0; border-bottom: 1px solid var(--cg-faint); }
+[data-theme="cobalt-grid"] .slide li:first-child { padding-top: 2px; }
+[data-theme="cobalt-grid"] .slide ul > li::before {
+  content: ""; position: absolute; inset-inline-start: 2px; top: calc(9px + .75em - 4px);
+  width: 8px; height: 8px; background: var(--cg-ink);
+}
+[data-theme="cobalt-grid"] .slide ul > li:first-child::before { top: calc(2px + .75em - 4px); }
+[data-theme="cobalt-grid"] .slide ol { counter-reset: cg-n; }
+[data-theme="cobalt-grid"] .slide ol > li { counter-increment: cg-n; padding-inline-start: 46px; }
+[data-theme="cobalt-grid"] .slide ol > li::before {
+  content: counter(cg-n, decimal-leading-zero) "."; position: absolute; inset-inline-start: 0; top: 13px;
+  font: 400 15px/1.4 var(--wd-mono); letter-spacing: .04em; color: var(--cg-ink);
+}
+[data-theme="cobalt-grid"] .slide ol > li:first-child::before { top: 6px; }
+
+/* emphasis without a second colour: weight for strong, Newsreader italic for em */
+[data-theme="cobalt-grid"] .slide strong { color: var(--cg-ink); font-weight: 700; }
+[data-theme="cobalt-grid"] .slide h1 strong,
+[data-theme="cobalt-grid"] .slide h2 strong { font-weight: inherit; }
+[data-theme="cobalt-grid"] .slide em { font-family: var(--wd-serif); font-style: italic; color: var(--cg-ink); }
+[data-theme="cobalt-grid"] .slide a { color: var(--cg-ink); text-decoration: none; border-bottom: 1.5px solid var(--cg-faint); }
+
+/* ---------- tables: the ledger. Hanken caps header over a 1.5px rule, faint rows, Newsreader names ---------- */
+[data-theme="cobalt-grid"] .slide table { font-size: 19px; margin: 2px 0 18px; font-variant-numeric: tabular-nums lining-nums; }
+[data-theme="cobalt-grid"] .slide th,
+[data-theme="cobalt-grid"] .slide td { padding: 11px 20px 11px 0; border-bottom: 1px solid var(--cg-faint); vertical-align: baseline; color: var(--cg-ink); }
+[data-theme="cobalt-grid"] .slide th {
+  font: 600 11px/1.3 var(--wd-font); letter-spacing: .18em; text-transform: uppercase;
+  padding-top: 6px; padding-bottom: 9px; border-bottom: 1.5px solid var(--cg-ink);
+}
+[data-theme="cobalt-grid"] .slide td:first-child { font-family: var(--wd-serif); font-size: 22px; line-height: 1.15; }
+[data-theme="cobalt-grid"] .slide tr:last-child td { border-bottom: 1px solid var(--cg-faint); }
+
+/* ---------- quotes, code, images ---------- */
+[data-theme="cobalt-grid"] .slide blockquote {
+  border: 0; padding: 0; margin: 0 0 20px; color: var(--cg-ink);
+  font: 400 34px/1.1 var(--wd-serif); letter-spacing: -.005em;
+}
+[data-theme="cobalt-grid"] .slide blockquote p { margin: 0; font: inherit; color: inherit; }
+/* the attribution rule: 1px cobalt above the line after a quote */
+[data-theme="cobalt-grid"] .slide blockquote + p {
+  border-top: 1px solid var(--cg-ink); padding-top: 12px;
+  font: 600 13px/1.5 var(--wd-font); letter-spacing: .16em; text-transform: uppercase;
+}
+[data-theme="cobalt-grid"] .slide code { font-family: var(--wd-mono); background: var(--cg-grid); border-radius: 0; padding: 1px 6px; color: var(--cg-ink); }
+[data-theme="cobalt-grid"] .slide pre { background: var(--cg-paper); border-radius: 0; border-top: 1.5px solid var(--cg-ink); border-bottom: 1px solid var(--cg-faint); padding: 18px 0; }
+[data-theme="cobalt-grid"] .slide pre code { background: none; padding: 0; font-size: 18px; }
+[data-theme="cobalt-grid"] .slide img { border-radius: 0; }
+[data-theme="cobalt-grid"] .slide .wd-chart { margin-bottom: 16px; }
+/* bars become pixel stacks: grid-unit cells built up from the baseline, as upstream's data slide */
+[data-theme="cobalt-grid"] .wd-chart .wd-bar {
+  -webkit-mask-image: repeating-linear-gradient(to top, #000 0 9px, transparent 9px 12px);
+  mask-image: repeating-linear-gradient(to top, #000 0 9px, transparent 9px 12px);
+}
+[data-theme="cobalt-grid"] .slide .wd-chart figcaption { font: 400 12px/1.4 var(--wd-mono); letter-spacing: .04em; color: var(--cg-ink-meta); }
+
+/* ---------- cover: title top-left, the signature pixel-glitch column on the right with a QR patch, credits at the foot ---------- */
+[data-theme="cobalt-grid"] .slide.cover { justify-content: flex-start; padding: 62px 46px 52px; }
+[data-theme="cobalt-grid"] .slide.cover::before {
+  content: ""; position: absolute; top: 42px; bottom: 86px; inset-inline-end: 46px; width: 372px; pointer-events: none;
+  background: var(--cg-scan);
+  -webkit-mask: var(--cg-stair) 0 0 / 100% 100% no-repeat; mask: var(--cg-stair) 0 0 / 100% 100% no-repeat;
+}
+[data-theme="cobalt-grid"] .slide.cover::after {
+  content: ""; position: absolute; top: 42px; inset-inline-start: auto; inset-inline-end: 102px; bottom: auto;
+  width: 56px; height: 56px; border-radius: 0; pointer-events: none;
+  background: var(--cg-qr) 0 0 / 100% 100% no-repeat; box-shadow: 0 0 0 1.5px var(--cg-paper);
+}
+[data-theme="cobalt-grid"] .slide.cover > * { position: relative; z-index: 1; max-width: 800px; }
+[data-theme="cobalt-grid"] .slide.cover h1 { font-size: 104px; line-height: .92; margin: 0 0 auto; padding: 0; border: 0; }
+/* the line under the cover is the editorial callout, set above a 1.5px rule like the colophon footer */
+[data-theme="cobalt-grid"] .slide.cover p {
+  font: 400 26px/1.2 var(--wd-serif); color: var(--cg-ink); margin: 28px 0 0;
+  border-top: 1.5px solid var(--cg-ink); padding-top: 14px;
+}
+[data-theme="cobalt-grid"] .slide.cover p + p {
+  font: 600 13px/1.5 var(--wd-font); letter-spacing: .18em; text-transform: uppercase;
+  border-top: 0; padding-top: 0; margin-top: 12px;
+}
+
+/* ---------- statement (.center): set left on a vertical centre, a compact glitch column at the right edge ---------- */
+[data-theme="cobalt-grid"] .slide.center { justify-content: center; align-items: flex-start; text-align: start; padding: 72px 300px 80px 106px; }
+[data-theme="cobalt-grid"] .slide.center::before {
+  content: ""; position: absolute; top: 58px; bottom: 36px; inset-inline-end: 46px; width: 186px; pointer-events: none; opacity: .6;
+  background: var(--cg-scan);
+  -webkit-mask: var(--cg-stair-q) 0 0 / 100% 100% no-repeat; mask: var(--cg-stair-q) 0 0 / 100% 100% no-repeat;
+}
+[data-theme="cobalt-grid"] .slide.center > * { position: relative; z-index: 1; }
+[data-theme="cobalt-grid"] .slide.center h2 { font-size: 76px; line-height: 1.02; border: 0; padding: 0; margin: 0 0 30px; max-width: 13em; }
+[data-theme="cobalt-grid"] .slide.center blockquote { font-size: 56px; line-height: 1.05; margin-bottom: 28px; max-width: 15em; }
+[data-theme="cobalt-grid"] .slide.center > p { font-size: 20px; max-width: 40em; margin-bottom: 10px; }
+/* the line straight after the statement is the byline: 1px cobalt rule, Hanken caps */
+[data-theme="cobalt-grid"] .slide.center > h2 + p,
+[data-theme="cobalt-grid"] .slide.center > blockquote + p {
+  align-self: stretch; border-top: 1px solid var(--cg-ink); padding-top: 12px; margin-bottom: 18px;
+  font: 600 14px/1.5 var(--wd-font); letter-spacing: .16em; text-transform: uppercase;
+}
+/* closing links: solid cobalt rectangles with paper mono text */
+[data-theme="cobalt-grid"] .slide.center a {
+  display: inline-block; margin: 6px 4px 0 0; padding: 11px 20px; border: 0;
+  background: var(--cg-ink); color: var(--cg-paper); font: 400 15px/1.2 var(--wd-mono); letter-spacing: .04em;
+}
+
+/* ---------- split: two columns, each headed by a 1.5px rule and a micro label ---------- */
+[data-theme="cobalt-grid"] .slide.split { gap: 0 44px; }
+[data-theme="cobalt-grid"] .slide.split > h2 { margin-bottom: 26px; }
+[data-theme="cobalt-grid"] .slide.split > .col { border-top: 1.5px solid var(--cg-ink); padding-top: 14px; }
+
+/* ---------- proposal marks ---------- */
+[data-theme="cobalt-grid"] .slide .wd-todo {
+  color: var(--cg-ink); background: var(--cg-grid); border: 1px dashed var(--cg-ink);
+  padding: 0 .35em; margin: 0 .05em; -webkit-box-decoration-break: clone; box-decoration-break: clone; cursor: help;
+}
+[data-theme="cobalt-grid"] .slide .wd-src {
+  display: inline-block; vertical-align: .3em; margin-inline-start: 6px; padding: 0 6px;
+  font: 400 11px/1.5 var(--wd-mono); letter-spacing: .04em; color: var(--cg-ink-meta);
+  border: 1px solid var(--cg-faint); cursor: help;
+}
+
+/* ---------- Chinese: Noto Serif SC under every role (upstream strategy A), no tracking, no caps, looser leading ---------- */
+html[data-theme="cobalt-grid"]:lang(zh) {
+  --wd-font: "Hanken Grotesk", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
+  --wd-serif: "Newsreader", "Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, serif;
+}
+html[data-theme="cobalt-grid"]:lang(zh) .slide h1,
+html[data-theme="cobalt-grid"]:lang(zh) .slide h2,
+html[data-theme="cobalt-grid"]:lang(zh) .slide blockquote { font-weight: 500; letter-spacing: 0; line-height: 1.2; }
+html[data-theme="cobalt-grid"]:lang(zh) .slide h2 { font-size: 46px; }
+html[data-theme="cobalt-grid"]:lang(zh) .slide.cover h1 { font-size: 86px; line-height: 1.14; }
+html[data-theme="cobalt-grid"]:lang(zh) .slide.center h2 { font-size: 68px; line-height: 1.15; }
+html[data-theme="cobalt-grid"]:lang(zh) .slide.center blockquote { font-size: 52px; line-height: 1.25; }
+html[data-theme="cobalt-grid"]:lang(zh) .slide p,
+html[data-theme="cobalt-grid"]:lang(zh) .slide li { line-height: 1.7; }
+html[data-theme="cobalt-grid"]:lang(zh) .slide h3,
+html[data-theme="cobalt-grid"]:lang(zh) .slide th,
+html[data-theme="cobalt-grid"]:lang(zh) .slide blockquote + p,
+html[data-theme="cobalt-grid"]:lang(zh) .slide.cover p + p,
+html[data-theme="cobalt-grid"]:lang(zh) .slide.center > h2 + p { letter-spacing: 0; text-transform: none; }
+html[data-theme="cobalt-grid"]:lang(zh) .slide h3 { font-size: 16px; }
+html[data-theme="cobalt-grid"]:lang(zh) .slide th { font-size: 14px; }
+html[data-theme="cobalt-grid"]:lang(zh) .slide blockquote + p,
+html[data-theme="cobalt-grid"]:lang(zh) .slide.center > h2 + p { font-size: 19px; font-weight: 500; }
+/* no CJK italic: em becomes a faint-cobalt riso highlight instead */
+html[data-theme="cobalt-grid"]:lang(zh) .slide em { font-style: normal; background: linear-gradient(transparent 58%, var(--cg-faint) 58%); }
+
+/* ---------- chrome: square, mono, one ink ---------- */
+[data-theme="cobalt-grid"] .wd-progress { height: 2px; background: var(--cg-ink); }
+[data-theme="cobalt-grid"] .wd-counter { font: 400 12px/1 var(--wd-mono); letter-spacing: .06em; color: var(--cg-paper); background: var(--cg-ink); border-radius: 0; }
+[data-theme="cobalt-grid"] .wd-counter button { color: var(--cg-paper); }
+
+/* web form: one paper surface with the graph-paper grid on the page itself; reading sections a and b stay on paper,
+ * statements (band) sit on paper-2, the system's one sanctioned second surface. All text is cobalt. */
+@media screen {
+  [data-theme="cobalt-grid"] body.wd-web {
+    --wd-web-bg: var(--cg-paper); --wd-web-fg: var(--cg-ink); --wd-web-muted: var(--cg-ink-meta);
+    --wd-web-line: color-mix(in srgb, var(--cg-ink) 18%, transparent);
+    --wd-motion-dist: clamp(12px, 1.6vw, 20px); --wd-motion-dur: .7s; --wd-motion-gap: 80ms;
+  }
+  [data-theme="cobalt-grid"] body.wd-web[data-tone] {
+    background-image:
+      linear-gradient(to right, color-mix(in srgb, var(--cg-ink) 10%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--cg-ink) 10%, transparent) 1px, transparent 1px);
+    background-size: clamp(24px, 2.4vw, 32px) clamp(24px, 2.4vw, 32px);
+  }
+  [data-theme="cobalt-grid"] body.wd-web[data-tone="cover"],
+  [data-theme="cobalt-grid"] body.wd-web[data-tone="b"] { --wd-web-bg: var(--cg-paper); }
+  [data-theme="cobalt-grid"] body.wd-web[data-tone="band"] { --wd-web-bg: var(--cg-paper-2); }
+  [data-theme="cobalt-grid"] body.wd-web .slide {
+    --wd-bg: var(--wd-web-bg); --wd-fg: var(--wd-web-fg); --wd-muted: var(--wd-web-muted);
+    --cg-faint: var(--wd-web-line);
+  }
+  [data-theme="cobalt-grid"] body.wd-web .slide,
+  [data-theme="cobalt-grid"] body.wd-web .slide p,
+  [data-theme="cobalt-grid"] body.wd-web .slide li,
+  [data-theme="cobalt-grid"] body.wd-web .slide h1,
+  [data-theme="cobalt-grid"] body.wd-web .slide h2,
+  [data-theme="cobalt-grid"] body.wd-web .slide h3,
+  [data-theme="cobalt-grid"] body.wd-web .slide th,
+  [data-theme="cobalt-grid"] body.wd-web .slide td,
+  [data-theme="cobalt-grid"] body.wd-web .slide blockquote { color: var(--wd-web-fg); }
+
+  /* the frame: each reading section opens on a 1.5px cobalt hairline, folio just under it at the right */
+  [data-theme="cobalt-grid"] body.wd-web .slide:not(.cover):not(.center)::before {
+    content: ""; position: absolute; top: clamp(22px, 4vh, 40px); inset-inline: clamp(22px, 6vw, 96px);
+    height: 1.5px; background: var(--wd-web-fg);
+  }
+  [data-theme="cobalt-grid"] body.wd-web .slide:not(.cover)::after {
+    top: calc(clamp(22px, 4vh, 40px) + 12px); bottom: auto; inset-inline-end: clamp(22px, 6vw, 96px);
+    color: var(--wd-web-fg);
+  }
+  [data-theme="cobalt-grid"] body.wd-web .slide.center::after { top: clamp(22px, 4vh, 40px); }
+
+  [data-theme="cobalt-grid"] body.wd-web .slide h1 { font-size: clamp(36px, 5.4vw, 76px); }
+  [data-theme="cobalt-grid"] body.wd-web .slide h2 { font-size: clamp(30px, 4.2vw, 58px); max-width: none; border-bottom-color: var(--wd-web-fg); padding-bottom: clamp(10px, 1.2vw, 16px); margin-bottom: clamp(18px, 2.2vw, 30px); }
+  [data-theme="cobalt-grid"] body.wd-web .slide h3 { font-size: clamp(11px, 1vw, 13px); }
+  [data-theme="cobalt-grid"] body.wd-web .slide p,
+  [data-theme="cobalt-grid"] body.wd-web .slide li { font-size: clamp(16px, 1.5vw, 21px); }
+  [data-theme="cobalt-grid"] body.wd-web .slide ol > li::before { font-size: clamp(13px, 1.1vw, 15px); top: calc(9px + .2em); }
+  [data-theme="cobalt-grid"] body.wd-web .slide ol > li:first-child::before { top: calc(2px + .2em); }
+  [data-theme="cobalt-grid"] body.wd-web .slide ol > li { padding-inline-start: clamp(38px, 3.6vw, 46px); }
+  [data-theme="cobalt-grid"] body.wd-web .slide th { font-size: clamp(10px, .9vw, 11px); border-bottom-color: var(--wd-web-fg); }
+  [data-theme="cobalt-grid"] body.wd-web .slide th,
+  [data-theme="cobalt-grid"] body.wd-web .slide td { padding: clamp(8px, 1vw, 11px) clamp(12px, 1.6vw, 20px) clamp(8px, 1vw, 11px) 0; }
+  [data-theme="cobalt-grid"] body.wd-web .slide td:first-child { font-size: clamp(17px, 1.7vw, 22px); }
+  [data-theme="cobalt-grid"] body.wd-web .slide blockquote { padding: 0; border: 0; font-size: clamp(24px, 2.8vw, 38px); }
+  [data-theme="cobalt-grid"] body.wd-web .slide blockquote p { font-size: inherit; line-height: inherit; }
+  [data-theme="cobalt-grid"] body.wd-web .slide blockquote + p { border-top-color: var(--wd-web-fg); font-size: clamp(12px, 1vw, 13px); }
+  [data-theme="cobalt-grid"] body.wd-web .slide pre { background: var(--wd-web-bg); border-radius: 0; padding: 16px 0; }
+  [data-theme="cobalt-grid"] body.wd-web .slide pre code { font-size: clamp(13px, 1.2vw, 17px); }
+  [data-theme="cobalt-grid"] body.wd-web .wd-chart { margin-bottom: 20px; }
+  [data-theme="cobalt-grid"] body.wd-web .wd-chart figcaption { font: 400 12px/1.4 var(--wd-mono); color: var(--wd-web-muted); }
+
+  /* cover: the full first screen, title at the top, credits at the foot, the glitch column and QR on the right */
+  [data-theme="cobalt-grid"] body.wd-web .slide.cover { display: flex; flex-direction: column; padding-block: clamp(80px, 13vh, 120px) clamp(64px, 10vh, 100px); }
+  [data-theme="cobalt-grid"] body.wd-web .slide.cover::before {
+    top: clamp(56px, 9vh, 84px); bottom: clamp(110px, 18vh, 170px); inset-inline-end: clamp(22px, 6vw, 96px); width: clamp(110px, 30vw, 380px);
+  }
+  [data-theme="cobalt-grid"] body.wd-web .slide.cover::after {
+    top: clamp(56px, 9vh, 84px); inset-inline-start: auto; inset-inline-end: calc(clamp(22px, 6vw, 96px) + clamp(40px, 8vw, 100px)); bottom: auto;
+    width: clamp(40px, 4.4vw, 58px); height: clamp(40px, 4.4vw, 58px);
+  }
+  [data-theme="cobalt-grid"] body.wd-web .slide.cover > * { max-width: min(700px, 62%); }
+  [data-theme="cobalt-grid"] body.wd-web .slide.cover h1 { font-size: clamp(44px, 8.2vw, 116px); }
+  [data-theme="cobalt-grid"] body.wd-web .slide.cover p { font-size: clamp(18px, 2vw, 28px); color: var(--wd-web-fg); border-top-color: var(--wd-web-fg); }
+  [data-theme="cobalt-grid"] body.wd-web .slide.cover p + p { font-size: clamp(11px, 1vw, 13px); }
+
+  /* statements: left on a vertical centre, the compact glitch column flush to the right of the text column */
+  /* the section is static so the column and folio hang off the full-height frame, aligned to the text column's edge */
+  [data-theme="cobalt-grid"] body.wd-web .slide.center { position: static; padding-inline: clamp(22px, 6vw, 96px) clamp(110px, 22vw, 300px); }
+  [data-theme="cobalt-grid"] body.wd-web .slide.center::before {
+    top: clamp(48px, 9vh, 90px); bottom: clamp(40px, 8vh, 80px); width: clamp(64px, 14vw, 186px);
+    inset-inline-end: calc(max(0px, (100% - 1180px) / 2) + clamp(22px, 6vw, 96px));
+  }
+  [data-theme="cobalt-grid"] body.wd-web .slide.center::after { inset-inline-end: calc(max(0px, (100% - 1180px) / 2) + clamp(22px, 6vw, 96px)); }
+  [data-theme="cobalt-grid"] body.wd-web .slide.center h2 { font-size: clamp(36px, 6vw, 84px); border: 0; padding: 0; max-width: 13em; }
+  [data-theme="cobalt-grid"] body.wd-web .slide.center blockquote { font-size: clamp(28px, 4.6vw, 62px); }
+  [data-theme="cobalt-grid"] body.wd-web .slide.center > p { font-size: clamp(16px, 1.5vw, 20px); }
+  [data-theme="cobalt-grid"] body.wd-web .slide.center > h2 + p,
+  [data-theme="cobalt-grid"] body.wd-web .slide.center > blockquote + p { font-size: clamp(12px, 1.05vw, 14px); border-top-color: var(--wd-web-fg); }
+  [data-theme="cobalt-grid"] body.wd-web .slide.center a { color: var(--wd-web-bg); background: var(--wd-web-fg); font-size: clamp(13px, 1.1vw, 15px); padding: clamp(9px, 1vw, 11px) clamp(14px, 1.6vw, 20px); }
+
+  [data-theme="cobalt-grid"] body.wd-web .slide.split { gap: 0 clamp(24px, 4vw, 56px); }
+  [data-theme="cobalt-grid"] body.wd-web .slide.split > .col { border-top-color: var(--wd-web-fg); }
+
+  html[data-theme="cobalt-grid"]:lang(zh) body.wd-web .slide h2 { font-size: clamp(28px, 3.8vw, 52px); }
+  html[data-theme="cobalt-grid"]:lang(zh) body.wd-web .slide.cover h1 { font-size: clamp(38px, 5.6vw, 76px); }
+  html[data-theme="cobalt-grid"]:lang(zh) body.wd-web .slide.cover > * { max-width: min(700px, 66%); }
+  html[data-theme="cobalt-grid"]:lang(zh) body.wd-web .slide.center h2 { font-size: clamp(32px, 5.4vw, 76px); }
+  html[data-theme="cobalt-grid"]:lang(zh) body.wd-web .slide.center blockquote { font-size: clamp(26px, 4.2vw, 58px); }
+  html[data-theme="cobalt-grid"]:lang(zh) body.wd-web .slide h3 { font-size: clamp(14px, 1.2vw, 16px); }
+  html[data-theme="cobalt-grid"]:lang(zh) body.wd-web .slide th { font-size: clamp(12px, 1.1vw, 14px); }
+  html[data-theme="cobalt-grid"]:lang(zh) body.wd-web .slide blockquote + p,
+  html[data-theme="cobalt-grid"]:lang(zh) body.wd-web .slide.center > h2 + p { font-size: clamp(15px, 1.4vw, 18px); }
+
+  /* chrome: square, mono, one ink */
+  [data-theme="cobalt-grid"] body.wd-web .wd-progress { height: 2px; background: var(--cg-ink); }
+  [data-theme="cobalt-grid"] body.wd-web .wd-counter { background: none; border-radius: 0; }
+  [data-theme="cobalt-grid"] body.wd-web .wd-counter button { border-radius: 0; border-color: var(--wd-web-fg); color: var(--wd-web-fg); font: 400 12px/1 var(--wd-mono); letter-spacing: .06em; }
+  [data-theme="cobalt-grid"] body.wd-web .wd-nav { border-radius: 0; font: 400 11px/1 var(--wd-mono); letter-spacing: .06em; }
+  [data-theme="cobalt-grid"] body.wd-web .wd-nav i { border-radius: 0; background: var(--wd-web-fg); }
+  [data-theme="cobalt-grid"] body.wd-web .wd-more { font: 400 12px/1.4 var(--wd-mono); letter-spacing: .06em; color: var(--wd-web-fg); border-bottom-color: var(--wd-web-fg); }
+  [data-theme="cobalt-grid"] body.wd-web .wd-hint { border-radius: 0; border-color: var(--wd-web-fg); opacity: 1; }
+  [data-theme="cobalt-grid"] body.wd-web .wd-tip { border-radius: 0; background: var(--cg-ink); color: var(--cg-paper); font-family: var(--wd-mono); }
+}
+@media screen and (max-width: 760px) {
+  /* phone cover: the glitch column drops below the title, between it and the credits */
+  [data-theme="cobalt-grid"] body.wd-web .slide.cover::before { top: 46%; bottom: 24%; width: 34vw; opacity: .85; }
+  [data-theme="cobalt-grid"] body.wd-web .slide.cover::after { top: calc(46% - 14px); inset-inline-end: calc(22px + 20vw); }
+  [data-theme="cobalt-grid"] body.wd-web .slide.cover > *,
+  html[data-theme="cobalt-grid"]:lang(zh) body.wd-web .slide.cover > * { max-width: none; }
+  html[data-theme="cobalt-grid"]:lang(zh) body.wd-web .slide.cover h1 { font-size: 40px; }
+  [data-theme="cobalt-grid"] body.wd-web .slide ul > li { padding-inline-start: 26px; }
+  [data-theme="cobalt-grid"] body.wd-web .slide.split > .col + .col { margin-top: 18px; }
+}

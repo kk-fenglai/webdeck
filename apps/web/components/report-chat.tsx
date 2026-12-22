@@ -1,25 +1,29 @@
 "use client";
 import { useEffect, useRef } from "react";
 import { useT } from "@/components/i18n";
-import type { StudioMessage, Turn } from "@/components/report-studio";
+import type { StudioMessage } from "@/components/slides-studio";
+import { TurnStatus, type TurnStep } from "@/components/turn-status";
 
-/** The studio's AI panel: the conversation with the turn in flight; the input is the studio's PanelComposer. */
-export function ReportChat({ canEdit, messages, turn, turnError, onRetry }: {
+/** A studio's AI panel: the conversation with the turn in flight; the input is the studio's PanelComposer. */
+export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry }: {
   canEdit: boolean;
   messages: (StudioMessage & { failed: boolean })[];
-  turn: Turn | null;
+  /** What the turn in flight is doing; null when no turn runs. */
+  status: TurnStep | null;
+  /** Shown while there are no messages yet. */
+  hint: string;
   turnError: string | null;
   onRetry: (m: StudioMessage) => void;
 }) {
   const t = useT();
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [messages.length, turn?.slides.length, turn?.reply, turnError]);
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [messages.length, status?.title, turnError]);
 
-  const busy = turn !== null;
+  const busy = status !== null;
   return (
     <section className="flex flex-col gap-3 px-4 pb-4 pt-1 text-sm leading-5" aria-label={t("对话")}>
       {messages.length === 0 && !busy && (
-        <p className="text-muted">{t(canEdit ? "把 Word、Excel、PDF 拖到下面，说一句要做什么，比如「明天给老板做 Q3 汇报」。" : "这份汇报你只能查看。")}</p>
+        <p className="text-muted">{hint}</p>
       )}
       {messages.map((m, i) => (m.role === "user" ? (
         <div key={m.id} className="max-w-[85%] self-end">
@@ -50,11 +54,7 @@ export function ReportChat({ canEdit, messages, turn, turnError, onRetry }: {
           )}
         </div>
       )))}
-      {busy && (
-        <div className="text-muted">
-          {turn.reply || (turn.slides.length ? t("已写好 {n} 页…", { n: turn.slides.length }) : t("正在读材料…"))}
-        </div>
-      )}
+      {status && <TurnStatus step={status} />}
       <div ref={end} />
     </section>
   );

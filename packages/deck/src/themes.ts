@@ -1,9 +1,9 @@
-import { THEMES, THEME_INDEX, type ThemeSlug } from "./themes.generated";
+import { THEME_INDEX, THEME_SLUGS, type ThemeSlug } from "./themes.generated";
 
 export type { ThemeSlug };
 
 export type ThemeMeta = {
-  slug: string;
+  slug: ThemeSlug;
   name: string;
   tagline: string;
   mood: readonly string[];
@@ -21,15 +21,28 @@ export type ThemeMeta = {
   source?: string;
 };
 
-export type ThemeEntry = { meta: ThemeMeta; css: string };
-
 export const DEFAULT_THEME: ThemeSlug = "light";
 
 export const themeIndex: readonly ThemeMeta[] = THEME_INDEX;
 
-export const isThemeSlug = (s: unknown): s is ThemeSlug => typeof s === "string" && Object.hasOwn(THEMES, s);
+export const isThemeSlug = (s: unknown): s is ThemeSlug => typeof s === "string" && THEME_SLUGS.has(s);
 
-export const getTheme = (slug: unknown): ThemeEntry => THEMES[isThemeSlug(slug) ? slug : DEFAULT_THEME];
+/** The theme's metadata, or DEFAULT_THEME's for an unknown slug. Its CSS lives in `@webdeck/deck/theme-css`. */
+export const getTheme = (slug: unknown): ThemeMeta => {
+  const want = isThemeSlug(slug) ? slug : DEFAULT_THEME;
+  return themeIndex.find((t) => t.slug === want)!;
+};
+
+const FORMALITY_ORDER = ["high", "medium-high", "medium", "medium-low", "low"];
+
+/** Picker order: most formal first, index order within a level (sort is stable). */
+export const themesByFormality = (): readonly ThemeMeta[] => {
+  const rank = (t: ThemeMeta) => {
+    const i = FORMALITY_ORDER.indexOf(t.formality);
+    return i < 0 ? FORMALITY_ORDER.length : i;
+  };
+  return [...themeIndex].sort((a, b) => rank(a) - rank(b));
+};
 
 const AFTER_BASE = "/* @after-base";
 

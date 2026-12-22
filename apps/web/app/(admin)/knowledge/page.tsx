@@ -1,4 +1,3 @@
-import Link from "next/link";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { glossary, knowledgeFiles, productCards } from "@/lib/db/schema";
@@ -184,7 +183,6 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
           </form>
         </div>
       )}
-      <p className="mt-8 text-[12px] text-muted">{t("下一步：")}<Link href="/decks/new" className="link">{t("用已审核的卡片生成一份方案 →")}</Link></p>
     </>
   );
 }

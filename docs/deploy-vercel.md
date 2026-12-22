@@ -8,12 +8,12 @@
 
 | 服务 | 用途 | 说明 |
 |---|---|---|
-| Vercel | 运行网站 | 需要 **Pro** 版。生成汇报和 MCP 接口单次最长运行 600 秒，Hobby 版上限是 300 秒 |
+| Vercel | 运行网站 | Hobby 免费版即可。生成汇报和 MCP 接口单次最长运行 300 秒（Hobby 的上限），特别长的汇报可能在 5 分钟处被中断 |
 | Neon | Postgres 数据库 | 地域选得离 Vercel 函数近一些 |
 | Cloudflare R2 | 存放上传的文件 | 也可以用 AWS S3 等任何兼容 S3 的存储 |
 | 域名 | 正式网址 | 在 Vercel 里绑定，证书自动签发 |
 | Resend | 发登录邮件、邀请、查看提醒 | 不配时链接只打印在服务器日志里 |
-| DeepSeek 或 Anthropic | AI 生成 | 二选一 |
+| OpenRouter | AI 生成 | 默认用 `google/gemini-4-neon`；也可以换成任何兼容 OpenAI 接口的服务 |
 
 所有密钥都由你自己在 Vercel 后台填写，不要写进仓库里的任何文件。变量名和说明见 `apps/web/.env.example`。
 
@@ -56,7 +56,10 @@
    | `DATABASE_URL` | 第 1 步的 Neon 连接串 |
    | `AUTH_SECRET` | 用 `openssl rand -base64 32` 生成一串 |
    | `NEXT_PUBLIC_APP_URL` | `https://你的域名` |
-   | `DEEPSEEK_API_KEY` 或 `ANTHROPIC_API_KEY` | 二选一 |
+   | `OPENAI_API_KEY` | OpenRouter 的 API key |
+   | `OPENAI_BASE_URL` | 可不填，默认 `https://openrouter.ai/api/v1` |
+   | `OPENAI_MODEL` | 可不填，默认 `google/gemini-4-neon` |
+   | `OPENAI_IMAGE_MODEL` | 可不填，默认 `google/gemini-nano-banana-3`，自由页面的 AI 配图用它，同样走 OpenRouter |
    | `RESEND_API_KEY`、`EMAIL_FROM` | 发信用 |
    | `S3_ENDPOINT`、`S3_BUCKET`、`S3_REGION`、`S3_ACCESS_KEY_ID`、`S3_SECRET_ACCESS_KEY` | 第 2 步的 R2 信息，`S3_REGION` 填 `auto` |
 

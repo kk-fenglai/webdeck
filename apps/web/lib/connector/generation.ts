@@ -1,23 +1,27 @@
 // Having WebDeck's own model write a page for a connector caller: the files it uploads beforehand, and the
 // generation that goes on after the call has been answered.
-import { eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { isThemeSlug, parseTheme } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
-import { deckMessages, deckSources, decks, knowledgeFiles } from "@/lib/db/schema";
+import { deckMessages, deckSources, decks, generations, knowledgeFiles } from "@/lib/db/schema";
 import type { Membership } from "@/lib/tenant";
+import type { DeckKind } from "@/lib/kinds";
 import { aiAvailable, logRun } from "@/lib/ai/client";
 import { readUpload } from "@/lib/ai/vision";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
 import { fetchUrl } from "@/lib/extract/url";
 import { pageLang, provisionalTitle } from "@/lib/first-turn";
-import { runTurn } from "@/lib/reports/run-turn";
-import { markRunning } from "@/lib/reports/running";
-import { loadSources } from "@/lib/reports/store";
+import { acquireLock, LOCK_TTL_MS, releaseLock } from "@/lib/pages/lock";
+import { runPageTurn, TURN_BUDGET_MS } from "@/lib/pages/run-page-turn";
+import { runTurn } from "@/lib/slides/run-turn";
+import { markRunning } from "@/lib/slides/running";
+import { sourceBody } from "@/lib/slides/source-text";
+import { loadSources } from "@/lib/slides/store";
 import { putObject } from "@/lib/storage";
 import { newKey } from "@/lib/upload-ticket";
 import { ConnectorError } from "./content";
-import { studioUrl } from "./pages";
-import { filesNotYours, GENERATIONS_PER_HOUR, MAX_SOURCES, oneAtATime, rateLimit, retryWhen } from "./limits";
+import { logKind, studioUrl } from "./pages";
+import { filesNotYours, GENERATION_START, GENERATIONS_PER_HOUR, MAX_ATTEMPTS, MAX_SOURCES, oneAtATime, rateLimit, resumable, retryWhen } from "./limits";
 
 /** The member a token speaks for, and which token it is. */
 export type Caller = Membership & { tokenId: string };
@@ -36,6 +40,7 @@ export class UploadRefused extends Error {
   constructor(readonly status: number, message: string) { super(message); }
 }
 
+type Deck = typeof decks.$inferSelect;
 type Read = Awaited<ReturnType<typeof readUpload>>;
 
 type Bytes = { name: string; mime: string | null; data: Uint8Array };
@@ -46,7 +51,7 @@ async function keepFile(m: Membership, f: Bytes & { sourceUrl?: string; key?: st
   if (!f.key) await putObject(key, f.data, f.mime ?? undefined);
   const [row] = await db.insert(knowledgeFiles).values({
     orgId: m.org.id, name: f.name, kind: read.kind, mime: f.mime, size: f.data.byteLength, storageKey: key, sourceUrl: f.sourceUrl ?? null,
-    pages: read.pages, pageCount: read.pages.length, sheets: read.sheets, purpose: "report", status: "uploaded", uploadedBy: m.user.id,
+    pages: read.pages, pageCount: read.pages.length, sheets: read.sheets, purpose: "report", status: "uploaded", uploadedBy: m.user.id, // kind-audit:ok
   }).returning();
   return row;
 }
@@ -77,27 +82,48 @@ async function keepUrl(m: Membership, url: string): Promise<{ id: string; failed
     if (!got.pages.length) throw new Error("网页里没有读到文字");
     const [row] = await db.insert(knowledgeFiles).values({
       orgId: m.org.id, name: got.title.slice(0, 120) || url, kind: "url", sourceUrl: url, size: got.pages.reduce((n, p) => n + p.text.length, 0),
-      pages: got.pages, pageCount: got.pages.length, purpose: "report", uploadedBy: m.user.id,
+      pages: got.pages, pageCount: got.pages.length, purpose: "report", uploadedBy: m.user.id, // kind-audit:ok
     }).returning();
     return { id: row.id, failed: null };
   } catch (e) {
     const error = `读取失败：${(e as Error).message}`;
     const [row] = await db.insert(knowledgeFiles).values({
-      orgId: m.org.id, name: url.slice(0, 120), kind: "url", sourceUrl: url, purpose: "report", status: "failed", error, uploadedBy: m.user.id,
+      orgId: m.org.id, name: url.slice(0, 120), kind: "url", sourceUrl: url, purpose: "report", status: "failed", error, uploadedBy: m.user.id, // kind-audit:ok
     }).returning();
     return { id: row.id, failed: `${url}: ${error}` };
   }
 }
 
-export type GenerateInput = { instruction: string; text?: string; urls?: string[]; file_ids?: string[]; mode?: "web" | "present"; theme?: string };
+export type GenerateInput = {
+  instruction: string; title?: string; kind?: DeckKind; text?: string; urls?: string[]; file_ids?: string[]; mode?: "read" | "present"; theme?: string;
+};
+
+/** What one generate_page run needs, as its start is logged: a resumed run reads it back from there. */
+type Request = { messageId: string; instruction: string; text: string; urls: string[]; fileIds: string[]; read: boolean };
+
+const isRequest = (v: Record<string, unknown>): v is Record<string, unknown> & Request =>
+  typeof v.messageId === "string" && typeof v.instruction === "string" && typeof v.text === "string"
+  && Array.isArray(v.urls) && Array.isArray(v.fileIds) && typeof v.read === "boolean";
+
+/** Logs the start of a run, which read_page counts, through `exec`: the creating transaction or the database. */
+const started = (exec: Pick<typeof db, "insert">, m: Membership, deck: Deck, r: Request, attempt: number) =>
+  exec.insert(generations).values({
+    orgId: m.org.id, deckId: deck.id, userId: m.user.id, kind: logKind(deck.kind), status: "ok", durationMs: 0,
+    input: { stage: GENERATION_START, attempt, ...r },
+  });
 
 /**
  * Starts a page that WebDeck's model writes from the caller's material, and answers at once: the page exists, its
- * instruction is stored as the first message of its conversation, and the writing goes on after the answer.
+ * instruction is stored as the first message of its conversation, the page's lock is taken, and the writing goes on
+ * after the answer.
  */
 export async function startGeneration(m: Caller, input: GenerateInput, later: Later) {
   const instruction = input.instruction.trim();
   if (!instruction) throw new ConnectorError('Say what the page should be, in "instruction".');
+  const title = input.title?.trim().slice(0, 120);
+  if (input.title !== undefined && !title) throw new ConnectorError('"title" is empty. Leave it out to have the page named after what WebDeck writes.');
+  const kind = input.kind ?? "slides";
+  if (kind === "page" && (input.mode !== undefined || input.theme !== undefined)) throw new ConnectorError(`A Free page designs its own look: it takes no ${input.mode !== undefined ? '"mode"' : '"theme"'}. Those belong to slides (kind "slides").`);
   const text = input.text?.trim() ?? "";
   const urls = [...new Set((input.urls ?? []).map((u) => u.trim()))];
   const fileIds = [...new Set(input.file_ids ?? [])];
@@ -117,48 +143,113 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
   const allowance = perHour(m.tokenId);
   if (!allowance.ok) throw new ConnectorError(`A token may start at most ${GENERATIONS_PER_HOUR} generations an hour. Try again ${retryWhen(allowance.retryAt)}. Until then you can still write a page yourself with create_page.`);
 
-  const { deck, message } = await withTransaction(async (tx) => {
+  const { deck, request } = await withTransaction(async (tx) => {
+    // taken as the page is created, so no read_page, on any server, finds it unanswered and unheld
     const [deck] = await tx.insert(decks).values({
-      orgId: m.org.id, ownerId: m.user.id, kind: "report", departmentId: null, period: null, title: provisionalTitle(instruction),
+      orgId: m.org.id, ownerId: m.user.id, kind, departmentId: null, period: null, title: title || provisionalTitle(instruction),
       lang: pageLang(instruction), theme: input.theme ?? parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
+      lockedBy: m.user.id, lockedUntil: new Date(Date.now() + LOCK_TTL_MS),
     }).returning();
     if (fileIds.length) await tx.insert(deckSources).values(fileIds.map((fileId) => ({ deckId: deck.id, fileId })));
     const [message] = await tx.insert(deckMessages).values({ deckId: deck.id, userId: m.user.id, role: "user", content: instruction, attachments: fileIds, slideIndex: null }).returning();
-    return { deck, message };
+    const request: Request = { messageId: message.id, instruction, text, urls, fileIds, read: input.mode !== "present" };
+    await started(tx, m, deck, request, 1);
+    return { deck, request };
   });
 
-  const release = markRunning(deck.id);
-  later(() => write(m, deck, { messageId: message.id, instruction, text, urls, fileIds, page: input.mode !== "present" }).finally(release));
-  return { id: deck.id, status: "generating" as const, studio_url: studioUrl(deck.id), next: POLL };
+  const startedAt = Date.now();
+  later(() => write(m, deck, request, startedAt));
+  return { id: deck.id, kind: deck.kind, status: "generating" as const, studio_url: studioUrl(deck), next: POLL };
 }
 
-/** Gathers the material and runs the page's first turn. Whatever goes wrong is logged against the page, which is where read_page finds the reason. */
-async function write(m: Membership, deck: typeof decks.$inferSelect, o: { messageId: string; instruction: string; text: string; urls: string[]; fileIds: string[]; page: boolean }) {
+/**
+ * Starts an interrupted generation's second run, from the request its first run logged. Taking the page's lock is
+ * the claim: of two read_page calls that find it interrupted, one restarts it and the other finds it being written.
+ */
+export async function resumeGeneration(m: Membership, deck: Deck, later: Later): Promise<boolean> {
+  const startRows = () => db.select({ input: generations.input, createdAt: generations.createdAt }).from(generations)
+    .where(and(eq(generations.deckId, deck.id), sql`${generations.input}->>'stage' = ${GENERATION_START}`)).orderBy(desc(generations.createdAt));
+  const [latest] = await startRows();
+  if (!latest || !isRequest(latest.input) || !resumable({ startedAt: latest.createdAt, now: new Date(), saved: saved(deck) })) return false;
+  if (!(await acquireLock(deck.id, m.user.id, { renew: false }))) return true;
+  // read again under the lock: another resume, a studio save or an update_page may have come in between
+  const [[fresh], runs] = await Promise.all([db.select().from(decks).where(eq(decks.id, deck.id)).limit(1), startRows()]);
+  if (!fresh || saved(fresh) || runs.length >= MAX_ATTEMPTS) {
+    await releaseLock(deck.id, m.user.id);
+    return false;
+  }
+  const { messageId, instruction, text, urls, fileIds, read } = latest.input;
+  const request = { messageId, instruction, text, urls, fileIds, read };
+  await started(db, m, deck, request, 2);
+  later(() => write(m, fresh, request, Date.now()));
+  return true;
+}
+
+/** Whether anything was saved to the page; a generated page starts empty, and a resumed run must not write over it. */
+const saved = (deck: Pick<Deck, "kind" | "currentVersionId" | "markdown">) => (deck.kind === "page" ? deck.currentVersionId !== null : deck.markdown.trim() !== "");
+
+/**
+ * The material not kept yet, as sources of the page: the text, and each URL. A resumed run keeps only what its
+ * interrupted run did not get to.
+ */
+async function gather(m: Membership, deck: Deck, r: Request) {
   const who = { orgId: m.org.id, userId: m.user.id };
-  try {
-    const added: { id: string; failed: string | null }[] = [];
-    await reading(async () => {
-      if (o.text) {
-        const name = deck.lang === "zh-CN" ? "随请求提供的文字.txt" : "Text given with the request.txt";
-        const data = new TextEncoder().encode(o.text);
-        added.push({ id: (await keepFile(m, { name, mime: "text/plain", data }, await readUpload(data, name, who))).id, failed: null });
-      }
-      for (const url of o.urls) added.push(await keepUrl(m, url));
-    });
-    if (added.length) {
-      await db.insert(deckSources).values(added.map((f) => ({ deckId: deck.id, fileId: f.id })));
-      // the message lists what was read and sent with it, as a studio message does
-      await db.update(deckMessages).set({ attachments: [...o.fileIds, ...added.filter((f) => !f.failed).map((f) => f.id)] }).where(eq(deckMessages.id, o.messageId));
+  const kept = await db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name, url: knowledgeFiles.sourceUrl }).from(deckSources)
+    .innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deck.id));
+  const textName = deck.lang === "zh-CN" ? "随请求提供的文字.txt" : "Text given with the request.txt";
+  const added: { id: string; failed: string | null }[] = [];
+  await reading(async () => {
+    const keep = async (f: { id: string; failed: string | null }) => {
+      added.push(f);
+      await db.insert(deckSources).values({ deckId: deck.id, fileId: f.id });
+    };
+    if (r.text && !kept.some((f) => f.name === textName && !f.url && !r.fileIds.includes(f.id))) {
+      const data = new TextEncoder().encode(r.text);
+      await keep({ id: (await keepFile(m, { name: textName, mime: "text/plain", data }, await readUpload(data, textName, who))).id, failed: null });
     }
+    for (const url of r.urls) if (!kept.some((f) => f.url === url)) await keep(await keepUrl(m, url));
+  });
+  return added;
+}
+
+/**
+ * Gathers the material and runs the page's first turn, then lets go of the page. Whatever goes wrong is logged
+ * against the page, which is where read_page finds the reason.
+ */
+async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
+  const who = { orgId: m.org.id, userId: m.user.id };
+  const release = markRunning(deck.id);
+  // a page turn releases the lock itself; releasing it again after that could drop a studio turn that took it since
+  let lockHandedOver = false;
+  try {
+    const added = await gather(m, deck, r);
     const sources = await loadSources(deck.id);
-    const gave = o.fileIds.length + added.length > 0;
+    // the message lists what was read and sent with it, as a studio message does
+    const failed = new Set((await db.select({ id: knowledgeFiles.id }).from(deckSources).innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId))
+      .where(and(eq(deckSources.deckId, deck.id), eq(knowledgeFiles.status, "failed")))).map((f) => f.id));
+    await db.update(deckMessages).set({ attachments: sources.map((s) => s.id).filter((id) => !failed.has(id)) }).where(eq(deckMessages.id, r.messageId));
+    const gave = r.fileIds.length + r.urls.length + (r.text ? 1 : 0) > 0;
     if (gave && !sources.some((s) => s.pages.length || s.sheets?.length)) throw new Error(`None of the material could be read. ${added.flatMap((f) => f.failed ?? []).join("; ")}`);
-    await runTurn({
-      deck, org: m.org, userId: m.user.id, message: o.instruction, slideIndex: null, slides: [], page: o.page,
-      stored: [], data: { values: {}, charts: {} }, sources,
-    });
+    if (deck.kind === "page") {
+      lockHandedOver = true;
+      const turn = await runPageTurn({
+        deck, userId: m.user.id, message: r.instruction, signal: new AbortController().signal, onEvent: () => {}, lockHeld: true,
+        // the request's time limit counts from its start, and gathering the material spent part of it
+        budgetMs: TURN_BUDGET_MS - (Date.now() - startedAt),
+        attachments: sources.filter((s) => !failed.has(s.id)).map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
+      });
+      if (turn.status === "failed") throw new Error(turn.message);
+    } else {
+      await runTurn({
+        deck, org: m.org, userId: m.user.id, message: r.instruction, slideIndex: null, slides: [], page: r.read,
+        stored: [], data: { values: {}, charts: {} }, sources,
+      });
+    }
   } catch (e) {
     console.error("[webdeck] connector generation", deck.id, e);
-    await logRun({ ...who, deckId: deck.id, kind: "report", input: { slide: null, instruction: o.instruction, stage: "connector" }, durationMs: 0, status: "failed", error: (e as Error).message });
+    await logRun({ ...who, deckId: deck.id, kind: logKind(deck.kind), input: { slide: null, instruction: r.instruction, stage: "connector" }, durationMs: 0, status: "failed", error: (e as Error).message });
+  } finally {
+    release();
+    if (!lockHandedOver) await releaseLock(deck.id, m.user.id).catch((e) => console.error("[webdeck] release page lock", deck.id, e));
   }
 }

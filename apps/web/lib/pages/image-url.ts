@@ -1,0 +1,57 @@
+// Signed tokens for the sandboxed page: it loads its document and images from an opaque origin without cookies, so the
+// token alone grants one image, or one page version, until it expires. Same HMAC scheme as the upload ticket in
+// lib/upload-ticket.ts. The purpose is part of the signed claim, so an image token never opens a document and vice versa.
+import { isBadgeLang, type BadgeLang } from "./frame";
+
+type ImageClaim = { p: "img"; id: string; exp: number };
+/** `pub`: the publication a reader token was issued for; studio preview tokens have none. `lang`: the badge label of a preview token. */
+type DocClaim = { p: "doc"; v: string; b: boolean; exp: number; pub?: string; lang?: BadgeLang };
+type Claim = ImageClaim | DocClaim;
+
+const enc = new TextEncoder();
+const b64url = (b: Uint8Array) => Buffer.from(b).toString("base64url");
+
+const hmacKey = () => crypto.subtle.importKey("raw", enc.encode(process.env.AUTH_SECRET ?? ""), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+
+/** A URL-safe token: `[A-Za-z0-9_-]` and one `.`. */
+async function sign(claim: Claim): Promise<string> {
+  const body = b64url(enc.encode(JSON.stringify(claim)));
+  return `${body}.${b64url(new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(), enc.encode(body))))}`;
+}
+
+/** The claim when the token is well formed, untampered, of this purpose and unexpired; otherwise null. */
+async function verify<P extends Claim["p"]>(token: string, purpose: P, now: number): Promise<Extract<Claim, { p: P }> | null> {
+  const [body, sig, extra] = token.split(".");
+  if (!body || !sig || extra !== undefined) return null;
+  const mac = Buffer.from(sig, "base64url");
+  // The decoder ignores stray characters and trailing bits, so only the canonical spelling of the signature counts.
+  if (b64url(mac) !== sig) return null;
+  // subtle.verify compares in constant time.
+  if (!(await crypto.subtle.verify("HMAC", await hmacKey(), mac, enc.encode(body)))) return null;
+  let claim: Record<string, unknown>;
+  try { claim = JSON.parse(Buffer.from(body, "base64url").toString()); } catch { return null; }
+  if (claim?.p !== purpose || typeof claim.exp !== "number" || claim.exp <= now) return null;
+  return claim as Extract<Claim, { p: P }>;
+}
+
+/** Token for `/api/pages/img/<token>`, valid until `exp` (ms). The same image and `exp` always give the same token. */
+export const signImageToken = (imageId: string, exp: number) => sign({ p: "img", id: imageId, exp });
+
+/** The image the token grants and when the grant ends, or null. */
+export async function verifyImageToken(token: string, now = Date.now()): Promise<{ id: string; exp: number } | null> {
+  const claim = await verify(token, "img", now);
+  return typeof claim?.id === "string" ? { id: claim.id, exp: claim.exp } : null;
+}
+
+/** Token for `/api/pages/doc/<token>`: one page version, with or without AI badges, for a reader of `pub` or (without it) the studio. */
+export const signDocToken = (versionId: string, badges: boolean, ttlMs: number, pub?: string, lang?: BadgeLang) =>
+  sign({ p: "doc", v: versionId, b: badges, exp: Date.now() + ttlMs, ...(pub ? { pub } : {}), ...(lang ? { lang } : {}) });
+
+export type DocGrant = { versionId: string; badges: boolean; exp: number; pub?: string; lang?: BadgeLang };
+
+/** The page version the token grants, or null. */
+export async function verifyDocToken(token: string, now = Date.now()): Promise<DocGrant | null> {
+  const claim = await verify(token, "doc", now);
+  if (!claim || typeof claim.v !== "string" || typeof claim.b !== "boolean" || (claim.pub !== undefined && typeof claim.pub !== "string") || (claim.lang !== undefined && !isBadgeLang(claim.lang))) return null;
+  return { versionId: claim.v, badges: claim.b, exp: claim.exp, ...(claim.pub ? { pub: claim.pub } : {}), ...(claim.lang ? { lang: claim.lang } : {}) };
+}

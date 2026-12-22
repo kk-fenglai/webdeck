@@ -1,0 +1,197 @@
+// One AI turn on a free page, from the employee's sentence to the saved version. The chat route streams its events.
+import type { decks } from "@/lib/db/schema";
+import { describeAiError, hitLengthLimit, logRun, type StreamEnd, type Usage } from "@/lib/ai/client";
+import { draftPage, editPage, pageReply, rewritePage, type PageAttachment } from "@/lib/ai/page";
+import { pageLang } from "@/lib/first-turn";
+import { createPageVersion, currentPageVersion } from "@/lib/publish";
+import { resolveImages } from "./images";
+import { acquireLock, busyMessage, lockHolderName, releaseLock } from "./lock";
+import { applyEdits, extractDocument } from "./patch";
+import { findSlots } from "./slots";
+
+type Deck = typeof decks.$inferSelect;
+
+export type PageEvent =
+  | { type: "progress"; chars: number }
+  /** Pictures being drawn: `done` of `total` are finished. */
+  | { type: "drawing"; done: number; total: number }
+  | { type: "images"; generated: number; leftover: number; failed: number }
+  | { type: "saving" }
+  | { type: "reply"; text: string }
+  | { type: "done"; versionId: string }
+  | { type: "error"; message: string };
+
+export type PageTurnOutcome = { status: "saved"; versionId: string } | { status: "failed"; message: string } | { status: "aborted" };
+
+/** What a turn reaches outside itself through. Tests replace it; everything else takes the default. */
+export type PageTurnIo = {
+  draft: typeof draftPage; edit: typeof editPage; rewrite: typeof rewritePage;
+  resolveImages: typeof resolveImages;
+  save: typeof createPageVersion; acquire: typeof acquireLock; release: typeof releaseLock; log: typeof logRun;
+  /** The page's current version, read after the lock is taken; null before the first version. */
+  current: typeof currentPageVersion;
+  /** The display name of a lock holder other than `userId`, for the busy message. */
+  holder: (deckId: string, userId: string) => Promise<string | null>;
+  /** The turn's time: `deadline(ms)` is a signal that fires `ms` from now. */
+  clock: { now: () => number; deadline: (ms: number) => AbortSignal };
+};
+
+const defaultIo: PageTurnIo = {
+  draft: draftPage, edit: editPage, rewrite: rewritePage, resolveImages,
+  save: createPageVersion, acquire: acquireLock, release: releaseLock, log: logRun,
+  current: currentPageVersion, holder: (deckId, userId) => lockHolderName(deckId, userId),
+  clock: { now: Date.now, deadline: (ms) => AbortSignal.timeout(ms) },
+};
+
+/** How long the model may work on one turn, inside the chat route's 300 s limit with room left to save. */
+export const TURN_BUDGET_MS = 280_000;
+/** Images are drawn only when at least this much of the budget is left; otherwise they wait for a later turn. */
+const IMAGE_RESERVE_MS = 130_000;
+const TOO_SLOW = "这次修改太久了，没有保存，请换个简单点的说法再试";
+
+/** Characters between two progress events while the page streams; the first chunk always sends one. */
+const PROGRESS_STEP = 400;
+const INCOMPLETE = "AI 没有写出完整的页面，请再试一次";
+const TOO_BIG = "这次要写的内容太多，AI 一次写不完，没有保存。请拆成几次，每次只提一部分";
+
+/** Ends the turn early with this outcome. */
+class Stop extends Error {
+  constructor(readonly outcome: PageTurnOutcome) { super("stop"); }
+}
+
+function imageNote(r: { generated: number; leftover: number; failed: number }, zh: boolean): string {
+  const parts = zh
+    ? [r.generated && `这次生成了 ${r.generated} 张图`, r.leftover && `还有 ${r.leftover} 处图片没有生成，说一句"生成剩下的图"就会补上`, r.failed && `${r.failed} 处图片没有放上，仍是占位`]
+    : [r.generated && `${r.generated} image${r.generated === 1 ? "" : "s"} generated`, r.leftover && `${r.leftover} more not generated yet; say "generate the remaining images" to add them`, r.failed && `${r.failed} image${r.failed === 1 ? "" : "s"} could not be placed and still show a placeholder`];
+  const text = parts.filter(Boolean).join(zh ? "；" : "; ");
+  return text ? text + (zh ? "。" : ".") : "";
+}
+
+/**
+ * Writes one turn under the page's lock: the first turn drafts the whole page; later turns ask for replacements and
+ * fall back to one full rewrite when they do not apply. Image placeholders are then filled and the page is saved as a
+ * new version with the reply. Nothing is saved when the turn fails, the lock is lost, or the signal fires; the lock is
+ * released in every case (also when the caller took it: `lockHeld`). Model calls stop at the turn's deadline (TURN_BUDGET_MS), and images are drawn only when
+ * IMAGE_RESERVE_MS of it is left.
+ */
+export async function runPageTurn(o: {
+  deck: Deck; userId: string; message: string;
+  /** The files linked to the page: what the model may cite, and the only files an image slot may show. */
+  attachments: PageAttachment[];
+  signal: AbortSignal; onEvent: (e: PageEvent) => void;
+  /** The caller already took the lock strictly (before storing the message); the turn only renews and releases it. */
+  lockHeld?: boolean;
+  /** How long the model may work, when the request already spent part of its time limit; TURN_BUDGET_MS otherwise. */
+  budgetMs?: number;
+}, io: PageTurnIo = defaultIo): Promise<PageTurnOutcome> {
+  const { deck, userId, message, attachments, signal } = o;
+  const budget = o.budgetMs ?? TURN_BUDGET_MS;
+  const deadlineAt = io.clock.now() + budget;
+  const deadline = io.clock.deadline(budget);
+  /** What the model calls get: fires when the employee leaves or the turn runs out of time. */
+  const modelSignal = AbortSignal.any([signal, deadline]);
+  const busy = async (): Promise<PageTurnOutcome> => ({ status: "failed", message: busyMessage(await io.holder(deck.id, userId)) });
+  const stopIfAborted = () => { if (signal.aborted) throw new Stop({ status: "aborted" }); };
+  const stopIfStopped = () => {
+    stopIfAborted();
+    if (deadline.aborted) throw new Stop({ status: "failed", message: TOO_SLOW });
+  };
+  /** The run-log error of a model call that threw. */
+  const callError = (e: unknown) => (signal.aborted ? "aborted" : deadline.aborted ? "timeout" : describeAiError(e));
+  const log = (stage: string, started: number, usage: Usage | null, error?: string, extra: Record<string, unknown> = {}) =>
+    io.log({ orgId: deck.orgId, deckId: deck.id, userId, kind: "page", input: { stage, instruction: message, ...extra }, usage, durationMs: Date.now() - started, status: error ? "failed" : "ok", error });
+
+  /** Reads one streamed document to its end; logs the call. */
+  const written = async (stage: "draft" | "rewrite", parts: AsyncGenerator<string | StreamEnd>) => {
+    const started = Date.now();
+    let out = "";
+    let end: StreamEnd | null = null;
+    let reported = 0;
+    try {
+      for await (const part of parts) {
+        if (modelSignal.aborted) break;
+        if (typeof part !== "string") { end = part; break; }
+        out += part;
+        if (!reported || out.length - reported >= PROGRESS_STEP) { reported = out.length; o.onEvent({ type: "progress", chars: out.length }); }
+      }
+    } catch (e) {
+      await log(stage, started, null, callError(e));
+      throw e;
+    }
+    if (modelSignal.aborted) {
+      await log(stage, started, end?.usage ?? null, signal.aborted ? "aborted" : "timeout");
+      stopIfStopped();
+    }
+    const html = extractDocument(out);
+    const error = end?.stop === "refused" ? "模型拒绝了这次请求" : html ? undefined : end?.stop === "truncated" ? TOO_BIG : INCOMPLETE;
+    await log(stage, started, end?.usage ?? null, error);
+    if (error || !html) throw new Stop({ status: "failed", message: error ?? INCOMPLETE });
+    return { html, reply: pageReply(out) };
+  };
+
+  /**
+   * The replacements applied to the current page, or null when they do not apply and the page must be rewritten.
+   * No replacements at all is a rewrite too, unless the page still has pictures to draw: then the turn only draws them.
+   * So is an answer cut off at its token limit: the replacements were too many to list.
+   */
+  const patched = async (current: string) => {
+    const started = Date.now();
+    let answer: Awaited<ReturnType<typeof io.edit>>;
+    try {
+      answer = await io.edit({ html: current, message, attachments, signal: modelSignal });
+    } catch (e) {
+      await log("edit", started, null, callError(e));
+      if (hitLengthLimit(e) && !modelSignal.aborted) return null;
+      throw e;
+    }
+    if (answer.mode === "rewrite" || (!answer.edits.length && !findSlots(current).some((s) => s.kind === "gen"))) {
+      await log("edit", started, answer.usage, undefined, { mode: "rewrite" });
+      return null;
+    }
+    const applied = applyEdits(current, answer.edits);
+    const html = applied.ok ? extractDocument(applied.html) : null;
+    await log("edit", started, answer.usage, undefined, { mode: "patch", edits: answer.edits.length, ...(applied.ok ? {} : { rejected: applied.reason }) });
+    return html ? { html, reply: answer.reply } : null;
+  };
+
+  // Strict: a turn already running for this same user (another tab, a double submit) also keeps this one out.
+  if (!o.lockHeld && !(await io.acquire(deck.id, userId, { renew: false }))) return busy();
+  try {
+    stopIfAborted();
+    const current = await io.current(deck.id);
+    const result = current === null
+      ? await written("draft", io.draft({ message, attachments, signal: modelSignal }))
+      : (await patched(current.html)) ?? await written("rewrite", io.rewrite({ html: current.html, message, attachments, signal: modelSignal }));
+    stopIfStopped();
+
+    const generate = deadlineAt - io.clock.now() >= IMAGE_RESERVE_MS;
+    // Images stop at the deadline too (unfinished ones stay placeholders), so the save still fits in the route's limit.
+    const images = await io.resolveImages({ deck, userId, html: result.html, files: new Set(attachments.map((a) => a.id)), generate, signal: modelSignal,
+      onProgress: (done, total) => o.onEvent({ type: "drawing", done, total }) });
+    o.onEvent({ type: "images", generated: images.generated, leftover: images.leftover, failed: images.failed });
+    stopIfAborted();
+    const zh = pageLang(message) === "zh-CN";
+    const reply = [result.reply || (zh ? "页面已更新。" : "The page is updated."), imageNote(images, zh)].filter(Boolean).join("\n\n");
+
+    // A turn can outlast the lock's lifetime: renew it, and save nothing if someone else took the page meanwhile.
+    if (!(await io.acquire(deck.id, userId, { renew: true }))) return await busy();
+    let saved: Awaited<ReturnType<typeof io.save>>;
+    o.onEvent({ type: "saving" });
+    try {
+      saved = await io.save(deck, images.html, userId, message, current?.versionId ?? null, reply);
+    } catch (e) {
+      const msg = (e as Error).message || "保存失败";
+      await log("save", Date.now(), null, msg);
+      return { status: "failed", message: `没有保存：${msg}` };
+    }
+    o.onEvent({ type: "reply", text: reply });
+    return { status: "saved", versionId: saved.versionId };
+  } catch (e) {
+    if (signal.aborted) return { status: "aborted" };
+    if (e instanceof Stop) return e.outcome;
+    if (deadline.aborted) return { status: "failed", message: TOO_SLOW };
+    return { status: "failed", message: describeAiError(e) };
+  } finally {
+    await io.release(deck.id, userId).catch((e) => console.error("[webdeck] release page lock", e));
+  }
+}

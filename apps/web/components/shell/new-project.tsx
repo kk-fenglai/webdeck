@@ -4,12 +4,10 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useLang, useT } from "@/components/i18n";
 import { translateMsg } from "@/lib/i18n/core";
 import { Dialog } from "@/components/studio/dialog";
-import { reportOptions, startReport } from "@/app/(admin)/reports/actions";
-import { startProposal } from "@/app/(admin)/decks/actions";
+import { reportOptions, startReport } from "@/app/(admin)/slides/actions";
 
 const NEW_PROJECT_EVENT = "shell:new-project";
 
-type Kind = "page" | "proposal";
 type Options = Awaited<ReturnType<typeof reportOptions>>;
 
 /** Opens the new-project dialog, which the app sidebar hosts on every admin page. */
@@ -36,13 +34,12 @@ export function NewProjectDialog() {
   );
 }
 
-/** Name and kind; a web page may be filed under a department, which makes it that department's report. Creates the project and opens its studio. */
+/** Name and an optional department, which makes the slides that department's report. Creates them and opens the studio; a free page has its own form. */
 function NewProjectForm({ onClose }: { onClose: () => void }) {
   const t = useT();
   const { lang } = useLang();
   const router = useRouter();
   const [title, setTitle] = useState("");
-  const [kind, setKind] = useState<Kind>("page");
   const [options, setOptions] = useState<Options | null>(null);
   const [deptId, setDeptId] = useState("");
   const [period, setPeriod] = useState("");
@@ -55,9 +52,8 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
     return () => { live = false; };
   }, []);
 
-  const page = kind === "page";
   const departments = options?.departments ?? [];
-  const ready = title.trim() !== "" && (!page || deptId === "" || period.trim() !== "");
+  const ready = title.trim() !== "" && (deptId === "" || period.trim() !== "");
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,12 +62,12 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
     setError(null);
     let r: { id: string } | { error: string };
     try {
-      r = page ? await startReport({ departmentId: deptId || null, period, title }) : await startProposal({ title });
+      r = await startReport({ departmentId: deptId || null, period, title });
     } catch {
       r = { error: "创建失败，请重试" };
     }
     if ("error" in r) { setError(r.error); setBusy(false); return; }
-    router.push(page ? `/reports/${r.id}` : `/decks/${r.id}`);
+    router.push(`/slides/${r.id}`);
   };
 
   return (
@@ -84,11 +80,12 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
       <div>
         <div className="text-sm font-semibold">{t("类型")}</div>
         <div className="lang mt-1 w-fit" role="group" aria-label={t("类型")}>
-          <button type="button" aria-pressed={page} disabled={busy} onClick={() => setKind("page")}>{t("网页@kind")}</button>
-          <button type="button" aria-pressed={!page} disabled={busy} onClick={() => setKind("proposal")}>{t("方案@kind")}</button>
+          <button type="button" aria-pressed disabled={busy}>{t("幻灯片")}</button>
+          {/* a free page is named and filed on its own form, then written with the AI in its studio */}
+          <button type="button" aria-pressed={false} disabled={busy} onClick={() => { onClose(); router.push("/pages/new"); }}>{t("自由页面")}</button>
         </div>
       </div>
-      {page && departments.length > 0 && (
+      {departments.length > 0 && (
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block text-sm font-semibold">
             {t("部门（可不选）")}

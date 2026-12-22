@@ -16,7 +16,7 @@ export async function createApiToken(name: string): Promise<{ ok: true; token: s
   if (live.length >= MAX_TOKENS) return { ok: false, error: "令牌数量已到上限，请先撤销不用的" };
   const { token, hash, prefix } = newToken();
   await db.insert(apiTokens).values({ userId: m.user.id, orgId: m.org.id, name: label, hash, prefix });
-  revalidatePath("/settings");
+  revalidatePath("/settings/account");
   return { ok: true, token };
 }
 
@@ -25,5 +25,5 @@ export async function revokeApiToken(id: string): Promise<void> {
   const m = await requireMembership();
   await db.update(apiTokens).set({ revokedAt: new Date() })
     .where(and(eq(apiTokens.id, String(id)), eq(apiTokens.userId, m.user.id), isNull(apiTokens.revokedAt)));
-  revalidatePath("/settings");
+  revalidatePath("/settings/account");
 }

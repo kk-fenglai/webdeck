@@ -101,11 +101,12 @@ npm run db:migrate                             # 建表（drizzle-kit migrate）
 npm run dev                                    # http://localhost:3000
 ```
 
+- 项目有三种：方案、汇报，以及自由页面。自由页面由 AI 写成一整页 HTML，用对话修改，配图可以上传，也可以让 AI 生成；预览在沙箱 iframe 里，同一时间只有一个人在改。
 - 登录是邮箱魔法链接。没配 Resend 时链接直接打印在终端。
 - 第一个登录的人创建公司空间并成为管理员，在「设置」里邀请业务员、填企微 / 钉钉机器人 Webhook。
 - 部署到 Vercel + Neon：步骤见 `docs/deploy-vercel.md`。Root Directory 选 `apps/web`，环境变量见 `apps/web/.env.example`；`npm run build` 会先跑迁移再构建。
 - PDF 导出在 Vercel 上使用 `@sparticuz/chromium`，本地用 `CHROMIUM_PATH` 指向任意 Chromium。
-- AI 功能需要一个密钥，二选一。填 `DEEPSEEK_API_KEY` 时全部调用走 DeepSeek（默认模型 `deepseek-chat`，可用 `DEEPSEEK_MODEL` 覆盖；地址默认 `https://api.deepseek.com/anthropic`，可用 `DEEPSEEK_BASE_URL` 覆盖；单次输出上限默认 8192，可用 `DEEPSEEK_MAX_TOKENS` 覆盖）。不填时用 `ANTHROPIC_API_KEY`（默认模型 `claude-opus-5-5`，可用 `CLAUDE_MODEL` 覆盖）。`WEBDECK_AI_MOCK=1` 时不调用任何模型，返回固定样稿。Excel / CSV 不走模型，按表头直接解析。
+- AI 功能走兼容 OpenAI 的接口，需要 `OPENAI_API_KEY`。地址默认是 OpenRouter（`https://openrouter.ai/api/v1`），可用 `OPENAI_BASE_URL` 换成别的服务；模型默认 `google/gemini-4-neon`，可用 `OPENAI_MODEL` 覆盖；自由页面里的 AI 配图用图片模型，默认 `google/gemini-nano-banana-3`，同样走 OpenRouter，可用 `OPENAI_IMAGE_MODEL` 覆盖；需要限制单次输出时设 `OPENAI_MAX_TOKENS`。模型必须支持结构化输出（structured outputs）。`WEBDECK_AI_MOCK=1` 时不调用任何模型，返回固定样稿。Excel / CSV 不走模型，按表头直接解析。
 - 上传的文件按内容识别格式，不只看扩展名，改错扩展名或没有扩展名的文件也能读。能读出文字的格式：
   - Word 类：`.docx`、`.doc`、`.wps`、`.odt`、`.rtf`。
   - 演示类：`.pptx`、`.ppt`、`.dps`、`.odp`，每页幻灯片一页。
@@ -113,7 +114,7 @@ npm run dev                                    # http://localhost:3000
   - PDF、EPUB，以及 `.txt`、`.md`、`.html`、`.json`、`.xml`、`.yaml`、`.log` 等文本。文本和 CSV 先按字节序标记和 UTF-8 解码，不是 UTF-8 时按 GBK（gb18030）解码。HTML 去掉标签、脚本和样式。
   - 图片：PNG、JPEG、GIF、WebP，单张不超过 4 MB。
   - 读不了的文件记为失败，并写明原因，不会把乱码存进去：有密码保护的 Office 文件和 PDF、`.pages` / `.key`、压缩包、其他二进制文件、读不出任何文字的文件。
-- 上传的文档里有图片时（`.docx`、`.pptx`、`.odt`、`.odp` 里的图，或直接上传的图片），会把图片交给能看图的模型，把读到的内容写进文档文字里。走 DeepSeek 时用 `deepseek-flash`（`deepseek-chat` 不看图），可用 `DEEPSEEK_VISION_MODEL` 覆盖；走 Claude 时用同一个模型。`.doc`、`.ppt`、`.wps`、`.dps`、`.rtf`、EPUB 里的图片不读。
+- 上传的文档里有图片时（`.docx`、`.pptx`、`.odt`、`.odp` 里的图，或直接上传的图片），会把图片交给能看图的模型，把读到的内容写进文档文字里。默认用 `OPENAI_MODEL` 同一个模型，可用 `OPENAI_VISION_MODEL` 换成别的能看图的模型。`.doc`、`.ppt`、`.wps`、`.dps`、`.rtf`、EPUB 里的图片不读。
 - PDF 逐页处理。没有文字的扫描页渲染成图片，由看图模型逐字转写，结果作为这一页的文字。有文字又有较大图片（图片占页面 6% 以上）的页保留文字，再附上一行图片说明。渲染用 `@napi-rs/canvas`，没有它时 PDF 只读文字。
 - 每个文件最多读 20 张图（PDF 的扫描页和带图页也算在内），所有图片合计等待 90 秒。超出上限或没读出来的扫描页会在文字末尾注明页码。
 - 知识库文件上线前请配置 S3 兼容存储（`S3_*`），否则存在 Postgres 里（仅开发用）。
