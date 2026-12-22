@@ -2,13 +2,14 @@
 import { isPercentFraction, percentText, type DeckValue } from "../../../../packages/deck/src/data";
 import type { SheetCells } from "../extract/sheets";
 import type { FileKind } from "../db/schema";
+import { msg, type Message } from "../i18n/core";
 import { cardFacts, cardLabel, type KnowledgeCard } from "../knowledge/cards";
 import { sheetName, type CardFiles } from "../knowledge/source-place";
 
 export type SourceFile = { id: string; name?: string; kind?: FileKind; pages: { page: number; text: string }[]; sheets: SheetCells[] | null };
 export type ValidationResult = {
   values: DeckValue[];
-  dropped: { key: string; reason: string }[];
+  dropped: { key: string; reason: Message }[];
   corrected: { key: string; from: unknown; to: unknown }[];
 };
 
@@ -38,28 +39,28 @@ export function validateValues(values: DeckValue[], files: SourceFile[], userTex
     if (!src) {
       const hasNumber = typeof val.value === "number" || /\d/.test(val.value);
       if (!hasNumber || valueInText(val.value, userText)) out.push(val);
-      else dropped.push({ key: val.key, reason: "没有来源文件，对话里也没有这个数" });
+      else dropped.push({ key: val.key, reason: msg("没有来源文件，对话里也没有这个数") });
       continue;
     }
     if (src.kind === "card") {
       const card = cardsById.get(src.cardId);
-      if (!card) { dropped.push({ key: val.key, reason: "知识库里没有这张已审核的卡片" }); continue; }
+      if (!card) { dropped.push({ key: val.key, reason: msg("知识库里没有这张已审核的卡片") }); continue; }
       const fact = cardFacts(card).find((f) => f.field === src.field);
-      if (!fact) { dropped.push({ key: val.key, reason: `卡片「${cardLabel(card)}」没有 ${src.field} 这一项` }); continue; }
-      if (!valueInText(val.value, fact.text)) { dropped.push({ key: val.key, reason: `数值不在卡片「${cardLabel(card)}」的这一项里` }); continue; }
+      if (!fact) { dropped.push({ key: val.key, reason: msg("卡片「{card}」没有 {field} 这一项", { card: cardLabel(card), field: src.field }) }); continue; }
+      if (!valueInText(val.value, fact.text)) { dropped.push({ key: val.key, reason: msg("数值不在卡片「{card}」的这一项里", { card: cardLabel(card) }) }); continue; }
       const { file, page } = fact;
       const sheet = fact.fileId ? sheetName(cardFiles.get(fact.fileId), page) : undefined;
       out.push({ ...val, source: { kind: "card", cardId: card.id, field: fact.field, card: cardLabel(card), ...(file ? { file } : {}), ...(page ? { page } : {}), ...(sheet ? { sheet } : {}) } });
       continue;
     }
     const file = byId.get(src.fileId);
-    if (!file) { dropped.push({ key: val.key, reason: "来源文件不存在" }); continue; }
+    if (!file) { dropped.push({ key: val.key, reason: msg("来源文件不存在") }); continue; }
 
     if (src.kind === "cell") {
       const sheet = file.sheets?.find((s) => s.name === src.sheet);
-      if (!sheet) { dropped.push({ key: val.key, reason: `找不到工作表 ${src.sheet}` }); continue; }
+      if (!sheet) { dropped.push({ key: val.key, reason: msg("找不到工作表 {sheet}", { sheet: src.sheet }) }); continue; }
       const cell = sheet.cells[src.cell];
-      if (!cell) { dropped.push({ key: val.key, reason: `工作表 ${src.sheet} 没有单元格 ${src.cell}` }); continue; }
+      if (!cell) { dropped.push({ key: val.key, reason: msg("工作表 {sheet} 没有单元格 {cell}", { sheet: src.sheet, cell: src.cell }) }); continue; }
       const percent = cell.t === "n" && !!cell.w && cell.w.includes("%");
       let ok: boolean;
       if (typeof cell.v === "number" && typeof val.value === "number") {
@@ -86,11 +87,11 @@ export function validateValues(values: DeckValue[], files: SourceFile[], userTex
 
     // quote
     const page = file.pages.find((p) => p.page === src.page);
-    if (!page) { dropped.push({ key: val.key, reason: `第 ${src.page} 页不存在` }); continue; }
+    if (!page) { dropped.push({ key: val.key, reason: msg("第 {n} 页不存在", { n: src.page }) }); continue; }
     const quote = squash(src.quote);
-    if (!quote) { dropped.push({ key: val.key, reason: "引用原文为空" }); continue; }
-    if (!squash(page.text).includes(quote)) { dropped.push({ key: val.key, reason: "引用原文不在该页中" }); continue; }
-    if (!valueInQuote(val.value, quote)) { dropped.push({ key: val.key, reason: "数值不在引用原文中" }); continue; }
+    if (!quote) { dropped.push({ key: val.key, reason: msg("引用原文为空") }); continue; }
+    if (!squash(page.text).includes(quote)) { dropped.push({ key: val.key, reason: msg("引用原文不在该页中") }); continue; }
+    if (!valueInQuote(val.value, quote)) { dropped.push({ key: val.key, reason: msg("数值不在引用原文中") }); continue; }
     out.push(val);
   }
   return { values: out, dropped, corrected };

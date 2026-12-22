@@ -2,10 +2,10 @@
 import type { decks } from "@/lib/db/schema";
 import { describeAiError, hitLengthLimit, logRun, type StreamEnd, type Usage } from "@/lib/ai/client";
 import { draftPage, editPage, pageReply, rewritePage, type PageAttachment } from "@/lib/ai/page";
-import type { ReplyContext } from "@/lib/ai/reply-language";
+import { addedTextLang, type ReplyContext } from "@/lib/ai/reply-language";
 import type { Author } from "@/lib/author";
 import { htmlLang } from "@/lib/content-lang";
-import { pageLang } from "@/lib/first-turn";
+import { translate, type Lang } from "@/lib/i18n/core";
 import type { CardSelection } from "@/lib/knowledge/cards";
 import { loadApprovedCards } from "@/lib/knowledge/load";
 import { selectCards } from "@/lib/knowledge/select";
@@ -66,7 +66,8 @@ class Stop extends Error {
   constructor(readonly outcome: PageTurnOutcome) { super("stop"); }
 }
 
-function imageNote(r: { generated: number; leftover: number; failed: number }, zh: boolean): string {
+function imageNote(r: { generated: number; leftover: number; failed: number }, lang: Lang): string {
+  const zh = lang === "zh";
   const parts = zh
     ? [r.generated && `这次生成了 ${r.generated} 张图`, r.leftover && `还有 ${r.leftover} 处图片没有生成，说一句"生成剩下的图"就会补上`, r.failed && `${r.failed} 处图片没有放上，仍是占位`]
     : [r.generated && `${r.generated} image${r.generated === 1 ? "" : "s"} generated`, r.leftover && `${r.leftover} more not generated yet; say "generate the remaining images" to add them`, r.failed && `${r.failed} image${r.failed === 1 ? "" : "s"} could not be placed and still show a placeholder`];
@@ -135,7 +136,8 @@ export async function runPageTurn(o: {
     const error = end?.stop === "refused" ? "模型拒绝了这次请求" : html ? undefined : end?.stop === "truncated" ? TOO_BIG : INCOMPLETE;
     await log(stage, started, end?.usage ?? null, error);
     if (error || !html) throw new Stop({ status: "failed", message: error ?? INCOMPLETE });
-    return { html, reply: pageReply(out), lang: htmlLang(html) };
+    const reply = pageReply(out);
+    return { html, reply: reply.text, replyLang: reply.lang, lang: htmlLang(html) };
   };
 
   /**
@@ -163,7 +165,7 @@ export async function runPageTurn(o: {
     if (!html) return null;
     // a change to a part of the page names a language only by changing the one the document had
     const lang = htmlLang(html);
-    return { html, reply: answer.reply, lang: lang === htmlLang(current) ? null : lang };
+    return { html, reply: answer.reply, replyLang: answer.replyLang, lang: lang === htmlLang(current) ? null : lang };
   };
 
   // Strict: a turn already running for this same user (another tab, a double submit) also keeps this one out.
@@ -183,8 +185,8 @@ export async function runPageTurn(o: {
       onProgress: (done, total) => o.onEvent({ type: "drawing", done, total }) });
     o.onEvent({ type: "images", generated: images.generated, leftover: images.leftover, failed: images.failed });
     stopIfAborted();
-    const zh = pageLang(message) === "zh-CN";
-    const reply = [result.reply || (zh ? "页面已更新。" : "The page is updated."), imageNote(images, zh)].filter(Boolean).join("\n\n");
+    const added = addedTextLang(result.replyLang, replyContext.uiLang);
+    const reply = [result.reply || translate(added, "页面已更新。"), imageNote(images, added)].filter(Boolean).join("\n\n");
 
     // A turn can outlast the lock's lifetime: renew it, and save nothing if someone else took the page meanwhile.
     if (!(await io.acquire(deck.id, userId, { renew: true }))) return await busy();

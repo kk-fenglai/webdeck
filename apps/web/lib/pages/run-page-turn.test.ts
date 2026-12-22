@@ -39,7 +39,7 @@ function turn(o: {
   current?: string | null; draft?: Stream; rewrite?: Part[]; edit?: EditAnswer | Error | ((signal: AbortSignal) => Promise<EditAnswer>);
   acquire?: (n: number, renew: boolean) => boolean; lock?: ReturnType<typeof fakeLock>;
   signal?: AbortSignal; beforeSave?: () => void; clock?: ReturnType<typeof fakeClock>;
-  lockHeld?: boolean; onImages?: (signal: AbortSignal) => void;
+  lockHeld?: boolean; onImages?: (signal: AbortSignal) => void; message?: string; uiLang?: "zh" | "en";
 } = {}) {
   const calls: string[] = [];
   const events: PageEvent[] = [];
@@ -84,7 +84,7 @@ function turn(o: {
     clock: o.clock ?? fakeClock(),
   };
   const outcome = runPageTurn({
-    deck, userId: "user-1", message: "标题大一点，换成蓝色", replyContext: { earlier: [], uiLang: "zh" }, author: { kind: "company", name: "小王家具厂" },
+    deck, userId: "user-1", message: o.message ?? "标题大一点，换成蓝色", replyContext: { earlier: [], uiLang: o.uiLang ?? "zh" }, author: { kind: "company", name: "小王家具厂" },
     attachments: [{ id: "f-1", name: "logo.png", text: "a logo", isImage: true }],
     signal: o.signal ?? new AbortController().signal, onEvent: (e) => events.push(e), lockHeld: o.lockHeld,
   }, io);
@@ -112,7 +112,7 @@ test("the first turn drafts the whole page, fills images and saves it", async ()
 });
 
 test("an edit with valid replacements saves the patched page without a rewrite", async () => {
-  const t = turn({ current: DOC, edit: { mode: "patch", edits: [{ find: "color:red", replace: "color:blue" }], reply: "改成蓝色了", usage: null } });
+  const t = turn({ current: DOC, edit: { mode: "patch", edits: [{ find: "color:red", replace: "color:blue" }], reply: "改成蓝色了", replyLang: "zh-CN", usage: null } });
   assert.equal((await t.outcome).status, "saved");
   assert.deepEqual(t.calls, ["edit"]);
   assert.equal(t.saved[0].html, DOC.replace("color:red", "color:blue"));
@@ -123,7 +123,7 @@ test("an edit with valid replacements saves the patched page without a rewrite",
 test("an edit whose text is not unique falls back to exactly one rewrite", async () => {
   const doubled = DOC.replace("<h1", "<p>Q3</p><h1");
   const rewritten = DOC.replace("color:red", "color:navy");
-  const t = turn({ current: doubled, edit: { mode: "patch", edits: [{ find: "Q3<", replace: "Q4<" }], reply: "", usage: null }, rewrite: [rewritten, end()] });
+  const t = turn({ current: doubled, edit: { mode: "patch", edits: [{ find: "Q3<", replace: "Q4<" }], reply: "", replyLang: null, usage: null }, rewrite: [rewritten, end()] });
   assert.equal((await t.outcome).status, "saved");
   assert.deepEqual(t.calls, ["edit", "rewrite"]);
   assert.equal(t.saved[0].html, rewritten);
@@ -218,7 +218,7 @@ test("a second turn by the same user while the first runs fails without calling 
 
 test("a page that got a new version meanwhile saves nothing", async () => {
   const t = turn({
-    current: DOC, edit: { mode: "patch", edits: [{ find: "color:red", replace: "color:blue" }], reply: "", usage: null },
+    current: DOC, edit: { mode: "patch", edits: [{ find: "color:red", replace: "color:blue" }], reply: "", replyLang: null, usage: null },
     beforeSave: () => { throw new Error("页面在这期间有了新版本，请再试一次"); },
   });
   assert.deepEqual(await t.outcome, { status: "failed", message: "没有保存：页面在这期间有了新版本，请再试一次" });
@@ -246,7 +246,7 @@ test("a turn aborted mid-stream saves nothing, logs the call and releases the lo
 
 const TOO_SLOW = "这次修改太久了，没有保存，请换个简单点的说法再试";
 const GEN_PAGE = DOC.replace("</h1>", `</h1><img data-wd-gen="a chart" alt="">`);
-const emptyPatch: EditAnswer = { mode: "patch", edits: [], reply: "", usage: null };
+const emptyPatch: EditAnswer = { mode: "patch", edits: [], reply: "", replyLang: null, usage: null };
 
 test("a turn gets about 280 seconds, and draws images when enough of it is left", async () => {
   const clock = fakeClock();
@@ -332,10 +332,43 @@ test("a page the AI writes whole takes the language on its <html>; a change to a
   await rewrite.outcome;
   assert.equal(rewrite.saved[0].lang, "de");
   const patch = async (find: string, replace: string) => {
-    const t = turn({ current: named("zh-CN"), edit: { mode: "patch", edits: [{ find, replace }], reply: "", usage: null } });
+    const t = turn({ current: named("zh-CN"), edit: { mode: "patch", edits: [{ find, replace }], reply: "", replyLang: null, usage: null } });
     await t.outcome;
     return t.saved[0].lang;
   };
   assert.equal(await patch("color:red", "color:blue"), null);
   assert.equal(await patch('lang="zh-CN"', 'lang="en"'), "en");
+});
+
+const ZH_NOTE = "这次生成了 1 张图；还有 2 处图片没有生成，说一句\"生成剩下的图\"就会补上。";
+const EN_NOTE = "1 image generated; 2 more not generated yet; say \"generate the remaining images\" to add them.";
+
+test("what is added to the reply is in the language the model marked it with, for drafts, patches and rewrites", async () => {
+  for (const [message, page, code, reply, note] of [
+    ["把标题改成 Smart Factory", "en", "zh-CN", "改好了", ZH_NOTE], ["Change the title to 智能工厂", "zh-CN", "en", "Changed", EN_NOTE],
+    ["标题短一点", "zh-CN", "zh-CN", "改好了", ZH_NOTE], ["Shorten the title", "en", "en", "Changed", EN_NOTE],
+  ] as const) for (const uiLang of ["zh", "en"] as const) {
+    const doc = DOC.replace("<html>", `<html lang="${page}">`);
+    const streamed: Part[] = [`${doc}\n<reply-lang>${code}</reply-lang>\n<reply>${reply}</reply>`, end()];
+    for (const o of [
+      { draft: streamed },
+      { current: doc, edit: { mode: "patch", edits: [{ find: "color:red", replace: "color:blue" }], reply, replyLang: code, usage: null } },
+      { current: doc, edit: { mode: "rewrite", reply: "", usage: null }, rewrite: streamed },
+    ] satisfies Parameters<typeof turn>[0][]) {
+      const t = turn({ ...o, message, uiLang });
+      assert.equal((await t.outcome).status, "saved");
+      assert.equal(t.saved[0].reply, `${reply}\n\n${note}`);
+    }
+  }
+});
+
+test("a reply without a usable mark, or no reply at all, gets the interface language and not the message's", async () => {
+  for (const tail of ["", "<reply-lang></reply-lang>", "<reply-lang>Chinese</reply-lang>"]) {
+    const zh = turn({ draft: [`${DOC}${tail}`, end()], message: "Write a page", uiLang: "zh" });
+    await zh.outcome;
+    assert.equal(zh.saved[0].reply, `页面已更新。\n\n${ZH_NOTE}`);
+    const en = turn({ draft: [`${DOC}${tail}`, end()], message: "写一页", uiLang: "en" });
+    await en.outcome;
+    assert.equal(en.saved[0].reply, `The page is updated.\n\n${EN_NOTE}`);
+  }
 });

@@ -14,7 +14,7 @@ test("mock draft streams a whole page with one image to draw and a reply", async
   const html = extractDocument(out);
   assert.ok(html);
   assert.deepEqual(findSlots(html).map((s) => s.kind), ["gen"]);
-  assert.ok(pageReply(out).length > 0);
+  assert.ok(pageReply(out).text.length > 0);
 });
 
 test("mock edit recolours the heading and applies again to its own result", async () => {
@@ -34,12 +34,12 @@ test("mock edit recolours the heading and applies again to its own result", asyn
 });
 
 test("pageReply reads the note after the document only", () => {
-  assert.equal(pageReply(`<html><p>&lt;reply&gt;</p></html>\n<reply> 好了 </reply>`), "好了");
-  assert.equal(pageReply(`<html></html>`), "");
+  assert.deepEqual(pageReply(`<html><p>&lt;reply&gt;</p></html>\n<reply> 好了 </reply>`), { text: "好了", lang: null });
+  assert.deepEqual(pageReply(`<html></html>`), { text: "", lang: null });
 });
 
 test("pageReply finds the note after a page with dotted capital I", () => {
-  assert.equal(pageReply(`<html><p>${"İ".repeat(12)}</p></html>\n<reply>好了</reply>`), "好了");
+  assert.deepEqual(pageReply(`<html><p>${"İ".repeat(12)}</p></html>\n<reply>好了</reply>`), { text: "好了", lang: null });
 });
 
 test("every page prompt carries the questions contract", () => {
@@ -67,4 +67,12 @@ test("the questions example in the prompt parses into the questions it shows", (
     ["budget", false, ["50k", "120k"]],
     ["channels", true, ["Email", "Ads"]],
   ]);
+});
+
+test("pageReply takes the language the note is marked with out of the note", () => {
+  const after = (tail: string) => pageReply(`<html><p><reply-lang>fr</reply-lang></p></html>\n${tail}`);
+  for (const tail of ["<reply-lang>zh-CN</reply-lang>\n<reply>好了</reply>", "<reply-lang>zh-CN\n<reply>好了</reply>", "<reply><reply-lang>zh-CN</reply-lang>\n好了</reply>"]) {
+    assert.deepEqual(after(tail), { text: "好了", lang: "zh-CN" }, tail);
+  }
+  assert.deepEqual(after("<reply-lang></reply-lang><reply>好了</reply>"), { text: "好了", lang: null });
 });

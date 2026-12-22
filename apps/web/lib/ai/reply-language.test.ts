@@ -2,7 +2,7 @@ import "../connector/test-env";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { DRAFT_SYSTEM, EDIT_SYSTEM, REWRITE_SYSTEM, pageUserMessage } from "./page";
-import { REPLY_LANGUAGE, type ReplyContext } from "./reply-language";
+import { REPLY_LANGUAGE, addedTextLang, type ReplyContext } from "./reply-language";
 import { PAGE_SYSTEM, REPORT_SYSTEM, reportMessages, type ReportStreamOpts } from "./slides";
 
 const author = { kind: "company" as const, name: "Acme" };
@@ -49,4 +49,12 @@ test("a request too short to tell its language comes with the latest earlier mes
     assert.match(sent, /Interface language: Chinese\nEarlier messages, oldest first: \["1","2","3","写一份英文方案","x{200}"\]\n\nInstruction: OK$/);
   }
   for (const sent of [slides("OK"), freePage("OK")]) assert.match(sent, /Interface language: English\nEarlier messages, oldest first: none\n/);
+});
+
+test("added words are Chinese under a Chinese reply and English under any other; without a usable code the interface decides", () => {
+  for (const uiLang of ["zh", "en"] as const) {
+    for (const code of ["zh-CN", "zh", "zh_TW", "ZH"]) assert.equal(addedTextLang(code, uiLang), "zh", code);
+    for (const code of ["en", "en-US", "de", "ja"]) assert.equal(addedTextLang(code, uiLang), "en", code);
+    for (const code of [null, "", "Chinese", "中文", "und", "12"]) assert.equal(addedTextLang(code, uiLang), uiLang, String(code));
+  }
 });

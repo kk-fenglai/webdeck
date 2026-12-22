@@ -15,7 +15,7 @@ const data = (values: { key: string; value: number }[]) => `<data>${JSON.stringi
 const slide = (md: string) => `<slide>\n${md}\n</slide>`;
 
 /** A turn whose model calls play the given scripts in order; a call beyond the scripts fails the test. */
-function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal; afterCall?: (n: number) => void; mayAsk?: boolean; message?: string; stored?: Parameters<typeof runTurn>[0]["stored"]; cards?: Record<string, KnowledgeCard[]>; org?: Pick<typeof orgs.$inferSelect, "name" | "brand" | "settings"> } = {}) {
+function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal; afterCall?: (n: number) => void; mayAsk?: boolean; message?: string; stored?: Parameters<typeof runTurn>[0]["stored"]; cards?: Record<string, KnowledgeCard[]>; uiLang?: "zh" | "en"; org?: Pick<typeof orgs.$inferSelect, "name" | "brand" | "settings"> } = {}) {
   const calls: ReportStreamOpts[] = [];
   const events: TurnEvent[] = [];
   const saved: Saved[] = [];
@@ -43,7 +43,7 @@ function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal;
   const outcome = runTurn({
     deck: { id: "deck-1", theme: "default", lang: "zh-CN", title: "季度汇报", markdown: "# 旧的一页" } as typeof decks.$inferSelect,
     org: { id: "org-1", ...(o.org ?? { name: "小王家具厂", brand: {}, settings: {} }) } as typeof orgs.$inferSelect, userId: "user-1",
-    message: o.message ?? "写第三季度汇报", slideIndex: o.slideIndex ?? null, uiLang: "en", slides: ["# 一", "## 二", "## 三"], page: true,
+    message: o.message ?? "写第三季度汇报", slideIndex: o.slideIndex ?? null, uiLang: o.uiLang ?? "en", slides: ["# 一", "## 二", "## 三"], page: true,
     stored: o.stored ?? [], data: { values: {}, charts: {} }, sources: [], mayAsk: o.mayAsk ?? true, signal: o.signal, onEvent: (ev) => events.push(ev),
   }, io);
   const slides = () => events.flatMap((ev) => (ev.type === "slide" ? [[ev.index, ev.markdown]] : []));
@@ -278,4 +278,47 @@ test("the model gets every earlier user message for the reply's language, also o
   });
   assert.equal((await t.outcome).status, "saved");
   assert.deepEqual(t.calls[0].reply, { earlier: ["写一份英文方案", "标题短一点"], uiLang: "en" });
+});
+
+test("the notices are saved in the language the model marked its reply with, whatever the page and the interface are in", async () => {
+  for (const [page, reply, notices] of [["en", "zh-CN", "zh"], ["zh-CN", "en", "en"], ["zh-CN", "zh-CN", "zh"], ["en", "en", "en"], ["en", "de", "en"]] as const) {
+    for (const uiLang of ["zh", "en"] as const) {
+      const t = turn([[`<lang>${page}</lang>${slide("# 1")}<reply-lang>${reply}</reply-lang>\n<reply>ok</reply>`, end()]], { uiLang });
+      assert.equal((await t.outcome).status, "saved");
+      assert.deepEqual([t.saved[0].noticeLang, t.saved[0].lang, t.saved[0].reply], [notices, page, "ok"]);
+      assert.ok(!JSON.stringify(t.events).includes("replyLang"));
+    }
+  }
+});
+
+test("a reply without a usable language mark gets its notices in the interface language", async () => {
+  for (const mark of ["", "<reply-lang></reply-lang>", "<reply-lang>Chinese</reply-lang>", "<reply-lang>zh-CN\n"]) for (const uiLang of ["zh", "en"] as const) {
+    const t = turn([[`<lang>en</lang>${slide("# 1")}${mark}<reply>ok</reply>`, end()]], { uiLang });
+    assert.equal((await t.outcome).status, "saved");
+    assert.deepEqual([t.saved[0].noticeLang, t.saved[0].reply], [uiLang, "ok"], mark);
+  }
+});
+
+test("a draft finished by a second call keeps the reply's language from whichever call named it", async () => {
+  const mark = "<reply-lang>zh-CN</reply-lang>";
+  for (const [first, second] of [["", mark], [mark, ""]]) {
+    const t = turn([[`<lang>en</lang>${slide("# 1")}${first}`, first ? "<reply>写到" : "<slide>\n半", end("truncated")], [`${second}<reply>好了</reply>`, end()]]);
+    assert.equal((await t.outcome).status, "saved");
+    assert.deepEqual([t.saved[0].noticeLang, t.saved[0].lang, t.saved[0].reply], ["zh", "en", "好了"]);
+  }
+});
+
+test("a second <lang>, written where the reply's belongs, does not change the page's language", async () => {
+  const t = turn([[`<lang>en</lang>${slide("# 1")}<lang>zh-CN</lang><reply>好了</reply>`, end()]]);
+  await t.outcome;
+  assert.equal(t.saved[0].lang, "en");
+});
+
+test("a turn the model wrote no reply for says so in the language of its notices", async () => {
+  for (const [uiLang, text] of [["zh", "已完成。"], ["en", "Done."]] as const) {
+    const t = turn([[slide("# 1"), end()]], { uiLang });
+    assert.equal((await t.outcome).status, "saved");
+    assert.equal(t.saved[0].reply, text);
+    assert.deepEqual(t.events.filter((ev) => ev.type === "reply"), [{ type: "reply", text }]);
+  }
 });

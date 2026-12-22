@@ -1,6 +1,7 @@
 // One AI turn across its model calls: what has been accepted, how the latest call ended, and what a further call
 // is told. Pure, no DB.
 import type { DeckChart, DeckValue } from "../../../../packages/deck/src/data";
+import type { Rejected } from "./stream";
 
 /** Model calls a turn may add to its first one. */
 export const MAX_REPAIRS = 2;
@@ -27,10 +28,12 @@ export type TurnDraft = {
   values: DeckValue[];
   charts: DeckChart[];
   /** <data> entries the parser dropped as malformed. */
-  rejected: { key: string; reason: string }[];
+  rejected: Rejected[];
   reply: string;
   /** The language the model said it writes in; null until it names a valid one. */
   lang: string | null;
+  /** The language the model said its reply is in, as a valid code; null until it names one. */
+  replyLang: string | null;
   /** Model calls made so far. */
   calls: number;
   /** Null before the first call. */
@@ -44,7 +47,7 @@ export type Repair =
   /** Something was accepted: only what is missing is asked for. */
   | { kind: "continue"; cause: Repairable; slides: string[]; values: DeckValue[]; charts: DeckChart[]; lang: string | null };
 
-export const newDraft = (): TurnDraft => ({ slides: [], values: [], charts: [], rejected: [], reply: "", lang: null, calls: 0, last: null });
+export const newDraft = (): TurnDraft => ({ slides: [], values: [], charts: [], rejected: [], reply: "", lang: null, replyLang: null, calls: 0, last: null });
 
 /** The further call this turn should make, or null when it is finished or out of calls. A turn starts over at most once. */
 export function nextRepair(d: TurnDraft): Repair | null {

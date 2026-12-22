@@ -1,4 +1,5 @@
 // The language of what the AI says in the chat, which follows the employee and not the page being written.
+import { langCode } from "@/lib/content-lang";
 import type { Lang } from "@/lib/i18n/core";
 
 /** What tells the reply's language when the instruction itself does not. */
@@ -14,6 +15,15 @@ export const REPLY_LANGUAGE = `Language of the reply to the employee
 - Words the instruction quotes, names or wants on the page do not count: "把标题改成 Smart Factory" is a Chinese instruction, "Change the title to 智能工厂" an English one. A note about an earlier answer of yours is not the employee's text.
 - When the instruction is too short to tell ("OK", a file name, a link, a number), use the language of the latest of the "Earlier messages" that does tell; when none does, use the "Interface language".
 - This is only about the reply. It never changes the language of the page.`;
+
+/**
+ * The language of the words WebDeck adds to a reply: Chinese under a Chinese reply, English under any other. `named` is
+ * the code the model gave for its reply; when it gave none, or one that names no language, the interface language decides.
+ */
+export function addedTextLang(named: string | null, uiLang: Lang): Lang {
+  const code = langCode(named);
+  return code === null ? uiLang : code.split("-")[0] === "zh" ? "zh" : "en";
+}
 
 const EARLIER_MESSAGES = 5;
 const EARLIER_CHARS = 200;
