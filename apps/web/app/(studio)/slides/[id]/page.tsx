@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckMessages, decks, deckSources, deckTranslations, deckVersions, departments, knowledgeFiles, publicationLangs, publications, users } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
@@ -69,7 +69,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
   // Link settings, readers and translations are for the people who work on the slides, not for viewers.
   const canEdit = can(access.level, "edit", access);
   const [translations, publishedLangs] = canEdit ? await Promise.all([
-    db.select().from(deckTranslations).where(and(eq(deckTranslations.deckId, deck.id), ne(deckTranslations.lang, deck.lang))).orderBy(deckTranslations.lang),
+    db.select().from(deckTranslations).where(eq(deckTranslations.deckId, deck.id)).orderBy(deckTranslations.lang),
     pub ? db.select({ lang: publicationLangs.lang }).from(publicationLangs).where(eq(publicationLangs.publicationId, pub.id)).then((rs) => rs.map((r) => r.lang)) : [],
   ]) : [[], []];
   const live = pub && !pub.revokedAt ? pub : null;

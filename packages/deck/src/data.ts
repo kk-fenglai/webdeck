@@ -37,15 +37,10 @@ export function isMissing(v: DeckValue | undefined): boolean {
   return !v || v.value === "" || (typeof v.value === "number" && !Number.isFinite(v.value));
 }
 
-/** 2018 and 2018年, not 2,018: a whole number from 1900 to 2099 with no unit, or with the unit "year", reads as a year. */
-const isYear = (n: number, unit = "") => Number.isInteger(n) && n >= 1900 && n <= 2099 && /^(?:年[度份]?)?$/.test(unit.trim());
-
-export const formatNumber = (n: number, unit?: string): string => (isYear(n, unit) ? String(n) : n.toLocaleString("en-US"));
-
 export function formatValue(v: DeckValue): string {
   if (v.display) return v.display;
   if (typeof v.value === "number" && !Number.isFinite(v.value)) return "";
-  const text = typeof v.value === "number" ? formatNumber(v.value, v.unit) : v.value;
+  const text = typeof v.value === "number" ? v.value.toLocaleString("en-US") : v.value;
   const unit = v.unit?.trim() ?? "";
   // "45 days" and "320 USD", but "45天" and "3.2M": one letter reads as part of the number
   return `${text}${/^\p{Script=Latin}{2}/u.test(unit) ? " " : ""}${unit}`;
