@@ -28,6 +28,9 @@ function checkSource(src: unknown): ValueSource | null | string {
     return isStr(s.fileId) && typeof s.page === "number" && Number.isInteger(s.page) && isStr(s.quote)
       ? { kind: "quote", fileId: s.fileId, page: s.page, quote: s.quote } : "引用来源缺少 fileId、页码或原文";
   }
+  if (s.kind === "card") {
+    return isStr(s.cardId) && isStr(s.field) ? { kind: "card", cardId: s.cardId, field: s.field } : "卡片来源缺少 cardId 或 field";
+  }
   if (s.kind === "derived") {
     if (!isStr(s.op) || !OPS.includes(s.op)) return `不支持的公式 ${String(s.op)}`;
     return isStrArray(s.of) && s.of.length ? { kind: "derived", op: s.op as DerivedOp, of: s.of } : "公式缺少 of 列表";

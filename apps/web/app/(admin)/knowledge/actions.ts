@@ -77,7 +77,7 @@ export async function deleteFile(formData: FormData) {
 function field(formData: FormData, k: string, prev?: CardField | null): CardField | null {
   const v = String(formData.get(k) ?? "").trim();
   if (!v) return null;
-  return { value: v, source: prev && prev.value === v ? prev.source : prev?.source ? { ...prev.source, quote: undefined } : undefined };
+  return { value: v, source: prev?.value === v ? prev.source : undefined };
 }
 
 export async function updateCard(formData: FormData) {
@@ -86,7 +86,7 @@ export async function updateCard(formData: FormData) {
   const [c] = await db.select().from(productCards).where(and(eq(productCards.id, id), eq(productCards.orgId, m.org.id))).limit(1);
   if (!c) return;
   const s = (k: string) => String(formData.get(k) ?? "").trim();
-  const certsRaw = s("certs");
+  const certs = s("certs").split(/[,，;/、]/).map((x) => x.trim()).filter(Boolean);
   // specs come as spec_key_N / spec_val_N pairs
   const specs: typeof c.specs = {};
   for (let i = 0; i < 20; i++) {
@@ -96,7 +96,7 @@ export async function updateCard(formData: FormData) {
   await db.update(productCards).set({
     model: s("model") || c.model, name: s("name") || c.name, category: s("category") || null, description: s("description") || null, specs,
     priceRange: field(formData, "priceRange", c.priceRange), moq: field(formData, "moq", c.moq), leadTime: field(formData, "leadTime", c.leadTime), packing: field(formData, "packing", c.packing),
-    certs: certsRaw ? { value: certsRaw.split(/[,，;/、]/).map((x) => x.trim()).filter(Boolean), source: c.certs?.value.join(",") === certsRaw ? c.certs?.source : undefined } : null,
+    certs: certs.length ? { value: certs, source: c.certs?.value.join() === certs.join() ? c.certs.source : undefined } : null,
     approved: formData.get("approved") === "on", approvedBy: formData.get("approved") === "on" ? m.user.id : null, approvedAt: formData.get("approved") === "on" ? new Date() : null,
     updatedAt: new Date(),
   }).where(eq(productCards.id, id));

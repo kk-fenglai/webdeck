@@ -1,6 +1,6 @@
 // Knowledge base page and its action messages.
 export const KNOWLEDGE: Record<string, string> = {
-  "把产品目录、报价单、公司介绍喂进来，agent 只会引用这里「已审核」的事实。": "Feed in product catalogues, price lists and company profiles. The agent only cites facts approved here.",
+  "把产品目录和报价单传上来，整理成产品卡片。AI 写页面时会引用与要求相关、「已审核」的卡片；幻灯片里引用的数字，可以在工作台的「数据」里看到来源。": "Upload product catalogues and price lists to turn them into product cards. When the AI writes a page, it draws on the approved cards that fit the request. For slides, the studio's Data panel shows where each cited number comes from.",
   "未配置 AI 密钥：PDF / PPT 不会自动抽取，Excel / CSV 仍可解析": "The AI key isn't set: PDF / PPT won't be extracted, Excel / CSV still parse",
   "AI mock 模式": "AI mock mode",
   "已收到，正在后台抽取产品卡片。刷新页面查看进度。": "Received — product cards are being extracted in the background. Refresh to see progress.",
@@ -30,10 +30,7 @@ export const KNOWLEDGE: Record<string, string> = {
   导入网页: "Import a web page",
   网址: "URL",
   抓取: "Fetch",
-  "文件存储：": "File storage: ",
-  对象存储: "object storage",
-  "数据库（开发模式，上线请配置 S3 兼容存储）": "database (dev mode — configure S3-compatible storage before launch)",
-  "未审核的卡片默认不会被 agent 引用。点开卡片可以逐字段修改；修改后的值失去原始来源标记。": "Unapproved cards aren't used by the agent. Open a card to edit any field; edited values lose their original source tag.",
+  "未审核的卡片不会被 AI 引用。点开卡片可以逐字段修改；修改后的值失去原始来源标记。": "Unapproved cards aren't used by the AI. Open a card to edit any field; edited values lose their original source tag.",
   还没有产品卡片: "No product cards yet",
   "上传资料后自动生成，或者在下方手工录入一张。": "They're generated when you upload files, or add one by hand below.",
   价格: "Price",
@@ -54,7 +51,7 @@ export const KNOWLEDGE: Record<string, string> = {
   参数: "Specs",
   参数名: "Spec",
   值: "Value",
-  "已审核，agent 可以引用": "Approved — the agent may cite it",
+  "已审核，AI 可以引用": "Approved — the AI may cite it",
   删除卡片: "Delete card",
   手工录入一张卡片: "Add a card by hand",
   描述: "Description",

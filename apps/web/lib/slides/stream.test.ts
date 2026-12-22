@@ -101,3 +101,14 @@ test("a <data> block may leave out the list it has nothing for", () => {
   const q = new ReportStreamParser();
   assert.ok(q.push('<data>{"values":"x"}</data>').some((e) => e.type === "error"));
 });
+
+test("a card source keeps only the card id and field, and needs both", () => {
+  const values = [
+    { key: "a", label: "a", value: 5, source: { kind: "card", cardId: "c1", field: "moq", card: "x", file: "y.pdf", page: 2 } },
+    { key: "b", label: "b", value: 5, source: { kind: "card", cardId: "c1" } },
+  ];
+  const [ev] = new ReportStreamParser().push(`<data>${JSON.stringify({ values, charts: [] })}</data>`);
+  assert.ok(ev.type === "data");
+  assert.deepEqual(ev.values.map((v) => v.source), [{ kind: "card", cardId: "c1", field: "moq" }]);
+  assert.deepEqual(ev.rejected.map((r) => r.key), ["b"]);
+});
