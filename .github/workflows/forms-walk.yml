@@ -50,9 +50,18 @@ jobs:
           cache: npm
       - id: install
         run: npm ci --no-audit --no-fund
-      - name: the code before the fix
-        if: ${{ matrix.code == 'before' }}
-        run: git checkout 599c21b -- apps/web && git diff --cached --stat
+      - name: which code this is
+        run: |
+          rows="apps/web/app/(admin)/knowledge/spec-rows.tsx"
+          echo "checked out $(git rev-parse HEAD), of branch commit $(git rev-parse HEAD^2)"
+          if [ "$CODE" = before ]; then
+            git checkout 599c21b8 -- apps/web
+            echo "apps/web is now that of $(git rev-parse 599c21b8)"
+            git diff --quiet 599c21b8 -- "$rows" apps/web/components apps/web/lib/form-edits.ts && grep -q 'typed-\${r.id}' "$rows" || { echo "not the old code"; exit 1; }
+          else
+            grep -q 'key={r.key}' "$rows" || { echo "not the new code"; exit 1; }
+          fi
+          echo "$CODE: spec-rows.tsx is blob $(git hash-object "$rows")"
       - name: browsers and server
         run: |
           (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
