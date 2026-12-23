@@ -47,7 +47,26 @@ jobs:
           echo "CHROMIUM_PATH=$(find ~/.cache/ms-playwright -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1)" >> "$GITHUB_ENV"
           curl -s -o /dev/null --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
       - name: walk
-        run: TSX_TSCONFIG_PATH=apps/web/tsconfig.json node --import tsx scripts/attached-walk/walk.mts
+        run: WALK_OUT="$RUNNER_TEMP" TSX_TSCONFIG_PATH=apps/web/tsconfig.json node --import tsx scripts/attached-walk/walk.mts
+      - name: what it saw
+        if: ${{ !cancelled() }}
+        run: cat "$RUNNER_TEMP/checks.txt" "$RUNNER_TEMP/shots.txt" && grep -q "^checks:" "$RUNNER_TEMP/checks.txt"
       - name: server log
         if: ${{ failure() }}
         run: tail -60 "$RUNNER_TEMP/next.txt"
+
+  # Breaks the fix on purpose, one way at a time, and expects its tests to notice.
+  mistakes:
+    if: github.head_ref == 'fix/attached-cost'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: bash scripts/attached-walk/mistakes.sh

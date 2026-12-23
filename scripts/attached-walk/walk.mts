@@ -1,4 +1,5 @@
 // A price list with a cost column, attached on /home and in the studio. Three people at once, on their own screens.
+import { appendFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { desc, eq } from "drizzle-orm";
 import { db } from "../../apps/web/lib/db/index";
@@ -13,11 +14,14 @@ const PRICES = `型号,品名,"${COST}",售价(USD),"${LONG}"\nVB-500,保温杯,
 const VIEWS = [["desktop", "zh", 1366, 900], ["phone", "zh", 390, 844], ["phone", "en", 390, 844]] as const;
 const SENTENCE = "给德国客户做一份保温杯报价，单价按附件，先讲交期";
 let ran = 0, passed = 0;
+// To files, printed by a step of their own: long lines from three walks at once got lost in the log.
+const OUT = process.env.WALK_OUT!;
+const say = (...words: unknown[]) => appendFileSync(`${OUT}/checks.txt`, `${words.join(" ")}\n`);
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ["--no-sandbox"] });
 
 async function walk([view, lang, width, height]: (typeof VIEWS)[number]) {
   const name = `${view}-${lang}`, t = (zh: string) => (lang === "en" ? DICT[zh] : zh);
-  const check = (what: string, ok: boolean, more: unknown = "") => { ran++; if (ok) passed++; console.log(`${ok ? "ok  " : "FAIL"} ${name}: ${what}`, ok ? "" : more); };
+  const check = (what: string, ok: boolean, more: unknown = "") => { ran++; if (ok) passed++; say(`${ok ? "ok  " : "FAIL"} ${name}: ${what}`, ok ? "" : more); };
   const [user] = await db.insert(users).values({ email: `${name}@example.com`, lang }).returning();
   const [org] = await db.insert(orgs).values({ name: "Kaiyue", slug: name }).returning();
   await db.insert(members).values({ orgId: org.id, userId: user.id, role: "admin" });
@@ -33,7 +37,7 @@ async function walk([view, lang, width, height]: (typeof VIEWS)[number]) {
     const wide = await page.evaluate("document.documentElement.scrollWidth - innerWidth") as number;
     check(`${what}: nothing runs off the screen`, wide <= 0, wide);
     const png: Buffer = await page.screenshot({ type: "jpeg", quality: 40 });
-    console.log(`SHOT ${name}-${what} ${png.toString("base64")}`);
+    appendFileSync(`${OUT}/shots.txt`, png.toString("base64").match(/.{1,4000}/g)!.map((part, i) => `SHOT ${name}-${what} ${i} ${part}\n`).join(""));
   };
   const fromHome = async (kind: string, prices: string) => {
     await page.goto("http://localhost:3000/home", { waitUntil: "load" });
@@ -104,9 +108,8 @@ async function walk([view, lang, width, height]: (typeof VIEWS)[number]) {
   await context.close();
 }
 
-await Promise.all(VIEWS.map((v) => walk(v).catch((e) => console.log("FAIL", v.join("-"), String(e?.stack ?? e).slice(0, 900)))));
+await Promise.all(VIEWS.map((v) => walk(v).catch((e) => say("FAIL", v.join("-"), String(e?.stack ?? e).slice(0, 900)))));
 const expected = VIEWS.length * 20;
-console.log(`checks: expected ${expected}, ran ${ran}, passed ${passed}`);
+say(`checks: expected ${expected}, ran ${ran}, passed ${passed}`);
 await browser.close();
-await new Promise<void>((done) => { process.stdout.write("\n", () => done()); });
 process.exit(passed === expected ? 0 : 1);

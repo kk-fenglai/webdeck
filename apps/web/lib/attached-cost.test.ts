@@ -190,7 +190,9 @@ test("two projects that change their choice for one file at once keep both", asy
 test("only who may edit the project can choose, only for its own files, and a real error is never overwritten", async () => {
   const file = await sheetFile(PRICES), other = await sheetFile(PRICES);
   const id = await project("slides", file);
-  assert.ok([403, 404].includes((await choose(id, file, true, viewer)).status));
+  assert.ok([403, 404].includes((await choose(id, file, true, viewer)).status), "someone who cannot open the project");
+  await db.update(decks).set({ visibility: "org" }).where(eq(decks.id, id));
+  assert.equal((await choose(id, file, true, viewer)).status, 403, "a colleague who may only look at it");
   assert.equal((await choose(id, other, true)).status, 409);
   assert.deepEqual([await errorOf(file), await errorOf(other)], [null, null]);
   const broken = msg("read.failed", { reason: msg("file.unsupported", { ext: "xyz" }) });

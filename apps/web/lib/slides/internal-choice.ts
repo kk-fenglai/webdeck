@@ -5,7 +5,7 @@
 // nothing shows the error of an attached file unless its status is "failed". Everything that reads or writes the choice is
 // here, so a field of its own means changing this file alone.
 import { and, eq, exists, isNull, or, sql } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { db, type Tx } from "@/lib/db";
 import { deckSources, knowledgeFiles } from "@/lib/db/schema";
 import type { Message } from "@/lib/i18n/errors";
 import type { DbExecutor } from "@/lib/publish";
@@ -29,7 +29,8 @@ const without = (deckId: string) => sql`case when ${others(deckId)} = '[]'::json
  * False when it could not be recorded: the file is not attached to the project, or has a real error, which stays.
  */
 export async function chooseInternal(deckId: string, fileId: string, include: boolean, exec: DbExecutor = db): Promise<boolean> {
-  const rows = await exec.update(knowledgeFiles)
+  // as Tx: every driver can return chosen columns, but the types of all of them together only allow the whole row, sheets included
+  const rows = await (exec as Tx).update(knowledgeFiles)
     .set({ error: include ? sql`${choice(sql`${others(deckId)} || to_jsonb(${deckId}::text)`)}` : without(deckId) })
     .where(and(eq(knowledgeFiles.id, fileId), linked(deckId), or(isNull(stored), isChoice)))
     .returning({ id: knowledgeFiles.id });
