@@ -27,6 +27,9 @@ const noSubscribe = () => () => {};
 /** False until the page answers clicks: a form sent before that would go nowhere. */
 export const useReady = () => useSyncExternalStore(noSubscribe, () => true, () => false);
 
+/** For what a save answers: it stands below the button, which can be the last thing on the screen. */
+export const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: "nearest" });
+
 /**
  * A form that several people may have open. It sends what was changed here and what that said before, so nobody's save
  * takes back another field, and asks when both changed the same one. Its inputs are the ones below, by field name.
@@ -94,7 +97,7 @@ export function SaveForm({ fields, labels, save, onSaved, className, children }:
       <form className={className} onSubmit={(e) => { e.preventDefault(); if (!saving) send(state); }}>
         {children}
         {error && (
-          <div role="alert" className="note-warn basis-full space-y-3">
+          <div ref={intoView} role="alert" className="note-warn basis-full space-y-3">
             <p>{sentence(lang, error)}</p>
             {Object.keys(theirs).map((name) => (
               <div key={name} className="flex flex-wrap items-center gap-2">
@@ -108,7 +111,7 @@ export function SaveForm({ fields, labels, save, onSaved, className, children }:
             ))}
           </div>
         )}
-        {done && <p role="status" className="note basis-full">{t("已保存。")}</p>}
+        {done && <p ref={intoView} role="status" className="note basis-full">{t("已保存。")}</p>}
       </form>
     </Ctx.Provider>
   );

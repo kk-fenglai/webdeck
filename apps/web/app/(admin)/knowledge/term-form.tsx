@@ -2,7 +2,7 @@
 import { useRef, useState, useTransition, type ReactNode } from "react";
 import { unstable_isUnrecognizedActionError, unstable_rethrow } from "next/navigation";
 import { useLang, useT } from "@/components/i18n";
-import { useReady } from "@/components/save-form";
+import { intoView, useReady } from "@/components/save-form";
 import type { Fields } from "@/lib/form-edits";
 import { msg, sentence, type Message } from "@/lib/i18n/errors";
 import { addTerm, type TermSaved } from "./actions";
@@ -39,7 +39,7 @@ export function TermForm({ space, children }: { space: string; children: ReactNo
       {children}
       <button className="btn-primary" type="submit" disabled={saving || !ready} aria-busy={saving}>{t(saving ? "保存中…" : "保存")}</button>
       {error && (
-        <div role="alert" className="note-warn space-y-3">
+        <div ref={intoView} role="alert" className="note-warn space-y-3">
           <p>{sentence(lang, error)}</p>
           {known && <>
             <p className="font-normal wrap-anywhere">{t("原来的译法：{entry}", { entry: entry || t("各语言原样保留") })}{known.note && ` · ${known.note}`}</p>
@@ -51,7 +51,7 @@ export function TermForm({ space, children }: { space: string; children: ReactNo
           </>}
         </div>
       )}
-      {done && <p role="status" className="note">{t("已保存。")}</p>}
+      {done && <p ref={intoView} role="status" className="note">{t("已保存。")}</p>}
     </form>
   );
 }
