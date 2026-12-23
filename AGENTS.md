@@ -14,3 +14,5 @@
 
 `npm test` fails under cmd/PowerShell (it sets an env var POSIX-style). Run it in bash:
 `TSX_TSCONFIG_PATH=apps/web/tsconfig.json node --import tsx --test "packages/**/*.test.ts" "apps/web/lib/**/*.test.ts"`
+
+GitHub runs the same tests through `scripts/ci-tests.mjs`. It runs a test file again, once, only when Node itself crashed with `jit_page.has_value()` and nothing else failed; a warning on the check names the file. Any other red check is a real failure: do not rerun it, read it.
