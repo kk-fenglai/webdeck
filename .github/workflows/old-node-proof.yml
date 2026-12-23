@@ -1,0 +1,35 @@
+# Temporary, for this pull request only: what ci-tests.mjs does on a Node without import.meta.main.
+name: old-node-proof
+on:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  proof:
+    if: github.head_ref == 'chore/test-tails'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.1.0
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: old script, new script
+        shell: bash {0}
+        run: |
+          mkdir -p /tmp/old /tmp/empty
+          git show e2c9e7d:scripts/ci-tests.mjs > /tmp/old/ci-tests.mjs
+          echo '{"type":"module","scripts":{"test":"node --test \"*.test.mjs\""}}' > /tmp/empty/package.json
+          touch /tmp/empty/a.test.mjs /tmp/empty/b.test.mjs
+          echo 'console.log("PROOF node", process.version, "import.meta.main =", import.meta.main)' > /tmp/m.mjs; node /tmp/m.mjs
+          node /tmp/old/ci-tests.mjs > /tmp/1.txt 2>&1; echo "PROOF 1 old script, all our tests: exit $?, $(wc -c < /tmp/1.txt) bytes of output"
+          node scripts/ci-tests.mjs > /tmp/2.txt 2>&1; echo "PROOF 2 new script, all our tests: exit $?"; grep -E '^ℹ (tests|pass|fail) |^::' /tmp/2.txt
+          tail -n 60 /tmp/2.txt
+      - name: new script where no test runs (must be red)
+        run: cd /tmp/empty && node "$GITHUB_WORKSPACE/scripts/ci-tests.mjs"
