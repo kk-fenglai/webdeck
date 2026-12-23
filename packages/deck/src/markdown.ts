@@ -68,6 +68,8 @@ export function parseFrontmatter(src: string): { meta: DeckMeta; body: string } 
 const BREAK = /^---\s*$/;
 const NOTES = /^\?\?\?\s*$/;
 const LIST_MARKERS = /^(\s*)((?:(?:[-*+]|\d{1,9}[.)])\s+)*)/;
+/** What ends a list item when it stands further left than the item's text. */
+const STARTS_ANEW = /^\s*(?:#|```|~~~|(?:[-*+]|\d{1,9}[.)])(?:\s|$))/;
 /** A line of three or more backticks or tildes: where it stands, whether a list item starts on it, the marks and what follows them. */
 const FENCE = /^(\s*)((?:(?:[-*+]|\d{1,9}[.)])\s+)*)(`{3,}|~{3,})([^\n]*)$/;
 type Fence = { at: number; indent: number; starts: boolean; mark: string; info: string };
@@ -96,19 +98,28 @@ function scan(lines: string[]): { breaks: number[]; code: CodeBlock[] } {
   const code: CodeBlock[] = [];
   /** Where the text of each list item around the line starts. */
   const items: number[] = [];
-  let afterBlank = false;
+  /** Whether the item has had a blank line, and whether the line before was a heading or a fence. Without either, a line further left still belongs to it. */
+  let blank = false;
+  let apart = false;
+  const leaves = (line: string, item: number) => width(/^\s*/.exec(line)![0]) < item && (blank || apart || STARTS_ANEW.test(line));
+  const passed = (line: string, item: number) => {
+    if (!line.trim()) { blank = true; return; }
+    const [start, lead, markers] = LIST_MARKERS.exec(line)!;
+    const indent = markers ? 0 : width(lead) - item;
+    apart = indent > 3 || (/^(?:#|```|~~~)/.test(line.slice(start.length)) && indent < item);
+  };
   let f = 0;
   for (let i = 0; i < lines.length; i++) {
     if (nextBreak[i] === i) { breaks.push(i); items.length = 0; continue; }
-    if (!lines[i].trim()) { afterBlank = true; continue; }
+    if (!lines[i].trim()) { blank = true; continue; }
     if (NOTES.test(lines[i])) { items.length = 0; continue; }
     while (f < fences.length && fences[f].at < i) f++;
     const fence = fences[f]?.at === i ? fences[f] : undefined;
     const [, lead, markers] = LIST_MARKERS.exec(lines[i])!;
-    // right after an item's text, a line that is not indented still belongs to the item
-    if (markers || fence || afterBlank || /^\s*#/.test(lines[i])) while (items.length && width(lead) < items.at(-1)!) items.pop();
-    if (markers) { items.push(width(lead + markers)); afterBlank = false; }
+    while (items.length && leaves(lines[i], items.at(-1)!)) items.pop();
+    if (markers) { items.push(width(lead + markers)); blank = false; }
     const item = items.at(-1) ?? 0;
+    passed(lines[i], item);
     // four spaces or more make it text that is indented as code, not a fence
     if (!fence || fence.indent - item > 3) continue;
     const closes = (x: Fence | undefined) => !!x && !x.starts && !x.info && x.mark[0] === fence.mark[0] && x.mark.length >= fence.mark.length && x.indent - item <= 3;
@@ -118,13 +129,13 @@ function scan(lines: string[]): { breaks: number[]; code: CodeBlock[] } {
       let to = i;
       for (let n = f + 1; to + 1 < lines.length; to++) {
         const next = lines[to + 1];
-        if (next.trim() && width(/^\s*/.exec(next)![0]) < item) break;
+        if (BREAK.test(next) || NOTES.test(next) || (next.trim() && leaves(next, item))) break;
+        passed(next, item);
         while (n < fences.length && fences[n].at < to + 1) n++;
         if (fences[n]?.at === to + 1 && closes(fences[n])) { to++; break; }
       }
       code.push({ from: i, to });
       i = to;
-      afterBlank = true;
       continue;
     }
     let end: number | undefined;

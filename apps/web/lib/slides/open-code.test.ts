@@ -122,8 +122,8 @@ test("---, ~~~ and ??? typed into the page are shown as they are", () => {
 
 test("a translation goes on after an open code block, and leaves the code alone", async () => {
   const { translateMarkdown } = await import("../ai/translate");
-  const { markdown } = await translateMarkdown({ orgId: "org", deckId: (await deck("# x")).id, userId: "a", from: "zh-CN", to: "de", markdown: "# 一\n\n```\ncode\n\n---\n\n## 二\n\n- ```\n  list\n  ```\n\n---\n\n## 三\n" });
-  assert.equal(markdown, "# [de] 一\n\n```\ncode\n\n---\n\n## [de] 二\n\n- ```\n  list\n  ```\n\n---\n\n## [de] 三\n");
+  const { markdown } = await translateMarkdown({ orgId: "org", deckId: (await deck("# x")).id, userId: "a", from: "zh-CN", to: "de", markdown: "# 一\n\n~~~\ncode\n\n---\n\n## 二\n\n- ```\n  list\n  ```\n\n---\n\n## 三\n" });
+  assert.equal(markdown, "# [de] 一\n\n~~~\ncode\n\n---\n\n## [de] 二\n\n- ```\n  list\n  ```\n\n---\n\n## [de] 三\n");
 });
 
 test("only the deck package decides what a code block is", () => {

@@ -17,16 +17,16 @@ export type Typed = {
 };
 
 /** Whether the box still stands for the slides: nothing but the box changed them, and one of them is selected. */
-const stands = (typed: Typed | null, slides: string[], target: number): typed is Typed =>
+const stands = (typed: Typed | null, slides: string[], target: number): boolean =>
   !!typed && target >= typed.index && target < typed.index + typed.pages.length && typed.pages.every((page, i) => slides[typed.index + i] === page);
 
 const over = (typed: Typed | null, slides: string[], target: number): Typed =>
-  stands(typed, slides, target) ? typed : { index: target, text: slides[target], pages: [slides[target]] };
+  typed && stands(typed, slides, target) ? typed : { index: target, text: slides[target], pages: [slides[target]] };
 
 /** The box's text while slide `target` is selected. */
 export function boxText(typed: Typed | null, slides: string[], target: number): string {
   if (typed?.composing !== undefined) return typed.text;
-  return stands(typed, slides, target) ? typed.text : slides[target] ?? "";
+  return typed && stands(typed, slides, target) ? typed.text : slides[target] ?? "";
 }
 
 /** The box now holds `text`: what stands in it, and the Markdown with its slides replaced. An emptied box changes no slide. */

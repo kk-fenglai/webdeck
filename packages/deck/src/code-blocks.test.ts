@@ -113,15 +113,17 @@ test("10000 random decks with fences of every kind anywhere: a --- is kept in a 
   const roll = dice(99);
   const LINES = ["```", "```", "~~~", "````", "~~~~", "```js", "~~~ text", "````md", "```x```", "- ```", "- item", "1. ```js", "  ```", "   ~~~", "    ```", "> ```", "> quote", "text", "  text", "", "", "---", "---", "---", "## h"];
   let kept = 0;
+  const wrong: string[] = [];
   for (let round = 0; round < 10000; round++) {
     const body = Array.from({ length: 2 + roll(16) }, () => LINES[roll(LINES.length)]).join("\n");
     const slides = splitSlides(body);
     for (const slide of slides) {
       if (/^---$/m.test(slide)) kept++;
-      assert.equal(loose(slide), 0, `round ${round}\n${body}\n=>\n${slide}`);
+      if (loose(slide)) wrong.push(`round ${round}\n${body}\n=>\n${slide}`);
     }
     assert.deepEqual(slideSpans(body).map((s) => body.slice(s.start, s.end)), slides, `round ${round}`);
   }
+  assert.equal(wrong.length, 0, `${wrong.length} decks\n${wrong.slice(0, 6).join("\n=====\n")}`);
   assert.ok(kept > 200, `${kept} kept`);
 });
 
