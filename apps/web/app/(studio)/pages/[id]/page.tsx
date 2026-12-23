@@ -78,7 +78,6 @@ export default async function FreePage({ params, searchParams }: { params: Promi
       versions={versions.map((v) => ({ id: v.id, version: v.version, note: v.note ?? "", at: v.createdAt.toISOString() }))}
       published={!!pub && !pub.revokedAt ? { url: shareUrl(pub.slug), version: pub.version } : null}
       lock={lock}
-      initialQuery={initialQuery}
       slots={canEdit ? {
         publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={htmlPlaceholders(current?.html ?? "")} published={initialQuery.published}
           actions={{ publish: publishPage.bind(null, deck.id), revoke: revokePageLink }} canManage={access.level === "manage"} />,

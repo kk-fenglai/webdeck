@@ -26,8 +26,9 @@ import { AttachmentChips, sourceList, useSources } from "@/components/studio/sou
 import { AskInternal, InternalNotes, useInternalColumns } from "@/components/studio/internal-columns";
 import { useFirstTurn } from "@/components/studio/use-first-turn";
 import { LeftFiles, useRequest } from "@/components/studio/use-request";
+import { useStudioAddress } from "@/components/studio/use-studio-address";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
-import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
+import { STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
 import type { LockView } from "@/lib/pages/lock";
 import { can } from "@/lib/slides/permissions-core";
 import { boxText, caretSlide, endComposing, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
@@ -92,12 +93,8 @@ export type StudioProps = {
   publication: { url: string; version: number; outdated: boolean } | null;
   /** Whether an AI turn was writing the slides as the page loaded. */
   lock: LockView;
-  /** The page URL's query; old ?tab= values open the matching panel or dialog. */
-  initialQuery: Record<string, string | undefined>;
   /** Server-rendered dialogs and the readers panel, for people who may edit; null for viewers. */
   slots: { publish: ReactNode; analytics: ReactNode; languages: ReactNode } | null;
-  /** Why a form of the publish dialog came back; null when none did. */
-  error: Message | null;
 };
 
 const THROTTLE_MS = 150;
@@ -134,18 +131,8 @@ export function SlidesStudio(props: StudioProps) {
   const [selected, setSelected] = useState<number | null>(null);
   const [mode, setMode] = useState<PreviewMode>("web");
   const [submitted, setSubmitted] = useState(deck.submitted);
-  const [query, setQuery] = useState(() => resolveStudioQuery("slides", props.initialQuery));
-  const [panel, setPanel] = useState<PanelKey>(query.panel);
-  const [dialog, setDialog] = useState<DialogKey | null>(query.dialog);
-  // The dialogs' forms redirect back with a new ?tab=… (published, an error, a translation done): follow it.
-  const queryKey = JSON.stringify(props.initialQuery);
-  const [seenQuery, setSeenQuery] = useState(queryKey);
-  if (queryKey !== seenQuery) {
-    const next = resolveStudioQuery("slides", props.initialQuery);
-    setSeenQuery(queryKey);
-    setQuery(next);
-    setDialog(next.dialog);
-  }
+  const { dialog, setDialog, notice, refused: formRefused, panel: askedPanel } = useStudioAddress("slides");
+  const [panel, setPanel] = useState<PanelKey>(askedPanel);
   const [typed, setTyped] = useState<Typed | null>(null);
   const analyticsRef = useRef<HTMLDivElement>(null);
   const internal = useInternalColumns(deck.id, props.internal);
@@ -508,7 +495,7 @@ export function SlidesStudio(props: StudioProps) {
   );
 
   const notes = [
-    query.notice && !dialog && <p key="notice" role="status" className="note bg-background">{t(query.notice.key, query.notice.vars)}</p>,
+    notice && !dialog && <p key="notice" role="status" className="note bg-background">{t(notice.key, notice.vars)}</p>,
     pdf === "busy" && <p key="pdf" role="status" className="note bg-background">{t("正在导出 PDF，通常要几秒，页数多时会久一些…")}</p>,
     pdf && pdf !== "busy" && (
       <p key="pdf" role="alert" className="note-warn flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -644,7 +631,7 @@ export function SlidesStudio(props: StudioProps) {
 
       {props.slots && <>
         <Dialog open={dialog === "publish"} onClose={() => setDialog(null)} title={t("发布与分享")}>
-          {props.error && <p className="note-warn mx-5 mt-5">{sentence(lang, props.error)}</p>}
+          {formRefused && <p className="note-warn mx-5 mt-5">{sentence(lang, formRefused)}</p>}
           {props.slots.publish}
         </Dialog>
         <Dialog open={dialog === "languages"} onClose={() => setDialog(null)} title={label("languages")}>{props.slots.languages}</Dialog>

@@ -14,6 +14,7 @@ import { AttachmentChips, sourceList, useSources } from "@/components/studio/sou
 import { AskInternal, InternalNotes, useInternalColumns } from "@/components/studio/internal-columns";
 import { useFirstTurn } from "@/components/studio/use-first-turn";
 import { LeftFiles, useRequest } from "@/components/studio/use-request";
+import { useStudioAddress } from "@/components/studio/use-studio-address";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { deleteProject } from "@/components/studio/delete-project";
 import { Dialog } from "@/components/studio/dialog";
@@ -27,9 +28,9 @@ import { can } from "@/lib/slides/permissions-core";
 import { UserError } from "@/lib/errors";
 import { markFailedTurns, parseSse } from "@/lib/slides/studio";
 import { watermarkBackground } from "@/lib/slides/sharing";
-import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
+import { STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
 import { deletePage, restorePageVersion } from "@/app/(admin)/pages/actions";
-import { errorInUrl, msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
+import { msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
 
 /** Where this studio's own turn is, in the order the server reports it. */
 type TurnPhase =
@@ -51,7 +52,6 @@ type PageStudioProps = {
   published: { url: string; version: number } | null;
   /** Who edits the page as the page loaded, and its current version. */
   lock: LockView;
-  initialQuery: Record<string, string | undefined>;
   /** Server-rendered dialog and panel bodies; null for a viewer, who gets neither. */
   slots: { publish: ReactNode; analytics: ReactNode; answers: ReactNode } | null;
 };
@@ -68,11 +68,8 @@ export function PageStudio(props: PageStudioProps) {
   const ctx = { docDefaults: access.docDefaults, space: access.space };
   const canEdit = can(access.level, "edit", ctx);
   const canManage = can(access.level, "manage", ctx);
-  const [query] = useState(() => resolveStudioQuery("page", props.initialQuery));
-  /** Why a form of the publish dialog came back. */
-  const refused = errorInUrl(props.initialQuery.error);
-  const [panel, setPanel] = useState<PanelKey>(query.panel);
-  const [dialog, setDialog] = useState<DialogKey | null>(query.dialog);
+  const { dialog, setDialog, refused, panel: askedPanel } = useStudioAddress("page");
+  const [panel, setPanel] = useState<PanelKey>(askedPanel);
   const [messages, setMessages] = useState(props.messages);
   const [turn, setTurn] = useState<TurnPhase | null>(null);
   /** When the turn in flight started and last sent something. */
