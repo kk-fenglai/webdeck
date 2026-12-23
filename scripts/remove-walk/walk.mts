@@ -406,7 +406,7 @@ async function walk(engine: string, browser: any, view: View, kind: Kind) {
     await page.waitForTimeout(500);
     check("project: after a no it is still open, with its files", page.url().endsWith(p.path) && await exists() && await fate(own.name) === "kept");
     await w.open(p.path);
-    check("project: and opens after a reload", (await page.locator("header").innerText()).includes("要删的工程"));
+    check("project: and opens after a reload", (await page.getByRole("heading", { name: "要删的工程", exact: true }).count()) === 1);
     await remove();
     check("project: after a yes the home page opens", await page.waitForURL(/\/home(\?|$)/).then(() => true, () => false) && await page.getByLabel(t("要做什么"), { exact: true }).waitFor().then(() => true, () => false), page.url());
     await page.waitForLoadState("networkidle").catch(() => {});
@@ -415,7 +415,7 @@ async function walk(engine: string, browser: any, view: View, kind: Kind) {
     check("project: its own file is gone with it", !(await exists()) && await until(async () => await fate(own.name) === "gone"), await fate(own.name));
     check("project: the knowledge base file and the shared one stay", await fate(known.name) === "kept" && await fate(shared.name) === "kept" && await attached(q.id, shared));
     await w.open(p.path);
-    check("project: its old address shows nothing of it", !(await w.text()).includes("要删的工程") && !(await w.text()).includes("钛杯报价"));
+    check("project: its old address says that it is not there, and shows nothing of it", (await w.text()).includes(t("找不到这个页面")) && !(await w.text()).includes("要删的工程") && !(await w.text()).includes("钛杯报价"));
   });
 
   await w.context.close();

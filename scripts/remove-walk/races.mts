@@ -20,7 +20,7 @@ type Report = (what: string, ok: boolean, more?: unknown) => void;
 type Told = { status: number; deletes?: boolean; deleted?: boolean; error?: unknown };
 
 /** Checks a run with a gate reports; without one those about waiting are left out. */
-export const RACE_CHECKS = 18;
+export const RACE_CHECKS = 19;
 
 export async function races(report: Report, gate: Gate | null, ROUNDS = 40): Promise<void> {
   /** What the site logged as failed, by the state the database gave. */
@@ -148,9 +148,9 @@ export async function races(report: Report, gate: Gate | null, ROUNDS = 40): Pro
   }
   report(`all ${taken.length} projects that took a file up were then written with it`, taken.length > 0 && usable === taken.length, usable);
 
-  const ALL_GONE = "the project and its own files are gone, and the file shared with another project and the knowledge base file stay";
+  const ALL_GONE = "the project and its own files are gone, and the file shared with another project and the knowledge base file stay", FIRST = `${ALL_GONE}; the removal came first`, AFTER = `${ALL_GONE}; the deletion came first`;
   let turn = 0;
-  await repeat("one deletes the project while another removes a file of it", [ALL_GONE], async (pair) => {
+  await repeat("one deletes the project while another removes a file of it", [FIRST, AFTER], async (pair) => {
     const kind = turn++ % 4 < 2 ? "slides" : "page";
     const own = await upload(), second = await upload(), shared = await upload(), known = await upload("knowledge");
     const id = await project(kind, own, second, shared, known), other = await project("page", shared);
@@ -158,7 +158,7 @@ export async function races(report: Report, gate: Gate | null, ROUNDS = 40): Pro
     const fates = await Promise.all([own, second, shared, known].map(fate));
     const answered = "value" in b && (b.value.status === 200 || b.value.status === 404);
     const left = "value" in a && a.value.to?.pathname === (kind === "slides" ? "/slides" : "/home");
-    return left && answered && say(fates) === say(["gone", "gone", "kept", "kept"]) && !(await exists(id)) && await has(other, shared) ? ALL_GONE : say([a, b, fates]);
+    return left && answered && say(fates) === say(["gone", "gone", "kept", "kept"]) && !(await exists(id)) && await has(other, shared) ? ("value" in b && b.value.deleted ? FIRST : AFTER) : say([a, b, fates]);
   });
 
   const ONE_ASKED = "one is removed, the other person is asked again, and then it is deleted";
