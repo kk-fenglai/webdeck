@@ -37,7 +37,7 @@ before(async () => {
   await db.insert(members).values([{ orgId: "org", userId: "a", role: "admin" }, { orgId: "org", userId: "b", role: "admin" }]);
 });
 
-const VALUE = { key: "days", label: "交期", value: 30, unit: "天", source: null };
+const VALUE = { key: "days", label: "交期", value: 30, unit: "天", source: null, edited: null };
 async function deck() {
   const [row] = await db.insert(decks).values({ orgId: "org", ownerId: "a", kind: "slides", title: "报价", lang: "zh-CN", theme: "vault", markdown: MARKDOWN }).returning();
   await db.insert(deckValues).values({ deckId: row.id, key: "days", data: VALUE });
