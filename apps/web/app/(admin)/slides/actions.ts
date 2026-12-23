@@ -8,7 +8,6 @@ import { db, withTransaction } from "@/lib/db";
 import { deckPermissions, deckTranslations, deckValues, decks, departments, members, publications, users } from "@/lib/db/schema";
 import { memberOfSpace, requireProject, requireSpace, type Membership } from "@/lib/tenant";
 import { accessFor, loadSpace, requireLevel } from "@/lib/slides/permissions";
-import { forgetInternal } from "@/lib/slides/internal-choice";
 import { loadDeckData, restoreVersion } from "@/lib/slides/store";
 import { markOf, writeDraft } from "@/lib/slides/draft";
 import { applyManualEdit } from "@/lib/slides/studio";
@@ -19,7 +18,11 @@ import { keepVersion, revokePublication, snapshotLanguages } from "@/lib/publish
 import { acquireLock, busyMessage, lockHolderName, lockState, releaseLock } from "@/lib/pages/lock";
 import { translateMarkdown } from "@/lib/ai/translate";
 import { aiAvailable, describeAiError } from "@/lib/ai/client";
-import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
+import { publishFromForm } from "@/lib/slides/publish-form";
+import { saveInfo } from "@/lib/slides/info-form";
+import type { Edits, FormSaved } from "@/lib/form-edits";
+import { slidesInfoFields } from "@/lib/form-fields";
+import { answerForm } from "@/lib/save-form";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { reportDefaults } from "@/lib/slides/new-report";
 import { getLang } from "@/lib/i18n/server";
@@ -145,30 +148,10 @@ export async function updateValue(deckId: string, key: string, value: number | s
  * Renames the slides, sets who they are for, and files them under a department (or takes them out of one). Whoever may
  * edit may rename; changing the department or period changes who sees them, so that needs 可管理.
  */
-export async function updateReportInfo(deckId: string, input: { title: string; departmentId: string | null; period: string; customerName?: string; customerCountry?: string }): Promise<ActionResult<null>> {
-  return attempt(async () => {
+export async function updateReportInfo(deckId: string, edits: Edits): Promise<FormSaved> {
+  return answerForm(async () => {
     const { m, deck } = await slides(deckId, "edit");
-    const title = String(input.title ?? "").trim().slice(0, 120);
-    if (!title) throw new UserError(msg("project.name"));
-    const departmentId = input.departmentId || null;
-    const period = departmentId ? String(input.period ?? "").trim().slice(0, 32) : null;
-    if (departmentId !== deck.departmentId || period !== deck.period) {
-      await requireLevel(m.user.id, m.org.id, deck, "manage");
-      if (departmentId) {
-        const [dept] = await db.select({ id: departments.id }).from(departments)
-          .where(and(eq(departments.id, departmentId), eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).limit(1);
-        if (!dept || !period) throw new UserError(msg("department.period"));
-      }
-    }
-    const customer = (v: string | undefined, was: string | null) => (v === undefined ? was : v.trim().slice(0, 120) || null);
-    await db.update(decks).set({
-      title, departmentId, period, updatedAt: new Date(),
-      customerName: customer(input.customerName, deck.customerName), customerCountry: customer(input.customerCountry, deck.customerCountry),
-    }).where(eq(decks.id, deckId));
-    if (departmentId !== deck.departmentId) await forgetInternal(deckId);
-    revalidatePath(`/slides/${deckId}`);
-    revalidatePath("/home");
-    return null;
+    return saveInfo(m, deck, edits, slidesInfoFields);
   });
 }
 
@@ -258,25 +241,16 @@ async function formTarget(id: string, action: Action, tab: string) {
 }
 
 /**
- * Publishes the current slides (Markdown, numbers and translations) to the short link, with the link's password,
- * expiry and email gate. Creating the link needs 可管理, an editor may publish to a live one, and only 可管理 changes the
- * access settings (publishReportAs).
+ * Publishes the current slides (Markdown, numbers and translations) to the short link, with the changes to the link's
+ * password, expiry and email gate. Creating the link needs 可管理, an editor may publish to a live one, and only 可管理
+ * changes the access settings (publishFromForm). `mark` says which slides and numbers the dialog was about.
  */
-export async function publishSlides(formData: FormData) {
-  const id = String(formData.get("id"));
-  const { m, deck } = await formTarget(id, "edit", "publish");
-  const password = String(formData.get("password") ?? "");
-  const expires = String(formData.get("expiresAt") ?? "");
-  const mark = formData.get("mark");
-  const done = await publishReportAs(m.user.id, m.org, deck, {
-    password: password || undefined,
-    clearPassword: formData.get("clearPassword") === "on",
-    expiresAt: expires ? new Date(expires + "T23:59:59") : null,
-    requireEmail: formData.get("requireEmail") === "on",
-  }, typeof mark === "string" ? mark : undefined).catch((e) => { if (e instanceof PublishRefused) return e; throw e; });
-  if (done instanceof PublishRefused) redirect(`/slides/${id}?tab=publish&${errorQuery(done.said)}`);
-  revalidatePath(`/slides/${id}`);
-  redirect(`/slides/${id}?tab=publish&published=${done.outcome === "new" ? "1" : done.outcome}`);
+export async function publishSlides(id: string, mark: string, edits: Edits): Promise<FormSaved> {
+  if ((id as unknown) instanceof FormData) redirect(`/slides/${(id as unknown as FormData).get("id")}?tab=publish&${errorQuery(msg("form.outdated"))}`);
+  return answerForm(async () => {
+    const { m, deck } = await slides(id, "edit");
+    return publishFromForm(m, deck, edits, mark);
+  });
 }
 
 /** Turns the public link off (可管理 only). */

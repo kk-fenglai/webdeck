@@ -81,7 +81,7 @@ export default async function FreePage({ params, searchParams }: { params: Promi
       initialQuery={initialQuery}
       slots={canEdit ? {
         publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={htmlPlaceholders(current?.html ?? "")} published={initialQuery.published}
-          actions={{ publish: publishPage, revoke: revokePageLink }} canManage={access.level === "manage"} />,
+          actions={{ publish: publishPage.bind(null, deck.id), revoke: revokePageLink }} canManage={access.level === "manage"} />,
         analytics: <PageAnalyticsPanel pub={pub ?? null} />,
         answers: <PageAnswersPanel deckId={deck.id} pub={pub ?? null} />,
       } : null}
