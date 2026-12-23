@@ -56,7 +56,7 @@ test("a day or an hour taken in the server's time zone is refused, with what to 
     "export const a = (day) => new Date(`${day}T23:59:59`);",
     "export const a = Date.parse(\"2026-12-23T08:00\");",
   ]) assert.match(await told(code), /^This is a day or time in the server's zone/, code);
-  assert.match(await told("export const a = (day) => new Date(`${day}T00:00:00`);", "lib/form-fields.ts"), /^This is/, "only the one line there is let through");
+  assert.match(await told("export const endOfDay = (date) => new Date(`${date}T23:59:59`);", "lib/form-fields.ts"), /^This is/, "no file is let through");
 });
 
 test("UTC, moments and lengths of time pass", async () => {
