@@ -1,0 +1,296 @@
+// Two people open the same thing, the first saves, then the second saves without having seen it. The second must not
+// silently replace what the first wrote. Every action and route that can write is registered here: a new one fails this
+// test until someone says how it treats the case.
+// The database in this process has one connection, so two saves in the same instant cannot be tried here; that the
+// check and the write are one statement is what covers it.
+import { actAs, form } from "./test-session";
+import { migrated } from "./db/test-db";
+import test, { before } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { desc, eq } from "drizzle-orm";
+import { NextRequest } from "next/server";
+import { db } from "./db";
+import { decks, deckValues, deckVersions, members, orgs, productCards, publications, users } from "./db/schema";
+import { readMessage, sentence, type Message } from "./i18n/errors";
+
+const PAGES = ["# 第一页甲", "## 第二页乙\n\n交期 {{v:days}}", "## 第三页丙"];
+const MARKDOWN = `${PAGES.join("\n\n---\n\n")}\n`;
+const FIRST = MARKDOWN.replace("第一页甲", "第一页甲（甲改的）");
+const THIRD = MARKDOWN.replace("第三页丙", "第三页丙（乙改的）");
+const mark = (markdown: string) => createHash("sha256").update(markdown, "utf8").digest("hex");
+
+let slides: typeof import("../app/(admin)/slides/actions");
+let knowledge: typeof import("../app/(admin)/knowledge/actions");
+let chat: typeof import("../app/api/slides/[id]/chat/route");
+let store: typeof import("./slides/store");
+let connector: typeof import("./connector/pages");
+let org: typeof orgs.$inferSelect;
+before(async () => {
+  await migrated();
+  [slides, knowledge, chat, store, connector] = await Promise.all([import("../app/(admin)/slides/actions"), import("../app/(admin)/knowledge/actions"), import("../app/api/slides/[id]/chat/route"), import("./slides/store"), import("./connector/pages")]);
+  await db.insert(users).values([{ id: "a", email: "a@example.com", name: "甲" }, { id: "b", email: "b@example.com", name: "乙" }]);
+  [org] = await db.insert(orgs).values({ id: "org", name: "Kaiyue", slug: "kaiyue" }).returning();
+  await db.insert(members).values([{ orgId: "org", userId: "a", role: "admin" }, { orgId: "org", userId: "b", role: "admin" }]);
+});
+
+const VALUE = { key: "days", label: "交期", value: 30, unit: "天", source: null, edited: null };
+async function deck() {
+  const [row] = await db.insert(decks).values({ orgId: "org", ownerId: "a", kind: "slides", title: "报价", lang: "zh-CN", theme: "vault", markdown: MARKDOWN }).returning();
+  await db.insert(deckValues).values({ deckId: row.id, key: "days", data: VALUE });
+  return row;
+}
+const read = async (id: string) => (await db.select().from(decks).where(eq(decks.id, id)))[0];
+const versions = (id: string) => db.select().from(deckVersions).where(eq(deckVersions.deckId, id)).orderBy(desc(deckVersions.version));
+
+/** Runs an action as `who`: true when it says it saved, or what it told the person. */
+async function saves(who: string, run: () => Promise<{ ok: true } | { ok: false; error: Message }>): Promise<true | Message> {
+  const { value } = await actAs(who, run);
+  return value!.ok ? true : value!.error;
+}
+const saveText = (who: string, id: string, markdown: string, base = mark(MARKDOWN)) => saves(who, () => slides.saveReportText(id, markdown, base));
+const turn = async (row: typeof decks.$inferSelect, slideIndex: number | null, written: string[]) => store.saveTurn({
+  deck: row, org, userId: "a", instruction: "改一下", slideIndex, slides: written, values: [], charts: [], reply: "已改好", lang: null, noticeLang: "zh", rejected: [], userText: "",
+});
+const send = (who: string, id: string, body: object) => actAs(who, async () => {
+  const res = await chat.POST(new NextRequest(`http://localhost:3000/api/slides/${id}/chat`, { method: "POST", body: JSON.stringify(body) }), { params: Promise.resolve({ id }) });
+  return { status: res.status, text: await res.text() };
+});
+
+type Editors = {
+  first: () => Promise<true | Message>; second: () => Promise<true | Message>;
+  /** Everything of theirs that is kept where people see it, and the words each of them wrote. */
+  now: () => Promise<string>; words: [string, string];
+};
+/** Both have opened it when a case returns. */
+const CASES: Record<string, () => Promise<Editors>> = {
+  async "text typed in the studio"() {
+    const { id } = await deck();
+    return { first: () => saveText("a", id, FIRST), second: () => saveText("b", id, THIRD), now: async () => (await read(id)).markdown, words: ["（甲改的）", "（乙改的）"] };
+  },
+  async "one number"() {
+    const { id } = await deck();
+    const to = (who: string, value: number) => saves(who, () => slides.updateValue(id, "days", value, 30));
+    return { first: () => to("a", 45), second: () => to("b", 60), now: async () => JSON.stringify((await db.select().from(deckValues).where(eq(deckValues.deckId, id)))[0].data), words: ['"value":45', '"value":60'] };
+  },
+  async "going back to an earlier version"() {
+    const row = await deck();
+    await turn(row, 2, ["## 第三页丙（乙要的旧版）"]);
+    await turn(await read(row.id), 2, [PAGES[2]]);
+    return { first: () => saveText("a", row.id, FIRST), second: () => saves("b", () => slides.restoreSlidesVersion(row.id, 1, mark(MARKDOWN))), now: async () => (await read(row.id)).markdown, words: ["（甲改的）", "（乙要的旧版）"] };
+  },
+  async "a slide the AI changes, chosen on a page that has moved on"() {
+    const { id } = await deck();
+    const second = async () => {
+      const { value } = await send("b", id, { message: "写得更短", slideIndex: 0, mark: mark(MARKDOWN) });
+      return value!.status === 200 ? true : readMessage((JSON.parse(value!.text) as { error: unknown }).error);
+    };
+    return { first: () => saveText("a", id, `${PAGES[1]}（甲改的）\n\n---\n\n${PAGES[2]}\n`), second, now: async () => (await read(id)).markdown, words: ["（甲改的）", "revised"] };
+  },
+  async "Claude's connector"() {
+    const row = await deck();
+    const m = { user: { id: "a", email: "a@example.com", name: "甲" }, org, member: (await db.select().from(members).where(eq(members.userId, "a")))[0] };
+    const second = () => connector.updatePage(m as never, { id: row.id, revision: row.updatedAt.toISOString(), slide: { number: 3, markdown: "## 第三页丙（乙改的）" } })
+      .then(() => true as const, () => ({ code: "page.stale" }) as Message);
+    return { first: () => saveText("a", row.id, FIRST), second, now: async () => (await read(row.id)).markdown, words: ["（甲改的）", "（乙改的）"] };
+  },
+  async "a product card"() {
+    const [card] = await db.insert(productCards).values({ orgId: "org", model: "VB-500", name: "保温杯", specs: {}, leadTime: { value: "20 天" }, moq: { value: "500" } }).returning();
+    const save = (who: string, leadTime: string, moq: string) => async () => {
+      await actAs(who, () => knowledge.updateCard("org", form({ cardId: card.id, model: "VB-500", name: "保温杯", leadTime, moq })));
+      return true as const;
+    };
+    return { first: save("a", "35 天", "500"), second: save("b", "20 天", "900"), now: async () => JSON.stringify((await db.select().from(productCards).where(eq(productCards.id, card.id)))[0]), words: ["35 天", "900"] };
+  },
+};
+/** Cases that still lose the first person's words, each with the PR that is to mend it. */
+const KNOWN_GAPS: Record<string, string> = { "a product card": "every form that is saved whole: the pull request after this one" };
+
+for (const [name, open] of Object.entries(CASES)) test(`${name}: whoever saves second does not silently replace what the first saved`, { todo: KNOWN_GAPS[name] }, async () => {
+  const { first, second, now, words } = await open();
+  assert.equal(await first(), true);
+  assert.ok((await now()).includes(words[0]), "the first save is there");
+  const told = await second();
+  const kept = await now();
+  assert.ok(kept.includes(words[0]), `the first one's words are gone: ${kept}`);
+  if (told === true) assert.ok(kept.includes(words[1]), "the second was told it was saved");
+  else for (const lang of ["zh", "en"] as const) assert.notEqual(sentence(lang, told), sentence(lang, readMessage(null)), "the second is told why");
+});
+
+test("one person typing fast does not collide with themselves", async () => {
+  const { id } = await deck();
+  let base = mark(MARKDOWN);
+  for (const typed of ["第一", "第一页", "第一页改"]) {
+    const { value } = await actAs("a", () => slides.saveReportText(id, MARKDOWN.replace("第一页甲", typed), base));
+    assert.ok(value!.ok);
+    base = value!.value.mark;
+  }
+  assert.ok((await read(id)).markdown.includes("第一页改"));
+});
+
+test("a new name, theme or publication is no reason to refuse the text typed next", async () => {
+  const { id } = await deck();
+  await actAs("b", () => slides.updateReportInfo(id, { title: "新名字", departmentId: null, period: "" }));
+  await actAs("b", () => slides.setReportTheme(id, "signal"));
+  await actAs("b", () => slides.publishSlides(form({ id })));
+  assert.equal((await db.select().from(publications).where(eq(publications.deckId, id))).length, 1);
+  assert.equal(await saveText("a", id, FIRST), true);
+  assert.equal((await read(id)).title, "新名字");
+});
+
+test("a save whose answer got lost can be sent again", async () => {
+  const { id } = await deck();
+  assert.equal(await saveText("a", id, FIRST), true);
+  assert.equal(await saveText("a", id, FIRST), true);
+});
+
+test("a page opened before this check existed sends no mark: it is refused and changes nothing", async () => {
+  const { id } = await deck();
+  assert.notEqual(await saves("a", () => slides.saveReportText(id, FIRST, undefined as never)), true);
+  assert.equal((await read(id)).markdown, MARKDOWN);
+});
+
+test("while the AI writes, no save is accepted that it would replace", async () => {
+  const { id } = await deck();
+  const writing = send("a", id, { message: "全部重写", slideIndex: null });
+  while (!(await read(id)).lockedBy) await new Promise((r) => setTimeout(r, 5));
+  const told = await saveText("b", id, THIRD);
+  await writing;
+  assert.notEqual(told, true);
+  const { markdown } = await read(id);
+  assert.ok(markdown.includes("第三季度经营汇报"), markdown);
+  // the same words, saved over what the AI wrote without having seen it
+  assert.notEqual(await saveText("b", id, THIRD), true);
+  assert.equal((await read(id)).markdown, markdown);
+});
+
+// The lock can run out before a turn does, so what it wrote may meet a draft that moved on.
+test("the AI's slide goes in beside what was changed on another slide meanwhile, also when its slide has moved", async () => {
+  const row = await deck();
+  await db.update(decks).set({ markdown: FIRST }).where(eq(decks.id, row.id));
+  await turn(row, 2, ["## 第三页（AI 写的）"]);
+  let { markdown } = await read(row.id);
+  assert.ok(markdown.includes("（甲改的）") && markdown.includes("（AI 写的）") && !markdown.includes("第三页丙"), markdown);
+
+  const moved = await deck();
+  await db.update(decks).set({ markdown: `${PAGES[1]}\n\n---\n\n${PAGES[2]}\n` }).where(eq(decks.id, moved.id));
+  await turn(moved, 2, ["## 第三页（AI 写的）"]);
+  ({ markdown } = await read(moved.id));
+  assert.equal(markdown, `${PAGES[1]}\n\n---\n\n## 第三页（AI 写的）\n`);
+});
+
+for (const [what, slideIndex] of [["the whole deck", null], ["the same slide", 0]] as const) test(`the AI wrote ${what} while it was changed: the draft stays, and what the AI wrote is a version to go back to`, async () => {
+  const row = await deck();
+  await db.update(decks).set({ markdown: FIRST }).where(eq(decks.id, row.id));
+  const saved = await turn(row, slideIndex, ["# 第一页（AI 写的）"]);
+  assert.equal((await read(row.id)).markdown, FIRST);
+  assert.equal(saved.markdown, FIRST);
+  const [kept] = await versions(row.id);
+  assert.ok(kept.markdown.includes("（AI 写的）"));
+  assert.ok(saved.notices.some((n) => n.includes(`第 ${kept.version} 版`)), String(saved.notices));
+  const { value } = await actAs("a", () => slides.restoreSlidesVersion(row.id, kept.version, mark(FIRST)));
+  assert.ok(value!.ok);
+  assert.ok((await read(row.id)).markdown.includes("（AI 写的）"));
+});
+
+test("choosing my words over someone else's keeps theirs as a version, and theirs over mine keeps mine", async () => {
+  const { id } = await deck();
+  await saveText("a", id, FIRST);
+  assert.equal(await saves("b", () => slides.saveReportText(id, THIRD, mark(FIRST), { keepReplaced: true })), true);
+  assert.equal((await read(id)).markdown, THIRD);
+  assert.equal((await versions(id))[0].markdown, FIRST);
+  assert.equal(await saves("b", () => slides.keepReportText(id, FIRST.replace("第二页乙", "第二页（没存上的）"))), true);
+  assert.equal((await read(id)).markdown, THIRD);
+  assert.ok((await versions(id))[0].markdown.includes("（没存上的）"));
+});
+
+test("publishing slides or numbers that changed since the dialog showed them asks to look first", async () => {
+  const { id } = await deck();
+  const { publishMark } = await import("./slides/draft");
+  const seen = async () => publishMark((await read(id)).markdown, await store.loadDeckData(id));
+  const publish = async (shown: string) => (await actAs("a", () => slides.publishSlides(form({ id, mark: shown })))).to!.searchParams;
+  const before = await seen();
+  await saveText("b", id, FIRST);
+  assert.match((await publish(before)).get("error") ?? "", /slides\.changed/);
+  const text = await seen();
+  await actAs("b", () => slides.updateValue(id, "days", 45, 30));
+  assert.match((await publish(text)).get("error") ?? "", /slides\.changed/);
+  assert.equal((await db.select().from(publications).where(eq(publications.deckId, id))).length, 0);
+  assert.equal((await publish(await seen())).get("published"), "1");
+});
+
+type How = { case: keyof typeof CASES & string } | { safe: string } | { gap: string };
+const FORM = (which: string, loses: string): How => ({ gap: `${which}: ${loses}` });
+const own = "makes something new", removes = "removes one thing", one = "sets one value the person just picked, so the last choice counts";
+/** How each way to write treats someone who has not seen the last change. */
+const WRITERS: Record<string, Record<string, How>> = {
+  "app/(admin)/slides/actions.ts": {
+    startReport: { safe: own }, createReport: { safe: own }, reportOptions: { safe: "reads" }, loadShare: { safe: "reads" }, searchCollaborators: { safe: "reads" },
+    saveReportText: { case: "text typed in the studio" }, keepReportText: { safe: "adds a version, the draft stays" }, updateValue: { case: "one number" }, restoreSlidesVersion: { case: "going back to an earlier version" },
+    updateReportInfo: FORM("slide info", "title, department, period and customer are all written, so a name changed elsewhere goes back"),
+    publishSlides: { gap: "publish settings: the content is checked (tested above), but expiry and the email gate are written whole, so a date set elsewhere goes back" },
+    setReportTheme: { safe: one }, submitReport: { safe: one }, setVisibility: { safe: one }, grant: { safe: one }, revoke: { safe: removes }, revokeSlidesLink: { safe: one }, deleteReport: { safe: removes },
+    translateSlides: { safe: "machine translation of the saved slides; nobody edits it by hand" }, translateAllStaleSlides: { safe: "as translateSlides" }, removeSlidesTranslation: { safe: removes }, republishSlidesLanguages: { safe: "copies what is saved to the link" },
+  },
+  "app/(admin)/pages/actions.ts": {
+    startPage: { safe: own }, createPage: { safe: own }, revokePageLink: { safe: one }, deletePage: { safe: removes },
+    restorePageVersion: { safe: "a free page changes only by new versions, so what was replaced is in the list" },
+    publishPage: FORM("publish settings of a free page", "expiry and the email gate are written whole, so a date set elsewhere goes back"),
+    updatePageInfo: FORM("page info", "title and department are both written, so a name changed elsewhere goes back"),
+  },
+  "app/(admin)/knowledge/actions.ts": {
+    addUploads: { safe: own }, importUrl: { safe: own }, createCard: { safe: own }, deleteFile: { safe: removes }, deleteCard: { safe: removes }, removeTerm: { safe: removes },
+    reextract: { safe: "says before it starts that edited cards are lost" }, addColumnBack: { safe: "says before it starts that edited cards are lost" }, setApproved: { safe: one }, approveAll: { safe: one },
+    updateCard: FORM("product card", "every field is written, so a price, lead time or approval changed elsewhere goes back, and specs past the 20th are dropped"),
+    addTerm: FORM("glossary", "adding a term that exists replaces all its translations and its note without saying so"),
+  },
+  "app/(admin)/settings/actions.ts": {
+    invite: { safe: own }, addChannel: { safe: own }, testChannel: { safe: "saves nothing" }, removeMember: { safe: removes }, removeChannel: { safe: removes }, setRole: { safe: one }, toggleEmail: { safe: one },
+    updateBrand: FORM("company and brand", "every field is written, and the settings it shares with the company defaults go back with it"),
+    saveDocDefaults: FORM("company defaults", "all five are written, and the settings it shares with company and brand go back with it"),
+  },
+  "app/(admin)/settings/departments/actions.ts": {
+    archiveDepartment: { safe: one }, setDepartmentMember: { safe: one },
+    saveDepartment: FORM("department", "name and cadence are both written, so one changed elsewhere goes back"),
+    saveSpaceSettings: FORM("department security", "all four are written, so a download switched off elsewhere comes back on"),
+  },
+  "app/(admin)/settings/account/actions.ts": {
+    setLanguage: { safe: one }, setPassword: { safe: "asks for the password it replaces" }, requestEmailChange: { safe: one }, cancelEmailChange: { safe: removes },
+    updateProfile: FORM("own profile", "name and title are both written; only oneself in two windows"),
+  },
+  "app/(admin)/settings/token-actions.ts": { createApiToken: { safe: own }, revokeApiToken: { safe: removes } },
+  "app/(admin)/space-actions.ts": { switchSpace: { safe: one } },
+  "app/(auth)/login/actions.ts": { sendLink: { safe: "signs in" }, passwordLogin: { safe: "signs in" }, register: { safe: own } },
+  "app/onboarding/actions.ts": { createCompany: { safe: own }, skipCompany: { safe: own }, joinTeam: { safe: own } },
+  "app/api/slides/[id]/chat/route.ts": { POST: { case: "a slide the AI changes, chosen on a page that has moved on" } },
+  "app/api/slides/[id]/files/route.ts": { POST: { safe: own }, PATCH: { safe: one }, DELETE: { safe: "takes one file off the project; the slides, their numbers and the replies stay as they are" } },
+  "app/api/pages/[id]/chat/route.ts": { POST: { safe: "createPageVersion refuses a base that is not current (save-errors.test.ts)" } },
+  "app/api/mcp/route.ts": { POST: { case: "Claude's connector" }, DELETE: { safe: "saves nothing" } },
+  "app/api/mcp/files/route.ts": { POST: { safe: own } },
+  "app/api/uploads/route.ts": { POST: { safe: own }, PUT: { safe: own } },
+  "app/p/[slug]/route.ts": { POST: { safe: "opens the link's gate for one reader" } },
+  "app/p/[slug]/answers/route.ts": { POST: { safe: own } },
+  "app/api/t/route.ts": { POST: { safe: "counts a visit" } },
+};
+/** Actions written inside a page: how many, all of which only call the ones above. */
+const INLINE: Record<string, number> = { "app/(admin)/settings/departments/page.tsx": 8, "app/(admin)/layout.tsx": 1 };
+
+test("every action and route that can write is registered here", () => {
+  const web = fileURLToPath(new URL("../", import.meta.url));
+  const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "app", "lib", "components"], { cwd: web, encoding: "utf8" }).split("\n").filter((f) => /\.tsx?$/.test(f) && !f.endsWith(".test.ts"));
+  const found: Record<string, string[]> = {}, inline: Record<string, number> = {};
+  for (const f of files) {
+    const src = readFileSync(web + f, "utf8");
+    const names = /^\s*"use server"/.test(src) ? [...src.matchAll(/^export (?:async function|const) (\w+)/gm)].map((m) => m[1])
+      : /\/route\.ts$/.test(f) ? [...src.matchAll(/^export (?:async function|const) (POST|PUT|PATCH|DELETE)\b/gm)].map((m) => m[1]) : [];
+    if (names.length) found[f] = names.sort();
+    const within = /^\s*"use server"/.test(src) ? 0 : src.split('"use server"').length - 1;
+    if (within) inline[f] = within;
+  }
+  assert.deepEqual(found, Object.fromEntries(Object.entries(WRITERS).map(([f, names]) => [f, Object.keys(names).sort()])));
+  assert.deepEqual(inline, INLINE);
+  for (const how of Object.values(WRITERS).flatMap((names) => Object.values(names))) if ("case" in how) assert.ok(how.case in CASES, how.case);
+});

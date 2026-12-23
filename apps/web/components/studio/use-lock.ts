@@ -28,13 +28,16 @@ export function useLock(o: { deckId: string; initial: LockView; ownTurn: boolean
   const { deckId, ownTurn } = o;
   const [lock, setState] = useState(() => onThisClock(o.initial));
   const setLock = useCallback((view: LockView) => setState((before) => onThisClock(view, before)), []);
-  const latest = useRef({ lock, onRead: o.onRead });
-  useEffect(() => { latest.current = { lock, onRead: o.onRead }; });
+  const latest = useRef({ lock, onRead: o.onRead, ownTurn });
+  useEffect(() => { latest.current = { lock, onRead: o.onRead, ownTurn }; });
   const refreshLock = useCallback(async () => {
     const res = await fetch(`/api/pages/${deckId}/lock`, { cache: "no-store" }).catch(() => null);
     if (!res?.ok) return;
-    const { lock: before, onRead } = latest.current;
-    const next = onThisClock((await res.json()) as LockView, before);
+    const view = (await res.json()) as LockView;
+    const { lock: before, onRead, ownTurn } = latest.current;
+    // this studio's own turn began meanwhile, and its events say how it goes
+    if (ownTurn) return;
+    const next = onThisClock(view, before);
     setState(next);
     onRead(next, before);
   }, [deckId]);
@@ -45,7 +48,10 @@ export function useLock(o: { deckId: string; initial: LockView; ownTurn: boolean
     const timer = lock.state === "free" ? undefined : setInterval(poll, HELD_POLL_MS);
     document.addEventListener("visibilitychange", poll);
     window.addEventListener("focus", poll);
-    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", poll); window.removeEventListener("focus", poll); };
+    // back to a page the browser had put aside whole
+    const onShow = (e: PageTransitionEvent) => { if (e.persisted) poll(); };
+    window.addEventListener("pageshow", onShow);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", poll); window.removeEventListener("focus", poll); window.removeEventListener("pageshow", onShow); };
   }, [ownTurn, lock.state, refreshLock]);
 
   return { lock, setLock, refreshLock };

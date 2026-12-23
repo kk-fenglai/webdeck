@@ -12,6 +12,7 @@ import { AnalyticsPanel } from "./analytics-panel";
 import { TranslationsPanel } from "./translations-panel";
 import { loadDeckData } from "@/lib/slides/store";
 import { liveIsOutdated } from "@/lib/slides/live";
+import { markOf, publishMark } from "@/lib/slides/draft";
 import { slidePlaceholders } from "@/lib/slides/placeholders";
 import { lockView } from "@/lib/pages/lock";
 import { parseTheme } from "@webdeck/deck";
@@ -47,7 +48,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
     loadDeckData(deck.id),
     db.select().from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
     db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name }).from(deckSources).innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deck.id)),
-    db.select({ version: deckVersions.version, note: deckVersions.note, createdAt: deckVersions.createdAt, slideTitles: deckVersions.slideTitles }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(30),
+    db.select({ id: deckVersions.id, version: deckVersions.version, note: deckVersions.note, createdAt: deckVersions.createdAt, slideTitles: deckVersions.slideTitles }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(30),
     db.select().from(publications).where(eq(publications.deckId, deck.id)).limit(1),
     deck.departmentId ? db.select({ name: departments.name }).from(departments).where(eq(departments.id, deck.departmentId)).limit(1) : Promise.resolve([]),
     db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, deck.ownerId)).limit(1),
@@ -76,7 +77,8 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
     ? await db.select({ markdown: deckVersions.markdown, html: deckVersions.html, data: deckVersions.data }).from(deckVersions).where(eq(deckVersions.id, live.versionId)).limit(1)
     : [];
   const outdated = !!liveVersion && liveIsOutdated({ title: deck.title, theme: parseTheme(deck.theme), markdown: deck.markdown, data }, liveVersion);
-  const latest = versions[0];
+  // a version kept beside the draft can be newer than the one the draft came from
+  const current = versions.find((v) => v.id === deck.currentVersionId) ?? versions[0];
   const error = errorInUrl(initialQuery.error);
 
   return (
@@ -87,6 +89,8 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
       }}
       themeCss={themeCss(deck.theme)}
       markdown={deck.markdown}
+      mark={markOf(deck.markdown)}
+      changedAt={deck.updatedAt.toISOString()}
       data={data}
       messages={messages.map((msg) => ({
         id: msg.id, role: msg.role, content: msg.content, slideIndex: msg.slideIndex, notices: msg.notices ?? undefined,
@@ -100,13 +104,14 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
       watermark={watermark}
       brand={{ primary: m.org.brand.primary, secondary: m.org.brand.secondary }}
       versions={versions.map((v) => ({ version: v.version, note: v.note ?? "", at: v.createdAt.toISOString() }))}
+      currentVersion={current?.version ?? null}
       publication={live ? { url: shareUrl(live.slug), version: live.version, outdated } : null}
       lock={lock}
       initialQuery={initialQuery}
       slots={canEdit ? {
         publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={slidePlaceholders(deck.markdown, data)} published={initialQuery.published}
-          actions={{ publish: publishSlides, revoke: revokeSlidesLink }} canManage={access.level === "manage"} />,
-        analytics: <AnalyticsPanel deck={deck} pub={pub ?? null} slideTitles={latest?.slideTitles ?? []} />,
+          actions={{ publish: publishSlides, revoke: revokeSlidesLink }} canManage={access.level === "manage"} mark={publishMark(deck.markdown, data)} />,
+        analytics: <AnalyticsPanel deck={deck} pub={pub ?? null} slideTitles={current?.slideTitles ?? []} />,
         languages: <TranslationsPanel deck={deck} pub={pub ?? null} translations={translations} publishedLangs={publishedLangs}
           msg={{ done: initialQuery.done, error: initialQuery.tab === "languages" ? error : null }} />,
       } : null}

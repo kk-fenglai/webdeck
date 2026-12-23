@@ -1,4 +1,4 @@
-// WebDeck's own rules: one way to the server log, one way out to other services, no text squeezed to a strip, one way for made content into a browser. eslint.config.mjs includes them, and `npm run lint:rules` runs them
+// WebDeck's own rules: one way to the server log, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides. eslint.config.mjs includes them, and `npm run lint:rules` runs them
 // alone before every build, where nothing in a file can switch them off (--no-inline-config).
 import { dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -124,6 +124,50 @@ const madeContentKeptApart = {
   rules: { "webdeck-content/made-content": "error" },
 };
 
+const writerMessage = "Write a deck's Markdown with writeDraft from @/lib/slides/draft: it names the Markdown that was changed and leaves a draft alone that moved on since. Written any other way, the last to save silently replaces what someone else wrote.";
+const DRAFT_WRITER = "lib/slides/draft.ts";
+const isDecks = (node) => (node?.type === "Identifier" && node.name === "decks") || (node?.type === "MemberExpression" && node.property.name === "decks");
+/** Whether what is written can be read here, and has no Markdown in it. */
+const leavesMarkdown = (node) => {
+  if (node?.type === "ObjectExpression") return node.properties.every((p) => (p.type === "SpreadElement" ? leavesMarkdown(p.argument) : (!p.computed || text(p.key) !== undefined) && (p.key.name ?? text(p.key)) !== "markdown"));
+  if (node?.type === "ConditionalExpression") return leavesMarkdown(node.consequent) && leavesMarkdown(node.alternate);
+  return false;
+};
+
+const oneWriter = {
+  create(context) {
+    if (relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/") === DRAFT_WRITER) return {};
+    const refuse = (node) => context.report({ node, message: writerMessage });
+    const words = (node, value) => { if (/\bupdate\s+(?:only\s+)?(?:"?public"?\.)?"?decks\b/i.test(value)) refuse(node); };
+    return {
+      "CallExpression[callee.property.name='update']"(node) {
+        if (!isDecks(node.arguments[0])) return;
+        const set = node.parent.type === "MemberExpression" && node.parent.property.name === "set" && node.parent.parent.type === "CallExpression" ? node.parent.parent : null;
+        if (!set || !leavesMarkdown(set.arguments[0])) refuse(node);
+      },
+      "CallExpression[callee.property.name='onConflictDoUpdate']"(node) {
+        for (let at = node.callee.object; at; at = at.callee?.object ?? at.object) if (at.type === "CallExpression" && at.callee.property?.name === "insert" && isDecks(at.arguments[0])) refuse(node);
+      },
+      // under another name the lines above would not know it
+      "ImportSpecifier[imported.name='decks']": (node) => { if (node.local.name !== "decks") refuse(node); },
+      "VariableDeclarator[init.name='decks']": refuse,
+      Literal: (node) => { if (typeof node.value === "string") words(node, node.value); },
+      TemplateElement: (node) => words(node, node.value.raw),
+      // sql`update ${decks} …`
+      TemplateLiteral: (node) => { if (node.quasis.some((q, i) => /\bupdate\s+(?:only\s+)?$/i.test(q.value.raw) && isDecks(node.expressions[i]))) refuse(node); },
+    };
+  },
+};
+
+const slidesHaveOneWriter = {
+  name: "webdeck/one-writer",
+  files: oneLog.files,
+  // scripts/ and tests for the reason above
+  ignores: ["scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-draft": { rules: { "one-writer": oneWriter } } },
+  rules: { "webdeck-draft/one-writer": "error" },
+};
+
 const oneWayOut = {
   name: "webdeck/one-way-out",
   files: oneLog.files,
@@ -160,7 +204,7 @@ const roomForText = {
   rules: { "layout/no-strips": "error" },
 };
 
-export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart];
+export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter];
 
 const lintRules = [
   { ignores: [".next/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },

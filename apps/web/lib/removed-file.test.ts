@@ -7,6 +7,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { ask, call, GOOD, model, project, routes, turn, viewer, who } from "./test-turns";
 import { db } from "./db";
 import { blobs, deckMessages, decks, deckSources, deckValues, generations, knowledgeFiles } from "./db/schema";
+import { markOf } from "./slides/draft";
 import { extractContent } from "./extract/text";
 
 /** Of the removed file: its code word, its price, and the total worked out from that price. */
@@ -106,7 +107,7 @@ test("an earlier version made current again does not bring its figures back to t
   const { id, theirs, contract } = await written();
   for (const f of [theirs, contract]) await remove(id, f);
   await turn("slides", id);
-  assert.ok(await restoreVersion(id, who().org, who().user.id, 1));
+  assert.ok(await restoreVersion(id, who().org, who().user.id, 1, markOf((await db.select().from(decks).where(eq(decks.id, id)))[0].markdown)));
   assert.equal((await db.select().from(deckValues).where(eq(deckValues.deckId, id))).length, 4, "the figures are back on the slides");
   assert.doesNotMatch((await turn("slides", id, { slideIndex: 3 })).prompt, SECRET);
 });
