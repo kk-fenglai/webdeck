@@ -2,7 +2,7 @@
 // given it until someone who edits the project includes it. Runs the real chat routes and the connector on a real
 // database; a server in this process plays the model and keeps what it was sent.
 import "next/dist/server/node-environment-baseline";
-import { migrated } from "./db/test-db";
+import { migrated, rowsText } from "./db/test-db";
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -110,7 +110,7 @@ async function turn(kind: "slides" | "page", id: string, how: { answer?: string;
 const choose = (id: string, fileId: string, include: boolean, as?: string) => ask(routes.choose, id, { fileId, include }, as);
 const errorOf = async (fileId: string) => (await db.select({ error: knowledgeFiles.error }).from(knowledgeFiles).where(eq(knowledgeFiles.id, fileId)))[0].error;
 /** Everything kept about a project's turns. */
-const kept = async (deckId: string) => JSON.stringify([await db.select().from(generations).where(eq(generations.deckId, deckId)), await db.select().from(deckMessages).where(eq(deckMessages.deckId, deckId)), await db.select().from(deckValues).where(eq(deckValues.deckId, deckId))]);
+const kept = async (deckId: string) => rowsText([await db.select().from(generations).where(eq(generations.deckId, deckId)), await db.select().from(deckMessages).where(eq(deckMessages.deckId, deckId)), await db.select().from(deckValues).where(eq(deckValues.deckId, deckId))]);
 const LEFT_OUT = /Left out on purpose[^\n]*?内部成本价\(USD\)/;
 
 for (const kind of ["slides", "page"] as const) {
@@ -391,4 +391,24 @@ test("a name never carries a figure into the prompt", () => {
 test("a document has no columns: every system prompt asks to leave out what it marks as internal", async () => {
   const slides = await import("./ai/slides"), page = await import("./ai/page");
   for (const prompt of [slides.PAGE_SYSTEM, slides.REPORT_SYSTEM, page.DRAFT_SYSTEM, page.EDIT_SYSTEM, page.REWRITE_SYSTEM]) assert.match(prompt, /marks as internal, confidential or not to be shared[^\n]*unless the instruction asks/);
+});
+
+test("a time that reads like the cost is not taken for a cost that was kept, and a kept cost is found in every table", async () => {
+  const time = new Date("2026-12-01T00:00:12.832Z");
+  assert.ok(JSON.stringify(time).includes(COST));
+  const file = await sheetFile(PRICES);
+  const leaks: Record<string, (id: string) => Promise<unknown>> = {
+    "a run": (id) => db.update(generations).set({ input: { cost: 2.83 } }).where(eq(generations.deckId, id)),
+    "a message": (id) => db.update(deckMessages).set({ content: `成本 ${COST}` }).where(eq(deckMessages.deckId, id)),
+    "a value": (id) => db.insert(deckValues).values({ deckId: id, key: "cost", data: { key: "cost", label: "成本", value: 2.83, source: at(file, "C2"), edited: null } }),
+  };
+  for (const [where, leak] of Object.entries(leaks)) {
+    const id = await project("slides", file);
+    await turn("slides", id);
+    await db.update(generations).set({ createdAt: time }).where(eq(generations.deckId, id));
+    await db.update(deckMessages).set({ createdAt: time }).where(eq(deckMessages.deckId, id));
+    assert.ok(!(await kept(id)).includes(COST), "the time was taken for the cost");
+    await leak(id);
+    assert.ok((await kept(id)).includes(COST), `the cost in ${where} was not found`);
+  }
 });

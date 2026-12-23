@@ -11,11 +11,14 @@ import { pageLang } from "@/lib/first-turn";
 import { createPageVersion, revokePublication } from "@/lib/publish";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
 import { requireLevel } from "@/lib/slides/permissions";
-import { forgetInternal } from "@/lib/slides/internal-choice";
 import { UserError } from "@/lib/errors";
 import type { Action } from "@/lib/slides/permissions-core";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
-import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
+import { publishFromForm } from "@/lib/slides/publish-form";
+import { saveInfo } from "@/lib/slides/info-form";
+import type { Edits, FormSaved } from "@/lib/form-edits";
+import { pageInfoFields } from "@/lib/form-fields";
+import { answerForm } from "@/lib/save-form";
 import type { ActionResult } from "@/app/(admin)/slides/actions";
 import { errorQuery, msg, type Message } from "@/lib/i18n/errors";
 
@@ -82,24 +85,16 @@ export async function createPage(space: string, formData: FormData) {
 }
 
 /**
- * The publish dialog's form: publishes the page's current version to its short link with the link's password, expiry
- * and email gate. Who may create or update the link follows publishProblem (creating it needs 可管理); only 可管理
- * changes the access settings, an editor's publish keeps them (publishReportAs).
+ * The publish dialog's form: publishes the page's current version to its short link with the changes to the link's
+ * password, expiry and email gate. Who may create or update the link follows publishProblem (creating it needs 可管理);
+ * only 可管理 changes the access settings, an editor's publish keeps them (publishFromForm).
  */
-export async function publishPage(formData: FormData) {
-  const id = String(formData.get("id"));
-  const { m, deck } = await publishTarget(id, "edit");
-  const password = String(formData.get("password") ?? "");
-  const expires = String(formData.get("expiresAt") ?? "");
-  const done = await publishReportAs(m.user.id, m.org, deck, {
-    password: password || undefined,
-    clearPassword: formData.get("clearPassword") === "on",
-    expiresAt: expires ? new Date(expires + "T23:59:59") : null,
-    requireEmail: formData.get("requireEmail") === "on",
-  }).catch((e) => { if (e instanceof PublishRefused) return e; throw e; });
-  if (done instanceof PublishRefused) redirect(`/pages/${id}?tab=publish&${errorQuery(done.said)}`);
-  revalidatePath(`/pages/${id}`);
-  redirect(`/pages/${id}?tab=publish&published=${done.outcome === "new" ? "1" : done.outcome}`);
+export async function publishPage(id: string, edits: Edits): Promise<FormSaved> {
+  if ((id as unknown) instanceof FormData) redirect(`/pages/${(id as unknown as FormData).get("id")}?tab=publish&${errorQuery(msg("form.outdated"))}`);
+  return answerForm(async () => {
+    const { m, deck } = await page(id, "edit");
+    return publishFromForm(m, deck, edits);
+  });
 }
 
 /** Turns the public link off (可管理 only). */
@@ -112,21 +107,10 @@ export async function revokePageLink(formData: FormData) {
 }
 
 /** Renames the page and files it under a department or none. Renaming needs edit; moving it changes who sees it, so that needs 可管理. */
-export async function updatePageInfo(deckId: string, input: { title: string; departmentId: string | null }): Promise<ActionResult<null>> {
-  return attempt(async () => {
+export async function updatePageInfo(deckId: string, edits: Edits): Promise<FormSaved> {
+  return answerForm(async () => {
     const { m, deck } = await page(deckId, "edit");
-    const title = String(input.title ?? "").trim().slice(0, 120);
-    if (!title) throw new UserError(msg("project.name"));
-    const departmentId = input.departmentId || null;
-    if (departmentId !== deck.departmentId) {
-      await requireLevel(m.user.id, m.org.id, deck, "manage");
-      if (departmentId && !(await department(m.org.id, departmentId))) throw new UserError(msg("department.missing"));
-    }
-    await db.update(decks).set({ title, departmentId, updatedAt: new Date() }).where(eq(decks.id, deckId));
-    if (departmentId !== deck.departmentId) await forgetInternal(deckId);
-    revalidatePath(`/pages/${deckId}`);
-    revalidatePath("/home");
-    return null;
+    return saveInfo(m, deck, edits, pageInfoFields);
   });
 }
 

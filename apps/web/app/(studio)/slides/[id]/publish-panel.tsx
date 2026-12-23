@@ -3,7 +3,10 @@ import type { decks, publications } from "@/lib/db/schema";
 import { shareUrl } from "@/lib/urls";
 import { Field } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
-import { CopyButton, ConfirmButton, PasswordSwitch, SubmitButton } from "@/components/client";
+import { CopyButton, ConfirmButton, PasswordSwitch } from "@/components/client";
+import { FormCheck, FormInput, SaveButton, SaveForm } from "@/components/save-form";
+import type { Edits, FormSaved } from "@/lib/form-edits";
+import { linkFields } from "@/lib/form-fields";
 
 type Deck = typeof decks.$inferSelect; type Pub = typeof publications.$inferSelect;
 
@@ -14,16 +17,16 @@ type FormAction = (formData: FormData) => Promise<void>;
  * written for slides sent to a customer. Without `canManage` (an editor) the panel only publishes: the access settings
  * and revoking are 可管理's, and the server keeps them out of an editor's publish too.
  */
-export async function PublishPanel({ deck, pub, outdated, placeholders, published, actions, canManage, mark }: {
+export async function PublishPanel({ deck, pub, outdated, placeholders, published, actions, canManage }: {
   deck: Deck; pub: Pub | null;
   /** The content changed since the link was published. */
   outdated: boolean;
   /** What is still marked to be filled in; `pages` is empty where there are no page numbers. */
   placeholders: { total: number; pages: number[] };
   /** ?published= of the form's redirect: "1" for a new version or a link that was not live, "updated" when the version stayed and its title or languages changed, "same" when only the settings were saved. */
-  published: string | undefined; actions: { publish: FormAction; revoke: FormAction }; canManage: boolean;
-  /** Which slides and numbers this panel is about (publishMark), so that no others are published. */
-  mark?: string;
+  published: string | undefined;
+  /** `publish` knows which project it is for and, for slides, which slides and numbers this panel is about. */
+  actions: { publish: (edits: Edits) => Promise<FormSaved>; revoke: FormAction }; canManage: boolean;
 }) {
   const { t, lang, fmtDate } = await getI18n();
   const slides = deck.kind !== "page";
@@ -80,19 +83,18 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, publishe
         </div>
       )}
 
-      <form action={actions.publish} className="group space-y-5 border-t border-line pt-6">
-        <input type="hidden" name="id" value={deck.id} />
-        {mark && <input type="hidden" name="mark" value={mark} />}
+      <SaveForm save={actions.publish} fields={linkFields(pub)} className="group space-y-5 border-t border-line pt-6"
+        labels={{ password: { label: t("访问密码"), as: "secret" }, expiresAt: { label: t("有效期至") }, requireEmail: { label: t("需要留邮箱才能查看"), as: "box" } }}>
         {canManage && <>
         <div className="label">{t("访问控制（可选）")}</div>
-        <PasswordSwitch key={String(!!pub?.passwordHash)} hasPassword={!!pub?.passwordHash} hint={t(slides ? "客户打开时需要输入" : "打开链接时需要输入")} placeholder={slides ? t("例如 mueller2026") : undefined} />
+        <PasswordSwitch hint={t(slides ? "客户打开时需要输入" : "打开链接时需要输入")} placeholder={slides ? t("例如 mueller2026") : undefined} />
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label={t("有效期至")} hint={t("过期后显示「链接已过期」")}>
-            <input name="expiresAt" type="date" className="input" defaultValue={pub?.expiresAt ? pub.expiresAt.toISOString().slice(0, 10) : ""} />
+            <FormInput name="expiresAt" type="date" className="input" />
           </Field>
         </div>
         <div className="flex flex-wrap gap-6 text-sm">
-          <label className="flex items-center gap-2"><input type="checkbox" name="requireEmail" defaultChecked={pub?.requireEmail ?? false} /> {t("需要留邮箱才能查看")}</label>
+          <label className="flex items-center gap-2"><FormCheck name="requireEmail" /> {t("需要留邮箱才能查看")}</label>
         </div>
         </>}
         {placeholders.total > 0 && (
@@ -103,7 +105,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, publishe
           </p>
         )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <SubmitButton className="btn-primary" pendingLabel={t(live && !outdated ? "保存中…" : "发布中…")}>{t(!live ? "发布" : outdated ? "发布更新" : "保存设置")}</SubmitButton>
+          <SaveButton pendingLabel={t(live && !outdated ? "保存中…" : "发布中…")}>{t(!live ? "发布" : outdated ? "发布更新" : "保存设置")}</SaveButton>
           {canManage ? (
             <p className="text-sm text-muted">
               <span className="group-has-[[data-pw-toggle]:checked]:hidden">{t("拿到链接的人都能打开")}</span>
@@ -113,7 +115,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, publishe
             <p className="text-sm text-muted">{t(pub?.passwordHash ? "需要密码才能打开" : "拿到链接的人都能打开")}</p>
           )}
         </div>
-      </form>
+      </SaveForm>
       {live && canManage && (
         <form action={actions.revoke} className="border-t border-line pt-6">
           <input type="hidden" name="id" value={deck.id} />

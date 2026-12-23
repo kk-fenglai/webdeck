@@ -674,7 +674,7 @@ export function SlidesStudio(props: StudioProps) {
       </Dialog>
 
       <Dialog open={dialog === "info"} onClose={() => setDialog(null)} title={label("info")}>
-        <ReportInfo key={`${deck.title}|${deck.departmentId}|${deck.period}`} deck={deck} canEdit={canEdit} canManage={canManage} onSaved={() => setDialog(null)} />
+        <ReportInfo deck={deck} canEdit={canEdit} canManage={canManage} onSaved={() => setDialog(null)} />
       </Dialog>
     </>
   );

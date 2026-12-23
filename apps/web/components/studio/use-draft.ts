@@ -34,6 +34,8 @@ export function useDraft(o: {
   const [error, setError] = useState<Message | null>(null);
   const [conflict, setConflict] = useState<(Conflict & { theirs: SavedDraft }) | null>(null);
   const [deciding, setDeciding] = useState(false);
+  /** This browser had no room for the text, so only this page has it. */
+  const [unkept, setUnkept] = useState(false);
 
   /** The newest draft of the server this studio's text contains. */
   const server = useRef(o.initial);
@@ -54,7 +56,7 @@ export function useDraft(o: {
     const text = unsaved.current;
     if (text !== null) {
       const { markdown: base, mark, changedAt } = server.current;
-      keepUnsent(store, userId, deckId, "slides-text", { text, base, mark, changedAt, sent: sent.current });
+      setUnkept(!keepUnsent(store, userId, deckId, "slides-text", { text, base, mark, changedAt, sent: sent.current }));
       kept.current = text;
     } else if (kept.current !== null) {
       // a studio opened since may have kept a newer text; that one is not this studio's to forget
@@ -206,7 +208,7 @@ export function useDraft(o: {
   }, [canEdit, userId, deckId]);
 
   return {
-    markdown, state, error, conflict, deciding, edit, decide,
+    markdown, state, error, conflict, deciding, unkept, edit, decide,
     save: () => flush(),
     /** Resolves to whether the server has everything typed here. */
     saved: () => flush(true).then(() => unsaved.current === null),

@@ -16,6 +16,12 @@ export function SaveNotes({ draft, blocked }: {
   const t = useT();
   const { lang } = useLang();
   const why = draft.error && <span className="basis-full">{sentence(lang, draft.error)}</span>;
+  const unkept = draft.unkept && (
+    <span className="flex basis-full flex-wrap items-center gap-x-3 gap-y-2">
+      {t("这个浏览器存不下这些字，刷新或关掉页面就会丢。请先复制。")}
+      {draft.state !== "conflict" && <CopyButton text={draft.markdown} label="复制全部文字" className="btn-ghost h-8 px-3" />}
+    </span>
+  );
   if (draft.state === "conflict" && draft.conflict) {
     const { slides } = draft.conflict;
     return (
@@ -29,23 +35,26 @@ export function SaveNotes({ draft, blocked }: {
         <button type="button" disabled={draft.deciding} className="btn-ghost h-8 px-3" onClick={() => void draft.decide("theirs")}>{t("用最新的")}</button>
         <CopyButton text={conflictText(draft.markdown, draft.conflict)} label="复制我的文字" className="btn-ghost h-8 px-3" />
         <p className="basis-full text-xs text-muted">{t("没用上的那一份会存进「更多 → 版本」，以后还能找回来。")}</p>
+        {unkept}
         {why}
       </div>
     );
   }
-  if (draft.state === "busy") return <p role="status" className="note bg-background">{t("AI 正在写。你刚才的修改还没有保存，先留在这里，等 AI 写完再保存。")}</p>;
+  if (draft.state === "busy") return <div role="status" className={unkept ? NOTE : "note bg-background"}>{t("AI 正在写。你刚才的修改还没有保存，先留在这里，等 AI 写完再保存。")}{unkept}</div>;
   if (blocked) return (
-    <p role="alert" className={NOTE}>
+    <div role="alert" className={NOTE}>
       {t("刚才的修改还没有存上，所以这一步先停下了，免得漏掉它们。")}
       <button type="button" className="btn-ghost h-8 px-3" onClick={blocked.again}>{t("重新保存并继续")}</button>
+      {unkept}
       {why}
-    </p>
+    </div>
   );
   return (
-    <p role="alert" className={NOTE}>
+    <div role="alert" className={NOTE}>
       {t("刚才的修改没有存上，还留在这个页面里。")}
       <button type="button" className="btn-ghost h-8 px-3" onClick={() => void draft.save()}>{t("重试")}</button>
+      {unkept}
       {why}
-    </p>
+    </div>
   );
 }

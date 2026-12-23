@@ -83,6 +83,13 @@ export const ERRORS = {
     en: "The connection to the database broke while saving, so we can't tell whether this was saved. Refresh the page to check, and try again if nothing changed. If it keeps happening, contact the site's administrator",
   },
 
+  // a form that was open in two places
+  "form.changed": { zh: "这里刚在别处改过，和你改的是同一栏，所以还没有保存。你填的都还在，请选一下留哪个：", en: "Someone changed the same fields somewhere else, so nothing is saved yet. What you entered is still here. Choose which to keep:" },
+  "form.outdated": { zh: "这个页面打开得太久，已经不能保存，这次没有改动任何内容。请先复制你填的内容，再刷新页面", en: "This page has been open too long to save, and nothing was changed. Copy what you entered first, then refresh the page" },
+  "form.unanswered": { zh: "没有收到保存结果。你填的还在这里，请检查网络，再点一次保存", en: "We didn't hear back about this save. What you entered is still here. Check your network and save again" },
+  "card.missing": { zh: "这张产品卡片已经不在了，可能被删除或重新抽取了。请先复制你填的内容，再刷新页面", en: "This product card is gone. It was probably deleted or extracted again. Copy what you entered first, then refresh the page" },
+  "term.exists": { zh: "术语表里已经有「{name}」了，所以还没有保存。", en: "“{name}” is already in the glossary, so nothing is saved yet." },
+
   // a chat turn
   aborted: { zh: "这次中途停止了，没有保存，请再试一次", en: "This was stopped before it finished, and nothing was saved. Please try again." },
   timeout: { zh: "这次修改太久了，没有保存，请换个简单点的说法再试", en: "This change took too long and was not saved. Try asking for something simpler." },
