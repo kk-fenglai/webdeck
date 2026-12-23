@@ -9,7 +9,7 @@ import type { DeckKind } from "@/lib/kinds";
 import { authorOf } from "@/lib/author";
 import { aiAvailable, logRun } from "@/lib/ai/client";
 import { readUpload } from "@/lib/ai/vision";
-import { describeFailure, describeReadError, logFailure, UserError } from "@/lib/errors";
+import { describeFailure, describeReadError, logFailure, pointsNowhere, UserError } from "@/lib/errors";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
 import { fetchUrl } from "@/lib/extract/url";
 import { parseLang } from "@/lib/i18n/core";
@@ -121,6 +121,17 @@ const started = (exec: Pick<typeof db, "insert">, m: Membership, deck: Deck, r: 
     input: { stage: GENERATION_START, attempt, ...r },
   });
 
+/** The caller's uploads with these ids. One that is not there, or not theirs, is refused by its id. */
+async function uploadsOf(m: Caller, fileIds: string[]) {
+  const rows = fileIds.length
+    ? await db.select({ id: knowledgeFiles.id, orgId: knowledgeFiles.orgId, uploadedBy: knowledgeFiles.uploadedBy, purpose: knowledgeFiles.purpose, status: knowledgeFiles.status, name: knowledgeFiles.name, sheets: knowledgeFiles.sheets })
+      .from(knowledgeFiles).where(inArray(knowledgeFiles.id, fileIds))
+    : [];
+  const notYours = filesNotYours(fileIds, rows, { orgId: m.org.id, userId: m.user.id });
+  if (notYours.length) throw new ConnectorError(`No uploaded file with id ${notYours.join(", ")} among your uploads. Upload the file first and pass the file_id the upload returns.`);
+  return rows;
+}
+
 /**
  * Starts a page that WebDeck's model writes from the caller's material, and answers at once: the page exists, its
  * instruction is stored as the first message of its conversation, the page's lock is taken, and the writing goes on
@@ -143,12 +154,7 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
   if (input.theme !== undefined && !isThemeSlug(input.theme)) throw new ConnectorError(`Unknown theme "${input.theme}". The themes are listed in this server's instructions.`);
   if (!aiAvailable()) throw new ConnectorError("This WebDeck has no AI key configured, so it cannot write pages itself. Write the page yourself with create_page.");
 
-  const rows = fileIds.length
-    ? await db.select({ id: knowledgeFiles.id, orgId: knowledgeFiles.orgId, uploadedBy: knowledgeFiles.uploadedBy, purpose: knowledgeFiles.purpose, status: knowledgeFiles.status, name: knowledgeFiles.name, sheets: knowledgeFiles.sheets })
-      .from(knowledgeFiles).where(inArray(knowledgeFiles.id, fileIds))
-    : [];
-  const notYours = filesNotYours(fileIds, rows, { orgId: m.org.id, userId: m.user.id });
-  if (notYours.length) throw new ConnectorError(`No uploaded file with id ${notYours.join(", ")} among your uploads. Upload the file first and pass the file_id the upload returns.`);
+  const rows = await uploadsOf(m, fileIds);
 
   const allowance = perHour(m.tokenId);
   if (!allowance.ok) throw new ConnectorError(`A token may start at most ${GENERATIONS_PER_HOUR} generations an hour. Try again ${retryWhen(allowance.retryAt)}. Until then you can still write a page yourself with create_page.`);
@@ -166,6 +172,10 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
     const request: Request = { messageId: message.id, instruction, text, urls, fileIds, read: input.mode !== "present", includeInternal };
     await started(tx, m, deck, request, 1);
     return { deck, request };
+  }).catch(async (e) => {
+    // a file was deleted since they were looked up: looking again says which
+    if (pointsNowhere(e, "deck_sources_file_id_knowledge_files_id_fk")) await uploadsOf(m, fileIds);
+    throw e;
   });
 
   const leftOut = includeInternal ? [] : rows.flatMap((f) => {

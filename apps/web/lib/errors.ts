@@ -50,6 +50,8 @@ const firstCode = (causes: Fields[]) => causes.map((x) => codeOf(x.code)).find((
 /** What the database server itself reported; drivers mark it with a severity. */
 const fromDatabase = (e: unknown) => chain(e).find((x) => "severity" in x && typeof x.code === "string" && /^[0-9A-Z]{5}$/.test(x.code));
 export const sqlState = (e: unknown) => fromDatabase(e)?.code as string | undefined;
+/** Whether a write failed because what this foreign key points to is not there. */
+export const pointsNowhere = (e: unknown, constraint: string) => sqlState(e) === "23503" && fromDatabase(e)?.constraint === constraint;
 
 /** Where the error was thrown: the frames after its message, which stands at the top of the stack and can have many lines. */
 function frames(e: Fields | undefined): string[] | undefined {
