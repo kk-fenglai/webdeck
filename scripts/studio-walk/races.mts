@@ -44,7 +44,7 @@ const [member] = await db.insert(members).values({ orgId: org.id, userId: ann.id
 
 /** Files in the order of their ids. */
 const files = async () => {
-  const rows = await db.insert(knowledgeFiles).values(["a", "b", "c", "d", "e"].map((name) => ({ orgId: org.id, name: `${name}.txt`, kind: "text", purpose: "report" as const, uploadedBy: ann.id, pages: [{ page: 1, text: "交期 45 天" }], pageCount: 1 }))).returning();
+  const rows = await db.insert(knowledgeFiles).values(["a", "b", "c", "d", "e"].map((name) => ({ orgId: org.id, name: `${name}.txt`, kind: "text" as const, purpose: "report" as const, uploadedBy: ann.id, pages: [{ page: 1, text: "交期 45 天" }], pageCount: 1 }))).returning();
   return rows.map((r) => r.id).sort();
 };
 const project = async (kind: "slides" | "page", ids: string[]) => {
