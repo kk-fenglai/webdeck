@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 import { desc, eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { db } from "./db";
-import { decks, deckValues, deckVersions, members, orgs, productCards, publications, users } from "./db/schema";
+import { decks, deckValues, deckVersions, departments, glossary, members, orgs, productCards, publications, spaceSettings, users } from "./db/schema";
 import { readMessage, sentence, type Message } from "./i18n/errors";
 
 const PAGES = ["# 第一页甲", "## 第二页乙\n\n交期 {{v:days}}", "## 第三页丙"];
@@ -28,11 +28,16 @@ let knowledge: typeof import("../app/(admin)/knowledge/actions");
 let chat: typeof import("../app/api/slides/[id]/chat/route");
 let store: typeof import("./slides/store");
 let connector: typeof import("./connector/pages");
+let pages: typeof import("../app/(admin)/pages/actions");
+let settings: typeof import("../app/(admin)/settings/actions");
+let depts: typeof import("../app/(admin)/settings/departments/actions");
+let account: typeof import("../app/(admin)/settings/account/actions");
 let org: typeof orgs.$inferSelect;
 before(async () => {
   await migrated();
   [slides, knowledge, chat, store, connector] = await Promise.all([import("../app/(admin)/slides/actions"), import("../app/(admin)/knowledge/actions"), import("../app/api/slides/[id]/chat/route"), import("./slides/store"), import("./connector/pages")]);
   await db.insert(users).values([{ id: "a", email: "a@example.com", name: "甲" }, { id: "b", email: "b@example.com", name: "乙" }]);
+  [pages, settings, depts, account] = await Promise.all([import("../app/(admin)/pages/actions"), import("../app/(admin)/settings/actions"), import("../app/(admin)/settings/departments/actions"), import("../app/(admin)/settings/account/actions")]);
   [org] = await db.insert(orgs).values({ id: "org", name: "Kaiyue", slug: "kaiyue" }).returning();
   await db.insert(members).values([{ orgId: "org", userId: "a", role: "admin" }, { orgId: "org", userId: "b", role: "admin" }]);
 });
@@ -65,6 +70,22 @@ type Editors = {
   /** Everything of theirs that is kept where people see it, and the words each of them wrote. */
   now: () => Promise<string>; words: [string, string];
 };
+const done = (who: string, run: () => Promise<unknown>) => async () => { await actAs(who, run); return true as const; };
+async function card(more: Partial<typeof productCards.$inferInsert>) {
+  const [{ id }] = await db.insert(productCards).values({ orgId: "org", model: "VB-500", name: "保温杯", ...more }).returning();
+  return { id, now: async () => JSON.stringify((await db.select().from(productCards).where(eq(productCards.id, id)))[0]) };
+}
+async function page() {
+  const [row] = await db.insert(decks).values({ orgId: "org", ownerId: "a", kind: "page", title: "网页", lang: "zh-CN", markdown: "" }).returning();
+  const [version] = await db.insert(deckVersions).values({ deckId: row.id, version: 1, markdown: "", html: "<!DOCTYPE html><html lang=zh-CN><title>网页</title><p>正文</p></html>", slides: 1, slideTitles: ["网页"], createdBy: "a" }).returning();
+  await db.update(decks).set({ currentVersionId: version.id }).where(eq(decks.id, row.id));
+  return row;
+}
+const link = async (id: string) => JSON.stringify((await db.select().from(publications).where(eq(publications.deckId, id)))[0]);
+async function linkSettings(id: string, publish: (f: FormData) => Promise<unknown>): Promise<Editors> {
+  await actAs("a", () => publish(form({ id })));
+  return { first: done("a", () => publish(form({ id, expiresAt: "2030-05-06" }))), second: done("b", () => publish(form({ id, requireEmail: "on" }))), now: () => link(id), words: ["2030-05-06", '"requireEmail":true'] };
+}
 /** Both have opened it when a case returns. */
 const CASES: Record<string, () => Promise<Editors>> = {
   async "text typed in the studio"() {
@@ -98,18 +119,66 @@ const CASES: Record<string, () => Promise<Editors>> = {
     return { first: () => saveText("a", row.id, FIRST), second, now: async () => (await read(row.id)).markdown, words: ["（甲改的）", "（乙改的）"] };
   },
   async "a product card"() {
-    const [card] = await db.insert(productCards).values({ orgId: "org", model: "VB-500", name: "保温杯", specs: {}, leadTime: { value: "20 天" }, moq: { value: "500" } }).returning();
-    const save = (who: string, leadTime: string, moq: string) => async () => {
-      await actAs(who, () => knowledge.updateCard("org", form({ cardId: card.id, model: "VB-500", name: "保温杯", leadTime, moq })));
-      return true as const;
+    const { id, now } = await card({ leadTime: { value: "20 天" }, moq: { value: "500" } });
+    const save = (who: string, leadTime: string, moq: string) => done(who, () => knowledge.updateCard("org", form({ cardId: id, model: "VB-500", name: "保温杯", leadTime, moq })));
+    return { first: save("a", "35 天", "500"), second: save("b", "20 天", "900"), now, words: ["35 天", "900"] };
+  },
+  async "a product card approved meanwhile"() {
+    const { id, now } = await card({});
+    return {
+      first: done("a", () => knowledge.setApproved("org", form({ cardId: id, approved: "1" }))),
+      second: done("b", () => knowledge.updateCard("org", form({ cardId: id, model: "VB-500", name: "保温杯（新）" }))), now, words: ['"approved":true', "（新）"],
     };
-    return { first: save("a", "35 天", "500"), second: save("b", "20 天", "900"), now: async () => JSON.stringify((await db.select().from(productCards).where(eq(productCards.id, card.id)))[0]), words: ["35 天", "900"] };
+  },
+  async "a glossary term added twice"() {
+    const add = (who: string, en: string) => done(who, () => knowledge.addTerm("org", form({ term: "保温杯", t_en: en })));
+    return { first: add("a", "vacuum flask"), second: add("b", "thermos"), now: async () => JSON.stringify(await db.select().from(glossary)), words: ["vacuum flask", "thermos"] };
+  },
+  async "slide info"() {
+    const { id } = await deck();
+    const save = (who: string, title: string, customerName: string) => () => saves(who, () => slides.updateReportInfo(id, { title, departmentId: null, period: "", customerName, customerCountry: "" }));
+    return { first: save("a", "新名字", ""), second: save("b", "报价", "Müller"), now: async () => JSON.stringify(await read(id)), words: ["新名字", "Müller"] };
+  },
+  async "page info"() {
+    const [{ id: departmentId }] = await db.insert(departments).values({ orgId: "org", name: "外贸部" }).returning();
+    const { id } = await page();
+    const save = (who: string, title: string, dept: string | null) => () => saves(who, () => pages.updatePageInfo(id, { title, departmentId: dept }));
+    return { first: save("a", "新名字", null), second: save("b", "网页", departmentId), now: async () => JSON.stringify(await read(id)), words: ["新名字", departmentId] };
+  },
+  async "a link's settings"() {
+    const { id } = await deck();
+    return linkSettings(id, slides.publishSlides);
+  },
+  async "a free page's link settings"() {
+    const { id } = await page();
+    return linkSettings(id, pages.publishPage);
+  },
+  async "company and brand"() {
+    const save = (who: string, companyName: string, website: string) => done(who, () => settings.updateBrand("org", form({ name: "Kaiyue", companyName, website })));
+    return { first: save("a", "Kaiyue Ltd", ""), second: save("b", "", "https://kaiyue.example"), now: async () => JSON.stringify(await db.select().from(orgs)), words: ["Kaiyue Ltd", "https://kaiyue.example"] };
+  },
+  async "company defaults"() {
+    const save = (who: string, watermark: boolean, download: "download" | "edit") => done(who, () => settings.saveDocDefaults("org", { externalShare: true, addCollaborators: "edit", internalOnly: true, download, watermark }));
+    return { first: save("a", true, "download"), second: save("b", false, "edit"), now: async () => JSON.stringify(await db.select().from(orgs)), words: ['"watermark":true', '"download":"edit"'] };
+  },
+  async "a department"() {
+    const [{ id }] = await db.insert(departments).values({ orgId: "org", name: "销售部" }).returning();
+    const save = (who: string, name: string, cadence: "weekly" | "monthly") => done(who, () => depts.saveDepartment("org", { id, name, cadence }));
+    return { first: save("a", "海外销售部", "weekly"), second: save("b", "销售部", "monthly"), now: async () => JSON.stringify(await db.select().from(departments).where(eq(departments.id, id))), words: ["海外销售部", "monthly"] };
+  },
+  async "a department's security"() {
+    const [{ id }] = await db.insert(departments).values({ orgId: "org", name: "研发部" }).returning();
+    const save = (who: string, allowDownload: boolean, watermark: boolean) => done(who, () => depts.saveSpaceSettings("org", id, { defaultMemberLevel: "view", allowExternalShare: true, allowDownload, watermark }));
+    return { first: save("a", false, false), second: save("b", true, true), now: async () => JSON.stringify(await db.select().from(spaceSettings).where(eq(spaceSettings.departmentId, id))), words: ['"allowDownload":false', '"watermark":true'] };
+  },
+  async "one's own profile in two windows"() {
+    const save = (name: string, title: string) => done("a", () => account.updateProfile("org", form({ name, title })));
+    const now = async () => JSON.stringify([await db.select().from(users).where(eq(users.id, "a")), await db.select().from(members).where(eq(members.userId, "a"))]);
+    return { first: save("林薇", ""), second: save("甲", "Export Manager"), now, words: ["林薇", "Export Manager"] };
   },
 };
-/** Cases that still lose the first person's words, each with the PR that is to mend it. */
-const KNOWN_GAPS: Record<string, string> = { "a product card": "every form that is saved whole: the pull request after this one" };
 
-for (const [name, open] of Object.entries(CASES)) test(`${name}: whoever saves second does not silently replace what the first saved`, { todo: KNOWN_GAPS[name] }, async () => {
+for (const [name, open] of Object.entries(CASES)) test(`${name}: whoever saves second does not silently replace what the first saved`, async () => {
   const { first, second, now, words } = await open();
   assert.equal(await first(), true);
   assert.ok((await now()).includes(words[0]), "the first save is there");
@@ -118,6 +187,13 @@ for (const [name, open] of Object.entries(CASES)) test(`${name}: whoever saves s
   assert.ok(kept.includes(words[0]), `the first one's words are gone: ${kept}`);
   if (told === true) assert.ok(kept.includes(words[1]), "the second was told it was saved");
   else for (const lang of ["zh", "en"] as const) assert.notEqual(sentence(lang, told), sentence(lang, readMessage(null)), "the second is told why");
+});
+
+test("saving a product card keeps every spec, also past the 20th", async () => {
+  const names = Array.from({ length: 25 }, (_, i) => `参数${i + 1}`);
+  const { id } = await card({ specs: Object.fromEntries(names.map((n) => [n, { value: "1" }])) });
+  await actAs("a", () => knowledge.updateCard("org", form({ cardId: id, model: "VB-500", name: "保温杯", moq: "900", ...Object.fromEntries(names.slice(0, 20).flatMap((n, i) => [[`spec_key_${i}`, n], [`spec_val_${i}`, "1"]])) })));
+  assert.equal(Object.keys((await db.select().from(productCards).where(eq(productCards.id, id)))[0].specs).length, 25);
 });
 
 test("one person typing fast does not collide with themselves", async () => {
