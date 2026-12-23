@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import reporter, { decide, TEST_COMMAND } from "../../../scripts/ci-tests.mjs";
+import { decide, reporter, TEST_COMMAND } from "../../../scripts/ci-tests.mjs";
 
 const repo = fileURLToPath(new URL("../../../", import.meta.url));
 

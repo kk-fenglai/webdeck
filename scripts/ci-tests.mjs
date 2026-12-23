@@ -21,7 +21,7 @@ const MAX_CRASHED_FILES = 2;
 export const TEST_COMMAND = "TSX_TSCONFIG_PATH=apps/web/tsconfig.json node --import tsx --test";
 
 /** A node:test reporter: which files this crash ended, and how many other failures there were. */
-export default async function* reporter(events) {
+export async function* reporter(events) {
   const saidCrash = new Set();
   const failures = [];
   for await (const { type, data } of events) {
@@ -34,6 +34,7 @@ export default async function* reporter(events) {
     .map((f) => relative(process.cwd(), f.file));
   yield JSON.stringify({ crashed, otherFailures: failures.length - crashed.length });
 }
+export default reporter;
 
 /**
  * What to run again after both halves ended. `report` is null when a half ended without writing one.
@@ -98,4 +99,5 @@ async function main() {
   return failed;
 }
 
-if (import.meta.main) process.exitCode = await main();
+// Not a top-level await: tsx loads this file as CommonJS for its tests.
+if (import.meta.main) main().then((code) => (process.exitCode = code));
