@@ -2,7 +2,7 @@
 # run.sh <part>: starts both built sites and runs the checks of one part, one browser at a time.
 # Needs WALK (a scratch folder with seed.json), OLD_TREE, DATABASE_URL and AUTH_SECRET.
 R=$PWD; D=$R/scripts/content-walk; failed=0; : > "$WALK/tally.txt"
-export AUTH_TRUST_HOST=true NEXT_TELEMETRY_DISABLED=1 TSX_TSCONFIG_PATH=apps/web/tsconfig.json
+export AUTH_TRUST_HOST=true NEXT_TELEMETRY_DISABLED=1
 (cd "$R/apps/web" && NEXT_PUBLIC_APP_URL=http://localhost:3100 exec node ../../node_modules/next/dist/bin/next start -p 3100) > "$WALK/server-new.log" 2>&1 & A=$!
 (cd "$OLD_TREE/apps/web" && NEXT_PUBLIC_APP_URL=http://localhost:3200 exec node ../../node_modules/next/dist/bin/next start -p 3200) > "$WALK/server-old.log" 2>&1 & B=$!
 trap 'kill $A $B 2>/dev/null' EXIT
@@ -22,7 +22,7 @@ else
   printf '#!/bin/bash\nsleep 19\nexec "%s" "$@"\n' "$CHROMIUM_PATH" > "$WALK/slow-chromium"; chmod +x "$WALK/slow-chromium"
   first=apps/web/lib/slides/pictures-first.ts; git show 1d98f80^:apps/web/lib/slides/pictures.ts > $first
   new() { node --import tsx "$D/export.mts" "$@" || failed=1; }
-  old() { (cd "$OLD_TREE" && node --import tsx "$OLD_TREE/scripts/content-walk/export.mts" "$@") || failed=1; }
+  old() { (cd "$OLD_TREE" && TSX_TSCONFIG_PATH=$OLD_TREE/apps/web/tsconfig.json node --import tsx "$OLD_TREE/scripts/content-walk/export.mts" "$@") || failed=1; }
   old old; new new pictures; new strict pictures strict
   # with a browser that takes 19 seconds to start; three at a time, they only wait
   export CHROMIUM_PATH=$WALK/slow-chromium
