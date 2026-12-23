@@ -51,8 +51,8 @@ export async function invite(space: string, formData: FormData) {
     return saved;
   };
   const saved = await sendEmail({
-    to: email, subject: `${m.user.name || m.user.email} 邀请你加入 ${m.org.name} 的 WebDeck`,
-    html: `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px"><h2 style="font-weight:500">加入 ${m.org.name}</h2><p>${m.user.name || m.user.email} 邀请你用 WebDeck 给海外客户发方案。</p><p><a href="${link}" style="display:inline-block;background:#0d0d0d;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none">接受邀请</a></p><p style="font-size:13px;color:#5d5d5d">用这个邮箱登录后即可加入。</p></div>`,
+    to: email, subject: `${m.user.name || m.user.email} 邀请你加入 ${m.org.name} 的 Allpage`,
+    html: `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px"><h2 style="font-weight:500">加入 ${m.org.name}</h2><p>${m.user.name || m.user.email} 邀请你用 Allpage 给海外客户发方案。</p><p><a href="${link}" style="display:inline-block;background:#0d0d0d;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none">接受邀请</a></p><p style="font-size:13px;color:#5d5d5d">用这个邮箱登录后即可加入。</p></div>`,
     text: `加入 ${m.org.name}：${link}`,
   }, { sent: () => "invite", notSent: failed("invite-not-sent"), unsure: failed("invite-unsure") });
   revalidatePath("/settings");
@@ -117,8 +117,8 @@ export async function testChannel(space: string, formData: FormData) {
   const [c] = await db.select().from(notifyChannels).where(and(eq(notifyChannels.id, id), eq(notifyChannels.orgId, m.org.id))).limit(1);
   if (!c?.config.webhook) return;
   const body = c.type === "wecom"
-    ? { msgtype: "markdown", markdown: { content: `**WebDeck 测试消息**\n> 来自 ${m.org.name} · ${m.user.name || m.user.email}\n> 客户打开方案时，提醒会发到这里。` } }
-    : { msgtype: "markdown", markdown: { title: "WebDeck 测试消息", text: `### WebDeck 测试消息\n\n来自 ${m.org.name} · ${m.user.name || m.user.email}\n\n客户打开方案时，提醒会发到这里。` } };
+    ? { msgtype: "markdown", markdown: { content: `**Allpage 测试消息**\n> 来自 ${m.org.name} · ${m.user.name || m.user.email}\n> 客户打开方案时，提醒会发到这里。` } }
+    : { msgtype: "markdown", markdown: { title: "Allpage 测试消息", text: `### Allpage 测试消息\n\n来自 ${m.org.name} · ${m.user.name || m.user.email}\n\n客户打开方案时，提醒会发到这里。` } };
   const result = await postWebhook(c.config.webhook, body, { sent: () => "ok", notSent: testCode, unsure: () => "unsure" });
   redirect(`/settings/account?test=${encodeURIComponent(result)}`);
 }

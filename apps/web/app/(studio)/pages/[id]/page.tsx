@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const m = await requireProject(id);
   // the title is content too: only people who may open the page see it
   const allowed = m?.deck.kind === "page" && (await levelFor(m.user.id, m.org.id, m.deck));
-  return { title: allowed ? m.deck.title : "WebDeck" };
+  return { title: allowed ? m.deck.title : "Allpage" };
 }
 
 export default async function FreePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {

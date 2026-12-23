@@ -5,6 +5,9 @@ import { fetchWithin } from "@/lib/net/fetch-within";
 /** A person waits for the test message. Not sent again after it: the group may have got the alert. */
 const ANSWER_WITHIN_MS = 10_000;
 
+/** The word people are told to make their DingTalk robot ask for: DingTalk drops a message that has none of a robot's words. */
+export const ROBOT_KEYWORD = "Allpage";
+
 /**
  * Posts an alert to a WeCom or DingTalk robot. Why it failed is only a status or an error code: the address holds the robot's
  * key, and both a failed fetch and the service's own message can quote it.

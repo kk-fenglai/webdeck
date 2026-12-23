@@ -29,7 +29,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const m = await requireProject(id);
   // the title is content too: only people who may open the slides see them
   const allowed = m?.deck.kind === "slides" && (await levelFor(m.user.id, m.org.id, m.deck));
-  return { title: allowed ? m.deck.title : "WebDeck" };
+  return { title: allowed ? m.deck.title : "Allpage" };
 }
 
 export default async function SlidesPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {

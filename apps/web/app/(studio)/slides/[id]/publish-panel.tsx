@@ -134,7 +134,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, publishe
             <li>{t("打开是一个可以滚动的网页，手机和电脑都一样；电脑上按 M 切到 16:9 放映。")}</li>
             <li>{t("WhatsApp / 邮件里显示带标题的预览卡片。")}</li>
             <li>{t("你修改后重新发布，已打开的页面 60 秒内提示刷新，不需要重发。")}</li>
-            <li>{t("页面底部有一行说明，告诉客户会记录哪些访问信息；WebDeck 不设第三方 Cookie。")}</li>
+            <li>{t("页面底部有一行说明，告诉客户会记录哪些访问信息；Allpage 不设第三方 Cookie。")}</li>
           </ul>
         </div>
         <div>

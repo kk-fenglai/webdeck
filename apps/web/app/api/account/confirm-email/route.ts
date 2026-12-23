@@ -31,10 +31,10 @@ export async function GET(req: NextRequest) {
     const log = (why: string) => logMail("notice to the old sign-in address", why);
     await sendEmail({
       to: u.email,
-      subject: "你的 WebDeck 登录邮箱已修改",
-      text: `你的 WebDeck 登录邮箱已改为 ${email}。以后请用新邮箱登录。如果不是你本人操作，请立即联系你们公司的 WebDeck 管理员。`,
+      subject: "你的 Allpage 登录邮箱已修改",
+      text: `你的 Allpage 登录邮箱已改为 ${email}。以后请用新邮箱登录。如果不是你本人操作，请立即联系你们公司的 Allpage 管理员。`,
       // theme-lint:off — email HTML, not workspace UI
-      html: `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px"><p>你的 WebDeck 登录邮箱已改为 <b>${email}</b>。以后请用新邮箱登录。</p><p style="font-size:13px;color:#777">如果不是你本人操作，请立即联系你们公司的 WebDeck 管理员。</p></div>`,
+      html: `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px"><p>你的 Allpage 登录邮箱已改为 <b>${email}</b>。以后请用新邮箱登录。</p><p style="font-size:13px;color:#777">如果不是你本人操作，请立即联系你们公司的 Allpage 管理员。</p></div>`,
       // theme-lint:on
     }, { sent: () => {}, notSent: log, unsure: log });
   }

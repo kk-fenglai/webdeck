@@ -25,13 +25,13 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-6 py-12">
       <div className="w-full max-w-[400px]">
-        <div className="mb-10 flex items-center justify-between gap-4"><Link href="/" className="text-[17px] font-semibold" aria-label={t("WebDeck 首页")}>WebDeck</Link><LangSwitch /></div>
+        <div className="mb-10 flex items-center justify-between gap-4"><Link href="/" className="text-[17px] font-semibold" aria-label={t("Allpage 首页")}>Allpage</Link><LangSwitch /></div>
         <div>
-          <p className="label">{t(sp.sent ? "WebDeck · 邮件链接" : mode === "register" ? "WebDeck · 新账号" : "WebDeck · 欢迎回来")}</p>
+          <p className="label">{t(sp.sent ? "Allpage · 邮件链接" : mode === "register" ? "Allpage · 新账号" : "Allpage · 欢迎回来")}</p>
           <h1 className="mt-2 text-[24px] font-normal">{title}</h1>
           <p className="mt-2 text-[14px] text-muted">{t("发出去的方案，")}{t("终于有回音了。")}{t("客户一打开，你就知道他停在哪一页。")}</p>
           {sp.sent ? (
-            <p className="mt-5 text-[14px] leading-[1.55] text-muted">{t("打开邮箱里的「登录 WebDeck」邮件，点击按钮即可进入。链接 24 小时内有效。")}{!process.env.RESEND_API_KEY && !process.env.VERCEL && <span className="mt-2 block text-muted">{t("（开发模式：未配置 RESEND_API_KEY，登录链接已打印在服务器控制台）")}</span>}</p>
+            <p className="mt-5 text-[14px] leading-[1.55] text-muted">{t("打开邮箱里的「登录 Allpage」邮件，点击按钮即可进入。链接 24 小时内有效。")}{!process.env.RESEND_API_KEY && !process.env.VERCEL && <span className="mt-2 block text-muted">{t("（开发模式：未配置 RESEND_API_KEY，登录链接已打印在服务器控制台）")}</span>}</p>
           ) : mode === "link" ? (
             <LinkForm next={next} notice={linkError} />
           ) : mode === "register" ? (

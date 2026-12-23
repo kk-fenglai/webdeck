@@ -27,7 +27,7 @@ const notice = (body: string, status: number) => ownPage(body, { status, headers
 export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: string }> }) {
   const { slug } = await ctx.params;
   const row = await loadPublication(slug);
-  if (!row) return notice(unavailable({ company: "WebDeck", reason: "missing" }), 404);
+  if (!row) return notice(unavailable({ company: "Allpage", reason: "missing" }), 404);
   const { pub, deck, org, title } = row;
   const company = org.brand.companyName || org.name;
   const brand = org.brand.primary;

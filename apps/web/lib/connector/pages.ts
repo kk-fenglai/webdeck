@@ -50,7 +50,7 @@ async function own(m: Membership, id: string) {
  * writing; the in-process mark covers a turn here that outlasted its lock.
  */
 const busy = (deck: Pick<Deck, "id" | "lockedBy" | "lockedUntil">) => isRunning(deck.id) || lockState(deck, "", new Date()) !== "free";
-const STILL_WRITING = "WebDeck is still writing this page. Wait until read_page reports the status \"ready\", then read it and make your change.";
+const STILL_WRITING = "Allpage is still writing this page. Wait until read_page reports the status \"ready\", then read it and make your change.";
 
 const liveLink = async (deckId: string) => {
   const [pub] = await db.select().from(publications).where(and(eq(publications.deckId, deckId), isNull(publications.revokedAt))).limit(1);
@@ -246,7 +246,7 @@ async function updateSlides(m: Membership, deck: Deck, input: UpdateInput) {
 /** Deletes one of the caller's own pages, with its versions, files only it used, and its public link. */
 export async function deletePage(m: Membership, id: string) {
   const deck = await own(m, id);
-  if (busy(deck)) throw new ConnectorError("WebDeck is still writing this page. Wait until read_page reports the status \"ready\" or \"failed\", then delete it.");
+  if (busy(deck)) throw new ConnectorError("Allpage is still writing this page. Wait until read_page reports the status \"ready\" or \"failed\", then delete it.");
   const pub = await liveLink(deck.id);
   await deleteSpaceDeck(m.org.id, deck.id);
   return { id: deck.id, kind: deck.kind, title: deck.title, deleted: true, ...(pub ? { note: `Its public link ${shareUrl(pub.slug)} no longer opens.` } : {}) };

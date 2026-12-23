@@ -47,10 +47,10 @@ export type TurnState = { status: "ready" } | { status: "generating" } | { statu
 
 /** How many times one generate_page call is started: the first run, and one more after an interruption. */
 export const MAX_ATTEMPTS = 2;
-export const INTERRUPTED = "Generation was interrupted before it finished (WebDeck restarted) and could not be resumed. Nothing it wrote was saved. Call generate_page again.";
+export const INTERRUPTED = "Generation was interrupted before it finished (Allpage restarted) and could not be resumed. Nothing it wrote was saved. Call generate_page again.";
 /** The stage a generate_page run logs when it starts, with its request; read_page counts them to know whether a run was resumed. */
 export const GENERATION_START = "connector-start";
-export const TURN_INTERRUPTED = "The last change to this page was interrupted before it finished (WebDeck restarted). Nothing was saved.";
+export const TURN_INTERRUPTED = "The last change to this page was interrupted before it finished (Allpage restarted). Nothing was saved.";
 
 /**
  * A turn is a user message answered by an assistant message. A last message without an answer is being written while

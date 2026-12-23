@@ -59,7 +59,7 @@ for (const [name, value] of UNFILLED) {
     setEnv({ RESEND_API_KEY: "fake-key", EMAIL_FROM: value });
     const sent = captureFetch({ id: "1" });
     assert.equal(await sendEmail({ to: "a@example.com", subject: "s", html: "h" }, MAIL_ENDS), "sent");
-    assert.equal(sent[0].body.from, "WebDeck <onboarding@resend.dev>");
+    assert.equal(sent[0].body.from, "Allpage <onboarding@resend.dev>");
   });
 
   test(`S3_REGION ${name}: uploads are signed for the region "auto"`, async () => {
