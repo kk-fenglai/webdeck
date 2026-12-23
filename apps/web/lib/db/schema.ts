@@ -22,6 +22,8 @@ export const users = pgTable("users", {
   image: text("image"),
   /** scrypt hash for email + password login; null when the account only uses magic links */
   passwordHash: text("password_hash"),
+  /** goes up with every password change; a sign-in made at another version is over (currentUser). null counts as 0 */
+  sessionVersion: integer("session_version"),
   /** interface language chosen on the account page; a device's own `lang` cookie still wins */
   lang: text("lang").$type<"en" | "zh">(),
   /** a sign-in email change waiting for the new address to confirm it (lib/account.ts) */

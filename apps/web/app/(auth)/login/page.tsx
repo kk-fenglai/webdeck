@@ -10,7 +10,7 @@ import { LinkForm, PasswordForm, RegisterForm } from "./forms";
 export async function generateMetadata() { return { title: (await getI18n()).t("登录") }; }
 
 type Mode = "password" | "register" | "link";
-type SP = { sent?: string; error?: string; next?: string; mode?: string };
+type SP = { sent?: string; error?: string; next?: string; mode?: string; pw?: string };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
@@ -20,6 +20,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const mode: Mode = sp.mode === "register" || sp.mode === "link" ? sp.mode : "password";
   // Auth.js sends a failed email link back here; the forms answer their own errors.
   const linkError = sp.error ? t("登录链接无效或已过期，请重新发送。") : null;
+  // setPassword changed the password and could not sign this device in again
+  const changed = sp.pw === "changed" ? t("密码已经改好，但这台设备没能重新登录。请用新密码登录。") : null;
   const title = t(sp.sent ? "邮件已发出" : mode === "register" ? "注册" : "登录");
 
   return (
@@ -37,7 +39,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           ) : mode === "register" ? (
             <RegisterForm next={next} passwordMin={PASSWORD_MIN} />
           ) : (
-            <PasswordForm next={next} passwordMin={PASSWORD_MIN} notice={linkError} />
+            <PasswordForm next={next} passwordMin={PASSWORD_MIN} notice={changed ?? linkError} />
           )}
         </div>
       </div>

@@ -2,18 +2,21 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
-import { and, eq, ne } from "drizzle-orm";
+import { AuthError } from "next-auth";
+import { and, eq, ne, sql } from "drizzle-orm";
+import { signIn, signOut } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { members, users } from "@/lib/db/schema";
 import { requireMembership, requireSpace } from "@/lib/tenant";
 import { renamePersonalSpace } from "@/lib/workspace";
 import { sendEmail } from "@/lib/email";
 import { mailHtml, mailLink } from "@/lib/markup";
-import { logMail, UserError } from "@/lib/errors";
+import { logFailure, logMail, UserError } from "@/lib/errors";
 import type { Edits, FormSaved } from "@/lib/form-edits";
 import { profileFields } from "@/lib/form-fields";
 import { isEdits, saveForm, toWrite } from "@/lib/save-form";
 import { errorQuery, msg } from "@/lib/i18n/errors";
+import { loginUrl } from "@/lib/next-path";
 import { appUrl } from "@/lib/urls";
 import { hashUserPassword, verifyUserPassword, PASSWORD_MIN } from "@/lib/password";
 import { isEmail, newEmailChange, normalizeEmail } from "@/lib/account";
@@ -51,6 +54,19 @@ export async function setLanguage(formData: FormData) {
   redirect(`${PAGE}?saved=lang`);
 }
 
+/** Gives this device a sign-in made with the new password; false when that did not work. The password is changed by then, so nothing here may throw. */
+async function signInAgain(email: string, password: string): Promise<boolean> {
+  try {
+    // Auth.js throws some failures and answers others with the address of another page
+    const to = await signIn("password", { email, password, redirectTo: PAGE, redirect: false });
+    return new URL(to).pathname === PAGE;
+  } catch (e) {
+    if (!(e instanceof AuthError)) logFailure("sign-in", e); // Auth.js has logged its own
+    return false;
+  }
+}
+
+/** Signs every other device out: their sign-ins were made at an earlier version. */
 export async function setPassword(formData: FormData) {
   const m = await requireMembership();
   const current = String(formData.get("current") ?? "");
@@ -60,7 +76,12 @@ export async function setPassword(formData: FormData) {
   if (u?.passwordHash && !(await verifyUserPassword(current, u.passwordHash))) redirect(`${PAGE}?pw=wrong`);
   if (password.length < PASSWORD_MIN) redirect(`${PAGE}?pw=short`);
   if (password !== confirm) redirect(`${PAGE}?pw=mismatch`);
-  await db.update(users).set({ passwordHash: await hashUserPassword(password) }).where(eq(users.id, m.user.id));
+  await db.update(users).set({ passwordHash: await hashUserPassword(password), sessionVersion: sql`coalesce(${users.sessionVersion}, 0) + 1` })
+    .where(eq(users.id, m.user.id));
+  if (!(await signInAgain(m.user.email, password))) {
+    await signOut({ redirect: false }); // this sign-in is over too; without its cookie the sign-in page needs no database
+    redirect(loginUrl(PAGE, { pw: "changed" }));
+  }
   revalidatePath(PAGE);
   redirect(`${PAGE}?saved=password`);
 }

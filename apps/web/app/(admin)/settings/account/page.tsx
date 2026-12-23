@@ -117,6 +117,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
             <span className="text-text">{hasPassword ? "••••••••" : t("未设置")}</span>
             <DialogButton label={t(hasPassword ? "修改" : "设置")} title={t(hasPassword ? "修改密码" : "设置密码")} defaultOpen={Boolean(pwError)}>
               <form action={setPassword} className="space-y-5">
+                <p className="text-[13px] leading-[1.5] text-muted">{t("保存后，其他设备都要重新登录，这台设备不用。")}</p>
                 {pwError && <p className="note-warn">{pwError}</p>}
                 {hasPassword && <Field label={t("当前密码")}><input name="current" type="password" className="input" autoComplete="current-password" required autoFocus /></Field>}
                 <Field label={t("新密码（至少 {n} 位）", { n: PASSWORD_MIN })}><input name="password" type="password" className="input" minLength={PASSWORD_MIN} autoComplete="new-password" required /></Field>
