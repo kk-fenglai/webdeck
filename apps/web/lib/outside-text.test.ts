@@ -101,6 +101,36 @@ test("in a group message, what came from outside is no link, no format and menti
   }
 });
 
+test("every DingTalk message has the word its robots are told to ask for, whatever else its title says", async () => {
+  await db.insert(notifyChannels).values([{ id: "w", orgId: "org", userId: "rep", type: "wecom", config: { webhook: WECOM } }, { id: "d", orgId: "org", userId: "rep", type: "dingtalk", config: { webhook: DINGTALK } }]);
+  const markdowns = (robots: { url: string; body: string }[], url: string) => robots.filter((r) => r.url === url).map((r) => JSON.parse(r.body).markdown);
+  const alerts: [kind: "first_open" | "repeat_open" | "click", action?: string][] = [["first_open"], ["click", OUTSIDE], ...["whatsapp", "quote_form", "book_call", "pdf", "email", "tel", undefined].map((a): ["click", string?] => ["click", a]), ["repeat_open"]];
+  for (const customerName of ["Müller", null, OUTSIDE, "WebDeck"]) {
+    await db.update(decks).set({ customerName }).where(eq(decks.id, "deck"));
+    for (const [kind, action] of alerts) {
+      await db.delete(notifications); // an open soon after another is merged with it
+      const { robots } = await as("rep", () => notifyVisit({ publicationId: "pub", visitId: "v", visitorId: "vr", kind, action }));
+      const [{ title, text }] = markdowns(robots, DINGTALK);
+      assert.match(title, /^WebDeck 提醒：./);
+      assert.equal(text.split("\n")[0], `### ${title}`);
+      const [{ content }] = markdowns(robots, WECOM);
+      assert.equal(content.split("\n")[0], `**${title.replace("WebDeck 提醒：", "")}**`);
+    }
+  }
+  await db.update(decks).set({ customerName: OUTSIDE }).where(eq(decks.id, "deck"));
+  const [{ title, text }] = markdowns((await as("rep", () => settings.testChannel("org", form({ channelId: "d" })))).robots, DINGTALK);
+  assert.deepEqual([title, text.split("\n")[0]], ["WebDeck 测试消息", "### WebDeck 测试消息"]);
+});
+
+test("the record of an alert names the robot's service and host, and nothing else of its address", async () => {
+  const to = (id: string, type: "wecom" | "dingtalk", webhook: string) => ({ id, orgId: "org", userId: "rep", type, config: { webhook } });
+  await db.insert(notifyChannels).values([to("w", "wecom", WECOM), to("d", "dingtalk", DINGTALK), to("old", "wecom", "https://name:SECRET@robot.example.com/SECRET?key=SECRET#SECRET"), to("none", "dingtalk", "SECRET")]);
+  await visit();
+  const rows = await db.select().from(notifications);
+  assert.doesNotMatch(JSON.stringify(rows), /SECRET/);
+  assert.deepEqual(rows.map((n) => n.target).sort(), ["dingtalk", "dingtalk oapi.dingtalk.com", "rep@example.com", "wecom qyapi.weixin.qq.com", "wecom robot.example.com"]);
+});
+
 const says = (to: URL | undefined) => { const e = errorInUrl(to?.searchParams.get("error") ?? undefined); return e && sentence("zh", e); };
 
 test("only an https address of the chosen service is taken, and a wrong one is answered with what to do", async () => {
