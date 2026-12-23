@@ -88,10 +88,12 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
     if (!inView) show(current);
   }, [current, show]);
 
-  // After text was edited in the page, Firefox leaves the keys there on the first click into a field outside it.
+  // After text was edited in the page, Firefox can leave the keys there on the first click into a field outside it.
+  // Only a click on a field that takes text counts: a button, a drag or a word being composed leaves the page as it is.
   useEffect(() => {
     const take = (e: MouseEvent) => {
-      if (frame.current && document.activeElement === frame.current) (e.target as Element).closest<HTMLElement>("input,textarea,select")?.focus();
+      const field = e.target as HTMLElement;
+      if (frame.current && document.activeElement === frame.current && field.matches("input:read-write,textarea:read-write")) field.focus();
     };
     document.addEventListener("click", take);
     return () => document.removeEventListener("click", take);

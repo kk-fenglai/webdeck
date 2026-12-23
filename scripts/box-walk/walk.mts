@@ -206,20 +206,61 @@ for (const [what, markdown] of Object.entries(OLD)) SCENARIOS[`9 old text: ${wha
   await shot(`old-${what.replaceAll(" ", "-")}`);
 } };
 
-/** One click from the page into the box: the keys and the caret go there. The second way lets go of the page before the click instead, to compare. */
-for (const how of ["as it is", "let go first"]) SCENARIOS[`3d one click into the box, ${how}`] = { checks: how === "as it is" ? 2 : 0, async run({ page, pick, box, frame, show, hide, engine, check }) {
-  if (how !== "as it is" && engine !== "firefox") return;
+/** What the studio around the page is told: which element a press, a focus and a click reach. */
+const listen = (page: any) => page.evaluate(() => {
+  const seen: string[] = (window as any).seen = [];
+  for (const kind of ["mousedown", "focusin", "focusout", "mouseup", "click"]) document.addEventListener(kind, (e) => seen.push(`${kind} ${(e.target as Element).tagName}`), true);
+});
+/** One click from the page into the box: the keys and the caret go there. The page's text is typed key by key, or put in as a whole word the way an input method does. */
+for (const how of ["typed", "a whole word"]) SCENARIOS[`3d one click into the box, page text ${how}`] = { checks: 2, async run({ page, pick, box, frame, show, hide, engine, check }) {
   await pick(2); await show(); await box.click(); await box.evaluate((e: any) => e.setSelectionRange(0, 0)); await hide(); await page.waitForTimeout(1200);
-  if (how !== "as it is") await page.evaluate(() => document.addEventListener("pointerdown", () => { if (document.activeElement?.tagName === "IFRAME") { (document.activeElement as HTMLElement).blur(); window.focus(); } }, true));
-  await frame.locator("#slide-2 p").first().click(); await page.keyboard.press("End"); await page.keyboard.insertText("画"); await page.waitForTimeout(800);
-  await show(); await box.click();
+  await frame.locator("#slide-2 p").first().click(); await page.keyboard.press("End");
+  if (how === "typed") await page.keyboard.type("aa"); else await page.keyboard.insertText("aa");
+  await page.waitForTimeout(800);
+  await show(); await listen(page); await box.click();
   const caret = await box.evaluate((e: any) => ({ active: document.activeElement?.tagName, at: e.selectionStart, of: e.value.length }));
   await page.keyboard.press("b"); await page.waitForTimeout(400);
   const now = await box.inputValue();
-  console.log(`PROBE ${engine} ${how}: ${JSON.stringify({ caret, now })}`);
-  if (how !== "as it is") return;
-  check("the key goes into the box", now.replace("b", "") === "## 第二页标题\n\n正文乙。画\n\n后面一段。" && !now.includes("画b"), now);
+  console.log(`PROBE ${engine} ${page.viewportSize().width} ${how}: ${JSON.stringify({ caret, now, seen: await page.evaluate(() => (window as any).seen) })}`);
+  check("the key goes into the box", now.replace("b", "") === "## 第二页标题\n\n正文乙。aa\n\n后面一段。" && now.includes("b") && !now.includes("aab"), now);
   check("the caret is where the click was, below the text", caret.at === caret.of, caret);
+} };
+/** What must leave the page's caret, selection and composed word alone. */
+SCENARIOS["3e nothing but a field takes the keys"] = { checks: 5, async run({ page, pick, box, frame, show, hide, engine, check, saved, until }) {
+  await hide(); await pick(2); await page.waitForTimeout(1200);
+  const p = frame.locator("#slide-2 p").first();
+  const picked = () => p.evaluate((e: any) => { const s = e.ownerDocument.getSelection(); return JSON.stringify([s.toString(), s.anchorOffset, s.focusOffset, e.contains(s.anchorNode)]); });
+  const field = () => page.evaluate(() => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName ?? ""));
+  const button = page.getByRole("button", { name: "网页", exact: true }).first();
+  await p.click(); await page.keyboard.press("End"); await page.waitForTimeout(200);
+  let before = await picked(); await button.click(); await page.waitForTimeout(300);
+  check("a button leaves the page's caret", (await picked()) === before && !(await field()), [before, await picked()]);
+  await p.click(); await page.keyboard.press("End"); await page.keyboard.press("Shift+ArrowLeft"); await page.keyboard.press("Shift+ArrowLeft"); await page.waitForTimeout(200);
+  before = await picked(); await button.click(); await page.waitForTimeout(300);
+  check("and the page's selection", before.startsWith('["乙。"') && (await picked()) === before && !(await field()), [before, await picked()]);
+  await p.click(); await page.keyboard.press("End"); await page.keyboard.press("Shift+ArrowLeft"); await page.waitForTimeout(200);
+  before = await picked();
+  const title = await page.locator("header h1").boundingBox();
+  await page.mouse.move(title.x + 2, title.y + title.height / 2); await page.mouse.down(); await page.mouse.move(title.x + title.width - 2, title.y + title.height / 2, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(300);
+  check("dragging over other text does too", before.startsWith('["。"') && (await picked()) === before && !(await field()), [before, await picked()]);
+  // only Chromium can be told to compose
+  await p.click(); await page.keyboard.press("End");
+  if (engine === "chromium") {
+    const client = await page.context().newCDPSession(page);
+    for (const l of ["n", "ni"]) await client.send("Input.imeSetComposition", { text: l, selectionStart: l.length, selectionEnd: l.length });
+    await page.waitForTimeout(600);
+    const during = [await page.evaluate(() => document.activeElement?.tagName), await p.innerText()];
+    await client.send("Input.insertText", { text: "你" });
+    check("a word composed in the page is whole", during[0] === "IFRAME" && during[1] === "正文乙。ni" && await until(async () => (await saved()).includes("正文乙。你\n")), [during, await saved()]);
+  } else {
+    await page.keyboard.insertText("你");
+    check("a word composed in the page is whole", await until(async () => (await saved()).includes("正文乙。你\n")) && !(await field()), await saved());
+  }
+  await show();
+  const at = await box.boundingBox();
+  await page.mouse.move(at.x + 20, at.y + 24); await page.mouse.down(); await page.mouse.move(at.x + 90, at.y + 24, { steps: 6 }); await page.mouse.up(); await page.waitForTimeout(300);
+  const marked = await box.evaluate((e: any) => e.value.slice(e.selectionStart, e.selectionEnd));
+  check("text dragged over in the box stays selected", marked.length > 1 && "## 第二页标题".includes(marked), marked);
 } };
 /** Undo in a plain text field with no WebDeck near it: what the browser, driven like this, can do at all. */
 SCENARIOS["6b undo in a plain field"] = { checks: 0, async run({ page, engine }) {
@@ -282,12 +323,20 @@ async function walk(engine: string, browser: any, [view, width, height]: (typeof
   } finally { await context.close(); }
 }
 
+const names = Object.keys(SCENARIOS).filter((name) => !process.env.WALK_ONLY || new RegExp(process.env.WALK_ONLY).test(name));
 // the three browsers side by side, two pages each: more would slow each other down past the waits above
 await Promise.all(ENGINES.map(async (engine) => {
   const browser = await browsers[engine].launch();
-  const jobs = VIEWS.flatMap((v) => Object.keys(SCENARIOS).map((name) => () => walk(engine, browser, v, name)));
+  const jobs = VIEWS.flatMap((v) => names.filter((name) => !(engine === "webkit" && name.startsWith("6 "))).map((name) => () => walk(engine, browser, v, name)));
   await Promise.all([0, 1].map(async () => { for (let job = jobs.shift(); job; job = jobs.shift()) await job(); }));
   await browser.close();
 }));
+// WebKit without a window has no undo at all on Linux (6b shows it on a plain field), so its undo is walked in a window
+console.log("WebKit in a window:");
+try {
+  const browser = await browsers.webkit.launch({ headless: false });
+  for (const v of VIEWS) for (const name of names.filter((n) => n.startsWith("6"))) await walk("webkit", browser, v, name);
+  await browser.close();
+} catch (e) { console.log(`STOPPED webkit in a window: ${String(e).slice(0, 600)}`); expected++; }
 console.log(`checks: expected ${expected}, ran ${ran}, passed ${passed}`);
 process.exit(passed === expected ? 0 : 1);
