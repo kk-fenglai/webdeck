@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url";
 import type * as Db from "../../apps/web/lib/db/index";
 import type * as Schema from "../../apps/web/lib/db/schema";
 import type * as Delete from "../../apps/web/lib/slides/delete";
+import type * as Remove from "../../apps/web/lib/slides/remove-file";
 import type * as Protocol from "../../apps/web/lib/connector/protocol";
 
 const tree = process.argv[2] ?? process.cwd(), ROUNDS = Number(process.argv[3] ?? 40);
@@ -13,13 +14,14 @@ const web = createRequire(`${tree}/apps/web/package.json`);
 const { db } = await load<typeof Db>("lib/db/index.ts");
 const { deckMessages, decks, deckSources, knowledgeFiles, members, orgs, users } = await load<typeof Schema>("lib/db/schema.ts");
 const { deleteSpaceDeck } = await load<typeof Delete>("lib/slides/delete.ts");
+const { removeFile } = await load<typeof Remove>("lib/slides/remove-file.ts");
 const { answer } = await load<typeof Protocol>("lib/connector/protocol.ts");
 const { and, eq, inArray } = web("drizzle-orm");
 const { Client } = web("pg");
 await web("drizzle-orm/node-postgres/migrator").migrate(db, { migrationsFolder: `${tree}/apps/web/drizzle` });
 
-/** Two pairs, made to wait and let loose, each with one or two checks; no other failure; and two about counting deadlocks. */
-const EXPECTED = 9;
+/** Two pairs and one of three, made to wait and let loose, each with one or two checks; no other failure; and two about counting deadlocks. */
+const EXPECTED = 12;
 let ran = 0, passed = 0;
 const report = (what: string, ok: boolean, more: unknown = "") => { ran++; if (ok) passed++; console.log(`${ok ? "ok  " : "FAIL"} postgres: ${what}`, ok ? "" : String(more).slice(0, 900)); };
 const say = (x: unknown) => JSON.stringify(x);
@@ -65,53 +67,54 @@ type Settled<T> = { value: T } | { thrown: string };
 const code = (e: unknown): string => (e as { code?: string })?.code ?? ((e as Error)?.cause ? code((e as Error).cause) : String(e).slice(0, 200));
 const settle = <T,>(run: Promise<T>): Promise<Settled<T>> => run.then((value) => ({ value }), (e: unknown) => ({ thrown: code(e) }));
 
+const ORDERS: Record<number, number[][]> = { 2: [[0, 1], [1, 0]], 3: [[0, 1, 2], [2, 1, 0], [1, 0, 2], [2, 0, 1], [0, 2, 1], [1, 2, 0]] };
+type Together = <T extends unknown[]>(middle: string, ...acts: { [K in keyof T]: () => Promise<T[K]> }) => Promise<{ [K in keyof T]: Settled<T[K]> }>;
 /**
- * Runs `round` with the middle file held by another connection until both of the pair wait, so that two that lock in
- * opposite orders each have a file the other needs; then without that and a few milliseconds apart.
+ * Runs `round` with the middle file held by another connection until all of them wait, so that two that lock in opposite
+ * orders each have a file the other needs; then without that and a few milliseconds apart.
  */
-async function repeat(title: string, outcomes: string[], round: (pair: <A, B>(middle: string, a: () => Promise<A>, b: () => Promise<B>) => Promise<[Settled<A>, Settled<B>]>, i: number) => Promise<string>) {
+async function repeat(title: string, outcomes: string[], round: (together: Together, i: number) => Promise<string>) {
   for (const met of [true, false]) {
     const seen: Record<string, number> = {};
     let waited = 0;
     for (let i = 0; i < ROUNDS; i++) {
-      const outcome = await round(async (middle, a, b) => {
-        const first = i % 2 === 0;
-        let ra, rb;
+      const together = async (middle: string, ...acts: (() => Promise<unknown>)[]) => {
+        const orders = ORDERS[acts.length], order = orders[i % orders.length], runs: Promise<Settled<unknown>>[] = [];
         if (met) {
           await gate.query("begin");
           await gate.query("select id from knowledge_files where id = $1 for update", [middle]);
-          if (first) ra = settle(a()); else rb = settle(b());
-          const one = await waiting(1);
-          if (first) rb = settle(b()); else ra = settle(a());
-          if (await waiting(2) && one) waited++;
-          await gate.query("commit");
-        } else {
-          const apart = new Promise((r) => setTimeout(r, (i >> 1) % 8));
-          if (first) { ra = settle(a()); await apart; rb = settle(b()); } else { rb = settle(b()); await apart; ra = settle(a()); }
         }
-        return Promise.all([ra!, rb!]);
-      }, i);
+        let all = true;
+        for (const [n, act] of order.entries()) {
+          runs[act] = settle(acts[act]());
+          if (met) all = await waiting(n + 1) && all;
+          else await new Promise((r) => setTimeout(r, Math.floor(i / orders.length) % 8));
+        }
+        if (met) { if (all) waited++; await gate.query("commit"); }
+        return Promise.all(runs);
+      };
+      const outcome = await round(together as Together, i);
       seen[outcome] = (seen[outcome] ?? 0) + 1;
     }
     const how = `${title}, ${met ? "made to wait for each other" : "let loose"}`;
     console.log(`     ${how}: ${say(seen)}`);
     report(`${how}: ${ROUNDS} of ${ROUNDS} rounds end as they may`, outcomes.reduce((n, o) => n + (seen[o] ?? 0), 0) === ROUNDS, say(seen));
-    if (met) report(`${how}: both were waiting in ${ROUNDS} rounds`, waited === ROUNDS, waited);
+    if (met) report(`${how}: all were waiting in ${ROUNDS} rounds`, waited === ROUNDS, waited);
   }
 }
 
 const GONE = "both projects are gone, and their files";
-await repeat("two projects that share files are deleted", [GONE], async (pair, i) => {
+await repeat("two projects that share files are deleted", [GONE], async (together, i) => {
   const ids = await files(), one = await project("slides", ids), two = await project(i % 4 < 2 ? "slides" : "page", [...ids].reverse());
-  const [a, b] = await pair(ids[2], () => deleteSpaceDeck(org.id, one), () => deleteSpaceDeck(org.id, two));
+  const [a, b] = await together(ids[2], () => deleteSpaceDeck(org.id, one), () => deleteSpaceDeck(org.id, two));
   const left = (await projects()).filter((d) => d === one || d === two).length;
   return "value" in a && "value" in b && !left && !(await there(ids)) ? GONE : say([a, b, left, await there(ids)]);
 });
 
 const TAKEN = "the new page has the files, in the order Claude gave", REFUSED = "the files are gone, Claude is told which, and no page was made";
-await repeat("a project is deleted while Claude starts a page from its files", [TAKEN, REFUSED], async (pair, i) => {
+await repeat("a project is deleted while Claude starts a page from its files", [TAKEN, REFUSED], async (together, i) => {
   const ids = await files(), given = [...ids].reverse(), id = await project("slides", ids), all = new Set(await projects());
-  const [a, b] = await pair(ids[2], () => deleteSpaceDeck(org.id, id), () => start(i % 4 < 2 ? "slides" : "page", given));
+  const [a, b] = await together(ids[2], () => deleteSpaceDeck(org.id, id), () => start(i % 4 < 2 ? "slides" : "page", given));
   const now = await projects(), made = now.filter((d) => !all.has(d));
   if ("value" in a && "value" in b && !now.includes(id)) {
     const { value: said } = b;
@@ -123,6 +126,25 @@ await repeat("a project is deleted while Claude starts a page from its files", [
     if (said.refused?.startsWith("No uploaded file with id ") && ids.every((f) => said.refused!.includes(f)) && !(await there(ids)) && !made.length) return REFUSED;
   }
   return say([a, b, await there(ids), made.length]).replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "ID");
+});
+
+const KEPT = "the new page has the files, and the source is out of its project";
+const NONE = "the source is out, then all files are gone, Claude is told which, and no page was made";
+const ASKED = "the project is gone first: its other files too, Claude is told which, and removing the source asks again, as it would now delete it";
+await repeat("a source is removed from one project while another with its files is deleted and Claude starts a page from them", [KEPT, NONE, ASKED], async (together, i) => {
+  const ids = await files(), middle = ids[2], given = [...ids].reverse();
+  const id = await project("slides", ids), other = await project(i % 4 < 2 ? "slides" : "page", [middle]), all = new Set(await projects());
+  // the person was told that the file stays, as the other project uses it
+  const [a, b, c] = await together(middle, () => removeFile(other, middle, false), () => deleteSpaceDeck(org.id, id), () => start("slides", given));
+  const now = await projects(), made = now.filter((d) => !all.has(d)), linked = (await db.select().from(deckSources).where(eq(deckSources.deckId, other))).length, left = await there(ids);
+  if ("value" in a && "value" in b && "value" in c && !now.includes(id)) {
+    const removed = say(a.value), said = c.value, told = (gone: string[]) => said.refused?.startsWith("No uploaded file with id ") && ids.every((f) => said.refused!.includes(f) === gone.includes(f)) && !made.length;
+    const out = removed.includes('"deleted":false') && !linked, asks = removed === '{"deletes":true}' && linked === 1;
+    if (out && said.id && made.length === 1 && left === ids.length && (await db.select().from(deckSources).where(eq(deckSources.deckId, said.id))).length === ids.length) return KEPT;
+    if (out && told(ids) && !left) return NONE;
+    if (asks && told(ids.filter((f) => f !== middle)) && left === 1 && await there([middle]) === 1) return ASKED;
+  }
+  return say([a, b, c, linked, left, made.length]).replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "ID");
 });
 console.error = print;
 const states = [...new Set(logged.map((l) => l.match(/"sqlstate":"(\w+)"/)?.[1] ?? l.slice(0, 200)))];
