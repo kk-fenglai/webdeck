@@ -42,6 +42,7 @@ for (const [slug, zh, en] of [["slides", "受密码保护的幻灯片", "Passwor
       assert.doesNotMatch(html + headers, /SECRET|Mueller/);
       assert.match(html, new RegExp(`<title>${zh}</title>`));
       assert.match(html, new RegExp(`<h1>${zh}<span class="en" lang="en">${en}</span></h1>`));
+      assert.match(html, /请输入发送者给你的密码。<span class="en" lang="en">Enter the password the sender gave you\.<\/span>/);
       assert.match(html, /Kaiyue Trading/);
       assert.equal(/role="alert"/.test(html), query !== "");
     }

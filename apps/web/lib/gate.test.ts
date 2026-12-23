@@ -7,8 +7,8 @@ const o = { title: "T", company: "Acme" };
 
 test("gate pages name what the link opens", () => {
   const pw = passwordGate({ ...o, kind: "page" });
-  assert.match(pw, /此页面需要密码查看。/);
-  assert.match(pw, /This page is password protected\./);
+  assert.match(pw, /受密码保护的页面/);
+  assert.match(pw, /Password-protected page/);
   assert.match(emailGate({ ...o, kind: "slides" }), /to view this deck\./);
   const revoked = unavailable({ company: "Acme", reason: "revoked", kind: "page" });
   assert.match(revoked, /<h1>此页面已被发布者撤回<span class="en" lang="en">This page is no longer available<\/span><\/h1>/);
@@ -16,8 +16,8 @@ test("gate pages name what the link opens", () => {
 });
 
 test("slides are the default wording", () => {
-  assert.match(passwordGate(o), /此幻灯片需要密码查看。/);
-  assert.match(passwordGate(o), /This deck is password protected\./);
+  assert.match(passwordGate(o), /受密码保护的幻灯片/);
+  assert.match(passwordGate(o), /Password-protected deck/);
   assert.match(emailGate(o), /to view this deck\./);
   assert.match(unavailable({ company: "Acme", reason: "revoked", kind: "slides" }), /此幻灯片已被发布者撤回/);
   assert.match(unavailable({ company: "WebDeck", reason: "missing" }), /找不到这份幻灯片/);

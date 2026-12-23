@@ -4,7 +4,7 @@ import { actAs, form } from "./test-session";
 import { migrated } from "./db/test-db";
 import test, { before, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { newEmailChange } from "./account";
 import { db } from "./db";
@@ -98,6 +98,30 @@ for (const [name, spoil, status, zh, en] of [
   assert.equal(pressed.status, status);
   assert.match(pressed.html, zh);
   assert.equal((await account()).email, "old@example.com");
+  assert.deepEqual(mails, []);
+});
+
+test("an address another account takes between the check and the change is said to be taken, and nothing changes", async () => {
+  const before = await account(), update = db.update.bind(db);
+  let other: Promise<unknown> | undefined;
+  mock.method(db, "update", (table: typeof users) => { other = db.insert(users).values({ id: "other", email: "new@example.com" }).execute(); return update(table); });
+  const { status, html } = await press();
+  await other;
+  assert.equal(status, 409);
+  assert.match(html, /已经被另一个账号使用/);
+  assert.deepEqual(await account(), before);
+  assert.equal((await db.select().from(users).where(eq(users.email, "new@example.com")))[0].id, "other");
+  assert.deepEqual(mails, []);
+});
+
+test("any other database error is not taken for that", async () => {
+  const before = await account();
+  for (const using of ["errcode = 'unique_violation', constraint = 'users_pending_email_hash_unique'", "errcode = 'lock_not_available'"]) {
+    await db.execute(sql.raw(`create or replace function refuse() returns trigger language plpgsql as $$ begin raise exception 'refused' using ${using}; end $$`));
+    await db.execute(sql`create trigger refuse before update on users for each row execute function refuse()`);
+    try { await assert.rejects(press(), using); } finally { await db.execute(sql`drop trigger refuse on users`); }
+  }
+  assert.deepEqual(await account(), before);
   assert.deepEqual(mails, []);
 });
 
