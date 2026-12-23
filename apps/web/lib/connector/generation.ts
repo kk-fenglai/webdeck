@@ -166,7 +166,8 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
       lang: pageLang(instruction), theme: input.theme ?? parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
       lockedBy: m.user.id, lockedUntil: new Date(Date.now() + LOCK_TTL_MS),
     }).returning();
-    if (fileIds.length) await tx.insert(deckSources).values(fileIds.map((fileId) => ({ deckId: deck.id, fileId })));
+    // each link locks its file, so they go in the order dropUnused locks them in
+    if (fileIds.length) await tx.insert(deckSources).values([...fileIds].sort().map((fileId) => ({ deckId: deck.id, fileId })));
     if (includeInternal) for (const fileId of fileIds) await chooseInternal(deck.id, fileId, true, tx);
     const [message] = await tx.insert(deckMessages).values({ deckId: deck.id, userId: m.user.id, role: "user", content: instruction, attachments: fileIds, slideIndex: null }).returning();
     const request: Request = { messageId: message.id, instruction, text, urls, fileIds, read: input.mode !== "present", includeInternal };
