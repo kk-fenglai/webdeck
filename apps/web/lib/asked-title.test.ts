@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { askedTitle } from "./asked-title";
+import { MAX_MESSAGE } from "./message-limit";
 import { followTitle, nextTitle, provisionalTitle } from "./first-turn";
 
 /** A sentence, and the title it names word for word. */
@@ -81,4 +83,32 @@ test("opening words are not cut inside a word or an emoji", () => {
 test("a page named by the old 40-character cut still takes its cover title", () => {
   const said = "Launch plan for our brand new garden furniture collection";
   assert.equal(nextTitle(said.slice(0, 40).trim(), "", "# Garden 2026", [said]), "Garden 2026");
+});
+
+test("white space of any kind and length stands for one space, or for the end of a line", () => {
+  for (const gap of [" ", "   ", "\t", "\u00a0", "\u3000", " \u3000\t "]) {
+    assert.equal(askedTitle(`给客户做报价，标题叫${gap}Alpine${gap}报价单，三款`), "Alpine 报价单", JSON.stringify(gap));
+    assert.equal(askedTitle(`Three products.${gap}Title:${gap}Spring${gap}Fair`), "Spring Fair", JSON.stringify(gap));
+  }
+  for (const end of ["\n", "\r\n", " \r\n\t\r\n ", "\n\n\n"]) assert.equal(askedTitle(`标题：春季新品${end}三款产品`), "春季新品", JSON.stringify(end));
+});
+
+/** The best of three, so that a busy machine is not taken for a slow rule. */
+const quick = (name: string, said: string) => {
+  let ms = Infinity;
+  for (let i = 0; i < 3 && ms > 200; i++) { const start = performance.now(); askedTitle(said); ms = Math.min(ms, performance.now() - start); }
+  assert.ok(ms <= 200, `${name}: ${Math.round(ms)} ms`);
+};
+const LEADS = ["标题", "标题叫", "标题：", "标题是", "title", "title:", "title is", "the title", "titled", "call it", "I would like to call it"];
+
+test("a long run of white space after an opening is read at once", () => {
+  // the longest request there can be, and twice that, where the slow way took seconds on any machine
+  for (const lead of LEADS) for (const gap of [" ", "\n", "\t", "\r\n", "\u00a0", "\u3000", "\u2028"]) for (const length of [MAX_MESSAGE, 2 * MAX_MESSAGE]) {
+    quick(`${JSON.stringify(lead + gap)}, ${length}`, lead + gap.repeat(length / gap.length) + "x");
+  }
+});
+
+test("reading takes no longer per character when a title is named again and again on one line", () => {
+  // ten times the longest request: at its length even the slow way took only 10 ms
+  for (const again of ["标题：甲，", "标题叫甲，", "标题是「甲」 ", "title: A, ", "标题叫Aa. ", "titled Aa, "]) quick(again, again.repeat((10 * MAX_MESSAGE) / again.length));
 });
