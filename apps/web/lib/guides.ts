@@ -215,8 +215,8 @@ export const GUIDES: Guide[] = [
       {
         title: { zh: "在看板上看全局", en: "See the whole picture on the dashboard" },
         body: {
-          zh: "打开左侧的[[看板]]：本周发出几份、几份被打开、几份[[石沉大海]]。[[客户动态]]按时间列出最近的打开，带国家、设备和停留时长。",
-          en: "Open [[看板]] on the left. It shows how many you sent this week, how many were opened, and how many are in [[石沉大海]]. [[客户动态]] lists the latest openings with country, device and time spent.",
+          zh: "打开左侧的[[看板]]：本周发出几份、几份被打开、几份[[石沉大海]]。[[客户动态]]按时间列出最近的打开，带国家、设备和停留时长。管理员看到全公司的，其他人只看到自己能打开的内容。",
+          en: "Open [[看板]] on the left. It shows how many you sent this week, how many were opened, and how many are in [[石沉大海]]. [[客户动态]] lists the latest openings with country, device and time spent. Admins see the whole company; everyone else sees only what they can open.",
         },
       },
       {
