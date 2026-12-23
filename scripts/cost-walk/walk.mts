@@ -42,7 +42,9 @@ async function walk([view, lang, width, height]: (typeof VIEWS)[number]) {
   const shot = async (what: string) => {
     const wide = await page.evaluate("[document.documentElement.scrollWidth - innerWidth, ...[...document.querySelectorAll('li *')].filter((e) => e.getClientRects().length && !e.closest('details:not([open]) form.space-y-4') && e.getBoundingClientRect().right > innerWidth + 1).map((e) => e.className)]") as (number | string)[];
     check(`${what}: nothing runs off the screen`, wide.length === 1 && Number(wide[0]) <= 0, wide);
-    const png: Buffer = await page.screenshot({ type: "jpeg", quality: 45, fullPage: view === "phone" });
+    await page.setViewportSize({ width, height: view === "phone" ? 1500 : height });
+    const png: Buffer = await page.screenshot({ type: "jpeg", quality: 40 });
+    await page.setViewportSize({ width, height });
     console.log(`SHOT ${name}-${what} ${png.toString("base64")}`);
   };
 
@@ -95,4 +97,5 @@ for (const r of results) if (r.status === "rejected") console.log("FAIL", String
 const expected = VIEWS.length * 13;
 console.log(`checks: expected ${expected}, ran ${ran}, passed ${passed}`);
 await browser.close();
+await new Promise<void>((done) => { process.stdout.write("\n", () => done()); });
 process.exit(passed === expected ? 0 : 1);
