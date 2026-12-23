@@ -34,11 +34,23 @@ test("the settings above the slides are merged like a slide of their own", () =>
   assert.deepEqual(mergeDrafts(deck(BASE, FRONT), deck(BASE, "---\ntitle: 甲\n---\n"), deck(BASE, other)), { conflict: { slides: null } });
 });
 
-test("a code block left open in one slide does not swallow the next one unnoticed", () => {
-  const mine = deck(["# 一\n\n```\n没有关上", "## 二", "## 三"]);
-  const r = mergeDrafts(deck(BASE), mine, deck(["# 一", "## 二", "## 三乙"]));
-  if ("merged" in r) assert.deepEqual(reportSlides(r.merged), ["# 一\n\n```\n没有关上", "## 二", "## 三乙"]);
-  else assert.deepEqual(r, { conflict: { slides: null } });
+test("a code block left open in one slide is no reason to ask about another, and is closed so that it stays in its slide", () => {
+  const open = "# 一\n\n```\n没有关上";
+  for (const [base, mine, theirs] of [
+    [BASE, [open, "## 二", "## 三"], ["# 一", "## 二", "## 三乙"]],
+    [BASE, ["# 一", "## 二", "## 三乙"], [open, "## 二", "## 三"]],
+    [[open, "## 二", "## 三"], [open, "## 二甲", "## 三"], [open, "## 二", "## 三乙"]],
+  ]) {
+    const r = mergeDrafts(deck(base), deck(mine), deck(theirs));
+    assert.ok("merged" in r, JSON.stringify(r));
+    const slides = reportSlides(r.merged);
+    assert.equal(slides.length, 3);
+    assert.ok(slides[0].startsWith(open));
+    assert.equal(slides[1], mine[1]);
+    assert.equal(slides[2], "## 三乙");
+    // what was put together and saved is not another person's change the next time
+    assert.deepEqual(mergeDrafts(r.merged, r.merged.replace("## 三乙", "## 三丙"), r.merged), { merged: r.merged.replace("## 三乙", "## 三丙") });
+  }
 });
 
 /** The same numbers on every run, so that a failure can be looked at again. */

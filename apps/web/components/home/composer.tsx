@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowUp, Plus, X } from "lucide-react";
 import { useLang, useT } from "@/components/i18n";
-import { provisionalTitle, saveFirstTurn } from "@/lib/first-turn";
+import { provisionalTitle, saveFirstTurn, type FirstTurn } from "@/lib/first-turn";
 import { clearHomeDraft, readHomeDraft, saveHomeDraft } from "@/lib/home-draft";
 import { MAX_MESSAGE } from "@/lib/message-limit";
 import { UPLOAD_ACCEPT } from "@/lib/extract/formats";
@@ -111,15 +111,17 @@ export function Composer({ userId, space, aiAvailable, brand, defaultTheme }: { 
     }
     if ("error" in r) { setError(r.error); setBusy(false); return; }
     const attachments: { id: string; name: string }[] = [];
-    const lost: { name: string; reason: Message }[] = [];
+    const lost: FirstTurn["failed"] = [];
     for (const file of files) {
+      let id: string | undefined;
       try {
         const res = await attachFile(`/api/slides/${r.id}/files`, file, space);
         const json = await res.json().catch(() => ({}));
+        id = json.fileId;
         if (!res.ok || json.status === "failed" || !json.fileId) throw new UserError(readMessage(json.error));
         attachments.push({ id: json.fileId, name: json.name ?? file.name });
       } catch (e) {
-        lost.push({ name: file.name, reason: uploadProblem(e) });
+        lost.push({ id, name: file.name, reason: uploadProblem(e) });
       }
     }
     try {

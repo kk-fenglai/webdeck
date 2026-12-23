@@ -276,7 +276,7 @@ test("a turn without matching cards sends no card section", async () => {
 
 test("the model gets every earlier user message for the reply's language, also one whose turn failed", async () => {
   const t = turn([[slide("# 一"), "<reply>好了</reply>", end()]], {
-    message: "OK", stored: [{ role: "user", content: "写一份英文方案" }, { role: "assistant", content: "Done." }, { role: "user", content: "标题短一点" }],
+    message: "OK", stored: [{ role: "user", content: "写一份英文方案", attachments: [] }, { role: "assistant", content: "Done.", attachments: [] }, { role: "user", content: "标题短一点", attachments: [] }],
   });
   assert.equal((await t.outcome).status, "saved");
   assert.deepEqual(t.calls[0].reply, { earlier: ["写一份英文方案", "标题短一点"], uiLang: "en" });

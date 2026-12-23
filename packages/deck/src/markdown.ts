@@ -65,32 +65,137 @@ export function parseFrontmatter(src: string): { meta: DeckMeta; body: string } 
   return { meta, body: src.slice(m[0].length) };
 }
 
-export function splitSlides(body: string): string[] {
-  const slides: string[] = [];
-  let cur: string[] = [];
-  let fence = false;
-  for (const line of body.split(/\r?\n/)) {
-    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
-    if (!fence && /^---\s*$/.test(line)) { slides.push(cur.join("\n")); cur = []; continue; }
-    cur.push(line);
+const BREAK = /^---\s*$/;
+const NOTES = /^\?\?\?\s*$/;
+const LIST_MARKERS = /^(\s*)((?:(?:[-*+]|\d{1,9}[.)])\s+)*)/;
+/** What ends a list item when it stands further left than the item's text. */
+const STARTS_ANEW = /^\s*(?:#|```|~~~|(?:[-*+]|\d{1,9}[.)])(?:\s|$))/;
+/** A line of three or more backticks or tildes: where it stands, whether a list item starts on it, the marks and what follows them. */
+const FENCE = /^(\s*)((?:(?:[-*+]|\d{1,9}[.)])\s+)*)(`{3,}|~{3,})([^\n]*)$/;
+type Fence = { at: number; indent: number; starts: boolean; mark: string; info: string };
+/** Lines `from` to `to` are a code block, the lines that open and close it included. `open` is set when nothing closes it. */
+type CodeBlock = { from: number; to: number; open?: Fence };
+
+const width = (blank: string) => blank.replace(/\t/g, "    ").length;
+
+function fenceAt(line: string, at: number): Fence[] {
+  const m = FENCE.exec(line);
+  // ```x``` on one line is code within a sentence
+  if (!m || (m[3][0] === "`" && m[4].includes("`"))) return [];
+  return [{ at, indent: width(m[1] + m[2]), starts: m[2] !== "", mark: m[3], info: m[4].trim() }];
+}
+
+/**
+ * Finds the lines that separate two slides, each a "---" outside a code block, and the code blocks, the way the renderer
+ * finds them. What is not closed ends with its slide, so one slide never takes in the next. So does a block after which a
+ * later slide opens another (a fence that names a language): its own end is missing, and the later one's is not it.
+ */
+function scan(lines: string[]): { breaks: number[]; code: CodeBlock[] } {
+  const fences = lines.flatMap(fenceAt);
+  const nextBreak = new Array<number>(lines.length + 1).fill(lines.length);
+  for (let i = lines.length - 1; i >= 0; i--) nextBreak[i] = BREAK.test(lines[i]) ? i : nextBreak[i + 1];
+  const breaks: number[] = [];
+  const code: CodeBlock[] = [];
+  /** Where the text of each list item around the line starts. */
+  const items: number[] = [];
+  /** Whether the item has had a blank line, and whether the line before was a heading or a fence. Without either, a line further left still belongs to it. */
+  let blank = false;
+  let apart = false;
+  const leaves = (line: string, item: number) => width(/^\s*/.exec(line)![0]) < item && (blank || apart || STARTS_ANEW.test(line));
+  const passed = (line: string, item: number) => {
+    if (!line.trim()) { blank = true; return; }
+    const [start, lead, markers] = LIST_MARKERS.exec(line)!;
+    const indent = markers ? 0 : width(lead) - item;
+    apart = indent > 3 || (/^(?:#|```|~~~)/.test(line.slice(start.length)) && indent < item);
+  };
+  let f = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (nextBreak[i] === i) { breaks.push(i); items.length = 0; continue; }
+    if (!lines[i].trim()) { blank = true; continue; }
+    if (NOTES.test(lines[i])) { items.length = 0; continue; }
+    while (f < fences.length && fences[f].at < i) f++;
+    const fence = fences[f]?.at === i ? fences[f] : undefined;
+    const [, lead, markers] = LIST_MARKERS.exec(lines[i])!;
+    while (items.length && leaves(lines[i], items.at(-1)!)) items.pop();
+    if (markers) { items.push(width(lead + markers)); blank = false; }
+    const item = items.at(-1) ?? 0;
+    passed(lines[i], item);
+    // four spaces or more make it text that is indented as code, not a fence
+    if (!fence || fence.indent - item > 3) continue;
+    const closes = (x: Fence | undefined) => !!x && !x.starts && !x.info && x.mark[0] === fence.mark[0] && x.mark.length >= fence.mark.length && x.indent - item <= 3;
+
+    if (item) {
+      // ends with the item at the latest, and a "---" at the start of a line ends the item
+      let to = i;
+      for (let n = f + 1; to + 1 < lines.length; to++) {
+        const next = lines[to + 1];
+        if (BREAK.test(next) || NOTES.test(next) || (next.trim() && leaves(next, item))) break;
+        passed(next, item);
+        while (n < fences.length && fences[n].at < to + 1) n++;
+        if (fences[n]?.at === to + 1 && closes(fences[n])) { to++; break; }
+      }
+      code.push({ from: i, to });
+      i = to;
+      continue;
+    }
+    let end: number | undefined;
+    for (let n = f + 1; n < fences.length && end === undefined; n++) {
+      const next = fences[n];
+      if (closes(next)) end = next.at;
+      else if (!next.starts && next.info && next.indent <= 3 && next.mark[0] === fence.mark[0] && next.mark.length >= fence.mark.length && nextBreak[i] < next.at) break;
+    }
+    const to = end ?? nextBreak[i] - 1;
+    code.push({ from: i, to, ...(end === undefined ? { open: fence } : {}) });
+    i = to;
   }
-  slides.push(cur.join("\n"));
-  return slides.filter((s) => s.trim().length);
+  return { breaks, code };
+}
+
+export function splitSlides(body: string): string[] {
+  const lines = body.split(/\r?\n/);
+  const { breaks } = scan(lines);
+  return [...breaks, lines.length].map((end, i) => lines.slice(i ? breaks[i - 1] + 1 : 0, end).join("\n")).filter((s) => s.trim().length);
 }
 
 /** Where each slide of `body` starts and ends, for the slides splitSlides returns. */
 export function slideSpans(body: string): { start: number; end: number }[] {
+  const lines = body.split("\n");
+  const separators = new Set(scan(lines).breaks);
   const spans: { start: number; end: number }[] = [];
-  let fence = false;
   let start = 0;
   let at = 0;
-  for (const line of body.split("\n")) {
-    if (/^\s*(```|~~~)/.test(line)) fence = !fence;
-    if (!fence && /^---\s*$/.test(line)) { spans.push({ start, end: Math.max(start, at - 1) }); start = at + line.length + 1; }
+  lines.forEach((line, i) => {
+    if (separators.has(i)) { spans.push({ start, end: Math.max(start, at - 1) }); start = at + line.length + 1; }
     at += line.length + 1;
-  }
+  });
   spans.push({ start, end: body.length });
   return spans.filter((s) => body.slice(s.start, s.end).trim().length);
+}
+
+/** For each line, whether it is part of a code block. */
+export function codeLines(lines: string[]): boolean[] {
+  const inside = lines.map(() => false);
+  for (const { from, to } of scan(lines).code) inside.fill(true, from, to + 1);
+  return inside;
+}
+
+/**
+ * One slide's Markdown with a code block it leaves open closed, so that it can stand before another slide. Marks that
+ * open a block with nothing in it at the very end are left out: there they are a closing line written a second time.
+ */
+export function closeCode(slide: string): string {
+  if (!scan(slide.split("\n")).code.at(-1)?.open) return slide;
+  // the renderer takes speaker notes apart first, so each half needs its own end
+  const halves = slide.split(/^(\?\?\?[^\S\n]*)$/m);
+  return halves.map((text, i) => {
+    const lines = text.split("\n");
+    const last = i % 2 ? undefined : scan(lines).code.at(-1);
+    if (!last?.open) return text;
+    const body = text.trimEnd();
+    const before = lines.slice(0, last.from).join("\n").trimEnd();
+    const empty = !last.open.info && !lines.slice(last.from + 1).join("").trim();
+    return (empty && before ? before : `${body}\n${" ".repeat(last.open.indent)}${last.open.mark}`) + text.slice(body.length);
+  }).join("");
 }
 
 const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'", apos: "'", nbsp: " " };

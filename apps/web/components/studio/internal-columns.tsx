@@ -38,7 +38,8 @@ export function useInternalColumns(deckId: string, initial: Record<string, Inter
     }
   }
 
-  return { columns, choose, error, saving, learn: (fileId: string, internal: InternalColumns | null | undefined) => { if (internal) setColumns((x) => ({ ...x, [fileId]: internal })); } };
+  const forget = (ids: string[]) => setColumns((x) => Object.fromEntries(Object.entries(x).filter(([id]) => !ids.includes(id))));
+  return { columns, choose, error, saving, forget, learn: (fileId: string, internal: InternalColumns | null | undefined) => { if (internal) setColumns((x) => ({ ...x, [fileId]: internal })); } };
 }
 export type InternalChoice = ReturnType<typeof useInternalColumns>;
 
@@ -66,7 +67,10 @@ export function InternalNotes({ files, internal, disabled }: { files: Record<str
   );
 }
 
-/** In the middle of a new project whose first request came with internal columns: the request, and whether to include them. Either answer starts the AI. */
+/**
+ * In the middle of a new project whose first request came with internal columns: the request, and whether to include them. Either
+ * answer starts the AI. Once the files with such columns are removed there is nothing to ask, and one button starts it.
+ */
 export function AskInternal({ turn, internal, onStart }: { turn: FirstTurn; internal: InternalChoice; onStart: (include: boolean) => void }) {
   const t = useT();
   const { lang } = useLang();
@@ -79,10 +83,12 @@ export function AskInternal({ turn, internal, onStart }: { turn: FirstTurn; inte
           {turn.attachments.map((a) => <span key={a.id} className="max-w-full truncate rounded-full bg-surface px-2 py-0.5">{a.name}</span>)}
         </div>
       </div>
-      <p className="break-words text-base font-semibold">{t("这几列像内部信息：{names}。要交给 AI 吗？", { names: listed(names, lang) })}</p>
+      <p className="break-words text-base font-semibold">
+        {names.length ? t("这几列像内部信息：{names}。要交给 AI 吗？", { names: listed(names, lang) }) : t("带内部信息的文件已经移除，可以开始写了。")}
+      </p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="btn-primary" disabled={internal.saving} onClick={() => onStart(false)}>{t("不带，开始写")}</button>
-        <button type="button" className="btn-ghost" disabled={internal.saving} onClick={() => onStart(true)}>{t("带上，开始写")}</button>
+        <button type="button" className="btn-primary" disabled={internal.saving} onClick={() => onStart(false)}>{t(names.length ? "不带，开始写" : "开始写")}</button>
+        {names.length > 0 && <button type="button" className="btn-ghost" disabled={internal.saving} onClick={() => onStart(true)}>{t("带上，开始写")}</button>}
       </div>
       {internal.error && <p role="alert">{sentence(lang, internal.error)}</p>}
     </div>
