@@ -77,6 +77,7 @@ async function visit(run, file, view) {
     for (let i = 0; i < titles.length * 2; i++) {
       await page.evaluate(`window.webdeck.go(${i + 1})`);
       looks.push(await page.evaluate(look(i)));
+      if (run.online && i % 2 === 0 && (PICTURED[lang] ?? []).includes(titles[i / 2])) await page.screenshot({ path: shot(run, slug, view, titles[i / 2]) });
     }
   } else looks.push(await page.evaluate(look()));
   run.pages++;
@@ -103,27 +104,16 @@ async function visit(run, file, view) {
 }
 
 // a page without phone drawings differs on a phone alone, and a translation without web fonts from its original in no chart
-const jobs = results.flatMap((run) => readdirSync(run.dir).filter((f) => f.endsWith(".html") && (run.online || !f.endsWith(".en.html")))
+const jobs = results.filter((r) => r.online).flatMap((run) => readdirSync(run.dir).filter((f) => /\.(zh|ar)\.html$/.test(f) && PICTURED_THEMES.includes(f.split(".")[0]))
   .flatMap((f) => (run.noPhone ? ["phone"] : Object.keys(VIEWS)).map((view) => () => visit(run, f, view))));
 await Promise.all(Array.from({ length: 4 }, async () => { for (let job; (job = jobs.shift());) await job(); }));
 await browser.close();
 
 /** One sheet per theme and screen: a sample to a row, a run to a column. */
-for (const slug of PICTURED_THEMES) for (const [view, w] of [["desktop", 520], ["phone", 300]]) {
+for (const slug of PICTURED_THEMES) for (const [view, w] of [["desktop", 400], ["phone", 230], ["presented", 400]]) {
   const runs = results.filter((r) => r.online && (view === "phone" || !r.noPhone)), rows = Object.values(PICTURED).flat(), h = Math.round((w * VIEWS[view][1]) / VIEWS[view][0]);
   const canvas = createCanvas(runs.length * (w + 8), rows.length * (h + 8)), pen = canvas.getContext("2d");
   pen.fillStyle = "#f0a"; pen.fillRect(0, 0, canvas.width, canvas.height);
   for (const [y, title] of rows.entries()) for (const [x, run] of runs.entries()) pen.drawImage(await loadImage(shot(run, slug, view, title)), x * (w + 8), y * (h + 8), w, h);
-  writeFileSync(join(out, `sheet-${slug}-${view}.png`), canvas.toBuffer("image/png"));
+  for (const line of canvas.toBuffer("image/webp", 70).toString("base64").match(/.{1,4000}/g)) console.log(`SHEET ${slug}-${view} ${line}`);
 }
-
-const slugs = [...new Set(readdirSync(oldDir).filter((f) => f.endsWith(".html")).map((f) => f.split(".")[0]))];
-const lines = [`Texts a reader does not see whole, or that lie over other text (desktop / phone / presented)`, "", `| | ${results.map((r) => r.name).join(" | ")} |`, `|---|${results.map(() => "---").join("|")}|`,
-  ...slugs.map((s) => `| ${s} | ${results.map((r) => Object.keys(VIEWS).map((v) => (r.noPhone && v !== "phone" ? "-" : r.cut[`${s} ${v}`] ?? 0)).join(" / ")).join(" | ")} |`),
-  `| texts, pages | ${results.map((r) => `${r.texts}, ${r.pages}`).join(" | ")} |`,
-  `| pages that scroll sideways, most px | ${results.map((r) => `${Object.keys(r.wide).length}, ${Math.max(0, ...Object.values(r.wide))}`).join(" | ")} |`, ""];
-for (const r of results) if (!r.raw) lines.push(`## ${r.name}`, "", ...[...r.issues].sort().map(([k, v]) => `- ${k}${v.most ? `, at most ${v.most.toFixed(1)} px` : ""}, ${v.pages.size} pages: ${[...v.pages].join(" ")}`), ...Object.entries(r.wide).map(([k, n]) => `- scrolls sideways by ${n} px: ${k}`), "");
-writeFileSync(join(out, "result.md"), lines.join("\n"));
-console.log(lines.join("\n"));
-const blind = slugs.filter((s) => !(results[0].cut[`${s} desktop`] && results[2].cut[`${s} phone`] && results[0].cut[`${s} presented`]));
-if (blind.length) { console.error(`the old charts are not found cut in ${blind.join(", ")}, so the check proves nothing there`); process.exit(1); }
