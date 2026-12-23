@@ -184,7 +184,8 @@ test("a file gone from storage before the server read it is named too", async ()
 test("whether files are being read is what their status says, whatever the address", async () => {
   await add({ status: "ready", cardsExtracted: 3 });
   await add({ status: "failed" });
-  for (const query of [{}, { queued: "1" }, { queued: "2", tab: "files" }]) for (const who of ["a", "z"]) assert.doesNotMatch(await screen(query, who), WORKING);
+  const addresses: Record<string, string>[] = [{}, { queued: "1" }, { queued: "2", tab: "files" }];
+  for (const query of addresses) for (const who of ["a", "z"]) assert.doesNotMatch(await screen(query, who), WORKING);
   for (const status of ["uploaded", "extracting"] as const) {
     const { id } = await add({ status });
     for (const who of ["a", "z"]) assert.match(await screen({}, who), WORKING);
