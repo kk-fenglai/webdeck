@@ -1,21 +1,13 @@
 // What a company keeps from its customers (its cost, its margin) in a spreadsheet attached to a project. The AI is not
-// given it until someone who edits the project includes it. Runs the real chat routes and the connector on a real
-// database; a server in this process plays the model and keeps what it was sent.
-import "next/dist/server/node-environment-baseline";
-import { migrated } from "./db/test-db";
-import test, { after, before } from "node:test";
+// given it until someone who edits the project includes it. Runs the real chat routes and the connector
+// (./test-turns).
+import test from "node:test";
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { and, eq } from "drizzle-orm";
-import { encode } from "next-auth/jwt";
-import { NextRequest } from "next/server";
-import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
-import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
-import { ResponseCookies } from "next/dist/server/web/spec-extension/cookies";
 import * as XLSX from "xlsx";
+import { ask, call, GOOD, model, project, routes, turn, viewer, who } from "./test-turns";
 import { db } from "./db";
-import { deckMessages, decks, deckSources, deckValues, generations, knowledgeFiles, members, orgs, users } from "./db/schema";
+import { deckMessages, decks, deckSources, deckValues, generations, knowledgeFiles } from "./db/schema";
 import { extractContent } from "./extract/text";
 import { msg, sentence } from "./i18n/errors";
 import { sourceBody } from "./slides/source-text";
@@ -23,89 +15,12 @@ import { validateValues, type SourceFile } from "./slides/sources";
 
 const COST = "2.83", PRICES = "型号,品名,内部成本价(USD),售价(USD),MOQ\nVB-500,保温杯,2.83,4.35,1000\nVB-600,保温杯,2.99,4.99,500\n";
 
-/** What the model answers a streamed call with, and everything it was sent. */
-let answer = "";
-let sent: string[] = [];
-const model = createServer((req, res) => {
-  let body = "";
-  req.on("data", (d) => { body += d; }).on("end", () => {
-    sent.push(body);
-    const base = { id: "1", created: 0, model: "test" };
-    if (!JSON.parse(body).stream) {
-      res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ ...base, object: "chat.completion", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", refusal: null, content: JSON.stringify({ mode: "rewrite", edits: [], replyLang: "", reply: "" }) } }] }));
-      return;
-    }
-    res.setHeader("content-type", "text/event-stream");
-    res.end(`data: ${JSON.stringify({ ...base, object: "chat.completion.chunk", choices: [{ index: 0, delta: { role: "assistant", content: answer }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
-  });
-});
-
-type Route = (req: NextRequest, ctx: { params: Promise<{ id: string }> }) => Promise<Response>;
-type Routes = { slides: Route; page: Route; choose: Route };
-let routes: Routes;
-let connector: typeof import("./connector/protocol");
-let who: { org: typeof orgs.$inferSelect; user: typeof users.$inferSelect & { email: string }; member: typeof members.$inferSelect; tokenId: string };
-let viewer: string;
-before(async () => {
-  await migrated();
-  await new Promise<void>((r) => model.listen(0, "127.0.0.1", r));
-  Object.assign(process.env, { AUTH_SECRET: "only-for-this-test", OPENAI_API_KEY: "fake-key", OPENAI_BASE_URL: `http://127.0.0.1:${(model.address() as AddressInfo).port}/v1` });
-  delete process.env.AUTH_URL;
-  delete process.env.WEBDECK_AI_MOCK;
-  const files = await import("../app/api/slides/[id]/files/route") as unknown as { PATCH: Route };
-  routes = { slides: (await import("../app/api/slides/[id]/chat/route")).POST, page: (await import("../app/api/pages/[id]/chat/route")).POST, choose: files.PATCH };
-  connector = await import("./connector/protocol");
-  const [user, other] = await db.insert(users).values([{ email: "a@example.com" }, { email: "b@example.com" }]).returning();
-  const [org] = await db.insert(orgs).values({ name: "Kaiyue", slug: "kaiyue" }).returning();
-  const [member] = await db.insert(members).values([{ orgId: org.id, userId: user.id, role: "admin" }, { orgId: org.id, userId: other.id, role: "rep" }]).returning();
-  who = { org, user: { ...user, email: "a@example.com" }, member, tokenId: "t" };
-  viewer = other.id;
-});
-after(() => { model.close(); model.closeAllConnections(); });
-
-/** A signed-in request to a project's route, read to its end. */
-async function ask(route: Route, id: string, body: unknown, as = who.user.id): Promise<{ status: number; text: string }> {
-  const session = await encode({ token: { sub: as }, secret: process.env.AUTH_SECRET!, salt: "authjs.session-token" });
-  const cookies = new ResponseCookies(new Headers());
-  cookies.set("authjs.session-token", session);
-  const headers = new Headers({ host: "localhost:3000", "x-forwarded-proto": "http", cookie: `authjs.session-token=${session}` });
-  const request = { type: "request", phase: "action", headers, cookies, mutableCookies: cookies, userspaceMutableCookies: cookies };
-  const later: unknown[] = [];
-  const work = { route: "/api", page: "/api", incrementalCache: {}, afterContext: { after: (task: unknown) => { later.push(task); } } };
-  const res = await workAsyncStorage.run(work as never, () => workUnitAsyncStorage.run(request as never, async () => {
-    const r = await route(new NextRequest("http://localhost:3000/api", { method: "POST", headers, body: JSON.stringify(body) }), { params: Promise.resolve({ id }) });
-    const text = await r.text();
-    for (const task of later) await (typeof task === "function" ? task() : task);
-    return { status: r.status, text };
-  }));
-  return res;
-}
-
 async function sheetFile(text: string, name = "报价单.csv") {
   const { pages, sheets } = await extractContent(new TextEncoder().encode(text), name);
-  const [row] = await db.insert(knowledgeFiles).values({ orgId: who.org.id, name, kind: "csv", pages, pageCount: pages.length, sheets, purpose: "report", uploadedBy: who.user.id }).returning();
+  const [row] = await db.insert(knowledgeFiles).values({ orgId: who().org.id, name, kind: "csv", pages, pageCount: pages.length, sheets, purpose: "report", uploadedBy: who().user.id }).returning();
   return row.id;
 }
-async function project(kind: "slides" | "page", ...files: string[]) {
-  const [deck] = await db.insert(decks).values({ orgId: who.org.id, ownerId: who.user.id, kind, title: "报价", lang: "zh-CN" }).returning();
-  if (files.length) await db.insert(deckSources).values(files.map((fileId) => ({ deckId: deck.id, fileId })));
-  return deck.id;
-}
-const GOOD = {
-  slides: "<lang>zh-CN</lang>\n<data>{\"values\":[],\"charts\":[]}</data>\n<slide>\n# 保温杯报价\n</slide>\n<reply-lang>zh-CN</reply-lang>\n<reply>写好了</reply>",
-  page: '<!DOCTYPE html><html lang="zh-CN"><head><title>报价</title></head><body><h1>保温杯报价</h1></body></html>\n<reply-lang>zh-CN</reply-lang>\n<reply>写好了</reply>',
-};
-/** One turn, and what the model was sent for it. */
-async function turn(kind: "slides" | "page", id: string, how: { answer?: string; retryOf?: string } = {}) {
-  sent = [];
-  answer = how.answer ?? GOOD[kind];
-  const { status, text } = await ask(routes[kind], id, { message: "给客户做一份报价", attachments: [], retryOf: how.retryOf ?? null });
-  assert.equal(status, 200, text);
-  assert.ok(sent.length, "the model was not called");
-  return { prompt: sent.join("\n"), events: text };
-}
-const choose = (id: string, fileId: string, include: boolean, as?: string) => ask(routes.choose, id, { fileId, include }, as);
+const choose = (id: string, fileId: string, include: boolean, as?: string) => ask(routes().choose, id, { fileId, include }, as);
 const errorOf = async (fileId: string) => (await db.select({ error: knowledgeFiles.error }).from(knowledgeFiles).where(eq(knowledgeFiles.id, fileId)))[0].error;
 /** Everything kept about a project's turns. */
 const kept = async (deckId: string) => JSON.stringify([await db.select().from(generations).where(eq(generations.deckId, deckId)), await db.select().from(deckMessages).where(eq(deckMessages.deckId, deckId)), await db.select().from(deckValues).where(eq(deckValues.deckId, deckId))]);
@@ -141,20 +56,15 @@ for (const kind of ["slides", "page"] as const) {
   });
 }
 
-const call = async (name: string, args: unknown, later: (work: () => Promise<void>) => void = () => {}) => {
-  const r = await connector.answer({ id: 1, method: "tools/call", params: { name, arguments: args } }, who, later) as { result: { isError?: boolean; content: { text: string }[] } };
-  assert.ok(!r.result.isError, r.result.content[0].text);
-  return JSON.parse(r.result.content[0].text);
-};
 for (const kind of ["slides", "page"] as const) test(`connector, ${kind}: generate_page names the columns it left out, and takes them when asked`, async () => {
   const file = await sheetFile(PRICES);
   const run = async (more: object) => {
     const work: (() => Promise<void>)[] = [];
-    sent = [];
-    answer = GOOD[kind];
+    model.sent = [];
+    model.answer = GOOD[kind];
     const said = await call("generate_page", { instruction: "给客户做一份报价", kind, file_ids: [file], ...more }, (w) => { work.push(w); });
     for (const w of work) await w();
-    return { said, prompt: sent.join("\n"), read: await call("read_page", { id: said.id }) };
+    return { said, prompt: model.sent.join("\n"), read: await call("read_page", { id: said.id }) };
   };
   const without = await run({});
   assert.ok(without.prompt.includes("D2=4.35") && !without.prompt.includes(COST), "the cost was sent");
@@ -190,9 +100,9 @@ test("two projects that change their choice for one file at once keep both", asy
 test("only who may edit the project can choose, only for its own files, and a real error is never overwritten", async () => {
   const file = await sheetFile(PRICES), other = await sheetFile(PRICES);
   const id = await project("slides", file);
-  assert.ok([403, 404].includes((await choose(id, file, true, viewer)).status), "someone who cannot open the project");
+  assert.ok([403, 404].includes((await choose(id, file, true, viewer())).status), "someone who cannot open the project");
   await db.update(decks).set({ visibility: "org" }).where(eq(decks.id, id));
-  assert.equal((await choose(id, file, true, viewer)).status, 403, "a colleague who may only look at it");
+  assert.equal((await choose(id, file, true, viewer())).status, 403, "a colleague who may only look at it");
   assert.equal((await choose(id, other, true)).status, 409);
   assert.deepEqual([await errorOf(file), await errorOf(other)], [null, null]);
   const broken = msg("read.failed", { reason: msg("file.unsupported", { ext: "xyz" }) });
