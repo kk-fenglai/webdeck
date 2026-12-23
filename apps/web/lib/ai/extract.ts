@@ -5,8 +5,15 @@ import { db } from "@/lib/db";
 import { knowledgeFiles, productCards, type CardSource, type CardSpecs, type PageText } from "@/lib/db/schema";
 import { structured, MOCK, logRun, describeAiError } from "./client";
 import { ExtractedCards, type ExtractedCardT } from "./schemas";
+import { cleanText, msg } from "@/lib/i18n/errors";
+import { internalWords, isInternalName } from "@/lib/knowledge/internal";
 
 type KFile = typeof knowledgeFiles.$inferSelect;
+/** The cards of a file, and the names of what was left out of them as internal. Names only: a value goes nowhere. */
+type Extraction = { cards: ExtractedCardT[]; skipped: string[] };
+
+/** The internal columns someone asked to have in this file's cards (addColumnBack). */
+const columnsKept = ({ error }: KFile): string[] => (error?.code === "cards.adding" ? error.params.columns : []);
 
 export async function extractCardsForFile(fileId: string) {
   const [file] = await db.select().from(knowledgeFiles).where(eq(knowledgeFiles.id, fileId)).limit(1);
@@ -14,21 +21,21 @@ export async function extractCardsForFile(fileId: string) {
   await db.update(knowledgeFiles).set({ status: "extracting", error: null, updatedAt: new Date() }).where(eq(knowledgeFiles.id, fileId));
   const started = Date.now();
   try {
-    let cards: ExtractedCardT[] = [];
+    let cards: ExtractedCardT[] = [], skipped: string[] = [];
     let usage: { input_tokens: number; output_tokens: number } | null = null;
-    if (file.kind === "xlsx" || file.kind === "csv") cards = cardsFromTables(file.pages);
+    if (file.kind === "xlsx" || file.kind === "csv") ({ cards, skipped } = readTables(file.pages, columnsKept(file)));
     else if (file.kind === "image") cards = [];
-    else if (MOCK) cards = mockCards(file.pages);
+    else if (MOCK) ({ cards, skipped } = withoutInternal(mockCards(file.pages), columnsKept(file)));
     else {
       const r = await extractWithModel(file);
-      cards = r.cards; usage = r.usage;
+      cards = r.cards; usage = r.usage; skipped = r.skipped;
     }
     // replace previous cards from this file
     await db.delete(productCards).where(eq(productCards.fileId, fileId));
     if (cards.length) {
       await db.insert(productCards).values(cards.map((c) => toRow(c, file)));
     }
-    await db.update(knowledgeFiles).set({ status: "ready", cardsExtracted: cards.length, updatedAt: new Date() }).where(eq(knowledgeFiles.id, fileId));
+    await db.update(knowledgeFiles).set({ status: "ready", error: skipped.length ? msg("cards.skipped", { columns: skipped }) : null, cardsExtracted: cards.length, updatedAt: new Date() }).where(eq(knowledgeFiles.id, fileId));
     await logRun({ orgId: file.orgId, userId: file.uploadedBy, kind: "extract", input: { fileId, kind: file.kind, pages: file.pageCount }, usage, durationMs: Date.now() - started, status: "ok" });
   } catch (e) {
     const error = describeAiError(e, { stage: "extract", file: fileId, afterMs: Date.now() - started });
@@ -43,23 +50,66 @@ Rules
 - One card per distinct model number or SKU. Skip marketing fluff and anything that is not a sellable product.
 - Copy values exactly as written (keep units, currency, incoterm). Do not convert, estimate, or infer.
 - Every value must carry the page number it came from and a short verbatim quote from that page. If a fact is not in the text, leave the field null — never guess.
+- Leave out what the company keeps from its customers: its cost, purchase or lowest price, margin, profit or commission, and anything marked internal, confidential or not to be shared. Put it in no field and no quote, and list its name, never its value, in skipped. The inside of a product (internal diameter, 内部尺寸) is an ordinary spec.
 - Keep the catalogue's language for names and specs (Chinese stays Chinese, English stays English).
 - Prefer at most 40 cards per call; if there are more, pick the ones with the richest data and mention the rest in notes.`;
 
 async function extractWithModel(file: KFile) {
   const chunks = chunkPages(file.pages, 60_000);
-  const all: ExtractedCardT[] = [];
+  const all: ExtractedCardT[] = [], skipped: string[] = [];
+  const kept = columnsKept(file);
+  const asked = kept.length ? `\n\nThe company has asked for these fields although they look internal. Put each in specs under exactly this name: ${JSON.stringify(kept)}` : "";
   let input_tokens = 0, output_tokens = 0;
   for (const chunk of chunks) {
-    const doc = chunk.map((p) => `<page n="${p.page}"${p.label ? ` label="${p.label}"` : ""}>\n${p.text}\n</page>`).join("\n\n");
+    const doc = chunk.map((p) => `<page n="${p.page}"${p.label ? ` label="${p.label}"` : ""}>\n${p.text}\n</page>`).join("\n\n") + asked;
     const { parsed, usage } = await structured(ExtractedCards, {
       name: "product_cards", maxTokens: 16000, system: SYSTEM,
       user: `File: ${file.name} (${file.kind})\n\n${doc}\n\nExtract the product cards.`,
     });
     all.push(...parsed.cards);
+    skipped.push(...parsed.skipped);
     input_tokens += usage?.input_tokens ?? 0; output_tokens += usage?.output_tokens ?? 0;
   }
-  return { cards: dedupe(all), usage: { input_tokens, output_tokens } };
+  return { ...withoutInternal(dedupe(all), kept, skipped), usage: { input_tokens, output_tokens } };
+}
+
+const unique = (names: string[]) => [...new Set(names)];
+const withoutValue = (name: string) => cleanText(name.replace(/[:：=].*$/s, "").replace(/\d[\d.,]*/g, ""));
+
+/**
+ * What the model returned, less what is internal by its name or by the text quoted for it. The model is told to leave
+ * that out; this is for when it does not. `named` is what it says it left out.
+ */
+function withoutInternal(cards: ExtractedCardT[], kept: string[], named: string[] = []): Extraction {
+  const skipped = named.map(withoutValue);
+  const clean = cards.map((card) => {
+    const dropped: string[] = [];
+    const drop = (name: string, value: string) => { skipped.push(name); dropped.push(value); return null; };
+    const checked = <F extends { value: string | string[]; source: { page: number; quote: string } }>(field: F | null): F | null => {
+      if (!field) return null;
+      const parts = field.source.quote.split(/\s*(?:[|｜;；\n。、]|[,，](?!\d))\s*/).filter(Boolean);
+      const words = parts.map(internalWords).find(Boolean);
+      if (!words) return field;
+      const open = parts.filter((p) => !internalWords(p));
+      const values = [field.value].flat();
+      if (values.every((v) => open.some((p) => p.includes(v)))) return { ...field, source: { ...field.source, quote: open.join(" | ") } };
+      return drop(words, values.join(", "));
+    };
+    const specs = card.specs.flatMap((s) => {
+      if (kept.includes(cleanText(s.key))) return [s];
+      if (isInternalName(s.key)) { drop(withoutValue(s.key), s.value); return []; }
+      return checked(s) ?? [];
+    });
+    const said = card.description && internalWords(card.description);
+    const description = said ? drop(said, card.description!) : card.description;
+    const rest = { priceRange: checked(card.priceRange), moq: checked(card.moq), certs: checked(card.certs), leadTime: checked(card.leadTime), packing: checked(card.packing) };
+    // The quote of another field can be the whole row, where nothing says which number is the cost.
+    const hide = <F extends { source: { page: number; quote: string } }>(field: F | null): F | null => field && {
+      ...field, source: { ...field.source, quote: dropped.reduce((q, v) => q.replace(new RegExp(`(?<![\\d.])${v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\d)`, "g"), "…"), field.source.quote) },
+    };
+    return { ...card, description, specs: specs.map((s) => hide(s)!), priceRange: hide(rest.priceRange), moq: hide(rest.moq), certs: hide(rest.certs), leadTime: hide(rest.leadTime), packing: hide(rest.packing) };
+  });
+  return { cards: clean, skipped: unique(skipped).filter((name) => !kept.includes(name)) };
 }
 
 function chunkPages(pages: PageText[], maxChars: number): PageText[][] {
@@ -149,7 +199,8 @@ function modelRank(cell: string): number {
   if (rank < 0) return -1;
   const rest = text.replace(MODEL_STARTS[rank], "").replace(NAME_TAIL, "");
   if (OTHER_MEANING.test(rest)) return -1;
-  return /^[\s_.*:：-]*$/.test(withoutBrackets(rest).replace(NAME_TAIL, "")) ? rank : LOOSE;
+  if (/^[\s_.*:：-]*$/.test(withoutBrackets(rest).replace(NAME_TAIL, ""))) return rank;
+  return internalWords(text) ? -1 : LOOSE; // "Item Cost"
 }
 const isName = (cell: string) => COL.name.test(cell) && !MODEL_STARTS.some((re) => re.test(headerText(cell))) && !MODEL_OF_PRODUCT.test(headerText(cell));
 
@@ -223,8 +274,36 @@ export function noCardsReason({ kind, pages }: Pick<KFile, "kind" | "pages">): s
   return "没有找到产品表头。表头要有一列写「型号」「产品型号」「货号」「Model」或「SKU」，旁边至少还有一列，例如品名或价格。「适用型号」这样的列不算。改好后请重新上传。";
 }
 
-export function cardsFromTables(pages: PageText[]): ExtractedCardT[] {
+/**
+ * The internal columns of a table, by place, with the names they are reported and kept under. A merged header holds its
+ * text in its first cell only, so a column also belongs to the nearest text on its left in the row above the header
+ * (unless that covers the model too: then it is the table's title) and, when the header has a second line, in the header.
+ */
+function internalColumns(rows: string[][], hi: number, isProduct: (column: number) => boolean, model: number): Map<number, string> {
+  const header = rows[hi], above = rows[hi - 1] ?? [], next = rows[hi + 1] ?? [];
+  const below = next.some((c, i) => c && isProduct(i)) ? [] : next;
+  const start = (row: string[], i: number) => { while (i > 0 && !row[i]) i--; return i; };
+  const found = new Map<number, string>();
+  for (let i = 0; i < Math.max(header.length, below.length); i++) {
+    if (isProduct(i)) continue;
+    const under = below[i] && !/\d/.test(below[i]) ? below[i] : "";
+    const own = header[i] || (under && header[start(header, i)]) || "";
+    if (!own) continue;
+    const from = start(above, i);
+    const group = above[from] && !(from <= model && start(above, model) === from) ? above[from].replace(/\d[\d.,]*/g, "") : "";
+    const names = [own, under].filter(Boolean);
+    if (isInternalName(names.join(" "))) found.set(i, cleanText(names.join(" / ")));
+    else if (group && isInternalName([group, ...names].join(" "))) found.set(i, cleanText([group, ...names].join(" / ")));
+  }
+  return found;
+}
+
+export const cardsFromTables = (pages: PageText[]): ExtractedCardT[] => readTables(pages, []).cards;
+
+/** The cards of a file's tables. An internal column is left out unless `kept` names it; then it is a spec, whatever else its header says. */
+function readTables(pages: PageText[], kept: string[]): Extraction {
   const out: ExtractedCardT[] = [];
+  const skipped: string[] = [];
   const codes = new Map<string, Set<string>>();
   for (const p of pages) {
     const rows = tableRows(p.text);
@@ -233,8 +312,12 @@ export function cardsFromTables(pages: PageText[]): ExtractedCardT[] {
     const header = rows[hi];
     const body = rows.slice(hi + 1);
     const { model: iModel, code: iCode } = modelColumns(header, body);
-    const idx = (re: RegExp) => header.findIndex((h, i) => i !== iModel && re.test(h));
-    const iName = nameColumn(header, body, iModel), iPrice = idx(COL.price), iMoq = idx(COL.moq), iLead = idx(COL.lead), iCerts = idx(COL.certs), iPack = idx(COL.packing), iCat = idx(COL.category);
+    const internal = internalColumns(rows, hi, (i) => i === iModel || i === iCode, iModel);
+    const open = header.map((h, i) => (internal.has(i) ? "" : h));
+    const asked = [...internal].filter(([, name]) => kept.includes(name));
+    const before = out.length;
+    const idx = (re: RegExp) => open.findIndex((h, i) => i !== iModel && re.test(h));
+    const iName = nameColumn(open, body, iModel), iPrice = idx(COL.price), iMoq = idx(COL.moq), iLead = idx(COL.lead), iCerts = idx(COL.certs), iPack = idx(COL.packing), iCat = idx(COL.category);
     const known = new Set([iModel, iName, iPrice, iMoq, iLead, iCerts, iPack, iCat].filter((i) => i >= 0));
     for (const row of body) {
       const code = row[iCode] ?? "";
@@ -245,8 +328,9 @@ export function cardsFromTables(pages: PageText[]): ExtractedCardT[] {
       const seen = codes.get(model.toLowerCase());
       if (seen && (!code || seen.has("") || seen.has(code))) continue;
       codes.set(model.toLowerCase(), new Set([...(seen ?? []), code]));
-      const src = { page: p.page, quote: row.filter(Boolean).join(" | ").slice(0, 120) };
-      const specs = header.map((h, i) => ({ h, i })).filter(({ h, i }) => h && !known.has(i) && row[i]).map(({ h, i }) => ({ key: h, value: row[i], source: src }));
+      const src = { page: p.page, quote: row.filter((c, i) => c && open[i]).join(" | ").slice(0, 120) };
+      const specs = open.map((h, i) => ({ h, i })).filter(({ h, i }) => h && !known.has(i) && row[i]).map(({ h, i }) => ({ key: h, value: row[i], source: src }));
+      for (const [i, name] of asked) if (row[i]) specs.push({ key: name, value: row[i], source: { page: p.page, quote: `${model} | ${row[i]}`.slice(0, 120) } });
       out.push({
         model, name: iName >= 0 && row[iName] ? row[iName] : model, category: iCat >= 0 ? row[iCat] || null : null, description: null, specs,
         priceRange: iPrice >= 0 && row[iPrice] ? { value: priceText(row[iPrice], header[iPrice]), source: src } : null,
@@ -256,8 +340,9 @@ export function cardsFromTables(pages: PageText[]): ExtractedCardT[] {
         packing: iPack >= 0 && row[iPack] ? { value: row[iPack], source: src } : null,
       });
     }
+    if (out.length > before) skipped.push(...[...internal.values()].filter((name) => !kept.includes(name)));
   }
-  return out;
+  return { cards: out, skipped: unique(skipped) };
 }
 
 /** Mock extractor for local runs without an API key: model-number-looking tokens + "key: value" lines nearby. */
@@ -271,7 +356,7 @@ export function mockCards(pages: PageText[]): ExtractedCardT[] {
       const window = lines.slice(i, i + 8);
       const kv = window.map((l) => l.match(/^\s*([^:：|]{2,30})[:：]\s*(.{1,80})$/)).filter(Boolean) as RegExpMatchArray[];
       const src = (q: string) => ({ page: p.page, quote: q.slice(0, 120) });
-      const find = (re: RegExp) => kv.find((x) => re.test(x[1]));
+      const find = (re: RegExp) => kv.find((x) => re.test(x[1]) && !isInternalName(x[1]));
       const price = find(COL.price), moq = find(COL.moq), lead = find(COL.lead), certs = find(COL.certs);
       out.push({
         model: m[1], name: line.replace(m[0], "").replace(/[-–—:|]+/g, " ").trim() || m[1], category: null, description: null,
