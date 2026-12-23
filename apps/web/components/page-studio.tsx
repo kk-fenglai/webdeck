@@ -232,7 +232,7 @@ export function PageStudio(props: PageStudioProps) {
       <MoreMenu items={moreItems} />
       <ShareDialog deckId={deck.id} access={access} open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
       {canEdit && (
-        <button type="button" disabled={!hasContent || generating || heldBy !== null} aria-label={t(kind.primary)} className="btn-primary h-9 gap-1.5 px-3" onClick={() => setDialog("publish")}>
+        <button type="button" disabled={!hasContent || generating || heldBy !== null} title={hasContent ? undefined : t("还没有内容。")} aria-label={t(kind.primary)} className="btn-primary h-9 gap-1.5 px-3" onClick={() => setDialog("publish")}>
           <Send size={16} /><span className="hidden sm:inline">{t(kind.primary)}</span>
         </button>
       )}

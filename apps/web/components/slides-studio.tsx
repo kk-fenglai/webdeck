@@ -443,6 +443,8 @@ export function SlidesStudio(props: StudioProps) {
   const last = timeline.at(-1);
   const retry = (m: StudioMessage) => void send(m.content, sources.still(m.attachments), m.slideIndex, m.id);
   const hasContent = !!markdown.trim();
+  /** On what is grey because there is nothing to show yet. */
+  const whyNot = hasContent ? undefined : t("还没有内容。");
   const outdated = !!props.publication && (props.publication.outdated || markdown !== props.markdown || editedOver === props.data);
   const publishLabel = t(outdated ? "发布更新" : props.publication ? "发布设置" : STUDIO_KINDS.slides.primary);
   const kind = STUDIO_KINDS.slides;
@@ -478,16 +480,16 @@ export function SlidesStudio(props: StudioProps) {
           <Check size={16} /><span>{t("已提交")}</span>
         </button>
       ) : (
-        <button type="button" disabled={!canEdit || generating || !hasContent} onClick={submit} aria-label={t("提交")} className="btn-ghost h-9 gap-1.5 px-3 max-sm:hidden">
+        <button type="button" disabled={!canEdit || generating || !hasContent} title={whyNot} onClick={submit} aria-label={t("提交")} className="btn-ghost h-9 gap-1.5 px-3 max-sm:hidden">
           <Check size={16} /><span>{t("提交")}</span>
         </button>
       )}
-      <button type="button" disabled={!hasContent} aria-label={t("放映")} className="btn-ghost h-9 gap-1.5 px-3"
+      <button type="button" disabled={!hasContent} title={whyNot} aria-label={t("放映")} className="btn-ghost h-9 gap-1.5 px-3"
         onClick={present}>
         <Play size={16} /><span className="hidden sm:inline">{t("放映")}</span>
       </button>
       {props.slots && (
-        <button type="button" disabled={generating || opening} onClick={() => void openPublish()} aria-label={publishLabel} className="btn-primary h-9 gap-1.5 px-3">
+        <button type="button" disabled={generating || opening || (!hasContent && !props.publication)} title={props.publication ? undefined : whyNot} onClick={() => void openPublish()} aria-label={publishLabel} className="btn-primary h-9 gap-1.5 px-3">
           <Send size={16} /><span className="hidden sm:inline">{publishLabel}</span>
         </button>
       )}
