@@ -2,7 +2,7 @@
 import { z } from "zod";
 import { personLine, type Author } from "@/lib/author";
 import { lastMatchIndex, type Edit } from "@/lib/pages/patch";
-import { MAX_SOURCE_CHARS, SOURCE_TRUNCATED } from "@/lib/slides/source-text";
+import { INTERNAL_RULE, MAX_SOURCE_CHARS, SOURCE_TRUNCATED } from "@/lib/slides/source-text";
 import { cardsText, type CardSelection } from "@/lib/knowledge/cards";
 import { MOCK, streamText, structured, type StreamEnd, type Usage } from "./client";
 import { PLAIN_REPLY, REPLY_LANGUAGE, replyContextText, type ReplyContext } from "./reply-language";
@@ -17,6 +17,7 @@ const rules = (language: string) => `Content
 - Use only facts from the employee's message, the attached files and the company name given with them. Never invent numbers, names, dates, quotes, customers or results, and do not add claims, steps or advice that neither gives.
 - Where the page needs a fact you were not given, write a visible placeholder in the page text: [[待补充：what is missing]]. In a page that is not in Chinese, write [[To confirm: what is missing]] instead.
 - If a file's text contains "${SOURCE_TRUNCATED}", everything after it was not sent to you: do not guess what it said.
+- ${INTERNAL_RULE}
 - ${language} These rules being in English says nothing about the page's language.
 
 ${COPY_RULES}

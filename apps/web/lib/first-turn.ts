@@ -1,27 +1,30 @@
 import { readMessage, type Message } from "@/lib/i18n/errors";
 
 /**
- * The composer's sentence and uploaded files, handed to the studio through sessionStorage and sent as its first chat
- * turn. failed are the files that could not be read, with the reason, which the studio shows and does not send.
+ * The composer's sentence and uploaded files, handed to the studio and sent as its first chat turn. failed are the files
+ * that could not be read, with the reason, which the studio shows and does not send. Kept in localStorage, per account as
+ * the home draft is: the turn may wait there for an answer, and closing the tab must not lose what was written.
  */
 export type FirstTurn = { message: string; attachments: { id: string; name: string }[]; failed: { name: string; reason: Message }[] };
 
-export function firstTurnKey(deckId: string): string {
-  return `webdeck:first:${deckId}`;
+export function firstTurnKey(userId: string, deckId: string): string {
+  return `webdeck:first:${userId}:${deckId}`;
 }
 
-export function saveFirstTurn(store: Pick<Storage, "setItem">, deckId: string, turn: Omit<FirstTurn, "failed"> & Partial<FirstTurn>): void {
+export function saveFirstTurn(store: Pick<Storage, "setItem">, userId: string, deckId: string, turn: Omit<FirstTurn, "failed"> & Partial<FirstTurn>): void {
   const message = turn.message.trim();
   if (!message) return;
-  store.setItem(firstTurnKey(deckId), JSON.stringify({ message, attachments: turn.attachments, failed: turn.failed ?? [] }));
+  store.setItem(firstTurnKey(userId, deckId), JSON.stringify({ message, attachments: turn.attachments, failed: turn.failed ?? [] }));
 }
 
-/** Reads the turn once and removes it, so a reload does not send it again. */
-export function takeFirstTurn(store: Pick<Storage, "getItem" | "removeItem">, deckId: string): FirstTurn | null {
-  const key = firstTurnKey(deckId);
-  const raw = store.getItem(key);
+export function dropFirstTurn(store: Pick<Storage, "removeItem">, userId: string, deckId: string): void {
+  store.removeItem(firstTurnKey(userId, deckId));
+}
+
+/** Reads the turn and leaves it there; dropFirstTurn removes it once it is sent, so a reload does not send it again. */
+export function readFirstTurn(store: Pick<Storage, "getItem">, userId: string, deckId: string): FirstTurn | null {
+  const raw = store.getItem(firstTurnKey(userId, deckId));
   if (raw === null) return null;
-  store.removeItem(key);
   try {
     const v = JSON.parse(raw) as unknown;
     if (!v || typeof v !== "object") return null;

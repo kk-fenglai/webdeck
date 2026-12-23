@@ -4,7 +4,7 @@ import type { DeckChart, DeckData, DeckValue } from "../../../../packages/deck/s
 import { personLine, type Author } from "@/lib/author";
 import type { Repair } from "@/lib/slides/attempts";
 import type { SourceFile } from "@/lib/slides/sources";
-import { SOURCE_TRUNCATED, sourcesText } from "@/lib/slides/source-text";
+import { INTERNAL_RULE, SOURCE_TRUNCATED, sourcesText } from "@/lib/slides/source-text";
 import { cardFacts, cardsText, type CardSelection } from "@/lib/knowledge/cards";
 import { MOCK, streamText, type StreamEnd } from "./client";
 import { PLAIN_REPLY, REPLY_LANGUAGE, replyContextText, type ReplyContext } from "./reply-language";
@@ -42,6 +42,7 @@ Numbers
 - A value the employee told you in chat, with no file behind it, has "source": null. It is kept only if the employee actually wrote that number in this conversation.
 - Never write a "display" text: the server decides how a value is shown (value + unit; a spreadsheet percentage shows as the sheet shows it). The unit is already part of what {{v:key}} shows, so never write it again after the reference: "起订 {{v:moq}}", not "起订 {{v:moq}} 个".
 - If the source files contain "${SOURCE_TRUNCATED}", everything after it was not sent to you: never guess figures from the part you did not see; mark them [[待补充：…]].
+- ${INTERNAL_RULE}
 - Every fact you cannot source: write [[待补充：what is missing]] in the slide instead of guessing. Never invent figures, names or reasons, and do not add steps, warnings or advice that neither the sources nor the employee gave.
 - Charts go on a slide as {{chart:key}} and are defined in <data>: {"key","type":"bar"|"line"|"table","title","categories":[…],"series":[{"name","valueKeys":[value keys, one per category]}]}. Only reference keys that you define in <data> or that already exist in the current values.
 
