@@ -236,6 +236,23 @@ test("a file waits for as long as the ones before it move on", async () => {
   assert.doesNotMatch(await screen(), /Queued|Extracting…/);
 });
 
+test("a file that was cut off while it waited stays so when another is uploaded, and those who ask are told the same as the page", async () => {
+  const ago = (minutes: number) => { const at = new Date(Date.now() - minutes * MINUTE); return { createdAt: at, updatedAt: at }; };
+  await add({ name: "old.pdf", kind: "pdf", status: "uploaded", ...ago(20) });
+  // the first of a batch waits while the server still reads the others, for as long as the page's limit lets it
+  await add({ name: "first.csv", status: "uploaded", ...ago(page.maxDuration / 60) });
+  const last = await add({ name: "last.csv", status: "uploaded" });
+  const { FollowProgress } = await import("../app/(admin)/knowledge/follow-progress");
+  const { GET } = await import("../app/api/knowledge/route");
+  const asked = async () => ((await (await actAs("a", () => GET(new NextRequest("http://localhost:3000/api/knowledge?space=org")))).value!.json()) as { mark: string }).mark;
+  const shown = find(await knowledgePage(), (e) => e.type === FollowProgress)!.props;
+  const text = await screen();
+  assert.match(text, /last\.csv.*Queued.*first\.csv.*Queued.*old\.pdf.*Interrupted/);
+  assert.deepEqual([shown.files, shown.mark], [2, await asked()]);
+  await db.update(knowledgeFiles).set({ status: "ready", cardsExtracted: 1 }).where(eq(knowledgeFiles.id, last.id));
+  assert.match(await screen(), /old\.pdf.*Interrupted/);
+});
+
 /** Someone with the page open: every `tick` is a few seconds, and a refresh brings the page as the server has it then. */
 async function watching(who = "a") {
   mock.timers.enable({ apis: ["setInterval"] });
