@@ -17,7 +17,13 @@ let ran = 0, passed = 0;
 const report = (name: string, what: string, ok: boolean, more: unknown = "") => { ran++; if (ok) passed++; console.log(`${ok ? "ok  " : "FAIL"} ${name}: ${what}`, ok ? "" : String(more).slice(0, 900)); };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-async function walk(engine: (typeof ENGINES)[number], browser: any, [view, width, height]: (typeof VIEWS)[number]) {
+async function walk(engine: (typeof ENGINES)[number], browser: any, view: (typeof VIEWS)[number]) {
+  try { await steps(engine, browser, view); } catch (e) {
+    for (const context of browser.contexts()) for (const page of context.pages()) if (page.viewportSize()?.width === view[1]) console.log(`SHOT ${engine}-${view[0]}-broken-${context.pages().indexOf(page)} ${(await page.screenshot({ type: "jpeg", quality: 40 }).catch(() => Buffer.alloc(0))).toString("base64")}`);
+    throw e;
+  }
+}
+async function steps(engine: (typeof ENGINES)[number], browser: any, [view, width, height]: (typeof VIEWS)[number]) {
   const name = `${engine}-${view}`;
   const check = (what: string, ok: boolean, more: unknown = "") => report(name, what, ok, more);
   const [user] = await db.insert(users).values({ email: `${name}@example.com`, name: "甲", lang: "zh" }).returning();
@@ -56,8 +62,8 @@ async function walk(engine: (typeof ENGINES)[number], browser: any, [view, width
     if (engine === "chromium" || what === "conflict") console.log(`SHOT ${name}-${what} ${png.toString("base64")}`);
   };
   const wide = (page: any) => page.evaluate("document.documentElement.scrollWidth - innerWidth") as Promise<number>;
-  const saves = "**/slides/**";
-  const cut = (page: any) => page.route(saves, (r: any) => (r.request().method() === "POST" ? r.abort() : r.continue()));
+  const saves = "**/*";
+  const cut = (page: any) => page.route(saves, (r: any) => (r.request().headers()["next-action"] ? r.abort() : r.continue()));
 
   // 1. Two tabs, different slides
   const a = await tab(), b = await tab();

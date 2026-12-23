@@ -271,6 +271,8 @@ const WRITERS: Record<string, Record<string, How>> = {
   "app/api/mcp/route.ts": { POST: { case: "Claude's connector" }, DELETE: { safe: "saves nothing" } },
   "app/api/mcp/files/route.ts": { POST: { safe: own } },
   "app/api/uploads/route.ts": { POST: { safe: own }, PUT: { safe: own } },
+  "app/p/[slug]/route.ts": { POST: { safe: "opens the link's gate for one reader" } },
+  "app/p/[slug]/answers/route.ts": { POST: { safe: own } },
   "app/api/t/route.ts": { POST: { safe: "counts a visit" } },
 };
 /** Actions written inside a page: how many, all of which only call the ones above. */

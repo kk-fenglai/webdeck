@@ -59,7 +59,7 @@ test("5000 random decks changed by two people: every change is there, no slide i
   for (let round = 0; round < 5000; round++) {
     const slides = Array.from({ length: 1 + roll(8) }, (_, i) => `## ${round}-${i}\n\n${BODIES[roll(BODIES.length)]}`);
     const front = roll(3) ? "" : FRONT;
-    const change = (who: string) => slides.map((s, i) => (roll(3) ? s : roll(4) ? `${s}\n\n${who}${i}：${BODIES[roll(BODIES.length)]}` : `# ${who}${i}`));
+    const change = (who: string) => slides.map((s, i) => (roll(3) ? s : roll(4) ? `${s}\n\n${who}${i}：\n\n${BODIES[roll(BODIES.length)]}` : `# ${who}${i}`));
     const mine = change("甲"), theirs = change("乙");
     if (!roll(10)) theirs[0] = mine[0];
     const both = slides.flatMap((s, i) => (mine[i] !== s && theirs[i] !== s && mine[i] !== theirs[i] ? [i] : []));

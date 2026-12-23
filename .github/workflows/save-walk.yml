@@ -29,7 +29,7 @@ jobs:
       AUTH_URL: http://localhost:3000
       WEBDECK_AI_MOCK: 1
       NEXT_TELEMETRY_DISABLED: 1
-      TSX_TSCONFIG_PATH: apps/web/tsconfig.json
+      TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,4 +63,4 @@ jobs:
         run: node --import tsx scripts/save-walk/walk.mts
       - name: server log
         if: ${{ failure() }}
-        run: tail -60 "$RUNNER_TEMP/next.txt"
+        run: tail -60 "$RUNNER_TEMP/next.txt" || true
