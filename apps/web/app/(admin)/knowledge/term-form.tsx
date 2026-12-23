@@ -27,7 +27,8 @@ export function TermForm({ space, children }: { space: string; children: ReactNo
     setDone(r.ok);
     setError(r.ok ? null : r.error);
     setKnown(r.ok ? null : r.known ?? null);
-    if (r.ok) form.current?.reset();
+    // the next term may be there already, so only what was saved goes
+    if (r.ok) for (const input of form.current?.querySelectorAll("input") ?? []) if (input.value === (input.name === "term" ? term : filled[input.name])) input.value = "";
   });
   const forget = () => { setError(null); setKnown(null); };
   const entry = known && Object.entries(known).filter(([name, v]) => name !== "note" && v).map(([name, v]) => `${name.slice(2)}: ${v}`).join(" · ");

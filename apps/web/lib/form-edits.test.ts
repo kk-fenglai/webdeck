@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { choose, compare, edit, editsOf, renew, saved, shown, type FormState } from "./form-edits";
+import { choose, compare, edit, editsOf, forget, notSaved, renew, saved, sending, shown, type FormState } from "./form-edits";
 
 const opened: FormState = { base: { name: "杯", moq: "500" }, mine: {} };
 
@@ -28,6 +28,19 @@ test("a field changed elsewhere during my save still asks when I had typed in it
   const typing = edit(edit(opened, { moq: "900" }), { name: "壶" });
   const s = saved(typing, { moq: { was: "500", now: "900" } }, { name: "保温杯", moq: "900" });
   assert.deepEqual(compare(editsOf(s), { name: "保温杯", moq: "900" }), { theirs: { name: "保温杯" } });
+});
+
+test("typing a field back to what it said while its save runs counts, whichever of the answer and the page comes first", () => {
+  const s = edit(opened, { moq: "900" });
+  const sent = editsOf(s);
+  const back = edit(sending(s, sent), { moq: "500" });
+  const now = { name: "杯", moq: "900" };
+  for (const after of [saved(back, sent, now), saved(renew(back, now), sent, now)]) {
+    assert.equal(shown(after, "moq"), "500");
+    assert.deepEqual(editsOf(after), { moq: { was: "900", now: "500" } });
+  }
+  assert.deepEqual(editsOf(notSaved(back)), {});
+  assert.equal(shown(saved(forget(back, "moq"), sent, now), "moq"), "900");
 });
 
 test("use mine goes over the latest, use theirs drops mine", () => {

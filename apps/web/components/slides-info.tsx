@@ -133,7 +133,7 @@ function DepartmentField({ deck, options, canManage, withPeriod = false }: { dec
           {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
       </label>
-      {withPeriod && current !== "" && (
+      {withPeriod && (current !== "" || !!form.mine("period")) && (
         <label className="block text-sm font-semibold">
           {t("时间段")}
           <FormInput name="period" required disabled={!canManage} className="input mt-1 block" />

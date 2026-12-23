@@ -1,8 +1,8 @@
 "use client";
-import { createContext, useContext, useState, useSyncExternalStore, useTransition, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, useTransition, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 import { unstable_isUnrecognizedActionError, unstable_rethrow, useRouter } from "next/navigation";
 import { useLang, useT } from "@/components/i18n";
-import { choose, edit, editsOf, renew, saved, shown, type Edits, type Fields, type FormSaved, type FormState } from "@/lib/form-edits";
+import { choose, edit, editsOf, forget, notSaved, renew, saved, sending, shown, type Edits, type Fields, type FormSaved, type FormState } from "@/lib/form-edits";
 import { msg, sentence, type Message } from "@/lib/i18n/errors";
 
 /** What a field is called when both sides changed it, and how its value reads: a tick, words for each value ("*" for any other), or not at all. */
@@ -14,6 +14,8 @@ type Form = {
   mine: (name: string) => string | undefined;
   base: Fields;
   set: (changes: Fields) => void;
+  /** Takes back what the person made of a field. */
+  forget: (name: string) => void;
   changed: boolean; saving: boolean;
 };
 const Ctx = createContext<Form | null>(null);
@@ -42,6 +44,8 @@ export function SaveForm({ fields, labels, save, onSaved, className, children }:
   const { lang } = useLang();
   const router = useRouter();
   const [state, setState] = useState<FormState>({ base: fields, mine: {} });
+  const latest = useRef(state);
+  useEffect(() => { latest.current = state; }, [state]);
   const [saving, start] = useTransition();
   const [done, setDone] = useState(false);
   const [error, setError] = useState<Message | null>(null);
@@ -53,24 +57,30 @@ export function SaveForm({ fields, labels, save, onSaved, className, children }:
     setState((s) => renew(s, fields));
   }
 
-  const send = (s: FormState) => start(async () => {
+  const send = (s: FormState) => {
     const sent = editsOf(s);
+    setState(sending(s, sent));
     setDone(false);
     setError(null);
     setTheirs({});
+    start(() => answer(sent));
+  };
+  const answer = async (sent: Edits) => {
     const r = await save(sent).catch((e): FormSaved => {
       unstable_rethrow(e);
       return { ok: false, error: msg(unstable_isUnrecognizedActionError(e) ? "form.outdated" : "form.unanswered") };
     });
     if (!r.ok) {
+      setState(notSaved);
       setError(r.error);
       setTheirs(r.theirs ?? {});
       return;
     }
     setState((now) => saved(now, sent, r.fields));
     if (r.to) router.push(r.to, { scroll: false }); else setDone(true);
-    onSaved?.();
-  });
+    // what was typed since then is not saved yet, so the form stays for it
+    if (!Object.keys(saved(latest.current, sent, r.fields).mine).length) onSaved?.();
+  };
   /** The answer for the last of them sends the form again. */
   const decide = (name: string, side: "mine" | "theirs") => {
     const next = choose(state, name, theirs[name], side);
@@ -90,6 +100,7 @@ export function SaveForm({ fields, labels, save, onSaved, className, children }:
   const form: Form = {
     value: (name) => shown(state, name), mine: (name) => (Object.hasOwn(state.mine, name) ? state.mine[name] : undefined), base: state.base,
     set: (changes) => { setDone(false); setState((s) => edit(s, changes)); },
+    forget: (name) => setState((s) => forget(s, name)),
     changed: Object.keys(state.mine).length > 0, saving,
   };
   return (

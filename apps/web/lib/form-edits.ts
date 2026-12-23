@@ -23,15 +23,25 @@ export function compare(edits: Edits, current: Fields): { set: Fields } | { thei
   return Object.keys(theirs).length ? { theirs } : { set };
 }
 
-/** An open form: `base` is what its fields said when they were last untouched, `mine` what the person made of some of them. */
-export type FormState = { base: Fields; mine: Fields };
+/**
+ * An open form: `base` is what its fields said when they were last untouched, `mine` what the person made of some of them,
+ * `sent` what is being saved now. A field in `sent` stays in `mine` also when it is typed back to what it said before.
+ */
+export type FormState = { base: Fields; mine: Fields; sent?: Edits };
 
 export const shown = (s: FormState, name: string) => at(Object.hasOwn(s.mine, name) ? s.mine : s.base, name);
 
 export function edit(s: FormState, changes: Fields): FormState {
   const mine = { ...s.mine, ...changes };
-  return { ...s, mine: without(mine, Object.keys(changes).filter((name) => changes[name] === at(s.base, name))) };
+  return { ...s, mine: without(mine, Object.keys(changes).filter((name) => changes[name] === at(s.base, name) && !Object.hasOwn(s.sent ?? {}, name))) };
 }
+
+/** Takes back what the person made of a field. */
+export const forget = (s: FormState, name: string): FormState => ({ ...s, mine: without(s.mine, [name]) });
+
+export const sending = (s: FormState, sent: Edits): FormState => ({ ...s, sent });
+/** `sent` was not saved: what was typed back meanwhile is no change any more. */
+export const notSaved = (s: FormState): FormState => edit({ base: s.base, mine: {} }, s.mine);
 
 export const editsOf = (s: FormState): Edits => Object.fromEntries(Object.entries(s.mine).map(([name, now]) => [name, { was: at(s.base, name), now }]));
 

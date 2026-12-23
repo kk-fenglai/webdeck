@@ -83,16 +83,19 @@ export function PasswordSwitch({ hint, placeholder }: { hint: string; placeholde
   /** Stands for the password the link has; "" when it has none. */
   const kept = form.base.password;
   const typed = form.mine("password");
-  const on = typed === undefined ? !!kept || wanted : typed !== "";
+  const on = wanted || (typed === undefined ? !!kept : typed !== "");
+  const keep = () => form.forget("password");
   return (
     <div className="space-y-3">
       <label className="flex w-fit items-center gap-2 text-sm">
-        <input type="checkbox" data-pw-toggle checked={on} disabled={!ready} onChange={(e) => { setWanted(e.target.checked); form.set({ password: e.target.checked ? kept : "" }); }} /> {t("设置访问密码")}
+        <input type="checkbox" data-pw-toggle checked={on} disabled={!ready} onChange={(e) => { setWanted(e.target.checked); if (e.target.checked) keep(); else form.set({ password: "" }); }} /> {t("设置访问密码")}
       </label>
       {on && (
         <label className="block max-w-sm">
           <span className="label mb-1 block">{t(kept ? "新密码（留空保持不变）" : "访问密码")}</span>
-          <input name="password" type="text" className="input" autoComplete="off" required={!kept} autoFocus={!kept} placeholder={placeholder} value={typed ?? ""} onChange={(e) => form.set({ password: e.target.value || kept })} />
+          <input name="password" type="text" className="input" autoComplete="off" required={!kept} autoFocus={!kept} placeholder={placeholder} value={typed ?? ""}
+            // while someone is in the box it stays, also when the link loses its password elsewhere
+            onFocus={() => setWanted(true)} onChange={(e) => { if (e.target.value) form.set({ password: e.target.value }); else keep(); }} />
           <span className="mt-1 block text-[12px] text-muted">{kept ? t("当前已设密码") : hint}</span>
         </label>
       )}
