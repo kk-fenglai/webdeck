@@ -15,6 +15,19 @@ export function parseTimeZone(name: string | null | undefined): string | null {
 export const chooseTimeZone = (cookie: string | null | undefined, address: string | null | undefined): string =>
   parseTimeZone(cookie) ?? parseTimeZone(address) ?? "UTC";
 
+/**
+ * The moment it is `local`, a day and time without a zone ("2026-12-16T00:00:00"), in a time zone. A time the clock skips
+ * when it goes forward is as much later as the clock jumps, so a day without a midnight begins with its first minute; a
+ * time that comes twice when it goes back is the first of the two.
+ */
+export function momentIn(timeZone: string, local: string): Date {
+  const wanted = Date.parse(`${local}Z`);
+  const clock = (at: number) => Date.parse(`${new Date(at).toLocaleString("sv-SE", { timeZone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).replace(" ", "T")}Z`);
+  // what the clock is ahead of UTC the day before, and the day after: they differ only around a change
+  const [earlier, later] = [-1, 1].map((days) => { const at = wanted + days * 86_400_000; return wanted - (clock(at) - at); });
+  return new Date(clock(earlier) !== wanted && clock(later) === wanted ? later : earlier);
+}
+
 export const browserTimeZone = (): string | null => parseTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
 
 /**

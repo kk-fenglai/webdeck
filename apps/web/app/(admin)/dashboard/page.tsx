@@ -4,7 +4,7 @@ import { InSpace } from "@/components/shell/in-space";
 import { requireMembership } from "@/lib/tenant";
 import { orgDashboard } from "@/lib/analytics";
 import { countryLabel, deviceLabel } from "@/lib/i18n/core";
-import { getI18n } from "@/lib/i18n/server";
+import { getI18n, startOfDayBefore } from "@/lib/i18n/server";
 import { Empty, PageHeader, Stat } from "@/components/ui";
 
 export async function generateMetadata() { return { title: (await getI18n()).t("看板") }; }
@@ -13,8 +13,7 @@ export const dynamic = "force-dynamic";
 export default async function Dashboard() {
   const m = await requireMembership();
   const { t, lang, fmtDate, fmtDuration } = await getI18n();
-  const since = new Date(); since.setDate(since.getDate() - 7); since.setHours(0, 0, 0, 0);
-  const d = await orgDashboard(m.org.id, since);
+  const d = await orgDashboard(m.org.id, await startOfDayBefore(7));
   const opened = d.sent.filter((s) => s.opens > 0).length;
   return (
     <InSpace space={m.org.id}>

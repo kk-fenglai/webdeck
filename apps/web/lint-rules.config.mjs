@@ -174,10 +174,21 @@ const keysOf = (node) => (node?.type === "ObjectExpression" ? node.properties.ma
 const givesZone = (node) => node?.type === "ObjectExpression" && node.properties.some((p) => (p.key?.name ?? text(p.key)) === "timeZone" && p.value.name !== "undefined");
 const isNewDate = (node) => node?.type === "NewExpression" && node.callee.name === "Date";
 
+const partsMessage = "This is a day or time in the server's zone, hours or a day away from the viewer's. Get the day it is with today, and the start of an earlier one with startOfDayBefore, from @/lib/i18n/server; get the moment of a day and time somewhere with momentIn from @/lib/i18n/time-zone. For UTC use getUTC…, setUTC…, Date.UTC or a Z at the end.";
+// Until the separate change to how long a link stays open, which takes this out.
+const LEFT_IN_SERVERS_ZONE = { file: "lib/form-fields.ts", code: "new Date(`${date}T23:59:59`)" };
+/** "…T23:59:59", with no Z or +08:00 after it: read in the zone of the machine. A template counts by how it ends. */
+const namesNoZone = (node) => {
+  const end = node?.type === "TemplateLiteral" ? node.quasis.at(-1).value.cooked : text(node);
+  return typeof end === "string" && /\d\d:\d\d(?::\d\d(?:\.\d+)?)?$/.test(end) && !/[+-]\d\d:\d\d$/.test(end);
+};
+
 const zonedDates = {
   create(context) {
     const { sourceCode } = context;
     const refuse = (node) => context.report({ node, message: datesMessage });
+    const file = relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/");
+    const refuseParts = (node) => { if (file !== LEFT_IN_SERVERS_ZONE.file || sourceCode.getText(node) !== LEFT_IN_SERVERS_ZONE.code) context.report({ node, message: partsMessage }); };
     /** Numbers have toLocaleString too, and types are not known here: a date is told by how it was made, its type, its name or its options. */
     const isDate = (node, options) => {
       if (isNewDate(node) || keysOf(options).some((k) => DATE_PARTS.has(k))) return true;
@@ -192,8 +203,13 @@ const zonedDates = {
         const { object, property, computed } = node.callee;
         const name = computed ? text(property) : property.name;
         const options = node.arguments[1];
-        if (/^to(?:Date|Time)String$/.test(name)) refuse(node); // these take no time zone
+        if (/^[gs]et(?:Hours|Minutes|Date|Day|Month|FullYear)$/.test(name) || (object.name === "Date" && name === "parse" && namesNoZone(node.arguments[0]))) refuseParts(node);
+        else if (/^to(?:Date|Time)String$/.test(name)) refuse(node); // these take no time zone
         else if (/^toLocale(?:Date|Time)String$/.test(name) ? !givesZone(options) : name === "toLocaleString" && !givesZone(options) && isDate(object, options)) refuse(node);
+      },
+      "NewExpression[callee.name='Date']"(node) {
+        const [first] = node.arguments;
+        if (node.arguments.length > 1 || first?.type === "SpreadElement" || namesNoZone(first)) refuseParts(node);
       },
       "MemberExpression[object.name='Intl'][property.name='DateTimeFormat']"(node) {
         if (node.parent.callee !== node || !givesZone(node.parent.arguments[1])) refuse(node);

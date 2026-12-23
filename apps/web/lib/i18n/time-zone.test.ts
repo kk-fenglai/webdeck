@@ -6,7 +6,7 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { I18nProvider } from "@/components/i18n";
 import { VersionList } from "@/components/slides-menus";
 import { makeFmt } from "./core";
-import { timeZoneScript } from "./time-zone";
+import { momentIn, timeZoneScript } from "./time-zone";
 
 type Opened = { cookie: string; reloads: number; hidden: boolean };
 /** Opens a page whose head has this script, in a browser in `zone`, as React sends it. */
@@ -58,4 +58,17 @@ test("client components write the server's text whatever zone the machine is in"
   } finally {
     if (before === undefined) delete process.env.TZ; else process.env.TZ = before;
   }
+});
+
+test("a day and time somewhere is one moment, also around a change of the clock", () => {
+  for (const [timeZone, local, moment] of [
+    ["Asia/Shanghai", "2026-12-16T00:00:00", "2026-12-15T16:00:00.000Z"],
+    ["America/Los_Angeles", "2026-12-31T23:59:59", "2027-01-01T07:59:59.000Z"],
+    ["Europe/Berlin", "2026-03-29T00:00:00", "2026-03-28T23:00:00.000Z"], // the clock goes forward later that day
+    ["Europe/Berlin", "2026-03-29T23:59:59", "2026-03-29T21:59:59.000Z"],
+    ["America/Santiago", "2026-09-06T00:00:00", "2026-09-06T04:00:00.000Z"], // from 23:59 to 01:00
+    ["Europe/Berlin", "2026-10-25T02:30:00", "2026-10-25T00:30:00.000Z"], // comes twice
+    ["Pacific/Kiritimati", "2026-01-01T00:00:00", "2025-12-31T10:00:00.000Z"],
+    ["UTC", "2026-01-01T00:00:00", "2026-01-01T00:00:00.000Z"],
+  ]) assert.equal(momentIn(timeZone, local).toISOString(), moment, `${timeZone} ${local}`);
 });
