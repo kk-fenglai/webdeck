@@ -193,6 +193,43 @@ test("a change to what readers see makes a new version", async () => {
   await next("the company");
 });
 
+test("a link keeps the charts as they were drawn when it was published, and publishing again without a change draws them anew", async () => {
+  const d = await draft();
+  const pub = await d.publish();
+  const charts = async () => ((await d.served()).zh.html.match(/<svg[^]*?<\/svg>/g) ?? []).join("");
+  const now = await charts();
+  // the axis numbers where the builder used to put them, whatever their length
+  const stored = (await db.select().from(deckVersions).where(eq(deckVersions.id, pub.versionId)))[0].html;
+  await db.update(deckVersions).set({ html: stored.replaceAll('<text x="42"', '<text x="41"') }).where(eq(deckVersions.id, pub.versionId));
+  assert.notEqual(await charts(), now);
+  assert.equal((await d.publish()).version, pub.version + 1);
+  assert.equal(await charts(), now);
+});
+
+test("a link whose charts were drawn with narrow margins shows their text past the drawing, in every language, with nothing changed in the database", async () => {
+  const d = await draft();
+  await db.update(decks).set({ title: "报价 </head><body>" }).where(eq(decks.id, d.deck.id));
+  d.data.values.price.value = 199499;
+  await replaceDeckData(d.deck.id, d.data, db);
+  const pub = await d.publish();
+  const shows = (html: string) => [...html.matchAll(/<style>\.wd-chart svg\{[^}]*overflow:visible/g)].map((m) => m.index!);
+  const today = await d.served();
+  for (const lang of ["zh", "en", "plain"] as const) assert.deepEqual(shows(today[lang].html), [], "charts drawn now need nothing");
+  const before = (html: string) => html.replaceAll('<svg direction="ltr" viewBox=', "<svg viewBox=").replace(/<text x="[\d.]+"( y="[\d.]+" font-size="11" text-anchor="end")/g, '<text x="42"$1');
+  const [version] = await db.select().from(deckVersions).where(eq(deckVersions.id, pub.versionId));
+  const [english] = await db.select().from(publicationLangs).where(eq(publicationLangs.publicationId, pub.id));
+  await db.update(deckVersions).set({ html: before(version.html) }).where(eq(deckVersions.id, version.id));
+  await db.update(publicationLangs).set({ html: before(english.html) }).where(eq(publicationLangs.id, english.id));
+  const old = await d.served();
+  for (const lang of ["zh", "en", "plain"] as const) {
+    const at = shows(old[lang].html);
+    assert.equal(at.length, 1, lang);
+    assert.ok(at[0] < old[lang].html.indexOf("</head>"), "in the head");
+    assert.match(old[lang].html, /<svg style="--wd-room:12px" viewBox=/, "room for the number where the chart scrolls");
+  }
+  assert.equal((await db.select().from(deckVersions).where(eq(deckVersions.id, version.id)))[0].html, before(version.html));
+});
+
 test("a version saved while editing names each chart's sources and was never published, so the first publish makes its own", async () => {
   const d = await draft();
   const saved = await createVersion(d.deck, d.org, MARKDOWN, d.owner.id, "AI", d.data);

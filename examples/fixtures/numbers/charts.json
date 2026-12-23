@@ -1,0 +1,26 @@
+{
+  "about": "Numbers as a source file holds them and as a reader has to see them in a chart. `values` goes in, `shown` is each value as written on its bar and `axis` the ends of the axis. Written by hand, never copied from the program's output. `shapes` are charts whose names or number of series and categories need room.",
+  "numbers": [
+    { "name": "two digits", "values": [12, 25, 40], "shown": ["12", "25", "40"], "axis": ["40"] },
+    { "name": "percent", "unit": "%", "values": [12.5, 25, 40], "shown": ["12.5%", "25%", "40%"], "axis": ["40"] },
+    { "name": "six digits", "values": [120300, 156780, 199499], "shown": ["120,300", "156,780", "199,499"], "axis": ["199,499"] },
+    { "name": "six digits and a decimal", "values": [120300.5, 156780, 213886.2], "shown": ["120,300.5", "156,780", "213,886.2"], "axis": ["213,886.2"] },
+    { "name": "seven digits", "unit": "元", "values": [1200000, 1386000, 1541000], "shown": ["1,200,000元", "1,386,000元", "1,541,000元"], "axis": ["1,541,000"] },
+    { "name": "eight digits", "unit": "USD", "values": [12000000, 23456789, 34567890], "shown": ["12,000,000 USD", "23,456,789 USD", "34,567,890 USD"], "axis": ["34,567,890"] },
+    { "name": "nine digits", "unit": "万元", "values": [400000000, 512345678, 888888888], "shown": ["400,000,000万元", "512,345,678万元", "888,888,888万元"], "axis": ["888,888,888"] },
+    { "name": "ten digits", "unit": "pcs", "values": [4000000000, 5123456789, 8888888888], "shown": ["4,000,000,000 pcs", "5,123,456,789 pcs", "8,888,888,888 pcs"], "axis": ["8,888,888,888"] },
+    { "name": "ten digits and three decimals", "values": [4000000000.125, 5123456789, 8888888888.888], "shown": ["4,000,000,000.125", "5,123,456,789", "8,888,888,888.888"], "axis": ["8,888,888,888.888"] },
+    { "name": "gain and loss", "unit": "元", "values": [1199499, -888888, 456789], "shown": ["1,199,499元", "-888,888元", "456,789元"], "axis": ["1,199,499", "-888,888"] },
+    { "name": "losses only", "unit": "元", "values": [-1199499.25, -888888, -456789], "shown": ["-1,199,499.25元", "-888,888元", "-456,789元"], "axis": ["0", "-1,199,499.25"] },
+    { "name": "small decimals", "values": [0.125, 0.25, 0.375], "shown": ["0.125", "0.25", "0.375"], "axis": ["0.375"] },
+    { "name": "the longest whole number a cell keeps exactly", "values": [4000000000000000, 5123456789012345, 9007199254740991], "shown": ["4,000,000,000,000,000", "5,123,456,789,012,345", "9,007,199,254,740,991"], "axis": ["9,007,199,254,740,991"] }
+  ],
+  "shapes": [
+    { "name": "long names at both ends", "categories": ["North America and the Caribbean", "Europe", "Asia", "Africa", "Oceania", "Middle East", "Central Asia", "Australia, New Zealand and the Pacific"], "series": [{ "name": "Pieces", "values": [32000, 20000, 16000, 12000, 9000, 7000, 5000, 3000] }] },
+    { "name": "long Chinese names at both ends", "categories": ["华东大区直营与加盟渠道合计", "华南", "华北", "西南", "西北", "东北", "海外", "其他未归类的线上渠道合计"], "series": [{ "name": "销售额", "values": [32000, 20000, 16000, 12000, 9000, 7000, 5000, 3000] }] },
+    { "name": "seven series", "categories": ["Q1", "Q2"], "series": [{ "name": "华东大区直营", "values": [3, 4] }, { "name": "华南大区直营", "values": [6, 7] }, { "name": "华北大区直营", "values": [9, 10] }, { "name": "西南大区直营", "values": [12, 13] }, { "name": "海外经销渠道", "values": [15, 16] }, { "name": "线上旗舰店", "values": [18, 19] }, { "name": "其他", "values": [1, 2] }] },
+    { "name": "long series names", "categories": ["2024", "2025"], "series": [{ "name": "Trail500 vacuum thermos flask", "values": [3000, 4000] }, { "name": "Office350 ceramic-lined mug", "values": [6000, 7000] }, { "name": "Accessories and spare parts", "values": [900, 1000] }, { "name": "Services", "values": [100, 120] }] },
+    { "name": "twelve bars with long values", "unit": "万元", "categories": ["1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月"], "series": [{ "name": "收入", "values": [1541000, 1231000, 1262000, 1293000, 1324000, 1355000, 1386000, 1417000, 1448000, 1479000, 1510000, 1541000] }, { "name": "支出", "values": [1441000, 1131000, 1162000, 1193000, 1224000, 1255000, 1286000, 1317000, 1348000, 1379000, 1410000, 1441000] }] },
+    { "name": "right to left", "lang": "ar", "categories": ["2024", "2025"], "series": [{ "name": "القطع المباعة", "values": [1199499, 1541000] }, { "name": "الطلبات", "values": [890000, 910000] }] }
+  ]
+}
