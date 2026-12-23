@@ -175,8 +175,6 @@ const givesZone = (node) => node?.type === "ObjectExpression" && node.properties
 const isNewDate = (node) => node?.type === "NewExpression" && node.callee.name === "Date";
 
 const partsMessage = "This is a day or time in the server's zone, hours or a day away from the viewer's. Get the day it is with today, and the start of an earlier one with startOfDayBefore, from @/lib/i18n/server; get the moment of a day and time somewhere with momentIn from @/lib/i18n/time-zone. For UTC use getUTC…, setUTC…, Date.UTC or a Z at the end.";
-// Until the separate change to how long a link stays open, which takes this out.
-const LEFT_IN_SERVERS_ZONE = { file: "lib/form-fields.ts", code: "new Date(`${date}T23:59:59`)" };
 /** "…T23:59:59", with no Z or +08:00 after it: read in the zone of the machine. A template counts by how it ends. */
 const namesNoZone = (node) => {
   const end = node?.type === "TemplateLiteral" ? node.quasis.at(-1).value.cooked : text(node);
@@ -187,8 +185,7 @@ const zonedDates = {
   create(context) {
     const { sourceCode } = context;
     const refuse = (node) => context.report({ node, message: datesMessage });
-    const file = relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/");
-    const refuseParts = (node) => { if (file !== LEFT_IN_SERVERS_ZONE.file || sourceCode.getText(node) !== LEFT_IN_SERVERS_ZONE.code) context.report({ node, message: partsMessage }); };
+    const refuseParts = (node) => context.report({ node, message: partsMessage });
     /** Numbers have toLocaleString too, and types are not known here: a date is told by how it was made, its type, its name or its options. */
     const isDate = (node, options) => {
       if (isNewDate(node) || keysOf(options).some((k) => DATE_PARTS.has(k))) return true;
