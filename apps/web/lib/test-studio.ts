@@ -73,7 +73,8 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
   const project: Project = { markdown: "", changedAt: "2026-12-23T00:00:00.000Z", messages: [], files: {}, published: false, versionId: null, ...has };
   const session = store(), local = store();
   const path = `/${kind === "slides" ? "slides" : "pages"}/d1`;
-  const asked: string[] = [], alerts: string[] = [], requests: Record<string, unknown>[] = [], answers: Answer[] = [], replies: boolean[] = [], uploads: (() => void)[] = [];
+  const asked: string[] = [], alerts: string[] = [], requests: Record<string, unknown>[] = [], answers: Answer[] = [], replies: boolean[] = [], uploads: { done: () => void; fail: () => void }[] = [];
+  const listeners = new Map<string, Set<Handler>>();
   const doc = Object.assign(new Node("#document", null), { nodeType: 9, activeElement: null, hidden: false, cookie: "", documentElement: { lang: "" } });
   Object.assign(doc, { createElement: (t: string) => new Node(t.toUpperCase(), doc), createElementNS: (_: string, t: string) => new Node(t, doc), createTextNode: (t: string) => textNode(t, doc), createComment: (t: string) => textNode(t, doc) });
   /** Entries of the tab's history, each with the address the server last answered for it. */
@@ -88,11 +89,12 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     IS_REACT_ACT_ENVIRONMENT: true, document: doc, location, history,
     ResizeObserver: class { observe() {} disconnect() {} }, IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} },
     // everything a page's window shares with this process, such as timers and encodeURIComponent, is found further up
-    window: Object.assign(Object.create(globalThis), { document: doc, location, history, innerWidth: 1366, HTMLIFrameElement: class {}, addEventListener() {}, removeEventListener() {}, getSelection: () => null,
+    window: Object.assign(Object.create(globalThis), { document: doc, location, history, innerWidth: 1366, HTMLIFrameElement: class {},
+      addEventListener: (type: string, f: Handler) => void listeners.set(type, (listeners.get(type) ?? new Set()).add(f)), removeEventListener: (type: string, f: Handler) => void listeners.get(type)?.delete(f), getSelection: () => null,
       confirm: (q: string) => { asked.push(q); return replies.shift() ?? false; }, alert: (a: string) => void alerts.push(a) }),
     fetch: async (url: string, init?: RequestInit) => {
       if (url.endsWith("/lock")) return Response.json({ state: "free", versionId: project.versionId });
-      if (url === "/api/uploads") { await new Promise<void>((r) => uploads.push(r)); return Response.json({ key: JSON.parse(init!.body as string).name, url: "put", method: "PUT", headers: {} }); }
+      if (url === "/api/uploads") { await new Promise<void>((done, no) => uploads.push({ done, fail: () => no(new TypeError("Load failed")) })); return Response.json({ key: JSON.parse(init!.body as string).name, url: "put", method: "PUT", headers: {} }); }
       if (url === "put") return new Response(null);
       if (url.endsWith("/files")) {
         const { key: name } = JSON.parse(init!.body as string) as { key: string };
@@ -160,7 +162,10 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     send: () => does(() => find("the form", (n) => n.tagName === "FORM" && n.all().includes(box())).props.onSubmit!(event(box()))),
     press: (name: string) => does(() => { const b = button(name); if (!b.props.disabled) b.props.onClick!(event(b)); }),
     attach: (name: string) => does(() => { const i = find("the file field", (n) => n.tagName === "INPUT" && n.props.type === "file"); i.props.onChange!({ target: { files: [new File(["x"], name)], value: "" } }); }),
-    uploaded: () => does(() => uploads.shift()!()),
+    uploaded: () => does(() => uploads.shift()!.done()),
+    uploadFails: () => does(() => uploads.shift()!.fail()),
+    /** The page is told that it is being left, by a reload too. Firefox and Safari then break off what is on its way, and it still runs. */
+    leaving: () => does(() => listeners.get("beforeunload")?.forEach((f) => f({ preventDefault() {} }))),
     /** The title of the window that is open, or null. */
     window: () => { const d = body.all().find((n) => n.tagName === "DIALOG" && n.open); return d ? d.all().find((n) => n.tagName === "H2")!.textContent : null; },
     closeWindow: () => does(() => { const d = find("a window", (n) => n.tagName === "DIALOG" && n.open); const x = d.all().find((n) => n.tagName === "BUTTON")!; x.props.onClick!(event(x)); }),

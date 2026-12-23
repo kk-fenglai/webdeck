@@ -96,6 +96,18 @@ for (const kind of ["slides", "page"] as const) {
     assert.equal(tab.box(), "做一份报价\n\n另外加一页价格");
   });
 
+  test(`${kind}: an upload the browser breaks off because the page is left was still uploading; one that failed before was not`, async () => {
+    const tab = await openTab(kind, { markdown: "# 封面\n" });
+    await tab.attach("旧的.pdf");
+    await tab.uploadFails();
+    await tab.attach("合同.pdf");
+    await tab.leaving();
+    await tab.uploadFails();
+    await tab.reload();
+    assert.ok(tab.text().includes("Check the sources and add any that are missing: 合同.pdf"), tab.text());
+    assert.doesNotMatch(tab.text(), /旧的/);
+  });
+
   test(`${kind}: files that were in the box are not shown as attached after a reload; it says where they are`, async () => {
     const tab = await openTab(kind, has(kind));
     await tab.attach("价格.csv");
