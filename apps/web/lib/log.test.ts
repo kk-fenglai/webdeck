@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { format } from "node:util";
 import { ESLint } from "eslint";
 import { sendEmail } from "./email";
+import { mailHtml } from "./markup";
 import { logFailure, UserError, type At } from "./errors";
 import { msg } from "./i18n/errors";
 
@@ -60,7 +61,7 @@ test("without a mail key: printed on one's own machine, never on Vercel, where i
   const before = { key: process.env.RESEND_API_KEY, vercel: process.env.VERCEL };
   const restore = (name: string, v: string | undefined) => { if (v === undefined) delete process.env[name]; else process.env[name] = v; };
   const ends = { sent: () => "sent", notSent: (why: string) => `not sent: ${why}`, unsure: (why: string) => `unsure: ${why}` };
-  const mail = { to: "MARK@example.com", subject: "MARK-subject", html: "MARK-html", text: "http://localhost/api/auth/callback/resend?token=MARK" };
+  const mail = { to: "MARK@example.com", subject: "MARK-subject", html: mailHtml`MARK-html`, text: "http://localhost/api/auth/callback/resend?token=MARK" };
   try {
     delete process.env.RESEND_API_KEY;
     process.env.VERCEL = "1";

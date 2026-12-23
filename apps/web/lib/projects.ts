@@ -33,7 +33,7 @@ export const SHOWN_PROJECTS = 60;
 /** Versioned by updatedAt so the browser may cache a cover until the project changes. */
 export const coverHref = (card: Pick<ProjectCard, "id" | "updatedAt">) => `/api/projects/${card.id}/cover?v=${card.updatedAt.getTime()}`;
 
-export const projectHref = (card: Pick<ProjectCard, "id" | "kind">) => `/${card.kind === "page" ? "pages" : "slides"}/${card.id}`;
+export const projectHref = (card: Pick<ProjectCard, "id" | "kind">): `/${string}` => `/${card.kind === "page" ? "pages" : "slides"}/${card.id}`;
 
 export function parseProjectQuery(sp: Record<string, string | undefined>): { view: ProjectView; filter: ProjectFilter } {
   const view: ProjectView = sp.view === "mine" || sp.view === "shared" ? sp.view : "recent";
