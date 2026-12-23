@@ -16,6 +16,7 @@ import { nextTitle } from "@/lib/first-turn";
 import { NO_CARDS } from "@/lib/knowledge/cards";
 import { loadApprovedCards } from "@/lib/knowledge/load";
 import { selectCards } from "@/lib/knowledge/select";
+import { messagesForAi } from "./removed";
 import { markRunning } from "./running";
 import { sourcesText } from "./source-text";
 import type { SourceFile } from "./sources";
@@ -67,7 +68,7 @@ export async function runTurn(o: {
   /** A web page, where the content decides the structure, rather than a report written to be presented aloud. */
   page: boolean;
   /** The conversation before this turn's user message. */
-  stored: { role: "user" | "assistant"; content: string }[];
+  stored: { role: "user" | "assistant"; content: string; attachments: string[] }[];
   data: DeckData; sources: SourceFile[];
   /** Whether the AI may answer with a question instead of a page; without it such a turn fails, with the answer as the reason. */
   mayAsk: boolean;
@@ -111,7 +112,7 @@ export async function runTurn(o: {
       for await (const part of io.stream({
         orgId: org.id, deckId: deck.id, userId, theme: deck.theme, lang: deck.lang, page: o.page,
         author: authorOf(org),
-        history: completedTurns(o.stored, HISTORY_TURNS),
+        history: completedTurns(messagesForAi(o.stored, o.sources), HISTORY_TURNS),
         instruction: message, reply: { earlier, uiLang: o.uiLang }, markdown, data: o.data,
         slideIndex, sources: o.sources, knowledge, repair, signal,
       })) {

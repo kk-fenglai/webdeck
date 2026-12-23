@@ -3,6 +3,7 @@ import { themeDesign } from "@webdeck/deck/designs";
 import type { DeckChart, DeckData, DeckValue } from "../../../../packages/deck/src/data";
 import { personLine, type Author } from "@/lib/author";
 import type { Repair } from "@/lib/slides/attempts";
+import { dataForAi } from "@/lib/slides/removed";
 import type { SourceFile } from "@/lib/slides/sources";
 import { INTERNAL_RULE, SOURCE_TRUNCATED, sourcesText } from "@/lib/slides/source-text";
 import { cardFacts, cardsText, type CardSelection } from "@/lib/knowledge/cards";
@@ -128,7 +129,9 @@ export function reportUserMessage(o: ReportStreamOpts) {
     : `Page language: the language the instruction at the end is written in, unless it asks for another one. When the instruction only asks to make or update the page from the files and says nothing more, use the language the files are written in (the page was started in ${o.lang})`;
   const cards = o.knowledge.cards.length ? `\n\nReviewed product cards:\n${cardsText(o.knowledge)}` : "";
   const author = o.author.kind === "company" ? `The author's company: ${o.author.name} (a known fact: where the page names the sender, use it instead of a placeholder)` : personLine(o.author);
-  return `${language}\n\n${author}\n\nSource files:\n${sourcesText(o.sources)}${cards}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${dataText(Object.values(o.data.values), Object.values(o.data.charts))}\n\n${scope}\n\n${replyContextText(o.reply)}\n\nInstruction: ${o.instruction}`;
+  const { values, charts, withheld } = dataForAi(o.data, o.sources);
+  const removed = withheld.length ? `\nNot shown, because the file they came from was removed from the project: ${withheld.join(", ")}. Keep the references to these keys where they stand and add no new ones, also not in a formula. Do not guess what they hold.` : "";
+  return `${language}\n\n${author}\n\nSource files:\n${sourcesText(o.sources)}${cards}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${dataText(values, charts)}${removed}\n\n${scope}\n\n${replyContextText(o.reply)}\n\nInstruction: ${o.instruction}`;
 }
 
 const problem = (r: Repair) => r.cause.kind === "truncated" ? "it reached the output length limit and was cut off" : `it was rejected: ${r.cause.detail}`;
