@@ -1,0 +1,56 @@
+# Temporary: the text box and the page in real browsers, for the pull request of fix/advanced-box. Removed again before it merges.
+name: box-walk
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: box-walk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  walk:
+    if: github.head_ref == 'fix/advanced-box'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: walk, POSTGRES_PASSWORD: walk, POSTGRES_DB: walk }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://walk:walk@127.0.0.1:5432/walk
+      AUTH_SECRET: only-for-this-walk
+      AUTH_URL: http://localhost:3000
+      WEBDECK_AI_MOCK: 1
+      NEXT_TELEMETRY_DISABLED: 1
+      TSX_TSCONFIG_PATH: apps/web/tsconfig.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - id: install
+        run: npm ci --no-audit --no-fund
+      - name: browsers and server
+        run: |
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium firefox webkit) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
+          node packages/deck/scripts/gen-runtime.mjs
+          (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
+          (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
+          (cd apps/web && nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
+          wait $browser || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          curl -s -o /dev/null --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
+      - name: walk
+        run: node --import tsx scripts/box-walk/walk.mts
+      - name: server log
+        if: ${{ failure() }}
+        run: tail -60 "$RUNNER_TEMP/next.txt"
