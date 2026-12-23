@@ -72,9 +72,9 @@ async function mount<P extends object>(Component: (props: P) => ReactNode, props
 const drawnAgain = () => new Promise((r) => setTimeout(r, 20));
 const file = (name: string, content = PRICES) => new File([content], name, { type: "text/csv" });
 /** The upload form with someone at it. A browser forgets the chosen files only when the file input is replaced. */
-async function openForm(o: { lose?: string[]; r?: AppRouterInstance } = {}) {
+async function openForm(o: { lose?: string[]; errorShown?: boolean; r?: AppRouterInstance } = {}) {
   const during: string[] = [];
-  const form = await mount(UploadForm, { space: "org" } as Parameters<typeof UploadForm>[0], o.r);
+  const form = await mount(UploadForm, { space: "org", errorShown: !!o.errorShown }, o.r);
   globalThis.fetch = (async (url: string, init: RequestInit) => {
     await drawnAgain();
     during.push(words(form.drawn()));
@@ -163,6 +163,17 @@ test("some files arrive and some do not: the lost ones stay named while the page
   assert.match(await screen(), WORKING);
   assert.match(f.says(), /lost\.csv · Upload failed/);
   await f.close();
+});
+
+test("the error of something done before leaves the page once an upload has arrived", async () => {
+  const to: string[] = [], r = { ...router, replace: (href: string) => { to.push(href); } } as AppRouterInstance;
+  for (const errorShown of [false, true]) {
+    const f = await openForm({ errorShown, r });
+    await f.choose(file("a.csv"));
+    await f.click();
+    await f.close();
+  }
+  assert.deepEqual(to, ["/knowledge"]);
 });
 
 test("a file gone from storage before the server read it is named too", async () => {

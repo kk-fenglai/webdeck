@@ -137,7 +137,8 @@ export const ERRORS = {
   // sending a file
   "upload.failed": { zh: "上传失败", en: "Upload failed" },
   "upload.missing": { zh: "文件没有上传成功，请重试", en: "The file did not arrive. Please try again" },
-  "upload.someMissing": { zh: "有文件没有上传成功，请重试", en: "Some files did not arrive. Please upload them again" },
+  "upload.none": { zh: "请先选择文件", en: "Choose a file first" },
+  "upload.unanswered": { zh: "没有收到上传结果，不能确定文件有没有收到。请刷新页面，资料列表里没有的再重新上传", en: "We didn't hear back about this upload, so we can't tell whether the files arrived. Refresh the page, then upload again only what is missing from the list" },
   "upload.name": { zh: "文件没有名字", en: "A file name is required" },
   "upload.empty": { zh: "文件是空的", en: "The file is empty" },
   "upload.tooBig": { zh: "文件超过 {n}MB", en: "The file is over {n} MB" },
