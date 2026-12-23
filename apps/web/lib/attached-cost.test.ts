@@ -18,6 +18,8 @@ import { db } from "./db";
 import { deckMessages, decks, deckSources, deckValues, generations, knowledgeFiles, members, orgs, users } from "./db/schema";
 import { extractContent } from "./extract/text";
 import { msg, sentence } from "./i18n/errors";
+import { buildDeck } from "../../../packages/deck/src/markdown";
+import type { DeckChart, DeckValue } from "../../../packages/deck/src/data";
 import { sourceBody } from "./slides/source-text";
 import { validateValues, type SourceFile } from "./slides/sources";
 
@@ -97,10 +99,10 @@ const GOOD = {
   page: '<!DOCTYPE html><html lang="zh-CN"><head><title>报价</title></head><body><h1>保温杯报价</h1></body></html>\n<reply-lang>zh-CN</reply-lang>\n<reply>写好了</reply>',
 };
 /** One turn, and what the model was sent for it. */
-async function turn(kind: "slides" | "page", id: string, how: { answer?: string; retryOf?: string } = {}) {
+async function turn(kind: "slides" | "page", id: string, how: { answer?: string; retryOf?: string; slideIndex?: number | null } = {}) {
   sent = [];
   answer = how.answer ?? GOOD[kind];
-  const { status, text } = await ask(routes[kind], id, { message: "给客户做一份报价", attachments: [], retryOf: how.retryOf ?? null });
+  const { status, text } = await ask(routes[kind], id, { message: "给客户做一份报价", attachments: [], retryOf: how.retryOf ?? null, slideIndex: how.slideIndex ?? null });
   assert.equal(status, 200, text);
   assert.ok(sent.length, "the model was not called");
   return { prompt: sent.join("\n"), events: text };
@@ -252,6 +254,119 @@ for (const [name, file, hidden, shown] of HIDDEN) test(`left out: ${name}`, () =
   assert.match(sourceBody(file), /^Left out on purpose/);
   assert.doesNotMatch(sourceBody({ ...file, withInternal: true } as SourceFile), /Left out on purpose/);
   assert.deepEqual(sentOf({ ...file, withInternal: true } as SourceFile, ...hidden, ...shown), [...hidden, ...shown]);
+});
+
+// ---------- a cost the page already shows ----------
+const at = (fileId: string, cell: string, sheet = "Sheet1") => ({ kind: "cell" as const, fileId, sheet, cell });
+type Written = Pick<DeckValue, "key" | "value" | "source"> & { unit?: string };
+const costChart = (...valueKeys: string[]) => ({ key: "ch", type: "table", title: "价格", categories: ["售价", "成本"], series: [{ name: "USD", valueKeys }] }) as DeckChart;
+const slidesAnswer = (values: Written[], charts: DeckChart[], slides: string[], lang = "zh-CN") =>
+  `<lang>zh-CN</lang>\n<data>${JSON.stringify({ values: values.map((v) => ({ label: v.key, ...v })), charts })}</data>\n${slides.map((x) => `<slide>\n${x}\n</slide>`).join("\n")}\n<reply-lang>${lang}</reply-lang>\n<reply>ok</reply>`;
+const profit = (cost: string): Written => ({ key: "profit", value: 1.52, unit: "USD", source: { kind: "derived", op: "diff", of: ["price", cost] } });
+const HEAD = "# 报价 {{v:price}}\n\n成本 {{v:cost}}", REST = "## 利润 {{v:profit}}\n\n{{chart:ch}}";
+
+/** A project whose page shows the cost, the profit and a chart of both, and whose later turns no longer give the AI the cost. */
+async function costOnPage() {
+  const file = await sheetFile(PRICES), id = await project("slides", file);
+  await choose(id, file, true);
+  await turn("slides", id, { answer: slidesAnswer([{ key: "price", value: 4.35, unit: "USD", source: at(file, "D2") }, { key: "cost", value: 2.83, unit: "USD", source: at(file, "C2") }, profit("cost")], [costChart("price", "cost")], [HEAD, REST]) });
+  await choose(id, file, false);
+  return { id, file };
+}
+/** What a reader sees of the project now, and what the last reply says was changed or left out. */
+async function shown(id: string) {
+  const { loadDeckData } = await import("./slides/store");
+  const [deck] = await db.select().from(decks).where(eq(decks.id, id));
+  const data = await loadDeckData(id);
+  const { html } = buildDeck(deck.markdown, { for: "studio", data, themeCss: () => "" });
+  const replies = (await db.select().from(deckMessages).where(and(eq(deckMessages.deckId, id), eq(deckMessages.role, "assistant")))).sort((a, b) => +a.createdAt - +b.createdAt);
+  return { text: html.slice(html.indexOf("<main"), html.indexOf("</main>")), notices: replies.at(-1)?.notices ?? [], values: Object.values(data.values).map((v) => [v.key, v.value]) };
+}
+/** The attached files as the model was sent them, without the page and its values, which hold the cost already. */
+const attachedIn = (bodies: string[]) => bodies.flatMap((b) => (JSON.parse(b) as { messages: { content: string }[] }).messages.flatMap((m) => m.content.match(/<file id=[^]*?<\/file>/g) ?? [])).join("\n");
+
+/** [what the AI does, the slide it changes, what it answers, what the page must still show] */
+const RESENT: [name: string, slideIndex: number | null, answer: (file: string) => string, shows: string[]][] = [
+  ["the whole deck, cost not sent again", null, () => slidesAnswer([], [], ["# 新报价 {{v:price}}\n\n成本 {{v:cost}}", REST]), ["2.83", "1.52"]],
+  ["the whole deck, cost under its own name", null, (f) => slidesAnswer([{ key: "cost", value: 9.99, source: at(f, "C2") }], [], [HEAD, REST]), ["2.83", "1.52"]],
+  ["one slide, cost under its own name", 0, (f) => slidesAnswer([{ key: "cost", value: 9.99, source: at(f, "C2") }], [], [HEAD]), ["2.83", "1.52"]],
+  ["the whole deck, a chart and a profit sent again under their own names", null, (f) => slidesAnswer([{ key: "cost", value: 2.83, source: at(f, "C2") }, profit("cost")], [costChart("price", "cost")], ["# 报价", REST]), ["2.83", "1.52"]],
+  ["the whole deck, cost under a new name", null, (f) => slidesAnswer([{ key: "unit_cost", value: 9.99, unit: "EUR", source: at(f, "C2") }], [], ["# 报价 {{v:price}}\n\n成本 {{v:unit_cost}} USD"]), ["2.83 USD"]],
+  ["one slide, cost under a new name", 0, (f) => slidesAnswer([{ key: "unit_cost", value: 9.99, source: at(f, "C2") }], [], ["# 报价 {{v:price}}\n\n成本 {{v:unit_cost}}"]), ["2.83", "1.52"]],
+  ["the whole deck, a chart with the new name", null, (f) => slidesAnswer([{ key: "unit_cost", value: 9.99, source: at(f, "C2") }], [costChart("price", "unit_cost")], ["# 报价", "{{chart:ch}}"]), ["2.83"]],
+  ["one slide, a chart with the new name", 1, (f) => slidesAnswer([{ key: "unit_cost", value: 9.99, source: at(f, "C2") }], [costChart("price", "unit_cost")], ["{{chart:ch}}"]), ["2.83"]],
+  ["the whole deck, a profit worked out from the new name", null, (f) => slidesAnswer([{ key: "unit_cost", value: 2.83, source: at(f, "C2") }, profit("unit_cost")], [], ["# 利润 {{v:profit}}"]), ["1.52"]],
+  ["one slide, a profit worked out from the new name", 1, (f) => slidesAnswer([{ key: "unit_cost", value: 2.83, source: at(f, "C2") }, profit("unit_cost")], [], ["## 利润 {{v:profit}}"]), ["2.83", "1.52"]],
+];
+for (const [name, slideIndex, reply, shows] of RESENT) test(`a cost already on the page stays: ${name}`, async () => {
+  const { id, file } = await costOnPage();
+  await turn("slides", id, { answer: reply(file), slideIndex });
+  const files = attachedIn(sent);
+  assert.ok(files.includes("D2=4.35") && !files.includes(COST) && !files.includes("2.99"), "the attached file brought the cost to the AI");
+  const now = await shown(id);
+  for (const s of shows) assert.ok(now.text.includes(s), `${s} is gone: ${now.text}`);
+  assert.doesNotMatch(now.text, /缺少数据|9\.99|EUR/);
+  assert.deepEqual(now.notices, []);
+});
+
+for (const key of ["cost", "unit_cost"]) test(`a cost changed by hand stays as changed when the AI sends its cell again as ${key}`, async () => {
+  const { id, file } = await costOnPage();
+  const [{ data }] = await db.select().from(deckValues).where(and(eq(deckValues.deckId, id), eq(deckValues.key, "cost")));
+  await db.update(deckValues).set({ data: { ...data, value: 3.17, edited: { by: who.user.id, at: "2026-12-01T00:00:00Z", original: 2.83 } } }).where(and(eq(deckValues.deckId, id), eq(deckValues.key, "cost")));
+  await turn("slides", id, { answer: slidesAnswer([{ key, value: 2.83, source: at(file, "C2") }], [], [`# 报价\n\n成本 {{v:${key}}}`]) });
+  const now = await shown(id);
+  assert.match(now.text, /3\.17/);
+  assert.doesNotMatch(now.text, /缺少数据|2\.83/);
+  assert.deepEqual(now.notices, []);
+});
+
+const NOT_GIVEN = { "zh-CN": "「unit_cost」没有采用：这一列像内部信息，没有交给 AI。需要的话点「带上」。", en: "“unit_cost” was left out: this column looks internal, so it was not given to the AI. If you need it, click “Include”." };
+for (const lang of ["zh-CN", "en"] as const) test(`a cost the page never had is not adopted, and the notice says why, ${lang}`, async () => {
+  const { id, file } = await costOnPage();
+  // C3 is the cost of the other product: neither the page nor its values have it
+  await turn("slides", id, { answer: slidesAnswer([{ key: "unit_cost", value: 2.99, source: at(file, "C3") }], [], ["# 报价 {{v:unit_cost}}"], lang) });
+  const now = await shown(id);
+  assert.match(now.text, /缺少数据|Missing/i);
+  assert.deepEqual(now.notices, [NOT_GIVEN[lang]]);
+  assert.ok(!JSON.stringify(now).includes("2.99"));
+});
+
+test("a cell that is not in the file keeps its own notice", async () => {
+  const { id, file } = await costOnPage();
+  await turn("slides", id, { answer: slidesAnswer([{ key: "unit_cost", value: 5, source: at(file, "Z9") }], [], [HEAD]) });
+  assert.deepEqual((await shown(id)).notices, ["「unit_cost」没有采用：工作表 Sheet1 没有单元格 Z9"]);
+});
+
+test("the cost of one file or sheet does not stand for the same cell of another", async () => {
+  const sheet = (cost: number): Cells => [["型号", "内部成本价", "售价"], ["VB-500", cost, 4.35]];
+  const two = book({ 九月: sheet(2.83), 十月: sheet(2.71) });
+  const store = async (f: SourceFile) => (await db.insert(knowledgeFiles).values({ orgId: who.org.id, name: "报价.xlsx", kind: "xlsx", pages: f.pages, pageCount: f.pages.length, sheets: f.sheets, purpose: "report", uploadedBy: who.user.id }).returning())[0].id;
+  const [first, second] = [await store(two), await store(book({ 九月: sheet(2.65) }))];
+  const id = await project("slides", first, second);
+  await db.insert(deckValues).values({ deckId: id, key: "cost", data: { key: "cost", label: "成本", value: 2.83, source: at(first, "B2", "九月"), edited: null } });
+  await turn("slides", id, { answer: slidesAnswer([
+    { key: "same", value: 1, source: at(first, "B2", "九月") }, { key: "other_sheet", value: 1, source: at(first, "B2", "十月") }, { key: "other_file", value: 1, source: at(second, "B2", "九月") },
+  ], [], ["# {{v:same}} {{v:other_sheet}} {{v:other_file}}"]) });
+  const now = await shown(id);
+  assert.deepEqual(now.values, [["same", 2.83]]);
+  assert.equal(now.notices.length, 2);
+  assert.doesNotMatch(JSON.stringify(now), /2\.71|2\.65/);
+});
+
+for (const kind of ["slides", "page"] as const) test(`${kind}: beside the columns left out, the AI is told to keep what the page already has`, async () => {
+  const { prompt } = await turn(kind, await project(kind, await sheetFile(PRICES)));
+  assert.match(prompt, /Left out on purpose[^\n]*What the page already has stays, unless the instruction asks to remove it/);
+});
+
+test("connector: a cost the AI cited unseen is not in the page, and Claude is told of its own parameter, not of a button", async () => {
+  const file = await sheetFile(PRICES), work: (() => Promise<void>)[] = [];
+  answer = slidesAnswer([{ key: "unit_cost", value: 9.99, source: at(file, "C2") }], [], ["# 报价 {{v:unit_cost}}"]);
+  const said = await call("generate_page", { instruction: "给客户做一份报价", kind: "slides", file_ids: [file] }, (w) => { work.push(w); });
+  for (const w of work) await w();
+  const read = await call("read_page", { id: said.id });
+  assert.deepEqual(read.values, []);
+  assert.match(said.left_out_note, /include_internal_columns true/);
+  assert.doesNotMatch(JSON.stringify([said, read]), /带上|“Include”/);
 });
 
 test("a customer's price list is sent whole: CIF, CFR, freight and commission in the price, moulds and samples", () => {

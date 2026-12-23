@@ -184,6 +184,7 @@ export const ERRORS = {
   "value.noFile": { zh: "来源文件不存在", en: "its source file does not exist" },
   "value.noSheet": { zh: "找不到工作表 {sheet}", en: "there is no sheet {sheet}" },
   "value.noCell": { zh: "工作表 {sheet} 没有单元格 {cell}", en: "the sheet {sheet} has no cell {cell}" },
+  "value.withheld": { zh: "这一列像内部信息，没有交给 AI。需要的话点「带上」。", en: "this column looks internal, so it was not given to the AI. If you need it, click “Include”." },
   "value.noPage": { zh: "来源文件没有第 {n} 页", en: "the source file has no page {n}" },
   "value.noQuote": { zh: "引用原文为空", en: "the quoted text is empty" },
   "value.quoteNotFound": { zh: "引用原文不在该页中", en: "the quoted text is not on that page" },
