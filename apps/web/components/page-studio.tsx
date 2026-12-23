@@ -13,6 +13,7 @@ import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
 import { AttachmentChips, sourceList, useSources } from "@/components/studio/sources";
 import { AskInternal, InternalNotes, useInternalColumns } from "@/components/studio/internal-columns";
 import { useFirstTurn } from "@/components/studio/use-first-turn";
+import { LeftFiles, useRequest } from "@/components/studio/use-request";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { deleteProject } from "@/components/studio/delete-project";
 import { Dialog } from "@/components/studio/dialog";
@@ -78,13 +79,13 @@ export function PageStudio(props: PageStudioProps) {
   const [clock, setClock] = useState({ startedAt: 0, heardAt: 0 });
   const [turnError, setTurnError] = useState<Message | null>(null);
   const [versionId, setVersionId] = useState(props.lock.versionId);
-  const [text, setText] = useState("");
   const [dragging, setDragging] = useState(false);
   const internal = useInternalColumns(deck.id, props.internal);
   const sources = useSources({ deckId: deck.id, space: deck.space, initial: props.files, internal });
   const { files, attachments, setAttachments, upload, uploading, ready } = sources;
   const abort = useRef<AbortController | null>(null);
   const generating = turn !== null;
+  const request = useRequest({ deckId: deck.id, userId: props.me, canEdit, messages, sources });
 
   // The server's messages replace ours whenever it sends new ones (after a turn, or a colleague's turn), but not mid-turn.
   const [serverMessages, setServerMessages] = useState(props.messages);
@@ -109,6 +110,7 @@ export function PageStudio(props: PageStudioProps) {
     const localId = `local-${Date.now()}`;
     // a failed message the server stored is replaced there too, so it does not come back after a reload
     const retryOf = replaceId && !replaceId.startsWith("local-") ? replaceId : null;
+    if (!retryOf) request.sending(message, sent);
     setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), { id: localId, role: "user", content: message, slideIndex: null, attachments: sent }]);
     setTurn({ step: "start" });
     setTurnError(null);
@@ -128,7 +130,7 @@ export function PageStudio(props: PageStudioProps) {
       if (res.status === 409) {
         // someone took the page first; nothing was stored, so the sentence goes back into the composer
         setMessages(before);
-        setText(message);
+        request.back(message);
         setAttachments(sent.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
         // or a file of it was removed in another window: the rest is offered again
         const { error, gone = [] } = await res.json().catch(() => ({})) as { error?: unknown; gone?: string[] };
@@ -149,6 +151,7 @@ export function PageStudio(props: PageStudioProps) {
           const payload = JSON.parse(ev.data);
           if (ev.event === "turn") {
             stored = true;
+            request.arrived(message);
             setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
             setTurn({ step: "thinking" });
           } else if (ev.event === "progress") setTurn({ step: "writing", chars: payload.chars });
@@ -189,10 +192,10 @@ export function PageStudio(props: PageStudioProps) {
 
   const sendComposer = () => {
     // files alone are a request too: the sentence nobody typed is filled in
-    const message = text.trim() || (ready.length ? t(hasContent ? "用上这些文件，更新这个页面" : "根据这些文件做一个页面") : "");
+    const message = request.text.trim() || (ready.length ? t(hasContent ? "用上这些文件，更新这个页面" : "根据这些文件做一个页面") : "");
     if (!canEdit || generating || heldBy || uploading || !message) return;
     void send(message, ready);
-    setText("");
+    request.setText("");
     sources.sent();
   };
 
@@ -273,6 +276,7 @@ export function PageStudio(props: PageStudioProps) {
 
   const chips = <>
     <InternalNotes files={files} internal={internal} disabled={generating || heldBy !== null || asking !== null} />
+    <LeftFiles request={request} />
     <AttachmentChips sources={sources} writing={generating || heldBy !== null} of="page" />
   </>;
   const composer = (
@@ -280,7 +284,7 @@ export function PageStudio(props: PageStudioProps) {
       onDragOver={(e) => { if (!canEdit || heldBy) return; e.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => { if (!canEdit || heldBy) return; e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void upload(e.dataTransfer.files); }}>
-      <PanelComposer value={text} onChange={setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
+      <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
         placeholder={t(hasContent ? "说一句话让 AI 改，或拖入文件…" : "描述你要的页面，可以拖入文件或图片…")}
         selectedLabel={heldBy} onFiles={(f) => void upload(f)} attachments={chips} sendEmpty={attachments.some((a) => a.status === "ready")} />
     </div>

@@ -235,5 +235,7 @@ export const REPORTS: Record<string, string> = {
   "AI 生成": "Generate with AI",
   "AI 暂时用不了，现在不能生成。这不是你的问题，请稍后再来；如果一直这样，请联系网站管理员。": "The AI isn't available right now, so nothing can be generated. You did nothing wrong. Please come back later, and contact the site administrator if this keeps happening.",
   "你写的文字会保留在这个浏览器里，文件到时需要重新添加。": "The text you write is kept in this browser. Files will need to be added again.",
+  "这些文件已经传好，在素材里，AI 会读到。不用重新添加：{names}": "These files are already uploaded and among the sources, so the AI will read them. No need to add them again: {names}",
+  "上次离开或刷新时，这些文件还没传完。请看看素材里有没有，没有就重新添加：{names}": "These files were still uploading when you left or reloaded the page. Look for them in the sources, and add any that are missing again: {names}",
   "刷新后文件没有保留，请重新添加：{names}": "Files are not kept when the page reloads. Please add them again: {names}",
 };

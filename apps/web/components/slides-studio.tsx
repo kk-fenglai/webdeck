@@ -25,6 +25,7 @@ import { PanelComposer } from "@/components/studio/panel-composer";
 import { AttachmentChips, sourceList, useSources } from "@/components/studio/sources";
 import { AskInternal, InternalNotes, useInternalColumns } from "@/components/studio/internal-columns";
 import { useFirstTurn } from "@/components/studio/use-first-turn";
+import { LeftFiles, useRequest } from "@/components/studio/use-request";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
 import type { LockView } from "@/lib/pages/lock";
@@ -147,10 +148,10 @@ export function SlidesStudio(props: StudioProps) {
   }
   const [typed, setTyped] = useState<Typed | null>(null);
   const analyticsRef = useRef<HTMLDivElement>(null);
-  const [text, setText] = useState("");
   const internal = useInternalColumns(deck.id, props.internal);
   const sources = useSources({ deckId: deck.id, space: deck.space, initial: props.files, internal });
   const { files, attachments, setAttachments, upload, uploading, ready } = sources;
+  const request = useRequest({ deckId: deck.id, userId: props.me, canEdit, messages, sources });
   const [dragging, setDragging] = useState(false);
   /** A PDF being made, or why the last one was not. */
   const [pdf, setPdf] = useState<"busy" | Message | null>(null);
@@ -296,6 +297,7 @@ export function SlidesStudio(props: StudioProps) {
     const userMsg: StudioMessage = { id: localId, role: "user", content: message, slideIndex, attachments };
     // a failed message the server stored is replaced there too, so it does not come back after a reload
     const retryOf = replaceId && !replaceId.startsWith("local-") ? replaceId : null;
+    if (!retryOf) request.sending(message, attachments);
     setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), userMsg]);
     setTurn({ slideIndex, phase: { kind: "start" }, files: attachments.map((a) => a.name).filter(Boolean), slides: [], values: [], charts: [], reply: "" });
     setTurnError(null);
@@ -306,10 +308,10 @@ export function SlidesStudio(props: StudioProps) {
       setTurn(null);
       setMessages(before);
       if (!replaceId) {
-        setText(message);
+        request.back(message);
         setAttachments(attachments.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
       }
-      setBlocked({ again: () => { setText(""); sources.sent(); void send(message, attachments, slideIndex, replaceId); } });
+      setBlocked({ again: () => { if (!replaceId) { request.take(message); sources.sent(); } void send(message, attachments, slideIndex, replaceId); } });
       return;
     }
     setBlocked(null);
@@ -328,7 +330,7 @@ export function SlidesStudio(props: StudioProps) {
       if (res.status === 409) {
         // someone took the page first; nothing was stored, so the sentence goes back into the composer
         setMessages(before);
-        setText(message);
+        request.back(message);
         setAttachments(attachments.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
         // or a file of it was removed in another window: the rest is offered again
         const { error, gone = [] } = await res.json().catch(() => ({})) as { error?: unknown; gone?: string[] };
@@ -351,6 +353,7 @@ export function SlidesStudio(props: StudioProps) {
           const payload = JSON.parse(ev.data);
           if (ev.event === "turn") {
             stored = true;
+            request.arrived(message);
             setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
             setTurn((x) => x && { ...x, phase: { kind: "reading", files: x.files } });
           } else if (ev.event === "writing") {
@@ -409,10 +412,10 @@ export function SlidesStudio(props: StudioProps) {
 
   const sendComposer = () => {
     // files alone are a request too: the sentence nobody typed is filled in
-    const message = text.trim() || (ready.length ? t(hasContent ? "用上这些文件，更新这份幻灯片" : "根据这些文件做一份幻灯片") : "");
+    const message = request.text.trim() || (ready.length ? t(hasContent ? "用上这些文件，更新这份幻灯片" : "根据这些文件做一份幻灯片") : "");
     if (!canEdit || generating || uploading || !message) return;
     void send(message, ready, current);
-    setText("");
+    request.setText("");
     sources.sent();
   };
 
@@ -593,6 +596,7 @@ export function SlidesStudio(props: StudioProps) {
 
   const chips = <>
     <InternalNotes files={files} internal={internal} disabled={generating || heldBy !== null || asking !== null} />
+    <LeftFiles request={request} />
     <AttachmentChips sources={sources} writing={generating} of="slides" />
   </>;
 
@@ -601,7 +605,7 @@ export function SlidesStudio(props: StudioProps) {
       onDragOver={(e) => { if (!canEdit) return; e.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => { if (!canEdit) return; e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void upload(e.dataTransfer.files); }}>
-      <PanelComposer value={text} onChange={setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
+      <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
         placeholder={t("说一句话让 AI 改，或拖入文件…")}
         selectedLabel={heldBy ?? (current !== null ? t("正在改 第 {n} 页", { n: current + 1 }) : null)} onClearSelected={heldBy ? undefined : () => setSelected(null)}
         onFiles={(f) => void upload(f)} attachments={chips} sendEmpty={attachments.some((a) => a.status === "ready")} />
