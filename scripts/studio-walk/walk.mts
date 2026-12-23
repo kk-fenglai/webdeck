@@ -111,8 +111,25 @@ async function walk(engine: string, browser: any, view: View, kind: Kind) {
     const tab = {
       page, asked, plan, sent, tools, box, send, dialog, show, settled,
       open: async (path: string) => { await page.goto(SITE + path, { waitUntil: "load" }); await settled(); },
-      reload: async () => { await page.reload({ waitUntil: "load" }); await settled(); },
-      type: async (words: string) => { await show("工具"); await box.fill(words); },
+      /** Firefox gives up a reload that another load of the same page overtakes; the page that comes is a new one all the same. */
+      reload: async () => {
+        await page.evaluate("window.walkOld = 1");
+        await page.reload({ waitUntil: "load" }).catch(async (e: unknown) => {
+          if (!String(e).includes("NS_BINDING_ABORTED")) throw e;
+          console.log(`     ${name}: the reload was overtaken`);
+          if (!await until(() => page.evaluate("window.walkOld === undefined").catch(() => false))) throw e;
+          await page.waitForLoadState("load");
+        });
+        await settled();
+      },
+      /** Typing begins once React answers for the box. How long that took is told when a person could have been faster. */
+      type: async (words: string) => {
+        await show("工具");
+        const from = Date.now();
+        await until(() => box.evaluate((el: any) => Object.keys(el).some((k) => k.startsWith("__reactProps$"))));
+        if (Date.now() - from > 100) console.log(`     ${name}: the box answered only after another ${Date.now() - from} ms`);
+        await box.fill(words);
+      },
       submit: async () => { await until(() => send.isEnabled()); await send.click(); },
       /** Until the box says this; the words come back in the render after the page has loaded. */
       says: (words: string) => until(async () => await box.inputValue() === words),
@@ -173,9 +190,10 @@ async function walk(engine: string, browser: any, view: View, kind: Kind) {
     await w.show(null);
     await w.page.locator("header a").first().click();
     await w.page.waitForURL(/\/home/);
+    const kept = await w.page.evaluate("JSON.stringify(Object.entries(sessionStorage))");
     await w.page.goBack();
     await w.page.waitForURL(`**${p.path}`);
-    check("2: the words are there after Back", await w.says("改短一点"), await w.box.inputValue());
+    check("2: the words are there after Back", await w.says("改短一点"), [await w.box.inputValue(), kept]);
     await w.page.goForward();
     await w.page.waitForURL(/\/home/);
     await w.page.goBack();
@@ -429,6 +447,8 @@ async function walk(engine: string, browser: any, view: View, kind: Kind) {
     await w.fail();
     await w.submit();
     await until(() => w.sent.length === 1);
+    // the turn is over when it can be tried again; until then the studio does not ask the server about others
+    await until(async () => await w.page.locator("main").getByRole("button", { name: t("重试"), exact: true, includeHidden: true }).count() === 1);
     await w.unroute();
     return p;
   };
