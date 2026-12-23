@@ -80,7 +80,7 @@ const timeLimits = {
   },
 };
 
-/** Who may do each of these, and what everyone else uses. People write the HTML of slides and pages, and it must not run as WebDeck's own. */
+/** Who may do each of these, and what everyone else uses. People write the HTML of slides and pages, and it must not run as the app's own. */
 const MADE = {
   html: { files: ["lib/html-response.ts", "lib/pages/frame.ts"], use: "Answer with HTML through @/lib/html-response: slidesResponse for slides, framingPage around framed content, htmlDownload for a file, ownPage for a page with nothing in it that people made. It sets the headers that keep made content away from the viewer's account." },
   type: { files: ["lib/file-response.ts", "app/api/pages/img/[token]/route.ts"], use: "Send a stored file with fileResponse from @/lib/file-response. The type recorded with an upload is the uploader's word, and a browser would run a page sent under it as the app's own." },
@@ -242,7 +242,6 @@ const nameMessage = "The product is called Allpage. WebDeck is its former name: 
 const FORMER_NAME_STAYS = [
   { file: "lib/author.ts", text: "WebDeck 用户" }, { file: "lib/author.ts", text: "WebDeck user" }, // stored as the name of spaces whose person gave none
   { file: "lib/i18n/errors.ts", text: "WebDeck" }, // in sentences stored as the reason something failed
-  { file: "lib/net/public-fetch.ts", text: "WebDeckBot/1.0 (+https://webdeck.dev)" }, // sites may have let this visitor in by its name
 ];
 
 const oneName = {

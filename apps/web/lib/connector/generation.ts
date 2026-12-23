@@ -1,4 +1,4 @@
-// Having WebDeck's own model write a page for a connector caller: the files it uploads beforehand, and the
+// Having Allpage's own model write a page for a connector caller: the files it uploads beforehand, and the
 // generation that goes on after the call has been answered.
 import { and, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 import { isThemeSlug, parseTheme } from "@webdeck/deck";
@@ -122,7 +122,7 @@ const started = (exec: Pick<typeof db, "insert">, m: Membership, deck: Deck, r: 
   });
 
 /**
- * Starts a page that WebDeck's model writes from the caller's material, and answers at once: the page exists, its
+ * Starts a page that Allpage's model writes from the caller's material, and answers at once: the page exists, its
  * instruction is stored as the first message of its conversation, the page's lock is taken, and the writing goes on
  * after the answer.
  */

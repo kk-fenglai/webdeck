@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// WebDeck CLI — Markdown → single-file HTML deck
+// Allpage CLI — Markdown → single-file HTML deck
 import { existsSync, readFileSync, writeFileSync, watch } from "node:fs";
 import { dirname, resolve, basename, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";

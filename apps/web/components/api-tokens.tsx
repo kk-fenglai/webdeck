@@ -11,7 +11,7 @@ export type TokenRow = { id: string; name: string; prefix: string; createdAt: st
 
 /**
  * A member's access tokens for the Claude connector. A new token is shown once, with the command that connects
- * Claude Code to this WebDeck; after that only its first characters are known.
+ * Claude Code to this Allpage; after that only its first characters are known.
  */
 export function ApiTokens({ space, tokens, endpoint }: { space: string; tokens: TokenRow[]; endpoint: string }) {
   const t = useT();

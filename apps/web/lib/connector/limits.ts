@@ -3,7 +3,7 @@ import { MAX_SOURCE_CHARS } from "../slides/source-text";
 
 /** Calls a token may make in a minute; a runaway loop stops here. */
 export const CALLS_PER_MINUTE = 60;
-/** Pages a token may have WebDeck's model write in an hour. */
+/** Pages a token may have Allpage's model write in an hour. */
 export const GENERATIONS_PER_HOUR = 20;
 /** Files and URLs one generation takes, together: what the home composer takes. */
 export const MAX_SOURCES = 10;

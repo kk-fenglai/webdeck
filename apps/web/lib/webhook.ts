@@ -38,7 +38,7 @@ function errcodeIn(answer: string): unknown {
 const NOT_SENT = new RegExp(`^(HTTP 4\\d\\d|errcode (-?\\d{1,10}|\\?)|no connection \\((${NEVER_CONNECTED.join("|")})\\))$`);
 export const testCode = (why: string) => (NOT_SENT.test(why) ? why : "errcode ?");
 
-/** What the account page says about the test message its address speaks of; nothing for an address WebDeck did not make. */
+/** What the account page says about the test message its address speaks of; nothing for an address Allpage did not make. */
 export function testNote(test: string | undefined, t: (zh: string) => string): string | null {
   if (test === "ok") return t("测试消息已发出，去群里看看。");
   if (test === "unsure") return t("不确定有没有发到群里，请先去群里看看。");

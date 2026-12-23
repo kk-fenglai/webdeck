@@ -7,10 +7,10 @@ type Init = { status?: number; headers?: Record<string, string> };
 const respond = (html: string, own: Record<string, string>, { status = 200, headers }: Init = {}) =>
   new Response(html, { status, headers: { ...headers, ...own, "content-type": "text/html; charset=utf-8", "x-content-type-options": "nosniff" } });
 
-/** A page WebDeck wrote itself, such as a password form. What people typed is in it only as escaped text. */
+/** A page Allpage wrote itself, such as a password form. What people typed is in it only as escaped text. */
 export const ownPage = (html: string, init?: Init) => respond(html, {}, init);
 
-/** A page of WebDeck's that frames made content (frameWrapper, slidesReader), under the policy that goes with it. */
+/** A page of Allpage's that frames made content (frameWrapper, slidesReader), under the policy that goes with it. */
 export const framingPage = (html: string, csp: string, init?: Init) => respond(html, { "content-security-policy": csp }, init);
 
 /**

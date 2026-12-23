@@ -1,4 +1,4 @@
-// Every reason WebDeck gives a person, by code. A code and its parameters are thrown, answered by an API, stored and put
+// Every reason Allpage gives a person, by code. A code and its parameters are thrown, answered by an API, stored and put
 // in an address; they become a sentence only where someone reads them. Shared by server and browser code.
 import type { Lang } from "./core";
 

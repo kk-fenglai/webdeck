@@ -1,5 +1,5 @@
 // The product is called Allpage. The rule that keeps its former name from where people read, and the same check for what
-// `npm run lint:rules` does not reach: the slides builder, the CLI, the examples and the guide for connecting AI apps.
+// `npm run lint:rules` does not reach: the slides builder, the CLI, the examples and the documents in use.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -39,9 +39,9 @@ test("the slides builder and the CLI do not have it in what they make", async ()
   for (const path of [...builder, "cli/webdeck.mjs", "runtime/webdeck.js"]) assert.deepEqual(await told(`lib/read-from-elsewhere${path.slice(path.lastIndexOf("."))}`, read(path)), [], path);
 });
 
-test("neither do the examples, the theme list and the guide for connecting AI apps", () => {
+test("neither do the examples, the theme list and the documents in use", () => {
   const examples = readdirSync(`${root}examples`, { recursive: true, encoding: "utf8" }).filter((f) => /\.(md|html)$/.test(f)).map((f) => `examples/${f}`);
   assert.ok(examples.length > 2);
   // the runtime inside an example starts with a comment that says what it is
-  for (const path of [...examples, "themes/index.json", "docs/connect-ai-apps.md"]) assert.doesNotMatch(read(path).replace(/\/\*[^]*?\*\//g, ""), /WebDeck/, path);
+  for (const path of [...examples, "themes/index.json", "themes/README.md", "README.md", "AGENTS.md", "docs/connect-ai-apps.md", "docs/deploy-vercel.md"]) assert.doesNotMatch(read(path).replace(/\/\*[^]*?\*\//g, ""), /WebDeck/, path);
 });

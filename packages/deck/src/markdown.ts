@@ -1,4 +1,4 @@
-// Markdown → WebDeck HTML. Browser-safe port of cli/webdeck.mjs (no fs access).
+// Markdown → Allpage HTML. Browser-safe port of cli/webdeck.mjs (no fs access).
 import { Marked, marked, type Token, type Tokens } from "marked";
 import { renderChart } from "./chart";
 import { dropRepeatedUnit, formatValue, isMissing, type DeckData } from "./data";
