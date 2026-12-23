@@ -33,13 +33,16 @@ export function countryLabel(lang: Lang, c?: string | null) {
   catch { return lang === "zh" ? COUNTRY_ZH[c] ?? c : c; }
 }
 
-export function makeFmt(lang: Lang) {
+/** "2026-12-23": the day a moment falls on in a time zone. */
+export const dayIn = (timeZone: string, d: Date) => d.toLocaleDateString("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone });
+
+export function makeFmt(lang: Lang, timeZone: string) {
   const en = lang === "en";
   return {
     fmtDate(d: Date | string | null | undefined, withTime = true) {
       if (!d) return "—";
       const x = typeof d === "string" ? new Date(d) : d;
-      return x.toLocaleString(en ? "en-GB" : "zh-CN", { month: en ? "short" : "numeric", day: "numeric", ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}), hour12: false });
+      return x.toLocaleString(en ? "en-GB" : "zh-CN", { month: en ? "short" : "numeric", day: "numeric", ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}), hour12: false, timeZone });
     },
     fmtDuration(ms: number) {
       if (!ms || ms < 1000) return en ? "<1 s" : "<1 秒";
