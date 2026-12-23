@@ -2,7 +2,7 @@ import { migrated } from "./db/test-db";
 import test, { before } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
-import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
+import { decodeEntities, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
 import { db } from "./db";
 import { deckMessages, decks, deckSources, deckTranslations, deckVersions, departments, knowledgeFiles, members, orgs, publicationLangs, publications, users } from "./db/schema";
 import { createPageVersion, createVersion, loadPublication, publishDeck, renderDeckHtml, snapshotLanguages, type PublishSettings } from "./publish";
@@ -63,8 +63,12 @@ async function draft() {
   };
 }
 
-function assertPublic(html: string) {
-  for (const s of SECRETS) assert.ok(!html.includes(s), `the source has ${s}`);
+/** The slides' own document, which the page around it carries escaped. */
+const slidesIn = (page: string) => decodeEntities(page.match(/ srcdoc="([^"]*)"/)![1]);
+
+function assertPublic(page: string) {
+  const html = slidesIn(page);
+  for (const s of SECRETS) assert.ok(!page.includes(s) && !html.includes(s), `the source has ${s}`);
   assert.doesNotMatch(html.slice(0, html.indexOf("</head>")), /webdeck-data"|publishedAt/);
   assert.match(html, /<span class="wd-src" title="作者手写的引用">作者手写的引用<\/span>/);
   assert.match(html, /id=&quot;webdeck-data&quot; .{1,3} \$&amp; \$1/);
@@ -94,7 +98,7 @@ test("a published page and its translation carry nothing internal, in the page o
   const { zh, en, plain } = await d.served();
   assert.deepEqual([zh.lang, en.lang, plain.lang], ["zh-CN", "en", "zh-CN"]);
   assert.match(en.html, /The offer for our edge banding machine/);
-  for (const page of [zh, en, plain]) { assertPublic(page.html); assert.match(page.html, /id="wd-privacy"[\s\S]*id="wd-lang"[\s\S]*data-webdeck-tracker/); }
+  for (const page of [zh, en, plain]) { assertPublic(page.html); assert.match(slidesIn(page.html), /id="wd-privacy"[\s\S]*id="wd-lang"/); assert.ok(page.html.includes("data-webdeck-tracker") && !slidesIn(page.html).includes("data-webdeck-tracker"), "the visit is recorded by the page around the slides"); }
   const stored = [...await db.select({ html: deckVersions.html }).from(deckVersions).where(eq(deckVersions.deckId, d.deck.id)), ...await db.select({ html: publicationLangs.html }).from(publicationLangs)];
   for (const { html } of stored) for (const s of SECRETS) assert.ok(!html.includes(s), `stored with ${s}`);
 });
@@ -196,7 +200,7 @@ test("a change to what readers see makes a new version", async () => {
 test("a link keeps the charts as they were drawn when it was published, and publishing again without a change draws them anew", async () => {
   const d = await draft();
   const pub = await d.publish();
-  const charts = async () => ((await d.served()).zh.html.match(/<svg[^]*?<\/svg>/g) ?? []).join("");
+  const charts = async () => (slidesIn((await d.served()).zh.html).match(/<svg[^]*?<\/svg>/g) ?? []).join("");
   const now = await charts();
   // the axis numbers where the builder used to put them, whatever their length
   const stored = (await db.select().from(deckVersions).where(eq(deckVersions.id, pub.versionId)))[0].html;
@@ -214,7 +218,10 @@ test("a link whose charts were drawn with narrow margins shows their text past t
   const pub = await d.publish();
   const shows = (html: string) => [...html.matchAll(/<style>\.wd-chart svg\{[^}]*overflow:visible/g)].map((m) => m.index!);
   const today = await d.served();
-  for (const lang of ["zh", "en", "plain"] as const) assert.deepEqual(shows(today[lang].html), [], "charts drawn now need nothing");
+  for (const lang of ["zh", "en", "plain"] as const) {
+    assert.match(slidesIn(today[lang].html), /<svg direction="ltr" viewBox=/);
+    assert.deepEqual(shows(slidesIn(today[lang].html)), [], "charts drawn now need nothing");
+  }
   const before = (html: string) => html.replaceAll('<svg direction="ltr" viewBox=', "<svg viewBox=").replace(/<text x="[\d.]+"( y="[\d.]+" font-size="11" text-anchor="end")/g, '<text x="42"$1');
   const [version] = await db.select().from(deckVersions).where(eq(deckVersions.id, pub.versionId));
   const [english] = await db.select().from(publicationLangs).where(eq(publicationLangs.publicationId, pub.id));
@@ -222,10 +229,11 @@ test("a link whose charts were drawn with narrow margins shows their text past t
   await db.update(publicationLangs).set({ html: before(english.html) }).where(eq(publicationLangs.id, english.id));
   const old = await d.served();
   for (const lang of ["zh", "en", "plain"] as const) {
-    const at = shows(old[lang].html);
+    const slides = slidesIn(old[lang].html);
+    const at = shows(slides);
     assert.equal(at.length, 1, lang);
-    assert.ok(at[0] < old[lang].html.indexOf("</head>"), "in the head");
-    assert.match(old[lang].html, /<svg style="--wd-room:12px" viewBox=/, "room for the number where the chart scrolls");
+    assert.ok(at[0] < slides.indexOf("</head>"), "in the head");
+    assert.match(slides, /<svg style="--wd-room:12px" viewBox=/, "room for the number where the chart scrolls");
   }
   assert.equal((await db.select().from(deckVersions).where(eq(deckVersions.id, version.id)))[0].html, before(version.html));
 });

@@ -4,6 +4,7 @@ import { themeCss } from "@webdeck/deck/theme-css";
 import { requireProject } from "@/lib/tenant";
 import { levelFor } from "@/lib/slides/permissions";
 import { loadDeckData } from "@/lib/slides/store";
+import { framingPage, ownPage, slidesResponse } from "@/lib/html-response";
 import { pageDocUrl } from "@/lib/pages/doc";
 import { frameWrapper, wrapperCsp } from "@/lib/pages/frame";
 import { appUrl } from "@/lib/urls";
@@ -35,12 +36,10 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   if (!(await levelFor(m.user.id, m.org.id, deck))) return NextResponse.json({ error: "not found" }, { status: 404 });
   if (deck.kind === "page") {
     const lang = await getLang();
-    if (!deck.currentVersionId) return new NextResponse(emptyPage(lang), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": CACHE } });
+    if (!deck.currentVersionId) return ownPage(emptyPage(lang), { headers: { "cache-control": CACHE } });
     // The signed document URL outlives the cached wrapper (1 h against 5 min).
     const src = await pageDocUrl(deck.currentVersionId, true, 60 * 60_000, undefined, lang);
-    return new NextResponse(frameWrapper({ title: deck.title, lang: deck.lang, src }), {
-      headers: { "content-type": "text/html; charset=utf-8", "cache-control": CACHE, "content-security-policy": wrapperCsp(new URL(appUrl("")).origin) },
-    });
+    return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": CACHE } });
   }
   const data = deck.kind === "slides" ? await loadDeckData(deck.id) : undefined;
   const { html } = buildDeck(firstSlide(deck.markdown), {
@@ -51,5 +50,5 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     data,
     themeCss,
   });
-  return new NextResponse(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": CACHE } });
+  return slidesResponse(html, { headers: { "cache-control": CACHE } });
 }
