@@ -5,8 +5,8 @@ import type { PictureLoader } from "./pdf";
 
 const EACH_BYTES = 10 * 1024 * 1024;
 const ALL_BYTES = 40 * 1024 * 1024;
-/** From the first picture asked for: starting the browser can take long. renderPdf prints 20 seconds after it gets the page, with what has arrived by then. */
-const WAIT_MS = 18_000;
+/** From the first picture asked for: starting the browser can take long. As long as renderPdf waits for the page (LOAD_MS), so a slow picture is not given up while there is still time for it. */
+const WAIT_MS = 20_000;
 const AT_ONCE = 6;
 
 /** A loader for one export: a few pictures at a time, all within one time limit and one size limit. `opts` is for tests. */
