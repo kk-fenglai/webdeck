@@ -49,10 +49,10 @@ jobs:
           node packages/deck/scripts/gen-runtime.mjs
           # in a database of its own, while the site is built: it holds its rounds together with locks, not with time
           docker exec ${{ job.services.postgres.id }} createdb -U walk races
-          DATABASE_URL=postgres://walk:walk@127.0.0.1:5432/races timeout 600 node --import tsx scripts/studio-walk/races.mts "$GITHUB_WORKSPACE" 40 > "$RUNNER_TEMP/races.txt" 2>&1 & races=$!
+          (DATABASE_URL=postgres://walk:walk@127.0.0.1:5432/races timeout 300 node --import tsx scripts/studio-walk/races.mts "$GITHUB_WORKSPACE" 40 > "$RUNNER_TEMP/races.txt" 2>&1 && r=0 || r=$?; echo $r > "$RUNNER_TEMP/races.exit") & races=$!
           (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
           (cd apps/web && nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
-          wait $races && r=0 || r=$?; echo $r > "$RUNNER_TEMP/races.exit"
+          wait $races
           wait $browser || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
           curl -s -o /dev/null --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
       # Each part runs even when the one before it failed, so one push shows everything.
