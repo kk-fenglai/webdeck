@@ -25,7 +25,7 @@ import { slidesInfoFields } from "@/lib/form-fields";
 import { answerForm } from "@/lib/save-form";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { reportDefaults } from "@/lib/slides/new-report";
-import { getLang } from "@/lib/i18n/server";
+import { getLang, today } from "@/lib/i18n/server";
 import { UserError } from "@/lib/errors";
 import type { Action } from "@/lib/slides/permissions-core";
 import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/slides/sharing";
@@ -98,7 +98,7 @@ export async function reportOptions(space: string): Promise<{ departments: { id:
   if (!m) return { departments: [], defaultDepartment: null };
   const rows = await db.select({ id: departments.id, name: departments.name, cadence: departments.cadence }).from(departments)
     .where(and(eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).orderBy(asc(departments.sortOrder), asc(departments.name));
-  const now = new Date();
+  const now = new Date(await today());
   const last = (await cookies()).get(LAST_DEPARTMENT)?.value;
   return {
     departments: rows.map((d) => ({ id: d.id, name: d.name, period: periodFor(d.cadence, now) })),
