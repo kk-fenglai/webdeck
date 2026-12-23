@@ -237,5 +237,7 @@ export const REPORTS: Record<string, string> = {
   "你写的文字会保留在这个浏览器里，文件到时需要重新添加。": "The text you write is kept in this browser. Files will need to be added again.",
   "这些文件已经传好，在素材里，AI 会读到。不用重新添加：{names}": "These files are already uploaded and among the sources, so the AI will read them. No need to add them again: {names}",
   "上次离开或刷新时，这些文件还没传完。请看看素材里有没有，没有就重新添加：{names}": "These files were still uploading when you left or reloaded the page. Look for them in the sources, and add any that are missing again: {names}",
+  "这条要求当时是改第 {n} 页的，之后页面可能变过。现在的第 {n} 页是「{title}」。就改这一页吗？": "This request was about slide {n}, and the slides may have changed since. Slide {n} is now “{title}”. Change that one?",
+  "现在没有第 {n} 页了，所以没有重试。这条要求已经放进输入框，请选好要改的页再发送。": "There is no slide {n} any more, so nothing was sent. The request is in the box: pick the slide to change, then send it.",
   "刷新后文件没有保留，请重新添加：{names}": "Files are not kept when the page reloads. Please add them again: {names}",
 };

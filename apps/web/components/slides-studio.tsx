@@ -44,6 +44,8 @@ export type StudioMessage = {
   role: "user" | "assistant";
   content: string;
   slideIndex: number | null;
+  /** That slide's Markdown as this studio sent the request; the server does not keep it. */
+  slide?: string;
   attachments: { id: string; name: string }[];
   /** Notes from verification and merging (assistant turns). */
   notices?: string[];
@@ -281,7 +283,7 @@ export function SlidesStudio(props: StudioProps) {
   async function send(message: string, attachments: { id: string; name: string }[], slideIndex: number | null, replaceId?: string) {
     const before = messages;
     const localId = `local-${Date.now()}`;
-    const userMsg: StudioMessage = { id: localId, role: "user", content: message, slideIndex, attachments };
+    const userMsg: StudioMessage = { id: localId, role: "user", content: message, slideIndex, slide: slideIndex === null ? undefined : slides[slideIndex], attachments };
     // a failed message the server stored is replaced there too, so it does not come back after a reload
     const retryOf = replaceId && !replaceId.startsWith("local-") ? replaceId : null;
     if (!retryOf) request.sending(message, attachments);
@@ -441,7 +443,17 @@ export function SlidesStudio(props: StudioProps) {
 
   const timeline = markFailedTurns(messages);
   const last = timeline.at(-1);
-  const retry = (m: StudioMessage) => void send(m.content, sources.still(m.attachments), m.slideIndex, m.id);
+  const retry = (m: StudioMessage) => {
+    const i = m.slideIndex;
+    // slides come, go and move, so the number alone does not say which one was meant
+    if (i !== null && slides[i] === undefined) {
+      window.alert(t("现在没有第 {n} 页了，所以没有重试。这条要求已经放进输入框，请选好要改的页再发送。", { n: i + 1 }));
+      request.back(m.content);
+      return;
+    }
+    if (i !== null && slides[i] !== m.slide && !window.confirm(t("这条要求当时是改第 {n} 页的，之后页面可能变过。现在的第 {n} 页是「{title}」。就改这一页吗？", { n: i + 1, title: build.slideTitles[i] ?? "" }))) return;
+    void send(m.content, sources.still(m.attachments), i, m.id);
+  };
   const hasContent = !!markdown.trim();
   /** On what is grey because there is nothing to show yet. */
   const whyNot = hasContent ? undefined : t("还没有内容。");
