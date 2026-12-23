@@ -51,6 +51,15 @@ jobs:
           curl -s -o /dev/null --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
       - name: walk
         run: node --import tsx scripts/box-walk/walk.mts
+      - name: the guard goes red on a second code block rule
+        if: ${{ always() && steps.install.outcome == 'success' }}
+        run: |
+          guard() { node --import tsx --test --test-name-pattern="only the deck package" apps/web/lib/slides/open-code.test.ts; }
+          guard > "$RUNNER_TEMP/clean.txt" 2>&1 || { cat "$RUNNER_TEMP/clean.txt"; echo "GUARD: red without a second rule"; exit 1; }
+          echo 'export const FENCE = /^(```|~~~)/;' > apps/web/lib/second-rule.ts
+          if guard > "$RUNNER_TEMP/guard.txt" 2>&1; then echo "GUARD: stayed green"; exit 1; fi
+          grep -v "^ *at " "$RUNNER_TEMP/guard.txt" | head -40; echo "GUARD: green before, red with a second rule"
+          rm apps/web/lib/second-rule.ts
       - name: server log
         if: ${{ failure() }}
         run: tail -60 "$RUNNER_TEMP/next.txt"

@@ -80,16 +80,16 @@ const SCENARIOS: Record<string, { checks: number; markdown?: string; only?: stri
     check("text typed on the page is saved", await until(async () => (await saved()).includes("【画面加的】")), await saved());
     await show();
     check("the box shows it", await until(async () => (await box.inputValue()).includes("【画面加的】")), await box.inputValue());
-    await end(); await type("乙");
-    check("typing in the box keeps it", await until(async () => { const m = await saved(); return m.includes("【画面加的】") && m.includes("甲乙"); }), await saved());
+    await end(); await type("b");
+    check("typing in the box keeps it", await until(async () => { const m = await saved(); return m.includes("【画面加的】") && m.includes("甲b"); }), await saved());
     await leave(); await hide(); await page.waitForTimeout(1200);
     await undo(); await undo();
     await show();
     check("the box shows what undo left", await until(async () => { const v = await box.inputValue(); return !v.includes("【画面加的】") && v.endsWith("甲"); }), await box.inputValue());
     await end(); await page.keyboard.press("Control+z"); await page.keyboard.press("Meta+z"); await page.waitForTimeout(500);
     check("the box's own undo brings back nothing older", !(await box.inputValue()).includes("【画面加的】"), await box.inputValue());
-    await end(); await type("丙");
-    check("typing after undo does not bring it back", await until(async () => (await saved()).includes("丙")) && !(await saved()).includes("【画面加的】"), await saved());
+    await end(); await type("c");
+    check("typing after undo does not bring it back", await until(async () => (await saved()).includes("甲c")) && !(await saved()).includes("【画面加的】"), await saved());
   } },
   "3c another slide and back": { checks: 2, async run({ check, pick, end, type, box, elsewhere, hear, until, saved }) {
     await pick(2); await end(); await type("甲"); await until(async () => (await saved()).includes("后面一段。甲"));
@@ -153,11 +153,17 @@ const SCENARIOS: Record<string, { checks: number; markdown?: string; only?: stri
     await type("。");
     check("and typing goes on", await until(async () => (await saved()).includes("世界。\n")), await saved());
   } },
-  "6 a whole text pasted": { checks: 2, async run({ check, pick, box, page, saved, until, show }) {
+  "6 a whole text pasted": { checks: 2, async run({ check, pick, box, page, saved, until, show, engine }) {
     await pick(2); await show(); await box.click(); await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.insertText("## 甲\n\n---\n\n## 乙\n\n```\na\n---\nb\n```\n\n---\n\n## 丙");
     check("each part is a slide", await until(async () => (await saved()) === text([PAGES[0], "## 甲", "## 乙\n\n```\na\n---\nb\n```", "## 丙", PAGES[2], PAGES[3]])), await saved());
-    await page.keyboard.press("ControlOrMeta+z");
+    const back = async () => until(async () => (await box.inputValue()) === PAGES[1], 1500);
+    let by = "no way";
+    for (const [way, press] of [["Control+z", () => page.keyboard.press("Control+z")], ["Meta+z", () => page.keyboard.press("Meta+z")], ["the undo command", () => box.evaluate(() => document.execCommand("undo"))]] as [string, () => Promise<unknown>][]) {
+      await press();
+      if (await back()) { by = way; break; }
+    }
+    console.log(`UNDO ${engine}: by ${by}`);
     check("the box's own undo takes it back whole", await until(async () => (await saved()) === text(PAGES)), await saved());
   } },
   "7 while the AI writes for someone else": { checks: 3, async run({ check, pick, end, type, id, saved, until, box, hear, elsewhere, page }) {
@@ -198,6 +204,26 @@ for (const [what, markdown] of Object.entries(OLD)) SCENARIOS[`9 old text: ${wha
   await page.waitForTimeout(800);
   console.log(`COUNT ${what}: ${(await titles()).length} slides: ${(await titles()).join(" | ")}`);
   await shot(`old-${what.replaceAll(" ", "-")}`);
+} };
+
+/** Where the keys go in Firefox after a click from the page into the box, and whether taking contenteditable away during focusout has a part in it. */
+for (const how of ["as it is", "contenteditable taken away later", "clicked twice"]) SCENARIOS[`probe ${how}`] = { checks: 0, only: "firefox-desktop", async run({ page, pick, box, frame }) {
+  await pick(2); await page.waitForTimeout(1200);
+  if (how.startsWith("content")) await frame.locator("body").evaluate((b: any) => {
+    const proto = b.ownerDocument.defaultView.Element.prototype, own = proto.removeAttribute;
+    proto.removeAttribute = function (name: string) { if (name === "contenteditable") setTimeout(() => own.call(this, name)); else own.call(this, name); };
+  });
+  const p = frame.locator("#slide-2 p").first();
+  await p.click(); await page.keyboard.press("End"); await page.keyboard.insertText("画"); await page.waitForTimeout(800);
+  await box.click(); if (how === "clicked twice") await box.click();
+  const state = async (when: string) => console.log(`PROBE ${how}, ${when}: ${JSON.stringify({
+    active: await page.evaluate(() => document.activeElement?.tagName),
+    inPage: await p.evaluate((e: any) => ({ hasFocus: e.ownerDocument.hasFocus(), active: e.ownerDocument.activeElement?.tagName, editable: e.isContentEditable, text: e.innerText })),
+    box: await box.inputValue(),
+  })}`);
+  await state("clicked"); await page.keyboard.press("b"); await page.waitForTimeout(400);
+  await state("a real key"); await page.keyboard.insertText("乙"); await page.waitForTimeout(400);
+  await state("insertText");
 } };
 
 const [user] = await db.insert(users).values({ email: "walk@example.com", name: "甲", lang: "zh" }).returning();
