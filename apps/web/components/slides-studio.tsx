@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { Check, Play, Send, Trash2 } from "lucide-react";
-import { buildDeck, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
+import { buildDeck, wordsFor, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
 import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/components/turn-status";
@@ -451,7 +451,14 @@ export function SlidesStudio(props: StudioProps) {
       request.back(m.content);
       return;
     }
-    if (i !== null && slides[i] !== m.slide && !window.confirm(t("这条要求当时是改第 {n} 页的，之后页面可能变过。现在的第 {n} 页是「{title}」。就改这一页吗？", { n: i + 1, title: build.slideTitles[i] ?? "" }))) return;
+    if (i !== null && slides[i] !== m.slide) {
+      const title = build.slideTitles[i];
+      // the renderer names a slide without a heading after its number
+      const ask = title && title !== wordsFor(deck.lang || undefined).slide(i + 1)
+        ? t("这条要求当时是改第 {n} 页的，之后页面可能变过。现在的第 {n} 页是「{title}」。就改这一页吗？", { n: i + 1, title })
+        : t("这条要求当时是改第 {n} 页的，之后页面可能变过。现在的第 {n} 页没有标题。就改这一页吗？", { n: i + 1 });
+      if (!window.confirm(ask)) return;
+    }
     void send(m.content, sources.still(m.attachments), i, m.id);
   };
   const hasContent = !!markdown.trim();

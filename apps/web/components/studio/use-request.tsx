@@ -63,7 +63,8 @@ export function useRequest({ deckId, userId, canEdit, messages, sources }: {
     /** The request was not taken: it is in the box again, before what was typed since. */
     back: (message: string) => {
       forget(message);
-      setText((now) => (now.includes(message) ? now : both(message, now)));
+      // as a paragraph of its own: the same words may be part of another sentence there
+      setText((now) => (`\n\n${now}\n\n`.includes(`\n\n${message}\n\n`) ? now : both(message, now)));
     },
     /** The request that was put back goes out after all; what was typed after it stays. */
     take: (message: string) => setText((now) => (now === message ? "" : now.startsWith(`${message}\n\n`) ? now.slice(message.length + 2) : now)),
@@ -80,7 +81,7 @@ export function LeftFiles({ request }: { request: ReturnType<typeof useRequest> 
   return (
     <div role="status" className="note flex max-h-40 items-start gap-2 overflow-y-auto text-xs">
       <div className="flex min-w-0 flex-1 flex-col gap-1 break-words">
-        {there.length > 0 && <p>{t("这些文件已经传好，在素材里，AI 会读到。不用重新添加：{names}", { names: names(there) })}</p>}
+        {there.length > 0 && <p>{t("这些文件已经传好，在素材里，不用重新添加：{names}", { names: names(there) })}</p>}
         {coming.length > 0 && <p>{t("上次离开或刷新时，这些文件还没传完。请看看素材里有没有，没有就重新添加：{names}", { names: names(coming) })}</p>}
       </div>
       <button type="button" aria-label={t("关闭")} onClick={request.dismiss} className="-mr-2 -mt-1 flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-hover"><X size={14} /></button>
