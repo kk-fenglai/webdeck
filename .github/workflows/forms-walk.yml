@@ -33,6 +33,7 @@ jobs:
       AUTH_URL: http://localhost:3000
       WEBDECK_AI_MOCK: 1
       NEXT_TELEMETRY_DISABLED: 1
+      SHOTS: /tmp/shots.txt
       TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,6 +57,9 @@ jobs:
           curl -s -o /dev/null --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
       - name: walk
         run: node --import tsx scripts/forms-walk/walk.mts ${{ matrix.part }}
+      - name: screenshots
+        if: ${{ always() }}
+        run: cat /tmp/shots.txt 2> /dev/null || true
       - name: server log
         if: ${{ failure() }}
         run: tail -60 "$RUNNER_TEMP/next.txt" || true

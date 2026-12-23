@@ -1,5 +1,6 @@
 // Temporary: the same form open twice in three browsers, and saves in the same instant against a real Postgres. For PR 68.
 import { actAs } from "../../apps/web/lib/test-session";
+import { appendFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { eq } from "drizzle-orm";
 import { db } from "../../apps/web/lib/db/index";
@@ -17,11 +18,16 @@ const MARKDOWN = "# 第一页\n\n---\n\n## 第二页\n\n交期 {{v:days}}\n\n---
 const VIEWS = [["desktop", 1366, 900], ["phone", 390, 844]] as const;
 const ENGINES = ["chromium", "firefox", "webkit"] as const;
 const part = process.argv[2]; // one of ENGINES, or "postgres"
-const PER_WALK = 53;
+const PER_WALK = 57;
 let ran = 0, passed = 0;
 const report = (name: string, what: string, ok: boolean, more: unknown = "") => { ran++; if (ok) passed++; console.log(`${ok ? "ok  " : "FAIL"} ${name}: ${what}`, ok ? "" : String(more).slice(0, 900)); };
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+/** Screenshots go to a file, which the next step prints in short lines: the log loses what comes after very long ones. */
+const keepShot = async (page: any, name: string) => {
+  const data = (await page.screenshot({ type: "jpeg", quality: 35 }) as Buffer).toString("base64").match(/.{1,4000}/g)!;
+  appendFileSync(process.env.SHOTS!, data.map((d, i) => `SHOT ${name} ${i} ${d}\n`).join(""));
+};
 async function walk(engine: (typeof ENGINES)[number], browser: any, [view, width, height]: (typeof VIEWS)[number]) {
   const name = `${engine}-${view}`;
   const check = (what: string, ok: boolean, more: unknown = "") => report(name, what, ok, more);
@@ -37,7 +43,10 @@ async function walk(engine: (typeof ENGINES)[number], browser: any, [view, width
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
   page.on("dialog", (d: any) => void d.accept().catch(() => {}));
-  const open = async (path: string) => { await page.goto(SITE + path, { waitUntil: "load" }); await page.waitForLoadState("networkidle").catch(() => {}); };
+  const open = async (path: string) => {
+    await page.waitForLoadState("networkidle").catch(() => {});
+    // a refresh this cuts off makes Next load the page it was on once more
+    await page.goto(SITE + path, { waitUntil: "load" }).catch(async () => { await page.waitForTimeout(1_000); await page.goto(SITE + path, { waitUntil: "load" }); }); await page.waitForLoadState("networkidle").catch(() => {}); };
   /** The form that has the field `field`. */
   const formOf = (field: string) => page.locator("form").filter({ has: page.locator(`[name="${field}"]`) }).first();
   const field = (n: string) => page.locator(`[name="${n}"]`).first();
@@ -45,10 +54,11 @@ async function walk(engine: (typeof ENGINES)[number], browser: any, [view, width
   const press = (label: string, within: any = page) => within.getByRole("button", { name: label, exact: true }).first().click();
   const clashes = (what: string) => until(() => seen(what));
   const wide = () => page.evaluate("document.documentElement.scrollWidth - innerWidth") as Promise<number>;
+  /** Whether a button is on the screen now, without scrolling to it as a click would. */
+  const onScreen = (label: string) => page.getByRole("button", { name: label, exact: true }).first().evaluate((el: any) => { const r = el.getBoundingClientRect(); const at = el.ownerDocument.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return el === at || el.contains(at); }) as Promise<boolean>;
   const shot = async (what: string) => {
     if (engine !== "chromium") return;
-    const jpg: Buffer = await page.screenshot({ type: "jpeg", quality: 40 });
-    console.log(`SHOT ${name}-${what} ${jpg.toString("base64")}`);
+    await keepShot(page, `${name}-${what}`);
   };
 
   const specs = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`参数${i + 1}`, { value: "1" }]));
@@ -56,6 +66,7 @@ async function walk(engine: (typeof ENGINES)[number], browser: any, [view, width
   const card = () => only(db.select().from(productCards).where(eq(productCards.id, cardId)));
   const [deck] = await db.insert(decks).values({ orgId: org.id, ownerId: user.id, kind: "slides", title: "报价", lang: "zh-CN", theme: "vault", markdown: MARKDOWN }).returning();
   await db.insert(deckValues).values({ deckId: deck.id, key: "days", data: { key: "days", label: "交期", value: 30, unit: "天", source: null, edited: null } });
+  const company = () => only(db.select().from(orgs).where(eq(orgs.id, org.id)));
   const row = () => only(db.select().from(decks).where(eq(decks.id, deck.id)));
   const elsewhere = async (change: (s: string) => string) => db.update(decks).set({ markdown: change((await row()).markdown), updatedAt: new Date() }).where(eq(decks.id, deck.id));
   const drawer = async (which: string) => { if (view === "phone") await page.getByRole("button", { name: which, exact: true }).first().click(); };
@@ -69,8 +80,7 @@ async function walk(engine: (typeof ENGINES)[number], browser: any, [view, width
     await page.unroute(posts).catch(() => {});
     try { await run(); } catch (e) {
       console.log(`FAIL ${name}: ${title} broke off`, String((e as Error).stack ?? e).slice(0, 900));
-      const jpg: Buffer = await page.screenshot({ type: "jpeg", quality: 30 });
-      console.log(`SHOT ${name}-broke-${title.replace(/\W+/g, "-")} ${jpg.toString("base64")}`);
+      await keepShot(page, `${name}-broke-${title.replace(/\W+/g, "-")}`);
     }
   };
 
@@ -98,11 +108,32 @@ async function walk(engine: (typeof ENGINES)[number], browser: any, [view, width
     await clashes("你填的是「950」");
     await press("用最新的");
     check("card: use the latest shows it and keeps it", await until(async () => (await field("moq").inputValue()) === "700") && (await card()).moq?.value === "700", await field("moq").inputValue());
+    check("card: with only the latest left it says saved", await clashes("已保存。"));
     await page.locator('input[aria-label="参数24"]').fill("2");
     await page.locator('input[placeholder="参数名"]').last().fill("重量");
     await page.locator('input[aria-label="重量"]').fill("300 g");
     await press("保存", formOf("moq"));
     check("card: the 24th spec and a new one are saved", await until(async () => { const s = (await card()).specs; return s.参数24?.value === "2" && s.重量?.value === "300 g" && Object.keys(s).length === 26; }), JSON.stringify((await card()).specs));
+  });
+
+  await part("Typing while a save is answered", async () => {
+    const lost: string[] = [];
+    await open("/knowledge?tab=cards");
+    await page.evaluate("document.querySelectorAll('details').forEach((d) => { d.open = true; })");
+    const names = page.locator('input[placeholder="参数名"]');
+    for (let i = 0; i < 12; i++) {
+      await field("moq").fill(`${2000 + i}`);
+      await press("保存", formOf("moq"));
+      await page.waitForTimeout(i * 12);
+      const typed = i % 2 ? `size-${i}` : `尺寸${i}`;
+      const at = (await names.count()) - 1;
+      if (i % 3) await names.nth(at).fill(typed); else { await names.nth(at).click(); await page.keyboard.type(typed, { delay: 15 }); }
+      await until(async () => (await card()).moq?.value === `${2000 + i}`);
+      await page.waitForTimeout(400);
+      const all = await names.evaluateAll((els: any[]) => els.map((e) => e.value));
+      if (!all.includes(typed)) lost.push(`${typed} (${i % 3 ? "fill" : "keys"}): ${all.slice(24).join("|")}`);
+    }
+    check("typing in a form while its save is answered is never lost, 12 times", lost.length === 0, lost.join("; "));
   });
 
   await part("A term that is there already", async () => {
@@ -113,6 +144,7 @@ async function walk(engine: (typeof ENGINES)[number], browser: any, [view, width
     await add("board");
     check("term: what it is now is shown first", await clashes(/原来的译法：.*en: panel/));
     check("term: nothing is replaced yet, and my word is still there", (await term()).translations.en === "panel" && (await field("t_en").inputValue()) === "board");
+    check("term: the choices are on the screen", await until(() => onScreen("用我填的"), 2_000));
     await shot("term");
     await press("用我填的");
     check("term: mine replaces only the language I filled in", await until(async () => (await term()).translations.en === "board") && (await term()).translations.de === "Platte", JSON.stringify(await term()));
@@ -124,7 +156,6 @@ async function walk(engine: (typeof ENGINES)[number], browser: any, [view, width
   });
 
   await part("Company and brand", async () => {
-    const company = () => only(db.select().from(orgs).where(eq(orgs.id, org.id)));
     await open("/settings");
     await db.update(orgs).set({ brand: { companyName: "Kaiyue Ltd", website: "https://kaiyue.example" } }).where(eq(orgs.id, org.id));
     await field("companyName").fill("Kaiyue GmbH");
@@ -178,6 +209,7 @@ async function walk(engine: (typeof ENGINES)[number], browser: any, [view, width
     await field("title").fill("我的名字");
     await press("保存", formOf("title"));
     check("info: the same field asks", await clashes("「标题」：别处改成了「别处的名字」，你填的是「我的名字」。"));
+    check("info: the choices are on the screen", await until(() => onScreen("用我的"), 2_000));
     await shot("info");
     await press("用我的");
     check("info: mine is saved, the customer set elsewhere stays", await until(async () => (await row()).title === "我的名字") && (await row()).customerName === "Müller");
