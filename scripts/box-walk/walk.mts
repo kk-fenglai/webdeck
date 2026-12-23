@@ -247,11 +247,12 @@ async function walk(engine: string, browser: any, [view, width, height]: (typeof
   } finally { await context.close(); }
 }
 
-for (const engine of ENGINES) {
+// the three browsers side by side, two pages each: more would slow each other down past the waits above
+await Promise.all(ENGINES.map(async (engine) => {
   const browser = await browsers[engine].launch();
   const jobs = VIEWS.flatMap((v) => Object.keys(SCENARIOS).map((name) => () => walk(engine, browser, v, name)));
-  await Promise.all([0, 1, 2].map(async () => { for (let job = jobs.shift(); job; job = jobs.shift()) await job(); }));
+  await Promise.all([0, 1].map(async () => { for (let job = jobs.shift(); job; job = jobs.shift()) await job(); }));
   await browser.close();
-}
+}));
 console.log(`checks: expected ${expected}, ran ${ran}, passed ${passed}`);
 process.exit(passed === expected ? 0 : 1);

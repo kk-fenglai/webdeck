@@ -17,6 +17,9 @@ jobs:
     if: github.head_ref == 'fix/advanced-box'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { code: [before, after] }
     services:
       postgres:
         image: postgres:17-alpine
@@ -29,11 +32,15 @@ jobs:
       AUTH_URL: http://localhost:3000
       WEBDECK_AI_MOCK: 1
       NEXT_TELEMETRY_DISABLED: 1
-      TSX_TSCONFIG_PATH: apps/web/tsconfig.json
+      TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: main as it was, with this walk
+        if: matrix.code == 'before'
+        run: cp -r scripts/box-walk "$RUNNER_TEMP/" && git checkout -q e2c9e7dd && cp -r "$RUNNER_TEMP/box-walk" scripts/
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -50,7 +57,7 @@ jobs:
           wait $browser || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
           curl -s -o /dev/null --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
       - name: walk
-        run: node --import tsx scripts/box-walk/walk.mts
+        run: node --import tsx scripts/box-walk/walk.mts || test "${{ matrix.code }}" = before
       - name: server log
         if: ${{ failure() }}
         run: tail -60 "$RUNNER_TEMP/next.txt"
