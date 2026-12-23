@@ -52,10 +52,13 @@ beforeEach(async () => {
   }
 });
 
+let mails: { html: string; text: string }[] = [], posts: string[] = [];
 /** What sending did: the mail addresses and the robots' keys it went to. */
 async function told(org: string, kind: "first_open" | "repeat_open" | "click" = "first_open") {
   const to: string[] = [];
+  mails = []; posts = [];
   const spy = mock.method(globalThis, "fetch", async (url: unknown, init?: RequestInit) => {
+    if (String(url).includes("resend")) mails.push(JSON.parse(String(init?.body))); else posts.push(String(init?.body));
     to.push(String(url).includes("resend") ? [JSON.parse(String(init?.body)).to].flat().join() : new URL(String(url)).searchParams.get("key")!);
     return Response.json({ id: "1", errcode: 0 });
   });
@@ -119,6 +122,37 @@ test("with no robot of the company's, the admins get the mail of an owner who le
   assert.deepEqual(await told("a"), ["boss2@example.com", "boss@example.com"]);
   await mailSwitch("boss", false);
   assert.deepEqual(await told("a"), ["boss2@example.com"]);
+});
+
+test("the mail to the admins says whose project it is and why they get it", async () => {
+  await left();
+  for (const [kind, name, html, text] of [
+    ["slides", "Lin Wei", "这份幻灯片是 Lin Wei 做的", "这份幻灯片是 Lin Wei 做的"],
+    ["page", "Lin Wei", "这个页面是 Lin Wei 做的", "这个页面是 Lin Wei 做的"],
+    ["slides", null, "这份幻灯片是 lin@example.com 做的", "这份幻灯片是 lin@example.com 做的"],
+    ["page", " ", "这个页面是 lin@example.com 做的", "这个页面是 lin@example.com 做的"],
+    ["slides", "<b>Lin</b>\nWei", "这份幻灯片是 &lt;b&gt;Lin&lt;/b&gt;", "这份幻灯片是 <b>Lin</b> Wei 做的"],
+  ] as const) {
+    await db.update(decks).set({ kind }).where(eq(decks.id, "deck-a"));
+    await db.update(users).set({ name }).where(eq(users.id, "lin"));
+    assert.deepEqual(await told("a"), ["boss2@example.com", "boss@example.com"]);
+    for (const m of mails) {
+      assert.ok(m.html.includes(html), m.html);
+      assert.ok(m.html.includes("，这位同事已不在公司，所以提醒发给管理员。</p>"), m.html);
+      assert.ok(m.text.split("\n").includes(`${text}，这位同事已不在公司，所以提醒发给管理员。`), m.text);
+    }
+  }
+});
+
+test("nobody else is told that a colleague left", async () => {
+  const quiet = () => { for (const body of [...mails.flatMap((m) => [m.html, m.text]), ...posts]) assert.doesNotMatch(body, /已不在公司/); };
+  await robots(["mine", "lin"], ["all", null]);
+  assert.deepEqual(await told("a"), ["all", "lin@example.com", "mine"]); quiet();
+  await left();
+  assert.deepEqual(await told("a"), ["all"]); quiet();
+  await db.delete(notifyChannels);
+  await db.update(decks).set({ ownerId: "boss" }).where(eq(decks.id, "deck-a"));
+  assert.deepEqual(await told("a"), ["boss@example.com"], "an admin's own project"); quiet();
 });
 
 test("a company robot nothing can be sent to leaves the mail to the admins", async () => {
