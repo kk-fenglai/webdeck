@@ -46,6 +46,7 @@ const DECKS = {
       ["cols4", `## FOB Ningbo pricing and MOQ\n\n${table(["Model", "MOQ per color", "FOB Ningbo", "Custom logo"], [["Trail500", "1,000 pcs", "USD 4.20", "To confirm"], ["Office350", "2,000 pcs", "USD 3.60", "To confirm"]])}`],
       ["cols6", `## Packing\n\n${table(["Model", "Carton size", "Pieces per carton", "Gross weight", "Net weight", "20GP load"], [["WT-500-B", "52 × 36 × 28 cm", "24 pcs", "12.5 kg", "11.0 kg", "12,960 pcs"], ["WT-350-C", "46 × 32 × 24 cm", "24 pcs", "9.8 kg", "8.6 kg", "18,240 pcs"]])}`],
       ["rows30", `## Price list\n\n${table(["Model", "MOQ", "Price"], Array.from({ length: 30 }, (_, i) => [`WT-${300 + i * 10}-A`, `${i + 1},000 pcs`, `USD ${(3 + i / 10).toFixed(2)}`]))}`],
+      ["split", "<!-- .class: split -->\n## Pieces by country\n\n### Why\n\nGermany orders the most.\n\n### Pieces\n\n{{chart:bar8}}"],
       ["quote", "<!-- .class: center -->\n> Samples ship in 7 days."],
       ["end", "## Contact\n\nWrite to us for a sample."],
     ],
@@ -77,7 +78,7 @@ const DECKS = {
 };
 const WIDTHS = [[360, 740], [390, 844], [768, 1024], [1440, 900]];
 const FITS = { en: ["bar4", "line", "cols2", "cols3", "cols4", "rows30"], ar: ["bar4", "line", "cols3"], zh: ["bar8", "cols3"] };
-const SCROLLS = { en: ["bar8", "cols6"], ar: ["cols6"], zh: [] };
+const SCROLLS = { en: ["bar8", "cols6", "split"], ar: ["cols6"], zh: [] };
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 const problems = [];
