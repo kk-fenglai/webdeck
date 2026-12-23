@@ -2,6 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { FileText, Send } from "lucide-react";
+import { ContentFrame } from "@/components/content-frame";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
 import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/components/turn-status";
@@ -310,7 +311,7 @@ export function PageStudio(props: PageStudioProps) {
     {status && <CanvasTurn turn={status} />}
     {canEdit && !generating && !heldBy && last?.failed && <div className="note mx-4 mt-3 shrink-0 bg-background"><UnfinishedTurn last={last} error={turnError} onRetry={retry} /></div>}
     <div className="relative flex min-h-0 flex-1 p-4">
-      <iframe src={`/api/decks/${deck.id}/preview?v=${versionId}`} title={deck.title} className="size-full rounded-2xl border border-line bg-background" />
+      <ContentFrame src={`/api/decks/${deck.id}/preview?v=${versionId}`} title={deck.title} className="size-full rounded-2xl border border-line bg-background" />
       {props.watermark && <div aria-hidden="true" data-watermark className="pointer-events-none absolute inset-4" style={{ backgroundImage: watermarkBackground(props.watermark.name, props.watermark.date) }} />}
     </div>
     </>

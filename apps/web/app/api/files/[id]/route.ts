@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { fileOf } from "@/lib/spaces";
 import { requireMembership } from "@/lib/tenant";
+import { fileResponse } from "@/lib/file-response";
 import { getObject } from "@/lib/storage";
 import { canDownloadReportFile } from "@/lib/slides/permissions";
 
@@ -16,5 +17,5 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   if (!f.storageKey) return NextResponse.json({ error: "no file" }, { status: 404 });
   const obj = await getObject(f.storageKey);
   if (!obj) return NextResponse.json({ error: "gone" }, { status: 410 });
-  return new NextResponse(new Uint8Array(obj.data), { headers: { "content-type": obj.mime ?? f.mime ?? "application/octet-stream", "content-disposition": `inline; filename*=UTF-8''${encodeURIComponent(f.name)}`, "cache-control": "private, max-age=3600" } });
+  return fileResponse(obj.data, f.name);
 }

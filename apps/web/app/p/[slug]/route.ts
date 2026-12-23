@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { trackerScript } from "@webdeck/deck";
 import { loadPublication } from "@/lib/publish";
+import { framingPage, ownPage } from "@/lib/html-response";
 import { slidesPage } from "@/lib/reader-page";
+import { slidesReaderCsp } from "@/lib/slides/frame";
 import { htmlLang } from "@/lib/content-lang";
 import { gateToken, verifyPassword } from "@/lib/crypto";
 import { closedReason, emailGate, passwordGate, readerGate, unavailable } from "@/lib/gate";
@@ -19,25 +21,25 @@ export const dynamic = "force-dynamic";
 /** How long a reader's page document link works; the reader gets a fresh one on every load. */
 const DOC_TTL = 24 * 60 * 60_000;
 
-const html = (body: string, status = 200, extra: Record<string, string> = {}) =>
-  new NextResponse(body, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", "x-robots-tag": "noindex", ...extra } });
+const HEADERS = { "cache-control": "private, no-store", "x-robots-tag": "noindex" };
+const notice = (body: string, status: number) => ownPage(body, { status, headers: HEADERS });
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: string }> }) {
   const { slug } = await ctx.params;
   const row = await loadPublication(slug);
-  if (!row) return html(unavailable({ company: "WebDeck", reason: "missing" }), 404);
+  if (!row) return notice(unavailable({ company: "WebDeck", reason: "missing" }), 404);
   const { pub, deck, org, title } = row;
   const company = org.brand.companyName || org.name;
   const brand = org.brand.primary;
   const closed = closedReason(pub);
-  if (closed) return html(unavailable({ company, brand, reason: closed, kind: deck.kind }), 410);
+  if (closed) return notice(unavailable({ company, brand, reason: closed, kind: deck.kind }), 410);
 
   const jar = await cookies();
   const q = req.nextUrl.searchParams;
   const gate = await readerGate(slug, pub, (name) => jar.get(name)?.value);
   if (gate.blocked) {
     const opts = { title, company, brand, kind: deck.kind };
-    return html(gate.blocked === "password" ? passwordGate({ ...opts, error: q.get("e") === "pw" }) : emailGate({ ...opts, error: q.get("e") === "em" }), 401);
+    return notice(gate.blocked === "password" ? passwordGate({ ...opts, error: q.get("e") === "pw" }) : emailGate({ ...opts, error: q.get("e") === "em" }), 401);
   }
   const { email } = gate;
 
@@ -55,16 +57,18 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
     });
     const src = await pageDocUrl(pub.versionId, false, DOC_TTL, pub.id);
     const note = pagePrivacyNote({ lang: htmlLang(row.html) ?? deck.lang, email: !!email, questions: parseQuestions(row.html).length > 0 });
-    return html(frameWrapper({ title, lang: deck.lang, src, head: tracker, answersUrl: `/p/${slug}/answers`, note }), 200, {
-      "content-security-policy": wrapperCsp(new URL(appUrl("")).origin),
-      "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0", vary: "cookie",
+    return framingPage(frameWrapper({ title, lang: deck.lang, src, head: tracker, answersUrl: `/p/${slug}/answers`, note }), wrapperCsp(new URL(appUrl("")).origin), {
+      headers: { ...HEADERS, "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0", vary: "cookie" },
     });
   }
 
   const { html: out, lang, available } = await slidesPage(row, {
     want: { param: q.get("lang"), cookie: jar.get(`wd_l_${slug}`)?.value, header: req.headers.get("accept-language") }, email, owner,
   });
-  const res = html(out, 200, { "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0", "x-webdeck-lang": lang, vary: "accept-language, cookie" });
+  const page = framingPage(out, slidesReaderCsp, {
+    headers: { ...HEADERS, "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0", "x-webdeck-lang": lang, vary: "accept-language, cookie" },
+  });
+  const res = new NextResponse(page.body, page);
   if (q.get("lang") && available.includes(q.get("lang")!)) res.cookies.set(`wd_l_${slug}`, lang, { path: `/p/${slug}`, maxAge: 60 * 60 * 24 * 90, sameSite: "lax" });
   return res;
 }

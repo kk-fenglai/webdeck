@@ -4,7 +4,9 @@ import { draftForReaders } from "@/lib/publish";
 import { accessFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
 import { protectHtml } from "@/lib/slides/sharing";
+import { newNonce, sealSlides } from "@/lib/slides/seal";
 import { renderPdf } from "@/lib/slides/pdf";
+import { pictureLoader } from "@/lib/slides/pictures";
 import { logFailure } from "@/lib/errors";
 import { msg, type Refused } from "@/lib/i18n/errors";
 
@@ -31,7 +33,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const started = Date.now();
   let pdf: Uint8Array;
   try {
-    pdf = await renderPdf(html);
+    pdf = await renderPdf(sealSlides(html, newNonce()), pictureLoader());
   } catch (e) {
     logFailure("pdf export", e, { deck: deck.id, ms: Date.now() - started });
     return NextResponse.json({ error: msg("pdf.failed") } satisfies Refused, { status: 500 });

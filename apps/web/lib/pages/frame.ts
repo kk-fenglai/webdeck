@@ -3,13 +3,16 @@ import { lastMatchIndex } from "./patch";
 import { mapStoredImages, strip, tagBody } from "./slots";
 import { SURVEY_RUNTIME } from "./survey";
 
+/** The sandbox of everything people make: scripts and links work, in an origin of its own. Never allow-same-origin. */
+export const SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox";
+
 /**
  * The page document's security policy, sent as an HTTP response header by the route that serves it.
  * Markup cannot move or disable a header, so pageDocument does not rewrite the page for security.
  */
 export function pageCsp(origin: string): string {
   return [
-    "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox",
+    `sandbox ${SANDBOX}`,
     "default-src 'none'",
     "script-src 'unsafe-inline'",
     "style-src 'unsafe-inline' https://fonts.googleapis.com",
@@ -110,5 +113,5 @@ export function frameWrapper(o: {
   const [body, frame] = o.note
     ? ["position:fixed;inset:0;display:flex;flex-direction:column", "flex:1;min-height:0;width:100%"]
     : ["", "position:fixed;inset:0;width:100%;height:100%"];
-  return `<!doctype html><html lang="${esc(o.lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(o.title)}</title>${o.head ?? ""}</head><body style="margin:0;overflow:hidden${body && `;${body}`}"><iframe id="wd-frame" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" src="${esc(o.src)}" style="${frame};border:0"></iframe>${o.note ?? ""}${wrapperScript(o.answersUrl)}</body></html>`;
+  return `<!doctype html><html lang="${esc(o.lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(o.title)}</title>${o.head ?? ""}</head><body style="margin:0;overflow:hidden${body && `;${body}`}"><iframe id="wd-frame" sandbox="${SANDBOX}" src="${esc(o.src)}" style="${frame};border:0"></iframe>${o.note ?? ""}${wrapperScript(o.answersUrl)}</body></html>`;
 }

@@ -28,6 +28,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, publishe
   const live = pub && !pub.revokedAt;
   const url = pub ? shareUrl(pub.slug) : null;
   const qr = url ? await QRCode.toString(shareUrl(pub!.slug, "qr"), { type: "svg", margin: 1, width: 180, color: { dark: "#0d0d0d", light: "#ffffff" } }) : null;
+  const qrSrc = qr && `data:image/svg+xml;utf8,${encodeURIComponent(qr)}`;
   const waText = `${deck.title}\n${url ? shareUrl(pub!.slug, "wa") : ""}`;
   const mailBody = `Hi${deck.customerName ? " " + deck.customerName : ""},\n\nPlease find our slides here: ${url ? shareUrl(pub!.slug, "em") : ""}\n\nIt opens on any phone, no download needed.\n`;
 
@@ -57,12 +58,15 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, publishe
               {outdated && <p className="mt-2 text-sm">{t("发布后又改过内容，客户看到的还是旧的。点下方「发布更新」同步。")}</p>}
             </div>
             <div className="flex flex-wrap items-start gap-5">
-              <div className="shrink-0 rounded-2xl border border-line p-2" dangerouslySetInnerHTML={{ __html: qr! }} />
+              <div className="shrink-0 rounded-2xl border border-line p-2">
+                {/* eslint-disable-next-line @next/next/no-img-element -- drawn here, nothing to optimise */}
+                <img src={qrSrc!} width={180} height={180} alt={t("二维码")} className="block" />
+              </div>
               {/* beside the code when the button fits there, below it when not */}
               <div className="grow basis-[min-content] text-sm text-muted">
                 <div className="label mb-1">{t("二维码")}</div>
                 {t("展会、名片、样品箱上都能贴。扫码打开计为「二维码」来源。")}
-                <div className="mt-3"><a className="btn-ghost h-9 px-4" href={`data:image/svg+xml;utf8,${encodeURIComponent(qr!)}`} download={`${deck.title}-qr.svg`}>{t("下载 SVG")}</a></div>
+                <div className="mt-3"><a className="btn-ghost h-9 px-4" href={qrSrc!} download={`${deck.title}-qr.svg`}>{t("下载 SVG")}</a></div>
               </div>
             </div>
           </section>

@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { deckTranslations } from "@/lib/db/schema";
 import { requireProject } from "@/lib/tenant";
 import { draftForReaders } from "@/lib/publish";
+import { framingPage, htmlDownload, slidesResponse } from "@/lib/html-response";
 import { pageDocUrl } from "@/lib/pages/doc";
 import { frameWrapper, wrapperCsp } from "@/lib/pages/frame";
 import { accessFor, requireLevel } from "@/lib/slides/permissions";
@@ -29,9 +30,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     try { await requireLevel(m.user.id, m.org.id, deck, "view"); } catch { return NextResponse.json({ error: "not found" }, { status: 404 }); }
     if (!deck.currentVersionId) return NextResponse.json({ error: "no content" }, { status: 404 });
     const src = await pageDocUrl(deck.currentVersionId, true, 60 * 60_000, undefined, await getLang());
-    return new NextResponse(frameWrapper({ title: deck.title, lang: deck.lang, src }), {
-      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", "content-security-policy": wrapperCsp(new URL(appUrl("")).origin) },
-    });
+    return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": "private, no-store" } });
   }
 
   const access = await accessFor(m.user.id, m.org.id, deck);
@@ -47,10 +46,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     markdown = t.markdown; l = lang;
   }
   const html = await draftForReaders({ ...deck, lang: l, markdown }, m.org, { sources: download && req.nextUrl.searchParams.get("sources") === "1" });
-  if (download) {
-    const file = encodeURIComponent(`${deck.title || "slides"}.html`);
-    return new NextResponse(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", "content-disposition": `attachment; filename="slides.html"; filename*=UTF-8''${file}` } });
-  }
+  if (download) return htmlDownload(html, `${deck.title || "slides"}.html`);
   const watermark = access.space?.watermark || access.docDefaults.watermark ? { name: m.user.name || m.user.email, date: new Date().toLocaleDateString("en-CA") } : null;
-  return new NextResponse(protectHtml(html, { viewOnly: !canDownload, watermark }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" } });
+  return slidesResponse(protectHtml(html, { viewOnly: !canDownload, watermark }), { headers: { "cache-control": "private, no-store" } });
 }

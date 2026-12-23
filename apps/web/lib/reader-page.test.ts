@@ -2,6 +2,7 @@ import { migrated } from "./db/test-db";
 import test, { before } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
+import { decodeEntities } from "@webdeck/deck";
 import { db } from "./db";
 import { decks, deckTranslations, deckVersions, orgs, publicationLangs, users } from "./db/schema";
 import { loadPublication, publishDeck, snapshotLanguages } from "./publish";
@@ -26,10 +27,11 @@ async function published(markdown: string, named: string, translations: Record<s
   await db.update(deckVersions).set({ html }).where(eq(deckVersions.id, v.id));
   const get = async (want: { param?: string; cookie?: string; header?: string } = {}) => {
     const page = await slidesPage((await loadPublication(pub.slug))!, { want: { param: want.param ?? null, cookie: want.cookie, header: want.header ?? null }, email: null, owner: false });
+    const slides = decodeEntities(page.html.match(/ srcdoc="([^"]*)"/)![1]);
     return {
-      lang: page.lang, available: page.available, tag: page.html.match(/<html[^>]*?(?= data-theme)/)?.[0],
-      note: page.html.match(/id="wd-privacy" role="note" lang="([^"]+)"/)?.[1], update: page.html.match(/"updated":"([^"]+)"/)?.[1],
-      title: page.html.match(/<h1>(.*?)<\/h1>/)?.[1], switcher: page.html.includes('id="wd-lang"'),
+      lang: page.lang, available: page.available, tag: slides.match(/<html[^>]*?(?= data-theme)/)?.[0],
+      note: slides.match(/id="wd-privacy" role="note" lang="([^"]+)"/)?.[1], update: page.html.match(/"updated":"([^"]+)"/)?.[1],
+      title: slides.match(/<h1>(.*?)<\/h1>/)?.[1], switcher: slides.includes('id="wd-lang"'),
     };
   };
   return { deck, org, pub, get };
