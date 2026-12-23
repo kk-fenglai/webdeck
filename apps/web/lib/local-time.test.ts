@@ -3,21 +3,24 @@ import { actAs } from "./test-session";
 import { migrated } from "./db/test-db";
 import test, { before, mock } from "node:test";
 import assert from "node:assert/strict";
+import { eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { db } from "./db";
-import { decks, departments, members, orgs, users } from "./db/schema";
+import { decks, deckVersions, departments, members, orgs, publications, users } from "./db/schema";
 import { DEFAULT_DOC_DEFAULTS } from "./slides/permissions-core";
 
 process.env.TZ = "UTC"; // as the server has it
 let getI18n: typeof import("./i18n/server").getI18n;
 let preview: typeof import("../app/api/decks/[id]/preview/route").GET;
 let reportOptions: typeof import("../app/(admin)/slides/actions").reportOptions;
+let dashboard: typeof import("../app/(admin)/dashboard/page").default;
 let deckId: string;
 before(async () => {
   await migrated();
   ({ getI18n } = await import("./i18n/server"));
   ({ GET: preview } = await import("../app/api/decks/[id]/preview/route"));
   ({ reportOptions } = await import("../app/(admin)/slides/actions"));
+  ({ default: dashboard } = await import("../app/(admin)/dashboard/page"));
   await db.insert(users).values({ id: "a", email: "a@example.com", name: "Lin" });
   await db.insert(orgs).values({ id: "org", name: "Kaiyue", slug: "kaiyue", settings: { docDefaults: { ...DEFAULT_DOC_DEFAULTS, watermark: true } } });
   await db.insert(members).values({ orgId: "org", userId: "a", role: "admin" });
@@ -84,4 +87,33 @@ test("new slides are for the period it is where the person is", async () => {
   const period = (browser: Browser) => at("2026-11-30T23:30:00Z", async () => (await actAs("a", () => reportOptions("org"), from(browser))).value!.departments[0].period);
   assert.equal(await period(SHANGHAI), "2026-12");
   assert.equal(await period(LOS_ANGELES), "2026-11");
+});
+
+type Element = { props?: { label?: string; value?: unknown; children?: unknown } };
+/** The number a page shows over a label. */
+const over = (label: string, node: unknown): unknown => {
+  if (Array.isArray(node)) return node.map((n) => over(label, n)).find((v) => v !== undefined);
+  const props = (node as Element | null)?.props;
+  return props?.label === label ? props.value : props && over(label, props.children);
+};
+
+test("the last 7 days begin at midnight where the reader is, on the day a week ago", async () => {
+  const [version] = await db.insert(deckVersions).values({ deckId, version: 1, markdown: "# One\n", html: "", slides: 1, slideTitles: ["One"], createdBy: "a" }).returning();
+  const [pub] = await db.insert(publications).values({ orgId: "org", deckId, versionId: version.id, version: 1, slug: "quote" }).returning();
+  const counted = async (publishedAt: Date, now: string, browser: Browser) => {
+    await db.update(publications).set({ publishedAt }).where(eq(publications.id, pub.id));
+    return at(now, async () => over("本周发出的幻灯片", (await actAs("a", () => dashboard(), from({ ...browser, lang: "zh" }))).value));
+  };
+  for (const [name, tz, now, start] of [
+    ["Shanghai, already the 23rd", "Asia/Shanghai", "2026-12-22T23:48:00Z", "2026-12-15T16:00:00Z"],
+    ["Los Angeles, still the 22nd", "America/Los_Angeles", "2026-12-22T23:48:00Z", "2026-12-15T08:00:00Z"],
+    ["summer time began in the week", "America/Los_Angeles", "2026-03-12T20:00:00Z", "2026-03-05T08:00:00Z"],
+    ["summer time ended in the week", "America/Los_Angeles", "2026-11-05T20:00:00Z", "2026-10-29T07:00:00Z"],
+    ["a day without a midnight, which begins at 01:00", "America/Santiago", "2026-09-13T15:00:00Z", "2026-09-06T04:00:00Z"],
+  ]) {
+    const minutes = (n: number) => new Date(Date.parse(start) + n * 60_000);
+    assert.equal(await counted(minutes(1), now, { tz }), 1, `${name}: a minute after`);
+    assert.equal(await counted(minutes(0), now, { tz }), 1, `${name}: at the start`);
+    assert.equal(await counted(minutes(-1), now, { tz }), 0, `${name}: a minute before`);
+  }
 });

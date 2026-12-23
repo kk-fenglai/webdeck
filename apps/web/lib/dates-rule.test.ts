@@ -41,3 +41,31 @@ test("numbers, and dates with a time zone, pass", async () => {
     "export const a = (d, zone) => new Intl.DateTimeFormat(\"en\", { timeZone: zone }).format(d);",
   ]) assert.equal(await told(code), "", code);
 });
+
+test("a day or an hour taken in the server's time zone is refused, with what to use", async () => {
+  for (const code of [
+    "export const a = (d) => d.setHours(0, 0, 0, 0);",
+    "export const a = (d) => { d.setDate(d.getUTCDate() - 7); return d; };",
+    "export const a = (row) => row.createdAt.getHours();",
+    "export const a = (d) => d?.getMinutes();",
+    "export const a = (d) => d[\"getDay\"]();",
+    "export const a = (d) => d.getMonth() + 1;",
+    "export const a = (d) => d.setFullYear(2027);",
+    "export const a = (y, m) => new Date(y, m, 1);",
+    "export const a = (parts) => new Date(...parts);",
+    "export const a = (day) => new Date(`${day}T23:59:59`);",
+    "export const a = Date.parse(\"2026-12-23T08:00\");",
+  ]) assert.match(await told(code), /^This is a day or time in the server's zone/, code);
+  assert.match(await told("export const a = (day) => new Date(`${day}T00:00:00`);", "lib/form-fields.ts"), /^This is/, "only the one line there is let through");
+});
+
+test("UTC, moments and lengths of time pass", async () => {
+  for (const code of [
+    "export const a = (d) => { d.setUTCDate(d.getUTCDate() - 7); return d.getUTCHours(); };",
+    "export const a = (d) => new Date(d.getTime() + 60_000);",
+    "export const a = (y, m) => new Date(Date.UTC(y, m, 1));",
+    "export const a = (day) => [new Date(day), new Date(\"2026-12-23\"), new Date()];",
+    "export const a = (day) => [new Date(`${day}T23:59:59Z`), new Date(\"2026-12-23T08:00:00+08:00\")];",
+    "export const a = () => { const [date, setDate] = useState(\"\"); setDate(date); };",
+  ]) assert.equal(await told(code), "", code);
+});
