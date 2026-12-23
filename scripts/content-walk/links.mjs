@@ -12,6 +12,8 @@ for (const [engine, kinds] of Object.entries(ENGINES)) {
     await p.exposeBinding("heard", (_, m) => { heard.push(m); });
     // in every document: when the link is first drawn, when the slides report for the first time, and what the page around hears
     await p.addInitScript((click) => {
+      // WebKit under Playwright runs this again in the same document after a mail link; a document loaded anew would not have the mark
+      if (self.walked) return; self.walked = true;
       if (parent === self) return addEventListener("message", (e) => { const t = e.data?.type; if (t === "wd:app" || t === "wd:click" || t === "wd:drawn" || (t === "wd:state" && !self.told)) { if (t === "wd:state") self.told = true; self.heard({ t, at: Math.round(performance.now()) }); } });
       const see = () => { const a = document.querySelector('a[href^="mailto:"]'); if (a?.getClientRects().length) { parent.postMessage({ type: "wd:drawn" }, "*"); if (click) a.click(); } else requestAnimationFrame(see); }; requestAnimationFrame(see);
     }, kind === "first paint");

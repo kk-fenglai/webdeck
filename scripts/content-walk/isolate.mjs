@@ -5,8 +5,8 @@ plan(which === "new" ? 12 : 11);
 const b = await launch(), ctx = await b.newContext({ viewport: { width: 1366, height: 900 } });
 await signIn(ctx);
 const reachedBy = (m) => !!m && (m.origin === base || /READ/.test(m.session ?? "") || m.storage === "open");
-/** The answer, or null when it does not come: a frame that is going elsewhere may never answer. */
-const soon = (p) => Promise.race([p.catch(() => null), new Promise((r) => setTimeout(() => r(null), 500))]);
+/** The answer, or null when it does not come in time. */
+const soon = (p) => Promise.race([p.catch(() => null), new Promise((r) => setTimeout(() => r(null), 1000))]);
 async function look(name, url) {
   const p = await ctx.newPage(), file = name.startsWith("file ") && name.slice(5);
   const saved = file && p.waitForEvent("download", { timeout: 5000 }).then((d) => d.suggestedFilename(), () => null);
@@ -14,7 +14,9 @@ async function look(name, url) {
   let mark = null;
   for (let i = 0; i < (file ? 12 : 60) && !mark; i++) {
     await p.waitForTimeout(100);
-    for (const f of p.frames()) { const got = await soon(f.evaluate(() => document.documentElement.dataset.mark ?? null)); if (got) mark = JSON.parse(got); }
+    // the content's own document: the page, or the frame in it. Pages that the content embeds show made content too, with marks of their own.
+    const f = which === "new" && name.startsWith("public") ? p.mainFrame().childFrames()[0] : p.mainFrame();
+    mark = JSON.parse((f && (await soon(f.evaluate(() => document.documentElement.dataset.mark ?? null)))) ?? "null");
   }
   const download = file ? await saved : undefined;
   // kept out: by the content's own report that it ran in an origin of its own and was refused, or by being saved instead of shown
