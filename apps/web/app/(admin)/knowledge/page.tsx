@@ -146,7 +146,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                     <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-5 py-3 text-[14px]">
                       <div className="min-w-0">
                         <span className="text-[14px]">{c.model}</span> <span className="font-medium">{c.name}</span>{c.category && <span className="ml-2 text-muted">{c.category}</span>}
-                        <div className="mt-0.5 text-[12px] text-muted">{[c.priceRange && `${t("价格")} ${c.priceRange.value}`, c.moq && `MOQ ${c.moq.value}`, c.leadTime && `${t("交期")} ${c.leadTime.value}`, c.certs && `${t("认证")} ${c.certs.value.join(", ")}`].filter(Boolean).join(" · ") || t("缺少价格 / MOQ / 交期")} · {t("{n} 个参数", { n: Object.keys(c.specs).length })} · {t("来源")} {c.fileId ? fileName.get(c.fileId) ?? t("已删除的文件") : t("手工录入")}</div>
+                        <div className="mt-0.5 text-[12px] text-muted">{[c.priceRange && `${t("价格")} ${c.priceRange.value}`, c.moq && `${t("起订量")} ${c.moq.value}`, c.leadTime && `${t("交期")} ${c.leadTime.value}`, c.certs && `${t("认证")} ${c.certs.value.join(", ")}`].filter(Boolean).join(" · ") || t("缺少价格 / 起订量 / 交期")} · {t("{n} 个参数", { n: Object.keys(c.specs).length })} · {t("来源")} {c.fileId ? fileName.get(c.fileId) ?? t("已删除的文件") : t("手工录入")}</div>
                         {internal.get(c.id)!.length > 0 && <div className="mt-1 text-[12px] font-semibold wrap-anywhere">{t("含内部信息：{names}", { names: list(internal.get(c.id)!) })}</div>}
                       </div>
                       <form action={setApproved.bind(null, space)}><input type="hidden" name="cardId" value={c.id} /><input type="hidden" name="approved" value={c.approved ? "0" : "1"} />{!c.approved && internal.get(c.id)!.length > 0
@@ -163,7 +163,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                       <Field label={t("一句话描述")}><FormInput name="description" className="input" /></Field>
                       <div className="grid gap-4 sm:grid-cols-4">
                         {(["priceRange", "moq", "leadTime", "packing"] as const).map((k) => (
-                          <Field key={k} label={<>{t({ priceRange: "价格", moq: "MOQ", leadTime: "交期", packing: "包装" }[k])} {source(c[k]?.source)}</>}><FormInput name={k} className="input" /></Field>
+                          <Field key={k} label={<>{t({ priceRange: "价格", moq: "起订量", leadTime: "交期", packing: "包装" }[k])} {source(c[k]?.source)}</>}><FormInput name={k} className="input" /></Field>
                         ))}
                       </div>
                       <Field label={<>{t("认证（逗号分隔）")}{source(c.certs?.source)}</>}><FormInput name="certs" className="input" /></Field>
@@ -193,7 +193,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
             </div>
             <div className="grid gap-4 sm:grid-cols-4">
               <Field label={t("价格")}><input name="priceRange" className="input" placeholder="USD 1,180 FOB Ningbo" /></Field>
-              <Field label="MOQ"><input name="moq" className="input" /></Field>
+              <Field label={t("起订量")}><input name="moq" className="input" /></Field>
               <Field label={t("交期")}><input name="leadTime" className="input" /></Field>
               <Field label={t("认证")}><input name="certs" className="input" placeholder="CE, ISO 9001" /></Field>
             </div>
