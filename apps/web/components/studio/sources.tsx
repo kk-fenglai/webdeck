@@ -115,7 +115,7 @@ function RemovalNote({ outcome, of, onClose }: { outcome: Outcome; of: "slides" 
   const { lang } = useLang();
   const note = useRef<HTMLDivElement>(null);
   // the list of sources scrolls, and the file crossed out may have been far from here
-  useEffect(() => note.current?.scrollIntoView({ block: "nearest" }), [outcome]);
+  useEffect(() => { note.current?.scrollIntoView({ block: "nearest" }); }, [outcome]);
   const close = <button type="button" aria-label={t("关闭")} onClick={onClose} className="-mr-2 -mt-1 flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-hover"><X size={14} /></button>;
   if ("error" in outcome) {
     return <div ref={note} role="alert" className="note-warn flex items-start gap-2 text-xs"><p className="min-w-0 flex-1 break-words">{outcome.name} · {sentence(lang, outcome.error)}</p>{close}</div>;
