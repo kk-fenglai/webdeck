@@ -67,7 +67,7 @@ export const ERRORS = {
   // group robots
   "robot.wecom": { zh: "没有添加：这不是企业微信群机器人的地址。它以 https://qyapi.weixin.qq.com/ 开头。请在群机器人那里重新复制，并确认类型选对了", en: "Not added: this is not the address of a WeCom group bot. It starts with https://qyapi.weixin.qq.com/. Copy it again from the group bot, and check that you chose the right type" },
   "robot.dingtalk": { zh: "没有添加：这不是钉钉群机器人的地址。它以 https://oapi.dingtalk.com/ 开头。请在群机器人那里重新复制，并确认类型选对了", en: "Not added: this is not the address of a DingTalk group bot. It starts with https://oapi.dingtalk.com/. Copy it again from the group bot, and check that you chose the right type" },
-  "robot.address": { zh: "这个机器人的地址不是所选的企业微信或钉钉的官方地址，所以没有发送。请在「个人账号」里删除它，再重新添加", en: "Nothing was sent, because this bot's address is not an official address of the chosen service, WeCom or DingTalk. Delete the bot under My account and add it again" },
+  "robot.address": { zh: "这个机器人的地址不是所选的企业微信或钉钉的官方地址，所以没有发送。添加它的人或管理员可以在「个人账号」里删除它，再重新添加", en: "Nothing was sent, because this bot's address is not an official address of the chosen service, WeCom or DingTalk. Whoever added it, or an admin, can delete it under My account and add it again" },
 
   // exporting a PDF
   "pdf.failed": {

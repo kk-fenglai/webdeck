@@ -136,8 +136,8 @@ export default async function Account({ searchParams }: { searchParams: Promise<
           {hooks.map((c) => (
             <SettingsRow key={c.id} label={<>{t(c.type === "wecom" ? "企业微信" : "钉钉")} <span className="text-muted">· {t(c.userId ? "仅我" : "全公司")}</span></>} sub={robotAddress(c.type, c.config.webhook ?? "") ? `${c.config.webhook?.slice(0, 48)}…` : sentence(lang, msg(WRONG_ADDRESS))}>
               {mayManageRobot(c, m) && <>
-              <form action={testChannel.bind(null, space)}><input type="hidden" name="channelId" value={c.id} /><button className={smallBtn} type="submit">{t("测试")}</button></form>
-              <form action={removeChannel.bind(null, space)}><input type="hidden" name="channelId" value={c.id} /><button className={smallBtn} type="submit">{t("删除")}</button></form>
+                <form action={testChannel.bind(null, space)}><input type="hidden" name="channelId" value={c.id} /><button className={smallBtn} type="submit">{t("测试")}</button></form>
+                <form action={removeChannel.bind(null, space)}><input type="hidden" name="channelId" value={c.id} /><button className={smallBtn} type="submit">{t("删除")}</button></form>
               </>}
             </SettingsRow>
           ))}
