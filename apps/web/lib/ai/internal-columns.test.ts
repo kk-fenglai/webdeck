@@ -89,6 +89,9 @@ const PRICE_LISTS: [name: string, text: string, column: string, price: string][]
   ["the cost after the price", '型号,品名,售价(USD),"内部成本价(USD,勿外传)",MOQ\nVB-500,保温杯,4.35,2.83,1000\n', "内部成本价(USD,勿外传)", "4.35 (售价(USD))"],
   ["English, the cost before the price", "Model,Name,Internal Cost (USD),FOB Price (USD),MOQ\nVB-500,Bottle,2.83,4.35,1000\n", "Internal Cost (USD)", "4.35 (FOB Price (USD))"],
   ["English, the cost after the price", "Model,Name,FOB Price (USD),Purchase price - do not share,MOQ\nVB-500,Bottle,4.35,2.83,1000\n", "Purchase price - do not share", "4.35 (FOB Price (USD))"],
+  ["a cost before a CIF price that is written in full", 'Model,Name,成本价,"CIF Price (Cost, Insurance & Freight)",MOQ\nVB-500,Bottle,2.83,4.35,1000\n', "成本价", "4.35 (CIF Price (Cost, Insurance & Freight))"],
+  ["a cost before a CFR price that is written in full", "型号,品名,成本价,成本加运费价(CFR),MOQ\nVB-500,保温杯,2.83,4.35,1000\n", "成本价", "4.35 (成本加运费价(CFR))"],
+  ["a commission of its own beside a price that includes one", "型号,品名,佣金,含佣金报价(CIFC3),成本,MOQ\nVB-500,保温杯,0.12,4.35,2.83,1000\n", "佣金", "4.35 (含佣金报价(CIFC3))"],
 ];
 for (const [name, text, column, price] of PRICE_LISTS) test(`a price list with ${name}: the price is the customer's, and the file's line names the column left out`, async () => {
   const id = await upload(await csv(text));
@@ -126,12 +129,17 @@ test("a merged header above or beside the names counts for every column under it
 
 const INTERNAL = [
   "内部成本价(USD,勿外传)", "成本", "成 本", "成本价", "单位成本", "材料成本", "产品成本", "底价", "最低售价", "进价", "进货价(元)", "采购价", "采购单价", "供应商报价", "毛利", "毛利率(%)", "净利润", "利润率",
-  "内部", "内部价", "内部编号", "内部备注", "价格(内部)", "备注（勿外传）", "报价底线（不对外）", "备注 请勿发给客户", "保密", "佣金", "退税率",
+  "内部", "内部价", "内部编号", "内部备注", "价格(内部)", "备注（勿外传）", "报价底线（不对外）", "备注 请勿发给客户", "保密", "佣金", "佣金(%)", "退税率",
+  "拿货价", "底线价", "核算价", "加价率", "我司成本", "出厂成本", "产品成本加运费", "毛利(含佣金)", "GP%", "GM%", "GM (%)", "FOB Cost", "Our cost and freight", "Unit cost, freight included", "Commission", "Commission %",
   "Internal Cost (USD)", "Cost", "COST", "Unit Cost", "UnitCost", "cost_price", "Item Cost", "Product Cost", "Landed Cost", "Margin", "Gross Margin %", "Profit", "Mark-up", "Purchase Price", "Buying Price", "Bottom Price", "Supplier Price",
   "Internal", "Internal Only", "Internal Price", "Internal Code", "Internal Remarks", "Confidential", "Remarks (do not share)", "Don't share", "Do not forward", "Not for customers",
 ];
 const ORDINARY = [
   "内部尺寸(mm)", "内部结构", "内部容积(L)", "内部材质", "内部高度", "内部长(mm)", "内部螺纹", "内部电池", "尺寸(内部)", "内径", "内胆材质", "低成本", "运行成本(元/小时)", "使用成本", "保密等级", "螺丝不外露", "毛重(kg)",
+  "CFR (Cost and Freight) Hamburg", "C&F / Cost and Freight USD", "Cost, Insurance and Freight", "成本加运费价(CFR)", "成本加保险费运费", "成本、保险费加运费", "FOB Price (incl. 3% commission)", "Price (3% commission included)", "含佣金报价(CIFC3)", "含3%佣金价",
+  "FOB价(含税,不退税)", "出口退税后价格", "模具成本", "样品成本", "Tooling Cost", "Sample Cost", "保密协议", "300 GM",
+  // each of these can be what the customer is quoted, so they are collected
+  "工厂价", "供货价", "结算价", "代理价",
   "国内价格", "出厂价", "含税单价", "建议零售价", "外箱尺寸",
   "Internal Diameter (mm)", "Internal Thread", "internal thread", "Internal Volume (L)", "Internal_Width", "Internal Battery", "Dimensions (internal)", "Safety Margin", "Shipping Cost", "Mold Cost", "Low-cost Version",
   "Operating Cost per Hour", "Costa Rica Stock", "Confidentiality Level", "Ex-factory Price", "Gross Weight",
@@ -167,6 +175,17 @@ test("a PDF: what the model returns against its instructions is left out as well
   assert.equal((await cardsOf(wrongPrice))[0].priceRange, null);
   assert.ok(!(await stored(wrongPrice)).includes(COST));
   assert.match(await said(wrongPrice), /成本/);
+});
+
+test("a PDF: trade terms and sentences about the customer's own costs cost a card none of its fields", async () => {
+  const [card] = read([{ key: "付款", value: "30% deposit", source: at("30% deposit, commission free") }], { value: "USD 4.35", source: at(`CIF Hamburg (cost, insurance and freight) USD 4.35 | 成本价 USD ${COST}`) }).cards;
+  answer = { cards: [{ ...card, description: "成本更低，CIF Hamburg (cost, insurance and freight)", moq: { value: "1000", source: at("成本加保险费、运费，1000 只起") } }], skipped: [], notes: null };
+  const id = await upload(PDF, "pdf");
+  const [got] = await cardsOf(id);
+  assert.deepEqual([got.priceRange?.value, got.moq?.value, got.specs["付款"]?.value, got.description], ["USD 4.35", "1000", "30% deposit", "成本更低，CIF Hamburg (cost, insurance and freight)"]);
+  assert.match(got.priceRange!.source!.quote!, /cost, insurance and freight/);
+  assert.ok(!(await stored(id)).includes(COST));
+  assert.equal(await said(id), "");
 });
 
 test("a PDF: what the model itself left out is named without its value, and can be added back", async () => {

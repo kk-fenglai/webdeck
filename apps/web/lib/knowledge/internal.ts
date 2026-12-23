@@ -3,11 +3,19 @@ import { cardFacts, SPEC_FIELD, type KnowledgeCard } from "./cards";
 
 const anyOf = (...parts: string[]) => new RegExp(parts.join("|"), "gu");
 
+/** The company's own cost, so that what follows is no trade term: "our cost and freight". */
+const OWN_ZH = "(?<!我司|我方|产品|单位|材料|出厂|工厂|总)", OWN_EN = String.raw`(?<!\b(?:our|unit|net|factory|total|product|landed|base|material) )`;
+
 /** Phrases that hold a word of STRONG and still describe the product, or what the customer pays or saves. */
 const ORDINARY = anyOf(
-  "低成本|成本低|成本效益|(?:降低|减少|节省|节约)[^,。;、]{0,6}成本|成本(?:降低|减少|节省|节约)",
-  "(?:使用|运行|运营|维护|保养|能耗|用电|打印)成本",
-  "保密(?:等?级|级别|性|柜|锁|箱)|(?:鞋|大|中|垫)底价格|[改先引推促]进价",
+  // CIF and CFR in full, a price that includes commission, a price after the tax refund: what the customer is quoted
+  `${OWN_ZH}成本 ?(?:[,、+]|加|和|及|与) ?(?:保险|海?运费)`,
+  String.raw`${OWN_EN}\bcosts?(?:,? (?:and|&) |, ?| ?[&+] ?| )(?:marine )?insurance\b|${OWN_EN}\bcosts?(?:,? (?:and|&) | ?[&+] ?)freight\b`,
+  "含[^,;()]{0,4}佣金?|(?:不|不含|未|已|含)退税|退税后",
+  String.raw`\b(?:incl\w*|excl\w*|with|without|no)\.? ?(?:\d[\d.]* ?%? ?)?(?:(?:agent'?s?|sales|your) )?commissions?\b|\bcommissions?[ -](?:free|incl\w*|excl\w*)`,
+  "低成本|成本[更较]?低|更低的?成本|成本优势|成本效益|(?:降低|减少|节省|节约)[^,。;、]{0,6}成本|成本(?:降低|减少|节省|节约)",
+  "(?:使用|运行|运营|维护|保养|能耗|用电|打印|模具|开模|样品|打样|运输|物流|快递|安装)成本",
+  "保密(?:等?级|级别|性|协议|柜|锁|箱)|(?:鞋|大|中|垫)底价格|[改先引推促]进价",
   String.raw`\b(?:low|lower|reduced)[ -]costs?\b|\bcost[ -]?(?:effective|saving|efficient|free|performance)\w*|\b(?:reduc|sav|lower|cut)\w*(?: \w+){0,3} costs?\b`,
   String.raw`\b(?:running|operating|maintenance|energy|shipping|freight|delivery|courier|express|installation|tooling|mou?ld|sample|setup)(?: \w+)? costs?\b|\bcosts? per (?:page|print|use|hour|wash|cup|km|wear)\b`,
   String.raw`\b(?:safety|phase|gain|noise|page|edge|stability|error) margins?\b|\bmargins? of\b|\bmargins? ?\((?:mm|cm|in)\b`,
@@ -15,9 +23,9 @@ const ORDINARY = anyOf(
 
 /** Internal wherever they stand, in a name or in a text. */
 const STRONG = anyOf(
-  "内部[^,;()]{0,2}价|成本|底价|最低(?:销?售|限|成交)?价|进价|进货价|采购[单总]?价|供应商(?:报|供)?价|毛利|净利|利润|佣金|退税",
+  "内部[^,;()]{0,2}价|成本|底价|最低(?:销?售|限|成交)?价|进价|进货价|拿货价|底线价|价格?底线|核算单?价|加价(?:率|幅度|比例)|采购[单总]?价|供应商(?:报|供)?价|毛利|净利|利润|佣金|退税",
   "保密|机密|(?:勿|不|禁止|严禁|禁)(?:得|可|能|要|宜|准|允许)?(?:外[传发泄]|转发|对外|给客户|发给?客户|让客户|告诉客户|泄露|泄密|公开)|客户(?:勿|不可|不能)[看见]",
-  String.raw`\bcost(?:s|ing)?\b|\bcogs\b|\bmargins?\b|\bprofits?\b|\bmark ?-?ups?\b|\bcommissions?\b|\bconfidential\b|\binternal (?:\w+ )?price\b`,
+  String.raw`\bcost(?:s|ing)?\b|\bcogs\b|\bmargins?\b|\bprofits?\b|\bmark ?-?ups?\b|\bg[pm] ?\(?%|\bcommissions?\b|\bconfidential\b|\binternal (?:\w+ )?price\b`,
   String.raw`\b(?:purchas(?:e|ing)|buy(?:ing)?|bottom|floor|lowest|reserve|min(?:imum)?\.?(?: sell(?:ing)?| sales?)?|supplier(?:'?s)?|vendor(?:'?s)?|in-?house) (?:price|quote|quotation)s?\b`,
   String.raw`\b(?:do not|don'?t|not to be|not for|never) (?:share|sharing|shared|disclos|distribut|circulat|forward|send|sent|show|external|customer|client|public)\w*`,
 );

@@ -51,7 +51,7 @@ Rules
 - One card per distinct model number or SKU. Skip marketing fluff and anything that is not a sellable product.
 - Copy values exactly as written (keep units, currency, incoterm). Do not convert, estimate, or infer.
 - Every value must carry the page number it came from and a short verbatim quote from that page. If a fact is not in the text, leave the field null — never guess.
-- Leave out what the company keeps from its customers: its cost, purchase or lowest price, margin, profit or commission, and anything marked internal, confidential or not to be shared. Put it in no field and no quote, and list its name, never its value, in skipped. The inside of a product (internal diameter, 内部尺寸) is an ordinary spec.
+- Leave out what the company keeps from its customers: its cost, purchase or lowest price, margin, profit or commission, and anything marked internal, confidential or not to be shared. Put it in no field and no quote, and list its name, never its value, in skipped. The inside of a product (internal diameter, 内部尺寸) is an ordinary spec. A CIF or CFR price ("cost, insurance and freight"), a price that includes commission, and a tooling or sample charge are what the customer pays: keep them.
 - Keep the catalogue's language for names and specs (Chinese stays Chinese, English stays English).
 - Prefer at most 40 cards per call; if there are more, pick the ones with the richest data and mention the rest in notes.`;
 
@@ -88,7 +88,7 @@ function withoutInternal(cards: ExtractedCardT[], kept: string[], named: string[
     const drop = (name: string, value: string) => { skipped.push(name); dropped.push(value); return null; };
     const checked = <F extends { value: string | string[]; source: { page: number; quote: string } }>(field: F | null): F | null => {
       if (!field) return null;
-      const parts = field.source.quote.split(/\s*(?:[|｜;；\n。、]|[,，](?!\d))\s*/).filter(Boolean);
+      const parts = field.source.quote.split(/\s*(?:[|｜;；\n。]|[,，、](?!\d|\s*(?:(?:and|&)\s*)?(?:insurance|freight|保险|海?运费)))\s*/i).filter(Boolean);
       const words = parts.map(internalWords).find(Boolean);
       if (!words) return field;
       const open = parts.filter((p) => !internalWords(p));
@@ -150,7 +150,7 @@ function toRow(c: ExtractedCardT, file: KFile): typeof productCards.$inferInsert
 // ---------- deterministic table parser (xlsx / csv) ----------
 const COL = {
   name: /^(name|product|description|品名|名称|产品|desc)/i,
-  price: /(price|单价|价格|fob|cif|exw|usd|eur|rmb|\$)/i,
+  price: /(price|单价|价格|fob|cif|exw|(?<![a-z])(?:cfr|cnf|c&f)(?![a-z])|cost (?:and|&) freight|成本加(?:保险费?)?加?运费|usd|eur|rmb|\$)/i,
   moq: /(moq|起订|最小订购|min.*order)/i,
   lead: /(lead\s*time|delivery|交期|交货|days)/i,
   certs: /(cert|认证|标准|standard)/i,
@@ -255,7 +255,7 @@ const UNIT_WORD = "pcs?|pieces?|sets?|units?|pairs?|rolls?|box(?:es)?|cartons?|c
 /** What a price header can add to a bare number: a currency, a trade or tax term, or the unit the price is for. */
 const PRICE_TERMS = [
   /\p{Sc}|(?<!单)元|人民币|美金|英镑|港币|港纸|卢布|卢比|dollar|yuan/iu,
-  /(?:usd|eur|rmb|cny|gbp|fob|cif|exw)(?![a-z])/i,
+  /(?:usd|eur|rmb|cny|gbp|fob|cif|exw)(?![a-z])|(?:fob|cif|cfr)c\d/i,
   /(?<![a-z])(?:euros?|cnh|jpy|krw|hkd|twd|ntd|sgd|myr|thb|vnd|idr|php|inr|aud|nzd|cad|chf|sek|nok|dkk|pln|czk|huf|try|rub|uah|aed|sar|ils|egp|zar|ngn|kes|brl|mxn|clp|cop|ars|pen)(?![a-z])/i,
   /(?<![a-z])(?:cfr|cnf|c&f|c&i|fca|fas|cpt|cip|dap|dpu|dat|ddp|ddu|ex[\s-]*works|ex[\s-]*factory|vat|tax)(?![a-z])|离岸|到岸|出厂|到厂|含税|未税|含运/i,
   new RegExp(String.raw`[/／]\s*(?!${PRICE_WORD})[^\s/／]|(?<![a-z])per(?![a-z])|每|[(（[]\s*(?:${UNIT_WORD})\s*[)）\]]`, "i"),
