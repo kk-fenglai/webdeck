@@ -102,18 +102,28 @@ for (const kind of ["slides", "page"] as const) {
     await tab.uploaded();
     await tab.attach("合同.pdf");
     await tab.reload();
-    assert.match(tab.text(), /already uploaded and among the sources[^.]*\. [^.]*: 价格\.csv/);
-    assert.match(tab.text(), /still uploading[^:]*: 合同\.pdf/);
+    assert.ok(tab.text().includes("These files are already uploaded and in the sources. No need to add them again: 价格.csv"), tab.text());
+    assert.ok(tab.text().includes("These files were still uploading when you left or reloaded the page. Check the sources and add any that are missing: 合同.pdf"), tab.text());
     await tab.type("用上价格");
     await tab.reload();
-    assert.match(tab.text(), /among the sources/);
+    assert.match(tab.text(), /in the sources/);
     tab.answers.push({ events: [TURN, FAILED] });
     await tab.send();
     assert.deepEqual(tab.requests[0].attachments, []);
     await tab.reload();
-    assert.doesNotMatch(tab.text(), /among the sources|still uploading/);
+    assert.doesNotMatch(tab.text(), /in the sources|still uploading/);
   });
 }
+
+test("the notes about files, in Chinese", async () => {
+  const tab = await openTab("page", has("page"), { lang: "zh" });
+  await tab.attach("价格.csv");
+  await tab.uploaded();
+  await tab.attach("合同.pdf");
+  await tab.reload();
+  assert.ok(tab.text().includes("这些文件已经传好，在素材里，不用重新添加：价格.csv"), tab.text());
+  assert.ok(tab.text().includes("上次离开或刷新时，这些文件还没传完。请看看素材里有没有，没有就重新添加：合同.pdf"), tab.text());
+});
 
 test("the words for the AI and the slides' own text are kept apart", async () => {
   const tab = await openTab("slides", has("slides"));

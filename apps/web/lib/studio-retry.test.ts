@@ -59,6 +59,40 @@ test("there is no slide with that number any more: nothing is sent, and the word
   await tab.press("retry");
   assert.deepEqual([tab.requests.length, tab.asked.length, tab.alerts.length], [0, 0, 1]);
   assert.equal(tab.box(), "改短一点\n\n再加一页");
+  await tab.reload();
+  assert.equal(tab.box(), "改短一点\n\n再加一页");
+});
+
+test("what is in the box stays when a request comes back, also when it contains the same words; a second press adds nothing", async () => {
+  for (const typed of ["不要改短一点", "改短一点就行", "先看价格\n\n改短一点吧"]) {
+    const tab = await openTab("slides", { markdown: slides("封面"), messages: [old] });
+    await tab.type(typed);
+    await tab.press("retry");
+    await tab.press("retry");
+    assert.equal(tab.box(), `改短一点\n\n${typed}`);
+    await tab.reload();
+    assert.equal(tab.box(), `改短一点\n\n${typed}`);
+  }
+});
+
+const SAID = {
+  zh: { retry: "重试", ask: (now: string) => `这条要求当时是改第 2 页的，之后页面可能变过。${now}就改这一页吗？`, titled: "现在的第 2 页是「价格」。", untitled: "现在的第 2 页没有标题。",
+    none: "现在没有第 2 页了，所以没有重试。这条要求已经放进输入框，请选好要改的页再发送。" },
+  en: { retry: "retry", ask: (now: string) => `This request was about slide 2, but the slides may have changed since. ${now} Change this slide?`, titled: "Slide 2 is now “价格”.", untitled: "Slide 2 now has no title.",
+    none: "There is no slide 2 any more, so the request was not sent again. It is back in the box: pick the slide to change, then send it." },
+};
+for (const lang of ["zh", "en"] as const) test(`${lang}: it names the slide, says when that has no title, and says when there is none`, async () => {
+  const said = SAID[lang];
+  const asks = async (second: string) => {
+    const tab = await openTab("slides", { markdown: `# 封面\n\n---\n\n${second}\n`, messages: [old] }, { lang });
+    await tab.press(said.retry);
+    return tab.asked;
+  };
+  assert.deepEqual(await asks("# 价格"), [said.ask(said.titled)]);
+  for (const untitled of ["只有一句话", "# ", "# ![](https://example.com/a.png)"]) assert.deepEqual(await asks(untitled), [said.ask(said.untitled)], untitled);
+  const gone = await openTab("slides", { markdown: "# 封面\n", messages: [old] }, { lang });
+  await gone.press(said.retry);
+  assert.deepEqual(gone.alerts, [said.none]);
 });
 
 test("a request about all the slides, and one for a free page, is sent again without asking", async () => {
