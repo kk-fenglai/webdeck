@@ -376,7 +376,7 @@ export function SlidesStudio(props: StudioProps) {
     if (!canEdit || generating || uploading || !message) return;
     void send(message, ready, current);
     setText("");
-    setAttachments([]);
+    sources.sent();
   };
 
   const remove = async () => {

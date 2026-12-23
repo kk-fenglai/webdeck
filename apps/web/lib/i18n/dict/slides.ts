@@ -40,7 +40,7 @@ export const REPORTS: Record<string, string> = {
   对话: "Chat",
   "把 Word、Excel、PDF 拖到下面，说一句要做什么，比如「明天给老板做 Q3 汇报」。": "Drop Word, Excel or PDF files below and say what you need, e.g. “Q3 report for the boss tomorrow”.",
   "这份汇报你只能查看。": "You can only view this report.",
-  文件已删除: "File deleted",
+  文件已移除: "File removed",
   "未完成，": "Not finished, ",
   重试: "retry",
   "已完成。": "Done.",

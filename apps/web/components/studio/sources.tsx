@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FileText, X } from "lucide-react";
 import { useLang, useT } from "@/components/i18n";
 import type { InternalChoice } from "@/components/studio/internal-columns";
@@ -32,6 +32,12 @@ export function useSources({ deckId, space, initial, internal }: { deckId: strin
     setFiles((x) => Object.fromEntries(Object.entries(x).filter(([id]) => !ids.includes(id))));
     setAttachments((xs) => xs.filter((a) => !a.id || !ids.includes(a.id)));
     internal.forget(ids);
+  }
+
+  /** The composer's files went out with a message, and what it said about them is over. */
+  function sent() {
+    setAttachments([]);
+    setOutcome((x) => (x?.at === "composer" ? null : x));
   }
 
   /** The server did not send a message because these files of it had been removed, in another window or by someone else. */
@@ -93,7 +99,7 @@ export function useSources({ deckId, space, initial, internal }: { deckId: strin
   }
 
   return {
-    files, gone, upload, cross, outcome, dismiss: () => setOutcome(null), removing, attachments, setAttachments,
+    files, gone, sent, upload, cross, outcome, dismiss: () => setOutcome(null), removing, attachments, setAttachments,
     remove: (id: string) => remove(id, files[id], "list"),
     /** The files of a message that the project still has. */
     still: <A extends { id: string }>(sent: A[]) => sent.filter((a) => a.id in files),
@@ -107,14 +113,17 @@ export type Sources = ReturnType<typeof useSources>;
 function RemovalNote({ outcome, of, onClose }: { outcome: Outcome; of: "slides" | "page"; onClose: () => void }) {
   const t = useT();
   const { lang } = useLang();
+  const note = useRef<HTMLDivElement>(null);
+  // the list of sources scrolls, and the file crossed out may have been far from here
+  useEffect(() => note.current?.scrollIntoView({ block: "nearest" }), [outcome]);
   const close = <button type="button" aria-label={t("关闭")} onClick={onClose} className="-mr-2 -mt-1 flex size-8 shrink-0 items-center justify-center rounded-full hover:bg-hover"><X size={14} /></button>;
   if ("error" in outcome) {
-    return <div role="alert" className="note-warn flex items-start gap-2 text-xs"><p className="min-w-0 flex-1 break-words">{outcome.name} · {sentence(lang, outcome.error)}</p>{close}</div>;
+    return <div ref={note} role="alert" className="note-warn flex items-start gap-2 text-xs"><p className="min-w-0 flex-1 break-words">{outcome.name} · {sentence(lang, outcome.error)}</p>{close}</div>;
   }
   const { written, pages, values } = outcome.removed;
   const list = (xs: (string | number)[]) => xs.join(lang === "zh" ? "、" : ", ");
   return (
-    <div role="status" className="note flex max-h-40 items-start gap-2 overflow-y-auto text-xs">
+    <div ref={note} role="status" className={`note flex items-start gap-2 text-xs ${outcome.at === "composer" ? "max-h-40 overflow-y-auto" : ""}`}>
       <div className="flex min-w-0 flex-1 flex-col gap-1 break-words">
       <p>{t("已移除「{file}」，AI 不会再读到它。", { file: outcome.name })}</p>
       {written && <p className="font-semibold">{t("已经写进页面的内容还在，请检查。")}</p>}
@@ -139,6 +148,7 @@ function SourceList({ sources, canEdit, writing, of }: ListProps) {
     <div className="pb-3">
       <div className="px-5 pb-1.5 pt-4 text-xs text-muted">{t("素材")}</div>
       {canEdit && writing && <p className="px-5 pb-1.5 text-xs text-muted">{t("AI 写完后才能移除")}</p>}
+      {sources.outcome?.at === "list" && <div className="px-3 pb-2"><RemovalNote outcome={sources.outcome} of={of} onClose={sources.dismiss} /></div>}
       <ul className="flex flex-col gap-0.5 px-3">
         {Object.entries(sources.files).map(([id, name]) => (
           <li key={id} title={name} className="flex h-9 items-center gap-2.5 px-2.5 text-sm">
@@ -152,7 +162,6 @@ function SourceList({ sources, canEdit, writing, of }: ListProps) {
           </li>
         ))}
       </ul>
-      {sources.outcome?.at === "list" && <div className="px-3 pt-2"><RemovalNote outcome={sources.outcome} of={of} onClose={sources.dismiss} /></div>}
     </div>
   );
 }

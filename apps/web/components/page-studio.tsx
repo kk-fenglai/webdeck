@@ -192,7 +192,7 @@ export function PageStudio(props: PageStudioProps) {
     if (!canEdit || generating || heldBy || uploading || !message) return;
     void send(message, ready);
     setText("");
-    setAttachments([]);
+    sources.sent();
   };
 
   const remove = async () => {

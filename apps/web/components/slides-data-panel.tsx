@@ -24,7 +24,7 @@ function sourceText(v: DeckValue, data: DeckData, files: Record<string, string>,
     return [t("知识库"), src.card, field, ...read].filter(Boolean).join(" · ");
   }
   const file = files[src.fileId];
-  if (!file) return t("文件已删除");
+  if (!file) return t("文件已移除");
   const at = src.kind === "cell" ? [sourcePlace(t, { file, sheet: src.sheet }), src.cell] : [sourcePlace(t, { file, page: src.page })];
   return [file, ...at].filter(Boolean).join(" · ");
 }

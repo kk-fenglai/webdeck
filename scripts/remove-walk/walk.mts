@@ -13,7 +13,7 @@ const { encode } = web("next-auth/jwt");
 const SECRET = /紫色长颈鹿|8,?642\.75/;
 const THEIRS = "型号,品名,售价(USD),备注\nYI-900,钛杯,8642.75,紫色长颈鹿\n", COSTS = "型号,内部成本价(USD),售价(USD)\nVB-500,2.83,4.35\n";
 const VIEWS = [["desktop", "zh", 1366, 900], ["phone", "zh", 390, 844], ["phone", "en", 390, 844]] as const;
-const CHECKS = 32;
+const CHECKS = 35;
 let ran = 0, passed = 0;
 const OUT = process.env.WALK_OUT!;
 const say = (...words: unknown[]) => appendFileSync(`${OUT}/checks.txt`, `${words.join(" ")}\n`);
@@ -111,6 +111,7 @@ async function walk([view, lang, width, height]: (typeof VIEWS)[number]) {
   check("the list: it says the AI will not read it again", await shows("已移除「{file}」，AI 不会再读到它。", { file: "乙客户报价单.csv" }), await text());
   check("and which slide and figure still hold it", await shows("第 {pages} 页用到了它的数字：{names}", { pages: "2", names: "钛杯单价" }) && await shows("已经写进页面的内容还在，请检查。"), await text());
   check("the server let go of it, and of the stored file", await files(slides) === 0 && await kept() === 0 && await stored() === 0);
+  check("the whole note can be read without scrolling", await page.getByText(t("抄进正文的文字认不出是哪几页，请从头看一遍。")).evaluate((p: any) => { const r = p.getBoundingClientRect(), at = p.ownerDocument.elementFromPoint(r.right - 4, r.bottom - 3); return !!at && p.contains(at); }) === true);
   await shot("removed-from-list");
   await page.reload();
   await page.waitForLoadState("networkidle").catch(() => {});
@@ -168,6 +169,7 @@ async function walk([view, lang, width, height]: (typeof VIEWS)[number]) {
   await settle(async () => (await messages(slides)).length === before + 1);
   await drawer("页面");
   check("while the AI writes it cannot be removed, and the reason is there", await shows("AI 写完后才能移除") && await crossOf("己.csv").isDisabled());
+  check("what was said about the message before is gone", !(await text()).includes(gone));
   await shot("writing");
   check("afterwards it can", await settle(async () => (await messages(slides)).length === before + 2) && await settle(async () => await crossOf("己.csv").isEnabled()));
 
@@ -202,6 +204,7 @@ async function walk([view, lang, width, height]: (typeof VIEWS)[number]) {
   await settle(async () => await crossOf("乙客户报价单.csv").isEnabled());
   await crossOf("乙客户报价单.csv").click();
   check("removing it there says to read the page through", await shows("认不出是哪几处，请把页面从头看一遍。") && await files(free) === 0);
+  check("and the page still shows what was written", await page.frameLocator(`iframe[src*="${free}"]`).getByText("交期 45 天").waitFor().then(() => true, () => false));
   await shot("free-page");
   await drawer("工具");
   check("and the next request holds nothing of it", await turn(free, `${name} 换个颜色`) && promptFor(`${name} 换个颜色`).length > 100 && !SECRET.test(promptFor(`${name} 换个颜色`)));
