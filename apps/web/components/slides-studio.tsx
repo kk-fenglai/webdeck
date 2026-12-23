@@ -28,7 +28,8 @@ import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
 import type { LockView } from "@/lib/pages/lock";
 import { can } from "@/lib/slides/permissions-core";
-import { assembleMarkdown, removeSlide, reportSlides } from "@/lib/slides/turn";
+import { boxText, caretSlide, endComposing, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
+import { removeSlide, reportSlides } from "@/lib/slides/turn";
 import { UserError } from "@/lib/errors";
 import { savePdf } from "@/lib/slides/pdf-client";
 import { markFailedTurns, parseSse, previewMarkdown, streamingData } from "@/lib/slides/studio";
@@ -114,12 +115,7 @@ export function SlidesStudio(props: StudioProps) {
   const router = useRouter();
   const draft = useDraft({
     deckId: deck.id, userId: props.me, canEdit, initial: { markdown: props.markdown, mark: props.mark, changedAt: props.changedAt },
-    onReplaced: (rebase) => {
-      // the slide being typed keeps its text to the letter when only other slides changed
-      const now = rebase && reportSlides(rebase(markdown));
-      setSlideText((x) => (x && now && now[x.index] === x.text.trim() ? x : null));
-      if (rebase) history.rebase(rebase);
-    },
+    onReplaced: (rebase) => { if (rebase) history.rebase(rebase); },
     onBusy: () => void refreshLock(),
     onKept: () => router.refresh(),
   });
@@ -149,8 +145,7 @@ export function SlidesStudio(props: StudioProps) {
     setQuery(next);
     setDialog(next.dialog);
   }
-  /** What is typed for one slide in the text panel, as it stands there. */
-  const [typed, setSlideText] = useState<{ index: number; text: string } | null>(null);
+  const [typed, setTyped] = useState<Typed | null>(null);
   const analyticsRef = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
   const internal = useInternalColumns(deck.id, props.internal);
@@ -264,17 +259,33 @@ export function SlidesStudio(props: StudioProps) {
     row?.scrollIntoView({ block: "nearest" });
   }, [current, panel]);
 
-  const slideText = typed && typed.index === target ? typed.text : slides[target] ?? "";
-  const editSlide = (value: string) => {
-    setSlideText({ index: target, text: value });
-    // an emptied page stays as it was until there is text again: assembleMarkdown never writes an empty page
-    if (!value.trim() || target >= slides.length) return;
-    history.edit(assembleMarkdown(markdown, [value], target));
+  const selectCaret = (box: Typed, caret: number) => {
+    const at = caretSlide(box, caret);
+    if (at !== target) setSelected(at);
+  };
+  const intoSlides = (next: { typed: Typed; markdown: string }, caret: number) => {
+    setTyped(next.typed);
+    history.edit(next.markdown);
+    selectCaret(next.typed, caret);
+  };
+  const editSlide = (box: HTMLTextAreaElement, composing: boolean) => {
+    if (target >= slides.length) return;
+    if (composing) setTyped({ ...(typed?.composing === undefined ? startComposing(typed, slides, target) : typed), text: box.value });
+    else intoSlides(typeText(markdown, typed, target, box.value), box.selectionStart);
+  };
+  const composed = (box: HTMLTextAreaElement) => {
+    if (typed?.composing !== undefined) intoSlides(endComposing(markdown, typed, target, box.value), box.selectionStart);
+  };
+  /** The box shows the selected slide as it is saved again once the person is done with it. Another window in front is not that. */
+  const leaveBox = (box: HTMLTextAreaElement) => {
+    if (document.activeElement === box) return;
+    composed(box);
+    if (typed?.text === box.value) selectCaret(typed, box.selectionStart);
+    setTyped(null);
   };
   const deleteSlide = () => {
     if (slides.length < 2 || !window.confirm(t("删除第 {n} 页？", { n: target + 1 }))) return;
     history.edit(removeSlide(markdown, target));
-    setSlideText(null);
     setSelected(target > 0 ? target - 1 : 0);
   };
 
@@ -543,7 +554,9 @@ export function SlidesStudio(props: StudioProps) {
           <Trash2 size={14} />{t("删除此页")}
         </button>}
       </div>
-      <textarea value={slideText} onChange={(e) => editSlide(e.target.value)} readOnly={!editable || generating} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
+      <textarea value={boxText(typed, slides, target)} onChange={(e) => editSlide(e.target, (e.nativeEvent as InputEvent).isComposing)}
+        onCompositionStart={() => setTyped(startComposing(typed, slides, target))} onCompositionEnd={(e) => composed(e.currentTarget)} onBlur={(e) => leaveBox(e.currentTarget)}
+        readOnly={!editable || generating} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
         className="min-h-[240px] flex-1 resize-none border-y border-line bg-background px-4 py-3 text-sm leading-[1.6] tabular-nums outline-none" />
       <p className="shrink-0 px-4 py-3 text-xs leading-5 text-muted">
         <span className="text-text">---</span> {t("分页")} · <span className="text-text">&lt;!-- .class: cover --&gt;</span> {t("封面")} · <span className="text-text">[[待补充: E0 认证]]</span> {t("高亮占位")} · <span className="text-text">{"{{src: 目录.pdf p.12}}"}</span> {t("来源标签")} · <span className="text-text">???</span> {t("之后是备注")}
