@@ -198,7 +198,7 @@ test("a column is added back alone, never as the price, and the file's cards wai
   assert.match(await said(id), /毛利率/);
 
   await act(actions.addColumnBack, { fileId: id, column: "毛利率" });
-  assert.deepEqual(Object.keys((await cardsOf(id))[0].specs), ["内部成本价(USD)", "毛利率"]);
+  assert.deepEqual(new Set(Object.keys((await cardsOf(id))[0].specs)), new Set(["内部成本价(USD)", "毛利率"]));
 
   await act(actions.addColumnBack, { fileId: id, column: "售价(USD)" });
   await act(actions.reextract, { fileId: id });

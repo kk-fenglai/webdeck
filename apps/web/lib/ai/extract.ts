@@ -28,7 +28,8 @@ export async function extractCardsForFile(fileId: string) {
     else if (MOCK) ({ cards, skipped } = withoutInternal(mockCards(file.pages), columnsKept(file)));
     else {
       const r = await extractWithModel(file);
-      cards = r.cards; usage = r.usage; skipped = r.skipped;
+      cards = r.cards; usage = r.usage;
+      skipped = r.skipped;
     }
     // replace previous cards from this file
     await db.delete(productCards).where(eq(productCards.fileId, fileId));
@@ -74,7 +75,7 @@ async function extractWithModel(file: KFile) {
 }
 
 const unique = (names: string[]) => [...new Set(names)];
-const withoutValue = (name: string) => cleanText(name.replace(/[:：=].*$/s, "").replace(/\d[\d.,]*/g, ""));
+const withoutValue = (name: string) => cleanText(name.replace(/[:：=][^]*$/, "").replace(/\d[\d.,]*/g, ""));
 
 /**
  * What the model returned, less what is internal by its name or by the text quoted for it. The model is told to leave
