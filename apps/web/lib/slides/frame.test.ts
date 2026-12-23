@@ -97,16 +97,18 @@ test("the slides' document gives up connections before anything in it, and never
   assert.match(doc, /^<!DOCTYPE html>\n<html lang="en">\n<head><meta http-equiv="Content-Security-Policy" content="connect-src 'none'"><script>/);
   assert.ok(doc.indexOf("<i>end</i>") > doc.indexOf("runtime"));
   assert.ok(!doc.includes(EMAIL));
+  assert.match(html, / allow="fullscreen \*"/, "WebKit and Firefox do not count the frame, which has no origin, as its own");
   assert.match(html, /<title>T<\/title>/);
   assert.ok(!html.replace(/ srcdoc="[^"]*"/, "").includes("not this"), "a title written in a slide does not name the page");
 });
 
 test("a web address opens in a new tab; the page around the slides follows a mail, phone or chat link", () => {
   const html = slidesReader({ html: STORED, lang: "en", title: "T", langs: ["en"], end: "", head: "" });
-  const code = decodeEntities(html.match(/ srcdoc="([^"]*)"/)![1]).match(/<script>([^<]*wd:click[\s\S]*?)<\/script>/)![1];
+  const doc = decodeEntities(html.match(/ srcdoc="([^"]*)"/)![1]), code = doc.match(/<script>([^<]*wd:click[\s\S]*?)<\/script>/)![1];
+  assert.ok(doc.indexOf(code) < doc.indexOf("<main"), "clicks are handled before there is a link to click");
   const on: Record<string, (e: unknown) => void> = {}, posted: { type: string; url: string }[] = [];
-  const window = { name: "{}" }, document = { body: {}, addEventListener: (k: string, f: (e: unknown) => void) => { on[k] = f; } };
-  new Function("window", "document", "parent", "addEventListener", "MutationObserver", code)(window, document, { postMessage: (m: (typeof posted)[number]) => posted.push(m) }, () => {}, class { observe() {} });
+  const window = { name: "{}" }, document = { addEventListener: (k: string, f: (e: unknown) => void) => { on[k] = f; } };
+  new Function("window", "document", "parent", "history", "location", code)(window, document, { postMessage: (m: (typeof posted)[number]) => posted.push(m) }, {}, {});
   /** What a click does: the tab the browser opens it in, and whether it is left to the page around. */
   const click = (href: string): { tab: string | null; stopped: boolean; toPage: unknown[] } => {
     const set: Record<string, string> = { href };

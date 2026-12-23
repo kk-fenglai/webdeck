@@ -12,14 +12,25 @@ export const slidesCsp = [`sandbox ${SANDBOX}`, ...LOADS, "script-src 'unsafe-in
 /** For slidesReader. The framed document inherits it, hence what slides load; connections are for the tracker, and the document gives them up in its first tag. */
 export const slidesReaderCsp = [...LOADS, "script-src 'unsafe-inline'", "connect-src 'self'"].join("; ");
 
-/**
- * First in the framed document. It has no address of its own: the slide to start on comes in the frame's name, and the
- * runtime's writing of #/3 into the address, which would throw here, is done by the page around it.
- */
-const FRAMED_HEAD = `<meta http-equiv="Content-Security-Policy" content="connect-src 'none'"><script>(function(){history.replaceState=function(){};try{var n=JSON.parse(window.name).slide;if(n)location.hash="#/"+n}catch(e){}})()</script>`;
-
 /** Links that start a mail, a call or a chat. The page around the slides follows them: in the frame its policy stops them, and in a new tab they leave an empty one. */
 const APPS = "/^(mailto|tel|sms|whatsapp|weixin|tg|viber|skype|line):/i";
+
+/**
+ * First in the framed document. It has no address of its own: the slide to start on comes in the frame's name, and the
+ * runtime's writing of #/3 into the address, which would throw here, is done by the page around it. Clicks are handled
+ * from here on, because links can be on screen before the end of the document has been read.
+ */
+const FRAMED_HEAD = `<meta http-equiv="Content-Security-Policy" content="connect-src 'none'"><script>(function(){history.replaceState=function(){};try{var n=JSON.parse(window.name).slide;if(n)location.hash="#/"+n}catch(e){}
+function post(m){parent.postMessage(m,"*")}
+document.addEventListener("click",function(e){
+var a=e.target&&e.target.closest&&e.target.closest("[data-track],a[href]");if(!a)return;
+var h=a.getAttribute("href")||"",plain=!(e.metaKey||e.ctrlKey||e.shiftKey);
+post({type:"wd:click",track:(a.getAttribute("data-track")||"").slice(0,40),url:String(a.href||"").slice(0,2000),href:h.slice(0,200),download:a.hasAttribute("download")});
+if(h.charAt(0)==="#"){e.preventDefault();var n=/^#\\/(\\d+)/.exec(h),to=null;if(n){if(window.webdeck)window.webdeck.go(+n[1]);else location.hash=h}else{try{to=document.getElementById(decodeURIComponent(h.slice(1)))}catch(x){}if(to)to.scrollIntoView()}}
+else if(plain&&a.closest("#wd-lang")){e.preventDefault();post({type:"wd:lang",lang:a.getAttribute("data-lang")})}
+else if(${APPS}.test(a.href)){e.preventDefault();post({type:"wd:app",url:a.href})}
+else if(h&&!/^javascript:/i.test(a.href)){a.setAttribute("target","_blank");a.setAttribute("rel","noopener")}
+},true)})()</script>`;
 
 /** Last in the framed document, after the runtime: tells the page around it what a reader does, and takes the slide to go to. */
 const FRAMED_END = `<script>(function(){
@@ -32,15 +43,7 @@ addEventListener("webdeck:slidechange",state);
 new MutationObserver(state).observe(document.body,{attributes:true,attributeFilter:["class"]});
 addEventListener("scroll",function(){var h=document.documentElement,p=Math.min(100,Math.round((h.scrollTop+innerHeight)/h.scrollHeight*100));if(p>most){most=p;post({type:"wd:scroll",p:p})}},{passive:true});
 addEventListener("message",function(e){var d=e.data;if(e.source===parent&&d&&d.type==="wd:go"&&window.webdeck)window.webdeck.go(d.slide)});
-document.addEventListener("click",function(e){
-var a=e.target&&e.target.closest&&e.target.closest("[data-track],a[href]");if(!a)return;
-var h=a.getAttribute("href")||"",plain=!(e.metaKey||e.ctrlKey||e.shiftKey);
-post({type:"wd:click",track:(a.getAttribute("data-track")||"").slice(0,40),url:String(a.href||"").slice(0,2000),href:h.slice(0,200),download:a.hasAttribute("download")});
-if(h.charAt(0)==="#"){e.preventDefault();var n=/^#\\/(\\d+)/.exec(h),to=null;if(n){if(window.webdeck)window.webdeck.go(+n[1])}else{try{to=document.getElementById(decodeURIComponent(h.slice(1)))}catch(x){}if(to)to.scrollIntoView()}}
-else if(plain&&a.closest("#wd-lang")){e.preventDefault();post({type:"wd:lang",lang:a.getAttribute("data-lang")})}
-else if(${APPS}.test(a.href)){e.preventDefault();post({type:"wd:app",url:a.href})}
-else if(h&&!/^javascript:/i.test(a.href)){a.setAttribute("target","_blank");a.setAttribute("rel","noopener")}
-},true)})()</script>`;
+})()</script>`;
 
 /**
  * Runs in the page around the slides. What comes from the frame may come from a script in the slides, so each message
@@ -82,6 +85,7 @@ const NAMES = /<title>[^<]*<\/title>|<meta (?:name|property)="(?:description|og:
 /**
  * The page a reader gets: WebDeck's own, with the slides in a sandboxed frame that fills it. The document is part of the
  * page rather than at an address of its own, so it costs no second request and there is nothing else to open.
+ * Fullscreen is allowed to any origin ("*"): the frame has none, and WebKit and Firefox refuse it when only its own is named.
  * `end` goes last into the slides' document, `head` into the page around it; both are built by the server.
  */
 export function slidesReader(o: { html: string; lang: string; title: string; langs: readonly string[]; end: string; head: string }): string {
@@ -94,5 +98,5 @@ export function slidesReader(o: { html: string; lang: string; title: string; lan
 ${names}
 <meta name="robots" content="noindex">
 <style>html,body{margin:0;overflow:hidden}iframe{position:fixed;inset:0;width:100%;height:100%;border:0}@page{size:1280px 720px;margin:0}@media print{html,body{overflow:visible}iframe{position:static;display:block;width:1280px;height:calc(720px*var(--wd-slides,1))}}</style>${o.head}</head>
-<body><template id="wd-slides"><iframe id="wd-frame" title="${esc(o.title)}" sandbox="${SANDBOX}" allow="fullscreen" srcdoc="${esc(doc)}"></iframe></template>${readerScript(o.langs)}</body></html>`;
+<body><template id="wd-slides"><iframe id="wd-frame" title="${esc(o.title)}" sandbox="${SANDBOX}" allow="fullscreen *" srcdoc="${esc(doc)}"></iframe></template>${readerScript(o.langs)}</body></html>`;
 }
