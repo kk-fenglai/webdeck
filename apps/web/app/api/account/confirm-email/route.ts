@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { sendEmail } from "@/lib/email";
 import { mailHtml } from "@/lib/markup";
-import { logMail } from "@/lib/errors";
+import { alreadyTaken, logMail } from "@/lib/errors";
 import { checkEmailChange, hashEmailToken } from "@/lib/account";
 import { confirmEmailPage } from "@/lib/confirm-email";
 
@@ -35,7 +35,9 @@ export async function POST(req: NextRequest) {
   const { user: u, email } = found;
   // The hash stays, so that the link can still say it was used.
   const changed = await db.update(users).set({ email, emailVerified: new Date(), pendingEmail: null, pendingEmailExpires: null })
-    .where(and(eq(users.id, u.id), eq(users.pendingEmailHash, hashEmailToken(token)), eq(users.pendingEmail, email))).returning({ id: users.id });
+    .where(and(eq(users.id, u.id), eq(users.pendingEmailHash, hashEmailToken(token)), eq(users.pendingEmail, email))).returning({ id: users.id })
+    .catch((e) => { if (alreadyTaken(e, "users_email_unique")) return null; throw e; });
+  if (!changed) return confirmEmailPage({ state: "taken" }); // since it was looked up
   if (!changed.length) return confirmEmailPage(await find(token)); // pressed twice at once, or called off meanwhile
   if (u.email) {
     const log = (why: string) => logMail("notice to the old sign-in address", why);
