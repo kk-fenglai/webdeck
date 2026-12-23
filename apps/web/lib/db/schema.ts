@@ -8,10 +8,14 @@ import type { SheetCells } from "@/lib/extract/sheets";
 import type { DocDefaults, Level } from "@/lib/slides/types";
 import type { DeckKind } from "@/lib/kinds";
 import type { Answers } from "@/lib/pages/survey";
+import { spaceNameNow } from "../author"; // relative: drizzle-kit loads this file
 import { packMessage, storedMessage, type Message } from "../i18n/errors"; // relative: drizzle-kit loads this file
 
 /** Why something failed: a code with its parameters in a text column, so it is read in the reader's language. */
 const failure = customType<{ data: Message; driverData: string }>({ dataType: () => "text", toDriver: packMessage, fromDriver: storedMessage });
+
+/** The name of a space. Read here, so that no screen shows the product's former name where a space has none of its own. */
+const spaceName = customType<{ data: string; driverData: string }>({ dataType: () => "text", fromDriver: spaceNameNow });
 
 // ---------- Auth.js tables ----------
 export const users = pgTable("users", {
@@ -65,7 +69,7 @@ export type OrgSettings = { repeatNotifyMinutes?: number; defaultLang?: string; 
 
 export const orgs = pgTable("orgs", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
-  name: text("name").notNull(),
+  name: spaceName("name").notNull(),
   slug: text("slug").notNull().unique(),
   brand: jsonb("brand").$type<Brand>().notNull().default({}),
   settings: jsonb("settings").$type<OrgSettings>().notNull().default({}),

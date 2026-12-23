@@ -2,13 +2,18 @@
 import type { orgs } from "@/lib/db/schema";
 
 /** The name of a personal space whose person has not given one. It stands for no name, so the AI never gets it. */
-export const UNNAMED_SPACE = { zh: "WebDeck 用户", en: "WebDeck user" };
+export const UNNAMED_SPACE = { zh: "Allpage 用户", en: "Allpage user" };
+/** The same while the product was called WebDeck. Spaces made then have it in the database, and so do the pages they published. */
+const FORMERLY = new Map([["WebDeck 用户", UNNAMED_SPACE.zh], ["WebDeck user", UNNAMED_SPACE.en]]);
+
+/** The name of a space as people read it now, from the one it was stored with. */
+export const spaceNameNow = (stored: string): string => FORMERLY.get(stored) ?? stored;
 
 export type Author = { kind: "company"; name: string } | { kind: "person"; name: string } | { kind: "unnamed-person" };
 
 export function authorOf(org: Pick<typeof orgs.$inferSelect, "name" | "brand" | "settings">): Author {
   if (!org.settings.personalOf) return { kind: "company", name: org.brand.companyName || org.name };
-  return Object.values(UNNAMED_SPACE).includes(org.name) ? { kind: "unnamed-person" } : { kind: "person", name: org.name };
+  return Object.values(UNNAMED_SPACE).includes(spaceNameNow(org.name)) ? { kind: "unnamed-person" } : { kind: "person", name: org.name };
 }
 
 /** The prompt's line about an author without a company. The system prompts say "employee", so it says who that is. */
