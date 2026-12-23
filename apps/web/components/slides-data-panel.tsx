@@ -66,7 +66,7 @@ function Row({ deckId, k, via, data, files, people, canEdit, onSaved }: {
   const { fmtDate } = useFmt();
   const v = data.values[k];
   const [draft, setDraft] = useState<string | null>(null);
-  const [state, setState] = useState<"idle" | "saving" | "error" | "invalid">("idle");
+  const [state, setState] = useState<"idle" | "saving" | "error" | "invalid" | "changed">("idle");
   if (!v) {
     return (
       <li className="border-b border-line py-3 text-sm">
@@ -77,15 +77,18 @@ function Row({ deckId, k, via, data, files, people, canEdit, onSaved }: {
   }
   const derived = v.source?.kind === "derived";
   const editable = canEdit && !derived;
-  const save = async () => {
-    if (draft === null) return;
+  const save = async (decided = false) => {
+    // the number changed elsewhere: leaving the field is no answer to which of the two counts
+    if (draft === null || (state === "changed" && !decided)) return;
     if (!draft.trim() || draft.trim() === editText(v)) { setDraft(null); setState("idle"); return; }
     const value = parseEditInput(draft, v);
     if (value === null) { setState("invalid"); return; }
     if (value === v.value) { setDraft(null); setState("idle"); return; }
     setState("saving");
     try {
-      onSaved(await updateValue(deckId, k, value));
+      const r = await updateValue(deckId, k, value, v.value);
+      onSaved(r.ok ? r.value : r.latest);
+      if (!r.ok) { setState("changed"); return; }
       setDraft(null);
       setState("idle");
     } catch {
@@ -103,8 +106,8 @@ function Row({ deckId, k, via, data, files, people, canEdit, onSaved }: {
           <input
             aria-label={v.label || k}
             value={draft ?? editText(v)}
-            onChange={(e) => { setDraft(e.target.value); setState("idle"); }}
-            onBlur={save}
+            onChange={(e) => { setDraft(e.target.value); setState((s) => (s === "changed" ? s : "idle")); }}
+            onBlur={() => void save()}
             onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setDraft(null); setState("idle"); } }}
             disabled={state === "saving"}
             className="h-9 w-full rounded-full border border-line-strong bg-background px-3 text-sm tabular-nums outline-none disabled:opacity-45"
@@ -114,6 +117,15 @@ function Row({ deckId, k, via, data, files, people, canEdit, onSaved }: {
         )}
       </div>
       {state === "error" && <div className="mt-1 font-semibold">{t("没有保存，请重试")}</div>}
+      {state === "changed" && (
+        <div role="alert" className="mt-1">
+          <span className="font-semibold">{t("这个数字刚在别处改成了 {v}，你填的还没有保存。", { v: formatValue(v) })}</span>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" className="btn-ghost h-8 px-3" onClick={() => void save(true)}>{t("用我填的")}</button>
+            <button type="button" className="btn-ghost h-8 px-3" onClick={() => { setDraft(null); setState("idle"); }}>{t("用最新的")}</button>
+          </div>
+        </div>
+      )}
       {state === "invalid" && <div className="mt-1 font-semibold">{t("请输入数字")}</div>}
       <div className="mt-1 text-xs text-muted">{sourceText(v, data, files, t)}</div>
       {v.edited && (

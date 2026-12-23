@@ -1,26 +1,20 @@
 // What people and the log are told when a mail WebDeck sends did not go out, or may not have: an invitation, a new sign-in
 // address, the notice to the old one, and an alert. The page's own actions run against a real database; only Resend's answer
 // is made up. Addresses and names carry MARK, so a quote of them shows. The sign-in mail has login-mail.test.ts.
-import "next/dist/server/node-environment-baseline";
+import { actAs, form } from "./test-session";
 import { migrated } from "./db/test-db";
 import test, { before, mock } from "node:test";
 import assert from "node:assert/strict";
 import { format } from "node:util";
 import { eq } from "drizzle-orm";
-import { encode } from "next-auth/jwt";
 import { NextRequest } from "next/server";
-import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
-import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
-import { ResponseCookies } from "next/dist/server/web/spec-extension/cookies";
 import { newEmailChange } from "./account";
 import { db } from "./db";
 import { decks, deckVersions, invites, members, notifications, notifyChannels, orgs, publications, users, visitors, visits } from "./db/schema";
 import { acceptInvite } from "./workspace";
 
-process.env.AUTH_SECRET = "only-for-this-test";
 process.env.RESEND_API_KEY = "fake";
 process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
-delete process.env.AUTH_URL;
 delete process.env.RESEND_BASE_URL;
 const LEAK = /MARK|example\.com|invite=|token/i;
 
@@ -28,14 +22,12 @@ let settings: typeof import("../app/(admin)/settings/actions");
 let account: typeof import("../app/(admin)/settings/account/actions");
 let confirm: typeof import("../app/api/account/confirm-email/route");
 let notifyVisit: typeof import("./notify").notifyVisit;
-let cookie: string;
 before(async () => {
   await migrated();
   [settings, account, confirm, { notifyVisit }] = await Promise.all([import("../app/(admin)/settings/actions"), import("../app/(admin)/settings/account/actions"), import("../app/api/account/confirm-email/route"), import("./notify")]);
   await db.insert(users).values({ id: "admin", email: "mark-admin@example.com" });
   await db.insert(orgs).values({ id: "org", name: "MARK org", slug: "org" });
   await db.insert(members).values({ orgId: "org", userId: "admin", role: "admin" });
-  cookie = `authjs.session-token=${await encode({ token: { sub: "admin" }, secret: process.env.AUTH_SECRET!, salt: "authjs.session-token" })}`;
 });
 
 type Answer = (signal?: AbortSignal | null, url?: string) => Promise<Response>;
@@ -51,20 +43,13 @@ async function as(answer: Answer, run: () => Promise<unknown>) {
     mock.method(globalThis, "fetch", (url: unknown, init?: RequestInit) => answer(init?.signal, String(url))),
     ...(["error", "warn", "log", "info", "debug"] as const).map((k) => mock.method(console, k, (...a: unknown[]) => { lines.push(format(...a)); })),
   ];
-  const cookies = new ResponseCookies(new Headers());
-  cookies.set("authjs.session-token", cookie.split("=")[1]);
-  const request = { type: "request", phase: "action", headers: new Headers({ host: "localhost:3000", "x-forwarded-proto": "http", cookie }), cookies, mutableCookies: cookies, userspaceMutableCookies: cookies };
   let to = "";
   try {
-    const r = await workAsyncStorage.run({ route: "/settings", incrementalCache: {} } as never, () => workUnitAsyncStorage.run(request as never, run));
-    if (r instanceof Response) to = r.headers.get("location") ?? "";
-  } catch (e) {
-    to = String((e as { digest?: string }).digest).match(/^NEXT_REDIRECT;\w+;(.*);\d+;$/)?.[1] ?? "";
-    if (!to) throw e;
+    const { value, to: address } = await actAs("admin", run);
+    to = address?.href ?? (value instanceof Response ? value.headers.get("location") ?? "" : "");
   } finally { spies.forEach((s) => s.mock.restore()); }
   return { to: new URL(to || "/", "http://localhost:3000"), log: lines.join("\n") };
 }
-const form = (fields: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(fields)) f.set(k, v); return f; };
 
 for (const [name, answer, saved, code] of [
   ["went out", accept, "invite", null],

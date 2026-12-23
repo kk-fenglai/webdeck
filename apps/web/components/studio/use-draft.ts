@@ -1,0 +1,235 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { keepReportText, saveReportText, type SavedDraft } from "@/app/(admin)/slides/actions";
+import { msg, type Message } from "@/lib/i18n/errors";
+import { mergeDrafts, type Conflict } from "@/lib/slides/merge-draft";
+import { keepUnsent, readUnsent, readUnsentText } from "@/lib/unsent";
+
+const SAVE_AFTER_MS = 1000;
+/** Sends in a row while the draft keeps changing under this one. */
+const MAX_ROUNDS = 5;
+
+/**
+ * `busy`: an AI turn holds the slides, and the text waits here for its end. `conflict`: someone else changed the same
+ * slides, and the person has to choose.
+ */
+export type SaveState = "idle" | "pending" | "saved" | "failed" | "busy" | "conflict";
+
+/**
+ * The slides' Markdown as this studio shows it, and its way to the server. A save names the draft it was typed over; when
+ * the server has another one by now, both are put together slide by slide, or the person is asked. Until the server has
+ * the text it is also kept in this tab, so that a reload or going back does not lose it.
+ */
+export function useDraft(o: {
+  deckId: string; userId: string; canEdit: boolean; initial: SavedDraft;
+  /** The text on screen was replaced or added to from elsewhere. `rebase` brings an older text of this studio up to it. */
+  onReplaced: (rebase: ((text: string) => string) | null) => void;
+  onBusy: () => void;
+  /** A text that was not used is now in the version list. */
+  onKept: () => void;
+}) {
+  const { deckId, userId, canEdit } = o;
+  const [markdown, setMarkdown] = useState(o.initial.markdown);
+  const [state, setState] = useState<SaveState>("idle");
+  const [error, setError] = useState<Message | null>(null);
+  const [conflict, setConflict] = useState<(Conflict & { theirs: SavedDraft }) | null>(null);
+  const [deciding, setDeciding] = useState(false);
+
+  /** The newest draft of the server this studio's text contains. */
+  const server = useRef(o.initial);
+  /** The text the server does not have; null when it has it. */
+  const unsaved = useRef<string | null>(null);
+  /** Sent, with no answer yet or none that came through: a draft equal to one of these is this person's own. */
+  const sent = useRef<string[]>([]);
+  const kept = useRef<string | null>(null);
+  const asked = useRef<typeof conflict>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saving = useRef<Promise<void>>(Promise.resolve());
+  const told = useRef(o);
+  useEffect(() => { told.current = o; });
+
+  const ask = (next: typeof conflict) => { asked.current = next; setConflict(next); };
+  const remember = () => {
+    const store = () => sessionStorage;
+    const text = unsaved.current;
+    if (text !== null) {
+      const { markdown: base, mark, changedAt } = server.current;
+      keepUnsent(store, userId, deckId, "slides-text", { text, base, mark, changedAt, sent: sent.current });
+      kept.current = text;
+    } else if (kept.current !== null) {
+      // a studio opened since may have kept a newer text; that one is not this studio's to forget
+      if (readUnsent(store, userId, deckId, "slides-text", readUnsentText)?.text === kept.current) keepUnsent(store, userId, deckId, "slides-text", null);
+      kept.current = null;
+    }
+  };
+  /** From here on the text contains `draft`, and shows `text`; what differs is still to be saved. */
+  const showOver = (draft: SavedDraft, text: string) => {
+    const was = server.current.markdown;
+    server.current = draft;
+    sent.current = [];
+    unsaved.current = text === draft.markdown ? null : text;
+    ask(null);
+    setError(null);
+    setMarkdown(text);
+    setState(unsaved.current === null ? "saved" : "pending");
+    remember();
+    told.current.onReplaced((older) => {
+      const r = mergeDrafts(was, older, draft.markdown, "theirs");
+      return "merged" in r ? r.merged : draft.markdown;
+    });
+  };
+
+  /** Takes in the server's draft. False when only the person can say how. */
+  const takeIn = (draft: SavedDraft): boolean => {
+    const mine = unsaved.current;
+    if (draft.markdown === server.current.markdown || (mine !== null && sent.current.includes(draft.markdown))) {
+      server.current = draft;
+      ask(null);
+      remember();
+      return true;
+    }
+    const r = mine === null ? { merged: draft.markdown } : mergeDrafts(server.current.markdown, mine, draft.markdown);
+    if ("merged" in r) {
+      showOver(draft, r.merged);
+      return true;
+    }
+    ask({ ...r.conflict, theirs: draft });
+    setState("conflict");
+    remember();
+    return false;
+  };
+
+  const accepted = (saved: SavedDraft) => {
+    if (saved.changedAt >= server.current.changedAt) server.current = saved;
+    sent.current = [];
+    ask(null);
+    setError(null);
+    if (unsaved.current === saved.markdown) { unsaved.current = null; setState("saved"); } else setState("pending");
+    remember();
+  };
+
+  const refused = (r: { error: Message; busy?: boolean } | null) => {
+    setError(r && !r.busy ? r.error : null);
+    setState(asked.current ? "conflict" : r?.busy ? "busy" : "failed");
+    if (r?.busy) told.current.onBusy();
+  };
+
+  /** Saves what is not saved. One at a time, in order; with `all`, also what is typed while it runs. */
+  const flush = (all = false): Promise<void> => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    if (unsaved.current === null) return saving.current;
+    saving.current = saving.current.then(async () => {
+      for (let round = 0; round < MAX_ROUNDS && unsaved.current !== null; round++) {
+        const next = unsaved.current;
+        sent.current = [...sent.current.filter((s) => s !== next), next].slice(-3);
+        remember();
+        const r = await saveReportText(deckId, next, server.current.mark).catch(() => null);
+        if (r?.ok) {
+          accepted(r.value);
+          if (!all) return;
+        } else if (r?.latest) {
+          if (!takeIn(r.latest)) return;
+        } else {
+          refused(r);
+          return;
+        }
+      }
+      if (unsaved.current !== null) refused(null);
+    });
+    return saving.current;
+  };
+
+  const edit = (next: string) => {
+    setMarkdown(next);
+    unsaved.current = next;
+    setState((s) => (s === "conflict" ? s : "pending"));
+    remember();
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => void flush(), SAVE_AFTER_MS);
+  };
+
+  /** The person's answer to a conflict. The side that is not used becomes a version before anything is replaced. */
+  const decide = (side: "mine" | "theirs"): Promise<void> => {
+    setDeciding(true);
+    const decided = saving.current.then(async () => {
+      const mine = unsaved.current, theirs = asked.current?.theirs;
+      if (mine === null || !theirs) return false;
+      const r = mergeDrafts(server.current.markdown, mine, theirs.markdown, side);
+      if (!("merged" in r)) return false;
+      let draft = theirs;
+      if (side === "theirs") {
+        const done = await keepReportText(deckId, mine).catch(() => null);
+        if (!done?.ok) { refused({ error: done?.error ?? msg("project.info") }); return false; }
+      } else {
+        const done = await saveReportText(deckId, r.merged, theirs.mark, { keepReplaced: true }).catch(() => null);
+        if (!done?.ok) {
+          if (done?.latest) return takeIn(done.latest);
+          refused(done ?? { error: msg("project.info") });
+          return false;
+        }
+        draft = done.value;
+      }
+      // what was typed while the answer was on its way goes on top
+      const typed = unsaved.current ?? mine;
+      const text = mergeDrafts(mine, typed, r.merged, "mine");
+      showOver(draft, "merged" in text ? text.merged : typed);
+      told.current.onKept();
+      return true;
+    }).finally(() => setDeciding(false));
+    saving.current = decided.then(() => {});
+    return decided.then((ok) => (ok ? flush() : undefined));
+  };
+
+  const live = useRef({ flush });
+  useEffect(() => { live.current = { flush }; });
+  useEffect(() => {
+    const left = canEdit ? readUnsent(() => sessionStorage, userId, deckId, "slides-text", readUnsentText) : null;
+    if (left && unsaved.current === null) {
+      server.current = { markdown: left.base, mark: left.mark, changedAt: left.changedAt };
+      sent.current = left.sent;
+      unsaved.current = kept.current = left.text;
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- only the browser has this text
+      setMarkdown(left.text);
+      setState("pending");
+      void live.current.flush();
+    }
+    const onLeave = (e: BeforeUnloadEvent) => { if (unsaved.current !== null) { void live.current.flush(); e.preventDefault(); } };
+    const onOnline = () => void live.current.flush();
+    window.addEventListener("beforeunload", onLeave);
+    window.addEventListener("online", onOnline);
+    return () => {
+      window.removeEventListener("beforeunload", onLeave);
+      window.removeEventListener("online", onOnline);
+      void live.current.flush();
+    };
+  }, [canEdit, userId, deckId]);
+
+  return {
+    markdown, state, error, conflict, deciding, edit, decide,
+    save: () => flush(),
+    /** Resolves to whether the server has everything typed here. */
+    saved: () => flush(true).then(() => unsaved.current === null),
+    hasUnsaved: () => unsaved.current !== null,
+    mark: () => server.current.mark,
+    changedAt: () => server.current.changedAt,
+    /** The page was read from the server again. An answer older than what is known here changes nothing; returns whether it was newer. */
+    arrived: (draft: SavedDraft): boolean => {
+      if (draft.changedAt <= server.current.changedAt) return false;
+      if (takeIn(draft) && unsaved.current !== null) void flush();
+      return true;
+    },
+    /** The server replaced the draft at this studio's own request: an AI turn, an earlier version. */
+    replaced: (text: string, mark: string) => {
+      server.current = { markdown: text, mark, changedAt: server.current.changedAt };
+      sent.current = [];
+      unsaved.current = null;
+      ask(null);
+      setError(null);
+      setMarkdown(text);
+      setState("idle");
+      remember();
+      told.current.onReplaced(null);
+    },
+  };
+}

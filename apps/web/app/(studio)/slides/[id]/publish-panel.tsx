@@ -14,7 +14,7 @@ type FormAction = (formData: FormData) => Promise<void>;
  * written for slides sent to a customer. Without `canManage` (an editor) the panel only publishes: the access settings
  * and revoking are 可管理's, and the server keeps them out of an editor's publish too.
  */
-export async function PublishPanel({ deck, pub, outdated, placeholders, published, actions, canManage }: {
+export async function PublishPanel({ deck, pub, outdated, placeholders, published, actions, canManage, mark }: {
   deck: Deck; pub: Pub | null;
   /** The content changed since the link was published. */
   outdated: boolean;
@@ -22,6 +22,8 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, publishe
   placeholders: { total: number; pages: number[] };
   /** ?published= of the form's redirect: "1" for a new version or a link that was not live, "updated" when the version stayed and its title or languages changed, "same" when only the settings were saved. */
   published: string | undefined; actions: { publish: FormAction; revoke: FormAction }; canManage: boolean;
+  /** Which slides and numbers this panel is about (publishMark), so that no others are published. */
+  mark?: string;
 }) {
   const { t, lang, fmtDate } = await getI18n();
   const slides = deck.kind !== "page";
@@ -80,6 +82,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, publishe
 
       <form action={actions.publish} className="group space-y-5 border-t border-line pt-6">
         <input type="hidden" name="id" value={deck.id} />
+        {mark && <input type="hidden" name="mark" value={mark} />}
         {canManage && <>
         <div className="label">{t("访问控制（可选）")}</div>
         <PasswordSwitch key={String(!!pub?.passwordHash)} hasPassword={!!pub?.passwordHash} hint={t(slides ? "客户打开时需要输入" : "打开链接时需要输入")} placeholder={slides ? t("例如 mueller2026") : undefined} />

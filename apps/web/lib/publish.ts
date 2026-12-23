@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { revalidatePath } from "next/cache";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { buildDeck, esc, readerData, type Audience, type DeckData } from "@webdeck/deck";
 import { themeCss } from "@webdeck/deck/theme-css";
 import { db, withTransaction, type Db, type Tx } from "@/lib/db";
@@ -13,6 +13,7 @@ import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
 import { documentTitle, publicHtml, publishedTitle, shareDescription, wasPublished } from "@/lib/public-html";
 import { loadDeckData } from "@/lib/slides/store";
+import { markOf, nextVersion, writeDraft, type KeptNote } from "@/lib/slides/draft";
 import { msg } from "@/lib/i18n/errors";
 
 type Deck = typeof decks.$inferSelect;
@@ -57,19 +58,31 @@ export async function draftForReaders(deck: Deck, org: Org, { sources = false } 
   return renderDeckHtml(deck, org, deck.markdown, { for: "readers", data: readerData(data, names) }).html;
 }
 
-/** Saves a new immutable version of the deck, in the language `deck.lang` names, and points the deck at it. `data` is rendered and snapshotted with it; `publishedAt` makes it the page readers get. */
-export async function createVersion(deck: Deck, org: Org, markdown: string, userId: string, note?: string, data?: DeckData, exec: DbExecutor = db, publishedAt?: Date) {
-  const [last] = await exec.select({ version: deckVersions.version }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(1);
-  const version = (last?.version ?? 0) + 1;
+/** Adds a version without making it the draft. The deck row must be locked. */
+async function addVersion(deck: Deck, org: Org, markdown: string, userId: string, note: string | undefined, data: DeckData | undefined, exec: DbExecutor, publishedAt?: Date) {
+  const version = await nextVersion(exec, deck.id);
   const built = renderDeckHtml(deck, org, markdown, publishedAt
     ? { for: "readers", publishedAt, data: data && readerData(data) }
     : { for: "studio", fileNames: await sourceFileNames(deck.id, exec), data });
   const [row] = await exec.insert(deckVersions).values({
     deckId: deck.id, version, markdown, html: built.html, slides: built.slides, slideTitles: built.slideTitles, note, data, createdBy: userId,
   }).returning();
-  await exec.update(decks).set({ markdown, lang: deck.lang, currentVersionId: row.id, updatedAt: new Date() }).where(eq(decks.id, deck.id));
+  return row;
+}
+
+/** Keeps Markdown that is not the draft, so that nothing anyone wrote is lost: people find it in the version list and can go back to it. */
+export const keepVersion = (deck: Deck, org: Org, markdown: string, userId: string, note: KeptNote, data: DeckData, exec: DbExecutor) =>
+  addVersion(deck, org, markdown, userId, note, data, exec);
+
+/**
+ * Saves a new immutable version of the deck, in the language `deck.lang` names, and points the deck at it. `data` is rendered and snapshotted with it; `publishedAt` makes it the page readers get.
+ * `deck.markdown` is the draft the new one was made from: when it is no longer the draft, this throws and the transaction must be given up.
+ */
+export async function createVersion(deck: Deck, org: Org, markdown: string, userId: string, note?: string, data?: DeckData, exec: DbExecutor = db, publishedAt?: Date) {
+  const row = await addVersion(deck, org, markdown, userId, note, data, exec, publishedAt);
+  if (!(await writeDraft(exec, deck.id, markOf(deck.markdown), { markdown, lang: deck.lang, currentVersionId: row.id, updatedAt: new Date() }))) throw new UserError(msg("slides.changed"));
   // translations were made from an older version → need re-sync (PRD 5.4)
-  if (last && markdown !== deck.markdown) await exec.update(deckTranslations).set({ stale: true }).where(eq(deckTranslations.deckId, deck.id));
+  if (row.version > 1 && markdown !== deck.markdown) await exec.update(deckTranslations).set({ stale: true }).where(eq(deckTranslations.deckId, deck.id));
   return row;
 }
 
@@ -94,8 +107,7 @@ export async function createPageVersion(deck: Deck, html: string, userId: string
     const [before] = base ? await tx.select({ html: deckVersions.html }).from(deckVersions).where(eq(deckVersions.id, base)).limit(1) : [];
     const said = await tx.select({ content: deckMessages.content }).from(deckMessages).where(and(eq(deckMessages.deckId, deck.id), eq(deckMessages.role, "user")));
     const title = followTitle(fresh.title, before ? documentTitle(before.html) : null, documentTitle(html), said.map((s) => s.content));
-    const [last] = await tx.select({ version: deckVersions.version }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(1);
-    const version = (last?.version ?? 0) + 1;
+    const version = await nextVersion(tx, deck.id);
     const [row] = await tx.insert(deckVersions).values({
       deckId: deck.id, version, markdown: "", html, slides: 1, slideTitles: [title ?? fresh.title], note: note.slice(0, 200), createdBy: userId,
     }).returning();

@@ -1,0 +1,34 @@
+// Imported before anything of the app by tests that run the site's own actions and routes as a signed-in person, on the
+// database of ./db/test-db.
+import "next/dist/server/node-environment-baseline";
+import { encode } from "next-auth/jwt";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { ResponseCookies } from "next/dist/server/web/spec-extension/cookies";
+
+process.env.AUTH_SECRET = "only-for-this-test";
+process.env.WEBDECK_AI_MOCK = "1";
+delete process.env.AUTH_URL;
+const COOKIE = "authjs.session-token";
+
+/** Runs `run` as `userId`: what it returned and settled after answering, or the address it redirected to. */
+export async function actAs<T>(userId: string, run: () => Promise<T>): Promise<{ value?: T; to?: URL }> {
+  const session = await encode({ token: { sub: userId }, secret: process.env.AUTH_SECRET!, salt: COOKIE });
+  const cookies = new ResponseCookies(new Headers());
+  cookies.set(COOKIE, session);
+  const headers = new Headers({ host: "localhost:3000", "x-forwarded-proto": "http", cookie: `${COOKIE}=${session}` });
+  const request = { type: "request", phase: "action", headers, cookies, mutableCookies: cookies, userspaceMutableCookies: cookies };
+  const later: unknown[] = [];
+  const work = { route: "/settings", incrementalCache: {}, afterContext: { after: (task: unknown) => { later.push(typeof task === "function" ? task() : task); } } };
+  try {
+    const value = await workAsyncStorage.run(work as never, () => workUnitAsyncStorage.run(request as never, run));
+    await Promise.all(later);
+    return { value };
+  } catch (e) {
+    const to = String((e as { digest?: string }).digest).match(/^NEXT_REDIRECT;\w+;(.*);\d+;$/)?.[1];
+    if (!to) throw e;
+    return { to: new URL(to, "http://localhost:3000") };
+  }
+}
+
+export const form = (fields: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(fields)) f.set(k, v); return f; };

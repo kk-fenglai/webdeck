@@ -340,7 +340,7 @@ export function PageStudio(props: PageStudioProps) {
 
       <Dialog open={dialog === "versions"} onClose={() => setDialog(null)} title={label("versions")}>
         {restoreError && <p className="note-warn mx-5 mt-4">{sentence(lang, restoreError)}</p>}
-        <VersionList versions={props.versions} restore={canEdit ? (v) => void restore(v) : undefined} busy={restoring || generating || heldBy !== null} />
+        <VersionList versions={props.versions} current={props.versions[0]?.version ?? null} restore={canEdit ? (v) => void restore(v) : undefined} busy={restoring || generating || heldBy !== null} />
       </Dialog>
 
       <Dialog open={dialog === "info"} onClose={() => setDialog(null)} title={label("info")}>
