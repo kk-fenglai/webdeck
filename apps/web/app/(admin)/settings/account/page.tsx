@@ -8,6 +8,9 @@ import { getI18n } from "@/lib/i18n/server";
 import { InSpace } from "@/components/shell/in-space";
 import { ApiTokens } from "@/components/api-tokens";
 import { DialogButton, SettingsRow, SettingsSection, SubmitOnChange, Switch, smallBtn } from "@/components/settings-list";
+import { FormInput, SaveButton, SaveForm } from "@/components/save-form";
+import { profileFields } from "@/lib/form-fields";
+import { errorInUrl, sentence } from "@/lib/i18n/errors";
 import { appUrl } from "@/lib/urls";
 import { testNote } from "@/lib/webhook";
 import { imagesThisMonth } from "@/lib/pages/images";
@@ -51,12 +54,13 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const hooks = channels.filter((c) => c.type !== "email" && (!c.userId || c.userId === m.user.id || isAdmin));
 
   const profileForm = (focus: "name" | "title") => (
-    <form action={updateProfile.bind(null, space)} className="space-y-5">
-      {focus === "name" ? <Field label={t("名字")}><input name="name" className="input" defaultValue={m.user.name ?? ""} placeholder="Lin Wei" autoFocus /></Field> : <input type="hidden" name="name" value={m.user.name ?? ""} />}
-      {focus === "title" ? <Field label={t("职位（英文）")}><input name="title" className="input" defaultValue={m.member.title ?? ""} placeholder="Export Manager" autoFocus /></Field> : <input type="hidden" name="title" value={m.member.title ?? ""} />}
-      <div className="flex justify-end"><button className="btn-primary h-10" type="submit">{t("保存")}</button></div>
-    </form>
+    <SaveForm fields={profileFields(m.user, m.member)} labels={{ name: { label: t("名字") }, title: { label: t("职位（英文）") } }} save={updateProfile.bind(null, space)} className="space-y-5">
+      {focus === "name" ? <Field label={t("名字")}><FormInput name="name" className="input" placeholder="Lin Wei" autoFocus /></Field>
+        : <Field label={t("职位（英文）")}><FormInput name="title" className="input" placeholder="Export Manager" autoFocus /></Field>}
+      <div className="flex justify-end"><SaveButton className="btn-primary h-10">{t("保存")}</SaveButton></div>
+    </SaveForm>
   );
+  const error = errorInUrl(sp.error);
   const unset = <span className="text-placeholder">{t("未填写")}</span>;
   const emailFailed = sp.em && EMAIL_FAILURES.has(sp.em);
 
@@ -65,6 +69,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
       <div className="mx-auto max-w-[720px]">
         <PageHeader title={t("个人账号")} eyebrow={m.user.email}>{t("你的资料、登录方式、界面语言和提醒。")}</PageHeader>
         {sp.saved && <p className="mb-6 note">{t("已保存。")}</p>}
+        {error && <p className="mb-6 note-warn">{sentence(lang, error)}</p>}
         {emailNote && !emailFailed && <p className="mb-6 note">{emailNote}</p>}
         {tested && <p className="mb-6 note">{tested}</p>}
 

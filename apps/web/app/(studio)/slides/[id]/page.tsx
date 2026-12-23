@@ -110,7 +110,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
       initialQuery={initialQuery}
       slots={canEdit ? {
         publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={slidePlaceholders(deck.markdown, data)} published={initialQuery.published}
-          actions={{ publish: publishSlides, revoke: revokeSlidesLink }} canManage={access.level === "manage"} mark={publishMark(deck.markdown, data)} />,
+          actions={{ publish: publishSlides.bind(null, deck.id, publishMark(deck.markdown, data)), revoke: revokeSlidesLink }} canManage={access.level === "manage"} />,
         analytics: <AnalyticsPanel deck={deck} pub={pub ?? null} slideTitles={current?.slideTitles ?? []} />,
         languages: <TranslationsPanel deck={deck} pub={pub ?? null} translations={translations} publishedLangs={publishedLangs}
           msg={{ done: initialQuery.done, error: initialQuery.tab === "languages" ? error : null }} />,

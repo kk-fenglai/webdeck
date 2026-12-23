@@ -50,6 +50,12 @@ export const SETTINGS: Record<string, string> = {
   生成令牌: "Create token",
   "撤销后，用这个令牌接入的 Claude 立刻不能再访问。确定撤销？": "Once revoked, any Claude connected with this token loses access at once. Revoke it?",
   "已保存。": "Saved.",
+  // a form two people had open
+  "「{name}」：别处改成了「{theirs}」，你填的是「{mine}」。": "{name}: someone changed it to “{theirs}”. You entered “{mine}”.",
+  "「{name}」在别处也改过。": "{name}: someone changed this too.",
+  空着: "empty",
+  已勾选: "ticked",
+  没有勾选: "not ticked",
   "邀请链接：": "Invite link: ",
   "邀请已建好，但邮件没有发出去。请把下面的链接发给对方。": "The invitation is ready, but the email was not sent. Please send them the link below yourself.",
   "邀请已建好，但不确定邮件有没有发出去。请直接把下面的链接发给对方。": "The invitation is ready, but we can't tell whether the email was sent. Please send them the link below yourself.",
