@@ -2,19 +2,20 @@
 import { cookies } from "next/headers";
 import { notFound, redirect, unstable_rethrow } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { and, asc, eq, ilike, inArray, isNull, ne, or } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
 import { deckPermissions, deckTranslations, deckValues, decks, departments, members, publications, users } from "@/lib/db/schema";
 import { memberOfSpace, requireProject, requireSpace, type Membership } from "@/lib/tenant";
 import { accessFor, loadSpace, requireLevel } from "@/lib/slides/permissions";
 import { loadDeckData, restoreVersion } from "@/lib/slides/store";
+import { markOf, writeDraft } from "@/lib/slides/draft";
 import { applyManualEdit } from "@/lib/slides/studio";
 import { periodFor } from "@/lib/slides/period";
 import { contentLang, slidesText } from "@/lib/content-lang";
 import { nextTitle, pageLang } from "@/lib/first-turn";
-import { revokePublication, snapshotLanguages } from "@/lib/publish";
-import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
+import { keepVersion, revokePublication, snapshotLanguages } from "@/lib/publish";
+import { acquireLock, busyMessage, lockHolderName, lockState, releaseLock } from "@/lib/pages/lock";
 import { translateMarkdown } from "@/lib/ai/translate";
 import { aiAvailable, describeAiError } from "@/lib/ai/client";
 import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
@@ -113,23 +114,30 @@ export async function createReport(space: string, formData: FormData) {
 
 /**
  * A manual edit from the data panel. Saved at once to deck_values (no version; versions are made at the end
- * of each chat turn and on publish). Runs under a row lock so it cannot interleave with saving an AI turn.
+ * of each chat turn and on publish). Runs under a row lock so it cannot interleave with saving an AI turn. `was` is the
+ * number the person typed over: when it is another by now, nothing is saved and `latest` shows it.
  */
-export async function updateValue(deckId: string, key: string, value: number | string): Promise<DeckData> {
+export async function updateValue(deckId: string, key: string, value: number | string, was: number | string): Promise<{ ok: true; value: DeckData } | { ok: false; error: Message; latest: DeckData }> {
   const { m } = await slides(deckId, "edit");
+  if (was === undefined) throw new Error("页面太旧，没有带上原来的数字");
   if (typeof value === "string" ? !value.trim() || value.length > 200 : !Number.isFinite(value)) throw new Error("数字无效");
-  await withTransaction(async (tx) => {
+  const saved = await withTransaction(async (tx) => {
     await tx.select({ id: decks.id }).from(decks).where(eq(decks.id, deckId)).for("update");
     const rows = await tx.select({ key: deckValues.key, data: deckValues.data }).from(deckValues).where(eq(deckValues.deckId, deckId)).for("update");
     const before = Object.fromEntries(rows.map((r) => [r.key, r.data]));
+    // a save whose answer got lost is sent again
+    if (before[key]?.value === value) return true;
+    if (before[key] && before[key].value !== was) return false;
     const after = applyManualEdit(before, key, value, m.user.id, new Date().toISOString());
     for (const [k, v] of Object.entries(after)) {
       if (JSON.stringify(v) === JSON.stringify(before[k])) continue;
       await tx.update(deckValues).set({ data: v }).where(and(eq(deckValues.deckId, deckId), eq(deckValues.key, k)));
     }
     await tx.update(decks).set({ updatedAt: new Date() }).where(eq(decks.id, deckId));
+    return true;
   });
-  return loadDeckData(deckId);
+  const now = await loadDeckData(deckId);
+  return saved ? { ok: true, value: now } : { ok: false, error: msg("value.changed"), latest: now };
 }
 
 /**
@@ -162,16 +170,61 @@ export async function updateReportInfo(deckId: string, input: { title: string; d
   });
 }
 
+/** A draft as the server has it, `mark` standing for its Markdown. */
+export type SavedDraft = { markdown: string; mark: string; changedAt: string };
+/** `latest` comes with a refusal because the draft is another one by now; `busy` with one because an AI turn holds it. */
+export type TextSaved = { ok: true; value: SavedDraft } | { ok: false; error: Message; latest?: SavedDraft; busy?: boolean };
+
+const invalidText = (markdown: string) => !markdown.trim() || markdown.length > 400_000;
+
 /**
- * Saves text edited in place in the studio. It makes no version: versions are cut by AI turns and by publishing,
- * and both read the Markdown saved here.
+ * Saves text edited in the studio over the draft `base` marks, and over no other: a draft changed meanwhile comes back
+ * for the studio to put the changes together. It makes no version: versions are cut by AI turns and by publishing, and
+ * both read the Markdown saved here. With `keepReplaced`, for someone who decided to replace what another person wrote,
+ * the draft it replaces becomes a version first.
  */
-export async function saveReportText(deckId: string, markdown: string): Promise<ActionResult<null>> {
+export async function saveReportText(deckId: string, markdown: string, base: string, { keepReplaced = false } = {}): Promise<TextSaved> {
+  const done = await attempt(async (): Promise<TextSaved> => {
+    const { m, deck } = await slides(deckId, "edit");
+    if (invalidText(markdown)) throw new UserError(msg("content.invalid"));
+    // a page of an earlier release sends none
+    if (typeof base !== "string") throw new UserError(msg("slides.outdated"));
+    const changedAt = new Date();
+    const title = nextTitle(deck.title, deck.markdown, markdown);
+    const set = {
+      markdown, lang: contentLang(slidesText(markdown), deck.lang), updatedAt: changedAt,
+      // a name given since the deck was read stays
+      ...(title ? { title: sql`case when ${decks.title} = ${deck.title} then ${title} else ${decks.title} end` } : {}),
+    };
+    const written = !keepReplaced ? await writeDraft(db, deckId, base, set, { unlessHeld: true }) : await withTransaction(async (tx) => {
+      const [fresh] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
+      if (!fresh || !(await writeDraft(tx, deckId, base, set, { unlessHeld: true }))) return false;
+      await keepVersion(fresh, m.org, fresh.markdown, m.user.id, "kept:theirs", await loadDeckData(deckId, tx), tx);
+      return true;
+    });
+    if (written) return { ok: true, value: { markdown, mark: markOf(markdown), changedAt: changedAt.toISOString() } };
+
+    const [now] = await db.select().from(decks).where(eq(decks.id, deckId)).limit(1);
+    if (!now) throw new UserError(msg("slides.missing"));
+    const latest = { markdown: now.markdown, mark: markOf(now.markdown), changedAt: now.updatedAt.toISOString() };
+    // an earlier try did arrive and only its answer was lost
+    if (now.markdown === markdown) return { ok: true, value: latest };
+    if (lockState(now, "", new Date()) !== "free") return { ok: false, busy: true, error: busyMessage(await lockHolderName(deckId, m.user.id)) };
+    return { ok: false, error: msg("slides.changed"), latest };
+  });
+  return done.ok ? done.value : done;
+}
+
+/** Keeps text its author gave up for someone else's as a version; the draft stays. */
+export async function keepReportText(deckId: string, markdown: string): Promise<ActionResult<null>> {
   return attempt(async () => {
-    const { deck } = await slides(deckId, "edit");
-    if (!markdown.trim() || markdown.length > 400_000) throw new UserError(msg("content.invalid"));
-    const title = nextTitle(deck.title, deck.markdown, markdown) ?? deck.title;
-    await db.update(decks).set({ markdown, title, lang: contentLang(slidesText(markdown), deck.lang), updatedAt: new Date() }).where(eq(decks.id, deckId));
+    const { m } = await slides(deckId, "edit");
+    if (invalidText(markdown)) throw new UserError(msg("content.invalid"));
+    await withTransaction(async (tx) => {
+      const [fresh] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
+      if (!fresh) throw new UserError(msg("slides.missing"));
+      await keepVersion(fresh, m.org, markdown, m.user.id, "kept:mine", await loadDeckData(deckId, tx), tx);
+    });
     return null;
   });
 }
@@ -212,12 +265,13 @@ export async function publishSlides(formData: FormData) {
   const { m, deck } = await formTarget(id, "edit", "publish");
   const password = String(formData.get("password") ?? "");
   const expires = String(formData.get("expiresAt") ?? "");
+  const mark = formData.get("mark");
   const done = await publishReportAs(m.user.id, m.org, deck, {
     password: password || undefined,
     clearPassword: formData.get("clearPassword") === "on",
     expiresAt: expires ? new Date(expires + "T23:59:59") : null,
     requireEmail: formData.get("requireEmail") === "on",
-  }).catch((e) => { if (e instanceof PublishRefused) return e; throw e; });
+  }, typeof mark === "string" ? mark : undefined).catch((e) => { if (e instanceof PublishRefused) return e; throw e; });
   if (done instanceof PublishRefused) redirect(`/slides/${id}?tab=publish&${errorQuery(done.said)}`);
   revalidatePath(`/slides/${id}`);
   redirect(`/slides/${id}?tab=publish&published=${done.outcome === "new" ? "1" : done.outcome}`);
@@ -234,17 +288,17 @@ export async function revokeSlidesLink(formData: FormData) {
 
 /**
  * Makes an earlier version, with the numbers it had, the draft again; the link keeps what was published until the next
- * publish. Takes the edit lock, so it cannot land in the middle of an AI turn.
+ * publish. Takes the edit lock, so it cannot land in the middle of an AI turn. `base` marks the draft it is to replace.
  */
-export async function restoreSlidesVersion(deckId: string, version: number): Promise<ActionResult<{ markdown: string; data: DeckData }>> {
+export async function restoreSlidesVersion(deckId: string, version: number, base: string): Promise<ActionResult<{ markdown: string; mark: string; data: DeckData }>> {
   return attempt(async () => {
     const { m } = await slides(deckId, "edit");
     if (!(await acquireLock(deckId, m.user.id, { renew: false }))) throw new UserError(busyMessage(await lockHolderName(deckId, m.user.id)));
     try {
-      const restored = await restoreVersion(deckId, m.org, m.user.id, version);
+      const restored = await restoreVersion(deckId, m.org, m.user.id, version, base);
       if (!restored) throw new UserError(msg("version.missing"));
       revalidatePath(`/slides/${deckId}`);
-      return { markdown: restored.markdown, data: restored.data };
+      return { markdown: restored.markdown, mark: markOf(restored.markdown), data: restored.data };
     } finally {
       await releaseLock(deckId, m.user.id);
     }

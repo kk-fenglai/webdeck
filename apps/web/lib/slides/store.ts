@@ -9,8 +9,9 @@ import { approvedCards, cardSheetFiles } from "@/lib/knowledge/load";
 import { contentLang, htmlLang, slidesText } from "@/lib/content-lang";
 import { nextTitle } from "@/lib/first-turn";
 import { UserError } from "@/lib/errors";
-import type { Lang } from "@/lib/i18n/core";
-import { createVersion, type DbExecutor } from "@/lib/publish";
+import { translate, type Lang } from "@/lib/i18n/core";
+import { createVersion, keepVersion, type DbExecutor } from "@/lib/publish";
+import { markOf } from "./draft";
 import { checkDerived } from "./derived";
 import { mergeValues } from "./merge";
 import { validateValues, type SourceFile } from "./sources";
@@ -53,11 +54,22 @@ export async function loadSources(deckId: string): Promise<SourceFile[]> {
   return rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, pages: r.pages.map((p) => ({ page: p.page, text: p.text })), sheets: r.sheets ?? null }));
 }
 
+/** Where the slide at `index` of `before` is in `now`, unchanged; null when it was changed, removed or cannot be told from another. */
+function slideNow(before: string, now: string, index: number): number | null {
+  const [was, is] = [reportSlides(before), reportSlides(now)];
+  if (was.length === is.length) return is[index] === was[index] ? index : null;
+  const found = is.flatMap((s, i) => (s === was[index] ? [i] : []));
+  return found.length === 1 ? found[0] : null;
+}
+
 /**
  * Verifies and saves one finished AI turn in a single transaction: values are checked against the source files and
  * the reviewed product cards, merged into the deck_values read inside the transaction (so a manual edit made during
  * generation wins), values/charts are rewritten, the Markdown is assembled (slide scope replaces only that slide), a
  * version with the data snapshot is created and the assistant reply is stored.
+ *
+ * `deck` is the draft the AI was given. When what it was to replace has been changed since, the draft and its numbers
+ * stay, what the AI wrote is kept as a version, and a notice says where.
  */
 export async function saveTurn(opts: {
   deck: Deck; org: Org; userId: string; instruction: string; slideIndex: number | null;
@@ -80,10 +92,12 @@ export async function saveTurn(opts: {
   const cardFiles = await cardSheetFiles(org.id, [...new Set(cards.flatMap((c) => cardFacts(c).flatMap((f) => f.fileId ?? [])))]);
 
   return withTransaction(async (tx) => {
-    // Lock and re-read the deck so a Markdown edit saved during generation is the base for a slide replacement.
+    // Lock and re-read the deck: the lock on the page can run out before a turn does, and then others may save.
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
     if (!fresh) throw new UserError(msg("slides.missing"));
-    const markdown = assembleMarkdown(fresh.markdown, opts.slides, slideIndex);
+    const at = slideIndex === null ? null : slideNow(deck.markdown, fresh.markdown, slideIndex);
+    const replaces = slideIndex === null ? fresh.markdown === deck.markdown : at !== null;
+    const markdown = replaces ? assembleMarkdown(fresh.markdown, opts.slides, at) : assembleMarkdown(deck.markdown, opts.slides, slideIndex);
     const [valueRows, chartRows] = await Promise.all([
       tx.select({ key: deckValues.key, data: deckValues.data }).from(deckValues).where(eq(deckValues.deckId, deck.id)).for("update"),
       tx.select({ key: deckCharts.key, data: deckCharts.data }).from(deckCharts).where(eq(deckCharts.deckId, deck.id)).for("update"),
@@ -97,6 +111,12 @@ export async function saveTurn(opts: {
     const merged = mergeValues(current, [...carried, ...validation.values], { scope });
     const data: DeckData = { values: merged.values, charts };
 
+    if (!replaces) {
+      const kept = await keepVersion(fresh, org, markdown, userId, "kept:ai", data, tx);
+      const notices = [translate(opts.noticeLang, "AI 写的时候，这份内容在别处改过，所以没有换掉现在的内容。AI 写的存成了第 {n} 版，在「更多 → 版本」里可以查到，也可以换上。", { n: kept.version })];
+      await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: opts.reply, slideIndex, notices });
+      return { versionId: kept.id, markdown: fresh.markdown, data: { values: current, charts: currentCharts }, notices };
+    }
     await replaceDeckData(deck.id, data, tx);
 
     const lang = slideIndex !== null ? fresh.lang : opts.lang ?? contentLang(slidesText(markdown), fresh.lang);
@@ -104,8 +124,8 @@ export async function saveTurn(opts: {
 
     const labels = Object.fromEntries([...Object.values(current), ...incomingValues].map((v) => [v.key, v.label]));
     const written = opts.slides.filter((x) => x.trim()).length;
-    const shared = slideIndex === null ? [] : otherSlideNotices({
-      slides: reportSlides(markdown), written: [slideIndex, slideIndex + written], before: { values: current, charts: currentCharts }, after: data,
+    const shared = at === null ? [] : otherSlideNotices({
+      slides: reportSlides(markdown), written: [at, at + written], before: { values: current, charts: currentCharts }, after: data,
     }, opts.noticeLang);
     const notices = [...turnNotices({
       labels,
@@ -127,14 +147,16 @@ export async function saveReply(opts: { deckId: string; slideIndex: number | nul
 
 /**
  * Makes an earlier version the draft again, as the newest version: its Markdown and the values and charts it was saved
- * with, since later turns drop the ones they no longer use. Null when the deck has no such version.
+ * with, since later turns drop the ones they no longer use. Null when the deck has no such version. `base` marks the
+ * draft the person was looking at; another one is not replaced.
  */
-export async function restoreVersion(deckId: string, org: Org, userId: string, version: number): Promise<{ markdown: string; data: DeckData } | null> {
+export async function restoreVersion(deckId: string, org: Org, userId: string, version: number, base: string): Promise<{ markdown: string; data: DeckData } | null> {
   return withTransaction(async (tx) => {
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
     const [old] = await tx.select({ markdown: deckVersions.markdown, data: deckVersions.data, html: deckVersions.html }).from(deckVersions)
       .where(and(eq(deckVersions.deckId, deckId), eq(deckVersions.version, version))).limit(1);
     if (!fresh || !old) return null;
+    if (markOf(fresh.markdown) !== base) throw new UserError(msg("slides.changed"));
     if (old.data) await replaceDeckData(deckId, old.data, tx);
     const data = old.data ?? (await loadDeckData(deckId, tx));
     const title = nextTitle(fresh.title, fresh.markdown, old.markdown) ?? fresh.title;
