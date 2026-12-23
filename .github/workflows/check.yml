@@ -45,14 +45,8 @@ jobs:
           exit ${failed:-0}
       - name: tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        # On the runner's two cores node runs one test file at a time, so the two halves run side by side.
-        run: |
-          NODE_OPTIONS=--test-shard=2/2 npm test > "$RUNNER_TEMP/second-half.txt" 2>&1 & second=$!
-          failed=0
-          NODE_OPTIONS=--test-shard=1/2 npm test || failed=1
-          wait $second || failed=1
-          cat "$RUNNER_TEMP/second-half.txt"
-          exit $failed
+        # `npm test` in two halves. A file is run again only after one known crash of Node itself: see the script.
+        run: node scripts/ci-tests.mjs
       # Last and on its own: the tests already use both cores, and some of them measure time.
       - name: build
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
