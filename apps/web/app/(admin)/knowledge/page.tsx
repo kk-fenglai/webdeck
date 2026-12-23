@@ -1,6 +1,6 @@
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { glossary, knowledgeFiles, productCards, type CardField, type CardSource } from "@/lib/db/schema";
+import { glossary, knowledgeFiles, productCards, type CardSource } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
 import { aiAvailable, MOCK } from "@/lib/ai/client";
 import { noCardsReason } from "@/lib/ai/extract";
@@ -13,8 +13,12 @@ import { Empty, Field, PageHeader, Tabs } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
 import { InSpace } from "@/components/shell/in-space";
 import { ConfirmButton } from "@/components/client";
-import { addColumnBack, addTerm, approveAll, createCard, deleteCard, deleteFile, importUrl, reextract, removeTerm, setApproved, updateCard } from "./actions";
+import { addColumnBack, approveAll, createCard, deleteCard, deleteFile, importUrl, reextract, removeTerm, setApproved, updateCard } from "./actions";
+import { SpecRows } from "./spec-rows";
+import { TermForm } from "./term-form";
 import { UploadForm } from "./upload-form";
+import { FormCheck, FormInput, SaveButton, SaveForm } from "@/components/save-form";
+import { cardFields } from "@/lib/form-fields";
 import { errorInUrl, sentence } from "@/lib/i18n/errors";
 
 export async function generateMetadata() { return { title: (await getI18n()).t("知识库") }; }
@@ -41,6 +45,10 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
     const file = fileById.get(s.fileId);
     return <Src s={s} place={sourcePlace(t, { file: s.fileName ?? "", kind: file?.kind, page: s.page, sheet: sheetName(file, s.page) })} />;
   };
+  const cardLabels = {
+    ...Object.fromEntries(Object.entries({ ...FIELD_LABELS, model: "型号", category: "类别", description: "一句话描述" }).map(([k, v]) => [k, { label: t(v) }])),
+    approved: { label: t("已审核"), as: "box" as const },
+  };
   const approved = cards.filter((c) => c.approved).length;
   const warnings = reextractWarnings(cards);
   const isAdmin = m.member.role === "admin";
@@ -66,7 +74,6 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
       {!aiAvailable() && <p className="mb-4 note-warn">{t("AI 暂时用不了，现在只有 Excel 和 CSV 能整理出产品卡片。PDF、PPT、Word 和网页会显示「失败」，请等 AI 恢复后再传。这不是你的问题；如果一直这样，请联系网站管理员。")}</p>}
       {error && <p className="mb-4 note-warn">{sentence(lang, error)}</p>}
       {sp.queued && <p className="mb-4 note">{t("已收到，正在后台抽取产品卡片。刷新页面查看进度。")}</p>}
-      {sp.saved && <p className="mb-4 note">{t("卡片已保存。")}</p>}
 
       <div className="mb-6 grid gap-6 sm:grid-cols-3">
         <div className="border-l border-line py-1 pl-4"><div className="text-[24px] leading-none">{files.length}</div><div className="mt-2 text-[14px] text-muted">{t("资料文件")}</div></div>
@@ -146,40 +153,32 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                         ? <ConfirmButton type="submit" className="pill bg-surface text-text" confirm={t("这张卡片含内部信息：{names}。标为已审核后，AI 可能把它写进给客户的内容。确定通过？", { names: list(internal.get(c.id)!) })}>{t("待审核 · 点击通过")}</ConfirmButton>
                         : <button type="submit" className={`pill ${c.approved ? "bg-surface text-text" : "bg-surface text-text"}`}>{t(c.approved ? "已审核" : "待审核 · 点击通过")}</button>}</form>
                     </summary>
-                    <form action={updateCard.bind(null, space)} className="space-y-4 border-t border-line px-5 py-4">
-                      <input type="hidden" name="cardId" value={c.id} />
+                    <form id={`delete-${c.id}`} action={deleteCard.bind(null, space)}><input type="hidden" name="cardId" value={c.id} /></form>
+                    <SaveForm fields={cardFields(c)} labels={cardLabels} save={updateCard.bind(null, space, c.id)} className="space-y-4 border-t border-line px-5 py-4">
                       <div className="grid gap-4 sm:grid-cols-3">
-                        <Field label={t("型号")}><input name="model" className="input" defaultValue={c.model} /></Field>
-                        <Field label={t("名称")}><input name="name" className="input" defaultValue={c.name} /></Field>
-                        <Field label={t("类别")}><input name="category" className="input" defaultValue={c.category ?? ""} /></Field>
+                        <Field label={t("型号")}><FormInput name="model" className="input" /></Field>
+                        <Field label={t("名称")}><FormInput name="name" className="input" /></Field>
+                        <Field label={t("类别")}><FormInput name="category" className="input" /></Field>
                       </div>
-                      <Field label={t("一句话描述")}><input name="description" className="input" defaultValue={c.description ?? ""} /></Field>
+                      <Field label={t("一句话描述")}><FormInput name="description" className="input" /></Field>
                       <div className="grid gap-4 sm:grid-cols-4">
                         {(["priceRange", "moq", "leadTime", "packing"] as const).map((k) => (
-                          <Field key={k} label={<>{t({ priceRange: "价格", moq: "MOQ", leadTime: "交期", packing: "包装" }[k])} {source(c[k]?.source)}</>}><input name={k} className="input" defaultValue={c[k]?.value ?? ""} /></Field>
+                          <Field key={k} label={<>{t({ priceRange: "价格", moq: "MOQ", leadTime: "交期", packing: "包装" }[k])} {source(c[k]?.source)}</>}><FormInput name={k} className="input" /></Field>
                         ))}
                       </div>
-                      <Field label={<>{t("认证（逗号分隔）")}{source(c.certs?.source)}</>}><input name="certs" className="input" defaultValue={c.certs?.value.join(", ") ?? ""} /></Field>
+                      <Field label={<>{t("认证（逗号分隔）")}{source(c.certs?.source)}</>}><FormInput name="certs" className="input" /></Field>
                       <div>
                         <div className="label mb-2">{t("参数")}</div>
-                        <div className="grid gap-4 sm:grid-cols-2 sm:gap-2">
-                          {[...Object.entries(c.specs), ["", { value: "" }] as const].slice(0, 20).map(([k, v], i) => (
-                            <div key={i} className="flex flex-wrap items-center gap-2 text-[14px] sm:flex-nowrap">
-                              <input name={`spec_key_${i}`} defaultValue={k} placeholder={t("参数名")} className="input sm:!w-[40%]" />
-                              <input name={`spec_val_${i}`} defaultValue={v.value} placeholder={t("值")} className="input" />
-                              {source((v as CardField).source)}
-                            </div>
-                          ))}
-                        </div>
+                        <SpecRows sources={Object.fromEntries(Object.entries(c.specs).map(([k, v]) => [k, source(v.source)]))} />
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-3">
-                        <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" name="approved" defaultChecked={c.approved} /> {t("已审核，AI 可以引用")}</label>
+                        <label className="flex items-center gap-2 text-[14px]"><FormCheck name="approved" /> {t("已审核，AI 可以引用")}</label>
                         <div className="flex gap-2">
-                          <button className="btn-primary h-8" type="submit">{t("保存")}</button>
-                          <button className="btn-ghost h-8" type="submit" formAction={deleteCard.bind(null, space)}>{t("删除卡片")}</button>
+                          <SaveButton className="btn-primary h-8">{t("保存")}</SaveButton>
+                          <button className="btn-ghost h-8" type="submit" form={`delete-${c.id}`}>{t("删除卡片")}</button>
                         </div>
                       </div>
-                    </form>
+                    </SaveForm>
                   </details>
                 </li>
               ))}
@@ -216,15 +215,14 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
               </table>
             )}
           </section>
-          <form action={addTerm.bind(null, space)} className="card space-y-4">
+          <TermForm space={space}>
             <div className="label">{t("添加术语")}</div>
             <Field label={t("术语（原文）")}><input name="term" required className="input" placeholder={t("K-Series / E1 板材 / Kaiyue")} /></Field>
             <div className="grid grid-cols-2 gap-3">
               {LANGS.filter((l) => l.code !== "zh-CN").map((l) => <Field key={l.code} label={l.label}><input name={`t_${l.code}`} className="input" placeholder={t("留空 = 原样保留")} /></Field>)}
             </div>
             <Field label={t("备注")}><input name="note" className="input" /></Field>
-            <button className="btn-primary" type="submit">{t("保存")}</button>
-          </form>
+          </TermForm>
         </div>
       )}
     </InSpace>

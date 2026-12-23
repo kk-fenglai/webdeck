@@ -11,22 +11,32 @@ import { logMail } from "@/lib/errors";
 import { postWebhook, testCode } from "@/lib/webhook";
 import { appUrl } from "@/lib/urls";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
-import { parseTheme } from "@webdeck/deck";
 import type { DocDefaults } from "@/lib/slides/types";
+import type { Edits, FormSaved } from "@/lib/form-edits";
+import { brandFields, docDefaultFields } from "@/lib/form-fields";
+import { isEdits, saveForm, toWrite } from "@/lib/save-form";
+import { errorQuery, msg } from "@/lib/i18n/errors";
 
-export async function updateBrand(space: string, formData: FormData) {
+export async function updateBrand(space: string, edits: Edits): Promise<FormSaved> {
   const m = await requireSpaceAdmin(space);
-  const s = (k: string) => String(formData.get(k) ?? "").trim();
-  const name = s("name") || m.org.name;
-  // filling in a company turns a personal space into that company's
-  const personalOf = s("companyName") || name !== m.org.name ? undefined : m.org.settings.personalOf;
-  await db.update(orgs).set({
-    name,
-    brand: { ...m.org.brand, companyName: s("companyName"), primary: s("primary") || DEFAULT_BRAND.primary, secondary: s("secondary") || DEFAULT_BRAND.secondary, website: s("website") },
-    settings: { ...m.org.settings, personalOf, repeatNotifyMinutes: Math.max(0, parseInt(s("repeatNotifyMinutes") || "60", 10) || 60), defaultLang: s("defaultLang") || "en", defaultTheme: parseTheme(s("defaultTheme"), m.org.settings.defaultTheme, "vault") },
-  }).where(eq(orgs.id, m.org.id));
-  revalidatePath("/settings");
-  redirect("/settings?saved=brand");
+  if (!isEdits(edits)) redirect(`/settings?${errorQuery(msg("form.outdated"))}`);
+  const saved = await saveForm(async (tx) => {
+    const [o] = await tx.select().from(orgs).where(eq(orgs.id, m.org.id)).for("update");
+    const set = toWrite(edits, brandFields(o));
+    const s = (k: string) => set[k]?.trim();
+    const brand = { ...o.brand }, settings = { ...o.settings };
+    for (const k of ["companyName", "website"] as const) if (k in set) brand[k] = s(k);
+    for (const k of ["primary", "secondary"] as const) if (k in set) brand[k] = s(k) || DEFAULT_BRAND[k];
+    if ("defaultLang" in set) settings.defaultLang = s("defaultLang") || "en";
+    if ("repeatNotifyMinutes" in set) settings.repeatNotifyMinutes = Math.max(0, parseInt(s("repeatNotifyMinutes") || "60", 10) || 60);
+    const name = s("name") || o.name;
+    // filling in a company turns a personal space into that company's
+    if (brand.companyName || name !== o.name) delete settings.personalOf;
+    const [now] = await tx.update(orgs).set({ name, brand, settings }).where(eq(orgs.id, o.id)).returning();
+    return brandFields(now);
+  });
+  if (saved.ok) revalidatePath("/settings");
+  return saved;
 }
 
 export async function invite(space: string, formData: FormData) {
@@ -114,15 +124,23 @@ export async function testChannel(space: string, formData: FormData) {
 }
 
 /** Company defaults for new reports (spec 6.9). Org admins only. */
-export async function saveDocDefaults(space: string, input: DocDefaults) {
+export async function saveDocDefaults(space: string, edits: Edits): Promise<FormSaved> {
   const m = await requireSpaceAdmin(space);
-  const docDefaults: DocDefaults = {
-    externalShare: !!input.externalShare,
-    addCollaborators: input.addCollaborators === "manage" ? "manage" : "edit",
-    internalOnly: !!input.internalOnly,
-    download: input.download === "edit" ? "edit" : "download",
-    watermark: !!input.watermark,
-  };
-  await db.update(orgs).set({ settings: { ...m.org.settings, docDefaults } }).where(eq(orgs.id, m.org.id));
-  revalidatePath("/settings/departments");
+  const saved = await saveForm(async (tx) => {
+    const [o] = await tx.select().from(orgs).where(eq(orgs.id, m.org.id)).for("update");
+    const now = docDefaultFields(o);
+    const d = { ...now, ...toWrite(edits, now) };
+    const docDefaults: DocDefaults = {
+      externalShare: d.externalShare === "on",
+      addCollaborators: d.addCollaborators === "manage" ? "manage" : "edit",
+      internalOnly: d.internalOnly === "on",
+      download: d.download === "edit" ? "edit" : "download",
+      watermark: d.watermark === "on",
+    };
+    const settings = { ...o.settings, docDefaults };
+    await tx.update(orgs).set({ settings }).where(eq(orgs.id, o.id));
+    return docDefaultFields({ settings });
+  });
+  if (saved.ok) revalidatePath("/settings/departments");
+  return saved;
 }

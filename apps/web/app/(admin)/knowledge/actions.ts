@@ -1,12 +1,18 @@
 "use server";
+import { isDeepStrictEqual } from "node:util";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { and, eq, inArray } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { db, withTransaction } from "@/lib/db";
 import { glossary, knowledgeFiles, productCards, type CardField, type CardSource, type PageText } from "@/lib/db/schema";
 import { requireSpace, requireSpaceAdmin } from "@/lib/tenant";
-import { describeFailure, describeReadError } from "@/lib/errors";
+import { describeFailure, describeReadError, UserError } from "@/lib/errors";
+import type { Edits, Fields, FormSaved } from "@/lib/form-edits";
+import { cardFields, termFields } from "@/lib/form-fields";
+import { saveForm, toWrite } from "@/lib/save-form";
+import { SPEC_FIELD } from "@/lib/knowledge/cards";
+import { cardPatch, splitCerts } from "@/lib/knowledge/card-form";
 import { deleteObject } from "@/lib/storage";
 import { kindFromName } from "@/lib/extract/text";
 import { takeUpload } from "@/lib/uploads";
@@ -91,34 +97,21 @@ export async function deleteFile(space: string, formData: FormData) {
   redirect("/knowledge");
 }
 
-function field(formData: FormData, k: string, prev?: CardField | null): CardField | null {
-  const v = String(formData.get(k) ?? "").trim();
-  if (!v) return null;
-  return { value: v, source: prev?.value === v ? prev.source : undefined };
-}
-
-export async function updateCard(space: string, formData: FormData) {
+/** Saves the fields of a card that were changed in its form. */
+export async function updateCard(space: string, cardId: string, edits: Edits): Promise<FormSaved> {
   const m = await requireSpace(space);
-  const id = String(formData.get("cardId"));
-  const [c] = await db.select().from(productCards).where(and(eq(productCards.id, id), eq(productCards.orgId, m.org.id))).limit(1);
-  if (!c) return;
-  const s = (k: string) => String(formData.get(k) ?? "").trim();
-  const certs = s("certs").split(/[,，;/、]/).map((x) => x.trim()).filter(Boolean);
-  // specs come as spec_key_N / spec_val_N pairs
-  const specs: typeof c.specs = {};
-  for (let i = 0; i < 20; i++) {
-    const k = s(`spec_key_${i}`), v = s(`spec_val_${i}`);
-    if (k && v) specs[k] = { value: v, source: c.specs[k]?.value === v ? c.specs[k]?.source : undefined };
-  }
-  await db.update(productCards).set({
-    model: s("model") || c.model, name: s("name") || c.name, category: s("category") || null, description: s("description") || null, specs,
-    priceRange: field(formData, "priceRange", c.priceRange), moq: field(formData, "moq", c.moq), leadTime: field(formData, "leadTime", c.leadTime), packing: field(formData, "packing", c.packing),
-    certs: certs.length ? { value: certs, source: c.certs?.value.join() === certs.join() ? c.certs.source : undefined } : null,
-    approved: formData.get("approved") === "on", approvedBy: formData.get("approved") === "on" ? m.user.id : null, approvedAt: formData.get("approved") === "on" ? new Date() : null,
-    updatedAt: new Date(),
-  }).where(eq(productCards.id, id));
-  revalidatePath("/knowledge");
-  redirect(`/knowledge?tab=cards&saved=${id}`);
+  if (edits === undefined) redirect(`/knowledge?tab=cards&${errorQuery(msg("form.outdated"))}`);
+  const saved = await saveForm(async (tx) => {
+    const [c] = await tx.select().from(productCards).where(and(eq(productCards.id, cardId), eq(productCards.orgId, m.org.id))).for("update");
+    if (!c) throw new UserError(msg("card.missing"));
+    const set = toWrite(edits, cardFields(c), (name) => name.startsWith(SPEC_FIELD));
+    // updatedAt marks a card someone edited
+    if (!Object.keys(set).length) return cardFields(c);
+    const [now] = await tx.update(productCards).set({ ...cardPatch(c, set, m.user.id), updatedAt: new Date() }).where(eq(productCards.id, c.id)).returning();
+    return cardFields(now);
+  });
+  if (saved.ok) revalidatePath("/knowledge");
+  return saved;
 }
 
 export async function setApproved(space: string, formData: FormData) {
@@ -155,22 +148,44 @@ export async function createCard(space: string, formData: FormData) {
   const f = (k: string): CardField | null => (s(k) ? { value: s(k), source: manual } : null);
   await db.insert(productCards).values({
     orgId: m.org.id, model: s("model"), name: s("name") || s("model"), category: s("category") || null, description: s("description") || null, specs: {},
-    priceRange: f("priceRange"), moq: f("moq"), leadTime: f("leadTime"), packing: null, certs: s("certs") ? { value: s("certs").split(/[,，;/、]/).map((x) => x.trim()).filter(Boolean), source: manual } : null,
+    priceRange: f("priceRange"), moq: f("moq"), leadTime: f("leadTime"), packing: null, certs: s("certs") ? { value: splitCerts(s("certs")), source: manual } : null,
     sources: [manual], approved: true, approvedBy: m.user.id, approvedAt: new Date(),
   });
   revalidatePath("/knowledge");
   redirect("/knowledge?tab=cards");
 }
 
-export async function addTerm(space: string, formData: FormData) {
+/** `known`: what the glossary says about this term already; nothing was written. */
+export type TermSaved = { ok: true } | { ok: false; error: Message; known?: Fields };
+
+/**
+ * Adds a term. When the glossary has it, its entry comes back first, and `seen` is that entry once the person decided to
+ * put theirs over it: only the languages they filled in are replaced.
+ */
+export async function addTerm(space: string, input: string, filled: Fields, seen?: Fields): Promise<TermSaved> {
   const m = await requireSpace(space);
-  const term = String(formData.get("term") ?? "").trim();
-  if (!term) return;
-  const translations: Record<string, string> = {};
-  for (const [k, v] of formData.entries()) { const mm = k.match(/^t_(.+)$/); if (mm && String(v).trim()) translations[mm[1]] = String(v).trim(); }
-  await db.insert(glossary).values({ orgId: m.org.id, term, translations, note: String(formData.get("note") ?? "").trim() || null }).onConflictDoUpdate({ target: [glossary.orgId, glossary.term], set: { translations, note: String(formData.get("note") ?? "").trim() || null } });
+  if (filled === undefined) redirect(`/knowledge?tab=glossary&${errorQuery(msg("form.outdated"))}`);
+  const term = String(input).trim();
+  if (!term) return { ok: false, error: msg("content.invalid") };
+  const mine = Object.fromEntries(Object.entries(filled).map(([name, v]) => [name, String(v).trim()]).filter(([name, v]) => v && (name === "note" || /^t_[\w-]+$/.test(name))));
+  const entry = (fields: Fields) => ({
+    translations: Object.fromEntries(Object.entries(fields).filter(([name]) => name !== "note").map(([name, v]) => [name.slice(2), v])), note: fields.note || null,
+  });
+  const known = await withTransaction(async (tx): Promise<Fields | null> => {
+    const added = await tx.insert(glossary).values({ orgId: m.org.id, term, ...entry(mine) }).onConflictDoNothing().returning({ id: glossary.id });
+    if (added.length) return null;
+    const [g] = await tx.select().from(glossary).where(and(eq(glossary.orgId, m.org.id), eq(glossary.term, term))).for("update");
+    if (!g) throw new Error("the term was removed meanwhile");
+    const now = termFields(g);
+    // an earlier try did arrive and only its answer was lost
+    if (Object.entries(mine).every(([name, v]) => now[name] === v)) return seen || isDeepStrictEqual(now, { note: "", ...mine }) ? null : now;
+    if (!seen || !isDeepStrictEqual({ ...seen }, now)) return now;
+    await tx.update(glossary).set(entry({ ...now, ...mine })).where(eq(glossary.id, g.id));
+    return null;
+  });
+  if (known) return { ok: false, error: msg("term.exists", { name: term }), known };
   revalidatePath("/knowledge");
-  redirect("/knowledge?tab=glossary");
+  return { ok: true };
 }
 
 export async function removeTerm(space: string, formData: FormData) {
