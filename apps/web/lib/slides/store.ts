@@ -106,7 +106,7 @@ export async function saveTurn(opts: {
     const current = Object.fromEntries(valueRows.map((r) => [r.key, r.data]));
     const currentCharts = Object.fromEntries(chartRows.map((r) => [r.key, r.data]));
     const checked = checkDerived(incomingValues, current);
-    const validation = validateValues(checked.values, sources, opts.userText, cards, cardFiles);
+    const validation = validateValues(checked.values, sources, opts.userText, cards, cardFiles, current);
     const charts = pickCharts(currentCharts, incomingCharts, markdown, scope);
     const carried = scope === "deck" ? carryReferencedValues(current, validation.values, markdown, Object.values(charts)) : [];
     const merged = mergeValues(current, [...carried, ...validation.values], { scope });
