@@ -206,24 +206,33 @@ for (const [what, markdown] of Object.entries(OLD)) SCENARIOS[`9 old text: ${wha
   await shot(`old-${what.replaceAll(" ", "-")}`);
 } };
 
-/** Where the keys go in Firefox after a click from the page into the box, and whether taking contenteditable away during focusout has a part in it. */
-for (const how of ["as it is", "contenteditable taken away later", "clicked twice"]) SCENARIOS[`probe ${how}`] = { checks: 0, only: "firefox-desktop", async run({ page, pick, box, frame }) {
-  await pick(2); await page.waitForTimeout(1200);
-  if (how.startsWith("content")) await frame.locator("body").evaluate((b: any) => {
-    const proto = b.ownerDocument.defaultView.Element.prototype, own = proto.removeAttribute;
-    proto.removeAttribute = function (name: string) { if (name === "contenteditable") setTimeout(() => own.call(this, name)); else own.call(this, name); };
-  });
-  const p = frame.locator("#slide-2 p").first();
-  await p.click(); await page.keyboard.press("End"); await page.keyboard.insertText("画"); await page.waitForTimeout(800);
-  await box.click(); if (how === "clicked twice") await box.click();
-  const state = async (when: string) => console.log(`PROBE ${how}, ${when}: ${JSON.stringify({
-    active: await page.evaluate(() => document.activeElement?.tagName),
-    inPage: await p.evaluate((e: any) => ({ hasFocus: e.ownerDocument.hasFocus(), active: e.ownerDocument.activeElement?.tagName, editable: e.isContentEditable, text: e.innerText })),
-    box: await box.inputValue(),
-  })}`);
-  await state("clicked"); await page.keyboard.press("b"); await page.waitForTimeout(400);
-  await state("a real key"); await page.keyboard.insertText("乙"); await page.waitForTimeout(400);
-  await state("insertText");
+/** One click from the page into the box: the keys and the caret go there. The second way lets go of the page before the click instead, to compare. */
+for (const how of ["as it is", "let go first"]) SCENARIOS[`3d one click into the box, ${how}`] = { checks: how === "as it is" ? 2 : 0, async run({ page, pick, box, frame, show, hide, engine, check }) {
+  if (how !== "as it is" && engine !== "firefox") return;
+  await pick(2); await show(); await box.click(); await box.evaluate((e: any) => e.setSelectionRange(0, 0)); await hide(); await page.waitForTimeout(1200);
+  if (how !== "as it is") await page.evaluate(() => document.addEventListener("pointerdown", () => { if (document.activeElement?.tagName === "IFRAME") { (document.activeElement as HTMLElement).blur(); window.focus(); } }, true));
+  await frame.locator("#slide-2 p").first().click(); await page.keyboard.press("End"); await page.keyboard.insertText("画"); await page.waitForTimeout(800);
+  await show(); await box.click();
+  const caret = await box.evaluate((e: any) => ({ active: document.activeElement?.tagName, at: e.selectionStart, of: e.value.length }));
+  await page.keyboard.press("b"); await page.waitForTimeout(400);
+  const now = await box.inputValue();
+  console.log(`PROBE ${engine} ${how}: ${JSON.stringify({ caret, now })}`);
+  if (how !== "as it is") return;
+  check("the key goes into the box", now.replace("b", "") === "## 第二页标题\n\n正文乙。画\n\n后面一段。" && !now.includes("画b"), now);
+  check("the caret is where the click was, below the text", caret.at === caret.of, caret);
+} };
+/** Undo in a plain text field with no WebDeck near it: what the browser, driven like this, can do at all. */
+SCENARIOS["6b undo in a plain field"] = { checks: 0, async run({ page, engine }) {
+  for (const way of ["insertText", "typed"]) {
+    await page.goto("about:blank"); await page.setContent("<textarea>abc</textarea>");
+    const field = page.locator("textarea");
+    await field.click(); await page.keyboard.press("ControlOrMeta+a");
+    if (way === "typed") await page.keyboard.type("xyz"); else await page.keyboard.insertText("xyz");
+    const seen = [await field.inputValue()];
+    for (const key of ["Control+z", "Meta+z"]) { await page.keyboard.press(key); seen.push(await field.inputValue()); }
+    await field.evaluate(() => document.execCommand("undo")); seen.push(await field.inputValue());
+    console.log(`PLAIN ${engine} ${way}: ${seen.join(" > ")}`);
+  }
 } };
 
 const [user] = await db.insert(users).values({ email: "walk@example.com", name: "甲", lang: "zh" }).returning();

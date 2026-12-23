@@ -88,6 +88,15 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
     if (!inView) show(current);
   }, [current, show]);
 
+  // After text was edited in the page, Firefox leaves the keys there on the first click into a field outside it.
+  useEffect(() => {
+    const take = (e: MouseEvent) => {
+      if (frame.current && document.activeElement === frame.current) (e.target as Element).closest<HTMLElement>("input,textarea,select")?.focus();
+    };
+    document.addEventListener("click", take);
+    return () => document.removeEventListener("click", take);
+  }, []);
+
   // Coming back from present mode, the selected page wins over where the web page was left.
   useEffect(() => { if (shown.current !== undefined) place.current = null; }, [mode]);
 
