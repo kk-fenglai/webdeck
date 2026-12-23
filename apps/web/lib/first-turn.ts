@@ -2,10 +2,11 @@ import { readMessage, type Message } from "@/lib/i18n/errors";
 
 /**
  * The composer's sentence and uploaded files, handed to the studio and sent as its first chat turn. failed are the files
- * that could not be read, with the reason, which the studio shows and does not send. Kept in localStorage, per account as
- * the home draft is: the turn may wait there for an answer, and closing the tab must not lose what was written.
+ * that could not be read, with the reason, which the studio shows and does not send; one with an id is stored with the
+ * project all the same. Kept in localStorage, per account as the home draft is: the turn may wait there for an answer, and
+ * closing the tab must not lose what was written.
  */
-export type FirstTurn = { message: string; attachments: { id: string; name: string }[]; failed: { name: string; reason: Message }[] };
+export type FirstTurn = { message: string; attachments: { id: string; name: string }[]; failed: { id?: string; name: string; reason: Message }[] };
 
 export function firstTurnKey(userId: string, deckId: string): string {
   return `webdeck:first:${userId}:${deckId}`;
@@ -34,7 +35,7 @@ export function readFirstTurn(store: Pick<Storage, "getItem">, userId: string, d
       ? attachments.filter((a): a is { id: string; name: string } => !!a && typeof a.id === "string" && typeof a.name === "string").map((a) => ({ id: a.id, name: a.name }))
       : [];
     const lost = Array.isArray(failed)
-      ? failed.filter((f): f is { name: string; reason: unknown } => !!f && typeof f.name === "string").map((f) => ({ name: f.name, reason: readMessage(f.reason) }))
+      ? failed.filter((f): f is { id?: unknown; name: string; reason: unknown } => !!f && typeof f.name === "string").map((f) => ({ ...(typeof f.id === "string" ? { id: f.id } : {}), name: f.name, reason: readMessage(f.reason) }))
       : [];
     return { message, attachments: files, failed: lost };
   } catch {

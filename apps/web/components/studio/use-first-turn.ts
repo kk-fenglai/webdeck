@@ -38,7 +38,7 @@ export function useFirstTurn({ deckId, userId, begun, internal, still, send, onL
     if (first.current === undefined) {
       try { first.current = readFirstTurn(localStorage, userId, deckId); } catch { first.current = null; }
       const lost = first.current?.failed ?? [];
-      if (lost.length) now.current.onLost(lost.map((f, i) => ({ key: `first-${i}`, name: f.name, status: "failed", error: f.reason })));
+      if (lost.length) now.current.onLost(lost.map((f, i) => ({ key: `first-${i}`, id: f.id, name: f.name, status: "failed", error: f.reason })));
     }
     const turn = first.current;
     if (!turn) return;
