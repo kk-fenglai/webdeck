@@ -34,7 +34,7 @@ export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry
             <div className="whitespace-pre-wrap">{m.content}</div>
             {m.attachments.length > 0 && (
               <div className="mt-1 flex flex-wrap gap-1 text-xs">
-                {m.attachments.map((a) => <span key={a.id} className="rounded-full bg-background px-2 py-0.5">{a.name || t("文件已删除")}</span>)}
+                {m.attachments.map((a) => <span key={a.id} className="rounded-full bg-background px-2 py-0.5">{a.name || t("文件已移除")}</span>)}
               </div>
             )}
           </div>

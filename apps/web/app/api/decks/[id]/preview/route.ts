@@ -10,6 +10,7 @@ import { frameWrapper, wrapperCsp } from "@/lib/pages/frame";
 import { accessFor, requireLevel } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
 import { protectHtml } from "@/lib/slides/sharing";
+import { watermarkFor } from "@/lib/slides/watermark";
 import { appUrl } from "@/lib/urls";
 import { getLang } from "@/lib/i18n/server";
 
@@ -47,6 +48,6 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   }
   const html = await draftForReaders({ ...deck, lang: l, markdown }, m.org, { sources: download && req.nextUrl.searchParams.get("sources") === "1" });
   if (download) return htmlDownload(html, `${deck.title || "slides"}.html`);
-  const watermark = access.space?.watermark || access.docDefaults.watermark ? { name: m.user.name || m.user.email, date: new Date().toLocaleDateString("en-CA") } : null;
+  const watermark = await watermarkFor(m.user, access);
   return slidesResponse(protectHtml(html, { viewOnly: !canDownload, watermark }), { headers: { "cache-control": "private, no-store" } });
 }

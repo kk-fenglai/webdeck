@@ -156,6 +156,8 @@ html[data-theme="biennale-yellow"] {
   background: linear-gradient(90deg, var(--by-sun) 0 50%, rgba(0, 0, 0, 0) 50%), var(--wd-bg);
 }
 [data-theme="biennale-yellow"] .slide.split > h2 { grid-column: 1; grid-row: 1; margin-bottom: 26px; }
+/* min-width keeps the halves equal beside a wide table or line of code on the 1280 canvas, or the text leaves the sun
+ * panel, which is painted to exactly 50%. On a phone the runtime already holds the column */
 [data-theme="biennale-yellow"] .slide.split > .col { grid-column: 1; grid-row: 2; min-width: 0; }
 [data-theme="biennale-yellow"] .slide.split > .col ~ .col { grid-column: 2; grid-row: auto; }
 [data-theme="biennale-yellow"] .slide.split > .col:nth-of-type(2):last-of-type { grid-row: 1 / 3; }

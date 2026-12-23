@@ -1,5 +1,6 @@
 // What the Claude connector accepts as a page's content: the checks, and turning Claude's values into deck values. Pure.
 import { computeDerived, type DeckChart, type DeckData, type DeckValue, type DerivedOp } from "../../../../packages/deck/src/data";
+import { splitSlides } from "../../../../packages/deck/src/markdown";
 import { extractDocument } from "../pages/patch";
 
 export const MAX_SLIDES = 60;
@@ -46,7 +47,7 @@ export function contentProblem(slides: string[], data: DeckData): string | null 
   if (slides.reduce((n, s) => n + s.length, 0) > MAX_CHARS) return "The page is too long.";
   for (const [i, slide] of slides.entries()) {
     if (!slide.trim()) return `Slide ${i + 1} is empty.`;
-    if (/^---\s*$/m.test(slide.replace(/^(```|~~~)[\s\S]*?^\1\s*$/gm, ""))) return `Slide ${i + 1} contains a line with only "---", which would split it in two. Give each slide as its own item instead.`;
+    if (splitSlides(slide).length > 1) return `Slide ${i + 1} contains a line with only "---", which would split it in two. Give each slide as its own item instead.`;
     for (const key of refs(slide, /\{\{v[:：]\s*([\w.-]+)\s*\}\}/g)) if (!data.values[key]) return `Slide ${i + 1} uses {{v:${key}}} but no value "${key}" is defined. Pass it in "values".`;
     for (const key of refs(slide, /\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g)) if (!data.charts[key]) return `Slide ${i + 1} uses {{chart:${key}}} but no chart "${key}" is defined. Pass it in "charts".`;
   }
