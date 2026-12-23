@@ -13,6 +13,8 @@ const PARAMS = {
   reply: "reply",
   /** Names of columns in someone's file. */
   columns: "names",
+  /** Ids of projects. */
+  decks: "names",
   /** Another entry of this list. */
   reason: "message",
 } as const;
@@ -166,6 +168,10 @@ export const ERRORS = {
   // what a file's product cards were made without (kept with the file, which was read)
   "cards.skipped": { zh: "这些列像内部信息，没有收进产品卡片：{columns}", en: "These columns look internal and were left out of the product cards: {columns}" },
   "cards.adding": { zh: "正在把这些列加进产品卡片：{columns}", en: "These columns are being added to the product cards: {columns}" },
+
+  // kept with an attached file that was read: the projects that include its internal columns (lib/slides/internal-choice.ts)
+  "source.internalFor": { zh: "这些工程把文件里的内部列交给 AI：{decks}", en: "These projects give the file's internal columns to the AI: {decks}" },
+  "source.choice": { zh: "没有记住你的选择，请再试一次", en: "Your choice was not saved. Please try again" },
 
   // why a number or chart the AI wrote was left out; follows "「…」没有采用："
   "value.unsourced": { zh: "没有来源文件，对话里也没有这个数", en: "it has no source file, and the number is not in the conversation" },

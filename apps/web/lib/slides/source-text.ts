@@ -1,6 +1,7 @@
 // The source-file section of the report prompt. Pure, no DB.
 import { sheetsToPrompt } from "../extract/sheets";
 import type { SourceFile } from "./sources";
+import { internalNames, sentFile } from "./withheld";
 
 /** Ends the source text when it was cut to fit; the system prompt tells the model what it means. */
 export const SOURCE_TRUNCATED = "(来源文字过长，后面的内容没有发送)";
@@ -8,10 +9,22 @@ export const SOURCE_TRUNCATED = "(来源文字过长，后面的内容没有发�
 /** About 120k characters of source text per turn; the rest is cut and marked with SOURCE_TRUNCATED. */
 export const MAX_SOURCE_CHARS = 120_000;
 
-/** One file's text for a prompt: a spreadsheet as its cells with addresses, a document as its pages. */
+/** For the system prompts: a document has no columns to leave out, so the model is asked to. */
+export const INTERNAL_RULE = `What a file marks as internal, confidential or not to be shared (内部, 勿外传, "do not share") is for the company alone: leave it out of what readers see, unless the instruction asks for it or the file's text here says that the company included it. When you leave something out for this reason, name it in the reply without its figures. A mark on a whole document does not stop you from using it: then leave out only the details that carry a mark of their own.`;
+
+/** Says at the top of a spreadsheet, where no cut reaches it, what was left out and why. */
+function internalNote(f: SourceFile): string {
+  const names = internalNames(f.sheets).map((n) => JSON.stringify(n)).join(", ");
+  if (!names) return "";
+  return f.withInternal
+    ? `The company looked at these internal columns or lines and included them: ${names}. Use them where the instruction calls for them.\n`
+    : `Left out on purpose, because they look internal to the company: the columns or lines ${names}. They are not missing data. Do not guess or work out their figures, and write nothing about them in the page, no placeholder either. If the instruction needs them, say in the reply that they were left out and can be included beside the file.\n`;
+}
+
+/** One file's text for a prompt: a spreadsheet as its cells with addresses, less what is internal; a document as its pages. */
 export function sourceBody(f: SourceFile): string {
   return f.sheets?.length
-    ? `Sheets (cell address = shown text):\n${sheetsToPrompt(f.sheets)}`
+    ? `${internalNote(f)}Sheets (cell address = shown text):\n${sheetsToPrompt(sentFile(f).sheets!)}`
     : f.pages.map((p) => `[page ${p.page}]\n${p.text}`).join("\n\n") || "(empty)";
 }
 

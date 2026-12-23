@@ -40,7 +40,7 @@ const TOOLS = [
   }),
   tool({
     name: "read_page",
-    description: 'Returns one page: its kind, its status, and the revision that update_page needs. Slides come back as Markdown with their values and charts; a Free page comes back as its HTML document in "html", which is the way to check its text (in WebDeck it renders in a sandboxed frame that browser tools cannot read). Also the sources it was written from. Always read a page before changing it. The status is "generating" while WebDeck is still writing the page (wait 15 seconds and read again), "ready" when it is written, and "failed" with the reason in "error" when the last generation did not finish. A generation cut off by a WebDeck restart is restarted once by itself, and reads as "generating" meanwhile.',
+    description: 'Returns one page: its kind, its status, and the revision that update_page needs. Slides come back as Markdown with their values and charts; a Free page comes back as its HTML document in "html", which is the way to check its text (in WebDeck it renders in a sandboxed frame that browser tools cannot read). Also the sources it was written from; "internal_columns" names what looks internal in a spreadsheet, and "internal_columns_included" says whether WebDeck\'s model was given it. Always read a page before changing it. The status is "generating" while WebDeck is still writing the page (wait 15 seconds and read again), "ready" when it is written, and "failed" with the reason in "error" when the last generation did not finish. A generation cut off by a WebDeck restart is restarted once by itself, and reads as "generating" meanwhile.',
     input: z.object({ id: z.string() }), run: (m, a, later) => readPage(m, a.id, (deck) => resumeGeneration(m, deck, later)),
   }),
   tool({
@@ -61,6 +61,7 @@ const TOOLS = [
       file_ids: z.array(z.string()).max(MAX_SOURCES).optional().describe("ids of files uploaded beforehand; see this server's instructions for the upload command"),
       mode: z.enum(["read", "present"]).optional().describe('slides only, and either way the result is slides, never a Free page: "read" (the default) words the slides to be read on screen without a speaker; "present" writes them to be presented aloud'),
       theme: Theme,
+      include_internal_columns: z.boolean().optional().describe("spreadsheet columns that look internal to the company (cost, margin, purchase price, \"do not share\") are left out of what WebDeck's model reads, and named in \"left_out\". Pass true only when the user has asked for them in the page, for example for an internal report"),
     }),
     run: (m, a, later) => startGeneration(m, a, later),
   }),
@@ -113,6 +114,7 @@ Having WebDeck write the page (generate_page)
 - "urls" must be reachable from the public internet; addresses inside a private network are refused.
 - generate_page answers at once and the page is written afterwards. ${POLL} If WebDeck restarts meanwhile, the generation starts again once by itself.
 - When the status is "ready", check "sources" in what read_page returns: tell the user about any source with "read": false and its reason. When it is "failed", tell the user the reason in "error".
+- Columns of a spreadsheet that look internal (cost, margin, purchase price, "do not share") are not given to WebDeck's model. The upload's answer names them in "internal_columns", generate_page in "left_out", and read_page in "sources", also for a file behind a URL. Tell the user which were left out. When they want them in the page, call generate_page again with "include_internal_columns": true. Columns in "text" are not recognised, and neither are those in a PDF or Word file: there the model is only told to leave out what is marked as internal.
 - WebDeck's model writes only what the material, the instruction and the company's reviewed product cards in WebDeck say, and marks what is missing as a placeholder. Do not put facts in the instruction that the user did not give you.
 
 Writing the slides

@@ -8,7 +8,7 @@ import { ERRORS, errorInUrl, errorQuery, msg, packMessage, readMessage, sentence
 const HAN = /[㐀-鿿，。；：（）「」]/;
 const UNKNOWN = msg("unknown");
 const nested = msg("file.unsupported", { ext: "xyz" });
-const SAMPLE: Record<string, unknown> = { n: 7, max: 9, status: 503, name: "Lin", card: "K-200", field: "moq", sheet: "S1", cell: "B2", op: "pow", type: "guess", ext: "dwg", mime: "image/tiff", reply: "Which market?", columns: ["Cost"], reason: nested };
+const SAMPLE: Record<string, unknown> = { n: 7, max: 9, status: 503, name: "Lin", card: "K-200", field: "moq", sheet: "S1", cell: "B2", op: "pow", type: "guess", ext: "dwg", mime: "image/tiff", reply: "Which market?", columns: ["Cost"], decks: ["deck-1"], reason: nested };
 /** Every entry, with each parameter it names filled in. */
 const EVERY = (Object.keys(ERRORS) as ErrorCode[]).map((code) => {
   const names = [...ERRORS[code].zh.matchAll(/\{(\w+)\}/g)].map((m) => m[1]);

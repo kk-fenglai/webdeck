@@ -5,6 +5,7 @@ import { deckMessages, deckSources, deckVersions, departments, knowledgeFiles, p
 import { requireProject } from "@/lib/tenant";
 import { accessFor, levelFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
+import { internalColumnsOf } from "@/lib/slides/internal-choice";
 import { lockView } from "@/lib/pages/lock";
 import { currentPageVersion, loadPublication } from "@/lib/publish";
 import { htmlPlaceholders } from "@/lib/slides/placeholders";
@@ -70,6 +71,8 @@ export default async function FreePage({ params, searchParams }: { params: Promi
         attachments: msg.attachments.map((fid) => ({ id: fid, name: attachmentNames[fid] ?? "" })),
       }))}
       files={files}
+      internal={canEdit ? await internalColumnsOf(deck.id) : {}}
+      me={m.user.id}
       access={access}
       watermark={watermark}
       versions={versions.map((v) => ({ id: v.id, version: v.version, note: v.note ?? "", at: v.createdAt.toISOString() }))}

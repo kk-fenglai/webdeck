@@ -25,7 +25,7 @@ test("the server lists the page tools, generate_page and delete_page", async () 
 test("generate_page asks for one instruction, takes a title, the kind, text, URLs and file ids, and a reading or presenting mode for slides", async () => {
   const tool = (await list()).find((t) => t.name === "generate_page")!;
   assert.deepEqual(tool.inputSchema.required, ["instruction"]);
-  assert.deepEqual(Object.keys(tool.inputSchema.properties), ["instruction", "title", "kind", "text", "urls", "file_ids", "mode", "theme"]);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ["instruction", "title", "kind", "text", "urls", "file_ids", "mode", "theme", "include_internal_columns"]);
   assert.deepEqual(tool.inputSchema.properties.kind.enum, ["slides", "page"]);
   assert.deepEqual(tool.inputSchema.properties.mode.enum, ["read", "present"]);
   assert.equal(tool.inputSchema.properties.title.maxLength, 120);
