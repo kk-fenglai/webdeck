@@ -57,21 +57,29 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const slides = reportSlides(deck.markdown);
   if (slideIndex !== null && slideIndex >= slides.length) return NextResponse.json({ error: "slide not found" }, { status: 400 });
 
-  const [stored, data, sources, uiLang] = await Promise.all([
-    db.select({ id: deckMessages.id, role: deckMessages.role, content: deckMessages.content }).from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
-    loadDeckData(deck.id),
-    loadSources(deck.id),
-    getLang(),
-  ]);
-  if (unlinkedAttachments(attachments, sources.map((s) => s.id)).length) return NextResponse.json({ error: "bad attachments" }, { status: 400 });
+  const uiLang = await getLang();
   // One turn at a time, by anyone and also by this user (another tab, a double submit): the lock also tells a page
   // opened meanwhile that it is being written.
   if (!(await acquireLock(deck.id, m.user.id, { renew: false }))) {
     return NextResponse.json({ error: busyMessage(await lockHolderName(deck.id, m.user.id)) } satisfies Refused, { status: 409 });
   }
   const release = () => releaseLock(deck.id, m.user.id).catch((e) => logFailure("release page lock", e, { deck: deck.id }));
+  const read = () => Promise.all([
+    db.select({ id: deckMessages.id, role: deckMessages.role, content: deckMessages.content, attachments: deckMessages.attachments }).from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
+    loadDeckData(deck.id),
+    loadSources(deck.id),
+  ]);
   let userMessage: typeof deckMessages.$inferSelect;
+  let given: Awaited<ReturnType<typeof read>>;
   try {
+    // under the lock: a file cannot be removed from here on, so one that was removed is not in it
+    given = await read();
+    const [stored, , sources] = given;
+    const gone = unlinkedAttachments(attachments, sources.map((s) => s.id));
+    if (gone.length) {
+      await release();
+      return NextResponse.json({ error: msg("source.gone"), gone } satisfies Refused, { status: 409 });
+    }
     // Only a user message that never got a reply may be replaced (and only in this deck).
     const replaced = retryOf ? markFailedTurns(stored).find((s) => s.id === retryOf && s.failed) : undefined;
     if (replaced) await db.delete(deckMessages).where(and(eq(deckMessages.id, replaced.id), eq(deckMessages.deckId, deck.id)));
@@ -81,6 +89,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     throw e;
   }
 
+  const [stored, data, sources] = given;
   return turnResponse(async (send) => {
     send({ type: "turn", messageId: userMessage.id });
     // released before the last event: whoever hears that the turn ended may start the next one at once

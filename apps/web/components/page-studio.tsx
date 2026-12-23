@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { FileText, Send } from "lucide-react";
+import { Send } from "lucide-react";
 import { ContentFrame } from "@/components/content-frame";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
@@ -9,7 +9,7 @@ import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/
 import { VersionList } from "@/components/slides-menus";
 import type { StudioMessage } from "@/components/slides-studio";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
-import { AttachmentChips, useAttachments } from "@/components/studio/attachments";
+import { AttachmentChips, sourceList, useSources } from "@/components/studio/sources";
 import { AskInternal, InternalNotes, useInternalColumns } from "@/components/studio/internal-columns";
 import { useFirstTurn } from "@/components/studio/use-first-turn";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
@@ -72,7 +72,6 @@ export function PageStudio(props: PageStudioProps) {
   const [panel, setPanel] = useState<PanelKey>(query.panel);
   const [dialog, setDialog] = useState<DialogKey | null>(query.dialog);
   const [messages, setMessages] = useState(props.messages);
-  const [files, setFiles] = useState(props.files);
   const [turn, setTurn] = useState<TurnPhase | null>(null);
   /** When the turn in flight started and last sent something. */
   const [clock, setClock] = useState({ startedAt: 0, heardAt: 0 });
@@ -81,7 +80,8 @@ export function PageStudio(props: PageStudioProps) {
   const [text, setText] = useState("");
   const [dragging, setDragging] = useState(false);
   const internal = useInternalColumns(deck.id, props.internal);
-  const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/slides/${deck.id}/files`, deck.space, (id, name, columns) => { setFiles((x) => ({ ...x, [id]: name })); internal.learn(id, columns); });
+  const sources = useSources({ deckId: deck.id, space: deck.space, initial: props.files, internal });
+  const { files, attachments, setAttachments, upload, uploading, ready } = sources;
   const abort = useRef<AbortController | null>(null);
   const generating = turn !== null;
 
@@ -129,6 +129,9 @@ export function PageStudio(props: PageStudioProps) {
         setMessages(before);
         setText(message);
         setAttachments(sent.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
+        // or a file of it was removed in another window: the rest is offered again
+        const { error, gone = [] } = await res.json().catch(() => ({})) as { error?: unknown; gone?: string[] };
+        if (gone.length) sources.gone(gone, readMessage(error));
         void refreshLock();
         return;
       }
@@ -175,7 +178,7 @@ export function PageStudio(props: PageStudioProps) {
 
   // The composer on /home leaves its sentence and files for the first turn.
   const { asking, start } = useFirstTurn({
-    deckId: deck.id, userId: props.me, begun: props.messages.length > 0, internal, onLost: setAttachments,
+    deckId: deck.id, userId: props.me, begun: props.messages.length > 0, internal, still: sources.still, onLost: setAttachments,
     send: (first) => void send(first.message, first.attachments),
   });
 
@@ -244,24 +247,11 @@ export function PageStudio(props: PageStudioProps) {
     </>
   );
 
-  const fileList = Object.entries(files);
-  const assets = fileList.length > 0 && (
-    <div className="pb-3">
-      <div className="px-5 pb-1.5 pt-4 text-xs text-muted">{t("素材")}</div>
-      <ul className="flex flex-col gap-0.5 px-3">
-        {fileList.map(([id, name]) => (
-          <li key={id} title={name} className="flex h-9 items-center gap-2.5 px-2.5 text-sm">
-            <FileText size={16} className="shrink-0 text-muted" />
-            <span className="min-w-0 truncate">{name}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+  const assets = sourceList({ sources, canEdit, writing: generating || heldBy !== null, of: "page" });
 
   const timeline = markFailedTurns(messages);
   const last = timeline.at(-1);
-  const retry = (m: StudioMessage) => void send(m.content, m.attachments.filter((a) => a.name), m.id);
+  const retry = (m: StudioMessage) => void send(m.content, sources.still(m.attachments), m.id);
   const status: TurnProgress | null = turn ? { ...turnStep(turn), startedAt: clock.startedAt, slowAt: clock.heardAt + SLOW_STEP_MS }
     : heldBy !== null ? { title: heldBy, detail: t("写好后会自动显示在这里"), startedAt: lock.startedAt, slowAt: (lock.startedAt ?? Infinity) + SLOW_TURN_MS } : null;
   function turnStep(phase: TurnPhase): TurnStep {
@@ -291,7 +281,7 @@ export function PageStudio(props: PageStudioProps) {
 
   const chips = <>
     <InternalNotes files={files} internal={internal} disabled={generating || heldBy !== null || asking !== null} />
-    <AttachmentChips attachments={attachments} onRemove={(key) => setAttachments((xs) => xs.filter((x) => x.key !== key))} />
+    <AttachmentChips sources={sources} writing={generating || heldBy !== null} of="page" />
   </>;
   const composer = (
     <div className={`rounded-[28px] ${dragging ? "bg-surface" : ""}`}
@@ -325,7 +315,7 @@ export function PageStudio(props: PageStudioProps) {
         title={deck.title}
         subtitle={deck.department || undefined}
         actions={actions}
-        assets={assets || undefined}
+        assets={assets}
         canvas={canvas}
         panels={panels}
         panel={panel}

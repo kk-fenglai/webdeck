@@ -29,7 +29,6 @@ const paper = (name: string, kind: "pdf" | "image", text: string) => stored(name
 
 /** What the cross beside a file does. */
 async function remove(id: string, fileId: string, as?: string): Promise<{ status: number; body: Record<string, unknown> }> {
-  if (!routes().remove) return { status: 0, body: {} };
   const { status, text } = await ask(routes().remove, id, { fileId }, as);
   return { status, body: JSON.parse(text) };
 }

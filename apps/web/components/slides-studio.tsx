@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
-import { Check, FileText, Play, Send, Trash2 } from "lucide-react";
+import { Check, Play, Send, Trash2 } from "lucide-react";
 import { buildDeck, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
@@ -19,7 +19,7 @@ import { heldText, useLock } from "@/components/studio/use-lock";
 import { ThemeGrid } from "@/components/theme-grid";
 import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
-import { AttachmentChips, useAttachments } from "@/components/studio/attachments";
+import { AttachmentChips, sourceList, useSources } from "@/components/studio/sources";
 import { AskInternal, InternalNotes, useInternalColumns } from "@/components/studio/internal-columns";
 import { useFirstTurn } from "@/components/studio/use-first-turn";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
@@ -110,7 +110,6 @@ export function SlidesStudio(props: StudioProps) {
   const [editedOver, setEditedOver] = useState<DeckData | null>(null);
   const [theme, setTheme] = useState({ slug: deck.theme, css: props.themeCss });
   const [messages, setMessages] = useState(props.messages);
-  const [files, setFiles] = useState(props.files);
   const [turn, setTurn] = useState<Turn | null>(null);
   /** When the turn in flight started and last sent something. */
   const [clock, setClock] = useState({ startedAt: 0, heardAt: 0 });
@@ -134,7 +133,8 @@ export function SlidesStudio(props: StudioProps) {
   const analyticsRef = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
   const internal = useInternalColumns(deck.id, props.internal);
-  const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/slides/${deck.id}/files`, deck.space, (id, name, columns) => { setFiles((x) => ({ ...x, [id]: name })); internal.learn(id, columns); });
+  const sources = useSources({ deckId: deck.id, space: deck.space, initial: props.files, internal });
+  const { files, attachments, setAttachments, upload, uploading, ready } = sources;
   const [dragging, setDragging] = useState(false);
   /** A PDF being made, or why the last one was not. */
   const [pdf, setPdf] = useState<"busy" | Message | null>(null);
@@ -295,6 +295,9 @@ export function SlidesStudio(props: StudioProps) {
         setMessages(before);
         setText(message);
         setAttachments(attachments.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
+        // or a file of it was removed in another window: the rest is offered again
+        const { error, gone = [] } = await res.json().catch(() => ({})) as { error?: unknown; gone?: string[] };
+        if (gone.length) sources.gone(gone, readMessage(error));
         void refreshLock();
         return;
       }
@@ -348,7 +351,7 @@ export function SlidesStudio(props: StudioProps) {
 
   // The composer on /home leaves its sentence and files for the first turn.
   const { asking, start } = useFirstTurn({
-    deckId: deck.id, userId: props.me, begun: props.messages.length > 0, internal, onLost: setAttachments,
+    deckId: deck.id, userId: props.me, begun: props.messages.length > 0, internal, still: sources.still, onLost: setAttachments,
     send: (first) => void send(first.message, first.attachments, null),
   });
 
@@ -410,7 +413,7 @@ export function SlidesStudio(props: StudioProps) {
 
   const timeline = markFailedTurns(messages);
   const last = timeline.at(-1);
-  const retry = (m: StudioMessage) => void send(m.content, m.attachments.filter((a) => a.name), m.slideIndex, m.id);
+  const retry = (m: StudioMessage) => void send(m.content, sources.still(m.attachments), m.slideIndex, m.id);
   const hasContent = !!markdown.trim();
   const outdated = !!props.publication && (props.publication.outdated || markdown !== props.markdown || editedOver === props.data);
   const publishLabel = t(outdated ? "发布更新" : props.publication ? "发布设置" : STUDIO_KINDS.slides.primary);
@@ -481,20 +484,7 @@ export function SlidesStudio(props: StudioProps) {
     hasContent && canEdit && !generating && last?.failed && <div key="unfinished" className="note bg-background"><UnfinishedTurn last={last} error={turnError} onRetry={retry} /></div>,
   ].filter(Boolean);
 
-  const fileList = Object.entries(files);
-  const assets = fileList.length > 0 && (
-    <div className="pb-3">
-      <div className="px-5 pb-1.5 pt-4 text-xs text-muted">{t("素材")}</div>
-      <ul className="flex flex-col gap-0.5 px-3">
-        {fileList.map(([id, name]) => (
-          <li key={id} title={name} className="flex h-9 items-center gap-2.5 px-2.5 text-sm">
-            <FileText size={16} className="shrink-0 text-muted" />
-            <span className="min-w-0 truncate">{name}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+  const assets = sourceList({ sources, canEdit, writing: generating, of: "slides" });
 
   const textBody = slides.length === 0 ? (
     <p className="px-4 pt-1 text-sm text-muted">{t("还没有页面")}</p>
@@ -562,7 +552,7 @@ export function SlidesStudio(props: StudioProps) {
 
   const chips = <>
     <InternalNotes files={files} internal={internal} disabled={generating || heldBy !== null || asking !== null} />
-    <AttachmentChips attachments={attachments} onRemove={(key) => setAttachments((xs) => xs.filter((x) => x.key !== key))} />
+    <AttachmentChips sources={sources} writing={generating} of="slides" />
   </>;
 
   const composer = (
@@ -585,7 +575,7 @@ export function SlidesStudio(props: StudioProps) {
         subtitle={[deck.customerName, deck.department, deck.period].filter(Boolean).join(" · ")}
         actions={actions}
         pages={{ titles: build.slideTitles, current, onSelect: setSelected }}
-        assets={assets || undefined}
+        assets={assets}
         canvas={
           <div className="flex h-full min-h-0 flex-col">
             {progress && build.slides > 0 && <CanvasTurn turn={progress} />}
