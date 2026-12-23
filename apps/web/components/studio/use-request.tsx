@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { X } from "lucide-react";
 import { useLang, useT } from "@/components/i18n";
 import type { Sources } from "@/components/studio/sources";
@@ -37,10 +37,17 @@ export function useRequest({ deckId, userId, canEdit, messages, sources }: {
   }
 
   const { attachments, files } = sources;
+  /** Keys of the uploads on their way when the page was last being left: Firefox and Safari break those off, and tell this page before it goes. */
+  const cut = useRef<string[]>([]);
+  useEffect(() => {
+    const onLeave = () => { cut.current = attachments.filter((a) => a.status === "uploading").map((a) => a.key); };
+    window.addEventListener("beforeunload", onLeave);
+    return () => window.removeEventListener("beforeunload", onLeave);
+  }, [attachments]);
   useEffect(() => {
     if (!restored || !canEdit) return;
     const there = [...left.there, ...attachments.flatMap((a) => (a.status === "ready" && a.id ? [a.id] : []))];
-    const coming = [...left.coming, ...attachments.filter((a) => a.status === "uploading").map((a) => a.name)];
+    const coming = [...left.coming, ...attachments.filter((a) => a.status === "uploading" || (a.status === "failed" && cut.current.includes(a.key))).map((a) => a.name)];
     const nothing = !text.trim() && !sent.length && !there.length && !coming.length;
     keepUnsent(() => sessionStorage, userId, deckId, "request", nothing ? null : { text, sent, there, coming });
   }, [restored, canEdit, userId, deckId, text, sent, left, attachments]);
