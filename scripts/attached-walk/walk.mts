@@ -94,6 +94,8 @@ async function walk([view, lang, width, height]: (typeof VIEWS)[number]) {
   await page.setInputFiles("aside input[type=file]", { name: "第二份.csv", mimeType: "text/csv", buffer: Buffer.from(PRICES) });
   await button("带上").waitFor();
   check("a file added here is named before it is sent, and starts left out", (await text()).includes("第二份.csv") && await button("以后不带").count() === 1 && (await messages(slides)).length === 2);
+  const inSight = await button("带上").evaluate("(b) => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height - 3)); }");
+  check("its button is in sight without scrolling", inSight === true);
   await shot("second-file");
 
   const free = await fromHome("自由页面", PRICES);
@@ -109,7 +111,7 @@ async function walk([view, lang, width, height]: (typeof VIEWS)[number]) {
 }
 
 await Promise.all(VIEWS.map((v) => walk(v).catch((e) => say("FAIL", v.join("-"), String(e?.stack ?? e).slice(0, 900)))));
-const expected = VIEWS.length * 20;
+const expected = VIEWS.length * 21;
 say(`checks: expected ${expected}, ran ${ran}, passed ${passed}`);
 await browser.close();
 process.exit(passed === expected ? 0 : 1);

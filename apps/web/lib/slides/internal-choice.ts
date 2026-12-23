@@ -42,10 +42,10 @@ export async function forgetInternal(deckId: string, exec: DbExecutor = db): Pro
   await exec.update(knowledgeFiles).set({ error: without(deckId) }).where(and(linked(deckId), isChoice));
 }
 
-/** The attached spreadsheets of a project that have internal columns, by file id. */
+/** The attached spreadsheets of a project that have internal columns, by file id, in the order they were added. */
 export async function internalColumnsOf(deckId: string): Promise<Record<string, InternalColumns>> {
   const rows = await db.select({ id: knowledgeFiles.id, sheets: knowledgeFiles.sheets, error: stored }).from(deckSources)
-    .innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deckId));
+    .innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deckId)).orderBy(deckSources.addedAt);
   return Object.fromEntries(rows.flatMap((r) => {
     const columns = internalNames(r.sheets);
     return columns.length ? [[r.id, { columns, included: includesInternal(r.error, deckId) }]] : [];

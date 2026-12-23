@@ -46,7 +46,8 @@ export type InternalChoice = ReturnType<typeof useInternalColumns>;
 export function InternalNotes({ files, internal, disabled }: { files: Record<string, string>; internal: InternalChoice; disabled: boolean }) {
   const t = useT();
   const { lang } = useLang();
-  const shown = Object.entries(internal.columns).filter(([id]) => files[id]);
+  // The list scrolls, so the file added last, which nobody has decided about, comes first.
+  const shown = Object.entries(internal.columns).filter(([id]) => files[id]).reverse();
   if (!shown.length) return null;
   return (
     <div className="flex max-h-40 flex-col gap-1.5 overflow-y-auto">
