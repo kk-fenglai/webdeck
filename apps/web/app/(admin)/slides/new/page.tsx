@@ -6,7 +6,7 @@ import { departments } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
 import { periodFor } from "@/lib/slides/period";
 import { InSpace } from "@/components/shell/in-space";
-import { getI18n } from "@/lib/i18n/server";
+import { getI18n, today } from "@/lib/i18n/server";
 import { createReport } from "../actions";
 import { NewReportForm } from "./new-report-form";
 import { errorInUrl, sentence } from "@/lib/i18n/errors";
@@ -22,7 +22,7 @@ export default async function NewReport({ searchParams }: { searchParams: Promis
   const depts = await db.select({ id: departments.id, name: departments.name, cadence: departments.cadence }).from(departments)
     .where(and(eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).orderBy(asc(departments.sortOrder), asc(departments.name));
   const last = (await cookies()).get("report_dept")?.value;
-  const now = new Date();
+  const now = new Date(await today());
   const options = depts.map((d) => ({ id: d.id, name: d.name, period: periodFor(d.cadence, now) }));
 
   return (

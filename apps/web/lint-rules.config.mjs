@@ -1,4 +1,4 @@
-// WebDeck's own rules: one way to the server log, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides. eslint.config.mjs includes them, and `npm run lint:rules` runs them
+// WebDeck's own rules: one way to the server log, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides, dates in the viewer's time zone. eslint.config.mjs includes them, and `npm run lint:rules` runs them
 // alone before every build, where nothing in a file can switch them off (--no-inline-config).
 import { dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -168,6 +168,50 @@ const slidesHaveOneWriter = {
   rules: { "webdeck-draft/one-writer": "error" },
 };
 
+const datesMessage = "Write dates with fmtDate from getI18n (@/lib/i18n/server) or useFmt (@/components/i18n), and the day it is with today from @/lib/i18n/server: they use the viewer's time zone. Written without a timeZone, a date is in the server's, hours or a day away from the viewer's.";
+const DATE_PARTS = new Set(["weekday", "era", "year", "month", "day", "dayPeriod", "hour", "minute", "second", "fractionalSecondDigits", "timeZoneName", "hour12", "hourCycle", "dateStyle", "timeStyle"]);
+const keysOf = (node) => (node?.type === "ObjectExpression" ? node.properties.map((p) => p.key?.name ?? text(p.key)) : []);
+const givesZone = (node) => node?.type === "ObjectExpression" && node.properties.some((p) => (p.key?.name ?? text(p.key)) === "timeZone" && p.value.name !== "undefined");
+const isNewDate = (node) => node?.type === "NewExpression" && node.callee.name === "Date";
+
+const zonedDates = {
+  create(context) {
+    const { sourceCode } = context;
+    const refuse = (node) => context.report({ node, message: datesMessage });
+    /** Numbers have toLocaleString too, and types are not known here: a date is told by how it was made, its type, its name or its options. */
+    const isDate = (node, options) => {
+      if (isNewDate(node) || keysOf(options).some((k) => DATE_PARTS.has(k))) return true;
+      if (/(?:At|[dD]ate|[eE]xpires|[uU]ntil|[sS]ince)$|^(?:now|today)$/.test(node.name ?? node.property?.name ?? text(node.property) ?? "")) return true;
+      if (node.type !== "Identifier") return false;
+      let scope = sourceCode.getScope(node);
+      while (scope && !scope.set.has(node.name)) scope = scope.upper;
+      return !!scope?.set.get(node.name).defs.some((d) => isNewDate(d.node.init) || (d.name.typeAnnotation && /\bDate\b/.test(sourceCode.getText(d.name.typeAnnotation))));
+    };
+    return {
+      "CallExpression[callee.type='MemberExpression']"(node) {
+        const { object, property, computed } = node.callee;
+        const name = computed ? text(property) : property.name;
+        const options = node.arguments[1];
+        if (/^to(?:Date|Time)String$/.test(name)) refuse(node); // these take no time zone
+        else if (/^toLocale(?:Date|Time)String$/.test(name) ? !givesZone(options) : name === "toLocaleString" && !givesZone(options) && isDate(object, options)) refuse(node);
+      },
+      "MemberExpression[object.name='Intl'][property.name='DateTimeFormat']"(node) {
+        if (node.parent.callee !== node || !givesZone(node.parent.arguments[1])) refuse(node);
+      },
+      "VariableDeclarator[init.name='Intl'] > ObjectPattern > Property[key.name='DateTimeFormat']": refuse,
+    };
+  },
+};
+
+const datesInViewersZone = {
+  name: "webdeck/zoned-dates",
+  files: oneLog.files,
+  // time-zone.ts asks the browser which zone it is in; scripts/ and tests for the reason above
+  ignores: ["lib/i18n/time-zone.ts", "scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-dates": { rules: { "zoned-dates": zonedDates } } },
+  rules: { "webdeck-dates/zoned-dates": "error" },
+};
+
 const oneWayOut = {
   name: "webdeck/one-way-out",
   files: oneLog.files,
@@ -204,7 +248,7 @@ const roomForText = {
   rules: { "layout/no-strips": "error" },
 };
 
-export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter];
+export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, datesInViewersZone];
 
 const lintRules = [
   { ignores: [".next/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },

@@ -5,6 +5,7 @@ import { deckMessages, deckSources, deckVersions, departments, knowledgeFiles, p
 import { requireProject } from "@/lib/tenant";
 import { accessFor, levelFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
+import { watermarkFor } from "@/lib/slides/watermark";
 import { internalColumnsOf } from "@/lib/slides/internal-choice";
 import { lockView } from "@/lib/pages/lock";
 import { currentPageVersion, loadPublication } from "@/lib/publish";
@@ -35,9 +36,7 @@ export default async function FreePage({ params, searchParams }: { params: Promi
   const initialQuery = Object.fromEntries(Object.entries(sp).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
   const access = await accessFor(m.user.id, m.org.id, deck);
   if (!access.level) notFound();
-  const watermark = access.space?.watermark || access.docDefaults.watermark
-    ? { name: m.user.name || m.user.email, date: new Date().toLocaleDateString("en-CA") }
-    : null;
+  const watermark = await watermarkFor(m.user, access);
 
   const [messages, linked, versions, [pub], [dept], [owner], lock] = await Promise.all([
     db.select().from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
