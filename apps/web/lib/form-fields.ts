@@ -48,12 +48,16 @@ export const slidesInfoFields = (d: Pick<typeof decks.$inferSelect, "title" | "d
   ...pageInfoFields(d), period: d.period ?? "", customerName: d.customerName ?? "", customerCountry: d.customerCountry ?? "",
 });
 
-/** The last second of a day in a time zone. Counted back from the next day, because 23:59:59 comes twice where the clock goes back at midnight. */
+/**
+ * The last second of a day in a time zone, or null when it cannot be kept and shown as that day: no such day, or a year
+ * that has not four digits, there or in UTC, as the database gets it. Counted back from the next day, because 23:59:59 comes twice where the clock goes back at midnight.
+ */
 export function endOfDay(date: string, timeZone: string): Date | null {
-  if (!date) return null;
-  const next = new Date(date);
-  next.setUTCDate(next.getUTCDate() + 1);
-  return new Date(momentIn(timeZone, `${next.toISOString().slice(0, 10)}T00:00:00`).getTime() - 1000);
+  const start = Date.parse(`${date}T00:00:00Z`);
+  if (Number.isNaN(start)) return null;
+  const next = new Date(start + 86_400_000).toISOString().slice(0, -".000Z".length);
+  const end = new Date(momentIn(timeZone, next).getTime() - 1000);
+  return dayIn(timeZone, end) === date && end.getUTCFullYear() <= 9999 ? end : null;
 }
 const passwordMark = (hash: string) => createHash("sha256").update(hash).digest("hex").slice(0, 16);
 /** `expiresAt` is the day the link stops opening in `timeZone`: a form is compared in the zone it was shown in. `password` never says the password: only that there is one, and which, so that a new one shows as a change. */

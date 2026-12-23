@@ -56,9 +56,9 @@ async function opened(who: string, tz: string, id: string, lang = "en") {
     actions: { publish, revoke: async () => {} } as never, canManage: true,
   }), { cookies: { tz, lang } });
   const { fields, save } = find(value, (p) => !!p.save)!;
-  const hint = find(value, (p) => (p.children as { props?: Props } | null)?.props?.name === "expiresAt")!.hint!;
+  const field = find(value, (p) => (p.children as { props?: Props } | null)?.props?.name === "expiresAt")!;
   return {
-    day: fields!.expiresAt, hint,
+    day: fields!.expiresAt, hint: field.hint!, max: (field.children as { props: { max?: string } }).props.max,
     save: async (changes: Fields, now = tz) =>
       (await actAs(who, () => save!(Object.fromEntries(Object.entries(changes).map(([name, v]) => [name, { was: fields![name], now: v }]))), { cookies: { tz: now, lang } })).value!,
   };
@@ -161,9 +161,42 @@ test("a day set before, which ended by the server's clock, is shown as the viewe
   assert.equal(await until(id), "2026-12-31T23:59:59.000Z");
 });
 
+test("a day set before ends with that day where the viewer is once another day was saved in between", async () => {
+  const id = await freePage();
+  await set(id, "UTC", "2026-12-30");
+  await db.update(publications).set({ expiresAt: new Date("2026-12-31T23:59:59Z") }).where(eq(publications.deckId, id));
+  await set(id, SHANGHAI, "2027-01-01");
+  assert.equal(await until(id), "2026-12-31T23:59:59.000Z", "the day it said already is no change");
+  await set(id, SHANGHAI, "2027-01-02");
+  await set(id, SHANGHAI, "2027-01-01");
+  assert.equal(await until(id), "2027-01-01T15:59:59.000Z");
+});
+
+test("a day with a five-digit year, or that is none, is refused in words and changes nothing", async () => {
+  const id = await freePage();
+  await set(id, SHANGHAI, "2026-12-31");
+  for (const lang of ["zh", "en"]) for (const day of ["20261-12-31", "0202-12-31", "2026-02-31", "soon"]) {
+    const told = await (await opened("a", SHANGHAI, id, lang)).save({ expiresAt: day, requireEmail: "on" });
+    assert.ok(!told.ok && told.error.code === "content.invalid", day);
+  }
+  assert.equal(await until(id), "2026-12-31T15:59:59.000Z");
+  assert.equal((await linkOf(id)).requireEmail, false);
+});
+
+test("the last day the date field takes is saved, or refused in words where it ends in the year 10000 of UTC", async () => {
+  const id = await freePage();
+  const { max } = await opened("a", SHANGHAI, id);
+  assert.equal(max, "9999-12-31");
+  await set(id, SHANGHAI, max);
+  assert.equal(await until(id), "9999-12-31T15:59:59.000Z");
+  const other = await freePage();
+  const told = await (await opened("a", LOS_ANGELES, other)).save({ expiresAt: max });
+  assert.ok(!told.ok && told.error.code === "content.invalid");
+});
+
 test("the dialog says whose day it is, and gives a time only when the link does not end with the viewer's day", async () => {
   const id = await freePage();
-  for (const lang of ["zh", "en"]) assert.match((await opened("a", SHANGHAI, id, lang)).hint, /你所在时区|your time zone/);
+  for (const lang of ["zh", "en"]) assert.match((await opened("a", SHANGHAI, id, lang)).hint, /按你所在的时区|in your time zone/);
   await set(id, SHANGHAI, "2026-12-31");
   assert.doesNotMatch((await opened("a", SHANGHAI, id)).hint, /\d/);
   assert.match((await opened("b", LOS_ANGELES, id)).hint, /31 Dec, 07:59/);

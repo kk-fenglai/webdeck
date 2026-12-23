@@ -19,9 +19,11 @@ async function changes(edits: Edits, link: typeof publications.$inferSelect | nu
   // an earlier try did set this password and only its answer was lost
   const there = !!typed && !!link?.passwordHash && (await verifyPassword(typed, link.passwordHash));
   const set = toWrite(there ? Object.fromEntries(Object.entries(edits).filter(([name]) => name !== "password")) : edits, linkFields(link, timeZone));
+  const expiresAt = set.expiresAt ? endOfDay(set.expiresAt, timeZone) : null;
+  if (set.expiresAt && !expiresAt) throw new UserError(msg("content.invalid"));
   return {
     ...("password" in set ? (set.password ? { password: set.password } : { clearPassword: true }) : {}),
-    ...("expiresAt" in set ? { expiresAt: endOfDay(set.expiresAt, timeZone) } : {}),
+    ...("expiresAt" in set ? { expiresAt } : {}),
     ...("requireEmail" in set ? { requireEmail: set.requireEmail === "on" } : {}),
   };
 }

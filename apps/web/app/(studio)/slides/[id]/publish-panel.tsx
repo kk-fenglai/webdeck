@@ -32,7 +32,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, publishe
   const timeZone = await getTimeZone();
   const fields = linkFields(pub, timeZone);
   // set in another time zone, or before days ended by the clock of whoever set them
-  const endsWithinDay = !!pub?.expiresAt && pub.expiresAt.getTime() !== endOfDay(fields.expiresAt, timeZone)!.getTime();
+  const endsWithinDay = !!pub?.expiresAt && pub.expiresAt.getTime() !== endOfDay(fields.expiresAt, timeZone)?.getTime();
   const slides = deck.kind !== "page";
   const live = pub && !pub.revokedAt;
   const url = pub ? shareUrl(pub.slug) : null;
@@ -94,9 +94,9 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, publishe
         <PasswordSwitch hint={t(slides ? "客户打开时需要输入" : "打开链接时需要输入")} placeholder={slides ? t("例如 mueller2026") : undefined} />
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label={t("有效期至")} hint={endsWithinDay
-            ? t("现在设的是 {time} 失效，按你所在时区。换一个日期，就到那天结束时失效。过期后显示「链接已过期」。", { time: fmtDate(pub.expiresAt) })
-            : t("到当天结束时失效，按你所在时区。过期后显示「链接已过期」。")}>
-            <FormInput name="expiresAt" type="date" className="input" />
+            ? t("现在的失效时间是 {time}（按你所在的时区）。换一个日期，就改成到那天结束时失效。过期后显示「链接已过期」。", { time: fmtDate(pub.expiresAt) })
+            : t("到那天结束时失效（按你所在的时区）。过期后显示「链接已过期」。")}>
+            <FormInput name="expiresAt" type="date" max="9999-12-31" className="input" />
           </Field>
         </div>
         <div className="flex flex-wrap gap-6 text-sm">
