@@ -1,5 +1,5 @@
-import { and, desc, eq, gt } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { and, desc, eq, gt, ne, sql } from "drizzle-orm";
+import { db, withTransaction } from "@/lib/db";
 import { decks, members, notifications, notifyChannels, orgs, publications, users, visitors, visits } from "@/lib/db/schema";
 import { visitNumber } from "@/lib/analytics";
 import { sendEmail, type SendEnds } from "@/lib/email";
@@ -7,6 +7,12 @@ import { appUrl } from "@/lib/urls";
 import { postWebhook } from "@/lib/webhook";
 
 export type NotifyKind = "first_open" | "repeat_open" | "click";
+
+/** Alerts one link sends in any hour: this many of openings, and as many of clicks. The visits are recorded all the same. */
+const ALERTS_PER_HOUR = 60;
+const LAST_ALERT = `一小时内已发了 ${ALERTS_PER_HOUR} 条提醒，后面的暂时不发，过一阵会自动恢复。没发的请到「谁看了」里查看。`;
+/** The recorded reason of an alert that was over the limit. */
+export const TOO_MANY = "too-many";
 
 const COUNTRY: Record<string, string> = { DE: "德国", US: "美国", GB: "英国", FR: "法国", ES: "西班牙", IT: "意大利", NL: "荷兰", AE: "阿联酋", SA: "沙特", BR: "巴西", MX: "墨西哥", JP: "日本", KR: "韩国", AU: "澳大利亚", CA: "加拿大", IN: "印度", RU: "俄罗斯", TR: "土耳其", PL: "波兰", VN: "越南", TH: "泰国", ID: "印尼", MY: "马来西亚", SG: "新加坡", PH: "菲律宾", EG: "埃及", ZA: "南非", NG: "尼日利亚", CN: "中国", HK: "中国香港", TW: "中国台湾" };
 export const countryName = (c?: string | null) => (c ? COUNTRY[c] ?? c : "未知地区");
@@ -43,7 +49,25 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
     }
   }
 
+  // One place in the hour is taken before anything is sent, one alert at a time, so alerts at the same moment cannot
+  // pass the limit together. All rows of one alert carry the same time, however many channels it goes to.
+  const place = await withTransaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"alerts:" + pub.id}))`);
+    const at = new Date();
+    const [{ sent }] = await tx.select({ sent: sql<number>`count(distinct (${notifications.visitId}, ${notifications.kind}, ${notifications.createdAt}))::int` }).from(notifications)
+      .where(and(eq(notifications.publicationId, pub.id), ne(notifications.status, "skipped"), gt(notifications.createdAt, new Date(at.getTime() - 60 * 60_000)),
+        opts.kind === "click" ? eq(notifications.kind, "click") : ne(notifications.kind, "click")));
+    const full = sent >= ALERTS_PER_HOUR;
+    const [row] = await tx.insert(notifications).values({
+      orgId: org.id, publicationId: pub.id, visitorId: visitor.id, visitId: visit.id, kind: opts.kind, channel: "-", createdAt: at,
+      ...(full ? { status: "skipped" as const, error: TOO_MANY } : { status: "failed" as const, error: "not finished" }),
+    }).returning({ id: notifications.id });
+    return { id: row.id, at, full, last: sent === ALERTS_PER_HOUR - 1 };
+  });
+  if (place.full) return;
+
   const { headline, lines, link, linkLabel } = visitAlert({ kind: opts.kind, action: opts.action, deck, visit, visitor, number });
+  if (place.last) lines.push(LAST_ALERT);
 
   // channels: owner's email (default on) + any wecom/dingtalk webhooks for the owner or the whole org
   const channels = await db.select().from(notifyChannels).where(and(eq(notifyChannels.orgId, org.id), eq(notifyChannels.enabled, true)));
@@ -76,11 +100,12 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
     }
   }
   await Promise.all(tasks);
+  await db.delete(notifications).where(eq(notifications.id, place.id));
 
   /** Sends one alert and records it; `send` returns why it failed, or null. */
   async function record(channel: string, target: string, send: () => Promise<string | null>) {
     const error = await send();
-    await db.insert(notifications).values({ orgId: org.id, publicationId: pub.id, visitorId: visitor.id, visitId: visit.id, kind: opts.kind, channel, target: target.slice(0, 80), status: error ? "failed" : "sent", error });
+    await db.insert(notifications).values({ orgId: org.id, publicationId: pub.id, visitorId: visitor.id, visitId: visit.id, kind: opts.kind, channel, target: target.slice(0, 80), status: error ? "failed" : "sent", error, createdAt: place.at });
   }
 }
 

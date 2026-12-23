@@ -10,7 +10,6 @@ import { format } from "node:util";
 import { asc, eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { encode } from "next-auth/jwt";
-import { renderToStaticMarkup } from "react-dom/server";
 import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
 import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
 import { ResponseCookies } from "next/dist/server/web/spec-extension/cookies";
@@ -23,13 +22,16 @@ process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
 delete process.env.RESEND_BASE_URL;
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
-const FULL = "一小时内已发了 60 条提醒，后面的先不逐条发送，请到「谁看了」里查看。";
+const FULL = "一小时内已发了 60 条提醒，后面的暂时不发，过一阵会自动恢复。没发的请到「谁看了」里查看。";
 
 let link: typeof import("../app/p/[slug]/route"), old: typeof import("../app/api/t/route");
 let sent: { url: string; body: string }[] = [], printed: string[] = [];
 before(async () => {
   await migrated();
   [link, old] = await Promise.all([import("../app/p/[slug]/route"), import("../app/api/t/route")]);
+  // the database sets a timer by the made-up clock, hours long: this process does not wait for it
+  const later = globalThis.setTimeout;
+  globalThis.setTimeout = ((...a: Parameters<typeof later>) => { const t = later(...a); if ((a[1] ?? 0) > MINUTE) t.unref(); return t; }) as typeof later;
   mock.timers.enable({ apis: ["Date"], now: Date.now() });
 });
 after(() => mock.timers.reset());
@@ -416,11 +418,14 @@ test("a link sends sixty alerts of openings and sixty of clicks in an hour, each
       assert.equal(got.length, 60, `${host} ${what}`);
       assert.equal(got.filter((m) => m.includes(FULL)).length, 1, `${host} ${what}: one of them is the last`);
     }
+    wait(MINUTE);
+    await many();
     const { opens, people, alerts } = await recorded(pub.id);
-    assert.deepEqual([opens.length, people.length], [70, 70]);
-    assert.deepEqual(alerts.filter((a) => a.status === "skipped").map((a) => [a.error, a.channel]), Array.from({ length: 20 }, () => ["too-many", "-"]));
+    assert.deepEqual([opens.length, people.length], [71, 71]);
+    assert.deepEqual(alerts.filter((a) => a.status === "skipped").map((a) => [a.error, a.channel]), Array.from({ length: 22 }, () => ["too-many", "-"]));
     assert.deepEqual([...new Set(alerts.filter((a) => a.status !== "skipped").map((a) => a.status))], ["sent"]);
 
+    const { renderToStaticMarkup } = await import("react-dom/server");
     const { AnalyticsPanel } = await import("../app/(studio)/slides/[id]/analytics-panel");
     const cookies = new ResponseCookies(new Headers());
     const request = { type: "request", phase: "action", headers: new Headers({ "accept-language": "zh-CN" }), cookies, mutableCookies: cookies, userspaceMutableCookies: cookies };

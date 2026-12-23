@@ -472,6 +472,7 @@ const WRITERS: Record<string, Record<string, How>> = {
   "app/api/uploads/route.ts": { POST: { safe: own }, PUT: { safe: own } },
   "app/p/[slug]/route.ts": { POST: { safe: "opens the link's gate for one reader" } },
   "app/p/[slug]/answers/route.ts": { POST: { safe: own } },
+  "app/p/[slug]/visit/route.ts": { POST: { safe: "counts a visit" } },
   "app/api/t/route.ts": { POST: { safe: "counts a visit" } },
 };
 /** Actions written inside a page: how many, all of which only call the ones above. */

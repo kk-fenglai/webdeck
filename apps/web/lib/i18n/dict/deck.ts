@@ -69,6 +69,7 @@ export const DECK: Record<string, string> = {
   再次打开: "Opened again",
   失败: "failed",
   已合并: "merged",
+  "一小时内提醒太多，没有发送": "Not sent: too many alerts within an hour",
   "幻灯片「{title}」· 停留时长按页面切换和切后台事件计算，误差约 1–2 秒。": "“{title}” · read time is measured from slide changes and tab switches, accurate to about 1–2 seconds.",
   "WhatsApp 聊天": "WhatsApp chat",
   索取正式报价: "Request a quote",

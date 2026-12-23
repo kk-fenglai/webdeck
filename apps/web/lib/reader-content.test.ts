@@ -77,7 +77,7 @@ async function readerPages({ deck, org, owner, data }: Awaited<ReturnType<typeof
   await publishDeck(deck, org, owner.id);
   const [pub] = await db.select().from(publications).where(eq(publications.deckId, deck.id));
   const row = (await loadPublication(pub.slug))!;
-  const link = async (param: string) => (await slidesPage(row, { want: { param, cookie: undefined, header: null }, email: null, owner: false })).html;
+  const link = async (param: string) => (await slidesPage(row, { want: { param, cookie: undefined, header: null }, email: null, visit: null })).html;
   return {
     link: await link("zh-CN"), "link in English": await link("en"), stored: row.html,
     // the data as it is in memory: the database keeps only the fields it has columns for
