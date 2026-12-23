@@ -16,7 +16,7 @@ export const ExtractedCard = z.object({
   leadTime: Field.nullable(),
   packing: Field.nullable(),
 });
-export const ExtractedCards = z.object({ cards: z.array(ExtractedCard), notes: z.string().nullable().describe("anything ambiguous the user should check") });
+export const ExtractedCards = z.object({ cards: z.array(ExtractedCard), skipped: z.array(z.string()).describe("names of the internal fields left out, never their values"), notes: z.string().nullable().describe("anything ambiguous the user should check") });
 export type ExtractedCardT = z.infer<typeof ExtractedCard>;
 
 export const Translation = z.object({ segments: z.array(z.object({ id: z.number().int(), text: z.string() })) });

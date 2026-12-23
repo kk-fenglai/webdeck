@@ -11,11 +11,13 @@ const PARAMS = {
   ext: "token", mime: "token",
   /** What the AI wrote to the person instead of a page. */
   reply: "reply",
+  /** Names of columns in someone's file. */
+  columns: "names",
   /** Another entry of this list. */
   reason: "message",
 } as const;
 type ParamName = keyof typeof PARAMS;
-type ParamOf<P extends ParamName> = (typeof PARAMS)[P] extends "number" ? number : (typeof PARAMS)[P] extends "message" ? Message : string;
+type ParamOf<P extends ParamName> = (typeof PARAMS)[P] extends "number" ? number : (typeof PARAMS)[P] extends "message" ? Message : (typeof PARAMS)[P] extends "names" ? string[] : string;
 
 type Names<S extends string> = S extends `${string}{${infer P}}${infer Rest}` ? P | Names<Rest> : never;
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
@@ -161,6 +163,10 @@ export const ERRORS = {
   "file.noText": { zh: "文件里没有读到文字", en: "no text was found in the file" },
   "file.drm": { zh: "这本电子书有版权保护（DRM），读不出文字", en: "this e-book is rights-managed (DRM) and its text cannot be read" },
 
+  // what a file's product cards were made without (kept with the file, which was read)
+  "cards.skipped": { zh: "这些列像内部信息，没有收进产品卡片：{columns}", en: "These columns look internal and were left out of the product cards: {columns}" },
+  "cards.adding": { zh: "正在把这些列加进产品卡片：{columns}", en: "These columns are being added to the product cards: {columns}" },
+
   // why a number or chart the AI wrote was left out; follows "「…」没有采用："
   "value.unsourced": { zh: "没有来源文件，对话里也没有这个数", en: "it has no source file, and the number is not in the conversation" },
   "value.noCard": { zh: "知识库里没有这张已审核的卡片", en: "the knowledge base has no such approved card" },
@@ -212,6 +218,10 @@ const CLEAN: Record<"text" | "reply" | "token", (s: string) => string> = {
   token: (s) => s.replace(/[^\w.+/-]/g, "").slice(0, 40) || "?",
 };
 
+/** A name as a message keeps it: one line, cut to length. */
+export const cleanText = CLEAN.text;
+const isNames = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === "string" && cleanText(s) === s);
+
 const namesIn = (code: ErrorCode) => [...ERRORS[code].zh.matchAll(/\{(\w+)\}/g)].map((m) => m[1] as ParamName);
 const kindOf = (name: string) => PARAMS[name as ParamName];
 
@@ -219,7 +229,7 @@ export function msg<C extends ErrorCode>(code: C, ...[params]: [NamesOf<C>] exte
   if (!params) return { code } as Message;
   const cleaned = Object.entries(params as Record<string, unknown>).map(([name, v]) => {
     const kind = kindOf(name);
-    return [name, kind === "number" || kind === "message" ? v : CLEAN[kind](String(v))];
+    return [name, kind === "number" || kind === "message" ? v : kind === "names" ? (v as string[]).map(cleanText) : CLEAN[kind](String(v))];
   });
   return { code, params: Object.fromEntries(cleaned) } as Message;
 }
@@ -240,6 +250,7 @@ function valid(v: unknown, depth = 0): Message | null {
     const kind = kindOf(name);
     if (kind === "message") out[name] = valid(given, depth + 1);
     else if (kind === "number") out[name] = typeof given === "number" && Number.isFinite(given) ? given : null;
+    else if (kind === "names") out[name] = isNames(given) ? given : null;
     else out[name] = typeof given === "string" && CLEAN[kind](given) === given ? given : null;
     if (out[name] === null) return null;
   }
@@ -275,7 +286,7 @@ function fromSentence(s: string, depth = 0): Message | null {
   if (depth > MAX_NESTED) return null;
   for (const code of Object.keys(ERRORS) as ErrorCode[]) {
     const names = namesIn(code);
-    if (names.some((n) => kindOf(n) === "text" || kindOf(n) === "reply")) continue;
+    if (names.some((n) => kindOf(n) === "text" || kindOf(n) === "reply" || kindOf(n) === "names")) continue;
     const pattern = ERRORS[code].zh.split(/\{\w+\}/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("([^]+)");
     const found = new RegExp(`^${pattern}$`).exec(s);
     if (!found) continue;
@@ -292,5 +303,6 @@ export const storedMessage = (raw: string): Message => unpack(raw) ?? fromSenten
 /** The sentence a person reads. What is not a known message reads as "unknown", even when a cast let it through the types. */
 export function sentence(lang: Lang, m: Message): string {
   const { code, params } = readMessage(m) as { code: ErrorCode; params?: Record<string, unknown> };
-  return ERRORS[code][lang].replace(/\{(\w+)\}/g, (_, name: string) => (kindOf(name) === "message" ? sentence(lang, params![name] as Message) : String(params![name])));
+  return ERRORS[code][lang].replace(/\{(\w+)\}/g, (_, name: string) => (kindOf(name) === "message" ? sentence(lang, params![name] as Message)
+    : kindOf(name) === "names" ? (params![name] as string[]).join(lang === "zh" ? "、" : ", ") : String(params![name])));
 }

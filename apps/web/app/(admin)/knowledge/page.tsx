@@ -5,13 +5,15 @@ import { requireMembership } from "@/lib/tenant";
 import { aiAvailable, MOCK } from "@/lib/ai/client";
 import { noCardsReason } from "@/lib/ai/extract";
 import { reextractWarnings } from "@/lib/knowledge/reextract-warning";
+import { FIELD_LABELS, SPEC_FIELD } from "@/lib/knowledge/cards";
+import { internalFields, isInternalName } from "@/lib/knowledge/internal";
 import { sheetName, sourcePlace } from "@/lib/knowledge/source-place";
 import { LANGS } from "@/lib/templates";
 import { Empty, Field, PageHeader, Tabs } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
 import { InSpace } from "@/components/shell/in-space";
 import { ConfirmButton } from "@/components/client";
-import { addTerm, approveAll, createCard, deleteCard, deleteFile, importUrl, reextract, removeTerm, setApproved, updateCard } from "./actions";
+import { addColumnBack, addTerm, approveAll, createCard, deleteCard, deleteFile, importUrl, reextract, removeTerm, setApproved, updateCard } from "./actions";
 import { UploadForm } from "./upload-form";
 import { errorInUrl, sentence } from "@/lib/i18n/errors";
 
@@ -42,6 +44,19 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
   const approved = cards.filter((c) => c.approved).length;
   const warnings = reextractWarnings(cards);
   const isAdmin = m.member.role === "admin";
+  const list = (names: string[]) => [...new Set(names)].join(lang === "zh" ? "、" : ", ");
+  /** What each card holds that looks internal, by the names the card shows. */
+  const internal = new Map(cards.map((c) => [c.id, internalFields(c).map((f) => (f.startsWith(SPEC_FIELD) ? f.slice(SPEC_FIELD.length) : t(FIELD_LABELS[f])))]));
+  /** One click approves the ordinary cards; the ones with internal details have a button of their own that says what they hold. */
+  const approveButtons = (of: typeof cards, fileId?: string) => {
+    const pending = of.filter((c) => !c.approved);
+    const held = pending.filter((c) => internal.get(c.id)!.length);
+    const file = fileId && <input type="hidden" name="fileId" value={fileId} />;
+    return isAdmin && <>
+      {held.length < pending.length && <form action={approveAll.bind(null, space)}>{file}<button className="btn-ghost h-8" type="submit">{t("全部标为已审核")}</button></form>}
+      {held.length > 0 && <form action={approveAll.bind(null, space)}>{file}<input type="hidden" name="internal" value="1" /><ConfirmButton confirm={t("这 {n} 张卡片含内部信息：{names}。标为已审核后，AI 可能把它写进给客户的内容。确定全部通过？", { n: held.length, names: list(held.flatMap((c) => internal.get(c.id)!)) })} className="btn-ghost h-8" type="submit">{t("通过含内部信息的 {n} 张", { n: held.length })}</ConfirmButton></form>}
+    </>;
+  };
 
   return (
     <InSpace space={space}>
@@ -72,11 +87,24 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                     <li key={f.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-[14px]">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2"><span className="pill">{t(KIND[f.kind])}</span><span className="truncate font-medium">{f.kind === "url" ? <a href={f.sourceUrl!} target="_blank" rel="noopener" className="hover:text-text">{f.name}</a> : <a href={`/api/files/${f.id}`} target="_blank" className="hover:text-text">{f.name}</a>}</span></div>
-                        <div className="mt-0.5 text-[12px] text-muted">{f.kind !== "csv" && `${t(f.kind === "xlsx" ? "{n} 个工作表" : "{n} 页@file", { n: f.pageCount })} · `}{(f.size / 1024).toFixed(0)} KB · {fmtDate(f.createdAt)} · <span className={`pill ${cls}`}>{t(st)}</span>{f.status === "ready" && ` · ${t("{n} 张卡片", { n: f.cardsExtracted })}`}{f.error && <span className="text-text"> · {sentence(lang, f.error)}</span>}</div>
+                        <div className="mt-0.5 text-[12px] text-muted">{f.kind !== "csv" && `${t(f.kind === "xlsx" ? "{n} 个工作表" : "{n} 页@file", { n: f.pageCount })} · `}{(f.size / 1024).toFixed(0)} KB · {fmtDate(f.createdAt)} · <span className={`pill ${cls}`}>{t(st)}</span>{f.status === "ready" && ` · ${t("{n} 张卡片", { n: f.cardsExtracted })}`}{f.error && f.error.code !== "cards.skipped" && <span className="text-text"> · {sentence(lang, f.error)}</span>}</div>
                         {f.status === "ready" && f.cardsExtracted === 0 && <div className="mt-1 text-[12px]">{t(noCardsReason(f))}</div>}
+                        {f.error?.code === "cards.skipped" && (
+                          <div className="mt-2 text-[12px]">
+                            {t("下面的内容像内部信息，没有收进产品卡片。能给客户看的，可以加回来。")}
+                            <ul className="mt-1 space-y-1">
+                              {f.error.params.columns.map((column) => (
+                                <li key={column} className="flex flex-wrap items-center gap-2">
+                                  <span className="min-w-0 font-medium wrap-anywhere">{column}</span>
+                                  {isInternalName(column) && <form action={addColumnBack.bind(null, space)}><input type="hidden" name="fileId" value={f.id} /><input type="hidden" name="column" value={column} /><ConfirmButton confirm={t("把「{name}」加进产品卡片？这个文件会重新抽取，手工改过的内容会丢失，卡片都要重新审核。审核后，AI 可能把它写进给客户的内容。", { name: column })} className="btn-ghost h-7 px-3" type="submit">{t("加回来")}</ConfirmButton></form>}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        {f.status === "ready" && f.cardsExtracted > 0 && isAdmin && <form action={approveAll.bind(null, space)}><input type="hidden" name="fileId" value={f.id} /><button className="btn-ghost h-8" type="submit">{t("全部标为已审核")}</button></form>}
+                        {f.status === "ready" && approveButtons(cards.filter((c) => c.fileId === f.id), f.id)}
                         {(f.status === "ready" || f.status === "failed") && <form action={reextract.bind(null, space)}><input type="hidden" name="fileId" value={f.id} />{warnings.has(f.id) ? <ConfirmButton confirm={t(warnings.get(f.id)!)} className="btn-ghost h-8" type="submit">{t("重新抽取")}</ConfirmButton> : <button className="btn-ghost h-8" type="submit">{t("重新抽取")}</button>}</form>}
                         <form action={deleteFile.bind(null, space)}><input type="hidden" name="fileId" value={f.id} /><ConfirmButton confirm={t("删除「{name}」及其抽取的卡片？", { name: f.name })} className="btn-ghost h-8" type="submit">{t("删除")}</ConfirmButton></form>
                       </div>
@@ -101,7 +129,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-[14px] text-muted">{t("未审核的卡片不会被 AI 引用。点开卡片可以逐字段修改；修改后的值失去原始来源标记。")}</p>
-            {isAdmin && cards.some((c) => !c.approved) && <form action={approveAll.bind(null, space)}><button className="btn-ghost h-8" type="submit">{t("全部标为已审核")}</button></form>}
+            <div className="flex flex-wrap gap-2">{approveButtons(cards)}</div>
           </div>
           {cards.length === 0 ? <Empty title={t("还没有产品卡片")}>{t("上传资料后自动生成，或者在下方手工录入一张。")}</Empty> : (
             <ul className="space-y-3">
@@ -112,8 +140,11 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                       <div className="min-w-0">
                         <span className="text-[14px]">{c.model}</span> <span className="font-medium">{c.name}</span>{c.category && <span className="ml-2 text-muted">{c.category}</span>}
                         <div className="mt-0.5 text-[12px] text-muted">{[c.priceRange && `${t("价格")} ${c.priceRange.value}`, c.moq && `MOQ ${c.moq.value}`, c.leadTime && `${t("交期")} ${c.leadTime.value}`, c.certs && `${t("认证")} ${c.certs.value.join(", ")}`].filter(Boolean).join(" · ") || t("缺少价格 / MOQ / 交期")} · {t("{n} 个参数", { n: Object.keys(c.specs).length })} · {t("来源")} {c.fileId ? fileName.get(c.fileId) ?? t("已删除的文件") : t("手工录入")}</div>
+                        {internal.get(c.id)!.length > 0 && <div className="mt-1 text-[12px] font-semibold wrap-anywhere">{t("含内部信息：{names}", { names: list(internal.get(c.id)!) })}</div>}
                       </div>
-                      <form action={setApproved.bind(null, space)}><input type="hidden" name="cardId" value={c.id} /><input type="hidden" name="approved" value={c.approved ? "0" : "1"} /><button type="submit" className={`pill ${c.approved ? "bg-surface text-text" : "bg-surface text-text"}`}>{t(c.approved ? "已审核" : "待审核 · 点击通过")}</button></form>
+                      <form action={setApproved.bind(null, space)}><input type="hidden" name="cardId" value={c.id} /><input type="hidden" name="approved" value={c.approved ? "0" : "1"} />{!c.approved && internal.get(c.id)!.length > 0
+                        ? <ConfirmButton type="submit" className="pill bg-surface text-text" confirm={t("这张卡片含内部信息：{names}。标为已审核后，AI 可能把它写进给客户的内容。确定通过？", { names: list(internal.get(c.id)!) })}>{t("待审核 · 点击通过")}</ConfirmButton>
+                        : <button type="submit" className={`pill ${c.approved ? "bg-surface text-text" : "bg-surface text-text"}`}>{t(c.approved ? "已审核" : "待审核 · 点击通过")}</button>}</form>
                     </summary>
                     <form action={updateCard.bind(null, space)} className="space-y-4 border-t border-line px-5 py-4">
                       <input type="hidden" name="cardId" value={c.id} />
