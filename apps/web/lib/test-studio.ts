@@ -23,21 +23,21 @@ class Node {
   style = { setProperty() {} }; namespaceURI = "http://www.w3.org/1999/xhtml"; open = false; clientWidth = 0; scrollHeight = 0;
   readonly nodeName: string;
   constructor(readonly tagName: string, readonly ownerDocument: unknown) { this.nodeName = tagName; }
-  get firstChild() { return this.childNodes[0] ?? null; }
-  get lastChild() { return this.childNodes.at(-1) ?? null; }
-  get nextSibling() { const all = this.parentNode?.childNodes ?? []; return all[all.indexOf(this) + 1] ?? null; }
+  get firstChild(): Node | null { return this.childNodes[0] ?? null; }
+  get lastChild(): Node | null { return this.childNodes.at(-1) ?? null; }
+  get nextSibling(): Node | null { const all = this.parentNode?.childNodes ?? []; return all[all.indexOf(this) + 1] ?? null; }
   get textContent(): string { return this.nodeType === 3 ? this.data : this.childNodes.map((n) => n.textContent).join(""); }
   set textContent(text: string) { this.childNodes = []; if (text) this.appendChild(textNode(text, this.ownerDocument)); }
   get nodeValue() { return this.data; }
   set nodeValue(text: string) { this.data = text; }
-  insertBefore(child: Node, before: Node | null) {
+  insertBefore(child: Node, before: Node | null): Node {
     child.parentNode?.removeChild(child);
     this.childNodes.splice(before ? this.childNodes.indexOf(before) : this.childNodes.length, 0, child);
     child.parentNode = this;
     return child;
   }
-  appendChild(child: Node) { return this.insertBefore(child, null); }
-  removeChild(child: Node) { this.childNodes = this.childNodes.filter((n) => n !== child); child.parentNode = null; return child; }
+  appendChild(child: Node): Node { return this.insertBefore(child, null); }
+  removeChild(child: Node): Node { this.childNodes = this.childNodes.filter((n) => n !== child); child.parentNode = null; return child; }
   setAttribute(name: string, value: string) { this.attributes.set(name, String(value)); }
   removeAttribute(name: string) { this.attributes.delete(name); }
   hasAttribute(name: string) { return this.attributes.has(name); }
@@ -136,7 +136,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
   let body!: Node, root: ReturnType<typeof client.createRoot> | null = null;
   const Studio = (kind === "slides" ? SlidesStudio : PageStudio) as ComponentType<Record<string, unknown>>;
   draw = () => root?.render(createElement(AppRouterContext.Provider, { value: router as never }, createElement(SearchParamsContext.Provider, { value: new URLSearchParams(entries[at].search) as never },
-    createElement(I18nProvider as ComponentType<{ lang: Lang }>, { lang }, createElement(Studio, answered())))));
+    createElement(I18nProvider as ComponentType<{ lang: Lang; timeZone: string }>, { lang, timeZone: "UTC" }, createElement(Studio, answered())))));
   const settle = () => new Promise((r) => setTimeout(r, 15));
   // the second one is for what the effects of the first started
   const does = async (what: () => unknown) => { await act(async () => { await what(); }); await act(async () => { await settle(); }); };
