@@ -1,0 +1,245 @@
+// What a company keeps from its customers (its cost, its margin, "do not share") stays out of the product cards until
+// someone asks for it. Runs the knowledge base's own actions and the real extraction on a real database; a server in
+// this process plays the model.
+import "next/dist/server/node-environment-baseline";
+import { migrated } from "../db/test-db";
+import test, { after, before } from "node:test";
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { eq } from "drizzle-orm";
+import { encode } from "next-auth/jwt";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { ResponseCookies } from "next/dist/server/web/spec-extension/cookies";
+import * as XLSX from "xlsx";
+import { db } from "../db";
+import { generations, knowledgeFiles, members, orgs, productCards, users, type PageText } from "../db/schema";
+import { extractContent } from "../extract/text";
+import { sentence } from "../i18n/errors";
+
+/** The cost in every file here. It may be in no card, no message and no log. */
+const COST = "2.83";
+
+let answer: unknown;
+const asked: string[] = [];
+const model = createServer((req, res) => {
+  let body = "";
+  req.on("data", (d) => { body += d; }).on("end", () => {
+    asked.push(body);
+    res.setHeader("content-type", "application/json");
+    res.end(JSON.stringify({ id: "1", object: "chat.completion", created: 0, model: "test", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: JSON.stringify(answer), refusal: null } }] }));
+  });
+});
+
+let actions: typeof import("../../app/(admin)/knowledge/actions");
+let extract: typeof import("./extract");
+let org: string, session: string;
+before(async () => {
+  await migrated();
+  await new Promise<void>((r) => model.listen(0, "127.0.0.1", r));
+  Object.assign(process.env, { AUTH_SECRET: "only-for-this-test", OPENAI_API_KEY: "fake-key", OPENAI_BASE_URL: `http://127.0.0.1:${(model.address() as AddressInfo).port}/v1` });
+  delete process.env.AUTH_URL;
+  delete process.env.WEBDECK_AI_MOCK;
+  actions = await import("../../app/(admin)/knowledge/actions");
+  extract = await import("./extract");
+  const [user] = await db.insert(users).values({ email: "a@example.com" }).returning();
+  [{ id: org }] = await db.insert(orgs).values({ name: "Kaiyue", slug: "kaiyue" }).returning();
+  await db.insert(members).values({ orgId: org, userId: user.id, role: "admin" });
+  session = await encode({ token: { sub: user.id }, secret: process.env.AUTH_SECRET!, salt: "authjs.session-token" });
+});
+after(() => { model.close(); model.closeAllConnections(); });
+
+/** Runs an action as the signed-in admin, with the work it leaves for after the answer. */
+async function act(action: (space: string, form: FormData) => Promise<void>, fields: Record<string, string>) {
+  const form = new FormData();
+  for (const [k, v] of Object.entries(fields)) form.set(k, v);
+  const cookies = new ResponseCookies(new Headers());
+  cookies.set("authjs.session-token", session);
+  const request = { type: "request", phase: "action", headers: new Headers({ host: "localhost:3000", "x-forwarded-proto": "http", cookie: `authjs.session-token=${session}` }), cookies, mutableCookies: cookies, userspaceMutableCookies: cookies };
+  const later: (() => unknown)[] = [];
+  const work = { route: "/knowledge", page: "/knowledge/page", incrementalCache: {}, afterContext: { after: (task: () => unknown) => { later.push(task); } } };
+  await workAsyncStorage.run(work as never, () => workUnitAsyncStorage.run(request as never, () => action(org, form)))
+    .catch((e) => { if (!String(e?.digest).startsWith("NEXT_REDIRECT")) throw e; });
+  for (const task of later) await task();
+}
+
+const csv = async (text: string) => (await extractContent(new TextEncoder().encode(text), "报价单.csv")).pages;
+async function sheet(rows: (string | number)[][], merges: string[]) {
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  ws["!merges"] = merges.map((m) => XLSX.utils.decode_range(m));
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "报价");
+  return (await extractContent(new Uint8Array(XLSX.write(wb, { type: "array", bookType: "xlsx" })), "报价单.xlsx")).pages;
+}
+async function upload(pages: PageText[], kind: "csv" | "xlsx" | "pdf" = "csv") {
+  const [{ id }] = await db.insert(knowledgeFiles).values({ orgId: org, name: `报价单.${kind}`, kind, pages, pageCount: pages.length }).returning();
+  await extract.extractCardsForFile(id);
+  return id;
+}
+const cardsOf = (id: string) => db.select().from(productCards).where(eq(productCards.fileId, id)).orderBy(productCards.model);
+const fileOf = async (id: string) => (await db.select().from(knowledgeFiles).where(eq(knowledgeFiles.id, id)))[0];
+/** What the file's line says about it, in the interface's language. */
+const said = async (id: string, lang: "zh" | "en" = "zh") => { const { error } = await fileOf(id); return error ? sentence(lang, error) : ""; };
+/** Everything kept about the file besides its own text. */
+const stored = async (id: string) => JSON.stringify([await cardsOf(id), await said(id), await db.select().from(generations)]);
+
+const PRICE_LISTS: [name: string, text: string, column: string, price: string][] = [
+  ["the cost before the price", "型号,品名,内部成本价(USD),售价(USD),MOQ\nVB-500,保温杯,2.83,4.35,1000\n", "内部成本价(USD)", "4.35 (售价(USD))"],
+  ["the cost after the price", '型号,品名,售价(USD),"内部成本价(USD,勿外传)",MOQ\nVB-500,保温杯,4.35,2.83,1000\n', "内部成本价(USD,勿外传)", "4.35 (售价(USD))"],
+  ["English, the cost before the price", "Model,Name,Internal Cost (USD),FOB Price (USD),MOQ\nVB-500,Bottle,2.83,4.35,1000\n", "Internal Cost (USD)", "4.35 (FOB Price (USD))"],
+  ["English, the cost after the price", "Model,Name,FOB Price (USD),Purchase price - do not share,MOQ\nVB-500,Bottle,4.35,2.83,1000\n", "Purchase price - do not share", "4.35 (FOB Price (USD))"],
+  ["a cost before a CIF price that is written in full", 'Model,Name,成本价,"CIF Price (Cost, Insurance & Freight)",MOQ\nVB-500,Bottle,2.83,4.35,1000\n', "成本价", "4.35 (CIF Price (Cost, Insurance & Freight))"],
+  ["a cost before a CFR price that is written in full", "型号,品名,成本价,成本加运费价(CFR),MOQ\nVB-500,保温杯,2.83,4.35,1000\n", "成本价", "4.35 (成本加运费价(CFR))"],
+  ["a commission of its own beside a price that includes one", "型号,品名,佣金,含佣金报价(CIFC3),成本,MOQ\nVB-500,保温杯,0.12,4.35,2.83,1000\n", "佣金", "4.35 (含佣金报价(CIFC3))"],
+];
+for (const [name, text, column, price] of PRICE_LISTS) test(`a price list with ${name}: the price is the customer's, and the file's line names the column left out`, async () => {
+  const id = await upload(await csv(text));
+  const [card, ...more] = await cardsOf(id);
+  assert.equal(more.length, 0);
+  assert.equal(card.priceRange?.value, price);
+  assert.equal(card.moq?.value, "1000");
+  assert.ok(!(await stored(id)).includes(COST), "the cost is kept somewhere");
+  for (const lang of ["zh", "en"] as const) assert.ok((await said(id, lang)).includes(column), await said(id, lang));
+});
+
+test("a price list without such a column says nothing about one", async () => {
+  const id = await upload(await csv("型号,品名,售价(USD),内部尺寸(mm)\nVB-500,保温杯,4.35,66\n"));
+  assert.equal((await fileOf(id)).error, null);
+  assert.equal((await cardsOf(id))[0].specs["内部尺寸(mm)"].value, "66");
+});
+
+test("a merged header above or beside the names counts for every column under it", async () => {
+  const above = await upload(await sheet([
+    ["报价单（内部资料）"], ["产品信息", "", "内部（勿外传）", "", "客户报价", ""], ["型号", "品名", "USD", "RMB", "USD", "材质"], ["VB-500", "保温杯", COST, "20.4", "4.35", "304"],
+  ], ["A1:F1", "A2:B2", "C2:D2", "E2:F2"]), "xlsx");
+  const beside = await upload(await sheet([
+    ["型号", "材质", "价格", ""], ["", "", "内部成本", "售价"], ["VB-500", "304", COST, "4.35"],
+  ], ["A1:A2", "B1:B2", "C1:D1"]), "xlsx");
+  for (const id of [above, beside]) {
+    const kept = await stored(id);
+    assert.ok(!kept.includes(COST) && !kept.includes("20.4"), kept);
+    assert.equal((await cardsOf(id))[0].specs["材质"].value, "304");
+    assert.match(await said(id), /内部/);
+  }
+  assert.equal((await cardsOf(above))[0].priceRange?.value, "4.35 (USD)");
+  const [dims] = await cardsOf(await upload(await sheet([["型号", "尺寸(mm)", ""], ["", "外部", "内部"], ["VB-500", "70", "66"]], ["A1:A2", "B1:C1"]), "xlsx"));
+  assert.equal(dims.specs["尺寸(mm)"].value, "70");
+});
+
+const INTERNAL = [
+  "内部成本价(USD,勿外传)", "成本", "成 本", "成本价", "单位成本", "材料成本", "产品成本", "底价", "最低售价", "进价", "进货价(元)", "采购价", "采购单价", "供应商报价", "毛利", "毛利率(%)", "净利润", "利润率",
+  "内部", "内部价", "内部编号", "内部备注", "价格(内部)", "备注（勿外传）", "报价底线（不对外）", "备注 请勿发给客户", "保密", "佣金", "佣金(%)", "退税率",
+  "拿货价", "底线价", "核算价", "加价率", "我司成本", "出厂成本", "产品成本加运费", "毛利(含佣金)", "GP%", "GM%", "GM (%)", "FOB Cost", "Our cost and freight", "Unit cost, freight included", "Commission", "Commission %",
+  "Internal Cost (USD)", "Cost", "COST", "Unit Cost", "UnitCost", "cost_price", "Item Cost", "Product Cost", "Landed Cost", "Margin", "Gross Margin %", "Profit", "Mark-up", "Purchase Price", "Buying Price", "Bottom Price", "Supplier Price",
+  "Internal", "Internal Only", "Internal Price", "Internal Code", "Internal Remarks", "Confidential", "Remarks (do not share)", "Don't share", "Do not forward", "Not for customers",
+];
+const ORDINARY = [
+  "内部尺寸(mm)", "内部结构", "内部容积(L)", "内部材质", "内部高度", "内部长(mm)", "内部螺纹", "内部电池", "尺寸(内部)", "内径", "内胆材质", "低成本", "运行成本(元/小时)", "使用成本", "保密等级", "螺丝不外露", "毛重(kg)",
+  "CFR (Cost and Freight) Hamburg", "C&F / Cost and Freight USD", "Cost, Insurance and Freight", "成本加运费价(CFR)", "成本加保险费运费", "成本、保险费加运费", "FOB Price (incl. 3% commission)", "Price (3% commission included)", "含佣金报价(CIFC3)", "含3%佣金价",
+  "FOB价(含税,不退税)", "出口退税后价格", "模具成本", "样品成本", "Tooling Cost", "Sample Cost", "保密协议", "300 GM",
+  // each of these can be what the customer is quoted, so they are collected
+  "工厂价", "供货价", "结算价", "代理价",
+  "国内价格", "出厂价", "含税单价", "建议零售价", "外箱尺寸",
+  "Internal Diameter (mm)", "Internal Thread", "internal thread", "Internal Volume (L)", "Internal_Width", "Internal Battery", "Dimensions (internal)", "Safety Margin", "Shipping Cost", "Mold Cost", "Low-cost Version",
+  "Operating Cost per Hour", "Costa Rica Stock", "Confidentiality Level", "Ex-factory Price", "Gross Weight",
+];
+test("the names of internal columns are known in Chinese and English, and ordinary specs are not taken for them", async () => {
+  const collected = async (header: string) => JSON.stringify(extract.cardsFromTables(await csv(`型号,单重,"${header}"\nK-200,5,MARK\n`))).includes("MARK");
+  const wrong: string[] = [];
+  for (const h of INTERNAL) if (await collected(h)) wrong.push(`collected: ${h}`);
+  for (const h of ORDINARY) if (!(await collected(h))) wrong.push(`left out: ${h}`);
+  assert.deepEqual(wrong, []);
+});
+
+const at = (quote: string) => ({ page: 1, quote });
+const PDF: PageText[] = [{ page: 1, text: `VB-500 保温杯 售价 USD 4.35 | 内部成本价 USD ${COST} | 内部容积 500 ml` }];
+const read = (more: { key: string; value: string; source: { page: number; quote: string } }[], price: { value: string; source: { page: number; quote: string } }) => ({
+  cards: [{ model: "VB-500", name: "保温杯", category: null, description: null, specs: [{ key: "内部容积", value: "500 ml", source: at("内部容积 500 ml") }, ...more], priceRange: price, moq: null, certs: null, leadTime: null, packing: null }],
+  skipped: [], notes: null,
+});
+
+test("a PDF: what the model returns against its instructions is left out as well, by the name and by the quoted text", async () => {
+  answer = read([{ key: "内部成本价", value: `USD ${COST}`, source: at(`内部成本价 USD ${COST}`) }], { value: "USD 4.35", source: at(PDF[0].text) });
+  asked.length = 0;
+  const id = await upload(PDF, "pdf");
+  assert.equal(asked.length, 1);
+  const [card] = await cardsOf(id);
+  assert.equal(card.priceRange?.value, "USD 4.35");
+  assert.deepEqual(Object.keys(card.specs), ["内部容积"]);
+  assert.ok(!(await stored(id)).includes(COST));
+  assert.match(await said(id), /内部成本价/);
+
+  answer = read([], { value: `USD ${COST}`, source: at(`内部成本价 USD ${COST}`) });
+  const wrongPrice = await upload(PDF, "pdf");
+  assert.equal((await cardsOf(wrongPrice))[0].priceRange, null);
+  assert.ok(!(await stored(wrongPrice)).includes(COST));
+  assert.match(await said(wrongPrice), /成本/);
+});
+
+test("a PDF: trade terms and sentences about the customer's own costs cost a card none of its fields", async () => {
+  const [card] = read([{ key: "付款", value: "30% deposit", source: at("30% deposit, commission free") }], { value: "USD 4.35", source: at(`CIF Hamburg (cost, insurance and freight) USD 4.35 | 成本价 USD ${COST}`) }).cards;
+  answer = { cards: [{ ...card, description: "成本更低，CIF Hamburg (cost, insurance and freight)", moq: { value: "1000", source: at("成本加保险费、运费，1000 只起") } }], skipped: [], notes: null };
+  const id = await upload(PDF, "pdf");
+  const [got] = await cardsOf(id);
+  assert.deepEqual([got.priceRange?.value, got.moq?.value, got.specs["付款"]?.value, got.description], ["USD 4.35", "1000", "30% deposit", "成本更低，CIF Hamburg (cost, insurance and freight)"]);
+  assert.match(got.priceRange!.source!.quote!, /cost, insurance and freight/);
+  assert.ok(!(await stored(id)).includes(COST));
+  assert.equal(await said(id), "");
+});
+
+test("a PDF: what the model itself left out is named without its value, and can be added back", async () => {
+  answer = { ...read([], { value: "USD 4.35", source: at("售价 USD 4.35") }), skipped: [`内部成本价: USD ${COST}`] };
+  asked.length = 0;
+  const id = await upload(PDF, "pdf");
+  assert.match(await said(id), /内部成本价/);
+  assert.ok(!(await stored(id)).includes(COST));
+
+  answer = read([{ key: "内部成本价", value: `USD ${COST}`, source: at(`内部成本价 USD ${COST}`) }], { value: "USD 4.35", source: at("售价 USD 4.35") });
+  await act(actions.addColumnBack, { fileId: id, column: "内部成本价" });
+  const [first, again] = asked.map((body) => body.split("内部成本价").length);
+  assert.ok(again > first, "the model is not told to keep it");
+  assert.equal((await cardsOf(id))[0].specs["内部成本价"].value, `USD ${COST}`);
+  assert.equal(await said(id), "");
+});
+
+test("a column is added back alone, never as the price, and the file's cards wait for approval again", async () => {
+  const id = await upload(await csv("型号,内部成本价(USD),毛利率,售价(USD)\nVB-500,2.83,35%,4.35\nVB-600,2.99,33%,4.99\n"));
+  await act(actions.approveAll, { fileId: id });
+  assert.deepEqual((await cardsOf(id)).map((c) => c.approved), [true, true]);
+
+  await act(actions.addColumnBack, { fileId: id, column: "内部成本价(USD)" });
+  const cards = await cardsOf(id);
+  assert.deepEqual(cards.map((c) => [c.specs["内部成本价(USD)"].value, c.priceRange?.value, c.approved]), [["2.83", "4.35 (售价(USD))", false], ["2.99", "4.99 (售价(USD))", false]]);
+  assert.ok(!cards[0].priceRange?.source?.quote?.includes(COST));
+  assert.ok(!JSON.stringify(cards).includes("35%"));
+  assert.equal((await said(id)).includes("内部成本价"), false);
+  assert.match(await said(id), /毛利率/);
+
+  await act(actions.addColumnBack, { fileId: id, column: "毛利率" });
+  assert.deepEqual(new Set(Object.keys((await cardsOf(id))[0].specs)), new Set(["内部成本价(USD)", "毛利率"]));
+
+  await act(actions.addColumnBack, { fileId: id, column: "售价(USD)" });
+  await act(actions.reextract, { fileId: id });
+  assert.ok(!JSON.stringify(await cardsOf(id)).includes(COST));
+});
+
+test("approving all leaves the cards with internal details, new and old, until they are confirmed on their own", async () => {
+  await db.delete(productCards);
+  const source = { fileId: "", fileName: "old.xlsx", quote: `VB-1 | ${COST} | 4.35` };
+  await db.insert(productCards).values([
+    { orgId: org, model: "A-PLAIN", name: "保温杯", specs: { 内部尺寸: { value: "66 mm" } } },
+    { orgId: org, model: "B-OLD-SPEC", name: "保温杯", specs: { "内部成本价(USD,勿外传)": { value: COST, source } } },
+    { orgId: org, model: "C-OLD-PRICE", name: "保温杯", priceRange: { value: `${COST} (内部成本价(USD))`, source } },
+    { orgId: org, model: "D-OLD-NOTE", name: "保温杯", specs: { 备注: { value: `内部成本 ${COST}，勿外传`, source } } },
+  ]);
+  const approved = async () => (await db.select().from(productCards).orderBy(productCards.model)).filter((c) => c.approved).map((c) => c.model);
+  const before = await db.select().from(productCards).orderBy(productCards.model);
+
+  await act(actions.approveAll, {});
+  assert.deepEqual(await approved(), ["A-PLAIN"]);
+  await act(actions.approveAll, { internal: "1" });
+  assert.deepEqual(await approved(), ["A-PLAIN", "B-OLD-SPEC", "C-OLD-PRICE", "D-OLD-NOTE"]);
+  const now = await db.select().from(productCards).orderBy(productCards.model);
+  assert.deepEqual(now.map((c) => [c.specs, c.priceRange]), before.map((c) => [c.specs, c.priceRange]), "the cards themselves are left as they were");
+});

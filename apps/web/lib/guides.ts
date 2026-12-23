@@ -40,15 +40,15 @@ export const GUIDES: Guide[] = [
       {
         title: { zh: "等它抽取，再刷新页面", en: "Let it extract, then refresh" },
         body: {
-          zh: "抽取在后台进行，刷新页面看进度。Excel 和 CSV 按表头直接读，表头里要有“型号”“产品型号”或“货号”这样一列，没有就整理不出卡片，文件下面会写明原因；价格、MOQ、交期也各用一列写清楚。PDF、PPT、Word 和网页由 AI 读，AI 用不了时会显示[[失败]]。",
-          en: "Extraction runs in the background, so refresh the page to see how far it is. Excel and CSV are read by their header row. It needs a column named Model, Product Model or SKU, or no cards come out and the file's row says why. Give price, MOQ and lead time a clearly named column each. The AI reads PDFs, decks, Word files and web pages, and they show [[失败]] when the AI isn't available.",
+          zh: "抽取在后台进行，刷新页面看进度。Excel 和 CSV 按表头直接读，表头里要有“型号”“产品型号”或“货号”这样一列，没有就整理不出卡片，文件下面会写明原因；价格、MOQ、交期也各用一列写清楚。像成本、毛利、“勿外传”这样的内部列不会收进卡片，文件下面会列出来，需要的可以点[[加回来]]。PDF、PPT、Word 和网页由 AI 读，AI 用不了时会显示[[失败]]。",
+          en: "Extraction runs in the background, so refresh the page to see how far it is. Excel and CSV are read by their header row. It needs a column named Model, Product Model or SKU, or no cards come out and the file's row says why. Give price, MOQ and lead time a clearly named column each. Internal columns, such as cost, margin or “do not share”, stay out of the cards. The file's row lists them, and [[加回来]] puts one in. The AI reads PDFs, decks, Word files and web pages, and they show [[失败]] when the AI isn't available.",
         },
       },
       {
         title: { zh: "逐张核对产品卡片", en: "Check the product cards" },
         body: {
-          zh: "打开[[产品卡片]]，点开一张就能改每个字段。字段旁边标着来自哪个文件的第几页，Excel 标的是工作表的名字，点一下能打开原文件。没问题就点[[待审核 · 点击通过]]，没通过的卡片 AI 不会引用。管理员可以用[[全部标为已审核]]一次通过。",
-          en: "Open [[产品卡片]] and click a card to edit any field. Next to a field you see the file and page it came from, or the sheet name for Excel, and a click opens that file. When a card is right, click [[待审核 · 点击通过]]. The AI does not use cards that are still pending. An admin can pass them all with [[全部标为已审核]].",
+          zh: "打开[[产品卡片]]，点开一张就能改每个字段。字段旁边标着来自哪个文件的第几页，Excel 标的是工作表的名字，点一下能打开原文件。没问题就点[[待审核 · 点击通过]]，没通过的卡片 AI 不会引用。管理员可以用[[全部标为已审核]]一次通过，含内部信息的卡片除外，要单独确认。",
+          en: "Open [[产品卡片]] and click a card to edit any field. Next to a field you see the file and page it came from, or the sheet name for Excel, and a click opens that file. When a card is right, click [[待审核 · 点击通过]]. The AI does not use cards that are still pending. An admin can pass them all with [[全部标为已审核]], except cards with internal details, which need their own confirmation.",
         },
       },
       {

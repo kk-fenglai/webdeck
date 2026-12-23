@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { glossary, knowledgeFiles, productCards, type CardField, type CardSource, type PageText } from "@/lib/db/schema";
 import { requireSpace, requireSpaceAdmin } from "@/lib/tenant";
@@ -13,6 +13,7 @@ import { takeUpload } from "@/lib/uploads";
 import { fetchUrlPages } from "@/lib/extract/url";
 import { readUpload } from "@/lib/ai/vision";
 import { extractCardsForFile } from "@/lib/ai/extract";
+import { internalFields, isInternalName } from "@/lib/knowledge/internal";
 import { errorQuery, msg, type Message } from "@/lib/i18n/errors";
 
 /** Reads and extracts files the browser already sent to storage (keys from /api/uploads). The form itself lists files it could not send. */
@@ -59,6 +60,20 @@ export async function reextract(space: string, formData: FormData) {
   const [f] = await db.select({ id: knowledgeFiles.id }).from(knowledgeFiles).where(and(eq(knowledgeFiles.id, id), eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.purpose, "knowledge"))).limit(1);
   if (!f) return;
   await db.update(knowledgeFiles).set({ status: "extracting", error: null }).where(eq(knowledgeFiles.id, id));
+  after(() => extractCardsForFile(id));
+  revalidatePath("/knowledge");
+  redirect("/knowledge?queued=1");
+}
+
+/** Extracts a file again with one of the internal columns that were left out, and with those added back before it. */
+export async function addColumnBack(space: string, formData: FormData) {
+  const m = await requireSpace(space);
+  const id = String(formData.get("fileId")), column = String(formData.get("column"));
+  const [f] = await db.select({ error: knowledgeFiles.error }).from(knowledgeFiles).where(and(eq(knowledgeFiles.id, id), eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.purpose, "knowledge"))).limit(1);
+  if (f?.error?.code !== "cards.skipped" || !f.error.params.columns.includes(column) || !isInternalName(column)) return;
+  const cards = await db.select({ specs: productCards.specs }).from(productCards).where(eq(productCards.fileId, id));
+  const columns = [...new Set([...cards.flatMap((c) => Object.keys(c.specs)).filter(isInternalName), column])];
+  await db.update(knowledgeFiles).set({ status: "extracting", error: msg("cards.adding", { columns }) }).where(eq(knowledgeFiles.id, id));
   after(() => extractCardsForFile(id));
   revalidatePath("/knowledge");
   redirect("/knowledge?queued=1");
@@ -113,11 +128,14 @@ export async function setApproved(space: string, formData: FormData) {
   revalidatePath("/knowledge");
 }
 
+/** Approves every card without internal details or, when they were confirmed on their own (`internal`), every card with them. */
 export async function approveAll(space: string, formData: FormData) {
   const m = await requireSpaceAdmin(space);
   const fileId = String(formData.get("fileId") ?? "");
   const where = fileId ? and(eq(productCards.orgId, m.org.id), eq(productCards.fileId, fileId)) : eq(productCards.orgId, m.org.id);
-  await db.update(productCards).set({ approved: true, approvedBy: m.user.id, approvedAt: new Date() }).where(where);
+  const internal = formData.get("internal") === "1";
+  const ids = (await db.select().from(productCards).where(where)).filter((c) => internalFields(c).length > 0 === internal).map((c) => c.id);
+  await db.update(productCards).set({ approved: true, approvedBy: m.user.id, approvedAt: new Date() }).where(and(where, inArray(productCards.id, ids)));
   revalidatePath("/knowledge");
   redirect("/knowledge?tab=cards");
 }
