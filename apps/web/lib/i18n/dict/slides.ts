@@ -224,6 +224,7 @@ export const REPORTS: Record<string, string> = {
   "用上这些文件，更新这份幻灯片": "Use these files to update the slides",
   "根据这些文件做一份幻灯片": "Make slides from these files",
   "删除后无法恢复，对外链接也会失效。确定删除这份幻灯片？": "This cannot be undone and the public link stops working. Delete these slides?",
+  "只在这个工程里用的上传文件也会永久删掉，知识库里的文件不会。": "Files uploaded only for this project are deleted for good too. Knowledge base files are not.",
   "这份幻灯片你只能查看。": "You can only view these slides.",
   "归入部门后，这份幻灯片就是该部门的汇报，可以提交，部门成员按部门的设置看到它。": "Filed under a department, these slides become that department's report: they can be submitted, and its members see them as the department allows.",
   "删除第 {n} 页？": "Delete slide {n}?",

@@ -14,6 +14,7 @@ import { AttachmentChips, sourceList, useSources } from "@/components/studio/sou
 import { AskInternal, InternalNotes, useInternalColumns } from "@/components/studio/internal-columns";
 import { useFirstTurn } from "@/components/studio/use-first-turn";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
+import { deleteProject } from "@/components/studio/delete-project";
 import { Dialog } from "@/components/studio/dialog";
 import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
 import { heldText, useLock } from "@/components/studio/use-lock";
@@ -195,16 +196,7 @@ export function PageStudio(props: PageStudioProps) {
     sources.sent();
   };
 
-  const remove = async () => {
-    if (!window.confirm(t("删除后无法恢复，对外链接也会失效。确定删除这个页面？"))) return;
-    try {
-      const r = await deletePage(deck.id); // redirects on success
-      if (!r.ok) window.alert(sentence(lang, r.error));
-    } catch (e) {
-      if (e && typeof e === "object" && "digest" in e) throw e; // the success redirect
-      window.alert(t("删除失败，请重试"));
-    }
-  };
+  const remove = () => deleteProject({ t, lang, question: t("删除后无法恢复，对外链接也会失效。确定删除这个页面？"), run: () => deletePage(deck.id) });
 
   const [restoring, setRestoring] = useState(false);
   const [restoreError, setRestoreError] = useState<Message | null>(null);

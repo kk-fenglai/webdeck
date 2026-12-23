@@ -13,6 +13,7 @@ import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
 import { StudioShell } from "@/components/studio/studio-shell";
 import { useHistory } from "@/components/studio/use-history";
 import { Canvas, type PreviewMode } from "@/components/studio/canvas";
+import { deleteProject } from "@/components/studio/delete-project";
 import { Dialog } from "@/components/studio/dialog";
 import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
 import { heldText, useLock } from "@/components/studio/use-lock";
@@ -404,16 +405,7 @@ export function SlidesStudio(props: StudioProps) {
     sources.sent();
   };
 
-  const remove = async () => {
-    if (!window.confirm(t("删除后无法恢复，对外链接也会失效。确定删除这份幻灯片？"))) return;
-    try {
-      const r = await deleteReport(deck.id); // redirects on success
-      if (!r.ok) window.alert(sentence(lang, r.error));
-    } catch (e) {
-      if (e && typeof e === "object" && "digest" in e) throw e; // the success redirect
-      window.alert(t("删除失败，请重试"));
-    }
-  };
+  const remove = () => deleteProject({ t, lang, question: t("删除后无法恢复，对外链接也会失效。确定删除这份幻灯片？"), run: () => deleteReport(deck.id) });
 
   const [withSources, setWithSources] = useState(false);
   const [restoring, setRestoring] = useState(false);
