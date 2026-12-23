@@ -89,7 +89,7 @@ export const GOOD = {
   page: '<!DOCTYPE html><html lang="zh-CN"><head><title>报价</title></head><body><h1>保温杯报价</h1></body></html>\n<reply-lang>zh-CN</reply-lang>\n<reply>写好了</reply>',
 };
 /** One turn, and what the model was sent for it. */
-export async function turn(kind: "slides" | "page", id: string, how: { answer?: string; retryOf?: string; slideIndex?: number } = {}) {
+export async function turn(kind: "slides" | "page", id: string, how: { answer?: string; retryOf?: string; slideIndex?: number | null } = {}) {
   model.sent = [];
   model.answer = how.answer ?? GOOD[kind];
   const { status, text } = await ask(loaded[kind], id, { message: "给客户做一份报价", attachments: [], retryOf: how.retryOf ?? null, ...(how.slideIndex === undefined ? {} : { slideIndex: how.slideIndex }) });

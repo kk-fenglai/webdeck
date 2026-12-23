@@ -8,7 +8,11 @@ import { members, users } from "@/lib/db/schema";
 import { requireMembership, requireSpace } from "@/lib/tenant";
 import { renamePersonalSpace } from "@/lib/workspace";
 import { sendEmail } from "@/lib/email";
-import { logMail } from "@/lib/errors";
+import { logMail, UserError } from "@/lib/errors";
+import type { Edits, FormSaved } from "@/lib/form-edits";
+import { profileFields } from "@/lib/form-fields";
+import { isEdits, saveForm, toWrite } from "@/lib/save-form";
+import { errorQuery, msg } from "@/lib/i18n/errors";
 import { appUrl } from "@/lib/urls";
 import { hashUserPassword, verifyUserPassword, PASSWORD_MIN } from "@/lib/password";
 import { isEmail, newEmailChange, normalizeEmail } from "@/lib/account";
@@ -16,17 +20,25 @@ import { LANG_COOKIE, parseLang } from "@/lib/i18n/core";
 
 const PAGE = "/settings/account";
 
-export async function updateProfile(space: string, formData: FormData) {
+export async function updateProfile(space: string, edits: Edits): Promise<FormSaved> {
   const m = await requireSpace(space);
-  const name = String(formData.get("name") ?? "").trim();
-  const title = String(formData.get("title") ?? "").trim();
-  if (name) {
-    await db.update(users).set({ name }).where(eq(users.id, m.user.id));
-    await renamePersonalSpace(db, m.user.id, name);
-  }
-  await db.update(members).set({ title: title || null }).where(eq(members.id, m.member.id));
-  revalidatePath(PAGE);
-  redirect(`${PAGE}?saved=profile`);
+  if (!isEdits(edits)) redirect(`${PAGE}?${errorQuery(msg("form.outdated"))}`);
+  const saved = await saveForm(async (tx) => {
+    const [u] = await tx.select({ name: users.name }).from(users).where(eq(users.id, m.user.id)).for("update");
+    const [member] = await tx.select({ title: members.title }).from(members).where(eq(members.id, m.member.id)).for("update");
+    if (!member) throw new UserError(msg("space.left"));
+    const set = toWrite(edits, profileFields(u, member));
+    const name = set.name?.trim();
+    if (name) {
+      await tx.update(users).set({ name }).where(eq(users.id, m.user.id));
+      await renamePersonalSpace(tx, m.user.id, name);
+    }
+    const title = "title" in set ? set.title.trim() || null : member.title;
+    await tx.update(members).set({ title }).where(eq(members.id, m.member.id));
+    return profileFields({ name: name || u.name }, { title });
+  });
+  if (saved.ok) revalidatePath(PAGE);
+  return saved;
 }
 
 export async function setLanguage(formData: FormData) {
