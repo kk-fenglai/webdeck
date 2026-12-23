@@ -8,7 +8,7 @@ import { postRobot, testCode, testNote } from "./webhook";
 
 afterEach(() => mock.restoreAll());
 const url = "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=MARK-KEY";
-const ask = (to: string) => postRobot("wecom", to, { title: "t", text: robotText`t` }, { sent: () => "sent", notSent: (why) => `not sent: ${why}`, unsure: (why) => `unsure: ${why}` });
+const ask = (to: string) => postRobot("wecom", to, { title: "t", body: robotText`t` }, { sent: () => "sent", notSent: (why) => `not sent: ${why}`, unsure: (why) => `unsure: ${why}` });
 /** Answers in the robot's place from a server on this machine. */
 const standIn = (port: number) => {
   const real = globalThis.fetch;

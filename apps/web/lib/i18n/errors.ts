@@ -65,9 +65,9 @@ export const ERRORS = {
   "share.level": { zh: "不能授予高于自己的等级", en: "You can't grant a level higher than your own" },
 
   // group robots
-  "robot.wecom": { zh: "没有添加：这不是企业微信群机器人的地址。它以 https://qyapi.weixin.qq.com/ 开头。请在群机器人那里重新复制，并确认类型选对了", en: "Not added: this is not the address of a WeCom group bot. It starts with https://qyapi.weixin.qq.com/. Copy it again from the group bot, and check that you chose the right type" },
-  "robot.dingtalk": { zh: "没有添加：这不是钉钉群机器人的地址。它以 https://oapi.dingtalk.com/ 开头。请在群机器人那里重新复制，并确认类型选对了", en: "Not added: this is not the address of a DingTalk group bot. It starts with https://oapi.dingtalk.com/. Copy it again from the group bot, and check that you chose the right type" },
-  "robot.address": { zh: "这个机器人的地址不是所选的企业微信或钉钉的官方地址，所以没有发送。添加它的人或管理员可以在「个人账号」里删除它，再重新添加", en: "Nothing was sent, because this bot's address is not an official address of the chosen service, WeCom or DingTalk. Whoever added it, or an admin, can delete it under My account and add it again" },
+  "robot.wecom": { zh: "没有添加：这不是企业微信群机器人的地址。正确的地址以 https://qyapi.weixin.qq.com/ 开头。请回到群机器人那里重新复制，并确认类型选对了", en: "Not added: this is not the address of a WeCom group bot. The right one starts with https://qyapi.weixin.qq.com/. Copy it again from the group bot, and check that you chose the right type" },
+  "robot.dingtalk": { zh: "没有添加：这不是钉钉群机器人的地址。正确的地址以 https://oapi.dingtalk.com/ 开头。请回到群机器人那里重新复制，并确认类型选对了", en: "Not added: this is not the address of a DingTalk group bot. The right one starts with https://oapi.dingtalk.com/. Copy it again from the group bot, and check that you chose the right type" },
+  "robot.address": { zh: "没有发送：这个机器人的地址不是企业微信或钉钉的官方地址，或者类型选错了。添加它的人或管理员可以在「个人账号」里删除它，再重新添加", en: "Not sent: this bot's address is not an official WeCom or DingTalk address, or the wrong type was chosen. Whoever added it, or an admin, can delete it under My account and add it again" },
 
   // exporting a PDF
   "pdf.failed": {

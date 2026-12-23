@@ -9,7 +9,7 @@ import { token } from "@/lib/ids";
 import { sendEmail } from "@/lib/email";
 import { mailHtml, mailLink, oneLine, robotText } from "@/lib/markup";
 import { logMail } from "@/lib/errors";
-import { isRobot, mayManageRobot, postRobot, robotAddress, testCode, WRONG_ADDRESS } from "@/lib/webhook";
+import { isRobot, mayManageRobot, postRobot, robotAddress, TEST_TITLE, testCode, WRONG_ADDRESS } from "@/lib/webhook";
 import { appUrl } from "@/lib/urls";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import type { DocDefaults } from "@/lib/slides/types";
@@ -122,9 +122,9 @@ export async function testChannel(space: string, formData: FormData) {
   const m = await requireSpace(space);
   const c = await managedRobot(m, formData);
   if (!c?.config.webhook) return;
-  const title = "WebDeck 测试消息", from = robotText`来自 ${m.org.name} · ${m.user.name || m.user.email}`, what = "客户打开方案时，提醒会发到这里。";
-  const text = c.type === "wecom" ? robotText`**${title}**\n> ${from}\n> ${what}` : robotText`### ${title}\n\n${from}\n\n${what}`;
-  const result = await postRobot(c.type, c.config.webhook, { title, text }, { sent: () => "ok", notSent: (why) => (why === WRONG_ADDRESS ? why : testCode(why)), unsure: () => "unsure" });
+  const from = robotText`来自 ${m.org.name} · ${m.user.name || m.user.email}`, what = "客户打开方案时，提醒会发到这里。";
+  const body = c.type === "wecom" ? robotText`> ${from}\n> ${what}` : robotText`${from}\n\n${what}`;
+  const result = await postRobot(c.type, c.config.webhook, { title: TEST_TITLE, body }, { sent: () => "ok", notSent: (why) => (why === WRONG_ADDRESS ? why : testCode(why)), unsure: () => "unsure" });
   if (result === WRONG_ADDRESS) redirect(`/settings/account?${errorQuery(msg(WRONG_ADDRESS))}`);
   redirect(`/settings/account?test=${encodeURIComponent(result)}`);
 }

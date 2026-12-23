@@ -17,6 +17,13 @@ export function robotAddress(type: string, address: string): string | null {
   return u.protocol === "https:" && u.hostname === HOSTS[type] && !u.port && !u.username && !u.password ? u.href : null;
 }
 
+/** What the record of an alert says of a robot: its service and host. The rest of the address holds the robot's key. */
+export const robotTarget = (type: string, address: string) => [type, URL.canParse(address) ? new URL(address).hostname : ""].join(" ").trim();
+
+/** The word people are told to make their DingTalk robot ask for: DingTalk drops a message that has none of a robot's words. */
+export const ROBOT_KEYWORD = "WebDeck";
+export const TEST_TITLE = `${ROBOT_KEYWORD} 测试消息`;
+
 /** Why nothing was sent to a stored address that robotAddress refuses. Also the code of the sentence people read (lib/i18n/errors.ts). */
 export const WRONG_ADDRESS = "robot.address";
 
@@ -24,13 +31,14 @@ export const WRONG_ADDRESS = "robot.address";
 export const mayManageRobot = (c: { userId: string | null }, m: { user: { id: string }; member: { role: string } }) => c.userId === m.user.id || m.member.role === "admin";
 
 /**
- * Posts an alert to a WeCom or DingTalk robot. Why it failed is only a status or an error code: the address holds the robot's
+ * Posts a message to a WeCom or DingTalk robot, its title as the first line; DingTalk's gets the keyword here. Why it failed is only a status or an error code: the address holds the robot's
  * key, and both a failed fetch and the service's own message can quote it.
  */
-export async function postRobot<T>(type: string, address: string, { title, text }: { title: string; text: RobotText }, ends: SendEnds<T>): Promise<T> {
+export async function postRobot<T>(type: string, address: string, { title, body }: { title: string; body: RobotText }, ends: SendEnds<T>): Promise<T> {
   const url = robotAddress(type, address);
   if (!url) return ends.notSent(WRONG_ADDRESS);
-  const markdown = type === "wecom" ? { content: text.source } : { title: robotText`${title}`.source, text: text.source };
+  const named = robotText`${title === TEST_TITLE ? title : `${ROBOT_KEYWORD} 提醒：${title}`}`;
+  const markdown = type === "wecom" ? { content: robotText`**${title}**\n${body}`.source } : { title: named.source, text: robotText`### ${named}\n\n${body}`.source };
   const [end, why] = await askRobot(url, { msgtype: "markdown", markdown });
   return ends[end](why);
 }

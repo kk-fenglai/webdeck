@@ -5,7 +5,7 @@ import { visitNumber } from "@/lib/analytics";
 import { sendEmail, type SendEnds } from "@/lib/email";
 import { mailHtml, mailLink, oneLine, robotLink, robotText } from "@/lib/markup";
 import { appUrl } from "@/lib/urls";
-import { postRobot } from "@/lib/webhook";
+import { postRobot, robotTarget } from "@/lib/webhook";
 
 export type NotifyKind = "first_open" | "repeat_open" | "click";
 
@@ -66,10 +66,10 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
   for (const c of mine) {
     const { type, config: { webhook } } = c;
     if (type === "email" || !webhook) continue;
-    const text = type === "wecom"
-      ? robotText`**${headline}**${lines.map((l) => robotText`\n> ${l}`)}\n${robotLink(link, linkLabel)}`
-      : robotText`### ${headline}\n${lines.map((l) => robotText`\n- ${l}`)}\n\n${robotLink(link, linkLabel)}`;
-    tasks.push(record(type, webhook, () => postRobot(type, webhook, { title: headline, text }, RECORD)));
+    const body = type === "wecom"
+      ? robotText`${lines.map((l) => robotText`> ${l}\n`)}${robotLink(link, linkLabel)}`
+      : robotText`${lines.map((l) => robotText`- ${l}\n`)}\n${robotLink(link, linkLabel)}`;
+    tasks.push(record(type, robotTarget(type, webhook), () => postRobot(type, webhook, { title: headline, body }, RECORD)));
   }
   await Promise.all(tasks);
 

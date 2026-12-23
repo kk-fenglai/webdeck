@@ -12,7 +12,7 @@ import { FormInput, SaveButton, SaveForm } from "@/components/save-form";
 import { profileFields } from "@/lib/form-fields";
 import { errorInUrl, msg, sentence } from "@/lib/i18n/errors";
 import { appUrl } from "@/lib/urls";
-import { mayManageRobot, robotAddress, testNote, WRONG_ADDRESS } from "@/lib/webhook";
+import { mayManageRobot, robotAddress, ROBOT_KEYWORD, testNote, WRONG_ADDRESS } from "@/lib/webhook";
 import { imagesThisMonth } from "@/lib/pages/images";
 import { addChannel, removeChannel, testChannel, toggleEmail } from "../actions";
 import { cancelEmailChange, requestEmailChange, setLanguage, setPassword, updateProfile } from "./actions";
@@ -147,7 +147,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
                 {notAdded && <p className="note-warn">{sentence(lang, notAdded)}</p>}
                 <div className="grid gap-4 sm:grid-cols-[120px_1fr]">
                   <Field label={t("类型")}><select name="type" className="input" defaultValue={notAdded?.code === "robot.dingtalk" ? "dingtalk" : "wecom"}><option value="wecom">{t("企业微信")}</option><option value="dingtalk">{t("钉钉")}</option></select></Field>
-                  <Field label={t("Webhook 地址")} hint={t("群设置 → 群机器人 → 添加 → 复制 Webhook。钉钉机器人安全设置请选「自定义关键词：WebDeck」。")}><input name="webhook" className="input" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…" required /></Field>
+                  <Field label={t("Webhook 地址")} hint={t("群设置 → 群机器人 → 添加 → 复制 Webhook。钉钉机器人安全设置请选「自定义关键词：{keyword}」。", { keyword: ROBOT_KEYWORD })}><input name="webhook" className="input" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…" required /></Field>
                 </div>
                 <div className="flex flex-wrap items-center gap-4 text-[14px]">
                   <label className="flex items-center gap-2"><input type="radio" name="scope" value="me" defaultChecked /> {t("只提醒我发布的")}</label>

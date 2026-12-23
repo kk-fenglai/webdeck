@@ -78,7 +78,7 @@ void (() => {
   // @ts-expect-error a group message is not a mail
   void sendEmail({ to: "a@example.com", subject: "s", html: robotText`${name}` }, ends);
   // @ts-expect-error Markdown from a string
-  void postRobot("wecom", "", { title: name, text: `**${name}**` }, ends);
+  void postRobot("wecom", "", { title: name, body: `**${name}**` }, ends);
 });
 
 test("a value inside a tag or an address is refused", () => {
