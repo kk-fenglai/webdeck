@@ -28,7 +28,6 @@ jobs:
       AUTH_SECRET: only-for-this-walk
       WEBDECK_AI_MOCK: 1
       NEXT_TELEMETRY_DISABLED: 1
-      TSX_TSCONFIG_PATH: apps/web/tsconfig.json
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -48,7 +47,7 @@ jobs:
           echo "CHROMIUM_PATH=$(find ~/.cache/ms-playwright -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1)" >> "$GITHUB_ENV"
           curl -s -o /dev/null --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
       - name: walk
-        run: node --import tsx scripts/cost-walk/walk.mts
+        run: TSX_TSCONFIG_PATH=apps/web/tsconfig.json node --import tsx scripts/cost-walk/walk.mts
       - name: server log
         if: ${{ failure() }}
         run: tail -60 "$RUNNER_TEMP/next.txt"
