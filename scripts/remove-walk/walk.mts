@@ -64,7 +64,10 @@ async function walk([view, lang, width, height]: (typeof VIEWS)[number]) {
   const settle = async (ok: () => Promise<boolean>) => { for (let i = 0; i < 80; i++) { if (await ok()) return true; await page.waitForTimeout(400); } return false; };
   const shows = (zh: string, vars?: Record<string, string>) => settle(async () => (await text()).includes(t(zh, vars)));
   const drawer = async (zh: string) => { if (view !== "phone") return; await page.keyboard.press("Escape"); await page.waitForTimeout(200); await page.locator("header").getByRole("button", { name: t(zh), exact: true }).click(); };
+  // next dev's own badge, which no site shows, lies over the lower left corner
+  const noBadge = () => page.evaluate('document.querySelectorAll("nextjs-portal").forEach((x) => { x.style.display = "none"; })');
   const shot = async (what: string) => {
+    await noBadge();
     const wide = await page.evaluate("document.documentElement.scrollWidth - innerWidth") as number;
     check(`${what}: nothing runs off the screen`, wide <= 0, wide);
     const png: Buffer = await page.screenshot({ type: "jpeg", quality: 40 });
@@ -111,6 +114,7 @@ async function walk([view, lang, width, height]: (typeof VIEWS)[number]) {
   check("the list: it says the AI will not read it again", await shows("已移除「{file}」，AI 不会再读到它。", { file: "乙客户报价单.csv" }), await text());
   check("and which slide and figure still hold it", await shows("第 {pages} 页用到了它的数字：{names}", { pages: "2", names: "钛杯单价" }) && await shows("已经写进页面的内容还在，请检查。"), await text());
   check("the server let go of it, and of the stored file", await files(slides) === 0 && await kept() === 0 && await stored() === 0);
+  await noBadge();
   check("the whole note can be read without scrolling", await page.getByText(t("抄进正文的文字认不出是哪几页，请从头看一遍。")).evaluate((p: any) => { const r = p.getBoundingClientRect(), at = p.ownerDocument.elementFromPoint(r.right - 4, r.bottom - 3); return !!at && p.contains(at); }) === true);
   await shot("removed-from-list");
   await page.reload();
@@ -204,7 +208,7 @@ async function walk([view, lang, width, height]: (typeof VIEWS)[number]) {
   await settle(async () => await crossOf("乙客户报价单.csv").isEnabled());
   await crossOf("乙客户报价单.csv").click();
   check("removing it there says to read the page through", await shows("认不出是哪几处，请把页面从头看一遍。") && await files(free) === 0);
-  check("and the page still shows what was written", await page.frameLocator(`iframe[src*="${free}"]`).getByText("交期 45 天").waitFor().then(() => true, () => false));
+  check("and the page still shows what was written", await page.frameLocator(`iframe[src*="${free}"]`).frameLocator("iframe").getByText("交期 45 天").waitFor().then(() => true, () => false));
   await shot("free-page");
   await drawer("工具");
   check("and the next request holds nothing of it", await turn(free, `${name} 换个颜色`) && promptFor(`${name} 换个颜色`).length > 100 && !SECRET.test(promptFor(`${name} 换个颜色`)));
