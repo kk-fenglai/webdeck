@@ -4,9 +4,10 @@
 import { call, project, who } from "./test-turns";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, withTransaction } from "./db";
-import { decks, knowledgeFiles } from "./db/schema";
+import { deckMessages, decks, deckSources, generations, knowledgeFiles } from "./db/schema";
+import { GENERATION_START } from "./connector/limits";
 
 const file = async (id: string) => (await db.insert(knowledgeFiles).values({ id, orgId: who().org.id, name: `${id}.txt`, kind: "text", storageKey: `k/${id}`, purpose: "report", uploadedBy: who().user.id }).returning())[0].id;
 
@@ -19,6 +20,19 @@ test("files are locked in the order of their ids, however the caller lists them"
     await withTransaction(async (tx) => { keys = await dropUnused(tx, given); throw back; }).catch((e) => { if (e !== back) throw e; });
     assert.deepEqual(keys, ["k/a", "k/b", "k/c", "k/d"]);
   }
+});
+
+test("Claude takes files up in the order of their ids too, and the request keeps the order they were given in", async () => {
+  const [c, a, b] = await Promise.all(["up-c", "up-a", "up-b"].map(file));
+  const given = [c, a, b];
+  const { id } = await call("generate_page", { instruction: "做一份报价", kind: "slides", file_ids: given }) as { id: string };
+  // each link locks its file as it is written, so the order of the rows is the order of the locks
+  const linked = await db.select({ id: deckSources.fileId }).from(deckSources).where(eq(deckSources.deckId, id)).orderBy(sql`ctid`);
+  assert.deepEqual(linked.map((l) => l.id), [a, b, c]);
+  const [message] = await db.select().from(deckMessages).where(and(eq(deckMessages.deckId, id), eq(deckMessages.role, "user")));
+  assert.deepEqual(message.attachments, given);
+  const [start] = await db.select().from(generations).where(and(eq(generations.deckId, id), sql`${generations.input}->>'stage' = ${GENERATION_START}`));
+  assert.deepEqual((start.input as { fileIds: string[] }).fileIds, given);
 });
 
 const refused = (args: unknown) => call("generate_page", args).then(() => assert.fail("it was made"), (e: Error) => e.message);
