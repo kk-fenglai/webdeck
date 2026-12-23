@@ -252,3 +252,19 @@ test("approving all leaves the cards with internal details, new and old, until t
   const now = await db.select().from(productCards).orderBy(productCards.model);
   assert.deepEqual(now.map((c) => [c.specs, c.priceRange]), before.map((c) => [c.specs, c.priceRange]), "the cards themselves are left as they were");
 });
+
+test("a time that reads like the cost is not taken for a cost that was kept, and a kept cost is found in a card and in a run", async () => {
+  const time = new Date("2026-12-01T00:00:12.832Z");
+  assert.ok(JSON.stringify(time).includes(COST));
+  const id = await upload(await csv("型号,品名,内部成本价(USD),售价(USD)\nVB-500,保温杯,2.83,4.35\n"));
+  await db.update(productCards).set({ createdAt: time, updatedAt: time, approvedAt: time }).where(eq(productCards.fileId, id));
+  const [run] = await db.insert(generations).values({ orgId: org, kind: "extract", status: "ok", createdAt: time }).returning();
+  assert.ok(!(await stored(id)).includes(COST), "the time was taken for the cost");
+
+  await db.update(generations).set({ input: { cost: 2.83 } }).where(eq(generations.id, run.id));
+  assert.ok((await stored(id)).includes(COST), "the cost in a run was not found");
+  await db.delete(generations).where(eq(generations.id, run.id));
+  assert.ok(!(await stored(id)).includes(COST));
+  await db.update(productCards).set({ specs: { 备注: { value: `内部成本 ${COST}` } } }).where(eq(productCards.fileId, id));
+  assert.ok((await stored(id)).includes(COST), "the cost in a card was not found");
+});

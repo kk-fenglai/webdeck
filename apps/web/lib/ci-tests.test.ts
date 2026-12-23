@@ -59,31 +59,16 @@ test("CI runs a file again with the command npm test uses", () => {
   assert.match(script.slice(TEST_COMMAND.length), /^( "[^"]+")+$/);
 });
 
-/** A small project with one file that dies the way Node does, `crashes` times, and one ordinary file. */
-async function runProject(crashes: number, sum: number) {
+/** Runs the script in a small project with these files. A file can add to "runs" to say that it ran. */
+async function runIn(files: Record<string, string>, script = `${TEST_COMMAND} "*.test.mjs"`) {
   const dir = mkdtempSync(join(tmpdir(), "ci-tests-test-"));
   try {
     symlinkSync(join(repo, "node_modules"), join(dir, "node_modules"));
     mkdirSync(join(dir, "apps/web"), { recursive: true });
     writeFileSync(join(dir, "apps/web/tsconfig.json"), "{}");
-    writeFileSync(join(dir, "package.json"), JSON.stringify({ type: "module", scripts: { test: `${TEST_COMMAND} "*.test.mjs"` } }));
-    // The pause stands for the stack trace Node prints before it dies: the runner reads the text in that time.
-    writeFileSync(join(dir, "crash.test.mjs"), `
-      import { appendFileSync, readFileSync, writeSync } from "node:fs";
-      import { test } from "node:test";
-      appendFileSync("runs", "x");
-      if (readFileSync("runs", "utf8").length <= ${crashes}) {
-        writeSync(2, "\\n\\n#\\n# Fatal error in , line 0\\n${NODE_BUG}\\n#\\n");
-        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
-        process.abort();
-      }
-      test("works", () => {});
-    `);
-    writeFileSync(join(dir, "other.test.mjs"), `
-      import assert from "node:assert/strict";
-      import { test } from "node:test";
-      test("adds up", () => assert.equal(1 + 1, ${sum}));
-    `);
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ type: "module", scripts: { test: script } }));
+    writeFileSync(join(dir, "runs"), "");
+    for (const [name, code] of Object.entries(files)) writeFileSync(join(dir, name), code);
     // Without the settings of the run this test is part of, which would reach the runs inside.
     const env = { ...process.env };
     delete env.NODE_OPTIONS;
@@ -98,6 +83,27 @@ async function runProject(crashes: number, sum: number) {
     rmSync(dir, { recursive: true, force: true });
   }
 }
+
+/** One file that dies the way Node does, `crashes` times, and one ordinary file. */
+const runProject = (crashes: number, sum: number) => runIn({
+  // The pause stands for the stack trace Node prints before it dies: the runner reads the text in that time.
+  "crash.test.mjs": `
+    import { appendFileSync, readFileSync, writeSync } from "node:fs";
+    import { test } from "node:test";
+    appendFileSync("runs", "x");
+    if (readFileSync("runs", "utf8").length <= ${crashes}) {
+      writeSync(2, "\\n\\n#\\n# Fatal error in , line 0\\n${NODE_BUG}\\n#\\n");
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+      process.abort();
+    }
+    test("works", () => {});
+  `,
+  "other.test.mjs": `
+    import assert from "node:assert/strict";
+    import { test } from "node:test";
+    test("adds up", () => assert.equal(1 + 1, ${sum}));
+  `,
+});
 
 // `npm` and `sh` start differently on Windows, and CI does not run there.
 describe("CI, from npm test to the result", { concurrency: true, skip: process.platform === "win32" }, () => {
@@ -119,5 +125,21 @@ describe("CI, from npm test to the result", { concurrency: true, skip: process.p
     assert.equal(code, 1, output);
     assert.equal(runs, 1);
     assert.match(output, /^::error title=/m);
+  });
+
+  const WORKS = 'import { test } from "node:test"; test("works", () => {});';
+  const SKIPPED = 'import { test } from "node:test"; test.skip("works", () => {});';
+  for (const [name, files, script] of [
+    ["no half ran a test", { "a.test.mjs": "", "b.test.mjs": SKIPPED }],
+    ["one half ran no test", { "a.test.mjs": "", "b.test.mjs": WORKS }],
+    ["npm test ended well without starting the tests", { "a.test.mjs": WORKS, "b.test.mjs": WORKS }, "true"],
+  ] as [string, Record<string, string>, string?][]) test(`${name}: red`, async () => {
+    const { code, output } = await runIn(files, script);
+    assert.equal(code, 1, output);
+    assert.match(output, /^::error title=No test ran::/m);
+  });
+  test("a test ran in each half: green", async () => {
+    const { code, output } = await runIn({ "a.test.mjs": WORKS, "b.test.mjs": WORKS });
+    assert.equal(code, 0, output);
   });
 });

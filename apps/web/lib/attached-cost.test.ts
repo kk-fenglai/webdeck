@@ -392,3 +392,23 @@ test("a document has no columns: every system prompt asks to leave out what it m
   const slides = await import("./ai/slides"), page = await import("./ai/page");
   for (const prompt of [slides.PAGE_SYSTEM, slides.REPORT_SYSTEM, page.DRAFT_SYSTEM, page.EDIT_SYSTEM, page.REWRITE_SYSTEM]) assert.match(prompt, /marks as internal, confidential or not to be shared[^\n]*unless the instruction asks/);
 });
+
+test("a time that reads like the cost is not taken for a cost that was kept, and a kept cost is found in every table", async () => {
+  const time = new Date("2026-12-01T00:00:12.832Z");
+  assert.ok(JSON.stringify(time).includes(COST));
+  const file = await sheetFile(PRICES);
+  const leaks: Record<string, (id: string) => Promise<unknown>> = {
+    "a run": (id) => db.update(generations).set({ input: { cost: 2.83 } }).where(eq(generations.deckId, id)),
+    "a message": (id) => db.update(deckMessages).set({ content: `成本 ${COST}` }).where(eq(deckMessages.deckId, id)),
+    "a value": (id) => db.insert(deckValues).values({ deckId: id, key: "cost", data: { key: "cost", label: "成本", value: 2.83, source: at(file, "C2"), edited: null } }),
+  };
+  for (const [where, leak] of Object.entries(leaks)) {
+    const id = await project("slides", file);
+    await turn("slides", id);
+    await db.update(generations).set({ createdAt: time }).where(eq(generations.deckId, id));
+    await db.update(deckMessages).set({ createdAt: time }).where(eq(deckMessages.deckId, id));
+    assert.ok(!(await kept(id)).includes(COST), "the time was taken for the cost");
+    await leak(id);
+    assert.ok((await kept(id)).includes(COST), `the cost in ${where} was not found`);
+  }
+});
