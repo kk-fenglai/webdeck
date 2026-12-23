@@ -1,5 +1,5 @@
 // Checks the model's claimed value sources against the real uploaded files and product cards. Pure, no DB.
-import { isPercentFraction, percentText, type DeckValue } from "../../../../packages/deck/src/data";
+import { isPercentFraction, percentText, type DeckValue, type ValueSource } from "../../../../packages/deck/src/data";
 import type { SheetCells } from "../extract/sheets";
 import type { FileKind } from "../db/schema";
 import { msg, type Message } from "../i18n/errors";
@@ -24,9 +24,10 @@ const squash = (s: string) => s.replace(/\s+/g, "");
  * it appears there. The model's `display` is never trusted: it is dropped from every value, and a percent
  * cell gets its display from the cell itself. `cards` are the company's reviewed cards: a value that cites any other
  * is dropped, and one that cites these gets the names of its card and file from the card, and of its sheet from `cardFiles`,
- * the files those cards were read from.
+ * the files those cards were read from. `current` are the project's values: a cell the AI was not given keeps the value
+ * they already have for it, under whatever name the AI cites it now. Neither the file nor the AI's number is used for that.
  */
-export function validateValues(values: DeckValue[], files: SourceFile[], userText = "", cards: KnowledgeCard[] = [], cardFiles: CardFiles = new Map()): ValidationResult {
+export function validateValues(values: DeckValue[], files: SourceFile[], userText = "", cards: KnowledgeCard[] = [], cardFiles: CardFiles = new Map(), current: Record<string, DeckValue> = {}): ValidationResult {
   const out: DeckValue[] = [];
   const dropped: ValidationResult["dropped"] = [];
   const corrected: ValidationResult["corrected"] = [];
@@ -62,7 +63,14 @@ export function validateValues(values: DeckValue[], files: SourceFile[], userTex
       const sheet = file.sheets?.find((s) => s.name === src.sheet);
       if (!sheet) { dropped.push({ key: val.key, reason: msg("value.noSheet", { sheet: src.sheet }) }); continue; }
       const cell = sheet.cells[src.cell];
-      if (!cell) { dropped.push({ key: val.key, reason: msg("value.noCell", { sheet: src.sheet, cell: src.cell }) }); continue; }
+      if (!cell) {
+        const withheld = files.find((f) => f.id === src.fileId)?.sheets?.find((s) => s.name === src.sheet)?.cells[src.cell];
+        const old = withheld && valueOfCell(current, src, val.key);
+        if (!old) dropped.push({ key: val.key, reason: withheld ? msg("value.withheld") : msg("value.noCell", { sheet: src.sheet, cell: src.cell }) });
+        // under its own name the merge keeps it, edited or not
+        else if (old.key !== val.key) out.push({ ...old, key: val.key, label: val.label });
+        continue;
+      }
       const percent = cell.t === "n" && !!cell.w && cell.w.includes("%");
       let ok: boolean;
       if (typeof cell.v === "number" && typeof val.value === "number") {
@@ -97,6 +105,12 @@ export function validateValues(values: DeckValue[], files: SourceFile[], userTex
     out.push(val);
   }
   return { values: out, dropped, corrected };
+}
+
+/** The project's value for a cell: the one named `key` if it is, else one changed by hand before the others. */
+function valueOfCell(current: Record<string, DeckValue>, at: Extract<ValueSource, { kind: "cell" }>, key: string): DeckValue | undefined {
+  const same = Object.values(current).filter(({ source: s }) => s?.kind === "cell" && s.fileId === at.fileId && s.sheet === at.sheet && s.cell === at.cell);
+  return same.find((v) => v.key === key) ?? same.find((v) => v.edited) ?? same[0];
 }
 
 /** The cell's own percent text when it is a plain percentage of v ("18%", "18.2%"), else v written as a percentage. */

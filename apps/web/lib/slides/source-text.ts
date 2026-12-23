@@ -18,7 +18,7 @@ function internalNote(f: SourceFile): string {
   if (!names) return "";
   return f.withInternal
     ? `The company looked at these internal columns or lines and included them: ${names}. Use them where the instruction calls for them.\n`
-    : `Left out on purpose, because they look internal to the company: the columns or lines ${names}. They are not missing data. Do not guess or work out their figures, and write nothing about them in the page, no placeholder either. If the instruction needs them, say in the reply that they were left out and can be included beside the file.\n`;
+    : `Left out on purpose, because they look internal to the company: the columns or lines ${names}. They are not missing data. Do not guess or work out their figures, and write nothing about them in the page, no placeholder either. What the page already has stays, unless the instruction asks to remove it. If the instruction needs them, say in the reply that they were left out and can be included beside the file.\n`;
 }
 
 /** One file's text for a prompt: a spreadsheet as its cells with addresses, less what is internal; a document as its pages. */
