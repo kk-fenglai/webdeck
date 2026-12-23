@@ -5,13 +5,13 @@ import type { PictureLoader } from "./pdf";
 
 const EACH_BYTES = 10 * 1024 * 1024;
 const ALL_BYTES = 40 * 1024 * 1024;
-/** renderPdf prints after 20 seconds with what has arrived by then. */
+/** From the first picture asked for: starting the browser can take long. renderPdf prints 20 seconds after it gets the page, with what has arrived by then. */
 const WAIT_MS = 18_000;
 const AT_ONCE = 6;
 
 /** A loader for one export: a few pictures at a time, all within one time limit and one size limit. `opts` is for tests. */
 export function pictureLoader(opts: Partial<FetchOptions> = {}): PictureLoader {
-  const until = Date.now() + (opts.timeoutMs ?? WAIT_MS);
+  let until = 0;
   const lanes: Promise<unknown>[] = Array.from({ length: AT_ONCE }, () => Promise.resolve());
   let next = 0;
   let left = ALL_BYTES;
@@ -28,6 +28,7 @@ export function pictureLoader(opts: Partial<FetchOptions> = {}): PictureLoader {
     }
   };
   return (url) => {
+    until ||= Date.now() + (opts.timeoutMs ?? WAIT_MS);
     const lane = next++ % AT_ONCE;
     const got = lanes[lane].then(() => load(url));
     lanes[lane] = got;

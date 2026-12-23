@@ -38,3 +38,12 @@ test("pictures that never arrive share one time limit", async () => {
     assert.ok(Date.now() - started < 1500);
   } finally { s.close(); }
 });
+
+test("the time limit starts with the first picture asked for, however long the browser took to start", async () => {
+  const s = await server((_, res) => res.end("png"));
+  try {
+    const load = pictureLoader({ isPublic: () => true, timeoutMs: 2000 });
+    await new Promise((r) => setTimeout(r, 2100));
+    assert.equal(Buffer.from((await load(`${s.url}/a.png`))!.data).toString(), "png");
+  } finally { s.close(); }
+});
