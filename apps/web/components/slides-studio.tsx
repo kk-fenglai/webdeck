@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
-import { Check, FileText, Play, Send, Trash2 } from "lucide-react";
+import { Check, Play, Send, Trash2 } from "lucide-react";
 import { buildDeck, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
@@ -13,6 +13,7 @@ import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
 import { StudioShell } from "@/components/studio/studio-shell";
 import { useHistory } from "@/components/studio/use-history";
 import { Canvas, type PreviewMode } from "@/components/studio/canvas";
+import { deleteProject } from "@/components/studio/delete-project";
 import { Dialog } from "@/components/studio/dialog";
 import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
 import { heldText, useLock } from "@/components/studio/use-lock";
@@ -21,14 +22,15 @@ import { SaveNotes } from "@/components/studio/save-notes";
 import { ThemeGrid } from "@/components/theme-grid";
 import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
-import { AttachmentChips, useAttachments } from "@/components/studio/attachments";
+import { AttachmentChips, sourceList, useSources } from "@/components/studio/sources";
 import { AskInternal, InternalNotes, useInternalColumns } from "@/components/studio/internal-columns";
 import { useFirstTurn } from "@/components/studio/use-first-turn";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
 import type { LockView } from "@/lib/pages/lock";
 import { can } from "@/lib/slides/permissions-core";
-import { assembleMarkdown, removeSlide, reportSlides } from "@/lib/slides/turn";
+import { boxText, caretSlide, endComposing, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
+import { removeSlide, reportSlides } from "@/lib/slides/turn";
 import { UserError } from "@/lib/errors";
 import { savePdf } from "@/lib/slides/pdf-client";
 import { markFailedTurns, parseSse, previewMarkdown, streamingData } from "@/lib/slides/studio";
@@ -114,12 +116,7 @@ export function SlidesStudio(props: StudioProps) {
   const router = useRouter();
   const draft = useDraft({
     deckId: deck.id, userId: props.me, canEdit, initial: { markdown: props.markdown, mark: props.mark, changedAt: props.changedAt },
-    onReplaced: (rebase) => {
-      // the slide being typed keeps its text to the letter when only other slides changed
-      const now = rebase && reportSlides(rebase(markdown));
-      setSlideText((x) => (x && now && now[x.index] === x.text.trim() ? x : null));
-      if (rebase) history.rebase(rebase);
-    },
+    onReplaced: (rebase) => { if (rebase) history.rebase(rebase); },
     onBusy: () => void refreshLock(),
     onKept: () => router.refresh(),
   });
@@ -129,7 +126,6 @@ export function SlidesStudio(props: StudioProps) {
   const [editedOver, setEditedOver] = useState<DeckData | null>(null);
   const [theme, setTheme] = useState({ slug: deck.theme, css: props.themeCss });
   const [messages, setMessages] = useState(props.messages);
-  const [files, setFiles] = useState(props.files);
   const [turn, setTurn] = useState<Turn | null>(null);
   /** When the turn in flight started and last sent something. */
   const [clock, setClock] = useState({ startedAt: 0, heardAt: 0 });
@@ -149,12 +145,12 @@ export function SlidesStudio(props: StudioProps) {
     setQuery(next);
     setDialog(next.dialog);
   }
-  /** What is typed for one slide in the text panel, as it stands there. */
-  const [typed, setSlideText] = useState<{ index: number; text: string } | null>(null);
+  const [typed, setTyped] = useState<Typed | null>(null);
   const analyticsRef = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
   const internal = useInternalColumns(deck.id, props.internal);
-  const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/slides/${deck.id}/files`, deck.space, (id, name, columns) => { setFiles((x) => ({ ...x, [id]: name })); internal.learn(id, columns); });
+  const sources = useSources({ deckId: deck.id, space: deck.space, initial: props.files, internal });
+  const { files, attachments, setAttachments, upload, uploading, ready } = sources;
   const [dragging, setDragging] = useState(false);
   /** A PDF being made, or why the last one was not. */
   const [pdf, setPdf] = useState<"busy" | Message | null>(null);
@@ -264,17 +260,33 @@ export function SlidesStudio(props: StudioProps) {
     row?.scrollIntoView({ block: "nearest" });
   }, [current, panel]);
 
-  const slideText = typed && typed.index === target ? typed.text : slides[target] ?? "";
-  const editSlide = (value: string) => {
-    setSlideText({ index: target, text: value });
-    // an emptied page stays as it was until there is text again: assembleMarkdown never writes an empty page
-    if (!value.trim() || target >= slides.length) return;
-    history.edit(assembleMarkdown(markdown, [value], target));
+  const selectCaret = (box: Typed, caret: number) => {
+    const at = caretSlide(box, caret);
+    if (at !== target) setSelected(at);
+  };
+  const intoSlides = (next: { typed: Typed; markdown: string }, caret: number) => {
+    setTyped(next.typed);
+    history.edit(next.markdown);
+    selectCaret(next.typed, caret);
+  };
+  const editSlide = (box: HTMLTextAreaElement, composing: boolean) => {
+    if (target >= slides.length) return;
+    if (composing) setTyped({ ...(typed?.composing === undefined ? startComposing(typed, slides, target) : typed), text: box.value });
+    else intoSlides(typeText(markdown, typed, target, box.value), box.selectionStart);
+  };
+  const composed = (box: HTMLTextAreaElement) => {
+    if (typed?.composing !== undefined) intoSlides(endComposing(markdown, typed, target, box.value), box.selectionStart);
+  };
+  /** The box shows the selected slide as it is saved again once the person is done with it. Another window in front is not that. */
+  const leaveBox = (box: HTMLTextAreaElement) => {
+    if (document.activeElement === box) return;
+    composed(box);
+    if (typed?.text === box.value) selectCaret(typed, box.selectionStart);
+    setTyped(null);
   };
   const deleteSlide = () => {
     if (slides.length < 2 || !window.confirm(t("删除第 {n} 页？", { n: target + 1 }))) return;
     history.edit(removeSlide(markdown, target));
-    setSlideText(null);
     setSelected(target > 0 ? target - 1 : 0);
   };
 
@@ -297,7 +309,7 @@ export function SlidesStudio(props: StudioProps) {
         setText(message);
         setAttachments(attachments.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
       }
-      setBlocked({ again: () => { setText(""); setAttachments([]); void send(message, attachments, slideIndex, replaceId); } });
+      setBlocked({ again: () => { setText(""); sources.sent(); void send(message, attachments, slideIndex, replaceId); } });
       return;
     }
     setBlocked(null);
@@ -318,7 +330,10 @@ export function SlidesStudio(props: StudioProps) {
         setMessages(before);
         setText(message);
         setAttachments(attachments.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
-        const why = readMessage(((await res.json().catch(() => null)) as { error?: unknown } | null)?.error);
+        // or a file of it was removed in another window: the rest is offered again
+        const { error, gone = [] } = await res.json().catch(() => ({})) as { error?: unknown; gone?: string[] };
+        const why = readMessage(error);
+        if (gone.length) sources.gone(gone, why);
         if (why.code === "slides.changed") setRefused(why);
         void refreshLock();
         return;
@@ -373,7 +388,7 @@ export function SlidesStudio(props: StudioProps) {
 
   // The composer on /home leaves its sentence and files for the first turn.
   const { asking, start } = useFirstTurn({
-    deckId: deck.id, userId: props.me, begun: props.messages.length > 0, internal, onLost: setAttachments,
+    deckId: deck.id, userId: props.me, begun: props.messages.length > 0, internal, still: sources.still, onLost: setAttachments,
     send: (first) => void send(first.message, first.attachments, null),
   });
 
@@ -398,19 +413,10 @@ export function SlidesStudio(props: StudioProps) {
     if (!canEdit || generating || uploading || !message) return;
     void send(message, ready, current);
     setText("");
-    setAttachments([]);
+    sources.sent();
   };
 
-  const remove = async () => {
-    if (!window.confirm(t("删除后无法恢复，对外链接也会失效。确定删除这份幻灯片？"))) return;
-    try {
-      const r = await deleteReport(deck.id); // redirects on success
-      if (!r.ok) window.alert(sentence(lang, r.error));
-    } catch (e) {
-      if (e && typeof e === "object" && "digest" in e) throw e; // the success redirect
-      window.alert(t("删除失败，请重试"));
-    }
-  };
+  const remove = () => deleteProject({ t, lang, question: t("删除后无法恢复，对外链接也会失效。确定删除这份幻灯片？"), run: () => deleteReport(deck.id) });
 
   const [withSources, setWithSources] = useState(false);
   const [restoring, setRestoring] = useState(false);
@@ -445,7 +451,7 @@ export function SlidesStudio(props: StudioProps) {
 
   const timeline = markFailedTurns(messages);
   const last = timeline.at(-1);
-  const retry = (m: StudioMessage) => void send(m.content, m.attachments.filter((a) => a.name), m.slideIndex, m.id);
+  const retry = (m: StudioMessage) => void send(m.content, sources.still(m.attachments), m.slideIndex, m.id);
   const hasContent = !!markdown.trim();
   const outdated = !!props.publication && (props.publication.outdated || markdown !== props.markdown || editedOver === props.data);
   const publishLabel = t(outdated ? "发布更新" : props.publication ? "发布设置" : STUDIO_KINDS.slides.primary);
@@ -517,20 +523,7 @@ export function SlidesStudio(props: StudioProps) {
     hasContent && canEdit && !generating && last?.failed && <div key="unfinished" className="note bg-background"><UnfinishedTurn last={last} error={turnError} onRetry={retry} /></div>,
   ].filter(Boolean);
 
-  const fileList = Object.entries(files);
-  const assets = fileList.length > 0 && (
-    <div className="pb-3">
-      <div className="px-5 pb-1.5 pt-4 text-xs text-muted">{t("素材")}</div>
-      <ul className="flex flex-col gap-0.5 px-3">
-        {fileList.map(([id, name]) => (
-          <li key={id} title={name} className="flex h-9 items-center gap-2.5 px-2.5 text-sm">
-            <FileText size={16} className="shrink-0 text-muted" />
-            <span className="min-w-0 truncate">{name}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+  const assets = sourceList({ sources, canEdit, writing: generating, of: "slides" });
 
   const textBody = slides.length === 0 ? (
     <p className="px-4 pt-1 text-sm text-muted">{t("还没有页面")}</p>
@@ -543,7 +536,9 @@ export function SlidesStudio(props: StudioProps) {
           <Trash2 size={14} />{t("删除此页")}
         </button>}
       </div>
-      <textarea value={slideText} onChange={(e) => editSlide(e.target.value)} readOnly={!editable || generating} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
+      <textarea value={boxText(typed, slides, target)} onChange={(e) => editSlide(e.target, (e.nativeEvent as InputEvent).isComposing)}
+        onCompositionStart={() => setTyped(startComposing(typed, slides, target))} onCompositionEnd={(e) => composed(e.currentTarget)} onBlur={(e) => leaveBox(e.currentTarget)}
+        readOnly={!editable || generating} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
         className="min-h-[240px] flex-1 resize-none border-y border-line bg-background px-4 py-3 text-sm leading-[1.6] tabular-nums outline-none" />
       <p className="shrink-0 px-4 py-3 text-xs leading-5 text-muted">
         <span className="text-text">---</span> {t("分页")} · <span className="text-text">&lt;!-- .class: cover --&gt;</span> {t("封面")} · <span className="text-text">[[待补充: E0 认证]]</span> {t("高亮占位")} · <span className="text-text">{"{{src: 目录.pdf p.12}}"}</span> {t("来源标签")} · <span className="text-text">???</span> {t("之后是备注")}
@@ -598,7 +593,7 @@ export function SlidesStudio(props: StudioProps) {
 
   const chips = <>
     <InternalNotes files={files} internal={internal} disabled={generating || heldBy !== null || asking !== null} />
-    <AttachmentChips attachments={attachments} onRemove={(key) => setAttachments((xs) => xs.filter((x) => x.key !== key))} />
+    <AttachmentChips sources={sources} writing={generating} of="slides" />
   </>;
 
   const composer = (
@@ -621,7 +616,7 @@ export function SlidesStudio(props: StudioProps) {
         subtitle={[deck.customerName, deck.department, deck.period].filter(Boolean).join(" · ")}
         actions={actions}
         pages={{ titles: build.slideTitles, current, onSelect: setSelected }}
-        assets={assets || undefined}
+        assets={assets}
         canvas={
           <div className="flex h-full min-h-0 flex-col">
             {progress && build.slides > 0 && <CanvasTurn turn={progress} />}
