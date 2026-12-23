@@ -1,13 +1,18 @@
 // `npm test` as check.yml runs it: in two halves side by side, because on the runner's two cores
 // node runs one test file at a time. Locally, use `npm test`.
 //
-// It also gets past one bug in Node. While V8 compiles WebAssembly it now and then aborts the process with
-// "Check failed: jit_page.has_value()". Only the tests load any: PGlite, in apps/web/lib/db/test-db.ts.
-// https://github.com/nodejs/node/issues/67556
-// When that crash is all that went wrong in both halves, the file it hit is run again, alone and once.
-// Any other failure stays red and nothing is run again.
+// It also gets past a bug in Node 24. Its V8 (13.6) can free WebAssembly code twice while it clears away code that is no
+// longer used, and then aborts the process. V8 has the fix (9b8ca54d5a), Node 24 does not:
+// https://github.com/nodejs/node/issues/66366
+// Only the tests load WebAssembly: PGlite, in apps/web/lib/db/test-db.ts. `npm test` turns that clearing off with
+// --no-wasm-code-gc, a flag that NODE_OPTIONS does not take.
 //
-// Delete this once Node has fixed it: the reporter, `decide` and the second run below, with their tests.
+// "Check failed: jit_page.has_value()" (https://github.com/nodejs/node/issues/67556) comes from the same bookkeeping.
+// That it has the same cause is likely, not proven, so the way around it stays: when that crash is all that went wrong in
+// both halves, the file it hit is run again, alone and once. Any other failure stays red and nothing is run again.
+//
+// Delete both once Node 24 has the fix, or once CI runs on Node 26: the flag here, in package.json and in AGENTS.md, and
+// the reporter's `crashed`, `decide` and the second run below, with their tests.
 import { spawn } from "node:child_process";
 import { closeSync, mkdtempSync, openSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,7 +23,7 @@ const CRASH = /^# Check failed: jit_page\.has_value\(\)\.$/;
 const MAX_CRASHED_FILES = 2;
 
 /** The `test` script of package.json without its files. */
-export const TEST_COMMAND = "TSX_TSCONFIG_PATH=apps/web/tsconfig.json node --import tsx --test";
+export const TEST_COMMAND = "TSX_TSCONFIG_PATH=apps/web/tsconfig.json node --no-wasm-code-gc --import tsx --test";
 
 /** A node:test reporter: how many tests passed, which files this crash ended, and how many other failures there were. */
 export async function* reporter(events) {

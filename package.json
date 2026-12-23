@@ -16,7 +16,7 @@
     "build": "npm run build -w web",
     "db:generate": "npm run db:generate -w web",
     "db:migrate": "npm run db:migrate -w web",
-    "test": "TSX_TSCONFIG_PATH=apps/web/tsconfig.json node --import tsx --test \"packages/**/*.test.ts\" \"apps/web/lib/**/*.test.ts\""
+    "test": "TSX_TSCONFIG_PATH=apps/web/tsconfig.json node --no-wasm-code-gc --import tsx --test \"packages/**/*.test.ts\" \"apps/web/lib/**/*.test.ts\""
   },
   "keywords": ["presentation", "slides", "html", "markdown", "ai", "ppt"],
   "license": "MIT",

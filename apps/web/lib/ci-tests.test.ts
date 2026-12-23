@@ -57,6 +57,12 @@ test("CI runs a file again with the command npm test uses", () => {
   const script: string = JSON.parse(readFileSync(join(repo, "package.json"), "utf8")).scripts.test;
   assert.ok(script.startsWith(`${TEST_COMMAND} "`), "package.json's test script changed: change TEST_COMMAND in scripts/ci-tests.mjs too");
   assert.match(script.slice(TEST_COMMAND.length), /^( "[^"]+")+$/);
+  assert.ok(readFileSync(join(repo, "AGENTS.md"), "utf8").includes(`\`${script}\``), "AGENTS.md names another command than package.json's test script");
+});
+
+const FLAG = "--no-wasm-code-gc";
+test("the process of a test file has the flag against Node's WebAssembly crash", () => {
+  assert.ok(process.execArgv.includes(FLAG), `run the tests with the command in AGENTS.md: ${process.execArgv.join(" ")}`);
 });
 
 /** Runs the script in a small project with these files. A file can add to "runs" to say that it ran. */
@@ -96,7 +102,7 @@ const runProject = (crashes: number, sum: number) => runIn({
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
       process.abort();
     }
-    test("works", () => {});
+    test("works", () => { if (!process.execArgv.includes("${FLAG}")) throw new Error("no flag"); });
   `,
   "other.test.mjs": `
     import assert from "node:assert/strict";
@@ -127,7 +133,7 @@ describe("CI, from npm test to the result", { concurrency: true, skip: process.p
     assert.match(output, /^::error title=/m);
   });
 
-  const WORKS = 'import { test } from "node:test"; test("works", () => {});';
+  const WORKS = `import { test } from "node:test"; test("works", () => { if (!process.execArgv.includes("${FLAG}")) throw new Error("no flag"); });`;
   const SKIPPED = 'import { test } from "node:test"; test.skip("works", () => {});';
   for (const [name, files, script] of [
     ["no half ran a test", { "a.test.mjs": "", "b.test.mjs": SKIPPED }],
