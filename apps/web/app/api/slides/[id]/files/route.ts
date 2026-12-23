@@ -74,13 +74,17 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   return NextResponse.json({ internal: (await internalColumnsOf(m.deck.id))[fileId] ?? null });
 }
 
-/** { fileId }: takes a file out of the project's sources (removeFile). Answers where its figures are still shown. */
+/**
+ * { fileId, deletes }: takes a file out of the project's sources (removeFile), and answers where its figures are still shown.
+ * `deletes` is what the person agreed to: that the file is deleted for good, or that it is not. Without it, or when it is
+ * no longer so, nothing changes and the answer is 409 with { deletes } as it is now.
+ */
 export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const m = await editor(ctx);
   if (m instanceof NextResponse) return m;
-  const { fileId } = await req.json().catch(() => ({}));
+  const { fileId, deletes } = await req.json().catch(() => ({}));
   if (typeof fileId !== "string") return NextResponse.json({ error: "bad request" }, { status: 400 });
-  const removed = await removeFile(m.deck.id, fileId);
+  const removed = await removeFile(m.deck.id, fileId, typeof deletes === "boolean" ? deletes : null);
   if (removed === "busy") return NextResponse.json({ error: msg("source.busy") } satisfies Refused, { status: 409 });
-  return NextResponse.json(removed);
+  return NextResponse.json(removed, { status: "deletes" in removed ? 409 : 200 });
 }

@@ -1,20 +1,29 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, ne, sql } from "drizzle-orm";
 import { db, withTransaction, type Tx } from "@/lib/db";
 import { decks, deckSources, generations, knowledgeFiles, pageImages } from "@/lib/db/schema";
 import { logFailure } from "@/lib/errors";
 import { deleteObject } from "@/lib/storage";
 import { GENERATION_START } from "@/lib/connector/limits";
 
+/**
+ * An upload that no project uses, leaving `besides` out of account; null for one that is used, and for a knowledge base
+ * file. It is locked, so that no project can take it up or let go of it before the transaction ends.
+ */
+export async function unusedUpload(tx: Tx, fileId: string, besides?: string): Promise<{ key: string | null } | null> {
+  const [file] = await tx.select({ key: knowledgeFiles.storageKey }).from(knowledgeFiles)
+    .where(and(eq(knowledgeFiles.id, fileId), eq(knowledgeFiles.purpose, "report"))).for("update"); // kind-audit:ok
+  if (!file) return null;
+  const [used] = await tx.select({ deckId: deckSources.deckId }).from(deckSources)
+    .where(and(eq(deckSources.fileId, fileId), besides === undefined ? undefined : ne(deckSources.deckId, besides))).limit(1);
+  return used ? null : file;
+}
+
 /** Deletes the uploads among these files that no project uses any more, and returns where they are stored. Knowledge base files stay. */
 export async function dropUnused(tx: Tx, fileIds: string[]): Promise<string[]> {
   const keys: string[] = [];
   for (const id of fileIds) {
-    // locked, so no project can take the file up between the look and the deletion
-    const [file] = await tx.select({ key: knowledgeFiles.storageKey }).from(knowledgeFiles)
-      .where(and(eq(knowledgeFiles.id, id), eq(knowledgeFiles.purpose, "report"))).for("update"); // kind-audit:ok
+    const file = await unusedUpload(tx, id);
     if (!file) continue;
-    const [stillUsed] = await tx.select({ deckId: deckSources.deckId }).from(deckSources).where(eq(deckSources.fileId, id)).limit(1);
-    if (stillUsed) continue;
     await tx.delete(knowledgeFiles).where(eq(knowledgeFiles.id, id));
     if (file.key) keys.push(file.key);
   }

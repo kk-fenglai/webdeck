@@ -230,17 +230,28 @@ for (const key of ["cost", "unit_cost"]) test(`a cost changed by hand stays as c
   assert.deepEqual(now.notices, []);
 });
 
-test("a cost kept under a new name goes with its file: once that is removed, no AI is given it, and it is not kept again", async () => {
+test("a cost kept under a new name goes with its file: once that is removed, no AI is given it, also from an earlier version made current again, and it is not kept again", async () => {
   const { id, file } = await costOnPage();
   const resend = (key: string) => ({ answer: slidesAnswer([{ key, value: 9.99, source: at(file, "C2") }], [], [`# 报价 {{v:${key}}}`]) });
   await turn("slides", id, resend("unit_cost"));
   assert.ok((await turn("slides", id, resend("unit_cost"))).prompt.includes(COST), "the test can see it while the file is attached");
-  assert.equal((await ask(routes().remove, id, { fileId: file })).status, 200);
-  const { prompt } = await turn("slides", id, resend("third_name"));
-  assert.ok(!prompt.includes(COST) && !prompt.includes(file), "the removed file's cost was sent");
-  const now = await shown(id);
-  assert.deepEqual([now.values, now.notices], [[], ["「third_name」没有采用：来源文件不存在"]]);
-  assert.ok(!(await turn("slides", id)).prompt.includes(COST));
+  assert.equal((await ask(routes().remove, id, { fileId: file, deletes: true })).status, 200);
+  /** Two turns: the AI cites the cell again in the first, and the second would be given what that kept. */
+  const notGiven = async (key: string) => {
+    for (const how of [resend(key), undefined]) {
+      const { prompt } = await turn("slides", id, how);
+      assert.ok(!prompt.includes(COST) && !prompt.includes(file), "the removed file's cost was sent");
+      const now = await shown(id);
+      assert.ok(!now.values.some(([k]) => k === key), "it was kept under a new name");
+      if (how) assert.deepEqual(now.notices, [`「${key}」没有采用：来源文件不存在`]);
+    }
+  };
+  await notGiven("third_name");
+  const { restoreVersion } = await import("./slides/store");
+  const { markOf } = await import("./slides/draft");
+  assert.ok(await restoreVersion(id, who().org, who().user.id, 1, markOf((await db.select().from(decks).where(eq(decks.id, id)))[0].markdown)));
+  assert.ok((await shown(id)).text.includes(COST), "the cost is back on the slides");
+  await notGiven("fourth_name");
 });
 
 const NOT_GIVEN = { "zh-CN": "「unit_cost」没有采用：这一列像内部信息，没有交给 AI。需要的话点「带上」。", en: "“unit_cost” was left out: this column looks internal, so it was not given to the AI. If you need it, click “Include”." };

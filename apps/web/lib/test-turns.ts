@@ -32,7 +32,7 @@ const server = createServer((req, res) => {
 });
 
 type Route = (req: NextRequest, ctx: { params: Promise<{ id: string }> }) => Promise<Response>;
-type Routes = { slides: Route; page: Route; choose: Route; remove: Route };
+type Routes = { slides: Route; page: Route; attach: Route; choose: Route; remove: Route };
 type Person = { org: typeof orgs.$inferSelect; user: typeof users.$inferSelect & { email: string }; member: typeof members.$inferSelect; tokenId: string };
 let loaded: Routes;
 let connector: typeof import("./connector/protocol");
@@ -50,8 +50,8 @@ before(async () => {
   Object.assign(process.env, { AUTH_SECRET: "only-for-this-test", OPENAI_API_KEY: "fake-key", OPENAI_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1` });
   delete process.env.AUTH_URL;
   delete process.env.WEBDECK_AI_MOCK;
-  const files = await import("../app/api/slides/[id]/files/route") as unknown as { PATCH: Route; DELETE: Route };
-  loaded = { slides: (await import("../app/api/slides/[id]/chat/route")).POST, page: (await import("../app/api/pages/[id]/chat/route")).POST, choose: files.PATCH, remove: files.DELETE };
+  const files = await import("../app/api/slides/[id]/files/route") as unknown as { POST: Route; PATCH: Route; DELETE: Route };
+  loaded = { slides: (await import("../app/api/slides/[id]/chat/route")).POST, page: (await import("../app/api/pages/[id]/chat/route")).POST, attach: files.POST, choose: files.PATCH, remove: files.DELETE };
   connector = await import("./connector/protocol");
   const [user, colleague] = await db.insert(users).values([{ email: "a@example.com" }, { email: "b@example.com" }]).returning();
   const [org] = await db.insert(orgs).values({ name: "Kaiyue", slug: "kaiyue" }).returning();

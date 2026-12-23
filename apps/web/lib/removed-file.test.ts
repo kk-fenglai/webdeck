@@ -28,10 +28,15 @@ async function sheet(text: string, name = "乙客户报价单.csv", more: File =
 }
 const paper = (name: string, kind: "pdf" | "image", text: string) => stored(name, { kind, pages: [{ page: 1, text }], pageCount: 1 });
 
-/** What the cross beside a file does. */
-async function remove(id: string, fileId: string, as?: string): Promise<{ status: number; body: Record<string, unknown> }> {
-  const { status, text } = await ask(routes().remove, id, { fileId }, as);
+/** One request to remove a file. `deletes`: what the person was told, that the file is deleted for good or that it is not. */
+async function request(id: string, fileId: string, deletes?: unknown, as?: string): Promise<{ status: number; body: Record<string, unknown> }> {
+  const { status, text } = await ask(routes().remove, id, { fileId, deletes }, as);
   return { status, body: JSON.parse(text) };
+}
+/** What the cross beside a file does for a person who agrees to what they are told. */
+async function remove(id: string, fileId: string, as?: string) {
+  const first = await request(id, fileId, undefined, as);
+  return typeof first.body.deletes === "boolean" ? request(id, fileId, first.body.deletes, as) : first;
 }
 const attached = async (deckId: string) => (await db.select().from(deckSources).where(eq(deckSources.deckId, deckId))).map((r) => r.fileId);
 const stays = async (fileId: string) => {
@@ -90,7 +95,7 @@ test("figures, formulas, charts and earlier replies that came from it are not gi
     assert.ok(!prompt.includes(theirs) && !prompt.includes(contract));
     assert.ok(prompt.includes("运费图") && prompt.includes("海运"), "what came from the other file is still given");
   }
-  assert.deepEqual(told, { status: 200, body: { written: true, pages: [1, 2, 3], values: ["紫色长颈鹿单价", "合计"] } });
+  assert.deepEqual(told, { status: 200, body: { written: true, pages: [1, 2, 3], values: ["紫色长颈鹿单价", "合计"], deleted: true } });
 });
 
 test("what is written stays: removing changes neither the slides nor their figures", async () => {
@@ -184,7 +189,7 @@ test("while the AI is writing the file stays, with the reason; removing it twice
   assert.deepEqual(await remove(id, file), { status: 409, body: { error: { code: "source.busy" } } });
   assert.deepEqual(await attached(id), [file]);
   await db.update(decks).set({ lockedBy: null, lockedUntil: null }).where(eq(decks.id, id));
-  for (let i = 0; i < 2; i++) assert.deepEqual(await remove(id, file), { status: 200, body: { written: false, pages: [], values: [] } });
+  for (const deleted of [true, false]) assert.deepEqual(await remove(id, file), { status: 200, body: { written: false, pages: [], values: [], deleted } });
 });
 
 test("a turn sent at the same moment either has the file and keeps it, or does not have it", async () => {
@@ -213,13 +218,61 @@ test("an upload is deleted once no project uses it; other projects and the knowl
   const shared = await sheet("型号,内部成本价(USD),售价(USD)\nVB-500,2.83,4.35\n"), known = await sheet(OTHERS, "目录.csv", { purpose: "knowledge" });
   const [one, two] = [await project("slides", shared, known), await project("page", shared)];
   for (const id of [one, two]) await ask(routes().choose, id, { fileId: shared, include: true });
-  for (const f of [shared, known]) assert.equal((await remove(one, f)).status, 200);
+  for (const f of [shared, known]) assert.deepEqual(await remove(one, f).then((r) => [r.status, r.body.deleted]), [200, false]);
   assert.deepEqual([await stays(shared), await stays(known), await attached(one), await attached(two)], [true, true, [], [shared]]);
   assert.ok((await turn("page", two)).prompt.includes("2.83"), "the other project keeps its choice too");
   await db.insert(deckSources).values({ deckId: one, fileId: shared });
   assert.ok(!(await turn("slides", one)).prompt.includes("2.83"), "added again, its internal columns are left out");
   for (const id of [one, two]) await remove(id, shared);
   assert.deepEqual([await stays(shared), await stays(known)], [false, true]);
+});
+
+const asks = (deletes: boolean) => ({ status: 409, body: { deletes } });
+
+test("nothing is removed before the person was told what becomes of the file; a request that does not say so is only answered", async () => {
+  const mine = await sheet(OTHERS), shared = await sheet(OTHERS), known = await sheet(OTHERS, "目录.csv", { purpose: "knowledge" });
+  const unread = await stored("扫描件.pdf", { kind: "pdf", status: "failed" });
+  const id = await project("slides", mine, shared, known, unread), files = await attached(id);
+  await project("page", shared);
+  for (const told of [undefined, null, "true", 1]) for (const [file, deletes] of [[mine, true], [unread, true], [shared, false], [known, false]] as const) {
+    assert.deepEqual(await request(id, file, told), asks(deletes));
+    assert.deepEqual([await attached(id), await stays(file)], [files, true]);
+  }
+});
+
+test("told the file is kept, and meanwhile the other project lets go of it: nothing changes until the person was told it is deleted", async () => {
+  const file = await sheet(OTHERS), id = await project("slides", file), other = await project("page", file);
+  assert.deepEqual(await request(id, file), asks(false));
+  assert.equal((await remove(other, file)).body.deleted, false);
+  assert.deepEqual(await request(id, file, false), asks(true));
+  assert.deepEqual([await attached(id), await stays(file)], [[file], true]);
+  assert.equal((await request(id, file, true)).body.deleted, true);
+  assert.equal(await stays(file), false);
+});
+
+test("told the file is deleted, and meanwhile another project uses it: it is not deleted, and nothing changes until they agree again", async () => {
+  const file = await sheet(OTHERS), id = await project("slides", file);
+  assert.deepEqual(await request(id, file), asks(true));
+  const other = await project("page", file);
+  assert.deepEqual(await request(id, file, true), asks(false));
+  assert.deepEqual([await attached(id), await attached(other), await stays(file)], [[file], [file], true]);
+  assert.equal((await request(id, file, false)).body.deleted, false);
+  assert.deepEqual([await attached(id), await attached(other), await stays(file)], [[], [file], true]);
+});
+
+test("a knowledge base file is never deleted, whatever the request says", async () => {
+  const known = await sheet(OTHERS, "目录.csv", { purpose: "knowledge" }), id = await project("slides", known);
+  assert.deepEqual(await request(id, known, true), asks(false));
+  assert.equal((await request(id, known, false)).body.deleted, false);
+  assert.deepEqual([await attached(id), await stays(known)], [[], true]);
+});
+
+test("two projects that both said it is kept, at once: the first goes through, the second is asked again", async () => {
+  const file = await sheet(OTHERS), ids = [await project("slides", file), await project("page", file)];
+  const answers = await Promise.all(ids.map((id) => request(id, file, false)));
+  assert.deepEqual(answers.map((a) => a.status).sort(), [200, 409]);
+  assert.deepEqual(answers.find((a) => a.status === 409), asks(true));
+  assert.equal(await stays(file), true);
 });
 
 test("the log of an interrupted generation keeps the rest of its request", async () => {
