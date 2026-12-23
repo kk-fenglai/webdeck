@@ -15,6 +15,10 @@ concurrency:
 jobs:
   walk:
     if: github.head_ref == 'fix/save-forms'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [postgres, chromium, firefox, webkit]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     services:
@@ -29,7 +33,7 @@ jobs:
       AUTH_URL: http://localhost:3000
       WEBDECK_AI_MOCK: 1
       NEXT_TELEMETRY_DISABLED: 1
-      TSX_TSCONFIG_PATH: apps/web/tsconfig.json
+      TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,25 +44,18 @@ jobs:
           cache: npm
       - id: install
         run: npm ci --no-audit --no-fund
-      - name: the guards, on code that breaks them
-        run: |
-          try() { node --import tsx --test apps/web/lib/lost-update.test.ts > "$RUNNER_TEMP/guard.txt" 2>&1 && echo "NOT REFUSED: $1" || { echo "refused: $1"; grep "^✖\|^not ok\|^ℹ fail\|saveWholeForm" "$RUNNER_TEMP/guard.txt" | sort -u | head -40; }; git checkout -- apps/web; }
-          printf '\nexport async function saveWholeForm(formData: FormData) { return formData; }\n' >> "apps/web/app/(admin)/settings/actions.ts"
-          try "a new form action nobody registered"
-          sed -i 's/if (saved === was) set\[name\] = now; else theirs\[name\] = saved;/set[name] = now;/' apps/web/lib/form-edits.ts
-          git diff --stat
-          try "a save that no longer looks at what the field said"
       - name: browsers and server
         run: |
-          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium firefox webkit) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
-          node packages/deck/scripts/gen-runtime.mjs
           (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
+          if [ "${{ matrix.part }}" = postgres ]; then exit 0; fi
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress ${{ matrix.part }}) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
+          node packages/deck/scripts/gen-runtime.mjs
           (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
           (cd apps/web && nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
           wait $browser || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
           curl -s -o /dev/null --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
       - name: walk
-        run: node --import tsx scripts/forms-walk/walk.mts
+        run: node --import tsx scripts/forms-walk/walk.mts ${{ matrix.part }}
       - name: server log
         if: ${{ failure() }}
-        run: tail -60 "$RUNNER_TEMP/next.txt"
+        run: tail -60 "$RUNNER_TEMP/next.txt" || true
