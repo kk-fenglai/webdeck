@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="webdeck">
-<title>WebDeck · PPT 的下一个形态是网页</title>
+<title>Allpage · PPT 的下一个形态是网页</title>
 <meta name="description" content="一个 AI 原生、单文件、可分享的 HTML 演示格式">
 <style>
 /* WebDeck runtime styles */
@@ -242,7 +242,12 @@ body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-o
   /* a theme that prints a rule or a page number at a section's edge sets --wd-phone-pad to clear it */
   body.wd-web .wd-frame:not([data-tone="cover"]) .slide { padding-block: var(--wd-phone-pad, 56px); }
   body.wd-web .wd-frame[data-tone="cover"] { min-height: 100vh; min-height: 100svh; }
-  body.wd-web .slide.split { grid-template-columns: 1fr; }
+  /* Nothing in a section may widen the page. A plain 1fr column grows with a wide chart, table or line of code instead of
+     letting it scroll in its own box, and a long word or address breaks, except in a table, which scrolls.
+     apps/web/lib/public-html.ts gives stored pages these three lines: change them there too. */
+  body.wd-web .slide { overflow-wrap: anywhere; }
+  body.wd-web .slide table { overflow-wrap: break-word; }
+  body.wd-web .slide.split { grid-template-columns: minmax(0, 1fr); }
   body.wd-web .slide.split > h2 { grid-column: auto; }
   body.wd-web .slide table { display: block; overflow-x: auto; }
   body.wd-web .slide .wd-wide, body.wd-web .slide td .wd-v, body.wd-web .wd-nb { white-space: nowrap; }
@@ -311,7 +316,7 @@ body.wd-read .wd-progress { display: none; }
 <main class="wd-deck">
 <section class="slide cover" data-index="1">
 <h1>PPT 的下一个形态<br>是网页</h1>
-<p>WebDeck · AI 原生的 HTML 演示格式</p>
+<p>Allpage · AI 原生的 HTML 演示格式</p>
 
   <aside class="notes"><p>开场：问一下在场的人，上一次在投影仪上放 PPT 是什么时候？</p>
 </aside>
@@ -385,7 +390,7 @@ body.wd-read .wd-progress { display: none; }
 </tr>
 <tr>
 <td>v0.4</td>
-<td>PPTX ⇄ WebDeck 互转</td>
+<td>PPTX ⇄ Allpage 互转</td>
 </tr>
 <tr>
 <td>v0.5</td>
