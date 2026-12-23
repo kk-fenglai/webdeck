@@ -10,9 +10,9 @@ import { ApiTokens } from "@/components/api-tokens";
 import { DialogButton, SettingsRow, SettingsSection, SubmitOnChange, Switch, smallBtn } from "@/components/settings-list";
 import { FormInput, SaveButton, SaveForm } from "@/components/save-form";
 import { profileFields } from "@/lib/form-fields";
-import { errorInUrl, sentence } from "@/lib/i18n/errors";
+import { errorInUrl, msg, sentence } from "@/lib/i18n/errors";
 import { appUrl } from "@/lib/urls";
-import { testNote } from "@/lib/webhook";
+import { mayManageRobot, robotAddress, testNote, WRONG_ADDRESS } from "@/lib/webhook";
 import { imagesThisMonth } from "@/lib/pages/images";
 import { addChannel, removeChannel, testChannel, toggleEmail } from "../actions";
 import { cancelEmailChange, requestEmailChange, setLanguage, setPassword, updateProfile } from "./actions";
@@ -61,6 +61,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
     </SaveForm>
   );
   const error = errorInUrl(sp.error);
+  const notAdded = error?.code === "robot.wecom" || error?.code === "robot.dingtalk" ? error : null;
   const unset = <span className="text-placeholder">{t("未填写")}</span>;
   const emailFailed = sp.em && EMAIL_FAILURES.has(sp.em);
 
@@ -69,7 +70,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
       <div className="mx-auto max-w-[720px]">
         <PageHeader title={t("个人账号")} eyebrow={m.user.email}>{t("你的资料、登录方式、界面语言和提醒。")}</PageHeader>
         {sp.saved && <p className="mb-6 note">{t("已保存。")}</p>}
-        {error && <p className="mb-6 note-warn">{sentence(lang, error)}</p>}
+        {error && !notAdded && <p className="mb-6 note-warn">{sentence(lang, error)}</p>}
         {emailNote && !emailFailed && <p className="mb-6 note">{emailNote}</p>}
         {tested && <p className="mb-6 note">{tested}</p>}
 
@@ -133,16 +134,19 @@ export default async function Account({ searchParams }: { searchParams: Promise<
             <form action={toggleEmail.bind(null, space)}><SubmitOnChange><Switch name="enabled" defaultChecked={emailOn} label={t("邮件提醒")} /></SubmitOnChange></form>
           </SettingsRow>
           {hooks.map((c) => (
-            <SettingsRow key={c.id} label={<>{t(c.type === "wecom" ? "企业微信" : "钉钉")} <span className="text-muted">· {t(c.userId ? "仅我" : "全公司")}</span></>} sub={`${c.config.webhook?.slice(0, 48)}…`}>
+            <SettingsRow key={c.id} label={<>{t(c.type === "wecom" ? "企业微信" : "钉钉")} <span className="text-muted">· {t(c.userId ? "仅我" : "全公司")}</span></>} sub={robotAddress(c.type, c.config.webhook ?? "") ? `${c.config.webhook?.slice(0, 48)}…` : sentence(lang, msg(WRONG_ADDRESS))}>
+              {mayManageRobot(c, m) && <>
               <form action={testChannel.bind(null, space)}><input type="hidden" name="channelId" value={c.id} /><button className={smallBtn} type="submit">{t("测试")}</button></form>
               <form action={removeChannel.bind(null, space)}><input type="hidden" name="channelId" value={c.id} /><button className={smallBtn} type="submit">{t("删除")}</button></form>
+              </>}
             </SettingsRow>
           ))}
           <SettingsRow label={t("群机器人")} sub={t("把提醒发到企业微信或钉钉群。")}>
-            <DialogButton label={t("添加")} title={t("添加群机器人")}>
+            <DialogButton label={t("添加")} title={t("添加群机器人")} defaultOpen={Boolean(notAdded)}>
               <form action={addChannel.bind(null, space)} className="space-y-5">
+                {notAdded && <p className="note-warn">{sentence(lang, notAdded)}</p>}
                 <div className="grid gap-4 sm:grid-cols-[120px_1fr]">
-                  <Field label={t("类型")}><select name="type" className="input"><option value="wecom">{t("企业微信")}</option><option value="dingtalk">{t("钉钉")}</option></select></Field>
+                  <Field label={t("类型")}><select name="type" className="input" defaultValue={notAdded?.code === "robot.dingtalk" ? "dingtalk" : "wecom"}><option value="wecom">{t("企业微信")}</option><option value="dingtalk">{t("钉钉")}</option></select></Field>
                   <Field label={t("Webhook 地址")} hint={t("群设置 → 群机器人 → 添加 → 复制 Webhook。钉钉机器人安全设置请选「自定义关键词：WebDeck」。")}><input name="webhook" className="input" placeholder="https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=…" required /></Field>
                 </div>
                 <div className="flex flex-wrap items-center gap-4 text-[14px]">

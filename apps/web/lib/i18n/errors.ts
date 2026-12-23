@@ -64,6 +64,11 @@ export const ERRORS = {
   "share.manage": { zh: "只有可管理的人能修改已有协作者的等级", en: "Only people who can manage this report can change an existing collaborator's level" },
   "share.level": { zh: "不能授予高于自己的等级", en: "You can't grant a level higher than your own" },
 
+  // group robots
+  "robot.wecom": { zh: "没有添加：这不是企业微信群机器人的地址。它以 https://qyapi.weixin.qq.com/ 开头。请在群机器人那里重新复制，并确认类型选对了", en: "Not added: this is not the address of a WeCom group bot. It starts with https://qyapi.weixin.qq.com/. Copy it again from the group bot, and check that you chose the right type" },
+  "robot.dingtalk": { zh: "没有添加：这不是钉钉群机器人的地址。它以 https://oapi.dingtalk.com/ 开头。请在群机器人那里重新复制，并确认类型选对了", en: "Not added: this is not the address of a DingTalk group bot. It starts with https://oapi.dingtalk.com/. Copy it again from the group bot, and check that you chose the right type" },
+  "robot.address": { zh: "这个机器人的地址不是所选的企业微信或钉钉的官方地址，所以没有发送。请在「个人账号」里删除它，再重新添加", en: "Nothing was sent, because this bot's address is not an official address of the chosen service, WeCom or DingTalk. Delete the bot under My account and add it again" },
+
   // exporting a PDF
   "pdf.failed": {
     zh: "PDF 没有导出来，是 WebDeck 这边出了问题，幻灯片没有变。请再试一次；急用的话，先用「下载」拿到网页文件。如果一直这样，请联系网站管理员",

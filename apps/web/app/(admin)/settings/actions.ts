@@ -7,8 +7,9 @@ import { invites, members, notifyChannels, orgs } from "@/lib/db/schema";
 import { requireSpace, requireSpaceAdmin } from "@/lib/tenant";
 import { token } from "@/lib/ids";
 import { sendEmail } from "@/lib/email";
+import { mailHtml, mailLink, oneLine, robotText } from "@/lib/markup";
 import { logMail } from "@/lib/errors";
-import { postWebhook, testCode } from "@/lib/webhook";
+import { isRobot, mayManageRobot, postRobot, robotAddress, testCode, WRONG_ADDRESS } from "@/lib/webhook";
 import { appUrl } from "@/lib/urls";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import type { DocDefaults } from "@/lib/slides/types";
@@ -52,8 +53,8 @@ export async function invite(space: string, formData: FormData) {
   };
   const saved = await sendEmail({
     to: email, subject: `${m.user.name || m.user.email} 邀请你加入 ${m.org.name} 的 WebDeck`,
-    html: `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px"><h2 style="font-weight:500">加入 ${m.org.name}</h2><p>${m.user.name || m.user.email} 邀请你用 WebDeck 给海外客户发方案。</p><p><a href="${link}" style="display:inline-block;background:#0d0d0d;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none">接受邀请</a></p><p style="font-size:13px;color:#5d5d5d">用这个邮箱登录后即可加入。</p></div>`,
-    text: `加入 ${m.org.name}：${link}`,
+    html: mailHtml`<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px"><h2 style="font-weight:500">加入 ${m.org.name}</h2><p>${m.user.name || m.user.email} 邀请你用 WebDeck 给海外客户发方案。</p><p>${mailLink(link, "display:inline-block;background:#0d0d0d;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none", "接受邀请")}</p><p style="font-size:13px;color:#5d5d5d">用这个邮箱登录后即可加入。</p></div>`,
+    text: `加入 ${oneLine(m.org.name)}：${link}`,
   }, { sent: () => "invite", notSent: failed("invite-not-sent"), unsure: failed("invite-unsure") });
   revalidatePath("/settings");
   redirect(`/settings?saved=${saved}&link=${encodeURIComponent(link)}`);
@@ -80,23 +81,29 @@ export async function setRole(space: string, formData: FormData) {
 
 export async function addChannel(space: string, formData: FormData) {
   const m = await requireSpace(space);
-  const type = String(formData.get("type")) as "wecom" | "dingtalk";
+  const type = String(formData.get("type"));
   const webhook = String(formData.get("webhook") ?? "").trim();
   const scope = String(formData.get("scope") ?? "me");
-  if (!["wecom", "dingtalk"].includes(type) || !/^https:\/\//.test(webhook)) return;
+  if (!isRobot(type)) return;
+  if (!robotAddress(type, webhook)) redirect(`/settings/account?${errorQuery(msg(`robot.${type}`))}`);
   if (scope === "org" && m.member.role !== "admin") return;
   await db.insert(notifyChannels).values({ orgId: m.org.id, userId: scope === "org" ? null : m.user.id, type, config: { webhook } });
   revalidatePath("/settings/account");
   redirect("/settings/account?saved=channel");
 }
 
+/** The robot a form names, for its owner or an admin; anyone else is told that it is not theirs. */
+async function managedRobot(m: Awaited<ReturnType<typeof requireSpace>>, formData: FormData) {
+  const [c] = await db.select().from(notifyChannels).where(and(eq(notifyChannels.id, String(formData.get("channelId"))), eq(notifyChannels.orgId, m.org.id))).limit(1);
+  if (c && !mayManageRobot(c, m)) redirect(`/settings/account?${errorQuery(msg("forbidden"))}`);
+  return c;
+}
+
 export async function removeChannel(space: string, formData: FormData) {
   const m = await requireSpace(space);
-  const id = String(formData.get("channelId"));
-  const [c] = await db.select().from(notifyChannels).where(and(eq(notifyChannels.id, id), eq(notifyChannels.orgId, m.org.id))).limit(1);
+  const c = await managedRobot(m, formData);
   if (!c) return;
-  if (c.userId !== m.user.id && m.member.role !== "admin") return;
-  await db.delete(notifyChannels).where(eq(notifyChannels.id, id));
+  await db.delete(notifyChannels).where(eq(notifyChannels.id, c.id));
   revalidatePath("/settings/account");
   redirect("/settings/account");
 }
@@ -113,13 +120,12 @@ export async function toggleEmail(space: string, formData: FormData) {
 
 export async function testChannel(space: string, formData: FormData) {
   const m = await requireSpace(space);
-  const id = String(formData.get("channelId"));
-  const [c] = await db.select().from(notifyChannels).where(and(eq(notifyChannels.id, id), eq(notifyChannels.orgId, m.org.id))).limit(1);
+  const c = await managedRobot(m, formData);
   if (!c?.config.webhook) return;
-  const body = c.type === "wecom"
-    ? { msgtype: "markdown", markdown: { content: `**WebDeck 测试消息**\n> 来自 ${m.org.name} · ${m.user.name || m.user.email}\n> 客户打开方案时，提醒会发到这里。` } }
-    : { msgtype: "markdown", markdown: { title: "WebDeck 测试消息", text: `### WebDeck 测试消息\n\n来自 ${m.org.name} · ${m.user.name || m.user.email}\n\n客户打开方案时，提醒会发到这里。` } };
-  const result = await postWebhook(c.config.webhook, body, { sent: () => "ok", notSent: testCode, unsure: () => "unsure" });
+  const title = "WebDeck 测试消息", from = robotText`来自 ${m.org.name} · ${m.user.name || m.user.email}`, what = "客户打开方案时，提醒会发到这里。";
+  const text = c.type === "wecom" ? robotText`**${title}**\n> ${from}\n> ${what}` : robotText`### ${title}\n\n${from}\n\n${what}`;
+  const result = await postRobot(c.type, c.config.webhook, { title, text }, { sent: () => "ok", notSent: (why) => (why === WRONG_ADDRESS ? why : testCode(why)), unsure: () => "unsure" });
+  if (result === WRONG_ADDRESS) redirect(`/settings/account?${errorQuery(msg(WRONG_ADDRESS))}`);
   redirect(`/settings/account?test=${encodeURIComponent(result)}`);
 }
 

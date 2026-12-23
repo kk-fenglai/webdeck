@@ -5,8 +5,10 @@ import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { format } from "node:util";
 import { sendEmail } from "./email";
+import { mailHtml, mailLink, robotText } from "./markup";
+import { postRobot } from "./webhook";
 
-const MAIL = { to: "MARK@example.com", subject: "s", html: "h" };
+const MAIL = { to: "MARK@example.com", subject: "s", html: mailHtml`h` };
 let answer: (res: ServerResponse) => void = (res) => { res.end(); };
 let requests = 0;
 const server = createServer((req, res) => { req.resume().on("end", () => { requests++; answer(res); }); });
@@ -60,7 +62,7 @@ const ENDS: [name: string, how: (res: ServerResponse) => void, end: string][] = 
 ];
 for (const [name, how, end] of ENDS) test(`Resend ${name}: ${end}`, async () => assert.deepEqual(await ends(how), [end]));
 
-// Type checking fails here when a caller could leave out one of the three ends.
+// Type checking fails here when a caller could leave out one of the three ends, or put a mail's HTML or a link together by hand.
 void (() => {
   // @ts-expect-error nothing says what happens then
   void sendEmail(MAIL);
@@ -68,4 +70,23 @@ void (() => {
   void sendEmail(MAIL, { sent: () => 1, notSent: () => 2 });
   // @ts-expect-error a mail that was not sent
   void sendEmail(MAIL, { sent: () => 1, unsure: () => 2 });
+  const ends = { sent: () => 1, notSent: () => 2, unsure: () => 3 }, name = "<b>";
+  // @ts-expect-error HTML from a string: nothing escaped the name
+  void sendEmail({ to: "a@example.com", subject: "s", html: `<p>${name}</p>` }, ends);
+  // @ts-expect-error an address that appUrl did not make
+  mailLink("https://outside.example.com", "", name);
+  // @ts-expect-error a group message is not a mail
+  void sendEmail({ to: "a@example.com", subject: "s", html: robotText`${name}` }, ends);
+  // @ts-expect-error Markdown from a string
+  void postRobot("wecom", "", { title: name, text: `**${name}**` }, ends);
+});
+
+test("a value inside a tag or an address is refused", () => {
+  const outside = "https://outside.example.com";
+  assert.throws(() => mailHtml`<a href="${outside}">x</a>`, /mailLink/);
+  assert.throws(() => robotText`[x](${outside})`, /robotLink/);
+});
+
+test("ordinary names, emails and file names look the same in a group message", () => {
+  for (const s of ["Müller & Söhne GmbH", "john_doe@mueller.de", "2026 报价 v2.0（Q4_final.xlsx）", "A-1 / 20% #3 (new)!"]) assert.equal(robotText`${s}`.source.replaceAll("\u200B", ""), s);
 });

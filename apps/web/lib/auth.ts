@@ -6,6 +6,8 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { users, accounts, sessions, verificationTokens } from "@/lib/db/schema";
 import { mailFrom, sendEmail } from "@/lib/email";
+import { mailHtml, mailLink } from "@/lib/markup";
+import type { OwnUrl } from "@/lib/urls";
 import { logFailure, printWithoutContent, withCode } from "@/lib/errors";
 import { verifyUserPassword } from "@/lib/password";
 
@@ -41,10 +43,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           to: identifier,
           subject: `登录 WebDeck（${host}）`,
           // theme-lint:off — sign-in email HTML, not workspace UI
-          html: `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px">
+          html: mailHtml`<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px">
             <p style="font-size:14px;color:#555">WebDeck</p>
             <h2 style="font-weight:500">点击下面的按钮登录</h2>
-            <p><a href="${url}" style="display:inline-block;background:#111;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none">登录 ${host}</a></p>
+            <p>${mailLink(url as OwnUrl, "display:inline-block;background:#111;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none", `登录 ${host}`)}</p>
             <p style="font-size:13px;color:#777">链接 24 小时内有效。如果不是你本人操作，忽略这封邮件即可。</p>
           </div>`,
           // theme-lint:on
