@@ -1,8 +1,8 @@
 // Having WebDeck's own model write a page for a connector caller: the files it uploads beforehand, and the
 // generation that goes on after the call has been answered.
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 import { isThemeSlug, parseTheme } from "@webdeck/deck";
-import { db, withTransaction } from "@/lib/db";
+import { db, withTransaction, type Tx } from "@/lib/db";
 import { deckMessages, deckSources, decks, generations, knowledgeFiles, users } from "@/lib/db/schema";
 import type { Membership } from "@/lib/tenant";
 import type { DeckKind } from "@/lib/kinds";
@@ -203,6 +203,25 @@ export async function resumeGeneration(m: Membership, deck: Deck, later: Later):
 /** Whether anything was saved to the page; a generated page starts empty, and a resumed run must not write over it. */
 const saved = (deck: Pick<Deck, "kind" | "currentVersionId" | "markdown">) => (deck.kind === "page" ? deck.currentVersionId !== null : deck.markdown.trim() !== "");
 
+/** The name the text of a call is kept under, by whether the page is Chinese. */
+const TEXT_NAME = { zh: "随请求提供的文字.txt", other: "Text given with the request.txt" };
+
+/**
+ * Takes a file that is being removed from the page out of what its runs logged since the file came: the request, or a resumed
+ * run would keep the text or the address again, and the model's own words in a failure, which read_page repeats.
+ */
+export async function forgetMaterial(tx: Tx, deckId: string, file: { id: string; name: string; url: string | null }, since: SQL): Promise<void> {
+  const ofDeck = eq(generations.deckId, deckId);
+  for (const { id, input } of await tx.select({ id: generations.id, input: generations.input }).from(generations).where(and(ofDeck, sql`${generations.input}->>'stage' = ${GENERATION_START}`))) {
+    if (!isRequest(input)) continue;
+    const isText = !file.url && Object.values(TEXT_NAME).includes(file.name) && !input.fileIds.includes(file.id);
+    await tx.update(generations).set({ input: { ...input, text: isText ? "" : input.text, urls: input.urls.filter((u) => u !== file.url), fileIds: input.fileIds.filter((f) => f !== file.id) } }).where(eq(generations.id, id));
+  }
+  for (const { id, error } of await tx.select({ id: generations.id, error: generations.error }).from(generations).where(and(ofDeck, eq(generations.status, "failed"), gte(generations.createdAt, since)))) {
+    if (error?.code === "ai.asked") await tx.update(generations).set({ error: msg("ai.noSlides") }).where(eq(generations.id, id));
+  }
+}
+
 /**
  * The material not kept yet, as sources of the page: the text, and each URL. A resumed run keeps only what its
  * interrupted run did not get to.
@@ -211,7 +230,7 @@ async function gather(m: Membership, deck: Deck, r: Request) {
   const who = { orgId: m.org.id, userId: m.user.id };
   const kept = await db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name, url: knowledgeFiles.sourceUrl }).from(deckSources)
     .innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deck.id));
-  const textName = deck.lang === "zh-CN" ? "随请求提供的文字.txt" : "Text given with the request.txt";
+  const textName = deck.lang === "zh-CN" ? TEXT_NAME.zh : TEXT_NAME.other;
   await reading(async () => {
     const keep = async (fileId: string) => {
       await db.insert(deckSources).values({ deckId: deck.id, fileId });
