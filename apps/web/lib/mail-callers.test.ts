@@ -73,8 +73,7 @@ for (const [name, answer, code] of [["goes out", accept, null], ["is refused", r
   test(`the notice to the old sign-in address ${name}: the address is changed all the same, and only the log ${code ? "says so" : "stays empty"}`, async () => {
     const { token, hash, expiresAt } = newEmailChange(new Date());
     const [u] = await db.insert(users).values({ email: `mark-old-${code}@example.com`, pendingEmail: `mark-new-${code}@example.com`, pendingEmailHash: hash, pendingEmailExpires: expiresAt }).returning();
-    const { to, log } = await as(answer, () => confirm.GET(new NextRequest(`http://localhost:3000/api/account/confirm-email?token=${token}`)));
-    assert.equal(to.pathname + to.search, "/settings/account?em=changed");
+    const { log } = await as(answer, () => confirm.POST(new NextRequest("http://localhost:3000/api/account/confirm-email", { method: "POST", body: form({ token }) })));
     assert.equal((await db.select().from(users).where(eq(users.id, u.id)))[0].email, `mark-new-${code}@example.com`);
     if (code) assert.match(log, new RegExp(`^\\[webdeck\\] notice to the old sign-in address .*"code":"${code}"`)); else assert.equal(log, "");
     assert.doesNotMatch(log, LEAK);

@@ -22,9 +22,9 @@ test("a pending change applies until it expires", () => {
   assert.equal(checkEmailChange(row, new Date(expiresAt.getTime() + 1)), "expired");
 });
 
-test("a link with no pending change behind it is invalid", () => {
+test("a link nothing was stored for is invalid, and one whose change was made says so", () => {
   assert.equal(checkEmailChange(undefined, now), "invalid");
-  assert.equal(checkEmailChange({ pendingEmail: null, pendingEmailExpires: null }, now), "invalid");
+  assert.equal(checkEmailChange({ pendingEmail: null, pendingEmailExpires: null }, now), "changed");
 });
 
 test("emails are compared trimmed and lower-cased", () => {

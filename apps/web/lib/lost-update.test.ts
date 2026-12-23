@@ -470,6 +470,7 @@ const WRITERS: Record<string, Record<string, How>> = {
   "app/api/mcp/route.ts": { POST: { case: "Claude's connector" }, DELETE: { safe: "saves nothing" } },
   "app/api/mcp/files/route.ts": { POST: { safe: own } },
   "app/api/uploads/route.ts": { POST: { safe: own }, PUT: { safe: own } },
+  "app/api/account/confirm-email/route.ts": { POST: { safe: "changes the address only while the change the link was sent for is still the one waiting" } },
   "app/p/[slug]/route.ts": { POST: { safe: "opens the link's gate for one reader" } },
   "app/p/[slug]/answers/route.ts": { POST: { safe: own } },
   "app/api/t/route.ts": { POST: { safe: "counts a visit" } },

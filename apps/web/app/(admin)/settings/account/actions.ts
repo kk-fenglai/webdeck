@@ -65,7 +65,7 @@ export async function setPassword(formData: FormData) {
   redirect(`${PAGE}?saved=password`);
 }
 
-/** Sends a confirmation link to the new address. The sign-in email changes only when that link is opened. */
+/** Sends a confirmation link to the new address. The sign-in email changes only when the button on the page it opens is pressed. */
 export async function requestEmailChange(formData: FormData) {
   const m = await requireMembership();
   const email = normalizeEmail(String(formData.get("email") ?? ""));
