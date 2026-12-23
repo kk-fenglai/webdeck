@@ -2,18 +2,19 @@
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { base, check, done, kept, launch, note, plan, seed, signIn, slides, W } from "./lib.mjs";
-plan(27);
+plan(31);
 for (const engine of ["webkit", "firefox"]) {
   const b = await launch(engine), c = await b.newContext({ viewport: { width: 1366, height: 900 }, locale: "en-US" }), p = await c.newPage(), errs = new Set(); let sent = 0;
   p.on("pageerror", (e) => errs.add(e.message.slice(0, 200))); p.on("console", (m) => { if (m.type() === "error") errs.add(m.text().slice(0, 200)); });
   p.on("request", (r) => { if (r.url().endsWith("/api/t")) sent++; });
+  const full = (d) => d.evaluate(() => !!(document.fullscreenElement || document.webkitFullscreenElement));
   const ok = (n, v, d) => check(`${engine}: ${n}`, v, d), at = (f) => f.evaluate(() => webdeck.index);
   await p.goto(`${base}/p/${seed.plain.slug}#/3`); let f = await slides(p); await p.waitForTimeout(800);
   ok("#/3 opens slide 3", (await at(f)) === 3);
   await f.evaluate(() => webdeck.go(2)); await p.waitForTimeout(500); ok("the address follows", p.url().endsWith("#/2"));
   await p.keyboard.press("m"); await p.waitForTimeout(400); ok("keys work without a click", (await f.evaluate(() => webdeck.mode)) === "present");
   await p.keyboard.press("ArrowLeft"); await p.waitForTimeout(400); ok("an arrow turns the page", (await at(f)) === 1);
-  await p.keyboard.press("f"); await p.waitForTimeout(700); note(`${engine}: fullscreen`, await f.evaluate(() => !!(document.fullscreenElement || document.webkitFullscreenElement))); await p.keyboard.press("f"); await p.keyboard.press("m"); await p.waitForTimeout(400);
+  await p.keyboard.press("f"); await p.waitForTimeout(700); ok("F goes fullscreen", await full(f)); await p.keyboard.press("f"); await p.keyboard.press("m"); await p.waitForTimeout(400);
   await f.locator('a[href="#/3"]').click(); await p.waitForTimeout(900); ok("a #/3 link goes there", (await at(f)) === 3);
   await f.locator("#wd-lang a", { hasText: "DE" }).click(); await p.waitForURL(/lang=de/); f = await slides(p); ok("the language switches", (await f.locator("h1").first().textContent()).includes("Isolier"));
   await p.waitForTimeout(4500); ok("the visit is sent", sent > 0, sent);
@@ -25,6 +26,7 @@ for (const engine of ["webkit", "firefox"]) {
   };
   await mark("public link", `/p/${seed.evil.slug}`); await mark("link of the first version", `/p/${seed.old.slug}`);
   ok("the preview opens on slide 2", (await at(await mark("preview", `/api/decks/${seed.evil.id}/preview#/2`))) === 2);
+  await p.goto(`${base}/api/decks/${seed.plain.id}/preview?mode=present`); f = await slides(p); await p.waitForTimeout(500); await p.keyboard.press("f"); await p.waitForTimeout(700); ok("F goes fullscreen while presenting", await full(f)); await p.keyboard.press("f"); await p.waitForTimeout(300);
   await p.goto(`${base}/slides/${seed.evil.id}`); f = await (await p.waitForSelector("iframe[title=preview]")).contentFrame(); await f.waitForFunction(() => !!window.webdeck); await p.waitForTimeout(1500);
   const ran = await f.evaluate(() => ["mark", "onerror", "svg", "fake"].filter((k) => k in document.documentElement.dataset));
   kept(`${engine}: studio: scripts in the content do not run`, !ran.length, ran.includes("mark"), { ran });

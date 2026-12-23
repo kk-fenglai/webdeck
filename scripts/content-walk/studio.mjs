@@ -15,7 +15,7 @@ await p.keyboard.press("Control+Shift+z"); await p.waitForTimeout(900); f = awai
 check("typing in a table cell is saved", await type(f.locator("td[data-wd-at]", { hasText: "A1" }).first(), "x"));
 const li = f.locator("li [data-wd-at]", { hasText: "second point" }).first(); await li.click(); await p.keyboard.press("End"); const w = saved(); await p.keyboard.press("Enter"); await p.keyboard.type(`third ${tag}`); check("Enter adds a list item", await w);
 const scrolled = await f.evaluate(() => scrollY); await p.waitForTimeout(1500); check("the page does not jump while editing", Math.abs((await f.evaluate(() => scrollY)) - scrolled) < 3);
-await p.reload(); f = await frame(); const t = await text(); check("all of it is there after a reload", t.includes(`Prices ${tag}`) && t.includes("A1x") && t.includes(`third ${tag}`), t.slice(150, 330).replace(/\s+/g, " "));
+await p.reload(); f = await frame(); const t = await text(); check("all of it is there after a reload", new RegExp(`Prices[^\\n]* ${tag}`).test(t) && t.includes("A1x") && t.includes(`third ${tag}`), t.slice(150, 330).replace(/\s+/g, " "));
 await f.locator("section.slide").nth(2).click({ position: { x: 300, y: 30 } }); await p.waitForTimeout(400); note("clicking slide 3 selects", await p.evaluate(() => [...document.querySelectorAll("nav button")].findIndex((x) => x.getAttribute("aria-current") || x.getAttribute("aria-pressed") === "true")));
 await p.screenshot({ path: `${shots}/studio-web.png` });
 await p.locator(".lang button").first().click(); f = await frame(); await p.waitForTimeout(500); check("presentation view shows one slide", (await f.evaluate(() => webdeck.mode)) === "present"); await p.screenshot({ path: `${shots}/studio-present.png` });

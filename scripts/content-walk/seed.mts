@@ -71,9 +71,10 @@ out.files = files;
 const before = await import(`${process.env.WALK}/charts-before/packages/deck/src/markdown.ts`);
 const oldCss = (await import(`${process.env.WALK}/charts-before/packages/deck/src/theme-css.ts`)).themeCss;
 const val = (key: string, value: number) => ({ key, label: key, value, unit: "", display: value.toLocaleString("en-US"), source: null, edited: null });
-const six = { values: { a: val("a", 199499), b: val("b", 254120), c: val("c", 301877) }, charts: Object.fromEntries(["bar", "line"].map((type) => [type, { key: type, type, title: `Units, ${type}`, categories: ["Jul", "Aug", "Sep"], series: [{ name: "Units", valueKeys: ["a", "b", "c"] }] }])) };
+const six = { values: { d: val("d", 1234567890), a: val("a", 199499), b: val("b", 254120), c: val("c", 301877) }, charts: Object.fromEntries(["bar", "line"].map((type) => [type, { key: type, type, title: `Units, ${type}`, categories: ["Jul", "Aug", "Sep"], series: [{ name: "Units", valueKeys: ["a", "b", "c"] }] }])) };
+Object.assign(six.charts, { large: { key: "large", type: "bar", title: "Units, large", categories: ["Jul"], series: [{ name: "Units", valueKeys: ["d"] }] } });
 for (const [key, phone] of [["chart", true], ["chartNoPhone", false]] as const) {
-  const text = "## Bars\n\n{{chart:bar}}\n\n---\n\n## Lines\n\n{{chart:line}}";
+  const text = "## Bars\n\n{{chart:bar}}\n\n---\n\n## Lines\n\n{{chart:line}}\n\n---\n\n## Large numbers\n\n{{chart:large}}";
   const d = await deck(`40000000-0000-4000-8000-00000000000${phone ? 1 : 2}`, `Old ${key}`, text), p = await publishDeck(d, org, "u1");
   let html: string = before.buildDeck(text, { meta: { title: d.title, lang: "en", theme: "vault" }, for: "readers", publishedAt: new Date(), data: six, themeCss: oldCss }).html;
   if (!phone) html = html.replace(/<svg class="wd-phone"[^]*?<\/svg>/g, "").replaceAll(" data-phone>", ">");
