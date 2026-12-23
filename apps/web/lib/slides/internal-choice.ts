@@ -37,9 +37,9 @@ export async function chooseInternal(deckId: string, fileId: string, include: bo
   return rows.length > 0;
 }
 
-/** Back to the default for every file of a project, when it moves to where other people work on it. */
-export async function forgetInternal(deckId: string, exec: DbExecutor = db): Promise<void> {
-  await exec.update(knowledgeFiles).set({ error: without(deckId) }).where(and(linked(deckId), isChoice));
+/** Back to the default for every file of a project, when it moves to where other people work on it, or for the one that is being removed. */
+export async function forgetInternal(deckId: string, exec: DbExecutor = db, fileId?: string): Promise<void> {
+  await exec.update(knowledgeFiles).set({ error: without(deckId) }).where(and(linked(deckId), isChoice, fileId === undefined ? undefined : eq(knowledgeFiles.id, fileId)));
 }
 
 /** The attached spreadsheets of a project that have internal columns, by file id, in the order they were added. */

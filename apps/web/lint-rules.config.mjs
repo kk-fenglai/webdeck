@@ -171,8 +171,8 @@ const slidesHaveOneWriter = {
 const oneWayOut = {
   name: "webdeck/one-way-out",
   files: oneLog.files,
-  // scripts/ and tests for the reason above
-  ignores: ["scripts/**", "**/*.test.ts"],
+  // scripts/ and tests for the reason above; lib/test-turns.ts plays the model for tests
+  ignores: ["lib/test-turns.ts", "scripts/**", "**/*.test.ts"],
   plugins: { webdeck: { rules: { "time-limits": timeLimits } } },
   rules: { "webdeck/time-limits": "error" },
 };

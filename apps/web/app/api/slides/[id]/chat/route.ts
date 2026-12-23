@@ -42,7 +42,7 @@ function parseBody(raw: unknown): Body | null {
  * output as server-sent events named after ReportEvent.type (data, slide, reply, error); after a clean end it
  * verifies, merges and saves the turn and sends a final `done` event, or `answered` when the AI only replied. Nothing
  * is saved on error. The turn runs under the page's lock and goes on when the client disconnects; while the lock is
- * held, by anyone, or when the slides changed since one of them was chosen, the answer is 409 and the message is not stored.
+ * held, by anyone, when a file it names was removed, or when the slides changed since one of them was chosen, the answer is 409 and the message is not stored.
  */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   if (!(await currentUser())) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
@@ -59,27 +59,35 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (!body) return NextResponse.json({ error: "bad request" }, { status: 400 });
   const { message, slideIndex, attachments, retryOf, mark } = body;
 
-  const [stored, sources, uiLang] = await Promise.all([
-    db.select({ id: deckMessages.id, role: deckMessages.role, content: deckMessages.content }).from(deckMessages).where(eq(deckMessages.deckId, m.deck.id)).orderBy(asc(deckMessages.createdAt)),
-    loadSources(m.deck.id),
-    getLang(),
-  ]);
-  if (unlinkedAttachments(attachments, sources.map((s) => s.id)).length) return NextResponse.json({ error: "bad attachments" }, { status: 400 });
+  const uiLang = await getLang();
   // One turn at a time, by anyone and also by this user (another tab, a double submit): the lock also tells a page
   // opened meanwhile that it is being written.
   if (!(await acquireLock(m.deck.id, m.user.id, { renew: false }))) {
     return NextResponse.json({ error: busyMessage(await lockHolderName(m.deck.id, m.user.id)) } satisfies Refused, { status: 409 });
   }
   const release = () => releaseLock(m.deck.id, m.user.id).catch((e) => logFailure("release page lock", e, { deck: m.deck.id }));
+  const read = () => Promise.all([
+    db.select().from(decks).where(eq(decks.id, m.deck.id)).limit(1),
+    db.select({ id: deckMessages.id, role: deckMessages.role, content: deckMessages.content, attachments: deckMessages.attachments }).from(deckMessages).where(eq(deckMessages.deckId, m.deck.id)).orderBy(asc(deckMessages.createdAt)),
+    loadDeckData(m.deck.id),
+    loadSources(m.deck.id),
+  ]);
   let userMessage: typeof deckMessages.$inferSelect;
-  let deck: typeof decks.$inferSelect, data: Awaited<ReturnType<typeof loadDeckData>>, slides: string[];
+  let given: Awaited<ReturnType<typeof read>>;
+  let deck: typeof decks.$inferSelect, slides: string[];
   try {
-    // Read under the lock: a save that came in just before it is part of what the AI is given.
-    let fresh: typeof deck | undefined;
-    [[fresh], data] = await Promise.all([db.select().from(decks).where(eq(decks.id, m.deck.id)).limit(1), loadDeckData(m.deck.id)]);
+    // Read under the lock: a save that came in just before it is part of what the AI is given, a file removed just before
+    // it is not, and none can be removed from here on.
+    given = await read();
+    const [[fresh], stored, , sources] = given;
     if (!fresh) { await release(); return NextResponse.json({ error: "not found" }, { status: 404 }); }
     deck = fresh;
     slides = reportSlides(deck.markdown);
+    const gone = unlinkedAttachments(attachments, sources.map((s) => s.id));
+    if (gone.length) {
+      await release();
+      return NextResponse.json({ error: msg("source.gone"), gone } satisfies Refused, { status: 409 });
+    }
     if (slideIndex !== null && mark !== null && markOf(deck.markdown) !== mark) {
       await release();
       return NextResponse.json({ error: msg("slides.changed") } satisfies Refused, { status: 409 });
@@ -94,6 +102,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     throw e;
   }
 
+  const [, stored, data, sources] = given;
   return turnResponse(async (send) => {
     send({ type: "turn", messageId: userMessage.id });
     // released before the last event: whoever hears that the turn ended may start the next one at once
