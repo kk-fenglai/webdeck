@@ -11,6 +11,7 @@ import { pageLang } from "@/lib/first-turn";
 import { createPageVersion, revokePublication } from "@/lib/publish";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
 import { requireLevel } from "@/lib/slides/permissions";
+import { forgetInternal } from "@/lib/slides/internal-choice";
 import { UserError } from "@/lib/errors";
 import type { Action } from "@/lib/slides/permissions-core";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
@@ -122,6 +123,7 @@ export async function updatePageInfo(deckId: string, input: { title: string; dep
       if (departmentId && !(await department(m.org.id, departmentId))) throw new UserError(msg("department.missing"));
     }
     await db.update(decks).set({ title, departmentId, updatedAt: new Date() }).where(eq(decks.id, deckId));
+    if (departmentId !== deck.departmentId) await forgetInternal(deckId);
     revalidatePath(`/pages/${deckId}`);
     revalidatePath("/home");
     return null;

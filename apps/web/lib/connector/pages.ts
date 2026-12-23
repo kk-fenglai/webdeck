@@ -13,6 +13,7 @@ import { UserError } from "@/lib/errors";
 import { projectHref } from "@/lib/projects";
 import { isRunning } from "@/lib/slides/running";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
+import { internalColumnsOf } from "@/lib/slides/internal-choice";
 import { loadDeckData, replaceDeckData } from "@/lib/slides/store";
 import { assembleMarkdown, reportSlides } from "@/lib/slides/turn";
 import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
@@ -76,9 +77,9 @@ async function lastTurn(deck: Deck): Promise<TurnState | { status: "resume" }> {
 }
 
 const sourcesOf = async (deckId: string) => {
-  const rows = await db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name, status: knowledgeFiles.status, error: knowledgeFiles.error, url: knowledgeFiles.sourceUrl })
-    .from(deckSources).innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deckId)).orderBy(deckSources.addedAt);
-  return rows.map((f) => ({ id: f.id, name: f.name, ...(f.url ? { url: f.url } : {}), ...(f.status === "failed" ? { read: false, error: f.error && sentence("en", f.error) } : { read: true }) }));
+  const [internal, rows] = await Promise.all([internalColumnsOf(deckId), db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name, status: knowledgeFiles.status, error: knowledgeFiles.error, url: knowledgeFiles.sourceUrl })
+    .from(deckSources).innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deckId)).orderBy(deckSources.addedAt)]);
+  return rows.map((f) => ({ id: f.id, name: f.name, ...(f.url ? { url: f.url } : {}), ...(f.status === "failed" ? { read: false, error: f.error && sentence("en", f.error) } : { read: true }), ...(internal[f.id] ? { internal_columns: internal[f.id].columns, internal_columns_included: internal[f.id].included } : {}) }));
 };
 
 /**

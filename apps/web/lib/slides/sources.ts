@@ -5,8 +5,10 @@ import type { FileKind } from "../db/schema";
 import { msg, type Message } from "../i18n/errors";
 import { cardFacts, cardLabel, type KnowledgeCard } from "../knowledge/cards";
 import { sheetName, type CardFiles } from "../knowledge/source-place";
+import { sentFile } from "./withheld";
 
-export type SourceFile = { id: string; name?: string; kind?: FileKind; pages: { page: number; text: string }[]; sheets: SheetCells[] | null };
+/** `withInternal`: the project includes the internal columns of this spreadsheet. Without it they are left out (withheld.ts). */
+export type SourceFile = { id: string; name?: string; kind?: FileKind; pages: { page: number; text: string }[]; sheets: SheetCells[] | null; withInternal?: boolean };
 export type ValidationResult = {
   values: DeckValue[];
   dropped: { key: string; reason: Message }[];
@@ -28,7 +30,7 @@ export function validateValues(values: DeckValue[], files: SourceFile[], userTex
   const out: DeckValue[] = [];
   const dropped: ValidationResult["dropped"] = [];
   const corrected: ValidationResult["corrected"] = [];
-  const byId = new Map(files.map((f) => [f.id, f]));
+  const byId = new Map(files.map((f) => [f.id, sentFile(f)]));
   const cardsById = new Map(cards.map((c) => [c.id, c]));
 
   for (const withDisplay of values) {

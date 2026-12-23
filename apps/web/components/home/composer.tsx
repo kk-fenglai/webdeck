@@ -123,9 +123,9 @@ export function Composer({ userId, space, aiAvailable, brand, defaultTheme }: { 
       }
     }
     try {
-      saveFirstTurn(sessionStorage, r.id, { message, attachments, failed: lost });
+      saveFirstTurn(localStorage, userId, r.id, { message, attachments, failed: lost });
       clearHomeDraft(localStorage, userId);
-    } catch { /* no sessionStorage: the studio opens without a first turn, and the draft stays */ }
+    } catch { /* no storage: the studio opens without a first turn, and the draft stays */ }
     if (lost.length) {
       setFailed(lost);
       await new Promise((res) => setTimeout(res, FAILED_NOTICE_MS));

@@ -8,6 +8,7 @@ import { db, withTransaction } from "@/lib/db";
 import { deckPermissions, deckTranslations, deckValues, decks, departments, members, publications, users } from "@/lib/db/schema";
 import { memberOfSpace, requireProject, requireSpace, type Membership } from "@/lib/tenant";
 import { accessFor, loadSpace, requireLevel } from "@/lib/slides/permissions";
+import { forgetInternal } from "@/lib/slides/internal-choice";
 import { loadDeckData, restoreVersion } from "@/lib/slides/store";
 import { markOf, writeDraft } from "@/lib/slides/draft";
 import { applyManualEdit } from "@/lib/slides/studio";
@@ -164,6 +165,7 @@ export async function updateReportInfo(deckId: string, input: { title: string; d
       title, departmentId, period, updatedAt: new Date(),
       customerName: customer(input.customerName, deck.customerName), customerCountry: customer(input.customerCountry, deck.customerCountry),
     }).where(eq(decks.id, deckId));
+    if (departmentId !== deck.departmentId) await forgetInternal(deckId);
     revalidatePath(`/slides/${deckId}`);
     revalidatePath("/home");
     return null;

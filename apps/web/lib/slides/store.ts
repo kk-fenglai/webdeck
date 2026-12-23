@@ -14,6 +14,7 @@ import { createVersion, keepVersion, type DbExecutor } from "@/lib/publish";
 import { markOf } from "./draft";
 import { checkDerived } from "./derived";
 import { mergeValues } from "./merge";
+import { includesInternal } from "./internal-choice";
 import { validateValues, type SourceFile } from "./sources";
 import type { Rejected } from "./stream";
 import { assembleMarkdown, carryReferencedValues, dedupeByKey, otherSlideNotices, pickCharts, reportSlides, turnNotices } from "./turn";
@@ -46,12 +47,12 @@ export async function replaceDeckData(deckId: string, data: DeckData, exec: DbEx
 /** The files attached to this report (deck_sources), in the shape validateValues and the prompt expect. */
 export async function loadSources(deckId: string): Promise<SourceFile[]> {
   const rows = await db
-    .select({ id: knowledgeFiles.id, name: knowledgeFiles.name, kind: knowledgeFiles.kind, pages: knowledgeFiles.pages, sheets: knowledgeFiles.sheets })
+    .select({ id: knowledgeFiles.id, name: knowledgeFiles.name, kind: knowledgeFiles.kind, pages: knowledgeFiles.pages, sheets: knowledgeFiles.sheets, error: knowledgeFiles.error })
     .from(deckSources)
     .innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId))
     .where(eq(deckSources.deckId, deckId))
     .orderBy(deckSources.addedAt);
-  return rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, pages: r.pages.map((p) => ({ page: p.page, text: p.text })), sheets: r.sheets ?? null }));
+  return rows.map((r) => ({ id: r.id, name: r.name, kind: r.kind, pages: r.pages.map((p) => ({ page: p.page, text: p.text })), sheets: r.sheets ?? null, withInternal: includesInternal(r.error, deckId) }));
 }
 
 /** Where the slide at `index` of `before` is in `now`, unchanged; null when it was changed, removed or cannot be told from another. */

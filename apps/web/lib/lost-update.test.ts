@@ -266,7 +266,7 @@ const WRITERS: Record<string, Record<string, How>> = {
   "app/(auth)/login/actions.ts": { sendLink: { safe: "signs in" }, passwordLogin: { safe: "signs in" }, register: { safe: own } },
   "app/onboarding/actions.ts": { createCompany: { safe: own }, skipCompany: { safe: own }, joinTeam: { safe: own } },
   "app/api/slides/[id]/chat/route.ts": { POST: { case: "a slide the AI changes, chosen on a page that has moved on" } },
-  "app/api/slides/[id]/files/route.ts": { POST: { safe: own } },
+  "app/api/slides/[id]/files/route.ts": { POST: { safe: own }, PATCH: { safe: one } },
   "app/api/pages/[id]/chat/route.ts": { POST: { safe: "createPageVersion refuses a base that is not current (save-errors.test.ts)" } },
   "app/api/mcp/route.ts": { POST: { case: "Claude's connector" }, DELETE: { safe: "saves nothing" } },
   "app/api/mcp/files/route.ts": { POST: { safe: own } },

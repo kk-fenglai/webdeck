@@ -203,6 +203,15 @@ test("a PDF: what the model itself left out is named without its value, and can 
   assert.equal(await said(id), "");
 });
 
+test("a PDF: an internal field the model returned empty blots out none of the other quotes", async () => {
+  for (const value of ["", "  "]) {
+    answer = read([{ key: "内部成本价", value, source: at("内部成本价") }], { value: "USD 4.35", source: at("售价 USD 4.35") });
+    const [card] = await cardsOf(await upload(PDF, "pdf"));
+    assert.equal(card.priceRange?.source?.quote, "售价 USD 4.35");
+    assert.equal(card.specs["内部容积"].source?.quote, "内部容积 500 ml");
+  }
+});
+
 test("a column is added back alone, never as the price, and the file's cards wait for approval again", async () => {
   const id = await upload(await csv("型号,内部成本价(USD),毛利率,售价(USD)\nVB-500,2.83,35%,4.35\nVB-600,2.99,33%,4.99\n"));
   await act(actions.approveAll, { fileId: id });

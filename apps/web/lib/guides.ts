@@ -105,8 +105,8 @@ export const GUIDES: Guide[] = [
       {
         title: { zh: "把材料一起拖进去", en: "Drop your files in with it" },
         body: {
-          zh: "首页的输入框一次收 10 个文件，Word、Excel、PPT、PDF 和图片都行。文件里已经有的数字不用再打一遍，说“按附件里的报价”就可以。产品已经在[[知识库]]里审核过的，写上型号，不附文件也行。",
-          en: "The box on the home page takes up to 10 files at a time: Word, Excel, PowerPoint, PDF and images. There is no need to retype numbers that are in a file. “Use the prices in the attachment” is enough. For a product already approved in [[知识库]], the model number will do, with no file.",
+          zh: "首页的输入框一次收 10 个文件，Word、Excel、PPT、PDF 和图片都行。文件里已经有的数字不用再打一遍，说“按附件里的报价”就可以。产品已经在[[知识库]]里审核过的，写上型号，不附文件也行。Excel 或 CSV 里有成本、毛利这类像内部信息的列时，AI 开始写之前会先问你。给客户看的选[[不带，开始写]]，做内部汇报选[[带上，开始写]]。以后想改，在对话框上方的提示里点[[带上]]或[[以后不带]]，从下一次修改起生效，已经写进去的内容不会自动删掉。PDF 和 Word 里的内部信息认不出是哪一列，请先自己删掉。",
+          en: "The box on the home page takes up to 10 files at a time: Word, Excel, PowerPoint, PDF and images. There is no need to retype numbers that are in a file. “Use the prices in the attachment” is enough. For a product already approved in [[知识库]], the model number will do, with no file. If an Excel or CSV file has columns that look internal, such as cost or margin, you are asked before the AI starts. Choose [[不带，开始写]] for something a customer will read, or [[带上，开始写]] for an internal report. To change it later, click [[带上]] or [[以后不带]] in the note above the chat box. It applies from the next change on, and does not remove what is already written. Internal details in PDF and Word files cannot be told apart by column, so take them out first.",
         },
       },
       {
@@ -164,8 +164,8 @@ export const GUIDES: Guide[] = [
       {
         title: { zh: "把表格拖进对话框", en: "Drop the spreadsheets into the chat" },
         body: {
-          zh: "在右边的对话框里放进 Excel 和周报，说清要讲什么，例如：“做 11 月销售汇报，先讲结论，再讲各区域完成率，最后讲风险和下月计划。”",
-          en: "Add the Excel files and weekly notes to the chat on the right and say what to cover. For example: “November sales report. Conclusion first, then completion by region, then risks and next month's plan.”",
+          zh: "在右边的对话框里放进 Excel 和周报，说清要讲什么，例如：“做 11 月销售汇报，先讲结论，再讲各区域完成率，最后讲风险和下月计划。”表格里有成本、毛利这类列时，默认不交给 AI，要用就在提示里点[[带上]]。",
+          en: "Add the Excel files and weekly notes to the chat on the right and say what to cover. For example: “November sales report. Conclusion first, then completion by region, then risks and next month's plan.” Columns such as cost and margin are not given to the AI unless you click [[带上]] in the note above the chat box.",
         },
       },
       {

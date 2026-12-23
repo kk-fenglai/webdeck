@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { msg } from "./i18n/errors";
-import { coverTitle, nextTitle, pageLang, provisionalTitle, saveFirstTurn, takeFirstTurn } from "./first-turn";
+import { coverTitle, dropFirstTurn, nextTitle, pageLang, provisionalTitle, readFirstTurn, saveFirstTurn } from "./first-turn";
 
 function memoryStorage(init: Record<string, string> = {}) {
   const m = new Map(Object.entries(init));
@@ -12,20 +12,23 @@ function memoryStorage(init: Record<string, string> = {}) {
   };
 }
 
-test("round trip and single use", () => {
+test("a first turn stays until it is dropped, and only for the account that wrote it", () => {
   const s = memoryStorage();
-  saveFirstTurn(s, "d1", { message: "做 Q3 汇报", attachments: [{ id: "f1", name: "a.xlsx" }] });
-  assert.deepEqual(takeFirstTurn(s, "d1"), { message: "做 Q3 汇报", attachments: [{ id: "f1", name: "a.xlsx" }], failed: [] });
-  assert.equal(takeFirstTurn(s, "d1"), null);
+  saveFirstTurn(s, "u1", "d1", { message: "做 Q3 汇报", attachments: [{ id: "f1", name: "a.xlsx" }] });
+  assert.deepEqual(readFirstTurn(s, "u1", "d1"), { message: "做 Q3 汇报", attachments: [{ id: "f1", name: "a.xlsx" }], failed: [] });
+  assert.equal(readFirstTurn(s, "u1", "d1")?.message, "做 Q3 汇报", "reading it again after a reload");
+  assert.equal(readFirstTurn(s, "u2", "d1"), null);
+  dropFirstTurn(s, "u1", "d1");
+  assert.equal(readFirstTurn(s, "u1", "d1"), null);
 });
 test("files that could not be read travel with their reason", () => {
   const reason = msg("read.failed", { reason: msg("file.unsupported", { ext: "dwg" }) });
   const s = memoryStorage();
-  saveFirstTurn(s, "d1", { message: "做 Q3 汇报", attachments: [], failed: [{ name: "图纸.dwg", reason }] });
-  assert.deepEqual(takeFirstTurn(s, "d1")?.failed, [{ name: "图纸.dwg", reason }]);
+  saveFirstTurn(s, "u1", "d1", { message: "做 Q3 汇报", attachments: [], failed: [{ name: "图纸.dwg", reason }] });
+  assert.deepEqual(readFirstTurn(s, "u1", "d1")?.failed, [{ name: "图纸.dwg", reason }]);
 });
-test("bad JSON is dropped", () => { const s = memoryStorage({ "webdeck:first:d1": "{" }); assert.equal(takeFirstTurn(s, "d1"), null); assert.equal(s.getItem("webdeck:first:d1"), null); });
-test("empty message is dropped", () => { const s = memoryStorage(); saveFirstTurn(s, "d1", { message: "  ", attachments: [] }); assert.equal(takeFirstTurn(s, "d1"), null); });
+test("bad JSON is dropped", () => { const s = memoryStorage({ "webdeck:first:u1:d1": "{" }); assert.equal(readFirstTurn(s, "u1", "d1"), null); });
+test("empty message is dropped", () => { const s = memoryStorage(); saveFirstTurn(s, "u1", "d1", { message: "  ", attachments: [] }); assert.equal(readFirstTurn(s, "u1", "d1"), null); });
 
 const sentence = "做一份新品发布会的活动方案，下个月在上海办，预算有限，需要列出流程和分工，还要有备选场地";
 const named = (after: string, o: { current?: string; before?: string; messages?: string[] } = {}) =>

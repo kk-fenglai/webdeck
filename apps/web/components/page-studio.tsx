@@ -10,6 +10,9 @@ import { VersionList } from "@/components/slides-menus";
 import type { StudioMessage } from "@/components/slides-studio";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
 import { AttachmentChips, useAttachments } from "@/components/studio/attachments";
+import { AskInternal, InternalNotes, useInternalColumns } from "@/components/studio/internal-columns";
+import { useFirstTurn } from "@/components/studio/use-first-turn";
+import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { Dialog } from "@/components/studio/dialog";
 import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
 import { heldText, useLock } from "@/components/studio/use-lock";
@@ -22,7 +25,6 @@ import { UserError } from "@/lib/errors";
 import { markFailedTurns, parseSse } from "@/lib/slides/studio";
 import { watermarkBackground } from "@/lib/slides/sharing";
 import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
-import { takeFirstTurn, type FirstTurn } from "@/lib/first-turn";
 import { reportOptions } from "@/app/(admin)/slides/actions";
 import { deletePage, restorePageVersion, updatePageInfo } from "@/app/(admin)/pages/actions";
 import { errorInUrl, msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
@@ -37,6 +39,9 @@ type PageStudioProps = {
   messages: StudioMessage[];
   /** fileId → name for files linked to the page. */
   files: Record<string, string>;
+  /** fileId → the columns of an attached spreadsheet that look internal; empty for a viewer. */
+  internal: Record<string, InternalColumns>;
+  me: string;
   access: ReportAccess;
   watermark: { name: string; date: string } | null;
   /** Newest first. */
@@ -75,7 +80,8 @@ export function PageStudio(props: PageStudioProps) {
   const [versionId, setVersionId] = useState(props.lock.versionId);
   const [text, setText] = useState("");
   const [dragging, setDragging] = useState(false);
-  const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/slides/${deck.id}/files`, deck.space, (id, name) => setFiles((x) => ({ ...x, [id]: name })));
+  const internal = useInternalColumns(deck.id, props.internal);
+  const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/slides/${deck.id}/files`, deck.space, (id, name, columns) => { setFiles((x) => ({ ...x, [id]: name })); internal.learn(id, columns); });
   const abort = useRef<AbortController | null>(null);
   const generating = turn !== null;
 
@@ -167,22 +173,11 @@ export function PageStudio(props: PageStudioProps) {
     }
   }
 
-  // The composer on /home leaves its sentence and files in sessionStorage; send them once as the first turn.
-  // The turn is kept in a ref and sent on a timer so a dev StrictMode remount (which aborts in-flight turns) still sends it.
-  const firstTurn = useRef<FirstTurn | null | undefined>(undefined);
-  const sendRef = useRef(send);
-  sendRef.current = send;
-  useEffect(() => {
-    if (firstTurn.current === undefined) {
-      try { firstTurn.current = takeFirstTurn(sessionStorage, deck.id); } catch { firstTurn.current = null; }
-      const lost = firstTurn.current?.failed ?? [];
-      if (lost.length) setAttachments(lost.map((f, i) => ({ key: `first-${i}`, name: f.name, status: "failed", error: f.reason })));
-    }
-    const first = firstTurn.current;
-    if (!first || props.messages.length > 0) return;
-    const timer = setTimeout(() => { firstTurn.current = null; void sendRef.current(first.message, first.attachments); }, 0);
-    return () => clearTimeout(timer);
-  }, [deck.id, props.messages.length, setAttachments]);
+  // The composer on /home leaves its sentence and files for the first turn.
+  const { asking, start } = useFirstTurn({
+    deckId: deck.id, userId: props.me, begun: props.messages.length > 0, internal, onLost: setAttachments,
+    send: (first) => void send(first.message, first.attachments),
+  });
 
   const hasContent = versionId !== null;
   // another person's turn, or this person's in another tab: the composer waits until the lock is free
@@ -294,13 +289,16 @@ export function PageStudio(props: PageStudioProps) {
     ] : []),
   ];
 
-  const chips = <AttachmentChips attachments={attachments} onRemove={(key) => setAttachments((xs) => xs.filter((x) => x.key !== key))} />;
+  const chips = <>
+    <InternalNotes files={files} internal={internal} disabled={generating || heldBy !== null || asking !== null} />
+    <AttachmentChips attachments={attachments} onRemove={(key) => setAttachments((xs) => xs.filter((x) => x.key !== key))} />
+  </>;
   const composer = (
     <div className={`rounded-[28px] ${dragging ? "bg-surface" : ""}`}
       onDragOver={(e) => { if (!canEdit || heldBy) return; e.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => { if (!canEdit || heldBy) return; e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void upload(e.dataTransfer.files); }}>
-      <PanelComposer value={text} onChange={setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null} busy={generating || uploading}
+      <PanelComposer value={text} onChange={setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
         placeholder={t(hasContent ? "说一句话让 AI 改，或拖入文件…" : "描述你要的页面，可以拖入文件或图片…")}
         selectedLabel={heldBy} onFiles={(f) => void upload(f)} attachments={chips} sendEmpty={attachments.some((a) => a.status === "ready")} />
     </div>
@@ -316,7 +314,8 @@ export function PageStudio(props: PageStudioProps) {
     </div>
     </>
   ) : (
-    <EmptyCanvas status={status} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
+    asking && canEdit ? <AskInternal turn={asking} internal={internal} onStart={(include) => void start(include)} />
+      : <EmptyCanvas status={status} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
   );
 
   return (

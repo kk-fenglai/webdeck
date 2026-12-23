@@ -18,6 +18,8 @@ import { acquireLock, LOCK_TTL_MS, releaseLock } from "@/lib/pages/lock";
 import { runPageTurn, TURN_BUDGET_MS } from "@/lib/pages/run-page-turn";
 import { runTurn } from "@/lib/slides/run-turn";
 import { markRunning } from "@/lib/slides/running";
+import { chooseInternal } from "@/lib/slides/internal-choice";
+import { internalNames } from "@/lib/slides/withheld";
 import { sourceBody } from "@/lib/slides/source-text";
 import { loadSources } from "@/lib/slides/store";
 import { putObject } from "@/lib/storage";
@@ -38,6 +40,9 @@ export const reading = oneAtATime();
 
 /** How often a caller should ask whether the page is written. */
 export const POLL = "Generating takes from half a minute to a few minutes. Call read_page with this id every 15 seconds until its status is \"ready\" or \"failed\"; do not poll faster, and stop after 10 minutes.";
+
+/** Goes with the names of internal columns wherever the connector reports them. */
+const INTERNAL_NOTE = "These columns or lines look internal to the company. WebDeck leaves them out of what its model reads unless generate_page is called with include_internal_columns true. Tell the user which ones they are, and include them only when the user asks for them.";
 
 /** An upload that was not kept, with the HTTP status that says why. */
 export class UploadRefused extends Error {
@@ -75,7 +80,8 @@ export async function keepUpload(m: Membership, f: Bytes & { key?: string }) {
     throw new UploadRefused(422, `WebDeck could not read this file: ${sentence("en", describeFailure(e, msg("read.internal"), { stage: "read upload" }))}`);
   }
   const row = await keepFile(m, f, read);
-  return { file_id: row.id, name: row.name, kind: row.kind, pages: row.pageCount };
+  const internal = internalNames(row.sheets);
+  return { file_id: row.id, name: row.name, kind: row.kind, pages: row.pageCount, ...(internal.length ? { internal_columns: internal, note: INTERNAL_NOTE } : {}) };
 }
 
 /** What a URL points at, kept as a source. A URL that cannot be fetched or read is kept as a failed source with the reason, as a failed upload is in the studio. */
@@ -98,11 +104,11 @@ async function keepUrl(m: Membership, url: string): Promise<string> {
 }
 
 export type GenerateInput = {
-  instruction: string; title?: string; kind?: DeckKind; text?: string; urls?: string[]; file_ids?: string[]; mode?: "read" | "present"; theme?: string;
+  instruction: string; title?: string; kind?: DeckKind; text?: string; urls?: string[]; file_ids?: string[]; mode?: "read" | "present"; theme?: string; include_internal_columns?: boolean;
 };
 
 /** What one generate_page run needs, as its start is logged: a resumed run reads it back from there. */
-type Request = { messageId: string; instruction: string; text: string; urls: string[]; fileIds: string[]; read: boolean };
+type Request = { messageId: string; instruction: string; text: string; urls: string[]; fileIds: string[]; read: boolean; includeInternal?: boolean };
 
 const isRequest = (v: Record<string, unknown>): v is Record<string, unknown> & Request =>
   typeof v.messageId === "string" && typeof v.instruction === "string" && typeof v.text === "string"
@@ -130,6 +136,7 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
   const text = input.text?.trim() ?? "";
   const urls = [...new Set((input.urls ?? []).map((u) => u.trim()))];
   const fileIds = [...new Set(input.file_ids ?? [])];
+  const includeInternal = input.include_internal_columns === true;
   if (urls.length + fileIds.length > MAX_SOURCES) throw new ConnectorError(`One page takes at most ${MAX_SOURCES} files and URLs together; this call has ${urls.length + fileIds.length}.`);
   const notUrl = urls.find((u) => !/^https?:\/\//i.test(u) || !URL.canParse(u));
   if (notUrl !== undefined) throw new ConnectorError(`"${notUrl}" is not an http(s) URL.`);
@@ -137,7 +144,7 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
   if (!aiAvailable()) throw new ConnectorError("This WebDeck has no AI key configured, so it cannot write pages itself. Write the page yourself with create_page.");
 
   const rows = fileIds.length
-    ? await db.select({ id: knowledgeFiles.id, orgId: knowledgeFiles.orgId, uploadedBy: knowledgeFiles.uploadedBy, purpose: knowledgeFiles.purpose, status: knowledgeFiles.status })
+    ? await db.select({ id: knowledgeFiles.id, orgId: knowledgeFiles.orgId, uploadedBy: knowledgeFiles.uploadedBy, purpose: knowledgeFiles.purpose, status: knowledgeFiles.status, name: knowledgeFiles.name, sheets: knowledgeFiles.sheets })
       .from(knowledgeFiles).where(inArray(knowledgeFiles.id, fileIds))
     : [];
   const notYours = filesNotYours(fileIds, rows, { orgId: m.org.id, userId: m.user.id });
@@ -154,15 +161,20 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
       lockedBy: m.user.id, lockedUntil: new Date(Date.now() + LOCK_TTL_MS),
     }).returning();
     if (fileIds.length) await tx.insert(deckSources).values(fileIds.map((fileId) => ({ deckId: deck.id, fileId })));
+    if (includeInternal) for (const fileId of fileIds) await chooseInternal(deck.id, fileId, true, tx);
     const [message] = await tx.insert(deckMessages).values({ deckId: deck.id, userId: m.user.id, role: "user", content: instruction, attachments: fileIds, slideIndex: null }).returning();
-    const request: Request = { messageId: message.id, instruction, text, urls, fileIds, read: input.mode !== "present" };
+    const request: Request = { messageId: message.id, instruction, text, urls, fileIds, read: input.mode !== "present", includeInternal };
     await started(tx, m, deck, request, 1);
     return { deck, request };
   });
 
+  const leftOut = includeInternal ? [] : rows.flatMap((f) => {
+    const columns = internalNames(f.sheets);
+    return columns.length ? [{ file_id: f.id, name: f.name, columns }] : [];
+  });
   const startedAt = Date.now();
   later(() => write(m, deck, request, startedAt));
-  return { id: deck.id, kind: deck.kind, status: "generating" as const, studio_url: studioUrl(deck), next: POLL };
+  return { id: deck.id, kind: deck.kind, status: "generating" as const, studio_url: studioUrl(deck), ...(leftOut.length ? { left_out: leftOut, left_out_note: INTERNAL_NOTE } : {}), next: POLL };
 }
 
 /**
@@ -181,8 +193,8 @@ export async function resumeGeneration(m: Membership, deck: Deck, later: Later):
     await releaseLock(deck.id, m.user.id);
     return false;
   }
-  const { messageId, instruction, text, urls, fileIds, read } = latest.input;
-  const request = { messageId, instruction, text, urls, fileIds, read };
+  const { messageId, instruction, text, urls, fileIds, read, includeInternal } = latest.input;
+  const request = { messageId, instruction, text, urls, fileIds, read, includeInternal: includeInternal === true };
   await started(db, m, deck, request, 2);
   later(() => write(m, fresh, request, Date.now()));
   return true;
@@ -201,7 +213,10 @@ async function gather(m: Membership, deck: Deck, r: Request) {
     .innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deck.id));
   const textName = deck.lang === "zh-CN" ? "随请求提供的文字.txt" : "Text given with the request.txt";
   await reading(async () => {
-    const keep = (fileId: string) => db.insert(deckSources).values({ deckId: deck.id, fileId });
+    const keep = async (fileId: string) => {
+      await db.insert(deckSources).values({ deckId: deck.id, fileId });
+      if (r.includeInternal) await chooseInternal(deck.id, fileId, true);
+    };
     if (r.text && !kept.some((f) => f.name === textName && !f.url && !r.fileIds.includes(f.id))) {
       const data = new TextEncoder().encode(r.text);
       await keep((await keepFile(m, { name: textName, mime: "text/plain", data }, await readUpload(data, textName, who))).id);

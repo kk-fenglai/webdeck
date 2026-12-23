@@ -22,6 +22,9 @@ import { ThemeGrid } from "@/components/theme-grid";
 import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
 import { AttachmentChips, useAttachments } from "@/components/studio/attachments";
+import { AskInternal, InternalNotes, useInternalColumns } from "@/components/studio/internal-columns";
+import { useFirstTurn } from "@/components/studio/use-first-turn";
+import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
 import type { LockView } from "@/lib/pages/lock";
 import { can } from "@/lib/slides/permissions-core";
@@ -30,7 +33,6 @@ import { UserError } from "@/lib/errors";
 import { savePdf } from "@/lib/slides/pdf-client";
 import { markFailedTurns, parseSse, previewMarkdown, streamingData } from "@/lib/slides/studio";
 import { deleteReport, restoreSlidesVersion, setReportTheme, submitReport } from "@/app/(admin)/slides/actions";
-import { takeFirstTurn, type FirstTurn } from "@/lib/first-turn";
 import { msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
 
 export type StudioMessage = {
@@ -70,6 +72,8 @@ export type StudioProps = {
   messages: StudioMessage[];
   /** fileId → name for files still attached to the report (deck_sources). */
   files: Record<string, string>;
+  /** fileId → the columns of an attached spreadsheet that look internal; empty for a viewer. */
+  internal: Record<string, InternalColumns>;
   /** userId → display name, for manual-edit marks. */
   people: Record<string, string>;
   me: string;
@@ -149,7 +153,8 @@ export function SlidesStudio(props: StudioProps) {
   const [typed, setSlideText] = useState<{ index: number; text: string } | null>(null);
   const analyticsRef = useRef<HTMLDivElement>(null);
   const [text, setText] = useState("");
-  const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/slides/${deck.id}/files`, deck.space, (id, name) => setFiles((x) => ({ ...x, [id]: name })));
+  const internal = useInternalColumns(deck.id, props.internal);
+  const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/slides/${deck.id}/files`, deck.space, (id, name, columns) => { setFiles((x) => ({ ...x, [id]: name })); internal.learn(id, columns); });
   const [dragging, setDragging] = useState(false);
   /** A PDF being made, or why the last one was not. */
   const [pdf, setPdf] = useState<"busy" | Message | null>(null);
@@ -366,22 +371,11 @@ export function SlidesStudio(props: StudioProps) {
     }
   }
 
-  // The composer on /home leaves its sentence and files in sessionStorage; send them once as the first turn.
-  // The turn is kept in a ref and sent on a timer so a dev StrictMode remount (which aborts in-flight turns) still sends it.
-  const firstTurn = useRef<FirstTurn | null | undefined>(undefined);
-  const sendRef = useRef(send);
-  sendRef.current = send;
-  useEffect(() => {
-    if (firstTurn.current === undefined) {
-      try { firstTurn.current = takeFirstTurn(sessionStorage, deck.id); } catch { firstTurn.current = null; }
-      const lost = firstTurn.current?.failed ?? [];
-      if (lost.length) setAttachments(lost.map((f, i) => ({ key: `first-${i}`, name: f.name, status: "failed", error: f.reason })));
-    }
-    const turn = firstTurn.current;
-    if (!turn || props.messages.length > 0) return;
-    const timer = setTimeout(() => { firstTurn.current = null; void sendRef.current(turn.message, turn.attachments, null); }, 0);
-    return () => clearTimeout(timer);
-  }, [deck.id, props.messages.length, setAttachments]);
+  // The composer on /home leaves its sentence and files for the first turn.
+  const { asking, start } = useFirstTurn({
+    deckId: deck.id, userId: props.me, begun: props.messages.length > 0, internal, onLost: setAttachments,
+    send: (first) => void send(first.message, first.attachments, null),
+  });
 
   // The new theme shows only once its CSS has arrived; if that or saving it fails, the old theme stays.
   const changeTheme = async (slug: string) => {
@@ -602,14 +596,17 @@ export function SlidesStudio(props: StudioProps) {
     ...(props.slots ? [{ key: "analytics" as const, label: t(kind.panels[3].label), body: <div ref={analyticsRef} className="px-4 pb-4 pt-1">{props.slots.analytics}</div> }] : []),
   ];
 
-  const chips = <AttachmentChips attachments={attachments} onRemove={(key) => setAttachments((xs) => xs.filter((x) => x.key !== key))} />;
+  const chips = <>
+    <InternalNotes files={files} internal={internal} disabled={generating || heldBy !== null || asking !== null} />
+    <AttachmentChips attachments={attachments} onRemove={(key) => setAttachments((xs) => xs.filter((x) => x.key !== key))} />
+  </>;
 
   const composer = (
     <div className={`rounded-[28px] ${dragging ? "bg-surface" : ""}`}
       onDragOver={(e) => { if (!canEdit) return; e.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => { if (!canEdit) return; e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void upload(e.dataTransfer.files); }}>
-      <PanelComposer value={text} onChange={setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null} busy={generating || uploading}
+      <PanelComposer value={text} onChange={setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
         placeholder={t("说一句话让 AI 改，或拖入文件…")}
         selectedLabel={heldBy ?? (current !== null ? t("正在改 第 {n} 页", { n: current + 1 }) : null)} onClearSelected={heldBy ? undefined : () => setSelected(null)}
         onFiles={(f) => void upload(f)} attachments={chips} sendEmpty={attachments.some((a) => a.status === "ready")} />
@@ -634,7 +631,8 @@ export function SlidesStudio(props: StudioProps) {
             viewOnly={!canDownload} watermark={props.watermark}
             edit={editable ? { source: shown.md, onSource: history.edit, locked: generating, undo: history.undo, redo: history.redo, save: () => void draft.save(), data: () => setPanel("data") } : undefined}
             empty={build.slides ? undefined : (
-              <EmptyCanvas status={progress} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
+              asking && canEdit ? <AskInternal turn={asking} internal={internal} onStart={(include) => void start(include)} />
+                : <EmptyCanvas status={progress} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
             )} />
             </div>
           </div>

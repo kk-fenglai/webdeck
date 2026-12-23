@@ -204,6 +204,7 @@ curl -sS -F "file=@/路径/文件名.pdf" -H "Authorization: Bearer $WEBDECK_TOK
     -d '{"key":"<key>"}' <WebDeck 地址>/api/mcp/files
   # 返回 {"file_id": …}，和一步上传的结果一样
   ```
+- 表格里有成本、毛利、采购价这类像内部信息的列时，上传结果的 `internal_columns` 会列出列名。`generate_page` 默认不把这些列交给 WebDeck 的 AI，并在 `left_out` 里写明去掉了哪几列。确实要用时，带上参数 `include_internal_columns: true`。`text` 里的文字、PDF 和 Word 没有列可以判断，请先自己删掉内部信息。
 - 上传后没有用来生成网页的文件会留在服务器上，只有你自己的令牌能用它，界面上不显示。目前不会自动清理。
 
 ## 需要知道的几件事

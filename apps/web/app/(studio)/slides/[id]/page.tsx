@@ -5,6 +5,7 @@ import { deckMessages, deckSources, deckTranslations, deckVersions, departments,
 import { requireProject } from "@/lib/tenant";
 import { accessFor, levelFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
+import { internalColumnsOf } from "@/lib/slides/internal-choice";
 import { publishSlides, revokeSlidesLink } from "@/app/(admin)/slides/actions";
 import { PublishPanel } from "./publish-panel";
 import { AnalyticsPanel } from "./analytics-panel";
@@ -96,6 +97,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
         attachments: msg.attachments.map((fid) => ({ id: fid, name: attachmentNames[fid] ?? "" })),
       }))}
       files={files}
+      internal={canEdit ? await internalColumnsOf(deck.id) : {}}
       people={people}
       me={m.user.id}
       access={access}
