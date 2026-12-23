@@ -47,23 +47,25 @@ async function recipients(orgId: string, ownerId: string) {
   const owner = people.find((p) => p.id === ownerId);
   const robots = channels.flatMap(({ type, userId, enabled, config: { webhook } }) =>
     type !== "email" && enabled && webhook && (!userId || userId === owner?.id) ? [{ type, webhook }] : []);
-  const readers = owner ? [owner] : robots.some((r) => robotAddress(r.type, r.webhook)) ? [] : people;
-  return { robots, mails: readers.flatMap((p) => (p.email && mailAlertsOn(channels, p.id) ? [p.email] : [])) };
+  const toAdmins = !owner && !robots.some((r) => robotAddress(r.type, r.webhook));
+  const readers = owner ? [owner] : toAdmins ? people : [];
+  return { robots, toAdmins, mails: readers.flatMap((p) => (p.email && mailAlertsOn(channels, p.id) ? [p.email] : [])) };
 }
 
 /** Sends "your proposal (or page) was opened / clicked" alerts for one visit. Called from after() so it never blocks the beacon. */
 export async function notifyVisit(opts: { publicationId: string; visitId: string; visitorId: string; kind: NotifyKind; action?: string }) {
   const [row] = await db
-    .select({ pub: publications, deck: decks, org: orgs, visit: visits, visitor: visitors, number: visitNumber })
+    .select({ pub: publications, deck: decks, org: orgs, owner: users, visit: visits, visitor: visitors, number: visitNumber })
     .from(publications)
     .innerJoin(decks, eq(decks.id, publications.deckId))
     .innerJoin(orgs, eq(orgs.id, publications.orgId))
+    .innerJoin(users, eq(users.id, decks.ownerId))
     .innerJoin(visits, eq(visits.id, opts.visitId))
     .innerJoin(visitors, eq(visitors.id, opts.visitorId))
     .where(eq(publications.id, opts.publicationId))
     .limit(1);
   if (!row) return;
-  const { pub, deck, org, visit, visitor, number } = row;
+  const { pub, deck, org, owner, visit, visitor, number } = row;
 
   // merge repeated opens within the org's window (PRD 5.6: first open always alerts; repeats are coalesced)
   if (opts.kind === "repeat_open") {
@@ -78,7 +80,7 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
     }
   }
 
-  const { robots, mails } = await recipients(org.id, deck.ownerId);
+  const { robots, mails, toAdmins } = await recipients(org.id, owner.id);
   if (!robots.length && !mails.length) return;
 
   // One place in the hour is taken before anything is sent, one alert at a time, so alerts at the same moment cannot
@@ -101,6 +103,9 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
   const { headline, lines, link, linkLabel } = visitAlert({ kind: opts.kind, action: opts.action, deck, visit, visitor, number });
   if (place.last) lines.push(LAST_ALERT);
 
+  const mailLines = toAdmins
+    ? [...lines, `${deck.kind === "page" ? "这个页面" : "这份幻灯片"}是 ${owner.name?.trim() || owner.email} 做的，这位同事已不在公司，所以提醒发给管理员。`]
+    : lines;
   const tasks: Promise<void>[] = [];
 
   for (const to of mails) {
@@ -108,9 +113,9 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
       return sendEmail({
         to, subject: `${headline} · ${deck.title}`,
         // theme-lint:off — reminder email HTML
-        html: mailHtml`<div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto;padding:24px"><p style="font-size:13px;color:#666">WebDeck 提醒</p><h2 style="font-weight:500;margin:0 0 12px">${headline}</h2>${lines.map((l) => mailHtml`<p style="margin:4px 0;color:#333">${l}</p>`)}<p style="margin-top:20px">${mailLink(link, "display:inline-block;background:#111;color:#fff;padding:10px 18px;border-radius:99px;text-decoration:none", linkLabel)}</p></div>`,
+        html: mailHtml`<div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto;padding:24px"><p style="font-size:13px;color:#666">WebDeck 提醒</p><h2 style="font-weight:500;margin:0 0 12px">${headline}</h2>${mailLines.map((l) => mailHtml`<p style="margin:4px 0;color:#333">${l}</p>`)}<p style="margin-top:20px">${mailLink(link, "display:inline-block;background:#111;color:#fff;padding:10px 18px;border-radius:99px;text-decoration:none", linkLabel)}</p></div>`,
         // theme-lint:on
-        text: [headline, ...lines].map(oneLine).concat(link).join("\n"),
+        text: [headline, ...mailLines].map(oneLine).concat(link).join("\n"),
       }, RECORD);
     }));
   }
