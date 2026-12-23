@@ -332,10 +332,11 @@ async function walk(engine: (typeof ENGINES)[number], browser: any, [view, width
   const hold = async () => {
     let release = () => {}, answered = false;
     const gate = new Promise<void>((go) => { release = go; });
-    const done = (r: any) => { if (r.method() === "POST") answered = true; };
-    page.on("requestfinished", done);
+    // not "requestfinished": Chromium tells that late or never for an answer Next stops reading
+    const done = (r: any) => { if (r.request().method() === "POST") answered = true; };
+    page.on("response", done);
     await page.route("**/*", async (r: any) => { if (r.request().method() === "POST") await gate; await r.continue().catch(() => {}); });
-    return { release, answered: () => answered, end: async () => { page.off("requestfinished", done); await page.unrouteAll({ behavior: "ignoreErrors" }); } };
+    return { release, answered: () => answered, end: async () => { page.off("response", done); await page.unrouteAll({ behavior: "ignoreErrors" }); } };
   };
   /** Types key by key into the box that has the cursor. The answer comes after the 6th key, and typing goes on for 10 keys after it. */
   const typeThrough = async (h: Awaited<ReturnType<typeof hold>>, start: string) => {
