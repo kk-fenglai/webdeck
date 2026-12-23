@@ -126,6 +126,16 @@ test("a page rendered for readers needs no cleaning when it is served: only its 
   }
 });
 
+test("a link published when a split column grew with its content is served with a column that does not", async () => {
+  const { deck, org, data } = await draft();
+  const page = renderDeckHtml(deck, org, MARKDOWN, { for: "readers", data: readerData(data) }).html;
+  const grows = "\n  body.wd-web .slide.split { grid-template-columns: 1fr; }\n";
+  const stored = page.replace(/(?:\n {2}body\.wd-web \.slide(?: table)? \{ overflow-wrap: [^}]*\})*\n {2}body\.wd-web \.slide\.split \{ grid-template-columns: [^}]*\}\n/, grows);
+  assert.ok(stored.includes(grows));
+  assert.ok(!publicHtml(stored, data).includes(grows));
+  assert.equal(publicHtml(stored, data), page);
+});
+
 test("only these files render for the studio or read stored pages; anything else a page is sent from goes through draftForReaders or publishing", () => {
   const root = fileURLToPath(new URL("..", import.meta.url));
   const files = ["app", "components", "lib"].flatMap((dir) => readdirSync(root + dir, { recursive: true, encoding: "utf8" }).map((f) => `${dir}/${f}`))
