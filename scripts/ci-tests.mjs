@@ -11,7 +11,7 @@
 import { spawn } from "node:child_process";
 import { closeSync, mkdtempSync, openSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 
 const ISSUE = "https://github.com/nodejs/node/issues/67556";
 const CRASH = /^# Check failed: jit_page\.has_value\(\)\.$/;
@@ -20,19 +20,22 @@ const MAX_CRASHED_FILES = 2;
 /** The `test` script of package.json without its files. */
 export const TEST_COMMAND = "TSX_TSCONFIG_PATH=apps/web/tsconfig.json node --import tsx --test";
 
-/** A node:test reporter: which files this crash ended, and how many other failures there were. */
+/** A node:test reporter: how many tests passed, which files this crash ended, and how many other failures there were. */
 export async function* reporter(events) {
   const saidCrash = new Set();
   const failures = [];
+  let passed = 0;
   for await (const { type, data } of events) {
     if (type === "test:stderr" && CRASH.test(data.message.trimEnd())) saidCrash.add(resolve(data.file));
     if (type === "test:fail" && data.todo === undefined) failures.push(data);
+    // A file without a test passes under its own path, and a skipped test passes too.
+    if (type === "test:pass" && data.skip === undefined && data.details?.type !== "suite" && resolve(data.name) !== data.file) passed++;
   }
   // A test file whose process died fails under its own path, with the signal. A failed test inside a file has no signal.
   const crashed = failures
     .filter((f) => f.details.error?.signal && resolve(f.name) === f.file && saidCrash.has(f.file))
     .map((f) => relative(process.cwd(), f.file));
-  yield JSON.stringify({ crashed, otherFailures: failures.length - crashed.length });
+  yield JSON.stringify({ passed, crashed, otherFailures: failures.length - crashed.length });
 }
 export default reporter;
 
@@ -71,7 +74,11 @@ async function runHalf(shard, dir, output) {
   try {
     report = JSON.parse(readFileSync(reportFile, "utf8"));
   } catch {
-    // The runner itself died. Its exit code already makes the check red.
+    // The runner itself died, or never started.
+  }
+  if (code === 0 && !report?.passed) {
+    console.log(`\n::error title=No test ran::Half ${shard} of the tests ended without a failure, but it ${report ? "ran no test" : "left no report"}.`);
+    return { code: 1, report };
   }
   return { code, report };
 }
@@ -99,5 +106,6 @@ async function main() {
   return failed;
 }
 
+// Not import.meta.main: Node before 24.2 does not have it, and the check would be green without a test.
 // Not a top-level await: tsx loads this file as CommonJS for its tests.
-if (import.meta.main) main().then((code) => (process.exitCode = code));
+if (basename(process.argv[1] ?? "") === basename(import.meta.url)) main().then((code) => (process.exitCode = code));

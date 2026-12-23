@@ -2,7 +2,7 @@
 // given it until someone who edits the project includes it. Runs the real chat routes and the connector on a real
 // database; a server in this process plays the model and keeps what it was sent.
 import "next/dist/server/node-environment-baseline";
-import { migrated } from "./db/test-db";
+import { migrated, rowsText } from "./db/test-db";
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -110,7 +110,7 @@ async function turn(kind: "slides" | "page", id: string, how: { answer?: string;
 const choose = (id: string, fileId: string, include: boolean, as?: string) => ask(routes.choose, id, { fileId, include }, as);
 const errorOf = async (fileId: string) => (await db.select({ error: knowledgeFiles.error }).from(knowledgeFiles).where(eq(knowledgeFiles.id, fileId)))[0].error;
 /** Everything kept about a project's turns. */
-const kept = async (deckId: string) => JSON.stringify([await db.select().from(generations).where(eq(generations.deckId, deckId)), await db.select().from(deckMessages).where(eq(deckMessages.deckId, deckId)), await db.select().from(deckValues).where(eq(deckValues.deckId, deckId))]);
+const kept = async (deckId: string) => rowsText([await db.select().from(generations).where(eq(generations.deckId, deckId)), await db.select().from(deckMessages).where(eq(deckMessages.deckId, deckId)), await db.select().from(deckValues).where(eq(deckValues.deckId, deckId))]);
 const LEFT_OUT = /Left out on purpose[^\n]*?内部成本价\(USD\)/;
 
 for (const kind of ["slides", "page"] as const) {

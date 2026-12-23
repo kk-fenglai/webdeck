@@ -2,7 +2,7 @@
 // someone asks for it. Runs the knowledge base's own actions and the real extraction on a real database; a server in
 // this process plays the model.
 import "next/dist/server/node-environment-baseline";
-import { migrated } from "../db/test-db";
+import { migrated, rowsText } from "../db/test-db";
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -82,7 +82,7 @@ const fileOf = async (id: string) => (await db.select().from(knowledgeFiles).whe
 /** What the file's line says about it, in the interface's language. */
 const said = async (id: string, lang: "zh" | "en" = "zh") => { const { error } = await fileOf(id); return error ? sentence(lang, error) : ""; };
 /** Everything kept about the file besides its own text. */
-const stored = async (id: string) => JSON.stringify([await cardsOf(id), await said(id), await db.select().from(generations)]);
+const stored = async (id: string) => rowsText([await cardsOf(id), await said(id), await db.select().from(generations)]);
 
 const PRICE_LISTS: [name: string, text: string, column: string, price: string][] = [
   ["the cost before the price", "型号,品名,内部成本价(USD),售价(USD),MOQ\nVB-500,保温杯,2.83,4.35,1000\n", "内部成本价(USD)", "4.35 (售价(USD))"],
@@ -230,7 +230,7 @@ test("a column is added back alone, never as the price, and the file's cards wai
 
   await act(actions.addColumnBack, { fileId: id, column: "售价(USD)" });
   await act(actions.reextract, { fileId: id });
-  assert.ok(!JSON.stringify(await cardsOf(id)).includes(COST));
+  assert.ok(!rowsText(await cardsOf(id)).includes(COST));
 });
 
 test("approving all leaves the cards with internal details, new and old, until they are confirmed on their own", async () => {
