@@ -230,7 +230,7 @@ test("a file whose extraction was cut off is not called being extracted for ever
 
 test("a file waits for as long as the ones before it move on", async () => {
   await add({ name: "second.pdf", kind: "pdf", status: "uploaded", updatedAt: new Date(Date.now() - 20 * MINUTE) });
-  const first = await add({ name: "first.pdf", kind: "pdf", status: "extracting" });
+  const first = await add({ name: "first.pdf", kind: "pdf", status: "extracting", createdAt: new Date(Date.now() - 21 * MINUTE) });
   assert.match(await screen(), /Queued/);
   await db.update(knowledgeFiles).set({ updatedAt: new Date(Date.now() - 20 * MINUTE) }).where(eq(knowledgeFiles.id, first.id));
   assert.doesNotMatch(await screen(), /Queued|Extracting…/);
