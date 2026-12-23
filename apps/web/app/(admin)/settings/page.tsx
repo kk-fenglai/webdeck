@@ -100,7 +100,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                   {isAdmin && member.id !== m.member.id ? (
                     <>
                       <form action={setRole.bind(null, space)} className="flex items-center gap-1"><input type="hidden" name="memberId" value={member.id} /><select name="role" defaultValue={member.role} className="input !w-auto !py-1 text-[14px]"><option value="rep">{t("业务员")}</option><option value="admin">{t("管理员")}</option></select><button className="btn-ghost h-8" type="submit">{t("改")}</button></form>
-                      <form action={removeMember.bind(null, space)}><input type="hidden" name="memberId" value={member.id} /><ConfirmButton confirm={t("移除 {email}？其方案会保留。", { email: user.email ?? "" })} className="btn-ghost h-8" type="submit">{t("移除")}</ConfirmButton></form>
+                      <form action={removeMember.bind(null, space)}><input type="hidden" name="memberId" value={member.id} /><ConfirmButton confirm={t("移除 {email}？其方案会保留。再请回来时，要重新分部门、重新授权。", { email: user.email ?? "" })} className="btn-ghost h-8" type="submit">{t("移除")}</ConfirmButton></form>
                     </>
                   ) : <span className="pill">{t(member.role === "admin" ? "管理员" : "业务员")}</span>}
                 </div>

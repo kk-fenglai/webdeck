@@ -138,7 +138,7 @@ test("an alert with nobody to go to leaves no record and uses up none of the hou
 
 /** All that a person has in a company, by its table. */
 const TABLES = { members, api_tokens: apiTokens, department_members: departmentMembers, deck_permissions: deckPermissions, notify_channels: notifyChannels, decks } as const;
-const all = async () => Object.fromEntries(await Promise.all(Object.entries(TABLES).map(async ([name, t]) => [name, (await db.select().from(t as typeof members)).map((r) => JSON.stringify(r)).sort()])));
+const all = async (): Promise<Record<string, string[]>> => Object.fromEntries(await Promise.all(Object.entries(TABLES).map(async ([name, t]) => [name, (await db.select().from(t as typeof members)).map((r) => JSON.stringify(r)).sort()])));
 async function channels() {
   await robots(["mine", "lin"], ["all", null], ["reps", "rep"]);
   await db.insert(notifyChannels).values([{ orgId: "b", userId: "lin", type: "wecom", config: { webhook: robot("mine-b") } }, { orgId: "a", userId: "lin", type: "email", enabled: false }, { orgId: "b", userId: "lin", type: "email", enabled: false }]);
@@ -148,7 +148,7 @@ test("removing a member takes their tokens, departments, grants and own alerts i
   await channels();
   const was = await all();
   assert.equal((await remove()).to?.pathname, "/settings");
-  const now = await all(), gone = (t: string) => was[t].filter((r: string) => !now[t].includes(r)).map((r: string) => JSON.parse(r));
+  const now = await all(), gone = (t: string) => was[t].filter((r) => !now[t].includes(r)).map((r) => JSON.parse(r));
   assert.deepEqual(gone("members").map((r) => r.id), ["lin-a"]);
   assert.deepEqual(gone("department_members").map((r) => [r.departmentId, r.userId]).sort(), [["old-a", "lin"], ["sales-a", "lin"]]);
   assert.deepEqual(gone("deck_permissions").map((r) => [r.deckId, r.principalId]), [["other-a", "lin"]]);
