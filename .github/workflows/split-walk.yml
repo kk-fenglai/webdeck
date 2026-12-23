@@ -1,0 +1,61 @@
+# Temporary: measures split slides on a phone in real browsers, on the old code and on this branch. Removed again before it merges.
+name: split-walk
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: split-walk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  walk:
+    if: github.head_ref == 'fix/phone-split'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    env:
+      TSX_TSCONFIG_PATH: apps/web/tsconfig.json
+      MAIN: 387a447
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: browsers
+        run: |
+          node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium-headless-shell webkit
+          sudo apt-get install -y -q fonts-dejavu-core fonts-noto-cjk poppler-utils
+          bin=$(find ~/.cache/ms-playwright -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1)
+          test -x "$bin" && echo "CHROMIUM_PATH=$bin" >> "$GITHUB_ENV"
+      - name: pages from this branch and from the code older links were published with
+        run: |
+          W=$RUNNER_TEMP/walk; mkdir -p "$W/trees"; ln -s "$PWD/node_modules" "$W/trees/node_modules"
+          # before the web page form; its first version; before charts had a phone drawing; before charts had wide margins; main
+          for t in article:db18708^ web:db18708 nophone:3f671ec^ margins:84f3ef2^ "main:$MAIN"; do
+            mkdir "$W/trees/${t%%:*}"; git archive "${t#*:}" packages/deck runtime themes | tar -x -C "$W/trees/${t%%:*}"
+          done
+          git archive "$MAIN" apps/web/lib/public-html.ts | tar -x -C "$W/trees/main"
+          for t in article web nophone margins main; do node --import tsx scripts/split-walk/gen.mjs "$W/trees/$t" "$W/html/$t"; done
+          node --import tsx scripts/split-walk/gen.mjs . "$W/html/head"
+      - name: walk
+        run: node --import tsx scripts/split-walk/walk.mjs "$RUNNER_TEMP/walk"
+      - name: the lasting test turns red when a theme or the base styles let a column grow
+        if: ${{ !cancelled() }}
+        run: |
+          t() { node packages/deck/scripts/gen-runtime.mjs > /dev/null; node --import tsx --test packages/deck/src/themes.test.ts > "$RUNNER_TEMP/t.txt" 2>&1; }
+          t || { echo "red before anything was broken"; grep -E "^ +'|slug|grid-" "$RUNNER_TEMP/t.txt" | head -20; exit 1; }
+          bad=0
+          try() { printf '%s\n' "$2" >> "$1"; if t; then echo "FAIL still green: $2"; bad=1; else echo "red, as it should be: $2"; grep -E "[a-z-]+: (grid|min|display|justify)" "$RUNNER_TEMP/t.txt" | sort -u | head -3; fi; git checkout -q "$1"; }
+          try themes/signal/theme.css '@media screen { [data-theme="signal"] body.wd-web .slide.split { grid-template-columns: 2fr 3fr; } }'
+          try themes/vellum/theme.css '@media screen and (max-width: 760px) { html[data-theme="vellum"]:lang(zh) body.wd-web .slide.split > .col { min-width: max-content; } }'
+          try runtime/webdeck.css '@media screen and (max-width: 760px) { body.wd-web .slide.split { grid-template-columns: 1fr; } }'
+          t; exit $bad
