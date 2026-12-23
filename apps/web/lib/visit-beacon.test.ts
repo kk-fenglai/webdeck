@@ -348,7 +348,8 @@ test("a pass that has ended, was changed or belongs to another link records noth
   await q.wait(5_000);
   const { url, body } = q.beacons[0], { token } = JSON.parse(body) as { token: string };
   const here = url.replace(other.slug, slug), swapped = `${Buffer.from(JSON.stringify({ ...claims(body), pub: pub.id })).toString("base64url")}.${token.split(".")[1]}`;
-  for (const t of [token, swapped, token.slice(0, -2) + "AA", "", null, 5, {}]) assert.ok(await post(here, altered(body, { token: t })) >= 400, String(t));
+  const unused = (await open(browser(), other.slug)).html.match(/"visit":"([^"]+)"/)![1];
+  for (const t of [token, unused, swapped, token.slice(0, -2) + "AA", "", null, 5, {}]) assert.ok(await post(here, altered(body, { token: t })) >= 400, String(t));
   assert.deepEqual(await counts(pub.id), { ...NOTHING, alerts: sent.length });
 
   wait(31 * DAY);
