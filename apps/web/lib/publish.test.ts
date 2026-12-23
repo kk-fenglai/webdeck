@@ -200,7 +200,7 @@ test("a change to what readers see makes a new version", async () => {
 test("a link keeps the charts as they were drawn when it was published, and publishing again without a change draws them anew", async () => {
   const d = await draft();
   const pub = await d.publish();
-  const charts = async () => ((await d.served()).zh.html.match(/<svg[^]*?<\/svg>/g) ?? []).join("");
+  const charts = async () => (slidesIn((await d.served()).zh.html).match(/<svg[^]*?<\/svg>/g) ?? []).join("");
   const now = await charts();
   // the axis numbers where the builder used to put them, whatever their length
   const stored = (await db.select().from(deckVersions).where(eq(deckVersions.id, pub.versionId)))[0].html;
@@ -218,7 +218,10 @@ test("a link whose charts were drawn with narrow margins shows their text past t
   const pub = await d.publish();
   const shows = (html: string) => [...html.matchAll(/<style>\.wd-chart svg\{[^}]*overflow:visible/g)].map((m) => m.index!);
   const today = await d.served();
-  for (const lang of ["zh", "en", "plain"] as const) assert.deepEqual(shows(today[lang].html), [], "charts drawn now need nothing");
+  for (const lang of ["zh", "en", "plain"] as const) {
+    assert.match(slidesIn(today[lang].html), /<svg direction="ltr" viewBox=/);
+    assert.deepEqual(shows(slidesIn(today[lang].html)), [], "charts drawn now need nothing");
+  }
   const before = (html: string) => html.replaceAll('<svg direction="ltr" viewBox=', "<svg viewBox=").replace(/<text x="[\d.]+"( y="[\d.]+" font-size="11" text-anchor="end")/g, '<text x="42"$1');
   const [version] = await db.select().from(deckVersions).where(eq(deckVersions.id, pub.versionId));
   const [english] = await db.select().from(publicationLangs).where(eq(publicationLangs.publicationId, pub.id));
@@ -226,10 +229,11 @@ test("a link whose charts were drawn with narrow margins shows their text past t
   await db.update(publicationLangs).set({ html: before(english.html) }).where(eq(publicationLangs.id, english.id));
   const old = await d.served();
   for (const lang of ["zh", "en", "plain"] as const) {
-    const at = shows(old[lang].html);
+    const slides = slidesIn(old[lang].html);
+    const at = shows(slides);
     assert.equal(at.length, 1, lang);
-    assert.ok(at[0] < old[lang].html.indexOf("</head>"), "in the head");
-    assert.match(old[lang].html, /<svg style="--wd-room:12px" viewBox=/, "room for the number where the chart scrolls");
+    assert.ok(at[0] < slides.indexOf("</head>"), "in the head");
+    assert.match(slides, /<svg style="--wd-room:12px" viewBox=/, "room for the number where the chart scrolls");
   }
   assert.equal((await db.select().from(deckVersions).where(eq(deckVersions.id, version.id)))[0].html, before(version.html));
 });
