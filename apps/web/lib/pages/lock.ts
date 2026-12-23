@@ -8,9 +8,10 @@ export type LockState = "free" | "mine" | { heldBy: string };
 
 /**
  * What GET /api/pages/[id]/lock answers and the studios show: who edits, for how long already (`elapsedMs`, absent when
- * free), and the page's current version. A duration, not a time: the reader's clock may be off.
+ * free), and the page's current version. A duration, not a time: the reader's clock may be off. `changedAt` is when
+ * the page was last changed by anyone, for a studio to tell that it shows an older one.
  */
-export type LockView = { state: "free" | "mine" | "held"; name?: string; elapsedMs?: number; versionId: string | null };
+export type LockView = { state: "free" | "mine" | "held"; name?: string; elapsedMs?: number; versionId: string | null; changedAt?: string };
 
 export function lockState(row: { lockedBy: string | null; lockedUntil: Date | null }, me: string, now: Date): LockState {
   if (!row.lockedBy || !row.lockedUntil || row.lockedUntil <= now) return "free";
@@ -23,6 +24,9 @@ export function lockState(row: { lockedBy: string | null; lockedUntil: Date | nu
  */
 export const heldForMs = (lockedUntil: Date, now: Date) => Math.max(0, now.getTime() - (lockedUntil.getTime() - LOCK_TTL_MS));
 
+/** No AI turn holds the page at `now`. */
+export const notHeld = (now: Date) => or(isNull(decks.lockedBy), isNull(decks.lockedUntil), lte(decks.lockedUntil, now));
+
 // db is imported lazily so the pure lockState stays testable without DATABASE_URL.
 const getDb = async () => (await import("@/lib/db")).db;
 
@@ -33,7 +37,7 @@ const getDb = async () => (await import("@/lib/db")).db;
 export async function acquireLock(deckId: string, userId: string, o: { renew: boolean; now?: Date }): Promise<boolean> {
   const db = await getDb();
   const now = o.now ?? new Date();
-  const free = or(isNull(decks.lockedBy), isNull(decks.lockedUntil), lte(decks.lockedUntil, now));
+  const free = notHeld(now);
   const rows = await db
     .update(decks)
     .set({ lockedBy: userId, lockedUntil: new Date(now.getTime() + LOCK_TTL_MS) })

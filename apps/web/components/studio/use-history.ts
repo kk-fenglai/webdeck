@@ -35,5 +35,10 @@ export function useHistory(current: string, apply: (next: string) => void, enabl
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
-  return { edit, undo, redo };
+  /** Brings the earlier texts up to a draft that came from elsewhere, so that undoing does not take its changes back. */
+  const rebase = (onto: (text: string) => string) => {
+    for (const side of ["past", "future"] as const) h.current[side] = h.current[side].map(onto).filter((text, i, all) => text !== all[i - 1]);
+    h.current.at = 0;
+  };
+  return { edit, undo, redo, rebase };
 }

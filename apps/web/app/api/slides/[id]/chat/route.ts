@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { deckMessages } from "@/lib/db/schema";
+import { deckMessages, decks } from "@/lib/db/schema";
 import { logFailure } from "@/lib/errors";
 import { getLang } from "@/lib/i18n/server";
 import { currentProject, currentUser } from "@/lib/tenant";
@@ -12,6 +12,7 @@ import { TURN_BUDGET_MS } from "@/lib/pages/run-page-turn";
 import { turnResponse } from "@/lib/pages/turn-stream";
 import { MAX_MESSAGE, runTurn } from "@/lib/slides/run-turn";
 import { loadDeckData, loadSources } from "@/lib/slides/store";
+import { markOf } from "@/lib/slides/draft";
 import { reportSlides } from "@/lib/slides/turn";
 import { markFailedTurns } from "@/lib/slides/studio";
 import { msg, type Refused } from "@/lib/i18n/errors";
@@ -19,17 +20,21 @@ import { msg, type Refused } from "@/lib/i18n/errors";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-/** retryOf: id of an earlier failed user message this turn replaces; it is deleted so it does not come back. */
-type Body = { message: string; slideIndex: number | null; attachments: string[]; retryOf: string | null };
+/**
+ * retryOf: id of an earlier failed user message this turn replaces; it is deleted so it does not come back.
+ * mark: the slides (markOf) `slideIndex` was chosen on.
+ */
+type Body = { message: string; slideIndex: number | null; attachments: string[]; retryOf: string | null; mark: string | null };
 
 function parseBody(raw: unknown): Body | null {
   if (!raw || typeof raw !== "object") return null;
-  const { message, slideIndex = null, attachments = [], retryOf = null } = raw as Record<string, unknown>;
+  const { message, slideIndex = null, attachments = [], retryOf = null, mark = null } = raw as Record<string, unknown>;
   if (typeof message !== "string" || !message.trim() || message.length > MAX_MESSAGE) return null;
   if (slideIndex !== null && !(Number.isInteger(slideIndex) && (slideIndex as number) >= 0)) return null;
   if (!Array.isArray(attachments) || attachments.length > 20 || !attachments.every((a) => typeof a === "string")) return null;
   if (retryOf !== null && !(typeof retryOf === "string" && retryOf.length <= 64)) return null;
-  return { message: message.trim(), slideIndex: slideIndex as number | null, attachments: attachments as string[], retryOf: retryOf as string | null };
+  if (mark !== null && typeof mark !== "string") return null;
+  return { mark, message: message.trim(), slideIndex: slideIndex as number | null, attachments: attachments as string[], retryOf: retryOf as string | null };
 }
 
 /**
@@ -37,41 +42,49 @@ function parseBody(raw: unknown): Body | null {
  * output as server-sent events named after ReportEvent.type (data, slide, reply, error); after a clean end it
  * verifies, merges and saves the turn and sends a final `done` event, or `answered` when the AI only replied. Nothing
  * is saved on error. The turn runs under the page's lock and goes on when the client disconnects; while the lock is
- * held, by anyone, the answer is 409 and the message is not stored.
+ * held, by anyone, or when the slides changed since one of them was chosen, the answer is 409 and the message is not stored.
  */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   if (!(await currentUser())) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const { id } = await ctx.params;
   const m = await currentProject(id);
   if (!m || m.deck.kind !== "slides") return NextResponse.json({ error: "not found" }, { status: 404 });
-  const { deck } = m;
   try {
-    await requireLevel(m.user.id, m.org.id, deck, "edit");
+    await requireLevel(m.user.id, m.org.id, m.deck, "edit");
   } catch {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
   const body = parseBody(await req.json().catch(() => null));
   if (!body) return NextResponse.json({ error: "bad request" }, { status: 400 });
-  const { message, slideIndex, attachments, retryOf } = body;
-  const slides = reportSlides(deck.markdown);
-  if (slideIndex !== null && slideIndex >= slides.length) return NextResponse.json({ error: "slide not found" }, { status: 400 });
+  const { message, slideIndex, attachments, retryOf, mark } = body;
 
-  const [stored, data, sources, uiLang] = await Promise.all([
-    db.select({ id: deckMessages.id, role: deckMessages.role, content: deckMessages.content }).from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
-    loadDeckData(deck.id),
-    loadSources(deck.id),
+  const [stored, sources, uiLang] = await Promise.all([
+    db.select({ id: deckMessages.id, role: deckMessages.role, content: deckMessages.content }).from(deckMessages).where(eq(deckMessages.deckId, m.deck.id)).orderBy(asc(deckMessages.createdAt)),
+    loadSources(m.deck.id),
     getLang(),
   ]);
   if (unlinkedAttachments(attachments, sources.map((s) => s.id)).length) return NextResponse.json({ error: "bad attachments" }, { status: 400 });
   // One turn at a time, by anyone and also by this user (another tab, a double submit): the lock also tells a page
   // opened meanwhile that it is being written.
-  if (!(await acquireLock(deck.id, m.user.id, { renew: false }))) {
-    return NextResponse.json({ error: busyMessage(await lockHolderName(deck.id, m.user.id)) } satisfies Refused, { status: 409 });
+  if (!(await acquireLock(m.deck.id, m.user.id, { renew: false }))) {
+    return NextResponse.json({ error: busyMessage(await lockHolderName(m.deck.id, m.user.id)) } satisfies Refused, { status: 409 });
   }
-  const release = () => releaseLock(deck.id, m.user.id).catch((e) => logFailure("release page lock", e, { deck: deck.id }));
+  const release = () => releaseLock(m.deck.id, m.user.id).catch((e) => logFailure("release page lock", e, { deck: m.deck.id }));
   let userMessage: typeof deckMessages.$inferSelect;
+  let deck: typeof decks.$inferSelect, data: Awaited<ReturnType<typeof loadDeckData>>, slides: string[];
   try {
+    // Read under the lock: a save that came in just before it is part of what the AI is given.
+    let fresh: typeof deck | undefined;
+    [[fresh], data] = await Promise.all([db.select().from(decks).where(eq(decks.id, m.deck.id)).limit(1), loadDeckData(m.deck.id)]);
+    if (!fresh) { await release(); return NextResponse.json({ error: "not found" }, { status: 404 }); }
+    deck = fresh;
+    slides = reportSlides(deck.markdown);
+    if (slideIndex !== null && mark !== null && markOf(deck.markdown) !== mark) {
+      await release();
+      return NextResponse.json({ error: msg("slides.changed") } satisfies Refused, { status: 409 });
+    }
+    if (slideIndex !== null && slideIndex >= slides.length) { await release(); return NextResponse.json({ error: "slide not found" }, { status: 400 }); }
     // Only a user message that never got a reply may be replaced (and only in this deck).
     const replaced = retryOf ? markFailedTurns(stored).find((s) => s.id === retryOf && s.failed) : undefined;
     if (replaced) await db.delete(deckMessages).where(and(eq(deckMessages.id, replaced.id), eq(deckMessages.deckId, deck.id)));
@@ -88,7 +101,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       deck, org: m.org, userId: m.user.id, message, slideIndex, uiLang, slides, page: !deck.departmentId,
       stored, data, sources, mayAsk: true, signal: AbortSignal.timeout(TURN_BUDGET_MS), onEvent: send,
     }).finally(release);
-    if (turn.status === "saved") send({ type: "done", markdown: turn.markdown, data: turn.data, notices: turn.notices, versionId: turn.versionId });
+    if (turn.status === "saved") send({ type: "done", markdown: turn.markdown, mark: markOf(turn.markdown), data: turn.data, notices: turn.notices, versionId: turn.versionId });
     else if (turn.status === "replied") send({ type: "answered" });
     else send({ type: "error", message: turn.status === "aborted" ? msg("timeout") : turn.message });
   });

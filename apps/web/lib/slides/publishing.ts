@@ -7,6 +7,8 @@ import { publicHtml, publishedTitle } from "@/lib/public-html";
 import { publishDeck, type DbExecutor, type PublishSettings } from "@/lib/publish";
 import { accessFor } from "@/lib/slides/permissions";
 import { linkSettings, publishProblem } from "@/lib/slides/sharing";
+import { publishMark } from "@/lib/slides/draft";
+import { loadDeckData } from "@/lib/slides/store";
 import { msg } from "@/lib/i18n/errors";
 
 /** Publishing was refused for a reason the person can be told. */
@@ -16,16 +18,18 @@ export class PublishRefused extends UserError {}
  * Publishes the report's current Markdown and numbers, or a free page's current version, to its short link, as `userId`. Creating the link needs 可管理;
  * an editor may publish a new version to a link that is already live. A password or expiry already set on the link
  * is kept unless `settings` changes it, and only 可管理 may change it (linkSettings). Runs with the deck row locked and re-read, so it cannot interleave with saving a turn.
+ * `shown` (publishMark) says which slides and numbers the person saw as they pressed the button; others are not published.
  * `outcome`: "new" when readers get a new version or a link that was not live, "updated" when the version stays and
  * what they see with it changed (a free page's title, the slides' other languages), "same" when only settings were saved.
  */
-export async function publishReportAs(userId: string, org: typeof orgs.$inferSelect, deck: typeof decks.$inferSelect, settings: PublishSettings = {}) {
+export async function publishReportAs(userId: string, org: typeof orgs.$inferSelect, deck: typeof decks.$inferSelect, settings: PublishSettings = {}, shown?: string) {
   const access = await accessFor(userId, org.id, deck);
   return withTransaction(async (tx) => {
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
     if (!fresh) throw new PublishRefused(deck.kind === "page" ? msg("page.missing") : msg("slides.missing"));
     // a free page's content is its current version; its markdown stays empty
     if (fresh.kind === "page" ? !fresh.currentVersionId : !fresh.markdown.trim()) throw new PublishRefused(msg("content.none"));
+    if (shown !== undefined && fresh.kind !== "page" && publishMark(fresh.markdown, await loadDeckData(fresh.id, tx)) !== shown) throw new PublishRefused(msg("slides.changed"));
     const [link] = await tx.select({ id: publications.id, revokedAt: publications.revokedAt, versionId: publications.versionId, html: deckVersions.html, slideTitles: deckVersions.slideTitles })
       .from(publications).innerJoin(deckVersions, eq(deckVersions.id, publications.versionId)).where(eq(publications.deckId, deck.id)).limit(1);
     const live = !!link && !link.revokedAt;

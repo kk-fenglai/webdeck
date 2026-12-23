@@ -223,6 +223,8 @@ async function updateSlides(m: Membership, deck: Deck, input: UpdateInput) {
   const { revision, markdown } = await withTransaction(async (tx) => {
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
     if (!fresh || revisionOf(fresh) !== input.revision) throw new ConnectorError(STALE);
+    // a turn may have begun since updatePage looked
+    if (busy(fresh)) throw new ConnectorError(STILL_WRITING);
     const count = reportSlides(fresh.markdown).length;
     if (input.slide && !(Number.isInteger(input.slide.number) && input.slide.number >= 1 && input.slide.number <= count)) throw new ConnectorError(`The page has ${count} slides; there is no slide ${input.slide.number}.`);
     const markdown = input.slides ? assembleMarkdown(fresh.markdown, input.slides.map((s) => s.trim()), null)
