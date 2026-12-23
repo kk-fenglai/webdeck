@@ -58,7 +58,7 @@ before(async () => {
   connector = await import("./connector/protocol");
   const [user, other] = await db.insert(users).values([{ email: "a@example.com" }, { email: "b@example.com" }]).returning();
   const [org] = await db.insert(orgs).values({ name: "Kaiyue", slug: "kaiyue" }).returning();
-  const [member] = await db.insert(members).values([{ orgId: org.id, userId: user.id, role: "admin" }, { orgId: org.id, userId: other.id, role: "member" }]).returning();
+  const [member] = await db.insert(members).values([{ orgId: org.id, userId: user.id, role: "admin" }, { orgId: org.id, userId: other.id, role: "rep" }]).returning();
   who = { org, user: { ...user, email: "a@example.com" }, member, tokenId: "t" };
   viewer = other.id;
 });
@@ -262,7 +262,7 @@ test("a customer's price list is sent whole: CIF, CFR, freight and commission in
 
 test("a quote from the text of a sheet cannot bring the cost back", () => {
   const f = HIDDEN[3][1];
-  const quote = (page: number, q: string, value: number) => ({ key: "k", label: "k", value, source: { kind: "quote" as const, fileId: "f", page, quote: q } });
+  const quote = (page: number, q: string, value: number) => ({ key: "k", label: "k", value, source: { kind: "quote" as const, fileId: "f", page, quote: q }, edited: null });
   assert.equal(validateValues([quote(2, "B2=2.83", 2.83)], [f]).values.length, 0);
   assert.equal(validateValues([quote(1, "B2=4.35", 4.35)], [f]).values.length, 1);
 });
