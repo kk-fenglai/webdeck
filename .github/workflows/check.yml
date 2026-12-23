@@ -53,3 +53,15 @@ jobs:
           wait $second || failed=1
           cat "$RUNNER_TEMP/second-half.txt"
           exit $failed
+      # Last and on its own: the tests already use both cores, and some of them measure time.
+      - name: build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # Not `npm run build`: its prebuild runs the database migrations.
+        run: |
+          node packages/deck/scripts/gen-runtime.mjs
+          cd apps/web && npx next build
+        env:
+          # A made-up address that nothing answers. lib/db only needs it to be set. Never put a real one here.
+          DATABASE_URL: postgres://build:build@127.0.0.1:1/none
+          # A second guard, in case someone changes this step to `npm run build`.
+          SKIP_MIGRATE: 1
