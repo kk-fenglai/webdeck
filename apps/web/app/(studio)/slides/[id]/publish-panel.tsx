@@ -2,11 +2,11 @@ import QRCode from "qrcode";
 import type { decks, publications } from "@/lib/db/schema";
 import { shareUrl } from "@/lib/urls";
 import { Field } from "@/components/ui";
-import { getI18n } from "@/lib/i18n/server";
+import { getI18n, getTimeZone } from "@/lib/i18n/server";
 import { CopyButton, ConfirmButton, PasswordSwitch } from "@/components/client";
 import { FormCheck, FormInput, SaveButton, SaveForm } from "@/components/save-form";
 import type { Edits, FormSaved } from "@/lib/form-edits";
-import { linkFields } from "@/lib/form-fields";
+import { endOfDay, linkFields } from "@/lib/form-fields";
 
 type Deck = typeof decks.$inferSelect; type Pub = typeof publications.$inferSelect;
 
@@ -25,10 +25,14 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, publishe
   placeholders: { total: number; pages: number[] };
   /** ?published= of the form's redirect: "1" for a new version or a link that was not live, "updated" when the version stayed and its title or languages changed, "same" when only the settings were saved. */
   published: string | undefined;
-  /** `publish` knows which project it is for and, for slides, which slides and numbers this panel is about. */
-  actions: { publish: (edits: Edits) => Promise<FormSaved>; revoke: FormAction }; canManage: boolean;
+  /** `publish` knows which project it is for and, for slides, which slides and numbers this panel is about; it is told the zone the panel's days are in. */
+  actions: { publish: (timeZone: string, edits: Edits) => Promise<FormSaved>; revoke: FormAction }; canManage: boolean;
 }) {
   const { t, lang, fmtDate } = await getI18n();
+  const timeZone = await getTimeZone();
+  const fields = linkFields(pub, timeZone);
+  // set in another time zone, or before days ended by the clock of whoever set them
+  const endsWithinDay = !!pub?.expiresAt && pub.expiresAt.getTime() !== endOfDay(fields.expiresAt, timeZone)?.getTime();
   const slides = deck.kind !== "page";
   const live = pub && !pub.revokedAt;
   const url = pub ? shareUrl(pub.slug) : null;
@@ -83,14 +87,16 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, publishe
         </div>
       )}
 
-      <SaveForm save={actions.publish} fields={linkFields(pub)} className="group space-y-5 border-t border-line pt-6"
+      <SaveForm save={actions.publish.bind(null, timeZone)} fields={fields} className="group space-y-5 border-t border-line pt-6"
         labels={{ password: { label: t("访问密码"), as: "secret" }, expiresAt: { label: t("有效期至") }, requireEmail: { label: t("需要留邮箱才能查看"), as: "box" } }}>
         {canManage && <>
         <div className="label">{t("访问控制（可选）")}</div>
         <PasswordSwitch hint={t(slides ? "客户打开时需要输入" : "打开链接时需要输入")} placeholder={slides ? t("例如 mueller2026") : undefined} />
         <div className="grid gap-5 sm:grid-cols-2">
-          <Field label={t("有效期至")} hint={t("过期后显示「链接已过期」")}>
-            <FormInput name="expiresAt" type="date" className="input" />
+          <Field label={t("有效期至")} hint={endsWithinDay
+            ? t("现在的失效时间是 {time}（按你所在的时区）。换一个日期，就改成到那天结束时失效。过期后显示「链接已过期」。", { time: fmtDate(pub.expiresAt) })
+            : t("到那天结束时失效（按你所在的时区）。过期后显示「链接已过期」。")}>
+            <FormInput name="expiresAt" type="date" max="9999-12-31" className="input" />
           </Field>
         </div>
         <div className="flex flex-wrap gap-6 text-sm">

@@ -24,8 +24,10 @@ test("a first turn stays until it is dropped, and only for the account that wrot
 test("files that could not be read travel with their reason", () => {
   const reason = msg("read.failed", { reason: msg("file.unsupported", { ext: "dwg" }) });
   const s = memoryStorage();
-  saveFirstTurn(s, "u1", "d1", { message: "做 Q3 汇报", attachments: [], failed: [{ name: "图纸.dwg", reason }] });
-  assert.deepEqual(readFirstTurn(s, "u1", "d1")?.failed, [{ name: "图纸.dwg", reason }]);
+  // the first is stored with the project all the same, and is removed by its id
+  const failed = [{ id: "f1", name: "图纸.dwg", reason }, { name: "没传上去.pdf", reason }];
+  saveFirstTurn(s, "u1", "d1", { message: "做 Q3 汇报", attachments: [], failed });
+  assert.deepEqual(readFirstTurn(s, "u1", "d1")?.failed, failed);
 });
 test("bad JSON is dropped", () => { const s = memoryStorage({ "webdeck:first:u1:d1": "{" }); assert.equal(readFirstTurn(s, "u1", "d1"), null); });
 test("empty message is dropped", () => { const s = memoryStorage(); saveFirstTurn(s, "u1", "d1", { message: "  ", attachments: [] }); assert.equal(readFirstTurn(s, "u1", "d1"), null); });

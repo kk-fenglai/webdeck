@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { FileText, Send } from "lucide-react";
+import { Send } from "lucide-react";
 import { ContentFrame } from "@/components/content-frame";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
@@ -10,10 +10,13 @@ import { PageInfo } from "@/components/slides-info";
 import { VersionList } from "@/components/slides-menus";
 import type { StudioMessage } from "@/components/slides-studio";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
-import { AttachmentChips, useAttachments } from "@/components/studio/attachments";
+import { AttachmentChips, sourceList, useSources } from "@/components/studio/sources";
 import { AskInternal, InternalNotes, useInternalColumns } from "@/components/studio/internal-columns";
 import { useFirstTurn } from "@/components/studio/use-first-turn";
+import { LeftFiles, useRequest } from "@/components/studio/use-request";
+import { useStudioAddress } from "@/components/studio/use-studio-address";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
+import { deleteProject } from "@/components/studio/delete-project";
 import { Dialog } from "@/components/studio/dialog";
 import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
 import { heldText, useLock } from "@/components/studio/use-lock";
@@ -25,9 +28,9 @@ import { can } from "@/lib/slides/permissions-core";
 import { UserError } from "@/lib/errors";
 import { markFailedTurns, parseSse } from "@/lib/slides/studio";
 import { watermarkBackground } from "@/lib/slides/sharing";
-import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
+import { STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
 import { deletePage, restorePageVersion } from "@/app/(admin)/pages/actions";
-import { errorInUrl, msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
+import { msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
 
 /** Where this studio's own turn is, in the order the server reports it. */
 type TurnPhase =
@@ -49,7 +52,6 @@ type PageStudioProps = {
   published: { url: string; version: number } | null;
   /** Who edits the page as the page loaded, and its current version. */
   lock: LockView;
-  initialQuery: Record<string, string | undefined>;
   /** Server-rendered dialog and panel bodies; null for a viewer, who gets neither. */
   slots: { publish: ReactNode; analytics: ReactNode; answers: ReactNode } | null;
 };
@@ -66,24 +68,21 @@ export function PageStudio(props: PageStudioProps) {
   const ctx = { docDefaults: access.docDefaults, space: access.space };
   const canEdit = can(access.level, "edit", ctx);
   const canManage = can(access.level, "manage", ctx);
-  const [query] = useState(() => resolveStudioQuery("page", props.initialQuery));
-  /** Why a form of the publish dialog came back. */
-  const refused = errorInUrl(props.initialQuery.error);
-  const [panel, setPanel] = useState<PanelKey>(query.panel);
-  const [dialog, setDialog] = useState<DialogKey | null>(query.dialog);
+  const { dialog, setDialog, refused, panel: askedPanel } = useStudioAddress("page");
+  const [panel, setPanel] = useState<PanelKey>(askedPanel);
   const [messages, setMessages] = useState(props.messages);
-  const [files, setFiles] = useState(props.files);
   const [turn, setTurn] = useState<TurnPhase | null>(null);
   /** When the turn in flight started and last sent something. */
   const [clock, setClock] = useState({ startedAt: 0, heardAt: 0 });
   const [turnError, setTurnError] = useState<Message | null>(null);
   const [versionId, setVersionId] = useState(props.lock.versionId);
-  const [text, setText] = useState("");
   const [dragging, setDragging] = useState(false);
   const internal = useInternalColumns(deck.id, props.internal);
-  const { attachments, setAttachments, upload, uploading, ready } = useAttachments(`/api/slides/${deck.id}/files`, deck.space, (id, name, columns) => { setFiles((x) => ({ ...x, [id]: name })); internal.learn(id, columns); });
+  const sources = useSources({ deckId: deck.id, space: deck.space, initial: props.files, internal });
+  const { files, attachments, setAttachments, upload, uploading, ready } = sources;
   const abort = useRef<AbortController | null>(null);
   const generating = turn !== null;
+  const request = useRequest({ deckId: deck.id, userId: props.me, canEdit, messages, sources });
 
   // The server's messages replace ours whenever it sends new ones (after a turn, or a colleague's turn), but not mid-turn.
   const [serverMessages, setServerMessages] = useState(props.messages);
@@ -108,6 +107,7 @@ export function PageStudio(props: PageStudioProps) {
     const localId = `local-${Date.now()}`;
     // a failed message the server stored is replaced there too, so it does not come back after a reload
     const retryOf = replaceId && !replaceId.startsWith("local-") ? replaceId : null;
+    if (!retryOf) request.sending(message, sent);
     setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), { id: localId, role: "user", content: message, slideIndex: null, attachments: sent }]);
     setTurn({ step: "start" });
     setTurnError(null);
@@ -127,8 +127,11 @@ export function PageStudio(props: PageStudioProps) {
       if (res.status === 409) {
         // someone took the page first; nothing was stored, so the sentence goes back into the composer
         setMessages(before);
-        setText(message);
+        request.back(message);
         setAttachments(sent.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
+        // or a file of it was removed in another window: the rest is offered again
+        const { error, gone = [] } = await res.json().catch(() => ({})) as { error?: unknown; gone?: string[] };
+        if (gone.length) sources.gone(gone, readMessage(error));
         void refreshLock();
         return;
       }
@@ -145,6 +148,7 @@ export function PageStudio(props: PageStudioProps) {
           const payload = JSON.parse(ev.data);
           if (ev.event === "turn") {
             stored = true;
+            request.arrived(message);
             setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
             setTurn({ step: "thinking" });
           } else if (ev.event === "progress") setTurn({ step: "writing", chars: payload.chars });
@@ -175,7 +179,7 @@ export function PageStudio(props: PageStudioProps) {
 
   // The composer on /home leaves its sentence and files for the first turn.
   const { asking, start } = useFirstTurn({
-    deckId: deck.id, userId: props.me, begun: props.messages.length > 0, internal, onLost: setAttachments,
+    deckId: deck.id, userId: props.me, begun: props.messages.length > 0, internal, still: sources.still, onLost: setAttachments,
     send: (first) => void send(first.message, first.attachments),
   });
 
@@ -185,23 +189,14 @@ export function PageStudio(props: PageStudioProps) {
 
   const sendComposer = () => {
     // files alone are a request too: the sentence nobody typed is filled in
-    const message = text.trim() || (ready.length ? t(hasContent ? "用上这些文件，更新这个页面" : "根据这些文件做一个页面") : "");
+    const message = request.text.trim() || (ready.length ? t(hasContent ? "用上这些文件，更新这个页面" : "根据这些文件做一个页面") : "");
     if (!canEdit || generating || heldBy || uploading || !message) return;
     void send(message, ready);
-    setText("");
-    setAttachments([]);
+    request.setText("");
+    sources.sent();
   };
 
-  const remove = async () => {
-    if (!window.confirm(t("删除后无法恢复，对外链接也会失效。确定删除这个页面？"))) return;
-    try {
-      const r = await deletePage(deck.id); // redirects on success
-      if (!r.ok) window.alert(sentence(lang, r.error));
-    } catch (e) {
-      if (e && typeof e === "object" && "digest" in e) throw e; // the success redirect
-      window.alert(t("删除失败，请重试"));
-    }
-  };
+  const remove = () => deleteProject({ t, lang, question: t("删除后无法恢复，对外链接也会失效。确定删除这个页面？"), run: () => deletePage(deck.id) });
 
   const [restoring, setRestoring] = useState(false);
   const [restoreError, setRestoreError] = useState<Message | null>(null);
@@ -237,31 +232,18 @@ export function PageStudio(props: PageStudioProps) {
       <MoreMenu items={moreItems} />
       <ShareDialog deckId={deck.id} access={access} open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
       {canEdit && (
-        <button type="button" disabled={!hasContent || generating || heldBy !== null} aria-label={t(kind.primary)} className="btn-primary h-9 gap-1.5 px-3" onClick={() => setDialog("publish")}>
+        <button type="button" disabled={!hasContent || generating || heldBy !== null} title={hasContent ? undefined : t("还没有内容。")} aria-label={t(kind.primary)} className="btn-primary h-9 gap-1.5 px-3" onClick={() => setDialog("publish")}>
           <Send size={16} /><span className="hidden sm:inline">{t(kind.primary)}</span>
         </button>
       )}
     </>
   );
 
-  const fileList = Object.entries(files);
-  const assets = fileList.length > 0 && (
-    <div className="pb-3">
-      <div className="px-5 pb-1.5 pt-4 text-xs text-muted">{t("素材")}</div>
-      <ul className="flex flex-col gap-0.5 px-3">
-        {fileList.map(([id, name]) => (
-          <li key={id} title={name} className="flex h-9 items-center gap-2.5 px-2.5 text-sm">
-            <FileText size={16} className="shrink-0 text-muted" />
-            <span className="min-w-0 truncate">{name}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+  const assets = sourceList({ sources, canEdit, writing: generating || heldBy !== null, of: "page" });
 
   const timeline = markFailedTurns(messages);
   const last = timeline.at(-1);
-  const retry = (m: StudioMessage) => void send(m.content, m.attachments.filter((a) => a.name), m.id);
+  const retry = (m: StudioMessage) => void send(m.content, sources.still(m.attachments), m.id);
   const status: TurnProgress | null = turn ? { ...turnStep(turn), startedAt: clock.startedAt, slowAt: clock.heardAt + SLOW_STEP_MS }
     : heldBy !== null ? { title: heldBy, detail: t("写好后会自动显示在这里"), startedAt: lock.startedAt, slowAt: (lock.startedAt ?? Infinity) + SLOW_TURN_MS } : null;
   function turnStep(phase: TurnPhase): TurnStep {
@@ -291,14 +273,15 @@ export function PageStudio(props: PageStudioProps) {
 
   const chips = <>
     <InternalNotes files={files} internal={internal} disabled={generating || heldBy !== null || asking !== null} />
-    <AttachmentChips attachments={attachments} onRemove={(key) => setAttachments((xs) => xs.filter((x) => x.key !== key))} />
+    <LeftFiles request={request} />
+    <AttachmentChips sources={sources} writing={generating || heldBy !== null} of="page" />
   </>;
   const composer = (
     <div className={`rounded-[28px] ${dragging ? "bg-surface" : ""}`}
       onDragOver={(e) => { if (!canEdit || heldBy) return; e.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => { if (!canEdit || heldBy) return; e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void upload(e.dataTransfer.files); }}>
-      <PanelComposer value={text} onChange={setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
+      <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
         placeholder={t(hasContent ? "说一句话让 AI 改，或拖入文件…" : "描述你要的页面，可以拖入文件或图片…")}
         selectedLabel={heldBy} onFiles={(f) => void upload(f)} attachments={chips} sendEmpty={attachments.some((a) => a.status === "ready")} />
     </div>
@@ -325,7 +308,7 @@ export function PageStudio(props: PageStudioProps) {
         title={deck.title}
         subtitle={deck.department || undefined}
         actions={actions}
-        assets={assets || undefined}
+        assets={assets}
         canvas={canvas}
         panels={panels}
         panel={panel}

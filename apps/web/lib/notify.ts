@@ -3,8 +3,9 @@ import { db } from "@/lib/db";
 import { decks, members, notifications, notifyChannels, orgs, publications, users, visitors, visits } from "@/lib/db/schema";
 import { visitNumber } from "@/lib/analytics";
 import { sendEmail, type SendEnds } from "@/lib/email";
+import { mailHtml, mailLink, oneLine, robotLink, robotText } from "@/lib/markup";
 import { appUrl } from "@/lib/urls";
-import { postWebhook } from "@/lib/webhook";
+import { postRobot, robotTarget } from "@/lib/webhook";
 
 export type NotifyKind = "first_open" | "repeat_open" | "click";
 
@@ -56,24 +57,19 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
       return sendEmail({
         to: owner.email!, subject: `${headline} · ${deck.title}`,
         // theme-lint:off — reminder email HTML
-        html: `<div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto;padding:24px"><p style="font-size:13px;color:#666">WebDeck 提醒</p><h2 style="font-weight:500;margin:0 0 12px">${headline}</h2>${lines.map((l) => `<p style="margin:4px 0;color:#333">${l}</p>`).join("")}<p style="margin-top:20px"><a href="${link}" style="display:inline-block;background:#111;color:#fff;padding:10px 18px;border-radius:99px;text-decoration:none">${linkLabel}</a></p></div>`,
+        html: mailHtml`<div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto;padding:24px"><p style="font-size:13px;color:#666">WebDeck 提醒</p><h2 style="font-weight:500;margin:0 0 12px">${headline}</h2>${lines.map((l) => mailHtml`<p style="margin:4px 0;color:#333">${l}</p>`)}<p style="margin-top:20px">${mailLink(link, "display:inline-block;background:#111;color:#fff;padding:10px 18px;border-radius:99px;text-decoration:none", linkLabel)}</p></div>`,
         // theme-lint:on
-        text: `${headline}\n${lines.join("\n")}\n${link}`,
+        text: [headline, ...lines].map(oneLine).concat(link).join("\n"),
       }, RECORD);
     }));
   }
   for (const c of mine) {
-    if (c.type === "wecom" && c.config.webhook) {
-      tasks.push(record("wecom", c.config.webhook, async () => {
-        const content = `**${headline}**\n${lines.map((l) => "> " + l).join("\n")}\n[${linkLabel}](${link})`;
-        return postWebhook(c.config.webhook!, { msgtype: "markdown", markdown: { content } }, RECORD);
-      }));
-    } else if (c.type === "dingtalk" && c.config.webhook) {
-      tasks.push(record("dingtalk", c.config.webhook, async () => {
-        const text = `### ${headline}\n\n${lines.map((l) => "- " + l).join("\n")}\n\n[${linkLabel}](${link})`;
-        return postWebhook(c.config.webhook!, { msgtype: "markdown", markdown: { title: headline, text } }, RECORD);
-      }));
-    }
+    const { type, config: { webhook } } = c;
+    if (type === "email" || !webhook) continue;
+    const body = type === "wecom"
+      ? robotText`${lines.map((l) => robotText`> ${l}\n`)}${robotLink(link, linkLabel)}`
+      : robotText`${lines.map((l) => robotText`- ${l}\n`)}\n${robotLink(link, linkLabel)}`;
+    tasks.push(record(type, robotTarget(type, webhook), () => postRobot(type, webhook, { title: headline, body }, RECORD)));
   }
   await Promise.all(tasks);
 

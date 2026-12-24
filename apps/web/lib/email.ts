@@ -1,8 +1,9 @@
 import { Resend } from "resend";
 import { filled } from "@/lib/env";
+import { oneLine, type MailHtml } from "@/lib/markup";
 import { codeOf, whyNoAnswer, printMail } from "@/lib/errors";
 
-export type Mail = { to: string; subject: string; html: string; text?: string };
+export type Mail = { to: string; subject: string; html: MailHtml; text?: string };
 
 /**
  * What to do with each way a mail, or an alert to a robot, can end; a caller has to say all three. `why` is a status and error
@@ -22,9 +23,10 @@ export const mailFrom = () => filled(process.env.EMAIL_FROM) ?? "WebDeck <onboar
 const ANSWER_WITHIN_MS = 10_000;
 
 /** Sends via Resend when configured; otherwise prints the mail to the server console (development), except on Vercel, where it is not sent. */
-export async function sendEmail<T>(mail: Mail, ends: SendEnds<T>): Promise<T> {
+export async function sendEmail<T>({ subject, ...rest }: Mail, ends: SendEnds<T>): Promise<T> {
+  const mail: Mail = { ...rest, subject: oneLine(subject) };
   const key = process.env.RESEND_API_KEY;
-  if (!key) return printMail({ to: mail.to, subject: mail.subject, body: mail.text ?? mail.html }) ? ends.sent() : ends.notSent("not configured");
+  if (!key) return printMail({ to: mail.to, subject: mail.subject, body: mail.text ?? mail.html.source }) ? ends.sent() : ends.notSent("not configured");
   const [end, why] = await askResend(key, mail);
   return ends[end](why);
 }
@@ -32,7 +34,7 @@ export async function sendEmail<T>(mail: Mail, ends: SendEnds<T>): Promise<T> {
 async function askResend(key: string, mail: Mail): Promise<[end: keyof SendEnds<unknown>, why: string]> {
   const signal = AbortSignal.timeout(ANSWER_WITHIN_MS);
   try {
-    const { data, error } = await new Resend(key).emails.send({ from: mailFrom(), to: mail.to, subject: mail.subject, html: mail.html, text: mail.text }, { signal });
+    const { data, error } = await new Resend(key).emails.send({ from: mailFrom(), to: mail.to, subject: mail.subject, html: mail.html.source, text: mail.text }, { signal });
     if (data) return ["sent", ""];
     // The library reports a time-out and a broken connection alike, as an error without a status.
     const status = error?.statusCode;

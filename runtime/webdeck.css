@@ -233,7 +233,12 @@ body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-o
   /* a theme that prints a rule or a page number at a section's edge sets --wd-phone-pad to clear it */
   body.wd-web .wd-frame:not([data-tone="cover"]) .slide { padding-block: var(--wd-phone-pad, 56px); }
   body.wd-web .wd-frame[data-tone="cover"] { min-height: 100vh; min-height: 100svh; }
-  body.wd-web .slide.split { grid-template-columns: 1fr; }
+  /* Nothing in a section may widen the page. A plain 1fr column grows with a wide chart, table or line of code instead of
+     letting it scroll in its own box, and a long word or address breaks, except in a table, which scrolls.
+     apps/web/lib/public-html.ts gives stored pages these three lines: change them there too. */
+  body.wd-web .slide { overflow-wrap: anywhere; }
+  body.wd-web .slide table { overflow-wrap: break-word; }
+  body.wd-web .slide.split { grid-template-columns: minmax(0, 1fr); }
   body.wd-web .slide.split > h2 { grid-column: auto; }
   body.wd-web .slide table { display: block; overflow-x: auto; }
   body.wd-web .slide .wd-wide, body.wd-web .slide td .wd-v, body.wd-web .wd-nb { white-space: nowrap; }

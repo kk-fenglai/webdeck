@@ -53,9 +53,11 @@ function inline(node: InlineNode, cell: boolean): string {
 
 /** The inline Markdown of an edited block. `cell` is for a table cell, where a pipe would end the cell. */
 export function inlineMarkdown(block: InlineNode, cell = false): string {
-  const text = Array.from(block.childNodes).map((child) => inline(child, cell)).join("").trim();
-  // at the start of a line these would open a heading, a quote or a list
-  return cell ? text : text.replace(/^([#>+-])(?=\s|#|$)/, "\\$1").replace(/^(\d+)([.)])(?=\s|$)/, "$1\\$2");
+  const text = Array.from(block.childNodes).map((child) => inline(child, cell)).join("").trim()
+    // alone on a line these would start a new slide, a code block or the speaker notes
+    .replace(/^(?=-{3,}$|\?{3}$)/, "\\").replace(/^~{3,}/, (marks) => marks.replace(/~/g, "\\~"));
+  // at the start of a line these would open a heading, a quote or a list, or draw a rule
+  return cell ? text : text.replace(/^([#>+-])(?=\s|#|$|[-\s]*$)/, "\\$1").replace(/^(\d+)([.)])(?=\s|$)/, "$1\\$2");
 }
 
 function line(md: string, start: number, end: number): [number, number] {

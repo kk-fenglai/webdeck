@@ -25,7 +25,7 @@ import { slidesInfoFields } from "@/lib/form-fields";
 import { answerForm } from "@/lib/save-form";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { reportDefaults } from "@/lib/slides/new-report";
-import { getLang } from "@/lib/i18n/server";
+import { getLang, today } from "@/lib/i18n/server";
 import { UserError } from "@/lib/errors";
 import type { Action } from "@/lib/slides/permissions-core";
 import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/slides/sharing";
@@ -98,7 +98,7 @@ export async function reportOptions(space: string): Promise<{ departments: { id:
   if (!m) return { departments: [], defaultDepartment: null };
   const rows = await db.select({ id: departments.id, name: departments.name, cadence: departments.cadence }).from(departments)
     .where(and(eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).orderBy(asc(departments.sortOrder), asc(departments.name));
-  const now = new Date();
+  const now = new Date(await today());
   const last = (await cookies()).get(LAST_DEPARTMENT)?.value;
   return {
     departments: rows.map((d) => ({ id: d.id, name: d.name, period: periodFor(d.cadence, now) })),
@@ -243,13 +243,14 @@ async function formTarget(id: string, action: Action, tab: string) {
 /**
  * Publishes the current slides (Markdown, numbers and translations) to the short link, with the changes to the link's
  * password, expiry and email gate. Creating the link needs 可管理, an editor may publish to a live one, and only 可管理
- * changes the access settings (publishFromForm). `mark` says which slides and numbers the dialog was about.
+ * changes the access settings (publishFromForm). `mark` says which slides and numbers the dialog was about,
+ * `timeZone` in which one it showed its days.
  */
-export async function publishSlides(id: string, mark: string, edits: Edits): Promise<FormSaved> {
+export async function publishSlides(id: string, mark: string, timeZone: string, edits: Edits): Promise<FormSaved> {
   if ((id as unknown) instanceof FormData) redirect(`/slides/${(id as unknown as FormData).get("id")}?tab=publish&${errorQuery(msg("form.outdated"))}`);
   return answerForm(async () => {
     const { m, deck } = await slides(id, "edit");
-    return publishFromForm(m, deck, edits, mark);
+    return publishFromForm(m, deck, edits, timeZone, mark);
   });
 }
 

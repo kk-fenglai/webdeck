@@ -11,12 +11,13 @@ process.env.WEBDECK_AI_MOCK = "1";
 delete process.env.AUTH_URL;
 const COOKIE = "authjs.session-token";
 
-/** Runs `run` as `userId`: what it returned and settled after answering, or the address it redirected to. */
-export async function actAs<T>(userId: string, run: () => Promise<T>): Promise<{ value?: T; to?: URL }> {
+/** Runs `run` as `userId`: what it returned and settled after answering, or the address it redirected to. `sent` is what else their browser sends. */
+export async function actAs<T>(userId: string, run: () => Promise<T>, sent: { cookies?: Record<string, string>; headers?: Record<string, string> } = {}): Promise<{ value?: T; to?: URL }> {
   const session = await encode({ token: { sub: userId }, secret: process.env.AUTH_SECRET!, salt: COOKIE });
   const cookies = new ResponseCookies(new Headers());
   cookies.set(COOKIE, session);
-  const headers = new Headers({ host: "localhost:3000", "x-forwarded-proto": "http", cookie: `${COOKIE}=${session}` });
+  for (const [name, value] of Object.entries(sent.cookies ?? {})) cookies.set(name, value);
+  const headers = new Headers({ ...sent.headers, host: "localhost:3000", "x-forwarded-proto": "http", cookie: `${COOKIE}=${session}` });
   const request = { type: "request", phase: "action", headers, cookies, mutableCookies: cookies, userspaceMutableCookies: cookies };
   const later: unknown[] = [];
   const work = { route: "/settings", incrementalCache: {}, afterContext: { after: (task: unknown) => { later.push(typeof task === "function" ? task() : task); } } };

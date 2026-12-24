@@ -64,6 +64,11 @@ export const ERRORS = {
   "share.manage": { zh: "只有可管理的人能修改已有协作者的等级", en: "Only people who can manage this report can change an existing collaborator's level" },
   "share.level": { zh: "不能授予高于自己的等级", en: "You can't grant a level higher than your own" },
 
+  // group robots
+  "robot.wecom": { zh: "没有添加：这不是企业微信群机器人的地址。正确的地址以 https://qyapi.weixin.qq.com/ 开头。请回到群机器人那里重新复制，并确认类型选对了", en: "Not added: this is not the address of a WeCom group bot. The right one starts with https://qyapi.weixin.qq.com/. Copy it again from the group bot, and check that you chose the right type" },
+  "robot.dingtalk": { zh: "没有添加：这不是钉钉群机器人的地址。正确的地址以 https://oapi.dingtalk.com/ 开头。请回到群机器人那里重新复制，并确认类型选对了", en: "Not added: this is not the address of a DingTalk group bot. The right one starts with https://oapi.dingtalk.com/. Copy it again from the group bot, and check that you chose the right type" },
+  "robot.address": { zh: "没有发送：这个机器人的地址不是企业微信或钉钉的官方地址，或者类型选错了。添加它的人或管理员可以在「个人账号」里删除它，再重新添加", en: "Not sent: this bot's address is not an official WeCom or DingTalk address, or the wrong type was chosen. Whoever added it, or an admin, can delete it under My account and add it again" },
+
   // exporting a PDF
   "pdf.failed": {
     zh: "PDF 没有导出来，是 WebDeck 这边出了问题，幻灯片没有变。请再试一次；急用的话，先用「下载」拿到网页文件。如果一直这样，请联系网站管理员",
@@ -181,6 +186,9 @@ export const ERRORS = {
 
   // kept with an attached file that was read: the projects that include its internal columns (lib/slides/internal-choice.ts)
   "source.internalFor": { zh: "这些工程把文件里的内部列交给 AI：{decks}", en: "These projects give the file's internal columns to the AI: {decks}" },
+  "source.busy": { zh: "AI 正在写，已经读过这个文件了。等它写完再移除", en: "The AI is writing and has already read this file. Remove it when the AI has finished" },
+  "source.remove": { zh: "没有移除，AI 还会读到这个文件。请再试一次", en: "The file was not removed, and the AI can still read it. Please try again" },
+  "source.gone": { zh: "有文件已经从素材里移除，所以没有发给 AI。剩下的内容还在输入框里，确认后再发一次", en: "A file has been removed from the sources, so nothing was sent to the AI. The rest is still in the box: check it and send it again" },
   "source.choice": { zh: "没有记住你的选择，请再试一次", en: "Your choice was not saved. Please try again" },
 
   // why a number or chart the AI wrote was left out; follows "「…」没有采用："
