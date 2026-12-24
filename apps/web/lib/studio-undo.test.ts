@@ -33,7 +33,8 @@ async function sits(lang: "en" | "zh" = "en") {
   const turn = async (slides: string[]) => saveTurn({ deck: (await db.select().from(decks))[0], org, userId: "u1", instruction: "change it", slideIndex: null, slides, values: [], charts: [], reply: "ok", lang: null, noticeLang: "en", rejected: [], userText: "" });
   await turn([A, B, C]);
   const tab = await openTab("slides", { markdown: deck(A, B, C) }, { search: "?tab=text", lang });
-  let back: { was: string; is: string }[] = [], forth: typeof back = [];
+  const back: { was: string; is: string }[] = [];
+  let forth: typeof back = [];
   const value = () => tab.slideBox().props.value as string;
   const puts = (text: string, inputType: string, data: string | null = null) => tab.does(() => {
     const box = Object.assign(tab.slideBox(), { value: text, selectionStart: text.length });
@@ -63,7 +64,7 @@ async function sits(lang: "en" | "zh" = "en") {
     /** The browser's menu was asked, and the browser put a text of its own into the box. */
     menu: (way: "historyUndo" | "historyRedo", text: string) => puts(text, way),
     /** Another studio's text in the box, which the browser's undo survives. */
-    leaves: () => tab.does(() => { const box = tab.slideBox(); tab.focus(null); box.props.onBlur && (box.props.onBlur as (e: object) => void)({ target: box, currentTarget: box }); }),
+    leaves: () => tab.does(() => { const box = tab.slideBox(); tab.focus(null); (box.props.onBlur as ((e: object) => void) | undefined)?.({ target: box, currentTarget: box }); }),
     undo: () => inBox("z"), redo: () => inBox("z", true),
     undoOutside: () => tab.key({ key: "z", ctrlKey: true }), redoOutside: () => tab.key({ key: "z", ctrlKey: true, shiftKey: true }),
     inPreview: (from: string, to: string) => tab.does(() => { const p = tab.preview(); p.onSource(p.source.replace(from, to), "typing"); }),
