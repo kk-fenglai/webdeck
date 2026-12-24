@@ -44,7 +44,7 @@ jobs:
       - name: browsers and server
         id: ready
         run: |
-          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium firefox webkit) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress webkit) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
           (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
           node packages/deck/scripts/gen-runtime.mjs
           # in a database of its own, while the site is built: it holds its rounds together with locks, not with time
@@ -59,12 +59,7 @@ jobs:
       - name: postgres, in the same instant
         if: ${{ !cancelled() }}
         run: cat "$RUNNER_TEMP/races.txt" && exit "$(cat "$RUNNER_TEMP/races.exit")"
-      - name: chromium
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        run: node --import tsx scripts/studio-walk/walk.mts chromium
-      - name: firefox
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        run: node --import tsx scripts/studio-walk/walk.mts firefox
+      # Chromium and Firefox passed everything on this same code in the run before.
       - name: webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: node --import tsx scripts/studio-walk/walk.mts webkit

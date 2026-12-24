@@ -96,6 +96,10 @@ async function walk(engine: string, browser: any, view: View, kind: Kind) {
     const asked: string[] = [], plan: boolean[] = [], sent: { message: string; slideIndex?: number | null }[] = [];
     page.on("dialog", async (d: any) => { asked.push(d.message()); await (plan.shift() ? d.accept() : d.dismiss()).catch(() => {}); });
     page.on("request", (r: any) => { if (r.method() === "POST" && r.url().endsWith("/chat")) sent.push(r.postDataJSON()); });
+    /** What this tab asked the server about the project, and how that went, with the time since the tab opened. */
+    const net: string[] = [], opened = Date.now();
+    const heard = (what: string) => (r: any) => { const url = String(r.url()); if (/\/lock$|_rsc=|\/chat$/.test(url)) net.push(`${Date.now() - opened} ${what} ${url.replace(SITE, "").replace(/[0-9a-f]{8}-[0-9a-f-]{27}/, "ID").slice(0, 40)}`); };
+    page.on("request", heard("asks")); page.on("response", heard("hears")); page.on("requestfailed", heard("loses"));
     page.on("pageerror", (e: any) => console.log(`     page error (${name}):`, String(e).slice(0, 300)));
     const settled = () => page.waitForLoadState("networkidle").catch(() => {});
     const side = (zh: "页面" | "工具") => page.locator(`aside[aria-label="${t(zh)}"]`);
@@ -109,7 +113,7 @@ async function walk(engine: string, browser: any, view: View, kind: Kind) {
     };
     const dialog = page.locator("dialog[open]");
     const tab = {
-      page, asked, plan, sent, tools, box, send, dialog, show, settled,
+      page, asked, plan, sent, net, opened, tools, box, send, dialog, show, settled,
       open: async (path: string) => { await page.goto(SITE + path, { waitUntil: "load" }); await settled(); },
       /** Firefox gives up a reload that another load of the same page overtakes; the page that comes is a new one all the same. */
       reload: async () => {
@@ -462,10 +466,21 @@ async function walk(engine: string, browser: any, view: View, kind: Kind) {
     check("19: and slide 2 is the one that changed", await until(async () => JSON.stringify(await revised(p.id)) === "[2]", 40_000), await markdown(p.id));
   });
 
+  /** The person comes back to this window; says how it went when it did not show the other order at once. */
+  const look = async (times = 5) => {
+    const second = w.page.locator(`aside[aria-label="${t("页面")}"] nav button`).nth(1);
+    for (let n = 1; n <= times; n++) {
+      const at = Date.now() - w.opened, from = w.net.length;
+      const hidden = await w.page.evaluate("window.dispatchEvent(new Event('focus')), document.visibilityState + ' ' + document.hasFocus()");
+      const shown = await until(async () => await second.getAttribute("title") === "交期", 4_000);
+      if (n > 1 || !shown || times === 1) console.log(`     ${name}: look ${n} at ${at}: ${shown ? "shown" : "NOT shown"}, ${hidden}`, JSON.stringify(w.net.slice(shown ? from : 0)));
+      if (shown) return;
+    }
+  };
   if (slides) for (const [how, now, change] of [
     ["one was added before it", "新的一页", async () => { await w.pick(1); await w.panel("高级@panel"); await w.tools.locator("textarea").first().fill("# 封面\n\n---\n\n## 新的一页"); }],
     ["one before it was deleted", "交期", async () => { await w.pick(1); await w.panel("高级@panel"); w.plan.push(true); await w.tools.getByRole("button", { name: t("删除此页"), exact: true }).click(); await until(() => w.asked.length === 1); w.asked.length = 0; }],
-    ["another window put them in another order", "交期", async (id: string) => { await fill(id, md(THREE[0], THREE[2], THREE[1])); await w.page.evaluate("window.dispatchEvent(new Event('focus'))"); }],
+    ["another window put them in another order", "交期", async (id: string) => { await fill(id, md(THREE[0], THREE[2], THREE[1])); await look(); }],
     ["the slide there has no title", null, async () => { await w.pick(1); await w.panel("高级@panel"); await w.tools.locator("textarea").first().fill("# 封面\n\n---\n\n只有一句话"); }],
   ] as [string, string | null, (id: string) => Promise<void>][]) await step(20, how, async () => {
     const p = await failed(`二十 ${how}`);
@@ -479,6 +494,13 @@ async function walk(engine: string, browser: any, view: View, kind: Kind) {
     w.plan.push(true);
     await w.retry();
     check(`20, ${how}: after a yes that slide is the one that changed`, await until(async () => JSON.stringify(await revised(p.id)) === "[2]", 40_000) && w.sent.length === 2 && splitSlides(await markdown(p.id))[1].includes(now ?? "只有一句话"), await markdown(p.id));
+  });
+
+  // Only told, not judged: whether looking once is enough.
+  if (slides && engine === "webkit") for (let n = 0; n < 4; n++) await step(20, `probe ${n}`, async () => {
+    const p = await failed(`probe ${n}`);
+    await fill(p.id, md(THREE[0], THREE[2], THREE[1]));
+    await look(1);
   });
 
   if (slides) await step(21, "retry after a reload", async () => {
