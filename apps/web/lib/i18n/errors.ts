@@ -296,7 +296,6 @@ function unpack(raw: unknown): Message | null {
   try { return valid(JSON.parse(raw)); } catch { return null; }
 }
 
-/** What came from outside this program: an API's answer, the browser's storage. Anything but a known message is "unknown". */
 /** The AI cannot be used because of the site itself. Told apart from every other failure here alone. */
 export const SITE_PROBLEM = msg("ai.unavailable");
 export const isSiteProblem = (m: Message | null) => m?.code === SITE_PROBLEM.code;
@@ -310,6 +309,7 @@ export function saidNow<M extends Message | null>(m: M, ai: AiState): M | Messag
   return "params" in m && "reason" in m.params ? ({ ...m, params: { ...m.params, reason: saidNow(m.params.reason as Message, ai) } } as Message) : m;
 }
 
+/** What came from outside this program: an API's answer, the browser's storage. Anything but a known message is "unknown". */
 export const readMessage = (raw: unknown): Message => unpack(raw) ?? UNKNOWN;
 
 const onlyFixedWords = (m: Message): boolean =>
