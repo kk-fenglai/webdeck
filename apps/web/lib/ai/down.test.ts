@@ -1,0 +1,249 @@
+// The AI cannot be used because of the site itself (no credit, a refused key, no such model, no key) or for another
+// reason: what the person reads, what everyone else is told meanwhile, and that it stops when the AI works again. Whole
+// turns through the real routes; a server in this process plays the provider and refuses as OpenRouter documents it.
+import { ask, call, GOOD, model, project, routes, turn, who, type Refusal } from "../test-turns";
+import { actAs, form } from "../test-session";
+import test, { beforeEach, afterEach, mock } from "node:test";
+import assert from "node:assert/strict";
+import { isValidElement, type ReactNode } from "react";
+import { db } from "../db";
+import { decks, deckTranslations, generations, knowledgeFiles } from "../db/schema";
+import { eq } from "drizzle-orm";
+import { sentence, type Message } from "../i18n/errors";
+
+const SITE = { zh: "目前官网有问题，请联系技术支持", en: "There's a problem with our website right now. Please contact technical support." };
+const AGAIN = { zh: "上次没有完成，请再试一次", en: "This was not finished last time. Please try again." };
+const MINUTE = 60_000;
+const logged: string[] = [];
+beforeEach(async () => {
+  model.refuse = null;
+  model.answer = GOOD.slides;
+  logged.length = 0;
+  mock.method(console, "error", (...a: unknown[]) => { logged.push(a.join(" ")); });
+  await db.delete(generations);
+  await db.delete(knowledgeFiles);
+});
+afterEach(() => mock.restoreAll());
+
+const client = () => import("./client");
+const state = async () => (await client()).aiState();
+
+/** What each way of calling the AI tells the person: slides are streamed, a translation is one answer. */
+const WAYS = {
+  slides: async () => {
+    const { events } = await turn("slides", await project("slides"));
+    const failed = /event: error\ndata: (.*)/.exec(events);
+    return failed ? (JSON.parse(failed[1]) as { message: Message }).message : null;
+  },
+  page: async () => {
+    const { events } = await turn("page", await project("page"));
+    const failed = /event: error\ndata: (.*)/.exec(events);
+    return failed ? (JSON.parse(failed[1]) as { message: Message }).message : null;
+  },
+  translation: async () => {
+    const { translateMarkdown } = await import("./translate");
+    model.plain = { segments: [] };
+    try {
+      await translateMarkdown({ orgId: who().org.id, deckId: await project("slides"), userId: who().user.id, markdown: "# 报价\n", from: "zh-CN", to: "en" });
+      return null;
+    } catch (e) { return (e as { said: Message }).said; }
+  },
+};
+const said = (limit_source: string, more = {}) => ({ metadata: { limit_source, ...more } });
+const NO_CREDIT: Refusal = { status: 402 };
+
+const OURS: Record<string, Refusal> = {
+  "401, the key is refused": { status: 401 },
+  "402 without a reason": NO_CREDIT,
+  "402, the account is empty": { status: 402, error: said("openrouter_credits") },
+  "402, the key's limit is used up": { status: 402, error: said("openrouter_key_limit") },
+  "402, less is left than this one request may cost": { status: 402, error: said("openrouter_in_flight_budget", { reason: "weight_exceeds_budget" }) },
+  "403, a budget is used up": { status: 403, error: said("openrouter_workspace_budget") },
+  "403, the key may not do this": { status: 403, error: { metadata: { error_type: "permission_denied" } } },
+  "404, no such model": { status: 404, error: { metadata: { error_type: "not_found" } } },
+};
+const NOT_OURS: Record<string, [Refusal, Message["code"]]> = {
+  "402, other requests hold the credit": [{ status: 402, error: said("openrouter_in_flight_budget", { reason: "in_flight_budget_exhausted" }) }, "ai.busy"],
+  "402 that says when to come back": [{ status: 402, headers: { "retry-after": "5" } }, "ai.busy"],
+  "403, the input was flagged": [{ status: 403, error: { metadata: { reasons: ["violence"], flagged_input: "PROVIDER-WORDS" } } }, "ai.refused"],
+  "403, a guardrail found a pattern": [{ status: 403, error: { metadata: { patterns: ["x"] } } }, "ai.refused"],
+  "403, the content breaks a policy": [{ status: 403, error: { metadata: { error_type: "content_policy_violation" } } }, "ai.refused"],
+  "403, the model refused": [{ status: 403, error: { metadata: { error_type: "refusal" } } }, "ai.refused"],
+  "429, a rate limit": [{ status: 429 }, "ai.busy"],
+  "400, too long": [{ status: 400 }, "ai.rejected"],
+};
+
+for (const [way, asks] of Object.entries(WAYS)) for (const late of [false, true]) {
+  const when = late ? "in an answer that began with 200" : "with its status";
+  test(`${way}, refused ${when}: the site's own reasons read as one sentence, with nothing of the provider`, async () => {
+    const wrong: string[] = [];
+    for (const [name, refusal] of Object.entries(OURS)) {
+      await db.delete(generations);
+      model.refuse = { ...refusal, late: late && !refusal.headers };
+      const message = await asks();
+      if (message?.code !== "ai.unavailable" || (await state()) !== "down") wrong.push(`${name}: ${message?.code}`);
+      else {
+        assert.deepEqual([sentence("zh", message), sentence("en", message)], [SITE.zh, SITE.en]);
+        assert.doesNotMatch(JSON.stringify(await db.select().from(generations)) + logged.join(), /PROVIDER-WORDS|sk-or/);
+      }
+    }
+    assert.deepEqual(wrong, []);
+  });
+  test(`${way}, refused ${when}: anything else keeps its own sentence, and nobody else is told anything`, async () => {
+    const wrong: string[] = [];
+    for (const [name, [refusal, code]] of Object.entries(NOT_OURS)) {
+      await db.delete(generations);
+      if (late && refusal.headers) continue; // the header comes with the status or not at all
+      model.refuse = { ...refusal, late };
+      const message = await asks();
+      if (message?.code !== code || (await state()) !== "ok") wrong.push(`${name}: ${message?.code}`);
+    }
+    assert.deepEqual(wrong, []);
+  });
+}
+
+test("the sentence has none of the words that are for the operator", () => {
+  for (const s of Object.values({ ...SITE, ...AGAIN })) assert.doesNotMatch(s, /续费|充值|余额|额度|密钥|OpenRouter|credit|balance|\bkey\b|\bAPI\b/i);
+});
+
+// ---------- what everyone else is told ----------
+
+/** Every string and every AI state in what a server component returned, client components left closed. */
+function shown(node: ReactNode, out: string[] = []): string[] {
+  if (typeof node === "string") out.push(node);
+  else if (Array.isArray(node)) node.forEach((n) => shown(n, out));
+  else if (isValidElement(node)) for (const [name, value] of Object.entries(node.props as Record<string, unknown>)) {
+    if (name === "ai") out.push(`ai:${value}`);
+    else if (name !== "className" && (isValidElement(value) || Array.isArray(value) || name === "children")) shown(value as ReactNode, out);
+  }
+  return out;
+}
+const inside = async <T>(run: () => Promise<T>) => (await actAs(who().user.id, run, { cookies: { "webdeck-lang": "zh", lang: "zh" } })).value!;
+const home = () => inside(async () => shown(await (await import("../../app/(admin)/home/page")).default({ searchParams: Promise.resolve({}) })).join("\n"));
+const knowledge = () => inside(async () => shown(await (await import("../../app/(admin)/knowledge/page")).default({ searchParams: Promise.resolve({}) })).join("\n"));
+const row = (over: Partial<typeof generations.$inferInsert>) => client().then(({ MODEL }) => db.insert(generations).values({ orgId: who().org.id, kind: "report", status: "ok", model: MODEL, ...over })); // kind-audit:ok
+const failedRow = (over: Partial<typeof generations.$inferInsert> = {}) => row({ status: "failed", error: { code: "ai.unavailable" }, ...over });
+
+test("after a failure the home page and the knowledge base say so, and after the next success they do not", async () => {
+  assert.match(await home(), /ai:ok/);
+  model.refuse = NO_CREDIT;
+  await WAYS.slides();
+  assert.match(await home(), /ai:down/);
+  assert.match(await knowledge(), /AI 暂时用不了/);
+  model.refuse = null;
+  assert.equal(await WAYS.slides(), null);
+  assert.match(await home(), /ai:ok/);
+  assert.doesNotMatch(await knowledge(), /AI 暂时用不了/);
+});
+
+test("the last clear result counts, for half an hour, for everyone, and for the model that writes text only", async () => {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * MINUTE);
+  const { IMAGE_MODEL } = await client();
+  await failedRow({ createdAt: ago(29) });
+  assert.equal(await state(), "down");
+  await row({ status: "failed", error: { code: "ai.busy" } });
+  await row({ status: "failed", error: { code: "ai.interrupted" } });
+  assert.equal(await state(), "down", "a busy or lost call says nothing about the site");
+  await row({ createdAt: ago(28) });
+  assert.equal(await state(), "ok", "a later success");
+  await db.delete(generations);
+  await failedRow({ createdAt: ago(31) });
+  assert.equal(await state(), "ok", "nobody tried for half an hour");
+  await failedRow({ model: IMAGE_MODEL });
+  assert.equal(await state(), "ok", "the model that draws");
+});
+
+test("what was done without the AI does not count as the AI working: a price list, a generation that only began", async () => {
+  await failedRow();
+  const [file] = await db.insert(knowledgeFiles).values({ orgId: who().org.id, name: "价目表.xlsx", kind: "xlsx", purpose: "knowledge", pages: [{ page: 1, text: "型号\t价格\nA1\t3" }] } as typeof knowledgeFiles.$inferInsert).returning();
+  await (await import("./extract")).extractCardsForFile(file.id);
+  assert.equal((await db.select().from(knowledgeFiles).where(eq(knowledgeFiles.id, file.id)))[0].status, "ready");
+  await call("generate_page", { instruction: "做一份报价" }, () => {});
+  assert.equal(await state(), "down");
+});
+
+test("without a key the answer is there at once, whatever the last results were", async () => {
+  await row({});
+  const key = process.env.OPENAI_API_KEY;
+  delete process.env.OPENAI_API_KEY;
+  try {
+    assert.equal(await state(), "unconfigured");
+    assert.match(await home(), /ai:unconfigured/);
+    mock.method(db, "select", () => { throw new Error("the database was asked"); });
+    assert.equal(await state(), "unconfigured");
+  } finally { process.env.OPENAI_API_KEY = key; }
+});
+
+test("when the records cannot be read, or not soon, pages open as if nothing were wrong", async () => {
+  await failedRow();
+  for (const result of [() => Promise.reject(new Error("PROVIDER-WORDS")), () => new Promise(() => {})]) {
+    const chain: Record<string, unknown> = { then: (yes: () => void, no: () => void) => result().then(yes, no) };
+    for (const step of ["from", "crossJoinLateral", "orderBy", "limit", "where", "as"]) chain[step] = () => chain;
+    const real = db.select.bind(db);
+    // only the question about the AI fails; it is the one that is asked first and names the status alone
+    const select = mock.method(db, "select", ((fields?: Record<string, unknown>) => (fields && "status" in fields && Object.keys(fields).length <= 2 ? chain : real(fields as never))) as never);
+    const started = Date.now();
+    assert.equal(await state(), "ok");
+    assert.match(await home(), /ai:ok/);
+    assert.ok(Date.now() - started < 6000);
+    select.mock.restore();
+  }
+  assert.doesNotMatch(logged.join(), /PROVIDER-WORDS/);
+  assert.match(logged.join(), /AI state/);
+});
+
+// ---------- failures from before, read again ----------
+
+test("a file that failed for the site's reason says so while it lasts, and to try again afterwards; other reasons stay", async () => {
+  const file = (name: string, error: Message) => ({ orgId: who().org.id, name, kind: "pdf", purpose: "knowledge", status: "failed", error }) as typeof knowledgeFiles.$inferInsert;
+  await db.insert(knowledgeFiles).values([file("a.pdf", { code: "ai.unavailable" }), file("b.pdf", { code: "ai.refused" })]);
+  await failedRow();
+  const refused = sentence("zh", { code: "ai.refused" });
+  let page = await knowledge();
+  assert.ok(page.includes(SITE.zh) && page.includes(refused) && !page.includes(AGAIN.zh));
+  await row({});
+  page = await knowledge();
+  assert.ok(page.includes(AGAIN.zh) && page.includes(refused) && !page.includes(SITE.zh));
+  assert.ok(page.includes("重新抽取"));
+});
+
+test("a translation that failed reads the same way when its address is opened again", async () => {
+  const id = await project("slides");
+  await db.update(decks).set({ title: "报价" }).where(eq(decks.id, id));
+  const { translateSlides } = await import("../../app/(admin)/slides/actions");
+  const { TranslationsPanel } = await import("../../app/(studio)/slides/[id]/translations-panel");
+  const { errorInUrl } = await import("../i18n/errors");
+  model.refuse = NO_CREDIT;
+  const { to } = await actAs(who().user.id, () => translateSlides(form({ id, lang: "en" })));
+  const [deck] = await db.select().from(decks).where(eq(decks.id, id));
+  const panel = () => inside(async () => shown(await TranslationsPanel({ deck, pub: null, translations: [], publishedLangs: [], msg: { error: errorInUrl(to!.searchParams.get("error")!) } })).join("\n"));
+  assert.match(await panel(), new RegExp(`翻译失败：${SITE.zh}`));
+  await row({});
+  const later = await panel();
+  assert.ok(later.includes(`翻译失败：${AGAIN.zh}`) && !later.includes(SITE.zh));
+  assert.equal((await db.select().from(deckTranslations)).length, 0);
+});
+
+test("the connector says why a page was not written, and once the AI works that it can be tried again", async () => {
+  model.refuse = NO_CREDIT;
+  const work: (() => Promise<void>)[] = [];
+  const { id } = await call("generate_page", { instruction: "做一份报价" }, (w) => { work.push(w); });
+  await work[0]();
+  assert.equal((await call("read_page", { id })).error, SITE.en);
+  await row({});
+  assert.equal((await call("read_page", { id })).error, AGAIN.en);
+});
+
+test("what was asked stays in the conversation, with its file, and is replaced by the retry", async () => {
+  const [file] = await db.insert(knowledgeFiles).values({ orgId: who().org.id, name: "a.txt", kind: "text", purpose: "report", status: "ready", uploadedBy: who().user.id } as typeof knowledgeFiles.$inferInsert).returning();
+  const id = await project("slides", file.id);
+  const { deckMessages } = await import("../db/schema");
+  const messages = () => db.select().from(deckMessages).where(eq(deckMessages.deckId, id));
+  model.refuse = NO_CREDIT;
+  await ask(routes().slides, id, { message: "给客户做一份报价", attachments: [file.id], retryOf: null });
+  const [kept, ...none] = await messages();
+  assert.deepEqual([none.length, kept.content, kept.attachments], [0, "给客户做一份报价", [file.id]]);
+  model.refuse = null;
+  await ask(routes().slides, id, { message: kept.content, attachments: kept.attachments, retryOf: kept.id });
+  assert.deepEqual((await messages()).map((m) => m.role).sort(), ["assistant", "user"]);
+});

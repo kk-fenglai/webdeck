@@ -14,16 +14,27 @@ import { ResponseCookies } from "next/dist/server/web/spec-extension/cookies";
 import { db } from "./db";
 import { decks, deckSources, members, orgs, users } from "./db/schema";
 
-/** What the model answers a streamed call with, and everything it was sent. */
-export const model = { answer: "", sent: [] as string[] };
+/** A provider's refusal: with its HTTP status, or in an answer that began with 200, as OpenRouter does once a request is under way. */
+export type Refusal = { status: number; error?: object; headers?: Record<string, string>; late?: boolean };
+/** What the model answers a streamed call with, what it refuses every call with, and everything it was sent. */
+export const model = { answer: "", refuse: null as Refusal | null, plain: { mode: "rewrite", edits: [], replyLang: "", reply: "" } as object, sent: [] as string[] };
 const server = createServer((req, res) => {
   let body = "";
   req.on("data", (d) => { body += d; }).on("end", () => {
     model.sent.push(body);
     const base = { id: "1", created: 0, model: "test" };
+    if (model.refuse) {
+      const { status, error, headers = {}, late } = model.refuse;
+      const said = { error: { code: status, message: "PROVIDER-WORDS sk-or-FAKE", ...error } };
+      const streamed = late && JSON.parse(body).stream;
+      // without the last header the SDK asks again, seconds later
+      res.writeHead(late ? 200 : status, { ...headers, "x-should-retry": "false", "content-type": streamed ? "text/event-stream" : "application/json" });
+      res.end(streamed ? `data: ${JSON.stringify({ ...base, object: "chat.completion.chunk", ...said, choices: [{ index: 0, delta: { content: "" }, finish_reason: "error" }] })}\n\n` : JSON.stringify(said));
+      return;
+    }
     if (!JSON.parse(body).stream) {
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ ...base, object: "chat.completion", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", refusal: null, content: JSON.stringify({ mode: "rewrite", edits: [], replyLang: "", reply: "" }) } }] }));
+      res.end(JSON.stringify({ ...base, object: "chat.completion", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", refusal: null, content: JSON.stringify(model.plain) } }] }));
       return;
     }
     res.setHeader("content-type", "text/event-stream");
