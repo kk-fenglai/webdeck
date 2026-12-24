@@ -8,11 +8,11 @@ import assert from "node:assert/strict";
 import { isValidElement, type ReactNode } from "react";
 import { db } from "../db";
 import { decks, deckTranslations, generations, knowledgeFiles } from "../db/schema";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { sentence, type Message } from "../i18n/errors";
 
 const SITE = { zh: "目前官网有问题，请联系技术支持", en: "There's a problem with our website right now. Please contact technical support." };
-const AGAIN = { zh: "上次没有完成，请再试一次", en: "This was not finished last time. Please try again." };
+const AGAIN = { zh: "上次没有完成，请再试一次", en: "This didn't finish last time. Please try again." };
 const MINUTE = 60_000;
 const logged: string[] = [];
 beforeEach(async () => {
@@ -121,7 +121,15 @@ function shown(node: ReactNode, out: string[] = []): string[] {
 const inside = async <T>(run: () => Promise<T>) => (await actAs(who().user.id, run, { cookies: { "webdeck-lang": "zh", lang: "zh" } })).value!;
 const home = () => inside(async () => shown(await (await import("../../app/(admin)/home/page")).default({ searchParams: Promise.resolve({}) })).join("\n"));
 const knowledge = () => inside(async () => shown(await (await import("../../app/(admin)/knowledge/page")).default({ searchParams: Promise.resolve({}) })).join("\n"));
-const row = (over: Partial<typeof generations.$inferInsert>) => client().then(({ MODEL }) => db.insert(generations).values({ orgId: who().org.id, kind: "report", status: "ok", model: MODEL, ...over })); // kind-audit:ok
+const row = async (over: Partial<typeof generations.$inferInsert>) => {
+  const { MODEL } = await client();
+  await db.insert(generations).values({ orgId: who().org.id, kind: "report", status: "ok", model: MODEL, ...over }); // kind-audit:ok
+};
+/** Half an hour goes by in which nobody tries. */
+const halfAnHourLater = async () => {
+  const { deckMessages } = await import("../db/schema");
+  for (const table of [generations, deckMessages]) await db.update(table).set({ createdAt: sql`${table.createdAt} - interval '31 minutes'` });
+};
 const failedRow = (over: Partial<typeof generations.$inferInsert> = {}) => row({ status: "failed", error: { code: "ai.unavailable" }, ...over });
 
 test("after a failure the home page and the knowledge base say so, and after the next success they do not", async () => {
@@ -174,6 +182,12 @@ test("without a key the answer is there at once, whatever the last results were"
   } finally { process.env.OPENAI_API_KEY = key; }
 });
 
+/** Fails a wait that would otherwise hold the whole run. */
+const soon = <T>(p: Promise<T>) => {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([p, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("still waiting after 5 seconds")), 5000); })]).finally(() => clearTimeout(timer));
+};
+
 test("when the records cannot be read, or not soon, pages open as if nothing were wrong", async () => {
   await failedRow();
   for (const result of [() => Promise.reject(new Error("PROVIDER-WORDS")), () => new Promise(() => {})]) {
@@ -182,11 +196,10 @@ test("when the records cannot be read, or not soon, pages open as if nothing wer
     const real = db.select.bind(db);
     // only the question about the AI fails; it is the one that is asked first and names the status alone
     const select = mock.method(db, "select", ((fields?: Record<string, unknown>) => (fields && "status" in fields && Object.keys(fields).length <= 2 ? chain : real(fields as never))) as never);
-    const started = Date.now();
-    assert.equal(await state(), "ok");
-    assert.match(await home(), /ai:ok/);
-    assert.ok(Date.now() - started < 6000);
-    select.mock.restore();
+    try {
+      assert.equal(await soon(state()), "ok");
+      assert.match(await soon(home()), /ai:ok/);
+    } finally { select.mock.restore(); }
   }
   assert.doesNotMatch(logged.join(), /PROVIDER-WORDS/);
   assert.match(logged.join(), /AI state/);
@@ -205,6 +218,11 @@ test("a file that failed for the site's reason says so while it lasts, and to tr
   page = await knowledge();
   assert.ok(page.includes(AGAIN.zh) && page.includes(refused) && !page.includes(SITE.zh));
   assert.ok(page.includes("重新抽取"));
+  await failedRow();
+  assert.ok((await knowledge()).includes(SITE.zh));
+  await halfAnHourLater();
+  page = await knowledge();
+  assert.ok(page.includes(AGAIN.zh) && !page.includes(SITE.zh));
 });
 
 test("a translation that failed reads the same way when its address is opened again", async () => {
@@ -217,10 +235,14 @@ test("a translation that failed reads the same way when its address is opened ag
   const { to } = await actAs(who().user.id, () => translateSlides(form({ id, lang: "en" })));
   const [deck] = await db.select().from(decks).where(eq(decks.id, id));
   const panel = () => inside(async () => shown(await TranslationsPanel({ deck, pub: null, translations: [], publishedLangs: [], msg: { error: errorInUrl(to!.searchParams.get("error")!) } })).join("\n"));
+  const again = async () => { const now = await panel(); return now.includes(`翻译失败：${AGAIN.zh}`) && !now.includes(SITE.zh); };
   assert.match(await panel(), new RegExp(`翻译失败：${SITE.zh}`));
   await row({});
-  const later = await panel();
-  assert.ok(later.includes(`翻译失败：${AGAIN.zh}`) && !later.includes(SITE.zh));
+  assert.ok(await again(), "it works again");
+  await db.delete(generations).where(eq(generations.status, "ok"));
+  assert.ok(!await again());
+  await halfAnHourLater();
+  assert.ok(await again(), "nobody tried for half an hour");
   assert.equal((await db.select().from(deckTranslations)).length, 0);
 });
 
@@ -231,6 +253,11 @@ test("the connector says why a page was not written, and once the AI works that 
   await work[0]();
   assert.equal((await call("read_page", { id })).error, SITE.en);
   await row({});
+  assert.equal((await call("read_page", { id })).error, AGAIN.en);
+  await db.delete(generations).where(eq(generations.status, "ok"));
+  await failedRow();
+  assert.equal((await call("read_page", { id })).error, SITE.en);
+  await halfAnHourLater();
   assert.equal((await call("read_page", { id })).error, AGAIN.en);
 });
 

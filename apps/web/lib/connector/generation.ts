@@ -7,7 +7,7 @@ import { deckMessages, deckSources, decks, generations, knowledgeFiles, users } 
 import type { Membership } from "@/lib/tenant";
 import type { DeckKind } from "@/lib/kinds";
 import { authorOf } from "@/lib/author";
-import { aiAvailable, logRun } from "@/lib/ai/client";
+import { aiConfigured, logRun } from "@/lib/ai/client";
 import { readUpload } from "@/lib/ai/vision";
 import { describeFailure, describeReadError, logFailure, pointsNowhere, UserError } from "@/lib/errors";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
@@ -27,7 +27,7 @@ import { newKey } from "@/lib/upload-ticket";
 import { ConnectorError } from "./content";
 import { logKind, studioUrl } from "./pages";
 import { filesNotYours, GENERATION_START, GENERATIONS_PER_HOUR, MAX_ATTEMPTS, MAX_SOURCES, oneAtATime, rateLimit, resumable, retryWhen } from "./limits";
-import { msg, sentence } from "@/lib/i18n/errors";
+import { msg, sentence, SITE_PROBLEM } from "@/lib/i18n/errors";
 
 /** The member a token speaks for, and which token it is. */
 export type Caller = Membership & { tokenId: string };
@@ -152,7 +152,7 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
   const notUrl = urls.find((u) => !/^https?:\/\//i.test(u) || !URL.canParse(u));
   if (notUrl !== undefined) throw new ConnectorError(`"${notUrl}" is not an http(s) URL.`);
   if (input.theme !== undefined && !isThemeSlug(input.theme)) throw new ConnectorError(`Unknown theme "${input.theme}". The themes are listed in this server's instructions.`);
-  if (!aiAvailable()) throw new ConnectorError("This WebDeck has no AI key configured, so it cannot write pages itself. Write the page yourself with create_page.");
+  if (!aiConfigured()) throw new ConnectorError(`${sentence("en", SITE_PROBLEM)} WebDeck cannot write pages itself until then. Write the page yourself with create_page.`);
 
   const rows = await uploadsOf(m, fileIds);
 

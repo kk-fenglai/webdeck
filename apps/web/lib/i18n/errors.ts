@@ -112,7 +112,10 @@ export const ERRORS = {
   "turn.material": { zh: "给的材料都没有读出来，所以没有写页面。每份材料的原因写在材料列表里", en: "None of the material could be read, so the page was not written. The reason is given with each source." },
 
   // the AI
-  "ai.unavailable": { zh: "AI 暂时用不了。这不是你的问题，请稍后再试；如果一直这样，请联系网站管理员。", en: "The AI isn't available right now. You did nothing wrong. Please try again later, and contact the site administrator if this keeps happening." },
+  // the site's own problem, and nothing else (describeAiError); the owner's words, so they name no reason
+  "ai.unavailable": { zh: "目前官网有问题，请联系技术支持", en: "There's a problem with our website right now. Please contact technical support." },
+  // what that reads as once the AI works again (saidNow)
+  "ai.unfinished": { zh: "上次没有完成，请再试一次", en: "This didn't finish last time. Please try again." },
   "ai.interrupted": { zh: "和 AI 的连接中途断了，这次没有完成，请再试一次", en: "The connection to the AI dropped before it finished. Please try again." },
   "ai.unreachable": { zh: "连不上 AI，这次没有完成，请过一会儿再试", en: "The AI could not be reached, so this was not finished. Please try again in a little while." },
   "ai.busy": { zh: "现在用 AI 的人太多，这次没有完成，请过一两分钟再试", en: "The AI is too busy right now, so this was not finished. Please try again in a minute or two." },
@@ -292,6 +295,19 @@ function unpack(raw: unknown): Message | null {
 }
 
 /** What came from outside this program: an API's answer, the browser's storage. Anything but a known message is "unknown". */
+/** The AI cannot be used because of the site itself. Told apart from every other failure here alone. */
+export const SITE_PROBLEM = msg("ai.unavailable");
+export const isSiteProblem = (m: Message | null) => m?.code === SITE_PROBLEM.code;
+/** "down": the last call was refused for the site's own reason, and the next one may work. "unconfigured": no call can be made at all. */
+export type AiState = "ok" | "down" | "unconfigured";
+
+/** A failure that was kept, as it reads now: once the AI works, the site's problem is over and what failed can be done again. */
+export function saidNow<M extends Message | null>(m: M, ai: AiState): M | Message {
+  if (!m || ai !== "ok") return m;
+  if (isSiteProblem(m)) return msg("ai.unfinished");
+  return "params" in m && "reason" in m.params ? ({ ...m, params: { ...m.params, reason: saidNow(m.params.reason as Message, ai) } } as Message) : m;
+}
+
 export const readMessage = (raw: unknown): Message => unpack(raw) ?? UNKNOWN;
 
 const onlyFixedWords = (m: Message): boolean =>

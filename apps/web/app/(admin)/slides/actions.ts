@@ -17,7 +17,7 @@ import { nextTitle, pageLang } from "@/lib/first-turn";
 import { keepVersion, revokePublication, snapshotLanguages } from "@/lib/publish";
 import { acquireLock, busyMessage, lockHolderName, lockState, releaseLock } from "@/lib/pages/lock";
 import { translateMarkdown } from "@/lib/ai/translate";
-import { aiAvailable, describeAiError } from "@/lib/ai/client";
+import { aiConfigured, describeAiError } from "@/lib/ai/client";
 import { publishFromForm } from "@/lib/slides/publish-form";
 import { saveInfo } from "@/lib/slides/info-form";
 import type { Edits, FormSaved } from "@/lib/form-edits";
@@ -30,7 +30,7 @@ import { UserError } from "@/lib/errors";
 import type { Action } from "@/lib/slides/permissions-core";
 import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/slides/sharing";
 import type { Level } from "@/lib/slides/types";
-import { errorQuery, msg, type Message } from "@/lib/i18n/errors";
+import { errorQuery, msg, SITE_PROBLEM, type Message } from "@/lib/i18n/errors";
 
 /** Cookie holding the department last used for new slides (the default on /slides/new). */
 const LAST_DEPARTMENT = "report_dept";
@@ -300,7 +300,7 @@ export async function translateSlides(formData: FormData) {
   const lang = String(formData.get("lang") ?? "");
   const { m, deck } = await formTarget(id, "edit", "languages");
   if (!lang || lang === deck.lang) redirect(languagesTab(id));
-  if (!aiAvailable()) redirect(languagesFailed(id, msg("ai.unavailable")));
+  if (!aiConfigured()) redirect(languagesFailed(id, SITE_PROBLEM));
   const failed = await translateInto(m, deck, lang).then(() => null, translateFailed);
   if (failed) redirect(languagesFailed(id, failed));
   revalidatePath(`/slides/${id}`);
