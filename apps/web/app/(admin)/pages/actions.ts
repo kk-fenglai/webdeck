@@ -87,13 +87,14 @@ export async function createPage(space: string, formData: FormData) {
 /**
  * The publish dialog's form: publishes the page's current version to its short link with the changes to the link's
  * password, expiry and email gate. Who may create or update the link follows publishProblem (creating it needs 可管理);
- * only 可管理 changes the access settings, an editor's publish keeps them (publishFromForm).
+ * only 可管理 changes the access settings, an editor's publish keeps them (publishFromForm). `timeZone` is the one the
+ * dialog showed its days in.
  */
-export async function publishPage(id: string, edits: Edits): Promise<FormSaved> {
+export async function publishPage(id: string, timeZone: string, edits: Edits): Promise<FormSaved> {
   if ((id as unknown) instanceof FormData) redirect(`/pages/${(id as unknown as FormData).get("id")}?tab=publish&${errorQuery(msg("form.outdated"))}`);
   return answerForm(async () => {
     const { m, deck } = await page(id, "edit");
-    return publishFromForm(m, deck, edits);
+    return publishFromForm(m, deck, edits, timeZone);
   });
 }
 
