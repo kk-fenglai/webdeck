@@ -2,7 +2,9 @@ import type { ReactNode } from "react";
 import type { decks, publications } from "@/lib/db/schema";
 import { deckAnalytics } from "@/lib/analytics";
 import { actionLabel } from "@/lib/notify";
+import { WRONG_ADDRESS } from "@/lib/webhook";
 import { countryLabel, deviceLabel } from "@/lib/i18n/core";
+import { msg, sentence } from "@/lib/i18n/errors";
 import { getI18n } from "@/lib/i18n/server";
 
 type Deck = typeof decks.$inferSelect; type Pub = typeof publications.$inferSelect;
@@ -83,7 +85,7 @@ export async function AnalyticsPanel({ deck, pub, slideTitles }: { deck: Deck; p
         <div className="label mb-2">{t("提醒记录")}</div>
         {a.alerts.length === 0 ? <p className="text-xs text-muted">{t("暂无")}</p> : (
           <ul className="space-y-1 text-xs">{a.alerts.map((n) => (
-            <li key={n.id} className="flex justify-between gap-3"><span className="min-w-0 break-words">{t(({ first_open: "首次打开", repeat_open: "再次打开", click: "按钮点击" } as Record<string, string>)[n.kind])} · {n.channel}{n.status === "failed" ? ` · ${t("失败")}: ${n.error}` : n.status === "skipped" ? ` · ${t("已合并")}` : ""}</span><span className="shrink-0 text-muted">{fmtDate(n.createdAt)}</span></li>
+            <li key={n.id} className="flex justify-between gap-3"><span className="min-w-0 break-words">{t(({ first_open: "首次打开", repeat_open: "再次打开", click: "按钮点击" } as Record<string, string>)[n.kind])} · {n.channel}{n.status === "failed" ? ` · ${t("失败")}: ${n.error === WRONG_ADDRESS ? sentence(lang, msg(WRONG_ADDRESS)) : n.error}` : n.status === "skipped" ? ` · ${t("已合并")}` : ""}</span><span className="shrink-0 text-muted">{fmtDate(n.createdAt)}</span></li>
           ))}</ul>
         )}
       </section>

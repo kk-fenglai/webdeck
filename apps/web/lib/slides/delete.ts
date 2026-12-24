@@ -18,10 +18,13 @@ export async function unusedUpload(tx: Tx, fileId: string, besides?: string): Pr
   return used ? null : file;
 }
 
-/** Deletes the uploads among these files that no project uses any more, and returns where they are stored. Knowledge base files stay. */
+/**
+ * Deletes the uploads among these files that no project uses any more, and returns where they are stored. Knowledge base
+ * files stay. Each is locked in turn, always in the order of the ids: two projects that share files can be deleted at once.
+ */
 export async function dropUnused(tx: Tx, fileIds: string[]): Promise<string[]> {
   const keys: string[] = [];
-  for (const id of fileIds) {
+  for (const id of [...fileIds].sort()) {
     const file = await unusedUpload(tx, id);
     if (!file) continue;
     await tx.delete(knowledgeFiles).where(eq(knowledgeFiles.id, id));
