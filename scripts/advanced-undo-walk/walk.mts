@@ -12,6 +12,7 @@ const SLIDES = DECK.trim().split("\n\n---\n\n");
 const deck = (first: string) => `${[first, ...SLIDES.slice(1)].join("\n\n---\n\n")}\n`;
 const PASTE = "## Pasted one\n\nalpha\n\n---\n\n## Pasted two\n\nbeta";
 const pasted = deck(PASTE);
+const OTHER = "# Kitchens\n\nOther words";
 const UNDO = "ControlOrMeta+z", REDO = "ControlOrMeta+Shift+z";
 
 /** Takes down every undo and redo key in the box: what the browser said it could, whether the studio took the key, and whether the text changed. */
@@ -46,7 +47,7 @@ async function studio() {
   page.on("pageerror", (e: unknown) => errors.push(String(e).slice(0, 200)));
   await page.goto(`${site}/studio?tab=text`);
   const box = page.locator('aside textarea[aria-label^="Slide"]'), frame = page.frameLocator('iframe[title="preview"]');
-  const inFrame = (code: string) => page.evaluate((c: string) => { const w = document.querySelector<HTMLIFrameElement>('iframe[title="preview"]')!.contentWindow as any; return w.eval ? new Function("w", "d", `return ${c}`)(w, w.document) : null; }, code);
+  const inFrame = (code: string) => page.evaluate((c: string) => { const w = document.querySelector<HTMLIFrameElement>('iframe[title="preview"]')?.contentWindow as any; return w?.document.body ? new Function("w", "d", `return ${c}`)(w, w.document) : null; }, code);
   await until(async () => await inFrame("w.webdeck?.total") === 3);
   const tools = async () => { if (!await box.isVisible()) await page.getByRole("button", { name: "Tools", exact: true }).click(); await box.waitFor(); };
   const all = async () => { await box.click(); await page.keyboard.press("ControlOrMeta+a"); };
@@ -54,7 +55,7 @@ async function studio() {
     page, box, frame, inFrame, errors, tools, all,
     value: () => box.inputValue() as Promise<string>,
     saved: () => page.evaluate(() => window.saves.at(-1)?.text ?? null) as Promise<string | null>,
-    shows: (words: string, yes = true) => until(async () => ((await inFrame("d.body.innerText")) as string).includes(words) === yes),
+    shows: (words: string, yes = true) => until(async () => ((await inFrame("d.body.innerText")) as string ?? "").includes(words) === yes),
     /** Copies `text` in a field of its own and pastes it over the box with the keys. */
     paste: async (text: string) => {
       await page.evaluate((s: string) => { const f = document.createElement("textarea"); f.id = "copy"; f.style.cssText = "position:fixed;top:0;left:0;z-index:999"; f.value = s; document.body.append(f); f.focus(); f.select(); }, text);
@@ -68,7 +69,7 @@ async function studio() {
     press: async (key: string, text: string, most = 40, between = 50) => { for (let i = 1; i <= most; i++) { await page.keyboard.press(key); await pause(between); if (await box.inputValue() === text) return i; } return 0; },
     keys: () => page.evaluate(() => (window as any).keys) as Promise<Key[]>,
     caret: () => page.evaluate(() => { const b = document.activeElement as HTMLTextAreaElement; return b.matches("aside textarea") ? [b.selectionStart, b.selectionEnd] : null; }) as Promise<number[] | null>,
-    outside: () => page.locator("header h1").click(),
+    outside: () => (phone ? page.locator("aside textarea[aria-label^=Slide] ~ p") : page.locator("header h1")).click(),
     shot: async (name: string) => { const data: Buffer = await page.screenshot({ type: "jpeg", quality: 45 }); if (process.env.SHOTS) appendFileSync(`${process.env.SHOTS}.${part}`, data.toString("base64").match(/.{1,4000}/g)!.map((d, i) => `SHOT ${part}-${name} ${i} ${d}\n`).join("")); },
     close: () => context.close(),
   };
@@ -161,23 +162,23 @@ step("typing after an undo", 3, async (check, s) => {
 });
 
 step("undo outside the box", 5, async (check, s) => {
-  await s.paste(PASTE);
-  await s.shows("beta");
+  await s.paste(OTHER);
+  await s.shows("Other");
   await s.outside();
   await s.page.keyboard.press(UNDO);
-  check("takes the paste back, in the box, the preview and the saved text", await until(async () => await s.value() === SLIDES[0]) && await s.shows("beta", false) && await until(async () => await s.saved() === DECK), [await s.value(), await s.saved()]);
+  check("takes the paste back, in the box, the preview and the saved text", await until(async () => await s.value() === SLIDES[0]) && await s.shows("Other", false) && await until(async () => await s.saved() === DECK), [await s.value(), await s.saved()]);
   await s.page.keyboard.press(REDO);
-  check("redo brings it back", await until(async () => await s.saved() === pasted), await s.saved());
+  check("redo brings it back", await until(async () => await s.saved() === deck(OTHER)), await s.saved());
   await s.page.keyboard.press(UNDO);
   await until(async () => await s.saved() === DECK);
   await s.box.click();
   const seen: string[] = [];
   for (let i = 0; i < 4; i++) { await s.page.keyboard.press(UNDO); await pause(120); seen.push(await s.value()); }
-  check("undo back in the box makes no text that never was", seen.every((v) => [SLIDES[0], PASTE, "## Pasted one\n\nalpha"].includes(v)), seen);
+  check("undo back in the box makes no text that never was", seen.every((v) => [SLIDES[0], OTHER].includes(v)), seen);
   await s.outside();
   await pause(1200);
   const text = await s.saved();
-  check("nor in the saved text", text === DECK || text === pasted, text);
+  check("nor in the saved text", text === DECK || text === deck(OTHER), text);
   check("the other slides are as they were", !!text?.endsWith(deck("").trimStart()), text);
 });
 
@@ -207,7 +208,7 @@ step("words changed in the preview", 5, async (check, s) => {
 
 step("the single slide", 2, async (check, s) => {
   await closeTools(s);
-  const one = s.page.getByRole("group", { name: "Preview mode" }).getByRole("button", { name: "Present" });
+  const one = s.page.getByRole("group", { name: "Preview mode" }).getByRole("button", { name: "Slides", exact: true });
   await one.click();
   await until(async () => await s.inFrame("w.webdeck?.mode") === "present");
   await s.tools();
