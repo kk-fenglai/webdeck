@@ -29,9 +29,6 @@ export function boxText(typed: Typed | null, slides: string[], target: number): 
   return typed && stands(typed, slides, target) ? typed.text : slides[target] ?? "";
 }
 
-/** The first slide the box stands for while slide `target` is selected. */
-export const boxIndex = (typed: Typed | null, slides: string[], target: number): number => over(typed, slides, target).index;
-
 /** The box now holds `text`: what stands in it, and the Markdown with its slides replaced. An emptied box changes no slide. */
 export function typeText(markdown: string, typed: Typed | null, target: number, text: string): { typed: Typed; markdown: string } {
   const slides = reportSlides(markdown);
@@ -48,6 +45,9 @@ export function startComposing(typed: Typed | null, slides: string[], target: nu
   const now = over(typed, slides, target);
   return { ...now, composing: now.text };
 }
+
+/** What stood in the box before the input method began. */
+export const beforeComposing = ({ index, pages, composing, text }: Typed): Typed => ({ index, pages, text: composing ?? text });
 
 /** The input method is done and the box holds `text`. When the slide was changed elsewhere meanwhile, what was composed goes into the new text. */
 export function endComposing(markdown: string, typed: Typed, target: number, text: string): { typed: Typed; markdown: string } {

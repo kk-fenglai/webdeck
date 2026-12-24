@@ -34,7 +34,7 @@ export class UndoRecord {
   }
 
   /** This person's own step: undo takes it back. */
-  edited(next: string, { typed = null, kind, at }: Edit): UndoRecord {
+  ownStep(next: string, { typed = null, kind, at }: Edit): UndoRecord {
     if (next === this.text) return this;
     const { undo } = this.steps, place = typed?.index ?? changedSlide(this.text, next) ?? -1;
     const goesOn = kind === "typing" && this.typing?.place === place && at - this.typing.at <= STEP_MS;

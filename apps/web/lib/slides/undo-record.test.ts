@@ -13,7 +13,7 @@ class Person {
   record: UndoRecord;
   constructor(...slides: string[]) { this.record = UndoRecord.start(deck(...slides)); }
   get slides() { return reportSlides(this.record.text); }
-  edits(slides: string[], kind: StepKind = "whole") { this.record = this.record.edited(deck(...slides), { kind, at: this.now }); return this; }
+  edits(slides: string[], kind: StepKind = "whole") { this.record = this.record.ownStep(deck(...slides), { kind, at: this.now }); return this; }
   waits(ms = 2000) { this.now += ms; return this; }
   gets(slides: string[], by: By = "ai") { this.record = this.record.arrived(deck(...slides), by); return this; }
   goes(way: Way) { this.record = this.record.moved(way)?.record ?? this.record; return this.slides; }
@@ -43,7 +43,7 @@ test("a step in the text box says what stood in it, and where the text changed",
   const start = UndoRecord.start(deck(A, B));
   const typed = typeText(start.text, null, 1, "# B  ");
   const next = typeText(start.text, typed.typed, 1, "# B  \n\n---\n\n# New");
-  const back = start.edited(next.markdown, { typed: typed.typed, kind: "whole", at: 0 }).moved("undo", next.typed)!;
+  const back = start.ownStep(next.markdown, { typed: typed.typed, kind: "whole", at: 0 }).moved("undo", next.typed)!;
   assert.deepEqual([back.record.text, back.typed?.text, back.slide], [start.text, "# B  ", 1]);
   assert.equal(back.record.moved("redo")!.typed?.text, "# B  \n\n---\n\n# New");
 });
@@ -94,9 +94,9 @@ test("redo is brought up to their text too, and says why there is none", () => {
 
 test("the settings before the slides: theirs stay, and one's own can be undone", () => {
   const front = "---\ntheme: vault\n---\n";
-  const mine = UndoRecord.start(deck(A, B)).edited(front + deck(A, B), { kind: "whole", at: 0 });
+  const mine = UndoRecord.start(deck(A, B)).ownStep(front + deck(A, B), { kind: "whole", at: 0 });
   assert.equal(mine.arrived(front + deck(A, "# X"), "ai").moved("undo")!.record.text, deck(A, "# X"));
-  const theirs = UndoRecord.start(deck(A, B)).edited(deck("# A1", B), { kind: "whole", at: 0 }).arrived(front + deck("# A1", B), "ai");
+  const theirs = UndoRecord.start(deck(A, B)).ownStep(deck("# A1", B), { kind: "whole", at: 0 }).arrived(front + deck("# A1", B), "ai");
   assert.equal(theirs.moved("undo")!.record.text, front + deck(A, B));
 });
 
@@ -111,7 +111,7 @@ test("whatever is typed, pasted, taken out, undone and redone: undo ends at the 
       const what = random(8), at = random(p.slides.length), was = made.indexOf(p.record.text);
       if (what < 5) {
         const slides = p.slides;
-        if (what === 4 && slides.length > 1) p.record = p.record.edited(removeSlide(p.record.text, at), { kind: "whole", at: p.now });
+        if (what === 4 && slides.length > 1) p.record = p.record.ownStep(removeSlide(p.record.text, at), { kind: "whole", at: p.now });
         else p.edits(what === 3 ? slides.toSpliced(at, 1, `# p${++n}`, B) : slides.with(at, `# t${++n}`), what < 2 ? "typing" : what === 2 ? "fresh" : "whole");
         // what the last step made is not a place to stop at when typing went on with it
         const back = p.record.moved("undo")!.record.text;

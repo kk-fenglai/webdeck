@@ -7,7 +7,7 @@ import { watermarkBackground } from "@/lib/slides/sharing";
 export type PreviewMode = "present" | "web";
 
 /** Studio canvas: the whole deck as the web page a reader gets ("web") or the current page as a 16:9 slide ("present"). */
-export function Canvas({ html, mode, onMode, current, onSelect, viewOnly = false, watermark = null, empty, edit }: {
+export function Canvas({ html, mode, onMode, current, onSelect, viewOnly = false, watermark = null, empty, edit, tools }: {
   html: string;
   mode: PreviewMode;
   onMode: (m: PreviewMode) => void;
@@ -21,10 +21,13 @@ export function Canvas({ html, mode, onMode, current, onSelect, viewOnly = false
   empty?: ReactNode;
   /** Lets the text be edited where it stands; `html` must then be an editable build. */
   edit?: Omit<PreviewEdit, "labels">;
+  /** Stands across from the choice of view. */
+  tools?: ReactNode;
 }) {
   const t = useT();
   return (
     <div className="relative flex h-full min-h-0 w-full flex-col">
+      {tools && <div className="absolute left-4 top-3 z-10">{tools}</div>}
       <div className="absolute right-3 top-3 z-10">
         <div className="lang" role="group" aria-label={t("预览模式")}>
           <button type="button" aria-pressed={mode === "present"} onClick={() => onMode("present")}>{t("放映@view")}</button>
