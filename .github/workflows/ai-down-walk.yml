@@ -1,0 +1,70 @@
+# Temporary: what people see when the site cannot use the AI, and when it can again, in real browsers and on a real PostgreSQL,
+# for fix/ai-down-notice. Removed again before it merges.
+# The AI's provider is scripts/ai-down-walk/provider.mts: nothing is asked of any other service.
+name: ai-down-walk
+
+on:
+  push:
+    branches: [fix/ai-down-notice]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-down-walk-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  # One job: a second one would install and build again.
+  walk:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: walk, POSTGRES_PASSWORD: walk, POSTGRES_DB: walk }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      TZ: UTC
+      DATABASE_URL: postgres://walk:walk@127.0.0.1:5432/walk
+      AUTH_SECRET: only-for-this-test
+      AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      NEXT_TELEMETRY_DISABLED: 1
+      SHOTS: /tmp/shots.txt
+      TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: browsers and server
+        id: ready
+        run: |
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium firefox webkit) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
+          (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
+          node packages/deck/scripts/gen-runtime.mjs
+          (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
+          wait $browser || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          (nohup node --import tsx scripts/ai-down-walk/provider.mts > "$RUNNER_TEMP/provider.txt" 2>&1 &)
+          (cd apps/web && OPENAI_API_KEY=not-a-key OPENAI_BASE_URL=http://127.0.0.1:4010/v1 nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
+          (cd apps/web && AUTH_URL=http://localhost:3001 nohup npx next start -p 3001 > "$RUNNER_TEMP/next-without-key.txt" 2>&1 &)
+          for port in 3000 3001; do curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:$port/login; done
+      # What fails does not stop the rest, so one push shows everything.
+      - name: chromium
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: scripts/ai-down-walk/parts.sh 132 "chromium zh" "chromium en"
+      - name: firefox and webkit
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: scripts/ai-down-walk/parts.sh 192 "firefox zh" "firefox en" "webkit zh" "webkit en"
+      - name: screenshots
+        if: ${{ always() }}
+        run: cat /tmp/shots.txt.* 2> /dev/null || true
+      - name: server logs
+        if: ${{ always() }}
+        run: tail -n 60 "$RUNNER_TEMP"/next.txt "$RUNNER_TEMP"/next-without-key.txt 2> /dev/null || true
