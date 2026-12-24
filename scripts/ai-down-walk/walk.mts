@@ -123,11 +123,12 @@ for (const kind of KINDS) for (const phone of [false, true]) await step(`${kind}
   await d.page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
   check("after a reload they are there, and no window", await kept(d) && !(await d.dialog.isVisible()), await d.chat.textContent());
   await d.openChat();
+  await shot(`reloaded-${name}`, d.page);
   await d.retry();
   const again = await d.opened();
   await d.dialog.getByRole("button", { name: SAYS.ok, exact: true }).click();
   await d.dialog.waitFor({ state: "detached" });
-  check("a retry that fails opens it again", again && await kept(d));
+  check("a retry that fails opens it again, and closing leads to the box", again && await kept(d) && await until(() => d.box.evaluate((e: HTMLElement) => document.activeElement === e), 5_000), { again, focus: await d.page.evaluate(() => document.activeElement?.outerHTML.slice(0, 300)) });
   await d.go("/home");
   await d.page.getByRole("textbox", { name: t("要做什么"), exact: true }).fill(SAYS.ask);
   const home = await d.words(), can = await d.send.isEnabled();
@@ -138,9 +139,11 @@ for (const kind of KINDS) for (const phone of [false, true]) await step(`${kind}
   await d.openChat();
   await d.retry();
   check("once the AI works the retry writes it, without a window", await isWritten(id) && await until(async () => flat(await d.chat.textContent()).includes("WRITTEN")) && !(await d.dialog.isVisible()));
+  await shot(`written-${name}`, d.page);
   const messages = await db.select().from(deckMessages).where(eq(deckMessages.deckId, id));
   check("the request is in the conversation once, with its file", messages.filter((m) => m.role === "user").length === 1 && messages.find((m) => m.role === "user")!.attachments.length === 1, messages);
   await d.go("/home");
+  await shot(`home-after-${name}`, d.page);
   check("and the home page says nothing any more", !(await d.words()).includes(SAYS.home));
   await provider("401");
   await d.go(`/${kind === "slides" ? "slides" : "pages"}/${id}`);
