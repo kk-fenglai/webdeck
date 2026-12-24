@@ -87,7 +87,7 @@ type Studio = Awaited<ReturnType<typeof studio>>;
 
 const jobs: (() => Promise<string[]>)[] = [];
 /** `checks` parts of the walk in a studio of their own; one that breaks off leaves its checks not run, which the count at the end shows. */
-const step = (name: string, checks: number, run: (check: Check, s: Studio) => Promise<void>, on = true) => on && (!process.env.ONLY || name.includes(process.env.ONLY)) && jobs.push(async () => {
+const step = (name: string, checks: number, run: (check: Check, s: Studio) => Promise<void>, on = true) => on && (!process.env.ONLY || new RegExp(process.env.ONLY).test(name)) && jobs.push(async () => {
   expected += checks + 3;
   const said: string[] = [];
   let mine = 0;
