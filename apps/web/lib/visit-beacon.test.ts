@@ -112,6 +112,7 @@ async function open(b: Browser, slug: string, { hidden = false } = {}) {
   const document = { referrer: "", hidden, documentElement: { lang: "en" }, addEventListener: add, getElementById: () => null };
   const window: Record<string, unknown> = { addEventListener: add };
   const statuses: number[] = [];
+  let closing = false;
   const deliver = async () => { for (const q of queue.splice(0)) { page.beacons.push(q); statuses.push(await post(q.url, q.body, b.jar, b.headers)); } };
   const page = {
     status: res.status, html, statuses, beacons: [] as { url: string; body: string }[],
@@ -133,13 +134,13 @@ async function open(b: Browser, slug: string, { hidden = false } = {}) {
     async click(track: string) { fire("webdeck:click", { track, url: "https://example.com/", href: "#", download: false }); await deliver(); },
     async hide() { document.hidden = true; fire("visibilitychange"); await deliver(); },
     async show() { document.hidden = false; fire("visibilitychange"); await deliver(); },
-    /** As browsers do it: the page goes, and then it is hidden, unless it was already. */
-    async close() { fire("pagehide"); if (!document.hidden) { document.hidden = true; fire("visibilitychange"); } timers.length = 0; await deliver(); },
+    /** As browsers do it: the page goes, and then it is hidden, unless it was already. A Blob it sends then can arrive empty. */
+    async close() { closing = true; fire("pagehide"); if (!document.hidden) { document.hidden = true; fire("visibilitychange"); } timers.length = 0; await deliver(); },
   };
   if (code) {
     vm.runInNewContext(code, {
       window, document, location: { search: "", pathname: `/p/${slug}` }, URLSearchParams, screen: { width: 1, height: 1 }, Intl, crypto, console: { debug() {} },
-      navigator: { language: "de-DE", sendBeacon: (url: string, blob: { text: string }) => queue.push({ url, body: blob.text }) },
+      navigator: { language: "de-DE", sendBeacon: (url: string, data: string | { text: string }) => queue.push({ url, body: typeof data === "string" ? data : closing ? "" : data.text }) },
       Blob: class { text: string; constructor(parts: string[]) { this.text = parts[0]; } },
       localStorage: { getItem: (k: string) => b.store[k] ?? null, setItem: (k: string, v: string) => { b.store[k] = v; } },
       Date: { now: () => Date.now() }, clearTimeout: (t: never) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
