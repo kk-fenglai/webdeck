@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { buildDeck, decodeEntities } from "../../../packages/deck/src/markdown";
+import type { DeckData } from "../../../packages/deck/src/data";
+import { readerData } from "../../../packages/deck/src/shown";
 import { inlineMarkdown, isPlainInline, type InlineNode } from "./inline-edit";
 
 type El = InlineNode & { childNodes: El[]; textContent: string };
@@ -47,7 +49,10 @@ function seen(n: El): string {
 
 type Build = "readers" | "studio";
 const BUILDS: Build[] = ["readers", "studio"];
-const build = (md: string, who: Build) => buildDeck(md, who === "studio" ? { for: "studio", editable: true, themeCss: () => "" } : { for: "readers", themeCss: () => "" });
+const value = (key: string, n: number, unit?: string) => ({ key, label: key, value: n, unit, source: null, edited: null });
+/** Numbers a page takes from its data: a, b and c without a unit, w and h in mm. */
+const DATA = { values: { a: value("a", 10), b: value("b", 20), c: value("c", 30), w: value("w", 10, "mm"), h: value("h", 20, "mm") }, charts: {} } as DeckData;
+const build = (md: string, who: Build) => buildDeck(md, who === "studio" ? { for: "studio", editable: true, data: DATA, themeCss: () => "" } : { for: "readers", data: readerData(DATA), themeCss: () => "" });
 function slides(md: string, who: Build): El {
   const { html } = build(md, who);
   return tree(html.slice(html.indexOf('<main class="wd-deck">') + 22, html.indexOf("</main>")));
@@ -100,6 +105,43 @@ const MODELS = ["<A1>型", "<M8> 螺丝", "尺寸<b10>毫米", "<A1>", "</A1>", 
 
 test("a single ~ is a character: ranges are not struck through", () => { for (const t of RANGES) holds(t); });
 test("a * between two digits is a character: sizes keep their signs", () => { for (const t of SIZES) holds(t); });
+test("a * between letters or digits is a character: sizes with units and names of sides keep their signs", () => {
+  for (const t of ["10mm*20mm*30mm", "L*W*H", "A1*B2*C3", "1.5m*2m*3m", "箱 10mm*20mm，20cm*30cm", "10mm*20*30cm", "10 mm*20 mm*30 mm", "**10mm*20mm*30mm** 起"]) holds(t, t.replace(/\*\*(.*)\*\*/, "[strong $1]"));
+});
+test("a number from the data counts as a number next to a *", () => {
+  holds("{{v:a}}*{{v:b}}*{{v:c}}", "10*20*30");
+  holds("{{v:a}}*20*{{v:c}}", "10*20*30");
+  holds("20*{{v:b}}*5", "20*20*5");
+  holds("{{v:a}}mm*{{v:b}}mm*{{v:c}}mm", "10mm*20mm*30mm");
+  holds("{{v:w}}*{{v:h}}*5", "10 mm*20 mm*5");
+  holds("{{v：a}}*{{v: b }}*L", "10*20*L");
+});
+test("a * after a number with a unit and before a number is a character", () => {
+  for (const unit of ["毫米", "厘米", "公分", "米", '"', "″", "“", "”", "'", "′", "‘", "’"]) for (const gap of ["", " "]) {
+    holds(`10${gap}${unit}*20${gap}${unit}*30${gap}${unit}`);
+    holds(`{{v:a}}${gap}${unit}*{{v:b}}${gap}${unit}*{{v:c}}${gap}${unit}`, `10${gap}${unit}*20${gap}${unit}*30${gap}${unit}`);
+  }
+  holds('10"*20mm*30厘米，5\'*6*7 米');
+  holds("10mm*{{v:b}}毫米*30 cm", "10mm*20毫米*30 cm");
+  holds('尺寸 **10"*20"** 左右', '尺寸 [strong 10"*20"] 左右');
+});
+test("a slanted word in a sentence stays slanted, also when it is a size", () => {
+  holds("这是*重点*内容", "这是[em 重点]内容");
+  holds("第*1*步", "第[em 1]步");
+  holds("*10mm*", "[em 10mm]");
+  holds("尺寸*10mm*左右", "尺寸[em 10mm]左右");
+  holds("10 米*重点*内容", "10 米[em 重点]内容");
+  holds("10 mm * 20 mm * 30 mm");
+});
+test("doubled and tripled * next to a size do what they did", () => {
+  holds("**10mm*20mm** 起", "[strong 10mm*20mm] 起");
+  holds("10mm**20mm**30mm", "10mm[strong 20mm]30mm");
+  holds('尺寸**10"*20"**左右');
+  holds("**10**mm，**20**mm", "[strong 10]mm，[strong 20]mm");
+  for (const who of BUILDS) assert.equal(shown(PLACES.text, "10mm***20mm***30mm", who), "10mm[em [strong 20mm]]30mm");
+});
+test("a choice made on purpose: a * inside an English word is shown, so that L*W*H is", () => { holds("un*frigging*real"); });
+
 test("a model name in angle brackets is shown", () => { for (const t of MODELS) holds(t); });
 
 test("what was right before stays as it was", () => {
