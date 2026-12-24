@@ -35,7 +35,7 @@ import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
 import type { LockView } from "@/lib/pages/lock";
 import { can } from "@/lib/slides/permissions-core";
-import { beforeComposing, boxText, caretAfter, caretSlide, endComposing, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
+import { beforeComposing, boxNow, boxText, caretAfter, caretSlide, endComposing, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
 import { removeSlide, reportSlides } from "@/lib/slides/turn";
 import { kindOf, type StepKind, type Way } from "@/lib/slides/undo-record";
 import { UserError } from "@/lib/errors";
@@ -279,10 +279,8 @@ export function SlidesStudio(props: StudioProps) {
     if (at !== target) setSelected(at);
   };
   const intoSlides = (box: HTMLTextAreaElement, next: { typed: Typed; markdown: string }, kind: StepKind) => {
-    const before = typed && beforeComposing(typed);
     setTyped(next.typed);
-    // an emptied box changed no slide, so there is no text to go back to in it
-    draft.ownEdit(next.markdown, { kind, typed: before && reportSlides(before.text).length ? before : null });
+    draft.ownEdit(next.markdown, { kind, box: { before: beforeComposing(boxNow(typed, slides, target)), now: next.typed.text } });
     selectCaret(next.typed, box.selectionStart);
   };
   const editSlide = (box: HTMLTextAreaElement, { isComposing, inputType = "", data }: InputEvent) => {
@@ -300,26 +298,25 @@ export function SlidesStudio(props: StudioProps) {
   /** The way that was asked for when there was nothing there, and the text it was asked over. */
   const [refusedWay, setRefusedWay] = useState<{ way: Way; over: string } | null>(null);
   const [reveal, setReveal] = useState<{ source: string; slide: number; offset: number } | null>(null);
-  const emptied = target < slides.length && !reportSlides(boxText(typed, slides, target)).length;
   const whyNotUndo = (way: Way): string | null => restoring ? t("正在回退，完成后才能撤销或重做。") : generating ? t("AI 正在写，写完才能撤销或重做。")
-    : way === "undo" && (emptied || typed?.composing !== undefined) ? null : whyNone(t, way, draft.none(way));
+    : way === "undo" && typed?.composing !== undefined ? null : whyNone(t, way, draft.none(way));
   /** Undo and redo, from wherever they are asked for: one record, so one way through it. False when there is nothing that way; then it says why. */
   const move = (way: Way): boolean => {
     if (whyNotUndo(way) !== null) { setRefusedWay({ way, over: markdown }); return false; }
     setRefusedWay(null);
-    // what an input method composes, or a box emptied, is not in the slides yet
+    // what an input method composes is not in the slides yet
     if (typed?.composing !== undefined) { setTyped(beforeComposing(typed)); return true; }
-    if (way === "undo" && emptied) { setTyped(null); return true; }
     const el = textBox.current, inBox = !!el && document.activeElement === el;
     const was = boxText(typed, slides, target);
     const step = draft.move(way, inBox ? typed : null);
     if (!step) return false;
     flushSync(() => {
       setTyped(inBox ? step.typed : null);
+      if (step.slide === null) return;
       setSelected(step.slide);
       setReveal({ source: step.record.text, slide: step.slide, offset: step.offset });
     });
-    if (inBox) showCaret(el, caretAfter(step.slide === target ? was : slides[step.slide] ?? "", el.value));
+    if (inBox) showCaret(el, caretAfter(step.slide === null || step.slide === target ? was : slides[step.slide] ?? "", el.value));
     return true;
   };
   useUndoKeys(move, canEdit && canDownload && slides.length > 0);
@@ -336,6 +333,7 @@ export function SlidesStudio(props: StudioProps) {
     composed(box);
     if (typed?.text === box.value) selectCaret(typed, box.selectionStart);
     setTyped(null);
+    draft.leftBox();
   };
   const deleteSlide = () => {
     if (slides.length < 2 || !window.confirm(t("删除第 {n} 页？", { n: target + 1 }))) return;

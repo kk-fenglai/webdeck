@@ -11,7 +11,8 @@ export type StepKind = "typing" | "fresh" | "whole";
 export type By = "ai" | "restore" | "other";
 /** `typed`: what stood in the text panel's box, when the step was made there. */
 type Step = { text: string; typed: Typed | null };
-export type Edit = { typed?: Typed | null; kind: StepKind; at: number };
+/** `box`: for a step made in the text panel's box, what stood there before it and what it says now. */
+export type Edit = { kind: StepKind; at: number; box?: { before: Typed; now: string } };
 
 const STEP_MS = 1000;
 const TYPING = /^(insert(Text|LineBreak|Paragraph|CompositionText|FromComposition)|delete(Content|Word|SoftLine|HardLine)\w*)$/;
@@ -27,6 +28,8 @@ export class UndoRecord {
     /** Who took steps away that would come after the last one there is. */
     private readonly lost: Readonly<Record<Way, By | null>>,
     private readonly typing: { place: number; at: number } | null,
+    /** The box from before something was typed that says nothing in the slides yet: an empty line, or all of it gone. */
+    private readonly unsaid: Typed | null = null,
   ) {}
 
   static start(text: string): UndoRecord {
@@ -34,10 +37,15 @@ export class UndoRecord {
   }
 
   /** This person's own step: undo takes it back. */
-  ownStep(next: string, { typed = null, kind, at }: Edit): UndoRecord {
-    if (next === this.text) return this;
-    const { undo } = this.steps, place = typed?.index ?? changedSlide(this.text, next) ?? -1;
+  ownStep(next: string, { kind, at, box }: Edit): UndoRecord {
+    if (next === this.text && !box) return this;
+    const { undo } = this.steps, place = box?.before.index ?? changedSlide(this.text, next) ?? -1;
     const goesOn = kind === "typing" && this.typing?.place === place && at - this.typing.at <= STEP_MS;
+    if (box && next === this.text) {
+      const begun = this.unsaid ?? (goesOn && reportSlides(box.now).length ? null : box.before);
+      return new UndoRecord(next, this.steps, this.lost, goesOn ? { place, at } : this.typing, begun?.text === box.now ? null : begun);
+    }
+    const typed = this.unsaid ?? box?.before ?? null;
     // typed and taken away again: there is nothing to undo
     const idle = goesOn && undo.at(-1)?.text === next;
     return new UndoRecord(next, { undo: idle ? undo.slice(0, -1) : goesOn ? undo : [...undo, { text: this.text, typed }], redo: [] },
@@ -63,8 +71,14 @@ export class UndoRecord {
     return new UndoRecord(next, { undo: bring("undo"), redo: bring("redo") }, lost, null);
   }
 
-  /** One step back or forward; null when there is none. `typed` is what stands in the box now, `slide` where the text changed. */
-  moved(way: Way, typed: Typed | null = null): { record: UndoRecord; typed: Typed | null; slide: number; offset: number } | null {
+  /** The person left the box, which shows its slide as it is saved again. */
+  left(): UndoRecord {
+    return this.unsaid ? new UndoRecord(this.text, this.steps, this.lost, null) : this;
+  }
+
+  /** One step back or forward; null when there is none. `typed` is what stands in the box now, `slide` where the text changed, null when only the box does. */
+  moved(way: Way, typed: Typed | null = null): { record: UndoRecord; typed: Typed | null; slide: number | null; offset: number } | null {
+    if (way === "undo" && this.unsaid) return { record: this.left(), typed: this.unsaid, slide: null, offset: 0 };
     const step = this.steps[way].at(-1);
     if (!step) return null;
     const back = way === "undo" ? "redo" : "undo";
@@ -77,7 +91,7 @@ export class UndoRecord {
 
   /** Why there is no step that way; null when there is one. */
   none(way: Way): By | "nothing" | null {
-    return this.steps[way].length ? null : this.lost[way] ?? "nothing";
+    return this.steps[way].length || (way === "undo" && this.unsaid) ? null : this.lost[way] ?? "nothing";
   }
 }
 

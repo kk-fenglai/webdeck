@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { typeText } from "./text-box";
+import { boxNow, typeText } from "./text-box";
 import { removeSlide, reportSlides } from "./turn";
 import { kindOf, UndoRecord, type By, type StepKind, type Way } from "./undo-record";
 
@@ -43,9 +43,28 @@ test("a step in the text box says what stood in it, and where the text changed",
   const start = UndoRecord.start(deck(A, B));
   const typed = typeText(start.text, null, 1, "# B  ");
   const next = typeText(start.text, typed.typed, 1, "# B  \n\n---\n\n# New");
-  const back = start.ownStep(next.markdown, { typed: typed.typed, kind: "whole", at: 0 }).moved("undo", next.typed)!;
+  const back = start.ownStep(next.markdown, { box: { before: typed.typed, now: next.typed.text }, kind: "whole", at: 0 }).moved("undo", next.typed)!;
   assert.deepEqual([back.record.text, back.typed?.text, back.slide], [start.text, "# B  ", 1]);
   assert.equal(back.record.moved("redo")!.typed?.text, "# B  \n\n---\n\n# New");
+});
+
+test("what the box holds and the slides do not say yet, an empty line or nothing at all, goes with the next step, and undo takes it back alone", () => {
+  let record = UndoRecord.start(deck(A, B)), typed = boxNow(null, [A, B], 0);
+  const types = (text: string, at: number, kind: StepKind = "typing") => { const next = typeText(record.text, typed, 0, text); record = record.ownStep(next.markdown, { kind, at, box: { before: typed, now: text } }); typed = next.typed; };
+  const back = () => { const step = record.moved("undo", typed)!; [record, typed] = [step.record, step.typed!]; return typed.text; };
+  types("# Ab", 0); types("# Ab ", 500);
+  types("# Ab \n", 3000); types("# Ab \n\n", 6000); types("# Ab \n\nc", 6100);
+  assert.equal(back(), "# Ab ");
+  types("# Ab \n", 9000);
+  assert.equal(back(), "# Ab ", "the line alone");
+  types("# Ab", 12000); types("# Ab ", 12100);
+  assert.equal(back(), A, "typed and taken away again is nothing to undo");
+  assert.equal(record.none("undo"), "nothing");
+  types("# Ab", 20000); types("", 20100);
+  assert.equal(back(), "# Ab");
+  types("", 30000);
+  record = record.left();
+  assert.equal(back(), A, "left empty, the box shows its slide again");
 });
 
 test("a slide taken out comes back where it was, and the step says where", () => {

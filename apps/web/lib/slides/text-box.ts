@@ -20,7 +20,8 @@ export type Typed = {
 const stands = (typed: Typed | null, slides: string[], target: number): boolean =>
   !!typed && target >= typed.index && target < typed.index + typed.pages.length && typed.pages.every((page, i) => slides[typed.index + i] === page);
 
-const over = (typed: Typed | null, slides: string[], target: number): Typed =>
+/** What stands in the box while slide `target` is selected. */
+export const boxNow = (typed: Typed | null, slides: string[], target: number): Typed =>
   typed && stands(typed, slides, target) ? typed : { index: target, text: slides[target], pages: [slides[target]] };
 
 /** The box's text while slide `target` is selected. */
@@ -32,7 +33,7 @@ export function boxText(typed: Typed | null, slides: string[], target: number): 
 /** The box now holds `text`: what stands in it, and the Markdown with its slides replaced. An emptied box changes no slide. */
 export function typeText(markdown: string, typed: Typed | null, target: number, text: string): { typed: Typed; markdown: string } {
   const slides = reportSlides(markdown);
-  const { index, pages } = over(typed, slides, target);
+  const { index, pages } = boxNow(typed, slides, target);
   if (!splitSlides(text).length) return { typed: { index, text, pages }, markdown };
   const next = assembleMarkdown(markdown, [text], index, pages.length);
   const after = reportSlides(next);
@@ -42,7 +43,7 @@ export function typeText(markdown: string, typed: Typed | null, target: number, 
 }
 
 export function startComposing(typed: Typed | null, slides: string[], target: number): Typed {
-  const now = over(typed, slides, target);
+  const now = boxNow(typed, slides, target);
   return { ...now, composing: now.text };
 }
 

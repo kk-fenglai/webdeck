@@ -141,8 +141,9 @@ export function useDraft(o: {
 
   /** The text is this person's to save. */
   const toSave = (next: UndoRecord) => {
-    if (next === now.current) return;
+    const changed = next.text !== now.current.text;
     put(next);
+    if (!changed) return;
     unsaved.current = next.text;
     setState((s) => (s === "conflict" ? s : "pending"));
     remember();
@@ -214,6 +215,8 @@ export function useDraft(o: {
 
   return {
     markdown: record.text, state, error, conflict, deciding, unkept, ownEdit, move, decide,
+    /** The person left the text box. */
+    leftBox: () => put(now.current.left()),
     /** Why there is nothing to undo or redo; null when there is. */
     none: (way: Way) => record.none(way),
     save: () => flush(),
