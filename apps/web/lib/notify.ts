@@ -39,11 +39,10 @@ export async function setMailAlerts(orgId: string, userId: string, enabled: bool
  * Once they have left the company only its robots do, or its admins by mail when no robot of its can be sent to.
  */
 async function recipients(orgId: string, ownerId: string) {
-  const [channels, people] = await Promise.all([
-    db.select().from(notifyChannels).where(eq(notifyChannels.orgId, orgId)),
-    db.select({ id: users.id, email: users.email }).from(members).innerJoin(users, eq(users.id, members.userId))
-      .where(and(eq(members.orgId, orgId), or(eq(members.userId, ownerId), eq(members.role, "admin")))),
-  ]);
+  // One after the other. With the people read first, a removal in between would leave them here and their mail switch gone, which reads as on.
+  const channels = await db.select().from(notifyChannels).where(eq(notifyChannels.orgId, orgId));
+  const people = await db.select({ id: users.id, email: users.email }).from(members).innerJoin(users, eq(users.id, members.userId))
+    .where(and(eq(members.orgId, orgId), or(eq(members.userId, ownerId), eq(members.role, "admin"))));
   const owner = people.find((p) => p.id === ownerId);
   const robots = channels.flatMap(({ type, userId, enabled, config: { webhook } }) =>
     type !== "email" && enabled && webhook && (!userId || userId === owner?.id) ? [{ type, webhook }] : []);
