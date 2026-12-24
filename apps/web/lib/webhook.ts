@@ -27,6 +27,9 @@ export const TEST_TITLE = `${ROBOT_KEYWORD} 测试消息`;
 /** Why nothing was sent to a stored address that robotAddress refuses. Also the code of the sentence people read (lib/i18n/errors.ts). */
 export const WRONG_ADDRESS = "robot.address";
 
+/** DingTalk's answer when a robot's security settings refuse a message: its keywords, a signature or the sender's address. https://open.dingtalk.com/document/development/custom-robots-send-group-messages */
+export const DINGTALK_REFUSED = "errcode 310000";
+
 /** Who may test and remove a robot: whoever added it for themselves, and admins. */
 export const mayManageRobot = (c: { userId: string | null }, m: { user: { id: string }; member: { role: string } }) => c.userId === m.user.id || m.member.role === "admin";
 

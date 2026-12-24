@@ -39,7 +39,7 @@ export function ApiTokens({ space, tokens, endpoint }: { space: string; tokens: 
     await revokeApiToken(id);
     router.refresh();
   };
-  const command = fresh ? `claude mcp add --transport http webdeck ${endpoint} --header "Authorization: Bearer ${fresh}"` : "";
+  const command = fresh ? `claude mcp add --transport http allpage ${endpoint} --header "Authorization: Bearer ${fresh}"` : "";
 
   return (
     <SettingsSection title={t("访问令牌")} description={t("让 Claude 以你的身份新建、修改和发布你的网页。令牌等同于你本人，不要交给别人，也不要放进代码仓库。")}>

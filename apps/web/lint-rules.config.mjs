@@ -235,17 +235,27 @@ const oneWayOut = {
 };
 
 const nameMessage = "The product is called Allpage. WebDeck is its former name: people must not read it anywhere. Where the program has to know it, add the file and the exact text to FORMER_NAME_STAYS in lint-rules.config.mjs, with the reason.";
-/** Each text that may still have the former name, and why. */
+/** The former name in a string, but not where it is part of a package, a key, an event or an address. */
+const formerName = /WebDeck|WEBDECK|(?<![\w@/:.["-])webdeck(?![\w:/.-])/;
+/** Each text that may still have the former name, and why: a whole text, or a word inside one. */
 const FORMER_NAME_STAYS = [
   { file: "lib/author.ts", text: "WebDeck 用户" }, { file: "lib/author.ts", text: "WebDeck user" }, // stored as the name of spaces whose person gave none
   { file: "lib/i18n/errors.ts", text: "WebDeck" }, // in sentences stored as the reason something failed
+  // tells those who set the old keyword in DingTalk to change it; goes with the last step of the rename
+  { file: "app/(admin)/settings/account/page.tsx", text: "以前在钉钉把关键词设成 WebDeck 的，请到钉钉改成 Allpage，否则可能收不到提醒。" },
+  { file: "lib/i18n/dict/settings.ts", text: "以前在钉钉把关键词设成 WebDeck 的，请到钉钉改成 Allpage，否则可能收不到提醒。" },
+  { file: "lib/i18n/dict/settings.ts", text: "If you set the keyword to WebDeck in DingTalk before, change it to Allpage there. Otherwise alerts may not arrive." },
+  { file: "lib/connector/protocol.ts", word: "$WEBDECK_TOKEN" }, // people have their token in a variable of this name
+  { file: "lib/connector/protocol.ts", text: "webdeck" }, // serverInfo.name, by which connected apps may know this server
 ];
 
 const oneName = {
   create(context) {
     const file = relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/");
-    const check = (node, value, name = /WebDeck/) => {
-      if (typeof value === "string" && name.test(value) && !FORMER_NAME_STAYS.some((e) => e.file === file && e.text === value)) context.report({ node, message: nameMessage });
+    const stays = FORMER_NAME_STAYS.filter((e) => e.file === file);
+    const check = (node, value, name = formerName) => {
+      if (typeof value !== "string" || stays.some((e) => e.text === value)) return;
+      if (name.test(stays.reduce((rest, e) => (e.word ? rest.replaceAll(e.word, "") : rest), value))) context.report({ node, message: nameMessage });
     };
     return {
       Literal: (node) => check(node, node.value),

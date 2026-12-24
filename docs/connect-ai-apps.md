@@ -66,10 +66,10 @@ AI 应用只在你明确说要删除时才删除，只能删你自己创建的�
 生成令牌后，页面上会给出一条完整的命令，复制后在终端里执行：
 
 ```bash
-claude mcp add --transport http webdeck <Allpage 地址>/api/mcp --header "Authorization: Bearer <你的令牌>"
+claude mcp add --transport http allpage <Allpage 地址>/api/mcp --header "Authorization: Bearer <你的令牌>"
 ```
 
-这条命令默认只对当前目录的项目生效。想在所有项目里都能用，加上 `--scope user`。执行 `claude mcp list`，看到 `webdeck` 一行显示已连接，就接上了。
+这条命令默认只对当前目录的项目生效。想在所有项目里都能用，加上 `--scope user`。执行 `claude mcp list`，看到 `allpage` 一行显示已连接，就接上了。
 
 ### Cursor
 
@@ -80,7 +80,7 @@ claude mcp add --transport http webdeck <Allpage 地址>/api/mcp --header "Autho
 ```json
 {
   "mcpServers": {
-    "webdeck": {
+    "allpage": {
       "url": "<Allpage 地址>/api/mcp",
       "headers": { "Authorization": "Bearer <你的令牌>" }
     }
@@ -88,7 +88,7 @@ claude mcp add --transport http webdeck <Allpage 地址>/api/mcp --header "Autho
 }
 ```
 
-保存后在 Cursor 的“设置 → MCP”里确认 `webdeck` 已连接。
+保存后在 Cursor 的“设置 → MCP”里确认 `allpage` 已连接。
 
 ### Codex
 
@@ -99,7 +99,7 @@ Codex 调用会改动内容的工具前要你点同意。用 `codex exec` 无人
 先把令牌放进环境变量 `WEBDECK_TOKEN`（见下面“上传文件”一节），再在 `~/.codex/config.toml` 里加入：
 
 ```toml
-[mcp_servers.webdeck]
+[mcp_servers.allpage]
 url = "<Allpage 地址>/api/mcp"
 bearer_token_env_var = "WEBDECK_TOKEN"
 ```
@@ -113,7 +113,7 @@ WorkBuddy 是桌面应用。在 `~/.workbuddy/mcp.json` 里加入：
 ```json
 {
   "mcpServers": {
-    "webdeck": {
+    "allpage": {
       "type": "http",
       "url": "<Allpage 地址>/api/mcp",
       "headers": { "Authorization": "Bearer <你的令牌>" }
@@ -144,7 +144,7 @@ WorkBuddy 的官方文档要求正式使用时地址必须是 `https://`。
 ```json
 {
   "mcpServers": {
-    "webdeck": {
+    "allpage": {
       "command": "npx",
       "args": ["mcp-remote", "<Allpage 地址>/api/mcp", "--header", "Authorization:${WEBDECK_AUTH}"],
       "env": { "WEBDECK_AUTH": "Bearer <你的令牌>" }
