@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckMessages, deckSources, deckTranslations, deckVersions, departments, knowledgeFiles, publicationLangs, publications, users } from "@/lib/db/schema";
 import { requireProject } from "@/lib/tenant";
@@ -13,6 +13,8 @@ import { AnalyticsPanel } from "./analytics-panel";
 import { TranslationsPanel } from "./translations-panel";
 import { loadDeckData } from "@/lib/slides/store";
 import { liveIsOutdated } from "@/lib/slides/live";
+import { listVersions } from "@/lib/slides/versions";
+import { closedReason } from "@/lib/gate";
 import { markOf, publishMark } from "@/lib/slides/draft";
 import { slidePlaceholders } from "@/lib/slides/placeholders";
 import { lockView } from "@/lib/pages/lock";
@@ -47,7 +49,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
     loadDeckData(deck.id),
     db.select().from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
     db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name }).from(deckSources).innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deck.id)),
-    db.select({ id: deckVersions.id, version: deckVersions.version, note: deckVersions.note, createdAt: deckVersions.createdAt, slideTitles: deckVersions.slideTitles }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(30),
+    listVersions(deck),
     db.select().from(publications).where(eq(publications.deckId, deck.id)).limit(1),
     deck.departmentId ? db.select({ name: departments.name }).from(departments).where(eq(departments.id, deck.departmentId)).limit(1) : Promise.resolve([]),
     db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, deck.ownerId)).limit(1),
@@ -101,7 +103,8 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
       access={access}
       watermark={watermark}
       brand={{ primary: m.org.brand.primary, secondary: m.org.brand.secondary }}
-      versions={versions.map((v) => ({ version: v.version, note: v.note ?? "", at: v.createdAt.toISOString() }))}
+      versions={versions}
+      liveVersion={pub && !closedReason(pub) ? pub.version : null}
       currentVersion={current?.version ?? null}
       publication={live ? { url: shareUrl(live.slug), version: live.version, outdated } : null}
       lock={lock}

@@ -9,6 +9,7 @@ import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/
 import { ReportDataPanel } from "@/components/slides-data-panel";
 import { ReportInfo } from "@/components/slides-info";
 import { VersionList } from "@/components/slides-menus";
+import type { VersionRow } from "@/lib/slides/version-list";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
 import { StudioShell } from "@/components/studio/studio-shell";
 import { useHistory } from "@/components/studio/use-history";
@@ -37,7 +38,7 @@ import { removeSlide, reportSlides } from "@/lib/slides/turn";
 import { UserError } from "@/lib/errors";
 import { savePdf } from "@/lib/slides/pdf-client";
 import { markFailedTurns, parseSse, previewMarkdown, streamingData } from "@/lib/slides/studio";
-import { deleteReport, restoreSlidesVersion, setReportTheme, submitReport } from "@/app/(admin)/slides/actions";
+import { deleteReport, earlierVersions, restoreSlidesVersion, setReportTheme, submitReport } from "@/app/(admin)/slides/actions";
 import { msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
 
 export type StudioMessage = {
@@ -89,7 +90,10 @@ export type StudioProps = {
   /** Watermark text over the preview (space or company setting), or null. */
   watermark: { name: string; date: string } | null;
   brand: { primary?: string; secondary?: string };
-  versions: { version: number; note: string; at: string }[];
+  /** The newest ones, newest first. */
+  versions: VersionRow[];
+  /** The version the link opens now; null when there is no link or it is closed. */
+  liveVersion: number | null;
   /** The version the slides are at, or were changed by hand from. */
   currentVersion: number | null;
   /** `outdated`: the slides changed since the link was published. */
@@ -681,7 +685,7 @@ export function SlidesStudio(props: StudioProps) {
       </>}
 
       <Dialog open={dialog === "versions"} onClose={() => setDialog(null)} title={label("versions")}>
-        <VersionList versions={props.versions} current={props.currentVersion} restore={canEdit ? (v) => void restore(v) : undefined} busy={restoring || generating} />
+        <VersionList versions={props.versions} earlier={(before) => earlierVersions(deck.id, before)} current={props.currentVersion} live={props.liveVersion} restore={canEdit ? (v) => void restore(v.version) : undefined} busy={restoring || generating} />
       </Dialog>
 
       <Dialog open={dialog === "theme"} onClose={() => setDialog(null)} title={label("theme")}>

@@ -234,6 +234,9 @@ export const REPORTS: Record<string, string> = {
   "已回退到第 {n} 版。": "Restored version {n}.",
   "回退前的内容是第 {m} 版。": "What was here before is version {m}.",
   "回退到第 {n} 版@button": "Restore version {n}",
+  // the version list
+  更早的版本: "Earlier versions",
+  发布过: "Published before",
   "删除第 {n} 页？": "Delete slide {n}?",
   // formerly the proposal form's, still used by the studio and its actions
   客户公司: "Buyer company",
