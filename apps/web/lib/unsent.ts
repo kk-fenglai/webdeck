@@ -42,3 +42,26 @@ export function readUnsentText(value: unknown): UnsentText | null {
   if (!v || typeof v.text !== "string" || typeof v.base !== "string" || typeof v.mark !== "string" || typeof v.changedAt !== "string") return null;
   return { text: v.text, base: v.base, mark: v.mark, changedAt: v.changedAt, sent: Array.isArray(v.sent) ? v.sent.filter((s) => typeof s === "string") : [] };
 }
+
+/** A request on its way: `after` is the last message the server had before it, `files` the ids it was sent with. */
+export type SentRequest = { message: string; after: string | null; files: string[] };
+/**
+ * What is in the composer and what the server has not confirmed. Of the files beside it, the ids of those it had already
+ * (`there`), and the names of those still uploading (`coming`).
+ */
+export type UnsentRequest = { text: string; sent: SentRequest[]; there: string[]; coming: string[] };
+
+const strings = (v: unknown) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === "string") : []);
+export function readUnsentRequest(value: unknown): UnsentRequest | null {
+  const v = value as Partial<UnsentRequest> | null;
+  if (!v || typeof v.text !== "string") return null;
+  const sent = (Array.isArray(v.sent) ? v.sent as Partial<SentRequest>[] : []).flatMap((s) => (typeof s?.message === "string" ? [{ message: s.message, after: typeof s.after === "string" ? s.after : null, files: strings(s.files) }] : []));
+  return { text: v.text, sent, there: strings(v.there), coming: strings(v.coming) };
+}
+
+/** Whether the server has the request after all: its words, sent by hand before, may stand further up. */
+export function arrived(messages: { id: string; role: "user" | "assistant"; content: string }[], { message, after }: SentRequest): boolean {
+  const last = messages.findIndex((m) => m.id === after);
+  if (after !== null && last < 0) return false;
+  return messages.slice(last + 1).some((m) => m.role === "user" && m.content === message);
+}
