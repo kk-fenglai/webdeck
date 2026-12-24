@@ -25,7 +25,7 @@ var src=(new URLSearchParams(location.search).get("s"))||(/whatsapp/i.test(docum
 function push(type,data){var e={t:type,ts:Date.now()};if(data)for(var k in data)e[k]=data[k];q.push(e);if(!timer)timer=setTimeout(flush,4000)}
 function flush(sync){clearTimeout(timer);timer=null;if(!q.length||!C.visit){q=[];return}
 var body=JSON.stringify({token:C.visit,v:C.version,vid:vid,src:src,lang:navigator.language,dl:document.documentElement.lang,sw:screen.width,sh:screen.height,tz:(Intl.DateTimeFormat().resolvedOptions()||{}).timeZone,mode:(window.webdeck&&window.webdeck.mode)||"",ev:q});q=[];
-if(navigator.sendBeacon&&(sync||body.length<60000)){try{navigator.sendBeacon(C.endpoint,body);return}catch(e){}}
+if(navigator.sendBeacon&&(sync||body.length<60000)){try{navigator.sendBeacon(C.endpoint,new Blob([body],{type:"text/plain"}));return}catch(e){}}
 try{fetch(C.endpoint,{method:"POST",body:body,keepalive:true,headers:{"content-type":"text/plain"}})}catch(e){}}
 function enter(i){cur=i;reading=!document.hidden;entered=Date.now();push("enter",{s:i})}
 function leave(){if(!reading)return;reading=false;push("leave",{s:cur,d:Date.now()-entered,sc:maxScroll});}
