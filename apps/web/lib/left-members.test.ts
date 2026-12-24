@@ -170,6 +170,26 @@ test("an alert with nobody to go to leaves no record and uses up none of the hou
   assert.deepEqual(await db.select().from(notifications), []);
 });
 
+test("someone who turned mail off gets none either when they are removed while an alert looks up who to tell", async () => {
+  await robots(["mine", "lin"]);
+  await mailSwitch("lin", false);
+  const select = db.select.bind(db) as (...fields: unknown[]) => { from: (table: unknown) => unknown };
+  let removed = false;
+  // the company's channels are read a moment later than asked for, and the removal is done by then
+  const spy = mock.method(db, "select", (...fields: unknown[]) => {
+    const query = select(...fields), from = query.from.bind(query);
+    query.from = (table) => {
+      const rows = from(table) as { where: (w: unknown) => PromiseLike<unknown> };
+      if (table !== notifyChannels || removed) return rows;
+      removed = true;
+      return { where: async (w: unknown) => { await remove(); return rows.where(w); } };
+    };
+    return query;
+  });
+  try { assert.deepEqual(await told("a"), ["boss2@example.com", "boss@example.com"]); } finally { spy.mock.restore(); }
+  assert.ok(removed);
+});
+
 /** All that a person has in a company, by its table. */
 const TABLES = { members, api_tokens: apiTokens, department_members: departmentMembers, deck_permissions: deckPermissions, notify_channels: notifyChannels, decks } as const;
 const all = async (): Promise<Record<string, string[]>> => Object.fromEntries(await Promise.all(Object.entries(TABLES).map(async ([name, t]) => [name, (await db.select().from(t as typeof members)).map((r) => JSON.stringify(r)).sort()])));
