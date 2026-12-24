@@ -1,0 +1,47 @@
+# Temporary: what empties WebKit's undo in the studio's "Advanced" box, in real browsers, for fix/advanced-undo. Removed again before it merges.
+# No database, no server of ours and no secrets: the real studio is one page here, and what it asks of the server is answered in the page.
+name: advanced-undo-walk
+
+on:
+  push:
+    branches: [fix/advanced-undo]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: advanced-undo-walk-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  causes:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: browsers and the studio
+        run: |
+          node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium firefox webkit > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
+          node packages/deck/scripts/gen-runtime.mjs
+          node scripts/advanced-undo-walk/build.mjs "$RUNNER_TEMP/built"
+          wait $browser || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+      # It measures. It is red only when a browser does not get to the end.
+      - name: webkit
+        if: ${{ !cancelled() }}
+        run: timeout 240 node --import tsx scripts/advanced-undo-walk/causes.mts webkit "$RUNNER_TEMP/built"
+      - name: firefox and chromium
+        if: ${{ !cancelled() }}
+        run: |
+          timeout 240 node --import tsx scripts/advanced-undo-walk/causes.mts firefox "$RUNNER_TEMP/built" > "$RUNNER_TEMP/firefox.txt" 2>&1 & firefox=$!
+          failed=0
+          timeout 240 node --import tsx scripts/advanced-undo-walk/causes.mts chromium "$RUNNER_TEMP/built" || failed=1
+          wait $firefox || failed=1
+          cat "$RUNNER_TEMP/firefox.txt"
+          exit $failed
