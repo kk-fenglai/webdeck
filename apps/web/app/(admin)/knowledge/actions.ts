@@ -22,14 +22,17 @@ import { extractCardsForFile } from "@/lib/ai/extract";
 import { internalFields, isInternalName } from "@/lib/knowledge/internal";
 import { errorQuery, msg, type Message } from "@/lib/i18n/errors";
 
-/** Reads and extracts files the browser already sent to storage (keys from /api/uploads). The form itself lists files it could not send. */
-export async function addUploads(space: string, keys: string[]) {
+/**
+ * Reads and extracts files the browser already sent to storage (keys from /api/uploads); `missing` are the keys with no
+ * file. It must not redirect: the form waits for the answer, and Next.js rejects the call of an action that redirects.
+ */
+export async function addUploads(space: string, keys: string[]): Promise<{ missing: string[] }> {
   const m = await requireSpace(space);
   const ids: string[] = [];
-  let missing = false;
+  const missing: string[] = [];
   for (const key of keys) {
     const f = await takeUpload(m.org.id, key);
-    if (!f) { missing = true; continue; }
+    if (!f) { missing.push(key); continue; }
     let kind = kindFromName(f.name, f.mime ?? "");
     let pages: PageText[] = [];
     let status: "uploaded" | "failed" = "uploaded"; let err: Message | null = null;
@@ -39,7 +42,7 @@ export async function addUploads(space: string, keys: string[]) {
   }
   if (ids.length) after(async () => { for (const id of ids) await extractCardsForFile(id); });
   revalidatePath("/knowledge");
-  redirect(`/knowledge${missing ? `?${errorQuery(msg("upload.someMissing"))}` : ids.length ? "?queued=" + ids.length : ""}`);
+  return { missing };
 }
 
 export async function importUrl(space: string, formData: FormData) {
@@ -53,10 +56,14 @@ export async function importUrl(space: string, formData: FormData) {
   } catch (e) {
     redirect(`/knowledge?${errorQuery(msg("url.failed", { reason: describeFailure(e, msg("read.internal"), { stage: "import url" }) }))}`);
   }
-  const id = row!.id;
+  extractLater(row!.id);
+}
+
+/** Extracts the file once the page has come back, which shows it on its way. */
+function extractLater(id: string): never {
   after(() => extractCardsForFile(id));
   revalidatePath("/knowledge");
-  redirect("/knowledge?queued=1");
+  redirect("/knowledge");
 }
 
 export async function reextract(space: string, formData: FormData) {
@@ -65,10 +72,8 @@ export async function reextract(space: string, formData: FormData) {
   // source files of slides belong to their slides, never to the knowledge base
   const [f] = await db.select({ id: knowledgeFiles.id }).from(knowledgeFiles).where(and(eq(knowledgeFiles.id, id), eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.purpose, "knowledge"))).limit(1);
   if (!f) return;
-  await db.update(knowledgeFiles).set({ status: "extracting", error: null }).where(eq(knowledgeFiles.id, id));
-  after(() => extractCardsForFile(id));
-  revalidatePath("/knowledge");
-  redirect("/knowledge?queued=1");
+  await db.update(knowledgeFiles).set({ status: "extracting", error: null, updatedAt: new Date() }).where(eq(knowledgeFiles.id, id));
+  extractLater(id);
 }
 
 /** Extracts a file again with one of the internal columns that were left out, and with those added back before it. */
@@ -79,10 +84,8 @@ export async function addColumnBack(space: string, formData: FormData) {
   if (f?.error?.code !== "cards.skipped" || !f.error.params.columns.includes(column) || !isInternalName(column)) return;
   const cards = await db.select({ specs: productCards.specs }).from(productCards).where(eq(productCards.fileId, id));
   const columns = [...new Set([...cards.flatMap((c) => Object.keys(c.specs)).filter(isInternalName), column])];
-  await db.update(knowledgeFiles).set({ status: "extracting", error: msg("cards.adding", { columns }) }).where(eq(knowledgeFiles.id, id));
-  after(() => extractCardsForFile(id));
-  revalidatePath("/knowledge");
-  redirect("/knowledge?queued=1");
+  await db.update(knowledgeFiles).set({ status: "extracting", error: msg("cards.adding", { columns }), updatedAt: new Date() }).where(eq(knowledgeFiles.id, id));
+  extractLater(id);
 }
 
 export async function deleteFile(space: string, formData: FormData) {
