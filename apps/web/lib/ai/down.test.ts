@@ -5,10 +5,7 @@ import { ask, call, GOOD, model, project, routes, turn, viewer, who, type Refusa
 import { actAs, form } from "../test-session";
 import test, { beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
-import { createElement, isValidElement, type ReactNode } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
-import { I18nProvider } from "@/components/i18n";
+import { isValidElement, type ReactNode } from "react";
 import { db } from "../db";
 import { decks, deckTranslations, generations, knowledgeFiles, members, orgs, users } from "../db/schema";
 import { eq, sql } from "drizzle-orm";
@@ -116,12 +113,12 @@ test("the sentence has none of the words that are for the operator", () => {
 
 // ---------- what everyone else is told ----------
 
-/** Every string in what a server component returned, client components left closed; the home page's box is drawn, with whether it may send. */
+/** Every string and every AI state in what a server component returned, client components left closed. */
 function shown(node: ReactNode, out: string[] = []): string[] {
   if (typeof node === "string") out.push(node);
   else if (Array.isArray(node)) node.forEach((n) => shown(n, out));
   else if (isValidElement(node)) for (const [name, value] of Object.entries(node.props as Record<string, unknown>)) {
-    if (name === "aiAvailable") out.push(`may send:${value}`, renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never }, createElement(I18nProvider, { lang: "zh" } as never, node))));
+    if (name === "ai") out.push(`ai:${value}`);
     else if (name !== "className" && (isValidElement(value) || Array.isArray(value) || name === "children")) shown(value as ReactNode, out);
   }
   return out;
@@ -140,19 +137,15 @@ const halfAnHourLater = async () => {
 };
 const failedRow = (over: Partial<typeof generations.$inferInsert> = {}) => row({ status: "failed", error: { code: "ai.unavailable" }, ...over });
 
-const LOCKED = /AI 暂时用不了，现在不能生成/;
-
-test("after a failure the knowledge base says so until the next success; the home page says nothing and lets one send", async () => {
-  const before = await home();
-  assert.match(before, /may send:true/);
+test("after a failure the home page and the knowledge base say so, and after the next success they do not", async () => {
+  assert.match(await home(), /ai:ok/);
   model.refuse = NO_CREDIT;
   await WAYS.slides();
-  const page = await home();
-  assert.match(page, /may send:true[^]*<textarea/);
-  assert.doesNotMatch(page, /官网|用不了|写不了|note-warn/);
+  assert.match(await home(), /ai:down/);
   assert.match(await knowledge(), /AI 暂时用不了.*请联系技术支持/);
   model.refuse = null;
   assert.equal(await WAYS.slides(), null);
+  assert.match(await home(), /ai:ok/);
   assert.doesNotMatch(await knowledge(), /AI 暂时用不了/);
 });
 
@@ -186,12 +179,15 @@ test("a refusal that does not say why stays with the person it happened to: nobo
   assert.deepEqual([sentence("zh", message), sentence("en", message)], [UNCLEAR.zh, UNCLEAR.en]);
   const [kept] = await db.select().from(deckMessages).where(eq(deckMessages.deckId, id));
   assert.deepEqual([kept.content, kept.attachments], ["给客户做一份报价", [file.id]]);
-  for (const person of [stranger, viewer(), who().user.id]) assert.doesNotMatch(await knowledge(person), /AI 暂时用不了/);
+  for (const person of [stranger, viewer(), who().user.id]) {
+    assert.match(await home(person), /ai:ok/);
+    assert.doesNotMatch(await knowledge(person), /AI 暂时用不了/);
+  }
   model.refuse = NO_CREDIT;
   await WAYS.slides();
   model.refuse = { status: 403 };
   await WAYS.slides();
-  assert.match(await knowledge(stranger), /AI 暂时用不了/, "the site's own problem is not over");
+  assert.match(await home(stranger), /ai:down/, "the site's own problem is not over");
 });
 
 test("what was done without the AI does not count as the AI working: a price list, a generation that only began", async () => {
@@ -209,9 +205,7 @@ test("without a key the answer is there at once, whatever the last results were"
   delete process.env.OPENAI_API_KEY;
   try {
     assert.equal(await state(), "unconfigured");
-    const page = await home();
-    assert.match(page, /may send:false/);
-    assert.match(page, LOCKED);
+    assert.match(await home(), /ai:unconfigured/);
     mock.method(db, "select", () => { throw new Error("the database was asked"); });
     assert.equal(await state(), "unconfigured");
   } finally { process.env.OPENAI_API_KEY = key; }
@@ -232,15 +226,12 @@ test("when the records cannot be read, or not soon, pages open as if nothing wer
     // only the question about the AI fails; it is the one that is asked first and names the status alone
     const select = mock.method(db, "select", ((fields?: Record<string, unknown>) => (fields && "status" in fields && Object.keys(fields).length <= 2 ? chain : real(fields as never))) as never);
     try {
-      logged.length = 0;
-      assert.match(await soon(home()), /may send:true/);
-      assert.doesNotMatch(logged.join(), /AI state/, "the home page does not ask");
       assert.equal(await soon(state()), "ok");
-      assert.doesNotMatch(await soon(knowledge()), /AI 暂时用不了/);
-      assert.match(logged.join(), /AI state/);
-      assert.doesNotMatch(logged.join(), /PROVIDER-WORDS/);
+      assert.match(await soon(home()), /ai:ok/);
     } finally { select.mock.restore(); }
   }
+  assert.doesNotMatch(logged.join(), /PROVIDER-WORDS/);
+  assert.match(logged.join(), /AI state/);
 });
 
 // ---------- failures from before, read again ----------
