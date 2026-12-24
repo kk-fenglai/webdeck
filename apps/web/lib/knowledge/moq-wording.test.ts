@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { db } from "../db";
 import { knowledgeFiles, members, orgs, productCards, users } from "../db/schema";
+import { GUIDES } from "../guides";
 import { DICT } from "../i18n/dict";
 import { cardLine } from "./cards";
 import { COL } from "./table-header";
@@ -41,8 +42,9 @@ test("the product cards say 起订量 in Chinese and MOQ in English", async () =
   assert.doesNotMatch(en, /起订量/);
 });
 
-test("no Chinese text of the interface says MOQ", () => {
-  assert.deepEqual(Object.keys(DICT).filter((k) => /[一-鿿]/.test(k) && /moq/i.test(k)), []);
+test("no Chinese text of the interface or its guides says MOQ", () => {
+  const guides = GUIDES.flatMap((g) => [g.tag, g.title, g.note, g.intro, ...g.steps.flatMap((s) => [s.title, s.body]), ...g.tips].map((text) => text.zh));
+  assert.deepEqual([...Object.keys(DICT).filter((k) => /[一-鿿]/.test(k)), ...guides].filter((zh) => /moq/i.test(zh)), []);
 });
 
 test("a table column is known by either name, and the prompt still says moq", () => {
