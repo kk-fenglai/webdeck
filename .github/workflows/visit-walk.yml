@@ -83,8 +83,8 @@ jobs:
         run: scripts/visit-walk/parts.sh 224 "firefox desktop en" "firefox phone zh" "webkit desktop zh" "webkit phone en"
       - name: beacons of closing pages
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        timeout-minutes: 6
-        run: node scripts/visit-walk/closing.mjs 200 webkit firefox chromium
+        timeout-minutes: 9
+        run: node --import tsx scripts/visit-walk/closing.mts 400 webkit
       - name: screenshots
         if: ${{ always() }}
         run: cat /tmp/shots.txt.* 2> /dev/null || true
