@@ -34,7 +34,7 @@ test("a rejected key reads the same, and the log says so without quoting the pro
 test("the message is in both languages and free of setup terms, also after a prefix", () => {
   const translation = msg("translate.failed", { reason: msg("ai.unavailable") });
   for (const s of [sentence("zh", translation), sentence("en", translation), sentence("en", msg("ai.unavailable"))]) assert.doesNotMatch(s, /密钥|配置|API|\bkey\b/i);
-  assert.match(sentence("en", translation), /^Translation failed: The AI isn't available/);
+  assert.match(sentence("en", translation), /^Translation failed: There's a problem with our website/);
 });
 
 const h = new Headers({ "x-request-id": "req-1" });
@@ -47,8 +47,8 @@ const FAILURES: [name: string, e: unknown, shown: RegExp][] = [
   ["a rate limit", new OpenAI.RateLimitError(429, { message: "Rate limit exceeded" }, undefined, h), /过一两分钟再试/],
   ["a rate limit while streaming", new OpenAI.APIError(undefined, { code: 429, message: "Rate limit exceeded" }, undefined, h), /过一两分钟再试/],
   ["a rejected request", new OpenAI.BadRequestError(400, { message: "Invalid prompt: SECRET-TEXT" }, undefined, h), /请减少文字或文件/],
-  ["no credit left", new OpenAI.APIError(402, { message: "Insufficient credits" }, undefined, h), /请联系网站管理员/],
-  ["moderation", new OpenAI.PermissionDeniedError(403, { message: "Flagged: SECRET-TEXT", metadata: { flagged_input: "SECRET-TEXT" } }, undefined, h), /请联系网站管理员/],
+  ["no credit left", new OpenAI.APIError(402, { message: "Insufficient credits" }, undefined, h), /请联系技术支持/],
+  ["moderation", new OpenAI.PermissionDeniedError(403, { message: "Flagged: SECRET-TEXT", metadata: { flagged_input: "SECRET-TEXT" } }, undefined, h), /换个说法/],
   ["a server error", new OpenAI.InternalServerError(503, { message: "Service unavailable" }, undefined, h), /请再试一次.*联系网站管理员/],
   ["an error object without a message", new OpenAI.InternalServerError(500, { input: "SECRET-TEXT" }, undefined, h), /请再试一次/],
   ["an answer over its limit", new LengthFinishReasonError(), /请减少内容/],

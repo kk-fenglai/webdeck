@@ -2,7 +2,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { glossary, knowledgeFiles, productCards, type CardSource } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
-import { aiAvailable, MOCK } from "@/lib/ai/client";
+import { aiState, MOCK } from "@/lib/ai/client";
 import { noCardsReason } from "@/lib/ai/extract";
 import { reextractWarnings } from "@/lib/knowledge/reextract-warning";
 import { FIELD_LABELS, SPEC_FIELD } from "@/lib/knowledge/cards";
@@ -19,7 +19,7 @@ import { TermForm } from "./term-form";
 import { UploadForm } from "./upload-form";
 import { FormCheck, FormInput, SaveButton, SaveForm } from "@/components/save-form";
 import { cardFields } from "@/lib/form-fields";
-import { errorInUrl, sentence } from "@/lib/i18n/errors";
+import { errorInUrl, saidNow, sentence } from "@/lib/i18n/errors";
 
 export async function generateMetadata() { return { title: (await getI18n()).t("知识库") }; }
 export const dynamic = "force-dynamic";
@@ -33,7 +33,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
   const space = m.org.id;
   const sp = await searchParams;
   const error = errorInUrl(sp.error);
-  const { t, lang, fmtDate } = await getI18n();
+  const [{ t, lang, fmtDate }, ai] = await Promise.all([getI18n(), aiState()]);
   const tab = sp.tab ?? "files";
   const files = await db.select().from(knowledgeFiles).where(and(eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.purpose, "knowledge"))).orderBy(desc(knowledgeFiles.createdAt));
   const cards = await db.select().from(productCards).where(eq(productCards.orgId, m.org.id)).orderBy(desc(productCards.updatedAt));
@@ -71,7 +71,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
       <PageHeader title={t("知识库")} eyebrow={m.org.name}>
         {t("把产品目录和报价单传上来，整理成产品卡片。AI 写页面时会引用与要求相关、「已审核」的卡片；幻灯片里引用的数字，可以在工作台的「数据」里看到来源。")}{MOCK && <span className="ml-2 pill ">{t("AI mock 模式")}</span>}
       </PageHeader>
-      {!aiAvailable() && <p className="mb-4 note-warn">{t("AI 暂时用不了，现在只有 Excel 和 CSV 能整理出产品卡片。PDF、PPT、Word 和网页会显示「失败」，请等 AI 恢复后再传。这不是你的问题；如果一直这样，请联系网站管理员。")}</p>}
+      {ai !== "ok" && <p className="mb-4 note-warn">{t("AI 暂时用不了，现在只有 Excel 和 CSV 能整理出产品卡片。PDF、PPT、Word 和网页会显示「失败」，请等 AI 恢复后再传。这不是你的问题；如果一直这样，请联系技术支持。")}</p>}
       {error && <p className="mb-4 note-warn">{sentence(lang, error)}</p>}
       {sp.queued && <p className="mb-4 note">{t("已收到，正在后台抽取产品卡片。刷新页面查看进度。")}</p>}
 
@@ -86,7 +86,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
       {tab === "files" && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_360px]">
           <section className="card p-0">
-            {files.length === 0 ? <div className="p-6"><Empty title={t("还没有资料")}>{t(aiAvailable() ? "上传一份产品目录 PDF 或报价 Excel，几分钟后刷新页面，就能在「产品卡片」里看到结果。" : "现在请先传 Excel 或 CSV 报价单，表头里要有「型号」「产品型号」或「货号」这样一列。传完刷新页面，就能在「产品卡片」里看到结果。")}</Empty></div> : (
+            {files.length === 0 ? <div className="p-6"><Empty title={t("还没有资料")}>{t(ai === "ok" ? "上传一份产品目录 PDF 或报价 Excel，几分钟后刷新页面，就能在「产品卡片」里看到结果。" : "现在请先传 Excel 或 CSV 报价单，表头里要有「型号」「产品型号」或「货号」这样一列。传完刷新页面，就能在「产品卡片」里看到结果。")}</Empty></div> : (
               <ul className="divide-y divide-line">
                 {files.map((f) => {
                   const [st, cls] = STATUS[f.status];
@@ -94,7 +94,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                     <li key={f.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-[14px]">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2"><span className="pill">{t(KIND[f.kind])}</span><span className="truncate font-medium">{f.kind === "url" ? <a href={f.sourceUrl!} target="_blank" rel="noopener" className="hover:text-text">{f.name}</a> : <a href={`/api/files/${f.id}`} target="_blank" className="hover:text-text">{f.name}</a>}</span></div>
-                        <div className="mt-0.5 text-[12px] text-muted">{f.kind !== "csv" && `${t(f.kind === "xlsx" ? "{n} 个工作表" : "{n} 页@file", { n: f.pageCount })} · `}{(f.size / 1024).toFixed(0)} KB · {fmtDate(f.createdAt)} · <span className={`pill ${cls}`}>{t(st)}</span>{f.status === "ready" && ` · ${t("{n} 张卡片", { n: f.cardsExtracted })}`}{f.error && f.error.code !== "cards.skipped" && <span className="text-text"> · {sentence(lang, f.error)}</span>}</div>
+                        <div className="mt-0.5 text-[12px] text-muted">{f.kind !== "csv" && `${t(f.kind === "xlsx" ? "{n} 个工作表" : "{n} 页@file", { n: f.pageCount })} · `}{(f.size / 1024).toFixed(0)} KB · {fmtDate(f.createdAt)} · <span className={`pill ${cls}`}>{t(st)}</span>{f.status === "ready" && ` · ${t("{n} 张卡片", { n: f.cardsExtracted })}`}{f.error && f.error.code !== "cards.skipped" && <span className="text-text"> · {sentence(lang, saidNow(f.error, ai))}</span>}</div>
                         {f.status === "ready" && f.cardsExtracted === 0 && <div className="mt-1 text-[12px]">{t(noCardsReason(f))}</div>}
                         {f.error?.code === "cards.skipped" && (
                           <div className="mt-2 text-[12px]">

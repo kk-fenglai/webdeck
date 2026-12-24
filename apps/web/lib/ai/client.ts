@@ -1,12 +1,13 @@
 import OpenAI from "openai";
 import { ContentFilterFinishReasonError, LengthFinishReasonError } from "openai/core/error";
+import { and, desc, eq, gte, or } from "drizzle-orm";
 import { zodResponseFormat } from "openai/helpers/zod";
 import type { z } from "zod";
 import { db } from "@/lib/db";
-import { generations } from "@/lib/db/schema";
+import { generations, orgs } from "@/lib/db/schema";
 import { filled } from "@/lib/env";
-import { logFailure, UserError, type At } from "@/lib/errors";
-import { msg, type Message } from "@/lib/i18n/errors";
+import { logFailure, UserError, withCode, type At } from "@/lib/errors";
+import { msg, SITE_PROBLEM, type AiState, type Message } from "@/lib/i18n/errors";
 
 /**
  * Every call goes to one OpenAI-compatible endpoint: OpenRouter by default, so any model it lists (Gemini, Claude, DeepSeek…)
@@ -35,14 +36,46 @@ class AiNotConfigured extends Error {
 }
 
 let reported = false;
-/** True when calls can be made (an API key is configured, or mock mode is on). When not, says why in the server log once. */
-export function aiAvailable() {
+/** Whether there is a key to call with, or mock mode is on; says so in the server log once when not. What people are told goes by aiState. */
+export function aiConfigured() {
   const available = MOCK || !!process.env.OPENAI_API_KEY;
   if (!available && !reported) {
     reported = true;
     logFailure("AI is unavailable: OPENAI_API_KEY is not set");
   }
   return available;
+}
+
+/** How long a refusal counts while nobody tries again: long enough not to vanish between two tries, short enough not to outlast the repair for long. */
+const DOWN_MS = 30 * 60_000;
+/** A page does not wait longer than this to say that the AI is down. */
+const STATE_WAIT_MS = 1000;
+
+/**
+ * Whether the AI can be used, for everyone on this site: it has one key. The run log says it, so every server knows and
+ * nothing is asked of the provider: the last call to MODEL that worked or was refused for the site's own reason decides.
+ * Only that is read, nothing of whose call it was. The pictures' models are left out; they can fail alone.
+ * "down" is a guess about the next call, so it must not stop anyone from trying: that is how the site learns that it works again.
+ */
+export async function aiState(): Promise<AiState> {
+  if (!aiConfigured()) return "unconfigured";
+  if (MOCK) return "ok";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, no) => { timer = setTimeout(() => no(withCode(new Error("too slow"), "too slow")), STATE_WAIT_MS); });
+  try {
+    // one company at a time, which the index on company and time answers; the table has no index on time alone
+    const last = db.select({ status: generations.status, at: generations.createdAt }).from(generations)
+      .where(and(eq(generations.orgId, orgs.id), gte(generations.createdAt, new Date(Date.now() - DOWN_MS)), eq(generations.model, MODEL),
+        or(eq(generations.status, "ok"), eq(generations.error, SITE_PROBLEM))))
+      .orderBy(desc(generations.createdAt)).limit(1).as("last");
+    const [run] = await Promise.race([db.select({ status: last.status }).from(orgs).crossJoinLateral(last).orderBy(desc(last.at)).limit(1), late]);
+    return run?.status === "failed" ? "down" : "ok";
+  } catch (e) {
+    logFailure("AI state", e);
+    return "ok";
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 let _client: OpenAI | null = null;
@@ -54,17 +87,27 @@ export function openai() {
 
 const usageOf = (u?: OpenAI.CompletionUsage | null): Usage | null => (u ? { input_tokens: u.prompt_tokens, output_tokens: u.completion_tokens } : null);
 
+/** OpenRouter can answer 200 with an error in place of the answer, or beside a part of it; the SDK takes that for an answer. */
+export function answered(r: OpenAI.ChatCompletion): OpenAI.ChatCompletion {
+  const { error, choices } = r as { error?: object; choices?: { error?: object }[] };
+  const refused = error ?? choices?.[0]?.error;
+  if (refused) throw new OpenAI.APIError(undefined, refused, undefined, undefined);
+  return r;
+}
+
 /** One request whose answer must match `schema`. Throws when the model refuses or returns something the schema rejects. */
 export async function structured<S extends z.ZodType>(schema: S, opts: { name: string; system: string; user: string; maxTokens: number; signal?: AbortSignal }): Promise<{ parsed: z.infer<S>; usage: Usage | null }> {
-  const r = await openai().chat.completions.parse({
+  const r = answered(await openai().chat.completions.create({
     model: MODEL, max_tokens: maxTokens(opts.maxTokens),
     response_format: zodResponseFormat(schema, opts.name),
     messages: [{ role: "system", content: opts.system }, { role: "user", content: opts.user }],
-  }, { signal: opts.signal });
-  const message = r.choices[0]?.message;
+  }, { signal: opts.signal }));
+  const { message, finish_reason: finish } = r.choices[0] ?? {};
+  if (finish === "length") throw new LengthFinishReasonError();
+  if (finish === "content_filter") throw new ContentFilterFinishReasonError();
   if (message?.refusal) throw new AiFailure(msg("ai.refused"));
-  if (!message?.parsed) throw new Error("the answer has no parsed content");
-  return { parsed: message.parsed as z.infer<S>, usage: usageOf(r.usage) };
+  if (!message?.content) throw new Error("the answer has no content");
+  return { parsed: schema.parse(JSON.parse(message.content)), usage: usageOf(r.usage) };
 }
 
 export type StreamEnd = { stop: "complete" | "truncated" | "refused"; usage: Usage | null };
@@ -88,7 +131,7 @@ export async function* streamText(opts: { system: string; messages: { role: "use
 
 /** Sends one picture with a prompt to VISION_MODEL and returns its text answer. */
 export async function describeImage(opts: { system: string; text: string; mime: string; data: Uint8Array; maxTokens: number; signal: AbortSignal }): Promise<{ text: string; usage: Usage | null }> {
-  const r = await openai().chat.completions.create({
+  const r = answered(await openai().chat.completions.create({
     model: VISION_MODEL, max_tokens: maxTokens(opts.maxTokens),
     messages: [
       { role: "system", content: opts.system },
@@ -97,14 +140,15 @@ export async function describeImage(opts: { system: string; text: string; mime: 
         { type: "text", text: opts.text },
       ] },
     ],
-  }, { signal: opts.signal, maxRetries: 1 });
+  }, { signal: opts.signal, maxRetries: 1 }));
   return { text: r.choices[0]?.message?.content ?? "", usage: usageOf(r.usage) };
 }
 
-export async function logRun(row: { orgId: string; deckId?: string | null; userId?: string | null; kind: typeof generations.$inferInsert.kind; input: Record<string, unknown>; model?: string; usage?: Usage | null; durationMs: number; status: "ok" | "failed"; error?: Message }) {
+/** Records a run. `model` is null when no model was asked: a run that is "ok" with a model says that the AI works (aiState). */
+export async function logRun(row: { orgId: string; deckId?: string | null; userId?: string | null; kind: typeof generations.$inferInsert.kind; input: Record<string, unknown>; model?: string | null; usage?: Usage | null; durationMs: number; status: "ok" | "failed"; error?: Message }) {
   try {
     await db.insert(generations).values({
-      orgId: row.orgId, deckId: row.deckId ?? null, userId: row.userId ?? null, kind: row.kind, input: row.input, model: row.model ?? (MOCK ? "mock" : MODEL),
+      orgId: row.orgId, deckId: row.deckId ?? null, userId: row.userId ?? null, kind: row.kind, input: row.input, model: row.model === undefined ? (MOCK ? "mock" : MODEL) : row.model,
       inputTokens: row.usage?.input_tokens ?? null, outputTokens: row.usage?.output_tokens ?? null, durationMs: row.durationMs, status: row.status, error: row.error,
     });
   } catch (e) { logFailure("logRun", e, { kind: row.kind, deck: row.deckId ?? undefined }); }
@@ -116,6 +160,31 @@ export const hitLengthLimit = (e: unknown) => e instanceof LengthFinishReasonErr
 /** The host calls go to; only the host, since an address can carry credentials. Names the provider when an error does not. */
 const API_HOST = URL.canParse(BASE_URL) ? new URL(BASE_URL).host : undefined;
 
+/** A 403 names one of these when a budget is used up; without one it does not say whose fault it is. */
+const USED_UP: unknown[] = ["openrouter_guardrail_budget", "openrouter_workspace_budget", "openrouter_key_limit"];
+
+/**
+ * Why a call was refused, as OpenRouter documents it (docs/api/reference/errors-and-debugging and limits):
+ * - "site": no credit, a refused key or no such model. Nothing the person can change, and it is so for everyone.
+ * - "held": requests in progress hold the credit, which comes back when they end.
+ * - "content": what was sent or written was declined.
+ * - "unclear": a missing permission and a guardrail's block of this one request read the same, so nobody else is told of it.
+ */
+function refusalOf(status: number | undefined, api: InstanceType<typeof OpenAI.APIError>): "site" | "held" | "content" | "unclear" | null {
+  const { reason, limit_source: limit, error_type: type, reasons, flagged_input: flagged, patterns } = (api.error as { metadata?: Record<string, unknown> | null } | undefined)?.metadata ?? {};
+  if (status === 402) {
+    // more than is left at all, unlike what is only held
+    if (reason === "weight_exceeds_budget") return "site";
+    return limit === "openrouter_in_flight_budget" || api.headers?.get("retry-after") ? "held" : "site";
+  }
+  if (status === 403) {
+    if (type === "content_policy_violation" || type === "refusal" || reasons || flagged || patterns) return "content";
+    return USED_UP.includes(limit) ? "site" : "unclear";
+  }
+  if (status === 404) return type === "image_not_found" ? "unclear" : "site";
+  return status === 401 ? "site" : null;
+}
+
 /**
  * What the person reads when a call failed: what happened and what to do, never the provider's own words. The server
  * log gets who failed and how, with `at`, where the call was made. The same reasons stand beside the chat's retry button,
@@ -125,7 +194,7 @@ export function describeAiError(e: unknown, at: At = {}): Message {
   if (e instanceof AiFailure) return e.said;
   if (e instanceof AiNotConfigured) {
     logFailure("AI is unavailable: OPENAI_API_KEY is not set");
-    return msg("ai.unavailable");
+    return SITE_PROBLEM;
   }
   const api = e instanceof OpenAI.APIError ? e : null;
   const provider = (api?.error as { metadata?: { provider_name?: unknown } } | undefined)?.metadata?.provider_name;
@@ -136,7 +205,7 @@ export function describeAiError(e: unknown, at: At = {}): Message {
   }) };
   if (e instanceof OpenAI.AuthenticationError) {
     logFailure("AI is unavailable: the provider rejected OPENAI_API_KEY (HTTP 401)", e, where);
-    return msg("ai.unavailable");
+    return SITE_PROBLEM;
   }
   // an error sent while streaming has no HTTP status; its code is one with some providers (OpenRouter)
   const status = api ? api.status ?? (Number(api.code) || undefined) : undefined;
@@ -144,9 +213,11 @@ export function describeAiError(e: unknown, at: At = {}): Message {
   if (e instanceof LengthFinishReasonError) return msg("ai.tooLong");
   if (e instanceof ContentFilterFinishReasonError) return msg("ai.refused");
   if (e instanceof OpenAI.APIConnectionError) return msg("ai.unreachable");
-  if (status === 429) return msg("ai.busy");
+  const refusal = api && refusalOf(status, api);
+  if (refusal === "site") return SITE_PROBLEM;
+  if (refusal === "content") return msg("ai.refused");
+  if (refusal === "unclear") return msg("ai.notAllowed");
+  if (refusal === "held" || status === 429) return msg("ai.busy");
   if (status === 400 || status === 413 || status === 422) return msg("ai.rejected");
-  // no credit, no access, no such model: nothing the person can change
-  if (status === 401 || status === 402 || status === 403 || status === 404) return msg("ai.unavailable");
   return msg(api && api.status === undefined ? "ai.interrupted" : "ai.failed");
 }
