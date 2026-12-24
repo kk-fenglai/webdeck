@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import type { decks, departments, glossary, members, orgs, productCards, publications, users } from "@/lib/db/schema";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import type { Fields } from "@/lib/form-edits";
+import { dayIn } from "@/lib/i18n/core";
+import { momentIn } from "@/lib/i18n/time-zone";
 import { SPEC_FIELD } from "@/lib/knowledge/cards";
 import { DEFAULT_DOC_DEFAULTS, DEFAULT_SPACE_SETTINGS } from "@/lib/slides/permissions-core";
 import type { SpaceSettings } from "@/lib/slides/types";
@@ -46,11 +48,19 @@ export const slidesInfoFields = (d: Pick<typeof decks.$inferSelect, "title" | "d
   ...pageInfoFields(d), period: d.period ?? "", customerName: d.customerName ?? "", customerCountry: d.customerCountry ?? "",
 });
 
-/** The day a link stops opening, as its date field shows it, and back. */
-const day = (d: Date | null | undefined) => d?.toISOString().slice(0, 10) ?? "";
-export const endOfDay = (date: string) => (date ? new Date(`${date}T23:59:59`) : null);
+/**
+ * The last second of a day in a time zone, or null when it cannot be kept and shown as that day: no such day, or a year
+ * that has not four digits, there or in UTC, as the database gets it. Counted back from the next day, because 23:59:59 comes twice where the clock goes back at midnight.
+ */
+export function endOfDay(date: string, timeZone: string): Date | null {
+  const start = Date.parse(`${date}T00:00:00Z`);
+  if (Number.isNaN(start)) return null;
+  const next = new Date(start + 86_400_000).toISOString().slice(0, -".000Z".length);
+  const end = new Date(momentIn(timeZone, next).getTime() - 1000);
+  return dayIn(timeZone, end) === date && end.getUTCFullYear() <= 9999 ? end : null;
+}
 const passwordMark = (hash: string) => createHash("sha256").update(hash).digest("hex").slice(0, 16);
-/** `password` never says the password: only that there is one, and which, so that a new one shows as a change. */
-export const linkFields = (p: Pick<typeof publications.$inferSelect, "expiresAt" | "requireEmail" | "passwordHash"> | null | undefined): Fields => ({
-  expiresAt: day(p?.expiresAt), requireEmail: box(p?.requireEmail ?? false), password: p?.passwordHash ? passwordMark(p.passwordHash) : "",
+/** `expiresAt` is the day the link stops opening in `timeZone`: a form is compared in the zone it was shown in. `password` never says the password: only that there is one, and which, so that a new one shows as a change. */
+export const linkFields = (p: Pick<typeof publications.$inferSelect, "expiresAt" | "requireEmail" | "passwordHash"> | null | undefined, timeZone: string): Fields => ({
+  expiresAt: p?.expiresAt ? dayIn(timeZone, p.expiresAt) : "", requireEmail: box(p?.requireEmail ?? false), password: p?.passwordHash ? passwordMark(p.passwordHash) : "",
 });

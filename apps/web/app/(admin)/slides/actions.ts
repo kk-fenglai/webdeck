@@ -243,13 +243,14 @@ async function formTarget(id: string, action: Action, tab: string) {
 /**
  * Publishes the current slides (Markdown, numbers and translations) to the short link, with the changes to the link's
  * password, expiry and email gate. Creating the link needs 可管理, an editor may publish to a live one, and only 可管理
- * changes the access settings (publishFromForm). `mark` says which slides and numbers the dialog was about.
+ * changes the access settings (publishFromForm). `mark` says which slides and numbers the dialog was about,
+ * `timeZone` in which one it showed its days.
  */
-export async function publishSlides(id: string, mark: string, edits: Edits): Promise<FormSaved> {
+export async function publishSlides(id: string, mark: string, timeZone: string, edits: Edits): Promise<FormSaved> {
   if ((id as unknown) instanceof FormData) redirect(`/slides/${(id as unknown as FormData).get("id")}?tab=publish&${errorQuery(msg("form.outdated"))}`);
   return answerForm(async () => {
     const { m, deck } = await slides(id, "edit");
-    return publishFromForm(m, deck, edits, mark);
+    return publishFromForm(m, deck, edits, timeZone, mark);
   });
 }
 

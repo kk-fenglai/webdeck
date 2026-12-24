@@ -135,6 +135,8 @@ const CASES: Record<string, () => Promise<Editors>> = {
 
 /** A form as someone opened it: `one` and `other` are two of its fields, each with two values nobody has yet. */
 type OpenForm = { save: (edits: Edits) => Promise<FormSaved>; read: () => Promise<Fields>; one: [string, string, string]; other: [string, string, string] };
+/** The time zone a publish dialog shows its days in: here the one the server falls back to. */
+const SHOWN_IN = "UTC";
 const only = async <T,>(rows: Promise<T[]>) => (await rows)[0];
 const FORMS: Record<string, () => Promise<OpenForm>> = {
   async "product card"() {
@@ -157,11 +159,11 @@ const FORMS: Record<string, () => Promise<OpenForm>> = {
   async "publish settings"() {
     const { id } = await deck();
     const mark = async () => publishMark((await read(id)).markdown, await store.loadDeckData(id));
-    return linkForm(id, async (e) => slides.publishSlides(id, await mark(), e));
+    return linkForm(id, async (e) => slides.publishSlides(id, await mark(), SHOWN_IN, e));
   },
   async "publish settings of a free page"() {
     const { id } = await page();
-    return linkForm(id, (e) => pages.publishPage(id, e));
+    return linkForm(id, (e) => pages.publishPage(id, SHOWN_IN, e));
   },
   async "company and brand"() {
     return { save: (e) => settings.updateBrand("org", e), read: async () => fields.brandFields(await only(db.select().from(orgs))), one: ["companyName", "Kaiyue Ltd", "Kaiyue GmbH"], other: ["website", "https://kaiyue.example", "https://other.example"] };
@@ -183,7 +185,7 @@ const FORMS: Record<string, () => Promise<OpenForm>> = {
 };
 async function linkForm(id: string, save: OpenForm["save"]): Promise<OpenForm> {
   await actAs("a", () => save({}));
-  return { save, read: async () => fields.linkFields(await only(db.select().from(publications).where(eq(publications.deckId, id)))), one: ["expiresAt", "2030-05-06", "2031-07-08"], other: ["requireEmail", "on", ""] };
+  return { save, read: async () => fields.linkFields(await only(db.select().from(publications).where(eq(publications.deckId, id))), SHOWN_IN), one: ["expiresAt", "2030-05-06", "2031-07-08"], other: ["requireEmail", "on", ""] };
 }
 /** One's own profile is open in two of one's own windows. */
 const second = (name: string) => (name === "own profile" ? "a" : "b");
@@ -241,7 +243,7 @@ test("forms of a page opened before this check say so where that page shows it",
   for (const [run, path] of [
     [() => knowledge.updateCard("org", sent as never, undefined as never), "/knowledge"], [() => knowledge.addTerm("org", sent as never, undefined as never), "/knowledge"],
     [() => settings.updateBrand("org", sent as never), "/settings"], [() => account.updateProfile("org", sent as never), "/settings/account"],
-    [() => slides.publishSlides(sent as never, undefined as never, undefined as never), `/slides/${id}`], [() => pages.publishPage(sent as never, undefined as never), `/pages/${id}`],
+    [() => slides.publishSlides(sent as never, undefined as never, undefined as never, undefined as never), `/slides/${id}`], [() => pages.publishPage(sent as never, undefined as never, undefined as never), `/pages/${id}`],
   ] as const) {
     const { to } = await actAs("a", run as () => Promise<unknown>);
     assert.equal(to?.pathname, path);
@@ -268,7 +270,7 @@ test("a term that is there already: its translations come back first, and choosi
 test("a link's password: another one set meanwhile is not replaced unseen, and leaving it empty keeps it", async () => {
   const { id } = await page();
   const link = () => only(db.select().from(publications).where(eq(publications.deckId, id)));
-  const publish = (who: string, edits: Edits) => answer(who, () => pages.publishPage(id, edits));
+  const publish = (who: string, edits: Edits) => answer(who, () => pages.publishPage(id, SHOWN_IN, edits));
   const set = await publish("a", { password: { was: "", now: "first-one" } });
   assert.ok(set.ok && !JSON.stringify(set).includes("first-one"));
   const told = await publish("b", { password: { was: "", now: "second-one" } });
@@ -278,7 +280,7 @@ test("a link's password: another one set meanwhile is not replaced unseen, and l
   assert.ok((await publish("b", { password: { was: told.theirs!.password, now: "second-one" } })).ok);
   assert.ok((await publish("b", { password: { was: told.theirs!.password, now: "second-one" } })).ok, "sent again after a lost answer");
   assert.ok(await verifyPassword("second-one", (await link()).passwordHash!));
-  const [now] = [fields.linkFields(await link()).password];
+  const [now] = [fields.linkFields(await link(), SHOWN_IN).password];
   assert.ok((await publish("a", { password: { was: now, now: "" } })).ok);
   assert.equal((await link()).passwordHash, null);
 });
@@ -288,10 +290,10 @@ test("who may only edit publishes without touching the link's settings, and cann
   await db.insert(members).values({ orgId: "org", userId: "c", role: "rep" }).onConflictDoNothing();
   const [{ id: departmentId }] = await db.insert(departments).values({ orgId: "org", name: "设计部" }).returning();
   const { id } = await page();
-  await answer("a", () => pages.publishPage(id, { expiresAt: { was: "", now: "2030-05-06" } }));
+  await answer("a", () => pages.publishPage(id, SHOWN_IN, { expiresAt: { was: "", now: "2030-05-06" } }));
   await db.insert(deckPermissions).values({ deckId: id, principalKind: "user", principalId: "c", level: "edit" });
-  assert.ok((await answer("c", () => pages.publishPage(id, { expiresAt: { was: "2030-05-06", now: "" } }))).ok);
-  assert.equal(fields.linkFields(await only(db.select().from(publications).where(eq(publications.deckId, id)))).expiresAt, "2030-05-06");
+  assert.ok((await answer("c", () => pages.publishPage(id, SHOWN_IN, { expiresAt: { was: "2030-05-06", now: "" } }))).ok);
+  assert.equal(fields.linkFields(await only(db.select().from(publications).where(eq(publications.deckId, id))), SHOWN_IN).expiresAt, "2030-05-06");
   const moved = await answer("c", () => pages.updatePageInfo(id, { departmentId: { was: "", now: departmentId } }));
   assert.ok(!moved.ok && moved.error.code === "forbidden");
   assert.ok((await answer("c", () => pages.updatePageInfo(id, { title: { was: "网页", now: "丙改的" } }))).ok);
@@ -334,7 +336,7 @@ test("a new name, theme or publication is no reason to refuse the text typed nex
   const { id } = await deck();
   await actAs("b", () => slides.updateReportInfo(id, { title: { was: "报价", now: "新名字" } }));
   await actAs("b", () => slides.setReportTheme(id, "signal"));
-  await actAs("b", async () => slides.publishSlides(id, publishMark((await read(id)).markdown, await store.loadDeckData(id)), {}));
+  await actAs("b", async () => slides.publishSlides(id, publishMark((await read(id)).markdown, await store.loadDeckData(id)), SHOWN_IN, {}));
   assert.equal((await db.select().from(publications).where(eq(publications.deckId, id))).length, 1);
   assert.equal(await saveText("a", id, FIRST), true);
   assert.equal((await read(id)).title, "新名字");
@@ -409,7 +411,7 @@ test("choosing my words over someone else's keeps theirs as a version, and their
 test("publishing slides or numbers that changed since the dialog showed them asks to look first", async () => {
   const { id } = await deck();
   const seen = async () => publishMark((await read(id)).markdown, await store.loadDeckData(id));
-  const publish = (shown: string) => answer("a", () => slides.publishSlides(id, shown, {}));
+  const publish = (shown: string) => answer("a", () => slides.publishSlides(id, shown, SHOWN_IN, {}));
   const refused = async (shown: string) => { const r = await publish(shown); return !r.ok && r.error.code; };
   const before = await seen();
   await saveText("b", id, FIRST);
