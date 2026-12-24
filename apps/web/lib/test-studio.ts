@@ -46,6 +46,7 @@ class Node {
   removeEventListener() {}
   contains() { return false; }
   scrollIntoView() {}
+  focus() { (this.ownerDocument as { activeElement: unknown }).activeElement = this; }
   querySelector() { return null; }
   querySelectorAll() { return []; }
   showModal() { this.open = true; }
@@ -168,6 +169,8 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     leaving: () => does(() => listeners.get("beforeunload")?.forEach((f) => f({ preventDefault() {} }))),
     /** The title of the window that is open, or null. */
     window: () => { const d = body.all().find((n) => n.tagName === "DIALOG" && n.open); return d ? d.all().find((n) => n.tagName === "H2")!.textContent : null; },
+    /** Whether what is typed next goes into the box. */
+    inBox: () => doc.activeElement === box(),
     closeWindow: () => does(() => { const d = find("a window", (n) => n.tagName === "DIALOG" && n.open); const x = d.all().find((n) => n.tagName === "BUTTON")!; x.props.onClick!(event(x)); }),
     /** Loads the whole page again. */
     reload: async (as?: string) => { await leave(); if (as) me = as; reads++; entries[at] = { ...entries[at], read: entries[at].search }; await mount(); },

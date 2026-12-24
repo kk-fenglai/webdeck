@@ -18,6 +18,7 @@ import { useStudioAddress } from "@/components/studio/use-studio-address";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { deleteProject } from "@/components/studio/delete-project";
 import { Dialog } from "@/components/studio/dialog";
+import { SiteProblem } from "@/components/studio/site-problem";
 import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
 import { heldText, useLock } from "@/components/studio/use-lock";
 import { MoreMenu } from "@/components/studio/more-menu";
@@ -81,6 +82,7 @@ export function PageStudio(props: PageStudioProps) {
   const sources = useSources({ deckId: deck.id, space: deck.space, initial: props.files, internal });
   const { files, attachments, setAttachments, upload, uploading, ready } = sources;
   const abort = useRef<AbortController | null>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   const generating = turn !== null;
   const request = useRequest({ deckId: deck.id, userId: props.me, canEdit, messages, sources });
 
@@ -283,7 +285,7 @@ export function PageStudio(props: PageStudioProps) {
       onDrop={(e) => { if (!canEdit || heldBy) return; e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void upload(e.dataTransfer.files); }}>
       <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
         placeholder={t(hasContent ? "说一句话让 AI 改，或拖入文件…" : "描述你要的页面，可以拖入文件或图片…")}
-        selectedLabel={heldBy} onFiles={(f) => void upload(f)} attachments={chips} sendEmpty={attachments.some((a) => a.status === "ready")} />
+        selectedLabel={heldBy} onFiles={(f) => void upload(f)} attachments={chips} box={box} sendEmpty={attachments.some((a) => a.status === "ready")} />
     </div>
   );
 
@@ -315,6 +317,7 @@ export function PageStudio(props: PageStudioProps) {
         onPanel={setPanel}
         composer={canEdit ? composer : undefined}
       />
+      <SiteProblem error={turnError} box={box} />
 
       <Dialog open={dialog === "publish"} onClose={() => setDialog(null)} title={t(kind.primary)}>
         {refused && <p className="note-warn mx-5 mt-4">{sentence(lang, refused)}</p>}
