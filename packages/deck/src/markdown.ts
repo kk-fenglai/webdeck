@@ -337,6 +337,16 @@ const VALUE = String.raw`\{\{v[:：]\s*[\w.-]+\s*\}\}`;
 /** A * that is a sign between two sides of a size: "10*20", "10mm*20mm", "L*W", "10 米*20 米", also where a side comes from the data. */
 const TIMES = new RegExp(`(?<=[A-Za-z0-9]|${VALUE})\\*(?=[A-Za-z0-9]|${VALUE})|(?<=(?:\\d|${VALUE})\\s*${UNIT})\\*(?=\\d|${VALUE})`, "g");
 
+/** Per lexer, each text it has read with the signs of sizes masked. The library asks at every character, and a long text takes a while to mask. */
+const maskedTexts = new WeakMap<object, Map<string, string>>();
+function maskTimes(lexer: object, text: string): string {
+  let texts = maskedTexts.get(lexer);
+  if (!texts) maskedTexts.set(lexer, (texts = new Map()));
+  let masked = texts.get(text);
+  if (masked === undefined) texts.set(text, (masked = text.replace(TIMES, "x")));
+  return masked;
+}
+
 /**
  * The one way Markdown is read here: the reader's page, the speaker notes and the studio's editable page. It is GFM, except
  * where that would take characters out of a number, a size or a model name. The renderers add to blocks that `locate`
@@ -349,7 +359,7 @@ const markdown = new Marked({
     // a sign between two sides of a size neither opens nor closes emphasis
     emStrong(src, maskedSrc, prevChar) {
       if (src[0] !== "*" && src[0] !== "_") return undefined;
-      const masked = maskedSrc.replace(TIMES, "x");
+      const masked = maskTimes(this.lexer, maskedSrc);
       const at = masked.length - src.length;
       return masked[at] === maskedSrc[at] ? Tokenizer.prototype.emStrong.call(this, src, masked, prevChar) : undefined;
     },
