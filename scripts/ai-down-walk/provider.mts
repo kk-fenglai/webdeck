@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 type Refusal = { status: number; metadata?: object; headers?: Record<string, string> };
 const REFUSES: Record<string, Refusal> = {
   "401": { status: 401 }, "402": { status: 402, metadata: { limit_source: "openrouter_credits" } }, "403": { status: 403, metadata: { error_type: "permission_denied" } }, "404": { status: 404, metadata: { error_type: "not_found" } },
+  budget: { status: 403, metadata: { limit_source: "openrouter_workspace_budget" } }, bare: { status: 403 },
   held: { status: 402, metadata: { limit_source: "openrouter_in_flight_budget", reason: "in_flight_budget_exhausted" }, headers: { "retry-after": "5" } },
   flagged: { status: 403, metadata: { reasons: ["violence"], flagged_input: "PROVIDER-WORDS" } }, busy: { status: 429 }, long: { status: 400 },
 };

@@ -18,8 +18,8 @@ const t = (zh: string, more?: Record<string, string | number>) => translate(lang
 
 // The words as they were settled, not taken from the site's own list.
 const SAYS = {
-  zh: { title: "提示", ok: "知道了", down: "目前官网有问题，请联系技术支持", again: "上次没有完成，请再试一次", home: "目前官网有问题，AI 可能写不了。", ask: "给德国客户介绍我们的橱柜", change: "改短一点", failed: "翻译失败：" },
-  en: { title: "Notice", ok: "OK", down: "There's a problem with our website right now. Please contact technical support.", again: "This didn't finish last time. Please try again.", home: "There's a problem with our website right now, so the AI may not be able to write.", ask: "Introduce our cabinets to a buyer", change: "Make it shorter", failed: "Translation failed: " },
+  zh: { title: "提示", ok: "知道了", down: "目前官网有问题，请联系技术支持", again: "上次没有完成，请再试一次", home: "目前官网有问题，AI 可能写不了。", ask: "给德国客户介绍我们的橱柜", change: "改短一点", failed: "翻译失败：", unclear: "这次没有完成，可以改改内容再试；如果仍然不行，请联系技术支持" },
+  en: { title: "Notice", ok: "OK", down: "There's a problem with our website right now. Please contact technical support.", again: "This didn't finish last time. Please try again.", home: "There's a problem with our website right now, so the AI may not be able to write.", ask: "Introduce our cabinets to a buyer", change: "Make it shorter", failed: "Translation failed: ", unclear: "This was not finished. Please change the content and try again. If it still doesn't work, please contact technical support." },
 }[lang];
 const FORBIDDEN = /续费|充值|余额|密钥|OpenRouter|PROVIDER-WORDS|sk-or|insufficient|\bcredits?\b|\bAPI key\b/i;
 const FILE = "price-list.csv";
@@ -155,12 +155,39 @@ for (const kind of KINDS) for (const phone of [false, true]) await step(`${kind}
   check("asking for a change opens it too, and the request stays", changed && flat(await d.chat.textContent()).includes(SAYS.change));
 });
 
-await more("each reason", 9, async (check, c) => {
+for (const [kind, phone] of [["slides", true], ["page", false]] as const) await step(`${kind}, a refusal that does not say why`, 7, async (check, c) => {
+  const d = await device(c.ann, phone), name = `unclear-${kind}`, address = (id: string) => `/${kind === "slides" ? "slides" : "pages"}/${id}`;
+  await provider("403");
+  const id = await askAtHome(d, kind);
+  await d.openChat();
+  const said = await until(async () => flat(await d.chat.textContent()).includes(SAYS.unclear)), words = await d.words();
+  await shot(name, d.page);
+  check("it is told beside the request, without a window or a word about the website", said && !(await d.dialog.isVisible()) && !words.includes(SAYS.down) && !FORBIDDEN.test(words), words);
+  check("the request and its file are still in the conversation", await kept(d), await d.chat.textContent());
+  await d.page.reload({ waitUntil: "load" });
+  await d.page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {});
+  check("after a reload too, and still no window", await kept(d) && !(await d.dialog.isVisible()), await d.chat.textContent());
+  await d.go("/home");
+  check("the home page says nothing", !(await d.words()).includes(SAYS.home));
+  const other = await device((await company(`${c.id}-other`)).ann, phone);
+  await other.go("/home");
+  await shot(`${name}-other-home`, other.page);
+  check("nor does another company's", !(await other.words()).includes(SAYS.home) && await other.send.isVisible());
+  await other.go("/knowledge");
+  check("nor its knowledge base", await other.page.locator("h1").first().isVisible() && await other.page.locator(".note-warn").count() === 0, await other.words());
+  await provider("works");
+  await d.go(address(id));
+  await d.openChat();
+  await d.retry();
+  check("and a retry can write it", await isWritten(id) && await until(async () => flat(await d.chat.textContent()).includes("WRITTEN")));
+});
+
+await more("each reason", 11, async (check, c) => {
   const d = await device(c.ann, false);
   await provider("402");
   await askAtHome(d, "slides");
   await d.opened();
-  for (const [mode, opens] of [["401", true], ["402", true], ["403", true], ["404", true], ["held", false], ["flagged", false], ["busy", false], ["long", false], ["gone", false]] as const) {
+  for (const [mode, opens] of [["401", true], ["402", true], ["budget", true], ["404", true], ["403", false], ["bare", false], ["held", false], ["flagged", false], ["busy", false], ["long", false], ["gone", false]] as const) {
     if (await d.dialog.isVisible()) { await d.page.keyboard.press("Escape"); await d.dialog.waitFor({ state: "detached" }); }
     await provider(mode);
     const before = (await db.select({ id: generations.id }).from(generations)).length;
