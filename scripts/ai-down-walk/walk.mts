@@ -5,7 +5,7 @@ import { appendFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { eq } from "drizzle-orm";
 import { db } from "../../apps/web/lib/db/index";
-import { decks, deckMessages, generations, knowledgeFiles, members, orgs, users } from "../../apps/web/lib/db/schema";
+import { decks, deckMessages, deckTranslations, generations, knowledgeFiles, members, orgs, users } from "../../apps/web/lib/db/schema";
 import { translate, type Lang } from "../../apps/web/lib/i18n/core";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -173,16 +173,20 @@ await more("each reason", 9, async (check, c) => {
   }
 });
 
-await more("failures from before", 6, async (check, c) => {
+await more("failures from before", 7, async (check, c) => {
   const d = await device(c.ann, false), id = `${c.id}-slides`;
   await db.insert(decks).values({ id, orgId: c.id, ownerId: c.ann, kind: "slides", title: "Cabinets", lang: "zh-CN", markdown: "# 橱柜报价\n" });
   await db.insert(knowledgeFiles).values({ orgId: c.id, name: "catalogue.pdf", kind: "pdf", purpose: "knowledge", status: "failed", error: { code: "ai.unavailable" }, uploadedBy: c.ann });
   await provider("402");
   await d.go(`/slides/${id}?tab=languages`);
+  // the studio takes the reason out of the address as soon as it is shown, so the one the server led to is noted on the way
+  const been: string[] = [];
+  d.page.on("framenavigated", (f: any) => { if (f === d.page.mainFrame()) been.push(f.url()); });
+  d.page.on("response", (r: any) => { const to = r.headers()["x-action-redirect"]; if (to) been.push(new URL(to.replace(/;(push|replace)$/, ""), SITE).href); });
   await d.dialog.locator("select[name=lang]").selectOption("en");
   await d.dialog.getByRole("button", { name: t("翻译"), exact: true }).click();
   await until(async () => (await d.words()).includes(SAYS.failed));
-  const address = d.page.url();
+  const address = been.find((u) => new URL(u).searchParams.has("error")) ?? "none carried the reason";
   await shot("translation", d.page);
   check("a translation says why it failed", (await d.words()).includes(SAYS.failed + SAYS.down), await d.words());
   check("and can be tried again", await d.dialog.getByRole("button", { name: t("翻译"), exact: true }).isEnabled());
@@ -197,10 +201,16 @@ await more("failures from before", 6, async (check, c) => {
   const words = await d.words();
   check("once the AI works the file says to try again, beside the button that does", words.includes(SAYS.again) && !words.includes(SAYS.down) && await d.page.getByRole("button", { name: t("重新抽取"), exact: true }).isVisible(), words);
   await d.go(address.replace(SITE, ""));
-  check("and the translation too, when its address is opened again", (await d.words()).includes(SAYS.failed + SAYS.again), await d.words());
+  check("and the translation too, when its address is opened again", (await d.words()).includes(SAYS.failed + SAYS.again), { address, words: await d.words() });
+  await shot("translation-again", d.page);
+  await until(() => !new URL(d.page.url()).searchParams.has("error"));
+  await d.page.reload({ waitUntil: "load" });
+  await d.dialog.waitFor();
+  check("once shown it has left the address: loading the page again says nothing of it", !new URL(d.page.url()).searchParams.has("error") && !(await d.words()).includes(SAYS.failed), { url: d.page.url(), words: await d.words() });
   await d.dialog.locator("select[name=lang]").selectOption("en");
   await d.dialog.getByRole("button", { name: t("翻译"), exact: true }).click();
-  check("which then works", await until(async () => !(await d.words()).includes(SAYS.failed)), await d.words());
+  const saved = () => db.select().from(deckTranslations).where(eq(deckTranslations.deckId, id));
+  check("which then works", await until(async () => (await saved()).length === 1) && !(await d.words()).includes(SAYS.failed), await d.words());
 });
 
 await more("without a key", 2, async (check, c) => {

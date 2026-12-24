@@ -58,7 +58,7 @@ jobs:
       # What fails does not stop the rest, so one push shows everything.
       - name: chromium
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        run: scripts/ai-down-walk/parts.sh 130 "chromium zh" "chromium en"
+        run: scripts/ai-down-walk/parts.sh 132 "chromium zh" "chromium en"
       - name: firefox and webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: scripts/ai-down-walk/parts.sh 192 "firefox zh" "firefox en" "webkit zh" "webkit en"
