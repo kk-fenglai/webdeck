@@ -1,7 +1,8 @@
 // Buyer-side tracking script. Injected at serve time into the page around the framed content, which passes on what
 // happens in the frame as `webdeck:*` events; beacons them in batches to `endpoint`. The content itself never gets the
 // visitor's ID or the pass. Skipped entirely for the deck's owner.
-// A page that closes gets "pagehide" and then "hidden", or was hidden long before: `reading` lets a stretch end only once.
+// A page that closes gets "pagehide" and then "hidden", or was hidden long before: `reading` lets a stretch end only once, and none begin while the page is hidden.
+// "load" may come before the slides say which one they opened at ("webdeck:ready"): the time then goes on, on that slide.
 export type TrackerConfig = {
   endpoint: string;      // e.g. "/p/{slug}/visit"
   visit: string | null;  // the server's pass for this one visit; null (the deck's owner) → do not report
@@ -26,12 +27,12 @@ function flush(sync){clearTimeout(timer);timer=null;if(!q.length||!C.visit){q=[]
 var body=JSON.stringify({token:C.visit,v:C.version,vid:vid,src:src,lang:navigator.language,dl:document.documentElement.lang,sw:screen.width,sh:screen.height,tz:(Intl.DateTimeFormat().resolvedOptions()||{}).timeZone,mode:(window.webdeck&&window.webdeck.mode)||"",ev:q});q=[];
 if(navigator.sendBeacon&&(sync||body.length<60000)){try{navigator.sendBeacon(C.endpoint,new Blob([body],{type:"text/plain"}));return}catch(e){}}
 try{fetch(C.endpoint,{method:"POST",body:body,keepalive:true,headers:{"content-type":"text/plain"}})}catch(e){}}
-function enter(i){cur=i;reading=true;entered=Date.now();push("enter",{s:i})}
+function enter(i){cur=i;reading=!document.hidden;entered=Date.now();push("enter",{s:i})}
 function leave(){if(!reading)return;reading=false;push("leave",{s:cur,d:Date.now()-entered,sc:maxScroll});}
 push("open",{ref:document.referrer.slice(0,200)});
-function start(){if(cur!=null)return;var i=(window.webdeck&&window.webdeck.index)||1;enter(i)}
+function start(){var i=(window.webdeck&&window.webdeck.index)||1;if(cur==null)enter(i);else cur=i}
 window.addEventListener("webdeck:ready",start);window.addEventListener("load",start);
-window.addEventListener("webdeck:slidechange",function(e){var d=e.detail||{};if(cur!==d.index+1)leave();enter(d.index+1)});
+window.addEventListener("webdeck:slidechange",function(e){var d=e.detail||{};leave();enter(d.index+1)});
 document.addEventListener("visibilitychange",function(){if(document.hidden){leave();flush(true)}else if(cur!=null)enter(cur)});
 window.addEventListener("pagehide",function(){leave();push("close");flush(true)});
 window.addEventListener("webdeck:scroll",function(e){var p=e.detail&&e.detail.p;if(typeof p==="number"&&isFinite(p)&&p>maxScroll)maxScroll=Math.min(100,p)});
