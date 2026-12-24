@@ -40,7 +40,7 @@ const shot = async (name: string, page: any) => {
 };
 
 /** Runs in the page around the content: how long it has been read, from when it is ready, without the time it was away. */
-const CLOCK = `if (window === top) { const c = window.walkClock = { from: null, away: 0, left: null }; const start = () => { c.from ??= performance.now(); };
+const CLOCK = `if (window === top) { const c = window.walkClock = { from: null, away: 0, left: null }; const start = (e) => { c.from ??= performance.now(); c.first ??= e.type; };
   addEventListener("webdeck:ready", start); addEventListener("load", start);
   c.read = () => performance.now() - c.from - c.away; }`;
 /** Another app comes to the front, and later the page again. A browser run by a program never hides its page, so the page is told as a browser tells it. */
@@ -63,6 +63,7 @@ async function device(browser: any, signedIn?: string) {
   const ready = async () => {
     if (!await until(() => page.evaluate("!!(window.walkClock && window.walkClock.from)").catch(() => false))) throw new Error("the page did not get ready");
     await (await content()).waitForSelector("h1");
+    console.log(`first ${part}: ${await page.evaluate("window.webdeck ? `slides at ${location.hash}: ${walkClock.first}` : `page: ${walkClock.first}`")}`);
   };
   const self = {
     context, page, away, ready,
