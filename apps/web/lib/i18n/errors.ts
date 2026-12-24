@@ -123,7 +123,7 @@ export const ERRORS = {
   "ai.tooLong": { zh: "内容太多，AI 一次写不完，请减少内容后再试", en: "This is too much for the AI to finish in one go. Please try again with less content." },
   "ai.refused": { zh: "AI 拒绝了这次请求，请换个说法或换份内容再试", en: "The AI refused this request. Please word it differently or use other content." },
   // refused without saying whether it was the content or the site, so it blames neither
-  "ai.notAllowed": { zh: "这次没有完成，可以改改内容再试；如果仍然不行，请联系技术支持", en: "This was not finished. Please change the content and try again. If it still doesn't work, please contact technical support." },
+  "ai.notAllowed": { zh: "请改一下内容再试。如果还是不行，请联系技术支持。", en: "Please change the content and try again. If it still doesn't work, please contact technical support." },
   "ai.failed": { zh: "AI 出了点问题，这次没有完成，请再试一次；如果一直这样，请联系网站管理员", en: "Something went wrong with the AI, so this was not finished. Please try again, and contact the site administrator if this keeps happening." },
   "ai.truncated": { zh: "输出过长被截断，请缩小范围后重试", en: "The answer was too long and was cut off. Please try again with a smaller request." },
   "ai.cutOff": { zh: "AI 写到一半停了，内容不完整，这次没有保存，请再试一次", en: "The AI stopped partway, so the content is incomplete and nothing was saved. Please try again." },

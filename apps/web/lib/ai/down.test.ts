@@ -13,7 +13,7 @@ import { sentence, type Message } from "../i18n/errors";
 
 const SITE = { zh: "目前官网有问题，请联系技术支持", en: "There's a problem with our website right now. Please contact technical support." };
 const AGAIN = { zh: "上次没有完成，请再试一次", en: "This didn't finish last time. Please try again." };
-const UNCLEAR = { zh: "这次没有完成，可以改改内容再试；如果仍然不行，请联系技术支持", en: "This was not finished. Please change the content and try again. If it still doesn't work, please contact technical support." };
+const UNCLEAR = { zh: "请改一下内容再试。如果还是不行，请联系技术支持。", en: "Please change the content and try again. If it still doesn't work, please contact technical support." };
 const MINUTE = 60_000;
 const logged: string[] = [];
 beforeEach(async () => {

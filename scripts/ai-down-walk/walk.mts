@@ -18,8 +18,8 @@ const t = (zh: string, more?: Record<string, string | number>) => translate(lang
 
 // The words as they were settled, not taken from the site's own list.
 const SAYS = {
-  zh: { title: "提示", ok: "知道了", down: "目前官网有问题，请联系技术支持", again: "上次没有完成，请再试一次", home: "目前官网有问题，AI 可能写不了。", ask: "给德国客户介绍我们的橱柜", change: "改短一点", failed: "翻译失败：", unclear: "这次没有完成，可以改改内容再试；如果仍然不行，请联系技术支持" },
-  en: { title: "Notice", ok: "OK", down: "There's a problem with our website right now. Please contact technical support.", again: "This didn't finish last time. Please try again.", home: "There's a problem with our website right now, so the AI may not be able to write.", ask: "Introduce our cabinets to a buyer", change: "Make it shorter", failed: "Translation failed: ", unclear: "This was not finished. Please change the content and try again. If it still doesn't work, please contact technical support." },
+  zh: { title: "提示", ok: "知道了", down: "目前官网有问题，请联系技术支持", again: "上次没有完成，请再试一次", home: "目前官网有问题，AI 可能写不了。", ask: "给德国客户介绍我们的橱柜", change: "改短一点", failed: "翻译失败：", unclear: "请改一下内容再试。如果还是不行，请联系技术支持。" },
+  en: { title: "Notice", ok: "OK", down: "There's a problem with our website right now. Please contact technical support.", again: "This didn't finish last time. Please try again.", home: "There's a problem with our website right now, so the AI may not be able to write.", ask: "Introduce our cabinets to a buyer", change: "Make it shorter", failed: "Translation failed: ", unclear: "Please change the content and try again. If it still doesn't work, please contact technical support." },
 }[lang];
 const FORBIDDEN = /续费|充值|余额|密钥|OpenRouter|PROVIDER-WORDS|sk-or|insufficient|\bcredits?\b|\bAPI key\b/i;
 const FILE = "price-list.csv";

@@ -56,7 +56,7 @@ test("a refusal that does not say why is told beside the request, which stays wi
     tab.answers.push(failed("ai.notAllowed"));
     await tab.press("重试");
     assert.equal(tab.window(), null);
-    for (const words of ["这次没有完成，可以改改内容再试；如果仍然不行，请联系技术支持", "改短一点", "报价.xlsx"]) assert.ok(tab.text().includes(words), words);
+    for (const words of ["请改一下内容再试。如果还是不行，请联系技术支持。", "改短一点", "报价.xlsx"]) assert.ok(tab.text().includes(words), words);
     await tab.leave();
   }
 });
