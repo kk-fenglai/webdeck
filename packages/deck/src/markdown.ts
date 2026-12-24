@@ -1,8 +1,8 @@
 // Markdown → WebDeck HTML. Browser-safe port of cli/webdeck.mjs (no fs access).
-import { Marked, marked, type Token, type Tokens } from "marked";
+import { Marked, Tokenizer, type Token, type Tokens } from "marked";
 import { renderChart } from "./chart";
 import { dropRepeatedUnit, formatValue, isMissing, type DeckData } from "./data";
-import { esc, stripComments } from "./html";
+import { esc, isElement, stripComments } from "./html";
 import { missingMarks } from "./missing";
 import { studioData, type ReaderData, type ShownData } from "./shown";
 import { RUNTIME_CSS, RUNTIME_JS } from "./runtime.generated";
@@ -326,7 +326,35 @@ function cellSpans(line: string): [number, number][] {
   return spans;
 }
 
-const editor = new Marked({
+/** A tag at the start of a text, or of a line that would start a block of HTML. */
+const TAG_NAME = /^ {0,3}<\/?([a-z][\w-]*)/i;
+/** "<A1>" is a model, not HTML. */
+const namesNoElement = (src: string) => { const name = TAG_NAME.exec(src)?.[1]; return name !== undefined && !isElement(name); };
+const TIMES = /(?<=\d)\*(?=\d)/g;
+
+/**
+ * The one way Markdown is read here: the reader's page, the speaker notes and the studio's editable page. It is GFM, except
+ * where that would take characters out of a number, a size or a model name. The renderers add to blocks that `locate`
+ * marked where they stand in the source; other blocks come out as always.
+ */
+const markdown = new Marked({
+  tokenizer: {
+    // "3~5 days, 8~10 people": only a doubled ~ strikes out
+    del(src) { return src.startsWith("~~") ? false : undefined; },
+    // "10*20*30 mm": a * between two digits neither opens nor closes emphasis
+    emStrong(src, maskedSrc, prevChar) {
+      if (src[0] !== "*" && src[0] !== "_") return undefined;
+      const masked = maskedSrc.replace(TIMES, "x");
+      const at = masked.length - src.length;
+      return masked[at] === maskedSrc[at] ? Tokenizer.prototype.emStrong.call(this, src, masked, prevChar) : undefined;
+    },
+    html(src) { return namesNoElement(src) ? undefined : false; },
+    // the whole tag at once: read on from its "<", a tag inside one of its attributes would become HTML
+    tag(src) {
+      const raw = namesNoElement(src) && this.rules.inline.tag.exec(src)?.[0];
+      return raw ? ({ type: "text", raw, text: esc(raw) } as unknown as Tokens.Tag) : false;
+    },
+  },
   renderer: {
     heading(token) {
       const at = located(token);
@@ -352,10 +380,10 @@ const editor = new Marked({
 
 /** Renders one slide's Markdown with its editable blocks located; `base` is where `md` starts in the deck source. */
 function editableHtml(md: string, w: Words, base: number): string {
-  const tokens = editor.lexer(md);
+  const tokens = markdown.lexer(md);
   // the lexer normalises some input (CRLF, tabs); positions would be off, so such a slide is simply not editable
   if (tokens.map((t) => t.raw).join("") === md) locate(tokens, md, base);
-  return editor
+  return markdown
     .parser(tokens)
     .split(/(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>)/g)
     .map((part, idx) => (idx % 2 ? part : part.replace(new RegExp(`${TODO_MARK.source}|${SRC_MARK.source}`, "g"), (m) => inlineMarks(decodeEntities(m), w, true))))
@@ -389,14 +417,14 @@ function renderSlide(md: string, i: number, page: Page, at?: number): { html: st
 
   md = inlineMarks(md, w, false);
 
-  let html = applyDataRefs(at === undefined ? (marked.parse(md.trim(), { async: false }) as string) : editableHtml(source.split(/^\?\?\?\s*$/m)[0], w, at), page, at !== undefined);
+  let html = applyDataRefs(at === undefined ? (markdown.parse(md.trim(), { async: false }) as string) : editableHtml(source.split(/^\?\?\?\s*$/m)[0], w, at), page, at !== undefined);
   if (useSteps) html = html.replace(/<li>/g, '<li class="wd-step">');
   if (classes.includes("split")) {
     const parts = html.split(/(?=<h3[\s>])/);
     const head = parts[0].startsWith("<h3") ? "" : (parts.shift() as string);
     if (parts.length) html = head + parts.map((p) => `<div class="col">\n${p}</div>`).join("\n");
   }
-  const notesHtml = notes.trim() ? `\n  <aside class="notes">${applyDataRefs(marked.parse(notes.trim(), { async: false }) as string, page)}</aside>` : "";
+  const notesHtml = notes.trim() ? `\n  <aside class="notes">${applyDataRefs(markdown.parse(notes.trim(), { async: false }) as string, page)}</aside>` : "";
   const title = decodeEntities((html.match(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/)?.[1] ?? w.slide(i + 1)).replace(/<[^>]+>/g, "")).trim();
   return { html: `<section class="${classes.join(" ")}" data-index="${i + 1}">\n${html}${notesHtml}\n</section>`, title };
 }

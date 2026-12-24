@@ -95,7 +95,7 @@ function holds(source: string, reads = source, skip: string[] = []) {
 }
 
 const RANGES = ["3~5 天，8~10 人", "US$3~5，US$8~10", "约 ~5 kg，~8 kg"];
-const SIZES = ["10*20*30 mm", "尺寸 10*20 mm，30*40 mm", "10*20*30*40"];
+const SIZES = ["10*20*30 mm", "尺寸 10*20 mm，30*40 mm", "10*20*30*40", "10*20 mm*"];
 const MODELS = ["<A1>型", "<M8> 螺丝", "尺寸<b10>毫米", "<A1>", "</A1>", "<SUS-304/> 板", "<A1 B2>"];
 
 test("a single ~ is a character: ranges are not struck through", () => { for (const t of RANGES) holds(t); });
@@ -165,15 +165,28 @@ test("what is typed on the page is what a reader sees", () => {
   }
 });
 
+test("3000 texts of signs and numbers typed at random read as typed", () => {
+  const BITS = ["1", "20", "A", "型", "~", "~", "*", "*", "_", "<", ">", "<A1>", "[", "]", "(", ")", "`", "\\", "|", "&", "&lt;", "#", "-", "+", ".", " ", " ", "!", ":", "="];
+  let x = 20261224;
+  const roll = (n: number) => { x = (Math.imul(x, 1103515245) + 12345) & 0x7fffffff; return (x >> 8) % n; };
+  for (let round = 0; round < 3000; round++) {
+    const t = Array.from({ length: 1 + roll(9) }, () => BITS[roll(BITS.length)]).join("").trim();
+    if (!t) continue;
+    const [name, place] = PAGE[round % PAGE.length];
+    const { source, reads } = fresh(place, t, "readers");
+    assert.equal(reads, t, `round ${round}, ${name}: ${source}`);
+  }
+});
+
 test("an address typed on the page is not changed and opens as typed", () => {
-  for (const url of ["https://a.com/x_y_z?a=1*2*3", "https://a.com/a(1)_b", "https://a.com/~me/~you", "https://a.com/_a_/*b*", "https://a.com/?a=[1]&b=2"]) {
+  for (const url of ["https://a.com/x_y_z?a=1*2*3", "https://a.com/a(1)_b", "https://a.com/~me/~you", "https://a.com/_a_/*b*c", "https://a.com/?a=[1]&b=2"]) {
     for (const [name, place] of PAGE) for (const who of BUILDS) for (const t of [url, `见 ${url} 和 *注* 3~5`]) {
       const { source, reads } = fresh(place, t, who);
       assert.ok(source.includes(url), `${name}: ${source}`);
-      assert.equal(reads, t.replace(url, () => `[a ${url}|${url}]`), `${name}, ${who}: ${source}`);
+      assert.equal(reads, t.replace(url, () => `[a ${encodeURI(url)}|${url}]`), `${name}, ${who}: ${source}`);
     }
   }
-  for (const t of ["www.*A1*.x", "https://*A1*", "https://a.com/x*", "https://a.com/?a&copy;b"]) for (const [name, place] of PAGE) {
+  for (const t of ["www.*A1*.x", "https://*A1*", "https://a.com/x*", "https://a.com/?a&amp;b", "https://a.com/x<A1>"]) for (const [name, place] of PAGE) {
     const { source, reads } = fresh(place, t, "readers");
     assert.equal(reads.replace(/\[a [^|]*\|([^\]]*)\]/, "$1"), t, `${name}: ${source}`);
   }
@@ -183,6 +196,8 @@ test("an address in a text that is changed keeps its characters in the source", 
   const url = "https://a.com/~me/~you?a=1*2*3";
   assert.equal(type(PLACES.text, `见 ${url} 吧`, "改"), `见 <${url}> 吧改`);
   assert.equal(type(PLACES.text, `见 [官网](${url}) 吧`, "改"), `见 [官网](${url}) 吧改`);
+  holds("[见 https://a.com/\\*b\\* 页](https://b.com/) 吧", "[a https://b.com/|见 https://a.com/*b* 页] 吧");
+  holds("[**https://a.com/**](https://a.com/) 吧", "[a https://a.com/|[strong https://a.com/]] 吧");
 });
 
 test("the page list and the statistics name a page as it was written", () => {
