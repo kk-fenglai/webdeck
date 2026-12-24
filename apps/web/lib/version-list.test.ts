@@ -93,6 +93,42 @@ test("whoever may open the slides may list their versions, and nobody else", asy
   assert.equal(await answer("viewer"), undefined);
 });
 
+/** What the server gives the studio's client component for `who`, and the page names of the readers panel. */
+async function opened(kind: "slides" | "page", id: string, who: string) {
+  const at = { params: Promise.resolve({ id }), searchParams: Promise.resolve({}) };
+  const { value } = await actAs(who, async () => (kind === "slides" ? (await import("../app/(studio)/slides/[id]/page")).default(at) : (await import("../app/(studio)/pages/[id]/page")).default(at)));
+  return value!.props as { versions: VersionRow[]; slots: { analytics: { props: { slideTitles: string[] } } } | null };
+}
+
+for (const kind of ["slides", "page"] as const) test(`${kind}: the browser of someone who may only view gets of a version what the list shows, not the titles of slides deleted since`, async () => {
+  const id = await started(kind);
+  const GONE = "删掉的那一页";
+  await says(id, GONE);
+  for (let i = 0; i < 31; i++) await says(id, `现在的 ${i}`);
+  assert.ok((await stored(id))[0].slideTitles.length > 0);
+  // a free page takes its name from its first <title>, which every version shares
+  if (kind === "page") await db.update(deckVersions).set({ slideTitles: [GONE] }).where(eq(deckVersions.deckId, id));
+  else await store.saveTurn({ deck: await read(id), org, userId: "a", instruction: "加一页", slideIndex: null, slides: ["# 现在的", `# ${GONE}`], values: [], charts: [], reply: "好", lang: null, noticeLang: "zh", rejected: [], userText: "" });
+  await says(id, "最后一稿");
+
+  const page = await opened(kind, id, "viewer");
+  const { value: earlier } = await actAs("viewer", () => slides.earlierVersions(id, page.versions.at(-1)!.version));
+  assert.equal(page.versions.length, 30);
+  assert.ok(earlier!.length > 1);
+  for (const row of [...page.versions, ...earlier!]) assert.deepEqual(Object.keys(row).sort(), ["at", "id", "note", "published", "version"]);
+  assert.equal(page.slots, null);
+  assert.equal(JSON.stringify([page, earlier]).includes(GONE), false);
+});
+
+test("the readers panel names the slides as they are in the version the draft came from, also when a newer one was only kept", async () => {
+  const id = await started("slides");
+  await says(id, "先前的");
+  await says(id, "现在的");
+  assert.ok((await actAs("a", () => slides.keepReportText(id, "# 没有用上的\n"))).value!.ok);
+  const { slots } = await opened("slides", id, "a");
+  assert.deepEqual(slots!.analytics.props.slideTitles, ["现在的"]);
+});
+
 test("a closed link's version was published, and is no longer live", async () => {
   const id = await started("page");
   await says(id, "一稿");
