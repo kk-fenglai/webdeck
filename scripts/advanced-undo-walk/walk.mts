@@ -16,7 +16,12 @@ const OTHER = "# Kitchens\n\nOther words";
 const UNDO = "ControlOrMeta+z", REDO = "ControlOrMeta+Shift+z";
 
 /** Takes down every undo and redo key in the box: what the browser said it could, whether the studio took the key, and whether the text changed. */
-const WATCH = `window.keys = [];
+const WATCH = `window.keys = []; window.loads = 0;
+document.addEventListener("load", (e) => { if (e.target.tagName === "IFRAME") window.loads++; }, true);
+const set = Element.prototype.setAttribute, late = new Map();
+Element.prototype.setAttribute = function (name, value) { if (window.held && this.tagName === "IFRAME" && name.toLowerCase() === "srcdoc") late.set(this, value); else set.call(this, name, value); };
+window.hold = () => { window.held = true; };
+window.release = () => { window.held = false; late.forEach((value, frame) => set.call(frame, "srcdoc", value)); late.clear(); };
 const isBox = (e) => e.target.matches?.("aside textarea[aria-label^=Slide]");
 const way = (e) => (e.metaKey || e.ctrlKey) && /^[zy]$/i.test(e.key) ? (e.shiftKey || /y/i.test(e.key) ? "redo" : "undo") : null;
 ${process.env.LOSE ? `let back = 0, forth = 0;
@@ -82,12 +87,11 @@ async function studio() {
 type Studio = Awaited<ReturnType<typeof studio>>;
 
 const jobs: (() => Promise<string[]>)[] = [];
-/** WebKit has one undo for the page: from the box it can take back what was done in the preview. */
-const ELSEWHERE = "a change made elsewhere after the box's";
-let elsewhere = false;
 /** `checks` parts of the walk in a studio of their own; one that breaks off leaves its checks not run, which the count at the end shows. */
-const step = (name: string, checks: number, run: (check: Check, s: Studio) => Promise<void>) => jobs.push(async () => {
-  expected += checks + 3;
+// WebKit can say "can undo" of words changed in the preview, and then nothing changes. Where that can be, the step itself checks what the person sees.
+const step = (name: string, checks: number, run: (check: Check, s: Studio) => Promise<void>, stale = false) => jobs.push(async () => {
+  const common = stale && engine === "webkit" ? 2 : 3;
+  expected += checks + common;
   const said: string[] = [];
   let mine = 0;
   const check: Check = (what, ok, more = "") => { mine++; ran++; if (ok) passed++; said.push(`${ok ? "ok  " : "FAIL"} ${part}: ${name}: ${what}${ok ? "" : ` ${JSON.stringify(more)?.slice(0, 700)}`}`); };
@@ -95,13 +99,13 @@ const step = (name: string, checks: number, run: (check: Check, s: Studio) => Pr
   try { s = await studio(); await run(check, s); await pause(50);
     const keys = await s.keys();
     check("no error on the page", !s.errors.length, s.errors);
-    check("the browser took back something each time it said it could, and nothing when it said it could not", keys.every((k) => k.ours || k.could === k.changed || (name === ELSEWHERE && engine === "webkit" && elsewhere)), [keys, elsewhere]);
+    if (common === 3) check("the browser took back something each time it said it could, and nothing when it said it could not", keys.every((k) => k.ours || k.could === k.changed), keys);
     check(forgets ? "the studio stood in only where the browser could not" : "the studio never stood in for the browser", keys.every((k) => !k.ours || (forgets && !k.could)), keys);
     said.push(`note ${part}: ${name}: undo and redo keys in the box ${keys.length}, stood in for ${keys.filter((k) => k.ours).length}`); } catch (e) {
     said.push(`FAIL ${part}: ${name} broke off ${String((e as Error).stack ?? e).slice(0, 600)}`);
     await s?.shot(`broke-${name.replace(/\W+/g, "-")}`).catch(() => {});
   }
-  if (mine !== checks + 3) said.push(`FAIL ${part}: ${name}: ${checks + 3} checks expected, ${mine} ran`);
+  if (mine !== checks + common) said.push(`FAIL ${part}: ${name}: ${checks + common} checks expected, ${mine} ran`);
   await s?.close().catch((e) => said.push(`note ${part}: ${name}: did not close: ${String(e).slice(0, 200)}`));
   return said;
 });
@@ -251,32 +255,60 @@ step("an undo of the browser's own, then the preview loads", 4, async (check, s)
   check("redo goes forward step by step, to the letter", on[0] === line[1] && on.slice(1).every((v) => v === "# One!"), on);
 });
 
-step(ELSEWHERE, 2, async (check, s) => {
+/** What the person sees and what is kept of the first slide, and what the browser says. */
+const state = async (s: Studio) => ({
+  box: await s.value(), preview: await s.inFrame("d.querySelector('h1,h2')?.parentElement.innerText.trim().replace(/\\s*\\n\\s*/g, ' / ')") as string | null, saved: (await s.saved())?.split("\n\n---\n\n")[0] ?? null,
+  can: await s.page.evaluate(() => ["undo", "redo"].filter((c) => document.queryCommandEnabled(c)).join("+")), loads: await s.page.evaluate(() => (window as any).loads as number),
+});
+const addToTitle = async (s: Studio) => { await closeTools(s); await words(s, "Kitchens").click(); await s.page.keyboard.press("End"); await s.page.keyboard.type(" too", { delay: 40 }); };
+
+step("a change made elsewhere after the box's", mixes ? 2 : 5, async (check, s) => {
   await s.paste("# Kitchens\n\nBoxed");
   await s.shows("Boxed");
-  await pause(700);
-  await closeTools(s);
-  await words(s, "Kitchens").click();
-  await s.page.keyboard.press("End");
-  await s.page.keyboard.type(" too", { delay: 40 });
-  await until(async () => await s.saved() === deck("# Kitchens too\n\nBoxed"));
+  await pause(1300);
+  await addToTitle(s);
+  const changed = "# Kitchens too\n\nBoxed";
+  await until(async () => await s.saved() === deck(changed));
   await s.tools();
   await s.box.click();
-  const look = async () => JSON.stringify([await s.inFrame("d.querySelector('h1')?.textContent"), await s.page.evaluate(() => document.queryCommandEnabled("undo"))]);
-  const seen = [await look()], was = await s.inFrame("d.querySelector('h1').textContent");
+  const before = await state(s);
   await s.page.keyboard.press(UNDO);
-  elsewhere = false;
-  for (let i = 0; i < 13; i++) {
-    const now = await look();
-    if (now !== seen.at(-1)) seen.push(now);
-    elsewhere ||= JSON.parse(now)[0] !== was;
-    await pause(100);
-  }
-  console.log(`note ${part}: after a change in the preview, undo in the box: the preview's title and "can undo" went ${seen.join(" > ")}; saved: ${JSON.stringify((await s.saved())?.split("\n---")[0])}`);
+  await pause(1300);
+  const after = await state(s);
+  console.log(`note ${part}: after a change in the preview, undo in the box: ${JSON.stringify(before)} > ${JSON.stringify(after)}`);
   check("the studio leaves the key to the browser", (await s.keys()).every((k) => !k.ours), await s.keys());
   check("the other slides are as they were", await s.inFrame("w.webdeck.total") === 3);
-  console.log(`note ${part}: after a change in the preview, undo in the box gave ${JSON.stringify(await s.value())}`);
-});
+  if (mixes) return;
+  check("undo in the box changes nothing in the box, the preview or the saved text", before.box === changed && ["box", "preview", "saved"].every((k) => before[k as "box"] === after[k as "box"]), [before, after]);
+  await s.outside();
+  await s.page.keyboard.press(UNDO);
+  check("undo outside the box takes back the words changed in the preview", await until(async () => await s.saved() === deck("# Kitchens\n\nBoxed")), await s.saved());
+  check("in the box and the preview too", await until(async () => { const now = await state(s); return now.box === "# Kitchens\n\nBoxed" && now.preview === before.preview?.replace(" too", ""); }), await state(s));
+}, true);
+
+for (const how of ["the preview held back", "as fast as the keys go", "the preview loaded"] as const) step(`words changed in the preview, then a paste, ${how}`, 5, async (check, s) => {
+  const quick = how === "as fast as the keys go", held = how === "the preview held back", before = "# Kitchens too\n\nFirst words", text = "# Pasted\n\nalpha";
+  await addToTitle(s);
+  await s.tools();
+  check("the box has the words changed in the preview", await until(async () => await s.value() === before), await s.value());
+  if (held) await s.page.evaluate(() => (window as any).hold());
+  await s.paste(text);
+  if (how === "the preview loaded") await s.shows("alpha");
+  if (!quick) await pause(1300);
+  const seen = [["paste", await state(s)]] as [string, Awaited<ReturnType<typeof state>>][];
+  for (const [name, key] of [["undo", UNDO], ["undo", UNDO], ["redo", REDO], ["redo", REDO]]) {
+    await s.page.keyboard.press(key);
+    await pause(quick && name === "undo" ? 20 : 1300);
+    seen.push([name, await state(s)]);
+  }
+  const keys = await s.keys();
+  seen.forEach(([name, at], i) => console.log(`note ${part}: words changed in the preview, then a paste, ${how}: ${i} ${name} ${JSON.stringify(at)}${i ? ` ${JSON.stringify(keys[i - 1])}` : ""}`));
+  check("the first undo takes back the paste, and only that", seen[1][1].box === before, seen[1]);
+  check("the second takes no words away and makes none up", seen[2][1].box === before, seen[2]);
+  check("redo brings the paste back, at the second press at the latest", seen[4][1].box === text, seen);
+  if (held) await s.page.evaluate(() => (window as any).release());
+  check("the preview and the saved text are the ones in the box", await s.shows("alpha") && await until(async () => await s.saved() === deck(text)), await state(s));
+}, true);
 
 let next = 0;
 const said: string[][] = [];
