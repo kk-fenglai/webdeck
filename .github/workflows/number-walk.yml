@@ -54,13 +54,13 @@ jobs:
       # What fails does not stop the rest, so one push shows everything.
       - name: chromium
         if: ${{ !cancelled() && steps.built.outcome == 'success' }}
-        run: scripts/number-walk/parts.sh 32 "chromium desktop" "chromium phone"
+        run: scripts/number-walk/parts.sh 46 "chromium desktop" "chromium phone"
       - name: firefox
         if: ${{ !cancelled() && steps.built.outcome == 'success' }}
-        run: scripts/number-walk/parts.sh 32 "firefox desktop" "firefox phone"
+        run: scripts/number-walk/parts.sh 46 "firefox desktop" "firefox phone"
       - name: webkit
         if: ${{ !cancelled() && steps.built.outcome == 'success' }}
-        run: scripts/number-walk/parts.sh 32 "webkit desktop" "webkit phone"
+        run: scripts/number-walk/parts.sh 46 "webkit desktop" "webkit phone"
       - name: screenshots
         if: ${{ always() }}
         run: cat /tmp/shots.txt.* 2> /dev/null || true

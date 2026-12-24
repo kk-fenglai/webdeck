@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { db } from "../../apps/web/lib/db/index";
 import { decks, members, orgs, users } from "../../apps/web/lib/db/schema";
 import { publishDeck } from "../../apps/web/lib/publish";
+import { replaceDeckData } from "../../apps/web/lib/slides/store";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const web = createRequire(new URL("../../apps/web/package.json", import.meta.url));
@@ -14,14 +15,17 @@ const { encode } = web("next-auth/jwt");
 const SITE = "http://localhost:3000";
 const [engine, view] = process.argv.slice(2) as ["chromium" | "firefox" | "webkit", "desktop" | "phone"];
 const part = `${engine}-${view}`, phone = view === "phone";
-const CHECKS = 16;
+const CHECKS = 23;
 
 /** Each block as it is written and as it has to be read; `typed` is what is added to it in the studio. */
 type Block = { md: string; reads: string; typed?: string };
 const same = (text: string, typed?: string): Block => ({ md: text, reads: text, typed });
 const TITLE = same("尺寸 10*20*30 mm", "改");
 const HEADING = same("报价 US$3~5，US$8~10", "改");
-const LIST = [same("交期 3~5 天，8~10 人", "改"), same("<M8> 螺丝和 <A1>型", "改"), { md: "~~3~5 元~~ 和 **10*20 mm** 起", reads: "3~5 元 和 10*20 mm 起", typed: "改" }];
+const LIST = [same("交期 3~5 天，8~10 人", "改"), same("<M8> 螺丝和 <A1>型", "改"), { md: "~~3~5 元~~ 和 **10*20 mm** 起", reads: "3~5 元 和 10*20 mm 起", typed: "改" },
+  same("箱 10mm*20mm*30mm", "改"), same('屏 10"*20"*30"', "改"), { md: "板 {{v:a}}*{{v:b}}*{{v:c}}", reads: "板 10*20*30", typed: "改" }];
+/** The last three of the list. */
+const SIZES = LIST.slice(-3);
 const CELLS = [same("型号"), same("数值"), same("SUS<b10>"), same("约 ~5 kg，~8 kg", "改")];
 const TEXT = same("详见 https://a.example.com/~me/~you?a=1*2*3 这一页", "改");
 const TAG = same('<A1 title="<img src=x onerror=window.broken=1>"> 一件');
@@ -59,6 +63,7 @@ const read = (frame: any): Promise<{ words: string[]; struck: string[]; slanted:
 function shows(where: string, got: Awaited<ReturnType<typeof read>>, edited: boolean) {
   const want = words(edited);
   check(`${where}: every word is there, letter for letter`, JSON.stringify(got.words) === JSON.stringify(want), { got: got.words, want });
+  check(`${where}: sizes with units, in inches and from the data keep their signs`, SIZES.every((b) => got.words.includes(b.reads + (edited ? b.typed : ""))), got.words);
   check(`${where}: only what was struck out is, and no tag became HTML`, JSON.stringify(got.struck) === '["3~5 元"]' && got.slanted === 0 && !got.broken, got);
 }
 
@@ -67,6 +72,8 @@ const [org] = await db.insert(orgs).values({ name: "Kaiyue", slug: part }).retur
 const [owner] = await db.insert(users).values({ email: `${part}@example.com`, name: "Lin", lang: "zh" }).returning();
 await db.insert(members).values({ orgId: org.id, userId: owner.id, role: "admin" });
 const [made] = await db.insert(decks).values({ orgId: org.id, ownerId: owner.id, kind: "slides", title: "报价", lang: "zh-CN", markdown: MARKDOWN }).returning();
+const value = (key: string, n: number) => ({ key, label: key, value: n, source: null, edited: null });
+await replaceDeckData(made.id, { values: { a: value("a", 10), b: value("b", 20), c: value("c", 30) }, charts: {} }, db);
 const deck = async () => (await db.select().from(decks).where(eq(decks.id, made.id)))[0];
 const publish = async () => publishDeck(await deck(), org, owner.id);
 
@@ -113,7 +120,7 @@ const studio = async () => {
 
 /** Clicks the block and puts the caret at its end: on a phone the End key only goes to the end of the line. */
 async function clickEnd(frame: any, reads: string) {
-  const n = await frame.evaluate((want: string) => [...document.querySelectorAll("[data-wd-at]")].findIndex((e) => e.textContent!.trim() === want), reads);
+  const n = await frame.evaluate((want: string) => [...document.querySelectorAll("[data-wd-at]")].findIndex((e) => e.textContent!.replace(/\u200b/g, "").trim() === want), reads);
   const block = frame.locator("[data-wd-at]").nth(n);
   if (n < 0) throw new Error(`no block reads ${reads}`);
   await block.scrollIntoViewIfNeeded();
@@ -131,7 +138,7 @@ try {
 
   const blocks = [TITLE, HEADING, ...LIST, ...CELLS, TEXT].filter((b) => b.typed);
   for (const b of blocks) { await clickEnd(frame, b.reads); await member.page.keyboard.type(b.typed!); }
-  await clickEnd(frame, LIST[2].reads + LIST[2].typed);
+  await clickEnd(frame, LIST.at(-1)!.reads + LIST.at(-1)!.typed);
   await member.page.keyboard.press("Enter");
   await member.page.keyboard.type(NEW);
   shows("the studio while typing", await read(frame), true);
