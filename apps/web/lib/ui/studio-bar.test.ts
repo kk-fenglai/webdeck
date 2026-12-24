@@ -11,7 +11,7 @@ import { makeT, type Lang } from "../i18n/core";
 const router = { refresh() {} } as unknown as AppRouterInstance;
 const bar = (lang: Lang) => {
   const shell = createElement(StudioShell, { back: { href: "/home", label: "x" }, title: "T", canvas: null, panels: [{ key: "ai", label: "AI", body: null }], panel: "ai", onPanel() {} });
-  const html = renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: router }, createElement(I18nProvider, { lang, children: shell })));
+  const html = renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: router }, createElement(I18nProvider, { lang, timeZone: "UTC", children: shell })));
   return html.slice(html.indexOf("<header"), html.indexOf("</header>"));
 };
 
