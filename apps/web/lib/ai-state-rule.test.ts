@@ -18,6 +18,7 @@ test("looking for the key, comparing the reason or asking only for the key is re
     "import { aiConfigured } from \"@/lib/ai/client\";\nexport const a = aiConfigured();",
     "import { aiConfigured as can } from \"../lib/ai/client\";\nexport const a = can();",
   ]) assert.ok((await told(code)).includes("aiState"), code);
+  assert.ok((await told("import { aiConfigured } from \"@/lib/ai/client\";\nexport const a = aiConfigured();", "app/(admin)/home/page.tsx")).includes("aiState"), "the home page is no exception");
 });
 
 test("asking aiState passes, and so do the files that decide", async () => {

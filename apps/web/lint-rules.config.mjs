@@ -312,8 +312,8 @@ const oneWayOut = {
 };
 
 const aiMessage = "Ask aiState from @/lib/ai/client whether the AI can be used, and tell a failure of the site itself with isSiteProblem or SITE_PROBLEM from @/lib/i18n/errors. A key that is there says nothing about a provider that refuses it.";
-/** Those that have to know before a call whether one can be made at all. The home page locks sending without a key; it says nothing yet of a provider that refuses. */
-const ASK_FOR_KEY = ["lib/ai/vision.ts", "lib/connector/generation.ts", "app/(admin)/slides/actions.ts", "app/(admin)/home/page.tsx"];
+/** Those that have to know before a call whether one can be made at all. */
+const ASK_FOR_KEY = ["lib/ai/vision.ts", "lib/connector/generation.ts", "app/(admin)/slides/actions.ts"];
 
 const oneAiState = {
   create(context) {
