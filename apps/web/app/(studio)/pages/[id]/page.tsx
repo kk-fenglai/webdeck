@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { deckMessages, deckSources, deckVersions, departments, knowledgeFiles, publications, users } from "@/lib/db/schema";
+import { deckMessages, deckSources, departments, knowledgeFiles, publications, users } from "@/lib/db/schema";
 import { requireProject } from "@/lib/tenant";
 import { accessFor, levelFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
@@ -10,6 +10,8 @@ import { internalColumnsOf } from "@/lib/slides/internal-choice";
 import { lockView } from "@/lib/pages/lock";
 import { currentPageVersion, loadPublication } from "@/lib/publish";
 import { htmlPlaceholders } from "@/lib/slides/placeholders";
+import { listVersions } from "@/lib/slides/versions";
+import { closedReason } from "@/lib/gate";
 import { shareUrl } from "@/lib/urls";
 import { PageStudio } from "@/components/page-studio";
 import { publishPage, revokePageLink } from "@/app/(admin)/pages/actions";
@@ -41,7 +43,7 @@ export default async function FreePage({ params, searchParams }: { params: Promi
   const [messages, linked, versions, [pub], [dept], [owner], lock] = await Promise.all([
     db.select().from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
     db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name }).from(deckSources).innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deck.id)),
-    db.select({ id: deckVersions.id, version: deckVersions.version, note: deckVersions.note, createdAt: deckVersions.createdAt }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(30),
+    listVersions(deck),
     db.select().from(publications).where(eq(publications.deckId, deck.id)).limit(1),
     deck.departmentId ? db.select({ name: departments.name }).from(departments).where(eq(departments.id, deck.departmentId)).limit(1) : Promise.resolve([]),
     db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, deck.ownerId)).limit(1),
@@ -74,7 +76,8 @@ export default async function FreePage({ params, searchParams }: { params: Promi
       me={m.user.id}
       access={access}
       watermark={watermark}
-      versions={versions.map((v) => ({ id: v.id, version: v.version, note: v.note ?? "", at: v.createdAt.toISOString() }))}
+      versions={versions}
+      liveVersion={pub && !closedReason(pub) ? pub.version : null}
       published={!!pub && !pub.revokedAt ? { url: shareUrl(pub.slug), version: pub.version } : null}
       lock={lock}
       slots={canEdit ? {

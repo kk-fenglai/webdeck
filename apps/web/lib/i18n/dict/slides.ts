@@ -227,6 +227,16 @@ export const REPORTS: Record<string, string> = {
   "只在这个工程里用的上传文件也会永久删掉，知识库里的文件不会。": "Files uploaded only for this project are deleted for good too. Knowledge base files are not.",
   "这份幻灯片你只能查看。": "You can only view these slides.",
   "归入部门后，这份幻灯片就是该部门的汇报，可以提交，部门成员按部门的设置看到它。": "Filed under a department, these slides become that department's report: they can be submitted, and its members see them as the department allows.",
+  // what was in the draft before something took its place
+  "AI 改写前": "Before the AI's changes",
+  回退前: "Before restoring an earlier version",
+  "AI 改写前的内容存成了第 {n} 版。": "What was here before the AI's changes is saved as version {n}.",
+  "已回退到第 {n} 版。": "Restored version {n}.",
+  "回退前的内容是第 {m} 版。": "What was here before is version {m}.",
+  "回退到第 {n} 版@button": "Restore version {n}",
+  // the version list
+  更早的版本: "Earlier versions",
+  发布过: "Published before",
   "删除第 {n} 页？": "Delete slide {n}?",
   // formerly the proposal form's, still used by the studio and its actions
   客户公司: "Buyer company",

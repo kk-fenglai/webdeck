@@ -10,7 +10,7 @@ import { contentLang, htmlLang, slidesText } from "@/lib/content-lang";
 import { nextTitle } from "@/lib/first-turn";
 import { UserError } from "@/lib/errors";
 import { translate, type Lang } from "@/lib/i18n/core";
-import { createVersion, keepVersion, type DbExecutor } from "@/lib/publish";
+import { keepVersion, replaceDraft, type DbExecutor } from "@/lib/publish";
 import { markOf } from "./draft";
 import { checkDerived } from "./derived";
 import { mergeValues } from "./merge";
@@ -34,7 +34,7 @@ export async function loadDeckData(deckId: string, exec: DbExecutor = db): Promi
   };
 }
 
-/** Makes `data` the deck's values and charts, dropping every other one. */
+/** Makes `data` the deck's values and charts, dropping every other one. Only replaceDraft calls it, which keeps the others first. */
 export async function replaceDeckData(deckId: string, data: DeckData, exec: DbExecutor): Promise<void> {
   await exec.delete(deckValues).where(eq(deckValues.deckId, deckId));
   await exec.delete(deckCharts).where(eq(deckCharts.deckId, deckId));
@@ -118,10 +118,8 @@ export async function saveTurn(opts: {
       await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: opts.reply, slideIndex, notices });
       return { versionId: kept.id, markdown: fresh.markdown, data: { values: current, charts: currentCharts }, notices };
     }
-    await replaceDeckData(deck.id, data, tx);
-
     const lang = slideIndex !== null ? fresh.lang : opts.lang ?? contentLang(slidesText(markdown), fresh.lang);
-    const version = await createVersion({ ...fresh, lang }, org, markdown, userId, opts.instruction.slice(0, 200), data, tx);
+    const { version } = await replaceDraft(fresh, org, userId, "kept:before-ai", { markdown, data, note: opts.instruction.slice(0, 200), as: { lang } }, tx);
 
     const labels = Object.fromEntries([...Object.values(current), ...incomingValues].map((v) => [v.key, v.label]));
     const written = opts.slides.filter((x) => x.trim()).length;
@@ -149,20 +147,20 @@ export async function saveReply(opts: { deckId: string; slideIndex: number | nul
 /**
  * Makes an earlier version the draft again, as the newest version: its Markdown and the values and charts it was saved
  * with, since later turns drop the ones they no longer use. Null when the deck has no such version. `base` marks the
- * draft the person was looking at; another one is not replaced.
+ * draft the person was looking at; another one is not replaced. `version` is the one it becomes,
+ * `before` the one that holds what was replaced.
  */
-export async function restoreVersion(deckId: string, org: Org, userId: string, version: number, base: string): Promise<{ markdown: string; data: DeckData } | null> {
+export async function restoreVersion(deckId: string, org: Org, userId: string, version: number, base: string): Promise<{ markdown: string; data: DeckData; version: number; before: number | null } | null> {
   return withTransaction(async (tx) => {
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
     const [old] = await tx.select({ markdown: deckVersions.markdown, data: deckVersions.data, html: deckVersions.html }).from(deckVersions)
       .where(and(eq(deckVersions.deckId, deckId), eq(deckVersions.version, version))).limit(1);
     if (!fresh || !old) return null;
     if (markOf(fresh.markdown) !== base) throw new UserError(msg("slides.changed"));
-    if (old.data) await replaceDeckData(deckId, old.data, tx);
     const data = old.data ?? (await loadDeckData(deckId, tx));
     const title = nextTitle(fresh.title, fresh.markdown, old.markdown) ?? fresh.title;
     if (title !== fresh.title) await tx.update(decks).set({ title }).where(eq(decks.id, deckId));
-    await createVersion({ ...fresh, title, lang: htmlLang(old.html) ?? fresh.lang }, org, old.markdown, userId, `回退到第 ${version} 版`, data, tx);
-    return { markdown: old.markdown, data };
+    const { version: saved, before } = await replaceDraft(fresh, org, userId, "kept:before-restore", { markdown: old.markdown, data, note: `回退到第 ${version} 版`, as: { title, lang: htmlLang(old.html) ?? fresh.lang } }, tx);
+    return { markdown: old.markdown, data, version: saved.version, before };
   });
 }
