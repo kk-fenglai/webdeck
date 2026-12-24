@@ -22,7 +22,7 @@ function open(url: string) {
   class CustomEvent { type: string; detail: unknown; constructor(type: string, o: { detail: unknown }) { this.type = type; this.detail = o.detail; } }
   const context = {
     window, document: doc, location, history: { replaceState: (_: unknown, __: string, hash: string) => { location.hash = hash; } }, CustomEvent, URLSearchParams, URL, Blob: class { text: string; constructor(p: string[]) { this.text = p[0]; } },
-    navigator: { language: "en", sendBeacon: (_: string, b: { text: string }) => { beacons.push(b.text); } }, screen: { width: 1, height: 1 }, localStorage: { getItem: () => "visitor-1", setItem() {} },
+    navigator: { language: "en", sendBeacon: (_: string, b: string | { text: string }) => { beacons.push(typeof b === "string" ? b : b.text); } }, screen: { width: 1, height: 1 }, localStorage: { getItem: () => "visitor-1", setItem() {} },
     Date: { now: () => now }, setTimeout: () => 0, clearTimeout() {}, setInterval() {}, crypto, Intl, console,
   };
   vm.createContext(context);
