@@ -69,10 +69,11 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
 
   // Link settings, readers and translations are for the people who work on the slides, not for viewers.
   const canEdit = can(access.level, "edit", access);
-  const [translations, publishedLangs] = canEdit ? await Promise.all([
+  const [translations, publishedLangs, [titled]] = canEdit ? await Promise.all([
     db.select().from(deckTranslations).where(and(eq(deckTranslations.deckId, deck.id), ne(deckTranslations.lang, deck.lang))).orderBy(deckTranslations.lang),
     pub ? db.select({ lang: publicationLangs.lang }).from(publicationLangs).where(eq(publicationLangs.publicationId, pub.id)).then((rs) => rs.map((r) => r.lang)) : [],
-  ]) : [[], []];
+    deck.currentVersionId ? db.select({ slideTitles: deckVersions.slideTitles }).from(deckVersions).where(eq(deckVersions.id, deck.currentVersionId)) : [],
+  ]) : [[], [], []];
   const live = pub && !pub.revokedAt ? pub : null;
   const [liveVersion] = canEdit && live
     ? await db.select({ markdown: deckVersions.markdown, html: deckVersions.html, data: deckVersions.data }).from(deckVersions).where(eq(deckVersions.id, live.versionId)).limit(1)
@@ -111,7 +112,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
       slots={canEdit ? {
         publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={slidePlaceholders(deck.markdown, data)} published={initialQuery.published}
           actions={{ publish: publishSlides.bind(null, deck.id, publishMark(deck.markdown, data)), revoke: revokeSlidesLink }} canManage={access.level === "manage"} />,
-        analytics: <AnalyticsPanel deck={deck} pub={pub ?? null} slideTitles={current?.slideTitles ?? []} />,
+        analytics: <AnalyticsPanel deck={deck} pub={pub ?? null} slideTitles={titled?.slideTitles ?? []} />,
         languages: <TranslationsPanel deck={deck} pub={pub ?? null} translations={translations} publishedLangs={publishedLangs}
           msg={{ done: initialQuery.done, error: initialQuery.tab === "languages" ? errorInUrl(initialQuery.error) : null }} />,
       } : null}

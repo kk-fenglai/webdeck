@@ -16,11 +16,11 @@ const published = (kind: DeckKind) => sql<boolean>`${publications.id} is not nul
   ? sql`jsonb_array_length(${deckVersions.slideTitles}) > 1`
   : sql`case when ${deckVersions.note} = 'publish' then position('<script type="application/json" id="webdeck-data">' in split_part(${deckVersions.html}, '</head>', 1)) > 0 else false end`}`;
 
-/** The newest versions, newest first, or with `before` the ones right before that version. */
-export async function listVersions(deck: { id: string; kind: DeckKind }, before?: number): Promise<(VersionRow & { slideTitles: string[] })[]> {
-  const rows = await db.select({ id: deckVersions.id, version: deckVersions.version, note: deckVersions.note, createdAt: deckVersions.createdAt, slideTitles: deckVersions.slideTitles, published: published(deck.kind) })
+/** The newest versions, newest first, or with `before` the ones right before that version. They go to the browser of whoever may view, so with nothing the list does not show. */
+export async function listVersions(deck: { id: string; kind: DeckKind }, before?: number): Promise<VersionRow[]> {
+  const rows = await db.select({ id: deckVersions.id, version: deckVersions.version, note: deckVersions.note, createdAt: deckVersions.createdAt, published: published(deck.kind) })
     .from(deckVersions).leftJoin(publications, eq(publications.versionId, deckVersions.id))
     .where(and(eq(deckVersions.deckId, deck.id), before === undefined ? undefined : lt(deckVersions.version, before)))
     .orderBy(desc(deckVersions.version)).limit(AT_ONCE);
-  return rows.map(({ createdAt, note, ...v }) => ({ ...v, note: note ?? "", at: createdAt.toISOString() }));
+  return rows.map((v): VersionRow => ({ id: v.id, version: v.version, note: v.note ?? "", at: v.createdAt.toISOString(), published: v.published }));
 }
