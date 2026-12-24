@@ -81,6 +81,10 @@ jobs:
       - name: firefox and webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: scripts/visit-walk/parts.sh 224 "firefox desktop en" "firefox phone zh" "webkit desktop zh" "webkit phone en"
+      - name: beacons of closing pages
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        timeout-minutes: 6
+        run: node scripts/visit-walk/closing.mjs 200 webkit firefox chromium
       - name: screenshots
         if: ${{ always() }}
         run: cat /tmp/shots.txt.* 2> /dev/null || true

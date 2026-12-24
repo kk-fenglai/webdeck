@@ -152,12 +152,13 @@ async function reader(browser: any, member: Device, link: Link) {
     const during = await panelWhen(member, link, (p) => p.opens === 1 && (!slides || p.clicks === 1), `${kind}-${gate}-during`);
     check("while they read: opened once, by one device", during.opens === 1 && during.visits.length === 1 && devicesAre(link, during.devices, 1), during);
 
+    // each stretch is longer than TOLERANCE, so that one that is lost shows in the time
     const one = await d.again();
-    await pause(2_000);
+    await pause(3_500);
     await d.away(true);
     await pause(ELSEWHERE);
     await d.away(false);
-    await pause(2_000);
+    await pause(3_500);
     const two = await d.leave();
     await until(() => reports(link).filter((r) => r.body.includes('"t":"close"')).length === 2);
     const after = await panelWhen(member, link, (p) => p.opens === 2 && timesAre(p.visits, [two, one]), `${kind}-${gate}-after`);
@@ -168,8 +169,9 @@ async function reader(browser: any, member: Device, link: Link) {
     const mails = mailsOf(link), subjects = mails.map((m) => m.subject.split(" · ")[0]);
     const alerts = slides ? [`${t("首次打开")} · email`, `${t("按钮点击")} · email`, `${t("再次打开")} · - · ${t("已合并")}`].sort() : [];
     check("the company got one alert of the opening and one of the button, none of the reload", JSON.stringify(subjects) === JSON.stringify([`有人${FIRST[kind]}`, ...(slides ? ["有人点击了「WhatsApp 聊天」"] : [])]) && JSON.stringify([...after.alerts].sort()) === JSON.stringify(alerts) && mails.every((m) => m.text.includes(email) === (gate === "email")), [mails, after.alerts]);
-    const sent = reports(link);
-    check("every report went to the link's own address and was taken, and none names an email or a password", sent.length >= 4 && sent.every((r) => r.path === `/p/${link.slug}/visit` && r.by === "site" && r.status === 200 && !r.body.includes("@") && !r.body.includes(PASSWORD)), sent);
+    const sent = reports(link), brief = sent.map((r) => [r.status, r.body.length, r.path === `/p/${link.slug}/visit`, r.by, (r.body.match(/"t":"\w+"/g) ?? []).map((e) => e.slice(5, -1)).join(" ")]);
+    console.log(`reports ${part}: ${kind}, ${gate}: ${JSON.stringify(brief)}`);
+    check("every report went to the link's own address and was taken, and none names an email or a password", sent.length >= 4 && sent.every((r) => r.path === `/p/${link.slug}/visit` && r.by === "site" && r.status === 200 && !r.body.includes("@") && !r.body.includes(PASSWORD)), brief);
     await d.context.close();
   });
 }
