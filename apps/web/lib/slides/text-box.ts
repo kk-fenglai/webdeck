@@ -29,6 +29,9 @@ export function boxText(typed: Typed | null, slides: string[], target: number): 
   return typed && stands(typed, slides, target) ? typed.text : slides[target] ?? "";
 }
 
+/** The first slide the box stands for while slide `target` is selected. */
+export const boxIndex = (typed: Typed | null, slides: string[], target: number): number => over(typed, slides, target).index;
+
 /** The box now holds `text`: what stands in it, and the Markdown with its slides replaced. An emptied box changes no slide. */
 export function typeText(markdown: string, typed: Typed | null, target: number, text: string): { typed: Typed; markdown: string } {
   const slides = reportSlides(markdown);
@@ -59,6 +62,12 @@ function change(from: string, to: string): Splice {
   let tail = 0;
   while (tail < Math.min(from.length, to.length) - start && from.at(-1 - tail) === to.at(-1 - tail)) tail++;
   return { start, end: from.length - tail, text: to.slice(start, to.length - tail) };
+}
+
+/** Where the caret goes when the box's text is put back from `from` to `to`: behind what changed. */
+export function caretAfter(from: string, to: string): number {
+  const { start, text } = change(from, to);
+  return start + text.length;
 }
 
 /** Makes in `now` the change that made `text` out of `before`; `now` came out of `before` too. */

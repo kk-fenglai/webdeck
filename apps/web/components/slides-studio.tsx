@@ -1,6 +1,6 @@
 "use client";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
 import { Check, Play, Send, Trash2 } from "lucide-react";
 import { buildDeck, wordsFor, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
 import { useLang, useT } from "@/components/i18n";
@@ -31,7 +31,7 @@ import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
 import type { LockView } from "@/lib/pages/lock";
 import { can } from "@/lib/slides/permissions-core";
-import { boxText, caretSlide, endComposing, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
+import { boxIndex, boxText, caretAfter, caretSlide, endComposing, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
 import { removeSlide, reportSlides } from "@/lib/slides/turn";
 import { UserError } from "@/lib/errors";
 import { savePdf } from "@/lib/slides/pdf-client";
@@ -254,18 +254,30 @@ export function SlidesStudio(props: StudioProps) {
     const at = caretSlide(box, caret);
     if (at !== target) setSelected(at);
   };
-  const intoSlides = (next: { typed: Typed; markdown: string }, caret: number) => {
+  const intoSlides = (box: HTMLTextAreaElement, next: { typed: Typed; markdown: string }, before: string, inputType: string) => {
     setTyped(next.typed);
-    history.edit(next.markdown);
-    selectCaret(next.typed, caret);
+    history.box.edit(box, { index: next.typed.index, before, text: next.typed.text, inputType, next: next.markdown });
+    selectCaret(next.typed, box.selectionStart);
   };
-  const editSlide = (box: HTMLTextAreaElement, composing: boolean) => {
+  const editSlide = (box: HTMLTextAreaElement, { isComposing, inputType }: InputEvent) => {
     if (target >= slides.length) return;
-    if (composing) setTyped({ ...(typed?.composing === undefined ? startComposing(typed, slides, target) : typed), text: box.value });
-    else intoSlides(typeText(markdown, typed, target, box.value), box.selectionStart);
+    if (isComposing) setTyped({ ...(typed?.composing === undefined ? startComposing(typed, slides, target) : typed), text: box.value });
+    else intoSlides(box, typeText(markdown, typed, target, box.value), boxText(typed, slides, target), inputType);
   };
   const composed = (box: HTMLTextAreaElement) => {
-    if (typed?.composing !== undefined) intoSlides(endComposing(markdown, typed, target, box.value), box.selectionStart);
+    if (typed?.composing !== undefined) intoSlides(box, endComposing(markdown, typed, target, box.value), typed.composing, "insertCompositionText");
+  };
+  const keyInBox = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    const box = e.currentTarget;
+    let caret = 0;
+    const show = (text: string) => {
+      const next = typeText(markdown, typed, target, text);
+      caret = caretAfter(box.value, text);
+      setTyped(next.typed);
+      selectCaret(next.typed, caret);
+      return next.markdown;
+    };
+    if (target < slides.length && history.box.onKey(e, boxIndex(typed, slides, target), show)) box.setSelectionRange(caret, caret);
   };
   /** The box shows the selected slide as it is saved again once the person is done with it. Another window in front is not that. */
   const leaveBox = (box: HTMLTextAreaElement) => {
@@ -547,7 +559,7 @@ export function SlidesStudio(props: StudioProps) {
           <Trash2 size={14} />{t("删除此页")}
         </button>}
       </div>
-      <textarea value={boxText(typed, slides, target)} onChange={(e) => editSlide(e.target, (e.nativeEvent as InputEvent).isComposing)}
+      <textarea value={boxText(typed, slides, target)} onChange={(e) => editSlide(e.target, e.nativeEvent as InputEvent)} onKeyDown={keyInBox}
         onCompositionStart={() => setTyped(startComposing(typed, slides, target))} onCompositionEnd={(e) => composed(e.currentTarget)} onBlur={(e) => leaveBox(e.currentTarget)}
         readOnly={!editable || generating} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
         className="min-h-[240px] flex-1 resize-none border-y border-line bg-background px-4 py-3 text-sm leading-[1.6] tabular-nums outline-none" />
