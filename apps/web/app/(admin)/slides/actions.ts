@@ -265,9 +265,9 @@ export async function revokeSlidesLink(formData: FormData) {
 
 /**
  * Makes an earlier version, with the numbers it had, the draft again; the link keeps what was published until the next
- * publish. Takes the edit lock, so it cannot land in the middle of an AI turn. `base` marks the draft it is to replace.
+ * publish. `version` is the one it became, `before` the one that holds what it replaced. Takes the edit lock, so it cannot land in the middle of an AI turn. `base` marks the draft it is to replace.
  */
-export async function restoreSlidesVersion(deckId: string, version: number, base: string): Promise<ActionResult<{ markdown: string; mark: string; data: DeckData }>> {
+export async function restoreSlidesVersion(deckId: string, version: number, base: string): Promise<ActionResult<{ markdown: string; mark: string; data: DeckData; version: number; before: number | null }>> {
   return attempt(async () => {
     const { m } = await slides(deckId, "edit");
     if (!(await acquireLock(deckId, m.user.id, { renew: false }))) throw new UserError(busyMessage(await lockHolderName(deckId, m.user.id)));
@@ -275,7 +275,7 @@ export async function restoreSlidesVersion(deckId: string, version: number, base
       const restored = await restoreVersion(deckId, m.org, m.user.id, version, base);
       if (!restored) throw new UserError(msg("version.missing"));
       revalidatePath(`/slides/${deckId}`);
-      return { markdown: restored.markdown, mark: markOf(restored.markdown), data: restored.data };
+      return { markdown: restored.markdown, mark: markOf(restored.markdown), data: restored.data, version: restored.version, before: restored.before };
     } finally {
       await releaseLock(deckId, m.user.id);
     }

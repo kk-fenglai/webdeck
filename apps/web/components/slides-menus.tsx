@@ -1,10 +1,11 @@
 "use client";
 import { useState } from "react";
 import { useFmt, useT } from "@/components/i18n";
+import type { KeptNote } from "@/lib/slides/draft";
 
 /**
- * Version history (the "版本" dialog): one version per chat turn and per publish, and texts kept because they were
- * not saved over someone else's. With `restore`, every version but `current`, which the page is at, can be made the newest again.
+ * Version history (the "版本" dialog): one version per chat turn and per publish, and texts kept because something else
+ * took their place or they were not saved over someone else's. With `restore`, every version but `current`, which the page is at, can be made the newest again.
  */
 export function VersionList({ versions, current, restore, busy = false }: {
   versions: { version: number; note: string; at: string }[];
@@ -15,11 +16,16 @@ export function VersionList({ versions, current, restore, busy = false }: {
   const t = useT();
   const { fmtDate } = useFmt();
   if (versions.length === 0) return <p className="px-5 py-4 text-sm text-muted">{t("每轮对话结束会保存一个版本。")}</p>;
+  const kept: Record<KeptNote, string> = {
+    "kept:ai": t("AI 写的，当时没有换上"),
+    "kept:theirs": t("被换掉的，别处改的那份"),
+    "kept:mine": t("没有用上的，自己改的那份"),
+    "kept:before-ai": t("AI 改写前"),
+    "kept:before-restore": t("回退前"),
+  };
   const note = (n: string) => {
     if (n === "publish") return t("发布");
-    if (n === "kept:ai") return t("AI 写的，当时没有换上");
-    if (n === "kept:theirs") return t("被换掉的，别处改的那份");
-    if (n === "kept:mine") return t("没有用上的，自己改的那份");
+    if (Object.hasOwn(kept, n)) return kept[n as KeptNote];
     const restored = n.match(/^回退到第 (\d+) 版$/);
     return restored ? t("回退到第 {n} 版", { n: restored[1] }) : n;
   };

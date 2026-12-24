@@ -163,6 +163,9 @@ export function SlidesStudio(props: StudioProps) {
   });
   const heldBy = turn ? null : heldText(t, lock) ?? (behind ? t("AI 正在写") : null);
   const generating = turn !== null || heldBy !== null;
+  const [restoring, setRestoring] = useState(false);
+  /** Nothing may be typed now: it would be gone when what the server is making arrives. */
+  const locked = generating || restoring;
 
   // Text can be edited in place by whoever may edit and may select text in the preview; not while a turn streams.
   const editable = canEdit && canDownload && heldBy === null;
@@ -234,7 +237,7 @@ export function SlidesStudio(props: StudioProps) {
       win.location.replace(url);
     });
   };
-  const history = useHistory(markdown, draft.edit, editable && !turn);
+  const history = useHistory(markdown, draft.edit, editable && !turn && !restoring);
 
   useEffect(() => () => abort.current?.abort(), []);
   const slides = reportSlides(shownMarkdown);
@@ -413,14 +416,15 @@ export function SlidesStudio(props: StudioProps) {
   const remove = () => deleteProject({ t, lang, question: t("删除后无法恢复，对外链接也会失效。确定删除这份幻灯片？"), run: () => deleteReport(deck.id) });
 
   const [withSources, setWithSources] = useState(false);
-  const [restoring, setRestoring] = useState(false);
-  const restore = async (version: number) => {
-    if (restoring || !window.confirm(t("把第 {n} 版恢复成最新版本？发布后读者才会看到。", { n: version }))) return;
+  /** The version restored last here, the one it was made into, and the one that holds what it replaced. */
+  const [restored, setRestored] = useState<{ version: number; now: number; before: number } | null>(null);
+  const restore = async (version: number, ask = true) => {
+    if (restoring || (ask && !window.confirm(t("把第 {n} 版恢复成最新版本？发布后读者才会看到。", { n: version })))) return;
     setRestoring(true);
     if (!(await draft.saved())) {
       setRestoring(false);
       setDialog(null);
-      setBlocked({ again: () => void restore(version) });
+      setBlocked({ again: () => void restore(version, ask) });
       return;
     }
     const r = await restoreSlidesVersion(deck.id, version, draft.mark()).catch(() => ({ ok: false as const, error: msg("version.restore") }));
@@ -428,9 +432,15 @@ export function SlidesStudio(props: StudioProps) {
     if (!r.ok) { window.alert(sentence(lang, r.error)); router.refresh(); return; }
     draft.replaced(r.value.markdown, r.value.mark);
     setData(r.value.data);
+    setRestored(r.value.before === null ? null : { version, now: r.value.version, before: r.value.before });
     setDialog(null);
     router.refresh();
   };
+  // What the AI replaced here, or the connector meanwhile, is the version right before the current one.
+  const [seenVersion, setSeenVersion] = useState(props.currentVersion);
+  const beforeAi = props.currentVersion === seenVersion ? undefined : props.versions.find((v) => v.version === (props.currentVersion ?? 0) - 1 && v.note === "kept:before-ai")?.version;
+  const justRestored = restored && (props.currentVersion ?? 0) <= restored.now ? restored : null;
+  const goBack = justRestored?.before ?? beforeAi;
 
   const download = () => whenSaved(() => {
     const a = Object.assign(document.createElement("a"), { href: `/api/decks/${deck.id}/preview?download=1${withSources ? "&sources=1" : ""}` });
@@ -527,6 +537,15 @@ export function SlidesStudio(props: StudioProps) {
       </p>
     ),
     (draft.state === "failed" || draft.state === "busy" || draft.state === "conflict") && <SaveNotes key="save" draft={draft} blocked={blocked} />,
+    canEdit && !generating && goBack !== undefined && (
+      <p key="replaced" role="status" className="note flex flex-wrap items-center gap-x-3 gap-y-2 bg-background">
+        {justRestored
+          ? `${t("已回退到第 {n} 版。", { n: justRestored.version })}${lang === "zh" ? "" : " "}${t("回退前的内容是第 {m} 版。", { m: goBack })}`
+          : t("AI 改写前的内容存成了第 {n} 版。", { n: goBack })}
+        <button type="button" className="btn-ghost h-8 px-3" disabled={restoring} onClick={() => void restore(goBack, false)}>{t("回退到第 {n} 版@button", { n: goBack })}</button>
+        <button type="button" className="btn-ghost h-8 px-3" onClick={() => { setRestored(null); setSeenVersion(props.currentVersion); }}>{t("关闭")}</button>
+      </p>
+    ),
     refused && (
       <p key="refused" role="alert" className="note-warn flex flex-wrap items-center gap-x-3 gap-y-2">
         {sentence(lang, refused)}
@@ -544,14 +563,14 @@ export function SlidesStudio(props: StudioProps) {
     <div className="flex h-full flex-col">
       <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2">
         <span className="text-xs text-muted">{t("第 {n} 页", { n: target + 1 })}</span>
-        {editable && <button type="button" onClick={deleteSlide} disabled={slides.length < 2 || generating} title={slides.length < 2 ? t("至少保留一页") : undefined}
+        {editable && <button type="button" onClick={deleteSlide} disabled={slides.length < 2 || locked} title={slides.length < 2 ? t("至少保留一页") : undefined}
           className="inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-xs text-muted hover:bg-hover disabled:opacity-45">
           <Trash2 size={14} />{t("删除此页")}
         </button>}
       </div>
       <textarea value={boxText(typed, slides, target)} onChange={(e) => editSlide(e.target, (e.nativeEvent as InputEvent).isComposing)}
         onCompositionStart={() => setTyped(startComposing(typed, slides, target))} onCompositionEnd={(e) => composed(e.currentTarget)} onBlur={(e) => leaveBox(e.currentTarget)}
-        readOnly={!editable || generating} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
+        readOnly={!editable || locked} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
         className="min-h-[240px] flex-1 resize-none border-y border-line bg-background px-4 py-3 text-sm leading-[1.6] tabular-nums outline-none" />
       <p className="shrink-0 px-4 py-3 text-xs leading-5 text-muted">
         <span className="text-text">---</span> {t("分页")} · <span className="text-text">&lt;!-- .class: cover --&gt;</span> {t("封面")} · <span className="text-text">[[待补充: E0 认证]]</span> {t("高亮占位")} · <span className="text-text">{"{{src: 目录.pdf p.12}}"}</span> {t("来源标签")} · <span className="text-text">???</span> {t("之后是备注")}
@@ -595,7 +614,7 @@ export function SlidesStudio(props: StudioProps) {
       key: "data" as const, label: t(kind.panels[1].label),
       body: current !== null ? (
         <ReportDataPanel deckId={deck.id} index={current} slide={slides[current] ?? ""} data={shownData}
-          files={files} people={props.people} canEdit={canEdit && heldBy === null} onSaved={(next) => { setData(next); setEditedOver(props.data); }} />
+          files={files} people={props.people} canEdit={canEdit && heldBy === null && !restoring} onSaved={(next) => { setData(next); setEditedOver(props.data); }} />
       ) : (
         <p className="px-4 pt-1 text-sm text-muted">{t("选一页查看它用到的数字")}</p>
       ),
@@ -638,7 +657,7 @@ export function SlidesStudio(props: StudioProps) {
             <div className="relative min-h-0 flex-1">
           <Canvas html={shown.html} mode={mode} onMode={setMode} current={current} onSelect={setSelected}
             viewOnly={!canDownload} watermark={props.watermark}
-            edit={editable ? { source: shown.md, onSource: history.edit, locked: generating, undo: history.undo, redo: history.redo, save: () => void draft.save(), data: () => setPanel("data") } : undefined}
+            edit={editable ? { source: shown.md, onSource: history.edit, locked, undo: history.undo, redo: history.redo, save: () => void draft.save(), data: () => setPanel("data") } : undefined}
             empty={build.slides ? undefined : (
               asking && canEdit ? <AskInternal turn={asking} internal={internal} onStart={(include) => void start(include)} />
                 : <EmptyCanvas status={progress} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
