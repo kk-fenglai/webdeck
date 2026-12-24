@@ -50,8 +50,19 @@ for (const kind of ["slides", "page"] as const) for (const lang of ["zh", "en"] 
   });
 }
 
+test("a refusal that does not say why is told beside the request, which stays with its file; no window", async () => {
+  for (const kind of ["slides", "page"] as const) {
+    const tab = await openTab(kind, { ...(kind === "slides" ? { markdown: "# 封面\n" } : { versionId: "v1" }), messages: [asked], files: { f1: "报价.xlsx" } });
+    tab.answers.push(failed("ai.notAllowed"));
+    await tab.press("重试");
+    assert.equal(tab.window(), null);
+    for (const words of ["这次没有完成，可以改改内容再试；如果仍然不行，请联系技术支持", "改短一点", "报价.xlsx"]) assert.ok(tab.text().includes(words), words);
+    await tab.leave();
+  }
+});
+
 test("no other failure opens it", async () => {
-  for (const kind of ["slides", "page"] as const) for (const answer of [...(["ai.busy", "ai.unreachable", "ai.interrupted", "ai.tooLong", "ai.rejected", "ai.refused", "ai.failed", "timeout"] as const).map(failed), "no connection" as const, { status: 500 }]) {
+  for (const kind of ["slides", "page"] as const) for (const answer of [...(["ai.busy", "ai.unreachable", "ai.interrupted", "ai.tooLong", "ai.rejected", "ai.refused", "ai.notAllowed", "ai.failed", "timeout"] as const).map(failed), "no connection" as const, { status: 500 }]) {
     const tab = await openTab(kind, kind === "slides" ? { markdown: "# 封面\n" } : { versionId: "v1" });
     await tab.type("改短一点");
     tab.answers.push(answer);

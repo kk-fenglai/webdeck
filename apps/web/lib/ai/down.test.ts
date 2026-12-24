@@ -1,18 +1,19 @@
 // The AI cannot be used because of the site itself (no credit, a refused key, no such model, no key) or for another
 // reason: what the person reads, what everyone else is told meanwhile, and that it stops when the AI works again. Whole
 // turns through the real routes; a server in this process plays the provider and refuses as OpenRouter documents it.
-import { ask, call, GOOD, model, project, routes, turn, who, type Refusal } from "../test-turns";
+import { ask, call, GOOD, model, project, routes, turn, viewer, who, type Refusal } from "../test-turns";
 import { actAs, form } from "../test-session";
 import test, { beforeEach, afterEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { isValidElement, type ReactNode } from "react";
 import { db } from "../db";
-import { decks, deckTranslations, generations, knowledgeFiles } from "../db/schema";
+import { decks, deckTranslations, generations, knowledgeFiles, members, orgs, users } from "../db/schema";
 import { eq, sql } from "drizzle-orm";
 import { sentence, type Message } from "../i18n/errors";
 
 const SITE = { zh: "目前官网有问题，请联系技术支持", en: "There's a problem with our website right now. Please contact technical support." };
 const AGAIN = { zh: "上次没有完成，请再试一次", en: "This didn't finish last time. Please try again." };
+const UNCLEAR = { zh: "这次没有完成，可以改改内容再试；如果仍然不行，请联系技术支持", en: "This was not finished. Please change the content and try again. If it still doesn't work, please contact technical support." };
 const MINUTE = 60_000;
 const logged: string[] = [];
 beforeEach(async () => {
@@ -58,8 +59,9 @@ const OURS: Record<string, Refusal> = {
   "402, the account is empty": { status: 402, error: said("openrouter_credits") },
   "402, the key's limit is used up": { status: 402, error: said("openrouter_key_limit") },
   "402, less is left than this one request may cost": { status: 402, error: said("openrouter_in_flight_budget", { reason: "weight_exceeds_budget" }) },
-  "403, a budget is used up": { status: 403, error: said("openrouter_workspace_budget") },
-  "403, the key may not do this": { status: 403, error: { metadata: { error_type: "permission_denied" } } },
+  "403, the workspace's budget is used up": { status: 403, error: said("openrouter_workspace_budget") },
+  "403, a guardrail's budget is used up": { status: 403, error: said("openrouter_guardrail_budget") },
+  "403, the key's limit is used up": { status: 403, error: said("openrouter_key_limit") },
   "404, no such model": { status: 404, error: { metadata: { error_type: "not_found" } } },
 };
 const NOT_OURS: Record<string, [Refusal, Message["code"]]> = {
@@ -69,6 +71,9 @@ const NOT_OURS: Record<string, [Refusal, Message["code"]]> = {
   "403, a guardrail found a pattern": [{ status: 403, error: { metadata: { patterns: ["x"] } } }, "ai.refused"],
   "403, the content breaks a policy": [{ status: 403, error: { metadata: { error_type: "content_policy_violation" } } }, "ai.refused"],
   "403, the model refused": [{ status: 403, error: { metadata: { error_type: "refusal" } } }, "ai.refused"],
+  "403, a missing permission or a guardrail, which reads the same": [{ status: 403, error: { metadata: { error_type: "permission_denied" } } }, "ai.notAllowed"],
+  "403 without a reason": [{ status: 403 }, "ai.notAllowed"],
+  "404, a picture that is not there": [{ status: 404, error: { metadata: { error_type: "image_not_found" } } }, "ai.notAllowed"],
   "429, a rate limit": [{ status: 429 }, "ai.busy"],
   "400, too long": [{ status: 400 }, "ai.rejected"],
 };
@@ -103,7 +108,7 @@ for (const [way, asks] of Object.entries(WAYS)) for (const late of [false, true]
 }
 
 test("the sentence has none of the words that are for the operator", () => {
-  for (const s of Object.values({ ...SITE, ...AGAIN })) assert.doesNotMatch(s, /续费|充值|余额|额度|密钥|OpenRouter|credit|balance|\bkey\b|\bAPI\b/i);
+  for (const s of [SITE, AGAIN, UNCLEAR].flatMap((s) => Object.values(s))) assert.doesNotMatch(s, /续费|充值|余额|额度|密钥|OpenRouter|credit|balance|\bkey\b|\bAPI\b/i);
 });
 
 // ---------- what everyone else is told ----------
@@ -118,9 +123,9 @@ function shown(node: ReactNode, out: string[] = []): string[] {
   }
   return out;
 }
-const inside = async <T>(run: () => Promise<T>) => (await actAs(who().user.id, run, { cookies: { "webdeck-lang": "zh", lang: "zh" } })).value!;
-const home = () => inside(async () => shown(await (await import("../../app/(admin)/home/page")).default({ searchParams: Promise.resolve({}) })).join("\n"));
-const knowledge = () => inside(async () => shown(await (await import("../../app/(admin)/knowledge/page")).default({ searchParams: Promise.resolve({}) })).join("\n"));
+const inside = async <T>(run: () => Promise<T>, as = who().user.id) => (await actAs(as, run, { cookies: { "webdeck-lang": "zh", lang: "zh" } })).value!;
+const home = (as?: string) => inside(async () => shown(await (await import("../../app/(admin)/home/page")).default({ searchParams: Promise.resolve({}) })).join("\n"), as);
+const knowledge = (as?: string) => inside(async () => shown(await (await import("../../app/(admin)/knowledge/page")).default({ searchParams: Promise.resolve({}) })).join("\n"), as);
 const row = async (over: Partial<typeof generations.$inferInsert>) => {
   const { MODEL } = await client();
   await db.insert(generations).values({ orgId: who().org.id, kind: "report", status: "ok", model: MODEL, ...over }); // kind-audit:ok
@@ -159,6 +164,30 @@ test("the last clear result counts, for half an hour, for everyone, and for the 
   assert.equal(await state(), "ok", "nobody tried for half an hour");
   await failedRow({ model: IMAGE_MODEL });
   assert.equal(await state(), "ok", "the model that draws");
+});
+
+test("a refusal that does not say why stays with the person it happened to: nobody else is told, and it does not end a notice either", async () => {
+  const [{ id: stranger }] = await db.insert(users).values({ email: "c@example.com" }).returning();
+  const [theirs] = await db.insert(orgs).values({ name: "Other", slug: "other" }).returning();
+  await db.insert(members).values({ orgId: theirs.id, userId: stranger, role: "admin" });
+  const [file] = await db.insert(knowledgeFiles).values({ orgId: who().org.id, name: "a.txt", kind: "text", purpose: "report", status: "ready", uploadedBy: who().user.id } as typeof knowledgeFiles.$inferInsert).returning();
+  const id = await project("slides", file.id);
+  const { deckMessages } = await import("../db/schema");
+  model.refuse = { status: 403, error: { metadata: { error_type: "permission_denied" } } };
+  const { text } = await ask(routes().slides, id, { message: "给客户做一份报价", attachments: [file.id], retryOf: null });
+  const { message } = JSON.parse(/event: error\ndata: (.*)/.exec(text)![1]) as { message: Message };
+  assert.deepEqual([sentence("zh", message), sentence("en", message)], [UNCLEAR.zh, UNCLEAR.en]);
+  const [kept] = await db.select().from(deckMessages).where(eq(deckMessages.deckId, id));
+  assert.deepEqual([kept.content, kept.attachments], ["给客户做一份报价", [file.id]]);
+  for (const person of [stranger, viewer(), who().user.id]) {
+    assert.match(await home(person), /ai:ok/);
+    assert.doesNotMatch(await knowledge(person), /AI 暂时用不了/);
+  }
+  model.refuse = NO_CREDIT;
+  await WAYS.slides();
+  model.refuse = { status: 403 };
+  await WAYS.slides();
+  assert.match(await home(stranger), /ai:down/, "the site's own problem is not over");
 });
 
 test("what was done without the AI does not count as the AI working: a price list, a generation that only began", async () => {
@@ -209,14 +238,14 @@ test("when the records cannot be read, or not soon, pages open as if nothing wer
 
 test("a file that failed for the site's reason says so while it lasts, and to try again afterwards; other reasons stay", async () => {
   const file = (name: string, error: Message) => ({ orgId: who().org.id, name, kind: "pdf", purpose: "knowledge", status: "failed", error }) as typeof knowledgeFiles.$inferInsert;
-  await db.insert(knowledgeFiles).values([file("a.pdf", { code: "ai.unavailable" }), file("b.pdf", { code: "ai.refused" })]);
+  await db.insert(knowledgeFiles).values([file("a.pdf", { code: "ai.unavailable" }), file("b.pdf", { code: "ai.refused" }), file("c.pdf", { code: "ai.notAllowed" })]);
   await failedRow();
   const refused = sentence("zh", { code: "ai.refused" });
   let page = await knowledge();
-  assert.ok(page.includes(SITE.zh) && page.includes(refused) && !page.includes(AGAIN.zh));
+  assert.ok(page.includes(SITE.zh) && page.includes(refused) && page.includes(UNCLEAR.zh) && !page.includes(AGAIN.zh));
   await row({});
   page = await knowledge();
-  assert.ok(page.includes(AGAIN.zh) && page.includes(refused) && !page.includes(SITE.zh));
+  assert.ok(page.includes(AGAIN.zh) && page.includes(refused) && page.includes(UNCLEAR.zh) && !page.includes(SITE.zh));
   assert.ok(page.includes("重新抽取"));
   await failedRow();
   assert.ok((await knowledge()).includes(SITE.zh));
