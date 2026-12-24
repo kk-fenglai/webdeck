@@ -52,6 +52,8 @@ const fromDatabase = (e: unknown) => chain(e).find((x) => "severity" in x && typ
 export const sqlState = (e: unknown) => fromDatabase(e)?.code as string | undefined;
 /** Whether a write failed because this unique constraint already holds the value. */
 export const alreadyTaken = (e: unknown, constraint: string) => sqlState(e) === "23505" && fromDatabase(e)?.constraint === constraint;
+/** Whether a write failed because what this foreign key points to is not there. */
+export const pointsNowhere = (e: unknown, constraint: string) => sqlState(e) === "23503" && fromDatabase(e)?.constraint === constraint;
 
 /** Where the error was thrown: the frames after its message, which stands at the top of the stack and can have many lines. */
 function frames(e: Fields | undefined): string[] | undefined {

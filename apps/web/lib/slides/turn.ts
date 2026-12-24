@@ -1,5 +1,5 @@
 // Pure helpers for saving one chat turn of a report: Markdown assembly, value/chart carry-over, notices. No DB.
-import { parseFrontmatter, splitSlides } from "../../../../packages/deck/src/markdown";
+import { closeCode, parseFrontmatter, splitSlides } from "../../../../packages/deck/src/markdown";
 import type { DeckChart, DeckData, DeckValue } from "../../../../packages/deck/src/data";
 import { UserError } from "../errors";
 import { makeT, type Lang } from "../i18n/core";
@@ -19,24 +19,34 @@ export function dedupeByKey<T extends { key: string }>(items: T[]): T[] {
   return [...byKey.values()];
 }
 
+/** The slides in a piece of Markdown, each complete on its own: a code block one leaves open is closed. */
+const slidesIn = (markdown: string) => splitSlides(markdown).map((s) => closeCode(s.trim()));
+
 /** The deck's slides, split the same way the renderer splits them (so indices match the preview). */
-export function reportSlides(markdown: string): string[] {
-  return splitSlides(parseFrontmatter(markdown).body).map((s) => s.trim());
+export const reportSlides = (markdown: string): string[] => slidesIn(parseFrontmatter(markdown).body);
+
+/** The settings a whole deck begins with; "" when there are none. Other text between two "---" is a slide, not settings. */
+function settingsOf(markdown: string): string {
+  const [front = ""] = /^---\r?\n(?:[ \t]*(?:[\w-]+[ \t]*:[^\n]*)?\r?\n)+?---\r?\n(?=\s*\S)/.exec(markdown) ?? [];
+  return /^[ \t]*(?:title|theme|lang)[ \t]*:/m.test(front) ? front : "";
 }
 
 /**
- * The deck Markdown after a turn. Deck scope: the new slides are the whole deck. Slide scope: the slide at
- * `slideIndex` is replaced by the returned slide(s); everything else, frontmatter included, is kept.
+ * The deck Markdown after a change. Deck scope: the new slides are the whole deck. Slide scope: the `count` slides from
+ * `slideIndex` on are replaced by the new ones; everything else, frontmatter included, is kept. A new slide that holds
+ * a "---" becomes several, and what one slide leaves open does not reach the next.
  */
-export function assembleMarkdown(current: string, slides: string[], slideIndex: number | null): string {
-  const fresh = slides.map((s) => s.trim()).filter(Boolean);
+export function assembleMarkdown(current: string, slides: string[], slideIndex: number | null, count = 1): string {
+  let front = slideIndex === null ? "" : current.slice(0, current.length - parseFrontmatter(current).body.length);
+  const [first = "", ...rest] = slides.map((s) => s.trim()).filter(Boolean);
+  const settings = !front && !slideIndex ? settingsOf(first) : "";
+  front ||= settings;
+  const fresh = [first.slice(settings.length), ...rest].flatMap(slidesIn);
   if (!fresh.length) throw new UserError(msg("ai.noSlides"));
-  if (slideIndex === null) return fresh.join(SEPARATOR) + "\n";
-  const { body } = parseFrontmatter(current);
-  const front = current.slice(0, current.length - body.length);
+  if (slideIndex === null) return front + fresh.join(SEPARATOR) + "\n";
   const existing = reportSlides(current);
   if (slideIndex < 0 || slideIndex >= existing.length) throw new UserError(msg("slide.gone"));
-  existing.splice(slideIndex, 1, ...fresh);
+  existing.splice(slideIndex, count, ...fresh);
   return front + existing.join(SEPARATOR) + "\n";
 }
 

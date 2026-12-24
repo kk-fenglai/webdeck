@@ -14,6 +14,7 @@ import { projectHref } from "@/lib/projects";
 import { isRunning } from "@/lib/slides/running";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { internalColumnsOf } from "@/lib/slides/internal-choice";
+import { dataForAi } from "@/lib/slides/removed";
 import { loadDeckData, replaceDeckData } from "@/lib/slides/store";
 import { assembleMarkdown, reportSlides } from "@/lib/slides/turn";
 import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
@@ -88,6 +89,8 @@ const sourcesOf = async (deckId: string) => {
  */
 export type Resume = (deck: Deck) => Promise<boolean>;
 
+const WITHHELD_NOTE = "These values and charts came from a file that was removed from the page, so they are not shown. They still work where the slides use them: keep those references as they are, and do not use them anywhere else.";
+
 /** One page as read_page returns it: slides with their values and charts, or a Free page's HTML. */
 export async function readPage(m: Membership, id: string, resume: Resume) {
   const deck = await own(m, id);
@@ -101,12 +104,13 @@ export async function readPage(m: Membership, id: string, resume: Resume) {
     const html = (await currentPageVersion(deck.id))?.html ?? null;
     return { ...head, ...tail, ...noticesOf(pageText(html ?? "")), html, sources };
   }
-  const data = await loadDeckData(deck.id);
+  const data = dataForAi(await loadDeckData(deck.id), sources);
   return {
     ...head, theme: deck.theme, ...tail, ...noticesOf(slidesText(deck.markdown)),
     slides: reportSlides(deck.markdown),
-    values: Object.values(data.values).map((v) => ({ key: v.key, label: v.label, value: v.value, unit: v.unit, derived: v.source?.kind === "derived" ? { op: v.source.op, of: v.source.of } : undefined })),
-    charts: Object.values(data.charts),
+    values: data.values.map((v) => ({ key: v.key, label: v.label, value: v.value, unit: v.unit, derived: v.source?.kind === "derived" ? { op: v.source.op, of: v.source.of } : undefined })),
+    charts: data.charts,
+    ...(data.withheld.length ? { withheld: data.withheld, withheld_note: WITHHELD_NOTE } : {}),
     sources,
   };
 }
