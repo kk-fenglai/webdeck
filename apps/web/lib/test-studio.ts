@@ -4,7 +4,7 @@
 // through by hand.
 import "./db/test-db";
 import { after } from "node:test";
-import { act, createElement, type ComponentType } from "react";
+import { act, createElement, type ComponentType, type ReactNode } from "react";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { I18nProvider } from "@/components/i18n";
@@ -69,8 +69,8 @@ export type Answer = { status: number; body?: unknown } | { events: Said[] } | "
 
 const ACCESS = { level: "manage", docDefaults: { watermark: false, copyDownload: "view", addCollaborator: "manage" }, space: null };
 
-/** A browser tab at a project's address. `storage`: whether this browser lets a page keep anything. */
-export async function openTab(kind: Kind, has: Partial<Project> = {}, { search = "", lang = "en" as Lang, me = "u1", storage = true } = {}) {
+/** A browser tab at a project's address. `storage`: whether this browser lets a page keep anything. `screen`: another part of the site, read again at every reload, in place of the studio. */
+export async function openTab(kind: Kind, has: Partial<Project> = {}, { search = "", lang = "en" as Lang, me = "u1", storage = true, screen = null as (() => Promise<ReactNode>) | null } = {}) {
   const project: Project = { markdown: "", changedAt: "2026-12-23T00:00:00.000Z", messages: [], files: {}, published: false, versionId: null, ...has };
   const session = store(), local = store();
   const path = `/${kind === "slides" ? "slides" : "pages"}/d1`;
@@ -136,14 +136,14 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     return props;
   };
   const client = await import("react-dom/client");
-  let body!: Node, root: ReturnType<typeof client.createRoot> | null = null;
+  let shown: ReactNode = null, body!: Node, root: ReturnType<typeof client.createRoot> | null = null;
   const Studio = (kind === "slides" ? SlidesStudio : PageStudio) as ComponentType<Record<string, unknown>>;
   draw = () => root?.render(createElement(AppRouterContext.Provider, { value: router as never }, createElement(SearchParamsContext.Provider, { value: new URLSearchParams(entries[at].search) as never },
-    createElement(I18nProvider as ComponentType<{ lang: Lang; timeZone: string }>, { lang, timeZone: "UTC" }, createElement(Studio, answered())))));
+    createElement(I18nProvider as ComponentType<{ lang: Lang; timeZone: string }>, { lang, timeZone: "UTC" }, shown ?? createElement(Studio, answered())))));
   const settle = () => new Promise((r) => setTimeout(r, 15));
   // the second one is for what the effects of the first started
   const does = async (what: () => unknown) => { await act(async () => { await what(); }); await act(async () => { await settle(); }); };
-  const mount = () => does(() => { body = new Node("DIV", doc); root = client.createRoot(body as unknown as Element); draw(); });
+  const mount = async () => { shown = await screen?.(); await does(() => { body = new Node("DIV", doc); root = client.createRoot(body as unknown as Element); draw(); }); };
   const leave = () => does(() => { root?.unmount(); root = null; });
   after(leave);
   await mount();
@@ -169,6 +169,10 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     leaving: () => does(() => listeners.get("beforeunload")?.forEach((f) => f({ preventDefault() {} }))),
     /** The title of the window that is open, or null. */
     window: () => { const d = body.all().find((n) => n.tagName === "DIALOG" && n.open); return d ? d.all().find((n) => n.tagName === "H2")!.textContent : null; },
+    /** Whether the button that sends can be pressed. */
+    canSend: () => !find("the send button", (n) => n.tagName === "BUTTON" && n.props.type === "submit").props.disabled,
+    /** What the box is described by, for people who hear the page; null when nothing is. */
+    boxNote: () => { const id = box().props["aria-describedby"]; return id ? find(`#${id}`, (n) => n.props.id === id).textContent : null; },
     /** Whether what is typed next goes into the box. */
     inBox: () => doc.activeElement === box(),
     closeWindow: () => does(() => { const d = find("a window", (n) => n.tagName === "DIALOG" && n.open); const x = d.all().find((n) => n.tagName === "BUTTON")!; x.props.onClick!(event(x)); }),
