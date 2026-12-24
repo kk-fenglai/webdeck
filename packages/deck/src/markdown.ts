@@ -326,6 +326,43 @@ function cellSpans(line: string): [number, number][] {
   return spans;
 }
 
+/** The rows of each table in `tokens`, by the line they stand on; the row under the header, which sets the columns, is "". */
+function tableRows(tokens: Token[], line: number, rows: Map<number, string>): void {
+  for (const token of tokens) {
+    if (token.type === "table") token.raw.trimEnd().split("\n").forEach((row, i) => rows.set(line + i, i === 1 ? "" : row.trim()));
+    else if (token.type === "blockquote") tableRows((token as Tokens.Blockquote).tokens, line, rows);
+    else if (token.type === "list") {
+      let at = line;
+      for (const item of (token as Tokens.List).items) { tableRows(item.tokens, at, rows); at += item.raw.split("\n").length - 1; }
+    }
+    line += token.raw.split("\n").length - 1;
+  }
+}
+
+/**
+ * For each line of a deck, the [start, end) of each cell's text when the page shows the line as a row of a table, and null
+ * when it does not. The row that sets the columns has no cells. Write a text into a cell with `cellText`.
+ */
+export function tableCells(lines: string[]): ([number, number][] | null)[] {
+  const rows = new Map<number, string>();
+  const ends = [...scan(lines).breaks, ...lines.flatMap((line, i) => (NOTES.test(line) ? [i] : [])), lines.length].sort((a, b) => a - b);
+  let start = 0;
+  for (const end of ends) {
+    tableRows(markdown.lexer(lines.slice(start, end).join("\n")), start, rows);
+    start = end + 1;
+  }
+  return lines.map((line, i) => {
+    const row = rows.get(i);
+    // in a list or a quote the row starts behind the marks of those
+    const at = row === undefined ? -1 : line.lastIndexOf(row);
+    if (row === undefined || at < 0) return null;
+    return cellSpans(row).map(([from, to]) => [at + from, at + to]);
+  });
+}
+
+/** `text` as it is written in a cell of a table: on one line, with each | escaped that is not escaped yet. */
+export const cellText = (text: string) => text.trim().replace(/\s*[\r\n]\s*/g, " ").replace(/\\[^]|\\$|\|/g, (m) => (m.length > 1 ? m : `\\${m}`));
+
 /** A tag at the start of a text, or of a line that would start a block of HTML. */
 const TAG_NAME = /^ {0,3}<\/?([a-z][\w-]*)/i;
 /** "<A1>" is a model, not HTML. */

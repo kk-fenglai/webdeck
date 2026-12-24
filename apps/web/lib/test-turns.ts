@@ -20,7 +20,8 @@ export type Refusal = { status: number; error?: object; headers?: Record<string,
 export const model = { answer: "", refuse: null as Refusal | null, plain: { mode: "rewrite", edits: [], replyLang: "", reply: "" } as object, sent: [] as string[] };
 const server = createServer((req, res) => {
   let body = "";
-  req.on("data", (d) => { body += d; }).on("end", () => {
+  // a character of several bytes can arrive in two pieces
+  req.setEncoding("utf8").on("data", (d) => { body += d; }).on("end", () => {
     model.sent.push(body);
     const base = { id: "1", created: 0, model: "test" };
     if (model.refuse) {

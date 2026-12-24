@@ -7,7 +7,7 @@ import { deckMessages, deckSources, decks, generations, knowledgeFiles, publicat
 import { wordingNotices } from "@/lib/ai/style-rules";
 import type { Membership } from "@/lib/tenant";
 import type { DeckKind } from "@/lib/kinds";
-import { createPageVersion, createVersion, currentPageVersion } from "@/lib/publish";
+import { createPageVersion, currentPageVersion, replaceDraft } from "@/lib/publish";
 import { acquireLock, lockState, releaseLock } from "@/lib/pages/lock";
 import { UserError } from "@/lib/errors";
 import { projectHref } from "@/lib/projects";
@@ -15,7 +15,7 @@ import { isRunning } from "@/lib/slides/running";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { internalColumnsOf } from "@/lib/slides/internal-choice";
 import { dataForAi } from "@/lib/slides/removed";
-import { loadDeckData, replaceDeckData } from "@/lib/slides/store";
+import { loadDeckData } from "@/lib/slides/store";
 import { assembleMarkdown, reportSlides } from "@/lib/slides/turn";
 import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
 import { contentLang, firstLang, htmlLang, langCode, pageText, slidesText } from "@/lib/content-lang";
@@ -118,12 +118,11 @@ export async function readPage(m: Membership, id: string, resume: Resume) {
 
 type Content = { slides?: string[]; values?: ValueInput[]; charts?: ChartInput[] };
 
-/** Saves checked content as a new version of the deck, inside `tx`. Nothing is written when the content has a problem. */
-async function save(tx: Parameters<Parameters<typeof withTransaction>[0]>[0], m: Membership, deck: typeof decks.$inferSelect, markdown: string, data: DeckData) {
+/** Saves checked content as a new version of the deck, inside `tx`, under the name, theme and language in `as`. Nothing is written when the content has a problem. */
+async function save(tx: Parameters<Parameters<typeof withTransaction>[0]>[0], m: Membership, deck: Deck, markdown: string, data: DeckData, as?: Pick<Deck, "title" | "theme" | "lang">) {
   const problem = contentProblem(reportSlides(markdown), data);
   if (problem) throw new ConnectorError(problem);
-  await replaceDeckData(deck.id, data, tx);
-  await createVersion(deck, m.org, markdown, m.user.id, VERSION_NOTE, data, tx);
+  await replaceDraft(deck, m.org, m.user.id, "kept:before-ai", { markdown, data, note: VERSION_NOTE, as }, tx);
   const [saved] = await tx.select({ updatedAt: decks.updatedAt }).from(decks).where(eq(decks.id, deck.id)).limit(1);
   return revisionOf(saved);
 }
@@ -237,9 +236,9 @@ async function updateSlides(m: Membership, deck: Deck, input: UpdateInput) {
       : fresh.markdown;
     const data = mergeData(await loadDeckData(deck.id, tx), input.values, input.charts);
     const title = input.title === undefined ? fresh.title : pageTitle(input.title);
-    const next = { ...fresh, title, theme: theme(input.theme, fresh.theme), lang: contentLang(slidesText(markdown), fresh.lang) };
-    await tx.update(decks).set({ title: next.title, theme: next.theme }).where(eq(decks.id, deck.id));
-    return { revision: await save(tx, m, next, markdown, data), markdown };
+    const next = { title, theme: theme(input.theme, fresh.theme), lang: contentLang(slidesText(markdown), fresh.lang) };
+    await tx.update(decks).set({ title, theme: next.theme }).where(eq(decks.id, deck.id));
+    return { revision: await save(tx, m, fresh, markdown, data, next), markdown };
   });
   return changedNote(deck, revision, slidesText(markdown));
 }

@@ -30,3 +30,23 @@ test("writing anything else about a deck passes, and so does writeDraft's own fi
   assert.equal(await told("export const a = (db, set) => db.update(publications).set(set);"), "");
   assert.equal(await told("export const a = (db, set) => db.update(decks).set(set);", "lib/slides/draft.ts"), "");
 });
+
+test("the ways to replace a draft without keeping it first are refused, with what to use", async () => {
+  for (const [code, file] of [
+    ["import { writeDraft } from \"@/lib/slides/draft\";\nexport const a = (tx, id, base, markdown) => writeDraft(tx, id, base, { markdown });"],
+    ["import * as draft from \"@/lib/slides/draft\";\nexport const a = (tx, id, base, markdown) => draft.writeDraft(tx, id, base, { markdown });"],
+    ["export const a = async (tx, id, base, markdown) => (await import(\"@/lib/slides/draft\")).writeDraft(tx, id, base, { markdown });"],
+    ["import { replaceDeckData as put } from \"@/lib/slides/store\";\nexport const a = (tx, id, data) => put(id, data, tx);"],
+    ["export const a = (tx, id) => tx.delete(deckValues).where(id);"],
+    ["export const a = (tx, id) => tx.delete(schema.deckCharts).where(id);"],
+    // another action beside the one that saves what a person types
+    ["export async function rewriteReportText(tx, id, base, markdown) { return writeDraft(tx, id, base, { markdown }); }", "app/(admin)/slides/actions.ts"],
+    ["export async function save(tx, id, data) { await replaceDeckData(id, data, tx); }", "lib/connector/pages.ts"],
+  ]) assert.ok((await told(code, file)).includes("replaceDraft"), code);
+});
+
+test("saving what a person types passes, and so does the one place that keeps a draft first", async () => {
+  assert.equal(await told("import { writeDraft } from \"@/lib/slides/draft\";\nexport async function saveReportText(id, base, set) { return attempt(async () => writeDraft(db, id, base, set)); }", "app/(admin)/slides/actions.ts"), "");
+  assert.equal(await told("export const a = (tx, id, data, base, set) => { replaceDeckData(id, data, tx); return writeDraft(tx, id, base, set); };", "lib/publish.ts"), "");
+  assert.equal(await told("export const a = (tx, v) => tx.update(deckValues).set({ data: v });"), "");
+});
