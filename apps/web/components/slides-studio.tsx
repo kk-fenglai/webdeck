@@ -15,6 +15,7 @@ import { useHistory } from "@/components/studio/use-history";
 import { Canvas, type PreviewMode } from "@/components/studio/canvas";
 import { deleteProject } from "@/components/studio/delete-project";
 import { Dialog } from "@/components/studio/dialog";
+import { SiteProblem } from "@/components/studio/site-problem";
 import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
 import { heldText, useLock } from "@/components/studio/use-lock";
 import { useDraft } from "@/components/studio/use-draft";
@@ -147,6 +148,7 @@ export function SlidesStudio(props: StudioProps) {
   /** Why the last request was not started; the sentence is back in the composer. */
   const [refused, setRefused] = useState<Message | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
 
   // A turn this studio does not follow (started before a reload, in another window, by a colleague) ended: its result
   // is on the server, and nothing here may be edited until it has arrived.
@@ -628,7 +630,7 @@ export function SlidesStudio(props: StudioProps) {
       <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
         placeholder={t("说一句话让 AI 改，或拖入文件…")}
         selectedLabel={heldBy ?? (current !== null ? t("正在改 第 {n} 页", { n: current + 1 }) : null)} onClearSelected={heldBy ? undefined : () => setSelected(null)}
-        onFiles={(f) => void upload(f)} attachments={chips} sendEmpty={attachments.some((a) => a.status === "ready")} />
+        onFiles={(f) => void upload(f)} attachments={chips} box={box} sendEmpty={attachments.some((a) => a.status === "ready")} />
     </div>
   );
 
@@ -661,6 +663,7 @@ export function SlidesStudio(props: StudioProps) {
         onPanel={setPanel}
         composer={canEdit ? composer : undefined}
       />
+      <SiteProblem error={turnError} box={box} />
 
       {props.slots && <>
         <Dialog open={dialog === "publish"} onClose={() => setDialog(null)} title={t("发布与分享")}>

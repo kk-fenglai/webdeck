@@ -22,7 +22,8 @@ import { contentLang, firstLang, htmlLang, langCode, pageText, slidesText } from
 import { appUrl, shareUrl } from "@/lib/urls";
 import { ConnectorError, contentProblem, freePageHtml, mergeData, type ChartInput, type ValueInput } from "./content";
 import { GENERATION_START, INTERRUPTED, turnState, type TurnState } from "./limits";
-import { sentence } from "@/lib/i18n/errors";
+import { isSiteProblem, saidNow, sentence } from "@/lib/i18n/errors";
+import { aiState } from "@/lib/ai/client";
 
 type Deck = typeof decks.$inferSelect;
 
@@ -74,7 +75,7 @@ async function lastTurn(deck: Deck): Promise<TurnState | { status: "resume" }> {
     db.select({ error: generations.error }).from(generations).where(and(since, eq(generations.status, "failed"))).orderBy(desc(generations.createdAt)).limit(1),
     db.select({ n: count() }).from(generations).where(and(since, sql`${generations.input}->>'stage' = ${GENERATION_START}`)),
   ]);
-  return turnState({ lastRole: "user", running: false, failure: run?.error ? sentence("en", run.error) : null, attempts: started?.n ?? 0 });
+  return turnState({ lastRole: "user", running: false, failure: run?.error ? sentence("en", isSiteProblem(run.error) ? saidNow(run.error, await aiState()) : run.error) : null, attempts: started?.n ?? 0 });
 }
 
 const sourcesOf = async (deckId: string) => {

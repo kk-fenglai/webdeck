@@ -1,8 +1,8 @@
 // Markdown → WebDeck HTML. Browser-safe port of cli/webdeck.mjs (no fs access).
-import { Marked, marked, type Token, type Tokens } from "marked";
+import { Marked, Tokenizer, type Token, type Tokens } from "marked";
 import { renderChart } from "./chart";
 import { dropRepeatedUnit, formatValue, isMissing, type DeckData } from "./data";
-import { esc, stripComments } from "./html";
+import { esc, isElement, stripComments } from "./html";
 import { missingMarks } from "./missing";
 import { studioData, type ReaderData, type ShownData } from "./shown";
 import { RUNTIME_CSS, RUNTIME_JS } from "./runtime.generated";
@@ -326,7 +326,87 @@ function cellSpans(line: string): [number, number][] {
   return spans;
 }
 
-const editor = new Marked({
+/** The rows of each table in `tokens`, by the line they stand on; the row under the header, which sets the columns, is "". */
+function tableRows(tokens: Token[], line: number, rows: Map<number, string>): void {
+  for (const token of tokens) {
+    if (token.type === "table") token.raw.trimEnd().split("\n").forEach((row, i) => rows.set(line + i, i === 1 ? "" : row.trim()));
+    else if (token.type === "blockquote") tableRows((token as Tokens.Blockquote).tokens, line, rows);
+    else if (token.type === "list") {
+      let at = line;
+      for (const item of (token as Tokens.List).items) { tableRows(item.tokens, at, rows); at += item.raw.split("\n").length - 1; }
+    }
+    line += token.raw.split("\n").length - 1;
+  }
+}
+
+/**
+ * For each line of a deck, the [start, end) of each cell's text when the page shows the line as a row of a table, and null
+ * when it does not. The row that sets the columns has no cells. Write a text into a cell with `cellText`.
+ */
+export function tableCells(lines: string[]): ([number, number][] | null)[] {
+  const rows = new Map<number, string>();
+  const ends = [...scan(lines).breaks, ...lines.flatMap((line, i) => (NOTES.test(line) ? [i] : [])), lines.length].sort((a, b) => a - b);
+  let start = 0;
+  for (const end of ends) {
+    tableRows(markdown.lexer(lines.slice(start, end).join("\n")), start, rows);
+    start = end + 1;
+  }
+  return lines.map((line, i) => {
+    const row = rows.get(i);
+    // in a list or a quote the row starts behind the marks of those
+    const at = row === undefined ? -1 : line.lastIndexOf(row);
+    if (row === undefined || at < 0) return null;
+    return cellSpans(row).map(([from, to]) => [at + from, at + to]);
+  });
+}
+
+/** `text` as it is written in a cell of a table: on one line, with each | escaped that is not escaped yet. */
+export const cellText = (text: string) => text.trim().replace(/\s*[\r\n]\s*/g, " ").replace(/\\[^]|\\$|\|/g, (m) => (m.length > 1 ? m : `\\${m}`));
+
+/** A tag at the start of a text, or of a line that would start a block of HTML. */
+const TAG_NAME = /^ {0,3}<\/?([a-z][\w-]*)/i;
+/** "<A1>" is a model, not HTML. */
+const namesNoElement = (src: string) => { const name = TAG_NAME.exec(src)?.[1]; return name !== undefined && !isElement(name); };
+/** Units that are no English letters: in Chinese, and the signs for inches and feet, straight or as an input method turns them. */
+const UNIT = "(?:毫米|厘米|公分|米|[\"″“”'′‘’])";
+/** A number the page takes from its data, which reads as digits. */
+const VALUE = String.raw`\{\{v[:：]\s*[\w.-]+\s*\}\}`;
+/** A * that is a sign between two sides of a size: "10*20", "10mm*20mm", "L*W", "10 米*20 米", also where a side comes from the data. */
+const TIMES = new RegExp(`(?<=[A-Za-z0-9]|${VALUE})\\*(?=[A-Za-z0-9]|${VALUE})|(?<=(?:\\d|${VALUE})\\s*${UNIT})\\*(?=\\d|${VALUE})`, "g");
+
+/** Per lexer, each text it has read with the signs of sizes masked. The library asks at every character, and a long text takes a while to mask. */
+const maskedTexts = new WeakMap<object, Map<string, string>>();
+function maskTimes(lexer: object, text: string): string {
+  let texts = maskedTexts.get(lexer);
+  if (!texts) maskedTexts.set(lexer, (texts = new Map()));
+  let masked = texts.get(text);
+  if (masked === undefined) texts.set(text, (masked = text.replace(TIMES, "x")));
+  return masked;
+}
+
+/**
+ * The one way Markdown is read here: the reader's page, the speaker notes and the studio's editable page. It is GFM, except
+ * where that would take characters out of a number, a size or a model name. The renderers add to blocks that `locate`
+ * marked where they stand in the source; other blocks come out as always.
+ */
+const markdown = new Marked({
+  tokenizer: {
+    // "3~5 days, 8~10 people": only a doubled ~ strikes out
+    del(src) { return src.startsWith("~~") ? false : undefined; },
+    // a sign between two sides of a size neither opens nor closes emphasis
+    emStrong(src, maskedSrc, prevChar) {
+      if (src[0] !== "*" && src[0] !== "_") return undefined;
+      const masked = maskTimes(this.lexer, maskedSrc);
+      const at = masked.length - src.length;
+      return masked[at] === maskedSrc[at] ? Tokenizer.prototype.emStrong.call(this, src, masked, prevChar) : undefined;
+    },
+    html(src) { return namesNoElement(src) ? undefined : false; },
+    // the whole tag at once: read on from its "<", a tag inside one of its attributes would become HTML
+    tag(src) {
+      const raw = namesNoElement(src) && this.rules.inline.tag.exec(src)?.[0];
+      return raw ? ({ type: "text", raw, text: esc(raw) } as unknown as Tokens.Tag) : false;
+    },
+  },
   renderer: {
     heading(token) {
       const at = located(token);
@@ -352,10 +432,10 @@ const editor = new Marked({
 
 /** Renders one slide's Markdown with its editable blocks located; `base` is where `md` starts in the deck source. */
 function editableHtml(md: string, w: Words, base: number): string {
-  const tokens = editor.lexer(md);
+  const tokens = markdown.lexer(md);
   // the lexer normalises some input (CRLF, tabs); positions would be off, so such a slide is simply not editable
   if (tokens.map((t) => t.raw).join("") === md) locate(tokens, md, base);
-  return editor
+  return markdown
     .parser(tokens)
     .split(/(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>)/g)
     .map((part, idx) => (idx % 2 ? part : part.replace(new RegExp(`${TODO_MARK.source}|${SRC_MARK.source}`, "g"), (m) => inlineMarks(decodeEntities(m), w, true))))
@@ -389,14 +469,14 @@ function renderSlide(md: string, i: number, page: Page, at?: number): { html: st
 
   md = inlineMarks(md, w, false);
 
-  let html = applyDataRefs(at === undefined ? (marked.parse(md.trim(), { async: false }) as string) : editableHtml(source.split(/^\?\?\?\s*$/m)[0], w, at), page, at !== undefined);
+  let html = applyDataRefs(at === undefined ? (markdown.parse(md.trim(), { async: false }) as string) : editableHtml(source.split(/^\?\?\?\s*$/m)[0], w, at), page, at !== undefined);
   if (useSteps) html = html.replace(/<li>/g, '<li class="wd-step">');
   if (classes.includes("split")) {
     const parts = html.split(/(?=<h3[\s>])/);
     const head = parts[0].startsWith("<h3") ? "" : (parts.shift() as string);
     if (parts.length) html = head + parts.map((p) => `<div class="col">\n${p}</div>`).join("\n");
   }
-  const notesHtml = notes.trim() ? `\n  <aside class="notes">${applyDataRefs(marked.parse(notes.trim(), { async: false }) as string, page)}</aside>` : "";
+  const notesHtml = notes.trim() ? `\n  <aside class="notes">${applyDataRefs(markdown.parse(notes.trim(), { async: false }) as string, page)}</aside>` : "";
   const title = decodeEntities((html.match(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/)?.[1] ?? w.slide(i + 1)).replace(/<[^>]+>/g, "")).trim();
   return { html: `<section class="${classes.join(" ")}" data-index="${i + 1}">\n${html}${notesHtml}\n</section>`, title };
 }

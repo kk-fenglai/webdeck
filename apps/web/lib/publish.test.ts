@@ -57,7 +57,7 @@ async function draft() {
     served: async () => {
       const [pub] = await db.select().from(publications).where(eq(publications.deckId, deck.id));
       const row = (await loadPublication(pub.slug))!;
-      const get = async (param: string | null) => slidesPage(row, { want: { param, cookie: undefined, header: null }, email: null, owner: false });
+      const get = async (param: string | null) => slidesPage(row, { want: { param, cookie: undefined, header: null }, email: null, visit: null });
       return { zh: await get("zh-CN"), en: await get("en"), plain: await get(null) };
     },
   };

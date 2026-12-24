@@ -4,6 +4,7 @@ import { and, count, eq, gte } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { pageResponses } from "@/lib/db/schema";
 import { loadPublication } from "@/lib/publish";
+import { clientIp } from "@/lib/client-ip";
 import { closedReason, readerGate } from "@/lib/gate";
 import { parseQuestions, parseSubmission } from "@/lib/pages/survey";
 import { appUrl, shareUrl } from "@/lib/urls";
@@ -21,7 +22,7 @@ const json = (body: unknown, status = 200) => NextResponse.json(body, { status, 
 const enc = new TextEncoder();
 
 async function ipHash(headers: Headers): Promise<string> {
-  const ip = headers.get("x-forwarded-for")?.split(",")[0].trim() || headers.get("x-real-ip")?.trim() || "unknown";
+  const ip = clientIp(headers) ?? "unknown";
   const key = await crypto.subtle.importKey("raw", enc.encode(process.env.AUTH_SECRET ?? ""), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(ip)));
   return Array.from(sig.slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("");
