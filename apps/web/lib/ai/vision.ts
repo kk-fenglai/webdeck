@@ -2,7 +2,8 @@
 import type { FileKind, PageText } from "@/lib/db/schema";
 import { extractContent, imageDescription, readablePages, type DocImage } from "@/lib/extract/text";
 import type { SheetCells } from "@/lib/extract/sheets";
-import { aiAvailable, describeAiError, describeImage, logRun, MOCK, VISION_MODEL } from "./client";
+import { aiConfigured, describeAiError, describeImage, logRun, MOCK, VISION_MODEL } from "./client";
+import { type Message } from "@/lib/i18n/errors";
 
 const IN_FLIGHT = 4;
 /** For all the pictures of one file: the upload request waits for them. */
@@ -58,10 +59,10 @@ export async function readUpload(data: Uint8Array, name: string, who: { orgId: s
 /** Image id → description. A picture the model could not read, or called decorative, has no entry. */
 export async function describeImages(images: DocImage[], ctx: Ctx): Promise<Map<number, string>> {
   const out = new Map<number, string>();
-  if (!images.length || !aiAvailable()) return out;
+  if (!images.length || !aiConfigured()) return out;
   const started = Date.now();
   const usage = { input_tokens: 0, output_tokens: 0 };
-  const errors: string[] = [];
+  const errors: Message[] = [];
   const signal = AbortSignal.timeout(BUDGET_MS);
   const queue = [...images];
   await Promise.all(Array.from({ length: IN_FLIGHT }, async () => {
@@ -70,7 +71,7 @@ export async function describeImages(images: DocImage[], ctx: Ctx): Promise<Map<
         const description = imageDescription(MOCK ? `（模拟）第 ${image.id} 张图片的说明` : await describe(image, ctx.name, usage, signal));
         if (description) out.set(image.id, description);
       } catch (e) {
-        errors.push(describeAiError(e));
+        errors.push(describeAiError(e, { stage: "vision", model: VISION_MODEL, afterMs: Date.now() - started }));
       }
     }
   }));

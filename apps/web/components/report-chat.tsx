@@ -1,21 +1,23 @@
 "use client";
 import { useEffect, useRef } from "react";
-import { useT } from "@/components/i18n";
+import { useLang, useT } from "@/components/i18n";
 import type { StudioMessage } from "@/components/slides-studio";
-import { TurnStatus, type TurnStep } from "@/components/turn-status";
+import { TurnStatus, type TurnProgress } from "@/components/turn-status";
+import { sentence, type Message } from "@/lib/i18n/errors";
 
 /** A studio's AI panel: the conversation with the turn in flight; the input is the studio's PanelComposer. */
 export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry }: {
   canEdit: boolean;
   messages: (StudioMessage & { failed: boolean })[];
   /** What the turn in flight is doing; null when no turn runs. */
-  status: TurnStep | null;
+  status: TurnProgress | null;
   /** Shown while there are no messages yet. */
   hint: string;
-  turnError: string | null;
+  turnError: Message | null;
   onRetry: (m: StudioMessage) => void;
 }) {
   const t = useT();
+  const { lang } = useLang();
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [messages.length, status?.title, turnError]);
 
@@ -32,13 +34,13 @@ export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry
             <div className="whitespace-pre-wrap">{m.content}</div>
             {m.attachments.length > 0 && (
               <div className="mt-1 flex flex-wrap gap-1 text-xs">
-                {m.attachments.map((a) => <span key={a.id} className="rounded-full bg-background px-2 py-0.5">{a.name || t("文件已删除")}</span>)}
+                {m.attachments.map((a) => <span key={a.id} className="rounded-full bg-background px-2 py-0.5">{a.name || t("文件已移除")}</span>)}
               </div>
             )}
           </div>
           {m.failed && !(busy && i === messages.length - 1) && (
             <div className="mt-1 text-right text-xs text-muted">
-              {i === messages.length - 1 && turnError ? `${turnError} · ` : ""}{t("未完成，")}
+              {i === messages.length - 1 && turnError ? `${sentence(lang, turnError)} · ` : ""}{t("未完成，")}
               <button type="button" className="rounded-full font-semibold text-text underline disabled:cursor-not-allowed disabled:opacity-45" disabled={!canEdit || busy}
                 onClick={() => onRetry(m)}>{t("重试")}</button>
             </div>
@@ -54,7 +56,7 @@ export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry
           )}
         </div>
       )))}
-      {status && <TurnStatus step={status} />}
+      {status && <TurnStatus turn={status} />}
       <div ref={end} />
     </section>
   );

@@ -3,6 +3,11 @@ export type DerivedOp = "sum" | "diff" | "product" | "pct_change" | "ratio" | "a
 export type ValueSource =
   | { kind: "cell"; fileId: string; sheet: string; cell: string }
   | { kind: "quote"; fileId: string; page: number; quote: string }
+  /**
+   * A field of a reviewed product card. The server fills in the names, which outlive the card itself; no file: a person typed it.
+   * In a spreadsheet `page` counts sheets and `sheet` is the name; values saved before `sheet` was recorded have only the number.
+   */
+  | { kind: "card"; cardId: string; field: string; card?: string; file?: string; page?: number; sheet?: string }
   | { kind: "derived"; op: DerivedOp; of: string[] };
 
 export type DeckValue = {
@@ -30,16 +35,50 @@ export type DeckData = {
   charts: Record<string, DeckChart>;
 };
 
+/** The part of a value that is written out. */
+type Quantity = Pick<DeckValue, "value" | "unit" | "display">;
+
 /** A value the slide cannot show: absent, or a derived value that could not be computed (value ""). */
-export function isMissing(v: DeckValue | undefined): boolean {
+export function isMissing(v: Quantity | undefined): boolean {
   return !v || v.value === "" || (typeof v.value === "number" && !Number.isFinite(v.value));
 }
 
-export function formatValue(v: DeckValue): string {
+/** 2018 and 2018年, not 2,018: a whole number from 1900 to 2099 with no unit, or with the unit "year", reads as a year. */
+const isYear = (n: number, unit = "") => Number.isInteger(n) && n >= 1900 && n <= 2099 && /^(?:年[度份]?)?$/.test(unit.trim());
+
+export const formatNumber = (n: number, unit?: string): string => (isYear(n, unit) ? String(n) : n.toLocaleString("en-US"));
+
+export function formatValue(v: Quantity): string {
   if (v.display) return v.display;
   if (typeof v.value === "number" && !Number.isFinite(v.value)) return "";
-  const text = typeof v.value === "number" ? v.value.toLocaleString("en-US") : v.value;
-  return `${text}${v.unit ?? ""}`;
+  const text = typeof v.value === "number" ? formatNumber(v.value, v.unit) : v.value;
+  const unit = v.unit?.trim() ?? "";
+  // "45 days" and "320 USD", but "45天" and "3.2M": one letter reads as part of the number
+  return `${text}${/^\p{Script=Latin}{2}/u.test(unit) ? " " : ""}${unit}`;
+}
+
+let words: Intl.Segmenter | undefined;
+
+/** Whether `unit`, which `text` starts with, ends there as a word: 个 does in "个起订", not in "个性化". */
+function endsAsWord(text: string, unit: string): boolean {
+  const next = text.slice(unit.length);
+  if (!next || !/^[\p{L}\p{N}]/u.test(next) || /[^\p{L}\p{N}]$/u.test(unit)) return true;
+  if (/[\p{Script=Latin}\p{N}]$/u.test(unit)) return !/^[\p{Script=Latin}\p{N}]/u.test(next);
+  // the segmenter takes "天内" as one word, but the unit still ends before it
+  if (/^[内后前起以]/.test(next)) return true;
+  words ??= new Intl.Segmenter("zh", { granularity: "word" });
+  return [...words.segment(text)].some((w) => w.index === unit.length);
+}
+
+/**
+ * The text after a shown value without the value's own unit at its start: a value shows with its unit, and the writer
+ * of the slide often adds the unit again ("{{v:moq}} 个" would read "30个 个").
+ */
+export function dropRepeatedUnit(v: Quantity, after: string): string {
+  const unit = v.display ? (v.display.trim().endsWith("%") ? "%" : "") : v.unit?.trim() ?? "";
+  if (!unit) return after;
+  const rest = after.replace(/^[ \t\u00a0]+/, "");
+  return rest.slice(0, unit.length).toLowerCase() === unit.toLowerCase() && endsAsWord(rest, rest.slice(0, unit.length)) ? rest.slice(unit.length) : after;
 }
 
 const round = (n: number, digits: number) => {

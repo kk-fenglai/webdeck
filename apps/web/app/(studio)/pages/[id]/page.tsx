@@ -1,11 +1,15 @@
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { deckMessages, decks, deckSources, deckVersions, departments, knowledgeFiles, publications, users } from "@/lib/db/schema";
-import { requireMembership } from "@/lib/tenant";
+import { deckMessages, deckSources, deckVersions, departments, knowledgeFiles, publications, users } from "@/lib/db/schema";
+import { requireProject } from "@/lib/tenant";
 import { accessFor, levelFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
+import { watermarkFor } from "@/lib/slides/watermark";
+import { internalColumnsOf } from "@/lib/slides/internal-choice";
 import { lockView } from "@/lib/pages/lock";
+import { currentPageVersion, loadPublication } from "@/lib/publish";
+import { htmlPlaceholders } from "@/lib/slides/placeholders";
 import { shareUrl } from "@/lib/urls";
 import { PageStudio } from "@/components/page-studio";
 import { publishPage, revokePageLink } from "@/app/(admin)/pages/actions";
@@ -16,26 +20,23 @@ import { PageAnswersPanel } from "./answers-panel";
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
-  const m = await requireMembership();
   const { id } = await params;
-  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id), eq(decks.kind, "page"))).limit(1);
+  const m = await requireProject(id);
   // the title is content too: only people who may open the page see it
-  const allowed = deck && (await levelFor(m.user.id, m.org.id, deck));
-  return { title: allowed ? deck.title : "WebDeck" };
+  const allowed = m?.deck.kind === "page" && (await levelFor(m.user.id, m.org.id, m.deck));
+  return { title: allowed ? m.deck.title : "WebDeck" };
 }
 
 export default async function FreePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const m = await requireMembership();
   const { id } = await params;
+  const m = await requireProject(id);
+  if (!m || m.deck.kind !== "page") notFound();
+  const { deck } = m;
   const sp = await searchParams;
   const initialQuery = Object.fromEntries(Object.entries(sp).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
-  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck || deck.kind !== "page") notFound();
   const access = await accessFor(m.user.id, m.org.id, deck);
   if (!access.level) notFound();
-  const watermark = access.space?.watermark || access.docDefaults.watermark
-    ? { name: m.user.name || m.user.email, date: new Date().toLocaleDateString("en-CA") }
-    : null;
+  const watermark = await watermarkFor(m.user, access);
 
   const [messages, linked, versions, [pub], [dept], [owner], lock] = await Promise.all([
     db.select().from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
@@ -57,24 +58,28 @@ export default async function FreePage({ params, searchParams }: { params: Promi
   const latest = versions[0]?.version ?? 0;
   // Readers' emails and the link's settings are for the people who work on the page, not for viewers.
   const canEdit = can(access.level, "edit", access);
+  const current = canEdit ? await currentPageVersion(deck.id) : null;
+  const live = canEdit && pub ? await loadPublication(pub.slug) : null;
+  const outdated = !!live && (latest > live.pub.version || live.title !== deck.title);
 
   return (
     <PageStudio
-      deck={{ id: deck.id, title: deck.title, departmentId: deck.departmentId, department: dept?.name ?? "", owner: owner?.name || owner?.email || "" }}
+      deck={{ id: deck.id, space: deck.orgId, title: deck.title, departmentId: deck.departmentId, department: dept?.name ?? "", owner: owner?.name || owner?.email || "" }}
       messages={messages.map((msg) => ({
-        id: msg.id, role: msg.role, content: msg.content, slideIndex: null,
+        id: msg.id, role: msg.role, content: msg.content, slideIndex: null, notices: msg.notices ?? undefined,
         attachments: msg.attachments.map((fid) => ({ id: fid, name: attachmentNames[fid] ?? "" })),
       }))}
       files={files}
+      internal={canEdit ? await internalColumnsOf(deck.id) : {}}
+      me={m.user.id}
       access={access}
       watermark={watermark}
       versions={versions.map((v) => ({ id: v.id, version: v.version, note: v.note ?? "", at: v.createdAt.toISOString() }))}
       published={!!pub && !pub.revokedAt ? { url: shareUrl(pub.slug), version: pub.version } : null}
       lock={lock}
-      initialQuery={initialQuery}
       slots={canEdit ? {
-        publish: <PublishPanel deck={deck} pub={pub ?? null} latestVersion={latest} justPublished={initialQuery.published === "1"}
-          actions={{ publish: publishPage, revoke: revokePageLink }} canManage={access.level === "manage"} />,
+        publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={htmlPlaceholders(current?.html ?? "")} published={initialQuery.published}
+          actions={{ publish: publishPage.bind(null, deck.id), revoke: revokePageLink }} canManage={access.level === "manage"} />,
         analytics: <PageAnalyticsPanel pub={pub ?? null} />,
         answers: <PageAnswersPanel deckId={deck.id} pub={pub ?? null} />,
       } : null}

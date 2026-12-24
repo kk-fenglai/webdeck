@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { msg } from "../i18n/errors";
 import { assembleMarkdown, carryReferencedValues, completedTurns, dedupeByKey, otherSlideNotices, pickCharts, removeSlide, reportSlides, turnNotices } from "./turn";
 import type { DeckChart, DeckValue } from "../../../../packages/deck/src/data";
 
@@ -33,7 +34,7 @@ test("slide scope keeps frontmatter and inserts every returned slide in place", 
 });
 
 test("slide scope rejects an index outside the deck", () => {
-  assert.throws(() => assembleMarkdown("# one", ["## x"], 3), /第 4 页不存在/);
+  assert.throws(() => assembleMarkdown("# one", ["## x"], 3), { message: "slide.gone" });
 });
 
 test("removeSlide drops one page and keeps frontmatter", () => {
@@ -43,12 +44,12 @@ test("removeSlide drops one page and keeps frontmatter", () => {
 });
 
 test("removeSlide keeps the last page and rejects a missing one", () => {
-  assert.throws(() => removeSlide("# one", 0), /至少保留一页/);
-  assert.throws(() => removeSlide("# one\n\n---\n\n## two", 2), /第 3 页不存在/);
+  assert.throws(() => removeSlide("# one", 0), { message: "slide.last" });
+  assert.throws(() => removeSlide("# one\n\n---\n\n## two", 2), { said: msg("slide.missing", { n: 3 }) });
 });
 
 test("no slides is an error", () => {
-  assert.throws(() => assembleMarkdown("# one", [], null), /没有输出页面/);
+  assert.throws(() => assembleMarkdown("# one", [], null), { message: "ai.noSlides" });
 });
 
 test("carryReferencedValues keeps unedited values the new deck still uses, following charts and derived inputs", () => {
@@ -82,25 +83,31 @@ test("pickCharts: incoming wins; deck scope keeps only charts the Markdown refer
   assert.deepEqual(Object.keys(slide).sort(), ["fresh", "keep", "old"]);
 });
 
-test("turnNotices describes dropped, corrected and source-changed values and style problems in Chinese", () => {
-  const notices = turnNotices({
+test("turnNotices describes dropped, corrected and source-changed values in the reply's language", () => {
+  const what = {
     labels: { a: "7月收入", b: "8月收入", c: "流失客户" },
-    dropped: [{ key: "a", reason: "来源文件不存在" }],
+    dropped: [{ key: "a", reason: msg("value.noSheet", { sheet: "月度汇总" }) }],
     corrected: [{ key: "b", from: 460, to: 465 }],
     sourceChanged: [{ key: "c", edited: 4, fileNow: 3 }],
-    styleProblems: ["赋能", "emoji"],
-  });
-  assert.deepEqual(notices, [
-    "「7月收入」没有采用：来源文件不存在",
+    mismatched: [{ key: "a", claimed: "25%", shown: "300%" }],
+  };
+  assert.deepEqual(turnNotices(what, "zh"), [
+    "「7月收入」没有采用：找不到工作表 月度汇总",
     "「8月收入」按来源文件改为 465（模型写的是 460）",
     "「流失客户」保留了手动修改的 4，来源文件里现在是 3",
-    "文案里有不建议的写法：赋能、emoji",
+    "「7月收入」按公式算出来是 300%，AI 自己算的是 25%，请核对",
+  ]);
+  assert.deepEqual(turnNotices(what, "en"), [
+    "“7月收入” was left out: there is no sheet 月度汇总",
+    "“8月收入” was changed to 465 as in the source file (the AI wrote 460)",
+    "“流失客户” keeps your own edit, 4; the source file now has 3",
+    "“7月收入” comes to 300% by its formula, but the AI worked out 25%; please check",
   ]);
 });
 
 test("turnNotices falls back to the key and is empty when nothing happened", () => {
-  assert.deepEqual(turnNotices({ labels: {}, dropped: [], corrected: [], sourceChanged: [], styleProblems: [] }), []);
-  assert.deepEqual(turnNotices({ labels: {}, dropped: [{ key: "x", reason: "r" }], corrected: [], sourceChanged: [], styleProblems: [] }), ["「x」没有采用：r"]);
+  assert.deepEqual(turnNotices({ labels: {}, dropped: [], corrected: [], sourceChanged: [], mismatched: [] }, "zh"), []);
+  assert.deepEqual(turnNotices({ labels: {}, dropped: [{ key: "x", reason: msg("value.notObject") }], corrected: [], sourceChanged: [], mismatched: [] }, "zh"), ["「x」没有采用：不是对象"]);
 });
 
 test("completedTurns keeps user+assistant pairs, skips failed turns and keeps the last N", () => {
@@ -121,16 +128,17 @@ test("otherSlideNotices names other pages that show a changed value, chart or de
     charts: { ...before.charts, t: { ...chart("t", ["a", "b"]), title: "趋势" } },
   };
   const slides = ["# {{v:a}}", "## new {{v:a}} {{v:same}}", "## {{v:sum}}", "{{chart:t}}", "{{v:same}} {{chart:ch}}"];
-  assert.deepEqual(otherSlideNotices({ slides, written: [1, 2], before, after }), [
+  assert.deepEqual(otherSlideNotices({ slides, written: [1, 2], before, after }, "zh"), [
     "「7月收入」也出现在第 1、4 页，已一并更新",
     "「合计」也出现在第 3 页，已一并更新",
     "「趋势」也出现在第 4 页，已一并更新",
   ]);
+  assert.equal(otherSlideNotices({ slides, written: [1, 2], before, after }, "en")[0], "“7月收入” is also shown on these slides, now updated too: 1, 4");
 });
 
 test("otherSlideNotices is empty when nothing shared changed", () => {
   const data = { values: { a: val("a", 1) }, charts: {} };
-  assert.deepEqual(otherSlideNotices({ slides: ["{{v:a}}", "x"], written: [1, 2], before: data, after: { values: { a: val("a", 1), n: val("n", 2) }, charts: {} } }), []);
+  assert.deepEqual(otherSlideNotices({ slides: ["{{v:a}}", "x"], written: [1, 2], before: data, after: { values: { a: val("a", 1), n: val("n", 2) }, charts: {} } }, "en"), []);
 });
 
 // The studio's Markdown panel edits one slide with these helpers; decks made before the merge open with frontmatter.
@@ -142,7 +150,7 @@ test("markdown with frontmatter: slide indices match the renderer and one-slide 
     "---", "", "<!-- .class: split -->", "## Products", "", "### A", "x", "", "### B", "[[待补充: E0]]", "",
     "---", "", "## Contact", "", "R", "", "???", "notes",
   ].join("\n");
-  const render = (src: string) => buildDeck(src, { meta: { title: "T", lang: "en", theme: "vault" }, themeCss: () => "" });
+  const render = (src: string) => buildDeck(src, { for: "studio", meta: { title: "T", lang: "en", theme: "vault" }, themeCss: () => "" });
   const slides = reportSlides(md);
   assert.equal(slides.length, render(md).slides);
   assert.equal(render(assembleMarkdown(md, [slides[1]], 1)).html, render(md).html);

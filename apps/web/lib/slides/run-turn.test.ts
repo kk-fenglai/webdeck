@@ -1,8 +1,11 @@
 import "../connector/test-env";
 import test from "node:test";
 import assert from "node:assert/strict";
+import OpenAI from "openai";
 import { reportMessages, type ReportStreamOpts, type StreamEnd } from "../ai/slides";
 import type { decks, orgs } from "../db/schema";
+import { msg } from "../i18n/errors";
+import type { KnowledgeCard } from "../knowledge/cards";
 import { runTurn, type TurnEvent, type TurnIo } from "./run-turn";
 
 type Part = string | StreamEnd | Error;
@@ -14,10 +17,11 @@ const data = (values: { key: string; value: number }[]) => `<data>${JSON.stringi
 const slide = (md: string) => `<slide>\n${md}\n</slide>`;
 
 /** A turn whose model calls play the given scripts in order; a call beyond the scripts fails the test. */
-function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal; afterCall?: (n: number) => void } = {}) {
+function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal; afterCall?: (n: number) => void; mayAsk?: boolean; message?: string; stored?: Parameters<typeof runTurn>[0]["stored"]; cards?: Record<string, KnowledgeCard[]>; uiLang?: "zh" | "en"; org?: Pick<typeof orgs.$inferSelect, "name" | "brand" | "settings"> } = {}) {
   const calls: ReportStreamOpts[] = [];
   const events: TurnEvent[] = [];
   const saved: Saved[] = [];
+  const replies: string[] = [];
   const logs: Logged[] = [];
   const io: TurnIo = {
     stream: async function* (opts) {
@@ -34,16 +38,18 @@ function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal;
       }
     },
     save: async (t) => { saved.push(t); return { versionId: "v1", markdown: t.slides.join("\n\n---\n\n"), data: { values: {}, charts: {} }, notices: [] }; },
+    reply: async (r) => { replies.push(r.reply); },
     log: async (row) => { logs.push(row); },
+    cards: async (orgId) => o.cards?.[orgId] ?? [],
   };
   const outcome = runTurn({
     deck: { id: "deck-1", theme: "default", lang: "zh-CN", title: "季度汇报", markdown: "# 旧的一页" } as typeof decks.$inferSelect,
-    org: { id: "org-1" } as typeof orgs.$inferSelect, userId: "user-1",
-    message: "写第三季度汇报", slideIndex: o.slideIndex ?? null, slides: ["# 一", "## 二", "## 三"], page: true,
-    stored: [], data: { values: {}, charts: {} }, sources: [], signal: o.signal, onEvent: (ev) => events.push(ev),
+    org: { id: "org-1", ...(o.org ?? { name: "小王家具厂", brand: {}, settings: {} }) } as typeof orgs.$inferSelect, userId: "user-1",
+    message: o.message ?? "写第三季度汇报", slideIndex: o.slideIndex ?? null, uiLang: o.uiLang ?? "en", slides: ["# 一", "## 二", "## 三"], page: true,
+    stored: o.stored ?? [], data: { values: {}, charts: {} }, sources: [], mayAsk: o.mayAsk ?? true, signal: o.signal, onEvent: (ev) => events.push(ev),
   }, io);
   const slides = () => events.flatMap((ev) => (ev.type === "slide" ? [[ev.index, ev.markdown]] : []));
-  return { outcome, calls, events, saved, logs, slides };
+  return { outcome, calls, events, saved, replies, logs, slides };
 }
 
 test("a page cut off after two slides is finished by a call that writes only the rest", async () => {
@@ -84,8 +90,8 @@ test("invalid <data> with nothing kept is asked for again once, with the parser'
   assert.ok(repair?.kind === "retry" && repair.cause.kind === "rejected");
   const sent = reportMessages(t.calls[1]);
   assert.deepEqual(sent.map((m) => m.role), ["user"]);
-  assert.ok(sent[0].content.includes(repair.cause.reason));
-  assert.match(t.logs[0].error ?? "", /JSON/);
+  assert.ok(repair.cause.detail && sent[0].content.includes(repair.cause.detail));
+  assert.deepEqual(t.logs[0].error, msg("ai.badData"));
   assert.equal(t.logs[1].input.repair, "retry");
 });
 
@@ -97,13 +103,13 @@ test("after two repairs the turn fails with the last call's own reason and saves
   ]);
   const outcome = await t.outcome;
   assert.ok(outcome.status === "failed");
-  assert.match(outcome.message, /<slide>/);
+  assert.deepEqual(outcome.message, msg("ai.cutOff"));
   assert.equal(t.calls.length, 3);
   assert.equal(t.saved.length, 0);
   assert.deepEqual(t.slides(), [[0, "# 一"], [1, "## 二"], [2, "## 三"]]);
-  assert.equal(t.logs.at(-1)?.error, outcome.message);
+  assert.deepEqual(t.logs.at(-1)?.error, outcome.message);
   assert.deepEqual(t.logs.map((l) => l.status), ["failed", "failed", "failed"]);
-  assert.notEqual(t.logs[0].error, outcome.message);
+  assert.notDeepEqual(t.logs[0].error, outcome.message);
 });
 
 test("a one-slide change that is cut off is asked for again, and its slide is shown once at its own place", async () => {
@@ -121,9 +127,9 @@ test("a turn that keeps nothing starts over only once", async () => {
   const t = turn([["<slide>\n半", end("truncated")], ["<slide>\n半", end("truncated")]]);
   const outcome = await t.outcome;
   assert.ok(outcome.status === "failed");
-  assert.match(outcome.message, /截断/);
+  assert.deepEqual(outcome.message, msg("ai.truncated"));
   assert.equal(t.calls.length, 2);
-  assert.equal(t.logs.at(-1)?.error, outcome.message);
+  assert.deepEqual(t.logs.at(-1)?.error, outcome.message);
 });
 
 test("an abort between two calls stops the turn: no further call, nothing saved", async () => {
@@ -144,10 +150,10 @@ test("an abort during a call stops the turn", async () => {
 });
 
 test("an API error or a refusal is not repaired", async () => {
-  const failed = turn([[slide("# 一"), new Error("connection reset")]]);
-  assert.deepEqual(await failed.outcome, { status: "failed", message: "connection reset" });
+  const failed = turn([[slide("# 一"), new OpenAI.APIError(undefined, { message: "connection reset" }, undefined, undefined)]]);
+  assert.deepEqual(await failed.outcome, { status: "failed", message: msg("ai.interrupted") });
   assert.equal(failed.calls.length, 1);
-  assert.equal(failed.logs[0].error, "connection reset");
+  assert.deepEqual(failed.logs[0].error, msg("ai.interrupted"));
 
   const refused = turn([[end("refused")]]);
   assert.equal((await refused.outcome).status, "failed");
@@ -174,4 +180,147 @@ test("a one-slide change reports the slide it is writing at its own place", asyn
   const t = turn([[ "<slide>\n## 二", "改\n</slide><reply>改好了</reply>", end()]], { slideIndex: 1 });
   assert.equal((await t.outcome).status, "saved");
   assert.deepEqual(t.events.filter((ev) => ev.type === "writing").map((ev) => ev.type === "writing" && ev.part === "slide" && ev.index), [1]);
+});
+
+test("an answer without a page is kept as a reply: no version, no error", async () => {
+  const t = turn([["<reply>想做什么？</reply>", end()]]);
+  assert.deepEqual(await t.outcome, { status: "replied", reply: "想做什么？" });
+  assert.deepEqual(t.replies, ["想做什么？"]);
+  assert.equal(t.saved.length, 0);
+});
+
+test("with nobody to answer, a question fails the turn and is its logged reason", async () => {
+  const t = turn([["<reply>想做什么？</reply>", end()]], { mayAsk: false });
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("ai.asked", { reply: "想做什么？" }) });
+  assert.deepEqual(t.logs.at(-1)?.error, msg("ai.asked", { reply: "想做什么？" }));
+  assert.deepEqual([t.replies.length, t.saved.length], [0, 0]);
+});
+
+test("an answer that changes numbers but writes no page goes to the save, which refuses it", async () => {
+  const t = turn([[data([{ key: "a", value: 1 }]), "<reply>改好了</reply>", end()]]);
+  await t.outcome;
+  assert.deepEqual([t.replies.length, t.saved.length], [0, 1]);
+});
+
+test("a change to a page keeps the page's language and the author's company is a known fact", async () => {
+  const t = turn([[slide("# 一"), "<reply>完</reply>", end()]]);
+  await t.outcome;
+  const sent = (markdown: string) => reportMessages({ ...t.calls[0], instruction: "add a cover", markdown })[0].content;
+  assert.match(sent("# 旧的一页"), /^Page language: the language the current page is written in/);
+  assert.match(sent(""), /^Page language: the language the instruction at the end is written in/);
+  assert.match(sent(""), /小王家具厂/);
+});
+test("a report starts in the language it was created in and then keeps the one it is written in, whatever was recorded for it", async () => {
+  const t = turn([[slide("# 一"), "<reply>完</reply>", end()]]);
+  await t.outcome;
+  const sent = (markdown: string, lang: string) => reportMessages({ ...t.calls[0], page: false, instruction: "改标题", markdown, lang })[0].content;
+  assert.match(sent("", "zh-CN"), /^Report language: zh-CN\n/);
+  assert.match(sent("# Trail500 报价", "en"), /^Report language: the language the current report is written in/);
+  assert.equal(sent("# Trail500 报价", "en"), sent("# Trail500 报价", "zh-CN"));
+});
+
+test("the language the AI names is saved with the deck, whatever its slides hold more of, and is shown to nobody", async () => {
+  const chinese = "## 规格\n\n食品级不锈钢内胆，外壳喷塑，白盒包装，外箱五层瓦楞纸";
+  const english = "## Specifications\n\nStainless steel for the body, and a lid with a silicone ring for the seal";
+  for (const [named, md, lang] of [["en", chinese, "en"], ["zh-CN", english, "zh-CN"], ["zh", english, "zh-CN"], ["en-US", chinese, "en"], ["EN", chinese, "en"], ["English", english, null], ["", english, null], [null, english, null]] as const) {
+    const t = turn([[`${named === null ? "" : `<lang>${named}</lang>\n`}${slide(md)}`, "<reply>完</reply>", end()]]);
+    assert.equal((await t.outcome).status, "saved", String(named));
+    assert.equal(t.saved[0].lang, lang, String(named));
+    assert.deepEqual([t.saved[0].slides, t.saved[0].reply], [[md], "完"]);
+    assert.ok(!JSON.stringify(t.events).includes("lang"), String(named));
+  }
+});
+
+test("a language named before the cut is kept, and shown to the call that finishes the page", async () => {
+  const t = turn([["<lang>de</lang>", slide("# Angebot"), end("truncated")], [slide("## Preis"), "<reply>fertig</reply>", end()]]);
+  await t.outcome;
+  assert.equal(t.saved[0].lang, "de");
+  assert.match(reportMessages(t.calls[1])[1].content, /^<lang>de<\/lang>\n/);
+});
+
+test("a personal space's name does not reach the AI as a company", async () => {
+  const sent = async (name: string) => {
+    const t = turn([[slide("# 一"), "<reply>完</reply>", end()]], { org: { name, brand: {}, settings: { personalOf: "user-1" } } });
+    await t.outcome;
+    return reportMessages(t.calls[0])[0].content;
+  };
+  const named = await sent("林薇");
+  assert.match(named, /林薇/);
+  assert.doesNotMatch(named, /company: 林薇/);
+  assert.match(named, /without a company/);
+  assert.doesNotMatch(await sent("WebDeck 用户"), /WebDeck 用户/);
+  assert.doesNotMatch(await sent("WebDeck user"), /WebDeck user/);
+});
+
+const card = (id: string, model: string): KnowledgeCard => ({
+  id, model, name: "封边机", category: null, description: null, specs: {}, priceRange: null, moq: { value: "5 台" }, certs: null, leadTime: null, packing: null,
+});
+
+test("every call of a turn gets the company's own cards that the instruction is about", async () => {
+  const t = turn([
+    [slide("# 封面"), "<slide>\n半", end("truncated")],
+    [slide("## 二"), "<reply>好了</reply>", end()],
+  ], { message: "写 K-200 的报价", cards: { "org-1": [card("mine", "K-200"), card("unasked", "Z-9")], "org-2": [card("theirs", "K-200")] } });
+  assert.equal((await t.outcome).status, "saved");
+  assert.deepEqual(t.calls.map((c) => c.knowledge.cards.map((k) => k.id)), [["mine"], ["mine"]]);
+  const sent = reportMessages(t.calls[0])[0].content;
+  assert.match(sent, /"id":"mine"/);
+  assert.match(sent, /"moq":"5 台"/);
+});
+
+test("a turn without matching cards sends no card section", async () => {
+  const t = turn([[slide("# 封面"), "<reply>好了</reply>", end()]], { cards: { "org-1": [card("a", "K-200")] } });
+  await t.outcome;
+  assert.doesNotMatch(reportMessages(t.calls[0])[0].content, /product cards/i);
+});
+
+test("the model gets every earlier user message for the reply's language, also one whose turn failed", async () => {
+  const t = turn([[slide("# 一"), "<reply>好了</reply>", end()]], {
+    message: "OK", stored: [{ role: "user", content: "写一份英文方案", attachments: [] }, { role: "assistant", content: "Done.", attachments: [] }, { role: "user", content: "标题短一点", attachments: [] }],
+  });
+  assert.equal((await t.outcome).status, "saved");
+  assert.deepEqual(t.calls[0].reply, { earlier: ["写一份英文方案", "标题短一点"], uiLang: "en" });
+});
+
+test("the notices are saved in the language the model marked its reply with, whatever the page and the interface are in", async () => {
+  for (const [page, reply, notices] of [["en", "zh-CN", "zh"], ["zh-CN", "en", "en"], ["zh-CN", "zh-CN", "zh"], ["en", "en", "en"], ["en", "de", "en"]] as const) {
+    for (const uiLang of ["zh", "en"] as const) {
+      const t = turn([[`<lang>${page}</lang>${slide("# 1")}<reply-lang>${reply}</reply-lang>\n<reply>ok</reply>`, end()]], { uiLang });
+      assert.equal((await t.outcome).status, "saved");
+      assert.deepEqual([t.saved[0].noticeLang, t.saved[0].lang, t.saved[0].reply], [notices, page, "ok"]);
+      assert.ok(!JSON.stringify(t.events).includes("replyLang"));
+    }
+  }
+});
+
+test("a reply without a usable language mark gets its notices in the interface language", async () => {
+  for (const mark of ["", "<reply-lang></reply-lang>", "<reply-lang>Chinese</reply-lang>", "<reply-lang>zh-CN\n"]) for (const uiLang of ["zh", "en"] as const) {
+    const t = turn([[`<lang>en</lang>${slide("# 1")}${mark}<reply>ok</reply>`, end()]], { uiLang });
+    assert.equal((await t.outcome).status, "saved");
+    assert.deepEqual([t.saved[0].noticeLang, t.saved[0].reply], [uiLang, "ok"], mark);
+  }
+});
+
+test("a draft finished by a second call keeps the reply's language from whichever call named it", async () => {
+  const mark = "<reply-lang>zh-CN</reply-lang>";
+  for (const [first, second] of [["", mark], [mark, ""]]) {
+    const t = turn([[`<lang>en</lang>${slide("# 1")}${first}`, first ? "<reply>写到" : "<slide>\n半", end("truncated")], [`${second}<reply>好了</reply>`, end()]]);
+    assert.equal((await t.outcome).status, "saved");
+    assert.deepEqual([t.saved[0].noticeLang, t.saved[0].lang, t.saved[0].reply], ["zh", "en", "好了"]);
+  }
+});
+
+test("a second <lang>, written where the reply's belongs, does not change the page's language", async () => {
+  const t = turn([[`<lang>en</lang>${slide("# 1")}<lang>zh-CN</lang><reply>好了</reply>`, end()]]);
+  await t.outcome;
+  assert.equal(t.saved[0].lang, "en");
+});
+
+test("a turn the model wrote no reply for says so in the language of its notices", async () => {
+  for (const [uiLang, text] of [["zh", "已完成。"], ["en", "Done."]] as const) {
+    const t = turn([[slide("# 1"), end()]], { uiLang });
+    assert.equal((await t.outcome).status, "saved");
+    assert.equal(t.saved[0].reply, text);
+    assert.deepEqual(t.events.filter((ev) => ev.type === "reply"), [{ type: "reply", text }]);
+  }
 });

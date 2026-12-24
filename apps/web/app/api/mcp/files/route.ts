@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { membershipForToken } from "@/lib/api-auth";
 import { keepUpload, reading, UploadRefused } from "@/lib/connector/generation";
 import { CALLS_PER_MINUTE, rateLimit } from "@/lib/connector/limits";
+import { logFailure } from "@/lib/errors";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
 import { refuseUpload, type UploadRequest } from "@/lib/upload-ticket";
 import type { Membership } from "@/lib/tenant";
 import { startUpload, takeUpload } from "@/lib/uploads";
+import { sentence } from "@/lib/i18n/errors";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -51,7 +53,7 @@ export async function POST(req: NextRequest) {
 async function throughStorage(m: Membership, body: { key?: unknown; name?: string; size?: number; type?: string }) {
   if (body.key === undefined) {
     const refused = refuseUpload(body);
-    if (refused) return refuse(Number(body.size) > 0 ? 413 : 400, refused);
+    if (refused) return refuse(Number(body.size) > 0 ? 413 : 400, sentence("en", refused));
     const t = await startUpload(m.org.id, body as UploadRequest);
     return NextResponse.json({ upload_url: t.url, method: t.method, headers: t.headers, key: t.key });
   }
@@ -66,6 +68,6 @@ async function throughStorage(m: Membership, body: { key?: unknown; name?: strin
 
 function failed(e: unknown) {
   if (e instanceof UploadRefused) return refuse(e.status, e.message);
-  console.error("[webdeck] connector upload", e);
+  logFailure("connector upload", e);
   return refuse(500, "WebDeck could not keep this file because of an internal error.");
 }

@@ -1,10 +1,14 @@
 import { getTheme } from "@webdeck/deck";
 import { themeDesign } from "@webdeck/deck/designs";
 import type { DeckChart, DeckData, DeckValue } from "../../../../packages/deck/src/data";
+import { personLine, type Author } from "@/lib/author";
 import type { Repair } from "@/lib/slides/attempts";
+import { dataForAi } from "@/lib/slides/removed";
 import type { SourceFile } from "@/lib/slides/sources";
-import { SOURCE_TRUNCATED, sourcesText } from "@/lib/slides/source-text";
+import { INTERNAL_RULE, SOURCE_TRUNCATED, sourcesText } from "@/lib/slides/source-text";
+import { cardFacts, cardsText, type CardSelection } from "@/lib/knowledge/cards";
 import { MOCK, streamText, type StreamEnd } from "./client";
+import { PLAIN_REPLY, REPLY_LANGUAGE, replyContextText, type ReplyContext } from "./reply-language";
 import { COPY_RULES } from "./style-rules";
 
 const REPORT_STYLE = `You help an employee build an internal work report that will be presented aloud, as WebDeck Markdown slides. You write the slides; the employee edits them afterwards.
@@ -14,7 +18,8 @@ Report style (演讲型)
 - Put the conclusion first. Usual order: conclusion, progress, data, risks, next steps. Skip a part when the sources and the employee give nothing for it.
 - Speaker notes go after a line containing only "???" at the end of a slide; keep them to what the speaker should say aloud.
 - A slide may start with <!-- .class: cover|split|center -->. Slides are separated by the <slide> tags below, never by "---".
-- Write in the report language given in the user message.
+- Write the whole report in the language named as "Report language" in the user message. These rules being in English, or showing Chinese examples, says nothing about the report's language.
+- In a report that is not Chinese, a placeholder is written [[To confirm: what is missing]] instead of [[待补充：…]].
 `;
 
 const PAGE_STYLE = `You help someone turn what they say, and the files they give you, into a web page: one page that a reader scrolls through on their own and that can also be presented. You write it as WebDeck Markdown slides; each slide is one section of the page. The author edits it afterwards.
@@ -27,52 +32,81 @@ Page style
 - Speaker notes are optional; they go after a line containing only "???" at the end of a slide.
 - A slide may start with <!-- .class: cover|split|center -->. Slides are separated by the <slide> tags below, never by "---".
 - Write the whole page in the language named as "Page language" in the user message. These rules being in English, or showing Chinese examples, says nothing about the page's language.
-- In a page that is not Chinese, a placeholder is written [[To confirm: what is missing]] instead of [[待补充：…]], and the <reply> is in the page's language too.
+- In a page that is not Chinese, a placeholder is written [[To confirm: what is missing]] instead of [[待补充：…]].
 `;
 
 const RULES = `
 Numbers
 - Never write a number, percentage or amount from the sources as literal text in a slide. Write {{v:key}} and define the value in the <data> block. Keys are lowercase letters, digits and underscores.
-- A number you calculate (sum, difference, product, growth rate, ratio, average) must be declared as a value with source {"kind":"derived","op":"sum"|"diff"|"product"|"pct_change"|"ratio"|"avg","of":[keys of other values]}. diff is of[0]-of[1]; product multiplies all of them (quantity × unit price); pct_change is (of[0]-of[1])/of[1] in percent; ratio is of[0]/of[1]. The server recomputes the value from the op, so the op must be the calculation you mean: never stand in one op for another. A calculation these ops cannot express in one step is built from several derived values; if that is not possible, write [[待补充：…]]. Do the arithmetic yourself for "value" and use the same unit rules. Never calculate a figure in your head and write it as a plain value.
+- A number you calculate (sum, difference, product, growth rate, ratio, average) must be declared as a value with source {"kind":"derived","op":"sum"|"diff"|"product"|"pct_change"|"ratio"|"avg","of":[keys of other values]}. diff is of[0]-of[1]; product multiplies all of them (quantity × unit price); pct_change is (of[0]-of[1])/of[1] in percent; ratio is of[0]/of[1]. A share of a whole (成交占比, a conversion rate, a margin) is a ratio with "of":[part, whole] and unit "%"; pct_change only compares one measure at two times, "of":[new, old]. The server recomputes the value from the op, so the op must be the calculation you mean: never stand in one op for another. A calculation these ops cannot express in one step is built from several derived values; if that is not possible, write [[待补充：…]]. Do the arithmetic yourself for "value" and use the same unit rules. Never calculate a figure in your head and write it as a plain value.
 - A value read from a spreadsheet has source {"kind":"cell","fileId":…,"sheet":…,"cell":"B2"}; the value must equal that cell. A value read from a document has source {"kind":"quote","fileId":…,"page":N,"quote":"exact words copied from the page"}.
 - A value the employee told you in chat, with no file behind it, has "source": null. It is kept only if the employee actually wrote that number in this conversation.
-- Never write a "display" text: the server decides how a value is shown (value + unit; a spreadsheet percentage shows as the sheet shows it).
+- Never write a "display" text: the server decides how a value is shown (value + unit; a spreadsheet percentage shows as the sheet shows it). The unit is already part of what {{v:key}} shows, so never write it again after the reference: "起订 {{v:moq}}", not "起订 {{v:moq}} 个".
 - If the source files contain "${SOURCE_TRUNCATED}", everything after it was not sent to you: never guess figures from the part you did not see; mark them [[待补充：…]].
+- ${INTERNAL_RULE}
 - Every fact you cannot source: write [[待补充：what is missing]] in the slide instead of guessing. Never invent figures, names or reasons, and do not add steps, warnings or advice that neither the sources nor the employee gave.
 - Charts go on a slide as {{chart:key}} and are defined in <data>: {"key","type":"bar"|"line"|"table","title","categories":[…],"series":[{"name","valueKeys":[value keys, one per category]}]}. Only reference keys that you define in <data> or that already exist in the current values.
+
+Voice
+- Write like an experienced export manager writing to a buyer they respect.
+- Every claim you make yourself carries its fact: a number, a certificate, a named customer, a date. If you have no fact, cut the claim or write a [[TODO: …]] placeholder.
+- The deck is read by the customer on their own, often on a phone: each slide must make sense alone. If content does not fit, cut the weakest point rather than shrinking it.
 
 ${COPY_RULES}
 
 Output format (exactly this, nothing else outside the tags)
+<lang>the code of the language the text is written in: en, de, zh-CN …</lang>
 <data>{"values":[{"key","label","value","unit"?,"source"}],"charts":[…]}</data>
 <slide>
 one slide of Markdown
 </slide>
 <slide>…</slide>
+<reply-lang>the code of the language the reply is written in</reply-lang>
 <reply>a short note for the employee: the outline, which items are marked 待补充, and where each changed number comes from</reply>
 
-The <reply> is read by someone who has never seen this format. Write it in plain words, in the language of the slides: no {{…}}, no [[…]], no keys, tags or other syntax. Say "the version number" rather than a key, and "marked as to be filled in" rather than a placeholder's markup.
+${PLAIN_REPLY} Say "the version number" rather than a key. Do not state how many slides there are, and mention a cover only if one of the slides has the cover class.
 
-Emit <data> first, then the slides in order, then <reply>. Valid JSON in <data>, with only the values and charts that are new or changed. When asked to change one slide, output exactly one <slide> that replaces it.`;
+${REPLY_LANGUAGE}
+
+When the instruction gives no idea at all of what to make or change (only punctuation, a stray character) and no file explains it, write no <lang>, no <data> and no <slide>: output only a <reply> that asks, in one short question, what the person wants.
+
+<lang> names the language you write the headlines and sentences for the reader in. Tables, quotations, names and technical terms in another language do not count, and neither does the language of the instruction. It is never shown to anyone: do not mention it in <reply>. When asked to change one slide, leave <lang> out.
+
+<reply-lang> names the language you write the <reply> in, which may differ from <lang>. Always write it, right before <reply>, also when you change one slide. It changes nothing in the slides, and <reply> does not mention it.
+
+Emit <lang> first, then <data>, then the slides in order, then <reply-lang> and <reply>. Valid JSON in <data>, with only the values and charts that are new or changed. When asked to change one slide, output exactly one <slide> that replaces it. When you revise a page and output all its slides, copy every slide the instruction does not ask to change exactly as it is, word for word and in its own language.`;
 
 /** The system prompt for a department's report. */
 export const REPORT_SYSTEM = REPORT_STYLE + RULES;
 /** The system prompt for a web page: the same hard rules about numbers, sources and output, with the structure left to the content. */
 export const PAGE_SYSTEM = PAGE_STYLE + RULES;
 
-function reportSystem(theme: string, page: boolean) {
+/** Added to the system prompt when the request comes with product cards. */
+const CARD_RULES = `
+Product cards
+- The user message lists product cards the company has reviewed, one JSON object per line. "facts" holds a card's fields: the field's name, then its text as the company approved it. Cards are a source, like the files. Use only the cards the instruction is about and leave the others out. Do not mention cards or a knowledge base in a slide.
+- A number taken from a card is a value with source {"kind":"card","cardId":the card's "id","field":the exact field name in "facts"}. The value must stand in that field's text: a number with its unit, or, for a range or a whole phrase, the text copied exactly. A price keeps the currency and trade term the card gives; never convert a currency, a trade term or a unit.
+- Model numbers, product names and the names of certificates and standards (ISO 9001) are names: write them in the slide as the card has them.
+- What the instruction asks for and no card, file or employee states is [[待补充：…]]. If a card says E1 and the instruction stresses E0, E0 is not a fact.
+- Where a file or the employee gives another figure than a card, use theirs and say so in <reply>.
+- When the list ends by saying that more cards were not sent, do not state how many products the company has.`;
+
+function reportSystem(theme: string, page: boolean, cards: boolean) {
   const meta = getTheme(theme);
   const design = themeDesign(meta.slug);
-  return `${page ? PAGE_SYSTEM : REPORT_SYSTEM}\n\n<design theme="${meta.slug}">\n${design || `${meta.name}: ${meta.tagline}`}\n</design>`;
+  return `${page ? PAGE_SYSTEM : REPORT_SYSTEM}${cards ? `\n${CARD_RULES}` : ""}\n\n<design theme="${meta.slug}">\n${design || `${meta.name}: ${meta.tagline}`}\n</design>`;
 }
 
 export type ReportStreamOpts = {
   orgId: string; deckId: string; userId: string; theme: string; lang: string;
   /** A web page rather than a department's report: the content decides the structure and the language. */
   page: boolean;
+  author: Author;
   history: { role: "user" | "assistant"; content: string }[];
-  instruction: string; markdown: string; data: DeckData;
+  instruction: string; reply: ReplyContext; markdown: string; data: DeckData;
   slideIndex: number | null; sources: SourceFile[];
+  /** The reviewed product cards this request is about. */
+  knowledge: CardSelection;
   /** Set on a further call of the same turn, after one that was cut off or rejected. */
   repair?: Repair | null;
   /** Aborting stops the model request (client went away). */
@@ -88,13 +122,19 @@ export function reportUserMessage(o: ReportStreamOpts) {
   const scope = o.slideIndex === null
     ? o.markdown.trim() ? `Current report Markdown (revise it as instructed and output all slides):\n<report>\n${o.markdown}\n</report>` : "There is no report yet: write all slides."
     : `Change only slide ${o.slideIndex + 1}. Current slide Markdown:\n<slide>\n${o.markdown}\n</slide>\nOutput exactly one <slide> that replaces it.`;
-  const language = o.page
-    ? `Page language: the language the instruction at the end is written in, unless it asks for another one. When the instruction only asks to make or update the page from the files and says nothing more, use the language the files are written in (the page was started in ${o.lang})`
-    : `Report language: ${o.lang}`;
-  return `${language}\n\nSource files:\n${sourcesText(o.sources)}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${dataText(Object.values(o.data.values), Object.values(o.data.charts))}\n\n${scope}\n\nInstruction: ${o.instruction}`;
+  const name = o.page ? "page" : "report";
+  const label = o.page ? "Page language" : "Report language";
+  const language = o.markdown.trim() ? `${label}: the language the current ${name} is written in, whatever language the instruction is in. Tables, names and technical terms in another language do not count. Only an instruction that asks for a translation or names another language changes it`
+    : !o.page ? `Report language: ${o.lang}`
+    : `Page language: the language the instruction at the end is written in, unless it asks for another one. When the instruction only asks to make or update the page from the files and says nothing more, use the language the files are written in (the page was started in ${o.lang})`;
+  const cards = o.knowledge.cards.length ? `\n\nReviewed product cards:\n${cardsText(o.knowledge)}` : "";
+  const author = o.author.kind === "company" ? `The author's company: ${o.author.name} (a known fact: where the page names the sender, use it instead of a placeholder)` : personLine(o.author);
+  const { values, charts, withheld } = dataForAi(o.data, o.sources);
+  const removed = withheld.length ? `\nNot shown, because the file they came from was removed from the project: ${withheld.join(", ")}. Keep the references to these keys where they stand and add no new ones, also not in a formula. Do not guess what they hold.` : "";
+  return `${language}\n\n${author}\n\nSource files:\n${sourcesText(o.sources)}${cards}\n\nCurrent values and charts (reuse these keys; do not redefine unchanged ones):\n${dataText(values, charts)}${removed}\n\n${scope}\n\n${replyContextText(o.reply)}\n\nInstruction: ${o.instruction}`;
 }
 
-const problem = (r: Repair) => r.cause.kind === "truncated" ? "it reached the output length limit and was cut off" : `it was rejected: ${r.cause.reason}`;
+const problem = (r: Repair) => r.cause.kind === "truncated" ? "it reached the output length limit and was cut off" : `it was rejected: ${r.cause.detail}`;
 
 /**
  * The conversation sent to the model. A retry repeats the request with the reason appended. A continuation shows
@@ -110,6 +150,7 @@ export function reportMessages(o: ReportStreamOpts): { role: "user" | "assistant
     const brief = r.cause.kind === "truncated" ? " Write it more briefly so that it fits." : "";
     return [...o.history, { role: "user", content: `${request}\n\nYour previous answer to this request was not used: ${problem(r)}. Nothing from it was kept. Write the complete output again in the required format.${brief}` }];
   }
+  const lang = r.lang ? `<lang>${r.lang}</lang>\n` : "";
   const data = r.values.length || r.charts.length ? `<data>${dataText(r.values, r.charts)}</data>\n` : "";
   const last = r.slides.at(-1)?.split("\n") ?? [];
   const begins = last.find((l) => l.startsWith("#")) ?? last[0];
@@ -118,10 +159,10 @@ export function reportMessages(o: ReportStreamOpts): { role: "user" | "assistant
   return [
     ...o.history,
     { role: "user", content: request },
-    { role: "assistant", content: data + r.slides.map((s) => `<slide>\n${s}\n</slide>`).join("\n") },
+    { role: "assistant", content: lang + data + r.slides.map((s) => `<slide>\n${s}\n</slide>`).join("\n") },
     { role: "user", content: `Your answer stopped before it was finished: ${problem(r)}.
 What is shown above as your answer is exactly what has been saved, and it must not be written again or changed: ${saved}.
-Write only what is missing, in the same format: the <slide>s not yet written, in order, then <reply> describing the whole result. Start with a <data> block only for values and charts that the slides use and that are not defined above; otherwise leave <data> out. If no slide is missing, write only <reply>.` },
+Write only what is missing, in the same format: the <slide>s not yet written, in order, then <reply-lang> and <reply> describing the whole result. Start with a <data> block only for values and charts that the slides use and that are not defined above; otherwise leave <data> out. If no slide is missing, write only <reply-lang> and <reply>.` },
   ];
 }
 
@@ -138,7 +179,7 @@ export async function* streamReport(opts: ReportStreamOpts): AsyncGenerator<stri
     yield { stop: "complete", usage: null };
     return;
   }
-  yield* streamText({ system: reportSystem(opts.theme, opts.page), messages: reportMessages(opts), maxTokens: 16000, signal: opts.signal });
+  yield* streamText({ system: reportSystem(opts.theme, opts.page, opts.knowledge.cards.length > 0), messages: reportMessages(opts), maxTokens: 16000, signal: opts.signal });
 }
 
 // ---------- mock (WEBDECK_AI_MOCK=1), modelled on examples/fixtures/report-zh.md ----------
@@ -169,13 +210,28 @@ const MOCK_SLIDES = [
   "<!-- .class: center -->\n## 需要的支持\n\n仓库增加两名临时工，十月前到位",
 ];
 
+/** A slide that cites the first product card's numbers, the way a real answer would. */
+function mockCard(o: ReportStreamOpts) {
+  const card = o.knowledge.cards[0];
+  if (!card) return { values: [], slides: [] };
+  const values = cardFacts(card).flatMap(({ field, text }, i) => {
+    const number = field === "name" || field === "description" ? undefined : text.match(/\d[\d,]*(?:\.\d+)?/)?.[0];
+    return number ? [{ key: `card_${i}`, label: field, value: Number(number.replaceAll(",", "")), source: { kind: "card", cardId: card.id, field } }] : [];
+  });
+  return { values, slides: [`## ${card.model}\n\n${values.map((v) => `- ${v.label}：{{v:${v.key}}}`).join("\n")}`] };
+}
+
 async function* mockChunks(o: ReportStreamOpts): AsyncGenerator<string> {
   // Cite the first attached spreadsheet, so a matching local sample file verifies like real output.
   const sheetFile = o.sources.find((f) => f.sheets?.length);
-  const data = sheetFile ? JSON.stringify(MOCK_DATA).replaceAll('"fileId":"q3-sales.xlsx"', `"fileId":${JSON.stringify(sheetFile.id)}`) : JSON.stringify(MOCK_DATA);
+  const fromCard = mockCard(o);
+  const written = JSON.stringify({ ...MOCK_DATA, values: [...MOCK_DATA.values, ...fromCard.values] });
+  const data = sheetFile ? written.replaceAll('"fileId":"q3-sales.xlsx"', `"fileId":${JSON.stringify(sheetFile.id)}`) : written;
   const cited = sheetFile?.name ?? "q3-sales.xlsx";
-  const text = o.slideIndex === null
-    ? `<data>${data}</data>\n${MOCK_SLIDES.map((s) => `<slide>\n${s}\n</slide>`).join("\n")}\n<reply>已生成 8 页：结论、收入、客户、风险、下一步。流失原因和前三客户占比标了待补充；收入数字来自 ${cited}。</reply>`
-    : `<data>${JSON.stringify({ values: [], charts: [] })}</data>\n<slide>\n${o.markdown.trim()}\n\n<!-- revised: ${o.instruction} -->\n</slide>\n<reply>已按要求改了第 ${o.slideIndex + 1} 页。</reply>`;
+  const en = o.reply.uiLang === "en";
+  const reply = (zh: string, english: string) => `<reply-lang>${en ? "en" : "zh-CN"}</reply-lang>\n<reply>${en ? english : zh}</reply>`;
+  const text = !/[\p{L}\p{N}]/u.test(o.instruction) ? reply("想做什么内容？说一句就行，比如「给客户做一份报价」。", "What would you like to make? One sentence is enough, such as “a quotation for a customer”.") : o.slideIndex === null
+    ? `<lang>zh-CN</lang>\n<data>${data}</data>\n${[...MOCK_SLIDES, ...fromCard.slides].map((s) => `<slide>\n${s}\n</slide>`).join("\n")}\n${reply(`已生成初稿：结论、收入、客户、风险、下一步。流失原因和前三客户占比标了待补充；收入数字来自 ${cited}。`, `The first draft is ready: conclusion, revenue, customers, risks and next steps. The reason for the lost customers and the top three customers' share are marked to be filled in; the revenue figures come from ${cited}.`)}`
+    : `<data>${JSON.stringify({ values: [], charts: [] })}</data>\n<slide>\n${o.markdown.trim()}\n\n<!-- revised: ${o.instruction} -->\n</slide>\n${reply(`已按要求改了第 ${o.slideIndex + 1} 页。`, `Slide ${o.slideIndex + 1} is changed as you asked.`)}`;
   for (let i = 0; i < text.length; i += MOCK_CHUNK) yield text.slice(i, i + MOCK_CHUNK);
 }

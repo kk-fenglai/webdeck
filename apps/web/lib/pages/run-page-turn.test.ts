@@ -2,8 +2,11 @@ import "../connector/test-env";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { LengthFinishReasonError } from "openai/core/error";
+import OpenAI from "openai";
 import type { StreamEnd } from "../ai/client";
 import type { decks } from "../db/schema";
+import { UserError } from "../errors";
+import { msg } from "../i18n/errors";
 import { runPageTurn, type PageEvent, type PageTurnIo } from "./run-page-turn";
 
 const DOC = `<!DOCTYPE html><html><head><title>Q3 总结</title></head><body><h1 style="color:red">Q3</h1></body></html>`;
@@ -39,11 +42,11 @@ function turn(o: {
   current?: string | null; draft?: Stream; rewrite?: Part[]; edit?: EditAnswer | Error | ((signal: AbortSignal) => Promise<EditAnswer>);
   acquire?: (n: number, renew: boolean) => boolean; lock?: ReturnType<typeof fakeLock>;
   signal?: AbortSignal; beforeSave?: () => void; clock?: ReturnType<typeof fakeClock>;
-  lockHeld?: boolean; onImages?: (signal: AbortSignal) => void;
+  lockHeld?: boolean; onImages?: (signal: AbortSignal) => void; message?: string; uiLang?: "zh" | "en";
 } = {}) {
   const calls: string[] = [];
   const events: PageEvent[] = [];
-  const saved: { html: string; note: string; base: string | null; reply: string | undefined }[] = [];
+  const saved: { html: string; note: string; base: string | null; reply: string | undefined; notices: string[] | undefined; lang: string | null | undefined }[] = [];
   const released: string[] = [];
   const logs: Parameters<PageTurnIo["log"]>[0][] = [];
   const imageCalls: { html: string; files: ReadonlySet<string>; generate: boolean; signal: AbortSignal }[] = [];
@@ -70,20 +73,21 @@ function turn(o: {
       r.onProgress?.(1, 1);
       return { html: r.html, generated: 1, uploaded: 0, leftover: 2, failed: 0 };
     },
-    save: async (_deck, html, _userId, note, base, reply) => {
+    save: async (_deck, html, _userId, note, base, reply, lang) => {
       o.beforeSave?.();
-      saved.push({ html, note, base, reply });
+      saved.push({ html, note, base, reply: reply?.text, notices: reply?.notices, lang });
       return { versionId: "v-new", version: 2 };
     },
     acquire: async (deckId, userId, a) => (takes.push(a.renew), o.lock ? o.lock.acquire(deckId, userId, a) : o.acquire ? o.acquire(++acquires, a.renew) : true),
     release: async (deckId, userId) => { released.push(deckId); await o.lock?.release(deckId, userId); },
     log: async (row) => { logs.push(row); },
+    cards: async () => [],
     current: async () => (o.current == null ? null : { versionId: "v-base", html: o.current }),
     holder: async () => "王小明",
     clock: o.clock ?? fakeClock(),
   };
   const outcome = runPageTurn({
-    deck, userId: "user-1", message: "标题大一点，换成蓝色",
+    deck, userId: "user-1", message: o.message ?? "标题大一点，换成蓝色", replyContext: { earlier: [], uiLang: o.uiLang ?? "zh" }, author: { kind: "company", name: "小王家具厂" },
     attachments: [{ id: "f-1", name: "logo.png", text: "a logo", isImage: true }],
     signal: o.signal ?? new AbortController().signal, onEvent: (e) => events.push(e), lockHeld: o.lockHeld,
   }, io);
@@ -93,7 +97,7 @@ function turn(o: {
 test("the first turn drafts the whole page, fills images and saves it", async () => {
   const t = turn({ draft: [DOC.slice(0, 30), DOC.slice(30) + "\n<reply>写好了</reply>", end()] });
   const out = await t.outcome;
-  assert.deepEqual(out, { status: "saved", versionId: "v-new" });
+  assert.deepEqual(out, { status: "saved", notices: [], versionId: "v-new" });
   assert.deepEqual(t.calls, ["draft"]);
   assert.equal(t.saved.length, 1);
   assert.equal(t.saved[0].html, DOC);
@@ -111,7 +115,7 @@ test("the first turn drafts the whole page, fills images and saves it", async ()
 });
 
 test("an edit with valid replacements saves the patched page without a rewrite", async () => {
-  const t = turn({ current: DOC, edit: { mode: "patch", edits: [{ find: "color:red", replace: "color:blue" }], reply: "改成蓝色了", usage: null } });
+  const t = turn({ current: DOC, edit: { mode: "patch", edits: [{ find: "color:red", replace: "color:blue" }], reply: "改成蓝色了", replyLang: "zh-CN", usage: null } });
   assert.equal((await t.outcome).status, "saved");
   assert.deepEqual(t.calls, ["edit"]);
   assert.equal(t.saved[0].html, DOC.replace("color:red", "color:blue"));
@@ -122,7 +126,7 @@ test("an edit with valid replacements saves the patched page without a rewrite",
 test("an edit whose text is not unique falls back to exactly one rewrite", async () => {
   const doubled = DOC.replace("<h1", "<p>Q3</p><h1");
   const rewritten = DOC.replace("color:red", "color:navy");
-  const t = turn({ current: doubled, edit: { mode: "patch", edits: [{ find: "Q3<", replace: "Q4<" }], reply: "", usage: null }, rewrite: [rewritten, end()] });
+  const t = turn({ current: doubled, edit: { mode: "patch", edits: [{ find: "Q3<", replace: "Q4<" }], reply: "", replyLang: null, usage: null }, rewrite: [rewritten, end()] });
   assert.equal((await t.outcome).status, "saved");
   assert.deepEqual(t.calls, ["edit", "rewrite"]);
   assert.equal(t.saved[0].html, rewritten);
@@ -136,7 +140,7 @@ test("an edit that asks for a rewrite gets one", async () => {
 
 test("a rewrite without </html> fails and saves nothing", async () => {
   const t = turn({ current: DOC, edit: { mode: "rewrite", reply: "", usage: null }, rewrite: ["<!DOCTYPE html><html><body><h1>cut", end()] });
-  assert.deepEqual(await t.outcome, { status: "failed", message: "AI 没有写出完整的页面，请再试一次" });
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("ai.incomplete") });
   assert.equal(t.saved.length, 0);
   assert.deepEqual(t.released, ["deck-1"]);
 });
@@ -151,7 +155,7 @@ test("an edit cut off at its token limit falls back to a rewrite", async () => {
 
 test("a rewrite cut off at its token limit asks for smaller requests and saves nothing", async () => {
   const t = turn({ current: DOC, edit: new LengthFinishReasonError(), rewrite: ["<!DOCTYPE html><html><body><h1>cut", end("truncated")] });
-  assert.deepEqual(await t.outcome, { status: "failed", message: "这次要写的内容太多，AI 一次写不完，没有保存。请拆成几次，每次只提一部分" });
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("ai.tooBig") });
   assert.deepEqual(t.calls, ["edit", "rewrite"]);
   assert.equal(t.saved.length, 0);
   assert.deepEqual(t.released, ["deck-1"]);
@@ -159,7 +163,7 @@ test("a rewrite cut off at its token limit asks for smaller requests and saves n
 
 test("a lock held by someone else fails without calling the model", async () => {
   const t = turn({ acquire: () => false, draft: [DOC, end()] });
-  assert.deepEqual(await t.outcome, { status: "failed", message: "王小明 正在让 AI 修改，请稍等" });
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("page.busyBy", { name: "王小明" }) });
   assert.deepEqual(t.calls, []);
   assert.equal(t.saved.length, 0);
 });
@@ -173,15 +177,25 @@ test("the first take is strict and the renewal before saving is not", async () =
 
 test("a lock lost before saving fails the turn without saving", async () => {
   const t = turn({ acquire: (n) => n === 1, draft: [DOC, end()] });
-  assert.deepEqual(await t.outcome, { status: "failed", message: "王小明 正在让 AI 修改，请稍等" });
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("page.busyBy", { name: "王小明" }) });
   assert.equal(t.saved.length, 0);
 });
 
 test("the lock is released after a model error", async () => {
-  const t = turn({ current: DOC, edit: new Error("模型挂了") });
-  assert.deepEqual(await t.outcome, { status: "failed", message: "模型挂了" });
+  const t = turn({ current: DOC, edit: new OpenAI.APIError(undefined, { message: "Network connection lost." }, undefined, undefined) });
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("ai.interrupted") });
   assert.deepEqual(t.released, ["deck-1"]);
-  assert.equal(t.logs[0].status, "failed");
+  assert.deepEqual(t.logs.map((l) => [l.status, l.error]), [["failed", msg("ai.interrupted")]]);
+});
+
+test("a draft the provider breaks off is reported in words, and logged on the server once with how far it got", async (c) => {
+  const log = c.mock.method(console, "error", () => {});
+  const t = turn({ draft: async function* () { yield "<!DOCTYPE html>"; throw new OpenAI.APIError(undefined, { message: "Network connection lost.", code: 502 }, undefined, undefined); } });
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("ai.interrupted") });
+  assert.deepEqual(t.logs.map((l) => l.error), [msg("ai.interrupted")]);
+  assert.equal(log.mock.callCount(), 1);
+  const line = JSON.parse(log.mock.calls[0].arguments[1] as string);
+  assert.deepEqual([line.stage, line.deck, line.chars, line.http, line.code, line.message], ["draft", "deck-1", 15, "stream", 502, undefined]);
 });
 
 test("the lock is released when saving throws", async () => {
@@ -207,7 +221,7 @@ test("a second turn by the same user while the first runs fails without calling 
   const first = turn({ lock, draft: async function* () { yield DOC; await gate; yield end(); } });
   await new Promise((r) => setTimeout(r, 0));
   const second = turn({ lock, draft: [DOC, end()] });
-  assert.deepEqual(await second.outcome, { status: "failed", message: "王小明 正在让 AI 修改，请稍等" });
+  assert.deepEqual(await second.outcome, { status: "failed", message: msg("page.busyBy", { name: "王小明" }) });
   assert.deepEqual(second.calls, []);
   assert.deepEqual(second.released, [], "a turn that never held the lock does not release it");
   finish();
@@ -217,10 +231,10 @@ test("a second turn by the same user while the first runs fails without calling 
 
 test("a page that got a new version meanwhile saves nothing", async () => {
   const t = turn({
-    current: DOC, edit: { mode: "patch", edits: [{ find: "color:red", replace: "color:blue" }], reply: "", usage: null },
-    beforeSave: () => { throw new Error("页面在这期间有了新版本，请再试一次"); },
+    current: DOC, edit: { mode: "patch", edits: [{ find: "color:red", replace: "color:blue" }], reply: "", replyLang: null, usage: null },
+    beforeSave: () => { throw new UserError(msg("page.stale")); },
   });
-  assert.deepEqual(await t.outcome, { status: "failed", message: "没有保存：页面在这期间有了新版本，请再试一次" });
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("save.refused", { reason: msg("page.stale") }) });
   assert.equal(t.saved.length, 0);
   assert.deepEqual(t.released, ["deck-1"]);
 });
@@ -240,12 +254,12 @@ test("a turn aborted mid-stream saves nothing, logs the call and releases the lo
   assert.deepEqual(await t.outcome, { status: "aborted" });
   assert.equal(t.saved.length, 0);
   assert.deepEqual(t.released, ["deck-1"]);
-  assert.deepEqual(t.logs.map((l) => [l.status, l.error]), [["failed", "aborted"]]);
+  assert.deepEqual(t.logs.map((l) => [l.status, l.error]), [["failed", msg("aborted")]]);
 });
 
-const TOO_SLOW = "这次修改太久了，没有保存，请换个简单点的说法再试";
+const TOO_SLOW = msg("timeout");
 const GEN_PAGE = DOC.replace("</h1>", `</h1><img data-wd-gen="a chart" alt="">`);
-const emptyPatch: EditAnswer = { mode: "patch", edits: [], reply: "", usage: null };
+const emptyPatch: EditAnswer = { mode: "patch", edits: [], reply: "", replyLang: null, usage: null };
 
 test("a turn gets about 280 seconds, and draws images when enough of it is left", async () => {
   const clock = fakeClock();
@@ -270,7 +284,7 @@ test("a page still streaming at the deadline is stopped and nothing is saved", a
   assert.deepEqual(await t.outcome, { status: "failed", message: TOO_SLOW });
   assert.equal(t.saved.length, 0);
   assert.deepEqual(t.released, ["deck-1"]);
-  assert.deepEqual(t.logs.map((l) => [l.status, l.error]), [["failed", "timeout"]]);
+  assert.deepEqual(t.logs.map((l) => [l.status, l.error]), [["failed", msg("timeout")]]);
 });
 
 test("an edit call cut off by the deadline fails the turn with the same message", async () => {
@@ -318,4 +332,56 @@ test("images stop at the turn's deadline, and the page is still saved with what 
   const t = turn({ clock, draft: [DOC, end()], onImages: (signal) => { clock.expire(); assert.ok(signal.aborted, "the image phase sees the deadline"); } });
   assert.equal((await t.outcome).status, "saved");
   assert.equal(t.saved.length, 1);
+});
+
+test("a page the AI writes whole takes the language on its <html>; a change to a part of it takes none", async () => {
+  const named = (lang: string) => DOC.replace("<html>", `<html lang="${lang}">`);
+  const draft = async (doc: string) => { const t = turn({ draft: [doc, end()] }); await t.outcome; return t.saved[0].lang; };
+  assert.equal(await draft(named("en-US")), "en");
+  assert.equal(await draft(named("zh")), "zh-CN");
+  assert.equal(await draft(named("English")), null);
+  assert.equal(await draft(DOC), null);
+  const rewrite = turn({ current: named("zh-CN"), edit: { mode: "rewrite", reply: "", usage: null }, rewrite: [named("de"), end()] });
+  await rewrite.outcome;
+  assert.equal(rewrite.saved[0].lang, "de");
+  const patch = async (find: string, replace: string) => {
+    const t = turn({ current: named("zh-CN"), edit: { mode: "patch", edits: [{ find, replace }], reply: "", replyLang: null, usage: null } });
+    await t.outcome;
+    return t.saved[0].lang;
+  };
+  assert.equal(await patch("color:red", "color:blue"), null);
+  assert.equal(await patch('lang="zh-CN"', 'lang="en"'), "en");
+});
+
+const ZH_NOTE = "这次生成了 1 张图；还有 2 处图片没有生成，说一句\"生成剩下的图\"就会补上。";
+const EN_NOTE = "1 image generated; 2 more not generated yet; say \"generate the remaining images\" to add them.";
+
+test("what is added to the reply is in the language the model marked it with, for drafts, patches and rewrites", async () => {
+  for (const [message, page, code, reply, note] of [
+    ["把标题改成 Smart Factory", "en", "zh-CN", "改好了", ZH_NOTE], ["Change the title to 智能工厂", "zh-CN", "en", "Changed", EN_NOTE],
+    ["标题短一点", "zh-CN", "zh-CN", "改好了", ZH_NOTE], ["Shorten the title", "en", "en", "Changed", EN_NOTE],
+  ] as const) for (const uiLang of ["zh", "en"] as const) {
+    const doc = DOC.replace("<html>", `<html lang="${page}">`);
+    const streamed: Part[] = [`${doc}\n<reply-lang>${code}</reply-lang>\n<reply>${reply}</reply>`, end()];
+    for (const o of [
+      { draft: streamed },
+      { current: doc, edit: { mode: "patch", edits: [{ find: "color:red", replace: "color:blue" }], reply, replyLang: code, usage: null } },
+      { current: doc, edit: { mode: "rewrite", reply: "", usage: null }, rewrite: streamed },
+    ] satisfies Parameters<typeof turn>[0][]) {
+      const t = turn({ ...o, message, uiLang });
+      assert.equal((await t.outcome).status, "saved");
+      assert.equal(t.saved[0].reply, `${reply}\n\n${note}`);
+    }
+  }
+});
+
+test("a reply without a usable mark, or no reply at all, gets the interface language and not the message's", async () => {
+  for (const tail of ["", "<reply-lang></reply-lang>", "<reply-lang>Chinese</reply-lang>"]) {
+    const zh = turn({ draft: [`${DOC}${tail}`, end()], message: "Write a page", uiLang: "zh" });
+    await zh.outcome;
+    assert.equal(zh.saved[0].reply, `页面已更新。\n\n${ZH_NOTE}`);
+    const en = turn({ draft: [`${DOC}${tail}`, end()], message: "写一页", uiLang: "en" });
+    await en.outcome;
+    assert.equal(en.saved[0].reply, `The page is updated.\n\n${EN_NOTE}`);
+  }
 });

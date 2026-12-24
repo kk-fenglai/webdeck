@@ -1,8 +1,9 @@
 // Translation of a deck's Markdown into another language (PRD 5.3).
 import { eq } from "drizzle-orm";
+import { codeLines } from "@webdeck/deck";
 import { db } from "@/lib/db";
 import { glossary } from "@/lib/db/schema";
-import { structured, MODEL, MOCK, logRun } from "./client";
+import { AiFailure, describeAiError, structured, MODEL, MOCK, logRun } from "./client";
 import { Translation } from "./schemas";
 import { lockProtected } from "./protect";
 
@@ -11,14 +12,14 @@ function segment(markdown: string) {
   const lines = markdown.split("\n");
   const segs: { id: number; text: string }[] = [];
   const template: (string | number)[] = [];
-  let fence = false, fm = 0;
-  lines.forEach((line) => {
+  const code = codeLines(lines);
+  let fm = 0;
+  lines.forEach((line, i) => {
     if (/^---\s*$/.test(line) && fm < 2 && (fm === 1 || template.length === 0)) { fm++; template.push(line); return; }
     if (fm === 1) { // frontmatter: translate only title
       const m = line.match(/^title:\s*(.*)$/); if (m) { const id = segs.length; segs.push({ id, text: m[1] }); template.push(`title: \u0000${id}\u0000`); } else template.push(line); return;
     }
-    if (/^\s*(```|~~~)/.test(line)) { fence = !fence; template.push(line); return; }
-    if (fence || /^\s*$/.test(line) || /^---\s*$/.test(line) || /^<!--/.test(line) || /^\s*\|?\s*(---\s*\|?\s*)+$/.test(line)) { template.push(line); return; }
+    if (code[i] || /^\s*$/.test(line) || /^---\s*$/.test(line) || /^<!--/.test(line) || /^\s*\|?\s*(---\s*\|?\s*)+$/.test(line)) { template.push(line); return; }
     // keep Markdown prefix (#, -, 1., |, **) and translate the rest; table rows per cell
     if (line.trim().startsWith("|")) {
       const cells = line.split("|");
@@ -61,8 +62,9 @@ export async function translateMarkdown(opts: { orgId: string; deckId: string; u
     await logRun({ orgId: opts.orgId, deckId: opts.deckId, userId: opts.userId, kind: "translate", input: { from: opts.from, to: opts.to, segments: segs.length }, model: provider, usage, durationMs: Date.now() - started, status: "ok" });
     return { markdown: result, provider };
   } catch (e) {
-    await logRun({ orgId: opts.orgId, deckId: opts.deckId, userId: opts.userId, kind: "translate", input: { from: opts.from, to: opts.to }, durationMs: Date.now() - started, status: "failed", error: (e as Error).message });
-    throw e;
+    const reason = describeAiError(e, { stage: "translate", deck: opts.deckId, afterMs: Date.now() - started });
+    await logRun({ orgId: opts.orgId, deckId: opts.deckId, userId: opts.userId, kind: "translate", input: { from: opts.from, to: opts.to }, durationMs: Date.now() - started, status: "failed", error: reason });
+    throw new AiFailure(reason);
   }
 }
 

@@ -40,9 +40,11 @@ test("image tokens expire on a fixed boundary, never after the document token", 
 
 test("two loads in the same window sign the same image URL, so the browser cache is reused", async () => {
   const t0 = Date.UTC(2026, 11, 12, 10, 1);
-  const load = (now: number) => servedPage(`<img data-wd-img="a">`, [upload("a")], { badges: false, exp: now + DAY, now }).then((h) => srcs(h).a);
-  assert.equal(await load(t0), await load(t0 + 9 * 60_000));
-  assert.notEqual(await load(t0), await load(t0 + 20 * 60_000));
+  for (const pub of [undefined, "pub-1"]) {
+    const load = (now: number) => servedPage(`<img data-wd-img="a">`, [upload("a")], { badges: false, exp: now + DAY, pub, now }).then((h) => srcs(h).a);
+    assert.equal(await load(t0), await load(t0 + 9 * 60_000));
+    assert.notEqual(await load(t0), await load(t0 + 20 * 60_000));
+  }
 });
 
 test("an image token expires with its window", async () => {
@@ -119,6 +121,19 @@ test("a reader token stops working once its publication is revoked or moves on",
     assert.equal(res.status, 404);
     assertPageHeaders(res);
   }
+});
+
+test("a reader's document has no prompts, ids or comments, and the studio's is unchanged", async () => {
+  const html = `<!doctype html><html><head><title>T</title><style>img[data-wd-gen]{background:#eee}/* <!-- css --> */</style></head><body><!-- for the AI: file-9 --><img data-wd-gen="a > secret &quot;prompt&quot;" data-wd-aspect="4:3" alt="Our hall"><img DATA-WD-FILE='file-1' alt="Logo"><img alt="Team" data-wd-img="a"><img data-wd-img="other-deck"><p title="<!-- kept -->">1 &lt;!-- 2</p><script>var s = "<!-- kept -->"</script><pre>&lt;!-- code --&gt;</pre></body></html>`;
+  const load = { ...loader(), version: async () => ({ html, deckId: "deck-1" }) };
+  const reader = await (await serveDoc(await signDocToken("ver-1", false, HOUR, "pub-1"), load)).text();
+  for (const s of ["secret", "file-1", "file-9", "other-deck", '"a"']) assert.ok(!reader.includes(s), s);
+  for (const s of [
+    '<body><img data-wd-gen="" data-wd-aspect="4:3" alt="Our hall"><img data-wd-file="" alt="Logo"><img alt="Team" data-wd-img="" src="https://app.test/api/pages/img/',
+    '<p title="<!-- kept -->">1 &lt;!-- 2</p><script>var s = "<!-- kept -->"</script><pre>&lt;!-- code --&gt;</pre>', "/* <!-- css --> */",
+  ]) assert.ok(reader.includes(s), s);
+  const studio = await (await serveDoc(await signDocToken("ver-1", true, HOUR), load)).text();
+  for (const s of ['data-wd-gen="a > secret &quot;prompt&quot;"', "DATA-WD-FILE='file-1'", "<!-- for the AI: file-9 -->", 'data-wd-img="a"']) assert.ok(studio.includes(s), s);
 });
 
 test("a preview token needs no publication", async () => {

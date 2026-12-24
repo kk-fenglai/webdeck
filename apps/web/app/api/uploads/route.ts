@@ -1,18 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
-import { currentMembership } from "@/lib/tenant";
+import { currentUser, memberOfSpace } from "@/lib/tenant";
 import { putObject } from "@/lib/storage";
 import { refuseUpload, verifyPut } from "@/lib/upload-ticket";
 import { startUpload } from "@/lib/uploads";
+import type { Refused } from "@/lib/i18n/errors";
 
 export const dynamic = "force-dynamic";
 
-/** Asks where to send a file: { name, size, type } → { key, url, method, headers }. Then PUT the file there and hand `key` to where it is used. */
+/** Asks where to send a file: { name, size, type, space } → { key, url, method, headers }. Then PUT the file there and hand `key` to where it is used, in the same space. */
 export async function POST(req: NextRequest) {
-  const m = await currentMembership();
-  if (!m) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!(await currentUser())) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const r = await req.json().catch(() => ({}));
+  const m = await memberOfSpace(r.space);
+  if (!m) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const refused = refuseUpload(r);
-  if (refused) return NextResponse.json({ error: refused }, { status: r.size > 0 ? 413 : 400 });
+  if (refused) return NextResponse.json({ error: refused } satisfies Refused, { status: r.size > 0 ? 413 : 400 });
   return NextResponse.json(await startUpload(m.org.id, r));
 }
 

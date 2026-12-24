@@ -1,11 +1,18 @@
 // Reading what a URL points at: a web page as its text, or a file to hand to the same reader as an upload.
 import { fetchPublic, type Fetched } from "@/lib/net/public-fetch";
 import type { PageText } from "@/lib/db/schema";
+import { UserError } from "@/lib/errors";
 import { decodeEntities, htmlText, MAX_FILE_BYTES, textPages } from "./text";
+import { msg } from "@/lib/i18n/errors";
+
+const refusal = (status: number) =>
+  status === 404 || status === 410 ? msg("url.nothing")
+    : status === 401 || status === 403 || status === 429 ? msg("url.refused")
+    : msg("url.down");
 
 async function fetched(url: string): Promise<Fetched> {
   const r = await fetchPublic(url, { maxBytes: MAX_FILE_BYTES });
-  if (r.status < 200 || r.status >= 300) throw new Error(`HTTP ${r.status}`);
+  if (r.status < 200 || r.status >= 300) throw new UserError(refusal(r.status));
   return r;
 }
 

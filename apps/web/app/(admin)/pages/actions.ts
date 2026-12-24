@@ -5,35 +5,39 @@ import { and, eq, isNull } from "drizzle-orm";
 import { parseTheme } from "@webdeck/deck";
 import { db } from "@/lib/db";
 import { decks, deckVersions, departments } from "@/lib/db/schema";
-import { requireMembership } from "@/lib/tenant";
+import { requireProject, requireSpace } from "@/lib/tenant";
+import { htmlLang } from "@/lib/content-lang";
 import { pageLang } from "@/lib/first-turn";
 import { createPageVersion, revokePublication } from "@/lib/publish";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
 import { requireLevel } from "@/lib/slides/permissions";
+import { UserError } from "@/lib/errors";
 import type { Action } from "@/lib/slides/permissions-core";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
-import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
+import { publishFromForm } from "@/lib/slides/publish-form";
+import { saveInfo } from "@/lib/slides/info-form";
+import type { Edits, FormSaved } from "@/lib/form-edits";
+import { pageInfoFields } from "@/lib/form-fields";
+import { answerForm } from "@/lib/save-form";
 import type { ActionResult } from "@/app/(admin)/slides/actions";
-
-/** An expected failure whose message is shown to the employee as is. */
-class ActionError extends Error {}
+import { errorQuery, msg, type Message } from "@/lib/i18n/errors";
 
 async function attempt<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
   try {
     return { ok: true, value: await fn() };
   } catch (e) {
     unstable_rethrow(e);
-    if (e instanceof ActionError) return { ok: false, error: e.message };
-    if (e instanceof Error && e.message === "forbidden") return { ok: false, error: "没有权限" };
+    if (e instanceof UserError) return { ok: false, error: e.said };
+    if (e instanceof Error && e.message === "forbidden") return { ok: false, error: msg("forbidden") };
     throw e;
   }
 }
 
-/** The free page in the caller's org, after checking the caller may perform `action` on it. */
+/** The free page, with the caller in the org it belongs to, after checking the caller may perform `action` on it. */
 async function page(id: string, action: Action) {
-  const m = await requireMembership();
-  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck || deck.kind !== "page") notFound();
+  const m = await requireProject(id);
+  if (!m || m.deck.kind !== "page") notFound();
+  const { deck } = m;
   await requireLevel(m.user.id, m.org.id, deck, action);
   return { m, deck };
 }
@@ -44,7 +48,7 @@ async function publishTarget(id: string, action: Action) {
     if (e instanceof Error && e.message === "forbidden") return null;
     throw e;
   });
-  if (!r) redirect(`/pages/${id}?tab=publish&error=${encodeURIComponent("没有权限")}`);
+  if (!r) redirect(`/pages/${id}?tab=publish&${errorQuery(msg("forbidden"))}`);
   return r;
 }
 
@@ -59,12 +63,12 @@ async function department(orgId: string, id: string) {
  * Starts an empty free page. Filed under a department it lives in that department's space; without one it belongs to
  * its author alone until shared. The AI writes its first version from the studio's first turn.
  */
-export async function startPage(input: { title?: string; departmentId?: string | null }): Promise<{ id: string } | { error: string }> {
-  const m = await requireMembership();
+export async function startPage(space: string, input: { title?: string; departmentId?: string | null }): Promise<{ id: string } | { error: Message }> {
+  const m = await requireSpace(space);
   const title = String(input.title ?? "").trim().slice(0, 120);
-  if (!title) return { error: "请填写工程名称" };
+  if (!title) return { error: msg("project.name") };
   const departmentId = input.departmentId ? String(input.departmentId) : null;
-  if (departmentId && !(await department(m.org.id, departmentId))) return { error: "部门不存在" };
+  if (departmentId && !(await department(m.org.id, departmentId))) return { error: msg("department.missing") };
   const [deck] = await db.insert(decks).values({
     orgId: m.org.id, ownerId: m.user.id, kind: "page", departmentId, title,
     lang: pageLang(title), theme: parseTheme(m.org.settings.defaultTheme), markdown: "",
@@ -74,31 +78,24 @@ export async function startPage(input: { title?: string; departmentId?: string |
 }
 
 /** The /pages/new form. */
-export async function createPage(formData: FormData) {
-  const r = await startPage({ title: String(formData.get("title") ?? ""), departmentId: String(formData.get("departmentId") ?? "") || null });
-  if ("error" in r) redirect("/pages/new?error=" + encodeURIComponent(r.error));
+export async function createPage(space: string, formData: FormData) {
+  const r = await startPage(space, { title: String(formData.get("title") ?? ""), departmentId: String(formData.get("departmentId") ?? "") || null });
+  if ("error" in r) redirect(`/pages/new?${errorQuery(r.error)}`);
   redirect(`/pages/${r.id}`);
 }
 
 /**
- * The publish dialog's form: publishes the page's current version to its short link with the link's password, expiry
- * and email gate. Who may create or update the link follows publishProblem (creating it needs 可管理); only 可管理
- * changes the access settings, an editor's publish keeps them (publishReportAs).
+ * The publish dialog's form: publishes the page's current version to its short link with the changes to the link's
+ * password, expiry and email gate. Who may create or update the link follows publishProblem (creating it needs 可管理);
+ * only 可管理 changes the access settings, an editor's publish keeps them (publishFromForm). `timeZone` is the one the
+ * dialog showed its days in.
  */
-export async function publishPage(formData: FormData) {
-  const id = String(formData.get("id"));
-  const { m, deck } = await publishTarget(id, "edit");
-  const password = String(formData.get("password") ?? "");
-  const expires = String(formData.get("expiresAt") ?? "");
-  const refused = await publishReportAs(m.user.id, m.org, deck, {
-    password: password || undefined,
-    clearPassword: formData.get("clearPassword") === "on",
-    expiresAt: expires ? new Date(expires + "T23:59:59") : null,
-    requireEmail: formData.get("requireEmail") === "on",
-  }).then(() => null, (e) => { if (e instanceof PublishRefused) return e.message; throw e; });
-  if (refused) redirect(`/pages/${id}?tab=publish&error=${encodeURIComponent(refused)}`);
-  revalidatePath(`/pages/${id}`);
-  redirect(`/pages/${id}?tab=publish&published=1`);
+export async function publishPage(id: string, timeZone: string, edits: Edits): Promise<FormSaved> {
+  if ((id as unknown) instanceof FormData) redirect(`/pages/${(id as unknown as FormData).get("id")}?tab=publish&${errorQuery(msg("form.outdated"))}`);
+  return answerForm(async () => {
+    const { m, deck } = await page(id, "edit");
+    return publishFromForm(m, deck, edits, timeZone);
+  });
 }
 
 /** Turns the public link off (可管理 only). */
@@ -111,20 +108,10 @@ export async function revokePageLink(formData: FormData) {
 }
 
 /** Renames the page and files it under a department or none. Renaming needs edit; moving it changes who sees it, so that needs 可管理. */
-export async function updatePageInfo(deckId: string, input: { title: string; departmentId: string | null }): Promise<ActionResult<null>> {
-  return attempt(async () => {
+export async function updatePageInfo(deckId: string, edits: Edits): Promise<FormSaved> {
+  return answerForm(async () => {
     const { m, deck } = await page(deckId, "edit");
-    const title = String(input.title ?? "").trim().slice(0, 120);
-    if (!title) throw new ActionError("请填写工程名称");
-    const departmentId = input.departmentId || null;
-    if (departmentId !== deck.departmentId) {
-      await requireLevel(m.user.id, m.org.id, deck, "manage");
-      if (departmentId && !(await department(m.org.id, departmentId))) throw new ActionError("部门不存在");
-    }
-    await db.update(decks).set({ title, departmentId, updatedAt: new Date() }).where(eq(decks.id, deckId));
-    revalidatePath(`/pages/${deckId}`);
-    revalidatePath("/home");
-    return null;
+    return saveInfo(m, deck, edits, pageInfoFields);
   });
 }
 
@@ -151,11 +138,10 @@ export async function restorePageVersion(deckId: string, versionId: string): Pro
     const { m, deck } = await page(deckId, "edit");
     const [v] = await db.select({ html: deckVersions.html, version: deckVersions.version }).from(deckVersions)
       .where(and(eq(deckVersions.id, versionId), eq(deckVersions.deckId, deckId))).limit(1);
-    if (!v) throw new ActionError("版本不存在");
-    if (!(await acquireLock(deckId, m.user.id, { renew: false }))) throw new ActionError(busyMessage(await lockHolderName(deckId, m.user.id)));
+    if (!v) throw new UserError(msg("version.missing"));
+    if (!(await acquireLock(deckId, m.user.id, { renew: false }))) throw new UserError(busyMessage(await lockHolderName(deckId, m.user.id)));
     try {
-      const saved = await createPageVersion(deck, v.html, m.user.id, `回退到第 ${v.version} 版`, deck.currentVersionId)
-        .catch((e) => { throw new ActionError((e as Error).message); });
+      const saved = await createPageVersion(deck, v.html, m.user.id, `回退到第 ${v.version} 版`, deck.currentVersionId, undefined, htmlLang(v.html));
       revalidatePath(`/pages/${deckId}`);
       return saved;
     } finally {

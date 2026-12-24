@@ -25,7 +25,7 @@ test("the server lists the page tools, generate_page and delete_page", async () 
 test("generate_page asks for one instruction, takes a title, the kind, text, URLs and file ids, and a reading or presenting mode for slides", async () => {
   const tool = (await list()).find((t) => t.name === "generate_page")!;
   assert.deepEqual(tool.inputSchema.required, ["instruction"]);
-  assert.deepEqual(Object.keys(tool.inputSchema.properties), ["instruction", "title", "kind", "text", "urls", "file_ids", "mode", "theme"]);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ["instruction", "title", "kind", "text", "urls", "file_ids", "mode", "theme", "include_internal_columns"]);
   assert.deepEqual(tool.inputSchema.properties.kind.enum, ["slides", "page"]);
   assert.deepEqual(tool.inputSchema.properties.mode.enum, ["read", "present"]);
   assert.equal(tool.inputSchema.properties.title.maxLength, 120);
@@ -128,4 +128,11 @@ test("the upload endpoint takes no file without an access token", async () => {
 test("the MCP endpoint still answers nothing without an access token", async () => {
   const res = await mcp(new NextRequest("http://localhost/api/mcp", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) }));
   assert.equal(res.status, 401);
+});
+
+test("create_page takes the language of the page, and does not ask for it", async () => {
+  const tool = (await list()).find((t) => t.name === "create_page")!;
+  assert.ok("lang" in tool.inputSchema.properties);
+  assert.ok(!tool.inputSchema.required?.includes("lang"));
+  assert.match(INSTRUCTIONS, /call create_page, with the language you write in as "lang"/);
 });

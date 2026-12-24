@@ -7,19 +7,24 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
+    "lint:rules": "eslint -c lint-rules.config.mjs --no-inline-config .",
     "typecheck": "tsc --noEmit",
     "check:theme": "node --import tsx scripts/check-theme.mjs",
+    "check:pdf": "node --import tsx scripts/check-pdf.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
-    "prebuild": "node ../../packages/deck/scripts/gen-runtime.mjs && node scripts/migrate-if-db.mjs",
+    "prebuild": "npm run lint:rules && node ../../packages/deck/scripts/gen-runtime.mjs && node scripts/migrate-if-db.mjs",
+    "postbuild": "npm run check:pdf -- --in-vercel-build",
     "predev": "node ../../packages/deck/scripts/gen-runtime.mjs"
   },
   "dependencies": {
     "@auth/drizzle-adapter": "^1.10.0",
     "@aws-sdk/client-s3": "^3.1161.0",
     "@aws-sdk/s3-request-presigner": "^3.1161.0",
+    "@fontsource-variable/noto-sans-sc": "^5.3.2",
+    "@fontsource-variable/noto-serif-sc": "^5.3.2",
     "@napi-rs/canvas": "^1.2.1",
     "@neondatabase/serverless": "^1.2.0",
     "@sparticuz/chromium": "^153.0.0",
@@ -46,6 +51,7 @@
     "zod": "^4.0.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",
     "@types/qrcode": "^1.5.5",

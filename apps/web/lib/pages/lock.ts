@@ -1,17 +1,31 @@
 import { and, eq, gt, ne, or, isNull, lte } from "drizzle-orm";
 import { decks, users } from "@/lib/db/schema";
+import { msg, type Message } from "@/lib/i18n/errors";
 
 export const LOCK_TTL_MS = 5 * 60_000;
 
 export type LockState = "free" | "mine" | { heldBy: string };
 
-/** What GET /api/pages/[id]/lock answers and the page studio shows: who edits, and the page's current version. */
-export type LockView = { state: "free" | "mine" | "held"; name?: string; versionId: string | null };
+/**
+ * What GET /api/pages/[id]/lock answers and the studios show: who edits, for how long already (`elapsedMs`, absent when
+ * free), and the page's current version. A duration, not a time: the reader's clock may be off. `changedAt` is when
+ * the page was last changed by anyone, for a studio to tell that it shows an older one.
+ */
+export type LockView = { state: "free" | "mine" | "held"; name?: string; elapsedMs?: number; versionId: string | null; changedAt?: string };
 
 export function lockState(row: { lockedBy: string | null; lockedUntil: Date | null }, me: string, now: Date): LockState {
   if (!row.lockedBy || !row.lockedUntil || row.lockedUntil <= now) return "free";
   return row.lockedBy === me ? "mine" : { heldBy: row.lockedBy };
 }
+
+/**
+ * How long the lock has been held. It is taken once, as the turn starts, for LOCK_TTL_MS; the one renewal is a free
+ * page's, right before its version is saved, so only that last moment counts from zero again.
+ */
+export const heldForMs = (lockedUntil: Date, now: Date) => Math.max(0, now.getTime() - (lockedUntil.getTime() - LOCK_TTL_MS));
+
+/** No AI turn holds the page at `now`. */
+export const notHeld = (now: Date) => or(isNull(decks.lockedBy), isNull(decks.lockedUntil), lte(decks.lockedUntil, now));
 
 // db is imported lazily so the pure lockState stays testable without DATABASE_URL.
 const getDb = async () => (await import("@/lib/db")).db;
@@ -23,7 +37,7 @@ const getDb = async () => (await import("@/lib/db")).db;
 export async function acquireLock(deckId: string, userId: string, o: { renew: boolean; now?: Date }): Promise<boolean> {
   const db = await getDb();
   const now = o.now ?? new Date();
-  const free = or(isNull(decks.lockedBy), isNull(decks.lockedUntil), lte(decks.lockedUntil, now));
+  const free = notHeld(now);
   const rows = await db
     .update(decks)
     .set({ lockedBy: userId, lockedUntil: new Date(now.getTime() + LOCK_TTL_MS) })
@@ -57,11 +71,14 @@ export async function lockHolderName(deckId: string, except?: string, now: Date 
 
 /** Who edits the page now, as `me` sees it, with the page's current version. */
 export async function lockView(deck: { id: string; lockedBy: string | null; lockedUntil: Date | null; currentVersionId: string | null }, me: string): Promise<LockView> {
-  const state = lockState(deck, me, new Date());
-  if (typeof state !== "object") return { state, versionId: deck.currentVersionId };
+  const now = new Date();
+  const state = lockState(deck, me, now);
+  if (state === "free" || !deck.lockedUntil) return { state: "free", versionId: deck.currentVersionId };
+  const held = { elapsedMs: heldForMs(deck.lockedUntil, now), versionId: deck.currentVersionId };
+  if (state === "mine") return { state, ...held };
   const name = await lockHolderName(deck.id);
-  return { state: "held", ...(name ? { name } : {}), versionId: deck.currentVersionId };
+  return { state: "held", ...(name ? { name } : {}), ...held };
 }
 
 /** What a turn that cannot take the lock tells its author. */
-export const busyMessage = (holder: string | null) => (holder ? `${holder} 正在让 AI 修改，请稍等` : "这个页面正在修改中，请稍等");
+export const busyMessage = (holder: string | null): Message => (holder ? msg("page.busyBy", { name: holder }) : msg("page.busy"));

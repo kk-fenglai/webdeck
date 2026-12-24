@@ -1,6 +1,8 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { newNonce, sealSlides } from "@/lib/slides/seal";
 import { protectHtml } from "@/lib/slides/sharing";
+import { ContentFrame } from "@/components/content-frame";
 import { attachEditing, type Editing } from "@/components/deck-editing";
 
 /** Editing the deck's text in place. `html` must be an editable build of `source`. */
@@ -18,7 +20,7 @@ type Deck = Window & { webdeck?: Runtime };
 const WEB_WIDTH = 1280;
 
 /**
- * Live preview of a built deck in an iframe, as the scrolling web page ("web") or a 16:9 slide ("present").
+ * Live preview of a built deck in an iframe that runs no script but WebDeck's own, as the scrolling web page ("web") or a 16:9 slide ("present").
  * With `current`, the preview shows that slide (0-based); with `onSlideClick`, clicking a slide reports its index
  * instead of advancing the deck. Scrolling the web page never changes `current`.
  * A rebuilt `html` reloads the iframe and puts it back where it was, without replaying the entrance of what is in view.
@@ -51,11 +53,12 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
   // What the iframe was loaded from, and the source its page shows now that edits were made in it.
   const [loaded, setLoaded] = useState({ html, mode });
   const [live, setLive] = useState(edit?.source);
-  // Each new `html` is judged once: a build of the source the page already shows is only taken note of.
-  const [seen, setSeen] = useState(html);
-  if (seen !== html || loaded.mode !== mode) {
-    setSeen(html);
-    if (loaded.mode !== mode || !(edit && edit.source === live)) {
+  // Each new `html` is judged once: the build of an edit made in the page is only taken note of. A new build of the same
+  // source is something else, such as a number changed in the data panel, which the page does not show yet.
+  const [seen, setSeen] = useState({ html, source: edit?.source });
+  if (seen.html !== html || loaded.mode !== mode) {
+    setSeen({ html, source: edit?.source });
+    if (loaded.mode !== mode || !(edit && edit.source === live && edit.source !== seen.source)) {
       setLoaded({ html, mode });
       setLive(edit?.source);
     }
@@ -68,9 +71,10 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
   const src = useMemo(() => {
     // pin the mode: the iframe may be measured before it reaches its final size
     const doc = protectHtml(loaded.html, { viewOnly, watermark: null }).replace("</head>", `<meta name="webdeck:mode" content="${loaded.mode}"><base target="_blank"><script>history.replaceState=function(){};</script>${BOOTED}</head>`);
-    if (loaded.mode === "web") return doc.replace("</head>", `${single ? WEB_SINGLE : ""}${rebuilt ? STILL : ""}</head>`);
+    // sealed last: the scripts added here are among those that may run
+    if (loaded.mode === "web") return sealSlides(doc.replace("</head>", `${single ? WEB_SINGLE : ""}${rebuilt ? STILL : ""}</head>`), newNonce());
     const out = doc.replace("<main", '<script>location.hash="";</script><main');
-    return pinned ? out.replace("</head>", `${SINGLE}</head>`) : out;
+    return sealSlides(pinned ? out.replace("</head>", `${SINGLE}</head>`) : out, newNonce());
   }, [loaded, viewOnly, pinned, single, rebuilt]);
 
   const show = useCallback((index: number | undefined) => {
@@ -83,6 +87,17 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
     picked.current = null;
     if (!inView) show(current);
   }, [current, show]);
+
+  // After text was edited in the page, Firefox can leave the keys there on the first click into a field outside it.
+  // Only a click on a field that takes text counts: a button, a drag or a word being composed leaves the page as it is.
+  useEffect(() => {
+    const take = (e: MouseEvent) => {
+      const field = e.target as HTMLElement;
+      if (frame.current && document.activeElement === frame.current && field.matches("input:read-write,textarea:read-write")) field.focus();
+    };
+    document.addEventListener("click", take);
+    return () => document.removeEventListener("click", take);
+  }, []);
 
   // Coming back from present mode, the selected page wins over where the web page was left.
   useEffect(() => { if (shown.current !== undefined) place.current = null; }, [mode]);
@@ -140,12 +155,12 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
 
   return mode === "web" ? (
     <Scaled>
-      {(style) => <iframe ref={attach} title="preview" srcDoc={src} className="absolute left-0 top-0 origin-top-left border-0" style={style} />}
+      {(style) => <ContentFrame ref={attach} title="preview" srcDoc={src} className="absolute left-0 top-0 origin-top-left border-0" style={style} />}
     </Scaled>
   ) : (
     // a size container, so the frame can be the largest 16:9 box that fits both ways
     <div className="flex h-full w-full items-center justify-center [container-type:size]">
-      <iframe ref={attach} title="preview" srcDoc={src} className="aspect-video w-[min(100cqw,calc(100cqh*16/9))] border border-line bg-white" />
+      <ContentFrame ref={attach} title="preview" srcDoc={src} className="aspect-video w-[min(100cqw,calc(100cqh*16/9))] border border-line bg-white" />
     </div>
   );
 }

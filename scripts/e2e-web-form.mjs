@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Drives the runtime's web form in a real browser, on a built deck opened from disk (no server needed).
 //   CHROMIUM_PATH=/path/to/chrome node scripts/e2e-web-form.mjs [--out dir]
-// The deck is the report fixture (charts, live values) plus a slide with a 9-row table, which no fixture has.
+// The deck is the report fixture (charts, live values) plus a slide with a 14-row table, which no fixture has.
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -14,7 +14,7 @@ const oi = process.argv.indexOf("--out");
 const out = resolve(oi >= 0 ? process.argv[oi + 1] : join(tmpdir(), "webdeck-e2e-web-form"));
 mkdirSync(out, { recursive: true });
 
-const LONG_TABLE = `\n---\n\n## 各区域订单\n\n| 区域 | 订单 | 同比 |\n| --- | --- | --- |\n${["华东", "华南", "华北", "华中", "西南", "西北", "东北", "港澳台", "海外"].map((r, i) => `| ${r} | ${(i + 3) * 110} | ${i + 2}% |`).join("\n")}\n`;
+const LONG_TABLE = `\n---\n\n## 各区域订单\n\n| 区域 | 订单 | 同比 |\n| --- | --- | --- |\n${Array.from({ length: 14 }, (_, i) => `| 区域 ${i + 1} | ${(i + 3) * 110} | ${i + 2}% |`).join("\n")}\n`;
 const build = (name, md, dataFile) => {
   writeFileSync(join(out, `${name}.md`), md);
   if (dataFile) copyFileSync(dataFile, join(out, `${name}.data.json`));
@@ -52,6 +52,22 @@ const hidden = (page, scope = "") => page.evaluate((scope) => [...document.query
   const cs = getComputedStyle(el);
   return cs.opacity < 0.99 || cs.display === "none" || cs.visibility === "hidden" || cs.transform.startsWith("matrix(1, 0, 0, 0,") || parseFloat(cs.strokeDashoffset) > 0;
 }).length, scope);
+
+const NUMBERS = [".wd-v", "h1", "h2", "h3", "p", "li", "td", ".wd-chart text"].map((s) => `.slide ${s}`).join(",");
+// runs before the page's own scripts: compares every text with the source on each frame, and on each change between frames
+function watchNumbers({ sel, written }) {
+  const seen = (window.__numbers = { samples: 0, wrong: [] });
+  const sample = () => {
+    // while the page is still being parsed the last texts may be half there
+    const texts = [...document.querySelectorAll(sel)].map((e) => e.textContent), until = document.readyState === "loading" ? texts.length - 3 : written.length;
+    for (let i = 0; i < until; i++) if (texts[i] !== written[i]) seen.wrong.push([texts[i], written[i]]);
+    seen.samples++;
+  };
+  new MutationObserver(sample).observe(document, { subtree: true, childList: true, characterData: true });
+  (function frame() { sample(); requestAnimationFrame(frame); })();
+  window.__read = () => window.webdeck.index === window.webdeck.total
+    && (window.webdeck.mode === "present" || document.querySelectorAll(".slide:not(.wd-in)").length === 0);
+}
 
 try {
   for (const [label, viewport] of [["1280×800", DESKTOP], ["390×844", PHONE]]) {
@@ -102,21 +118,20 @@ try {
 
   const table = page.locator(`#slide-${total} table`);
   const rowsShown = () => table.locator("tr").evaluateAll((rows) => rows.filter((r) => r.offsetParent !== null).length);
-  eq(await rowsShown(), 7, "rows shown while folded (header + 6)");
+  eq(await rowsShown(), 11, "rows shown while folded (header + 10)");
   await page.waitForTimeout(1500);
   await page.screenshot({ path: join(out, "table-folded.png") });
-  eq(await page.locator(".wd-more").textContent(), "展开全部 9 行", "expand button label");
+  eq(await page.locator(".wd-more").textContent(), "展开全部 14 行", "expand button label");
   await page.locator(".wd-more").click();
-  eq([await rowsShown(), await page.locator(".wd-more").count()], [10, 0], "rows shown after expanding");
+  eq([await rowsShown(), await page.locator(".wd-more").count()], [15, 0], "rows shown after expanding");
   await page.waitForTimeout(900);
   await page.screenshot({ path: join(out, "table-expanded.png") });
-  ok("a 9-row table folds to 6 rows and expands");
+  ok("a 14-row table folds to 10 rows and expands");
 
   const fresh = await open(zh);
   const bar = fresh.locator(".wd-bar").first();
   const barHeight = () => bar.evaluate((b) => b.getBoundingClientRect().height);
   eq(await barHeight(), 0, "bar height before its section is reached");
-  const final = await fresh.evaluate(() => [...document.querySelectorAll(".slide > :not(.notes) .wd-v, .slide > .wd-v")].map((v) => v.textContent));
   await fresh.evaluate(() => window.webdeck.go(3));
   await fresh.waitForTimeout(1800);
   assert(await barHeight() > 50, "bar did not grow");
@@ -133,18 +148,30 @@ try {
   eq([await fresh.locator(".wd-tip.wd-on").count(), await bar.locator("title").textContent(), await bar.getAttribute("aria-label")], [0, name, null], "mark after the pointer leaves");
   ok(`bars grow on entry; hovering shows the <title> text in the tip (${name}) without the browser's second tooltip`);
 
-  const counted = await fresh.evaluate(async () => {
-    const values = () => [...document.querySelectorAll(".slide > :not(.notes) .wd-v, .slide > .wd-v")].map((v) => v.textContent);
-    window.webdeck.go(5);
-    await new Promise((r) => setTimeout(r, 200));
-    const during = values();
-    window.webdeck.setMode("read");
-    return { during, after: values() };
-  });
-  assert(JSON.stringify(counted.during) !== JSON.stringify(final), "no number was counting up 200ms after its section came in");
-  eq(counted.after, final, "values right after leaving web mode mid count-up");
-  ok("leaving web mode (the PDF route does) settles numbers that were still counting up");
   await fresh.context().close();
+
+  const source = await open(zh, { javaScriptEnabled: false });
+  const written = await source.evaluate((sel) => [...document.querySelectorAll(sel)].map((e) => e.textContent), NUMBERS);
+  await source.context().close();
+  for (const [label, url, viewport] of [["web, desktop", zh, DESKTOP], ["web, phone", zh, PHONE], ["present", `${zh}?mode=present`, DESKTOP]]) {
+    const context = await browser.newContext({ viewport });
+    await context.addInitScript(watchNumbers, { sel: NUMBERS, written });
+    const p = await context.newPage();
+    await p.goto(url);
+    for (let i = 0; i < 40 && !(await p.evaluate(() => window.__read())); i++) {
+      if (label === "present") await p.keyboard.press("ArrowRight");
+      else await p.evaluate(() => window.scrollBy(0, innerHeight * 0.8));
+      await p.waitForTimeout(350);
+    }
+    assert(await p.evaluate(() => window.__read()), `${label}: did not reach the last section`);
+    await p.waitForTimeout(1300);
+    for (const mode of ["present", "web", "read"]) { await p.evaluate((m) => window.webdeck.setMode(m), mode); await p.waitForTimeout(100); }
+    const { samples, wrong } = await p.evaluate(() => window.__numbers);
+    eq(wrong, [], `${label}: text that was not its final value`);
+    assert(samples > 100, `${label}: only ${samples} samples`);
+    await context.close();
+    ok(`${label}: all ${written.length} texts, every number among them, held their final value in ${samples} samples, from before the page was parsed to its last section`);
+  }
 
   await page.emulateMedia({ media: "print" });
   eq(await page.evaluate(() => [...new Set([...document.querySelectorAll(".slide")].map((s) => { const r = s.getBoundingClientRect(); return `${r.width}×${r.height}`; }))]), ["1280×720"], "slide boxes under print media, from web mode");
@@ -165,7 +192,7 @@ try {
   ok("with prefers-reduced-motion nothing is hidden");
 
   const noJs = await open(zh, { javaScriptEnabled: false });
-  eq([await noJs.locator(".wd-frame, .wd-rv, .wd-fold").count(), await hidden(noJs), await noJs.locator(".slide tr").count()], [0, 0, 10], "without JS: runtime markup, hidden elements, table rows");
+  eq([await noJs.locator(".wd-frame, .wd-rv, .wd-fold").count(), await hidden(noJs), await noJs.locator(".slide tr").count()], [0, 0, 15], "without JS: runtime markup, hidden elements, table rows");
   await noJs.context().close();
   ok("with JS disabled all content is visible");
 
@@ -173,13 +200,14 @@ try {
   await phone.evaluate(() => window.webdeck.go(3));
   await phone.waitForTimeout(1800);
   const chart = await phone.evaluate(() => {
-    const svg = document.querySelector("#slide-3 .wd-chart svg"), fig = svg.parentElement;
-    return { textPx: 11 * svg.getBoundingClientRect().width / 640, scrolls: fig.scrollWidth > fig.clientWidth, page: document.documentElement.scrollWidth - window.innerWidth };
+    const svg = [...document.querySelectorAll("#slide-3 .wd-chart svg")].find((g) => g.getClientRects().length), fig = svg.parentElement;
+    const smallest = Math.min(...[...svg.querySelectorAll("text")].map((t) => Number(t.getAttribute("font-size"))));
+    return { textPx: smallest * svg.getBoundingClientRect().width / svg.viewBox.baseVal.width, hidden: fig.scrollWidth - fig.clientWidth, page: document.documentElement.scrollWidth - window.innerWidth };
   });
-  assert(chart.textPx >= 10 && chart.scrolls && chart.page <= 0, `phone chart: ${JSON.stringify(chart)}`);
+  assert(chart.textPx >= 10 && chart.hidden <= 0 && chart.page <= 0, `phone chart: ${JSON.stringify(chart)}`);
   await phone.screenshot({ path: join(out, "chart-phone.png") });
   await phone.context().close();
-  ok(`on a phone the chart's smallest labels render at ${chart.textPx.toFixed(1)}px and the chart scrolls sideways inside the page`);
+  ok(`on a phone the chart's smallest labels render at ${chart.textPx.toFixed(1)}px and the whole chart shows without scrolling`);
 
   const english = await open(en);
   eq([await english.locator(".wd-counter button").textContent(), await english.locator(".wd-nav").getAttribute("aria-label")], ["Present", "Sections"], "English strings for lang=en");
@@ -192,14 +220,12 @@ try {
   writeFileSync(stillFile, readFileSync(join(out, "report.html"), "utf8").replace("</head>", `<script>document.documentElement.classList.add("wd-still");window.__ready=0;addEventListener("webdeck:ready",function(){window.__ready++;window.webdeck.go(3)})</script></head>`));
   const still = await open(`file://${stillFile}`);
   await still.waitForTimeout(100);
-  const values = () => still.evaluate(() => [...document.querySelectorAll(".slide > :not(.notes) .wd-v, .slide > .wd-v")].map((v) => v.textContent));
-  const settled = await values();
   eq([await still.evaluate(() => window.__ready), (await state(still)).index, await frameTop(still, 3), await hidden(still, "#slide-3")], [1, 3, 0, 0], "ready count, index, section 3 top, hidden elements in section 3 right after boot");
   assert(await still.locator(".wd-bar").first().evaluate((b) => b.getBoundingClientRect().height) > 50, "bar is not at full height right after a still boot");
   assert(await hidden(still, "#slide-5") > 0, "a still boot revealed a section that was never in view");
   await still.evaluate(() => { document.documentElement.classList.remove("wd-still"); window.webdeck.go(5); });
   await still.waitForTimeout(200);
-  assert(JSON.stringify(await values()) !== JSON.stringify(settled), "motion did not come back after wd-still was removed");
+  assert(await hidden(still, "#slide-5") > 0, "motion did not come back after wd-still was removed");
   await still.context().close();
   ok("webdeck:ready fires once; with html.wd-still the restored section shows at once, later sections still animate");
   console.log(`screenshots: ${out}`);

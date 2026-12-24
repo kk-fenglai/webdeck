@@ -1,23 +1,24 @@
 import type { decks, deckTranslations, publications } from "@/lib/db/schema";
 import { LANGS } from "@/lib/templates";
 import { langLabel } from "@/lib/langs";
-import { aiAvailable } from "@/lib/ai/client";
+import { aiState } from "@/lib/ai/client";
 import { Field } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
-import { ConfirmButton } from "@/components/client";
+import { ConfirmButton, SubmitButton } from "@/components/client";
 import { removeSlidesTranslation, republishSlidesLanguages, translateAllStaleSlides, translateSlides } from "@/app/(admin)/slides/actions";
+import { saidNow, sentence, SITE_PROBLEM, type Message } from "@/lib/i18n/errors";
 
 type Deck = typeof decks.$inferSelect; type Pub = typeof publications.$inferSelect; type Tr = typeof deckTranslations.$inferSelect;
 
-export async function TranslationsPanel({ deck, pub, translations, publishedLangs, msg }: { deck: Deck; pub: Pub | null; translations: Tr[]; publishedLangs: string[]; msg?: { done?: string; error?: string } }) {
-  const { t, fmtDate } = await getI18n();
+export async function TranslationsPanel({ deck, pub, translations, publishedLangs, msg }: { deck: Deck; pub: Pub | null; translations: Tr[]; publishedLangs: string[]; msg?: { done?: string; error: Message | null } }) {
+  const [{ t, lang, fmtDate }, ai] = await Promise.all([getI18n(), aiState()]);
   const stale = translations.filter((tr) => tr.stale);
   const notLive = pub && !pub.revokedAt ? translations.filter((tr) => !publishedLangs.includes(tr.lang)) : [];
   const remaining = LANGS.filter((l) => l.code !== deck.lang && !translations.some((tr) => tr.lang === l.code));
   return (
     <div className="space-y-5 px-5 py-5">
       <section className="space-y-5">
-        {msg?.error && <p className="note-warn">{msg.error}</p>}
+        {msg?.error && <p className="note-warn">{sentence(lang, saidNow(msg.error, ai))}</p>}
         {msg?.done && <p className="note">{msg.done === "published" ? t("已把所有语言版本同步到线上链接。") : msg.done === "all" ? t("已重新翻译所有过期版本。") : t("已生成 {lang} 版本。", { lang: langLabel(msg.done) })}</p>}
         <div>
           <div className="label">{t("主语言")}</div>
@@ -38,7 +39,7 @@ export async function TranslationsPanel({ deck, pub, translations, publishedLang
                   </div>
                   <div className="flex gap-2">
                     <a className="btn-ghost h-8 px-3" href={`/api/decks/${deck.id}/preview?lang=${tr.lang}`} target="_blank" rel="noopener">{t("预览")}</a>
-                    <form action={translateSlides}><input type="hidden" name="id" value={deck.id} /><input type="hidden" name="lang" value={tr.lang} /><button className="btn-ghost h-8 px-3" type="submit">{t("重新翻译")}</button></form>
+                    <form action={translateSlides}><input type="hidden" name="id" value={deck.id} /><input type="hidden" name="lang" value={tr.lang} /><SubmitButton className="btn-ghost h-8 px-3" pendingLabel={t("翻译中…")}>{t("重新翻译")}</SubmitButton></form>
                     <form action={removeSlidesTranslation}><input type="hidden" name="id" value={deck.id} /><input type="hidden" name="lang" value={tr.lang} /><ConfirmButton confirm={t("删除 {lang} 版本？", { lang: langLabel(tr.lang) })} className="btn-ghost h-8 px-3" type="submit">{t("删除")}</ConfirmButton></form>
                   </div>
                 </li>
@@ -47,14 +48,14 @@ export async function TranslationsPanel({ deck, pub, translations, publishedLang
           )}
         </div>
         <div className="flex flex-wrap gap-2 border-t border-line pt-4">
-          {stale.length > 0 && <form action={translateAllStaleSlides}><input type="hidden" name="id" value={deck.id} /><button className="btn-primary" type="submit">{t("一键同步 {n} 个过期版本", { n: stale.length })}</button></form>}
-          {notLive.length > 0 && <form action={republishSlidesLanguages}><input type="hidden" name="id" value={deck.id} /><button className="btn-ghost" type="submit">{t("把语言版本同步到线上链接")}</button></form>}
+          {stale.length > 0 && <form action={translateAllStaleSlides}><input type="hidden" name="id" value={deck.id} /><SubmitButton className="btn-primary" pendingLabel={t("翻译中…")}>{t("一键同步 {n} 个过期版本", { n: stale.length })}</SubmitButton></form>}
+          {notLive.length > 0 && <form action={republishSlidesLanguages}><input type="hidden" name="id" value={deck.id} /><SubmitButton className="btn-ghost" pendingLabel={t("发布中…")}>{t("把语言版本同步到线上链接")}</SubmitButton></form>}
         </div>
         <form action={translateSlides} className="flex flex-wrap items-end gap-3 border-t border-line pt-5">
           <input type="hidden" name="id" value={deck.id} />
           <div className="min-w-[200px]"><Field label={t("追加语言")}><select name="lang" className="input">{remaining.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select></Field></div>
-          <button className="btn-primary" type="submit" disabled={!aiAvailable() || remaining.length === 0}>{t("翻译")}</button>
-          {!aiAvailable() && <span className="text-xs font-semibold">{t("未配置 AI 密钥")}</span>}
+          <SubmitButton className="btn-primary" pendingLabel={t("翻译中…")} disabled={ai === "unconfigured" || remaining.length === 0}>{t("翻译")}</SubmitButton>
+          {(ai === "unconfigured" || (ai === "down" && !msg?.error)) && <span className="text-xs font-semibold">{sentence(lang, SITE_PROBLEM)}</span>}
         </form>
       </section>
       <aside className="grid gap-6 border-t border-line pt-5 text-sm text-muted sm:grid-cols-2">

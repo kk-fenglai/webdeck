@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { RUNTIME_CSS } from "./runtime.generated";
 import { themeCss } from "./theme-css";
-import { DEFAULT_THEME, themesByFormality } from "./themes";
+import { DEFAULT_THEME, splitThemeCss, themeIndex, themesByFormality } from "./themes";
 
 test("the metadata module carries no CSS", () => {
   const src = readFileSync(new URL("./themes.generated.ts", import.meta.url), "utf8");
@@ -19,4 +20,71 @@ test("themesByFormality orders formal first and keeps index order within a level
     "signal", "monochrome", "cobalt-grid", "cartesian", "biennale-yellow", "vellum",
     "vault", "emerald-editorial", "blue-professional", "light", "dark",
   ]);
+});
+
+/** `always` is false for a rule that needs more than the layout itself: a language, a section's tone, a place among its siblings. */
+type Rule = { selector: string; always: boolean; values: Record<string, string> };
+
+function blocks(css: string): { head: string; body: string }[] {
+  const found = [];
+  for (let at = 0, open; (open = css.indexOf("{", at)) >= 0;) {
+    let end = open + 1;
+    for (let depth = 1; depth && end < css.length; end++) depth += css[end] === "{" ? 1 : css[end] === "}" ? -1 : 0;
+    found.push({ head: css.slice(at, open).split(";").pop()!.trim(), body: css.slice(open + 1, end - 1) });
+    at = end;
+  }
+  return found;
+}
+
+const onPhone = (query: string) => query.split(",").some((q) => !/\bprint\b/.test(q)
+  && [...q.matchAll(/(min|max)-width:\s*(\d+)px/g)].every(([, bound, px]) => (bound === "min" ? +px <= 390 : +px >= 360)));
+
+/** The rules of a style sheet that can apply on a phone, in their order. */
+function phoneRules(css: string, always = true): Rule[] {
+  return blocks(css).flatMap(({ head, body }) => {
+    if (head.startsWith("@media")) return onPhone(head) ? phoneRules(body, always && !/prefers-|orientation|hover|pointer/.test(head)) : [];
+    if (/^@(?:supports|container|layer)/.test(head)) return phoneRules(body, false);
+    if (head.startsWith("@")) return [];
+    const values = Object.fromEntries(body.split(";").filter((d) => d.includes(":")).map((d) => [d.slice(0, d.indexOf(":")).trim(), d.slice(d.indexOf(":") + 1).trim()]));
+    return head.split(/,(?![^(]*\))/).map((selector) => ({ selector: selector.trim(), always, values }));
+  });
+}
+
+const PART = /\.[\w-]+|\[[^\]]*\]|:[\w-]+(?:\([^)]*\))?/g;
+const weight = (selector: string) => (selector.match(PART) ?? []).length * 100 + (selector.replace(PART, " ").match(/[a-z]\w*/gi) ?? []).length;
+
+/** Every value `prop` can have on a phone for the element `own` names, whatever the language or the section. */
+function phoneValues(rules: Rule[], own: RegExp, prop: string): string[] {
+  const hits = rules.flatMap(({ selector, always, values }) => {
+    const [, around, last] = selector.replace(/\([^)]*\)/g, "()").match(/^(.*?)([^\s>+~]+)$/)!;
+    if (!(prop in values) || !own.test(last) || last.includes("::") || /\.wd-(?:read|present)\b/.test(around)) return [];
+    const more = around.replace(/\[data-theme="[^"]*"\]|\.(?:wd-web|wd-deck|wd-frame|slide|split)\b(?!-)|\b(?:html|body|main|section)\b|[\s>]/g, "") + last.replace(/^(?:section|div)?(?:\.(?:slide|split|col)\b(?!-))+/, "");
+    const important = values[prop].endsWith("!important");
+    return [{ value: values[prop].replace(/\s*!important$/, ""), always: always && !more, weight: weight(selector) + (important ? 1e6 : 0) }];
+  }).sort((a, b) => a.weight - b.weight);
+  return hits.slice(Math.max(0, hits.map((h) => h.always).lastIndexOf(true))).map((h) => h.value);
+}
+
+/** What keeps a column as wide as the screen allows: anything else lets a chart, a table or a line of code widen it, and the whole page with it. */
+const KEEPS_WIDTH: [own: RegExp, prop: string, ok: RegExp][] = [
+  [/\.split\b(?!-)/, "grid-template-columns", /^minmax\(0(?:px)?, ?1fr\)$/],
+  [/\.split\b(?!-)/, "display", /^grid$/],
+  [/\.split\b(?!-)/, "justify-items", /^(?:stretch|normal)$/],
+  [/\.col\b(?!-)/, "grid-column", /^(?:auto|1|1 \/ -1)$/],
+  [/\.col\b(?!-)/, "justify-self", /^(?:auto|stretch|normal)$/],
+  [/\.col\b(?!-)/, "min-width", /^(?:auto|0|0px)$/],
+  [/\.col\b(?!-)/, "width", /^(?:auto|100%)$/],
+  // the short forms set the ones above as well: write those instead
+  ...["grid", "grid-template", "place-items"].map((prop): [RegExp, string, RegExp] => [/\.split\b(?!-)/, prop, /^(?!)/]),
+  ...["grid-area", "place-self"].map((prop): [RegExp, string, RegExp] => [/\.col\b(?!-)/, prop, /^(?!)/]),
+];
+
+test("on a phone no theme lets what is in a column of a split slide widen it", () => {
+  const wrong = themeIndex.flatMap(({ slug }) => {
+    const [before, after] = splitThemeCss(themeCss(slug));
+    const rules = phoneRules((before + RUNTIME_CSS + after).replace(/\/\*[\s\S]*?\*\//g, ""));
+    assert.ok(phoneValues(rules, KEEPS_WIDTH[0][0], "grid-template-columns").length, `${slug}: the columns of a split slide are found`);
+    return KEEPS_WIDTH.flatMap(([own, prop, ok]) => phoneValues(rules, own, prop).filter((v) => !ok.test(v)).map((v) => `${slug}: ${prop}: ${v}`));
+  });
+  assert.deepEqual(wrong, []);
 });

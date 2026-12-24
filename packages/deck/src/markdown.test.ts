@@ -2,9 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { buildDeck, type BuildOptions } from "./markdown";
 import type { DeckChart, DeckData, DeckValue } from "./data";
+import { readerData } from "./shown";
 import { themeCss } from "./theme-css";
 
-const build = (src: string, opts: Omit<BuildOptions, "themeCss"> = {}) => buildDeck(src, { themeCss, ...opts });
+type Options<For> = Partial<Omit<Extract<BuildOptions, { for: For }>, "for" | "data">> & { data?: DeckData };
+const build = (src: string, opts: Options<"studio"> = {}) => buildDeck(src, { themeCss, for: "studio", ...opts });
+const buildForReaders = (src: string, { data, ...opts }: Options<"readers"> = {}) => buildDeck(src, { themeCss, for: "readers", data: data && readerData(data), ...opts });
 
 function data(vals: Record<string, Partial<DeckValue>>, charts: Record<string, DeckChart> = {}): DeckData {
   const values: Record<string, DeckValue> = {};
@@ -42,7 +45,8 @@ test("no data option leaves {{v:}} as todo too", () => {
 test("chart line becomes a figure with one rect per bar", () => {
   const { html } = build("# t\n\n{{chart:c}}", { data: chartData() });
   assert.match(html, /<figure class="wd-chart"/);
-  assert.equal((html.match(/<rect class="wd-bar"/g) ?? []).length, 6);
+  const [wide, phone] = html.split('<svg class="wd-phone"');
+  for (const drawing of [wide, phone]) assert.equal((drawing.match(/<rect class="wd-bar"/g) ?? []).length, 6);
   assert.doesNotMatch(html, /<p>\s*<figure/);
 });
 test("unknown chart key renders a todo chip", () => {
@@ -55,11 +59,10 @@ test("value inside inline code and code blocks is not replaced", () => {
   assert.match(html, /<pre><code>\{\{v:g\}\}/);
   assert.equal((html.match(/class="wd-v"/g) ?? []).length, 1);
 });
-test("embedData is JSON-escaped into head", () => {
-  const { html } = build("# x", { embedData: { title: "</script><b>" } });
-  assert.match(html, /<script type="application\/json" id="webdeck-data">/);
-  assert.doesNotMatch(html, /<\/script><b>/);
-  assert.match(html, /\\u003c\/script>/);
+test("a published page says when it was published, and nothing else about the deck's data", () => {
+  const { html } = buildForReaders("# x", { publishedAt: new Date("2026-12-22T06:19:46.123Z"), data: chartData() });
+  assert.equal(html.match(/<script type="application\/json" id="webdeck-data">(.*?)<\/script>/)?.[1], '{"publishedAt":"2026-12-22T06:19:46.123Z"}');
+  for (const make of [build, buildForReaders]) assert.doesNotMatch(make("# x", { data: chartData() }).html, /id="webdeck-data"/);
 });
 test("refs in speaker notes are replaced", () => {
   const { html } = build("# t\n\n???\n数字 {{v:g}} 缺 {{v:nope}}", { data: data({ g: { value: 7 } }) });
@@ -178,4 +181,67 @@ test("a block whose text is not verbatim in the source is left unmarked", () => 
   assert.deepEqual(marks(src, build(src, { editable: true }).html), []);
   const lf = "- wrapped\n  line\n- plain";
   assert.deepEqual(marks(lf, build(lf, { editable: true }).html), [["span", "plain"]]);
+});
+
+test("a unit the slide repeats after a value shows once, also past bold and in an editable build", () => {
+  const values = data({ moq: { value: 30, unit: "个" }, lead: { value: 40, unit: "天" } });
+  const src = "- 起订 **{{v:moq}}** 个\n- 下单后 {{v:lead}} 天交货 &hearts;\n- {{v:moq}} 个性化方案";
+  for (const editable of [false, true]) {
+    const text = build(src, { data: values, editable }).html.match(/<ul>[\s\S]*<\/ul>/)![0].replace(/<[^>]+>/g, "");
+    assert.deepEqual(text.trim().split("\n").map((l) => l.trim()), ["起订 30个", "下单后 40天交货 &hearts;", "30个 个性化方案"]);
+  }
+});
+
+test("the renderer's own words follow the page's language, English for any but Chinese", () => {
+  const src = "{{v:gone}} {{chart:gone}}\n\n{{chart:c}}\n\n[[待补充：price]] [[待补充]]";
+  const d = data({ a: { value: 1, source: { kind: "card", cardId: "id", field: "moq" } }, b: { value: 2, source: { kind: "cell", fileId: "f", sheet: "s", cell: "A1" } } });
+  d.charts.c = { key: "c", type: "bar", categories: ["1", "2", "3"], series: [{ name: "A", valueKeys: ["a", "b", "nope"] }] };
+  const page = (lang: string) => {
+    const r = build(src, { data: d, fileNames: {}, meta: { lang } });
+    return { main: r.html.slice(r.html.indexOf("<main"), r.html.indexOf("</main>")), titles: r.slideTitles };
+  };
+  for (const lang of ["en", "de"]) {
+    const { main, titles } = page(lang);
+    assert.doesNotMatch(main, /\p{Script=Han}/u, lang);
+    for (const words of ["Missing data: gone", "Missing data: nope", "Knowledge base", "File deleted", "To confirm: price"]) assert.ok(main.includes(words), `${lang}: ${words}`);
+    assert.deepEqual(titles, ["Slide 1"]);
+  }
+  const zh = page("zh-CN");
+  for (const words of ["缺少数据：gone", "知识库", "文件已删除", "待补充：price", "未在知识库中找到"]) assert.ok(zh.main.includes(words), words);
+  assert.deepEqual(zh.titles, ["第 1 页"]);
+});
+
+test("missing data goes by its name; without one the studio shows the key and readers only that data is missing", () => {
+  const d = data({ cost_price: { value: "", label: "Unit cost" }, code: { value: "" }, local: { value: "", label: "成本价" } });
+  const said = (key: string, lang: string, make: typeof build | typeof buildForReaders = build) => make(`{{v:${key}}}`, { data: d, meta: { lang } }).html.match(/<span class="wd-todo"[^>]*>([^<]*)/)![1];
+  assert.deepEqual(["cost_price", "code", "gone", "local"].map((k) => said(k, "en")), ["Missing data: Unit cost", "Missing data: code", "Missing data: gone", "Missing data: 成本价"]);
+  assert.deepEqual(["cost_price", "code", "gone", "local"].map((k) => said(k, "en", buildForReaders)), ["Missing data: Unit cost", "Missing data", "Missing data", "Missing data"]);
+  assert.deepEqual(["code", "local"].map((k) => said(k, "zh-CN", buildForReaders)), ["缺少数据", "缺少数据：成本价"]);
+});
+
+test("a page for readers cannot be built from the deck's own data", () => {
+  const d = data({ a: { value: 1 } });
+  // @ts-expect-error only readerData makes what such a page takes
+  const opts: BuildOptions = { for: "readers", data: d, themeCss };
+  assert.equal(opts.for, "readers");
+});
+
+test("comments stay in the studio preview and leave the published page; layout instructions work in both", () => {
+  const src = "<!-- .class: split -->\n<!-- steps -->\n## T <!-- a -->\n\n<!-- b\n### no\n-->\n\n### L\n\n- one <!-- c -->\n\n### R\n\ntext\n\n???\nnote <!-- d -->";
+  const studio = build(src, { editable: true }).html;
+  const published = buildForReaders(src).html;
+  for (const c of "abcd") assert.ok(studio.includes(`<!-- ${c}`), c);
+  const main = published.slice(published.indexOf("<main"), published.indexOf("</main>"));
+  assert.doesNotMatch(main, /<!--/);
+  for (const html of [studio, main]) assert.match(html, /<section class="slide split"[\s\S]*<li class="wd-step">/);
+  assert.match(main, /<h2>T <\/h2>[\s\S]*<li class="wd-step">one <\/li>[\s\S]*<h3>R<\/h3>[\s\S]*<aside class="notes"><p>note <\/p>/);
+});
+
+test("a layout instruction written as code is text, and one after the code still counts", () => {
+  for (const code of ["```html\n<!-- .class: center -->\n```", "```\n```\n\n~~~\n<!-- .class: center -->\n~~~", "`<!-- .class: center -->`", "```x``` `<!-- .class: center -->`", "```\r\n<!-- .class: center -->\r\n```\r\n"]) {
+    const { html } = buildForReaders(`${code}\n\n<!-- .class: cover -->\n# T`);
+    assert.match(html, /<section class="slide cover"/, code);
+    assert.match(html, /&lt;!-- \.class: center --&gt;/, code);
+  }
+  assert.match(build("a ` tick\n<!-- .class: cover -->\nb ` tick").html, /class="slide cover"/);
 });

@@ -1,7 +1,10 @@
 // The Claude connector as an MCP server: tool definitions and JSON-RPC handling. Stateless: every request stands alone.
 import { z } from "zod";
 import { themeIndex } from "@webdeck/deck";
-import { BANNED_PHRASES } from "@/lib/ai/style-rules";
+import { COPY_RULES } from "@/lib/ai/style-rules";
+import { logFailure } from "@/lib/errors";
+import { translate } from "@/lib/i18n/core";
+import { FILES_GO } from "@/lib/slides/files-go";
 import { MAX_MESSAGE } from "@/lib/slides/run-turn";
 import { appUrl } from "@/lib/urls";
 import { ConnectorError, MAX_SLIDES } from "./content";
@@ -39,20 +42,20 @@ const TOOLS = [
   }),
   tool({
     name: "read_page",
-    description: 'Returns one page: its kind, its status, and the revision that update_page needs. Slides come back as Markdown with their values and charts; a Free page comes back as its HTML document in "html", which is the way to check its text (in WebDeck it renders in a sandboxed frame that browser tools cannot read). Also the sources it was written from. Always read a page before changing it. The status is "generating" while WebDeck is still writing the page (wait 15 seconds and read again), "ready" when it is written, and "failed" with the reason in "error" when the last generation did not finish. A generation cut off by a WebDeck restart is restarted once by itself, and reads as "generating" meanwhile.',
+    description: 'Returns one page: its kind, its status, and the revision that update_page needs. Slides come back as Markdown with their values and charts; a Free page comes back as its HTML document in "html", which is the way to check its text (in WebDeck it renders in a sandboxed frame that browser tools cannot read). Also the sources it was written from; "internal_columns" names what looks internal in a spreadsheet, and "internal_columns_included" says whether WebDeck\'s model was given it. Always read a page before changing it. The status is "generating" while WebDeck is still writing the page (wait 15 seconds and read again), "ready" when it is written, and "failed" with the reason in "error" when the last generation did not finish. A generation cut off by a WebDeck restart is restarted once by itself, and reads as "generating" meanwhile.',
     input: z.object({ id: z.string() }), run: (m, a, later) => readPage(m, a.id, (deck) => resumeGeneration(m, deck, later)),
   }),
   tool({
     name: "create_page",
     description: 'Creates a new private WebDeck page from content you write, and returns its id and the link to open it in WebDeck. Slides (kind "slides", the default) take "slides" and optionally "values", "charts" and "theme". A Free page (kind "page") takes one complete HTML document in "html". Only the user can see it until it is published.',
-    input: z.object({ kind: Kind, title: z.string(), slides: Slides.optional(), html: Html, theme: Theme, values: z.array(Value).optional(), charts: z.array(Chart).optional() }),
+    input: z.object({ kind: Kind, title: z.string(), lang: z.string().optional().describe('the code of the language you write the page in, such as "en", "de" or "zh-CN". Tables, quotations, names and technical terms in another language do not count. It picks the language of the buttons and hints readers see'), slides: Slides.optional(), html: Html, theme: Theme, values: z.array(Value).optional(), charts: z.array(Chart).optional() }),
     run: (m, a) => createPage(m, a),
   }),
   tool({
     name: "generate_page",
     description: `Has WebDeck's own model read material and write a new private page from it, slides or a Free page. Use it when the content is in files, at URLs or in a long text rather than in what you would write yourself. Returns at once with the page's id, the link to open it in WebDeck and the status "generating"; the page is written afterwards. ${POLL} At most ${GENERATIONS_PER_HOUR} generations an hour.`,
     input: z.object({
-      instruction: z.string().min(1).max(MAX_MESSAGE).describe("one instruction: what the page is for and who reads it, as the user put it"),
+      instruction: z.string().min(1).max(MAX_MESSAGE).describe("one instruction: what the page is for and who reads it, as the user put it, with any wording they asked for word for word"),
       title: z.string().max(120).optional().describe("the page's name in WebDeck; omit to have it named after what WebDeck writes"),
       kind: Kind,
       text: z.string().max(MAX_TEXT_CHARS).optional().describe("material as text: notes, a transcript, a document's contents"),
@@ -60,6 +63,7 @@ const TOOLS = [
       file_ids: z.array(z.string()).max(MAX_SOURCES).optional().describe("ids of files uploaded beforehand; see this server's instructions for the upload command"),
       mode: z.enum(["read", "present"]).optional().describe('slides only, and either way the result is slides, never a Free page: "read" (the default) words the slides to be read on screen without a speaker; "present" writes them to be presented aloud'),
       theme: Theme,
+      include_internal_columns: z.boolean().optional().describe("spreadsheet columns that look internal to the company (cost, margin, purchase price, \"do not share\") are left out of what WebDeck's model reads, and named in \"left_out\". Pass true only when the user has asked for them in the page, for example for an internal report"),
     }),
     run: (m, a, later) => startGeneration(m, a, later),
   }),
@@ -80,7 +84,7 @@ const TOOLS = [
   }),
   tool({
     name: "delete_page",
-    description: "Deletes one of the user's own pages for good: its versions, the files only it used, and its public link. It cannot be undone. Call this only when the user has asked, in so many words, to delete this page; never to clean up on your own, and never to replace a page you could change with update_page.",
+    description: `Deletes one of the user's own pages for good: its versions and its public link. ${translate("en", FILES_GO)} It cannot be undone. Call this only when the user has asked, in so many words, to delete this page; never to clean up on your own, and never to replace a page you could change with update_page.`,
     input: z.object({ id: z.string() }), run: (m, a) => deletePage(m, a.id),
   }),
 ];
@@ -93,7 +97,7 @@ Two kinds of page
 - If the user does not say which, make slides. The kind of a page never changes; to switch, make a new page.
 
 How to work
-- There are two ways to make a page. When the content is what you and the user have discussed, write it yourself and call create_page. When the content is in files, at URLs, or in a text too long to rewrite, call generate_page and WebDeck's own model reads the material and writes the page: it reads Word, Excel, PowerPoint and PDF files including old Office formats and scanned pages, and pictures.
+- There are two ways to make a page. When the content is what you and the user have discussed, write it yourself and call create_page, with the language you write in as "lang". When the content is in files, at URLs, or in a text too long to rewrite, call generate_page and WebDeck's own model reads the material and writes the page: it reads Word, Excel, PowerPoint and PDF files including old Office formats and scanned pages, and pictures.
 - Either way, do it straight away; do not ask the user to approve an outline first. Afterwards give them the studio_url and one sentence on how the page is organised.
 - To change a page: read_page, then update_page with the revision you were given. If it is refused because the page changed, read it again.
 - New pages are private. Publish only when the user asks to, with publish_page. After changing a published page, tell the user its public link still shows the old version until they ask you to publish again.
@@ -112,7 +116,8 @@ Having WebDeck write the page (generate_page)
 - "urls" must be reachable from the public internet; addresses inside a private network are refused.
 - generate_page answers at once and the page is written afterwards. ${POLL} If WebDeck restarts meanwhile, the generation starts again once by itself.
 - When the status is "ready", check "sources" in what read_page returns: tell the user about any source with "read": false and its reason. When it is "failed", tell the user the reason in "error".
-- WebDeck's model writes only what the material and the instruction say, and marks what is missing as a placeholder. Do not put facts in the instruction that the user did not give you.
+- Columns of a spreadsheet that look internal (cost, margin, purchase price, "do not share") are not given to WebDeck's model. The upload's answer names them in "internal_columns", generate_page in "left_out", and read_page in "sources", also for a file behind a URL. Tell the user which were left out. When they want them in the page, call generate_page again with "include_internal_columns": true. Columns in "text" are not recognised, and neither are those in a PDF or Word file: there the model is only told to leave out what is marked as internal.
+- WebDeck's model writes only what the material, the instruction and the company's reviewed product cards in WebDeck say, and marks what is missing as a placeholder. Do not put facts in the instruction that the user did not give you.
 
 Writing the slides
 - Work out what the content is (a summary, an introduction, a plan, a how-to …) and choose the sections it needs. At most ${MAX_SLIDES} slides.
@@ -135,9 +140,8 @@ Facts
 - In slides, a number may be written as plain text. To let the user correct it in one place, or to chart it, define it in "values" and write {{v:key}} where it appears. A number you calculate is a value with "derived", so the server computes it. A value's unit is shown with it, so do not write the unit again after {{v:key}}.
 - In slides, a chart is defined in "charts" and placed with {{chart:key}} alone on a line. A Free page has no values or charts: write numbers into its HTML.
 
-Voice
-- Specific, short, plain. No emoji, no exclamation marks.
-- Never use these phrases or close variants: ${BANNED_PHRASES.join(", ")}.
+${COPY_RULES}
+- After a save, and in read_page, "notices" names the discouraged wording the page has. Tell the user which words these are. Reword only what you chose yourself; what the user asked for, or what was already in the page, stays unless they say otherwise.
 
 Themes for slides: ${themeIndex.map((t) => `${t.slug} (${t.tagline})`).join("; ")}.`;
 
@@ -170,8 +174,8 @@ export async function answer(msg: Rpc, m: Caller, later: Later): Promise<object 
         return result(msg.id, text(JSON.stringify(await found.run(m, args.data, later), null, 2)));
       } catch (e) {
         if (e instanceof ConnectorError) return result(msg.id, text(e.message, true));
-        console.error("[webdeck] connector", found.name, e);
-        return result(msg.id, text("WebDeck could not do this because of an internal error. Nothing was saved.", true));
+        logFailure("connector", e, { tool: found.name });
+        return result(msg.id, text("WebDeck could not finish this because of an internal error, and it may not have been saved. Check with read_page or list_pages before you try again; if it keeps happening, tell the user to contact the site's administrator.", true));
       }
     }
     default:

@@ -1,3 +1,4 @@
+import { ContentFrame } from "@/components/content-frame";
 import { coverHref, type ProjectCard } from "@/lib/projects";
 
 // Laid out at 4x the card and scaled down so the viewport stays wide enough for present mode.
@@ -6,7 +7,7 @@ const ZOOM = 4;
 export function Cover({ card }: { card: ProjectCard }) {
   return (
     <div className="relative aspect-[16/10] overflow-hidden rounded-xl border border-line group-hover:border-line-strong">
-      <iframe
+      <ContentFrame
         src={coverHref(card)}
         title={card.title}
         loading="lazy"

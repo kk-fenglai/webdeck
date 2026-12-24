@@ -1,40 +1,48 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { trackerScript } from "@webdeck/deck";
-import { loadPublication, loadPublicationLangs } from "@/lib/publish";
-import { langSwitcher, pickLang } from "@/lib/langs";
+import { loadPublication } from "@/lib/publish";
+import { framingPage, ownPage } from "@/lib/html-response";
+import { slidesPage } from "@/lib/reader-page";
+import { slidesReaderCsp } from "@/lib/slides/frame";
+import { htmlLang } from "@/lib/content-lang";
 import { gateToken, verifyPassword } from "@/lib/crypto";
-import { closedReason, emailGate, passwordGate, readerGate, unavailable } from "@/lib/gate";
+import { closedReason, emailGate, isEmail, passwordGate, readerGate, unavailable } from "@/lib/gate";
 import { auth } from "@/lib/auth";
 import { isMemberOf } from "@/lib/tenant";
 import { pageDocUrl } from "@/lib/pages/doc";
 import { frameWrapper, wrapperCsp } from "@/lib/pages/frame";
+import { signVisitToken } from "@/lib/pages/image-url";
+import { parseQuestions } from "@/lib/pages/survey";
+import { pagePrivacyNote } from "@/lib/privacy-note";
 import { appUrl } from "@/lib/urls";
 
 export const dynamic = "force-dynamic";
 
 /** How long a reader's page document link works; the reader gets a fresh one on every load. */
 const DOC_TTL = 24 * 60 * 60_000;
+/** How long a reader who passed the gates stays in, and how long a page left open goes on recording its visit. */
+const READ_DAYS = 30;
 
-const html = (body: string, status = 200, extra: Record<string, string> = {}) =>
-  new NextResponse(body, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", "x-robots-tag": "noindex", ...extra } });
+const HEADERS = { "cache-control": "private, no-store", "x-robots-tag": "noindex" };
+const notice = (body: string, status: number) => ownPage(body, { status, headers: HEADERS });
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: string }> }) {
   const { slug } = await ctx.params;
   const row = await loadPublication(slug);
-  if (!row) return html(unavailable({ company: "WebDeck", reason: "missing" }), 404);
-  const { pub, deck, org } = row;
+  if (!row) return notice(unavailable({ company: "WebDeck", reason: "missing" }), 404);
+  const { pub, deck, org, title } = row;
   const company = org.brand.companyName || org.name;
   const brand = org.brand.primary;
   const closed = closedReason(pub);
-  if (closed) return html(unavailable({ company, brand, reason: closed, kind: deck.kind }), 410);
+  if (closed) return notice(unavailable({ company, brand, reason: closed, kind: deck.kind }), 410);
 
   const jar = await cookies();
   const q = req.nextUrl.searchParams;
   const gate = await readerGate(slug, pub, (name) => jar.get(name)?.value);
   if (gate.blocked) {
-    const opts = { title: deck.title, company, brand, kind: deck.kind };
-    return html(gate.blocked === "password" ? passwordGate({ ...opts, error: q.get("e") === "pw" }) : emailGate({ ...opts, error: q.get("e") === "em" }), 401);
+    const opts = { title, company, brand, kind: deck.kind };
+    return notice(gate.blocked === "password" ? passwordGate({ ...opts, error: q.get("e") === "pw" }) : emailGate({ ...opts, error: q.get("e") === "em" }), 401);
   }
   const { email } = gate;
 
@@ -42,37 +50,29 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
   let owner = false;
   const session = await auth().catch(() => null);
   if (session?.user?.id) owner = await isMemberOf(session.user.id, org.id);
+  const visit = owner ? null : await signVisitToken(pub.id, Date.now() + READ_DAYS * 24 * 60 * 60_000);
 
   if (deck.kind === "page") {
     const zh = deck.lang.startsWith("zh");
     const tracker = trackerScript({
-      endpoint: "/api/t", slug, version: pub.version, owner, pollUrl: `/api/p/${slug}/version`,
+      endpoint: `/p/${slug}/visit`, visit, version: pub.version, pollUrl: `/api/p/${slug}/version`,
       labels: zh ? { updated: "页面已更新", reload: "刷新" } : { updated: "This page was updated", reload: "Reload" },
-      email: email ?? undefined,
     });
     const src = await pageDocUrl(pub.versionId, false, DOC_TTL, pub.id);
-    return html(frameWrapper({ title: deck.title, lang: deck.lang, src, head: tracker, answersUrl: `/p/${slug}/answers` }), 200, {
-      "content-security-policy": wrapperCsp(new URL(appUrl("")).origin),
-      "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0", vary: "cookie",
+    const note = pagePrivacyNote({ lang: htmlLang(row.html) ?? deck.lang, email: !!email, questions: parseQuestions(row.html).length > 0 });
+    return framingPage(frameWrapper({ title, lang: deck.lang, src, head: tracker, answersUrl: `/p/${slug}/answers`, note }), wrapperCsp(new URL(appUrl("")).origin), {
+      headers: { ...HEADERS, "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0", vary: "cookie" },
     });
   }
 
-  // language: ?lang → cookie → Accept-Language → primary
-  const extra = await loadPublicationLangs(pub.id);
-  const available = [deck.lang, ...extra.map((l) => l.lang)];
-  const chosen = pickLang(available, q.get("lang"), jar.get(`wd_l_${slug}`)?.value, req.headers.get("accept-language"));
-  const pageHtml = chosen === deck.lang ? row.html : (extra.find((l) => l.lang === chosen)?.html ?? row.html);
-  const switcher = available.length > 1 ? langSwitcher(available, chosen, `/p/${slug}`) : "";
-
-  const tracker = trackerScript({
-    endpoint: "/api/t", slug, version: pub.version, owner,
-    pollUrl: `/api/p/${slug}/version`,
-    labels: chosen.startsWith("zh") ? { updated: "幻灯片已更新", reload: "刷新" } : { updated: "These slides were updated", reload: "Reload" },
-    email: email ?? undefined,
+  const { html: out, lang, available } = await slidesPage(row, {
+    want: { param: q.get("lang"), cookie: jar.get(`wd_l_${slug}`)?.value, header: req.headers.get("accept-language") }, email, visit,
   });
-  const out = pageHtml.replace("</body>", `${switcher}${tracker}\n</body>`);
-  const res = html(out, 200, { "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0", "x-webdeck-lang": chosen, vary: "accept-language, cookie" });
-  if (q.get("lang") && available.includes(q.get("lang")!)) res.cookies.set(`wd_l_${slug}`, chosen, { path: `/p/${slug}`, maxAge: 60 * 60 * 24 * 90, sameSite: "lax" });
+  const page = framingPage(out, slidesReaderCsp, {
+    headers: { ...HEADERS, "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0", "x-webdeck-lang": lang, vary: "accept-language, cookie" },
+  });
+  const res = new NextResponse(page.body, page);
+  if (q.get("lang") && available.includes(q.get("lang")!)) res.cookies.set(`wd_l_${slug}`, lang, { path: `/p/${slug}`, maxAge: 60 * 60 * 24 * 90, sameSite: "lax" });
   return res;
 }
 
@@ -84,7 +84,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ slug: stri
   const form = await req.formData();
   const kind = String(form.get("kind") ?? "");
   const res = NextResponse.redirect(new URL(`/p/${slug}`, req.url), 303);
-  const cookie = { path: `/p/${slug}`, httpOnly: true, sameSite: "lax" as const, secure: req.nextUrl.protocol === "https:", maxAge: 60 * 60 * 24 * 30 };
+  const cookie = { path: `/p/${slug}`, httpOnly: true, sameSite: "lax" as const, secure: req.nextUrl.protocol === "https:", maxAge: 60 * 60 * 24 * READ_DAYS };
   if (kind === "password" && row.pub.passwordHash) {
     const pw = String(form.get("password") ?? "");
     if (await verifyPassword(pw, row.pub.passwordHash)) { res.cookies.set(`wd_g_${slug}`, await gateToken(slug, row.pub.passwordHash), cookie); return res; }
@@ -92,7 +92,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ slug: stri
   }
   if (kind === "email") {
     const em = String(form.get("email") ?? "").trim().toLowerCase();
-    if (/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) { res.cookies.set(`wd_e_${slug}`, em, cookie); return res; }
+    if (isEmail(em)) { res.cookies.set(`wd_e_${slug}`, em, cookie); return res; }
     return NextResponse.redirect(new URL(`/p/${slug}?e=em`, req.url), 303);
   }
   return res;

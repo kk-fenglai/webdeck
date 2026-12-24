@@ -3,6 +3,7 @@
  */
 import { can, DEFAULT_SPACE_SETTINGS } from "./permissions-core";
 import type { DocDefaults, Level, SpaceSettings } from "./types";
+import { msg, type Message } from "@/lib/i18n/errors";
 
 /** Levels from highest to lowest. */
 export const LEVELS: Level[] = ["manage", "edit", "download", "view"];
@@ -26,10 +27,10 @@ export function grantProblem(
   requested: Level,
   replacing: boolean,
   ctx: { docDefaults: DocDefaults; space: SpaceSettings | null },
-): string | null {
-  if (!caller || !can(caller, "addCollaborator", ctx)) return "没有添加协作者的权限";
-  if (replacing && !can(caller, "manage", ctx)) return "只有可管理的人能修改已有协作者的等级";
-  if (rank(requested) > rank(caller)) return "不能授予高于自己的等级";
+): Message | null {
+  if (!caller || !can(caller, "addCollaborator", ctx)) return msg("share.forbidden");
+  if (replacing && !can(caller, "manage", ctx)) return msg("share.manage");
+  if (rank(requested) > rank(caller)) return msg("share.level");
   return null;
 }
 
@@ -42,12 +43,12 @@ export function publishProblem(
   caller: Level | null,
   hasLiveLink: boolean,
   ctx: { docDefaults: DocDefaults; space: SpaceSettings | null },
-): string | null {
+): Message | null {
   if (can(caller, "shareExternal", ctx)) return null;
   const sharingOn = ctx.docDefaults.externalShare && (ctx.space ?? DEFAULT_SPACE_SETTINGS).allowExternalShare;
-  if (!sharingOn) return "公司或部门空间不允许对外分享";
+  if (!sharingOn) return msg("publish.external");
   if (hasLiveLink && can(caller, "edit", ctx)) return null;
-  return hasLiveLink ? "没有发布的权限" : "只有可管理的人能生成对外链接";
+  return hasLiveLink ? msg("publish.forbidden") : msg("publish.manage");
 }
 
 /**
@@ -85,12 +86,16 @@ export function inheritedAccess(input: {
 
 const escapeXml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 
-/** A tiled CSS background with "name · date" in thin, small black text (spec 6.9 watermark). */
+const TILE = { width: 260, height: 150 };
+/** "name · date" in thin, small black text (spec 6.9 watermark), as the SVG of one tile. */
+// theme-lint:off — watermark SVG
+const watermarkText = (name: string, date: string) =>
+  `<text x='20' y='90' transform='rotate(-20 130 75)' fill='#000' font-family='"Noto Sans SC",sans-serif' font-size='11' font-weight='300'>${escapeXml(`${name} · ${date}`)}</text>`;
+// theme-lint:on
+
+/** The watermark as a tiled CSS background. An image cannot use the page's fonts, so this is for a reader's own browser, which has fonts for their name. */
 export function watermarkBackground(name: string, date: string): string {
-  const text = escapeXml(`${name} · ${date}`);
-  // theme-lint:off — watermark SVG
-  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='260' height='150'><text x='20' y='90' transform='rotate(-20 130 75)' fill='#000' font-family='sans-serif' font-size='11' font-weight='300'>${text}</text></svg>`;
-  // theme-lint:on
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='${TILE.width}' height='${TILE.height}'>${watermarkText(name, date)}</svg>`;
   return `url("data:image/svg+xml,${encodeURIComponent(svg).replace(/'/g, "%27")}")`;
 }
 
@@ -108,8 +113,10 @@ export function protectHtml(html: string, opts: { viewOnly: boolean; watermark: 
   let out = html;
   if (opts.viewOnly) out = out.replace("</head>", `${VIEW_ONLY_GUARD}</head>`);
   if (opts.watermark) {
-    const bg = watermarkBackground(opts.watermark.name, opts.watermark.date).replace(/"/g, "'");
-    out = out.replace(/<body([^>]*)>/, `<body$1><div class="wd-watermark" aria-hidden="true" style="position:fixed;inset:0;z-index:2147483647;pointer-events:none;background-image:${bg}"></div>`);
+    const { name, date } = opts.watermark;
+    const layer = `<svg class="wd-watermark" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;z-index:2147483647;pointer-events:none;user-select:none"><pattern id="wd-watermark" width="${TILE.width}" height="${TILE.height}" patternUnits="userSpaceOnUse">${watermarkText(name, date)}</pattern><rect width="100%" height="100%" fill="url(#wd-watermark)"/></svg>`;
+    // the tag after the head: a page's styles and scripts can name <body> too
+    out = out.replace(/<\/head>\s*<body[^>]*>/, (tag) => tag + layer);
   }
   return out;
 }

@@ -1,12 +1,17 @@
-// Checks the model's claimed value sources against the real uploaded files. Pure, no DB.
-import { isPercentFraction, percentText, type DeckValue } from "../../../../packages/deck/src/data";
+// Checks the model's claimed value sources against the real uploaded files and product cards. Pure, no DB.
+import { isPercentFraction, percentText, type DeckValue, type ValueSource } from "../../../../packages/deck/src/data";
 import type { SheetCells } from "../extract/sheets";
 import type { FileKind } from "../db/schema";
+import { msg, type Message } from "../i18n/errors";
+import { cardFacts, cardLabel, type KnowledgeCard } from "../knowledge/cards";
+import { sheetName, type CardFiles } from "../knowledge/source-place";
+import { sentFile } from "./withheld";
 
-export type SourceFile = { id: string; name?: string; kind?: FileKind; pages: { page: number; text: string }[]; sheets: SheetCells[] | null };
+/** `withInternal`: the project includes the internal columns of this spreadsheet. Without it they are left out (withheld.ts). */
+export type SourceFile = { id: string; name?: string; kind?: FileKind; pages: { page: number; text: string }[]; sheets: SheetCells[] | null; withInternal?: boolean };
 export type ValidationResult = {
   values: DeckValue[];
-  dropped: { key: string; reason: string }[];
+  dropped: { key: string; reason: Message }[];
   corrected: { key: string; from: unknown; to: unknown }[];
 };
 
@@ -17,14 +22,17 @@ const squash = (s: string) => s.replace(/\s+/g, "");
 /**
  * `userText` is everything the employee wrote in this conversation: a value with no source is kept only when
  * it appears there. The model's `display` is never trusted: it is dropped from every value, and a percent
- * cell gets its display from the cell itself.
+ * cell gets its display from the cell itself. `cards` are the company's reviewed cards: a value that cites any other
+ * is dropped, and one that cites these gets the names of its card and file from the card, and of its sheet from `cardFiles`,
+ * the files those cards were read from. `current` are the project's values: a cell the AI was not given keeps the value
+ * they already have for it, under whatever name the AI cites it now. Neither the file nor the AI's number is used for that.
  */
-export function validateValues(values: DeckValue[], files: SourceFile[], userText = ""): ValidationResult {
+export function validateValues(values: DeckValue[], files: SourceFile[], userText = "", cards: KnowledgeCard[] = [], cardFiles: CardFiles = new Map(), current: Record<string, DeckValue> = {}): ValidationResult {
   const out: DeckValue[] = [];
   const dropped: ValidationResult["dropped"] = [];
   const corrected: ValidationResult["corrected"] = [];
-  const byId = new Map(files.map((f) => [f.id, f]));
-  const said = squash(userText);
+  const byId = new Map(files.map((f) => [f.id, sentFile(f)]));
+  const cardsById = new Map(cards.map((c) => [c.id, c]));
 
   for (const withDisplay of values) {
     const { display: _display, ...val } = withDisplay;
@@ -33,19 +41,36 @@ export function validateValues(values: DeckValue[], files: SourceFile[], userTex
     if (src?.kind === "derived") { out.push(val); continue; }
     if (!src) {
       const hasNumber = typeof val.value === "number" || /\d/.test(val.value);
-      // raw text keeps "2026 12" as two numbers; the squashed copy matches text values typed with spaces
-      if (!hasNumber || valueInQuote(val.value, userText) || valueInQuote(val.value, said)) out.push(val);
-      else dropped.push({ key: val.key, reason: "没有来源文件，对话里也没有这个数" });
+      if (!hasNumber || valueInText(val.value, userText)) out.push(val);
+      else dropped.push({ key: val.key, reason: msg("value.unsourced") });
+      continue;
+    }
+    if (src.kind === "card") {
+      const card = cardsById.get(src.cardId);
+      if (!card) { dropped.push({ key: val.key, reason: msg("value.noCard") }); continue; }
+      const fact = cardFacts(card).find((f) => f.field === src.field);
+      if (!fact) { dropped.push({ key: val.key, reason: msg("value.noField", { card: cardLabel(card), field: src.field }) }); continue; }
+      if (!valueInText(val.value, fact.text)) { dropped.push({ key: val.key, reason: msg("value.notOnCard", { card: cardLabel(card) }) }); continue; }
+      const { file, page } = fact;
+      const sheet = fact.fileId ? sheetName(cardFiles.get(fact.fileId), page) : undefined;
+      out.push({ ...val, source: { kind: "card", cardId: card.id, field: fact.field, card: cardLabel(card), ...(file ? { file } : {}), ...(page ? { page } : {}), ...(sheet ? { sheet } : {}) } });
       continue;
     }
     const file = byId.get(src.fileId);
-    if (!file) { dropped.push({ key: val.key, reason: "来源文件不存在" }); continue; }
+    if (!file) { dropped.push({ key: val.key, reason: msg("value.noFile") }); continue; }
 
     if (src.kind === "cell") {
       const sheet = file.sheets?.find((s) => s.name === src.sheet);
-      if (!sheet) { dropped.push({ key: val.key, reason: `找不到工作表 ${src.sheet}` }); continue; }
+      if (!sheet) { dropped.push({ key: val.key, reason: msg("value.noSheet", { sheet: src.sheet }) }); continue; }
       const cell = sheet.cells[src.cell];
-      if (!cell) { dropped.push({ key: val.key, reason: `工作表 ${src.sheet} 没有单元格 ${src.cell}` }); continue; }
+      if (!cell) {
+        const withheld = files.find((f) => f.id === src.fileId)?.sheets?.find((s) => s.name === src.sheet)?.cells[src.cell];
+        const old = withheld && valueOfCell(current, src, val.key);
+        if (!old) dropped.push({ key: val.key, reason: withheld ? msg("value.withheld") : msg("value.noCell", { sheet: src.sheet, cell: src.cell }) });
+        // under its own name the merge keeps it, edited or not
+        else if (old.key !== val.key) out.push({ ...old, key: val.key, label: val.label });
+        continue;
+      }
       const percent = cell.t === "n" && !!cell.w && cell.w.includes("%");
       let ok: boolean;
       if (typeof cell.v === "number" && typeof val.value === "number") {
@@ -72,14 +97,20 @@ export function validateValues(values: DeckValue[], files: SourceFile[], userTex
 
     // quote
     const page = file.pages.find((p) => p.page === src.page);
-    if (!page) { dropped.push({ key: val.key, reason: `第 ${src.page} 页不存在` }); continue; }
+    if (!page) { dropped.push({ key: val.key, reason: msg("value.noPage", { n: src.page }) }); continue; }
     const quote = squash(src.quote);
-    if (!quote) { dropped.push({ key: val.key, reason: "引用原文为空" }); continue; }
-    if (!squash(page.text).includes(quote)) { dropped.push({ key: val.key, reason: "引用原文不在该页中" }); continue; }
-    if (!valueInQuote(val.value, quote)) { dropped.push({ key: val.key, reason: "数值不在引用原文中" }); continue; }
+    if (!quote) { dropped.push({ key: val.key, reason: msg("value.noQuote") }); continue; }
+    if (!squash(page.text).includes(quote)) { dropped.push({ key: val.key, reason: msg("value.quoteNotFound") }); continue; }
+    if (!valueInQuote(val.value, quote)) { dropped.push({ key: val.key, reason: msg("value.notInQuote") }); continue; }
     out.push(val);
   }
   return { values: out, dropped, corrected };
+}
+
+/** The project's value for a cell: the one named `key` if it is, else one changed by hand before the others. */
+function valueOfCell(current: Record<string, DeckValue>, at: Extract<ValueSource, { kind: "cell" }>, key: string): DeckValue | undefined {
+  const same = Object.values(current).filter(({ source: s }) => s?.kind === "cell" && s.fileId === at.fileId && s.sheet === at.sheet && s.cell === at.cell);
+  return same.find((v) => v.key === key) ?? same.find((v) => v.edited) ?? same[0];
 }
 
 /** The cell's own percent text when it is a plain percentage of v ("18%", "18.2%"), else v written as a percentage. */
@@ -95,6 +126,9 @@ const NUMBER_TOKEN = /(?<!\d)(?<!\d[.,])-?\d[\d,]*(?:\.\d+)?(?!\d)/g;
 function numbersIn(text: string): number[] {
   return (text.match(NUMBER_TOKEN) ?? []).map((t) => Number(t.replace(/,+$/, "").replace(/,/g, ""))).filter(Number.isFinite);
 }
+
+/** Raw text keeps "2026 12" as two numbers; the squashed copy matches text values typed with spaces. */
+const valueInText = (value: number | string, text: string) => valueInQuote(value, text) || valueInQuote(value, squash(text));
 
 function valueInQuote(value: number | string, quote: string): boolean {
   if (typeof value === "string") {

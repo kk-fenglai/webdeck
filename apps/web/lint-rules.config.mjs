@@ -1,0 +1,299 @@
+// WebDeck's own rules: one way to the server log, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides, dates in the viewer's time zone, one answer to whether the AI can be used. eslint.config.mjs includes them, and `npm run lint:rules` runs them
+// alone before every build, where nothing in a file can switch them off (--no-inline-config).
+import { dirname, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import nextTs from "eslint-config-next/typescript";
+
+const parser = nextTs.find((c) => c.languageOptions?.parser).languageOptions.parser;
+const message = "Use logFailure from @/lib/errors: it is the only way to write to the server log, and it leaves out messages, SQL, addresses and page content.";
+
+const pdfMessage = "Read PDFs with pdfContent from @/lib/extract/pdf: PDF.js prints parts of the file to the log unless it is told not to, and that is the one place that tells it.";
+
+const oneLog = {
+  name: "webdeck/one-log",
+  files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
+  // scripts/ run by hand or in a build and print to whoever started them; tests replace console to read it
+  ignores: ["lib/errors.ts", "scripts/**", "**/*.test.ts"],
+  rules: {
+    "no-restricted-globals": ["error", { globals: [{ name: "console", message }], checkGlobalObject: true }],
+    "no-restricted-properties": ["error", { object: "process", property: "stdout", message }, { object: "process", property: "stderr", message }],
+  },
+};
+
+const onePdfReader = {
+  name: "webdeck/one-pdf-reader",
+  files: oneLog.files,
+  // scripts/ and tests for the reason above
+  ignores: ["lib/extract/pdf.ts", "scripts/**", "**/*.test.ts"],
+  rules: { "no-restricted-syntax": ["error", { selector: "Literal[value=/^(unpdf|pdfjs-dist)\\b/]", message: pdfMessage }] },
+};
+
+const GLOBAL_REQUESTS = new Set(["fetch", "WebSocket", "EventSource", "XMLHttpRequest"]);
+const GLOBAL_OBJECTS = new Set(["globalThis", "global", "window", "self"]);
+const requestMessage = "Use fetchWithin from @/lib/net/fetch-within: it has a time limit, and a service that never answers would be waited for without one. For an address a person typed, use fetchPublic from @/lib/net/public-fetch. Code for the browser belongs in a \"use client\" file or in *-client.ts.";
+
+/** What opens connections, and the files that may take it: their time limits are decided there. */
+const CLIENTS = [
+  { from: /^(node:)?(https?|http2|net|tls|dgram)$|^(undici|axios|got|node-fetch|ws)$/, files: ["lib/net/public-fetch.ts"], use: "fetchWithin from @/lib/net/fetch-within, or fetchPublic from @/lib/net/public-fetch for an address a person typed" },
+  { from: /^resend$|^nodemailer$/, files: ["lib/email.ts"], use: "sendEmail from @/lib/email" },
+  { from: /^openai(\/|$)|^@anthropic-ai\//, files: ["lib/ai/client.ts"], use: "structured, streamText or openai() from @/lib/ai/client" },
+  { from: /^@aws-sdk\//, files: ["lib/storage.ts"], use: "putObject, getObject or deleteObject from @/lib/storage" },
+  { from: /^pg$|^@neondatabase\//, files: ["lib/db/index.ts"], use: "db from @/lib/db" },
+  { from: /^(playwright(-core)?|puppeteer(-core)?|@sparticuz\/chromium)$/, files: ["lib/slides/pdf.ts"], use: "renderPdf from @/lib/slides/pdf" },
+];
+
+const text = (node) => (node?.type === "Literal" ? node.value : node?.type === "TemplateLiteral" ? node.quasis[0].value.cooked : undefined);
+/** fetch("/api/…"): only a browser can, since a server has no address to add. */
+const toOwnServer = (id) => id.name === "fetch" && id.parent.type === "CallExpression" && id.parent.callee === id && /^\/(?!\/)/.test(text(id.parent.arguments[0]) ?? "");
+
+const timeLimits = {
+  create(context) {
+    const { sourceCode } = context;
+    const file = relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/");
+    const refuse = (node, message) => context.report({ node, message });
+    const taken = (node, source) => {
+      const client = CLIENTS.find((c) => typeof source === "string" && c.from.test(source));
+      if (client && !client.files.includes(file)) refuse(node, `Use ${client.use}: clients of other services are made in ${client.files.join(", ")} alone, so that their time limits have one place.`);
+    };
+    const onlyTypes = (node) => (node.importKind ?? node.exportKind) === "type" || (node.specifiers?.length > 0 && node.specifiers.every((s) => (s.importKind ?? s.exportKind) === "type"));
+    const fromModule = (node) => { if (node.source && !onlyTypes(node)) taken(node, node.source.value); };
+    const inBrowser = file.endsWith("-client.ts") || sourceCode.ast.body.some((s) => s.directive === "use client");
+    return {
+      ImportDeclaration: fromModule, ExportNamedDeclaration: fromModule, ExportAllDeclaration: fromModule,
+      ImportExpression: (node) => taken(node, text(node.source)),
+      "CallExpression[callee.name='require']": (node) => taken(node, text(node.arguments[0])),
+      "Program:exit"(program) {
+        if (inBrowser || file === "lib/net/fetch-within.ts") return;
+        const { through, variables } = sourceCode.getScope(program);
+        // a global is unresolved, or resolved to a variable no file defines, depending on which globals the config names
+        const globals = [...through, ...variables.filter((v) => !v.defs.length).flatMap((v) => v.references)].map((r) => r.identifier);
+        for (const id of new Set(globals)) {
+          if (GLOBAL_REQUESTS.has(id.name) && id.parent.type !== "TSTypeQuery" && id.parent.type !== "TSTypeReference" && !toOwnServer(id)) refuse(id, requestMessage);
+          if (!GLOBAL_OBJECTS.has(id.name)) continue;
+          const { parent } = id;
+          const names = parent.type === "MemberExpression" && parent.object === id ? [parent.computed ? text(parent.property) : parent.property.name]
+            : parent.type === "VariableDeclarator" && parent.id.type === "ObjectPattern" ? parent.id.properties.map((p) => p.key?.name) : [];
+          if (names.some((n) => GLOBAL_REQUESTS.has(n))) refuse(parent, requestMessage);
+        }
+      },
+    };
+  },
+};
+
+/** Who may do each of these, and what everyone else uses. People write the HTML of slides and pages, and it must not run as WebDeck's own. */
+const MADE = {
+  html: { files: ["lib/html-response.ts", "lib/pages/frame.ts"], use: "Answer with HTML through @/lib/html-response: slidesResponse for slides, framingPage around framed content, htmlDownload for a file, ownPage for a page with nothing in it that people made. It sets the headers that keep made content away from the viewer's account." },
+  type: { files: ["lib/file-response.ts", "app/api/pages/img/[token]/route.ts"], use: "Send a stored file with fileResponse from @/lib/file-response. The type recorded with an upload is the uploader's word, and a browser would run a page sent under it as WebDeck's own." },
+  frame: { files: ["components/content-frame.tsx", "lib/pages/frame.ts", "lib/slides/frame.ts"], use: "Use ContentFrame from @/components/content-frame, with src a route that answers through @/lib/html-response, or srcDoc what sealSlides from @/lib/slides/seal returned. In a page built on the server use frameWrapper or slidesReader." },
+  insert: { files: [], use: "Do not put HTML from a string into WebDeck's own page: its scripts would have the viewer's account. Render elements, show a drawing as <img src=\"data:…\">, and show slides or a page in ContentFrame from @/components/content-frame." },
+};
+const INSERTS = new Set(["innerHTML", "outerHTML", "srcdoc", "insertAdjacentHTML", "createContextualFragment", "setHTMLUnsafe", "parseHTMLUnsafe"]);
+const fixed = (node) => node?.type === "Literal" || (node?.type === "TemplateLiteral" && node.expressions.length === 0);
+
+const madeContent = {
+  create(context) {
+    const file = relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/");
+    const refuse = (node, what) => { if (!MADE[what].files.includes(file)) context.report({ node, message: MADE[what].use }); };
+    const words = (node, value) => {
+      if (/\b(?:text\/html|application\/xhtml\+xml)\b/i.test(value)) refuse(node, "html");
+      if (/<iframe\b/i.test(value)) refuse(node, "frame");
+    };
+    const attribute = (node) => node.name.name;
+    return {
+      Literal: (node) => { if (typeof node.value === "string") words(node, node.value); },
+      TemplateElement: (node) => words(node, node.value.raw),
+      // a header whose value is worked out: what a stored or fetched file says of itself
+      Property: (node) => { if (file.startsWith("app/") && /^content-type$/i.test(node.key.name ?? node.key.value ?? "") && !fixed(node.value)) refuse(node, "type"); },
+      "CallExpression[callee.property.name=/^(set|append)$/]": (node) => { if (file.startsWith("app/") && /^content-type$/i.test(text(node.arguments[0]) ?? "") && !fixed(node.arguments[1])) refuse(node, "type"); },
+      JSXAttribute: (node) => { if (attribute(node) === "dangerouslySetInnerHTML") refuse(node, "insert"); },
+      "Property[key.name='dangerouslySetInnerHTML']": (node) => refuse(node, "insert"),
+      "JSXOpeningElement[name.name=/^(iframe|frame|embed|object)$/]": (node) => refuse(node, "frame"),
+      "CallExpression[callee.property.name='createElement']": (node) => { if (/^(iframe|frame|embed|object)$/i.test(text(node.arguments[0]) ?? "")) refuse(node, "frame"); },
+      "CallExpression[callee.object.name='document'][callee.property.name=/^write(ln)?$/]": (node) => refuse(node, "insert"),
+      MemberExpression: (node) => { if (INSERTS.has(node.computed ? text(node.property) : node.property.name)) refuse(node, "insert"); },
+    };
+  },
+};
+
+const madeContentKeptApart = {
+  name: "webdeck/made-content",
+  files: oneLog.files,
+  // scripts/ and tests for the reason above
+  ignores: ["scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-content": { rules: { "made-content": madeContent } } },
+  rules: { "webdeck-content/made-content": "error" },
+};
+
+const writerMessage = "Write a deck's Markdown with writeDraft from @/lib/slides/draft: it names the Markdown that was changed and leaves a draft alone that moved on since. Written any other way, the last to save silently replaces what someone else wrote.";
+const DRAFT_WRITER = "lib/slides/draft.ts";
+const isDecks = (node) => (node?.type === "Identifier" && node.name === "decks") || (node?.type === "MemberExpression" && node.property.name === "decks");
+/** Whether what is written can be read here, and has no Markdown in it. */
+const leavesMarkdown = (node) => {
+  if (node?.type === "ObjectExpression") return node.properties.every((p) => (p.type === "SpreadElement" ? leavesMarkdown(p.argument) : (!p.computed || text(p.key) !== undefined) && (p.key.name ?? text(p.key)) !== "markdown"));
+  if (node?.type === "ConditionalExpression") return leavesMarkdown(node.consequent) && leavesMarkdown(node.alternate);
+  return false;
+};
+
+const oneWriter = {
+  create(context) {
+    if (relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/") === DRAFT_WRITER) return {};
+    const refuse = (node) => context.report({ node, message: writerMessage });
+    const words = (node, value) => { if (/\bupdate\s+(?:only\s+)?(?:"?public"?\.)?"?decks\b/i.test(value)) refuse(node); };
+    return {
+      "CallExpression[callee.property.name='update']"(node) {
+        if (!isDecks(node.arguments[0])) return;
+        const set = node.parent.type === "MemberExpression" && node.parent.property.name === "set" && node.parent.parent.type === "CallExpression" ? node.parent.parent : null;
+        if (!set || !leavesMarkdown(set.arguments[0])) refuse(node);
+      },
+      "CallExpression[callee.property.name='onConflictDoUpdate']"(node) {
+        for (let at = node.callee.object; at; at = at.callee?.object ?? at.object) if (at.type === "CallExpression" && at.callee.property?.name === "insert" && isDecks(at.arguments[0])) refuse(node);
+      },
+      // under another name the lines above would not know it
+      "ImportSpecifier[imported.name='decks']": (node) => { if (node.local.name !== "decks") refuse(node); },
+      "VariableDeclarator[init.name='decks']": refuse,
+      Literal: (node) => { if (typeof node.value === "string") words(node, node.value); },
+      TemplateElement: (node) => words(node, node.value.raw),
+      // sql`update ${decks} …`
+      TemplateLiteral: (node) => { if (node.quasis.some((q, i) => /\bupdate\s+(?:only\s+)?$/i.test(q.value.raw) && isDecks(node.expressions[i]))) refuse(node); },
+    };
+  },
+};
+
+const slidesHaveOneWriter = {
+  name: "webdeck/one-writer",
+  files: oneLog.files,
+  // scripts/ and tests for the reason above
+  ignores: ["scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-draft": { rules: { "one-writer": oneWriter } } },
+  rules: { "webdeck-draft/one-writer": "error" },
+};
+
+const datesMessage = "Write dates with fmtDate from getI18n (@/lib/i18n/server) or useFmt (@/components/i18n), and the day it is with today from @/lib/i18n/server: they use the viewer's time zone. Written without a timeZone, a date is in the server's, hours or a day away from the viewer's.";
+const DATE_PARTS = new Set(["weekday", "era", "year", "month", "day", "dayPeriod", "hour", "minute", "second", "fractionalSecondDigits", "timeZoneName", "hour12", "hourCycle", "dateStyle", "timeStyle"]);
+const keysOf = (node) => (node?.type === "ObjectExpression" ? node.properties.map((p) => p.key?.name ?? text(p.key)) : []);
+const givesZone = (node) => node?.type === "ObjectExpression" && node.properties.some((p) => (p.key?.name ?? text(p.key)) === "timeZone" && p.value.name !== "undefined");
+const isNewDate = (node) => node?.type === "NewExpression" && node.callee.name === "Date";
+
+const partsMessage = "This is a day or time in the server's zone, hours or a day away from the viewer's. Get the day it is with today, and the start of an earlier one with startOfDayBefore, from @/lib/i18n/server; get the moment of a day and time somewhere with momentIn from @/lib/i18n/time-zone. For UTC use getUTC…, setUTC…, Date.UTC or a Z at the end.";
+/** "…T23:59:59", with no Z or +08:00 after it: read in the zone of the machine. A template counts by how it ends. */
+const namesNoZone = (node) => {
+  const end = node?.type === "TemplateLiteral" ? node.quasis.at(-1).value.cooked : text(node);
+  return typeof end === "string" && /\d\d:\d\d(?::\d\d(?:\.\d+)?)?$/.test(end) && !/[+-]\d\d:\d\d$/.test(end);
+};
+
+const zonedDates = {
+  create(context) {
+    const { sourceCode } = context;
+    const refuse = (node) => context.report({ node, message: datesMessage });
+    const refuseParts = (node) => context.report({ node, message: partsMessage });
+    /** Numbers have toLocaleString too, and types are not known here: a date is told by how it was made, its type, its name or its options. */
+    const isDate = (node, options) => {
+      if (isNewDate(node) || keysOf(options).some((k) => DATE_PARTS.has(k))) return true;
+      if (/(?:At|[dD]ate|[eE]xpires|[uU]ntil|[sS]ince)$|^(?:now|today)$/.test(node.name ?? node.property?.name ?? text(node.property) ?? "")) return true;
+      if (node.type !== "Identifier") return false;
+      let scope = sourceCode.getScope(node);
+      while (scope && !scope.set.has(node.name)) scope = scope.upper;
+      return !!scope?.set.get(node.name).defs.some((d) => isNewDate(d.node.init) || (d.name.typeAnnotation && /\bDate\b/.test(sourceCode.getText(d.name.typeAnnotation))));
+    };
+    return {
+      "CallExpression[callee.type='MemberExpression']"(node) {
+        const { object, property, computed } = node.callee;
+        const name = computed ? text(property) : property.name;
+        const options = node.arguments[1];
+        if (/^[gs]et(?:Hours|Minutes|Date|Day|Month|FullYear)$/.test(name) || (object.name === "Date" && name === "parse" && namesNoZone(node.arguments[0]))) refuseParts(node);
+        else if (/^to(?:Date|Time)String$/.test(name)) refuse(node); // these take no time zone
+        else if (/^toLocale(?:Date|Time)String$/.test(name) ? !givesZone(options) : name === "toLocaleString" && !givesZone(options) && isDate(object, options)) refuse(node);
+      },
+      "NewExpression[callee.name='Date']"(node) {
+        const [first] = node.arguments;
+        if (node.arguments.length > 1 || first?.type === "SpreadElement" || namesNoZone(first)) refuseParts(node);
+      },
+      "MemberExpression[object.name='Intl'][property.name='DateTimeFormat']"(node) {
+        if (node.parent.callee !== node || !givesZone(node.parent.arguments[1])) refuse(node);
+      },
+      "VariableDeclarator[init.name='Intl'] > ObjectPattern > Property[key.name='DateTimeFormat']": refuse,
+    };
+  },
+};
+
+const datesInViewersZone = {
+  name: "webdeck/zoned-dates",
+  files: oneLog.files,
+  // time-zone.ts asks the browser which zone it is in; scripts/ and tests for the reason above
+  ignores: ["lib/i18n/time-zone.ts", "scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-dates": { rules: { "zoned-dates": zonedDates } } },
+  rules: { "webdeck-dates/zoned-dates": "error" },
+};
+
+const oneWayOut = {
+  name: "webdeck/one-way-out",
+  files: oneLog.files,
+  // scripts/ and tests for the reason above; lib/test-turns.ts plays the model for tests
+  ignores: ["lib/test-turns.ts", "scripts/**", "**/*.test.ts"],
+  plugins: { webdeck: { rules: { "time-limits": timeLimits } } },
+  rules: { "webdeck/time-limits": "error" },
+};
+
+const aiMessage = "Ask aiState from @/lib/ai/client whether the AI can be used, and tell a failure of the site itself with isSiteProblem or SITE_PROBLEM from @/lib/i18n/errors. A key that is there says nothing about a provider that refuses it.";
+/** Those that have to know before a call whether one can be made at all. The home page locks sending without a key; it says nothing yet of a provider that refuses. */
+const ASK_FOR_KEY = ["lib/ai/vision.ts", "lib/connector/generation.ts", "app/(admin)/slides/actions.ts", "app/(admin)/home/page.tsx"];
+
+const oneAiState = {
+  create(context) {
+    const file = relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/");
+    const refuse = (node) => context.report({ node, message: aiMessage });
+    const words = (node, value) => { if (value === "OPENAI_API_KEY" || value === "ai.unavailable") refuse(node); };
+    return {
+      Identifier: (node) => words(node, node.name),
+      Literal: (node) => words(node, node.value),
+      TemplateElement: (node) => words(node, node.value.cooked),
+      "ImportSpecifier[imported.name='aiConfigured']": (node) => { if (!ASK_FOR_KEY.includes(file)) refuse(node); },
+    };
+  },
+};
+
+const aiStateHasOnePlace = {
+  name: "webdeck/one-ai-state",
+  files: oneLog.files,
+  // the two files that decide, and this one; scripts/ and tests for the reason above, and lib/test-turns.ts plays the model for tests
+  ignores: ["lint-rules.config.mjs", "lib/ai/client.ts", "lib/i18n/errors.ts", "lib/test-turns.ts", "scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-ai": { rules: { "one-state": oneAiState } } },
+  rules: { "webdeck-ai/one-state": "error" },
+};
+
+/** The names in a className, whichever way it is put together. */
+const classesOf = (element, sourceCode) => {
+  const attribute = element.openingElement.attributes.find((a) => a.name?.name === "className");
+  return attribute ? sourceCode.getText(attribute.value).split(/[\s"'`{}]+/) : [];
+};
+
+const noStrips = {
+  create(context) {
+    const { sourceCode } = context;
+    return {
+      JSXElement(node) {
+        const own = classesOf(node, sourceCode);
+        if (!own.includes("flex-1") || own.some((c) => c.startsWith("min-w-") && c !== "min-w-0")) return;
+        const row = sourceCode.getAncestors(node).findLast((a) => a.type === "JSXElement");
+        if (row && classesOf(row, sourceCode).includes("flex-wrap")) context.report({ node: node.openingElement, message: "Give this a least width (min-w-40), or flex-auto for a short text: flex-1 counts as no width at all when a flex-wrap row decides whether to wrap, so on a phone it is squeezed to a strip instead." });
+      },
+    };
+  },
+};
+
+const roomForText = {
+  name: "webdeck/room-for-text",
+  files: ["**/*.{jsx,tsx}"],
+  plugins: { layout: { rules: { "no-strips": noStrips } } },
+  rules: { "layout/no-strips": "error" },
+};
+
+export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, datesInViewersZone, aiStateHasOnePlace];
+
+const lintRules = [
+  { ignores: [".next/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },
+  { files: ["**/*.{ts,tsx,mts,cts}"], languageOptions: { parser } },
+  ...rules,
+];
+
+export default lintRules;

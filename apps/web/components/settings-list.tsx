@@ -15,15 +15,15 @@ export function SettingsSection({ title, description, children }: { title: React
   );
 }
 
-/** One setting: its name (and a line under it) on the left, its value and control on the right. */
+/** One setting: its name (and a line under it) on the left, its value and control on the right, or below when both do not fit. */
 export function SettingsRow({ label, sub, children }: { label: ReactNode; sub?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="flex min-h-[60px] flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3">
-      <div className="min-w-0 flex-1">
+    <div className="flex min-h-[60px] flex-wrap items-center justify-between gap-x-6 gap-y-2 py-3 wrap-anywhere">
+      <div className={sub ? "min-w-40 flex-1" : "flex-auto"}>
         <div className="text-sm text-text">{label}</div>
-        {sub && <div className="mt-0.5 break-words text-[13px] leading-[1.5] text-muted">{sub}</div>}
+        {sub && <div className="mt-0.5 text-[13px] leading-[1.5] text-muted">{sub}</div>}
       </div>
-      {children && <div className="flex shrink-0 items-center gap-3 text-sm text-muted">{children}</div>}
+      {children && <div className="ml-auto flex min-w-0 items-center gap-3 text-sm text-muted">{children}</div>}
     </div>
   );
 }

@@ -1,15 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { decks, deckTranslations } from "@/lib/db/schema";
-import { requireMembership } from "@/lib/tenant";
-import { renderDeckHtml, sourceFileNames } from "@/lib/publish";
+import { deckTranslations } from "@/lib/db/schema";
+import { requireProject } from "@/lib/tenant";
+import { draftForReaders } from "@/lib/publish";
+import { framingPage, htmlDownload, slidesResponse } from "@/lib/html-response";
 import { pageDocUrl } from "@/lib/pages/doc";
 import { frameWrapper, wrapperCsp } from "@/lib/pages/frame";
 import { accessFor, requireLevel } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
 import { protectHtml } from "@/lib/slides/sharing";
-import { loadDeckData } from "@/lib/slides/store";
+import { watermarkFor } from "@/lib/slides/watermark";
 import { appUrl } from "@/lib/urls";
 import { getLang } from "@/lib/i18n/server";
 
@@ -17,22 +18,20 @@ export const dynamic = "force-dynamic";
 
 /**
  * Preview of the current draft (or one of its translations, `?lang=`) as the reader would see it, without tracking.
- * Slides need view level and render with their numbers; `?download=1` returns the file (download level), and people
- * who may not download get the view-only guard, and the watermark when the space or company turns it on.
+ * Slides need view level and render with their numbers; `?download=1` returns the file (download level), with the source
+ * names under its charts only for `&sources=1`, and people who may not download get the view-only guard, and the watermark when the space or company turns it on.
  * Free pages need view level and frame their current version.
  */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const m = await requireMembership();
   const { id } = await ctx.params;
-  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck) return NextResponse.json({ error: "not found" }, { status: 404 });
+  const m = await requireProject(id);
+  if (!m) return NextResponse.json({ error: "not found" }, { status: 404 });
+  const { deck } = m;
   if (deck.kind === "page") {
     try { await requireLevel(m.user.id, m.org.id, deck, "view"); } catch { return NextResponse.json({ error: "not found" }, { status: 404 }); }
     if (!deck.currentVersionId) return NextResponse.json({ error: "no content" }, { status: 404 });
     const src = await pageDocUrl(deck.currentVersionId, true, 60 * 60_000, undefined, await getLang());
-    return new NextResponse(frameWrapper({ title: deck.title, lang: deck.lang, src }), {
-      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", "content-security-policy": wrapperCsp(new URL(appUrl("")).origin) },
-    });
+    return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": "private, no-store" } });
   }
 
   const access = await accessFor(m.user.id, m.org.id, deck);
@@ -47,12 +46,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     if (!t) return NextResponse.json({ error: "no translation" }, { status: 404 });
     markdown = t.markdown; l = lang;
   }
-  const [data, names] = await Promise.all([loadDeckData(deck.id), sourceFileNames(deck.id)]);
-  const { html } = renderDeckHtml({ ...deck, lang: l }, m.org, markdown, undefined, data, undefined, names);
-  if (download) {
-    const file = encodeURIComponent(`${deck.title || "slides"}.html`);
-    return new NextResponse(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", "content-disposition": `attachment; filename="slides.html"; filename*=UTF-8''${file}` } });
-  }
-  const watermark = access.space?.watermark || access.docDefaults.watermark ? { name: m.user.name || m.user.email, date: new Date().toLocaleDateString("en-CA") } : null;
-  return new NextResponse(protectHtml(html, { viewOnly: !canDownload, watermark }), { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" } });
+  const html = await draftForReaders({ ...deck, lang: l, markdown }, m.org, { sources: download && req.nextUrl.searchParams.get("sources") === "1" });
+  if (download) return htmlDownload(html, `${deck.title || "slides"}.html`);
+  const watermark = await watermarkFor(m.user, access);
+  return slidesResponse(protectHtml(html, { viewOnly: !canDownload, watermark }), { headers: { "cache-control": "private, no-store" } });
 }

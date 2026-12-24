@@ -19,13 +19,6 @@ export function translate(lang: Lang, s: string, vars?: Vars) {
 }
 export const makeT = (lang: Lang): T => (s, vars) => translate(lang, s, vars);
 
-/** For messages built as "前缀：detail" (errors from actions/APIs): translate the prefix, and the detail when the dictionary has it. */
-export function translateMsg(lang: Lang, s: string) {
-  if (lang === "zh" || DICT[s]) return translate(lang, s);
-  const i = s.indexOf("：");
-  return i > 0 ? `${translate(lang, s.slice(0, i))}: ${DICT[s.slice(i + 1)] ?? s.slice(i + 1)}` : s;
-}
-
 /** Device strings are stored in Chinese by lib/ua.ts ("手机 · iOS 微信"); translate their tokens. */
 const DEVICE_EN: Record<string, string> = { 手机: "Phone", 平板: "Tablet", 电脑: "Desktop", 微信: "WeChat", 其他: "Other", 浏览器: "Browser", 未知: "Unknown" };
 export const deviceLabel = (lang: Lang, d?: string | null) => {
@@ -40,13 +33,16 @@ export function countryLabel(lang: Lang, c?: string | null) {
   catch { return lang === "zh" ? COUNTRY_ZH[c] ?? c : c; }
 }
 
-export function makeFmt(lang: Lang) {
+/** "2026-12-23": the day a moment falls on in a time zone. */
+export const dayIn = (timeZone: string, d: Date) => d.toLocaleDateString("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", timeZone });
+
+export function makeFmt(lang: Lang, timeZone: string) {
   const en = lang === "en";
   return {
     fmtDate(d: Date | string | null | undefined, withTime = true) {
       if (!d) return "—";
       const x = typeof d === "string" ? new Date(d) : d;
-      return x.toLocaleString(en ? "en-GB" : "zh-CN", { month: en ? "short" : "numeric", day: "numeric", ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}), hour12: false });
+      return x.toLocaleString(en ? "en-GB" : "zh-CN", { month: en ? "short" : "numeric", day: "numeric", ...(withTime ? { hour: "2-digit", minute: "2-digit" } : {}), hour12: false, timeZone });
     },
     fmtDuration(ms: number) {
       if (!ms || ms < 1000) return en ? "<1 s" : "<1 秒";

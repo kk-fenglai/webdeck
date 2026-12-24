@@ -1,16 +1,25 @@
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { glossary, knowledgeFiles, productCards } from "@/lib/db/schema";
+import { glossary, knowledgeFiles, productCards, type CardSource } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
-import { aiAvailable, MOCK } from "@/lib/ai/client";
-import { storageMode } from "@/lib/storage";
+import { aiState, MOCK } from "@/lib/ai/client";
+import { noCardsReason } from "@/lib/ai/extract";
+import { reextractWarnings } from "@/lib/knowledge/reextract-warning";
+import { FIELD_LABELS, SPEC_FIELD } from "@/lib/knowledge/cards";
+import { internalFields, isInternalName } from "@/lib/knowledge/internal";
+import { sheetName, sourcePlace } from "@/lib/knowledge/source-place";
 import { LANGS } from "@/lib/templates";
 import { Empty, Field, PageHeader, Tabs } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
-import { translateMsg } from "@/lib/i18n/core";
+import { InSpace } from "@/components/shell/in-space";
 import { ConfirmButton } from "@/components/client";
-import { addTerm, approveAll, createCard, deleteCard, deleteFile, importUrl, reextract, removeTerm, setApproved, updateCard } from "./actions";
+import { addColumnBack, approveAll, createCard, deleteCard, deleteFile, importUrl, reextract, removeTerm, setApproved, updateCard } from "./actions";
+import { SpecRows } from "./spec-rows";
+import { TermForm } from "./term-form";
 import { UploadForm } from "./upload-form";
+import { FormCheck, FormInput, SaveButton, SaveForm } from "@/components/save-form";
+import { cardFields } from "@/lib/form-fields";
+import { errorInUrl, saidNow, sentence } from "@/lib/i18n/errors";
 
 export async function generateMetadata() { return { title: (await getI18n()).t("知识库") }; }
 export const dynamic = "force-dynamic";
@@ -21,24 +30,50 @@ const STATUS: Record<string, [string, string]> = { uploaded: ["排队中", "bg-s
 
 export default async function Knowledge({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const m = await requireMembership();
+  const space = m.org.id;
   const sp = await searchParams;
-  const { t, lang, fmtDate } = await getI18n();
+  const error = errorInUrl(sp.error);
+  const [{ t, lang, fmtDate }, ai] = await Promise.all([getI18n(), aiState()]);
   const tab = sp.tab ?? "files";
   const files = await db.select().from(knowledgeFiles).where(and(eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.purpose, "knowledge"))).orderBy(desc(knowledgeFiles.createdAt));
   const cards = await db.select().from(productCards).where(eq(productCards.orgId, m.org.id)).orderBy(desc(productCards.updatedAt));
   const terms = await db.select().from(glossary).where(eq(glossary.orgId, m.org.id)).orderBy(glossary.term);
   const fileName = new Map(files.map((f) => [f.id, f.name]));
+  const fileById = new Map(files.map((f) => [f.id, f]));
+  const source = (s?: CardSource | null) => {
+    if (!s) return null;
+    const file = fileById.get(s.fileId);
+    return <Src s={s} place={sourcePlace(t, { file: s.fileName ?? "", kind: file?.kind, page: s.page, sheet: sheetName(file, s.page) })} />;
+  };
+  const cardLabels = {
+    ...Object.fromEntries(Object.entries({ ...FIELD_LABELS, model: "型号", category: "类别", description: "一句话描述" }).map(([k, v]) => [k, { label: t(v) }])),
+    approved: { label: t("已审核"), as: "box" as const },
+  };
   const approved = cards.filter((c) => c.approved).length;
+  const warnings = reextractWarnings(cards);
   const isAdmin = m.member.role === "admin";
+  const list = (names: string[]) => [...new Set(names)].join(lang === "zh" ? "、" : ", ");
+  /** What each card holds that looks internal, by the names the card shows. */
+  const internal = new Map(cards.map((c) => [c.id, internalFields(c).map((f) => (f.startsWith(SPEC_FIELD) ? f.slice(SPEC_FIELD.length) : t(FIELD_LABELS[f])))]));
+  /** One click approves the ordinary cards; the ones with internal details have a button of their own that says what they hold. */
+  const approveButtons = (of: typeof cards, fileId?: string) => {
+    const pending = of.filter((c) => !c.approved);
+    const held = pending.filter((c) => internal.get(c.id)!.length);
+    const file = fileId && <input type="hidden" name="fileId" value={fileId} />;
+    return isAdmin && <>
+      {held.length < pending.length && <form action={approveAll.bind(null, space)}>{file}<button className="btn-ghost h-8" type="submit">{t("全部标为已审核")}</button></form>}
+      {held.length > 0 && <form action={approveAll.bind(null, space)}>{file}<input type="hidden" name="internal" value="1" /><ConfirmButton confirm={t("这 {n} 张卡片含内部信息：{names}。标为已审核后，AI 可能把它写进给客户的内容。确定全部通过？", { n: held.length, names: list(held.flatMap((c) => internal.get(c.id)!)) })} className="btn-ghost h-8" type="submit">{t("通过含内部信息的 {n} 张", { n: held.length })}</ConfirmButton></form>}
+    </>;
+  };
 
   return (
-    <>
+    <InSpace space={space}>
       <PageHeader title={t("知识库")} eyebrow={m.org.name}>
-        {t("把产品目录、报价单、公司介绍喂进来，agent 只会引用这里「已审核」的事实。")}{!aiAvailable() && <span className="ml-2 pill ">{t("未配置 AI 密钥：PDF / PPT 不会自动抽取，Excel / CSV 仍可解析")}</span>}{MOCK && <span className="ml-2 pill ">{t("AI mock 模式")}</span>}
+        {t("把产品目录和报价单传上来，整理成产品卡片。AI 写页面时会引用与要求相关、「已审核」的卡片；幻灯片里引用的数字，可以在工作台的「数据」里看到来源。")}{MOCK && <span className="ml-2 pill ">{t("AI mock 模式")}</span>}
       </PageHeader>
-      {sp.error && <p className="mb-4 note-warn">{translateMsg(lang, sp.error)}</p>}
+      {ai !== "ok" && <p className="mb-4 note-warn">{t("AI 暂时用不了，现在只有 Excel 和 CSV 能整理出产品卡片。PDF、PPT、Word 和网页会显示「失败」，请等 AI 恢复后再传。这不是你的问题；如果一直这样，请联系技术支持。")}</p>}
+      {error && <p className="mb-4 note-warn">{sentence(lang, error)}</p>}
       {sp.queued && <p className="mb-4 note">{t("已收到，正在后台抽取产品卡片。刷新页面查看进度。")}</p>}
-      {sp.saved && <p className="mb-4 note">{t("卡片已保存。")}</p>}
 
       <div className="mb-6 grid gap-6 sm:grid-cols-3">
         <div className="border-l border-line py-1 pl-4"><div className="text-[24px] leading-none">{files.length}</div><div className="mt-2 text-[14px] text-muted">{t("资料文件")}</div></div>
@@ -49,9 +84,9 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
       <Tabs base="/knowledge" current={tab} tabs={[{ key: "files", label: `${t("资料")} (${files.length})` }, { key: "cards", label: `${t("产品卡片")} (${cards.length})` }, { key: "glossary", label: `${t("术语表")} (${terms.length})` }]} />
 
       {tab === "files" && (
-        <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_360px]">
           <section className="card p-0">
-            {files.length === 0 ? <div className="p-6"><Empty title={t("还没有资料")}>{t("上传一份产品目录 PDF 或报价 Excel，几分钟后这里会出现产品卡片。")}</Empty></div> : (
+            {files.length === 0 ? <div className="p-6"><Empty title={t("还没有资料")}>{t(ai === "ok" ? "上传一份产品目录 PDF 或报价 Excel，几分钟后刷新页面，就能在「产品卡片」里看到结果。" : "现在请先传 Excel 或 CSV 报价单，表头里要有「型号」「产品型号」或「货号」这样一列。传完刷新页面，就能在「产品卡片」里看到结果。")}</Empty></div> : (
               <ul className="divide-y divide-line">
                 {files.map((f) => {
                   const [st, cls] = STATUS[f.status];
@@ -59,12 +94,26 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                     <li key={f.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-[14px]">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2"><span className="pill">{t(KIND[f.kind])}</span><span className="truncate font-medium">{f.kind === "url" ? <a href={f.sourceUrl!} target="_blank" rel="noopener" className="hover:text-text">{f.name}</a> : <a href={`/api/files/${f.id}`} target="_blank" className="hover:text-text">{f.name}</a>}</span></div>
-                        <div className="mt-0.5 text-[12px] text-muted">{t(f.kind === "xlsx" ? "{n} 个工作表" : "{n} 页", { n: f.pageCount })} · {(f.size / 1024).toFixed(0)} KB · {fmtDate(f.createdAt)} · <span className={`pill ${cls}`}>{t(st)}</span>{f.status === "ready" && ` · ${t("{n} 张卡片", { n: f.cardsExtracted })}`}{f.error && <span className="text-text"> · {translateMsg(lang, f.error)}</span>}</div>
+                        <div className="mt-0.5 text-[12px] text-muted">{f.kind !== "csv" && `${t(f.kind === "xlsx" ? "{n} 个工作表" : "{n} 页@file", { n: f.pageCount })} · `}{(f.size / 1024).toFixed(0)} KB · {fmtDate(f.createdAt)} · <span className={`pill ${cls}`}>{t(st)}</span>{f.status === "ready" && ` · ${t("{n} 张卡片", { n: f.cardsExtracted })}`}{f.error && f.error.code !== "cards.skipped" && <span className="text-text"> · {sentence(lang, saidNow(f.error, ai))}</span>}</div>
+                        {f.status === "ready" && f.cardsExtracted === 0 && <div className="mt-1 text-[12px]">{t(noCardsReason(f))}</div>}
+                        {f.error?.code === "cards.skipped" && (
+                          <div className="mt-2 text-[12px]">
+                            {t("下面的内容像内部信息，没有收进产品卡片。能给客户看的，可以加回来。")}
+                            <ul className="mt-1 space-y-1">
+                              {f.error.params.columns.map((column) => (
+                                <li key={column} className="flex flex-wrap items-center gap-2">
+                                  <span className="min-w-0 font-medium wrap-anywhere">{column}</span>
+                                  {isInternalName(column) && <form action={addColumnBack.bind(null, space)}><input type="hidden" name="fileId" value={f.id} /><input type="hidden" name="column" value={column} /><ConfirmButton confirm={t("把「{name}」加进产品卡片？这个文件会重新抽取，手工改过的内容会丢失，卡片都要重新审核。审核后，AI 可能把它写进给客户的内容。", { name: column })} className="btn-ghost h-7 px-3" type="submit">{t("加回来")}</ConfirmButton></form>}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
                       </div>
-                      <div className="flex gap-2">
-                        {f.status === "ready" && f.cardsExtracted > 0 && isAdmin && <form action={approveAll}><input type="hidden" name="fileId" value={f.id} /><button className="btn-ghost h-8" type="submit">{t("全部标为已审核")}</button></form>}
-                        {(f.status === "ready" || f.status === "failed") && <form action={reextract}><input type="hidden" name="fileId" value={f.id} /><button className="btn-ghost h-8" type="submit">{t("重新抽取")}</button></form>}
-                        <form action={deleteFile}><input type="hidden" name="fileId" value={f.id} /><ConfirmButton confirm={t("删除「{name}」及其抽取的卡片？", { name: f.name })} className="btn-ghost h-8" type="submit">{t("删除")}</ConfirmButton></form>
+                      <div className="flex flex-wrap gap-2">
+                        {f.status === "ready" && approveButtons(cards.filter((c) => c.fileId === f.id), f.id)}
+                        {(f.status === "ready" || f.status === "failed") && <form action={reextract.bind(null, space)}><input type="hidden" name="fileId" value={f.id} />{warnings.has(f.id) ? <ConfirmButton confirm={t(warnings.get(f.id)!)} className="btn-ghost h-8" type="submit">{t("重新抽取")}</ConfirmButton> : <button className="btn-ghost h-8" type="submit">{t("重新抽取")}</button>}</form>}
+                        <form action={deleteFile.bind(null, space)}><input type="hidden" name="fileId" value={f.id} /><ConfirmButton confirm={t("删除「{name}」及其抽取的卡片？", { name: f.name })} className="btn-ghost h-8" type="submit">{t("删除")}</ConfirmButton></form>
                       </div>
                     </li>
                   );
@@ -73,13 +122,12 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
             )}
           </section>
           <aside className="space-y-4">
-            <UploadForm />
-            <form action={importUrl} className="card space-y-4">
+            <UploadForm space={space} />
+            <form action={importUrl.bind(null, space)} className="card space-y-4">
               <div className="label">{t("导入网页")}</div>
               <Field label={t("网址")}><input name="url" className="input" placeholder="https://www.yourcompany.com/products" /></Field>
               <button className="btn-ghost" type="submit">{t("抓取")}</button>
             </form>
-            <p className="px-1 text-[12px] text-muted">{t("文件存储：")}{t(storageMode === "s3" ? "对象存储" : "数据库（开发模式，上线请配置 S3 兼容存储）")}</p>
           </aside>
         </div>
       )}
@@ -87,8 +135,8 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
       {tab === "cards" && (
         <div className="space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-[14px] text-muted">{t("未审核的卡片默认不会被 agent 引用。点开卡片可以逐字段修改；修改后的值失去原始来源标记。")}</p>
-            {isAdmin && cards.some((c) => !c.approved) && <form action={approveAll}><button className="btn-ghost h-8" type="submit">{t("全部标为已审核")}</button></form>}
+            <p className="text-[14px] text-muted">{t("未审核的卡片不会被 AI 引用。点开卡片可以逐字段修改；修改后的值失去原始来源标记。")}</p>
+            <div className="flex flex-wrap gap-2">{approveButtons(cards)}</div>
           </div>
           {cards.length === 0 ? <Empty title={t("还没有产品卡片")}>{t("上传资料后自动生成，或者在下方手工录入一张。")}</Empty> : (
             <ul className="space-y-3">
@@ -99,49 +147,44 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                       <div className="min-w-0">
                         <span className="text-[14px]">{c.model}</span> <span className="font-medium">{c.name}</span>{c.category && <span className="ml-2 text-muted">{c.category}</span>}
                         <div className="mt-0.5 text-[12px] text-muted">{[c.priceRange && `${t("价格")} ${c.priceRange.value}`, c.moq && `MOQ ${c.moq.value}`, c.leadTime && `${t("交期")} ${c.leadTime.value}`, c.certs && `${t("认证")} ${c.certs.value.join(", ")}`].filter(Boolean).join(" · ") || t("缺少价格 / MOQ / 交期")} · {t("{n} 个参数", { n: Object.keys(c.specs).length })} · {t("来源")} {c.fileId ? fileName.get(c.fileId) ?? t("已删除的文件") : t("手工录入")}</div>
+                        {internal.get(c.id)!.length > 0 && <div className="mt-1 text-[12px] font-semibold wrap-anywhere">{t("含内部信息：{names}", { names: list(internal.get(c.id)!) })}</div>}
                       </div>
-                      <form action={setApproved}><input type="hidden" name="cardId" value={c.id} /><input type="hidden" name="approved" value={c.approved ? "0" : "1"} /><button type="submit" className={`pill ${c.approved ? "bg-surface text-text" : "bg-surface text-text"}`}>{t(c.approved ? "已审核" : "待审核 · 点击通过")}</button></form>
+                      <form action={setApproved.bind(null, space)}><input type="hidden" name="cardId" value={c.id} /><input type="hidden" name="approved" value={c.approved ? "0" : "1"} />{!c.approved && internal.get(c.id)!.length > 0
+                        ? <ConfirmButton type="submit" className="pill bg-surface text-text" confirm={t("这张卡片含内部信息：{names}。标为已审核后，AI 可能把它写进给客户的内容。确定通过？", { names: list(internal.get(c.id)!) })}>{t("待审核 · 点击通过")}</ConfirmButton>
+                        : <button type="submit" className={`pill ${c.approved ? "bg-surface text-text" : "bg-surface text-text"}`}>{t(c.approved ? "已审核" : "待审核 · 点击通过")}</button>}</form>
                     </summary>
-                    <form action={updateCard} className="space-y-4 border-t border-line px-5 py-4">
-                      <input type="hidden" name="cardId" value={c.id} />
+                    <form id={`delete-${c.id}`} action={deleteCard.bind(null, space)}><input type="hidden" name="cardId" value={c.id} /></form>
+                    <SaveForm fields={cardFields(c)} labels={cardLabels} save={updateCard.bind(null, space, c.id)} className="space-y-4 border-t border-line px-5 py-4">
                       <div className="grid gap-4 sm:grid-cols-3">
-                        <Field label={t("型号")}><input name="model" className="input" defaultValue={c.model} /></Field>
-                        <Field label={t("名称")}><input name="name" className="input" defaultValue={c.name} /></Field>
-                        <Field label={t("类别")}><input name="category" className="input" defaultValue={c.category ?? ""} /></Field>
+                        <Field label={t("型号")}><FormInput name="model" className="input" /></Field>
+                        <Field label={t("名称")}><FormInput name="name" className="input" /></Field>
+                        <Field label={t("类别")}><FormInput name="category" className="input" /></Field>
                       </div>
-                      <Field label={t("一句话描述")}><input name="description" className="input" defaultValue={c.description ?? ""} /></Field>
+                      <Field label={t("一句话描述")}><FormInput name="description" className="input" /></Field>
                       <div className="grid gap-4 sm:grid-cols-4">
                         {(["priceRange", "moq", "leadTime", "packing"] as const).map((k) => (
-                          <Field key={k} label={<>{t({ priceRange: "价格", moq: "MOQ", leadTime: "交期", packing: "包装" }[k])} <Src s={c[k]?.source} /></>}><input name={k} className="input" defaultValue={c[k]?.value ?? ""} /></Field>
+                          <Field key={k} label={<>{t({ priceRange: "价格", moq: "MOQ", leadTime: "交期", packing: "包装" }[k])} {source(c[k]?.source)}</>}><FormInput name={k} className="input" /></Field>
                         ))}
                       </div>
-                      <Field label={<>{t("认证（逗号分隔）")}<Src s={c.certs?.source} /></>}><input name="certs" className="input" defaultValue={c.certs?.value.join(", ") ?? ""} /></Field>
+                      <Field label={<>{t("认证（逗号分隔）")}{source(c.certs?.source)}</>}><FormInput name="certs" className="input" /></Field>
                       <div>
                         <div className="label mb-2">{t("参数")}</div>
-                        <div className="grid gap-2 sm:grid-cols-2">
-                          {[...Object.entries(c.specs), ["", { value: "" }] as const].slice(0, 20).map(([k, v], i) => (
-                            <div key={i} className="flex items-center gap-2 text-[14px]">
-                              <input name={`spec_key_${i}`} defaultValue={k} placeholder={t("参数名")} className="input !w-[40%]" />
-                              <input name={`spec_val_${i}`} defaultValue={v.value} placeholder={t("值")} className="input" />
-                              <Src s={(v as { source?: { fileId: string; page?: number; quote?: string; fileName?: string } }).source} />
-                            </div>
-                          ))}
-                        </div>
+                        <SpecRows sources={Object.fromEntries(Object.entries(c.specs).map(([k, v]) => [k, source(v.source)]))} />
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-3">
-                        <label className="flex items-center gap-2 text-[14px]"><input type="checkbox" name="approved" defaultChecked={c.approved} /> {t("已审核，agent 可以引用")}</label>
+                        <label className="flex items-center gap-2 text-[14px]"><FormCheck name="approved" /> {t("已审核，AI 可以引用")}</label>
                         <div className="flex gap-2">
-                          <button className="btn-primary h-8" type="submit">{t("保存")}</button>
-                          <button className="btn-ghost h-8" type="submit" formAction={deleteCard}>{t("删除卡片")}</button>
+                          <SaveButton className="btn-primary h-8">{t("保存")}</SaveButton>
+                          <button className="btn-ghost h-8" type="submit" form={`delete-${c.id}`}>{t("删除卡片")}</button>
                         </div>
                       </div>
-                    </form>
+                    </SaveForm>
                   </details>
                 </li>
               ))}
             </ul>
           )}
-          <form action={createCard} className="card space-y-4">
+          <form action={createCard.bind(null, space)} className="card space-y-4">
             <div className="label">{t("手工录入一张卡片")}</div>
             <div className="grid gap-4 sm:grid-cols-3">
               <Field label={t("型号")}><input name="model" required className="input" /></Field>
@@ -167,30 +210,31 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
               <table className="w-full text-[14px]">
                 <thead><tr className="label text-left"><th className="px-5 py-3 font-normal">{t("术语")}</th><th className="px-5 py-3 font-normal">{t("固定译法")}</th><th className="px-5 py-3 font-normal"></th></tr></thead>
                 <tbody>{terms.map((g) => (
-                  <tr key={g.id} className="border-t border-line"><td className="px-5 py-2 font-medium">{g.term}</td><td className="px-5 py-2 text-muted">{Object.entries(g.translations).map(([l, v]) => `${l}: ${v}`).join(" · ") || t("各语言原样保留")}{g.note && <span className="ml-2 text-muted">{g.note}</span>}</td><td className="px-5 py-2 text-right"><form action={removeTerm}><input type="hidden" name="termId" value={g.id} /><button className="btn-ghost h-7" type="submit">{t("删除")}</button></form></td></tr>
+                  <tr key={g.id} className="border-t border-line"><td className="px-5 py-2 font-medium">{g.term}</td><td className="px-5 py-2 text-muted">{Object.entries(g.translations).map(([l, v]) => `${l}: ${v}`).join(" · ") || t("各语言原样保留")}{g.note && <span className="ml-2 text-muted">{g.note}</span>}</td><td className="px-5 py-2 text-right"><form action={removeTerm.bind(null, space)}><input type="hidden" name="termId" value={g.id} /><button className="btn-ghost h-7" type="submit">{t("删除")}</button></form></td></tr>
                 ))}</tbody>
               </table>
             )}
           </section>
-          <form action={addTerm} className="card space-y-4">
+          <TermForm space={space}>
             <div className="label">{t("添加术语")}</div>
             <Field label={t("术语（原文）")}><input name="term" required className="input" placeholder={t("K-Series / E1 板材 / Kaiyue")} /></Field>
             <div className="grid grid-cols-2 gap-3">
               {LANGS.filter((l) => l.code !== "zh-CN").map((l) => <Field key={l.code} label={l.label}><input name={`t_${l.code}`} className="input" placeholder={t("留空 = 原样保留")} /></Field>)}
             </div>
             <Field label={t("备注")}><input name="note" className="input" /></Field>
-            <button className="btn-primary" type="submit">{t("保存")}</button>
-          </form>
+          </TermForm>
         </div>
       )}
-    </>
+    </InSpace>
   );
 }
 
-function Src({ s }: { s?: { fileId: string; page?: number; quote?: string; fileName?: string } | null }) {
-  if (!s) return null;
-  const label = `${s.fileName ?? "src"}${s.page ? ` p.${s.page}` : ""}`;
+/** One line. The place in the file matters most: a long file name is cut first, and a phone leaves it to the card's heading. */
+function Src({ s, place }: { s: CardSource; place: string | null }) {
+  const name = s.fileName ?? "src";
   const href = s.fileId ? `/api/files/${s.fileId}${s.page ? `#page=${s.page}` : ""}` : undefined;
-  const el = <span className="ml-1 inline-block rounded border border-line px-1 text-[12px] normal-case text-muted" title={s.quote ?? label}>{label}</span>;
-  return href ? <a href={href} target="_blank" rel="noopener">{el}</a> : el;
+  const box = "ml-1 inline-flex max-w-[140px] shrink-0 rounded border border-line px-1 align-bottom text-[12px] sm:max-w-[172px] normal-case text-muted";
+  const text = <><span className={`min-w-0 truncate ${place ? "max-sm:hidden" : ""}`}>{name}</span>{place && <span className="max-w-[min(100%,150px)] shrink-0 truncate"><span className="whitespace-pre max-sm:hidden"> · </span>{place}</span>}</>;
+  const title = [[name, place].filter(Boolean).join(" · "), s.quote].filter(Boolean).join("\n");
+  return href ? <a href={href} target="_blank" rel="noopener" title={title} className={box}>{text}</a> : <span title={title} className={box}>{text}</span>;
 }

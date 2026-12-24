@@ -1,46 +1,57 @@
 import { NextRequest, NextResponse } from "next/server";
-import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { deckSources, decks, knowledgeFiles } from "@/lib/db/schema";
-import { currentMembership } from "@/lib/tenant";
+import { deckSources, knowledgeFiles } from "@/lib/db/schema";
+import { describeReadError } from "@/lib/errors";
+import { currentProject, currentUser } from "@/lib/tenant";
 import { requireLevel } from "@/lib/slides/permissions";
+import { chooseInternal, internalColumnsOf, type InternalColumns } from "@/lib/slides/internal-choice";
+import { removeFile } from "@/lib/slides/remove-file";
+import { internalNames } from "@/lib/slides/withheld";
 import { kindFromName } from "@/lib/extract/text";
 import { takeUpload } from "@/lib/uploads";
 import { readUpload } from "@/lib/ai/vision";
+import { msg, type Message, type Refused } from "@/lib/i18n/errors";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
-/**
- * Attaches an uploaded file ({ key } from /api/uploads) to a slides or free page chat: extracts text, picture descriptions and spreadsheet cells synchronously, and links it
- * to the deck through deck_sources. Its purpose keeps it out of the knowledge base, and no product-card extraction is run.
- */
-export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const m = await currentMembership();
-  if (!m) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+/** The project with the caller, who may edit it, or the answer that refuses them. */
+async function editor(ctx: { params: Promise<{ id: string }> }) {
+  if (!(await currentUser())) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const { id } = await ctx.params;
-  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck) return NextResponse.json({ error: "not found" }, { status: 404 });
+  const m = await currentProject(id);
+  if (!m) return NextResponse.json({ error: "not found" }, { status: 404 });
   try {
-    await requireLevel(m.user.id, m.org.id, deck, "edit");
+    await requireLevel(m.user.id, m.org.id, m.deck, "edit");
   } catch {
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
+  return m;
+}
 
+/**
+ * Attaches an uploaded file ({ key } from /api/uploads) to a slides or free page chat: extracts text, picture descriptions and spreadsheet cells synchronously, and links it
+ * to the deck through deck_sources. Its purpose keeps it out of the knowledge base, and no product-card extraction is run.
+ * `internal` names the columns that look internal, which the AI is not given until the project includes them (PATCH).
+ */
+export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const m = await editor(ctx);
+  if (m instanceof NextResponse) return m;
+  const { deck } = m;
   const { key } = await req.json().catch(() => ({}));
   const f = await takeUpload(m.org.id, key);
-  if (!f) return NextResponse.json({ error: "文件没有上传成功，请重试" }, { status: 400 });
+  if (!f) return NextResponse.json({ error: msg("upload.missing") } satisfies Refused, { status: 400 });
 
   let kind = kindFromName(f.name, f.mime ?? "");
   const data = f.data;
   let content: Pick<Awaited<ReturnType<typeof readUpload>>, "pages" | "sheets"> = { pages: [], sheets: null };
   let status: "uploaded" | "failed" = "uploaded";
-  let error: string | null = null;
+  let error: Message | null = null;
   try {
     const read = await readUpload(data, f.name, { orgId: m.org.id, userId: m.user.id });
     content = read;
     kind = read.kind;
-  } catch (e) { status = "failed"; error = `读取失败：${(e as Error).message}`; }
+  } catch (e) { status = "failed"; error = describeReadError(e, { stage: "read upload", deck: deck.id }); }
 
   const [row] = await db.insert(knowledgeFiles).values({
     orgId: m.org.id, name: f.name, kind, mime: f.mime, size: data.byteLength, storageKey: key,
@@ -48,5 +59,32 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     purpose: "report", status, error, uploadedBy: m.user.id, // kind-audit:ok
   }).returning();
   await db.insert(deckSources).values({ deckId: deck.id, fileId: row.id }).onConflictDoNothing();
-  return NextResponse.json({ fileId: row.id, name: row.name, status: row.status, error: row.error });
+  const columns = internalNames(row.sheets);
+  const internal: InternalColumns | null = columns.length ? { columns, included: false } : null;
+  return NextResponse.json({ fileId: row.id, name: row.name, status: row.status, error: row.error, internal } satisfies Refused);
+}
+
+/** { fileId, include }: whether the AI is given the internal columns of an attached file, from this project's next turn on. */
+export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const m = await editor(ctx);
+  if (m instanceof NextResponse) return m;
+  const { fileId, include } = await req.json().catch(() => ({}));
+  if (typeof fileId !== "string" || typeof include !== "boolean") return NextResponse.json({ error: "bad request" }, { status: 400 });
+  if (!(await chooseInternal(m.deck.id, fileId, include))) return NextResponse.json({ error: msg("source.choice") } satisfies Refused, { status: 409 });
+  return NextResponse.json({ internal: (await internalColumnsOf(m.deck.id))[fileId] ?? null });
+}
+
+/**
+ * { fileId, deletes }: takes a file out of the project's sources (removeFile), and answers where its figures are still shown.
+ * `deletes` is what the person agreed to: that the file is deleted for good, or that it is not. Without it, or when it is
+ * no longer so, nothing changes and the answer is 409 with { deletes } as it is now.
+ */
+export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const m = await editor(ctx);
+  if (m instanceof NextResponse) return m;
+  const { fileId, deletes } = await req.json().catch(() => ({}));
+  if (typeof fileId !== "string") return NextResponse.json({ error: "bad request" }, { status: 400 });
+  const removed = await removeFile(m.deck.id, fileId, typeof deletes === "boolean" ? deletes : null);
+  if (removed === "busy") return NextResponse.json({ error: msg("source.busy") } satisfies Refused, { status: 409 });
+  return NextResponse.json(removed, { status: "deletes" in removed ? 409 : 200 });
 }

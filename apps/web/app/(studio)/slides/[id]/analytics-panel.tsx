@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import type { decks, publications } from "@/lib/db/schema";
 import { deckAnalytics } from "@/lib/analytics";
-import { actionLabel } from "@/lib/notify";
+import { actionLabel, TOO_MANY } from "@/lib/notify";
+import { WRONG_ADDRESS } from "@/lib/webhook";
 import { countryLabel, deviceLabel } from "@/lib/i18n/core";
+import { msg, sentence } from "@/lib/i18n/errors";
 import { getI18n } from "@/lib/i18n/server";
 
 type Deck = typeof decks.$inferSelect; type Pub = typeof publications.$inferSelect;
@@ -45,7 +47,7 @@ export async function AnalyticsPanel({ deck, pub, slideTitles }: { deck: Deck; p
       <section>
         <div className="label mb-2">{t("时间线")}</div>
         <ul className="divide-y divide-line">
-          {a.recentVisits.map(({ visit, visitor }) => {
+          {a.recentVisits.map(({ visit, visitor, number }) => {
             const per = dwellByVisit.get(visit.id);
             const top = per ? [...per.entries()].sort((x, y) => y[1] - x[1]).slice(0, 2) : [];
             return (
@@ -54,8 +56,8 @@ export async function AnalyticsPanel({ deck, pub, slideTitles }: { deck: Deck; p
                   <span className="text-xs tabular-nums text-muted">{fmtDate(visit.startedAt)}</span>
                   <span className="font-semibold tabular-nums">{fmtDuration(visit.totalDwellMs)}</span>
                 </div>
-                <div className="mt-1 break-words">{visitor.email ? <span className="font-medium">{visitor.email}</span> : <span>{t("设备 {id}", { id: visitor.vid.slice(0, 6) })}</span>}{visitor.visits > 1 && <span className="ml-2 pill">{t("第 {n} 次", { n: visitor.visits })}</span>}</div>
-                <div className="mt-0.5 text-xs text-muted">{countryLabel(lang, visit.country)}{visit.city ? " · " + visit.city : ""} · {deviceLabel(lang, visit.device)} · {t("来源")} {({ wa: "WhatsApp", em: t("邮件"), qr: t("二维码"), ref: t("外部链接"), direct: t("直接打开") } as Record<string, string>)[visit.source ?? ""] ?? visit.source} · {t("语言")} {visit.deckLang || visit.lang} · {t(visit.mode === "present" ? "放映" : "文章")} · {t("第 {n} 版", { n: visit.version ?? "?" })} · {t("滚动 {n}%", { n: visit.maxScroll })}</div>
+                <div className="mt-1 break-words">{visitor.email ? <span className="font-medium">{visitor.email}</span> : <span>{t("设备 {id}", { id: visitor.vid.slice(0, 6) })}</span>}{visitor.visits > 1 && <span className="ml-2 pill">{t("第 {n} 次", { n: number })}</span>}</div>
+                <div className="mt-0.5 text-xs text-muted">{countryLabel(lang, visit.country)}{visit.city ? " · " + visit.city : ""} · {deviceLabel(lang, visit.device)} · {t("来源")} {({ wa: "WhatsApp", em: t("邮件"), qr: t("二维码"), ref: t("外部链接"), direct: t("直接打开") } as Record<string, string>)[visit.source ?? ""] ?? visit.source} · {t("语言")} {visit.deckLang || visit.lang} · {t(visit.mode === "present" ? "放映@visit" : "文章")} · {t("第 {n} 版", { n: visit.version ?? "?" })} · {t("滚动 {n}%", { n: visit.maxScroll })}</div>
                 {top.length > 0 && <div className="mt-1 text-xs">{t("停留最久：")}{top.map(([s, d]) => `${slideName(s)} ${fmtDuration(d)}`).join(lang === "en" ? ", " : "，")}</div>}
               </li>
             );
@@ -83,7 +85,7 @@ export async function AnalyticsPanel({ deck, pub, slideTitles }: { deck: Deck; p
         <div className="label mb-2">{t("提醒记录")}</div>
         {a.alerts.length === 0 ? <p className="text-xs text-muted">{t("暂无")}</p> : (
           <ul className="space-y-1 text-xs">{a.alerts.map((n) => (
-            <li key={n.id} className="flex justify-between gap-3"><span className="min-w-0 break-words">{t(({ first_open: "首次打开", repeat_open: "再次打开", click: "按钮点击" } as Record<string, string>)[n.kind])} · {n.channel}{n.status === "failed" ? ` · ${t("失败")}: ${n.error}` : n.status === "skipped" ? ` · ${t("已合并")}` : ""}</span><span className="shrink-0 text-muted">{fmtDate(n.createdAt)}</span></li>
+            <li key={n.id} className="flex justify-between gap-3"><span className="min-w-0 break-words">{t(({ first_open: "首次打开", repeat_open: "再次打开", click: "按钮点击" } as Record<string, string>)[n.kind])} · {n.channel}{n.status === "failed" ? ` · ${t("失败")}: ${n.error === WRONG_ADDRESS ? sentence(lang, msg(WRONG_ADDRESS)) : n.error}` : n.status === "skipped" ? ` · ${n.error === TOO_MANY ? t("一小时内提醒太多，没有发送") : t("已合并")}` : ""}</span><span className="shrink-0 text-muted">{fmtDate(n.createdAt)}</span></li>
           ))}</ul>
         )}
       </section>

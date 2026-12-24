@@ -2,55 +2,63 @@
 import { cookies } from "next/headers";
 import { notFound, redirect, unstable_rethrow } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { and, asc, eq, ilike, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
-import { deckPermissions, deckTranslations, deckValues, deckVersions, decks, departments, members, publications, users } from "@/lib/db/schema";
-import { requireMembership, type Membership } from "@/lib/tenant";
+import { deckPermissions, deckTranslations, deckValues, decks, departments, members, publications, users } from "@/lib/db/schema";
+import { memberOfSpace, requireProject, requireSpace, type Membership } from "@/lib/tenant";
 import { accessFor, loadSpace, requireLevel } from "@/lib/slides/permissions";
-import { loadDeckData } from "@/lib/slides/store";
+import { loadDeckData, restoreVersion } from "@/lib/slides/store";
+import { markOf, writeDraft } from "@/lib/slides/draft";
 import { applyManualEdit } from "@/lib/slides/studio";
 import { periodFor } from "@/lib/slides/period";
-import { pageLang } from "@/lib/first-turn";
-import { createVersion, revokePublication, snapshotLanguages } from "@/lib/publish";
+import { contentLang, slidesText } from "@/lib/content-lang";
+import { nextTitle, pageLang } from "@/lib/first-turn";
+import { keepVersion, revokePublication, snapshotLanguages } from "@/lib/publish";
+import { acquireLock, busyMessage, lockHolderName, lockState, releaseLock } from "@/lib/pages/lock";
 import { translateMarkdown } from "@/lib/ai/translate";
-import { aiAvailable, describeAiError } from "@/lib/ai/client";
-import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
+import { aiConfigured, describeAiError } from "@/lib/ai/client";
+import { publishFromForm } from "@/lib/slides/publish-form";
+import { saveInfo } from "@/lib/slides/info-form";
+import type { Edits, FormSaved } from "@/lib/form-edits";
+import { slidesInfoFields } from "@/lib/form-fields";
+import { answerForm } from "@/lib/save-form";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
+import { reportDefaults } from "@/lib/slides/new-report";
+import { getLang, today } from "@/lib/i18n/server";
+import { UserError } from "@/lib/errors";
 import type { Action } from "@/lib/slides/permissions-core";
 import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/slides/sharing";
 import type { Level } from "@/lib/slides/types";
+import { errorQuery, msg, SITE_PROBLEM, type Message } from "@/lib/i18n/errors";
 
 /** Cookie holding the department last used for new slides (the default on /slides/new). */
 const LAST_DEPARTMENT = "report_dept";
 
-/** Result of a share-dialog action: expected failures come back as a message instead of a thrown error. */
-export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: string };
-
-/** An expected failure whose message is shown to the employee as is. */
-class ActionError extends Error {}
+/** Result of a share-dialog action: expected failures come back as a reason instead of a thrown error. */
+export type ActionResult<T> = { ok: true; value: T } | { ok: false; error: Message };
 
 async function attempt<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
   try {
     return { ok: true, value: await fn() };
   } catch (e) {
     unstable_rethrow(e);
-    if (e instanceof ActionError) return { ok: false, error: e.message };
-    if (e instanceof Error && e.message === "forbidden") return { ok: false, error: "没有权限" };
+    if (e instanceof UserError) return { ok: false, error: e.said };
+    if (e instanceof Error && e.message === "forbidden") return { ok: false, error: msg("forbidden") };
     throw e;
   }
 }
 
-/** The deck in the caller's org whose kind `accepts`, after checking the caller may perform `action` on it. */
+/** The deck whose kind `accepts`, with the caller in the org it belongs to, after checking the caller may perform `action` on it. */
 async function spaceDeck(id: string, action: Action, accepts: (kind: string) => boolean) {
-  const m = await requireMembership();
-  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck || !accepts(deck.kind)) notFound();
+  const m = await requireProject(id);
+  if (!m || !accepts(m.deck.kind)) notFound();
+  const { deck } = m;
   await requireLevel(m.user.id, m.org.id, deck, action);
   return { m, deck };
 }
 
-/** The slides in the caller's org, after checking the caller may perform `action` on them. */
+/** The slides, after checking the caller may perform `action` on them. */
 const slides = (id: string, action: Action) => spaceDeck(id, action, (kind) => kind === "slides");
 /** Sharing works the same for every kind (slides and free pages). */
 const shared = (id: string, action: Action) => spaceDeck(id, action, () => true);
@@ -58,36 +66,39 @@ const shared = (id: string, action: Action) => spaceDeck(id, action, () => true)
 /** Creates an empty report and remembers its department; expected failures come back as a message, no redirect. */
 /**
  * Starts a web page: a deck written by talking to the AI. With a department it is that department's report for
- * `period`; without one it belongs to its author alone until shared.
+ * `period`, in the author's interface language; without one it belongs to its author alone until shared.
  */
-export async function startReport(input: { departmentId?: string | null; period?: string; title?: string; theme?: string }): Promise<{ id: string } | { error: string }> {
-  const m = await requireMembership();
+export async function startReport(space: string, input: { departmentId?: string | null; period?: string; title?: string; theme?: string }): Promise<{ id: string } | { error: Message }> {
+  const m = await requireSpace(space);
   const given = String(input.title ?? "").trim().slice(0, 120);
   let dept: typeof departments.$inferSelect | undefined;
   let period: string | null = null;
+  let report: ReturnType<typeof reportDefaults> | undefined;
   if (input.departmentId) {
     period = String(input.period ?? "").trim().slice(0, 32);
     [dept] = await db.select().from(departments)
       .where(and(eq(departments.id, String(input.departmentId)), eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).limit(1);
-    if (!dept || !period) return { error: "请选择部门并填写时间段" };
+    if (!dept || !period) return { error: msg("department.period") };
+    report = reportDefaults(await getLang(), dept.name, period);
   }
-  const title = given || (dept ? `${dept.name} ${period} 汇报` : "");
-  if (!title) return { error: "请填写工程名称" };
+  const title = given || report?.title;
+  if (!title) return { error: msg("project.name") };
   const [deck] = await db.insert(decks).values({
     orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: dept?.id ?? null, period, title,
-    lang: dept ? "zh-CN" : pageLang(title), theme: parseTheme(input.theme, m.org.settings.defaultTheme), markdown: "",
+    lang: report?.lang ?? pageLang(title), theme: parseTheme(input.theme, m.org.settings.defaultTheme), markdown: "",
   }).returning();
   if (dept) (await cookies()).set(LAST_DEPARTMENT, dept.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
   revalidatePath("/home");
   return { id: deck.id };
 }
 
-/** The departments a new web page can be filed under, each with its current period, and the one used last. */
-export async function reportOptions(): Promise<{ departments: { id: string; name: string; period: string }[]; defaultDepartment: string | null }> {
-  const m = await requireMembership();
+/** The departments of a space that a project can be filed under, each with its current period, and the one used last. */
+export async function reportOptions(space: string): Promise<{ departments: { id: string; name: string; period: string }[]; defaultDepartment: string | null }> {
+  const m = await memberOfSpace(space);
+  if (!m) return { departments: [], defaultDepartment: null };
   const rows = await db.select({ id: departments.id, name: departments.name, cadence: departments.cadence }).from(departments)
     .where(and(eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).orderBy(asc(departments.sortOrder), asc(departments.name));
-  const now = new Date();
+  const now = new Date(await today());
   const last = (await cookies()).get(LAST_DEPARTMENT)?.value;
   return {
     departments: rows.map((d) => ({ id: d.id, name: d.name, period: periodFor(d.cadence, now) })),
@@ -95,76 +106,110 @@ export async function reportOptions(): Promise<{ departments: { id: string; name
   };
 }
 
-export async function createReport(formData: FormData) {
-  const r = await startReport({
+export async function createReport(space: string, formData: FormData) {
+  const r = await startReport(space, {
     departmentId: String(formData.get("departmentId") ?? ""),
     period: String(formData.get("period") ?? ""),
     title: String(formData.get("title") ?? ""),
   });
-  if ("error" in r) redirect("/slides/new?error=" + encodeURIComponent(r.error));
+  if ("error" in r) redirect(`/slides/new?${errorQuery(r.error)}`);
   redirect(`/slides/${r.id}`);
 }
 
 /**
  * A manual edit from the data panel. Saved at once to deck_values (no version; versions are made at the end
- * of each chat turn and on publish). Runs under a row lock so it cannot interleave with saving an AI turn.
+ * of each chat turn and on publish). Runs under a row lock so it cannot interleave with saving an AI turn. `was` is the
+ * number the person typed over: when it is another by now, nothing is saved and `latest` shows it.
  */
-export async function updateValue(deckId: string, key: string, value: number | string): Promise<DeckData> {
+export async function updateValue(deckId: string, key: string, value: number | string, was: number | string): Promise<{ ok: true; value: DeckData } | { ok: false; error: Message; latest: DeckData }> {
   const { m } = await slides(deckId, "edit");
+  if (was === undefined) throw new Error("页面太旧，没有带上原来的数字");
   if (typeof value === "string" ? !value.trim() || value.length > 200 : !Number.isFinite(value)) throw new Error("数字无效");
-  await withTransaction(async (tx) => {
+  const saved = await withTransaction(async (tx) => {
     await tx.select({ id: decks.id }).from(decks).where(eq(decks.id, deckId)).for("update");
     const rows = await tx.select({ key: deckValues.key, data: deckValues.data }).from(deckValues).where(eq(deckValues.deckId, deckId)).for("update");
     const before = Object.fromEntries(rows.map((r) => [r.key, r.data]));
+    // a save whose answer got lost is sent again
+    if (before[key]?.value === value) return true;
+    if (before[key] && before[key].value !== was) return false;
     const after = applyManualEdit(before, key, value, m.user.id, new Date().toISOString());
     for (const [k, v] of Object.entries(after)) {
       if (JSON.stringify(v) === JSON.stringify(before[k])) continue;
       await tx.update(deckValues).set({ data: v }).where(and(eq(deckValues.deckId, deckId), eq(deckValues.key, k)));
     }
     await tx.update(decks).set({ updatedAt: new Date() }).where(eq(decks.id, deckId));
+    return true;
   });
-  return loadDeckData(deckId);
+  const now = await loadDeckData(deckId);
+  return saved ? { ok: true, value: now } : { ok: false, error: msg("value.changed"), latest: now };
 }
 
 /**
  * Renames the slides, sets who they are for, and files them under a department (or takes them out of one). Whoever may
  * edit may rename; changing the department or period changes who sees them, so that needs 可管理.
  */
-export async function updateReportInfo(deckId: string, input: { title: string; departmentId: string | null; period: string; customerName?: string; customerCountry?: string }): Promise<ActionResult<null>> {
-  return attempt(async () => {
+export async function updateReportInfo(deckId: string, edits: Edits): Promise<FormSaved> {
+  return answerForm(async () => {
     const { m, deck } = await slides(deckId, "edit");
-    const title = String(input.title ?? "").trim().slice(0, 120);
-    if (!title) throw new ActionError("请填写工程名称");
-    const departmentId = input.departmentId || null;
-    const period = departmentId ? String(input.period ?? "").trim().slice(0, 32) : null;
-    if (departmentId !== deck.departmentId || period !== deck.period) {
-      await requireLevel(m.user.id, m.org.id, deck, "manage");
-      if (departmentId) {
-        const [dept] = await db.select({ id: departments.id }).from(departments)
-          .where(and(eq(departments.id, departmentId), eq(departments.orgId, m.org.id), isNull(departments.archivedAt))).limit(1);
-        if (!dept || !period) throw new ActionError("请选择部门并填写时间段");
-      }
-    }
-    const customer = (v: string | undefined, was: string | null) => (v === undefined ? was : v.trim().slice(0, 120) || null);
-    await db.update(decks).set({
-      title, departmentId, period, updatedAt: new Date(),
-      customerName: customer(input.customerName, deck.customerName), customerCountry: customer(input.customerCountry, deck.customerCountry),
-    }).where(eq(decks.id, deckId));
-    revalidatePath(`/slides/${deckId}`);
-    revalidatePath("/home");
-    return null;
+    return saveInfo(m, deck, edits, slidesInfoFields);
   });
 }
 
+/** A draft as the server has it, `mark` standing for its Markdown. */
+export type SavedDraft = { markdown: string; mark: string; changedAt: string };
+/** `latest` comes with a refusal because the draft is another one by now; `busy` with one because an AI turn holds it. */
+export type TextSaved = { ok: true; value: SavedDraft } | { ok: false; error: Message; latest?: SavedDraft; busy?: boolean };
+
+const invalidText = (markdown: string) => !markdown.trim() || markdown.length > 400_000;
+
 /**
- * Saves text edited in place in the studio. It makes no version: versions are cut by AI turns and by publishing,
- * and both read the Markdown saved here.
+ * Saves text edited in the studio over the draft `base` marks, and over no other: a draft changed meanwhile comes back
+ * for the studio to put the changes together. It makes no version: versions are cut by AI turns and by publishing, and
+ * both read the Markdown saved here. With `keepReplaced`, for someone who decided to replace what another person wrote,
+ * the draft it replaces becomes a version first.
  */
-export async function saveReportText(deckId: string, markdown: string): Promise<ActionResult<null>> {
+export async function saveReportText(deckId: string, markdown: string, base: string, { keepReplaced = false } = {}): Promise<TextSaved> {
+  const done = await attempt(async (): Promise<TextSaved> => {
+    const { m, deck } = await slides(deckId, "edit");
+    if (invalidText(markdown)) throw new UserError(msg("content.invalid"));
+    // a page of an earlier release sends none
+    if (typeof base !== "string") throw new UserError(msg("slides.outdated"));
+    const changedAt = new Date();
+    const title = nextTitle(deck.title, deck.markdown, markdown);
+    const set = {
+      markdown, lang: contentLang(slidesText(markdown), deck.lang), updatedAt: changedAt,
+      // a name given since the deck was read stays
+      ...(title ? { title: sql`case when ${decks.title} = ${deck.title} then ${title} else ${decks.title} end` } : {}),
+    };
+    const written = !keepReplaced ? await writeDraft(db, deckId, base, set, { unlessHeld: true }) : await withTransaction(async (tx) => {
+      const [fresh] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
+      if (!fresh || !(await writeDraft(tx, deckId, base, set, { unlessHeld: true }))) return false;
+      await keepVersion(fresh, m.org, fresh.markdown, m.user.id, "kept:theirs", await loadDeckData(deckId, tx), tx);
+      return true;
+    });
+    if (written) return { ok: true, value: { markdown, mark: markOf(markdown), changedAt: changedAt.toISOString() } };
+
+    const [now] = await db.select().from(decks).where(eq(decks.id, deckId)).limit(1);
+    if (!now) throw new UserError(msg("slides.missing"));
+    const latest = { markdown: now.markdown, mark: markOf(now.markdown), changedAt: now.updatedAt.toISOString() };
+    // an earlier try did arrive and only its answer was lost
+    if (now.markdown === markdown) return { ok: true, value: latest };
+    if (lockState(now, "", new Date()) !== "free") return { ok: false, busy: true, error: busyMessage(await lockHolderName(deckId, m.user.id)) };
+    return { ok: false, error: msg("slides.changed"), latest };
+  });
+  return done.ok ? done.value : done;
+}
+
+/** Keeps text its author gave up for someone else's as a version; the draft stays. */
+export async function keepReportText(deckId: string, markdown: string): Promise<ActionResult<null>> {
   return attempt(async () => {
-    await slides(deckId, "edit");
-    if (!markdown.trim() || markdown.length > 400_000) throw new ActionError("内容无效");
-    await db.update(decks).set({ markdown, updatedAt: new Date() }).where(eq(decks.id, deckId));
+    const { m } = await slides(deckId, "edit");
+    if (invalidText(markdown)) throw new UserError(msg("content.invalid"));
+    await withTransaction(async (tx) => {
+      const [fresh] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
+      if (!fresh) throw new UserError(msg("slides.missing"));
+      await keepVersion(fresh, m.org, markdown, m.user.id, "kept:mine", await loadDeckData(deckId, tx), tx);
+    });
     return null;
   });
 }
@@ -191,29 +236,22 @@ async function formTarget(id: string, action: Action, tab: string) {
     if (e instanceof Error && e.message === "forbidden") return null;
     throw e;
   });
-  if (!r) redirect(`/slides/${id}?tab=${tab}&error=${encodeURIComponent("没有权限")}`);
+  if (!r) redirect(`/slides/${id}?tab=${tab}&${errorQuery(msg("forbidden"))}`);
   return r;
 }
 
 /**
- * Publishes the current slides (Markdown, numbers and translations) to the short link, with the link's password,
- * expiry and email gate. Creating the link needs 可管理, an editor may publish to a live one, and only 可管理 changes the
- * access settings (publishReportAs).
+ * Publishes the current slides (Markdown, numbers and translations) to the short link, with the changes to the link's
+ * password, expiry and email gate. Creating the link needs 可管理, an editor may publish to a live one, and only 可管理
+ * changes the access settings (publishFromForm). `mark` says which slides and numbers the dialog was about,
+ * `timeZone` in which one it showed its days.
  */
-export async function publishSlides(formData: FormData) {
-  const id = String(formData.get("id"));
-  const { m, deck } = await formTarget(id, "edit", "publish");
-  const password = String(formData.get("password") ?? "");
-  const expires = String(formData.get("expiresAt") ?? "");
-  const refused = await publishReportAs(m.user.id, m.org, deck, {
-    password: password || undefined,
-    clearPassword: formData.get("clearPassword") === "on",
-    expiresAt: expires ? new Date(expires + "T23:59:59") : null,
-    requireEmail: formData.get("requireEmail") === "on",
-  }).then(() => null, (e) => { if (e instanceof PublishRefused) return e.message; throw e; });
-  if (refused) redirect(`/slides/${id}?tab=publish&error=${encodeURIComponent(refused)}`);
-  revalidatePath(`/slides/${id}`);
-  redirect(`/slides/${id}?tab=publish&published=1`);
+export async function publishSlides(id: string, mark: string, timeZone: string, edits: Edits): Promise<FormSaved> {
+  if ((id as unknown) instanceof FormData) redirect(`/slides/${(id as unknown as FormData).get("id")}?tab=publish&${errorQuery(msg("form.outdated"))}`);
+  return answerForm(async () => {
+    const { m, deck } = await slides(id, "edit");
+    return publishFromForm(m, deck, edits, timeZone, mark);
+  });
 }
 
 /** Turns the public link off (可管理 only). */
@@ -225,23 +263,30 @@ export async function revokeSlidesLink(formData: FormData) {
   redirect(`/slides/${id}?tab=publish`);
 }
 
-/** Makes an earlier version's Markdown the draft again; the link keeps what was published until the next publish. */
-export async function restoreSlidesVersion(deckId: string, version: number): Promise<ActionResult<{ markdown: string }>> {
+/**
+ * Makes an earlier version, with the numbers it had, the draft again; the link keeps what was published until the next
+ * publish. Takes the edit lock, so it cannot land in the middle of an AI turn. `base` marks the draft it is to replace.
+ */
+export async function restoreSlidesVersion(deckId: string, version: number, base: string): Promise<ActionResult<{ markdown: string; mark: string; data: DeckData }>> {
   return attempt(async () => {
-    const { m, deck } = await slides(deckId, "edit");
-    const [v] = await db.select({ markdown: deckVersions.markdown }).from(deckVersions)
-      .where(and(eq(deckVersions.deckId, deckId), eq(deckVersions.version, version))).limit(1);
-    if (!v) throw new ActionError("版本不存在");
-    await db.update(decks).set({ markdown: v.markdown, updatedAt: new Date() }).where(eq(decks.id, deckId));
-    await createVersion({ ...deck, markdown: v.markdown }, m.org, v.markdown, m.user.id, `回退到第 ${version} 版`, await loadDeckData(deckId));
-    revalidatePath(`/slides/${deckId}`);
-    return { markdown: v.markdown };
+    const { m } = await slides(deckId, "edit");
+    if (!(await acquireLock(deckId, m.user.id, { renew: false }))) throw new UserError(busyMessage(await lockHolderName(deckId, m.user.id)));
+    try {
+      const restored = await restoreVersion(deckId, m.org, m.user.id, version, base);
+      if (!restored) throw new UserError(msg("version.missing"));
+      revalidatePath(`/slides/${deckId}`);
+      return { markdown: restored.markdown, mark: markOf(restored.markdown), data: restored.data };
+    } finally {
+      await releaseLock(deckId, m.user.id);
+    }
   });
 }
 
 // ---------- Translations: editing them spends AI quota, so they need 可编辑 ----------
 
 const languagesTab = (id: string, q: Record<string, string> = {}) => `/slides/${id}?${new URLSearchParams({ tab: "languages", ...q })}`;
+const languagesFailed = (id: string, e: Message) => `${languagesTab(id)}&${errorQuery(e)}`;
+const translateFailed = (e: unknown) => msg("translate.failed", { reason: describeAiError(e) });
 
 async function translateInto(m: Membership, deck: typeof decks.$inferSelect, lang: string) {
   const { markdown, provider } = await translateMarkdown({ orgId: m.org.id, deckId: deck.id, userId: m.user.id, markdown: deck.markdown, from: deck.lang, to: lang });
@@ -255,9 +300,9 @@ export async function translateSlides(formData: FormData) {
   const lang = String(formData.get("lang") ?? "");
   const { m, deck } = await formTarget(id, "edit", "languages");
   if (!lang || lang === deck.lang) redirect(languagesTab(id));
-  if (!aiAvailable()) redirect(languagesTab(id, { error: "未配置 AI 密钥" }));
-  const failed = await translateInto(m, deck, lang).then(() => null, (e) => "翻译失败：" + describeAiError(e));
-  if (failed) redirect(languagesTab(id, { error: failed }));
+  if (!aiConfigured()) redirect(languagesFailed(id, SITE_PROBLEM));
+  const failed = await translateInto(m, deck, lang).then(() => null, translateFailed);
+  if (failed) redirect(languagesFailed(id, failed));
   revalidatePath(`/slides/${id}`);
   redirect(languagesTab(id, { done: lang }));
 }
@@ -265,10 +310,10 @@ export async function translateSlides(formData: FormData) {
 export async function translateAllStaleSlides(formData: FormData) {
   const id = String(formData.get("id"));
   const { m, deck } = await formTarget(id, "edit", "languages");
-  const stale = await db.select({ lang: deckTranslations.lang }).from(deckTranslations).where(and(eq(deckTranslations.deckId, id), eq(deckTranslations.stale, true)));
+  const stale = await db.select({ lang: deckTranslations.lang }).from(deckTranslations).where(and(eq(deckTranslations.deckId, id), eq(deckTranslations.stale, true), ne(deckTranslations.lang, deck.lang)));
   for (const { lang } of stale) {
-    const failed = await translateInto(m, deck, lang).then(() => null, (e) => `${lang} 翻译失败：` + describeAiError(e));
-    if (failed) redirect(languagesTab(id, { error: failed }));
+    const failed = await translateInto(m, deck, lang).then(() => null, translateFailed);
+    if (failed) redirect(languagesFailed(id, failed));
   }
   revalidatePath(`/slides/${id}`);
   redirect(languagesTab(id, { done: "all" }));
@@ -349,7 +394,7 @@ async function shareState(orgId: string, deck: typeof decks.$inferSelect): Promi
   };
 }
 
-/** People, departments and roles of the caller's org matching the query (collaborators are internal only). */
+/** People, departments and roles of the project's org matching the query (collaborators are internal only). */
 export async function searchCollaborators(deckId: string, query: string): Promise<(Principal & { name: string; detail: string })[]> {
   const { m } = await shared(deckId, "addCollaborator");
   const q = query.trim().slice(0, 50);
@@ -380,12 +425,12 @@ async function inOrg(orgId: string, p: Principal): Promise<boolean> {
 export async function grant(deckId: string, principal: Principal, level: Level): Promise<ActionResult<ShareState>> {
   return attempt(async () => {
     const { m, deck } = await shared(deckId, "addCollaborator");
-    if (!LEVELS.includes(level) || !(await inOrg(m.org.id, principal))) throw new ActionError("协作者无效");
+    if (!LEVELS.includes(level) || !(await inOrg(m.org.id, principal))) throw new UserError(msg("share.collaborator"));
     const access = await accessFor(m.user.id, m.org.id, deck);
     const [existing] = await db.select({ id: deckPermissions.id }).from(deckPermissions)
       .where(and(eq(deckPermissions.deckId, deckId), eq(deckPermissions.principalKind, principal.kind), eq(deckPermissions.principalId, principal.id))).limit(1);
     const problem = grantProblem(access.level, level, !!existing, access);
-    if (problem) throw new ActionError(problem);
+    if (problem) throw new UserError(problem);
     await db.insert(deckPermissions).values({ deckId, principalKind: principal.kind, principalId: principal.id, level })
       .onConflictDoUpdate({ target: [deckPermissions.deckId, deckPermissions.principalKind, deckPermissions.principalId], set: { level } });
     revalidatePath("/home");
@@ -407,7 +452,7 @@ export async function revoke(deckId: string, permissionId: string): Promise<Acti
 export async function setVisibility(deckId: string, visibility: Visibility): Promise<ActionResult<ShareState>> {
   return attempt(async () => {
     const { m, deck } = await shared(deckId, "manage");
-    if (!["inherit", "private", "org"].includes(visibility)) throw new ActionError("可见范围无效");
+    if (!["inherit", "private", "org"].includes(visibility)) throw new UserError(msg("share.visibility"));
     await db.update(decks).set({ visibility, updatedAt: new Date() }).where(eq(decks.id, deckId));
     revalidatePath("/home");
     return shareState(m.org.id, { ...deck, visibility });

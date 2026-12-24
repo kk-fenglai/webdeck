@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { NewProjectButton } from "@/components/shell/new-project";
+import { InSpace } from "@/components/shell/in-space";
 import { requireMembership } from "@/lib/tenant";
 import { orgDashboard } from "@/lib/analytics";
 import { countryLabel, deviceLabel } from "@/lib/i18n/core";
-import { getI18n } from "@/lib/i18n/server";
+import { getI18n, startOfDayBefore } from "@/lib/i18n/server";
 import { Empty, PageHeader, Stat } from "@/components/ui";
 
 export async function generateMetadata() { return { title: (await getI18n()).t("看板") }; }
@@ -12,11 +13,10 @@ export const dynamic = "force-dynamic";
 export default async function Dashboard() {
   const m = await requireMembership();
   const { t, lang, fmtDate, fmtDuration } = await getI18n();
-  const since = new Date(); since.setDate(since.getDate() - 7); since.setHours(0, 0, 0, 0);
-  const d = await orgDashboard(m.org.id, since);
+  const d = await orgDashboard(m.org.id, await startOfDayBefore(7));
   const opened = d.sent.filter((s) => s.opens > 0).length;
   return (
-    <>
+    <InSpace space={m.org.id}>
       <PageHeader eyebrow={m.org.name} title={t("最近 7 天")} actions={<NewProjectButton className="btn-primary">{t("新建工程")}</NewProjectButton>}>
         {t("发出 → 打开 → 跟进。打开率低于 30% 时该改内容，不是换读者。")}
       </PageHeader>
@@ -51,7 +51,7 @@ export default async function Dashboard() {
                 <li key={f.visit.id} className="flex items-start justify-between gap-4 py-3">
                   <div className="min-w-0">
                     <div className="truncate text-[14px]"><span className="font-medium">{f.customer || t("客户")}</span> {t("打开了")} <Link href={`/slides/${f.deckId}?tab=analytics`} className="link">{f.title}</Link></div>
-                    <div className="mt-0.5 text-[12px] text-muted">{countryLabel(lang, f.visit.country)}{f.visit.city ? " · " + f.visit.city : ""} · {deviceLabel(lang, f.visit.device)} · {t("停留 {d}", { d: fmtDuration(f.visit.totalDwellMs) })}{f.visitor.visits > 1 ? " · " + t("第 {n} 次", { n: f.visitor.visits }) : ""} · {f.owner}</div>
+                    <div className="mt-0.5 text-[12px] text-muted">{countryLabel(lang, f.visit.country)}{f.visit.city ? " · " + f.visit.city : ""} · {deviceLabel(lang, f.visit.device)} · {t("停留 {d}", { d: fmtDuration(f.visit.totalDwellMs) })}{f.visitor.visits > 1 ? " · " + t("第 {n} 次", { n: f.number }) : ""} · {f.owner}</div>
                   </div>
                   <div className="shrink-0 text-[12px] text-muted">{fmtDate(f.visit.startedAt)}</div>
                 </li>
@@ -60,6 +60,6 @@ export default async function Dashboard() {
           )}
         </section>
       </div>
-    </>
+    </InSpace>
   );
 }

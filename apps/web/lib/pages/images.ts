@@ -1,5 +1,7 @@
+import { logFailure } from "@/lib/errors";
 import { checkImage } from "./image-bytes";
 import { fillSlots, findSlots, type Aspect, type Slot } from "./slots";
+import { msg, type Message } from "@/lib/i18n/errors";
 
 export const MAX_IMAGES_PER_TURN = 6;
 /** The model logRun records for calls made in mock mode; such images are not counted. */
@@ -23,17 +25,19 @@ type Ctx = { deck: { id: string; orgId: string }; userId: string };
 function realIo({ deck, userId }: Ctx): ImageIo {
   return {
     async generate(prompt, aspect, signal) {
-      const [{ generateImage }, { logRun, IMAGE_MODEL, MOCK }] = await Promise.all([import("@/lib/ai/image"), import("@/lib/ai/client")]);
+      const [{ generateImage }, { AiFailure, describeAiError, logRun, IMAGE_MODEL, MOCK }] = await Promise.all([import("@/lib/ai/image"), import("@/lib/ai/client")]);
       const t0 = Date.now();
-      const log = (status: "ok" | "failed", error?: string) =>
+      const log = (status: "ok" | "failed", error?: Message) =>
         logRun({ orgId: deck.orgId, deckId: deck.id, userId, kind: "image", input: { prompt, aspect }, model: MOCK ? MOCK_MODEL : IMAGE_MODEL, durationMs: Date.now() - t0, status, error });
       try {
         const img = await generateImage(prompt, aspect, signal);
         await log("ok");
         return img;
       } catch (e) {
-        await log("failed", (e as Error)?.message ?? String(e));
-        throw e;
+        const stopped = msg(signal.reason?.name === "TimeoutError" ? "timeout" : "aborted");
+        const failure = new AiFailure(signal.aborted ? stopped : describeAiError(e, { stage: "image", model: IMAGE_MODEL, deck: deck.id, afterMs: Date.now() - t0 }));
+        await log("failed", failure.said);
+        throw failure;
       }
     },
     async readFile(orgId, fileId) {
@@ -88,7 +92,7 @@ export async function resolveImages(o: Ctx & { html: string; files: ReadonlySet<
     try {
       return [s, s.kind === "gen" ? await store(await io.generate(s.prompt, s.aspect, o.signal), "ai", s.prompt) : await copy(s.fileId)];
     } catch (e) {
-      console.error("[webdeck] page image", e);
+      logFailure("page image", e, { deck: o.deck.id, image: s.kind });
       return [s, null];
     } finally {
       if (s.kind === "gen") o.onProgress?.(++drawn, batch.length);

@@ -2,7 +2,7 @@ export type Cadence = "weekly" | "monthly" | "quarterly";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
-/** Period label for a date, computed in UTC: ISO week "2026-W47", month "2026-11", quarter "2026-Q4". */
+/** Period label for a day, given as its midnight in UTC: ISO week "2026-W47", month "2026-11", quarter "2026-Q4". */
 export function periodFor(cadence: Cadence, date: Date): string {
   const y = date.getUTCFullYear();
   const m = date.getUTCMonth();

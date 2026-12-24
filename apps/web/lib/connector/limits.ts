@@ -13,12 +13,17 @@ export const MAX_TEXT_CHARS = MAX_SOURCE_CHARS;
 export type Allowance = { ok: true } | { ok: false; retryAt: number };
 
 /**
- * At most `max` uses per key in any `windowMs`. A refused use is not counted. Kept in memory: one process serves
- * the site, and a restart forgetting the counts only errs toward letting a call through.
+ * At most `max` uses per key in any `windowMs`. A refused use is not counted. Kept in memory, so every server process
+ * counts on its own and a restart forgets: both only err toward letting a call through. Keys out of use are dropped.
  */
 export function rateLimit(max: number, windowMs: number) {
   const uses = new Map<string, number[]>();
+  let swept = 0;
   return (key: string, now = Date.now()): Allowance => {
+    if (now - swept >= windowMs) {
+      swept = now;
+      for (const [k, at] of uses) if (now - at[at.length - 1] >= windowMs) uses.delete(k);
+    }
     const recent = (uses.get(key) ?? []).filter((at) => now - at < windowMs);
     if (recent.length >= max) { uses.set(key, recent); return { ok: false, retryAt: recent[0] + windowMs }; }
     uses.set(key, [...recent, now]);

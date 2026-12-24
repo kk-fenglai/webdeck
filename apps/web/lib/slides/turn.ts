@@ -1,12 +1,16 @@
 // Pure helpers for saving one chat turn of a report: Markdown assembly, value/chart carry-over, notices. No DB.
-import { parseFrontmatter, splitSlides } from "../../../../packages/deck/src/markdown";
+import { closeCode, parseFrontmatter, splitSlides } from "../../../../packages/deck/src/markdown";
 import type { DeckChart, DeckData, DeckValue } from "../../../../packages/deck/src/data";
+import { UserError } from "../errors";
+import { makeT, type Lang } from "../i18n/core";
 import type { ValidationResult } from "./sources";
 import type { MergeResult } from "./merge";
+import type { DerivedCheck } from "./derived";
+import { msg, sentence } from "../i18n/errors";
 
 const SEPARATOR = "\n\n---\n\n";
-const VALUE_REF = /\{\{v[:：]\s*([\w.-]+)\s*\}\}/g;
-const CHART_REF = /\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g;
+export const VALUE_REF = /\{\{v[:：]\s*([\w.-]+)\s*\}\}/g;
+export const CHART_REF = /\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g;
 
 /** One item per key, the last one winning, in the order the winners arrived. */
 export function dedupeByKey<T extends { key: string }>(items: T[]): T[] {
@@ -15,24 +19,34 @@ export function dedupeByKey<T extends { key: string }>(items: T[]): T[] {
   return [...byKey.values()];
 }
 
+/** The slides in a piece of Markdown, each complete on its own: a code block one leaves open is closed. */
+const slidesIn = (markdown: string) => splitSlides(markdown).map((s) => closeCode(s.trim()));
+
 /** The deck's slides, split the same way the renderer splits them (so indices match the preview). */
-export function reportSlides(markdown: string): string[] {
-  return splitSlides(parseFrontmatter(markdown).body).map((s) => s.trim());
+export const reportSlides = (markdown: string): string[] => slidesIn(parseFrontmatter(markdown).body);
+
+/** The settings a whole deck begins with; "" when there are none. Other text between two "---" is a slide, not settings. */
+function settingsOf(markdown: string): string {
+  const [front = ""] = /^---\r?\n(?:[ \t]*(?:[\w-]+[ \t]*:[^\n]*)?\r?\n)+?---\r?\n(?=\s*\S)/.exec(markdown) ?? [];
+  return /^[ \t]*(?:title|theme|lang)[ \t]*:/m.test(front) ? front : "";
 }
 
 /**
- * The deck Markdown after a turn. Deck scope: the new slides are the whole deck. Slide scope: the slide at
- * `slideIndex` is replaced by the returned slide(s); everything else, frontmatter included, is kept.
+ * The deck Markdown after a change. Deck scope: the new slides are the whole deck. Slide scope: the `count` slides from
+ * `slideIndex` on are replaced by the new ones; everything else, frontmatter included, is kept. A new slide that holds
+ * a "---" becomes several, and what one slide leaves open does not reach the next.
  */
-export function assembleMarkdown(current: string, slides: string[], slideIndex: number | null): string {
-  const fresh = slides.map((s) => s.trim()).filter(Boolean);
-  if (!fresh.length) throw new Error("模型没有输出页面");
-  if (slideIndex === null) return fresh.join(SEPARATOR) + "\n";
-  const { body } = parseFrontmatter(current);
-  const front = current.slice(0, current.length - body.length);
+export function assembleMarkdown(current: string, slides: string[], slideIndex: number | null, count = 1): string {
+  let front = slideIndex === null ? "" : current.slice(0, current.length - parseFrontmatter(current).body.length);
+  const [first = "", ...rest] = slides.map((s) => s.trim()).filter(Boolean);
+  const settings = !front && !slideIndex ? settingsOf(first) : "";
+  front ||= settings;
+  const fresh = [first.slice(settings.length), ...rest].flatMap(slidesIn);
+  if (!fresh.length) throw new UserError(msg("ai.noSlides"));
+  if (slideIndex === null) return front + fresh.join(SEPARATOR) + "\n";
   const existing = reportSlides(current);
-  if (slideIndex < 0 || slideIndex >= existing.length) throw new Error(`第 ${slideIndex + 1} 页不存在`);
-  existing.splice(slideIndex, 1, ...fresh);
+  if (slideIndex < 0 || slideIndex >= existing.length) throw new UserError(msg("slide.gone"));
+  existing.splice(slideIndex, count, ...fresh);
   return front + existing.join(SEPARATOR) + "\n";
 }
 
@@ -41,13 +55,13 @@ export function removeSlide(current: string, slideIndex: number): string {
   const { body } = parseFrontmatter(current);
   const front = current.slice(0, current.length - body.length);
   const existing = reportSlides(current);
-  if (slideIndex < 0 || slideIndex >= existing.length) throw new Error(`第 ${slideIndex + 1} 页不存在`);
-  if (existing.length === 1) throw new Error("至少保留一页");
+  if (slideIndex < 0 || slideIndex >= existing.length) throw new UserError(msg("slide.missing", { n: slideIndex + 1 }));
+  if (existing.length === 1) throw new UserError(msg("slide.last"));
   existing.splice(slideIndex, 1);
   return front + existing.join(SEPARATOR) + "\n";
 }
 
-const refs = (markdown: string, re: RegExp) => [...markdown.matchAll(re)].map((m) => m[1]);
+export const refs = (markdown: string, re: RegExp) => [...markdown.matchAll(re)].map((m) => m[1]);
 
 /**
  * The model only re-emits values that are new or changed, so on a whole-deck turn the unedited values it
@@ -91,20 +105,21 @@ export function pickCharts(
 
 const text = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v));
 
-/** Chinese notes for the employee about what verification and merging changed. */
+/** Notes for the employee, in `lang`, about what verification and merging changed. */
 export function turnNotices(o: {
   labels: Record<string, string>;
   dropped: ValidationResult["dropped"];
   corrected: ValidationResult["corrected"];
   sourceChanged: MergeResult["sourceChanged"];
-  styleProblems: string[];
-}): string[] {
-  const name = (key: string) => `「${o.labels[key] || key}」`;
+  mismatched: DerivedCheck["mismatched"];
+}, lang: Lang): string[] {
+  const t = makeT(lang);
+  const name = (key: string) => o.labels[key] || key;
   return [
-    ...o.dropped.map((d) => `${name(d.key)}没有采用：${d.reason}`),
-    ...o.corrected.map((c) => `${name(c.key)}按来源文件改为 ${text(c.to)}（模型写的是 ${text(c.from)}）`),
-    ...o.sourceChanged.map((s) => `${name(s.key)}保留了手动修改的 ${text(s.edited)}，来源文件里现在是 ${text(s.fileNow)}`),
-    ...(o.styleProblems.length ? [`文案里有不建议的写法：${o.styleProblems.join("、")}`] : []),
+    ...o.dropped.map((d) => t("「{name}」没有采用：{reason}", { name: name(d.key), reason: sentence(lang, d.reason) })),
+    ...o.corrected.map((c) => t("「{name}」按来源文件改为 {to}（模型写的是 {from}）", { name: name(c.key), to: text(c.to), from: text(c.from) })),
+    ...o.sourceChanged.map((s) => t("「{name}」保留了手动修改的 {edited}，来源文件里现在是 {now}", { name: name(s.key), edited: text(s.edited), now: text(s.fileNow) })),
+    ...o.mismatched.map((m) => t("「{name}」按公式算出来是 {shown}，AI 自己算的是 {claimed}，请核对", { name: name(m.key), shown: m.shown, claimed: m.claimed })),
   ];
 }
 
@@ -137,7 +152,8 @@ export function otherSlideNotices(o: {
   written: [number, number];
   before: DeckData;
   after: DeckData;
-}): string[] {
+}, lang: Lang): string[] {
+  const t = makeT(lang);
   const changedValues = Object.keys(o.after.values).filter((k) => o.before.values[k] && !same(o.before.values[k].value, o.after.values[k].value));
   const changedCharts = Object.keys(o.after.charts).filter((k) => o.before.charts[k] && JSON.stringify(o.before.charts[k]) !== JSON.stringify(o.after.charts[k]));
   if (!changedValues.length && !changedCharts.length) return [];
@@ -149,7 +165,7 @@ export function otherSlideNotices(o: {
       : refs(md, VALUE_REF).includes(key) || charts.some((c) => o.after.charts[c]?.series.some((s) => s.valueKeys.includes(key)));
     return hit ? [i + 1] : [];
   });
-  const line = (name: string, pages: number[]) => `「${name}」也出现在第 ${pages.join("、")} 页，已一并更新`;
+  const line = (name: string, pages: number[]) => t("「{name}」也出现在第 {pages} 页，已一并更新", { name, pages: pages.join(lang === "zh" ? "、" : ", ") });
   return [
     ...changedValues.map((k) => [o.after.values[k].label || k, pagesFor(k, "v")] as const),
     ...changedCharts.map((k) => [o.after.charts[k].title || k, pagesFor(k, "chart")] as const),

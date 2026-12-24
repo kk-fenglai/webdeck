@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
+import { authorOf } from "@/lib/author";
 import { db } from "@/lib/db";
-import { deckMessages, decks } from "@/lib/db/schema";
-import { currentMembership } from "@/lib/tenant";
+import { deckMessages } from "@/lib/db/schema";
+import { msg, type Refused } from "@/lib/i18n/errors";
+import { getLang } from "@/lib/i18n/server";
+import { currentProject, currentUser } from "@/lib/tenant";
 import { unlinkedAttachments } from "@/lib/slides/content";
 import { requireLevel } from "@/lib/slides/permissions";
 import { MAX_MESSAGE } from "@/lib/slides/run-turn";
@@ -10,7 +13,8 @@ import { sourceBody } from "@/lib/slides/source-text";
 import { loadSources } from "@/lib/slides/store";
 import { markFailedTurns } from "@/lib/slides/studio";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
-import { runPageTurn, type PageEvent } from "@/lib/pages/run-page-turn";
+import { runPageTurn } from "@/lib/pages/run-page-turn";
+import { turnResponse } from "@/lib/pages/turn-stream";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -29,16 +33,16 @@ function parseBody(raw: unknown): Body | null {
 
 /**
  * One chat turn of a free page. Sends `turn` with the stored user message id, then server-sent events named after
- * PageEvent.type (progress, images, reply) and a final `done` or `error`. Nothing is saved on error or when the
- * client disconnects. Takes the page's lock before storing the message, and answers 409 without storing it while the
+ * PageEvent.type (progress, images, reply) and a final `done` or `error`. Nothing is saved on error; the turn
+ * goes on when the client disconnects. Takes the page's lock before storing the message, and answers 409 without storing it while the
  * lock is held, by anyone.
  */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
-  const m = await currentMembership();
-  if (!m) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  if (!(await currentUser())) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const { id } = await ctx.params;
-  const [deck] = await db.select().from(decks).where(and(eq(decks.id, id), eq(decks.orgId, m.org.id))).limit(1);
-  if (!deck || deck.kind !== "page") return NextResponse.json({ error: "not found" }, { status: 404 });
+  const m = await currentProject(id);
+  if (!m || m.deck.kind !== "page") return NextResponse.json({ error: "not found" }, { status: 404 });
+  const { deck } = m;
   try {
     await requireLevel(m.user.id, m.org.id, deck, "edit");
   } catch {
@@ -48,18 +52,27 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const body = parseBody(await req.json().catch(() => null));
   if (!body) return NextResponse.json({ error: "bad request" }, { status: 400 });
   const { message, attachments, retryOf } = body;
-  const [stored, sources] = await Promise.all([
-    db.select({ id: deckMessages.id, role: deckMessages.role }).from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
-    loadSources(deck.id),
-  ]);
-  if (unlinkedAttachments(attachments, sources.map((s) => s.id)).length) return NextResponse.json({ error: "bad attachments" }, { status: 400 });
+  const uiLang = await getLang();
   // Strict: a turn already running, by anyone and also by this user (another tab, a double submit), keeps this one out
   // before its message is stored. From here the lock is released by runPageTurn, or below if storing fails.
   if (!(await acquireLock(deck.id, m.user.id, { renew: false }))) {
-    return NextResponse.json({ error: busyMessage(await lockHolderName(deck.id, m.user.id)) }, { status: 409 });
+    return NextResponse.json({ error: busyMessage(await lockHolderName(deck.id, m.user.id)) } satisfies Refused, { status: 409 });
   }
+  const read = () => Promise.all([
+    db.select({ id: deckMessages.id, role: deckMessages.role, content: deckMessages.content }).from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
+    loadSources(deck.id),
+  ]);
   let userMessage: typeof deckMessages.$inferSelect;
+  let given: Awaited<ReturnType<typeof read>>;
   try {
+    // under the lock: a file cannot be removed from here on, so one that was removed is not in it
+    given = await read();
+    const [stored, sources] = given;
+    const gone = unlinkedAttachments(attachments, sources.map((s) => s.id));
+    if (gone.length) {
+      await releaseLock(deck.id, m.user.id);
+      return NextResponse.json({ error: msg("source.gone"), gone } satisfies Refused, { status: 409 });
+    }
     // Only a user message that never got a reply may be replaced (and only in this deck).
     const replaced = retryOf ? markFailedTurns(stored).find((s) => s.id === retryOf && s.failed) : undefined;
     if (replaced) await db.delete(deckMessages).where(and(eq(deckMessages.id, replaced.id), eq(deckMessages.deckId, deck.id)));
@@ -69,33 +82,14 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     throw e;
   }
 
-  const abort = new AbortController();
-  if (req.signal.aborted) abort.abort();
-  else req.signal.addEventListener("abort", () => abort.abort(), { once: true });
-  const encoder = new TextEncoder();
-
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const send = (ev: PageEvent | { type: "turn"; messageId: string }) => {
-        if (abort.signal.aborted) return;
-        try { controller.enqueue(encoder.encode(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`)); } catch { abort.abort(); }
-      };
-      send({ type: "turn", messageId: userMessage.id });
-      try {
-        const turn = await runPageTurn({
-          deck, userId: m.user.id, message, signal: abort.signal, onEvent: send, lockHeld: true,
-          attachments: sources.map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
-        });
-        if (turn.status === "saved") send({ type: "done", versionId: turn.versionId });
-        else if (turn.status === "failed") send({ type: "error", message: turn.message });
-      } finally {
-        try { controller.close(); } catch { /* already closed by a disconnect */ }
-      }
-    },
-    cancel() { abort.abort(); },
-  });
-
-  return new Response(stream, {
-    headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store, no-transform", "x-accel-buffering": "no" },
+  const [stored, sources] = given;
+  return turnResponse(async (send) => {
+    send({ type: "turn", messageId: userMessage.id });
+    const turn = await runPageTurn({
+      deck, userId: m.user.id, message, replyContext: { earlier: stored.filter((s) => s.role === "user").map((s) => s.content), uiLang }, author: authorOf(m.org), signal: new AbortController().signal, onEvent: send, lockHeld: true,
+      attachments: sources.map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
+    });
+    if (turn.status === "saved") send({ type: "done", notices: turn.notices, versionId: turn.versionId });
+    else if (turn.status === "failed") send({ type: "error", message: turn.message });
   });
 }

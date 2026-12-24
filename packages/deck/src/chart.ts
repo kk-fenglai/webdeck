@@ -1,18 +1,110 @@
 // Build-time SVG charts for report decks. Browser-safe, no dependencies.
-import { formatValue, isMissing, type DeckChart, type DeckValue } from "./data";
+import { formatNumber, formatValue, isMissing } from "./data";
+import { esc } from "./html";
+import { missingMarks } from "./missing";
+import type { ShownChart, ShownValue } from "./shown";
+import { wordsFor, type Words } from "./words";
 
-const esc = (s: unknown) =>
-  String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
+/** One drawing of a chart: its size in SVG units and where the text goes. */
+type Layout = {
+  w: number;
+  h: number;
+  pad: { l: number; r: number; t: number; b: number };
+  /** Share of a category's width that its bars take. */
+  group: number;
+  valueSize: number;
+  /** Max and min beside the axis. */
+  ticks: boolean;
+  /** Lines of text for each category. */
+  labels: string[][];
+  legend: { x: number; y: number }[];
+};
 
-const W = 640;
-const H = 300;
-const PAD = { l: 48, r: 16, t: 16, b: 40 };
-const PLOT_W = W - PAD.l - PAD.r;
-const PLOT_H = H - PAD.t - PAD.b;
+const FULL_WIDTH = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/;
+/** Estimated width of text in most fonts: there is no font to measure with at build time. */
+const textWidth = (s: string, size = 12) =>
+  size * [...s].reduce((sum, c) => sum + (FULL_WIDTH.test(c) ? 1 : /[\s.,:;'|!()iIjlt]/.test(c) ? 0.36 : /[rf]/.test(c) ? 0.42 : /[A-Zmw%@&]/.test(c) ? 0.74 : /[\d-]/.test(c) ? 0.64 : 0.57), 0);
+
+/** The width to keep free for text at the edge of a drawing, enough in every theme's font: Vault's draws a 4 as wide as 0.75 of its size. scripts/verify-charts.mjs measures them. */
+const roomFor = (s: string, size: number) => 1.2 * textWidth(s, size);
+
+/** `label` on at most two lines of `max` units, or null when it does not fit. */
+function wrapLabel(label: string, max: number): string[] | null {
+  const lines = [""];
+  for (const part of label.match(/[^\s\u2e80-\ua4cf]+\s*|[\u2e80-\ua4cf]\s*|\s+/g) ?? []) {
+    const last = lines[lines.length - 1];
+    if (last && textWidth((last + part).trim()) > max) lines.push(part); else lines[lines.length - 1] = last + part;
+  }
+  const out = lines.map((l) => l.trim());
+  return out.length <= 2 && out.every((l) => textWidth(l) <= max) ? out : null;
+}
+
+/** How far before the plot the axis numbers end. */
+const TICK_GAP = 6;
+
+/** The room left of the plot that the axis numbers take, written at `size`. */
+function axisRoom(chart: ShownChart, values: Record<string, ShownValue>, size: number): number {
+  const { max, min } = ends([...plotted(chart, values).values()]);
+  return Math.ceil(Math.max(...[max, min].map((n) => roomFor(axisNumber(chart, values, n), size)))) + TICK_GAP + 2;
+}
+
+/** Where each series' name goes: in rows from (`left`, `y`) that stay within `w`, at least `column` apart. */
+function legendAt(chart: ShownChart, left: number, y: number, w: number, column = 0): Layout["legend"] {
+  const at: Layout["legend"] = [];
+  let x = left;
+  if (chart.series.length > 1) for (const s of chart.series) {
+    const width = roomFor(`■ ${s.name}`, 12);
+    if (x > left && x + width > w) { x = left; y += 18; }
+    at.push({ x, y });
+    x += Math.max(column, width + 12);
+  }
+  return at;
+}
+
+/** The drawing for everything wider than a phone. */
+function wide(chart: ShownChart, values: Record<string, ShownValue>): Layout {
+  const w = 640;
+  const plotBottom = 260;
+  // short numbers all get the same room, so the charts of a deck line up
+  const l = Math.max(48, axisRoom(chart, values, 11));
+  const legend = legendAt(chart, l, plotBottom + 34, w, 120);
+  const h = (legend.at(-1)?.y ?? plotBottom + 34) + 6;
+  return { w, h, pad: { l, r: 16, t: 16, b: h - plotBottom }, group: 0.7, valueSize: 11, ticks: true, labels: chart.categories.map((c) => [c]), legend };
+}
+
+/**
+ * The drawing for phones, about as many units wide as a phone's text column has pixels, so text keeps its size.
+ * Null when the labels do not fit; the wide drawing then scrolls sideways.
+ */
+function narrow(chart: ShownChart, values: Record<string, ShownValue>): Layout | null {
+  const w = 320;
+  const nums = plotted(chart, values);
+  const bars = chart.type === "bar";
+  // every bar carries its value, so only a line needs the axis numbers
+  const l = bars ? 4 : axisRoom(chart, values, 12);
+  const step = (w - l - 4) / Math.max(chart.categories.length, 1);
+  const group = 0.9;
+  const labels = chart.categories.map((c) => wrapLabel(c, step - 4));
+  if (labels.some((x) => !x)) return null;
+  const valueRoom = chart.series.length > 1 ? (step * group) / chart.series.length : step - 2;
+  if (bars && [...nums.keys()].some((k) => textWidth(formatValue(values[k])) > valueRoom)) return null;
+
+  const lines = Math.max(1, ...labels.map((x) => x!.length));
+  const plotBottom = 216;
+  if (chart.series.length > 1 && chart.series.some((s) => roomFor(`■ ${s.name}`, 12) > w - 8)) return null;
+  const legend = legendAt(chart, 4, plotBottom + 16 + lines * 14 + 8, w);
+  const h = legend.length ? legend.at(-1)!.y + 6 : plotBottom + 8 + lines * 14;
+  return { w, h, pad: { l, r: 4, t: 20, b: h - plotBottom }, group: chart.series.length > 1 ? group : 0.7, valueSize: 12, ticks: !bars, labels: labels as string[][], legend };
+}
+
 const color = (i: number) => `var(--wd-chart-${(i % 4) + 1})`;
 
+/** An end of the axis as text. It is one of the values, whose unit tells a year from a quantity. */
+const axisNumber = (chart: ShownChart, values: Record<string, ShownValue>, n: number) =>
+  formatNumber(n, chart.series.flatMap((s) => s.valueKeys).map((k) => values[k]).find((v) => v?.value === n)?.unit);
+
 /** The numbers a chart can plot, keyed by value key; missing and non-numeric values are left out. */
-function plotted(chart: DeckChart, values: Record<string, DeckValue>): Map<string, number> {
+function plotted(chart: ShownChart, values: Record<string, ShownValue>): Map<string, number> {
   const out = new Map<string, number>();
   for (const s of chart.series) for (const k of s.valueKeys) {
     const v = values[k];
@@ -21,64 +113,60 @@ function plotted(chart: DeckChart, values: Record<string, DeckValue>): Map<strin
   return out;
 }
 
+/** The two ends of the axis: max ≥ 0 ≥ min. With nothing to plot above zero max is 1, which keeps the baseline at the bottom. */
+function ends(nums: number[]) {
+  const max = Math.max(0, ...nums);
+  const min = Math.min(0, ...nums);
+  return { max: max === 0 && min === 0 ? 1 : max, min };
+}
+
 /**
  * Vertical scale with the axis at zero: max ≥ 0 ≥ min, so negative values go below the baseline.
  * With negative values the plot gives up NEG_RESERVE at the bottom so their value labels clear the category labels.
  */
 const NEG_RESERVE = 18;
-function scale(nums: number[]) {
-  const max = Math.max(0, ...nums);
-  const min = Math.min(0, ...nums);
-  const top = max === 0 && min === 0 ? 1 : max; // nothing to plot above zero: keep the baseline at the bottom
-  const bottom = PAD.t + PLOT_H - (min < 0 ? NEG_RESERVE : 0);
-  const span = top - min;
-  const y = (n: number) => PAD.t + ((top - n) / span) * (bottom - PAD.t);
-  return { max: top, min, y, bottom };
+function scale(nums: number[], { h, pad }: Layout) {
+  const { max, min } = ends(nums);
+  const bottom = h - pad.b - (min < 0 ? NEG_RESERVE : 0);
+  const y = (n: number) => pad.t + ((max - n) / (max - min)) * (bottom - pad.t);
+  return { max, min, y, bottom };
 }
 
-function sourceFiles(chart: DeckChart, values: Record<string, DeckValue>): string[] {
-  const files = new Set<string>();
-  const seen = new Set<string>();
-  const walk = (key: string) => {
-    if (seen.has(key)) return;
-    seen.add(key);
-    const src = values[key]?.source;
-    if (!src) return;
-    if (src.kind === "derived") src.of.forEach(walk);
-    else files.add(src.fileId);
-  };
-  chart.series.forEach((s) => s.valueKeys.forEach(walk));
-  return [...files];
-}
-
-function legend(chart: DeckChart): string {
+function legend(chart: ShownChart, at: Layout["legend"]): string {
   if (chart.series.length < 2) return "";
   return chart.series
-    .map((s, i) => `<text x="${PAD.l + i * 120}" y="${H - 6}" font-size="12" fill="currentColor"><tspan style="fill:${color(i)}">■</tspan> ${esc(s.name)}</text>`)
+    .map((s, i) => `<text x="${at[i].x}" y="${at[i].y}" font-size="12" fill="currentColor"><tspan style="fill:${color(i)}">■</tspan> ${esc(s.name)}</text>`)
     .join("");
 }
 
-function axes(chart: DeckChart, sc: ReturnType<typeof scale>): string {
-  const n = Math.max(chart.categories.length, 1);
-  const step = PLOT_W / n;
-  const labels = chart.categories
-    .map((c, i) => `<text x="${(PAD.l + step * (i + 0.5)).toFixed(1)}" y="${H - PAD.b + 16}" font-size="12" text-anchor="middle" fill="currentColor">${esc(c)}</text>`)
+/** The middle of `text` when it is to be at `x`, moved as far as it takes to keep the text within the drawing. */
+function middle(x: number, text: string, size: number, { w }: Layout): string {
+  const half = Math.min(roomFor(text, size), w) / 2;
+  return Math.min(Math.max(x, half), w - half).toFixed(1);
+}
+
+const stepOf = (chart: ShownChart, { w, pad }: Layout) => (w - pad.l - pad.r) / Math.max(chart.categories.length, 1);
+
+function axes(chart: ShownChart, sc: ReturnType<typeof scale>, values: Record<string, ShownValue>, at: Layout): string {
+  const { w, h, pad } = at;
+  const step = stepOf(chart, at);
+  const labels = at.labels
+    .flatMap((lines, i) => lines.map((line, k) => `<text x="${middle(pad.l + step * (i + 0.5), line, 12, at)}" y="${h - pad.b + 16 + k * 14}" font-size="12" text-anchor="middle" fill="currentColor">${esc(line)}</text>`))
     .join("");
   const zero = sc.y(0).toFixed(1);
-  const base = `<line x1="${PAD.l}" y1="${zero}" x2="${W - PAD.r}" y2="${zero}" stroke="currentColor" stroke-opacity="0.4"/>`;
-  const tick = (n: number, y: number) => `<text x="${PAD.l - 6}" y="${y.toFixed(1)}" font-size="11" text-anchor="end" fill="currentColor">${esc(n.toLocaleString("en-US"))}</text>`;
-  const top = tick(sc.max, PAD.t + 4);
-  const bottom = sc.min < 0 ? tick(sc.min, sc.bottom) : "";
+  const base = `<line x1="${pad.l}" y1="${zero}" x2="${w - pad.r}" y2="${zero}" stroke="currentColor" stroke-opacity="0.4"/>`;
+  const tick = (n: number, y: number) => `<text x="${pad.l - TICK_GAP}" y="${y.toFixed(1)}" font-size="${at.valueSize}" text-anchor="end" fill="currentColor">${esc(axisNumber(chart, values, n))}</text>`;
+  const top = at.ticks ? tick(sc.max, pad.t + 4) : "";
+  const bottom = at.ticks && sc.min < 0 ? tick(sc.min, sc.bottom) : "";
   return base + top + bottom + labels;
 }
 
-function barSvg(chart: DeckChart, values: Record<string, DeckValue>): string {
+function barSvg(chart: ShownChart, values: Record<string, ShownValue>, at: Layout): string {
   const nums = plotted(chart, values);
-  const sc = scale([...nums.values()]);
+  const sc = scale([...nums.values()], at);
   const zero = sc.y(0);
-  const n = Math.max(chart.categories.length, 1);
-  const step = PLOT_W / n;
-  const groupW = step * 0.7;
+  const step = stepOf(chart, at);
+  const groupW = step * at.group;
   const barW = groupW / Math.max(chart.series.length, 1);
   let bars = "";
   chart.series.forEach((s, si) => {
@@ -89,34 +177,39 @@ function barSvg(chart: DeckChart, values: Record<string, DeckValue>): string {
       const v = values[key];
       const top = Math.min(sc.y(value), zero);
       const h = Math.abs(sc.y(value) - zero);
-      const x = PAD.l + step * ci + (step - groupW) / 2 + barW * si;
+      const x = at.pad.l + step * ci + (step - groupW) / 2 + barW * si;
       const labelY = value < 0 ? top + h + 14 : top - 4;
       bars += `<rect class="wd-bar" x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${(barW * 0.9).toFixed(1)}" height="${h.toFixed(1)}" style="fill:${color(si)}"><title>${esc(s.name)} ${esc(chart.categories[ci])} ${esc(formatValue(v))}</title></rect>`;
-      bars += `<text x="${(x + barW * 0.45).toFixed(1)}" y="${labelY.toFixed(1)}" font-size="11" text-anchor="middle" fill="currentColor">${esc(formatValue(v))}</text>`;
+      bars += `<text x="${middle(x + barW * 0.45, formatValue(v), at.valueSize, at)}" y="${labelY.toFixed(1)}" font-size="${at.valueSize}" text-anchor="middle" fill="currentColor">${esc(formatValue(v))}</text>`;
     });
   });
-  return axes(chart, sc) + bars + legend(chart);
+  return axes(chart, sc, values, at) + bars + legend(chart, at.legend);
 }
 
-function lineSvg(chart: DeckChart, values: Record<string, DeckValue>): string {
+function lineSvg(chart: ShownChart, values: Record<string, ShownValue>, at: Layout): string {
   const nums = plotted(chart, values);
-  const sc = scale([...nums.values()]);
-  const n = Math.max(chart.categories.length, 1);
-  const step = PLOT_W / n;
+  const sc = scale([...nums.values()], at);
+  const step = stepOf(chart, at);
   let out = "";
   chart.series.forEach((s, si) => {
     const pts = chart.categories.flatMap((_, ci) => {
       const value = nums.get(s.valueKeys[ci]);
       if (value === undefined) return [];
-      return [[PAD.l + step * (ci + 0.5), sc.y(value)] as const];
+      return [[at.pad.l + step * (ci + 0.5), sc.y(value)] as const];
     });
     out += `<polyline fill="none" stroke-width="2" style="stroke:${color(si)}" points="${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")}"/>`;
     pts.forEach(([x, y]) => (out += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3" style="fill:${color(si)}"/>`));
   });
-  return axes(chart, sc) + out + legend(chart);
+  return axes(chart, sc, values, at) + out + legend(chart, at.legend);
 }
 
-function tableHtml(chart: DeckChart, values: Record<string, DeckValue>): string {
+function svg(chart: ShownChart, values: Record<string, ShownValue>, at: Layout, attrs = ""): string {
+  const label = chart.title ? ` aria-label="${esc(chart.title)}"` : "";
+  // direction: a right-to-left page would otherwise flip what text-anchor="start" and "end" mean
+  return `<svg${attrs} direction="ltr" viewBox="0 0 ${at.w} ${at.h}" width="100%" role="img"${label}>${chart.type === "line" ? lineSvg(chart, values, at) : barSvg(chart, values, at)}</svg>`;
+}
+
+function tableHtml(chart: ShownChart, values: Record<string, ShownValue>): string {
   const head = `<tr><th></th>${chart.series.map((s) => `<th>${esc(s.name)}</th>`).join("")}</tr>`;
   const rows = chart.categories
     .map((c, ci) => `<tr><th>${esc(c)}</th>${chart.series.map((s) => { const v = values[s.valueKeys[ci]]; return `<td>${v && !isMissing(v) ? esc(formatValue(v)) : ""}</td>`; }).join("")}</tr>`)
@@ -124,20 +217,17 @@ function tableHtml(chart: DeckChart, values: Record<string, DeckValue>): string 
   return `<table class="wd-table">${head}${rows}</table>`;
 }
 
-/**
- * `fileNames` maps source file ids to the names shown under the chart; a file missing from the map shows
- * "文件已删除". Without a map (CLI, fixtures) the ids are shown as they are.
- */
-export function renderChart(chart: DeckChart, values: Record<string, DeckValue>, fileNames?: Record<string, string>): string {
-  const body =
-    chart.type === "table"
-      ? tableHtml(chart, values)
-      : `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img"${chart.title ? ` aria-label="${esc(chart.title)}"` : ""}>${chart.type === "line" ? lineSvg(chart, values) : barSvg(chart, values)}</svg>`;
-  const files = [...new Set(sourceFiles(chart, values).map((id) => (fileNames ? fileNames[id] ?? "文件已删除" : id)))];
+/** `w` is the page's words. `key` is the chart's own, given only in the studio, where a click on the chart looks it up. */
+export function renderChart(chart: ShownChart, values: Record<string, ShownValue>, w: Words = wordsFor(), key?: string): string {
+  const readers = key === undefined;
+  const phone = chart.type === "table" ? null : narrow(chart, values);
+  const body = chart.type === "table"
+    ? tableHtml(chart, values)
+    : svg(chart, values, wide(chart, values)) + (phone ? svg(chart, values, phone, ' class="wd-phone"') : "");
   const absent = [...new Set(chart.series.flatMap((s) => s.valueKeys.slice(0, chart.categories.length)).filter((k) => isMissing(values[k])))];
-  const todo = absent.map((k) => `<span class="wd-todo">缺少数据：${esc(k)}</span>`).join(" ");
-  const src = files.map((f) => `<span class="wd-src" title="${esc(f)}">${esc(f.length > 14 ? f.slice(0, 12) + "…" : f)}</span>`).join(" ");
+  const todo = missingMarks(absent, values, w, readers);
+  const src = (chart.sources ?? []).map((f) => `<span class="wd-src" title="${esc(f)}">${esc(f.length > 14 ? f.slice(0, 12) + "…" : f)}</span>`).join(" ");
   const cap = [chart.title ? esc(chart.title) : "", src, todo].filter(Boolean).join(" ");
   const figcaption = cap ? `<figcaption>${cap}</figcaption>` : "";
-  return `<figure class="wd-chart" data-key="${esc(chart.key)}">${body}${figcaption}</figure>`;
+  return `<figure class="wd-chart"${readers ? "" : ` data-key="${esc(key)}"`}${phone ? " data-phone" : ""}>${body}${figcaption}</figure>`;
 }

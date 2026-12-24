@@ -2,9 +2,9 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { useLang, useT } from "@/components/i18n";
-import { translateMsg } from "@/lib/i18n/core";
 import { Dialog } from "@/components/studio/dialog";
 import { reportOptions, startReport } from "@/app/(admin)/slides/actions";
+import { msg, sentence, type Message } from "@/lib/i18n/errors";
 
 const NEW_PROJECT_EVENT = "shell:new-project";
 
@@ -19,7 +19,7 @@ export function NewProjectButton({ className, children, onOpen }: { className?: 
   );
 }
 
-export function NewProjectDialog() {
+export function NewProjectDialog({ space }: { space: string }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -29,13 +29,13 @@ export function NewProjectDialog() {
   }, []);
   return (
     <Dialog open={open} onClose={() => setOpen(false)} title={t("新建工程")}>
-      <NewProjectForm onClose={() => setOpen(false)} />
+      <NewProjectForm space={space} onClose={() => setOpen(false)} />
     </Dialog>
   );
 }
 
 /** Name and an optional department, which makes the slides that department's report. Creates them and opens the studio; a free page has its own form. */
-function NewProjectForm({ onClose }: { onClose: () => void }) {
+function NewProjectForm({ space, onClose }: { space: string; onClose: () => void }) {
   const t = useT();
   const { lang } = useLang();
   const router = useRouter();
@@ -44,13 +44,13 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
   const [deptId, setDeptId] = useState("");
   const [period, setPeriod] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Message | null>(null);
 
   useEffect(() => {
     let live = true;
-    reportOptions().then((o) => { if (live) setOptions(o); }).catch(() => { /* no departments to offer; a page needs none */ });
+    reportOptions(space).then((o) => { if (live) setOptions(o); }).catch(() => { /* no departments to offer; a page needs none */ });
     return () => { live = false; };
-  }, []);
+  }, [space]);
 
   const departments = options?.departments ?? [];
   const ready = title.trim() !== "" && (deptId === "" || period.trim() !== "");
@@ -60,11 +60,11 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
     if (!ready || busy) return;
     setBusy(true);
     setError(null);
-    let r: { id: string } | { error: string };
+    let r: { id: string } | { error: Message };
     try {
-      r = await startReport({ departmentId: deptId || null, period, title });
+      r = await startReport(space, { departmentId: deptId || null, period, title });
     } catch {
-      r = { error: "创建失败，请重试" };
+      r = { error: msg("project.create") };
     }
     if ("error" in r) { setError(r.error); setBusy(false); return; }
     router.push(`/slides/${r.id}`);
@@ -103,7 +103,7 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
           )}
         </div>
       )}
-      {error && <p className="note-warn">{translateMsg(lang, error)}</p>}
+      {error && <p className="note-warn">{sentence(lang, error)}</p>}
       <div className="flex justify-end gap-2">
         <button type="button" className="btn-ghost" onClick={onClose} disabled={busy}>{t("取消")}</button>
         <button type="submit" className="btn-primary" disabled={!ready || busy}>{busy ? t("正在创建…") : t("创建并进入工作台")}</button>

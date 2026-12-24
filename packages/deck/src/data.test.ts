@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { computeDerived, formatValue, isMissing, type DeckValue, type DerivedOp } from "./data";
+import { computeDerived, dropRepeatedUnit, formatValue, isMissing, type DeckValue, type DerivedOp } from "./data";
 
 function val(key: string, value: number | string): DeckValue {
   return { key, label: key, value, source: null, edited: null };
@@ -89,6 +89,31 @@ test("formatValue uses display when present, else value + unit", () => {
   assert.equal(formatValue(val("x", "")), "");
 });
 
+test("a unit in Latin letters stands apart from its number", () => {
+  assert.equal(formatValue({ ...val("x", 50), unit: "tables" }), "50 tables");
+  assert.equal(formatValue({ ...val("x", 320), unit: "USD/table" }), "320 USD/table");
+  assert.equal(formatValue({ ...val("x", 45), unit: " days" }), "45 days");
+  assert.equal(formatValue({ ...val("x", 3.2), unit: "M" }), "3.2M");
+  assert.equal(formatValue({ ...val("x", 40), unit: "天" }), "40天");
+});
+
+test("a unit written again after its value is dropped, a word that only starts like it is not", () => {
+  const after = (unit: string, text: string) => dropRepeatedUnit({ ...val("x", 30), unit }, text);
+  assert.equal(after("个", " 个"), "");
+  assert.equal(after("个", " 个，交期另议"), "，交期另议");
+  assert.equal(after("天", " 天交货"), "交货");
+  assert.equal(after("天", " 天内交货"), "内交货");
+  assert.equal(after("万元", "万元左右"), "左右");
+  assert.equal(after("个", " 个性化方案"), " 个性化方案");
+  assert.equal(after("元", "元旦发货"), "元旦发货");
+  assert.equal(after("days", " days after order"), " after order");
+  assert.equal(after("USD", " usd/table"), "/table");
+  assert.equal(after("day", " days"), " days");
+  assert.equal(after("%", "%"), "");
+  assert.equal(after("", " 个"), " 个");
+  assert.equal(dropRepeatedUnit({ ...val("x", 0.18), display: "18%" }, "% 的客户"), " 的客户");
+});
+
 test("derived values never keep a stored display", () => {
   const out = computeDerived({ a: val("a", 1), b: val("b", 2), s: { ...der("s", "sum", ["a", "b"], "万元"), display: "999万元" } });
   assert.equal(out.s.display, undefined);
@@ -135,4 +160,10 @@ test("product multiplies its inputs: quantity times unit price", () => {
   const out = computeDerived({ qty: val("qty", 168), price: val("price", 899), amount: der("amount", "product", ["qty", "price"], "元") });
   assert.equal(out.amount.value, 151032);
   assert.equal(formatValue(out.amount), "151,032元");
+});
+
+test("a year has no thousands separator, a quantity keeps it", () => {
+  const shown = (value: number, unit?: string) => formatValue({ ...val("x", value), unit });
+  assert.deepEqual([shown(2018), shown(1900), shown(2099), shown(2018, "年"), shown(2026, " 年度")], ["2018", "1900", "2099", "2018年", "2026年度"]);
+  assert.deepEqual([shown(2000, "pcs"), shown(2000, "元"), shown(1899), shown(2100), shown(2018.5), shown(12000, "年")], ["2,000 pcs", "2,000元", "1,899", "2,100", "2,018.5", "12,000年"]);
 });

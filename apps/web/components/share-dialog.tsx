@@ -1,12 +1,13 @@
 "use client";
 import { useEffect, useState } from "react";
 import { Share2 } from "lucide-react";
-import { useT } from "@/components/i18n";
+import { useLang, useT } from "@/components/i18n";
 import { Dialog } from "@/components/studio/dialog";
 import { can } from "@/lib/slides/permissions-core";
 import { grantableLevels, LEVEL_NAMES, type InheritedRow } from "@/lib/slides/sharing";
 import type { DocDefaults, Level, SpaceSettings } from "@/lib/slides/types";
 import { grant, loadShare, revoke, searchCollaborators, setVisibility, type ActionResult, type Principal, type ShareState, type Visibility } from "@/app/(admin)/slides/actions";
+import { sentence, type Message } from "@/lib/i18n/errors";
 
 export type ReportAccess = { level: Level | null; docDefaults: DocDefaults; space: SpaceSettings | null };
 
@@ -40,6 +41,7 @@ export function ShareDialog({ deckId, access, open, onOpenChange }: {
 
 function ShareBody({ deckId, access }: { deckId: string; access: ReportAccess }) {
   const t = useT();
+  const { lang } = useLang();
   const ctx = { docDefaults: access.docDefaults, space: access.space };
   const canAdd = can(access.level, "addCollaborator", ctx);
   const canManage = can(access.level, "manage", ctx);
@@ -47,7 +49,7 @@ function ShareBody({ deckId, access }: { deckId: string; access: ReportAccess })
 
   const [state, setState] = useState<ShareState | null>(null);
   const [failed, setFailed] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Message | null>(null);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<Result[]>([]);
   const [newLevel, setNewLevel] = useState<Level>("view");
@@ -146,7 +148,7 @@ function ShareBody({ deckId, access }: { deckId: string; access: ReportAccess })
           </ul>
         )}
         {failed && state && <p className="font-semibold">{t("没有保存，请重试")}</p>}
-        {error && <p className="font-semibold">{t(error)}</p>}
+        {error && <p className="font-semibold">{sentence(lang, error)}</p>}
       </section>
 
     </div>

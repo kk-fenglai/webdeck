@@ -1,15 +1,17 @@
 // Tells what an uploaded file is from its bytes. The name only settles what the bytes leave open.
 import type JSZip from "jszip";
 import type { CFB$Container } from "cfb";
+import { UserError } from "@/lib/errors";
 import { extOf } from "./formats";
+import { msg } from "@/lib/i18n/errors";
 
-/** A file the extractor cannot turn into text. Its message is shown to the person who uploaded it. */
-export class UnreadableFile extends Error {}
+/** A file the extractor cannot turn into text. Its reason is shown to the person who uploaded it. */
+export class UnreadableFile extends UserError {}
 
-export const passwordProtected = () => new UnreadableFile("文件有密码保护，请去掉密码后再上传");
+export const passwordProtected = () => new UnreadableFile(msg("file.password"));
 export const unsupported = (name: string) => {
   const ext = extOf(name);
-  return new UnreadableFile(ext ? `不支持 .${ext} 格式的文件` : "认不出这个文件的格式");
+  return new UnreadableFile(/^[a-z0-9]{1,10}$/.test(ext) ? msg("file.unsupported", { ext }) : msg("file.unknownFormat"));
 };
 
 export type ImageMime = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
@@ -32,9 +34,9 @@ export function imageMime(d: Uint8Array): ImageMime | null {
 }
 
 const SHEET_EXTS = new Set(["xlsx", "xlsm", "xlsb", "xls", "et", "ett", "ods", "numbers", "csv", "tsv"]);
-const IWORK_EXPORT: Record<string, string> = { pages: "Word 或 PDF", key: "PowerPoint 或 PDF", numbers: "Excel 或 CSV" };
 /** Apple's formats are not read, apart from the Numbers files SheetJS understands. The way out is to export. */
-export const exportFromIwork = (ext: string) => new UnreadableFile(`不支持这个 .${ext} 文件，请先导出为 ${IWORK_EXPORT[ext]} 再上传`);
+const IWORK = { pages: "file.pages", key: "file.key", numbers: "file.numbers" } as const;
+export const exportFromIwork = (ext: keyof typeof IWORK) => new UnreadableFile(msg(IWORK[ext]));
 
 export async function sniff(data: Uint8Array, name: string): Promise<Sniffed> {
   const mime = imageMime(data);
@@ -71,8 +73,8 @@ async function sniffZip(data: Uint8Array, name: string): Promise<Sniffed> {
   }
   const ext = extOf(name);
   if (ext === "numbers" && has("Index/")) return { format: "sheet" };
-  if (IWORK_EXPORT[ext]) throw exportFromIwork(ext);
-  if (ext === "zip") throw new UnreadableFile("不支持压缩包，请解压后上传里面的文件");
+  if (ext === "pages" || ext === "key" || ext === "numbers") throw exportFromIwork(ext);
+  if (ext === "zip") throw new UnreadableFile(msg("file.archive"));
   throw unsupported(name);
 }
 

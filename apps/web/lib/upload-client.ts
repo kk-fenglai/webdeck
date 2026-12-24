@@ -1,19 +1,24 @@
-// Browser side of a direct upload: ask where to send the file, send it there, and return its key.
-export async function sendFile(file: File): Promise<string> {
+import { UserError } from "@/lib/errors";
+import { msg, readMessage, type Message } from "@/lib/i18n/errors";
+
+/** Browser side of a direct upload: asks where to send the file for use in `space`, sends it there, and returns its key. */
+export async function sendFile(file: File, space: string): Promise<string> {
   const res = await fetch("/api/uploads", {
     method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name: file.name, size: file.size, type: file.type }),
+    body: JSON.stringify({ name: file.name, size: file.size, type: file.type, space }),
   });
   const ticket = await res.json().catch(() => ({}));
-  if (res.status === 413) throw new Error("文件超过 50MB");
-  if (!res.ok) throw new Error(typeof ticket.error === "string" ? ticket.error : "上传失败");
+  if (!res.ok) throw new UserError(readMessage(ticket.error));
   const put = await fetch(ticket.url, { method: ticket.method, headers: ticket.headers, body: file });
-  if (!put.ok) throw new Error("上传失败");
+  if (!put.ok) throw new UserError(msg("upload.failed"));
   return ticket.key;
 }
 
-/** Sends the file, then attaches it where `url` says, as { key }. */
-export async function attachFile(url: string, file: File) {
-  const key = await sendFile(file);
+/** Why a file was not taken; the browser's own error for a lost connection is no reason for a person. */
+export const uploadProblem = (e: unknown): Message => (e instanceof UserError ? e.said : msg("upload.failed"));
+
+/** Sends the file, then attaches it where `url` says, as { key }. `space` is the one the project there belongs to. */
+export async function attachFile(url: string, file: File, space: string) {
+  const key = await sendFile(file, space);
   return fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key }) });
 }

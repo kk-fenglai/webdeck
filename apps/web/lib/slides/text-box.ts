@@ -1,0 +1,76 @@
+// The text panel's box over the slides' Markdown. The slides are the only copy of their text; what is typed is shown to
+// the letter for as long as it says the same as they do. Pure; runs in the browser.
+import { slideSpans, splitSlides } from "../../../../packages/deck/src/markdown";
+import { applySplice, shiftRange, type Splice } from "../inline-edit";
+import { assembleMarkdown, reportSlides } from "./turn";
+
+/**
+ * What stands in the box, from the first letter until the person leaves it. A "---" typed there makes a slide at once,
+ * and the box goes on standing for all the slides its text makes: `pages`, from `index` on.
+ */
+export type Typed = {
+  index: number;
+  text: string;
+  pages: string[];
+  /** While an input method composes: the text before it began. The slides wait for the end. */
+  composing?: string;
+};
+
+/** Whether the box still stands for the slides: nothing but the box changed them, and one of them is selected. */
+const stands = (typed: Typed | null, slides: string[], target: number): boolean =>
+  !!typed && target >= typed.index && target < typed.index + typed.pages.length && typed.pages.every((page, i) => slides[typed.index + i] === page);
+
+const over = (typed: Typed | null, slides: string[], target: number): Typed =>
+  typed && stands(typed, slides, target) ? typed : { index: target, text: slides[target], pages: [slides[target]] };
+
+/** The box's text while slide `target` is selected. */
+export function boxText(typed: Typed | null, slides: string[], target: number): string {
+  if (typed?.composing !== undefined) return typed.text;
+  return typed && stands(typed, slides, target) ? typed.text : slides[target] ?? "";
+}
+
+/** The box now holds `text`: what stands in it, and the Markdown with its slides replaced. An emptied box changes no slide. */
+export function typeText(markdown: string, typed: Typed | null, target: number, text: string): { typed: Typed; markdown: string } {
+  const slides = reportSlides(markdown);
+  const { index, pages } = over(typed, slides, target);
+  if (!splitSlides(text).length) return { typed: { index, text, pages }, markdown };
+  const next = assembleMarkdown(markdown, [text], index, pages.length);
+  const after = reportSlides(next);
+  const made = after.slice(index, index + after.length - slides.length + pages.length);
+  const same = made.length === pages.length && made.every((page, i) => page === pages[i]);
+  return { typed: { index, text, pages: made }, markdown: same ? markdown : next };
+}
+
+export function startComposing(typed: Typed | null, slides: string[], target: number): Typed {
+  const now = over(typed, slides, target);
+  return { ...now, composing: now.text };
+}
+
+/** The input method is done and the box holds `text`. When the slide was changed elsewhere meanwhile, what was composed goes into the new text. */
+export function endComposing(markdown: string, typed: Typed, target: number, text: string): { typed: Typed; markdown: string } {
+  const slides = reportSlides(markdown);
+  if (typed.composing === undefined || stands(typed, slides, target)) return typeText(markdown, typed, target, text);
+  return typeText(markdown, null, target, carry(typed.composing, text, slides[target]));
+}
+
+function change(from: string, to: string): Splice {
+  let start = 0;
+  while (start < from.length && from[start] === to[start]) start++;
+  let tail = 0;
+  while (tail < Math.min(from.length, to.length) - start && from.at(-1 - tail) === to.at(-1 - tail)) tail++;
+  return { start, end: from.length - tail, text: to.slice(start, to.length - tail) };
+}
+
+/** Makes in `now` the change that made `text` out of `before`; `now` came out of `before` too. */
+function carry(before: string, text: string, now: string): string {
+  const typed = change(before, text), theirs = change(before, now);
+  const end = theirs.start + theirs.text.length;
+  const [start, stop] = shiftRange([typed.start, typed.end], theirs) ?? [end, end];
+  return applySplice(now, { start, end: stop, text: typed.text });
+}
+
+/** Which of the box's slides the caret is in. */
+export function caretSlide(typed: Typed, caret: number): number {
+  const begun = slideSpans(typed.text).filter((span) => span.start <= caret).length;
+  return typed.index + Math.min(Math.max(begun, 1), typed.pages.length) - 1;
+}

@@ -2,7 +2,12 @@ import * as schema from "./schema";
 import type { NeonHttpDatabase } from "drizzle-orm/neon-http";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { NeonDatabase } from "drizzle-orm/neon-serverless";
+import { CommitUnknown, logFailure, printWithoutContent, sqlState } from "@/lib/errors";
 import { isNeonUrl } from "./driver";
+
+// A failed query's error carries the SQL, its parameters and the row. Taken with require, as the drivers below are, so it is the class they throw.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+printWithoutContent((require("drizzle-orm") as typeof import("drizzle-orm")).DrizzleQueryError, "DrizzleQueryError");
 
 export type Db = NeonHttpDatabase<typeof schema> | NodePgDatabase<typeof schema>;
 
@@ -42,8 +47,26 @@ export type Tx = NodePgTx | NeonTx;
 /**
  * Runs fn in a database transaction. neon-http cannot do transactions, so on Neon the transaction runs on a
  * short-lived neon-serverless (WebSocket) pool, closed afterwards; elsewhere it uses the node-postgres db.
+ * When it throws, nothing fn wrote was kept, except with CommitUnknown, where the database never said.
  */
 export async function withTransaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
+  let committing = false;
+  const work = async (tx: Tx) => {
+    const result = await fn(tx);
+    committing = true;
+    return result;
+  };
+  try {
+    return await transact(work);
+  } catch (e) {
+    throw committing && !refusedCommit(e) ? new CommitUnknown(e) : e;
+  }
+}
+
+/** The server answered the commit with an error of its own, so it rolled back; a lost connection (08), a shutdown (57) and 40003 say nothing about the outcome. */
+const refusedCommit = (e: unknown) => !/^(08|57|40003)/.test(sqlState(e) ?? "08");
+
+async function transact<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
   if (!isNeonUrl(url!)) return (db as NodePgDatabase<typeof schema>).transaction(fn);
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { Pool } = require("@neondatabase/serverless") as typeof import("@neondatabase/serverless");
@@ -53,6 +76,7 @@ export async function withTransaction<T>(fn: (tx: Tx) => Promise<T>): Promise<T>
   try {
     return await drizzle(pool, { schema }).transaction(fn);
   } finally {
-    await pool.end();
+    // the transaction has ended either way: a pool that closes badly must not report a committed one as failed
+    await pool.end().catch((e) => logFailure("close pool", e));
   }
 }

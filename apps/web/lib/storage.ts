@@ -2,9 +2,10 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { blobs } from "@/lib/db/schema";
+import { filled } from "@/lib/env";
 
 const s3cfg = process.env.S3_BUCKET && process.env.S3_ENDPOINT && process.env.S3_ACCESS_KEY_ID && process.env.S3_SECRET_ACCESS_KEY
-  ? { bucket: process.env.S3_BUCKET, endpoint: process.env.S3_ENDPOINT, region: process.env.S3_REGION ?? "auto", accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY }
+  ? { bucket: process.env.S3_BUCKET, endpoint: process.env.S3_ENDPOINT, region: filled(process.env.S3_REGION) ?? "auto", accessKeyId: process.env.S3_ACCESS_KEY_ID, secretAccessKey: process.env.S3_SECRET_ACCESS_KEY }
   : null;
 
 export const storageMode = s3cfg ? "s3" : "db";
@@ -13,7 +14,9 @@ async function s3() {
   const { S3Client } = await import("@aws-sdk/client-s3");
   // WHEN_REQUIRED: by default the SDK signs a CRC32 of the body into presigned PUT URLs, computed before the body exists,
   // so the store refuses the real file with BadDigest.
-  return new S3Client({ region: s3cfg!.region, endpoint: s3cfg!.endpoint, forcePathStyle: true, requestChecksumCalculation: "WHEN_REQUIRED", credentials: { accessKeyId: s3cfg!.accessKeyId, secretAccessKey: s3cfg!.secretAccessKey } });
+  // connectionTimeout: only until the store takes the connection, so a slow transfer of a big file is not cut; the SDK tries
+  // three times. Not requestTimeout: it counts the upload itself, and the wait before the body of a big one is sent.
+  return new S3Client({ requestHandler: { connectionTimeout: 10_000 }, region: s3cfg!.region, endpoint: s3cfg!.endpoint, forcePathStyle: true, requestChecksumCalculation: "WHEN_REQUIRED", credentials: { accessKeyId: s3cfg!.accessKeyId, secretAccessKey: s3cfg!.secretAccessKey } });
 }
 
 export async function putObject(key: string, data: Uint8Array, mime?: string) {

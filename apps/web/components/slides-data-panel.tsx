@@ -3,12 +3,14 @@ import { useState } from "react";
 import { formatValue, type DeckData, type DeckValue } from "@webdeck/deck";
 import { useFmt, useT } from "@/components/i18n";
 import type { T } from "@/lib/i18n/core";
+import { FIELD_LABELS, SPEC_FIELD } from "@/lib/knowledge/cards";
+import { sourcePlace } from "@/lib/knowledge/source-place";
 import { editText, originalText, parseEditInput, slideValueKeys } from "@/lib/slides/studio";
 import { updateValue } from "@/app/(admin)/slides/actions";
 
 const OPS: Record<string, string> = { sum: "合计", diff: "差", product: "乘积", pct_change: "增长率", ratio: "比值", avg: "平均" };
 
-/** Where a value comes from, in words: file · sheet · cell, file · page, or the formula. */
+/** Where a value comes from, in words: file · sheet · cell, file · page, card · field · file · page, or the formula. */
 function sourceText(v: DeckValue, data: DeckData, files: Record<string, string>, t: T): string {
   const src = v.source;
   if (!src) return t(v.origin === "claude" ? "来自 Claude 对话" : "无来源");
@@ -16,9 +18,15 @@ function sourceText(v: DeckValue, data: DeckData, files: Record<string, string>,
     const inputs = src.of.map((k) => data.values[k]?.label || k).join("、");
     return `${t("公式")}：${t(OPS[src.op] ?? src.op)}（${inputs}）`;
   }
+  if (src.kind === "card") {
+    const field = src.field.startsWith(SPEC_FIELD) ? src.field.slice(SPEC_FIELD.length) : t(FIELD_LABELS[src.field] ?? src.field);
+    const read = src.file ? [src.file, sourcePlace(t, { file: src.file, page: src.page, sheet: src.sheet })] : [t("手工录入")];
+    return [t("知识库"), src.card, field, ...read].filter(Boolean).join(" · ");
+  }
   const file = files[src.fileId];
-  if (!file) return t("文件已删除");
-  return src.kind === "cell" ? `${file} · ${src.sheet} · ${src.cell}` : `${file} · ${t("第 {n} 页", { n: src.page })}`;
+  if (!file) return t("文件已移除");
+  const at = src.kind === "cell" ? [sourcePlace(t, { file, sheet: src.sheet }), src.cell] : [sourcePlace(t, { file, page: src.page })];
+  return [file, ...at].filter(Boolean).join(" · ");
 }
 
 /** The selected slide's numbers (the studio's 数据 panel): label, value, source and manual-edit mark. */
@@ -58,7 +66,7 @@ function Row({ deckId, k, via, data, files, people, canEdit, onSaved }: {
   const { fmtDate } = useFmt();
   const v = data.values[k];
   const [draft, setDraft] = useState<string | null>(null);
-  const [state, setState] = useState<"idle" | "saving" | "error" | "invalid">("idle");
+  const [state, setState] = useState<"idle" | "saving" | "error" | "invalid" | "changed">("idle");
   if (!v) {
     return (
       <li className="border-b border-line py-3 text-sm">
@@ -69,15 +77,18 @@ function Row({ deckId, k, via, data, files, people, canEdit, onSaved }: {
   }
   const derived = v.source?.kind === "derived";
   const editable = canEdit && !derived;
-  const save = async () => {
-    if (draft === null) return;
+  const save = async (decided = false) => {
+    // the number changed elsewhere: leaving the field is no answer to which of the two counts
+    if (draft === null || (state === "changed" && !decided)) return;
     if (!draft.trim() || draft.trim() === editText(v)) { setDraft(null); setState("idle"); return; }
     const value = parseEditInput(draft, v);
     if (value === null) { setState("invalid"); return; }
     if (value === v.value) { setDraft(null); setState("idle"); return; }
     setState("saving");
     try {
-      onSaved(await updateValue(deckId, k, value));
+      const r = await updateValue(deckId, k, value, v.value);
+      onSaved(r.ok ? r.value : r.latest);
+      if (!r.ok) { setState("changed"); return; }
       setDraft(null);
       setState("idle");
     } catch {
@@ -95,8 +106,8 @@ function Row({ deckId, k, via, data, files, people, canEdit, onSaved }: {
           <input
             aria-label={v.label || k}
             value={draft ?? editText(v)}
-            onChange={(e) => { setDraft(e.target.value); setState("idle"); }}
-            onBlur={save}
+            onChange={(e) => { setDraft(e.target.value); setState((s) => (s === "changed" ? s : "idle")); }}
+            onBlur={() => void save()}
             onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setDraft(null); setState("idle"); } }}
             disabled={state === "saving"}
             className="h-9 w-full rounded-full border border-line-strong bg-background px-3 text-sm tabular-nums outline-none disabled:opacity-45"
@@ -106,6 +117,15 @@ function Row({ deckId, k, via, data, files, people, canEdit, onSaved }: {
         )}
       </div>
       {state === "error" && <div className="mt-1 font-semibold">{t("没有保存，请重试")}</div>}
+      {state === "changed" && (
+        <div role="alert" className="mt-1">
+          <span className="font-semibold">{t("这个数字刚在别处改成了 {v}，你填的还没有保存。", { v: formatValue(v) })}</span>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button type="button" className="btn-ghost h-8 px-3" onClick={() => void save(true)}>{t("用我填的")}</button>
+            <button type="button" className="btn-ghost h-8 px-3" onClick={() => { setDraft(null); setState("idle"); }}>{t("用最新的")}</button>
+          </div>
+        </div>
+      )}
       {state === "invalid" && <div className="mt-1 font-semibold">{t("请输入数字")}</div>}
       <div className="mt-1 text-xs text-muted">{sourceText(v, data, files, t)}</div>
       {v.edited && (

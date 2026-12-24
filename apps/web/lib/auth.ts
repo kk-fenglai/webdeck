@@ -1,12 +1,18 @@
-import NextAuth from "next-auth";
+import NextAuth, { AuthError } from "next-auth";
 import Resend from "next-auth/providers/resend";
 import Credentials from "next-auth/providers/credentials";
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { users, accounts, sessions, verificationTokens } from "@/lib/db/schema";
-import { sendEmail } from "@/lib/email";
+import { mailFrom, sendEmail } from "@/lib/email";
+import { mailHtml, mailLink } from "@/lib/markup";
+import type { OwnUrl } from "@/lib/urls";
+import { logFailure, printWithoutContent, withCode } from "@/lib/errors";
 import { verifyUserPassword } from "@/lib/password";
+
+// Auth.js prints an error's SQL, email address and token, and so does Next.js for one that nobody caught. Both print only its kind and place.
+printWithoutContent(AuthError, "AuthError");
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: DrizzleAdapter(db, { usersTable: users, accountsTable: accounts, sessionsTable: sessions, verificationTokensTable: verificationTokens }),
@@ -28,23 +34,27 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       },
     }),
     Resend({
-      from: process.env.EMAIL_FROM ?? "WebDeck <onboarding@resend.dev>",
+      from: mailFrom(),
       apiKey: process.env.RESEND_API_KEY ?? "missing",
-      async sendVerificationRequest({ identifier, url }) {
+      sendVerificationRequest({ identifier, url }) {
         const host = new URL(url).host;
-        await sendEmail({
+        const failed = (unsure: boolean) => (why: string) => { throw Object.assign(withCode(new AuthError("the sign-in mail was not sent, or may not have been"), why), { unsure }); };
+        const sending = sendEmail({
           to: identifier,
           subject: `登录 WebDeck（${host}）`,
           // theme-lint:off — sign-in email HTML, not workspace UI
-          html: `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px">
+          html: mailHtml`<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px">
             <p style="font-size:14px;color:#555">WebDeck</p>
             <h2 style="font-weight:500">点击下面的按钮登录</h2>
-            <p><a href="${url}" style="display:inline-block;background:#111;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none">登录 ${host}</a></p>
+            <p>${mailLink(url as OwnUrl, "display:inline-block;background:#111;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none", `登录 ${host}`)}</p>
             <p style="font-size:13px;color:#777">链接 24 小时内有效。如果不是你本人操作，忽略这封邮件即可。</p>
           </div>`,
           // theme-lint:on
           text: `登录 WebDeck：${url}`,
-        });
+        }, { sent: () => {}, notSent: failed(false), unsure: failed(true) });
+        // Auth.js starts waiting for this only after other work; a failure before that would count as unhandled, which can end the process.
+        sending.catch(() => {});
+        return sending;
       },
     }),
   ],
@@ -59,4 +69,5 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     },
   },
   trustHost: true,
+  logger: { error: (e) => logFailure("sign-in", e) },
 });

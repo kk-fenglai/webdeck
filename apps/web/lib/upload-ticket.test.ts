@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { msg } from "./i18n/errors";
 import { nameOfKey, newKey, ownsKey, refuseUpload, signPut, verifyPut } from "./upload-ticket";
 
 test("a key belongs to the organization that made it and keeps the file name", () => {
@@ -14,9 +15,9 @@ test("a key belongs to the organization that made it and keeps the file name", (
 test("an upload is refused when it is empty, unnamed or over 50 MB", () => {
   assert.equal(refuseUpload({ name: "a.pdf", size: 10 }), null);
   assert.equal(refuseUpload({ name: "a.pdf", size: 50 * 1024 * 1024 }), null, "exactly 50 MB");
-  assert.match(refuseUpload({ name: "a.pdf", size: 50 * 1024 * 1024 + 1 })!, /50 MB/);
-  assert.match(refuseUpload({ name: "a.pdf", size: 0 })!, /empty/);
-  assert.match(refuseUpload({ size: 10 })!, /name/);
+  assert.deepEqual(refuseUpload({ name: "a.pdf", size: 50 * 1024 * 1024 + 1 }), msg("upload.tooBig", { n: 50 }));
+  assert.deepEqual(refuseUpload({ name: "a.pdf", size: 0 }), msg("upload.empty"));
+  assert.deepEqual(refuseUpload({ size: 10 }), msg("upload.name"));
 });
 
 test("a signed PUT is accepted until it expires and only with the secret that signed it", async () => {

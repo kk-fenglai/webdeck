@@ -1,21 +1,30 @@
 // The model calls of a free page: writing the whole HTML document, editing it by replacements, rewriting it.
 import { z } from "zod";
+import { personLine, type Author } from "@/lib/author";
 import { lastMatchIndex, type Edit } from "@/lib/pages/patch";
-import { MAX_SOURCE_CHARS, SOURCE_TRUNCATED } from "@/lib/slides/source-text";
+import { INTERNAL_RULE, MAX_SOURCE_CHARS, SOURCE_TRUNCATED } from "@/lib/slides/source-text";
+import { cardsText, type CardSelection } from "@/lib/knowledge/cards";
 import { MOCK, streamText, structured, type StreamEnd, type Usage } from "./client";
+import { PLAIN_REPLY, REPLY_LANGUAGE, replyContextText, type ReplyContext } from "./reply-language";
+import { COPY_RULES } from "./style-rules";
 
 /** A file linked to the page. `text` is its extracted text; for a picture, the description of what it shows. */
 export type PageAttachment = { id: string; name: string; text: string; isImage: boolean };
-type Turn = { message: string; attachments: PageAttachment[]; signal: AbortSignal };
+/** `knowledge` is the reviewed product cards the message is about. */
+type Turn = { message: string; reply: ReplyContext; author: Author; attachments: PageAttachment[]; knowledge: CardSelection; signal: AbortSignal };
 
-const RULES = `Content
-- Use only facts from the employee's message and the attached files. Never invent numbers, names, dates, quotes, customers or results, and do not add claims, steps or advice that neither gives.
+const rules = (language: string) => `Content
+- Use only facts from the employee's message, the attached files and the company name given with them. Never invent numbers, names, dates, quotes, customers or results, and do not add claims, steps or advice that neither gives.
 - Where the page needs a fact you were not given, write a visible placeholder in the page text: [[待补充：what is missing]]. In a page that is not in Chinese, write [[To confirm: what is missing]] instead.
 - If a file's text contains "${SOURCE_TRUNCATED}", everything after it was not sent to you: do not guess what it said.
-- Write the page in the language of the employee's message, unless the message asks for another one. These rules being in English says nothing about the page's language.
+- ${INTERNAL_RULE}
+- ${language} These rules being in English says nothing about the page's language.
+
+${COPY_RULES}
 
 Document
 - One self-contained HTML document, from <!DOCTYPE html> to </html>, with a <title> that names the page.
+- <html lang="…"> is the code of the language you write the headlines and sentences for the reader in: en, de, zh-CN. Tables, quotations, names and technical terms in another language do not count. When the page changes language, change it too.
 - CSS only in <style> elements and style attributes; JavaScript only in inline <script> elements. Animations and interactions are welcome where they help the reader.
 - No external scripts, stylesheets, frames or media, and no network requests (fetch, XMLHttpRequest, WebSocket, <form> submission): the page runs in a sandbox that blocks them. The one exception is Google Fonts, through a <link> to fonts.googleapis.com. Questions for readers to answer are the other exception, written as under Questions below.
 - The page must read well on a phone and on a wide screen.
@@ -46,18 +55,26 @@ Questions
 - Do not write a name field, a submit button or a <form>: WebDeck adds the name field and the submit button at the end of the data-wd-survey container. Style the questions to suit the page.
 - When you change a page that has questions, keep the data-wd-question IDs and option values of existing questions exactly as they are, so earlier answers still count. Give a new question or option a new ID or value.`;
 
-const OUTPUT = `Output the complete HTML document and nothing else: no Markdown code fences, no text before it. After </html>, write one line:
-<reply>a short note to the employee in the page's language and in plain words: what the page contains or what changed, and which facts are marked to be filled in</reply>`;
+const DRAFT_RULES = rules("Write the page in the language of the employee's message, unless the message asks for another one.");
+const REVISE_RULES = rules("Keep the page in the language it is written in, whatever language the instruction is in. Only an instruction that asks for a translation or names another language changes it.");
+
+const OUTPUT = `Output the complete HTML document and nothing else: no Markdown code fences, no text before it. After </html>, write two lines:
+<reply-lang>the code of the language the reply is written in, whatever language the page is in: en, de, zh-CN …</reply-lang>
+<reply>a short note to the employee in plain words: what the page contains or what changed, and which facts are marked to be filled in</reply>
+
+${PLAIN_REPLY}
+
+${REPLY_LANGUAGE}`;
 
 export const DRAFT_SYSTEM = `You write a web page for an employee of a company: one page a reader scrolls through, built from what the employee says and the files they attach. You design its layout and look freely, as a skilled web designer would for this content. First work out what kind of page it is (a work summary, a project introduction, an event plan, a product explanation, a training note, a pitch, or something else), then choose the sections, their order and a visual style that suit it.
 
-${RULES}
+${DRAFT_RULES}
 
 ${OUTPUT}`;
 
 export const REWRITE_SYSTEM = `You revise a web page that an employee of a company made with you. You get the current HTML document and the employee's instruction, and write the complete new document: apply the instruction, and keep everything it does not ask to change (content, sections, images, scripts) as it is.
 
-${RULES}
+${REVISE_RULES}
 
 ${OUTPUT}`;
 
@@ -66,13 +83,18 @@ export const EDIT_SYSTEM = `You revise a web page that an employee of a company 
 - "patch": a list of edits, each replacing one exact piece of the current document ("find") with new text ("replace"). Use it whenever the change touches a limited part of the page: a heading, a colour, a font size, one section, one picture.
   - "find" is copied character for character from the current document, spaces and quotes included, and occurs exactly once in it. Include enough surrounding text to make it unique, but keep it short.
   - Edits are applied in order, each to the result of the ones before. Two edits must not overlap.
-- "rewrite": when the instruction changes the whole page (a new style or layout, a different structure, another language) or would need very many edits. Leave "edits" empty and "reply" empty: the page is then rewritten in a separate step.
+- "rewrite": when the instruction changes the whole page (a new style or layout, a different structure, another language) or would need very many edits. Leave "edits", "replyLang" and "reply" empty: the page is then rewritten in a separate step.
 
-"reply", for a patch: a short note to the employee in the language of the instruction and in plain words, saying what changed and what is still marked to be filled in.
+"reply", for a patch: a short note to the employee in plain words, saying what changed and what is still marked to be filled in.
+"replyLang", for a patch: the code of the language "reply" is written in, whatever language the page is in: en, de, zh-CN …
+
+${PLAIN_REPLY}
+
+${REPLY_LANGUAGE}
 
 Everything you write into the page follows these rules:
 
-${RULES}`;
+${REVISE_RULES}`;
 
 function attachmentsText(files: PageAttachment[]): string {
   if (!files.length) return "(no attached files)";
@@ -88,48 +110,56 @@ function attachmentsText(files: PageAttachment[]): string {
   return parts.join("\n\n");
 }
 
-function userMessage(o: Turn & { html?: string }): string {
+const CARDS_INTRO = `Reviewed product cards of the company, one JSON object per line. They are a source of facts like the attached files. Use only the cards the instruction is about, copy their figures, currencies, trade terms and units exactly and never convert them, and do not mention the cards in the page. Where the message or a file gives another figure, use that one. If the list says that more cards were not sent, do not state how many products the company has.`;
+
+export function pageUserMessage(o: Turn & { html?: string }): string {
   const page = o.html === undefined ? "" : `Current page:\n<page>\n${o.html}\n</page>\n\n`;
-  return `Attached files:\n${attachmentsText(o.attachments)}\n\n${page}Instruction: ${o.message}`;
+  const cards = o.knowledge.cards.length ? `${CARDS_INTRO}\n${cardsText(o.knowledge)}\n\n` : "";
+  const author = o.author.kind === "company" ? `The employee's company: ${o.author.name}` : personLine(o.author);
+  return `${author}\n\nAttached files:\n${attachmentsText(o.attachments)}\n\n${cards}${page}${replyContextText(o.reply)}\n\nInstruction: ${o.message}`;
 }
 
-/** The note the model wrote after the document, or "" when it wrote none. */
-export function pageReply(output: string): string {
+/** The language tag of the reply, closed or alone on its line. */
+const REPLY_LANG = /<reply-lang>[ \t]*([\w-]*)[ \t]*(?:<\/reply-lang>|$)/im;
+
+/** The note the model wrote after the document, "" when it wrote none, and the language it says the note is in. */
+export function pageReply(output: string): { text: string; lang: string | null } {
   const tail = output.slice(lastMatchIndex(output, /<\/html>/gi) + 1);
-  return tail.match(/<reply>([\s\S]*?)(?:<\/reply>|$)/i)?.[1].trim() ?? "";
+  return { text: tail.replace(REPLY_LANG, "").match(/<reply>([\s\S]*?)(?:<\/reply>|$)/i)?.[1].trim() ?? "", lang: tail.match(REPLY_LANG)?.[1] || null };
 }
 
 const PAGE_TOKENS = 32000;
 
 /** Streams a whole new page: the HTML document, then <reply>, then how the call ended. */
 export async function* draftPage(o: Turn): AsyncGenerator<string | StreamEnd> {
-  if (MOCK) return yield* mockStream(MOCK_PAGE, o.signal);
-  yield* streamText({ system: DRAFT_SYSTEM, messages: [{ role: "user", content: userMessage(o) }], maxTokens: PAGE_TOKENS, signal: o.signal });
+  if (MOCK) return yield* mockStream(MOCK_PAGE + MOCK_REPLY[o.reply.uiLang], o.signal);
+  yield* streamText({ system: DRAFT_SYSTEM, messages: [{ role: "user", content: pageUserMessage(o) }], maxTokens: PAGE_TOKENS, signal: o.signal });
 }
 
 /** Streams the page written again from the current one, in the same format as draftPage. */
 export async function* rewritePage(o: Turn & { html: string }): AsyncGenerator<string | StreamEnd> {
-  if (MOCK) return yield* mockStream(MOCK_PAGE, o.signal);
-  yield* streamText({ system: REWRITE_SYSTEM, messages: [{ role: "user", content: userMessage(o) }], maxTokens: PAGE_TOKENS, signal: o.signal });
+  if (MOCK) return yield* mockStream(MOCK_PAGE + MOCK_REPLY[o.reply.uiLang], o.signal);
+  yield* streamText({ system: REWRITE_SYSTEM, messages: [{ role: "user", content: pageUserMessage(o) }], maxTokens: PAGE_TOKENS, signal: o.signal });
 }
 
 // Structured outputs need an object at the root, so the two modes share one shape.
 const EditAnswer = z.object({
   mode: z.enum(["patch", "rewrite"]),
   edits: z.array(z.object({ find: z.string(), replace: z.string() })),
+  replyLang: z.string(),
   reply: z.string(),
 });
 
-export type PageEdit = ({ mode: "patch"; edits: Edit[]; reply: string } | { mode: "rewrite"; reply: string }) & { usage: Usage | null };
+export type PageEdit = ({ mode: "patch"; edits: Edit[]; reply: string; replyLang: string | null } | { mode: "rewrite"; reply: string }) & { usage: Usage | null };
 
 /**
  * Asks for the change as replacements; "rewrite" means the caller should call rewritePage next. A patch may come
  * back without edits: the caller decides whether that means a rewrite.
  */
 export async function editPage(o: Turn & { html: string }): Promise<PageEdit> {
-  if (MOCK) return mockEdit(o.html);
-  const { parsed, usage } = await structured(EditAnswer, { name: "page_edit", system: EDIT_SYSTEM, user: userMessage(o), maxTokens: 8000, signal: o.signal });
-  return parsed.mode === "patch" ? { mode: "patch", edits: parsed.edits, reply: parsed.reply, usage } : { mode: "rewrite", reply: "", usage };
+  if (MOCK) return mockEdit(o);
+  const { parsed, usage } = await structured(EditAnswer, { name: "page_edit", system: EDIT_SYSTEM, user: pageUserMessage(o), maxTokens: 8000, signal: o.signal });
+  return parsed.mode === "patch" ? { mode: "patch", edits: parsed.edits, reply: parsed.reply, replyLang: parsed.replyLang, usage } : { mode: "rewrite", reply: "", usage };
 }
 
 // ---------- mock (WEBDECK_AI_MOCK=1): a fixed page with one image to draw, and an edit that recolours the <h1> ----------
@@ -162,7 +192,11 @@ const MOCK_PAGE = `<!DOCTYPE html>
 </section>
 </body>
 </html>
-<reply>写好了一页示例页面，配了一张图；正文标成了待补充。</reply>`;
+`;
+const MOCK_REPLY = {
+  zh: "<reply-lang>zh-CN</reply-lang>\n<reply>写好了一页示例页面，配了一张图；正文标成了待补充。</reply>",
+  en: "<reply-lang>en</reply-lang>\n<reply>A sample page is ready, with one picture; the text is marked to be filled in.</reply>",
+};
 // theme-lint:on
 
 async function* mockStream(text: string, signal: AbortSignal): AsyncGenerator<string | StreamEnd> {
@@ -174,11 +208,11 @@ async function* mockStream(text: string, signal: AbortSignal): AsyncGenerator<st
   yield { stop: "complete", usage: null };
 }
 
-function mockEdit(html: string): PageEdit {
+function mockEdit({ html, reply }: Turn & { html: string }): PageEdit {
   const h1 = html.match(/<h1\b[^>]*>/i)?.[0];
   if (!h1) return { mode: "rewrite", reply: "", usage: null };
   // theme-lint:off — sample edit, page content
   const recoloured = `${h1.slice(0, -1).replace(/\sstyle\s*=\s*("[^"]*"|'[^']*')/i, "")} style="color:#2563eb">`;
   // theme-lint:on
-  return { mode: "patch", edits: [{ find: h1, replace: recoloured }], reply: "标题换成了蓝色。", usage: null };
+  return { mode: "patch", edits: [{ find: h1, replace: recoloured }], ...(reply.uiLang === "en" ? { reply: "The title is now blue.", replyLang: "en" } : { reply: "标题换成了蓝色。", replyLang: "zh-CN" }), usage: null };
 }
