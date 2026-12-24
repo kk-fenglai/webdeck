@@ -3,6 +3,8 @@ import { z } from "zod";
 import { themeIndex } from "@webdeck/deck";
 import { COPY_RULES } from "@/lib/ai/style-rules";
 import { logFailure } from "@/lib/errors";
+import { translate } from "@/lib/i18n/core";
+import { FILES_GO } from "@/lib/slides/files-go";
 import { MAX_MESSAGE } from "@/lib/slides/run-turn";
 import { appUrl } from "@/lib/urls";
 import { ConnectorError, MAX_SLIDES } from "./content";
@@ -82,7 +84,7 @@ const TOOLS = [
   }),
   tool({
     name: "delete_page",
-    description: "Deletes one of the user's own pages for good: its versions, the files only it used, and its public link. It cannot be undone. Call this only when the user has asked, in so many words, to delete this page; never to clean up on your own, and never to replace a page you could change with update_page.",
+    description: `Deletes one of the user's own pages for good: its versions and its public link. ${translate("en", FILES_GO)} It cannot be undone. Call this only when the user has asked, in so many words, to delete this page; never to clean up on your own, and never to replace a page you could change with update_page.`,
     input: z.object({ id: z.string() }), run: (m, a) => deletePage(m, a.id),
   }),
 ];

@@ -4,6 +4,7 @@ import { draftForReaders } from "@/lib/publish";
 import { accessFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
 import { protectHtml } from "@/lib/slides/sharing";
+import { watermarkFor } from "@/lib/slides/watermark";
 import { newNonce, sealSlides } from "@/lib/slides/seal";
 import { renderPdf } from "@/lib/slides/pdf";
 import { pictureLoader } from "@/lib/slides/pictures";
@@ -27,7 +28,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   if (!access.level) return NextResponse.json({ error: msg("slides.missing") } satisfies Refused, { status: 404 });
   if (!can(access.level, "download", access)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
 
-  const watermark = access.space?.watermark || access.docDefaults.watermark ? { name: m.user.name || m.user.email, date: new Date().toLocaleDateString("en-CA") } : null;
+  const watermark = await watermarkFor(m.user, access);
   const html = protectHtml(await draftForReaders(deck, m.org, { sources: req.nextUrl.searchParams.get("sources") === "1" }), { viewOnly: false, watermark });
 
   const started = Date.now();

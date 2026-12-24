@@ -1,0 +1,180 @@
+// Imported before anything of the app by tests that use a studio the way a person does: the real component in React, with
+// a tab that has storage, an address and a history. Not a browser: elements only hold what React gives them, nothing is
+// laid out, and the router below does what Next's does for an address with other parameters. Real browsers are walked
+// through by hand.
+import "./db/test-db";
+import { after } from "node:test";
+import { act, createElement, type ComponentType } from "react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { I18nProvider } from "@/components/i18n";
+import { SlidesStudio, type StudioMessage } from "@/components/slides-studio";
+import { PageStudio } from "@/components/page-studio";
+import { markOf } from "./slides/draft";
+import type { Lang } from "./i18n/core";
+
+export type Kind = "slides" | "page";
+type Handler = (event: object) => void;
+type Props = Record<string, unknown> & { onClick?: Handler; onChange?: Handler; onSubmit?: Handler; onClose?: Handler };
+
+/** An element as React sees one: it holds children, attributes and React's own notes on it. */
+class Node {
+  nodeType = 1; childNodes: Node[] = []; parentNode: Node | null = null; attributes = new Map<string, string>(); data = "";
+  style = { setProperty() {} }; namespaceURI = "http://www.w3.org/1999/xhtml"; open = false; clientWidth = 0; scrollHeight = 0;
+  readonly nodeName: string;
+  constructor(readonly tagName: string, readonly ownerDocument: unknown) { this.nodeName = tagName; }
+  get firstChild(): Node | null { return this.childNodes[0] ?? null; }
+  get lastChild(): Node | null { return this.childNodes.at(-1) ?? null; }
+  get nextSibling(): Node | null { const all = this.parentNode?.childNodes ?? []; return all[all.indexOf(this) + 1] ?? null; }
+  get textContent(): string { return this.nodeType === 3 ? this.data : this.childNodes.map((n) => n.textContent).join(""); }
+  set textContent(text: string) { this.childNodes = []; if (text) this.appendChild(textNode(text, this.ownerDocument)); }
+  get nodeValue() { return this.data; }
+  set nodeValue(text: string) { this.data = text; }
+  insertBefore(child: Node, before: Node | null): Node {
+    child.parentNode?.removeChild(child);
+    this.childNodes.splice(before ? this.childNodes.indexOf(before) : this.childNodes.length, 0, child);
+    child.parentNode = this;
+    return child;
+  }
+  appendChild(child: Node): Node { return this.insertBefore(child, null); }
+  removeChild(child: Node): Node { this.childNodes = this.childNodes.filter((n) => n !== child); child.parentNode = null; return child; }
+  setAttribute(name: string, value: string) { this.attributes.set(name, String(value)); }
+  removeAttribute(name: string) { this.attributes.delete(name); }
+  hasAttribute(name: string) { return this.attributes.has(name); }
+  getAttribute(name: string) { return this.attributes.get(name) ?? null; }
+  addEventListener() {}
+  removeEventListener() {}
+  contains() { return false; }
+  scrollIntoView() {}
+  querySelector() { return null; }
+  querySelectorAll() { return []; }
+  showModal() { this.open = true; }
+  close() { this.open = false; this.props.onClose?.({ target: this, currentTarget: this }); }
+  get props(): Props { return (Object.entries(this).find(([k]) => k.startsWith("__reactProps$"))?.[1] ?? {}) as Props; }
+  all(): Node[] { return [this, ...this.childNodes.flatMap((n) => n.all())]; }
+}
+const textNode = (text: string, doc: unknown) => Object.assign(new Node("#text", doc), { nodeType: 3, data: text });
+
+const store = () => {
+  const items = new Map<string, string>();
+  return { items, getItem: (k: string) => items.get(k) ?? null, setItem: (k: string, v: string) => void items.set(k, v), removeItem: (k: string) => void items.delete(k) };
+};
+
+/** What the server has of the project; a test changes it as a colleague, or a turn, would. */
+export type Project = { markdown: string; changedAt: string; messages: StudioMessage[]; files: Record<string, string>; published: boolean; versionId: string | null };
+type Said = { event: string; data: unknown };
+/** The chat route's answer to one request: an error status, or the events of its stream. Never: the request is on its way. */
+export type Answer = { status: number; body?: unknown } | { events: Said[] } | "never" | "no connection";
+
+const ACCESS = { level: "manage", docDefaults: { watermark: false, copyDownload: "view", addCollaborator: "manage" }, space: null };
+
+/** A browser tab at a project's address. `storage`: whether this browser lets a page keep anything. */
+export async function openTab(kind: Kind, has: Partial<Project> = {}, { search = "", lang = "en" as Lang, me = "u1", storage = true } = {}) {
+  const project: Project = { markdown: "", changedAt: "2026-12-23T00:00:00.000Z", messages: [], files: {}, published: false, versionId: null, ...has };
+  const session = store(), local = store();
+  const path = `/${kind === "slides" ? "slides" : "pages"}/d1`;
+  const asked: string[] = [], alerts: string[] = [], requests: Record<string, unknown>[] = [], answers: Answer[] = [], replies: boolean[] = [], uploads: { done: () => void; fail: () => void }[] = [];
+  const listeners = new Map<string, Set<Handler>>();
+  const doc = Object.assign(new Node("#document", null), { nodeType: 9, activeElement: null, hidden: false, cookie: "", documentElement: { lang: "" } });
+  Object.assign(doc, { createElement: (t: string) => new Node(t.toUpperCase(), doc), createElementNS: (_: string, t: string) => new Node(t, doc), createTextNode: (t: string) => textNode(t, doc), createComment: (t: string) => textNode(t, doc) });
+  /** Entries of the tab's history, each with the address the server last answered for it. */
+  const entries = [{ search, read: search }];
+  let at = 0, draw = () => {}, reads = 0;
+  const go = (next: string) => { entries[at] = { ...entries[at], search: next }; draw(); };
+  const searchOf = (href: string) => new URL(href, `http://localhost:3000${path}`).search;
+  const location = { get search() { return entries[at].search; }, get href() { return `http://localhost:3000${path}${entries[at].search}`; }, pathname: path, hash: "", reload() { throw new Error("the whole page was loaded again"); } };
+  const history = { get length() { return entries.length; }, state: null, replaceState: (_: unknown, __: string, href?: string) => { if (href !== undefined) go(searchOf(href)); } };
+  const denied = () => { throw new DOMException("denied", "SecurityError"); };
+  const globals: Record<string, unknown> = {
+    IS_REACT_ACT_ENVIRONMENT: true, document: doc, location, history,
+    ResizeObserver: class { observe() {} disconnect() {} }, IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} },
+    // everything a page's window shares with this process, such as timers and encodeURIComponent, is found further up
+    window: Object.assign(Object.create(globalThis), { document: doc, location, history, innerWidth: 1366, HTMLIFrameElement: class {},
+      addEventListener: (type: string, f: Handler) => void listeners.set(type, (listeners.get(type) ?? new Set()).add(f)), removeEventListener: (type: string, f: Handler) => void listeners.get(type)?.delete(f), getSelection: () => null,
+      confirm: (q: string) => { asked.push(q); return replies.shift() ?? false; }, alert: (a: string) => void alerts.push(a) }),
+    fetch: async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/lock")) return Response.json({ state: "free", versionId: project.versionId });
+      if (url === "/api/uploads") { await new Promise<void>((done, no) => uploads.push({ done, fail: () => no(new TypeError("Load failed")) })); return Response.json({ key: JSON.parse(init!.body as string).name, url: "put", method: "PUT", headers: {} }); }
+      if (url === "put") return new Response(null);
+      if (url.endsWith("/files")) {
+        const { key: name } = JSON.parse(init!.body as string) as { key: string };
+        project.files = { ...project.files, [`f-${name}`]: name };
+        return Response.json({ fileId: `f-${name}`, name, status: "ready" });
+      }
+      if (!url.endsWith("/chat")) throw new Error(`the studio asked for ${url}`);
+      requests.push(JSON.parse(init!.body as string));
+      const answer = answers.shift() ?? "never";
+      if (answer === "never") return new Promise((_, no) => init!.signal!.addEventListener("abort", () => no(new DOMException("aborted", "AbortError"))));
+      if (answer === "no connection") throw new TypeError("Failed to fetch");
+      if ("status" in answer) return Response.json(answer.body ?? {}, { status: answer.status });
+      return new Response(answer.events.map((e) => `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`).join(""));
+    },
+  };
+  Object.assign(doc, { defaultView: globals.window });
+  globals.self = globals.window;
+  for (const [name, value] of Object.entries(globals)) Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+  for (const [name, kept] of [["sessionStorage", session], ["localStorage", local]] as const) Object.defineProperty(globalThis, name, { configurable: true, get: storage ? () => kept : name === "sessionStorage" ? denied : () => store() });
+
+  const router = {
+    push: (href: string) => { entries.splice(at + 1); entries.push({ search: searchOf(href), read: searchOf(href) }); at++; draw(); }, replace: (href: string) => { entries[at] = { search: searchOf(href), read: searchOf(href) }; draw(); },
+    refresh: () => { reads++; entries[at] = { ...entries[at], read: entries[at].search }; draw(); }, prefetch() {}, back() {}, forward() {},
+  };
+  let props: Record<string, unknown> = {}, propsOf = "";
+  /** The page as the server answers it now; only another answer makes new props. */
+  const answered = () => {
+    const key = `${reads} ${at} ${entries[at].read}`;
+    if (key === propsOf) return props;
+    propsOf = key;
+    const common = { messages: [...project.messages], files: { ...project.files }, internal: {}, me, access: ACCESS, watermark: null, initialQuery: Object.fromEntries(new URLSearchParams(entries[at].read)) };
+    props = kind === "slides"
+      ? { ...common, deck: { id: "d1", space: "s", title: "报价", theme: "vault", lang: "zh-CN", period: "", departmentId: "dep", department: "", owner: "", submitted: false, customerName: "", customerCountry: "" },
+        markdown: project.markdown, mark: markOf(project.markdown), changedAt: project.changedAt, themeCss: "", data: { values: {}, charts: {} }, people: {}, brand: {}, versions: [], currentVersion: null,
+        publication: project.published ? { url: "u", version: 1, outdated: false } : null, lock: { state: "free", versionId: null }, slots: { publish: "PUBLISH FORM", analytics: "READERS", languages: "LANGUAGES" }, error: null }
+      : { ...common, deck: { id: "d1", space: "s", title: "报价", departmentId: null, department: "", owner: "" }, versions: [], published: project.published ? { url: "u", version: 1 } : null,
+        lock: { state: "free", versionId: project.versionId }, slots: { publish: "PUBLISH FORM", analytics: "READERS", answers: "ANSWERS" } };
+    return props;
+  };
+  const client = await import("react-dom/client");
+  let body!: Node, root: ReturnType<typeof client.createRoot> | null = null;
+  const Studio = (kind === "slides" ? SlidesStudio : PageStudio) as ComponentType<Record<string, unknown>>;
+  draw = () => root?.render(createElement(AppRouterContext.Provider, { value: router as never }, createElement(SearchParamsContext.Provider, { value: new URLSearchParams(entries[at].search) as never },
+    createElement(I18nProvider as ComponentType<{ lang: Lang; timeZone: string }>, { lang, timeZone: "UTC" }, createElement(Studio, answered())))));
+  const settle = () => new Promise((r) => setTimeout(r, 15));
+  // the second one is for what the effects of the first started
+  const does = async (what: () => unknown) => { await act(async () => { await what(); }); await act(async () => { await settle(); }); };
+  const mount = () => does(() => { body = new Node("DIV", doc); root = client.createRoot(body as unknown as Element); draw(); });
+  const leave = () => does(() => { root?.unmount(); root = null; });
+  after(leave);
+  await mount();
+
+  const find = (what: string, is: (n: Node) => boolean) => { const n = body.all().find(is); if (!n) throw new Error(`${what} is not on the screen`); return n; };
+  const named = (n: Node) => String(n.props["aria-label"] ?? n.textContent);
+  const button = (name: string) => find(`the button "${name}"`, (n) => n.tagName === "BUTTON" && named(n) === name && !!n.props.onClick);
+  const event = (n: Node) => ({ target: n, currentTarget: n, preventDefault() {}, stopPropagation() {}, nativeEvent: {} });
+  const box = () => find("the box", (n) => n.tagName === "TEXTAREA" && !!n.props.placeholder);
+  return {
+    project, asked, alerts, requests, answers, replies, session, local, router, does,
+    /** How often the server read the page again. */
+    reads: () => reads, entries: () => entries.length, search: () => entries[at].search,
+    text: () => body.textContent, box: () => box().props.value as string,
+    title: (name: string) => button(name).props.title, disabled: (name: string) => !!button(name).props.disabled,
+    type: (value: string) => does(() => box().props.onChange!({ ...event(box()), target: { value } })),
+    send: () => does(() => find("the form", (n) => n.tagName === "FORM" && n.all().includes(box())).props.onSubmit!(event(box()))),
+    press: (name: string) => does(() => { const b = button(name); if (!b.props.disabled) b.props.onClick!(event(b)); }),
+    attach: (name: string) => does(() => { const i = find("the file field", (n) => n.tagName === "INPUT" && n.props.type === "file"); i.props.onChange!({ target: { files: [new File(["x"], name)], value: "" } }); }),
+    uploaded: () => does(() => uploads.shift()!.done()),
+    uploadFails: () => does(() => uploads.shift()!.fail()),
+    /** The page is told that it is being left, by a reload too. Firefox and Safari then break off what is on its way, and it still runs. */
+    leaving: () => does(() => listeners.get("beforeunload")?.forEach((f) => f({ preventDefault() {} }))),
+    /** The title of the window that is open, or null. */
+    window: () => { const d = body.all().find((n) => n.tagName === "DIALOG" && n.open); return d ? d.all().find((n) => n.tagName === "H2")!.textContent : null; },
+    closeWindow: () => does(() => { const d = find("a window", (n) => n.tagName === "DIALOG" && n.open); const x = d.all().find((n) => n.tagName === "BUTTON")!; x.props.onClick!(event(x)); }),
+    /** Loads the whole page again. */
+    reload: async (as?: string) => { await leave(); if (as) me = as; reads++; entries[at] = { ...entries[at], read: entries[at].search }; await mount(); },
+    leave,
+    /** Comes back to the entry with the Back button: the router shows the page it kept for it. */
+    comeBack: mount,
+    back: () => does(() => { at--; draw(); }),
+  };
+}
+export type Tab = Awaited<ReturnType<typeof openTab>>;

@@ -1,15 +1,15 @@
 // Having WebDeck's own model write a page for a connector caller: the files it uploads beforehand, and the
 // generation that goes on after the call has been answered.
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 import { isThemeSlug, parseTheme } from "@webdeck/deck";
-import { db, withTransaction } from "@/lib/db";
+import { db, withTransaction, type Tx } from "@/lib/db";
 import { deckMessages, deckSources, decks, generations, knowledgeFiles, users } from "@/lib/db/schema";
 import type { Membership } from "@/lib/tenant";
 import type { DeckKind } from "@/lib/kinds";
 import { authorOf } from "@/lib/author";
 import { aiAvailable, logRun } from "@/lib/ai/client";
 import { readUpload } from "@/lib/ai/vision";
-import { describeFailure, describeReadError, logFailure, UserError } from "@/lib/errors";
+import { describeFailure, describeReadError, logFailure, pointsNowhere, UserError } from "@/lib/errors";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
 import { fetchUrl } from "@/lib/extract/url";
 import { parseLang } from "@/lib/i18n/core";
@@ -121,6 +121,17 @@ const started = (exec: Pick<typeof db, "insert">, m: Membership, deck: Deck, r: 
     input: { stage: GENERATION_START, attempt, ...r },
   });
 
+/** The caller's uploads with these ids. One that is not there, or not theirs, is refused by its id. */
+async function uploadsOf(m: Caller, fileIds: string[]) {
+  const rows = fileIds.length
+    ? await db.select({ id: knowledgeFiles.id, orgId: knowledgeFiles.orgId, uploadedBy: knowledgeFiles.uploadedBy, purpose: knowledgeFiles.purpose, status: knowledgeFiles.status, name: knowledgeFiles.name, sheets: knowledgeFiles.sheets })
+      .from(knowledgeFiles).where(inArray(knowledgeFiles.id, fileIds))
+    : [];
+  const notYours = filesNotYours(fileIds, rows, { orgId: m.org.id, userId: m.user.id });
+  if (notYours.length) throw new ConnectorError(`No uploaded file with id ${notYours.join(", ")} among your uploads. Upload the file first and pass the file_id the upload returns.`);
+  return rows;
+}
+
 /**
  * Starts a page that WebDeck's model writes from the caller's material, and answers at once: the page exists, its
  * instruction is stored as the first message of its conversation, the page's lock is taken, and the writing goes on
@@ -143,12 +154,7 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
   if (input.theme !== undefined && !isThemeSlug(input.theme)) throw new ConnectorError(`Unknown theme "${input.theme}". The themes are listed in this server's instructions.`);
   if (!aiAvailable()) throw new ConnectorError("This WebDeck has no AI key configured, so it cannot write pages itself. Write the page yourself with create_page.");
 
-  const rows = fileIds.length
-    ? await db.select({ id: knowledgeFiles.id, orgId: knowledgeFiles.orgId, uploadedBy: knowledgeFiles.uploadedBy, purpose: knowledgeFiles.purpose, status: knowledgeFiles.status, name: knowledgeFiles.name, sheets: knowledgeFiles.sheets })
-      .from(knowledgeFiles).where(inArray(knowledgeFiles.id, fileIds))
-    : [];
-  const notYours = filesNotYours(fileIds, rows, { orgId: m.org.id, userId: m.user.id });
-  if (notYours.length) throw new ConnectorError(`No uploaded file with id ${notYours.join(", ")} among your uploads. Upload the file first and pass the file_id the upload returns.`);
+  const rows = await uploadsOf(m, fileIds);
 
   const allowance = perHour(m.tokenId);
   if (!allowance.ok) throw new ConnectorError(`A token may start at most ${GENERATIONS_PER_HOUR} generations an hour. Try again ${retryWhen(allowance.retryAt)}. Until then you can still write a page yourself with create_page.`);
@@ -160,12 +166,17 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
       lang: pageLang(instruction), theme: input.theme ?? parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
       lockedBy: m.user.id, lockedUntil: new Date(Date.now() + LOCK_TTL_MS),
     }).returning();
-    if (fileIds.length) await tx.insert(deckSources).values(fileIds.map((fileId) => ({ deckId: deck.id, fileId })));
+    // each link locks its file, so they go in the order dropUnused locks them in
+    if (fileIds.length) await tx.insert(deckSources).values([...fileIds].sort().map((fileId) => ({ deckId: deck.id, fileId })));
     if (includeInternal) for (const fileId of fileIds) await chooseInternal(deck.id, fileId, true, tx);
     const [message] = await tx.insert(deckMessages).values({ deckId: deck.id, userId: m.user.id, role: "user", content: instruction, attachments: fileIds, slideIndex: null }).returning();
     const request: Request = { messageId: message.id, instruction, text, urls, fileIds, read: input.mode !== "present", includeInternal };
     await started(tx, m, deck, request, 1);
     return { deck, request };
+  }).catch(async (e) => {
+    // a file was deleted since they were looked up: looking again says which
+    if (pointsNowhere(e, "deck_sources_file_id_knowledge_files_id_fk")) await uploadsOf(m, fileIds);
+    throw e;
   });
 
   const leftOut = includeInternal ? [] : rows.flatMap((f) => {
@@ -203,6 +214,25 @@ export async function resumeGeneration(m: Membership, deck: Deck, later: Later):
 /** Whether anything was saved to the page; a generated page starts empty, and a resumed run must not write over it. */
 const saved = (deck: Pick<Deck, "kind" | "currentVersionId" | "markdown">) => (deck.kind === "page" ? deck.currentVersionId !== null : deck.markdown.trim() !== "");
 
+/** The name the text of a call is kept under, by whether the page is Chinese. */
+const TEXT_NAME = { zh: "随请求提供的文字.txt", other: "Text given with the request.txt" };
+
+/**
+ * Takes a file that is being removed from the page out of what its runs logged since the file came: the request, or a resumed
+ * run would keep the text or the address again, and the model's own words in a failure, which read_page repeats.
+ */
+export async function forgetMaterial(tx: Tx, deckId: string, file: { id: string; name: string; url: string | null }, since: SQL): Promise<void> {
+  const ofDeck = eq(generations.deckId, deckId);
+  for (const { id, input } of await tx.select({ id: generations.id, input: generations.input }).from(generations).where(and(ofDeck, sql`${generations.input}->>'stage' = ${GENERATION_START}`))) {
+    if (!isRequest(input)) continue;
+    const isText = !file.url && Object.values(TEXT_NAME).includes(file.name) && !input.fileIds.includes(file.id);
+    await tx.update(generations).set({ input: { ...input, text: isText ? "" : input.text, urls: input.urls.filter((u) => u !== file.url), fileIds: input.fileIds.filter((f) => f !== file.id) } }).where(eq(generations.id, id));
+  }
+  for (const { id, error } of await tx.select({ id: generations.id, error: generations.error }).from(generations).where(and(ofDeck, eq(generations.status, "failed"), gte(generations.createdAt, since)))) {
+    if (error?.code === "ai.asked") await tx.update(generations).set({ error: msg("ai.noSlides") }).where(eq(generations.id, id));
+  }
+}
+
 /**
  * The material not kept yet, as sources of the page: the text, and each URL. A resumed run keeps only what its
  * interrupted run did not get to.
@@ -211,7 +241,7 @@ async function gather(m: Membership, deck: Deck, r: Request) {
   const who = { orgId: m.org.id, userId: m.user.id };
   const kept = await db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name, url: knowledgeFiles.sourceUrl }).from(deckSources)
     .innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deck.id));
-  const textName = deck.lang === "zh-CN" ? "随请求提供的文字.txt" : "Text given with the request.txt";
+  const textName = deck.lang === "zh-CN" ? TEXT_NAME.zh : TEXT_NAME.other;
   await reading(async () => {
     const keep = async (fileId: string) => {
       await db.insert(deckSources).values({ deckId: deck.id, fileId });
