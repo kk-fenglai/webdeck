@@ -79,6 +79,8 @@ const publish = async () => publishDeck(await deck(), org, owner.id);
 
 async function device(signedIn: boolean) {
   const context = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 900 }, locale: "zh-CN", ...(phone ? { hasTouch: true, ...(engine === "firefox" ? {} : { isMobile: true }) } : {}) });
+  // tsx names the functions below with a helper the browser does not have
+  await context.addInitScript("globalThis.__name = (f) => f");
   await context.route((u: URL) => u.hostname !== "localhost", (route: any) => route.abort());
   const session = signedIn ? [["authjs.session-token", await encode({ token: { sub: owner.id }, secret: process.env.AUTH_SECRET!, salt: "authjs.session-token" })]] : [];
   await context.addCookies([["lang", "zh"], ...session].map(([name, value]) => ({ name, value, url: SITE })));
@@ -122,10 +124,10 @@ const studio = async () => {
 async function clickEnd(frame: any, reads: string) {
   const n = await frame.evaluate((want: string) => [...document.querySelectorAll("[data-wd-at]")].findIndex((e) => e.textContent!.replace(/\u200b/g, "").trim() === want), reads);
   const block = frame.locator("[data-wd-at]").nth(n);
-  if (n < 0) throw new Error(`no block reads ${reads}`);
+  if (n < 0) throw new Error(`no block reads ${reads}: ${JSON.stringify((await read(frame)).words)}`);
   await block.scrollIntoViewIfNeeded();
-  // near the start: an address in the middle is a link
-  await block.click({ position: { x: 4, y: 8 } });
+  // near the start: an address in the middle is a link, a number from the data opens the data. On a phone a line is a few pixels high.
+  await block.click({ position: { x: 2, y: (await block.boundingBox())!.height / 2 } });
   await block.evaluate((e: Element) => { const s = getSelection()!; s.selectAllChildren(e); s.collapseToEnd(); });
 }
 
