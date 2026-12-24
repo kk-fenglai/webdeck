@@ -47,8 +47,8 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
   const shown = useRef(current);
   const pinned = single && mode === "present";
   const pin = useRef(pinned);
-  // Where the web page is scrolled to: the runtime's current section and how far past its top edge.
   const revealed = useRef<PreviewEdit["reveal"]>(null);
+  // Where the web page is scrolled to: the runtime's current section and how far past its top edge.
   const place = useRef<{ index: number; offset: number } | null>(null);
   // A page the author picked by clicking it in the preview is already where they are looking; scrolling to its top would yank the page.
   const picked = useRef<number | null>(null);

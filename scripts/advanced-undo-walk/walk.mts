@@ -74,8 +74,8 @@ async function studio(lang = "en") {
     announced: () => page.locator("p.sr-only[role=status]").textContent() as Promise<string>,
     pick: async (n: number) => { await closeTools(); if (phone) await page.locator("header").getByRole("button", { name: L("Slides", "页面"), exact: true }).click(); await page.locator("nav button").nth(n).click(); },
     picked: () => page.evaluate(() => [...document.querySelectorAll("nav button")].findIndex((b) => b.getAttribute("aria-current") === "true")) as Promise<number>,
-    /** Whether the element of the preview that holds `words` is on the screen. */
-    seen: (words: string) => until(async () => await inFrame(`[...d.querySelectorAll("section.slide h1,section.slide h2,section.slide p,section.slide li")].some((e) => { const r = e.getBoundingClientRect(); return e.innerText.includes(${JSON.stringify(words)}) && r.height > 0 && r.top >= -1 && r.bottom <= w.innerHeight + 1; })`) === true),
+    /** Whether the element of the preview that holds `words` is on the screen and has faded in. */
+    seen: (words: string) => until(async () => await inFrame(`[...d.querySelectorAll("section.slide h1,section.slide h2,section.slide p,section.slide li")].some((e) => { const r = e.getBoundingClientRect(); let o = 1; for (let n = e; n; n = n.parentElement) o *= +w.getComputedStyle(n).opacity; return e.innerText.includes(${JSON.stringify(words)}) && o > 0.6 && r.height > 0 && r.top >= -1 && r.bottom <= w.innerHeight + 1; })`) === true),
     shot: async (name: string) => { const data: Buffer = await page.screenshot({ type: "jpeg", quality: 45 }); if (process.env.SHOTS) appendFileSync(`${process.env.SHOTS}.${part}`, data.toString("base64").match(/.{1,4000}/g)!.map((d, i) => `SHOT ${part}-${name} ${i} ${d}\n`).join("")); },
     close: () => context.close(),
   };
@@ -461,6 +461,8 @@ if (process.env.PICTURES) for (const lang of ["zh", "en"] as const) jobs.push(as
   await pause(900);
   await s.page.screenshot(name("other-slide-1-before"));
   await (await s.button(undo)).click({ force: true });
+  const from = Date.now(), there = await s.seen("Clause 28,");
+  console.log(`note ${part}: what was undone could be read after ${Date.now() - from} ms: ${there}`);
   await pause(900);
   await s.page.screenshot(name("other-slide-2-after"));
   await s.close();
