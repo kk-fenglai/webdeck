@@ -31,7 +31,7 @@ const rejected = "Incorrect API key provided: FAKE-KEY-PART";
 
 for (const [name, status, code, shown] of [
   ["a rejected key", 401, "invalid_api_key", "ai.unavailable"],
-  ["no access", 403, 403, "ai.unavailable"],
+  ["no access", 403, 403, "ai.notAllowed"],
   ["a gateway passing on the refusal as its own failure", 502, 502, "ai.failed"],
 ] as const) {
   test(`${name}: neither the run record, the log nor the turn quotes the key; the log names provider and code`, async () => {

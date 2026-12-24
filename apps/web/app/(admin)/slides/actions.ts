@@ -17,7 +17,7 @@ import { nextTitle, pageLang } from "@/lib/first-turn";
 import { keepVersion, revokePublication, snapshotLanguages } from "@/lib/publish";
 import { acquireLock, busyMessage, lockHolderName, lockState, releaseLock } from "@/lib/pages/lock";
 import { translateMarkdown } from "@/lib/ai/translate";
-import { aiAvailable, describeAiError } from "@/lib/ai/client";
+import { aiConfigured, describeAiError } from "@/lib/ai/client";
 import { publishFromForm } from "@/lib/slides/publish-form";
 import { saveInfo } from "@/lib/slides/info-form";
 import type { Edits, FormSaved } from "@/lib/form-edits";
@@ -30,7 +30,7 @@ import { UserError } from "@/lib/errors";
 import type { Action } from "@/lib/slides/permissions-core";
 import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/slides/sharing";
 import type { Level } from "@/lib/slides/types";
-import { errorQuery, msg, type Message } from "@/lib/i18n/errors";
+import { errorQuery, msg, SITE_PROBLEM, type Message } from "@/lib/i18n/errors";
 
 /** Cookie holding the department last used for new slides (the default on /slides/new). */
 const LAST_DEPARTMENT = "report_dept";
@@ -243,13 +243,14 @@ async function formTarget(id: string, action: Action, tab: string) {
 /**
  * Publishes the current slides (Markdown, numbers and translations) to the short link, with the changes to the link's
  * password, expiry and email gate. Creating the link needs 可管理, an editor may publish to a live one, and only 可管理
- * changes the access settings (publishFromForm). `mark` says which slides and numbers the dialog was about.
+ * changes the access settings (publishFromForm). `mark` says which slides and numbers the dialog was about,
+ * `timeZone` in which one it showed its days.
  */
-export async function publishSlides(id: string, mark: string, edits: Edits): Promise<FormSaved> {
+export async function publishSlides(id: string, mark: string, timeZone: string, edits: Edits): Promise<FormSaved> {
   if ((id as unknown) instanceof FormData) redirect(`/slides/${(id as unknown as FormData).get("id")}?tab=publish&${errorQuery(msg("form.outdated"))}`);
   return answerForm(async () => {
     const { m, deck } = await slides(id, "edit");
-    return publishFromForm(m, deck, edits, mark);
+    return publishFromForm(m, deck, edits, timeZone, mark);
   });
 }
 
@@ -299,7 +300,7 @@ export async function translateSlides(formData: FormData) {
   const lang = String(formData.get("lang") ?? "");
   const { m, deck } = await formTarget(id, "edit", "languages");
   if (!lang || lang === deck.lang) redirect(languagesTab(id));
-  if (!aiAvailable()) redirect(languagesFailed(id, msg("ai.unavailable")));
+  if (!aiConfigured()) redirect(languagesFailed(id, SITE_PROBLEM));
   const failed = await translateInto(m, deck, lang).then(() => null, translateFailed);
   if (failed) redirect(languagesFailed(id, failed));
   revalidatePath(`/slides/${id}`);

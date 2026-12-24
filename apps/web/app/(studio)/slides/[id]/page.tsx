@@ -78,7 +78,6 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
   const outdated = !!liveVersion && liveIsOutdated({ title: deck.title, theme: parseTheme(deck.theme), markdown: deck.markdown, data }, liveVersion);
   // a version kept beside the draft can be newer than the one the draft came from
   const current = versions.find((v) => v.id === deck.currentVersionId) ?? versions[0];
-  const error = errorInUrl(initialQuery.error);
 
   return (
     <SlidesStudio
@@ -106,15 +105,13 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
       currentVersion={current?.version ?? null}
       publication={live ? { url: shareUrl(live.slug), version: live.version, outdated } : null}
       lock={lock}
-      initialQuery={initialQuery}
       slots={canEdit ? {
         publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={slidePlaceholders(deck.markdown, data)} published={initialQuery.published}
           actions={{ publish: publishSlides.bind(null, deck.id, publishMark(deck.markdown, data)), revoke: revokeSlidesLink }} canManage={access.level === "manage"} />,
         analytics: <AnalyticsPanel deck={deck} pub={pub ?? null} slideTitles={current?.slideTitles ?? []} />,
         languages: <TranslationsPanel deck={deck} pub={pub ?? null} translations={translations} publishedLangs={publishedLangs}
-          msg={{ done: initialQuery.done, error: initialQuery.tab === "languages" ? error : null }} />,
+          msg={{ done: initialQuery.done, error: initialQuery.tab === "languages" ? errorInUrl(initialQuery.error) : null }} />,
       } : null}
-      error={initialQuery.tab === "publish" ? error : null}
     />
   );
 }

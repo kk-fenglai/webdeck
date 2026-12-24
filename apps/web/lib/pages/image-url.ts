@@ -1,4 +1,4 @@
-// Signed tokens for the sandboxed page: it loads its document and images from an opaque origin without cookies, so the
+// Signed tokens for what a page loads or sends without a session. The sandboxed page loads its document and images from an opaque origin without cookies, so the
 // token alone grants one image, or one page version, until it expires. Same HMAC scheme as the upload ticket in
 // lib/upload-ticket.ts. The purpose is part of the signed claim, so an image token never opens a document and vice versa.
 import { isBadgeLang, type BadgeLang } from "./frame";
@@ -7,7 +7,9 @@ import { isBadgeLang, type BadgeLang } from "./frame";
 type ImageClaim = { p: "img"; id: string; exp: number; pub?: string };
 /** `pub`: as in ImageClaim. `lang`: the badge label of a preview token. */
 type DocClaim = { p: "doc"; v: string; b: boolean; exp: number; pub?: string; lang?: BadgeLang };
-type Claim = ImageClaim | DocClaim;
+/** One opening of a public link, given to the page around the content. `sid`: the visit it is recorded as. */
+type VisitClaim = { p: "visit"; pub: string; sid: string; exp: number };
+type Claim = ImageClaim | DocClaim | VisitClaim;
 
 const enc = new TextEncoder();
 const b64url = (b: Uint8Array) => Buffer.from(b).toString("base64url");
@@ -56,4 +58,13 @@ export async function verifyDocToken(token: string, now = Date.now()): Promise<D
   const claim = await verify(token, "doc", now);
   if (!claim || typeof claim.v !== "string" || typeof claim.b !== "boolean" || (claim.pub !== undefined && typeof claim.pub !== "string") || (claim.lang !== undefined && !isBadgeLang(claim.lang))) return null;
   return { versionId: claim.v, badges: claim.b, exp: claim.exp, ...(claim.pub ? { pub: claim.pub } : {}), ...(claim.lang ? { lang: claim.lang } : {}) };
+}
+
+/** The pass a public page records its visit with. Each one names a new visit, so opening the page once is at most one visit. */
+export const signVisitToken = (pub: string, exp: number) => sign({ p: "visit", pub, sid: crypto.randomUUID(), exp });
+
+/** The visit the pass is for and the publication that was opened, or null. */
+export async function verifyVisitToken(token: string, now = Date.now()): Promise<{ pub: string; sid: string } | null> {
+  const claim = await verify(token, "visit", now);
+  return claim && typeof claim.pub === "string" && typeof claim.sid === "string" ? { pub: claim.pub, sid: claim.sid } : null;
 }

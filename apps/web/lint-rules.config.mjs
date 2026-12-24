@@ -1,4 +1,4 @@
-// The app's own rules: one way to the server log, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides, dates in the viewer's time zone, one name for the product. eslint.config.mjs includes them, and `npm run lint:rules` runs them
+// The app's own rules: one way to the server log, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides, dates in the viewer's time zone, one name for the product, one answer to whether the AI can be used. eslint.config.mjs includes them, and `npm run lint:rules` runs them
 // alone before every build, where nothing in a file can switch them off (--no-inline-config).
 import { dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -175,8 +175,6 @@ const givesZone = (node) => node?.type === "ObjectExpression" && node.properties
 const isNewDate = (node) => node?.type === "NewExpression" && node.callee.name === "Date";
 
 const partsMessage = "This is a day or time in the server's zone, hours or a day away from the viewer's. Get the day it is with today, and the start of an earlier one with startOfDayBefore, from @/lib/i18n/server; get the moment of a day and time somewhere with momentIn from @/lib/i18n/time-zone. For UTC use getUTC…, setUTC…, Date.UTC or a Z at the end.";
-// Until the separate change to how long a link stays open, which takes this out.
-const LEFT_IN_SERVERS_ZONE = { file: "lib/form-fields.ts", code: "new Date(`${date}T23:59:59`)" };
 /** "…T23:59:59", with no Z or +08:00 after it: read in the zone of the machine. A template counts by how it ends. */
 const namesNoZone = (node) => {
   const end = node?.type === "TemplateLiteral" ? node.quasis.at(-1).value.cooked : text(node);
@@ -187,8 +185,7 @@ const zonedDates = {
   create(context) {
     const { sourceCode } = context;
     const refuse = (node) => context.report({ node, message: datesMessage });
-    const file = relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/");
-    const refuseParts = (node) => { if (file !== LEFT_IN_SERVERS_ZONE.file || sourceCode.getText(node) !== LEFT_IN_SERVERS_ZONE.code) context.report({ node, message: partsMessage }); };
+    const refuseParts = (node) => context.report({ node, message: partsMessage });
     /** Numbers have toLocaleString too, and types are not known here: a date is told by how it was made, its type, its name or its options. */
     const isDate = (node, options) => {
       if (isNewDate(node) || keysOf(options).some((k) => DATE_PARTS.has(k))) return true;
@@ -261,6 +258,24 @@ const oneName = {
   },
 };
 
+const aiMessage = "Ask aiState from @/lib/ai/client whether the AI can be used, and tell a failure of the site itself with isSiteProblem or SITE_PROBLEM from @/lib/i18n/errors. A key that is there says nothing about a provider that refuses it.";
+/** Those that have to know before a call whether one can be made at all. The home page locks sending without a key; it says nothing yet of a provider that refuses. */
+const ASK_FOR_KEY = ["lib/ai/vision.ts", "lib/connector/generation.ts", "app/(admin)/slides/actions.ts", "app/(admin)/home/page.tsx"];
+
+const oneAiState = {
+  create(context) {
+    const file = relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/");
+    const refuse = (node) => context.report({ node, message: aiMessage });
+    const words = (node, value) => { if (value === "OPENAI_API_KEY" || value === "ai.unavailable") refuse(node); };
+    return {
+      Identifier: (node) => words(node, node.name),
+      Literal: (node) => words(node, node.value),
+      TemplateElement: (node) => words(node, node.value.cooked),
+      "ImportSpecifier[imported.name='aiConfigured']": (node) => { if (!ASK_FOR_KEY.includes(file)) refuse(node); },
+    };
+  },
+};
+
 const productHasOneName = {
   name: "webdeck/one-name",
   files: oneLog.files,
@@ -268,6 +283,15 @@ const productHasOneName = {
   ignores: ["lint-rules.config.mjs", "scripts/**", "**/*.test.ts"],
   plugins: { "webdeck-name": { rules: { "one-name": oneName } } },
   rules: { "webdeck-name/one-name": "error" },
+};
+
+const aiStateHasOnePlace = {
+  name: "webdeck/one-ai-state",
+  files: oneLog.files,
+  // the two files that decide, and this one; scripts/ and tests for the reason above, and lib/test-turns.ts plays the model for tests
+  ignores: ["lint-rules.config.mjs", "lib/ai/client.ts", "lib/i18n/errors.ts", "lib/test-turns.ts", "scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-ai": { rules: { "one-state": oneAiState } } },
+  rules: { "webdeck-ai/one-state": "error" },
 };
 
 /** The names in a className, whichever way it is put together. */
@@ -297,7 +321,7 @@ const roomForText = {
   rules: { "layout/no-strips": "error" },
 };
 
-export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, datesInViewersZone, productHasOneName];
+export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, datesInViewersZone, productHasOneName, aiStateHasOnePlace];
 
 const lintRules = [
   { ignores: [".next/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },

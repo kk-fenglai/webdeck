@@ -2,7 +2,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { Check, Play, Send, Trash2 } from "lucide-react";
-import { buildDeck, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
+import { buildDeck, wordsFor, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
 import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/components/turn-status";
@@ -15,6 +15,7 @@ import { useHistory } from "@/components/studio/use-history";
 import { Canvas, type PreviewMode } from "@/components/studio/canvas";
 import { deleteProject } from "@/components/studio/delete-project";
 import { Dialog } from "@/components/studio/dialog";
+import { SiteProblem } from "@/components/studio/site-problem";
 import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
 import { heldText, useLock } from "@/components/studio/use-lock";
 import { useDraft } from "@/components/studio/use-draft";
@@ -25,8 +26,10 @@ import { PanelComposer } from "@/components/studio/panel-composer";
 import { AttachmentChips, sourceList, useSources } from "@/components/studio/sources";
 import { AskInternal, InternalNotes, useInternalColumns } from "@/components/studio/internal-columns";
 import { useFirstTurn } from "@/components/studio/use-first-turn";
+import { LeftFiles, useRequest } from "@/components/studio/use-request";
+import { useStudioAddress } from "@/components/studio/use-studio-address";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
-import { STUDIO_KINDS, resolveStudioQuery, type DialogKey, type PanelKey } from "@/lib/studio-kinds";
+import { STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
 import type { LockView } from "@/lib/pages/lock";
 import { can } from "@/lib/slides/permissions-core";
 import { boxText, caretSlide, endComposing, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
@@ -42,6 +45,8 @@ export type StudioMessage = {
   role: "user" | "assistant";
   content: string;
   slideIndex: number | null;
+  /** That slide's Markdown as this studio sent the request; the server does not keep it. */
+  slide?: string;
   attachments: { id: string; name: string }[];
   /** Notes from verification and merging (assistant turns). */
   notices?: string[];
@@ -91,12 +96,8 @@ export type StudioProps = {
   publication: { url: string; version: number; outdated: boolean } | null;
   /** Whether an AI turn was writing the slides as the page loaded. */
   lock: LockView;
-  /** The page URL's query; old ?tab= values open the matching panel or dialog. */
-  initialQuery: Record<string, string | undefined>;
   /** Server-rendered dialogs and the readers panel, for people who may edit; null for viewers. */
   slots: { publish: ReactNode; analytics: ReactNode; languages: ReactNode } | null;
-  /** Why a form of the publish dialog came back; null when none did. */
-  error: Message | null;
 };
 
 const THROTTLE_MS = 150;
@@ -133,30 +134,21 @@ export function SlidesStudio(props: StudioProps) {
   const [selected, setSelected] = useState<number | null>(null);
   const [mode, setMode] = useState<PreviewMode>("web");
   const [submitted, setSubmitted] = useState(deck.submitted);
-  const [query, setQuery] = useState(() => resolveStudioQuery("slides", props.initialQuery));
-  const [panel, setPanel] = useState<PanelKey>(query.panel);
-  const [dialog, setDialog] = useState<DialogKey | null>(query.dialog);
-  // The dialogs' forms redirect back with a new ?tab=… (published, an error, a translation done): follow it.
-  const queryKey = JSON.stringify(props.initialQuery);
-  const [seenQuery, setSeenQuery] = useState(queryKey);
-  if (queryKey !== seenQuery) {
-    const next = resolveStudioQuery("slides", props.initialQuery);
-    setSeenQuery(queryKey);
-    setQuery(next);
-    setDialog(next.dialog);
-  }
+  const { dialog, setDialog, notice, refused: formRefused, panel: askedPanel } = useStudioAddress("slides");
+  const [panel, setPanel] = useState<PanelKey>(askedPanel);
   const [typed, setTyped] = useState<Typed | null>(null);
   const analyticsRef = useRef<HTMLDivElement>(null);
-  const [text, setText] = useState("");
   const internal = useInternalColumns(deck.id, props.internal);
   const sources = useSources({ deckId: deck.id, space: deck.space, initial: props.files, internal });
   const { files, attachments, setAttachments, upload, uploading, ready } = sources;
+  const request = useRequest({ deckId: deck.id, userId: props.me, canEdit, messages, sources });
   const [dragging, setDragging] = useState(false);
   /** A PDF being made, or why the last one was not. */
   const [pdf, setPdf] = useState<"busy" | Message | null>(null);
   /** Why the last request was not started; the sentence is back in the composer. */
   const [refused, setRefused] = useState<Message | null>(null);
   const abort = useRef<AbortController | null>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
 
   // A turn this studio does not follow (started before a reload, in another window, by a colleague) ended: its result
   // is on the server, and nothing here may be edited until it has arrived.
@@ -293,9 +285,10 @@ export function SlidesStudio(props: StudioProps) {
   async function send(message: string, attachments: { id: string; name: string }[], slideIndex: number | null, replaceId?: string) {
     const before = messages;
     const localId = `local-${Date.now()}`;
-    const userMsg: StudioMessage = { id: localId, role: "user", content: message, slideIndex, attachments };
+    const userMsg: StudioMessage = { id: localId, role: "user", content: message, slideIndex, slide: slideIndex === null ? undefined : slides[slideIndex], attachments };
     // a failed message the server stored is replaced there too, so it does not come back after a reload
     const retryOf = replaceId && !replaceId.startsWith("local-") ? replaceId : null;
+    if (!retryOf) request.sending(message, attachments);
     setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), userMsg]);
     setTurn({ slideIndex, phase: { kind: "start" }, files: attachments.map((a) => a.name).filter(Boolean), slides: [], values: [], charts: [], reply: "" });
     setTurnError(null);
@@ -306,10 +299,10 @@ export function SlidesStudio(props: StudioProps) {
       setTurn(null);
       setMessages(before);
       if (!replaceId) {
-        setText(message);
+        request.back(message);
         setAttachments(attachments.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
       }
-      setBlocked({ again: () => { setText(""); sources.sent(); void send(message, attachments, slideIndex, replaceId); } });
+      setBlocked({ again: () => { if (!replaceId) { request.take(message); sources.sent(); } void send(message, attachments, slideIndex, replaceId); } });
       return;
     }
     setBlocked(null);
@@ -328,7 +321,7 @@ export function SlidesStudio(props: StudioProps) {
       if (res.status === 409) {
         // someone took the page first; nothing was stored, so the sentence goes back into the composer
         setMessages(before);
-        setText(message);
+        request.back(message);
         setAttachments(attachments.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
         // or a file of it was removed in another window: the rest is offered again
         const { error, gone = [] } = await res.json().catch(() => ({})) as { error?: unknown; gone?: string[] };
@@ -351,6 +344,7 @@ export function SlidesStudio(props: StudioProps) {
           const payload = JSON.parse(ev.data);
           if (ev.event === "turn") {
             stored = true;
+            request.arrived(message);
             setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
             setTurn((x) => x && { ...x, phase: { kind: "reading", files: x.files } });
           } else if (ev.event === "writing") {
@@ -409,10 +403,10 @@ export function SlidesStudio(props: StudioProps) {
 
   const sendComposer = () => {
     // files alone are a request too: the sentence nobody typed is filled in
-    const message = text.trim() || (ready.length ? t(hasContent ? "用上这些文件，更新这份幻灯片" : "根据这些文件做一份幻灯片") : "");
+    const message = request.text.trim() || (ready.length ? t(hasContent ? "用上这些文件，更新这份幻灯片" : "根据这些文件做一份幻灯片") : "");
     if (!canEdit || generating || uploading || !message) return;
     void send(message, ready, current);
-    setText("");
+    request.setText("");
     sources.sent();
   };
 
@@ -451,8 +445,27 @@ export function SlidesStudio(props: StudioProps) {
 
   const timeline = markFailedTurns(messages);
   const last = timeline.at(-1);
-  const retry = (m: StudioMessage) => void send(m.content, sources.still(m.attachments), m.slideIndex, m.id);
+  const retry = (m: StudioMessage) => {
+    const i = m.slideIndex;
+    // slides come, go and move, so the number alone does not say which one was meant
+    if (i !== null && slides[i] === undefined) {
+      window.alert(t("现在没有第 {n} 页了，所以没有重试。这条要求已经放进输入框，请选好要改的页再发送。", { n: i + 1 }));
+      request.back(m.content);
+      return;
+    }
+    if (i !== null && slides[i] !== m.slide) {
+      const title = build.slideTitles[i];
+      // the renderer names a slide without a heading after its number
+      const ask = title && title !== wordsFor(deck.lang || undefined).slide(i + 1)
+        ? t("这条要求当时是改第 {n} 页的，之后页面可能变过。现在的第 {n} 页是「{title}」。就改这一页吗？", { n: i + 1, title })
+        : t("这条要求当时是改第 {n} 页的，之后页面可能变过。现在的第 {n} 页没有标题。就改这一页吗？", { n: i + 1 });
+      if (!window.confirm(ask)) return;
+    }
+    void send(m.content, sources.still(m.attachments), i, m.id);
+  };
   const hasContent = !!markdown.trim();
+  /** On what is grey because there is nothing to show yet. */
+  const whyNot = hasContent ? undefined : t("还没有内容。");
   const outdated = !!props.publication && (props.publication.outdated || markdown !== props.markdown || editedOver === props.data);
   const publishLabel = t(outdated ? "发布更新" : props.publication ? "发布设置" : STUDIO_KINDS.slides.primary);
   const kind = STUDIO_KINDS.slides;
@@ -488,16 +501,16 @@ export function SlidesStudio(props: StudioProps) {
           <Check size={16} /><span>{t("已提交")}</span>
         </button>
       ) : (
-        <button type="button" disabled={!canEdit || generating || !hasContent} onClick={submit} aria-label={t("提交")} className="btn-ghost h-9 gap-1.5 px-3 max-sm:hidden">
+        <button type="button" disabled={!canEdit || generating || !hasContent} title={whyNot} onClick={submit} aria-label={t("提交")} className="btn-ghost h-9 gap-1.5 px-3 max-sm:hidden">
           <Check size={16} /><span>{t("提交")}</span>
         </button>
       )}
-      <button type="button" disabled={!hasContent} aria-label={t("放映")} className="btn-ghost h-9 gap-1.5 px-3"
+      <button type="button" disabled={!hasContent} title={whyNot} aria-label={t("放映")} className="btn-ghost h-9 gap-1.5 px-3"
         onClick={present}>
         <Play size={16} /><span className="hidden sm:inline">{t("放映")}</span>
       </button>
       {props.slots && (
-        <button type="button" disabled={generating || opening} onClick={() => void openPublish()} aria-label={publishLabel} className="btn-primary h-9 gap-1.5 px-3">
+        <button type="button" disabled={generating || opening || (!hasContent && !props.publication)} title={props.publication ? undefined : whyNot} onClick={() => void openPublish()} aria-label={publishLabel} className="btn-primary h-9 gap-1.5 px-3">
           <Send size={16} /><span className="hidden sm:inline">{publishLabel}</span>
         </button>
       )}
@@ -505,7 +518,7 @@ export function SlidesStudio(props: StudioProps) {
   );
 
   const notes = [
-    query.notice && !dialog && <p key="notice" role="status" className="note bg-background">{t(query.notice.key, query.notice.vars)}</p>,
+    notice && !dialog && <p key="notice" role="status" className="note bg-background">{t(notice.key, notice.vars)}</p>,
     pdf === "busy" && <p key="pdf" role="status" className="note bg-background">{t("正在导出 PDF，通常要几秒，页数多时会久一些…")}</p>,
     pdf && pdf !== "busy" && (
       <p key="pdf" role="alert" className="note-warn flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -593,6 +606,7 @@ export function SlidesStudio(props: StudioProps) {
 
   const chips = <>
     <InternalNotes files={files} internal={internal} disabled={generating || heldBy !== null || asking !== null} />
+    <LeftFiles request={request} />
     <AttachmentChips sources={sources} writing={generating} of="slides" />
   </>;
 
@@ -601,10 +615,10 @@ export function SlidesStudio(props: StudioProps) {
       onDragOver={(e) => { if (!canEdit) return; e.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => { if (!canEdit) return; e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void upload(e.dataTransfer.files); }}>
-      <PanelComposer value={text} onChange={setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
+      <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
         placeholder={t("说一句话让 AI 改，或拖入文件…")}
         selectedLabel={heldBy ?? (current !== null ? t("正在改 第 {n} 页", { n: current + 1 }) : null)} onClearSelected={heldBy ? undefined : () => setSelected(null)}
-        onFiles={(f) => void upload(f)} attachments={chips} sendEmpty={attachments.some((a) => a.status === "ready")} />
+        onFiles={(f) => void upload(f)} attachments={chips} box={box} sendEmpty={attachments.some((a) => a.status === "ready")} />
     </div>
   );
 
@@ -637,10 +651,11 @@ export function SlidesStudio(props: StudioProps) {
         onPanel={setPanel}
         composer={canEdit ? composer : undefined}
       />
+      <SiteProblem error={turnError} box={box} />
 
       {props.slots && <>
         <Dialog open={dialog === "publish"} onClose={() => setDialog(null)} title={t("发布与分享")}>
-          {props.error && <p className="note-warn mx-5 mt-5">{sentence(lang, props.error)}</p>}
+          {formRefused && <p className="note-warn mx-5 mt-5">{sentence(lang, formRefused)}</p>}
           {props.slots.publish}
         </Dialog>
         <Dialog open={dialog === "languages"} onClose={() => setDialog(null)} title={label("languages")}>{props.slots.languages}</Dialog>

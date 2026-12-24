@@ -6,7 +6,7 @@ import { migrated } from "./db/test-db";
 import test, { before, mock } from "node:test";
 import assert from "node:assert/strict";
 import { format } from "node:util";
-import { eq } from "drizzle-orm";
+import { eq, ne } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { newEmailChange } from "./account";
 import { db } from "./db";
@@ -103,9 +103,9 @@ test("the record of an alert tells a refusal from no answer", async () => {
 
 test("the record of a robot's alert keeps the reason, also when the alert may have arrived", async () => {
   await db.delete(notifications);
-  await db.insert(notifyChannels).values({ orgId: "org", type: "wecom", config: { webhook: "https://robot.example.com/x" } });
+  await db.insert(notifyChannels).values({ orgId: "org", type: "wecom", config: { webhook: "https://qyapi.weixin.qq.com/x" } });
   const robots: Answer[] = [async () => Response.json({ errcode: 0 }), async () => Response.json({ errcode: 93000 }), async () => new Response("", { status: 502 }), silent];
-  for (const robot of robots) await as((signal, url) => (url!.includes("robot") ? robot(signal) : accept()), () => notifyVisit({ publicationId: "pub", visitId: "v", visitorId: "vr", kind: "first_open" }));
+  for (const robot of robots) await as((signal, url) => (!url!.includes("resend") ? robot(signal) : accept()), () => notifyVisit({ publicationId: "pub", visitId: "v", visitorId: "vr", kind: "first_open" }));
   const rows = await db.select({ status: notifications.status, error: notifications.error }).from(notifications).where(eq(notifications.channel, "wecom")).orderBy(notifications.createdAt);
   assert.deepEqual(rows, [{ status: "sent", error: null }, { status: "failed", error: "errcode 93000" }, { status: "failed", error: "HTTP 502" }, { status: "failed", error: "timed out" }]);
   await db.delete(notifyChannels);
@@ -114,14 +114,14 @@ test("the record of a robot's alert keeps the reason, also when the alert may ha
 test("one alert channel that never answers neither holds up nor loses the others", async () => {
   await db.delete(notifications);
   await db.insert(notifyChannels).values([
-    { orgId: "org", type: "wecom", config: { webhook: "https://robot.example.com/silent" } },
-    { orgId: "org", type: "dingtalk", config: { webhook: "https://robot.example.com/ok" } },
+    { orgId: "org", type: "wecom", config: { webhook: "https://qyapi.weixin.qq.com/silent" } },
+    { orgId: "org", type: "dingtalk", config: { webhook: "https://oapi.dingtalk.com/robot/send?access_token=ok" } },
   ]);
   let before: unknown[] = [];
   const answer: Answer = async (signal, url) => {
-    if (!url!.endsWith("/silent")) return url!.includes("robot") ? Response.json({ errcode: 0 }) : accept();
+    if (!url!.endsWith("/silent")) return !url!.includes("resend") ? Response.json({ errcode: 0 }) : accept();
     // what is recorded while this one is still being waited for
-    setTimeout(async () => { before = await db.select({ channel: notifications.channel }).from(notifications); }, 300);
+    setTimeout(async () => { before = await db.select({ channel: notifications.channel }).from(notifications).where(ne(notifications.channel, "-")); }, 300);
     return new Promise((_, reject) => { signal?.addEventListener("abort", () => setTimeout(() => reject(signal.reason), 600)); setTimeout(() => reject(new Error("waited for ever")), 2000); });
   };
   const { log } = await as(answer, () => notifyVisit({ publicationId: "pub", visitId: "v", visitorId: "vr", kind: "first_open" }));
@@ -132,7 +132,7 @@ test("one alert channel that never answers neither holds up nor loses the others
 });
 
 test("a robot's test message: sent, not sent and unsure are three answers, and nothing of the robot's gets into the address", async () => {
-  const [robot] = await db.insert(notifyChannels).values({ orgId: "org", userId: "admin", type: "wecom", config: { webhook: "https://robot.example.com/send?key=MARK" } }).returning();
+  const [robot] = await db.insert(notifyChannels).values({ orgId: "org", userId: "admin", type: "wecom", config: { webhook: "https://qyapi.weixin.qq.com/send?key=MARK" } }).returning();
   const broken = (code: string): Answer => async () => { throw new TypeError("fetch failed", { cause: Object.assign(new Error("MARK"), { code }) }); };
   for (const [answer, test] of [
     [async () => Response.json({ errcode: 0 }), "ok"],

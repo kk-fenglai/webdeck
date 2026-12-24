@@ -50,6 +50,8 @@ const firstCode = (causes: Fields[]) => causes.map((x) => codeOf(x.code)).find((
 /** What the database server itself reported; drivers mark it with a severity. */
 const fromDatabase = (e: unknown) => chain(e).find((x) => "severity" in x && typeof x.code === "string" && /^[0-9A-Z]{5}$/.test(x.code));
 export const sqlState = (e: unknown) => fromDatabase(e)?.code as string | undefined;
+/** Whether a write failed because what this foreign key points to is not there. */
+export const pointsNowhere = (e: unknown, constraint: string) => sqlState(e) === "23503" && fromDatabase(e)?.constraint === constraint;
 
 /** Where the error was thrown: the frames after its message, which stands at the top of the stack and can have many lines. */
 function frames(e: Fields | undefined): string[] | undefined {
@@ -80,7 +82,7 @@ function errorFields(e: unknown): Fields {
 
 /** What a log line says failed. A closed list, so no text made at run time fits; a new place to log from adds its own. */
 type Step =
-  | "AI call failed" | "AI is unavailable: OPENAI_API_KEY is not set" | "AI is unavailable: the provider rejected OPENAI_API_KEY (HTTP 401)"
+  | "AI call failed" | "AI state" | "AI is unavailable: OPENAI_API_KEY is not set" | "AI is unavailable: the provider rejected OPENAI_API_KEY (HTTP 401)"
   | "chat turn" | "close pool" | "confirmation to the new sign-in address" | "connector" | "connector upload" | "delete stored file" | "failed" | "invite mail" | "logRun"
   | "mail is not configured: RESEND_API_KEY is not set" | "name page" | "notice to the old sign-in address" | "notify" | "page doc" | "page image" | "pdf export"
   | "release page lock" | "revalidate after page rename" | "sign-in";

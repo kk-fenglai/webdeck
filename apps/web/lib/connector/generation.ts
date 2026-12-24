@@ -7,9 +7,9 @@ import { deckMessages, deckSources, decks, generations, knowledgeFiles, users } 
 import type { Membership } from "@/lib/tenant";
 import type { DeckKind } from "@/lib/kinds";
 import { authorOf } from "@/lib/author";
-import { aiAvailable, logRun } from "@/lib/ai/client";
+import { aiConfigured, logRun } from "@/lib/ai/client";
 import { readUpload } from "@/lib/ai/vision";
-import { describeFailure, describeReadError, logFailure, UserError } from "@/lib/errors";
+import { describeFailure, describeReadError, logFailure, pointsNowhere, UserError } from "@/lib/errors";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
 import { fetchUrl } from "@/lib/extract/url";
 import { parseLang } from "@/lib/i18n/core";
@@ -27,7 +27,7 @@ import { newKey } from "@/lib/upload-ticket";
 import { ConnectorError } from "./content";
 import { logKind, studioUrl } from "./pages";
 import { filesNotYours, GENERATION_START, GENERATIONS_PER_HOUR, MAX_ATTEMPTS, MAX_SOURCES, oneAtATime, rateLimit, resumable, retryWhen } from "./limits";
-import { msg, sentence } from "@/lib/i18n/errors";
+import { msg, sentence, SITE_PROBLEM } from "@/lib/i18n/errors";
 
 /** The member a token speaks for, and which token it is. */
 export type Caller = Membership & { tokenId: string };
@@ -121,6 +121,17 @@ const started = (exec: Pick<typeof db, "insert">, m: Membership, deck: Deck, r: 
     input: { stage: GENERATION_START, attempt, ...r },
   });
 
+/** The caller's uploads with these ids. One that is not there, or not theirs, is refused by its id. */
+async function uploadsOf(m: Caller, fileIds: string[]) {
+  const rows = fileIds.length
+    ? await db.select({ id: knowledgeFiles.id, orgId: knowledgeFiles.orgId, uploadedBy: knowledgeFiles.uploadedBy, purpose: knowledgeFiles.purpose, status: knowledgeFiles.status, name: knowledgeFiles.name, sheets: knowledgeFiles.sheets })
+      .from(knowledgeFiles).where(inArray(knowledgeFiles.id, fileIds))
+    : [];
+  const notYours = filesNotYours(fileIds, rows, { orgId: m.org.id, userId: m.user.id });
+  if (notYours.length) throw new ConnectorError(`No uploaded file with id ${notYours.join(", ")} among your uploads. Upload the file first and pass the file_id the upload returns.`);
+  return rows;
+}
+
 /**
  * Starts a page that Allpage's model writes from the caller's material, and answers at once: the page exists, its
  * instruction is stored as the first message of its conversation, the page's lock is taken, and the writing goes on
@@ -141,14 +152,9 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
   const notUrl = urls.find((u) => !/^https?:\/\//i.test(u) || !URL.canParse(u));
   if (notUrl !== undefined) throw new ConnectorError(`"${notUrl}" is not an http(s) URL.`);
   if (input.theme !== undefined && !isThemeSlug(input.theme)) throw new ConnectorError(`Unknown theme "${input.theme}". The themes are listed in this server's instructions.`);
-  if (!aiAvailable()) throw new ConnectorError("This Allpage has no AI key configured, so it cannot write pages itself. Write the page yourself with create_page.");
+  if (!aiConfigured()) throw new ConnectorError(`${sentence("en", SITE_PROBLEM)} Allpage cannot write pages itself until then. Write the page yourself with create_page.`);
 
-  const rows = fileIds.length
-    ? await db.select({ id: knowledgeFiles.id, orgId: knowledgeFiles.orgId, uploadedBy: knowledgeFiles.uploadedBy, purpose: knowledgeFiles.purpose, status: knowledgeFiles.status, name: knowledgeFiles.name, sheets: knowledgeFiles.sheets })
-      .from(knowledgeFiles).where(inArray(knowledgeFiles.id, fileIds))
-    : [];
-  const notYours = filesNotYours(fileIds, rows, { orgId: m.org.id, userId: m.user.id });
-  if (notYours.length) throw new ConnectorError(`No uploaded file with id ${notYours.join(", ")} among your uploads. Upload the file first and pass the file_id the upload returns.`);
+  const rows = await uploadsOf(m, fileIds);
 
   const allowance = perHour(m.tokenId);
   if (!allowance.ok) throw new ConnectorError(`A token may start at most ${GENERATIONS_PER_HOUR} generations an hour. Try again ${retryWhen(allowance.retryAt)}. Until then you can still write a page yourself with create_page.`);
@@ -160,12 +166,17 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
       lang: pageLang(instruction), theme: input.theme ?? parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
       lockedBy: m.user.id, lockedUntil: new Date(Date.now() + LOCK_TTL_MS),
     }).returning();
-    if (fileIds.length) await tx.insert(deckSources).values(fileIds.map((fileId) => ({ deckId: deck.id, fileId })));
+    // each link locks its file, so they go in the order dropUnused locks them in
+    if (fileIds.length) await tx.insert(deckSources).values([...fileIds].sort().map((fileId) => ({ deckId: deck.id, fileId })));
     if (includeInternal) for (const fileId of fileIds) await chooseInternal(deck.id, fileId, true, tx);
     const [message] = await tx.insert(deckMessages).values({ deckId: deck.id, userId: m.user.id, role: "user", content: instruction, attachments: fileIds, slideIndex: null }).returning();
     const request: Request = { messageId: message.id, instruction, text, urls, fileIds, read: input.mode !== "present", includeInternal };
     await started(tx, m, deck, request, 1);
     return { deck, request };
+  }).catch(async (e) => {
+    // a file was deleted since they were looked up: looking again says which
+    if (pointsNowhere(e, "deck_sources_file_id_knowledge_files_id_fk")) await uploadsOf(m, fileIds);
+    throw e;
   });
 
   const leftOut = includeInternal ? [] : rows.flatMap((f) => {

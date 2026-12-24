@@ -3,6 +3,7 @@ import { and, eq, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { sendEmail } from "@/lib/email";
+import { mailHtml } from "@/lib/markup";
 import { logMail } from "@/lib/errors";
 import { appUrl } from "@/lib/urls";
 import { checkEmailChange, hashEmailToken } from "@/lib/account";
@@ -34,7 +35,7 @@ export async function GET(req: NextRequest) {
       subject: "你的 Allpage 登录邮箱已修改",
       text: `你的 Allpage 登录邮箱已改为 ${email}。以后请用新邮箱登录。如果不是你本人操作，请立即联系你们公司的 Allpage 管理员。`,
       // theme-lint:off — email HTML, not workspace UI
-      html: `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px"><p>你的 Allpage 登录邮箱已改为 <b>${email}</b>。以后请用新邮箱登录。</p><p style="font-size:13px;color:#777">如果不是你本人操作，请立即联系你们公司的 Allpage 管理员。</p></div>`,
+      html: mailHtml`<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px"><p>你的 Allpage 登录邮箱已改为 <b>${email}</b>。以后请用新邮箱登录。</p><p style="font-size:13px;color:#777">如果不是你本人操作，请立即联系你们公司的 Allpage 管理员。</p></div>`,
       // theme-lint:on
     }, { sent: () => {}, notSent: log, unsure: log });
   }

@@ -21,6 +21,8 @@ export async function extractCardsForFile(fileId: string) {
   if (!file || file.purpose !== "knowledge") return; // report files never feed product cards
   await db.update(knowledgeFiles).set({ status: "extracting", error: null, updatedAt: new Date() }).where(eq(knowledgeFiles.id, fileId));
   const started = Date.now();
+  // these are read by their header row, or not at all: no model is asked
+  const model = file.kind === "xlsx" || file.kind === "csv" || file.kind === "image" ? null : undefined;
   try {
     let cards: ExtractedCardT[] = [], skipped: string[] = [];
     let usage: { input_tokens: number; output_tokens: number } | null = null;
@@ -38,11 +40,11 @@ export async function extractCardsForFile(fileId: string) {
       await db.insert(productCards).values(cards.map((c) => toRow(c, file)));
     }
     await db.update(knowledgeFiles).set({ status: "ready", error: skipped.length ? msg("cards.skipped", { columns: skipped }) : null, cardsExtracted: cards.length, updatedAt: new Date() }).where(eq(knowledgeFiles.id, fileId));
-    await logRun({ orgId: file.orgId, userId: file.uploadedBy, kind: "extract", input: { fileId, kind: file.kind, pages: file.pageCount }, usage, durationMs: Date.now() - started, status: "ok" });
+    await logRun({ orgId: file.orgId, userId: file.uploadedBy, kind: "extract", input: { fileId, kind: file.kind, pages: file.pageCount }, model, usage, durationMs: Date.now() - started, status: "ok" });
   } catch (e) {
     const error = describeAiError(e, { stage: "extract", file: fileId, afterMs: Date.now() - started });
     await db.update(knowledgeFiles).set({ status: "failed", error, updatedAt: new Date() }).where(eq(knowledgeFiles.id, fileId));
-    await logRun({ orgId: file.orgId, userId: file.uploadedBy, kind: "extract", input: { fileId, kind: file.kind }, durationMs: Date.now() - started, status: "failed", error });
+    await logRun({ orgId: file.orgId, userId: file.uploadedBy, kind: "extract", input: { fileId, kind: file.kind }, model, durationMs: Date.now() - started, status: "failed", error });
   }
 }
 

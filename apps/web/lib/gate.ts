@@ -132,6 +132,9 @@ export function unavailable(opts: { company: string; brand?: string; reason: "ex
 <p class="lead">${bi("请向发送者索取新链接。", "Please ask the sender for a new link.")}</p>`, opts.brand);
 }
 
+/** Whether the email gate takes this. Nobody checks that the address is the reader's own. */
+export const isEmail = (s: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s);
+
 /**
  * The first gate of a publication a reader has not passed, judged by the cookies the gate form sets (path /p/<slug>),
  * or, once through, the email they gave when the link asks for one.
@@ -141,5 +144,5 @@ export async function readerGate(slug: string, pub: { passwordHash: string | nul
   if (pub.passwordHash && cookie(`wd_g_${slug}`) !== (await gateToken(slug, pub.passwordHash))) return { blocked: "password" };
   if (!pub.requireEmail) return { blocked: null, email: null };
   const email = cookie(`wd_e_${slug}`);
-  return email ? { blocked: null, email } : { blocked: "email" };
+  return email && isEmail(email) ? { blocked: null, email } : { blocked: "email" };
 }
