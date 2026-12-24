@@ -60,6 +60,8 @@ async function sits(lang: "en" | "zh" = "en") {
     tab, value,
     paste: (text: string) => makes(text, "insertFromPaste"),
     types: (text: string) => makes(text, "insertText", text.at(-1)!),
+    /** The browser's menu was asked, and the browser put a text of its own into the box. */
+    menu: (way: "historyUndo" | "historyRedo", text: string) => puts(text, way),
     /** Another studio's text in the box, which the browser's undo survives. */
     leaves: () => tab.does(() => { const box = tab.slideBox(); tab.focus(null); box.props.onBlur && (box.props.onBlur as (e: object) => void)({ target: box, currentTarget: box }); }),
     undo: () => inBox("z"), redo: () => inBox("z", true),
@@ -90,6 +92,7 @@ async function sits(lang: "en" | "zh" = "en") {
       await tab.press(lang === "en" ? "More" : "更多");
       await tab.press(lang === "en" ? "Versions" : "版本");
       await tab.press(lang === "en" ? "Restore this version" : "回退到这版");
+      for (const end = Date.now() + 5000; /^(Restoring a version|正在回退)/.test(String(tab.attr(lang === "en" ? "Undo" : "撤销", "title")));) { assert.ok(Date.now() < end, "it is not restored"); await tab.does(() => new Promise((r) => setTimeout(r, 40))); }
     },
     picks: tab.pick,
     composes: (text: string) => tab.does(() => { const box = Object.assign(tab.slideBox(), { selectionStart: value().length, selectionEnd: value().length }), e = { target: box, currentTarget: box, nativeEvent: { inputType: "insertCompositionText", isComposing: true } }; tab.focus(box); (box.props.onCompositionStart as (e: object) => void)(e); Object.assign(box, { value: text }); box.props.onChange!(e); }),
@@ -258,6 +261,25 @@ at("after a reload: nothing to undo, and the words stay", async (s) => {
   await s.tab.reload();
   await s.undo();
   assert.deepEqual([s.value(), s.tab.said()], ["# Mine", SAID.en.none]);
+});
+
+at("a reload before the text was saved: this browser has it, and undo does not take it away", async (s) => {
+  await s.paste("# Mine");
+  const { session, leave, comeBack } = s.tab, kept = [...session.items];
+  await leave();
+  for (const [key, text] of kept) session.setItem(key, text);
+  await comeBack();
+  assert.equal(s.value(), "# Mine");
+  await s.undo();
+  assert.deepEqual([s.value(), s.tab.said()], ["# Mine", SAID.en.none]);
+});
+
+at("undo and redo from the browser's menu: the studio's own step, not what the browser puts in the box", async (s) => {
+  await s.paste("# Mine");
+  await s.menu("historyUndo", `# Mine${A}`);
+  assert.deepEqual([s.value(), await s.slides()], [A, deck(A, B, C)]);
+  await s.menu("historyRedo", A + A);
+  assert.deepEqual([s.value(), await s.slides()], ["# Mine", deck("# Mine", B, C)]);
 });
 
 at("a box that was emptied: undo brings its text back, and only then goes on", async (s) => {
