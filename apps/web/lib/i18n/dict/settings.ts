@@ -76,7 +76,7 @@ export const SETTINGS: Record<string, string> = {
   添加群机器人: "Add a group bot",
   类型: "Type",
   "Webhook 地址": "Webhook URL",
-  "群设置 → 群机器人 → 添加 → 复制 Webhook。钉钉机器人安全设置请选「自定义关键词：WebDeck」。": "Group settings → Group bots → Add → copy the webhook. For DingTalk bots, set security to “custom keyword: WebDeck”.",
+  "群设置 → 群机器人 → 添加 → 复制 Webhook。钉钉机器人安全设置请选「自定义关键词：{keyword}」。": "Group settings → Group bots → Add → copy the webhook. For DingTalk bots, set security to “custom keyword: {keyword}”.",
   只提醒我发布的: "Only what I published",
   全公司发布的都发到这里: "Everything the company publishes",
   添加: "Add",

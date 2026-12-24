@@ -8,6 +8,7 @@ import { members, users } from "@/lib/db/schema";
 import { requireMembership, requireSpace } from "@/lib/tenant";
 import { renamePersonalSpace } from "@/lib/workspace";
 import { sendEmail } from "@/lib/email";
+import { mailHtml, mailLink } from "@/lib/markup";
 import { logMail, UserError } from "@/lib/errors";
 import type { Edits, FormSaved } from "@/lib/form-edits";
 import { profileFields } from "@/lib/form-fields";
@@ -86,11 +87,11 @@ export async function requestEmailChange(formData: FormData) {
     to: email,
     subject: "确认你的 WebDeck 登录邮箱",
     // theme-lint:off — email HTML, not workspace UI
-    html: `<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px">
+    html: mailHtml`<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px">
       <p style="font-size:14px;color:#555">WebDeck</p>
       <h2 style="font-weight:500">确认新的登录邮箱</h2>
       <p>${m.user.name || m.user.email} 想把 WebDeck 的登录邮箱改成这个地址。</p>
-      <p><a href="${link}" style="display:inline-block;background:#111;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none">确认修改</a></p>
+      <p>${mailLink(link, "display:inline-block;background:#111;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none", "确认修改")}</p>
       <p style="font-size:13px;color:#777">链接 24 小时内有效。如果不是你本人操作，忽略这封邮件即可，登录邮箱不会改变。</p>
     </div>`,
     // theme-lint:on
