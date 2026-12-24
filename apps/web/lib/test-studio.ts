@@ -46,6 +46,7 @@ class Node {
   removeEventListener() {}
   contains() { return false; }
   scrollIntoView() {}
+  setSelectionRange() {}
   focus() { (this.ownerDocument as { activeElement: unknown }).activeElement = this; }
   querySelector() { return null; }
   querySelectorAll() { return []; }
@@ -67,7 +68,7 @@ type Said = { event: string; data: unknown };
 /** The chat route's answer to one request: an error status, or the events of its stream. Never: the request is on its way. */
 export type Answer = { status: number; body?: unknown } | { events: Said[] } | "never" | "no connection";
 
-const ACCESS = { level: "manage", docDefaults: { watermark: false, copyDownload: "view", addCollaborator: "manage" }, space: null };
+const ACCESS = { level: "manage", docDefaults: { watermark: false, download: "download", addCollaborators: "manage" }, space: null };
 
 /** A browser tab at a project's address. `storage`: whether this browser lets a page keep anything. */
 export async function openTab(kind: Kind, has: Partial<Project> = {}, { search = "", lang = "en" as Lang, me = "u1", storage = true } = {}) {
@@ -174,6 +175,20 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     closeWindow: () => does(() => { const d = find("a window", (n) => n.tagName === "DIALOG" && n.open); const x = d.all().find((n) => n.tagName === "BUTTON")!; x.props.onClick!(event(x)); }),
     /** Loads the whole page again. */
     reload: async (as?: string) => { await leave(); if (as) me = as; reads++; entries[at] = { ...entries[at], read: entries[at].search }; await mount(); },
+    /** The text panel's box, and what React gave it. */
+    slideBox: () => find("the slides' text", (n) => n.tagName === "TEXTAREA" && !n.props.placeholder),
+    /** What the preview would call for an edit made in it: it is a frame, and nothing is laid out here. */
+    preview: () => {
+      const group = find("the preview", (n) => n.props["aria-label"] === (lang === "en" ? "Preview mode" : "预览模式"));
+      type Fiber = { memoizedProps: { edit?: { source: string; onSource: (md: string, how?: unknown) => void; undo: () => void; redo: () => void } } | null; return: Fiber | null };
+      let at = Object.entries(group).find(([k]) => k.startsWith("__reactFiber$"))![1] as Fiber | null;
+      while (at && !at.memoizedProps?.edit) at = at.return;
+      if (!at) throw new Error("nothing can be edited in the preview");
+      return at.memoizedProps!.edit!;
+    },
+    /** A key pressed outside every field. */
+    key: (event: object) => does(() => listeners.get("keydown")?.forEach((f) => f({ altKey: false, shiftKey: false, preventDefault() {}, target: { closest: () => null }, ...event }))),
+    focus: (n: Node | null) => { doc.activeElement = n as never; },
     leave,
     /** Comes back to the entry with the Back button: the router shows the page it kept for it. */
     comeBack: mount,
