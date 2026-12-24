@@ -5,6 +5,7 @@ import { describeReadError } from "@/lib/errors";
 import { currentProject, currentUser } from "@/lib/tenant";
 import { requireLevel } from "@/lib/slides/permissions";
 import { chooseInternal, internalColumnsOf, type InternalColumns } from "@/lib/slides/internal-choice";
+import { removeFile } from "@/lib/slides/remove-file";
 import { internalNames } from "@/lib/slides/withheld";
 import { kindFromName } from "@/lib/extract/text";
 import { takeUpload } from "@/lib/uploads";
@@ -71,4 +72,19 @@ export async function PATCH(req: NextRequest, ctx: { params: Promise<{ id: strin
   if (typeof fileId !== "string" || typeof include !== "boolean") return NextResponse.json({ error: "bad request" }, { status: 400 });
   if (!(await chooseInternal(m.deck.id, fileId, include))) return NextResponse.json({ error: msg("source.choice") } satisfies Refused, { status: 409 });
   return NextResponse.json({ internal: (await internalColumnsOf(m.deck.id))[fileId] ?? null });
+}
+
+/**
+ * { fileId, deletes }: takes a file out of the project's sources (removeFile), and answers where its figures are still shown.
+ * `deletes` is what the person agreed to: that the file is deleted for good, or that it is not. Without it, or when it is
+ * no longer so, nothing changes and the answer is 409 with { deletes } as it is now.
+ */
+export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const m = await editor(ctx);
+  if (m instanceof NextResponse) return m;
+  const { fileId, deletes } = await req.json().catch(() => ({}));
+  if (typeof fileId !== "string") return NextResponse.json({ error: "bad request" }, { status: 400 });
+  const removed = await removeFile(m.deck.id, fileId, typeof deletes === "boolean" ? deletes : null);
+  if (removed === "busy") return NextResponse.json({ error: msg("source.busy") } satisfies Refused, { status: 409 });
+  return NextResponse.json(removed, { status: "deletes" in removed ? 409 : 200 });
 }

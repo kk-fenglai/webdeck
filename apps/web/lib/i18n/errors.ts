@@ -186,6 +186,9 @@ export const ERRORS = {
 
   // kept with an attached file that was read: the projects that include its internal columns (lib/slides/internal-choice.ts)
   "source.internalFor": { zh: "这些工程把文件里的内部列交给 AI：{decks}", en: "These projects give the file's internal columns to the AI: {decks}" },
+  "source.busy": { zh: "AI 正在写，已经读过这个文件了。等它写完再移除", en: "The AI is writing and has already read this file. Remove it when the AI has finished" },
+  "source.remove": { zh: "没有移除，AI 还会读到这个文件。请再试一次", en: "The file was not removed, and the AI can still read it. Please try again" },
+  "source.gone": { zh: "有文件已经从素材里移除，所以没有发给 AI。剩下的内容还在输入框里，确认后再发一次", en: "A file has been removed from the sources, so nothing was sent to the AI. The rest is still in the box: check it and send it again" },
   "source.choice": { zh: "没有记住你的选择，请再试一次", en: "Your choice was not saved. Please try again" },
 
   // why a number or chart the AI wrote was left out; follows "「…」没有采用："

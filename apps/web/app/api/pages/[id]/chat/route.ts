@@ -3,7 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { authorOf } from "@/lib/author";
 import { db } from "@/lib/db";
 import { deckMessages } from "@/lib/db/schema";
-import type { Refused } from "@/lib/i18n/errors";
+import { msg, type Refused } from "@/lib/i18n/errors";
 import { getLang } from "@/lib/i18n/server";
 import { currentProject, currentUser } from "@/lib/tenant";
 import { unlinkedAttachments } from "@/lib/slides/content";
@@ -52,19 +52,27 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const body = parseBody(await req.json().catch(() => null));
   if (!body) return NextResponse.json({ error: "bad request" }, { status: 400 });
   const { message, attachments, retryOf } = body;
-  const [stored, sources, uiLang] = await Promise.all([
-    db.select({ id: deckMessages.id, role: deckMessages.role, content: deckMessages.content }).from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
-    loadSources(deck.id),
-    getLang(),
-  ]);
-  if (unlinkedAttachments(attachments, sources.map((s) => s.id)).length) return NextResponse.json({ error: "bad attachments" }, { status: 400 });
+  const uiLang = await getLang();
   // Strict: a turn already running, by anyone and also by this user (another tab, a double submit), keeps this one out
   // before its message is stored. From here the lock is released by runPageTurn, or below if storing fails.
   if (!(await acquireLock(deck.id, m.user.id, { renew: false }))) {
     return NextResponse.json({ error: busyMessage(await lockHolderName(deck.id, m.user.id)) } satisfies Refused, { status: 409 });
   }
+  const read = () => Promise.all([
+    db.select({ id: deckMessages.id, role: deckMessages.role, content: deckMessages.content }).from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
+    loadSources(deck.id),
+  ]);
   let userMessage: typeof deckMessages.$inferSelect;
+  let given: Awaited<ReturnType<typeof read>>;
   try {
+    // under the lock: a file cannot be removed from here on, so one that was removed is not in it
+    given = await read();
+    const [stored, sources] = given;
+    const gone = unlinkedAttachments(attachments, sources.map((s) => s.id));
+    if (gone.length) {
+      await releaseLock(deck.id, m.user.id);
+      return NextResponse.json({ error: msg("source.gone"), gone } satisfies Refused, { status: 409 });
+    }
     // Only a user message that never got a reply may be replaced (and only in this deck).
     const replaced = retryOf ? markFailedTurns(stored).find((s) => s.id === retryOf && s.failed) : undefined;
     if (replaced) await db.delete(deckMessages).where(and(eq(deckMessages.id, replaced.id), eq(deckMessages.deckId, deck.id)));
@@ -74,6 +82,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     throw e;
   }
 
+  const [stored, sources] = given;
   return turnResponse(async (send) => {
     send({ type: "turn", messageId: userMessage.id });
     const turn = await runPageTurn({
