@@ -77,7 +77,8 @@ async function device(browser: any, signedIn?: string) {
     further: async (kind: Kind) => {
       const frame = await content();
       if (kind === "page") { await frame.evaluate("document.getElementById('end').scrollIntoView()"); return; }
-      await frame.evaluate("[...document.querySelectorAll('h2')].find((h) => h.textContent.trim() === 'Prices').closest('section').scrollIntoView()");
+      // just above the line the current slide is read from (40% down): at the top of a phone's screen these short slides end the page, on slide 3
+      await frame.evaluate("scrollBy({ top: [...document.querySelectorAll('h2')].find((h) => h.textContent.trim() === 'Prices').closest('section').getBoundingClientRect().top - innerHeight * 0.3, behavior: 'instant' })");
       if (!await until(() => page.evaluate("window.webdeck && window.webdeck.index === 2"), 8_000)) throw new Error(`slide 2 was not reached: ${await page.evaluate("JSON.stringify(window.webdeck)")}`);
     },
     press: async () => {
