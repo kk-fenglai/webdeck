@@ -75,8 +75,15 @@ test("a table in a list, in a quote, after a sentence, in the speaker notes and 
   await keeps(table.map((l) => `> ${l}`).join("\n"));
   await keeps(`价格如下\n${table.join("\n")}\n\n完`);
   await keeps(`# 一\n\n???\n${table.join("\n")}`);
-  await keeps(["# 一", "", ...table, "", "---", "", ...table, ""].join("\r\n"));
+  await keeps("> 名 | 价\n> --- | ---\n> 甲 | 乙\n\n- 名 | 价\n  --- | ---\n  甲 | 乙\n- > 名 | 价\n  > :-- | ---\n  > 甲 | 乙");
+  await keeps([...table, "", "---", "", ...table, ""].join("\r\n"));
   await keeps(`---\ntitle: 报价\nlang: zh-CN\n---\n\n# 一\n\n${table.join("\n")}\n\n---\n\n${table.join("\n")}\n`);
+});
+
+test("a table after a slide with an open code block, and one right before the speaker notes", async () => {
+  const table = "| 名 | 价 |\n| :-- | --- |\n| 甲 | 乙 |";
+  await keeps(`# 一\n\n~~~\n没有关上\n\n---\n\n${table}`);
+  await keeps(`${table}\n???\n备注`, (t) => (t === "???" ? t : `译${t}`));
 });
 
 /** What the AI may add to a text, and what a reader then sees behind it. */
