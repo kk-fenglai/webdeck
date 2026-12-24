@@ -58,7 +58,7 @@ jobs:
       # After the build, which must not see it: main as it was before this change, for the pages opened before the release.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: b5b822c27eaeb8e9938e6bbbf1850bc2bcbfadcb
+          ref: bc407414d873e4f2c7bfa10be7854f75041e349e
           path: before
           persist-credentials: false
       - name: start
