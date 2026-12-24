@@ -160,21 +160,29 @@ export const hitLengthLimit = (e: unknown) => e instanceof LengthFinishReasonErr
 /** The host calls go to; only the host, since an address can carry credentials. Names the provider when an error does not. */
 const API_HOST = URL.canParse(BASE_URL) ? new URL(BASE_URL).host : undefined;
 
+/** A 403 names one of these when a budget is used up; without one it does not say whose fault it is. */
+const USED_UP: unknown[] = ["openrouter_guardrail_budget", "openrouter_workspace_budget", "openrouter_key_limit"];
+
 /**
  * Why a call was refused, as OpenRouter documents it (docs/api/reference/errors-and-debugging and limits):
- * - "site": no credit, a refused key, no permission or no such model. Nothing the person can change, and it is so for everyone.
+ * - "site": no credit, a refused key or no such model. Nothing the person can change, and it is so for everyone.
  * - "held": requests in progress hold the credit, which comes back when they end.
  * - "content": what was sent or written was declined.
+ * - "unclear": a missing permission and a guardrail's block of this one request read the same, so nobody else is told of it.
  */
-function refusalOf(status: number | undefined, api: InstanceType<typeof OpenAI.APIError>): "site" | "held" | "content" | null {
+function refusalOf(status: number | undefined, api: InstanceType<typeof OpenAI.APIError>): "site" | "held" | "content" | "unclear" | null {
   const { reason, limit_source: limit, error_type: type, reasons, flagged_input: flagged, patterns } = (api.error as { metadata?: Record<string, unknown> | null } | undefined)?.metadata ?? {};
   if (status === 402) {
     // more than is left at all, unlike what is only held
     if (reason === "weight_exceeds_budget") return "site";
     return limit === "openrouter_in_flight_budget" || api.headers?.get("retry-after") ? "held" : "site";
   }
-  if (status === 403) return type === "content_policy_violation" || type === "refusal" || reasons || flagged || patterns ? "content" : "site";
-  return status === 401 || status === 404 ? "site" : null;
+  if (status === 403) {
+    if (type === "content_policy_violation" || type === "refusal" || reasons || flagged || patterns) return "content";
+    return USED_UP.includes(limit) ? "site" : "unclear";
+  }
+  if (status === 404) return type === "image_not_found" ? "unclear" : "site";
+  return status === 401 ? "site" : null;
 }
 
 /**
@@ -208,6 +216,7 @@ export function describeAiError(e: unknown, at: At = {}): Message {
   const refusal = api && refusalOf(status, api);
   if (refusal === "site") return SITE_PROBLEM;
   if (refusal === "content") return msg("ai.refused");
+  if (refusal === "unclear") return msg("ai.notAllowed");
   if (refusal === "held" || status === 429) return msg("ai.busy");
   if (status === 400 || status === 413 || status === 422) return msg("ai.rejected");
   return msg(api && api.status === undefined ? "ai.interrupted" : "ai.failed");

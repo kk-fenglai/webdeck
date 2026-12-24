@@ -142,7 +142,7 @@ test("after a failure the home page and the knowledge base say so, and after the
   model.refuse = NO_CREDIT;
   await WAYS.slides();
   assert.match(await home(), /ai:down/);
-  assert.match(await knowledge(), /AI 暂时用不了/);
+  assert.match(await knowledge(), /AI 暂时用不了.*请联系技术支持/);
   model.refuse = null;
   assert.equal(await WAYS.slides(), null);
   assert.match(await home(), /ai:ok/);

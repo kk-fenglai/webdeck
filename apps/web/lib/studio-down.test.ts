@@ -52,7 +52,7 @@ for (const kind of ["slides", "page"] as const) for (const lang of ["zh", "en"] 
 
 test("a refusal that does not say why is told beside the request, which stays with its file; no window", async () => {
   for (const kind of ["slides", "page"] as const) {
-    const tab = await openTab(kind, { ...(kind === "slides" ? { markdown: "# 封面\n" } : { versionId: "v1" }), messages: [asked], files: { f1: "报价.xlsx" } });
+    const tab = await openTab(kind, { ...(kind === "slides" ? { markdown: "# 封面\n" } : { versionId: "v1" }), messages: [asked], files: { f1: "报价.xlsx" } }, { lang: "zh" });
     tab.answers.push(failed("ai.notAllowed"));
     await tab.press("重试");
     assert.equal(tab.window(), null);
