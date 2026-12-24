@@ -142,6 +142,15 @@ test("doubled and tripled * next to a size do what they did", () => {
 });
 test("a choice made on purpose: a * inside an English word is shown, so that L*W*H is", () => { holds("un*frigging*real"); });
 
+test("a long text of sizes is read quickly", () => {
+  for (const [bit, times] of [["a*", 10_000], ["10mm*20mm ", 8000], ["{{v:a}}*", 5000], ["**10*20** ", 4000]] as const) {
+    const start = performance.now();
+    build(bit.repeat(times), "readers");
+    const ms = performance.now() - start;
+    assert.ok(ms < 2000, `${times} times ${bit}: ${Math.round(ms)} ms`);
+  }
+});
+
 test("a model name in angle brackets is shown", () => { for (const t of MODELS) holds(t); });
 
 test("what was right before stays as it was", () => {
