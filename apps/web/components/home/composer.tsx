@@ -16,15 +16,12 @@ import { Dialog } from "@/components/studio/dialog";
 import { ThemeGrid } from "@/components/theme-grid";
 import { GrowingTextarea } from "@/components/growing-textarea";
 import type { DeckKind } from "@/lib/kinds";
-import { msg, readMessage, sentence, type AiState, type Message } from "@/lib/i18n/errors";
+import { msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
 
 const noSubscribe = () => () => {};
 const MAX_FILES = 10;
 /** Long enough to see that files were left out before the studio opens, where they stay listed with the reason. */
 const FAILED_NOTICE_MS = 2000;
-
-/** The last call was refused for the site's own reason. Sending stays open: the next one may work, and that ends this notice. */
-const MAY_FAIL = "目前官网有问题，AI 可能写不了。你可以照常发送试试，写好的文字会保留。";
 
 /** What the sentence makes, and where its studio lives; the studio writes the first version from the sentence and files. */
 type Kind = DeckKind;
@@ -38,7 +35,7 @@ const KINDS: { kind: Kind; label: string; studio: string; fromFiles: string }[] 
  * it. Until then the entry survives a reload, in this browser and for this account. The caller keys it on `userId`, so
  * one account's text is never saved as another's.
  */
-export function Composer({ userId, space, ai, brand, defaultTheme }: { userId: string; space: string; ai: AiState; brand: { primary?: string; secondary?: string }; defaultTheme: string }) {
+export function Composer({ userId, space, aiAvailable, brand, defaultTheme }: { userId: string; space: string; aiAvailable: boolean; brand: { primary?: string; secondary?: string }; defaultTheme: string }) {
   const t = useT();
   const { lang } = useLang();
   const router = useRouter();
@@ -97,7 +94,7 @@ export function Composer({ userId, space, ai, brand, defaultTheme }: { userId: s
   async function start() {
     // files alone are a request too: the sentence nobody typed is filled in
     const message = text.trim() || (files.length ? t(chosen.fromFiles) : "");
-    if (ai === "unconfigured" || !message || busy) return;
+    if (!aiAvailable || !message || busy) return;
     setFailed([]);
     if (message.length > MAX_MESSAGE) {
       setError(msg("turn.tooLong", { n: message.length, max: MAX_MESSAGE }));
@@ -140,15 +137,14 @@ export function Composer({ userId, space, ai, brand, defaultTheme }: { userId: s
 
   return (
     <form onSubmit={(e) => { e.preventDefault(); void start(); }}>
-      {ai === "down" && <p id="ai-unavailable" className="note-warn mb-3">{t(MAY_FAIL)}</p>}
-      {ai === "unconfigured" && (
+      {!aiAvailable && (
         <p id="ai-unavailable" className="note-warn mb-3">
           {t("AI 暂时用不了，现在不能生成。这不是你的问题，请稍后再来；如果一直这样，请联系网站管理员。")}
           {keepsText && <span className="block">{t("你写的文字会保留在这个浏览器里，文件到时需要重新添加。")}</span>}
         </p>
       )}
       <Pill
-        text={text} onText={changeText} dragging={dragging} busy={busy} onPick={() => picker.current?.click()} ready={ai !== "unconfigured" && (!!text.trim() || files.length > 0)} describedBy={ai === "ok" ? undefined : "ai-unavailable"}
+        text={text} onText={changeText} dragging={dragging} busy={busy} onPick={() => picker.current?.click()} ready={aiAvailable && (!!text.trim() || files.length > 0)} describedBy={aiAvailable ? undefined : "ai-unavailable"}
         dropHandlers={{
           onDragOver: (e) => { e.preventDefault(); setDragging(true); },
           onDragLeave: () => setDragging(false),
@@ -198,7 +194,7 @@ export function Composer({ userId, space, ai, brand, defaultTheme }: { userId: s
 }
 
 function Pill({ text, onText, dragging, busy, onPick, ready, describedBy, dropHandlers }: {
-  /** It can be sent: the AI is set up, and there is a sentence or files. */
+  /** It can be sent: the AI is available, and there is a sentence or files. */
   ready: boolean;
   describedBy?: string;
   text: string;

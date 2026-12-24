@@ -234,7 +234,6 @@ export const REPORTS: Record<string, string> = {
   主题: "Theme",
   "AI 生成": "Generate with AI",
   "AI 暂时用不了，现在不能生成。这不是你的问题，请稍后再来；如果一直这样，请联系网站管理员。": "The AI isn't available right now, so nothing can be generated. You did nothing wrong. Please come back later, and contact the site administrator if this keeps happening.",
-  "目前官网有问题，AI 可能写不了。你可以照常发送试试，写好的文字会保留。": "There's a problem with our website right now, so the AI may not be able to write. You can still try sending. Your text will be kept.",
   提示: "Notice",
   知道了: "OK",
   "你写的文字会保留在这个浏览器里，文件到时需要重新添加。": "The text you write is kept in this browser. Files will need to be added again.",

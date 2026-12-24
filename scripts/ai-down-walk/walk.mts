@@ -133,7 +133,7 @@ for (const kind of KINDS) for (const phone of [false, true]) await step(`${kind}
   await d.page.getByRole("textbox", { name: t("要做什么"), exact: true }).fill(SAYS.ask);
   const home = await d.words(), can = await d.send.isEnabled();
   await shot(`home-${name}`, d.page);
-  check("the home page says so and lets one try", home.includes(SAYS.home) && can && !FORBIDDEN.test(home), home);
+  check("the home page says nothing yet and lets one try", !home.includes(SAYS.home) && can && !FORBIDDEN.test(home), home);
   await provider("works");
   await d.go(`/${kind === "slides" ? "slides" : "pages"}/${id}`);
   await d.openChat();
