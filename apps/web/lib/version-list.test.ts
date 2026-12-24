@@ -45,7 +45,7 @@ async function readAll(id: string, who = "a", meanwhile?: () => Promise<unknown>
     if (presses === 1 && meanwhile) { await meanwhile(); newest = await listVersions(deck); listed = joinVersions(newest, listed); }
     const { value } = await actAs(who, () => slides.earlierVersions(id, listed.at(-1)!.version));
     listed = joinVersions(newest, [...listed, ...value!]);
-    presses++;
+    assert.ok(++presses <= 5, "the end of the list is not reached");
   }
   return { listed, presses };
 }
