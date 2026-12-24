@@ -19,8 +19,8 @@ test("the button that opens the tools says so in words", () => {
   for (const [lang, word] of [["zh", "工具"], ["en", "Tools"]] as const) assert.match(bar(lang).replace(/<[^>]+>/g, " "), new RegExp(word), lang);
 });
 
-test("every word on a button of the bar fits the width it wraps in on a phone", () => {
-  const room = 64, size = 11; // max-w-16 and text-[11px] in studio-shell.tsx
+test("a button of the bar takes at most two lines on a phone, and no word of it more than 64px", () => {
+  const room = 64, size = 11; // the longest word makes the button's width (w-min and text-[11px] in studio-shell.tsx), and the title has what is left
   for (const lang of ["zh", "en"] as const) for (const label of ["放映", "发布", "发布更新", "发布设置", "工具"]) {
     const words = makeT(lang)(label).split(" ");
     assert.ok(words.length <= 2, `${label} (${lang}) takes at most two lines`);

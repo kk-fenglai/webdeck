@@ -14,10 +14,10 @@ import { PageList } from "./page-list";
 const TOOLS_W = 320;
 const TOOLS_W_KEY = "studio-tools-width";
 /**
- * On a phone the bar's buttons show their word in place of their icon, over two lines when it is long. The icon stays
- * below 360px, where there is no room for words. The buttons are the studios' own: <button><svg/><span>word</span></button>.
+ * On a phone the bar's buttons show their word in place of their icon, over two lines when there are two words. The
+ * longest word makes the button's width: the title needs the rest. The icon stays below 360px, where there is no room for words. The buttons are the studios' own: <button><svg/><span>word</span></button>.
  */
-const WORDS_ON_PHONE = "min-[360px]:max-sm:[&>button]:px-2 min-[360px]:max-sm:[&>button>svg]:hidden min-[360px]:max-sm:[&>button>span]:inline min-[360px]:max-sm:[&>button>span]:max-w-16 "
+const WORDS_ON_PHONE = "min-[360px]:max-sm:[&>button]:px-2 min-[360px]:max-sm:[&>button>svg]:hidden min-[360px]:max-sm:[&>button>span]:inline min-[360px]:max-sm:[&>button>span]:w-min min-[360px]:max-sm:[&>button>span]:break-keep "
   + "min-[360px]:max-sm:[&>button>span]:whitespace-normal min-[360px]:max-sm:[&>button>span]:text-center min-[360px]:max-sm:[&>button>span]:text-[11px] min-[360px]:max-sm:[&>button>span]:leading-3";
 const noSubscribe = () => () => {};
 /** The tool panel stays between 280px and 60% of the window, so the canvas never disappears. */
