@@ -44,7 +44,7 @@ test("a page right already or without times only tells the zone, and one that ke
 test("client components write the server's text whatever zone the machine is in", () => {
   const at = "2026-12-22T23:48:00Z";
   const router = { refresh() {} } as never;
-  const list = createElement(VersionList, { versions: [{ version: 1, note: "", at }], current: 1 });
+  const list = createElement(VersionList, { versions: [{ id: "v", version: 1, note: "", at, published: false }], earlier: async () => [], current: 1, live: null });
   const before = process.env.TZ;
   try {
     for (const [timeZone, text] of [["Asia/Shanghai", "23 Dec, 07:48"], ["Europe/Berlin", "23 Dec, 00:48"], ["America/Los_Angeles", "22 Dec, 15:48"]]) {

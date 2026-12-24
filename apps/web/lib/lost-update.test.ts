@@ -429,7 +429,7 @@ const own = "makes something new", removes = "removes one thing", one = "sets on
 /** How each way to write treats someone who has not seen the last change. */
 const WRITERS: Record<string, Record<string, How>> = {
   "app/(admin)/slides/actions.ts": {
-    startReport: { safe: own }, createReport: { safe: own }, reportOptions: { safe: "reads" }, loadShare: { safe: "reads" }, searchCollaborators: { safe: "reads" },
+    startReport: { safe: own }, createReport: { safe: own }, reportOptions: { safe: "reads" }, earlierVersions: { safe: "reads" }, loadShare: { safe: "reads" }, searchCollaborators: { safe: "reads" },
     saveReportText: { case: "text typed in the studio" }, keepReportText: { safe: "adds a version, the draft stays" }, updateValue: { case: "one number" }, restoreSlidesVersion: { case: "going back to an earlier version" },
     updateReportInfo: { form: "slide info" },
     publishSlides: { form: "publish settings" },

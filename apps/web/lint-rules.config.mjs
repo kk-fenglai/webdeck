@@ -168,6 +168,40 @@ const slidesHaveOneWriter = {
   rules: { "webdeck-draft/one-writer": "error" },
 };
 
+const keepMessage = "Replace a draft with replaceDraft from @/lib/publish: it makes a version of what people typed before something else takes its place. That text is nowhere but in the draft, so replaced any other way it is gone.";
+/** Where each way to replace a draft is written or used by replaceDraft. */
+const REPLACERS = { "writeDraft": [DRAFT_WRITER, "lib/publish.ts"], "replaceDeckData": ["lib/slides/store.ts", "lib/publish.ts"] };
+/** Saves what the person types over their own draft. */
+const TYPING = { file: "app/(admin)/slides/actions.ts", name: "saveReportText" };
+const isNumbers = (node) => /^deck(Values|Charts)$/.test((node?.type === "MemberExpression" ? node.property.name : node?.name) ?? "");
+
+const keepFirst = {
+  create(context) {
+    const file = relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/");
+    const refuse = (node) => context.report({ node, message: keepMessage });
+    const typing = (node) => {
+      for (let at = node; at; at = at.parent) if (at.type === "ImportDeclaration" || (at.type === "FunctionDeclaration" && at.id?.name === TYPING.name)) return true;
+      return false;
+    };
+    return {
+      Identifier(node) {
+        if (!Object.hasOwn(REPLACERS, node.name) || REPLACERS[node.name].includes(file)) return;
+        if (!(node.name === "writeDraft" && file === TYPING.file && typing(node))) refuse(node);
+      },
+      "CallExpression[callee.property.name='delete']": (node) => { if (isNumbers(node.arguments[0]) && file !== "lib/slides/store.ts") refuse(node); },
+    };
+  },
+};
+
+const draftsAreKeptFirst = {
+  name: "webdeck/keep-first",
+  files: oneLog.files,
+  // scripts/ and tests for the reason above
+  ignores: ["scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-keep": { rules: { "keep-first": keepFirst } } },
+  rules: { "webdeck-keep/keep-first": "error" },
+};
+
 const datesMessage = "Write dates with fmtDate from getI18n (@/lib/i18n/server) or useFmt (@/components/i18n), and the day it is with today from @/lib/i18n/server: they use the viewer's time zone. Written without a timeZone, a date is in the server's, hours or a day away from the viewer's.";
 const DATE_PARTS = new Set(["weekday", "era", "year", "month", "day", "dayPeriod", "hour", "minute", "second", "fractionalSecondDigits", "timeZoneName", "hour12", "hourCycle", "dateStyle", "timeStyle"]);
 const keysOf = (node) => (node?.type === "ObjectExpression" ? node.properties.map((p) => p.key?.name ?? text(p.key)) : []);
@@ -288,7 +322,7 @@ const roomForText = {
   rules: { "layout/no-strips": "error" },
 };
 
-export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, datesInViewersZone, aiStateHasOnePlace];
+export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, datesInViewersZone, aiStateHasOnePlace];
 
 const lintRules = [
   { ignores: [".next/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },

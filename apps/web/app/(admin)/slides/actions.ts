@@ -9,6 +9,8 @@ import { deckPermissions, deckTranslations, deckValues, decks, departments, memb
 import { memberOfSpace, requireProject, requireSpace, type Membership } from "@/lib/tenant";
 import { accessFor, loadSpace, requireLevel } from "@/lib/slides/permissions";
 import { loadDeckData, restoreVersion } from "@/lib/slides/store";
+import type { VersionRow } from "@/lib/slides/version-list";
+import { listVersions } from "@/lib/slides/versions";
 import { markOf, writeDraft } from "@/lib/slides/draft";
 import { applyManualEdit } from "@/lib/slides/studio";
 import { periodFor } from "@/lib/slides/period";
@@ -265,9 +267,9 @@ export async function revokeSlidesLink(formData: FormData) {
 
 /**
  * Makes an earlier version, with the numbers it had, the draft again; the link keeps what was published until the next
- * publish. Takes the edit lock, so it cannot land in the middle of an AI turn. `base` marks the draft it is to replace.
+ * publish. `version` is the one it became, `before` the one that holds what it replaced. Takes the edit lock, so it cannot land in the middle of an AI turn. `base` marks the draft it is to replace.
  */
-export async function restoreSlidesVersion(deckId: string, version: number, base: string): Promise<ActionResult<{ markdown: string; mark: string; data: DeckData }>> {
+export async function restoreSlidesVersion(deckId: string, version: number, base: string): Promise<ActionResult<{ markdown: string; mark: string; data: DeckData; version: number; before: number | null }>> {
   return attempt(async () => {
     const { m } = await slides(deckId, "edit");
     if (!(await acquireLock(deckId, m.user.id, { renew: false }))) throw new UserError(busyMessage(await lockHolderName(deckId, m.user.id)));
@@ -275,11 +277,18 @@ export async function restoreSlidesVersion(deckId: string, version: number, base
       const restored = await restoreVersion(deckId, m.org, m.user.id, version, base);
       if (!restored) throw new UserError(msg("version.missing"));
       revalidatePath(`/slides/${deckId}`);
-      return { markdown: restored.markdown, mark: markOf(restored.markdown), data: restored.data };
+      return { markdown: restored.markdown, mark: markOf(restored.markdown), data: restored.data, version: restored.version, before: restored.before };
     } finally {
       await releaseLock(deckId, m.user.id);
     }
   });
+}
+
+/** The versions of slides or a free page right before `before`, for whoever may open it: the studio lists the newest itself. */
+export async function earlierVersions(deckId: string, before: number): Promise<VersionRow[]> {
+  const { deck } = await shared(deckId, "view");
+  if (!Number.isInteger(before)) throw new Error("版本号无效");
+  return listVersions(deck, before);
 }
 
 // ---------- Translations: editing them spends AI quota, so they need 可编辑 ----------

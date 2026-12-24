@@ -30,7 +30,9 @@ export async function writeDraft(exec: DbExecutor, deckId: string, base: string,
 }
 
 /** Notes of the versions kept so that nothing anyone wrote is lost; the version list says them in words. */
-export type KeptNote = "kept:ai" | "kept:theirs" | "kept:mine";
+export type KeptNote = "kept:ai" | "kept:theirs" | "kept:mine" | ReplacedNote;
+/** What took the place of the draft that was kept: the AI (Claude through the connector too), or an earlier version. */
+export type ReplacedNote = "kept:before-ai" | "kept:before-restore";
 
 /** The number the deck's next version takes. The deck row must be locked, so no two take the same. */
 export async function nextVersion(exec: DbExecutor, deckId: string): Promise<number> {
