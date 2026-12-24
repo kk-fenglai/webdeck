@@ -330,7 +330,12 @@ function cellSpans(line: string): [number, number][] {
 const TAG_NAME = /^ {0,3}<\/?([a-z][\w-]*)/i;
 /** "<A1>" is a model, not HTML. */
 const namesNoElement = (src: string) => { const name = TAG_NAME.exec(src)?.[1]; return name !== undefined && !isElement(name); };
-const TIMES = /(?<=\d)\*(?=\d)/g;
+/** Units that are no English letters: in Chinese, and the signs for inches and feet, straight or as an input method turns them. */
+const UNIT = "(?:毫米|厘米|公分|米|[\"″“”'′‘’])";
+/** A number the page takes from its data, which reads as digits. */
+const VALUE = String.raw`\{\{v[:：]\s*[\w.-]+\s*\}\}`;
+/** A * that is a sign between two sides of a size: "10*20", "10mm*20mm", "L*W", "10 米*20 米", also where a side comes from the data. */
+const TIMES = new RegExp(`(?<=[A-Za-z0-9]|${VALUE})\\*(?=[A-Za-z0-9]|${VALUE})|(?<=(?:\\d|${VALUE})\\s*${UNIT})\\*(?=\\d|${VALUE})`, "g");
 
 /**
  * The one way Markdown is read here: the reader's page, the speaker notes and the studio's editable page. It is GFM, except
@@ -341,7 +346,7 @@ const markdown = new Marked({
   tokenizer: {
     // "3~5 days, 8~10 people": only a doubled ~ strikes out
     del(src) { return src.startsWith("~~") ? false : undefined; },
-    // "10*20*30 mm": a * between two digits neither opens nor closes emphasis
+    // a sign between two sides of a size neither opens nor closes emphasis
     emStrong(src, maskedSrc, prevChar) {
       if (src[0] !== "*" && src[0] !== "_") return undefined;
       const masked = maskedSrc.replace(TIMES, "x");
