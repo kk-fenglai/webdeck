@@ -133,7 +133,8 @@ async function open(b: Browser, slug: string) {
     async click(track: string) { fire("webdeck:click", { track, url: "https://example.com/", href: "#", download: false }); await deliver(); },
     async hide() { document.hidden = true; fire("visibilitychange"); await deliver(); },
     async show() { document.hidden = false; fire("visibilitychange"); await deliver(); },
-    async close() { fire("pagehide"); timers.length = 0; await deliver(); },
+    /** As browsers do it: the page goes, and then it is hidden, unless it was already. */
+    async close() { fire("pagehide"); if (!document.hidden) { document.hidden = true; fire("visibilitychange"); } timers.length = 0; await deliver(); },
   };
   if (code) {
     vm.runInNewContext(code, {
@@ -230,6 +231,18 @@ test("reading for eight hours, and coming back to the page three weeks later, al
   assert.deepEqual(opens.map((v) => v.totalDwellMs), [8 * HOUR + MINUTE]);
   assert.deepEqual(people.map((v) => v.visits), [1]);
   assert.deepEqual([...new Set(p.statuses)], [200]);
+});
+
+test("a page left in the background and closed there hours later counts only the time it was read", async () => {
+  const { pub, slug } = await published();
+  const p = await open(browser(), slug);
+  await p.wait(10_000);
+  await p.hide();
+  await p.wait(5 * HOUR);
+  await p.close();
+  const { opens, what } = await recorded(pub.id);
+  assert.deepEqual(opens.map((v) => v.totalDwellMs), [10_000]);
+  assert.deepEqual(what.filter((e) => e.type === "leave").map((e) => [e.slide, e.dwellMs]), [[1, 10_000]]);
 });
 
 test("a member of the company who looks at the link is not counted", async () => {
