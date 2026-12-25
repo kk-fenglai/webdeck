@@ -47,7 +47,7 @@ before(async () => {
 beforeEach(async () => {
   mock.restoreAll();
   await db.delete(users);
-  await db.insert(users).values([{ id: "lin", email: EMAIL, name: "Lin", passwordHash: oldHash }, { id: "wei", email: "wei@example.com", name: "Wei" }]);
+  await db.insert(users).values([{ id: "lin", email: EMAIL, name: "Lin", passwordHash: oldHash, emailVerified: new Date() }, { id: "wei", email: "wei@example.com", name: "Wei" }]);
   await db.insert(members).values(["lin", "wei"].map((userId) => ({ id: `m-${userId}`, orgId: "org", userId, role: "admin" as const })));
 });
 

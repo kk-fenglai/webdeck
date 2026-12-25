@@ -473,6 +473,7 @@ const WRITERS: Record<string, Record<string, How>> = {
   "app/api/mcp/files/route.ts": { POST: { safe: own } },
   "app/api/uploads/route.ts": { POST: { safe: own }, PUT: { safe: own } },
   "app/api/account/confirm-email/route.ts": { POST: { safe: "changes the address only while the change the link was sent for is still the one waiting" } },
+  "app/api/account/first-link/route.ts": { POST: { safe: "sets the password only while the link and the account wait for it, and uses the link up" } },
   "app/p/[slug]/route.ts": { POST: { safe: "opens the link's gate for one reader" } },
   "app/p/[slug]/answers/route.ts": { POST: { safe: own } },
   "app/p/[slug]/visit/route.ts": { POST: { safe: "counts a visit" } },
