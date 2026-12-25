@@ -64,7 +64,7 @@ test("the button the page shows changes the address, and the old one is told", a
   const u = await account();
   assert.equal(u.email, "new@example.com");
   assert.equal(u.pendingEmail, null);
-  assert.ok(u.emailVerified);
+  assert.equal(u.emailVerified, null, "the first sign-in link to the new address is what confirms it (signup-proof.test.ts)");
   assert.deepEqual(mails.map((m) => m.to), ["old@example.com"]);
 });
 

@@ -10,6 +10,7 @@ import { mailHtml, mailLink } from "@/lib/markup";
 import type { OwnUrl } from "@/lib/urls";
 import { logFailure, printWithoutContent, withCode } from "@/lib/errors";
 import { verifyUserPassword } from "@/lib/password";
+import { needsNewPassword } from "@/lib/first-link";
 import { tryPassword } from "@/lib/password-tries";
 
 declare module "next-auth" {
@@ -27,8 +28,11 @@ export class MustWait extends CredentialsSignin {
   constructor(public minutes: number) { super(); }
 }
 
+const adapter = DrizzleAdapter(db, { usersTable: users, accountsTable: accounts, sessionsTable: sessions, verificationTokensTable: verificationTokens });
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
-  adapter: DrizzleAdapter(db, { usersTable: users, accountsTable: accounts, sessionsTable: sessions, verificationTokensTable: verificationTokens }),
+  // A link that has to wait for a new password signs nobody in here, whichever way it comes, and stays unused (lib/first-link.ts).
+  adapter: { ...adapter, useVerificationToken: async (link) => (await needsNewPassword(link.identifier)) ? null : adapter.useVerificationToken!(link) },
   // Credentials login only works with JWT sessions; magic links keep working through the adapter.
   session: { strategy: "jwt" },
   pages: { signIn: "/login", verifyRequest: "/login?sent=1", error: "/login?error=1" },
@@ -91,3 +95,15 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   trustHost: true,
   logger: { error: (e) => logFailure("sign-in", e) },
 });
+
+/** Signs this browser in with a password that was just set; false when that did not work. The password is set by then, so nothing here may throw. */
+export async function signsIn(email: string, password: string): Promise<boolean> {
+  const there = "/settings/account";
+  try {
+    // Auth.js throws some failures and answers others with the address of another page
+    return new URL(await signIn("password", { email, password, redirectTo: there, redirect: false })).pathname === there;
+  } catch (e) {
+    if (!(e instanceof AuthError)) logFailure("sign-in", e); // Auth.js has logged its own
+    return false;
+  }
+}
