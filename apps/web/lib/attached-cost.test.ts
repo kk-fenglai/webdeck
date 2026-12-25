@@ -312,6 +312,62 @@ test("a customer's price list is sent whole: CIF, CFR, freight and commission in
   assert.doesNotMatch(sourceBody(f), /Left out/);
 });
 
+// A sheet with its names on the left: an internal name keeps everything up to the next name.
+const LINES: [name: string, rows: (string | number | null)[][], hidden: (string | number)[], shown: (string | number)[]][] = [
+  ["a word, a dash, a unit, a currency, an error or nothing before the figures", [["项目", "A款", "B款", "C款"], ["售价", 4.35, 4.5, 4.6], ["成本", "待定", 2.83, 2.95], ["采购价", "-", 2.11, 2.12], ["底价", "元/个", 3.11, 3.12], ["进价", "USD", 2.21, 2.22], ["毛利", "#N/A", 1.52, 1.53], ["佣金", null, 0.31, 0.32], ["数量", 500, 600, 700]],
+    ["待定", 2.83, 2.95, "-", 2.11, 2.12, "元/个", 3.11, 3.12, "USD", 2.21, 2.22, "#N/A", 1.52, 1.53, 0.31, 0.32], ["A款", 4.35, 4.5, 4.6, 500, 600, 700]],
+  ["words between and after the figures", [["售价", 4.35, 4.5, 4.6], ["成本", 2.83, "待定", 2.95, "不含税"]], [2.83, "待定", 2.95, "不含税"], [4.35, 4.5, 4.6]],
+  ["a figure inside a text", [["售价", 4.35], ["成本", "约 3 元"], ["数量", 500]], ["约 3 元"], [4.35, 500]],
+  ["a price before the cost", [["售价", 4.35, "成本", "-", 2.83]], ["-", 2.83], [4.35]],
+  ["a price and a quantity after the cost", [["成本", "-", 2.83, "售价", 4.35, "数量", 500]], ["-", 2.83], [4.35, 500]],
+  ["two internal names in one line", [["型号", "K-200", "成本", "-", 2.83, "毛利", "约", 1.52, "数量", 500]], ["-", 2.83, "约", 1.52], ["K-200", 500]],
+  ["blocks side by side", [["型号", "K-200", "内部成本", 2.83], ["售价", 4.35, "毛利", "约", 1.52], ["数量", 500, "佣金", "-", 0.31]], [2.83, "约", 1.52, "-", 0.31], ["K-200", 4.35, 500]],
+  ["blocks side by side, over a name of its own kind", [["型号", "K-200", "成本", "-", 2.83], ["数量", 500, "开模费", 300]], ["-", 2.83], ["K-200", 500, 300]],
+  ["names that carry a year, a month or a quantity", [["售价", 4.35], ["2026年成本", 2.83], ["9月成本", 2.95], ["100件成本", 2.71], ["2026 cost", 2.61]], [2.83, 2.95, 2.71, 2.61], [4.35]],
+  ["a name and its figure in one cell", [["售价", 4.35], ["成本 2.83", "含税"], ["成本：2.95"], ["2.71 成本"]], ["成本 2.83", "成本：2.95", "2.71 成本"], [4.35]],
+  ["a trade term right beside the name says which cost it is", [["售价", 4.35], ["成本", "EXW", 2.83], ["采购价", "FOB", "-", 2.71], ["底价", "CIF Hamburg", 2.95]], ["EXW", 2.83, "FOB", 2.71, "CIF Hamburg", 2.95], [4.35]],
+  ["a trade term after anything else is the next name", [["成本", 2.71, "EXW", 4.35], ["底价", "约 3 元", "FOB", 4.45], ["进价", 2.61, "CIF", 4.55]], [2.71, "约 3 元", 2.61], ["EXW", 4.35, "FOB", 4.45, "CIF", 4.55]],
+  ["a trade term after an empty cell is the next name", [["成本", null, "EXW", 4.35], ["底价", 2.71, null, null]], [2.71], ["EXW", 4.35]],
+  ["any other name right beside an internal one is the next name", [["成本", "售价", 4.35], ["底价", "数量", 500]], [], [4.35, 500]],
+  ["blocks side by side, each with its currency", [["售价", "USD", 4.35, "成本", "USD", 2.83], ["数量", 500, "pcs", "毛利", "USD", 1.52]], [2.83, 1.52], [4.35, 500]],
+  ["a price, and a cost inside a text, over a quantity", [["型号", "K-200", "成本", "约 3 元"], ["数量", 500]], ["约 3 元"], ["K-200", 500]],
+  ["a line whose neighbours have names of their own kind", [["开模费", 300, 310], ["成本", "-", 2.83], ["打样", 80, 90]], ["-", 2.83], [300, 310, 80, 90]],
+];
+for (const [name, rows, hidden, shown] of LINES) test(`left out of a line: ${name}`, () => {
+  const file = book({ 核算: rows });
+  assert.deepEqual(sentOf(file, ...hidden, ...shown), shown);
+  if (hidden.length) assert.match(sourceBody(file), /^Left out on purpose/);
+});
+
+test("names on top: a year, a month or a quantity in an internal name does not hide the name, and a figure with its unit is none", () => {
+  for (const name of ["2026年成本", "2026成本", "9月成本", "2025年毛利", "100件成本", "2026 cost"]) {
+    const file = book({ 报价: [["型号", name, "售价"], ["VB-500", 2.83, 4.35], ["VB-600", 2.99, 4.99]] });
+    assert.deepEqual(sentOf(file, name, 2.83, 2.99, 4.35, 4.99), [4.35, 4.99], name);
+    assert.ok(sourceBody(file).includes(name), name);
+  }
+  for (const name of ["2.83元/个", "100件", "2026年", "9月"]) {
+    const file = book({ 报价: [["型号", name, "售价"], ["VB-500", 2.83, 4.35]] });
+    assert.deepEqual(sentOf(file, name, 2.83, 4.35), [name, 2.83, 4.35], name);
+    assert.doesNotMatch(sourceBody(file), /Left out/);
+  }
+});
+
+test("names on top: the header row and the other columns are sent as they are", () => {
+  const sent = (rows: (string | number | null)[][], ...shown: (string | number)[]) => assert.deepEqual(sentOf(book({ 报价: rows }), ...shown), shown);
+  sent([["型号", "成本", "品质", "100pcs", "2025年销量"], ["VB-500", null, "A级", 4.35, 900], ["VB-600", 2.83, "B级", 4.5, 800]], "品质", "100pcs", "2025年销量", "A级", 4.35, 900, "B级", 4.5, 800);
+  sent([["款式", "成本", "品质", "100pcs"], ["A1", "待定", "A级", 4.35], ["A2", 2.83, "B级", 4.5]], "品质", "100pcs", "A级", 4.35, "B级", 4.5);
+  sent([["型号", "成本", "品质", "100pcs"], ["VB-500", "待定", "A级", 4.35], ["VB-600", "见附件", "B级", 4.5]], "品质", "100pcs", "A级", 4.35, "B级", 4.5);
+  sent([["型号", "成本", "品质", "100pcs"], ["VB-500", null, "A级", 4.35]], "品质", "100pcs", "A级", 4.35);
+  sent([["型号", "成本", "品质", "100pcs"], ["VB-500", "EXW", "A级", 4.35], ["VB-600", "USD", "B级", 4.5]], "品质", "100pcs", "A级", 4.35, "B级", 4.5);
+  sent([["型号", "成本", "备注", "2025年销量"], ["VB-500", "待定", "热销", 900]], "备注", "2025年销量", "热销", 900);
+});
+
+test("an internal name with nothing but words beside it holds no figure: the line is sent", () => {
+  const file = book({ 核算: [["售价", 4.35], ["成本", "见附件"]] });
+  assert.deepEqual(sentOf(file, 4.35, "见附件"), [4.35, "见附件"]);
+  assert.doesNotMatch(sourceBody(file), /Left out/);
+});
+
 test("a quote from the text of a sheet cannot bring the cost back", () => {
   const f = HIDDEN[3][1];
   const quote = (page: number, q: string, value: number) => ({ key: "k", label: "k", value, source: { kind: "quote" as const, fileId: "f", page, quote: q }, edited: null });
@@ -320,7 +376,9 @@ test("a quote from the text of a sheet cannot bring the cost back", () => {
 });
 
 test("a name never carries a figure into the prompt", () => {
-  assert.ok(!sourceBody(book({ 报价: [["型号", "底价 2.83", "售价"], ["VB-500", 3, 4.35]] })).includes(COST));
+  const said = (name: string) => sourceBody(book({ 报价: [["型号", name, "售价"], ["VB-500", 3, 4.35]] })).match(/^Left out on purpose[^\n]*/)![0];
+  for (const [name, figure] of [["底价 2.83", "2.83"], ["底价 35", "35"], ["成本35元", "35"], ["底价USD35", "35"], ["35 底价", "35"], ["2.83 成本", "2.83"], ["2026年成本 35", "35"]]) assert.ok(!said(name).includes(figure), name);
+  for (const name of ["2026年成本", "2026成本", "9月成本", "100件成本", "成本(9月)", "Q3 成本", "成本 2026年", "成本 100pcs"]) assert.ok(said(name).includes(name), name);
 });
 
 test("a document has no columns: every system prompt asks to leave out what it marks as internal", async () => {
