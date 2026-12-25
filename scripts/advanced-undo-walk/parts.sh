@@ -1,6 +1,6 @@
 #!/bin/bash
 # Temporary. parts.sh <folder build.mjs wrote> "<browser> <size>"...: runs these parts of the walk, two at once, and is red unless every check there has to be ran and passed.
-WANT=780
+WANT=1089
 built=$1; shift
 out=$(mktemp -d)
 for part in "$@"; do

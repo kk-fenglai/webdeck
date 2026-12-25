@@ -621,11 +621,13 @@ export function SlidesStudio(props: StudioProps) {
     <p className="px-4 pt-1 text-sm text-muted">{t("还没有页面")}</p>
   ) : (
     <div className="flex h-full flex-col">
-      <div className="flex shrink-0 items-center justify-between gap-2 px-4 pb-2">
-        <span className="flex items-center gap-2 text-xs text-muted">{t("第 {n} 页", { n: target + 1 })}{undoButtons && <span className="lg:hidden">{undoButtons}</span>}</span>
-        {editable && <button type="button" onClick={deleteSlide} disabled={slides.length < 2 || locked} title={slides.length < 2 ? t("至少保留一页") : undefined}
+      <div className="@container flex shrink-0 items-center justify-between gap-2 px-4 pb-2">
+        <span className="flex items-center gap-2 whitespace-nowrap text-xs text-muted">{t("第 {n} 页", { n: target + 1 })}{undoButtons && <span className="lg:hidden">{undoButtons}</span>}</span>
+        {editable && <button type="button" onClick={deleteSlide} disabled={slides.length < 2 || locked} title={slides.length < 2 ? t("至少保留一页") : undefined} aria-label={t("删除此页")}
           className="inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-xs text-muted hover:bg-hover disabled:opacity-45">
-          <Trash2 size={14} />{t("删除此页")}
+          <Trash2 size={14} />
+          {/* beside the undo buttons, a narrow phone has room for the icon only */}
+          <span className="hidden whitespace-nowrap @[270px]:inline lg:inline">{t("删除此页")}</span>
         </button>}
       </div>
       {whyRefused && <div className="px-4 pb-2 lg:hidden"><WhyNot why={whyRefused} onClose={() => setRefusedWay(null)} /></div>}

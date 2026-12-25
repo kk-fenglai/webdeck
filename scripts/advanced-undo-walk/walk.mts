@@ -441,6 +441,20 @@ step("the buttons", 7, async (check, s) => {
   check("and the box keeps the caret", await s.caret() !== null);
 });
 
+step("the row over the box on narrow phones", 6, async (check, s) => {
+  for (const width of [320, 360, 390]) {
+    await s.page.setViewportSize({ width, height: 844 });
+    const { lines, inside } = await s.box.evaluate((b: HTMLElement) => {
+      const row = b.parentElement!.firstElementChild!, all = document.createTreeWalker(row, NodeFilter.SHOW_TEXT), lines: number[] = [];
+      for (let n = all.nextNode(); n; n = all.nextNode()) { const r = document.createRange(); r.selectNode(n); lines.push(new Set([...r.getClientRects()].map((c) => Math.round(c.top))).size); }
+      return { lines, inside: row.scrollWidth <= row.clientWidth };
+    });
+    check(`${width} wide: no words on two lines, nothing pushed out`, inside && lines.every((n: number) => n <= 1), { lines, inside });
+    const bin = s.page.getByRole("button", { name: "Delete slide", exact: true });
+    check(`${width} wide: the button is there under its full name${width < 360 ? ", as an icon" : ""}`, await bin.isVisible() && await bin.locator("span").isVisible() === width >= 360);
+  }
+}, phone);
+
 step("undo pressed to the end, over and over in one place", 4, async (check, s) => {
   for (const text of ["# One", "# Two"]) await s.paste(text);
   await s.closeTools();
@@ -462,7 +476,7 @@ const NOTICES: [string, string, (s: Studio) => Promise<unknown>][] = [
   ["save failed", "", async (s) => { await s.page.evaluate(() => { window.failing = true; }); await s.paste("# Mine"); }],
   ["conflict", "", async (s) => { await s.page.evaluate((m: string) => { window.latest = m; }, deck("# By Bo")); await s.paste("# Mine"); }],
   ["someone else has the AI change it", "", async (s) => { await s.page.route("**/lock", (r: any) => r.fulfill({ contentType: "application/json", body: HELD })); await s.page.evaluate(() => dispatchEvent(new Event("focus"))); }],
-  ["the AI has rewritten it", "", (s) => s.page.evaluate(() => { const v = (version: number, note: string) => ({ id: `v${version}`, version, note, at: "2026-01-01T00:00:00.000Z", published: false }); dispatchEvent(new CustomEvent("answered", { detail: { versions: [v(3, "AI"), v(2, "kept:before-ai")], currentVersion: 3 } })); })],
+  ["the AI has rewritten it", "", (s) => s.page.evaluate((versions: object[]) => { dispatchEvent(new CustomEvent("answered", { detail: { versions, currentVersion: 3 } })); }, ["AI", "kept:before-ai"].map((note, i) => ({ id: `v${3 - i}`, version: 3 - i, note, at: "2026-01-01T00:00:00.000Z", published: false })))],
   ["restored", "", async (s) => { await s.page.evaluate((m: string) => { window.older = m; }, DECK); await s.closeTools(); s.page.on("dialog", (d: any) => void d.accept()); await s.page.locator("header").getByRole("button", { name: /^(More|更多)$/ }).click(); await s.page.getByRole("menuitem", { name: /^(Versions|版本)$/ }).click(); await s.page.getByRole("button", { name: /^(Restore this version|回退到这版)$/ }).click(); await pause(1000); }],
   ["a PDF on its way", "", async (s) => { await s.page.route("**/pdf*", () => {}); await s.closeTools(); await s.page.locator("header").getByRole("button", { name: /^(More|更多)$/ }).click(); await s.page.getByRole("menuitem", { name: /PDF/ }).click(); }],
   ["a PDF that failed", "", async (s) => { await s.page.route("**/pdf*", (r: any) => r.fulfill({ status: 504 })); await s.closeTools(); await s.page.locator("header").getByRole("button", { name: /^(More|更多)$/ }).click(); await s.page.getByRole("menuitem", { name: /PDF/ }).click(); }],
@@ -473,7 +487,9 @@ const shown = async (check: Check, s: Studio, [what, query, make]: (typeof NOTIC
   const views = s.page.locator("main .lang").last(), was = await views.boundingBox();
   await make(s);
   await s.closeTools();
-  await pause(500);
+  // a save is sent a second after the last change
+  await until(async () => await s.page.locator("main .note:visible, main .note-warn:visible").count() > 0, 2500);
+  await pause(300);
   const [now, notes, view] = [await views.boundingBox(), await s.page.locator("main .note, main .note-warn").evaluateAll((all: HTMLElement[]) => all.filter((n) => n.offsetParent).map((n) => { const r = n.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, cut: n.scrollWidth > n.clientWidth + 1 }; })), await s.page.locator("main").evaluate((m: HTMLElement) => { const i = m.querySelector("iframe")?.parentElement?.getBoundingClientRect(), r = m.getBoundingClientRect(); return { top: i?.top ?? r.bottom, bottom: i?.bottom ?? r.bottom, left: r.left, right: r.right }; })];
   check(`${what}: the buttons stay`, was!.x === now!.x && was!.y === now!.y, [was, now]);
   let above = now!.y + now!.height;
@@ -486,6 +502,11 @@ if (process.env.PICTURES) for (const lang of ["zh", "en"] as const) jobs.push(as
   const s = await studio(lang), zh = lang === "zh", dir = process.env.PICTURES!, name = (what: string) => ({ path: `${dir}/${what}-${lang}-${size}.png` });
   const undo = zh ? "撤销" : "Undo";
   await (await s.button(undo)).click({ force: true });
+  if (phone) for (const width of [320, 360, 390]) {
+    await s.page.setViewportSize({ width, height: 844 });
+    const row = await s.box.evaluate((b: HTMLElement) => [...b.parentElement!.firstElementChild!.children].map((e) => { const r = e.getBoundingClientRect(); return `${e.textContent} ${Math.round(r.width)}x${Math.round(r.height)} at ${Math.round(r.left)}`; }));
+    console.log(`note ${part}: ${lang}, ${width} wide: ${row.join(" | ")}; text in ${await s.page.evaluate(() => document.fonts.check("12px Inter"))}`);
+  }
   if (phone) await s.page.screenshot(name("grey-in-panel"));
   await s.closeTools();
   await (await s.button(undo)).click({ force: true });
