@@ -1,6 +1,7 @@
 // The one place a password that lets someone in is tried: so many wrong ones from one network, then a wait. Counted in the
 // database, since every server process has to know of the others' tries.
 import { and, eq, gt, lt, lte, or, sql } from "drizzle-orm";
+import { normalizeEmail } from "@/lib/account";
 import { clientIp } from "@/lib/client-ip";
 import { keyedHash } from "@/lib/crypto";
 import { db } from "@/lib/db";
@@ -13,6 +14,8 @@ const MOST = { account: 10, link: 20 };
 
 /** What a password opens, and where the try comes from: an account by its address, whether there is one or not, or a link by its slug. */
 export type Door = { door: keyof typeof MOST; id: string; headers: Headers };
+/** An account's door. A new password raises the version, so the wrong tries before it no longer count, on any network. */
+export const accountDoor = (email: string | null | undefined, version: number | null | undefined, headers: Headers): Door => ({ door: "account", id: `${normalizeEmail(email ?? "")} ${version ?? 0}`, headers });
 export type Tried = "right" | "wrong" | { wait: number };
 
 /** An IPv6 network hands out addresses by the billion, so the network is what counts there: the first half. */
@@ -63,6 +66,15 @@ export async function waitFor(at: Door): Promise<number | null> {
   const now = new Date();
   const [full] = await db.select().from(rateLimits).where(and(eq(rateLimits.key, await keyOf(at)), sql`${rateLimits.count} >= ${MOST[at.door]}`, gt(rateLimits.windowStart, new Date(now.getTime() - WINDOW_MS)))).catch(uncounted) ?? [];
   return full ? minutesLeft(full.windowStart, now) : null;
+}
+
+/** Counts a request for a password reset mail, whether the address has an account or not. How many minutes to wait, or null. */
+export async function countResetMail(email: string, headers: Headers): Promise<number | null> {
+  for (const [who, most] of [[["reset from", network(clientIp(headers))], 10], [["reset to", email], 3]] as const) {
+    const taken = await take(await keyedHash(JSON.stringify(who)), most);
+    if ("wait" in taken) return taken.wait;
+  }
+  return null;
 }
 
 /** For someone who just made the account with this address: what they tried before was no password of it. */
