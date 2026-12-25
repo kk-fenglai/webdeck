@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // What the runtime takes to fit on a slide, checked in a browser for every theme: a theme's footer starts below --wd-foot,
 // where content must end; pictures and charts stay between the sides; and a slide that does not fit can be read to its
-// last line when presented, with nothing in it on top of anything else. One page per theme, no fonts from the web, no screenshots: a few seconds in all.
-//   CHROMIUM_PATH=/path/to/chrome node --import tsx scripts/verify-fit.ts [slug ...]
+// last line when presented, with nothing in it on top of anything else. What it does on paper is in
+// verify-fit-paper.ts. One page per theme, no fonts from the web, no screenshots: a few seconds in all.
+//   CHROMIUM_PATH=/path/to/chrome npm run verify:fit -- [slug ...]
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { Page } from "playwright-core";
 import { buildDeck, type DeckData } from "../packages/deck/src/index.ts";
+import { exported, inFrame, PAPER, paper } from "./verify-fit-paper.ts";
 
 const root = new URL("..", import.meta.url);
 const { chromium } = createRequire(new URL("apps/web/package.json", root))("playwright-core") as typeof import("playwright-core");
@@ -103,23 +105,36 @@ async function present(page: Page) {
   return wrong;
 }
 
+// straight from themes/, so an edit there needs no other step; light is the runtime's own look
+const deckOf = (md: string, slug: string) => {
+  const file = `themes/${slug}/theme.css`, css = existsSync(new URL(file, root)) ? read(file) : "";
+  return buildDeck(md, { for: "readers", meta: { theme: slug, lang: "en", title: "fit" }, data, themeCss: () => css }).html;
+};
+process.env.CHROMIUM_PATH ||= chromium.executablePath(); // the export starts a browser of its own
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 const problems: string[] = [], started = Date.now();
+const rest = [
+  { name: "public page", run: () => inFrame(browser, (md) => deckOf(md, "light")) },
+  { name: "export", run: () => exported(deckOf(PAPER, "light")) },
+];
 const queue = [...slugs];
 await Promise.all([0, 1].map(async () => {
+  for (let part; (part = rest.shift()); ) problems.push(...(await part.run()).map((p) => `${part!.name}: ${p}`));
   for (let slug; (slug = queue.shift()); ) {
-    // straight from themes/, so an edit there needs no other step; light is the runtime's own look
-    const file = `themes/${slug}/theme.css`, css = existsSync(new URL(file, root)) ? read(file) : "";
-    const html = buildDeck(SLIDES.join("\n\n---\n\n"), { for: "readers", meta: { theme: slug, lang: "en", title: "fit" }, data, themeCss: () => css }).html;
+    let html = deckOf(SLIDES.join("\n\n---\n\n"), slug);
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
     await page.route(/^https?:/, (r) => (r.request().url().startsWith("http://deck/") ? r.fulfill({ contentType: "text/html; charset=utf-8", body: html }) : r.abort()));
     // tsx names the functions it compiles with a helper that a page does not have
     await page.addInitScript("window.__name = (f) => f");
     await page.goto("http://deck/?mode=present");
-    problems.push(...[...(await look(page)), ...(await covered(page, COLUMNS.length)), ...(await present(page))].map((p) => `${slug}: ${p}`));
+    const wrong = [...(await look(page)), ...(await covered(page, COLUMNS.length)), ...(await present(page))];
+    html = deckOf(PAPER, slug);
+    await page.goto("http://deck/");
+    wrong.push(...(await paper(page)));
+    problems.push(...wrong.map((p) => `${slug}: ${p}`));
     await page.close();
   }
 }));
 await browser.close();
 if (problems.length) { console.error(problems.map((p) => `✗ ${p}`).join("\n")); process.exit(1); }
-console.log(`✓ ${slugs.length} themes: footers, pictures and long slides are where they should be (${((Date.now() - started) / 1000).toFixed(1)} s)`);
+console.log(`✓ ${slugs.length} themes: footers, pictures and long slides are where they should be, on paper too (${((Date.now() - started) / 1000).toFixed(1)} s)`);

@@ -217,7 +217,10 @@
   // around it has to be as high as all of them: there `paper()` makes them ahead and says how many. They show only on paper
   // of exactly that height, so whatever is printed before the page around has heard of them comes out as the slides do.
   var framed = window.parent !== window, printed = [], sets = [], lent = [];
-  function drop(set) { set.nodes.forEach(function (n) { n.remove(); }); }
+  function drop(set) {
+    set.nodes.forEach(function (n) { n.remove(); });
+    slides.forEach(function (s) { s.classList.remove("wd-paged-" + set.id); });
+  }
   function giveBack() {
     lent.splice(0).forEach(function (l) {
       l.node.replaceWith(l.copy);
@@ -238,6 +241,8 @@
         return { slide: slides.indexOf(s) + 1, pages: n };
       });
     });
+    sets.push(set);
+    if (!printed.length) return set;
     if (framed) giveBack();
     var on = framed ? "print and (height: " + set.pages * H + "px)" : "print";
     [[on, ".slide.wd-paged-" + set.id], ["not " + on, "html:not(.wd-measuring) .slide." + set.id]].forEach(function (rule) {
@@ -247,7 +252,6 @@
       document.head.appendChild(css);
       set.nodes.push(css);
     });
-    sets.push(set);
     return set;
   }
   /** In a frame: makes the pages ahead and says how high paper has to be, in pages. */
@@ -517,6 +521,7 @@
         if (i === 0 && tones[0] === "cover") f.appendChild(el("div", "wd-hint"));
       } else if (m === "present" && framed) {
         deck.insertBefore(s, parent);
+        each(parent.querySelectorAll(":scope > .wd-page"), function (p) { deck.insertBefore(p, parent); });
         parent.remove();
       }
     });

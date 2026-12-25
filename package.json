@@ -11,7 +11,7 @@
     "build:example": "node cli/webdeck.mjs build examples/intro.md -o examples/intro.html",
     "lint:themes": "node scripts/lint-themes.mjs",
     "verify:themes": "node scripts/verify-themes.mjs",
-    "verify:fit": "node --import tsx scripts/verify-fit.ts",
+    "verify:fit": "TSX_TSCONFIG_PATH=apps/web/tsconfig.json node --import tsx scripts/verify-fit.ts",
     "thumbs:themes": "node scripts/theme-thumbs.mjs",
     "dev": "npm run dev -w web",
     "build": "npm run build -w web",

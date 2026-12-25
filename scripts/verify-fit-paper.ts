@@ -1,0 +1,180 @@
+// Part of verify-fit.ts: a slide that does not fit goes on on the next page of paper. The PDF is read back, and what counts is
+// where the letters stand: text that is cut off is in the file too.
+import type { Browser, Page } from "playwright-core";
+import { getDocumentProxy } from "unpdf";
+import { renderPdf } from "../apps/web/lib/slides/pdf.ts";
+import { slidesReader } from "../apps/web/lib/slides/frame.ts";
+
+const list = (n: number, mark: string) => Array.from({ length: n }, (_, i) => `${mark}${i}; point that has some words to it`);
+const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}; is a sentence about one more thing that was agreed on.`).join(" ");
+const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200"><rect width="900" height="1200" fill="#7fb3d5"/></svg>`;
+const picture = `<p><img src="data:image/svg+xml,${encodeURIComponent(svg)}"></p>`;
+const dots = (n: number, mark = "w") => list(n, mark).map((l) => `- ${l}`).join("\n");
+const FITS = [`# Cover`, `## Fits\n\n${dots(3)}`, `<!-- .class: split -->\n\n## Fits\n\n### A\n\n${dots(2)}\n\n### B\n\n${dots(2)}`];
+/** Every line has a mark, w0; w1; and so on; the lines of a second column have z. */
+const LONG: Record<string, string> = {
+  table: `## Table\n\n| Model | Description |\n| --- | --- |\n${list(24, "w").map((l, i) => `| ${l} | ${i % 3 ? "Brass" : "Anodised aluminium, colour matched to the sample of the customer, packed in cartons of fifty on export pallets"} |`).join("\n")}`,
+  ordered: `## Ordered\n\n${list(20, "w").map((l, i) => `${i + 1}. ${l}`).join("\n")}`,
+  nested: `## Nested\n\n- top\n${list(20, "w").map((l) => `  - ${l}`).join("\n")}\n- last`,
+  paragraph: `## Paragraph\n\n${words(60)}`,
+  item: `## Item\n\n- ${words(60)}\n- short`,
+  code: `## Code\n\n\`\`\`\n${list(60, "w").join("\n")}\n\`\`\`\n\nAfter it`,
+  columns: `<!-- .class: split -->\n\n## Columns\n\n### Left\n\n${dots(16)}\n\n### Right\n\n${dots(22, "z")}`,
+  centre: `<!-- .class: center -->\n\n## Centre\n\n${list(16, "w").join("\n\n")}`,
+  parts: `## Parts\n\n${list(9, "w").map((l, i) => `### Part${i}\n\n${l}`).join("\n\n")}`,
+  chart: `## Chart\n\n${dots(6)}\n\n{{chart:bar}}\n\nAfter it`,
+  row: `## Row\n\n| Model | Text |\n| --- | --- |\n| r1 | short |\n| r2 | ${words(90)} |\n| r3 | short |`,
+  picture: `## Picture\n\n${dots(5)}\n\n${picture}\n\nAfter it`,
+};
+const NAMES = Object.keys(LONG), join = (slides: string[]) => slides.join("\n\n---\n\n");
+export const PAPER = join([...FITS, ...Object.values(LONG), "## End"]);
+const SLIDES = FITS.length + NAMES.length + 1;
+const marks = (md: string, mark: string) => [...md.matchAll(new RegExp(`${mark}(\\d+);`, "g"))].map((m) => m[1]).join();
+
+type Runtime = { index: number; total: number; mode: string; paper(): number; go(n: number): void; setMode(m: string): void; printed: { slide: number; pages: number }[] };
+declare global { interface Window { webdeck: Runtime } }
+
+const pdfOf = (page: Page) => page.pdf({ width: "1280px", height: "720px", printBackground: true, preferCSSPageSize: true });
+/** The same browser writes the same file but for the time it was made. */
+const bytes = (pdf: Buffer) => pdf.toString("latin1").replace(/\/(Creation|Mod)Date \([^)]*\)/g, "");
+/** Of each page its text without spaces, which themes put between letters too, and where each letter stands. */
+async function read(pdf: Uint8Array) {
+  const doc = await getDocumentProxy(new Uint8Array(pdf)), pages: { text: string; at: { top: number; bottom: number }[] }[] = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const p = await doc.getPage(n), k = 720 / p.getViewport({ scale: 1 }).height, page: (typeof pages)[number] = { text: "", at: [] };
+    for (const i of (await p.getTextContent()).items) if ("str" in i) for (const c of i.str.replace(/\s/g, "")) { page.text += c; page.at.push({ top: 720 - (i.transform[5] + i.transform[3]) * k, bottom: 720 - i.transform[5] * k }); }
+    pages.push(page);
+  }
+  return pages;
+}
+/** What is wrong with the lines of PAPER in a PDF. `foot`: where they have to end. */
+function lines(pages: Awaited<ReturnType<typeof read>>, foot: number) {
+  const wrong: string[] = [], find = (mark: string) => pages.flatMap((p, n) => [...p.text.matchAll(new RegExp(`${mark}(\\d+);`, "gi"))].map((m) => ({ n, is: m[1], ...p.at[m.index] })));
+  const w = find("w"), z = find("z"), want = marks(PAPER, "w").split(",");
+  const off = want.findIndex((x, i) => w[i]?.is !== x);
+  if (off >= 0 || w.length !== want.length) wrong.push(`paper: ${w.length} lines instead of ${want.length}; the first that is not in its place is number ${off + 1}, w${want[off]}`);
+  if (z.map((x) => x.is).join() !== marks(PAPER, "z")) wrong.push("paper: the lines of the second column are not each there once, in their order");
+  const cut = [...w, ...z].find((x) => x.top < 0 || x.bottom > foot + 1);
+  if (cut) wrong.push(`paper: ${cut.is} on page ${cut.n + 1} ends at ${Math.round(cut.bottom)}, past ${foot}`);
+  const empty = pages.findIndex((p) => !p.text), shows = pages.filter((p) => !p.text).length;
+  if (shows > 1) wrong.push(`paper: ${shows} pages without text, the first is ${empty + 1}`);
+  return wrong;
+}
+
+/** The deck PAPER printed from a page of its own. */
+export async function paper(page: Page): Promise<string[]> {
+  const foot = await page.evaluate(() => 720 - (parseFloat(getComputedStyle(document.querySelector(".slide")!).getPropertyValue("--wd-foot")) || 46));
+  const pdf = await read(await pdfOf(page)), wrong = lines(pdf, foot), text = (re: RegExp) => pdf.filter((p) => re.test(p.text));
+  if (!text(/w23;/)[0]?.text.match(/^\d*model/i)) wrong.push("paper: the last page of the table does not begin with its head");
+  if (!/20\.?w19;|w19;[a-z]+20/.test(text(/w19;/)[1]?.text ?? "")) wrong.push("paper: a numbered list does not count on");
+  await page.emulateMedia({ media: "print" });
+  wrong.push(...await page.evaluate(({ foot, names, fits, slides }) => {
+    const wrong: string[] = [], deck = document.querySelector(".wd-deck")!, was = deck.outerHTML, styles = document.querySelectorAll("style").length;
+    dispatchEvent(new Event("beforeprint"));
+    const shown = [...document.querySelectorAll<HTMLElement>(".slide")].filter((s) => s.offsetHeight), of = (name: string) => shown.filter((s) => +s.dataset.index! === fits + names.indexOf(name) + 1);
+    const box = (s: HTMLElement, e: Element) => { const r = e.getBoundingClientRect(), y = s.getBoundingClientRect(); return { top: r.top - y.top, bottom: r.bottom - y.top, left: r.left - y.left, right: r.right - y.left, h: r.height }; };
+    if (window.webdeck.printed.map((p) => p.slide).join() !== names.map((_, i) => fits + i + 1).join()) wrong.push(`paper: not every long slide goes on: ${window.webdeck.printed.map((p) => p.slide)}`);
+    if (window.webdeck.total !== slides) wrong.push("paper: the further pages are counted as slides");
+    for (const [name, what] of [["picture", "img"], ["chart", "svg"], ["row", "tr:nth-child(1) td"]] as const) {
+      const found = of(name).flatMap((s) => [...s.querySelectorAll(what)].filter((e) => (e as HTMLElement).getBoundingClientRect().height > 0).map((e) => box(s, e.closest("tr") ?? e)));
+      if (!found.length || found.some((r) => r.top < 0 || r.bottom > foot + 20 || r.left < -1 || r.right > 1281)) wrong.push(`paper: ${name}: not whole on a page: ${JSON.stringify(found)}`);
+      if (name !== "row" && found.length !== 1) wrong.push(`paper: ${name}: ${found.length} times on paper`);
+    }
+    // smaller only when it is higher than a page by itself, and then no smaller than it has to be
+    const small = shown.flatMap((s) => [...s.children].filter((e) => /scale/.test((e as HTMLElement).style.transform)).map((e) => ({ name: names[+s.dataset.index! - fits - 1], ...box(s, e) })));
+    if (small.map((s) => s.name).join() !== "row,picture") wrong.push(`paper: made smaller: ${small.map((s) => s.name)}`);
+    if (small.some((s) => s.h < 380)) wrong.push(`paper: smaller than needed: ${small.map((s) => Math.round(s.h))}`);
+    for (const s of of("columns")) {
+      const h = s.querySelector("h2"), lines = [...s.querySelectorAll(".col")].filter((c) => getComputedStyle(c).visibility !== "hidden").map((c) => box(s, c.querySelector("h3,li")!).top);
+      if (h && lines.length === 2 && Math.max(...lines) < box(s, h).bottom - 1) wrong.push("paper: columns cover the title");
+    }
+    dispatchEvent(new Event("afterprint"));
+    if (deck.outerHTML !== was || document.querySelectorAll("style").length !== styles) wrong.push("paper: printing leaves something behind in the page");
+    return wrong;
+  }, { foot, names: NAMES, fits: FITS.length, slides: SLIDES }));
+  await page.emulateMedia({ media: null });
+  return wrong;
+}
+
+/** The studio's export: the same pages, and the slides that take more than one. */
+export async function exported(html: string): Promise<string[]> {
+  const { pdf, continued } = await renderPdf(html, async () => null), wrong = lines(await read(pdf), 674);
+  const want = NAMES.map((_, i) => FITS.length + i + 1).join();
+  return continued.join() === want ? wrong : [...wrong, `says that ${continued} go on, not ${want}`];
+}
+
+/** The page a reader gets: the slides in a frame, which has to be as high as all pages before printing begins. */
+export async function inFrame(browser: Browser, build: (md: string) => string): Promise<string[]> {
+  const wrong: string[] = [], says = (ok: boolean, what: string) => { if (!ok) wrong.push(what); };
+  const open = async (md: string, query = "") => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } }), html = slidesReader({ html: build(md), lang: "en", title: "x", langs: ["en"], end: "", head: "" });
+    await page.route(/^https?:/, (r) => (r.request().url().startsWith("http://deck/") ? r.fulfill({ contentType: "text/html; charset=utf-8", body: html }) : r.abort()));
+    await page.addInitScript("window.__name = (f) => f");
+    await page.goto(`http://deck/${query}`);
+    const slides = page.frames()[1];
+    await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue("--wd-slides"));
+    return { page, slides, text: async () => (await read(await pdfOf(page))).map((p) => p.text),
+      heard: (n: number) => page.waitForFunction((n) => +getComputedStyle(document.documentElement).getPropertyValue("--wd-pages") === n, n, { timeout: 3000 }).catch(() => says(false, `the page around does not hear of ${n} pages`)) };
+  };
+  await Promise.all([
+    async () => {
+      const { page, slides, text, heard } = await open(PAPER);
+      says(await slides.evaluate(() => !document.querySelector(".wd-page")), "pages are made as the page opens");
+      const now = await text();
+      says(now.length === SLIDES && now.every(Boolean), `printed before anything is made ready: ${now.length} pages for ${SLIDES} slides`);
+      // made, and the page around has not heard of it
+      const n = await slides.evaluate(() => window.webdeck.paper());
+      says(n > SLIDES && JSON.stringify(await text()) === JSON.stringify(now), "printed before the page around knows how many pages there are, it is not as it was");
+      await page.keyboard.press("Control");
+      await heard(n);
+      const ready = await read(await pdfOf(page));
+      says(ready.length === n, `${ready.length} pages of paper instead of ${n}`);
+      wrong.push(...lines(ready, 674));
+      await page.setViewportSize({ width: 500, height: 900 });
+      says(JSON.stringify(await text()) === JSON.stringify(ready.map((p) => p.text)), "printed after the window changed, it is not the same");
+      await slides.evaluate(() => window.webdeck.setMode("present"));
+      says(JSON.stringify(await text()) === JSON.stringify(ready.map((p) => p.text)), "printed after the reader began to present, it is not the same");
+      // a font that arrives late: letters of another size, printed at once and again when it has settled
+      const bigger = await slides.evaluate(() => { document.head.appendChild(document.createElement("style")).textContent = ".slide li, .slide p { font-size: 36px !important; }"; document.fonts.dispatchEvent(new Event("loadingdone")); return window.webdeck.printed.reduce((a, p) => a + p.pages - 1, window.webdeck.total); });
+      const early = await text();
+      says(bigger > n && [n, bigger].includes(early.length) && early.filter((t) => !t).length <= 1 && marks(early.join(""), "z") === marks(PAPER, "z"), `printed just as a font arrives: ${early.length} pages, ${early.filter((t) => !t).length} empty`);
+      await heard(bigger);
+      await page.waitForTimeout(1100);
+      const late = await read(await pdfOf(page));
+      says(late.length === bigger, `after a late font ${late.length} pages instead of ${bigger}`);
+      wrong.push(...lines(late, 674));
+      await page.close();
+    },
+    // making ready changes nothing that the reader sees
+    ...(["web", "present"] as const).map((mode) => async () => {
+      const { page, slides, heard } = await open(PAPER.replace("## Table", `## Table\n\n<input value="abc">`), `?mode=${mode}#/${FITS.length + 1}`);
+      const state = () => slides.evaluate(() => { const s = document.querySelector(".wd-active")!, i = document.querySelector<HTMLInputElement>("section:not(.wd-page) input")!; return JSON.stringify([scrollX, scrollY, s.scrollTop, window.webdeck.index, window.webdeck.mode, window.webdeck.total, document.activeElement === i, i.selectionStart, body(), location.hash]); function body() { return document.body.className; } });
+      await slides.evaluate(() => { document.head.appendChild(document.createElement("style")).textContent = "*,*::before,*::after{transition:none!important;animation:none!important}"; const i = document.querySelector("input")!; i.focus({ preventScroll: true }); i.setSelectionRange(2, 2); if (window.webdeck.mode === "web") scrollBy({ top: 150, behavior: "instant" }); else document.querySelector(".wd-active")!.scrollTo({ top: 150, behavior: "instant" }); });
+      await page.waitForTimeout(500);
+      const before = await state(), shot = await page.screenshot();
+      await slides.evaluate(() => document.documentElement.dispatchEvent(new MouseEvent("mouseleave")));
+      await heard(await slides.evaluate(() => window.webdeck.printed.reduce((a, p) => a + p.pages - 1, window.webdeck.total)));
+      await page.waitForTimeout(100);
+      says(before.includes("true,2") && !/^\[0,0,0,/.test(before), `${mode}: the check itself has not scrolled or focused: ${before}`);
+      says(before === await state(), `${mode}: making the pages ready moves the reader: ${before}, then ${await state()}`);
+      says(shot.equals(await page.screenshot()), `${mode}: making the pages ready changes the picture on the screen`);
+      await page.close();
+    }),
+    // slides that fit are printed as if none of this existed
+    async () => {
+      const [{ page, slides }, plain] = await Promise.all([open(join(FITS)), open(join(FITS))]);
+      // an attribute that became empty is no change
+      const inside = () => slides.evaluate(() => document.documentElement.outerHTML.replaceAll(' class=""', "")), was = await inside();
+      await page.keyboard.press("Control");
+      await page.waitForTimeout(100);
+      says(was === await inside(), "slides that fit: something is put in the page");
+      // nothing of the runtime runs when this one is printed
+      await plain.slides.evaluate(() => addEventListener("beforeprint", (e) => e.stopImmediatePropagation(), true));
+      const [a, b] = [bytes(await pdfOf(page)), bytes(await pdfOf(plain.page))];
+      says(a === b, `slides that fit: the paper is not as it was: ${a.length} and ${b.length} bytes`);
+      await page.close();
+      await plain.page.close();
+    },
+  ].map((run) => run()));
+  return wrong;
+}
