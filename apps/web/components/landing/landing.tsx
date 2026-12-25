@@ -19,7 +19,6 @@ const NAV = [
 ];
 
 const FACTS = [
-  { label: "开源 · MIT", icon: "M10 1l8 4.5v9L10 19l-8-4.5v-9zM10 6l-4 2.3v4.4L10 15l4-2.3V8.3z" },
   { label: "手机 3 秒打开", icon: "M1 5q4.5-3 9 0t9 0v3q-4.5 3-9 0t-9 0zm0 7q4.5-3 9 0t9 0v3q-4.5 3-9 0t-9 0z" },
   { label: "60 秒打开提醒", icon: "M10 1a9 9 0 110 18 9 9 0 010-18zm0 3a6 6 0 100 12 6 6 0 000-12zm0 3a3 3 0 110 6 3 3 0 010-6z" },
   { label: "一键导出 PDF", icon: "M1 17L7 6l3 5 3-7 6 13z" },
@@ -66,7 +65,7 @@ const FAQ = [
   { q: "买家坚持要文件怎么办？", a: "方案可以一键导出 PDF，内容和链接里的一样。" },
   { q: "AI 会编数字吗？", a: "它被要求只用你说的话、你附上的文件和审核过的产品卡片，缺的数据标「待补充」。幻灯片里来自文件和卡片的数字，能在「数据」里查到出处；自由页面不能。发出前请自己核对一遍。" },
   { q: "内部汇报也能用吗？", a: "能。部门汇报和外贸方案用同一个创作区，按部门设置谁能看、谁能改。" },
-  { q: "我的方案会被锁在这里吗？", a: "不会。Allpage 格式开源（MIT），每份方案都是一个 HTML 文件，随时可以带走。" },
+  { q: "我的方案会被锁在这里吗？", a: "不会。每份方案都是一个 HTML 文件，随时可以带走，也可以用在自己的生意里。" },
 ];
 
 const ALERTS = [
@@ -457,8 +456,7 @@ function Footer() {
             </div>
           ))}
           <div>
-            <h3 className="title text-[20px] leading-[28.8px]">{t("开源")}</h3>
-            <div className="mt-[20px] flex flex-col items-start gap-2 text-[14px] font-medium leading-[26px] text-(--on-sub)"><span className="rounded-full border border-white/20 px-4">{t("Allpage 格式")}</span><span className="rounded-full border border-white/20 px-4">{t("MIT 协议")}</span></div>
+            <h3 className="title text-[20px] leading-[28.8px]">{t("Allpage 格式")}</h3>
             <p className="mt-[20px] w-[206px] rounded-[14px] bg-white px-[14px] py-[10px] text-[14px] leading-[24px] text-(--sub)">{t("每份方案都是一个 HTML 文件，随时可以带走。")}</p>
           </div>
         </div>
