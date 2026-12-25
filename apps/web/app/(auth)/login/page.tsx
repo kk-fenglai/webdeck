@@ -32,7 +32,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <div>
           <p className="label">{t(sp.sent ? "Allpage · 邮件链接" : mode === "register" ? "Allpage · 新账号" : "Allpage · 欢迎回来")}</p>
           <h1 className="mt-2 text-[24px] font-normal">{title}</h1>
-          <p className="mt-2 text-[14px] text-muted">{t("发出去的方案，")}{t("终于有回音了。")}{t("客户一打开，你就知道他停在哪一页。")}</p>
+          <p className="mt-2 text-[14px] text-muted">{t("发出去的方案，终于有回音了。客户一打开，你就知道他停在哪一页。")}</p>
           {sp.sent ? (
             <p className="mt-5 text-[14px] leading-[1.55] text-muted">{t("打开邮箱里的「登录 Allpage」邮件，点击按钮即可进入。链接 24 小时内有效。")}{!canMail() && !process.env.VERCEL && <span className="mt-2 block text-muted">{t("（开发模式：未配置 RESEND_API_KEY，登录链接已打印在服务器控制台）")}</span>}</p>
           ) : mode === "link" ? (
