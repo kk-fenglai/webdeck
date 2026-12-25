@@ -1,6 +1,5 @@
 // Temporary: one running copy of the site's code, from the source in TREE, with its own connections. harness.mts starts it.
 import { pathToFileURL } from "node:url";
-import { NextRequest } from "next/server";
 
 const { TREE } = process.env as Record<string, string>;
 const SITE = "http://localhost:3000";
@@ -10,6 +9,7 @@ globalThis.fetch = (async () => Response.json({ id: "1" })) as typeof fetch;
 
 const load = (file: string) => import(pathToFileURL(`${TREE}/apps/web/${file}`).href);
 const { actAs, form } = await load("lib/test-session.ts") as typeof import("../../apps/web/lib/test-session");
+const { NextRequest } = await import("next/server"); // after test-session, which prepares what Next expects to find when it is loaded
 const login = await load("app/(auth)/login/actions.ts") as typeof import("../../apps/web/app/(auth)/login/actions");
 const account = await load("app/(admin)/settings/account/actions.ts") as typeof import("../../apps/web/app/(admin)/settings/account/actions");
 const tokens = await load("app/(admin)/settings/token-actions.ts") as typeof import("../../apps/web/app/(admin)/settings/token-actions");
