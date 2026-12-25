@@ -88,12 +88,31 @@ async function points(a?: Buffer, b?: Buffer) {
 }
 const fontsApart = (a: Pictures, b: Pictures) => { const [x, y] = [a, b].map((p) => new Set(String(p.get("fonts")).split("; "))); return [...x].filter((f) => !y.has(f)).concat([...y].filter((f) => !x.has(f))); };
 
-// The first run compared pages that each asked the font service for themselves, and two decks differed. The same version against itself, that way:
-for (const slug of ["biennale-yellow", "cartesian"]) {
-  const all = await Promise.all([1, 2, 3, 4, 5, 6].map(() => pictures(before, slug, fixtures[0], false)));
-  for (const [i, p] of all.entries()) if (i) { const diff = differing(all[0], p); console.log(`ITSELF ${slug}, fonts from the network, 1 and ${i + 1}: ${diff.length} differ`, fontsApart(all[0], p)); for (const k of diff.slice(0, 3)) console.log("   ", k, await points(all[0].get(k), p.get(k))); }
+// The first run compared pages that each asked the font service for themselves, and main's version differed from itself. Whether the service answers the same each time:
+{
+  const { createHash } = await import("node:crypto"), headers = { "user-agent": await agent }, hash = (b: Buffer) => createHash("sha256").update(b).digest("hex").slice(0, 12);
+  for (const slug of ["biennale-yellow", "cobalt-grid"]) {
+    const url = JSON.parse(readFileSync(join(after, "themes/index.json"), "utf8")).themes.find((t: any) => t.slug === slug).fonts, seen = new Map<string, number>(), latin = new Map<string, Set<string>>();
+    for (let n = 0; n < 40; n++) {
+      const css = await (await fetch(url, { headers, cache: "no-store" })).text();
+      seen.set(hash(Buffer.from(css)), (seen.get(hash(Buffer.from(css))) ?? 0) + 1);
+      for (const [, family, file] of css.matchAll(/\/\* latin \*\/[^}]*font-family: '([^']+)'[^}]*url\(([^)]+)\)/g)) latin.set(family, (latin.get(family) ?? new Set()).add(file.split("/").slice(-2).join("/").slice(0, 60)));
+    }
+    console.log(`FONTS ${slug}: 40 times the same address, answers`, [...seen], [...latin].filter(([, files]) => files.size > 1).map(([f, files]) => [f, [...files]]));
+  }
 }
-console.log("failed requests", [...new Set(failed)].slice(0, 20)); failed.length = 0;
+// The PDF has a browser of its own. What it would ask the font service for, it gets from the same answers.
+const launch = chromium.launch.bind(chromium);
+chromium.launch = async (options) => {
+  const own = await launch(options), newPage = own.newPage.bind(own);
+  own.newPage = async (o) => {
+    const page = await newPage(o), route = page.route.bind(page);
+    page.route = (url: any, handler: any) => route(url, (r: any) => handler(new Proxy(r, { get: (t, k) => (k === "continue" ? () => { served++; return sameFonts(t); } : typeof t[k] === "function" ? t[k].bind(t) : t[k]) })));
+    return page;
+  };
+  return own;
+};
+let served = 0;
 
 let same = 0, seen = 0, itself = 0, compared = 0;
 const jobs = adapted.flatMap((slug) => fixtures.map((fixture) => ({ slug, fixture })));
@@ -117,6 +136,6 @@ await Promise.all([0, 1].map(async () => {
   }
 }));
 await browser.close();
-console.log("failed requests", [...new Set(failed)].slice(0, 20));
+console.log("failed requests", [...new Set(failed)].slice(0, 20), `fonts given to the PDFs: ${served}`);
 console.log(`themes: ${same} of ${adapted.length * fixtures.length} decks the same in all of ${compared} pictures; the version from before the same as itself in ${itself}; the changed colour seen in ${seen} of ${adapted.length}`);
 process.exit(adapted.length === 8 && same === 16 && itself === 16 && seen === 8 ? 0 : 1);
