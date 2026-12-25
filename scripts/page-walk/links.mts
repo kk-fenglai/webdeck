@@ -64,17 +64,21 @@ for (const engine of engines) {
     if (engine === "chromium") (await page.screenshot({ type: "jpeg", quality: 80 })).toString("base64").match(/.{1,4000}/g)!.forEach((d, i) => console.log(`SHOT link-${state}-${side} ${i} ${d}`));
     await context.close();
   }
-  if (after) {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 } }), page = await context.newPage();
+  // the slides come in the language the browser asks for
+  if (after) for (const [locale, heading] of [["zh-CN", "保温杯报价"], ["en-US", "Bottles for your stores"]]) {
+    const context = await browser.newContext({ viewport: { width: 390, height: 844 }, locale }), page = await context.newPage();
+    const asked = page.waitForRequest((r) => r.method() === "GET" && r.url().includes("/p/")).then((r) => r.allHeaders()).then((h) => h["accept-language"] ?? null);
     await page.goto(`${SITE}/p/${slugs["none slides email"]}`);
     await page.fill("#gate-em", "buyer@example.com"); await page.click("button");
-    await page.frameLocator("#wd-frame").locator("h1").first().waitFor();
-    check(`${engine} an address opens the slides`, (await page.frameLocator("#wd-frame").locator("h1").first().innerText()).includes("保温杯报价"));
+    const h1 = page.frameLocator("#wd-frame").locator("h1").first();
+    await h1.waitFor();
+    const got = await h1.innerText();
+    check(`${engine} ${locale} an address opens the slides`, got.trim() === heading, { got, asked: await asked });
     await context.close();
   }
   await browser.close();
 }
-// 4 spaces: slides 4 gates, a note, 4 previews; pages 4 gates, a note, a preview. Then 6 a browser, and one more after.
-const want = 4 * (9 + 6) + engines.length * 6 + (after ? engines.length : 0);
+// 4 spaces: slides 4 gates, a note, 4 previews; pages 4 gates, a note, a preview. Then 6 a browser, and two more after.
+const want = 4 * (9 + 6) + engines.length * 6 + (after ? engines.length * 2 : 0);
 console.log(`links ${side}: expected ${want}, ran ${ran}, passed ${passed}`);
 process.exit(ran === want && passed === want ? 0 : 1);
