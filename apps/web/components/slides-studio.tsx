@@ -13,6 +13,7 @@ import type { VersionRow } from "@/lib/slides/version-list";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
 import { StudioShell } from "@/components/studio/studio-shell";
 import { useHistory } from "@/components/studio/use-history";
+import type { Unfit } from "@/components/deck-preview";
 import { Canvas, type PreviewMode } from "@/components/studio/canvas";
 import { deleteProject } from "@/components/studio/delete-project";
 import { Dialog } from "@/components/studio/dialog";
@@ -20,6 +21,7 @@ import { SiteProblem } from "@/components/studio/site-problem";
 import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
 import { heldText, useLock } from "@/components/studio/use-lock";
 import { useDraft } from "@/components/studio/use-draft";
+import { FitNote } from "@/components/studio/fit-note";
 import { SaveNotes } from "@/components/studio/save-notes";
 import { ThemeGrid } from "@/components/theme-grid";
 import { MoreMenu } from "@/components/studio/more-menu";
@@ -137,6 +139,9 @@ export function SlidesStudio(props: StudioProps) {
   const [turnError, setTurnError] = useState<Message | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [mode, setMode] = useState<PreviewMode>("web");
+  /** The slides that do not fit when presented, as the preview last measured them. */
+  const [unfit, setUnfit] = useState<Unfit[]>([]);
+  const [visit, setVisit] = useState(0);
   const [submitted, setSubmitted] = useState(deck.submitted);
   const { dialog, setDialog, notice, refused: formRefused, panel: askedPanel } = useStudioAddress("slides");
   const [panel, setPanel] = useState<PanelKey>(askedPanel);
@@ -531,6 +536,7 @@ export function SlidesStudio(props: StudioProps) {
     </>
   );
 
+  const tooBig = unfit.filter((u) => u.slide <= build.slides);
   const notes = [
     notice && !dialog && <p key="notice" role="status" className="note bg-background">{t(notice.key, notice.vars)}</p>,
     pdf === "busy" && <p key="pdf" role="status" className="note bg-background">{t("正在导出 PDF，通常要几秒，页数多时会久一些…")}</p>,
@@ -557,6 +563,7 @@ export function SlidesStudio(props: StudioProps) {
       </p>
     ),
     hasContent && canEdit && !generating && last?.failed && <div key="unfinished" className="note bg-background"><UnfinishedTurn last={last} error={turnError} onRetry={retry} /></div>,
+    canEdit && !generating && tooBig.length > 0 && <FitNote key="fit" slides={tooBig} onGo={(i) => { setSelected(i); setVisit((v) => v + 1); }} />,
   ].filter(Boolean);
 
   const assets = sourceList({ sources, canEdit, writing: generating, of: "slides" });
@@ -660,7 +667,7 @@ export function SlidesStudio(props: StudioProps) {
             {notes.length > 0 && <div className="flex shrink-0 flex-col gap-2 px-4 pt-3">{notes}</div>}
             <div className="relative min-h-0 flex-1">
           <Canvas html={shown.html} mode={mode} onMode={setMode} current={current} onSelect={setSelected}
-            viewOnly={!canDownload} watermark={props.watermark}
+            viewOnly={!canDownload} watermark={props.watermark} onFit={canEdit && !generating ? setUnfit : undefined} visit={visit}
             edit={editable ? { source: shown.md, onSource: history.edit, locked, undo: history.undo, redo: history.redo, save: () => void draft.save(), data: () => setPanel("data") } : undefined}
             empty={build.slides ? undefined : (
               asking && canEdit ? <AskInternal turn={asking} internal={internal} onStart={(include) => void start(include)} />

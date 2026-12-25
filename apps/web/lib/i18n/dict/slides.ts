@@ -234,6 +234,14 @@ export const REPORTS: Record<string, string> = {
   "已回退到第 {n} 版。": "Restored version {n}.",
   "回退前的内容是第 {m} 版。": "What was here before is version {m}.",
   "回退到第 {n} 版@button": "Restore version {n}",
+  // slides that do not fit when they are presented
+  "第 {n} 页放不下：放映时从{from}起要往下滚才看得到。": "Slide {n} does not fit. When presenting, everything from {from} on is reached by scrolling.",
+  "第 {n} 页太宽：放映时「{text}」的左右两边会被切掉。请改短，或分成几行。": "Slide {n} is too wide. When presenting, \"{text}\" is cut off at the sides. Shorten it or break it into lines.",
+  "第 {n} 页太宽，也太长：放映时「{wide}」的左右两边会被切掉，从{from}起要往下滚才看得到。请把太宽的内容改短，或分成几行。": "Slide {n} is too wide and too long. When presenting, \"{wide}\" is cut off at the sides, and everything from {from} on is reached by scrolling. Shorten the wide part or break it into lines.",
+  "「{text}」这一行": "\"{text}\"",
+  "图片@fit": "the picture",
+  "图表@fit": "the chart",
+  "有 {n} 页放不下。点一下看是哪几页。": "{n} slides do not fit. Click to see which.",
   // the version list
   更早的版本: "Earlier versions",
   发布过: "Published before",

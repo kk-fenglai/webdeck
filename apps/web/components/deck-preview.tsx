@@ -13,11 +13,16 @@ export type PreviewEdit = {
   locked: boolean;
 } & Pick<Editing, "undo" | "redo" | "save" | "data" | "labels">;
 
-type Runtime = { go: (n: number) => void; index: number; mode: string };
+/** What the runtime says of a slide (1-based) that does not fit when presented: the first thing below its foot, and the text cut off at its sides. */
+export type Unfit = { slide: number; below: { what: "line" | "picture" | "chart"; text?: string } | null; wide: string | null };
+
+type Runtime = { go: (n: number) => void; index: number; mode: string; unfit: () => Unfit[] };
 type Deck = Window & { webdeck?: Runtime };
 
 // The web form is laid out at a desktop width and scaled down to the canvas, so the author sees what a reader sees on a computer.
 const WEB_WIDTH = 1280;
+// Laying every slide out again takes a moment, so it waits until nothing has changed for this long.
+const FIT_MS = 700;
 
 /**
  * Live preview of a built deck in an iframe that runs no script but WebDeck's own, as the scrolling web page ("web") or a 16:9 slide ("present").
@@ -30,8 +35,10 @@ const WEB_WIDTH = 1280;
  * `viewOnly` blocks selecting, copying, the context menu and printing inside the iframe.
  * With `edit`, text is edited where it stands. The page then already shows what was typed, so the `html` rebuilt from
  * that edit does not reload it.
+ * `onFit` hears which slides do not fit, each time the page has changed and come to rest. A new `visit` shows `current`
+ * again, wherever the page has been scrolled to.
  */
-export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = false, single = false, edit }: {
+export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = false, single = false, edit, onFit, visit }: {
   html: string;
   mode: "web" | "present";
   onSlideClick?: (index: number) => void;
@@ -39,6 +46,8 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
   viewOnly?: boolean;
   single?: boolean;
   edit?: PreviewEdit;
+  onFit?: (slides: Unfit[]) => void;
+  visit?: number;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const click = useRef(onSlideClick);
@@ -77,6 +86,20 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
     return sealSlides(pinned ? out.replace("</head>", `${SINGLE}</head>`) : out, newNonce());
   }, [loaded, viewOnly, pinned, single, rebuilt]);
 
+  const fit = useRef(onFit);
+  const resting = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => { fit.current = onFit; });
+  const askFit = useCallback(() => {
+    clearTimeout(resting.current);
+    resting.current = setTimeout(() => {
+      const runtime = (frame.current?.contentWindow as Deck | null | undefined)?.webdeck;
+      if (runtime) fit.current?.(runtime.unfit());
+    }, FIT_MS);
+  }, []);
+  const wanted = !!onFit;
+  useEffect(() => { if (wanted) askFit(); }, [html, mode, wanted, askFit]);
+  useEffect(() => () => clearTimeout(resting.current), []);
+
   const show = useCallback((index: number | undefined) => {
     const win = frame.current?.contentWindow as Deck | null | undefined;
     if (index !== undefined) win?.webdeck?.go(index + 1);
@@ -86,7 +109,7 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
     const inView = picked.current === current;
     picked.current = null;
     if (!inView) show(current);
-  }, [current, show]);
+  }, [current, visit, show]);
 
   // After text was edited in the page, Firefox can leave the keys there on the first click into a field outside it.
   // Only a click on a field that takes text counts: a button, a drag or a word being composed leaves the page as it is.
@@ -123,6 +146,10 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
     const at = web && place.current ? doc.getElementById(`slide-${place.current.index + 1}`) : null;
     if (at && place.current) win.scrollTo({ top: win.scrollY + at.getBoundingClientRect().top + place.current.offset, behavior: "instant" });
     else show(shown.current);
+    // a picture or a font that arrives later changes how much there is
+    askFit();
+    doc.addEventListener("load", askFit, true);
+    doc.fonts.addEventListener("loadingdone", askFit);
     // two frames: the runtime reveals the sections in view on the first one, still without motion
     win.requestAnimationFrame(() => win.requestAnimationFrame(() => doc.documentElement.classList.remove("wd-still")));
     if (web) {
@@ -143,7 +170,7 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
       if (click.current && index !== shown.current) picked.current = index;
       click.current?.(index);
     }, true);
-  }, [show]);
+  }, [show, askFit]);
 
   const attach = useCallback((el: HTMLIFrameElement | null) => {
     frame.current = el;
