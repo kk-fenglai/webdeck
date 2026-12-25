@@ -1,6 +1,6 @@
 # Emerald Editorial · design
 
-Adapted from the Emerald Editorial template in beautiful-html-templates (MIT, see `../NOTICE`). The upstream system is a fixed 1920×1080 stage; this is the WebDeck version on a 1280×720 canvas, styled only through the Markdown element vocabulary, with a scrolling web form (section 8).
+Adapted from the Emerald Editorial template in beautiful-html-templates (MIT, see `../NOTICE`). The upstream system is a fixed 1920×1080 stage; this is the Allpage version on a 1280×720 canvas, styled only through the Markdown element vocabulary, with a scrolling web form (section 8).
 
 ## 1. Overview
 

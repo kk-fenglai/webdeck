@@ -1,4 +1,4 @@
-// The text of the mails and group messages WebDeck sends. What is put into mailHtml`…` or robotText`…` stays text, unless it
+// The text of the mails and group messages Allpage sends. What is put into mailHtml`…` or robotText`…` stays text, unless it
 // is a piece made here; sendEmail and postRobot take nothing else, so a string put together by hand fails the type check.
 import type { OwnUrl } from "@/lib/urls";
 
@@ -26,7 +26,7 @@ export const oneLine = (s: string) => s.replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, " "
 const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ENTITIES[c]);
 export const mailHtml = template<"mail">(escapeHtml, /<[^>]*$/);
-/** A link in a mail: to WebDeck itself, never to an address someone typed. */
+/** A link in a mail: to Allpage itself, never to an address someone typed. */
 export const mailLink = (to: OwnUrl, style: string, label: string): MailHtml => new Markup(`<a href="${escapeHtml(to)}" style="${escapeHtml(style)}">${escapeHtml(label)}</a>`);
 
 const ZERO_WIDTH_SPACE = "\u200B";

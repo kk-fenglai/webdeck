@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Checks direct uploads end to end against a running site: files go from the browser (or a connector client) straight to
-// storage, and only their key passes through WebDeck, so a host's request size cap (4.5 MB on Vercel) does not apply.
+// storage, and only their key passes through Allpage, so a host's request size cap (4.5 MB on Vercel) does not apply.
 //   CHROMIUM_PATH=/path/to/chrome E2E_EMAIL=… E2E_PASSWORD=… WEBDECK_TOKEN=<access token> node scripts/e2e-uploads.mjs <base-url> <report-id> [--storage <origin>]
 // --storage names the object store's origin when one is configured; files must be PUT there and never to the site.
 // The login and the token (for the connector part) are read from the environment and never printed. Never run it against production.
@@ -28,7 +28,7 @@ function csv(size) {
   return Buffer.from(rows.join("\n"));
 }
 const big = { name: "VERIFY-big-sales.csv", mimeType: "text/csv", buffer: csv(6 * MB) };
-const small = { name: "VERIFY-说明.txt", mimeType: "text/plain", buffer: Buffer.from("WebDeck 直接上传检查。第二季度收入 515 万元。\n") };
+const small = { name: "VERIFY-说明.txt", mimeType: "text/plain", buffer: Buffer.from("Allpage 直接上传检查。第二季度收入 515 万元。\n") };
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 const page = await browser.newPage();
@@ -65,7 +65,7 @@ await page.waitForTimeout(500);
 assert(attached.length === 2, `two files attached to the report, got ${attached.length}`);
 for (const a of attached) {
   assert(a.status === 200 && a.json?.status === "uploaded" && a.json.fileId, `attached and read: ${JSON.stringify(a.json)}`);
-  assert(a.sent.length < 1024 && JSON.parse(a.sent).key, `only the key passes through WebDeck (${a.sent.length} bytes sent)`);
+  assert(a.sent.length < 1024 && JSON.parse(a.sent).key, `only the key passes through Allpage (${a.sent.length} bytes sent)`);
 }
 assert(attached.some((a) => a.json.name === big.name) && attached.some((a) => a.json.name === small.name), "both names kept, including the Chinese one");
 ok(`report studio: 6 MB CSV and a Chinese-named text file attached; PUT to ${checkPuts("report studio", 2)}`);

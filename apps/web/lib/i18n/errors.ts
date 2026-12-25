@@ -1,4 +1,4 @@
-// Every reason WebDeck gives a person, by code. A code and its parameters are thrown, answered by an API, stored and put
+// Every reason Allpage gives a person, by code. A code and its parameters are thrown, answered by an API, stored and put
 // in an address; they become a sentence only where someone reads them. Shared by server and browser code.
 import type { Lang } from "./core";
 
@@ -68,17 +68,18 @@ export const ERRORS = {
   "robot.wecom": { zh: "没有添加：这不是企业微信群机器人的地址。正确的地址以 https://qyapi.weixin.qq.com/ 开头。请回到群机器人那里重新复制，并确认类型选对了", en: "Not added: this is not the address of a WeCom group bot. The right one starts with https://qyapi.weixin.qq.com/. Copy it again from the group bot, and check that you chose the right type" },
   "robot.dingtalk": { zh: "没有添加：这不是钉钉群机器人的地址。正确的地址以 https://oapi.dingtalk.com/ 开头。请回到群机器人那里重新复制，并确认类型选对了", en: "Not added: this is not the address of a DingTalk group bot. The right one starts with https://oapi.dingtalk.com/. Copy it again from the group bot, and check that you chose the right type" },
   "robot.address": { zh: "没有发送：这个机器人的地址不是企业微信或钉钉的官方地址，或者类型选错了。添加它的人或管理员可以在「个人账号」里删除它，再重新添加", en: "Not sent: this bot's address is not an official WeCom or DingTalk address, or the wrong type was chosen. Whoever added it, or an admin, can delete it under My account and add it again" },
+  "robot.refused": { zh: "没有发送：钉钉机器人的安全设置拒收了这条消息。请到钉钉打开这个机器人的设置，安全设置只选「自定义关键词」，填 Allpage，保存后再点「测试」", en: "Not sent: the DingTalk bot's security settings refused this message. Open the bot's settings in DingTalk, choose only “custom keyword” under security, enter Allpage, save, then click Test again" },
 
   // exporting a PDF
   "pdf.failed": {
-    zh: "PDF 没有导出来，是 WebDeck 这边出了问题，幻灯片没有变。请再试一次；急用的话，先用「下载」拿到网页文件。如果一直这样，请联系网站管理员",
-    en: "The PDF could not be made because of a problem in WebDeck. Your slides are unchanged. Please try again, or choose Download to get them as a web page file for now. If it keeps happening, contact the site's administrator",
+    zh: "PDF 没有导出来，是 Allpage 这边出了问题，幻灯片没有变。请再试一次；急用的话，先用「下载」拿到网页文件。如果一直这样，请联系网站管理员",
+    en: "The PDF could not be made because of a problem in Allpage. Your slides are unchanged. Please try again, or choose Download to get them as a web page file for now. If it keeps happening, contact the site's administrator",
   },
   "pdf.slow": {
     zh: "导出 PDF 花的时间太长，已经停下，幻灯片没有变。页数很多或图片很大时会这样。请再试一次，或者先用「下载」拿到网页文件",
     en: "Making the PDF took too long and was stopped. Your slides are unchanged. This can happen with many slides or large pictures. Please try again, or choose Download to get them as a web page file",
   },
-  "pdf.connection": { zh: "和 WebDeck 的连接断了，PDF 没有导出来。请检查网络，再试一次", en: "The connection to WebDeck was lost, so the PDF was not made. Check your network and try again" },
+  "pdf.connection": { zh: "和 Allpage 的连接断了，PDF 没有导出来。请检查网络，再试一次", en: "The connection to Allpage was lost, so the PDF was not made. Check your network and try again" },
 
   // saving
   "save.refused": { zh: "没有保存：{reason}", en: "Not saved: {reason}" },
@@ -106,8 +107,8 @@ export const ERRORS = {
     en: "This is too long: {n} characters, and the limit is {max}. Shorten it, or save the material as a file and add it with the plus button.",
   },
   "turn.internal": {
-    zh: "WebDeck 内部出错，没有写成这个页面。请再试一次；如果一直这样，请联系网站管理员",
-    en: "WebDeck could not write this page because of an internal error. Try again; if it keeps happening, contact the site's administrator.",
+    zh: "Allpage 内部出错，没有写成这个页面。请再试一次；如果一直这样，请联系网站管理员",
+    en: "Allpage could not write this page because of an internal error. Try again; if it keeps happening, contact the site's administrator.",
   },
   "turn.material": { zh: "给的材料都没有读出来，所以没有写页面。每份材料的原因写在材料列表里", en: "None of the material could be read, so the page was not written. The reason is given with each source." },
 
@@ -158,7 +159,7 @@ export const ERRORS = {
   "url.unopened": { zh: "网址打不开，请检查网址，或稍后再试", en: "the address cannot be opened. Check it, or try again later" },
   "url.slow": { zh: "网页太久没有响应，请稍后再试", en: "the site took too long to answer. Try again later" },
   "url.nothing": { zh: "网址上没有内容，请检查网址", en: "there is nothing at this address. Check it" },
-  "url.refused": { zh: "这个网站不让 WebDeck 读取，请把内容存成文件再上传", en: "this site does not let WebDeck read it. Save the content as a file and upload that" },
+  "url.refused": { zh: "这个网站不让 Allpage 读取，请把内容存成文件再上传", en: "this site does not let Allpage read it. Save the content as a file and upload that" },
   "url.down": { zh: "这个网站现在打不开，请稍后再试", en: "this site is not working right now. Try again later" },
   "url.noText": { zh: "网页里没有读到文字", en: "no text was found on the page" },
   "url.private": { zh: "不能抓取内网或本机地址", en: "addresses inside a private network cannot be fetched" },
@@ -169,7 +170,7 @@ export const ERRORS = {
 
   // reading a file
   "read.failed": { zh: "读取失败：{reason}", en: "Read failed: {reason}" },
-  "read.internal": { zh: "WebDeck 没能读完它，请再试一次；如果一直这样，请联系网站管理员", en: "WebDeck could not finish reading it. Please try again. If it keeps happening, contact the site's administrator" },
+  "read.internal": { zh: "Allpage 没能读完它，请再试一次；如果一直这样，请联系网站管理员", en: "Allpage could not finish reading it. Please try again. If it keeps happening, contact the site's administrator" },
   "file.password": { zh: "文件有密码保护，请去掉密码后再上传", en: "the file is password-protected. Remove the password and upload it again" },
   "file.unsupported": { zh: "不支持 .{ext} 格式的文件", en: ".{ext} files are not supported" },
   "file.unknownFormat": { zh: "认不出这个文件的格式", en: "this file's format is not recognised" },
@@ -340,8 +341,8 @@ function fromSentence(s: string, depth = 0): Message | null {
   return null;
 }
 
-/** What a stored `error` says. */
-export const storedMessage = (raw: string): Message => unpack(raw) ?? fromSentence(raw) ?? UNKNOWN;
+/** What a stored `error` says. A sentence from an earlier version calls the product by its former name. */
+export const storedMessage = (raw: string): Message => unpack(raw) ?? fromSentence(raw.replaceAll("WebDeck", "Allpage")) ?? UNKNOWN;
 
 /** The sentence a person reads. What is not a known message reads as "unknown", even when a cast let it through the types. */
 export function sentence(lang: Lang, m: Message): string {

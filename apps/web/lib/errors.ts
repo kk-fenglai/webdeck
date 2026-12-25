@@ -2,7 +2,7 @@
 import { msg, type Message } from "./i18n/errors";
 
 /**
- * An error with a reason for the person using WebDeck, `said`, which becomes a sentence where they read it. Every other
+ * An error with a reason for the person using Allpage, `said`, which becomes a sentence where they read it. Every other
  * error is unexpected: its message can quote SQL, page content or what was asked for, so nobody reads it and no log or record keeps it.
  */
 export class UserError extends Error {
@@ -118,7 +118,7 @@ export function logMail(step: Extract<Step, "confirmation to the new sign-in add
   logFailure(step, withCode(new Error("not sent, or may not have been"), why));
 }
 
-/** Prints a mail nobody can send, sign-in link included, for whoever runs WebDeck on their own machine. False on Vercel, whose log others can read. */
+/** Prints a mail nobody can send, sign-in link included, for whoever runs Allpage on their own machine. False on Vercel, whose log others can read. */
 export function printMail(mail: { to: string; subject: string; body: string }): boolean {
   if (process.env.VERCEL) {
     logFailure("mail is not configured: RESEND_API_KEY is not set");

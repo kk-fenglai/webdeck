@@ -20,7 +20,7 @@ test("slides are the default wording", () => {
   assert.match(passwordGate(o), /This deck is password protected\./);
   assert.match(emailGate(o), /to view this deck\./);
   assert.match(unavailable({ company: "Acme", reason: "revoked", kind: "slides" }), /此幻灯片已被发布者撤回/);
-  assert.match(unavailable({ company: "WebDeck", reason: "missing" }), /找不到这份幻灯片/);
+  assert.match(unavailable({ company: "Allpage", reason: "missing" }), /找不到这份幻灯片/);
   for (const html of [passwordGate({ ...o, kind: "page" }), unavailable({ company: "Acme", reason: "expired", kind: "page" })]) assert.doesNotMatch(html, /幻灯片|deck/);
 });
 

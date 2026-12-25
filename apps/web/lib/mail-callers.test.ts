@@ -1,4 +1,4 @@
-// What people and the log are told when a mail WebDeck sends did not go out, or may not have: an invitation, a new sign-in
+// What people and the log are told when a mail Allpage sends did not go out, or may not have: an invitation, a new sign-in
 // address, the notice to the old one, and an alert. The page's own actions run against a real database; only Resend's answer
 // is made up. Addresses and names carry MARK, so a quote of them shows. The sign-in mail has login-mail.test.ts.
 import { actAs, form } from "./test-session";

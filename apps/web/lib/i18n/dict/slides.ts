@@ -211,7 +211,7 @@ export const REPORTS: Record<string, string> = {
   "已经写进页面的内容还在，请检查。": "What was already written on the page is still there. Please check it.",
   "第 {pages} 页用到了它的数字：{names}": "Slides that use its numbers: {pages} ({names})",
   "抄进正文的文字认不出是哪几页，请从头看一遍。": "Words copied into the text cannot be traced to a slide, so please read it through.",
-  "认不出是哪几处，请把页面从头看一遍。": "WebDeck cannot tell which parts, so please read the page through.",
+  "认不出是哪几处，请把页面从头看一遍。": "Allpage cannot tell which parts, so please read the page through.",
   标题: "Title",
   选一页查看它用到的数字: "Pick a slide to see the numbers it uses",
   "删除失败，请重试": "Could not delete, please try again",

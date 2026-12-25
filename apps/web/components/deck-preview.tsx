@@ -20,7 +20,7 @@ type Deck = Window & { webdeck?: Runtime };
 const WEB_WIDTH = 1280;
 
 /**
- * Live preview of a built deck in an iframe that runs no script but WebDeck's own, as the scrolling web page ("web") or a 16:9 slide ("present").
+ * Live preview of a built deck in an iframe that runs no script but Allpage's own, as the scrolling web page ("web") or a 16:9 slide ("present").
  * With `current`, the preview shows that slide (0-based); with `onSlideClick`, clicking a slide reports its index
  * instead of advancing the deck. Scrolling the web page never changes `current`.
  * A rebuilt `html` reloads the iframe and puts it back where it was, without replaying the entrance of what is in view.

@@ -2,6 +2,7 @@
 // hold what only the company should see, and they are cleaned when they are served, not in the database.
 import { decodeEntities, esc, langAttrs, missingMarks, stripComments, wordsFor, type DeckData } from "@webdeck/deck";
 import type { DeckKind } from "@/lib/kinds";
+import { spaceNameNow } from "@/lib/author";
 
 /** Written by the builder in <head>, where the text around it is escaped: only the builder's own block can match there. */
 const PUBLISH_DATA = /<script type="application\/json" id="webdeck-data">[^<]*<\/script>\n?/;
@@ -36,6 +37,9 @@ const SPLIT_FITS = `
   body.wd-web .slide.split { grid-template-columns: minmax(0, 1fr); }
 `;
 
+/** The space a page is from, where a chat app reads it for the preview of a link. */
+const PREVIEW_FROM = /(<meta (?:name|property)="(?:description|og:description|og:site_name)" content=")([^"]*?)(?= · |")/g;
+
 /** What started the numbers counting up from 0, the same line in every runtime that did. Text quoting it has its quotes escaped. */
 const COUNT_UP = '    if (!calm()) each(s.querySelectorAll(".wd-v"), count);\n';
 
@@ -64,7 +68,7 @@ function onSlides(html: string, fn: (slides: string) => string): string {
  * A {{src: …}} the author wrote stays, and so does everything else in the text.
  *
  * A page published today has only its publish data to take off. The rest is for links published by versions before 80dce37,
- * SHOW_WHOLE for those before 84f3ef2, and SPLIT_FITS for those that hold SPLIT_GROWS, whose stored pages nobody has
+ * PREVIEW_FROM for those from when the product was called WebDeck, SHOW_WHOLE for those before 84f3ef2, and SPLIT_FITS for those that hold SPLIT_GROWS, whose stored pages nobody has
  * rendered again; each can go when no such link is served any more.
  */
 export function publicHtml(html: string, data: DeckData | null): string {
@@ -72,7 +76,7 @@ export function publicHtml(html: string, data: DeckData | null): string {
   const w = wordsFor(head.match(/<html lang="([^"]*)"/)?.[1]);
   const marks = (keys: string[]) => missingMarks(keys, data?.values, w, true);
   const keysOf = (run: string) => [...run.matchAll(MISSING_KEY)].map((m) => decodeEntities(m[1] ?? m[2]));
-  return head.replace(PUBLISH_DATA, "").replace(SPLIT_GROWS, SPLIT_FITS) + (rest.search(NARROW_MARGINS) < 0 ? "" : SHOW_WHOLE) + onSlides(rest.replace(COUNT_UP, ""), (slides) => stripComments(slides)
+  return head.replace(PUBLISH_DATA, "").replace(SPLIT_GROWS, SPLIT_FITS).replace(PREVIEW_FROM, (_, open: string, from: string) => open + spaceNameNow(from)) + (rest.search(NARROW_MARGINS) < 0 ? "" : SHOW_WHOLE) + onSlides(rest.replace(COUNT_UP, ""), (slides) => stripComments(slides)
     .replace(NARROW_MARGINS, (_, open: string, drawing: string) => open + withRoom(drawing))
     .replace(CHART, (figure) => figure.replace(/<figcaption>([\s\S]*)<\/figcaption>/, (_, caption: string) => {
       const kept = caption.replace(CHART_SOURCE, "").trim().replace(MISSING, (run) => marks(keysOf(run)));
