@@ -326,8 +326,8 @@ export const GUIDES: Guide[] = [
       {
         title: { zh: "请同事一起改", en: "Bring in a colleague" },
         body: {
-          zh: "在[[更多]]旁边的[[分享]]里添加同事，按需要给查看或编辑权限。",
-          en: "Next to [[更多]], open [[分享]] and add colleagues with view or edit access.",
+          zh: "在[[更多]]旁边的[[分享]]里添加同事，按需要给查看或编辑权限。同事还没加入公司的，先请管理员在[[设置]]里发邀请。对方要用收到邀请的邮箱登录，邀请 7 天内有效。",
+          en: "Next to [[更多]], open [[分享]] and add colleagues with view or edit access. If someone has not joined the company yet, ask an admin to invite them in [[设置]]. They have to sign in with the invited email address, and an invitation lasts 7 days.",
         },
       },
       {

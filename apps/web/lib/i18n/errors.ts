@@ -28,6 +28,7 @@ export const ERRORS = {
   unknown: { zh: "出了点问题，没有记下具体原因。请再试一次；如果一直这样，请联系网站管理员", en: "Something went wrong, and the exact reason was not recorded. Please try again. If it keeps happening, contact the site's administrator" },
   forbidden: { zh: "没有权限", en: "You don't have permission" },
   unauthorized: { zh: "登录已过期，请重新登录", en: "You have been signed out. Please sign in again" },
+  "invite.closed": { zh: "这个邀请已经被接受或撤回了，刚才的操作没有执行。", en: "This invitation was already accepted or withdrawn, so nothing was changed." },
   "space.left": { zh: "你已不在这个空间里，刚才的操作没有执行。", en: "You are no longer in that space, so nothing was changed." },
 
   // projects and versions
