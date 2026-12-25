@@ -22,11 +22,13 @@ const { outputFiles } = await bundle({
       import { useState } from "react";
       import { createRoot } from "react-dom/client";
       import { Canvas } from "@/components/studio/canvas";
-      function Studio({ html, mode }) {
+      function Studio({ html, mode, md }) {
         const [current, setCurrent] = useState(null);
+        const [source, onSource] = useState(md);
+        const edit = md && { source, onSource, locked: false, undo: () => false, redo: () => false, save: () => {} };
         window.selected = current;
         window.select = setCurrent;
-        return <Canvas html={html} mode={mode} onMode={() => {}} current={current} onSelect={setCurrent} />;
+        return <Canvas html={html} mode={mode} onMode={() => {}} current={current} onSelect={setCurrent} edit={edit} />;
       }
       window.mount = (props) => createRoot(document.getElementById("studio")).render(<Studio {...props} />);`,
     resolveDir: web, loader: "tsx",
@@ -41,9 +43,11 @@ const SLIDES = [
   `## Packing\n\n| Model | Carton | Pieces | Weight | Load |\n| --- | --- | --- | --- | --- |\n${rows}`,
   "## Contact\n\nWrite to us.",
 ];
-const html = buildDeck(`---\ntitle: Phone\nlang: en\ntheme: vault\n---\n${SLIDES.join("\n\n---\n\n")}\n`, { for: "studio", themeCss }).html;
+const MD = `---\ntitle: Phone\nlang: en\ntheme: vault\n---\n${SLIDES.join("\n\n---\n\n")}\n`;
+const html = buildDeck(MD, { for: "studio", themeCss }).html;
+const editable = buildDeck(MD, { for: "studio", editable: true, themeCss }).html;
 // the utility classes the canvas is laid out with
-const LAYOUT = `*{box-sizing:border-box}body{margin:0}#studio{position:fixed;inset:0}.relative{position:relative}.absolute{position:absolute}.right-3{right:12px}.top-3{top:12px}
+const LAYOUT = `*{box-sizing:border-box}body{margin:0}#studio{position:fixed;inset:0}.relative{position:relative}.absolute{position:absolute}.shrink-0{flex-shrink:0}.justify-between{justify-content:space-between}
 .flex{display:flex}.flex-col{flex-direction:column}.flex-1{flex:1}.h-full{height:100%}.w-full{width:100%}.min-h-0{min-height:0}.items-center{align-items:center}.justify-center{justify-content:center}
 .items-stretch{align-items:stretch}.overflow-hidden{overflow:hidden}[class*="container-type"]{container-type:size}iframe.aspect-video{aspect-ratio:16/9;width:min(100cqw,calc(100cqh*16/9));border:0}
 .left-0{left:0}.top-0{top:0}.origin-top-left{transform-origin:0 0}`;
@@ -52,23 +56,23 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 let failed = 0;
 const check = (name, got, want) => { const ok = got === want; if (!ok) failed++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : `: got ${got}, want ${want}`}`); };
 
-async function open(viewport, mode) {
+async function open(viewport, mode, md) {
   const context = await browser.newContext({ viewport, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   await context.route(/^https?:/, (r) => r.abort());
   const page = await context.newPage();
   page.on("pageerror", (e) => check("no script error", e.message, ""));
   await page.setContent(`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>${LAYOUT}</style><div id="studio"></div>`);
   await page.addScriptTag({ content: outputFiles[0].text });
-  await page.evaluate((props) => window.mount(props), { html, mode });
+  await page.evaluate((props) => window.mount(props), { html: md ? editable : html, mode, md });
   const slides = await (await page.waitForSelector("iframe")).contentFrame();
   await slides.waitForFunction(() => !!window.webdeck);
   await page.waitForTimeout(100);
   const cdp = await context.newCDPSession(page);
   const send = (type, touchPoints) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints });
   const settle = () => page.waitForTimeout(150);
-  /** One finger from the middle of the slide by (dx, dy); with `second`, another finger stays down beside it. */
-  const swipe = async (dx, dy = 0, second = false) => {
-    const box = await page.locator("iframe").boundingBox();
+  /** One finger by (dx, dy) over the middle of the slide, or of `on`; with `second`, another finger stays down beside it. */
+  const swipe = async (dx, dy = 0, second = false, on = page.locator("iframe")) => {
+    const box = await on.boundingBox();
     const x = box.x + box.width / 2 - dx / 2, y = box.y + box.height / 2 - dy / 2;
     const at = (k) => [{ x: x + dx * k, y: y + dy * k, id: 0 }, ...(second ? [{ x: x + 5, y: y + 40, id: 1 }] : [])];
     await send("touchStart", at(0));
@@ -77,7 +81,7 @@ async function open(viewport, mode) {
     await settle();
   };
   const tap = async () => { const box = await page.locator("iframe").boundingBox(); await page.touchscreen.tap(box.x + box.width * 0.8, box.y + box.height / 2); await settle(); };
-  return { page, context, swipe, tap, shown: () => slides.evaluate(() => window.webdeck.index), selected: () => page.evaluate(() => (window.selected === null ? null : window.selected + 1)) };
+  return { page, slides, context, swipe, tap, shown: () => slides.evaluate(() => window.webdeck.index), selected: () => page.evaluate(() => (window.selected === null ? null : window.selected + 1)) };
 }
 
 try {
@@ -106,6 +110,28 @@ try {
     check(`${name}: a slide picked from the list is shown`, await s.shown(), 1);
     await s.swipe(160);
     check(`${name}: the first slide stays`, await s.shown(), 1);
+    await s.context.close();
+  }
+  {
+    const s = await open({ width: 390, height: 664 }, "present", MD);
+    await s.page.evaluate(() => window.select(3));
+    await s.page.waitForTimeout(400);
+    const text = s.slides.getByText("Write to us."), heading = s.slides.getByRole("heading", { name: "Contact" });
+    const editing = () => s.slides.evaluate(() => document.activeElement.isContentEditable && document.activeElement.textContent);
+    const { x, y, height } = await text.boundingBox();
+    await s.page.touchscreen.tap(x + 20, y + height / 2);
+    await s.page.waitForTimeout(150);
+    check("editing: a tap on a text edits it", await editing(), "Write to us.");
+    await s.swipe(160, 0, false, text);
+    check("editing: a swipe in that text stays on its slide", await s.shown(), 4);
+    check("editing: and the text is still being edited", await editing(), "Write to us.");
+    await s.swipe(160, 0, false, heading);
+    check("editing: a swipe beside that text changes the slide", await s.shown(), 3);
+    await s.page.evaluate(() => window.select(3));
+    await s.page.waitForTimeout(400);
+    await s.slides.evaluate(() => document.activeElement.blur());
+    await s.swipe(160, 0, false, text);
+    check("editing: a swipe over a text that is not being edited changes the slide", await s.shown(), 3);
     await s.context.close();
   }
   const s = await open({ width: 390, height: 664 }, "web");
