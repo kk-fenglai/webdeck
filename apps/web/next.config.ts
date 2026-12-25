@@ -1,9 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  // Dev only. The dev server runs on a remote box and is opened through its Tailscale address; without this Next serves
-  // the HTML but refuses the client scripts, so the page shows and nothing on it responds.
-  allowedDevOrigins: ["100.79.95.29"],
+  // Dev only. A dev server on a remote box is opened through that box's address; without it here Next serves the HTML but
+  // refuses the client scripts, so the page shows and nothing on it responds.
+  allowedDevOrigins: (process.env.DEV_ORIGINS ?? "").split(",").map((host) => host.trim()).filter(Boolean),
   transpilePackages: ["@webdeck/deck"],
   // Reports and proposals became one kind, slides: links already sent keep working. The query (?tab=…) is passed on.
   redirects: async () => ["/reports", "/decks", "/api/reports"].map((from) => ({

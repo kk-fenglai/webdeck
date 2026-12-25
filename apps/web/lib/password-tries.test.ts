@@ -144,7 +144,7 @@ test("the current password on the account page counts together with the sign-in 
   assert.deepEqual([await change(RIGHT), await move(RIGHT)], ["?pw=wait", "?em=wait"]);
   for (const query of [{ pw: "wait" }, { em: "wait" }] as Record<string, string>[]) {
     const { value } = await actAs("lin", () => Account({ searchParams: Promise.resolve(query) }), at);
-    assert.ok(JSON.stringify(value, (k, v) => (k === "_owner" || typeof v === "bigint" ? undefined : v)).includes("密码输错次数太多。请等 15 分钟再试。"), JSON.stringify(query));
+    assert.ok(JSON.stringify(value, (k, v) => (k === "_owner" || k === "type" || typeof v === "bigint" ? undefined : v)).includes("密码输错次数太多。请等 15 分钟再试。"), JSON.stringify(query));
   }
 });
 

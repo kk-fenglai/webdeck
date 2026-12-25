@@ -86,7 +86,7 @@ function errorFields(e: unknown): Fields {
 type Step =
   | "AI call failed" | "AI state" | "AI is unavailable: OPENAI_API_KEY is not set" | "AI is unavailable: the provider rejected OPENAI_API_KEY (HTTP 401)"
   | "chat turn" | "close pool" | "confirmation to the new sign-in address" | "connector" | "connector upload" | "delete stored file" | "failed" | "invite mail" | "invite refused" | "logRun"
-  | "mail is not configured: RESEND_API_KEY is not set" | "name page" | "notice to the old sign-in address" | "notify" | "page doc" | "page image" | "password tries" | "pdf export"
+  | "mail is not configured: RESEND_API_KEY is not set" | "name page" | "notice to the old sign-in address" | "notify" | "page doc" | "page image" | "password reset" | "password reset mail" | "password tries" | "pdf export"
   | "release page lock" | "revalidate after page rename" | "sign-in";
 
 /** Where it failed: ids, names from our own code and numbers. */
@@ -116,7 +116,7 @@ export function logFailure(step: Step, ...failure: [] | [e: unknown, at?: At]) {
 }
 
 /** Logs a mail that was not sent, or may not have been: `why` is what sendEmail gives, and names no address. */
-export function logMail(step: Extract<Step, "confirmation to the new sign-in address" | "invite mail" | "notice to the old sign-in address">, why: string) {
+export function logMail(step: Extract<Step, "confirmation to the new sign-in address" | "invite mail" | "notice to the old sign-in address" | "password reset mail">, why: string) {
   logFailure(step, withCode(new Error("not sent, or may not have been"), why));
 }
 
