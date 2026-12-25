@@ -29,8 +29,8 @@ h1 b{font-weight:600}
 export async function confirmEmailPage(found: ConfirmEmail): Promise<Response> {
   const { lang, t } = await getI18n();
   const [title, lead] = {
-    ok: [t("确认新的登录邮箱"), t("点「确认修改」后才会生效，以后就用这个邮箱登录 WebDeck。如果不是你本人操作，关掉这个页面即可，什么都不会改变。")],
-    changed: [t("登录邮箱已修改"), t("以后请用新邮箱登录 WebDeck。")],
+    ok: [t("确认新的登录邮箱"), t("点「确认修改」后才会生效，以后就用这个邮箱登录 Allpage。如果不是你本人操作，关掉这个页面即可，什么都不会改变。")],
+    changed: [t("登录邮箱已修改"), t("以后请用新邮箱登录 Allpage。")],
     expired: [t("确认链接已过期"), t("登录邮箱没有改变。要继续修改，请登录后到「个人账号」重新发起。")],
     taken: [t("这个邮箱已经被另一个账号使用"), t("登录邮箱没有改变。可以登录后到「个人账号」取消这次修改，再换一个邮箱。")],
     invalid: [t("这个确认链接已经失效"), t("这次修改可能已经取消，或者你后来又申请了一次。请登录后到「个人账号」查看现在的登录邮箱。")],
@@ -39,6 +39,6 @@ export async function confirmEmailPage(found: ConfirmEmail): Promise<Response> {
   const action = found.state === "ok"
     ? `<form method="post" action="${CONFIRM_EMAIL_PATH}"><input type="hidden" name="token" value="${escapeHtml(found.token)}"><button class="button" type="submit">${escapeHtml(t("确认修改"))}</button></form>`
     : `<a class="button" href="/settings/account">${escapeHtml(t("打开个人账号"))}</a>`;
-  return ownPage(`<!DOCTYPE html><html lang="${lang === "en" ? "en" : "zh-CN"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · WebDeck</title><style>${STYLE}</style></head>
-<body><main><p class="brand">WebDeck</p><h1>${heading}</h1><p class="lead">${escapeHtml(lead)}</p>${action}</main></body></html>`, { status: STATUS[found.state], headers: HEADERS });
+  return ownPage(`<!DOCTYPE html><html lang="${lang === "en" ? "en" : "zh-CN"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)} · Allpage</title><style>${STYLE}</style></head>
+<body><main><p class="brand">Allpage</p><h1>${heading}</h1><p class="lead">${escapeHtml(lead)}</p>${action}</main></body></html>`, { status: STATUS[found.state], headers: HEADERS });
 }

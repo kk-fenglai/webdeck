@@ -35,10 +35,10 @@ export const SETTINGS: Record<string, string> = {
   // the page the link in the confirmation email opens
   确认新的登录邮箱: "Confirm your new sign-in email",
   "把登录邮箱改成 {email}": "Change the sign-in email to {email}",
-  "点「确认修改」后才会生效，以后就用这个邮箱登录 WebDeck。如果不是你本人操作，关掉这个页面即可，什么都不会改变。": "Nothing changes until you press Confirm change. After that, this is the email you sign in to WebDeck with. If you did not ask for this, close this page and nothing will change.",
+  "点「确认修改」后才会生效，以后就用这个邮箱登录 Allpage。如果不是你本人操作，关掉这个页面即可，什么都不会改变。": "Nothing changes until you press Confirm change. After that, this is the email you sign in to Allpage with. If you did not ask for this, close this page and nothing will change.",
   确认修改: "Confirm change",
   登录邮箱已修改: "Sign-in email changed",
-  "以后请用新邮箱登录 WebDeck。": "Sign in to WebDeck with the new address from now on.",
+  "以后请用新邮箱登录 Allpage。": "Sign in to Allpage with the new address from now on.",
   确认链接已过期: "This confirmation link has expired",
   "登录邮箱没有改变。要继续修改，请登录后到「个人账号」重新发起。": "Your sign-in email has not changed. To change it, sign in and start again under My account.",
   这个邮箱已经被另一个账号使用: "Another account already uses this email",

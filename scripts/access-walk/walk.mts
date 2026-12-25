@@ -20,17 +20,17 @@ const t = (zh: string, more?: Record<string, string | number>) => translate(lang
 // The words as they were settled, not taken from the site's own list.
 const SAYS = {
   zh: {
-    tab: "确认新的登录邮箱 · WebDeck", ask: (email: string) => `把登录邮箱改成 ${email}`, button: "确认修改",
-    lead: "点「确认修改」后才会生效，以后就用这个邮箱登录 WebDeck。如果不是你本人操作，关掉这个页面即可，什么都不会改变。",
-    changed: ["登录邮箱已修改", "以后请用新邮箱登录 WebDeck。"], expired: ["确认链接已过期", "登录邮箱没有改变。要继续修改，请登录后到「个人账号」重新发起。"],
+    tab: "确认新的登录邮箱 · Allpage", ask: (email: string) => `把登录邮箱改成 ${email}`, button: "确认修改",
+    lead: "点「确认修改」后才会生效，以后就用这个邮箱登录 Allpage。如果不是你本人操作，关掉这个页面即可，什么都不会改变。",
+    changed: ["登录邮箱已修改", "以后请用新邮箱登录 Allpage。"], expired: ["确认链接已过期", "登录邮箱没有改变。要继续修改，请登录后到「个人账号」重新发起。"],
     taken: ["这个邮箱已经被另一个账号使用", "登录邮箱没有改变。可以登录后到「个人账号」取消这次修改，再换一个邮箱。"],
     invalid: ["这个确认链接已经失效", "这次修改可能已经取消，或者你后来又申请了一次。请登录后到「个人账号」查看现在的登录邮箱。"],
     sent: "确认邮件已发出。打开新邮箱里的链接并点「确认修改」后，登录邮箱才会修改。", mine: "只统计你能打开的内容。",
   },
   en: {
-    tab: "Confirm your new sign-in email · WebDeck", ask: (email: string) => `Change the sign-in email to ${email}`, button: "Confirm change",
-    lead: "Nothing changes until you press Confirm change. After that, this is the email you sign in to WebDeck with. If you did not ask for this, close this page and nothing will change.",
-    changed: ["Sign-in email changed", "Sign in to WebDeck with the new address from now on."], expired: ["This confirmation link has expired", "Your sign-in email has not changed. To change it, sign in and start again under My account."],
+    tab: "Confirm your new sign-in email · Allpage", ask: (email: string) => `Change the sign-in email to ${email}`, button: "Confirm change",
+    lead: "Nothing changes until you press Confirm change. After that, this is the email you sign in to Allpage with. If you did not ask for this, close this page and nothing will change.",
+    changed: ["Sign-in email changed", "Sign in to Allpage with the new address from now on."], expired: ["This confirmation link has expired", "Your sign-in email has not changed. To change it, sign in and start again under My account."],
     taken: ["Another account already uses this email", "Your sign-in email has not changed. Sign in, cancel this change under My account, and choose another address."],
     invalid: ["This confirmation link no longer works", "The change may have been cancelled, or you may have asked for another one since. Sign in to see your current sign-in email under My account."],
     sent: "Confirmation email sent. Your sign-in email changes once you open the link in the new inbox and press Confirm change.", mine: "Counts only what you can open.",
