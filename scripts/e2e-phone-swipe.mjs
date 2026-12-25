@@ -249,6 +249,8 @@ try {
   for (const [name, viewport] of [...PHONES, ["small phone", { width: 320, height: 480 }]]) {
     const s = await studio(viewport), at = `buttons, ${name}`;
     check(`${at}: none beside the web page`, await pager(s).count(), 0);
+    check(`web page, ${name}: no section list over it`, await s.slides.locator(".wd-nav").isVisible(), false);
+    if (out) await s.page.screenshot({ path: join(out, `web-${name.replace(" ", "-")}.png`) });
     await view(s, "Slides");
     await s.page.waitForTimeout(500);
     await s.find();
@@ -299,6 +301,7 @@ try {
   }
   {
     const s = await studio({ width: 1280, height: 800 }, true);
+    check("computer: the web page has its section list", await s.slides.locator(".wd-nav").isVisible(), true);
     await view(s, "Slides");
     await s.page.waitForTimeout(500);
     check("computer: no slide buttons", await s.page.getByRole("button", { name: /^(Previous|Next) slide$/ }).count(), 0);

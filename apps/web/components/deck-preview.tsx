@@ -187,6 +187,10 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
     // two frames: the runtime reveals the sections in view on the first one, still without motion
     win.requestAnimationFrame(() => win.requestAnimationFrame(() => doc.documentElement.classList.remove("wd-still")));
     if (web) {
+      // the page is laid out for a computer at any size, so only the window around it knows it is on a phone
+      const fit = () => doc.documentElement.classList.toggle("wd-on-phone", window.innerWidth < 1024);
+      fit();
+      win.addEventListener("resize", fit);
       win.addEventListener("scroll", () => {
         const index = (win.webdeck?.index ?? 1) - 1;
         const top = doc.getElementById(`slide-${index + 1}`)?.getBoundingClientRect().top;
@@ -316,7 +320,8 @@ const NO_KEYS = '<script>window.addEventListener("keydown",function(e){if(!e.met
 const SINGLE =
   "<style>.wd-progress,.wd-counter,.wd-notes-panel{display:none!important}.wd-step{opacity:1!important;transform:none!important}</style>" + NO_KEYS +
   '<script>["touchstart","touchend"].forEach(function(t){window.addEventListener(t,function(e){e.stopPropagation()},{capture:true,passive:true})});</script>';
-const WEB_SINGLE = "<style>.wd-counter{display:none!important}</style>" + NO_KEYS;
+// On a phone the runtime's section list is too small to read or press, and a thumb that lands on it opens it over the page.
+const WEB_SINGLE = "<style>.wd-counter,.wd-on-phone .wd-nav{display:none!important}</style>" + NO_KEYS;
 // Passes the runtime's ready event up to the iframe element. The load event comes later: after images, and after frames
 // the browser may paint in between.
 const BOOT_EVENT = "webdeck:boot";
