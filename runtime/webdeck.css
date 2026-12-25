@@ -48,8 +48,9 @@ body {
 .slide a { color: var(--wd-accent); }
 .slide code { font-family: var(--wd-mono); font-size: 0.85em; background: var(--wd-surface); padding: 2px 8px; border-radius: 6px; }
 .slide pre { background: var(--wd-surface); padding: 24px 28px; border-radius: 14px; overflow: auto; margin: 0 0 20px; }
-/* squeezed, a code box would hide its last lines inside itself */
-.slide > pre { flex-shrink: 0; }
+/* squeezed, a code box would hide its last lines inside itself; on paper the runtime sees to it */
+@media screen { .slide > pre { flex-shrink: 0; } }
+html.wd-measuring .slide > pre { flex-shrink: 0; }
 .slide pre code { background: none; padding: 0; font-size: 22px; line-height: 1.5; }
 .slide blockquote { margin: 0; padding-inline-start: 28px; border-inline-start: 6px solid var(--wd-accent); font-size: 36px; color: var(--wd-muted); }
 .slide blockquote p { font-size: inherit; }

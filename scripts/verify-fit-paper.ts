@@ -105,18 +105,57 @@ export async function paper(page: Page): Promise<string[]> {
       const h = s.querySelector("h2"), lines = [...s.querySelectorAll(".col")].filter((c) => getComputedStyle(c).visibility !== "hidden").map((c) => box(s, c.querySelector("h3,li")!).top);
       if (h && lines.length === 2 && Math.max(...lines) < box(s, h).bottom - 1) wrong.push("paper: columns cover the title");
     }
+    boxes(shown);
     dispatchEvent(new Event("afterprint"));
     if (deck.outerHTML !== was || document.querySelectorAll("style").length !== styles) wrong.push("paper: printing leaves something behind in the page");
+    // the most that fits in each: the lines end above the foot, and the box around them does not
+    const tight = [["code", "code"], ["columns", ".col ul"], ["table", "tbody"]].map(([name, what]) => {
+      const n = fits + names.indexOf(name), s = document.querySelectorAll<HTMLElement>(".slide")[n];
+      s.querySelectorAll("pre ~ p").forEach((e) => e.remove());
+      const lists = [...s.querySelectorAll(what)].map((e) => ({ e, all: name === "code" ? e.textContent!.split("\n") : [...e.children] }));
+      const set = (k: number) => lists.forEach(({ e, all }) => (name === "code" ? (e.textContent = all.slice(0, k).join("\n")) : e.replaceChildren(...(all as Element[]).slice(0, k))));
+      return { name, n, set, low: 1, high: Math.max(...lists.map((l) => l.all.length)) };
+    });
+    while (tight.some((t) => t.low < t.high)) {
+      const tried = tight.map((t) => { const k = Math.ceil((t.low + t.high) / 2); t.set(k); return k; }), unfit = window.webdeck.unfit().map((u) => u.slide - 1);
+      tight.forEach((t, i) => { if (unfit.includes(t.n)) t.high = tried[i] - 1; else t.low = tried[i]; });
+    }
+    tight.forEach((t) => t.set(t.low));
+    dispatchEvent(new Event("beforeprint"));
+    for (const { name, n } of tight) {
+      const on = [...document.querySelectorAll<HTMLElement>(".slide")].filter((s) => s.offsetHeight && +s.dataset.index! === n + 1);
+      if (on.length !== 1) wrong.push(`paper: ${name} that only just fits takes ${on.length} pages`);
+      boxes(on, " that only just fits");
+    }
+    dispatchEvent(new Event("afterprint"));
     return { wrong, pages };
+    /** No box with a background or a frame reaches into the footer, and none hides a line of code. */
+    function boxes(pages: HTMLElement[], which = "") {
+      for (const s of pages) for (const e of s.querySelectorAll<HTMLElement>("*")) {
+        const css = getComputedStyle(e);
+        if (!e.offsetHeight || css.display === "inline" || css.visibility === "hidden" || e.closest(".notes") || !(/^rgb\(/.test(css.backgroundColor) || /, 0?\.\d+\)$/.test(css.backgroundColor) || css.backgroundImage !== "none" || parseFloat(css.borderLeftWidth))) continue;
+        const clipped = parseFloat(/inset\(0px 0px ([\d.]+)/.exec(getComputedStyle(e.closest("table") ?? e).clipPath)?.[1] ?? "0"), bottom = box(s, e).bottom - clipped, name = `${names[+s.dataset.index! - fits - 1]}${which}`;
+        if (bottom > foot + 1.5) wrong.push(`paper: ${name}: the box of ${e.tagName} ends at ${Math.round(bottom)} and covers the footer from ${foot}`);
+        if (e.tagName !== "PRE") continue;
+        const range = document.createRange(), text = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+        let last = 0;
+        for (let n; (n = text.nextNode() as Text | null); ) { range.setStart(n, 0); range.setEnd(n, n.data.trimEnd().length); last = range.getBoundingClientRect().bottom - s.getBoundingClientRect().top; }
+        if (last > bottom + 1.5) wrong.push(`paper: ${name}: the last lines are hidden in their box`);
+        if (!which && bottom - last < parseFloat(css.paddingBottom) - 2) wrong.push(`paper: ${name}: the last line stands at the edge of its box`);
+      }
+    }
   }, { foot, names: NAMES, fits: FITS.length, slides: SLIDES });
   await page.emulateMedia({ media: null });
   return [...wrong, ...lines(pages, foot)];
 }
 
-/** The studio's export: the same pages, and the slides that take more than one. The theme of `html` has page numbers. */
+/** The studio's export: the same pages, and the slides that take more than one. The theme of `html` has page numbers, and it has a watermark. */
 export async function exported(html: string): Promise<string[]> {
   const { pdf, continued } = await renderPdf(html, async () => null), pages = await read(pdf), wrong = lines(pages, 674);
   if (!/20\.?w19;/i.test(pages.map((p) => p.text).join(""))) wrong.push("a numbered list does not count on");
+  // a watermark is no text in a PDF: it is a picture laid as tiles
+  const doc = await getDocumentProxy(new Uint8Array(pdf));
+  for (let n = 1; n <= doc.numPages; n++) if (!(await (await doc.getPage(n)).getOperatorList()).argsArray.some((a) => JSON.stringify(a)?.includes("TilingPattern"))) wrong.push(`page ${n} has no watermark`);
   if (!pages.at(-1)!.text.includes(String(SLIDES))) wrong.push(`the last slide, number ${SLIDES}, says ${pages.at(-1)!.text}`);
   const want = NAMES.flatMap((name, i) => (name === "alone" ? [] : [FITS.length + i + 1])).join();
   return continued.join() === want ? wrong : [...wrong, `says that ${continued} go on, not ${want}`];

@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { Page } from "playwright-core";
 import { buildDeck, type DeckData } from "../packages/deck/src/index.ts";
+import { protectHtml } from "../apps/web/lib/slides/sharing.ts";
 import { exported, inFrame, PAPER, paper } from "./verify-fit-paper.ts";
 
 const root = new URL("..", import.meta.url);
@@ -115,7 +116,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 const problems: string[] = [], started = Date.now();
 const rest = [
   { name: "public page", run: () => inFrame(browser, (md) => deckOf(md, "light")) },
-  { name: "export", run: () => exported(deckOf(PAPER, "signal")) },
+  { name: "export", run: () => exported(protectHtml(deckOf(PAPER, "signal"), { viewOnly: false, watermark: { name: "Ann Lin", date: "2031-05-06" } })) },
 ];
 const queue = [...slugs];
 await Promise.all([0, 1].map(async () => {

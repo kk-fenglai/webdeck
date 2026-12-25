@@ -239,14 +239,55 @@
       set.nodes.push(css);
     });
   }
+  // A box with a background, such as code or a column, reaches lower than its last line, and there it would cover the page number.
+  function boxed(e, css) { return css.display !== "inline" && (css.backgroundImage !== "none" || !/^transparent$|, 0\)$/.test(css.backgroundColor) || parseFloat(css.borderLeftWidth) > 0); }
+  /** How much of the boxes around a line comes below it. */
+  function under(e, page) {
+    for (var sum = 0, out = 0; e !== page; e = e.parentElement) {
+      var css = getComputedStyle(e);
+      if (css.display === "inline") continue;
+      sum += parseFloat(css.paddingBottom) + parseFloat(css.borderBottomWidth);
+      if (boxed(e, css)) out = sum;
+      sum += Math.max(0, parseFloat(css.marginBottom) || 0);
+    }
+    return out;
+  }
+  /** The boxes that reach below `limit`, and by how much. */
+  function lowBoxes(s, limit) {
+    var box = s.getBoundingClientRect(), k = box.width / s.offsetWidth || 1, out = [];
+    each(s.querySelectorAll("*"), function (e) {
+      var by = (e.getBoundingClientRect().bottom - box.top) / k - limit;
+      if (by > 1 && !e.closest("svg,.notes") && boxed(e, getComputedStyle(e)) && !placed(e, s)) out.push({ box: e, by: by });
+    });
+    return out;
+  }
+  /** Ends them at `limit`. Their lines end above it, so only empty room goes. */
+  function trim(low) {
+    low.forEach(function (l) {
+      var table = l.box.closest("table"), height = l.box.offsetHeight - l.by;
+      if (table) { table.style.clipPath = "inset(0 0 " + l.by + "px)"; return; }
+      l.box.style.boxSizing = "border-box";
+      l.box.style.height = height + "px";
+      l.box.style.overflow = "hidden";
+    });
+  }
+  /** On paper a code box gives way when the slide is full, and hides its last lines. */
+  function squeezes(s) {
+    if (!s.querySelector(":scope > pre")) return false;
+    var box = s.getBoundingClientRect(), k = box.width / s.offsetWidth || 1, end = H - parseFloat(getComputedStyle(s).paddingBottom);
+    return Array.prototype.some.call(s.children, function (c) { return (c.getBoundingClientRect().bottom - box.top) / k + parseFloat(getComputedStyle(c).marginBottom) > end + 0.5 && !placed(c, s); });
+  }
   /** Makes the pages of every slide that does not fit; `printed` says which those are and how many pages each takes. */
   function makePages() {
     var set = { id: "wd-set" + Date.now(), nodes: [], pages: slides.length };
     laidOut(function () {
-      printed = slides.filter(function (s) { return firstBelow(s, foot(s)); }).map(function (s) {
+      // a slide that fits, but whose box does not, is one page
+      var long = slides.map(function (s) { return !!firstBelow(s, foot(s)); });
+      printed = slides.filter(function (s, i) { return long[i] || squeezes(s) || lowBoxes(s, foot(s)).length; }).map(function (s) {
         var limit = foot(s), page = firstPage(s, set), n = 1, next;
         set.nodes.push(page);
-        for (; n < 99 && (next = goOn(page, limit)); n++) set.nodes.push(page = next);
+        for (; long[slides.indexOf(s)] && n < 99 && (next = goOn(page, limit)); n++) { trim(lowBoxes(page, limit)); set.nodes.push(page = next); }
+        trim(lowBoxes(page, limit));
         set.pages += n - 1;
         return { slide: slides.indexOf(s) + 1, pages: n };
       });
@@ -291,7 +332,8 @@
   /** Moves what is below `limit` to a new page behind this one; null when there is nothing. Columns go on side by side. */
   function goOn(page, limit) {
     var all = parts(page), cols = Array.prototype.filter.call(page.children, function (c) { return c.classList.contains("col"); });
-    var over = all.filter(function (p) { return p.bottom > limit + 1 && !placed(p.owner, page); });
+    all.forEach(function (p) { p.limit = limit - under(p.owner, page); });
+    var over = all.filter(function (p) { return p.bottom > p.limit + 1 && !placed(p.owner, page); });
     if (!over.length) return null;
     if (over.some(function (p) { return !cols.some(function (c) { return c.contains(p.node); }); })) cols = [];
     var next = page.cloneNode(false), moved = false;
@@ -313,7 +355,7 @@
   /** Takes out of `flow` what goes to the next page, cut between lines, rows, items and pictures. */
   function takeRest(flow, page, all, limit) {
     var mine = all.filter(function (p) { return flow.contains(p.node) && !placed(p.owner, page); });
-    var p = mine.filter(function (p) { return p.bottom > limit + 1; })[0];
+    var p = mine.filter(function (p) { return p.bottom > p.limit + 1; })[0];
     if (!p) return null;
     function comesBefore(node) { return function (q) { return !node.contains(q.node) && !!(q.node.compareDocumentPosition(node) & 4); }; }
     // a head without rows, or a list without items, does not stay behind
@@ -340,7 +382,7 @@
       }
     }
     if (!solid && (!lead || unit === p.node || unit.nodeType === 3)) {
-      at = above(p, limit);
+      at = above(p, p.limit);
       if (p.owner.closest("pre")) { if (at && p.node.data.charAt(at) === "\n") at++; }
       else while (at && /\s/.test(p.node.data.charAt(at))) at++;
     }
@@ -382,7 +424,7 @@
     while (box.parentNode !== flow) box = box.parentNode;
     var was = box.getBoundingClientRect(), k = page.getBoundingClientRect().width / page.offsetWidth || 1, width = box.offsetWidth;
     var centred = getComputedStyle(page).alignItems === "center";
-    function fits() { return !parts(page).some(function (p) { return box.contains(p.node) && p.bottom > limit + 1; }); }
+    function fits() { return !parts(page).some(function (p) { return box.contains(p.node) && p.bottom + under(p.owner, page) > limit + 1; }); }
     function size(z, w) {
       box.style.transform = "none";
       if (w) { box.style.maxWidth = "none"; box.style.width = w + "px"; }
