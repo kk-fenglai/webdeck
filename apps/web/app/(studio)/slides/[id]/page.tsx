@@ -114,7 +114,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
           actions={{ publish: publishSlides.bind(null, deck.id, publishMark(deck.markdown, data)), revoke: revokeSlidesLink }} canManage={access.level === "manage"} />,
         analytics: <AnalyticsPanel deck={deck} pub={pub ?? null} slideTitles={titled?.slideTitles ?? []} />,
         languages: <TranslationsPanel deck={deck} pub={pub ?? null} translations={translations} publishedLangs={publishedLangs}
-          msg={{ done: initialQuery.done, error: initialQuery.tab === "languages" ? errorInUrl(initialQuery.error) : null }} />,
+          msg={{ done: initialQuery.done, untranslated: initialQuery.untranslated, error: initialQuery.tab === "languages" ? errorInUrl(initialQuery.error) : null }} />,
       } : null}
     />
   );

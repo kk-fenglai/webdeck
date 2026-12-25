@@ -19,6 +19,7 @@ import { nextTitle, pageLang } from "@/lib/first-turn";
 import { keepVersion, revokePublication, snapshotLanguages } from "@/lib/publish";
 import { acquireLock, busyMessage, lockHolderName, lockState, releaseLock } from "@/lib/pages/lock";
 import { translateMarkdown } from "@/lib/ai/translate";
+import { untranslatedQuery, type Untranslated } from "@/lib/slides/untranslated";
 import { aiConfigured, describeAiError } from "@/lib/ai/client";
 import { publishFromForm } from "@/lib/slides/publish-form";
 import { saveInfo } from "@/lib/slides/info-form";
@@ -294,14 +295,15 @@ export async function earlierVersions(deckId: string, before: number): Promise<V
 // ---------- Translations: editing them spends AI quota, so they need 可编辑 ----------
 
 const languagesTab = (id: string, q: Record<string, string> = {}) => `/slides/${id}?${new URLSearchParams({ tab: "languages", ...q })}`;
-const languagesFailed = (id: string, e: Message) => `${languagesTab(id)}&${errorQuery(e)}`;
+const languagesFailed = (id: string, e: Message, q?: Record<string, string>) => `${languagesTab(id, q)}&${errorQuery(e)}`;
 const translateFailed = (e: unknown) => msg("translate.failed", { reason: describeAiError(e) });
 
-async function translateInto(m: Membership, deck: typeof decks.$inferSelect, lang: string) {
-  const { markdown, provider } = await translateMarkdown({ orgId: m.org.id, deckId: deck.id, userId: m.user.id, markdown: deck.markdown, from: deck.lang, to: lang });
+async function translateInto(m: Membership, deck: typeof decks.$inferSelect, lang: string): Promise<Untranslated> {
+  const { markdown, provider, untranslated } = await translateMarkdown({ orgId: m.org.id, deckId: deck.id, userId: m.user.id, markdown: deck.markdown, from: deck.lang, to: lang });
   const row = { markdown, sourceVersionId: deck.currentVersionId, stale: false, provider, updatedAt: new Date() };
   await db.insert(deckTranslations).values({ deckId: deck.id, lang, ...row })
     .onConflictDoUpdate({ target: [deckTranslations.deckId, deckTranslations.lang], set: row });
+  return { lang, texts: untranslated };
 }
 
 export async function translateSlides(formData: FormData) {
@@ -310,22 +312,24 @@ export async function translateSlides(formData: FormData) {
   const { m, deck } = await formTarget(id, "edit", "languages");
   if (!lang || lang === deck.lang) redirect(languagesTab(id));
   if (!aiConfigured()) redirect(languagesFailed(id, SITE_PROBLEM));
-  const failed = await translateInto(m, deck, lang).then(() => null, translateFailed);
-  if (failed) redirect(languagesFailed(id, failed));
+  const result = await translateInto(m, deck, lang).catch(translateFailed);
+  if ("code" in result) redirect(languagesFailed(id, result));
   revalidatePath(`/slides/${id}`);
-  redirect(languagesTab(id, { done: lang }));
+  redirect(languagesTab(id, { done: lang, ...untranslatedQuery(deck.markdown, [result]) }));
 }
 
 export async function translateAllStaleSlides(formData: FormData) {
   const id = String(formData.get("id"));
   const { m, deck } = await formTarget(id, "edit", "languages");
   const stale = await db.select({ lang: deckTranslations.lang }).from(deckTranslations).where(and(eq(deckTranslations.deckId, id), eq(deckTranslations.stale, true), ne(deckTranslations.lang, deck.lang)));
+  const results: Untranslated[] = [];
   for (const { lang } of stale) {
-    const failed = await translateInto(m, deck, lang).then(() => null, translateFailed);
-    if (failed) redirect(languagesFailed(id, failed));
+    const result = await translateInto(m, deck, lang).catch(translateFailed);
+    if ("code" in result) redirect(languagesFailed(id, result, untranslatedQuery(deck.markdown, results)));
+    results.push(result);
   }
   revalidatePath(`/slides/${id}`);
-  redirect(languagesTab(id, { done: "all" }));
+  redirect(languagesTab(id, { done: "all", ...untranslatedQuery(deck.markdown, results) }));
 }
 
 export async function removeSlidesTranslation(formData: FormData) {
