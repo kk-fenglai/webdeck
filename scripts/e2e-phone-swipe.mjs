@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Changes slides by touch on the studio canvas at iPhone size, with real touch input, then in the whole studio together
-// with undo and redo. Both are the app's own components, mounted without a server: the studio's server actions and the
-// router are stand-ins, and every save is accepted.
+// Changes slides by touch on the studio canvas at iPhone size, with real touch input, then in the whole studio: by swipe
+// and with the slide buttons, together with undo and redo. Both are the app's own components, mounted without a server:
+// the studio's server actions and the router are stand-ins, and every save is accepted.
 //   CHROMIUM_PATH=/path/to/chrome node --import tsx scripts/e2e-phone-swipe.mjs [--out dir]
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -31,7 +31,7 @@ const { outputFiles } = await bundle({
         const edit = md && { source, onSource, locked: false, undo: () => false, redo: () => false, save: () => {} };
         window.selected = current;
         window.select = setCurrent;
-        return <Canvas html={html} mode={mode} onMode={() => {}} current={current} onSelect={setCurrent} edit={edit} />;
+        return <Canvas html={html} mode={mode} onMode={() => {}} current={current} total={4} onSelect={setCurrent} edit={edit} />;
       }
       window.mount = (props) => createRoot(document.getElementById("studio")).render(<Studio {...props} />);`,
     resolveDir: web, loader: "tsx",
@@ -94,8 +94,8 @@ let failed = 0;
 const check = (name, got, want) => { const ok = got === want; if (!ok) failed++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : `: got ${got}, want ${want}`}`); };
 
 /** `script` mounted with `props` on a phone, and what a finger does there. */
-async function open(viewport, { script, css, props }) {
-  const context = await browser.newContext({ viewport, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+async function open(viewport, { script, css, props, desktop = false }) {
+  const context = await browser.newContext(desktop ? { viewport } : { viewport, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
   await context.route(/^https?:/, (r) => {
     const { host, pathname } = new URL(r.request().url());
     if (host !== "studio.test") return r.abort();
@@ -130,6 +130,9 @@ async function open(viewport, { script, css, props }) {
 }
 
 const canvas = (viewport, mode, md) => open(viewport, { script: outputFiles[0].text, css: LAYOUT, props: { html: md ? editable : html, mode, md } });
+const studio = (viewport, desktop) => open(viewport, { script: studioFiles[0].text, css: STYLES, props: { markdown: MD, themeCss: themeCss("vault") }, desktop });
+const view = (s, name) => s.page.getByRole("group", { name: "Preview mode" }).getByRole("button", { name }).click();
+const pager = (s) => s.page.getByRole("group", { name: "Change slide" });
 const PHONES = [["portrait", { width: 390, height: 664 }], ["landscape", { width: 844, height: 340 }]];
 
 try {
@@ -189,7 +192,7 @@ try {
     await s.context.close();
   }
   for (const [name, viewport] of PHONES) for (const mode of ["present", "web"]) {
-    const s = await open(viewport, { script: studioFiles[0].text, css: STYLES, props: { markdown: MD, themeCss: themeCss("vault") } });
+    const s = await studio(viewport);
     const at = `studio, ${name}, ${mode === "web" ? "web page" : "slides"}`;
     // the preview is loaded again after undo and redo, a moment later
     const settle = async () => { await s.page.waitForTimeout(700); await s.slides.waitForFunction(() => !!window.webdeck); };
@@ -241,6 +244,65 @@ try {
         check(`${at}: ${label.toLowerCase()} scrolls to the text`, `${await last()} ${await inView()}`, `${want} true`);
       }
     }
+    await s.context.close();
+  }
+  for (const [name, viewport] of [...PHONES, ["small phone", { width: 320, height: 480 }]]) {
+    const s = await studio(viewport), at = `buttons, ${name}`;
+    check(`${at}: none beside the web page`, await pager(s).count(), 0);
+    await view(s, "Slides");
+    await s.page.waitForTimeout(500);
+    await s.find();
+    const [up, down] = ["Previous slide", "Next slide"].map((n) => pager(s).getByRole("button", { name: n, exact: true }));
+    const picked = () => s.page.evaluate(() => [...document.querySelectorAll("aside nav button")].findIndex((b) => b.getAttribute("aria-current") === "true") + 1);
+    const state = async () => `${await s.shown()}, ${await picked()}, ${await pager(s).locator("span").textContent()}, ${await up.isEnabled()}, ${await down.isEnabled()}`;
+    const press = async (b) => { const r = await b.boundingBox(); await s.page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2); await s.page.waitForTimeout(200); };
+    const [a, b, group, slide] = await Promise.all([up, down, pager(s), s.page.locator("iframe")].map((l) => l.boundingBox()));
+    check(`${at}: each is at least 44 pixels`, Math.min(a.width, a.height, b.width, b.height) >= 44, true);
+    check(`${at}: they stand clear of the slide`, group.x >= slide.x + slide.width || group.y >= slide.y + slide.height, true);
+    check(`${at}: at the bottom right, inside the screen`, b.x > viewport.width / 2 && b.y > viewport.height / 2 && b.x + b.width <= viewport.width && b.y + b.height <= viewport.height, true);
+    if (out) await s.page.screenshot({ path: join(out, `buttons-${name.replace(" ", "-")}.png`) });
+    check(`${at}: on the first slide only the next one can be had`, await state(), "1, 0, 1 / 4, false, true");
+    await press(up);
+    check(`${at}: a press on the grey one changes nothing`, await s.shown(), 1);
+    await press(down);
+    check(`${at}: next`, await state(), "2, 2, 2 / 4, true, true");
+    await s.swipe(-140);
+    check(`${at}: a swipe counts too`, await state(), "3, 3, 3 / 4, true, true");
+    await press(down);
+    check(`${at}: the last slide`, await state(), "4, 4, 4 / 4, true, false");
+    await press(down);
+    check(`${at}: stays`, await state(), "4, 4, 4 / 4, true, false");
+    const cdp = await s.context.newCDPSession(s.page);
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
+    await s.page.waitForTimeout(200);
+    const low = await down.boundingBox();
+    check(`${at}: above the bar at the bottom of an iPhone`, low.y + low.height <= viewport.height - 34, true);
+    await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: {} });
+    if (name !== "small phone") {
+      const text = await s.slides.getByText("Write to us.").boundingBox();
+      await s.page.touchscreen.tap(text.x + 10, text.y + text.height / 2);
+      await s.page.keyboard.press("End");
+      await s.page.keyboard.type(" Today");
+      await press(up);
+      await s.page.waitForTimeout(700);
+      check(`${at}: a press while a text is being edited`, await state(), "3, 3, 3 / 4, true, true");
+      for (const [label, want] of [["Undo", "Write to us."], ["Redo", "Write to us. Today"]]) {
+        await s.page.getByRole("button", { name: label, exact: true }).tap();
+        await s.page.waitForTimeout(700);
+        await s.slides.waitForFunction(() => !!window.webdeck);
+        check(`${at}: ${label.toLowerCase()} shows its slide`, `${await s.slides.evaluate(() => [...document.querySelectorAll("section.slide")].at(-1).querySelector("p").textContent)} ${await state()}`, `${want} 4, 4, 4 / 4, true, false`);
+        await press(up);
+        check(`${at}: previous after ${label.toLowerCase()}`, await state(), "3, 3, 3 / 4, true, true");
+      }
+    }
+    await s.context.close();
+  }
+  {
+    const s = await studio({ width: 1280, height: 800 }, true);
+    await view(s, "Slides");
+    await s.page.waitForTimeout(500);
+    check("computer: no slide buttons", await s.page.getByRole("button", { name: /^(Previous|Next) slide$/ }).count(), 0);
+    if (out) await s.page.screenshot({ path: join(out, "computer.png") });
     await s.context.close();
   }
 } finally {
