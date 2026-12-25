@@ -326,9 +326,11 @@ const LINES: [name: string, rows: (string | number | null)[][], hidden: (string 
   ["names that carry a year, a month or a quantity", [["售价", 4.35], ["2026年成本", 2.83], ["9月成本", 2.95], ["100件成本", 2.71], ["2026 cost", 2.61]], [2.83, 2.95, 2.71, 2.61], [4.35]],
   ["a name and its figure in one cell", [["售价", 4.35], ["成本 2.83", "含税"], ["成本：2.95"], ["2.71 成本"]], ["成本 2.83", "成本：2.95", "2.71 成本"], [4.35]],
   ["a trade term right beside the name says which cost it is", [["售价", 4.35], ["成本", "EXW", 2.83], ["采购价", "FOB", "-", 2.71], ["底价", "CIF Hamburg", 2.95]], ["EXW", 2.83, "FOB", 2.71, "CIF Hamburg", 2.95], [4.35]],
-  ["a trade term after anything else is the next name", [["成本", 2.71, "EXW", 4.35], ["底价", "-", "FOB", 4.45], ["进价", 2.61, "CIF", 4.55]], [2.71, "-", 2.61], ["EXW", 4.35, "FOB", 4.45, "CIF", 4.55]],
+  ["a trade term after anything else is the next name", [["成本", 2.71, "EXW", 4.35], ["底价", "约 3 元", "FOB", 4.45], ["进价", 2.61, "CIF", 4.55]], [2.71, "约 3 元", 2.61], ["EXW", 4.35, "FOB", 4.45, "CIF", 4.55]],
   ["a trade term after an empty cell is the next name", [["成本", null, "EXW", 4.35], ["底价", 2.71, null, null]], [2.71], ["EXW", 4.35]],
   ["any other name right beside an internal one is the next name", [["成本", "售价", 4.35], ["底价", "数量", 500]], [], [4.35, 500]],
+  ["blocks side by side, each with its currency", [["售价", "USD", 4.35, "成本", "USD", 2.83], ["数量", 500, "pcs", "毛利", "USD", 1.52]], [2.83, 1.52], [4.35, 500]],
+  ["a price, and a cost inside a text, over a quantity", [["型号", "K-200", "成本", "约 3 元"], ["数量", 500]], ["约 3 元"], ["K-200", 500]],
   ["a line whose neighbours have names of their own kind", [["开模费", 300, 310], ["成本", "-", 2.83], ["打样", 80, 90]], ["-", 2.83], [300, 310, 80, 90]],
 ];
 for (const [name, rows, hidden, shown] of LINES) test(`left out of a line: ${name}`, () => {
@@ -355,6 +357,8 @@ test("names on top: the header row and the other columns are sent as they are", 
   sent([["型号", "成本", "品质", "100pcs", "2025年销量"], ["VB-500", null, "A级", 4.35, 900], ["VB-600", 2.83, "B级", 4.5, 800]], "品质", "100pcs", "2025年销量", "A级", 4.35, 900, "B级", 4.5, 800);
   sent([["款式", "成本", "品质", "100pcs"], ["A1", "待定", "A级", 4.35], ["A2", 2.83, "B级", 4.5]], "品质", "100pcs", "A级", 4.35, "B级", 4.5);
   sent([["型号", "成本", "品质", "100pcs"], ["VB-500", "待定", "A级", 4.35], ["VB-600", "见附件", "B级", 4.5]], "品质", "100pcs", "A级", 4.35, "B级", 4.5);
+  sent([["型号", "成本", "品质", "100pcs"], ["VB-500", null, "A级", 4.35]], "品质", "100pcs", "A级", 4.35);
+  sent([["型号", "成本", "品质", "100pcs"], ["VB-500", "EXW", "A级", 4.35], ["VB-600", "USD", "B级", 4.5]], "品质", "100pcs", "A级", 4.35, "B级", 4.5);
   sent([["型号", "成本", "备注", "2025年销量"], ["VB-500", "待定", "热销", 900]], "备注", "2025年销量", "热销", 900);
 });
 
