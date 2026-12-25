@@ -25,8 +25,8 @@ const LONG: Record<string, string> = {
   chart: `## Chart\n\n${dots(6)}\n\n{{chart:bar}}\n\nAfter it`,
   row: `## Row\n\n| Model | Text |\n| --- | --- |\n| r1 | short |\n| r2 | ${words(90)} |\n| r3 | short |`,
   picture: `## Picture\n\n${dots(5)}\n\n${picture(1200)}\n\nAfter it`,
-  // it has room on a page, but not under the title
-  whole: `## Whole\n\nBefore it\n\n${picture(540)}`,
+  // it has room on a page, but not under its titles
+  whole: `## Whole\n\n### Under two titles\n\n${picture(540)}`,
 };
 const NAMES = Object.keys(LONG), join = (slides: string[]) => slides.join("\n\n---\n\n");
 export const PAPER = join([...FITS, ...Object.values(LONG), "## End"]);
@@ -97,6 +97,7 @@ export async function paper(page: Page): Promise<string[]> {
     const small = shown.flatMap((s) => [...s.children].filter((e) => /scale/.test((e as HTMLElement).style.transform)).map((e) => ({ name: names[+s.dataset.index! - fits - 1], ...box(s, e) })));
     if (small.map((s) => s.name).join() !== "row,picture") wrong.push(`paper: made smaller: ${small.map((s) => s.name)}`);
     if (small.some((s) => s.h < 380)) wrong.push(`paper: smaller than needed: ${small.map((s) => Math.round(s.h))}`);
+    if (!of("columns").slice(0, 2).every((s) => /w\d+;/.test(s.textContent!) && /z\d+;/.test(s.textContent!))) wrong.push("paper: columns do not go on side by side");
     for (const s of of("columns")) {
       const h = s.querySelector("h2"), lines = [...s.querySelectorAll(".col")].filter((c) => getComputedStyle(c).visibility !== "hidden").map((c) => box(s, c.querySelector("h3,li")!).top);
       if (h && lines.length === 2 && Math.max(...lines) < box(s, h).bottom - 1) wrong.push("paper: columns cover the title");
@@ -109,10 +110,11 @@ export async function paper(page: Page): Promise<string[]> {
   return [...wrong, ...lines(pages, foot)];
 }
 
-/** The studio's export: the same pages, and the slides that take more than one. */
+/** The studio's export: the same pages, and the slides that take more than one. The theme of `html` has page numbers. */
 export async function exported(html: string): Promise<string[]> {
   const { pdf, continued } = await renderPdf(html, async () => null), pages = await read(pdf), wrong = lines(pages, 674);
-  if (!/20\.w19;/.test(pages.map((p) => p.text).join(""))) wrong.push("a numbered list does not count on");
+  if (!/20\.?w19;/i.test(pages.map((p) => p.text).join(""))) wrong.push("a numbered list does not count on");
+  if (!pages.at(-1)!.text.includes(String(SLIDES))) wrong.push(`the last slide, number ${SLIDES}, says ${pages.at(-1)!.text}`);
   const want = NAMES.map((_, i) => FITS.length + i + 1).join();
   return continued.join() === want ? wrong : [...wrong, `says that ${continued} go on, not ${want}`];
 }
@@ -149,7 +151,8 @@ export async function inFrame(browser: Browser, build: (md: string) => string): 
       await slides.evaluate(() => window.webdeck.setMode("present"));
       says(JSON.stringify(await text()) === JSON.stringify(ready.map((p) => p.text)), "printed after the reader began to present, it is not the same");
       // a font that arrives late: letters of another size, printed at once and again when it has settled
-      const bigger = await slides.evaluate(() => { document.head.appendChild(document.createElement("style")).textContent = ".slide li, .slide p { font-size: 36px !important; }"; document.fonts.dispatchEvent(new Event("loadingdone")); return window.webdeck.printed.reduce((a, p) => a + p.pages - 1, window.webdeck.total); });
+      const { bigger, kept } = await slides.evaluate(() => { document.head.appendChild(document.createElement("style")).textContent = ".slide li, .slide p { font-size: 36px !important; }"; document.fonts.dispatchEvent(new Event("loadingdone")); const { printed, total } = window.webdeck, further = printed.reduce((a, p) => a + p.pages - 1, 0); return { bigger: total + further, kept: document.querySelectorAll(".wd-page").length > further }; });
+      says(kept, "the pages that the page around still counts on are gone at once");
       const early = await text();
       says(bigger > n && [n, bigger].includes(early.length) && early.every(Boolean) && marks(early.join(""), "z") === marks(FEW, "z"), `printed just as a font arrives: ${early.length} pages, ${early.filter((t) => !t).length} empty`);
       await heard(bigger);

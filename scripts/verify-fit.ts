@@ -115,7 +115,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 const problems: string[] = [], started = Date.now();
 const rest = [
   { name: "public page", run: () => inFrame(browser, (md) => deckOf(md, "light")) },
-  { name: "export", run: () => exported(deckOf(PAPER, "light")) },
+  { name: "export", run: () => exported(deckOf(PAPER, "signal")) },
 ];
 const queue = [...slugs];
 await Promise.all([0, 1].map(async () => {
