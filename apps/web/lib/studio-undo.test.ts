@@ -24,8 +24,12 @@ before(async () => {
   await db.insert(members).values(["u1", "u2"].map((userId) => ({ orgId: "org", userId, role: "admin" as const })));
 });
 
+/** Closes the studio of before and waits for what it still saves: every studio here has the same slides. */
+let close = async () => {};
+
 /** Somebody at the studio. `box` keeps an undo of its own that knows nothing of what the studio puts into the box: over a text it did not make, it puts the old one behind it. */
 async function sits(lang: "en" | "zh" = "en") {
+  await close();
   await db.delete(decks);
   await db.insert(decks).values({ id: "d1", orgId: "org", ownerId: "u1", kind: "slides", title: "报价", lang: "zh-CN", theme: "vault", markdown: deck(A, B, C), visibility: "org" });
   // version 1 is the text the studio opens with
@@ -33,6 +37,7 @@ async function sits(lang: "en" | "zh" = "en") {
   const turn = async (slides: string[]) => saveTurn({ deck: (await db.select().from(decks))[0], org, userId: "u1", instruction: "change it", slideIndex: null, slides, values: [], charts: [], reply: "ok", lang: null, noticeLang: "en", rejected: [], userText: "" });
   await turn([A, B, C]);
   const tab = await openTab("slides", { markdown: deck(A, B, C) }, { search: "?tab=text", lang });
+  close = async () => { await tab.leave(); for (const end = Date.now() + 2000; tab.session.items.size && Date.now() < end;) await new Promise((r) => setTimeout(r, 20)); };
   const back: { was: string; is: string }[] = [];
   let forth: typeof back = [];
   const value = () => tab.slideBox().props.value as string;
@@ -56,6 +61,8 @@ async function sits(lang: "en" | "zh" = "en") {
     await puts(value() === is ? was : value() + was, shiftKey ? "historyRedo" : "historyUndo");
   };
   const makes = async (text: string, inputType: string, data: string | null = null) => { back.push({ was: value(), is: text }); forth = []; await puts(text, inputType, data); };
+  /** Waits until the AI's turn, or going back to a version, is over: nothing can be undone before. */
+  const done = async () => { for (const end = Date.now() + 5000; /^(The AI is writing|AI 正在写|Restoring a version|正在回退)/.test(String(tab.attr(lang === "en" ? "Undo" : "撤销", "title")));) { assert.ok(Date.now() < end, "it is not done"); await tab.does(() => new Promise((r) => setTimeout(r, 40))); } };
   Object.assign(document, { queryCommandEnabled: (c: string) => (c === "undo" ? back : forth).length > 0 });
   return {
     tab, value,
@@ -76,12 +83,13 @@ async function sits(lang: "en" | "zh" = "en") {
     /** The AI is asked for something and writes `markdown`. */
     ai: async (markdown: string) => {
       tab.answers.push(async () => {
-        const done = await turn(reportSlides(markdown));
-        return { events: [{ event: "turn", data: { messageId: "m" } }, { event: "reply", data: { text: "ok" } }, { event: "done", data: { ...done, mark: markOf(done.markdown) } }] };
+        const saved = await turn(reportSlides(markdown));
+        return { events: [{ event: "turn", data: { messageId: "m" } }, { event: "reply", data: { text: "ok" } }, { event: "done", data: { ...saved, mark: markOf(saved.markdown) } }] };
       });
       await tab.press("AI");
       await tab.type(lang === "en" ? "change it" : "改一下");
       await tab.send();
+      await done();
       await tab.press(lang === "en" ? "Advanced" : "高级");
     },
     /** The version list's button for going back to version `n`. */
@@ -93,7 +101,7 @@ async function sits(lang: "en" | "zh" = "en") {
       await tab.press(lang === "en" ? "More" : "更多");
       await tab.press(lang === "en" ? "Versions" : "版本");
       await tab.press(lang === "en" ? "Restore this version" : "回退到这版");
-      for (const end = Date.now() + 5000; /^(Restoring a version|正在回退)/.test(String(tab.attr(lang === "en" ? "Undo" : "撤销", "title")));) { assert.ok(Date.now() < end, "it is not restored"); await tab.does(() => new Promise((r) => setTimeout(r, 40))); }
+      await done();
     },
     picks: tab.pick,
     composes: (text: string) => tab.does(() => { const box = Object.assign(tab.slideBox(), { selectionStart: value().length, selectionEnd: value().length }), e = { target: box, currentTarget: box, nativeEvent: { inputType: "insertCompositionText", isComposing: true } }; tab.focus(box); (box.props.onCompositionStart as (e: object) => void)(e); Object.assign(box, { value: text }); box.props.onChange!(e); }),
