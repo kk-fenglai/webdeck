@@ -47,8 +47,8 @@ beforeEach(async () => {
 
 type Says = { error: string } | null | undefined;
 /** Uses the sign-in form. True when that signed in, else what the form says. */
-async function signsIn(email: string, password: string, from = OFFICE, lang = "zh") {
-  const { value, to } = await actAs("", () => login.passwordLogin(null, form({ email, password })), { session: "", headers: { "x-forwarded-for": from }, cookies: { lang } });
+async function signsIn(email: string, password: string, from: string | Record<string, string> = OFFICE, lang = "zh") {
+  const { value, to } = await actAs("", () => login.passwordLogin(null, form({ email, password })), { session: "", headers: typeof from === "string" ? { "x-forwarded-for": from } : from, cookies: { lang } });
   return to ? true : (value as Says)!.error;
 }
 const inTurn = async <T,>(times: number, run: () => Promise<T>) => { const out: T[] = []; for (let i = 0; i < times; i++) out.push(await run()); return out; };
@@ -83,6 +83,16 @@ test("someone else in the same office signs in, and so does the same person else
   await inTurn(11, () => signsIn("lin@example.com", "no"));
   assert.equal(await signsIn("wei@example.com", RIGHT), true);
   assert.equal(await signsIn("lin@example.com", RIGHT, HOME), true);
+});
+
+test("visitors who come through our own proxy do not wait for each other", async () => {
+  process.env.PROXY_SECRET = "made-up-for-this-test";
+  try {
+    const through = (visitor: string) => ({ "x-forwarded-for": "192.0.2.1", "x-allpage-proxy": "made-up-for-this-test", "x-allpage-visitor": visitor });
+    await inTurn(10, () => signsIn("lin@example.com", "no", through(OFFICE)));
+    assert.match(String(await signsIn("lin@example.com", RIGHT, through(OFFICE))), WAIT);
+    assert.equal(await signsIn("lin@example.com", RIGHT, through(HOME)), true);
+  } finally { delete process.env.PROXY_SECRET; }
 });
 
 test("one IPv6 network counts as one, however many addresses it has", async () => {
