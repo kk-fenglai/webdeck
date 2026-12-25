@@ -221,13 +221,12 @@
     });
     keepClear();
   }
-  // The page number and "more below" keep their size when the slide is scaled, so on a small screen they cover more of
-  // it. BELOW_H is where the top of "more below" stands (its bottom, height).
-  var BELOW_H = 14 + 29;
+  // The page number, and "more below" of the same height, keep their size when the slide is scaled: on a small screen they
+  // cover more of it.
   function keepClear() {
     if (mode !== "present") return;
     var scale = Math.min(window.innerWidth / W, window.innerHeight / H), bottom = (window.innerHeight + H * scale) / 2;
-    tail = Math.max(H - foot(slides[index]), (bottom - Math.min(counter.getBoundingClientRect().top, window.innerHeight - BELOW_H)) / scale + 4);
+    tail = Math.max(H - foot(slides[index]), (bottom - counter.getBoundingClientRect().top) / scale + 4);
     root.style.setProperty("--wd-tail", tail + "px");
     showBelow();
   }
@@ -238,7 +237,9 @@
     if (!max || (dir > 0 ? at >= max - 2 : at <= 2)) return false;
     var line = dir > 0 && firstBelow(s, at + H - tail);
     if (dir > 0 && !line) return false;
-    s.scrollTo({ top: line && line.top - 40 > at + 8 ? line.top - 40 : at + dir * page, behavior: "instant" });
+    var to = line && line.top - 40 > at + 8 ? line.top - 40 : at + dir * page;
+    // a last bit of the way back is not worth a press of its own
+    s.scrollTo({ top: dir < 0 && to < 80 ? 0 : to, behavior: "instant" });
     showBelow();
     return true;
   }

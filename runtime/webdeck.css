@@ -91,8 +91,8 @@ body.wd-present .slide.wd-active { opacity: 1; visibility: visible; }
   /* squeezed, a code box would hide its last lines inside itself */
   html.wd-measuring .slide > pre, body.wd-present .slide > pre { flex-shrink: 0; }
   body.wd-present .slide.wd-long {
-    overflow: hidden auto; justify-content: flex-start; align-content: start; padding-bottom: var(--wd-tail, 46px) !important;
-    scrollbar-width: none; overscroll-behavior: contain;
+    overflow: hidden auto; justify-content: flex-start; align-content: start; scrollbar-width: none;
+    padding-bottom: var(--wd-tail, 46px) !important;
   }
   body.wd-present .slide.wd-long::-webkit-scrollbar { display: none; }
   /* the second row takes the height of its columns, also of one a theme stretches over both rows; the heading's row keeps its own */
