@@ -72,7 +72,7 @@ jobs:
         run: |
           export HOW=${GROUP%-*}
           # The shell of a step ends at the first command that fails, and a round with a red check is one: hence "|| true".
-          one() { end=$((SECONDS + 1080)); n=0; while [ $SECONDS -lt $end ]; do n=$((n+1)); DEBUG=pw:protocol DEBUG_FILE=/tmp/wire-$1.txt ROUND=-$1-$n node --import tsx scripts/signup-walk/walk.mts firefox $2 $3 > /tmp/round-$1-$n.txt 2>&1 || true; [ "$(grep -c "^PRESS" /tmp/round-$1-$n.txt)" -ge 7 ] || { echo "SHORT round $1-$n: $(grep -c "^PRESS" /tmp/round-$1-$n.txt)"; [ $n -gt 1 ] || { cut -c1-500 /tmp/round-$1-$n.txt | tail -25; touch /tmp/stop; }; }; [ ! -f /tmp/stop ] || break; done; }
+          one() { end=$((SECONDS + 1080)); n=0; while [ $SECONDS -lt $end ]; do n=$((n+1)); DEBUG=pw:protocol DEBUG_FILE=/tmp/wire-$1.txt ROUND=-$1-$n node --import tsx scripts/signup-walk/walk.mts firefox $2 $3 > /tmp/round-$1-$n.txt 2>&1 || true; [ "$(grep "^PRESS" /tmp/round-$1-$n.txt | grep -cv "THIS [^;]*unknown")" -ge 7 ] || { echo "SHORT round $1-$n: $(grep -c "^PRESS" /tmp/round-$1-$n.txt)"; [ $n -gt 1 ] || { cut -c1-500 /tmp/round-$1-$n.txt | tail -25; touch /tmp/stop; }; }; [ ! -f /tmp/stop ] || break; done; }
           one a phone zh & one b phone en & one c phone zh & one d phone en & wait
           cat /tmp/round-*.txt > /tmp/all.txt; echo "ASKED $GROUP: $(grep -c '^asked' /tmp/all.txt), recorded $(grep -c '^PRESS' /tmp/all.txt), lost $(grep -c '^PRESS.* LOST ' /tmp/all.txt)"
           grep "^checks" /tmp/all.txt | sed -E 's/\(.*\)//' | sort | uniq -c; grep "^FAIL" /tmp/all.txt | sed -E 's/firefox-phone-[a-z0-9-]+//g' | cut -c1-170 | sort | uniq -c | sort -rn | head -20

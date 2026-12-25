@@ -55,12 +55,13 @@ async function device() {
   const context = await browser.newContext({ viewport, timezoneId: "Asia/Shanghai", locale: lang === "en" ? "en-GB" : "zh-CN", ...(phone ? { hasTouch: true, ...(engine === "firefox" ? {} : { isMobile: true }) } : {}) });
   await context.route((u: URL) => u.origin !== site, (route: any) => route.abort());
   await context.addInitScript(() => { const l: string[] = (window as any).walkSaw = [`listening from ${Math.round(performance.now())}, page began at ${new Date(performance.timeOrigin).toISOString().slice(11)}`]; for (const e of ["pointermove", "pointerdown", "mousedown", "pointerup", "mouseup", "click", "submit", "invalid"]) window.addEventListener(e, (x) => l.push(`${e} on ${(x.target as Element)?.tagName} at ${Math.round(performance.now())}`), true); });
-  await context.addInitScript(() => {
-    const l: { t: number; what: string }[] = (window as any).walkFocus = [], now = () => performance.timeOrigin + performance.now();
-    let last = ""; const look = () => { const is = `${document.hasFocus() ? "focused" : "not focused"}/${document.visibilityState}`; if (is !== last) l.push({ t: now(), what: last = is }); };
+  // As text: tsx puts a helper of its own into named functions, and the browser does not have it.
+  await context.addInitScript({ content: `(() => {
+    const l = window.walkFocus = [], now = () => performance.timeOrigin + performance.now();
+    let last = ""; const look = () => { const is = (document.hasFocus() ? "focused" : "not focused") + "/" + document.visibilityState; if (is !== last) l.push({ t: now(), what: last = is }); };
     look(); setInterval(look, 25);
     for (const e of ["focus", "blur"]) window.addEventListener(e, (x) => { if (x.target === window) l.push({ t: now(), what: e }); }, true);
-  });
+  })()` });
   await context.addCookies([["lang", lang], ["tz", "Asia/Shanghai"]].map(([name, value]) => ({ name, value, url: site })));
   return tab(context, site);
 }
