@@ -68,20 +68,14 @@ export async function TranslationsPanel({ deck, pub, translations, publishedLang
           {(ai === "unconfigured" || (ai === "down" && !msg?.error)) && <span className="text-xs font-semibold">{sentence(lang, SITE_PROBLEM)}</span>}
         </form>
       </section>
-      <aside className="grid gap-6 border-t border-line pt-5 text-sm text-muted sm:grid-cols-2">
-        <div>
-          <div className="label mb-2 text-text">{t("规则")}</div>
-          <ul className="list-disc space-y-1 pl-4">
-            <li>{t("术语表里的词在所有语言中保持一致；数字、单位、链接、来源标签和「待补充」占位不会被翻译改动。")}</li>
-            <li>{t("主语言改动后，所有翻译标记为「需要同步翻译」，一键同步即可。")}</li>
-            <li>{t("阅读端按浏览器语言自动选择，顶部药丸可切换；阿拉伯语自动右到左排版。")}</li>
-            <li>{t("发布时会把所有翻译一起上线；之后新增的翻译用「同步到线上链接」推送。")}</li>
-          </ul>
-        </div>
-        <div>
-          <div className="label mb-2 text-text">{t("成本")}</div>
-          <p>{t("翻译使用 OPENAI_MODEL 指定的模型。一份 8 页幻灯片一种语言约几千 token。")}</p>
-        </div>
+      <aside className="border-t border-line pt-5 text-sm text-muted">
+        <div className="label mb-2 text-text">{t("规则")}</div>
+        <ul className="list-disc space-y-1 pl-4">
+          <li>{t("术语表里的词在所有语言中保持一致；数字、单位、链接、来源标签和「待补充」占位不会被翻译改动。")}</li>
+          <li>{t("主语言改动后，所有翻译标记为「需要同步翻译」，一键同步即可。")}</li>
+          <li>{t("阅读端按浏览器语言自动选择，顶部药丸可切换；阿拉伯语自动右到左排版。")}</li>
+          <li>{t("发布时会把所有翻译一起上线；之后新增的翻译用「同步到线上链接」推送。")}</li>
+        </ul>
       </aside>
     </div>
   );

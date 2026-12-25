@@ -163,6 +163,4 @@ export const DECK: Record<string, string> = {
   "主语言改动后，所有翻译标记为「需要同步翻译」，一键同步即可。": "When the main language changes, every translation is marked “needs re-translating” — sync them in one click.",
   "阅读端按浏览器语言自动选择，顶部药丸可切换；阿拉伯语自动右到左排版。": "The reader picks the browser language and offers a switch at the top; Arabic is laid out right-to-left.",
   "发布时会把所有翻译一起上线；之后新增的翻译用「同步到线上链接」推送。": "Publishing takes all translations live; push later ones with “Push language versions to the live link”.",
-  成本: "Cost",
-  "翻译使用 OPENAI_MODEL 指定的模型。一份 8 页幻灯片一种语言约几千 token。": "Translation uses the model named in OPENAI_MODEL. An 8-slide deck is a few thousand tokens per language.",
 };
