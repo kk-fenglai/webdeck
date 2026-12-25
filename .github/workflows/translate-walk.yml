@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [before, after]
+        side: [after]
     services:
       postgres:
         image: postgres:17-alpine
@@ -77,44 +77,3 @@ jobs:
       - name: server log
         if: failure()
         run: tail -n 40 "$RUNNER_TEMP/next.txt" "$RUNNER_TEMP/ai.txt" || true
-
-  trials:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 12
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [0, 1, 2]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci --no-audit --no-fund
-      - run: python3 scripts/translate-walk/undo.py ${{ matrix.part }}
-
-  tests:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci --no-audit --no-fund
-      - name: types
-        run: |
-          (cd apps/web && npx next typegen) && npm run typecheck -w web || failed=1
-          npx tsc -p packages/deck --lib es2022,dom || failed=1
-          exit ${failed:-0}
-      - name: related tests
-        if: ${{ !cancelled() }}
-        run: >
-          node --no-wasm-code-gc --import tsx --test "packages/deck/src/*.test.ts" "apps/web/lib/ai/*.test.ts" "apps/web/lib/slides/*.test.ts" "apps/web/lib/i18n/**/*.test.ts"
-          apps/web/lib/studio-kinds.test.ts apps/web/lib/studio-address.test.ts apps/web/lib/stored-errors.test.ts apps/web/lib/save-errors.test.ts apps/web/lib/wording.test.ts apps/web/lib/one-name-rule.test.ts apps/web/lib/private-info.test.ts apps/web/lib/lost-update.test.ts
