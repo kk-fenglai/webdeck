@@ -51,7 +51,7 @@ async function device() {
   const site = SITE;
   const context = await browser.newContext({ viewport, timezoneId: "Asia/Shanghai", locale: lang === "en" ? "en-GB" : "zh-CN", ...(phone ? { hasTouch: true, ...(engine === "firefox" ? {} : { isMobile: true }) } : {}) });
   await context.route((u: URL) => u.origin !== site, (route: any) => route.abort());
-  await context.addInitScript(() => { const l: string[] = (window as any).walkSaw = []; for (const e of ["pointermove", "pointerdown", "mousedown", "pointerup", "mouseup", "click", "submit", "invalid"]) window.addEventListener(e, (x) => l.push(`${e} on ${(x.target as Element)?.tagName} at ${Math.round(performance.now())}`), true); });
+  await context.addInitScript(() => { const l: string[] = (window as any).walkSaw = [`listening from ${Math.round(performance.now())}, page began at ${new Date(performance.timeOrigin).toISOString().slice(11)}`]; for (const e of ["pointermove", "pointerdown", "mousedown", "pointerup", "mouseup", "click", "submit", "invalid"]) window.addEventListener(e, (x) => l.push(`${e} on ${(x.target as Element)?.tagName} at ${Math.round(performance.now())}`), true); });
   await context.addCookies([["lang", lang], ["tz", "Asia/Shanghai"]].map(([name, value]) => ({ name, value, url: site })));
   return tab(context, site);
 }
@@ -104,10 +104,10 @@ async function mailed(w: Window, email: string) {
   await w.page.locator("input[name=email]").fill(email);
   if (process.env.HOW === "pause") await w.page.waitForTimeout(1000);
   console.log(`asked ${part}`);
-  const wire = process.env.DEBUG_FILE!, start = statSync(wire).size, button = w.page.locator("form button[type=submit]");
+  const wire = process.env.DEBUG_FILE!, place = statSync(wire).size, button = w.page.locator("form button[type=submit]");
   await button.click(process.env.HOW === "hold" ? { delay: 80 } : {});
   if (!await until(() => w.at() === "/login?sent=1", 8_000)) {
-    const f = openSync(wire, "r"), b = Buffer.alloc(statSync(wire).size - start); readSync(f, b, 0, b.length, start); closeSync(f);
+    const f = openSync(wire, "r"), b = Buffer.alloc(statSync(wire).size - place); readSync(f, b, 0, b.length, place); closeSync(f);
     console.log(`LOST ${part} ${email.split("-")[0]}: posts ${got() - reached}, mails ${sent().length - before}, ${JSON.stringify(await w.page.evaluate(() => (window as any).walkSaw))}`);
     const log = b.toString("utf8").split("\n").filter((l) => /dispatchMouseEvent/.test(l)), ids = log.map((l) => /"id":(\d+)/.exec(l)?.[1]);
     for (const l of b.toString("utf8").split("\n").filter((l) => log.includes(l) || ids.some((id) => l.includes(`RECV {"id":${id},`)))) console.log(`   WIRE ${l.slice(11, 230)}`);
