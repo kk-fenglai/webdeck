@@ -112,7 +112,7 @@ test("opening the link changes nothing either, however often and whoever does it
 test("the page says why, keeps its address to itself and loads nothing", async () => {
   await person();
   const { html, headers } = await opens(await mailed());
-  assert.ok(html.includes("<h1>设新密码</h1>") && html.includes("保存后，以前的密码作废，别的设备都要重新登录，Claude 连接也会撤销。") && html.includes("保存并继续"), html);
+  assert.ok(html.includes("<h1>设新密码</h1>") && html.includes("保存后，以前的密码作废，别的设备都要重新登录，访问令牌也会撤销。") && html.includes("保存并继续"), html);
   assert.match(headers.get("cache-control")!, /no-store/);
   assert.equal(headers.get("referrer-policy"), "no-referrer");
   assert.match(headers.get("content-security-policy")!, /default-src 'none'/);

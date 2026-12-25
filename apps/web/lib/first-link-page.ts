@@ -24,7 +24,7 @@ export async function newPasswordPage(link: SignInLink, next: string, error?: st
   const field = (name: string, label: string, more = "") => `<label>${escapeHtml(label)}<input type="password" name="${name}" required minlength="${n}" autocomplete="new-password"${more}></label>`;
   return mailLinkPage({
     lang, title: t("设新密码"), status: error ? 400 : 200,
-    lead: t("这是第一次用这个邮箱的登录链接进入这个账号。我们不能确定以前的密码是你设的，请设一个新密码。保存后，以前的密码作废，别的设备都要重新登录，Claude 连接也会撤销。"),
+    lead: t("这是第一次用这个邮箱的登录链接进入这个账号。我们不能确定以前的密码是你设的，请设一个新密码。保存后，以前的密码作废，别的设备都要重新登录，访问令牌也会撤销。"),
     action: `<form method="post" action="${FIRST_LINK_PATH}">${hidden}${field("password", t("新密码（至少 {n} 位）", { n }), " autofocus")}${field("confirm", t("确认新密码"))}${error ? `<p class="error" role="alert">${escapeHtml(t(error, { n }))}</p>` : ""}<button class="button" type="submit">${escapeHtml(t("保存并继续"))}</button></form>`,
   });
 }
