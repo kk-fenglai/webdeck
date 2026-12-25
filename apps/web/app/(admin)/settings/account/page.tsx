@@ -139,7 +139,8 @@ export default async function Account({ searchParams }: { searchParams: Promise<
               </>}
             </SettingsRow>
           ))}
-          <SettingsRow label={t("群机器人")} sub={t("把提醒发到企业微信或钉钉群。")}>
+          {/* The sentence with the former name is temporary: it goes with the last step of the rename, the internal names. */}
+          <SettingsRow label={t("群机器人")} sub={<>{t("把提醒发到企业微信或钉钉群。")}{hooks.some((c) => c.type === "dingtalk") && <span className="block">{t("以前在钉钉把关键词设成 WebDeck 的，请到钉钉改成 Allpage，否则可能收不到提醒。")}</span>}</>}>
             <DialogButton label={t("添加")} title={t("添加群机器人")} defaultOpen={Boolean(notAdded)}>
               <form action={addChannel.bind(null, space)} className="space-y-5">
                 {notAdded && <p className="note-warn">{sentence(lang, notAdded)}</p>}

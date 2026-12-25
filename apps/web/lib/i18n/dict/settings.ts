@@ -89,6 +89,7 @@ export const SETTINGS: Record<string, string> = {
   类型: "Type",
   "Webhook 地址": "Webhook URL",
   "群设置 → 群机器人 → 添加 → 复制 Webhook。钉钉机器人安全设置请选「自定义关键词：{keyword}」。": "Group settings → Group bots → Add → copy the webhook. For DingTalk bots, set security to “custom keyword: {keyword}”.",
+  "以前在钉钉把关键词设成 WebDeck 的，请到钉钉改成 Allpage，否则可能收不到提醒。": "If you set the keyword to WebDeck in DingTalk before, change it to Allpage there. Otherwise alerts may not arrive.",
   只提醒我发布的: "Only what I published",
   全公司发布的都发到这里: "Everything the company publishes",
   添加: "Add",

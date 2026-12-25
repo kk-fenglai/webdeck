@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { revalidatePath } from "next/cache";
-import { and, eq, ne } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import { buildDeck, esc, readerData, type Audience, type DeckData } from "@webdeck/deck";
 import { themeCss } from "@webdeck/deck/theme-css";
 import { db, withTransaction, type Db, type Tx } from "@/lib/db";
@@ -12,8 +12,8 @@ import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
 import { documentTitle, publicHtml, publishedTitle, shareDescription, wasPublished } from "@/lib/public-html";
-import { loadDeckData } from "@/lib/slides/store";
-import { markOf, nextVersion, writeDraft, type KeptNote } from "@/lib/slides/draft";
+import { loadDeckData, replaceDeckData } from "@/lib/slides/store";
+import { markOf, nextVersion, writeDraft, type KeptNote, type ReplacedNote } from "@/lib/slides/draft";
 import { msg } from "@/lib/i18n/errors";
 
 type Deck = typeof decks.$inferSelect;
@@ -74,11 +74,38 @@ async function addVersion(deck: Deck, org: Org, markdown: string, userId: string
 export const keepVersion = (deck: Deck, org: Org, markdown: string, userId: string, note: KeptNote, data: DeckData, exec: DbExecutor) =>
   addVersion(deck, org, markdown, userId, note, data, exec);
 
+const sameDraft = (a: { markdown: string; data: DeckData | null }, b: { markdown: string; data: DeckData | null }) =>
+  a.markdown === b.markdown && isDeepStrictEqual(a.data ?? { values: {}, charts: {} }, b.data ?? { values: {}, charts: {} });
+
+/**
+ * Puts `next` in the place of the draft and its numbers, as the newest version. What people type is only in the draft, so
+ * this is the one way to replace it for them: a draft that no version holds becomes one first, under `note`, in the same
+ * transaction. When it cannot be kept, this throws and nothing may be replaced. `deck` is the row as locked in `tx`,
+ * before any change; `next.as` is what of it changes with the content. `before` is the version that holds what was
+ * replaced, null when the draft was empty or `next` is the same.
+ */
+export async function replaceDraft(deck: Deck, org: Org, userId: string, note: ReplacedNote, next: {
+  markdown: string; data: DeckData; note: string; as?: Partial<Pick<Deck, "title" | "theme" | "lang">>;
+}, tx: Tx): Promise<{ version: typeof deckVersions.$inferSelect; before: number | null }> {
+  const draft = { markdown: deck.markdown, data: await loadDeckData(deck.id, tx) };
+  let before: number | null = null;
+  if (draft.markdown.trim() && !sameDraft(draft, next)) {
+    const held = { version: deckVersions.version, markdown: deckVersions.markdown, data: deckVersions.data };
+    const [newest] = await tx.select(held).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(1);
+    // a version kept beside the draft can be newer than the one the draft came from
+    const [current] = deck.currentVersionId ? await tx.select(held).from(deckVersions).where(eq(deckVersions.id, deck.currentVersionId)).limit(1) : [];
+    const holder = [current, newest].find((v) => v && sameDraft(draft, v)) ?? (await keepVersion(deck, org, draft.markdown, userId, note, draft.data, tx));
+    before = holder.version;
+  }
+  await replaceDeckData(deck.id, next.data, tx);
+  return { version: await createVersion({ ...deck, ...next.as }, org, next.markdown, userId, next.note, next.data, tx), before };
+}
+
 /**
  * Saves a new immutable version of the deck, in the language `deck.lang` names, and points the deck at it. `data` is rendered and snapshotted with it; `publishedAt` makes it the page readers get.
  * `deck.markdown` is the draft the new one was made from: when it is no longer the draft, this throws and the transaction must be given up.
  */
-export async function createVersion(deck: Deck, org: Org, markdown: string, userId: string, note?: string, data?: DeckData, exec: DbExecutor = db, publishedAt?: Date) {
+async function createVersion(deck: Deck, org: Org, markdown: string, userId: string, note?: string, data?: DeckData, exec: DbExecutor = db, publishedAt?: Date) {
   const row = await addVersion(deck, org, markdown, userId, note, data, exec, publishedAt);
   if (!(await writeDraft(exec, deck.id, markOf(deck.markdown), { markdown, lang: deck.lang, currentVersionId: row.id, updatedAt: new Date() }))) throw new UserError(msg("slides.changed"));
   // translations were made from an older version → need re-sync (PRD 5.4)

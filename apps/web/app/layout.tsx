@@ -13,7 +13,7 @@ const display = Space_Grotesk({ variable: "--font-space-grotesk", subsets: ["lat
 export async function generateMetadata(): Promise<Metadata> {
   const en = (await getLang()) === "en";
   return {
-    title: { default: "WebDeck", template: "%s · WebDeck" },
+    title: { default: "Allpage", template: "%s · Allpage" },
     description: en ? "Export proposals: written from one sentence, sent as one link, every page timed." : "外贸方案：一句话生成、一个链接发出、每一页都知道客户看了多久。",
   };
 }

@@ -1,4 +1,4 @@
-// What people and the log are told when a mail WebDeck sends did not go out, or may not have: an invitation, a new sign-in
+// What people and the log are told when a mail Allpage sends did not go out, or may not have: an invitation, a new sign-in
 // address, the notice to the old one, and an alert. The page's own actions run against a real database; only Resend's answer
 // is made up. Addresses and names carry MARK, so a quote of them shows. The sign-in mail has login-mail.test.ts.
 import { actAs, form } from "./test-session";
@@ -6,7 +6,7 @@ import { migrated } from "./db/test-db";
 import test, { before, mock } from "node:test";
 import assert from "node:assert/strict";
 import { format } from "node:util";
-import { eq } from "drizzle-orm";
+import { eq, ne } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { newEmailChange } from "./account";
 import { db } from "./db";
@@ -120,7 +120,7 @@ test("one alert channel that never answers neither holds up nor loses the others
   const answer: Answer = async (signal, url) => {
     if (!url!.endsWith("/silent")) return !url!.includes("resend") ? Response.json({ errcode: 0 }) : accept();
     // what is recorded while this one is still being waited for
-    setTimeout(async () => { before = await db.select({ channel: notifications.channel }).from(notifications); }, 300);
+    setTimeout(async () => { before = await db.select({ channel: notifications.channel }).from(notifications).where(ne(notifications.channel, "-")); }, 300);
     return new Promise((_, reject) => { signal?.addEventListener("abort", () => setTimeout(() => reject(signal.reason), 600)); setTimeout(() => reject(new Error("waited for ever")), 2000); });
   };
   const { log } = await as(answer, () => notifyVisit({ publicationId: "pub", visitId: "v", visitorId: "vr", kind: "first_open" }));

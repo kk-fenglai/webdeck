@@ -68,8 +68,8 @@ export const GUIDES: Guide[] = [
     ],
     tips: [
       {
-        zh: "产品卡片属于你当前所在的空间，AI 只引用这个空间里审核过的卡片。卡片放在公司、你却在个人空间时，AI 引用不到：先点左上角的 WebDeck，在[[切换空间]]里选公司，再新建页面。只有一个空间时没有这一项，不用切换。",
-        en: "Product cards belong to the space you are in, and the AI only uses the approved cards of that space. If the cards are in your company and you are in your personal space, the AI cannot use them. Click WebDeck at the top left, pick the company under [[切换空间]], then start the page. If you have only one space, the option is not there and you need not switch.",
+        zh: "产品卡片属于你当前所在的空间，AI 只引用这个空间里审核过的卡片。卡片放在公司、你却在个人空间时，AI 引用不到：先点左上角的 Allpage，在[[切换空间]]里选公司，再新建页面。只有一个空间时没有这一项，不用切换。",
+        en: "Product cards belong to the space you are in, and the AI only uses the approved cards of that space. If the cards are in your company and you are in your personal space, the AI cannot use them. Click Allpage at the top left, pick the company under [[切换空间]], then start the page. If you have only one space, the option is not there and you need not switch.",
       },
       {
         zh: "要求和卡片不是同一种语言时，写上型号最稳妥，只写品名可能对不上。",

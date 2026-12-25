@@ -17,7 +17,7 @@ export type SendEnds<T> = {
   unsure: (why: string) => T;
 };
 
-export const mailFrom = () => filled(process.env.EMAIL_FROM) ?? "WebDeck <onboarding@resend.dev>";
+export const mailFrom = () => filled(process.env.EMAIL_FROM) ?? "Allpage <onboarding@resend.dev>";
 
 /** A person waits for this. Every caller runs far longer: Vercel stops a function after 300 s unless it asks for less, and none that sends mail does. */
 const ANSWER_WITHIN_MS = 10_000;

@@ -3,9 +3,9 @@ import test, { before } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import { decodeEntities, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
-import { db } from "./db";
+import { db, withTransaction } from "./db";
 import { deckMessages, decks, deckSources, deckTranslations, deckVersions, departments, knowledgeFiles, members, orgs, publicationLangs, publications, users } from "./db/schema";
-import { createPageVersion, createVersion, loadPublication, publishDeck, renderDeckHtml, snapshotLanguages, type PublishSettings } from "./publish";
+import { createPageVersion, loadPublication, publishDeck, renderDeckHtml, replaceDraft, snapshotLanguages, type PublishSettings } from "./publish";
 import { provisionalTitle } from "./first-turn";
 import { slidesPage } from "./reader-page";
 import { publishReportAs } from "./slides/publishing";
@@ -57,7 +57,7 @@ async function draft() {
     served: async () => {
       const [pub] = await db.select().from(publications).where(eq(publications.deckId, deck.id));
       const row = (await loadPublication(pub.slug))!;
-      const get = async (param: string | null) => slidesPage(row, { want: { param, cookie: undefined, header: null }, email: null, owner: false });
+      const get = async (param: string | null) => slidesPage(row, { want: { param, cookie: undefined, header: null }, email: null, visit: null });
       return { zh: await get("zh-CN"), en: await get("en"), plain: await get(null) };
     },
   };
@@ -240,7 +240,7 @@ test("a link whose charts were drawn with narrow margins shows their text past t
 
 test("a version saved while editing names each chart's sources and was never published, so the first publish makes its own", async () => {
   const d = await draft();
-  const saved = await createVersion(d.deck, d.org, MARKDOWN, d.owner.id, "AI", d.data);
+  const { version: saved } = await withTransaction((tx) => replaceDraft(d.deck, d.org, d.owner.id, "kept:before-ai", { markdown: MARKDOWN, data: d.data, note: "AI" }, tx));
   assert.match(saved.html, /class="wd-src" title="成本表 \$1\.xlsx"/);
   assert.match(saved.html, /class="wd-src" title="底价目录\.pdf"/);
   assert.equal((await d.publish()).version, saved.version + 1);

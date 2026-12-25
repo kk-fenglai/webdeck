@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckMessages, deckSources, deckTranslations, deckVersions, departments, knowledgeFiles, publicationLangs, publications, users } from "@/lib/db/schema";
 import { requireProject } from "@/lib/tenant";
@@ -13,6 +13,8 @@ import { AnalyticsPanel } from "./analytics-panel";
 import { TranslationsPanel } from "./translations-panel";
 import { loadDeckData } from "@/lib/slides/store";
 import { liveIsOutdated } from "@/lib/slides/live";
+import { listVersions } from "@/lib/slides/versions";
+import { closedReason } from "@/lib/gate";
 import { markOf, publishMark } from "@/lib/slides/draft";
 import { slidePlaceholders } from "@/lib/slides/placeholders";
 import { lockView } from "@/lib/pages/lock";
@@ -29,7 +31,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const m = await requireProject(id);
   // the title is content too: only people who may open the slides see them
   const allowed = m?.deck.kind === "slides" && (await levelFor(m.user.id, m.org.id, m.deck));
-  return { title: allowed ? m.deck.title : "WebDeck" };
+  return { title: allowed ? m.deck.title : "Allpage" };
 }
 
 export default async function SlidesPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -47,7 +49,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
     loadDeckData(deck.id),
     db.select().from(deckMessages).where(eq(deckMessages.deckId, deck.id)).orderBy(asc(deckMessages.createdAt)),
     db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name }).from(deckSources).innerJoin(knowledgeFiles, eq(knowledgeFiles.id, deckSources.fileId)).where(eq(deckSources.deckId, deck.id)),
-    db.select({ id: deckVersions.id, version: deckVersions.version, note: deckVersions.note, createdAt: deckVersions.createdAt, slideTitles: deckVersions.slideTitles }).from(deckVersions).where(eq(deckVersions.deckId, deck.id)).orderBy(desc(deckVersions.version)).limit(30),
+    listVersions(deck),
     db.select().from(publications).where(eq(publications.deckId, deck.id)).limit(1),
     deck.departmentId ? db.select({ name: departments.name }).from(departments).where(eq(departments.id, deck.departmentId)).limit(1) : Promise.resolve([]),
     db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, deck.ownerId)).limit(1),
@@ -67,10 +69,11 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
 
   // Link settings, readers and translations are for the people who work on the slides, not for viewers.
   const canEdit = can(access.level, "edit", access);
-  const [translations, publishedLangs] = canEdit ? await Promise.all([
+  const [translations, publishedLangs, [titled]] = canEdit ? await Promise.all([
     db.select().from(deckTranslations).where(and(eq(deckTranslations.deckId, deck.id), ne(deckTranslations.lang, deck.lang))).orderBy(deckTranslations.lang),
     pub ? db.select({ lang: publicationLangs.lang }).from(publicationLangs).where(eq(publicationLangs.publicationId, pub.id)).then((rs) => rs.map((r) => r.lang)) : [],
-  ]) : [[], []];
+    deck.currentVersionId ? db.select({ slideTitles: deckVersions.slideTitles }).from(deckVersions).where(eq(deckVersions.id, deck.currentVersionId)) : [],
+  ]) : [[], [], []];
   const live = pub && !pub.revokedAt ? pub : null;
   const [liveVersion] = canEdit && live
     ? await db.select({ markdown: deckVersions.markdown, html: deckVersions.html, data: deckVersions.data }).from(deckVersions).where(eq(deckVersions.id, live.versionId)).limit(1)
@@ -101,14 +104,15 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
       access={access}
       watermark={watermark}
       brand={{ primary: m.org.brand.primary, secondary: m.org.brand.secondary }}
-      versions={versions.map((v) => ({ version: v.version, note: v.note ?? "", at: v.createdAt.toISOString() }))}
+      versions={versions}
+      liveVersion={pub && !closedReason(pub) ? pub.version : null}
       currentVersion={current?.version ?? null}
       publication={live ? { url: shareUrl(live.slug), version: live.version, outdated } : null}
       lock={lock}
       slots={canEdit ? {
         publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={slidePlaceholders(deck.markdown, data)} published={initialQuery.published}
           actions={{ publish: publishSlides.bind(null, deck.id, publishMark(deck.markdown, data)), revoke: revokeSlidesLink }} canManage={access.level === "manage"} />,
-        analytics: <AnalyticsPanel deck={deck} pub={pub ?? null} slideTitles={current?.slideTitles ?? []} />,
+        analytics: <AnalyticsPanel deck={deck} pub={pub ?? null} slideTitles={titled?.slideTitles ?? []} />,
         languages: <TranslationsPanel deck={deck} pub={pub ?? null} translations={translations} publishedLangs={publishedLangs}
           msg={{ done: initialQuery.done, error: initialQuery.tab === "languages" ? errorInUrl(initialQuery.error) : null }} />,
       } : null}
