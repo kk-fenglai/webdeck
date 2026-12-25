@@ -95,8 +95,9 @@ body.wd-present .slide.wd-active { opacity: 1; visibility: visible; }
     padding-bottom: var(--wd-tail, 46px) !important;
   }
   body.wd-present .slide.wd-long::-webkit-scrollbar { display: none; }
-  /* the second row takes the height of its columns, also of one a theme stretches over both rows; the heading's row keeps its own */
-  body.wd-present .slide.split.wd-long { grid-template-rows: minmax(auto, 0) auto; }
+  /* The heading's row takes the height of the heading, also beside a column that a theme stretches over both rows, and the
+     columns start right below it, also in a theme that centres them. `minmax(auto, 0)` does not do: a fixed most makes the least 0, and the columns cover the heading. */
+  body.wd-present .slide.split.wd-long { grid-template-rows: min-content minmax(min-content, 1fr); align-items: normal; }
   body.wd-present .slide.wd-long > * { flex-shrink: 0; }
   body.wd-present .slide.wd-no-before::before, body.wd-present .slide.wd-no-after::after { display: none !important; }
   body.wd-present .wd-below.wd-on {

@@ -1,8 +1,9 @@
-// Temporary: presenting slides that do not fit, in a real browser.  present.mts [chromium|firefox|webkit] [theme ...]   SCREEN=lying: that one alone   OLD=1: the runtime before this branch, which must fail.
+// Temporary: presenting slides that do not fit, in a real browser.  present.mts [chromium|firefox|webkit] [theme ...]   SCREEN=lying, ONLY=split: that one alone   OLD=1: the runtime before this branch, which must fail.
 import type { Page } from "playwright-core";
 import { before, build, check, done, launch, show, THEMES, type Engine } from "./lib.mts";
 import { deck, FITS, LONG } from "./decks.mts";
 
+const KINDS = LONG.filter(([name]) => !process.env.ONLY || name === process.env.ONLY);
 const [engine = "chromium", ...only] = process.argv.slice(2);
 const themes = only.length ? only : THEMES;
 const page1 = (md: string, theme: string, lang: string) => { const html = build(md, theme, lang); return process.env.OLD ? before(html) : html; };
@@ -36,9 +37,9 @@ const says = (name: string, ok: unknown, said?: unknown) => { check(name, ok, sa
 
 const reads = async (theme: string, lang: string, screen: string, viewport: { width: number; height: number }) => {
   const zh = lang !== "en", page = await browser.newPage({ viewport });
-  await show(page, page1(deck(LONG.map(([, md]) => md(zh)), zh), theme, lang), "?mode=present");
+  await show(page, page1(deck(KINDS.map(([, md]) => md(zh)), zh), theme, lang), "?mode=present");
   await page.waitForTimeout(500); // pictures that arrive late are measured 200 ms after the last one
-  for (const [i, [name]] of LONG.entries()) {
+  for (const [i, [name]] of KINDS.entries()) {
     const at = `${theme} ${lang} ${screen} ${name}`;
     expected += 4;
     await page.evaluate((n) => window.webdeck.go(n), i + 2);
@@ -67,7 +68,7 @@ const same = async (theme: string) => {
 };
 const jobs = themes.flatMap((theme) => [
   ...(theme === "light" ? ["zh-CN", "en"] : ["en"]).flatMap((lang) => Object.entries(SCREENS).filter(([name]) => !process.env.SCREEN || process.env.SCREEN === name).map(([screen, viewport]) => () => reads(theme, lang, screen, viewport))),
-  ...(process.env.OLD || process.env.SCREEN ? [] : [() => same(theme)]),
+  ...(process.env.OLD || process.env.SCREEN || process.env.ONLY ? [] : [() => same(theme)]),
 ]);
 // two at a time: this machine has two cores
 await Promise.all([0, 1].map(async () => { for (let job; (job = jobs.shift()); ) await job(); }));
