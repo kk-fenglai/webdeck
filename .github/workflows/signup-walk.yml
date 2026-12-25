@@ -20,8 +20,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        how: [now-1, now-2, hold-1, hold-2, pause-1, pause-2, signinheld-1, signinheld-2]
-    timeout-minutes: 30
+        how: [A-1, A-2, B-1, B-2, B-3, C-1, C-2, D-1, D-2]
+    timeout-minutes: 40
     services:
       postgres:
         image: postgres:17-alpine
@@ -46,6 +46,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ startsWith(matrix.how, 'B') && 'c45e2baac77d4e173bf94551f9a467b3a5522e7d' || github.sha }}
+      - name: the walk's own files
+        run: git fetch -q --depth 1 origin "$GITHUB_SHA" && git checkout -q "$GITHUB_SHA" -- scripts/signup-walk && git status -s | head -20 && ls apps/web/lib/first-link.ts || true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -68,10 +71,12 @@ jobs:
           GROUP: ${{ matrix.how }}
         run: |
           export HOW=${GROUP%-*}
-          one() { end=$((SECONDS + 840)); n=0; while [ $SECONDS -lt $end ]; do n=$((n+1)); DEBUG=pw:protocol DEBUG_FILE=/tmp/wire-$1.txt ROUND=-$1-$n node --import tsx scripts/signup-walk/walk.mts firefox $2 $3 > /tmp/round-$1-$n.txt 2>&1; done; }
+          one() { end=$((SECONDS + 1080)); n=0; while [ $SECONDS -lt $end ]; do n=$((n+1)); DEBUG=pw:protocol DEBUG_FILE=/tmp/wire-$1.txt ROUND=-$1-$n node --import tsx scripts/signup-walk/walk.mts firefox $2 $3 > /tmp/round-$1-$n.txt 2>&1; grep -q "^PRESS" /tmp/round-$1-$n.txt || break; done; }
           one a phone zh & one b phone en & one c phone zh & one d phone en & wait
-          echo "ASKED $GROUP: $(cat /tmp/round-*.txt | grep -c '^asked'), lost $(cat /tmp/round-*.txt | grep -c '^LOST')"; [ "$(cat /tmp/round-*.txt | grep -c '^asked')" -gt 100 ] || { tail -n 20 /tmp/round-a-1.txt; exit 1; }; cat /tmp/round-*.txt | grep "^checks" | sed -E 's/\(.*\)//' | sort | uniq -c
-          cat /tmp/round-*.txt | grep -E "^LOST|^   " | head -80; cat /tmp/round-*.txt | grep "^FAIL" | cut -c1-600 | head
+          cat /tmp/round-*.txt > /tmp/all.txt; echo "ASKED $GROUP: $(grep -c '^asked' /tmp/all.txt), recorded $(grep -c '^PRESS' /tmp/all.txt), lost $(grep -c '^PRESS.* LOST ' /tmp/all.txt)"
+          grep "^checks" /tmp/all.txt | sed -E 's/\(.*\)//' | sort | uniq -c; grep "^FAIL" /tmp/all.txt | sed -E 's/firefox-phone-[a-z0-9-]+//g' | cut -c1-170 | sort | uniq -c | sort -rn | head -20
+          grep -E "^(PRESS|SAW|AGAIN)" /tmp/all.txt | cut -c1-900
+          [ "$(grep -c '^PRESS' /tmp/all.txt)" -gt 100 ] || { tail -n 30 /tmp/round-a-1.txt | cut -c1-600; exit 1; }
       - name: server logs
         if: ${{ always() }}
         run: tail -n 60 "$RUNNER_TEMP"/{next,services}.txt 2> /dev/null || true
