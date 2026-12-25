@@ -84,7 +84,7 @@ export async function resendInvite(space: string, formData: FormData) {
 
 export async function withdrawInvite(space: string, formData: FormData) {
   const m = await requireSpaceAdmin(space);
-  const [gone] = await db.delete(invites).where(openInvite(m, formData)).returning({ id: invites.id });
+  const [gone] = await db.delete(invites).where(openInvite(m, formData)).returning();
   if (!gone) return inviteClosed();
   revalidatePath("/settings");
   redirect("/settings");
