@@ -13,7 +13,7 @@ export type PreviewEdit = {
   locked: boolean;
 } & Pick<Editing, "undo" | "redo" | "save" | "data" | "labels">;
 
-type Runtime = { go: (n: number) => void; index: number; mode: string };
+type Runtime = { go: (n: number) => void; index: number; total: number; mode: string };
 type Deck = Window & { webdeck?: Runtime };
 
 // The web form is laid out at a desktop width and scaled down to the canvas, so the author sees what a reader sees on a computer.
@@ -26,7 +26,8 @@ const WEB_WIDTH = 1280;
  * A rebuilt `html` reloads the iframe and puts it back where it was, without replaying the entrance of what is in view.
  * The preview fills its container with a bare thin-line frame (the studio canvas).
  * `single` is for a host with its own mode switch: no present button and no runtime shortcuts; in present mode also
- * only the current slide: no deck chrome, steps fully shown, no click or swipe navigation.
+ * only the current slide: no deck chrome, steps fully shown, no click navigation, and a sideways swipe reports the slide
+ * next to it to `onSlideClick`.
  * `viewOnly` blocks selecting, copying, the context menu and printing inside the iframe.
  * With `edit`, text is edited where it stands. The page then already shows what was typed, so the `html` rebuilt from
  * that edit does not reload it.
@@ -132,6 +133,12 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
         if (top !== undefined) place.current = { index, offset: -top };
       }, { passive: true });
     }
+    if (pin.current) {
+      onSwipe(win, (by) => {
+        const to = win.webdeck!.index + by;
+        if (to >= 1 && to <= win.webdeck!.total) click.current?.(to - 1);
+      });
+    }
     doc.addEventListener("click", (e) => {
       if (!click.current && !pin.current) return;
       const target = e.target as Element | null;
@@ -165,6 +172,24 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
   );
 }
 
+/** Calls `turn` with 1 for one finger swiped to the left and -1 to the right. SINGLE keeps touches from the slides only, not from other listeners on `win`. */
+function onSwipe(win: Window, turn: (by: 1 | -1) => void) {
+  let from: { x: number; y: number } | null = null;
+  const passive = { capture: true, passive: true };
+  win.addEventListener("touchstart", (e) => {
+    const { clientX: x, clientY: y } = e.touches[0];
+    // a finger in the text being edited moves the caret, and one on a zoomed page moves the page
+    const busy = (e.target as Element).closest("[contenteditable]:focus") || (window.visualViewport?.scale ?? 1) > 1.01;
+    from = e.touches.length === 1 && !busy ? { x, y } : null;
+  }, passive);
+  win.addEventListener("touchend", (e) => {
+    if (!from) return;
+    const dx = e.changedTouches[0].clientX - from.x, dy = e.changedTouches[0].clientY - from.y;
+    from = null;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) turn(dx < 0 ? 1 : -1);
+  }, passive);
+}
+
 /** Fills its container with a child laid out at least `WEB_WIDTH` wide and scaled down to fit; the child's height is one container-full. */
 function Scaled({ children }: { children: (style: CSSProperties) => ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
@@ -185,7 +210,8 @@ function Scaled({ children }: { children: (style: CSSProperties) => ReactNode })
   );
 }
 
-// Capture listeners on window fire before the runtime's key handler (document) and swipe handlers (the deck).
+// Capture listeners on window fire before the runtime's key handler (document) and swipe handlers (the deck). The runtime
+// would first go through the steps of a slide, which are all shown here, and the host would not know: onSwipe tells it.
 const NO_KEYS = '<script>window.addEventListener("keydown",function(e){if(!e.metaKey&&!e.ctrlKey&&!e.altKey)e.stopImmediatePropagation()},true);</script>';
 const SINGLE =
   "<style>.wd-progress,.wd-counter,.wd-notes-panel{display:none!important}.wd-step{opacity:1!important;transform:none!important}</style>" + NO_KEYS +
