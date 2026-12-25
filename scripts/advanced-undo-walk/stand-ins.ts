@@ -3,7 +3,7 @@ import { createElement, type ReactNode } from "react";
 
 type Saved = { text: string; at: number };
 /** `latest`: what a colleague saved meanwhile; the next save hears of it. `versions`: what going back gives. */
-declare global { interface Window { saves: Saved[]; latest?: string; older?: string } }
+declare global { interface Window { saves: Saved[]; latest?: string; older?: string; failing?: boolean } }
 window.saves = [];
 
 const router = { refresh() {}, push() {}, replace() {}, prefetch() {}, back() {} };
@@ -15,6 +15,7 @@ export default function Link({ href, children, ...rest }: { href: string; childr
 
 export const saveReportText = async (_id: string, markdown: string) => {
   if (window.latest) { const latest = { markdown: window.latest, mark: "bo", changedAt: new Date().toISOString() }; window.latest = undefined; return { ok: false, latest }; }
+  if (window.failing) return { ok: false, error: { code: "unknown" } };
   window.saves.push({ text: markdown, at: Date.now() });
   return { ok: true, value: { markdown, mark: String(window.saves.length), changedAt: new Date().toISOString() } };
 };

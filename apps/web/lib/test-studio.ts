@@ -187,17 +187,20 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     reload: async (as?: string) => { await leave(); if (as) me = as; reads++; entries[at] = { ...entries[at], read: entries[at].search }; await mount(); },
     /** The text panel's box, and what React gave it. */
     slideBox: () => find("the slides' text", (n) => n.tagName === "TEXTAREA" && !n.props.placeholder),
-    /** What the preview would call for an edit made in it: it is a frame, and nothing is laid out here. */
+    /** The buttons and notices over the preview, from the top down. */
+    overPreview: () => find("the middle of the studio", (n) => n.tagName === "MAIN").all().filter((n) => n.tagName === "BUTTON" || / note(-warn)? /.test(` ${String(n.props.className ?? "")} `)).map(named),
+    /** What the preview is given: the slide to show, and for edits the text and what an edit made in it calls. It is a frame, and nothing is laid out here. */
     preview: () => {
       const group = find("the preview", (n) => n.props["aria-label"] === (lang === "en" ? "Preview mode" : "预览模式"));
-      type Edit = { source: string; onSource: (md: string, kind: string) => void; undo: () => boolean; redo: () => boolean };
-      type Fiber = { memoizedProps: { edit?: Edit } | null; return: Fiber | null; child: Fiber | null; sibling: Fiber | null; stateNode: { current: Fiber } };
+      type Edit = { source: string; labels?: object; reveal?: { source: string; slide: number; offset: number } | null; onSource: (md: string, kind: string) => void; undo: () => boolean; redo: () => boolean };
+      type Fiber = { memoizedProps: { edit?: Edit; current?: number } | null; return: Fiber | null; child: Fiber | null; sibling: Fiber | null; stateNode: { current: Fiber } };
       let top = Object.entries(group).find(([k]) => k.startsWith("__reactFiber$"))![1] as Fiber;
       while (top.return) top = top.return;
-      const look = (f: Fiber | null): Edit | undefined => f ? f.memoizedProps?.edit ?? look(f.child) ?? look(f.sibling) : undefined;
-      const edit = look(top.stateNode.current);
-      if (!edit) throw new Error("nothing can be edited in the preview");
-      return edit;
+      // the labels come with what the preview itself is given
+      const look = (f: Fiber | null): Fiber["memoizedProps"] | undefined => f ? (f.memoizedProps?.edit?.labels && f.memoizedProps) || (look(f.child) ?? look(f.sibling)) : undefined;
+      const given = look(top.stateNode.current);
+      if (!given) throw new Error("nothing can be edited in the preview");
+      return { ...given.edit!, current: given.current };
     },
     /** A key pressed outside every field. */
     key: (event: object) => does(() => [...(listeners.get("keydown") ?? [])].forEach((f) => f({ altKey: false, shiftKey: false, preventDefault() {}, target: { closest: () => null }, ...event }))),

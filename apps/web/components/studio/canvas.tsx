@@ -7,7 +7,7 @@ import { watermarkBackground } from "@/lib/slides/sharing";
 export type PreviewMode = "present" | "web";
 
 /** Studio canvas: the whole deck as the web page a reader gets ("web") or the current page as a 16:9 slide ("present"). */
-export function Canvas({ html, mode, onMode, current, onSelect, viewOnly = false, watermark = null, empty, edit, tools }: {
+export function Canvas({ html, mode, onMode, current, onSelect, viewOnly = false, watermark = null, empty, edit, tools, notes }: {
   html: string;
   mode: PreviewMode;
   onMode: (m: PreviewMode) => void;
@@ -23,18 +23,21 @@ export function Canvas({ html, mode, onMode, current, onSelect, viewOnly = false
   edit?: Omit<PreviewEdit, "labels">;
   /** Stands across from the choice of view. */
   tools?: ReactNode;
+  /** What there is to say about the slides. It comes and goes, so it stands below the buttons: they must not move under the pointer. */
+  notes?: ReactNode;
 }) {
   const t = useT();
   return (
-    <div className="relative flex h-full min-h-0 w-full flex-col">
-      {tools && <div className="absolute left-4 top-3 z-10">{tools}</div>}
-      <div className="absolute right-3 top-3 z-10">
+    <div className="flex h-full min-h-0 w-full flex-col">
+      <div className="flex shrink-0 items-center justify-between pl-4 pr-3 pt-3">
+        <div>{tools}</div>
         <div className="lang" role="group" aria-label={t("预览模式")}>
           <button type="button" aria-pressed={mode === "present"} onClick={() => onMode("present")}>{t("放映@view")}</button>
           <button type="button" aria-pressed={mode === "web"} onClick={() => onMode("web")}>{t("网页@view")}</button>
         </div>
       </div>
-      <div className={`relative flex min-h-0 flex-1 items-stretch justify-center overflow-hidden ${mode === "present" ? "px-8 pb-8 pt-[72px]" : "px-4 pb-4 pt-[72px]"}`}>
+      {notes}
+      <div className={`relative flex min-h-0 flex-1 items-stretch justify-center overflow-hidden pt-4 ${mode === "present" ? "px-8 pb-8" : "px-4 pb-4"}`}>
         {empty ?? (
           <DeckPreview html={html} mode={mode} single current={current ?? undefined} onSlideClick={onSelect} viewOnly={viewOnly}
             edit={edit && { ...edit, labels: { bold: t("加粗"), link: t("链接"), apply: t("确定") } }} />

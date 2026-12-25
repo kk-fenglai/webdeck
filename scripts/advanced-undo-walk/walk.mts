@@ -31,7 +31,7 @@ const alone = <T,>(run: () => Promise<T>): Promise<T> => { const mine = clipboar
 const browser = await launch(engine);
 const { site, stop } = await serve(built, {});
 
-async function studio(lang = "en") {
+async function studio(lang = "en", query = "") {
   const context = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 900 }, ...(phone ? { hasTouch: true, deviceScaleFactor: 2, ...(engine === "firefox" ? {} : { isMobile: true }) } : {}) });
   await context.addInitScript(WATCH);
   const page = await context.newPage();
@@ -40,8 +40,8 @@ async function studio(lang = "en") {
   page.on("pageerror", (e: unknown) => errors.push(String(e).slice(0, 200)));
   const zh = lang === "zh", L = (en: string, cn: string) => (zh ? cn : en);
   const load = async () => {
-    await page.goto(`${site}/studio?tab=text&lang=${lang}`);
-    await until(async () => await inFrame("w.webdeck?.total") === SLIDES.length);
+    await page.goto(`${site}/studio?tab=text&lang=${lang}${query}`);
+    if (!query) await until(async () => await inFrame("w.webdeck?.total") === SLIDES.length);
   };
   const box = page.locator(`aside textarea[aria-label^="${L("Slide", "第")}"]`), frame = page.frameLocator('iframe[title="preview"]');
   const inFrame = (code: string) => page.evaluate((c: string) => { const w = document.querySelector<HTMLIFrameElement>('iframe[title="preview"]')?.contentWindow as any; return w?.document.body ? new Function("w", "d", `return ${c}`)(w, w.document) : null; }, code);
@@ -80,7 +80,7 @@ async function studio(lang = "en") {
     close: () => context.close(),
   };
   await load();
-  await tools();
+  if (!query) await tools();
   return it;
 }
 type Studio = Awaited<ReturnType<typeof studio>>;
@@ -441,6 +441,47 @@ step("the buttons", 7, async (check, s) => {
   check("and the box keeps the caret", await s.caret() !== null);
 });
 
+step("undo pressed to the end, over and over in one place", 4, async (check, s) => {
+  for (const text of ["# One", "# Two"]) await s.paste(text);
+  await s.closeTools();
+  const at = async () => (await (await s.button("Undo")).boundingBox())!;
+  const before = await at(), [x, y] = [before.x + before.width / 2, before.y + before.height / 2];
+  const places = [];
+  for (let i = 0; i < 5; i++) { await s.page.mouse.click(x, y); await pause(120); places.push(await at()); }
+  check("every press takes a step back until there is none", await s.saves(DECK) && await s.reads(NOTHING), await s.saved());
+  check("the button has not moved", places.every((p) => p.x === before.x && p.y === before.y), [before, places]);
+  const note = (await s.page.locator("main .note").first().boundingBox())!;
+  check("why there is no more stands below it", note.y >= before.y + before.height, note);
+  await s.page.mouse.click(x, y);
+  check("and it is still the button that is pressed there", await s.page.evaluate(([x, y]: number[]) => !!document.elementFromPoint(x, y)?.closest('button[aria-label="Undo"]'), [x, y]));
+});
+
+/** Every notice there is over the preview, one studio each. */
+const HELD = JSON.stringify({ state: "held", name: "Bo", elapsedMs: 5000, versionId: null });
+const NOTICES: [string, string, (s: Studio) => Promise<unknown>][] = [
+  ["save failed", "", async (s) => { await s.page.evaluate(() => { window.failing = true; }); await s.paste("# Mine"); }],
+  ["conflict", "", async (s) => { await s.page.evaluate((m: string) => { window.latest = m; }, deck("# By Bo")); await s.paste("# Mine"); }],
+  ["someone else has the AI change it", "", async (s) => { await s.page.route("**/lock", (r: any) => r.fulfill({ contentType: "application/json", body: HELD })); await s.page.evaluate(() => dispatchEvent(new Event("focus"))); }],
+  ["the AI has rewritten it", "", (s) => s.page.evaluate(() => { const v = (version: number, note: string) => ({ id: `v${version}`, version, note, at: "2026-01-01T00:00:00.000Z", published: false }); dispatchEvent(new CustomEvent("answered", { detail: { versions: [v(3, "AI"), v(2, "kept:before-ai")], currentVersion: 3 } })); })],
+  ["restored", "", async (s) => { await s.page.evaluate((m: string) => { window.older = m; }, DECK); await s.closeTools(); s.page.on("dialog", (d: any) => void d.accept()); await s.page.locator("header").getByRole("button", { name: /^(More|更多)$/ }).click(); await s.page.getByRole("menuitem", { name: /^(Versions|版本)$/ }).click(); await s.page.getByRole("button", { name: /^(Restore this version|回退到这版)$/ }).click(); await pause(1000); }],
+  ["a PDF on its way", "", async (s) => { await s.page.route("**/pdf*", () => {}); await s.closeTools(); await s.page.locator("header").getByRole("button", { name: /^(More|更多)$/ }).click(); await s.page.getByRole("menuitem", { name: /PDF/ }).click(); }],
+  ["a PDF that failed", "", async (s) => { await s.page.route("**/pdf*", (r: any) => r.fulfill({ status: 504 })); await s.closeTools(); await s.page.locator("header").getByRole("button", { name: /^(More|更多)$/ }).click(); await s.page.getByRole("menuitem", { name: /PDF/ }).click(); }],
+  ["several at once", "", async (s) => { await NOTICES[6][2](s); await s.tools(); await NOTICES[0][2](s); await s.closeTools(); await s.page.locator("main [role=alert]").nth(1).waitFor(); for (let i = 0; i < 2; i++) await s.page.locator("main .lang").first().getByRole("button").first().click({ force: true }); }],
+  ["no slides", "&empty", async (s) => { await s.page.route("**/lock", (r: any) => r.fulfill({ contentType: "application/json", body: HELD })); await s.page.evaluate(() => dispatchEvent(new Event("focus"))); }],
+];
+const shown = async (check: Check, s: Studio, [what, query, make]: (typeof NOTICES)[number]) => {
+  const views = s.page.locator("main .lang").last(), was = await views.boundingBox();
+  await make(s);
+  await s.closeTools();
+  await pause(500);
+  const [now, notes, view] = [await views.boundingBox(), await s.page.locator("main .note, main .note-warn").evaluateAll((all: HTMLElement[]) => all.filter((n) => n.offsetParent).map((n) => { const r = n.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, left: r.left, right: r.right, cut: n.scrollWidth > n.clientWidth + 1 }; })), await s.page.locator("main").evaluate((m: HTMLElement) => { const i = m.querySelector("iframe")?.parentElement?.getBoundingClientRect(), r = m.getBoundingClientRect(); return { top: i?.top ?? r.bottom, bottom: i?.bottom ?? r.bottom, left: r.left, right: r.right }; })];
+  check(`${what}: the buttons stay`, was!.x === now!.x && was!.y === now!.y, [was, now]);
+  let above = now!.y + now!.height;
+  check(`${what}: each notice is whole, below what comes before it and above the preview`, (query || notes.length > 0 || (!phone && what.startsWith("someone else"))) && notes.every((n: { top: number; bottom: number; left: number; right: number; cut: boolean }) => { const ok = n.top >= above && n.left >= view.left && n.right <= view.right && !n.cut; above = n.bottom; return ok; }) && above <= view.top && view.bottom - view.top > 150, { notes, view });
+  return notes.length;
+};
+for (const notice of NOTICES.filter(([, query]) => !query)) step(`notice, ${notice[0]}`, 2, async (check, s) => { await shown(check, s, notice); });
+
 if (process.env.PICTURES) for (const lang of ["zh", "en"] as const) jobs.push(async () => {
   const s = await studio(lang), zh = lang === "zh", dir = process.env.PICTURES!, name = (what: string) => ({ path: `${dir}/${what}-${lang}-${size}.png` });
   const undo = zh ? "撤销" : "Undo";
@@ -465,6 +506,18 @@ if (process.env.PICTURES) for (const lang of ["zh", "en"] as const) jobs.push(as
   console.log(`note ${part}: what was undone could be read after ${Date.now() - from} ms: ${there}`);
   await pause(900);
   await s.page.screenshot(name("other-slide-2-after"));
+  await (await s.button(undo)).click({ force: true });
+  await s.reads(zh ? "没有可以撤销的修改。" : NOTHING);
+  await pause(400);
+  await s.page.screenshot(name("undone-to-the-end"));
+  await s.close();
+  return [];
+});
+
+if (process.env.NOTICES) for (const lang of ["zh", "en"] as const) for (const notice of NOTICES) jobs.push(async () => {
+  const s = await studio(lang, notice[1]);
+  await shown((what, ok, more) => { if (!ok) console.log(`FAIL ${lang} ${what} ${JSON.stringify(more).slice(0, 600)}`); }, s, notice);
+  await s.page.screenshot({ path: `${process.env.NOTICES}/${notice[0].replace(/\W+/g, "-")}-${lang}-${size}.png` });
   await s.close();
   return [];
 });

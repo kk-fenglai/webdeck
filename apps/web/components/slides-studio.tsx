@@ -713,19 +713,17 @@ export function SlidesStudio(props: StudioProps) {
         pages={{ titles: build.slideTitles, current, onSelect: setSelected }}
         assets={assets}
         canvas={
-          <div className="flex h-full min-h-0 flex-col">
-            {progress && build.slides > 0 && <CanvasTurn turn={progress} />}
-            {notes.length > 0 && <div className="flex shrink-0 flex-col gap-2 px-4 pt-3">{notes}</div>}
-            <div className="relative min-h-0 flex-1">
           <Canvas html={shown.html} mode={mode} onMode={setMode} tools={undoButtons} current={current} onSelect={setSelected}
+            notes={<>
+              {progress && build.slides > 0 && <CanvasTurn turn={progress} />}
+              {notes.length > 0 && <div className="flex shrink-0 flex-col gap-2 px-4 pt-3">{notes}</div>}
+            </>}
             viewOnly={!canDownload} watermark={props.watermark}
             edit={editable ? { source: shown.md, onSource: editInPreview, locked, undo: () => move("undo"), redo: () => move("redo"), reveal, save: () => void draft.save(), data: () => setPanel("data") } : undefined}
             empty={build.slides ? undefined : (
               asking && canEdit ? <AskInternal turn={asking} internal={internal} onStart={(include) => void start(include)} />
                 : <EmptyCanvas status={progress} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
             )} />
-            </div>
-          </div>
         }
         panels={panels}
         panel={panel}

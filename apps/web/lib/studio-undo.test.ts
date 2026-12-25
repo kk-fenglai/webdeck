@@ -219,6 +219,21 @@ for (const lang of ["en", "zh"] as const) {
   }); });
 }
 
+at("whatever is said over the preview stands below the undo buttons, so they stay under the pointer", async (s) => {
+  const row = ["Undo", "Redo", "Slides", "Web page"];
+  assert.deepEqual(s.tab.overPreview(), row);
+  await s.paste("# Mine");
+  await s.restores(1);
+  await s.undoOutside();
+  const over = s.tab.overPreview();
+  assert.deepEqual(over.slice(0, 4), row);
+  assert.deepEqual(["Restoring an earlier version replaced", "Restored version 1."].map((text) => over.slice(4).some((n) => n.startsWith(text))), [true, true], over.join("\n"));
+  await s.tab.press("AI");
+  await s.tab.type("change it");
+  await s.tab.send();
+  assert.deepEqual([s.tab.overPreview().slice(0, 4), s.tab.overPreview().length > 4], [row, true], "how the AI's turn goes, too");
+});
+
 at("the step is on another slide: one key goes there and takes it back, in the box and the page list too", async (s) => {
   await s.picks("Cabinets");
   await s.paste("## Mine");
@@ -226,9 +241,11 @@ at("the step is on another slide: one key goes there and takes it back, in the b
   assert.equal(s.value(), C);
   await s.undoOutside();
   assert.deepEqual([s.value(), s.tab.picked(), await s.slides()], [B, "Cabinets", deck(A, B, C)]);
+  assert.deepEqual([s.tab.preview().current, s.tab.preview().reveal?.slide], [1, 1], "the preview is sent to that slide");
   await s.picks("Kitchens");
   await s.redo();
   assert.deepEqual([s.value(), s.tab.picked()], ["## Mine", "Mine"]);
+  assert.deepEqual([s.tab.preview().current, s.tab.preview().reveal?.slide], [1, 1]);
 });
 
 at("the AI wrote one of two slides the person changed: undo goes to the other one and does not ask", async (s) => {
