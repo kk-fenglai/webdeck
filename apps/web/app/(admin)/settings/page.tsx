@@ -125,10 +125,10 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                     {pending.map((p) => (
                       <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[14px]">
                         <div className="min-w-0"><span className="font-medium wrap-anywhere">{p.email}</span> <span className="text-muted">{t(p.role === "admin" ? "管理员" : "业务员")}</span><span className="block text-muted">{lasts(p)}</span></div>
-                        <div className="flex items-center gap-2">
-                          {!over(p) && <CopyButton text={inviteLink(p.token)} label="复制链接" className="btn-ghost h-8" />}
-                          <form action={resendInvite.bind(null, space)}><input type="hidden" name="inviteId" value={p.id} /><ConfirmButton confirm={t("重新发邀请给 {email}？以前的链接会马上作废。", { email: p.email })} className="btn-ghost h-8" type="submit">{t("重发")}</ConfirmButton></form>
-                          <form action={withdrawInvite.bind(null, space)}><input type="hidden" name="inviteId" value={p.id} /><ConfirmButton confirm={t("撤回发给 {email} 的邀请？链接会马上作废。", { email: p.email })} className="btn-ghost h-8" type="submit">{t("撤回")}</ConfirmButton></form>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {!over(p) && <CopyButton text={inviteLink(p.token)} label="复制链接" className="btn-ghost h-8 px-4" />}
+                          <form action={resendInvite.bind(null, space)}><input type="hidden" name="inviteId" value={p.id} /><ConfirmButton confirm={t("重新发邀请给 {email}？以前的链接会马上作废。", { email: p.email })} className="btn-ghost h-8 px-4" type="submit">{t("重发")}</ConfirmButton></form>
+                          <form action={withdrawInvite.bind(null, space)}><input type="hidden" name="inviteId" value={p.id} /><ConfirmButton confirm={t("撤回发给 {email} 的邀请？链接会马上作废。", { email: p.email })} className="btn-ghost h-8 px-4" type="submit">{t("撤回")}</ConfirmButton></form>
                         </div>
                       </li>
                     ))}
