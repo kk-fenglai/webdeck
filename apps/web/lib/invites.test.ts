@@ -202,8 +202,8 @@ test("a mail that is not sent leaves a link the admin can pass on, first time an
   assert.equal(await joins("lin", now.token), true);
 });
 
-async function sees(who: string, query: Record<string, string> = {}) {
-  const { value } = await actAs(who, () => Settings({ searchParams: Promise.resolve(query) }), { cookies: { lang: "zh" } });
+async function sees(who: string, query: Record<string, string> = {}, tz = "Asia/Shanghai") {
+  const { value } = await actAs(who, () => Settings({ searchParams: Promise.resolve(query) }), { cookies: { lang: "zh", tz } });
   const props = nodes(value).flatMap((n) => Object.values(n.props ?? {}).filter((v): v is string => typeof v === "string"));
   return { text: words(value), all: [words(value), ...props].join("\n") };
 }
@@ -216,6 +216,19 @@ test("the settings page says which are open to anyone, until when, and shows no 
   assert.match(text, /old@example\.com[^@]*拿到链接的人都能用/);
   assert.match(text, /late@example\.com[^@]*已过期/);
   assert.ok(all.includes(mine.token) && all.includes("invite=open") && !all.includes("invite=over") && !all.includes("evil"));
+});
+
+test("the settings page gives the day it ends where the admin is, and says it is over from the very moment, also on that day", async () => {
+  const at = Date.now(), minute = 60_000;
+  await older("evening", { email: "evening@example.com", expiresAt: new Date("2099-01-01T20:00:00Z") });
+  await older("just", { email: "just@example.com", expiresAt: new Date(at - 1) });
+  await older("soon", { email: "soon@example.com", expiresAt: new Date(at + 10 * minute) });
+  const inShanghai = (await sees("boss", {}, "Asia/Shanghai")).text, inNewYork = (await sees("boss", {}, "America/New_York")).text;
+  assert.match(inShanghai, /evening@example\.com[^@]*1\/2 失效/);
+  assert.match(inNewYork, /evening@example\.com[^@]*1\/1 失效/);
+  assert.match(inShanghai, /just@example\.com[^@]*已过期/);
+  assert.match(inShanghai, /soon@example\.com[^@]*失效/);
+  assert.equal(inShanghai.match(/已过期/g)?.length, 1);
 });
 
 test("nobody but an admin of that company sees a link, sends it again or withdraws it", async () => {
@@ -270,12 +283,14 @@ test("removing a member withdraws the open invitations to their address in that 
   assert.equal(await joins("lin", "theirs"), false);
 });
 
-test("the mail names the end and the address to use", async () => {
-  const { token, expiresAt } = await invited("lin@example.com");
-  const day = expiresAt!.toISOString().slice(0, 10);
+test("the mail says which address to use and how long the link lasts, and no date, which would be a day of some other time zone", async () => {
+  const { token } = await invited("lin@example.com");
   const { html, text } = mails[0];
   assert.ok(text.includes(token));
-  for (const body of [html, text]) { assert.ok(body.includes(day), body); assert.match(body, /收到这封邮件的邮箱/); }
+  for (const body of [html, text]) {
+    assert.ok(body.includes("要用收到这封邮件的邮箱登录或注册，才能加入。链接 7 天内有效。"), body);
+    assert.doesNotMatch(body.replaceAll(token, ""), /\d{4}-\d\d-\d\d|为止|失效/);
+  }
 });
 
 test("a refusal is logged with its kind, and with no address or token", async () => {

@@ -7,7 +7,7 @@ import { invites, members, notifyChannels, orgs } from "@/lib/db/schema";
 import { requireSpace, requireSpaceAdmin, type Membership } from "@/lib/tenant";
 import { leaveOrg } from "@/lib/workspace";
 import { setMailAlerts } from "@/lib/notify";
-import { freshInvite, INVITE_DAYS, inviteEnds, inviteLink, type Invite } from "@/lib/invites";
+import { freshInvite, INVITE_DAYS, inviteLink, type Invite } from "@/lib/invites";
 import { sendEmail } from "@/lib/email";
 import { mailHtml, mailLink, oneLine, robotText } from "@/lib/markup";
 import { logMail } from "@/lib/errors";
@@ -17,9 +17,7 @@ import type { DocDefaults } from "@/lib/slides/types";
 import type { Edits, FormSaved } from "@/lib/form-edits";
 import { brandFields, docDefaultFields } from "@/lib/form-fields";
 import { isEdits, saveForm, toWrite } from "@/lib/save-form";
-import { dayIn } from "@/lib/i18n/core";
 import { errorQuery, msg } from "@/lib/i18n/errors";
-import { getTimeZone } from "@/lib/i18n/server";
 
 export async function updateBrand(space: string, edits: Edits): Promise<FormSaved> {
   const m = await requireSpaceAdmin(space);
@@ -54,16 +52,15 @@ export async function invite(space: string, formData: FormData) {
 
 /** Mails an invitation and leads back to the settings page, which shows the link for the admin to pass on. */
 async function mailInvite(m: Membership, inv: Invite): Promise<never> {
-  const link = inviteLink(inv.token), lasts = `链接 ${INVITE_DAYS} 天内有效，到 ${dayIn(await getTimeZone(), inviteEnds(inv))} 为止。`;
-  const who = "要用收到这封邮件的邮箱登录或注册，才能加入。";
+  const link = inviteLink(inv.token), rules = `要用收到这封邮件的邮箱登录或注册，才能加入。链接 ${INVITE_DAYS} 天内有效。`;
   const failed = (saved: string) => (why: string) => {
     logMail("invite mail", why);
     return saved;
   };
   const saved = await sendEmail({
     to: inv.email, subject: `${m.user.name || m.user.email} 邀请你加入 ${m.org.name} 的 Allpage`,
-    html: mailHtml`<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px"><h2 style="font-weight:500">加入 ${m.org.name}</h2><p>${m.user.name || m.user.email} 邀请你用 Allpage 给海外客户发方案。</p><p>${mailLink(link, "display:inline-block;background:#0d0d0d;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none", "接受邀请")}</p><p style="font-size:13px;color:#5d5d5d">${who}${lasts}</p></div>`,
-    text: `加入 ${oneLine(m.org.name)}：${link}\n${who}${lasts}`,
+    html: mailHtml`<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px"><h2 style="font-weight:500">加入 ${m.org.name}</h2><p>${m.user.name || m.user.email} 邀请你用 Allpage 给海外客户发方案。</p><p>${mailLink(link, "display:inline-block;background:#0d0d0d;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none", "接受邀请")}</p><p style="font-size:13px;color:#5d5d5d">${rules}</p></div>`,
+    text: `加入 ${oneLine(m.org.name)}：${link}\n${rules}`,
   }, { sent: () => "invite", notSent: failed("invite-not-sent"), unsure: failed("invite-unsure") });
   revalidatePath("/settings");
   redirect(`/settings?saved=${saved}&invite=${inv.id}`);
