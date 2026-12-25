@@ -17,3 +17,15 @@ const run = async (theme: string, viewport: { width: number; height: number }, q
 for (const theme of THEMES) await run(theme, { width: 1280, height: 720 }, "?mode=read", [["picture+code", split(`${pic}\n\n${CODE}`)], ["chart+code", split(`${chart}\n\n${CODE}`)], ["picture, code right", split(pic, CODE)]]);
 for (const theme of ["light", "vellum", "emerald-editorial", "cobalt-grid"]) for (const v of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) await run(theme, v, "?mode=present", [["picture", `## 标题\n\n${pic}`], ["chart", `## 标题\n\n${chart}`], ["picture center", `<!-- .class: center -->\n\n${pic}`], ["chart center", `<!-- .class: center -->\n\n${chart}`], ["split", split(pic, chart)]]);
 await browser.close();
+// the old problem of a chart on a centred slide, for the report
+if (process.env.OUT) {
+  const b = await launch(), md = [`## 标题\n\n${chart}`, `<!-- .class: center -->\n\n## 标题\n\n${chart}`].join("\n\n---\n\n");
+  for (const theme of THEMES) {
+    const page = await b.newPage({ viewport: { width: 1280, height: 720 } });
+    await show(page, build(md, theme, "zh-CN", data), "?mode=present#/2");
+    console.log(theme, await page.evaluate(() => [...document.querySelectorAll(".slide")].map((s) => { const g = s.querySelector("svg")!, w = g.getBoundingClientRect().width; return `${Math.round(w)} wide, letters ${(parseFloat(getComputedStyle(g.querySelector("text")!).fontSize) * w / g.viewBox.baseVal.width).toFixed(1)}`; }).join(" | centred: ")));
+    if (theme === "light") await page.screenshot({ path: `${process.env.OUT}/old-problem-centred-chart-light.png` });
+    await page.close();
+  }
+  await b.close();
+}

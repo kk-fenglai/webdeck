@@ -141,7 +141,11 @@
   function brief(text) {
     text = text.replace(/\s+/g, " ").trim();
     var letters = Array.from(text);
-    return letters.length > 30 ? letters.slice(0, 30).join("").trim() + "…" : text;
+    if (letters.length <= 30) return text;
+    var cut = letters.slice(0, 30).join("");
+    // never half a number or a word
+    if (/[^\s\u2e80-\uffff]$/.test(cut) && /[^\s\u2e80-\uffff]/.test(letters[30])) cut = cut.replace(/(\s|[\u2e80-\uffff])[^\s\u2e80-\uffff]+$/, "$1");
+    return cut.trim() + "…";
   }
   function named(e) {
     var row = e.closest("tr"), pre = e.closest("pre");

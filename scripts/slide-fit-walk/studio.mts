@@ -5,8 +5,8 @@ import { check, done, launch, type Engine } from "./lib.mts";
 import { deck, FITS, LONG, table, WIDE } from "./decks.mts";
 
 const [engine, built] = process.argv.slice(2);
-const files: Record<string, [string, Buffer]> = { "/studio.js": ["text/javascript", readFileSync(`${built}/studio.js`)], "/studio.css": ["text/css", readFileSync(`${built}/studio.css`)] };
-const HTML = (d: object) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/studio.css"></head><body><div id="root"></div><script>window.DECK=${JSON.stringify(d).replace(/</g, "\\u003c")}</script><script src="/studio.js"></script></body></html>`;
+const files: Record<string, [string, Buffer]> = { "/studio.js": ["text/javascript; charset=utf-8", readFileSync(`${built}/studio.js`)], "/studio.css": ["text/css; charset=utf-8", readFileSync(`${built}/studio.css`)] };
+const HTML = (d: object) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700"><style>:root{--font-inter:Inter}</style><link rel="stylesheet" href="/studio.css"></head><body><div id="root"></div><script>window.DECK=${JSON.stringify(d).replace(/</g, "\\u003c")}</script><script src="/studio.js"></script></body></html>`;
 const browser = await launch(engine as Engine);
 const SIZES = { desktop: { width: 1366, height: 900 }, phone: { width: 390, height: 844 } };
 async function open(md: string, { lang = "zh", theme = "light", size = "desktop" as keyof typeof SIZES, level = "manage" } = {}) {
@@ -14,7 +14,7 @@ async function open(md: string, { lang = "zh", theme = "light", size = "desktop"
   await page.route("**/*", (r) => {
     const u = new URL(r.request().url()), file = files[u.pathname], pic = /^\/(\d+)x(\d+)$/.exec(u.pathname);
     if (u.hostname === "pic" && pic) return r.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="${pic[1]}" height="${pic[2]}"><rect width="100%" height="100%" fill="#7fb3d5"/></svg>` });
-    if (u.hostname === "studio" && file) return r.fulfill({ contentType: `${file[0]}; charset=utf-8`, body: file[1] });
+    if (u.hostname === "studio" && file) return r.fulfill({ contentType: file[0], body: file[1] });
     if (u.hostname === "studio" && u.pathname === "/") return r.fulfill({ contentType: "text/html; charset=utf-8", body: HTML({ md, theme, lang, level }) });
     if (u.pathname.startsWith("/api/")) return r.fulfill({ json: { state: "free", versionId: null } });
     return process.env.FONTS && /(^|\.)(googleapis|gstatic)\.com$/.test(u.hostname) ? r.continue() : r.abort();
