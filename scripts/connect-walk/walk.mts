@@ -14,7 +14,8 @@ const WORDS = {
   zh: { address: "复制地址", token: "复制令牌", header: "复制请求头", command: "复制命令", copied: "已复制", revoke: "撤销", ask: "撤销后，用这个令牌接入的应用立刻不能再访问。确定撤销？" },
   en: { address: "Copy address", token: "Copy token", header: "Copy header", command: "Copy command", copied: "Copied", revoke: "Revoke", ask: "Once revoked, any app connected with this token loses access at once. Revoke it?" },
 };
-const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+/** Nothing in the section reaches over the edge of the window, and nothing in it has to be scrolled sideways. The page scrolls in a box of its own. */
+const fits = (page: Page) => page.evaluate(() => [...document.querySelector("#token-name")!.closest("section")!.querySelectorAll("*")].every((e) => { const b = e.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth + 1 && (e.tagName === "INPUT" || e.scrollWidth <= e.clientWidth + 1 || getComputedStyle(e).display === "inline"); }));
 const lists = async (header: string) => { const [, name, value] = header.match(/^([^:]+): (.+)$/)!; return (await fetch(ADDRESS, { method: "POST", headers: { "content-type": "application/json", [name]: value }, body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' })).status; };
 
 const browsers = after ? { chromium, firefox, webkit } : { chromium };
@@ -29,7 +30,7 @@ for (const [engine, type] of Object.entries(browsers)) {
     const shot = async (when: string) => {
       if (engine !== "chromium") return;
       await page.evaluate(() => document.fonts.ready.then(() => {})); await page.mouse.move(0, 0);
-      await section.evaluate((s) => window.scrollTo(0, s.getBoundingClientRect().top + scrollY - 80)); await page.waitForTimeout(1700);
+      await section.evaluate((s) => { s.style.scrollMarginTop = "72px"; s.scrollIntoView({ block: "start" }); }); await page.waitForTimeout(1700);
       (await page.screenshot({ type: "jpeg", quality: 80 })).toString("base64").match(/.{1,4000}/g)!.forEach((d, i) => console.log(`SHOT ${when}-${view}-${lang}-${side} ${i} ${d}`));
     };
     /** Presses the button and says what went to the clipboard; the value shown beside it has to be the same. */
