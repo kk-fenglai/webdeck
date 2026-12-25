@@ -48,7 +48,7 @@ export const AUTH: Record<string, string> = {
   "你被邀请以「{role}」身份加入。登录邮箱：{email}": "You're invited to join as {role}. Signed in as {email}.",
   加入团队: "Join the team",
   "你已经是 {org} 的成员": "You're already a member of {org}",
-  "不用再接受邀请，直接进入就可以。": "There is no invitation left to accept. You can go straight in.",
+  "不用再接受邀请，直接进入就可以。": "There is nothing to accept. You can go straight in.",
   进入: "Go in",
   "这个邀请是发给另一个邮箱的": "This invitation is for another email address",
   "邀请发给了 {invited}，你现在登录的是 {email}。请换成受邀的邮箱登录；没有账号就用它注册。也可以请 {org} 的管理员按你现在的邮箱重新邀请。": "It was sent to {invited}, and you are signed in as {email}. Sign in with the invited address, or register with it if it has no account yet. You can also ask an admin of {org} to invite the address you use now.",
