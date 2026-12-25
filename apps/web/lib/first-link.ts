@@ -2,7 +2,7 @@
 // password may be a stranger's, who registered with this address. The link then signs nobody in: it asks for a new password (first-link-page.ts).
 import { createHash } from "node:crypto";
 import { and, eq, gt, isNotNull, isNull, sql } from "drizzle-orm";
-import { db, withTransaction } from "@/lib/db";
+import { db, withTransaction, type Tx } from "@/lib/db";
 import { apiTokens, users, verificationTokens } from "@/lib/db/schema";
 import { hashUserPassword } from "@/lib/password";
 
@@ -19,20 +19,24 @@ const live = ({ email, token }: SignInLink) => and(
 );
 export const canBeUsed = async (link: SignInLink) => (await db.select({ email: verificationTokens.identifier }).from(verificationTokens).where(live(link)).limit(1)).length > 0;
 
+/** Gives an account to whoever showed that its mailbox is theirs: the new password, and an end to every sign-in, every connection of Claude and an address change that waits. */
+export async function giveTo(tx: Tx, userId: string, passwordHash: string): Promise<void> {
+  await tx.update(apiTokens).set({ revokedAt: new Date() }).where(and(eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt)));
+  await tx.update(users).set({
+    passwordHash, emailVerified: new Date(), sessionVersion: sql`coalesce(${users.sessionVersion}, 0) + 1`,
+    pendingEmail: null, pendingEmailHash: null, pendingEmailExpires: null,
+  }).where(eq(users.id, userId));
+}
+
 /**
- * Uses the link up and hands the account to whoever holds it: the new password, and an end to every sign-in, every connection
- * of Claude and an address change that waits. False, with nothing changed, when the link or the account is no longer waiting for that.
+ * Uses the link up and gives the account to whoever holds it. False, with nothing changed, when the link or the account is no longer waiting for that.
  */
 export async function handOver(link: SignInLink, password: string): Promise<boolean> {
   const passwordHash = await hashUserPassword(password);
   return withTransaction(async (tx) => {
     const [u] = await tx.select({ id: users.id }).from(users).where(unproven(link.email)).for("update");
     if (!u || !(await tx.delete(verificationTokens).where(live(link)).returning()).length) return false;
-    await tx.update(apiTokens).set({ revokedAt: new Date() }).where(and(eq(apiTokens.userId, u.id), isNull(apiTokens.revokedAt)));
-    await tx.update(users).set({
-      passwordHash, emailVerified: new Date(), sessionVersion: sql`coalesce(${users.sessionVersion}, 0) + 1`,
-      pendingEmail: null, pendingEmailHash: null, pendingEmailExpires: null,
-    }).where(eq(users.id, u.id));
+    await giveTo(tx, u.id, passwordHash);
     return true;
   });
 }
