@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { trackerScript } from "@webdeck/deck";
+import { senderOf } from "@/lib/author";
 import { loadPublication } from "@/lib/publish";
 import { framingPage, ownPage } from "@/lib/html-response";
 import { slidesPage } from "@/lib/reader-page";
@@ -31,9 +32,9 @@ const notice = (body: string, status: number) => ownPage(body, { status, headers
 export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: string }> }) {
   const { slug } = await ctx.params;
   const row = await loadPublication(slug);
-  if (!row) return notice(unavailable({ company: "Allpage", reason: "missing" }), 404);
+  if (!row) return notice(unavailable({ company: null, reason: "missing" }), 404);
   const { pub, deck, org, title } = row;
-  const company = org.brand.companyName || org.name;
+  const company = senderOf(org);
   const brand = org.brand.primary;
   const closed = closedReason(pub);
   if (closed) return notice(unavailable({ company, brand, reason: closed, kind: deck.kind }), 410);
