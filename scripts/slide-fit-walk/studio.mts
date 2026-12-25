@@ -29,7 +29,14 @@ const note = (page: Page) => page.locator('[role="status"].note-warn');
 const said = async (page: Page) => { await page.waitForTimeout(1600); return (await note(page).count()) ? (await note(page).innerText()).trim() : ""; };
 const frame = (page: Page) => page.frames().find((f) => f !== page.mainFrame())!;
 const at = (page: Page) => frame(page).evaluate(() => ({ index: (window as any).webdeck.index, y: Math.round(scrollY), top: Math.round(document.getElementById(`slide-${(window as any).webdeck.index}`)?.getBoundingClientRect().top ?? 0) }));
-export { open, note, said, frame, at, browser, SIZES };
+/** Exports the PDF from the menu; what is said after it. */
+const pdfNote = (page: Page) => page.locator('p[role="status"]').filter({ hasText: /^PDF (已导出|exported)/ });
+async function exportPdf(page: Page, zh: boolean) {
+  await page.getByRole("button", { name: zh ? "更多" : "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: /PDF/ }).click();
+  await pdfNote(page).waitFor();
+}
+export { exportPdf, pdfNote, open, note, said, frame, at, browser, SIZES };
 
 if (!process.env.SHOTS) {
   const T3 = `## 三个系列的价格和交期\n\n${table(12, true)}`;
@@ -95,6 +102,12 @@ if (!process.env.SHOTS) {
       await note(p).getByRole("button").click(); await p.waitForTimeout(1200);
       check("on a phone a press shows the slide", (await at(p)).index === 2, await at(p)); await p.close();
     },
+    ...(["desktop", "phone"] as const).flatMap((size) => (["zh", "en"] as const).map((lang) => async () => {
+      const zh = lang === "zh", p = await open(deck([table12(zh)], zh), { size, lang, continued: "3,5" }); await exportPdf(p, zh);
+      const words = await pdfNote(p).innerText(), b = (await pdfNote(p).boundingBox())!, close = pdfNote(p).getByRole("button");
+      const right = words.startsWith(zh ? "PDF 已导出。第 3、5 页放不下，接着印到了下一页。" : "PDF exported. Slides 3 and 5 did not fit and continue on the next page.") && b.x >= 0 && b.x + b.width <= SIZES[size].width;
+      await close.click(); check(`${size} ${lang}: after the export the slides are named, and it can be closed`, right && !(await pdfNote(p).count()), [words, b]); await p.close();
+    })),
     // what can be pressed is 40px high, its arrow stands beside the words, and the list leaves room for the slide
     ...(["desktop", "phone", "narrow"] as const).flatMap((size) => (["zh", "en"] as const).map((lang) => async () => {
       const zh = lang === "zh", p = await open(deck([table12(zh), LONG[7][1](zh), WIDE(zh), LONG[8][1](zh), WIDE(zh), table12(zh)], zh), { size, lang }); await said(p);

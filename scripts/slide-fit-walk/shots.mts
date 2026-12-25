@@ -17,7 +17,7 @@ if (what === "present") {
   await b.close();
 } else {
   process.env.SHOTS = "1"; process.argv[2] = "chromium"; process.argv[3] = built;
-  const { open, note, said, browser } = await import("./studio.mts");
+  const { open, note, said, exportPdf, browser } = await import("./studio.mts");
   const T = (zh: boolean) => `## ${zh ? "三个系列的价格和交期" : "Prices and lead times"}\n\n${table(12, zh)}`, jobs: (() => Promise<void>)[] = [];
   const cases: [string, (zh: boolean) => string[]][] = [["one", (zh) => [FITS(zh)[0], T(zh)]], ["several", (zh) => [T(zh), LONG[7][1](zh), WIDE(zh), LONG[8][1](zh)]], ["wide", (zh) => [WIDE(zh)]], ["both", (zh) => [LONG[8][1](zh)]], ["picture", (zh) => [LONG[7][1](zh)]]];
   const themes = { one: ["light", "emerald-editorial", "vellum", "cobalt-grid"] } as Record<string, string[]>;
@@ -27,6 +27,10 @@ if (what === "present") {
     if (name === "several") await note(p).getByRole("button").first().click(); else await note(p).getByRole("button").click();
     await p.mouse.move(5, 500); await p.waitForTimeout(name === "several" ? 200 : 1300);
     await p.screenshot({ path: `${out}/studio-${name}-${theme}-${zh ? "zh" : "en"}-${size}.png` }); await p.close();
+  });
+  for (const zh of [true, false]) for (const size of ["desktop", "phone"] as const) for (const theme of themes.one) jobs.push(async () => {
+    const p = await open(deck([FITS(zh)[0], T(zh)], zh), { lang: zh ? "zh" : "en", size, theme, continued: "3" }); await said(p); await exportPdf(p, zh); await p.mouse.move(5, 500);
+    await p.screenshot({ path: `${out}/exported-one-${theme}-${zh ? "zh" : "en"}-${size}.png` }); await p.close();
   });
   await Promise.all([0, 1].map(async () => { for (let j; (j = jobs.shift()); ) await j(); }));
   await browser.close();

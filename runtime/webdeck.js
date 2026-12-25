@@ -299,8 +299,6 @@
       if (rest) { to.appendChild(rest); moved = true; }
     });
     if (!moved) return null;
-    // no heading above the columns: its row would squeeze them
-    if (cols.length) next.style.gridTemplateRows = "none";
     page.parentNode.insertBefore(next, page.nextSibling);
     return next;
   }
