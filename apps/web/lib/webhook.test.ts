@@ -67,7 +67,7 @@ test("a robot nobody can connect to: certainly not sent", async () => {
   assert.equal(await ask(url), "not sent: no connection (ECONNREFUSED)");
 });
 
-test("the page says of a test message only what WebDeck itself put into its address", () => {
+test("the page says of a test message only what Allpage itself put into its address", () => {
   const says = (test?: string) => testNote(test, (zh) => zh);
   assert.equal(says("ok"), "测试消息已发出，去群里看看。");
   assert.equal(says("unsure"), "不确定有没有发到群里，请先去群里看看。");

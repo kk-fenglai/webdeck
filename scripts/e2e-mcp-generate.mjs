@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Checks generate_page end to end at protocol level, against a running site: upload a file, have WebDeck write a
+// Checks generate_page end to end at protocol level, against a running site: upload a file, have Allpage write a
 // page from it and from text, and poll read_page until the page is ready.
 //   WEBDECK_TOKEN=<access token> node scripts/e2e-mcp-generate.mjs <base-url>
 // The token is read from the environment and never printed. Each run uses one of the token's 20 generations an hour.

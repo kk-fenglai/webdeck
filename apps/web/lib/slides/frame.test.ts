@@ -22,7 +22,7 @@ function open(url: string) {
   class CustomEvent { type: string; detail: unknown; constructor(type: string, o: { detail: unknown }) { this.type = type; this.detail = o.detail; } }
   const context = {
     window, document: doc, location, history: { replaceState: (_: unknown, __: string, hash: string) => { location.hash = hash; } }, CustomEvent, URLSearchParams, URL, Blob: class { text: string; constructor(p: string[]) { this.text = p[0]; } },
-    navigator: { language: "en", sendBeacon: (_: string, b: { text: string }) => { beacons.push(b.text); } }, screen: { width: 1, height: 1 }, localStorage: { getItem: () => "visitor-1", setItem() {} },
+    navigator: { language: "en", sendBeacon: (_: string, b: string | { text: string }) => { beacons.push(typeof b === "string" ? b : b.text); } }, screen: { width: 1, height: 1 }, localStorage: { getItem: () => "visitor-1", setItem() {} },
     Date: { now: () => now }, setTimeout: () => 0, clearTimeout() {}, setInterval() {}, crypto, Intl, console,
   };
   vm.createContext(context);
@@ -57,6 +57,16 @@ test("a visit: time on each slide, scrolling, clicks, source, and the address fo
   const v = p.visit();
   assert.deepEqual([v.vid, v.src, v.mode, v.token, v.dl], ["visitor-1", "wa", "web", PASS, "en"]);
   assert.deepEqual(v.ev, [{ t: "open", ref: "" }, { t: "enter", s: 1 }, { t: "leave", s: 1, d: 3000, sc: 0 }, { t: "enter", s: 2 }, { t: "click", a: "whatsapp", h: "https://wa.me/123" }, { t: "leave", s: 2, d: 7000, sc: 40 }, { t: "close" }]);
+});
+
+test("a page that has loaded before its slides say where they are counts the time on the slide it opened at", () => {
+  const p = open("https://x.test/p/s#/3");
+  p.fire("load");
+  p.send(state(3));
+  p.wait(10_000);
+  p.send(state(1));
+  p.wait(5_000);
+  assert.deepEqual(p.visit().ev.filter((e: { t: string }) => e.t === "leave").map((e: { s: number; d: number }) => [e.s, e.d]), [[3, 10_000], [1, 5_000]]);
 });
 
 test("what the frame sends out of form or range changes nothing", () => {

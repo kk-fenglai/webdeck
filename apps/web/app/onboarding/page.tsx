@@ -23,8 +23,8 @@ export default async function Onboarding({ searchParams }: { searchParams: Promi
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-6 py-12">
       <div className="w-full max-w-[400px]">
-        <Link href="/" className="mb-10 block text-[17px] font-semibold" aria-label={t("WebDeck 首页")}>WebDeck</Link>
-        <div className="label">{t(invite ? "WebDeck · 加入团队" : "WebDeck · 第一步")}</div>
+        <Link href="/" className="mb-10 block text-[17px] font-semibold" aria-label={t("Allpage 首页")}>Allpage</Link>
+        <div className="label">{t(invite ? "Allpage · 加入团队" : "Allpage · 第一步")}</div>
         {invite ? (
           <>
             <h1 className="mt-2 text-[24px] font-normal">{t("加入")} <span className="font-semibold">{invite.org.name}</span></h1>

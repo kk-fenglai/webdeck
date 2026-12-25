@@ -101,17 +101,18 @@ async function pass(b: Browser, slug: string, fields: Record<string, string>) {
   for (const c of (res as unknown as { cookies: { getAll(): { name: string; value: string }[] } }).cookies.getAll()) b.jar[c.name] = c.value;
 }
 
-/** Opens the link and runs its tracking script. `sees` and the rest are what the framed content passes on. */
-async function open(b: Browser, slug: string) {
+/** Opens the link and runs its tracking script, with `hidden` in a tab the reader has not turned to. `sees` and the rest are what the framed content passes on. */
+async function open(b: Browser, slug: string, { hidden = false } = {}) {
   const res = await run(link.GET as never, `/p/${slug}`, { slug, jar: b.jar, headers: b.headers });
   const html = await res.text();
   const code = html.replace(/ srcdoc="[^"]*"/, "").match(/<script data-webdeck-tracker>([\s\S]*?)<\/script>/)?.[1];
   const queue: { url: string; body: string }[] = [], on: Record<string, ((e: unknown) => void)[]> = {}, timers: { at: number; every?: number; fn: () => void }[] = [];
   const add = (type: string, fn: (e: unknown) => void) => { (on[type] ??= []).push(fn); };
   const fire = (type: string, detail?: unknown) => { for (const fn of on[type] ?? []) fn({ detail }); };
-  const document = { referrer: "", hidden: false, documentElement: { lang: "en" }, addEventListener: add, getElementById: () => null };
+  const document = { referrer: "", hidden, documentElement: { lang: "en" }, addEventListener: add, getElementById: () => null };
   const window: Record<string, unknown> = { addEventListener: add };
   const statuses: number[] = [];
+  let closing = false;
   const deliver = async () => { for (const q of queue.splice(0)) { page.beacons.push(q); statuses.push(await post(q.url, q.body, b.jar, b.headers)); } };
   const page = {
     status: res.status, html, statuses, beacons: [] as { url: string; body: string }[],
@@ -133,13 +134,13 @@ async function open(b: Browser, slug: string) {
     async click(track: string) { fire("webdeck:click", { track, url: "https://example.com/", href: "#", download: false }); await deliver(); },
     async hide() { document.hidden = true; fire("visibilitychange"); await deliver(); },
     async show() { document.hidden = false; fire("visibilitychange"); await deliver(); },
-    /** As browsers do it: the page goes, and then it is hidden, unless it was already. */
-    async close() { fire("pagehide"); if (!document.hidden) { document.hidden = true; fire("visibilitychange"); } timers.length = 0; await deliver(); },
+    /** As browsers do it: the page goes, and then it is hidden, unless it was already. A Blob it sends then can arrive empty. */
+    async close() { closing = true; fire("pagehide"); if (!document.hidden) { document.hidden = true; fire("visibilitychange"); } timers.length = 0; await deliver(); },
   };
   if (code) {
     vm.runInNewContext(code, {
       window, document, location: { search: "", pathname: `/p/${slug}` }, URLSearchParams, screen: { width: 1, height: 1 }, Intl, crypto, console: { debug() {} },
-      navigator: { language: "de-DE", sendBeacon: (url: string, blob: { text: string }) => queue.push({ url, body: blob.text }) },
+      navigator: { language: "de-DE", sendBeacon: (url: string, data: string | { text: string }) => queue.push({ url, body: typeof data === "string" ? data : closing ? "" : data.text }) },
       Blob: class { text: string; constructor(parts: string[]) { this.text = parts[0]; } },
       localStorage: { getItem: (k: string) => b.store[k] ?? null, setItem: (k: string, v: string) => { b.store[k] = v; } },
       Date: { now: () => Date.now() }, clearTimeout: (t: never) => { const i = timers.indexOf(t); if (i >= 0) timers.splice(i, 1); },
@@ -243,6 +244,37 @@ test("a page left in the background and closed there hours later counts only the
   const { opens, what } = await recorded(pub.id);
   assert.deepEqual(opens.map((v) => v.totalDwellMs), [10_000]);
   assert.deepEqual(what.filter((e) => e.type === "leave").map((e) => [e.slide, e.dwellMs]), [[1, 10_000]]);
+});
+
+test("a page opened in a background tab counts from when it is looked at, and not at all if it never is", async () => {
+  const { pub, slug } = await published();
+  const never = await open(browser(), slug, { hidden: true });
+  await never.wait(HOUR);
+  await never.close();
+  const later = await open(browser(), slug, { hidden: true });
+  await later.wait(HOUR);
+  await later.show();
+  await later.wait(10_000);
+  await later.close();
+  const { opens } = await recorded(pub.id);
+  assert.deepEqual(opens.map((v) => v.totalDwellMs), [0, 10_000]);
+});
+
+test("slides that change while the page is hidden are not being read", async () => {
+  const { pub, slug } = await published();
+  const p = await open(browser(), slug), q = await open(browser(), slug);
+  await p.wait(10_000);
+  for (const page of [p, q]) { await page.hide(); await page.slide(2); }
+  await p.wait(HOUR);
+  await p.slide(3);
+  await p.wait(HOUR);
+  await p.show();
+  await p.wait(5_000);
+  await p.close();
+  await q.close();
+  const { opens, what } = await recorded(pub.id);
+  assert.deepEqual(opens.map((v) => v.totalDwellMs), [15_000, 10_000]);
+  assert.deepEqual(what.filter((e) => e.type === "leave" && e.visitId === opens[0].id).map((e) => [e.slide, e.dwellMs]), [[1, 10_000], [3, 5_000]]);
 });
 
 test("a member of the company who looks at the link is not counted", async () => {
