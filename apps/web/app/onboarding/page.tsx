@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
+import { isUnnamed } from "@/lib/author";
 import { db } from "@/lib/db";
 import { findInvite, maskEmail } from "@/lib/invites";
 import { currentMembership, currentUser } from "@/lib/tenant";
@@ -51,6 +52,7 @@ export default async function Onboarding({ searchParams }: Params) {
 async function answer(token: string, user: { id: string; email: string | null; name: string | null }): Promise<ReactNode> {
   const { t } = await getI18n();
   const found = await findInvite(db, token, user);
+  const org = found.org && !isUnnamed(found.org.name) ? found.org.name : null;
   const says = (title: string, text: string, first?: ReactNode) => (
     <>
       <h1 className="mt-2 text-[24px] font-normal wrap-anywhere">{title}</h1>
@@ -64,7 +66,7 @@ async function answer(token: string, user: { id: string; email: string | null; n
 
   if (found.state === "ok") return (
     <>
-      <h1 className="mt-2 text-[24px] font-normal">{t("加入")} <span className="font-semibold">{found.org.name}</span></h1>
+      <h1 className="mt-2 text-[24px] font-normal">{t("加入")} <span className="font-semibold">{org ?? "Allpage"}</span></h1>
       <p className={TEXT}>{t("你被邀请以「{role}」身份加入。登录邮箱：{email}", { role: t(found.inv.role === "admin" ? "管理员" : "业务员"), email: user.email ?? "" })}</p>
       <form action={joinTeam} className="mt-8 space-y-6">
         <input type="hidden" name="token" value={token} />
@@ -73,15 +75,19 @@ async function answer(token: string, user: { id: string; email: string | null; n
       </form>
     </>
   );
-  if (found.state === "member") return says(t("你已经是 {org} 的成员", { org: found.org.name }), t("不用再接受邀请，直接进入就可以。"),
+  if (found.state === "member") return says(org ? t("你已经是 {org} 的成员", { org }) : t("你已经是成员了"), t("不用再接受邀请，直接进入就可以。"),
     <form action={switchSpace.bind(null, found.org.id)}><SubmitButton className={`btn-primary ${BIG}`}>{t("进入")}</SubmitButton></form>);
-  if (found.state === "other-email") return says(t("这个邀请是发给另一个邮箱的"),
-    t("邀请发给了 {invited}，你现在登录的是 {email}。请换成受邀的邮箱登录；没有账号就用它注册。也可以请 {org} 的管理员按你现在的邮箱重新邀请。", { invited: maskEmail(found.inv.email), email: user.email ?? "", org: found.org.name }),
-    change("btn-primary"));
+  if (found.state === "other-email") {
+    const who = { invited: maskEmail(found.inv.email), email: user.email ?? "" };
+    return says(t("这个邀请是发给另一个邮箱的"),
+      org ? t("邀请发给了 {invited}，你现在登录的是 {email}。请换成受邀的邮箱登录；没有账号就用它注册。也可以请 {org} 的管理员按你现在的邮箱重新邀请。", { ...who, org })
+        : t("邀请发给了 {invited}，你现在登录的是 {email}。请换成受邀的邮箱登录；没有账号就用它注册。也可以请邀请你的人按你现在的邮箱重新邀请。", who),
+      change("btn-primary"));
+  }
 
   const home = (await currentMembership()) && <Link href="/home" className={`btn-primary ${BIG}`}>{t("回到首页")}</Link>;
   const rest = <>{home}{change(home ? "btn-ghost" : "btn-primary")}</>;
   return found.state === "expired"
-    ? says(t("这个邀请已经过期"), t("请联系 {org} 的管理员，重新发一次邀请。", { org: found.org.name }), rest)
+    ? says(t("这个邀请已经过期"), org ? t("请联系 {org} 的管理员，重新发一次邀请。", { org }) : t("请联系邀请你的人，重新发一次邀请。"), rest)
     : says(t("这个邀请用不了"), t("它可能已经用过，或者已被管理员撤回或重发。请打开最新的一封邀请邮件，或请公司管理员再发一次。"), rest);
 }
