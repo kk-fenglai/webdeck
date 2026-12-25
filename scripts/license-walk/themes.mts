@@ -3,6 +3,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, syml
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright-core";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { renderPdf } from "../../apps/web/lib/slides/pdf";
 
 const after = join(import.meta.dirname, "../.."), before = "/tmp/before", changed = "/tmp/changed";
@@ -24,7 +25,23 @@ execFileSync("node", [`${changed}/packages/deck/scripts/gen-runtime.mjs`]);
 
 const browser = await chromium.launch();
 type Pictures = Map<string, Buffer>;
-async function pictures(root: string, slug: string, fixture: string): Promise<Pictures> {
+/** What the font service answered, once for each address: every version of a page gets the same fonts. */
+const answers = new Map<string, Promise<{ status: number; headers: Record<string, string>; body: Buffer }>>();
+const failed: string[] = [];
+async function sameFonts(route: any) {
+  const url = route.request().url();
+  if (!/^https:\/\/fonts\.(googleapis|gstatic)\.com\//.test(url)) return url.startsWith("file:") ? route.continue() : route.abort();
+  if (!answers.has(url)) answers.set(url, (async () => {
+    for (let n = 0; ; n++) try {
+      const res = await fetch(url, { headers: { "user-agent": await agent } });
+      if (!res.ok) throw new Error(String(res.status));
+      return { status: 200, headers: { "content-type": res.headers.get("content-type")!, "access-control-allow-origin": "*" }, body: Buffer.from(await res.arrayBuffer()) };
+    } catch (e) { failed.push(`${url.slice(0, 80)} ${e}`); if (n === 4) throw e; }
+  })());
+  await route.fulfill(await answers.get(url)!);
+}
+const agent = (async () => { const page = await browser.newPage(); const ua = await page.evaluate(() => navigator.userAgent); await page.close(); return ua; })();
+async function pictures(root: string, slug: string, fixture: string, cached = true): Promise<Pictures> {
   const dir = mkdtempSync("/tmp/pics-"), found: Pictures = new Map();
   const md = readFileSync(join(after, `examples/fixtures/${fixture}.md`), "utf8").replace(/^---\n([^]*?)\n---\n/, (_, fm: string) => `---\n${fm.split("\n").filter((l) => !/^theme\s*:/.test(l)).join("\n")}\ntheme: ${slug}\n---\n`);
   writeFileSync(`${dir}/in.md`, md);
@@ -34,6 +51,8 @@ async function pictures(root: string, slug: string, fixture: string): Promise<Pi
   if (!html.includes(`data-theme="${slug}"`)) throw new Error(`${slug}: another theme was built`);
   for (const [view, width, height] of [["desktop", 1280, 800], ["phone", 390, 844]] as const) {
     const page = await browser.newPage({ viewport: { width, height }, reducedMotion: "reduce" });
+    page.on("requestfailed", (r) => failed.push(`${r.url().slice(0, 90)} ${r.failure()?.errorText}`));
+    if (cached) await page.route("**/*", sameFonts);
     await page.goto(pathToFileURL(`${dir}/out.html`).href, { waitUntil: "networkidle" });
     await page.evaluate(() => document.fonts.ready.then(() => {}));
     found.set(`${view} web`, await page.screenshot({ fullPage: true, animations: "disabled" }));
@@ -45,7 +64,7 @@ async function pictures(root: string, slug: string, fixture: string): Promise<Pi
         await page.waitForTimeout(150);
         found.set(`slide ${n}`, await page.screenshot({ animations: "disabled" }));
       }
-      found.set("fonts", Buffer.from(await page.evaluate(() => [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family).sort().join())));
+      found.set("fonts", Buffer.from(await page.evaluate(() => [...document.fonts].filter((f) => f.status === "loaded").map((f) => `${f.family} ${f.weight} ${f.style} ${f.unicodeRange.slice(0, 24)}`).sort().join("; "))));
     }
     await page.close();
   }
@@ -57,7 +76,26 @@ async function pictures(root: string, slug: string, fixture: string): Promise<Pi
 }
 const differing = (a: Pictures, b: Pictures) => [...new Set([...a.keys(), ...b.keys()])].filter((k) => k !== "fonts" && !(a.has(k) && b.has(k) && a.get(k)!.equals(b.get(k)!)));
 
-let same = 0, seen = 0, compared = 0;
+/** How many points of two pictures differ, and in which part. */
+async function points(a?: Buffer, b?: Buffer) {
+  if (!a || !b) return "one is missing";
+  const [x, y] = await Promise.all([loadImage(a), loadImage(b)]);
+  if (x.width !== y.width || x.height !== y.height) return `${x.width}x${x.height} and ${y.width}x${y.height}`;
+  const data = [x, y].map((im) => { const c = createCanvas(im.width, im.height).getContext("2d"); c.drawImage(im, 0, 0); return c.getImageData(0, 0, im.width, im.height).data; });
+  let n = 0, l = 1e9, t = 1e9, r = 0, d = 0, most = 0;
+  for (let i = 0; i < data[0].length; i += 4) { const by = Math.max(...[0, 1, 2].map((k) => Math.abs(data[0][i + k] - data[1][i + k]))); if (by) { n++; most = Math.max(most, by); const p = i / 4, px = p % x.width, py = (p / x.width) | 0; l = Math.min(l, px); r = Math.max(r, px); t = Math.min(t, py); d = Math.max(d, py); } }
+  return `${n} points, by up to ${most}, in ${l},${t} to ${r},${d} of ${x.width}x${x.height}`;
+}
+const fontsApart = (a: Pictures, b: Pictures) => { const [x, y] = [a, b].map((p) => new Set(String(p.get("fonts")).split("; "))); return [...x].filter((f) => !y.has(f)).concat([...y].filter((f) => !x.has(f))); };
+
+// The first run compared pages that each asked the font service for themselves, and two decks differed. The same version against itself, that way:
+for (const slug of ["biennale-yellow", "cartesian"]) {
+  const all = await Promise.all([1, 2, 3, 4, 5, 6].map(() => pictures(before, slug, fixtures[0], false)));
+  for (const [i, p] of all.entries()) if (i) { const diff = differing(all[0], p); console.log(`ITSELF ${slug}, fonts from the network, 1 and ${i + 1}: ${diff.length} differ`, fontsApart(all[0], p)); for (const k of diff.slice(0, 3)) console.log("   ", k, await points(all[0].get(k), p.get(k))); }
+}
+console.log("failed requests", [...new Set(failed)].slice(0, 20)); failed.length = 0;
+
+let same = 0, seen = 0, itself = 0, compared = 0;
 const jobs = adapted.flatMap((slug) => fixtures.map((fixture) => ({ slug, fixture })));
 await Promise.all([0, 1].map(async () => {
   for (let job; (job = jobs.shift()); ) {
@@ -65,8 +103,12 @@ await Promise.all([0, 1].map(async () => {
     const [a, b] = [await pictures(before, slug, fixture), await pictures(after, slug, fixture)];
     const diff = differing(a, b);
     compared += a.size - 1;
+    const again = differing(a, await pictures(before, slug, fixture));
+    if (!again.length) itself++;
+    console.log(again.length ? "FAIL" : "ok", `${name}: the version from before against itself`, again);
+    for (const k of new Set([...diff, ...again])) console.log("   ", k, await points(a.get(k), b.get(k)));
     if (!diff.length) same++;
-    console.log(diff.length ? "FAIL" : "ok", name, `${a.size - 1} pictures, ${[...a.keys()].filter((k) => k.startsWith("pdf")).length} of them PDF pages, fonts loaded: ${new Set(String(a.get("fonts")).split(",")).size}`, diff);
+    console.log(diff.length ? "FAIL" : "ok", name, `${a.size - 1} pictures, ${[...a.keys()].filter((k) => k.startsWith("pdf")).length} of them PDF pages, fonts loaded: ${String(a.get("fonts")).split("; ").length}`, diff);
     if (fixture !== fixtures[0]) continue;
     const other = differing(a, await pictures(changed, slug, fixture));
     const both = other.some((k) => k.startsWith("pdf")) && other.some((k) => k.startsWith("slide"));
@@ -75,5 +117,6 @@ await Promise.all([0, 1].map(async () => {
   }
 }));
 await browser.close();
-console.log(`themes: ${same} of ${adapted.length * fixtures.length} decks the same in all of ${compared} pictures; the changed colour seen in ${seen} of ${adapted.length}`);
-process.exit(adapted.length === 8 && same === 16 && seen === 8 ? 0 : 1);
+console.log("failed requests", [...new Set(failed)].slice(0, 20));
+console.log(`themes: ${same} of ${adapted.length * fixtures.length} decks the same in all of ${compared} pictures; the version from before the same as itself in ${itself}; the changed colour seen in ${seen} of ${adapted.length}`);
+process.exit(adapted.length === 8 && same === 16 && itself === 16 && seen === 8 ? 0 : 1);
