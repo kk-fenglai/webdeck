@@ -207,6 +207,14 @@ test("xls and et: a binary workbook is a sheet whatever its extension", async ()
   }
 });
 
+test("ods: a workbook that leaves its styles out is read like one that has them", async () => {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["型号", "单价"], ["A1", 35]]), "报价");
+  const whole = new Uint8Array(XLSX.write(wb, { type: "buffer", bookType: "ods" }) as Buffer);
+  const without = (await JSZip.loadAsync(whole)).remove("styles.xml");
+  assert.deepEqual(await extractContent(await without.generateAsync({ type: "uint8array" }), "price.ods"), await extractContent(whole, "price.ods"));
+});
+
 const uni = (c: string) => `\\u${c.charCodeAt(0)}`;
 
 test("rtf: unicode escapes, GBK bytes and plain text are read, and fonts, pictures and field codes are not", async () => {

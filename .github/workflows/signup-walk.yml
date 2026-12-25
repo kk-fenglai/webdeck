@@ -17,11 +17,7 @@ jobs:
   # One job: a second one would install and build again.
   walk:
     runs-on: ubuntu-24.04-arm
-    strategy:
-      fail-fast: false
-      matrix:
-        how: [A-1, A-2, B-1, B-2]
-    timeout-minutes: 40
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:17-alpine
@@ -46,9 +42,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          ref: ${{ startsWith(matrix.how, 'B') && 'c45e2baac77d4e173bf94551f9a467b3a5522e7d' || github.sha }}
-      - name: the walk's own files
-        run: git fetch -q --depth 1 origin "$GITHUB_SHA" && git checkout -q "$GITHUB_SHA" -- scripts/signup-walk && git status -s | head -20 && ls apps/web/lib/first-link.ts || true
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -66,18 +59,22 @@ jobs:
           (cd apps/web && NODE_OPTIONS="--require $GITHUB_WORKSPACE/scripts/signup-walk/got.cjs" nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
           curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
           curl -s -o /dev/null --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3003/
-      - name: the walk, round after round in Firefox
-        env:
-          GROUP: ${{ matrix.how }}
-        run: |
-          export HOW=${GROUP%-*}
-          # The shell of a step ends at the first command that fails, and a round with a red check is one: hence "|| true".
-          one() { end=$((SECONDS + 1080)); n=0; while [ $SECONDS -lt $end ]; do n=$((n+1)); DEBUG=pw:protocol DEBUG_FILE=/tmp/wire-$1.txt ROUND=-$1-$n node --import tsx scripts/signup-walk/walk.mts firefox $2 $3 > /tmp/round-$1-$n.txt 2>&1 || true; [ "$(grep "^PRESS" /tmp/round-$1-$n.txt | grep -cv "THIS [^;]*unknown")" -ge 7 ] || { echo "SHORT round $1-$n: $(grep -c "^PRESS" /tmp/round-$1-$n.txt)"; [ $n -gt 1 ] || { cut -c1-500 /tmp/round-$1-$n.txt | tail -25; touch /tmp/stop; }; }; [ ! -f /tmp/stop ] || break; done; }
-          one a phone zh & one b phone en & one c phone zh & one d phone en & wait
-          cat /tmp/round-*.txt > /tmp/all.txt; echo "ASKED $GROUP: $(grep -c '^asked' /tmp/all.txt), recorded $(grep -c '^PRESS' /tmp/all.txt), lost $(grep -c '^PRESS.* LOST ' /tmp/all.txt)"
-          grep "^checks" /tmp/all.txt | sed -E 's/\(.*\)//' | sort | uniq -c; grep "^FAIL" /tmp/all.txt | sed -E 's/firefox-phone-[a-z0-9-]+//g' | cut -c1-170 | sort | uniq -c | sort -rn | head -20
-          grep -E "^(PRESS|SAW|AGAIN)" /tmp/all.txt | cut -c1-900
-          [ "$(grep -c '^PRESS' /tmp/all.txt)" -gt 400 ] || { tail -n 30 /tmp/round-a-1.txt | cut -c1-600; exit 1; }
+      # What fails does not stop the rest, so one push shows everything.
+      - name: at the same moment, on PostgreSQL
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: scripts/signup-walk/database.sh
+      - name: deliberate mistakes
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: node --import tsx scripts/signup-walk/mistakes.mts
+      - name: chromium
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: scripts/signup-walk/parts.sh 120 "chromium desktop zh" "chromium desktop en" "chromium phone zh" "chromium phone en"
+      - name: firefox and webkit
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: scripts/signup-walk/parts.sh 120 "firefox desktop en" "firefox phone zh" "webkit desktop zh" "webkit phone en"
+      - name: screenshots
+        if: ${{ always() }}
+        run: cat /tmp/shots.txt.* 2> /dev/null || true
       - name: server logs
         if: ${{ always() }}
         run: tail -n 60 "$RUNNER_TEMP"/{next,services}.txt 2> /dev/null || true
