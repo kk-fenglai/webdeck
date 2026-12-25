@@ -8,8 +8,7 @@ import { slidesReader } from "../apps/web/lib/slides/frame.ts";
 
 const list = (n: number, mark: string) => Array.from({ length: n }, (_, i) => `${mark}${i}; point that has some words to it`);
 const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}; is a sentence about one more thing that was agreed on.`).join(" ");
-const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="1200"><rect width="900" height="1200" fill="#7fb3d5"/></svg>`;
-const picture = `<p><img src="data:image/svg+xml,${encodeURIComponent(svg)}"></p>`;
+const picture = (h: number) => `<p><img src="data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="900" height="${h}"><rect width="900" height="${h}" fill="#7fb3d5"/></svg>`)}"></p>`;
 const dots = (n: number, mark = "w") => list(n, mark).map((l) => `- ${l}`).join("\n");
 const FITS = [`# Cover`, `## Fits\n\n${dots(3)}`, `<!-- .class: split -->\n\n## Fits\n\n### A\n\n${dots(2)}\n\n### B\n\n${dots(2)}`];
 /** Every line has a mark, w0; w1; and so on; the lines of a second column have z. */
@@ -25,7 +24,9 @@ const LONG: Record<string, string> = {
   parts: `## Parts\n\n${list(9, "w").map((l, i) => `### Part${i}\n\n${l}`).join("\n\n")}`,
   chart: `## Chart\n\n${dots(6)}\n\n{{chart:bar}}\n\nAfter it`,
   row: `## Row\n\n| Model | Text |\n| --- | --- |\n| r1 | short |\n| r2 | ${words(90)} |\n| r3 | short |`,
-  picture: `## Picture\n\n${dots(5)}\n\n${picture}\n\nAfter it`,
+  picture: `## Picture\n\n${dots(5)}\n\n${picture(1200)}\n\nAfter it`,
+  // it has room on a page, but not under the title
+  whole: `## Whole\n\nBefore it\n\n${picture(540)}`,
 };
 const NAMES = Object.keys(LONG), join = (slides: string[]) => slides.join("\n\n---\n\n");
 export const PAPER = join([...FITS, ...Object.values(LONG), "## End"]);
@@ -60,8 +61,8 @@ function lines(pages: Read, foot: number, md = PAPER) {
   if (z.map((x) => x.is).join() !== marks(md, "z")) wrong.push("paper: the lines of the second column are not each there once, in their order");
   const cut = [...w, ...z].find((x) => x.top < 0 || x.bottom > foot + 1);
   if (cut) wrong.push(`paper: ${cut.is} on page ${cut.n + 1} ends at ${Math.round(cut.bottom)}, past ${foot}`);
-  const empty = pages.findIndex((p) => !p.text), shows = pages.filter((p) => !p.text).length;
-  if (shows > 1) wrong.push(`paper: ${shows} pages without text, the first is ${empty + 1}`);
+  const bare = pages.filter((p) => !p.text).length, pictures = md.split("<img").length - 1;
+  if (bare > pictures) wrong.push(`paper: ${bare} pages without text and ${pictures} pictures`);
   return wrong;
 }
 
@@ -76,7 +77,7 @@ export async function paper(page: Page): Promise<string[]> {
     const box = (s: HTMLElement, e: Element) => { const r = e.getBoundingClientRect(), y = s.getBoundingClientRect(); return { top: r.top - y.top, bottom: r.bottom - y.top, left: r.left - y.left, right: r.right - y.left, h: r.height }; };
     if (window.webdeck.printed.map((p) => p.slide).join() !== names.map((_, i) => fits + i + 1).join()) wrong.push(`paper: not every long slide goes on: ${window.webdeck.printed.map((p) => p.slide)}`);
     if (window.webdeck.total !== slides) wrong.push("paper: the further pages are counted as slides");
-    for (const [name, what] of [["picture", "img"], ["chart", "svg"], ["row", "tr:nth-child(1) td"]] as const) {
+    for (const [name, what] of [["picture", "img"], ["whole", "img"], ["chart", "svg"], ["row", "tr:nth-child(1) td"]] as const) {
       const found = of(name).flatMap((s) => [...s.querySelectorAll(what)].filter((e) => (e as HTMLElement).getBoundingClientRect().height > 0).map((e) => box(s, e.closest("tr") ?? e)));
       if (!found.length || found.some((r) => r.top < 0 || r.bottom > foot + 20 || r.left < -1 || r.right > 1281)) wrong.push(`paper: ${name}: not whole on a page: ${JSON.stringify(found)}`);
       if (name !== "row" && found.length !== 1) wrong.push(`paper: ${name}: ${found.length} times on paper`);
@@ -150,7 +151,7 @@ export async function inFrame(browser: Browser, build: (md: string) => string): 
       // a font that arrives late: letters of another size, printed at once and again when it has settled
       const bigger = await slides.evaluate(() => { document.head.appendChild(document.createElement("style")).textContent = ".slide li, .slide p { font-size: 36px !important; }"; document.fonts.dispatchEvent(new Event("loadingdone")); return window.webdeck.printed.reduce((a, p) => a + p.pages - 1, window.webdeck.total); });
       const early = await text();
-      says(bigger > n && [n, bigger].includes(early.length) && early.filter((t) => !t).length <= 1 && marks(early.join(""), "z") === marks(FEW, "z"), `printed just as a font arrives: ${early.length} pages, ${early.filter((t) => !t).length} empty`);
+      says(bigger > n && [n, bigger].includes(early.length) && early.every(Boolean) && marks(early.join(""), "z") === marks(FEW, "z"), `printed just as a font arrives: ${early.length} pages, ${early.filter((t) => !t).length} empty`);
       await heard(bigger);
       await page.waitForTimeout(1100);
       const late = await read(await pdfOf(page));
