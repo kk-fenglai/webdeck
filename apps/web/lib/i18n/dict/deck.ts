@@ -139,8 +139,11 @@ export const DECK: Record<string, string> = {
   "重复打开按「设置 → 提醒合并间隔」合并。": "Repeat opens are merged by Settings → alert merge window.",
   "点击 WhatsApp、下载 PDF 等按钮也会提醒。": "Clicks on WhatsApp, Download PDF and other buttons trigger alerts too.",
   "你和同事自己打开链接不计入。": "Opens by you and your colleagues aren't counted.",
+  "{langs} 的译文还是旧的，客户会继续看到上次发布的那一页，文字和数字都不会变，里面可能有你后来删掉的内容。可以先到「多语言」重新翻译。": "Out-of-date translations: {langs}. Buyers will keep seeing the page as it was last published, with the old text and numbers. It may include content you have deleted since. You can translate them again under Languages first.",
+  "{langs} 的译文是旧的，这次不会上线。请先到「多语言」重新翻译。": "Out-of-date translations: {langs}. They will not go live this time. Translate them again under Languages first.",
   // languages
   "已把所有语言版本同步到线上链接。": "All language versions are now live on the link.",
+  "对得上的语言版本已同步到线上链接。{langs} 的译文和线上的原文对不上，没有同步，线上没有变。": "The matching language versions are now on the live link. Not updated, because they don't match the live original: {langs}. Nothing changed for them.",
   "已重新翻译所有过期版本。": "All outdated translations have been redone.",
   "已生成 {lang} 版本。": "{lang} version generated.",
   "{lang} 版本有 {n} 处没有翻译，保留了原文：": "Not translated in the {lang} version, kept in the original wording ({n}):",

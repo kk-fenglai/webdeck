@@ -1,0 +1,48 @@
+# Temporary: the checks of fix/stale-translation while it is being written.
+name: stale-translation-walk
+
+on:
+  push:
+    branches: [walk/stale-translation]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: stale-translation-walk
+  cancel-in-progress: true
+
+env:
+  TZ: UTC
+  NEXT_TELEMETRY_DISABLED: 1
+  TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [new, all, types]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: the new tests
+        if: matrix.part == 'new'
+        run: node --no-wasm-code-gc --import tsx --test --test-reporter=spec apps/web/lib/outdated-translations.test.ts
+      - name: all tests
+        if: matrix.part == 'all'
+        run: node scripts/ci-tests.mjs
+      - name: types and rules
+        if: matrix.part == 'types'
+        run: |
+          npm run lint:rules -w web || failed=1
+          (cd apps/web && npx next typegen) && npm run typecheck -w web || failed=1
+          exit ${failed:-0}

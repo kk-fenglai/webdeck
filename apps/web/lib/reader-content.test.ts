@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { readerData, type DeckChart, type DeckData, type DeckValue, type ValueSource } from "@webdeck/deck";
 import { db, withTransaction } from "./db";
 import { decks, deckSources, deckTranslations, knowledgeFiles, members, orgs, publications, users } from "./db/schema";
+import { SOURCE_KEPT } from "./slides/translations";
 import { publicHtml } from "./public-html";
 import { draftForReaders, loadPublication, publishDeck, renderDeckHtml, replaceDraft } from "./publish";
 import { slidesPage } from "./reader-page";
@@ -65,7 +66,7 @@ async function draft() {
   const [file] = await db.insert(knowledgeFiles).values({ orgId: org.id, name: FILE, kind: "xlsx", uploadedBy: owner.id }).returning();
   const [deck] = await db.insert(decks).values({ orgId: org.id, ownerId: owner.id, kind: "slides", title: "报价", lang: "zh-CN", theme: "vault", markdown: MARKDOWN }).returning();
   await db.insert(deckSources).values({ deckId: deck.id, fileId: file.id });
-  await db.insert(deckTranslations).values({ deckId: deck.id, lang: "en", markdown: MARKDOWN.replace("# 报价", "# The offer").replace("第二页", "Page two") });
+  await db.insert(deckTranslations).values({ deckId: deck.id, sourceMarkdown: deck.markdown, sourceVersionId: SOURCE_KEPT, lang: "en", markdown: MARKDOWN.replace("# 报价", "# The offer").replace("第二页", "Page two") });
   const data = marked(file.id);
   await replaceDeckData(deck.id, data, db);
   return { deck, org, owner, data };
