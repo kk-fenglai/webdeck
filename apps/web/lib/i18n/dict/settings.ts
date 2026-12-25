@@ -103,6 +103,7 @@ export const SETTINGS: Record<string, string> = {
   当前密码: "Current password",
   "新密码（至少 {n} 位）": "New password (at least {n} characters)",
   确认新密码: "Confirm new password",
+  "保存后，其他设备都要重新登录，这台设备不用。": "Once you save, every other device has to sign in again. This one stays signed in.",
   修改密码: "Change password",
   设置密码: "Set password",
   公司与品牌: "Company & brand",
