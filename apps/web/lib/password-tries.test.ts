@@ -4,7 +4,7 @@ import { actAs, form } from "./test-session";
 import { migrated } from "./db/test-db";
 import test, { before, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { format } from "node:util";
 import { eq, sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
@@ -142,8 +142,8 @@ test("the current password on the account page counts together with the sign-in 
   await inTurn(5, () => signsIn("lin@example.com", "no"));
   assert.deepEqual([await change("no"), await move("no"), await change("no"), await move("no"), await change("no")], ["?pw=wrong", "?em=wrong", "?pw=wrong", "?em=wrong", "?pw=wrong"]);
   assert.deepEqual([await change(RIGHT), await move(RIGHT)], ["?pw=wait", "?em=wait"]);
-  for (const query of [{ pw: "wait" }, { em: "wait" }]) {
-    const { value } = await actAs("lin", () => Account({ searchParams: Promise.resolve(query as Record<string, string>) }), at);
+  for (const query of [{ pw: "wait" }, { em: "wait" }] as Record<string, string>[]) {
+    const { value } = await actAs("lin", () => Account({ searchParams: Promise.resolve(query) }), at);
     assert.ok(JSON.stringify(value, (k, v) => (k === "_owner" || typeof v === "bigint" ? undefined : v)).includes("密码输错次数太多。请等 15 分钟再试。"), JSON.stringify(query));
   }
 });
@@ -196,8 +196,12 @@ test("the table names no account, link or network, and rows that are over are cl
   assert.equal((await db.select().from(rateLimits)).length, 1);
 });
 
-test("a password that lets someone in is tried in one place alone", () => {
-  const uses = ["lib/auth.ts", "app/(admin)/settings/account/actions.ts", "app/p/[slug]/route.ts"].map((f) => readFileSync(new URL(`../${f}`, import.meta.url), "utf8"));
-  for (const code of uses) for (const line of code.split("\n").filter((l) => /(?<!\w)verify(?:User)?Password\(/.test(l))) assert.match(line, /tryPassword\(/, line);
-  assert.ok(uses.every((code) => code.includes("tryPassword(")));
+test("whatever compares a password goes through the count", () => {
+  const root = new URL("../", import.meta.url);
+  const calls = ["app", "components", "lib"].flatMap((dir) => readdirSync(new URL(dir, root), { recursive: true, encoding: "utf8" }).map((f) => `${dir}/${f.replaceAll("\\", "/")}`))
+    .filter((f) => /(?<!\.test)\.tsx?$/.test(f))
+    .flatMap((f) => readFileSync(new URL(f.split("/").map(encodeURIComponent).join("/"), root), "utf8").split("\n").filter((l) => /(?<!function )\bverify(User)?Password\(/.test(l)).map((l) => ({ f, counted: l.includes("tryPassword(") })));
+  assert.deepEqual(calls.filter((c) => c.counted).map((c) => c.f).sort(), ["app/(admin)/settings/account/actions.ts", "app/p/[slug]/route.ts", "lib/auth.ts"]);
+  // whoever publishes a link may set its password anyway; the form only asks whether the typed one is the one it has
+  assert.deepEqual(calls.filter((c) => !c.counted).map((c) => c.f), ["lib/slides/publish-form.ts"]);
 });
