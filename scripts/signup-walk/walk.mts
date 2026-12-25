@@ -27,6 +27,8 @@ const SAYS = {
 }[lang];
 
 let expected = 0, ran = 0, passed = 0, home: any, homeAt = 0;
+/** On main there is no page that asks for a new password. Its parts of the walk are left out, and the windows end up where they would have. */
+const MAIN = process.env.HOW === "B";
 const windows: any[] = [], asks: Record<string, number> = {};
 type Check = (what: string, ok: boolean, more?: unknown) => void;
 const until = async (ok: () => Promise<boolean> | boolean, ms = 20_000) => { for (const end = Date.now() + ms; Date.now() < end;) { if (await ok()) return true; await new Promise((r) => setTimeout(r, 100)); } return false; };
@@ -147,6 +149,7 @@ const linkTo = async (email: string) => { const w = await device(); await before
 const path = (u: URL) => u.pathname + u.search;
 /** The page that asks for a new password, in the settled words. */
 async function asksForNew(w: Window) {
+  if (MAIN) return { ok: false, more: ["not on main"] };
   const title = await w.page.locator("h1").innerText(), lead = await w.page.locator(".lead").count() ? await w.page.locator(".lead").innerText() : "", button = await w.page.locator("button").allInnerTexts();
   return { ok: title === SAYS.title && lead === SAYS.lead && same(button, [SAYS.save]), more: [w.at().slice(0, 60), title, lead, button] };
 }
@@ -186,6 +189,12 @@ await step("the link is opened and nothing is saved", 9, async (check) => {
 
 await step("the new password is saved", 10, async (check) => {
   const w = await device();
+  if (MAIN) {
+    await w.go(path(link));
+    await w.go("/login"); await tries(w, c.email("ann"), PASSWORD);
+    await other.context.clearCookies(); await other.go("/login");
+    await tries(other, c.email("ann"), NEW); await tries(other, c.email("ann"), PASSWORD);
+  } else {
   await w.go(path(link));
   check("a link that was opened before still opens the page", (await asksForNew(w)).ok);
   await fill(w, NEW, "something-else");
@@ -202,6 +211,7 @@ await step("the new password is saved", 10, async (check) => {
   check("the earlier password is refused", old === SAYS.wrong, old);
   const now = await tries(other, c.email("ann"), NEW);
   check("the new one signs in", now === null && other.at() === "/home", [now, other.at()]);
+  }
   const again = await device();
   await again.go(path(link));
   check("the link is used up, and the page says to ask for a new one", again.at().startsWith("/login") && (await again.text()).includes(SAYS.over), [again.at(), await again.text()]);
@@ -230,8 +240,7 @@ await step("from an invitation", 4, async (check) => {
   const mail = await mailed(w, c.email("dee"));
   await w.go(path(mail));
   check("the link asks for a new password", (await asksForNew(w)).ok, w.at());
-  await fill(w, NEW);
-  await save(w);
+  if (!MAIN) { await fill(w, NEW); await save(w); }
   check("saving leads back to the invitation", await w.arrives(c.invitation), w.at());
   await shot("invitation", w);
   await w.page.locator("input[name=myName] >> xpath=ancestor::form").locator("button[type=submit]").click();
@@ -257,6 +266,7 @@ await step("after a change of address", 3, async (check) => {
 await step("the button is pressed twice", 1, async (check) => {
   const w = await device();
   await w.go(path(await linkTo(c.email("fay"))));
+  if (MAIN) return;
   await fill(w, NEW);
   await w.page.locator("button[type=submit]").dblclick();
   check("it ends inside, and was saved once", await w.arrives("/home") && await w.cookie() !== "" && (await c.user("fay")).sessionVersion === 1, [w.at(), (await c.user("fay")).sessionVersion]);
