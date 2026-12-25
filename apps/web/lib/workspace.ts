@@ -13,8 +13,8 @@ import type { Lang } from "@/lib/i18n/core";
 export type NewWorkspace = { kind: "company"; name: string; publicName: string } | { kind: "personal"; lang: Lang };
 
 /**
- * The name of a personal space. Readers see it where a company's name would be (link previews, the password page), so
- * without the person's name it is a neutral one, never the email.
+ * The name of a personal space. Its readers see it where a company's name would be (link previews, the password page).
+ * Without the person's name it is the one that stands for none, never the email, and readers do not get it (senderOf).
  */
 export function personalSpaceName(userName: string | null, lang: Lang): string {
   return userName?.trim() || UNNAMED_SPACE[lang];
