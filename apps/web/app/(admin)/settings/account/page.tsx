@@ -1,8 +1,12 @@
+import { headers } from "next/headers";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { apiTokens, notifyChannels } from "@/lib/db/schema";
 import { currentUser, requireMembership } from "@/lib/tenant";
+import { normalizeEmail } from "@/lib/account";
 import { PASSWORD_MIN } from "@/lib/password";
+import { waitFor } from "@/lib/password-tries";
+import { tooManyTries } from "@/lib/too-many-tries";
 import { Field, PageHeader } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
 import { InSpace } from "@/components/shell/in-space";
@@ -31,7 +35,7 @@ const EMAIL_NOTES: Record<string, string> = {
   unsure: "不确定确认邮件有没有发出去。请先看看新邮箱，也看看垃圾邮件；没有收到，就取消修改后再试一次。",
 };
 /** Notes that mean no change was asked for: shown inside the reopened dialog, not above the page. Once one waits to be confirmed there is no dialog. */
-const EMAIL_FAILURES = new Set(["wrong", "invalid", "same", "taken"]);
+const EMAIL_FAILURES = new Set(["wrong", "wait", "invalid", "same", "taken"]);
 
 export default async function Account({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const m = await requireMembership();
@@ -42,8 +46,10 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const isAdmin = m.member.role === "admin";
   const hasPassword = Boolean(me?.passwordHash);
   const pending = me?.pendingEmail && me.pendingEmailExpires && me.pendingEmailExpires > new Date() ? me.pendingEmail : null;
-  const pwError = sp.pw === "wrong" ? t("当前密码不正确。") : sp.pw === "short" ? t("新密码至少 {n} 位。", { n: PASSWORD_MIN }) : sp.pw === "mismatch" ? t("两次输入的新密码不一致。") : null;
-  const emailNote = sp.em && EMAIL_NOTES[sp.em] ? t(EMAIL_NOTES[sp.em]) : null;
+  const wait = sp.pw === "wait" || sp.em === "wait" ? await waitFor({ door: "account", id: normalizeEmail(m.user.email ?? ""), headers: await headers() }) : null;
+  const waits = wait && tooManyTries(lang, wait, "wait");
+  const pwError = sp.pw === "wait" ? waits : sp.pw === "wrong" ? t("当前密码不正确。") : sp.pw === "short" ? t("新密码至少 {n} 位。", { n: PASSWORD_MIN }) : sp.pw === "mismatch" ? t("两次输入的新密码不一致。") : null;
+  const emailNote = sp.em === "wait" ? waits : sp.em && EMAIL_NOTES[sp.em] ? t(EMAIL_NOTES[sp.em]) : null;
   const tested = testNote(sp.test, t);
   const tokens = await db.select({ id: apiTokens.id, name: apiTokens.name, prefix: apiTokens.prefix, createdAt: apiTokens.createdAt, lastUsedAt: apiTokens.lastUsedAt }).from(apiTokens)
     .where(and(eq(apiTokens.userId, m.user.id), eq(apiTokens.orgId, m.org.id), isNull(apiTokens.revokedAt))).orderBy(apiTokens.createdAt);

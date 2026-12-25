@@ -9,6 +9,7 @@ import { htmlLang } from "@/lib/content-lang";
 import { gateToken, verifyPassword } from "@/lib/crypto";
 import { closedReason, emailGate, isEmail, passwordGate, readerGate, unavailable } from "@/lib/gate";
 import { auth } from "@/lib/auth";
+import { tryPassword, waitFor } from "@/lib/password-tries";
 import { isMemberOf } from "@/lib/tenant";
 import { pageDocUrl } from "@/lib/pages/doc";
 import { frameWrapper, wrapperCsp } from "@/lib/pages/frame";
@@ -42,6 +43,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
   const gate = await readerGate(slug, pub, (name) => jar.get(name)?.value);
   if (gate.blocked) {
     const opts = { company, brand, kind: deck.kind };
+    // also for someone who opens the link anew: the wait is the network's, not this window's
+    const wait = gate.blocked === "password" ? await waitFor({ door: "link", id: slug, headers: req.headers }) : null;
+    if (wait) return notice(passwordGate({ ...opts, wait }), 429);
     return notice(gate.blocked === "password" ? passwordGate({ ...opts, error: q.get("e") === "pw" }) : emailGate({ ...opts, title, error: q.get("e") === "em" }), 401);
   }
   const { email } = gate;
@@ -87,7 +91,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ slug: stri
   const cookie = { path: `/p/${slug}`, httpOnly: true, sameSite: "lax" as const, secure: req.nextUrl.protocol === "https:", maxAge: 60 * 60 * 24 * READ_DAYS };
   if (kind === "password" && row.pub.passwordHash) {
     const pw = String(form.get("password") ?? "");
-    if (await verifyPassword(pw, row.pub.passwordHash)) { res.cookies.set(`wd_g_${slug}`, await gateToken(slug, row.pub.passwordHash), cookie); return res; }
+    const { passwordHash } = row.pub;
+    if (await tryPassword({ door: "link", id: slug, headers: req.headers }, () => verifyPassword(pw, passwordHash)) === "right") { res.cookies.set(`wd_g_${slug}`, await gateToken(slug, passwordHash), cookie); return res; }
     return NextResponse.redirect(new URL(`/p/${slug}?e=pw`, req.url), 303);
   }
   if (kind === "email") {

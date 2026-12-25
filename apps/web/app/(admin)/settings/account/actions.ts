@@ -1,7 +1,7 @@
 "use server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { AuthError } from "next-auth";
 import { and, eq, ne, sql } from "drizzle-orm";
 import { signIn, signOut } from "@/lib/auth";
@@ -19,6 +19,7 @@ import { errorQuery, msg } from "@/lib/i18n/errors";
 import { loginUrl } from "@/lib/next-path";
 import { appUrl } from "@/lib/urls";
 import { hashUserPassword, verifyUserPassword, PASSWORD_MIN } from "@/lib/password";
+import { tryPassword } from "@/lib/password-tries";
 import { isEmail, newEmailChange, normalizeEmail } from "@/lib/account";
 import { LANG_COOKIE, parseLang } from "@/lib/i18n/core";
 
@@ -54,6 +55,13 @@ export async function setLanguage(formData: FormData) {
   redirect(`${PAGE}?saved=lang`);
 }
 
+/** Why the current password someone typed does not count: it is wrong, or was wrong too often, here or on the sign-in page. Null when it does, or the account has none. */
+async function currentRefused(email: string | null, passwordHash: string | null | undefined, typed: string): Promise<"wrong" | "wait" | null> {
+  if (!passwordHash) return null;
+  const tried = await tryPassword({ door: "account", id: normalizeEmail(email ?? ""), headers: await headers() }, () => verifyUserPassword(typed, passwordHash));
+  return tried === "right" ? null : tried === "wrong" ? "wrong" : "wait";
+}
+
 /** Gives this device a sign-in made with the new password; false when that did not work. The password is changed by then, so nothing here may throw. */
 async function signInAgain(email: string, password: string): Promise<boolean> {
   try {
@@ -73,7 +81,8 @@ export async function setPassword(formData: FormData) {
   const password = String(formData.get("password") ?? "");
   const confirm = String(formData.get("confirm") ?? "");
   const [u] = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, m.user.id)).limit(1);
-  if (u?.passwordHash && !(await verifyUserPassword(current, u.passwordHash))) redirect(`${PAGE}?pw=wrong`);
+  const refused = await currentRefused(m.user.email, u?.passwordHash, current);
+  if (refused) redirect(`${PAGE}?pw=${refused}`);
   if (password.length < PASSWORD_MIN) redirect(`${PAGE}?pw=short`);
   if (password !== confirm) redirect(`${PAGE}?pw=mismatch`);
   await db.update(users).set({ passwordHash: await hashUserPassword(password), sessionVersion: sql`coalesce(${users.sessionVersion}, 0) + 1` })
@@ -91,7 +100,8 @@ export async function requestEmailChange(formData: FormData) {
   const m = await requireMembership();
   const email = normalizeEmail(String(formData.get("email") ?? ""));
   const [u] = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, m.user.id)).limit(1);
-  if (u?.passwordHash && !(await verifyUserPassword(String(formData.get("current") ?? ""), u.passwordHash))) redirect(`${PAGE}?em=wrong`);
+  const refused = await currentRefused(m.user.email, u?.passwordHash, String(formData.get("current") ?? ""));
+  if (refused) redirect(`${PAGE}?em=${refused}`);
   if (!isEmail(email)) redirect(`${PAGE}?em=invalid`);
   if (email === normalizeEmail(m.user.email)) redirect(`${PAGE}?em=same`);
   const [taken] = await db.select({ id: users.id }).from(users).where(and(eq(users.email, email), ne(users.id, m.user.id))).limit(1);

@@ -4,6 +4,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 
 import type { DeckKind } from "@/lib/kinds";
 import { gateToken } from "@/lib/crypto";
+import { tooManyTries } from "@/lib/too-many-tries";
 
 /** What the link opens, in English, in Chinese, and in Chinese with its measure word. */
 const NOUN: Record<DeckKind, [string, string, string]> = {
@@ -93,16 +94,17 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 }
 
 /** Leaves the title out: it may name the customer, and whoever has the link sees this page. */
-export function passwordGate(opts: { company: string; brand?: string; error?: boolean; kind?: DeckKind }) {
+export function passwordGate(opts: { company: string; brand?: string; error?: boolean; wait?: number | null; kind?: DeckKind }) {
   const [en, zh] = NOUN[opts.kind ?? "slides"];
-  const err = opts.error ? ' aria-invalid="true" aria-describedby="gate-err"' : "";
+  const says = opts.wait ? bi(tooManyTries("zh", opts.wait, "ask"), tooManyTries("en", opts.wait, "ask")) : opts.error ? bi("密码不正确", "Wrong password") : null;
+  const err = says ? ' aria-invalid="true" aria-describedby="gate-err"' : "";
   const heading = `受密码保护的${zh}`;
   return shell(heading, opts.company, `
 <h1>${bi(heading, `Password-protected ${en}`)}</h1>
 <p class="lead">${bi("请输入发送者给你的密码。", "Enter the password the sender gave you.")}</p>
 <form method="post"><input type="hidden" name="kind" value="password">
 <label for="gate-pw">${bi("密码", "Password")}</label><input id="gate-pw" type="password" name="password" autocomplete="current-password" autofocus required${err}>
-${opts.error ? `<p class="err" id="gate-err" role="alert">${bi("密码不正确", "Wrong password")}</p>` : ""}
+${says ? `<p class="err" id="gate-err" role="alert">${says}</p>` : ""}
 <button type="submit">${bi("打开", "Open")}</button></form>`, opts.brand);
 }
 
