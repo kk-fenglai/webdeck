@@ -36,7 +36,7 @@ async function published(lang: string, markdown: string) {
   const data = { values: {}, charts: {} };
   const html = renderDeckHtml(deck, org, markdown, { for: "readers", publishedAt: new Date("2026-12-01T08:00:00Z"), data: readerData(data) }).html;
   const { exec, rows } = store([
-    [decks, [row]], [users, [{ id: "user-1", name: "Lin", email: "test@gmail.com" }]],
+    [decks, [row]], [users, [{ id: "user-1", name: "Lin", email: "lin@example.com" }]],
     [deckVersions, [{ id: "v-1", version: 1, markdown, html, data }]],
     [publications, [{ id: "pub-1", deckId: "deck-1", slug: "abc", versionId: "v-1", version: 1 }]],
   ]);

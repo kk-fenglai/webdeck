@@ -11,7 +11,7 @@ export function AppTopbar() {
         className="flex h-9 w-9 items-center justify-center rounded-full hover:bg-hover lg:hidden">
         <Menu size={20} />
       </button>
-      <span className="absolute left-1/2 -translate-x-1/2 text-base font-semibold lg:hidden">WebDeck</span>
+      <span className="absolute left-1/2 -translate-x-1/2 text-base font-semibold lg:hidden">Allpage</span>
       <div className="ml-auto"><LangSwitch /></div>
     </header>
   );

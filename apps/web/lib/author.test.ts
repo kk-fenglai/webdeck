@@ -67,7 +67,7 @@ test("a person who gave no name is not named to the AI, in either language of th
     for (const prompt of Object.values(prompts(personal(personalSpaceName(null, lang))))) {
       assert.match(prompt, /individual without a company\. Their name is not known/);
       assert.match(prompt, /do not leave a placeholder for one/);
-      assert.doesNotMatch(prompt, /WebDeck|company: /);
+      assert.doesNotMatch(prompt, /Allpage|company: /);
     }
   }
 });

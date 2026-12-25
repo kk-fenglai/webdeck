@@ -17,7 +17,9 @@ export const unsupported = (name: string) => {
 export type ImageMime = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
 
 export type Sniffed =
-  | { format: "pdf" | "rtf" | "sheet" }
+  | { format: "pdf" | "rtf" }
+  /** `data` is there when the file had to be completed before it can be read. */
+  | { format: "sheet"; data?: Uint8Array }
   | { format: "image"; mime: ImageMime }
   | { format: "docx" | "pptx" | "odt" | "odp" | "epub"; zip: JSZip }
   | { format: "doc" | "ppt"; cfb: CFB$Container }
@@ -66,7 +68,12 @@ async function sniffZip(data: Uint8Array, name: string): Promise<Sniffed> {
   if (type === "application/epub+zip") return { format: "epub", zip };
   if (type.startsWith("application/vnd.oasis.opendocument.")) {
     const odf = type.slice("application/vnd.oasis.opendocument.".length);
-    if (odf.startsWith("spreadsheet")) return { format: "sheet" };
+    if (odf.startsWith("spreadsheet")) {
+      if (zip.file("styles.xml")) return { format: "sheet" };
+      // the format lets a file leave its styles out, and SheetJS does not; DEFLATE takes over what is packed already as it is
+      zip.file("styles.xml", "<office:document-styles/>");
+      return { format: "sheet", data: await zip.generateAsync({ type: "uint8array", compression: "DEFLATE" }) };
+    }
     if (odf.startsWith("text")) return { format: "odt", zip };
     if (odf.startsWith("presentation")) return { format: "odp", zip };
     throw unsupported(name);

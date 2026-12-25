@@ -3,6 +3,7 @@ export const DASHBOARD: Record<string, string> = {
   "最近 7 天": "Last 7 days",
   新建方案: "New proposal",
   "发出 → 打开 → 跟进。打开率低于 30% 时该改内容，不是换读者。": "Send → open → follow up. When fewer than 30% get opened, change the content, not the readers.",
+  "只统计你能打开的内容。": "Counts only what you can open.",
   本周发出的幻灯片: "Slides sent this week",
   已被打开: "Opened",
   "打开率 {n}%": "{n}% open rate",

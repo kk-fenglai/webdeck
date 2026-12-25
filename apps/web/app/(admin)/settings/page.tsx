@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { invites } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
+import { inviteEnds, inviteLink, type Invite } from "@/lib/invites";
 import { orgMembers } from "@/lib/notify";
 import { imagesThisMonth } from "@/lib/pages/images";
 import { LANGS } from "@/lib/templates";
@@ -14,7 +15,7 @@ import { CopyButton, ConfirmButton } from "@/components/client";
 import { FormInput, FormSelect, SaveButton, SaveForm } from "@/components/save-form";
 import { brandFields } from "@/lib/form-fields";
 import { errorInUrl, sentence } from "@/lib/i18n/errors";
-import { invite, removeMember, setRole, updateBrand } from "./actions";
+import { invite, removeMember, resendInvite, setRole, updateBrand, withdrawInvite } from "./actions";
 
 export async function generateMetadata() { return { title: (await getI18n()).t("设置") }; }
 export const dynamic = "force-dynamic";
@@ -34,7 +35,15 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const isAdmin = m.member.role === "admin";
   const people = await orgMembers(m.org.id);
   const orgImages = isAdmin ? await imagesThisMonth(m.org.id) : 0;
-  const pending = isAdmin ? await db.select().from(invites).where(and(eq(invites.orgId, m.org.id), isNull(invites.acceptedAt))) : [];
+  const pending = isAdmin ? await db.select().from(invites).where(and(eq(invites.orgId, m.org.id), isNull(invites.acceptedAt))).orderBy(asc(invites.createdAt)) : [];
+  const invited = pending.find((p) => p.id === sp.invite);
+
+  const now = new Date();
+  const over = (p: Invite) => inviteEnds(p) <= now;
+  const lasts = (p: Invite) => {
+    const date = fmtDate(inviteEnds(p), false);
+    return over(p) ? t("已过期（{date}）", { date }) : p.anyEmail ? t("旧邀请：拿到链接的人都能用，{date} 失效", { date }) : t("只有这个邮箱能用，{date} 失效", { date });
+  };
 
   const brandLabels = {
     name: { label: t("公司名称（后台）") }, companyName: { label: t("对外公司名") }, primary: { label: t("主色") }, secondary: { label: t("辅色") }, website: { label: t("网站") },
@@ -46,7 +55,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
     <InSpace space={space}>
       <PageHeader title={t("设置")} eyebrow={m.org.name}>{t("公司品牌和团队。")}</PageHeader>
       {error && <p className="mb-6 note-warn">{sentence(lang, error)}</p>}
-      {sp.saved && <p className="mb-6 note">{inviteNote ? <span role="alert" className="block font-semibold">{t(inviteNote)}</span> : t("已保存。")}{sp.link && <> {t("邀请链接：")}<code className="break-all">{decodeURIComponent(sp.link)}</code> <CopyButton text={decodeURIComponent(sp.link)} className="btn-ghost h-7 ml-2" /></>}</p>}
+      {sp.saved && <p className="mb-6 note">{inviteNote ? <span role="alert" className="block font-semibold">{t(inviteNote)}</span> : t("已保存。")}{invited && <> {t("邀请链接：")}<code className="break-all">{inviteLink(invited.token)}</code> <CopyButton text={inviteLink(invited.token)} className="btn-ghost h-7 ml-2" /></>}</p>}
 
       <Link href="/settings/account" className="card mb-6 flex items-center justify-between gap-4 text-[14px]">
         <span><span className="label block">{t("个人账号")}</span><span className="mt-1 block text-muted">{t("你的资料、登录方式、界面语言和提醒。")}</span></span>
@@ -100,7 +109,7 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                   {isAdmin && member.id !== m.member.id ? (
                     <>
                       <form action={setRole.bind(null, space)} className="flex items-center gap-1"><input type="hidden" name="memberId" value={member.id} /><select name="role" defaultValue={member.role} className="input !w-auto !py-1 text-[14px]"><option value="rep">{t("业务员")}</option><option value="admin">{t("管理员")}</option></select><button className="btn-ghost h-8" type="submit">{t("改")}</button></form>
-                      <form action={removeMember.bind(null, space)}><input type="hidden" name="memberId" value={member.id} /><ConfirmButton confirm={t("移除 {email}？其方案会保留。", { email: user.email ?? "" })} className="btn-ghost h-8" type="submit">{t("移除")}</ConfirmButton></form>
+                      <form action={removeMember.bind(null, space)}><input type="hidden" name="memberId" value={member.id} /><ConfirmButton confirm={t("移除 {email}？其方案会保留。再请回来时，要重新分部门、重新授权，群机器人和访问令牌也要重新添加。", { email: user.email ?? "" })} className="btn-ghost h-8" type="submit">{t("移除")}</ConfirmButton></form>
                     </>
                   ) : <span className="pill">{t(member.role === "admin" ? "管理员" : "业务员")}</span>}
                 </div>
@@ -109,7 +118,23 @@ export default async function Settings({ searchParams }: { searchParams: Promise
           </ul>
           {isAdmin && (
             <>
-              {pending.length > 0 && <div className="text-[14px] text-muted">{t("待接受：")}{pending.map((p) => `${p.email} (${fmtDate(p.createdAt, false)})`).join(", ")}</div>}
+              {pending.length > 0 && (
+                <div className="border-t border-line pt-5">
+                  <div className="label">{t("待接受的邀请")}</div>
+                  <ul className="mt-1 divide-y divide-line">
+                    {pending.map((p) => (
+                      <li key={p.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-[14px]">
+                        <div className="min-w-0"><span className="font-medium wrap-anywhere">{p.email}</span> <span className="text-muted">{t(p.role === "admin" ? "管理员" : "业务员")}</span><span className="block text-muted">{lasts(p)}</span></div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {!over(p) && <CopyButton text={inviteLink(p.token)} label="复制链接" className="btn-ghost h-8 px-4" />}
+                          <form action={resendInvite.bind(null, space)}><input type="hidden" name="inviteId" value={p.id} /><ConfirmButton confirm={t("重新发邀请给 {email}？以前的链接会马上作废。", { email: p.email })} className="btn-ghost h-8 px-4" type="submit">{t("重发")}</ConfirmButton></form>
+                          <form action={withdrawInvite.bind(null, space)}><input type="hidden" name="inviteId" value={p.id} /><ConfirmButton confirm={t("撤回发给 {email} 的邀请？链接会马上作废。", { email: p.email })} className="btn-ghost h-8 px-4" type="submit">{t("撤回")}</ConfirmButton></form>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <form action={invite.bind(null, space)} className="flex flex-wrap items-end gap-3 border-t border-line pt-5">
                 <div className="min-w-[220px] flex-1"><Field label={t("邀请同事（邮箱）")}><input name="email" type="email" required className="input" placeholder="colleague@company.com" /></Field></div>
                 <Field label={t("角色")}><select name="role" className="input"><option value="rep">{t("业务员")}</option><option value="admin">{t("管理员")}</option></select></Field>

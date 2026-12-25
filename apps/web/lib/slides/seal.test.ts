@@ -9,7 +9,7 @@ const build = (markdown: string) => buildDeck(markdown, { for: "studio", meta: {
 /** The scripts that may run, by what they start with. */
 const allowed = (html: string, nonce: string) => html.split(`<script nonce="${nonce}">`).slice(1).map((s) => s.trim().slice(0, 12));
 
-test("WebDeck's scripts carry the nonce and nothing people wrote does, whatever it looks like", () => {
+test("Allpage's scripts carry the nonce and nothing people wrote does, whatever it looks like", () => {
   for (const written of [
     "<script>alert(1)</script>",
     "</section>\n</main>\n<script>alert(1)</script>",
@@ -20,7 +20,7 @@ test("WebDeck's scripts carry the nonce and nothing people wrote does, whatever 
   ]) {
     const nonce = newNonce();
     const html = sealSlides(protectHtml(build(`# One\n\n${written}\n\n---\n\n## Two`), { viewOnly: true, watermark: null }), nonce);
-    assert.deepEqual(allowed(html, nonce), ['["contextmen', "/* WebDeck r"], written);
+    assert.deepEqual(allowed(html, nonce), ['["contextmen', "/* Allpage r"], written);
     assert.ok(!html.includes(`${nonce}">alert`), written);
   }
 });

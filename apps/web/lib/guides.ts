@@ -68,8 +68,8 @@ export const GUIDES: Guide[] = [
     ],
     tips: [
       {
-        zh: "产品卡片属于你当前所在的空间，AI 只引用这个空间里审核过的卡片。卡片放在公司、你却在个人空间时，AI 引用不到：先点左上角的 WebDeck，在[[切换空间]]里选公司，再新建页面。只有一个空间时没有这一项，不用切换。",
-        en: "Product cards belong to the space you are in, and the AI only uses the approved cards of that space. If the cards are in your company and you are in your personal space, the AI cannot use them. Click WebDeck at the top left, pick the company under [[切换空间]], then start the page. If you have only one space, the option is not there and you need not switch.",
+        zh: "产品卡片属于你当前所在的空间，AI 只引用这个空间里审核过的卡片。卡片放在公司、你却在个人空间时，AI 引用不到：先点左上角的 Allpage，在[[切换空间]]里选公司，再新建页面。只有一个空间时没有这一项，不用切换。",
+        en: "Product cards belong to the space you are in, and the AI only uses the approved cards of that space. If the cards are in your company and you are in your personal space, the AI cannot use them. Click Allpage at the top left, pick the company under [[切换空间]], then start the page. If you have only one space, the option is not there and you need not switch.",
       },
       {
         zh: "要求和卡片不是同一种语言时，写上型号最稳妥，只写品名可能对不上。",
@@ -215,8 +215,8 @@ export const GUIDES: Guide[] = [
       {
         title: { zh: "在看板上看全局", en: "See the whole picture on the dashboard" },
         body: {
-          zh: "打开左侧的[[看板]]：本周发出几份、几份被打开、几份[[石沉大海]]。[[客户动态]]按时间列出最近的打开，带国家、设备和停留时长。",
-          en: "Open [[看板]] on the left. It shows how many you sent this week, how many were opened, and how many are in [[石沉大海]]. [[客户动态]] lists the latest openings with country, device and time spent.",
+          zh: "打开左侧的[[看板]]：本周发出几份、几份被打开、几份[[石沉大海]]。[[客户动态]]按时间列出最近的打开，带国家、设备和停留时长。管理员看到全公司的，其他人只看到自己能打开的内容。",
+          en: "Open [[看板]] on the left. It shows how many you sent this week, how many were opened, and how many are in [[石沉大海]]. [[客户动态]] lists the latest openings with country, device and time spent. Admins see the whole company; everyone else sees only what they can open.",
         },
       },
       {
@@ -326,8 +326,8 @@ export const GUIDES: Guide[] = [
       {
         title: { zh: "请同事一起改", en: "Bring in a colleague" },
         body: {
-          zh: "在[[更多]]旁边的[[分享]]里添加同事，按需要给查看或编辑权限。",
-          en: "Next to [[更多]], open [[分享]] and add colleagues with view or edit access.",
+          zh: "在[[更多]]旁边的[[分享]]里添加同事，按需要给查看或编辑权限。同事还没加入公司的，先请管理员在[[设置]]里发邀请。对方要用收到邀请的邮箱登录，邀请 7 天内有效。",
+          en: "Next to [[更多]], open [[分享]] and add colleagues with view or edit access. If someone has not joined the company yet, ask an admin to invite them in [[设置]]. They have to sign in with the invited email address, and an invitation lasts 7 days.",
         },
       },
       {

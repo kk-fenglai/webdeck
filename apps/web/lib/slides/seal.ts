@@ -1,5 +1,5 @@
-// Slides are Markdown, and Markdown may hold any HTML. Where WebDeck has to reach into the page (editing in the studio) or
-// opens it itself (PDF export), the page runs no script but WebDeck's own. Works on built HTML; imported by the browser.
+// Slides are Markdown, and Markdown may hold any HTML. Where Allpage has to reach into the page (editing in the studio) or
+// opens it itself (PDF export), the page runs no script but Allpage's own. Works on built HTML; imported by the browser.
 
 /** What slides may load: pictures, media, styles and fonts, as people have always put in them. No connections, frames or forms. */
 export const LOADS = [
@@ -13,7 +13,7 @@ export const LOADS = [
 ];
 
 declare const sealed: unique symbol;
-/** Slides in which no script runs but WebDeck's: the only HTML a frame in the app takes as srcDoc. */
+/** Slides in which no script runs but Allpage's: the only HTML a frame in the app takes as srcDoc. */
 export type SealedHtml = string & { [sealed]: true };
 
 export const HEAD = "<head>";

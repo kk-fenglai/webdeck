@@ -4,6 +4,7 @@ const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 
 import type { DeckKind } from "@/lib/kinds";
 import { gateToken } from "@/lib/crypto";
+import { tooManyTries } from "@/lib/too-many-tries";
 
 /** What the link opens, in English, in Chinese, and in Chinese with its measure word. */
 const NOUN: Record<DeckKind, [string, string, string]> = {
@@ -77,6 +78,7 @@ input:focus{outline:none;border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)
 input[aria-invalid=true]{border-color:var(--ink);border-width:2px;padding:0 13px}
 .err{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 2px;margin:-8px 0 20px;font-size:14px;font-weight:500}
 .err::before{content:"!";flex:none;align-self:center;display:inline-grid;place-items:center;width:18px;height:18px;margin-right:8px;border-radius:50%;background:var(--ink);color:var(--bg);font-size:12px;font-weight:600;line-height:1}
+.err.long{display:grid;grid-template-columns:auto 1fr}.err.long::before{align-self:start;margin-top:2px}.err.long .en{grid-column:2;margin:0}
 button{display:inline-flex;align-items:baseline;justify-content:center;min-width:132px;height:48px;padding:13px 24px 0;border:0;border-radius:6px;background:var(--ink);color:var(--bg);font:inherit;font-size:15px;font-weight:600;line-height:1.4;cursor:pointer;transition:box-shadow .15s}
 button .en{font-weight:400}
 button:hover{box-shadow:0 0 0 3px var(--line)}
@@ -92,15 +94,18 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 </body></html>`;
 }
 
-export function passwordGate(opts: { title: string; company: string; brand?: string; error?: boolean; kind?: DeckKind }) {
+/** Leaves the title out: it may name the customer, and whoever has the link sees this page. */
+export function passwordGate(opts: { company: string; brand?: string; error?: boolean; wait?: number | null; kind?: DeckKind }) {
   const [en, zh] = NOUN[opts.kind ?? "slides"];
-  const err = opts.error ? ' aria-invalid="true" aria-describedby="gate-err"' : "";
-  return shell(opts.title, opts.company, `
-<h1>${esc(opts.title)}</h1>
-<p class="lead">${bi(`此${zh}需要密码查看。`, `This ${en} is password protected.`)}</p>
+  const says = opts.wait ? bi(tooManyTries("zh", opts.wait, "ask"), tooManyTries("en", opts.wait, "ask")) : opts.error ? bi("密码不正确", "Wrong password") : null;
+  const err = says ? ' aria-invalid="true" aria-describedby="gate-err"' : "";
+  const heading = `受密码保护的${zh}`;
+  return shell(heading, opts.company, `
+<h1>${bi(heading, `Password-protected ${en}`)}</h1>
+<p class="lead">${bi("请输入发送者给你的密码。", "Enter the password the sender gave you.")}</p>
 <form method="post"><input type="hidden" name="kind" value="password">
 <label for="gate-pw">${bi("密码", "Password")}</label><input id="gate-pw" type="password" name="password" autocomplete="current-password" autofocus required${err}>
-${opts.error ? `<p class="err" id="gate-err" role="alert">${bi("密码不正确", "Wrong password")}</p>` : ""}
+${says ? `<p class="err${opts.wait ? " long" : ""}" id="gate-err" role="alert">${says}</p>` : ""}
 <button type="submit">${bi("打开", "Open")}</button></form>`, opts.brand);
 }
 
