@@ -427,7 +427,31 @@ const roomForText = {
   rules: { "layout/no-strips": "error" },
 };
 
-export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, undoKnowsWhose, datesInViewersZone, productHasOneName, aiStateHasOnePlace, visitorsAddressHasOnePlace];
+/** {t("…")}, words from the dictionary. */
+const isWords = (node) => node.type === "JSXExpressionContainer" && node.expression.type === "CallExpression" && node.expression.callee.name === "t";
+/** Text that JSX leaves out: a break of the line and what is around it. */
+const isBreak = (node) => node.type === "JSXText" && /^\s*\n\s*$/.test(node.value);
+
+const wordsApart = {
+  create(context) {
+    const check = (node) => {
+      const shown = node.children.filter((c) => !isBreak(c));
+      shown.forEach((c, i) => {
+        if (i && isWords(c) && isWords(shown[i - 1])) context.report({ node: c, message: "Make these one text in the dictionary: English needs a space between them and Chinese has none, so side by side they run together." });
+      });
+    };
+    return { JSXElement: check, JSXFragment: check };
+  },
+};
+
+const wordsStayApart = {
+  name: "webdeck/words-apart",
+  files: ["**/*.{jsx,tsx}"],
+  plugins: { "webdeck-words": { rules: { "words-apart": wordsApart } } },
+  rules: { "webdeck-words/words-apart": "error" },
+};
+
+export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, undoKnowsWhose, datesInViewersZone, productHasOneName, aiStateHasOnePlace, visitorsAddressHasOnePlace, wordsStayApart];
 
 const lintRules = [
   { ignores: [".next/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },

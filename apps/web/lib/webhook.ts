@@ -28,7 +28,11 @@ export const TEST_TITLE = `${ROBOT_KEYWORD} 测试消息`;
 export const WRONG_ADDRESS = "robot.address";
 
 /** DingTalk's answer when a robot's security settings refuse a message: its keywords, a signature or the sender's address. https://open.dingtalk.com/document/development/custom-robots-send-group-messages */
-export const DINGTALK_REFUSED = "errcode 310000";
+const DINGTALK_REFUSED = "errcode 310000";
+
+/** The sentence (lib/i18n/errors.ts) that tells people what to change when a robot got nothing for this reason. Null when all there is to say is the code. */
+export const robotReason = (type: string, why: string | null) =>
+  why === WRONG_ADDRESS ? WRONG_ADDRESS : type === "dingtalk" && why === DINGTALK_REFUSED ? "robot.refused" : null;
 
 /** Who may test and remove a robot: whoever added it for themselves, and admins. */
 export const mayManageRobot = (c: { userId: string | null }, m: { user: { id: string }; member: { role: string } }) => c.userId === m.user.id || m.member.role === "admin";
