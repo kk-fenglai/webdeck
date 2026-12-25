@@ -12,6 +12,7 @@ const words = (n: number, mark: string) => Array.from({ length: n }, (_, i) => `
 const items = (n: number, mark: string) => Array.from({ length: n }, (_, i) => `${mark}${i}; point that has some words to it`);
 const values = Object.fromEntries([1, 2, 3, 4].map((i) => [`v${i}`, { key: `v${i}`, label: "x", value: i * 900, source: null, edited: null }]));
 const data = { values, charts: { bar: { key: "bar", type: "bar", title: "Orders", categories: ["Q1", "Q2", "Q3", "Q4"], series: [{ name: "2026", valueKeys: ["v1", "v2", "v3", "v4"] }] } } } as unknown as DeckData;
+const wide = (name: string, last: string) => `<!-- .class: split -->\n\n## ${name}\n\n### L\n\n${items(16, "w").map((l) => `- ${l} and to the factory`).join("\n")}\n\n${last}\n\n### R\n\n- short`;
 /** Name, Markdown, and whether the columns are read one by one. */
 const MORE: [string, string][] = [
   ["ordered", `## Steps\n\n${items(20, "w").map((l, i) => `${i + 1}. ${l}`).join("\n")}`],
@@ -20,6 +21,10 @@ const MORE: [string, string][] = [
   ["long item", `## One long item\n\n- ${words(60, "w")}\n- short`],
   ["code", `## Code\n\n\`\`\`\n${items(60, "w").join("\n")}\n\`\`\`\n\nAfter it`],
   ["columns", `<!-- .class: split -->\n\n## Columns\n\n### Left\n\n${items(16, "w").map((l) => `- ${l}`).join("\n")}\n\n### Right\n\n${items(22, "z").map((l) => `- ${l}`).join("\n")}`],
+  ["wide table", wide("Wide one", `| Item | Price in dollars | Finish of the surface | Certificate |\n|---|---|---|---|\n| w16;HX-ANODISED | US$1.20 | Electropolished | ISO-9001-2015 |`)],
+  ["wide code", wide("Wide two", `\`\`\`\nw16; const order = await client.orders.create({ model: 1, quantity: 2 });\n\`\`\``)],
+  ["wide address", wide("Wide three", `- https://www.example.com/w16;/catalogue_2027/anodised_aluminium_HX200/specification`)],
+  ["bare", `## Bare\n\n<table>${items(12, "w").map((l) => `<tr><td>${l}, and every order is inspected before it leaves the factory with a copy of the report</td><td>every order is inspected before it leaves</td></tr>`).join("")}<tr><td>https://www.example.com/w12;/catalogue_2027/anodised_aluminium_HX200/specification.pdf</td><td>x</td></tr></table>`],
   ["centre", `<!-- .class: center -->\n\n## Centre\n\n${items(16, "w").join("\n\n")}`],
   ["headings", `## Parts\n\n${items(9, "w").map((l, i) => `### Part${i}\n\n${l}`).join("\n\n")}`],
   ["chart", `## Chart\n\n${items(6, "w").map((l) => `- ${l}`).join("\n")}\n\n{{chart:bar}}\n\nAfter it`],
@@ -53,7 +58,8 @@ if (process.argv[1].endsWith("pages.mts")) {
     const at = (re: RegExp) => all.flatMap((a, n) => [...a.matchAll(re)].map((m) => ({ n, is: m[1], ...letters[n][m.index] })));
     console.log(theme, pages.length, "pages");
     if (process.env.SHOW) all.forEach((a, i) => console.log(` ${i + 1}: ${a.slice(0, 60)} … ${a.slice(-40)}`));
-    const w = at(/w(\d+);/gi), z = at(/z(\d+);/g), rows = at(/HX-(\d{3})/g).slice(3);
+    // as they stand on the page: a theme may draw a code box before the list above it
+    const w = at(/w(\d+);/gi).sort((a, b) => a.n - b.n || (Math.abs(a.bottom - b.bottom) < 4 ? 0 : a.bottom - b.bottom)), z = at(/z(\d+);/g), rows = at(/HX-(\d{3})/g).slice(3);
     const want = MORE.flatMap(([, md]) => [...md.matchAll(/w(\d+);/g)].map((m) => m[1])).join();
     const missing = (got: string[], all: string[]) => { const i = all.findIndex((x, k) => got[k] !== x); return [got.length, all.length, `from ${i}`, got.slice(i - 2, i + 3), all.slice(i - 2, i + 3)]; };
     const whole = (l: typeof z) => l.every((x) => x.top >= 0 && x.bottom <= foot + 1);
