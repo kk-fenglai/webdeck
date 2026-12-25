@@ -121,7 +121,7 @@ export const SETTINGS: Record<string, string> = {
   "管理员看全公司的看板和方案；业务员只能改自己的方案。": "Admins see the whole company's dashboard and proposals; sales reps can only edit their own.",
   改: "Change",
   移除: "Remove",
-  "移除 {email}？其方案会保留。": "Remove {email}? Their proposals are kept.",
+  "移除 {email}？其方案会保留。再请回来时，要重新分部门、重新授权，群机器人和 Claude 连接也要重新添加。": "Remove {email}? Their proposals are kept. If you invite them back, you will have to add them to departments and give them access again, and they will have to set up their group bots and Claude connection again.",
   "邀请同事（邮箱）": "Invite a colleague (email)",
   角色: "Role",
   发送邀请: "Send invite",
