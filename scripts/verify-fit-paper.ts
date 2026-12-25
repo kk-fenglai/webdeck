@@ -174,12 +174,15 @@ export async function inFrame(browser: Browser, build: (md: string) => string): 
       await slides.evaluate(() => { document.head.appendChild(document.createElement("style")).textContent = "*,*::before,*::after{transition:none!important;animation:none!important}"; const i = document.querySelector("input")!; i.focus({ preventScroll: true }); i.setSelectionRange(2, 2); if (window.webdeck.mode === "web") scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }); else document.querySelector(".wd-active")!.scrollTo({ top: 150, behavior: "instant" }); });
       await page.waitForTimeout(500);
       const before = await state(), shot = await page.screenshot();
-      await slides.evaluate(() => document.documentElement.dispatchEvent(new MouseEvent("mouseleave")));
+      await slides.evaluate((mode) => (mode === "web" ? document.documentElement.dispatchEvent(new MouseEvent("mouseleave")) : dispatchEvent(new Event("blur"))), mode);
       await heard(await slides.evaluate(() => window.webdeck.printed.reduce((a, p) => a + p.pages - 1, window.webdeck.total)));
       await page.waitForTimeout(100);
       says(before.includes("true,2") && !/^\[0,0,0,/.test(before), `${mode}: the check itself has not scrolled or focused: ${before}`);
       says(before === await state(), `${mode}: making the pages ready moves the reader: ${before}, then ${await state()}`);
       says(shot.equals(await page.screenshot()), `${mode}: making the pages ready changes the picture on the screen`);
+      // a picture that arrives late makes one more slide too long
+      const late = await slides.evaluate((src) => { const i = new Image(); document.querySelector("section:not(.wd-page) ul")!.after(i); i.src = src; return i.decode().then(() => window.webdeck.printed.length); }, /data:[^"]+/.exec(picture(1200))![0]);
+      says(await slides.waitForFunction((n) => window.webdeck.printed.length === n, 4, { timeout: 3000 }).then(() => true, () => false), `${mode}: a late picture is not noticed: ${late} slides go on`);
       await page.close();
     }),
     // slides that fit are printed as if none of this existed

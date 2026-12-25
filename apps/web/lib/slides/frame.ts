@@ -49,7 +49,7 @@ document.documentElement.addEventListener("mouseleave",first);
 addEventListener("blur",first);
 addEventListener("keydown",function(e){if(e.key==="Control"||e.key==="Meta"||e.ctrlKey||e.metaKey)first()},true);
 if(document.fonts)document.fonts.addEventListener("loadingdone",function(){if(made)pages()});
-addEventListener("load",function(e){var t=e.target;if(made&&t.closest&&t.closest(".slide:not(.wd-page)"))pages()},true);
+document.addEventListener("load",function(e){var t=e.target;if(made&&t.closest&&t.closest(".slide:not(.wd-page)"))pages()},true);
 new MutationObserver(state).observe(document.body,{attributes:true,attributeFilter:["class"]});
 addEventListener("scroll",function(){var h=document.documentElement,p=Math.min(100,Math.round((h.scrollTop+innerHeight)/h.scrollHeight*100));if(p>most){most=p;post({type:"wd:scroll",p:p})}},{passive:true});
 addEventListener("message",function(e){var d=e.data;if(e.source===parent&&d&&d.type==="wd:go"&&window.webdeck)window.webdeck.go(d.slide)});
