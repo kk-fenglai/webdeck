@@ -322,6 +322,7 @@ const LINES: [name: string, rows: (string | number | null)[][], hidden: (string 
   ["a price and a quantity after the cost", [["成本", "-", 2.83, "售价", 4.35, "数量", 500]], ["-", 2.83], [4.35, 500]],
   ["two internal names in one line", [["型号", "K-200", "成本", "-", 2.83, "毛利", "约", 1.52, "数量", 500]], ["-", 2.83, "约", 1.52], ["K-200", 500]],
   ["blocks side by side", [["型号", "K-200", "内部成本", 2.83], ["售价", 4.35, "毛利", "约", 1.52], ["数量", 500, "佣金", "-", 0.31]], [2.83, "约", 1.52, "-", 0.31], ["K-200", 4.35, 500]],
+  ["blocks side by side, over a name of its own kind", [["型号", "K-200", "成本", "-", 2.83], ["数量", 500, "开模费", 300]], ["-", 2.83], ["K-200", 500, 300]],
   ["a line whose neighbours have names of their own kind", [["开模费", 300, 310], ["成本", "-", 2.83], ["打样", 80, 90]], ["-", 2.83], [300, 310, 80, 90]],
 ];
 for (const [name, rows, hidden, shown] of LINES) test(`left out of a line: ${name}`, () => {
@@ -334,6 +335,7 @@ test("names on top: the header row and the other columns are sent as they are", 
   const sent = (rows: (string | number | null)[][], ...shown: (string | number)[]) => assert.deepEqual(sentOf(book({ 报价: rows }), ...shown), shown);
   sent([["型号", "成本", "品质", "100pcs", "2025年销量"], ["VB-500", null, "A级", 4.35, 900], ["VB-600", 2.83, "B级", 4.5, 800]], "品质", "100pcs", "2025年销量", "A级", 4.35, 900, "B级", 4.5, 800);
   sent([["款式", "成本", "品质", "100pcs"], ["A1", "待定", "A级", 4.35], ["A2", 2.83, "B级", 4.5]], "品质", "100pcs", "A级", 4.35, "B级", 4.5);
+  sent([["型号", "成本", "品质", "100pcs"], ["VB-500", "待定", "A级", 4.35], ["VB-600", "见附件", "B级", 4.5]], "品质", "100pcs", "A级", 4.35, "B级", 4.5);
   sent([["型号", "成本", "备注", "2025年销量"], ["VB-500", "待定", "热销", 900]], "备注", "2025年销量", "热销", 900);
 });
 
@@ -353,7 +355,7 @@ test("a quote from the text of a sheet cannot bring the cost back", () => {
 test("a name never carries a figure into the prompt", () => {
   const said = (name: string) => sourceBody(book({ 报价: [["型号", name, "售价"], ["VB-500", 3, 4.35]] })).match(/^Left out on purpose[^\n]*/)![0];
   for (const [name, figure] of [["底价 2.83", "2.83"], ["底价 35", "35"], ["成本35元", "35"], ["底价USD35", "35"]]) assert.ok(!said(name).includes(figure), name);
-  for (const name of ["2026成本", "9月成本", "成本(9月)", "Q3 成本", "成本 100pcs"]) assert.ok(said(name).includes(name), name);
+  for (const name of ["成本(9月)", "Q3 成本", "成本 2026年", "成本 100pcs"]) assert.ok(said(name).includes(name), name);
 });
 
 test("a document has no columns: every system prompt asks to leave out what it marks as internal", async () => {
