@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  BEFORE: 41fea293ea37b9e459a3dad7beba41e74b20f9fb
+  BEFORE: c3d43c894338f13a98aa2a2a944c1b73fa23935f
   TZ: UTC
   NEXT_TELEMETRY_DISABLED: 1
   TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
@@ -56,7 +56,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: browser and server
         run: |
-          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress ${{ matrix.side == 'after' && 'chromium firefox webkit' || 'chromium' }}) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
           (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
           node packages/deck/scripts/gen-runtime.mjs
           (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
@@ -66,6 +66,9 @@ jobs:
       - name: the words on the site
         if: ${{ !cancelled() }}
         run: node --import tsx scripts/page-walk/walk.mts
+      - name: what readers of a link get
+        if: ${{ !cancelled() }}
+        run: node --import tsx scripts/page-walk/links.mts
       - name: server log
         if: failure()
         run: tail -n 40 "$RUNNER_TEMP/next.txt" || true
@@ -114,3 +117,9 @@ jobs:
       - name: tests
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node scripts/ci-tests.mjs
+      - name: build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          node packages/deck/scripts/gen-runtime.mjs
+          cd apps/web && npx next build
+        env: { DATABASE_URL: "postgres://build:build@127.0.0.1:1/none", SKIP_MIGRATE: 1 }

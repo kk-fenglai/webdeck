@@ -464,7 +464,7 @@ const WRITERS: Record<string, Record<string, How>> = {
   },
   "app/(admin)/settings/token-actions.ts": { createApiToken: { safe: own }, revokeApiToken: { safe: removes } },
   "app/(admin)/space-actions.ts": { switchSpace: { safe: one } },
-  "app/(auth)/login/actions.ts": { sendLink: { safe: "signs in" }, passwordLogin: { safe: "signs in" }, register: { safe: own } },
+  "app/(auth)/login/actions.ts": { sendLink: { safe: "signs in" }, passwordLogin: { safe: "signs in" }, register: { safe: own }, sendReset: { safe: "adds a link of its own" }, setNewPassword: { safe: "sets the password only while the link counts, and uses it up" } },
   "app/onboarding/actions.ts": { createCompany: { safe: own }, skipCompany: { safe: own }, joinTeam: { safe: own }, changeAccount: { safe: "signs out" } },
   "app/api/slides/[id]/chat/route.ts": { POST: { case: "a slide the AI changes, chosen on a page that has moved on" } },
   "app/api/slides/[id]/files/route.ts": { POST: { safe: own }, PATCH: { safe: one }, DELETE: { safe: "takes one file off the project, and nothing changes when what becomes of it is not what the person was told (removed-file.test.ts); the slides, their numbers and the replies stay as they are" } },

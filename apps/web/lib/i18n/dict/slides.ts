@@ -105,7 +105,7 @@ export const REPORTS: Record<string, string> = {
   "第 {n} 页的数据": "Data on slide {n}",
   关闭: "Close",
   "这一页没有引用数字。": "This slide uses no numbers.",
-  "来自 Claude 对话": "From a Claude conversation",
+  "来自 AI 应用": "From an AI app",
   乘积: "product",
   缺少数据: "Missing data",
   正文: "text",

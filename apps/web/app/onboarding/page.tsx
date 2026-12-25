@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
-import { isUnnamed } from "@/lib/author";
+import { givenName } from "@/lib/author";
 import { db } from "@/lib/db";
 import { findInvite, maskEmail } from "@/lib/invites";
 import { currentMembership, currentUser } from "@/lib/tenant";
@@ -52,7 +52,7 @@ export default async function Onboarding({ searchParams }: Params) {
 async function answer(token: string, user: { id: string; email: string | null; name: string | null }): Promise<ReactNode> {
   const { t } = await getI18n();
   const found = await findInvite(db, token, user);
-  const org = found.org && !isUnnamed(found.org.name) ? found.org.name : null;
+  const org = found.org && givenName(found.org);
   const says = (title: string, text: string, first?: ReactNode) => (
     <>
       <h1 className="mt-2 text-[24px] font-normal wrap-anywhere">{title}</h1>

@@ -1,11 +1,11 @@
+import Link from "next/link";
 import { headers } from "next/headers";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { apiTokens, notifyChannels } from "@/lib/db/schema";
 import { currentUser, requireMembership } from "@/lib/tenant";
-import { normalizeEmail } from "@/lib/account";
 import { PASSWORD_MIN } from "@/lib/password";
-import { waitFor } from "@/lib/password-tries";
+import { accountDoor, waitFor } from "@/lib/password-tries";
 import { tooManyTries } from "@/lib/too-many-tries";
 import { Field, PageHeader } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
@@ -15,6 +15,7 @@ import { DialogButton, SettingsRow, SettingsSection, SubmitOnChange, Switch, sma
 import { FormInput, SaveButton, SaveForm } from "@/components/save-form";
 import { profileFields } from "@/lib/form-fields";
 import { errorInUrl, msg, sentence } from "@/lib/i18n/errors";
+import { loginUrl } from "@/lib/next-path";
 import { appUrl } from "@/lib/urls";
 import { mayManageRobot, robotAddress, ROBOT_KEYWORD, testNote, WRONG_ADDRESS } from "@/lib/webhook";
 import { mailAlertsOn } from "@/lib/notify";
@@ -46,7 +47,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const isAdmin = m.member.role === "admin";
   const hasPassword = Boolean(me?.passwordHash);
   const pending = me?.pendingEmail && me.pendingEmailExpires && me.pendingEmailExpires > new Date() ? me.pendingEmail : null;
-  const wait = sp.pw === "wait" || sp.em === "wait" ? await waitFor({ door: "account", id: normalizeEmail(m.user.email ?? ""), headers: await headers() }) : null;
+  const wait = sp.pw === "wait" || sp.em === "wait" ? await waitFor(accountDoor(m.user.email, me?.sessionVersion, await headers())) : null;
   const waits = wait && tooManyTries(lang, wait, "wait");
   const pwError = sp.pw === "wait" ? waits : sp.pw === "wrong" ? t("当前密码不正确。") : sp.pw === "short" ? t("新密码至少 {n} 位。", { n: PASSWORD_MIN }) : sp.pw === "mismatch" ? t("两次输入的新密码不一致。") : null;
   const emailNote = sp.em === "wait" ? waits : sp.em && EMAIL_NOTES[sp.em] ? t(EMAIL_NOTES[sp.em]) : null;
@@ -126,7 +127,10 @@ export default async function Account({ searchParams }: { searchParams: Promise<
               <form action={setPassword} className="space-y-5">
                 <p className="text-[13px] leading-[1.5] text-muted">{t("保存后，其他设备都要重新登录，这台设备不用。")}</p>
                 {pwError && <p className="note-warn">{pwError}</p>}
-                {hasPassword && <Field label={t("当前密码")}><input name="current" type="password" className="input" autoComplete="current-password" required autoFocus /></Field>}
+                {hasPassword && <div>
+                  <Field label={t("当前密码")}><input name="current" type="password" className="input" autoComplete="current-password" required autoFocus /></Field>
+                  <p className="mt-2 text-right text-[14px]"><Link href={loginUrl("/settings/account", { mode: "forgot" })} className="link">{t("忘记密码？")}</Link></p>
+                </div>}
                 <Field label={t("新密码（至少 {n} 位）", { n: PASSWORD_MIN })}><input name="password" type="password" className="input" minLength={PASSWORD_MIN} autoComplete="new-password" required /></Field>
                 <Field label={t("确认新密码")}><input name="confirm" type="password" className="input" minLength={PASSWORD_MIN} autoComplete="new-password" required /></Field>
                 <div className="flex justify-end"><button className="btn-primary h-10" type="submit">{t(hasPassword ? "修改密码" : "设置密码")}</button></div>

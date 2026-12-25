@@ -4,7 +4,6 @@ import { canBeUsed, handOver, needsNewPassword } from "@/lib/first-link";
 import { newPasswordPage } from "@/lib/first-link-page";
 import { loginUrl, safeNext } from "@/lib/next-path";
 import { PASSWORD_MIN } from "@/lib/password";
-import { forgetTries } from "@/lib/password-tries";
 
 const to = (location: string) => new Response(null, { status: 303, headers: { location, "cache-control": "private, no-store", "referrer-policy": "no-referrer" } });
 
@@ -15,11 +14,7 @@ export async function POST(req: NextRequest) {
   if (await canBeUsed(link) && await needsNewPassword(link.email)) {
     if (password.length < PASSWORD_MIN) return newPasswordPage(link, next, "密码至少 {n} 位。");
     if (password !== field("confirm")) return newPasswordPage(link, next, "两次输入的密码不一致。");
-    if (await handOver(link, password)) {
-      // whoever is here may have tried the earlier password too often a moment ago
-      await forgetTries({ door: "account", id: link.email, headers: req.headers });
-      return to(await signsIn(link.email, password) ? next : loginUrl(next, { pw: "changed" }));
-    }
+    if (await handOver(link, password)) return to(await signsIn(link.email, password) ? next : loginUrl(next, { pw: "changed" }));
   }
   // pressed twice: the first press may have set this very password
   const settled = !!link.email && !!password && !(await needsNewPassword(link.email)) && await signsIn(link.email, password);

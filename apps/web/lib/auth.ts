@@ -11,7 +11,7 @@ import type { OwnUrl } from "@/lib/urls";
 import { logFailure, printWithoutContent, withCode } from "@/lib/errors";
 import { verifyUserPassword } from "@/lib/password";
 import { needsNewPassword } from "@/lib/first-link";
-import { tryPassword } from "@/lib/password-tries";
+import { accountDoor, tryPassword } from "@/lib/password-tries";
 
 declare module "next-auth" {
   interface User { sessionVersion?: number | null }
@@ -46,7 +46,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const password = String(creds?.password ?? "");
         if (!email || !password) return null;
         const [u] = await db.select().from(users).where(eq(users.email, email)).limit(1);
-        const tried = await tryPassword({ door: "account", id: email, headers: request.headers }, async () => !!u && verifyUserPassword(password, u.passwordHash));
+        const tried = await tryPassword(accountDoor(email, u?.sessionVersion, request.headers), async () => !!u && verifyUserPassword(password, u.passwordHash));
         if (typeof tried === "object") throw new MustWait(tried.wait);
         return tried === "wrong" ? null : { id: u.id, email: u.email, name: u.name, sessionVersion: u.sessionVersion };
       },
