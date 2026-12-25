@@ -381,12 +381,13 @@
     var box = unit, wide = unit.tagName === "TR" || unit.tagName === "TABLE";
     while (box.parentNode !== flow) box = box.parentNode;
     var was = box.getBoundingClientRect(), k = page.getBoundingClientRect().width / page.offsetWidth || 1, width = box.offsetWidth;
+    var centred = getComputedStyle(page).alignItems === "center";
     function fits() { return !parts(page).some(function (p) { return box.contains(p.node) && p.bottom > limit + 1; }); }
     function size(z, w) {
       box.style.transform = "none";
       if (w) { box.style.maxWidth = "none"; box.style.width = w + "px"; }
       box.style.transformOrigin = "0 0";
-      box.style.transform = "translateX(" + (was.left - box.getBoundingClientRect().left) / k + "px) scale(" + z + ")";
+      box.style.transform = "translateX(" + ((was.left - box.getBoundingClientRect().left) / k + (centred ? (width - box.offsetWidth * z) / 2 : 0)) + "px) scale(" + z + ")";
     }
     // smaller letters need fewer lines, so a row first gets more room for them
     for (var z = 0.95; wide && z > 0.3; z -= 0.05) { size(z, width / z); if (fits()) return; }

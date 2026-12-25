@@ -25,6 +25,8 @@ const LONG: Record<string, string> = {
   chart: `## Chart\n\n${dots(6)}\n\n{{chart:bar}}\n\nAfter it`,
   row: `## Row\n\n| Model | Text |\n| --- | --- |\n| r1 | short |\n| r2 | ${words(90)} |\n| r3 | short |`,
   picture: `## Picture\n\n${dots(5)}\n\n${picture(1200)}\n\nAfter it`,
+  // made smaller, and there is no further page
+  alone: `## Alone\n\n${picture(1200)}`,
   // it has room on a page, but not under its titles
   whole: `## Whole\n\n### Under two titles\n\n${picture(540)}`,
 };
@@ -77,7 +79,7 @@ export async function paper(page: Page): Promise<string[]> {
     const box = (s: HTMLElement, e: Element) => { const r = e.getBoundingClientRect(), y = s.getBoundingClientRect(); return { top: r.top - y.top, bottom: r.bottom - y.top, left: r.left - y.left, right: r.right - y.left, h: r.height }; };
     if (window.webdeck.printed.map((p) => p.slide).join() !== names.map((_, i) => fits + i + 1).join()) wrong.push(`paper: not every long slide goes on: ${window.webdeck.printed.map((p) => p.slide)}`);
     if (window.webdeck.total !== slides) wrong.push("paper: the further pages are counted as slides");
-    for (const [name, what] of [["picture", "img"], ["whole", "img"], ["chart", "svg"], ["row", "tr:nth-child(1) td"]] as const) {
+    for (const [name, what] of [["picture", "img"], ["alone", "img"], ["whole", "img"], ["chart", "svg"], ["row", "tr:nth-child(1) td"]] as const) {
       const found = of(name).flatMap((s) => [...s.querySelectorAll(what)].filter((e) => (e as HTMLElement).getBoundingClientRect().height > 0).map((e) => box(s, e.closest("tr") ?? e)));
       if (!found.length || found.some((r) => r.top < 0 || r.bottom > foot + 20 || r.left < -1 || r.right > 1281)) wrong.push(`paper: ${name}: not whole on a page: ${JSON.stringify(found)}`);
       if (name !== "row" && found.length !== 1) wrong.push(`paper: ${name}: ${found.length} times on paper`);
@@ -95,7 +97,8 @@ export async function paper(page: Page): Promise<string[]> {
       return page;
     });
     const small = shown.flatMap((s) => [...s.children].filter((e) => /scale/.test((e as HTMLElement).style.transform)).map((e) => ({ name: names[+s.dataset.index! - fits - 1], ...box(s, e) })));
-    if (small.map((s) => s.name).join() !== "row,picture") wrong.push(`paper: made smaller: ${small.map((s) => s.name)}`);
+    if (small.map((s) => s.name).join() !== "row,picture,alone") wrong.push(`paper: made smaller: ${small.map((s) => s.name)}`);
+    if (getComputedStyle(of("alone")[0]).alignItems === "center" && small.some((s) => Math.abs(s.left + s.right - 1280) > 4)) wrong.push("paper: made smaller, it is no longer in the middle");
     if (small.some((s) => s.h < 380)) wrong.push(`paper: smaller than needed: ${small.map((s) => Math.round(s.h))}`);
     if (!of("columns").slice(0, 2).every((s) => /w\d+;/.test(s.textContent!) && /z\d+;/.test(s.textContent!))) wrong.push("paper: columns do not go on side by side");
     for (const s of of("columns")) {
@@ -115,7 +118,7 @@ export async function exported(html: string): Promise<string[]> {
   const { pdf, continued } = await renderPdf(html, async () => null), pages = await read(pdf), wrong = lines(pages, 674);
   if (!/20\.?w19;/i.test(pages.map((p) => p.text).join(""))) wrong.push("a numbered list does not count on");
   if (!pages.at(-1)!.text.includes(String(SLIDES))) wrong.push(`the last slide, number ${SLIDES}, says ${pages.at(-1)!.text}`);
-  const want = NAMES.map((_, i) => FITS.length + i + 1).join();
+  const want = NAMES.flatMap((name, i) => (name === "alone" ? [] : [FITS.length + i + 1])).join();
   return continued.join() === want ? wrong : [...wrong, `says that ${continued} go on, not ${want}`];
 }
 

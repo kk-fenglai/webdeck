@@ -65,7 +65,7 @@ export async function renderPdf(html: string, picture: PictureLoader): Promise<{
     await page.emulateMedia({ media: "print" });
     await page.evaluate(() => document.fonts.ready.then(() => {}));
     const pdf = await page.pdf({ width: "1280px", height: "720px", printBackground: true, preferCSSPageSize: true, margin: { top: "0", right: "0", bottom: "0", left: "0" } });
-    const continued = await page.evaluate(() => (window as unknown as { webdeck?: { printed: { slide: number }[] } }).webdeck?.printed.map((s) => s.slide) ?? []);
+    const continued = await page.evaluate(() => (window as unknown as { webdeck?: { printed: { slide: number; pages: number }[] } }).webdeck?.printed.filter((s) => s.pages > 1).map((s) => s.slide) ?? []);
     return { pdf, continued };
   } finally {
     await browser.close();
