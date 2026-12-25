@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { unstable_doesMiddlewareMatch as goesThrough } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
-import { proxy } from "../proxy";
+import { config, proxy } from "../proxy";
 import { loginUrl, PATH_HEADER, safeNext } from "./next-path";
 
 test("a path on this site is kept with its query", () => {
@@ -31,4 +32,13 @@ test("an action that Next passes on to another page still says which page it was
   assert.equal(from("/slides/new", { [PATH_HEADER]: page, "x-action-forwarded": "1" }), page);
   assert.equal(from("/slides/new", { [PATH_HEADER]: page }), "/slides/new", "only then");
   assert.equal(from("/slides/new", { "x-action-forwarded": "1" }), "/slides/new");
+});
+
+test("an action sent from the sign-in page, as a studio does on its way there, says which page signing in leads back to", () => {
+  const page = "/slides/abc?tab=text", login = `http://localhost:3000${loginUrl(page)}`;
+  const from = (url: string) => proxy(new NextRequest(url, { method: "POST", headers: { "next-action": "a" } })).headers.get(`x-middleware-request-${PATH_HEADER}`);
+  assert.equal(goesThrough({ config, url: login, headers: { "next-action": "a" } }), true);
+  assert.equal(from(login), page);
+  assert.equal(loginUrl(from("http://localhost:3000/login")), "/login");
+  assert.equal(goesThrough({ config, url: login }), false, "the page itself has no address of its own to tell");
 });
