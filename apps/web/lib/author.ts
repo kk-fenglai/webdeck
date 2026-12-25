@@ -9,11 +9,14 @@ const FORMERLY = new Map([["WebDeck 用户", UNNAMED_SPACE.zh], ["WebDeck user",
 /** The name of a space as people read it now, from the one it was stored with. */
 export const spaceNameNow = (stored: string): string => FORMERLY.get(stored) ?? stored;
 
+/** Whether a space only has the name that stands for none. */
+export const isUnnamed = (name: string): boolean => Object.values(UNNAMED_SPACE).includes(spaceNameNow(name));
+
 export type Author = { kind: "company"; name: string } | { kind: "person"; name: string } | { kind: "unnamed-person" };
 
 export function authorOf(org: Pick<typeof orgs.$inferSelect, "name" | "brand" | "settings">): Author {
   if (!org.settings.personalOf) return { kind: "company", name: org.brand.companyName || org.name };
-  return Object.values(UNNAMED_SPACE).includes(spaceNameNow(org.name)) ? { kind: "unnamed-person" } : { kind: "person", name: org.name };
+  return isUnnamed(org.name) ? { kind: "unnamed-person" } : { kind: "person", name: org.name };
 }
 
 /** The prompt's line about an author without a company. The system prompts say "employee", so it says who that is. */

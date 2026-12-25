@@ -28,7 +28,7 @@ before(async () => {
   [settings, onboarding, { default: Settings }, { default: Onboarding }] = await Promise.all([import("../app/(admin)/settings/actions"), import("../app/onboarding/actions"), import("../app/(admin)/settings/page"), import("../app/onboarding/page")]);
 });
 
-let logged: string[] = [], mails: { to: string; html: string; text: string }[] = [], mailWorks = true;
+let logged: string[] = [], mails: { to: string; subject: string; html: string; text: string }[] = [], mailWorks = true;
 /** Two companies, each with its admin. Lin and Wei belong to none. */
 beforeEach(async () => {
   mock.restoreAll();
@@ -291,6 +291,18 @@ test("the mail says which address to use and how long the link lasts, and no dat
     assert.ok(body.includes("要用收到这封邮件的邮箱登录或注册，才能加入。链接 7 天内有效。"), body);
     assert.doesNotMatch(body.replaceAll(token, ""), /\d{4}-\d\d-\d\d|为止|失效/);
   }
+});
+
+test("an invitation to a space that has no name yet speaks of Allpage, and one to a space with a name says it", async () => {
+  await db.update(users).set({ name: "Lin Wei" }).where(eq(users.id, "boss"));
+  const mailOf = async (name: string) => {
+    await db.update(orgs).set({ name }).where(eq(orgs.id, "a"));
+    await sends("lin@example.com");
+    const { subject, html, text } = mails.pop()!;
+    return [subject, html.match(/<h2[^>]*>([^<]*)</)![1], text.slice(0, text.indexOf("："))];
+  };
+  for (const none of ["Allpage 用户", "Allpage user", "WebDeck 用户", "WebDeck user"]) assert.deepEqual(await mailOf(none), ["Lin Wei 邀请你加入 Allpage", "加入 Allpage", "加入 Allpage"], none);
+  assert.deepEqual(await mailOf("Kaiyue"), ["Lin Wei 邀请你加入 Kaiyue 的 Allpage", "加入 Kaiyue", "加入 Kaiyue"]);
 });
 
 test("a refusal is logged with its kind, and with no address or token", async () => {
