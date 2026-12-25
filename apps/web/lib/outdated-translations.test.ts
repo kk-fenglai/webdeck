@@ -74,6 +74,8 @@ async function windows(id: string, { done, lang = "zh" }: { done?: string; lang?
   }), lang);
   return value!;
 }
+/** Whether a button or a mark of this name is there: the rules under the list name them too, within a sentence. */
+const has = (window: string, name: string) => window.split("\n").includes(name);
 const PUSH = "把语言版本同步到线上链接", OLD = "需要同步翻译";
 
 test("a translation of another text than the published one leaves the language's page as readers had it, words and numbers", async () => {
@@ -166,7 +168,7 @@ test("an original that changes while it is being translated", async () => {
   translates((t) => { changed ??= put(id, NEW).then(() => 0); return `DE ${t}`; });
   await me(async () => (await acts()).translateSlides(form({ id, lang: "de" })));
   await changed;
-  assert.ok((await windows(id)).languages.includes(OLD));
+  assert.ok(has((await windows(id)).languages, OLD));
   await publish(id);
   await unchanged(id, was);
 });
@@ -218,11 +220,11 @@ for (const [name, write] of Object.entries(BEFORE)) test(`${name}: outdated unti
   const id = await live(), was = await row(id);
   await write(id);
   await priceIs(id, 3);
-  assert.ok((await windows(id)).languages.includes(OLD));
+  assert.ok(has((await windows(id)).languages, OLD));
   await publish(id);
   await unchanged(id, was);
   await translate(id);
-  assert.ok(!(await windows(id)).languages.includes(OLD));
+  assert.ok(!has((await windows(id)).languages, OLD));
   await publish(id);
   assert.equal(await says(id, "de"), "报价甲 3");
   const first = await draft();
@@ -238,7 +240,7 @@ for (const [name, write] of Object.entries(BEFORE)) test(`${name}: outdated unti
 test("the languages window marks a translation as outdated for as long as the original is another", async () => {
   const id = await draft();
   await translate(id);
-  const marked = async () => (await windows(id)).languages.includes(OLD);
+  const marked = async () => has((await windows(id)).languages, OLD);
   assert.ok(!(await marked()));
   const [first, second] = TEXT.split("\n\n---\n\n");
   for (const changed of [NEW, TEXT.replace("备注丙", "备注新"), TEXT.replace("代码丁", "代码新"), `${second}\n\n---\n\n${first}`]) {
@@ -257,12 +259,12 @@ test("translating every outdated language takes those the window marks", async (
   const id = await live(["de", "fr"]);
   await put(id, NEW);
   await translate(id, "fr");
-  assert.ok((await windows(id)).languages.includes("一键同步 1 个过期版本"));
+  assert.ok(has((await windows(id)).languages, "一键同步 1 个过期版本"));
   translates((t) => `AGAIN ${t}`);
   await me(async () => (await acts()).translateAllStaleSlides(form({ id })));
   const words = Object.fromEntries((await db.select().from(deckTranslations).where(eq(deckTranslations.deckId, id))).map((t) => [t.lang, t.markdown]));
   assert.ok(words.de.includes("AGAIN") && !words.fr.includes("AGAIN"));
-  assert.ok(!(await windows(id)).languages.includes("一键同步"));
+  assert.ok(!/^一键同步 /m.test((await windows(id)).languages));
 });
 
 test("pushing takes live only what was translated from the live original, with its numbers and its theme", async () => {
@@ -295,7 +297,7 @@ test("pushing to a link that was withdrawn changes nothing and does not say it d
 test("the button to push is there when something can be pushed, also after translating again", async () => {
   const id = await draft();
   await translate(id);
-  const button = async () => (await windows(id)).languages.includes(PUSH);
+  const button = async () => has((await windows(id)).languages, PUSH);
   assert.ok(!(await button()), "no link");
   await publish(id);
   assert.ok(!(await button()), "just published");
@@ -369,9 +371,10 @@ test("the publish window says which languages stay as they are and which will no
 });
 
 test("the connector tells which languages kept their old page and which are not live", async () => {
-  const id = await live(), was = await row(id);
+  const id = await live();
   const none = await call("publish_page", { id }) as Record<string, unknown>;
   assert.deepEqual(Object.keys(none), ["id", "public_url", "version", "revision"]);
+  const was = await row(id);
   await translate(id, "fr");
   await put(id, NEW);
   const told = await call("publish_page", { id }) as { languages: unknown; note: string };
