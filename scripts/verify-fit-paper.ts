@@ -21,7 +21,9 @@ const LONG: Record<string, string> = {
   item: `## Item\n\n- ${words(60)}\n- short`,
   code: `## Code\n\n\`\`\`\n${list(60, "w").join("\n")}\n\`\`\`\n\nAfter it`,
   columns: `<!-- .class: split -->\n\n## Columns\n\n### Left\n\n${dots(16)}\n\n### Right\n\n${dots(22, "z")}`,
-  wrapped: `<!-- .class: split -->\n\n## Wrapped\n\n### Code\n\n\`\`\`\n${list(14, "w").map((l) => `${l}, and a line of code goes on for longer than its column is wide`).join("\n")}\n\`\`\`\n\n### Beside it\n\n- one`,
+  wrapped: `<!-- .class: split -->\n\n## Wrapped\n\n### Code\n\n\`\`\`\n${list(14, "w").map((l) => `${l}, and a line of code goes on for longer than its column is wide`).join("\n")}\n\`\`\`\n\n### Beside it\n\n${Array.from({ length: 4 }, (_, i) => `- https://www.example.com/catalogue_2027/anodised_aluminium_HX200/z${i};/specification_sheet_final_version.pdf`).join("\n")}`,
+  // the table goes to the next page, and what stays breaks into the same lines as beside it
+  moved: `<!-- .class: split -->\n\n## Moved\n\n### Addresses\n\n${list(14, "w").map((l) => `- https://www.example.com/${l.split(" ")[0]}/anodised_aluminium_HX`).join("\n")}\n\n### A table\n\n${Array.from({ length: 9 }, (_, i) => `- z${i};`).join("\n")}\n\n| Model | Price |\n| --- | --- |\n${list(6, "z").map((l, i) => `| ${l.replace(/\d+;.*/, `${i + 9};`)} | US$1.20 |`).join("\n")}`,
   centre: `<!-- .class: center -->\n\n## Centre\n\n${list(16, "w").join("\n\n")}`,
   parts: `## Parts\n\n${list(9, "w").map((l, i) => `### Part${i}\n\n${l}`).join("\n\n")}`,
   chart: `## Chart\n\n${dots(6)}\n\n{{chart:bar}}\n\nAfter it`,
@@ -104,7 +106,7 @@ export async function paper(page: Page): Promise<string[]> {
       }
       return page;
     });
-    for (const s of of("wrapped")) if ([...s.querySelectorAll("pre")].some((e) => e.scrollWidth > e.clientWidth + 1 || box(s, e).right > 1281)) wrong.push("paper: wrapped: a line of code is cut off at the side");
+    for (const s of of("wrapped")) if ([...s.querySelectorAll("pre")].some((e) => e.scrollWidth > e.clientWidth + 1 || box(s, e).right > 1281) || [...s.querySelectorAll("a")].some((e) => box(s, e).right > 1281)) wrong.push("paper: wrapped: a line of code or an address is cut off at the side");
     const small = shown.flatMap((s) => [...s.children].filter((e) => /scale/.test((e as HTMLElement).style.transform)).map((e) => ({ name: names[+s.dataset.index! - fits - 1], ...box(s, e) })));
     if (small.map((s) => s.name).join() !== "row,picture,alone") wrong.push(`paper: made smaller: ${small.map((s) => s.name)}`);
     if (getComputedStyle(of("alone")[0]).alignItems === "center" && small.some((s) => Math.abs(s.left + s.right - 1280) > 4)) wrong.push("paper: made smaller, it is no longer in the middle");

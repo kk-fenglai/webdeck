@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // What the runtime takes to fit on a slide, checked in a browser for every theme: a theme's footer starts below --wd-foot,
-// where content must end; pictures and charts stay between the sides, and as wide beside a long line of code as without it;
+// where content must end; pictures and charts stay between the sides, and as wide beside a long line of code or a long address as without it;
 // and a slide that does not fit can be read to its last line when presented, with nothing in it on top of anything else.
 // What it does on paper is in verify-fit-paper.ts. One page per theme, no fonts from the web, no screenshots: a few seconds in all.
 //   CHROMIUM_PATH=/path/to/chrome npm run verify:fit -- [slug ...]
@@ -26,14 +26,16 @@ const LAYOUTS = { plain: "## Title", center: "<!-- .class: center -->\n\n## Titl
 const MEDIA = [picture(2400, 400), picture(3000, 3000), "{{chart:bar}}"].flatMap((m) => [`## Title\n\n${m}`, `<!-- .class: center -->\n\n## Title\n\n${m}`, split(m)]);
 const rows = Array.from({ length: 14 }, (_, i) => `| HX-${200 + i} | Anodised aluminium, colour matched to the sample of the customer, packed in cartons of fifty on export pallets, with a certificate of origin and a report of the inspection for every batch | US$${i}.20 | ${i + 1}00 pcs |`).join("\n");
 const word = "HX_200_ANODISED_ALUMINIUM_IN_EXPORT_CARTONS_OF_FIFTY_PIECES";
-const SLIDES = [...Object.values(LAYOUTS), ...MEDIA, split(`| ${word} | ${word} | ${word} |\n| --- | --- | --- |\n| 1 | 2 | 3 |`), `## Title\n\n| Model | Description | Price | MOQ |\n| --- | --- | --- | --- |\n${rows}`];
+const SLIDES = [...Object.values(LAYOUTS), ...MEDIA, split(`| ${word} | ${word} | ${word} |\n| --- | --- | --- |\n| 1 | 2 | 3 |`, "- Everything is inspected"), `## Title\n\n| Model | Description | Price | MOQ |\n| --- | --- | --- | --- |\n${rows}`];
 const TABLE = SLIDES.length, WIDE = TABLE - 1;
 const points = (n: number) => Array.from({ length: n }, (_, i) => `- Point ${i + 1}: every order is inspected before it leaves the factory`).join("\n");
 const COLUMNS = [[14, 2], [2, 14], [14, 14]].flatMap(([a, b]) => ["Terms", "What is agreed for the three series, with the prices and the lead times that belong to each of them"].map((title) => `<!-- .class: split -->\n\n## ${title}\n\n### A\n\n${points(a)}\n\n### B\n\n${points(b)}`));
 SLIDES.push(...COLUMNS);
-/** A picture and a chart with a long line of code, in one column and in two, and the slides that have each of them without code. */
+/** A picture and a chart with a long line of code or long words, in one column and in two, and the slides that have each of them alone. */
 const DRAWN = [picture(2400, 400), "{{chart:bar}}"], BOTH = DRAWN.join("\n\n"), ALONE = DRAWN.map((m) => SLIDES.indexOf(split(m)));
-const BESIDE = [split(`${BOTH}\n\n${code}`), split(BOTH, code), split(code, BOTH)], BESIDE_AT = SLIDES.push(...BESIDE) - BESIDE.length;
+const url = "https://www.example.com/catalogue_2027/anodised_aluminium_HX200/specification_sheet_final_version_for_export.pdf";
+const WORDS = [url, `- ${word}`, `[${word}](https://example.com/a)`, `Use \`${word}\``, "orders_department_for_anodised_aluminium@international_trading_company.example.com"].join("\n\n");
+const BESIDE = [split(`${BOTH}\n\n${code}`), split(BOTH, code), split(code, BOTH), split(`${BOTH}\n\n${url}`), split(BOTH, WORDS).replace("### B", `### ${word}`)], BESIDE_AT = SLIDES.push(...BESIDE) - BESIDE.length;
 
 /** What is wrong in the deck on `page`, measured there. */
 const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE }) => {
@@ -69,7 +71,7 @@ const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE }) => 
   return wrong;
 }, { layouts: Object.keys(LAYOUTS), media: MEDIA.length, WIDE, TABLE });
 
-/** A long line of code in a column takes nothing from the picture or the chart, stands in its column, and can be read to its end. */
+/** A long line of code or a long word in a column takes nothing from the picture or the chart, stands in its column, and can be read to its end. No other word is cut. */
 async function beside(page: Page) {
   const wrong: string[] = [];
   for (const [form, media, width] of [["present", null, 1280], ["web", null, 1280], ["read", "print", 1280], ["web", null, 390]] as const) {
@@ -79,13 +81,20 @@ async function beside(page: Page) {
       const { webdeck } = window as unknown as { webdeck: { setMode(m: string): void; unfit(): { slide: number; wide: string | null }[] } }, wrong: string[] = [];
       webdeck.setMode(form);
       const slides = [...document.querySelectorAll<HTMLElement>(".slide")], drawn = (s: HTMLElement) => [...s.querySelectorAll("img,svg")].map((e) => e.getBoundingClientRect()).filter((r) => r.width);
+      const range = document.createRange(), texts = (s: HTMLElement) => { const out: Text[] = [], walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT); for (let n; (n = walk.nextNode() as Text | null); ) if (n.data.trim() && !n.parentElement!.closest("svg,pre,.notes")) out.push(n); return out; };
+      const lines = (s: HTMLElement) => texts(s).flatMap((n) => { range.selectNodeContents(n); return [...range.getClientRects()].map((r) => ({ e: n.parentElement!, r })); });
+      slides.forEach((s, i) => { for (const n of s.matches(".split") ? texts(s) : []) for (const m of n.data.matchAll(/(?<!\S)[A-Za-z]{2,14}(?!\S)/g)) { range.setStart(n, m.index); range.setEnd(n, m.index + m[0].length); if (range.getClientRects().length > 1) wrong.push(`slide ${i + 1}: the word "${m[0]}" is cut`); } });
       slides.slice(from).forEach((s, i) => {
-        const says = (what: string) => wrong.push(`slide ${from + i + 1}, a long line of code: ${what}`), pre = s.querySelector("pre")!, box = pre.getBoundingClientRect(), col = pre.closest(".col")!.getBoundingClientRect(), page = s.getBoundingClientRect();
+        const says = (what: string) => wrong.push(`slide ${from + i + 1}, a long ${pre ? "line of code" : "word"}: ${what}`), pre = s.querySelector("pre"), page = s.getBoundingClientRect();
         alone.forEach((plain, k) => {
           const name = ["picture", "chart"][k], is = drawn(s)[k], was = drawn(slides[plain])[0].width;
-          if (is.width < was - 2) says(`the ${name} is ${Math.round(is.width)} wide, and ${Math.round(was)} without the code`);
+          if (is.width < was - 2) says(`the ${name} is ${Math.round(is.width)} wide, and ${Math.round(was)} alone`);
           if (is.right > page.right + 1) says(`the ${name} passes the side`);
         });
+        const past = lines(s).find(({ e, r }) => r.right > Math.min(e.closest(".col")?.getBoundingClientRect().right ?? page.right, page.right) + 1);
+        if (past) says(`"${past.e.textContent!.slice(0, 20)}" leaves its column`);
+        if (!pre) return;
+        const box = pre.getBoundingClientRect(), col = pre.closest(".col")!.getBoundingClientRect();
         if (box.left < col.left - 1 || box.right > col.right + 1 || col.right > page.right + 1) says("the code leaves its column");
         const hidden = pre.scrollWidth - pre.clientWidth;
         if (phone ? hidden < 1 : hidden > 1) says(phone ? "on a phone it does not scroll in its box" : `${hidden} pixels of it are hidden`);
