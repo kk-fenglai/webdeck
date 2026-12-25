@@ -31,7 +31,7 @@ const PAGES: [string, string, string, Terms][] = [
   ["a bare address", "pump https://a.example/pump", "Pumpe https://a.example/pump", PUMP],
   ["an address that starts with www", "pump www.pump.example/pump?a=pump。pump", "Pumpe www.pump.example/pump?a=pump。Pumpe", PUMP],
   ["an address with Chinese in it", "水泵 www.a.example/水泵/a，水泵 (www.a.example/水泵) **www.a.example/水泵**", "Pumpe www.a.example/水泵/a，Pumpe (www.a.example/水泵) **www.a.example/水泵**", { 水泵: "Pumpe" }],
-  ["an e-mail address", "pump：pump.sales@pump.example，pump", "Pumpe：pump.sales@pump.example，Pumpe", PUMP],
+  ["an e-mail address", "pump：pump.sales@example.com，pump example", "Pumpe：pump.sales@example.com，Pumpe Beispiel", { ...PUMP, example: "Beispiel" }],
   ["a picture", "![pump](https://a.example/pump.png)", "![Pumpe](https://a.example/pump.png)", PUMP],
   ["code in a line", "pump `pump x`", "Pumpe `pump x`", PUMP],
   ["a block of code", "```\npump x\n```\n\npump", "```\npump x\n```\n\nPumpe", PUMP],
@@ -69,7 +69,7 @@ test("a word is not looked for inside a longer one", async () => {
 
 test("addresses are not sent to the AI", async () => {
   model.sent = [];
-  await translate("见 www.pump.example/a，写信 7.pump+a@pump.example", PUMP, (t) => t);
+  await translate("见 www.pump.example/a，写信 7.pump+a@example.com", PUMP, (t) => t);
   const { messages } = JSON.parse(model.sent.at(-1)!) as { messages: { content: string }[] };
   assert.deepEqual(JSON.parse(messages.at(-1)!.content), { segments: [{ id: 0, text: "见 ⟦0⟧，写信 ⟦1⟧" }] });
 });
