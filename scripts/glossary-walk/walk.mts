@@ -16,9 +16,10 @@ const browser = await playwright[engine].launch(engine === "firefox" ? { firefox
 for (const l of ["zh", "en"] as const) for (const view of ["desktop", "phone"] as const) {
   const zh = l === "zh", phone = view === "phone", L = (a: string, b: string) => (zh ? a : b), c = `${l}-${view}`, id = `${engine}-${c}`;
   const check = (name: string, ok: boolean, more: unknown = "") => { ran++; if (!ok) failed.push(name); console.log(ok ? "ok" : "red", `${side} ${engine} ${c}: ${name}`, ok ? "" : JSON.stringify(more)?.slice(0, 600)); };
-  const ctx = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 900 }, deviceScaleFactor: phone ? 2 : 1, hasTouch: phone, ...(engine === "firefox" ? {} : { isMobile: phone }), locale: zh ? "zh-CN" : "en-US", reducedMotion: "reduce" });
+  const look = { viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 900 }, deviceScaleFactor: phone ? 2 : 1, hasTouch: phone, ...(engine === "firefox" ? {} : { isMobile: phone }), locale: zh ? "zh-CN" : "en-US", reducedMotion: "reduce" as const };
+  const ctx = await browser.newContext(look);
   await ctx.addCookies([[COOKIE, token], ["lang", l], ["tz", "Europe/Berlin"]].map(([name, value]) => ({ name, value, url: SITE })));
-  const page = await ctx.newPage(); page.setDefaultTimeout(30_000);
+  let page = await ctx.newPage(); page.setDefaultTimeout(30_000);
   const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
   const shot = async (name: string) => {
     await page.waitForTimeout(300);
@@ -38,6 +39,9 @@ for (const l of ["zh", "en"] as const) for (const view of ["desktop", "phone"] a
     await shot("window");
 
     const [pub] = await db.select().from(publications).where(eq(publications.deckId, id));
+    // the customer has a browser of their own and no account; the studio stays open
+    const customer = await browser.newContext(look);
+    page = await customer.newPage(); page.setDefaultTimeout(30_000); page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(`${SITE}/p/${pub.slug}?lang=de`, { waitUntil: "load" });
     const slides = page.frameLocator("iframe"), first = slides.locator("section").first();
     await slides.locator("h1").waitFor(); await page.waitForTimeout(800);
@@ -62,6 +66,7 @@ for (const l of ["zh", "en"] as const) for (const view of ["desktop", "phone"] a
     check("its heading has the fixed word", said.includes("Thermoskanne"), said);
     await shot("chart");
     check("nothing sticks out at the side", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await customer.close();
   } catch (e) { console.log(`broke off ${engine} ${c}`, String(e).slice(0, 900)); await shot("broke"); }
   check("no error on the page", errors.length === 0, errors);
   await ctx.close();
