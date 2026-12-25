@@ -26,6 +26,7 @@ for (const [name, slide, zh, en] of SAID) for (const [lang, sentence] of [["zh",
   test(`a slide that is ${name}, in ${lang}: the sentence, and a press leads to the slide`, async () => {
     const tab = await shown([slide], lang);
     assert.equal(tab.text(), sentence);
+    assert.deepEqual(tab.icons(sentence), [{ icon: "chevron-right", hidden: true }], "an arrow says that it leads somewhere, and is not read out");
     await tab.press(sentence);
     assert.deepEqual(tab.went, [slide.slide - 1]);
   });
@@ -35,10 +36,14 @@ for (const [lang, all] of [["zh", "有 5 页放不下。点一下看是哪几页
   test(`several slides, in ${lang}: how many, then a sentence for each that leads to its slide`, async () => {
     const slides = SAID.map(([, u], i) => ({ ...u, slide: i + 2 }));
     const tab = await shown(slides, lang);
+    assert.deepEqual(tab.icons(all), [{ icon: "chevron-down", hidden: true }]);
     await tab.press(all);
+    assert.deepEqual(tab.icons(all), [{ icon: "chevron-up", hidden: true }]);
     assert.deepEqual(tab.went, [], "opening the list goes nowhere");
     const said = SAID.map(([, u, zh, en], i) => (lang === "zh" ? zh.replace(`第 ${u.slide} 页`, `第 ${i + 2} 页`) : en.replace(`Slide ${u.slide}`, `Slide ${i + 2}`)));
-    for (const s of said) await tab.press(s);
+    for (const s of said) { assert.deepEqual(tab.icons(s), [{ icon: "chevron-right", hidden: true }]); await tab.press(s); }
     assert.deepEqual(tab.went, [1, 2, 3, 4, 5]);
+    await tab.press(all);
+    assert.deepEqual(tab.icons(all), [{ icon: "chevron-down", hidden: true }], "closed again");
   });
 }

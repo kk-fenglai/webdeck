@@ -23,6 +23,7 @@ if (what === "present") {
   const themes = { one: ["light", "emerald-editorial", "vellum", "cobalt-grid"] } as Record<string, string[]>;
   for (const [name, md] of cases) for (const zh of [true, false]) for (const size of ["desktop", "phone"] as const) for (const theme of themes[name] ?? ["light"]) jobs.push(async () => {
     const p = await open(deck(md(zh), zh), { lang: zh ? "zh" : "en", size, theme }); await said(p);
+    if (name === "several") { await p.mouse.move(5, 500); await p.screenshot({ path: `${out}/studio-several-closed-${theme}-${zh ? "zh" : "en"}-${size}.png` }); }
     if (name === "several") await note(p).getByRole("button").first().click(); else await note(p).getByRole("button").click();
     await p.mouse.move(5, 500); await p.waitForTimeout(name === "several" ? 200 : 1300);
     await p.screenshot({ path: `${out}/studio-${name}-${theme}-${zh ? "zh" : "en"}-${size}.png` }); await p.close();

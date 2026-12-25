@@ -8,7 +8,7 @@ const [engine, built] = process.argv.slice(2);
 const files: Record<string, [string, Buffer]> = { "/studio.js": ["text/javascript; charset=utf-8", readFileSync(`${built}/studio.js`)], "/studio.css": ["text/css; charset=utf-8", readFileSync(`${built}/studio.css`)] };
 const HTML = (d: object) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700"><style>:root{--font-inter:Inter}</style><link rel="stylesheet" href="/studio.css"></head><body><div id="root"></div><script>window.DECK=${JSON.stringify(d).replace(/</g, "\\u003c")}</script><script src="/studio.js"></script></body></html>`;
 const browser = await launch(engine as Engine);
-const SIZES = { desktop: { width: 1366, height: 900 }, phone: { width: 390, height: 844 } };
+const SIZES = { desktop: { width: 1366, height: 900 }, phone: { width: 390, height: 844 }, narrow: { width: 320, height: 568 } };
 async function open(md: string, { lang = "zh", theme = "light", size = "desktop" as keyof typeof SIZES, level = "manage" } = {}) {
   const page = await browser.newPage({ viewport: SIZES[size] });
   await page.route("**/*", (r) => {
@@ -32,6 +32,7 @@ export { open, note, said, frame, at, browser, SIZES };
 
 if (!process.env.SHOTS) {
   const T3 = `## 三个系列的价格和交期\n\n${table(12, true)}`;
+  const table12 = (zh: boolean) => `## ${zh ? "价格" : "Prices"}\n\n${table(12, zh)}`;
   const checks: (() => Promise<void>)[] = [
     async () => { const p = await open(deck(FITS(true), true)); check("a deck that fits says nothing", (await said(p)) === "", await said(p)); await p.close(); },
     async () => {
@@ -93,8 +94,22 @@ if (!process.env.SHOTS) {
       await note(p).getByRole("button").click(); await p.waitForTimeout(1200);
       check("on a phone a press shows the slide", (await at(p)).index === 2, await at(p)); await p.close();
     },
+    // what can be pressed is 40px high, its arrow stands beside the words, and the list leaves room for the slide
+    ...(["desktop", "phone", "narrow"] as const).flatMap((size) => (["zh", "en"] as const).map((lang) => async () => {
+      const zh = lang === "zh", p = await open(deck([table12(zh), LONG[7][1](zh), WIDE(zh), LONG[8][1](zh), WIDE(zh), table12(zh)], zh), { size, lang }); await said(p);
+      const head = note(p).getByRole("button").first(), look = () => note(p).evaluate((n) => ({
+        rows: [...n.querySelectorAll("button")].filter((b) => b.offsetHeight).map((b) => { const r = b.getBoundingClientRect(), i = b.querySelector("svg")!.getBoundingClientRect(), w = document.createRange(); w.selectNodeContents(b.querySelector("span") ?? b); const t = w.getBoundingClientRect(); return { high: r.height, words: t.height, arrow: i.width === 16 && i.height === 16 && i.left >= t.right && i.right <= r.right + 0.5 && i.top >= r.top && i.bottom <= r.bottom }; }),
+        list: n.querySelector("ul")!.clientHeight, all: n.querySelector("ul")!.scrollHeight, slide: document.querySelector("iframe")!.getBoundingClientRect().height,
+      }));
+      const closed = await look(); await head.click(); await p.waitForTimeout(300); const opened = await look();
+      const heights = opened.rows.slice(1).map((r) => r.high), at = `${size} ${lang}`;
+      console.log(`${at}: rows ${opened.rows.map((r) => r.high).join(" ")}; list ${opened.list} of ${opened.all}; slide ${closed.slide} -> ${opened.slide}`);
+      check(`${at}: every row is at least 40px high, with its arrow whole beside the words`, closed.rows.length === 1 && opened.rows.length === 7 && [...closed.rows, ...opened.rows].every((r) => r.high >= 40 && r.high >= r.words && r.arrow), opened.rows);
+      check(`${at}: two sentences are whole, there is more, and the slide is still there`, heights[0] + heights[1] <= opened.list && opened.list < opened.all && opened.slide >= 120, opened);
+      await p.close();
+    })),
   ];
   await Promise.all([0, 1].map(async () => { for (let c; (c = checks.shift()); ) await c(); }));
   await browser.close();
-  done(17);
+  done(29);
 }
