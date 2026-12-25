@@ -19,5 +19,12 @@ export function unlockProtected(sent: string, answer: string | undefined, locked
 /** Whether a text with its markers has words to translate; a number alone has none. */
 export const hasWords = (sent: string) => sent.replace(MARKER, "").trim() !== "";
 
-// {{v:key}} and {{chart:key}} are slides' data placeholders: every language renders them from the same published numbers
-const PROTECT = /(\[\[[^\]]*\]\]|\{\{(?:src|v|chart):[^}]*\}\}|\]\([^)]*\)|https?:\/\/\S+|`[^`]*`|\*\*|\d[\d.,%]*\s?(?:mm|cm|m|kg|g|pcs|sets|USD|EUR|€|\$|¥)?)/g;
+/**
+ * What stands in a text and is no words, as the source of a pattern: the AI does not get it, and the glossary does not
+ * change it. {{v:key}} and {{chart:key}} are slides' data placeholders: every language renders them from the same published numbers.
+ */
+export const NOT_WORDS = [
+  /\[\[[^\]]*\]\]/, /\{\{(?:src|v|chart):[^}]*\}\}/, /\]\([^)]*\)/, /`[^`]*`/,
+  /https?:\/\/\S+/, /\bwww\.[^\s<>()[\]|*`，。；：、！？（）「」《》【】]+/, /[\w.+%-]{1,64}@[\w-]+(?:\.[\w-]+)+/,
+].map((r) => r.source).join("|");
+const PROTECT = new RegExp(`${NOT_WORDS}|\\*\\*|\\d[\\d.,%]*\\s?(?:mm|cm|m|kg|g|pcs|sets|USD|EUR|€|\\$|¥)?`, "g");
