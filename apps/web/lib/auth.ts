@@ -1,4 +1,4 @@
-import NextAuth, { AuthError } from "next-auth";
+import NextAuth, { AuthError, CredentialsSignin } from "next-auth";
 import Resend from "next-auth/providers/resend";
 import Credentials from "next-auth/providers/credentials";
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
@@ -10,6 +10,7 @@ import { mailHtml, mailLink } from "@/lib/markup";
 import type { OwnUrl } from "@/lib/urls";
 import { logFailure, printWithoutContent, withCode } from "@/lib/errors";
 import { verifyUserPassword } from "@/lib/password";
+import { tryPassword } from "@/lib/password-tries";
 
 declare module "next-auth" {
   interface User { sessionVersion?: number | null }
@@ -19,6 +20,12 @@ declare module "next-auth" {
 
 // Auth.js prints an error's SQL, email address and token, and so does Next.js for one that nobody caught. Both print only its kind and place.
 printWithoutContent(AuthError, "AuthError");
+
+/** Too many wrong passwords. Auth.js passes it on to whoever called signIn. */
+export class MustWait extends CredentialsSignin {
+  code = "too-many-tries";
+  constructor(public minutes: number) { super(); }
+}
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   adapter: DrizzleAdapter(db, { usersTable: users, accountsTable: accounts, sessionsTable: sessions, verificationTokensTable: verificationTokens }),
@@ -30,13 +37,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       id: "password",
       name: "邮箱密码",
       credentials: { email: {}, password: {} },
-      async authorize(creds) {
+      async authorize(creds, request) {
         const email = String(creds?.email ?? "").trim().toLowerCase();
         const password = String(creds?.password ?? "");
         if (!email || !password) return null;
         const [u] = await db.select().from(users).where(eq(users.email, email)).limit(1);
-        if (!u || !(await verifyUserPassword(password, u.passwordHash))) return null;
-        return { id: u.id, email: u.email, name: u.name, sessionVersion: u.sessionVersion };
+        const tried = await tryPassword({ door: "account", id: email, headers: request.headers }, async () => !!u && verifyUserPassword(password, u.passwordHash));
+        if (typeof tried === "object") throw new MustWait(tried.wait);
+        return tried === "wrong" ? null : { id: u.id, email: u.email, name: u.name, sessionVersion: u.sessionVersion };
       },
     }),
     Resend({

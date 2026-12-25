@@ -102,6 +102,13 @@ export const invites = pgTable("invites", {
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 });
 
+/** Wrong passwords (lib/password-tries): how many since `window_start`, for one door and one network. The key is a digest and names neither. */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  windowStart: timestamp("window_start", { mode: "date" }).notNull(),
+  count: integer("count").notNull(),
+});
+
 export type ChannelConfig = { webhook?: string; email?: string };
 export const notifyChannels = pgTable("notify_channels", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),

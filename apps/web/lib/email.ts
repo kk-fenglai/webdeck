@@ -22,6 +22,9 @@ export const mailFrom = () => filled(process.env.EMAIL_FROM) ?? "Allpage <onboar
 /** A person waits for this. Every caller runs far longer: Vercel stops a function after 300 s unless it asks for less, and none that sends mail does. */
 const ANSWER_WITHIN_MS = 10_000;
 
+/** Whether mail can be sent from here. Without it, a development server prints the mail instead. */
+export const canMail = () => !!process.env.RESEND_API_KEY;
+
 /** Sends via Resend when configured; otherwise prints the mail to the server console (development), except on Vercel, where it is not sent. */
 export async function sendEmail<T>({ subject, ...rest }: Mail, ends: SendEnds<T>): Promise<T> {
   const mail: Mail = { ...rest, subject: oneLine(subject) };

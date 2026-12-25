@@ -1,4 +1,4 @@
-// The app's own rules: one way to the server log, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides, dates in the viewer's time zone, one name for the product, one answer to whether the AI can be used. eslint.config.mjs includes them, and `npm run lint:rules` runs them
+// The app's own rules: one way to the server log, one place for a visitor's address, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides, dates in the viewer's time zone, one name for the product, one answer to whether the AI can be used. eslint.config.mjs includes them, and `npm run lint:rules` runs them
 // alone before every build, where nothing in a file can switch them off (--no-inline-config).
 import { dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -338,6 +338,25 @@ const aiStateHasOnePlace = {
   rules: { "webdeck-ai/one-state": "error" },
 };
 
+const addressMessage = "Get the visitor's address from clientIp in @/lib/client-ip. Which header to trust depends on what stands in front of the site, and that is decided there alone.";
+const ADDRESS_HEADER = /^(?:x-forwarded-for|x-real-ip|x-vercel-forwarded-for|x-client-ip|true-client-ip|cf-connecting-ip|forwarded)$/i;
+
+const oneAddress = {
+  create(context) {
+    const words = (node, value) => { if (typeof value === "string" && ADDRESS_HEADER.test(value)) context.report({ node, message: addressMessage }); };
+    return { Literal: (node) => words(node, node.value), TemplateElement: (node) => words(node, node.value.cooked) };
+  },
+};
+
+const visitorsAddressHasOnePlace = {
+  name: "webdeck/one-address",
+  files: oneLog.files,
+  // scripts/ and tests for the reason above
+  ignores: ["lib/client-ip.ts", "scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-address": { rules: { "one-address": oneAddress } } },
+  rules: { "webdeck-address/one-address": "error" },
+};
+
 /** The names in a className, whichever way it is put together. */
 const classesOf = (element, sourceCode) => {
   const attribute = element.openingElement.attributes.find((a) => a.name?.name === "className");
@@ -365,7 +384,7 @@ const roomForText = {
   rules: { "layout/no-strips": "error" },
 };
 
-export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, datesInViewersZone, productHasOneName, aiStateHasOnePlace];
+export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, datesInViewersZone, productHasOneName, aiStateHasOnePlace, visitorsAddressHasOnePlace];
 
 const lintRules = [
   { ignores: [".next/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },
