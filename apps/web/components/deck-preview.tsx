@@ -146,10 +146,6 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
     const at = web && place.current ? doc.getElementById(`slide-${place.current.index + 1}`) : null;
     if (at && place.current) win.scrollTo({ top: win.scrollY + at.getBoundingClientRect().top + place.current.offset, behavior: "instant" });
     else show(shown.current);
-    // a picture or a font that arrives later changes how much there is
-    askFit();
-    doc.addEventListener("load", askFit, true);
-    doc.fonts.addEventListener("loadingdone", askFit);
     // two frames: the runtime reveals the sections in view on the first one, still without motion
     win.requestAnimationFrame(() => win.requestAnimationFrame(() => doc.documentElement.classList.remove("wd-still")));
     if (web) {
@@ -159,6 +155,10 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
         if (top !== undefined) place.current = { index, offset: -top };
       }, { passive: true });
     }
+    // a picture or a font that arrives later changes how much there is
+    askFit();
+    doc.addEventListener("load", askFit, true);
+    doc.fonts.addEventListener("loadingdone", askFit);
     doc.addEventListener("click", (e) => {
       if (!click.current && !pin.current) return;
       const target = e.target as Element | null;

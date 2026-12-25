@@ -13,6 +13,9 @@ export function Canvas({ html, mode, onMode, current, onSelect, viewOnly = false
   onMode: (m: PreviewMode) => void;
   current: number | null;
   onSelect: (index: number) => void;
+  /** Hears which slides do not fit when presented; a new `visit` shows `current` again. */
+  onFit?: (slides: Unfit[]) => void;
+  visit?: number;
   /** No selecting, copying, context menu or printing inside the canvas. */
   viewOnly?: boolean;
   /** Tiled "name · date" over the canvas only. */
@@ -21,9 +24,6 @@ export function Canvas({ html, mode, onMode, current, onSelect, viewOnly = false
   empty?: ReactNode;
   /** Lets the text be edited where it stands; `html` must then be an editable build. */
   edit?: Omit<PreviewEdit, "labels">;
-  /** Hears which slides do not fit when presented; a new `visit` shows `current` again. */
-  onFit?: (slides: Unfit[]) => void;
-  visit?: number;
 }) {
   const t = useT();
   return (

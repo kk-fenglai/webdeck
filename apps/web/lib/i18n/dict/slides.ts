@@ -234,6 +234,10 @@ export const REPORTS: Record<string, string> = {
   "已回退到第 {n} 版。": "Restored version {n}.",
   "回退前的内容是第 {m} 版。": "What was here before is version {m}.",
   "回退到第 {n} 版@button": "Restore version {n}",
+  // the version list
+  更早的版本: "Earlier versions",
+  发布过: "Published before",
+  "删除第 {n} 页？": "Delete slide {n}?",
   // slides that do not fit when they are presented
   "第 {n} 页放不下：放映时从{from}起要往下滚才看得到。": "Slide {n} does not fit. When presenting, everything from {from} on is reached by scrolling.",
   "第 {n} 页太宽：放映时「{text}」的左右两边会被切掉。请改短，或分成几行。": "Slide {n} is too wide. When presenting, \"{text}\" is cut off at the sides. Shorten it or break it into lines.",
@@ -242,10 +246,6 @@ export const REPORTS: Record<string, string> = {
   "图片@fit": "the picture",
   "图表@fit": "the chart",
   "有 {n} 页放不下。点一下看是哪几页。": "{n} slides do not fit. Click to see which.",
-  // the version list
-  更早的版本: "Earlier versions",
-  发布过: "Published before",
-  "删除第 {n} 页？": "Delete slide {n}?",
   // formerly the proposal form's, still used by the studio and its actions
   客户公司: "Buyer company",
   "客户国家 / 地区": "Buyer country / region",

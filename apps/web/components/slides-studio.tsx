@@ -3,6 +3,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from "react";
 import { Check, Play, Send, Trash2 } from "lucide-react";
 import { buildDeck, wordsFor, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
+import type { Unfit } from "@/components/deck-preview";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
 import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/components/turn-status";
@@ -13,7 +14,6 @@ import type { VersionRow } from "@/lib/slides/version-list";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
 import { StudioShell } from "@/components/studio/studio-shell";
 import { useHistory } from "@/components/studio/use-history";
-import type { Unfit } from "@/components/deck-preview";
 import { Canvas, type PreviewMode } from "@/components/studio/canvas";
 import { deleteProject } from "@/components/studio/delete-project";
 import { Dialog } from "@/components/studio/dialog";
@@ -252,6 +252,7 @@ export function SlidesStudio(props: StudioProps) {
   const slides = reportSlides(shownMarkdown);
   const current = selected !== null && selected < build.slides ? selected : null;
   const target = current ?? 0;
+  const tooBig = unfit.filter((u) => u.slide <= build.slides);
 
   // The readers panel is server-rendered; mark the selected page's dwell row in it.
   useEffect(() => {
@@ -536,7 +537,6 @@ export function SlidesStudio(props: StudioProps) {
     </>
   );
 
-  const tooBig = unfit.filter((u) => u.slide <= build.slides);
   const notes = [
     notice && !dialog && <p key="notice" role="status" className="note bg-background">{t(notice.key, notice.vars)}</p>,
     pdf === "busy" && <p key="pdf" role="status" className="note bg-background">{t("正在导出 PDF，通常要几秒，页数多时会久一些…")}</p>,
@@ -667,12 +667,12 @@ export function SlidesStudio(props: StudioProps) {
             {notes.length > 0 && <div className="flex shrink-0 flex-col gap-2 px-4 pt-3">{notes}</div>}
             <div className="relative min-h-0 flex-1">
           <Canvas html={shown.html} mode={mode} onMode={setMode} current={current} onSelect={setSelected}
-            viewOnly={!canDownload} watermark={props.watermark} onFit={canEdit && !generating ? setUnfit : undefined} visit={visit}
+            viewOnly={!canDownload} watermark={props.watermark}
             edit={editable ? { source: shown.md, onSource: history.edit, locked, undo: history.undo, redo: history.redo, save: () => void draft.save(), data: () => setPanel("data") } : undefined}
             empty={build.slides ? undefined : (
               asking && canEdit ? <AskInternal turn={asking} internal={internal} onStart={(include) => void start(include)} />
                 : <EmptyCanvas status={progress} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
-            )} />
+            )} onFit={canEdit && !generating ? setUnfit : undefined} visit={visit} />
             </div>
           </div>
         }
