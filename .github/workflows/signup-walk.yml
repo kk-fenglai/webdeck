@@ -17,6 +17,10 @@ jobs:
   # One job: a second one would install and build again.
   walk:
     runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [now-1, now-2, person-1, person-2, plain]
     timeout-minutes: 30
     services:
       postgres:
@@ -59,12 +63,20 @@ jobs:
           (cd apps/web && NODE_OPTIONS="--require $GITHUB_WORKSPACE/scripts/signup-walk/got.cjs" nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
           curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
           curl -s -o /dev/null --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3003/
-      - name: the walk, round after round in Firefox
+      - name: round after round in Firefox
+        env:
+          HOW: ${{ matrix.how }}
         run: |
-          one() { end=$((SECONDS + 840)); n=0; while [ $SECONDS -lt $end ]; do n=$((n+1)); ROUND=-$1-$n node --import tsx scripts/signup-walk/walk.mts firefox $2 $3 > /tmp/round-$1-$n.txt 2>&1; done; }
-          one a phone zh & one b desktop en & one c phone zh & one d phone en & wait
-          cat /tmp/round-*.txt | grep -c "^checks" ; cat /tmp/round-*.txt | grep "^checks" | sed -E 's/\(.*\)//' | sort | uniq -c
-          cat /tmp/round-*.txt | grep -A4 "^FAIL" | cut -c1-2200 | head -60
+          case $HOW in person*) export PERSON=1 ;; esac
+          if [ $HOW = plain ]; then
+            for k in 1 2 3 4; do PORT=$((3977+k)) FOR=800 node scripts/signup-walk/pair.mjs 100000 $([ $k -gt 2 ] && echo nopassword || echo password) > /tmp/pair-$k.txt 2>&1 & done; wait
+            grep -hE '^(password|nopassword) |^[0-9]+ \[' /tmp/pair-*.txt | cut -c1-900 | head -60; exit 0
+          fi
+          one() { end=$((SECONDS + 840)); n=0; while [ $SECONDS -lt $end ]; do n=$((n+1)); DEBUG=pw:protocol DEBUG_FILE=/tmp/wire-$1-$n.txt ROUND=-$1-$n node --import tsx scripts/signup-walk/walk.mts firefox $2 $3 > /tmp/round-$1-$n.txt 2>&1; grep -q "^AFTERWARDS" /tmp/round-$1-$n.txt || rm -f /tmp/wire-$1-$n.txt; done; }
+          one a phone zh & one b phone en & one c phone zh & one d phone en & wait
+          echo "asked: $(cat /tmp/round-*.txt | grep -c '^asked')"; cat /tmp/round-*.txt | grep "^checks" | sed -E 's/\(.*\)//' | sort | uniq -c
+          cat /tmp/round-*.txt | grep "^AFTERWARDS"; cat /tmp/round-*.txt | grep "^FAIL.*broke off" | cut -c1-2200
+          for f in /tmp/wire-*.txt; do [ -f $f ] || continue; e=$(grep -ho 'no mail, and the page did not go on: [^,]*' /tmp/round-${f#/tmp/wire-} | head -1 | sed 's/.*: //'); echo "WIRE $f $e"; grep -n "" $f | grep -A400 -m1 "insertText.*$e\|fill.*$e\|$e.*fill" | grep -E 'dispatchMouseEvent|"error"|insertText|focus|activate|scrollInto|contextDestroyed|navigation|dialog' | cut -c1-330 | head -30; done
       - name: server logs
         if: ${{ always() }}
         run: tail -n 60 "$RUNNER_TEMP"/{next,services}.txt 2> /dev/null || true
