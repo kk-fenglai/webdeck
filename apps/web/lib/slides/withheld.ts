@@ -16,6 +16,12 @@ const FIGURE = /^(?:\p{Sc}|[a-z]{2,3}\$?)?\s*[-+]?\d[\d,]*(?:\.\d+)?(?:\s*[-~–
 /** "9月", "2026", "Q3": figures that name a column. */
 const PERIOD = /^(?:(?:19|20)\d\d(?:[-/.年]\d{1,2}月?|年)?|\d{1,2}(?:月份?|季度?|周|日|号)|(?:fy|q|h|w)\s?\d{1,4})$/i;
 const HEADER_WORD = /^(?:序号|项目|月份|日期|单位|数量|金额|收入|销售额|备注|售价|报价|币种|产地|区域|部门|客户|(?:no|qty|quantity|amount|revenue|sales|units?|remarks?|notes?|month|date|region)(?![a-z]))/i;
+/** "USD", "RMB/pc": what a figure is counted in. COL takes it for the name of a price, which it is only as a header. */
+const CURRENCY = /^(?:usd|eur|rmb|[a-z]{0,2}\$)(?:\s*[/／]\s*\S+)?$/i;
+/** "EXW", "CIF Hamburg": right beside an internal name it says which cost that is; anywhere else it names a price. */
+const TRADE_TERM = /^(?:exw|fob|fca|cif|cip|cfr|cnf|c&f|cpt|dap|ddp|ddu)(?![a-z])(?!.*(?:price|价|\d))/i;
+/** The figures of a name, "底价 35", but not those that tell it from others: "2026年成本", "Q3 成本", "成本 100pcs". */
+const FIGURE_IN_NAME = /\d+[.,]\d[\d.,]*|(?<!\d|\b(?:q|h|w|fy)\s?)(?!^(?:19|20)\d\d(?!\d))\d+(?!\d|\s*(?:年|月|季|周|日|号|pcs|件|个|台|套))/gi;
 const MAX_HEADER = 40;
 
 function readRows(sheet: SheetCells): Row[] {
@@ -26,12 +32,14 @@ function readRows(sheet: SheetCells): Row[] {
     const text = (cell.w ?? String(cell.v)).replace(/\s+/g, " ").trim();
     row.text[c] = text;
     row.address[c] = address;
-    row.figure[c] = !PERIOD.test(text) && (cell.t === "n" || FIGURE.test(text));
+    row.figure[c] = cell.t === "n" ? !PERIOD.test(text) : FIGURE.test(text) && !PERIOD.test(text) && !isInternal(text);
     rows.set(r, row);
   }
   return [...rows.values()].sort((a, b) => a.number - b.number).map((r) => ({ ...r, text: Array.from(r.text, (s) => s ?? "") }));
 }
 
+const isInternal = (s: string) => s.length <= MAX_HEADER && isInternalName(s);
+const holdsFigure = (name: string) => name.search(FIGURE_IN_NAME) >= 0;
 const isHeaderWord = (s: string) => s.length <= MAX_HEADER
   && (HEADER_WORD.test(s) || FIELD_LABEL.test(s) || isName(s) || Object.values(COL).some((re) => re.test(s)) || modelRank(s) >= 0 || isInternalName(s));
 
@@ -56,6 +64,33 @@ function findInternal(sheet: SheetCells): Internal[] {
   let named = new Set<number>();
   /** The columns with anything in a row of the table since then: what comes later there is no header, unless its row plainly is one. */
   let used = new Set<number>();
+  /** The nearest text in a column above or below a row, in the same table. */
+  const beside = (at: number, i: number, step: 1 | -1) => {
+    for (let k = at + step; rows[k] && Math.abs(rows[k].number - rows[k - step].number) === 1; k += step) if (rows[k].text[i]) return k;
+    return -1;
+  };
+  const isNameAt = (at: number, i: number) => !rows[at].figure[i] && isHeaderWord(rows[at].text[i]) && !CURRENCY.test(rows[at].text[i]);
+  /** A name in the first cell of a row: the names are on the left there. */
+  const startsWithName = (at: number) => isNameAt(at, rows[at].text.findIndex(Boolean));
+  /**
+   * What an internal name keeps of its own line. With the names on the left that is everything up to the next name; the header
+   * of a column keeps only the figures right beside it. Where the cells above and below leave that open, it is on the left when
+   * its row starts with it or holds a number, or when the next row starts with a name.
+   */
+  const heldBy = (at: number, i: number, plainHeader: boolean): number[] => {
+    const { text, figure, address, number } = rows[at];
+    const rest = text.flatMap((s, j) => (s && j > i ? [j] : [])), until = (end: number) => (end < 0 ? rest : rest.slice(0, end));
+    const column = until(rest.findIndex((j) => !figure[j])), line = until(rest.findIndex((j) => isNameAt(at, j) && !(j === i + 1 && TRADE_TERM.test(text[j]))));
+    const isLineName = (k: number) => isNameAt(k, i) && !TRADE_TERM.test(rows[k].text[i]) && !holdsFigure(rows[k].text[i]);
+    const first = i === text.findIndex(Boolean), above = beside(at, i, -1);
+    if ((!first && above >= 0 && !isLineName(above)) || (holdsFigure(text[i]) && !startsWithName(at))) return column;
+    for (let k = beside(at, i, 1); k >= 0; k = beside(k, i, 1)) {
+      if (isLineName(k)) return line;
+      if (rows[k].figure[i] || plainHeader) return column;
+    }
+    const last = rows[at + 1]?.number !== number + 1;
+    return first || last || startsWithName(at + 1) || text.some((s, j) => s && sheet.cells[address[j]].t === "n") ? line : column;
+  };
   rows.forEach((row, at) => {
     if (at && row.number > rows[at - 1].number + 1) { named = new Set(); used = new Set(); }
     const next = rows[at + 1];
@@ -66,14 +101,14 @@ function findInternal(sheet: SheetCells): Internal[] {
     // a title or a date above the table has few cells next to the rows that follow
     const isWide = filled.length >= 2 && filled.length * 2 >= Math.max(...rows.slice(at + 1, at + 4).map((r) => r.text.filter(Boolean).length));
 
+    for (const i of words) if (isInternal(row.text[i]) && holdsFigure(row.text[i])) all.push({ name: row.text[i], cells: [row.address[i]], headerAt: at, values: 1 });
     const labels = new Set<number>();
     for (const i of words) {
-      if ((named.has(i) && i !== filled[0]) || next?.figure[i] || !isInternalName(row.text[i])) continue;
-      const rest = filled.filter((j) => j > i), end = rest.findIndex((j) => !row.figure[j]);
-      const figures = end < 0 ? rest : rest.slice(0, end);
-      if (!figures.length) continue;
+      if ((named.has(i) && i !== filled[0] && !startsWithName(at)) || next?.figure[i] || !isInternalName(row.text[i])) continue;
+      const held = heldBy(at, i, isHeader);
+      if (!held.some((j) => row.figure[j] || (/\d/.test(row.text[j]) && !PERIOD.test(row.text[j])))) continue;
       labels.add(i);
-      all.push({ name: row.text[i], cells: [i, ...figures].map((j) => row.address[j]), headerAt: at, values: figures.length });
+      all.push({ name: row.text[i], cells: [i, ...held].map((j) => row.address[j]), headerAt: at, values: held.length });
     }
 
     const names = words.some((i) => isHeader || !used.has(i) || next?.figure[i]) ? namesAt(texts, at) : new Map<number, string>();
@@ -102,7 +137,7 @@ function internalIn(sheet: SheetCells): Internal[] {
 
 /** The names of what is internal in these sheets, never a figure, which a name can hold too ("底价 2.83"). */
 export const internalNames = (sheets: SheetCells[] | null): string[] =>
-  [...new Set((sheets ?? []).flatMap(internalIn).map((x) => cleanText(x.name.replace(/\d+[.,]\d[\d.,]*/g, "…"))))];
+  [...new Set((sheets ?? []).flatMap(internalIn).map((x) => cleanText(x.name.replace(FIGURE_IN_NAME, "…"))))];
 
 /**
  * The file as the AI gets it, which is also what its citations are checked against: without what is internal unless the
