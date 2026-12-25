@@ -34,10 +34,11 @@ for (const [engine, type] of Object.entries(browsers)) {
     };
     /** Presses the button and says what went to the clipboard; the value shown beside it has to be the same. */
     const copies = async (label: string) => {
-      const button = section.getByRole("button", { name: label, exact: true }), row = button.locator("xpath=..");
-      const shown = await row.locator("code").innerText();
+      // the row itself: its button is called something else for a moment after the press
+      const row = (await section.getByRole("button", { name: label, exact: true }).locator("xpath=..").elementHandle())!;
+      const shown = await (await row.$("code"))!.innerText(), button = (await row.$("button"))!;
       await button.click();
-      await row.getByRole("button", { name: w.copied }).waitFor();
+      await page.waitForFunction(([b, copied]) => (b as HTMLElement).textContent === copied, [button, w.copied] as const, { timeout: 5000 });
       const took = await page.evaluate(() => (window as unknown as { taken: string[] }).taken.at(-1));
       return { shown, same: took === shown && (await row.isVisible()) };
     };
