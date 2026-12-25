@@ -79,7 +79,7 @@ export const AUTH: Record<string, string> = {
   "这个邀请用不了": "This invitation can't be used",
   "它可能已经用过，或者已被管理员撤回或重发。请打开最新的一封邀请邮件，或请公司管理员再发一次。": "It may have been used already, or an admin has withdrawn it or sent a new one. Open the latest invitation email, or ask your company's admin to send another.",
   设新密码: "Set a new password",
-  "这是第一次用这个邮箱的登录链接进入这个账号。我们不能确定以前的密码是你设的，请设一个新密码。保存后，以前的密码作废，别的设备都要重新登录，Claude 连接也会撤销。": "This is the first time this account is being opened with a sign-in link sent to this address. We can't be sure that the earlier password was yours, so please set a new one. Once you save, the earlier password stops working, every other device has to sign in again, and the Claude connections are revoked.",
+  "这是第一次用这个邮箱的登录链接进入这个账号。我们不能确定以前的密码是你设的，请设一个新密码。保存后，以前的密码作废，别的设备都要重新登录，访问令牌也会撤销。": "This is the first time this account is being opened with a sign-in link sent to this address. We can't be sure that the earlier password was yours, so please set a new one. Once you save, the earlier password stops working, every other device has to sign in again, and your access tokens are revoked.",
   保存并继续: "Save and continue",
   换账号登录: "Sign in with another account",
   回到首页: "Back to home",
