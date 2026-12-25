@@ -4,7 +4,7 @@ name: left-walk
 
 on:
   push:
-    branches: [fix/left-members]
+    branches: [walk/left-members]
 
 permissions:
   contents: read
