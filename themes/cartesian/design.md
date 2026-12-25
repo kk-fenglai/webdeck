@@ -1,6 +1,6 @@
 # Cartesian（笛卡尔）设计规范
 
-来源：beautiful-html-templates 的 "Cartesian"，MIT 许可（见 `../NOTICE`）。上游是按视口铺满的 1920×1080 幻灯片，带自己的 HTML 组件和 Chart.js 图表；这里是 WebDeck 版本：1280×720 固定画布，只给 Markdown 产出的元素上样式，链接默认打开网页形式（见第 8 节）。
+来源：beautiful-html-templates 的 "Cartesian"，MIT 许可（见 `../NOTICE`）。上游是按视口铺满的 1920×1080 幻灯片，带自己的 HTML 组件和 Chart.js 图表；这里是 Allpage 版本：1280×720 固定画布，只给 Markdown 产出的元素上样式，链接默认打开网页形式（见第 8 节）。
 
 ## 1. 概述
 
@@ -34,7 +34,7 @@
 
 **lint 替换**：上游正文是 Inter，在 `lint-themes.mjs` 的过度使用字体名单里，换成 Geist：同样是中性、开口大、x 高度偏高的现代 grotesque，在小字号大写标签上和 Inter 一样干净。上游说"衬线发声 + 无衬线支撑"是这套系统的节奏，替换不改变这个节奏。Playfair Display 保留。
 
-字号阶梯（1280×720）。上游正文 1.1rem 折算后太小，按 WebDeck 的阅读密度提高：
+字号阶梯（1280×720）。上游正文 1.1rem 折算后太小，按 Allpage 的阅读密度提高：
 
 | 元素 | 字号 / 行高 |
 | --- | --- |

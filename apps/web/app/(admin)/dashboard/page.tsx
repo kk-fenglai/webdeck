@@ -13,12 +13,13 @@ export const dynamic = "force-dynamic";
 export default async function Dashboard() {
   const m = await requireMembership();
   const { t, lang, fmtDate, fmtDuration } = await getI18n();
-  const d = await orgDashboard(m.org.id, await startOfDayBefore(7));
+  const d = await orgDashboard(m.org.id, m.user.id, await startOfDayBefore(7));
   const opened = d.sent.filter((s) => s.opens > 0).length;
   return (
     <InSpace space={m.org.id}>
       <PageHeader eyebrow={m.org.name} title={t("最近 7 天")} actions={<NewProjectButton className="btn-primary">{t("新建工程")}</NewProjectButton>}>
         {t("发出 → 打开 → 跟进。打开率低于 30% 时该改内容，不是换读者。")}
+        {m.member.role !== "admin" && <span className="mt-1 block">{t("只统计你能打开的内容。")}</span>}
       </PageHeader>
 
       <div className="card grid gap-8 sm:grid-cols-2 lg:grid-cols-4">

@@ -1,4 +1,4 @@
-// What people and the log are told when a mail WebDeck sends did not go out, or may not have: an invitation, a new sign-in
+// What people and the log are told when a mail Allpage sends did not go out, or may not have: an invitation, a new sign-in
 // address, the notice to the old one, and an alert. The page's own actions run against a real database; only Resend's answer
 // is made up. Addresses and names carry MARK, so a quote of them shows. The sign-in mail has login-mail.test.ts.
 import { actAs, form } from "./test-session";
@@ -58,23 +58,22 @@ for (const [name, answer, saved, code] of [
 ] as const) test(`an invitation whose mail ${name}: the page is told ${saved}, and its link works`, async () => {
   const { to, log } = await as(answer, () => settings.invite("org", form({ email: "mark-guest@example.com" })));
   assert.equal(to.pathname, "/settings");
-  assert.deepEqual([...to.searchParams.keys()], ["saved", "link"]);
+  assert.deepEqual([...to.searchParams.keys()], ["saved", "invite"]); // the page looks the link up, so the address does not hold it
   assert.equal(to.searchParams.get("saved"), saved);
   if (code) assert.match(log, new RegExp(`^\\[webdeck\\] invite mail .*"code":"${code}"`)); else assert.equal(log, "");
   assert.doesNotMatch(log, LEAK);
 
-  const token = new URL(to.searchParams.get("link")!).searchParams.get("invite")!;
-  const [guest] = await db.insert(users).values({ email: `guest-${saved}@example.com` }).returning();
+  const [{ token }] = await db.select().from(invites).where(eq(invites.id, to.searchParams.get("invite")!));
+  const [guest] = await db.insert(users).values({ email: "mark-guest@example.com" }).returning(); // only the invited address can join
   assert.equal(await acceptInvite(guest.id, token, ""), "org");
-  await db.delete(invites);
+  await db.delete(invites); await db.delete(users).where(eq(users.id, guest.id));
 });
 
 for (const [name, answer, code] of [["goes out", accept, null], ["is refused", refuse, "HTTP-403-validation_error"], ["may have gone out", silent, "timed-out"]] as const) {
   test(`the notice to the old sign-in address ${name}: the address is changed all the same, and only the log ${code ? "says so" : "stays empty"}`, async () => {
     const { token, hash, expiresAt } = newEmailChange(new Date());
     const [u] = await db.insert(users).values({ email: `mark-old-${code}@example.com`, pendingEmail: `mark-new-${code}@example.com`, pendingEmailHash: hash, pendingEmailExpires: expiresAt }).returning();
-    const { to, log } = await as(answer, () => confirm.GET(new NextRequest(`http://localhost:3000/api/account/confirm-email?token=${token}`)));
-    assert.equal(to.pathname + to.search, "/settings/account?em=changed");
+    const { log } = await as(answer, () => confirm.POST(new NextRequest("http://localhost:3000/api/account/confirm-email", { method: "POST", body: form({ token }) })));
     assert.equal((await db.select().from(users).where(eq(users.id, u.id)))[0].email, `mark-new-${code}@example.com`);
     if (code) assert.match(log, new RegExp(`^\\[webdeck\\] notice to the old sign-in address .*"code":"${code}"`)); else assert.equal(log, "");
     assert.doesNotMatch(log, LEAK);

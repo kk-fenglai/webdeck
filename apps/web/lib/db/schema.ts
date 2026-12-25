@@ -8,10 +8,14 @@ import type { SheetCells } from "@/lib/extract/sheets";
 import type { DocDefaults, Level } from "@/lib/slides/types";
 import type { DeckKind } from "@/lib/kinds";
 import type { Answers } from "@/lib/pages/survey";
+import { spaceNameNow } from "../author"; // relative: drizzle-kit loads this file
 import { packMessage, storedMessage, type Message } from "../i18n/errors"; // relative: drizzle-kit loads this file
 
 /** Why something failed: a code with its parameters in a text column, so it is read in the reader's language. */
 const failure = customType<{ data: Message; driverData: string }>({ dataType: () => "text", toDriver: packMessage, fromDriver: storedMessage });
+
+/** The name of a space. Read here, so that no screen shows the product's former name where a space has none of its own. */
+const spaceName = customType<{ data: string; driverData: string }>({ dataType: () => "text", fromDriver: spaceNameNow });
 
 // ---------- Auth.js tables ----------
 export const users = pgTable("users", {
@@ -22,6 +26,8 @@ export const users = pgTable("users", {
   image: text("image"),
   /** scrypt hash for email + password login; null when the account only uses magic links */
   passwordHash: text("password_hash"),
+  /** goes up with every password change; a sign-in made at another version is over (currentUser). null counts as 0 */
+  sessionVersion: integer("session_version"),
   /** interface language chosen on the account page; a device's own `lang` cookie still wins */
   lang: text("lang").$type<"en" | "zh">(),
   /** a sign-in email change waiting for the new address to confirm it (lib/account.ts) */
@@ -65,7 +71,7 @@ export type OrgSettings = { repeatNotifyMinutes?: number; defaultLang?: string; 
 
 export const orgs = pgTable("orgs", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
-  name: text("name").notNull(),
+  name: spaceName("name").notNull(),
   slug: text("slug").notNull().unique(),
   brand: jsonb("brand").$type<Brand>().notNull().default({}),
   settings: jsonb("settings").$type<OrgSettings>().notNull().default({}),
@@ -89,7 +95,18 @@ export const invites = pgTable("invites", {
   role: text("role").$type<"admin" | "rep">().notNull().default("rep"),
   token: text("token").notNull().unique(),
   acceptedAt: timestamp("accepted_at", { mode: "date" }),
+  /** null for one made by the code before this column; see inviteEnds */
+  expiresAt: timestamp("expires_at", { mode: "date" }),
+  /** Whoever has the link can use it. Set by the migration alone, for what was open then; null asks for the invited address. */
+  anyEmail: boolean("any_email"),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+});
+
+/** Wrong passwords (lib/password-tries): how many since `window_start`, for one door and one network. The key is a digest and names neither. */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  windowStart: timestamp("window_start", { mode: "date" }).notNull(),
+  count: integer("count").notNull(),
 });
 
 export type ChannelConfig = { webhook?: string; email?: string };

@@ -11,7 +11,7 @@ import { MOCK, streamText, type StreamEnd } from "./client";
 import { PLAIN_REPLY, REPLY_LANGUAGE, replyContextText, type ReplyContext } from "./reply-language";
 import { COPY_RULES } from "./style-rules";
 
-const REPORT_STYLE = `You help an employee build an internal work report that will be presented aloud, as WebDeck Markdown slides. You write the slides; the employee edits them afterwards.
+const REPORT_STYLE = `You help an employee build an internal work report that will be presented aloud, as Allpage Markdown slides. You write the slides; the employee edits them afterwards.
 
 Report style (演讲型)
 - Each slide carries one point: a headline that states the point, plus 1 to 3 short lines, or one chart. If it does not fit, split it into two slides. No paragraphs.
@@ -22,7 +22,7 @@ Report style (演讲型)
 - In a report that is not Chinese, a placeholder is written [[To confirm: what is missing]] instead of [[待补充：…]].
 `;
 
-const PAGE_STYLE = `You help someone turn what they say, and the files they give you, into a web page: one page that a reader scrolls through on their own and that can also be presented. You write it as WebDeck Markdown slides; each slide is one section of the page. The author edits it afterwards.
+const PAGE_STYLE = `You help someone turn what they say, and the files they give you, into a web page: one page that a reader scrolls through on their own and that can also be presented. You write it as Allpage Markdown slides; each slide is one section of the page. The author edits it afterwards.
 
 Page style
 - First work out what this is from the instruction and the files: a work summary, a project introduction, an event plan, a product explanation, a training note, a pitch, or something else. Choose the sections that kind of content needs and the order a reader would want them in. Do not force a report outline onto it.

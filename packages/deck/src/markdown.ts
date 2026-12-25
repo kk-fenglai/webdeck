@@ -1,4 +1,4 @@
-// Markdown → WebDeck HTML. Browser-safe port of cli/webdeck.mjs (no fs access).
+// Markdown → Allpage HTML. Browser-safe port of cli/webdeck.mjs (no fs access).
 import { Marked, Tokenizer, type Token, type Tokens } from "marked";
 import { renderChart } from "./chart";
 import { dropRepeatedUnit, formatValue, isMissing, type DeckData } from "./data";
@@ -502,7 +502,7 @@ export function buildDeck(src: string, opts: BuildOptions): BuildResult {
 export const langAttrs = (lang: string) => `lang="${esc(lang)}"${/^(ar|he|fa|ur)(-|$)/i.test(lang) ? ' dir="rtl"' : ""}`;
 
 function renderDocument(meta: DeckMeta, slides: string[], opts: BuildOptions): string {
-  const title = meta.title || "WebDeck";
+  const title = meta.title || "Allpage";
   const publishedAt = opts.for === "readers" ? opts.publishedAt : undefined;
   const theme = getTheme(meta.theme);
   const [cssBefore, cssAfter] = splitThemeCss(opts.themeCss(theme.slug));

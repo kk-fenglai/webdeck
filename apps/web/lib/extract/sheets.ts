@@ -19,8 +19,10 @@ function toCell(c: XLSX.CellObject): SheetCell | null {
       const text = w ?? (c.v instanceof Date ? c.v.toISOString().slice(0, 10) : String(c.v ?? ""));
       return text ? { v: text, w: text, t: "d" } : null;
     }
+    case "e": // "#N/A", "#DIV/0!": the sheet has something there, and says that it is not a number
+      return w ? { v: w, w, t: "s" } : null;
     default:
-      return null; // "e" errors and "z" stubs are dropped
+      return null; // "z" stubs are dropped
   }
 }
 

@@ -1,7 +1,7 @@
 import { filled } from "@/lib/env";
 
 declare const own: unique symbol;
-/** An address of this site that WebDeck made itself: the only kind its mails and messages link to. */
+/** An address of this site that Allpage made itself: the only kind its mails and messages link to. */
 export type OwnUrl = string & { readonly [own]: true };
 
 export function appUrl(path: "" | `/${string}` = ""): OwnUrl {

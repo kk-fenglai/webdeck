@@ -126,7 +126,8 @@ test("someone removed from the company is back in their own space, and the compa
 test("an invite works once", async () => {
   const { orgId } = await company("Once");
   const [first, second] = [await person("First"), await person("Second")];
-  await db.insert(invites).values({ orgId, email: first.email, role: "rep", token: "once" });
+  // open to any address, so that being used is all that stops the second
+  await db.insert(invites).values({ orgId, email: first.email, role: "rep", token: "once", anyEmail: true });
   assert.equal(await acceptInvite(first.id, "once", ""), orgId);
   assert.equal(await acceptInvite(second.id, "once", ""), null);
   assert.deepEqual(await membershipsOf(second), []);
