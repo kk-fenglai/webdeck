@@ -147,7 +147,7 @@ async function opens(w: Window, path: string, password: string) {
 }
 const inside = (p: { status: number; says: string | null }) => p.status === 200 && p.says === null;
 
-await step("a link with a password", 9, async (check) => {
+await step("a link with a password", 10, async (check) => {
   const already = await device(), w = await device();
   check("the right password opens it", inside(await opens(already, offer, PASSWORD)));
   const wrong = await times(19, () => opens(w, offer, "not-the-password"));
@@ -156,6 +156,12 @@ await step("a link with a password", 9, async (check) => {
   const then = await opens(w, offer, PASSWORD);
   check("after the twentieth the right one has to wait too, and the page says how long and whom to ask", then.status === 429 && SAYS.link.test(then.says ?? "") && then.says!.includes("Too many wrong passwords.") && then.says!.includes("密码输错次数太多。"), then);
   check("the page fits the window", await fits(w));
+  const lines = await w.page.locator("#gate-err").evaluate((e: HTMLElement) => {
+    const zh = document.createRange(); zh.selectNodeContents(e.firstChild!);
+    const [a, b, all] = [zh.getBoundingClientRect(), e.querySelector(".en")!.getBoundingClientRect(), e.getBoundingClientRect()];
+    return { mark: a.left - all.left, apart: b.left - a.left, below: a.top - all.top };
+  });
+  check("the sentence stands beside its mark, both languages in one column", lines.mark > 18 && Math.abs(lines.apart) < 1 && lines.below < 10, lines);
   await shot("link", w);
   const anew = await device();
   const page = await anew.page.goto(SITE + offer);

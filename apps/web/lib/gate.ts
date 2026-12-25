@@ -78,6 +78,7 @@ input:focus{outline:none;border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)
 input[aria-invalid=true]{border-color:var(--ink);border-width:2px;padding:0 13px}
 .err{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 2px;margin:-8px 0 20px;font-size:14px;font-weight:500}
 .err::before{content:"!";flex:none;align-self:center;display:inline-grid;place-items:center;width:18px;height:18px;margin-right:8px;border-radius:50%;background:var(--ink);color:var(--bg);font-size:12px;font-weight:600;line-height:1}
+.err.long{display:grid;grid-template-columns:auto 1fr}.err.long::before{align-self:start;margin-top:2px}.err.long .en{grid-column:2;margin:0}
 button{display:inline-flex;align-items:baseline;justify-content:center;min-width:132px;height:48px;padding:13px 24px 0;border:0;border-radius:6px;background:var(--ink);color:var(--bg);font:inherit;font-size:15px;font-weight:600;line-height:1.4;cursor:pointer;transition:box-shadow .15s}
 button .en{font-weight:400}
 button:hover{box-shadow:0 0 0 3px var(--line)}
@@ -104,7 +105,7 @@ export function passwordGate(opts: { company: string; brand?: string; error?: bo
 <p class="lead">${bi("请输入发送者给你的密码。", "Enter the password the sender gave you.")}</p>
 <form method="post"><input type="hidden" name="kind" value="password">
 <label for="gate-pw">${bi("密码", "Password")}</label><input id="gate-pw" type="password" name="password" autocomplete="current-password" autofocus required${err}>
-${says ? `<p class="err" id="gate-err" role="alert">${says}</p>` : ""}
+${says ? `<p class="err${opts.wait ? " long" : ""}" id="gate-err" role="alert">${says}</p>` : ""}
 <button type="submit">${bi("打开", "Open")}</button></form>`, opts.brand);
 }
 
