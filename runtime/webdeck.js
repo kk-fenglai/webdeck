@@ -195,10 +195,10 @@
     body.classList.add("wd-read");
     var out = fn();
     body.className = was;
-    slides.forEach(function (s, i) { if (at[i]) s.scrollTop = at[i]; });
-    window.scrollTo({ left: x, top: y, behavior: "instant" });
     body.offsetHeight;
     root.classList.remove("wd-measuring");
+    slides.forEach(function (s, i) { if (at[i]) s.scrollTop = at[i]; });
+    window.scrollTo({ left: x, top: y, behavior: "instant" });
     return out;
   }
   /** The slides that do not fit, whatever form the page has now. `below`: the first thing past the foot; `wide`: the text cut off at the sides. */
@@ -229,21 +229,7 @@
     });
   }
   function unpage() { giveBack(); sets.splice(0).forEach(drop); }
-  /** Makes the pages of every slide that does not fit; `printed` says which those are and how many pages each takes. */
-  function makePages() {
-    var set = { id: "wd-set" + Date.now(), nodes: [], pages: slides.length };
-    printed = laidOut(function () {
-      return slides.filter(function (s) { return firstBelow(s, foot(s)); }).map(function (s) {
-        var limit = foot(s), page = firstPage(s, set), n = 1, next;
-        set.nodes.push(page);
-        for (; n < 99 && (next = goOn(page, limit)); n++) set.nodes.push(page = next);
-        set.pages += n - 1;
-        return { slide: slides.indexOf(s) + 1, pages: n };
-      });
-    });
-    sets.push(set);
-    if (!printed.length) return set;
-    if (framed) giveBack();
+  function onlyOnPaper(set) {
     var on = framed ? "print and (height: " + set.pages * H + "px)" : "print";
     [[on, ".slide.wd-paged-" + set.id], ["not " + on, "html:not(.wd-measuring) .slide." + set.id]].forEach(function (rule) {
       var css = document.createElement("style");
@@ -252,6 +238,23 @@
       document.head.appendChild(css);
       set.nodes.push(css);
     });
+  }
+  /** Makes the pages of every slide that does not fit; `printed` says which those are and how many pages each takes. */
+  function makePages() {
+    var set = { id: "wd-set" + Date.now(), nodes: [], pages: slides.length };
+    laidOut(function () {
+      printed = slides.filter(function (s) { return firstBelow(s, foot(s)); }).map(function (s) {
+        var limit = foot(s), page = firstPage(s, set), n = 1, next;
+        set.nodes.push(page);
+        for (; n < 99 && (next = goOn(page, limit)); n++) set.nodes.push(page = next);
+        set.pages += n - 1;
+        return { slide: slides.indexOf(s) + 1, pages: n };
+      });
+      // before the reader is put back where they were: until then the page has another height
+      if (framed) giveBack();
+      if (printed.length) onlyOnPaper(set);
+    });
+    sets.push(set);
     return set;
   }
   /** In a frame: makes the pages ahead and says how high paper has to be, in pages. */

@@ -165,8 +165,10 @@ export async function inFrame(browser: Browser, build: (md: string) => string): 
     // making ready changes nothing that the reader sees
     ...(["web", "present"] as const).map((mode) => async () => {
       const { page, slides, heard } = await open(FEW.replace("## Table", `## Table\n\n<input value="abc">`), `?mode=${mode}#/${FITS.length + 1}`);
+      // on a phone the slides are longer than while they are measured: at the end the reader would be pulled up
+      if (mode === "web") await page.setViewportSize({ width: 390, height: 844 });
       const state = () => slides.evaluate(() => { const s = document.querySelector(".wd-active")!, i = document.querySelector<HTMLInputElement>("section:not(.wd-page) input")!; return JSON.stringify([scrollX, scrollY, s.scrollTop, window.webdeck.index, window.webdeck.mode, window.webdeck.total, document.activeElement === i, i.selectionStart, body(), location.hash]); function body() { return document.body.className; } });
-      await slides.evaluate(() => { document.head.appendChild(document.createElement("style")).textContent = "*,*::before,*::after{transition:none!important;animation:none!important}"; const i = document.querySelector("input")!; i.focus({ preventScroll: true }); i.setSelectionRange(2, 2); if (window.webdeck.mode === "web") scrollBy({ top: 150, behavior: "instant" }); else document.querySelector(".wd-active")!.scrollTo({ top: 150, behavior: "instant" }); });
+      await slides.evaluate(() => { document.head.appendChild(document.createElement("style")).textContent = "*,*::before,*::after{transition:none!important;animation:none!important}"; const i = document.querySelector("input")!; i.focus({ preventScroll: true }); i.setSelectionRange(2, 2); if (window.webdeck.mode === "web") scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }); else document.querySelector(".wd-active")!.scrollTo({ top: 150, behavior: "instant" }); });
       await page.waitForTimeout(500);
       const before = await state(), shot = await page.screenshot();
       await slides.evaluate(() => document.documentElement.dispatchEvent(new MouseEvent("mouseleave")));
