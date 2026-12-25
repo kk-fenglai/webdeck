@@ -131,4 +131,6 @@ npm run dev                                    # http://localhost:3000
 
 ## License
 
-MIT
+[PolyForm Noncommercial 1.0.0](LICENSE)。代码公开，可以用于非商业用途。
+
+用 Allpage 做的页面归你用，商业用途也可以，见 [LICENSE-PAGES.md](LICENSE-PAGES.md)。第三方内容按它们各自的授权，见 [THIRD-PARTY.md](THIRD-PARTY.md)。
