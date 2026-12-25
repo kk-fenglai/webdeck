@@ -5,11 +5,11 @@ import { decodeEntities, trackerScript } from "@webdeck/deck";
 import { slidesReader } from "./frame";
 
 const STORED = `<!DOCTYPE html>\n<html lang="en">\n<head>\n<title>T</title>\n</head>\n<body>\n<main class="wd-deck">\n<title>not this</title>\n</main>\n<script>\nruntime\n</script>\n</body>\n</html>\n`;
-const EMAIL = "reader@example.com";
+const PASS = "pass-for-this-visit";
 
 /** The reader's page with its scripts running: what the frame may send, and what became of it. */
 function open(url: string) {
-  const html = slidesReader({ html: STORED, lang: "en", title: "T", langs: ["en", "de"], end: "", head: trackerScript({ endpoint: "/api/t", slug: "s", version: 1, email: EMAIL, pollUrl: "/v" }) });
+  const html = slidesReader({ html: STORED, lang: "en", title: "T", langs: ["en", "de"], end: "", head: trackerScript({ endpoint: "/p/s/visit", version: 1, visit: PASS, pollUrl: "/v" }) });
   const beacons: string[] = [], toFrame: unknown[] = [], gone: string[] = [];
   let now = 1_000_000;
   const listeners: Record<string, ((e: unknown) => void)[]> = {};
@@ -22,7 +22,7 @@ function open(url: string) {
   class CustomEvent { type: string; detail: unknown; constructor(type: string, o: { detail: unknown }) { this.type = type; this.detail = o.detail; } }
   const context = {
     window, document: doc, location, history: { replaceState: (_: unknown, __: string, hash: string) => { location.hash = hash; } }, CustomEvent, URLSearchParams, URL, Blob: class { text: string; constructor(p: string[]) { this.text = p[0]; } },
-    navigator: { language: "en", sendBeacon: (_: string, b: { text: string }) => { beacons.push(b.text); } }, screen: { width: 1, height: 1 }, localStorage: { getItem: () => "visitor-1", setItem() {} },
+    navigator: { language: "en", sendBeacon: (_: string, b: string | { text: string }) => { beacons.push(typeof b === "string" ? b : b.text); } }, screen: { width: 1, height: 1 }, localStorage: { getItem: () => "visitor-1", setItem() {} },
     Date: { now: () => now }, setTimeout: () => 0, clearTimeout() {}, setInterval() {}, crypto, Intl, console,
   };
   vm.createContext(context);
@@ -55,8 +55,18 @@ test("a visit: time on each slide, scrolling, clicks, source, and the address fo
   p.send({ type: "wd:click", track: "", url: "https://wa.me/123", href: "https://wa.me/123", download: false });
   assert.equal(p.location.hash, "#/2");
   const v = p.visit();
-  assert.deepEqual([v.vid, v.src, v.mode, v.em, v.dl], ["visitor-1", "wa", "web", EMAIL, "en"]);
+  assert.deepEqual([v.vid, v.src, v.mode, v.token, v.dl], ["visitor-1", "wa", "web", PASS, "en"]);
   assert.deepEqual(v.ev, [{ t: "open", ref: "" }, { t: "enter", s: 1 }, { t: "leave", s: 1, d: 3000, sc: 0 }, { t: "enter", s: 2 }, { t: "click", a: "whatsapp", h: "https://wa.me/123" }, { t: "leave", s: 2, d: 7000, sc: 40 }, { t: "close" }]);
+});
+
+test("a page that has loaded before its slides say where they are counts the time on the slide it opened at", () => {
+  const p = open("https://x.test/p/s#/3");
+  p.fire("load");
+  p.send(state(3));
+  p.wait(10_000);
+  p.send(state(1));
+  p.wait(5_000);
+  assert.deepEqual(p.visit().ev.filter((e: { t: string }) => e.t === "leave").map((e: { s: number; d: number }) => [e.s, e.d]), [[3, 10_000], [1, 5_000]]);
 });
 
 test("what the frame sends out of form or range changes nothing", () => {
@@ -73,7 +83,7 @@ test("what the frame sends out of form or range changes nothing", () => {
   assert.equal(p.location.hash, "#/1");
   assert.deepEqual(p.gone, []);
   const v = p.visit();
-  assert.equal(v.em, EMAIL);
+  assert.equal(v.token, PASS);
   assert.deepEqual(v.ev.map((e: { t: string }) => e.t), ["open", "enter", "leave", "close"]);
 });
 
@@ -91,12 +101,12 @@ test("a slide typed into the address is passed to the frame", () => {
   assert.deepEqual(p.toFrame, [{ type: "wd:go", slide: 4 }]);
 });
 
-test("the slides' document gives up connections before anything in it, and never holds the reader's email", () => {
-  const html = slidesReader({ html: STORED, lang: "en", title: "T", langs: ["en"], end: "<i>end</i>", head: trackerScript({ endpoint: "/api/t", slug: "s", version: 1, email: EMAIL }) });
+test("the slides' document gives up connections before anything in it, and never holds the pass its visit is recorded with", () => {
+  const html = slidesReader({ html: STORED, lang: "en", title: "T", langs: ["en"], end: "<i>end</i>", head: trackerScript({ endpoint: "/p/s/visit", version: 1, visit: PASS }) });
   const doc = decodeEntities(html.match(/ srcdoc="([^"]*)"/)![1]);
   assert.match(doc, /^<!DOCTYPE html>\n<html lang="en">\n<head><meta http-equiv="Content-Security-Policy" content="connect-src 'none'"><script>/);
   assert.ok(doc.indexOf("<i>end</i>") > doc.indexOf("runtime"));
-  assert.ok(!doc.includes(EMAIL));
+  assert.ok(!doc.includes(PASS));
   assert.match(html, / allow="fullscreen \*"/, "WebKit and Firefox do not count the frame, which has no origin, as its own");
   assert.match(html, /<title>T<\/title>/);
   assert.ok(!html.replace(/ srcdoc="[^"]*"/, "").includes("not this"), "a title written in a slide does not name the page");

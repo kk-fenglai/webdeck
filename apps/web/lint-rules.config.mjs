@@ -1,4 +1,4 @@
-// WebDeck's own rules: one way to the server log, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides, dates in the viewer's time zone. eslint.config.mjs includes them, and `npm run lint:rules` runs them
+// The app's own rules: one way to the server log, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides, dates in the viewer's time zone, one name for the product, one answer to whether the AI can be used. eslint.config.mjs includes them, and `npm run lint:rules` runs them
 // alone before every build, where nothing in a file can switch them off (--no-inline-config).
 import { dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -80,12 +80,12 @@ const timeLimits = {
   },
 };
 
-/** Who may do each of these, and what everyone else uses. People write the HTML of slides and pages, and it must not run as WebDeck's own. */
+/** Who may do each of these, and what everyone else uses. People write the HTML of slides and pages, and it must not run as the app's own. */
 const MADE = {
   html: { files: ["lib/html-response.ts", "lib/pages/frame.ts"], use: "Answer with HTML through @/lib/html-response: slidesResponse for slides, framingPage around framed content, htmlDownload for a file, ownPage for a page with nothing in it that people made. It sets the headers that keep made content away from the viewer's account." },
-  type: { files: ["lib/file-response.ts", "app/api/pages/img/[token]/route.ts"], use: "Send a stored file with fileResponse from @/lib/file-response. The type recorded with an upload is the uploader's word, and a browser would run a page sent under it as WebDeck's own." },
+  type: { files: ["lib/file-response.ts", "app/api/pages/img/[token]/route.ts"], use: "Send a stored file with fileResponse from @/lib/file-response. The type recorded with an upload is the uploader's word, and a browser would run a page sent under it as the app's own." },
   frame: { files: ["components/content-frame.tsx", "lib/pages/frame.ts", "lib/slides/frame.ts"], use: "Use ContentFrame from @/components/content-frame, with src a route that answers through @/lib/html-response, or srcDoc what sealSlides from @/lib/slides/seal returned. In a page built on the server use frameWrapper or slidesReader." },
-  insert: { files: [], use: "Do not put HTML from a string into WebDeck's own page: its scripts would have the viewer's account. Render elements, show a drawing as <img src=\"data:…\">, and show slides or a page in ContentFrame from @/components/content-frame." },
+  insert: { files: [], use: "Do not put HTML from a string into the app's own page: its scripts would have the viewer's account. Render elements, show a drawing as <img src=\"data:…\">, and show slides or a page in ContentFrame from @/components/content-frame." },
 };
 const INSERTS = new Set(["innerHTML", "outerHTML", "srcdoc", "insertAdjacentHTML", "createContextualFragment", "setHTMLUnsafe", "parseHTMLUnsafe"]);
 const fixed = (node) => node?.type === "Literal" || (node?.type === "TemplateLiteral" && node.expressions.length === 0);
@@ -168,6 +168,40 @@ const slidesHaveOneWriter = {
   rules: { "webdeck-draft/one-writer": "error" },
 };
 
+const keepMessage = "Replace a draft with replaceDraft from @/lib/publish: it makes a version of what people typed before something else takes its place. That text is nowhere but in the draft, so replaced any other way it is gone.";
+/** Where each way to replace a draft is written or used by replaceDraft. */
+const REPLACERS = { "writeDraft": [DRAFT_WRITER, "lib/publish.ts"], "replaceDeckData": ["lib/slides/store.ts", "lib/publish.ts"] };
+/** Saves what the person types over their own draft. */
+const TYPING = { file: "app/(admin)/slides/actions.ts", name: "saveReportText" };
+const isNumbers = (node) => /^deck(Values|Charts)$/.test((node?.type === "MemberExpression" ? node.property.name : node?.name) ?? "");
+
+const keepFirst = {
+  create(context) {
+    const file = relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/");
+    const refuse = (node) => context.report({ node, message: keepMessage });
+    const typing = (node) => {
+      for (let at = node; at; at = at.parent) if (at.type === "ImportDeclaration" || (at.type === "FunctionDeclaration" && at.id?.name === TYPING.name)) return true;
+      return false;
+    };
+    return {
+      Identifier(node) {
+        if (!Object.hasOwn(REPLACERS, node.name) || REPLACERS[node.name].includes(file)) return;
+        if (!(node.name === "writeDraft" && file === TYPING.file && typing(node))) refuse(node);
+      },
+      "CallExpression[callee.property.name='delete']": (node) => { if (isNumbers(node.arguments[0]) && file !== "lib/slides/store.ts") refuse(node); },
+    };
+  },
+};
+
+const draftsAreKeptFirst = {
+  name: "webdeck/keep-first",
+  files: oneLog.files,
+  // scripts/ and tests for the reason above
+  ignores: ["scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-keep": { rules: { "keep-first": keepFirst } } },
+  rules: { "webdeck-keep/keep-first": "error" },
+};
+
 const datesMessage = "Write dates with fmtDate from getI18n (@/lib/i18n/server) or useFmt (@/components/i18n), and the day it is with today from @/lib/i18n/server: they use the viewer's time zone. Written without a timeZone, a date is in the server's, hours or a day away from the viewer's.";
 const DATE_PARTS = new Set(["weekday", "era", "year", "month", "day", "dayPeriod", "hour", "minute", "second", "fractionalSecondDigits", "timeZoneName", "hour12", "hourCycle", "dateStyle", "timeStyle"]);
 const keysOf = (node) => (node?.type === "ObjectExpression" ? node.properties.map((p) => p.key?.name ?? text(p.key)) : []);
@@ -175,8 +209,6 @@ const givesZone = (node) => node?.type === "ObjectExpression" && node.properties
 const isNewDate = (node) => node?.type === "NewExpression" && node.callee.name === "Date";
 
 const partsMessage = "This is a day or time in the server's zone, hours or a day away from the viewer's. Get the day it is with today, and the start of an earlier one with startOfDayBefore, from @/lib/i18n/server; get the moment of a day and time somewhere with momentIn from @/lib/i18n/time-zone. For UTC use getUTC…, setUTC…, Date.UTC or a Z at the end.";
-// Until the separate change to how long a link stays open, which takes this out.
-const LEFT_IN_SERVERS_ZONE = { file: "lib/form-fields.ts", code: "new Date(`${date}T23:59:59`)" };
 /** "…T23:59:59", with no Z or +08:00 after it: read in the zone of the machine. A template counts by how it ends. */
 const namesNoZone = (node) => {
   const end = node?.type === "TemplateLiteral" ? node.quasis.at(-1).value.cooked : text(node);
@@ -187,8 +219,7 @@ const zonedDates = {
   create(context) {
     const { sourceCode } = context;
     const refuse = (node) => context.report({ node, message: datesMessage });
-    const file = relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/");
-    const refuseParts = (node) => { if (file !== LEFT_IN_SERVERS_ZONE.file || sourceCode.getText(node) !== LEFT_IN_SERVERS_ZONE.code) context.report({ node, message: partsMessage }); };
+    const refuseParts = (node) => context.report({ node, message: partsMessage });
     /** Numbers have toLocaleString too, and types are not known here: a date is told by how it was made, its type, its name or its options. */
     const isDate = (node, options) => {
       if (isNewDate(node) || keysOf(options).some((k) => DATE_PARTS.has(k))) return true;
@@ -237,6 +268,76 @@ const oneWayOut = {
   rules: { "webdeck/time-limits": "error" },
 };
 
+const nameMessage = "The product is called Allpage. WebDeck is its former name: people must not read it anywhere. Where the program has to know it, add the file and the exact text to FORMER_NAME_STAYS in lint-rules.config.mjs, with the reason.";
+/** The former name in a string, but not where it is part of a package, a key, an event or an address. */
+const formerName = /WebDeck|WEBDECK|(?<![\w@/:.["-])webdeck(?![\w:/.-])/;
+/** Each text that may still have the former name, and why: a whole text, or a word inside one. */
+const FORMER_NAME_STAYS = [
+  { file: "lib/author.ts", text: "WebDeck 用户" }, { file: "lib/author.ts", text: "WebDeck user" }, // stored as the name of spaces whose person gave none
+  { file: "lib/i18n/errors.ts", text: "WebDeck" }, // in sentences stored as the reason something failed
+  // tells those who set the old keyword in DingTalk to change it; goes with the last step of the rename
+  { file: "app/(admin)/settings/account/page.tsx", text: "以前在钉钉把关键词设成 WebDeck 的，请到钉钉改成 Allpage，否则可能收不到提醒。" },
+  { file: "lib/i18n/dict/settings.ts", text: "以前在钉钉把关键词设成 WebDeck 的，请到钉钉改成 Allpage，否则可能收不到提醒。" },
+  { file: "lib/i18n/dict/settings.ts", text: "If you set the keyword to WebDeck in DingTalk before, change it to Allpage there. Otherwise alerts may not arrive." },
+  { file: "lib/connector/protocol.ts", word: "$WEBDECK_TOKEN" }, // people have their token in a variable of this name
+  { file: "lib/connector/protocol.ts", text: "webdeck" }, // serverInfo.name, by which connected apps may know this server
+];
+
+const oneName = {
+  create(context) {
+    const file = relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/");
+    const stays = FORMER_NAME_STAYS.filter((e) => e.file === file);
+    const check = (node, value, name = formerName) => {
+      if (typeof value !== "string" || stays.some((e) => e.text === value)) return;
+      if (name.test(stays.reduce((rest, e) => (e.word ? rest.replaceAll(e.word, "") : rest), value))) context.report({ node, message: nameMessage });
+    };
+    return {
+      Literal: (node) => check(node, node.value),
+      TemplateElement: (node) => check(node, node.value.cooked),
+      // on the page itself any spelling is the name; in a string, "webdeck" is a package, a key or an event
+      JSXText: (node) => check(node, node.value, /webdeck/i),
+      // a dictionary's key without quotes
+      "Property > Identifier.key": (node) => check(node, node.name),
+    };
+  },
+};
+
+const aiMessage = "Ask aiState from @/lib/ai/client whether the AI can be used, and tell a failure of the site itself with isSiteProblem or SITE_PROBLEM from @/lib/i18n/errors. A key that is there says nothing about a provider that refuses it.";
+/** Those that have to know before a call whether one can be made at all. */
+const ASK_FOR_KEY = ["lib/ai/vision.ts", "lib/connector/generation.ts", "app/(admin)/slides/actions.ts"];
+
+const oneAiState = {
+  create(context) {
+    const file = relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/");
+    const refuse = (node) => context.report({ node, message: aiMessage });
+    const words = (node, value) => { if (value === "OPENAI_API_KEY" || value === "ai.unavailable") refuse(node); };
+    return {
+      Identifier: (node) => words(node, node.name),
+      Literal: (node) => words(node, node.value),
+      TemplateElement: (node) => words(node, node.value.cooked),
+      "ImportSpecifier[imported.name='aiConfigured']": (node) => { if (!ASK_FOR_KEY.includes(file)) refuse(node); },
+    };
+  },
+};
+
+const productHasOneName = {
+  name: "webdeck/one-name",
+  files: oneLog.files,
+  // scripts/ and tests for the reason above; this file names what it forbids
+  ignores: ["lint-rules.config.mjs", "scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-name": { rules: { "one-name": oneName } } },
+  rules: { "webdeck-name/one-name": "error" },
+};
+
+const aiStateHasOnePlace = {
+  name: "webdeck/one-ai-state",
+  files: oneLog.files,
+  // the two files that decide, and this one; scripts/ and tests for the reason above, and lib/test-turns.ts plays the model for tests
+  ignores: ["lint-rules.config.mjs", "lib/ai/client.ts", "lib/i18n/errors.ts", "lib/test-turns.ts", "scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-ai": { rules: { "one-state": oneAiState } } },
+  rules: { "webdeck-ai/one-state": "error" },
+};
+
 /** The names in a className, whichever way it is put together. */
 const classesOf = (element, sourceCode) => {
   const attribute = element.openingElement.attributes.find((a) => a.name?.name === "className");
@@ -264,7 +365,7 @@ const roomForText = {
   rules: { "layout/no-strips": "error" },
 };
 
-export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, datesInViewersZone];
+export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, datesInViewersZone, productHasOneName, aiStateHasOnePlace];
 
 const lintRules = [
   { ignores: [".next/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },

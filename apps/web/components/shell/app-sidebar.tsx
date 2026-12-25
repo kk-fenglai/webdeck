@@ -43,7 +43,7 @@ function SidebarBody({ space, spaces, user, logout, onCollapse, onNavigate }: Pr
       <div className="relative flex h-[52px] shrink-0 items-center justify-between px-4">
         <button type="button" onClick={() => setOrgOpen((v) => !v)} aria-expanded={orgOpen}
           className={`rounded-lg px-2 text-left hover:bg-hover ${several ? "min-w-0 py-0.5" : "h-8"}`}>
-          <span className="flex items-center gap-1 text-base font-semibold leading-5">WebDeck <ChevronDown size={16} /></span>
+          <span className="flex items-center gap-1 text-base font-semibold leading-5">Allpage <ChevronDown size={16} /></span>
           {several && <span className="block truncate text-xs text-muted">{org?.name}</span>}
         </button>
         {onCollapse && (

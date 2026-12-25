@@ -47,16 +47,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const failed = (unsure: boolean) => (why: string) => { throw Object.assign(withCode(new AuthError("the sign-in mail was not sent, or may not have been"), why), { unsure }); };
         const sending = sendEmail({
           to: identifier,
-          subject: `登录 WebDeck（${host}）`,
+          subject: `登录 Allpage（${host}）`,
           // theme-lint:off — sign-in email HTML, not workspace UI
           html: mailHtml`<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px">
-            <p style="font-size:14px;color:#555">WebDeck</p>
+            <p style="font-size:14px;color:#555">Allpage</p>
             <h2 style="font-weight:500">点击下面的按钮登录</h2>
             <p>${mailLink(url as OwnUrl, "display:inline-block;background:#111;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none", `登录 ${host}`)}</p>
             <p style="font-size:13px;color:#777">链接 24 小时内有效。如果不是你本人操作，忽略这封邮件即可。</p>
           </div>`,
           // theme-lint:on
-          text: `登录 WebDeck：${url}`,
+          text: `登录 Allpage：${url}`,
         }, { sent: () => {}, notSent: failed(false), unsure: failed(true) });
         // Auth.js starts waiting for this only after other work; a failure before that would count as unhandled, which can end the process.
         sending.catch(() => {});

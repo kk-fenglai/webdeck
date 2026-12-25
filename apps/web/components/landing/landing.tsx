@@ -66,7 +66,7 @@ const FAQ = [
   { q: "买家坚持要文件怎么办？", a: "方案可以一键导出 PDF，内容和链接里的一样。" },
   { q: "AI 会编数字吗？", a: "它被要求只用你说的话、你附上的文件和审核过的产品卡片，缺的数据标「待补充」。幻灯片里来自文件和卡片的数字，能在「数据」里查到出处；自由页面不能。发出前请自己核对一遍。" },
   { q: "内部汇报也能用吗？", a: "能。部门汇报和外贸方案用同一个创作区，按部门设置谁能看、谁能改。" },
-  { q: "我的方案会被锁在这里吗？", a: "不会。WebDeck 格式开源（MIT），每份方案都是一个 HTML 文件，随时可以带走。" },
+  { q: "我的方案会被锁在这里吗？", a: "不会。Allpage 格式开源（MIT），每份方案都是一个 HTML 文件，随时可以带走。" },
 ];
 
 const ALERTS = [
@@ -156,12 +156,12 @@ function A({ href, className, children }: { href: string; className?: string; ch
 function Logo() {
   const t = useT();
   return (
-    <a href="#" aria-label={t("WebDeck 首页")} className="block whitespace-nowrap">
+    <a href="#" aria-label={t("Allpage 首页")} className="block whitespace-nowrap">
       <svg width="36" height="42" viewBox="0 0 36 42" fill="currentColor" className="mr-2 inline-block align-middle" aria-hidden="true">
         <rect x="10" y="4" width="24" height="18" opacity=".45" />
         <rect x="2" y="14" width="26" height="22" />
       </svg>
-      <span className="title align-middle text-[28px] leading-[28px]">webdeck.</span>
+      <span className="title align-middle text-[28px] leading-[28px]">Allpage.</span>
     </a>
   );
 }
@@ -183,9 +183,9 @@ function Hero() {
     <section id="hero" className="hero">
       <DotHands className="hero-dots" />
       <nav id="nav-bar" className="hero-nav">
-        <a href="#" className="hero-brand" aria-label={t("WebDeck 首页")}>
+        <a href="#" className="hero-brand" aria-label={t("Allpage 首页")}>
           <svg width="16" height="18" viewBox="0 0 16 18" fill="currentColor" aria-hidden="true"><rect x="5" y="2" width="11" height="8" opacity=".45" /><rect x="0" y="6" width="12" height="10" /></svg>
-          WebDeck
+          Allpage
         </a>
         {NAV.map((l) => <A key={l.label} href={l.href} className="hero-link">{t(l.label)}</A>)}
         <LangSwitch />
@@ -220,12 +220,12 @@ function About() {
           </div>
         </div>
         <div className="reveal md:w-[576px]">
-          <span className="label leading-[26px]"><i className="not-italic">• </i>{t("为什么做 WebDeck")}</span>
+          <span className="label leading-[26px]"><i className="not-italic">• </i>{t("为什么做 Allpage")}</span>
           <h3 className="h2 mt-2">{t("把 PPT 附件")}<br />{t("换成")}{sp}<Em>{t("一个链接")}</Em></h3>
-          <p className="mt-[30px] max-w-[481px] text-[16px] leading-[24px] text-(--sub)">{t("30MB 的 PPT 在 WhatsApp 里打不开，发出去就没了下文。WebDeck 把方案和汇报做成网页：手机三秒打开，改完重新发布，原来的链接就是新的，每一页谁看了、看了多久都有记录。")}</p>
+          <p className="mt-[30px] max-w-[481px] text-[16px] leading-[24px] text-(--sub)">{t("30MB 的 PPT 在 WhatsApp 里打不开，发出去就没了下文。Allpage 把方案和汇报做成网页：手机三秒打开，改完重新发布，原来的链接就是新的，每一页谁看了、看了多久都有记录。")}</p>
           <div className="mt-[30px] flex flex-wrap items-center gap-3">
             <span className="size-10 rounded-full bg-(--ink)"></span>
-            <h3 className="text-[16px] leading-[19.2px] text-(--sub)">{t("你好，我们是")}{sp}<span className="font-semibold text-(--ink)">{t("WebDeck 团队。")}</span></h3>
+            <h3 className="text-[16px] leading-[19.2px] text-(--sub)">{t("你好，我们是")}{sp}<span className="font-semibold text-(--ink)">{t("Allpage 团队。")}</span></h3>
             <span className="label rounded-full border border-(--line) px-4 leading-[26px]">{t("来自做外贸独立站的团队")}</span>
           </div>
           <Link href={SIGNUP} className="btn mt-10">{t("免费开始")}</Link>
@@ -458,14 +458,14 @@ function Footer() {
           ))}
           <div>
             <h3 className="title text-[20px] leading-[28.8px]">{t("开源")}</h3>
-            <div className="mt-[20px] flex flex-col items-start gap-2 text-[14px] font-medium leading-[26px] text-(--on-sub)"><span className="rounded-full border border-white/20 px-4">{t("WebDeck 格式")}</span><span className="rounded-full border border-white/20 px-4">{t("MIT 协议")}</span></div>
+            <div className="mt-[20px] flex flex-col items-start gap-2 text-[14px] font-medium leading-[26px] text-(--on-sub)"><span className="rounded-full border border-white/20 px-4">{t("Allpage 格式")}</span><span className="rounded-full border border-white/20 px-4">{t("MIT 协议")}</span></div>
             <p className="mt-[20px] w-[206px] rounded-[14px] bg-white px-[14px] py-[10px] text-[14px] leading-[24px] text-(--sub)">{t("每份方案都是一个 HTML 文件，随时可以带走。")}</p>
           </div>
         </div>
       </footer>
       <div className="border-t border-white/10">
         <div className="mx-auto flex max-w-[1200px] flex-col justify-between gap-2 px-3 py-[20px] text-[14px] text-(--on-sub) md:flex-row">
-          <span>© 2026 WebDeck.{" "}<span>{t("保留所有权利。")}</span></span>
+          <span>© 2026 Allpage.{" "}<span>{t("保留所有权利。")}</span></span>
           <span>{t("方案阅读页不设第三方 Cookie。")}</span>
         </div>
       </div>

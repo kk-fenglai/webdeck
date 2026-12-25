@@ -1,4 +1,4 @@
-// The rule that keeps the next route or component from showing made content as WebDeck's own page.
+// The rule that keeps the next route or component from showing made content as Allpage's own page.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,7 @@ const told = async (filePath: string, code: string) => (await eslint.lintText(co
 
 const ROUTE = "app/api/new/route.ts", COMPONENT = "components/new.tsx";
 
-test("the ways to show made content as WebDeck's own page are refused, each with what to use", async () => {
+test("the ways to show made content as Allpage's own page are refused, each with what to use", async () => {
   for (const [file, code, use] of [
     [ROUTE, 'export const GET = () => new Response("<p>", { headers: { "content-type": "text/html; charset=utf-8" } });', "@/lib/html-response"],
     [ROUTE, 'export const GET = (f: { mime: string }) => new Response("", { headers: { "Content-Type": f.mime } });', "fileResponse"],

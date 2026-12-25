@@ -11,7 +11,7 @@ export type TokenRow = { id: string; name: string; prefix: string; createdAt: st
 
 /**
  * A member's access tokens for the Claude connector. A new token is shown once, with the command that connects
- * Claude Code to this WebDeck; after that only its first characters are known.
+ * Claude Code to this Allpage; after that only its first characters are known.
  */
 export function ApiTokens({ space, tokens, endpoint }: { space: string; tokens: TokenRow[]; endpoint: string }) {
   const t = useT();
@@ -39,7 +39,7 @@ export function ApiTokens({ space, tokens, endpoint }: { space: string; tokens: 
     await revokeApiToken(id);
     router.refresh();
   };
-  const command = fresh ? `claude mcp add --transport http webdeck ${endpoint} --header "Authorization: Bearer ${fresh}"` : "";
+  const command = fresh ? `claude mcp add --transport http allpage ${endpoint} --header "Authorization: Bearer ${fresh}"` : "";
 
   return (
     <SettingsSection title={t("访问令牌")} description={t("让 Claude 以你的身份新建、修改和发布你的网页。令牌等同于你本人，不要交给别人，也不要放进代码仓库。")}>

@@ -1,4 +1,4 @@
-# WebDeck
+# Allpage
 
 ## How work is split (decided by the user, 2026-12-19)
 

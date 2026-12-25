@@ -36,9 +36,9 @@ test("a free page mentions answers only when it asks questions, and never clicks
   }
 });
 
-test("a deck stored before the note gets it at the end of its body, whatever the deck and the reader's email contain", () => {
+test("a deck stored before the note gets it at the end of its body, whatever the deck and the tracker contain", () => {
   const stored = "<!DOCTYPE html><html lang=\"zh-CN\"><body>\n<main class=\"wd-deck\"><section class=\"slide\"><p>$& $' $` $1 &lt;/body&gt; </body> 报价</p></section></main>\n<script>1</script>\n</body>\n</html>\n";
-  const end = slidesPrivacyNote({ lang: "zh-CN", email: true }) + trackerScript({ endpoint: "/api/t", slug: "s", version: 1, email: "a$'b$&@x.de" });
+  const end = slidesPrivacyNote({ lang: "zh-CN", email: true }) + trackerScript({ endpoint: "/p/s/visit", version: 1, visit: "a$'b$&" });
   const out = injectBodyEnd(stored, end);
   const at = stored.lastIndexOf("</body>");
   assert.equal(out, stored.slice(0, at) + end + stored.slice(at));

@@ -77,7 +77,7 @@ function get(url: string, opts: FetchOptions, signal: AbortSignal): Promise<Hop>
   return new Promise<Hop>((done, fail) => {
     const req = (u.protocol === "https:" ? https : http).get(u, {
       signal, agent: false,
-      headers: { "user-agent": "WebDeckBot/1.0 (+https://webdeck.dev)", "accept-encoding": "identity" },
+      headers: { "user-agent": "AllpageBot/1.0", "accept-encoding": "identity" },
       lookup: (hostname, options, cb) => {
         resolve(hostname).then((found) => {
           if (!found.length || found.some((a) => !isPublic(a.address))) throw new UrlRefused(REFUSED);
