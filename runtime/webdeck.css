@@ -48,6 +48,8 @@ body {
 .slide a { color: var(--wd-accent); }
 .slide code { font-family: var(--wd-mono); font-size: 0.85em; background: var(--wd-surface); padding: 2px 8px; border-radius: 6px; }
 .slide pre { background: var(--wd-surface); padding: 24px 28px; border-radius: 14px; overflow: auto; margin: 0 0 20px; }
+/* squeezed, a code box would hide its last lines inside itself */
+.slide > pre { flex-shrink: 0; }
 .slide pre code { background: none; padding: 0; font-size: 22px; line-height: 1.5; }
 .slide blockquote { margin: 0; padding-inline-start: 28px; border-inline-start: 6px solid var(--wd-accent); font-size: 36px; color: var(--wd-muted); }
 .slide blockquote p { font-size: inherit; }
@@ -88,8 +90,6 @@ body.wd-present .slide.wd-active { opacity: 1; visibility: visible; }
 .wd-below { display: none; }
 @media screen {
   html.wd-measuring *, html.wd-measuring *::before, html.wd-measuring *::after { transition: none !important; }
-  /* squeezed, a code box would hide its last lines inside itself */
-  html.wd-measuring .slide > pre, body.wd-present .slide > pre { flex-shrink: 0; }
   body.wd-present .slide.wd-long {
     overflow: hidden auto; justify-content: flex-start; align-content: start; scrollbar-width: none;
     padding-bottom: var(--wd-tail, 46px) !important;
@@ -109,6 +109,15 @@ body.wd-present .slide.wd-active { opacity: 1; visibility: visible; }
 @media screen and (max-width: 760px) {
   body.wd-present .wd-below.wd-on { left: auto; inset-inline-start: 18px; transform: none; }
 }
+
+/* The pages paper gets of a slide that does not fit. The runtime says when they show. */
+.slide.wd-page > * { flex-shrink: 0; }
+body .wd-deck .slide.wd-page { justify-content: flex-start; align-content: start; }
+/* the heading's row takes its own height only, also beside a column that a theme stretches over both rows */
+body .wd-deck .slide.split.wd-page { grid-template-rows: min-content minmax(min-content, 1fr); align-items: start; }
+.slide.wd-page .wd-cont { counter-increment: list-item 0 !important; }
+.slide.wd-page .wd-cont::marker { content: ""; }
+.slide.wd-page .wd-cont::before { display: none !important; }
 
 /* steps */
 body.wd-present .slide .wd-step { opacity: 0; transform: translateY(8px); transition: opacity .3s, transform .3s; }
