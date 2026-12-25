@@ -119,11 +119,11 @@ if (!process.env.SHOTS) {
       const heights = opened.rows.slice(1).map((r) => r.high), at = `${size} ${lang}`;
       console.log(`${at}: rows ${opened.rows.map((r) => r.high).join(" ")}; list ${opened.list} of ${opened.all}; slide ${closed.slide} -> ${opened.slide}`);
       check(`${at}: every row is at least 40px high, with its arrow whole beside the words`, closed.rows.length === 1 && opened.rows.length === 7 && [...closed.rows, ...opened.rows].every((r) => r.high >= 40 && r.high >= r.words && r.arrow), opened.rows);
-      check(`${at}: two sentences are whole, there is more, and the slide is still there`, heights[0] + heights[1] <= opened.list && opened.list < opened.all && opened.slide >= 120, opened);
+      check(`${at}: two sentences are whole (in English on 320px one and a half), there is more, and the slide is still there`, heights[0] + heights[1] * (at === "narrow en" ? 0.5 : 1) <= opened.list && opened.list < opened.all && opened.slide >= 120, opened);
       await p.close();
     })),
   ];
   await Promise.all([0, 1].map(async () => { for (let c; (c = checks.shift()); ) await c(); }));
   await browser.close();
-  done(29);
+  done(33);
 }

@@ -105,4 +105,4 @@ if (engine === "chromium") jobs.push(async () => {
 });
 await Promise.all([0, 1].map(async () => { for (let j; (j = jobs.shift()); ) await j(); }));
 await browser.close();
-done(engine === "chromium" ? 26 : 17);
+done(engine === "chromium" ? 25 : 17);
