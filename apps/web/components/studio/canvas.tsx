@@ -43,28 +43,40 @@ export function Canvas({ html, mode, onMode, current, total, onSelect, viewOnly 
         </div>
       </div>
       {notes}
-      <div className={`${empty ? "" : "preview-box "}relative flex min-h-0 flex-1 items-stretch justify-center overflow-hidden pt-4 ${mode === "present" ? "px-8 pb-8 max-lg:gap-3 max-lg:pr-4 portrait:max-lg:flex-col portrait:max-lg:pl-4" : "px-4 pb-4"}`}>
+      <div className={`${empty ? "" : "preview-box "}relative flex min-h-0 flex-1 items-stretch justify-center overflow-hidden pt-4 ${mode === "present" ? "px-8 pb-8 max-lg:px-4 max-lg:pb-[calc(1rem+env(safe-area-inset-bottom))]" : "px-4 pb-4"}`}>
         {empty ?? (
-          <DeckPreview html={html} mode={mode} single current={current ?? undefined} onSlideClick={onSelect} viewOnly={viewOnly} onFit={onFit} visit={visit}
-            edit={edit && { ...edit, labels: { bold: t("加粗"), link: t("链接"), apply: t("确定") } }} />
+          <div className={`h-full w-full ${mode === "present" ? PHONE_STAGE : ""}`}>
+            <div className={`h-full w-full ${mode === "present" ? PHONE_SLIDE : ""}`}>
+              <DeckPreview html={html} mode={mode} single current={current ?? undefined} onSlideClick={onSelect} viewOnly={viewOnly} onFit={onFit} visit={visit}
+                edit={edit && { ...edit, labels: { bold: t("加粗"), link: t("链接"), apply: t("确定") } }} />
+            </div>
+            {mode === "present" && <Pager current={current ?? 0} total={total} onSelect={onSelect} />}
+          </div>
         )}
-        {!empty && mode === "present" && <Pager current={current ?? 0} total={total} onSelect={onSelect} />}
         {watermark && <div aria-hidden="true" data-watermark className="pointer-events-none absolute inset-0" style={{ backgroundImage: watermarkBackground(watermark.name, watermark.date) }} />}
       </div>
     </div>
   );
 }
 
-/** Turns the slides with a thumb, on a phone only. It stands beside the slide, or below it on an upright phone, and never over it. */
+// On a phone the slide and its buttons are one group in the middle of the canvas. Upright: the up arrow, the slide, the
+// down arrow and the number, one below the other. On its side: the slide, and beside it the arrows with the number between.
+// The slide is the largest that leaves the buttons their room: 144px of height upright, 60px of width on its side.
+const PHONE_STAGE = "max-lg:grid max-lg:content-center max-lg:items-center max-lg:justify-center max-lg:justify-items-center max-lg:[container-type:size] landscape:max-lg:grid-cols-[auto_44px] landscape:max-lg:grid-rows-[1fr_auto_1fr] landscape:max-lg:gap-x-4 landscape:max-lg:gap-y-1";
+const PHONE_SLIDE = "max-lg:h-[calc(var(--slide)*9/16)] max-lg:w-(--slide) portrait:max-lg:row-start-2 portrait:max-lg:[--slide:min(100cqw,calc((100cqh-144px)*16/9))] landscape:max-lg:row-span-3 landscape:max-lg:[--slide:min(calc(100cqw-60px),calc(100cqh*16/9))]";
+
+/** Turns the slides with a thumb, on a phone only. Its parts take their places in PHONE_STAGE, never over the slide. */
 function Pager({ current, total, onSelect }: { current: number; total: number; onSelect: (index: number) => void }) {
   const t = useT();
-  const arrow = "btn-ghost size-11 px-0";
+  // two quick taps must not zoom the page
+  const arrow = "btn-ghost size-11 touch-manipulation px-0";
   return (
-    // two quick taps must not zoom the page
-    <div role="group" aria-label={t("翻页")} className="mb-[env(safe-area-inset-bottom)] flex shrink-0 touch-manipulation flex-col items-center gap-1 self-end lg:hidden">
-      <button type="button" className={arrow} aria-label={t("上一页")} disabled={current <= 0} onClick={() => onSelect(current - 1)}><ArrowUp size={20} /></button>
-      <span aria-live="polite" className="whitespace-nowrap text-xs tabular-nums text-muted">{current + 1} / {total}</span>
-      <button type="button" className={arrow} aria-label={t("下一页")} disabled={current >= total - 1} onClick={() => onSelect(current + 1)}><ArrowDown size={20} /></button>
+    <div role="group" aria-label={t("翻页")} className="contents lg:hidden">
+      <button type="button" className={`${arrow} portrait:row-start-1 portrait:mb-4 landscape:col-start-2 landscape:row-start-1 landscape:self-end`}
+        aria-label={t("上一页")} disabled={current <= 0} onClick={() => onSelect(current - 1)}><ArrowUp size={20} /></button>
+      <span aria-live="polite" className="whitespace-nowrap text-xs text-muted portrait:row-start-4 portrait:mt-1.5 landscape:col-start-2 landscape:row-start-2">{current + 1} / {total}</span>
+      <button type="button" className={`${arrow} portrait:row-start-3 portrait:mt-4 landscape:col-start-2 landscape:row-start-3 landscape:self-start`}
+        aria-label={t("下一页")} disabled={current >= total - 1} onClick={() => onSelect(current + 1)}><ArrowDown size={20} /></button>
     </div>
   );
 }

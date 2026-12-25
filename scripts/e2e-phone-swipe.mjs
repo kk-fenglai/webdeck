@@ -246,11 +246,11 @@ try {
     }
     await s.context.close();
   }
-  for (const [name, viewport] of [...PHONES, ["small phone", { width: 320, height: 480 }]]) {
+  for (const [name, viewport] of [...PHONES, ["small phone", { width: 320, height: 480 }], ["small phone on its side", { width: 568, height: 320 }], ["upright tablet", { width: 768, height: 1024 }]]) {
     const s = await studio(viewport), at = `buttons, ${name}`;
     check(`${at}: none beside the web page`, await pager(s).count(), 0);
     check(`web page, ${name}: no section list over it`, await s.slides.locator(".wd-nav").isVisible(), false);
-    if (out) await s.page.screenshot({ path: join(out, `web-${name.replace(" ", "-")}.png`) });
+    if (out) await s.page.screenshot({ path: join(out, `web-${name.replaceAll(" ", "-")}.png`) });
     await view(s, "Slides");
     await s.page.waitForTimeout(500);
     await s.find();
@@ -258,11 +258,30 @@ try {
     const picked = () => s.page.evaluate(() => [...document.querySelectorAll("aside nav button")].findIndex((b) => b.getAttribute("aria-current") === "true") + 1);
     const state = async () => `${await s.shown()}, ${await picked()}, ${await pager(s).locator("span").textContent()}, ${await up.isEnabled()}, ${await down.isEnabled()}`;
     const press = async (b) => { const r = await b.boundingBox(); await s.page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2); await s.page.waitForTimeout(200); };
-    const [a, b, group, slide] = await Promise.all([up, down, pager(s), s.page.locator("iframe")].map((l) => l.boundingBox()));
+    const number = pager(s).locator("span");
+    const places = () => Promise.all([up, down, number, s.page.locator("iframe"), s.page.locator("main")].map(async (l) => {
+      const { x, y, width, height } = await l.boundingBox();
+      return { left: x, top: y, right: x + width, bottom: y + height, width, height, x: x + width / 2, y: y + height / 2 };
+    }));
+    const near = (a, b, by = 1.5) => Math.abs(a - b) <= by;
+    const [a, b, n, slide, main] = await places();
+    const upright = viewport.height > viewport.width;
     check(`${at}: each is at least 44 pixels`, Math.min(a.width, a.height, b.width, b.height) >= 44, true);
-    check(`${at}: they stand clear of the slide`, group.x >= slide.x + slide.width || group.y >= slide.y + slide.height, true);
-    check(`${at}: at the bottom right, inside the screen`, b.x > viewport.width / 2 && b.y > viewport.height / 2 && b.x + b.width <= viewport.width && b.y + b.height <= viewport.height, true);
-    if (out) await s.page.screenshot({ path: join(out, `buttons-${name.replace(" ", "-")}.png`) });
+    if (upright) {
+      check(`${at}: the up arrow is centred 16 pixels above the slide`, near(a.x, slide.x) && near(slide.top - a.bottom, 16), true);
+      check(`${at}: the down arrow is centred 16 pixels below it`, near(b.x, slide.x) && near(b.top - slide.bottom, 16), true);
+      check(`${at}: the number is under the down arrow`, near(n.x, b.x) && n.top >= b.bottom && n.top - b.bottom <= 8, true);
+      check(`${at}: the slide is as wide as the screen allows`, near(slide.width, viewport.width - 32), true);
+    } else {
+      check(`${at}: the arrows stand 16 pixels to the right of the slide, the number between them`, near(a.left - slide.right, 16) && near(b.left, a.left) && near(n.x, a.x) && n.top >= a.bottom && b.top >= n.bottom, true);
+      check(`${at}: and are centred on its height`, near((a.top + b.bottom) / 2, slide.y), true);
+      check(`${at}: the slide is as high as the screen allows`, slide.height >= viewport.height - 52 - 56 - 16 - 32 - 1, true);
+    }
+    // the canvas starts below the row with the choice of view, 56 pixels high
+    check(`${at}: together they are in the middle of the canvas`, near(upright ? (a.top + n.bottom) / 2 : slide.y, (main.top + 56 + main.bottom) / 2, 2) && near(upright ? slide.x : (slide.left + a.right) / 2, main.x, 2), true);
+    check(`${at}: all of it is inside the screen`, Math.min(a.top, slide.top) >= main.top + 56 && Math.max(n.bottom, b.bottom, slide.bottom) <= viewport.height && slide.left >= 0 && a.right <= viewport.width, true);
+    check(`${at}: read in the order previous, number, next`, await pager(s).evaluate((g) => [...g.children].map((e) => e.getAttribute("aria-label") ?? "number").join()), "Previous slide,number,Next slide");
+    if (out) await s.page.screenshot({ path: join(out, `buttons-${name.replaceAll(" ", "-")}.png`) });
     check(`${at}: on the first slide only the next one can be had`, await state(), "1, 0, 1 / 4, false, true");
     await press(up);
     check(`${at}: a press on the grey one changes nothing`, await s.shown(), 1);
@@ -277,10 +296,9 @@ try {
     const cdp = await s.context.newCDPSession(s.page);
     await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
     await s.page.waitForTimeout(200);
-    const low = await down.boundingBox();
-    check(`${at}: above the bar at the bottom of an iPhone`, low.y + low.height <= viewport.height - 34, true);
+    check(`${at}: above the bar at the bottom of an iPhone`, Math.max(...(await places()).slice(0, 4).map((p) => p.bottom)) <= viewport.height - 34, true);
     await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: {} });
-    if (name !== "small phone") {
+    if (PHONES.some(([n]) => n === name)) {
       const text = await s.slides.getByText("Write to us.").boundingBox();
       await s.page.touchscreen.tap(text.x + 10, text.y + text.height / 2);
       await s.page.keyboard.press("End");
@@ -297,6 +315,18 @@ try {
         check(`${at}: previous after ${label.toLowerCase()}`, await state(), "3, 3, 3 / 4, true, true");
       }
     }
+    await s.context.close();
+  }
+  {
+    const s = await studio(PHONES[0][1]);
+    await view(s, "Slides");
+    await s.page.waitForTimeout(500);
+    await s.find();
+    await s.swipe(-140);
+    await s.slides.evaluate(() => { window.same = true; });
+    await s.page.setViewportSize(PHONES[1][1]);
+    await s.page.waitForTimeout(300);
+    check("turning the phone: the same slide, not loaded again", `${await s.shown()}, ${await s.slides.evaluate(() => window.same)}`, "2, true");
     await s.context.close();
   }
   {
