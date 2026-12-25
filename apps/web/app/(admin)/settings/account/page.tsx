@@ -22,13 +22,11 @@ export async function generateMetadata() { return { title: (await getI18n()).t("
 export const dynamic = "force-dynamic";
 
 const EMAIL_NOTES: Record<string, string> = {
-  sent: "确认邮件已发出。打开新邮箱里的链接后，登录邮箱才会修改。",
-  changed: "登录邮箱已修改。以后请用新邮箱登录。",
+  sent: "确认邮件已发出。打开新邮箱里的链接并点「确认修改」后，登录邮箱才会修改。",
   wrong: "当前密码不正确。",
-  invalid: "这个邮箱地址无效，或者确认链接已经失效。",
+  invalid: "这个邮箱地址无效。",
   same: "新邮箱和现在的登录邮箱相同。",
   taken: "这个邮箱已经被另一个账号使用。",
-  expired: "确认链接已过期，请重新发起修改。",
   send: "确认邮件发送失败，请稍后再试。",
   unsure: "不确定确认邮件有没有发出去。请先看看新邮箱，也看看垃圾邮件；没有收到，就取消修改后再试一次。",
 };
@@ -107,7 +105,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
             ) : (
               <DialogButton label={t("修改")} title={t("修改登录邮箱")} defaultOpen={Boolean(emailFailed)}>
                 <form action={requestEmailChange} className="space-y-5">
-                  <p className="text-[13px] leading-[1.5] text-muted">{t("现在用 {email} 登录。改成新邮箱前，要先打开发到新邮箱的确认链接。", { email: m.user.email })}</p>
+                  <p className="text-[13px] leading-[1.5] text-muted">{t("现在用 {email} 登录。改成新邮箱前，要先打开发到新邮箱的链接，并点「确认修改」。", { email: m.user.email })}</p>
                   {emailFailed && <p className="note-warn">{emailNote}</p>}
                   <Field label={t("新邮箱")}><input name="email" type="email" className="input" autoComplete="email" required autoFocus /></Field>
                   {hasPassword && <Field label={t("当前密码")}><input name="current" type="password" className="input" autoComplete="current-password" required /></Field>}
@@ -120,6 +118,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
             <span className="text-text">{hasPassword ? "••••••••" : t("未设置")}</span>
             <DialogButton label={t(hasPassword ? "修改" : "设置")} title={t(hasPassword ? "修改密码" : "设置密码")} defaultOpen={Boolean(pwError)}>
               <form action={setPassword} className="space-y-5">
+                <p className="text-[13px] leading-[1.5] text-muted">{t("保存后，其他设备都要重新登录，这台设备不用。")}</p>
                 {pwError && <p className="note-warn">{pwError}</p>}
                 {hasPassword && <Field label={t("当前密码")}><input name="current" type="password" className="input" autoComplete="current-password" required autoFocus /></Field>}
                 <Field label={t("新密码（至少 {n} 位）", { n: PASSWORD_MIN })}><input name="password" type="password" className="input" minLength={PASSWORD_MIN} autoComplete="new-password" required /></Field>

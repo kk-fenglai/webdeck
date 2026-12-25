@@ -74,7 +74,7 @@ test("the mails about a new sign-in address show names and addresses as text", a
   onlyText((await as("boss", () => account.requestEmailChange(form({ email: "next@example.com" })))).mails[0], 1);
   const { token, hash, expiresAt } = newEmailChange(new Date());
   await db.insert(users).values({ email: "old@example.com", pendingEmail: "<b>MARK</b>@example.com", pendingEmailHash: hash, pendingEmailExpires: expiresAt });
-  onlyText((await as("boss", () => confirm.GET(new NextRequest(`http://localhost:3000/api/account/confirm-email?token=${token}`)))).mails[0], 0);
+  onlyText((await as("boss", () => confirm.POST(new NextRequest("http://localhost:3000/api/account/confirm-email", { method: "POST", body: form({ token }) })))).mails[0], 0);
 });
 
 test("the mail about a visit shows what the visitor and the title say as text, each in its own line", async () => {

@@ -11,6 +11,12 @@ import type { OwnUrl } from "@/lib/urls";
 import { logFailure, printWithoutContent, withCode } from "@/lib/errors";
 import { verifyUserPassword } from "@/lib/password";
 
+declare module "next-auth" {
+  interface User { sessionVersion?: number | null }
+  /** The version its sign-in was made at. Whether that still counts is for currentUser to say. */
+  interface Session { sessionVersion?: number }
+}
+
 // Auth.js prints an error's SQL, email address and token, and so does Next.js for one that nobody caught. Both print only its kind and place.
 printWithoutContent(AuthError, "AuthError");
 
@@ -30,7 +36,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         if (!email || !password) return null;
         const [u] = await db.select().from(users).where(eq(users.email, email)).limit(1);
         if (!u || !(await verifyUserPassword(password, u.passwordHash))) return null;
-        return { id: u.id, email: u.email, name: u.name };
+        return { id: u.id, email: u.email, name: u.name, sessionVersion: u.sessionVersion };
       },
     }),
     Resend({
@@ -59,12 +65,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
   callbacks: {
+    // `user` is there only when someone signs in. Anyone holding a cookie can have it renewed, so a renewal keeps the version it came with.
     jwt({ token, user }) {
-      if (user?.id) token.sub = user.id;
+      if (user?.id) {
+        token.sub = user.id;
+        token.sessionVersion = user.sessionVersion ?? 0;
+      }
       return token;
     },
     session({ session, token }) {
       if (token.sub) session.user.id = token.sub;
+      // cookies made before there were versions have none
+      session.sessionVersion = typeof token.sessionVersion === "number" ? token.sessionVersion : 0;
       return session;
     },
   },
