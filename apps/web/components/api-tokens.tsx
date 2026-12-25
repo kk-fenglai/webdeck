@@ -5,6 +5,7 @@ import { useLang, useT } from "@/components/i18n";
 import { CopyButton } from "@/components/client";
 import { SettingsRow, SettingsSection, smallBtn } from "@/components/settings-list";
 import { createApiToken, revokeApiToken } from "@/app/(admin)/settings/token-actions";
+import { connectWith } from "@/lib/connector/connect";
 import { msg, sentence, type Message } from "@/lib/i18n/errors";
 
 export type TokenRow = { id: string; name: string; prefix: string; createdAt: string; lastUsedAt: string | null };
@@ -39,7 +40,7 @@ export function ApiTokens({ space, tokens, endpoint }: { space: string; tokens: 
     await revokeApiToken(id);
     router.refresh();
   };
-  const command = fresh ? `claude mcp add --transport http allpage ${endpoint} --header "Authorization: Bearer ${fresh}"` : "";
+  const command = fresh ? connectWith(endpoint, fresh).claudeCode : "";
 
   return (
     <SettingsSection title={t("访问令牌")} description={t("让 Claude 以你的身份新建、修改和发布你的网页。令牌等同于你本人，不要交给别人，也不要放进代码仓库。")}>
