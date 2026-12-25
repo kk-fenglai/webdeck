@@ -37,6 +37,7 @@ const says = (name: string, ok: unknown, said?: unknown) => { check(name, ok, sa
 const reads = async (theme: string, lang: string, screen: string, viewport: { width: number; height: number }) => {
   const zh = lang !== "en", page = await browser.newPage({ viewport });
   await show(page, page1(deck(LONG.map(([, md]) => md(zh)), zh), theme, lang), "?mode=present");
+  await page.waitForTimeout(500); // pictures that arrive late are measured 200 ms after the last one
   for (const [i, [name]] of LONG.entries()) {
     const at = `${theme} ${lang} ${screen} ${name}`;
     expected += 4;

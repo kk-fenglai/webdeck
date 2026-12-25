@@ -154,9 +154,9 @@
     return brief((e.closest("li,p,h1,h2,h3,h4,h5,h6,blockquote,figcaption") || e).textContent);
   }
   /** The topmost thing that ends below `limit`: where it starts, what it is ("line", "picture" or "chart") and a line's text. */
-  function firstBelow(s, limit) {
+  function firstBelow(s, limit, all) {
     var first = null;
-    parts(s).forEach(function (p) {
+    (all || parts(s)).forEach(function (p) {
       if (p.bottom <= limit + 1 || placed(p.owner, s)) return;
       var row = p.owner.closest("tr"), top = p.top, what = "line", text;
       if (row) { top = p.y(row.getBoundingClientRect().top); text = named(p.owner); if (!text) what = "picture"; }
@@ -179,8 +179,8 @@
     });
     return first;
   }
-  function firstWide(s) {
-    var p = parts(s).filter(function (p) { return p.node.nodeType === 3 && (p.left < -1 || p.right > W + 1) && !placed(p.owner, s); })[0];
+  function firstWide(s, all) {
+    var p = all.filter(function (p) { return p.node.nodeType === 3 && (p.left < -1 || p.right > W + 1) && !placed(p.owner, s); })[0];
     return p ? named(p.owner) : null;
   }
   /** Runs `fn` with every slide laid out as 1280×720, and puts the page back as it was before anything is painted. */
@@ -201,8 +201,8 @@
   function unfit() {
     return laidOut(function () {
       return slides.map(function (s, i) {
-        var below = firstBelow(s, foot(s));
-        return { slide: i + 1, below: below && { what: below.what, text: below.text }, wide: firstWide(s) };
+        var all = parts(s), below = firstBelow(s, foot(s), all);
+        return { slide: i + 1, below: below && { what: below.what, text: below.text }, wide: firstWide(s, all) };
       }).filter(function (u) { return u.below !== null || u.wide !== null; });
     });
   }
@@ -526,11 +526,17 @@
   window.addEventListener("afterprint", function () { if (printed) printed.slide.scrollTop = printed.at; printed = null; });
 
   deck.addEventListener("scroll", function () { if (mode === "present") showBelow(); }, { capture: true, passive: true });
-  // a font or a picture that arrives late changes how much there is
-  deck.addEventListener("load", fitSlides, true);
+  // A font or a picture that arrives late changes how much there is. Those that arrive together are measured once, and not
+  // while the reader is scrolling: measuring would stop the slide under the wheel or the finger.
+  var late = null;
+  function fitLate() { clearTimeout(late); late = setTimeout(function () { late = null; fitSlides(); }, 200); }
+  ["wheel", "touchstart", "touchmove", "scroll"].forEach(function (type) {
+    deck.addEventListener(type, function () { if (late !== null) fitLate(); }, { capture: true, passive: true });
+  });
+  deck.addEventListener("load", fitLate, true);
   if (document.fonts) {
-    document.fonts.ready.then(fitSlides);
-    document.fonts.addEventListener("loadingdone", fitSlides);
+    document.fonts.ready.then(fitLate);
+    document.fonts.addEventListener("loadingdone", fitLate);
   }
 
   // ---- boot ----
