@@ -5,7 +5,7 @@ const W = "apps/web/", TEST = `${W}lib/connector/connect.test.ts`, UI = `${W}com
 const run = () => { const { status, stdout } = spawnSync("node", ["--no-wasm-code-gc", "--import", "tsx", "--test", "--test-reporter=tap", TEST], { encoding: "utf8" }); return { status, why: stdout.match(/error: (?:\|-\n\s+)?(.*)/)?.[1] }; };
 const swap = (from, to) => (s) => { if (s.split(from).length !== 2) throw new Error(`not there once: ${from}`); return s.replace(from, () => to); };
 const cases = [
-  ["the settings do not show the address", UI, swap('<Copied text={endpoint} label={t("复制地址")} />', "")],
+  ["the settings do not show the address", UI, swap('<code className="mt-1 block break-all text-text">{endpoint}</code>', "")],
   ["the settings show another address", `${W}app/(admin)/settings/account/page.tsx`, swap('appUrl("/api/mcp")', 'appUrl("/api/mcp/files")')],
   ["the header is not shown", UI, swap('      <Copied text={header} label={t("复制请求头")} />\n', "")],
   ["the header without Bearer", WITH, swap("Authorization: Bearer ${token}", "Authorization: ${token}")],

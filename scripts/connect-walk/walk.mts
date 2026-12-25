@@ -25,7 +25,8 @@ for (const [engine, type] of Object.entries(browsers)) {
     const w = WORDS[lang], name = `${engine} ${view}-${lang}`;
     const context = await browser.newContext({ viewport: view === "phone" ? { width: 390, height: 844 } : { width: 1366, height: 900 }, deviceScaleFactor: view === "phone" ? 2 : 1, reducedMotion: "reduce" });
     await context.addCookies([["lang", lang], ["tz", "UTC"], [COOKIE, await encode({ token: { sub: "mei", sessionVersion: 0 }, secret: process.env.AUTH_SECRET!, salt: COOKIE })]].map(([n, value]) => ({ name: n, value, url: SITE })));
-    await context.addInitScript({ content: "window.taken = []; { const c = navigator.clipboard, w = c.writeText.bind(c); c.writeText = async (t) => { window.taken.push(t); try { await w(t); } catch (e) { window.refused = String(e); } }; }" });
+    await context.addInitScript({ content: "window.taken = []; { const c = navigator.clipboard, w = c.writeText.bind(c); c.writeText = async (t) => { await w(t); window.taken.push(t); }; } document.addEventListener('copy', () => { const f = document.activeElement; window.taken.push(f.value.slice(f.selectionStart, f.selectionEnd)); });" });
+    if (engine === "chromium") await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     const page = await context.newPage(), section = page.locator("section", { has: page.locator("#token-name") });
     const shot = async (when: string) => {
       if (engine !== "chromium") return;
@@ -36,7 +37,7 @@ for (const [engine, type] of Object.entries(browsers)) {
     /** Presses the button and says what went to the clipboard; the value shown beside it has to be the same. */
     const copies = async (label: string) => {
       // the row itself: its button is called something else for a moment after the press
-      const row = (await section.getByRole("button", { name: label, exact: true }).locator("xpath=..").elementHandle())!;
+      const row = (await section.getByRole("button", { name: label, exact: true }).locator("xpath=ancestor::div[.//code][1]").elementHandle())!;
       const shown = await (await row.$("code"))!.innerText(), button = (await row.$("button"))!;
       await button.click();
       await page.waitForFunction(([b, copied]) => (b as HTMLElement).textContent === copied, [button, w.copied] as const, { timeout: 5000 });
@@ -62,9 +63,7 @@ for (const [engine, type] of Object.entries(browsers)) {
       check(`${name}: nothing sticks out`, narrow && await fits(page));
       check(`${name}: what was copied connects`, await lists(header.shown) === 200);
       if (engine === "chromium") {
-        await page.evaluate(() => { const t = document.createElement("textarea"); t.id = "paste"; document.body.append(t); t.focus(); });
-        await page.keyboard.press("ControlOrMeta+V");
-        check(`${name}: and pastes`, await page.inputValue("#paste") === header.shown);
+        check(`${name}: and is in the clipboard`, await page.evaluate(() => navigator.clipboard.readText()) === header.shown);
       }
       check(`${name}: no app is named but Claude Code`, !/千问|Qwen/i.test(await section.innerText()));
       await page.reload({ waitUntil: "networkidle" });

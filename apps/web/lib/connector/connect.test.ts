@@ -23,7 +23,7 @@ before(async () => {
 
 const within = (node: unknown): ReactElement[] => (Array.isArray(node) ? node.flatMap(within) : isValidElement<{ children?: unknown }>(node) ? [node, ...within(node.props.children)] : []);
 /** What a part of the settings offers to copy. */
-const offered = (part: ReactElement) => [...renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never }, part)).matchAll(/<code class="min-w-0 break-all">(.*?)<\/code>/g)].map((m) => decodeEntities(m[1]));
+const offered = (part: ReactElement) => [...renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never }, part)).matchAll(/<code[^>]*>(.*?)<\/code>/g)].map((m) => decodeEntities(m[1]));
 
 /** Sends the messages of an MCP client over Streamable HTTP to the route at `address`, with `header` as it was copied. */
 async function app(address: string, header?: string) {

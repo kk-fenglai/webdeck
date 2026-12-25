@@ -63,7 +63,9 @@ export function ApiTokens({ space, tokens, endpoint }: { space: string; tokens: 
 
   return (
     <SettingsSection title={t("访问令牌")} description={t("让支持 MCP 的 AI 应用以你的身份新建、修改和发布你的网页。令牌等同于你本人，不要交给别人，也不要放进代码仓库。")}>
-      <SettingsRow label={t("接口地址")} sub={t("在 AI 应用里添加 MCP 服务时填这个地址，类型选 Streamable HTTP。")}><Copied text={endpoint} label={t("复制地址")} /></SettingsRow>
+      <SettingsRow label={t("接口地址")} sub={<>{t("在 AI 应用里添加 MCP 服务时填这个地址，类型选 Streamable HTTP。")}<code className="mt-1 block break-all text-text">{endpoint}</code></>}>
+        <CopyButton text={endpoint} label={t("复制地址")} className={smallBtn} />
+      </SettingsRow>
       {fresh && <NewToken token={fresh} endpoint={endpoint} />}
       {tokens.map((k) => (
         <SettingsRow key={k.id} label={<>{k.name} <code className="text-muted">{k.prefix}…</code></>}
