@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { buildDeck } from "./markdown";
 import { RUNTIME_CSS } from "./runtime.generated";
 import { themeCss } from "./theme-css";
 import { DEFAULT_THEME, splitThemeCss, themeIndex, themesByFormality } from "./themes";
@@ -13,6 +14,17 @@ test("the metadata module carries no CSS", () => {
 test("themeCss returns the theme's own rules", () => {
   assert.ok(themeCss("signal").includes('[data-theme="signal"]'));
   assert.equal(themeCss("nope"), themeCss(DEFAULT_THEME));
+});
+
+test("a page made with an adapted theme names the holder of its copyright and where it is from", () => {
+  const notice = readFileSync(new URL("../../../themes/NOTICE", import.meta.url), "utf8");
+  const holder = notice.split("beautiful-html-templates\n---").at(-1)!.match(/^Copyright \(c\) (.+)$/m)![1];
+  const adapted = themeIndex.filter((t) => t.source);
+  assert.equal(adapted.length, 8);
+  for (const { slug } of adapted) {
+    const { html } = buildDeck(`---\ntheme: ${slug}\n---\n\n# Title`, { for: "readers", themeCss });
+    assert.ok(html.includes(`© ${holder}, MIT License, https://github.com/zarazhangrui/beautiful-html-templates`), slug);
+  }
 });
 
 test("themesByFormality orders formal first and keeps index order within a level", () => {
