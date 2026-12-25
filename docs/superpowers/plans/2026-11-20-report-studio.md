@@ -18,7 +18,7 @@
 - `WEBDECK_AI_MOCK=1` 下全流程可跑，模拟输出至少含一张图表和一个 `[[待补充：…]]`。
 - 文案规则复用 `apps/web/lib/ai/style-rules.ts` 的 `COPY_RULES`；生成结果用 `findStyleProblems` 检查。
 - 外贸方案（`kind = "proposal"`）行为不变：`/decks` 只列 proposal，旧权限规则（创建人和管理员）不变，`npm run verify:themes` 仍全过。
-- 密钥规则见 `~/.claude/CLAUDE.md`：不读 `.env*`、不打印密钥。测试账号 `test@gmail.com` / `test1234` 只出现在仅本地生效的脚本或文件里，不进入会发布到生产的代码。
+- 密钥规则见 `~/.claude/CLAUDE.md`：不读 `.env*`、不打印密钥。本地测试账号只出现在仅本地生效的脚本或文件里，不进入会发布到生产的代码。
 - 可单测的逻辑放在不依赖 `@/lib/db` 的纯模块里，用相对路径 import，测试文件与模块同目录，命名 `*.test.ts`。
 - **汇报界面只用黑白两色（用户补充要求）。** `/reports` 下的全部页面、`report-studio.tsx`、`share-dialog.tsx`、部门设置页：颜色只能是 `#000`、`#fff`（Tailwind 用 `black`/`white`，或 `ink`/`card` 当且仅当它们就是这两个值），不用灰色、强调色、阴影、渐变、圆角大于 4px。层次靠字重、字号、留白、1px 黑线、黑底反白；禁用状态用虚线边框。预览 iframe 里的汇报网页不受此限。界面元素能少则少。
 - 每个任务结束跑 `npm test`、`npm run typecheck -w web`、`npm run lint -w web`（不新增警告）。
@@ -681,7 +681,7 @@ npm run lint:themes
 CHROMIUM_PATH=… npm run verify:themes
 npm run typecheck -w web && npm run lint -w web && npm run build
 WEBDECK_AI_MOCK=1 npm run dev   # 另一个终端
-E2E_EMAIL=test@gmail.com E2E_PASSWORD=test1234 CHROMIUM_PATH=… node scripts/e2e-report.mjs
+E2E_EMAIL=… E2E_PASSWORD=… CHROMIUM_PATH=… node scripts/e2e-report.mjs
 ```
 Expected: 全部通过；e2e 输出 `firstSlideMs` 小于 3000（模拟模式）。外贸方案编辑、生成、发布手动回归一遍。
 

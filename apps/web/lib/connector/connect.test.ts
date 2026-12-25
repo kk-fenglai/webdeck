@@ -1,22 +1,29 @@
-// An AI app that knows nothing of Allpage but what the settings give: an address and one header.
+// An AI app that knows nothing of Allpage but what the settings show: an address and one header.
 import { actAs } from "../test-session";
 import { migrated } from "../db/test-db";
 import test, { before } from "node:test";
 import assert from "node:assert/strict";
+import { createElement, isValidElement, type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { NextRequest } from "next/server";
+import { decodeEntities } from "@webdeck/deck";
+import { ApiTokens, NewToken } from "@/components/api-tokens";
 import { db } from "../db";
 import { apiTokens, members, orgs, users } from "../db/schema";
-import { appUrl } from "../urls";
-import { connectWith } from "./connect";
 
-let tokens: typeof import("../../app/(admin)/settings/token-actions");
+let tokens: typeof import("../../app/(admin)/settings/token-actions"), Account: typeof import("../../app/(admin)/settings/account/page").default;
 before(async () => {
   await migrated();
-  tokens = await import("../../app/(admin)/settings/token-actions");
+  [tokens, { default: Account }] = await Promise.all([import("../../app/(admin)/settings/token-actions"), import("../../app/(admin)/settings/account/page")]);
   await db.insert(users).values({ id: "lin", email: "lin@example.com" });
   await db.insert(orgs).values({ id: "org", name: "Kaiyue", slug: "kaiyue" });
   await db.insert(members).values({ orgId: "org", userId: "lin", role: "rep" });
 });
+
+const within = (node: unknown): ReactElement[] => (Array.isArray(node) ? node.flatMap(within) : isValidElement<{ children?: unknown }>(node) ? [node, ...within(node.props.children)] : []);
+/** What a part of the settings offers to copy. */
+const offered = (part: ReactElement) => [...renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never }, part)).matchAll(/<code class="min-w-0 break-all">(.*?)<\/code>/g)].map((m) => decodeEntities(m[1]));
 
 /** Sends the messages of an MCP client over Streamable HTTP to the route at `address`, with `header` as it was copied. */
 async function app(address: string, header?: string) {
@@ -33,10 +40,15 @@ async function app(address: string, header?: string) {
   };
 }
 
-test("the address and the header are all an app needs, until the token is revoked", async () => {
-  const address = appUrl("/api/mcp"), { value } = await actAs("lin", () => tokens.createApiToken("org", "an app"));
+test("the address and the header the settings show are all an app needs, until the token is revoked", async () => {
+  const settings = (await actAs("lin", () => Account({ searchParams: Promise.resolve({}) }))).value;
+  const shown = within(settings).find((e) => e.type === ApiTokens)!, { endpoint } = shown.props as { endpoint: string };
+  const { value } = await actAs("lin", () => tokens.createApiToken("org", "an app"));
   assert.ok(value?.ok);
-  const { header, claudeCode } = connectWith(address, value.token);
+  const [address, ...more] = offered(shown);
+  assert.deepEqual([address, more], [endpoint, []], "the address is there before there is a token");
+  const [token, header, claudeCode] = offered(createElement(NewToken, { token: value.token, endpoint }));
+  assert.equal(token, value.token);
   const asks = await app(address, header);
 
   const hello = await asks("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "an app", version: "1" } });
@@ -46,7 +58,7 @@ test("the address and the header are all an app needs, until the token is revoke
   assert.ok(tools.some((t: { name: string }) => t.name === "list_pages"));
   const pages = await asks("tools/call", { name: "list_pages", arguments: {} });
   assert.deepEqual([pages.status, pages.body.result.isError, JSON.parse(pages.body.result.content[0].text)], [200, undefined, []]);
-  assert.ok(claudeCode.includes(` ${address} `) && claudeCode.endsWith(`"${header}"`), "Claude Code gets the same two");
+  assert.ok(claudeCode.startsWith("claude mcp add ") && claudeCode.includes(` ${address} `) && claudeCode.endsWith(`"${header}"`), "Claude Code gets the same two");
 
   const [{ id }] = await db.select({ id: apiTokens.id }).from(apiTokens);
   await actAs("lin", () => tokens.revokeApiToken(id));

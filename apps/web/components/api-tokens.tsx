@@ -10,9 +10,29 @@ import { msg, sentence, type Message } from "@/lib/i18n/errors";
 
 export type TokenRow = { id: string; name: string; prefix: string; createdAt: string; lastUsedAt: string | null };
 
+/** A value to take into another app, as it goes in there, with its button. */
+function Copied({ text, label }: { text: string; label: string }) {
+  return <div className="flex flex-wrap items-center gap-2"><code className="min-w-0 break-all">{text}</code><CopyButton text={text} label={label} className={smallBtn} /></div>;
+}
+
+/** What a new token connects with: any app that takes a header, and Claude Code with one command. */
+export function NewToken({ token, endpoint }: { token: string; endpoint: string }) {
+  const t = useT(), { header, claudeCode } = connectWith(endpoint, token);
+  return (
+    <div className="my-3 space-y-3 rounded-2xl bg-surface px-4 py-3 text-[14px]">
+      <p className="font-semibold">{t("令牌只显示这一次，请现在复制。")}</p>
+      <Copied text={token} label={t("复制令牌")} />
+      <p className="text-muted">{t("在 AI 应用里填好接口地址，再加上这个请求头：")}</p>
+      <Copied text={header} label={t("复制请求头")} />
+      <p className="text-muted">{t("在 Claude Code 里接入，执行这条命令：")}</p>
+      <Copied text={claudeCode} label={t("复制命令")} />
+    </div>
+  );
+}
+
 /**
- * A member's access tokens for the Claude connector. A new token is shown once, with the command that connects
- * Claude Code to this Allpage; after that only its first characters are known.
+ * The address of the connector, and a member's access tokens for it. A new token is shown once, ready to be copied into
+ * an app; after that only its first characters are known.
  */
 export function ApiTokens({ space, tokens, endpoint }: { space: string; tokens: TokenRow[]; endpoint: string }) {
   const t = useT();
@@ -36,22 +56,15 @@ export function ApiTokens({ space, tokens, endpoint }: { space: string; tokens: 
     router.refresh();
   };
   const revoke = async (id: string) => {
-    if (!window.confirm(t("撤销后，用这个令牌接入的 Claude 立刻不能再访问。确定撤销？"))) return;
+    if (!window.confirm(t("撤销后，用这个令牌接入的应用立刻不能再访问。确定撤销？"))) return;
     await revokeApiToken(id);
     router.refresh();
   };
-  const command = fresh ? connectWith(endpoint, fresh).claudeCode : "";
 
   return (
-    <SettingsSection title={t("访问令牌")} description={t("让 Claude 以你的身份新建、修改和发布你的网页。令牌等同于你本人，不要交给别人，也不要放进代码仓库。")}>
-      {fresh && (
-        <div className="my-3 space-y-3 rounded-2xl bg-surface px-4 py-3 text-[14px]">
-          <p className="font-semibold">{t("令牌只显示这一次，请现在复制。")}</p>
-          <div className="flex flex-wrap items-center gap-2"><code className="min-w-0 break-all">{fresh}</code><CopyButton text={fresh} label={t("复制令牌")} className={smallBtn} /></div>
-          <p className="text-muted">{t("在 Claude Code 里接入，执行这条命令：")}</p>
-          <div className="flex flex-wrap items-center gap-2"><code className="min-w-0 break-all">{command}</code><CopyButton text={command} label={t("复制命令")} className={smallBtn} /></div>
-        </div>
-      )}
+    <SettingsSection title={t("访问令牌")} description={t("让支持 MCP 的 AI 应用以你的身份新建、修改和发布你的网页。令牌等同于你本人，不要交给别人，也不要放进代码仓库。")}>
+      <SettingsRow label={t("接口地址")} sub={t("在 AI 应用里添加 MCP 服务时填这个地址，类型选 Streamable HTTP。")}><Copied text={endpoint} label={t("复制地址")} /></SettingsRow>
+      {fresh && <NewToken token={fresh} endpoint={endpoint} />}
       {tokens.map((k) => (
         <SettingsRow key={k.id} label={<>{k.name} <code className="text-muted">{k.prefix}…</code></>}
           sub={<>{t("创建于 {date}", { date: k.createdAt })} · {k.lastUsedAt ? t("最后使用 {date}", { date: k.lastUsedAt }) : t("还没有用过")}</>}>

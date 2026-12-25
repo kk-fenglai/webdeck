@@ -23,7 +23,7 @@
 - 权限检查不变：汇报用 `requireLevel` / `can()`，方案用 `ownDeck`。
 - 地址不变：`/decks/<id>`、`/reports/<id>`，以及它们的 `?tab=` 参数（提醒邮件会链到 `?tab=analytics`）。
 - 这台机器内存 3.7 GB。构建前先跑 `free -m`，available 低于 1.5 GB 就不构建。同一时间只跑一个构建，并套上 `systemd-run --user --scope -q -p MemoryMax=1500M -p MemorySwapMax=256M -p CPUWeight=30`。子代理不能并行构建。
-- 本地测试账号 `test@gmail.com` / `test1234` 只能出现在环境变量或本地文件里，不要写进代码。
+- 本地测试账号只能出现在环境变量或本地文件里，不要写进代码。
 - 每个任务的检查：`npm test`（在仓库根目录）、`npm run typecheck -w web`、`npm run lint -w web`，以及本任务指定的主题检查和截图。
 
 ## Review Focus
@@ -156,7 +156,7 @@ Run: 同 Step 2。Expected: PASS。
 
 改之前先在 `main` 分支截一张落地页的图，改之后再截一张，用 1280×800 和 390×844 两个尺寸，存到 scratchpad。
 
-Run: 用一个只放在 scratchpad 里的 Playwright 脚本截 `http://100.79.95.29:3000/`，前后两张图并排人工对比。
+Run: 用一个只放在 scratchpad 里的 Playwright 脚本截开发服务器的首页，前后两张图并排人工对比。
 Expected: 前后外观一致。
 
 - [ ] **Step 8: 跑全部检查并提交**
@@ -578,7 +578,7 @@ Expected: 通过，`firstSlideMs` 和之前在同一个量级（约 1.5 秒）�
 - 数据面板
 - "更多"菜单
 - 抽屉
-- 只有查看权限的账号打开汇报（Review Focus 2）。可以用 `test2@gmail.com` 加分享设置造出这个场景。
+- 只有查看权限的账号打开汇报（Review Focus 2）。可以用另一个本地测试账号加分享设置造出这个场景。
 
 - [ ] **Step 4: Commit** `feat(studio): reports open in the shared studio`
 
