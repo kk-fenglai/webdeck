@@ -62,7 +62,7 @@ _2026-11-01 · 基于公开资料的桌面研究，供 WebDeck 定位参考_
 1. **做 Agent 生态的"标准运行时 + 发布层"，而不是另一个生成器。**
    现在几十个 HTML PPT skill 各自输出各自的 HTML，没有标准。WebDeck 可以成为它们共同的目标格式：一个 `<section class="slide">` 约定 + 一个零依赖运行时（放映 / 文章模式 / 备注 / 打印 / 事件）+ `webdeck publish` 一键发布成链接并带统计。类比：这些 skill 是 Next.js，WebDeck 是 Vercel。
    - 切入方式：把 WebDeck 本身做成一个 Claude Code skill / MCP，让 Claude Code 用户一句话生成 → 发布 → 拿到链接。
-   - 护城河：格式开放（MIT）、本地文件优先、随时能导出 PPTX/PDF，不怕"平台关停"。
+   - 护城河：格式开放、本地文件优先、随时能导出 PPTX/PDF，不怕"平台关停"。
 
 2. **垂直场景：售前 / 销售方案的"汇报即链接"。**
    Davin 本人就是售前，最清楚：方案是发给客户看的，想知道客户看没看、看了哪页；客户最后又经常要 PPTX。这正好对应 WebDeck 的三件事：AI 生成、链接 + 统计、PPTX 导出兜底。先在 Sunmi 的真实客户方案上用起来，拿到第一手反馈。

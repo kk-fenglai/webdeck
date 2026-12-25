@@ -1,4 +1,5 @@
 /* monochrome theme. Ported from beautiful-html-templates "Monochrome (Ivory Ledger)", MIT. Ivory paper, one ink, hairline ledger rules. */
+/* © 2026 Zara Zhang, MIT License, https://github.com/zarazhangrui/beautiful-html-templates */
 html[data-theme="monochrome"] {
   --mono-paper: #fafadf;
   --mono-ink: #1a1a16;

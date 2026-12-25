@@ -2,6 +2,7 @@
  * ink for every letter and every rule, Instrument Serif display at weight 400 set tight, Archivo tracked capitals for
  * labels, and solar yellow used three ways: soft sun blooms, a flooded panel, and translucent poster tiles on the cover.
  * The blooms are plain CSS gradients with no blur filter; they are the system's only depth, there are no shadows. */
+/* © 2026 Zara Zhang, MIT License, https://github.com/zarazhangrui/beautiful-html-templates */
 html[data-theme="biennale-yellow"] {
   --by-paper: #E9E5DB;
   --by-paper-deep: #DCD6C4;

@@ -12,7 +12,7 @@ _版本 0.4 · 2026-11-01 · 状态：M1、M3 已实现并通过端到端验证�
 
 | 项 | 决定 |
 | --- | --- |
-| 产品形态 | 一个 Web 后台（业务员 / 老板用，中文）+ 一个买家阅读端（多语言，短链打开）+ 现有开源 CLI / 运行时 |
+| 产品形态 | 一个 Web 后台（业务员 / 老板用，中文）+ 一个买家阅读端（多语言，短链打开）+ 现有 CLI / 运行时 |
 | 代码组织 | 单仓 npm workspaces：`apps/web`（Next.js）、`packages/runtime`（现 `runtime/`）、`packages/deck`（方案数据模型 + 渲染器）、`cli/`，迁移在 `apps/web/drizzle/` |
 | 技术栈 | Next.js 16 App Router + TypeScript + Tailwind v4；Neon Postgres（含 pgvector）+ Drizzle ORM；Auth.js 邮件登录；文件走 S3 兼容存储（R2 或 Neon Object Storage）；Vercel；Claude 生成 + DeepSeek 翻译；Resend / 企微 / 钉钉 / 微信服务号提醒 |
 | 方案的内部表示 | `DeckDoc` JSON（章节 → 区块 → 字段，每个字段带来源和多语言），渲染成 WebDeck HTML。JSON 同时是 P2 的结构化数据层 |
@@ -63,7 +63,7 @@ webdeck/
 └─ docs/
 ```
 
-`runtime/` 和 `cli/` 保留在根目录作为开源核心，先用符号链接或 workspace 引用，避免破坏 README 里的快速开始。
+`runtime/` 和 `cli/` 保留在根目录作为核心，先用符号链接或 workspace 引用，避免破坏 README 里的快速开始。
 
 ## 3. 视觉系统：从 design-vault 模板到 `vault` 主题
 

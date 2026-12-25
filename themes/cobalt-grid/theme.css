@@ -2,6 +2,7 @@
  * and one electric cobalt ink for everything; a permanent graph-paper grid, 1.5px cobalt hairlines framing every slide,
  * Newsreader 400 statements over Hanken Grotesk body and DM Mono chrome, and the stair-stepped pixel-glitch column of
  * vertical scanlines (with an 8×8 QR patch) on declarative slides. Flat, square, no shadows. */
+/* © 2026 Zara Zhang, MIT License, https://github.com/zarazhangrui/beautiful-html-templates */
 html[data-theme="cobalt-grid"] {
   --cg-paper: #F0EBDE;
   --cg-paper-2: #E6E0CE;
