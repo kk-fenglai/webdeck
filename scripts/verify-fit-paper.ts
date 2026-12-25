@@ -1,6 +1,7 @@
 // Part of verify-fit.ts: a slide that does not fit goes on on the next page of paper. What counts is where the letters stand:
 // text that is cut off is in a PDF too. Every theme is measured in the layout for print; the export and the public page are
 // printed and the PDF is read back, which takes most of a second each.
+import { inflateSync } from "node:zlib";
 import type { Browser, Page } from "playwright-core";
 import { getDocumentProxy } from "unpdf";
 import { renderPdf } from "../apps/web/lib/slides/pdf.ts";
@@ -44,6 +45,12 @@ declare global { interface Window { webdeck: Runtime } }
 const pdfOf = (page: Page) => page.pdf({ width: "1280px", height: "720px", printBackground: true, preferCSSPageSize: true });
 /** The same browser writes the same file but for the time it was made. */
 const bytes = (pdf: Buffer) => pdf.toString("latin1").replace(/\/(Creation|Mod)Date \([^)]*\)/g, "");
+/** Where two files first differ, with what is drawn on a page in plain words. */
+function firstDifference(a: Buffer, b: Buffer) {
+  const [x, y] = [a, b].map((pdf) => bytes(pdf).replace(/stream\n([^]*?)\nendstream/g, (all, body) => { try { return inflateSync(Buffer.from(body, "latin1")).toString("latin1"); } catch { return all; } }).split("\n").filter((l) => !/\/Length /.test(l)));
+  const i = x.findIndex((l, n) => l !== y[n]);
+  return `line ${i + 1}: ${JSON.stringify(x.slice(i, i + 3).join(" ").slice(0, 120))}, not ${JSON.stringify(y.slice(i, i + 3).join(" ").slice(0, 120))}`;
+}
 /** Of each page its text without spaces, which themes put between letters too, and where its letters stand. */
 type Read = { text: string; at: { top: number; bottom: number }[] }[];
 async function read(pdf: Uint8Array) {
@@ -166,8 +173,8 @@ export async function exported(html: string): Promise<string[]> {
 /** The page a reader gets: the slides in a frame, which has to be as high as all pages before printing begins. */
 export async function inFrame(browser: Browser, build: (md: string) => string): Promise<string[]> {
   const wrong: string[] = [], says = (ok: boolean, what: string) => { if (!ok) wrong.push(what); };
-  const open = async (md: string, query = "") => {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } }), html = slidesReader({ html: build(md), lang: "en", title: "x", langs: ["en"], end: "", head: "" });
+  const open = async (md: string, query = "", still = false) => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, reducedMotion: still ? "reduce" : null }), html = slidesReader({ html: build(md), lang: "en", title: "x", langs: ["en"], end: "", head: "" });
     await page.route(/^https?:/, (r) => (r.request().url().startsWith("http://deck/") ? r.fulfill({ contentType: "text/html; charset=utf-8", body: html }) : r.abort()));
     await page.addInitScript("window.__name = (f) => f");
     await page.goto(`http://deck/${query}`);
@@ -228,7 +235,8 @@ export async function inFrame(browser: Browser, build: (md: string) => string): 
     }),
     // slides that fit are printed as if none of this existed
     async () => {
-      const [{ page, slides }, plain] = await Promise.all([open(join(FITS)), open(join(FITS))]);
+      // without motion: a title that is still coming in is drawn at the same place, but written into the file in another way
+      const [{ page, slides }, plain] = await Promise.all([open(join(FITS), "", true), open(join(FITS), "", true)]);
       // an attribute that became empty is no change
       const inside = () => slides.evaluate(() => document.documentElement.outerHTML.replaceAll(' class=""', "")), was = await inside();
       await page.keyboard.press("Control");
@@ -236,8 +244,8 @@ export async function inFrame(browser: Browser, build: (md: string) => string): 
       says(was === await inside(), "slides that fit: something is put in the page");
       // nothing of the runtime runs when this one is printed
       await plain.slides.evaluate(() => addEventListener("beforeprint", (e) => e.stopImmediatePropagation(), true));
-      const [a, b] = [bytes(await pdfOf(page)), bytes(await pdfOf(plain.page))];
-      says(a === b, `slides that fit: the paper is not as it was: ${a.length} and ${b.length} bytes`);
+      const [a, b] = [await pdfOf(page), await pdfOf(plain.page)];
+      says(bytes(a) === bytes(b), `slides that fit: the paper is not as it was: ${firstDifference(a, b)}`);
       await page.close();
       await plain.page.close();
     },
