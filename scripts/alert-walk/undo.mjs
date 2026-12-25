@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 
-const W = "apps/web/", ALERT = `${W}lib/alert-reason.test.ts`, INVITES = `${W}lib/invites.test.ts`, WORDS = `${W}lib/words-apart-rule.test.ts`, OUTSIDE = `${W}lib/outside-text.test.ts`;
+const W = "apps/web/", ALERT = `${W}lib/alert-reason.test.ts`, INVITES = `${W}lib/invites.test.ts`, WORDS = `${W}lib/words-apart-rule.test.ts`, OUTSIDE = `${W}lib/outside-text.test.ts`, FORMER = `${W}lib/former-name.test.ts`;
 const run = (test) => {
   const { status, stdout } = spawnSync("node", ["--no-wasm-code-gc", "--import", "tsx", "--test", "--test-reporter=tap", test], { encoding: "utf8" });
   return { status, red: [...stdout.matchAll(/^\s*not ok \d+ - (.*)$/gm)].map((m) => m[1]).filter((n) => !n.endsWith(".ts")) };
@@ -20,12 +20,12 @@ const cases = [
   ["the subject of the invitation", ACTIONS, swap("${unnamed ? space : `${space} 的 Allpage`}", "${m.org.name} 的 Allpage"), INVITES],
   ["the heading of the invitation", ACTIONS, swap("加入 ${space}</h2>", "加入 ${m.org.name}</h2>"), INVITES],
   ["the plain text of the invitation", ACTIONS, swap("oneLine(space)", "oneLine(m.org.name)"), INVITES],
-  ["the former names", `${W}lib/author.ts`, swap("includes(spaceNameNow(name))", "includes(name)"), INVITES],
+  ["the former names", `${W}lib/author.ts`, swap("includes(spaceNameNow(name))", "includes(name)"), FORMER],
   ["the sentences apart", LOGIN, swap('{t("发出去的方案，终于有回音了。客户一打开，你就知道他停在哪一页。")}', '{t("发出去的方案，终于有回音了。")}{t("客户一打开，你就知道他停在哪一页。")}'), WORDS],
   ["the rule is off", RULES, swap("visitorsAddressHasOnePlace, wordsStayApart]", "visitorsAddressHasOnePlace]"), WORDS],
 ];
 let ok = 0;
-for (const test of [ALERT, INVITES, WORDS, OUTSIDE]) { const { status, red } = run(test); console.log(`nothing taken back: ${test} ended with ${status}`, red.join(" | ")); if (status) process.exitCode = 1; }
+for (const test of [ALERT, INVITES, WORDS, OUTSIDE, FORMER]) { const { status, red } = run(test); console.log(`nothing taken back: ${test} ended with ${status}`, red.join(" | ")); if (status) process.exitCode = 1; }
 for (const [name, path, change, test] of cases) {
   const now = readFileSync(path, "utf8");
   writeFileSync(path, change(now));
