@@ -339,7 +339,7 @@ const aiStateHasOnePlace = {
 };
 
 const addressMessage = "Get the visitor's address from clientIp in @/lib/client-ip. Which header to trust depends on what stands in front of the site, and that is decided there alone.";
-const ADDRESS_HEADER = /^(?:x-forwarded-for|x-real-ip|x-vercel-forwarded-for|x-client-ip|true-client-ip|cf-connecting-ip|forwarded)$/i;
+const ADDRESS_HEADER = /^(?:x-forwarded-for|x-real-ip|x-vercel-forwarded-for|x-client-ip|true-client-ip|cf-connecting-ip|forwarded|x-allpage-visitor|x-allpage-proxy)$/i;
 
 const oneAddress = {
   create(context) {
