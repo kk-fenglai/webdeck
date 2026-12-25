@@ -151,7 +151,7 @@ export async function inFrame(browser: Browser, build: (md: string) => string): 
       await slides.evaluate(() => window.webdeck.setMode("present"));
       says(JSON.stringify(await text()) === JSON.stringify(ready.map((p) => p.text)), "printed after the reader began to present, it is not the same");
       // a font that arrives late: letters of another size, printed at once and again when it has settled
-      const { bigger, kept } = await slides.evaluate(() => { document.head.appendChild(document.createElement("style")).textContent = ".slide li, .slide p { font-size: 36px !important; }"; document.fonts.dispatchEvent(new Event("loadingdone")); const { printed, total } = window.webdeck, further = printed.reduce((a, p) => a + p.pages - 1, 0); return { bigger: total + further, kept: document.querySelectorAll(".wd-page").length > further }; });
+      const { bigger, kept } = await slides.evaluate(() => { document.head.appendChild(document.createElement("style")).textContent = ".slide li, .slide p { font-size: 36px !important; }"; document.fonts.dispatchEvent(new Event("loadingdone")); const { printed, total } = window.webdeck, made = printed.reduce((a, p) => a + p.pages, 0); return { bigger: total + made - printed.length, kept: document.querySelectorAll(".wd-page").length > made }; });
       says(kept, "the pages that the page around still counts on are gone at once");
       const early = await text();
       says(bigger > n && [n, bigger].includes(early.length) && early.every(Boolean) && marks(early.join(""), "z") === marks(FEW, "z"), `printed just as a font arrives: ${early.length} pages, ${early.filter((t) => !t).length} empty`);
