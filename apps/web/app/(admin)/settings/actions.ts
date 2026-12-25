@@ -11,7 +11,7 @@ import { freshInvite, INVITE_DAYS, inviteLink, type Invite } from "@/lib/invites
 import { sendEmail } from "@/lib/email";
 import { mailHtml, mailLink, oneLine, robotText } from "@/lib/markup";
 import { logMail } from "@/lib/errors";
-import { DINGTALK_REFUSED, isRobot, mayManageRobot, postRobot, robotAddress, TEST_TITLE, testCode, WRONG_ADDRESS } from "@/lib/webhook";
+import { isRobot, mayManageRobot, postRobot, robotAddress, robotReason, TEST_TITLE, testCode, WRONG_ADDRESS } from "@/lib/webhook";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import type { DocDefaults } from "@/lib/slides/types";
 import type { Edits, FormSaved } from "@/lib/form-edits";
@@ -149,8 +149,8 @@ export async function testChannel(space: string, formData: FormData) {
   const from = robotText`来自 ${m.org.name} · ${m.user.name || m.user.email}`, what = "客户打开方案时，提醒会发到这里。";
   const body = c.type === "wecom" ? robotText`> ${from}\n> ${what}` : robotText`${from}\n\n${what}`;
   const result = await postRobot(c.type, c.config.webhook, { title: TEST_TITLE, body }, { sent: () => "ok", notSent: (why) => (why === WRONG_ADDRESS ? why : testCode(why)), unsure: () => "unsure" });
-  if (result === WRONG_ADDRESS) redirect(`/settings/account?${errorQuery(msg(WRONG_ADDRESS))}`);
-  if (c.type === "dingtalk" && result === DINGTALK_REFUSED) redirect(`/settings/account?${errorQuery(msg("robot.refused"))}`);
+  const reason = robotReason(c.type, result);
+  if (reason) redirect(`/settings/account?${errorQuery(msg(reason))}`);
   redirect(`/settings/account?test=${encodeURIComponent(result)}`);
 }
 
