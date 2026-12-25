@@ -161,9 +161,13 @@ await step("the device that changes the password", 4, async (check) => {
 await step("the other device", 6, async (check) => {
   const gone: string[] = [];
   b.page.on("framenavigated", (f: any) => { if (f === b.page.mainFrame()) { const u = new URL(f.url()); gone.push(u.pathname + u.search); } });
+  // Next writes the address it has loaded into the history once more, which is an event but no load: the documents asked for are counted
+  const loads: string[] = [];
+  b.page.on("request", (r: any) => { if (r.isNavigationRequest() && r.frame() === b.page.mainFrame()) { const u = new URL(r.url()); loads.push(u.pathname + u.search); } });
   await b.reload();
   await new Promise((r) => setTimeout(r, 1500));
-  check("gets the sign-in page once at its next click, and stays there", b.at() === loginFor(BACK) && gone.filter((p) => AT_LOGIN.test(p)).length === 1 && await b.page.locator("p[role=alert]").count() === 0, [b.at(), gone]);
+  const once = same(loads, [BACK, loginFor(BACK)]) && gone.every((p) => p === loginFor(BACK));
+  check("gets the sign-in page once at its next click, and stays there", b.at() === loginFor(BACK) && once && await b.page.locator("p[role=alert]").count() === 0, [b.at(), loads, gone]);
   await shot("signed-out", b);
   const renewed = await b.page.evaluate(() => fetch("/api/auth/session").then((r) => r.status)) as number;
   await b.go("/home");
