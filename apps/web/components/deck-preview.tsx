@@ -8,9 +8,11 @@ import { attachEditing, type Editing } from "@/components/deck-editing";
 /** Editing the deck's text in place. `html` must be an editable build of `source`. */
 export type PreviewEdit = {
   source: string;
-  onSource: (md: string) => void;
+  onSource: Editing["emit"];
   /** True while nothing may be edited (AI at work). */
   locked: boolean;
+  /** Where undo or redo changed `source`: the page built from it shows that place, once. */
+  reveal?: { source: string; slide: number; offset: number } | null;
 } & Pick<Editing, "undo" | "redo" | "save" | "data" | "labels">;
 
 type Runtime = { go: (n: number) => void; index: number; mode: string };
@@ -45,6 +47,7 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
   const shown = useRef(current);
   const pinned = single && mode === "present";
   const pin = useRef(pinned);
+  const revealed = useRef<PreviewEdit["reveal"]>(null);
   // Where the web page is scrolled to: the runtime's current section and how far past its top edge.
   const place = useRef<{ index: number; offset: number } | null>(null);
   // A page the author picked by clicking it in the preview is already where they are looking; scrolling to its top would yank the page.
@@ -111,9 +114,9 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
       attachEditing(win, {
         md: built.current,
         enabled: () => !!editing.current && !editing.current.locked,
-        emit: (md) => { setLive(md); editing.current?.onSource(md); },
-        undo: () => editing.current?.undo(),
-        redo: () => editing.current?.redo(),
+        emit: (md, kind) => { setLive(md); editing.current?.onSource(md, kind); },
+        undo: () => editing.current?.undo() ?? false,
+        redo: () => editing.current?.redo() ?? false,
         save: () => editing.current?.save(),
         data: () => editing.current?.data?.(),
         labels: editing.current.labels,
@@ -123,6 +126,11 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
     const at = web && place.current ? doc.getElementById(`slide-${place.current.index + 1}`) : null;
     if (at && place.current) win.scrollTo({ top: win.scrollY + at.getBoundingClientRect().top + place.current.offset, behavior: "instant" });
     else show(shown.current);
+    const reveal = editing.current?.reveal;
+    if (reveal && reveal !== revealed.current && reveal.source === built.current) {
+      revealed.current = reveal;
+      if (web) bringIntoView(win, reveal);
+    }
     // two frames: the runtime reveals the sections in view on the first one, still without motion
     win.requestAnimationFrame(() => win.requestAnimationFrame(() => doc.documentElement.classList.remove("wd-still")));
     if (web) {
@@ -163,6 +171,16 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
       <ContentFrame ref={attach} title="preview" srcDoc={src} className="aspect-video w-[min(100cqw,calc(100cqh*16/9))] border border-line bg-white" />
     </div>
   );
+}
+
+/** Scrolls to the block at `offset` of the source, or to what stands before it when it is gone, unless it is in view. */
+function bringIntoView(win: Window, { slide, offset }: { slide: number; offset: number }) {
+  const section = win.document.getElementById(`slide-${slide + 1}`);
+  const blocks = Array.from(section?.querySelectorAll<HTMLElement>("[data-wd-at]") ?? []);
+  const el = blocks.findLast((b) => Number(b.dataset.wdAt!.split(":")[0]) <= offset) ?? section;
+  const box = el?.getBoundingClientRect();
+  if (!box || (box.top >= 0 && box.bottom <= win.innerHeight)) return;
+  el!.scrollIntoView({ block: box.height > win.innerHeight ? "start" : "center", behavior: "instant" });
 }
 
 /** Fills its container with a child laid out at least `WEB_WIDTH` wide and scaled down to fit; the child's height is one container-full. */
