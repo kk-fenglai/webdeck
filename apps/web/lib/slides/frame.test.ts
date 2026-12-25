@@ -10,14 +10,14 @@ const PASS = "pass-for-this-visit";
 /** The reader's page with its scripts running: what the frame may send, and what became of it. */
 function open(url: string) {
   const html = slidesReader({ html: STORED, lang: "en", title: "T", langs: ["en", "de"], end: "", head: trackerScript({ endpoint: "/p/s/visit", version: 1, visit: PASS, pollUrl: "/v" }) });
-  const beacons: string[] = [], toFrame: unknown[] = [], gone: string[] = [];
+  const style: Record<string, unknown> = {}, beacons: string[] = [], toFrame: unknown[] = [], gone: string[] = [];
   let now = 1_000_000;
   const listeners: Record<string, ((e: unknown) => void)[]> = {};
   const on = (type: string, fn: (e: unknown) => void) => { (listeners[type] ??= []).push(fn); };
   const fire = (type: string, e: unknown = {}) => { for (const fn of listeners[type] ?? []) fn(e); };
   const location = Object.assign(new URL(url), { assign: (to: string) => { gone.push(to); } });
   const frame = { name: "", focus() {}, contentWindow: { postMessage: (m: unknown) => { toFrame.push(JSON.parse(JSON.stringify(m))); } } };
-  const doc = { referrer: "", documentElement: { lang: "en", style: { setProperty() {} } }, addEventListener: on, getElementById: (id: string) => (id === "wd-slides" ? { content: { firstElementChild: frame }, replaceWith() {} } : null) };
+  const doc = { referrer: "", documentElement: { lang: "en", style: { setProperty: (k: string, v: unknown) => { style[k] = v; } } }, addEventListener: on, getElementById: (id: string) => (id === "wd-slides" ? { content: { firstElementChild: frame }, replaceWith() {} } : null) };
   const window: Record<string, unknown> = { addEventListener: on, dispatchEvent: (e: { type: string }) => fire(e.type, e) };
   class CustomEvent { type: string; detail: unknown; constructor(type: string, o: { detail: unknown }) { this.type = type; this.detail = o.detail; } }
   const context = {
@@ -29,7 +29,7 @@ function open(url: string) {
   const page = html.replace(/ srcdoc="[^"]*"/, "");
   for (const m of page.matchAll(/<script(?: [^>]*)?>([\s\S]*?)<\/script>/g)) vm.runInContext(m[1], context);
   return {
-    name: () => JSON.parse(frame.name), location, gone, toFrame, fire,
+    name: () => JSON.parse(frame.name), style, location, gone, toFrame, fire,
     send: (data: unknown, source: unknown = frame.contentWindow) => fire("message", { source, data }),
     wait: (ms: number) => { now += ms; },
     /** Ends the visit: everything the tracker recorded. */
@@ -85,6 +85,18 @@ test("what the frame sends out of form or range changes nothing", () => {
   const v = p.visit();
   assert.equal(v.token, PASS);
   assert.deepEqual(v.ev.map((e: { t: string }) => e.t), ["open", "enter", "leave", "close"]);
+});
+
+test("the pages of paper the slides ask for are taken only as a whole number between the slides there are and a limit", () => {
+  const p = open("https://x.test/p/s"), pages = (n: unknown) => { p.send({ type: "wd:pages", pages: n }); return p.style["--wd-pages"]; };
+  assert.equal(pages(9), undefined, "not before the slides have said how many they are");
+  p.send(state(1));
+  assert.equal(pages(9), 9);
+  for (const bad of [4, 0, -9, 9.5, 2001, 1e9, Infinity, NaN, "12", [12], null, undefined, "1;height:9999999px"]) assert.equal(pages(bad), 9, String(bad));
+  p.send({ type: "wd:pages", pages: 12 }, {});
+  assert.equal(p.style["--wd-pages"], 9, "from the frame alone");
+  assert.equal(pages(5), 5);
+  assert.equal(pages(2000), 2000);
 });
 
 test("choosing a language opens this link in it", () => {

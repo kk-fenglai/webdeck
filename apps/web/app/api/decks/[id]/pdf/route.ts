@@ -7,6 +7,7 @@ import { protectHtml } from "@/lib/slides/sharing";
 import { watermarkFor } from "@/lib/slides/watermark";
 import { newNonce, sealSlides } from "@/lib/slides/seal";
 import { renderPdf } from "@/lib/slides/pdf";
+import { CONTINUED } from "@/lib/slides/pdf-client";
 import { pictureLoader } from "@/lib/slides/pictures";
 import { logFailure } from "@/lib/errors";
 import { msg, type Refused } from "@/lib/i18n/errors";
@@ -15,9 +16,9 @@ export const maxDuration = 60;
 export const dynamic = "force-dynamic";
 
 /**
- * PDF export of slides: one 16:9 page per slide, selectable text, clickable links (PRD 5.8). A PDF is a download, so it
+ * PDF export of slides: 16:9 pages, one per slide and more where a slide does not fit, selectable text, clickable links (PRD 5.8). A PDF is a download, so it
  * needs download level, and carries the watermark when the space or company turns it on. `?sources=1` adds the source
- * names under the charts.
+ * names under the charts. A header names the slides that took more than one page.
  */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
@@ -32,15 +33,15 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const html = protectHtml(await draftForReaders(deck, m.org, { sources: req.nextUrl.searchParams.get("sources") === "1" }), { viewOnly: false, watermark });
 
   const started = Date.now();
-  let pdf: Uint8Array;
+  let made: Awaited<ReturnType<typeof renderPdf>>;
   try {
-    pdf = await renderPdf(sealSlides(html, newNonce()), pictureLoader());
+    made = await renderPdf(sealSlides(html, newNonce()), pictureLoader());
   } catch (e) {
     logFailure("pdf export", e, { deck: deck.id, ms: Date.now() - started });
     return NextResponse.json({ error: msg("pdf.failed") } satisfies Refused, { status: 500 });
   }
   const name = encodeURIComponent(deck.title.replace(/[\\/:*?"<>|]+/g, "-")) + ".pdf";
-  return new NextResponse(new Uint8Array(pdf), {
-    headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename*=UTF-8''${name}`, "x-render-ms": String(Date.now() - started), "cache-control": "private, no-store" },
+  return new NextResponse(new Uint8Array(made.pdf), {
+    headers: { "content-type": "application/pdf", "content-disposition": `attachment; filename*=UTF-8''${name}`, [CONTINUED]: made.continued.join(), "x-render-ms": String(Date.now() - started), "cache-control": "private, no-store" },
   });
 }
