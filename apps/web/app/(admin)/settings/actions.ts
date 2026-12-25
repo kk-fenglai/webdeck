@@ -5,6 +5,8 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { invites, members, notifyChannels, orgs } from "@/lib/db/schema";
 import { requireSpace, requireSpaceAdmin } from "@/lib/tenant";
+import { leaveOrg } from "@/lib/workspace";
+import { setMailAlerts } from "@/lib/notify";
 import { token } from "@/lib/ids";
 import { sendEmail } from "@/lib/email";
 import { mailHtml, mailLink, oneLine, robotText } from "@/lib/markup";
@@ -64,7 +66,7 @@ export async function removeMember(space: string, formData: FormData) {
   const m = await requireSpaceAdmin(space);
   const id = String(formData.get("memberId"));
   if (id === m.member.id) return;
-  await db.delete(members).where(and(eq(members.id, id), eq(members.orgId, m.org.id)));
+  await leaveOrg(m.org.id, id);
   revalidatePath("/settings");
   redirect("/settings");
 }
@@ -110,10 +112,7 @@ export async function removeChannel(space: string, formData: FormData) {
 
 export async function toggleEmail(space: string, formData: FormData) {
   const m = await requireSpace(space);
-  const enabled = formData.get("enabled") === "on";
-  const [existing] = await db.select().from(notifyChannels).where(and(eq(notifyChannels.orgId, m.org.id), eq(notifyChannels.userId, m.user.id), eq(notifyChannels.type, "email"))).limit(1);
-  if (existing) await db.update(notifyChannels).set({ enabled }).where(eq(notifyChannels.id, existing.id));
-  else await db.insert(notifyChannels).values({ orgId: m.org.id, userId: m.user.id, type: "email", config: {}, enabled });
+  await setMailAlerts(m.org.id, m.user.id, formData.get("enabled") === "on");
   revalidatePath("/settings/account");
   redirect("/settings/account?saved=email");
 }

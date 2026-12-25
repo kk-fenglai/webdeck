@@ -1,7 +1,7 @@
-// Getting a user into an org: their company's, their own personal one, or a colleague's by invite.
+// Getting a user into an org: their company's, their own personal one, or a colleague's by invite. And out of one.
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { withTransaction, type Db, type Tx } from "@/lib/db";
-import { decks, invites, knowledgeFiles, members, orgs, productCards, users } from "@/lib/db/schema";
+import { apiTokens, deckPermissions, decks, departmentMembers, departments, invites, knowledgeFiles, members, notifyChannels, orgs, productCards, users } from "@/lib/db/schema";
 import { UNNAMED_SPACE } from "@/lib/author";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import { orgSlugFrom } from "@/lib/ids";
@@ -75,6 +75,24 @@ async function leaveUnusedPersonalSpace(tx: Tx, userId: string, joinedOrgId: str
     await tx.select({ id: members.id }).from(members).where(and(eq(members.orgId, own.id), ne(members.userId, userId))).limit(1),
   ].some((rows) => rows.length > 0);
   if (!used) await tx.delete(members).where(and(eq(members.orgId, own.id), eq(members.userId, userId)));
+}
+
+/**
+ * Takes a member out of an org, with all they had there as that member, so that being asked back starts from nothing:
+ * their access tokens, departments, grants and own alerts. Their projects stay theirs, and so does the rest in other orgs.
+ */
+export async function leaveOrg(orgId: string, memberId: string): Promise<void> {
+  await withTransaction(async (tx) => {
+    const [gone] = await tx.delete(members).where(and(eq(members.id, memberId), eq(members.orgId, orgId))).returning({ userId: members.userId });
+    if (!gone) return;
+    const { userId } = gone;
+    await tx.update(apiTokens).set({ revokedAt: new Date() }).where(and(eq(apiTokens.orgId, orgId), eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt)));
+    await tx.delete(departmentMembers).where(and(eq(departmentMembers.userId, userId),
+      inArray(departmentMembers.departmentId, tx.select({ id: departments.id }).from(departments).where(eq(departments.orgId, orgId)))));
+    await tx.delete(deckPermissions).where(and(eq(deckPermissions.principalKind, "user"), eq(deckPermissions.principalId, userId),
+      inArray(deckPermissions.deckId, tx.select({ id: decks.id }).from(decks).where(eq(decks.orgId, orgId)))));
+    await tx.delete(notifyChannels).where(and(eq(notifyChannels.orgId, orgId), eq(notifyChannels.userId, userId)));
+  });
 }
 
 /** A personal space is signed with its person's name, so it follows a change of that name made in any space. */
