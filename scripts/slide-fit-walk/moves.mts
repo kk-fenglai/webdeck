@@ -87,18 +87,22 @@ if (engine === "chromium") jobs.push(async () => {
   for (let i = 0; i < 8 && (await state(p)).index === 3; i++) await swipe(300, 430, -120, 0); says("and then turns the page", (await state(p)).index === 4);
   await p.close();
 }, async () => {
-  // on paper nothing changes in this part: the same picture as before, also when printed halfway down a slide
-  const md = deck([...FITS(false), ...LONG.map(([, f]) => f(false))], false);
-  const pages = async (old: boolean, mode: "present" | "read") => {
-    const p = await open(md, {}, "emerald-editorial", old); if (mode === "read") await p.evaluate(() => (window as any).webdeck.setMode("read")); else { await p.evaluate(() => (window as any).webdeck.go(6)); await p.keyboard.press("PageDown"); if (!old) says("the slide is scrolled when it is printed", (await state(p)).top > 0); }
-    if (mode === "present" && old) await p.evaluate(() => (window as any).webdeck.go(6));
+  // slides that fit: the same file as before
+  const md = deck(FITS(false), false);
+  const file = async (old: boolean, mode: "present" | "read") => {
+    const p = await open(md, {}, "emerald-editorial", old); await p.evaluate((m) => (window as any).webdeck.setMode(m), mode); await p.waitForTimeout(500);
     // the same browser writes the same file but for the time it was made
-    await p.waitForTimeout(500);
     const pdf = (await p.pdf({ width: "1280px", height: "720px", printBackground: true, preferCSSPageSize: true })).toString("latin1"); await p.close();
     return { pages: pdf.match(/\/Type\s*\/Page\b/g)?.length, body: pdf.replace(/\/(Creation|Mod)Date \([^)]*\)/g, "") };
   };
-  for (const mode of ["present", "read"] as const) { const a = await pages(true, mode), b = await pages(false, mode); says(`printed from ${mode}, the pages are as before to the byte`, a.pages === 15 && a.body === b.body, [a.pages, b.pages, a.body.length, b.body.length]); }
+  for (const mode of ["present", "read"] as const) { const a = await file(true, mode), b = await file(false, mode); says(`printed from ${mode}, slides that fit are as before to the byte`, a.pages === 6 && a.body === b.body, [a.pages, b.pages, a.body.length, b.body.length]); }
+  // printed for real, halfway down a long slide
+  const p = await open(); await p.keyboard.press("PageDown"); await p.waitForTimeout(400);
+  const all = () => p.evaluate(() => [(window as any).webdeck.index, (window as any).webdeck.mode, (window as any).webdeck.total, document.querySelector(".wd-active")!.scrollTop, document.querySelectorAll(".wd-page").length].join()), a = await all(), shot = await p.screenshot();
+  const pages = (await p.pdf({ width: "1280px", height: "720px", preferCSSPageSize: true })).toString("latin1").match(/\/Type\s*\/Page\b/g)?.length;
+  await p.waitForTimeout(400);
+  says("printed while presenting, there are further pages, and the reader is where they were", pages! > 4 && !a.includes(",0,0") && a === await all() && shot.equals(await p.screenshot()), [pages, a, await all()]); await p.close();
 });
 await Promise.all([0, 1].map(async () => { for (let j; (j = jobs.shift()); ) await j(); }));
 await browser.close();
-done(engine === "chromium" ? 25 : 17);
+done(engine === "chromium" ? 26 : 17);

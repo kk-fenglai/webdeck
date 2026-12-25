@@ -9,13 +9,14 @@ const files: Record<string, [string, Buffer]> = { "/studio.js": ["text/javascrip
 const HTML = (d: object) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700"><style>:root{--font-inter:Inter}</style><link rel="stylesheet" href="/studio.css"></head><body><div id="root"></div><script>window.DECK=${JSON.stringify(d).replace(/</g, "\\u003c")}</script><script src="/studio.js"></script></body></html>`;
 const browser = await launch(engine as Engine);
 const SIZES = { desktop: { width: 1366, height: 900 }, phone: { width: 390, height: 844 }, narrow: { width: 320, height: 568 } };
-async function open(md: string, { lang = "zh", theme = "light", size = "desktop" as keyof typeof SIZES, level = "manage" } = {}) {
+async function open(md: string, { lang = "zh", theme = "light", size = "desktop" as keyof typeof SIZES, level = "manage", continued = "" } = {}) {
   const page = await browser.newPage({ viewport: SIZES[size] });
   await page.route("**/*", (r) => {
     const u = new URL(r.request().url()), file = files[u.pathname], pic = /^\/(\d+)x(\d+)$/.exec(u.pathname);
     if (u.hostname === "pic" && pic) return r.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="${pic[1]}" height="${pic[2]}"><rect width="100%" height="100%" fill="#7fb3d5"/></svg>` });
     if (u.hostname === "studio" && file) return r.fulfill({ contentType: file[0], body: file[1] });
     if (u.hostname === "studio" && u.pathname === "/") return r.fulfill({ contentType: "text/html; charset=utf-8", body: HTML({ md, theme, lang, level }) });
+    if (u.pathname.endsWith("/pdf")) return r.fulfill({ contentType: "application/pdf", body: "%PDF-1.4", headers: { "x-continued-slides": continued } });
     if (u.pathname.startsWith("/api/")) return r.fulfill({ json: { state: "free", versionId: null } });
     return process.env.FONTS && /(^|\.)(googleapis|gstatic)\.com$/.test(u.hostname) ? r.continue() : r.abort();
   });
@@ -37,7 +38,7 @@ if (!process.env.SHOTS) {
     async () => { const p = await open(deck(FITS(true), true)); check("a deck that fits says nothing", (await said(p)) === "", await said(p)); await p.close(); },
     async () => {
       const p = await open(deck([FITS(true)[0], T3], true)), first = await said(p);
-      check("one slide: which and from which line", /^第 3 页放不下：放映时从「HX-2\d0 .+」这一行起要往下滚才看得到。$/.test(first), first);
+      check("one slide: which and from which line", /^第 3 页放不下：放映时从「HX-2\d0 .+」这一行起要往下滚才看得到，PDF 会接到下一页。$/.test(first), first);
       const before = await at(p); await p.waitForTimeout(900);
       check("measuring moves nothing", JSON.stringify(before) === JSON.stringify(await at(p)) && (await frame(p).evaluate(() => (window as any).webdeck.mode)) === "web");
       await note(p).getByRole("button").click(); await p.waitForTimeout(1200);
@@ -78,14 +79,14 @@ if (!process.env.SHOTS) {
       check("several slides: how many", all === "有 4 页放不下。点一下看是哪几页。", all);
       await note(p).getByRole("button").focus(); await p.keyboard.press("Enter");
       const lines = await note(p).locator("li").allInnerTexts();
-      check("opened with the keyboard, a sentence for each", lines.length === 4 && /^第 3 页放不下：放映时从图片起/.test(lines[1]) && /^第 4 页太宽：放映时「const quote/.test(lines[2]) && /^第 5 页太宽，也太长：放映时「const quote.+从「第 \d+ 条/.test(lines[3]), lines);
+      check("opened with the keyboard, a sentence for each", lines.length === 4 && /^第 3 页放不下：放映时从图片起/.test(lines[1]) && /^第 4 页太宽：放映时和 PDF 里，「const quote/.test(lines[2]) && /^第 5 页太宽，也太长：放映时「const quote.+从「第 \d+ 条/.test(lines[3]), lines);
       await p.keyboard.press("Tab"); await p.keyboard.press("Tab"); await p.keyboard.press("Enter"); await p.waitForTimeout(1200);
       check("and pressed with the keyboard, it leads there", (await at(p)).index === 3, await at(p));
       await p.close();
     },
     async () => {
       const p = await open(deck([`<!-- .class: split -->\n\n## 双栏\n\n### 左\n\n![](http://pic/2400x200)\n\n${WIDE(true).split("\n\n")[2]}\n\n### 右\n\n- 一`], true)), s = await said(p);
-      check("a picture beside a long line of code in one column: the notice names the code", /^第 2 页太宽：放映时「const quote = await/.test(s), s); await p.close();
+      check("a picture beside a long line of code in one column: the notice names the code", /^第 2 页太宽：放映时和 PDF 里，「const quote = await/.test(s), s); await p.close();
     },
     async () => { const p = await open(deck([T3], true), { level: "view" }); check("who may only look is told nothing", (await said(p)) === ""); await p.close(); },
     async () => {

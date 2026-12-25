@@ -4,8 +4,8 @@ built=$1; shift
 out=$(mktemp -d); want=0; parts=()
 A="light dark vault emerald-editorial"; B="signal monochrome blue-professional cobalt-grid"; C="cartesian biennale-yellow vellum"
 for e in "$@"; do
-  parts+=("present.mts $e $A" "present.mts $e $B" "present.mts $e $C" "moves.mts $e" "columns.mts $e" "studio.mts $e $built")
-  want=$((want + 1750 + 154 + 29 + $([ "$e" = chromium ] && echo 25 || echo 17)))
+  parts+=("present.mts $e $A" "present.mts $e $B" "present.mts $e $C" "moves.mts $e" "columns.mts $e" "layout.mts $e" "studio.mts $e $built")
+  want=$((want + 1750 + 154 + 14 + 33 + $([ "$e" = chromium ] && echo 26 || echo 17)))
 done
 for i in "${!parts[@]}"; do
   while [ "$(jobs -rp | wc -l)" -ge 2 ]; do wait -n; done

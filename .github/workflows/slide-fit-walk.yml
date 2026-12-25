@@ -1,4 +1,4 @@
-# Temporary: slides that do not fit, presented and in the studio, in three real browsers, for fix/slide-fit. Removed again before it merges.
+# Temporary: slides that do not fit, presented and in the studio, in three real browsers, for fix/slide-fit and fix/slide-fit-pdf. Removed again before it merges.
 # No database, no server of ours and no secrets: every page is built here and answered from memory. Only runs when the label slide-fit-walk is put on the pull request, so a push costs nothing.
 name: slide-fit-walk
 
@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   walk:
-    if: ${{ github.event.label.name == 'slide-fit-walk' && github.head_ref == 'fix/slide-fit' }}
+    if: ${{ github.event.label.name == 'slide-fit-walk' && startsWith(github.head_ref, 'fix/slide-fit') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     steps:
