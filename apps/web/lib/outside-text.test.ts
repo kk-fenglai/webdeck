@@ -67,7 +67,7 @@ function onlyText(mail: Mail, links: number) {
 test("an invitation shows the names of the company and of who invites as text", async () => {
   const { mails: [mail] } = await as("boss", () => settings.invite("org", form({ email: "guest@example.com" })));
   onlyText(mail, 1);
-  assert.equal(mail.text.split("\n").length, 1);
+  assert.equal(mail.text.split("\n").length, 2); // the link, and until when and for whom it is
 });
 
 test("the mails about a new sign-in address show names and addresses as text", async () => {

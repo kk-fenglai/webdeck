@@ -95,6 +95,10 @@ export const invites = pgTable("invites", {
   role: text("role").$type<"admin" | "rep">().notNull().default("rep"),
   token: text("token").notNull().unique(),
   acceptedAt: timestamp("accepted_at", { mode: "date" }),
+  /** null for one made by the code before this column; see inviteEnds */
+  expiresAt: timestamp("expires_at", { mode: "date" }),
+  /** Whoever has the link can use it. Set by the migration alone, for what was open then; null asks for the invited address. */
+  anyEmail: boolean("any_email"),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 });
 

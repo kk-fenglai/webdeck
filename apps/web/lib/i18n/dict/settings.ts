@@ -126,5 +126,12 @@ export const SETTINGS: Record<string, string> = {
   "邀请同事（邮箱）": "Invite a colleague (email)",
   角色: "Role",
   发送邀请: "Send invite",
-  "待接受：": "Pending: ",
+  待接受的邀请: "Pending invitations",
+  "只有这个邮箱能用，{date} 失效": "Only this address can use it. Expires {date}.",
+  "旧邀请：拿到链接的人都能用，{date} 失效": "Earlier invitation: anyone with the link can use it. Expires {date}.",
+  "已过期（{date}）": "Expired ({date})",
+  重发: "Resend",
+  撤回: "Withdraw",
+  "重新发邀请给 {email}？以前的链接会马上作废。": "Send {email} a new invitation? The earlier link stops working at once.",
+  "撤回发给 {email} 的邀请？链接会马上作废。": "Withdraw the invitation to {email}? Its link stops working at once.",
 };

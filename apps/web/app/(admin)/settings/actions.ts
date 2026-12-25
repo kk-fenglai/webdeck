@@ -1,18 +1,17 @@
 "use server";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { invites, members, notifyChannels, orgs } from "@/lib/db/schema";
-import { requireSpace, requireSpaceAdmin } from "@/lib/tenant";
+import { requireSpace, requireSpaceAdmin, type Membership } from "@/lib/tenant";
 import { leaveOrg } from "@/lib/workspace";
 import { setMailAlerts } from "@/lib/notify";
-import { token } from "@/lib/ids";
+import { freshInvite, INVITE_DAYS, inviteLink, type Invite } from "@/lib/invites";
 import { sendEmail } from "@/lib/email";
 import { mailHtml, mailLink, oneLine, robotText } from "@/lib/markup";
 import { logMail } from "@/lib/errors";
 import { DINGTALK_REFUSED, isRobot, mayManageRobot, postRobot, robotAddress, TEST_TITLE, testCode, WRONG_ADDRESS } from "@/lib/webhook";
-import { appUrl } from "@/lib/urls";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import type { DocDefaults } from "@/lib/slides/types";
 import type { Edits, FormSaved } from "@/lib/form-edits";
@@ -47,19 +46,45 @@ export async function invite(space: string, formData: FormData) {
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const role = formData.get("role") === "admin" ? "admin" : "rep";
   if (!email) return;
-  const [inv] = await db.insert(invites).values({ orgId: m.org.id, email, role, token: token() }).returning();
-  const link = appUrl(`/onboarding?invite=${inv.token}`);
+  const [inv] = await db.insert(invites).values({ orgId: m.org.id, email, role, ...freshInvite(new Date()) }).returning();
+  await mailInvite(m, inv);
+}
+
+/** Mails an invitation and leads back to the settings page, which shows the link for the admin to pass on. */
+async function mailInvite(m: Membership, inv: Invite): Promise<never> {
+  const link = inviteLink(inv.token), rules = `要用收到这封邮件的邮箱登录或注册，才能加入。链接 ${INVITE_DAYS} 天内有效。`;
   const failed = (saved: string) => (why: string) => {
     logMail("invite mail", why);
     return saved;
   };
   const saved = await sendEmail({
-    to: email, subject: `${m.user.name || m.user.email} 邀请你加入 ${m.org.name} 的 Allpage`,
-    html: mailHtml`<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px"><h2 style="font-weight:500">加入 ${m.org.name}</h2><p>${m.user.name || m.user.email} 邀请你用 Allpage 给海外客户发方案。</p><p>${mailLink(link, "display:inline-block;background:#0d0d0d;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none", "接受邀请")}</p><p style="font-size:13px;color:#5d5d5d">用这个邮箱登录后即可加入。</p></div>`,
-    text: `加入 ${oneLine(m.org.name)}：${link}`,
+    to: inv.email, subject: `${m.user.name || m.user.email} 邀请你加入 ${m.org.name} 的 Allpage`,
+    html: mailHtml`<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px"><h2 style="font-weight:500">加入 ${m.org.name}</h2><p>${m.user.name || m.user.email} 邀请你用 Allpage 给海外客户发方案。</p><p>${mailLink(link, "display:inline-block;background:#0d0d0d;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none", "接受邀请")}</p><p style="font-size:13px;color:#5d5d5d">${rules}</p></div>`,
+    text: `加入 ${oneLine(m.org.name)}：${link}\n${rules}`,
   }, { sent: () => "invite", notSent: failed("invite-not-sent"), unsure: failed("invite-unsure") });
   revalidatePath("/settings");
-  redirect(`/settings?saved=${saved}&link=${encodeURIComponent(link)}`);
+  redirect(`/settings?saved=${saved}&invite=${inv.id}`);
+}
+
+/** The invitation a form names, while it is open and of this company. */
+const openInvite = (m: Membership, formData: FormData) =>
+  and(eq(invites.id, String(formData.get("inviteId"))), eq(invites.orgId, m.org.id), isNull(invites.acceptedAt));
+const inviteClosed = () => redirect(`/settings?${errorQuery(msg("invite.closed"))}`);
+
+/** Makes it a new invitation with a new link, so the one sent before stops working. */
+export async function resendInvite(space: string, formData: FormData) {
+  const m = await requireSpaceAdmin(space);
+  const [inv] = await db.update(invites).set(freshInvite(new Date())).where(openInvite(m, formData)).returning();
+  if (!inv) return inviteClosed();
+  await mailInvite(m, inv);
+}
+
+export async function withdrawInvite(space: string, formData: FormData) {
+  const m = await requireSpaceAdmin(space);
+  const [gone] = await db.delete(invites).where(openInvite(m, formData)).returning();
+  if (!gone) return inviteClosed();
+  revalidatePath("/settings");
+  redirect("/settings");
 }
 
 export async function removeMember(space: string, formData: FormData) {
