@@ -41,8 +41,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
   const q = req.nextUrl.searchParams;
   const gate = await readerGate(slug, pub, (name) => jar.get(name)?.value);
   if (gate.blocked) {
-    const opts = { title, company, brand, kind: deck.kind };
-    return notice(gate.blocked === "password" ? passwordGate({ ...opts, error: q.get("e") === "pw" }) : emailGate({ ...opts, error: q.get("e") === "em" }), 401);
+    const opts = { company, brand, kind: deck.kind };
+    return notice(gate.blocked === "password" ? passwordGate({ ...opts, error: q.get("e") === "pw" }) : emailGate({ ...opts, title, error: q.get("e") === "em" }), 401);
   }
   const { email } = gate;
 

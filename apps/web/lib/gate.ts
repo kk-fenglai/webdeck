@@ -92,12 +92,14 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 </body></html>`;
 }
 
-export function passwordGate(opts: { title: string; company: string; brand?: string; error?: boolean; kind?: DeckKind }) {
+/** Leaves the title out: it may name the customer, and whoever has the link sees this page. */
+export function passwordGate(opts: { company: string; brand?: string; error?: boolean; kind?: DeckKind }) {
   const [en, zh] = NOUN[opts.kind ?? "slides"];
   const err = opts.error ? ' aria-invalid="true" aria-describedby="gate-err"' : "";
-  return shell(opts.title, opts.company, `
-<h1>${esc(opts.title)}</h1>
-<p class="lead">${bi(`此${zh}需要密码查看。`, `This ${en} is password protected.`)}</p>
+  const heading = `受密码保护的${zh}`;
+  return shell(heading, opts.company, `
+<h1>${bi(heading, `Password-protected ${en}`)}</h1>
+<p class="lead">${bi("请输入发送者给你的密码。", "Enter the password the sender gave you.")}</p>
 <form method="post"><input type="hidden" name="kind" value="password">
 <label for="gate-pw">${bi("密码", "Password")}</label><input id="gate-pw" type="password" name="password" autocomplete="current-password" autofocus required${err}>
 ${opts.error ? `<p class="err" id="gate-err" role="alert">${bi("密码不正确", "Wrong password")}</p>` : ""}

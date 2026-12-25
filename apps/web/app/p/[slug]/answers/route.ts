@@ -13,7 +13,8 @@ export const dynamic = "force-dynamic";
 
 const MAX_BODY = 16 * 1024;
 const RATE_WINDOW_MS = 10 * 60_000;
-const RATE_MAX = 10;
+/** Colleagues and people in one training room share an address. */
+const RATE_MAX = 100;
 /** Every submission is kept, so a page stops taking answers here to stay inside the free database plan. */
 const PAGE_MAX = 2000;
 

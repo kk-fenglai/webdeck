@@ -24,7 +24,7 @@ function template<Format extends string>(escape: (s: string) => string, insideLi
 export const oneLine = (s: string) => s.replace(/[\p{Cc}\p{Zl}\p{Zp}\s]+/gu, " ").trim();
 
 const ENTITIES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ENTITIES[c]);
+export const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ENTITIES[c]);
 export const mailHtml = template<"mail">(escapeHtml, /<[^>]*$/);
 /** A link in a mail: to Allpage itself, never to an address someone typed. */
 export const mailLink = (to: OwnUrl, style: string, label: string): MailHtml => new Markup(`<a href="${escapeHtml(to)}" style="${escapeHtml(style)}">${escapeHtml(label)}</a>`);
