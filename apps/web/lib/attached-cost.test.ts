@@ -352,6 +352,16 @@ test("names on top: a year, a month or a quantity in an internal name does not h
   }
 });
 
+test("an internal name on the left keeps the figure behind an error value, read from a workbook", async () => {
+  const ws = XLSX.utils.aoa_to_sheet([["型号", "K-200"], ["内部成本", null, 2.83, "售价", 4.35], ["材质", "304"]]);
+  ws.B2 = { t: "e", v: 42 };
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, "核算");
+  const { pages, sheets } = await extractContent(new Uint8Array(XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer), "a.xlsx");
+  assert.equal(sheets?.[0].cells.B2.v, "#N/A");
+  assert.deepEqual(sentOf({ id: "f", name: "a.xlsx", kind: "xlsx", pages, sheets }, "#N/A", 2.83, "K-200", 4.35, "304"), ["K-200", 4.35, "304"]);
+});
+
 test("names on top: the header row and the other columns are sent as they are", () => {
   const sent = (rows: (string | number | null)[][], ...shown: (string | number)[]) => assert.deepEqual(sentOf(book({ 报价: rows }), ...shown), shown);
   sent([["型号", "成本", "品质", "100pcs", "2025年销量"], ["VB-500", null, "A级", 4.35, 900], ["VB-600", 2.83, "B级", 4.5, 800]], "品质", "100pcs", "2025年销量", "A级", 4.35, 900, "B级", 4.5, 800);
