@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // What the runtime takes to fit on a slide, checked in a browser for every theme: a theme's footer starts below --wd-foot,
 // where content must end; pictures and charts stay between the sides; and a slide that does not fit can be read to its
-// last line when presented. One page per theme, no fonts from the web, no screenshots: a few seconds in all.
+// last line when presented, with nothing in it on top of anything else. One page per theme, no fonts from the web, no screenshots: a few seconds in all.
 //   CHROMIUM_PATH=/path/to/chrome node --import tsx scripts/verify-fit.ts [slug ...]
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -24,6 +24,9 @@ const MEDIA = [picture(2400, 400), picture(3000, 3000), "{{chart:bar}}"].flatMap
 const rows = Array.from({ length: 14 }, (_, i) => `| HX-${200 + i} | Anodised aluminium, colour matched to the sample of the customer, packed in cartons of fifty on export pallets, with a certificate of origin and a report of the inspection for every batch | US$${i}.20 | ${i + 1}00 pcs |`).join("\n");
 const SLIDES = [...Object.values(LAYOUTS), ...MEDIA, split(`${picture(2400, 200)}\n\n${code}`), `## Title\n\n| Model | Description | Price | MOQ |\n| --- | --- | --- | --- |\n${rows}`];
 const TABLE = SLIDES.length, WIDE = TABLE - 1;
+const points = (n: number) => Array.from({ length: n }, (_, i) => `- Point ${i + 1}: every order is inspected before it leaves the factory`).join("\n");
+const COLUMNS = [[14, 2], [2, 14], [14, 14]].flatMap(([a, b]) => ["Terms", "What is agreed for the three series, with the prices and the lead times that belong to each of them"].map((title) => `<!-- .class: split -->\n\n## ${title}\n\n### A\n\n${points(a)}\n\n### B\n\n${points(b)}`));
+SLIDES.push(...COLUMNS);
 
 /** What is wrong in the deck on `page`, measured there. */
 const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE }) => {
@@ -58,6 +61,24 @@ const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE }) => 
   p.remove();
   return wrong;
 }, { layouts: Object.keys(LAYOUTS), media: MEDIA.length, WIDE, TABLE });
+
+/** Text on top of other text in a slide that scrolls. The letters are lower than their boxes, which overlap between the lines of a title. */
+const covered = (page: Page, columns: number) => page.evaluate((columns) => {
+  const long = [...document.querySelectorAll<HTMLElement>(".slide.wd-long")], all = [...document.querySelectorAll(".slide")], wrong: string[] = [];
+  if (long.filter((s) => s.matches(".split")).length < columns) wrong.push("columns that are too long do not scroll");
+  for (const s of long) {
+    const lines: { block: Element; text: string; r: DOMRect }[] = [], walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT), range = document.createRange();
+    for (let n: Node | null; (n = walk.nextNode()); ) {
+      const block = n.parentElement!.closest("li,p,h1,h2,h3,h4,h5,h6,td,th,pre,figcaption");
+      if (!block || !n.textContent!.trim() || block.closest(".notes,svg")) continue;
+      range.selectNodeContents(n);
+      for (const r of range.getClientRects()) if (r.width > 1) lines.push({ block, text: n.textContent!.trim().slice(0, 20), r: new DOMRect(r.x + 1, r.y + r.height * 0.2, r.width - 2, r.height * 0.6) });
+    }
+    const hit = lines.flatMap((a, i) => lines.slice(i + 1).filter((b) => a.block !== b.block && a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom).map((b) => `"${a.text}" and "${b.text}"`))[0];
+    if (hit) wrong.push(`presenting: on slide ${all.indexOf(s) + 1}, ${hit} are on top of each other`);
+  }
+  return wrong;
+}, columns);
 
 /** Turns through the long table as a presenter does; every row must have been whole on the screen, and the last one clear of the buttons. */
 async function present(page: Page) {
@@ -95,7 +116,7 @@ await Promise.all([0, 1].map(async () => {
     // tsx names the functions it compiles with a helper that a page does not have
     await page.addInitScript("window.__name = (f) => f");
     await page.goto("http://deck/?mode=present");
-    problems.push(...[...(await look(page)), ...(await present(page))].map((p) => `${slug}: ${p}`));
+    problems.push(...[...(await look(page)), ...(await covered(page, COLUMNS.length)), ...(await present(page))].map((p) => `${slug}: ${p}`));
     await page.close();
   }
 }));
