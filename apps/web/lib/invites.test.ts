@@ -305,6 +305,32 @@ test("an invitation to a space that has no name yet speaks of Allpage, and one t
   assert.deepEqual(await mailOf("Kaiyue"), ["Lin Wei 邀请你加入 Kaiyue 的 Allpage", "加入 Kaiyue", "加入 Kaiyue"]);
 });
 
+test("the page of an invitation to a space that has no name yet speaks of Allpage and of the person who invited, and one to a space with a name says it", async () => {
+  const mine = await invited("lin@example.com");
+  await older("over", { expiresAt: new Date(0) });
+  const answers = async (name: string, lang: "zh" | "en") => {
+    await db.update(orgs).set({ name }).where(eq(orgs.id, "a"));
+    const said: string[] = [];
+    for (const [who, token] of [["lin", mine.token], ["boss", mine.token], ["wei", mine.token], ["lin", "over"]] as const) {
+      const { value } = await actAs(who, () => Onboarding({ searchParams: Promise.resolve({ invite: token }) }), { cookies: { lang } });
+      const all = nodes(value);
+      said.push(words(all.find((n) => n.type === "h1")), words(all.find((n) => n.type === "p")));
+    }
+    const [join, , member, , , other, , expired] = said;
+    return [join, member, other, expired];
+  };
+  const other = {
+    zh: "邀请发给了 l***@example.com，你现在登录的是 wei@example.com。请换成受邀的邮箱登录；没有账号就用它注册。也可以请",
+    en: "It was sent to l***@example.com, and you are signed in as wei@example.com. Sign in with the invited address, or register with it if it has no account yet. You can also ask",
+  };
+  for (const none of ["Allpage 用户", "Allpage user", "WebDeck 用户", "WebDeck user"]) {
+    assert.deepEqual(await answers(none, "zh"), ["加入 Allpage", "你已经是成员了", `${other.zh}邀请你的人按你现在的邮箱重新邀请。`, "请联系邀请你的人，重新发一次邀请。"], none);
+    assert.deepEqual(await answers(none, "en"), ["Join Allpage", "You're already a member", `${other.en} the person who invited you to send a new invitation to the address you use now.`, "Ask the person who invited you to send it again."], none);
+  }
+  assert.deepEqual(await answers("Kaiyue", "zh"), ["加入 Kaiyue", "你已经是 Kaiyue 的成员", `${other.zh} Kaiyue 的管理员按你现在的邮箱重新邀请。`, "请联系 Kaiyue 的管理员，重新发一次邀请。"]);
+  assert.deepEqual(await answers("Kaiyue", "en"), ["Join Kaiyue", "You're already a member of Kaiyue", `${other.en} an admin of Kaiyue to invite the address you use now.`, "Ask an admin of Kaiyue to send it again."]);
+});
+
 test("a refusal is logged with its kind, and with no address or token", async () => {
   const { token } = await invited("lin@example.com");
   await opens("wei", token); await presses("wei", token);
