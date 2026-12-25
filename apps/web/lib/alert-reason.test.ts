@@ -24,7 +24,7 @@ async function recorded(channel: string, error: string, lang: Lang, status: "fai
   const [version] = await db.insert(deckVersions).values({ deckId: deck.id, version: 1, markdown: "# One", html: "", slides: 1, slideTitles: ["One"], createdBy: "lin" }).returning();
   const [pub] = await db.insert(publications).values({ deckId: deck.id, orgId: "org", slug: crypto.randomUUID(), versionId: version.id, version: 1 }).returning();
   const [visitor] = await db.insert(visitors).values({ publicationId: pub.id, vid: crypto.randomUUID() }).returning();
-  const [visit] = await db.insert(visits).values({ publicationId: pub.id, visitorId: visitor.id, version: 1 }).returning();
+  const [visit] = await db.insert(visits).values({ id: crypto.randomUUID(), publicationId: pub.id, visitorId: visitor.id, version: 1 }).returning();
   await db.insert(notifications).values({ orgId: "org", publicationId: pub.id, visitorId: visitor.id, visitId: visit.id, kind: "first_open", channel, status, error });
   const { value } = await actAs("lin", async () => renderToStaticMarkup(await AnalyticsPanel({ deck, pub, slideTitles: ["One"] })), { cookies: { lang } });
   return decodeEntities(value!.match(/<li class="flex justify-between gap-3"><span[^>]*>(.*?)<\/span>/)![1]);
