@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // What the runtime takes to fit on a slide, checked in a browser for every theme: a theme's footer starts below --wd-foot,
-// where content must end; pictures and charts stay between the sides; and a slide that does not fit can be read to its
-// last line when presented, with nothing in it on top of anything else. What it does on paper is in
-// verify-fit-paper.ts. One page per theme, no fonts from the web, no screenshots: a few seconds in all.
+// where content must end; pictures and charts stay between the sides, and as wide beside a long line of code as without it;
+// and a slide that does not fit can be read to its last line when presented, with nothing in it on top of anything else.
+// What it does on paper is in verify-fit-paper.ts. One page per theme, no fonts from the web, no screenshots: a few seconds in all.
 //   CHROMIUM_PATH=/path/to/chrome npm run verify:fit -- [slug ...]
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -21,15 +21,19 @@ const values = Object.fromEntries([1, 2, 3, 4].map((i) => [`v${i}`, { key: `v${i
 const data = { values, charts: { bar: { key: "bar", type: "bar", title: "Orders", categories: ["Q1", "Q2", "Q3", "Q4"], series: [{ name: "2026", valueKeys: ["v1", "v2", "v3", "v4"] }] } } } as unknown as DeckData;
 const picture = (w: number, h: number) => `<img src="data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"/>`)}">`;
 const code = "```\nconst quote = await fetch('https://api.example.com/v2/quotes?series=HX-200&currency=USD&incoterm=FOB&port=Ningbo&quantity=5000&finish=anodised&expires=2027');\n```";
-const split = (left: string) => `<!-- .class: split -->\n\n## Title\n\n### A\n\n${left}\n\n### B\n\n- one`;
+const split = (left: string, right = "- one") => `<!-- .class: split -->\n\n## Title\n\n### A\n\n${left}\n\n### B\n\n${right}`;
 const LAYOUTS = { plain: "## Title", center: "<!-- .class: center -->\n\n## Title", split: split("- one") };
 const MEDIA = [picture(2400, 400), picture(3000, 3000), "{{chart:bar}}"].flatMap((m) => [`## Title\n\n${m}`, `<!-- .class: center -->\n\n## Title\n\n${m}`, split(m)]);
 const rows = Array.from({ length: 14 }, (_, i) => `| HX-${200 + i} | Anodised aluminium, colour matched to the sample of the customer, packed in cartons of fifty on export pallets, with a certificate of origin and a report of the inspection for every batch | US$${i}.20 | ${i + 1}00 pcs |`).join("\n");
-const SLIDES = [...Object.values(LAYOUTS), ...MEDIA, split(`${picture(2400, 200)}\n\n${code}`), `## Title\n\n| Model | Description | Price | MOQ |\n| --- | --- | --- | --- |\n${rows}`];
+const word = "HX_200_ANODISED_ALUMINIUM_IN_EXPORT_CARTONS_OF_FIFTY_PIECES";
+const SLIDES = [...Object.values(LAYOUTS), ...MEDIA, split(`| ${word} | ${word} | ${word} |\n| --- | --- | --- |\n| 1 | 2 | 3 |`), `## Title\n\n| Model | Description | Price | MOQ |\n| --- | --- | --- | --- |\n${rows}`];
 const TABLE = SLIDES.length, WIDE = TABLE - 1;
 const points = (n: number) => Array.from({ length: n }, (_, i) => `- Point ${i + 1}: every order is inspected before it leaves the factory`).join("\n");
 const COLUMNS = [[14, 2], [2, 14], [14, 14]].flatMap(([a, b]) => ["Terms", "What is agreed for the three series, with the prices and the lead times that belong to each of them"].map((title) => `<!-- .class: split -->\n\n## ${title}\n\n### A\n\n${points(a)}\n\n### B\n\n${points(b)}`));
 SLIDES.push(...COLUMNS);
+/** A picture and a chart with a long line of code, in one column and in two, and the slides that have each of them without code. */
+const DRAWN = [picture(2400, 400), "{{chart:bar}}"], BOTH = DRAWN.join("\n\n"), ALONE = DRAWN.map((m) => SLIDES.indexOf(split(m)));
+const BESIDE = [split(`${BOTH}\n\n${code}`), split(BOTH, code), split(code, BOTH)], BESIDE_AT = SLIDES.push(...BESIDE) - BESIDE.length;
 
 /** What is wrong in the deck on `page`, measured there. */
 const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE }) => {
@@ -50,7 +54,7 @@ const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE }) => 
   }
   const unfit = deck.unfit(), of = (n: number) => unfit.find((u) => u.slide === n);
   if (unfit.some((u) => u.slide <= from)) wrong.push("a slide with a title alone is said not to fit");
-  if (slides[WIDE - 1].querySelector("pre")!.getBoundingClientRect().right > slides[WIDE - 1].getBoundingClientRect().right + 1 && !of(WIDE)?.wide?.startsWith("const quote")) wrong.push("code too wide for its column is not reported");
+  if (!of(WIDE)?.wide?.startsWith("HX_200")) wrong.push("a table too wide for its column is not reported");
   if (!of(TABLE)?.below?.text?.startsWith("HX-2")) wrong.push("a table of 14 rows is not reported with the row it goes on from");
   // the line itself: text that ends just above the foot fits, text that ends just below it does not
   const s = slides[0], p = s.appendChild(document.createElement("p")), range = document.createRange();
@@ -65,10 +69,41 @@ const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE }) => 
   return wrong;
 }, { layouts: Object.keys(LAYOUTS), media: MEDIA.length, WIDE, TABLE });
 
+/** A long line of code in a column takes nothing from the picture or the chart, stands in its column, and can be read to its end. */
+async function beside(page: Page) {
+  const wrong: string[] = [];
+  for (const [form, media, width] of [["present", null, 1280], ["web", null, 1280], ["read", "print", 1280], ["web", null, 390]] as const) {
+    await page.emulateMedia({ media });
+    await page.setViewportSize({ width, height: 720 });
+    const found = await page.evaluate(({ form, phone, alone, from }) => {
+      const { webdeck } = window as unknown as { webdeck: { setMode(m: string): void; unfit(): { slide: number; wide: string | null }[] } }, wrong: string[] = [];
+      webdeck.setMode(form);
+      const slides = [...document.querySelectorAll<HTMLElement>(".slide")], drawn = (s: HTMLElement) => [...s.querySelectorAll("img,svg")].map((e) => e.getBoundingClientRect()).filter((r) => r.width);
+      slides.slice(from).forEach((s, i) => {
+        const says = (what: string) => wrong.push(`slide ${from + i + 1}, a long line of code: ${what}`), pre = s.querySelector("pre")!, box = pre.getBoundingClientRect(), col = pre.closest(".col")!.getBoundingClientRect(), page = s.getBoundingClientRect();
+        alone.forEach((plain, k) => {
+          const name = ["picture", "chart"][k], is = drawn(s)[k], was = drawn(slides[plain])[0].width;
+          if (is.width < was - 2) says(`the ${name} is ${Math.round(is.width)} wide, and ${Math.round(was)} without the code`);
+          if (is.right > page.right + 1) says(`the ${name} passes the side`);
+        });
+        if (box.left < col.left - 1 || box.right > col.right + 1 || col.right > page.right + 1) says("the code leaves its column");
+        const hidden = pre.scrollWidth - pre.clientWidth;
+        if (phone ? hidden < 1 : hidden > 1) says(phone ? "on a phone it does not scroll in its box" : `${hidden} pixels of it are hidden`);
+      });
+      if (form === "present") webdeck.unfit().filter((u) => u.slide > from && u.wide).forEach((u) => wrong.push(`slide ${u.slide} is said to be too wide`));
+      return wrong;
+    }, { form, phone: width < 760, alone: ALONE, from: BESIDE_AT });
+    wrong.push(...found.map((w) => `${media ?? form} at ${width}: ${w}`));
+  }
+  await page.emulateMedia({ media: null });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  return wrong;
+}
+
 /** Text on top of other text in a slide that scrolls. The letters are lower than their boxes, which overlap between the lines of a title. */
-const covered = (page: Page, columns: number) => page.evaluate((columns) => {
+const covered = (page: Page) => page.evaluate(({ from, columns }) => {
   const long = [...document.querySelectorAll<HTMLElement>(".slide.wd-long")], all = [...document.querySelectorAll(".slide")], wrong: string[] = [];
-  if (long.filter((s) => s.matches(".split")).length < columns) wrong.push("columns that are too long do not scroll");
+  if (all.slice(from, from + columns).some((s) => !s.matches(".wd-long"))) wrong.push("columns that are too long do not scroll");
   for (const s of long) {
     const lines: { block: Element; text: string; r: DOMRect }[] = [], walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT), range = document.createRange();
     for (let n: Node | null; (n = walk.nextNode()); ) {
@@ -81,7 +116,7 @@ const covered = (page: Page, columns: number) => page.evaluate((columns) => {
     if (hit) wrong.push(`presenting: on slide ${all.indexOf(s) + 1}, ${hit} are on top of each other`);
   }
   return wrong;
-}, columns);
+}, { from: TABLE, columns: COLUMNS.length });
 
 /** Turns through the long table as a presenter does; every row must have been whole on the screen, and the last one clear of the buttons. */
 async function present(page: Page) {
@@ -128,7 +163,7 @@ await Promise.all([0, 1].map(async () => {
     // tsx names the functions it compiles with a helper that a page does not have
     await page.addInitScript("window.__name = (f) => f");
     await page.goto("http://deck/?mode=present");
-    const wrong = [...(await look(page)), ...(await covered(page, COLUMNS.length)), ...(await present(page))];
+    const wrong = [...(await look(page)), ...(await covered(page)), ...(await present(page)), ...(await beside(page))];
     html = deckOf(PAPER, slug);
     await page.goto("http://deck/");
     wrong.push(...(await paper(page)));
