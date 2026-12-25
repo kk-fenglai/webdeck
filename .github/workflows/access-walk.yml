@@ -4,7 +4,7 @@ name: access-walk
 
 on:
   push:
-    branches: [fix/small-access]
+    branches: [walk/small-access]
 
 permissions:
   contents: read
