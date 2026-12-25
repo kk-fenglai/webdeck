@@ -1,4 +1,4 @@
-// The app's own rules: one way to the server log, one place for a visitor's address, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides, one undo record that knows whose each change is, dates in the viewer's time zone, one name for the product, one answer to whether the AI can be used. eslint.config.mjs includes them, and `npm run lint:rules` runs them
+// The app's own rules: one way to the server log, one place for a visitor's address, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides, one undo record that knows whose each change is, dates in the viewer's time zone, one name for the product, one answer to who a page is from, one answer to whether the AI can be used. eslint.config.mjs includes them, and `npm run lint:rules` runs them
 // alone before every build, where nothing in a file can switch them off (--no-inline-config).
 import { dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -451,7 +451,31 @@ const wordsStayApart = {
   rules: { "webdeck-words/words-apart": "error" },
 };
 
-export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, undoKnowsWhose, datesInViewersZone, productHasOneName, aiStateHasOnePlace, visitorsAddressHasOnePlace, wordsStayApart];
+const senderMessage = "Ask senderOf from @/lib/author who a page is from. A space nobody has named has a stand-in for a name, and written this way readers get it as if it were one; senderOf answers null, and the place decides what to say.";
+const endsIn = (node, name) => (node?.type === "ChainExpression" ? endsIn(node.expression, name) : (node?.type === "MemberExpression" ? node.property.name : node?.type === "Identifier" ? node.name : undefined) === name);
+const parts = (node) => (node.type === "LogicalExpression" ? [...parts(node.left), ...parts(node.right)] : node.type === "ConditionalExpression" ? [...parts(node.test), ...parts(node.consequent), ...parts(node.alternate)] : [node]);
+
+const oneSender = {
+  create(context) {
+    const check = (node) => {
+      if (["LogicalExpression", "ConditionalExpression"].includes(node.parent.type)) return;
+      const all = parts(node);
+      if (all.some((n) => endsIn(n, "companyName")) && all.some((n) => endsIn(n, "name"))) context.report({ node, message: senderMessage });
+    };
+    return { LogicalExpression: check, ConditionalExpression: check };
+  },
+};
+
+const senderHasOnePlace = {
+  name: "webdeck/one-sender",
+  files: oneLog.files,
+  // the file that decides; scripts/ and tests for the reason above
+  ignores: ["lib/author.ts", "scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-sender": { rules: { "one-sender": oneSender } } },
+  rules: { "webdeck-sender/one-sender": "error" },
+};
+
+export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, undoKnowsWhose, datesInViewersZone, productHasOneName, senderHasOnePlace, aiStateHasOnePlace, visitorsAddressHasOnePlace, wordsStayApart];
 
 const lintRules = [
   { ignores: [".next/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },

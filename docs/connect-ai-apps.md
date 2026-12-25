@@ -128,7 +128,7 @@ WorkBuddy 的官方文档要求正式使用时地址必须是 `https://`。
 
 ### 千问办公（桌面端）
 
-**未验证**：按[千问办公的官方文档](https://help.aliyun.com/zh/qwenwork/qw-connectors)写的（2026-12-25 查看），没有真的接过。
+**2026-12-25 在正式站接通过**，步骤照[千问办公的官方文档](https://help.aliyun.com/zh/qwenwork/qw-connectors)。只试过列出网页，新建和发布还没试。
 
 1. 打开千问办公桌面客户端，进入左侧的“扩展 → 连接器”，点右上角“+ 添加”，选“手动填写配置”。
 2. 服务器类型选 Streamable HTTP，名称填 `allpage`，服务器地址填 `<Allpage 地址>/api/mcp`。

@@ -27,7 +27,7 @@ test("a space stored under the former default name is shown under the present on
   for (const name of ["WebDeck 用户", "WebDeck user"]) assert.deepEqual(authorOf({ name, brand: {}, settings: { personalOf: "a" } }), { kind: "unnamed-person" });
 });
 
-test("the preview of a link published then names the space as it is named now, and the page's own words stay", () => {
+test("the preview of a link published then does not give readers the name that stands for none, and the page's own words stay", () => {
   const page = (from: string) => `<html lang="zh-CN"><head><title>WebDeck 用户</title>
 <meta name="description" content="${from} · 给 WebDeck user 的幻灯片">
 <meta property="og:description" content="${from} · 给 WebDeck user 的幻灯片">
@@ -35,7 +35,7 @@ test("the preview of a link published then names the space as it is named now, a
 </head><body><main class="wd-deck"><p>WebDeck 用户</p>
 </main>
 <script></script></body></html>`;
-  assert.equal(publicHtml(page("WebDeck 用户"), null), page("Allpage 用户"));
+  for (const none of ["WebDeck 用户", "WebDeck user"]) assert.equal(publicHtml(page(none), null), page("Allpage"));
   assert.equal(publicHtml(page("Kaiyue GmbH"), null), page("Kaiyue GmbH"));
 });
 
