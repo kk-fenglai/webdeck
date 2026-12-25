@@ -13,6 +13,7 @@ import { profileFields } from "@/lib/form-fields";
 import { errorInUrl, msg, sentence } from "@/lib/i18n/errors";
 import { appUrl } from "@/lib/urls";
 import { mayManageRobot, robotAddress, ROBOT_KEYWORD, testNote, WRONG_ADDRESS } from "@/lib/webhook";
+import { mailAlertsOn } from "@/lib/notify";
 import { imagesThisMonth } from "@/lib/pages/images";
 import { addChannel, removeChannel, testChannel, toggleEmail } from "../actions";
 import { cancelEmailChange, requestEmailChange, setLanguage, setPassword, updateProfile } from "./actions";
@@ -47,7 +48,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const tokens = await db.select({ id: apiTokens.id, name: apiTokens.name, prefix: apiTokens.prefix, createdAt: apiTokens.createdAt, lastUsedAt: apiTokens.lastUsedAt }).from(apiTokens)
     .where(and(eq(apiTokens.userId, m.user.id), eq(apiTokens.orgId, m.org.id), isNull(apiTokens.revokedAt))).orderBy(apiTokens.createdAt);
   const channels = await db.select().from(notifyChannels).where(eq(notifyChannels.orgId, m.org.id));
-  const emailOn = !channels.some((c) => c.type === "email" && c.userId === m.user.id && !c.enabled);
+  const emailOn = mailAlertsOn(channels, m.user.id);
   const myImages = await imagesThisMonth(m.org.id, m.user.id);
   const hooks = channels.filter((c) => c.type !== "email" && (!c.userId || c.userId === m.user.id || isAdmin));
 
