@@ -17,7 +17,7 @@ jobs:
   # One job: a second one would install and build again.
   walk:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 20
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:17-alpine
@@ -35,6 +35,7 @@ jobs:
       WEBDECK_AI_MOCK: 1
       NEXT_TELEMETRY_DISABLED: 1
       SENT: /tmp/sent.jsonl
+      GOT: /tmp/got.jsonl
       SHOTS: /tmp/shots.txt
       TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
     steps:
@@ -55,18 +56,15 @@ jobs:
           (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
           wait $browser || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
           nohup node scripts/signup-walk/services.mjs 3003 "$SENT" > "$RUNNER_TEMP/services.txt" 2>&1 &
-          (cd apps/web && GOT=/tmp/got.jsonl NODE_OPTIONS="--require $PWD/../../scripts/signup-walk/got.cjs" nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
+          (cd apps/web && NODE_OPTIONS="--require $GITHUB_WORKSPACE/scripts/signup-walk/got.cjs" nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
           curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
           curl -s -o /dev/null --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3003/
-      - name: how each request for a sign-in mail ends
-        env:
-          SITE: http://localhost:3000
-          GOT: /tmp/got.jsonl
-          FOR: 300
+      - name: the walk, round after round in Firefox
         run: |
-          touch /tmp/got.jsonl
-          n=0; for a in "firefox 9000 2 filter" "firefox 9000 3 filter" "webkit 9000 1 filter" "webkit 9000 1 walk"; do n=$((n+1)); node scripts/signup-walk/many.mjs $a > /tmp/many.$n 2>&1 & done; wait
-          cut -c1-1900 /tmp/many.* | head -60
+          one() { end=$((SECONDS + 840)); n=0; while [ $SECONDS -lt $end ]; do n=$((n+1)); ROUND=-$1-$n node --import tsx scripts/signup-walk/walk.mts firefox $2 $3 > /tmp/round-$1-$n.txt 2>&1; done; }
+          one a phone zh & one b desktop en & one c phone zh & one d phone en & wait
+          cat /tmp/round-*.txt | grep -c "^checks" ; cat /tmp/round-*.txt | grep "^checks" | sed -E 's/\(.*\)//' | sort | uniq -c
+          cat /tmp/round-*.txt | grep -A4 "^FAIL" | cut -c1-2200 | head -60
       - name: server logs
         if: ${{ always() }}
-        run: tail -n 40 "$RUNNER_TEMP"/next.txt 2> /dev/null | cut -c1-400 || true
+        run: tail -n 60 "$RUNNER_TEMP"/{next,services}.txt 2> /dev/null || true

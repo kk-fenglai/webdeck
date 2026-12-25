@@ -10,7 +10,7 @@ import { company, PASSWORD, type Who } from "./seed.mts";
 const web = createRequire(new URL("../../apps/web/package.json", import.meta.url));
 const SITE = "http://localhost:3000", COOKIE = "authjs.session-token";
 const [engine, view, lang] = process.argv.slice(2) as ["chromium" | "firefox" | "webkit", "desktop" | "phone", "zh" | "en"];
-const part = `${engine}-${view}-${lang}`, phone = view === "phone";
+const part = `${engine}-${view}-${lang}${process.env.ROUND ?? ""}`, phone = view === "phone";
 const viewport = phone ? { width: 390, height: 844 } : { width: 1366, height: 900 };
 const t = (zh: string, more?: Record<string, string | number>) => translate(lang, zh, more);
 
@@ -36,7 +36,7 @@ const step = async (name: string, checks: number, run: (check: Check) => Promise
   expected += checks;
   let mine = 0;
   const check: Check = (what, ok, more = "") => { mine++; ran++; if (ok) passed++; console.log(`${ok ? "ok  " : "FAIL"} ${part}: ${name}: ${what}`, ok ? "" : JSON.stringify(more)?.slice(0, 900)); };
-  try { await run(check); } catch (e) { console.log(`FAIL ${part}: ${name} broke off`, String((e as Error).stack ?? e).slice(0, 900)); }
+  try { await run(check); } catch (e) { console.log(`FAIL ${part}: ${name} broke off`, String((e as Error).stack ?? e).slice(0, 1800)); }
   if (mine !== checks) console.log(`FAIL ${part}: ${name}: ${checks} checks expected, ${mine} ran`);
 };
 const shot = async (name: string, w: Window) => {
@@ -51,6 +51,7 @@ async function device() {
   const site = SITE;
   const context = await browser.newContext({ viewport, timezoneId: "Asia/Shanghai", locale: lang === "en" ? "en-GB" : "zh-CN", ...(phone ? { hasTouch: true, ...(engine === "firefox" ? {} : { isMobile: true }) } : {}) });
   await context.route((u: URL) => u.origin !== site, (route: any) => route.abort());
+  await context.addInitScript(() => { const l: string[] = (window as any).walkSaw = []; for (const e of ["mousedown", "mouseup", "click", "submit", "invalid"]) document.addEventListener(e, (x) => l.push(`${e} on ${(x.target as Element)?.tagName} at ${Math.round(performance.now())}`), true); });
   await context.addCookies([["lang", lang], ["tz", "Asia/Shanghai"]].map(([name, value]) => ({ name, value, url: site })));
   return tab(context, site);
 }
@@ -92,14 +93,20 @@ async function signedIn(who: Who, password = PASSWORD) {
 const fits = async (w: Window) => await w.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1) as boolean;
 const close = async (...windows: Window[]) => { for (const w of windows) await w.context.close(); };
 const NEW = "new-walk-5678";
-/** Asks for a sign-in mail on the page the window is on, and waits for it. The link in it. */
+const lines = (file: string) => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
+/** Asks for a sign-in mail on the page the window is on, and waits for it. The link in it. When that breaks off, it says how far it came. */
 async function mailed(w: Window, email: string) {
-  const sent = () => (existsSync(process.env.SENT!) ? readFileSync(process.env.SENT!, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []).filter((m) => m.to === email && m.text.includes("/callback/resend"));
-  const before = sent().length;
+  const sent = () => lines(process.env.SENT!).filter((m) => m.to === email && m.text.includes("/callback/resend")), got = () => lines(process.env.GOT!).filter((m) => m.to === email).length;
+  const before = sent().length, reached = got(), posts: string[] = [], start = Date.now(), isPost = (r: any) => r.method() === "POST" && new URL(r.url()).pathname === "/login", say = (what: string) => posts.push(`${what} at ${Date.now() - start}`);
+  w.page.on("request", (r: any) => { if (isPost(r)) say(r.headers()["next-action"] ? "request by script" : "request by the form"); });
+  w.page.on("response", (r: any) => { if (isPost(r.request())) say(`answer ${r.status()} ${r.headers()["x-action-redirect"] ?? r.headers().location ?? "no redirect"}`); });
+  w.page.on("requestfailed", (r: any) => { if (isPost(r)) say(`failed: ${r.failure()?.errorText}`); });
   await w.page.locator("input[name=email]").fill(email);
   await w.page.locator("form button[type=submit]").click();
-  if (!await w.arrives("/login?sent=1") || !await until(() => sent().length > before)) throw new Error(`no mail to ${email}: ${w.at()}`);
-  return new URL(/http\S+/.exec(sent().at(-1).text)![0]);
+  const arrived = await w.arrives("/login?sent=1");
+  if (arrived && await until(() => sent().length > before)) return new URL(/http\S+/.exec(sent().at(-1).text)![0]);
+  const page = await w.page.evaluate(() => ({ saw: (window as any).walkSaw, email: document.querySelector<HTMLInputElement>("input[name=email]")?.value, says: document.querySelector("form [role=alert]")?.textContent, waiting: document.querySelector<HTMLButtonElement>("form button[type=submit]")?.disabled, alive: Object.keys(document.querySelector("form") ?? {}).some((k) => k.startsWith("__reactProps")) })).catch(String);
+  throw new Error(`${sent().length > before ? "the mail was sent and the page did not go on" : arrived ? "the page went on and no mail came" : "no mail, and the page did not go on"}: ${email}, ${w.at()}; posts that reached the site: ${got() - reached}; in the browser: ${posts.join(", ") || "no request"}; ${JSON.stringify(page)}`);
 }
 const linkTo = async (email: string) => { const w = await device(); await w.go("/login?mode=link"); const link = await mailed(w, email); await close(w); return link; };
 const path = (u: URL) => u.pathname + u.search;
