@@ -1,0 +1,153 @@
+# Temporary: undo in the slides studio, in real browsers. Never merged.
+# No database, no server of ours and no secrets: the real studio is one page here, and what it asks of the server is answered in the page.
+name: advanced-undo-walk
+
+on:
+  push:
+    branches: [walk/advanced-undo]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: advanced-undo-walk
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: 1
+
+jobs:
+  walk:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { engine: chromium, want: 375 }
+          - { engine: firefox, want: 357 }
+          - { engine: webkit, want: 357 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - id: install
+        run: npm ci --no-audit --no-fund
+      - name: browser
+        run: |
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress ${{ matrix.engine }}) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          node packages/deck/scripts/gen-runtime.mjs
+          node scripts/advanced-undo-walk/build.mjs "$RUNNER_TEMP/built"
+      - name: walk
+        env: { SHOTS: /tmp/shots.txt, WANT: "${{ matrix.want }}" }
+        run: bash scripts/advanced-undo-walk/parts.sh "$RUNNER_TEMP/built" "${{ matrix.engine }} desktop" "${{ matrix.engine }} phone"
+      - name: screenshots
+        if: ${{ always() }}
+        run: cat /tmp/shots.txt.* 2> /dev/null || true
+
+  scrolls:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        scroll: [preview, box]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - id: install
+        run: npm ci --no-audit --no-fund
+      - name: browser
+        run: |
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          node packages/deck/scripts/gen-runtime.mjs
+          node scripts/advanced-undo-walk/without.mjs ${{ matrix.scroll }}
+          git diff --stat
+          node scripts/advanced-undo-walk/build.mjs "$RUNNER_TEMP/built"
+      - name: its check is red
+        run: bash scripts/advanced-undo-walk/red.sh ${{ matrix.scroll }} "$RUNNER_TEMP/built"
+
+  pictures:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - id: install
+        run: npm ci --no-audit --no-fund
+      - name: browser
+        run: |
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          node packages/deck/scripts/gen-runtime.mjs
+          node scripts/advanced-undo-walk/build.mjs "$RUNNER_TEMP/after"
+          git checkout -q 8e4f4c68d0a99cbbf781e71281aa232da007b676 -- apps packages
+          node packages/deck/scripts/gen-runtime.mjs
+          node scripts/advanced-undo-walk/build.mjs "$RUNNER_TEMP/before"
+      - name: the same pictures as before main was merged in
+        run: |
+          for side in before after; do for size in desktop phone; do
+            mkdir -p "/tmp/p/$side"
+            ONLY='^none$' PICTURES="/tmp/p/$side" node --import tsx scripts/advanced-undo-walk/walk.mts chromium $size "$RUNNER_TEMP/$side" || exit 1
+          done; done
+          node --import tsx scripts/advanced-undo-walk/same.mts /tmp/p/before /tmp/p/after
+
+  check:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    env:
+      NODE_COMPILE_CACHE: /tmp/node-compile-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - id: install
+        run: npm ci --no-audit --no-fund
+      # Each check runs even when the one before it failed, so one run shows everything that is broken.
+      - name: lint:rules
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run lint:rules -w web
+      - name: tsc
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # The second line is for the tests in packages/deck. Its tsconfig names ES2020, which its code is past.
+        run: |
+          (cd apps/web && npx next typegen) && npm run typecheck -w web || failed=1
+          npx tsc -p packages/deck --lib es2022,dom || failed=1
+          exit ${failed:-0}
+      - name: tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # `npm test` in two halves. A file is run again only after one known crash of Node itself: see the script.
+        run: node scripts/ci-tests.mjs
+      # Last and on its own: the tests already use both cores, and some of them measure time.
+      - name: build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # Not `npm run build`: its prebuild runs the database migrations.
+        run: |
+          node packages/deck/scripts/gen-runtime.mjs
+          cd apps/web && npx next build
+        env:
+          # A made-up address that nothing answers. lib/db only needs it to be set. Never put a real one here.
+          DATABASE_URL: postgres://build:build@127.0.0.1:1/none
+          # A second guard, in case someone changes this step to `npm run build`.
+          SKIP_MIGRATE: 1
