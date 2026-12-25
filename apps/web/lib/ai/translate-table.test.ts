@@ -1,6 +1,6 @@
 // A page with a table keeps every cell when it is translated, and each text stays in its own cell, whatever the AI answers.
 // The page is built before and after, and the cells a reader gets are compared. A server in this process plays the AI.
-import { model, project, who } from "../test-turns";
+import { project, translates, who } from "../test-turns";
 import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -17,13 +17,7 @@ beforeEach(async () => { await db.delete(glossary); });
 /** The AI answers each text with what `answer` makes of it, and leaves out those it makes undefined. */
 async function translate(markdown: string, answer: Answer): Promise<string> {
   const { translateMarkdown } = await import("./translate");
-  model.plain = {
-    toJSON() {
-      const { messages } = JSON.parse(model.sent.at(-1)!) as { messages: { role: string; content: string }[] };
-      const { segments } = JSON.parse(messages.find((m) => m.role === "user")!.content) as { segments: { id: number; text: string }[] };
-      return { segments: segments.flatMap(({ id, text }) => { const said = answer(text); return said === undefined ? [] : [{ id, text: said }]; }) };
-    },
-  };
+  translates(answer);
   return (await translateMarkdown({ orgId: who().org.id, deckId: await project("slides"), userId: who().user.id, markdown, from: "zh-CN", to: "de" })).markdown;
 }
 
@@ -83,7 +77,7 @@ test("a table in a list, in a quote, after a sentence, in the speaker notes and 
 test("a table after a slide with an open code block, and one right before the speaker notes", async () => {
   const table = "| 名 | 价 |\n| :-- | --- |\n| 甲 | 乙 |";
   await keeps(`# 一\n\n~~~\n没有关上\n\n---\n\n${table}`);
-  await keeps(`${table}\n???\n备注`, (t) => (t === "???" ? t : `译${t}`));
+  await keeps(`${table}\n???\n备注`);
 });
 
 /** What the AI may add to a text, and what a reader then sees behind it. */
@@ -142,7 +136,7 @@ test("a page without a table is translated as before", async () => {
     ["- 甲 | 乙\n- A\\|B\n1. 丙\n> 丁 | 戊", "- 译甲 | 乙\n- 译A\\|B\n1. 译丙\n> 译丁 | 戊"],
     ["```\n| 名 | 价 |\n| :-- | --- |\n| 甲 | 乙 |\n```\n\n字", "```\n| 名 | 价 |\n| :-- | --- |\n| 甲 | 乙 |\n```\n\n译字"],
     ["<!-- .class: cover -->\n# 一\n\n------\n\n二\n\n???\n备注 a|b", "<!-- .class: cover -->\n# 译一\n\n------\n\n译二\n\n???\n译备注 a|b"],
-  ]) assert.equal(await translate(before, (t) => (/^\?+$/.test(t) ? t : `译${t}`)), after);
+  ]) assert.equal(await translate(before, (t) => `译${t}`), after);
 });
 
 test("only the deck package cuts a table row into cells", () => {

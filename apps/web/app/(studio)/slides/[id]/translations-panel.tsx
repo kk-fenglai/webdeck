@@ -6,20 +6,30 @@ import { Field } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
 import { ConfirmButton, SubmitButton } from "@/components/client";
 import { removeSlidesTranslation, republishSlidesLanguages, translateAllStaleSlides, translateSlides } from "@/app/(admin)/slides/actions";
+import { untranslatedInUrl } from "@/lib/slides/untranslated";
 import { saidNow, sentence, SITE_PROBLEM, type Message } from "@/lib/i18n/errors";
 
 type Deck = typeof decks.$inferSelect; type Pub = typeof publications.$inferSelect; type Tr = typeof deckTranslations.$inferSelect;
 
-export async function TranslationsPanel({ deck, pub, translations, publishedLangs, msg }: { deck: Deck; pub: Pub | null; translations: Tr[]; publishedLangs: string[]; msg?: { done?: string; error: Message | null } }) {
+export async function TranslationsPanel({ deck, pub, translations, publishedLangs, msg }: { deck: Deck; pub: Pub | null; translations: Tr[]; publishedLangs: string[]; msg?: { done?: string; untranslated?: string; error: Message | null } }) {
   const [{ t, lang, fmtDate }, ai] = await Promise.all([getI18n(), aiState()]);
   const stale = translations.filter((tr) => tr.stale);
   const notLive = pub && !pub.revokedAt ? translations.filter((tr) => !publishedLangs.includes(tr.lang)) : [];
+  const untranslated = untranslatedInUrl(msg?.untranslated, deck.markdown, translations.map((tr) => tr.lang));
   const remaining = LANGS.filter((l) => l.code !== deck.lang && !translations.some((tr) => tr.lang === l.code));
   return (
     <div className="space-y-5 px-5 py-5">
       <section className="space-y-5">
         {msg?.error && <p className="note-warn">{sentence(lang, saidNow(msg.error, ai))}</p>}
         {msg?.done && <p className="note">{msg.done === "published" ? t("已把所有语言版本同步到线上链接。") : msg.done === "all" ? t("已重新翻译所有过期版本。") : t("已生成 {lang} 版本。", { lang: langLabel(msg.done) })}</p>}
+        {untranslated.map(({ lang: code, count, first }) => (
+          <div key={code} className="note-warn space-y-1">
+            <p>{t("{lang} 版本有 {n} 处没有翻译，保留了原文：", { lang: langLabel(code), n: count })}</p>
+            <ul className="list-disc pl-4 font-normal [overflow-wrap:anywhere]">{first.map((text, i) => <li key={i}>{text}</li>)}</ul>
+            {count > first.length && <p className="font-normal">{t("另外还有 {n} 处。", { n: count - first.length })}</p>}
+            <p className="font-normal">{t("可以点「重新翻译」再试一次。")}</p>
+          </div>
+        ))}
         <div>
           <div className="label">{t("主语言")}</div>
           <div className="mt-1 text-sm">{langLabel(deck.lang)} <span className="text-muted">{t("· 在编辑器里修改的就是这一版")}</span></div>
@@ -58,20 +68,14 @@ export async function TranslationsPanel({ deck, pub, translations, publishedLang
           {(ai === "unconfigured" || (ai === "down" && !msg?.error)) && <span className="text-xs font-semibold">{sentence(lang, SITE_PROBLEM)}</span>}
         </form>
       </section>
-      <aside className="grid gap-6 border-t border-line pt-5 text-sm text-muted sm:grid-cols-2">
-        <div>
-          <div className="label mb-2 text-text">{t("规则")}</div>
-          <ul className="list-disc space-y-1 pl-4">
-            <li>{t("术语表里的词在所有语言中保持一致；数字、单位、链接、来源标签和「待补充」占位不会被翻译改动。")}</li>
-            <li>{t("主语言改动后，所有翻译标记为「需要同步翻译」，一键同步即可。")}</li>
-            <li>{t("阅读端按浏览器语言自动选择，顶部药丸可切换；阿拉伯语自动右到左排版。")}</li>
-            <li>{t("发布时会把所有翻译一起上线；之后新增的翻译用「同步到线上链接」推送。")}</li>
-          </ul>
-        </div>
-        <div>
-          <div className="label mb-2 text-text">{t("成本")}</div>
-          <p>{t("翻译使用 OPENAI_MODEL 指定的模型。一份 8 页幻灯片一种语言约几千 token。")}</p>
-        </div>
+      <aside className="border-t border-line pt-5 text-sm text-muted">
+        <div className="label mb-2 text-text">{t("规则")}</div>
+        <ul className="list-disc space-y-1 pl-4">
+          <li>{t("术语表里的词在所有语言中保持一致；数字、单位、链接、来源标签和「待补充」占位不会被翻译改动。")}</li>
+          <li>{t("主语言改动后，所有翻译标记为「需要同步翻译」，一键同步即可。")}</li>
+          <li>{t("阅读端按浏览器语言自动选择，顶部药丸可切换；阿拉伯语自动右到左排版。")}</li>
+          <li>{t("发布时会把所有翻译一起上线；之后新增的翻译用「同步到线上链接」推送。")}</li>
+        </ul>
       </aside>
     </div>
   );

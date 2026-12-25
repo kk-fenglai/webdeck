@@ -66,7 +66,8 @@ export function parseFrontmatter(src: string): { meta: DeckMeta; body: string } 
 }
 
 const BREAK = /^---\s*$/;
-const NOTES = /^\?\?\?\s*$/;
+/** The line that starts the speaker notes of a slide. */
+export const NOTES = /^\?\?\?\s*$/;
 const LIST_MARKERS = /^(\s*)((?:(?:[-*+]|\d{1,9}[.)])\s+)*)/;
 /** What ends a list item when it stands further left than the item's text. */
 const STARTS_ANEW = /^\s*(?:#|```|~~~|(?:[-*+]|\d{1,9}[.)])(?:\s|$))/;

@@ -1,4 +1,4 @@
-// The app's own rules: one way to the server log, one place for a visitor's address, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides, dates in the viewer's time zone, one name for the product, one answer to whether the AI can be used. eslint.config.mjs includes them, and `npm run lint:rules` runs them
+// The app's own rules: one way to the server log, one place for a visitor's address, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides, one undo record that knows whose each change is, dates in the viewer's time zone, one name for the product, one answer to who a page is from, one answer to whether the AI can be used. eslint.config.mjs includes them, and `npm run lint:rules` runs them
 // alone before every build, where nothing in a file can switch them off (--no-inline-config).
 import { dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -202,6 +202,49 @@ const draftsAreKeptFirst = {
   rules: { "webdeck-keep/keep-first": "error" },
 };
 
+const undoMessage = "Text from the AI, an earlier version, the server or somebody else goes into the studio with draft.replaced or draft.arrived: they tell the undo record that it is not this person's step. Put in any other way, undo takes it back, and what they wrote is gone. If a new function really is the person's own edit, add it to OWN_STEPS in lint-rules.config.mjs.";
+const DRAFT_HOOK = "components/studio/use-draft.ts";
+/** The names that put a text in or call it this person's own step, and the functions that may: null for all of a file. */
+const OWN_STEPS = {
+  UndoRecord: { [DRAFT_HOOK]: null, "lib/slides/undo-record.ts": null },
+  setRecord: { [DRAFT_HOOK]: ["put"] },
+  ownStep: { [DRAFT_HOOK]: ["ownEdit"], "lib/slides/undo-record.ts": null },
+  ownEdit: { [DRAFT_HOOK]: null, "components/slides-studio.tsx": ["intoSlides", "deleteSlide", "editInPreview"] },
+  editInPreview: { "components/slides-studio.tsx": ["onSource"] },
+  intoSlides: { "components/slides-studio.tsx": ["editSlide", "composed"] },
+};
+
+const oneUndoRecord = {
+  create(context) {
+    const file = relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/");
+    /** The names of the functions, and of the object properties, a node stands in; a name being declared stands in itself. */
+    const around = (node) => {
+      const names = [];
+      for (let at = node; at; at = at.parent) names.push(at.type === "VariableDeclarator" || at.type === "FunctionDeclaration" ? at.id?.name : at.type === "Property" ? at.key.name : undefined);
+      return names;
+    };
+    return {
+      Identifier(node) {
+        if (!file.startsWith("components/") || !Object.hasOwn(OWN_STEPS, node.name)) return;
+        const may = OWN_STEPS[node.name][file];
+        if (may === null) return;
+        // [record, setRecord] = useState(…) and const intoSlides = …
+        const declared = node.parent.type === "ArrayPattern" || (node.parent.type === "VariableDeclarator" && node.parent.id === node);
+        if (!may || !(declared || around(node).some((name) => may.includes(name)))) context.report({ node, message: undoMessage });
+      },
+    };
+  },
+};
+
+const undoKnowsWhose = {
+  name: "webdeck/one-undo-record",
+  files: oneLog.files,
+  // scripts/ and tests for the reason above
+  ignores: ["scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-undo": { rules: { "one-record": oneUndoRecord } } },
+  rules: { "webdeck-undo/one-record": "error" },
+};
+
 const datesMessage = "Write dates with fmtDate from getI18n (@/lib/i18n/server) or useFmt (@/components/i18n), and the day it is with today from @/lib/i18n/server: they use the viewer's time zone. Written without a timeZone, a date is in the server's, hours or a day away from the viewer's.";
 const DATE_PARTS = new Set(["weekday", "era", "year", "month", "day", "dayPeriod", "hour", "minute", "second", "fractionalSecondDigits", "timeZoneName", "hour12", "hourCycle", "dateStyle", "timeStyle"]);
 const keysOf = (node) => (node?.type === "ObjectExpression" ? node.properties.map((p) => p.key?.name ?? text(p.key)) : []);
@@ -384,7 +427,55 @@ const roomForText = {
   rules: { "layout/no-strips": "error" },
 };
 
-export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, datesInViewersZone, productHasOneName, aiStateHasOnePlace, visitorsAddressHasOnePlace];
+/** {t("…")}, words from the dictionary. */
+const isWords = (node) => node.type === "JSXExpressionContainer" && node.expression.type === "CallExpression" && node.expression.callee.name === "t";
+/** Text that JSX leaves out: a break of the line and what is around it. */
+const isBreak = (node) => node.type === "JSXText" && /^\s*\n\s*$/.test(node.value);
+
+const wordsApart = {
+  create(context) {
+    const check = (node) => {
+      const shown = node.children.filter((c) => !isBreak(c));
+      shown.forEach((c, i) => {
+        if (i && isWords(c) && isWords(shown[i - 1])) context.report({ node: c, message: "Make these one text in the dictionary: English needs a space between them and Chinese has none, so side by side they run together." });
+      });
+    };
+    return { JSXElement: check, JSXFragment: check };
+  },
+};
+
+const wordsStayApart = {
+  name: "webdeck/words-apart",
+  files: ["**/*.{jsx,tsx}"],
+  plugins: { "webdeck-words": { rules: { "words-apart": wordsApart } } },
+  rules: { "webdeck-words/words-apart": "error" },
+};
+
+const senderMessage = "Ask senderOf from @/lib/author who a page is from. A space nobody has named has a stand-in for a name, and written this way readers get it as if it were one; senderOf answers null, and the place decides what to say.";
+const endsIn = (node, name) => (node?.type === "ChainExpression" ? endsIn(node.expression, name) : (node?.type === "MemberExpression" ? node.property.name : node?.type === "Identifier" ? node.name : undefined) === name);
+const parts = (node) => (node.type === "LogicalExpression" ? [...parts(node.left), ...parts(node.right)] : node.type === "ConditionalExpression" ? [...parts(node.test), ...parts(node.consequent), ...parts(node.alternate)] : [node]);
+
+const oneSender = {
+  create(context) {
+    const check = (node) => {
+      if (["LogicalExpression", "ConditionalExpression"].includes(node.parent.type)) return;
+      const all = parts(node);
+      if (all.some((n) => endsIn(n, "companyName")) && all.some((n) => endsIn(n, "name"))) context.report({ node, message: senderMessage });
+    };
+    return { LogicalExpression: check, ConditionalExpression: check };
+  },
+};
+
+const senderHasOnePlace = {
+  name: "webdeck/one-sender",
+  files: oneLog.files,
+  // the file that decides; scripts/ and tests for the reason above
+  ignores: ["lib/author.ts", "scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-sender": { rules: { "one-sender": oneSender } } },
+  rules: { "webdeck-sender/one-sender": "error" },
+};
+
+export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, undoKnowsWhose, datesInViewersZone, productHasOneName, senderHasOnePlace, aiStateHasOnePlace, visitorsAddressHasOnePlace, wordsStayApart];
 
 const lintRules = [
   { ignores: [".next/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },
