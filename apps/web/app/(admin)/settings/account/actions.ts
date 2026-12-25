@@ -10,7 +10,7 @@ import { requireMembership, requireSpace } from "@/lib/tenant";
 import { renamePersonalSpace } from "@/lib/workspace";
 import { sendEmail } from "@/lib/email";
 import { mailHtml, mailLink } from "@/lib/markup";
-import { logFailure, logMail, UserError } from "@/lib/errors";
+import { logMail, UserError } from "@/lib/errors";
 import type { Edits, FormSaved } from "@/lib/form-edits";
 import { profileFields } from "@/lib/form-fields";
 import { isEdits, saveForm, toWrite } from "@/lib/save-form";
@@ -18,7 +18,7 @@ import { errorQuery, msg } from "@/lib/i18n/errors";
 import { loginUrl } from "@/lib/next-path";
 import { appUrl } from "@/lib/urls";
 import { hashUserPassword, verifyUserPassword, PASSWORD_MIN } from "@/lib/password";
-import { tryPassword } from "@/lib/password-tries";
+import { accountDoor, tryPassword } from "@/lib/password-tries";
 import { isEmail, newEmailChange, normalizeEmail } from "@/lib/account";
 import { LANG_COOKIE, parseLang } from "@/lib/i18n/core";
 
@@ -55,9 +55,10 @@ export async function setLanguage(formData: FormData) {
 }
 
 /** Why the current password someone typed does not count: it is wrong, or was wrong too often, here or on the sign-in page. Null when it does, or the account has none. */
-async function currentRefused(email: string | null, passwordHash: string | null | undefined, typed: string): Promise<"wrong" | "wait" | null> {
+async function currentRefused(email: string | null, u: { passwordHash: string | null; sessionVersion: number | null } | undefined, typed: string): Promise<"wrong" | "wait" | null> {
+  const passwordHash = u?.passwordHash;
   if (!passwordHash) return null;
-  const tried = await tryPassword({ door: "account", id: normalizeEmail(email ?? ""), headers: await headers() }, () => verifyUserPassword(typed, passwordHash));
+  const tried = await tryPassword(accountDoor(email, u.sessionVersion, await headers()), () => verifyUserPassword(typed, passwordHash));
   return tried === "right" ? null : tried === "wrong" ? "wrong" : "wait";
 }
 
@@ -70,8 +71,8 @@ export async function setPassword(formData: FormData) {
   const current = String(formData.get("current") ?? "");
   const password = String(formData.get("password") ?? "");
   const confirm = String(formData.get("confirm") ?? "");
-  const [u] = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, m.user.id)).limit(1);
-  const unchanged = sameSince(m.user.id, u?.passwordHash), refused = await currentRefused(m.user.email, u?.passwordHash, current);
+  const [u] = await db.select({ passwordHash: users.passwordHash, sessionVersion: users.sessionVersion }).from(users).where(eq(users.id, m.user.id)).limit(1);
+  const unchanged = sameSince(m.user.id, u?.passwordHash), refused = await currentRefused(m.user.email, u, current);
   if (refused) redirect(`${PAGE}?pw=${refused}`);
   if (password.length < PASSWORD_MIN) redirect(`${PAGE}?pw=short`);
   if (password !== confirm) redirect(`${PAGE}?pw=mismatch`);
@@ -90,8 +91,8 @@ export async function setPassword(formData: FormData) {
 export async function requestEmailChange(formData: FormData) {
   const m = await requireMembership();
   const email = normalizeEmail(String(formData.get("email") ?? ""));
-  const [u] = await db.select({ passwordHash: users.passwordHash }).from(users).where(eq(users.id, m.user.id)).limit(1);
-  const unchanged = sameSince(m.user.id, u?.passwordHash), refused = await currentRefused(m.user.email, u?.passwordHash, String(formData.get("current") ?? ""));
+  const [u] = await db.select({ passwordHash: users.passwordHash, sessionVersion: users.sessionVersion }).from(users).where(eq(users.id, m.user.id)).limit(1);
+  const unchanged = sameSince(m.user.id, u?.passwordHash), refused = await currentRefused(m.user.email, u, String(formData.get("current") ?? ""));
   if (refused) redirect(`${PAGE}?em=${refused}`);
   if (!isEmail(email)) redirect(`${PAGE}?em=invalid`);
   if (email === normalizeEmail(m.user.email)) redirect(`${PAGE}?em=same`);
