@@ -1,7 +1,7 @@
 // Temporary: fix/signup-proof in real browsers, against a production build and a real PostgreSQL. Every browser
 // takes every step.
 //   walk.mts chromium | firefox | webkit desktop | phone zh | en
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 import { translate } from "../../apps/web/lib/i18n/core";
 import { company, PASSWORD, type Who } from "./seed.mts";
@@ -51,7 +51,7 @@ async function device() {
   const site = SITE;
   const context = await browser.newContext({ viewport, timezoneId: "Asia/Shanghai", locale: lang === "en" ? "en-GB" : "zh-CN", ...(phone ? { hasTouch: true, ...(engine === "firefox" ? {} : { isMobile: true }) } : {}) });
   await context.route((u: URL) => u.origin !== site, (route: any) => route.abort());
-  await context.addInitScript(() => { const l: string[] = (window as any).walkSaw = []; for (const e of ["pointermove", "mousemove", "pointerdown", "mousedown", "pointerup", "mouseup", "click", "submit", "invalid", "focus", "blur", "visibilitychange", "touchstart"]) window.addEventListener(e, (x) => l.push(`${e} on ${(x.target as Element)?.tagName ?? "window"} at ${Math.round(performance.now())}`), true); });
+  await context.addInitScript(() => { const l: string[] = (window as any).walkSaw = []; for (const e of ["pointermove", "pointerdown", "mousedown", "pointerup", "mouseup", "click", "submit", "invalid"]) window.addEventListener(e, (x) => l.push(`${e} on ${(x.target as Element)?.tagName} at ${Math.round(performance.now())}`), true); });
   await context.addCookies([["lang", lang], ["tz", "Asia/Shanghai"]].map(([name, value]) => ({ name, value, url: site })));
   return tab(context, site);
 }
@@ -75,7 +75,7 @@ async function tries(w: Window, email: string, password: string): Promise<string
   await w.page.locator("input[name=email]").fill(email);
   await w.page.locator("input[name=password]").fill(password);
   const answered = w.page.waitForResponse((r: any) => r.request().method() === "POST" && new URL(r.url()).pathname === "/login");
-  await w.page.locator("form button[type=submit]").click();
+  await w.page.locator("form button[type=submit]").click(process.env.HOW === "signinheld" ? { delay: 80 } : {});
   await answered;
   const says = w.page.locator("form [role=alert]"), ready = w.page.locator("form button[type=submit]:not([disabled])");
   await until(async () => !w.at().startsWith("/login") || (await ready.count() === 1 && await says.count() === 1));
@@ -102,13 +102,20 @@ async function mailed(w: Window, email: string) {
   w.page.on("response", (r: any) => { if (isPost(r.request())) say(`answer ${r.status()} ${r.headers()["x-action-redirect"] ?? r.headers().location ?? "no redirect"}`); });
   w.page.on("requestfailed", (r: any) => { if (isPost(r)) say(`failed: ${r.failure()?.errorText}`); });
   await w.page.locator("input[name=email]").fill(email);
+  if (process.env.HOW === "pause") await w.page.waitForTimeout(1000);
   console.log(`asked ${part}`);
-  if (process.env.PERSON) { await w.page.waitForTimeout(1000); await w.page.locator("form button[type=submit]").click({ delay: 80 }); } else await w.page.locator("form button[type=submit]").click();
+  const wire = process.env.DEBUG_FILE!, start = statSync(wire).size, button = w.page.locator("form button[type=submit]");
+  await button.click(process.env.HOW === "hold" ? { delay: 80 } : {});
+  if (!await until(() => w.at() === "/login?sent=1", 8_000)) {
+    const f = openSync(wire, "r"), b = Buffer.alloc(statSync(wire).size - start); readSync(f, b, 0, b.length, start); closeSync(f);
+    console.log(`LOST ${part} ${email.split("-")[0]}: posts ${got() - reached}, mails ${sent().length - before}, ${JSON.stringify(await w.page.evaluate(() => (window as any).walkSaw))}`);
+    const log = b.toString("utf8").split("\n").filter((l) => /dispatchMouseEvent/.test(l)), ids = log.map((l) => /"id":(\d+)/.exec(l)?.[1]);
+    for (const l of b.toString("utf8").split("\n").filter((l) => log.includes(l) || ids.some((id) => l.includes(`RECV {"id":${id},`)))) console.log(`   WIRE ${l.slice(11, 230)}`);
+    await button.click({ delay: 80 }); console.log(`   a second press ${await w.arrives("/login?sent=1") ? "went on" : "did nothing"}`);
+  }
   const arrived = await w.arrives("/login?sent=1");
   if (arrived && await until(() => sent().length > before)) return new URL(/http\S+/.exec(sent().at(-1).text)![0]);
   const page = await w.page.evaluate(() => ({ saw: (window as any).walkSaw, email: document.querySelector<HTMLInputElement>("input[name=email]")?.value, says: document.querySelector("form [role=alert]")?.textContent, waiting: document.querySelector<HTMLButtonElement>("form button[type=submit]")?.disabled, alive: Object.keys(document.querySelector("form") ?? {}).some((k) => k.startsWith("__reactProps")) })).catch(String);
-  await w.page.locator("form button[type=submit]").click({ delay: 80 }).catch(() => {});
-  console.log(`AFTERWARDS ${part}: a second press ${await w.arrives("/login?sent=1") ? "went on" : "did nothing"}; mails ${sent().length - before}`);
   throw new Error(`${sent().length > before ? "the mail was sent and the page did not go on" : arrived ? "the page went on and no mail came" : "no mail, and the page did not go on"}: ${email}, ${w.at()}; posts that reached the site: ${got() - reached}; in the browser: ${posts.join(", ") || "no request"}; ${JSON.stringify(page)}`);
 }
 const linkTo = async (email: string) => { const w = await device(); await w.go("/login?mode=link"); const link = await mailed(w, email); await close(w); return link; };

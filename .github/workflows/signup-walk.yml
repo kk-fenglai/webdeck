@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        how: [base-1, base-2, nologin-1, nologin-2, hold-1, hold-2, pause-1, pause-2]
+        how: [now-1, now-2, hold-1, hold-2, pause-1, pause-2, signinheld-1, signinheld-2]
     timeout-minutes: 30
     services:
       postgres:
@@ -63,12 +63,15 @@ jobs:
           (cd apps/web && NODE_OPTIONS="--require $GITHUB_WORKSPACE/scripts/signup-walk/got.cjs" nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
           curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
           curl -s -o /dev/null --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3003/
-      - name: one press, many times
+      - name: the walk, round after round in Firefox
         env:
-          HOW: ${{ matrix.how }}
+          GROUP: ${{ matrix.how }}
         run: |
-          for k in a b c d; do DEBUG=pw:protocol DEBUG_FILE=/tmp/wire-$k.txt FOR=840 node --import tsx scripts/signup-walk/press.mts ${HOW%-*} ${HOW#*-}$k > /tmp/press-$k.txt 2>&1 & sleep 1; done; wait
-          grep -hE '^PRESSED' /tmp/press-*.txt; grep -hE '^LOST|^   WIRE' /tmp/press-*.txt | head -120; grep -hE -A5 'Error' /tmp/press-*.txt | cut -c1-300 | head -20
+          export HOW=${GROUP%-*}
+          one() { end=$((SECONDS + 840)); n=0; while [ $SECONDS -lt $end ]; do n=$((n+1)); DEBUG=pw:protocol DEBUG_FILE=/tmp/wire-$1.txt ROUND=-$1-$n node --import tsx scripts/signup-walk/walk.mts firefox $2 $3 > /tmp/round-$1-$n.txt 2>&1; done; }
+          one a phone zh & one b phone en & one c phone zh & one d phone en & wait
+          echo "ASKED $GROUP: $(cat /tmp/round-*.txt | grep -c '^asked'), lost $(cat /tmp/round-*.txt | grep -c '^LOST')"; cat /tmp/round-*.txt | grep "^checks" | sed -E 's/\(.*\)//' | sort | uniq -c
+          cat /tmp/round-*.txt | grep -E "^LOST|^   " | head -80; cat /tmp/round-*.txt | grep "^FAIL" | cut -c1-600 | head
       - name: server logs
         if: ${{ always() }}
         run: tail -n 60 "$RUNNER_TEMP"/{next,services}.txt 2> /dev/null || true
