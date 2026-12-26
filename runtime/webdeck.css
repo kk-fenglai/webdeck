@@ -47,7 +47,8 @@ body {
 .slide strong { color: var(--wd-accent); font-weight: 650; }
 .slide a { color: var(--wd-accent); }
 .slide code { font-family: var(--wd-mono); font-size: 0.85em; background: var(--wd-surface); padding: 2px 8px; border-radius: 6px; }
-.slide pre { background: var(--wd-surface); padding: 24px 28px; border-radius: 14px; overflow: auto; margin: 0 0 20px; }
+/* a long line goes on on the next one instead of scrolling in the box: paper does not scroll */
+.slide pre { background: var(--wd-surface); padding: 24px 28px; border-radius: 14px; overflow: auto; margin: 0 0 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* squeezed, a code box would hide its last lines inside itself; on paper the runtime sees to it */
 @media screen { .slide > pre { flex-shrink: 0; } }
 html.wd-measuring .slide > pre { flex-shrink: 0; }
@@ -75,9 +76,8 @@ body:not(.wd-web) .slide.wd-top { justify-content: flex-start !important; }
 .slide.split { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-content: start; }
 .slide.split > h2 { grid-column: 1 / -1; margin-bottom: 0; }
 /* A 1fr column is never narrower than what cannot break in it, so one long line of code or one address took the room of the
-   other column. Now they go on on the next line, code too instead of scrolling in its box: paper does not scroll.
+   other column. Now an address goes on on the next line, as code does (above).
    Not beside a table, which takes its room all the same: there the other words would be cut into letters. */
-.slide.split pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .slide.split:not(:has(table), .wd-had-table) { overflow-wrap: anywhere; }
 
 .slide .notes { display: none; }
@@ -289,11 +289,12 @@ body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-o
   body.wd-web .slide table { overflow-wrap: break-word; }
   body.wd-web .slide.split { grid-template-columns: minmax(0, 1fr); }
   body.wd-web .slide.split > h2 { grid-column: auto; }
+  /* centred, a box is as wide as its longest line of code, and then it does not scroll */
+  body.wd-web .slide.center > * { max-width: 100%; }
   body.wd-web .slide table { display: block; overflow-x: auto; }
   body.wd-web .slide .wd-wide, body.wd-web .slide td .wd-v, body.wd-web .wd-nb { white-space: nowrap; }
   body.wd-web .slide th, body.wd-web .slide td { padding: 8px 6px; }
-  body.wd-web .slide pre { padding: 14px 16px; border-radius: 10px; }
-  body.wd-web .slide.split pre { white-space: pre; }
+  body.wd-web .slide pre { padding: 14px 16px; border-radius: 10px; white-space: pre; }
   body.wd-web .slide img { border-radius: 8px; }
   /* the wide drawing squeezed to phone width has unreadable labels: without a phone drawing, keep it wide and let it scroll sideways */
   body.wd-web .wd-chart { overflow-x: auto; }
