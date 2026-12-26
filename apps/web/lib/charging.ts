@@ -3,10 +3,11 @@
 import { and, count, eq, gt } from "drizzle-orm";
 import type { Usage } from "@/lib/ai/client";
 import { db, type Tx } from "@/lib/db";
-import { decks, users } from "@/lib/db/schema";
+import { balances, deckMessages, decks, ledger, users } from "@/lib/db/schema";
 import { logFailure } from "@/lib/errors";
 import { msg, type Message } from "@/lib/i18n/errors";
-import { balanceOf, chargeUpTo, type Posted } from "@/lib/ledger";
+import { balanceOf, chargeUpTo } from "@/lib/ledger";
+import type { Receipt, Work } from "@/lib/receipt";
 
 /** What a customer pays for each dollar of cost, by their plan (users.plan). */
 export const MARKUP = { free: 2.5, paid: 2 };
@@ -49,10 +50,33 @@ export async function whyNotStart(userId: string, held: boolean): Promise<Messag
 
 /**
  * Takes the price of a turn in the transaction that saves what it wrote, so a turn is saved and paid or neither. `turnId` is
- * the message that asked for it: writing it again after an interruption is not paid twice. Null when nothing is charged.
+ * the message that asked for it: writing it again after an interruption is not paid twice. Null when nothing was taken.
  */
-export async function chargeTurn(tx: Tx, o: { userId: string; turnId: string; kind: "page" | "slides"; cost: Cost }): Promise<Posted | null> {
+export async function chargeTurn(tx: Tx, o: { userId: string; turnId: string; kind: "page" | "slides"; cost: Cost; work: Work }): Promise<Receipt | null> {
   if (!billing()) return null;
   const [{ plan }] = await tx.select({ plan: users.plan }).from(users).where(eq(users.id, o.userId));
-  return chargeUpTo(tx, { userId: o.userId, micros: priceOf(o.cost, plan), turnId: o.turnId, reason: o.kind });
+  const paid = await chargeUpTo(tx, { userId: o.userId, micros: priceOf(o.cost, plan), turnId: o.turnId, reason: o.kind });
+  if (!paid.micros) return null;
+  await tx.update(deckMessages).set({ work: o.work }).where(eq(deckMessages.id, o.turnId));
+  return { ...o.work, micros: -paid.micros, left: paid.balanceAfter };
+}
+
+const NO_WORK: Work = { files: 0, read: 0, wrote: 0 };
+/** What each message in a project cost the person who reads it, by the message's id. What others paid, and have left, is theirs to know. */
+export async function receiptsIn(deckId: string, userId: string): Promise<Map<string, Receipt>> {
+  const rows = await db.select({ id: deckMessages.id, work: deckMessages.work, micros: ledger.micros, left: ledger.balanceAfter }).from(deckMessages)
+    .innerJoin(ledger, and(eq(ledger.ref, deckMessages.id), eq(ledger.kind, "charge")))
+    .innerJoin(balances, and(eq(balances.id, ledger.balanceId), eq(balances.userId, userId)))
+    .where(eq(deckMessages.deckId, deckId));
+  return new Map(rows.map((r) => [r.id, { ...(r.work ?? NO_WORK), micros: -r.micros, left: r.left }]));
+}
+
+/** The receipt of each reply, by the reply's id: a reply follows the message it answers. */
+export function receiptsOfReplies(messages: { id: string; role: "user" | "assistant" }[], paid: Map<string, Receipt>): Map<string, Receipt> {
+  const out = new Map<string, Receipt>();
+  messages.forEach((m, i) => {
+    const receipt = m.role === "assistant" && i > 0 ? paid.get(messages[i - 1].id) : undefined;
+    if (receipt) out.set(m.id, receipt);
+  });
+  return out;
 }

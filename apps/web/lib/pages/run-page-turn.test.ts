@@ -88,7 +88,7 @@ function turn(o: {
     clock: o.clock ?? fakeClock(),
   };
   const outcome = runPageTurn({
-    deck, userId: "user-1", turnId: "m-1", message: o.message ?? "标题大一点，换成蓝色", replyContext: { earlier: [], uiLang: o.uiLang ?? "zh" }, author: { kind: "company", name: "小王家具厂" },
+    deck, userId: "user-1", turnId: "m-1", read: { files: 0, read: 0 }, message: o.message ?? "标题大一点，换成蓝色", replyContext: { earlier: [], uiLang: o.uiLang ?? "zh" }, author: { kind: "company", name: "小王家具厂" },
     attachments: [{ id: "f-1", name: "logo.png", text: "a logo", isImage: true }],
     signal: o.signal ?? new AbortController().signal, onEvent: (e) => events.push(e), lockHeld: o.lockHeld,
   }, io);
@@ -98,7 +98,7 @@ function turn(o: {
 test("the first turn drafts the whole page, fills images and saves it", async () => {
   const t = turn({ draft: [DOC.slice(0, 30), DOC.slice(30) + "\n<reply>写好了</reply>", end()] });
   const out = await t.outcome;
-  assert.deepEqual(out, { status: "saved", notices: [], versionId: "v-new" });
+  assert.deepEqual(out, { status: "saved", notices: [], versionId: "v-new", receipt: null });
   assert.deepEqual(t.calls, ["draft"]);
   assert.equal(t.saved.length, 1);
   assert.equal(t.saved[0].html, DOC);

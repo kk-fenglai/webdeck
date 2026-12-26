@@ -13,6 +13,7 @@ import type { CardSelection } from "@/lib/knowledge/cards";
 import { loadApprovedCards } from "@/lib/knowledge/load";
 import { selectCards } from "@/lib/knowledge/select";
 import { createPageVersion, currentPageVersion } from "@/lib/publish";
+import { newWords, wordsIn, type Receipt } from "@/lib/receipt";
 import { resolveImages } from "./images";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "./lock";
 import { applyEdits, extractDocument } from "./patch";
@@ -28,10 +29,10 @@ export type PageEvent =
   | { type: "images"; generated: number; leftover: number; failed: number }
   | { type: "saving" }
   | { type: "reply"; text: string }
-  | { type: "done"; notices: string[]; versionId: string }
+  | { type: "done"; notices: string[]; versionId: string; receipt: Receipt | null }
   | { type: "error"; message: Message };
 
-export type PageTurnOutcome = { status: "saved"; notices: string[]; versionId: string } | { status: "failed"; message: Message } | { status: "aborted" };
+export type PageTurnOutcome = { status: "saved"; notices: string[]; versionId: string; receipt: Receipt | null } | { status: "failed"; message: Message } | { status: "aborted" };
 
 /** What a turn reaches outside itself through. Tests replace it; everything else takes the default. */
 export type PageTurnIo = {
@@ -91,6 +92,8 @@ export async function runPageTurn(o: {
   author: Author;
   /** The files linked to the page: what the model may cite, and the only files an image slot may show. */
   attachments: PageAttachment[];
+  /** How much there is to read in them. */
+  read: { files: number; read: number };
   signal: AbortSignal; onEvent: (e: PageEvent) => void;
   /** The caller already took the lock strictly (before storing the message); the turn only renews and releases it. */
   lockHeld?: boolean;
@@ -189,10 +192,13 @@ export async function runPageTurn(o: {
     }
     const current = await io.current(deck.id);
     const knowledge = selectCards(await io.cards(deck.orgId), { message, context: [deck.title, current?.html ?? "", ...attachments.map((a) => a.text)].join("\n"), cited: [] });
+    const patch = current && await patched(current.html, knowledge);
     const result = current === null
       ? await written("draft", io.draft({ message, reply: replyContext, author, attachments, knowledge, signal: modelSignal }))
-      : (await patched(current.html, knowledge)) ?? await written("rewrite", io.rewrite({ html: current.html, message, reply: replyContext, author, attachments, knowledge, signal: modelSignal }));
+      : patch ?? await written("rewrite", io.rewrite({ html: current.html, message, reply: replyContext, author, attachments, knowledge, signal: modelSignal }));
     stopIfStopped();
+    const text = pageText(result.html);
+    const work = { ...o.read, wrote: patch ? newWords(text, pageText(current!.html)) : wordsIn(text).length };
 
     const generate = deadlineAt - io.clock.now() >= IMAGE_RESERVE_MS;
     // Images stop at the deadline too (unfinished ones stay placeholders), so the save still fits in the route's limit.
@@ -208,17 +214,18 @@ export async function runPageTurn(o: {
     // A turn can outlast the lock's lifetime: renew it, and save nothing if someone else took the page meanwhile.
     if (!(await io.acquire(deck.id, userId, { renew: true }))) return await busy();
     let saved: Awaited<ReturnType<typeof io.save>>;
+    let receipt: Receipt | null = null;
     o.onEvent({ type: "saving" });
     try {
       saved = await io.save(deck, images.html, userId, message, current?.versionId ?? null, { text: reply, notices }, result.lang,
-        (tx) => io.charge(tx, { userId, turnId, kind: "page", cost }));
+        async (tx) => { receipt = await io.charge(tx, { userId, turnId, kind: "page", cost, work }); });
     } catch (e) {
       const reason = describeSaveError(e, { deck: deck.id });
       await log("save", Date.now(), null, reason);
       return { status: "failed", message: reason };
     }
     o.onEvent({ type: "reply", text: reply });
-    return { status: "saved", notices, versionId: saved.versionId };
+    return { status: "saved", notices, versionId: saved.versionId, receipt };
   } catch (e) {
     if (signal.aborted) return { status: "aborted" };
     if (e instanceof Stop) return e.outcome;

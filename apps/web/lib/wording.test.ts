@@ -131,7 +131,7 @@ test("a free page: the words asked for stay through the draft, a small change an
   const { id } = await newDeck("page");
   const turn = async (io: Partial<PageTurnIo>) => {
     const r = await runPageTurn({
-      deck: await stored(id), userId: who.user.id, turnId: "m", message: `标题就用“${HEADLINE}”`, replyContext: { earlier: [], uiLang: "zh" }, author: { kind: "company", name: "Kaiyue" },
+      deck: await stored(id), userId: who.user.id, turnId: "m", read: { files: 0, read: 0 }, message: `标题就用“${HEADLINE}”`, replyContext: { earlier: [], uiLang: "zh" }, author: { kind: "company", name: "Kaiyue" },
       attachments: [], signal: new AbortController().signal, onEvent: () => {},
     }, {
       draft: async function* () { assert.fail("draft"); }, rewrite: async function* () { assert.fail("rewrite"); }, edit: async () => assert.fail("edit"),

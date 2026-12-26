@@ -110,7 +110,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
       deck, org: m.org, userId: m.user.id, message, turnId: userMessage.id, slideIndex, uiLang, slides, page: !deck.departmentId,
       stored, data, sources, mayAsk: true, signal: AbortSignal.timeout(TURN_BUDGET_MS), onEvent: send,
     }).finally(release);
-    if (turn.status === "saved") send({ type: "done", markdown: turn.markdown, mark: markOf(turn.markdown), data: turn.data, notices: turn.notices, versionId: turn.versionId });
+    if (turn.status === "saved") send({ type: "done", markdown: turn.markdown, mark: markOf(turn.markdown), data: turn.data, notices: turn.notices, versionId: turn.versionId, receipt: turn.receipt });
     else if (turn.status === "replied") send({ type: "answered" });
     else send({ type: "error", message: turn.status === "aborted" ? msg("timeout") : turn.message });
   });

@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { logFailure } from "@/lib/errors";
 import type { Message } from "@/lib/i18n/errors";
+import type { Receipt } from "@/lib/receipt";
 import type { TurnEvent } from "@/lib/slides/run-turn";
 import type { DeckData } from "../../../../packages/deck/src/data";
 import type { PageEvent } from "./run-page-turn";
@@ -8,7 +9,7 @@ import type { PageEvent } from "./run-page-turn";
 /** What a turn of either kind of page sends. */
 type TurnStreamEvent = PageEvent | TurnEvent
   | { type: "turn"; messageId: string }
-  | { type: "done"; markdown: string; mark: string; data: DeckData; notices: string[]; versionId: string }
+  | { type: "done"; markdown: string; mark: string; data: DeckData; notices: string[]; versionId: string; receipt: Receipt | null }
   | { type: "answered" }
   | { type: "error"; message: Message };
 
