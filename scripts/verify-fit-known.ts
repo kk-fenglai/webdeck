@@ -24,9 +24,6 @@ const CHARTS: Record<string, Record<string, Record<"present" | "web", number[]>>
     "3-4": { present: [0.078, 0.078, 0.078, 0.078], web: [0.078, 0.078, 0.078, 0.078, 0.078] },
     "4": { present: [OK, OK, OK, OK], web: [OK, 2.66, OK, OK, OK] },
   },
-  "blue-professional": {
-    "3": { present: [2.70, 2.70, 2.70, 2.53], web: [2.55, 2.42, 2.70, 2.39, 2.70] },
-  },
   // The theme allows ink, taupe and grey and no other colour. Between ink and the lightest taupe that is 3:1 there is no room for four steps of 0.1.
   "cartesian": {
     "1-3": { present: [0.073, 0.073, 0.073, 0.073], web: [0.073, 0.073, 0.073, 0.073, 0.073] },
