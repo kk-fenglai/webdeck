@@ -11,6 +11,7 @@ import { NextRequest } from "next/server";
 import { newEmailChange } from "./account";
 import { db } from "./db";
 import { decks, deckVersions, invites, members, notifications, notifyChannels, orgs, publications, users, visitors, visits } from "./db/schema";
+import { hashUserPassword } from "./password";
 import { acceptInvite } from "./workspace";
 
 process.env.RESEND_API_KEY = "fake";
@@ -25,7 +26,7 @@ let notifyVisit: typeof import("./notify").notifyVisit;
 before(async () => {
   await migrated();
   [settings, account, confirm, { notifyVisit }] = await Promise.all([import("../app/(admin)/settings/actions"), import("../app/(admin)/settings/account/actions"), import("../app/api/account/confirm-email/route"), import("./notify")]);
-  await db.insert(users).values({ id: "admin", email: "mark-admin@example.com" });
+  await db.insert(users).values({ id: "admin", email: "mark-admin@example.com", passwordHash: await hashUserPassword("right-1234") });
   await db.insert(orgs).values({ id: "org", name: "MARK org", slug: "org" });
   await db.insert(members).values({ orgId: "org", userId: "admin", role: "admin" });
 });
@@ -72,7 +73,7 @@ for (const [name, answer, saved, code] of [
 for (const [name, answer, code] of [["goes out", accept, null], ["is refused", refuse, "HTTP-403-validation_error"], ["may have gone out", silent, "timed-out"]] as const) {
   test(`the notice to the old sign-in address ${name}: the address is changed all the same, and only the log ${code ? "says so" : "stays empty"}`, async () => {
     const { token, hash, expiresAt } = newEmailChange(new Date());
-    const [u] = await db.insert(users).values({ email: `mark-old-${code}@example.com`, pendingEmail: `mark-new-${code}@example.com`, pendingEmailHash: hash, pendingEmailExpires: expiresAt }).returning();
+    const [u] = await db.insert(users).values({ email: `mark-old-${code}@example.com`, passwordHash: "set", pendingEmail: `mark-new-${code}@example.com`, pendingEmailHash: hash, pendingEmailExpires: expiresAt }).returning();
     const { log } = await as(answer, () => confirm.POST(new NextRequest("http://localhost:3000/api/account/confirm-email", { method: "POST", body: form({ token }) })));
     assert.equal((await db.select().from(users).where(eq(users.id, u.id)))[0].email, `mark-new-${code}@example.com`);
     if (code) assert.match(log, new RegExp(`^\\[webdeck\\] notice to the old sign-in address .*"code":"${code}"`)); else assert.equal(log, "");
@@ -82,7 +83,7 @@ for (const [name, answer, code] of [["goes out", accept, null], ["is refused", r
 
 test("asking for a new sign-in address: sent, not sent and unsure are three answers, and the log says why", async () => {
   for (const [answer, search, code] of [[accept, "?em=sent", null], [refuse, "?em=send", "HTTP-403-validation_error"], [silent, "?em=unsure", "timed-out"]] as const) {
-    const { to, log } = await as(answer, () => account.requestEmailChange(form({ email: "mark-next@example.com" })));
+    const { to, log } = await as(answer, () => account.requestEmailChange(form({ email: "mark-next@example.com", current: "right-1234" })));
     assert.equal(to.search, search);
     if (code) assert.match(log, new RegExp(`^\\[webdeck\\] confirmation to the new sign-in address .*"code":"${code}"[^\\n]*$`)); else assert.equal(log, "");
     assert.doesNotMatch(log, LEAK);

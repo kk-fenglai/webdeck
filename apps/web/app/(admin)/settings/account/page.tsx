@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { headers } from "next/headers";
-import { and, eq, isNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { apiTokens, notifyChannels } from "@/lib/db/schema";
+import { notifyChannels } from "@/lib/db/schema";
+import { liveTokens } from "@/lib/api-auth";
+import { isPersonal } from "@/lib/spaces";
 import { currentUser, requireMembership } from "@/lib/tenant";
 import { PASSWORD_MIN } from "@/lib/password";
 import { accountDoor, waitFor } from "@/lib/password-tries";
@@ -11,6 +13,9 @@ import { Field, PageHeader } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
 import { InSpace } from "@/components/shell/in-space";
 import { ApiTokens } from "@/components/api-tokens";
+import { withContact } from "@/components/contact";
+import { PasswordLinkForm } from "@/components/password-link";
+import { RevokeTokens, tokenList } from "@/components/revoke-tokens";
 import { DialogButton, SettingsRow, SettingsSection, SubmitOnChange, Switch, smallBtn } from "@/components/settings-list";
 import { FormInput, SaveButton, SaveForm } from "@/components/save-form";
 import { profileFields } from "@/lib/form-fields";
@@ -46,14 +51,13 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const me = await currentUser();
   const isAdmin = m.member.role === "admin";
   const hasPassword = Boolean(me?.passwordHash);
-  const pending = me?.pendingEmail && me.pendingEmailExpires && me.pendingEmailExpires > new Date() ? me.pendingEmail : null;
+  const pending = hasPassword && me?.pendingEmail && me.pendingEmailExpires && me.pendingEmailExpires > new Date() ? me.pendingEmail : null;
   const wait = sp.pw === "wait" || sp.em === "wait" ? await waitFor(accountDoor(m.user.email, me?.sessionVersion, await headers())) : null;
   const waits = wait && tooManyTries(lang, wait, "wait");
   const pwError = sp.pw === "wait" ? waits : sp.pw === "wrong" ? t("当前密码不正确。") : sp.pw === "short" ? t("新密码至少 {n} 位。", { n: PASSWORD_MIN }) : sp.pw === "mismatch" ? t("两次输入的新密码不一致。") : null;
   const emailNote = sp.em === "wait" ? waits : sp.em && EMAIL_NOTES[sp.em] ? t(EMAIL_NOTES[sp.em]) : null;
   const tested = testNote(sp.test, t);
-  const tokens = await db.select({ id: apiTokens.id, name: apiTokens.name, prefix: apiTokens.prefix, createdAt: apiTokens.createdAt, lastUsedAt: apiTokens.lastUsedAt }).from(apiTokens)
-    .where(and(eq(apiTokens.userId, m.user.id), eq(apiTokens.orgId, m.org.id), isNull(apiTokens.revokedAt))).orderBy(apiTokens.createdAt);
+  const tokens = await liveTokens(m.user.id);
   const channels = await db.select().from(notifyChannels).where(eq(notifyChannels.orgId, m.org.id));
   const emailOn = mailAlertsOn(channels, m.user.id);
   const myImages = await imagesThisMonth(m.org.id, m.user.id);
@@ -110,31 +114,50 @@ export default async function Account({ searchParams }: { searchParams: Promise<
             {pending ? (
               <form action={cancelEmailChange}><button className={smallBtn} type="submit">{t("取消修改")}</button></form>
             ) : (
-              <DialogButton label={t("修改")} title={t("修改登录邮箱")} defaultOpen={Boolean(emailFailed)}>
-                <form action={requestEmailChange} className="space-y-5">
-                  <p className="text-[13px] leading-[1.5] text-muted">{t("现在用 {email} 登录。改成新邮箱前，要先打开发到新邮箱的链接，并点「确认修改」。", { email: m.user.email })}</p>
-                  {emailFailed && <p className="note-warn">{emailNote}</p>}
-                  <Field label={t("新邮箱")}><input name="email" type="email" className="input" autoComplete="email" required autoFocus /></Field>
-                  {hasPassword && <Field label={t("当前密码")}><input name="current" type="password" className="input" autoComplete="current-password" required /></Field>}
-                  <div className="flex justify-end"><button className="btn-primary h-10" type="submit">{t("发送确认邮件")}</button></div>
-                </form>
+              <DialogButton label={t("修改")} title={t("修改登录邮箱")} defaultOpen={Boolean(emailFailed) || sp.em === "none"}>
+                {hasPassword ? (
+                  <form action={requestEmailChange} className="space-y-5">
+                    <p className="text-[13px] leading-[1.5] text-muted">{t("现在用 {email} 登录。改成新邮箱前，要先打开发到新邮箱的链接，并点「确认修改」。", { email: m.user.email })}</p>
+                    {emailFailed && <p className="note-warn">{emailNote}</p>}
+                    <Field label={t("新邮箱")}><input name="email" type="email" className="input" autoComplete="email" required autoFocus /></Field>
+                    <Field label={t("当前密码")}><input name="current" type="password" className="input" autoComplete="current-password" required /></Field>
+                    <div className="flex justify-end"><button className="btn-primary h-10" type="submit">{t("发送确认邮件")}</button></div>
+                  </form>
+                ) : (
+                  <div className="space-y-5">
+                    <div className="space-y-3 text-[13px] leading-[1.5] text-muted">
+                      <p>{t("你的账号还没有密码。请先设置密码，再修改登录邮箱。这样别人就算用了你已登录的设备，也不能把账号改到他的邮箱。")}</p>
+                      <p>{t("我们会把设置密码的链接发到 {email}。设好以后，再回到这里修改。", { email: m.user.email })}</p>
+                      <p>{withContact(isPersonal(m) ? "{email} 已经收不到信？我们没有办法确认是你本人，所以不能在这里修改。请写信到 {contact}。" : "{email} 已经收不到信？请联系公司管理员，邀请你的新邮箱加入。加入后是一个新账号，原来的工程仍在原账号里。", t, { email: m.user.email })}</p>
+                    </div>
+                    <PasswordLinkForm />
+                  </div>
+                )}
               </DialogButton>
             )}
           </SettingsRow>
           <SettingsRow label={t("登录密码")} sub={hasPassword ? null : t("还没有设置密码。设置后可以用邮箱 + 密码登录，邮件链接登录照常可用。")}>
             <span className="text-text">{hasPassword ? "••••••••" : t("未设置")}</span>
-            <DialogButton label={t(hasPassword ? "修改" : "设置")} title={t(hasPassword ? "修改密码" : "设置密码")} defaultOpen={Boolean(pwError)}>
-              <form action={setPassword} className="space-y-5">
-                <p className="text-[13px] leading-[1.5] text-muted">{t("保存后，其他设备都要重新登录，这台设备不用。")}</p>
-                {pwError && <p className="note-warn">{pwError}</p>}
-                {hasPassword && <div>
-                  <Field label={t("当前密码")}><input name="current" type="password" className="input" autoComplete="current-password" required autoFocus /></Field>
-                  <p className="mt-2 text-right text-[14px]"><Link href={loginUrl("/settings/account", { mode: "forgot" })} className="link">{t("忘记密码？")}</Link></p>
-                </div>}
-                <Field label={t("新密码（至少 {n} 位）", { n: PASSWORD_MIN })}><input name="password" type="password" className="input" minLength={PASSWORD_MIN} autoComplete="new-password" required /></Field>
-                <Field label={t("确认新密码")}><input name="confirm" type="password" className="input" minLength={PASSWORD_MIN} autoComplete="new-password" required /></Field>
-                <div className="flex justify-end"><button className="btn-primary h-10" type="submit">{t(hasPassword ? "修改密码" : "设置密码")}</button></div>
-              </form>
+            <DialogButton label={t(hasPassword ? "修改" : "设置")} title={t(hasPassword ? "修改密码" : "设置密码")} defaultOpen={Boolean(pwError) || sp.pw === "none"}>
+              {hasPassword ? (
+                <form action={setPassword} className="space-y-5">
+                  <p className="text-[13px] leading-[1.5] text-muted">{t("保存后，其他设备都要重新登录，这台设备不用。")}</p>
+                  {pwError && <p className="note-warn">{pwError}</p>}
+                  <div>
+                    <Field label={t("当前密码")}><input name="current" type="password" className="input" autoComplete="current-password" required autoFocus /></Field>
+                    <p className="mt-2 text-right text-[14px]"><Link href={loginUrl("/settings/account", { mode: "forgot" })} className="link">{t("忘记密码？")}</Link></p>
+                  </div>
+                  <Field label={t("新密码（至少 {n} 位）", { n: PASSWORD_MIN })}><input name="password" type="password" className="input" minLength={PASSWORD_MIN} autoComplete="new-password" required /></Field>
+                  <Field label={t("确认新密码")}><input name="confirm" type="password" className="input" minLength={PASSWORD_MIN} autoComplete="new-password" required /></Field>
+                  <RevokeTokens t={t} tokens={tokenList(tokens, t, fmtDate)} />
+                  <div className="flex justify-end"><button className="btn-primary h-10" type="submit">{t("修改密码")}</button></div>
+                </form>
+              ) : (
+                <div className="space-y-5">
+                  <p className="text-[13px] leading-[1.5] text-muted">{t("为了确认是你本人，我们会把一个链接发到 {email}。打开链接就能设置密码。保存后，其他设备都要重新登录。", { email: m.user.email })}</p>
+                  <PasswordLinkForm />
+                </div>
+              )}
             </DialogButton>
           </SettingsRow>
         </SettingsSection>
@@ -170,7 +193,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
           </SettingsRow>
         </SettingsSection>
 
-        <ApiTokens space={space} endpoint={appUrl("/api/mcp")} tokens={tokens.map((k) => ({ id: k.id, name: k.name, prefix: k.prefix, createdAt: fmtDate(k.createdAt), lastUsedAt: k.lastUsedAt ? fmtDate(k.lastUsedAt) : null }))} />
+        <ApiTokens space={space} endpoint={appUrl("/api/mcp")} tokens={tokens.filter((k) => k.orgId === space).map((k) => ({ id: k.id, name: k.name, prefix: k.prefix, createdAt: fmtDate(k.createdAt), lastUsedAt: k.lastUsedAt ? fmtDate(k.lastUsedAt) : null }))} />
       </div>
     </InSpace>
   );

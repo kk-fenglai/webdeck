@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // What the runtime takes to fit on a slide, checked in a browser for every theme: a theme's footer starts below --wd-foot,
 // where content must end; pictures and charts stay between the sides, and as wide beside a long line of code or a long address as without it;
-// and a slide that does not fit can be read to its last line when presented, from its first one, with nothing in it on top of anything else.
+// a long line of code goes on on the next line, and only what is still cut off at the sides is said to be too wide; and a slide that does not fit can be read to its last line when presented, from its first one, with nothing in it on top of anything else.
 // Every kind of text, and every colour of a chart, stands out from what is behind it, and the colours of a chart from each other.
 // What it does on paper is in verify-fit-paper.ts. One page per theme, no fonts from the web, no screenshots: a few seconds in all.
 //   CHROMIUM_PATH=/path/to/chrome npm run verify:fit -- [slug ...]
@@ -34,6 +34,9 @@ const TABLE = SLIDES.length, WIDE = TABLE - 1;
 const points = (n: number) => Array.from({ length: n }, (_, i) => `- Point ${i + 1}: every order is inspected before it leaves the factory`).join("\n");
 const COLUMNS = [[14, 2], [2, 14], [14, 14]].flatMap(([a, b]) => ["Terms", "What is agreed for the three series, with the prices and the lead times that belong to each of them"].map((title) => `<!-- .class: split -->\n\n## ${title}\n\n### A\n\n${points(a)}\n\n### B\n\n${points(b)}`));
 SLIDES.push(...COLUMNS);
+const word4 = `| ${[1, 2, 3, 4].map((i) => word + i).join(" | ")} |\n| --- | --- | --- | --- |\n| 1 | 2 | 3 | 4 |`, address = `https://www.example.com/${"catalogue_2027_".repeat(9)}`;
+/** Still cut off at the sides, and said to be. */
+const CUT = [word4, address].flatMap((m) => [`## Title\n\n${m}`, `<!-- .class: center -->\n\n## Title\n\n${m}`]), CUT_AT = SLIDES.push(...CUT) - CUT.length;
 /** A picture and a chart with a long line of code or long words, in one column and in two, and the slides that have each of them alone. */
 const DRAWN = [picture(2400, 400), "{{chart:bar}}"], BOTH = DRAWN.join("\n\n"), ALONE = DRAWN.map((m) => SLIDES.indexOf(split(m)));
 const url = "https://www.example.com/catalogue_2027/anodised_aluminium_HX200/specification_sheet_final_version_for_export.pdf";
@@ -41,6 +44,9 @@ const WORDS = [url, `- ${word}`, `[${word}](https://example.com/a)`, `Use \`${wo
 // beside a table only code breaks
 SLIDES.push(split("| Model | Price |\n| --- | --- |\n| HX-200 | US$1.20 |", `\`\`\`\n${url}\n\`\`\``));
 const BESIDE = [split(`${BOTH}\n\n${code}`), split(BOTH, code), split(code, BOTH), split(`${BOTH}\n\n${url}`), split(BOTH, WORDS).replace("### B", `### ${word}`)], BESIDE_AT = SLIDES.push(...BESIDE) - BESIDE.length;
+/** A long line of code without columns, with an indent. */
+const long = ["```", "const quote = {", `    url: "${url}?series=HX-200&currency=USD&incoterm=FOB&port=Ningbo",`, "};", "```"], within = (before: string) => long.map((l) => before + l).join("\n");
+SLIDES.push(`## Title\n\n${within("")}\n\n- one`, `## Title\n\n- Point\n\n${within("  ")}`, `<!-- .class: center -->\n\n## Title\n\n${within("")}\n\nText`, `<!-- .class: center -->\n\n## Title\n\n> Said\n>\n${within("> ")}`, `<!-- .class: cover -->\n\n# Title\n\n${within("")}`);
 // centred, or at the bottom: with a little too much on them, their first line is above the top edge while the last one still fits.
 // Each theme has its own height for that, so there are a few. The last one fits once it starts at its top: the room below it is no line.
 const lines = (n: number, before: string) => ["```", ...Array.from({ length: n }, (_, i) => `line ${i + 1}`), "```"].map((l) => before + l).join("\n");
@@ -50,7 +56,7 @@ const CENTRED = [["center", quote(9)], ["center", `${picture(900, 360)}\n\n${lin
 SLIDES.push(...CENTRED);
 
 /** What is wrong in the deck on `page`, measured there. */
-const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE }) => {
+const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE, cut }) => {
   const deck = (window as unknown as { webdeck: { unfit(): { slide: number; below: { text?: string } | null; wide: string | null }[] } }).webdeck, wrong: string[] = [];
   const slides = [...document.querySelectorAll<HTMLElement>(".slide")];
   const foot = 720 - (parseFloat(getComputedStyle(slides[0]).getPropertyValue("--wd-foot")) || 46);
@@ -69,6 +75,7 @@ const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE }) => 
   const unfit = deck.unfit(), of = (n: number) => unfit.find((u) => u.slide === n);
   if (unfit.some((u) => u.slide <= from)) wrong.push("a slide with a title alone is said not to fit");
   if (!of(WIDE)?.wide?.startsWith("HX_200")) wrong.push("a table too wide for its column is not reported");
+  for (const n of cut) if (!/^HX_200|^https/.test(of(n)?.wide ?? "")) wrong.push(`slide ${n} is cut off at the sides, and not said to be too wide`);
   if (!of(TABLE)?.below?.text?.startsWith("HX-2")) wrong.push("a table of 14 rows is not reported with the row it goes on from");
   // the line itself: text that ends just above the foot fits, text that ends just below it does not
   const s = slides[0], p = s.appendChild(document.createElement("p")), range = document.createRange();
@@ -89,9 +96,9 @@ const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE }) => 
   p.remove(); deck.unfit();
   if (title() !== at) wrong.push("a centred slide that had too much on it does not go back to the middle");
   return wrong;
-}, { layouts: Object.keys(LAYOUTS), media: MEDIA.length, WIDE, TABLE });
+}, { layouts: Object.keys(LAYOUTS), media: MEDIA.length, WIDE, TABLE, cut: CUT.map((_, i) => CUT_AT + i + 1) });
 
-/** A long line of code or a long word in a column takes nothing from the picture or the chart, stands in its column, and can be read to its end. No other word is cut. */
+/** A long line of code or a long word in a column takes nothing from the picture or the chart, and stands in its column. No other word is cut. Code can be read to its end on every slide. */
 async function beside(page: Page) {
   const wrong: string[] = [];
   for (const [form, media, width] of [["present", null, 1280], ["web", null, 1280], ["read", "print", 1280], ["web", null, 390]] as const) {
@@ -114,11 +121,16 @@ async function beside(page: Page) {
         const past = lines(s).find(({ e, r }) => r.right > Math.min(e.closest(".col")?.getBoundingClientRect().right ?? page.right, page.right) + 1);
         if (past) says(`"${past.e.textContent!.slice(0, 20)}" leaves its column`);
       });
-      slides.forEach((s, i) => s.querySelectorAll<HTMLElement>(".col pre").forEach((pre) => {
-        const says = (what: string) => wrong.push(`slide ${i + 1}, a long line of code: ${what}`), box = pre.getBoundingClientRect(), col = pre.closest(".col")!.getBoundingClientRect();
-        if (box.left < col.left - 1 || box.right > col.right + 1 || col.right > s.getBoundingClientRect().right + 1) says("the code leaves its column");
+      slides.forEach((s, i) => s.querySelectorAll<HTMLElement>("pre").forEach((pre) => {
+        const text = pre.textContent!.trimEnd(); if (!/.{80}/.test(text)) return;
+        const says = (what: string) => wrong.push(`slide ${i + 1}, a long line of code: ${what}`), box = pre.getBoundingClientRect(), col = (pre.closest(".col") ?? s).getBoundingClientRect();
+        if (box.left < col.left - 1 || box.right > col.right + 1 || col.right > s.getBoundingClientRect().right + 1) says("the code leaves its column or the slide");
         const hidden = pre.scrollWidth - pre.clientWidth;
         if (phone ? hidden < 1 : hidden > 1) says(phone ? "on a phone it does not scroll in its box" : `${hidden} pixels of it are hidden`);
+        getSelection()!.selectAllChildren(pre);
+        if (form !== "present" && getSelection()!.toString().trim() !== text) says("copied, it is not what was written");
+        const at = (n: number) => { range.setStart(pre.querySelector("code")!.firstChild!, n); range.setEnd(range.startContainer, n + 1); return range.getBoundingClientRect().left; }, indent = text.indexOf("    url");
+        if (indent >= 0 && getComputedStyle(pre).textAlign !== "center" && at(indent + 4) - at(text.lastIndexOf("}")) < 3.5 * (at(indent + 1) - at(indent) || 9)) says("its indent is lost");
       }));
       if (form === "present") webdeck.unfit().filter((u) => u.slide >= from && u.wide).forEach((u) => wrong.push(`slide ${u.slide} is said to be too wide`));
       return wrong;

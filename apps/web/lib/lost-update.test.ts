@@ -459,7 +459,7 @@ const WRITERS: Record<string, Record<string, How>> = {
     saveSpaceSettings: { form: "department security" },
   },
   "app/(admin)/settings/account/actions.ts": {
-    setLanguage: { safe: one }, setPassword: { safe: "asks for the password it replaces" }, requestEmailChange: { safe: one }, cancelEmailChange: { safe: removes },
+    setLanguage: { safe: one }, setPassword: { safe: "asks for the password it replaces" }, sendPasswordLink: { safe: "adds a link of its own" }, requestEmailChange: { safe: one }, cancelEmailChange: { safe: removes },
     updateProfile: { form: "own profile" },
   },
   "app/(admin)/settings/token-actions.ts": { createApiToken: { safe: own }, revokeApiToken: { safe: removes } },
