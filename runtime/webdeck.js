@@ -293,7 +293,14 @@
       // a slide that fits, but whose box does not, is one page
       var long = slides.map(function (s) { return !!firstBelow(s, foot(s), fromTop(s)); });
       printed = slides.filter(function (s, i) { return long[i] || squeezes(s) || lowBoxes(s, foot(s)).length; }).map(function (s) {
-        var limit = foot(s), pages = [firstPage(s, set)], more = long[slides.indexOf(s)];
+        var limit = foot(s), top = head(s).top, pages = [firstPage(s, set)], more = long[slides.indexOf(s)];
+        if (!more) {
+          // it begins as low as on the slide, which may be centred; but nothing gives way on paper, and that can take more room
+          var now = head(pages[0]), by = top - now.top;
+          if (now.node && Math.abs(by) > 0.5) now.node.style.marginTop = parseFloat(getComputedStyle(now.node).marginTop) + by + "px";
+          more = !!firstBelow(pages[0], limit);
+          if (more && now.node) now.node.style.marginTop = "";
+        }
         function cut(n) { var next = more && pages.length < 99 && goOn(pages[n], limit); if (next) pages.splice(n + 1, 0, next); }
         for (var n = 0; n < pages.length; n++) {
           cut(n);
@@ -355,6 +362,11 @@
     page.style.gridTemplateColumns = "";
     keepTracks(page, page);
     return true;
+  }
+  /** The first thing on a slide or page, and how far down it begins. */
+  function head(s) {
+    var e = Array.prototype.filter.call(s.children, function (c) { return c.offsetHeight && !placed(c, s); })[0];
+    return { node: e, top: e ? (e.getBoundingClientRect().top - s.getBoundingClientRect().top) / (s.getBoundingClientRect().width / s.offsetWidth || 1) : 0 };
   }
   function firstPage(s, set) {
     // a playing film would stop
