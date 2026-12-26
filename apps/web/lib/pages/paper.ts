@@ -212,13 +212,29 @@ if(/^(block|list-item|table-cell|flow-root)$/.test(c.display)&&e.textContent.tri
 },function(){run(list,function(x){set(x[0],{height:x[1]})},done)})
 }
 
+// Pictures that are not here yet: each keeps its place, and says what it is until it comes. One that is only decoration (alt="") says nothing.
+var waiting=[];
+function pictures(){
+each(document.querySelectorAll("img[data-wd-src]"),function(e){var c=getComputedStyle(e),w=parseFloat(c.width),h=parseFloat(c.height);if(w&&h)waiting.push([e,w,h])});
+waiting.forEach(function(x){
+var e=x[0],p=document.createElement("p"),nameless=!e.hasAttribute("alt"),words=nameless?/^zh/i.test((e.closest("[lang]")||e).lang)?"图片":"Picture":e.alt.trim();
+if(x[1]>72&&x[2]>32)p.textContent=words;
+p.style.cssText="box-sizing:border-box;height:100%;margin:0;padding:7px;overflow:hidden;color:#333;font:"+Math.max(8,Math.min(14,Math.sqrt((x[1]-16)*(x[2]-16)/words.length/1.4)||14))+"px sans-serif;"+(words?"border:1px dashed #888;background:#fff":"");
+set(e,{width:x[1]+"px",height:x[2]+"px"});
+e.setAttribute("src","data:image/svg+xml,"+encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='"+x[1]+"' height='"+x[2]+"'><foreignObject width='100%' height='100%'>"+new XMLSerializer().serializeToString(p)+"</foreignObject></svg>"))
+})
+}
+function fetchPictures(){waiting.splice(0).forEach(function(x){var e=x[0],i=new Image(),from=e.getAttribute("data-wd-src");i.onload=function(){e.setAttribute("src",from)};i.setAttribute("src",from)})}
+addEventListener("beforeprint",fetchPictures);
+addEventListener("message",function(e){if(e.source===parent&&e.data==="wd:pictures")fetchPictures()});
+
 function begin(){
 if(begun)return;
 // Firefox can say that all has loaded before the frame has its size
 if((Math.abs(innerWidth-W)>1||Math.abs(innerHeight-H)>1||!body.getBoundingClientRect().width)&&waited++<100){setTimeout(begin,20);return}
 begun=true;clearTimeout(late);
 settle();
-unpin(function(backs){cut(function(pages,left){hold(function(){backs.forEach(function(e){set(e,{top:"0",bottom:"auto",height:pages*STEP+"px"})});parent.postMessage({type:"wd:copy",pages:pages,left:left},"*")})})})
+unpin(function(backs){cut(function(pages,left){hold(function(){backs.forEach(function(e){set(e,{top:"0",bottom:"auto",height:pages*STEP+"px"})});pictures();parent.postMessage({type:"wd:copy",pages:pages,left:left},"*")})})})
 }
 addEventListener("load",function(){document.fonts.ready.then(begin)});
 late=setTimeout(begin,5000);
@@ -231,8 +247,11 @@ const quoted = (s: string) => JSON.stringify(s).replace(/</g, "\\u003c");
 
 /** Runs in the page's document. */
 export const PAPER_RUNTIME = String.raw`(function(){
-var KEY="data-wd-paper",ready=null,coming=null,dirty=true,timer=0,edges=null,style=document.createElement("style"),sheet;
+var KEY="data-wd-paper",ready=null,coming=null,dirty=true,timer=0,unsized=new WeakSet(),asked=false,edges=null,style=document.createElement("style"),sheet;
 ${SLICED}
+// Chrome fetches every picture once more for the copy, and does not wait for one when it prints. With a mouse the copy has them all from the
+// start; on phones and tablets, where that would cost each reader data, it has none until the reader is about to print. For true: always all of them.
+var PICTURES=matchMedia("(hover: hover) and (pointer: fine)").matches;
 function each(list,f){Array.prototype.forEach.call(list,f)}
 var PER={px:1,"in":96,cm:96/2.54,mm:96/25.4,q:96/101.6,pt:4/3,pc:16},NAMED={a3:[297,420],a4:[210,297],a5:[148,210],b4:[250,353],b5:[176,250],letter:[215.9,279.4],legal:[215.9,355.6],ledger:[279.4,431.8]};
 function px(v){var m=/^(\d*\.?\d+)([a-z]*)$/i.exec(v||"");return !m?null:+m[1]===0?0:PER[m[2].toLowerCase()]?m[1]*PER[m[2].toLowerCase()]:null}
@@ -251,13 +270,23 @@ function walk(list){each(list,function(r){if(r.type===6){if(!r.selectorText)own(
 each(document.styleSheets,function(x){if(/screen/i.test(x.media.mediaText))return;var l;try{l=x.cssRules}catch(e){return}walk(l)});
 return s[0]-s[3]-s[5]<200||s[1]-s[2]-s[4]<200||s[0]>4000||s[1]>6000?[792,1120,36,36,36,36]:s
 }
+// An empty picture of the same size. The copy fetches the real one when the reader is about to print.
+function standIn(e,t){
+var from=e.currentSrc||e.src,w=e.naturalWidth||+e.getAttribute("width"),h=e.naturalHeight||+e.getAttribute("height");if(!/^https?:/.test(from))return;
+if(!(w&&h)){w=600;h=400;unsized.add(e);t.style.objectFit="scale-down"}
+t.removeAttribute("srcset");t.removeAttribute("sizes");t.setAttribute("data-wd-src",from);
+t.setAttribute("src","data:image/svg+xml,"+encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='"+w+"' height='"+h+"'/>"))
+}
 function copy(done){
-var from=document.documentElement,to=from.cloneNode(true),a=from.querySelectorAll("*"),b=to.querySelectorAll("*"),css=function(s){return Array.prototype.map.call(s.cssRules,function(r){return r.cssText}).join("\n")};
+// in a document that loads nothing: here a copied picture would be fetched as soon as it no longer waits for the reader to scroll
+var from=document.documentElement,to=document.implementation.createHTMLDocument("").importNode(from,true),a=from.querySelectorAll("*"),b=to.querySelectorAll("*"),css=function(s){return Array.prototype.map.call(s.cssRules,function(r){return r.cssText}).join("\n")};
 run(Array.prototype.map.call(a,function(e,i){return [e,b[i]]}),function(x){
 var e=x[0],t=x[1],n=e.localName;
 if(n==="script"||n==="base"||e.hasAttribute(KEY)||n==="meta"&&/refresh/i.test(e.httpEquiv))return t.remove();
 each(Array.prototype.slice.call(t.attributes),function(x){if(/^on|^(loading|autofocus|autoplay)$/i.test(x.name))t.removeAttribute(x.name)});
-if(n==="style"){if(e.sheet&&!e.textContent.trim())t.textContent=css(e.sheet)}
+if(!PICTURES&&n==="img")standIn(e,t);
+else if(!PICTURES&&n==="source"&&e.parentElement.localName==="picture")t.remove();
+else if(n==="style"){if(e.sheet&&!e.textContent.trim())t.textContent=css(e.sheet)}
 else if(n==="input"){if(/^(checkbox|radio)$/.test(e.type))t.toggleAttribute("checked",e.checked);else if(e.type!=="file"&&e.type!=="password")t.setAttribute("value",e.value)}
 else if(n==="textarea")t.textContent=e.value;
 else if(n==="option")t.toggleAttribute("selected",e.selected);
@@ -297,16 +326,19 @@ style.textContent="iframe["+KEY+"]{all:initial!important;position:fixed!importan
 addEventListener("message",function(e){
 var d=e.data;if(!coming||e.source!==coming.contentWindow||!d||d.type!=="wd:copy")return;
 if(ready)ready.remove();ready=coming;coming=null;sheet=ready.size;ready.setAttribute(KEY,"ready");
-margins(d.pages,d.left);show(d.pages);
+margins(d.pages,d.left);show(d.pages);fetchThem();
 parent.postMessage({type:"wd:pages",pages:d.pages,sheet:sheet.slice(0,2)},"*")
 });
 function first(){if(dirty)make()}
+function fetchThem(){if(asked&&ready&&!coming&&!dirty){asked=false;ready.contentWindow.postMessage("wd:pictures","*")}}
+function reached(){first();asked=true;fetchThem()}
 function soon(){clearTimeout(timer);timer=setTimeout(first,600)}
 function ours(n){return n.nodeType===1&&n.hasAttribute(KEY)}
 new MutationObserver(function(list){if(list.some(function(m){return !ours(m.target)&&(m.type!=="childList"||Array.prototype.some.call(m.addedNodes,function(n){return !ours(n)})||Array.prototype.some.call(m.removedNodes,function(n){return !ours(n)}))}))dirty=true}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});
 addEventListener("input",function(){dirty=true},true);
 addEventListener("change",soon,true);addEventListener("click",soon,true);
-${REACHED}
+document.addEventListener("load",function(e){if(unsized.delete(e.target))dirty=true},true);
+(function(first){${REACHED}})(reached);
 function opened(){document.fonts.ready.then(function(){window.requestIdleCallback?requestIdleCallback(first,{timeout:1000}):setTimeout(first)})}
 if(document.readyState==="complete")opened();else addEventListener("load",opened);
 })()`;

@@ -6,6 +6,7 @@ import { frameWrapper, pageDocument, pageHeaders, wrapperCsp } from "../apps/web
 import { pagePrivacyNote } from "../apps/web/lib/privacy-note.ts";
 
 type Case = { html: string; sheets?: number; size?: [number, number]; /** The margin of its sheets; 36 unless the page says so. */ margin?: number; /** Before it is printed, in the page. */ first?: string; says?: string[]; never?: string[]; columns?: true; /** Lines that stand on one sheet. */ together?: number[][] };
+const O = "http://deck";
 let n = 0;
 const mark = () => `w${n++};`;
 const p = (words = 12) => `<p>${mark()} ${"ordered goods leave the factory in time ".repeat(Math.ceil(words / 7)).split(" ").slice(0, words).join(" ")}</p>`;
@@ -39,10 +40,9 @@ export const FREE: Record<string, Case> = {
     first: `document.getElementById("note").value="typed by the reader";document.getElementById("later").textContent="opened by a click";document.getElementById("note").dispatchEvent(new Event("input",{bubbles:true}));dispatchEvent(new Event("blur"))`, says: ["typed by the reader", "opened by a click"] })),
 };
 
-const O = "http://deck";
 export async function openFree(browser: Pick<Browser, "newPage">, html: string, view: { width: number; height: number } | null = { width: 1280, height: 720 }, doc = pageDocument(html, () => null, { badges: false }), around = frameWrapper({ title: "x", lang: "en", src: `${O}/doc`, answersUrl: "/a", note: pagePrivacyNote({ lang: "en", email: false }) })): Promise<Page> {
   const page = await browser.newPage({ viewport: view });
-  await page.route("**/*", (r) => { const u = r.request().url(); return u === `${O}/doc` ? r.fulfill({ headers: pageHeaders(O), body: doc }) : u === `${O}/` ? r.fulfill({ headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": wrapperCsp(O) }, body: around }) : r.abort(); });
+  await page.route("**/*", (r) => { const u = r.request().url(); const n = /\/picture\/(\d+)$/.exec(u)?.[1]; if (n) return r.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="#7fb3d5"/><text x="20" y="100" font-size="30">seen${n};</text></svg>` }); return u === `${O}/doc` ? r.fulfill({ headers: pageHeaders(O), body: doc }) : u === `${O}/` ? r.fulfill({ headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": wrapperCsp(O) }, body: around }) : r.abort(); });
   await page.goto(`${O}/`);
   return page;
 }
@@ -93,9 +93,44 @@ export function wrongOnPaper(c: Case, { texts: sheets, cut, size }: Paper): stri
   return wrong;
 }
 
+/** Pictures with a description, every other one waiting for the reader to scroll; then one without, one that is decoration, and a tiny one. */
+export const PICTURES = make(() => ({ html: page("img{display:block}", [...Array.from({ length: 8 }, (_, i) => `alt="about${i};"${i % 2 ? ' loading="lazy" width="300" height="200"' : ""}`), "", 'alt=""', 'alt="tiny" width="20" height="20"'].map((a, i) => `${ps(9)}<img src="${O}/picture/${i}" ${a}>`).join("")) }));
+const ALL = Array.from({ length: 11 }, (_, i) => i);
+/** Prints them twice, and counts what is asked for before that: by the page, and by its copy. */
+export async function printed(browser: Pick<Browser, "newPage">) {
+  const by: string[][] = [[], []], page = await openFree({ newPage: async (o) => { const p = await browser.newPage(o); p.on("request", (r) => { if (r.url().includes("/picture/")) by[r.frame().parentFrame()?.parentFrame() ? 1 : 0].push(r.url()); }); return p; } }, PICTURES.html);
+  // what is asked for only when printing begins comes after the first print, as on a slow line
+  let arrive = () => {}, held: Promise<void> | null = null; await page.route("**/picture/*", async (r) => { await held; await r.fallback(); });
+  const heard = await told(page); await page.waitForTimeout(300);
+  const idle = by.map((x) => x.length), papers: { pictures: number[]; descriptions: number[]; words: number; tiny: boolean; text: Paper }[] = [];
+  held = new Promise((r) => (arrive = r));
+  for (let i = 0; i < 2; i++) {
+    const text = await sheetsOf(await page.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4" })), all = text.texts.join("");
+    papers.push({ pictures: ALL.filter((n) => all.includes(`seen${n};`)), descriptions: ALL.filter((n) => all.includes(`about${n};`)), words: all.split("Picture").length - 1, tiny: all.includes("tiny"), text: { ...text, texts: text.texts.map((t) => t.replace(/(seen|about)\d+;|Picture/g, "")) } });
+    arrive(); await page.waitForTimeout(300);
+  }
+  await page.close();
+  return { heard, byPage: idle[0], byCopy: idle[1], papers };
+}
+/** With a mouse every picture is on the paper. On a phone the copy asks for none before it is printed, and what is missing then is described in its place. */
+async function pictures(browser: Browser): Promise<string[]> {
+  const wrong: string[] = [], is = (what: string, got: unknown, want: unknown) => { if (String(got) !== String(want)) wrong.push(`pictures, ${what}: ${got} instead of ${want}`); };
+  const [mouse, phone] = await Promise.all([printed(browser), printed({ newPage: (o) => browser.newPage({ ...o, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }) })]);
+  for (const [who, d] of [["with a mouse", mouse], ["on a phone", phone]] as const) { is(`${who}, told`, d.heard, true); for (const paper of d.papers) wrong.push(...wrongOnPaper(PICTURES, paper.text).map((w) => `pictures, ${who}: ${w}`)); }
+  is("with a mouse, on the paper", mouse.papers[0].pictures, ALL);
+  is("on a phone, asked for by the copy before printing", phone.byCopy, 0);
+  is("asked for by the page while it is copied, those far down among them", mouse.byPage < 11 && phone.byPage < 11, true);
+  is("on a phone, on the paper at once", phone.papers[0].pictures, []);
+  is("on a phone, described", phone.papers[0].descriptions, ALL.slice(0, 8));
+  is("on a phone, without a description", `${phone.papers[0].words} ${phone.papers[0].tiny}`, "1 false");
+  is("on a phone, on the paper the second time", phone.papers[1].pictures, ALL);
+  is("on a phone, the sheets", phone.papers[0].text.texts, mouse.papers[0].text.texts);
+  return wrong;
+}
+
 /** What is wrong with the paper of free pages. */
 export async function freePages(browser: Browser): Promise<string[]> {
-  const wrong: string[] = [], queue = Object.entries(FREE);
+  const wrong: string[] = [], pics = pictures(browser), queue = Object.entries(FREE);
   await Promise.all([0, 1, 2].map(async () => {
     for (let next; (next = queue.shift()); ) {
       const [name, c] = next, page = await openFree(browser, c.html);
@@ -105,5 +140,5 @@ export async function freePages(browser: Browser): Promise<string[]> {
       await page.close();
     }
   }));
-  return wrong;
+  return [...wrong, ...(await pics)];
 }
