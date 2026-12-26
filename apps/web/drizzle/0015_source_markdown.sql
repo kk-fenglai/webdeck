@@ -1,0 +1,1 @@
+ALTER TABLE "deck_translations" ADD COLUMN "source_markdown" text;

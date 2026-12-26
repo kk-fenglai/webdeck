@@ -325,8 +325,9 @@ export const deckTranslations = pgTable("deck_translations", {
   deckId: text("deck_id").notNull().references(() => decks.id, { onDelete: "cascade" }),
   lang: text("lang").notNull(),
   markdown: text("markdown").notNull(),
-  sourceVersionId: text("source_version_id"), // deck version the translation was made from
-  stale: boolean("stale").notNull().default(false),
+  sourceMarkdown: text("source_markdown"), // the text it was made from; null when that is not known
+  sourceVersionId: text("source_version_id"), // SOURCE_KEPT, or what versions of the site before source_markdown wrote
+  stale: boolean("stale").notNull().default(false), // read only by versions of the site before source_markdown
   provider: text("provider"),
   updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("deck_translations_deck_lang").on(t.deckId, t.lang)]);
