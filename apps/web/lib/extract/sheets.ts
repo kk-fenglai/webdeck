@@ -1,5 +1,6 @@
 // Keeps spreadsheet cells (raw value + display text) so numbers can be traced to a cell. Pure, no DB.
 import * as XLSX from "xlsx";
+import { MAX_CELLS } from "./read-limits";
 
 export type SheetCell = { v: number | string | boolean; w?: string; t: "n" | "s" | "b" | "d" };
 export type SheetCells = { name: string; range: string; truncated: boolean; cells: Record<string, SheetCell> };
@@ -27,7 +28,7 @@ function toCell(c: XLSX.CellObject): SheetCell | null {
 }
 
 /** A string is the decoded text of a CSV, a tab-separated file or an HTML table; bytes are a workbook. */
-export function readSheets(data: Uint8Array | string, maxCells = 50_000): SheetCells[] {
+export function readSheets(data: Uint8Array | string, maxCells = MAX_CELLS): SheetCells[] {
   const wb = XLSX.read(data, { type: typeof data === "string" ? "string" : "array", cellDates: true });
   let budget = maxCells;
   return wb.SheetNames.map((name) => {

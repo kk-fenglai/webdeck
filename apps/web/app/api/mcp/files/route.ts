@@ -10,7 +10,7 @@ import { startUpload, takeUpload } from "@/lib/uploads";
 import { sentence } from "@/lib/i18n/errors";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 120;
+export const maxDuration = 300; // what a file may take is in lib/extract/read-limits.ts
 
 const perMinute = rateLimit(CALLS_PER_MINUTE, 60_000);
 /** A stalled upload holds the reading queue no longer than this. */

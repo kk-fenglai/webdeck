@@ -13,7 +13,7 @@ import { readUpload } from "@/lib/ai/vision";
 import { msg, type Message, type Refused } from "@/lib/i18n/errors";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 120;
+export const maxDuration = 300; // what a file may take is in lib/extract/read-limits.ts
 
 /** The project with the caller, who may edit it, or the answer that refuses them. */
 async function editor(ctx: { params: Promise<{ id: string }> }) {

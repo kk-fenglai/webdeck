@@ -4,9 +4,16 @@ import type { CFB$Container } from "cfb";
 import { UserError } from "@/lib/errors";
 import { extOf } from "./formats";
 import { msg } from "@/lib/i18n/errors";
+import type { ReadLimits } from "./read-limits";
 
 /** A file the extractor cannot turn into text. Its reason is shown to the person who uploaded it. */
 export class UnreadableFile extends UserError {}
+
+/** A zip file that is too much once it is unpacked: its parts together, or how many there are. */
+export class OverLimit extends Error {
+  constructor(readonly over: "opened" | "parts") { super(over); }
+}
+export type ZipLimits = Pick<ReadLimits, "openedBytes" | "parts">;
 
 export const passwordProtected = () => new UnreadableFile(msg("file.password"));
 export const unsupported = (name: string) => {
@@ -17,7 +24,8 @@ export const unsupported = (name: string) => {
 export type ImageMime = "image/png" | "image/jpeg" | "image/gif" | "image/webp";
 
 export type Sniffed =
-  | { format: "pdf" | "rtf" }
+  | { format: "pdf" }
+  | { format: "rtf" }
   /** `data` is there when the file had to be completed before it can be read. */
   | { format: "sheet"; data?: Uint8Array }
   | { format: "image"; mime: ImageMime }
@@ -40,13 +48,25 @@ const SHEET_EXTS = new Set(["xlsx", "xlsm", "xlsb", "xls", "et", "ett", "ods", "
 const IWORK = { pages: "file.pages", key: "file.key", numbers: "file.numbers" } as const;
 export const exportFromIwork = (ext: keyof typeof IWORK) => new UnreadableFile(msg(IWORK[ext]));
 
-export async function sniff(data: Uint8Array, name: string): Promise<Sniffed> {
+const isZip = (d: Uint8Array) => starts(d, [0x50, 0x4b, 0x03, 0x04]);
+const isOle = (d: Uint8Array) => starts(d, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+
+/**
+ * A picture or a PDF, which their first bytes tell; null for every other file, which is read in a process of its own
+ * (apart.ts). A file that starts as a container is one, also when a PDF header stands near its start.
+ */
+export function pictureOrPdf(data: Uint8Array): Extract<Sniffed, { format: "image" | "pdf" }> | null {
   const mime = imageMime(data);
   if (mime) return { format: "image", mime };
   // a PDF may carry a few bytes before its header
-  if (latin1(data.subarray(0, 1024)).includes("%PDF-")) return { format: "pdf" };
-  if (starts(data, [0x50, 0x4b, 0x03, 0x04])) return sniffZip(data, name);
-  if (starts(data, [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])) return sniffOle(data, name);
+  return !isZip(data) && !isOle(data) && latin1(data.subarray(0, 1024)).includes("%PDF-") ? { format: "pdf" } : null;
+}
+
+export async function sniff(data: Uint8Array, name: string, limits?: ZipLimits): Promise<Sniffed> {
+  const plain = pictureOrPdf(data);
+  if (plain) return plain;
+  if (isZip(data)) return sniffZip(data, name, limits);
+  if (isOle(data)) return sniffOle(data, name);
   if (latin1(data.subarray(0, 5)) === "{\\rtf") return { format: "rtf" };
 
   const text = decodeText(data);
@@ -58,8 +78,28 @@ export async function sniff(data: Uint8Array, name: string): Promise<Sniffed> {
   return { format: "text", text };
 }
 
-async function sniffZip(data: Uint8Array, name: string): Promise<Sniffed> {
+/** Unpacks every part, keeps nothing, and stops at the limit. What a part says of its own size is not believed. */
+async function countOpened(zip: JSZip, { openedBytes, parts }: ZipLimits) {
+  const files = Object.values(zip.files);
+  if (files.length > parts) throw new OverLimit("parts");
+  let opened = 0;
+  for (const file of files) {
+    await new Promise<void>((done, failed) => {
+      const stream = (file as unknown as { internalStream(type: "uint8array"): JSZip.JSZipStreamHelper<Uint8Array> }).internalStream("uint8array");
+      stream.on("data", (chunk) => {
+        opened += chunk.length;
+        if (opened > openedBytes) { stream.pause(); failed(new OverLimit("opened")); }
+      });
+      stream.on("end", done);
+      stream.on("error", () => done()); // a damaged part matters only to whoever needs it
+      stream.resume();
+    });
+  }
+}
+
+async function sniffZip(data: Uint8Array, name: string, limits?: ZipLimits): Promise<Sniffed> {
   const zip = await (await import("jszip")).default.loadAsync(data);
+  if (limits) await countOpened(zip, limits);
   const has = (prefix: string) => Object.keys(zip.files).some((n) => n.startsWith(prefix));
   if (zip.file("word/document.xml")) return { format: "docx", zip };
   if (has("ppt/slides/")) return { format: "pptx", zip };
