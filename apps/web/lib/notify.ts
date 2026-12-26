@@ -122,7 +122,7 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
     const body = type === "wecom"
       ? robotText`${lines.map((l) => robotText`> ${l}\n`)}${robotLink(link, linkLabel)}`
       : robotText`${lines.map((l) => robotText`- ${l}\n`)}\n${robotLink(link, linkLabel)}`;
-    tasks.push(record(type, robotTarget(type, webhook), () => postRobot(type, webhook, { title: headline, body }, RECORD)));
+    tasks.push(record(type, robotTarget(type), () => postRobot(type, webhook, { title: headline, body }, RECORD)));
   }
   await Promise.all(tasks);
   await db.delete(notifications).where(eq(notifications.id, place.id));
