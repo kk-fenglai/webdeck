@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { buildDeck } from "./markdown";
 import { RUNTIME_CSS } from "./runtime.generated";
 import { themeCss } from "./theme-css";
-import { DEFAULT_THEME, splitThemeCss, themeIndex, themesByFormality } from "./themes";
+import { DEFAULT_THEME, needsDarkText, splitThemeCss, themeIndex, themesByFormality } from "./themes";
 
 test("the metadata module carries no CSS", () => {
   const src = readFileSync(new URL("./themes.generated.ts", import.meta.url), "utf8");
@@ -25,6 +25,15 @@ test("a page made with an adapted theme names the holder of its copyright and wh
     const { html } = buildDeck(`---\ntheme: ${slug}\n---\n\n# Title`, { for: "readers", themeCss });
     assert.ok(html.includes(`© ${holder}, MIT License, https://github.com/zarazhangrui/beautiful-html-templates`), slug);
   }
+});
+
+test("a cover in a customer's colour gets dark text only where white would be too faint", () => {
+  for (const light of ["#ffffff", "#f5d76e", "#F97316"]) assert.equal(needsDarkText(light), true, light);
+  for (const other of ["#3b82f6", "#1677ff", "#c92a2a", "#1f3a2e", "#000000", "red", ""]) assert.equal(needsDarkText(other), false, other);
+  const page = (theme: string, primary: string) => buildDeck(`---\ntheme: ${theme}\n---\n\n# Title`, { for: "readers", brand: { primary }, themeCss }).html.match(/<html[^>]*>/)![0];
+  assert.ok(page("vault", "#f5d76e").includes('style="--wd-brand:#f5d76e;--wd-on-brand:0,0,0;"'));
+  assert.ok(page("vault", "#1f3a2e").includes('style="--wd-brand:#1f3a2e;"'));
+  assert.ok(!page("light", "#f5d76e").includes("style="));
 });
 
 test("themesByFormality orders formal first and keeps index order within a level", () => {

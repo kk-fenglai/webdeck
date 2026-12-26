@@ -7,7 +7,7 @@ import { missingMarks } from "./missing";
 import { studioData, type ReaderData, type ShownData } from "./shown";
 import { RUNTIME_CSS, RUNTIME_JS } from "./runtime.generated";
 import { DEFAULT_LANG, wordsFor, type Words } from "./words";
-import { fontLinks, getTheme, splitThemeCss, type ThemeSlug } from "./themes";
+import { fontLinks, getTheme, needsDarkText, splitThemeCss, type ThemeSlug } from "./themes";
 
 export type DeckMeta = {
   title?: string;
@@ -508,7 +508,7 @@ function renderDocument(meta: DeckMeta, slides: string[], opts: BuildOptions): s
   const [cssBefore, cssAfter] = splitThemeCss(opts.themeCss(theme.slug));
   const brandStyle =
     theme.brand && (opts.brand?.primary || opts.brand?.secondary)
-      ? ` style="${opts.brand?.primary ? `--wd-brand:${esc(opts.brand.primary)};` : ""}${opts.brand?.secondary ? `--wd-brand-2:${esc(opts.brand.secondary)};` : ""}"`
+      ? ` style="${opts.brand?.primary ? `--wd-brand:${esc(opts.brand.primary)};${needsDarkText(opts.brand.primary) ? "--wd-on-brand:0,0,0;" : ""}` : ""}${opts.brand?.secondary ? `--wd-brand-2:${esc(opts.brand.secondary)};` : ""}"`
       : "";
   return `<!DOCTYPE html>
 <html ${langAttrs(meta.lang || DEFAULT_LANG)} data-theme="${theme.slug}"${brandStyle}>

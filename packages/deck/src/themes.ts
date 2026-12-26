@@ -62,3 +62,14 @@ export const fontLinks = (href: string | null) =>
 
 /** First candidate that names a registered theme, else DEFAULT_THEME. Use at form and DB boundaries. */
 export const parseTheme = (...candidates: unknown[]): ThemeSlug => candidates.find(isThemeSlug) ?? DEFAULT_THEME;
+
+/** Whether a cover in this #rrggbb needs dark text: white at 85 %, as the sentences on a cover are, would be below 3:1 on it. */
+export const needsDarkText = (cover: string): boolean => {
+  const hex = /^#([0-9a-f]{6})$/i.exec(cover)?.[1];
+  if (!hex) return false;
+  const light = (whitened: number) => [0.2126, 0.7152, 0.0722].reduce((sum, part, i) => {
+    const v = (parseInt(hex.slice(i * 2, i * 2 + 2), 16) * (1 - whitened)) / 255 + whitened;
+    return sum + part * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  }, 0);
+  return (light(0.85) + 0.05) / (light(0) + 0.05) < 3;
+};
