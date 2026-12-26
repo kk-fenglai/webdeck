@@ -71,7 +71,7 @@ function turn(o: {
       o.onImages?.(r.signal);
       r.onProgress?.(0, 1);
       r.onProgress?.(1, 1);
-      return { html: r.html, generated: 1, uploaded: 0, leftover: 2, over: o.over ?? 0, failed: 0 };
+      return { html: r.html, generated: o.over ? 0 : 1, uploaded: 0, leftover: o.over ? 0 : 2, over: o.over ?? 0, failed: 0 };
     },
     save: async (_deck, html, _userId, note, base, reply, lang) => {
       o.beforeSave?.();
@@ -380,6 +380,7 @@ test("places that will never get a drawn picture are not promised one", async ()
     const t = turn({ draft: [DOC, end()], uiLang, over });
     await t.outcome;
     assert.match(t.saved[0].reply!, said);
+    assert.match(t.saved[0].reply!, /\n\n(这个网页|This page)/);
   }
 });
 
