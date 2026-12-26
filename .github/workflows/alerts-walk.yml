@@ -1,0 +1,116 @@
+# Temporary: the words of the record of alerts and of a test message in real browsers, for fix/alert-words. Removed again before it merges.
+# No mail leaves the machine: the mail service's address is a stand-in on it, and so are the robots' services.
+name: alerts-walk
+
+on:
+  push:
+    branches: [walk/alert-words]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: alerts-walk
+  cancel-in-progress: true
+
+env:
+  BEFORE: 3f97173
+  TZ: UTC
+  NEXT_TELEMETRY_DISABLED: 1
+  TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
+
+jobs:
+  # What check.yml does for a pull request, without the slides, which this does not touch. The build is in the walk.
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [types, tests, undone 0, undone 1, undone 2, undone 3]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - id: install
+        run: npm ci --no-audit --no-fund
+      - name: lint:rules
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.what == 'types' }}
+        run: npm run lint:rules -w web
+      - name: tsc
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.what == 'types' }}
+        run: (cd apps/web && npx next typegen) && npm run typecheck -w web
+      - name: tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.what == 'tests' }}
+        run: node scripts/ci-tests.mjs
+      - name: each part taken back
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && startsWith(matrix.what, 'undone') }}
+        run: node scripts/alerts-walk/${{ matrix.what == 'undone 0' && 'undo.mjs 0 4' || matrix.what == 'undone 1' && 'undo.mjs 1 4' || matrix.what == 'undone 2' && 'undo.mjs 2 4' || 'undo.mjs 3 4' }}
+  # Each on a machine of its own, so that all is known as soon as the slowest is done.
+  walk:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { side: before, browser: chromium, checks: 108, parts: '"chromium desktop zh" "chromium desktop en" "chromium phone zh" "chromium phone en"' }
+          - { side: after, browser: chromium, checks: 108, parts: '"chromium desktop zh" "chromium desktop en" "chromium phone zh" "chromium phone en"' }
+          - { side: after, browser: firefox, checks: 108, parts: '"firefox desktop zh" "firefox desktop en" "firefox phone zh" "firefox phone en"' }
+          - { side: after, browser: webkit, checks: 108, parts: '"webkit desktop zh" "webkit desktop en" "webkit phone zh" "webkit phone en"' }
+    name: ${{ matrix.side }}, ${{ matrix.browser }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: walk, POSTGRES_PASSWORD: walk, POSTGRES_DB: walk }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      SIDE: ${{ matrix.side }}
+      DATABASE_URL: postgres://walk:walk@127.0.0.1:5432/walk
+      AUTH_SECRET: only-for-this-test
+      AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      RESEND_API_KEY: fake
+      RESEND_BASE_URL: http://127.0.0.1:3003
+      WEBDECK_AI_MOCK: 1
+      SHOTS: /tmp/shots.txt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: the site from before
+        if: matrix.side == 'before'
+        run: git checkout -q "$BEFORE" && git checkout -q "$GITHUB_SHA" -- scripts/alerts-walk
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: browser and server
+        run: |
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress ${{ matrix.browser }}) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
+          (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
+          node packages/deck/scripts/gen-runtime.mjs
+          (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
+          wait $browser || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          nohup node scripts/alerts-walk/services.mjs 3003 /tmp/sent.jsonl > "$RUNNER_TEMP/services.txt" 2>&1 &
+          (cd apps/web && NODE_OPTIONS="--require $GITHUB_WORKSPACE/scripts/alerts-walk/robots.cjs" nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
+          curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
+          curl -s -o /dev/null --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3003/
+      - name: the walk
+        run: scripts/alerts-walk/parts.sh ${{ matrix.checks }} ${{ matrix.parts }}
+      - name: the new walk is red on the site from before
+        if: ${{ !cancelled() && matrix.side == 'before' }}
+        run: scripts/alerts-walk/control.sh
+      - name: screenshots
+        if: ${{ always() }}
+        run: cat /tmp/shots.txt.* 2> /dev/null || true
+      - name: server logs
+        if: ${{ always() }}
+        run: tail -n 40 "$RUNNER_TEMP"/{next,services}.txt 2> /dev/null || true
