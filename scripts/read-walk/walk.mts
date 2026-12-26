@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, renameSync } from "node:fs";
 import { encode } from "next-auth/jwt";
 import { chromium } from "playwright-core";
 import { eq } from "drizzle-orm";
@@ -6,7 +6,7 @@ import { db } from "../../apps/web/lib/db";
 import { deckSources, knowledgeFiles } from "../../apps/web/lib/db/schema";
 import { docx, TOKEN, WORDS, xlsx } from "./files.mts";
 
-const SITE = "http://localhost:3000", COOKIE = "authjs.session-token", CHECKS = 22;
+const SITE = "http://localhost:3000", COOKIE = "authjs.session-token", CHECKS = 32;
 let ran = 0, red = 0;
 const check = (name: string, ok: boolean, more: unknown = "") => { ran++; if (!ok) red++; console.log(ok ? "ok" : "red", name, ok ? "" : JSON.stringify(more)?.slice(0, 700)); };
 const right = (f: typeof knowledgeFiles.$inferSelect | undefined, kind: string) => !!f && f.status !== "failed" && f.kind === kind && JSON.stringify(f.pages).includes(kind === "xlsx" ? "B2=1234" : WORDS);
@@ -36,7 +36,17 @@ for (const kind of ["xlsx", "docx"]) check(`an address given to generate_page, $
 const token = await encode({ token: { sub: "a", sessionVersion: 0 }, secret: process.env.AUTH_SECRET!, salt: COOKIE });
 const browser = await chromium.launch();
 const TOO_MUCH = { zh: "文件内容太多，读不了。请删掉不用的工作表或图片，或分成几份再上传", en: "the file holds too much to read. Remove sheets or pictures you don't need, or split it into several files" };
+const NOT_STARTED = { zh: "网站这边出了问题，这份文件没有读成。文件没有坏，请过几分钟再上传；还是不行，请联系网站管理员", en: "something went wrong on our side and this file was not read. The file itself is not the problem. Upload it again in a few minutes, and contact the site's administrator if it still fails" };
+/** The built site while the reading program is not where it should be. */
+const READER = "apps/web/.reader/reader.cjs";
+async function withoutReader<T>(run: () => Promise<T>) { renameSync(READER, `${READER}.away`); try { return await run(); } finally { renameSync(`${READER}.away`, READER); } }
 const many = await docx(20_001);
+{
+  const form = new FormData(); form.append("file", new File([new Uint8Array(FILES.xlsx)], "Quillon-gone.xlsx"));
+  const r = await withoutReader(() => fetch(`${SITE}/api/mcp/files`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}` }, body: form }));
+  const said = await r.text();
+  check("without the reading program the connector says that the site did not read it", r.status === 422 && said.includes(NOT_STARTED.en), said);
+}
 for (const [lang, view] of [["zh", "desktop"], ["zh", "phone"], ["en", "desktop"], ["en", "phone"]] as const) {
   const phone = view === "phone";
   const ctx = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 900 }, isMobile: phone, hasTouch: phone, reducedMotion: "reduce" });
@@ -58,18 +68,34 @@ for (const [lang, view] of [["zh", "desktop"], ["zh", "phone"], ["en", "desktop"
   await page.goto(`${SITE}/slides/${lang}-${view}`);
   if (phone) await page.locator("header button").last().click(); // the chat is a closed drawer here
   await page.locator('input[type="file"]').first().setInputFiles({ name: "Quillon-特别.docx", mimeType: "application/octet-stream", buffer: many });
-  const said = page.getByText(TOO_MUCH[lang], { exact: false }).first();
-  await said.waitFor().catch(() => {});
-  check(`${lang} ${view}: the person reads why`, await said.isVisible(), await page.locator("body").innerText());
-  const box = await said.boundingBox();
-  check(`${lang} ${view}: all of it is on the screen`, !!box && box.x >= 0 && box.x + box.width <= page.viewportSize()!.width && (await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)), box);
-  const jpg = await page.screenshot({ type: "jpeg", quality: 75 });
-  console.log(jpg.toString("base64").match(/.{1,4000}/g)!.map((d, i) => `SHOT ${lang}-${view} ${i} ${d}`).join("\n"));
+  /** The whole sentence can be seen: nothing cut off, inside the window, nothing to scroll sideways. */
+  const read = async (what: string, words: string, shot: string) => {
+    const said = page.getByText(words, { exact: false }).first();
+    await said.waitFor().catch(() => {});
+    check(`${lang} ${view}: the person reads ${what}`, await said.isVisible(), await page.locator("body").innerText());
+    const seen = await said.evaluate((e, words) => {
+      e.scrollIntoView({ block: "center" });
+      const node = [...e.childNodes].find((n) => n.textContent!.includes(words)) ?? e, range = document.createRange();
+      range.selectNodeContents(node);
+      const lines = [...range.getClientRects()].filter((r) => r.width > 0);
+      const on = (x: number, y: number) => { const hit = document.elementFromPoint(x, y); return !!hit && (e === hit || e.contains(hit)); };
+      return { ok: lines.length > 0 && document.documentElement.scrollWidth <= innerWidth && lines.every((l) => l.left >= 0 && l.right <= innerWidth && l.top >= 0 && l.bottom <= innerHeight && on(l.left + 2, (l.top + l.bottom) / 2) && on(l.right - 2, (l.top + l.bottom) / 2)), lines: lines.map((l) => [l.left, l.top, l.right, l.bottom].map(Math.round)) };
+    }, words).catch((e) => ({ ok: false, lines: String(e).slice(0, 300) }));
+    check(`${lang} ${view}: all of it is on the screen: ${what}`, seen.ok, seen);
+    const jpg = await page.screenshot({ type: "jpeg", quality: 75 });
+    console.log(jpg.toString("base64").match(/.{1,4000}/g)!.map((d, i) => `SHOT ${shot} ${i} ${d}`).join("\n"));
+  };
+  await read("why", TOO_MUCH[lang], `${lang}-${view}`);
+  await withoutReader(async () => {
+    await page.locator('input[type="file"]').first().setInputFiles({ name: "Quillon-gone-特别.xlsx", mimeType: "application/octet-stream", buffer: FILES.xlsx });
+    await read("that the site did not read it", NOT_STARTED[lang], `gone-${lang}-${view}`);
+  });
   check(`${lang} ${view}: no error on the page`, !errors.length, errors);
 }
 await browser.close();
 const log = readFileSync(process.env.SERVER_LOG!, "utf8"), given = log.split("\n").filter((l) => l.includes("file not read"));
-check("one line in the log for each file given up, with format, size and reason", given.length === 4 && given.every((l) => /"format":"docx","bytes":\d+/.test(l) && l.includes('"code":"parts"')), given);
+check("one line in the log for each file given up, with format, size and reason", given.filter((l) => /"format":"docx","bytes":\d+/.test(l) && l.includes('"code":"parts"')).length === 4 && given.length === 9, given);
+check("and one for each that was not read because the program did not start", given.filter((l) => /"format":"xlsx","bytes":\d+/.test(l) && l.includes('"code":"unstarted"')).length === 5, given);
 check("no name of a file in the log", !/Quillon|特别/.test(log));
 console.log(`${ran - red} of ${CHECKS} ${ran === CHECKS && !red ? "; as it should be" : "; WRONG"}`);
 process.exit(ran === CHECKS && !red ? 0 : 1);

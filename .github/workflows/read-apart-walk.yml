@@ -43,3 +43,53 @@ jobs:
           (cd apps/web && npx next typegen) && npm run typecheck -w web || failed=1
           npx tsc -p packages/deck --lib es2022,dom || failed=1
           exit ${failed:-0}
+
+  walk:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: walk, POSTGRES_PASSWORD: walk, POSTGRES_DB: walk }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://walk:walk@127.0.0.1:5432/walk
+      AUTH_SECRET: only-for-this-test
+      AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      WEBDECK_AI_MOCK: 1
+      TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
+      SERVER_LOG: /tmp/next.txt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: build as check.yml does, and the check of what it ships
+        run: |
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
+          node packages/deck/scripts/gen-runtime.mjs
+          node apps/web/scripts/build-reader.mjs
+          (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
+          grep -i "warn\|trac" "$RUNNER_TEMP/build.txt" || true
+          npm run check:reader -w web || failed=1
+          # it has to notice a route that is shipped without the program
+          sed -i 's/reader\.cjs/gone.cjs/g' "apps/web/.next/server/app/api/mcp/files/route.js.nft.json"
+          ! npm run check:reader -w web || { echo "a missing program was not noticed"; failed=1; }
+          wait $browser || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          exit ${failed:-0}
+      - name: four ways in
+        run: |
+          (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
+          (cd apps/web && nohup npx next start -p 3000 > "$SERVER_LOG" 2>&1 &)
+          node --import tsx scripts/read-walk/seed.mts
+          curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
+          node --import tsx scripts/read-walk/walk.mts
+      - name: server log
+        if: failure()
+        run: tail -n 40 "$SERVER_LOG" || true

@@ -1,6 +1,6 @@
 // The program that reads one uploaded file in a process of its own. apart.ts starts it, sends the file and takes the
 // answer. scripts/build-reader.mjs makes one file of it, because the process may open nothing else.
-import { framesOf, type Outcome } from "./answer";
+import { framesOf, readyFrame, type Outcome } from "./answer";
 import { extractContent } from "./text";
 import { OverLimit, UnreadableFile, type ZipLimits } from "./sniff";
 
@@ -40,6 +40,8 @@ async function read(): Promise<Outcome> {
   }
 }
 
+// before anything of the file is touched: from here on, what goes wrong is about the file
+for (const part of readyFrame()) process.stdout.write(part);
 read().then(async (outcome) => {
   for (const part of framesOf(outcome)) if (!process.stdout.write(part)) await new Promise((go) => process.stdout.once("drain", go));
 });

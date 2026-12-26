@@ -34,7 +34,7 @@ const oneFileReader = {
   files: oneLog.files,
   // the two sides of it; scripts/ and tests for the reason above
   ignores: ["lib/extract/apart.ts", "lib/extract/reader.ts", "scripts/**", "**/*.test.ts"],
-  rules: { "no-restricted-imports": ["error", { patterns: [{ regex: "(^|/)text$", importNames: ["extractContent", "extractPages"], message: "Read what people upload with readApart from @/lib/extract/apart: it reads the file in a process of its own, with limits, so that one file cannot take the site down with it." }] }] },
+  rules: { "no-restricted-imports": ["error", { patterns: [{ regex: "(^|/)text$", importNames: ["extractContent", "extractPages"], message: "Read what people upload with readApart from @/lib/extract/apart: it reads each file in a process of its own, within limits, and says why when a file is over one." }] }] },
 };
 
 const GLOBAL_REQUESTS = new Set(["fetch", "WebSocket", "EventSource", "XMLHttpRequest"]);

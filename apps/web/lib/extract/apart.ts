@@ -1,5 +1,5 @@
-// Reads an uploaded file in a process of its own, one file at a time. A file that takes too much memory or time ends
-// that process and nothing else. The process gets the bytes and a clean environment: it cannot see the site's
+// Reads an uploaded file in a process of its own, one file at a time, within the limits of read-limits.ts. A file over a
+// limit is refused with the reason. The process gets the bytes and a clean environment: it cannot see the site's
 // settings, open other files, write, or start anything.
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -13,11 +13,14 @@ import type { Order } from "./reader";
 import { OverLimit, pictureOrPdf, unsupported } from "./sniff";
 import { extractContent, UnreadableFile, type Content } from "./text";
 
-/** Why a file was given up. "broken": the process did not start, ended early, or answered with something that does not fit. */
-type Stopped = "memory" | "opened" | "parts" | "time" | "queue" | "broken";
+/**
+ * Why a file was given up. "unstarted": the reading program never said that it is ready, which is the site's own trouble.
+ * "broken": it was ready, and then ended early or answered with something that does not fit.
+ */
+type Stopped = "memory" | "opened" | "parts" | "time" | "queue" | "unstarted" | "broken";
 const SAID: Record<Stopped, Message> = {
   memory: msg("file.tooMuch"), opened: msg("file.tooMuch"), parts: msg("file.tooMuch"),
-  time: msg("file.tooSlow"), queue: msg("file.readersBusy"), broken: msg("file.unopened"),
+  time: msg("file.tooSlow"), queue: msg("file.readersBusy"), unstarted: msg("file.notStarted"), broken: msg("file.unopened"),
 };
 
 /** Built by scripts/build-reader.mjs; next.config.ts ships it with the routes that read files. */
@@ -64,15 +67,27 @@ async function inTurn<T>(waitMs: number, work: () => Promise<T>): Promise<T | "q
   }
 }
 
-/** Resolves once the process has ended, whatever ended it. */
-function run(data: Uint8Array, name: string, limits: ReadLimits, reader: string): Promise<Outcome | Stopped> {
-  return new Promise((done) => {
+/** Null when there is no process: Node throws for some reasons, and for others gives a child without a pid, perhaps without pipes. */
+function start(limits: ReadLimits, reader: string) {
+  try {
     const child = spawn(process.execPath, [`--max-old-space-size=${limits.heapMb}`, "--permission", `--allow-fs-read=${reader}`, reader], {
       // dates in a spreadsheet are written out in the server's time zone
       env: { ...(process.env.PATH && { PATH: process.env.PATH }), ...(process.env.TZ && { TZ: process.env.TZ }) } as unknown as NodeJS.ProcessEnv,
       // what it prints as an error can quote the file
       stdio: ["pipe", "pipe", "ignore"],
     });
+    child.on("error", () => {}); // the missing pid or "close" says it too
+    return child.pid === undefined ? null : child;
+  } catch {
+    return null;
+  }
+}
+
+/** Resolves once the process has ended, whatever ended it, or could not be started. */
+function run(data: Uint8Array, name: string, limits: ReadLimits, reader: string): Promise<Outcome | Stopped> {
+  return new Promise((done) => {
+    const child = start(limits, reader);
+    if (!child) return done("unstarted");
     let stopped: Stopped | null = null;
     const stop = (why: Stopped) => { stopped ??= why; child.kill("SIGKILL"); };
     const answer = new Answer(limits.answerBytes);
@@ -80,10 +95,10 @@ function run(data: Uint8Array, name: string, limits: ReadLimits, reader: string)
     const late = setTimeout(stop, limits.readMs, "time");
     const end = (result: Outcome | Stopped) => { clearInterval(look); clearTimeout(late); done(result); };
 
-    child.on("error", () => { stop("broken"); if (child.pid === undefined) end("broken"); });
     child.on("close", (code, signal) => {
+      if (!answer.ready) return end("unstarted");
       if (stopped) return end(stopped);
-      // Node aborts when its heap is full, and the system kills the biggest process when memory runs out
+      // how a process ends that has used up its memory
       if (signal === "SIGABRT" || signal === "SIGKILL" || code === 134) return end("memory");
       end(code === 0 && answer.outcome ? answer.outcome : "broken");
     });

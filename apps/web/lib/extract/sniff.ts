@@ -78,7 +78,7 @@ export async function sniff(data: Uint8Array, name: string, limits?: ZipLimits):
   return { format: "text", text };
 }
 
-/** Unpacks every part, keeps nothing, and stops at the limit. What a part says of its own size is not believed. */
+/** Unpacks every part, keeps nothing, and stops at the limit. It counts what comes out of them. */
 async function countOpened(zip: JSZip, { openedBytes, parts }: ZipLimits) {
   const files = Object.values(zip.files);
   if (files.length > parts) throw new OverLimit("parts");
