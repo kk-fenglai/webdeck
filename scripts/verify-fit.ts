@@ -288,7 +288,6 @@ const KNOWN: Record<string, Record<string, number>> = {
     "web: cover, blockquote p wd-src": 2.8, "web: cover beside a plain slide, blockquote p wd-src": 2.8,
   },
   cartesian: marks(["web: center"], 2.7), // drawn in the colour of its small headings, on the darker ground of these sections
-  vault: { ...marks(["present: plain", "present: center", "present: split", "web: plain", "web: split", "web: cover beside a plain slide"], 2.09), ...marks(["web: center"], 2.6) },
 };
 
 /** The least contrast of each kind of text, below `least`. A gradient counts with each of its colours, whichever is worst for the text; a picture cannot be

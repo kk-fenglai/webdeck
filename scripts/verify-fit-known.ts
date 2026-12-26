@@ -10,13 +10,6 @@ const CHARTS: Record<string, Record<string, Record<"present" | "web", number[]>>
   "dark": {
     "4": { present: [OK, OK, OK, OK], web: [OK, 2.64, OK, OK, OK] },
   },
-  "vault": {
-    "1-2": { present: [OK, OK, OK, OK], web: [OK, 0.098, OK, OK, OK] },
-    "1-3": { present: [OK, OK, OK, OK], web: [OK, 0.063, OK, OK, OK] },
-    "2-3": { present: [0.077, 0.077, OK, 0.077], web: [0.077, 0.093, OK, 0.077, 0.077] },
-    "2-4": { present: [0.081, 0.081, OK, 0.081], web: [0.081, OK, OK, 0.081, 0.081] },
-    "3-4": { present: [0.050, 0.050, OK, 0.050], web: [0.050, OK, OK, 0.050, 0.050] },
-  },
   "emerald-editorial": {
     "2-4": { present: [0.074, OK, 0.074, 0.074], web: [0.074, OK, 0.074, 0.074, 0.074] },
     "3-4": { present: [0.068, OK, 0.068, 0.068], web: [0.068, OK, 0.068, 0.068, 0.068] },
