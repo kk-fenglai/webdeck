@@ -56,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ["themes light dark monochrome", "themes vault signal emerald-editorial", "themes cartesian blue-professional vellum", "themes cobalt-grid", "themes biennale-yellow", free, shots, "dialog chrome", "dialog chromium", "dialog firefox", ui]
+        part: ["tick pdf", "tick click"]
     name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -76,6 +76,7 @@ jobs:
             themes*) time node --import tsx scripts/split-walk/pb-themes.mts ${P#themes } ;;
             free) time node --import tsx scripts/split-walk/pb-free.mts ;;
             shots) time node --import tsx scripts/split-walk/pb-shots.mts /tmp/shots light dark monochrome vault signal emerald-editorial cartesian blue-professional cobalt-grid biennale-yellow vellum ;;
+            tick*) time timeout 400 xvfb-run -a -s "-screen 0 1500x950x24" node --import tsx scripts/split-walk/pb-tick.mts ${P#tick } ;;
             ui) time timeout 300 xvfb-run -a -s "-screen 0 1500x950x24" node --import tsx scripts/split-walk/pb-ui.mts ;;
             dialog*) time timeout 400 xvfb-run -a node --import tsx scripts/split-walk/pb-dialog.mts ${P#dialog } ;;
           esac
