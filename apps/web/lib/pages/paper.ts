@@ -1,0 +1,238 @@
+// Paper for a free page. A frame does not go on on the next sheet: a browser cuts it off, or cuts through its lines. So the page's
+// document keeps a copy of itself for paper, in a frame of its own that nobody sees: as wide as a sheet, everything in it opened
+// up, and nothing left standing on the edge of a sheet. On paper the copy takes the place of the page, and the page around (frameWrapper) is
+// told how many sheets it is high. The copy is made of the page as it stands, with what the reader filled in, and runs no script but this file's.
+
+/** Of paper, whatever a page asks for: a script in it must not make a reader print without end. */
+export const MOST_PAGES = 2000;
+
+/** Runs `first` when the reader reaches for the browser's menu or a shortcut: once printing begins it is too late to tell the page around how many sheets there are. */
+export const REACHED = `document.documentElement.addEventListener("mouseleave",first);
+addEventListener("blur",first);
+addEventListener("keydown",function(e){if(e.key==="Control"||e.key==="Meta"||e.ctrlKey||e.metaKey)first()},true);`;
+
+/** Runs in the copy. W and H are what a sheet has room for. */
+const COPY = String.raw`(function(){
+var size=JSON.parse(window.name),W=size[0],H=size[1],root=document.documentElement,body=document.body,begun=false,late;
+function each(list,f){Array.prototype.forEach.call(list,f)}
+function all(){return body.querySelectorAll("*")}
+function set(e,css){for(var k in css)e.style.setProperty(k,css[k],"important")}
+function says(e){return !!e.textContent.trim()||!!e.querySelector("img,svg,canvas,video,input")}
+
+// What depends on the window is settled once, for a window of one sheet: the frame becomes as high as all of them.
+function applies(q){return matchMedia(q.replace(/\bprint\b/gi,"all").replace(/\bscreen\b/gi,"speech")).matches}
+function settled(css,own){
+css=css.replace(/(-?\d*\.?\d+)[sld]?v(h|b|min|max)\b/g,function(m,n,u){return n*(u==="min"?Math.min(W,H):u==="max"?Math.max(W,H):H)/100+"px"});
+return own?css.replace(/(height:\s*)(\d*\.?\d+)%/g,function(m,p,n){return p+n*H/100+"px"}):css
+}
+function rules(list){each(list,function(r){
+if(r.media&&r.cssRules)r.media.mediaText=applies(r.media.mediaText)?"all":"not all";
+if(r.style&&r.selectorText){var own=false;try{own=root.matches(r.selectorText)}catch(e){}var was=r.style.cssText,now=settled(was,own);if(now!==was)r.style.cssText=now}
+if(r.cssRules)rules(r.cssRules)
+})}
+function settle(){
+each(document.styleSheets,function(s){
+if(s.media.mediaText&&s.ownerNode)s.ownerNode.media=applies(s.media.mediaText)?"all":"not all";
+var list;try{list=s.cssRules}catch(e){return}rules(list)
+});
+each(document.querySelectorAll("[style]"),function(e){var was=e.style.cssText,now=settled(was,e===root);if(now!==was)e.style.cssText=now})
+}
+
+// What keeps its place on the screen while the rest scrolls would lie over the words of one sheet: it goes where it stands in the page.
+function unpin(){
+var backs=[];
+each(all(),function(e){
+var c=getComputedStyle(e),r=e.getBoundingClientRect();
+if(c.position==="sticky")set(e,{position:"relative",inset:"auto"});
+else if(c.position==="absolute"&&(!e.offsetParent||e.offsetParent===body&&getComputedStyle(body).position==="static"))set(e,{top:r.top-parseFloat(c.marginTop)+"px",bottom:"auto",height:c.height});
+else if(c.position==="fixed"&&c.display!=="none"){
+if(c.visibility==="hidden"||c.opacity<.1||r.bottom<=0||r.right<=0||r.top>=H||r.left>=W)set(e,{display:"none"});
+else if(says(e))set(e,{position:"static",transform:"none"});
+else{set(e,{position:"absolute"});if(r.height>H*.9)backs.push(e)}
+}});
+return backs
+}
+
+// What scrolls inside the page is shown whole.
+function unroll(){
+each(all(),function(e){
+var c=getComputedStyle(e),scrolls=/auto|scroll/;
+if(e.tagName==="TEXTAREA"){if(e.scrollHeight>e.clientHeight)set(e,{height:e.scrollHeight+4+"px"});return}
+if(scrolls.test(c.overflowX)&&e.scrollWidth>e.clientWidth+1&&e.clientWidth>1){
+if(/^pre/.test(c.whiteSpace)||e.querySelector("pre")){set(e,{"white-space":"pre-wrap","overflow-wrap":"anywhere"});each(e.querySelectorAll("pre,code"),function(x){set(x,{"white-space":"pre-wrap","overflow-wrap":"anywhere"})})}
+if(e.scrollWidth>e.clientWidth+1){if(/flex/.test(c.display)&&e.scrollWidth>2*e.clientWidth)set(e,{"flex-wrap":"wrap"});else{var z=Math.max(.3,e.clientWidth/e.scrollWidth);set(e,{"box-sizing":"border-box",width:e.offsetWidth/z+"px","max-width":"none",zoom:z})}}
+}
+if(scrolls.test(c.overflowY)&&e.scrollHeight>e.clientHeight+1&&e.clientHeight>1)
+for(var a=e;a;a=a.parentElement)set(a,{height:"auto","max-height":"none",overflow:"visible"})
+});
+var right=W;lines(0,Infinity).forEach(function(l){var x=l.right;for(var a=l.e;x>right&&a&&a!==body;a=a.parentElement)if(getComputedStyle(a).overflowX!=="visible")x=Math.min(x,a.getBoundingClientRect().right);right=Math.max(right,x)});
+if(right>W+1)set(body,{zoom:Math.max(.3,W/right)})
+}
+
+// The lines and pictures of the page.
+var nodes;
+function gather(){
+nodes=[];var w=document.createTreeWalker(body,5,function(n){
+if(n.nodeType===3)return n.data.trim()?1:3;
+return /^(script|style|template|title)$/i.test(n.tagName)?2:/^(img|svg|canvas|video|input|select|textarea|button)$/i.test(n.tagName)?1:3
+}),n;
+while(n=w.nextNode()){if(n.nodeType===3&&n.parentElement.closest("svg,button,select,textarea"))continue;nodes.push(n)}
+}
+function lines(from,to){
+var out=[],range=document.createRange();
+nodes.forEach(function(n){
+var text=n.nodeType===3,e=text?n.parentElement:n,list;
+if(text){range.selectNodeContents(n);list=range.getClientRects()}else list=[n.getBoundingClientRect()];
+each(list,function(r){if(r.width>.5&&r.height>.5&&r.bottom>from&&r.top<to)out.push({n:n,e:e,text:text,top:r.top,bottom:r.bottom,right:r.right})})
+});
+return out.filter(function(l){return getComputedStyle(l.e).visibility!=="hidden"})
+}
+
+// Moves e down until it begins at y.
+function move(e,y){
+var row=e.closest("tr"),part=row&&/^table-(row|cell)/.test(getComputedStyle(e).display);
+for(var i=0;i<4;i++){
+var by=y-(part?row.cells[0]||row:e).getBoundingClientRect().top;
+if(part){if(i)return;each(row.cells,function(c){set(c,{"padding-top":parseFloat(getComputedStyle(c).paddingTop)+by+"px"})});return}
+if(by<.5)return;
+if(getComputedStyle(e).display==="inline")set(e,{display:"inline-block"});
+set(e,{"margin-top":parseFloat(getComputedStyle(e).marginTop)+by+"px"})
+}}
+// The largest part of the page around a line that can go to the next sheet as a whole without leaving much of this one empty.
+function whole(l,start){
+var best=l.text?null:l.e;
+for(var a=l.e;a&&a!==body;a=a.parentElement){
+var c=getComputedStyle(a),r=a.getBoundingClientRect(),kept=/avoid/.test(c.breakInside);
+if(/^(inline|contents|table-(row|header|footer)-group)$/.test(c.display))continue;
+if(r.top<=start+2||r.height>H||r.height>H*.3&&!kept)break;
+best=a
+}
+var before=best&&best.previousElementSibling;
+if(before&&/^H[1-6]$/.test(before.tagName)&&before.getBoundingClientRect().top>start+2&&!best.closest("tr"))best=before;
+return best
+}
+// Breaks a long text before the line that stands on the edge.
+function split(l,y){
+var n=l.n,range=document.createRange(),lo=0,hi=n.length-1;
+function top(i){range.setStart(n,i);range.setEnd(n,i+1);var r=range.getClientRects();return r.length?r[r.length-1].bottom:null}
+while(lo<hi){var mid=lo+hi>>1,t=null;for(var i=mid;i<=hi&&t===null;i++)t=top(i);if(t!==null&&t<l.bottom-1)lo=mid+1;else hi=mid}
+var rest=n.splitText(lo),gap=document.createElement("span");
+set(gap,{display:"block",height:"0",margin:"0",padding:"0",border:"0"});
+rest.parentNode.insertBefore(gap,rest);
+range.selectNodeContents(rest);var r=range.getClientRects()[0];
+if(r)set(gap,{height:Math.max(0,y-r.top)+"px"});
+nodes.splice(nodes.indexOf(n)+(lo?1:0),lo?0:1,rest)
+}
+
+var PAGE=/^(page|always|left|right|recto|verso)$/;
+function asked(){
+var next=false,out=[];
+each(all(),function(e){
+var c=getComputedStyle(e);if(c.display==="none")return;
+if(PAGE.test(c.breakBefore))out.push(e);
+if(PAGE.test(c.breakAfter)){for(var a=e;a&&a!==body&&!a.nextElementSibling;)a=a.parentElement;if(a&&a!==body)out.push(a.nextElementSibling)}
+});
+return out
+}
+
+function cut(done){
+gather();unroll();gather();
+var breaks=asked(),until=Date.now()+8000,k=1;
+(function sheet(){
+var start=(k-1)*H,edge=k*H,tried=new Map();
+breaks.some(function(e){var t=e.getBoundingClientRect().top;if(t<=start+2||t>=edge-1)return false;move(e,edge);return true});
+for(var i=0;i<200;i++){
+var l=lines(start,edge+1).find(function(l){return l.top<edge-1&&l.bottom>edge+1&&l.bottom-l.top<=H&&(tried.get(l.n)||0)<3});
+if(!l)break;
+var times=tried.get(l.n)||0,e=times<2?whole(l,start):null;tried.set(l.n,times+1);
+if(e)move(e,edge);else if(l.text)split(l,edge)
+}
+var end=lines(0,Infinity).reduce(function(m,l){return Math.max(m,l.bottom)},1);
+if(end>edge+1&&k<${MOST_PAGES}&&Date.now()<until){k++;setTimeout(sheet)}
+else done(Math.max(1,Math.ceil((end-1)/H)))
+})()
+}
+
+function begin(){
+if(begun)return;begun=true;clearTimeout(late);
+settle();
+var backs=unpin();
+cut(function(pages){backs.forEach(function(e){set(e,{top:"0",bottom:"auto",height:pages*H+"px"})});parent.postMessage({type:"wd:copy",pages:pages},"*")})
+}
+addEventListener("load",function(){document.fonts.ready.then(begin)});
+late=setTimeout(begin,5000);
+})()`;
+
+/** In the copy, after the page's own styles. An animation is over, and what only comes in as the reader scrolls is there. */
+const STILL = `*,*::before,*::after{animation-delay:0s!important;animation-duration:1ms!important;animation-iteration-count:1!important;animation-timeline:auto!important;transition:none!important;content-visibility:visible!important}html,body{overflow:visible!important}[data-wd-show]{opacity:1!important;transform:none!important;filter:none!important}`;
+
+const quoted = (s: string) => JSON.stringify(s).replace(/</g, "\\u003c");
+
+/** Runs in the page's document. */
+export const PAPER_RUNTIME = String.raw`(function(){
+var KEY="data-wd-paper",ready=null,coming=null,dirty=true,timer=0,style=document.createElement("style"),sheet;
+function each(list,f){Array.prototype.forEach.call(list,f)}
+var PER={px:1,"in":96,cm:96/2.54,mm:96/25.4,q:96/101.6,pt:4/3,pc:16},NAMED={a3:[297,420],a4:[210,297],a5:[148,210],b4:[250,353],b5:[176,250],letter:[215.9,279.4],legal:[215.9,355.6],ledger:[279.4,431.8]};
+function px(v){var m=/^(\d*\.?\d+)([a-z]*)$/i.exec(v||"");return !m?null:+m[1]===0?0:PER[m[2].toLowerCase()]?m[1]*PER[m[2].toLowerCase()]:null}
+// A4 with the margins browsers give, unless the page has an @page of its own. In whole points, so that no sheet begins a little later than the one before.
+function paper(){
+var s=[792,1120,36,36,36,36];
+function own(st){
+var a=[],turn="";(st.getPropertyValue("size")||"").toLowerCase().split(/\s+/).forEach(function(w){if(NAMED[w])a=NAMED[w].map(function(n){return n*PER.mm});else if(w==="landscape"||w==="portrait")turn=w;else if(px(w))a.push(px(w))});
+if(a.length===1)a.push(a[0]);if(!a.length&&turn)a=[792,1120];
+if(turn)a.sort(function(x,y){return turn==="portrait"?x-y:y-x});
+if(a.length)a.forEach(function(n,i){s[i]=Math.ceil(n/4-.01)*4});
+["top","right","bottom","left"].forEach(function(k,i){var m=px(st.getPropertyValue("margin-"+k));if(m!==null)s[i+2]=Math.floor(m/4+.01)*4})
+}
+function walk(list){each(list,function(r){if(r.type===6){if(!r.selectorText)own(r.style)}else if(r.cssRules&&!(r.media&&!/print|all/i.test(r.media.mediaText)))walk(r.cssRules)})}
+each(document.styleSheets,function(x){if(/screen/i.test(x.media.mediaText))return;var l;try{l=x.cssRules}catch(e){return}walk(l)});
+return s[0]-s[3]-s[5]<200||s[1]-s[2]-s[4]<200||s[0]>4000||s[1]>6000?[792,1120,36,36,36,36]:s
+}
+function copy(){
+var from=document.documentElement,to=from.cloneNode(true),a=from.querySelectorAll("*"),b=to.querySelectorAll("*"),css=function(s){return Array.prototype.map.call(s.cssRules,function(r){return r.cssText}).join("\n")};
+each(a,function(e,i){
+var t=b[i],n=e.localName;
+if(n==="script"||n==="base"||e.hasAttribute(KEY)||n==="meta"&&/refresh/i.test(e.httpEquiv))return t.remove();
+each(Array.prototype.slice.call(t.attributes),function(x){if(/^on|^(loading|autofocus|autoplay)$/i.test(x.name))t.removeAttribute(x.name)});
+if(n==="style"){if(e.sheet&&!e.textContent.trim())t.textContent=css(e.sheet)}
+else if(n==="input"){if(/^(checkbox|radio)$/.test(e.type))t.toggleAttribute("checked",e.checked);else if(e.type!=="file"&&e.type!=="password")t.setAttribute("value",e.value)}
+else if(n==="textarea")t.textContent=e.value;
+else if(n==="option")t.toggleAttribute("selected",e.selected);
+else if(n==="canvas")try{var p=document.createElement("img"),c=getComputedStyle(e);p.setAttribute("src",e.toDataURL());p.className=e.className;p.style.cssText=t.style.cssText+";width:"+c.width+";max-width:100%;height:auto;display:"+c.display;t.replaceWith(p)}catch(x){}
+else if(e.closest("body")){var c=getComputedStyle(e);if(c.opacity<.1&&/^(static|relative)$/.test(c.position)&&c.display!=="none"&&e.textContent.trim())t.setAttribute("data-wd-show","")}
+});
+each(document.adoptedStyleSheets||[],function(s){var x=document.createElement("style");x.textContent=css(s);to.appendChild(x)});
+var still=document.createElement("style"),run=document.createElement("script");
+still.textContent=${quoted(STILL)};run.textContent=${quoted(COPY)};
+to.appendChild(still);to.appendChild(run);
+return (document.compatMode==="BackCompat"?"":"<!doctype html>")+to.outerHTML
+}
+function make(){
+if(!document.body)return;
+clearTimeout(timer);dirty=false;sheet=paper();if(coming)coming.remove();
+var W=sheet[0]-sheet[3]-sheet[5],H=sheet[1]-sheet[2]-sheet[4],f=coming=document.createElement("iframe");
+f.setAttribute(KEY,"");f.setAttribute("sandbox","allow-scripts");f.setAttribute("aria-hidden","true");f.tabIndex=-1;f.inert=true;
+f.name=JSON.stringify([W,H]);f.srcdoc=copy();
+if(!ready)show(W,H,1);
+document.documentElement.appendChild(style);document.documentElement.appendChild(f)
+}
+function show(W,H,pages){
+style.setAttribute(KEY,"");
+style.textContent="iframe["+KEY+"]{all:initial!important;position:fixed!important;left:-20000px!important;top:0!important;width:"+W+"px!important;height:"+H+"px!important;border:0!important;visibility:hidden!important;pointer-events:none!important}@media print{iframe["+KEY+"='']{display:none!important}"+(ready?"html{display:block!important;position:static!important;margin:0!important;padding:0!important;border:0!important;width:auto!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important;transform:none!important;zoom:1!important}html::before,html::after,html>body{display:none!important}iframe["+KEY+"=ready]{display:block!important;position:static!important;visibility:visible!important;height:"+pages*H+"px!important}":"")+"}"
+}
+addEventListener("message",function(e){
+var d=e.data;if(!coming||e.source!==coming.contentWindow||!d||d.type!=="wd:copy")return;
+if(ready)ready.remove();ready=coming;coming=null;ready.setAttribute(KEY,"ready");
+show(sheet[0]-sheet[3]-sheet[5],sheet[1]-sheet[2]-sheet[4],d.pages);
+parent.postMessage({type:"wd:pages",pages:d.pages,sheet:sheet},"*")
+});
+function first(){if(dirty)make()}
+function soon(){clearTimeout(timer);timer=setTimeout(first,600)}
+function ours(n){return n.nodeType===1&&n.hasAttribute(KEY)}
+new MutationObserver(function(list){if(list.some(function(m){return !ours(m.target)&&(m.type!=="childList"||Array.prototype.some.call(m.addedNodes,function(n){return !ours(n)})||Array.prototype.some.call(m.removedNodes,function(n){return !ours(n)}))}))dirty=true}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});
+addEventListener("input",function(){dirty=true},true);
+addEventListener("change",soon,true);addEventListener("click",soon,true);
+${REACHED}
+function opened(){document.fonts.ready.then(function(){(window.requestIdleCallback||setTimeout)(first)})}
+if(document.readyState==="complete")opened();else addEventListener("load",opened);
+})()`;

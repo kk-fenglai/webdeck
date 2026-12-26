@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 /** What verify-fit.ts builds its slides from, itself, the version of the browser, and where it is run. */
-const FROM = ["runtime/", "themes/", "packages/deck/", "scripts/verify-fit.ts", "scripts/verify-fit-paper.ts", "apps/web/lib/slides/frame.ts", "apps/web/lib/slides/pdf.ts", "apps/web/lib/slides/sharing.ts", "apps/web/lib/pages/frame.ts", "scripts/ci-fit.mjs", "package-lock.json", ".github/workflows/check.yml"];
+const FROM = ["runtime/", "themes/", "packages/deck/", "scripts/verify-fit.ts", "scripts/verify-fit-paper.ts", "scripts/verify-fit-free.ts", "apps/web/lib/slides/frame.ts", "apps/web/lib/slides/pdf.ts", "apps/web/lib/slides/sharing.ts", "apps/web/lib/pages/frame.ts", "apps/web/lib/pages/paper.ts", "scripts/ci-fit.mjs", "package-lock.json", ".github/workflows/check.yml"];
 
 /** The files `commit` changed against its first parent, or null when git cannot say. */
 export function changedFiles(commit = "HEAD", cwd = ROOT) {

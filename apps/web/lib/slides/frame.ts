@@ -4,6 +4,7 @@
 // and cover routes send it with a sandbox header (slidesCsp). The studio and the PDF export use seal.ts.
 import { esc } from "@webdeck/deck";
 import { injectBodyEnd, PRINT_AS_SHOWN, SANDBOX } from "@/lib/pages/frame";
+import { MOST_PAGES, REACHED } from "@/lib/pages/paper";
 import { HEAD, LOADS, SLIDES } from "./seal";
 
 /** For slides that are the whole answer. The sandbox is in the header, so it holds however the address is opened. */
@@ -46,18 +47,13 @@ addEventListener("webdeck:slidechange",state);
 var made=false;
 function pages(){var w=window.webdeck;if(w&&w.paper){made=true;post({type:"wd:pages",pages:w.paper()})}}
 function first(){if(!made)pages()}
-document.documentElement.addEventListener("mouseleave",first);
-addEventListener("blur",first);
-addEventListener("keydown",function(e){if(e.key==="Control"||e.key==="Meta"||e.ctrlKey||e.metaKey)first()},true);
+${REACHED}
 if(document.fonts)document.fonts.addEventListener("loadingdone",function(){if(made)pages()});
 document.addEventListener("load",function(e){var t=e.target;if(made&&t.closest&&t.closest(".slide:not(.wd-page)"))pages()},true);
 new MutationObserver(state).observe(document.body,{attributes:true,attributeFilter:["class"]});
 addEventListener("scroll",function(){var h=document.documentElement,p=Math.min(100,Math.round((h.scrollTop+innerHeight)/h.scrollHeight*100));if(p>most){most=p;post({type:"wd:scroll",p:p})}},{passive:true});
 addEventListener("message",function(e){var d=e.data;if(e.source===parent&&d&&d.type==="wd:go"&&window.webdeck)window.webdeck.go(d.slide)});
 })()</script>`;
-
-/** Of paper, whatever the slides ask for: a script in them must not make a reader print without end. */
-const MOST_PAGES = 2000;
 
 /**
  * Runs in the page around the slides. What comes from the frame may come from a script in the slides, so each message

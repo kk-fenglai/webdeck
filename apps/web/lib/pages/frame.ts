@@ -1,4 +1,5 @@
 import { esc } from "@webdeck/deck";
+import { MOST_PAGES, PAPER_RUNTIME } from "./paper";
 import { lastMatchIndex } from "./patch";
 import { mapStoredImages, strip, tagBody } from "./slots";
 import { SURVEY_RUNTIME } from "./survey";
@@ -68,7 +69,7 @@ export type ServedImage = { url: string; ai: boolean };
 
 /**
  * The served page: stored images get their src (none, and no badge, when `image` returns null), AI badges when enabled,
- * the line that prints it as shown, the scroll reporter and the link opener, and the questions' name field and submit button when the page asks any. Whether an image is AI comes from `image`, never from the page's markup.
+ * the line that prints it as shown, the scroll reporter and the link opener, the copy for paper, and the questions' name field and submit button when the page asks any. Whether an image is AI comes from `image`, never from the page's markup.
  * Security lives in pageHeaders.
  */
 export function pageDocument(source: string, image: (id: string) => ServedImage | null, opts: { badges: boolean; lang?: BadgeLang }): string {
@@ -78,7 +79,7 @@ export function pageDocument(source: string, image: (id: string) => ServedImage 
     return opts.badges && found?.ai ? `<span data-wd-badge style="position:relative;display:inline-block">${img}</span>` : img;
   });
   const survey = /data-wd-question/i.test(html) ? `<script>${SURVEY_RUNTIME}</script>` : "";
-  return injectBodyEnd(html, (opts.badges ? `<style>${badgeCss(opts.lang ?? "zh")}</style>` : "") + PRINT_AS_SHOWN + REPORTER + survey);
+  return injectBodyEnd(html, (opts.badges ? `<style>${badgeCss(opts.lang ?? "zh")}</style>` : "") + PRINT_AS_SHOWN + REPORTER + `<script>${PAPER_RUNTIME}</script>` + survey);
 }
 
 /**
@@ -99,10 +100,10 @@ export function wrapperCsp(appOrigin: string): string {
 }
 
 /**
- * Relays the frame's messages: scroll depth to the tracker, and answers to `answersUrl` (on this page's own origin, so
+ * Relays the frame's messages: scroll depth to the tracker, how many sheets of paper the page takes and of what size (numbers only, within limits), and answers to `answersUrl` (on this page's own origin, so
  * the link's gate cookies go with them). Without `answersUrl` (the studio preview) answers are refused as "preview".
  */
-const wrapperScript = (answersUrl: string | undefined) => `<script>(function(){var f=document.getElementById("wd-frame"),A=${JSON.stringify(answersUrl ?? null).replace(/</g, "\\u003c")};function done(id,ok,error){f.contentWindow.postMessage({type:"wd:answers:done",id:id,ok:ok,error:error},"*")}function answer(d){var id=typeof d.id==="number"&&isFinite(d.id)?d.id:0,a=d.answers,body;if(typeof d.name!=="string"||d.name.length>200||!a||typeof a!=="object"||Array.isArray(a)||Object.keys(a).length>100)return done(id,false,"invalid");if(!A)return done(id,false,"preview");try{body=JSON.stringify({name:d.name,answers:a})}catch(x){return done(id,false,"invalid")}if(body.length>16000)return done(id,false,"invalid");fetch(A,{method:"POST",headers:{"content-type":"application/json"},body:body,credentials:"same-origin"}).then(function(r){if(r.ok)return done(id,true);if(r.status===429)return r.json().then(function(j){done(id,false,j&&j.error==="full"?"full":"rate")},function(){done(id,false,"rate")});done(id,false,r.status===400?"invalid":r.status===401||r.status===403||r.status===404||r.status===410?"closed":"network")},function(){done(id,false,"network")})}addEventListener("message",function(e){if(e.source!==f.contentWindow)return;var d=e.data;if(!d)return;if(d.type==="wd:answers")return answer(d);if(d.type!=="wd:scroll"||typeof d.p!=="number"||!isFinite(d.p)||d.p<0||d.p>100)return;window.dispatchEvent(new CustomEvent("webdeck:scroll",{detail:{p:d.p}}))})})()</script>`;
+const wrapperScript = (answersUrl: string | undefined) => `<script>(function(){var P,f=document.getElementById("wd-frame"),A=${JSON.stringify(answersUrl ?? null).replace(/</g, "\\u003c")};function done(id,ok,error){f.contentWindow.postMessage({type:"wd:answers:done",id:id,ok:ok,error:error},"*")}function whole(n,min,max){return typeof n==="number"&&n%1===0&&n>=min&&n<=max}function paper(n,s){if(!whole(n,1,${MOST_PAGES})||!Array.isArray(s)||s.length!==6||!whole(s[0],200,4000)||!whole(s[1],200,6000)||!s.slice(2).every(function(m){return whole(m,0,2000)}))return;var w=s[0]-s[3]-s[5],h=s[1]-s[2]-s[4];if(w<200||h<200)return;if(!P){P=document.createElement("style");document.head.appendChild(P)}P.textContent="@page{size:"+s[0]+"px "+s[1]+"px;margin:"+s.slice(2).join("px ")+"px}@media print{body{display:block!important;position:static!important;overflow:visible!important}#wd-frame{display:block!important;position:static!important;width:"+w+"px!important;height:"+n*h+"px!important}}"}function answer(d){var id=typeof d.id==="number"&&isFinite(d.id)?d.id:0,a=d.answers,body;if(typeof d.name!=="string"||d.name.length>200||!a||typeof a!=="object"||Array.isArray(a)||Object.keys(a).length>100)return done(id,false,"invalid");if(!A)return done(id,false,"preview");try{body=JSON.stringify({name:d.name,answers:a})}catch(x){return done(id,false,"invalid")}if(body.length>16000)return done(id,false,"invalid");fetch(A,{method:"POST",headers:{"content-type":"application/json"},body:body,credentials:"same-origin"}).then(function(r){if(r.ok)return done(id,true);if(r.status===429)return r.json().then(function(j){done(id,false,j&&j.error==="full"?"full":"rate")},function(){done(id,false,"rate")});done(id,false,r.status===400?"invalid":r.status===401||r.status===403||r.status===404||r.status===410?"closed":"network")},function(){done(id,false,"network")})}addEventListener("message",function(e){if(e.source!==f.contentWindow)return;var d=e.data;if(!d)return;if(d.type==="wd:answers")return answer(d);if(d.type==="wd:pages")return paper(d.pages,d.sheet);if(d.type!=="wd:scroll"||typeof d.p!=="number"||!isFinite(d.p)||d.p<0||d.p>100)return;window.dispatchEvent(new CustomEvent("webdeck:scroll",{detail:{p:d.p}}))})})()</script>`;
 
 export function frameWrapper(o: {
   title: string;

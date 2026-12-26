@@ -3,7 +3,7 @@
 // where content must end; pictures and charts stay between the sides, and as wide beside a long line of code or a long address as without it;
 // a long line of code goes on on the next line, and only what is still cut off at the sides is said to be too wide; and a slide that does not fit can be read to its last line when presented, from its first one, with nothing in it on top of anything else.
 // Every kind of text, and every colour of a chart, stands out from what is behind it, and the colours of a chart from each other.
-// What it does on paper is in verify-fit-paper.ts. One page per theme, no fonts from the web, no screenshots: a few seconds in all.
+// What it does on paper is in verify-fit-paper.ts, and what a free page does there in verify-fit-free.ts. One page per theme, no fonts from the web, no screenshots: a few seconds in all.
 //   CHROMIUM_PATH=/path/to/chrome npm run verify:fit -- [slug ...]
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -11,6 +11,7 @@ import type { Page } from "playwright-core";
 import { buildDeck, getTheme, type DeckData } from "../packages/deck/src/index.ts";
 import { protectHtml } from "../apps/web/lib/slides/sharing.ts";
 import { exported, inColour, inFrame, unclicked, PAPER, paper } from "./verify-fit-paper.ts";
+import { freePages } from "./verify-fit-free.ts";
 import { knownInChart } from "./verify-fit-known.ts";
 
 const root = new URL("..", import.meta.url);
@@ -378,6 +379,7 @@ const rest = [
   { name: "public page", run: () => inFrame(browser, (md) => deckOf(md, "light")) },
   { name: "public page", run: () => unclicked((md) => deckOf(md, "light")) },
   { name: "on paper", run: () => inColour(browser, deckOf(LAYOUTS.center, "signal")) },
+  { name: "free page", run: () => freePages(browser) },
   { name: "export", run: () => exported(protectHtml(deckOf(PAPER, "signal"), { viewOnly: false, watermark: { name: "Ann Lin", date: "2031-05-06" } })) },
 ];
 const queue = [...slugs];

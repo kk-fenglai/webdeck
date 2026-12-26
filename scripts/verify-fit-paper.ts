@@ -4,6 +4,7 @@
 import { inflateSync } from "node:zlib";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { getDocumentProxy } from "unpdf";
+import { told } from "./verify-fit-free.ts";
 import { esc } from "../packages/deck/src/index.ts";
 import { renderPdf } from "../apps/web/lib/slides/pdf.ts";
 import { slidesReader } from "../apps/web/lib/slides/frame.ts";
@@ -341,6 +342,7 @@ export async function inColour(browser: Browser, slides: string): Promise<string
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, reducedMotion: "reduce" });
     await page.route(/^https?:/, (r) => { const { host, pathname } = new URL(r.request().url()), body = host === "deck" ? at[pathname] : undefined; return body ? r.fulfill({ headers: pathname === "/doc" ? pageHeaders("http://deck") : { "content-type": "text/html; charset=utf-8" }, body }) : r.abort(); });
     await page.goto("http://deck/", { waitUntil: "load" });
+    if (at["/doc"]) await told(page);
     const [off, on] = [await pdfOf(page, false), await pdfOf(page, true)];
     await page.close();
     return bytes(off) === bytes(on);
