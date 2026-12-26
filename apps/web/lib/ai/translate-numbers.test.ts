@@ -2,10 +2,9 @@
 // that stand for them. A text whose markers do not come back as they were sent keeps its original, and its author is told.
 // A server in this process plays the AI.
 import { model, project, translates, who } from "../test-turns";
-import { actAs, form } from "../test-session";
+import { actAs, form, shown } from "../test-session";
 import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { isValidElement, type ReactNode } from "react";
 import { eq } from "drizzle-orm";
 import { buildDeck } from "../../../../packages/deck/src/markdown";
 import { db } from "../db";
@@ -93,19 +92,13 @@ test("the line that starts the speaker notes is not sent to the AI", async () =>
 
 // ---------- what its author is told ----------
 
-function shown(node: ReactNode, out: string[] = []): string[] {
-  if (typeof node === "string") out.push(node);
-  else if (Array.isArray(node)) node.forEach((n) => shown(n, out));
-  else if (isValidElement(node)) for (const value of Object.values(node.props as Record<string, unknown>)) if (isValidElement(value) || Array.isArray(value) || typeof value === "string") shown(value as ReactNode, out);
-  return out;
-}
 const slides = async (markdown: string) => { const id = await project("slides"); await db.update(decks).set({ markdown }).where(eq(decks.id, id)); return id; };
 /** The languages window as someone sees it at `query`. */
 async function panel(id: string, query: URLSearchParams, lang = "zh"): Promise<string> {
   const { TranslationsPanel } = await import("../../app/(studio)/slides/[id]/translations-panel");
   const [deck] = await db.select().from(decks).where(eq(decks.id, id));
   const translations = await db.select().from(deckTranslations).where(eq(deckTranslations.deckId, id));
-  const { value } = await actAs(who().user.id, async () => shown(await TranslationsPanel({ deck, pub: null, translations, publishedLangs: [], msg: { done: query.get("done") ?? undefined, untranslated: query.get("untranslated") ?? undefined, error: null } })), { cookies: { lang } });
+  const { value } = await actAs(who().user.id, async () => shown(await TranslationsPanel({ deck, pub: null, translations, pages: [], liveMarkdown: null, msg: { done: query.get("done") ?? undefined, untranslated: query.get("untranslated") ?? undefined, error: null } })), { cookies: { lang } });
   return value!.join("\n");
 }
 async function run(action: "translateSlides" | "translateAllStaleSlides", id: string, answer: (t: string) => string | undefined, lang = "de") {
@@ -159,10 +152,10 @@ test("nothing is said when everything was translated, also after an attempt that
 
 test("several languages at once: each has its own list, and one that fails does not hide the others", async () => {
   const id = await slides("# 起订量 500 件\n");
-  for (const lang of ["de", "fr"]) await db.insert(deckTranslations).values({ deckId: id, lang, markdown: "x", stale: true });
+  for (const lang of ["de", "fr"]) await db.insert(deckTranslations).values({ deckId: id, lang, markdown: "x" });
   const said = await panel(id, await run("translateAllStaleSlides", id, () => ""));
   for (const lang of ["Deutsch", "Français"]) assert.ok(said.includes(`${lang} 版本有 1 处没有翻译，保留了原文：`), said);
-  await db.update(deckTranslations).set({ stale: true }).where(eq(deckTranslations.deckId, id));
+  await db.update(decks).set({ markdown: "# 起订量 600 件\n" }).where(eq(decks.id, id));
   const query = await run("translateAllStaleSlides", id, () => { model.refuse = { status: 402 }; return ""; });
   assert.ok(query.has("error"), query.toString());
   assert.equal((await panel(id, query)).match(/版本有 1 处没有翻译/g)?.length, 1);

@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePolling } from "@/components/use-polling";
 import type { T } from "@/lib/i18n/core";
 import type { LockView } from "@/lib/pages/lock";
 
@@ -42,17 +43,7 @@ export function useLock(o: { deckId: string; initial: LockView; ownTurn: boolean
     onRead(next, before);
   }, [deckId]);
 
-  useEffect(() => {
-    if (ownTurn) return;
-    const poll = () => { if (!document.hidden) void refreshLock(); };
-    const timer = lock.state === "free" ? undefined : setInterval(poll, HELD_POLL_MS);
-    document.addEventListener("visibilitychange", poll);
-    window.addEventListener("focus", poll);
-    // back to a page the browser had put aside whole
-    const onShow = (e: PageTransitionEvent) => { if (e.persisted) poll(); };
-    window.addEventListener("pageshow", onShow);
-    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", poll); window.removeEventListener("focus", poll); window.removeEventListener("pageshow", onShow); };
-  }, [ownTurn, lock.state, refreshLock]);
+  usePolling(refreshLock, { active: !ownTurn, everyMs: lock.state === "free" ? undefined : HELD_POLL_MS });
 
   return { lock, setLock, refreshLock };
 }

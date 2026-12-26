@@ -1,12 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
+import { contentLang, slidesText } from "@/lib/content-lang";
 import { withTransaction } from "@/lib/db";
-import { decks, deckVersions, publicationLangs, publications, type orgs } from "@/lib/db/schema";
+import { decks, deckTranslations, deckVersions, publicationLangs, publications, type orgs } from "@/lib/db/schema";
 import { UserError } from "@/lib/errors";
 import { publicHtml, publishedTitle } from "@/lib/public-html";
 import { publishDeck, type DbExecutor, type PublishSettings } from "@/lib/publish";
 import { accessFor } from "@/lib/slides/permissions";
 import { linkSettings, publishProblem } from "@/lib/slides/sharing";
+import { outdatedLangs } from "@/lib/slides/translations";
 import { publishMark } from "@/lib/slides/draft";
 import { loadDeckData } from "@/lib/slides/store";
 import { msg } from "@/lib/i18n/errors";
@@ -22,6 +24,7 @@ export class PublishRefused extends UserError {}
  * `shown` (publishMark) says which slides and numbers the person saw as they pressed the button; others are not published.
  * `outcome`: "new" when readers get a new version or a link that was not live, "updated" when the version stays and
  * what they see with it changed (a free page's title, the slides' other languages), "same" when only settings were saved.
+ * `outdated`: the languages whose translation is of another text than the one published.
  */
 export async function publishReportAs(userId: string, org: typeof orgs.$inferSelect, deck: typeof decks.$inferSelect, settings: PublishSettings | ((link: typeof publications.$inferSelect | null) => Promise<PublishSettings>) = {}, shown?: string) {
   const access = await accessFor(userId, org.id, deck);
@@ -40,9 +43,12 @@ export async function publishReportAs(userId: string, org: typeof orgs.$inferSel
     const before = live ? await beside(link.id, tx) : null;
     const chosen = typeof settings !== "function" ? settings : access.level === "manage" ? await settings(link ?? null) : {};
     const pub = await publishDeck(fresh, org, userId, linkSettings(access.level, chosen), tx);
-    if (!live || link.versionId !== pub.versionId) return { pub, outcome: "new" as const };
+    const now = await beside(pub.id, tx);
+    const translations = fresh.kind === "page" ? [] : await tx.select().from(deckTranslations).where(and(eq(deckTranslations.deckId, fresh.id), ne(deckTranslations.lang, contentLang(slidesText(fresh.markdown), fresh.lang))));
+    const outdated = outdatedLangs(translations, fresh.markdown, [...now.keys()]);
+    if (!live || link.versionId !== pub.versionId) return { pub, outdated, outcome: "new" as const };
     const retitled = fresh.kind === "page" && publishedTitle({ kind: fresh.kind, html: row.html, slideTitles: row.slideTitles }, fresh.title) !== fresh.title;
-    return { pub, outcome: retitled || !isDeepStrictEqual(before, await beside(pub.id, tx)) ? "updated" as const : "same" as const };
+    return { pub, outdated, outcome: retitled || !isDeepStrictEqual(before, now) ? "updated" as const : "same" as const };
   });
 }
 

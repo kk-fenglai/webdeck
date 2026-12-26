@@ -193,7 +193,8 @@ test("a refusal that does not say why stays with the person it happened to: nobo
 test("what was done without the AI does not count as the AI working: a price list, a generation that only began", async () => {
   await failedRow();
   const [file] = await db.insert(knowledgeFiles).values({ orgId: who().org.id, name: "价目表.xlsx", kind: "xlsx", purpose: "knowledge", pages: [{ page: 1, text: "型号\t价格\nA1\t3" }] } as typeof knowledgeFiles.$inferInsert).returning();
-  await (await import("./extract")).extractCardsForFile(file.id);
+  const { extractCardsForFile, takeFile } = await import("./extract");
+  await extractCardsForFile((await takeFile(who().org.id, file.id, "first"))!);
   assert.equal((await db.select().from(knowledgeFiles).where(eq(knowledgeFiles.id, file.id)))[0].status, "ready");
   await call("generate_page", { instruction: "做一份报价" }, () => {});
   assert.equal(await state(), "down");
@@ -263,7 +264,7 @@ test("a translation that failed reads the same way when its address is opened ag
   model.refuse = NO_CREDIT;
   const { to } = await actAs(who().user.id, () => translateSlides(form({ id, lang: "en" })));
   const [deck] = await db.select().from(decks).where(eq(decks.id, id));
-  const panel = () => inside(async () => shown(await TranslationsPanel({ deck, pub: null, translations: [], publishedLangs: [], msg: { error: errorInUrl(to!.searchParams.get("error")!) } })).join("\n"));
+  const panel = () => inside(async () => shown(await TranslationsPanel({ deck, pub: null, translations: [], pages: [], liveMarkdown: null, msg: { error: errorInUrl(to!.searchParams.get("error")!) } })).join("\n"));
   const again = async () => { const now = await panel(); return now.includes(`翻译失败：${AGAIN.zh}`) && !now.includes(SITE.zh); };
   assert.match(await panel(), new RegExp(`翻译失败：${SITE.zh}`));
   await row({});
