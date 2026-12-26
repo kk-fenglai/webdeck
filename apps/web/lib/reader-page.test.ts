@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { decodeEntities } from "@webdeck/deck";
 import { db } from "./db";
 import { decks, deckTranslations, deckVersions, orgs, publicationLangs, users } from "./db/schema";
+import { SOURCE_KEPT } from "./slides/translations";
 import { loadPublication, publishDeck, snapshotLanguages } from "./publish";
 import { slidesPage } from "./reader-page";
 
@@ -20,7 +21,7 @@ async function published(markdown: string, named: string, translations: Record<s
   const [owner] = await db.insert(users).values({ email: `${crypto.randomUUID()}@example.com`, name: "Lin" }).returning();
   const [org] = await db.insert(orgs).values({ name: "Kaiyue", slug: crypto.randomUUID() }).returning();
   const [deck] = await db.insert(decks).values({ orgId: org.id, ownerId: owner.id, kind: "slides", title: "Trail500", lang: named, theme: "vault", markdown }).returning();
-  for (const [lang, md] of Object.entries(translations)) await db.insert(deckTranslations).values({ deckId: deck.id, lang, markdown: md });
+  for (const [lang, md] of Object.entries(translations)) await db.insert(deckTranslations).values({ deckId: deck.id, sourceMarkdown: deck.markdown, sourceVersionId: SOURCE_KEPT, lang, markdown: md });
   const pub = await publishDeck(deck, org, owner.id);
   const [v] = await db.select().from(deckVersions).where(eq(deckVersions.id, pub.versionId));
   const html = v.html.replace(/<html lang="[^"]*"(?: dir="rtl")?/, `<html lang="${named}"${named === "ar" ? ' dir="rtl"' : ""}`);

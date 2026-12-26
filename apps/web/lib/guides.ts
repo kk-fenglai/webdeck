@@ -383,8 +383,8 @@ export const GUIDES: Guide[] = [
       {
         title: { zh: "发布", en: "Publish" },
         body: {
-          zh: "点[[发布]]，所有语言一起上线。德语浏览器打开直接看到德语，右上角可以切换语言。已经发布过的，用[[把语言版本同步到线上链接]]补上。",
-          en: "Click [[发布]] and every language goes live together. A browser set to German opens the German version, and readers can switch at the top right. If it was already published, use [[把语言版本同步到线上链接]].",
+          zh: "点[[发布]]，翻译好的语言一起上线。德语浏览器打开直接看到德语，右上角可以切换语言。发布以后才加的语言，用[[把语言版本同步到线上链接]]补上。之后改了原文，要先重新翻译再发布。",
+          en: "Click [[发布]] and the translated languages go live together. A browser set to German opens the German version, and readers can switch at the top right. For a language added after publishing, use [[把语言版本同步到线上链接]]. If you change the original later, translate again before you publish.",
         },
       },
     ],
