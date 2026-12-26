@@ -3,7 +3,8 @@ import { notFound, redirect, unstable_rethrow } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, eq, isNull } from "drizzle-orm";
 import { parseTheme } from "@webdeck/deck";
-import { db } from "@/lib/db";
+import { addDeck } from "@/lib/account-limits";
+import { db, withTransaction } from "@/lib/db";
 import { decks, deckVersions, departments } from "@/lib/db/schema";
 import { requireProject, requireSpace } from "@/lib/tenant";
 import { htmlLang } from "@/lib/content-lang";
@@ -69,12 +70,13 @@ export async function startPage(space: string, input: { title?: string; departme
   if (!title) return { error: msg("project.name") };
   const departmentId = input.departmentId ? String(input.departmentId) : null;
   if (departmentId && !(await department(m.org.id, departmentId))) return { error: msg("department.missing") };
-  const [deck] = await db.insert(decks).values({
+  const made = await attempt(() => withTransaction((tx) => addDeck(tx, {
     orgId: m.org.id, ownerId: m.user.id, kind: "page", departmentId, title,
     lang: pageLang(title), theme: parseTheme(m.org.settings.defaultTheme), markdown: "",
-  }).returning();
+  })));
+  if (!made.ok) return { error: made.error };
   revalidatePath("/home");
-  return { id: deck.id };
+  return { id: made.value.id };
 }
 
 /** The /pages/new form. */

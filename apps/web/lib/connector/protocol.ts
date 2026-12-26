@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { themeIndex } from "@webdeck/deck";
 import { COPY_RULES } from "@/lib/ai/style-rules";
+import { GENERATIONS_PER_HOUR } from "@/lib/account-limits";
 import { logFailure } from "@/lib/errors";
 import { translate } from "@/lib/i18n/core";
 import { FILES_GO } from "@/lib/slides/files-go";
@@ -9,7 +10,7 @@ import { MAX_MESSAGE } from "@/lib/slides/run-turn";
 import { appUrl } from "@/lib/urls";
 import { ConnectorError, MAX_SLIDES } from "./content";
 import { POLL, resumeGeneration, startGeneration, type Caller, type Later } from "./generation";
-import { GENERATIONS_PER_HOUR, MAX_SOURCES, MAX_TEXT_CHARS } from "./limits";
+import { MAX_SOURCES, MAX_TEXT_CHARS } from "./limits";
 import { createPage, deletePage, listPages, publishPage, readPage, updatePage } from "./pages";
 
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];

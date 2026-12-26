@@ -2,6 +2,7 @@
 // and only ever sees the pages that member created.
 import { and, count, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
+import { addDeck } from "@/lib/account-limits";
 import { db, withTransaction } from "@/lib/db";
 import { deckMessages, deckSources, decks, generations, knowledgeFiles, publications } from "@/lib/db/schema";
 import { wordingNotices } from "@/lib/ai/style-rules";
@@ -39,6 +40,8 @@ const VERSION_NOTE = "来自 Claude";
 export const studioUrl = (deck: { id: string; kind: DeckKind }) => appUrl(projectHref(deck));
 const revisionOf = (deck: { updatedAt: Date }) => deck.updatedAt.toISOString();
 const mine = (m: Membership) => and(eq(decks.orgId, m.org.id), eq(decks.ownerId, m.user.id));
+/** A limit's reason, given back to the caller; the website finds it in its own words in `cause`. */
+export const refusal = (e: unknown): never => { throw e instanceof UserError ? new ConnectorError(sentence("en", e.said), { cause: e }) : e; };
 /** The run-log kind of a page's AI turns. */
 export const logKind = (kind: DeckKind) => (kind === "page" ? "page" : "report"); // kind-audit:ok
 
@@ -157,10 +160,10 @@ export async function createPage(m: Membership, input: CreateInput) {
     if (input.html === undefined) throw new ConnectorError('A Free page needs its HTML document in "html".');
     const html = freePageHtml(input.html);
     const lang = langCode(input.lang) ?? htmlLang(html) ?? firstLang(pageText(html), title);
-    const [deck] = await db.insert(decks).values({
+    const deck = await withTransaction((tx) => addDeck(tx, {
       orgId: m.org.id, ownerId: m.user.id, kind: "page", departmentId: null, period: null, title,
       lang, theme: parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
-    }).returning();
+    })).catch(refusal);
     try {
       await createPageVersion(deck, html, m.user.id, VERSION_NOTE, null, undefined, lang);
     } catch (e) {
@@ -176,10 +179,10 @@ export async function createPage(m: Membership, input: CreateInput) {
   const data = mergeData({ values: {}, charts: {} }, input.values, input.charts);
   const markdown = assembleMarkdown("", slides, null);
   return withTransaction(async (tx) => {
-    const [deck] = await tx.insert(decks).values({
+    const deck = await addDeck(tx, {
       orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: null, period: null, title,
       lang: langCode(input.lang) ?? firstLang(slidesText(markdown), title), theme: theme(input.theme, m.org.settings.defaultTheme ?? ""), markdown: "",
-    }).returning();
+    }).catch(refusal);
     const revision = await save(tx, m, deck, markdown, data);
     return { id: deck.id, kind: deck.kind, revision, studio_url: studioUrl(deck), ...noticesOf(slidesText(markdown)) };
   });
