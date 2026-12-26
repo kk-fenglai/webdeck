@@ -21,7 +21,7 @@ env:
 jobs:
   # The steps of check.yml, at the same time. The production build is in `walk`, which needs one anyway.
   check:
-    if: true
+    if: false # passed in 51916412604, on the same code
     strategy:
       fail-fast: false
       matrix:
@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [chromium, undone]
+        what: [others]
     name: walk ${{ matrix.what }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
