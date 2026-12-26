@@ -40,10 +40,10 @@ export const FREE: Record<string, Case> = {
     first: `document.getElementById("note").value="typed by the reader";document.getElementById("later").textContent="opened by a click";document.getElementById("note").dispatchEvent(new Event("input",{bubbles:true}));dispatchEvent(new Event("blur"))`, says: ["typed by the reader", "opened by a click"] })),
 };
 
-export async function openFree(browser: Pick<Browser, "newPage">, html: string, view: { width: number; height: number } | null = { width: 1280, height: 720 }, doc = pageDocument(html, () => null, { badges: false }), around = frameWrapper({ title: "x", lang: "en", src: `${O}/doc`, answersUrl: "/a", note: pagePrivacyNote({ lang: "en", email: false }) })): Promise<Page> {
+export async function openFree(browser: Pick<Browser, "newPage">, html: string, view: { width: number; height: number } | null = { width: 1280, height: 720 }, doc = pageDocument(html, () => null, { badges: false }), around = frameWrapper({ title: "x", lang: "en", src: `${O}/doc`, answersUrl: "/a", note: pagePrivacyNote({ lang: "en", email: false }) }), path = "/"): Promise<Page> {
   const page = await browser.newPage({ viewport: view });
-  await page.route("**/*", (r) => { const u = r.request().url(); const n = /\/picture\/(\d+)$/.exec(u)?.[1]; if (n) return r.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="#7fb3d5"/><text x="20" y="100" font-size="30">seen${n};</text></svg>` }); return u === `${O}/doc` ? r.fulfill({ headers: pageHeaders(O), body: doc }) : u === `${O}/` ? r.fulfill({ headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": wrapperCsp(O) }, body: around }) : r.abort(); });
-  await page.goto(`${O}/`);
+  await page.route("**/*", (r) => { const u = r.request().url(); const n = /\/picture\/(\d+)$/.exec(u)?.[1]; if (n) return r.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="#7fb3d5"/><text x="20" y="100" font-size="30">seen${n};</text></svg>` }); return u === `${O}/doc` ? r.fulfill({ headers: pageHeaders(O), body: doc }) : u === O + path.replace(/#.*/, "") ? r.fulfill({ headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": wrapperCsp(O) }, body: around }) : r.abort(); });
+  await page.goto(O + path);
   return page;
 }
 /** Until the page around has been told of the paper, or not in time. */
@@ -96,6 +96,52 @@ export function wrongOnPaper(c: Case, { texts: sheets, cut, size }: Paper): stri
 /** Pictures with a description, every other one waiting for the reader to scroll; then one without, one that is decoration, and a tiny one. */
 export const PICTURES = make(() => ({ html: page("img{display:block}", [...Array.from({ length: 8 }, (_, i) => `alt="about${i};"${i % 2 ? ' loading="lazy" width="300" height="200"' : ""}`), "", 'alt=""', 'alt="tiny" width="20" height="20"'].map((a, i) => `${ps(9)}<img src="${O}/picture/${i}" ${a}>`).join("")) }));
 const ALL = Array.from({ length: 11 }, (_, i) => i);
+type Device = { userAgent: string; screen: { width: number; height: number }; viewport?: { width: number; height: number }; hasTouch?: boolean; isMobile?: boolean; besides?: string };
+const CHROME = (system: string, mobile = "") => `Mozilla/5.0 (${system}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0${mobile} Safari/537.36`, DESKTOP = CHROME("X11; Linux x86_64"), ANDROID = "Linux; Android 10; K";
+const hand = (userAgent: string, width: number, height: number): Device => ({ userAgent, screen: { width, height }, viewport: { width, height }, hasTouch: true, isMobile: true }), on = (browser: Pick<Browser, "newPage">, d: Device) => ({ newPage: async (o?: object) => { const { besides, ...device } = d, page = await browser.newPage({ ...o, ...device }); if (besides) await page.addInitScript(besides); return page; } });
+/** As they were read from emulators. The unit test of phone.ts has every device; these are printed. */
+export const PHONES: Record<string, Device> = {
+  "a phone": hand(CHROME(ANDROID, " Mobile"), 412, 915),
+  "a phone asking for the desktop site": hand(DESKTOP, 412, 915),
+  "an iPhone": hand("Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.5 Mobile/15E148 Safari/604.1", 390, 844),
+};
+export const TABLET = hand(CHROME(ANDROID), 800, 1280);
+const COMPUTERS: Record<string, Device> = {
+  "a narrow window": { userAgent: DESKTOP, screen: { width: 1366, height: 768 }, viewport: { width: 390, height: 700 } },
+  "a laptop with a touch screen": { userAgent: CHROME("Windows NT 10.0; Win64; x64"), screen: { width: 1366, height: 768 }, /* hasTouch would make a finger the main pointer, which it is not there */ besides: `Object.defineProperty(navigator,"maxTouchPoints",{get:()=>10})` },
+};
+/** What a phone prints: one sheet with one sentence and the address, and nothing is got ready for it. Chrome itself fetches at every print what a page loads only as the reader scrolls; no picture is fetched a second time. */
+async function phones(browser: Browser): Promise<string[]> {
+  const wrong: string[] = [], bare = (s: string) => s.normalize("NFKC").replace(/\s/g, "");
+  const says = { en: `To print this page, open this address on a computer.${O}/p/offer`, "zh-CN": `请用电脑打开这个网址，再打印。${O}/p/offer` };
+  const paper = async (page: Page) => (await sheetsOf(await page.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4" }), { margin: -1 })).texts;
+  const around = (lang: string) => frameWrapper({ title: "Offer", lang, src: `${O}/doc`, answersUrl: "/a", note: pagePrivacyNote({ lang, email: false }) });
+  const copied = (page: Page) => page.frames()[1].evaluate(() => document.querySelectorAll("[data-wd-paper]").length);
+  await Promise.all(Object.entries(PHONES).map(async ([who, device], i) => {
+    const lang = i === 1 ? "zh-CN" : "en", asked: string[] = [], page = await openFree({ newPage: async (o) => { const p = await on(browser, device).newPage(o); p.on("request", (r) => { if (r.url().includes("/picture/")) asked.push(r.url()); }); return p; } }, PICTURES.html, undefined, undefined, around(lang), "/p/offer?key=secret#part");
+    await page.waitForTimeout(1200);
+    await page.frames()[1].evaluate(() => { dispatchEvent(new Event("blur")); document.body.click(); scrollTo(0, 900); }); await page.waitForTimeout(900);
+    const sheets = await paper(page); await page.waitForTimeout(300);
+    if (sheets.length !== 1 || bare(sheets[0]) !== bare(says[lang])) wrong.push(`${who} prints ${sheets.length} sheets: ${sheets.join(" ").slice(0, 120)}`);
+    if (!asked.length || new Set(asked).size !== asked.length) wrong.push(`${who} fetches ${asked.length} pictures, of which ${new Set(asked).size} differ`);
+    if (await copied(page)) wrong.push(`${who} makes a copy for paper`);
+    if ((await page.frames()[1].evaluate(() => scrollY)) !== 900) wrong.push(`${who}: the reader is somewhere else in the page after printing`);
+    if (await page.locator("#wd-phone").isVisible()) wrong.push(`${who} shows on the screen what is only for paper`);
+    await page.close();
+  }));
+  // a folding phone: open, closed, open again
+  const page = await openFree(on(browser, hand(CHROME(ANDROID), 842, 701)), FREE["a long page"].html), cdp = await page.context().newCDPSession(page);
+  const fold = async (width: number, height: number) => { await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, screenWidth: width, screenHeight: height, deviceScaleFactor: 1, mobile: true }); await page.waitForTimeout(1500); };
+  const whole = async (when: string) => { wrong.push(...wrongOnPaper(FREE["a long page"], await sheetsOf(await page.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4" }))).map((w) => `a folding phone, ${when}: ${w}`)); };
+  await told(page); await whole("open");
+  await fold(412, 797);
+  const closed = await paper(page);
+  if (closed.length !== 1 || !bare(closed[0]).startsWith(bare("To print this page, open this address on a computer."))) wrong.push(`a folding phone, closed, prints ${closed.length} sheets: ${closed[0].slice(0, 80)}`);
+  if (await copied(page)) wrong.push("a folding phone, closed, keeps its copy for paper");
+  await fold(842, 701); await whole("open again");
+  await page.close();
+  return wrong;
+}
 /** Prints them twice, and counts what is asked for before that: by the page, and by its copy. */
 export async function printed(browser: Pick<Browser, "newPage">) {
   const by: string[][] = [[], []], page = await openFree({ newPage: async (o) => { const p = await browser.newPage(o); p.on("request", (r) => { if (r.url().includes("/picture/")) by[r.frame().parentFrame()?.parentFrame() ? 1 : 0].push(r.url()); }); return p; } }, PICTURES.html);
@@ -112,25 +158,26 @@ export async function printed(browser: Pick<Browser, "newPage">) {
   await page.close();
   return { heard, byPage: idle[0], byCopy: idle[1], papers };
 }
-/** With a mouse every picture is on the paper. On a phone the copy asks for none before it is printed, and what is missing then is described in its place. */
+/** With a mouse every picture is on the paper, in a narrow window and beside a touch screen too. On a tablet the copy asks for none before it is printed, and what is missing then is described in its place. */
 async function pictures(browser: Browser): Promise<string[]> {
   const wrong: string[] = [], is = (what: string, got: unknown, want: unknown) => { if (String(got) !== String(want)) wrong.push(`pictures, ${what}: ${got} instead of ${want}`); };
-  const [mouse, phone] = await Promise.all([printed(browser), printed({ newPage: (o) => browser.newPage({ ...o, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }) })]);
-  for (const [who, d] of [["with a mouse", mouse], ["on a phone", phone]] as const) { is(`${who}, told`, d.heard, true); for (const paper of d.papers) wrong.push(...wrongOnPaper(PICTURES, paper.text).map((w) => `pictures, ${who}: ${w}`)); }
+  const [mouse, tablet, ...others] = await Promise.all([printed(browser), printed(on(browser, TABLET)), ...Object.values(COMPUTERS).map((d) => printed(on(browser, d)))]), names = Object.keys(COMPUTERS);
+  for (const [who, d] of [["with a mouse", mouse], ["on a tablet", tablet], ...others.map((d, i) => [names[i], d] as const)] as const) { is(`${who}, told`, d.heard, true); for (const paper of d.papers) wrong.push(...wrongOnPaper(PICTURES, paper.text).map((w) => `pictures, ${who}: ${w}`)); }
   is("with a mouse, on the paper", mouse.papers[0].pictures, ALL);
-  is("on a phone, asked for by the copy before printing", phone.byCopy, 0);
-  is("asked for by the page while it is copied, those far down among them", mouse.byPage < 11 && phone.byPage < 11, true);
-  is("on a phone, on the paper at once", phone.papers[0].pictures, []);
-  is("on a phone, described", phone.papers[0].descriptions, ALL.slice(0, 8));
-  is("on a phone, without a description", `${phone.papers[0].words} ${phone.papers[0].tiny}`, "1 false");
-  is("on a phone, on the paper the second time", phone.papers[1].pictures, ALL);
-  is("on a phone, the sheets", phone.papers[0].text.texts, mouse.papers[0].text.texts);
+  others.forEach((d, i) => is(`${names[i]}, on the paper`, d.papers[0].pictures, ALL));
+  is("on a tablet, asked for by the copy before printing", tablet.byCopy, 0);
+  is("asked for by the page while it is copied, those far down among them", mouse.byPage < 11 && tablet.byPage < 11, true);
+  is("on a tablet, on the paper at once", tablet.papers[0].pictures, []);
+  is("on a tablet, described", tablet.papers[0].descriptions, ALL.slice(0, 8));
+  is("on a tablet, without a description", `${tablet.papers[0].words} ${tablet.papers[0].tiny}`, "1 false");
+  is("on a tablet, on the paper the second time", tablet.papers[1].pictures, ALL);
+  is("on a tablet, the sheets", tablet.papers[0].text.texts, mouse.papers[0].text.texts);
   return wrong;
 }
 
 /** What is wrong with the paper of free pages. */
 export async function freePages(browser: Browser): Promise<string[]> {
-  const wrong: string[] = [], pics = pictures(browser), queue = Object.entries(FREE);
+  const wrong: string[] = [], pics = pictures(browser), hands = phones(browser), queue = Object.entries(FREE);
   await Promise.all([0, 1, 2].map(async () => {
     for (let next; (next = queue.shift()); ) {
       const [name, c] = next, page = await openFree(browser, c.html);
@@ -140,5 +187,5 @@ export async function freePages(browser: Browser): Promise<string[]> {
       await page.close();
     }
   }));
-  return [...wrong, ...(await pics)];
+  return [...wrong, ...(await pics), ...(await hands)];
 }

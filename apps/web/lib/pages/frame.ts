@@ -1,6 +1,7 @@
 import { esc } from "@webdeck/deck";
 import { MOST_PAGES, PAPER_RUNTIME } from "./paper";
 import { lastMatchIndex } from "./patch";
+import { PHONE_SCRIPT, phonePaper } from "./phone";
 import { mapStoredImages, strip, tagBody } from "./slots";
 import { SURVEY_RUNTIME } from "./survey";
 
@@ -120,5 +121,5 @@ export function frameWrapper(o: {
   const [body, frame] = o.note
     ? ["position:fixed;inset:0;display:flex;flex-direction:column", "flex:1;min-height:0;width:100%"]
     : ["", "position:fixed;inset:0;width:100%;height:100%"];
-  return `<!doctype html><html lang="${esc(o.lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(o.title)}</title>${o.head ?? ""}</head><body style="margin:0;overflow:hidden${body && `;${body}`}"><iframe id="wd-frame" sandbox="${SANDBOX}" src="${esc(o.src)}" style="${frame};border:0"></iframe>${o.note ?? ""}${wrapperScript(o.answersUrl)}</body></html>`;
+  return `<!doctype html><html lang="${esc(o.lang)}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(o.title)}</title>${o.head ?? ""}</head><body style="margin:0;overflow:hidden${body && `;${body}`}"><iframe id="wd-frame" sandbox="${SANDBOX}" src="${esc(o.src)}" style="${frame};border:0"></iframe>${o.note ?? ""}${phonePaper(o.lang)}<script>${PHONE_SCRIPT}</script>${wrapperScript(o.answersUrl)}</body></html>`;
 }

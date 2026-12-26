@@ -8,6 +8,9 @@ const url = (id: string) => `https://app.test/img/${id}?sig=1`;
 const image = (id: string) => ({ url: url(id), ai: id.startsWith("a") });
 const doc = (src: string, badges = false) => pageDocument(src, image, { badges });
 
+/** The one after the script about phones. */
+const lastScript = (html: string) => html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>"));
+
 test("pageCsp is the exact header policy and sandboxes without allow-same-origin", () => {
   const csp = pageCsp("https://app.test");
   assert.equal(
@@ -175,7 +178,7 @@ test("the questions script is added only to a page that asks questions, after th
 /** Runs the wrapper's script with a stub frame and fetch; returns a way to post from a window and what came back. */
 function wrapper(answersUrl: string | undefined, respond: () => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>) {
   const out = frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", answersUrl });
-  const script = /<script>([\s\S]*?)<\/script><\/body>/.exec(out)![1];
+  const script = lastScript(out);
   const replies: unknown[] = [];
   const fetches: { url: string; init: { method: string; headers: Record<string, string>; body: string; credentials: string } }[] = [];
   const frame = { contentWindow: { postMessage: (m: unknown, target: string) => { assert.equal(target, "*"); replies.push(JSON.parse(JSON.stringify(m))); } } };
@@ -238,11 +241,11 @@ test("the wrapper ignores other windows and refuses malformed answers", async ()
 
 test("the answers URL cannot close the wrapper's script", () => {
   const out = frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", answersUrl: `/p/x</script><script>alert(1)//` });
-  assert.equal((out.match(/<\/script>/g) ?? []).length, 1);
+  assert.equal((out.match(/<\/script>/g) ?? []).length, 2, "the script about phones and its own");
 });
 
 test("the sheets of paper the page asks for are taken only as whole numbers within limits, and only from the frame", () => {
-  const script = /<script>([\s\S]*?)<\/script><\/body>/.exec(frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc" }))![1];
+  const script = lastScript(frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc" }));
   const styles: { textContent: string }[] = [], frame = { contentWindow: { postMessage() {} } };
   let send: (e: unknown) => void = () => {};
   vm.runInNewContext(script, { document: { getElementById: () => frame, createElement: () => ({ textContent: "" }), head: { appendChild: (s: { textContent: string }) => styles.push(s) } }, addEventListener: (_: string, f: typeof send) => { send = f; }, JSON, Array, isFinite });

@@ -3,6 +3,8 @@
 // up, and nothing left standing on the edge of a sheet. On paper the copy takes the place of the page, and the page around (frameWrapper) is
 // told how many sheets it is high. The copy is made of the page as it stands, with what the reader filled in, and runs no script but this file's.
 
+import { ON_PHONE } from "./phone";
+
 /** Of paper, whatever a page asks for: a script in it must not make a reader print without end. */
 export const MOST_PAGES = 2000;
 
@@ -247,10 +249,11 @@ const quoted = (s: string) => JSON.stringify(s).replace(/</g, "\\u003c");
 
 /** Runs in the page's document. */
 export const PAPER_RUNTIME = String.raw`(function(){
-var KEY="data-wd-paper",ready=null,coming=null,dirty=true,timer=0,unsized=new WeakSet(),asked=false,edges=null,style=document.createElement("style"),sheet;
+var KEY="data-wd-paper",ready=null,coming=null,dirty=true,timer=0,unsized=new WeakSet(),asked=false,edges=null,style=document.createElement("style"),sheet,phone;
 ${SLICED}
+${ON_PHONE}
 // Chrome fetches every picture once more for the copy, and does not wait for one when it prints. With a mouse the copy has them all from the
-// start; on phones and tablets, where that would cost each reader data, it has none until the reader is about to print. For true: always all of them.
+// start; on tablets, where that would cost each reader data, it has none until the reader is about to print. A phone makes no copy. For true: always all of them.
 var PICTURES=matchMedia("(hover: hover) and (pointer: fine)").matches;
 function each(list,f){Array.prototype.forEach.call(list,f)}
 var PER={px:1,"in":96,cm:96/2.54,mm:96/25.4,q:96/101.6,pt:4/3,pc:16},NAMED={a3:[297,420],a4:[210,297],a5:[148,210],b4:[250,353],b5:[176,250],letter:[215.9,279.4],legal:[215.9,355.6],ledger:[279.4,431.8]};
@@ -301,9 +304,10 @@ done((document.compatMode==="BackCompat"?"":"<!doctype html>")+to.outerHTML)
 })
 }
 function make(){
-if(!document.body)return;
+if(!document.body||phone)return;
 clearTimeout(timer);dirty=false;if(coming)coming.remove();coming=null;
 copy(function(html){
+if(phone)return void(dirty=true);
 var size=paper(),W=size[0]-size[3]-size[5],H=size[1]-size[2]-size[4],f=coming=document.createElement("iframe");
 f.setAttribute(KEY,"");f.setAttribute("sandbox","allow-scripts");f.setAttribute("aria-hidden","true");f.tabIndex=-1;f.inert=true;
 f.name=JSON.stringify([W,H,size[1]]);f.srcdoc=html;f.size=size;
@@ -331,7 +335,14 @@ parent.postMessage({type:"wd:pages",pages:d.pages,sheet:sheet.slice(0,2)},"*")
 });
 function first(){if(dirty)make()}
 function fetchThem(){if(asked&&ready&&!coming&&!dirty){asked=false;ready.contentWindow.postMessage("wd:pictures","*")}}
-function reached(){first();asked=true;fetchThem()}
+function reached(){if(phone)return;first();asked=true;fetchThem()}
+// A folding phone is one only while it is closed: then it keeps no copy, and makes one when it is opened.
+function device(){
+var was=phone;phone=onPhone();if(was===undefined||was===phone)return;
+if(!phone)return soon();
+clearTimeout(timer);[ready,coming,edges,style].forEach(function(x){if(x)x.remove()});ready=coming=edges=null;dirty=true
+}
+device();addEventListener("resize",device);
 function soon(){clearTimeout(timer);timer=setTimeout(first,600)}
 function ours(n){return n.nodeType===1&&n.hasAttribute(KEY)}
 new MutationObserver(function(list){if(list.some(function(m){return !ours(m.target)&&(m.type!=="childList"||Array.prototype.some.call(m.addedNodes,function(n){return !ours(n)})||Array.prototype.some.call(m.removedNodes,function(n){return !ours(n)}))}))dirty=true}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});
