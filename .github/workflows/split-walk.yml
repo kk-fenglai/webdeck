@@ -76,7 +76,7 @@ jobs:
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
-    env: { BEFORE: d3ddc04, E: "${{ matrix.browser }}", P: "${{ matrix.part }}" }
+    env: { BEFORE: "0398254", E: "${{ matrix.browser }}", P: "${{ matrix.part }}" }
     steps:
       - *checkout
       - *node
