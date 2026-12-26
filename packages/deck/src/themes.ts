@@ -63,14 +63,20 @@ export const fontLinks = (href: string | null) =>
 /** First candidate that names a registered theme, else DEFAULT_THEME. Use at form and DB boundaries. */
 export const parseTheme = (...candidates: unknown[]): ThemeSlug => candidates.find(isThemeSlug) ?? DEFAULT_THEME;
 
-/** Whether a cover in this colour, #rrggbb, #rgb or either without its #, needs dark text: white at 85 %, as the sentences on a cover are, would be below 3:1 on it. */
-export const needsDarkText = (cover: string): boolean => {
+/** How light the colour of a cover is, for what stands on it: white text on the first two, black on the others. A theme gives each its colours for charts. */
+export type CoverTone = "dark" | "middle" | "bright" | "light";
+
+/** The tone of a cover in this colour: #rrggbb, #rgb, or either without its #. Anything else counts as dark. */
+export const coverTone = (cover: string): CoverTone => {
   const digits = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(cover.trim())?.[1];
-  if (!digits) return false;
+  if (!digits) return "dark";
   const hex = digits.length === 3 ? digits.replace(/./g, "$&$&") : digits;
   const light = (whitened: number) => [0.2126, 0.7152, 0.0722].reduce((sum, part, i) => {
     const v = (parseInt(hex.slice(i * 2, i * 2 + 2), 16) * (1 - whitened)) / 255 + whitened;
     return sum + part * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
   }, 0);
-  return (light(0.85) + 0.05) / (light(0) + 0.05) < 3;
+  // white at 85 %, as the sentences on a cover are, would be below 3:1
+  if ((light(0.85) + 0.05) / (light(0) + 0.05) < 3) return light(0) < 0.62 ? "bright" : "light";
+  return light(0) < 0.148 ? "dark" : "middle";
 };
+export const needsDarkText = (cover: string): boolean => ["bright", "light"].includes(coverTone(cover));

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { buildDeck } from "./markdown";
 import { RUNTIME_CSS } from "./runtime.generated";
 import { themeCss } from "./theme-css";
-import { DEFAULT_THEME, needsDarkText, splitThemeCss, themeIndex, themesByFormality } from "./themes";
+import { coverTone, DEFAULT_THEME, needsDarkText, splitThemeCss, themeIndex, themesByFormality } from "./themes";
 
 test("the metadata module carries no CSS", () => {
   const src = readFileSync(new URL("./themes.generated.ts", import.meta.url), "utf8");
@@ -31,9 +31,27 @@ test("a cover in a customer's colour gets dark text only where white would be to
   for (const light of ["#ffffff", "#f5d76e", "#F97316", "#fd7", "f5d76e", "FD7", " #f5d76e "]) assert.equal(needsDarkText(light), true, light);
   for (const other of ["#3b82f6", "#1677ff", "#c92a2a", "#1f3a2e", "#000000", "#123", "1f3a2e", "red", "#12345", ""]) assert.equal(needsDarkText(other), false, other);
   const page = (theme: string, primary: string) => buildDeck(`---\ntheme: ${theme}\n---\n\n# Title`, { for: "readers", brand: { primary }, themeCss }).html.match(/<html[^>]*>/)![0];
-  assert.ok(page("vault", "#f5d76e").includes('style="--wd-brand:#f5d76e;--wd-on-brand:0,0,0;"'));
+  assert.ok(page("vault", "#f5d76e").includes('data-cover="light" style="--wd-brand:#f5d76e;"'));
   assert.ok(page("vault", "#1f3a2e").includes('style="--wd-brand:#1f3a2e;"'));
-  assert.ok(!page("light", "#f5d76e").includes("style="));
+  assert.ok(!page("vault", "#1f3a2e").includes("data-cover"));
+  assert.ok(!/style=|data-cover/.test(page("light", "#f5d76e")));
+});
+
+test("the colours of a chart on a cover of Vault stand out from any colour a customer may choose", () => {
+  type Rgb = number[];
+  const css = themeCss("vault"), rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const light = (c: Rgb) => c.reduce((sum, v, i) => sum + [0.2126, 0.7152, 0.0722][i] * (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4), 0);
+  const contrast = (a: Rgb, b: Rgb) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  const of = (tone: string) => [1, 2, 3, 4].map((i) => rgb(css.match(new RegExp(`html\\[data-theme="vault"\\]${tone === "dark" ? "" : `\\[data-cover="${tone}"\\]`} \\{ --vt-cover-ink[^}]*--vt-cover-${i}: (#[0-9a-f]{6});`))![1]));
+  const sets = Object.fromEntries(["dark", "middle", "bright", "light"].map((t) => [t, of(t)])), met = new Set<string>();
+  // the foot of a presented cover is 22 % darker
+  const steps = Array.from({ length: 18 }, (_, i) => i * 15);
+  for (const r of steps) for (const g of steps) for (const b of steps) {
+    const cover = [r, g, b], hex = `#${cover.map((v) => v.toString(16).padStart(2, "0")).join("")}`, tone = coverTone(hex);
+    met.add(tone);
+    for (const at of [cover, cover.map((v) => v * 0.78)]) for (const c of sets[tone]) assert.ok(contrast(c, at) >= 3, `${c} on ${hex} (${tone}): ${contrast(c, at).toFixed(2)}`);
+  }
+  assert.equal(met.size, 4);
 });
 
 test("themesByFormality orders formal first and keeps index order within a level", () => {
