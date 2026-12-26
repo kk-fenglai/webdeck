@@ -79,7 +79,6 @@ export const SETTINGS: Record<string, string> = {
   "邀请已建好，但不确定邮件有没有发出去。请直接把下面的链接发给对方。": "The invitation is ready, but we can't tell whether the email was sent. Please send them the link below yourself.",
   "测试消息已发出，去群里看看。": "Test message sent — check the group.",
   "不确定有没有发到群里，请先去群里看看。": "We can't tell whether the message reached the group. Check the group first.",
-  发送失败: "Send failed",
   "当前密码不正确。": "The current password is wrong.",
   "新密码至少 {n} 位。": "The new password needs at least {n} characters.",
   "两次输入的新密码不一致。": "The new passwords don't match.",

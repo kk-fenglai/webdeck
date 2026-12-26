@@ -1,4 +1,5 @@
-// `npm run verify:fit` as check.yml runs it: only for a change that can break it, because it downloads a browser first.
+// `npm run verify:fit` as check.yml runs it: for a pull request only when it can break it, because it downloads a browser first.
+// Started by hand it always runs: that is the check before a release, and HEAD is then only the last of the merges since the one before.
 // What changed is what HEAD brings to its first parent; for a pull request, GitHub checks out a merge into main. When that
 // cannot be told, the check runs. Without a browser it fails: a check that did not run is never a pass.
 //   node scripts/ci-fit.mjs [--dry-run] [commit]
@@ -20,8 +21,8 @@ export const needed = (files) => files === null || files.some((file) => FROM.som
 
 function main() {
   const args = process.argv.slice(2), dry = args.includes("--dry-run"), files = changedFiles(args.find((a) => a !== "--dry-run"));
-  const run = needed(files);
-  console.log(files === null ? "Cannot tell what changed: checking." : `${files.length} files changed: ${run ? "checking." : "none of them can move what fits on a slide. Not checked."}`);
+  const byHand = process.env.GITHUB_EVENT_NAME === "workflow_dispatch", run = byHand || needed(files);
+  console.log(byHand ? "Started by hand: checking." : files === null ? "Cannot tell what changed: checking." : `${files.length} files changed: ${run ? "checking." : "none of them can move what fits on a slide. Not checked."}`);
   if (!run || dry) return 0;
   const playwright = dirname(createRequire(join(ROOT, "apps/web/package.json")).resolve("playwright-core/package.json"));
   const env = { ...process.env, TSX_TSCONFIG_PATH: join(ROOT, "apps/web/tsconfig.json") };
