@@ -149,6 +149,14 @@ var out=[];
 run(all(),function(e){
 var c=getComputedStyle(e);if(c.display==="none")return;
 var h=e.getBoundingClientRect().height;
+// Columns cannot go on on the next sheet: whatever moves in one of them, the browser spreads the text over them anew.
+if(c.columnCount!=="auto"||c.columnWidth!=="auto")set(e,h>H?{columns:"auto"}:{"break-inside":"avoid"});
+// Nor can what is centred in a part higher than a sheet: it would move again on sheets that are done.
+if(h>H){
+if(c.display==="table-cell")set(e,{"vertical-align":"top"});
+else if(/flex/.test(c.display)&&/^column/.test(c.flexDirection))set(e,{"justify-content":"flex-start"});
+else if(/flex|grid/.test(c.display)){set(e,{"align-content":"start"});each(e.children,function(x){var a=getComputedStyle(x).alignSelf;if(/center|end|baseline/.test(a==="auto"?c.alignItems:a))set(x,{"align-self":"start"})})}
+}
 if(PAGE.test(c.breakBefore))out.push([e,2]);
 else if(h>H*.9&&h<H+2&&screen(e)&&/^(static|relative)$/.test(c.position)&&!/^inline/.test(c.display))out.push([e,H/2]);
 if(PAGE.test(c.breakAfter)){for(var a=e;a&&a!==body&&!a.nextElementSibling;)a=a.parentElement;if(a&&a!==body)out.push([a.nextElementSibling,2])}
@@ -162,7 +170,8 @@ run(nodes,function(o){var r=!o.text&&o.n.getBoundingClientRect();if(r&&r.height>
 }
 // Sheet by sheet. Things only ever move down, so what began below this sheet when it was last read need not be read for it.
 function sheets(breaks,done){
-var k=1,live=nodes.slice(),until=Date.now()+60000,rounds=0;
+nodes.forEach(function(o){o.low=0});
+var k=1,live=nodes.slice(),until=Date.now()+60000;
 function sheet(){
 var start=(k-1)*STEP,edge=start+H,next=k*STEP,tried=new Map(),turns=0,near;
 function crosses(l){return l.top<next-1&&l.bottom>edge+1&&(tried.get(l.n)||0)<3}
@@ -184,11 +193,10 @@ breaks.some(function(b){var t=b[0].getBoundingClientRect().top;if(t<=start+b[1]|
 near=live.filter(function(o){return o.low<next+H/4});
 run(near,read,step)
 }
-// Reads all of it once more: columns, for one, can move things up again.
+// How many sheets there are, and which of them still have words on their edge.
 function check(){
 var left=[],foot=1;
 run(nodes,function(o){read(o).forEach(function(l){var n=Math.floor((l.bottom-H-1)/STEP)+1;if(n>0&&l.top<n*STEP-1&&left.indexOf(n)<0)left.push(n)});foot=Math.max(foot,o.foot)},function(){
-if(left.length&&rounds++<2&&Date.now()<until){live=nodes.slice();k=Math.min.apply(null,left);return sheet()}
 done(Math.max(1,Math.ceil((foot-1)/STEP)),left)
 })
 }
