@@ -13,6 +13,6 @@ function deploys(branch: string) {
 
 test("a push to production deploys, and only that (docs/deploy-vercel.md)", () => {
   assert.equal(deploys("production"), true);
-  for (const branch of ["main", "feat/x", "a/b/c", "walk/free-page-print", "dependabot/npm_and_yarn/x", "production-2", "x/production"]) assert.equal(deploys(branch), false, branch);
+  for (const branch of ["main", "feat/x", "fix/x", "a/b/c", "walk/free-page-print", "dependabot/npm_and_yarn/x", "production-2", "x/production"]) assert.equal(deploys(branch), false, branch);
   assert.deepEqual(Object.keys(rules).filter((pattern) => rules[pattern]), ["production"]);
 });

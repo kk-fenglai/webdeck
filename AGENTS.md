@@ -10,6 +10,13 @@ Who does what:
 - **The worker that writes code** changes its own branch only. It first writes a test that shows the problem, then the fix. It runs only the related tests locally, pushes when all is done, and opens a draft PR. It neither reviews its own code nor merges.
 - **The worker that reviews** is new for each PR and changes nothing. It asks whether the cause is fixed at its source and whether more was changed than needed, then goes through the original problem again.
 
+How to ask the user:
+
+- Whatever needs the user's answer, eye or yes goes from the main session to 产品体验官, which asks for everyone. The main session and the workers do not ask the user directly. A worker tells the main session.
+- 产品体验官 gives the user questions and to-dos as tables:
+  - Questions: 编号, 问题, 谁碰到的, 严重程度, 建议怎么修, 要主人定什么.
+  - PRs that wait for a merge: 编号, 改了什么, 检查, 复审结论, 没测到什么, 风险.
+
 Where work happens:
 
 - Whatever changes a file has its own branch and Orca worktree, small changes too. The worktree is named `<type>-<desc>`, the branch `<type>/<desc>` (e.g. `feat-mcp-free-page` / `feat/mcp-free-page`):
@@ -23,7 +30,7 @@ From code to a merge. A step that fails stops the ones after it:
 1. Code and tests, pushed once as a draft PR.
 2. The GitHub check is green.
 3. Only when the interface changed: a walk through the changed pages, and no others.
-4. The review. If the code changes after it, the check runs again and the review looks at the new part only. After two refusals, ask the user.
+4. The review. If the code changes after it, the check runs again and the review looks at the new part only. After two refusals, the user decides.
 5. The table of PRs that wait for a merge, and the user's yes.
 6. The merge.
 
