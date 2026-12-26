@@ -1,0 +1,33 @@
+// Temporary: Chrome on an Android emulator and Safari on an iPhone simulator print the page through the system's own print view.  real.mts android <name> | ios <type>
+import { execFileSync } from "node:child_process"; import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { sheetsOf } from "../verify-fit-free.ts"; import { lost, onlySentence, SAYS, serve } from "./site.mts";
+const [system, name] = process.argv.slice(2), wait = (s: number) => new Promise((r) => setTimeout(r, s * 1000)), site = await serve(8099); mkdirSync("/tmp/shots", { recursive: true });
+const says = (ok: boolean, what: string) => { console.log(`${ok ? "N" : "✗"} ${name}, ${what}`); if (!ok) process.exitCode = 1; };
+const run = (c: string, ...a: string[]) => { try { return execFileSync(c, a, { maxBuffer: 1e8, timeout: 60000, stdio: ["ignore", "pipe", "pipe"] }); } catch (e) { console.log(`N (${c} ${a.join(" ").slice(0, 80)}: ${String((e as Error).message).slice(0, 160)})`); return Buffer.alloc(0); } };
+const twice = () => site.hits.length - new Set(site.hits).size;
+if (system === "android") {
+  const adb = (...a: string[]) => run("adb", ...a), sh = (c: string) => adb("shell", c).toString(), shot = (n: string) => writeFileSync(`/tmp/shots/${name}-${n}.png`, adb("exec-out", "screencap", "-p"));
+  adb("root"); await wait(3); adb("wait-for-device"); adb("reverse", "tcp:8099", "tcp:8099");
+  sh("echo 'chrome --disable-fre --no-default-browser-check --no-first-run --disable-notifications' > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line"); sh("am set-debug-app --persistent com.android.chrome");
+  const nodes = () => { sh("uiautomator dump /sdcard/u.xml"); return [...sh("cat /sdcard/u.xml").matchAll(/<node [^>]*>/g)].map((m) => m[0]); };
+  const tap = async (re: RegExp, tries = 5) => { let all: string[] = []; for (let i = 0; i < tries; i++) { all = nodes(); const n = all.find((x) => re.test(x)); if (n) { const x = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(n)!.slice(1).map(Number); sh(`input tap ${(x[0] + x[2]) >> 1} ${(x[1] + x[3]) >> 1}`); await wait(3); return true; } await wait(2); } console.log(`N (no ${re} among ${[...all.join("").matchAll(/(?:text|content-desc)="([^"]+)"/g)].map((m) => m[1]).slice(0, 25).join(" | ")})`); return false; };
+  const open = async (path: string) => { site.hits = []; sh(`am start -a android.intent.action.VIEW -d '${site.O}${path}?key=secret' -p com.android.chrome`); await wait(14); };
+  const print = async (as: string) => {
+    sh("rm -f /sdcard/Download/*.pdf"); site.go++; await wait(9); shot(`${as}-preview`);
+    if (!(await tap(/(content-desc|text)="Save to PDF"/, 2))) { await tap(/text="Select a printer"|resource-id="[^"]*destination_spinner"/, 2); await tap(/text="Save as PDF"/, 2); await wait(4); shot(`${as}-preview`); await tap(/(content-desc|text)="Save to PDF"/); }
+    await wait(2); await tap(/text="SAVE"/i); await wait(4);
+    const f = sh("ls /sdcard/Download/*.pdf").trim().split("\n")[0]; if (!f.endsWith(".pdf")) { shot(`${as}-stuck`); sh("input keyevent 4"); await wait(2); sh("input keyevent 4"); await wait(2); return null; }
+    adb("pull", f, `/tmp/shots/${name}-${as}.pdf`); return (await sheetsOf(readFileSync(`/tmp/shots/${name}-${as}.pdf`), { margin: -1 })).texts;
+  };
+  const phone = async (as: string, lang: "en" | "zh-CN") => { const t = await print(as); says(!!t && onlySentence(t, lang, `${site.O}/p/${lang === "en" ? "en" : "zh"}`) && !twice(), `${as}: ${t?.length} sheets: ${t?.join(" / ").slice(0, 160)}; ${site.hits.length} pictures fetched, ${twice()} of them twice`); };
+  const whole = async (as: string) => { const t = await print(as), all = (t ?? []).join("").normalize("NFKC"); says(!!t && !lost(all) && !all.includes(SAYS.en.replace(/\s/g, "")), `${as}: ${t?.length} sheets, ${lost(all)} of 210 lines lost or twice, ${(all.match(/About\d;/g) ?? []).length} pictures described; ${site.hits.length} pictures fetched, ${twice()} of them twice`); };
+  console.log(`N ${name}: ${sh("dumpsys package com.android.chrome | grep -m1 versionName").trim()}, ${sh("wm size").trim()}`); await open("/p/en"); await wait(12); await tap(/text="(No thanks|Not now|Got it|Accept[^"]*|Use without an account|Skip)"/, 1); shot("screen");
+  if (name === "phone") { await open("/p/en"); await phone("english", "en"); await open("/p/zh"); await phone("chinese", "zh-CN"); }
+  else if (name === "foldable") { sh("cmd device_state state 2"); await wait(4); await open("/p/en"); await whole("open"); sh("cmd device_state state 0"); await wait(6); await phone("closed", "en"); sh("cmd device_state state 2"); await wait(8); await whole("open-again"); }
+  else { await open("/p/en"); await whole("tablet"); }
+} else {
+  const x = (...a: string[]) => run("xcrun", "simctl", ...a).toString(), list = JSON.parse(x("list", "devices", "available", "-j")).devices as Record<string, { name: string; udid: string }[]>;
+  const id = Object.values(list).flat().find((d) => d.name === name)?.udid ?? x("create", "t", name).trim(); x("boot", id); x("bootstatus", id, "-b"); await wait(10);
+  for (const lang of ["en", "zh"]) { site.hits = []; x("openurl", id, `${site.O}/p/${lang}?key=secret`); await wait(lang === "en" ? 35 : 14); x("io", id, "screenshot", `/tmp/shots/ios-${lang}-screen.png`); site.go++; await wait(10); x("io", id, "screenshot", `/tmp/shots/ios-${lang}-print.png`); await wait(6); x("io", id, "screenshot", `/tmp/shots/ios-${lang}-print-2.png`); console.log(`N ${name}, ${lang}: ${site.hits.length} pictures fetched, ${twice()} of them twice; see the picture`); x("terminate", id, "com.apple.mobilesafari"); await wait(2); }
+}
+site.close(); process.exit();
