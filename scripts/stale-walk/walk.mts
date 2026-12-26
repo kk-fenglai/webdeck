@@ -9,7 +9,7 @@ const side = process.env.SIDE!, engine = process.argv[2] as "chromium" | "firefo
 const SITE = "http://localhost:3000", COOKIE = "authjs.session-token", CHECKS = 20, WINDOWS = 4;
 /** What has to go wrong on the version before the fix, and nothing else. */
 const WRONG_BEFORE = [
-  "every translation is marked after the original changed", "no button to push what is not live", "the publish window names the languages that stay", "the publish window names the language that does not go live",
+  "every translation is marked after the original changed", "the publish window names the languages that stay", "the publish window names the language that does not go live",
   "a language that stays shows its page from before", "a language not translated again does not go live", "the button to push is there after translating again", "the push names the languages left out",
   "the language translated again is up to date", "the others still show their page from before", "changed back, only the one made from the other text is marked",
 ];
@@ -34,7 +34,9 @@ for (const l of ["zh", "en"] as const) for (const view of ["desktop", "phone"] a
     console.log(jpg.toString("base64").match(/.{1,4000}/g)!.map((d, i) => `SHOT ${name}-${c}-${engine}-${side} ${i} ${d}`).join("\n"));
   };
   const box = page.locator("dialog[open]");
-  const open = async (tab: string) => { await page.goto(`${SITE}/slides/${id}?tab=${tab}`, { waitUntil: "load" }); await box.waitFor(); await page.waitForTimeout(1000); };
+  // WebKit calls a request an error when the page is left before it is answered
+  let asked = 0; page.on("request", () => { asked++; }); for (const end of ["requestfinished", "requestfailed"] as const) page.on(end, () => { asked--; });
+  const open = async (tab: string) => { for (let i = 0; asked > 0 && i < 50; i++) await page.waitForTimeout(100); await page.goto(`${SITE}/slides/${id}?tab=${tab}`, { waitUntil: "load" }); await box.waitFor(); await page.waitForTimeout(1000); };
   const fits = () => page.evaluate(() => { const d = document.querySelector("dialog[open]")!; return document.documentElement.scrollWidth <= innerWidth && [d, ...d.querySelectorAll("*")].every((e) => { const r = e.getBoundingClientRect(); return r.width === 0 || getComputedStyle(e).position === "absolute" || (r.left >= -1 && r.right <= innerWidth + 1); }); });
   const pills = () => box.locator("li span.pill", { hasText: L("需要同步翻译", "Needs re-translating") });
   const push = () => box.getByRole("button", { name: L("把语言版本同步到线上链接", "Push language versions to the live link"), exact: true });
@@ -63,7 +65,7 @@ for (const l of ["zh", "en"] as const) for (const view of ["desktop", "phone"] a
     await put(CHANGED[l], 3);
     await open("languages");
     check("every translation is marked after the original changed", (await pills().count()) === 7, await pills().count());
-    check("no button to push what is not live", (await push().count()) === (0), await push().count());
+    check("the language made from the live original can still be pushed", (await push().count()) === 1, await push().count());
     check("the languages window fits", await fits());
     await shot("languages-old");
 
