@@ -17,7 +17,7 @@ import { deleteObject } from "@/lib/storage";
 import { fetchUrlPages } from "@/lib/extract/url";
 import { extractCardsForFile, extractNewFile, takeFile, type Run } from "@/lib/ai/extract";
 import { internalFields } from "@/lib/knowledge/internal";
-import { errorQuery, msg } from "@/lib/i18n/errors";
+import { errorQuery, msg, type Message } from "@/lib/i18n/errors";
 
 export async function importUrl(space: string, formData: FormData) {
   const m = await requireSpace(space);
