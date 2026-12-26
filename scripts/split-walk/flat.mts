@@ -5,12 +5,12 @@ import { before, build, check, done, launch, show, THEMES, type Engine } from ".
 import { data, fence, line, many, PIC } from "./decks.mts";
 import { measure } from "./measure.mts";
 const [engine, ...named] = process.argv.slice(2), themes = named.length ? named : THEMES, b = await launch(engine as Engine), C = "<!-- .class: center -->\n\n", T = "## The request\n\n", q = (s: string, p: string) => s.split("\n").map((l) => p + l).join("\n");
-const INDENT = fence(["const quote = {", `\turl: "https://www.example.com/${"catalogue_2027/".repeat(8)}",`, `    query: "${"series=HX-200&currency=USD&".repeat(5)}",`, "};"]), MANY = fence(many(14, line));
+const INDENT = fence(["const quote = {", `\turl: "https://www.example.com/${"catalogue_2027/".repeat(8)}",`, `    query: "${"series=HX-200&currency=USD&".repeat(5)}",`, "};"]), MANY = fence(many(14, line, 30));
 const S: [string, string, string[]][] = [
   ["plain", `${T}Text\n\n${fence([line(1)])}\n\n- one`, [line(1)]], ["plain, indented", `${T}${INDENT}`, []], ["under a picture", `${T}${PIC}\n\n${fence([line(2)])}`, [line(2)]],
   ["in a list", `${T}- one\n\n${q(fence([line(3)]), "  ")}\n- two`, [line(3)]], ["in a quote", `${T}> Said\n>\n${q(fence([line(4)]), "> ")}`, [line(4)]],
   ["centred", `${C}${T}Text\n\n${fence([line(5)])}`, [line(5)]], ["centred, indented", `${C}${T}${INDENT}`, []], ["centred, in a quote", `${C}${T}> Said\n>\n${q(fence([line(6)]), "> ")}`, [line(6)]], ["centred, in a list", `${C}${T}- one\n\n${q(fence([line(7)]), "  ")}`, [line(7)]],
-  ["cover", `<!-- .class: cover -->\n\n# The request\n\n${fence([line(8)])}`, [line(8)]], ["too high", `${T}${MANY}\n\nAfter it`, many(14, line)], ["centred, too high", `${C}${T}${MANY}\n\nAfter it`, many(14, line)],
+  ["cover", `<!-- .class: cover -->\n\n# The request\n\n${fence([line(8)])}`, [line(8)]], ["too high", `${T}${MANY}\n\nAfter it`, many(14, line, 30)], ["centred, too high", `${C}${T}${MANY}\n\nAfter it`, many(14, line, 30)],
 ];
 const HIGH = 2, jobs = [...themes], FIT = S.length - HIGH;
 await Promise.all([0, 1].map(async () => { for (let t; (t = jobs.shift()); ) {
@@ -28,7 +28,7 @@ await Promise.all([0, 1].map(async () => { for (let t; (t = jobs.shift()); ) {
   }
   if (engine === "chromium") {
     await p.emulateMedia({ media: null }); const doc = await getDocumentProxy(new Uint8Array(await p.pdf({ width: "1280px", height: "720px", printBackground: true, preferCSSPageSize: true }))); let all = "", out = 0;
-    for (let n = 1; n <= doc.numPages; n++) { const g = await doc.getPage(n), v = g.getViewport({ scale: 1 }); const items = ((await g.getTextContent()).items as any[]).filter((i) => i.str?.trim()); for (const i of items) if (!(/^\d{1,2}$/.test(i.str.trim()) && [items[0], items.at(-1)].includes(i))) { all += i.str.replace(/\s/g, ""); if (i.transform[4] < 0 || i.transform[4] + i.width > v.width + 1 || i.transform[5] < 0) out++; } }
+    for (let n = 1; n <= doc.numPages; n++) { const g = await doc.getPage(n), v = g.getViewport({ scale: 1 }); const items = ((await g.getTextContent()).items as any[]).filter((i) => i.str?.trim()); for (const i of items) if (!(/^(0\d|1[0-2])$/.test(i.str.trim()) && [items[0], items.at(-1)].includes(i))) { all += i.str.replace(/\s/g, ""); if (i.transform[4] < 0 || i.transform[4] + i.width > v.width + 1 || i.transform[5] < 0) out++; } }
     // a page number of the theme may stand between two halves of a line
     let from = 0; const lost = S.flatMap(([, , l]) => l).filter((l) => { const parts = l.replace(/\s/g, "").match(/.{1,12}/g)!; for (const x of parts) { const at = all.indexOf(x, from); if (at >= 0 && at - from < 400) { from = at + x.length; continue; } let k = 0; while (k < x.length) { const y = all.indexOf(x[k], from); if (y < 0) return true; from = y + 1; k++; } } return false; });
     check(`${t} | PDF | every letter, none past the sides`, !lost.length && !out, { lost: lost.slice(0, 2), out });
