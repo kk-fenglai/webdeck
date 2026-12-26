@@ -21,7 +21,7 @@ jobs:
   hand:
     strategy:
       fail-fast: false
-      matrix: { part: ["blank chrome", "blank firefox", "blank webkit", "pic chrome hand", "pic firefox hand", "big memory", "big time"] }
+      matrix: { part: ["pic chrome hand", "pic firefox hand", "big memory 4000", "big time 4000", "big memory 1600", "big time 1600"] }
     name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12

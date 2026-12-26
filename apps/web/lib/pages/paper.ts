@@ -265,11 +265,13 @@ return s[0]-s[3]-s[5]<200||s[1]-s[2]-s[4]<200||s[0]>4000||s[1]>6000?[792,1120,36
 }
 // The copy does not ask the server for a picture again: it is laid out with an empty one of the same size, and is then handed what the page has loaded.
 function standIn(e,t){
-var src=e.currentSrc||e.src;t.removeAttribute("loading");if(!/^https?:/.test(src))return;
+var src=e.currentSrc||e.src;if(!/^https?:/.test(src))return t.removeAttribute("loading");
 var w=e.naturalWidth||+e.getAttribute("width"),h=e.naturalHeight||+e.getAttribute("height");
 if(!(w&&h)){w=600;h=400;unsized.add(e);t.style.objectFit="scale-down"}
 t.removeAttribute("srcset");t.removeAttribute("sizes");t.removeAttribute("crossorigin");
-t.setAttribute("data-wd-picture",shown.push(e)-1);t.setAttribute("src","data:image/svg+xml,"+encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='"+w+"' height='"+h+"'/>"))
+t.setAttribute("data-wd-picture",shown.push(e)-1);t.setAttribute("src","data:image/svg+xml,"+encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='"+w+"' height='"+h+"'/>"));
+// last: a copied picture without it is fetched at once, even outside the page
+t.removeAttribute("loading")
 }
 function give(e){
 var to=ready,i=shown.indexOf(e),src=e.currentSrc||e.src,had=blobs.get(e);
@@ -339,7 +341,7 @@ function soon(){clearTimeout(timer);timer=setTimeout(first,600)}
 function ours(n){return n.nodeType===1&&n.hasAttribute(KEY)}
 new MutationObserver(function(list){if(list.some(function(m){return !ours(m.target)&&(m.type!=="childList"||Array.prototype.some.call(m.addedNodes,function(n){return !ours(n)})||Array.prototype.some.call(m.removedNodes,function(n){return !ours(n)}))}))dirty=true}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});
 addEventListener("input",function(){dirty=true},true);
-addEventListener("load",function(e){var t=e.target;if(t.localName!=="img"||!t.naturalWidth)return;if(unsized.has(t)){unsized.delete(t);dirty=true;soon()}else give(t)},true);
+document.addEventListener("load",function(e){var t=e.target;if(t.localName!=="img"||!t.naturalWidth)return;if(unsized.has(t)){unsized.delete(t);dirty=true;soon()}else give(t)},true);
 addEventListener("change",soon,true);addEventListener("click",soon,true);
 function reached(){first();each(document.images,function(e){if(e.loading==="lazy")e.loading="eager"})}
 (function(first){${REACHED}})(reached);
