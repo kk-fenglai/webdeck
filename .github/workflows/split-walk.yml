@@ -60,7 +60,7 @@ jobs:
     name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
-    env: { P: "${{ matrix.part }}", BASE: fb4d915 }
+    env: { P: "${{ matrix.part }}", BASE: c487583 }
     steps:
       - *checkout
       - *node
@@ -102,6 +102,8 @@ jobs:
           out "making it again" $F 'dirty=true}).observe' '}).observe'
           out "what the reader typed" $F 't.setAttribute("value",e.value)' '0'
           out "fitting what is wide" $F 'if(right>W+1)set(body' 'if(0)set(body'
+          out "rows of cards" $F 'row(e).forEach(function(x){move(x,next)})' 'move(e,next)'
+          out "a sheet for what is as high as the window" $F 'h>H*.9&&' 'false&&'
           exit ${bad:-0}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && (matrix.part == 'shots' || startsWith(matrix.part, 'chrome') || startsWith(matrix.part, 'firefox')) }}
