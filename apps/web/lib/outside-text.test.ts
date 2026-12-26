@@ -122,13 +122,13 @@ test("every DingTalk message has the word its robots are told to ask for, whatev
   assert.deepEqual([title, text.split("\n")[0]], ["Allpage 测试消息", "### Allpage 测试消息"]);
 });
 
-test("the record of an alert names the robot's service and host, and nothing else of its address", async () => {
+test("the record of an alert names the robot's service, and nothing of its address", async () => {
   const to = (id: string, type: "wecom" | "dingtalk", webhook: string) => ({ id, orgId: "org", userId: "rep", type, config: { webhook } });
   await db.insert(notifyChannels).values([to("w", "wecom", WECOM), to("d", "dingtalk", DINGTALK), to("old", "wecom", "https://name:SECRET@robot.example.com/SECRET?key=SECRET#SECRET"), to("none", "dingtalk", "SECRET")]);
   await visit();
   const rows = await db.select().from(notifications);
   assert.doesNotMatch(JSON.stringify(rows), /SECRET/);
-  assert.deepEqual(rows.map((n) => n.target).sort(), ["dingtalk", "dingtalk oapi.dingtalk.com", "rep@example.com", "wecom qyapi.weixin.qq.com", "wecom robot.example.com"]);
+  assert.deepEqual(rows.map((n) => n.target).sort(), ["rep@example.com", "企业微信", "企业微信", "钉钉", "钉钉"]);
 });
 
 const says = (to: URL | undefined) => { const e = errorInUrl(to?.searchParams.get("error") ?? undefined); return e && sentence("zh", e); };
