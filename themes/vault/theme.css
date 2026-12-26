@@ -36,7 +36,7 @@ html[data-theme="vault"][data-cover~="pale"] { --vt-cover-1: #000000; --vt-cover
 [data-theme="vault"] .slide strong { color: var(--wd-fg); font-weight: 500; }
 /* buildDeck gives --wd-brand-link where the customer's colour is too light to be read on paper */
 [data-theme="vault"] .slide a { color: var(--wd-brand-link, var(--wd-brand)); }
-[data-theme="vault"] .slide li::marker { color: rgba(var(--vt-ink), max(.45, var(--vt-least))); }
+[data-theme="vault"] .slide li::marker { color: rgba(var(--vt-ink), max(.5, var(--vt-least))); }
 [data-theme="vault"] .slide th { font-family: var(--wd-mono); text-transform: uppercase; font-size: 14px; font-weight: 400; color: rgba(var(--vt-ink), max(.5, var(--vt-least))); }
 [data-theme="vault"] .slide th, [data-theme="vault"] .slide td { border-bottom-color: rgba(0,0,0,.1); }
 /* nothing on a cover is fainter than its sentences, here and on the web page below */
@@ -73,7 +73,7 @@ html[data-theme="vault"][data-cover~="pale"] { --vt-cover-1: #000000; --vt-cover
   [data-theme="vault"] body.wd-web .slide p, [data-theme="vault"] body.wd-web .slide li { color: color-mix(in srgb, var(--wd-web-fg) max(72%, var(--vt-least) * 100%), transparent); }
   [data-theme="vault"] body.wd-web .slide strong, [data-theme="vault"] body.wd-web .slide a { color: var(--wd-web-fg); }
   [data-theme="vault"] body.wd-web .slide a { text-underline-offset: 4px; }
-  [data-theme="vault"] body.wd-web .slide li::marker { color: color-mix(in srgb, var(--wd-web-fg) max(45%, var(--vt-least) * 100%), transparent); }
+  [data-theme="vault"] body.wd-web .slide li::marker { color: color-mix(in srgb, var(--wd-web-fg) max(50%, var(--vt-least) * 100%), transparent); }
   [data-theme="vault"] body.wd-web .slide blockquote { border-color: var(--wd-web-line); color: color-mix(in srgb, var(--wd-web-fg) 80%, transparent); }
   [data-theme="vault"] body.wd-web .slide blockquote p { color: inherit; margin: 0; }
   [data-theme="vault"] body.wd-web .slide th { font-size: clamp(10px, .9vw, 13px); color: color-mix(in srgb, var(--wd-web-fg) max(50%, var(--vt-least) * 100%), transparent); }
