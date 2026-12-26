@@ -16,8 +16,8 @@ const runs = (p: Page, png: Buffer, blank: Buffer, a: number[], c: number[], uni
   if (half < 20) return []; for (const d of on) { if (d > half === was) n++; else { out.push(n); was = !was; n = 1; } } if (was || n > k) out.push(n);
   return out.map((v) => +(v / k / unit).toFixed(1));
 }, { pngs: [png, blank].map((x) => x.toString("base64")), a, c, unit, k });
-/** Are these the dashes wanted: every length but the last, which the end cuts. */
-const same = (got: number[], want: number[], enough: number, unit: number) => want.length ? got.length > enough && got.slice(0, -1).every((v, i) => Math.abs(v - want[i % want.length]) <= 1.3 + (i ? 0 : 1 / unit)) // the drawing may stand up to a pixel of the page away : got.length === 1;
+/** Are these the dashes wanted: every length but the last, which the end cuts. A drawing may stand up to a pixel of the page away, so the first has that much room. */
+const same = (got: number[], want: number[], enough: number, unit: number) => want.length ? got.length > enough && got.slice(0, -1).every((v, i) => Math.abs(v - want[i % want.length]) <= 1.3 + (i ? 0 : 1 / unit)) : got.length === 1;
 /** The page once it stands still: two pictures in a row are the same. */
 const still = async (p: Page, clip: any) => { let was = await p.screenshot({ clip }); for (let i = 0; i < 12; i++) { await p.waitForTimeout(60); const now = await p.screenshot({ clip }); if (now.equals(was)) return now; was = now; } throw new Error("the page does not stand still"); };
 let want = 0; const is = (n: string, ok: unknown, said: unknown) => { want++; check(n, ok, said); };
