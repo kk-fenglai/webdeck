@@ -8,6 +8,9 @@ const url = (id: string) => `https://app.test/img/${id}?sig=1`;
 const image = (id: string) => ({ url: url(id), ai: id.startsWith("a") });
 const doc = (src: string, badges = false) => pageDocument(src, image, { badges });
 
+/** The one after the script about phones. */
+const lastScript = (html: string) => html.slice(html.lastIndexOf("<script>") + 8, html.lastIndexOf("</script>"));
+
 test("pageCsp is the exact header policy and sandboxes without allow-same-origin", () => {
   const csp = pageCsp("https://app.test");
   assert.equal(
@@ -175,7 +178,7 @@ test("the questions script is added only to a page that asks questions, after th
 /** Runs the wrapper's script with a stub frame and fetch; returns a way to post from a window and what came back. */
 function wrapper(answersUrl: string | undefined, respond: () => Promise<{ ok: boolean; status: number; json(): Promise<unknown> }>) {
   const out = frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", answersUrl });
-  const script = /<script>([\s\S]*?)<\/script><\/body>/.exec(out)![1];
+  const script = lastScript(out);
   const replies: unknown[] = [];
   const fetches: { url: string; init: { method: string; headers: Record<string, string>; body: string; credentials: string } }[] = [];
   const frame = { contentWindow: { postMessage: (m: unknown, target: string) => { assert.equal(target, "*"); replies.push(JSON.parse(JSON.stringify(m))); } } };
@@ -238,15 +241,15 @@ test("the wrapper ignores other windows and refuses malformed answers", async ()
 
 test("the answers URL cannot close the wrapper's script", () => {
   const out = frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", answersUrl: `/p/x</script><script>alert(1)//` });
-  assert.equal((out.match(/<\/script>/g) ?? []).length, 1);
+  assert.equal((out.match(/<\/script>/g) ?? []).length, 2, "the script about phones and its own");
 });
 
 test("the sheets of paper the page asks for are taken only as whole numbers within limits, and only from the frame", () => {
-  const script = /<script>([\s\S]*?)<\/script><\/body>/.exec(frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc" }))![1];
+  const script = lastScript(frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc" }));
   const styles: { textContent: string }[] = [], frame = { contentWindow: { postMessage() {} } };
   let send: (e: unknown) => void = () => {};
   vm.runInNewContext(script, { document: { getElementById: () => frame, createElement: () => ({ textContent: "" }), head: { appendChild: (s: { textContent: string }) => styles.push(s) } }, addEventListener: (_: string, f: typeof send) => { send = f; }, JSON, Array, isFinite });
-  const say = (pages: unknown, sheet: unknown, source: unknown = frame.contentWindow) => send({ source, data: { type: "wd:pages", pages, sheet } }), A4 = [792, 1120];
+  const say = (pages: unknown, sheet: unknown, source: unknown = frame.contentWindow, whole: unknown = true) => send({ source, data: { type: "wd:pages", pages, sheet, whole } }), A4 = [792, 1120];
   say(3, A4, {});
   for (const bad of [0, -1, 1.5, 2001, NaN, Infinity, "3", [3], null, undefined]) say(bad, A4);
   for (const bad of [null, "x", [], [792], [...A4, 0], ["792px;}body{color:red}", 1120], [9999, 1120], [792, 0], [792, 1120.5]]) say(3, bad);
@@ -255,4 +258,7 @@ test("the sheets of paper the page asks for are taken only as whole numbers with
   say(4, [1124, 796]);
   assert.equal(styles.length, 1);
   assert.match(styles[0].textContent, /^@page\{size:1124px 796px;margin:0\}@media print\{.*width:1124px!important;height:3184px!important\}\}$/);
+  assert.match(styles[0].textContent, /#wd-unfinished\{display:none\}/);
+  // anything but true keeps the line that says so, and its place
+  for (const no of [false, null, 1, "true"]) { say(4, [1124, 796], frame.contentWindow, no); assert.doesNotMatch(styles[0].textContent, /wd-unfinished/); assert.match(styles[0].textContent, /height:3160px/); }
 });

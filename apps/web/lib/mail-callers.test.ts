@@ -101,13 +101,13 @@ test("the record of an alert tells a refusal from no answer", async () => {
   assert.deepEqual(rows, [{ status: "sent", error: null }, { status: "failed", error: "HTTP 403 validation_error" }, { status: "failed", error: "timed out" }]);
 });
 
-test("the record of a robot's alert keeps the reason, also when the alert may have arrived", async () => {
+test("the record of a robot's alert keeps a known reason, also when the alert may have arrived", async () => {
   await db.delete(notifications);
   await db.insert(notifyChannels).values({ orgId: "org", type: "wecom", config: { webhook: "https://qyapi.weixin.qq.com/x" } });
-  const robots: Answer[] = [async () => Response.json({ errcode: 0 }), async () => Response.json({ errcode: 93000 }), async () => new Response("", { status: 502 }), silent];
+  const robots: Answer[] = [async () => Response.json({ errcode: 0 }), async () => Response.json({ errcode: 93000 }), async () => new Response("", { status: 502 }), silent, async () => Response.json({ errcode: "hello" })];
   for (const robot of robots) await as((signal, url) => (!url!.includes("resend") ? robot(signal) : accept()), () => notifyVisit({ publicationId: "pub", visitId: "v", visitorId: "vr", kind: "first_open" }));
   const rows = await db.select({ status: notifications.status, error: notifications.error }).from(notifications).where(eq(notifications.channel, "wecom")).orderBy(notifications.createdAt);
-  assert.deepEqual(rows, [{ status: "sent", error: null }, { status: "failed", error: "errcode 93000" }, { status: "failed", error: "HTTP 502" }, { status: "failed", error: "timed out" }]);
+  assert.deepEqual(rows, [{ status: "sent", error: null }, { status: "failed", error: "errcode 93000" }, { status: "failed", error: "HTTP 502" }, { status: "failed", error: "timed out" }, { status: "failed", error: "unknown" }]);
   await db.delete(notifyChannels);
 });
 
@@ -131,13 +131,13 @@ test("one alert channel that never answers neither holds up nor loses the others
   assert.equal(log, "");
 });
 
-test("a robot's test message: sent, not sent and unsure are three answers, and nothing of the robot's gets into the address", async () => {
+test("a robot's test message: sent, not sent and unsure are three answers, and neither a code nor anything of the robot's gets into the address", async () => {
   const [robot] = await db.insert(notifyChannels).values({ orgId: "org", userId: "admin", type: "wecom", config: { webhook: "https://qyapi.weixin.qq.com/send?key=MARK" } }).returning();
   const broken = (code: string): Answer => async () => { throw new TypeError("fetch failed", { cause: Object.assign(new Error("MARK"), { code }) }); };
   for (const [answer, test] of [
     [async () => Response.json({ errcode: 0 }), "ok"],
-    [async () => Response.json({ errcode: 93000, errmsg: "MARK" }), "errcode 93000"], [async () => Response.json({ errcode: "MARK" }), "errcode ?"],
-    [async () => new Response("MARK", { status: 404 }), "HTTP 404"], [broken("ENOTFOUND"), "no connection (ENOTFOUND)"],
+    [async () => Response.json({ errcode: 45009, errmsg: "MARK" }), "failed"], [async () => Response.json({ errcode: "MARK" }), "failed"],
+    [async () => new Response("MARK", { status: 404 }), "failed"], [broken("ENOTFOUND"), "failed"],
     [silent, "unsure"], [broken("UND_ERR_SOCKET"), "unsure"], [async () => new Response("MARK", { status: 502 }), "unsure"], [broken("CERT_HAS_EXPIRED"), "unsure"],
   ] as [Answer, string][]) {
     const { to } = await as(answer, () => settings.testChannel("org", form({ channelId: robot.id })));

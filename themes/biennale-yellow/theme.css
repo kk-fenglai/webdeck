@@ -11,7 +11,7 @@ html[data-theme="biennale-yellow"] {
   /* soft rule: the same ink at 20%, upstream's row separator */
   --by-soft: rgba(27, 37, 102, .2);
   /* the sun darkened for chart lines, the same hue; plain sun is invisible on parchment */
-  --by-sun-deep: #8F8A1A;
+  --by-sun-deep: #7A7500;
 
   --wd-bg: var(--by-paper);
   --wd-fg: var(--by-ink);
@@ -20,8 +20,8 @@ html[data-theme="biennale-yellow"] {
   --wd-surface: var(--by-paper-deep);
   --wd-stage: #D3CDBB;
   --wd-chart-1: var(--by-ink);
-  --wd-chart-2: #E26B4A;
-  --wd-chart-3: #8285A0;
+  --wd-chart-2: #C8471F;
+  --wd-chart-3: #6D7091;
   --wd-chart-4: var(--by-sun-deep);
   --wd-font: "Archivo", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
   --wd-serif: "Instrument Serif", "Noto Serif SC", "Songti SC", "SimSun", Georgia, serif;
@@ -225,7 +225,6 @@ html[data-theme="biennale-yellow"]:lang(zh) .slide.center blockquote + p { font-
   [data-theme="biennale-yellow"] body.wd-web[data-tone="b"] { --wd-web-bg: color-mix(in srgb, var(--by-paper) 50%, var(--by-paper-deep)); }
   [data-theme="biennale-yellow"] body.wd-web[data-tone="band"] {
     --wd-web-bg: var(--by-sun); --wd-web-muted: color-mix(in srgb, var(--by-ink) 85%, var(--by-sun)); --wd-web-line: rgba(27, 37, 102, .3);
-    --wd-chart-4: #8285A0;
   }
   [data-theme="biennale-yellow"] body.wd-web .slide {
     --wd-bg: var(--wd-web-bg); --wd-fg: var(--wd-web-fg); --wd-muted: var(--wd-web-muted); --by-soft: var(--wd-web-line);

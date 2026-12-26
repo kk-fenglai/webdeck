@@ -8,7 +8,7 @@ import { sheetsOf, wrongOnPaper } from "../verify-fit-free.ts";
 import * as now from "../../apps/web/lib/pages/frame.ts";
 import { pagePrivacyNote } from "../../apps/web/lib/privacy-note.ts";
 const pw = createRequire(new URL("../../apps/web/package.json", import.meta.url))("playwright-core") as typeof import("playwright-core"), wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const V: Record<string, typeof now> = { before: await import("/tmp/base/apps/web/lib/pages/frame.ts"), now };
+const V: Record<string, typeof now> = { before: await import("/tmp/main/apps/web/lib/pages/frame.ts"), now };
 const [mode, kind = "400", cpu = "4"] = process.argv.slice(2), ONE = ["--disable-features=IsolateSandboxedIframes,IsolateOrigins,site-per-process", "--disable-site-isolation-trials"];
 const para = (i: number) => `<p>w${i}; ordered goods leave the factory in time, and every one of them is inspected before that by two people of the customer</p>`;
 const html = (kind: string, img = "", head = "") => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">${head}<style>body{font:18px/1.6 sans-serif;margin:16px}img{max-width:100%}</style></head><body>${kind === "pictures" ? Array.from({ length: 10 }, (_, i) => `${para(i)}<img ${img} src="/img/${i}.jpg" width="2000" height="1500" style="height:auto">`).join("") + Array.from({ length: 30 }, (_, i) => para(i + 10)).join("") : Array.from({ length: +kind }, (_, i) => para(i)).join("")}</body></html>`;
@@ -22,8 +22,8 @@ const server = createServer((q, r) => {
 });
 await new Promise<void>((r) => server.listen(0, "127.0.0.1", r)); const O = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
 async function draw(b: Browser) { const p = await b.newPage(); for (let i = 0; i < 10; i++) pictures.push(Buffer.from((await p.evaluate((i) => { const c = document.createElement("canvas"); c.width = 2000; c.height = 1500; const x = c.getContext("2d")!; for (let k = 0; k < 60000; k++) { x.fillStyle = `hsl(${(k * 7 + i * 40) % 360} 60% ${30 + (k % 50)}%)`; x.fillRect((k * 7919) % 2000, (k * 104729) % 1500, 14, 14); } return c.toDataURL("image/jpeg", 0.8); }, i)).split(",")[1], "base64")); await p.close(); }
-const told = (p: Page) => p.waitForFunction(() => [...document.head.querySelectorAll("style")].some((s) => s.textContent!.startsWith("@page")), null, { timeout: 60000, polling: 200 });
-const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true };
+const told = (p: Page) => p.waitForFunction(() => [...document.head.querySelectorAll("style")].some((s) => /^@page.*#wd-unfinished\{display:none\}/.test(s.textContent!)), null, { timeout: 60000, polling: 200 });
+const phone = { viewport: { width: 820, height: 1180 }, screen: { width: 820, height: 1180 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
 const mid = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1], spread = (a: number[]) => `${mid(a)} (${Math.min(...a)}-${Math.max(...a)})`;
 
 if (mode === "time") {
@@ -51,7 +51,7 @@ if (mode === "time") {
 }
 if (mode === "requests") {
   { const b = await pw.chromium.launch(); await draw(b); await b.close(); }
-  const T: Record<string, [string, "chromium" | "firefox" | "webkit", object, object][]> = { chromium: [["Chrome, computer", "chromium", { channel: "chrome" }, { viewport: { width: 1280, height: 720 } }], ["Chrome, phone", "chromium", { channel: "chrome" }, phone]], firefox: [["Firefox, computer", "firefox", {}, { viewport: { width: 1280, height: 720 } }], ["Firefox that says touch, 390", "firefox", { firefoxUserPrefs: { "ui.primaryPointerCapabilities": 1, "ui.allPointerCapabilities": 1 } }, { viewport: phone.viewport }]], webkit: [["WebKit, computer", "webkit", {}, { viewport: { width: 1280, height: 720 } }], ["WebKit, phone", "webkit", {}, phone]] };
+  const T: Record<string, [string, "chromium" | "firefox" | "webkit", object, object][]> = { chromium: [["Chrome, computer", "chromium", { channel: "chrome" }, { viewport: { width: 1280, height: 720 } }], ["Chrome, tablet", "chromium", { channel: "chrome" }, phone]], firefox: [["Firefox, computer", "firefox", {}, { viewport: { width: 1280, height: 720 } }], ["Firefox that says touch", "firefox", { firefoxUserPrefs: { "ui.primaryPointerCapabilities": 1, "ui.allPointerCapabilities": 1 } }, { viewport: phone.viewport }]], webkit: [["WebKit, computer", "webkit", {}, { viewport: { width: 1280, height: 720 } }], ["WebKit, tablet", "webkit", {}, phone]] };
   for (const [name, type, o, view] of T[kind]) for (const lazy of ["", 'loading="lazy"']) for (which of ["before", "now"]) {
     const b = await pw[type].launch(o); source = html("pictures", lazy); hits = [];
     const p = await b.newPage(view), by = [0, 0]; p.on("request", (r) => { if (r.url().includes("/img/")) by[r.frame().parentFrame()?.parentFrame() ? 1 : 0]++; });

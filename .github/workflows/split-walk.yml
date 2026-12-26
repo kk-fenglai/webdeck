@@ -20,6 +20,7 @@ env:
 jobs:
   # The steps of check.yml, at the same time.
   check:
+    if: ${{ !endsWith(github.ref_name, '-ios') }}
     strategy: { fail-fast: false, matrix: { what: [build, "types and rules", tests, slides] } }
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04-arm
@@ -52,51 +53,37 @@ jobs:
         env: { DATABASE_URL: "postgres://build:build@127.0.0.1:1/none", SKIP_MIGRATE: 1 }
         run: node packages/deck/scripts/gen-runtime.mjs && git diff --exit-code --stat && cd apps/web && npx next build > /tmp/build.txt 2>&1 || { tail -40 /tmp/build.txt; exit 1; }
 
-  perf:
-    strategy:
-      fail-fast: false
-      matrix:
-        part: ["time 40 4", "time 40 6", "time 400 4", "time 400 6", "time 2000 4", "time 2000 6", "time pictures 4", "time pictures 6", requests chromium, requests firefox, requests webkit]
-    name: perf ${{ matrix.part }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    env: { P: "${{ matrix.part }}", BASE: c487583 }
-    steps:
-      - *checkout
-      - *node
-      - *install
-      - run: |
-          E=$(case "$P" in requests*) echo chromium ${P#requests };; *) echo chromium;; esac)
-          (node node_modules/playwright-core/cli.js install --with-deps --no-progress $E) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
-          node packages/deck/scripts/gen-runtime.mjs; git worktree add -q /tmp/base $BASE; cp -al node_modules /tmp/base/
-      - run: nproc; uptime; time timeout 400 node --import tsx scripts/split-walk/perf.mts $P; uptime
-
   walk:
+    if: ${{ !endsWith(github.ref_name, '-ios') }}
     strategy:
       fail-fast: false
       matrix:
-        part: [paper, "chrome 0", "chrome 1", "chrome 2", "firefox 0", "firefox 1", "firefox 2", "screen chromium", "screen firefox", "screen webkit", shots, cost, "break 0", "break 1", "break 2", "pic phone", "pic computer", "pic devices", "pic samples"]
+        part: ["paper", "chrome 0", "chrome 1", "chrome 2", "firefox 0", "firefox 1", "firefox 2", "screen chromium", "screen firefox", "screen webkit", "cost", "devices chrome 0", "devices chrome 1", "devices firefox 0", "devices firefox 1", "devices webkit 0", "devices webkit 1", "pic tablet", "pic computer", "pic devices", "round2 pdf", "round2 dialog chrome", "round2 dialog firefox", "round2 idle chrome", "round2 idle firefox", "round2 idle webkit", "perf time 40 4", "perf time 40 6", "perf time 400 4", "perf time 400 6", "perf time 2000 4", "perf time 2000 6", "perf time pictures 4", "perf time pictures 6", "perf requests chromium", "perf requests firefox", "perf requests webkit", "break 0", "break 1", "break 2", "break 3", "break 4", "break 5", "break 6", "break 7", "break 8", "break 9", "break 10", "break 11", "break 12", "break 13", "break 14", "break 15"]
     name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    env: { P: "${{ matrix.part }}", BASE: c487583 }
+    timeout-minutes: 18
+    env: { P: "${{ matrix.part }}", BASE: d7e9f0b }
     steps:
       - *checkout
       - *node
       - *install
       - name: browser
         run: |
-          E=$(case "$P" in *firefox*) echo firefox;; *webkit) echo webkit;; *) echo chromium;; esac)
-          (sudo apt-get update -q && sudo apt-get install -y -q poppler-utils xvfb && node node_modules/playwright-core/cli.js install --with-deps --no-progress $E) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          E=$(case "$P" in *firefox*) echo firefox;; *webkit*) echo webkit;; *) echo chromium;; esac)
+          get() { sudo timeout 60 apt-get update -q && sudo timeout 120 apt-get install -y -q poppler-utils xvfb && timeout 150 node node_modules/playwright-core/cli.js install --with-deps --no-progress $E; }
+          (get || { sudo pkill apt; sleep 5; sudo dpkg --configure -a; get; } || { sudo pkill apt; sleep 5; get; }) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
           node packages/deck/scripts/gen-runtime.mjs; git diff --exit-code --stat; mkdir -p /tmp/shots
-          git worktree add -q /tmp/base $BASE; cp -al node_modules /tmp/base/
+          git worktree add -q /tmp/base $BASE; cp -al node_modules /tmp/base/; git worktree add -q /tmp/main 3f97173; cp -al node_modules /tmp/main/
       - if: matrix.part == 'paper'
         run: |
-          node --import tsx scripts/split-walk/many.mts; e=$?; git show 11df327:apps/web/lib/pages/paper.ts > apps/web/lib/pages/paper.ts
-          echo "N as it was reviewed (11df327):"; node --import tsx scripts/split-walk/many.mts | sed 's/✗/N/'; git checkout -q -- apps; exit $e
+          node --import tsx scripts/split-walk/many.mts
       - if: startsWith(matrix.part, 'pic')
         run: time timeout 400 xvfb-run -a -s "-screen 0 1500x1300x24" node --import tsx scripts/split-walk/$(echo $P | sed 's/pic/pic.mts/')
-      - if: ${{ !startsWith(matrix.part, 'break') && !startsWith(matrix.part, 'pic') }}
+      - if: startsWith(matrix.part, 'round2') || startsWith(matrix.part, 'perf')
+        run: time timeout 840 xvfb-run -a -s "-screen 0 1500x1300x24" node --import tsx scripts/split-walk/${P%% *}.mts ${P#* }
+      - if: startsWith(matrix.part, 'devices')
+        run: time timeout 400 xvfb-run -a -s "-screen 0 1500x1300x24" node --import tsx scripts/split-walk/devices.mts ${P#devices }
+      - if: ${{ !startsWith(matrix.part, 'break') && !startsWith(matrix.part, 'pic') && !startsWith(matrix.part, 'devices') && !startsWith(matrix.part, 'round2') && !startsWith(matrix.part, 'perf') }}
         run: time timeout 500 xvfb-run -a -s "-screen 0 1500x950x24" node --import tsx scripts/split-walk/fp.mts $P
       - if: startsWith(matrix.part, 'break')
         run: |
@@ -104,17 +91,17 @@ jobs:
           import { createRequire } from "node:module"; import { freePages } from "./verify-fit-free.ts";
           const b = await createRequire(new URL("../apps/web/package.json", import.meta.url))("playwright-core").chromium.launch(), w = await freePages(b); console.log(w.slice(0, 3).map((x: string) => "   " + x.slice(0, 160)).join("\n") || "   nothing wrong"); await b.close(); process.exit(w.length ? 1 : 0);
           X
-          F=apps/web/lib/pages/paper.ts; G=apps/web/lib/pages/frame.ts; n=0
-          node --import tsx scripts/one.mts && echo "N intact: GREEN" || { echo "✗ intact: RED"; exit 1; }
-          out() { n=$((n+1)); [ $((n%3)) = ${P#break } ] || return 0; python3 - "$2" "$3" "$4" <<'Y' || { bad=1; return 0; }
+          F=apps/web/lib/pages/paper.ts; G=apps/web/lib/pages/frame.ts; H=apps/web/lib/pages/phone.ts; n=0
+          look() { node --import tsx --test apps/web/lib/pages/phone.test.ts apps/web/lib/pages/frame.test.ts > /tmp/u.txt 2>&1; u=$?; grep '^✖' /tmp/u.txt | sort -u | grep -v failing | head -2 | cut -c1-150; node --import tsx scripts/one.mts; o=$?; [ $u = 0 ] && [ $o = 0 ]; }
+          look && echo "N intact: GREEN" || { echo "✗ intact: RED"; exit 1; }
+          out() { n=$((n+1)); [ $((n%16)) = ${P#break } ] || return 0; python3 - "$2" "$3" "$4" <<'Y' || { bad=1; return 0; }
           import sys
           p,a,b=sys.argv[1:];s=open(p).read()
           if s.count(a)<1: print("✗ not found:",a); sys.exit(1)
           open(p,"w").write(s.replace(a,b,1))
           Y
-          if node --import tsx scripts/one.mts > /tmp/o.txt 2>&1; then echo "✗ without $1: still GREEN"; bad=1; else echo "N without $1: RED"; head -2 /tmp/o.txt; fi; git checkout -q -- apps; }
+          if look > /tmp/o.txt 2>&1; then echo "✗ without $1: still GREEN"; bad=1; else echo "N without $1: RED"; head -3 /tmp/o.txt; fi; git checkout -q -- apps; }
           out "the runtime" $G '`<script>${PAPER_RUNTIME}</script>`' '""'
-          out "the height in the page around" $G 'if(d.type==="wd:pages")return paper(d.pages,d.sheet);' ''
           out "opening what scrolls" $F 'scrolls=/auto|scroll/' 'scrolls=/never/'
           out "taking down bars" $F 'unpin(function(backs){' '(function(f){f([])})(function(backs){'
           out "settling the window's height" $F $'\nsettle();\nunpin' $'\nunpin'
@@ -124,9 +111,7 @@ jobs:
           out "showing what comes in" $F '[data-wd-show]{opacity:1!important' '[data-wd-show]{color:inherit'
           out "making a high picture smaller" $F 'if(r&&r.height>H)set' 'if(0)set'
           out "the page's own @page" $F 'if(!r.selectorText)own(r.style)' ''
-          out "making it again" $F 'dirty=true}).observe' '}).observe'
           out "what the reader typed" $F 't.setAttribute("value",e.value)' '0'
-          out "fitting what is wide" $F 'if(right>W+1)set(body' 'if(0)set(body'
           out "rows of cards" $F 'row(e).forEach(function(x){move(x,next)})' 'move(e,next)'
           out "a sheet for what is as high as the window" $F 'h>H*.9&&' 'false&&'
           out "asking whether the page made it as high" $F '&&screen(e)&&' '&&'
@@ -134,14 +119,107 @@ jobs:
           out "centred rows" $F 'if(h>H){' 'if(0){'
           out "reading anew after scaling" $F 'nodes.forEach(function(o){o.low=0});' ''
           out "reading what has come near" $F 'o.low<next+H/4' 'o.low<H'
-          M='var PICTURES=matchMedia("(hover: hover) and (pointer: fine)").matches'
-          out "sparing phones the pictures" $F "$M" 'var PICTURES=true'
-          out "pictures for those with a mouse" $F "$M" 'var PICTURES=false'
           out "copying where nothing loads" $F 'document.implementation.createHTMLDocument("").importNode(from,true)' 'from.cloneNode(true)'
-          out "saying what is missing" $F 'p.textContent=words' '0'
-          out "fetching when printing begins" $F 'addEventListener("beforeprint",fetchPictures);' ''
-          out "no words where there is no room" $F 'if(x[1]>72&&x[2]>32)p' 'p'
+          out "phones: the iPhone's name" $H '/iPhone|iPod/.test(ua)||' ''
+          out "phones: a line at 600 (at 500)" $H '<600&&' '<500&&'
+          out "phones: a line at 600 (at 900)" $H '<600&&' '<900&&'
+          out "phones: the small screen" $H 'Math.min(screen.width,screen.height)<600&&' ''
+          out "phones: the screen and not the window" $H 'Math.min(screen.width,screen.height)' 'Math.min(window.innerWidth,window.innerHeight)'
+          out "phones: Android" $H 'Android|OpenHarmony' 'OpenHarmony'
+          out "phones: HarmonyOS" $H 'Android|OpenHarmony' 'Android'
+          out "phones: the iPhone that calls itself a Mac" $H 'Macintosh|X11; Linux' 'X11; Linux'
+          out "phones: the Android phone that calls itself Linux" $H 'Macintosh|X11; Linux' 'Macintosh'
+          out "phones: never Windows" $H 'Macintosh|X11; Linux' 'Macintosh|X11; Linux|Windows'
+          out "phones: asking for the finger" $H '&&matchMedia("(pointer: coarse)").matches' ''
+          out "phones: saying so in the page around" $H $'\nask();' $'\n'
+          out "phones: asking again in the page around" $H 'addEventListener("resize",ask);' ''
+          out "phones: hiding the page" $H 'body>:not(#wd-phone){display:none!important}' ''
+          out "phones: hiding the sentence on the screen" $H '#wd-phone{display:none}' '#wd-phone{color:#000}'
+          out "phones: showing the sentence" $H '#wd-phone{display:block;' '#wd-phone{'
+          out "phones: the address without its secrets" $H 'location.origin+location.pathname' 'location.href'
+          out "phones: the page's language" $H 'zh = isZh(lang)' 'zh = false'
+          out "phones: stopping a copy half way" $F 'todo=null;[ready' '[ready'
+          out "phones: the body in the flow, for Safari" $H 'position:static!important;' ''
+          out "phones: no margin for the browser's header" $H '@page{margin:0}' ''
+          out "phones: asking again in the page" $F 'device();addEventListener("resize",device);' 'device();'
+          out "the height in the page around" $G 'if(d.type==="wd:pages")return paper(d.pages,d.sheet,d.whole);' ''
+          out "copying what a script changes" $F $'\nremake()\n}).observe' $'\n}).observe'
+          out "copying what is typed" $F 'lacks();remake()},true)' 'lacks()},true)'
+          out "saying at once that typing is missing" $F 'dirty=true;lacks();remake()' 'dirty=true;remake()'
+          out "saying at once that content is missing" $F 'if(list.filter(matters).length||out)lacks();' ''
+          out "seeing what is shown without a new letter" $F '.length||out)' '.length)'
+          out "letting clocks and slides be" $F 'return !turning(e,byReader(),e.textContent)' 'return true'
+          out "letting slides be that are shown in turn" $F 'if(!e.parentElement||!turning(e.parentElement,byReader(),e.parentElement.innerText||""))out=true' 'out=true'
+          out "seeing that a page grows" $F 'long<=t.had+8' 'true'
+          out "one copy at a time" $F '||coming&&Date.now()-since<70000' ''
+          out "starting though a picture never answers" $F 'setTimeout(opened,${PATIENCE});' ''
+          out "ending though a picture never answers" $F 'late=setTimeout(begin,${PATIENCE});' ''
+          out "doing it over for a late picture" $F 'if(d.late){' 'if(d.late){return;'
+          out "fitting what is wide" $F 'if(right<=W+1||!turns)return done();' 'return done();'
+          out "no floor for a page" $F 'z*=W/right;' 'z=Math.max(.3,z*W/right);'
+          out "no floor for what scrolls" $F 'var z=e.clientWidth/e.scrollWidth' 'var z=Math.max(.3,e.clientWidth/e.scrollWidth)'
+          out "a sheet more for what is missing" $F 'Math.min(pages+1,' 'Math.min(pages,'
+          out "printing the page itself while something is missing" $F 'on=ready&&!behind' 'on=ready'
+          out "the line on paper" $F '#wd-unfinished{display:block;' '#wd-unfinished{'
+          out "no line when it is whole" $G '#wd-unfinished{display:none}' ''
+          out "room for the line" $F 'top:${UNFINISHED}px!important;' ''
+          out "the page a little smaller below the line" $F 'transform:scale(.93);' ''
+          out "phones: no copy" $F 'if(!document.body||phone||' 'if(!document.body||'
+          out "phones: a copy when it is opened" $F 'if(!phone)return remake();' 'if(!phone)return;'
+          out "phones: dropping the copy when it is closed" $F '[ready,coming,spare,edges,style].forEach(function(x){if(x)x.remove()});' ''
           exit ${bad:-0}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() && (matrix.part == 'shots' || startsWith(matrix.part, 'pic') || startsWith(matrix.part, 'chrome') || startsWith(matrix.part, 'firefox')) }}
+        if: ${{ !cancelled() && (startsWith(matrix.part, 'devices') || startsWith(matrix.part, 'pic') || startsWith(matrix.part, 'round2') || startsWith(matrix.part, 'chrome') || startsWith(matrix.part, 'firefox')) }}
         with: { name: "out ${{ matrix.part }}", path: /tmp/shots, retention-days: 7, if-no-files-found: ignore }
+
+  android:
+    if: ${{ !endsWith(github.ref_name, '-ios') }}
+    strategy:
+      fail-fast: false
+      matrix: { include: [{ name: phone, profile: pixel_7 }, { name: foldable, profile: pixel_fold }, { name: tablet-11, profile: pixel_tablet }] }
+    name: android ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm; node packages/deck/scripts/gen-runtime.mjs
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q poppler-utils > /dev/null
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH; I="system-images;android-35;google_apis;x86_64"
+          yes | sdkmanager --install "$I" emulator platform-tools > /tmp/sdk.txt 2>&1 || tail /tmp/sdk.txt
+          export ANDROID_AVD_HOME=$RUNNER_TEMP/avd; mkdir -p "$ANDROID_AVD_HOME"; echo no | avdmanager create avd -n t -k "$I" -d "${{ matrix.profile }}"
+          nohup emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > /tmp/emu.txt 2>&1 &
+          timeout 400 sh -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done' || { tail -20 /tmp/emu.txt; exit 1; }; sleep 25
+          timeout 500 node --import tsx scripts/split-walk/real.mts android ${{ matrix.name }}
+      - &keep
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "out ${{ matrix.name || matrix.mac }}", path: /tmp/shots, retention-days: 7, if-no-files-found: ignore }
+  ios:
+    if: ${{ endsWith(github.ref_name, '-ios') }}
+    strategy: { fail-fast: false, matrix: { mac: [macos-latest, macos-15] } }
+    name: ios ${{ matrix.mac }}
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - run: node packages/deck/scripts/gen-runtime.mjs; node --import tsx scripts/split-walk/real.mts ios "iPhone 17 Pro"
+      - *keep
+  often:
+    if: ${{ endsWith(github.ref_name, '-often') }}
+    strategy: { fail-fast: false, matrix: { n: [0, 1, 2, 3] } }
+    name: often ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - run: |
+          (node node_modules/playwright-core/cli.js install --with-deps --no-progress webkit) > /tmp/b.txt 2>&1 || { tail -20 /tmp/b.txt; exit 1; }
+          node packages/deck/scripts/gen-runtime.mjs; git worktree add -q /tmp/base d97c42c; cp -al node_modules /tmp/base/
+          timeout 420 node --import tsx scripts/split-walk/often.mts

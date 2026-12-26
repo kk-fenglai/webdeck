@@ -471,13 +471,13 @@ test("a link sends sixty alerts of openings and sixty of clicks in an hour, each
     assert.deepEqual(alerts.filter((a) => a.status === "skipped").map((a) => [a.error, a.channel]), Array.from({ length: 22 }, () => ["too-many", "-"]));
     assert.deepEqual([...new Set(alerts.filter((a) => a.status !== "skipped").map((a) => a.status))], ["sent"]);
 
-    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { markup } = await import("./test-markup");
     const { AnalyticsPanel } = await import("../app/(studio)/slides/[id]/analytics-panel");
     const cookies = new ResponseCookies(new Headers());
     const request = { type: "request", phase: "action", headers: new Headers({ "accept-language": "zh-CN" }), cookies, mutableCookies: cookies, userspaceMutableCookies: cookies };
-    const shown = await workAsyncStorage.run({ route: "/slides", incrementalCache: {} } as never, () => workUnitAsyncStorage.run(request as never, async () => renderToStaticMarkup(await AnalyticsPanel({ deck, pub, slideTitles: [] }))));
+    const shown = await workAsyncStorage.run({ route: "/slides", incrementalCache: {} } as never, () => workUnitAsyncStorage.run(request as never, async () => markup(await AnalyticsPanel({ deck, pub, slideTitles: [] }))));
     assert.match(shown, /一小时内提醒太多，没有发送/);
-    assert.doesNotMatch(shown, /已合并/);
+    assert.doesNotMatch(shown, /刚提醒过/);
 
     sent = [];
     wait(HOUR + MINUTE);
