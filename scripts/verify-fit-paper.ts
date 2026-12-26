@@ -135,7 +135,8 @@ export async function paper(page: Page): Promise<string[]> {
     }
     boxes(shown);
     dispatchEvent(new Event("afterprint"));
-    if (deck.outerHTML !== was || document.querySelectorAll("style").length !== styles) wrong.push("paper: printing leaves something behind in the page");
+    // a slide that has to begin at its top may go on doing so
+    if (deck.outerHTML.replaceAll(" wd-top", "") !== was || document.querySelectorAll("style").length !== styles) wrong.push("paper: printing leaves something behind in the page");
     // the most that fits in each: the lines end above the foot, and the box around them does not
     const tight = [["code", "code"], ["columns", ".col ul"], ["table", "tbody"]].map(([name, what]) => {
       const n = fits + names.indexOf(name), s = document.querySelectorAll<HTMLElement>(".slide")[n];

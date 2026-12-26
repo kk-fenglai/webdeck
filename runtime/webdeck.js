@@ -133,6 +133,15 @@
     }
     return out;
   }
+  /** The same, once the slide starts at its top. What a theme centres or puts at the bottom goes past the top edge when there is
+      too much of it, where nobody can scroll to: such a slide begins with its first line instead, and may fit then. */
+  function fromTop(s) {
+    s.classList.remove("wd-top");
+    var all = parts(s);
+    if (!all.some(function (p) { return p.top < -1 && !placed(p.owner, s); })) return all;
+    s.classList.add("wd-top");
+    return parts(s);
+  }
   // placed by hand, such as a footnote at the bottom edge: it is where its author wants it
   function placed(e, s) {
     for (; e && e !== s; e = e.parentElement) if (/absolute|fixed/.test(getComputedStyle(e).position)) return true;
@@ -205,7 +214,7 @@
   function unfit() {
     return laidOut(function () {
       return slides.map(function (s, i) {
-        var all = parts(s), below = firstBelow(s, foot(s), all);
+        var all = fromTop(s), below = firstBelow(s, foot(s), all);
         return { slide: i + 1, below: below && { what: below.what, text: below.text }, wide: firstWide(s, all) };
       }).filter(function (u) { return u.below !== null || u.wide !== null; });
     });
@@ -282,7 +291,7 @@
     var set = { id: "wd-set" + Date.now(), nodes: [], pages: slides.length };
     laidOut(function () {
       // a slide that fits, but whose box does not, is one page
-      var long = slides.map(function (s) { return !!firstBelow(s, foot(s)); });
+      var long = slides.map(function (s) { return !!firstBelow(s, foot(s), fromTop(s)); });
       printed = slides.filter(function (s, i) { return long[i] || squeezes(s) || lowBoxes(s, foot(s)).length; }).map(function (s) {
         var limit = foot(s), pages = [firstPage(s, set)], more = long[slides.indexOf(s)];
         function cut(n) { var next = more && pages.length < 99 && goOn(pages[n], limit); if (next) pages.splice(n + 1, 0, next); }

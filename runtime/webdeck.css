@@ -68,6 +68,8 @@ html.wd-measuring .slide > pre { flex-shrink: 0; }
   background: var(--wd-accent); border-radius: 4px;
 }
 .slide.center { justify-content: center; align-items: center; text-align: center; }
+/* its first line would be above the top edge (fromTop) */
+.slide.wd-top { justify-content: flex-start !important; }
 .slide.split { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-content: start; }
 .slide.split > h2 { grid-column: 1 / -1; margin-bottom: 0; }
 
