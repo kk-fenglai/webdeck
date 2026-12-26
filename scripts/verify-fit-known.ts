@@ -7,10 +7,6 @@ const CHARTS: Record<string, Record<string, Record<"present" | "web", number[]>>
   "light": {
     "3-4": { present: [0.049, 0.049, 0.049, 0.049], web: [0.049, 0.049, 0.049, 0.049, 0.049] },
   },
-  "signal": {
-    "2-3": { present: [0.084, OK, OK, 0.084], web: [0.084, OK, OK, 0.084, 0.084] },
-    "2-4": { present: [0.071, 0.045, 0.045, 0.071], web: [0.071, 0.045, 0.045, 0.071, 0.071] },
-  },
   // Four greys, which is what this theme is. To be 0.1 apart one of them would have to be olive. Its lines are also dashed, each in its own way.
   "monochrome": {
     "1-2": { present: [0.096, 0.096, 0.096, 0.096], web: [0.096, 0.079, 0.096, 0.096, 0.096] },
