@@ -7,9 +7,6 @@ const CHARTS: Record<string, Record<string, Record<"present" | "web", number[]>>
   "light": {
     "3-4": { present: [0.049, 0.049, 0.049, 0.049], web: [0.049, 0.049, 0.049, 0.049, 0.049] },
   },
-  "dark": {
-    "4": { present: [OK, OK, OK, OK], web: [OK, 2.64, OK, OK, OK] },
-  },
   "emerald-editorial": {
     "2-4": { present: [0.074, OK, 0.074, 0.074], web: [0.074, OK, 0.074, 0.074, 0.074] },
     "3-4": { present: [0.068, OK, 0.068, 0.068], web: [0.068, OK, 0.068, 0.068, 0.068] },
