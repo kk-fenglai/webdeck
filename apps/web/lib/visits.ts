@@ -2,7 +2,7 @@
 // reader's own word, so none of it says which visit it is about or who the reader is.
 import { after } from "next/server";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { clientIp } from "@/lib/client-ip";
+import { clientIp, viaProxy } from "@/lib/client-ip";
 import { rateLimit } from "@/lib/connector/limits";
 import { db, withTransaction, type Db, type Tx } from "@/lib/db";
 import { events, visitors, visits } from "@/lib/db/schema";
@@ -37,8 +37,10 @@ const visitOf = async (exec: Db | Tx, id: string) =>
 export async function recordBeacon(publicationId: string, id: string, body: Beacon, h: Headers, reader: { email: string | null } | null): Promise<200 | 403 | 429> {
   if (!perVisit(id).ok) return 429;
   const vid = body.vid.slice(0, 64);
-  const country = h.get("x-vercel-ip-country") ?? h.get("cf-ipcountry") ?? null;
-  const city = h.get("x-vercel-ip-city") ? decodeURIComponent(h.get("x-vercel-ip-city")!) : null;
+  // the host in front would name the place of our proxy, and only visitors in mainland China are sent there
+  const proxied = viaProxy(h);
+  const country = proxied ? "CN" : h.get("x-vercel-ip-country") ?? h.get("cf-ipcountry") ?? null;
+  const city = !proxied && h.get("x-vercel-ip-city") ? decodeURIComponent(h.get("x-vercel-ip-city")!) : null;
   const ua = h.get("user-agent");
   const device = deviceFromUA(ua);
   const now = new Date();

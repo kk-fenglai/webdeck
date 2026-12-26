@@ -500,6 +500,24 @@ test("a reader's IP address gets into no table, no log and no answer", async () 
   assert.doesNotMatch(JSON.stringify(rows) + printed.join("\n") + thrown + p.html + sent.map((s) => s.body).join(), /203\.0\.113\.99/);
 });
 
+test("a visit through our own proxy is one from China without a city, any other is from where Vercel says, and neither secret nor address is kept", async () => {
+  process.env.PROXY_SECRET = "made-up-for-this-test";
+  try {
+    const place = { "x-forwarded-for": "192.0.2.1", "x-vercel-ip-country": "HK", "x-vercel-ip-city": "Hong%20Kong", "x-allpage-visitor": "203.0.113.99" };
+    for (const [secret, country, city] of [["made-up-for-this-test", "CN", null], ["wrong", "HK", "Hong Kong"], [null, "HK", "Hong Kong"]] as const) {
+      const { pub, slug } = await published();
+      const p = await open(browser({ ...place, ...(secret ? { "x-allpage-proxy": secret } : {}) }), slug);
+      await p.wait(5_000);
+      await p.close();
+      assert.deepEqual([...new Set(p.statuses)], [200]);
+      const { people, opens } = await recorded(pub.id);
+      assert.deepEqual([...people, ...opens].map((r) => [r.country, r.city]), [[country, city], [country, city]], String(secret));
+      const rows = await Promise.all([visitors, visits, events, notifications].map((t) => db.select().from(t)));
+      assert.doesNotMatch(JSON.stringify(rows) + printed.join("\n") + p.html + sent.map((s) => s.body).join(), /203\.0\.113\.99|made-up-for-this-test/);
+    }
+  } finally { delete process.env.PROXY_SECRET; }
+});
+
 // ---------- pages opened before the release ----------
 
 test("a page opened before the release still adds to its own visit, and starts none", async () => {
