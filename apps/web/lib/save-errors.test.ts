@@ -80,7 +80,7 @@ const KINDS: Record<"slides" | "page", () => Promise<Made>> = {
     }, {
       draft: async function* () { yield html("MARK-page"); yield end; }, rewrite: async function* () { yield html("MARK-page"); await before?.(); yield end; },
       edit: async () => ({ mode: "rewrite", edits: [], reply: "", replyLang: null, usage: null }),
-      resolveImages: async (r) => ({ html: r.html, generated: 0, uploaded: 0, leftover: 0, failed: 0 }),
+      resolveImages: async (r) => ({ html: r.html, generated: 0, uploaded: 0, leftover: 0, over: 0, failed: 0 }),
       save: createPageVersion, acquire: async () => true, release: async () => {}, log: logRun, cards: async () => [],
       current: async () => { const { deck } = await stored(row.id); const [v] = await db.select().from(deckVersions).where(eq(deckVersions.id, deck.currentVersionId!)); return { versionId: v.id, html: v.html }; },
       holder: async () => null, clock: { now: Date.now, deadline: () => new AbortController().signal },

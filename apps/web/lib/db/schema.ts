@@ -392,6 +392,11 @@ export const generations = pgTable("generations", {
   model: text("model"),
   inputTokens: integer("input_tokens"),
   outputTokens: integer("output_tokens"),
+  /** of the input tokens: read from the provider's cache, and stored in it. null when the provider did not say */
+  cacheReadTokens: integer("cache_read_tokens"),
+  cacheWriteTokens: integer("cache_write_tokens"),
+  /** what the provider charged for the run, in millionths of a US dollar; null when it did not say */
+  costMicros: integer("cost_micros"),
   durationMs: integer("duration_ms"),
   status: text("status").$type<"ok" | "failed">().notNull(),
   error: failure("error"),

@@ -22,7 +22,7 @@ test("mock edit recolours the heading and applies again to its own result", asyn
   for await (const part of draftPage(turn)) if (typeof part === "string") out += part;
   let html = extractDocument(out)!;
   for (let i = 0; i < 2; i++) {
-    const answer = await editPage({ ...turn, html });
+    const answer = await editPage({ pageId: "p", ...turn, html });
     assert.equal(answer.mode, "patch");
     const applied = answer.mode === "patch" ? applyEdits(html, answer.edits) : null;
     assert.ok(applied?.ok);
