@@ -1,0 +1,301 @@
+diff --git a/apps/web/app/(admin)/slides/actions.ts b/apps/web/app/(admin)/slides/actions.ts
+index 10b54e4..fc9735a 100644
+--- a/apps/web/app/(admin)/slides/actions.ts
++++ b/apps/web/app/(admin)/slides/actions.ts
+@@ -166,7 +166,7 @@ export type SavedDraft = { markdown: string; mark: string; changedAt: string };
+ /** `latest` comes with a refusal because the draft is another one by now; `busy` with one because an AI turn holds it. */
+ export type TextSaved = { ok: true; value: SavedDraft } | { ok: false; error: Message; latest?: SavedDraft; busy?: boolean };
+ 
+-const invalidText = (markdown: string) => !markdown.trim() || markdown.length > 400_000;
++const invalidText = (markdown: string) => markdown.length > 400_000;
+ 
+ /**
+  * Saves text edited in the studio over the draft `base` marks, and over no other: a draft changed meanwhile comes back
+diff --git a/apps/web/components/home/composer.tsx b/apps/web/components/home/composer.tsx
+index 7871834..1f840ad 100644
+--- a/apps/web/components/home/composer.tsx
++++ b/apps/web/components/home/composer.tsx
+@@ -3,7 +3,7 @@ import { UserError } from "@/lib/errors";
+ import { attachFile, uploadProblem } from "@/lib/upload-client";
+ import Link from "next/link";
+ import { useRouter } from "next/navigation";
+-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
++import { Fragment, useEffect, useRef, useState, useSyncExternalStore } from "react";
+ import { ArrowUp, Plus, X } from "lucide-react";
+ import { useLang, useT } from "@/components/i18n";
+ import { provisionalTitle, saveFirstTurn, type FirstTurn } from "@/lib/first-turn";
+@@ -13,6 +13,7 @@ import { UPLOAD_ACCEPT } from "@/lib/extract/formats";
+ import { startReport } from "@/app/(admin)/slides/actions";
+ import { startPage } from "@/app/(admin)/pages/actions";
+ import { getTheme } from "@webdeck/deck";
++import { NewProjectButton } from "@/components/shell/new-project";
+ import { Dialog } from "@/components/studio/dialog";
+ import { ThemeGrid } from "@/components/theme-grid";
+ import { GrowingTextarea } from "@/components/growing-textarea";
+@@ -144,7 +145,7 @@ export function Composer({ userId, space, ai, brand, defaultTheme }: { userId: s
+       {ai === "down" && <p id="ai-unavailable" className="note-warn mb-3">{t(MAY_FAIL)}</p>}
+       {ai === "unconfigured" && (
+         <p id="ai-unavailable" className="note-warn mb-3">
+-          {t("AI 暂时用不了，现在不能生成。这不是你的问题，请稍后再来；如果一直这样，请联系技术支持。")}
++          {t("AI 暂时用不了，请稍后再来；如果一直这样，请联系技术支持。你也可以{write}。").split("{write}").map((words, i) => <Fragment key={i}>{i > 0 && <NewProjectButton className="link">{t("新建工程自己写")}</NewProjectButton>}{words}</Fragment>)}
+           {keepsText && <span className="block">{t("你写的文字会保留在这个浏览器里，文件到时需要重新添加。")}</span>}
+         </p>
+       )}
+diff --git a/apps/web/components/slides-studio.tsx b/apps/web/components/slides-studio.tsx
+index 3bf7260..e3944ad 100644
+--- a/apps/web/components/slides-studio.tsx
++++ b/apps/web/components/slides-studio.tsx
+@@ -1,7 +1,7 @@
+ "use client";
+ import { useRouter } from "next/navigation";
+ import { flushSync } from "react-dom";
+-import { useEffect, useMemo, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
++import { useEffect, useMemo, useRef, useState, useTransition, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
+ import { Check, Play, Send, Trash2 } from "lucide-react";
+ import { buildDeck, wordsFor, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
+ import type { Unfit } from "@/components/deck-preview";
+@@ -37,7 +37,7 @@ import type { InternalColumns } from "@/lib/slides/internal-choice";
+ import { STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
+ import type { LockView } from "@/lib/pages/lock";
+ import { can } from "@/lib/slides/permissions-core";
+-import { beforeComposing, boxNow, boxText, caretAfter, caretSlide, endComposing, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
++import { beforeComposing, boxNow, boxText, caretAfter, caretSlide, endComposing, onBlankSlide, plainMarkdown, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
+ import { removeSlide, reportSlides } from "@/lib/slides/turn";
+ import { kindOf, type StepKind, type Way } from "@/lib/slides/undo-record";
+ import { UserError } from "@/lib/errors";
+@@ -292,7 +292,6 @@ export function SlidesStudio(props: StudioProps) {
+     selectCaret(next.typed, box.selectionStart);
+   };
+   const editSlide = (box: HTMLTextAreaElement, { isComposing, inputType = "", data }: InputEvent) => {
+-    if (target >= slides.length) return;
+     const was = boxText(typed, slides, target);
+     // from the browser's menu: it says what is wanted, the text is the studio's
+     if (inputType === "historyUndo" || inputType === "historyRedo") move(inputType === "historyUndo" ? "undo" : "redo");
+@@ -327,7 +326,8 @@ export function SlidesStudio(props: StudioProps) {
+     if (inBox) showCaret(el, caretAfter(step.slide === null || step.slide === target ? was : slides[step.slide] ?? "", el.value));
+     return true;
+   };
+-  useUndoKeys(move, canEdit && canDownload && slides.length > 0);
++  const undoable = canEdit && canDownload && (slides.length > 0 || draft.none("redo") === null);
++  useUndoKeys(move, undoable);
+   const keyInBox = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+     const way = wayOf(e);
+     // the browser itself takes back what an input method composes
+@@ -335,6 +335,29 @@ export function SlidesStudio(props: StudioProps) {
+     e.preventDefault();
+     move(way);
+   };
++  /** Puts `next` into the box, the caret at `caret`. */
++  const putInBox = (el: HTMLTextAreaElement, next: string, caret: number) => {
++    flushSync(() => intoSlides(Object.assign(el, { value: next }), typeText(markdown, typed, target, next), "whole"));
++    el.focus();
++    showCaret(el, caret);
++  };
++  /** Plain text pasted onto a slide with nothing on it keeps every character. */
++  const pasteInBox = (e: ClipboardEvent<HTMLTextAreaElement>) => {
++    const el = e.currentTarget, { selectionStart: from, selectionEnd: to, value } = el, text = e.clipboardData.getData("text/plain");
++    if (el.readOnly || from !== to || !text.trim() || !onBlankSlide(value, from)) return;
++    e.preventDefault();
++    const put = plainMarkdown(text);
++    putInBox(el, value.slice(0, from) + put + value.slice(from), from + put.length);
++  };
++  /** A new slide behind the caret, or at the end when the caret is not in the box. */
++  const addBreak = () => {
++    const el = textBox.current;
++    if (!el) return;
++    const at = document.activeElement === el ? el.selectionStart : el.value.length;
++    const before = `${el.value.slice(0, at).trimEnd()}\n\n---\n\n`;
++    if (before.trim() !== "---") putInBox(el, before + el.value.slice(at).trimStart(), before.length);
++  };
++  const writeByHand = (openTools: () => void) => { flushSync(() => { setPanel("text"); openTools(); }); textBox.current?.focus(); };
+   /** The box shows the selected slide as it is saved again once the person is done with it. Another window in front is not that. */
+   const leaveBox = (box: HTMLTextAreaElement) => {
+     if (document.activeElement === box) return;
+@@ -596,7 +619,7 @@ export function SlidesStudio(props: StudioProps) {
+   );
+ 
+   const whyRefused = refusedWay && refusedWay.over === markdown ? whyNotUndo(refusedWay.way) : null;
+-  const undoButtons = canEdit && canDownload && slides.length > 0 ? <UndoButtons why={whyNotUndo} onMove={move} /> : null;
++  const undoButtons = undoable ? <UndoButtons why={whyNotUndo} onMove={move} /> : null;
+   const notes = [
+     whyRefused && <WhyNot key="undo" why={whyRefused} onClose={() => setRefusedWay(null)} />,
+     notice && !dialog && <p key="notice" role="status" className="note bg-background">{t(notice.key, notice.vars)}</p>,
+@@ -630,7 +653,7 @@ export function SlidesStudio(props: StudioProps) {
+ 
+   const assets = sourceList({ sources, canEdit, writing: generating, of: "slides" });
+ 
+-  const textBody = slides.length === 0 ? (
++  const textBody = slides.length === 0 && !editable ? (
+     <p className="px-4 pt-1 text-sm text-muted">{t("还没有页面")}</p>
+   ) : (
+     <div className="flex h-full flex-col">
+@@ -645,11 +668,12 @@ export function SlidesStudio(props: StudioProps) {
+       </div>
+       {whyRefused && <div className="px-4 pb-2 lg:hidden"><WhyNot why={whyRefused} onClose={() => setRefusedWay(null)} /></div>}
+       <textarea ref={textBox} value={boxText(typed, slides, target)} onChange={(e) => editSlide(e.target, e.nativeEvent as InputEvent)} onKeyDown={keyInBox}
++        onPaste={pasteInBox}
+         onCompositionStart={(e) => { overSelection.current = e.currentTarget.selectionStart !== e.currentTarget.selectionEnd; setTyped(startComposing(typed, slides, target)); }} onCompositionEnd={(e) => composed(e.currentTarget)} onBlur={(e) => leaveBox(e.currentTarget)}
+-        readOnly={!editable || locked} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
++        readOnly={!editable || locked} spellCheck={false} placeholder={slides.length ? undefined : t("在这里写，或粘贴写好的文字。")} aria-label={t("第 {n} 页", { n: target + 1 })}
+         className="min-h-[240px] flex-1 resize-none border-y border-line bg-background px-4 py-3 text-sm leading-[1.6] tabular-nums outline-none" />
+       <p className="shrink-0 px-4 py-3 text-xs leading-5 text-muted">
+-        <span className="text-text">---</span> {t("分页")} · <span className="text-text">&lt;!-- .class: cover --&gt;</span> {t("封面")} · <span className="text-text">[[待补充: E0 认证]]</span> {t("高亮占位")} · <span className="text-text">{"{{src: 目录.pdf p.12}}"}</span> {t("来源标签")} · <span className="text-text">???</span> {t("之后是备注")}
++        <button type="button" disabled={!editable || locked} className="link text-text" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={addBreak}>--- {t("分页")}</button> · <span className="text-text"># </span>{t("标题@mark")} · <span className="text-text">&lt;!-- .class: cover --&gt;</span> {t("封面")} · <span className="text-text">[[待补充: E0 认证]]</span> {t("高亮占位")} · <span className="text-text">{"{{src: 目录.pdf p.12}}"}</span> {t("来源标签")} · <span className="text-text">???</span> {t("之后是备注")}
+       </p>
+     </div>
+   );
+@@ -727,7 +751,7 @@ export function SlidesStudio(props: StudioProps) {
+         actions={actions}
+         pages={{ titles: build.slideTitles, current, onSelect: setSelected }}
+         assets={assets}
+-        canvas={
++        canvas={(openTools) =>
+           <Canvas html={shown.html} mode={mode} onMode={setMode} tools={undoButtons} current={current} onSelect={setSelected}
+             notes={<>
+               {progress && build.slides > 0 && <CanvasTurn turn={progress} />}
+@@ -737,7 +761,7 @@ export function SlidesStudio(props: StudioProps) {
+             edit={editable ? { source: shown.md, onSource: editInPreview, locked, undo: () => move("undo"), redo: () => move("redo"), reveal, save: () => void draft.save(), data: () => setPanel("data") } : undefined}
+             empty={build.slides ? undefined : (
+               asking && canEdit ? <AskInternal turn={asking} internal={internal} onStart={(include) => void start(include)} />
+-                : <EmptyCanvas status={progress} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
++                : <EmptyCanvas status={progress} last={last} error={turnError} canEdit={canEdit} onRetry={retry} onWrite={editable ? () => writeByHand(openTools) : undefined} />
+             )} onFit={canEdit && !generating ? setUnfit : undefined} visit={visit} />
+         }
+         panels={panels}
+diff --git a/apps/web/components/studio/canvas-state.tsx b/apps/web/components/studio/canvas-state.tsx
+index b997379..138fc68 100644
+--- a/apps/web/components/studio/canvas-state.tsx
++++ b/apps/web/components/studio/canvas-state.tsx
+@@ -1,4 +1,5 @@
+ "use client";
++import { Fragment } from "react";
+ import { useLang, useT } from "@/components/i18n";
+ import type { StudioMessage } from "@/components/slides-studio";
+ import { TurnStatus, type TurnProgress } from "@/components/turn-status";
+@@ -24,14 +25,18 @@ export function CanvasTurn({ turn }: { turn: TurnProgress }) {
+ }
+ 
+ /** What the main view shows while the page has no content: the step in progress, how the last turn ended, or how to start. */
+-export function EmptyCanvas({ status, last, error, canEdit, onRetry }: {
++export function EmptyCanvas({ status, last, error, canEdit, onRetry, onWrite }: {
+   status: TurnProgress | null;
+   last: LastMessage | undefined;
+   error: Message | null;
+   canEdit: boolean;
+   onRetry: (m: StudioMessage) => void;
++  /** Opens the box for writing without the AI. */
++  onWrite?: () => void;
+ }) {
+   const t = useT();
++  const write = onWrite && <button type="button" className="link text-text" onClick={onWrite}>{t("自己写")}</button>;
++  const withWrite = (sentence: string) => sentence.split("{write}").map((words, i) => <Fragment key={i}>{i > 0 && write}{words}</Fragment>);
+   return (
+     <div className="m-auto max-w-[520px] px-6 text-center text-base text-muted">
+       {status ? (
+@@ -41,11 +46,11 @@ export function EmptyCanvas({ status, last, error, canEdit, onRetry }: {
+         </>
+       ) : (
+         !canEdit ? t("还没有内容。")
+-          : last?.failed ? <UnfinishedTurn last={last} error={error} onRetry={onRetry} />
++          : last?.failed ? <><UnfinishedTurn last={last} error={error} onRetry={onRetry} />{write && <p className="mt-3">{withWrite(t("也可以{write}。"))}</p>}</>
+           : last ? <p className="whitespace-pre-wrap text-text">{last.content}</p>
+           : <>
+-              <span className="max-lg:hidden">{t("还没有内容。在右边说一句话，或拖入文件。")}</span>
+-              <span className="lg:hidden">{t("还没有内容。点右上角的对话图标，说一句话或添加文件。")}</span>
++              <span className="max-lg:hidden">{withWrite(t(onWrite ? "还没有内容。在右边说一句话，或拖入文件，也可以{write}。" : "还没有内容。在右边说一句话，或拖入文件。"))}</span>
++              <span className="lg:hidden">{withWrite(t(onWrite ? "还没有内容。点右上角的「工具」，说一句话或添加文件，也可以{write}。" : "还没有内容。点右上角的对话图标，说一句话或添加文件。"))}</span>
+             </>
+       )}
+     </div>
+diff --git a/apps/web/components/studio/studio-shell.tsx b/apps/web/components/studio/studio-shell.tsx
+index e94c04e..2bf20c3 100644
+--- a/apps/web/components/studio/studio-shell.tsx
++++ b/apps/web/components/studio/studio-shell.tsx
+@@ -31,7 +31,8 @@ export function StudioShell({ back, title, subtitle, actions, pages, assets, can
+   /** Slide titles for the left list; left out for a page that has no slides, where the left pane holds only its sources. */
+   pages?: { titles: string[]; current: number | null; onSelect: (i: number) => void };
+   assets?: ReactNode;
+-  canvas: ReactNode;
++  /** Given a way to open the tool panels, which on a phone are a closed drawer. */
++  canvas: ReactNode | ((openTools: () => void) => ReactNode);
+   panels: { key: PanelKey; label: string; body: ReactNode }[];
+   panel: PanelKey;
+   onPanel: (k: PanelKey) => void;
+@@ -102,7 +103,7 @@ export function StudioShell({ back, title, subtitle, actions, pages, assets, can
+         </aside>}
+ 
+         {/* The canvas iframe would swallow the pointer mid-drag, so it stops taking events while resizing. */}
+-        <main className={`relative flex min-w-0 flex-1 flex-col bg-surface ${dragging ? "pointer-events-none select-none" : ""}`}>{canvas}</main>
++        <main className={`relative flex min-w-0 flex-1 flex-col bg-surface ${dragging ? "pointer-events-none select-none" : ""}`}>{typeof canvas === "function" ? canvas(() => setDrawer("tools")) : canvas}</main>
+ 
+         <aside aria-label={t("工具")} style={{ "--tools-w": `${toolsW}px` } as CSSProperties}
+           className={`${drawer === "tools" ? "flex" : "hidden"} absolute inset-y-0 right-0 z-20 w-[320px] max-w-[85vw] flex-col border-l border-line bg-background lg:relative lg:z-auto lg:flex lg:w-(--tools-w) lg:max-w-none lg:shrink-0`}>
+diff --git a/apps/web/lib/i18n/dict/slides.ts b/apps/web/lib/i18n/dict/slides.ts
+index 5b24065..e9db6d3 100644
+--- a/apps/web/lib/i18n/dict/slides.ts
++++ b/apps/web/lib/i18n/dict/slides.ts
+@@ -99,6 +99,14 @@ export const REPORTS: Record<string, string> = {
+   "放映@view": "Slides",
+   手机: "Phone",
+   页面: "Slides",
++  "还没有内容。在右边说一句话，或拖入文件，也可以{write}。": "Nothing here yet. Say something on the right, drop files, or {write}.",
++  "还没有内容。点右上角的「工具」，说一句话或添加文件，也可以{write}。": "Nothing here yet. Tap Tools at the top right to say something or add files, or {write}.",
++  "也可以{write}。": "Or {write}.",
++  自己写: "write it yourself",
++  "在这里写，或粘贴写好的文字。": "Write here, or paste text you already have.",
++  "标题@mark": "heading",
++  "AI 暂时用不了，请稍后再来；如果一直这样，请联系技术支持。你也可以{write}。": "The AI isn't available right now. Please come back later, and contact technical support if this keeps happening. You can also {write}.",
++  新建工程自己写: "start a project and write it yourself",
+   "还没有内容。在右边说一句话，或拖入文件。": "Nothing here yet. Say something on the right, or drop files.",
+   // data panel
+   数据: "Data",
+diff --git a/apps/web/lib/slides/text-box.ts b/apps/web/lib/slides/text-box.ts
+index dedabf9..234f8b3 100644
+--- a/apps/web/lib/slides/text-box.ts
++++ b/apps/web/lib/slides/text-box.ts
+@@ -1,7 +1,7 @@
+ // The text panel's box over the slides' Markdown. The slides are the only copy of their text; what is typed is shown to
+ // the letter for as long as it says the same as they do. Pure; runs in the browser.
+ import { slideSpans, splitSlides } from "../../../../packages/deck/src/markdown";
+-import { applySplice, shiftRange, type Splice } from "../inline-edit";
++import { applySplice, inlineMarkdown, shiftRange, type Splice } from "../inline-edit";
+ import { assembleMarkdown, reportSlides } from "./turn";
+ 
+ /**
+@@ -18,11 +18,11 @@ export type Typed = {
+ 
+ /** Whether the box still stands for the slides: nothing but the box changed them, and one of them is selected. */
+ const stands = (typed: Typed | null, slides: string[], target: number): boolean =>
+-  !!typed && target >= typed.index && target < typed.index + typed.pages.length && typed.pages.every((page, i) => slides[typed.index + i] === page);
++  !!typed && (typed.pages.length ? target >= typed.index && target < typed.index + typed.pages.length : !slides.length) && typed.pages.every((page, i) => slides[typed.index + i] === page);
+ 
+ /** What stands in the box while slide `target` is selected. */
+ export const boxNow = (typed: Typed | null, slides: string[], target: number): Typed =>
+-  typed && stands(typed, slides, target) ? typed : { index: target, text: slides[target], pages: [slides[target]] };
++  typed && stands(typed, slides, target) ? typed : slides.length ? { index: target, text: slides[target], pages: [slides[target]] } : { index: 0, text: "", pages: [] };
+ 
+ /** The box's text while slide `target` is selected. */
+ export function boxText(typed: Typed | null, slides: string[], target: number): string {
+@@ -35,7 +35,7 @@ export function typeText(markdown: string, typed: Typed | null, target: number,
+   const slides = reportSlides(markdown);
+   const { index, pages } = boxNow(typed, slides, target);
+   if (!splitSlides(text).length) return { typed: { index, text, pages }, markdown };
+-  const next = assembleMarkdown(markdown, [text], index, pages.length);
++  const next = assembleMarkdown(markdown, [text], pages.length ? index : null, pages.length);
+   const after = reportSlides(next);
+   const made = after.slice(index, index + after.length - slides.length + pages.length);
+   const same = made.length === pages.length && made.every((page, i) => page === pages[i]);
+@@ -84,3 +84,13 @@ export function caretSlide(typed: Typed, caret: number): number {
+   const begun = slideSpans(typed.text).filter((span) => span.start <= caret).length;
+   return typed.index + Math.min(Math.max(begun, 1), typed.pages.length) - 1;
+ }
++
++/** Text written for this box: it has a heading. */
++const MARKED = /^#{1,6}[ \t]/m;
++/** Plain text, from a document or a mail, as Markdown that shows every character of it: each line a paragraph. A line of its own that says "---" still parts two slides. */
++export const plainMarkdown = (text: string): string => MARKED.test(text) ? text : text.split(/\r\n|\r|\n/)
++  .map((line) => (/^---\s*$/.test(line) ? "---" : inlineMarkdown({ nodeType: 1, textContent: line, childNodes: [{ nodeType: 3, textContent: line, childNodes: [] }] }).replace(/\{\{/g, "&#123;{")))
++  .filter(Boolean).join("\n\n");
++
++/** Whether the caret stands on a slide of the box that has nothing on it yet. */
++export const onBlankSlide = (text: string, caret: number): boolean => /(?:^|\n---[ \t]*\n)\s*$/.test(text.slice(0, caret)) && /^\s*(?:$|---[ \t]*(?:\n|$))/.test(text.slice(caret));

@@ -1,0 +1,88 @@
+# Temporary: what writing slides without any AI is like now, and how it would be, for the plan of feat/write-by-hand. This branch is never merged.
+# after.patch is a look at the plan, not a finished change. No secrets, no AI and no artifact.
+name: write-by-hand-walk
+
+on:
+  push:
+    branches: [walk/write-by-hand]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: write-by-hand-walk
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: 1
+  TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
+
+jobs:
+  check:
+    name: with the patch, types and tests
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - &install
+        run: npm ci --no-audit --no-fund
+      - run: git apply scripts/write-by-hand-walk/after.patch
+      - run: (cd apps/web && npx next typegen) && npm run typecheck -w web
+      - name: tests, of which those that say the old words are expected to be red
+        if: ${{ !cancelled() }}
+        run: node scripts/ci-tests.mjs
+
+  walk:
+    strategy:
+      fail-fast: false
+      matrix:
+        state: [now, after]
+    name: walk ${{ matrix.state }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: walk, POSTGRES_PASSWORD: walk, POSTGRES_DB: walk }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      TZ: UTC
+      DATABASE_URL: postgres://walk:walk@127.0.0.1:5432/walk
+      AUTH_SECRET: only-for-this-test
+      AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - if: matrix.state == 'after'
+        run: git apply scripts/write-by-hand-walk/after.patch
+      - name: browser and server
+        id: ready
+        run: |
+          (sudo apt-get install -y -q fonts-noto-cjk poppler-utils && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
+          (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
+          node packages/deck/scripts/gen-runtime.mjs
+          (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
+          wait $browser || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          export CHROMIUM_PATH=$(node -e 'console.log(require("playwright-core").chromium.executablePath())')
+          (cd apps/web && nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
+          curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
+      - name: walk
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: node --import tsx scripts/write-by-hand-walk/walk.mts ${{ matrix.state }}
+      - name: screenshots
+        if: ${{ always() }}
+        run: cat /tmp/shots.txt 2> /dev/null || true
+      - name: server logs
+        if: ${{ always() }}
+        run: tail -n 60 "$RUNNER_TEMP"/next.txt 2> /dev/null || true
