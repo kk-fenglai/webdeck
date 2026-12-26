@@ -4,8 +4,10 @@
 import { inflateSync } from "node:zlib";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { getDocumentProxy } from "unpdf";
+import { esc } from "../packages/deck/src/index.ts";
 import { renderPdf } from "../apps/web/lib/slides/pdf.ts";
 import { slidesReader } from "../apps/web/lib/slides/frame.ts";
+import { frameWrapper, pageDocument, pageHeaders, PRINT_AS_SHOWN } from "../apps/web/lib/pages/frame.ts";
 
 const list = (n: number, mark: string) => Array.from({ length: n }, (_, i) => `${mark}${i}; point that has some words to it`);
 const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}; is a sentence about one more thing that was agreed on.`).join(" ");
@@ -60,7 +62,7 @@ const marks = (md: string, mark: string) => [...md.matchAll(new RegExp(`${mark}(
 type Runtime = { index: number; total: number; mode: string; paper(): number; go(n: number): void; setMode(m: string): void; printed: { slide: number; pages: number }[] };
 declare global { interface Window { webdeck: Runtime } }
 
-const pdfOf = (page: Page) => page.pdf({ width: "1280px", height: "720px", printBackground: true, preferCSSPageSize: true });
+const pdfOf = (page: Page, printBackground = true) => page.pdf({ width: "1280px", height: "720px", printBackground, preferCSSPageSize: true });
 /** The same browser writes the same file but for the time it was made. */
 const bytes = (pdf: Buffer) => pdf.toString("latin1").replace(/\/(Creation|Mod)Date \([^)]*\)/g, "");
 /** Where two files first differ, with what is drawn on a page in plain words. */
@@ -321,6 +323,33 @@ export async function inFrame(browser: Browser, build: (md: string) => string): 
     },
   ].map((run) => run()));
   return wrong;
+}
+
+/**
+ * What is wrong with the colours a reader gets on paper: they have to be the same whether "Background graphics" is ticked or not.
+ * This small browser prints them when it is ticked. In the Chrome that people have the tick does not reach a sandboxed frame, so
+ * there a page without PRINT_AS_SHOWN stays white either way.
+ */
+export async function inColour(browser: Browser, slides: string): Promise<string[]> {
+  const free = `<!doctype html><html><head><style>body{margin:0}h1{margin:0;padding:80px;background:#10243e;color:#fff}</style></head><body><h1>Offer</h1></body></html>`;
+  const pages = {
+    slides: { "/": slidesReader({ html: slides, lang: "en", title: "x", langs: ["en"], end: "", head: "" }) },
+    "a free page": { "/": frameWrapper({ title: "x", lang: "en", src: "http://deck/doc" }), "/doc": pageDocument(free, () => null, { badges: false }) },
+  };
+  /** Whether both ways of printing give the same file. */
+  const same = async (at: Record<string, string>) => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, reducedMotion: "reduce" });
+    await page.route(/^https?:/, (r) => { const { host, pathname } = new URL(r.request().url()), body = host === "deck" ? at[pathname] : undefined; return body ? r.fulfill({ headers: pathname === "/doc" ? pageHeaders("http://deck") : { "content-type": "text/html; charset=utf-8" }, body }) : r.abort(); });
+    await page.goto("http://deck/", { waitUntil: "load" });
+    const [off, on] = [await pdfOf(page, false), await pdfOf(page, true)];
+    await page.close();
+    return bytes(off) === bytes(on);
+  };
+  const without = (at: Record<string, string>) => Object.fromEntries(Object.entries(at).map(([path, html]) => [path, html.replace(PRINT_AS_SHOWN, "").replace(esc(PRINT_AS_SHOWN), "")]));
+  return (await Promise.all(Object.entries(pages).map(async ([name, at]) => [
+    ...((await same(at)) ? [] : [`${name}: printed without "Background graphics" the colours are missing`]),
+    ...((await same(without(at))) ? [`${name}: the check itself: this browser prints no colours when it is told to`] : []),
+  ]))).flat();
 }
 
 /**

@@ -3,7 +3,7 @@
 // covered when they are served. A reader gets the page inside a sandboxed frame (slidesReader); the presenting, preview
 // and cover routes send it with a sandbox header (slidesCsp). The studio and the PDF export use seal.ts.
 import { esc } from "@webdeck/deck";
-import { injectBodyEnd, SANDBOX } from "@/lib/pages/frame";
+import { injectBodyEnd, PRINT_AS_SHOWN, SANDBOX } from "@/lib/pages/frame";
 import { HEAD, LOADS, SLIDES } from "./seal";
 
 /** For slides that are the whole answer. The sandbox is in the header, so it holds however the address is opened. */
@@ -30,7 +30,7 @@ if(h.charAt(0)==="#"){e.preventDefault();var n=/^#\\/(\\d+)/.exec(h),to=null;if(
 else if(plain&&a.closest("#wd-lang")){e.preventDefault();post({type:"wd:lang",lang:a.getAttribute("data-lang")})}
 else if(${APPS}.test(a.href)){e.preventDefault();post({type:"wd:app",url:a.href})}
 else if(h&&!/^javascript:/i.test(a.href)){a.setAttribute("target","_blank");a.setAttribute("rel","noopener")}
-},true)})()</script>`;
+},true)})()</script>${PRINT_AS_SHOWN}`;
 
 /** Last in the framed document, after the runtime: tells the page around it what a reader does, and takes the slide to go to. */
 const FRAMED_END = `<script>(function(){

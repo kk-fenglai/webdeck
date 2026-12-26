@@ -36,6 +36,12 @@ export function pageHeaders(origin: string): Record<string, string> {
   };
 }
 
+/**
+ * Prints the document as it looks. Browsers leave backgrounds out unless the reader ticks a box, and in Chrome that box does not reach
+ * a sandboxed frame. It has to be in the framed document: the page around does not pass it on. In a layer, so what the page itself says wins.
+ */
+export const PRINT_AS_SHOWN = "<style>@layer{html{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style>";
+
 /** The badge text comes only from this set, so nothing a token or a page carries reaches the CSS. */
 export const BADGE_LABELS = { zh: "AI 生成", en: "AI generated" } as const;
 export type BadgeLang = keyof typeof BADGE_LABELS;
@@ -62,7 +68,7 @@ export type ServedImage = { url: string; ai: boolean };
 
 /**
  * The served page: stored images get their src (none, and no badge, when `image` returns null), AI badges when enabled,
- * the scroll reporter and the link opener, and the questions' name field and submit button when the page asks any. Whether an image is AI comes from `image`, never from the page's markup.
+ * the line that prints it as shown, the scroll reporter and the link opener, and the questions' name field and submit button when the page asks any. Whether an image is AI comes from `image`, never from the page's markup.
  * Security lives in pageHeaders.
  */
 export function pageDocument(source: string, image: (id: string) => ServedImage | null, opts: { badges: boolean; lang?: BadgeLang }): string {
@@ -72,7 +78,7 @@ export function pageDocument(source: string, image: (id: string) => ServedImage 
     return opts.badges && found?.ai ? `<span data-wd-badge style="position:relative;display:inline-block">${img}</span>` : img;
   });
   const survey = /data-wd-question/i.test(html) ? `<script>${SURVEY_RUNTIME}</script>` : "";
-  return injectBodyEnd(html, (opts.badges ? `<style>${badgeCss(opts.lang ?? "zh")}</style>` : "") + REPORTER + survey);
+  return injectBodyEnd(html, (opts.badges ? `<style>${badgeCss(opts.lang ?? "zh")}</style>` : "") + PRINT_AS_SHOWN + REPORTER + survey);
 }
 
 /**
