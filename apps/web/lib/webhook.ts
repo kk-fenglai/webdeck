@@ -1,5 +1,8 @@
+import { KNOWN } from "@/lib/alert-reasons";
 import type { SendEnds } from "@/lib/email";
-import { codeOf, NEVER_CONNECTED, neverConnected, whyNoAnswer } from "@/lib/errors";
+import { codeOf, neverConnected, whyNoAnswer } from "@/lib/errors";
+import type { Lang } from "@/lib/i18n/core";
+import { msg, sentence } from "@/lib/i18n/errors";
 import { robotText, type RobotText } from "@/lib/markup";
 import { fetchWithin } from "@/lib/net/fetch-within";
 
@@ -27,13 +30,6 @@ export const TEST_TITLE = `${ROBOT_KEYWORD} 测试消息`;
 
 /** Why nothing was sent to a stored address that robotAddress refuses. Also the code of the sentence people read (lib/i18n/errors.ts). */
 export const WRONG_ADDRESS = "robot.address";
-
-/** DingTalk's answer when a robot's security settings refuse a message: its keywords, a signature or the sender's address. https://open.dingtalk.com/document/development/custom-robots-send-group-messages */
-const DINGTALK_REFUSED = "errcode 310000";
-
-/** The sentence (lib/i18n/errors.ts) that tells people what to change when a robot got nothing for this reason. Null when all there is to say is the code. */
-export const robotReason = (type: string, why: string | null) =>
-  why === WRONG_ADDRESS ? WRONG_ADDRESS : type === "dingtalk" && why === DINGTALK_REFUSED ? "robot.refused" : null;
 
 /** Who may test and remove a robot: whoever added it for themselves, and admins. */
 export const mayManageRobot = (c: { userId: string | null }, m: { user: { id: string }; member: { role: string } }) => c.userId === m.user.id || m.member.role === "admin";
@@ -68,13 +64,9 @@ function errcodeIn(answer: string): unknown {
   try { return (JSON.parse(answer) as { errcode?: unknown } | null)?.errcode; } catch { return undefined; }
 }
 
-/** Why a test message was not sent, as far as the page's address may say it: anyone can write an address. */
-const NOT_SENT = new RegExp(`^(HTTP [34]\\d\\d|errcode (-?\\d{1,10}|\\?)|no connection \\((${NEVER_CONNECTED.join("|")})\\))$`);
-export const testCode = (why: string) => (NOT_SENT.test(why) ? why : "errcode ?");
-
-/** What the account page says about the test message its address speaks of; nothing for an address Allpage did not make. */
-export function testNote(test: string | undefined, t: (zh: string) => string): string | null {
+/** What the account page says about the test message its address speaks of; nothing for an address Allpage did not make. Earlier versions put the reason itself there. */
+export function testNote(test: string | undefined, lang: Lang, t: (zh: string) => string): string | null {
   if (test === "ok") return t("测试消息已发出，去群里看看。");
   if (test === "unsure") return t("不确定有没有发到群里，请先去群里看看。");
-  return test && NOT_SENT.test(test) ? `${t("发送失败")}: ${test}` : null;
+  return test && (test === "failed" || KNOWN.test(test)) ? sentence(lang, msg("alert.failed")) : null;
 }

@@ -158,7 +158,7 @@ test("an address stored before that is not one of these gets nothing, stays as i
   assert.deepEqual(rows.map((n) => [n.status, n.error]), [["failed", "robot.address"], ["failed", "robot.address"]]);
   const tested = await as("rep", () => settings.testChannel("org", form({ channelId: "old" })));
   assert.deepEqual(tested.robots, []);
-  assert.match(says(tested.to)!, /没有发送/);
+  assert.match(says(tested.to)!, /这个群机器人不能用了/);
   assert.equal((await db.select().from(notifyChannels).where(eq(notifyChannels.id, "old")))[0].config.webhook, old);
 });
 
