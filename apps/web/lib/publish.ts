@@ -132,7 +132,7 @@ export async function createPageVersion(deck: Deck, html: string, userId: string
     if (!fresh) throw new UserError(msg("page.missing"));
     if (fresh.currentVersionId !== base) throw new UserError(msg("page.stale"));
     const [before] = base ? await tx.select({ html: deckVersions.html }).from(deckVersions).where(eq(deckVersions.id, base)).limit(1) : [];
-    const said = await tx.select({ content: deckMessages.content }).from(deckMessages).where(and(eq(deckMessages.deckId, deck.id), eq(deckMessages.role, "user")));
+    const said = await tx.select({ content: deckMessages.content }).from(deckMessages).where(and(eq(deckMessages.deckId, deck.id), eq(deckMessages.role, "user"))).orderBy(deckMessages.createdAt);
     const title = followTitle(fresh.title, before ? documentTitle(before.html) : null, documentTitle(html), said.map((s) => s.content));
     const version = await nextVersion(tx, deck.id);
     const [row] = await tx.insert(deckVersions).values({

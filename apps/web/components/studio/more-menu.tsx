@@ -25,7 +25,7 @@ export function MoreMenu({ items }: { items: Item[] }) {
   return (
     <div ref={ref} className="relative">
       <button type="button" onClick={() => setOpen((v) => !v)} aria-haspopup="menu" aria-expanded={open} aria-label={t("更多")}
-        className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line-strong bg-background px-3 text-sm font-semibold hover:bg-surface">
+        className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line-strong bg-background px-2 sm:px-3 text-sm font-semibold hover:bg-surface">
         <MoreHorizontal size={18} />
         <span className="hidden sm:inline">{t("更多")}</span>
       </button>
