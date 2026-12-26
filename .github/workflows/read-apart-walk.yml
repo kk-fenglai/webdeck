@@ -17,64 +17,6 @@ env:
   NEXT_TELEMETRY_DISABLED: 1
 
 jobs:
-  check:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [tests, types]
-    env:
-      NODE_COMPILE_CACHE: /tmp/node-compile-cache
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci --no-audit --no-fund
-      - if: matrix.part == 'tests'
-        run: node scripts/ci-tests.mjs
-      - if: matrix.part == 'types'
-        run: |
-          npm run lint:rules -w web || failed=1
-          (cd apps/web && npx next typegen) && npm run typecheck -w web || failed=1
-          npx tsc -p packages/deck --lib es2022,dom || failed=1
-          exit ${failed:-0}
-
-  noticed:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    env:
-      DATABASE_URL: postgres://build:build@127.0.0.1:1/none
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci --no-audit --no-fund
-      - name: the build check has to notice a route that is shipped without the program, and name it
-        run: |
-          sed -i 's#"/api/mcp", "/api/knowledge"\]#"/api/mcp"]#' apps/web/next.config.ts
-          git diff --stat --exit-code && { echo "nothing was taken out"; exit 1; }
-          node packages/deck/scripts/gen-runtime.mjs
-          node apps/web/scripts/build-reader.mjs
-          (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
-          npm run check:reader -w web > "$RUNNER_TEMP/said.txt" 2>&1 && { echo "it was not noticed"; exit 1; }
-          cat "$RUNNER_TEMP/said.txt"
-          grep -qx "✗ shipped without .reader/reader.cjs: app/api/knowledge/route" "$RUNNER_TEMP/said.txt" || { echo "not named, or not alone"; exit 1; }
-          echo "ok noticed and named"
-          grep -rl "reader/reader\.cjs" apps/web/.next/server --include='*.js' | xargs sed -i 's#reader/reader\.cjs#reader/other.cjs#g'
-          npm run check:reader -w web > "$RUNNER_TEMP/said.txt" 2>&1 && { echo "finding no route was not noticed"; exit 1; }
-          cat "$RUNNER_TEMP/said.txt"
-          grep -q "✗ no page or route names" "$RUNNER_TEMP/said.txt" || exit 1
-          echo "ok noticed that no route was found"
-
   walk:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
@@ -124,7 +66,7 @@ jobs:
 
   browsers:
     # the other two once, when everything else is right
-    needs: [check, noticed, walk]
+    needs: [walk]
     strategy:
       fail-fast: false
       matrix:

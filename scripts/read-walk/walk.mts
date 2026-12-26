@@ -47,10 +47,13 @@ async function withoutReader<T>(run: () => Promise<T>) { renameSync(READER, `${R
 const many = await docx(20_001);
 const cookie = `${COOKIE}=${token}`;
 const asPerson = (path: string, body: unknown) => fetch(`${SITE}${path}`, { method: "POST", headers: { cookie, origin: SITE, "content-type": "application/json" }, body: JSON.stringify(body) });
-const isReading = () => { try { execFileSync("pgrep", ["-f", "reader\\.cjs"]); return true; } catch { return false; } };
+/** The reading processes there are at this moment. */
+const readers = () => { try { return execFileSync("pgrep", ["-f", "reader\\.cjs"], { encoding: "utf8" }).trim().split("\n"); } catch { return []; } };
+const isReading = () => readers().length > 0;
 /** While a big file is read for someone: what the knowledge base can still do, and that a file added there waits for its turn. */
 async function besideAnother() {
-  const done: string[] = [];
+  const done: string[] = [], seen = new Set<string>();
+  let most = 0;
   const form = new FormData(); form.append("file", new File([new Uint8Array(big())], "big.xlsx"));
   const first = fetch(`${SITE}/api/mcp/files`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}` }, body: form }).then(async (r) => { const said = await r.text(); done.push("big"); return { status: r.status, said }; });
   const ticket = await (await asPerson("/api/uploads", { name: "next.xlsx", size: FILES.xlsx.byteLength, type: "", space: "org" })).json();
@@ -62,9 +65,11 @@ async function besideAnother() {
   const run = await takeFile("org", (await named("base.xlsx")).id, "again");
   if (run) await extractCardsForFile(run);
   check("while a file is read another one can be extracted again", !!run && (await named("base.xlsx")).status === "ready" && isReading() && !done.length, { run: !!run, done });
+  // the order of the answers does not tell: after the big file is read it is still being saved
+  while (done.length < 2) { const now = readers(); most = Math.max(most, now.length); now.forEach((pid) => seen.add(pid)); await new Promise((r) => setTimeout(r, 5)); }
   const [one, two] = await Promise.all([first, second]);
   check("the big file is read", one.status === 200 && JSON.stringify((await named("big.xlsx"))?.pages).includes("A2=1000"), { status: one.status, said: one.said.slice(0, 300) });
-  check("a file added to the knowledge base meanwhile waits for its turn and is read", done.join() === "big,next" && two.status === 200 && right(await named("next.xlsx"), "xlsx"), { done, ...two });
+  check("a file added to the knowledge base meanwhile waits for its turn and is read", most === 1 && seen.size === 2 && two.status === 200 && right(await named("next.xlsx"), "xlsx"), { done, most, processes: seen.size, ...two });
 }
 {
   const form = new FormData(); form.append("file", new File([new Uint8Array(FILES.xlsx)], "Quillon-gone.xlsx"));
