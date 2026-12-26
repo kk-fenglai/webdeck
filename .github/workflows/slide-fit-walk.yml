@@ -19,7 +19,8 @@ env:
 
 jobs:
   # The steps of check.yml, at the same time. Its build is in `site`.
-  check:
+  check: # chromium: 51909047762
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -59,11 +60,11 @@ jobs:
           export CHROMIUM_PATH=$(node -p "require('playwright-core').chromium.executablePath()")
           time node --import tsx scripts/verify-charts.mjs
 
-  walk:
+  walk: # chromium: 51909047762
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium]
+        browser: [firefox, webkit]
         part: [a, b, c, seen, moves]
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
@@ -91,7 +92,8 @@ jobs:
           retention-days: 7
 
   # Chromium alone, which writes PDFs.
-  paper:
+  paper: # chromium: 51909047762
+    if: false
     strategy:
       matrix:
         browser: [chromium]
@@ -115,7 +117,8 @@ jobs:
         run: node --import tsx scripts/slide-fit-walk/same.mts
 
   # 1024 slides in every theme: what ends just above the footer, against the runtime of before.
-  sweep:
+  sweep: # chromium: 51909047762
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -131,7 +134,8 @@ jobs:
       - env: { BEFORE: 1c5a449, SHOW: 1 }
         run: node --import tsx scripts/slide-fit-walk/trim.mts chromium ${{ matrix.themes }}
 
-  mutate:
+  mutate: # chromium: 51909047762
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -149,7 +153,8 @@ jobs:
           python3 scripts/slide-fit-walk/mutate.py ${{ matrix.part }}
 
   # x64: the browser that Vercel's functions get is built for nothing else.
-  site:
+  site: # chromium: 51909047762
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -227,3 +232,16 @@ jobs:
       - *install
       - *browser
       - run: node --import tsx scripts/slide-fit-walk/focus.mts ${{ matrix.browser }} $([ ${{ matrix.browser }} = chromium ] && node -p "require('playwright-core').chromium.executablePath()")
+
+  press:
+    strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4], browser: [chromium] } }
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 8
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - run: |
+          node node_modules/playwright-core/cli.js install --with-deps --only-shell --no-progress chromium > /dev/null 2>&1
+          export CHROMIUM_PATH=$(find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1)
+          node --import tsx scripts/slide-fit-walk/press.mts 90
