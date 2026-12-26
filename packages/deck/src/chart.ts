@@ -17,8 +17,16 @@ type Layout = {
   ticks: boolean;
   /** Lines of text for each category. */
   labels: string[][];
-  legend: { x: number; y: number }[];
+  legend: Named[];
 };
+/** Where the name of a series goes, and the sample of its line before it when the lines are dashed. */
+type Named = { x: number; y: number; line?: { x: number; y: number } };
+
+/** The dashes of the lines after the first, for a theme whose colours are too alike to tell lines apart. The legend shows the same ones. */
+const DASHES = ["", "8 5", "2 5", "14 4 2 4"];
+const dashOf = (i: number) => DASHES[i % DASHES.length];
+/** The sample of a line in the legend: long enough for the longest dashes to come round again, and the gap after it. */
+const SAMPLE = 28, SAMPLE_GAP = 6;
 
 const FULL_WIDTH = /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6]/;
 /** Estimated width of text in most fonts: there is no font to measure with at build time. */
@@ -48,26 +56,28 @@ function axisRoom(chart: ShownChart, values: Record<string, ShownValue>, size: n
   return Math.ceil(Math.max(...[max, min].map((n) => roomFor(axisNumber(chart, values, n), size)))) + TICK_GAP + 2;
 }
 
-/** Where each series' name goes: in rows from (`left`, `y`) that stay within `w`, at least `column` apart. */
-function legendAt(chart: ShownChart, left: number, y: number, w: number, column = 0): Layout["legend"] {
+/** Where each series' name goes: in rows from (`left`, `y`) that stay within `w`, at least `column` apart. A name that does not fit beside the sample of its line goes below it. */
+function legendAt(chart: ShownChart, dashed: boolean, left: number, y: number, w: number, column = 0): Layout["legend"] {
   const at: Layout["legend"] = [];
   let x = left;
   if (chart.series.length > 1) for (const s of chart.series) {
-    const width = roomFor(`■ ${s.name}`, 12);
+    const width = dashed ? SAMPLE + SAMPLE_GAP + roomFor(s.name, 12) : roomFor(`■ ${s.name}`, 12);
     if (x > left && x + width > w) { x = left; y += 18; }
-    at.push({ x, y });
+    const line = dashed ? { x, y } : undefined, below = dashed && x + width > w;
+    if (below) y += 18;
+    at.push({ x: dashed && !below ? x + SAMPLE + SAMPLE_GAP : x, y, line });
     x += Math.max(column, width + 12);
   }
   return at;
 }
 
 /** The drawing for everything wider than a phone. */
-function wide(chart: ShownChart, values: Record<string, ShownValue>): Layout {
+function wide(chart: ShownChart, values: Record<string, ShownValue>, dashed: boolean): Layout {
   const w = 640;
   const plotBottom = 260;
   // short numbers all get the same room, so the charts of a deck line up
   const l = Math.max(48, axisRoom(chart, values, 11));
-  const legend = legendAt(chart, l, plotBottom + 34, w, 120);
+  const legend = legendAt(chart, dashed, l, plotBottom + 34, w, 120);
   const h = (legend.at(-1)?.y ?? plotBottom + 34) + 6;
   return { w, h, pad: { l, r: 16, t: 16, b: h - plotBottom }, group: 0.7, valueSize: 11, ticks: true, labels: chart.categories.map((c) => [c]), legend };
 }
@@ -76,7 +86,7 @@ function wide(chart: ShownChart, values: Record<string, ShownValue>): Layout {
  * The drawing for phones, about as many units wide as a phone's text column has pixels, so text keeps its size.
  * Null when the labels do not fit; the wide drawing then scrolls sideways.
  */
-function narrow(chart: ShownChart, values: Record<string, ShownValue>): Layout | null {
+function narrow(chart: ShownChart, values: Record<string, ShownValue>, dashed: boolean): Layout | null {
   const w = 320;
   const nums = plotted(chart, values);
   const bars = chart.type === "bar";
@@ -92,12 +102,14 @@ function narrow(chart: ShownChart, values: Record<string, ShownValue>): Layout |
   const lines = Math.max(1, ...labels.map((x) => x!.length));
   const plotBottom = 216;
   if (chart.series.length > 1 && chart.series.some((s) => roomFor(`■ ${s.name}`, 12) > w - 8)) return null;
-  const legend = legendAt(chart, 4, plotBottom + 16 + lines * 14 + 8, w);
+  const legend = legendAt(chart, dashed, 4, plotBottom + 16 + lines * 14 + 8, w);
   const h = legend.length ? legend.at(-1)!.y + 6 : plotBottom + 8 + lines * 14;
   return { w, h, pad: { l, r: 4, t: 20, b: h - plotBottom }, group: chart.series.length > 1 ? group : 0.7, valueSize: 12, ticks: !bars, labels: labels as string[][], legend };
 }
 
 const color = (i: number) => `var(--wd-chart-${(i % 4) + 1})`;
+/** How the line of a series is drawn, in the plot and in the legend. */
+const stroke = (i: number, dashed: boolean) => `stroke-width="2" style="stroke:${color(i)}"${dashed && dashOf(i) ? ` stroke-dasharray="${dashOf(i)}"` : ""}`;
 
 /** An end of the axis as text. It is one of the values, whose unit tells a year from a quantity. */
 const axisNumber = (chart: ShownChart, values: Record<string, ShownValue>, n: number) =>
@@ -135,7 +147,11 @@ function scale(nums: number[], { h, pad }: Layout) {
 function legend(chart: ShownChart, at: Layout["legend"]): string {
   if (chart.series.length < 2) return "";
   return chart.series
-    .map((s, i) => `<text x="${at[i].x}" y="${at[i].y}" font-size="12" fill="currentColor"><tspan style="fill:${color(i)}">■</tspan> ${esc(s.name)}</text>`)
+    .map((s, i) => {
+      const { x, y, line } = at[i];
+      if (line) return `<line x1="${line.x}" y1="${line.y - 4}" x2="${line.x + SAMPLE}" y2="${line.y - 4}" ${stroke(i, true)}/><text x="${x.toFixed(1)}" y="${y}" font-size="12" fill="currentColor">${esc(s.name)}</text>`;
+      return `<text x="${x}" y="${y}" font-size="12" fill="currentColor"><tspan style="fill:${color(i)}">■</tspan> ${esc(s.name)}</text>`;
+    })
     .join("");
 }
 
@@ -186,7 +202,7 @@ function barSvg(chart: ShownChart, values: Record<string, ShownValue>, at: Layou
   return axes(chart, sc, values, at) + bars + legend(chart, at.legend);
 }
 
-function lineSvg(chart: ShownChart, values: Record<string, ShownValue>, at: Layout): string {
+function lineSvg(chart: ShownChart, values: Record<string, ShownValue>, at: Layout, dashed: boolean): string {
   const nums = plotted(chart, values);
   const sc = scale([...nums.values()], at);
   const step = stepOf(chart, at);
@@ -197,16 +213,16 @@ function lineSvg(chart: ShownChart, values: Record<string, ShownValue>, at: Layo
       if (value === undefined) return [];
       return [[at.pad.l + step * (ci + 0.5), sc.y(value)] as const];
     });
-    out += `<polyline fill="none" stroke-width="2" style="stroke:${color(si)}" points="${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")}"/>`;
+    out += `<polyline fill="none" ${stroke(si, dashed)} points="${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ")}"/>`;
     pts.forEach(([x, y]) => (out += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="3" style="fill:${color(si)}"/>`));
   });
   return axes(chart, sc, values, at) + out + legend(chart, at.legend);
 }
 
-function svg(chart: ShownChart, values: Record<string, ShownValue>, at: Layout, attrs = ""): string {
+function svg(chart: ShownChart, values: Record<string, ShownValue>, at: Layout, dashed: boolean, attrs = ""): string {
   const label = chart.title ? ` aria-label="${esc(chart.title)}"` : "";
   // direction: a right-to-left page would otherwise flip what text-anchor="start" and "end" mean
-  return `<svg${attrs} direction="ltr" viewBox="0 0 ${at.w} ${at.h}" width="100%" role="img"${label}>${chart.type === "line" ? lineSvg(chart, values, at) : barSvg(chart, values, at)}</svg>`;
+  return `<svg${attrs} direction="ltr" viewBox="0 0 ${at.w} ${at.h}" width="100%" role="img"${label}>${chart.type === "line" ? lineSvg(chart, values, at, dashed) : barSvg(chart, values, at)}</svg>`;
 }
 
 function tableHtml(chart: ShownChart, values: Record<string, ShownValue>): string {
@@ -217,13 +233,13 @@ function tableHtml(chart: ShownChart, values: Record<string, ShownValue>): strin
   return `<table class="wd-table">${head}${rows}</table>`;
 }
 
-/** `w` is the page's words. `key` is the chart's own, given only in the studio, where a click on the chart looks it up. */
-export function renderChart(chart: ShownChart, values: Record<string, ShownValue>, w: Words = wordsFor(), key?: string): string {
-  const readers = key === undefined;
-  const phone = chart.type === "table" ? null : narrow(chart, values);
+/** `w` is the page's words. `key` is the chart's own, given only in the studio, where a click on the chart looks it up. `dashedLines` is the theme's. */
+export function renderChart(chart: ShownChart, values: Record<string, ShownValue>, w: Words = wordsFor(), key?: string, dashedLines = false): string {
+  const readers = key === undefined, dashed = dashedLines && chart.type === "line";
+  const phone = chart.type === "table" ? null : narrow(chart, values, dashed);
   const body = chart.type === "table"
     ? tableHtml(chart, values)
-    : svg(chart, values, wide(chart, values)) + (phone ? svg(chart, values, phone, ' class="wd-phone"') : "");
+    : svg(chart, values, wide(chart, values, dashed), dashed) + (phone ? svg(chart, values, phone, dashed, ' class="wd-phone"') : "");
   const absent = [...new Set(chart.series.flatMap((s) => s.valueKeys.slice(0, chart.categories.length)).filter((k) => isMissing(values[k])))];
   const todo = missingMarks(absent, values, w, readers);
   const src = (chart.sources ?? []).map((f) => `<span class="wd-src" title="${esc(f)}">${esc(f.length > 14 ? f.slice(0, 12) + "…" : f)}</span>`).join(" ");

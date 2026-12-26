@@ -40,12 +40,16 @@ export async function deckAnalytics(publicationId: string) {
   }).from(events).where(and(inArray(events.visitId, visitIds), eq(events.type, "leave"))).groupBy(events.visitId, events.slide) : [];
 
   const visitorList = await db.select().from(visitors).where(eq(visitors.publicationId, publicationId)).orderBy(desc(visitors.lastSeenAt)).limit(100);
-  const alerts = (await db.select({
-    id: notifications.id, kind: notifications.kind, channel: notifications.channel, status: notifications.status, error: notifications.error, createdAt: notifications.createdAt,
-  }).from(notifications).where(eq(notifications.publicationId, publicationId)).orderBy(desc(notifications.createdAt)).limit(20))
-    .map((a) => ({ ...a, error: shownReason(a.error) }));
 
-  return { summary, perSlide, clicks, recentVisits, slideByVisit, visitorList, alerts };
+  return { summary, perSlide, clicks, recentVisits, slideByVisit, visitorList };
+}
+
+/** The latest alerts of a link, slides or free page. Only the columns the record shows, and only reasons it may show. */
+export async function linkAlerts(publicationId: string) {
+  const alerts = await db.select({
+    id: notifications.id, kind: notifications.kind, channel: notifications.channel, status: notifications.status, error: notifications.error, createdAt: notifications.createdAt,
+  }).from(notifications).where(eq(notifications.publicationId, publicationId)).orderBy(desc(notifications.createdAt)).limit(20);
+  return alerts.map((a) => ({ ...a, error: shownReason(a.error) }));
 }
 
 /** A free page's link is read as one document: opens, total time, and how far down readers scrolled. */

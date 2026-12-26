@@ -163,11 +163,6 @@ html[data-theme="monochrome"]:lang(zh) .slide .wd-todo { font-size: .85em; }
 [data-theme="monochrome"] body.wd-present .slide { box-shadow: none; }
 [data-theme="monochrome"] body.wd-read .wd-frame { border-radius: 0; box-shadow: none; outline: 1px solid rgba(26, 26, 22, .22); }
 
-/* ink-only palette: lines past the first also differ by dash pattern */
-[data-theme="monochrome"] .wd-chart polyline:nth-of-type(2) { stroke-dasharray: 8 5; }
-[data-theme="monochrome"] .wd-chart polyline:nth-of-type(3) { stroke-dasharray: 2 5; }
-[data-theme="monochrome"] .wd-chart polyline:nth-of-type(4) { stroke-dasharray: 14 4 2 4; }
-
 /* web form: one ledger sheet that only deepens a little from section to section, never a dark page. Inside a section
  * the ink, graphite, ruling and paper roles point at the page's variables, so every rule above follows the tone. */
 @media screen {
@@ -176,7 +171,7 @@ html[data-theme="monochrome"]:lang(zh) .slide .wd-todo { font-size: .85em; }
     --wd-motion-dist: 10px; --wd-motion-dur: 1s; --wd-motion-gap: 60ms;
   }
   [data-theme="monochrome"] body.wd-web[data-tone="b"] { --wd-web-bg: var(--wd-surface); }
-  [data-theme="monochrome"] body.wd-web[data-tone="band"] { --wd-web-bg: var(--wd-stage); }
+  [data-theme="monochrome"] body.wd-web[data-tone="band"] { --wd-web-bg: var(--wd-stage); --wd-chart-2: #43433c; --wd-chart-3: #616157; --wd-chart-4: #808076; }
   [data-theme="monochrome"] body.wd-web[data-tone="cover"] { --wd-web-bg: var(--mono-paper); }
   [data-theme="monochrome"] body.wd-web .slide {
     --mono-ink: var(--wd-web-fg); --mono-graphite: var(--wd-web-muted); --mono-ruling: var(--wd-web-line); --mono-paper: var(--wd-web-bg);
@@ -211,9 +206,6 @@ html[data-theme="monochrome"]:lang(zh) .slide .wd-todo { font-size: .85em; }
   html[data-theme="monochrome"]:lang(zh) body.wd-web .slide h3 { font-size: clamp(13px, 1.2vw, 15px); }
   html[data-theme="monochrome"]:lang(zh) body.wd-web .slide.cover p { font-size: clamp(14px, 1.4vw, 17px); }
   html[data-theme="monochrome"]:lang(zh) body.wd-web .slide.center blockquote + p { font-size: clamp(13px, 1.2vw, 15px); }
-
-  /* a dashed line cannot be drawn in by its dash offset: the dashes would march along it, so these lines only fade in with the chart */
-  [data-theme="monochrome"] body.wd-web .wd-chart polyline:nth-of-type(n+2) { stroke-dashoffset: 0; transition: none; }
 
   /* chrome: hairline boxes, mono capitals */
   [data-theme="monochrome"] body.wd-web .wd-progress { background: var(--wd-web-fg); }

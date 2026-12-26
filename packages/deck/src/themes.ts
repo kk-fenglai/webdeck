@@ -17,6 +17,8 @@ export type ThemeMeta = {
   fonts: string | null;
   /** whether the theme reads --wd-brand / --wd-brand-2 from the org's brand colours */
   brand: boolean;
+  /** whether its line charts are dashed, each line in its own way, because its colours alone are too alike */
+  dashedLines?: boolean;
   /** its background, text and accent as #rrggbb, read from its CSS by gen-runtime */
   colors: { readonly bg: string; readonly fg: string; readonly accent: string };
   /** upstream template this theme was adapted from */
@@ -70,10 +72,28 @@ const parts = (colour: string): number[] | null => {
 };
 const luminance = (colour: number[]) => colour.reduce((sum, v, i) => sum + [0.2126, 0.7152, 0.0722][i] * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4), 0);
 
+/** How much one colour stands out from another: 1 is not at all, 3 is the least for what has to be seen. */
+const contrast = (a: number[], b: number[]) => {
+  const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m);
+  return (x + 0.05) / (y + 0.05);
+};
+
+/** A customer's colour for a link on light paper: the colour itself where it can be read, also in the 5 % darker box of a piece of code,
+ * or else the nearest shade of it, step by step towards black, that can. */
+export const linkColour = (brand: string, paper: string): string => {
+  const c = parts(brand), box = parts(paper)?.map((v) => v * 0.95);
+  if (!c || !box) return brand;
+  for (let part = 100; part >= 0; part--) {
+    const shade = c.map((v) => Math.round((v * 255 * part) / 100));
+    if (contrast(shade.map((v) => v / 255), box) >= 3) return part === 100 ? brand : `#${shade.map((v) => v.toString(16).padStart(2, "0")).join("")}`;
+  }
+  return brand;
+};
+
 /** Whether a cover in this colour needs dark text: white at 85 %, as the sentences on a cover are, would be below 3:1 on it. */
 export const needsDarkText = (cover: string): boolean => {
   const c = parts(cover);
-  return !!c && (luminance(c.map((v) => v * 0.15 + 0.85)) + 0.05) / (luminance(c) + 0.05) < 3;
+  return !!c && contrast(c.map((v) => v * 0.15 + 0.85), c) < 3;
 };
 
 /** How light a cover is, for the colours of a chart on it, from dark to pale. These are light on the first two and dark on the others. */
