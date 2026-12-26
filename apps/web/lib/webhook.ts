@@ -17,8 +17,9 @@ export function robotAddress(type: string, address: string): string | null {
   return u.protocol === "https:" && u.hostname === HOSTS[type] && !u.port && !u.username && !u.password ? u.href : null;
 }
 
-/** What the record of an alert says of a robot: its service and host. The rest of the address holds the robot's key. */
-export const robotTarget = (type: string, address: string) => [type, URL.canParse(address) ? new URL(address).hostname : ""].join(" ").trim();
+const NAMES: Record<Robot, string> = { wecom: "企业微信", dingtalk: "钉钉" };
+/** What the record of an alert says of a robot: the service's name only. Its address holds the robot's key. */
+export const robotTarget = (type: string) => (isRobot(type) ? NAMES[type] : "群机器人");
 
 /** The word people are told to make their DingTalk robot ask for: DingTalk drops a message that has none of a robot's words. */
 export const ROBOT_KEYWORD = "Allpage";
