@@ -18,7 +18,7 @@ const nextConfig: NextConfig = {
     "/api/decks/*/pdf": ["@sparticuz/chromium", "playwright-core", "@fontsource-variable/noto-sans-sc", "@fontsource-variable/noto-serif-sc"]
       .map((name) => `../../node_modules/${name}/**`),
     // the program that reads an uploaded file, for the four ways a file comes in; scripts/check-reader.mjs reads two files with it
-    ...Object.fromEntries(["/api/slides/*/files", "/api/mcp/files", "/api/mcp", "/knowledge"].map((route) => [route, [".reader/reader.cjs"]])),
+    ...Object.fromEntries(["/api/slides/*/files", "/api/mcp/files", "/api/mcp", "/api/knowledge"].map((route) => [route, [".reader/reader.cjs"]])),
   },
   turbopack: {
     rules: {

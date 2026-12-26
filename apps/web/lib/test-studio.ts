@@ -168,6 +168,8 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     pick: (title: string) => does(() => find(`the slide "${title}"`, (n) => n.tagName === "BUTTON" && n.props.title === title && !!n.props.onClick).props.onClick!({})),
     type: (value: string) => does(() => box().props.onChange!({ ...event(box()), target: { value } })),
     send: () => does(() => find("the form", (n) => n.tagName === "FORM" && n.all().includes(box())).props.onSubmit!(event(box()))),
+    /** The pictures in a button, and whether each is kept from people who hear the page. */
+    icons: (name: string) => button(name).all().filter((n) => n.tagName === "svg").map((n) => ({ icon: /lucide-([a-z-]+)/.exec(String(n.getAttribute("class")))?.[1], hidden: n.getAttribute("aria-hidden") === "true" })),
     press: (name: string) => does(() => { const b = button(name); if (!b.props.disabled) b.props.onClick!(event(b)); }),
     attach: (name: string) => does(() => { const i = find("the file field", (n) => n.tagName === "INPUT" && n.props.type === "file"); i.props.onChange!({ target: { files: [new File(["x"], name)], value: "" } }); }),
     uploaded: () => does(() => uploads.shift()!.done()),

@@ -13,6 +13,7 @@ import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-asyn
 import { ResponseCookies } from "next/dist/server/web/spec-extension/cookies";
 import { db } from "./db";
 import { decks, deckTranslations, knowledgeFiles, members, orgs, publications, users } from "./db/schema";
+import { SOURCE_KEPT } from "./slides/translations";
 import { publishDeck } from "./publish";
 import { putObject } from "./storage";
 
@@ -31,7 +32,7 @@ before(async () => {
   const [org] = await db.insert(orgs).values({ id: "org", name: "Org", slug: "org" }).returning();
   await db.insert(members).values({ orgId: "org", userId: "admin", role: "admin" });
   const [deck] = await db.insert(decks).values({ orgId: "org", ownerId: "admin", kind: "slides", title: 'A "title" & more', lang: "en", theme: "vault", markdown: `# The offer for your stores\n\n${MARK}\n\n---\n\n## Second` }).returning();
-  await db.insert(deckTranslations).values({ deckId: deck.id, lang: "de", markdown: `# Das Angebot für Ihre Filialen\n\n${MARK}` });
+  await db.insert(deckTranslations).values({ deckId: deck.id, sourceMarkdown: deck.markdown, sourceVersionId: SOURCE_KEPT, lang: "de", markdown: `# Das Angebot für Ihre Filialen\n\n${MARK}` });
   deckId = deck.id;
   slug = (await publishDeck(deck, org, "admin")).slug;
   cookie = await encode({ token: { sub: "admin" }, secret: process.env.AUTH_SECRET!, salt: "authjs.session-token" });

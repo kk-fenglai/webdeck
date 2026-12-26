@@ -139,8 +139,11 @@ export const DECK: Record<string, string> = {
   "重复打开按「设置 → 提醒合并间隔」合并。": "Repeat opens are merged by Settings → alert merge window.",
   "点击 WhatsApp、下载 PDF 等按钮也会提醒。": "Clicks on WhatsApp, Download PDF and other buttons trigger alerts too.",
   "你和同事自己打开链接不计入。": "Opens by you and your colleagues aren't counted.",
+  "{langs} 的译文还是旧的，客户会继续看到上次发布的那一页，文字和数字都不会变，里面可能有你后来删掉的内容。可以先到「多语言」重新翻译。": "Out-of-date translations: {langs}. Buyers will keep seeing the page as it was last published, with the old text and numbers. It may include content you have deleted since. You can translate them again under Languages first.",
+  "{langs} 的译文是旧的，这次不会上线。请先到「多语言」重新翻译。": "Out-of-date translations: {langs}. They will not go live this time. Translate them again under Languages first.",
   // languages
   "已把所有语言版本同步到线上链接。": "All language versions are now live on the link.",
+  "对得上的语言版本已同步到线上链接。{langs} 的译文和线上的原文对不上，没有同步，线上没有变。": "The matching language versions are now on the live link. Not updated, because they don't match the live original: {langs}. Nothing changed for them.",
   "已重新翻译所有过期版本。": "All outdated translations have been redone.",
   "已生成 {lang} 版本。": "{lang} version generated.",
   "{lang} 版本有 {n} 处没有翻译，保留了原文：": "Not translated in the {lang} version, kept in the original wording ({n}):",
@@ -162,5 +165,5 @@ export const DECK: Record<string, string> = {
   "术语表里的词在所有语言中保持一致；数字、单位、链接、来源标签和「待补充」占位不会被翻译改动。": "Glossary terms stay consistent across languages; numbers, units, links, source chips and gap markers are never changed by translation.",
   "主语言改动后，所有翻译标记为「需要同步翻译」，一键同步即可。": "When the main language changes, every translation is marked “needs re-translating” — sync them in one click.",
   "阅读端按浏览器语言自动选择，顶部药丸可切换；阿拉伯语自动右到左排版。": "The reader picks the browser language and offers a switch at the top; Arabic is laid out right-to-left.",
-  "发布时会把所有翻译一起上线；之后新增的翻译用「同步到线上链接」推送。": "Publishing takes all translations live; push later ones with “Push language versions to the live link”.",
+  "发布时，和原文对得上的翻译一起上线，旧的要先重新翻译。发布以后再翻译的，用「把语言版本同步到线上链接」推送；如果原文也改过，要重新发布。": "Publishing takes the translations that match the original live. Translate outdated ones again first. For translations made after publishing, use “Push language versions to the live link”. If you have also changed the original, publish again.",
 };

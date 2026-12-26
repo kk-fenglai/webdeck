@@ -74,7 +74,7 @@ async function sheet(rows: (string | number)[][], merges: string[]) {
 }
 async function upload(pages: PageText[], kind: "csv" | "xlsx" | "pdf" = "csv") {
   const [{ id }] = await db.insert(knowledgeFiles).values({ orgId: org, name: `报价单.${kind}`, kind, pages, pageCount: pages.length }).returning();
-  await extract.extractCardsForFile(id);
+  await extract.extractCardsForFile((await extract.takeFile(org, id, "first"))!);
   return id;
 }
 const cardsOf = (id: string) => db.select().from(productCards).where(eq(productCards.fileId, id)).orderBy(productCards.model);

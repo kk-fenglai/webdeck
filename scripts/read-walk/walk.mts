@@ -1,12 +1,16 @@
+// walk.mts chromium | firefox | webkit
+import { execFileSync } from "node:child_process";
 import { readFileSync, renameSync } from "node:fs";
 import { encode } from "next-auth/jwt";
-import { chromium } from "playwright-core";
+import * as playwright from "playwright-core";
 import { eq } from "drizzle-orm";
 import { db } from "../../apps/web/lib/db";
 import { deckSources, knowledgeFiles } from "../../apps/web/lib/db/schema";
-import { docx, TOKEN, WORDS, xlsx } from "./files.mts";
+import { extractCardsForFile, takeFile } from "../../apps/web/lib/ai/extract";
+import { big, docx, TOKEN, WORDS, xlsx } from "./files.mts";
 
-const SITE = "http://localhost:3000", COOKIE = "authjs.session-token", CHECKS = 32;
+const SITE = "http://localhost:3000", COOKIE = "authjs.session-token", CHECKS = 36;
+const engine = process.argv[2] as "chromium" | "firefox" | "webkit";
 let ran = 0, red = 0;
 const check = (name: string, ok: boolean, more: unknown = "") => { ran++; if (!ok) red++; console.log(ok ? "ok" : "red", name, ok ? "" : JSON.stringify(more)?.slice(0, 700)); };
 const right = (f: typeof knowledgeFiles.$inferSelect | undefined, kind: string) => !!f && f.status !== "failed" && f.kind === kind && JSON.stringify(f.pages).includes(kind === "xlsx" ? "B2=1234" : WORDS);
@@ -34,13 +38,34 @@ for (const kind of ["xlsx", "docx"]) check(`an address given to generate_page, $
 
 // 3. and 4. in the browser: the project window and the knowledge base, then what a person reads about a file that is too much
 const token = await encode({ token: { sub: "a", sessionVersion: 0 }, secret: process.env.AUTH_SECRET!, salt: COOKIE });
-const browser = await chromium.launch();
+const browser = await playwright[engine].launch();
 const TOO_MUCH = { zh: "文件内容太多，读不了。请删掉不用的工作表或图片，或分成几份再上传", en: "the file holds too much to read. Remove sheets or pictures you don't need, or split it into several files" };
 const NOT_STARTED = { zh: "网站这边出了问题，这份文件没有读成。文件没有坏，请过几分钟再上传；还是不行，请联系网站管理员", en: "something went wrong on our side and this file was not read. The file itself is not the problem. Upload it again in a few minutes, and contact the site's administrator if it still fails" };
 /** The built site while the reading program is not where it should be. */
 const READER = "apps/web/.reader/reader.cjs";
 async function withoutReader<T>(run: () => Promise<T>) { renameSync(READER, `${READER}.away`); try { return await run(); } finally { renameSync(`${READER}.away`, READER); } }
 const many = await docx(20_001);
+const cookie = `${COOKIE}=${token}`;
+const asPerson = (path: string, body: unknown) => fetch(`${SITE}${path}`, { method: "POST", headers: { cookie, origin: SITE, "content-type": "application/json" }, body: JSON.stringify(body) });
+const isReading = () => { try { execFileSync("pgrep", ["-f", "reader\\.cjs"]); return true; } catch { return false; } };
+/** While a big file is read for someone: what the knowledge base can still do, and that a file added there waits for its turn. */
+async function besideAnother() {
+  const done: string[] = [];
+  const form = new FormData(); form.append("file", new File([new Uint8Array(big())], "big.xlsx"));
+  const first = fetch(`${SITE}/api/mcp/files`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}` }, body: form }).then(async (r) => { const said = await r.text(); done.push("big"); return { status: r.status, said }; });
+  const ticket = await (await asPerson("/api/uploads", { name: "next.xlsx", size: FILES.xlsx.byteLength, type: "", space: "org" })).json();
+  await fetch(ticket.url, { method: ticket.method, headers: { ...ticket.headers, cookie }, body: new Uint8Array(FILES.xlsx) });
+  while (!isReading() && !done.length) await new Promise((r) => setTimeout(r, 20));
+  const second = asPerson("/api/knowledge?space=org", { key: ticket.key }).then(async (r) => { const said = await r.json(); done.push("next"); return { status: r.status, said }; });
+  const list = await fetch(`${SITE}/api/knowledge?space=org`, { headers: { cookie } });
+  check("while a file is read the knowledge base says how its files are doing", list.status === 200 && isReading() && !done.length, { status: list.status, done });
+  const run = await takeFile("org", (await named("base.xlsx")).id, "again");
+  if (run) await extractCardsForFile(run);
+  check("while a file is read another one can be extracted again", !!run && (await named("base.xlsx")).status === "ready" && isReading() && !done.length, { run: !!run, done });
+  const [one, two] = await Promise.all([first, second]);
+  check("the big file is read", one.status === 200 && JSON.stringify((await named("big.xlsx"))?.pages).includes("A2=1000"), { status: one.status, said: one.said.slice(0, 300) });
+  check("a file added to the knowledge base meanwhile waits for its turn and is read", done.join() === "big,next" && two.status === 200 && right(await named("next.xlsx"), "xlsx"), { done, ...two });
+}
 {
   const form = new FormData(); form.append("file", new File([new Uint8Array(FILES.xlsx)], "Quillon-gone.xlsx"));
   const r = await withoutReader(() => fetch(`${SITE}/api/mcp/files`, { method: "POST", headers: { authorization: `Bearer ${TOKEN}` }, body: form }));
@@ -49,7 +74,7 @@ const many = await docx(20_001);
 }
 for (const [lang, view] of [["zh", "desktop"], ["zh", "phone"], ["en", "desktop"], ["en", "phone"]] as const) {
   const phone = view === "phone";
-  const ctx = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 900 }, isMobile: phone, hasTouch: phone, reducedMotion: "reduce" });
+  const ctx = await browser.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 900 }, isMobile: phone && engine !== "firefox", hasTouch: phone, reducedMotion: "reduce" });
   await ctx.addCookies([[COOKIE, token], ["lang", lang], ["tz", "Europe/Berlin"]].map(([name, value]) => ({ name, value, url: SITE })));
   const page = await ctx.newPage(); page.setDefaultTimeout(30_000);
   const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
@@ -62,8 +87,12 @@ for (const [lang, view] of [["zh", "desktop"], ["zh", "phone"], ["en", "desktop"
     await page.goto(`${SITE}/knowledge`);
     await page.locator('input[name="files"]').setInputFiles(Object.entries(FILES).map(([kind, buffer]) => ({ name: `base.${kind}`, mimeType: "application/octet-stream", buffer })));
     await page.getByRole("button", { name: "上传并抽取" }).click();
-    await page.waitForURL((u) => u.searchParams.has("queued"));
-    for (const kind of Object.keys(FILES)) check(`knowledge base, ${kind}`, right(await named(`base.${kind}`), kind));
+    // the table has a product in it, the letter has none
+    for (const [kind, stage] of [["xlsx", "已完成"], ["docx", "没有整理出卡片"]]) {
+      const shown = await page.locator("li", { hasText: `base.${kind}` }).getByText(stage, { exact: true }).waitFor({ timeout: 60_000 }).then(() => true, () => false);
+      check(`knowledge base, ${kind}`, shown && right(await named(`base.${kind}`), kind), await page.locator("body").innerText());
+    }
+    await besideAnother();
   }
   await page.goto(`${SITE}/slides/${lang}-${view}`);
   if (phone) await page.locator("header button").last().click(); // the chat is a closed drawer here
@@ -84,10 +113,10 @@ for (const [lang, view] of [["zh", "desktop"], ["zh", "phone"], ["en", "desktop"
     const jpg = await page.screenshot({ type: "jpeg", quality: 75 });
     console.log(jpg.toString("base64").match(/.{1,4000}/g)!.map((d, i) => `SHOT ${shot} ${i} ${d}`).join("\n"));
   };
-  await read("why", TOO_MUCH[lang], `${lang}-${view}`);
+  await read("why", TOO_MUCH[lang], `${engine}-${lang}-${view}`);
   await withoutReader(async () => {
     await page.locator('input[type="file"]').first().setInputFiles({ name: "Quillon-gone-特别.xlsx", mimeType: "application/octet-stream", buffer: FILES.xlsx });
-    await read("that the site did not read it", NOT_STARTED[lang], `gone-${lang}-${view}`);
+    await read("that the site did not read it", NOT_STARTED[lang], `gone-${engine}-${lang}-${view}`);
   });
   check(`${lang} ${view}: no error on the page`, !errors.length, errors);
 }

@@ -7,6 +7,7 @@ import { noCardsReason } from "@/lib/ai/extract";
 import { reextractWarnings } from "@/lib/knowledge/reextract-warning";
 import { FIELD_LABELS, SPEC_FIELD } from "@/lib/knowledge/cards";
 import { internalFields, isInternalName } from "@/lib/knowledge/internal";
+import { inProgress, progressMark, stagesOf, type Stage } from "@/lib/knowledge/progress";
 import { sheetName, sourcePlace } from "@/lib/knowledge/source-place";
 import { LANGS } from "@/lib/templates";
 import { Empty, Field, PageHeader, Tabs } from "@/components/ui";
@@ -14,6 +15,7 @@ import { getI18n } from "@/lib/i18n/server";
 import { InSpace } from "@/components/shell/in-space";
 import { ConfirmButton } from "@/components/client";
 import { addColumnBack, approveAll, createCard, deleteCard, deleteFile, importUrl, reextract, removeTerm, setApproved, updateCard } from "./actions";
+import { FollowProgress } from "./follow-progress";
 import { SpecRows } from "./spec-rows";
 import { TermForm } from "./term-form";
 import { UploadForm } from "./upload-form";
@@ -23,10 +25,10 @@ import { errorInUrl, saidNow, sentence } from "@/lib/i18n/errors";
 
 export async function generateMetadata() { return { title: (await getI18n()).t("知识库") }; }
 export const dynamic = "force-dynamic";
-export const maxDuration = 300; // extraction runs in after() of the upload action
+export const maxDuration = 300; // cards are extracted in after() of three actions: importing a web page, extracting again, adding a column back
 
 const KIND: Record<string, string> = { pdf: "PDF", xlsx: "Excel", csv: "CSV", pptx: "PPT", docx: "Word", url: "网页", image: "图片", text: "文本" };
-const STATUS: Record<string, [string, string]> = { uploaded: ["排队中", "bg-surface text-muted"], extracting: ["抽取中…", "bg-surface text-text"], ready: ["已完成", "bg-surface text-text"], failed: ["失败", "bg-surface text-text"] };
+const STAGE: Record<Stage, string> = { queued: "排队中", extracting: "抽取中…", stopped: "抽取中断", empty: "没有整理出卡片", ready: "已完成", failed: "失败" };
 
 export default async function Knowledge({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const m = await requireMembership();
@@ -38,6 +40,8 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
   const files = await db.select().from(knowledgeFiles).where(and(eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.purpose, "knowledge"))).orderBy(desc(knowledgeFiles.createdAt));
   const cards = await db.select().from(productCards).where(eq(productCards.orgId, m.org.id)).orderBy(desc(productCards.updatedAt));
   const terms = await db.select().from(glossary).where(eq(glossary.orgId, m.org.id)).orderBy(glossary.term);
+  const stages = stagesOf(files);
+  const waiting = [...stages.values()].filter(inProgress).length;
   const fileName = new Map(files.map((f) => [f.id, f.name]));
   const fileById = new Map(files.map((f) => [f.id, f]));
   const source = (s?: CardSource | null) => {
@@ -73,7 +77,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
       </PageHeader>
       {ai !== "ok" && <p className="mb-4 note-warn">{t("AI 暂时用不了，现在只有 Excel 和 CSV 能整理出产品卡片。PDF、PPT、Word 和网页会显示「失败」，请等 AI 恢复后再传。这不是你的问题；如果一直这样，请联系技术支持。")}</p>}
       {error && <p className="mb-4 note-warn">{sentence(lang, error)}</p>}
-      {sp.queued && <p className="mb-4 note">{t("已收到，正在后台抽取产品卡片。刷新页面查看进度。")}</p>}
+      {tab === "files" && waiting > 0 && <FollowProgress space={space} mark={progressMark(stages)} files={waiting} />}
 
       <div className="mb-6 grid gap-6 sm:grid-cols-3">
         <div className="border-l border-line py-1 pl-4"><div className="text-[24px] leading-none">{files.length}</div><div className="mt-2 text-[14px] text-muted">{t("资料文件")}</div></div>
@@ -86,16 +90,17 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
       {tab === "files" && (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_360px]">
           <section className="card p-0">
-            {files.length === 0 ? <div className="p-6"><Empty title={t("还没有资料")}>{t(ai === "ok" ? "上传一份产品目录 PDF 或报价 Excel，几分钟后刷新页面，就能在「产品卡片」里看到结果。" : "现在请先传 Excel 或 CSV 报价单，表头里要有「型号」「产品型号」或「货号」这样一列。传完刷新页面，就能在「产品卡片」里看到结果。")}</Empty></div> : (
+            {files.length === 0 ? <div className="p-6"><Empty title={t("还没有资料")}>{t(ai === "ok" ? "上传一份产品目录 PDF 或报价 Excel，几分钟后就能在「产品卡片」里看到结果。" : "现在请先传 Excel 或 CSV 报价单，表头里要有「型号」「产品型号」或「货号」这样一列。传完就能在「产品卡片」里看到结果。")}</Empty></div> : (
               <ul className="divide-y divide-line">
                 {files.map((f) => {
-                  const [st, cls] = STATUS[f.status];
+                  const stage = stages.get(f.id)!;
                   return (
                     <li key={f.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-[14px]">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2"><span className="pill">{t(KIND[f.kind])}</span><span className="truncate font-medium">{f.kind === "url" ? <a href={f.sourceUrl!} target="_blank" rel="noopener" className="hover:text-text">{f.name}</a> : <a href={`/api/files/${f.id}`} target="_blank" className="hover:text-text">{f.name}</a>}</span></div>
-                        <div className="mt-0.5 text-[12px] text-muted">{f.kind !== "csv" && `${t(f.kind === "xlsx" ? "{n} 个工作表" : "{n} 页@file", { n: f.pageCount })} · `}{(f.size / 1024).toFixed(0)} KB · {fmtDate(f.createdAt)} · <span className={`pill ${cls}`}>{t(st)}</span>{f.status === "ready" && ` · ${t("{n} 张卡片", { n: f.cardsExtracted })}`}{f.error && f.error.code !== "cards.skipped" && <span className="text-text"> · {sentence(lang, saidNow(f.error, ai))}</span>}</div>
-                        {f.status === "ready" && f.cardsExtracted === 0 && <div className="mt-1 text-[12px]">{t(noCardsReason(f))}</div>}
+                        <div className="mt-0.5 text-[12px] text-muted">{f.kind !== "csv" && `${t(f.kind === "xlsx" ? "{n} 个工作表" : "{n} 页@file", { n: f.pageCount })} · `}{(f.size / 1024).toFixed(0)} KB · {fmtDate(f.createdAt)} · <span className={`pill bg-surface ${stage === "queued" ? "text-muted" : "text-text"}`}>{t(STAGE[stage])}</span>{stage === "ready" && ` · ${t("{n} 张卡片", { n: f.cardsExtracted })}`}{f.error && f.error.code !== "cards.skipped" && <span className="text-text"> · {sentence(lang, saidNow(f.error, ai))}</span>}</div>
+                        {stage === "empty" && <div className="mt-1 text-[12px]">{t(noCardsReason(f))}</div>}
+                        {stage === "stopped" && <div className="mt-1 text-[12px]">{t("好几分钟没有进展，多半是中断了，不会自己继续。请点「重新抽取」。")}</div>}
                         {f.error?.code === "cards.skipped" && (
                           <div className="mt-2 text-[12px]">
                             {t("下面的内容像内部信息，没有收进产品卡片。能给客户看的，可以加回来。")}
@@ -111,8 +116,8 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                         )}
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        {f.status === "ready" && approveButtons(cards.filter((c) => c.fileId === f.id), f.id)}
-                        {(f.status === "ready" || f.status === "failed") && <form action={reextract.bind(null, space)}><input type="hidden" name="fileId" value={f.id} />{warnings.has(f.id) ? <ConfirmButton confirm={t(warnings.get(f.id)!)} className="btn-ghost h-8" type="submit">{t("重新抽取")}</ConfirmButton> : <button className="btn-ghost h-8" type="submit">{t("重新抽取")}</button>}</form>}
+                        {stage === "ready" && approveButtons(cards.filter((c) => c.fileId === f.id), f.id)}
+                        {!inProgress(stage) && <form action={reextract.bind(null, space)}><input type="hidden" name="fileId" value={f.id} />{warnings.has(f.id) ? <ConfirmButton confirm={t(warnings.get(f.id)!)} className="btn-ghost h-8" type="submit">{t("重新抽取")}</ConfirmButton> : <button className="btn-ghost h-8" type="submit">{t("重新抽取")}</button>}</form>}
                         <form action={deleteFile.bind(null, space)}><input type="hidden" name="fileId" value={f.id} /><ConfirmButton confirm={t("删除「{name}」及其抽取的卡片？", { name: f.name })} className="btn-ghost h-8" type="submit">{t("删除")}</ConfirmButton></form>
                       </div>
                     </li>
@@ -122,7 +127,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
             )}
           </section>
           <aside className="space-y-4">
-            <UploadForm space={space} />
+            <UploadForm space={space} errorShown={!!error} />
             <form action={importUrl.bind(null, space)} className="card space-y-4">
               <div className="label">{t("导入网页")}</div>
               <Field label={t("网址")}><input name="url" className="input" placeholder="https://www.yourcompany.com/products" /></Field>

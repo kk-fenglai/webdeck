@@ -141,7 +141,7 @@
 
 - **限流按实例计算。** 每分钟 60 次调用、每小时 20 次生成，这些计数记在每个运行实例的内存里。Vercel 会同时开多个实例，所以实际上限会比这个数宽松。
 - **读上传的文件有上限。** 除了图片和 PDF，每份文件都在一个单独的进程里读，一次一份，最多用 1.3 GB 内存和 40 秒，排队最多 90 秒。超过就明确拒绝，并告诉上传的人原因；日志里有一行 `file not read`，写着格式、大小和原因。函数的内存不要调到 2 GB 以下。这些数在 `apps/web/lib/extract/read-limits.ts`。
-- **每次构建都会用会带上的文件真的读一份 Excel 和一份 Word。** `apps/web/scripts/check-reader.mjs` 查四个读文件的入口，读不出来就让构建失败。本机构建后可以运行 `npm run check:reader -w web`。
+- **每次构建都会用会带上的文件真的读一份 Excel 和一份 Word。** `apps/web/scripts/check-reader.mjs` 自己找出读文件的入口，有一个没带上读文件的程序，或者读不出来，就让构建失败，并写出是哪个入口。本机构建后可以运行 `npm run check:reader -w web`。
 - **没用上的上传不会自动清理。** 传到存储桶、但没有交给 Allpage 读取的文件会一直留在存储桶里。可以在 R2 里设置生命周期规则，定期删除。
 - **导出 PDF 时，西文装饰字体来自 Google Fonts。** 中文字体（Noto Sans SC、Noto Serif SC）随网站一起部署，不联网。Google 打不开时 PDF 照样能导出，西文改用备用字体；一直不响应时要多等约 20 秒。
 - **每次在 Vercel 上构建，都会真的导出一次 PDF。** `scripts/check-pdf.mjs` 只用这个函数会带上的文件导出并核对内容，导不出来就让构建失败。本机构建后可以运行 `npm run check:pdf -w web`（需要 x64 的 Linux）。

@@ -13,7 +13,7 @@ function numberIn(source: string, name: string): number {
 
 test("waiting, reading and looking at the pictures fit in the time an upload request has, with room for what comes before and after", () => {
   const reading = READ_LIMITS.waitMs + READ_LIMITS.readMs + PICTURES_MS;
-  for (const path of ["slides/[id]/files", "mcp/files"]) {
+  for (const path of ["slides/[id]/files", "mcp/files", "knowledge"]) {
     const has = numberIn(route(path), "maxDuration") * 1000;
     assert.ok(reading + AROUND_MS <= has, `${path}: ${reading + AROUND_MS} ms do not fit in ${has}`);
   }
