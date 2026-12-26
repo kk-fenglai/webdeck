@@ -116,7 +116,7 @@ function split(l,y){
 var n=l.n,range=document.createRange(),lo=0,hi=n.length-1;
 function top(i){range.setStart(n,i);range.setEnd(n,i+1);var r=range.getClientRects();return r.length?r[r.length-1].bottom:null}
 while(lo<hi){var mid=lo+hi>>1,t=null;for(var i=mid;i<=hi&&t===null;i++)t=top(i);if(t!==null&&t<l.bottom-1)lo=mid+1;else hi=mid}
-var rest=n.splitText(lo),gap=document.createElement("span");
+var rest=n.splitText(lo),gap=document.createElement("span");gap.setAttribute("data-wd-gap","");
 set(gap,{display:"block",height:"0",margin:"0",padding:"0",border:"0"});
 rest.parentNode.insertBefore(gap,rest);
 range.selectNodeContents(rest);var r=range.getClientRects()[0];
@@ -157,18 +157,28 @@ done(pages,left)
 })()
 }
 
+// In print a line can be a little higher or lower than here. Every text keeps its height, or that would add up from sheet to sheet.
+function hold(){
+var list=[];
+each(all(),function(e){
+var c=getComputedStyle(e);
+if(/^(block|list-item|table-cell|flow-root)$/.test(c.display)&&e.textContent.trim()&&!Array.prototype.some.call(e.children,function(x){return !x.hasAttribute("data-wd-gap")&&!/^(inline|none|contents)/.test(getComputedStyle(x).display)}))list.push([e,c.height])
+});
+list.forEach(function(x){set(x[0],{height:x[1]})})
+}
+
 function begin(){
 if(begun)return;begun=true;clearTimeout(late);
 settle();
 var backs=unpin();
-cut(function(pages,left){backs.forEach(function(e){set(e,{top:"0",bottom:"auto",height:pages*STEP+"px"})});parent.postMessage({type:"wd:copy",pages:pages,left:left},"*")})
+cut(function(pages,left){hold();backs.forEach(function(e){set(e,{top:"0",bottom:"auto",height:pages*STEP+"px"})});parent.postMessage({type:"wd:copy",pages:pages,left:left},"*")})
 }
 addEventListener("load",function(){document.fonts.ready.then(begin)});
 late=setTimeout(begin,5000);
 })()`;
 
-/** In the copy, after the page's own styles. An animation is over, and what only comes in as the reader scrolls is there. Letters are as wide as in print, or lines would break elsewhere there. */
-const STILL = `*,*::before,*::after{text-rendering:geometricPrecision!important;animation-delay:0s!important;animation-duration:1ms!important;animation-iteration-count:1!important;animation-timeline:auto!important;transition:none!important;content-visibility:visible!important}html,body{overflow:visible!important}[data-wd-show]{opacity:1!important;transform:none!important;filter:none!important}`;
+/** In the copy, after the page's own styles. An animation is over, and what only comes in as the reader scrolls is there. Letters are as wide as in print, or lines would break elsewhere there, and no scroll bar takes room beside them. */
+const STILL = `*,*::before,*::after{text-rendering:geometricPrecision!important;animation-delay:0s!important;animation-duration:1ms!important;animation-iteration-count:1!important;animation-timeline:auto!important;transition:none!important;content-visibility:visible!important}html{overflow:hidden!important}body{overflow:visible!important}[data-wd-show]{opacity:1!important;transform:none!important;filter:none!important}`;
 
 const quoted = (s: string) => JSON.stringify(s).replace(/</g, "\\u003c");
 
