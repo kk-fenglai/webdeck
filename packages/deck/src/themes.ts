@@ -63,20 +63,25 @@ export const fontLinks = (href: string | null) =>
 /** First candidate that names a registered theme, else DEFAULT_THEME. Use at form and DB boundaries. */
 export const parseTheme = (...candidates: unknown[]): ThemeSlug => candidates.find(isThemeSlug) ?? DEFAULT_THEME;
 
-/** How light the colour of a cover is, for what stands on it: white text on the first two, black on the others. A theme gives each its colours for charts. */
-export type CoverTone = "dark" | "middle" | "bright" | "light";
-
-/** The tone of a cover in this colour: #rrggbb, #rgb, or either without its #. Anything else counts as dark. */
-export const coverTone = (cover: string): CoverTone => {
-  const digits = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(cover.trim())?.[1];
-  if (!digits) return "dark";
-  const hex = digits.length === 3 ? digits.replace(/./g, "$&$&") : digits;
-  const light = (whitened: number) => [0.2126, 0.7152, 0.0722].reduce((sum, part, i) => {
-    const v = (parseInt(hex.slice(i * 2, i * 2 + 2), 16) * (1 - whitened)) / 255 + whitened;
-    return sum + part * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
-  }, 0);
-  // white at 85 %, as the sentences on a cover are, would be below 3:1
-  if ((light(0.85) + 0.05) / (light(0) + 0.05) < 3) return light(0) < 0.62 ? "bright" : "light";
-  return light(0) < 0.148 ? "dark" : "middle";
+/** The parts of a colour from 0 to 1: #rrggbb, #rgb, or either without its #. */
+const parts = (colour: string): number[] | null => {
+  const digits = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(colour.trim())?.[1], hex = digits?.length === 3 ? digits.replace(/./g, "$&$&") : digits;
+  return hex ? [0, 2, 4].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) : null;
 };
-export const needsDarkText = (cover: string): boolean => ["bright", "light"].includes(coverTone(cover));
+const luminance = (colour: number[]) => colour.reduce((sum, v, i) => sum + [0.2126, 0.7152, 0.0722][i] * (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4), 0);
+
+/** Whether a cover in this colour needs dark text: white at 85 %, as the sentences on a cover are, would be below 3:1 on it. */
+export const needsDarkText = (cover: string): boolean => {
+  const c = parts(cover);
+  return !!c && (luminance(c.map((v) => v * 0.15 + 0.85)) + 0.05) / (luminance(c) + 0.05) < 3;
+};
+
+/** How light a cover is, for the colours of a chart on it, from dark to pale. These are light on the first two and dark on the others. */
+export type CoverTone = "dark" | "middle" | "bright" | "light" | "pale";
+export const coverTone = (cover: string): CoverTone => {
+  const c = parts(cover), light = c ? luminance(c) : 0;
+  if (light <= 0.255) return light < 0.148 ? "dark" : "middle";
+  // a cover darkens by 22 % towards its foot: dark colours have to stand out there too
+  if (luminance(c!.map((v) => v * 0.78)) < 0.1765) return "bright";
+  return light < 0.62 ? "light" : "pale";
+};

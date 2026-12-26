@@ -37,7 +37,7 @@ test("the tile of a theme in the brand colour has the text colour its cover has"
   const i = themesByFormality().findIndex((t) => t.brand), { slug } = themesByFormality()[i], seen = new Set<string>();
   for (const primary of ["#ffffff", "#f5d76e", "#F97316", "#e8590c", "#10b981", "#3b82f6", "#1677ff", "#c92a2a", "#1f3a2e", "#000000", "#fd7", "#123", "f5d76e", "1f3a2e"]) {
     const tile = options({ primary, secondary: "#abcdef" })[i].match(/style="color:(#[0-9a-f]{6})"/i)![1];
-    const page = buildDeck("# Title", { for: "readers", meta: { theme: slug }, brand: { primary }, themeCss: () => "" }).html, cover = /<html[^>]* data-cover="(bright|light)"/.test(page) ? "#000000" : "#ffffff";
+    const page = buildDeck("# Title", { for: "readers", meta: { theme: slug }, brand: { primary }, themeCss: () => "" }).html, cover = /<html[^>]* data-cover="[a-z]+ dark-text"/.test(page) ? "#000000" : "#ffffff";
     assert.equal(tile, cover, primary);
     seen.add(cover);
   }

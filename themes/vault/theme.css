@@ -19,12 +19,15 @@ html[data-theme="vault"] {
   --wd-serif: "Newsreader", "Noto Serif SC", Georgia, serif;
   --wd-mono: "DM Mono", "Noto Sans SC", ui-monospace, monospace;
 }
-/* What stands on a cover, whose colour is the customer's: its ink, and the colours of a chart. buildDeck says in data-cover how light the cover is.
-   Each colour is 3:1 or more on every cover of its tone, also where the cover darkens towards its foot. */
-html[data-theme="vault"] { --vt-cover-ink: 255,255,255; --vt-cover-1: #ffffff; --vt-cover-2: #ffd23f; --vt-cover-3: #6fe3f0; --vt-cover-4: #ffadbd; }
-html[data-theme="vault"][data-cover="middle"] { --vt-cover-ink: 255,255,255; --vt-cover-1: #ffffff; --vt-cover-2: #d2ff00; --vt-cover-3: #fff096; --vt-cover-4: #aaffe6; }
-html[data-theme="vault"][data-cover="bright"] { --vt-cover-ink: 0,0,0; --vt-cover-1: #000000; --vt-cover-2: #2c0024; --vt-cover-3: #001c00; --vt-cover-4: #00005c; }
-html[data-theme="vault"][data-cover="light"] { --vt-cover-ink: 0,0,0; --vt-cover-1: #000000; --vt-cover-2: #1a3fd0; --vt-cover-3: #a01818; --vt-cover-4: #005a15; }
+/* What stands on a cover, whose colour is the customer's: its ink, and the colours of a chart. buildDeck says in data-cover how light the cover is, and whether its text is dark.
+   Each colour is 3:1 or more on every cover of its tone, also where the cover darkens towards its foot. On a bright cover that leaves only colours so dark that they are hard to tell apart. */
+html[data-theme="vault"] { --vt-cover-ink: 255,255,255; }
+html[data-theme="vault"][data-cover~="dark-text"] { --vt-cover-ink: 0,0,0; }
+html[data-theme="vault"] { --vt-cover-1: #ffffff; --vt-cover-2: #ffd23f; --vt-cover-3: #6fe3f0; --vt-cover-4: #ffadbd; }
+html[data-theme="vault"][data-cover~="middle"] { --vt-cover-1: #ffe9ff; --vt-cover-2: #dbff00; --vt-cover-3: #fff299; --vt-cover-4: #afffea; }
+html[data-theme="vault"][data-cover~="bright"] { --vt-cover-1: #00004c; --vt-cover-2: #480024; --vt-cover-3: #002700; --vt-cover-4: #00007e; }
+html[data-theme="vault"][data-cover~="light"] { --vt-cover-1: #000058; --vt-cover-2: #5e0027; --vt-cover-3: #003400; --vt-cover-4: #0000a0; }
+html[data-theme="vault"][data-cover~="pale"] { --vt-cover-1: #000000; --vt-cover-2: #1a3fd0; --vt-cover-3: #a01818; --vt-cover-4: #005a15; }
 [data-theme="vault"] .slide h1, [data-theme="vault"] .slide h2, [data-theme="vault"] .slide blockquote { font-family: var(--wd-serif); font-weight: 400; letter-spacing: -.02em; }
 [data-theme="vault"] .slide h1 { font-size: 84px; color: rgba(var(--vt-ink), max(.85, var(--vt-least))); }
 [data-theme="vault"] .slide h2 { font-size: 52px; color: rgba(var(--vt-ink), max(.75, var(--vt-least))); }
