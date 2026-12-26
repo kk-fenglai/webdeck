@@ -286,6 +286,18 @@ export async function inFrame(browser: Browser, build: (md: string) => string): 
       says(await slides.waitForFunction((n) => window.webdeck.printed.length === n, 4, { timeout: 3000 }).then(() => true, () => false), `${mode}: a late picture is not noticed: ${late} slides go on`);
       await page.close();
     }),
+    // too much for a slide, and room for it in the middle of a large window
+    async () => {
+      const { page, slides, heard } = await open(`<!-- .class: cover -->\n\n# Cover\n\n${dots(12)}\n\n---\n\n${LONG.table}`, "?mode=web", true);
+      await page.setViewportSize({ width: 1440, height: 1400 });
+      await page.waitForTimeout(100);
+      const top = () => slides.evaluate(() => Math.round(document.querySelector("h1")!.getBoundingClientRect().top)), was = await top();
+      await page.keyboard.press("Control");
+      await heard(await slides.evaluate(() => window.webdeck.printed.reduce((a, p) => a + p.pages - 1, window.webdeck.total)));
+      says(await slides.evaluate(() => !!document.querySelector(".wd-top")), "web page: the check itself: the cover is not higher than a slide");
+      says(was === (await top()), `web page: after Ctrl the title of the cover is at ${await top()}, not at ${was}`);
+      await page.close();
+    },
     // slides that fit are printed as if none of this existed
     async () => {
       // without motion: a title that is still coming in is drawn at the same place, but written into the file in another way
