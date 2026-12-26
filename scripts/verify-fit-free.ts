@@ -5,7 +5,7 @@ import { getDocumentProxy } from "unpdf";
 import { frameWrapper, pageDocument, pageHeaders, wrapperCsp } from "../apps/web/lib/pages/frame.ts";
 import { pagePrivacyNote } from "../apps/web/lib/privacy-note.ts";
 
-type Case = { html: string; sheets?: number; size?: [number, number]; /** The margin of its sheets; 36 unless the page says so. */ margin?: number; /** Before it is printed, in the page. */ first?: string; says?: string[]; never?: string[]; columns?: true; /** So many lines from the first on, and the next as many, stand on one sheet each time. */ together?: [each: number, times: number] };
+type Case = { html: string; sheets?: number; size?: [number, number]; /** The margin of its sheets; 36 unless the page says so. */ margin?: number; /** Before it is printed, in the page. */ first?: string; says?: string[]; never?: string[]; columns?: true; /** Lines that stand on one sheet. */ together?: number[][] };
 let n = 0;
 const mark = () => `w${n++};`;
 const p = (words = 12) => `<p>${mark()} ${"ordered goods leave the factory in time ".repeat(Math.ceil(words / 7)).split(" ").slice(0, words).join(" ")}</p>`;
@@ -15,14 +15,16 @@ const ps = (count: number) => Array.from({ length: count }, () => p()).join("");
 const picture = (h: number) => `<p><svg width="400" height="${h}"><rect width="400" height="${h}" fill="#7fb3d5"/>${Array.from({ length: Math.floor(h / 10) }, (_, i) => `<text x="${(i % 6) * 60}" y="${i * 10 + 9}" font-size="9">${mark()}</text>`).join("")}</svg></p>`;
 const part = (inner: string, css = "") => `<section style="padding:32px 48px;${css}"><h2>${mark()} Part</h2>${inner}</section>`;
 const page = (css: string, body: string, doctype = "<!doctype html>") => `${doctype}<html lang="en"><head><meta charset="utf-8"><title>x</title><style>*{box-sizing:border-box}body{margin:0;font:18px/1.6 sans-serif}${css}</style></head><body>${body}</body></html>`;
+const rows = (each: number, times: number) => Array.from({ length: times }, (_, i) => Array.from({ length: each }, (_, k) => i * each + k));
 const make = (f: () => Case): Case => { n = 0; return f(); };
 
 /** What people and models write, and what is pasted in. */
 export const FREE: Record<string, Case> = {
   "a short page": make(() => ({ html: page("", part(ps(3))), sheets: 1 })),
-  "a long page": make(() => ({ html: page("", [part(ps(9), "background:#10243e;color:#fff"), part(text(30)), part(ps(4) + picture(420) + ps(5), "background:#f5d76e"), part(`<ul>${Array.from({ length: 30 }, () => `<li>${mark()} point</li>`).join("")}</ul>`), part(`<table>${Array.from({ length: 30 }, () => `<tr><td>${mark()}</td><td>US$1.20</td></tr>`).join("")}</table>`)].join("")) })),
-  "cards side by side": make(() => ({ html: page(".g{display:grid;grid-template-columns:1fr 1fr;gap:16px}.c{border:1px solid #888;padding:16px}.f{display:flex;gap:16px;align-items:center}.f>*{flex:1}", part(`<div class="g">${Array.from({ length: 14 }, () => `<div class="c">${ps(2)}</div>`).join("")}</div>`) + part(`<div class="f"><div>${ps(9)}</div><div>${ps(20)}</div></div>`)), columns: true, together: [4, 7] })),
-  "as high as the window": make(() => ({ html: page(".s{min-height:100vh;display:flex;flex-direction:column;justify-content:center}.h{height:100vh}@media (min-height:3000px){p{display:none}}", Array.from({ length: 4 }, (_, i) => `<div class="${i % 2 ? "s" : "h"}">${ps(3)}</div>`).join("")), sheets: 4, together: [3, 4] })),
+  "a long page": make(() => ({ html: page("", [part(ps(9), "background:#10243e;color:#fff"), part(text(30)), part(ps(4) + picture(420) + ps(5), "background:#f5d76e"), part(`<ul>${Array.from({ length: 30 }, () => `<li>${mark()} point</li>`).join("")}</ul>`), part(`<table>${Array.from({ length: 30 }, () => `<tr><td>${mark()}</td><td>US$1.20</td></tr>`).join("")}</table>`)].join("")), together: [[9, 0], [40, 10]] })),
+  "cards side by side": make(() => ({ html: page(".g{display:grid;grid-template-columns:1fr 1fr;gap:16px}.c{border:1px solid #888;padding:16px}.f{display:flex;gap:16px;align-items:center}.f>*{flex:1}", part(`<div class="g">${Array.from({ length: 14 }, () => `<div class="c">${ps(2)}</div>`).join("")}</div>`) + part(`<div class="f"><div>${ps(9)}</div><div>${ps(20)}</div></div>`)), columns: true, together: rows(4, 7) })),
+  "as high as the window": make(() => ({ html: page(".s{min-height:100vh;display:flex;flex-direction:column;justify-content:center}.h{height:100vh}@media (min-height:3000px){p{display:none}}", Array.from({ length: 4 }, (_, i) => `<div class="${i % 2 ? "s" : "h"}">${ps(3)}</div>`).join("")), sheets: 4, together: rows(3, 4) })),
+  "as high by chance": make(() => ({ html: page("", `${ps(14)}<div style="height:1000px">${ps(3)}</div>`), sheets: 1 })),
   "scrolls inside": make(() => ({ html: page("html,body{height:100%;overflow:hidden}.app{height:100vh;display:flex;flex-direction:column}main{flex:1;min-height:0;overflow-y:auto}", `<div class="app"><header>${p(3)}</header><main>${ps(60)}</main></div>`) })),
   "bars that stay": make(() => ({ html: page("nav{position:fixed;top:0;left:0;right:0;background:#eee}.side{position:sticky;top:0}main{padding-top:60px}.cta{position:fixed;top:50%;left:0;right:0;background:#222;color:#fff}.menu{position:fixed;inset:0;transform:translateX(-100%)}.bg{position:fixed;inset:0;background:#e8f5ee;z-index:-1}", `<div class="bg"></div><nav>${mark()} Acme</nav><div class="menu">hidden menu</div><main><h2 class="side">${mark()} Offer</h2>${ps(40)}</main><div class="cta">${mark()} Order now</div>`), never: ["hidden menu"] })),
   "comes in as one scrolls": make(() => ({ html: page(".r{opacity:0;transform:translateY(40px);transition:.6s}.r.in{opacity:1;transform:none}@keyframes up{from{opacity:0}to{opacity:1}}.a{animation:up 1s 2s both}", Array.from({ length: 8 }, (_, i) => `<div class="${i % 2 ? "r" : "a"}">${part(ps(4))}</div>`).join("") + `<script>var o=new IntersectionObserver(function(l){l.forEach(function(e){if(e.isIntersecting)e.target.classList.add("in")})});document.querySelectorAll(".r").forEach(function(e){o.observe(e)})</script>`) })),
@@ -79,8 +81,8 @@ export function wrongOnPaper(c: Case, { texts: sheets, cut, size }: Paper): stri
   // a line without a mark can be lost as well, so every letter counts
   const letters = (s: string) => s.replace(/[^a-z0-9]/gi, "").length, said = (c.never ?? []).reduce((s, x) => s.replace(x, ""), c.html.replace(/^.*<body>/s, "").replace(/<script>.*?<\/script>|<[^>]+>/gs, "")) + (c.says ?? []).join("");
   if (!lost.length && !twice.length && letters(all) !== letters(said)) wrong.push(`${letters(all)} letters instead of ${letters(said)}`);
-  const [each, times] = c.together ?? [0, 0], on = (w: number) => sheets.findIndex((s) => new RegExp(`w${w};`).test(s));
-  for (let w = 0; w < times * each; w++) if (on(w) !== on(w - (w % each))) wrong.push(`w${w} is not on the sheet of w${w - (w % each)}`);
+  const on = (w: number) => sheets.findIndex((s) => new RegExp(`w${w};`).test(s));
+  for (const [first, ...others] of c.together ?? []) for (const w of others) if (on(w) !== on(first)) wrong.push(`w${w} is not on the sheet of w${first}`);
   sheets.forEach((s, i) => { if (!s) wrong.push(`sheet ${i + 1} of ${sheets.length} is empty`); });
   if (c.sheets && sheets.length !== c.sheets) wrong.push(`${sheets.length} sheets instead of ${c.sheets}`);
   if (c.size && c.size.some((x, i) => Math.abs(x - size[i]) > 4)) wrong.push(`the sheets are ${size}, not ${c.size}`);
