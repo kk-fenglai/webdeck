@@ -36,6 +36,7 @@ const LONG: Record<string, string> = {
   "code under a picture": `<!-- .class: split -->\n\n## Under\n\n### Left\n\n${picture(360)}\n\n${under}\n\n### Right\n\n${dots(2, "z")}`,
   "code under a picture on the right": `<!-- .class: split -->\n\n## Under\n\n### Left\n\n${dots(2, "z")}\n\n### Right\n\n${picture(360)}\n\n${under}`,
   "centred code": `<!-- .class: center -->\n\n## Centred\n\n> Said\n>\n> \`\`\`\n${list(24, "w").map((l) => `> ${l.slice(0, 12)}`).join("\n")}\n> \`\`\``,
+  "centred picture and code": `<!-- .class: center -->\n\n## Centred\n\n${picture(300)}\n\n${under}`,
   parts: `## Parts\n\n${list(9, "w").map((l, i) => `### Part${i}\n\n${l}`).join("\n\n")}`,
   chart: `## Chart\n\n${dots(6)}\n\n{{chart:bar}}\n\nAfter it`,
   row: `## Row\n\n| Model | Text |\n| --- | --- |\n| r1 | short |\n| r2 | ${words(90)} |\n| r3 | short |`,
@@ -144,7 +145,7 @@ export async function paper(page: Page): Promise<string[]> {
     // a slide that has to begin at its top may go on doing so
     if (deck.outerHTML.replaceAll(" wd-top", "") !== was || document.querySelectorAll("style").length !== styles) wrong.push("paper: printing leaves something behind in the page");
     // the most that fits in each: the lines end above the foot, and the box around them does not
-    const tight = [["code", "code"], ["code under a picture", "code"], ["code under a picture on the right", "code"], ["centred code", "code"], ["columns", ".col ul"], ["table", "tbody"]].map(([name, what]) => {
+    const tight = [["code", "code"], ["code under a picture", "code"], ["code under a picture on the right", "code"], ["centred code", "code"], ["centred picture and code", "code"], ["columns", ".col ul"], ["table", "tbody"]].map(([name, what]) => {
       const n = fits + names.indexOf(name), s = document.querySelectorAll<HTMLElement>(".slide")[n];
       s.querySelectorAll("pre ~ p").forEach((e) => e.remove());
       const lists = [...s.querySelectorAll(what)].map((e) => ({ e, all: what === "code" ? e.textContent!.split("\n") : [...e.children] }));
@@ -155,15 +156,18 @@ export async function paper(page: Page): Promise<string[]> {
       const tried = tight.map((t) => { const k = Math.ceil((t.low + t.high) / 2); t.set(k); return k; }), unfit = window.webdeck.unfit().map((u) => u.slide - 1);
       tight.forEach((t, i) => { if (unfit.includes(t.n)) t.high = tried[i] - 1; else t.low = tried[i]; });
     }
-    tight.forEach((t) => t.set(t.low));
-    dispatchEvent(new Event("beforeprint"));
-    for (const { name, n } of tight) {
-      const on = [...document.querySelectorAll<HTMLElement>(".slide")].filter((s) => s.offsetHeight && +s.dataset.index! === n + 1);
-      if (on.length !== 1) wrong.push(`paper: ${name} that only just fits takes ${on.length} pages`);
-      boxes(on, " that only just fits");
-      letters(on, " that only just fits");
+    for (const more of [-2, -1, 0, 1]) {
+      tight.forEach((t) => t.set(t.low + more));
+      dispatchEvent(new Event("beforeprint"));
+      const which = more > 0 ? " with one line more than fits" : more ? ` with room for ${-more} more` : " that only just fits";
+      for (const { name, n } of tight) {
+        const on = [...document.querySelectorAll<HTMLElement>(".slide")].filter((s) => s.offsetHeight && +s.dataset.index! === n + 1);
+        if (more > 0 ? on.length < 2 : on.length !== 1) wrong.push(`paper: ${name}${which} takes ${on.length} pages`);
+        boxes(on, which);
+        letters(on, which);
+      }
+      dispatchEvent(new Event("afterprint"));
     }
-    dispatchEvent(new Event("afterprint"));
     return { wrong, pages };
     /** No letter is above the paper, and none is hidden below the end of any box around it. */
     function letters(pages: HTMLElement[], which = "") {
