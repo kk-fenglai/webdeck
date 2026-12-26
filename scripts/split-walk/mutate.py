@@ -28,6 +28,13 @@ M |= {
  "23": ("a theme may set its own width on a phone", ["light", "vault", "emerald-editorial"], C, WIDTH, WIDTH.replace(" !important", "")),
  "22": ("text cut off at the sides is not said", FEW, J, "return p ? named(p.owner) : null;", "return null;"),
 }
+E = "themes/emerald-editorial/theme.css"; W = ".wd-chart { margin: 0; width: 100%; max-width: 640px; }"
+M |= {
+ "30": ("a chart is as wide as its content", ALL, C, W, W.replace(" width: 100%;", "")),
+ "31": ("only on centred slides, not on covers", ALL, C, W, W.replace(" width: 100%;", "") + " .slide.center > .wd-chart { width: 100%; }"),
+ "32": ("the quiet colour of the emerald pages on navy", ["emerald-editorial"], E, "  --wd-muted: color-mix(in srgb, var(--ee-emerald) 82%, var(--ee-ink));\n", ""),
+ "33": ("the padding of code in a sentence in a code box", ["emerald-editorial"], E, "font-size: 18px; padding: 0; }", "font-size: 18px; }"),
+}
 bad = 0
 for k in sys.argv[1].split(","):
     name, themes, f, old, new = M[k]

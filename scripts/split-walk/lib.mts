@@ -35,7 +35,9 @@ export const BEFORE = process.env.BEFORE || "42b405d";
 const git = (path: string) => execFileSync("git", ["show", `${BEFORE}:${path}`], { encoding: "utf8", maxBuffer: 1 << 25 });
 export const before = (html: string) => {
   if (!html.includes(RUNTIME_JS) || !html.includes(RUNTIME_CSS)) throw new Error("the runtime is not in the page as built");
-  return html.replace(RUNTIME_JS, () => git("runtime/webdeck.js")).replace(RUNTIME_CSS, () => git("runtime/webdeck.css"));
+  const slug = /data-theme="([^"]+)"/.exec(html)?.[1] ?? "light", now = themeCss(slug); let out = html;
+  if (now) { const old = git(`themes/${slug}/theme.css`), here = readFileSync(new URL(`../../themes/${slug}/theme.css`, import.meta.url), "utf8"); if (old !== here) { if (!html.includes(now.trim())) throw new Error(`the theme ${slug} is not in the page as built`); out = html.replace(now.trim(), () => old.trim()); } }
+  return out.replace(RUNTIME_JS, () => git("runtime/webdeck.js")).replace(RUNTIME_CSS, () => git("runtime/webdeck.css"));
 };
 let failed = 0, passed = 0;
 export function check(name: string, ok: unknown, said: unknown = "") {

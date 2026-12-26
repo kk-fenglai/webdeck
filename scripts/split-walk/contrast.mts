@@ -3,7 +3,7 @@
 import { build, before, launch, show, THEMES } from "./lib.mts";
 import { data as d } from "./decks.mts";
 import { execFileSync } from "node:child_process";
-export const data = { ...d, charts: { ...d.charts, tab: { ...(d.charts as any).bar, key: "tab", type: "table", title: "Orders as a table" }, line: { ...(d.charts as any).bar, key: "line", type: "line", title: "Orders as a line" } } } as typeof d;
+export const data = { ...d, charts: { ...d.charts, line: { ...(d.charts as any).bar, key: "line", type: "line", title: "Orders as a line" } } } as typeof d;
 const named = process.argv.slice(2), themes = named.length ? named : THEMES, b = await launch();
 const BODY = "### Heading\n\nText with `code`, **bold** and [a link](https://example.com) <span class=\"wd-src\">Source</span> <span class=\"wd-todo\">Open</span>\n\n- a point\n\n1. a step\n\n> A quote\n\n*A picture caption*\n\n<figure><figcaption>Figure caption</figcaption></figure>", CODE = "```\nfirst line\nsecond line\nthird line that goes on for as long as it takes to break, and then for some more words until it is really longer than any slide is wide\n```", CH = "{{chart:bar}}", TAB = "{{chart:tab}}", T = "| Head | Two |\n|---|---|\n| cell | cell |";
 const kinds = { plain: "", center: "<!-- .class: center -->\n\n", cover: "<!-- .class: cover -->\n\n" }, S = [...Object.entries(kinds).flatMap(([k, c]) => [[k, `${c}${k === "cover" ? "#" : "##"} Title\n\n${BODY}`], [k, `${c}## Title\n\n${CH}`], [k, `${c}## Title\n\n${TAB}\n\n${T}`], [k, `${c}## Title\n\n${CODE}`]]), ["split", `<!-- .class: split -->\n\n## Title\n\n### A\n\n${CH}\n\n${CODE}\n\n### B\n\n${TAB}\n\n${T}\n\n> Quote`]] as [string, string][];

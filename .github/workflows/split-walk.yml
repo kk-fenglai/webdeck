@@ -1,10 +1,10 @@
-# Temporary: walks of the slides for walk/long-code. This branch is never merged.
+# Temporary: walks of the slides for walk/centred-chart. This branch is never merged.
 # No secrets, no AI and no mail: what is not built here is answered from memory, and the database is this run's own.
 name: split-walk
 
 on:
   push:
-    branches: [walk/long-code]
+    branches: [walk/centred-chart]
 
 permissions:
   contents: read
@@ -57,21 +57,19 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
-        part: [flat, columns, studio]
+        part: [charts, flat, columns, studio]
         include:
           - { browser: chromium, part: same 1 }
           - { browser: chromium, part: same 2 }
           - { browser: chromium, part: same 3 }
-          - { browser: chromium, part: pdf }
+          - { browser: chromium, part: contrast }
           - { browser: chromium, part: shots }
-          - { browser: chromium, part: "mutate 0,20,2" }
-          - { browser: chromium, part: "mutate 1,21,8" }
-          - { browser: chromium, part: "mutate 3,4,5,6" }
-          - { browser: chromium, part: "mutate 7,9,22,23" }
+          - { browser: chromium, part: "mutate 0,31" }
+          - { browser: chromium, part: "mutate 30,32,33" }
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
-    env: { BEFORE: 9a71190, E: "${{ matrix.browser }}", P: "${{ matrix.part }}" }
+    env: { BEFORE: cf3f79d, E: "${{ matrix.browser }}", P: "${{ matrix.part }}" }
     steps:
       - *checkout
       - *node
@@ -83,14 +81,15 @@ jobs:
       - run: |
           run() { local f=$1; shift; time node --import tsx scripts/split-walk/$f.mts "$@"; }
           case "$P" in
-            flat) run flat $E; if OLD=1 run flat $E light signal > /tmp/old.txt 2>&1; then echo "the runtime before passes"; exit 1; fi; echo "the runtime before: $(grep 'checks run' /tmp/old.txt)" ;;
+            flat) run flat $E; if BEFORE=9a71190 OLD=1 run flat $E light signal > /tmp/old.txt 2>&1; then echo "the runtime before passes"; exit 1; fi; echo "the runtime before: $(grep 'checks run' /tmp/old.txt)" ;;
+            charts) run centre $E; if OLD=1 run centre $E light signal > /tmp/old.txt 2>&1; then echo "the runtime before passes"; exit 1; fi; echo "the runtime before: $(grep 'checks run' /tmp/old.txt)"; grep -A3 "lines of text" /tmp/old.txt ;;
             columns) run walk $E ;;
+            contrast) echo BEFORE; OLD=1 run contrast; echo NOW; run contrast ;;
             studio) node scripts/split-walk/build.mjs /tmp/built; OUT=/tmp/shots run flat-editor $E /tmp/built; run editor $E /tmp/built ;;
-            "same 1") run same light dark vault vellum ;;
-            "same 2") run same emerald-editorial signal monochrome cartesian ;;
-            "same 3") run same blue-professional cobalt-grid biennale-yellow ;;
-            pdf) export BEFORE=42b405d; run paper /tmp/shots ;;
-            shots) run shots /tmp/shots ./shots-code.mts ;;
+            "same 1") run same-chart light dark vault vellum ;;
+            "same 2") run same-chart emerald-editorial signal monochrome cartesian ;;
+            "same 3") run same-chart blue-professional cobalt-grid biennale-yellow ;;
+            shots) run shots /tmp/shots ./shots-chart.mts ;;
             mutate*) export CHROMIUM_PATH=$(find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1); time python3 scripts/split-walk/mutate.py "${P#mutate }" ;;
           esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
