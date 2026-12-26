@@ -21,6 +21,6 @@ document.getElementById("wd-address").textContent=location.origin+location.pathn
 export const phonePaper = (lang: string) => {
   const zh = isZh(lang);
   // theme-lint:off — black on white paper
-  return `<style>#wd-phone{display:none}@media print{[data-wd-phone] body{display:block!important;position:static!important;overflow:visible!important}[data-wd-phone] body>:not(#wd-phone){display:none!important}[data-wd-phone] #wd-phone{display:block;margin:40px;color:#000;font:16px/1.6 system-ui,sans-serif}#wd-address{display:block;margin-top:8px;font-weight:600;overflow-wrap:anywhere}}</style><div id="wd-phone" lang="${zh ? "zh-CN" : "en"}" dir="ltr">${zh ? "请用电脑打开这个网址，再打印。" : "To print this page, open this address on a computer."}<span id="wd-address"></span></div>`;
+  return `<style>#wd-phone{display:none}@media print{[data-wd-phone] body>:not(#wd-phone){display:none!important}[data-wd-phone] #wd-phone{display:block;margin:40px;color:#000;font:16px/1.6 system-ui,sans-serif}#wd-address{display:block;margin-top:8px;font-weight:600;overflow-wrap:anywhere}}</style><div id="wd-phone" lang="${zh ? "zh-CN" : "en"}" dir="ltr">${zh ? "请用电脑打开这个网址，再打印。" : "To print this page, open this address on a computer."}<span id="wd-address"></span></div>`;
   // theme-lint:on
 };

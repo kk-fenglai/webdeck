@@ -114,6 +114,7 @@ const COMPUTERS: Record<string, Device> = {
 async function phones(browser: Browser): Promise<string[]> {
   const wrong: string[] = [], bare = (s: string) => s.normalize("NFKC").replace(/\s/g, "");
   const says = { en: `To print this page, open this address on a computer.${O}/p/offer`, "zh-CN": `请用电脑打开这个网址，再打印。${O}/p/offer` };
+  const fold = async (page: Page, width: number, height: number) => { await (await page.context().newCDPSession(page)).send("Emulation.setDeviceMetricsOverride", { width, height, screenWidth: width, screenHeight: height, deviceScaleFactor: 1, mobile: true }); await page.waitForTimeout(1500); };
   const paper = async (page: Page) => (await sheetsOf(await page.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4" }), { margin: -1 })).texts;
   const around = (lang: string) => frameWrapper({ title: "Offer", lang, src: `${O}/doc`, answersUrl: "/a", note: pagePrivacyNote({ lang, email: false }) });
   const copied = (page: Page) => page.frames()[1].evaluate(() => document.querySelectorAll("[data-wd-paper]").length);
@@ -127,18 +128,21 @@ async function phones(browser: Browser): Promise<string[]> {
     if (await copied(page)) wrong.push(`${who} makes a copy for paper`);
     if ((await page.frames()[1].evaluate(() => scrollY)) !== 900) wrong.push(`${who}: the reader is somewhere else in the page after printing`);
     if (await page.locator("#wd-phone").isVisible()) wrong.push(`${who} shows on the screen what is only for paper`);
+    if (i === 0) { await fold(page, 842, 701); if (!(await copied(page)) || new Set(asked).size !== asked.length) wrong.push(`${who}, unfolded after that: ${await copied(page)} parts of a copy, ${asked.length} pictures fetched, of which ${new Set(asked).size} differ`); }
     await page.close();
   }));
   // a folding phone: open, closed, open again
-  const page = await openFree(on(browser, hand(CHROME(ANDROID), 842, 701)), FREE["a long page"].html), cdp = await page.context().newCDPSession(page);
-  const fold = async (width: number, height: number) => { await cdp.send("Emulation.setDeviceMetricsOverride", { width, height, screenWidth: width, screenHeight: height, deviceScaleFactor: 1, mobile: true }); await page.waitForTimeout(1500); };
+  const page = await openFree(on(browser, hand(CHROME(ANDROID), 842, 701)), FREE["a long page"].html);
   const whole = async (when: string) => { wrong.push(...wrongOnPaper(FREE["a long page"], await sheetsOf(await page.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4" }))).map((w) => `a folding phone, ${when}: ${w}`)); };
   await told(page); await whole("open");
-  await fold(412, 797);
+  await fold(page, 412, 797);
   const closed = await paper(page);
   if (closed.length !== 1 || !bare(closed[0]).startsWith(bare("To print this page, open this address on a computer."))) wrong.push(`a folding phone, closed, prints ${closed.length} sheets: ${closed[0].slice(0, 80)}`);
   if (await copied(page)) wrong.push("a folding phone, closed, keeps its copy for paper");
-  await fold(842, 701); await whole("open again");
+  await fold(page, 842, 701); await whole("open again");
+  // closed while the copy is being made
+  await page.frames()[1].evaluate(async () => { document.body.append("."); await Promise.resolve(); dispatchEvent(new Event("blur")); Object.defineProperty(window, "screen", { value: { width: 412, height: 797 } }); dispatchEvent(new Event("resize")); });
+  await page.waitForTimeout(1200); if (await copied(page)) wrong.push("a folding phone, closed while its copy is made, goes on with it");
   await page.close();
   return wrong;
 }
