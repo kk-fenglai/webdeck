@@ -76,6 +76,9 @@ export function wrongOnPaper(c: Case, { texts: sheets, cut, size }: Paper): stri
   if (twice.length) wrong.push(`on two sheets: ${twice}`);
   if (cut.length) wrong.push(`cut by an edge: ${cut.slice(0, 5)}`);
   if (!lost.length && !twice.length && !c.columns && String(got) !== String(want)) wrong.push(`the order is ${got}`);
+  // a line without a mark can be lost as well, so every letter counts
+  const letters = (s: string) => s.replace(/[^a-z0-9]/gi, "").length, said = (c.never ?? []).reduce((s, x) => s.replace(x, ""), c.html.replace(/^.*<body>/s, "").replace(/<script>.*?<\/script>|<[^>]+>/gs, "")) + (c.says ?? []).join("");
+  if (!lost.length && !twice.length && letters(all) !== letters(said)) wrong.push(`${letters(all)} letters instead of ${letters(said)}`);
   const [each, times] = c.together ?? [0, 0], on = (w: number) => sheets.findIndex((s) => new RegExp(`w${w};`).test(s));
   for (let w = 0; w < times * each; w++) if (on(w) !== on(w - (w % each))) wrong.push(`w${w} is not on the sheet of w${w - (w % each)}`);
   sheets.forEach((s, i) => { if (!s) wrong.push(`sheet ${i + 1} of ${sheets.length} is empty`); });
