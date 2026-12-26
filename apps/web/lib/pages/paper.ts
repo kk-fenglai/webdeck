@@ -11,9 +11,16 @@ export const REACHED = `document.documentElement.addEventListener("mouseleave",f
 addEventListener("blur",first);
 addEventListener("keydown",function(e){if(e.key==="Control"||e.key==="Meta"||e.ctrlKey||e.metaKey)first()},true);`;
 
+/** The copy is made while the page is read, on the same thread, so all work on it is done a few milliseconds at a time. */
+const SLICED = `var todo=null,channel=new MessageChannel();
+channel.port1.onmessage=function(){var f=todo;todo=null;if(f)f()};
+function later(f){todo=f;channel.port2.postMessage(0)}
+function run(list,f,done){var i=0;(function go(){for(var end=performance.now()+6;i<list.length&&performance.now()<end;)f(list[i++]);later(i<list.length?go:done)})()}`;
+
 /** Runs in the copy. W and H are what a sheet has room for; from the top of one sheet to the top of the next it is STEP. */
 const COPY = String.raw`(function(){
-var size=JSON.parse(window.name),W=size[0],H=size[1],STEP=size[2],root=document.documentElement,body=document.body,begun=false,late,waited=0;
+var size=JSON.parse(window.name),W=size[0],H=size[1],STEP=size[2],root=document.documentElement,body=document.body,begun=false,late,waited=0,range=document.createRange();
+${SLICED}
 function each(list,f){Array.prototype.forEach.call(list,f)}
 function all(){return body.querySelectorAll("*")}
 function set(e,css){for(var k in css)e.style.setProperty(k,css[k],"important")}
@@ -42,9 +49,9 @@ each(document.querySelectorAll("[style]"),function(e){var was=e.style.cssText,no
 }
 
 // What keeps its place on the screen while the rest scrolls would lie over the words of one sheet: it goes where it stands in the page.
-function unpin(){
+function unpin(done){
 var backs=[];
-each(all(),function(e){
+run(all(),function(e){
 var c=getComputedStyle(e),r=e.getBoundingClientRect();
 if(c.position==="sticky")set(e,{position:"relative",inset:"auto"});
 else if(c.position==="absolute"&&(!e.offsetParent||e.offsetParent===body&&getComputedStyle(body).position==="static"))set(e,{top:r.top-parseFloat(c.marginTop)+"px",bottom:"auto",height:c.height});
@@ -52,13 +59,12 @@ else if(c.position==="fixed"&&c.display!=="none"){
 if(c.visibility==="hidden"||c.opacity<.1||r.bottom<=0||r.right<=0||r.top>=H||r.left>=W)set(e,{display:"none"});
 else if(says(e))set(e,{position:"static",transform:"none"});
 else{set(e,{position:"absolute"});if(r.height>H*.9)backs.push(e)}
-}});
-return backs
+}},function(){done(backs)})
 }
 
 // What scrolls inside the page is shown whole.
-function unroll(){
-each(all(),function(e){
+function unroll(done){
+run(all(),function(e){
 var c=getComputedStyle(e),scrolls=/auto|scroll/;
 if(e.tagName==="TEXTAREA"){if(e.scrollHeight>e.clientHeight)set(e,{height:e.scrollHeight+4+"px"});return}
 if(scrolls.test(c.overflowX)&&e.scrollWidth>e.clientWidth+1&&e.clientWidth>1){
@@ -67,28 +73,32 @@ if(e.scrollWidth>e.clientWidth+1){if(/flex/.test(c.display)&&e.scrollWidth>2*e.c
 }
 if(scrolls.test(c.overflowY)&&e.scrollHeight>e.clientHeight+1&&e.clientHeight>1)
 for(var a=e;a;a=a.parentElement)set(a,{height:"auto","max-height":"none",overflow:"visible"})
-});
-var right=W;lines(0,Infinity).forEach(function(l){var x=l.right;for(var a=l.e;x>right&&a&&a!==body;a=a.parentElement)if(getComputedStyle(a).overflowX!=="visible")x=Math.min(x,a.getBoundingClientRect().right);right=Math.max(right,x)});
-if(right>W+1)set(body,{zoom:Math.max(.3,W/right)})
+},function(){
+var right=W;
+run(nodes,function(o){read(o).forEach(function(l){var x=l.right;for(var a=l.e;x>right&&a&&a!==body;a=a.parentElement)if(getComputedStyle(a).overflowX!=="visible")x=Math.min(x,a.getBoundingClientRect().right);right=Math.max(right,x)})},function(){
+if(right>W+1)set(body,{zoom:Math.max(.3,W/right)});
+done()
+})
+})
 }
 
-// The lines and pictures of the page.
-var nodes;
-function gather(){
-nodes=[];var w=document.createTreeWalker(body,5,function(n){
+// The texts and pictures of the page. Each knows where it began and ended when it was last read.
+var nodes=[];
+function add(n){var o={n:n,text:n.nodeType===3,low:0,foot:0};o.e=o.text?n.parentElement:n;nodes.push(o);return o}
+function gather(done){
+var found=[],n,w=document.createTreeWalker(body,5,function(n){
 if(n.nodeType===3)return n.data.trim()?1:3;
 return /^(script|style|template|title)$/i.test(n.tagName)?2:/^(img|svg|canvas|video|input|select|textarea|button)$/i.test(n.tagName)?1:3
-}),n;
-while(n=w.nextNode()){if(n.nodeType===3&&n.parentElement.closest("svg,button,select,textarea"))continue;nodes.push(n)}
-}
-function lines(from,to){
-var out=[],range=document.createRange();
-nodes.forEach(function(n){
-var text=n.nodeType===3,e=text?n.parentElement:n,list;
-if(text){range.selectNodeContents(n);list=range.getClientRects()}else list=[n.getBoundingClientRect()];
-each(list,function(r){if(r.width>.5&&r.height>.5&&r.bottom>from&&r.top<to)out.push({n:n,e:e,text:text,top:r.top,bottom:r.bottom,right:r.right})})
 });
-return out.filter(function(l){return getComputedStyle(l.e).visibility!=="hidden"})
+while(n=w.nextNode())found.push(n);
+run(found,function(n){var text=n.nodeType===3;if(!(text&&n.parentElement.closest("svg,button,select,textarea"))&&getComputedStyle(text?n.parentElement:n).visibility!=="hidden")add(n)},done)
+}
+// The lines of a text, or the picture.
+function read(o){
+var out=[],list;o.low=Infinity;o.foot=0;
+if(o.text){range.selectNodeContents(o.n);list=range.getClientRects()}else list=[o.n.getBoundingClientRect()];
+each(list,function(r){if(r.width>.5&&r.height>.5){o.low=Math.min(o.low,r.top);o.foot=Math.max(o.foot,r.bottom);out.push({n:o.n,e:o.e,text:o.text,top:r.top,bottom:r.bottom,right:r.right})}});
+return out
 }
 
 // Moves e down until it begins at y.
@@ -121,7 +131,7 @@ return /flex|grid/.test(getComputedStyle(up).display)?Array.prototype.filter.cal
 }
 // Breaks a long text before the line that stands on the edge.
 function split(l,y){
-var n=l.n,range=document.createRange(),lo=0,hi=n.length-1;
+var n=l.n,lo=0,hi=n.length-1;
 function top(i){range.setStart(n,i);range.setEnd(n,i+1);var r=range.getClientRects();return r.length?r[r.length-1].bottom:null}
 while(lo<hi){var mid=lo+hi>>1,t=null;for(var i=mid;i<=hi&&t===null;i++)t=top(i);if(t!==null&&t<l.bottom-1)lo=mid+1;else hi=mid}
 var rest=n.splitText(lo),gap=document.createElement("span");gap.setAttribute("data-wd-gap","");
@@ -129,53 +139,69 @@ set(gap,{display:"block",height:"0",margin:"0",padding:"0",border:"0"});
 rest.parentNode.insertBefore(gap,rest);
 range.selectNodeContents(rest);var r=range.getClientRects()[0];
 if(r)set(gap,{height:Math.max(0,y-r.top)+"px"});
-nodes.splice(nodes.indexOf(n)+(lo?1:0),lo?0:1,rest)
+return add(rest)
 }
 
 var PAGE=/^(page|always|left|right|recto|verso)$/;
 // Where a sheet begins: where the page asks for it, and at a part as high as the window, which has a sheet to itself unless little stands above it.
-function asked(){
+function asked(done){
 var out=[];
-each(all(),function(e){
+run(all(),function(e){
 var c=getComputedStyle(e);if(c.display==="none")return;
 var h=e.getBoundingClientRect().height;
 if(PAGE.test(c.breakBefore))out.push([e,2]);
 else if(h>H*.9&&h<H+2&&screen(e)&&/^(static|relative)$/.test(c.position)&&!/^inline/.test(c.display))out.push([e,H/2]);
 if(PAGE.test(c.breakAfter)){for(var a=e;a&&a!==body&&!a.nextElementSibling;)a=a.parentElement;if(a&&a!==body)out.push([a.nextElementSibling,2])}
-});
-return out
+},function(){done(out)})
 }
 
 function cut(done){
-gather();unroll();gather();
-nodes.forEach(function(n){var r=n.nodeType===1&&n.getBoundingClientRect();if(r&&r.height>H)set(n,{zoom:H/r.height})});
-var breaks=asked(),until=Date.now()+8000,k=1,left=[];
-(function sheet(){
-var start=(k-1)*STEP,edge=start+H,next=k*STEP,tried=new Map();
-function crosses(l){return l.top<next-1&&l.bottom>edge+1}
-breaks.some(function(b){var t=b[0].getBoundingClientRect().top;if(t<=start+b[1]||t>=next-1)return false;move(b[0],next);return true});
-for(var i=0;i<200;i++){
-var l=lines(start,next).find(function(l){return crosses(l)&&(tried.get(l.n)||0)<3});
-if(!l)break;
-var times=tried.get(l.n)||0,e=times<2?whole(l,start):null;tried.set(l.n,times+1);
-if(e)row(e).forEach(function(x){move(x,next)});else if(l.text)split(l,next)
+gather(function(){unroll(function(){
+run(nodes,function(o){var r=!o.text&&o.n.getBoundingClientRect();if(r&&r.height>H)set(o.n,{zoom:H/r.height})},function(){asked(function(breaks){sheets(breaks,done)})})
+})})
 }
-if(lines(start,next).some(crosses))left.push(k);
-var end=lines(0,Infinity).reduce(function(m,l){return Math.max(m,l.bottom)},1),pages=Math.max(1,Math.ceil((end-1)/STEP));
-if(k<pages&&k<${MOST_PAGES}&&Date.now()<until){k++;setTimeout(sheet);return}
-for(;k<pages;k++)left.push(k);
-done(pages,left)
-})()
+// Sheet by sheet. Things only ever move down, so what began below this sheet when it was last read need not be read for it.
+function sheets(breaks,done){
+var k=1,live=nodes.slice(),until=Date.now()+60000,rounds=0;
+function sheet(){
+var start=(k-1)*STEP,edge=start+H,next=k*STEP,tried=new Map(),turns=0,near;
+function crosses(l){return l.top<next-1&&l.bottom>edge+1&&(tried.get(l.n)||0)<3}
+function find(){for(var i=0;i<near.length;i++){var l=read(near[i]).find(crosses);if(l)return l}}
+function step(){
+for(var end=performance.now()+6;performance.now()<end;){
+var l=turns++<200&&find();
+if(!l){
+live=live.filter(function(o){return o.foot>next+1});
+if(live.length&&k<${MOST_PAGES}&&Date.now()<until){k++;return later(sheet)}
+return check()
+}
+var times=tried.get(l.n)||0,e=times<2?whole(l,start):null;tried.set(l.n,times+1);
+if(e)row(e).forEach(function(x){move(x,next)});else if(l.text){var o=split(l,next);live.push(o);near.push(o)}
+}
+later(step)
+}
+breaks.some(function(b){var t=b[0].getBoundingClientRect().top;if(t<=start+b[1]||t>=next-1)return false;move(b[0],next);return true});
+near=live.filter(function(o){return o.low<next+H/4});
+run(near,read,step)
+}
+// Reads all of it once more: columns, for one, can move things up again.
+function check(){
+var left=[],foot=1;
+run(nodes,function(o){read(o).forEach(function(l){var n=Math.floor((l.bottom-H-1)/STEP)+1;if(n>0&&l.top<n*STEP-1&&left.indexOf(n)<0)left.push(n)});foot=Math.max(foot,o.foot)},function(){
+if(left.length&&rounds++<2&&Date.now()<until){live=nodes.slice();k=Math.min.apply(null,left);return sheet()}
+done(Math.max(1,Math.ceil((foot-1)/STEP)),left)
+})
+}
+sheet()
 }
 
 // In print a line can be a little higher or lower than here. Every text keeps its height, or that would add up from sheet to sheet.
-function hold(){
+function hold(done){
 var list=[];
-each(all(),function(e){
+run(all(),function(e){
 var c=getComputedStyle(e);
 if(/^(block|list-item|table-cell|flow-root)$/.test(c.display)&&e.textContent.trim()&&!Array.prototype.some.call(e.children,function(x){return !x.hasAttribute("data-wd-gap")&&!/^(inline|none|contents)/.test(getComputedStyle(x).display)}))list.push([e,c.height])
-});
-list.forEach(function(x){set(x[0],{height:x[1]})})
+},function(){run(list,function(x){set(x[0],{height:x[1]})},done)})
 }
 
 function begin(){
@@ -184,8 +210,7 @@ if(begun)return;
 if((Math.abs(innerWidth-W)>1||Math.abs(innerHeight-H)>1||!body.getBoundingClientRect().width)&&waited++<100){setTimeout(begin,20);return}
 begun=true;clearTimeout(late);
 settle();
-var backs=unpin();
-cut(function(pages,left){hold();backs.forEach(function(e){set(e,{top:"0",bottom:"auto",height:pages*STEP+"px"})});parent.postMessage({type:"wd:copy",pages:pages,left:left},"*")})
+unpin(function(backs){cut(function(pages,left){hold(function(){backs.forEach(function(e){set(e,{top:"0",bottom:"auto",height:pages*STEP+"px"})});parent.postMessage({type:"wd:copy",pages:pages,left:left},"*")})})})
 }
 addEventListener("load",function(){document.fonts.ready.then(begin)});
 late=setTimeout(begin,5000);
@@ -199,6 +224,7 @@ const quoted = (s: string) => JSON.stringify(s).replace(/</g, "\\u003c");
 /** Runs in the page's document. */
 export const PAPER_RUNTIME = String.raw`(function(){
 var KEY="data-wd-paper",ready=null,coming=null,dirty=true,timer=0,edges=null,style=document.createElement("style"),sheet;
+${SLICED}
 function each(list,f){Array.prototype.forEach.call(list,f)}
 var PER={px:1,"in":96,cm:96/2.54,mm:96/25.4,q:96/101.6,pt:4/3,pc:16},NAMED={a3:[297,420],a4:[210,297],a5:[148,210],b4:[250,353],b5:[176,250],letter:[215.9,279.4],legal:[215.9,355.6],ledger:[279.4,431.8]};
 function px(v){var m=/^(\d*\.?\d+)([a-z]*)$/i.exec(v||"");return !m?null:+m[1]===0?0:PER[m[2].toLowerCase()]?m[1]*PER[m[2].toLowerCase()]:null}
@@ -217,10 +243,10 @@ function walk(list){each(list,function(r){if(r.type===6){if(!r.selectorText)own(
 each(document.styleSheets,function(x){if(/screen/i.test(x.media.mediaText))return;var l;try{l=x.cssRules}catch(e){return}walk(l)});
 return s[0]-s[3]-s[5]<200||s[1]-s[2]-s[4]<200||s[0]>4000||s[1]>6000?[792,1120,36,36,36,36]:s
 }
-function copy(){
+function copy(done){
 var from=document.documentElement,to=from.cloneNode(true),a=from.querySelectorAll("*"),b=to.querySelectorAll("*"),css=function(s){return Array.prototype.map.call(s.cssRules,function(r){return r.cssText}).join("\n")};
-each(a,function(e,i){
-var t=b[i],n=e.localName;
+run(Array.prototype.map.call(a,function(e,i){return [e,b[i]]}),function(x){
+var e=x[0],t=x[1],n=e.localName;
 if(n==="script"||n==="base"||e.hasAttribute(KEY)||n==="meta"&&/refresh/i.test(e.httpEquiv))return t.remove();
 each(Array.prototype.slice.call(t.attributes),function(x){if(/^on|^(loading|autofocus|autoplay)$/i.test(x.name))t.removeAttribute(x.name)});
 if(n==="style"){if(e.sheet&&!e.textContent.trim())t.textContent=css(e.sheet)}
@@ -229,21 +255,24 @@ else if(n==="textarea")t.textContent=e.value;
 else if(n==="option")t.toggleAttribute("selected",e.selected);
 else if(n==="canvas")try{var p=document.createElement("img"),c=getComputedStyle(e);p.setAttribute("src",e.toDataURL());p.className=e.className;p.style.cssText=t.style.cssText+";width:"+c.width+";max-width:100%;height:auto;display:"+c.display;t.replaceWith(p)}catch(x){}
 else if(e.closest("body")){var c=getComputedStyle(e);if(c.opacity<.1&&/^(static|relative)$/.test(c.position)&&c.display!=="none"&&e.textContent.trim())t.setAttribute("data-wd-show","")}
-});
+},function(){
 each(document.adoptedStyleSheets||[],function(s){var x=document.createElement("style");x.textContent=css(s);to.appendChild(x)});
 var still=document.createElement("style"),run=document.createElement("script");
 still.textContent=${quoted(STILL)};run.textContent=${quoted(COPY)};
 to.appendChild(still);to.appendChild(run);
-return (document.compatMode==="BackCompat"?"":"<!doctype html>")+to.outerHTML
+done((document.compatMode==="BackCompat"?"":"<!doctype html>")+to.outerHTML)
+})
 }
 function make(){
 if(!document.body)return;
-clearTimeout(timer);dirty=false;sheet=paper();if(coming)coming.remove();
-var W=sheet[0]-sheet[3]-sheet[5],H=sheet[1]-sheet[2]-sheet[4],f=coming=document.createElement("iframe");
+clearTimeout(timer);dirty=false;if(coming)coming.remove();coming=null;
+copy(function(html){
+var size=paper(),W=size[0]-size[3]-size[5],H=size[1]-size[2]-size[4],f=coming=document.createElement("iframe");
 f.setAttribute(KEY,"");f.setAttribute("sandbox","allow-scripts");f.setAttribute("aria-hidden","true");f.tabIndex=-1;f.inert=true;
-f.name=JSON.stringify([W,H,sheet[1]]);f.srcdoc=copy();
-if(!ready)show(1);
+f.name=JSON.stringify([W,H,size[1]]);f.srcdoc=html;f.size=size;
+if(!ready){sheet=size;show(1)}
 document.documentElement.appendChild(style);document.documentElement.appendChild(f)
+})
 }
 // White over what goes on between two sheets, such as the colour behind a part. Not where words are left there.
 function margins(pages,left){
@@ -259,7 +288,7 @@ style.textContent="iframe["+KEY+"]{all:initial!important;position:fixed!importan
 }
 addEventListener("message",function(e){
 var d=e.data;if(!coming||e.source!==coming.contentWindow||!d||d.type!=="wd:copy")return;
-if(ready)ready.remove();ready=coming;coming=null;ready.setAttribute(KEY,"ready");
+if(ready)ready.remove();ready=coming;coming=null;sheet=ready.size;ready.setAttribute(KEY,"ready");
 margins(d.pages,d.left);show(d.pages);
 parent.postMessage({type:"wd:pages",pages:d.pages,sheet:sheet.slice(0,2)},"*")
 });
