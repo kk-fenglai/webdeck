@@ -46,6 +46,7 @@ const shot = async (name: string, of: any) => {
 };
 /** `checks` parts of the walk, in a company of their own; one that breaks off leaves its checks not run, which the count at the end shows. */
 const step = async (name: string, checks: number, run: (check: Check, c: Company) => Promise<void>) => {
+  if (process.env.ONLY && !name.startsWith(process.env.ONLY)) return;
   const n = ++steps;
   expected += checks;
   let mine = 0;
@@ -254,6 +255,24 @@ await more("the minimum order in the knowledge base", 2, async (check, c) => {
   await d.go("/guides/knowledge-base");
   const guide = flat(await d.page.locator("body").innerText());
   check("so does the guide", guide.includes(SAYS.guide) && !SAYS.not.test(guide), guide);
+});
+
+// How long the preview stays empty after the AI has written a page; asked for with ONLY=preview.
+if (process.env.ONLY) for (let turn = 1; turn <= 4; turn++) await step(`preview ${turn}`, 2, async (check, c) => {
+  const d = await device(c.ann, true), id = await ask(d, "page", SAYS.named[0]);
+  await isWritten(id);
+  await until(() => d.header.getByRole("button", { name: SAYS.publish.new, exact: true }).isEnabled());
+  const from = Date.now(), text = async () => (await Promise.all(d.page.frames().slice(1).map((f: any) => f.evaluate("document.body?.innerText ?? ''").catch(() => "")))).join("").trim();
+  await shot(`preview-${turn}-0`, d.page);
+  const came = await until(async () => (await text()).includes(COVER.page), 20_000), after = Date.now() - from;
+  await shot(`preview-${turn}-1`, d.page);
+  await d.page.waitForTimeout(3_000);
+  await shot(`preview-${turn}-2`, d.page);
+  console.log(`note ${part}: preview ${turn}: written text there: ${came}, after ${after} ms; frames ${d.page.frames().map((f: any) => f.url()).join(" ")}`);
+  check("the page the AI wrote shows by itself", came);
+  await d.page.reload({ waitUntil: "load" });
+  check("and after a reload", await until(async () => (await text()).includes(COVER.page), 20_000));
+  await shot(`preview-${turn}-3`, d.page);
 });
 
 await browser.close();

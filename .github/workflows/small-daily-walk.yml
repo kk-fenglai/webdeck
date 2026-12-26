@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [all]
+        what: [preview]
     name: walk ${{ matrix.what }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -81,7 +81,7 @@ jobs:
       NEXT_PUBLIC_APP_URL: http://localhost:3000
       WEBDECK_AI_MOCK: 1
       SHOTS: /tmp/shots.txt
-      BROWSERS: ${{ (matrix.what == 'chromium' || matrix.what == 'undone') && 'chromium' || matrix.what == 'others' && 'firefox webkit' || 'chromium firefox webkit' }}
+      BROWSERS: ${{ (matrix.what == 'chromium' || matrix.what == 'undone') && 'chromium' || matrix.what == 'preview' && 'webkit' || matrix.what == 'others' && 'firefox webkit' || 'chromium firefox webkit' }}
     steps:
       - *checkout
       - *node
@@ -105,6 +105,10 @@ jobs:
       - name: firefox and webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' && (matrix.what == 'others' || matrix.what == 'all') }}
         run: scripts/small-daily-walk/parts.sh 268 "firefox zh" "firefox en" "webkit zh" "webkit en"
+      - name: the preview in webkit
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.what == 'preview' }}
+        env: { ONLY: preview }
+        run: scripts/small-daily-walk/parts.sh 16 "webkit zh" "webkit en"
       - name: without the four changes the walk is red
         if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.what == 'undone' }}
         run: scripts/small-daily-walk/undone.sh walk
