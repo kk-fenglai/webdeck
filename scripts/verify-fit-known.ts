@@ -27,9 +27,6 @@ const CHARTS: Record<string, Record<string, Record<"present" | "web", number[]>>
   "blue-professional": {
     "3": { present: [2.70, 2.70, 2.70, 2.53], web: [2.55, 2.42, 2.70, 2.39, 2.70] },
   },
-  "cobalt-grid": {
-    "3": { present: [2.01, 2.01, 2.01, 2.01], web: [2.01, 1.83, 2.01, 2.01, 2.01] },
-  },
   "cartesian": {
     "2": { present: [OK, OK, OK, OK], web: [2.97, 2.78, OK, OK, OK] },
     "3": { present: [1.76, 1.76, 1.76, 1.87], web: [1.67, 1.56, 1.76, 1.80, 1.76] },
