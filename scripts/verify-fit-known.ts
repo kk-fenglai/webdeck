@@ -36,7 +36,6 @@ const CHARTS: Record<string, Record<string, Record<"present" | "web", number[]>>
   },
   "cobalt-grid": {
     "3": { present: [2.01, 2.01, 2.01, 2.01], web: [2.01, 1.83, 2.01, 2.01, 2.01] },
-    "4": { present: [1.13, 1.13, 1.13, 1.13], web: [1.13, 1.03, 1.13, 1.13, 1.13] },
   },
   "cartesian": {
     "2": { present: [OK, OK, OK, OK], web: [2.97, 2.78, OK, OK, OK] },

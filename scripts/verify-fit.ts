@@ -284,7 +284,7 @@ const marks = (places: string[], least: number) => Object.fromEntries(places.fla
 /** Too faint, and known: whether to change it is not decided. It may not get fainter. For charts: verify-fit-known.ts. */
 const KNOWN: Record<string, Record<string, number>> = {
   "emerald-editorial": {
-    ...marks(["present: center", "web: center"], 1), "web: cover, blockquote p wd-src": 2.8, "web: cover beside a plain slide, blockquote p wd-src": 2.8,
+    "web: cover, blockquote p wd-src": 2.8, "web: cover beside a plain slide, blockquote p wd-src": 2.8,
   },
   vault: { ...marks(["present: plain", "present: center", "present: split", "web: plain", "web: split", "web: cover beside a plain slide"], 2.1), ...marks(["web: center"], 2.6) },
 };
@@ -322,9 +322,12 @@ const faint = (page: Page, form: "present" | "web", least: number, apart: number
       return now;
     }, [[255, 255, 255, 1]]);
   };
-  const measure = (name: string, colour: string, opacity: number, under: Colour[]) => {
+  const contrast = (colour: string, under: Colour[], opacity = 1) => {
     const [r, g, b, a] = rgba(colour);
-    const worst = Math.min(...under.map((c) => { const [x, y] = [light(over([r, g, b, a * opacity], c)), light(c)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); }));
+    return Math.min(...under.map((c) => { const [x, y] = [light(over([r, g, b, a * opacity], c)), light(c)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); }));
+  };
+  const measure = (name: string, colour: string, opacity: number, under: Colour[]) => {
+    const worst = contrast(colour, under, opacity);
     if (worst < Math.min(least, wrong.get(name) ?? least)) wrong.set(name, worst);
     return worst;
   };
@@ -351,7 +354,13 @@ const faint = (page: Page, form: "present" | "web", least: number, apart: number
       const css = getComputedStyle(e);
       all = Math.min(all, measure(`${kind}, ${names.join(" ")}`, e.closest("svg") ? css.fill : css.color, seen(e, s), behind(e, s))); count++;
     }
-    for (const li of s.querySelectorAll("li")) { all = Math.min(all, measure(`${kind}, the mark of ${li.parentElement!.tagName.toLowerCase()} li`, getComputedStyle(li, "::marker").color, 1, behind(li, s))); }
+    // a theme draws its marks in ::before, as words or as a small box, and the ::marker is then not painted
+    for (const li of s.querySelectorAll("li")) {
+      const own = getComputedStyle(li, "::before"), name = `${kind}, the mark of ${li.parentElement!.tagName.toLowerCase()} li`, under = behind(li, s);
+      if (/^(none|normal)$/.test(own.content)) { all = Math.min(all, measure(name, getComputedStyle(li).listStyleType === "none" ? "transparent" : getComputedStyle(li, "::marker").color, 1, under)); continue; }
+      const colours = own.content === '""' ? [own.backgroundColor, ...(parseFloat(own.borderTopWidth) ? [own.borderTopColor] : [])] : [own.color];
+      all = Math.min(all, measure(name, colours.reduce((a, c) => (contrast(c, under) > contrast(a, under) ? c : a)), Number(own.opacity), under));
+    }
     for (const svg of s.querySelectorAll(".wd-chart svg")) {
       const under = behind(svg, s), colours = new Map<string, Colour>();
       for (const e of svg.querySelectorAll("[style*='--wd-chart-']")) {
