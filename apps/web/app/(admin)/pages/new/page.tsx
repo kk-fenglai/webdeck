@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { departments } from "@/lib/db/schema";
@@ -40,6 +41,7 @@ export default async function NewPage({ searchParams }: { searchParams: Promise<
           )}
           <button type="submit" className="btn-primary">{t("创建并进入工作台")}</button>
         </form>
+        <Link href="/pages/import" className="mt-6 inline-block text-sm text-muted underline-offset-4 hover:underline">{t("已有做好的网页？粘贴或上传")}</Link>
       </div>
     </InSpace>
   );

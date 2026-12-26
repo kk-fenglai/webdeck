@@ -45,6 +45,7 @@ const LONG: Record<string, string> = {
   "centred picture and code": `<!-- .class: center -->\n\n## Centred\n\n${picture(300)}\n\n${under}`,
   parts: `## Parts\n\n${list(9, "w").map((l, i) => `### Part${i}\n\n${l}`).join("\n\n")}`,
   chart: `## Chart\n\n${dots(6)}\n\n{{chart:bar}}\n\nAfter it`,
+  "chart in the middle": `<!-- .class: center -->\n\n## Chart\n\n${dots(6)}\n\n{{chart:bar}}\n\nAfter it`,
   row: `## Row\n\n| Model | Text |\n| --- | --- |\n| r1 | short |\n| r2 | ${words(90)} |\n| r3 | short |`,
   picture: `## Picture\n\n${dots(5)}\n\n${picture(1200)}\n\nAfter it`,
   // made smaller, and there is no further page
@@ -110,7 +111,7 @@ export async function paper(page: Page): Promise<string[]> {
     const box = (s: HTMLElement, e: Element) => { const r = e.getBoundingClientRect(), y = s.getBoundingClientRect(); return { top: r.top - y.top, bottom: r.bottom - y.top, left: r.left - y.left, right: r.right - y.left, h: r.height }; };
     if (window.webdeck.printed.map((p) => p.slide).join() !== names.map((_, i) => fits + i + 1).join()) wrong.push(`paper: not every long slide goes on: ${window.webdeck.printed.map((p) => p.slide)}`);
     if (window.webdeck.total !== slides) wrong.push("paper: the further pages are counted as slides");
-    for (const [name, what] of [["picture", "img"], ["alone", "img"], ["whole", "img"], ["chart", "svg"], ["row", "tr:nth-child(1) td"]] as const) {
+    for (const [name, what] of [["picture", "img"], ["alone", "img"], ["whole", "img"], ["chart", "svg"], ["chart in the middle", "svg"], ["row", "tr:nth-child(1) td"]] as const) {
       const found = of(name).flatMap((s) => [...s.querySelectorAll(what)].filter((e) => (e as HTMLElement).getBoundingClientRect().height > 0).map((e) => box(s, e.closest("tr") ?? e)));
       if (!found.length || found.some((r) => r.top < 0 || r.bottom > foot + 20 || r.left < -1 || r.right > 1281)) wrong.push(`paper: ${name}: not whole on a page: ${JSON.stringify(found)}`);
       if (name !== "row" && found.length !== 1) wrong.push(`paper: ${name}: ${found.length} times on paper`);

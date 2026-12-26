@@ -7,6 +7,7 @@ import { accessFor, levelFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
 import { watermarkFor } from "@/lib/slides/watermark";
 import { internalColumnsOf } from "@/lib/slides/internal-choice";
+import { blockedIn } from "@/lib/pages/blocked";
 import { lockView } from "@/lib/pages/lock";
 import { currentPageVersion, loadPublication } from "@/lib/publish";
 import { htmlPlaceholders } from "@/lib/slides/placeholders";
@@ -81,7 +82,7 @@ export default async function FreePage({ params, searchParams }: { params: Promi
       published={!!pub && !pub.revokedAt ? { url: shareUrl(pub.slug), version: pub.version } : null}
       lock={lock}
       slots={canEdit ? {
-        publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={htmlPlaceholders(current?.html ?? "")} published={initialQuery.published}
+        publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={htmlPlaceholders(current?.html ?? "")} blocked={blockedIn(current?.html ?? "")} published={initialQuery.published}
           actions={{ publish: publishPage.bind(null, deck.id), revoke: revokePageLink }} canManage={access.level === "manage"} />,
         analytics: <PageAnalyticsPanel pub={pub ?? null} />,
         answers: <PageAnswersPanel deckId={deck.id} pub={pub ?? null} />,

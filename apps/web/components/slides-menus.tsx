@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useFmt, useT } from "@/components/i18n";
+import { IMPORTED } from "@/lib/pages/finished";
 import type { KeptNote } from "@/lib/slides/draft";
 import { hasEarlier, joinVersions, type VersionRow } from "@/lib/slides/version-list";
 
@@ -42,6 +43,7 @@ export function VersionList({ versions: newest, earlier: readEarlier, current, l
   };
   const note = (n: string) => {
     if (n === "publish") return t("发布");
+    if (n === IMPORTED) return t("粘贴或上传的网页");
     if (Object.hasOwn(kept, n)) return kept[n as KeptNote];
     const restored = n.match(/^回退到第 (\d+) 版$/);
     return restored ? t("回退到第 {n} 版", { n: restored[1] }) : n;
