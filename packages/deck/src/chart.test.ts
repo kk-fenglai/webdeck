@@ -243,3 +243,45 @@ test("charts of short numbers keep the same plot, and the longest numbers leave 
   assert.equal(plotLeft("percent"), 48);
   assert.ok(plotLeft("the longest whole number a cell keeps exactly") < 640 / 3);
 });
+
+/** The dashes of the lines of a drawing, and those of the samples in its legend. */
+const dashesOf = (svg: string) => (["polyline", "line"] as const).map((tag) => [...svg.matchAll(new RegExp(`<${tag} [^>]*style="stroke:(var\\(--wd-chart-\\d\\))"[^>]*>`, "g"))].map(([all, colour]) => `${colour} ${/stroke-dasharray="([^"]+)"/.exec(all)?.[1] ?? "solid"}`));
+const drawings = (html: string) => [...html.matchAll(/<svg[^]*?<\/svg>/g)].map(([svg]) => svg);
+const regions = (names: string[], type: "bar" | "line" = "line"): [DeckChart, Record<string, DeckValue>] => [
+  { key: "r", type, categories: ["2026", "2027"], series: names.map((name, i) => ({ name, valueKeys: [`r${i}`, `s${i}`] })) },
+  Object.fromEntries(names.flatMap((_, i) => [[`r${i}`, v(`r${i}`, i * 9 + 9)], [`s${i}`, v(`s${i}`, 40 - i * 9)]])),
+];
+const drawDashed = (...[chart, vals]: ReturnType<typeof regions>) => { const d = studioData({ values: vals, charts: { c: chart } }, wordsFor()); return render(d.charts.c, d.values, wordsFor(), undefined, true); };
+
+test("with dashed lines each of four is drawn in its own way, and the legend shows the same", () => {
+  const all = drawings(drawDashed(...regions(["North", "South", "East", "West"])));
+  assert.equal(all.length, 2, "one drawing for phones too");
+  for (const svg of all) {
+    const [lines, samples] = dashesOf(svg);
+    assert.equal(new Set(lines.map((l) => l.split(") ")[1])).size, 4, lines.join(", "));
+    assert.deepEqual(samples, lines);
+    assert.ok(!svg.includes("■"));
+  }
+});
+
+test("without dashed lines, and in every bar chart, the legend keeps its squares and nothing is dashed", () => {
+  const plain = regions(["North", "South", "East", "West"]), bars = regions(["North", "South", "East", "West"], "bar");
+  for (const html of [renderChart(...plain), drawDashed(...bars)]) { assert.ok(!/stroke-dasharray|<line [^>]*--wd-chart/.test(html)); assert.ok(html.includes("■")); }
+  const d = studioData({ values: bars[1], charts: { c: bars[0] } }, wordsFor());
+  assert.equal(drawDashed(...bars), render(d.charts.c, d.values, wordsFor()));
+});
+
+test("a dashed legend of long names stays in its drawing, and a phone keeps its own", () => {
+  for (const names of [["North America and Canada", "Southern Europe", "East Asia", "West"], ["Accessories and spare parts for thermos", "B"], ["北美洲和加拿大的全部经销商客户以及代理", "欧洲"]]) {
+    const chart = regions(names), html = drawDashed(...chart), squares = renderChart(...chart);
+    assert.equal(drawings(html).length, drawings(squares).length, names[0]);
+    assert.deepEqual(cutTexts(html), [], names[0]);
+    for (const svg of drawings(html)) {
+      const texts = [...svg.matchAll(/<line x1="([\d.]+)" y1="([\d.]+)" x2="([\d.]+)"[^>]*--wd-chart[^>]*><text x="([\d.]+)" y="([\d.]+)"/g)].map((m) => m.slice(1).map(Number));
+      assert.equal(texts.length, names.length);
+      for (const [x1, y1, x2, x, y] of texts) assert.ok(y === y1 + 4 ? x > x2 : x === x1 && y === y1 + 22, `${names[0]}: ${[x1, y1, x2, x, y]}`);
+    }
+  }
+  const [chart, vals] = regions(["Accessories and spare parts for thermos", "B"]);
+  assert.match(phoneOf(drawDashed(chart, vals))!, /<text x="4\.0" y="\d+"[^>]*>Accessories/, "below its sample, for want of room beside it");
+});
