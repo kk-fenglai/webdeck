@@ -21,8 +21,8 @@ html[data-theme="cobalt-grid"] {
   /* one hue only: cobalt, deep cobalt, a lighter cobalt and a muted one. A paler fourth cannot be seen on the paper and its grid */
   --wd-chart-1: var(--cg-ink);
   --wd-chart-2: #0F176E;
-  --wd-chart-3: #6158C9;
-  --wd-chart-4: #3C6B91;
+  --wd-chart-3: #4260C5;
+  --wd-chart-4: #3A527D;
   --wd-font: "Hanken Grotesk", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "SimSun", serif;
   --wd-serif: "Newsreader", "Noto Serif SC", "Source Han Serif SC", "Songti SC", Georgia, serif;
   --wd-mono: "DM Mono", "Noto Serif SC", ui-monospace, Menlo, monospace;
