@@ -19,11 +19,10 @@ env:
 
 jobs:
   check:
-    if: false # green in run 51894946693, on the same code
     strategy:
       fail-fast: false
       matrix:
-        what: [types and rules, tests, slides]
+        what: [types and rules, tests, slides, build]
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
@@ -50,9 +49,46 @@ jobs:
         run: node scripts/ci-tests.mjs
       # as check.yml does it, for the commit that changed the runtime
       - if: matrix.what == 'slides'
-        run: time node scripts/ci-fit.mjs c6b4ea8
+        run: time node scripts/ci-fit.mjs $(git log -1 --format=%h --no-merges -- runtime)
+      - if: matrix.what == 'build'
+        run: |
+          node packages/deck/scripts/gen-runtime.mjs && git diff --exit-code --stat
+          cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1 || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
+          tail -3 "$RUNNER_TEMP/build.txt"
+        env: { DATABASE_URL: "postgres://build:build@127.0.0.1:1/none", SKIP_MIGRATE: 1 }
 
-  walk:
+  # centred slides and covers against the runtime of before
+  top:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium]
+        themes: [light dark, vault emerald-editorial, signal monochrome, blue-professional cobalt-grid, cartesian biennale-yellow, vellum]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - &chromium
+        run: (sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+      - env: { BEFORE: 30d1170, SHOW: 1, PIX: 1 }
+        run: node --import tsx scripts/slide-fit-walk/top.mts chromium ${{ matrix.themes }}
+
+  mutate:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - *chromium
+      - run: |
+          export CHROMIUM_PATH=$(find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1)
+          python3 scripts/slide-fit-walk/mutate.py 0,1,2,3,4,5
+
+  walk: # all of it runs on walk/slide-fit-pdf
+    if: false
     strategy:
       fail-fast: false
       matrix:

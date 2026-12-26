@@ -27,6 +27,12 @@ await Promise.all([0, 1].map(async () => { for (let t; (t = jobs.shift()); ) {
     if (process.env.OUT && k === "b" && moved.length) for (const n of ["was", "b"]) { await pages[n].evaluate((i: number) => (window as any).webdeck.go(i), moved[0] + 1); await pages[n].waitForTimeout(400); writeFileSync(`${process.env.OUT}/b-moves-${t}-${n}.png`, await pages[n].screenshot()); }
     if (k === "a") { check(`${t}: nothing is off the screen, and what scrolls is named`, !left && !empty && !odd, o[k]); check(`${t}: slides that were right are as they were`, !moved.length, moved.map((i) => S[i].k).slice(0, 4)); }
   }
+  // presented, a slide that was right looks as before, to the pixel
+  if (process.env.PIX) { const right = S.map((_, i) => i).filter((i) => !bad(res.was[i])), other: number[] = [];
+    for (const p of [pages.was, pages.a]) await p.addStyleTag({ content: "*,*::before,*::after{transition:none!important;animation:none!important}" });
+    const shot = async (p: any, i: number, wait = 0) => { await p.evaluate((n: number) => (window as any).webdeck.go(n), i + 1); if (wait) await p.waitForTimeout(wait); return p.screenshot() as Promise<Buffer>; };
+    for (const i of right) { let [x, y] = await Promise.all([shot(pages.was, i), shot(pages.a, i)]); if (!x.equals(y)) [x, y] = await Promise.all([shot(pages.was, i, 300), shot(pages.a, i, 300)]); if (!x.equals(y)) other.push(i); }
+    console.log(`${t}: ${right.length} slides that were right, compared as pictures`); check(`${t}: they look the same`, right.length > 200 && !other.length, `${right.length}: ${other.length}, ${other.slice(0, 5).map((i) => S[i].k)}`); }
   for (const p of Object.values(pages) as any[]) await p.close();
 } }));
-await browser.close(); console.log(`${S.length} slides in each theme`); for (const t of themes) { console.log(`${t}: wrong before ${sum[t].was}\n   a: ${sum[t].a}\n   b: ${sum[t].b}`); } done(themes.length * 2);
+await browser.close(); console.log(`${S.length} slides in each theme`); for (const t of themes) { console.log(`${t}: wrong before ${sum[t].was}\n   a: ${sum[t].a}\n   b: ${sum[t].b}`); } done(themes.length * (process.env.PIX ? 3 : 2));

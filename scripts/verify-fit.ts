@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // What the runtime takes to fit on a slide, checked in a browser for every theme: a theme's footer starts below --wd-foot,
 // where content must end; pictures and charts stay between the sides; and a slide that does not fit can be read to its
-// last line when presented, with nothing in it on top of anything else. One page per theme, no fonts from the web, no screenshots: a few seconds in all.
+// last line when presented, from its first one, with nothing in it on top of anything else. One page per theme, no fonts from the web, no screenshots: a few seconds in all.
 //   CHROMIUM_PATH=/path/to/chrome node --import tsx scripts/verify-fit.ts [slug ...]
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -27,6 +27,13 @@ const TABLE = SLIDES.length, WIDE = TABLE - 1;
 const points = (n: number) => Array.from({ length: n }, (_, i) => `- Point ${i + 1}: every order is inspected before it leaves the factory`).join("\n");
 const COLUMNS = [[14, 2], [2, 14], [14, 14]].flatMap(([a, b]) => ["Terms", "What is agreed for the three series, with the prices and the lead times that belong to each of them"].map((title) => `<!-- .class: split -->\n\n## ${title}\n\n### A\n\n${points(a)}\n\n### B\n\n${points(b)}`));
 SLIDES.push(...COLUMNS);
+// centred, or at the bottom: with a little too much on them, their first line is above the top edge while the last one still fits.
+// Each theme has its own height for that, so there are a few. The last one fits once it starts at its top: the room below it is no line.
+const lines = (n: number, before: string) => ["```", ...Array.from({ length: n }, (_, i) => `line ${i + 1}`), "```"].map((l) => before + l).join("\n");
+const quote = (n: number) => `> Said\n>\n${lines(n, "> ")}`, item = (n: number) => `- Point\n\n${lines(n, "  ")}`;
+const CENTRED = [["center", quote(9)], ["center", `${picture(900, 360)}\n\n${lines(5, "")}`], ["center", item(14)], ["cover", item(10)], ["cover", item(12)], ["cover", item(14)], ["cover", quote(8)], ["cover", `${picture(900, 360)}\n\n${quote(6)}`],
+  ["cover", `<div style="margin-bottom:380px"><p>${"Every order is inspected.<br>".repeat(5)}</p></div>`]].map(([name, body]) => `<!-- .class: ${name} -->\n\n${name === "cover" ? "#" : "##"} Terms\n\n${body}`);
+SLIDES.push(...CENTRED);
 
 /** What is wrong in the deck on `page`, measured there. */
 const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE }) => {
@@ -59,6 +66,14 @@ const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE }) => 
     if (fits === deck.unfit().some((u) => u.slide === 1)) wrong.push(`text that ends at ${end} is said ${fits ? "not " : ""}to fit; the foot is at ${foot}`);
   }
   p.remove();
+  // what its author put above the top edge does not move a centred slide, and one that gets shorter again is in the middle again
+  const c = slides[1], title = () => Math.round(c.querySelector("h2")!.getBoundingClientRect().top), at = title();
+  c.appendChild(p).style.cssText = "position:absolute;top:-10px;margin:0"; deck.unfit();
+  if (title() !== at) wrong.push("a text placed above the top edge moves a centred slide");
+  p.style.cssText = "height:900px;flex-shrink:0;margin:0"; deck.unfit();
+  if (title() === at) wrong.push("a centred slide with too much on it stays in the middle");
+  p.remove(); deck.unfit();
+  if (title() !== at) wrong.push("a centred slide that had too much on it does not go back to the middle");
   return wrong;
 }, { layouts: Object.keys(LAYOUTS), media: MEDIA.length, WIDE, TABLE });
 
@@ -79,6 +94,27 @@ const covered = (page: Page, columns: number) => page.evaluate((columns) => {
   }
   return wrong;
 }, columns);
+
+/** Centred slides and covers: from the first line to the last one all can be reached, and the slide scrolls, and is said not to fit, only when it must. */
+const centred = (page: Page, where = "presenting") => page.evaluate(({ from, where }) => {
+  const unfit = (window as unknown as { webdeck: { unfit(): { slide: number; below: { what: string; text?: string } | null }[] } }).webdeck.unfit(), wrong: string[] = [];
+  [...document.querySelectorAll<HTMLElement>(".slide")].slice(from).forEach((s, i) => {
+    const n = from + i + 1, box = s.getBoundingClientRect(), scale = box.width / 1280, long = s.matches(".wd-long"), said = unfit.find((u) => u.slide === n)?.below;
+    const foot = 720 - (parseFloat(getComputedStyle(s).getPropertyValue("--wd-foot")) || 46), range = document.createRange(), walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT);
+    let top = 0, low = 0;
+    for (let t: Node | null; (t = walk.nextNode()); ) {
+      if (!t.textContent!.trim() || t.parentElement!.closest(".notes")) continue;
+      range.selectNodeContents(t);
+      for (const r of range.getClientRects()) { top = Math.min(top, (r.top - box.top) / scale + s.scrollTop); low = Math.max(low, (r.bottom - box.top) / scale + s.scrollTop); }
+    }
+    if (top < -1) wrong.push(`${where}: slide ${n} begins ${Math.round(-top)}px above the top edge, where nobody can scroll to`);
+    if (low > (long ? s.scrollHeight : foot) + 1) wrong.push(`${where}: the last line of slide ${n} cannot be reached`);
+    if (long && low <= foot) wrong.push(`${where}: slide ${n} scrolls, though it fits`);
+    if (long !== !!said) wrong.push(`${where}: slide ${n} ${long ? "scrolls, but is not said not to fit" : "is said not to fit, but does not scroll"}`);
+    if (said?.what === "line" && !said.text) wrong.push(`${where}: slide ${n} is said not to fit without the line it goes on from`);
+  });
+  return wrong;
+}, { from: SLIDES.length - CENTRED.length, where });
 
 /** Turns through the long table as a presenter does; every row must have been whole on the screen, and the last one clear of the buttons. */
 async function present(page: Page, where = "presenting") {
@@ -114,6 +150,7 @@ async function inStudio(page: Page) {
     await page.setViewportSize({ width, height });
     await page.waitForTimeout(100);
     wrong.push(...(await present(page, where)));
+    wrong.push(...(await centred(page, where)));
     await page.evaluate((n) => { (window as unknown as { webdeck: { go(n: number): void } }).webdeck.go(n); document.querySelector(".slide.wd-active")!.scrollTop = 1e5; }, TABLE);
     await page.waitForTimeout(100);
     const end = await page.evaluate(() => ({ last: Math.max(...[...document.querySelectorAll(".slide.wd-active td")].map((e) => e.getBoundingClientRect().bottom)) / innerHeight, below: !!document.querySelector(".wd-below.wd-on") }));
@@ -136,7 +173,7 @@ await Promise.all([0, 1].map(async () => {
     // tsx names the functions it compiles with a helper that a page does not have
     await page.addInitScript("window.__name = (f) => f");
     await page.goto("http://deck/?mode=present");
-    problems.push(...[...(await look(page)), ...(await covered(page, COLUMNS.length)), ...(await present(page)), ...(await inStudio(page))].map((p) => `${slug}: ${p}`));
+    problems.push(...[...(await look(page)), ...(await covered(page, COLUMNS.length)), ...(await centred(page)), ...(await present(page)), ...(await inStudio(page))].map((p) => `${slug}: ${p}`));
     await page.close();
   }
 }));
