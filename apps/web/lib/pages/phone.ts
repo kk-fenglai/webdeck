@@ -13,14 +13,17 @@ export const ON_PHONE = String.raw`function onPhone(){var ua=navigator.userAgent
 
 /** Runs in the page around. In time for the paper: while a browser prints it is too late to ask. A folding phone opens and closes. */
 export const PHONE_SCRIPT = `(function(){${ON_PHONE}
-function ask(){document.documentElement.toggleAttribute("data-wd-phone",onPhone())}
+function ask(){document.getElementById("wd-phone-paper").media=onPhone()?"print":"not all"}
 ask();addEventListener("resize",ask);
 document.getElementById("wd-address").textContent=location.origin+location.pathname})()`;
 
-/** All that a phone prints of a free page, with the address the reader has open but nothing that came after it, such as a password for a preview. */
+/**
+ * All that a phone prints of a free page, with the address the reader has open but nothing that came after it, such as a password for a preview.
+ * Without a margin of the sheet the browser does not add the whole address either. Safari prints an empty sheet when the body is fixed.
+ */
 export const phonePaper = (lang: string) => {
   const zh = isZh(lang);
   // theme-lint:off — black on white paper
-  return `<style>#wd-phone{display:none}@media print{[data-wd-phone] body>:not(#wd-phone){display:none!important}[data-wd-phone] #wd-phone{display:block;margin:40px;color:#000;font:16px/1.6 system-ui,sans-serif}#wd-address{display:block;margin-top:8px;font-weight:600;overflow-wrap:anywhere}}</style><div id="wd-phone" lang="${zh ? "zh-CN" : "en"}" dir="ltr">${zh ? "请用电脑打开这个网址，再打印。" : "To print this page, open this address on a computer."}<span id="wd-address"></span></div>`;
+  return `<style>#wd-phone{display:none}</style><style id="wd-phone-paper" media="not all">@page{margin:0}body{display:block!important;position:static!important;overflow:visible!important}body>:not(#wd-phone){display:none!important}#wd-phone{display:block;margin:40px;color:#000;font:16px/1.6 system-ui,sans-serif}#wd-address{display:block;margin-top:8px;font-weight:600;overflow-wrap:anywhere}</style><div id="wd-phone" lang="${zh ? "zh-CN" : "en"}" dir="ltr">${zh ? "请用电脑打开这个网址，再打印。" : "To print this page, open this address on a computer."}<span id="wd-address"></span></div>`;
   // theme-lint:on
 };
