@@ -20,7 +20,6 @@ env:
 jobs:
   # The steps of check.yml, at the same time.
   check:
-    if: ${{ !contains(github.event.head_commit.message, '[perf]') }}
     strategy: { fail-fast: false, matrix: { what: [build, "types and rules", tests, slides] } }
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04-arm
@@ -54,11 +53,10 @@ jobs:
         run: node packages/deck/scripts/gen-runtime.mjs && git diff --exit-code --stat && cd apps/web && npx next build > /tmp/build.txt 2>&1 || { tail -40 /tmp/build.txt; exit 1; }
 
   perf:
-    if: contains(github.event.head_commit.message, '[perf]')
     strategy:
       fail-fast: false
       matrix:
-        part: ["time 40 4", "time 40 6", "time 400 4", "time 400 6", "time 2000 4", "time 2000 6", "time pictures 4", "time pictures 6"]
+        part: ["time 40 4", "time 40 6", "time 400 4", "time 400 6", "time 2000 4", "time 2000 6", "time pictures 4", "time pictures 6", requests]
     name: perf ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -74,7 +72,6 @@ jobs:
       - run: nproc; uptime; time timeout 400 node --import tsx scripts/split-walk/perf.mts $P; uptime
 
   walk:
-    if: ${{ !contains(github.event.head_commit.message, '[perf]') }}
     strategy:
       fail-fast: false
       matrix:
@@ -112,10 +109,10 @@ jobs:
           if node --import tsx scripts/one.mts > /tmp/o.txt 2>&1; then echo "✗ without $1: still GREEN"; bad=1; else echo "N without $1: RED"; head -2 /tmp/o.txt; fi; git checkout -q -- apps; }
           out "the runtime" $G '`<script>${PAPER_RUNTIME}</script>`' '""'
           out "the height in the page around" $G 'if(d.type==="wd:pages")return paper(d.pages,d.sheet);' ''
-          out "opening what scrolls" $F 'gather();unroll();gather();' 'gather();'
-          out "taking down bars" $F 'var backs=unpin();' 'var backs=[];'
-          out "settling the window's height" $F $'\nsettle();\nvar backs' $'\nvar backs'
-          out "splitting long texts" $F 'else if(l.text)split(l,next)' ''
+          out "opening what scrolls" $F 'scrolls=/auto|scroll/' 'scrolls=/never/'
+          out "taking down bars" $F 'unpin(function(backs){' '(function(f){f([])})(function(backs){'
+          out "settling the window's height" $F $'\nsettle();\nunpin' $'\nunpin'
+          out "splitting long texts" $F 'else if(l.text){var o=split(l,next);live.push(o);near.push(o)}' ''
           out "moving parts" $F 'if(e)row(e).forEach(function(x){move(x,next)});else' ''
           out "breaks that are asked for" $F 'breaks.some(' '[].some('
           out "showing what comes in" $F '[data-wd-show]{opacity:1!important' '[data-wd-show]{color:inherit'
@@ -127,6 +124,8 @@ jobs:
           out "rows of cards" $F 'row(e).forEach(function(x){move(x,next)})' 'move(e,next)'
           out "a sheet for what is as high as the window" $F 'h>H*.9&&' 'false&&'
           out "asking whether the page made it as high" $F '&&screen(e)&&' '&&'
+          out "reading it all once more" $F 'if(left.length&&rounds++<2' 'if(0'
+          out "reading what has come near" $F 'o.low<next+H/4' 'o.low<H'
           exit ${bad:-0}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && (matrix.part == 'shots' || startsWith(matrix.part, 'chrome') || startsWith(matrix.part, 'firefox')) }}
