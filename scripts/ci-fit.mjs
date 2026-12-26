@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 /** What verify-fit.ts builds its slides from, itself, the version of the browser, and where it is run. */
-const FROM = ["runtime/", "themes/", "packages/deck/", "scripts/verify-fit.ts", "scripts/ci-fit.mjs", "package-lock.json", ".github/workflows/check.yml"];
+const FROM = ["runtime/", "themes/", "packages/deck/", "scripts/verify-fit.ts", "scripts/verify-fit-paper.ts", "apps/web/lib/slides/frame.ts", "apps/web/lib/slides/pdf.ts", "apps/web/lib/slides/sharing.ts", "apps/web/lib/pages/frame.ts", "scripts/ci-fit.mjs", "package-lock.json", ".github/workflows/check.yml"];
 
 /** The files `commit` changed against its first parent, or null when git cannot say. */
 export function changedFiles(commit = "HEAD", cwd = ROOT) {
@@ -24,7 +24,8 @@ function main() {
   console.log(files === null ? "Cannot tell what changed: checking." : `${files.length} files changed: ${run ? "checking." : "none of them can move what fits on a slide. Not checked."}`);
   if (!run || dry) return 0;
   const playwright = dirname(createRequire(join(ROOT, "apps/web/package.json")).resolve("playwright-core/package.json"));
-  const does = (...command) => spawnSync(process.execPath, command, { cwd: ROOT, stdio: "inherit" }).status ?? 1;
+  const env = { ...process.env, TSX_TSCONFIG_PATH: join(ROOT, "apps/web/tsconfig.json") };
+  const does = (...command) => spawnSync(process.execPath, command, { cwd: ROOT, stdio: "inherit", env }).status ?? 1;
   return does(join(playwright, "cli.js"), "install", "--only-shell", "--no-progress", "chromium") || does("--import", "tsx", "scripts/verify-fit.ts");
 }
 if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = main();

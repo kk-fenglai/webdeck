@@ -60,7 +60,7 @@ try {
   copyFileSync(join(web, "lib/slides/pdf.ts"), join(cwd, "pdf.mts"));
   writeFileSync(join(cwd, "print.mjs"), `import { readFileSync, writeFileSync } from "node:fs";
 import { renderPdf } from "./pdf.mts";
-for (const name of ["plain", "sources"]) writeFileSync(name + ".pdf", await renderPdf(readFileSync(name + ".html", "utf8"), async () => null));
+for (const name of ["plain", "sources"]) writeFileSync(name + ".pdf", (await renderPdf(readFileSync(name + ".html", "utf8"), async () => null)).pdf);
 `);
   writeFileSync(join(cwd, "plain.html"), deck());
   writeFileSync(join(cwd, "sources.html"), deck({ f1: FILE }));

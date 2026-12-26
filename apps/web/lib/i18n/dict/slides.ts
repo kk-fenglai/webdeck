@@ -252,12 +252,15 @@ export const REPORTS: Record<string, string> = {
   发布过: "Published before",
   "删除第 {n} 页？": "Delete slide {n}?",
   // slides that do not fit when they are presented
-  "第 {n} 页放不下：放映时从{from}起要往下滚才看得到。": "Slide {n} does not fit. When presenting, everything from {from} on is reached by scrolling.",
-  "第 {n} 页太宽：放映时「{text}」的左右两边会被切掉。请改短，或分成几行。": "Slide {n} is too wide. When presenting, \"{text}\" is cut off at the sides. Shorten it or break it into lines.",
-  "第 {n} 页太宽，也太长：放映时「{wide}」的左右两边会被切掉，从{from}起要往下滚才看得到。请把太宽的内容改短，或分成几行。": "Slide {n} is too wide and too long. When presenting, \"{wide}\" is cut off at the sides, and everything from {from} on is reached by scrolling. Shorten the wide part or break it into lines.",
+  "第 {n} 页放不下：放映时从{from}起要往下滚才看得到，PDF 会接到下一页。": "Slide {n} does not fit. When presenting, everything from {from} on is reached by scrolling, and the PDF continues on another page.",
+  "第 {n} 页太宽：放映时和 PDF 里，「{text}」的左右两边都会被切掉。请改短，或分成几行。": "Slide {n} is too wide. When presenting and in the PDF, \"{text}\" is cut off at the sides. Shorten it or break it into lines.",
+  "第 {n} 页太宽，也太长：放映时「{wide}」的左右两边会被切掉，从{from}起要往下滚才看得到。PDF 里同样会切掉左右两边，放不下的接到下一页。请把太宽的内容改短，或分成几行。": "Slide {n} is too wide and too long. When presenting, \"{wide}\" is cut off at the sides, and everything from {from} on is reached by scrolling. The PDF cuts off the same sides and continues on another page. Shorten the wide part or break it into lines.",
   "「{text}」这一行": "\"{text}\"",
   "图片@fit": "the picture",
   "图表@fit": "the chart",
+  "PDF 已导出。第 {n} 页放不下，接着印到了下一页。": "PDF exported. Slide {n} did not fit and continues on the next page.",
+  "PDF 已导出。第 {list} 页放不下，接着印到了下一页。": "PDF exported. Slides {list} did not fit and continue on the next page.",
+  "PDF 已导出。有 {n} 页放不下，接着印到了下一页。": "PDF exported. {n} slides did not fit and continue on the next page.",
   "有 {n} 页放不下。点一下看是哪几页。": "{n} slides do not fit. Click to see which.",
   // formerly the proposal form's, still used by the studio and its actions
   客户公司: "Buyer company",
