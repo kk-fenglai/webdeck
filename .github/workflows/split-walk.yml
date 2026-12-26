@@ -19,8 +19,7 @@ env:
 
 jobs:
   # The steps of check.yml, at the same time. Its build is in `site`.
-  check: # 51910431201
-    if: false
+  check:
     strategy:
       fail-fast: false
       matrix:
