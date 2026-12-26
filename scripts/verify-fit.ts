@@ -2,7 +2,7 @@
 // What the runtime takes to fit on a slide, checked in a browser for every theme: a theme's footer starts below --wd-foot,
 // where content must end; pictures and charts stay between the sides, and as wide beside a long line of code or a long address as without it;
 // and a slide that does not fit can be read to its last line when presented, from its first one, with nothing in it on top of anything else.
-// Every kind of text stands out from what is behind it.
+// Every kind of text, and every colour of a chart, stands out from what is behind it, and the colours of a chart from each other.
 // What it does on paper is in verify-fit-paper.ts. One page per theme, no fonts from the web, no screenshots: a few seconds in all.
 //   CHROMIUM_PATH=/path/to/chrome npm run verify:fit -- [slug ...]
 import { existsSync, readFileSync } from "node:fs";
@@ -11,6 +11,7 @@ import type { Page } from "playwright-core";
 import { buildDeck, getTheme, type DeckData } from "../packages/deck/src/index.ts";
 import { protectHtml } from "../apps/web/lib/slides/sharing.ts";
 import { exported, inFrame, unclicked, PAPER, paper } from "./verify-fit-paper.ts";
+import { knownInChart } from "./verify-fit-known.ts";
 
 const root = new URL("..", import.meta.url);
 const { chromium } = createRequire(new URL("apps/web/package.json", root))("playwright-core") as typeof import("playwright-core");
@@ -19,7 +20,8 @@ const all: string[] = JSON.parse(read("themes/index.json")).themes.map((t: { slu
 const slugs = process.argv.length > 2 ? process.argv.slice(2) : all;
 
 const values = Object.fromEntries([1, 2, 3, 4].map((i) => [`v${i}`, { key: `v${i}`, label: "x", value: i * 900, source: null, edited: null }]));
-const data = { values, charts: { bar: { key: "bar", type: "bar", title: "Orders", categories: ["Q1", "Q2", "Q3", "Q4"], series: [{ name: "2026", valueKeys: ["v1", "v2", "v3", "v4"] }] } } } as unknown as DeckData;
+const data = { values, charts: { bar: { key: "bar", type: "bar", title: "Orders", categories: ["Q1", "Q2", "Q3", "Q4"], series: [{ name: "2026", valueKeys: ["v1", "v2", "v3", "v4"] }] },
+  ...Object.fromEntries(["bar", "line"].map((type) => [`${type}4`, { key: `${type}4`, type, title: "Four", categories: ["Q1", "Q2"], series: [1, 2, 3, 4].map((i) => ({ name: `S${i}`, valueKeys: [`v${i}`, `v${5 - i}`] })) }])) } } as unknown as DeckData;
 const picture = (w: number, h: number) => `<img src="data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"/>`)}">`;
 const code = "```\nconst quote = await fetch('https://api.example.com/v2/quotes?series=HX-200&currency=USD&incoterm=FOB&port=Ningbo&quantity=5000&finish=anodised&expires=2027');\n```";
 const split = (left: string, right = "- one") => `<!-- .class: split -->\n\n## Title\n\n### A\n\n${left}\n\n### B\n\n${right}`;
@@ -229,20 +231,27 @@ async function inStudio(page: Page) {
 
 /** Every kind of text on every kind of slide. Text that is for its author, not for a reader, is there too: it is seen in the studio. */
 const SAID = 'Text with `code`, **bold**, *stressed*, [a link](https://example.com) <span class="wd-src">Source</span> <span class="wd-todo">Open</span>';
-const TEXT = ["", "center", "cover"].flatMap((name) => [`${name === "cover" ? "#" : "##"} Title\n\n### Heading\n\n${SAID}\n\n- ${SAID}\n\n1. ${SAID}`, `## Title\n\n> ${SAID}\n\nWho said it\n\n${lines(2, "")}`, `## Title\n\n{{chart:bar}}\n\n{{chart:table}}\n\n| Head | Two |\n| --- | --- |\n| ${SAID} | cell |`]
+const TEXT = ["", "center", "cover"].flatMap((name) => [`${name === "cover" ? "#" : "##"} Title\n\n### Heading\n\n${SAID}\n\n- ${SAID}\n\n1. ${SAID}`, `## Title\n\n> ${SAID}\n\nWho said it\n\n${lines(2, "")}`, `## Title\n\n{{chart:bar}}\n\n{{chart:table}}\n\n| Head | Two |\n| --- | --- |\n| ${SAID} | cell |`, `## Title\n\n{{chart:bar4}}\n\n{{chart:line4}}`]
   .map((body) => (name ? `<!-- .class: ${name} -->\n\n${body}` : body)));
 TEXT.push(split(`${SAID}\n\n- ${SAID}\n\n{{chart:bar}}\n\n${lines(2, "")}`, `> ${SAID}\n\n{{chart:table}}\n\n| Head | Two |\n| --- | --- |\n| ${SAID} | cell |`));
+TEXT.push(split("{{chart:bar4}}", "{{chart:line4}}"));
 const COVERS = TEXT.filter((md) => md.includes("class: cover"));
 /** Colours a customer may give a cover: light ones, some in between on either side of where its text turns dark, and dark ones. */
 const BRANDS = ["#ffffff", "#f5d76e", "#3b82f6", "#1677ff", "#e8590c", "#c92a2a", "#5b1a2e", "#000000"];
 
-/** Too faint, and known: whether to change it is not decided. It may not get fainter. */
+/** The least distance between two colours of a chart: five times what one just sees. */
+const APART = 0.1;
+
+/** Too faint, and known: whether to change it is not decided. It may not get fainter. For charts: verify-fit-known.ts. */
 const KNOWN: Record<string, Record<string, number>> = { "emerald-editorial": { "web: cover, blockquote p wd-src": 2.8 } };
 
 /** The least contrast of each kind of text, below `least`. A gradient counts with each of its colours, whichever is worst for the text; a picture cannot be
- * measured, and is said. Not text here: the marks and numbers of a list, a large quotation mark, and the bars of a chart. */
-const faint = (page: Page, form: "present" | "web", least: number, only: string) => page.evaluate(({ form, least, only }) => {
+ * measured, and is said. Not text here: the marks and numbers of a list, a large quotation mark, and the axis of a chart.
+ * Also of each of the four colours of a chart, on its bars, lines, points and in its legend; and how far any two of them are apart, below `apart`: that is
+ * their distance in OKLab, where 0.02 is a difference one just sees. Black and white are 1 apart. */
+const faint = (page: Page, form: "present" | "web", least: number, apart: number) => page.evaluate(({ form, least, apart }) => {
   (window as unknown as { webdeck: { setMode(m: string): void } }).webdeck.setMode(form);
+  if (form === "web") for (const f of document.querySelectorAll(".wd-frame")) f.classList.add("wd-in"); // scrolled to: the points of a line fade in
   type Colour = [number, number, number, number];
   const see = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!, wrong = new Map<string, number>(), unknown = new Set<string>(), known = new Map<string, Colour>();
   const rgba = (c: string): Colour => { const was = known.get(c); if (was) return was; see.clearRect(0, 0, 1, 1); see.fillStyle = c; see.fillRect(0, 0, 1, 1); const [r, g, b, a] = see.getImageData(0, 0, 1, 1).data, is: Colour = [r, g, b, a / 255]; known.set(c, is); return is; };
@@ -274,37 +283,58 @@ const faint = (page: Page, form: "present" | "web", least: number, only: string)
     if (worst < Math.min(least, wrong.get(name) ?? least)) wrong.set(name, worst);
     return worst;
   };
-  let all = 99, count = 0;
+  const oklab = (c: Colour) => {
+    const [r, g, b] = c.map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    const [l, m, s] = [0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b, 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b, 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b].map(Math.cbrt);
+    return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
+  };
+  const seen = (e: Element, s: Element) => { let all = 1; for (let x = e; x !== s; x = x.parentElement!) all *= Number(getComputedStyle(x).opacity); return all; };
+  let all = 99, count = 0, marks = 0, nearest = 99;
+  const near = new Map<string, number>();
   for (const s of document.querySelectorAll<HTMLElement>(".slide")) {
     if (form === "web") document.body.dataset.tone = s.closest<HTMLElement>(".wd-frame")!.dataset.tone;
     const kind = ["center", "cover", "split"].find((c) => s.classList.contains(c)) ?? "plain", walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT);
     for (let n: Node | null; (n = walk.nextNode()); ) {
       const e = n.parentElement!;
       if (!n.textContent!.trim() || e.closest(".notes,.wd-more,.wd-swipe") || !e.getClientRects().length) continue;
-      const names: string[] = []; let opacity = 1;
-      for (let x: Element = e; x !== s; x = x.parentElement!) { if (/^(p|li|t[hd]|h\d|a|strong|em|code|pre|blockquote|figcaption|text)$/i.test(x.tagName) || x.matches(".wd-src,.wd-todo")) names.unshift([...x.classList].find((c) => /^wd-(src|todo)$/.test(c)) ?? x.tagName.toLowerCase()); opacity *= Number(getComputedStyle(x).opacity); }
-      if (!new RegExp(only).test(names.at(-1) ?? "")) continue;
+      if (e.matches("tspan[style*='--wd-chart-']")) continue; // the square of a legend: with the marks of the chart, below
+      const names: string[] = [];
+      for (let x: Element = e; x !== s; x = x.parentElement!) { if (/^(p|li|t[hd]|h\d|a|strong|em|code|pre|blockquote|figcaption|text)$/i.test(x.tagName) || x.matches(".wd-src,.wd-todo")) names.unshift([...x.classList].find((c) => /^wd-(src|todo)$/.test(c)) ?? x.tagName.toLowerCase()); }
       const css = getComputedStyle(e);
-      all = Math.min(all, measure(`${kind}, ${names.join(" ")}`, e.closest("svg") ? css.fill : css.color, opacity, behind(e, s))); count++;
+      all = Math.min(all, measure(`${kind}, ${names.join(" ")}`, e.closest("svg") ? css.fill : css.color, seen(e, s), behind(e, s))); count++;
+    }
+    for (const svg of s.querySelectorAll(".wd-chart svg")) {
+      const under = behind(svg, s), colours = new Map<string, Colour>();
+      for (const e of svg.querySelectorAll("[style*='--wd-chart-']")) {
+        if (!e.getClientRects().length) continue;
+        const css = getComputedStyle(e), colour = e.tagName === "polyline" ? css.stroke : css.fill, n = /--wd-chart-(\d)/.exec(e.getAttribute("style")!)![1], [r, g, b, a] = rgba(colour);
+        all = Math.min(all, measure(`${kind}, colour ${n} of a chart`, colour, seen(e, s), under)); marks++;
+        colours.set(n, [r, g, b, a * seen(e, s)]);
+      }
+      for (const [n, a] of colours) for (const [m, b] of colours) if (n < m) {
+        const far = Math.min(...under.map((c) => { const [x, y] = [oklab(over(a, c)), oklab(over(b, c))]; return Math.hypot(...x.map((v, i) => v - y[i])); })), name = `${kind}, colours ${n} and ${m} of a chart`;
+        nearest = Math.min(nearest, far); if (far < Math.min(apart, near.get(name) ?? apart)) near.set(name, far);
+      }
     }
     for (const side of ["::before", "::after"]) { const css = getComputedStyle(s, side); if (css.display !== "none" && !/^(none|normal|"")$/.test(css.content)) all = Math.min(all, measure(`${kind}, the words of ${side}`, css.color, Number(css.opacity), behind(s, s))); }
   }
-  return { worst: all, count, low: [...wrong], unknown: [...unknown] };
-}, { form, least, only });
+  return { worst: all, count, marks, nearest, low: [...wrong], near: [...near], unknown: [...unknown] };
+}, { form, least, apart });
 
-/** Text that can be read, when presented and as a web page, in the colours of the theme and in those of a customer. */
+/** Text and charts that can be seen, when presented and as a web page, in the colours of the theme and in those of a customer. */
 async function legible(page: Page, slug: string, load: (brand?: string) => Promise<unknown>) {
   const wrong: string[] = [];
   for (const brand of [undefined, ...(getTheme(slug).brand ? BRANDS : [])]) {
     await load(brand);
     await page.addStyleTag({ content: "*,*::before,*::after{transition:none!important;animation:none!important}.wd-rv{opacity:1!important}" });
     for (const form of ["present", "web"] as const) {
-      // on a web page the headings, sentences, sources and heads of tables on a cover are fainter, and in the colours in between too faint: a decision that is open
-      const found = await faint(page, form, 3, brand && form === "web" ? "^(h1|strong|a|text)$" : "");
-      if (process.env.CONTRAST) console.log(`${slug}, ${brand ?? "its own colours"}, ${form}: ${found.worst.toFixed(2)} at least, of ${found.count} texts`);
+      const found = await faint(page, form, 3, APART), known = (name: string) => KNOWN[slug]?.[`${form}: ${name}`] ?? knownInChart(slug, form, name);
+      if (process.env.CONTRAST) console.log(`${slug}, ${brand ?? "its own colours"}, ${form}: ${found.worst.toFixed(2)} at least, of ${found.count} texts and ${found.marks} marks of charts, whose colours are ${found.nearest.toFixed(3)} apart`);
       const says = (what: string) => wrong.push(`${form}${brand ? ` with the cover in ${brand}` : ""}: ${what}`);
       if (found.count < 12) says(`only ${found.count} texts were measured`);
-      for (const [name, x] of found.low) if (!(x >= KNOWN[slug]?.[`${form}: ${name}`])) says(`${name}: the contrast is ${x.toFixed(2)}, and should be at least 3`);
+      if (found.marks < 30) says(`only ${found.marks} marks of charts were measured`);
+      for (const [name, x] of found.near) if (!(x >= known(name))) says(`${name}: they are ${x.toFixed(3)} apart, and should be at least ${APART}`);
+      for (const [name, x] of found.low) if (!(x >= known(name))) says(`${name}: the contrast is ${x.toFixed(2)}, and should be at least 3`);
       for (const where of found.unknown) says(`there is a picture behind the text (${where}): its contrast cannot be measured`);
     }
   }
