@@ -11,9 +11,9 @@ export const REACHED = `document.documentElement.addEventListener("mouseleave",f
 addEventListener("blur",first);
 addEventListener("keydown",function(e){if(e.key==="Control"||e.key==="Meta"||e.ctrlKey||e.metaKey)first()},true);`;
 
-/** Runs in the copy. W and H are what a sheet has room for. */
+/** Runs in the copy. W and H are what a sheet has room for; from the top of one sheet to the top of the next it is STEP. */
 const COPY = String.raw`(function(){
-var size=JSON.parse(window.name),W=size[0],H=size[1],root=document.documentElement,body=document.body,begun=false,late;
+var size=JSON.parse(window.name),W=size[0],H=size[1],STEP=size[2],root=document.documentElement,body=document.body,begun=false,late;
 function each(list,f){Array.prototype.forEach.call(list,f)}
 function all(){return body.querySelectorAll("*")}
 function set(e,css){for(var k in css)e.style.setProperty(k,css[k],"important")}
@@ -137,19 +137,23 @@ return out
 
 function cut(done){
 gather();unroll();gather();
-var breaks=asked(),until=Date.now()+8000,k=1;
+nodes.forEach(function(n){var r=n.nodeType===1&&n.getBoundingClientRect();if(r&&r.height>H)set(n,{zoom:H/r.height})});
+var breaks=asked(),until=Date.now()+8000,k=1,left=[];
 (function sheet(){
-var start=(k-1)*H,edge=k*H,tried=new Map();
-breaks.some(function(e){var t=e.getBoundingClientRect().top;if(t<=start+2||t>=edge-1)return false;move(e,edge);return true});
+var start=(k-1)*STEP,edge=start+H,next=k*STEP,tried=new Map();
+function crosses(l){return l.top<next-1&&l.bottom>edge+1}
+breaks.some(function(e){var t=e.getBoundingClientRect().top;if(t<=start+2||t>=next-1)return false;move(e,next);return true});
 for(var i=0;i<200;i++){
-var l=lines(start,edge+1).find(function(l){return l.top<edge-1&&l.bottom>edge+1&&l.bottom-l.top<=H&&(tried.get(l.n)||0)<3});
+var l=lines(start,next).find(function(l){return crosses(l)&&(tried.get(l.n)||0)<3});
 if(!l)break;
 var times=tried.get(l.n)||0,e=times<2?whole(l,start):null;tried.set(l.n,times+1);
-if(e)move(e,edge);else if(l.text)split(l,edge)
+if(e)move(e,next);else if(l.text)split(l,next)
 }
-var end=lines(0,Infinity).reduce(function(m,l){return Math.max(m,l.bottom)},1);
-if(end>edge+1&&k<${MOST_PAGES}&&Date.now()<until){k++;setTimeout(sheet)}
-else done(Math.max(1,Math.ceil((end-1)/H)))
+if(lines(start,next).some(crosses))left.push(k);
+var end=lines(0,Infinity).reduce(function(m,l){return Math.max(m,l.bottom)},1),pages=Math.max(1,Math.ceil((end-1)/STEP));
+if(k<pages&&k<${MOST_PAGES}&&Date.now()<until){k++;setTimeout(sheet);return}
+for(;k<pages;k++)left.push(k);
+done(pages,left)
 })()
 }
 
@@ -157,24 +161,25 @@ function begin(){
 if(begun)return;begun=true;clearTimeout(late);
 settle();
 var backs=unpin();
-cut(function(pages){backs.forEach(function(e){set(e,{top:"0",bottom:"auto",height:pages*H+"px"})});parent.postMessage({type:"wd:copy",pages:pages},"*")})
+cut(function(pages,left){backs.forEach(function(e){set(e,{top:"0",bottom:"auto",height:pages*STEP+"px"})});parent.postMessage({type:"wd:copy",pages:pages,left:left},"*")})
 }
 addEventListener("load",function(){document.fonts.ready.then(begin)});
 late=setTimeout(begin,5000);
 })()`;
 
-/** In the copy, after the page's own styles. An animation is over, and what only comes in as the reader scrolls is there. */
-const STILL = `*,*::before,*::after{animation-delay:0s!important;animation-duration:1ms!important;animation-iteration-count:1!important;animation-timeline:auto!important;transition:none!important;content-visibility:visible!important}html,body{overflow:visible!important}[data-wd-show]{opacity:1!important;transform:none!important;filter:none!important}`;
+/** In the copy, after the page's own styles. An animation is over, and what only comes in as the reader scrolls is there. Letters are as wide as in print, or lines would break elsewhere there. */
+const STILL = `*,*::before,*::after{text-rendering:geometricPrecision!important;animation-delay:0s!important;animation-duration:1ms!important;animation-iteration-count:1!important;animation-timeline:auto!important;transition:none!important;content-visibility:visible!important}html,body{overflow:visible!important}[data-wd-show]{opacity:1!important;transform:none!important;filter:none!important}`;
 
 const quoted = (s: string) => JSON.stringify(s).replace(/</g, "\\u003c");
 
 /** Runs in the page's document. */
 export const PAPER_RUNTIME = String.raw`(function(){
-var KEY="data-wd-paper",ready=null,coming=null,dirty=true,timer=0,style=document.createElement("style"),sheet;
+var KEY="data-wd-paper",ready=null,coming=null,dirty=true,timer=0,edges=null,style=document.createElement("style"),sheet;
 function each(list,f){Array.prototype.forEach.call(list,f)}
 var PER={px:1,"in":96,cm:96/2.54,mm:96/25.4,q:96/101.6,pt:4/3,pc:16},NAMED={a3:[297,420],a4:[210,297],a5:[148,210],b4:[250,353],b5:[176,250],letter:[215.9,279.4],legal:[215.9,355.6],ledger:[279.4,431.8]};
 function px(v){var m=/^(\d*\.?\d+)([a-z]*)$/i.exec(v||"");return !m?null:+m[1]===0?0:PER[m[2].toLowerCase()]?m[1]*PER[m[2].toLowerCase()]:null}
 // A4 with the margins browsers give, unless the page has an @page of its own. In whole points, so that no sheet begins a little later than the one before.
+// The page around prints without margins and they are left free here: of a sheet with margins Firefox takes some more for its footer.
 function paper(){
 var s=[792,1120,36,36,36,36];
 function own(st){
@@ -212,19 +217,27 @@ if(!document.body)return;
 clearTimeout(timer);dirty=false;sheet=paper();if(coming)coming.remove();
 var W=sheet[0]-sheet[3]-sheet[5],H=sheet[1]-sheet[2]-sheet[4],f=coming=document.createElement("iframe");
 f.setAttribute(KEY,"");f.setAttribute("sandbox","allow-scripts");f.setAttribute("aria-hidden","true");f.tabIndex=-1;f.inert=true;
-f.name=JSON.stringify([W,H]);f.srcdoc=copy();
-if(!ready)show(W,H,1);
+f.name=JSON.stringify([W,H,sheet[1]]);f.srcdoc=copy();
+if(!ready)show(1);
 document.documentElement.appendChild(style);document.documentElement.appendChild(f)
 }
-function show(W,H,pages){
+// White over what goes on between two sheets, such as the colour behind a part. Not where words are left there.
+function margins(pages,left){
+if(edges)edges.remove();edges=document.createElement("div");edges.setAttribute(KEY,"");
+for(var i=0;i<=pages;i++){if(left.indexOf(i)>=0)continue;var y=i*sheet[1]-(i?sheet[4]:0),b=document.createElement("div");b.setAttribute(KEY,"");
+b.style.cssText="position:absolute;left:0;width:"+sheet[0]+"px;top:"+y+"px;height:"+((i?sheet[4]:0)+(i<pages?sheet[2]:0))+"px;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact";edges.appendChild(b)}
+document.documentElement.appendChild(edges)
+}
+function show(pages){
+var h=sheet[1],W=sheet[0]-sheet[3]-sheet[5],H=h-sheet[2]-sheet[4];
 style.setAttribute(KEY,"");
-style.textContent="iframe["+KEY+"]{all:initial!important;position:fixed!important;left:-20000px!important;top:0!important;width:"+W+"px!important;height:"+H+"px!important;border:0!important;visibility:hidden!important;pointer-events:none!important}@media print{iframe["+KEY+"='']{display:none!important}"+(ready?"html{display:block!important;position:static!important;margin:0!important;padding:0!important;border:0!important;width:auto!important;min-width:0!important;max-width:none!important;height:auto!important;min-height:0!important;max-height:none!important;overflow:visible!important;transform:none!important;zoom:1!important}html::before,html::after,html>body{display:none!important}iframe["+KEY+"=ready]{display:block!important;position:static!important;visibility:visible!important;height:"+pages*H+"px!important}":"")+"}"
+style.textContent="iframe["+KEY+"]{all:initial!important;position:fixed!important;left:-20000px!important;top:0!important;width:"+W+"px!important;height:"+H+"px!important;border:0!important;visibility:hidden!important;pointer-events:none!important}div["+KEY+"]{display:none}@media print{iframe["+KEY+"='']{display:none!important}"+(ready?"html{display:block!important;position:relative!important;margin:0!important;padding:0!important;border:0!important;width:"+sheet[0]+"px!important;min-width:0!important;max-width:none!important;height:"+pages*h+"px!important;min-height:0!important;max-height:none!important;overflow:hidden!important;transform:none!important;zoom:1!important}html::before,html::after,html>body{display:none!important}iframe["+KEY+"=ready]{display:block!important;position:absolute!important;left:"+sheet[5]+"px!important;top:"+sheet[2]+"px!important;visibility:visible!important;height:"+(pages*h-sheet[2])+"px!important}div["+KEY+"]{display:block!important}":"")+"}"
 }
 addEventListener("message",function(e){
 var d=e.data;if(!coming||e.source!==coming.contentWindow||!d||d.type!=="wd:copy")return;
 if(ready)ready.remove();ready=coming;coming=null;ready.setAttribute(KEY,"ready");
-show(sheet[0]-sheet[3]-sheet[5],sheet[1]-sheet[2]-sheet[4],d.pages);
-parent.postMessage({type:"wd:pages",pages:d.pages,sheet:sheet},"*")
+margins(d.pages,d.left);show(d.pages);
+parent.postMessage({type:"wd:pages",pages:d.pages,sheet:sheet.slice(0,2)},"*")
 });
 function first(){if(dirty)make()}
 function soon(){clearTimeout(timer);timer=setTimeout(first,600)}
@@ -233,6 +246,6 @@ new MutationObserver(function(list){if(list.some(function(m){return !ours(m.targ
 addEventListener("input",function(){dirty=true},true);
 addEventListener("change",soon,true);addEventListener("click",soon,true);
 ${REACHED}
-function opened(){document.fonts.ready.then(function(){(window.requestIdleCallback||setTimeout)(first)})}
+function opened(){document.fonts.ready.then(function(){window.requestIdleCallback?requestIdleCallback(first,{timeout:1000}):setTimeout(first)})}
 if(document.readyState==="complete")opened();else addEventListener("load",opened);
 })()`;
