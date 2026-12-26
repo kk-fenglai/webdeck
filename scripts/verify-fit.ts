@@ -281,14 +281,6 @@ const BRANDS = ["#ffffff", "#fbfaf6", "#f5d76e", "#f97316", "#ff5a1f", "#3b82f6"
 /** The least distance between two colours of a chart: five times what one just sees. */
 const APART = 0.1;
 
-const marks = (places: string[], least: number) => Object.fromEntries(places.flatMap((p) => ["ul", "ol"].map((list) => [`${p}, the mark of ${list} li`, least])));
-/** Too faint, and known: whether to change it is not decided. It may not get fainter. For charts: verify-fit-known.ts. */
-const KNOWN: Record<string, Record<string, number>> = {
-  "emerald-editorial": {
-    "web: cover, blockquote p wd-src": 2.8, "web: cover beside a plain slide, blockquote p wd-src": 2.8,
-  },
-};
-
 /** The least contrast of each kind of text, below `least`. A gradient counts with each of its colours, whichever is worst for the text; a picture cannot be
  * measured, and is said. Not here: a large quotation mark, and the axis of a chart.
  * Also of each of the four colours of a chart, on its bars, lines, points and in its legend; and how far any two of them are apart, below `apart`: that is
@@ -394,7 +386,7 @@ async function legible(page: Page, slug: string, load: (brand?: string) => Promi
     await load(brand);
     await page.addStyleTag({ content: "*,*::before,*::after{transition:none!important;animation:none!important}.wd-rv{opacity:1!important}" });
     for (const form of ["present", "web"] as const) {
-      const found = await faint(page, form, 3, APART), known = (name: string) => KNOWN[slug]?.[`${form}: ${name}`] ?? Math.min(knownInChart(slug, form, name), knownInChart(`${slug} ${brand}`, form, name));
+      const found = await faint(page, form, 3, APART), known = (name: string) => Math.min(knownInChart(slug, form, name), knownInChart(`${slug} ${brand}`, form, name));
       if (process.env.CONTRAST) console.log(`${slug}, ${brand ?? "its own colours"}, ${form}: ${found.worst.toFixed(2)} at least, of ${found.count} texts and ${found.marks} marks of charts, whose colours are ${found.nearest.toFixed(3)} apart`);
       const says = (what: string) => wrong.push(`${form}${brand ? ` with the cover in ${brand}` : ""}: ${what}`);
       if (found.count < 12) says(`only ${found.count} texts were measured`);
