@@ -2,12 +2,13 @@
 // What the runtime takes to fit on a slide, checked in a browser for every theme: a theme's footer starts below --wd-foot,
 // where content must end; pictures and charts stay between the sides, and as wide beside a long line of code or a long address as without it;
 // and a slide that does not fit can be read to its last line when presented, from its first one, with nothing in it on top of anything else.
+// Every kind of text stands out from what is behind it.
 // What it does on paper is in verify-fit-paper.ts. One page per theme, no fonts from the web, no screenshots: a few seconds in all.
 //   CHROMIUM_PATH=/path/to/chrome npm run verify:fit -- [slug ...]
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { Page } from "playwright-core";
-import { buildDeck, type DeckData } from "../packages/deck/src/index.ts";
+import { buildDeck, getTheme, type DeckData } from "../packages/deck/src/index.ts";
 import { protectHtml } from "../apps/web/lib/slides/sharing.ts";
 import { exported, inFrame, unclicked, PAPER, paper } from "./verify-fit-paper.ts";
 
@@ -226,10 +227,94 @@ async function inStudio(page: Page) {
   return wrong;
 }
 
+/** Every kind of text on every kind of slide. Text that is for its author, not for a reader, is there too: it is seen in the studio. */
+const SAID = 'Text with `code`, **bold**, *stressed*, [a link](https://example.com) <span class="wd-src">Source</span> <span class="wd-todo">Open</span>';
+const TEXT = ["", "center", "cover"].flatMap((name) => [`${name === "cover" ? "#" : "##"} Title\n\n### Heading\n\n${SAID}\n\n- ${SAID}\n\n1. ${SAID}`, `## Title\n\n> ${SAID}\n\nWho said it\n\n${lines(2, "")}`, `## Title\n\n{{chart:bar}}\n\n{{chart:table}}\n\n| Head | Two |\n| --- | --- |\n| ${SAID} | cell |`]
+  .map((body) => (name ? `<!-- .class: ${name} -->\n\n${body}` : body)));
+TEXT.push(split(`${SAID}\n\n- ${SAID}\n\n{{chart:bar}}\n\n${lines(2, "")}`, `> ${SAID}\n\n{{chart:table}}\n\n| Head | Two |\n| --- | --- |\n| ${SAID} | cell |`));
+const COVERS = TEXT.filter((md) => md.includes("class: cover"));
+/** Colours a customer may give a cover: light ones, some in between on either side of where its text turns dark, and dark ones. */
+const BRANDS = ["#ffffff", "#f5d76e", "#3b82f6", "#1677ff", "#e8590c", "#c92a2a", "#5b1a2e", "#000000"];
+
+/** Too faint, and known: whether to change it is not decided. It may not get fainter. */
+const KNOWN: Record<string, Record<string, number>> = { "emerald-editorial": { "web: cover, blockquote p wd-src": 2.8 } };
+
+/** The least contrast of each kind of text, below `least`. A gradient counts with each of its colours, whichever is worst for the text; a picture cannot be
+ * measured, and is said. Not text here: the marks and numbers of a list, a large quotation mark, and the bars of a chart. */
+const faint = (page: Page, form: "present" | "web", least: number, only: string) => page.evaluate(({ form, least, only }) => {
+  (window as unknown as { webdeck: { setMode(m: string): void } }).webdeck.setMode(form);
+  type Colour = [number, number, number, number];
+  const see = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!, wrong = new Map<string, number>(), unknown = new Set<string>(), known = new Map<string, Colour>();
+  const rgba = (c: string): Colour => { const was = known.get(c); if (was) return was; see.clearRect(0, 0, 1, 1); see.fillStyle = c; see.fillRect(0, 0, 1, 1); const [r, g, b, a] = see.getImageData(0, 0, 1, 1).data, is: Colour = [r, g, b, a / 255]; known.set(c, is); return is; };
+  const over = (a: Colour, b: Colour) => [0, 1, 2].map((i) => a[i] * a[3] + b[i] * (1 - a[3])).concat(1) as Colour;
+  const light = (c: Colour) => { const [r, g, b] = c.map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  /** What is painted over any of `under` by the background of an element: a gradient does not reach everywhere, so what is below it stays possible. */
+  const painted = (css: CSSStyleDeclaration, under: Colour[], where: string) => {
+    let now = under.map((c) => over(rgba(css.backgroundColor), c));
+    const sizes = css.backgroundSize.split(", "), repeats = css.backgroundRepeat.split(", ");
+    // a line of a few pixels that stands somewhere once is a rule, not what the text is on
+    const layers = css.backgroundImage.split(/, (?=(?:repeating-)?(?:linear|radial|conic)-gradient|url)/).filter((_, i) => !(repeats[i % repeats.length] === "no-repeat" && sizes[i % sizes.length].split(/ (?![^(]*\))/).some((d) => parseFloat(d) < 4)));
+    if (layers.some((l) => l.startsWith("url"))) unknown.add(where);
+    const stops = layers.flatMap((l) => [...l.matchAll(/(?:rgba?|hsla?|color|oklab|oklch|lab|lch)\([^()]*\)/g)]).map(([c]) => rgba(c));
+    for (const stop of stops) if (stop[3]) now = now.concat(now.map((c) => over(stop, c)));
+    return now;
+  };
+  const behind = (e: Element, slide: Element) => {
+    const up: Element[] = []; for (let x: Element | null = e; x; x = x.parentElement) up.unshift(x);
+    return up.reduce<Colour[]>((under, x) => {
+      const css = getComputedStyle(x); let now = painted(css, under, x.tagName.toLowerCase());
+      // what a theme lays over the whole slide, below its text
+      if (x === slide) for (const side of ["::before", "::after"]) { const p = getComputedStyle(x, side); if (p.content !== "none" && p.display !== "none" && p.position === "absolute" && parseFloat(p.height) > (x as HTMLElement).offsetHeight / 2 && parseFloat(p.width) > (x as HTMLElement).offsetWidth / 2) now = painted(p, now, `slide${side}`); }
+      return now;
+    }, [[255, 255, 255, 1]]);
+  };
+  const measure = (name: string, colour: string, opacity: number, under: Colour[]) => {
+    const [r, g, b, a] = rgba(colour);
+    const worst = Math.min(...under.map((c) => { const [x, y] = [light(over([r, g, b, a * opacity], c)), light(c)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); }));
+    if (worst < Math.min(least, wrong.get(name) ?? least)) wrong.set(name, worst);
+    return worst;
+  };
+  let all = 99, count = 0;
+  for (const s of document.querySelectorAll<HTMLElement>(".slide")) {
+    if (form === "web") document.body.dataset.tone = s.closest<HTMLElement>(".wd-frame")!.dataset.tone;
+    const kind = ["center", "cover", "split"].find((c) => s.classList.contains(c)) ?? "plain", walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT);
+    for (let n: Node | null; (n = walk.nextNode()); ) {
+      const e = n.parentElement!;
+      if (!n.textContent!.trim() || e.closest(".notes,.wd-more,.wd-swipe") || !e.getClientRects().length) continue;
+      const names: string[] = []; let opacity = 1;
+      for (let x: Element = e; x !== s; x = x.parentElement!) { if (/^(p|li|t[hd]|h\d|a|strong|em|code|pre|blockquote|figcaption|text)$/i.test(x.tagName) || x.matches(".wd-src,.wd-todo")) names.unshift([...x.classList].find((c) => /^wd-(src|todo)$/.test(c)) ?? x.tagName.toLowerCase()); opacity *= Number(getComputedStyle(x).opacity); }
+      if (!new RegExp(only).test(names.at(-1) ?? "")) continue;
+      const css = getComputedStyle(e);
+      all = Math.min(all, measure(`${kind}, ${names.join(" ")}`, e.closest("svg") ? css.fill : css.color, opacity, behind(e, s))); count++;
+    }
+    for (const side of ["::before", "::after"]) { const css = getComputedStyle(s, side); if (css.display !== "none" && !/^(none|normal|"")$/.test(css.content)) all = Math.min(all, measure(`${kind}, the words of ${side}`, css.color, Number(css.opacity), behind(s, s))); }
+  }
+  return { worst: all, count, low: [...wrong], unknown: [...unknown] };
+}, { form, least, only });
+
+/** Text that can be read, when presented and as a web page, in the colours of the theme and in those of a customer. */
+async function legible(page: Page, slug: string, load: (brand?: string) => Promise<unknown>) {
+  const wrong: string[] = [];
+  for (const brand of [undefined, ...(getTheme(slug).brand ? BRANDS : [])]) {
+    await load(brand);
+    await page.addStyleTag({ content: "*,*::before,*::after{transition:none!important;animation:none!important}.wd-rv{opacity:1!important}" });
+    for (const form of ["present", "web"] as const) {
+      // on a web page the headings, sentences, sources and heads of tables on a cover are fainter, and in the colours in between too faint: a decision that is open
+      const found = await faint(page, form, 3, brand && form === "web" ? "^(h1|strong|a|text)$" : "");
+      if (process.env.CONTRAST) console.log(`${slug}, ${brand ?? "its own colours"}, ${form}: ${found.worst.toFixed(2)} at least, of ${found.count} texts`);
+      const says = (what: string) => wrong.push(`${form}${brand ? ` with the cover in ${brand}` : ""}: ${what}`);
+      if (found.count < 12) says(`only ${found.count} texts were measured`);
+      for (const [name, x] of found.low) if (!(x >= KNOWN[slug]?.[`${form}: ${name}`])) says(`${name}: the contrast is ${x.toFixed(2)}, and should be at least 3`);
+      for (const where of found.unknown) says(`there is a picture behind the text (${where}): its contrast cannot be measured`);
+    }
+  }
+  return wrong;
+}
+
 // straight from themes/, so an edit there needs no other step; light is the runtime's own look
-const deckOf = (md: string, slug: string) => {
+const deckOf = (md: string, slug: string, primary?: string) => {
   const file = `themes/${slug}/theme.css`, css = existsSync(new URL(file, root)) ? read(file) : "";
-  return buildDeck(md, { for: "readers", meta: { theme: slug, lang: "en", title: "fit" }, data, themeCss: () => css }).html;
+  return buildDeck(md, { for: "readers", meta: { theme: slug, lang: "en", title: "fit" }, brand: { primary }, data, themeCss: () => css }).html;
 };
 // the export starts a browser of its own, and has to be told where it is: GitHub installs only the small one, whose path Playwright does not name
 const server = await chromium.launchServer({ executablePath: process.env.CHROMIUM_PATH || undefined });
@@ -255,6 +340,7 @@ await Promise.all([0, 1].map(async () => {
     html = deckOf(PAPER, slug);
     await page.goto("http://deck/");
     wrong.push(...(await paper(page)));
+    wrong.push(...(await legible(page, slug, (brand) => { html = deckOf((brand ? COVERS : TEXT).join("\n\n---\n\n"), slug, brand); return page.goto("http://deck/?mode=present"); })));
     problems.push(...wrong.map((p) => `${slug}: ${p}`));
     await page.close();
   }
