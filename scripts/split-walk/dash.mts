@@ -17,7 +17,9 @@ const runs = (p: Page, png: Buffer, blank: Buffer, a: number[], c: number[], uni
   return out.map((v) => +(v / k / unit).toFixed(1));
 }, { pngs: [png, blank].map((x) => x.toString("base64")), a, c, unit, k });
 /** Are these the dashes wanted: every length but the last, which the end cuts. */
-const same = (got: number[], want: number[], enough: number) => want.length ? got.length > enough && got.slice(0, -1).every((v, i) => Math.abs(v - want[i % want.length]) <= 1.3) : got.length === 1;
+const same = (got: number[], want: number[], enough: number, unit: number) => want.length ? got.length > enough && got.slice(0, -1).every((v, i) => Math.abs(v - want[i % want.length]) <= 1.3 + (i ? 0 : 1 / unit)) // the drawing may stand up to a pixel of the page away : got.length === 1;
+/** The page once it stands still: two pictures in a row are the same. */
+const still = async (p: Page, clip: any) => { let was = await p.screenshot({ clip }); for (let i = 0; i < 12; i++) { await p.waitForTimeout(60); const now = await p.screenshot({ clip }); if (now.equals(was)) return now; was = now; } throw new Error("the page does not stand still"); };
 let want = 0; const is = (n: string, ok: unknown, said: unknown) => { want++; check(n, ok, said); };
 /** Where line `i` starts and ends, and its sample, seen from `from`. */
 const places = (p: Page, slide: number, i: number, from: string | null) => p.evaluate(({ slide, i, from }) => {
@@ -37,10 +39,10 @@ await Promise.all(process.argv.slice(3).map(async (theme) => {
       await p.waitForTimeout(form.includes("reduced") || form === "paper" ? 300 : 2300); // the lines are drawn in 1.6 s
       const clip = await p.evaluate((n) => { const s = [...document.querySelectorAll<HTMLElement>(`.slide[data-index="${n + 1}"]`)].find((x) => x.offsetHeight)!, q = [...s.querySelectorAll(".wd-chart svg")].find((x) => x.getClientRects().length)!.getBoundingClientRect(); const x = Math.max(0, Math.floor(q.x) - 4), y = Math.max(0, Math.floor(q.y) - 4); return { x, y, width: Math.min(innerWidth, Math.ceil(q.right) + 4) - x, height: Math.min(innerHeight, Math.ceil(q.bottom) + 4) - y }; }, n);
       const off = (q: number[]) => [q[0] - clip.x, q[1] - clip.y];
-      await only(p, -1); await p.waitForTimeout(60); const blank = await p.screenshot({ clip });
+      await only(p, -1); await p.waitForTimeout(60); const blank = await still(p, clip);
       for (let i = 0; i < 4; i++) {
-        await only(p, i); await p.waitForTimeout(60); const png = await p.screenshot({ clip }), at = await places(p, n, i, null), line = await runs(p, png, blank, off(at.line[0]), off(at.line[1]), at.unit, K), key = await runs(p, png, blank, off(at.key[0]), off(at.key[1]), at.unit, K);
-        is(`${engine} ${theme} ${form}, ${name}, line ${i + 1}`, same(line, WANT[i], 5), line); is(`${engine} ${theme} ${form}, ${name}, sample ${i + 1}`, same(key, WANT[i], 2), key);
+        await only(p, i); await p.waitForTimeout(60); const png = await still(p, clip), at = await places(p, n, i, null), line = await runs(p, png, blank, off(at.line[0]), off(at.line[1]), at.unit, K), key = await runs(p, png, blank, off(at.key[0]), off(at.key[1]), at.unit, K);
+        is(`${engine} ${theme} ${form}, ${name}, line ${i + 1}`, same(line, WANT[i], 5, at.unit), line); if (!same(line, WANT[i], 5, at.unit)) for (const [n2, x] of [["blank", blank], ["line", png]] as const) writeFileSync(`/tmp/shots/${engine} ${theme} ${form} ${name} ${i + 1} ${n2}.png`, x); is(`${engine} ${theme} ${form}, ${name}, sample ${i + 1}`, same(key, WANT[i], 2, at.unit), key);
         if (form === "phone" && !at.phone) is(`${theme} ${name}: a phone has its own drawing`, false, "");
       }
     }
@@ -55,7 +57,7 @@ await Promise.all(process.argv.slice(3).map(async (theme) => {
   for (const [n, [name]] of S.entries()) for (let i = 0; i < 4; i++) {
     const at = await places(p, n, i, "slide"), png = (k: number) => readFileSync(`${dir}/${k}-${n + 1}.png`);
     const line = await runs(p, png(i), png(-1), at.line[0], at.line[1], at.unit, 3), key = await runs(p, png(i), png(-1), at.key[0], at.key[1], at.unit, 3);
-    is(`PDF ${theme}, ${name}, line ${i + 1}`, same(line, WANT[i], 5), line); is(`PDF ${theme}, ${name}, sample ${i + 1}`, same(key, WANT[i], 2), key);
+    is(`PDF ${theme}, ${name}, line ${i + 1}`, same(line, WANT[i], 5, at.unit), line); is(`PDF ${theme}, ${name}, sample ${i + 1}`, same(key, WANT[i], 2, at.unit), key);
   }
   await p.close();
 }));
