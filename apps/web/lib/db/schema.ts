@@ -238,7 +238,7 @@ export const notifications = pgTable("notifications", {
   channel: text("channel").notNull(),
   target: text("target"),
   status: text("status").$type<"sent" | "failed" | "skipped">().notNull(),
-  error: text("error"), // why it was not sent, one of lib/alert-reasons.ts; the slides' analytics show it
+  error: text("error"), // why it was not sent, one of lib/alert-reasons.ts; the record under "谁看了" shows it
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 }, (t) => [index("notifications_pub_created").on(t.publicationId, t.createdAt)]);
 
