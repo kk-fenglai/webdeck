@@ -15,6 +15,7 @@ import { loadDeckData } from "@/lib/slides/store";
 import { liveIsOutdated } from "@/lib/slides/live";
 import { listVersions } from "@/lib/slides/versions";
 import { closedReason } from "@/lib/gate";
+import { outdatedLangs } from "@/lib/slides/translations";
 import { markOf, publishMark } from "@/lib/slides/draft";
 import { slidePlaceholders } from "@/lib/slides/placeholders";
 import { lockView } from "@/lib/pages/lock";
@@ -69,9 +70,9 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
 
   // Link settings, readers and translations are for the people who work on the slides, not for viewers.
   const canEdit = can(access.level, "edit", access);
-  const [translations, publishedLangs, [titled]] = canEdit ? await Promise.all([
+  const [translations, langPages, [titled]] = canEdit ? await Promise.all([
     db.select().from(deckTranslations).where(and(eq(deckTranslations.deckId, deck.id), ne(deckTranslations.lang, deck.lang))).orderBy(deckTranslations.lang),
-    pub ? db.select({ lang: publicationLangs.lang }).from(publicationLangs).where(eq(publicationLangs.publicationId, pub.id)).then((rs) => rs.map((r) => r.lang)) : [],
+    pub ? db.select({ lang: publicationLangs.lang, updatedAt: publicationLangs.updatedAt }).from(publicationLangs).where(eq(publicationLangs.publicationId, pub.id)) : [],
     deck.currentVersionId ? db.select({ slideTitles: deckVersions.slideTitles }).from(deckVersions).where(eq(deckVersions.id, deck.currentVersionId)) : [],
   ]) : [[], [], []];
   const live = pub && !pub.revokedAt ? pub : null;
@@ -110,10 +111,10 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
       publication={live ? { url: shareUrl(live.slug), version: live.version, outdated } : null}
       lock={lock}
       slots={canEdit ? {
-        publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={slidePlaceholders(deck.markdown, data)} published={initialQuery.published}
+        publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={slidePlaceholders(deck.markdown, data)} languages={outdatedLangs(translations, deck.markdown, live ? langPages.map((p) => p.lang) : [])} published={initialQuery.published}
           actions={{ publish: publishSlides.bind(null, deck.id, publishMark(deck.markdown, data)), revoke: revokeSlidesLink }} canManage={access.level === "manage"} />,
         analytics: <AnalyticsPanel deck={deck} pub={pub ?? null} slideTitles={titled?.slideTitles ?? []} />,
-        languages: <TranslationsPanel deck={deck} pub={pub ?? null} translations={translations} publishedLangs={publishedLangs}
+        languages: <TranslationsPanel deck={deck} pub={pub ?? null} translations={translations} pages={langPages} liveMarkdown={liveVersion?.markdown ?? null}
           msg={{ done: initialQuery.done, untranslated: initialQuery.untranslated, error: initialQuery.tab === "languages" ? errorInUrl(initialQuery.error) : null }} />,
       } : null}
     />

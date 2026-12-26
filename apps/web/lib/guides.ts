@@ -38,10 +38,10 @@ export const GUIDES: Guide[] = [
         },
       },
       {
-        title: { zh: "等它抽取，再刷新页面", en: "Let it extract, then refresh" },
+        title: { zh: "等它抽取完", en: "Let it extract" },
         body: {
-          zh: "抽取在后台进行，刷新页面看进度。Excel 和 CSV 按表头直接读，表头里要有“型号”“产品型号”或“货号”这样一列，没有就整理不出卡片，文件下面会写明原因；价格、MOQ、交期也各用一列写清楚。像成本、毛利、“勿外传”这样的内部列不会收进卡片，文件下面会列出来，需要的可以点[[加回来]]。PDF、PPT、Word 和网页由 AI 读，AI 用不了时会显示[[失败]]。",
-          en: "Extraction runs in the background, so refresh the page to see how far it is. Excel and CSV are read by their header row. It needs a column named Model, Product Model or SKU, or no cards come out and the file's row says why. Give price, MOQ and lead time a clearly named column each. Internal columns, such as cost, margin or “do not share”, stay out of the cards. The file's row lists them, and [[加回来]] puts one in. The AI reads PDFs, decks, Word files and web pages, and they show [[失败]] when the AI isn't available.",
+          zh: "抽取在后台进行，页面会自动更新进度，不用刷新。Excel 和 CSV 按表头直接读，表头里要有“型号”“产品型号”或“货号”这样一列，没有就整理不出卡片，文件下面会写明原因；价格、MOQ、交期也各用一列写清楚。像成本、毛利、“勿外传”这样的内部列不会收进卡片，文件下面会列出来，需要的可以点[[加回来]]。PDF、PPT、Word 和网页由 AI 读，AI 用不了时会显示[[失败]]。",
+          en: "Extraction runs in the background, and the page shows how far it is without a refresh. Excel and CSV are read by their header row. It needs a column named Model, Product Model or SKU, or no cards come out and the file's row says why. Give price, MOQ and lead time a clearly named column each. Internal columns, such as cost, margin or “do not share”, stay out of the cards. The file's row lists them, and [[加回来]] puts one in. The AI reads PDFs, decks, Word files and web pages, and they show [[失败]] when the AI isn't available.",
         },
       },
       {
@@ -383,8 +383,8 @@ export const GUIDES: Guide[] = [
       {
         title: { zh: "发布", en: "Publish" },
         body: {
-          zh: "点[[发布]]，所有语言一起上线。德语浏览器打开直接看到德语，右上角可以切换语言。已经发布过的，用[[把语言版本同步到线上链接]]补上。",
-          en: "Click [[发布]] and every language goes live together. A browser set to German opens the German version, and readers can switch at the top right. If it was already published, use [[把语言版本同步到线上链接]].",
+          zh: "点[[发布]]，翻译好的语言一起上线。德语浏览器打开直接看到德语，右上角可以切换语言。发布以后才加的语言，用[[把语言版本同步到线上链接]]补上。之后改了原文，要先重新翻译再发布。",
+          en: "Click [[发布]] and the translated languages go live together. A browser set to German opens the German version, and readers can switch at the top right. For a language added after publishing, use [[把语言版本同步到线上链接]]. If you change the original later, translate again before you publish.",
         },
       },
     ],

@@ -10,6 +10,8 @@ import type { DeckKind } from "@/lib/kinds";
 import { createPageVersion, currentPageVersion, replaceDraft } from "@/lib/publish";
 import { acquireLock, lockState, releaseLock } from "@/lib/pages/lock";
 import { UserError } from "@/lib/errors";
+import { translate } from "@/lib/i18n/core";
+import { langLabel } from "@/lib/langs";
 import { projectHref } from "@/lib/projects";
 import { isRunning } from "@/lib/slides/running";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
@@ -254,8 +256,18 @@ export async function deletePage(m: Membership, id: string) {
 
 export async function publishPage(m: Membership, id: string) {
   const deck = await own(m, id);
-  const { pub } = await publishReportAs(m.user.id, m.org, deck).catch((e) => { throw e instanceof PublishRefused ? new ConnectorError(sentence("en", e.said)) : e; });
+  const { pub, outdated: { kept, off } } = await publishReportAs(m.user.id, m.org, deck).catch((e) => { throw e instanceof PublishRefused ? new ConnectorError(sentence("en", e.said)) : e; });
   const [now] = await db.select({ updatedAt: decks.updatedAt }).from(decks).where(eq(decks.id, deck.id)).limit(1);
   // publishing touches the page, so the revision Claude holds is renewed here rather than by another read
-  return { id: deck.id, public_url: shareUrl(pub.slug), version: pub.version, revision: revisionOf(now) };
+  const said = (key: string, langs: string[]) => (langs.length ? [translate("en", key, { langs: langs.map(langLabel).join(", ") })] : []);
+  return {
+    id: deck.id, public_url: shareUrl(pub.slug), version: pub.version, revision: revisionOf(now),
+    ...(kept.length || off.length ? {
+      languages: { still_old_page: kept, not_live: off },
+      note: [
+        ...said("{langs} 的译文还是旧的，客户会继续看到上次发布的那一页，文字和数字都不会变，里面可能有你后来删掉的内容。可以先到「多语言」重新翻译。", kept),
+        ...said("{langs} 的译文是旧的，这次不会上线。请先到「多语言」重新翻译。", off),
+      ].join(" "),
+    } : {}),
+  };
 }

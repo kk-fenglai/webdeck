@@ -17,8 +17,11 @@ export async function sendFile(file: File, space: string): Promise<string> {
 /** Why a file was not taken; the browser's own error for a lost connection is no reason for a person. */
 export const uploadProblem = (e: unknown): Message => (e instanceof UserError ? e.said : msg("upload.failed"));
 
+/** Hands a file that was sent to where `url` says. */
+export const attachKey = (url: string, key: string) =>
+  fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key }) });
+
 /** Sends the file, then attaches it where `url` says, as { key }. `space` is the one the project there belongs to. */
 export async function attachFile(url: string, file: File, space: string) {
-  const key = await sendFile(file, space);
-  return fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key }) });
+  return attachKey(url, await sendFile(file, space));
 }

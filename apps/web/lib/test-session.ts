@@ -1,6 +1,7 @@
 // Imported before anything of the app by tests that run the site's own actions and routes as a signed-in person, on the
 // database of ./db/test-db.
 import "next/dist/server/node-environment-baseline";
+import { isValidElement, type ReactNode } from "react";
 import { encode } from "next-auth/jwt";
 import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
 import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
@@ -37,3 +38,10 @@ export async function actAs<T>(userId: string, run: () => Promise<T>, sent: { co
 }
 
 export const form = (fields: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(fields)) f.set(k, v); return f; };
+
+export function shown(node: ReactNode, out: string[] = []): string[] {
+  if (typeof node === "string") out.push(node);
+  else if (Array.isArray(node)) node.forEach((n) => shown(n, out));
+  else if (isValidElement(node)) for (const value of Object.values(node.props as Record<string, unknown>)) if (isValidElement(value) || Array.isArray(value) || typeof value === "string") shown(value as ReactNode, out);
+  return out;
+}
