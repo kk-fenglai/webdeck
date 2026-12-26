@@ -1,6 +1,7 @@
 // The cross beside a file, in the composer and under 素材, as the studio runs it: the real useSources in React and the
 // real route, with a person who answers the question. No browser: the component draws nothing, so React needs only a
 // container that can be listened to. What the buttons look like, and the browser's own dialog, are not covered here.
+import "./extract/test-reader";
 import { ask, project, routes, who } from "./test-turns";
 import test, { before, beforeEach } from "node:test";
 import assert from "node:assert/strict";

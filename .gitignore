@@ -5,6 +5,7 @@ node_modules/
 .env.local
 .env*.local
 .next/
+apps/web/.reader/
 apps/web/next-env.d.ts
 .superpowers/
 

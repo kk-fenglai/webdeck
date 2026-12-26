@@ -1,6 +1,7 @@
 // What a failed save tells the person, the run record and the server log. Real queries against a database that refuses
 // the write; everything the person or the model wrote carries MARK, so any quote of it shows.
 import "./connector/test-env";
+import "./extract/test-reader";
 import { migrated } from "./db/test-db";
 import test, { afterEach, before, mock } from "node:test";
 import assert from "node:assert/strict";

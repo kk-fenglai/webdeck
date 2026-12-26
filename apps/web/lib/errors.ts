@@ -85,7 +85,7 @@ function errorFields(e: unknown): Fields {
 /** What a log line says failed. A closed list, so no text made at run time fits; a new place to log from adds its own. */
 type Step =
   | "AI call failed" | "AI state" | "AI is unavailable: OPENAI_API_KEY is not set" | "AI is unavailable: the provider rejected OPENAI_API_KEY (HTTP 401)"
-  | "chat turn" | "close pool" | "confirmation to the new sign-in address" | "connector" | "connector upload" | "delete stored file" | "failed" | "invite mail" | "invite refused" | "logRun"
+  | "file not read" | "chat turn" | "close pool" | "confirmation to the new sign-in address" | "connector" | "connector upload" | "delete stored file" | "failed" | "invite mail" | "invite refused" | "logRun"
   | "mail is not configured: RESEND_API_KEY is not set" | "name page" | "notice to the old sign-in address" | "notify" | "page doc" | "page image" | "password reset" | "password reset mail" | "password tries" | "pdf export"
   | "release page lock" | "revalidate after page rename" | "sign-in";
 
@@ -95,6 +95,7 @@ export type At = {
   deck?: string; publication?: string; file?: string; key?: string; tool?: string; kind?: string; image?: "gen" | "file";
   model?: string; provider?: string; requestId?: string; http?: number | "none" | "stream";
   ms?: number; afterMs?: number; chars?: number;
+  format?: string; bytes?: number;
 };
 type Staged = At & { stage: NonNullable<At["stage"]> };
 /** `e` with the reason as its code. The log keeps a code only when it is one word. */
