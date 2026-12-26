@@ -193,7 +193,8 @@ test("a refusal that does not say why stays with the person it happened to: nobo
 test("what was done without the AI does not count as the AI working: a price list, a generation that only began", async () => {
   await failedRow();
   const [file] = await db.insert(knowledgeFiles).values({ orgId: who().org.id, name: "价目表.xlsx", kind: "xlsx", purpose: "knowledge", pages: [{ page: 1, text: "型号\t价格\nA1\t3" }] } as typeof knowledgeFiles.$inferInsert).returning();
-  await (await import("./extract")).extractCardsForFile(file.id);
+  const { extractCardsForFile, takeFile } = await import("./extract");
+  await extractCardsForFile((await takeFile(who().org.id, file.id, "first"))!);
   assert.equal((await db.select().from(knowledgeFiles).where(eq(knowledgeFiles.id, file.id)))[0].status, "ready");
   await call("generate_page", { instruction: "做一份报价" }, () => {});
   assert.equal(await state(), "down");

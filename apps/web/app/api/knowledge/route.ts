@@ -12,7 +12,7 @@ export async function GET(req: NextRequest) {
   if (!(await currentUser())) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const m = await currentMembership();
   if (!m || m.org.id !== req.nextUrl.searchParams.get("space")) return NextResponse.json({ error: "forbidden" }, { status: 403 });
-  const files = await db.select({ id: knowledgeFiles.id, status: knowledgeFiles.status, cardsExtracted: knowledgeFiles.cardsExtracted, createdAt: knowledgeFiles.createdAt, updatedAt: knowledgeFiles.updatedAt })
+  const files = await db.select({ id: knowledgeFiles.id, status: knowledgeFiles.status, cardsExtracted: knowledgeFiles.cardsExtracted, updatedAt: knowledgeFiles.updatedAt })
     .from(knowledgeFiles).where(and(eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.purpose, "knowledge")));
   return NextResponse.json({ mark: progressMark(stagesOf(files)) }, { headers: { "cache-control": "no-store" } });
 }

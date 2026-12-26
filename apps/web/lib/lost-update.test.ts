@@ -443,7 +443,7 @@ const WRITERS: Record<string, Record<string, How>> = {
     updatePageInfo: { form: "page info" },
   },
   "app/(admin)/knowledge/actions.ts": {
-    addUploads: { safe: own }, importUrl: { safe: own }, createCard: { safe: own }, deleteFile: { safe: removes }, deleteCard: { safe: removes }, removeTerm: { safe: removes },
+    addUpload: { safe: own }, importUrl: { safe: own }, createCard: { safe: own }, deleteFile: { safe: removes }, deleteCard: { safe: removes }, removeTerm: { safe: removes },
     reextract: { safe: "says before it starts that edited cards are lost" }, addColumnBack: { safe: "says before it starts that edited cards are lost" }, setApproved: { safe: one }, approveAll: { safe: one },
     updateCard: { form: "product card" },
     addTerm: { case: "a glossary term added twice" },

@@ -1,49 +1,69 @@
 // Knowledge file → product cards. Spreadsheets are parsed deterministically; prose (PDF / PPTX / DOCX / URL) goes through the model
 // with a schema that forces a page + quote for every value.
-import { eq } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { and, eq } from "drizzle-orm";
+import { db, withTransaction } from "@/lib/db";
 import { knowledgeFiles, productCards, type CardSource, type CardSpecs, type PageText } from "@/lib/db/schema";
 import { structured, MOCK, logRun, describeAiError } from "./client";
 import { ExtractedCards, type ExtractedCardT } from "./schemas";
 import { cleanText, msg } from "@/lib/i18n/errors";
 import { internalWords, isInternalName } from "@/lib/knowledge/internal";
+import { inProgress, stageOf } from "@/lib/knowledge/progress";
 import { COL, firstValue, headerRow, headerText, internalColumns, isName, modelColumns, withoutBrackets } from "@/lib/knowledge/table-header";
 
 type KFile = typeof knowledgeFiles.$inferSelect;
 /** The cards of a file, and the names of what was left out of them as internal. Names only: a value goes nowhere. */
 type Extraction = { cards: ExtractedCardT[]; skipped: string[] };
 
-/** The internal columns someone asked to have in this file's cards (addColumnBack). */
-const columnsKept = ({ error }: KFile): string[] => (error?.code === "cards.adding" ? error.params.columns : []);
+/** A file one extraction has taken for itself. `kept`: the internal columns someone asked to have in its cards. */
+export type Run = { file: KFile; kept: string[] };
 
-export async function extractCardsForFile(fileId: string) {
-  const [file] = await db.select().from(knowledgeFiles).where(eq(knowledgeFiles.id, fileId)).limit(1);
-  if (!file || file.purpose !== "knowledge") return; // report files never feed product cards
-  await db.update(knowledgeFiles).set({ status: "extracting", error: null, updatedAt: new Date() }).where(eq(knowledgeFiles.id, fileId));
+/**
+ * Takes a file for one extraction, or gives null when it is not to be had. "first" takes a file nobody has extracted yet;
+ * "again" one that is not being extracted; a column, one whose cards leave that column out. Report files never feed
+ * product cards. Whoever comes second waits for the first at the row's lock, and then finds the file taken.
+ */
+export const takeFile = (orgId: string, fileId: string, how: "first" | "again" | { column: string }): Promise<Run | null> => withTransaction(async (tx) => {
+  const [f] = await tx.select().from(knowledgeFiles).where(and(eq(knowledgeFiles.id, fileId), eq(knowledgeFiles.orgId, orgId), eq(knowledgeFiles.purpose, "knowledge"))).for("update");
+  if (!f || (how === "first" ? f.status !== "uploaded" : inProgress(stageOf(f)))) return null;
+  let kept: string[] = [];
+  if (typeof how === "object") {
+    if (f.error?.code !== "cards.skipped" || !f.error.params.columns.includes(how.column) || !isInternalName(how.column)) return null;
+    const cards = await tx.select({ specs: productCards.specs }).from(productCards).where(eq(productCards.fileId, fileId));
+    kept = unique([...cards.flatMap((c) => Object.keys(c.specs)).filter(isInternalName), how.column]);
+  }
+  const [file] = await tx.update(knowledgeFiles).set({ status: "extracting", error: null, updatedAt: new Date() }).where(eq(knowledgeFiles.id, fileId)).returning();
+  return { file, kept };
+});
+
+/** Extracts the cards of a file taken with takeFile. Once someone else has taken or deleted the file, it writes nothing there. */
+export async function extractCardsForFile({ file, kept }: Run) {
+  const fileId = file.id;
+  // set when the file was taken, and by nobody until it is done or taken again
+  const stillMine = and(eq(knowledgeFiles.id, fileId), eq(knowledgeFiles.status, "extracting"), eq(knowledgeFiles.updatedAt, file.updatedAt));
   const started = Date.now();
   // these are read by their header row, or not at all: no model is asked
   const model = file.kind === "xlsx" || file.kind === "csv" || file.kind === "image" ? null : undefined;
   try {
     let cards: ExtractedCardT[] = [], skipped: string[] = [];
     let usage: { input_tokens: number; output_tokens: number } | null = null;
-    if (file.kind === "xlsx" || file.kind === "csv") ({ cards, skipped } = readTables(file.pages, columnsKept(file)));
+    if (file.kind === "xlsx" || file.kind === "csv") ({ cards, skipped } = readTables(file.pages, kept));
     else if (file.kind === "image") cards = [];
-    else if (MOCK) ({ cards, skipped } = withoutInternal(mockCards(file.pages), columnsKept(file)));
+    else if (MOCK) ({ cards, skipped } = withoutInternal(mockCards(file.pages), kept));
     else {
-      const r = await extractWithModel(file);
+      const r = await extractWithModel(file, kept);
       cards = r.cards; usage = r.usage;
       skipped = r.skipped;
     }
-    // replace previous cards from this file
-    await db.delete(productCards).where(eq(productCards.fileId, fileId));
-    if (cards.length) {
-      await db.insert(productCards).values(cards.map((c) => toRow(c, file)));
-    }
-    await db.update(knowledgeFiles).set({ status: "ready", error: skipped.length ? msg("cards.skipped", { columns: skipped }) : null, cardsExtracted: cards.length, updatedAt: new Date() }).where(eq(knowledgeFiles.id, fileId));
+    await withTransaction(async (tx) => {
+      const done = await tx.update(knowledgeFiles).set({ status: "ready", error: skipped.length ? msg("cards.skipped", { columns: skipped }) : null, cardsExtracted: cards.length, updatedAt: new Date() }).where(stillMine).returning({ id: knowledgeFiles.id });
+      if (!done.length) return;
+      await tx.delete(productCards).where(eq(productCards.fileId, fileId));
+      if (cards.length) await tx.insert(productCards).values(cards.map((c) => toRow(c, file)));
+    });
     await logRun({ orgId: file.orgId, userId: file.uploadedBy, kind: "extract", input: { fileId, kind: file.kind, pages: file.pageCount }, model, usage, durationMs: Date.now() - started, status: "ok" });
   } catch (e) {
     const error = describeAiError(e, { stage: "extract", file: fileId, afterMs: Date.now() - started });
-    await db.update(knowledgeFiles).set({ status: "failed", error, updatedAt: new Date() }).where(eq(knowledgeFiles.id, fileId));
+    await db.update(knowledgeFiles).set({ status: "failed", error, updatedAt: new Date() }).where(stillMine);
     await logRun({ orgId: file.orgId, userId: file.uploadedBy, kind: "extract", input: { fileId, kind: file.kind }, model, durationMs: Date.now() - started, status: "failed", error });
   }
 }
@@ -58,10 +78,9 @@ Rules
 - Keep the catalogue's language for names and specs (Chinese stays Chinese, English stays English).
 - Prefer at most 40 cards per call; if there are more, pick the ones with the richest data and mention the rest in notes.`;
 
-async function extractWithModel(file: KFile) {
+async function extractWithModel(file: KFile, kept: string[]) {
   const chunks = chunkPages(file.pages, 60_000);
   const all: ExtractedCardT[] = [], skipped: string[] = [];
-  const kept = columnsKept(file);
   const asked = kept.length ? `\n\nThe company has asked for these fields although they look internal. Put each in specs under exactly this name: ${JSON.stringify(kept)}` : "";
   let input_tokens = 0, output_tokens = 0;
   for (const chunk of chunks) {

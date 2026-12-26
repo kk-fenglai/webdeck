@@ -18,32 +18,34 @@ import { kindFromName } from "@/lib/extract/text";
 import { takeUpload } from "@/lib/uploads";
 import { fetchUrlPages } from "@/lib/extract/url";
 import { readUpload } from "@/lib/ai/vision";
-import { extractCardsForFile } from "@/lib/ai/extract";
-import { internalFields, isInternalName } from "@/lib/knowledge/internal";
+import { extractCardsForFile, takeFile, type Run } from "@/lib/ai/extract";
+import { internalFields } from "@/lib/knowledge/internal";
 import { errorQuery, msg, type Message } from "@/lib/i18n/errors";
 
 /**
- * Reads and extracts files the browser already sent to storage (keys from /api/uploads); `missing` are the keys with no
- * file. It must not redirect: the form waits for the answer, and Next.js rejects the call of an action that redirects.
+ * Reads and extracts one file the browser already sent to storage (`key` from /api/uploads); `missing`: there is none. One
+ * file a request, so that none takes another's time. It must not redirect: the form waits for the answer, and Next.js
+ * rejects the call of an action that redirects.
  */
-export async function addUploads(space: string, keys: string[]): Promise<{ missing: string[] }> {
+export async function addUpload(space: string, key: string): Promise<{ missing: boolean }> {
   const m = await requireSpace(space);
-  const ids: string[] = [];
-  const missing: string[] = [];
-  for (const key of keys) {
-    const f = await takeUpload(m.org.id, key);
-    if (!f) { missing.push(key); continue; }
-    let kind = kindFromName(f.name, f.mime ?? "");
-    let pages: PageText[] = [];
-    let status: "uploaded" | "failed" = "uploaded"; let err: Message | null = null;
-    try { ({ kind, pages } = await readUpload(f.data, f.name, { orgId: m.org.id, userId: m.user.id })); } catch (e) { status = "failed"; err = describeReadError(e, { stage: "read upload" }); }
-    const [row] = await db.insert(knowledgeFiles).values({ orgId: m.org.id, name: f.name, kind, mime: f.mime, size: f.data.byteLength, storageKey: key, pages, pageCount: pages.length, status, error: err, uploadedBy: m.user.id }).returning();
-    if (status === "uploaded") ids.push(row.id);
-  }
-  if (ids.length) after(async () => { for (const id of ids) await extractCardsForFile(id); });
+  const f = await takeUpload(m.org.id, key);
+  if (!f) return { missing: true };
+  let kind = kindFromName(f.name, f.mime ?? "");
+  let pages: PageText[] = [];
+  let err: Message | null = null;
+  try { ({ kind, pages } = await readUpload(f.data, f.name, { orgId: m.org.id, userId: m.user.id })); } catch (e) { err = describeReadError(e, { stage: "read upload" }); }
+  const [row] = await db.insert(knowledgeFiles).values({ orgId: m.org.id, name: f.name, kind, mime: f.mime, size: f.data.byteLength, storageKey: key, pages, pageCount: pages.length, status: err ? "failed" : "uploaded", error: err, uploadedBy: m.user.id }).returning();
+  if (!err) extractFirst(m.org.id, row.id);
   revalidatePath("/knowledge");
-  return { missing };
+  return { missing: false };
 }
+
+/** Extracts a file that was just added, once the page has come back, which shows it on its way. */
+const extractFirst = (orgId: string, id: string) => after(async () => {
+  const run = await takeFile(orgId, id, "first");
+  if (run) await extractCardsForFile(run);
+});
 
 export async function importUrl(space: string, formData: FormData) {
   const m = await requireSpace(space);
@@ -56,36 +58,27 @@ export async function importUrl(space: string, formData: FormData) {
   } catch (e) {
     redirect(`/knowledge?${errorQuery(msg("url.failed", { reason: describeFailure(e, msg("read.internal"), { stage: "import url" }) }))}`);
   }
-  extractLater(row!.id);
-}
-
-/** Extracts the file once the page has come back, which shows it on its way. */
-function extractLater(id: string): never {
-  after(() => extractCardsForFile(id));
+  extractFirst(m.org.id, row!.id);
   revalidatePath("/knowledge");
   redirect("/knowledge");
 }
 
 export async function reextract(space: string, formData: FormData) {
   const m = await requireSpace(space);
-  const id = String(formData.get("fileId"));
-  // source files of slides belong to their slides, never to the knowledge base
-  const [f] = await db.select({ id: knowledgeFiles.id }).from(knowledgeFiles).where(and(eq(knowledgeFiles.id, id), eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.purpose, "knowledge"))).limit(1);
-  if (!f) return;
-  await db.update(knowledgeFiles).set({ status: "extracting", error: null, updatedAt: new Date() }).where(eq(knowledgeFiles.id, id));
-  extractLater(id);
+  extractAgain(await takeFile(m.org.id, String(formData.get("fileId")), "again"));
 }
 
 /** Extracts a file again with one of the internal columns that were left out, and with those added back before it. */
 export async function addColumnBack(space: string, formData: FormData) {
   const m = await requireSpace(space);
-  const id = String(formData.get("fileId")), column = String(formData.get("column"));
-  const [f] = await db.select({ error: knowledgeFiles.error }).from(knowledgeFiles).where(and(eq(knowledgeFiles.id, id), eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.purpose, "knowledge"))).limit(1);
-  if (f?.error?.code !== "cards.skipped" || !f.error.params.columns.includes(column) || !isInternalName(column)) return;
-  const cards = await db.select({ specs: productCards.specs }).from(productCards).where(eq(productCards.fileId, id));
-  const columns = [...new Set([...cards.flatMap((c) => Object.keys(c.specs)).filter(isInternalName), column])];
-  await db.update(knowledgeFiles).set({ status: "extracting", error: msg("cards.adding", { columns }), updatedAt: new Date() }).where(eq(knowledgeFiles.id, id));
-  extractLater(id);
+  extractAgain(await takeFile(m.org.id, String(formData.get("fileId")), { column: String(formData.get("column")) }));
+}
+
+/** Without a run someone else has the file, or it is gone, and the page shows which. */
+function extractAgain(run: Run | null): never {
+  if (run) after(() => extractCardsForFile(run));
+  revalidatePath("/knowledge");
+  redirect("/knowledge");
 }
 
 export async function deleteFile(space: string, formData: FormData) {
@@ -93,8 +86,12 @@ export async function deleteFile(space: string, formData: FormData) {
   const id = String(formData.get("fileId"));
   const [f] = await db.select().from(knowledgeFiles).where(and(eq(knowledgeFiles.id, id), eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.purpose, "knowledge"))).limit(1);
   if (!f) return;
-  await db.delete(productCards).where(eq(productCards.fileId, id));
-  await db.delete(knowledgeFiles).where(eq(knowledgeFiles.id, id));
+  await withTransaction(async (tx) => {
+    // an extraction that ends now waits here, and then finds no file to write cards for
+    await tx.select({ id: knowledgeFiles.id }).from(knowledgeFiles).where(eq(knowledgeFiles.id, id)).for("update");
+    await tx.delete(productCards).where(eq(productCards.fileId, id));
+    await tx.delete(knowledgeFiles).where(eq(knowledgeFiles.id, id));
+  });
   if (f.storageKey) await deleteObject(f.storageKey);
   revalidatePath("/knowledge");
   redirect("/knowledge");

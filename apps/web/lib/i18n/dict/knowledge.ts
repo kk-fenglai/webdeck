@@ -56,6 +56,8 @@ export const KNOWLEDGE: Record<string, string> = {
   "PDF、PPT、Word、Excel 或 CSV，单个 ≤ 50MB。Excel 和 CSV 按表头直接读，不用 AI；其余由 AI 读。每个参数都带来源。图片不会整理成产品卡片。": "PDF, PPT, Word, Excel or CSV, up to 50 MB each. Excel and CSV are read by their headers, without the AI. The AI reads the rest. Every spec keeps its source. Images are not turned into product cards.",
   上传并抽取: "Upload and extract",
   "上传中…": "Uploading…",
+  "正在上传第 {i} 份，共 {n} 份。请先不要关闭这个页面，关掉后还没传的不会继续传。": "Uploading file {i} of {n}. Keep this page open. If you close it, files not sent yet won't be uploaded.",
+  "正在上传。请先不要关闭这个页面。": "Uploading. Keep this page open.",
   导入网页: "Import a web page",
   网址: "URL",
   抓取: "Fetch",
