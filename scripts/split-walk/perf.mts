@@ -4,6 +4,7 @@ import { createServer } from "node:http";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { Browser, Page } from "playwright-core";
+import { sheetsOf, wrongOnPaper } from "../verify-fit-free.ts";
 import * as now from "../../apps/web/lib/pages/frame.ts";
 import { pagePrivacyNote } from "../../apps/web/lib/privacy-note.ts";
 const pw = createRequire(new URL("../../apps/web/package.json", import.meta.url))("playwright-core") as typeof import("playwright-core"), wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -28,9 +29,10 @@ const mid = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1], spread
 if (mode === "time") {
   const first = await pw.chromium.launch({ channel: "chrome" }); if (kind === "pictures") { await draw(first); console.log(`N ten pictures of ${Math.round(pictures[0].length / 1024)} KB`); } console.log(`N Chrome ${first.version()}, CPU ${cpu} times slower, ${kind}`); await first.close(); source = html(kind);
   const all: Record<string, Record<string, number>[]> = { before: [], now: [] }, runs = kind === "2000" ? 3 : 5;
-  for (let i = -1; i < runs; i++) for (which of i % 2 ? ["now", "before"] : ["before", "now"]) {
+  for (let i = 0; i < runs; i++) for (which of i % 2 ? ["now", "before"] : ["before", "now"]) {
     const b = await pw.chromium.launch({ channel: "chrome", args: ONE }), ctx = await b.newContext(phone), p = await ctx.newPage(), cdp = await ctx.newCDPSession(p);
-    await p.addInitScript(() => { if (location.pathname !== "/doc") return; addEventListener("load", () => { const t0 = performance.now(), w = window as unknown as { frames_: number[] }; w.frames_ = []; let last = t0, by = 24; performance.mark("wd-load"); requestAnimationFrame(function f(t) { const n = performance.now(); w.frames_.push(n - last); last = n; const y = scrollY; scrollBy(0, by); if (scrollY === y) by = -by; if (n - t0 < 5000) requestAnimationFrame(f); }); }); });
+    // as text: tsx puts a helper into functions with names that the page does not have
+    await p.addInitScript(`if(location.pathname==="/doc")addEventListener("load",()=>{const t0=performance.now();window.frames_=[];let last=t0,by=24;performance.mark("wd-load");const f=()=>{const n=performance.now();frames_.push(n-last);last=n;const y=scrollY;scrollBy(0,by);if(scrollY===y)by=-by;if(n-t0<5000)requestAnimationFrame(f)};requestAnimationFrame(f)})`);
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: +cpu }); hits = [];
     const file = `${mkdtempSync("/tmp/tr-")}/t.json`; await b.startTracing(p, { path: file, categories: ["disabled-by-default-devtools.timeline", "devtools.timeline", "blink.user_timing", "toplevel"] });
     const t = Date.now(); await p.goto(`${O}/`); const loaded = Date.now(); if (which === "now") await told(p); const ready = Date.now() - loaded; await wait(Math.max(0, 5600 - ready)); await b.stopTracing();
@@ -40,7 +42,9 @@ if (mode === "time") {
     const tasks = ev.filter((e) => e.name.endsWith("RunTask") && e.ph === "X" && main.has(`${e.pid}.${e.tid}`)), long = tasks.filter((e) => e.dur! > 50000), after = long.filter((e) => e.ts + e.dur! > mark!.ts), procs = new Set(long.map((e) => e.pid)), top = (a: typeof long) => Math.round(Math.max(0, ...a.map((e) => e.dur!)) / 1000);
     // the same task can be written down by two of the names: count each stretch of time once
     const once = (a: typeof long) => { let sum = 0, end = 0; for (const e of [...a].sort((x, y) => x.ts - y.ts || y.dur! - x.dur!)) { const to = e.ts + e.dur!; if (to > end) { sum += to - Math.max(end, e.ts); end = to; } } return Math.round(sum / 1000); };
-    if (i >= 0) all[which].push({ longest: top(long), "longest after load": top(after), "blocked in all": once(long), "blocked after load": once(after), "longest frame": Math.round(Math.max(...frames.slice(1))), "frames in 5 s": frames.length, "copy ready": which === "now" ? ready : 0, "heap KB": Math.round(m.JSHeapUsedSize / 1024), nodes: m.Nodes, documents: m.Documents, tasks: tasks.length ? 1 : 0, processes: procs.size, requests: hits.length });
+    if (!frames.length) throw new Error('no frames');
+    all[which].push({ longest: top(long), "longest after load": top(after), "blocked in all": once(long), "blocked after load": once(after), "longest frame": Math.round(Math.max(...frames)), "frames over 50 ms": frames.filter((x) => x > 50).length, "frames in 5 s": frames.length, "copy ready": which === "now" ? ready : 0, "heap KB": Math.round(m.JSHeapUsedSize / 1024), nodes: m.Nodes, documents: m.Documents, tasks: tasks.length ? 1 : 0, processes: procs.size, requests: hits.length });
+    if (which === 'now' && kind !== 'pictures') { const paper = await sheetsOf(await p.pdf({ preferCSSPageSize: true, printBackground: true })); console.log(`N ${kind}, ${cpu}x, paper of run ${i}: ${paper.texts.length} sheets: ${wrongOnPaper({ html: source }, paper).join('; ').slice(0, 200) || 'all there'}`); }
     await b.close(); }
   for (const w of ["before", "now"]) { console.log(`N ${kind}, ${cpu}x, ${w}, ${runs} runs: ${Object.keys(all[w][0]).map((k) => `${k} ${spread(all[w].map((r) => r[k]))}`).join("; ")}`); }
 }

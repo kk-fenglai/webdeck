@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ["time 40 4", "time 40 6", "time 400 4", "time 400 6", "time 2000 4", "time 2000 6", "time pictures 4", "time pictures 6", requests]
+        part: ["time 40 4", "time 40 6", "time 400 4", "time 400 6", "time 2000 4", "time 2000 6", "time pictures 4", "time pictures 6"]
     name: perf ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
