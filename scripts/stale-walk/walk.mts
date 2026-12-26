@@ -24,19 +24,22 @@ for (const l of ["zh", "en"] as const) for (const view of ["desktop", "phone"] a
   const look = { viewport: phone ? { width: 390, height: 844 } : { width: 1366, height: 900 }, deviceScaleFactor: phone ? 2 : 1, hasTouch: phone, ...(engine === "firefox" ? {} : { isMobile: phone }), locale: zh ? "zh-CN" : "en-US", reducedMotion: "reduce" as const };
   const ctx = await browser.newContext(look);
   await ctx.addCookies([[COOKIE, token], ["lang", l], ["tz", "Europe/Berlin"]].map(([name, value]) => ({ name, value, url: SITE })));
-  const page = await ctx.newPage(); page.setDefaultTimeout(30_000);
-  const errors: string[] = []; page.on("pageerror", (e) => errors.push(e.message));
+  const errors: string[] = [];
   // the customer has a browser of their own and no account
   const customer = await browser.newContext(look);
+  let page!: playwright.Page, box!: playwright.Locator;
   const shot = async (name: string, of = page) => {
     await of.waitForTimeout(300);
     const jpg = await of.screenshot({ type: "jpeg", quality: 75 });
     console.log(jpg.toString("base64").match(/.{1,4000}/g)!.map((d, i) => `SHOT ${name}-${c}-${engine}-${side} ${i} ${d}`).join("\n"));
   };
-  const box = page.locator("dialog[open]");
-  // WebKit calls a request an error when the page is left before it is answered
-  let asked = 0; page.on("request", () => { asked++; }); for (const end of ["requestfinished", "requestfailed"] as const) page.on(end, () => { asked--; });
-  const open = async (tab: string) => { for (let i = 0; asked > 0 && i < 50; i++) await page.waitForTimeout(100); await page.goto(`${SITE}/slides/${id}?tab=${tab}`, { waitUntil: "load" }); await box.waitFor(); await page.waitForTimeout(1000); };
+  // Each window in a tab of its own, and none is left: a tab that comes to the front reads the edit lock again, and WebKit calls
+  // that request an error when the page is left before it is answered.
+  const open = async (tab: string) => {
+    page = await ctx.newPage(); page.setDefaultTimeout(30_000); page.on("pageerror", (e) => errors.push(e.message));
+    box = page.locator("dialog[open]");
+    await page.goto(`${SITE}/slides/${id}?tab=${tab}`, { waitUntil: "load" }); await box.waitFor(); await page.waitForTimeout(1000);
+  };
   const fits = () => page.evaluate(() => { const d = document.querySelector("dialog[open]")!; return document.documentElement.scrollWidth <= innerWidth && [d, ...d.querySelectorAll("*")].every((e) => { const r = e.getBoundingClientRect(); return r.width === 0 || getComputedStyle(e).position === "absolute" || (r.left >= -1 && r.right <= innerWidth + 1); }); });
   const pills = () => box.locator("li span.pill", { hasText: L("需要同步翻译", "Needs re-translating") });
   const push = () => box.getByRole("button", { name: L("把语言版本同步到线上链接", "Push language versions to the live link"), exact: true });
