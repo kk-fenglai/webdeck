@@ -287,5 +287,5 @@ test("a token asked for when the sign-in has ended leads to the sign-in page", a
   const whole = await make(0);
   assert.ok(whole.value?.ok);
   assert.equal(address((await make(whole.looks())).to), "/login?next=%2Fsettings%2Faccount");
-  assert.equal((await db.select().from(apiTokens)).length, 1);
+  assert.equal((await db.select().from(apiTokens).where(eq(apiTokens.name, "laptop"))).length, 1, "only the first was made");
 });

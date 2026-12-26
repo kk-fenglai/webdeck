@@ -9,6 +9,8 @@ const CASES = [
   ["more than the name is recorded", "lib/webhook.ts", (s) => s.replace('(isRobot(type) ? NAMES[type] : "群机器人")', "`${type} host`"), "outside-text", "the record of an alert names", /ERR_ASSERTION/],
   ["the migration does nothing", migration, () => "select 1;", "db/alert-target", "each robot's record", /ERR_ASSERTION/],
   ["the migration takes mail too", migration, (s) => s.replace("NOT IN ('email', '-')", "<> '-'"), "db/alert-target", "each robot's record", /ERR_ASSERTION/],
+  ["the migration keeps any reason", migration, (s) => s.replace(/UPDATE "notifications" SET "error"[^;]*;/, "select 1;"), "db/alert-target", "only known reasons are kept", /ERR_ASSERTION/],
+  ["the page knows a reason more than the migration", "lib/alert-reasons.ts", (s) => s.replace("(too-many|", "(too-many|new|"), "db/alert-target", "the migration knows the same", /ERR_ASSERTION/],
   ["a migration is earlier than the last", "drizzle/meta/_journal.json", (s) => { const j = JSON.parse(s); j.entries.at(-1).when = j.entries.at(-2).when - 1; return JSON.stringify(j); }, "db/migrations", "every migration", /ERR_ASSERTION/],
   ["any reason is read", "lib/analytics.ts", (s) => s.replace("shownReason(a.error)", "a.error"), "alert-reason", "only a known reason", /ERR_ASSERTION/],
   ["the whole row is read", "lib/analytics.ts", (s) => s.replace(/db\.select\(\{\s+id: notifications\.id[^}]*\}\)/, "db.select()"), "alert-reason", "only a known reason", /ERR_ASSERTION/],

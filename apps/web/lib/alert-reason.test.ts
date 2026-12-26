@@ -5,12 +5,13 @@ import test, { before, mock } from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { decodeEntities } from "@webdeck/deck";
-import { KNOWN_WORDS } from "./alert-reasons";
+import { MERGED, NOT_FINISHED, TOO_MANY } from "./alert-reasons";
 import { deckAnalytics } from "./analytics";
 import { db } from "./db";
 import { decks, deckVersions, members, notifications, notifyChannels, orgs, publications, users, visitors, visits } from "./db/schema";
 import { errorInUrl, sentence } from "./i18n/errors";
 import type { Lang } from "./i18n/core";
+import { WRONG_ADDRESS } from "./webhook";
 
 before(async () => {
   await migrated();
@@ -75,9 +76,10 @@ test("only a known reason is shown; any other reads as not sent, and stays on th
 });
 
 test("every known reason is shown as before", async () => {
+  const words = [TOO_MANY, MERGED, NOT_FINISHED, WRONG_ADDRESS, "not configured", "timed out", "no answer"];
   const codes = ["errcode -1", "errcode ?", "HTTP 502", "HTTP 403 validation_error", "no connection", "no connection (ECONNREFUSED)", "no connection (ERR_TLS_CERT_ALTNAME_INVALID)"];
-  for (const error of [...KNOWN_WORDS, ...codes]) {
-    const shown = error === "robot.address" ? sentence("zh", { code: error }) : error;
+  for (const error of [...words, ...codes]) {
+    const shown = error === WRONG_ADDRESS ? sentence("zh", { code: error }) : error;
     assert.equal(await recorded("email", error, "zh"), `首次打开 · email · 失败: ${shown}`);
   }
   assert.equal(await recorded("-", "too-many", "zh", "skipped"), "首次打开 · - · 一小时内提醒太多，没有发送");
