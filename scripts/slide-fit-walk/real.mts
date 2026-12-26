@@ -8,7 +8,7 @@ import { read } from "./pages.mts";
 import { build } from "./lib.mts";
 import { deck, FITS, LONG } from "./decks.mts";
 const out = process.argv[2], only = process.argv[3], sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)), x = (...a: (string | number)[]) => execFileSync("xdotool", a.map(String)).toString().trim();
-const html = slidesReader({ html: build(deck([FITS(false)[0], LONG[0][1](false)], false), "light", "en"), lang: "en", title: "Reader", langs: ["en"], end: "", head: `<script>addEventListener("pageshow",function(e){window.kept=e.persisted})</script>` });
+const html = slidesReader({ html: build(deck([FITS(false)[0], LONG[0][1](false)], false), "light", "en"), lang: "en", title: "Reader", langs: ["en"], end: "", head: `<script>addEventListener("pageshow",function(e){window.kept=e.persisted});addEventListener("message",function(e){if(e.data&&e.data.type==="wd:state"&&!window.first)window.first=[e.data.focus,document.hasFocus(),document.hidden]})</script>` });
 const swap = (s: string, ...pairs: [string, string][]) => pairs.reduce((s, [a, b]) => { if (s.split(a).length !== 2) throw new Error(`not once: ${a}`); return s.replace(a, () => b); }, s);
 const FIRST: [string, string] = ["if(k!==last){last=k;", "if(k!==last){if(!last)m.focus=document.hasFocus();last=k;"], READY = `if(!ready){ready=true;tell("webdeck:ready")}`, GIVE = "if(document.activeElement===f||document.activeElement===document.body){f.blur();f.focus()}";
 const mended = html.includes("m.focus=document.hasFocus()");
@@ -22,25 +22,26 @@ const server = createServer((q, r) => { const u = new URL(q.url!, "http://x"), v
 let bad = 0; const mine = process.env.RUNNER_TEMP ?? "/tmp";
 type Tab = { ev: (e: string) => Promise<any>; go: (url: string) => Promise<unknown>; close: () => void };
 const tab = async (port: number, path: string): Promise<Tab> => {
-  let page: any; for (let i = 0; i < 60 && !page; i++) { await sleep(100); page = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).then((l: any[]) => l.find((t) => t.type === "page" && new URL(t.url).port === "8099" && new URL(t.url).pathname === path)).catch(() => null); }
+  let page: any; for (let i = 0; i < 150 && !page; i++) { await sleep(100); page = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).then((l: any[]) => l.find((t) => t.type === "page" && new URL(t.url).port === "8099" && new URL(t.url).pathname === path)).catch(() => null); }
   if (!page) throw new Error(`no tab ${path}`);
   // reads values and does nothing else: Playwright would tell every frame that it has the focus
   const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r)); let id = 0;
   const send = (method: string, params: object) => new Promise<any>((r) => { const n = ++id; const on = (m: MessageEvent) => { const d = JSON.parse(m.data); if (d.id === n) { ws.removeEventListener("message", on); r(d.result); } }; ws.addEventListener("message", on); ws.send(JSON.stringify({ id: n, method, params })); });
   return { ev: async (expression) => (await send("Runtime.evaluate", { expression, returnByValue: true }))?.result?.value, go: (url) => send("Page.navigate", { url }), close: () => ws.close() };
 };
-const SEE = `JSON.stringify({pages:getComputedStyle(document.documentElement).getPropertyValue("--wd-pages"),slide:webdeck.index,window:document.hasFocus(),on:document.activeElement.tagName,kept:window.kept})`;
+const SEE = `JSON.stringify({pages:getComputedStyle(document.documentElement).getPropertyValue("--wd-pages"),slide:webdeck.index,window:document.hasFocus(),on:document.activeElement.tagName,kept:window.kept,first:window.first})`;
 const loaded = async (t: Tab) => { for (let i = 0; i < 60 && !(await t.ev(`!!(window.webdeck&&webdeck.index)`).catch(() => false)); i++) await sleep(100); await sleep(700); };
 /** How the reader comes to the page. */
 const CAME = ["opened", "in a tab behind, by a press on the tab", "in a tab behind, by Ctrl+Tab", "reloaded", "back from another page"];
-const DOES = ["Ctrl", "arrow", "Ctrl+P"], port = 9333;
+const DOES = ["Ctrl", "arrow", "Ctrl+P"], ROUNDS = +(process.env.ROUNDS ?? 1); let port = 9333;
 const once = async (v: number, came: string, does: string) => {
   const home = `${mine}/chrome/${v}-${came}-${does}`.replace(/[^\w/.-]+/g, "-"), pdfs = `${home}/pdf`; mkdirSync(`${home}/Default`, { recursive: true }); mkdirSync(pdfs, { recursive: true });
   writeFileSync(`${home}/Default/Preferences`, JSON.stringify({ savefile: { default_directory: pdfs }, download: { default_directory: pdfs }, printing: { print_preview_sticky_settings: { appState: JSON.stringify({ version: 2, recentDestinations: [{ id: "Save as PDF", origin: "local", account: "" }], selectedDestinationId: "Save as PDF", isCssBackgroundEnabled: true, isHeaderFooterEnabled: false }) } } }));
-  const query = `?v=${v}${does === "arrow" ? "&mode=present" : ""}`, behind = came.startsWith("in a tab");
+  port++; const query = `?v=${v}${does === "arrow" ? "&mode=present" : ""}`, behind = came.startsWith("in a tab");
   x("mousemove", 640, 450);
   const c = spawn("google-chrome", [`--user-data-dir=${home}`, "--no-first-run", "--no-default-browser-check", "--disable-search-engine-choice-screen", "--password-store=basic", "--kiosk-printing", `--remote-debugging-port=${port}`, "--window-position=0,0", "--window-size=1280,900", `http://localhost:8099/${behind ? "start" : ""}${query}`], { stdio: "ignore" });
   const ended = new Promise((r) => c.on("exit", r)); let t: Tab;
+  try {
   if (behind) { const s = await tab(port, "/start"); await sleep(500); s.close(); x("click", 2); t = await tab(port, "/"); await loaded(t);
     const hidden = await t.ev("document.hidden"); if (!hidden) console.log("  the tab is not behind"); if (came.includes("Ctrl+Tab")) x("key", "ctrl+Tab"); else x("mousemove", 380, 18, "click", 1); await sleep(600); if (await t.ev("document.hidden")) console.log("  the tab was not brought to the front"); }
   else { t = await tab(port, "/"); await loaded(t); }
@@ -56,8 +57,9 @@ const once = async (v: number, came: string, does: string) => {
     else { good = false; said = "nothing was printed"; try { execFileSync("import", ["-window", "root", `${out}/real-${v}-${does}.png`.replace(/ /g, "-")]); } catch {} } }
   if (!good && v === Object.keys(TRY).length - 1) bad++;
   console.log(`${Object.keys(TRY)[v]} | ${came} | ${does}: ${good ? "yes" : "NO "} ${said}`);
-  t.close(); c.kill(); await Promise.race([ended, sleep(3000)]);
+  t.close();
+  } finally { c.kill(); await Promise.race([ended, sleep(3000)]); try { execFileSync("pkill", ["-KILL", "-f", home]); } catch {} }
 };
-for (const [v, name] of Object.keys(TRY).entries()) { if (only && name !== only) continue; for (const came of CAME) for (const does of DOES) { if (name === "as it is" && does === "Ctrl+P" && came !== "opened") continue; await once(v, came, does).catch((e) => { bad++; console.log(`${name} | ${came} | ${does}: NO  ${e.message}`); }); }
+for (const [v, name] of Object.keys(TRY).entries()) { if (only && name !== only) continue; for (let n = 0; n < ROUNDS; n++) for (const came of CAME) for (const does of DOES) { if (n && does === "Ctrl+P") continue; if (name === "as it is" && does === "Ctrl+P" && came !== "opened") continue; await once(v, came, does).catch((e) => { bad++; console.log(`${name} | ${came} | ${does}: NO  ${e.message}`); }); }
   if (name !== "as it is") for (const does of ["menu by keyboard", "right click"]) await once(v, "opened", does).catch((e) => console.log(`${name} | ${does}: NO  ${e.message}`)); }
 server.close(); process.exit(bad ? 1 : 0);
