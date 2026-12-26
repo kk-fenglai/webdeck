@@ -3,14 +3,14 @@ import { actAs, form } from "./test-session";
 import { migrated } from "./db/test-db";
 import test, { before, mock } from "node:test";
 import assert from "node:assert/strict";
-import { renderToStaticMarkup } from "react-dom/server";
 import { decodeEntities } from "@webdeck/deck";
 import { MERGED, NOT_FINISHED, TOO_MANY } from "./alert-reasons";
-import { deckAnalytics } from "./analytics";
+import { linkAlerts } from "./analytics";
 import { db } from "./db";
 import { decks, deckVersions, members, notifications, notifyChannels, orgs, publications, users, visitors, visits } from "./db/schema";
 import { errorInUrl, sentence } from "./i18n/errors";
 import type { Lang } from "./i18n/core";
+import { markup } from "./test-markup";
 import { WRONG_ADDRESS } from "./webhook";
 
 before(async () => {
@@ -20,22 +20,35 @@ before(async () => {
   await db.insert(members).values({ orgId: "org", userId: "lin", role: "admin" });
 });
 
-/** The page about a link with one alert that ended like this, and what is read from the database for it. */
-async function page(channel: string, error: string, lang: Lang, status: "failed" | "skipped" = "failed") {
+type Alert = [channel: string, error: string | null, lang: Lang, status?: "sent" | "failed" | "skipped"];
+
+/** A link that was opened once, and what "谁看了" shows of it. */
+async function opened(kind: "slides" | "page") {
   const { AnalyticsPanel } = await import("../app/(studio)/slides/[id]/analytics-panel");
-  const [deck] = await db.insert(decks).values({ orgId: "org", ownerId: "lin", kind: "slides", title: "Quote", lang: "en", theme: "vault", markdown: "# One" }).returning();
+  const { PageAnalyticsPanel } = await import("../app/(studio)/pages/[id]/analytics-panel");
+  const [deck] = await db.insert(decks).values({ orgId: "org", ownerId: "lin", kind, title: "Quote", lang: "en", theme: "vault", markdown: "# One" }).returning();
   const [version] = await db.insert(deckVersions).values({ deckId: deck.id, version: 1, markdown: "# One", html: "", slides: 1, slideTitles: ["One"], createdBy: "lin" }).returning();
   const [pub] = await db.insert(publications).values({ deckId: deck.id, orgId: "org", slug: crypto.randomUUID(), versionId: version.id, version: 1 }).returning();
   const [visitor] = await db.insert(visitors).values({ publicationId: pub.id, vid: crypto.randomUUID() }).returning();
   const [visit] = await db.insert(visits).values({ id: crypto.randomUUID(), publicationId: pub.id, visitorId: visitor.id, version: 1 }).returning();
-  await db.insert(notifications).values({ orgId: "org", publicationId: pub.id, visitorId: visitor.id, visitId: visit.id, kind: "first_open", channel, status, error });
-  const { value } = await actAs("lin", async () => renderToStaticMarkup(await AnalyticsPanel({ deck, pub, slideTitles: ["One"] })), { cookies: { lang } });
-  return { html: value!, read: await deckAnalytics(pub.id) };
+  const panel = () => (kind === "page" ? PageAnalyticsPanel({ pub }) : AnalyticsPanel({ deck, pub, slideTitles: ["One"] }));
+  return { pub, visitor, visit, html: async (lang: Lang) => (await actAs("lin", async () => markup(await panel()), { cookies: { lang } })).value! };
 }
 
-/** Its line in the record. */
-async function recorded(...alert: Parameters<typeof page>) {
-  return decodeEntities((await page(...alert)).html.match(/<li class="flex justify-between gap-3"><span[^>]*>(.*?)<\/span>/)![1]);
+/** The page about a link with one alert that ended like this, and what is read from the database for it. */
+async function page(kind: "slides" | "page", ...[channel, error, lang, status = "failed"]: Alert) {
+  const { pub, visitor, visit, html } = await opened(kind);
+  await db.insert(notifications).values({ orgId: "org", publicationId: pub.id, visitorId: visitor.id, visitId: visit.id, kind: "first_open", channel, status, error });
+  return { html: await html(lang), read: await linkAlerts(pub.id) };
+}
+
+const line = (html: string) => decodeEntities(html.match(/<li class="flex justify-between gap-3"><span[^>]*>(.*?)<\/span>/)?.[1] ?? "no line");
+
+/** Its line in the record, which is the same for slides and for a free page. */
+async function recorded(...alert: Alert) {
+  const [slides, free] = [await page("slides", ...alert), await page("page", ...alert)].map((p) => line(p.html));
+  assert.equal(free, slides, "a free page says the same");
+  return slides;
 }
 
 /** What the account page says after a test message that DingTalk answered like this. */
@@ -67,9 +80,11 @@ test("an address that is not the service's own keeps its sentence, and every oth
 test("only a known reason is shown; any other reads as not sent, and stays on the server", async () => {
   const other = "refused by https://robot.example.com/hello";
   for (const error of [other, `HTTP 404 ${other}`, `errcode 1\n${other}`, `no connection (${other})`, "errcode hello", "HTTP 404 hello.example.com", ""]) {
-    const { html, read } = await page("wecom", error, "zh");
-    assert.doesNotMatch(html + JSON.stringify(read), /hello|example\.com/, error);
-    assert.deepEqual(Object.keys(read.alerts[0]).sort(), ["channel", "createdAt", "error", "id", "kind", "status"]);
+    for (const kind of ["slides", "page"] as const) {
+      const { html, read } = await page(kind, "wecom", error, "zh");
+      assert.doesNotMatch(html + JSON.stringify(read), /hello|example\.com/, `${kind} ${error}`);
+      assert.deepEqual(Object.keys(read[0]).sort(), ["channel", "createdAt", "error", "id", "kind", "status"]);
+    }
     assert.equal(await recorded("wecom", error, "zh"), "首次打开 · wecom · 发送失败", error);
   }
   assert.equal(await recorded("wecom", other, "en"), "First open · wecom · Send failed");
@@ -83,6 +98,15 @@ test("every known reason is shown as before", async () => {
     assert.equal(await recorded("email", error, "zh"), `首次打开 · email · 失败: ${shown}`);
   }
   assert.equal(await recorded("-", "too-many", "zh", "skipped"), "首次打开 · - · 一小时内提醒太多，没有发送");
+});
+
+test("slides and free pages show an alert that was sent, and say so when there is none", async () => {
+  assert.equal(await recorded("email", null, "zh", "sent"), "首次打开 · email");
+  for (const kind of ["slides", "page"] as const) {
+    const { html } = await opened(kind);
+    assert.match(await html("zh"), /提醒记录<\/div><p[^>]*>暂无<\/p>/, kind);
+    assert.match(await html("en"), /Alerts sent<\/div><p[^>]*>None yet<\/p>/, kind);
+  }
 });
 
 test("the words name what the pages in both languages call it", async () => {
