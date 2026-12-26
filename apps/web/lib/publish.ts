@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { revalidatePath } from "next/cache";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, desc, eq, ne, notInArray } from "drizzle-orm";
 import { buildDeck, esc, readerData, type Audience, type DeckData } from "@webdeck/deck";
 import { themeCss } from "@webdeck/deck/theme-css";
 import { senderOf } from "@/lib/author";
@@ -12,8 +12,9 @@ import { logFailure, UserError } from "@/lib/errors";
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
-import { documentTitle, publicHtml, publishedTitle, shareDescription, wasPublished } from "@/lib/public-html";
+import { documentTitle, publicHtml, publishedTitle, shareDescription, themeOf, wasPublished } from "@/lib/public-html";
 import { loadDeckData, replaceDeckData } from "@/lib/slides/store";
+import { isTranslationOf } from "@/lib/slides/translations";
 import { markOf, nextVersion, writeDraft, type KeptNote, type ReplacedNote } from "@/lib/slides/draft";
 import { msg } from "@/lib/i18n/errors";
 
@@ -109,8 +110,6 @@ export async function replaceDraft(deck: Deck, org: Org, userId: string, note: R
 async function createVersion(deck: Deck, org: Org, markdown: string, userId: string, note?: string, data?: DeckData, exec: DbExecutor = db, publishedAt?: Date) {
   const row = await addVersion(deck, org, markdown, userId, note, data, exec, publishedAt);
   if (!(await writeDraft(exec, deck.id, markOf(deck.markdown), { markdown, lang: deck.lang, currentVersionId: row.id, updatedAt: new Date() }))) throw new UserError(msg("slides.changed"));
-  // translations were made from an older version → need re-sync (PRD 5.4)
-  if (row.version > 1 && markdown !== deck.markdown) await exec.update(deckTranslations).set({ stale: true }).where(eq(deckTranslations.deckId, deck.id));
   return row;
 }
 
@@ -181,7 +180,7 @@ export async function publishDeck(draft: Deck, org: Org, userId: string, setting
   }
   await exec.update(decks).set({ status: "published", updatedAt: new Date() }).where(eq(decks.id, deck.id));
   // a free page is one document with no translations
-  if (deck.kind !== "page") await snapshotLanguages(deck, org, pub.id, version, exec);
+  if (deck.kind !== "page") await snapshotLanguages(deck, org, pub.id, version, exec, { original: deck.markdown, withdrawn: !!existing?.revokedAt });
   return pub;
 }
 
@@ -215,23 +214,42 @@ async function versionToPublish(deck: Deck, org: Org, userId: string, exec: DbEx
 }
 
 /**
- * Renders every translation into HTML and stores it next to the publication, so the reader can switch languages. Each
- * language is rendered with the published version's numbers, so every language shows the same values. A translation into
- * the language the published version is itself written in is left out.
+ * Stores the page of each language next to the publication, so the reader can switch languages. A translation of `original`,
+ * the published version's text, is rendered with that version's numbers and in its theme, so every language shows the same.
+ * A language whose translation is of another text keeps the page readers already have, words and numbers, and gets none if it
+ * has none: a reader could not tell that it differs from the original. A page from before the link was `withdrawn` does not
+ * come back that way. A translation into the language the published version is itself written in is left out.
  */
-export async function snapshotLanguages(deck: Deck, org: Org, publicationId: string, version: number, exec: DbExecutor = db) {
+export async function snapshotLanguages(deck: Deck, org: Org, publicationId: string, version: number, exec: DbExecutor = db, { original, withdrawn = false }: { original?: string; withdrawn?: boolean } = {}) {
   const [pub] = await exec.select({ slug: publications.slug, data: deckVersions.data, html: deckVersions.html, markdown: deckVersions.markdown }).from(publications)
     .innerJoin(deckVersions, eq(deckVersions.id, publications.versionId)).where(eq(publications.id, publicationId)).limit(1);
-  await exec.delete(publicationLangs).where(eq(publicationLangs.publicationId, publicationId));
   if (!pub) return;
   const trs = await exec.select().from(deckTranslations).where(and(eq(deckTranslations.deckId, deck.id), ne(deckTranslations.lang, slidesLang(pub, deck.lang))));
-  if (!trs.length) return;
+  const matching = trs.filter((t) => isTranslationOf(t, original ?? pub.markdown));
+  const staying = withdrawn ? [] : trs.filter((t) => !matching.includes(t)).map((t) => t.lang);
+  await exec.delete(publicationLangs).where(and(eq(publicationLangs.publicationId, publicationId), staying.length ? notInArray(publicationLangs.lang, staying) : undefined));
+  if (!matching.length) return;
   const publishedAt = new Date();
-  const rows = trs.map((t) => ({
-    publicationId, lang: t.lang, version,
-    html: renderDeckHtml({ ...deck, lang: t.lang }, org, t.markdown, { for: "readers", publishedAt, data: pub.data ? readerData(pub.data) : undefined }, pub.slug).html,
+  const theme = themeOf(pub.html) ?? deck.theme;
+  const rows = matching.map((t) => ({
+    publicationId, lang: t.lang, version, updatedAt: publishedAt,
+    html: renderDeckHtml({ ...deck, lang: t.lang, theme }, org, t.markdown, { for: "readers", publishedAt, data: pub.data ? readerData(pub.data) : undefined }, pub.slug).html,
   }));
   await exec.insert(publicationLangs).values(rows);
+}
+
+/**
+ * Takes the translations of the live version to its link without publishing a new one: false when no link is live. The deck
+ * row is locked as publishing locks it, so the languages belong to the version that is live.
+ */
+export async function pushLanguages(deckId: string, org: Org): Promise<boolean> {
+  return withTransaction(async (tx) => {
+    const [deck] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
+    const [pub] = await tx.select().from(publications).where(eq(publications.deckId, deckId)).limit(1);
+    if (!deck || !pub || pub.revokedAt) return false;
+    await snapshotLanguages(deck, org, pub.id, pub.version, tx);
+    return true;
+  });
 }
 
 export async function loadPublicationLangs(publicationId: string) {

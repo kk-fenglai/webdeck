@@ -13,6 +13,7 @@ import { authorOf } from "./author";
 import { hashPassword } from "./crypto";
 import { db } from "./db";
 import { decks, deckTranslations, deckVersions, orgs, publicationLangs, publications, users } from "./db/schema";
+import { SOURCE_KEPT } from "./slides/translations";
 import { createPageVersion, draftForReaders, loadPublication, publishDeck } from "./publish";
 
 process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
@@ -36,7 +37,7 @@ async function published({ name, companyName }: Space, kind: "slides" | "page", 
   if (kind === "page") {
     const { versionId } = await createPageVersion(deck, "<!DOCTYPE html><html><head><title>T500</title></head><body>x</body></html>", "lin", "", null);
     deck.currentVersionId = versionId;
-  } else if (lang !== "en") await db.insert(deckTranslations).values({ deckId: deck.id, lang: "en", markdown: "# Bottles for your stores in Germany" });
+  } else if (lang !== "en") await db.insert(deckTranslations).values({ deckId: deck.id, sourceMarkdown: deck.markdown, sourceVersionId: SOURCE_KEPT, lang: "en", markdown: "# Bottles for your stores in Germany" });
   const pub = await publishDeck(deck, org, "lin");
   const set = (patch: Partial<typeof publications.$inferInsert>) => db.update(publications).set({ passwordHash: null, requireEmail: false, expiresAt: null, revokedAt: null, ...patch }).where(eq(publications.id, pub.id));
   const get = async (query = "") => {

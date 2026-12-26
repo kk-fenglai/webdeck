@@ -7,6 +7,8 @@ import { CopyButton, ConfirmButton, PasswordSwitch } from "@/components/client";
 import { FormCheck, FormInput, SaveButton, SaveForm } from "@/components/save-form";
 import type { Edits, FormSaved } from "@/lib/form-edits";
 import { endOfDay, linkFields } from "@/lib/form-fields";
+import { langLabel } from "@/lib/langs";
+import type { OutdatedLangs } from "@/lib/slides/translations";
 
 type Deck = typeof decks.$inferSelect; type Pub = typeof publications.$inferSelect;
 
@@ -17,12 +19,14 @@ type FormAction = (formData: FormData) => Promise<void>;
  * written for slides sent to a customer. Without `canManage` (an editor) the panel only publishes: the access settings
  * and revoking are 可管理's, and the server keeps them out of an editor's publish too.
  */
-export async function PublishPanel({ deck, pub, outdated, placeholders, published, actions, canManage }: {
+export async function PublishPanel({ deck, pub, outdated, placeholders, languages, published, actions, canManage }: {
   deck: Deck; pub: Pub | null;
   /** The content changed since the link was published. */
   outdated: boolean;
   /** What is still marked to be filled in; `pages` is empty where there are no page numbers. */
   placeholders: { total: number; pages: number[] };
+  /** The languages of slides whose translation is not of the text to be published. */
+  languages?: OutdatedLangs;
   /** ?published= of the form's redirect: "1" for a new version or a link that was not live, "updated" when the version stayed and its title or languages changed, "same" when only the settings were saved. */
   published: string | undefined;
   /** `publish` knows which project it is for and, for slides, which slides and numbers this panel is about; it is told the zone the panel's days are in. */
@@ -39,6 +43,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, publishe
   const qr = url ? await QRCode.toString(shareUrl(pub!.slug, "qr"), { type: "svg", margin: 1, width: 180, color: { dark: "#0d0d0d", light: "#ffffff" } }) : null;
   const qrSrc = qr && `data:image/svg+xml;utf8,${encodeURIComponent(qr)}`;
   const waText = `${deck.title}\n${url ? shareUrl(pub!.slug, "wa") : ""}`;
+  const named = (langs: string[]) => ({ langs: langs.map(langLabel).join(lang === "zh" ? "、" : ", ") });
   const mailBody = `Hi${deck.customerName ? " " + deck.customerName : ""},\n\nPlease find our slides here: ${url ? shareUrl(pub!.slug, "em") : ""}\n\nIt opens on any phone, no download needed.\n`;
 
   return (
@@ -110,6 +115,8 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, publishe
               : t("还有 {n} 处待补充。现在发布，对方会看到这些标记。", { n: placeholders.total })}
           </p>
         )}
+        {!!languages?.kept.length && <p role="status" className="note-warn">{t("{langs} 的译文还是旧的，客户会继续看到上次发布的那一页，文字和数字都不会变，里面可能有你后来删掉的内容。可以先到「多语言」重新翻译。", named(languages.kept))}</p>}
+        {!!languages?.off.length && <p role="status" className="note-warn">{t("{langs} 的译文是旧的，这次不会上线。请先到「多语言」重新翻译。", named(languages.off))}</p>}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <SaveButton pendingLabel={t(live && !outdated ? "保存中…" : "发布中…")}>{t(!live ? "发布" : outdated ? "发布更新" : "保存设置")}</SaveButton>
           {canManage ? (
