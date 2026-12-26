@@ -11,7 +11,8 @@ import { msg, type Message } from "@/lib/i18n/errors";
 
 /** Makes an access token for the caller. The token itself is returned here and nowhere else, ever. */
 export async function createApiToken(space: string, name: string): Promise<{ ok: true; token: string } | { ok: false; error: Message }> {
-  const m = await requireSpace(space), { sessionVersion } = (await currentUser())!;
+  const m = await requireSpace(space), user = await currentUser();
+  if (!user) redirect(loginUrl("/settings/account"));
   const label = String(name ?? "").trim().slice(0, 60);
   if (!label) return { ok: false, error: msg("token.name") };
   const live = await db.select({ id: apiTokens.id }).from(apiTokens)
@@ -21,7 +22,7 @@ export async function createApiToken(space: string, name: string): Promise<{ ok:
   const made = await withTransaction(async (tx) => {
     // whatever ends this sign-in meanwhile also revokes the account's tokens, and must not miss this one
     const [u] = await tx.select({ sessionVersion: users.sessionVersion }).from(users).where(eq(users.id, m.user.id)).for("update");
-    if (u?.sessionVersion !== sessionVersion) return false;
+    if (u?.sessionVersion !== user.sessionVersion) return false;
     await tx.insert(apiTokens).values({ userId: m.user.id, orgId: m.org.id, name: label, hash, prefix });
     return true;
   });
