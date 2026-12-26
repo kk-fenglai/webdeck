@@ -170,8 +170,9 @@ html[data-theme="emerald-editorial"] {
 [data-theme="emerald-editorial"]:lang(zh) .slide.center > p { font-size: 18px; font-weight: 700; }
 [data-theme="emerald-editorial"]:lang(zh) .slide th { font-size: 15px; }
 
-/* navy statement pages: charts there use the light set */
+/* navy statement pages: charts there use the light set, and quiet text is a light one */
 [data-theme="emerald-editorial"] .slide.center {
+  --wd-muted: color-mix(in srgb, var(--ee-emerald) 82%, var(--ee-ink));
   --wd-chart-1: var(--ee-emerald); --wd-chart-2: var(--ee-paper); --wd-chart-3: #2a8c7f; --wd-chart-4: #8a96c8;
 }
 
