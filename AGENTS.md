@@ -2,18 +2,31 @@
 
 ## How work is split (decided by the user, 2026-12-27)
 
+Two lines of work, each with its own bot:
+
+- **体验线**, run by **产品体验官**: bugs and problems that the AI meets when it tries or checks the product.
+- **需求线**, run by **allpage-cloud**: new features and wishes of the user. The user talks them through there. After the user's yes, the bot writes the requirements and hands them to the main session.
+
 Who does what:
 
-- **主人** (the user) decides what gets fixed, whether a PR may be merged, and when to release.
-- **产品体验官** tries the product and gives the user a table of problems. It sends a new worker to review each PR, gives the user the table of PRs that wait for a merge, and merges after the user's yes. When the user says “正式上线”, it follows the steps in `docs/deploy-vercel.md` and then checks the live site. It writes no code. Nobody else merges or pushes `production`.
-- **Allpage 主会话** (the session in the main checkout, the folder that has the branch `main`) turns what the user agreed to into tasks: it writes the brief, sets the risk level and sends a worker. The user's own feature ideas start here. It changes no code and does not merge.
+- **主人** (the user) decides what gets fixed or built, whether a PR may be merged, and when to release.
+- **The bot of a line** asks the user, sends a new worker to review each PR of its line, and merges it after the user's yes. The bot that the user tells “正式上线” does the release by the steps in `docs/deploy-vercel.md`. The bots write no code. Nobody else merges or pushes `production`.
+- **Allpage 主会话** (the session in the main checkout, the folder that has the branch `main`) turns what the user agreed to into tasks for both lines: it writes the brief, names the line, sets the risk level and sends a worker. It changes no code and does not merge.
 - **The worker that writes code** changes its own branch only. It first writes a test that shows the problem, then the fix. It runs only the related tests locally, pushes when all is done, and opens a draft PR. It neither reviews its own code nor merges.
 - **The worker that reviews** is new for each PR and changes nothing. It asks whether the cause is fixed at its source and whether more was changed than needed, then goes through the original problem again.
 
+So that the lines do not take each other's work:
+
+- Every task and PR belongs to one line. The first line of the PR description says which: “归：体验线” or “归：需求线”. A bot does not review, merge or reassign a PR of the other line.
+- A new feature that 体验线 comes across goes into its table of questions, and to allpage-cloud after the user's yes. A bug that the user mentions in allpage-cloud goes to 产品体验官.
+- Only the main session hands out tasks. Both lines share one queue, with one worker at a time. The user decides who is first, otherwise first come, first served.
+- One merge at a time. Before it, look whether `main` has moved. If the PR conflicts with another change, update the branch and run the check again first.
+- One release at a time, for both lines, because `production` gets everything on `main`. The bot that releases tells the other bot before it starts and when it is over.
+
 How to ask the user:
 
-- Whatever needs the user's answer, eye or yes goes from the main session to 产品体验官, which asks for everyone. The main session and the workers do not ask the user directly. A worker tells the main session.
-- 产品体验官 gives the user questions and to-dos as tables:
+- Whatever needs the user's answer, eye or yes goes from the main session to the bot of that line. The main session and the workers do not ask the user directly. A worker tells the main session.
+- Both bots give the user questions and to-dos as tables:
   - Questions: 编号, 问题, 谁碰到的, 严重程度, 建议怎么修, 要主人定什么.
   - PRs that wait for a merge: 编号, 改了什么, 检查, 复审结论, 没测到什么, 风险.
 
@@ -23,26 +36,26 @@ Where work happens:
   `orca worktree create --name <type>-<desc> --branch <type>/<desc> --agent claude --prompt "<requirements>"`
 - A question that only needs reading can go to an agent in the main checkout:
   `orca agent launch --agent claude --worktree path:<main checkout> --prompt "<question>"`
-- Agents already working in a worktree or on such a question do their task there and never dispatch again. Only 产品体验官 and the main session send workers.
+- Agents already working in a worktree or on such a question do their task there and never dispatch again. Only the main session sends workers that write code, and only the bot of the line sends the one that reviews.
 
 From code to a merge. A step that fails stops the ones after it:
 
 1. Code and tests, pushed once as a draft PR.
 2. The GitHub check is green.
 3. Only when the interface changed: a walk through the changed pages, and no others.
-4. The review. If the code changes after it, the check runs again and the review looks at the new part only. After two refusals, the user decides.
+4. The review, by a new worker from the bot of the line. If the code changes after it, the check runs again and the review looks at the new part only. After two refusals, the user decides.
 5. The table of PRs that wait for a merge, and the user's yes.
-6. The merge.
+6. The merge, by the bot of the line.
 
 What the user's words allow:
 
 - “合并”: merge into `main`. That checks nothing and releases nothing.
 - “正式上线”: release what is on `main`. The check runs once, by hand, and only a green commit goes to `production`, which Vercel deploys.
 - “合并并上线”: both, for ordinary changes, and only a green commit here too.
-- For the database, sign-in or charging, a yes covers the merge only, whichever words it came in: 产品体验官 asks again before the release.
+- For the database, sign-in or charging, a yes covers the merge only, whichever words it came in: the bot that releases asks again before the release.
 - Never force push, and never delete a branch without the user's answer.
 
-Every PR description has these four lines: 测试结果 (tests), 走查结果 (walk), 复审结论 (review), 没测到什么 (what was not tested).
+Every PR description starts with its line of work and has these four lines: 测试结果 (tests), 走查结果 (walk), 复审结论 (review), 没测到什么 (what was not tested).
 
 ## Running the tests
 

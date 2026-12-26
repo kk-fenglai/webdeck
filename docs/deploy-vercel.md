@@ -58,7 +58,6 @@
 3. 函数地域（Settings → Functions → Region）选和 Neon 相同的地区。
 4. 在 Settings → Environment Variables 里填。每个变量都要选用在哪个环境：**`DATABASE_URL`、`AUTH_SECRET` 和所有 `S3_` 开头的变量，正式的值只选 Production，不选 Preview。** Preview 要用的话，另外填单独的测试库和测试存储桶。导入时就填好的变量，也到这里核对一遍。
 
-
    | 变量 | 值 |
    |---|---|
    | `DATABASE_URL` | 第 1 步的 Neon 连接串 |
@@ -93,7 +92,7 @@
 
 合并 PR，代码只进 `main`，不检查，也不上线。主人同意上线以后，在 `main` 上检查一次，绿了才把 `production` 分支更新到那个提交，由 Vercel 自动部署。`apps/web/vercel.json` 只让 `production` 自动部署。这份文件管不到没有它的旧分支，见「预览部署和数据库」。
 
-下面的步骤由产品体验官做。Vercel 的正式分支（Production Branch）必须是 `production`，新建一套时的设置见「3. Vercel：建项目」。
+主人对产品体验官或 allpage-cloud 说上线，下面的步骤就由哪个 bot 做。同一时间只能有一个在上线。Vercel 的正式分支（Production Branch）必须是 `production`，新建一套时的设置见「3. Vercel：建项目」。
 
 **不要手动部署 `main` 或别的分支来上线。** 得到的只是预览，不是正式站。
 
@@ -101,10 +100,10 @@
 
 ### 上线步骤
 
-1. **主人说“正式上线”，或者对普通改动说“合并并上线”。** 没有就不开始。两种说法都要等下面的检查绿了才上线。
+1. **主人说“正式上线”，或者对普通改动说“合并并上线”。** 没有就不开始。两种说法都要等下面的检查绿了才上线。开始前先确认另一个 bot 没有在上线，再告诉它你要开始了。
 2. **在 `main` 最新的提交上跑一次检查。** 先记下 [main 最上面那个提交](https://github.com/kk-fenglai/webdeck/commits/main) 的编号，再运行 `gh workflow run check.yml --ref main`。也可以在 [check 页面](https://github.com/kk-fenglai/webdeck/actions/workflows/check.yml) 点 **Run workflow**，分支选 `main`。
 3. **核对检查结果。** 那次运行的提交编号和记下的一样，并且是绿的。`main` 又有新的合并，就从第 2 步重来。
-4. **列出这次会上线什么。** 从上次上线到这个提交之间，新增了哪些 PR、有没有数据库迁移：
+4. **列出这次会上线什么。** `production` 会带上 `main` 里的全部改动，所以体验线和需求线的都要列。从上次上线到这个提交之间，新增了哪些 PR、各归哪条线、有没有数据库迁移：
 
    ```bash
    git fetch origin
@@ -122,6 +121,7 @@
    只能快进。GitHub 拒绝这次推送，就是不能快进，停下来。绝不 force push。
 6. **等 Vercel 部署成功。** 在 Vercel 的 **Deployments** 里点开这次部署，四样都要对：环境是 **Production**，提交编号和推上去的一样，状态是 **Ready**，标着 **Current**。如果是 **Staged**，还没有上线，见下面「退回之后再部署」。进不了 Vercel 后台，就请主人看。
 7. **到正式站走一遍这次改过的地方。** 打开正式网址，刷新，登录，打开一份已有的页面，再逐个看这次改的地方，把结果告诉主人。
+8. **告诉另一个 bot 上线结束了。** 中途停下、不再继续的，也要告诉它。
 
 **检查是红的、不能快进、环境不是 Production、部署失败，都停下来告诉主人。** 部署失败时，正式网址仍是旧版，但数据库可能已经改了。这次带数据库迁移的，先确认旧版还能正常使用，再处理失败。
 
