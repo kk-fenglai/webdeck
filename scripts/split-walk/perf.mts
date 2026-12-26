@@ -1,0 +1,56 @@
+// Temporary: what the copy for paper costs a reader on a slow phone, before (/tmp/base) and now.  perf.mts time <40|400|2000|pictures> <4|6> | requests
+// Everything in one renderer process, as on a phone with little memory: the page, the page around and the copy share one main thread.
+import { createServer } from "node:http";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import type { Browser, Page } from "playwright-core";
+import * as now from "../../apps/web/lib/pages/frame.ts";
+import { pagePrivacyNote } from "../../apps/web/lib/privacy-note.ts";
+const pw = createRequire(new URL("../../apps/web/package.json", import.meta.url))("playwright-core") as typeof import("playwright-core"), wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const V: Record<string, typeof now> = { before: await import("/tmp/base/apps/web/lib/pages/frame.ts"), now };
+const [mode, kind = "400", cpu = "4"] = process.argv.slice(2), ONE = ["--disable-features=IsolateSandboxedIframes,IsolateOrigins,site-per-process", "--disable-site-isolation-trials"];
+const para = (i: number) => `<p>w${i}; ordered goods leave the factory in time, and every one of them is inspected before that by two people of the customer</p>`;
+const html = (kind: string, img = "", head = "") => `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">${head}<style>body{font:18px/1.6 sans-serif;margin:16px}img{max-width:100%}</style></head><body>${kind === "pictures" ? Array.from({ length: 10 }, (_, i) => `${para(i)}<img ${img} src="/img/${i}.jpg" width="2000" height="1500" style="height:auto">`).join("") + Array.from({ length: 30 }, (_, i) => para(i + 10)).join("") : Array.from({ length: +kind }, (_, i) => para(i)).join("")}</body></html>`;
+let source = "", which = "now", hits: string[] = []; const pictures: Buffer[] = [];
+const server = createServer((q, r) => {
+  const O = `http://127.0.0.1:${(server.address() as { port: number }).port}`, u = q.url!; hits.push(u);
+  if (u === "/") return void r.writeHead(200, { "content-type": "text/html; charset=utf-8", "content-security-policy": V[which].wrapperCsp(O) }).end(V[which].frameWrapper({ title: "x", lang: "en", src: `${O}/doc`, answersUrl: "/a", note: pagePrivacyNote({ lang: "en", email: false }) }));
+  if (u === "/doc") return void r.writeHead(200, V[which].pageHeaders(O)).end(V[which].pageDocument(source, () => null, { badges: false }));
+  const p = pictures[+(/^\/img\/(\d+)/.exec(u)?.[1] ?? NaN)];
+  return void (p ? r.writeHead(200, { "content-type": "image/jpeg", "cache-control": "private, max-age=80000", "x-content-type-options": "nosniff" }).end(p) : r.writeHead(404).end());
+});
+await new Promise<void>((r) => server.listen(0, "127.0.0.1", r)); const O = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+async function draw(b: Browser) { const p = await b.newPage(); for (let i = 0; i < 10; i++) pictures.push(Buffer.from((await p.evaluate((i) => { const c = document.createElement("canvas"); c.width = 2000; c.height = 1500; const x = c.getContext("2d")!; for (let k = 0; k < 60000; k++) { x.fillStyle = `hsl(${(k * 7 + i * 40) % 360} 60% ${30 + (k % 50)}%)`; x.fillRect((k * 7919) % 2000, (k * 104729) % 1500, 14, 14); } return c.toDataURL("image/jpeg", 0.8); }, i)).split(",")[1], "base64")); await p.close(); }
+const told = (p: Page) => p.waitForFunction(() => [...document.head.querySelectorAll("style")].some((s) => s.textContent!.startsWith("@page")), null, { timeout: 60000, polling: 200 });
+const phone = { viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true };
+const mid = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1], spread = (a: number[]) => `${mid(a)} (${Math.min(...a)}-${Math.max(...a)})`;
+
+if (mode === "time") {
+  const first = await pw.chromium.launch({ channel: "chrome" }); if (kind === "pictures") { await draw(first); console.log(`N ten pictures of ${Math.round(pictures[0].length / 1024)} KB`); } console.log(`N Chrome ${first.version()}, CPU ${cpu} times slower, ${kind}`); await first.close(); source = html(kind);
+  const all: Record<string, Record<string, number>[]> = { before: [], now: [] }, runs = kind === "2000" ? 3 : 5;
+  for (let i = -1; i < runs; i++) for (which of i % 2 ? ["now", "before"] : ["before", "now"]) {
+    const b = await pw.chromium.launch({ channel: "chrome", args: ONE }), ctx = await b.newContext(phone), p = await ctx.newPage(), cdp = await ctx.newCDPSession(p);
+    await p.addInitScript(() => { if (location.pathname !== "/doc") return; addEventListener("load", () => { const t0 = performance.now(), w = window as unknown as { frames_: number[] }; w.frames_ = []; let last = t0, by = 24; performance.mark("wd-load"); requestAnimationFrame(function f(t) { const n = performance.now(); w.frames_.push(n - last); last = n; const y = scrollY; scrollBy(0, by); if (scrollY === y) by = -by; if (n - t0 < 5000) requestAnimationFrame(f); }); }); });
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: +cpu }); hits = [];
+    const file = `${mkdtempSync("/tmp/tr-")}/t.json`; await b.startTracing(p, { path: file, categories: ["disabled-by-default-devtools.timeline", "devtools.timeline", "blink.user_timing", "toplevel"] });
+    const t = Date.now(); await p.goto(`${O}/`); const loaded = Date.now(); if (which === "now") await told(p); const ready = Date.now() - loaded; await wait(Math.max(0, 5600 - ready)); await b.stopTracing();
+    const frames = await p.frames()[1].evaluate(() => (window as unknown as { frames_: number[] }).frames_);
+    await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 }); await cdp.send("Performance.enable"); await cdp.send("HeapProfiler.collectGarbage"); const m = Object.fromEntries((await cdp.send("Performance.getMetrics")).metrics.map((x) => [x.name, x.value]));
+    const ev = (JSON.parse(readFileSync(file, "utf8")).traceEvents as { name: string; ph: string; dur?: number; ts: number; pid: number; tid: number; args: { name?: string } }[]), main = new Set(ev.filter((e) => e.name === "thread_name" && e.args.name === "CrRendererMain").map((e) => `${e.pid}.${e.tid}`)), mark = ev.find((e) => e.name === "wd-load");
+    const tasks = ev.filter((e) => e.name.endsWith("RunTask") && e.ph === "X" && main.has(`${e.pid}.${e.tid}`)), long = tasks.filter((e) => e.dur! > 50000), after = long.filter((e) => e.ts + e.dur! > mark!.ts), procs = new Set(long.map((e) => e.pid)), top = (a: typeof long) => Math.round(Math.max(0, ...a.map((e) => e.dur!)) / 1000);
+    // the same task can be written down by two of the names: count each stretch of time once
+    const once = (a: typeof long) => { let sum = 0, end = 0; for (const e of [...a].sort((x, y) => x.ts - y.ts || y.dur! - x.dur!)) { const to = e.ts + e.dur!; if (to > end) { sum += to - Math.max(end, e.ts); end = to; } } return Math.round(sum / 1000); };
+    if (i >= 0) all[which].push({ longest: top(long), "longest after load": top(after), "blocked in all": once(long), "blocked after load": once(after), "longest frame": Math.round(Math.max(...frames.slice(1))), "frames in 5 s": frames.length, "copy ready": which === "now" ? ready : 0, "heap KB": Math.round(m.JSHeapUsedSize / 1024), nodes: m.Nodes, documents: m.Documents, tasks: tasks.length ? 1 : 0, processes: procs.size, requests: hits.length });
+    await b.close(); }
+  for (const w of ["before", "now"]) { console.log(`N ${kind}, ${cpu}x, ${w}, ${runs} runs: ${Object.keys(all[w][0]).map((k) => `${k} ${spread(all[w].map((r) => r[k]))}`).join("; ")}`); }
+}
+if (mode === "requests") {
+  { const b = await pw.chromium.launch(); await draw(b); await b.close(); }
+  for (const [name, type, o] of [["Chrome", "chromium", { channel: "chrome" }], ["Chrome, one process", "chromium", { channel: "chrome", args: ONE }], ["Firefox", "firefox", {}], ["WebKit", "webkit", {}]] as const) for (const lazy of ["", 'loading="lazy"']) for (which of ["before", "now"]) {
+    let b: Browser; try { b = await pw[type].launch(o as never); } catch (e) { console.log(`✗ ${name}: ${String(e).slice(0, 100)}`); process.exitCode = 1; continue; }
+    source = html("pictures", lazy, `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lora"><style>p{font-family:Lora}</style>`); hits = [];
+    const p = await b.newPage({ viewport: phone.viewport }), out: string[] = []; p.on("response", async (r) => { if (/google|gstatic/.test(r.url())) out.push(`${new URL(r.url()).host}${(await r.request().sizes().catch(() => null))?.responseBodySize === 0 ? " (no bytes)" : ""}`); });
+    await p.goto(`${O}/`); if (which === "now") await told(p); await wait(2500); const shown = hits.filter((h) => h.startsWith("/img"));
+    console.log(`N ${name}, ${lazy || "plain"}, ${which}: ${shown.length} requests for ${new Set(shown).size} pictures, ${hits.filter((h) => h === "/doc").length} for the page; Google fonts: ${out.length} answers: ${out.join(", ")}`); await b.close(); }
+}
+server.close(); process.exit();

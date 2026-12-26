@@ -20,6 +20,7 @@ env:
 jobs:
   # The steps of check.yml, at the same time.
   check:
+    if: ${{ !contains(github.event.head_commit.message, '[perf]') }}
     strategy: { fail-fast: false, matrix: { what: [build, "types and rules", tests, slides] } }
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04-arm
@@ -52,7 +53,28 @@ jobs:
         env: { DATABASE_URL: "postgres://build:build@127.0.0.1:1/none", SKIP_MIGRATE: 1 }
         run: node packages/deck/scripts/gen-runtime.mjs && git diff --exit-code --stat && cd apps/web && npx next build > /tmp/build.txt 2>&1 || { tail -40 /tmp/build.txt; exit 1; }
 
+  perf:
+    if: contains(github.event.head_commit.message, '[perf]')
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["time 40 4", "time 40 6", "time 400 4", "time 400 6", "time 2000 4", "time 2000 6", "time pictures 4", "time pictures 6", requests]
+    name: perf ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env: { P: "${{ matrix.part }}", BASE: c487583 }
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - run: |
+          E=$([ "$P" = requests ] && echo chromium firefox webkit || echo chromium)
+          (node node_modules/playwright-core/cli.js install --with-deps --no-progress $E) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          node packages/deck/scripts/gen-runtime.mjs; git worktree add -q /tmp/base $BASE; cp -al node_modules /tmp/base/
+      - run: nproc; uptime; time timeout 400 node --import tsx scripts/split-walk/perf.mts $P; uptime
+
   walk:
+    if: ${{ !contains(github.event.head_commit.message, '[perf]') }}
     strategy:
       fail-fast: false
       matrix:
