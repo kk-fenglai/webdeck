@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { liveTokens } from "@/lib/api-auth";
+import { tokenList } from "@/components/revoke-tokens";
 import { currentUser } from "@/lib/tenant";
 import { canMail } from "@/lib/email";
 import { PASSWORD_MIN } from "@/lib/password";
@@ -31,12 +33,13 @@ function viewOf({ sent, mode }: SP): View {
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
-  const { t } = await getI18n();
+  const { t, fmtDate } = await getI18n();
   const next = safeNext(sp.next), view = viewOf(sp);
   // someone signed in by an email link may still not know their password
   if (view !== "forgot" && view !== "reset" && view !== "resetSent" && await currentUser()) redirect(next);
-  const token = sp.token ?? "", resetEmail = view === "reset" ? await resetFor(token) : null;
-  if (view === "reset" && !resetEmail) redirect(loginUrl(next, { mode: "forgot", error: "1" }));
+  const token = sp.token ?? "", reset = view === "reset" ? await resetFor(token) : null;
+  if (view === "reset" && !reset) redirect(loginUrl(next, { mode: "forgot", error: "1" }));
+  const tokens = reset && !reset.revokesAnyway ? tokenList(await liveTokens(reset.id), t, fmtDate) : [];
   // Auth.js sends a failed email link back here; the forms answer their own errors.
   const linkError = !sp.error ? null : t(view === "forgot" ? "重设链接无效、已过期或已经用过。请重新发送。" : "登录链接无效或已过期，请重新发送。");
   // the password was changed, and this device could not be signed in again
@@ -51,7 +54,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <p className="label">{t(label)}</p>
           <h1 className="mt-2 text-[24px] font-normal">{t(title)}</h1>
           <p className="mt-2 text-[14px] text-muted">{view === "forgot" ? t("填写登录邮箱，我们会发一个链接，点开就能设置新密码。")
-            : view === "reset" ? t("为 {email} 设置新密码。保存后，其他设备都要重新登录。", { email: resetEmail! })
+            : view === "reset" ? t("为 {email} 设置新密码。保存后，其他设备都要重新登录。", { email: reset!.email })
             : view === "resetSent" ? t("打开邮箱里的「重设 Allpage 密码」邮件。如果这个邮箱有账号，里面有设置新密码的链接，{n} 分钟内有效，只能用一次。", { n: RESET_MINUTES })
             : t("发出去的方案，终于有回音了。客户一打开，你就知道他停在哪一页。")}</p>
           {view === "sent" ? (
@@ -65,7 +68,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           ) : view === "forgot" ? (
             <ForgotForm next={next} notice={linkError} />
           ) : view === "reset" ? (
-            <ResetForm next={next} passwordMin={PASSWORD_MIN} token={token} email={resetEmail!} />
+            <ResetForm next={next} passwordMin={PASSWORD_MIN} token={token} email={reset!.email} tokens={tokens} />
           ) : (
             <PasswordForm next={next} passwordMin={PASSWORD_MIN} notice={changed ?? linkError} />
           )}

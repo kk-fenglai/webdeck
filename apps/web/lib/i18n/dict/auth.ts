@@ -32,7 +32,7 @@ export const AUTH: Record<string, string> = {
   "密码已经改好，但这台设备没能重新登录。请用新密码登录。": "Your password has been changed, but this device could not be signed in again. Please sign in with the new password.",
   "邮箱或密码不正确。": "Wrong email or password.",
   "这个邮箱已经注册过了，请直接登录。": "This email is already registered — please sign in.",
-  "这个邮箱之前用邮件链接登录过。请先用邮件链接登录，再到「设置」里设置密码。": "This email has signed in with an email link before. Sign in with a link first, then set a password in Settings.",
+  "这个邮箱已有账号，但还没有密码。请到登录页点「忘记密码？」，用邮件里的链接设置。": "This email already has an account, but no password yet. On the sign-in page, choose “Forgot password?” and set one with the link we email you.",
   "密码至少 {n} 位。": "The password needs at least {n} characters.",
   "两次输入的密码不一致。": "The passwords don't match.",
   "请填写有效的邮箱和密码。": "Enter a valid email and password.",
@@ -58,6 +58,9 @@ export const AUTH: Record<string, string> = {
   "重设 Allpage 密码": "Reset your Allpage password",
   点击下面的按钮设置新密码: "Click the button below to set a new password",
   "链接 {n} 分钟内有效，只能用一次。如果不是你本人操作，忽略这封邮件即可，密码不会改变。": "The link is valid for {n} minutes and works once. If you didn't ask for this, ignore this email and your password stays the same.",
+  // the mail that the account page sends for a first password
+  "设置 Allpage 密码": "Set your Allpage password",
+  "链接 {n} 分钟内有效，只能用一次。这封邮件是从已登录你账号的设备上申请的。如果不是你本人操作，说明有人登录了你的账号：用上面的按钮设置密码，其他设备就会全部退出。": "The link is valid for {n} minutes and works once. A device signed in to your account asked for this email. If that wasn't you, someone else is signed in to your account. Set a password with the button above and every other device will be signed out.",
   // onboarding
   创建公司空间: "Create your company workspace",
   "Allpage · 加入团队": "Allpage · Join the team",
