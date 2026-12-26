@@ -1,0 +1,83 @@
+# Temporary: walks of the slides for walk/print-background. This branch is never merged.
+# No secrets, no AI and no mail: what is not built here is answered from memory, and the database is this run's own.
+name: split-walk
+
+on:
+  push:
+    branches: [walk/print-background]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: split-walk-${{ github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
+  NEXT_TELEMETRY_DISABLED: 1
+
+jobs:
+  # The steps of check.yml, at the same time.
+  check:
+    strategy: { fail-fast: false, matrix: { what: [build] } }
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the walk compares with earlier runtimes
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - &install
+        run: npm ci --no-audit --no-fund
+      - if: matrix.what == 'types and rules'
+        run: |
+          npm run lint:rules -w web || failed=1
+          (cd apps/web && npx next typegen) && npm run typecheck -w web || failed=1
+          npx tsc -p packages/deck --lib es2022,dom || failed=1
+          exit ${failed:-0}
+      - if: matrix.what == 'tests'
+        run: node scripts/ci-tests.mjs
+      # as check.yml does it: it installs the small browser and nothing else. The commit is the one that changed the check.
+      - if: matrix.what == 'slides'
+        run: time node scripts/ci-fit.mjs $(git log -1 --format=%h --no-merges -- scripts/verify-fit.ts)
+      - if: matrix.what == 'build'
+        env: { DATABASE_URL: "postgres://build:build@127.0.0.1:1/none", SKIP_MIGRATE: 1 }
+        run: node packages/deck/scripts/gen-runtime.mjs && git diff --exit-code --stat && cd apps/web && npx next build > /tmp/build.txt 2>&1 || { tail -40 /tmp/build.txt; exit 1; }
+
+  walk:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["themes light dark monochrome", "themes vault signal emerald-editorial", "themes cartesian blue-professional", "themes cobalt-grid biennale-yellow vellum", free, shots, "dialog chrome", "dialog chromium", "dialog firefox"]
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env: { P: "${{ matrix.part }}" }
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - name: browser
+        run: |
+          E=$(case "$P" in *firefox) echo firefox;; *) echo chromium;; esac)
+          (sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk poppler-utils xvfb && node node_modules/playwright-core/cli.js install --with-deps --no-progress $E) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          node packages/deck/scripts/gen-runtime.mjs; git diff --exit-code --stat; mkdir -p /tmp/shots
+      - run: |
+          export CHROMIUM_PATH=$(find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell \) 2>/dev/null | head -1)
+          case "$P" in
+            themes*) time node --import tsx scripts/split-walk/pb-themes.mts ${P#themes } ;;
+            free) time node --import tsx scripts/split-walk/pb-free.mts ;;
+            shots) time node --import tsx scripts/split-walk/pb-shots.mts /tmp/shots light dark monochrome vault signal emerald-editorial cartesian blue-professional cobalt-grid biennale-yellow vellum ;;
+            dialog*) time timeout 400 xvfb-run -a node --import tsx scripts/split-walk/pb-dialog.mts ${P#dialog } ;;
+          esac
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && !startsWith(matrix.part, 'themes') }}
+        with: { name: "out ${{ matrix.part }}", path: /tmp/shots, retention-days: 7, if-no-files-found: ignore }
