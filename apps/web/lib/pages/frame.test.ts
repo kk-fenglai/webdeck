@@ -246,13 +246,13 @@ test("the sheets of paper the page asks for are taken only as whole numbers with
   const styles: { textContent: string }[] = [], frame = { contentWindow: { postMessage() {} } };
   let send: (e: unknown) => void = () => {};
   vm.runInNewContext(script, { document: { getElementById: () => frame, createElement: () => ({ textContent: "" }), head: { appendChild: (s: { textContent: string }) => styles.push(s) } }, addEventListener: (_: string, f: typeof send) => { send = f; }, JSON, Array, isFinite });
-  const say = (pages: unknown, sheet: unknown, source: unknown = frame.contentWindow) => send({ source, data: { type: "wd:pages", pages, sheet } }), A4 = [792, 1120, 36, 36, 36, 36];
+  const say = (pages: unknown, sheet: unknown, source: unknown = frame.contentWindow) => send({ source, data: { type: "wd:pages", pages, sheet } }), A4 = [792, 1120];
   say(3, A4, {});
   for (const bad of [0, -1, 1.5, 2001, NaN, Infinity, "3", [3], null, undefined]) say(bad, A4);
-  for (const bad of [null, "x", [], A4.slice(1), [...A4, 0], ["792px;}body{color:red}", ...A4.slice(1)], [792, 1120, 36, 36, 36, -1], [9999, 1120, 36, 36, 36, 36], [792, 1120, 36, 400, 36, 400], [792, 1120.5, 36, 36, 36, 36]]) say(3, bad);
+  for (const bad of [null, "x", [], [792], [...A4, 0], ["792px;}body{color:red}", 1120], [9999, 1120], [792, 0], [792, 1120.5]]) say(3, bad);
   assert.equal(styles.length, 0);
   say(3, A4);
-  say(4, [1124, 796, 0, 0, 0, 0]);
+  say(4, [1124, 796]);
   assert.equal(styles.length, 1);
-  assert.match(styles[0].textContent, /^@page\{size:1124px 796px;margin:0px 0px 0px 0px\}@media print\{.*width:1124px!important;height:3184px!important\}\}$/);
+  assert.match(styles[0].textContent, /^@page\{size:1124px 796px;margin:0\}@media print\{.*width:1124px!important;height:3184px!important\}\}$/);
 });
