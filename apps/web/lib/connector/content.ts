@@ -1,10 +1,10 @@
 // What the Claude connector accepts as a page's content: the checks, and turning Claude's values into deck values. Pure.
 import { computeDerived, type DeckChart, type DeckData, type DeckValue, type DerivedOp } from "../../../../packages/deck/src/data";
 import { splitSlides } from "../../../../packages/deck/src/markdown";
+import { MAX_PAGE_CHARS } from "../pages/finished";
 import { extractDocument } from "../pages/patch";
 
 export const MAX_SLIDES = 60;
-const MAX_CHARS = 400_000;
 const KEY = /^[a-z0-9_]+$/;
 const OPS: DerivedOp[] = ["sum", "diff", "product", "pct_change", "ratio", "avg"];
 
@@ -44,7 +44,7 @@ const refs = (text: string, re: RegExp) => [...text.matchAll(re)].map((m) => m[1
 export function contentProblem(slides: string[], data: DeckData): string | null {
   if (slides.length === 0) return "A page needs at least one slide.";
   if (slides.length > MAX_SLIDES) return `A page holds at most ${MAX_SLIDES} slides; this has ${slides.length}. Merge or cut slides.`;
-  if (slides.reduce((n, s) => n + s.length, 0) > MAX_CHARS) return "The page is too long.";
+  if (slides.reduce((n, s) => n + s.length, 0) > MAX_PAGE_CHARS) return "The page is too long.";
   for (const [i, slide] of slides.entries()) {
     if (!slide.trim()) return `Slide ${i + 1} is empty.`;
     if (splitSlides(slide).length > 1) return `Slide ${i + 1} contains a line with only "---", which would split it in two. Give each slide as its own item instead.`;
@@ -69,6 +69,6 @@ export function contentProblem(slides: string[], data: DeckData): string | null 
 export function freePageHtml(html: string): string {
   const doc = extractDocument(html);
   if (!doc) throw new ConnectorError('A Free page is one complete HTML document, from "<!DOCTYPE html>" to "</html>". Pass the whole document in "html".');
-  if (doc.length > MAX_CHARS) throw new ConnectorError(`The page is too long: at most ${MAX_CHARS} characters of HTML.`);
+  if (doc.length > MAX_PAGE_CHARS) throw new ConnectorError(`The page is too long: at most ${MAX_PAGE_CHARS} characters of HTML.`);
   return doc;
 }
