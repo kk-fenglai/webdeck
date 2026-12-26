@@ -3,6 +3,7 @@ import subprocess, sys
 J, C, F = "runtime/webdeck.js", "runtime/webdeck.css", "apps/web/lib/slides/frame.ts"
 FEW, WIDE = ["signal", "vellum"], ["emerald-editorial", "vellum", "blue-professional"]
 M = {
+ "0": ("nothing broken", ["signal", "vellum", "biennale-yellow"], J, "    return set.pages;", "    return set.pages;"),
  "10": ("pages lost when presenting begins", FEW, J, 'each(parent.querySelectorAll(":scope > .wd-page"), function (p) { deck.insertBefore(p, parent); });', ""),
  "13": ("centred pages stay centred", FEW, C, "body .wd-deck .slide.wd-page { justify-content: flex-start; align-content: start; }", ""),
  "14": ("the title's row on paper", ["signal", "vellum", "biennale-yellow"], C, "min-content minmax(min-content, 1fr)", "minmax(auto, 0) auto"),
@@ -22,7 +23,7 @@ for k in sys.argv[1].split(","):
         subprocess.run(["node", "packages/deck/scripts/gen-runtime.mjs"], check=True, capture_output=True)
         r = subprocess.run(["node", "--import", "tsx", "scripts/verify-fit.ts", *themes], capture_output=True, text=True, timeout=120)
         out = [l for l in (r.stdout + r.stderr).strip().split("\n") if l.startswith("✗")]
-        bad += not out
+        bad += bool(out) if k == "0" else not out
         print("RED  " if out else "GREEN", k, name, "|", (next((l for l in out if "paper is not as it was" in l), out[0]) if out else (r.stdout + r.stderr)[-300:])[:300], flush=True)
     finally: open(f, "w").write(s)
 subprocess.run(["node", "packages/deck/scripts/gen-runtime.mjs"], check=True, capture_output=True)

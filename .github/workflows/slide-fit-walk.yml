@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [types and rules, tests, slides, charts]
+        what: [slides] # types and rules, tests, charts: green in 51897644786
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
@@ -51,7 +51,10 @@ jobs:
         run: node scripts/ci-tests.mjs
       # as check.yml does it, for the commit that changed the runtime
       - if: matrix.what == 'slides'
-        run: time node scripts/ci-fit.mjs e20b60a
+        run: |
+          node node_modules/playwright-core/cli.js install --with-deps --only-shell --no-progress chromium > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          export CHROMIUM_PATH=$(find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1); echo "$CHROMIUM_PATH"
+          time node --import tsx scripts/verify-fit.ts
       - if: matrix.what == 'charts'
         run: |
           sudo apt-get update -q > /dev/null && sudo apt-get install -y -q fonts-noto-cjk > /dev/null
@@ -65,7 +68,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium]
-        part: [a, b, c, moves]
+        part: [moves, seen] # a, b, c: green in 51897644786
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -82,10 +85,10 @@ jobs:
           node scripts/slide-fit-walk/build.mjs "$RUNNER_TEMP/built"
           mkdir -p "$RUNNER_TEMP/shots"
       - name: walk
-        env: { OUT: "${{ (matrix.part == 'moves' || matrix.part == 'c') && format('{0}/shots', runner.temp) || '' }}" }
+        env: { OUT: "${{ (matrix.part == 'moves' || matrix.part == 'seen') && format('{0}/shots', runner.temp) || '' }}" }
         run: scripts/slide-fit-walk/parts.sh "$RUNNER_TEMP/built" ${{ matrix.browser }} ${{ matrix.part }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() && (matrix.part == 'moves' || matrix.part == 'c') }}
+        if: ${{ !cancelled() && (matrix.part == 'moves' || matrix.part == 'seen') }}
         with:
           name: shots-${{ matrix.browser }}-${{ matrix.part }}
           path: ${{ runner.temp }}/shots
@@ -107,30 +110,7 @@ jobs:
       - name: every line of the PDFs, in 11 themes
         if: ${{ !cancelled() }}
         run: node --import tsx scripts/slide-fit-walk/pages.mts
-      - name: something wide leaves a page, 660 slides
-        if: ${{ !cancelled() }}
-        run: node --import tsx scripts/slide-fit-walk/leaving.mts -
-      - name: the PDFs are as before the merge, to the byte
-        if: ${{ !cancelled() }}
-        env: { BEFORE: 07f9352 }
-        run: node --import tsx scripts/slide-fit-walk/same.mts | tee "$RUNNER_TEMP/same.txt"; grep -q '^33 of 33' "$RUNNER_TEMP/same.txt"
-      - name: presenting is as in the first pull request, to the pixel
-        if: ${{ !cancelled() }}
-        env: { BEFORE: 30d1170 }
-        run: node --import tsx scripts/slide-fit-walk/unchanged.mts
-      - name: the page number when presenting
-        if: ${{ !cancelled() }}
-        run: node --import tsx scripts/slide-fit-walk/number.mts "$RUNNER_TEMP/shots"
-      - name: PDFs to look at
-        if: ${{ !cancelled() }}
-        env: { FONTS: 1, BEFORE: 30d1170 }
-        run: |
-          node --import tsx scripts/slide-fit-walk/paper-shots.mts "$RUNNER_TEMP/shots" light emerald-editorial vellum cobalt-grid
-          node --import tsx scripts/slide-fit-walk/number-shots.mts "$RUNNER_TEMP/shots"
-          BEFORE=c16714c node --import tsx scripts/slide-fit-walk/wide-shots.mts "$RUNNER_TEMP/shots"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with: { name: shots-paper, path: "${{ runner.temp }}/shots", retention-days: 7 }
+      # leaving, same, unchanged, number and the pictures: green in 51897644786
 
   mutate:
     if: true
@@ -144,7 +124,9 @@ jobs:
       - *node
       - *install
       - *browser
-      - run: python3 scripts/slide-fit-walk/mutate.py 10,13,14,14b,31,32,33,40,41
+      - run: |
+          export CHROMIUM_PATH=$(find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1); echo "$CHROMIUM_PATH"
+          python3 scripts/slide-fit-walk/mutate.py 0,10,13,14,14b,31,32,33,40,41
 
   # x64: the browser that Vercel's functions get is built for nothing else.
   site:
@@ -193,3 +175,22 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with: { name: shots-site, path: "${{ runner.temp }}/shots", retention-days: 7 }
+
+  # What a reader has: Google Chrome in a window, real keys and pointer.
+  real:
+    if: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - run: |
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q xvfb openbox xdotool imagemagick > "$RUNNER_TEMP/apt.txt" 2>&1 || { tail "$RUNNER_TEMP/apt.txt"; exit 1; }
+          google-chrome --version; mkdir -p "$RUNNER_TEMP/shots"
+          (Xvfb :9 -screen 0 1400x1000x24 > /dev/null 2>&1 &); export DISPLAY=:9; sleep 1; (openbox > /dev/null 2>&1 &); sleep 1
+          node packages/deck/scripts/gen-runtime.mjs
+          timeout 400 node --import tsx scripts/slide-fit-walk/real.mts "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with: { name: shots-real, path: "${{ runner.temp }}/shots", retention-days: 7 }

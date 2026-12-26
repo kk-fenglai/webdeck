@@ -22,15 +22,15 @@ const jobs = Array.from({ length: ROUNDS }, (_, i) => (["zh", "en"] as const).ma
   await p.waitForFunction(() => (document.querySelector("iframe")?.contentWindow as any)?.webdeck?.mode === "present"); await p.waitForTimeout(700);
   const f = frame(p);
   await f.evaluate(() => {
-    const w = window as any; let from = 0;
-    w.state = () => { const all = [...document.querySelectorAll(".slide.wd-active")], css = getComputedStyle(all[0]); return { active: all.length, is: all[0].id, slide: w.webdeck.index, opacity: css.opacity, visibility: css.visibility }; };
-    w.good = (s: any) => s.active === 1 && s.is === "slide-3" && s.slide === 3 && s.opacity === "1" && s.visibility === "visible";
+    const w = window as any, third = document.querySelectorAll<HTMLElement>(".slide:not(.wd-page)")[2]; let from = 0;
+    w.state = () => { const all = [...document.querySelectorAll(".slide.wd-active")], css = getComputedStyle(all[0]); return { active: all.length, is: [...document.querySelectorAll(".slide:not(.wd-page)")].indexOf(all[0]) + 1, slide: w.webdeck.index, opacity: css.opacity, visibility: css.visibility }; };
+    w.good = (s: any) => s.active === 1 && s.is === 3 && s.slide === 3 && s.opacity === "1" && s.visibility === "visible";
     // from the moment the slide is the active one, whoever turned it
     w.seen = new Promise((done) => new MutationObserver((_, o) => {
-      if (w.webdeck.index !== 3 && !document.getElementById("slide-3")!.classList.contains("wd-active")) return;
-      o.disconnect(); from = performance.now(); w.first = getComputedStyle(document.getElementById("slide-3")!).opacity;
+      if (w.webdeck.index !== 3 && !third.classList.contains("wd-active")) return;
+      o.disconnect(); from = performance.now(); w.first = getComputedStyle(third).opacity;
       const step = () => { const s = w.state(), ms = performance.now() - from; if (w.good(s) || ms > 3000) done({ ...s, good: w.good(s), ms: Math.round(ms) }); else setTimeout(step, 4); }; step();
-    }).observe(document.getElementById("slide-3")!, { attributes: true, attributeFilter: ["class"] }));
+    }).observe(third, { attributes: true, attributeFilter: ["class"] }));
   });
   // as a person does it: the third in the list
   await p.locator("aside nav button").nth(2).click();

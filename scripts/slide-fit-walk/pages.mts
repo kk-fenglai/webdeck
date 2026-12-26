@@ -59,7 +59,7 @@ if (process.argv[1].endsWith("pages.mts")) {
     console.log(theme, pages.length, "pages");
     if (process.env.SHOW) all.forEach((a, i) => console.log(` ${i + 1}: ${a.slice(0, 60)} … ${a.slice(-40)}`));
     // as they stand on the page: a theme may draw a code box before the list above it
-    const w = at(/w(\d+);/gi).sort((a, b) => a.n - b.n || (Math.abs(a.bottom - b.bottom) < 4 ? 0 : a.bottom - b.bottom)), z = at(/z(\d+);/g), rows = at(/HX-(\d{3})/g).slice(3);
+    const w = at(/w(\d+);/gi).sort((a, b) => a.n - b.n || (Math.abs(a.bottom - b.bottom) < 4 ? 0 : a.bottom - b.bottom)), z = at(/z(\d+);/g), rows = at(/HX-(\d{3})/g).slice(2);
     const want = MORE.flatMap(([, md]) => [...md.matchAll(/w(\d+);/g)].map((m) => m[1])).join();
     const missing = (got: string[], all: string[]) => { const i = all.findIndex((x, k) => got[k] !== x); return [got.length, all.length, `from ${i}`, got.slice(i - 2, i + 3), all.slice(i - 2, i + 3)]; };
     const whole = (l: typeof z) => l.every((x) => x.top >= 0 && x.bottom <= foot + 1);

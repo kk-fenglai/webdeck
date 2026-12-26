@@ -17,8 +17,6 @@ async function read(name: string, pdf: Buffer) {
     for (const i of (await p.getTextContent()).items) if ("str" in i) for (const c of i.str.replace(/\s/g, "")) { text += c; y.push({ top: 720 - (i.transform[5] + i.transform[3]) * k, bottom: 720 - i.transform[5] * k }); }
     pages.push(text); for (const x of text.matchAll(/([wz])(\d+);/gi)) at.push({ m: x[1].toLowerCase(), is: x[2], n, ...y[x.index] });
   }
-  // as they stand on the page: a theme may draw a code box before the list above it
-  at.sort((a, b) => a.n - b.n || (Math.abs(a.bottom - b.bottom) < 4 ? 0 : a.bottom - b.bottom));
   for (const m of ["w", "z"]) { const got = at.filter((x) => x.m === m).map((x) => x.is), want = marks(m).split(","), off = want.findIndex((x, i) => x !== got[i]); check(`${name}: every line ${m} once, in its order (${want.length})`, got.join() === want.join(), [got.length, want.length, off, got.slice(off - 2, off + 3), want.slice(off - 2, off + 3)]); }
   const low = at.filter((x) => x.top < 0 || x.bottom > FOOT + 1); check(`${name}: every line whole above the footer`, !low.length, low.slice(0, 4));
   console.log(`${name}: ${pages.length} pages, ${at.length} lines`);
@@ -35,7 +33,7 @@ const res = await answered, header = res.headers()["x-continued-slides"] ?? "", 
 console.log(`export: ${res.status()}, ${ms} ms, continued: ${header}`);
 const exported = await read("site-export", readFileSync((await (await saved).path())!)), slides = PAPER.split("\n\n---\n\n").length;
 const said = await p.locator('p[role="status"]').filter({ hasText: /^PDF exported/ }).innerText();
-check("the studio says which slides went on", header.split(",").length > 5 && /^PDF exported\. Slides .+ did not fit and continue on the next page/.test(said.trim()), [said, header]);
+check("the studio says which slides went on", header.split(",").length > 5 && said.trim().startsWith(`PDF exported. ${header.split(",").length} slides did not fit and continue on the next page.`), [said, header]);
 check("more pages than slides", exported.length > slides, [exported.length, slides]);
 await p.screenshot({ path: `${out}/site-studio-after-export.png` });
 const [pub] = await db.select().from(publications), q = await ctx.newPage();

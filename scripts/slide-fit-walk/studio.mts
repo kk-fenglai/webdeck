@@ -40,8 +40,8 @@ async function exportPdf(page: Page, zh: boolean) {
 /** Waits until the studio's slide view really shows slide `n`: the only active one, opaque and visible. Never longer than 3 seconds; then it says what is wrong. */
 async function shown(page: Page, n: number) {
   const got = await frame(page).evaluate(async (n) => {
-    const now = () => { const all = [...document.querySelectorAll(".slide.wd-active")], css = all[0] && getComputedStyle(all[0]); return { active: all.length, slide: (window as any).webdeck.index, is: all[0]?.id, opacity: css?.opacity, visibility: css?.visibility }; };
-    const good = (s: ReturnType<typeof now>) => s.active === 1 && s.slide === n && s.is === `slide-${n}` && s.opacity === "1" && s.visibility === "visible", from = performance.now();
+    const now = () => { const all = [...document.querySelectorAll(".slide.wd-active")], css = all[0] && getComputedStyle(all[0]); return { active: all.length, slide: (window as any).webdeck.index, is: [...document.querySelectorAll(".slide:not(.wd-page)")].indexOf(all[0]) + 1, opacity: css?.opacity, visibility: css?.visibility }; };
+    const good = (s: ReturnType<typeof now>) => s.active === 1 && s.slide === n && s.is === n && s.opacity === "1" && s.visibility === "visible", from = performance.now();
     while (!good(now()) && performance.now() - from < 3000) await new Promise((r) => setTimeout(r, 8));
     return { good: good(now()), ...now() };
   }, n);
