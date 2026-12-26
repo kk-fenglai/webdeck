@@ -16,6 +16,9 @@ M = {
  "8": ("the phone without its own rule", FEW, C, "body.wd-web .slide.split pre { white-space: pre; }", ""),
  "9": ("equal columns instead of code that breaks", FEW, C, CODE, ".slide.split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }"),
  "10": ("columns do not keep their width on paper (the pull request below)", FEW, J, 'if (s.classList.contains("split")) keepTracks(page, s, true);', ""),
+ "11": ("a centred slide stays centred (the pull requests below)", ["light", "vellum"], C, ".slide.wd-top { justify-content: flex-start !important; }", ""),
+ "12": ("a column is squeezed on paper (the pull request below)", ["vellum"], C, ".slide.wd-page > *, .slide.wd-page > .col > * {", ".slide.wd-page > * {"),
+ "13": ("paper has a rule of its own (the pull request below)", ["light", "vellum"], J, "return !!firstBelow(s, foot(s), fromTop(s));", 's.classList.remove("wd-top"); return !!firstBelow(s, foot(s));'),
 }
 bad = 0
 for k in sys.argv[1].split(","):

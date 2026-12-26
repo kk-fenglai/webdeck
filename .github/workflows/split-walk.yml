@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium]
+        browser: [chromium, firefox, webkit]
     name: walk ${{ matrix.browser }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
@@ -104,7 +104,7 @@ jobs:
       - run: node --import tsx scripts/split-walk/paper.mts "$RUNNER_TEMP/shots"
       - if: ${{ !cancelled() }}
         run: sudo apt-get install -y -q poppler-utils > /dev/null; for t in light vellum; do pdftoppm -r 96 -png "$RUNNER_TEMP/shots/$t.pdf" "$RUNNER_TEMP/shots/$t"; done
-      - name: columns with nothing too long, against 1c5a449
+      - name: columns with nothing too long, against 42b405d
         if: ${{ !cancelled() }}
         run: node --import tsx scripts/split-walk/same.mts
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -113,7 +113,7 @@ jobs:
 
   mutate:
     if: true
-    strategy: { fail-fast: false, matrix: { browser: [chromium], parts: ["0,1,2", "3,4,5,6", "7,8,9,10"] } }
+    strategy: { fail-fast: false, matrix: { browser: [chromium], parts: ["0,1,2", "3,4,5,6", "7,8,9,10", "11,12,13"] } }
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
     steps:

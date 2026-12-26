@@ -1,4 +1,4 @@
-// Temporary: columns without anything too long, against the runtime of 1c5a449: every pixel on the screen, every byte of the PDF.
+// Temporary: columns without anything too long, against the runtime of 42b405d: every pixel on the screen, every byte of the PDF.
 import { before, build, check, done, launch, show, THEMES } from "./lib.mts";
 import { data, LONG, PIC, split as sp } from "./decks.mts";
 const list = (n: number, m = "Point") => Array.from({ length: n }, (_, i) => `- ${m} ${i}: every order is inspected`).join("\n"), short = "```js\nconst a = 1;  \n\n\tif (a) {\n    run(a);\n}\n```";

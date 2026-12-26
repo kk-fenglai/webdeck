@@ -31,7 +31,7 @@ export const build = (md: string, theme: string, lang = "zh-CN", data?: DeckData
   buildDeck(md, { for: "readers", meta: { theme, lang, title: "x" }, data, themeCss }).html;
 
 /** The same page with the runtime as it was at the commit BEFORE names. */
-export const BEFORE = process.env.BEFORE || "1c5a449";
+export const BEFORE = process.env.BEFORE || "42b405d";
 const git = (path: string) => execFileSync("git", ["show", `${BEFORE}:${path}`], { encoding: "utf8", maxBuffer: 1 << 25 });
 export const before = (html: string) => {
   if (!html.includes(RUNTIME_JS) || !html.includes(RUNTIME_CSS)) throw new Error("the runtime is not in the page as built");
