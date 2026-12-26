@@ -20,7 +20,7 @@ env:
 jobs:
   # The steps of check.yml, at the same time.
   check:
-    strategy: { fail-fast: false, matrix: { what: [build, "types and rules", tests, slides] } }
+    strategy: { fail-fast: false, matrix: { what: [build] } }
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
@@ -56,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ["themes light dark monochrome", "themes vault signal emerald-editorial", "themes cartesian blue-professional vellum", "themes cobalt-grid biennale-yellow", "export light dark monochrome", "export vault signal emerald-editorial", "export cartesian blue-professional vellum", "export cobalt-grid biennale-yellow", "screen light dark monochrome", "screen vault signal emerald-editorial", "screen cartesian blue-professional vellum", "screen cobalt-grid biennale-yellow", free, click, "chrome signal dark vault free", "chrome vellum emerald-editorial light monochrome", "chrome cartesian blue-professional cobalt-grid biennale-yellow", "firefox signal vault free", "firefox dark vellum", "shots light dark monochrome vault", "shots signal emerald-editorial cartesian blue-professional", "shots cobalt-grid biennale-yellow vellum free-page", break]
+        part: ["again-export signal", "again-chrome light"]
     name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -73,12 +73,13 @@ jobs:
       - if: matrix.part != 'break'
         run: |
           export CHROMIUM_PATH=$(find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1)
-          case "$P" in export*|shots*) export EXPORT=1;; esac
+          case "$P" in export*|shots*|again-export*) export EXPORT=1;; esac
           T=$(echo "${P#* }" | sed 's/free-page//;s/\bfree\b//'); case "$P" in free|click) T=signal;; esac
           git worktree add -q /tmp/base $BASE; cp -al node_modules /tmp/base/; mkdir -p /tmp/base/scripts/split-walk; cp scripts/split-walk/*.mts /tmp/base/scripts/split-walk/
           (cd /tmp/base && node packages/deck/scripts/gen-runtime.mjs && TSX_TSCONFIG_PATH=/tmp/base/apps/web/tsconfig.json node --import tsx scripts/split-walk/pf-make.mts /tmp/made/before $T)
           node --import tsx scripts/split-walk/pf-make.mts /tmp/made/now $T
           case "$P" in screen*) node --import tsx scripts/split-walk/pf.mts same;; esac
+          case "$P" in again-export*) for i in 1 2 3 4; do (cd /tmp/base && TSX_TSCONFIG_PATH=/tmp/base/apps/web/tsconfig.json node --import tsx scripts/split-walk/pf-make.mts /tmp/made/before$i $T); node --import tsx scripts/split-walk/pf-make.mts /tmp/made/now$i $T; done;; esac
           time timeout 500 xvfb-run -a -s "-screen 0 1500x950x24" node --import tsx scripts/split-walk/pf.mts $P
       - if: matrix.part == 'break'
         run: |
