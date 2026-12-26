@@ -307,7 +307,6 @@ function make(){
 if(!document.body||phone)return;
 clearTimeout(timer);dirty=false;if(coming)coming.remove();coming=null;
 copy(function(html){
-if(phone)return void(dirty=true);
 var size=paper(),W=size[0]-size[3]-size[5],H=size[1]-size[2]-size[4],f=coming=document.createElement("iframe");
 f.setAttribute(KEY,"");f.setAttribute("sandbox","allow-scripts");f.setAttribute("aria-hidden","true");f.tabIndex=-1;f.inert=true;
 f.name=JSON.stringify([W,H,size[1]]);f.srcdoc=html;f.size=size;
@@ -340,7 +339,7 @@ function reached(){if(phone)return;first();asked=true;fetchThem()}
 function device(){
 var was=phone;phone=onPhone();if(was===undefined||was===phone)return;
 if(!phone)return soon();
-clearTimeout(timer);[ready,coming,edges,style].forEach(function(x){if(x)x.remove()});ready=coming=edges=null;dirty=true
+clearTimeout(timer);todo=null;[ready,coming,edges,style].forEach(function(x){if(x)x.remove()});ready=coming=edges=null;dirty=true
 }
 device();addEventListener("resize",device);
 function soon(){clearTimeout(timer);timer=setTimeout(first,600)}

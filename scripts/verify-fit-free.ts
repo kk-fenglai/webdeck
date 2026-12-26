@@ -115,15 +115,22 @@ async function phones(browser: Browser): Promise<string[]> {
   const wrong: string[] = [], bare = (s: string) => s.normalize("NFKC").replace(/\s/g, "");
   const says = { en: `To print this page, open this address on a computer.${O}/p/offer`, "zh-CN": `请用电脑打开这个网址，再打印。${O}/p/offer` };
   const fold = async (page: Page, width: number, height: number) => { await (await page.context().newCDPSession(page)).send("Emulation.setDeviceMetricsOverride", { width, height, screenWidth: width, screenHeight: height, deviceScaleFactor: 1, mobile: true }); await page.waitForTimeout(1500); };
-  const paper = async (page: Page) => (await sheetsOf(await page.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4" }), { margin: -1 })).texts;
+  // The margin is for the browser to fill with the whole address: were it not taken away, the sentence would not fit below it.
+  const paper = async (page: Page) => (await sheetsOf(await page.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4", margin: { top: "10.9in" } }), { margin: -1 })).texts;
   const around = (lang: string) => frameWrapper({ title: "Offer", lang, src: `${O}/doc`, answersUrl: "/a", note: pagePrivacyNote({ lang, email: false }) });
   const copied = (page: Page) => page.frames()[1].evaluate(() => document.querySelectorAll("[data-wd-paper]").length);
   await Promise.all(Object.entries(PHONES).map(async ([who, device], i) => {
-    const lang = i === 1 ? "zh-CN" : "en", asked: string[] = [], page = await openFree({ newPage: async (o) => { const p = await on(browser, device).newPage(o); p.on("request", (r) => { if (r.url().includes("/picture/")) asked.push(r.url()); }); return p; } }, PICTURES.html, undefined, undefined, around(lang), "/p/offer?key=secret#part");
+    const lang = i === 1 ? "zh-CN" : "en", asked: string[] = [], page = await openFree({ newPage: async (o) => { const p = await on(browser, device).newPage(o); if (i === 2) await p.addInitScript(() => addEventListener("resize", (e) => e.stopImmediatePropagation(), true)); p.on("request", (r) => { if (r.url().includes("/picture/")) asked.push(r.url()); }); return p; } }, PICTURES.html, undefined, undefined, around(lang), "/p/offer?key=secret#part");
     await page.waitForTimeout(1200);
     await page.frames()[1].evaluate(() => { dispatchEvent(new Event("blur")); document.body.click(); scrollTo(0, 900); }); await page.waitForTimeout(900);
+    // before it prints, as printing may itself change the window
+    await page.emulateMedia({ media: "print" });
+    const seen = bare(await page.evaluate(() => document.body.innerText)), fixed = await page.evaluate(() => getComputedStyle(document.body).position !== "static"); await page.emulateMedia({ media: null });
+    if (seen !== bare(says[lang])) wrong.push(`${who} has ready for paper: ${seen.slice(0, 120)}`);
+    if (fixed) wrong.push(`${who} prints an empty sheet in Safari, where a fixed body is left out`);
     const sheets = await paper(page); await page.waitForTimeout(300);
-    if (sheets.length !== 1 || bare(sheets[0]) !== bare(says[lang])) wrong.push(`${who} prints ${sheets.length} sheets: ${sheets.join(" ").slice(0, 120)}`);
+    // where there is no Chinese font, the letters of a file cannot be read
+    if (sheets.length !== 1 || !bare(sheets[0]).endsWith(`${O}/p/offer`) || lang === "en" && bare(sheets[0]) !== bare(says[lang])) wrong.push(`${who} prints ${sheets.length} sheets: ${sheets.join(" ").slice(0, 120)}`);
     if (!asked.length || new Set(asked).size !== asked.length) wrong.push(`${who} fetches ${asked.length} pictures, of which ${new Set(asked).size} differ`);
     if (await copied(page)) wrong.push(`${who} makes a copy for paper`);
     if ((await page.frames()[1].evaluate(() => scrollY)) !== 900) wrong.push(`${who}: the reader is somewhere else in the page after printing`);
@@ -133,7 +140,7 @@ async function phones(browser: Browser): Promise<string[]> {
   }));
   // a folding phone: open, closed, open again
   const page = await openFree(on(browser, hand(CHROME(ANDROID), 842, 701)), FREE["a long page"].html);
-  const whole = async (when: string) => { wrong.push(...wrongOnPaper(FREE["a long page"], await sheetsOf(await page.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4" }))).map((w) => `a folding phone, ${when}: ${w}`)); };
+  const whole = async (when: string) => { await page.frames()[1].waitForSelector("iframe[data-wd-paper=ready]", { state: "attached", timeout: 9000 }).catch(() => {}); wrong.push(...wrongOnPaper(FREE["a long page"], await sheetsOf(await page.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4" }))).map((w) => `a folding phone, ${when}: ${w}`)); };
   await told(page); await whole("open");
   await fold(page, 412, 797);
   const closed = await paper(page);
@@ -158,6 +165,7 @@ export async function printed(browser: Pick<Browser, "newPage">) {
     const text = await sheetsOf(await page.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4" })), all = text.texts.join("");
     papers.push({ pictures: ALL.filter((n) => all.includes(`seen${n};`)), descriptions: ALL.filter((n) => all.includes(`about${n};`)), words: all.split("Picture").length - 1, tiny: all.includes("tiny"), text: { ...text, texts: text.texts.map((t) => t.replace(/(seen|about)\d+;|Picture/g, "")) } });
     arrive(); await page.waitForTimeout(300);
+    for (const f of page.frames().slice(2)) await f.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>("img[data-wd-src]")].every((x) => x.complete && !x.src.startsWith("data:")), null, { timeout: 5000 }).catch(() => {});
   }
   await page.close();
   return { heard, byPage: idle[0], byCopy: idle[1], papers };
