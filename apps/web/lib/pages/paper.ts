@@ -41,7 +41,7 @@ function run(list,f,done){var i=0;(function go(){for(var end=performance.now()+6
 
 /** Runs in the copy. W and H are what a sheet has room for; from the top of one sheet to the top of the next it is STEP. */
 const COPY = String.raw`(function(){
-var size=JSON.parse(window.name),W=size[0],H=size[1],STEP=size[2],root=document.documentElement,body=document.body,begun=false,late,waited=0,range=document.createRange();
+var W,H,STEP,root,body,begun,late,waited,screens,nodes,range=document.createRange();
 ${SLICED}
 function each(list,f){Array.prototype.forEach.call(list,f)}
 function all(){return body.querySelectorAll("*")}
@@ -55,7 +55,7 @@ css=css.replace(/(-?\d*\.?\d+)[sld]?v(h|b|min|max)\b/g,function(m,n,u){return n*
 return own?css.replace(/(height:\s*)(\d*\.?\d+)%/g,function(m,p,n){return p+n*H/100+"px"}):css
 }
 // What the page makes as high as the window, by rule or by itself.
-var screens=[],SCREEN=/(^|[ ;]|min-)height:[^;]*vh/;
+var SCREEN=/(^|[ ;]|min-)height:[^;]*vh/;
 function screen(e){return screens.some(function(s){try{return s===e||e.matches(s)}catch(x){return false}})}
 function rules(list){each(list,function(r){
 if(r.media&&r.cssRules)r.media.mediaText=applies(r.media.mediaText)?"all":"not all";
@@ -106,8 +106,7 @@ z*=W/right;set(body,{zoom:z});fit(z,turns-1,done)
 })
 }
 
-// The texts and pictures of the page. Each knows where it began and ended when it was last read.
-var nodes=[];
+// The texts and pictures of the page, in nodes. Each knows where it began and ended when it was last read.
 function add(n){var o={n:n,text:n.nodeType===3,low:0,foot:0};o.e=o.text?n.parentElement:n;nodes.push(o);return o}
 function gather(done){
 var found=[],n,w=document.createTreeWalker(body,5,function(n){
@@ -244,16 +243,40 @@ begun=true;clearTimeout(late);
 settle();
 unpin(function(backs){cut(function(pages,left){hold(function(){backs.forEach(function(e){set(e,{top:"0",bottom:"auto",height:pages*STEP+"px"})});parent.postMessage({type:"wd:copy",pages:pages,left:left},"*")})})})
 }
+function start(name){
+var size=JSON.parse(name);W=size[0];H=size[1];STEP=size[2];
+root=document.documentElement;body=document.body;begun=false;waited=0;screens=[];nodes=[];
+clearTimeout(late);late=setTimeout(begin,${PATIENCE})
+}
+start(window.name);
 addEventListener("load",function(){document.fonts.ready.then(begin)});
-late=setTimeout(begin,${PATIENCE});
 // A picture that comes after all may need room: the page has this frame do it over, with the pictures it has.
 document.addEventListener("load",function(e){if(begun&&e.target.localName==="img")parent.postMessage({type:"wd:copy",late:true},"*")},true);
-// The next copy in the same document: Chrome fetches the pictures anew for every new one, and keeps those of a document as long as something holds them.
+// The next copy goes into the same document, with the pictures that are already in it: for a new document, or a picture that has been in another one, Chrome asks for it again.
+function picture(i){return i.closest("picture")||i}
+function shows(p){return [p].concat(Array.prototype.slice.call(p.children)).map(function(e){return ["src","srcset","sizes","media","type"].map(function(k){return e.getAttribute(k)}).join("\n")}).join("\n")}
+function same(to,from){
+each(Array.prototype.slice.call(to.attributes),function(a){if(!from.hasAttribute(a.name))to.removeAttribute(a.name)});
+each(from.attributes,function(a){if(to.getAttribute(a.name)!==a.value)to.setAttribute(a.name,a.value)})
+}
 addEventListener("message",function(e){
 if(e.source!==parent||!e.data||typeof e.data.html!=="string")return;
-window.name=e.data.name;window.kept=Array.prototype.slice.call(document.images);
-document.open();document.write(e.data.html);document.close()
+var next=new DOMParser().parseFromString(e.data.html,"text/html"),have=new Map(),swaps=[];
+each(next.querySelectorAll("script,noscript"),function(x){x.remove()});
+each(document.images,function(i){var p=picture(i),k=shows(p);if(have.has(k))have.get(k).push(p);else have.set(k,[p])});
+each(Array.prototype.slice.call(next.images),function(i){
+var p=picture(i),old=(have.get(shows(p))||[]).pop();if(!old)return;
+same(old,p);if(old.localName==="picture")same(old.querySelector("img"),i);
+var here=next.createElement("i");p.replaceWith(here);swaps.push([here,old])
 });
+document.replaceChild(next.documentElement,root);
+swaps.forEach(function(x){x[0].replaceWith(x[1])});
+start(e.data.name);
+var left=1;function one(){if(!--left)document.fonts.ready.then(begin)}
+each(document.images,function(i){if(!i.complete){left++;i.addEventListener("load",one);i.addEventListener("error",one)}});
+// Fonts are asked for when the words are laid out
+body.getBoundingClientRect();one()
+})
 })()`;
 
 /** In the copy, after the page's own styles. An animation is over, and what only comes in as the reader scrolls is there. Letters are as wide as in print, or lines would break elsewhere there, and no scroll bar takes room beside them. */

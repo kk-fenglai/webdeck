@@ -50,7 +50,7 @@ if (mode === "time") {
   for (const w of ["before", "now"]) { console.log(`N ${kind}, ${cpu}x, ${w}, ${runs} runs: ${Object.keys(all[w][0]).map((k) => `${k} ${spread(all[w].map((r) => r[k]))}`).join("; ")}`); }
 }
 if (mode === "requests") {
-  { const b = await pw.chromium.launch(); await draw(b); await b.close(); }
+  { const b = await pw[kind as "firefox"].launch(); await draw(b); await b.close(); }
   const T: Record<string, [string, "chromium" | "firefox" | "webkit", object, object][]> = { chromium: [["Chrome, computer", "chromium", { channel: "chrome" }, { viewport: { width: 1280, height: 720 } }], ["Chrome, tablet", "chromium", { channel: "chrome" }, phone]], firefox: [["Firefox, computer", "firefox", {}, { viewport: { width: 1280, height: 720 } }], ["Firefox that says touch", "firefox", { firefoxUserPrefs: { "ui.primaryPointerCapabilities": 1, "ui.allPointerCapabilities": 1 } }, { viewport: phone.viewport }]], webkit: [["WebKit, computer", "webkit", {}, { viewport: { width: 1280, height: 720 } }], ["WebKit, tablet", "webkit", {}, phone]] };
   for (const [name, type, o, view] of T[kind]) for (const lazy of ["", 'loading="lazy"']) for (which of ["before", "now"]) {
     const b = await pw[type].launch(o); source = html("pictures", lazy); hits = [];
