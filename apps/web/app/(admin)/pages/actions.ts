@@ -7,9 +7,15 @@ import { addDeck } from "@/lib/account-limits";
 import { db, withTransaction } from "@/lib/db";
 import { decks, deckVersions, departments } from "@/lib/db/schema";
 import { requireProject, requireSpace } from "@/lib/tenant";
-import { htmlLang } from "@/lib/content-lang";
+import { htmlLang, pageText } from "@/lib/content-lang";
+import { ConnectorError } from "@/lib/connector/content";
+import { createPage as saveFinished } from "@/lib/connector/pages";
 import { pageLang } from "@/lib/first-turn";
 import { createPageVersion, revokePublication } from "@/lib/publish";
+import { finishedPageProblem, IMPORTED } from "@/lib/pages/finished";
+import { documentTitle } from "@/lib/public-html";
+import { translate } from "@/lib/i18n/core";
+import { getLang } from "@/lib/i18n/server";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
 import { requireLevel } from "@/lib/slides/permissions";
 import { UserError } from "@/lib/errors";
@@ -84,6 +90,25 @@ export async function createPage(space: string, formData: FormData) {
   const r = await startPage(space, { title: String(formData.get("title") ?? ""), departmentId: String(formData.get("departmentId") ?? "") || null });
   if ("error" in r) redirect(`/pages/new?${errorQuery(r.error)}`);
   redirect(`/pages/${r.id}`);
+}
+
+/** Saves a finished page as it is, the way the connector saves one: no AI reads or changes it. It is private until published. */
+export async function importPage(space: string, input: { html: string; fileName?: string }): Promise<{ id: string } | { error: Message }> {
+  const m = await requireSpace(space);
+  const html = String(input.html ?? "");
+  const problem = finishedPageProblem(html);
+  if (problem) return { error: problem };
+  const title = documentTitle(html) ?? (String(input.fileName ?? "").replace(/\.html?$/i, "").trim()
+    || pageText(html).replace(/\s+/g, " ").trim().slice(0, 40) || translate(await getLang(), "自由页面"));
+  try {
+    const { id } = await saveFinished(m, { kind: "page", title, html }, IMPORTED);
+    revalidatePath("/home");
+    return { id };
+  } catch (e) {
+    // the reason a person reads, where the connector put its own words around one
+    if (e instanceof ConnectorError && e.cause instanceof UserError) return { error: e.cause.said };
+    throw e;
+  }
 }
 
 /**

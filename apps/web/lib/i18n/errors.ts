@@ -75,6 +75,16 @@ export const ERRORS = {
   "robot.address": { zh: "没有发送：这个机器人的地址不是企业微信或钉钉的官方地址，或者类型选错了。添加它的人或管理员可以在「个人账号」里删除它，再重新添加", en: "Not sent: this bot's address is not an official WeCom or DingTalk address, or the wrong type was chosen. Whoever added it, or an admin, can delete it under My account and add it again" },
   "robot.refused": { zh: "没有发送：钉钉机器人的安全设置拒收了这条消息。请到钉钉打开这个机器人的设置，安全设置只选「自定义关键词」，填 Allpage，保存后到「个人账号」的「我的提醒」里点「测试」", en: "Not sent: the DingTalk bot's security settings refused this message. Open the bot's settings in DingTalk, choose only “custom keyword” under security, enter Allpage, save, then click Test under “My alerts” in My account" },
 
+  // a finished page, pasted or uploaded
+  "html.document": {
+    zh: "这不是一个完整的网页。代码要从 <!DOCTYPE html> 或 <html> 开始，到 </html> 结束。可以让你的 AI 重新给一份完整的 HTML 文件。",
+    en: "This is not a complete web page. The code has to start with <!DOCTYPE html> or <html> and end with </html>. Ask your AI for the complete HTML file.",
+  },
+  "html.long": {
+    zh: "这个网页太大了，最多 {max} 个字符。通常是因为图片直接写在了文件里。请让你的 AI 用小一点的图片，再试一次。",
+    en: "This page is too large: the limit is {max} characters. Pictures written into the file are the usual reason. Ask your AI to use smaller ones, then try again.",
+  },
+
   // exporting a PDF
   "pdf.failed": {
     zh: "PDF 没有导出来，是 Allpage 这边出了问题，幻灯片没有变。请再试一次；急用的话，先用「下载」拿到网页文件。如果一直这样，请联系网站管理员",
