@@ -13,7 +13,7 @@ addEventListener("keydown",function(e){if(e.key==="Control"||e.key==="Meta"||e.c
 
 /** Runs in the copy. W and H are what a sheet has room for; from the top of one sheet to the top of the next it is STEP. */
 const COPY = String.raw`(function(){
-var size=JSON.parse(window.name),W=size[0],H=size[1],STEP=size[2],root=document.documentElement,body=document.body,begun=false,late;
+var size=JSON.parse(window.name),W=size[0],H=size[1],STEP=size[2],root=document.documentElement,body=document.body,begun=false,late,waited=0;
 function each(list,f){Array.prototype.forEach.call(list,f)}
 function all(){return body.querySelectorAll("*")}
 function set(e,css){for(var k in css)e.style.setProperty(k,css[k],"important")}
@@ -168,7 +168,10 @@ list.forEach(function(x){set(x[0],{height:x[1]})})
 }
 
 function begin(){
-if(begun)return;begun=true;clearTimeout(late);
+if(begun)return;
+// Firefox can say that all has loaded before the frame has its size
+if((Math.abs(innerWidth-W)>1||Math.abs(innerHeight-H)>1||!body.getBoundingClientRect().width)&&waited++<100){setTimeout(begin,20);return}
+begun=true;clearTimeout(late);
 settle();
 var backs=unpin();
 cut(function(pages,left){hold();backs.forEach(function(e){set(e,{top:"0",bottom:"auto",height:pages*STEP+"px"})});parent.postMessage({type:"wd:copy",pages:pages,left:left},"*")})
