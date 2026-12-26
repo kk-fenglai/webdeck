@@ -15,11 +15,11 @@ const CHARTS: Record<string, Record<string, Record<"present" | "web", number[]>>
     "2-3": { present: [0.084, OK, OK, 0.084], web: [0.084, OK, OK, 0.084, 0.084] },
     "2-4": { present: [0.071, 0.045, 0.045, 0.071], web: [0.071, 0.045, 0.045, 0.071, 0.071] },
   },
+  // Four greys, which is what this theme is. To be 0.1 apart one of them would have to be olive. Its lines are also dashed, each in its own way.
   "monochrome": {
-    "1-2": { present: [0.096, 0.096, 0.096, 0.096], web: [0.096, 0.096, 0.096, 0.096, 0.096] },
-    "2-3": { present: [0.100, 0.100, 0.100, 0.100], web: [0.100, 0.100, 0.100, 0.100, 0.100] },
-    "3-4": { present: [0.078, 0.078, 0.078, 0.078], web: [0.078, 0.078, 0.078, 0.078, 0.078] },
-    "4": { present: [OK, OK, OK, OK], web: [OK, 2.66, OK, OK, OK] },
+    "1-2": { present: [0.096, 0.096, 0.096, 0.096], web: [0.096, 0.079, 0.096, 0.096, 0.096] },
+    "2-3": { present: [0.100, 0.100, 0.100, 0.100], web: [0.100, 0.078, 0.100, 0.100, 0.100] },
+    "3-4": { present: [0.078, 0.078, 0.078, 0.078], web: [0.078, 0.088, 0.078, 0.078, 0.078] },
   },
   // The theme allows ink, taupe and grey and no other colour. Between ink and the lightest taupe that is 3:1 there is no room for four steps of 0.1.
   "cartesian": {

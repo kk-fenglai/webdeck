@@ -176,7 +176,7 @@ html[data-theme="monochrome"]:lang(zh) .slide .wd-todo { font-size: .85em; }
     --wd-motion-dist: 10px; --wd-motion-dur: 1s; --wd-motion-gap: 60ms;
   }
   [data-theme="monochrome"] body.wd-web[data-tone="b"] { --wd-web-bg: var(--wd-surface); }
-  [data-theme="monochrome"] body.wd-web[data-tone="band"] { --wd-web-bg: var(--wd-stage); }
+  [data-theme="monochrome"] body.wd-web[data-tone="band"] { --wd-web-bg: var(--wd-stage); --wd-chart-2: #43433c; --wd-chart-3: #616157; --wd-chart-4: #808076; }
   [data-theme="monochrome"] body.wd-web[data-tone="cover"] { --wd-web-bg: var(--mono-paper); }
   [data-theme="monochrome"] body.wd-web .slide {
     --mono-ink: var(--wd-web-fg); --mono-graphite: var(--wd-web-muted); --mono-ruling: var(--wd-web-line); --mono-paper: var(--wd-web-bg);
