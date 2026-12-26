@@ -40,7 +40,7 @@ export const GUIDES: Guide[] = [
       {
         title: { zh: "等它抽取完", en: "Let it extract" },
         body: {
-          zh: "抽取在后台进行，页面会自动更新进度，不用刷新。Excel 和 CSV 按表头直接读，表头里要有“型号”“产品型号”或“货号”这样一列，没有就整理不出卡片，文件下面会写明原因；价格、MOQ、交期也各用一列写清楚。像成本、毛利、“勿外传”这样的内部列不会收进卡片，文件下面会列出来，需要的可以点[[加回来]]。PDF、PPT、Word 和网页由 AI 读，AI 用不了时会显示[[失败]]。",
+          zh: "抽取在后台进行，页面会自动更新进度，不用刷新。Excel 和 CSV 按表头直接读，表头里要有“型号”“产品型号”或“货号”这样一列，没有就整理不出卡片，文件下面会写明原因；价格、起订量、交期也各用一列写清楚。像成本、毛利、“勿外传”这样的内部列不会收进卡片，文件下面会列出来，需要的可以点[[加回来]]。PDF、PPT、Word 和网页由 AI 读，AI 用不了时会显示[[失败]]。",
           en: "Extraction runs in the background, and the page shows how far it is without a refresh. Excel and CSV are read by their header row. It needs a column named Model, Product Model or SKU, or no cards come out and the file's row says why. Give price, MOQ and lead time a clearly named column each. Internal columns, such as cost, margin or “do not share”, stay out of the cards. The file's row lists them, and [[加回来]] puts one in. The AI reads PDFs, decks, Word files and web pages, and they show [[失败]] when the AI isn't available.",
         },
       },

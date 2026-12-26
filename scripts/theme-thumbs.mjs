@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Renders the cover slide of every theme (except vault, which the app draws live in brand colours) to a 320x180 JPEG
 // at apps/web/public/themes/<slug>.jpg, for the theme picker.
+// List a new picture in apps/web/lib/ui/theme-pictures.ts, or the picker goes on drawing the theme without it.
 //   CHROMIUM_PATH=/path/to/chrome node scripts/theme-thumbs.mjs [slug ...]
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
