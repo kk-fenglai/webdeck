@@ -135,7 +135,7 @@
 
 第一次自动部署成功以后，这一节就可以删。
 
-`production` 分支已经建好，Vercel 的正式分支也已经改成它。还没有试过的是，推 `production` 以后 Vercel 会不会自动部署。所以「上线步骤」的第 6 步先这样做：
+`production` 分支已经建好，Vercel 的正式分支也已经改成它。让 `production` 自动部署的新 `apps/web/vercel.json` 还没有在 Vercel 上试过，不能确定推上去以后会不会自动部署。所以「上线步骤」的第 6 步先这样做：
 
 1. 推完 `production`，在 **Deployments** 里找提交编号相同的部署。
 2. **有，** 不管是在排队、在构建还是已经成功，就用这一次，不再手动建。
@@ -161,7 +161,7 @@
 - 别人从 fork 开的 PR，得到放行以后。
 - 手动部署一个分支：**Deployments** → **Create Deployment**，填分支名。关掉自动部署的分支还能不能这样部署，Vercel 的文档没有明说，没有试过。
 
-**预览部署默认不改数据库。** 在 Vercel 上，只有正式环境的构建会执行迁移，预览会跳过，并在构建日志里写明原因。旧分支里没有这道保护，有 `DATABASE_URL` 就会迁移。所以正式的 `DATABASE_URL` 只能选 Production，不能只靠这道保护。
+**预览部署默认不改数据库。** 在 Vercel 上，只有正式环境的构建会执行迁移，预览会跳过，并在构建日志里写明原因。旧分支里没有这道保护，有 `DATABASE_URL` 就会迁移。所以正式的 `DATABASE_URL` 只能选 Production，不能只靠这道保护。推旧分支、放行 fork 的 PR、手动部署之前，都先请主人核对 Preview 里没有填正式的数据库。
 
 **要用预览，就给它单独的测试库。** 在 Settings → Environment Variables 里只为 Preview 填：
 
