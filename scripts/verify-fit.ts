@@ -33,8 +33,11 @@ const points = (n: number) => Array.from({ length: n }, (_, i) => `- Point ${i +
 const COLUMNS = [[14, 2], [2, 14], [14, 14]].flatMap(([a, b]) => ["Terms", "What is agreed for the three series, with the prices and the lead times that belong to each of them"].map((title) => `<!-- .class: split -->\n\n## ${title}\n\n### A\n\n${points(a)}\n\n### B\n\n${points(b)}`));
 SLIDES.push(...COLUMNS);
 const word4 = `| ${[1, 2, 3, 4].map((i) => word + i).join(" | ")} |\n| --- | --- | --- | --- |\n| 1 | 2 | 3 | 4 |`, address = `https://www.example.com/${"catalogue_2027_".repeat(9)}`;
-/** Still cut off at the sides, and said to be. */
-const CUT = [word4, address].flatMap((m) => [`## Title\n\n${m}`, `<!-- .class: center -->\n\n## Title\n\n${m}`]), CUT_AT = SLIDES.push(...CUT) - CUT.length;
+// every row is cut off at the side, its head first, and one of them is why
+const oneLong = `| Model | Drawing | Price |\n| --- | --- | --- |\n| HX-200 | On request | US$1.20 |\n| HX-250 | ${address} | US$1.68 |\n| HX-300 | On request | US$2.10 |`;
+/** Still cut off at the sides, and said to be: by the name of what is too long. */
+const NAMED: [string, string][] = [[word4, "HX_200"], [address, "https"], [oneLong, "HX-250"]];
+const CUT = NAMED.flatMap(([m]) => [`## Title\n\n${m}`, `<!-- .class: center -->\n\n## Title\n\n${m}`]), CUT_AT = SLIDES.push(...CUT) - CUT.length;
 /** A chart, drawn and as a table: on a normal slide, a centred one and a cover. */
 const CHARTS = ["", "<!-- .class: center -->\n\n", "<!-- .class: cover -->\n\n"].map((c) => `${c}## Title\n\n{{chart:bar}}\n\n{{chart:table}}`), CHARTS_AT = SLIDES.push(...CHARTS) - CHARTS.length;
 /** A picture and a chart with a long line of code or long words, in one column and in two, and the slides that have each of them alone. */
@@ -75,7 +78,11 @@ const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE, cut, 
   const unfit = deck.unfit(), of = (n: number) => unfit.find((u) => u.slide === n);
   if (unfit.some((u) => u.slide <= from)) wrong.push("a slide with a title alone is said not to fit");
   if (!of(WIDE)?.wide?.startsWith("HX_200")) wrong.push("a table too wide for its column is not reported");
-  for (const n of cut) if (!/^HX_200|^https/.test(of(n)?.wide ?? "")) wrong.push(`slide ${n} is cut off at the sides, and not said to be too wide`);
+  for (const { n, name } of cut) {
+    const said = of(n)?.wide;
+    if (!said) wrong.push(`slide ${n} is cut off at the sides, and not said to be too wide`);
+    else if (!said.startsWith(name)) wrong.push(`slide ${n} is too wide because of "${name}…", and "${said}" is named`);
+  }
   const wide = charts.map((n) => [...slides[n - 1].querySelectorAll<HTMLElement>(".wd-chart")].map((c) => c.offsetWidth));
   wide.slice(1).forEach((w, i) => { if (w.some((x, k) => x < wide[0][k] - 1)) wrong.push(`${["a centred slide", "a cover"][i]}: its charts are ${w} wide, and ${wide[0]} on a normal slide`); });
   const see = document.createElement("canvas").getContext("2d")!, light = (...colours: string[]) => {
@@ -109,7 +116,7 @@ const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE, cut, 
   p.remove(); deck.unfit();
   if (title() !== at) wrong.push("a centred slide that had too much on it does not go back to the middle");
   return wrong;
-}, { layouts: Object.keys(LAYOUTS), media: MEDIA.length, WIDE, TABLE, cut: CUT.map((_, i) => CUT_AT + i + 1), charts: CHARTS.map((_, i) => CHARTS_AT + i + 1) });
+}, { layouts: Object.keys(LAYOUTS), media: MEDIA.length, WIDE, TABLE, cut: CUT.map((_, i) => ({ n: CUT_AT + i + 1, name: NAMED[i >> 1][1] })), charts: CHARTS.map((_, i) => CHARTS_AT + i + 1) });
 
 /** A long line of code or a long word in a column takes nothing from the picture or the chart, and stands in its column. No other word is cut. Code can be read to its end on every slide. */
 async function beside(page: Page) {
