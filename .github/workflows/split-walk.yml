@@ -17,7 +17,6 @@ jobs:
     name: android ${{ matrix.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    env: { ANDROID_AVD_HOME: ${{ github.workspace }}/../avd }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -27,7 +26,7 @@ jobs:
       - run: |
           export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH; I="system-images;android-35;google_apis;x86_64"
           yes | sdkmanager --install "$I" emulator platform-tools > /tmp/sdk.txt 2>&1 || tail /tmp/sdk.txt; avdmanager list device -c
-          mkdir -p "$ANDROID_AVD_HOME"; echo no | avdmanager create avd -n t -k "$I" -d "${{ matrix.profile }}"
+          export ANDROID_AVD_HOME=$RUNNER_TEMP/avd; mkdir -p "$ANDROID_AVD_HOME"; echo no | avdmanager create avd -n t -k "$I" -d "${{ matrix.profile }}"
           nohup emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > /tmp/emu.txt 2>&1 &
           timeout 400 sh -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done' || { tail -20 /tmp/emu.txt; exit 1; }; sleep 25
           bash scripts/which-device/android.sh ${{ matrix.name }} ${{ matrix.fold }}
