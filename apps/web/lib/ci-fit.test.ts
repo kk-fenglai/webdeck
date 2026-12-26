@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { changedFiles, needed } from "../../../scripts/ci-fit.mjs";
@@ -15,4 +16,17 @@ test("and not for others", () => {
 test("when git cannot say what changed, it runs", () => {
   assert.equal(changedFiles("HEAD", mkdtempSync(join(tmpdir(), "no-git-"))), null);
   assert.equal(needed(null), true);
+});
+test("started by hand it runs whatever the last merge changed", () => {
+  const repo = mkdtempSync(join(tmpdir(), "by-hand-")), script = join(repo, "scripts/ci-fit.mjs");
+  mkdirSync(join(repo, "scripts"));
+  copyFileSync(new URL("../../../scripts/ci-fit.mjs", import.meta.url), script);
+  const git = (...args: string[]) => assert.equal(spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], { cwd: repo }).status, 0, args[0]);
+  git("init", "-q");
+  git("add", ".");
+  git("commit", "-qm", "the slides' own files");
+  git("commit", "-qm", "nothing of the slides", "--allow-empty");
+  const says = (event: string) => spawnSync(process.execPath, [script, "--dry-run"], { encoding: "utf8", env: { ...process.env, GITHUB_EVENT_NAME: event } }).stdout;
+  assert.match(says("pull_request"), /Not checked/);
+  assert.match(says("workflow_dispatch"), /^Started by hand: checking/);
 });
