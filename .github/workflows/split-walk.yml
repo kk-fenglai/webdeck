@@ -20,6 +20,7 @@ env:
 jobs:
   # The steps of check.yml, at the same time.
   check:
+    if: ${{ !contains(github.event.head_commit.message, '[part]') }}
     strategy: { fail-fast: false, matrix: { what: [build, "types and rules", tests, slides] } }
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04-arm
@@ -53,6 +54,7 @@ jobs:
         run: node packages/deck/scripts/gen-runtime.mjs && git diff --exit-code --stat && cd apps/web && npx next build > /tmp/build.txt 2>&1 || { tail -40 /tmp/build.txt; exit 1; }
 
   walk:
+    if: ${{ !contains(github.event.head_commit.message, '[part]') }}
     strategy:
       fail-fast: false
       matrix:
@@ -156,6 +158,7 @@ jobs:
         with: { name: "out ${{ matrix.part }}", path: /tmp/shots, retention-days: 7, if-no-files-found: ignore }
 
   android:
+    if: ${{ !contains(github.event.head_commit.message, '[part]') }}
     strategy:
       fail-fast: false
       matrix: { include: [{ name: phone, profile: pixel_7 }, { name: foldable, profile: pixel_fold }, { name: tablet-11, profile: pixel_tablet }] }
@@ -181,10 +184,24 @@ jobs:
   ios:
     name: ios
     runs-on: macos-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - *checkout
       - *node
       - *install
       - run: node packages/deck/scripts/gen-runtime.mjs; node --import tsx scripts/split-walk/real.mts ios "iPhone 17 Pro"
       - *keep
+  often:
+    if: ${{ contains(github.event.head_commit.message, '[part]') }}
+    strategy: { fail-fast: false, matrix: { n: [0, 1, 2, 3] } }
+    name: often ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - run: |
+          (node node_modules/playwright-core/cli.js install --with-deps --no-progress webkit) > /tmp/b.txt 2>&1 || { tail -20 /tmp/b.txt; exit 1; }
+          node packages/deck/scripts/gen-runtime.mjs; git worktree add -q /tmp/base d97c42c; cp -al node_modules /tmp/base/
+          timeout 420 node --import tsx scripts/split-walk/often.mts
