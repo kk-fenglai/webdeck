@@ -67,7 +67,11 @@ jobs:
           - { browser: chromium, part: shots }
           - { browser: chromium, part: "mutate 50" }
           - { browser: chromium, part: "mutate 51,52,53,54,55" }
-          - { browser: chromium, part: "mutate 56,57,58,59,60" }
+          - { browser: chromium, part: "mutate 56,57,58,59,60,69" }
+          - { browser: chromium, part: "mutate 61,62,63,64,65,70" }
+          - { browser: chromium, part: "mutate 66,67,68,73,74,71" }
+          - { browser: chromium, part: "mutate 75,76,77,78,79,80,72" }
+          - { browser: chromium, part: same 5 }
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
@@ -86,11 +90,13 @@ jobs:
           case "$P" in
             seen) OLD=1 run seen $E; run seen $E ;;
             "same 1") run same-ink light dark monochrome ;;
-            "same 2") run same-ink vault ;;
+            "same 2") JOB=0 run same-ink vault ;;
+            "same 5") JOB=1 run same-ink vault ;;
             "same 3") run same-ink signal emerald-editorial cartesian ;;
             "same 4") run same-ink blue-professional cobalt-grid biennale-yellow vellum ;;
             numbers) time CONTRAST=1 node --import tsx scripts/verify-fit.ts ;;
-            shots) run shots /tmp/shots ./shots-vault.mts vault; for c in f5d76e 3b82f6 5b1a2e; do BRAND="#$c" run shots /tmp/shots ./shots-vault.mts vault; done; run shots /tmp/shots ./shots-signal.mts signal; run shots /tmp/shots ./shots-emerald.mts emerald-editorial ;;
+            shots) run shots /tmp/shots ./shots-vault.mts vault & for c in f5d76e 3b82f6 5b1a2e f97316; do BRAND="#$c" run shots /tmp/shots ./shots-vault.mts vault; done; wait
+              for c in 1677ff c92a2a e8590c; do WEB=1 BRAND="#$c" run shots /tmp/shots ./shots-vault.mts vault; done; run shots /tmp/shots ./shots-signal.mts signal; run shots /tmp/shots ./shots-emerald.mts emerald-editorial ;;
             mutate*) time python3 scripts/split-walk/mutate.py "${P#mutate }" ;;
           esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -36,20 +36,43 @@ M |= {
  "33": ("the padding of code in a sentence in a code box", ["emerald-editorial"], E, "font-size: 18px; padding: 0; }", "font-size: 18px; }"),
 }
 S, V, K = "themes/signal/theme.css", "themes/vault/theme.css", "packages/deck/src/themes.ts"
-INK = ".slide.cover { --vt-ink: var(--wd-on-brand, 255,255,255); --vt-least: .85;"
+P, G = "packages/deck/src/markdown.ts", "apps/web/components/theme-grid.tsx"
+UNIT = ["unit"]
+INK = ".slide.cover { --vt-ink: var(--vt-cover-ink); --vt-least: 85%;"
+WEB = '[data-tone="cover"] { --vt-ink: var(--vt-cover-ink); --vt-least: 85%; '
+CH = " --wd-chart-1: var(--vt-cover-1); --wd-chart-2: var(--vt-cover-2); --wd-chart-3: var(--vt-cover-3); --wd-chart-4: var(--vt-cover-4);"
+MU, LI = " --wd-muted: rgba(var(--vt-ink), var(--vt-least));", " --wd-web-line: rgba(var(--vt-ink), .22);"
+css = open(V).read().split("\n")
+line = lambda start: next(l for l in css if l.startswith(start)) + "\n"
+INH = next(l for l in css if "body.wd-web .slide.cover { --vt-ink: inherit" in l) + "\n"
 M |= {
  "50": ("nothing broken", ALL, V, INK, INK),
  "51": ("emerald: the quiet colour on navy", ["emerald-editorial"], E, "  --wd-muted: color-mix(in srgb, var(--ee-emerald) 82%, var(--ee-ink));\n", ""),
  "52": ("signal: what is behind code on navy", ["signal"], S, "  --wd-surface: color-mix(in srgb, var(--sg-warm) 8%, var(--sg-navy));\n", ""),
- "53": ("vault: the ink of a cover", ["vault"], V, INK, INK.replace("--vt-ink: var(--wd-on-brand, 255,255,255); ", "")),
- "54": ("vault: how faint a text on a cover may get", ["vault"], V, INK, INK.replace(" --vt-least: .85;", "")),
- "55": ("vault: links on a cover", ["vault"], V, '[data-theme="vault"] .slide.cover a { color: var(--wd-fg); }\n', ""),
- "56": ("vault: what is still to be filled in, on a cover", ["vault"], V, '[data-theme="vault"] .slide.cover .wd-todo { color: #000; }\n', ""),
- "57": ("vault: dark text on a light brand colour", ["vault"], K, "(light(0) + 0.05) < 3;", "(light(0) + 0.05) < 0;"),
- "58": ("vault: the same on the web page", ["vault"], V, "{ --vt-ink: var(--wd-on-brand, 255,255,255); --wd-web-bg", "{ --vt-ink: 255,255,255; --wd-web-bg"),
- "59": ("vault: bold text on a cover", ["vault"], V, " --wd-fg: rgb(var(--vt-ink));", ""),
- "60": ("vault: the title of a chart on a cover", ["vault"], V, " --wd-muted: rgba(var(--vt-ink), .85);", ""),
+ "53": ("the ink of a cover", ["vault"], V, INK, INK.replace("--vt-ink: var(--vt-cover-ink); ", "")),
+ "54": ("how faint a text on a cover may get", ["vault"], V, INK, INK.replace(" --vt-least: 85%;", "")),
+ "55": ("links on a cover", ["vault"], V, '[data-theme="vault"] .slide.cover a { color: var(--wd-fg); }\n', ""),
+ "56": ("what is still to be filled in, on a cover", ["vault"], V, '[data-theme="vault"] .slide.cover .wd-todo { color: #000; }\n', ""),
+ "57": ("dark text on a light brand colour", ["vault"], K, "(light(0) + 0.05) < 3)", "(light(0) + 0.05) < 0)"),
+ "58": ("the same on the web page", ["vault"], V, WEB, WEB.replace("var(--vt-cover-ink)", "255,255,255")),
+ "59": ("bold text on a cover", ["vault"], V, " --wd-fg: rgb(var(--vt-ink));", ""),
+ "60": ("the title of a chart on a cover", ["vault"], V, MU, ""),
+ "61": ("the colours of a chart on a cover, presented", ["vault"], V, MU + CH, MU),
+ "62": ("the colours of a chart on a cover, on the web page", ["vault"], V, LI + CH, LI),
+ "63": ("how faint a text on a cover may get, on the web page", ["vault"], V, WEB, WEB.replace("--vt-least: 85%; ", "")),
+ "64": ("the colours for middle covers", ["vault"], V, line('html[data-theme="vault"][data-cover="middle"]'), ""),
+ "65": ("the colours for bright covers", ["vault"], V, line('html[data-theme="vault"][data-cover="bright"]'), ""),
+ "66": ("the colours for light covers", ["vault"], V, line('html[data-theme="vault"][data-cover="light"]'), ""),
+ "67": ("a cover beside the next slide", ["vault"], V, INH, ""),
+ "68": ("the page says how light its cover is", ["vault"], P, 'tone === "dark" ? ""', 'tone ? ""'),
+ "69": ("the tile and the cover: one rule", UNIT, G, 'needsDarkText(brandBg) ? "#000000" : "#ffffff"', '"#ffffff"'),
+ "70": ("three digits, and no #", UNIT, K, "[0-9a-f]{3}|", ""),
+ "71": ("where middle begins", UNIT, K, "< 0.148", "< 0.2"),
+ "72": ("where light begins", UNIT, K, "< 0.62", "< 0.5"),
 }
+for k, sel, pc in (("73", "h3", 52), ("74", "th", 50), ("75", ".wd-src", 45), ("76", "li::marker", 30), ("77", "p, [data-theme=\"vault\"] body.wd-web .slide li", 72), ("78", "td", 78), ("79", "h2", 82), ("80", "blockquote", 80)):
+    l = next(l for l in css if f"body.wd-web .slide {sel} {{" in l and "color-mix" in l) + "\n"
+    M[k] = (f"the floor of {sel} on a web cover", ["vault"], V, l, l.replace(f"max({pc}%, var(--vt-least))", f"{pc}%")); assert M[k][3] != M[k][4], k
 bad = 0
 for k in sys.argv[1].split(","):
     name, themes, f, old, new = M[k]
@@ -57,8 +80,9 @@ for k in sys.argv[1].split(","):
     open(f, "w").write(s.replace(old, new))
     try:
         subprocess.run(["node", "packages/deck/scripts/gen-runtime.mjs"], check=True, capture_output=True)
-        r = subprocess.run(["node", "--import", "tsx", "scripts/verify-fit.ts", *themes], capture_output=True, text=True, timeout=240)
-        out = [l for l in (r.stdout + r.stderr).strip().split("\n") if l.startswith("✗")]
+        cmd = ["--test", "packages/deck/src/themes.test.ts", "apps/web/lib/ui/theme-pictures.test.ts"] if themes == ["unit"] else ["scripts/verify-fit.ts", *themes]
+        r = subprocess.run(["node", "--import", "tsx", *cmd], capture_output=True, text=True, timeout=240)
+        out = [l for l in (r.stdout + r.stderr).strip().split("\n") if l.startswith("✗")] or [l for l in r.stdout.split("\n") if themes == ["unit"] and l.startswith("✖")]
         bad += bool(out) or r.returncode != 0 if k in ("0", "50") else not out
         print("RED  " if out else "GREEN", k, name, f"| {len(out)} lines, in", len({l.split(":")[0] for l in out} - {"✗ export", "✗ public page"}), "themes |", (out[0] if out else (r.stdout + r.stderr)[-300:])[:260], flush=True)
     finally: open(f, "w").write(s)

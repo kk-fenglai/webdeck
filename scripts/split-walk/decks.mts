@@ -6,6 +6,7 @@ export const PIC = `<img src="data:image/svg+xml,${encodeURIComponent(svg(1200, 
 const values = Object.fromEntries([1, 2, 3, 4].map((i) => [`v${i}`, { key: `v${i}`, label: "x", value: i * 900, source: null, edited: null }]));
 export const data = { values, charts: { bar: { key: "bar", type: "bar", title: "Orders", categories: ["Q1", "Q2", "Q3", "Q4"], series: [{ name: "2026", valueKeys: ["v1", "v2", "v3", "v4"] }] } } } as unknown as DeckData;
 (data.charts as any).tab = { ...(data.charts as any).bar, key: "tab", type: "table", title: "Orders as a table" };
+for (const type of ["bar", "line"]) (data.charts as any)[`${type}4`] = { key: `${type}4`, type, title: "Orders by region", categories: ["2026", "2027"], series: ["North", "South", "East", "West"].map((name, i) => ({ name, valueKeys: [`v${i + 1}`, `v${4 - i}`] })) };
 export const url = (i: number | string = "") => `https://www.example.com/catalogue_2027/anodised_aluminium_HX${i || 200}/specification_sheet_final_version_for_export.pdf`;
 export const line = (i: number) => `const q${i} = await fetch('https://api.example.com/v2/quotes?series=HX-${200 + i}&currency=USD&incoterm=FOB&port=Ningbo&quantity=${i}000&expires=2027'); // batch ${i}`;
 export const fence = (l: string[]) => "```\n" + l.join("\n") + "\n```", many = (n: number, f: (i: number) => string, from = 10) => Array.from({ length: n }, (_, i) => f(i + from));
