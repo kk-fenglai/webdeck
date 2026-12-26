@@ -36,9 +36,15 @@ const said = await p.locator('p[role="status"]').filter({ hasText: /^PDF exporte
 check("the studio says which slides went on", header.split(",").length > 5 && said.trim().startsWith(`PDF exported. ${header.split(",").length} slides did not fit and continue on the next page.`), [said, header]);
 check("more pages than slides", exported.length > slides, [exported.length, slides]);
 await p.screenshot({ path: `${out}/site-studio-after-export.png` });
+await p.getByRole("button", { name: /slides do not fit/ }).click();
+const lines = (await p.locator("ul li").filter({ hasText: /^Slide \d+ / }).allInnerTexts()).map((l) => l.trim());
+for (const l of lines) console.log("studio:", l);
+const sixteen = lines.find((l) => l.startsWith("Slide 16 ")) ?? "";
+check("the studio says that slide 16, with the address that is too long, is too wide", /too wide/.test(sixteen), sixteen);
+await p.locator("ul li").filter({ hasText: /^Slide 16 / }).scrollIntoViewIfNeeded(); await p.screenshot({ path: `${out}/site-studio-slide-16.png` });
 const [pub] = await db.select().from(publications), q = await ctx.newPage();
 await q.goto(`${SITE}/p/${pub.slug}`, { waitUntil: "load" }); await q.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue("--wd-slides")); await q.waitForTimeout(1500);
 await q.keyboard.press("Control"); await q.waitForFunction(() => +getComputedStyle(document.documentElement).getPropertyValue("--wd-pages") > 0, null, { timeout: 10_000 });
 const printed = await read("site-public", await q.pdf({ width: "1280px", height: "720px", printBackground: true, preferCSSPageSize: true }));
 check("the public page prints as many pages as the export has", printed.length === exported.length, [printed.length, exported.length]);
-await b.close(); done(9);
+await b.close(); done(10);

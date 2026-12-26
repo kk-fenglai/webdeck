@@ -61,7 +61,7 @@ jobs:
           time node --import tsx scripts/verify-charts.mjs
 
   walk: # Firefox and WebKit: 51901276719
-    if: true
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -94,7 +94,7 @@ jobs:
 
   # Chromium alone, which writes PDFs.
   paper:
-    if: false # green in 51898399788
+    if: false
     strategy:
       matrix:
         browser: [chromium]
@@ -128,7 +128,7 @@ jobs:
 
   # x64: the browser that Vercel's functions get is built for nothing else.
   site: # green in 51900851558
-    if: false
+    if: true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -176,7 +176,7 @@ jobs:
 
   # What a reader has: Google Chrome in a window, real keys and pointer.
   real: # as light: green in 51900851558
-    if: true
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy: { fail-fast: false, matrix: { theme: [vellum, emerald-editorial, signal], ground: ["on", "off"] } }
