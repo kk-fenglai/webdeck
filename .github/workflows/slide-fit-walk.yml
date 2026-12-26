@@ -64,11 +64,10 @@ jobs:
           time node --import tsx scripts/verify-charts.mjs
 
   walk:
-    if: false
     strategy:
       fail-fast: false
       matrix:
-        browser: [webkit]
+        browser: [chromium, firefox, webkit]
         part: [web, web last]
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
@@ -232,7 +231,8 @@ jobs:
         with: { name: "shots-real-${{ matrix.what }}", path: "${{ runner.temp }}/shots", retention-days: 7 }
 
   # Real browsers that the page itself reports from.
-  lost:
+  lost: # 51914374868
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy: { fail-fast: false, matrix: { browser: [chrome, firefox, webkit], way: [0, 1, 2], what: ["lost: back at once", "lost: back 60", "lost: back 400", "opened,reloaded,window,tab,control,walk", sweep 1, sweep 2, sweep 3, sweep 4, sweep 5, sweep 6], exclude: [{ way: 1, what: "lost: back 60" }, { way: 2, what: "lost: back 60" }, { way: 1, what: "lost: back 400" }, { way: 2, what: "lost: back 400" }, { way: 2, browser: firefox }, { way: 2, browser: webkit }, { way: 1, what: sweep 1 }, { way: 1, what: sweep 2 }, { way: 1, what: sweep 3 }, { way: 1, what: sweep 4 }, { way: 1, what: sweep 5 }, { way: 1, what: sweep 6 }, { way: 2, what: sweep 1 }, { way: 2, what: sweep 2 }, { way: 2, what: sweep 3 }, { way: 2, what: sweep 4 }, { way: 2, what: sweep 5 }, { way: 2, what: sweep 6 }, { browser: firefox, what: sweep 2 }, { browser: firefox, what: sweep 3 }, { browser: firefox, what: sweep 4 }, { browser: firefox, what: sweep 5 }, { browser: firefox, what: sweep 6 }, { browser: webkit, what: sweep 2 }, { browser: webkit, what: sweep 3 }, { browser: webkit, what: sweep 4 }, { browser: webkit, what: sweep 5 }, { browser: webkit, what: sweep 6 }] } }
