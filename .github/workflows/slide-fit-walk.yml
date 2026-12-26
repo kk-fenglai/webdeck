@@ -66,7 +66,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [firefox] # chromium: a, b, c 51897644786, seen 51898399788, moves 51900851558
-        part: [keys]
+        part: [keys, moves]
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
