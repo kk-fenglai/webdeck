@@ -66,6 +66,14 @@ const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE }) => 
     if (fits === deck.unfit().some((u) => u.slide === 1)) wrong.push(`text that ends at ${end} is said ${fits ? "not " : ""}to fit; the foot is at ${foot}`);
   }
   p.remove();
+  // what its author put above the top edge does not move a centred slide, and one that gets shorter again is in the middle again
+  const c = slides[1], title = () => Math.round(c.querySelector("h2")!.getBoundingClientRect().top), at = title();
+  c.appendChild(p).style.cssText = "position:absolute;top:-10px;margin:0"; deck.unfit();
+  if (title() !== at) wrong.push("a text placed above the top edge moves a centred slide");
+  p.style.cssText = "height:900px;flex-shrink:0;margin:0"; deck.unfit();
+  if (title() === at) wrong.push("a centred slide with too much on it stays in the middle");
+  p.remove(); deck.unfit();
+  if (title() !== at) wrong.push("a centred slide that had too much on it does not go back to the middle");
   return wrong;
 }, { layouts: Object.keys(LAYOUTS), media: MEDIA.length, WIDE, TABLE });
 
