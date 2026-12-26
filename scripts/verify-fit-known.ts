@@ -4,9 +4,6 @@ const OK = Infinity; // nothing known: the rule itself holds
 /** The slides a number is for, in this order. */
 const PLACES = ["plain", "center", "cover", "split", "cover beside a plain slide"];
 const CHARTS: Record<string, Record<string, Record<"present" | "web", number[]>>> = {
-  "light": {
-    "3-4": { present: [0.049, 0.049, 0.049, 0.049], web: [0.049, 0.049, 0.049, 0.049, 0.049] },
-  },
   // Four greys, which is what this theme is. To be 0.1 apart one of them would have to be olive. Its lines are also dashed, each in its own way.
   "monochrome": {
     "1-2": { present: [0.096, 0.096, 0.096, 0.096], web: [0.096, 0.079, 0.096, 0.096, 0.096] },
