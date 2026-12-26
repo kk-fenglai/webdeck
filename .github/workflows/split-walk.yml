@@ -1,10 +1,10 @@
-# Temporary: walks of the slides for walk/theme-colours. This branch is never merged.
+# Temporary: walks of the slides for walk/theme-colours-2. This branch is never merged.
 # No secrets, no AI and no mail: what is not built here is answered from memory, and the database is this run's own.
 name: split-walk
 
 on:
   push:
-    branches: [walk/theme-colours]
+    branches: [walk/theme-colours-2]
 
 permissions:
   contents: read
@@ -57,7 +57,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
-        part: [table light dark, table monochrome, table signal, table emerald-editorial, table cartesian, table blue-professional, table vellum, table biennale-yellow, table cobalt-grid, table vault, "table vault#f5d76e", "table vault#5b1a2e", "table vault#fbfaf6"]
+        part: [table light dark, table monochrome, table signal, table emerald-editorial, table cartesian, table blue-professional, table vellum, table biennale-yellow, table cobalt-grid, table vault, "table vault#f5d76e", "table vault#5b1a2e", "table vault#fbfaf6", "table vault#ffffff", "table vault#f97316", "table vault#3b82f6"]
         include:
           - { browser: chromium, part: same light dark monochrome }
           - { browser: chromium, part: same signal emerald-editorial cartesian }
@@ -66,7 +66,10 @@ jobs:
           - { browser: chromium, part: same vault }
           - { browser: chromium, part: numbers }
           - { browser: chromium, part: shots }
-          - { browser: chromium, part: "mutate 50,1,2,3,4" }
+          - { browser: chromium, part: "mutate 50,1,2,3,4,5,6,7,8" }
+          - { browser: chromium, part: "mutate 9,10,11,12,13,14,15,16,17,18" }
+          - { browser: chromium, part: "mutate 19,20,21,22,23,24,25,26,27,28" }
+          - { browser: chromium, part: "mutate 29,30,31,32,33,34,35,36,37,38,39" }
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
@@ -83,10 +86,10 @@ jobs:
           run() { local f=$1; shift; time node --import tsx scripts/split-walk/$f.mts "$@"; }
           export CHROMIUM_PATH=$(find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell \) 2>/dev/null | head -1)
           case "$P" in
-            table*) set -- ${P#table }; for t; do b=; case $t in *#*) b=#${t#*#};; esac; [ $t != cobalt-grid ] || OLD=1 run table $E $t & run table $E ${t%%#*} $b; wait; done ;;
+            table*) set -- ${P#table }; for t; do b=; case $t in *#*) b=#${t#*#};; esac; [ $E != chromium ] || OLD=1 run table $E ${t%%#*} $b & run table $E ${t%%#*} $b; wait; done ;;
             same*) run same-ink ${P#same } ;;
             numbers) time CONTRAST=1 node --import tsx scripts/verify-fit.ts ;;
-            shots) run shots /tmp/shots ./shots-cobalt.mts cobalt-grid; run shots /tmp/shots ./shots-emerald.mts emerald-editorial ;;
+            shots) for t in vault cobalt-grid biennale-yellow cartesian blue-professional dark monochrome vellum emerald-editorial signal light; do THEME=$t run shots /tmp/shots ./shots-second.mts $t; done; for b in "#ffffff" "#f5d76e" "#5b1a2e"; do THEME=vault BRAND=$b run shots /tmp/shots ./shots-second.mts vault; done ;;
             mutate*) time python3 scripts/split-walk/mutate.py "${P#mutate }" ;;
           esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

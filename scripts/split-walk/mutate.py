@@ -1,21 +1,37 @@
 # Temporary: takes parts of the fix out in turn and runs verify:fit; every one has to turn red.  mutate.py <number,number,...>
 import subprocess, sys
-J, C = "runtime/webdeck.js", "runtime/webdeck.css"
-G, E = "themes/cobalt-grid/theme.css", "themes/emerald-editorial/theme.css"
-CG, EE, UNIT = ["cobalt-grid"], ["emerald-editorial"], ["unit"]
-F = "--wd-chart-4: #5A6697;"
-UL, OL = "width: 18px; height: 3px; background: currentColor;", "  font: 900 36px/1 var(--wd-display); letter-spacing: -.02em; font-variation-settings: \"opsz\" 14;\n}"
+C, TS = "runtime/webdeck.css", "packages/deck/src/themes.ts"
+T = lambda t: f"themes/{t}/theme.css"
+def colour(t, old, new, f=None, of=1): return (f"{t}: {new} as it was, {old}", [t], f or T(t), new, old, of)
+V = "vault"
+ALGO = "for (let part = 100; part >= 0; part--) {"
 M = {
- "50": ("nothing broken", CG + EE, G, F, F),
- "1": ("the fourth colour of cobalt-grid as it was", CG, G, F, "--wd-chart-4: #B4B8F2;"),
- "2": ("the fourth colour like the second", CG, G, F, "--wd-chart-4: #0F176E;"),
- "3": ("the dashes of emerald-editorial in navy", EE, E, UL, UL.replace("currentColor", "#0f1a5c")),
- "4": ("the numbers of emerald-editorial in navy", EE, E, OL, OL.replace("\n}", " color: #0f1a5c;\n}")),
+ "50": ("nothing broken", [V, "emerald-editorial", "cartesian"], T(V), "--wd-chart-2: #8c6d16;", "--wd-chart-2: #8c6d16;", 1),
+ "1": ("vault: links in the brand itself (the unit test)", ["unit"], TS, ALGO, "for (let part = 100; part > 100; part--) {", 1),
+ "2": ("vault: links in the brand itself (verify:fit)", [V], TS, ALGO, "for (let part = 100; part > 100; part--) {", 1),
+ "3": ("vault: a link a little too light", ["unit"], TS, "contrast(shade.map((v) => v / 255), box) >= 3", "contrast(shade.map((v) => v / 255), box) >= 2.9", 1),
+ "4": ("vault: the theme does not take the colour of a link", [V], T(V), "var(--wd-brand-link, var(--wd-brand))", "var(--wd-brand)", 1),
+ "5": ("vault: the page number of a cover in the ink of the paper", [V], T(V), ".wd-counter { color: rgb(var(--vt-cover-ink)); }", ".wd-counter { }", 1),
+ "6": ("vault: its button in the ink of the paper", [V], T(V), ".wd-counter button { color: inherit; }", ".wd-counter button { }", 1),
+ "7": ("vault: list marks presented at 30 %", [V], T(V), "li::marker { color: rgba(var(--vt-ink), max(.45,", "li::marker { color: rgba(var(--vt-ink), max(.3,", 1),
+ "8": ("vault: list marks on the web page at 30 %", [V], T(V), "li::marker { color: color-mix(in srgb, var(--wd-web-fg) max(45%,", "li::marker { color: color-mix(in srgb, var(--wd-web-fg) max(30%,", 1),
+ "9": colour(V, "#8a6d1e", "#8c6d16"), "10": colour(V, "#737373", "#777183"), "11": colour(V, "#4f7a64", "#2c805c"), "12": colour(V, "#7fb59b", "#78b799"), "13": colour(V, "#a3a3a3", "#b09aa7"),
+ "14": colour("cobalt-grid", "#7A82EA", "#6158C9"), "15": colour("cobalt-grid", "#5A6697", "#3C6B91"),
+ "16": colour("biennale-yellow", "#E26B4A", "#C8471F"), "17": colour("biennale-yellow", "#8285A0", "#6D7091"), "18": colour("biennale-yellow", "#8F8A1A", "#7A7500"),
+ "19": colour("cartesian", "#B8B0A4", "#4E3A2A"), "20": ("cartesian: the second colour on the web page as it was", ["cartesian"], T("cartesian"), " --wd-chart-2: #8D786A;", "", 2), "21": ("cartesian: list marks on the web page as they were", ["cartesian"], T("cartesian"), " --ct-taupe: #8D786A;", "", 2),
+ "22": colour("blue-professional", "#8A90F7", "#7B7BE4"), "23": colour("dark", "#b5521e", "#be5e30"),
+ "24": colour("monochrome", "#8a8a80", "#808076"), "25": colour("monochrome", "#6f6f64", "#616157"), "26": colour("monochrome", "#4a4a42", "#43433c"),
+ "27": colour("vellum", "#A09B64", "#A59D5D"), "28": colour("vellum", "#5A9C98", "#53A9A5"), "29": colour("vellum", "#86C2BA", "#8CC8C0"),
+ "30": colour("emerald-editorial", "#0b6e4a", "#00764c"), "31": colour("emerald-editorial", "#4a5896", "#4b5aa6"), "32": colour("emerald-editorial", "#1f5d70", "#205363"),
+ "33": ("emerald-editorial: the source in a quotation as faint as it was", ["emerald-editorial"], T("emerald-editorial"), "blockquote .wd-src { opacity: .68; }", "blockquote .wd-src { }", 1),
+ "34": colour("signal", "#806128", "--wd-chart-2: #795400"), "35": colour("signal", "#5A6270", "#58647A"), "36": colour("signal", "#F0ECE3", "#F9F9F4", of=2), "37": colour("signal", "#E2DCD0", "#DCD5C7", of=2),
+ "38": colour("light", "#6b6860", "#6f757b", C), "39": colour("light", "#7a5a2e", "#7b5314", C),
 }
+M["34"] = ("signal: --wd-chart-2 as it was, #806128", ["signal"], T("signal"), "--wd-chart-2: #795400", "--wd-chart-2: #806128", 1)
 bad = 0
 for k in sys.argv[1].split(","):
-    name, themes, f, old, new = M[k]
-    s = open(f).read(); assert s.count(old) == 1, (name, s.count(old))
+    name, themes, f, old, new, times = M[k]
+    s = open(f).read(); assert s.count(old) == times, (name, s.count(old))
     open(f, "w").write(s.replace(old, new))
     try:
         subprocess.run(["node", "packages/deck/scripts/gen-runtime.mjs"], check=True, capture_output=True)

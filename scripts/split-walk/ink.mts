@@ -9,10 +9,17 @@ export const SLIDES: Slide[] = [...Object.entries(kinds).flatMap(([kind, c]) => 
   { kind, what: "chart", md: `${c}## Orders\n\n{{chart:bar}}` }, { kind, what: "bars", md: `${c}## Orders\n\n{{chart:bar4}}` }, { kind, what: "lines", md: `${c}## Orders\n\n{{chart:line4}}` }, { kind, what: "table", md: `${c}## Prices\n\n{{chart:tab}}\n\n${tab}` },
   { kind, what: "code", md: `${c}## Request\n\nUse \`HX-200\` here.\n\n${code}` }, { kind, what: "quote", md: `${c}## Said\n\n> ${T.replace("`code`, ", "")}\n\nAcme` }]),
   { kind: "split", what: "text", md: `<!-- .class: split -->\n\n## Terms\n\n### A\n\n${T}\n\n{{chart:bar}}\n\n### B\n\n${code}\n\n${tab}` }];
-/** What is meant to look different when presented and on paper. */
-export const meant = (t: string, s: Slide) => t === "cobalt-grid" && ["bars", "lines"].includes(s.what);
-/** And on the web page. */
-export const meantOnWeb = meant;
+const four = (s: Slide) => ["bars", "lines"].includes(s.what), links = (s: Slide) => ["text", "table", "quote"].includes(s.what);
+/** What is meant to look different on paper. */
+export const meantOnPaper = (t: string, s: Slide, brand?: string): boolean => t === "vault" ? s.kind !== "cover" && (four(s) || s.what === "list" || (/^#(f5d76e|fbfaf6)$/.test(brand ?? "") && links(s)))
+  : t === "emerald-editorial" ? four(s) && s.kind !== "center" : !["dark", "monochrome"].includes(t) && four(s);
+/** When presented: also the page number on a cover of vault. */
+export const meant = (t: string, s: Slide, brand?: string): boolean => (t === "vault" && s.kind === "cover") || meantOnPaper(t, s, brand);
+/** And on the web page, where the links of vault have no colour of their own. */
+export const meantOnWeb = (t: string, s: Slide): boolean => t === "vault" ? s.kind !== "cover" && (four(s) || s.what === "list" || (s.kind === "center" && s.what === "chart"))
+  : t === "dark" || t === "monochrome" ? four(s) && s.kind === "center"
+  : t === "cartesian" ? four(s) || (s.what === "list" && s.kind !== "cover")
+  : t === "emerald-editorial" ? (four(s) && s.kind !== "center") || (s.kind === "cover" && s.what === "quote") : four(s);
 /** The marks of charts: which colour each has. */
 export const MARKS = ".wd-chart svg [style*='--wd-chart-']";
 export const STILL = "*,*::before,*::after{transition:none!important;animation:none!important}.wd-rv{opacity:1!important;transform:none!important}";
