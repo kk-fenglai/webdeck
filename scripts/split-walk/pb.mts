@@ -17,7 +17,7 @@ export const publicPage = (md: string, theme: string, where: Where = "none", lin
 export async function open(b: Pick<Browser, "newPage">, html: string, query = ""): Promise<{ page: Page; slides: Frame }> {
   const page = await b.newPage({ viewport: { width: 1280, height: 720 }, reducedMotion: "reduce" });
   await page.addInitScript("window.__name = (f) => f");
-  await page.route("**/*", (r) => (r.request().url().startsWith("http://deck/") ? r.fulfill({ contentType: "text/html; charset=utf-8", headers: { "content-security-policy": slidesReaderCsp }, body: html }) : r.abort()));
+  await page.route("**/*", (r) => (r.request().url().startsWith("http://deck/") ? r.fulfill({ contentType: "text/html; charset=utf-8", headers: { "content-security-policy": slidesReaderCsp }, body: html }) : process.env.FONTS && /(^|\.)(googleapis|gstatic)\.com$/.test(new URL(r.request().url()).hostname) ? r.continue() : r.abort()));
   await page.goto(`http://deck/${query}`);
   await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue("--wd-slides"));
   return { page, slides: page.frames()[1] };

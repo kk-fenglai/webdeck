@@ -56,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ["themes light dark monochrome", "themes vault signal emerald-editorial", "themes cartesian blue-professional", "themes cobalt-grid biennale-yellow vellum", free, shots, "dialog chrome", "dialog chromium", "dialog firefox"]
+        part: ["themes light dark monochrome", "themes vault signal emerald-editorial", "themes cartesian blue-professional vellum", "themes cobalt-grid", "themes biennale-yellow", free, shots, "dialog chrome", "dialog chromium", "dialog firefox", ui]
     name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -68,7 +68,7 @@ jobs:
       - name: browser
         run: |
           E=$(case "$P" in *firefox) echo firefox;; *) echo chromium;; esac)
-          (sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk poppler-utils xvfb && node node_modules/playwright-core/cli.js install --with-deps --no-progress $E) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          (sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk poppler-utils xvfb imagemagick && node node_modules/playwright-core/cli.js install --with-deps --no-progress $E) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
           node packages/deck/scripts/gen-runtime.mjs; git diff --exit-code --stat; mkdir -p /tmp/shots
       - run: |
           export CHROMIUM_PATH=$(find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell \) 2>/dev/null | head -1)
@@ -76,6 +76,7 @@ jobs:
             themes*) time node --import tsx scripts/split-walk/pb-themes.mts ${P#themes } ;;
             free) time node --import tsx scripts/split-walk/pb-free.mts ;;
             shots) time node --import tsx scripts/split-walk/pb-shots.mts /tmp/shots light dark monochrome vault signal emerald-editorial cartesian blue-professional cobalt-grid biennale-yellow vellum ;;
+            ui) time timeout 300 xvfb-run -a -s "-screen 0 1500x950x24" node --import tsx scripts/split-walk/pb-ui.mts ;;
             dialog*) time timeout 400 xvfb-run -a node --import tsx scripts/split-walk/pb-dialog.mts ${P#dialog } ;;
           esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
