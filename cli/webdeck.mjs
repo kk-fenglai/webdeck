@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// WebDeck CLI — Markdown → single-file HTML deck
+// Allpage CLI — Markdown → single-file HTML deck
 import { existsSync, readFileSync, writeFileSync, watch } from "node:fs";
 import { dirname, resolve, basename, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -91,7 +91,7 @@ function loadTheme(slug) {
 function renderDocument(meta, slides) {
   const css = readFileSync(join(runtimeDir, "webdeck.css"), "utf8");
   const js = readFileSync(join(runtimeDir, "webdeck.js"), "utf8");
-  const title = meta.title || "WebDeck";
+  const title = meta.title || "Allpage";
   const { theme, cssBefore, cssAfter } = loadTheme(meta.theme);
   const fonts = theme.fonts ? `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="${theme.fonts}" rel="stylesheet">\n` : "";
   return `<!DOCTYPE html>

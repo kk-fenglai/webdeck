@@ -11,11 +11,11 @@ type Reader = {
   /** ?lang=, the language cookie and Accept-Language, in the order they count. */
   want: { param: string | null; cookie: string | undefined; header: string | null };
   email: string | null | undefined;
-  /** A member of the company, whose visits are not counted. */
-  owner: boolean;
+  /** The pass for this visit, or null for a member of the company, whose visits are not counted. */
+  visit: string | null;
 };
 
-export async function slidesPage({ pub, deck, title, html, markdown, data }: NonNullable<Awaited<ReturnType<typeof loadPublication>>>, { want, email, owner }: Reader) {
+export async function slidesPage({ pub, deck, title, html, markdown, data }: NonNullable<Awaited<ReturnType<typeof loadPublication>>>, { want, email, visit }: Reader) {
   const { slug, version } = pub;
   // primary is the published version's language: the draft may have moved on to another since
   const primary = slidesLang({ html, markdown }, deck.lang);
@@ -29,10 +29,9 @@ export async function slidesPage({ pub, deck, title, html, markdown, data }: Non
   const stored = translation ? namedAs(html, translation) : (named === primary ? html : inLang(html, primary));
   const switcher = available.length > 1 ? langSwitcher(available, lang, `/p/${slug}`) : "";
   const tracker = trackerScript({
-    endpoint: "/api/t", slug, version, owner,
+    endpoint: `/p/${slug}/visit`, visit, version,
     pollUrl: `/api/p/${slug}/version`,
     labels: lang.startsWith("zh") ? { updated: "幻灯片已更新", reload: "刷新" } : { updated: "These slides were updated", reload: "Reload" },
-    email: email ?? undefined,
   });
   return { lang, available, html: slidesReader({ html: publicHtml(stored, data), lang, title, langs: available, end: slidesPrivacyNote({ lang, email: !!email }) + switcher, head: tracker }) };
 }

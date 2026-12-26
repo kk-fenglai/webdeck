@@ -2,6 +2,7 @@
  * weight 400, a quiet grotesque body in grey, taupe tracked capitals for labels, 1px taupe hairlines for every structure,
  * and compass-drafted rings (a solid circle with a dashed one inside) behind the content.
  * Fonts: upstream Inter is on the lint's overused list, swapped for Geist. */
+/* © 2026 Zara Zhang, MIT License, https://github.com/zarazhangrui/beautiful-html-templates */
 html[data-theme="cartesian"] {
   --ct-stone: #EDE8E0;
   --ct-stone-deep: #E2DBD1;

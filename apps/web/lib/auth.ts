@@ -1,4 +1,4 @@
-import NextAuth, { AuthError } from "next-auth";
+import NextAuth, { AuthError, CredentialsSignin } from "next-auth";
 import Resend from "next-auth/providers/resend";
 import Credentials from "next-auth/providers/credentials";
 import { DrizzleAdapter } from "@auth/drizzle-adapter";
@@ -10,12 +10,29 @@ import { mailHtml, mailLink } from "@/lib/markup";
 import type { OwnUrl } from "@/lib/urls";
 import { logFailure, printWithoutContent, withCode } from "@/lib/errors";
 import { verifyUserPassword } from "@/lib/password";
+import { needsNewPassword } from "@/lib/first-link";
+import { accountDoor, tryPassword } from "@/lib/password-tries";
+
+declare module "next-auth" {
+  interface User { sessionVersion?: number | null }
+  /** The version its sign-in was made at. Whether that still counts is for currentUser to say. */
+  interface Session { sessionVersion?: number }
+}
 
 // Auth.js prints an error's SQL, email address and token, and so does Next.js for one that nobody caught. Both print only its kind and place.
 printWithoutContent(AuthError, "AuthError");
 
+/** Too many wrong passwords. Auth.js passes it on to whoever called signIn. */
+export class MustWait extends CredentialsSignin {
+  code = "too-many-tries";
+  constructor(public minutes: number) { super(); }
+}
+
+const adapter = DrizzleAdapter(db, { usersTable: users, accountsTable: accounts, sessionsTable: sessions, verificationTokensTable: verificationTokens });
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
-  adapter: DrizzleAdapter(db, { usersTable: users, accountsTable: accounts, sessionsTable: sessions, verificationTokensTable: verificationTokens }),
+  // A link that has to wait for a new password signs nobody in here, whichever way it comes, and stays unused (lib/first-link.ts).
+  adapter: { ...adapter, useVerificationToken: async (link) => (await needsNewPassword(link.identifier)) ? null : adapter.useVerificationToken!(link) },
   // Credentials login only works with JWT sessions; magic links keep working through the adapter.
   session: { strategy: "jwt" },
   pages: { signIn: "/login", verifyRequest: "/login?sent=1", error: "/login?error=1" },
@@ -24,13 +41,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       id: "password",
       name: "邮箱密码",
       credentials: { email: {}, password: {} },
-      async authorize(creds) {
+      async authorize(creds, request) {
         const email = String(creds?.email ?? "").trim().toLowerCase();
         const password = String(creds?.password ?? "");
         if (!email || !password) return null;
         const [u] = await db.select().from(users).where(eq(users.email, email)).limit(1);
-        if (!u || !(await verifyUserPassword(password, u.passwordHash))) return null;
-        return { id: u.id, email: u.email, name: u.name };
+        const tried = await tryPassword(accountDoor(email, u?.sessionVersion, request.headers), async () => !!u && verifyUserPassword(password, u.passwordHash));
+        if (typeof tried === "object") throw new MustWait(tried.wait);
+        return tried === "wrong" ? null : { id: u.id, email: u.email, name: u.name, sessionVersion: u.sessionVersion };
       },
     }),
     Resend({
@@ -41,16 +59,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         const failed = (unsure: boolean) => (why: string) => { throw Object.assign(withCode(new AuthError("the sign-in mail was not sent, or may not have been"), why), { unsure }); };
         const sending = sendEmail({
           to: identifier,
-          subject: `登录 WebDeck（${host}）`,
+          subject: `登录 Allpage（${host}）`,
           // theme-lint:off — sign-in email HTML, not workspace UI
           html: mailHtml`<div style="font-family:system-ui,sans-serif;max-width:480px;margin:auto;padding:24px">
-            <p style="font-size:14px;color:#555">WebDeck</p>
+            <p style="font-size:14px;color:#555">Allpage</p>
             <h2 style="font-weight:500">点击下面的按钮登录</h2>
             <p>${mailLink(url as OwnUrl, "display:inline-block;background:#111;color:#fff;padding:12px 20px;border-radius:99px;text-decoration:none", `登录 ${host}`)}</p>
             <p style="font-size:13px;color:#777">链接 24 小时内有效。如果不是你本人操作，忽略这封邮件即可。</p>
           </div>`,
           // theme-lint:on
-          text: `登录 WebDeck：${url}`,
+          text: `登录 Allpage：${url}`,
         }, { sent: () => {}, notSent: failed(false), unsure: failed(true) });
         // Auth.js starts waiting for this only after other work; a failure before that would count as unhandled, which can end the process.
         sending.catch(() => {});
@@ -59,15 +77,33 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
   callbacks: {
+    // `user` is there only when someone signs in. Anyone holding a cookie can have it renewed, so a renewal keeps the version it came with.
     jwt({ token, user }) {
-      if (user?.id) token.sub = user.id;
+      if (user?.id) {
+        token.sub = user.id;
+        token.sessionVersion = user.sessionVersion ?? 0;
+      }
       return token;
     },
     session({ session, token }) {
       if (token.sub) session.user.id = token.sub;
+      // cookies made before there were versions have none
+      session.sessionVersion = typeof token.sessionVersion === "number" ? token.sessionVersion : 0;
       return session;
     },
   },
   trustHost: true,
   logger: { error: (e) => logFailure("sign-in", e) },
 });
+
+/** Signs this browser in with a password that was just set; false when that did not work. The password is set by then, so nothing here may throw. */
+export async function signsIn(email: string, password: string): Promise<boolean> {
+  const there = "/settings/account";
+  try {
+    // Auth.js throws some failures and answers others with the address of another page
+    return new URL(await signIn("password", { email, password, redirectTo: there, redirect: false })).pathname === there;
+  } catch (e) {
+    if (!(e instanceof AuthError)) logFailure("sign-in", e); // Auth.js has logged its own
+    return false;
+  }
+}

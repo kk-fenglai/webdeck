@@ -1,4 +1,4 @@
-// Every reason WebDeck gives a person, by code. A code and its parameters are thrown, answered by an API, stored and put
+// Every reason Allpage gives a person, by code. A code and its parameters are thrown, answered by an API, stored and put
 // in an address; they become a sentence only where someone reads them. Shared by server and browser code.
 import type { Lang } from "./core";
 
@@ -28,6 +28,7 @@ export const ERRORS = {
   unknown: { zh: "出了点问题，没有记下具体原因。请再试一次；如果一直这样，请联系网站管理员", en: "Something went wrong, and the exact reason was not recorded. Please try again. If it keeps happening, contact the site's administrator" },
   forbidden: { zh: "没有权限", en: "You don't have permission" },
   unauthorized: { zh: "登录已过期，请重新登录", en: "You have been signed out. Please sign in again" },
+  "invite.closed": { zh: "这个邀请已经被接受或撤回了，刚才的操作没有执行。", en: "This invitation was already accepted or withdrawn, so nothing was changed." },
   "space.left": { zh: "你已不在这个空间里，刚才的操作没有执行。", en: "You are no longer in that space, so nothing was changed." },
 
   // projects and versions
@@ -68,17 +69,18 @@ export const ERRORS = {
   "robot.wecom": { zh: "没有添加：这不是企业微信群机器人的地址。正确的地址以 https://qyapi.weixin.qq.com/ 开头。请回到群机器人那里重新复制，并确认类型选对了", en: "Not added: this is not the address of a WeCom group bot. The right one starts with https://qyapi.weixin.qq.com/. Copy it again from the group bot, and check that you chose the right type" },
   "robot.dingtalk": { zh: "没有添加：这不是钉钉群机器人的地址。正确的地址以 https://oapi.dingtalk.com/ 开头。请回到群机器人那里重新复制，并确认类型选对了", en: "Not added: this is not the address of a DingTalk group bot. The right one starts with https://oapi.dingtalk.com/. Copy it again from the group bot, and check that you chose the right type" },
   "robot.address": { zh: "没有发送：这个机器人的地址不是企业微信或钉钉的官方地址，或者类型选错了。添加它的人或管理员可以在「个人账号」里删除它，再重新添加", en: "Not sent: this bot's address is not an official WeCom or DingTalk address, or the wrong type was chosen. Whoever added it, or an admin, can delete it under My account and add it again" },
+  "robot.refused": { zh: "没有发送：钉钉机器人的安全设置拒收了这条消息。请到钉钉打开这个机器人的设置，安全设置只选「自定义关键词」，填 Allpage，保存后到「个人账号」的「我的提醒」里点「测试」", en: "Not sent: the DingTalk bot's security settings refused this message. Open the bot's settings in DingTalk, choose only “custom keyword” under security, enter Allpage, save, then click Test under “My alerts” in My account" },
 
   // exporting a PDF
   "pdf.failed": {
-    zh: "PDF 没有导出来，是 WebDeck 这边出了问题，幻灯片没有变。请再试一次；急用的话，先用「下载」拿到网页文件。如果一直这样，请联系网站管理员",
-    en: "The PDF could not be made because of a problem in WebDeck. Your slides are unchanged. Please try again, or choose Download to get them as a web page file for now. If it keeps happening, contact the site's administrator",
+    zh: "PDF 没有导出来，是 Allpage 这边出了问题，幻灯片没有变。请再试一次；急用的话，先用「下载」拿到网页文件。如果一直这样，请联系网站管理员",
+    en: "The PDF could not be made because of a problem in Allpage. Your slides are unchanged. Please try again, or choose Download to get them as a web page file for now. If it keeps happening, contact the site's administrator",
   },
   "pdf.slow": {
     zh: "导出 PDF 花的时间太长，已经停下，幻灯片没有变。页数很多或图片很大时会这样。请再试一次，或者先用「下载」拿到网页文件",
     en: "Making the PDF took too long and was stopped. Your slides are unchanged. This can happen with many slides or large pictures. Please try again, or choose Download to get them as a web page file",
   },
-  "pdf.connection": { zh: "和 WebDeck 的连接断了，PDF 没有导出来。请检查网络，再试一次", en: "The connection to WebDeck was lost, so the PDF was not made. Check your network and try again" },
+  "pdf.connection": { zh: "和 Allpage 的连接断了，PDF 没有导出来。请检查网络，再试一次", en: "The connection to Allpage was lost, so the PDF was not made. Check your network and try again" },
 
   // saving
   "save.refused": { zh: "没有保存：{reason}", en: "Not saved: {reason}" },
@@ -106,19 +108,24 @@ export const ERRORS = {
     en: "This is too long: {n} characters, and the limit is {max}. Shorten it, or save the material as a file and add it with the plus button.",
   },
   "turn.internal": {
-    zh: "WebDeck 内部出错，没有写成这个页面。请再试一次；如果一直这样，请联系网站管理员",
-    en: "WebDeck could not write this page because of an internal error. Try again; if it keeps happening, contact the site's administrator.",
+    zh: "Allpage 内部出错，没有写成这个页面。请再试一次；如果一直这样，请联系网站管理员",
+    en: "Allpage could not write this page because of an internal error. Try again; if it keeps happening, contact the site's administrator.",
   },
   "turn.material": { zh: "给的材料都没有读出来，所以没有写页面。每份材料的原因写在材料列表里", en: "None of the material could be read, so the page was not written. The reason is given with each source." },
 
   // the AI
-  "ai.unavailable": { zh: "AI 暂时用不了。这不是你的问题，请稍后再试；如果一直这样，请联系网站管理员。", en: "The AI isn't available right now. You did nothing wrong. Please try again later, and contact the site administrator if this keeps happening." },
+  // the site's own problem, and nothing else (describeAiError); the owner's words, so they name no reason
+  "ai.unavailable": { zh: "目前官网有问题，请联系技术支持", en: "There's a problem with our website right now. Please contact technical support." },
+  // what that reads as once the AI works again (saidNow)
+  "ai.unfinished": { zh: "上次没有完成，请再试一次", en: "This didn't finish last time. Please try again." },
   "ai.interrupted": { zh: "和 AI 的连接中途断了，这次没有完成，请再试一次", en: "The connection to the AI dropped before it finished. Please try again." },
   "ai.unreachable": { zh: "连不上 AI，这次没有完成，请过一会儿再试", en: "The AI could not be reached, so this was not finished. Please try again in a little while." },
   "ai.busy": { zh: "现在用 AI 的人太多，这次没有完成，请过一两分钟再试", en: "The AI is too busy right now, so this was not finished. Please try again in a minute or two." },
   "ai.rejected": { zh: "AI 处理不了这次的内容，可能是太长了，请减少文字或文件后再试", en: "The AI could not handle this content; it may be too long. Please try again with less text or fewer files." },
   "ai.tooLong": { zh: "内容太多，AI 一次写不完，请减少内容后再试", en: "This is too much for the AI to finish in one go. Please try again with less content." },
   "ai.refused": { zh: "AI 拒绝了这次请求，请换个说法或换份内容再试", en: "The AI refused this request. Please word it differently or use other content." },
+  // refused without saying whether it was the content or the site, so it blames neither
+  "ai.notAllowed": { zh: "请改一下内容再试。如果还是不行，请联系技术支持。", en: "Please change the content and try again. If it still doesn't work, please contact technical support." },
   "ai.failed": { zh: "AI 出了点问题，这次没有完成，请再试一次；如果一直这样，请联系网站管理员", en: "Something went wrong with the AI, so this was not finished. Please try again, and contact the site administrator if this keeps happening." },
   "ai.truncated": { zh: "输出过长被截断，请缩小范围后重试", en: "The answer was too long and was cut off. Please try again with a smaller request." },
   "ai.cutOff": { zh: "AI 写到一半停了，内容不完整，这次没有保存，请再试一次", en: "The AI stopped partway, so the content is incomplete and nothing was saved. Please try again." },
@@ -143,7 +150,7 @@ export const ERRORS = {
   "upload.failed": { zh: "上传失败", en: "Upload failed" },
   "upload.missing": { zh: "文件没有上传成功，请重试", en: "The file did not arrive. Please try again" },
   "upload.none": { zh: "请先选择文件", en: "Choose a file first" },
-  "upload.unanswered": { zh: "没有收到上传结果，不能确定文件有没有收到。请刷新页面，资料列表里没有的再重新上传", en: "We didn't hear back about this upload, so we can't tell whether the files arrived. Refresh the page, then upload again only what is missing from the list" },
+  "upload.unanswered": { zh: "没有收到结果，不能确定有没有收到。请刷新页面，资料列表里没有它，再重新上传", en: "We didn't hear back, so we can't tell whether this file arrived. Refresh the page, and upload it again only if it isn't in the list" },
   "upload.name": { zh: "文件没有名字", en: "A file name is required" },
   "upload.empty": { zh: "文件是空的", en: "The file is empty" },
   "upload.tooBig": { zh: "文件超过 {n}MB", en: "The file is over {n} MB" },
@@ -154,7 +161,7 @@ export const ERRORS = {
   "url.unopened": { zh: "网址打不开，请检查网址，或稍后再试", en: "the address cannot be opened. Check it, or try again later" },
   "url.slow": { zh: "网页太久没有响应，请稍后再试", en: "the site took too long to answer. Try again later" },
   "url.nothing": { zh: "网址上没有内容，请检查网址", en: "there is nothing at this address. Check it" },
-  "url.refused": { zh: "这个网站不让 WebDeck 读取，请把内容存成文件再上传", en: "this site does not let WebDeck read it. Save the content as a file and upload that" },
+  "url.refused": { zh: "这个网站不让 Allpage 读取，请把内容存成文件再上传", en: "this site does not let Allpage read it. Save the content as a file and upload that" },
   "url.down": { zh: "这个网站现在打不开，请稍后再试", en: "this site is not working right now. Try again later" },
   "url.noText": { zh: "网页里没有读到文字", en: "no text was found on the page" },
   "url.private": { zh: "不能抓取内网或本机地址", en: "addresses inside a private network cannot be fetched" },
@@ -165,7 +172,7 @@ export const ERRORS = {
 
   // reading a file
   "read.failed": { zh: "读取失败：{reason}", en: "Read failed: {reason}" },
-  "read.internal": { zh: "WebDeck 没能读完它，请再试一次；如果一直这样，请联系网站管理员", en: "WebDeck could not finish reading it. Please try again. If it keeps happening, contact the site's administrator" },
+  "read.internal": { zh: "Allpage 没能读完它，请再试一次；如果一直这样，请联系网站管理员", en: "Allpage could not finish reading it. Please try again. If it keeps happening, contact the site's administrator" },
   "file.password": { zh: "文件有密码保护，请去掉密码后再上传", en: "the file is password-protected. Remove the password and upload it again" },
   "file.unsupported": { zh: "不支持 .{ext} 格式的文件", en: ".{ext} files are not supported" },
   "file.unknownFormat": { zh: "认不出这个文件的格式", en: "this file's format is not recognised" },
@@ -292,6 +299,19 @@ function unpack(raw: unknown): Message | null {
   try { return valid(JSON.parse(raw)); } catch { return null; }
 }
 
+/** The AI cannot be used because of the site itself. Told apart from every other failure here alone. */
+export const SITE_PROBLEM = msg("ai.unavailable");
+export const isSiteProblem = (m: Message | null) => m?.code === SITE_PROBLEM.code;
+/** "down": the last call was refused for the site's own reason, and the next one may work. "unconfigured": no call can be made at all. */
+export type AiState = "ok" | "down" | "unconfigured";
+
+/** A failure that was kept, as it reads now: once the AI works, the site's problem is over and what failed can be done again. */
+export function saidNow<M extends Message | null>(m: M, ai: AiState): M | Message {
+  if (!m || ai !== "ok") return m;
+  if (isSiteProblem(m)) return msg("ai.unfinished");
+  return "params" in m && "reason" in m.params ? ({ ...m, params: { ...m.params, reason: saidNow(m.params.reason as Message, ai) } } as Message) : m;
+}
+
 /** What came from outside this program: an API's answer, the browser's storage. Anything but a known message is "unknown". */
 export const readMessage = (raw: unknown): Message => unpack(raw) ?? UNKNOWN;
 
@@ -323,8 +343,8 @@ function fromSentence(s: string, depth = 0): Message | null {
   return null;
 }
 
-/** What a stored `error` says. */
-export const storedMessage = (raw: string): Message => unpack(raw) ?? fromSentence(raw) ?? UNKNOWN;
+/** What a stored `error` says. A sentence from an earlier version calls the product by its former name. */
+export const storedMessage = (raw: string): Message => unpack(raw) ?? fromSentence(raw.replaceAll("WebDeck", "Allpage")) ?? UNKNOWN;
 
 /** The sentence a person reads. What is not a known message reads as "unknown", even when a cast let it through the types. */
 export function sentence(lang: Lang, m: Message): string {

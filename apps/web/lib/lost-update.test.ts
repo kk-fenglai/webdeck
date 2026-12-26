@@ -429,7 +429,7 @@ const own = "makes something new", removes = "removes one thing", one = "sets on
 /** How each way to write treats someone who has not seen the last change. */
 const WRITERS: Record<string, Record<string, How>> = {
   "app/(admin)/slides/actions.ts": {
-    startReport: { safe: own }, createReport: { safe: own }, reportOptions: { safe: "reads" }, loadShare: { safe: "reads" }, searchCollaborators: { safe: "reads" },
+    startReport: { safe: own }, createReport: { safe: own }, reportOptions: { safe: "reads" }, earlierVersions: { safe: "reads" }, loadShare: { safe: "reads" }, searchCollaborators: { safe: "reads" },
     saveReportText: { case: "text typed in the studio" }, keepReportText: { safe: "adds a version, the draft stays" }, updateValue: { case: "one number" }, restoreSlidesVersion: { case: "going back to an earlier version" },
     updateReportInfo: { form: "slide info" },
     publishSlides: { form: "publish settings" },
@@ -443,13 +443,13 @@ const WRITERS: Record<string, Record<string, How>> = {
     updatePageInfo: { form: "page info" },
   },
   "app/(admin)/knowledge/actions.ts": {
-    addUploads: { safe: own }, importUrl: { safe: own }, createCard: { safe: own }, deleteFile: { safe: removes }, deleteCard: { safe: removes }, removeTerm: { safe: removes },
+    importUrl: { safe: own }, createCard: { safe: own }, deleteFile: { safe: removes }, deleteCard: { safe: removes }, removeTerm: { safe: removes },
     reextract: { safe: "says before it starts that edited cards are lost" }, addColumnBack: { safe: "says before it starts that edited cards are lost" }, setApproved: { safe: one }, approveAll: { safe: one },
     updateCard: { form: "product card" },
     addTerm: { case: "a glossary term added twice" },
   },
   "app/(admin)/settings/actions.ts": {
-    invite: { safe: own }, addChannel: { safe: own }, testChannel: { safe: "saves nothing" }, removeMember: { safe: removes }, removeChannel: { safe: removes }, setRole: { safe: one }, toggleEmail: { safe: one },
+    invite: { safe: own }, resendInvite: { safe: "makes a new link each time, and the last one counts; an invitation accepted or withdrawn meanwhile is left alone, and the person is told (invites.test.ts)" }, withdrawInvite: { safe: removes }, addChannel: { safe: own }, testChannel: { safe: "saves nothing" }, removeMember: { safe: removes }, removeChannel: { safe: removes }, setRole: { safe: one }, toggleEmail: { safe: one },
     updateBrand: { form: "company and brand" },
     saveDocDefaults: { form: "company defaults" },
   },
@@ -464,16 +464,20 @@ const WRITERS: Record<string, Record<string, How>> = {
   },
   "app/(admin)/settings/token-actions.ts": { createApiToken: { safe: own }, revokeApiToken: { safe: removes } },
   "app/(admin)/space-actions.ts": { switchSpace: { safe: one } },
-  "app/(auth)/login/actions.ts": { sendLink: { safe: "signs in" }, passwordLogin: { safe: "signs in" }, register: { safe: own } },
-  "app/onboarding/actions.ts": { createCompany: { safe: own }, skipCompany: { safe: own }, joinTeam: { safe: own } },
+  "app/(auth)/login/actions.ts": { sendLink: { safe: "signs in" }, passwordLogin: { safe: "signs in" }, register: { safe: own }, sendReset: { safe: "adds a link of its own" }, setNewPassword: { safe: "sets the password only while the link counts, and uses it up" } },
+  "app/onboarding/actions.ts": { createCompany: { safe: own }, skipCompany: { safe: own }, joinTeam: { safe: own }, changeAccount: { safe: "signs out" } },
   "app/api/slides/[id]/chat/route.ts": { POST: { case: "a slide the AI changes, chosen on a page that has moved on" } },
   "app/api/slides/[id]/files/route.ts": { POST: { safe: own }, PATCH: { safe: one }, DELETE: { safe: "takes one file off the project, and nothing changes when what becomes of it is not what the person was told (removed-file.test.ts); the slides, their numbers and the replies stay as they are" } },
   "app/api/pages/[id]/chat/route.ts": { POST: { safe: "createPageVersion refuses a base that is not current (save-errors.test.ts)" } },
   "app/api/mcp/route.ts": { POST: { case: "Claude's connector" }, DELETE: { safe: "saves nothing" } },
   "app/api/mcp/files/route.ts": { POST: { safe: own } },
+  "app/api/knowledge/route.ts": { POST: { safe: own } },
   "app/api/uploads/route.ts": { POST: { safe: own }, PUT: { safe: own } },
+  "app/api/account/confirm-email/route.ts": { POST: { safe: "changes the address only while the change the link was sent for is still the one waiting" } },
+  "app/api/account/first-link/route.ts": { POST: { safe: "sets the password only while the link and the account wait for it, and uses the link up" } },
   "app/p/[slug]/route.ts": { POST: { safe: "opens the link's gate for one reader" } },
   "app/p/[slug]/answers/route.ts": { POST: { safe: own } },
+  "app/p/[slug]/visit/route.ts": { POST: { safe: "counts a visit" } },
   "app/api/t/route.ts": { POST: { safe: "counts a visit" } },
 };
 /** Actions written inside a page: how many, all of which only call the ones above. */

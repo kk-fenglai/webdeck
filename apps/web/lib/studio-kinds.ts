@@ -40,7 +40,7 @@ const TAB_DIALOG: Record<string, DialogKey> = {
 };
 
 /** What an address says once: how something ended. */
-const ONCE = ["published", "restored", "done", "error"];
+const ONCE = ["published", "restored", "done", "untranslated", "error"];
 const opened = (kind: StudioKind, tab: string | null): DialogKey | null => {
   const dialog = TAB_DIALOG[tab ?? ""];
   return dialog && DIALOGS[kind].includes(dialog) ? dialog : null;

@@ -2,7 +2,7 @@
 import { msg, type Message } from "./i18n/errors";
 
 /**
- * An error with a reason for the person using WebDeck, `said`, which becomes a sentence where they read it. Every other
+ * An error with a reason for the person using Allpage, `said`, which becomes a sentence where they read it. Every other
  * error is unexpected: its message can quote SQL, page content or what was asked for, so nobody reads it and no log or record keeps it.
  */
 export class UserError extends Error {
@@ -50,6 +50,8 @@ const firstCode = (causes: Fields[]) => causes.map((x) => codeOf(x.code)).find((
 /** What the database server itself reported; drivers mark it with a severity. */
 const fromDatabase = (e: unknown) => chain(e).find((x) => "severity" in x && typeof x.code === "string" && /^[0-9A-Z]{5}$/.test(x.code));
 export const sqlState = (e: unknown) => fromDatabase(e)?.code as string | undefined;
+/** Whether a write failed because this unique constraint already holds the value. */
+export const alreadyTaken = (e: unknown, constraint: string) => sqlState(e) === "23505" && fromDatabase(e)?.constraint === constraint;
 /** Whether a write failed because what this foreign key points to is not there. */
 export const pointsNowhere = (e: unknown, constraint: string) => sqlState(e) === "23503" && fromDatabase(e)?.constraint === constraint;
 
@@ -82,9 +84,9 @@ function errorFields(e: unknown): Fields {
 
 /** What a log line says failed. A closed list, so no text made at run time fits; a new place to log from adds its own. */
 type Step =
-  | "AI call failed" | "AI is unavailable: OPENAI_API_KEY is not set" | "AI is unavailable: the provider rejected OPENAI_API_KEY (HTTP 401)"
-  | "chat turn" | "close pool" | "confirmation to the new sign-in address" | "connector" | "connector upload" | "delete stored file" | "failed" | "invite mail" | "logRun"
-  | "mail is not configured: RESEND_API_KEY is not set" | "name page" | "notice to the old sign-in address" | "notify" | "page doc" | "page image" | "pdf export"
+  | "AI call failed" | "AI state" | "AI is unavailable: OPENAI_API_KEY is not set" | "AI is unavailable: the provider rejected OPENAI_API_KEY (HTTP 401)"
+  | "chat turn" | "close pool" | "confirmation to the new sign-in address" | "connector" | "connector upload" | "delete stored file" | "failed" | "invite mail" | "invite refused" | "logRun"
+  | "mail is not configured: RESEND_API_KEY is not set" | "name page" | "notice to the old sign-in address" | "notify" | "page doc" | "page image" | "password reset" | "password reset mail" | "password tries" | "pdf export"
   | "release page lock" | "revalidate after page rename" | "sign-in";
 
 /** Where it failed: ids, names from our own code and numbers. */
@@ -114,11 +116,11 @@ export function logFailure(step: Step, ...failure: [] | [e: unknown, at?: At]) {
 }
 
 /** Logs a mail that was not sent, or may not have been: `why` is what sendEmail gives, and names no address. */
-export function logMail(step: Extract<Step, "confirmation to the new sign-in address" | "invite mail" | "notice to the old sign-in address">, why: string) {
+export function logMail(step: Extract<Step, "confirmation to the new sign-in address" | "invite mail" | "notice to the old sign-in address" | "password reset mail">, why: string) {
   logFailure(step, withCode(new Error("not sent, or may not have been"), why));
 }
 
-/** Prints a mail nobody can send, sign-in link included, for whoever runs WebDeck on their own machine. False on Vercel, whose log others can read. */
+/** Prints a mail nobody can send, sign-in link included, for whoever runs Allpage on their own machine. False on Vercel, whose log others can read. */
 export function printMail(mail: { to: string; subject: string; body: string }): boolean {
   if (process.env.VERCEL) {
     logFailure("mail is not configured: RESEND_API_KEY is not set");

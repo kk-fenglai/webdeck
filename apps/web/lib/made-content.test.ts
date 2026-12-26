@@ -1,5 +1,5 @@
 // What people put in slides and files reaches a browser without the viewer's account. The real routes answer a signed-in
-// admin, from a real database, with content that would leave a mark if it ran as WebDeck's own page.
+// admin, from a real database, with content that would leave a mark if it ran as Allpage's own page.
 import "next/dist/server/node-environment-baseline";
 import { migrated } from "./db/test-db";
 import test, { before } from "node:test";
@@ -46,7 +46,7 @@ async function get<P>(route: { GET(req: NextRequest, ctx: { params: Promise<P> }
   return workAsyncStorage.run({ route: path, incrementalCache: {} } as never, () => workUnitAsyncStorage.run(request as never, () => route.GET(new NextRequest(`http://localhost:3000${path}`, { headers }), { params: Promise.resolve(params) })));
 }
 
-/** The answer runs nothing in WebDeck's origin: it is sandboxed by its own header, without a way back to the origin. */
+/** The answer runs nothing in Allpage's origin: it is sandboxed by its own header, without a way back to the origin. */
 function assertSandboxed(res: Response) {
   const csp = res.headers.get("content-security-policy") ?? "";
   assert.match(csp, /(^|; )sandbox allow-scripts/);

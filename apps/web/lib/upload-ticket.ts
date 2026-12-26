@@ -31,7 +31,7 @@ export function refuseUpload(r: Partial<UploadRequest>): Message | null {
   return null;
 }
 
-/** What a signed PUT to WebDeck's own upload route may store (used when no object storage is configured). */
+/** What a signed PUT to Allpage's own upload route may store (used when no object storage is configured). */
 export type PutClaim = { key: string; type: string; size: number; exp: number };
 
 const enc = new TextEncoder();

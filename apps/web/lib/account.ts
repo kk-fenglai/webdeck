@@ -16,8 +16,9 @@ export function newEmailChange(now: Date): { token: string; hash: string; expire
 
 export type PendingEmail = { pendingEmail: string | null; pendingEmailExpires: Date | null };
 
-/** Whether a pending change found by its token hash can still be applied. */
-export function checkEmailChange(row: PendingEmail | undefined, now: Date): "ok" | "expired" | "invalid" {
-  if (!row?.pendingEmail || !row.pendingEmailExpires) return "invalid";
+/** Whether the change found by its token hash can still be applied. Once applied, only the hash is left. */
+export function checkEmailChange(row: PendingEmail | undefined, now: Date): "ok" | "changed" | "expired" | "invalid" {
+  if (!row) return "invalid";
+  if (!row.pendingEmail || !row.pendingEmailExpires) return "changed";
   return row.pendingEmailExpires.getTime() > now.getTime() ? "ok" : "expired";
 }

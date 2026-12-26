@@ -11,7 +11,7 @@ import { AppRouterContext, type AppRouterInstance } from "next/dist/shared/lib/a
 import { NextRequest } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
-import { knowledgeFiles, members, orgs, users } from "./db/schema";
+import { generations, knowledgeFiles, members, orgs, productCards, users } from "./db/schema";
 
 const WORKING = /being read|in the background|正在后台/i;
 const MINUTE = 60_000;
@@ -72,12 +72,14 @@ async function mount<P extends object>(Component: (props: P) => ReactNode, props
 const drawnAgain = () => new Promise((r) => setTimeout(r, 20));
 const file = (name: string, content = PRICES) => new File([content], name, { type: "text/csv" });
 /** The upload form with someone at it. A browser forgets the chosen files only when the file input is replaced. */
-async function openForm(o: { lose?: string[]; errorShown?: boolean; r?: AppRouterInstance } = {}) {
+async function openForm(o: { lose?: string[]; errorShown?: boolean; r?: AppRouterInstance; onSend?: (name: string) => unknown; cookies?: Record<string, string> } = {}) {
   const during: string[] = [];
   const form = await mount(UploadForm, { space: "org", errorShown: !!o.errorShown }, o.r);
   globalThis.fetch = (async (url: string, init: RequestInit) => {
     await drawnAgain();
     during.push(words(form.drawn()));
+    if (url === "/api/uploads") await o.onSend?.(JSON.parse(init.body as string).name);
+    if (url.startsWith("/api/knowledge")) return (await import("../app/api/knowledge/route")).POST(new NextRequest(`http://localhost:3000${url}`, { method: "POST", body: init.body }));
     if (url === "/api/uploads") return uploads.POST(new NextRequest("http://localhost:3000/api/uploads", { method: "POST", body: init.body }));
     if (o.lose?.includes((init.body as File).name)) throw new TypeError("Failed to fetch");
     return uploads.PUT(new NextRequest(url, { method: "PUT", body: await (init.body as File).arrayBuffer() }));
@@ -87,7 +89,7 @@ async function openForm(o: { lose?: string[]; errorShown?: boolean; r?: AppRoute
   const Real = globalThis.FormData;
   const button = () => find(form.drawn(), (e) => e.type === "button")!;
   return {
-    during, close: form.close, says: () => words(form.drawn()), button: () => ({ text: words(button()).trim(), off: !!button().props.disabled }),
+    during, close: form.close, leave: () => form.show(null), says: () => words(form.drawn()), button: () => ({ text: words(button()).trim(), off: !!button().props.disabled }),
     async choose(...files: File[]) {
       Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
       chosen = files; input = picker();
@@ -100,7 +102,7 @@ async function openForm(o: { lose?: string[]; errorShown?: boolean; r?: AppRoute
       const submit = (form.drawn() as ReactElement<{ onSubmit: (e: FormEvent) => Promise<void> }>).props.onSubmit;
       // outside act, which would hold back what the form draws meanwhile
       Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: false });
-      try { await actAs(who, () => submit({ preventDefault() {}, currentTarget: {} } as unknown as FormEvent)); await drawnAgain(); } finally { globalThis.FormData = Real; }
+      try { await actAs(who, () => submit({ preventDefault() {}, currentTarget: {} } as unknown as FormEvent), { cookies: o.cookies }); await drawnAgain(); } finally { globalThis.FormData = Real; }
     },
   };
 }
@@ -109,7 +111,7 @@ test("the button says uploading only while files are on their way, and the same 
   const f = await openForm();
   await f.choose(file("a.csv"), file("b.csv"));
   await f.click();
-  assert.ok(f.during.length === 4 && f.during.every((s) => /Uploading…/.test(s)), f.during.join("\n"));
+  assert.ok(f.during.length === 6 && f.during.every((s) => /Uploading…/.test(s)), f.during.join("\n"));
   assert.deepEqual(f.button(), { text: "Upload and extract", off: false });
   assert.deepEqual(await names(), ["a.csv", "b.csv"]);
   await f.click();
@@ -125,8 +127,61 @@ test("an upload the server does not answer: the button works again and the form 
   const broken = mock.method(db, "insert", (table: unknown) => { if (table === knowledgeFiles) throw new Error("MARK connection lost"); return insert(table); });
   try { await f.click().catch(() => {}); } finally { broken.mock.restore(); }
   assert.deepEqual(f.button(), { text: "Upload and extract", off: false });
-  assert.match(f.says(), /can.t tell whether the files arrived.*missing from the list/);
+  assert.match(f.says(), /a\.csv · We didn.t hear back, so we can.t tell whether this file arrived\. Refresh the page, and upload it again only if it isn.t in the list/);
   assert.doesNotMatch(f.says(), /MARK/);
+  await f.close();
+});
+
+test("three files and the server breaks off on the second: the first and the third are read to the end, and the second is named", async () => {
+  const listed: string[][] = [];
+  const f = await openForm({ onSend: async () => { listed.push(await names()); } });
+  await f.choose(file("a.csv"), file("b.csv"), file("c.csv"));
+  const insert = db.insert.bind(db) as (table: unknown) => { values: (row: { name?: string }) => unknown };
+  const broken = mock.method(db, "insert", (table: unknown) => {
+    const into = insert(table), values = into.values.bind(into);
+    return table === knowledgeFiles ? Object.assign(into, { values: (row: { name?: string }) => { if (row.name === "b.csv") throw new Error("MARK connection lost"); return values(row); } }) : into;
+  });
+  try { await f.click(); } finally { broken.mock.restore(); }
+  assert.deepEqual((await db.select().from(knowledgeFiles)).map((x) => [x.name, x.status, x.cardsExtracted]).sort(), [["a.csv", "ready", 1], ["c.csv", "ready", 1]]);
+  assert.match(f.says(), /b\.csv · We didn.t hear back/);
+  assert.doesNotMatch(f.says(), /[ac]\.csv · |MARK/);
+  assert.deepEqual(f.button(), { text: "Upload and extract", off: false });
+  assert.deepEqual(listed, [[], ["a.csv"], ["a.csv"]], "each file is handed over before the next one is sent");
+  await f.close();
+});
+
+test("the form says which file of how many is on its way, and that the page has to stay open", async () => {
+  const f = await openForm();
+  await f.choose(file("a.csv"), file("b.csv"));
+  await f.click();
+  const line = (i: number) => `Uploading file ${i} of 2. Keep this page open. If you close it, files not sent yet won't be uploaded.`;
+  assert.deepEqual(f.during.map((s) => [1, 2].filter((i) => s.includes(line(i)))), [[1], [1], [1], [2], [2], [2]]);
+  assert.doesNotMatch(f.says(), /Keep this page open/);
+  f.during.length = 0;
+  await f.choose(file("c.csv"));
+  await f.click();
+  assert.ok(f.during.length === 3 && f.during.every((s) => /Uploading\. Keep this page open\./.test(s) && !/ of 1/.test(s)), f.during.join("\n"));
+  await f.close();
+});
+
+test("the browser asks before the page is closed only while files are on their way", async () => {
+  const asks = () => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
+  const during: boolean[] = [];
+  const f = await openForm({ onSend: () => { during.push(asks()); } });
+  assert.equal(asks(), false);
+  await f.choose(file("a.csv"), file("b.csv", ""));
+  await f.click();
+  assert.deepEqual([during, asks()], [[true, true], false]);
+  await f.close();
+});
+
+test("someone who follows a link meanwhile: the other files still arrive, and nobody is taken back to this page", async () => {
+  const to: string[] = [], r = { ...router, replace: (href: string) => { to.push(href); } } as AppRouterInstance;
+  let left = false;
+  const f = await openForm({ errorShown: true, r, onSend: async (name) => { if (name === "b.csv") { left = true; await f.leave(); } } });
+  await f.choose(file("a.csv"), file("b.csv"), file("c.csv"));
+  await f.click();
+  assert.deepEqual([left, await names(), to], [true, ["a.csv", "b.csv", "c.csv"], []]);
   await f.close();
 });
 
@@ -176,9 +231,29 @@ test("the error of something done before leaves the page once an upload has arri
   assert.deepEqual(to, ["/knowledge"]);
 });
 
+test("the page is asked for again after each file, unless it would show another space by now, which stays the one that was chosen", async () => {
+  const { spaceCookie, SPACE_COOKIE } = await import("./spaces");
+  const { POST } = await import("../app/api/knowledge/route");
+  await db.insert(users).values({ id: "b", email: "b@example.com", lang: "en" });
+  await db.insert(members).values([{ orgId: "org", userId: "b", role: "admin" }, { orgId: "other", userId: "b", role: "admin" }]);
+  for (const [chosen, times] of [["org", 2], ["other", 0]] as const) {
+    let refreshed = 0;
+    const f = await openForm({ r: { ...router, refresh: () => { refreshed++; } } as AppRouterInstance, cookies: { [SPACE_COOKIE]: spaceCookie("b", chosen) } });
+    await f.choose(file("a.csv"), file("b.csv"));
+    await f.click("b");
+    const added = await db.select().from(knowledgeFiles);
+    assert.deepEqual([refreshed, added.map((x) => x.orgId)], [times, ["org", "org"]], chosen);
+    await db.delete(knowledgeFiles);
+    await f.close();
+  }
+  const ask = async (who: string) => (await actAs(who, () => POST(new NextRequest("http://localhost:3000/api/knowledge?space=org", { method: "POST", body: "{}" })))).value!.status;
+  assert.deepEqual([await ask("x"), await ask("nobody")], [403, 401]);
+});
+
 test("a file gone from storage before the server read it is named too", async () => {
-  const { value } = await actAs("a", async () => actions.addUploads("org", ["org/nothing/gone.csv"]));
-  assert.deepEqual(value, { missing: ["org/nothing/gone.csv"] });
+  const { POST } = await import("../app/api/knowledge/route");
+  const { value } = await actAs("a", () => POST(new NextRequest("http://localhost:3000/api/knowledge?space=org", { method: "POST", body: JSON.stringify({ key: "org/nothing/gone.csv" }) })));
+  assert.deepEqual([value!.status, await value!.json()], [400, { error: { code: "upload.missing" } }]);
 });
 
 test("whether files are being read is what their status says, whatever the address", async () => {
@@ -229,12 +304,12 @@ test("a file whose extraction was cut off is not called being extracted for ever
   assert.match(await screen(), WORKING);
 });
 
-test("a file waits for as long as the ones before it move on", async () => {
-  await add({ name: "second.pdf", kind: "pdf", status: "uploaded", updatedAt: new Date(Date.now() - 20 * MINUTE) });
-  const first = await add({ name: "first.pdf", kind: "pdf", status: "extracting", createdAt: new Date(Date.now() - 21 * MINUTE) });
-  assert.match(await screen(), /Queued/);
-  await db.update(knowledgeFiles).set({ updatedAt: new Date(Date.now() - 20 * MINUTE) }).where(eq(knowledgeFiles.id, first.id));
-  assert.doesNotMatch(await screen(), /Queued|Extracting…/);
+test("a file that waits is judged by itself: another one that moves does not make it wait for ever", async () => {
+  const waits = await add({ name: "second.pdf", kind: "pdf", status: "uploaded" });
+  await add({ name: "first.pdf", kind: "pdf", status: "extracting", createdAt: new Date(Date.now() - 21 * MINUTE) });
+  assert.match(await screen(), /second\.pdf.*Queued/);
+  await db.update(knowledgeFiles).set({ updatedAt: new Date(Date.now() - 20 * MINUTE) }).where(eq(knowledgeFiles.id, waits.id));
+  assert.match(await screen(), /second\.pdf.*Interrupted.*Re-extract.*first\.pdf.*Extracting…/);
 });
 
 test("a file that was cut off while it waited stays so when another is uploaded, and those who ask are told the same as the page", async () => {
@@ -338,4 +413,90 @@ test("only a member reads how a space's files are doing", async () => {
   const { GET } = await import("../app/api/knowledge/route");
   const ask = async (who: string) => (await actAs(who, () => GET(new NextRequest("http://localhost:3000/api/knowledge?space=org")))).value!.status;
   assert.deepEqual([await ask("a"), await ask("x"), await ask("nobody")], [200, 403, 401]);
+});
+
+/** Clicks a button of a file's row and keeps the work it leaves for after the answer, to run when the test says so. */
+const jobs: (() => Promise<unknown>)[] = [];
+async function press(action: "reextract" | "addColumnBack", fileId: string, column = "") {
+  const { workAsyncStorage } = await import("next/dist/server/app-render/work-async-storage.external");
+  const data = new FormData();
+  data.set("fileId", fileId);
+  data.set("column", column);
+  await actAs("a", () => {
+    (workAsyncStorage.getStore() as unknown as { afterContext: object }).afterContext = { after: (job: () => Promise<unknown>) => { jobs.push(job); } };
+    return actions[action]("org", data);
+  });
+}
+const table = (...models: string[]) => [{ page: 1, text: ["A1=Model | B1=Price", ...models.map((m, i) => `A${i + 2}=${m} | B${i + 2}=1180`)].join("\n") }];
+const stateOf = async (id: string) => (await db.select().from(knowledgeFiles).where(eq(knowledgeFiles.id, id)))[0];
+const modelsOf = async (id: string) => (await db.select().from(productCards).where(eq(productCards.fileId, id))).map((c) => c.model).sort();
+const extractions = async (id: string) => (await db.select().from(generations)).filter((g) => (g.input as { fileId?: string }).fileId === id).length;
+
+test("two clicks on extracting again run it once, one after the other and at the same moment; when it is done it can be run again", async () => {
+  jobs.length = 0;
+  const f = await add({ status: "ready", cardsExtracted: 1, pages: table("K-200") });
+  await press("reextract", f.id);
+  await press("reextract", f.id);
+  for (const job of jobs.splice(0)) await job();
+  assert.deepEqual([await extractions(f.id), await modelsOf(f.id)], [1, ["K-200"]]);
+  await Promise.all([press("reextract", f.id), press("reextract", f.id)]);
+  for (const job of jobs.splice(0)) await job();
+  assert.deepEqual([await extractions(f.id), await modelsOf(f.id)], [2, ["K-200"]]);
+});
+
+test("a file that waits or is being read is not extracted again, and one that ended or was cut off is", async () => {
+  jobs.length = 0;
+  const skipped = { code: "cards.skipped" as const, params: { columns: ["Cost"] } }, old = new Date(Date.now() - 10 * MINUTE);
+  for (const [row, starts] of [
+    [{ status: "uploaded" }, false], [{ status: "extracting" }, false], [{ status: "uploaded", updatedAt: old }, true], [{ status: "extracting", updatedAt: old }, true],
+    [{ status: "ready", cardsExtracted: 2 }, true], [{ status: "ready" }, true], [{ status: "failed" }, true],
+  ] as [Row, boolean][]) for (const action of ["reextract", "addColumnBack"] as const) {
+    const f = await add({ ...row, error: skipped });
+    await press(action, f.id, "Cost");
+    const now = await stateOf(f.id);
+    assert.deepEqual([jobs.splice(0).length, now.updatedAt > f.updatedAt], [starts ? 1 : 0, starts], `${action}: ${JSON.stringify(row)}`);
+  }
+});
+
+test("an extraction that comes back after another one took its file changes nothing, whether it worked or failed", async () => {
+  const { extractCardsForFile, takeFile } = await import("./ai/extract");
+  for (const fails of [false, true]) for (const first of ["old", "new"]) {
+    const f = await add({ pages: table("OLD-1", "OLD-2") });
+    const old = (await takeFile("org", f.id, "first"))!;
+    // the server gave up on it
+    old.file.updatedAt = new Date(Date.now() - 10 * MINUTE);
+    await db.update(knowledgeFiles).set({ updatedAt: old.file.updatedAt, pages: table("NEW-1") }).where(eq(knowledgeFiles.id, f.id));
+    if (fails) old.file.pages = null as never;
+    const next = (await takeFile("org", f.id, "again"))!;
+    if (first === "old") {
+      await extractCardsForFile(old);
+      assert.deepEqual([(await stateOf(f.id)).status, await modelsOf(f.id)], ["extracting", []]);
+    }
+    await extractCardsForFile(next);
+    if (first === "new") await extractCardsForFile(old);
+    const { status, cardsExtracted, error } = await stateOf(f.id);
+    assert.deepEqual([status, cardsExtracted, error, await modelsOf(f.id)], ["ready", 1, null, ["NEW-1"]], `${fails ? "failed" : "worked"}, ${first} first`);
+  }
+});
+
+test("a file deleted while it is read leaves no cards behind", async () => {
+  const { extractCardsForFile, takeFile } = await import("./ai/extract");
+  const f = await add({ pages: table("GONE-1") });
+  const run = (await takeFile("org", f.id, "first"))!;
+  const data = new FormData();
+  data.set("fileId", f.id);
+  await actAs("a", () => actions.deleteFile("org", data));
+  await extractCardsForFile(run);
+  assert.deepEqual((await db.select().from(productCards)).filter((c) => c.model === "GONE-1"), []);
+});
+
+test("cards that cannot be saved leave the ones from before in place", async () => {
+  const { extractCardsForFile, takeFile } = await import("./ai/extract");
+  const f = await add({ pages: table("K-200") });
+  await extractCardsForFile((await takeFile("org", f.id, "first"))!);
+  const run = (await takeFile("org", f.id, "again"))!;
+  // PostgreSQL takes no zero byte in a text
+  run.file.pages = table("K-300\u0000");
+  await extractCardsForFile(run);
+  assert.deepEqual([(await stateOf(f.id)).status, await modelsOf(f.id)], ["failed", ["K-200"]]);
 });

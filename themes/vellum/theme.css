@@ -1,5 +1,6 @@
 /* vellum theme — adapted from beautiful-html-templates "Vellum" (MIT): one periwinkle-navy field, warm yellow type,
  * italic Cormorant for every headline, a dusty-teal typed pin-note in the bottom-left corner of every slide */
+/* © 2026 Zara Zhang, MIT License, https://github.com/zarazhangrui/beautiful-html-templates */
 html[data-theme="vellum"] {
   --vl-navy: #2A3870;
   --vl-navy-deep: #1F2858;

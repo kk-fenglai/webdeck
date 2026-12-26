@@ -1,13 +1,19 @@
-import { and, desc, eq, gt } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { and, desc, eq, gt, ne, or, sql } from "drizzle-orm";
+import { db, withTransaction } from "@/lib/db";
 import { decks, members, notifications, notifyChannels, orgs, publications, users, visitors, visits } from "@/lib/db/schema";
 import { visitNumber } from "@/lib/analytics";
 import { sendEmail, type SendEnds } from "@/lib/email";
 import { mailHtml, mailLink, oneLine, robotLink, robotText } from "@/lib/markup";
 import { appUrl } from "@/lib/urls";
-import { postRobot, robotTarget } from "@/lib/webhook";
+import { postRobot, robotAddress, robotTarget } from "@/lib/webhook";
 
 export type NotifyKind = "first_open" | "repeat_open" | "click";
+
+/** Alerts one link sends in any hour: this many of openings, and as many of clicks. The visits are recorded all the same. */
+const ALERTS_PER_HOUR = 60;
+const LAST_ALERT = `一小时内已发了 ${ALERTS_PER_HOUR} 条提醒，后面的暂时不发，过一阵会自动恢复。没发的请到「谁看了」里查看。`;
+/** The recorded reason of an alert that was over the limit. */
+export const TOO_MANY = "too-many";
 
 const COUNTRY: Record<string, string> = { DE: "德国", US: "美国", GB: "英国", FR: "法国", ES: "西班牙", IT: "意大利", NL: "荷兰", AE: "阿联酋", SA: "沙特", BR: "巴西", MX: "墨西哥", JP: "日本", KR: "韩国", AU: "澳大利亚", CA: "加拿大", IN: "印度", RU: "俄罗斯", TR: "土耳其", PL: "波兰", VN: "越南", TH: "泰国", ID: "印尼", MY: "马来西亚", SG: "新加坡", PH: "菲律宾", EG: "埃及", ZA: "南非", NG: "尼日利亚", CN: "中国", HK: "中国香港", TW: "中国台湾" };
 export const countryName = (c?: string | null) => (c ? COUNTRY[c] ?? c : "未知地区");
@@ -15,6 +21,35 @@ const SOURCE: Record<string, string> = { wa: "WhatsApp", em: "邮件", qr: "二�
 
 /** An alert's record: why it failed, or null. One that may have arrived is recorded as failed too, with the reason telling them apart. */
 const RECORD: SendEnds<string | null> = { sent: () => null, notSent: (why) => why, unsure: (why) => why };
+
+type Channel = typeof notifyChannels.$inferSelect;
+
+/** Whether a person gets one org's alerts by mail: yes until they turn it off. `channels` are all of that org's, those turned off too. */
+export const mailAlertsOn = (channels: Channel[], userId: string) => !channels.some((c) => c.type === "email" && c.userId === userId && !c.enabled);
+
+/** Turns a person's mail alerts of one org on or off. Two clicks at once can have stored the switch twice, so every row of it is set. */
+export async function setMailAlerts(orgId: string, userId: string, enabled: boolean) {
+  const set = await db.update(notifyChannels).set({ enabled })
+    .where(and(eq(notifyChannels.orgId, orgId), eq(notifyChannels.userId, userId), eq(notifyChannels.type, "email"))).returning();
+  if (!set.length) await db.insert(notifyChannels).values({ orgId, userId, type: "email", enabled });
+}
+
+/**
+ * Who hears of a visit to this person's project: they themselves, by mail and their own robots, and the company's robots.
+ * Once they have left the company only its robots do, or its admins by mail when no robot of its can be sent to.
+ */
+async function recipients(orgId: string, ownerId: string) {
+  // One after the other. With the people read first, a removal in between would leave them here and their mail switch gone, which reads as on.
+  const channels = await db.select().from(notifyChannels).where(eq(notifyChannels.orgId, orgId));
+  const people = await db.select({ id: users.id, email: users.email }).from(members).innerJoin(users, eq(users.id, members.userId))
+    .where(and(eq(members.orgId, orgId), or(eq(members.userId, ownerId), eq(members.role, "admin"))));
+  const owner = people.find((p) => p.id === ownerId);
+  const robots = channels.flatMap(({ type, userId, enabled, config: { webhook } }) =>
+    type !== "email" && enabled && webhook && (!userId || userId === owner?.id) ? [{ type, webhook }] : []);
+  const toAdmins = !owner && !robots.some((r) => robotAddress(r.type, r.webhook));
+  const readers = owner ? [owner] : toAdmins ? people : [];
+  return { robots, toAdmins, mails: readers.flatMap((p) => (p.email && mailAlertsOn(channels, p.id) ? [p.email] : [])) };
+}
 
 /** Sends "your proposal (or page) was opened / clicked" alerts for one visit. Called from after() so it never blocks the beacon. */
 export async function notifyVisit(opts: { publicationId: string; visitId: string; visitorId: string; kind: NotifyKind; action?: string }) {
@@ -44,39 +79,58 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
     }
   }
 
-  const { headline, lines, link, linkLabel } = visitAlert({ kind: opts.kind, action: opts.action, deck, visit, visitor, number });
+  const { robots, mails, toAdmins } = await recipients(org.id, owner.id);
+  if (!robots.length && !mails.length) return;
 
-  // channels: owner's email (default on) + any wecom/dingtalk webhooks for the owner or the whole org
-  const channels = await db.select().from(notifyChannels).where(and(eq(notifyChannels.orgId, org.id), eq(notifyChannels.enabled, true)));
-  const mine = channels.filter((c) => !c.userId || c.userId === owner.id);
-  const emailOff = channels.some((c) => c.type === "email" && c.userId === owner.id && !c.enabled);
+  // One place in the hour is taken before anything is sent, one alert at a time, so alerts at the same moment cannot
+  // pass the limit together. All rows of one alert carry the same time, however many channels it goes to.
+  const place = await withTransaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${"alerts:" + pub.id}))`);
+    const at = new Date();
+    const [{ sent }] = await tx.select({ sent: sql<number>`count(distinct (${notifications.visitId}, ${notifications.kind}, ${notifications.createdAt}))::int` }).from(notifications)
+      .where(and(eq(notifications.publicationId, pub.id), ne(notifications.status, "skipped"), gt(notifications.createdAt, new Date(at.getTime() - 60 * 60_000)),
+        opts.kind === "click" ? eq(notifications.kind, "click") : ne(notifications.kind, "click")));
+    const full = sent >= ALERTS_PER_HOUR;
+    const [row] = await tx.insert(notifications).values({
+      orgId: org.id, publicationId: pub.id, visitorId: visitor.id, visitId: visit.id, kind: opts.kind, channel: "-", createdAt: at,
+      ...(full ? { status: "skipped" as const, error: TOO_MANY } : { status: "failed" as const, error: "not finished" }),
+    }).returning({ id: notifications.id });
+    return { id: row.id, at, full, last: sent === ALERTS_PER_HOUR - 1 };
+  });
+  if (place.full) return;
+
+  const { headline, lines, link, linkLabel } = visitAlert({ kind: opts.kind, action: opts.action, deck, visit, visitor, number });
+  if (place.last) lines.push(LAST_ALERT);
+
+  const mailLines = toAdmins
+    ? [...lines, `${deck.kind === "page" ? "这个页面" : "这份幻灯片"}是 ${owner.name?.trim() || owner.email} 做的，这位同事已不在公司，所以提醒发给管理员。`]
+    : lines;
   const tasks: Promise<void>[] = [];
 
-  if (!emailOff && owner.email) {
-    tasks.push(record("email", owner.email, async () => {
+  for (const to of mails) {
+    tasks.push(record("email", to, async () => {
       return sendEmail({
-        to: owner.email!, subject: `${headline} · ${deck.title}`,
+        to, subject: `${headline} · ${deck.title}`,
         // theme-lint:off — reminder email HTML
-        html: mailHtml`<div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto;padding:24px"><p style="font-size:13px;color:#666">WebDeck 提醒</p><h2 style="font-weight:500;margin:0 0 12px">${headline}</h2>${lines.map((l) => mailHtml`<p style="margin:4px 0;color:#333">${l}</p>`)}<p style="margin-top:20px">${mailLink(link, "display:inline-block;background:#111;color:#fff;padding:10px 18px;border-radius:99px;text-decoration:none", linkLabel)}</p></div>`,
+        html: mailHtml`<div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto;padding:24px"><p style="font-size:13px;color:#666">Allpage 提醒</p><h2 style="font-weight:500;margin:0 0 12px">${headline}</h2>${mailLines.map((l) => mailHtml`<p style="margin:4px 0;color:#333">${l}</p>`)}<p style="margin-top:20px">${mailLink(link, "display:inline-block;background:#111;color:#fff;padding:10px 18px;border-radius:99px;text-decoration:none", linkLabel)}</p></div>`,
         // theme-lint:on
-        text: [headline, ...lines].map(oneLine).concat(link).join("\n"),
+        text: [headline, ...mailLines].map(oneLine).concat(link).join("\n"),
       }, RECORD);
     }));
   }
-  for (const c of mine) {
-    const { type, config: { webhook } } = c;
-    if (type === "email" || !webhook) continue;
+  for (const { type, webhook } of robots) {
     const body = type === "wecom"
       ? robotText`${lines.map((l) => robotText`> ${l}\n`)}${robotLink(link, linkLabel)}`
       : robotText`${lines.map((l) => robotText`- ${l}\n`)}\n${robotLink(link, linkLabel)}`;
     tasks.push(record(type, robotTarget(type, webhook), () => postRobot(type, webhook, { title: headline, body }, RECORD)));
   }
   await Promise.all(tasks);
+  await db.delete(notifications).where(eq(notifications.id, place.id));
 
   /** Sends one alert and records it; `send` returns why it failed, or null. */
   async function record(channel: string, target: string, send: () => Promise<string | null>) {
     const error = await send();
-    await db.insert(notifications).values({ orgId: org.id, publicationId: pub.id, visitorId: visitor.id, visitId: visit.id, kind: opts.kind, channel, target: target.slice(0, 80), status: error ? "failed" : "sent", error });
+    await db.insert(notifications).values({ orgId: org.id, publicationId: pub.id, visitorId: visitor.id, visitId: visit.id, kind: opts.kind, channel, target: target.slice(0, 80), status: error ? "failed" : "sent", error, createdAt: place.at });
   }
 }
 
