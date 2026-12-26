@@ -22,7 +22,7 @@ export function BlockedNote({ blocked }: { blocked: Blocked[] }) {
     <div role="status" className="note-warn">
       {t("这个网页用到了 Allpage 不允许的内容，发布后这些部分不会正常工作：")}
       <ul className="mt-1 list-disc space-y-1 pl-5 font-normal">
-        {blocked.map((b) => <li key={b.kind}>{says[b.kind]}{b.from.length > 0 && <span className="break-all text-muted"> ({b.from.join(lang === "zh" ? "、" : ", ")})</span>}</li>)}
+        {blocked.map((b) => <li key={b.kind}>{says[b.kind]}{b.from.length > 0 && <span className="break-words text-muted"> ({b.from.join(lang === "zh" ? "、" : ", ")})</span>}</li>)}
       </ul>
       <p className="mt-1 font-normal">{t("可以让你的 AI 把样式、脚本和图片都写进同一个 HTML 文件，再重新粘贴。")}</p>
     </div>
