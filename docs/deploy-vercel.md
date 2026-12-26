@@ -22,7 +22,7 @@
 1. 在 Neon 新建一个项目，地域选择和 Vercel 函数相同或相近的地区。
 2. 复制连接串（Connection string），选 pooled 那一种。它就是 `DATABASE_URL`。
 
-不用手动建表。每次在 Vercel 上构建时，`npm run build` 会先执行数据库迁移。地址里含 `neon.tech` 时，代码会自动改用 Neon 的驱动。
+不用手动建表。在 Vercel 上构建正式站时，`npm run build` 会先执行数据库迁移。预览部署默认不迁移，见「预览部署和数据库」。地址里含 `neon.tech` 时，代码会自动改用 Neon 的驱动。
 
 ## 2. R2：建存储桶
 
@@ -53,10 +53,11 @@
    git push origin origin/main:refs/heads/production
    ```
 
-   要在导入之前建。导入以后 Vercel 先把 `main` 当正式分支，这时再推 `production`，可能得到一次预览部署，还会改预览环境的数据库。
+   要在导入之前建。导入以后 Vercel 先把 `main` 当正式分支，这时再推 `production`，可能得到一次预览部署。这是推断，没有试过。
 2. **Root Directory 选 `apps/web`。** 框架会自动识别为 Next.js。
 3. 函数地域（Settings → Functions → Region）选和 Neon 相同的地区。
-4. 在 Settings → Environment Variables 里填：
+4. 在 Settings → Environment Variables 里填。每个变量都要选用在哪个环境：**`DATABASE_URL`、`AUTH_SECRET` 和所有 `S3_` 开头的变量，正式的值只选 Production，不选 Preview。** Preview 要用的话，另外填单独的测试库和测试存储桶。导入时就填好的变量，也到这里核对一遍。
+
 
    | 变量 | 值 |
    |---|---|
@@ -70,9 +71,11 @@
    | `RESEND_API_KEY`、`EMAIL_FROM` | 发信用 |
    | `S3_ENDPOINT`、`S3_BUCKET`、`S3_REGION`、`S3_ACCESS_KEY_ID`、`S3_SECRET_ACCESS_KEY` | 第 2 步的 R2 信息，`S3_REGION` 填 `auto` |
 
+   **勾上 Enable access to System Environment Variables**（在同一个页面）。构建时靠 Vercel 给的 `VERCEL` 和 `VERCEL_ENV` 分清正式站和预览。官方文档写的是勾上才提供这些变量。没勾时，预览可能被当成不在 Vercel 上，照样执行数据库迁移。
+
    不要填 `WEBDECK_AI_MOCK` 和 `CHROMIUM_PATH`。在 Vercel 上，导出 PDF 会自动使用 `@sparticuz/chromium`。
 
-5. 点 **Deploy**，完成第一次部署。然后把正式分支从 `main` 改成 `production`：**Settings** → **Environments** → **Production**，在 **Branch Tracking** 里把 `main` 改成 `production`，点 **Save**。以后只有 `production` 分支更新才会部署，见「更新正式站」。
+5. 点 **Deploy**，完成第一次部署。然后把正式分支从 `main` 改成 `production`：**Settings** → **Environments** → **Production**，在 **Branch Tracking** 里把 `main` 改成 `production`，点 **Save**。以后更新 `production` 分支就会部署正式站，见「更新正式站」。
 
 `NEXT_PUBLIC_APP_URL` 是在构建时写进页面的。改了域名，要重新部署一次才会生效（对正式站当前那一次部署点 **Redeploy**）。
 
@@ -88,17 +91,17 @@
 
 ## 更新正式站
 
-合并 PR，代码只进 `main`，不检查，也不上线。主人说“正式上线”以后，在 `main` 上检查一次，绿了才把 `production` 分支更新到那个提交，由 Vercel 自动部署。`apps/web/vercel.json` 只让 `production` 自动部署，其他分支都不自动部署。
+合并 PR，代码只进 `main`，不检查，也不上线。主人同意上线以后，在 `main` 上检查一次，绿了才把 `production` 分支更新到那个提交，由 Vercel 自动部署。`apps/web/vercel.json` 只让 `production` 自动部署。这份文件管不到没有它的旧分支，见「预览部署和数据库」。
 
 下面的步骤由产品体验官做。Vercel 的正式分支（Production Branch）必须是 `production`，新建一套时的设置见「3. Vercel：建项目」。
 
-**不要手动部署 `main` 或别的分支来上线。** 得到的只是预览，不是正式站，还可能改预览环境的数据库。
+**不要手动部署 `main` 或别的分支来上线。** 得到的只是预览，不是正式站。
 
 **部署正式站会自动改数据库。** 构建网站之前，会先执行还没执行过的数据库迁移。所以即使后面构建失败、网站还是旧版，数据库也可能已经改了。
 
 ### 上线步骤
 
-1. **主人说“正式上线”。** 没有这句话就不开始。
+1. **主人说“正式上线”，或者对普通改动说“合并并上线”。** 没有就不开始。两种说法都要等下面的检查绿了才上线。
 2. **在 `main` 最新的提交上跑一次检查。** 先记下 [main 最上面那个提交](https://github.com/kk-fenglai/webdeck/commits/main) 的编号，再运行 `gh workflow run check.yml --ref main`。也可以在 [check 页面](https://github.com/kk-fenglai/webdeck/actions/workflows/check.yml) 点 **Run workflow**，分支选 `main`。
 3. **核对检查结果。** 那次运行的提交编号和记下的一样，并且是绿的。`main` 又有新的合并，就从第 2 步重来。
 4. **列出这次会上线什么。** 从上次上线到这个提交之间，新增了哪些 PR、有没有数据库迁移：
@@ -109,7 +112,7 @@
    git diff --stat origin/production <提交编号> -- apps/web/drizzle
    ```
 
-   涉及数据库、登录、收费的，先再问一次主人，得到同意才继续。有数据库迁移的，把那个 PR 说明里的内容一起告诉主人：改了什么、旧版网站能不能照常运行、怎么退回。上次上线后退回过的话，正式站比 `production` 分支旧，要从正式站当前的那个提交开始列。
+   涉及数据库、登录、收费的，不管主人说的是哪一句，都先再问一次，得到同意才继续。有数据库迁移的，把那个 PR 说明里的内容一起告诉主人：改了什么、旧版网站能不能照常运行、怎么退回。上次上线后退回过的话，正式站比 `production` 分支旧，要从正式站当前的那个提交开始列。
 5. **把 `production` 快进到这个提交。** 写完整的提交编号，不写 `main`，免得把刚合并、没检查过的代码带上去：
 
    ```bash
@@ -130,12 +133,12 @@
 
 第一次自动部署成功以后，这一节就可以删。
 
-`production` 分支现在的 `apps/web/vercel.json` 还关着所有自动部署。所以在带新 `vercel.json` 的提交推上去之前，推 `production` 应该不会自动部署。
+`production` 分支已经建好，Vercel 的正式分支也已经改成它。还没有试过的是，推 `production` 以后 Vercel 会不会自动部署。所以「上线步骤」的第 6 步先这样做：
 
-这时要上线，仍然照「上线步骤」做，只有第 6 步不同。推完 `production`，先看 **Deployments**：
-
-- **已经有这个提交的新正式部署**，就等它完成，不要再手动部署一次。带着新 `vercel.json` 的那次上线，可能就是这样。这是推断，没有试过。
-- **没有**，才手动部署 `production` 分支：**Deployments** → **Create Deployment**，填 `production`。然后照第 6 步核对。
+1. 推完 `production`，在 **Deployments** 里找提交编号相同的部署。
+2. **有，** 不管是在排队、在构建还是已经成功，就用这一次，不再手动建。
+3. **没有，** 先查原因：Vercel 的正式分支是不是 `production`，推上去的那个提交里 `apps/web/vercel.json` 有没有让 `production` 部署。查清以后，再手动部署 `production` 分支：**Deployments** → **Create Deployment**，填 `production`。
+4. 照第 6 步核对，环境要是 **Production**，提交编号要和推上去的一样。
 
 ### 出问题时退回上一版
 
@@ -148,13 +151,26 @@
 
 **退回之后再部署：** 退回后，Vercel 不再把新的正式部署自动接到正式网址。修好的代码合并到 `main` 后，照「上线步骤」把 `production` 快进到新的提交，不要把 `production` 往回推。部署完是 **Staged**，请主人再到项目首页的 **Production Deployment** 那一块点 **Manage**，选新的那次部署，点 **Confirm**。以后就恢复正常。
 
-### 预览部署也会改数据库
+### 预览部署和数据库
 
-分支里有现在这份 `apps/web/vercel.json` 的话，`production` 以外的都不会自动部署。还没并入最新 `main` 的旧分支可能没有这个文件，推送时仍可能产生预览部署。手动部署这些分支（**Deployments** → **Create Deployment**，填分支名），得到的是预览，不影响正式网址。Vercel 的文档没有明说关掉自动部署的分支还能不能这样部署，没有试过。但只要预览环境设了 `DATABASE_URL`，预览部署也会执行那个分支里的数据库迁移。请先在 Settings → Environment Variables 里核对 Preview 用的是哪个数据库。**不要用预览部署去试带数据库改动的分支**，除非已经确认它连的是单独的测试库。
+**哪些分支会有预览部署。** 分支里有现在这份 `apps/web/vercel.json` 的话，只有 `production` 自动部署。下面几种仍然可能产生预览部署：
+
+- 还没并入最新 `main` 的旧分支，里面可能没有这个文件，一推送就部署。
+- 别人从 fork 开的 PR，得到放行以后。
+- 手动部署一个分支：**Deployments** → **Create Deployment**，填分支名。关掉自动部署的分支还能不能这样部署，Vercel 的文档没有明说，没有试过。
+
+**预览部署默认不改数据库。** 在 Vercel 上，只有正式环境的构建会执行迁移，预览会跳过，并在构建日志里写明原因。旧分支里没有这道保护，有 `DATABASE_URL` 就会迁移。所以正式的 `DATABASE_URL` 只能选 Production，不能只靠这道保护。
+
+**要用预览，就给它单独的测试库。** 在 Settings → Environment Variables 里只为 Preview 填：
+
+- `DATABASE_URL`：单独的测试库。不填的话，预览会构建失败。
+- `PREVIEW_MIGRATE`：填 `1`，预览构建时就会对这个测试库执行迁移。其他值都不算。**这个库不是单独的测试库，就不要填。**
+
+构建日志说没有 `VERCEL_ENV` 并失败时，去勾上「3. Vercel：建项目」里说的系统变量，再重新部署。
 
 ## 检查清单
 
-第一次上线前走一遍。用预览部署来走的话，要手动部署那个分支，并先看上面的「预览部署也会改数据库」：
+第一次上线前走一遍。用预览部署来走的话，先照上面的「预览部署和数据库」给 Preview 填单独的测试库并让它迁移，再手动部署那个分支：
 
 - 新建一份汇报，在对话框里上传一个超过 5 MB 的文件（比如一份大 Excel），能正常读取。
 - 在知识库上传文件，能出现在列表里。

@@ -38,7 +38,8 @@ What the user's words allow:
 
 - “合并”: merge into `main`. That checks nothing and releases nothing.
 - “正式上线”: release what is on `main`. The check runs once, by hand, and only a green commit goes to `production`, which Vercel deploys.
-- “合并并上线”: both, for ordinary changes. For the database, sign-in or charging, a yes covers the merge only: ask again before the release.
+- “合并并上线”: both, for ordinary changes, and only a green commit here too.
+- For the database, sign-in or charging, a yes covers the merge only, whichever words it came in: 产品体验官 asks again before the release.
 - Never force push, and never delete a branch without the user's answer.
 
 Every PR description has these four lines: 测试结果 (tests), 走查结果 (walk), 复审结论 (review), 没测到什么 (what was not tested).
