@@ -57,7 +57,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
-        part: [table light dark monochrome, table signal emerald-editorial, table cartesian blue-professional, table vellum biennale-yellow, table cobalt-grid, table vault, "table vault#f5d76e", "table vault#5b1a2e", "table vault#fbfaf6"]
+        part: [table light dark, table monochrome, table signal, table emerald-editorial, table cartesian, table blue-professional, table vellum, table biennale-yellow, table cobalt-grid, table vault, "table vault#f5d76e", "table vault#5b1a2e", "table vault#fbfaf6"]
         include:
           - { browser: chromium, part: same light dark monochrome }
           - { browser: chromium, part: same signal emerald-editorial cartesian }
