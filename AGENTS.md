@@ -1,14 +1,40 @@
 # Allpage
 
-## How work is split (decided by the user, 2026-12-19)
+## How work is split (decided by the user, 2026-12-27)
 
-- The main checkout (the folder that has the branch `main`, `<main checkout>` below) is for discussing requirements only. The session there does not change code.
-- A new feature or a larger change gets its own branch and Orca worktree, named `<type>-<desc>` with branch `<type>/<desc>` (e.g. `feat-mcp-free-page` / `feat/mcp-free-page`), with an agent started in it:
+Who does what:
+
+- **主人** (the user) decides what gets fixed, whether a PR may be merged, and when to release.
+- **产品体验官** tries the product and gives the user a table of problems. It sends a new worker to review each PR, gives the user the table of PRs that wait for a merge, and merges after the user's yes. When the user says “正式上线”, it follows the steps in `docs/deploy-vercel.md` and then checks the live site. It writes no code. Nobody else merges or pushes `production`.
+- **Allpage 主会话** (the session in the main checkout, the folder that has the branch `main`) turns what the user agreed to into tasks: it writes the brief, sets the risk level and sends a worker. The user's own feature ideas start here. It changes no code and does not merge.
+- **The worker that writes code** changes its own branch only. It first writes a test that shows the problem, then the fix. It runs only the related tests locally, pushes when all is done, and opens a draft PR. It neither reviews its own code nor merges.
+- **The worker that reviews** is new for each PR and changes nothing. It asks whether the cause is fixed at its source and whether more was changed than needed, then goes through the original problem again.
+
+Where work happens:
+
+- Whatever changes a file has its own branch and Orca worktree, small changes too. The worktree is named `<type>-<desc>`, the branch `<type>/<desc>` (e.g. `feat-mcp-free-page` / `feat/mcp-free-page`):
   `orca worktree create --name <type>-<desc> --branch <type>/<desc> --agent claude --prompt "<requirements>"`
-- A small read or write change (a question that needs digging, a copy or style tweak, a one-file fix) goes to a sub-chat: a new agent in the main workspace, not the main session itself:
-  `orca agent launch --agent claude --worktree path:<main checkout> --prompt "<task>"`
-- Agents already working in a worktree or sub-chat do their task there and never dispatch again.
-- Never merge, push or delete branches without the user's answer. A push or merge to `main` only reaches GitHub: automatic deployments are off (`apps/web/vercel.json`), and the user deploys production by hand (`docs/deploy-vercel.md`).
+- A question that only needs reading can go to an agent in the main checkout:
+  `orca agent launch --agent claude --worktree path:<main checkout> --prompt "<question>"`
+- Agents already working in a worktree or on such a question do their task there and never dispatch again. Only 产品体验官 and the main session send workers.
+
+From code to a merge. A step that fails stops the ones after it:
+
+1. Code and tests, pushed once as a draft PR.
+2. The GitHub check is green.
+3. Only when the interface changed: a walk through the changed pages, and no others.
+4. The review. If the code changes after it, the check runs again and the review looks at the new part only. After two refusals, ask the user.
+5. The table of PRs that wait for a merge, and the user's yes.
+6. The merge.
+
+What the user's words allow:
+
+- “合并”: merge into `main`. That checks nothing and releases nothing.
+- “正式上线”: release what is on `main`. The check runs once, by hand, and only a green commit goes to `production`, which Vercel deploys.
+- “合并并上线”: both, for ordinary changes. For the database, sign-in or charging, a yes covers the merge only: ask again before the release.
+- Never force push, and never delete a branch without the user's answer.
+
+Every PR description has these four lines: 测试结果 (tests), 走查结果 (walk), 复审结论 (review), 没测到什么 (what was not tested).
 
 ## Running the tests
 

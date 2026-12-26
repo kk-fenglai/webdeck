@@ -65,7 +65,7 @@
 
    不要填 `WEBDECK_AI_MOCK` 和 `CHROMIUM_PATH`。在 Vercel 上，导出 PDF 会自动使用 `@sparticuz/chromium`。
 
-5. 点 **Deploy**，完成第一次部署。以后推送和合并都不会自动部署，见「更新正式站」。
+5. 点 **Deploy**，完成第一次部署。然后把 Production Branch 改成 `production`，做法见「第一次切换到 production 分支」的第 3 步。以后只有 `production` 分支更新才会部署，见「更新正式站」。
 
 `NEXT_PUBLIC_APP_URL` 是在构建时写进页面的。改了域名，要重新部署一次才会生效（对正式站当前那一次部署点 **Redeploy**）。
 
@@ -79,42 +79,71 @@
 2. 在「设置」里邀请同事。对方要用收到邀请的邮箱登录，邀请 7 天内有效；邮件没发出去时，管理员可以复制链接转给对方。
 3. 要让 AI 应用接入，在「设置」里生成访问令牌，接口地址是 `https://你的域名/api/mcp`，详见 `docs/connect-ai-apps.md`。
 
-## 更新正式站（手动部署）
+## 更新正式站
 
-推送代码、合并 PR 都只到 GitHub，不会部署。`apps/web/vercel.json` 关掉了所有分支的自动部署，包括 `main`。还没并入最新 `main` 的旧分支没有这个文件，推送时可能仍会产生预览部署。正式站什么时候更新，由你在 Vercel 后台决定。
+合并 PR，代码只进 `main`，不检查，也不上线。主人说“正式上线”以后，在 `main` 上检查一次，绿了才把 `production` 分支更新到那个提交，由 Vercel 自动部署。`apps/web/vercel.json` 只让 `production` 自动部署，其他分支都不部署。
+
+下面的步骤由产品体验官做。第一次用之前，先完成「第一次切换到 production 分支」。
 
 **部署正式站会自动改数据库。** 构建网站之前，会先执行还没执行过的数据库迁移。所以即使后面构建失败、网站还是旧版，数据库也可能已经改了。
 
-### 部署前看三件事
+### 上线步骤
 
-1. **记下要部署的是哪个提交。** 打开 [main 的提交列表](https://github.com/kk-fenglai/webdeck/commits/main)，就是最上面那个。记下右边的 7 位编号，比如 `789c141`。
-2. **手动跑一次检查，绿了才部署。** 合并到 `main` 以后不会自动检查，所以每次上线前都要跑，一般要几分钟。
-   1. 打开 [check 页面](https://github.com/kk-fenglai/webdeck/actions/workflows/check.yml)，点右边的 **Run workflow**。
-   2. 分支选 `main`，再点绿色的 **Run workflow**。
-   3. 等几秒，刷新页面，点开列表最上面新出现的那一次。
-   4. 对编号：里面显示的 7 位提交编号，要和第 1 条记下的一样。不一样就是 `main` 又变了，从第 1 条重来。
-   5. 等它跑完。绿色的勾才可以部署。红叉就不上线，先把问题查清楚。
-   6. 部署前再看一眼 `main` 的提交列表。最上面如果已经不是这个编号，说明又有新的合并，从第 1 条重来。
-3. **有没有数据库改动。** 打开 [数据库迁移的提交列表](https://github.com/kk-fenglai/webdeck/commits/main/apps/web/drizzle)。上次部署之后有新的提交，就是有。先看那个 PR 说明的开头，里面写了改什么、旧版网站能不能照常运行、怎么退回。看不明白就先问清楚再部署。
+1. **主人说“正式上线”。** 没有这句话就不开始。
+2. **在 `main` 最新的提交上跑一次检查。** 先记下 [main 最上面那个提交](https://github.com/kk-fenglai/webdeck/commits/main) 的编号，再运行 `gh workflow run check.yml --ref main`。也可以在 [check 页面](https://github.com/kk-fenglai/webdeck/actions/workflows/check.yml) 点 **Run workflow**，分支选 `main`。
+3. **核对检查结果。** 那次运行的提交编号和记下的一样，并且是绿的。`main` 又有新的合并，就从第 2 步重来。
+4. **列出这次会上线什么。** 从上次上线到这个提交之间，新增了哪些 PR、有没有数据库迁移：
 
-### 部署
+   ```bash
+   git fetch origin
+   git log --first-parent --oneline origin/production..<提交编号>
+   git diff --stat origin/production <提交编号> -- apps/web/drizzle
+   ```
 
-1. 打开 Vercel，选这个项目，点左边的 **Deployments**。
-2. 点 **Create Deployment**。
-3. 填 `main`，部署 `main` 上最新的代码。
-4. 点 **Create Deployment**，等它构建完。
+   涉及数据库、登录、收费的，先再问一次主人，得到同意才继续。有数据库迁移的，把那个 PR 说明里的内容一起告诉主人：改了什么、旧版网站能不能照常运行、怎么退回。上次上线后退回过的话，正式站比 `production` 分支旧，要从正式站当前的那个提交开始列。
+5. **把 `production` 快进到这个提交。** 写完整的提交编号，不写 `main`，免得把刚合并、没检查过的代码带上去：
 
-第一次这样做时留意：Vercel 的文档没有明说关掉自动部署后这个按钮照常可用。如果它不让部署，正式站不受影响，还是旧版，先停下来问，不要改别的设置。
+   ```bash
+   git push origin <完整提交编号>:refs/heads/production
+   ```
 
-不要用 **Redeploy** 来上新代码。它重新构建你选中的那一次旧部署，不会去拿 `main` 的最新代码。只改了环境变量或域名、代码不变时才用它，选正式站当前那一次部署。
+   只能快进。GitHub 拒绝这次推送，就是不能快进，停下来。绝不 force push。
+6. **等 Vercel 部署成功。** 在 Vercel 的 **Deployments** 里点开这次部署，四样都要对：环境是 **Production**，提交编号和推上去的一样，状态是 **Ready**，标着 **Current**。如果是 **Staged**，还没有上线，见下面「退回之后再部署」。进不了 Vercel 后台，就请主人看。
+7. **到正式站走一遍这次改过的地方。** 打开正式网址，刷新，登录，打开一份已有的页面，再逐个看这次改的地方，把结果告诉主人。
 
-### 确认已经是新版
+**检查是红的、不能快进、环境不是 Production、部署失败，都停下来告诉主人。** 部署失败时，正式网址仍是旧版，但数据库可能已经改了。这次带数据库迁移的，先确认旧版还能正常使用，再处理失败。
 
-1. 在 **Deployments** 里点开刚才那次部署，环境是 **Production**，提交编号和你记下的一样，状态是 **Ready**。如果环境是 **Preview**，正式站没有更新，先停下来问。
-2. 它标着 **Current**，表示正式网址已经指向它。如果是 **Staged**，还没有上线，见下面「退回之后再部署」。
-3. 打开正式网址，刷新，登录，打开一份已有的页面，再看一眼这次改的地方。
+只改了 Vercel 的环境变量或域名、代码不变时，不走上面的步骤：对正式站当前那一次部署点 **Redeploy**。它只重新构建那一次的代码，不能用来上新代码。
 
-构建失败时，正式网址仍是旧版。这次如果带数据库改动，先确认旧版还能正常使用，再处理失败。
+仓库现在是公开的。以后改回私有时要注意：Vercel 免费版只部署账号主人本人的提交，别人的提交推上去也不会部署。
+
+### 第一次切换到 production 分支
+
+只做一次，**次序不能反**。Vercel 还把 `main` 当正式分支时，就把带新 `vercel.json` 的提交推到 `production`，得到的是一次预览部署，还会按预览环境的 `DATABASE_URL` 改数据库。
+
+1. **主人：找到正式站现在是哪个提交。** 打开 Vercel，选这个项目，点左边的 **Deployments**，找到标着 **Current** 的那一次，把它的提交编号告诉产品体验官。
+2. **产品体验官：用这个提交建 `production` 分支。** 先核对两件事，有一件不对就停下来：
+
+   ```bash
+   git fetch origin
+   git merge-base --is-ancestor <提交编号> origin/main && echo 在 main 上
+   git show <提交编号>:apps/web/vercel.json
+   ```
+
+   第二条要显示“在 main 上”，不然以后不能快进。第三条里要有 `"deploymentEnabled": false`。都对，再建：
+
+   ```bash
+   git push origin <完整提交编号>:refs/heads/production
+   ```
+
+   这一步应该不会引起部署，因为那个提交里的 `vercel.json` 关掉了所有分支的自动部署。这是推断，Vercel 的文档没有明说它看的是哪个提交里的文件。推完请主人看一眼 **Deployments**，有新的部署就停下来。
+3. **主人：把正式分支改成 `production`。**
+   1. 在 Vercel 的这个项目里，点 **Settings**，再点 **Environments**。
+   2. 点 **Production**，找到 **Branch Tracking**。
+   3. 把 `main` 改成 `production`，点 **Save**。
+   4. 回到 **Deployments** 看一眼，不应该有新的部署。文档只说以后推到这个分支的新提交会部署，没有说点 **Save** 当下会不会。有新的，就停下来问，先不要做别的。
+   5. 告诉产品体验官已经改好。
+4. **产品体验官：等主人确认改好了，才按「上线步骤」做第一次上线。** 仍然要主人说“正式上线”。
 
 ### 出问题时退回上一版
 
@@ -125,11 +154,11 @@
 
 **退回的只是网站，数据库不会跟着退回。** 新版改过的表和数据保持原样，旧版可能读不了。带数据库改动的，按那个 PR 说明里的退回办法做。
 
-**退回之后再部署：** 退回后，Vercel 不再把新的正式部署自动接到正式网址。修好后照常部署，再到项目首页的 **Production Deployment** 那一块点 **Manage**，选新的那次部署，点 **Confirm**。以后就恢复正常。
+**退回之后再部署：** 退回后，Vercel 不再把新的正式部署自动接到正式网址。修好的代码合并到 `main` 后，照「上线步骤」把 `production` 快进到新的提交，不要把 `production` 往回推。部署完是 **Staged**，请主人再到项目首页的 **Production Deployment** 那一块点 **Manage**，选新的那次部署，点 **Confirm**。以后就恢复正常。
 
 ### 预览部署也会改数据库
 
-部署 `main` 以外的分支，得到的是预览，不影响正式网址。但只要预览环境设了 `DATABASE_URL`，预览部署也会执行那个分支里的数据库迁移。请先在 Settings → Environment Variables 里核对 Preview 用的是哪个数据库。**不要用预览部署去试带数据库改动的分支**，除非已经确认它连的是单独的测试库。
+`production` 以外的分支不会自动部署。手动部署它们（**Deployments** → **Create Deployment**，填分支名），得到的是预览，不影响正式网址。Vercel 的文档没有明说关掉自动部署的分支还能不能这样部署，没有试过。但只要预览环境设了 `DATABASE_URL`，预览部署也会执行那个分支里的数据库迁移。请先在 Settings → Environment Variables 里核对 Preview 用的是哪个数据库。**不要用预览部署去试带数据库改动的分支**，除非已经确认它连的是单独的测试库。
 
 ## 检查清单
 
