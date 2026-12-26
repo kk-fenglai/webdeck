@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { decodeEntities, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
 import { db, withTransaction } from "./db";
 import { deckMessages, decks, deckSources, deckTranslations, deckVersions, departments, knowledgeFiles, members, orgs, publicationLangs, publications, users } from "./db/schema";
+import { SOURCE_KEPT } from "./slides/translations";
 import { createPageVersion, loadPublication, publishDeck, renderDeckHtml, replaceDraft, snapshotLanguages, type PublishSettings } from "./publish";
 import { provisionalTitle } from "./first-turn";
 import { slidesPage } from "./reader-page";
@@ -37,7 +38,7 @@ async function draft() {
   const [file] = await db.insert(knowledgeFiles).values({ orgId: org.id, name: "成本表 $1.xlsx", kind: "xlsx", uploadedBy: owner.id }).returning();
   const [deck] = await db.insert(decks).values({ orgId: org.id, ownerId: owner.id, departmentId: department.id, period: "2026-W51", kind: "slides", title: "给客户的报价", lang: "zh-CN", theme: "vault", markdown: MARKDOWN }).returning();
   await db.insert(deckSources).values({ deckId: deck.id, fileId: file.id });
-  await db.insert(deckTranslations).values({ deckId: deck.id, lang: "en", markdown: ENGLISH });
+  await db.insert(deckTranslations).values({ deckId: deck.id, sourceMarkdown: deck.markdown, sourceVersionId: SOURCE_KEPT, lang: "en", markdown: ENGLISH });
   const cell = (at: string) => ({ kind: "cell" as const, fileId: file.id, sheet: "附件工作表", cell: at });
   const data: DeckData = {
     values: {

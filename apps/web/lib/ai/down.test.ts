@@ -264,7 +264,7 @@ test("a translation that failed reads the same way when its address is opened ag
   model.refuse = NO_CREDIT;
   const { to } = await actAs(who().user.id, () => translateSlides(form({ id, lang: "en" })));
   const [deck] = await db.select().from(decks).where(eq(decks.id, id));
-  const panel = () => inside(async () => shown(await TranslationsPanel({ deck, pub: null, translations: [], publishedLangs: [], msg: { error: errorInUrl(to!.searchParams.get("error")!) } })).join("\n"));
+  const panel = () => inside(async () => shown(await TranslationsPanel({ deck, pub: null, translations: [], pages: [], liveMarkdown: null, msg: { error: errorInUrl(to!.searchParams.get("error")!) } })).join("\n"));
   const again = async () => { const now = await panel(); return now.includes(`翻译失败：${AGAIN.zh}`) && !now.includes(SITE.zh); };
   assert.match(await panel(), new RegExp(`翻译失败：${SITE.zh}`));
   await row({});
