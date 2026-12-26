@@ -5,7 +5,7 @@ FEW, ALL = ["light", "vellum"], []
 WORDS = ".slide.split:not(:has(table), .wd-had-table) { overflow-wrap: anywhere; }"
 CODE = " white-space: pre-wrap; overflow-wrap: anywhere; }"
 PHONE = "body.wd-web .slide pre { padding: 14px 16px; border-radius: 10px; white-space: pre; }"
-WIDTH = "body.wd-web .slide.center > * { max-width: 100%; }"
+WIDTH = "body.wd-web .slide > :is(pre, :has(pre)) { max-width: 100% !important; }"
 M = {
  "0": ("nothing broken", ALL, C, WORDS, WORDS),
  "1": ("without the rule for long words", ALL, C, WORDS, ""),
@@ -25,6 +25,7 @@ M = {
 M |= {
  "20": ("the rule for code in columns only, as before", ALL, C, CODE, " } .slide.split pre {" + CODE),
  "21": ("a centred box on a phone is as wide as its code", ALL, C, WIDTH, ""),
+ "23": ("a theme may set its own width on a phone", ["light", "vault", "emerald-editorial"], C, WIDTH, WIDTH.replace(" !important", "")),
  "22": ("text cut off at the sides is not said", FEW, J, "return p ? named(p.owner) : null;", "return null;"),
 }
 bad = 0

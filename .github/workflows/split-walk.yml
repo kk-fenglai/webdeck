@@ -67,7 +67,7 @@ jobs:
           - { browser: chromium, part: "mutate 0,20,2" }
           - { browser: chromium, part: "mutate 1,21,8" }
           - { browser: chromium, part: "mutate 3,4,5,6" }
-          - { browser: chromium, part: "mutate 7,9,22" }
+          - { browser: chromium, part: "mutate 7,9,22,23" }
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
@@ -89,7 +89,7 @@ jobs:
             "same 1") run same light dark vault vellum ;;
             "same 2") run same emerald-editorial signal monochrome cartesian ;;
             "same 3") run same blue-professional cobalt-grid biennale-yellow ;;
-            pdf) run paper /tmp/shots ;;
+            pdf) export BEFORE=42b405d; run paper /tmp/shots ;;
             shots) run shots /tmp/shots ./shots-code.mts ;;
             mutate*) export CHROMIUM_PATH=$(find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1); time python3 scripts/split-walk/mutate.py "${P#mutate }" ;;
           esac

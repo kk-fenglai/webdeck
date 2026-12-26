@@ -28,7 +28,7 @@ await Promise.all([0, 1].map(async () => { for (let t; (t = jobs.shift()); ) {
   }
   if (engine === "chromium") {
     await p.emulateMedia({ media: null }); const doc = await getDocumentProxy(new Uint8Array(await p.pdf({ width: "1280px", height: "720px", printBackground: true, preferCSSPageSize: true }))); let all = "", out = 0;
-    for (let n = 1; n <= doc.numPages; n++) { const g = await doc.getPage(n), v = g.getViewport({ scale: 1 }); for (const i of (await g.getTextContent()).items as any[]) if (i.str?.trim()) { all += i.str.replace(/\s/g, ""); if (i.transform[4] < 0 || i.transform[4] + i.width > v.width + 1 || i.transform[5] < 0) out++; } }
+    for (let n = 1; n <= doc.numPages; n++) { const g = await doc.getPage(n), v = g.getViewport({ scale: 1 }); const items = ((await g.getTextContent()).items as any[]).filter((i) => i.str?.trim()); for (const i of items) if (!(/^\d{1,2}$/.test(i.str.trim()) && [items[0], items.at(-1)].includes(i))) { all += i.str.replace(/\s/g, ""); if (i.transform[4] < 0 || i.transform[4] + i.width > v.width + 1 || i.transform[5] < 0) out++; } }
     // a page number of the theme may stand between two halves of a line
     let from = 0; const lost = S.flatMap(([, , l]) => l).filter((l) => { const parts = l.replace(/\s/g, "").match(/.{1,12}/g)!; for (const x of parts) { const at = all.indexOf(x, from); if (at >= 0 && at - from < 400) { from = at + x.length; continue; } let k = 0; while (k < x.length) { const y = all.indexOf(x[k], from); if (y < 0) return true; from = y + 1; k++; } } return false; });
     check(`${t} | PDF | every letter, none past the sides`, !lost.length && !out, { lost: lost.slice(0, 2), out });
