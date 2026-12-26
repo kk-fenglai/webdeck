@@ -237,16 +237,22 @@ TEXT.push(split(`${SAID}\n\n- ${SAID}\n\n{{chart:bar}}\n\n${lines(2, "")}`, `> $
 TEXT.push(split("{{chart:bar4}}", "{{chart:line4}}"));
 const COVERS = TEXT.filter((md) => md.includes("class: cover"));
 /** Colours a customer may give a cover: light ones, some in between on either side of where its text turns dark, and dark ones. */
-const BRANDS = ["#ffffff", "#f5d76e", "#3b82f6", "#1677ff", "#e8590c", "#c92a2a", "#5b1a2e", "#000000"];
+const BRANDS = ["#ffffff", "#f5d76e", "#f97316", "#3b82f6", "#1677ff", "#e8590c", "#c92a2a", "#5b1a2e", "#000000"];
 
 /** The least distance between two colours of a chart: five times what one just sees. */
 const APART = 0.1;
 
+const marks = (places: string[], least: number) => Object.fromEntries(places.flatMap((p) => ["ul", "ol"].map((list) => [`${p}, the mark of ${list} li`, least])));
 /** Too faint, and known: whether to change it is not decided. It may not get fainter. For charts: verify-fit-known.ts. */
-const KNOWN: Record<string, Record<string, number>> = { "emerald-editorial": { "web: cover, blockquote p wd-src": 2.8 } };
+const KNOWN: Record<string, Record<string, number>> = {
+  "emerald-editorial": {
+    ...marks(["present: center", "web: center"], 1), "web: cover, blockquote p wd-src": 2.8, "web: cover beside a plain slide, blockquote p wd-src": 2.8,
+  },
+  vault: { ...marks(["present: plain", "present: center", "present: split", "web: plain", "web: split", "web: cover beside a plain slide"], 2.1), ...marks(["web: center"], 2.6) },
+};
 
 /** The least contrast of each kind of text, below `least`. A gradient counts with each of its colours, whichever is worst for the text; a picture cannot be
- * measured, and is said. Not text here: the marks and numbers of a list, a large quotation mark, and the axis of a chart.
+ * measured, and is said. Not here: a large quotation mark, and the axis of a chart.
  * Also of each of the four colours of a chart, on its bars, lines, points and in its legend; and how far any two of them are apart, below `apart`: that is
  * their distance in OKLab, where 0.02 is a difference one just sees. Black and white are 1 apart. */
 const faint = (page: Page, form: "present" | "web", least: number, apart: number) => page.evaluate(({ form, least, apart }) => {
@@ -291,9 +297,12 @@ const faint = (page: Page, form: "present" | "web", least: number, apart: number
   const seen = (e: Element, s: Element) => { let all = 1; for (let x = e; x !== s; x = x.parentElement!) all *= Number(getComputedStyle(x).opacity); return all; };
   let all = 99, count = 0, marks = 0, nearest = 99;
   const near = new Map<string, number>();
-  for (const s of document.querySelectorAll<HTMLElement>(".slide")) {
-    if (form === "web") document.body.dataset.tone = s.closest<HTMLElement>(".wd-frame")!.dataset.tone;
-    const kind = ["center", "cover", "split"].find((c) => s.classList.contains(c)) ?? "plain", walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT);
+  const slides = [...document.querySelectorAll<HTMLElement>(".slide")].map((s) => ({ s, tone: s.closest<HTMLElement>(".wd-frame")?.dataset.tone, of: "" }));
+  // the page takes the colours of the slide in its middle: a cover that is still partly seen stands on those of the next one
+  if (form === "web") slides.push(...slides.filter(({ s }) => s.matches(".cover")).map(({ s }) => ({ s, tone: "a", of: " beside a plain slide" })));
+  for (const { s, tone, of } of slides) {
+    if (form === "web") document.body.dataset.tone = tone;
+    const kind = (["center", "cover", "split"].find((c) => s.classList.contains(c)) ?? "plain") + of, walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT);
     for (let n: Node | null; (n = walk.nextNode()); ) {
       const e = n.parentElement!;
       if (!n.textContent!.trim() || e.closest(".notes,.wd-more,.wd-swipe") || !e.getClientRects().length) continue;
@@ -303,6 +312,7 @@ const faint = (page: Page, form: "present" | "web", least: number, apart: number
       const css = getComputedStyle(e);
       all = Math.min(all, measure(`${kind}, ${names.join(" ")}`, e.closest("svg") ? css.fill : css.color, seen(e, s), behind(e, s))); count++;
     }
+    for (const li of s.querySelectorAll("li")) { all = Math.min(all, measure(`${kind}, the mark of ${li.parentElement!.tagName.toLowerCase()} li`, getComputedStyle(li, "::marker").color, 1, behind(li, s))); }
     for (const svg of s.querySelectorAll(".wd-chart svg")) {
       const under = behind(svg, s), colours = new Map<string, Colour>();
       for (const e of svg.querySelectorAll("[style*='--wd-chart-']")) {
