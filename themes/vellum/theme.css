@@ -117,7 +117,7 @@ html[data-theme="vellum"][dir="rtl"] .slide li { padding: 11px 3em 11px 0; }
 [data-theme="vellum"] .slide pre { text-align: start; border-radius: 0; background: var(--vl-navy-deep); border: 1px solid var(--vl-line); padding: 20px 26px; max-width: 100%; }
 [data-theme="vellum"] .slide pre code { font-size: 18px; padding: 0; }
 [data-theme="vellum"] .slide img { border-radius: 0; }
-[data-theme="vellum"] .slide .wd-chart { width: 100%; max-width: 760px; }
+[data-theme="vellum"] .slide .wd-chart { max-width: 760px; }
 [data-theme="vellum"] .slide .wd-chart figcaption { font-family: var(--wd-mono); color: var(--vl-muted); }
 
 /* ---------- cover: kicker-less, a display title floating in the middle of the field ---------- */

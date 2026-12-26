@@ -142,7 +142,8 @@ body.wd-read .wd-frame { width: min(1280px, calc(100vw - 32px)); aspect-ratio: 1
 body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-origin: 0 0; transform: scale(var(--wd-scale, 1)); }
 
 /* report charts: build-time inline SVG, series colours come from the theme's --wd-chart-1..4 */
-.wd-chart { margin: 0; max-width: 640px; }
+/* its width is said here: a slide that centres makes a box as wide as its content, and a drawing has no width of its own */
+.wd-chart { margin: 0; width: 100%; max-width: 640px; }
 .wd-chart svg { display: block; max-width: 100%; height: auto; }
 /* a chart few enough in categories carries a second drawing for phones; everything else shows the wide one */
 .wd-chart .wd-phone { display: none; }
@@ -193,7 +194,7 @@ body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-o
   body.wd-web .slide th, body.wd-web .slide td { border-bottom-color: var(--wd-web-line); }
   body.wd-web .slide.split { gap: 24px clamp(32px, 6vw, 96px); }
   body.wd-web .slide.center h2 { max-width: none; }
-  body.wd-web .wd-chart { width: 100%; max-width: 820px; }
+  body.wd-web .wd-chart { max-width: 820px; }
   body.wd-web .wd-chart figcaption { font-size: 13px; color: var(--wd-web-muted); }
 
   body.wd-web .wd-frame[data-tone="cover"] .slide { min-height: 100vh; min-height: 100svh; }
