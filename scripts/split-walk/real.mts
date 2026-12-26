@@ -28,7 +28,10 @@ if (system === "android") {
 } else {
   const x = (...a: string[]) => run("xcrun", "simctl", ...a).toString(), list = JSON.parse(x("list", "devices", "available", "-j")).devices as Record<string, { name: string; udid: string }[]>;
   const [os, ds] = Object.entries(list).filter(([k, v]) => /iOS/.test(k) && v.some((d) => /^iPhone/.test(d.name))).sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).at(-1)!, phone = ds.find((d) => d.name === name) ?? ds.find((d) => /^iPhone/.test(d.name))!, id = phone.udid; console.log(`N ${phone.name}, ${os}`); x("boot", id); x("bootstatus", id, "-b"); await wait(10);
-  await wait(10); x("openurl", id, `${site.O}/p/en`); await wait(30);
-  for (const [lang, which] of [["en", "now"], ["zh", "now"], ["en", "fixed body"], ["en", "margins"]]) { site.which = which; site.hits = []; x("terminate", id, "com.apple.mobilesafari"); await wait(2); x("openurl", id, `${site.O}/p/${lang}?key=secret`); await wait(14); x("io", id, "screenshot", `/tmp/shots/ios-${lang}-${which}-screen.png`); site.go++; await wait(10); x("io", id, "screenshot", `/tmp/shots/ios-${lang}-${which}-print.png`); console.log(`N ${name}, ${lang}, ${which}: ${site.hits.length} pictures fetched, ${twice()} of them twice; see the picture`); }
+ 
+  const open = async (path: string) => { const was = site.pages; for (let i = 0; i < 12 && site.pages === was; i++) { x("openurl", id, `${site.O}${path}`); await wait(12); } if (site.pages === was) says(false, `${path} does not open`); await wait(8); };
+  await open("/p/en"); await wait(15);
+  for (const [lang, which] of [["en", "now"], ["zh", "now"], ["en", "fixed body"], ["en", "margins"]]) { site.which = which; site.hits = []; x("terminate", id, "com.apple.mobilesafari"); await wait(3); await open(`/p/${lang}?key=secret`);
+    for (let i = 0; i < 2; i++) { site.go++; await wait(8); } x("io", id, "screenshot", `/tmp/shots/ios-${lang}-${which.replace(" ", "-")}.png`); console.log(`N ${phone.name}, ${lang}, ${which}: ${site.hits.length} pictures fetched, ${twice()} of them twice; see the picture`); }
 }
 site.close(); process.exit();
