@@ -29,9 +29,14 @@ const read = async () => {
   const wide = (n: number) => { range.setStart(node, 0); range.setEnd(node, n); return range.getBoundingClientRect().width; };
   const pen = document.createElement("canvas").getContext("2d")!;
   pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  // WebKit measures the letters only up to the "…", so they are measured without it
+  const longer = h1.scrollWidth > h1.clientWidth;
+  h1.style.textOverflow = "clip"; h1.style.overflow = "visible";
   const cut = wide(text.length) > room + 0.5, dots = cut ? pen.measureText("…").width : 0;
   let shown = 0;
   while (shown < text.length && wide(shown + 1) + dots <= room + 0.5) shown++;
+  h1.removeAttribute("style");
+  if (longer && !cut) throw new Error(`the title is cut, but measures ${wide(text.length)}px in ${room}px`);
   return {
     title: { text, shown: text.slice(0, shown), room: Math.round(room) }, buttons,
     within: buttons.every((b) => b.left >= 0 && b.right <= innerWidth), apart: buttons.every((b, i) => i === 0 || b.left >= buttons[i - 1].right),

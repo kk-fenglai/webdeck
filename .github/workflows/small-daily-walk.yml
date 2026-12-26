@@ -63,7 +63,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [others]
+        what: [all]
     name: walk ${{ matrix.what }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
