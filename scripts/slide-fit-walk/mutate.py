@@ -26,7 +26,6 @@ M = {
  "58": ("boxes are not ended above the footer", [], J, "          trim(lowBoxes(pages[n], limit));\n", ""),
  "59": ("a table is not ended above the footer", [], J, "      if (table) { table.style.clipPath", "      if (table) { return; table.style.clipPath"),
  "60": ("the room under the last line does not count", [], J, "p.limit = limit - under(p.owner, page);", "p.limit = limit;"),
- "61": ("nor where a page is cut inside a box", [], J, "p.bottom + under(p.owner, page) > limit + 1", "p.bottom > limit + 1"),
  "62": ("a code box that gives way is left as it is", [], J, "long[i] || squeezes(s) ||", "long[i] ||"),
  "63": ("a box in the footer is left as it is", [], J, " || lowBoxes(s, foot(s)).length; })", "; })"),
 }

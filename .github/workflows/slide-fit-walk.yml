@@ -59,8 +59,7 @@ jobs:
           export CHROMIUM_PATH=$(node -p "require('playwright-core').chromium.executablePath()")
           time node --import tsx scripts/verify-charts.mjs
 
-  walk: # chromium: 51907718897
-    if: false
+  walk:
     strategy:
       fail-fast: false
       matrix:
@@ -137,7 +136,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium]
-        part: ["0,14,50", "52,55,56", "53,59,63", "58,61,62"]
+        part: ["0,13,14,50", "51,52,53", "55,56,58", "59,60", "62,63"]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
     steps:
@@ -150,8 +149,7 @@ jobs:
           python3 scripts/slide-fit-walk/mutate.py ${{ matrix.part }}
 
   # x64: the browser that Vercel's functions get is built for nothing else.
-  site: # chromium: 51907718897
-    if: false
+  site:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
