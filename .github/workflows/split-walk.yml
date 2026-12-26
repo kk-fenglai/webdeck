@@ -67,7 +67,7 @@ jobs:
       - *install
       - name: browser
         run: |
-          E=$(case "$P" in *firefox*) echo firefox;; *webkit) echo webkit;; *) echo chromium;; esac)
+          E=$(case "$P" in *firefox*) echo firefox;; *webkit*) echo webkit;; *) echo chromium;; esac)
           (sudo apt-get update -q && sudo apt-get install -y -q poppler-utils xvfb && node node_modules/playwright-core/cli.js install --with-deps --no-progress $E) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
           node packages/deck/scripts/gen-runtime.mjs; git diff --exit-code --stat; mkdir -p /tmp/shots
           git worktree add -q /tmp/base $BASE; cp -al node_modules /tmp/base/
@@ -137,14 +137,16 @@ jobs:
           out "phones: asking for the finger" $H '&&matchMedia("(pointer: coarse)").matches' ''
           out "phones: saying so in the page around" $H $'\nask();' $'\n'
           out "phones: asking again in the page around" $H 'addEventListener("resize",ask);' ''
-          out "phones: hiding the page" $H '[data-wd-phone] body>:not(#wd-phone){display:none!important}' ''
-          out "phones: hiding the sentence on the screen" $H '#wd-phone{display:none}' ''
-          out "phones: showing the sentence" $H '[data-wd-phone] #wd-phone{display:block;' '[data-wd-phone] #wd-phone{'
+          out "phones: hiding the page" $H 'body>:not(#wd-phone){display:none!important}' ''
+          out "phones: hiding the sentence on the screen" $H '#wd-phone{display:none}' '#wd-phone{color:#000}'
+          out "phones: showing the sentence" $H '#wd-phone{display:block;' '#wd-phone{'
           out "phones: the address without its secrets" $H 'location.origin+location.pathname' 'location.href'
           out "phones: the page's language" $H 'zh = isZh(lang)' 'zh = false'
           out "phones: no copy" $F 'if(!document.body||phone)return;' 'if(!document.body)return;'
           out "phones: not remembering that printing was near" $F 'if(phone)return;first()' 'first()'
-          out "phones: stopping a copy half way" $F 'if(phone)return void(dirty=true);' ''
+          out "phones: stopping a copy half way" $F 'todo=null;[ready' '[ready'
+          out "phones: the body in the flow, for Safari" $H 'position:static!important;' ''
+          out "phones: no margin for the browser's header" $H '@page{margin:0}' ''
           out "phones: asking again in the page" $F 'device();addEventListener("resize",device);' 'device();'
           out "phones: a copy when it is opened" $F 'if(!phone)return soon();' 'if(!phone)return;'
           out "phones: dropping the copy when it is closed" $F '[ready,coming,edges,style].forEach(function(x){if(x)x.remove()});' ''
