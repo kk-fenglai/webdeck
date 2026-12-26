@@ -43,7 +43,7 @@ SLIDES.push(split("| Model | Price |\n| --- | --- |\n| HX-200 | US$1.20 |", `\`\
 const BESIDE = [split(`${BOTH}\n\n${code}`), split(BOTH, code), split(code, BOTH), split(`${BOTH}\n\n${url}`), split(BOTH, WORDS).replace("### B", `### ${word}`)], BESIDE_AT = SLIDES.push(...BESIDE) - BESIDE.length;
 /** A long line of code without columns, with an indent. */
 const long = ["```", "const quote = {", `    url: "${url}?series=HX-200&currency=USD&incoterm=FOB&port=Ningbo",`, "};", "```"], within = (before: string) => long.map((l) => before + l).join("\n");
-SLIDES.push(`## Title\n\n${within("")}\n\n- one`, `## Title\n\n- Point\n\n${within("  ")}`, `<!-- .class: center -->\n\n## Title\n\n${within("")}\n\nText`, `<!-- .class: center -->\n\n## Title\n\n> Said\n>\n${within("> ")}`);
+SLIDES.push(`## Title\n\n${within("")}\n\n- one`, `## Title\n\n- Point\n\n${within("  ")}`, `<!-- .class: center -->\n\n## Title\n\n${within("")}\n\nText`, `<!-- .class: center -->\n\n## Title\n\n> Said\n>\n${within("> ")}`, `<!-- .class: cover -->\n\n# Title\n\n${within("")}`);
 // centred, or at the bottom: with a little too much on them, their first line is above the top edge while the last one still fits.
 // Each theme has its own height for that, so there are a few. The last one fits once it starts at its top: the room below it is no line.
 const lines = (n: number, before: string) => ["```", ...Array.from({ length: n }, (_, i) => `line ${i + 1}`), "```"].map((l) => before + l).join("\n");
