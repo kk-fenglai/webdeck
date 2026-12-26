@@ -11,7 +11,7 @@ for (const size of ["desktop", "phone"] as const) for (const lang of ["zh", "en"
   check(`${size} ${lang} ${name}`, s === want, s); if (size === "desktop") console.log(`N ${old ? "before" : "now"} ${lang} ${name}: ${s}`);
   if (lang === "zh") {
     await p.getByRole("button", { name: s }).click(); // leads to the slide
-    if (size === "desktop") { await p.getByRole("group", { name: "预览方式" }).getByRole("button").first().click({ timeout: 3000 }).catch(() => console.log("no view switch by that name")); }
+    if (size === "desktop") { await p.getByRole("group", { name: "预览模式" }).getByRole("button").first().click({ timeout: 3000 }).catch(() => console.log("no view switch by that name")); }
     await p.waitForTimeout(1200); writeFileSync(`/tmp/shots/${process.argv[2]}-${size}-${name}-${old ? "before" : "now"}.png`, await p.screenshot());
   }
   await p.close();
