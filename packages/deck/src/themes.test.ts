@@ -63,8 +63,8 @@ test("a link of Vault can be read in any colour a customer may choose, and keeps
 test("the words on a cover of Vault can be read in any colour a customer may choose, down to its foot", () => {
   for (const brand of BRANDS) {
     const ink = needsDarkText(brand) ? 0 : 255;
-    // a sentence is 85 % of the ink; the page number, at the foot, is all of it
-    for (const [at, part, what] of [[1, 0.85, "a sentence"], [0.78, 0.85, "a sentence at the foot"], [0.78, 1, "the page number"]] as const) {
+    // a sentence is 85 % of the ink; the page number, at the foot and on its own ground of 6 %, is all of it
+    for (const [at, part, what] of [[1, 0.85, "a sentence"], [0.78, 0.85, "a sentence at the foot"], [0.78 * 0.94, 1, "the page number"]] as const) {
       const cover = rgb(brand).map((v) => v * at), seen = contrast(cover.map((v) => ink * part + v * (1 - part)), cover);
       assert.ok(seen >= 3, `${what} on ${brand}: ${seen.toFixed(2)}`);
     }
