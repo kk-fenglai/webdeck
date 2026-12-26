@@ -237,7 +237,7 @@ TEXT.push(split(`${SAID}\n\n- ${SAID}\n\n{{chart:bar}}\n\n${lines(2, "")}`, `> $
 TEXT.push(split("{{chart:bar4}}", "{{chart:line4}}"));
 const COVERS = TEXT.filter((md) => md.includes("class: cover"));
 /** Colours a customer may give a cover: light ones, some in between on either side of where its text turns dark, and dark ones. */
-const BRANDS = ["#ffffff", "#f5d76e", "#f97316", "#3b82f6", "#1677ff", "#e8590c", "#c92a2a", "#5b1a2e", "#000000"];
+const BRANDS = ["#ffffff", "#f5d76e", "#f97316", "#ff5a1f", "#3b82f6", "#1677ff", "#e8590c", "#c92a2a", "#5b1a2e", "#000000"];
 
 /** The least distance between two colours of a chart: five times what one just sees. */
 const APART = 0.1;
@@ -254,7 +254,8 @@ const KNOWN: Record<string, Record<string, number>> = {
 /** The least contrast of each kind of text, below `least`. A gradient counts with each of its colours, whichever is worst for the text; a picture cannot be
  * measured, and is said. Not here: a large quotation mark, and the axis of a chart.
  * Also of each of the four colours of a chart, on its bars, lines, points and in its legend; and how far any two of them are apart, below `apart`: that is
- * their distance in OKLab, where 0.02 is a difference one just sees. Black and white are 1 apart. */
+ * their distance in OKLab with the stray light of a screen on both, the 5 % that contrast counts with too. Without it two colours near black count as far
+ * apart, and nobody can tell them apart. 0.02 is a difference one just sees. */
 const faint = (page: Page, form: "present" | "web", least: number, apart: number) => page.evaluate(({ form, least, apart }) => {
   (window as unknown as { webdeck: { setMode(m: string): void } }).webdeck.setMode(form);
   if (form === "web") for (const f of document.querySelectorAll(".wd-frame")) f.classList.add("wd-in"); // scrolled to: the points of a line fade in
@@ -290,7 +291,7 @@ const faint = (page: Page, form: "present" | "web", least: number, apart: number
     return worst;
   };
   const oklab = (c: Colour) => {
-    const [r, g, b] = c.map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    const [r, g, b] = c.map((v) => (((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4) + 0.05) / 1.05);
     const [l, m, s] = [0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b, 0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b, 0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b].map(Math.cbrt);
     return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
   };
@@ -338,7 +339,7 @@ async function legible(page: Page, slug: string, load: (brand?: string) => Promi
     await load(brand);
     await page.addStyleTag({ content: "*,*::before,*::after{transition:none!important;animation:none!important}.wd-rv{opacity:1!important}" });
     for (const form of ["present", "web"] as const) {
-      const found = await faint(page, form, 3, APART), known = (name: string) => KNOWN[slug]?.[`${form}: ${name}`] ?? knownInChart(slug, form, name);
+      const found = await faint(page, form, 3, APART), known = (name: string) => KNOWN[slug]?.[`${form}: ${name}`] ?? Math.min(knownInChart(slug, form, name), knownInChart(`${slug} ${brand}`, form, name));
       if (process.env.CONTRAST) console.log(`${slug}, ${brand ?? "its own colours"}, ${form}: ${found.worst.toFixed(2)} at least, of ${found.count} texts and ${found.marks} marks of charts, whose colours are ${found.nearest.toFixed(3)} apart`);
       const says = (what: string) => wrong.push(`${form}${brand ? ` with the cover in ${brand}` : ""}: ${what}`);
       if (found.count < 12) says(`only ${found.count} texts were measured`);

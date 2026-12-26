@@ -5,24 +5,30 @@ const OK = Infinity; // nothing known: the rule itself holds
 const PLACES = ["plain", "center", "cover", "split", "cover beside a plain slide"];
 const CHARTS: Record<string, Record<string, Record<"present" | "web", number[]>>> = {
   "light": {
-    "3-4": { present: [0.067, 0.067, 0.067, 0.067], web: [0.067, 0.067, 0.067, 0.067, 0.067] },
+    "3-4": { present: [0.049, 0.049, 0.049, 0.049], web: [0.049, 0.049, 0.049, 0.049, 0.049] },
   },
   "dark": {
     "4": { present: [OK, OK, OK, OK], web: [OK, 2.64, OK, OK, OK] },
   },
   "vault": {
-    "1-3": { present: [OK, OK, OK, OK], web: [OK, 0.069, OK, OK, OK] },
-    "3-4": { present: [0.061, 0.061, OK, 0.061], web: [0.061, OK, OK, 0.061, 0.061] },
+    "1-2": { present: [OK, OK, OK, OK], web: [OK, 0.098, OK, OK, OK] },
+    "1-3": { present: [OK, OK, OK, OK], web: [OK, 0.063, OK, OK, OK] },
+    "2-3": { present: [0.077, 0.077, OK, 0.077], web: [0.077, 0.093, OK, 0.077, 0.077] },
+    "2-4": { present: [0.081, 0.081, OK, 0.081], web: [0.081, OK, OK, 0.081, 0.081] },
+    "3-4": { present: [0.050, 0.050, OK, 0.050], web: [0.050, OK, OK, 0.050, 0.050] },
   },
   "emerald-editorial": {
-    "2-4": { present: [0.096, OK, 0.096, 0.096], web: [0.096, OK, 0.096, 0.096, 0.096] },
-    "3-4": { present: [0.084, OK, 0.084, 0.084], web: [0.084, OK, 0.084, 0.084, 0.084] },
+    "2-4": { present: [0.074, OK, 0.074, 0.074], web: [0.074, OK, 0.074, 0.074, 0.074] },
+    "3-4": { present: [0.068, OK, 0.068, 0.068], web: [0.068, OK, 0.068, 0.068, 0.068] },
   },
   "signal": {
-    "2-4": { present: [0.085, 0.048, 0.048, 0.085], web: [0.085, 0.048, 0.048, 0.085, 0.085] },
+    "2-3": { present: [0.084, OK, OK, 0.084], web: [0.084, OK, OK, 0.084, 0.084] },
+    "2-4": { present: [0.071, 0.045, 0.045, 0.071], web: [0.071, 0.045, 0.045, 0.071, 0.071] },
   },
   "monochrome": {
-    "3-4": { present: [0.092, 0.092, 0.092, 0.092], web: [0.092, 0.092, 0.092, 0.092, 0.092] },
+    "1-2": { present: [0.096, 0.096, 0.096, 0.096], web: [0.096, 0.096, 0.096, 0.096, 0.096] },
+    "2-3": { present: [0.100, 0.100, 0.100, 0.100], web: [0.100, 0.100, 0.100, 0.100, 0.100] },
+    "3-4": { present: [0.078, 0.078, 0.078, 0.078], web: [0.078, 0.078, 0.078, 0.078, 0.078] },
     "4": { present: [OK, OK, OK, OK], web: [OK, 2.66, OK, OK, OK] },
   },
   "blue-professional": {
@@ -38,6 +44,7 @@ const CHARTS: Record<string, Record<string, Record<"present" | "web", number[]>>
   },
   "vellum": {
     "3": { present: [OK, OK, OK, OK], web: [OK, OK, OK, 2.94, OK] },
+    "3-4": { present: [0.091, 0.091, 0.091, 0.091], web: [0.091, 0.091, 0.091, 0.091, 0.091] },
     "4": { present: [OK, OK, OK, OK], web: [OK, OK, OK, 2.65, OK] },
   },
   "biennale-yellow": {
@@ -45,6 +52,12 @@ const CHARTS: Record<string, Record<string, Record<"present" | "web", number[]>>
     "3": { present: [2.46, 2.41, 2.29, 2.87], web: [2.66, 2.93, 2.87, 2.66, 2.87] },
     "3-4": { present: [OK, OK, OK, OK], web: [OK, 0.000, OK, OK, OK] },
     "4": { present: [2.46, 2.40, 2.29, 2.87], web: [2.66, 2.93, 2.87, 2.66, 2.87] },
+  },
+  "vault #ff5a1f": {
+    "1-2": { present: [OK, OK, 0.068, OK], web: [OK, OK, 0.068, OK, OK] },
+    "1-3": { present: [OK, OK, 0.079, OK], web: [OK, OK, 0.079, OK, OK] },
+    "1-4": { present: [OK, OK, 0.069, OK], web: [OK, OK, 0.069, OK, OK] },
+    "2-3": { present: [OK, OK, 0.069, OK], web: [OK, OK, 0.069, OK, OK] },
   },
 };
 /** The least a chart may have, for a name such as "cover, colour 3 of a chart"; Infinity where nothing is known. */
