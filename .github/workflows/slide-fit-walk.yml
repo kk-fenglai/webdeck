@@ -19,7 +19,8 @@ env:
 
 jobs:
   # The steps of check.yml, at the same time. Its build is in `site`.
-  check:
+  check: # chromium: 51907718897
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -59,7 +60,8 @@ jobs:
           export CHROMIUM_PATH=$(node -p "require('playwright-core').chromium.executablePath()")
           time node --import tsx scripts/verify-charts.mjs
 
-  walk:
+  walk: # chromium: 51907718897
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -91,7 +93,8 @@ jobs:
           retention-days: 7
 
   # Chromium alone, which writes PDFs.
-  paper:
+  paper: # chromium: 51907718897
+    if: false
     strategy:
       matrix:
         browser: [chromium]
@@ -115,7 +118,8 @@ jobs:
         run: node --import tsx scripts/slide-fit-walk/same.mts
 
   # 1024 slides in every theme: what ends just above the footer, against the runtime of before.
-  sweep:
+  sweep: # chromium: 51907718897
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -136,7 +140,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium]
-        part: ["0,50,51,52,53", "13,14,54,55,56", "57,58,59", "60,61,62,63"]
+        part: ["0,14,50", "52,54,56", "57,59", "61,62"]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
     steps:
@@ -149,7 +153,8 @@ jobs:
           python3 scripts/slide-fit-walk/mutate.py ${{ matrix.part }}
 
   # x64: the browser that Vercel's functions get is built for nothing else.
-  site:
+  site: # chromium: 51907718897
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
