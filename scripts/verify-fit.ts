@@ -35,8 +35,10 @@ SLIDES.push(...COLUMNS);
 const word4 = `| ${[1, 2, 3, 4].map((i) => word + i).join(" | ")} |\n| --- | --- | --- | --- |\n| 1 | 2 | 3 | 4 |`, address = `https://www.example.com/${"catalogue_2027_".repeat(9)}`;
 // every row is cut off at the side, its head first, and one of them is why
 const oneLong = `| Model | Drawing | Price |\n| --- | --- | --- |\n| HX-200 | On request | US$1.20 |\n| HX-250 | ${address} | US$1.68 |\n| HX-300 | On request | US$2.10 |`;
+// outside a table the first one is named, also when there is a longer one below it
+const twoLong = `${address}\n\nSee ${address}2027`;
 /** Still cut off at the sides, and said to be: by the name of what is too long. */
-const NAMED: [string, string][] = [[word4, "HX_200"], [address, "https"], [oneLong, "HX-250"]];
+const NAMED: [string, string][] = [[word4, "HX_200"], [twoLong, "https"], [oneLong, "HX-250"]];
 const CUT = NAMED.flatMap(([m]) => [`## Title\n\n${m}`, `<!-- .class: center -->\n\n## Title\n\n${m}`]), CUT_AT = SLIDES.push(...CUT) - CUT.length;
 /** A chart, drawn and as a table: on a normal slide, a centred one and a cover. */
 const CHARTS = ["", "<!-- .class: center -->\n\n", "<!-- .class: cover -->\n\n"].map((c) => `${c}## Title\n\n{{chart:bar}}\n\n{{chart:table}}`), CHARTS_AT = SLIDES.push(...CHARTS) - CHARTS.length;
