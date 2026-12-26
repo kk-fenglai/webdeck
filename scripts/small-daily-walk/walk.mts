@@ -34,7 +34,13 @@ const open: { context: any; page: any }[] = [];
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const flat = (s: string | null) => (s ?? "").replace(/\s+/g, " ").trim();
 const until = async (ok: () => Promise<boolean> | boolean, ms = 20_000) => { for (const end = Date.now() + ms; ;) { if (await ok()) return true; if (Date.now() >= end) return false; await new Promise((r) => setTimeout(r, 100)); } };
+/** Whether everything has faded in, every picture on the screen has come and the letters have their font, in the page and in what it embeds. */
+const STILL = `document.fonts.status === "loaded"
+  && document.getAnimations().every((a) => a.playState !== "running" || a.effect?.getComputedTiming().endTime === Infinity)
+  && [...document.images].every((i) => { const r = i.getBoundingClientRect(); return i.complete || !i.getClientRects().length || r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth; })`;
+const still = (page: any) => until(async () => (await Promise.all(page.frames().map((f: any) => Promise.race([f.evaluate(STILL).catch(() => f.isDetached()), new Promise((r) => setTimeout(r, 3_000, false))])))).every(Boolean), 15_000);
 const shot = async (name: string, of: any) => {
+  if (!await still(of.page?.() ?? of)) throw new Error(`${name}: the page did not come to rest`);
   const data: Buffer = await of.screenshot({ type: "jpeg", quality: 45 });
   appendFileSync(`${process.env.SHOTS}.${part}`, data.toString("base64").match(/.{1,4000}/g)!.map((d, i) => `SHOT ${part}-${name} ${i} ${d}\n`).join(""));
 };

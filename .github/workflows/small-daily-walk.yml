@@ -1,11 +1,11 @@
 # Temporary: the studio's top bar on phones, the styles, titles asked for by name and 起订量, in real browsers and on a real PostgreSQL,
-# for fix/small-daily. Removed again before it merges.
-# The AI is the built-in stand-in: nothing is asked of any other service.
+# for fix/small-daily. This branch is never merged.
+# No secrets. The AI is the built-in stand-in: nothing is asked of any other service.
 name: small-daily-walk
 
 on:
   push:
-    branches: [fix/small-daily]
+    branches: [walk/small-daily]
 
 permissions:
   contents: read
@@ -14,9 +14,57 @@ concurrency:
   group: small-daily-walk-${{ github.ref_name }}
   cancel-in-progress: true
 
+env:
+  NEXT_TELEMETRY_DISABLED: 1
+  TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
+
 jobs:
-  # One job: a second one would install and build again.
+  # The steps of check.yml, at the same time. The production build is in `walk`, which needs one anyway.
+  check:
+    if: true
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [rules, types, tests, undone]
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    env:
+      NODE_COMPILE_CACHE: /tmp/node-compile-cache
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - &install
+        run: npm ci --no-audit --no-fund
+      - if: matrix.what == 'rules'
+        run: |
+          npm run lint:rules -w web || failed=1
+          npm run check:theme -w web || failed=1
+          node packages/deck/scripts/gen-runtime.mjs && git diff --exit-code --stat || failed=1
+          exit ${failed:-0}
+      - if: matrix.what == 'types'
+        run: |
+          (cd apps/web && npx next typegen) && npm run typecheck -w web || failed=1
+          npx tsc -p packages/deck --lib es2022,dom || failed=1
+          exit ${failed:-0}
+      - if: matrix.what == 'tests'
+        run: node scripts/ci-tests.mjs
+      - if: matrix.what == 'undone'
+        run: scripts/small-daily-walk/undone.sh tests
+
   walk:
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [chromium, undone]
+    name: walk ${{ matrix.what }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     services:
@@ -32,35 +80,34 @@ jobs:
       AUTH_URL: http://localhost:3000
       NEXT_PUBLIC_APP_URL: http://localhost:3000
       WEBDECK_AI_MOCK: 1
-      NEXT_TELEMETRY_DISABLED: 1
       SHOTS: /tmp/shots.txt
-      TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
+      BROWSERS: ${{ (matrix.what == 'chromium' || matrix.what == 'undone') && 'chromium' || matrix.what == 'others' && 'firefox webkit' || 'chromium firefox webkit' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci --no-audit --no-fund
+      - *checkout
+      - *node
+      - *install
+      - if: matrix.what == 'undone'
+        run: scripts/small-daily-walk/undone.sh code
       - name: browsers and server
         id: ready
         run: |
-          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium firefox webkit) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress $BROWSERS) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
           (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
           node packages/deck/scripts/gen-runtime.mjs
           (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
+          tail -3 "$RUNNER_TEMP/build.txt"
           wait $browser || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
           (cd apps/web && nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
           curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
-      # What fails does not stop the rest, so one push shows everything.
       - name: chromium
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && (matrix.what == 'chromium' || matrix.what == 'all') }}
         run: scripts/small-daily-walk/parts.sh 146 "chromium zh" "chromium en"
       - name: firefox and webkit
-        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && (matrix.what == 'others' || matrix.what == 'all') }}
         run: scripts/small-daily-walk/parts.sh 268 "firefox zh" "firefox en" "webkit zh" "webkit en"
+      - name: without the four changes the walk is red
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' && matrix.what == 'undone' }}
+        run: scripts/small-daily-walk/undone.sh walk
       - name: screenshots
         if: ${{ always() }}
         run: cat /tmp/shots.txt.* 2> /dev/null || true
