@@ -47,7 +47,7 @@ for (const [size, viewport] of Object.entries(SIZES)) for (const [name, md] of [
   const seen = new Set<number>(); let before = now, back = true, swipes = 0;
   for (; now.index === 3 && swipes < 30; swipes++) { now.whole.forEach((r) => seen.add(r)); before = now; await swipe(p, -160); now = await look(p); if (now.index === 3 && now.top <= before.top) back = false; }
   says(`${at}: to the left, a long slide shows every line before it turns`, now.index === 4 && seen.size === before.rows && back && swipes > 1, [swipes, seen.size, before.rows]);
-  says(`${at}: and it turns only where nothing is below`, before.top >= before.max - 2 && !before.below, before);
+  says(`${at}: and it turns only where nothing is below`, before.whole.at(-1) === before.rows - 1 && !before.below, before);
   await go(3); await p.evaluate(() => { document.querySelector(".wd-active")!.scrollTop = 1e5; }); await p.waitForTimeout(100);
   await swipe(p, 0, -200); says(`${at}: up at the end of a long slide turns nothing`, (await look(p)).index === 3);
   const end = (await look(p)).top; await swipe(p, 160); const up = await look(p); says(`${at}: to the right, it goes back up first`, up.index === 3 && up.top < end, [end, up]);
