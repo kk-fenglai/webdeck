@@ -26,11 +26,6 @@ const CHARTS: Record<string, Record<string, Record<"present" | "web", number[]>>
     "1-3": { present: [0.073, 0.073, 0.073, 0.073], web: [0.073, 0.073, 0.073, 0.073, 0.073] },
     "3-4": { present: [0.074, 0.074, 0.074, 0.074], web: [0.074, 0.074, 0.074, 0.074, 0.074] },
   },
-  "vellum": {
-    "3": { present: [OK, OK, OK, OK], web: [OK, OK, OK, 2.94, OK] },
-    "3-4": { present: [0.091, 0.091, 0.091, 0.091], web: [0.091, 0.091, 0.091, 0.091, 0.091] },
-    "4": { present: [OK, OK, OK, OK], web: [OK, OK, OK, 2.65, OK] },
-  },
   "vault #ff5a1f": {
     "1-2": { present: [OK, OK, 0.068, OK], web: [OK, OK, 0.068, OK, OK] },
     "1-3": { present: [OK, OK, 0.079, OK], web: [OK, OK, 0.079, OK, OK] },
