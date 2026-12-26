@@ -2,7 +2,7 @@
 // text that is cut off is in a PDF too. Every theme is measured in the layout for print; the export and the public page are
 // printed and the PDF is read back, which takes most of a second each.
 import { inflateSync } from "node:zlib";
-import type { Browser, Page } from "playwright-core";
+import { chromium, type Browser, type Page } from "playwright-core";
 import { getDocumentProxy } from "unpdf";
 import { renderPdf } from "../apps/web/lib/slides/pdf.ts";
 import { slidesReader } from "../apps/web/lib/slides/frame.ts";
@@ -269,5 +269,47 @@ export async function inFrame(browser: Browser, build: (md: string) => string): 
       await plain.page.close();
     },
   ].map((run) => run()));
+  return wrong;
+}
+
+/**
+ * What is wrong with a public page that nobody has clicked in: Ctrl has to make its pages ready and an arrow has to turn its slides.
+ * As in the Chrome that people have, the frame runs in a process of its own. The small browser cannot print such a frame, so nothing is printed here.
+ */
+export async function unclicked(build: (md: string) => string): Promise<string[]> {
+  const wrong: string[] = [], says = (ok: boolean, what: string) => { if (!ok) wrong.push(what); };
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ["--site-per-process"] });
+  const first = `<script>addEventListener("message",(e)=>{if(e.data.type==="wd:state")window.first??=[e.data.focus,document.activeElement.id]})</script>`;
+  const open = async (more = "") => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } }), html = slidesReader({ html: build(FEW), lang: "en", title: "x", langs: ["en"], end: "", head: first }).replace("</body></html>", () => `${more}</body></html>`);
+    await page.route(/^https?:/, (r) => r.fulfill({ contentType: "text/html; charset=utf-8", body: r.request().url().startsWith("http://deck/") ? html : "another page" }));
+    await page.goto("http://deck/?mode=present");
+    return page;
+  };
+  const pages = (page: Page) => page.evaluate(() => +getComputedStyle(document.documentElement).getPropertyValue("--wd-pages"));
+  const begun = (page: Page) => page.waitForFunction(() => "webdeck" in window).then(() => page.waitForTimeout(300));
+  const ways: Record<string, (page: Page) => Promise<unknown>> = { opened: async () => {}, reloaded: (page) => page.reload(), "come back to": async (page) => { await page.goto("http://other/"); await page.goBack(); } };
+  await Promise.all([
+    ...Object.entries(ways).map(async ([how, come]) => {
+      const page = await open();
+      await begun(page);
+      await come(page);
+      await begun(page);
+      says((await pages(page)) === 0, `${how}: pages are made as the page opens`);
+      await page.keyboard.press("ArrowRight");
+      await page.waitForFunction(() => window.webdeck.index === 2, null, { timeout: 2000 }).catch(() => says(false, `${how}, without a click: an arrow does not turn the slide`));
+      await page.keyboard.press("Control");
+      await page.waitForFunction((n) => +getComputedStyle(document.documentElement).getPropertyValue("--wd-pages") > n, FEW_SLIDES, { timeout: 2000 }).catch(() => says(false, `${how}, without a click: Ctrl does not make the pages ready`));
+    }),
+    // the reader is in a control of the page around before the slides say anything
+    (async () => {
+      const page = await open(`<input id="own"><script>document.getElementById("own").focus()</script>`);
+      await begun(page);
+      const [said, on] = await page.evaluate(() => [JSON.stringify((window as unknown as { first: unknown }).first), document.activeElement!.id]);
+      says(said === '[false,"own"]', `a control outside: the check itself: the slides said ${said} first`);
+      says(on === "own", "a control outside loses the focus to the slides");
+    })(),
+  ]);
+  await browser.close();
   return wrong;
 }

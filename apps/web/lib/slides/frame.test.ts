@@ -16,8 +16,9 @@ function open(url: string) {
   const on = (type: string, fn: (e: unknown) => void) => { (listeners[type] ??= []).push(fn); };
   const fire = (type: string, e: unknown = {}) => { for (const fn of listeners[type] ?? []) fn(e); };
   const location = Object.assign(new URL(url), { assign: (to: string) => { gone.push(to); } });
-  const frame = { name: "", focus() {}, contentWindow: { postMessage: (m: unknown) => { toFrame.push(JSON.parse(JSON.stringify(m))); } } };
-  const doc = { referrer: "", documentElement: { lang: "en", style: { setProperty: (k: string, v: unknown) => { style[k] = v; } } }, addEventListener: on, getElementById: (id: string) => (id === "wd-slides" ? { content: { firstElementChild: frame }, replaceWith() {} } : null) };
+  const given: string[] = [];
+  const frame = { name: "", focus() { given.push("focus"); }, blur() { given.push("blur"); }, contentWindow: { postMessage: (m: unknown) => { toFrame.push(JSON.parse(JSON.stringify(m))); } } };
+  const doc = { activeElement: frame as unknown, body: {}, referrer: "", documentElement: { lang: "en", style: { setProperty: (k: string, v: unknown) => { style[k] = v; } } }, addEventListener: on, getElementById: (id: string) => (id === "wd-slides" ? { content: { firstElementChild: frame }, replaceWith() {} } : null) };
   const window: Record<string, unknown> = { addEventListener: on, dispatchEvent: (e: { type: string }) => fire(e.type, e) };
   class CustomEvent { type: string; detail: unknown; constructor(type: string, o: { detail: unknown }) { this.type = type; this.detail = o.detail; } }
   const context = {
@@ -29,7 +30,7 @@ function open(url: string) {
   const page = html.replace(/ srcdoc="[^"]*"/, "");
   for (const m of page.matchAll(/<script(?: [^>]*)?>([\s\S]*?)<\/script>/g)) vm.runInContext(m[1], context);
   return {
-    name: () => JSON.parse(frame.name), style, location, gone, toFrame, fire,
+    name: () => JSON.parse(frame.name), given, doc, style, location, gone, toFrame, fire,
     send: (data: unknown, source: unknown = frame.contentWindow) => fire("message", { source, data }),
     wait: (ms: number) => { now += ms; },
     /** Ends the visit: everything the tracker recorded. */
@@ -42,6 +43,20 @@ test("the frame starts on the slide and in the mode of the address", () => {
   assert.deepEqual(open("https://x.test/p/s#/3").name(), { slide: 3, mode: "" });
   assert.deepEqual(open("https://x.test/p/s?mode=present").name(), { slide: 0, mode: "present" });
   assert.deepEqual(open("https://x.test/p/s?mode=%22x#/abc").name(), { slide: 0, mode: "" });
+});
+
+test("the focus is given again once, to a frame whose first word is that it has none, and never taken from a control outside", () => {
+  const after = (first: object, on?: (p: ReturnType<typeof open>) => unknown) => { const p = open("https://x.test/p/s"); if (on) p.doc.activeElement = on(p); p.given.length = 0; p.send(state(1, first)); return [p, p.given.join()] as const; };
+  const [p, given] = after({ focus: false });
+  assert.equal(given, "blur,focus");
+  p.send(state(2, { focus: false }));
+  assert.equal(p.given.join(), "blur,focus", "only the first time");
+  assert.equal(after({ focus: false }, (p) => p.doc.body)[1], "blur,focus");
+  assert.equal(after({ focus: false }, () => ({ tagName: "INPUT" }))[1], "", "a control outside");
+  for (const focus of [true, undefined, null, 0, "", "false", {}]) assert.equal(after({ focus })[1], "", String(focus));
+  const [late] = after({});
+  late.send(state(2, { focus: false }));
+  assert.equal(late.given.join(), "", "not when it comes later");
 });
 
 test("a visit: time on each slide, scrolling, clicks, source, and the address follows the slide", () => {
