@@ -1,5 +1,5 @@
 import {
-  customType, pgTable, text, timestamp, integer, boolean, jsonb, primaryKey, uniqueIndex, index, bigserial,
+  customType, pgTable, text, timestamp, integer, boolean, jsonb, primaryKey, uniqueIndex, index, bigint, bigserial, check,
 } from "drizzle-orm/pg-core";
 import type { AdapterAccountType } from "next-auth/adapters";
 import { relations, sql } from "drizzle-orm";
@@ -117,6 +117,36 @@ export const accountUsage = pgTable("account_usage", {
   windowStart: timestamp("window_start", { mode: "date" }).notNull(),
   count: integer("count").notNull(),
 }, (t) => [primaryKey({ columns: [t.userId, t.kind] })]);
+
+/** Prepaid money, in millionths of a US dollar. Written only by post_to_ledger() in the database (lib/ledger). */
+export const balances = pgTable("balances", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  /** whose money it is; an account that has money cannot be deleted */
+  userId: text("user_id").notNull().unique().references(() => users.id),
+  micros: bigint("micros", { mode: "number" }).notNull().default(0),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+});
+
+/** Every change of a balance. A trigger refuses to change or delete a row; a mistake is put right with another row. */
+export const ledger = pgTable("ledger", {
+  /** in the order things happened to one balance */
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  balanceId: bigint("balance_id", { mode: "number" }).notNull().references(() => balances.id),
+  kind: text("kind").$type<"topup" | "charge" | "refund" | "adjustment">().notNull(),
+  /** above zero adds to the balance, below zero takes from it */
+  micros: bigint("micros", { mode: "number" }).notNull(),
+  balanceAfter: bigint("balance_after", { mode: "number" }).notNull(),
+  /** names what happened, so that it is recorded once */
+  key: text("key").notNull().unique(),
+  reason: text("reason").notNull(),
+  /** the generations.id a charge or refund is for, or the payment a top-up came with */
+  ref: text("ref"),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [
+  index("ledger_balance").on(t.balanceId, t.id),
+  check("ledger_sign", sql`case ${t.kind} when 'topup' then ${t.micros} > 0 when 'refund' then ${t.micros} > 0 when 'charge' then ${t.micros} < 0 when 'adjustment' then ${t.micros} <> 0 else false end`),
+  check("ledger_named", sql`${t.key} <> '' and ${t.reason} <> '' and (${t.kind} = 'adjustment' or coalesce(${t.ref}, '') <> '')`),
+]);
 
 export type ChannelConfig = { webhook?: string; email?: string };
 export const notifyChannels = pgTable("notify_channels", {

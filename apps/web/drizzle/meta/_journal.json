@@ -127,6 +127,13 @@
       "when": 1798293571478,
       "tag": "0017_alert_target",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798311728324,
+      "tag": "0018_ledger",
+      "breakpoints": true
     }
   ]
 }
