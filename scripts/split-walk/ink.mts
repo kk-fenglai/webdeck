@@ -10,5 +10,5 @@ export const SLIDES: Slide[] = [...Object.entries(kinds).flatMap(([kind, c]) => 
   { kind, what: "code", md: `${c}## Request\n\nUse \`HX-200\` here.\n\n${code}` }, { kind, what: "quote", md: `${c}## Said\n\n> ${T.replace("`code`, ", "")}\n\nAcme` }]),
   { kind: "split", what: "text", md: `<!-- .class: split -->\n\n## Terms\n\n### A\n\n${T}\n\n{{chart:bar}}\n\n### B\n\n${code}\n\n${tab}` }];
 /** What is meant to look different when presented and on paper. */
-export const meant = (t: string, s: Slide) => (t === "vault" && s.kind === "cover") || (t === "signal" && s.what === "code" && (s.kind === "cover" || s.kind === "center")) || (t === "emerald-editorial" && s.kind === "center" && s.what === "chart");
+export const meant = (t: string, s: Slide) => (t === "vault" && s.kind === "cover") || (t === "signal" && s.what === "code" && (s.kind === "cover" || s.kind === "center")) || (t === "emerald-editorial" && s.kind === "center" && (s.what === "chart" || s.what === "table"));
 export const STILL = "*,*::before,*::after{transition:none!important;animation:none!important}.wd-rv{opacity:1!important;transform:none!important}";
