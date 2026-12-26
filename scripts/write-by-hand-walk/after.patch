@@ -250,7 +250,7 @@ index 5b24065..e9db6d3 100644
    // data panel
    数据: "Data",
 diff --git a/apps/web/lib/slides/text-box.ts b/apps/web/lib/slides/text-box.ts
-index dedabf9..234f8b3 100644
+index dedabf9..08dfa80 100644
 --- a/apps/web/lib/slides/text-box.ts
 +++ b/apps/web/lib/slides/text-box.ts
 @@ -1,7 +1,7 @@
@@ -294,7 +294,7 @@ index dedabf9..234f8b3 100644
 +const MARKED = /^#{1,6}[ \t]/m;
 +/** Plain text, from a document or a mail, as Markdown that shows every character of it: each line a paragraph. A line of its own that says "---" still parts two slides. */
 +export const plainMarkdown = (text: string): string => MARKED.test(text) ? text : text.split(/\r\n|\r|\n/)
-+  .map((line) => (/^---\s*$/.test(line) ? "---" : inlineMarkdown({ nodeType: 1, textContent: line, childNodes: [{ nodeType: 3, textContent: line, childNodes: [] }] }).replace(/\{\{/g, "&#123;{")))
++  .map((line) => (/^---\s*$/.test(line) ? "---" : inlineMarkdown({ nodeType: 1, textContent: line, childNodes: [{ nodeType: 3, textContent: line, childNodes: [] }] }).replace(/\{\{/g, "&#123;{").replace(/\\(.)/g, (m, c) => (c === "<" ? "&lt;" : c === "[" ? "&#91;" : m))))
 +  .filter(Boolean).join("\n\n");
 +
 +/** Whether the caret stands on a slide of the box that has nothing on it yet. */
