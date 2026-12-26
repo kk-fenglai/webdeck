@@ -15,6 +15,7 @@ export async function letters(name: string, pdf: Uint8Array, foot: number, middl
       if (!("str" in i) || !i.str.trim()) continue;
       const x = i.transform[4] * k, right = x + i.width * k, low = 720 - i.transform[5] * k;
       if (low > foot + 1) continue; // the page number and the theme's own footer
+      if (low < 62 && /^[\d\s]+$/.test(i.str)) continue; // the page number where a theme has it at the top: it comes last on the page
       if (x < -0.5 || right > 1280.5) wrong.push(`page ${n}: "${i.str.slice(0, 30)}" goes from ${Math.round(x)} to ${Math.round(right)}`);
       if (x < middle && right > middle + 1 && !/^where/i.test(i.str) && !TABLE.test(bare(i.str))) wrong.push(`page ${n}: "${i.str.slice(0, 30)}" reaches into the other column, to ${Math.round(right)}`);
       col[x < middle ? "left" : "right"] += bare(i.str); count += bare(i.str).length;

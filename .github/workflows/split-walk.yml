@@ -19,8 +19,8 @@ env:
 
 jobs:
   # The steps of check.yml, at the same time. Its build is in `site`.
-  check:
-    if: true
+  check: # 51910431201
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -53,8 +53,8 @@ jobs:
       - if: matrix.what == 'slides'
         run: time node scripts/ci-fit.mjs $(git log -1 --format=%h -- scripts/verify-fit.ts)
 
-  walk:
-    if: true
+  walk: # 51910431201
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -111,8 +111,8 @@ jobs:
         if: ${{ !cancelled() }}
         with: { name: shots-paper, path: "${{ runner.temp }}/shots", retention-days: 7 }
 
-  mutate:
-    if: true
+  mutate: # 51910431201
+    if: false
     strategy: { fail-fast: false, matrix: { browser: [chromium], parts: ["0,1,2", "3,4,5,6", "7,8,9,10", "11,12,13"] } }
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
@@ -126,8 +126,8 @@ jobs:
           python3 scripts/split-walk/mutate.py ${{ matrix.parts }}
 
   # x64: the browser that Vercel's functions get is built for nothing else.
-  site:
-    if: true
+  site: # 51910431201
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
