@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { useEffect, useMemo, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
 import { Check, Play, Send, Trash2 } from "lucide-react";
 import { buildDeck, wordsFor, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
+import type { Unfit } from "@/components/deck-preview";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
 import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/components/turn-status";
@@ -22,6 +23,7 @@ import { SiteProblem } from "@/components/studio/site-problem";
 import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
 import { heldText, useLock } from "@/components/studio/use-lock";
 import { useDraft } from "@/components/studio/use-draft";
+import { FitNote } from "@/components/studio/fit-note";
 import { SaveNotes } from "@/components/studio/save-notes";
 import { ThemeGrid } from "@/components/theme-grid";
 import { MoreMenu } from "@/components/studio/more-menu";
@@ -151,6 +153,9 @@ export function SlidesStudio(props: StudioProps) {
   const [turnError, setTurnError] = useState<Message | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [mode, setMode] = useState<PreviewMode>("web");
+  /** The slides that do not fit when presented, as the preview last measured them. */
+  const [unfit, setUnfit] = useState<Unfit[]>([]);
+  const [visit, setVisit] = useState(0);
   const [submitted, setSubmitted] = useState(deck.submitted);
   const { dialog, setDialog, notice, refused: formRefused, panel: askedPanel } = useStudioAddress("slides");
   const [panel, setPanel] = useState<PanelKey>(askedPanel);
@@ -262,6 +267,7 @@ export function SlidesStudio(props: StudioProps) {
   const slides = reportSlides(shownMarkdown);
   const current = selected !== null && selected < build.slides ? selected : null;
   const target = current ?? 0;
+  const tooBig = unfit.filter((u) => u.slide <= build.slides);
 
   // The readers panel is server-rendered; mark the selected page's dwell row in it.
   useEffect(() => {
@@ -613,6 +619,7 @@ export function SlidesStudio(props: StudioProps) {
       </p>
     ),
     hasContent && canEdit && !generating && last?.failed && <div key="unfinished" className="note bg-background"><UnfinishedTurn last={last} error={turnError} onRetry={retry} /></div>,
+    canEdit && !generating && tooBig.length > 0 && <FitNote key="fit" slides={tooBig} onGo={(i) => { setSelected(i); setVisit((v) => v + 1); }} />,
   ].filter(Boolean);
 
   const assets = sourceList({ sources, canEdit, writing: generating, of: "slides" });
@@ -725,7 +732,7 @@ export function SlidesStudio(props: StudioProps) {
             empty={build.slides ? undefined : (
               asking && canEdit ? <AskInternal turn={asking} internal={internal} onStart={(include) => void start(include)} />
                 : <EmptyCanvas status={progress} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
-            )} />
+            )} onFit={canEdit && !generating ? setUnfit : undefined} visit={visit} />
         }
         panels={panels}
         panel={panel}

@@ -65,6 +65,10 @@ body {
   background: var(--wd-accent); border-radius: 4px;
 }
 .slide.center { justify-content: center; align-items: center; text-align: center; }
+/* its first line would be above the top edge (fromTop) */
+body:not(.wd-web) .slide.wd-top { justify-content: flex-start !important; }
+/* the scrolling page has its own heights on a screen, and is slides again on paper */
+@media print { .slide.wd-top { justify-content: flex-start !important; } }
 .slide.split { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-content: start; }
 .slide.split > h2 { grid-column: 1 / -1; margin-bottom: 0; }
 
@@ -82,6 +86,36 @@ body.wd-present .slide {
   box-shadow: 0 10px 60px rgba(0,0,0,.18);
 }
 body.wd-present .slide.wd-active { opacity: 1; visibility: visible; }
+
+/* A slide that does not fit scrolls, from its first line: centred content would start above the top edge, out of reach.
+   Only on a screen: paper does not scroll. The runtime decides which slides these are (unfit). */
+.wd-below { display: none; }
+@media screen {
+  html.wd-measuring *, html.wd-measuring *::before, html.wd-measuring *::after { transition: none !important; }
+  /* squeezed, a code box would hide its last lines inside itself */
+  html.wd-measuring .slide > pre, body.wd-present .slide > pre { flex-shrink: 0; }
+  body.wd-present .slide.wd-long {
+    overflow: hidden auto; justify-content: flex-start; align-content: start; scrollbar-width: none;
+    padding-bottom: var(--wd-tail, 46px) !important;
+  }
+  body.wd-present .slide.wd-long::-webkit-scrollbar { display: none; }
+  /* The heading's row is as high as the heading: min-content is its least, because with `auto` a fixed most makes the least 0
+     and the columns cover the heading. The most is 0, so a column that a theme stretches over both rows adds nothing to it.
+     All of that goes to the columns' row, which is `auto`: with 1fr, Firefox leaves such a column out of the height, and the
+     slide ends without room for the page number. The columns start right below the heading, also in a theme that centres them. */
+  body.wd-present .slide.split.wd-long { grid-template-rows: minmax(min-content, 0) auto; align-items: normal; }
+  body.wd-present .slide.wd-long > * { flex-shrink: 0; }
+  body.wd-present .slide.wd-no-before::before, body.wd-present .slide.wd-no-after::after { display: none !important; }
+  body.wd-present .wd-below.wd-on {
+    all: unset; display: block; cursor: pointer; position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 10;
+    padding: 8px 14px; border-radius: 999px; background: #111; color: #fff; font: 600 13px/1 var(--wd-font); white-space: nowrap;
+    box-shadow: 0 2px 14px rgba(0,0,0,.35);
+  }
+}
+/* beside the page number, not over it */
+@media screen and (max-width: 760px) {
+  body.wd-present .wd-below.wd-on { left: auto; inset-inline-start: 18px; transform: none; }
+}
 
 /* steps */
 body.wd-present .slide .wd-step { opacity: 0; transform: translateY(8px); transition: opacity .3s, transform .3s; }

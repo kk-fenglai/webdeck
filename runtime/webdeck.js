@@ -17,8 +17,8 @@
   var mode = null;
   var root = document.documentElement, body = document.body;
   var T = /^zh/i.test(root.lang || "")
-    ? { present: "放映", back: "返回网页", pages: " 页", noNotes: "（本页无备注）", more: "展开全部 {n} 行", nav: "章节", swipe: "左右滑动看完整内容" }
-    : { present: "Present", back: "Back to page", pages: " slides", noNotes: "(No notes for this slide)", more: "Show all {n} rows", nav: "Sections", swipe: "Swipe sideways to see all of it" };
+    ? { present: "放映", back: "返回网页", pages: " 页", noNotes: "（本页无备注）", more: "展开全部 {n} 行", nav: "章节", swipe: "左右滑动看完整内容", below: "下面还有内容" }
+    : { present: "Present", back: "Back to page", pages: " slides", noNotes: "(No notes for this slide)", more: "Show all {n} rows", nav: "Sections", swipe: "Swipe sideways to see all of it", below: "More below" };
 
   function el(tag, cls) { var e = document.createElement(tag); e.className = cls; return e; }
   function each(list, fn) { Array.prototype.forEach.call(list, fn); }
@@ -111,6 +111,162 @@
   }
   function swipeHints(s) { each(s.querySelectorAll("table, .wd-chart"), function (t) { if (!t.closest(".notes")) swipeHint(t); }); }
 
+  // ---- what does not fit on a 16:9 slide ----
+  // A slide is 720 high and hides the rest. Its lines must end above --wd-foot, where the theme's footer and the page
+  // number start, and stay between its sides. Whatever asks "does it fit" asks here. Measured are the letters and the
+  // pictures, not the boxes around them, in pixels of the slide.
+  function foot(s) { return H - (parseFloat(getComputedStyle(s).getPropertyValue("--wd-foot")) || 46); }
+  function parts(s) {
+    var box = s.getBoundingClientRect(), k = box.width / s.offsetWidth || 1, out = [], range = document.createRange(), n;
+    var walker = document.createTreeWalker(s, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+    while ((n = walker.nextNode())) {
+      var text = n.nodeType === 3, owner = text ? n.parentNode : n;
+      if (text ? !n.data.trim() || owner.closest("svg") : !/^(img|svg|video|iframe)$/i.test(n.tagName)) continue;
+      if (owner.closest(".notes")) continue;
+      if (text) range.selectNodeContents(n);
+      var r = (text ? range : n).getBoundingClientRect(), pre = owner.closest("pre");
+      if (!r.height) continue;
+      // a code box scrolls its long lines sideways within itself
+      var side = pre ? pre.getBoundingClientRect() : r;
+      out.push({ node: n, owner: owner, top: (r.top - box.top) / k + s.scrollTop, bottom: (r.bottom - box.top) / k + s.scrollTop,
+        left: (side.left - box.left) / k, right: (side.right - box.left) / k, y: function (px) { return (px - box.top) / k + s.scrollTop; } });
+    }
+    return out;
+  }
+  /** The same, once the slide starts at its top. What a theme centres or puts at the bottom goes past the top edge when there is
+      too much of it, where nobody can scroll to: such a slide begins with its first line instead, and may fit then. */
+  function fromTop(s) {
+    s.classList.remove("wd-top");
+    var all = parts(s);
+    if (!all.some(function (p) { return p.top < -1 && !placed(p.owner, s); })) return all;
+    s.classList.add("wd-top");
+    return parts(s);
+  }
+  // placed by hand, such as a footnote at the bottom edge: it is where its author wants it
+  function placed(e, s) {
+    for (; e && e !== s; e = e.parentElement) if (/absolute|fixed/.test(getComputedStyle(e).position)) return true;
+    return false;
+  }
+  function brief(text) {
+    text = text.replace(/\s+/g, " ").trim();
+    var letters = Array.from(text);
+    if (letters.length <= 30) return text;
+    var cut = letters.slice(0, 30).join("");
+    // never half a number or a word
+    if (/[^\s\u2e80-\uffff]$/.test(cut) && /[^\s\u2e80-\uffff]/.test(letters[30])) cut = cut.replace(/(\s|[\u2e80-\uffff])[^\s\u2e80-\uffff]+$/, "$1");
+    return cut.trim() + "…";
+  }
+  function named(e) {
+    var row = e.closest("tr"), pre = e.closest("pre");
+    if (row) return brief(Array.prototype.map.call(row.cells, function (c) { return c.textContent; }).join(" "));
+    if (pre) return brief(pre.textContent.trim().split("\n")[0]);
+    return brief((e.closest("li,p,h1,h2,h3,h4,h5,h6,blockquote,figcaption") || e).textContent);
+  }
+  /** The topmost thing that ends below `limit`: where it starts, what it is ("line", "picture" or "chart") and a line's text. */
+  function firstBelow(s, limit, all) {
+    var first = null;
+    (all || parts(s)).forEach(function (p) {
+      if (p.bottom <= limit + 1 || placed(p.owner, s)) return;
+      var row = p.owner.closest("tr"), top = p.top, what = "line", text;
+      if (row) { top = p.y(row.getBoundingClientRect().top); text = named(p.owner); if (!text) what = "picture"; }
+      else if (p.node.nodeType === 3) {
+        // how much of the text is above the limit
+        var range = document.createRange(), low = 0, high = p.node.length;
+        range.setStart(p.node, 0);
+        while (low < high) {
+          var mid = (low + high + 1) >> 1;
+          range.setEnd(p.node, mid);
+          if (p.y(range.getBoundingClientRect().bottom) <= limit + 1) low = mid; else high = mid - 1;
+        }
+        text = p.node.data.slice(low);
+        range.setStart(p.node, low + text.search(/\S/));
+        range.setEnd(p.node, low + text.search(/\S/) + 1);
+        top = p.y(range.getBoundingClientRect().top);
+        text = low || p.owner.closest("pre") ? brief(text.trim().split("\n")[0]) : named(p.owner);
+      } else what = p.owner.closest(".wd-chart") ? "chart" : "picture";
+      if (!first || top < first.top - 1) first = { top: top, what: what, text: text };
+    });
+    return first;
+  }
+  function firstWide(s, all) {
+    var p = all.filter(function (p) { return p.node.nodeType === 3 && (p.left < -1 || p.right > W + 1) && !placed(p.owner, s); })[0];
+    return p ? named(p.owner) : null;
+  }
+  /** Runs `fn` with every slide laid out as 1280×720, and puts the page back as it was before anything is painted. */
+  function laidOut(fn) {
+    var was = body.className, x = window.pageXOffset, y = window.pageYOffset, at = slides.map(function (s) { return s.scrollTop; });
+    root.classList.add("wd-measuring");
+    body.classList.remove("wd-web", "wd-present");
+    body.classList.add("wd-read");
+    var out = fn();
+    body.className = was;
+    slides.forEach(function (s, i) { if (at[i]) s.scrollTop = at[i]; });
+    window.scrollTo({ left: x, top: y, behavior: "instant" });
+    body.offsetHeight;
+    root.classList.remove("wd-measuring");
+    return out;
+  }
+  /** The slides that do not fit, whatever form the page has now. `below`: the first thing past the foot; `wide`: the text cut off at the sides. */
+  function unfit() {
+    return laidOut(function () {
+      return slides.map(function (s, i) {
+        var all = fromTop(s), below = firstBelow(s, foot(s), all);
+        return { slide: i + 1, below: below && { what: below.what, text: below.text }, wide: firstWide(s, all) };
+      }).filter(function (u) { return u.below !== null || u.wide !== null; });
+    });
+  }
+
+  // ---- presenting a slide that does not fit: it scrolls ----
+  var tail = 0;
+  function room(s) { return s.classList.contains("wd-long") ? s.scrollHeight - s.clientHeight : 0; }
+  function fitSlides() {
+    if (mode !== "present") return;
+    var long = unfit().filter(function (u) { return u.below !== null; }).map(function (u) { return u.slide - 1; });
+    slides.forEach(function (s, i) {
+      var is = long.indexOf(i) >= 0;
+      ["before", "after"].forEach(function (side) {
+        // what a theme draws in the lower half, such as a page number, would scroll into the middle of the lines
+        var css = getComputedStyle(s, "::" + side), upper = parseFloat(css.top) + parseFloat(css.height) <= H / 2;
+        if (!is || !s.classList.contains("wd-no-" + side)) s.classList.toggle("wd-no-" + side, is && !upper);
+      });
+      s.classList.toggle("wd-long", is);
+      if (!is) s.scrollTop = 0;
+    });
+    keepClear();
+  }
+  // The page number, and "more below" of the same height, keep their size when the slide is scaled: on a small screen they
+  // cover more of it. The studio hides the page number; "more below" alone counts there.
+  function keepClear() {
+    if (mode !== "present") return;
+    var over = counter.getBoundingClientRect();
+    if (!over.height) { below.classList.add("wd-on"); over = below.getBoundingClientRect(); }
+    var scale = Math.min(window.innerWidth / W, window.innerHeight / H), bottom = (window.innerHeight + H * scale) / 2;
+    tail = Math.max(H - foot(slides[index]), (bottom - over.top) / scale + 4);
+    root.style.setProperty("--wd-tail", tail + "px");
+    showBelow();
+  }
+  // One screen on or back within a slide that scrolls; false when there is no more of it. On goes to the first line that
+  // is not whole yet, so none is only ever seen cut in two.
+  function within(dir) {
+    var s = slides[index], max = room(s), at = s.scrollTop, page = H - tail - 80;
+    if (!max || (dir > 0 ? at >= max - 2 : at <= 2)) return false;
+    var line = dir > 0 && firstBelow(s, at + H - tail);
+    if (dir > 0 && !line) return false;
+    var to = line && line.top - 40 > at + 8 ? line.top - 40 : at + dir * page;
+    // a last bit of the way back is not worth a press of its own
+    s.scrollTo({ top: dir < 0 && to < 80 ? 0 : to, behavior: "instant" });
+    showBelow();
+    return true;
+  }
+  function inView(e) {
+    var s = slides[index], box = s.getBoundingClientRect(), k = box.width / s.offsetWidth || 1, r = e.getBoundingClientRect();
+    return !room(s) || ((r.bottom - box.top) / k <= H - tail + 9 && r.top - box.top > -9 * k);
+  }
+  function showBelow() {
+    var s = slides[index], max = room(s);
+    below.classList.toggle("wd-on", mode === "present" && s.scrollTop < max - 2 && !!firstBelow(s, s.scrollTop + H - tail));
+  }
+
   function tag(node, n) {
     if (node.classList.contains("notes")) return n;
     var kids = /^(UL|OL)$/.test(node.tagName) ? node.children
@@ -148,6 +304,13 @@
   var counter = el("div", "wd-counter");
   var notesPanel = el("div", "wd-notes-panel");
   var tip = el("div", "wd-tip");
+  var below = el("button", "wd-below");
+  below.type = "button";
+  below.tabIndex = -1;
+  below.textContent = T.below + " ↓";
+  below.onclick = function () { within(1); };
+  // it takes no focus: the space bar would then both turn the page and press it
+  below.onmousedown = function (e) { e.preventDefault(); };
   var nav = el("nav", "wd-nav" + (slides.length > 12 ? " wd-nav-ticks" : ""));
   nav.setAttribute("aria-label", T.nav);
   var navButtons = slides.map(function (s, i) {
@@ -160,7 +323,7 @@
     nav.appendChild(b);
     return b;
   });
-  [progress, counter, notesPanel, nav, tip].forEach(function (e) { body.appendChild(e); });
+  [progress, counter, notesPanel, nav, tip, below].forEach(function (e) { body.appendChild(e); });
 
   // ---- modes ----
   function setMode(m) {
@@ -188,6 +351,7 @@
     });
     layout();
     go(index, m === "present" ? step : "end", true);
+    fitSlides();
     if (m !== "present") {
       if (index > 0) frame(index).scrollIntoView();
       scrollTick();
@@ -223,6 +387,8 @@
     var notes = slides[i].querySelector(".notes");
     notesPanel.innerHTML = notes ? notes.innerHTML : "<em>" + T.noNotes + "</em>";
     renderCounter();
+    if (changed) slides[i].scrollTop = 0;
+    showBelow();
     if (changed && !silent) {
       var now = Date.now();
       window.dispatchEvent(new CustomEvent("webdeck:slidechange", {
@@ -243,10 +409,16 @@
   }
 
   function next() {
-    if (step < steps(slides[index]).length) go(index, step + 1);
+    var e = steps(slides[index])[step];
+    if (e) {
+      var moved = !inView(e) && within(1);
+      if (!moved || inView(e)) go(index, step + 1);
+    } else if (within(1)) return;
     else if (index < slides.length - 1) go(index + 1, 0);
   }
   function prev() {
+    var e = steps(slides[index])[step - 1];
+    if (!(e && inView(e)) && within(-1)) return;
     if (step > 0) go(index, step - 1);
     else if (index > 0) go(index - 1, "end");
   }
@@ -284,11 +456,12 @@
     if (e.clientX > window.innerWidth / 3) next(); else prev();
   });
 
-  var tx = null;
-  deck.addEventListener("touchstart", function (e) { tx = e.touches[0].clientX; }, { passive: true });
+  var tx = null, ty = 0;
+  deck.addEventListener("touchstart", function (e) { tx = e.touches[0].clientX; ty = e.touches[0].clientY; }, { passive: true });
   deck.addEventListener("touchend", function (e) {
     if (mode !== "present" || tx === null) return;
     var dx = e.changedTouches[0].clientX - tx; tx = null;
+    if (room(slides[index]) && Math.abs(e.changedTouches[0].clientY - ty) > Math.abs(dx)) return;
     if (Math.abs(dx) > 40) (dx < 0 ? next : prev)();
   });
 
@@ -346,6 +519,7 @@
 
   window.addEventListener("resize", function () {
     layout();
+    keepClear();
     if (mode === "web") slides.forEach(function (s) { if (s.classList.contains("wd-in")) swipeHints(s); });
     askTick();
   });
@@ -353,7 +527,28 @@
     var n = parseInt((location.hash.match(/^#\/(\d+)/) || [])[1], 10);
     if (n && n - 1 !== index) jump(n - 1);
   });
-  window.addEventListener("beforeprint", function () { body.classList.remove("wd-show-notes"); });
+  // paper shows a slide from its top, and the presentation goes on where it was
+  var printed = null;
+  window.addEventListener("beforeprint", function () {
+    body.classList.remove("wd-show-notes");
+    printed = { slide: slides[index], at: slides[index].scrollTop };
+    printed.slide.scrollTop = 0;
+  });
+  window.addEventListener("afterprint", function () { if (printed) printed.slide.scrollTop = printed.at; printed = null; });
+
+  deck.addEventListener("scroll", function () { if (mode === "present") showBelow(); }, { capture: true, passive: true });
+  // A font or a picture that arrives late changes how much there is. Those that arrive together are measured once, and not
+  // while the reader is scrolling: measuring would stop the slide under the wheel or the finger.
+  var late = null;
+  function fitLate() { clearTimeout(late); late = setTimeout(function () { late = null; fitSlides(); }, 200); }
+  ["wheel", "touchstart", "touchmove", "scroll"].forEach(function (type) {
+    deck.addEventListener(type, function () { if (late !== null) fitLate(); }, { capture: true, passive: true });
+  });
+  deck.addEventListener("load", fitLate, true);
+  if (document.fonts) {
+    document.fonts.ready.then(fitLate);
+    document.fonts.addEventListener("loadingdone", fitLate);
+  }
 
   // ---- boot ----
   var start = parseInt((location.hash.match(/^#\/(\d+)/) || [])[1], 10);
@@ -364,7 +559,7 @@
   setMode(params.get("mode") || (pinned && pinned.content) || "web");
 
   window.webdeck = {
-    next: next, prev: prev, go: function (i) { jump(i - 1); }, setMode: setMode,
+    next: next, prev: prev, go: function (i) { jump(i - 1); }, setMode: setMode, unfit: unfit,
     get index() { return index + 1; }, get total() { return slides.length; }, get mode() { return mode; }
   };
   window.dispatchEvent(new CustomEvent("webdeck:ready"));

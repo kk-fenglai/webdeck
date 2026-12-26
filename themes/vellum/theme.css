@@ -253,3 +253,5 @@ html[data-theme="vellum"]:lang(zh) .slide th { letter-spacing: 0; }
   [data-theme="vellum"] body.wd-web .slide.split > .col { padding: 22px 18px; }
 }
 [data-theme="vellum"] { --wd-phone-pad: 56px 76px; }
+/* the page number starts higher than in other themes */
+[data-theme="vellum"] { --wd-foot: 70px; }
