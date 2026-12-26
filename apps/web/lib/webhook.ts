@@ -21,11 +21,18 @@ export function robotAddress(type: string, address: string): string | null {
 export const robotTarget = (type: string, address: string) => [type, URL.canParse(address) ? new URL(address).hostname : ""].join(" ").trim();
 
 /** The word people are told to make their DingTalk robot ask for: DingTalk drops a message that has none of a robot's words. */
-export const ROBOT_KEYWORD = "WebDeck";
+export const ROBOT_KEYWORD = "Allpage";
 export const TEST_TITLE = `${ROBOT_KEYWORD} 测试消息`;
 
 /** Why nothing was sent to a stored address that robotAddress refuses. Also the code of the sentence people read (lib/i18n/errors.ts). */
 export const WRONG_ADDRESS = "robot.address";
+
+/** DingTalk's answer when a robot's security settings refuse a message: its keywords, a signature or the sender's address. https://open.dingtalk.com/document/development/custom-robots-send-group-messages */
+const DINGTALK_REFUSED = "errcode 310000";
+
+/** The sentence (lib/i18n/errors.ts) that tells people what to change when a robot got nothing for this reason. Null when all there is to say is the code. */
+export const robotReason = (type: string, why: string | null) =>
+  why === WRONG_ADDRESS ? WRONG_ADDRESS : type === "dingtalk" && why === DINGTALK_REFUSED ? "robot.refused" : null;
 
 /** Who may test and remove a robot: whoever added it for themselves, and admins. */
 export const mayManageRobot = (c: { userId: string | null }, m: { user: { id: string }; member: { role: string } }) => c.userId === m.user.id || m.member.role === "admin";
@@ -64,7 +71,7 @@ function errcodeIn(answer: string): unknown {
 const NOT_SENT = new RegExp(`^(HTTP [34]\\d\\d|errcode (-?\\d{1,10}|\\?)|no connection \\((${NEVER_CONNECTED.join("|")})\\))$`);
 export const testCode = (why: string) => (NOT_SENT.test(why) ? why : "errcode ?");
 
-/** What the account page says about the test message its address speaks of; nothing for an address WebDeck did not make. */
+/** What the account page says about the test message its address speaks of; nothing for an address Allpage did not make. */
 export function testNote(test: string | undefined, t: (zh: string) => string): string | null {
   if (test === "ok") return t("测试消息已发出，去群里看看。");
   if (test === "unsure") return t("不确定有没有发到群里，请先去群里看看。");

@@ -1,8 +1,12 @@
+import Link from "next/link";
+import { headers } from "next/headers";
 import { and, eq, isNull } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { apiTokens, notifyChannels } from "@/lib/db/schema";
 import { currentUser, requireMembership } from "@/lib/tenant";
 import { PASSWORD_MIN } from "@/lib/password";
+import { accountDoor, waitFor } from "@/lib/password-tries";
+import { tooManyTries } from "@/lib/too-many-tries";
 import { Field, PageHeader } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
 import { InSpace } from "@/components/shell/in-space";
@@ -11,8 +15,10 @@ import { DialogButton, SettingsRow, SettingsSection, SubmitOnChange, Switch, sma
 import { FormInput, SaveButton, SaveForm } from "@/components/save-form";
 import { profileFields } from "@/lib/form-fields";
 import { errorInUrl, msg, sentence } from "@/lib/i18n/errors";
+import { loginUrl } from "@/lib/next-path";
 import { appUrl } from "@/lib/urls";
 import { mayManageRobot, robotAddress, ROBOT_KEYWORD, testNote, WRONG_ADDRESS } from "@/lib/webhook";
+import { mailAlertsOn } from "@/lib/notify";
 import { imagesThisMonth } from "@/lib/pages/images";
 import { addChannel, removeChannel, testChannel, toggleEmail } from "../actions";
 import { cancelEmailChange, requestEmailChange, setLanguage, setPassword, updateProfile } from "./actions";
@@ -21,18 +27,16 @@ export async function generateMetadata() { return { title: (await getI18n()).t("
 export const dynamic = "force-dynamic";
 
 const EMAIL_NOTES: Record<string, string> = {
-  sent: "确认邮件已发出。打开新邮箱里的链接后，登录邮箱才会修改。",
-  changed: "登录邮箱已修改。以后请用新邮箱登录。",
+  sent: "确认邮件已发出。打开新邮箱里的链接并点「确认修改」后，登录邮箱才会修改。",
   wrong: "当前密码不正确。",
-  invalid: "这个邮箱地址无效，或者确认链接已经失效。",
+  invalid: "这个邮箱地址无效。",
   same: "新邮箱和现在的登录邮箱相同。",
   taken: "这个邮箱已经被另一个账号使用。",
-  expired: "确认链接已过期，请重新发起修改。",
   send: "确认邮件发送失败，请稍后再试。",
   unsure: "不确定确认邮件有没有发出去。请先看看新邮箱，也看看垃圾邮件；没有收到，就取消修改后再试一次。",
 };
 /** Notes that mean no change was asked for: shown inside the reopened dialog, not above the page. Once one waits to be confirmed there is no dialog. */
-const EMAIL_FAILURES = new Set(["wrong", "invalid", "same", "taken"]);
+const EMAIL_FAILURES = new Set(["wrong", "wait", "invalid", "same", "taken"]);
 
 export default async function Account({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const m = await requireMembership();
@@ -43,13 +47,15 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const isAdmin = m.member.role === "admin";
   const hasPassword = Boolean(me?.passwordHash);
   const pending = me?.pendingEmail && me.pendingEmailExpires && me.pendingEmailExpires > new Date() ? me.pendingEmail : null;
-  const pwError = sp.pw === "wrong" ? t("当前密码不正确。") : sp.pw === "short" ? t("新密码至少 {n} 位。", { n: PASSWORD_MIN }) : sp.pw === "mismatch" ? t("两次输入的新密码不一致。") : null;
-  const emailNote = sp.em && EMAIL_NOTES[sp.em] ? t(EMAIL_NOTES[sp.em]) : null;
+  const wait = sp.pw === "wait" || sp.em === "wait" ? await waitFor(accountDoor(m.user.email, me?.sessionVersion, await headers())) : null;
+  const waits = wait && tooManyTries(lang, wait, "wait");
+  const pwError = sp.pw === "wait" ? waits : sp.pw === "wrong" ? t("当前密码不正确。") : sp.pw === "short" ? t("新密码至少 {n} 位。", { n: PASSWORD_MIN }) : sp.pw === "mismatch" ? t("两次输入的新密码不一致。") : null;
+  const emailNote = sp.em === "wait" ? waits : sp.em && EMAIL_NOTES[sp.em] ? t(EMAIL_NOTES[sp.em]) : null;
   const tested = testNote(sp.test, t);
   const tokens = await db.select({ id: apiTokens.id, name: apiTokens.name, prefix: apiTokens.prefix, createdAt: apiTokens.createdAt, lastUsedAt: apiTokens.lastUsedAt }).from(apiTokens)
     .where(and(eq(apiTokens.userId, m.user.id), eq(apiTokens.orgId, m.org.id), isNull(apiTokens.revokedAt))).orderBy(apiTokens.createdAt);
   const channels = await db.select().from(notifyChannels).where(eq(notifyChannels.orgId, m.org.id));
-  const emailOn = !channels.some((c) => c.type === "email" && c.userId === m.user.id && !c.enabled);
+  const emailOn = mailAlertsOn(channels, m.user.id);
   const myImages = await imagesThisMonth(m.org.id, m.user.id);
   const hooks = channels.filter((c) => c.type !== "email" && (!c.userId || c.userId === m.user.id || isAdmin));
 
@@ -106,7 +112,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
             ) : (
               <DialogButton label={t("修改")} title={t("修改登录邮箱")} defaultOpen={Boolean(emailFailed)}>
                 <form action={requestEmailChange} className="space-y-5">
-                  <p className="text-[13px] leading-[1.5] text-muted">{t("现在用 {email} 登录。改成新邮箱前，要先打开发到新邮箱的确认链接。", { email: m.user.email })}</p>
+                  <p className="text-[13px] leading-[1.5] text-muted">{t("现在用 {email} 登录。改成新邮箱前，要先打开发到新邮箱的链接，并点「确认修改」。", { email: m.user.email })}</p>
                   {emailFailed && <p className="note-warn">{emailNote}</p>}
                   <Field label={t("新邮箱")}><input name="email" type="email" className="input" autoComplete="email" required autoFocus /></Field>
                   {hasPassword && <Field label={t("当前密码")}><input name="current" type="password" className="input" autoComplete="current-password" required /></Field>}
@@ -119,8 +125,12 @@ export default async function Account({ searchParams }: { searchParams: Promise<
             <span className="text-text">{hasPassword ? "••••••••" : t("未设置")}</span>
             <DialogButton label={t(hasPassword ? "修改" : "设置")} title={t(hasPassword ? "修改密码" : "设置密码")} defaultOpen={Boolean(pwError)}>
               <form action={setPassword} className="space-y-5">
+                <p className="text-[13px] leading-[1.5] text-muted">{t("保存后，其他设备都要重新登录，这台设备不用。")}</p>
                 {pwError && <p className="note-warn">{pwError}</p>}
-                {hasPassword && <Field label={t("当前密码")}><input name="current" type="password" className="input" autoComplete="current-password" required autoFocus /></Field>}
+                {hasPassword && <div>
+                  <Field label={t("当前密码")}><input name="current" type="password" className="input" autoComplete="current-password" required autoFocus /></Field>
+                  <p className="mt-2 text-right text-[14px]"><Link href={loginUrl("/settings/account", { mode: "forgot" })} className="link">{t("忘记密码？")}</Link></p>
+                </div>}
                 <Field label={t("新密码（至少 {n} 位）", { n: PASSWORD_MIN })}><input name="password" type="password" className="input" minLength={PASSWORD_MIN} autoComplete="new-password" required /></Field>
                 <Field label={t("确认新密码")}><input name="confirm" type="password" className="input" minLength={PASSWORD_MIN} autoComplete="new-password" required /></Field>
                 <div className="flex justify-end"><button className="btn-primary h-10" type="submit">{t(hasPassword ? "修改密码" : "设置密码")}</button></div>
@@ -141,7 +151,8 @@ export default async function Account({ searchParams }: { searchParams: Promise<
               </>}
             </SettingsRow>
           ))}
-          <SettingsRow label={t("群机器人")} sub={t("把提醒发到企业微信或钉钉群。")}>
+          {/* The sentence with the former name is temporary: it goes with the last step of the rename, the internal names. */}
+          <SettingsRow label={t("群机器人")} sub={<>{t("把提醒发到企业微信或钉钉群。")}{hooks.some((c) => c.type === "dingtalk") && <span className="block">{t("以前在钉钉把关键词设成 WebDeck 的，请到钉钉改成 Allpage，否则可能收不到提醒。")}</span>}</>}>
             <DialogButton label={t("添加")} title={t("添加群机器人")} defaultOpen={Boolean(notAdded)}>
               <form action={addChannel.bind(null, space)} className="space-y-5">
                 {notAdded && <p className="note-warn">{sentence(lang, notAdded)}</p>}

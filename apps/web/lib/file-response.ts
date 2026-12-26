@@ -1,4 +1,4 @@
-// The one way a stored file leaves WebDeck. The uploader chose the name and the type recorded with it, so neither says
+// The one way a stored file leaves Allpage. The uploader chose the name and the type recorded with it, so neither says
 // what the file is: only what its bytes show to be a PDF or a photo opens in the browser, and the rest is saved.
 type Shown = "application/pdf" | "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "image/avif";
 

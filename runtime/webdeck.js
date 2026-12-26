@@ -1,4 +1,4 @@
-/* WebDeck runtime — zero dependencies.
+/* Allpage runtime — zero dependencies.
  * Expects: <main class="wd-deck"><section class="slide">…</section>…</main>
  * Modes:   web (default: one scrolling page), present (16:9 page flip), read (stacked 16:9 frames, used for PDF)
  * Emits:   window "webdeck:slidechange" CustomEvent { index, total, previous, dwellMs }
@@ -284,10 +284,14 @@
       // a slide that fits, but whose box does not, is one page
       var long = slides.map(function (s) { return !!firstBelow(s, foot(s)); });
       printed = slides.filter(function (s, i) { return long[i] || squeezes(s) || lowBoxes(s, foot(s)).length; }).map(function (s) {
-        var limit = foot(s), page = firstPage(s, set), n = 1, next;
-        set.nodes.push(page);
-        for (; long[slides.indexOf(s)] && n < 99 && (next = goOn(page, limit)); n++) { trim(lowBoxes(page, limit)); set.nodes.push(page = next); }
-        trim(lowBoxes(page, limit));
+        var limit = foot(s), pages = [firstPage(s, set)], more = long[slides.indexOf(s)];
+        function cut(n) { var next = more && pages.length < 99 && goOn(pages[n], limit); if (next) pages.splice(n + 1, 0, next); }
+        for (var n = 0; n < pages.length; n++) {
+          cut(n);
+          if (ownWidths(pages[n])) cut(n);
+          trim(lowBoxes(pages[n], limit));
+          set.nodes.push(pages[n]);
+        }
         set.pages += n - 1;
         return { slide: slides.indexOf(s) + 1, pages: n };
       });
@@ -305,16 +309,49 @@
     old.forEach(function (o) { if (o.pages === set.pages) drop(o); else setTimeout(drop, 1000, o); });
     return set.pages;
   }
+  // Columns stay as wide as they are on the slide, whatever a page has of it. When a wide table goes to the next page, what
+  // stays would break into other lines, and they would end below the paper. Columns that reach past the side of the paper are
+  // made to fit first. A page on which something then sticks out takes the widths its own content asks for.
+  function roomIn(e) { var css = getComputedStyle(e); return e.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight); }
+  function keepWidths(e, widths, all, room) {
+    if (all > room + 1) {
+      e.setAttribute("data-wd-wide", "");
+      // the widest give way
+      var left = room, most = 0;
+      widths.slice().sort(function (a, b) { return a - b; }).forEach(function (w, i) { most = Math.min(w, left / (widths.length - i)); left -= most; });
+      widths = widths.map(function (w) { return Math.min(w, most); });
+      all = room;
+    }
+    if (e.tagName !== "TABLE") { e.style.gridTemplateColumns = widths.map(function (w) { return w + "px"; }).join(" "); return; }
+    e.style.width = all + "px";
+    e.style.tableLayout = "fixed";
+    each(e.rows[0].cells, function (c, k) { c.style.width = widths[k] + "px"; });
+  }
+  function keepTable(table, from, room) { keepWidths(table, Array.from(from.rows[0].cells, function (c) { return c.offsetWidth; }), from.offsetWidth, room); }
+  function keepTracks(page, from, fit) {
+    var css = getComputedStyle(from), tracks = css.gridTemplateColumns.split(" ").map(parseFloat), all = tracks.reduce(function (a, w) { return a + w; }, 0);
+    keepWidths(page, tracks, all, fit ? roomIn(from) - (tracks.length - 1) * (parseFloat(css.columnGap) || 0) : all);
+  }
+  /** Whether the page got other widths. */
+  function ownWidths(page) {
+    function out(e) { return e.scrollWidth > e.clientWidth + 1; }
+    function wide(e, inside) { return e.hasAttribute("data-wd-wide") && Array.prototype.some.call(e.querySelectorAll(inside), out); }
+    var tables = Array.prototype.filter.call(page.querySelectorAll("table"), function (t) { return wide(t, "th, td, pre"); });
+    tables.forEach(function (t) {
+      t.style.width = t.style.tableLayout = "";
+      each(t.rows[0].cells, function (c) { c.style.width = ""; });
+      keepTable(t, t, Infinity);
+    });
+    if (!wide(page, ".col, .col pre")) return tables.length > 0;
+    page.style.gridTemplateColumns = "";
+    keepTracks(page, page);
+    return true;
+  }
   function firstPage(s, set) {
     // a playing film would stop
     var page = s.cloneNode(true), tables = page.querySelectorAll("table"), kinds = framed ? "img,canvas" : "img,canvas,video", copies = page.querySelectorAll(kinds);
-    // the columns stay as wide as they are on the slide, whichever rows a page has
-    each(s.querySelectorAll("table"), function (t, i) {
-      if (!headOf(t) || !t.offsetWidth) return;
-      tables[i].style.width = t.offsetWidth + "px";
-      tables[i].style.tableLayout = "fixed";
-      each(headOf(t).cells, function (c, k) { headOf(tables[i]).cells[k].style.width = c.offsetWidth + "px"; });
-    });
+    each(s.querySelectorAll("table"), function (t, i) { if (t.rows.length && t.offsetWidth) keepTable(tables[i], t, headOf(t) ? Infinity : roomIn(t.parentNode)); });
+    if (s.classList.contains("split")) keepTracks(page, s, true);
     Array.from(page.classList).forEach(function (c) { if (/^wd-/.test(c)) page.classList.remove(c); });
     page.classList.add("wd-page", set.id);
     // the table may go to the next page, and what is cut into pages by then must not break into other lines
@@ -413,6 +450,9 @@
         var head = from.tHead || headOf(from);
         to.insertBefore(head.cloneNode(true), to.firstChild);
         to = { firstElementChild: to.children[1] };
+      } else if (from.tagName === "TABLE") {
+        // the widths stand in the first row, and here that is another one
+        each(from.rows[0].cells, function (c, k) { if (to.rows[0].cells[k]) to.rows[0].cells[k].style.width = c.style.width; });
       } else if (/^[OU]L$/.test(from.tagName)) {
         var n = from.querySelectorAll(":scope > li:not(.wd-cont)").length;
         if (from.tagName === "OL") to.start = from.start + n;
@@ -458,11 +498,13 @@
     keepClear();
   }
   // The page number, and "more below" of the same height, keep their size when the slide is scaled: on a small screen they
-  // cover more of it.
+  // cover more of it. The studio hides the page number; "more below" alone counts there.
   function keepClear() {
     if (mode !== "present") return;
+    var over = counter.getBoundingClientRect();
+    if (!over.height) { below.classList.add("wd-on"); over = below.getBoundingClientRect(); }
     var scale = Math.min(window.innerWidth / W, window.innerHeight / H), bottom = (window.innerHeight + H * scale) / 2;
-    tail = Math.max(H - foot(slides[index]), (bottom - counter.getBoundingClientRect().top) / scale + 4);
+    tail = Math.max(H - foot(slides[index]), (bottom - over.top) / scale + 4);
     root.style.setProperty("--wd-tail", tail + "px");
     showBelow();
   }

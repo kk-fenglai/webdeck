@@ -29,7 +29,7 @@ test("lint refuses a client of another service made outside the file that sets i
   ]) for (const file of ["app/api/new/route.ts", "lib/new.ts", "lib/new-client.ts"]) assert.match(await refusedIn(file, code), new RegExp(`^Use ${use}`), `${file}: ${code}`);
 });
 
-test("lint lets the browser ask WebDeck itself, and types be named", async () => {
+test("lint lets the browser ask Allpage itself, and types be named", async () => {
   for (const [file, code] of [
     ["components/new.tsx", '"use client";\nfetch(url);'], ["lib/new-client.ts", "fetch(url);"], ["components/new.ts", "fetch(`/api/pages/${id}/lock`);"],
     ["lib/new.ts", 'import type OpenAI from "openai";'], ["lib/new.ts", "type F = typeof fetch;"], ["lib/new.ts", "const fetch = (u: string) => u; fetch(url);"],

@@ -73,7 +73,7 @@ export function tagBody(tag: string): string {
 const INTERNAL = ["data-wd-gen", "data-wd-file", "data-wd-img"];
 
 /**
- * The page without what its picture tags tell only WebDeck: the description a picture is drawn from and the ids of files
+ * The page without what its picture tags tell only Allpage: the description a picture is drawn from and the ids of files
  * and images. The attributes stay, empty, because the page's own CSS may select by them.
  */
 export const withoutImageNotes = (html: string) => replaceImgs(html, (tag) =>

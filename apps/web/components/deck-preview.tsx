@@ -8,15 +8,17 @@ import { attachEditing, type Editing } from "@/components/deck-editing";
 /** Editing the deck's text in place. `html` must be an editable build of `source`. */
 export type PreviewEdit = {
   source: string;
-  onSource: (md: string) => void;
+  onSource: Editing["emit"];
   /** True while nothing may be edited (AI at work). */
   locked: boolean;
+  /** Where undo or redo changed `source`: the page built from it shows that place, once. */
+  reveal?: { source: string; slide: number; offset: number } | null;
 } & Pick<Editing, "undo" | "redo" | "save" | "data" | "labels">;
 
 /** What the runtime says of a slide (1-based) that does not fit when presented: the first thing below its foot, and the text cut off at its sides. */
 export type Unfit = { slide: number; below: { what: "line" | "picture" | "chart"; text?: string } | null; wide: string | null };
 
-type Runtime = { go: (n: number) => void; index: number; mode: string; unfit: () => Unfit[] };
+type Runtime = { go: (n: number) => void; index: number; total: number; mode: string; unfit: () => Unfit[] };
 type Deck = Window & { webdeck?: Runtime };
 
 // The web form is laid out at a desktop width and scaled down to the canvas, so the author sees what a reader sees on a computer.
@@ -25,13 +27,14 @@ const WEB_WIDTH = 1280;
 const FIT_MS = 700;
 
 /**
- * Live preview of a built deck in an iframe that runs no script but WebDeck's own, as the scrolling web page ("web") or a 16:9 slide ("present").
+ * Live preview of a built deck in an iframe that runs no script but Allpage's own, as the scrolling web page ("web") or a 16:9 slide ("present").
  * With `current`, the preview shows that slide (0-based); with `onSlideClick`, clicking a slide reports its index
  * instead of advancing the deck. Scrolling the web page never changes `current`.
  * A rebuilt `html` reloads the iframe and puts it back where it was, without replaying the entrance of what is in view.
  * The preview fills its container with a bare thin-line frame (the studio canvas).
  * `single` is for a host with its own mode switch: no present button and no runtime shortcuts; in present mode also
- * only the current slide: no deck chrome, steps fully shown, no click or swipe navigation.
+ * only the current slide: no deck chrome, steps fully shown, no click navigation, and a sideways swipe reports the slide
+ * next to it to `onSlideClick`.
  * `viewOnly` blocks selecting, copying, the context menu and printing inside the iframe.
  * With `edit`, text is edited where it stands. The page then already shows what was typed, so the `html` rebuilt from
  * that edit does not reload it.
@@ -54,6 +57,7 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
   const shown = useRef(current);
   const pinned = single && mode === "present";
   const pin = useRef(pinned);
+  const revealed = useRef<PreviewEdit["reveal"]>(null);
   // Where the web page is scrolled to: the runtime's current section and how far past its top edge.
   const place = useRef<{ index: number; offset: number } | null>(null);
   // A page the author picked by clicking it in the preview is already where they are looking; scrolling to its top would yank the page.
@@ -134,9 +138,9 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
       attachEditing(win, {
         md: built.current,
         enabled: () => !!editing.current && !editing.current.locked,
-        emit: (md) => { setLive(md); editing.current?.onSource(md); },
-        undo: () => editing.current?.undo(),
-        redo: () => editing.current?.redo(),
+        emit: (md, kind) => { setLive(md); editing.current?.onSource(md, kind); },
+        undo: () => editing.current?.undo() ?? false,
+        redo: () => editing.current?.redo() ?? false,
         save: () => editing.current?.save(),
         data: () => editing.current?.data?.(),
         labels: editing.current.labels,
@@ -146,6 +150,11 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
     const at = web && place.current ? doc.getElementById(`slide-${place.current.index + 1}`) : null;
     if (at && place.current) win.scrollTo({ top: win.scrollY + at.getBoundingClientRect().top + place.current.offset, behavior: "instant" });
     else show(shown.current);
+    const reveal = editing.current?.reveal;
+    if (reveal && reveal !== revealed.current && reveal.source === built.current) {
+      revealed.current = reveal;
+      if (web) bringIntoView(win, reveal);
+    }
     // two frames: the runtime reveals the sections in view on the first one, still without motion
     win.requestAnimationFrame(() => win.requestAnimationFrame(() => doc.documentElement.classList.remove("wd-still")));
     if (web) {
@@ -159,6 +168,12 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
     askFit();
     doc.addEventListener("load", askFit, true);
     doc.fonts.addEventListener("loadingdone", askFit);
+    if (pin.current) {
+      onSwipe(win, (by) => {
+        const to = win.webdeck!.index + by;
+        if (to >= 1 && to <= win.webdeck!.total) click.current?.(to - 1);
+      });
+    }
     doc.addEventListener("click", (e) => {
       if (!click.current && !pin.current) return;
       const target = e.target as Element | null;
@@ -192,6 +207,34 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
   );
 }
 
+/** Calls `turn` with 1 for one finger swiped to the left and -1 to the right. SINGLE keeps touches from the slides only, not from other listeners on `win`. */
+function onSwipe(win: Window, turn: (by: 1 | -1) => void) {
+  let from: { x: number; y: number } | null = null;
+  const passive = { capture: true, passive: true };
+  win.addEventListener("touchstart", (e) => {
+    const { clientX: x, clientY: y } = e.touches[0];
+    // a finger in the text being edited moves the caret, and one on a zoomed page moves the page
+    const busy = (e.target as Element).closest("[contenteditable]:focus") || (window.visualViewport?.scale ?? 1) > 1.01;
+    from = e.touches.length === 1 && !busy ? { x, y } : null;
+  }, passive);
+  win.addEventListener("touchend", (e) => {
+    if (!from) return;
+    const dx = e.changedTouches[0].clientX - from.x, dy = e.changedTouches[0].clientY - from.y;
+    from = null;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) turn(dx < 0 ? 1 : -1);
+  }, passive);
+}
+
+/** Scrolls to the block at `offset` of the source, or to what stands before it when it is gone, unless it is in view. */
+function bringIntoView(win: Window, { slide, offset }: { slide: number; offset: number }) {
+  const section = win.document.getElementById(`slide-${slide + 1}`);
+  const blocks = Array.from(section?.querySelectorAll<HTMLElement>("[data-wd-at]") ?? []);
+  const el = blocks.findLast((b) => Number(b.dataset.wdAt!.split(":")[0]) <= offset) ?? section;
+  const box = el?.getBoundingClientRect();
+  if (!box || (box.top >= 0 && box.bottom <= win.innerHeight)) return;
+  el!.scrollIntoView({ block: box.height > win.innerHeight ? "start" : "center", behavior: "instant" });
+}
+
 /** Fills its container with a child laid out at least `WEB_WIDTH` wide and scaled down to fit; the child's height is one container-full. */
 function Scaled({ children }: { children: (style: CSSProperties) => ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
@@ -212,7 +255,8 @@ function Scaled({ children }: { children: (style: CSSProperties) => ReactNode })
   );
 }
 
-// Capture listeners on window fire before the runtime's key handler (document) and swipe handlers (the deck).
+// Capture listeners on window fire before the runtime's key handler (document) and swipe handlers (the deck). The runtime
+// would first go through the steps of a slide, which are all shown here, and the host would not know: onSwipe tells it.
 const NO_KEYS = '<script>window.addEventListener("keydown",function(e){if(!e.metaKey&&!e.ctrlKey&&!e.altKey)e.stopImmediatePropagation()},true);</script>';
 const SINGLE =
   "<style>.wd-progress,.wd-counter,.wd-notes-panel{display:none!important}.wd-step{opacity:1!important;transform:none!important}</style>" + NO_KEYS +

@@ -2,7 +2,7 @@
 // text that is cut off is in a PDF too. Every theme is measured in the layout for print; the export and the public page are
 // printed and the PDF is read back, which takes most of a second each.
 import { inflateSync } from "node:zlib";
-import type { Browser, Page } from "playwright-core";
+import { chromium, type Browser, type Page } from "playwright-core";
 import { getDocumentProxy } from "unpdf";
 import { renderPdf } from "../apps/web/lib/slides/pdf.ts";
 import { slidesReader } from "../apps/web/lib/slides/frame.ts";
@@ -12,6 +12,8 @@ const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}; is a se
 const picture = (h: number) => `<p><img src="data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="900" height="${h}"><rect width="900" height="${h}" fill="#7fb3d5"/></svg>`)}"></p>`;
 const dots = (n: number, mark = "w") => list(n, mark).map((l) => `- ${l}`).join("\n");
 const FITS = [`# Cover`, `## Fits\n\n${dots(3)}`, `<!-- .class: split -->\n\n## Fits\n\n### A\n\n${dots(2)}\n\n### B\n\n${dots(2)}`];
+/** Columns of which the first goes on, with something at its end that makes it wide. That comes to the next page, and what stays keeps its lines. */
+const wide = (name: string, last: string) => `<!-- .class: split -->\n\n## ${name}\n\n### Left\n\n${list(16, "w").map((l) => `- ${l} and to the factory`).join("\n")}\n\n${last}\n\n### Right\n\n${dots(2, "z")}`;
 /** Every line has a mark, w0; w1; and so on; the lines of a second column have z. */
 const LONG: Record<string, string> = {
   table: `## Table\n\n| Model | Description |\n| --- | --- |\n${list(24, "w").map((l, i) => `| ${l} | ${i % 3 ? "Brass" : "Anodised aluminium, colour matched to the sample of the customer, packed in cartons of fifty on export pallets"} |`).join("\n")}`,
@@ -24,6 +26,13 @@ const LONG: Record<string, string> = {
   wrapped: `<!-- .class: split -->\n\n## Wrapped\n\n### Code\n\n\`\`\`\n${list(14, "w").map((l) => `${l}, and a line of code goes on for longer than its column is wide`).join("\n")}\n\`\`\`\n\n### Beside it\n\n${Array.from({ length: 4 }, (_, i) => `- https://www.example.com/catalogue_2027/anodised_aluminium_HX200/z${i};/specification_sheet_final_version.pdf`).join("\n")}`,
   // the table goes to the next page, and what stays breaks into the same lines as beside it
   moved: `<!-- .class: split -->\n\n## Moved\n\n### Addresses\n\n${list(14, "w").map((l) => `- https://www.example.com/${l.split(" ")[0]}/anodised_aluminium_HX`).join("\n")}\n\n### A table\n\n${Array.from({ length: 9 }, (_, i) => `- z${i};`).join("\n")}\n\n| Model | Price |\n| --- | --- |\n${list(6, "z").map((l, i) => `| ${l.replace(/\d+;.*/, `${i + 9};`)} | US$1.20 |`).join("\n")}`,
+  "wide table": wide("Wide table", `| Model | Price in dollars | Finish of the surface | Certificate |\n| --- | --- | --- | --- |\n${[16, 17, 18].map((i) => `| w${i};HX-200-ANODISED | US$1.20 | Electropolished | ISO-9001-2015 |`).join("\n")}`),
+  "wide code": wide("Wide code", `\`\`\`\nw16; const order = await client.orders.create({ model: 1, quantity: 2 });\nw17;\n\`\`\``),
+  "wide address": wide("Wide address", `- https://www.example.com/w16;/catalogue_2027/anodised_aluminium_HX200/specification`),
+  // both: the addresses stay wide when the table has gone, and the lines beside them get less room
+  "wide on both sides": `<!-- .class: split -->\n\n## Both\n\n### Left\n\n${Array.from({ length: 11 }, (_, i) => `- https://www.example.com/w${i};/anodised_aluminium_HX`).join("\n")}\n\n### Right\n\n${list(11, "z").map((l) => `- ${l} and to the factory`).join("\n")}\n\n| Model | Price in dollars | Finish | Certificate |\n| --- | --- | --- | --- |\n| z11;HX-200-ANODISED | US$1.20 | Electropolished | ISO-9001-2015 |`,
+  // without a head, and its last row makes the first column wide, once more than there is room for
+  ...Object.fromEntries([["bare", ""], ["bare and too wide", "/specification_of_the_surface_and_the_colours_for_the_year"]].map(([name, more]) => [name, `## Bare\n\n<table class="bare">${list(12, "w").map((l, i) => `<tr><td>${l}, and every order is inspected before it leaves the factory with a copy of the report</td><td>z${i}; every order is inspected before it leaves</td></tr>`).join("")}<tr><td>https://www.example.com/w12;/anodised_aluminium${more}</td><td>x</td></tr></table>`])),
   centre: `<!-- .class: center -->\n\n## Centre\n\n${list(16, "w").join("\n\n")}`,
   parts: `## Parts\n\n${list(9, "w").map((l, i) => `### Part${i}\n\n${l}`).join("\n\n")}`,
   chart: `## Chart\n\n${dots(6)}\n\n{{chart:bar}}\n\nAfter it`,
@@ -84,6 +93,9 @@ export async function paper(page: Page): Promise<string[]> {
   await page.emulateMedia({ media: "print" });
   const { wrong, pages } = await page.evaluate(({ foot, names, fits, slides }) => {
     const wrong: string[] = [], deck = document.querySelector(".wd-deck")!, was = deck.outerHTML, styles = document.querySelectorAll("style").length;
+    // what is too wide for the paper is left out here
+    const cells = (s: HTMLElement) => [...s.querySelectorAll<HTMLElement>(":scope > .col, .bare tr:first-child td")], widths = (s: HTMLElement) => cells(s).map((c) => Math.round(c.offsetWidth)).join();
+    const columns = [...document.querySelectorAll<HTMLElement>(".slide")].map((s) => (cells(s).some((c) => c.getBoundingClientRect().right > s.getBoundingClientRect().right - parseFloat(getComputedStyle(s).paddingRight) + 1) ? "" : widths(s)));
     dispatchEvent(new Event("beforeprint"));
     const shown = [...document.querySelectorAll<HTMLElement>(".slide")].filter((s) => s.offsetHeight), of = (name: string) => shown.filter((s) => +s.dataset.index! === fits + names.indexOf(name) + 1);
     const box = (s: HTMLElement, e: Element) => { const r = e.getBoundingClientRect(), y = s.getBoundingClientRect(); return { top: r.top - y.top, bottom: r.bottom - y.top, left: r.left - y.left, right: r.right - y.left, h: r.height }; };
@@ -115,6 +127,15 @@ export async function paper(page: Page): Promise<string[]> {
     for (const s of of("columns")) {
       const h = s.querySelector("h2"), lines = [...s.querySelectorAll(".col")].filter((c) => getComputedStyle(c).visibility !== "hidden").map((c) => box(s, c.querySelector("h3,li")!).top);
       if (h && lines.length === 2 && Math.max(...lines) < box(s, h).bottom - 1) wrong.push("paper: columns cover the title");
+    }
+    for (const s of shown) if (columns[+s.dataset.index! - 1] && widths(s) !== columns[+s.dataset.index! - 1]) wrong.push(`paper: ${names[+s.dataset.index! - fits - 1]}: columns ${widths(s)} wide, not ${columns[+s.dataset.index! - 1]} as on the slide`);
+    // one line that is too wide must not push the others off the paper, but for those beside it
+    for (const s of shown) {
+      const name = names[+s.dataset.index! - fits - 1], walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT), range = document.createRange();
+      // in a theme whose columns never get wider it is cut off, as anything too wide is
+      if ([...s.querySelectorAll(".col pre")].some((e) => getComputedStyle(e.closest(".col")!).minWidth !== "0px" && e.scrollWidth > e.clientWidth + 1)) wrong.push(`paper: ${name}: a line of code is hidden in its box`);
+      if (!/^(wide|bare)/.test(name) || /www|await|ISO/.test(s.textContent!)) continue;
+      for (let n: Node | null; (n = walk.nextNode()); ) { range.selectNodeContents(n); if (n.nodeValue!.trim() && getComputedStyle(n.parentElement!).visibility !== "hidden" && range.getBoundingClientRect().right - s.getBoundingClientRect().left > 1281) wrong.push(`paper: ${name}: "${n.nodeValue!.trim().slice(0, 20)}" is off the paper at the side`); }
     }
     boxes(shown);
     dispatchEvent(new Event("afterprint"));
@@ -252,5 +273,47 @@ export async function inFrame(browser: Browser, build: (md: string) => string): 
       await plain.page.close();
     },
   ].map((run) => run()));
+  return wrong;
+}
+
+/**
+ * What is wrong with a public page that nobody has clicked in: Ctrl has to make its pages ready and an arrow has to turn its slides.
+ * As in the Chrome that people have, the frame runs in a process of its own. The small browser cannot print such a frame, so nothing is printed here.
+ */
+export async function unclicked(build: (md: string) => string): Promise<string[]> {
+  const wrong: string[] = [], says = (ok: boolean, what: string) => { if (!ok) wrong.push(what); };
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH, args: ["--site-per-process"] });
+  const first = `<script>addEventListener("message",(e)=>{if(e.data.type==="wd:state")window.first??=[e.data.focus,document.activeElement.id]})</script>`;
+  const open = async (more = "") => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 } }), html = slidesReader({ html: build(FEW), lang: "en", title: "x", langs: ["en"], end: "", head: first }).replace("</body></html>", () => `${more}</body></html>`);
+    await page.route(/^https?:/, (r) => r.fulfill({ contentType: "text/html; charset=utf-8", body: r.request().url().startsWith("http://deck/") ? html : "another page" }));
+    await page.goto("http://deck/?mode=present");
+    return page;
+  };
+  const pages = (page: Page) => page.evaluate(() => +getComputedStyle(document.documentElement).getPropertyValue("--wd-pages"));
+  const begun = (page: Page) => page.waitForFunction(() => "webdeck" in window).then(() => page.waitForTimeout(300));
+  const ways: Record<string, (page: Page) => Promise<unknown>> = { opened: async () => {}, reloaded: (page) => page.reload(), "come back to": async (page) => { await page.goto("http://other/"); await page.goBack(); } };
+  await Promise.all([
+    ...Object.entries(ways).map(async ([how, come]) => {
+      const page = await open();
+      await begun(page);
+      await come(page);
+      await begun(page);
+      says((await pages(page)) === 0, `${how}: pages are made as the page opens`);
+      await page.keyboard.press("ArrowRight");
+      await page.waitForFunction(() => window.webdeck.index === 2, null, { timeout: 2000 }).catch(() => says(false, `${how}, without a click: an arrow does not turn the slide`));
+      await page.keyboard.press("Control");
+      await page.waitForFunction((n) => +getComputedStyle(document.documentElement).getPropertyValue("--wd-pages") > n, FEW_SLIDES, { timeout: 2000 }).catch(() => says(false, `${how}, without a click: Ctrl does not make the pages ready`));
+    }),
+    // the reader is in a control of the page around before the slides say anything
+    (async () => {
+      const page = await open(`<input id="own"><script>document.getElementById("own").focus()</script>`);
+      await begun(page);
+      const [said, on] = await page.evaluate(() => [JSON.stringify((window as unknown as { first: unknown }).first), document.activeElement!.id]);
+      says(said === '[false,"own"]', `a control outside: the check itself: the slides said ${said} first`);
+      says(on === "own", "a control outside loses the focus to the slides");
+    })(),
+  ]);
+  await browser.close();
   return wrong;
 }

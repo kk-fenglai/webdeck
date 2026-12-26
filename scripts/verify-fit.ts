@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import type { Page } from "playwright-core";
 import { buildDeck, type DeckData } from "../packages/deck/src/index.ts";
 import { protectHtml } from "../apps/web/lib/slides/sharing.ts";
-import { exported, inFrame, PAPER, paper } from "./verify-fit-paper.ts";
+import { exported, inFrame, unclicked, PAPER, paper } from "./verify-fit-paper.ts";
 
 const root = new URL("..", import.meta.url);
 const { chromium } = createRequire(new URL("apps/web/package.json", root))("playwright-core") as typeof import("playwright-core");
@@ -128,25 +128,45 @@ const covered = (page: Page) => page.evaluate(({ from, columns }) => {
 }, { from: TABLE, columns: COLUMNS.length });
 
 /** Turns through the long table as a presenter does; every row must have been whole on the screen, and the last one clear of the buttons. */
-async function present(page: Page) {
+async function present(page: Page, where = "presenting") {
   const wrong: string[] = [], seen = new Set<number>();
   const now = () => page.evaluate(() => {
     const s = document.querySelector(".slide.wd-active")!, box = s.getBoundingClientRect();
-    const over = [...document.querySelectorAll(".wd-counter, .wd-below.wd-on")].map((e) => e.getBoundingClientRect().top);
+    const over = [...document.querySelectorAll(".wd-counter, .wd-below.wd-on")].map((e) => e.getBoundingClientRect()).filter((r) => r.height).map((r) => r.top).concat(innerHeight);
     return [...s.querySelectorAll("tr")].flatMap((r, i) => { const b = r.getBoundingClientRect(); return b.top >= box.top - 1 && Math.max(...[...r.querySelectorAll("td")].map((c) => { const t = document.createRange(); t.selectNodeContents(c); return t.getBoundingClientRect().bottom; })) <= Math.min(...over) + 1 ? [i] : []; });
   });
   await page.evaluate((n) => (window as unknown as { webdeck: { go(n: number): void } }).webdeck.go(n), TABLE);
   const top = () => page.evaluate(() => document.querySelector(".slide.wd-active")!.scrollTop);
-  await page.mouse.move(640, 360);
+  const { width, height } = page.viewportSize()!;
+  await page.mouse.move(width / 2, height / 2);
   // more than one turn: the one that comes just as the runtime measures again is lost
   for (let i = 0; i < 3 && !(await top()); i++) {
     await page.mouse.wheel(0, 120);
     await page.waitForFunction(() => document.querySelector(".slide.wd-active")!.scrollTop > 0, null, { timeout: 1000 }).catch(() => {});
   }
-  if (!(await top())) wrong.push("presenting: the wheel does not scroll a long slide");
-  while ((await top()) > 0) await page.keyboard.press("PageUp");
+  if (!(await top())) wrong.push(`${where}: the wheel does not scroll a long slide`);
+  for (let i = 0; i < 8 && (await top()) > 0; i++) await page.keyboard.press("PageUp");
+  if (await top()) wrong.push(`${where}: the way back does not end at the top`);
   for (let i = 0; i < 8; i++) { (await now()).forEach((r) => seen.add(r)); await page.keyboard.press("PageDown"); }
-  for (let r = 1; r <= 14; r++) if (!seen.has(r)) wrong.push(`presenting: row ${r} of the long table is never whole on the screen`);
+  for (let r = 1; r <= 14; r++) if (!seen.has(r)) wrong.push(`${where}: row ${r} of the long table is never whole on the screen`);
+  return wrong;
+}
+
+/** The studio shows a slide small and without its page number. It must not end in an empty screen, or say "more below" there. */
+async function inStudio(page: Page) {
+  const wrong: string[] = [];
+  await page.addStyleTag({ content: ".wd-counter{display:none!important}" });
+  for (const [name, width, height] of [["desktop", 760, 427], ["phone", 324, 182]] as const) {
+    const where = `in the studio's slide view, ${name}`;
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(100);
+    wrong.push(...(await present(page, where)));
+    await page.evaluate((n) => { (window as unknown as { webdeck: { go(n: number): void } }).webdeck.go(n); document.querySelector(".slide.wd-active")!.scrollTop = 1e5; }, TABLE);
+    await page.waitForTimeout(100);
+    const end = await page.evaluate(() => ({ last: Math.max(...[...document.querySelectorAll(".slide.wd-active td")].map((e) => e.getBoundingClientRect().bottom)) / innerHeight, below: !!document.querySelector(".wd-below.wd-on") }));
+    if (end.last > 1.005 || end.last < 0.7) wrong.push(`${where}: at the end, the last row of the long table ends at ${Math.round(end.last * 100)}% of the screen`);
+    if (end.below) wrong.push(`${where}: at the end, more is said to be below`);
+  }
   return wrong;
 }
 
@@ -155,11 +175,14 @@ const deckOf = (md: string, slug: string) => {
   const file = `themes/${slug}/theme.css`, css = existsSync(new URL(file, root)) ? read(file) : "";
   return buildDeck(md, { for: "readers", meta: { theme: slug, lang: "en", title: "fit" }, data, themeCss: () => css }).html;
 };
-process.env.CHROMIUM_PATH ||= chromium.executablePath(); // the export starts a browser of its own
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+// the export starts a browser of its own, and has to be told where it is: GitHub installs only the small one, whose path Playwright does not name
+const server = await chromium.launchServer({ executablePath: process.env.CHROMIUM_PATH || undefined });
+process.env.CHROMIUM_PATH ||= server.process().spawnfile;
+const browser = await chromium.connect(server.wsEndpoint());
 const problems: string[] = [], started = Date.now();
 const rest = [
   { name: "public page", run: () => inFrame(browser, (md) => deckOf(md, "light")) },
+  { name: "public page", run: () => unclicked((md) => deckOf(md, "light")) },
   { name: "export", run: () => exported(protectHtml(deckOf(PAPER, "signal"), { viewOnly: false, watermark: { name: "Ann Lin", date: "2031-05-06" } })) },
 ];
 const queue = [...slugs];
@@ -172,7 +195,7 @@ await Promise.all([0, 1].map(async () => {
     // tsx names the functions it compiles with a helper that a page does not have
     await page.addInitScript("window.__name = (f) => f");
     await page.goto("http://deck/?mode=present");
-    const wrong = [...(await look(page)), ...(await covered(page)), ...(await present(page)), ...(await beside(page))];
+    const wrong = [...(await look(page)), ...(await covered(page)), ...(await present(page)), ...(await inStudio(page)), ...(await beside(page))];
     html = deckOf(PAPER, slug);
     await page.goto("http://deck/");
     wrong.push(...(await paper(page)));
@@ -180,6 +203,6 @@ await Promise.all([0, 1].map(async () => {
     await page.close();
   }
 }));
-await browser.close();
+await server.close();
 if (problems.length) { console.error(problems.map((p) => `✗ ${p}`).join("\n")); process.exit(1); }
 console.log(`✓ ${slugs.length} themes: footers, pictures and long slides are where they should be, on paper too (${((Date.now() - started) / 1000).toFixed(1)} s)`);

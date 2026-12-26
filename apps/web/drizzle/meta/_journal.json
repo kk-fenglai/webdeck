@@ -85,6 +85,27 @@
       "when": 1797703676259,
       "tag": "0011_page_responses",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798027891317,
+      "tag": "0012_session_version",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798191884391,
+      "tag": "0013_invite_ends",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1798195964377,
+      "tag": "0014_rate_limits",
+      "breakpoints": true
     }
   ]
 }

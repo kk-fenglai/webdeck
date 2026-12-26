@@ -1,4 +1,4 @@
-// What visitors and colleagues typed stays text in the mails and group messages WebDeck sends, and alerts go to robots of
+// What visitors and colleagues typed stays text in the mails and group messages Allpage sends, and alerts go to robots of
 // WeCom and DingTalk alone. The site's own actions run against a real database; nothing is sent, fetch is replaced.
 import { actAs, form } from "./test-session";
 import { migrated } from "./db/test-db";
@@ -40,13 +40,13 @@ beforeEach(async () => { await db.delete(notifyChannels); await db.delete(notifi
 
 type Mail = { subject: string; html: string; text: string };
 /** Runs `run` as this person: the mails and robot messages it led to, where it redirected, and what was logged. */
-async function as(userId: string, run: () => Promise<unknown>) {
+async function as(userId: string, run: () => Promise<unknown>, robotAnswers = () => Response.json({ errcode: 0 })) {
   const mails: Mail[] = [], robots: { url: string; body: string; redirect?: string }[] = [], lines: string[] = [];
   const spies = [
     mock.method(globalThis, "fetch", async (url: unknown, init?: RequestInit) => {
       if (String(url) === "https://api.resend.com/emails") { mails.push(JSON.parse(String(init?.body))); return Response.json({ id: "1" }); }
       robots.push({ url: String(url), body: String(init?.body), redirect: init?.redirect });
-      return Response.json({ errcode: 0 });
+      return robotAnswers();
     }),
     ...(["error", "warn", "log", "info", "debug"] as const).map((k) => mock.method(console, k, (...a: unknown[]) => { lines.push(format(...a)); })),
   ];
@@ -67,14 +67,14 @@ function onlyText(mail: Mail, links: number) {
 test("an invitation shows the names of the company and of who invites as text", async () => {
   const { mails: [mail] } = await as("boss", () => settings.invite("org", form({ email: "guest@example.com" })));
   onlyText(mail, 1);
-  assert.equal(mail.text.split("\n").length, 1);
+  assert.equal(mail.text.split("\n").length, 2); // the link, and until when and for whom it is
 });
 
 test("the mails about a new sign-in address show names and addresses as text", async () => {
   onlyText((await as("boss", () => account.requestEmailChange(form({ email: "next@example.com" })))).mails[0], 1);
   const { token, hash, expiresAt } = newEmailChange(new Date());
   await db.insert(users).values({ email: "old@example.com", pendingEmail: "<b>MARK</b>@example.com", pendingEmailHash: hash, pendingEmailExpires: expiresAt });
-  onlyText((await as("boss", () => confirm.GET(new NextRequest(`http://localhost:3000/api/account/confirm-email?token=${token}`)))).mails[0], 0);
+  onlyText((await as("boss", () => confirm.POST(new NextRequest("http://localhost:3000/api/account/confirm-email", { method: "POST", body: form({ token }) })))).mails[0], 0);
 });
 
 test("the mail about a visit shows what the visitor and the title say as text, each in its own line", async () => {
@@ -111,15 +111,15 @@ test("every DingTalk message has the word its robots are told to ask for, whatev
       await db.delete(notifications); // an open soon after another is merged with it
       const { robots } = await as("rep", () => notifyVisit({ publicationId: "pub", visitId: "v", visitorId: "vr", kind, action }));
       const [{ title, text }] = markdowns(robots, DINGTALK);
-      assert.match(title, /^WebDeck 提醒：./);
+      assert.match(title, /^Allpage 提醒：./);
       assert.equal(text.split("\n")[0], `### ${title}`);
       const [{ content }] = markdowns(robots, WECOM);
-      assert.equal(content.split("\n")[0], `**${title.replace("WebDeck 提醒：", "")}**`);
+      assert.equal(content.split("\n")[0], `**${title.replace("Allpage 提醒：", "")}**`);
     }
   }
   await db.update(decks).set({ customerName: OUTSIDE }).where(eq(decks.id, "deck"));
   const [{ title, text }] = markdowns((await as("rep", () => settings.testChannel("org", form({ channelId: "d" })))).robots, DINGTALK);
-  assert.deepEqual([title, text.split("\n")[0]], ["WebDeck 测试消息", "### WebDeck 测试消息"]);
+  assert.deepEqual([title, text.split("\n")[0]], ["Allpage 测试消息", "### Allpage 测试消息"]);
 });
 
 test("the record of an alert names the robot's service and host, and nothing else of its address", async () => {
@@ -169,4 +169,15 @@ test("a test message is for the robot's owner and admins, as removing it is", as
   assert.match(says((await as("other", () => settings.testChannel("org", form({ channelId: "mine" })))).to)!, /没有权限/);
   await as("other", () => settings.removeChannel("org", form({ channelId: "mine" })));
   assert.equal((await db.select().from(notifyChannels)).length, 2);
+});
+
+test("a test message DingTalk's security settings refuse says what to change; every other refusal still gives its code", async () => {
+  await db.insert(notifyChannels).values([{ id: "w", orgId: "org", userId: "rep", type: "wecom", config: { webhook: WECOM } }, { id: "d", orgId: "org", userId: "rep", type: "dingtalk", config: { webhook: DINGTALK } }]);
+  const tested = async (channelId: string, answer: () => Response) => (await as("rep", () => settings.testChannel("org", form({ channelId })), answer)).to!.searchParams;
+  const refused = errorInUrl((await tested("d", () => Response.json({ errcode: 310000, errmsg: "keywords not in content" }))).get("error")!)!;
+  assert.match(sentence("zh", refused), /安全设置只选「自定义关键词」，填 Allpage/);
+  assert.match(sentence("en", refused), /choose only “custom keyword” under security, enter Allpage/);
+  for (const [channelId, answer, code] of [
+    ["d", () => Response.json({ errcode: 300001 }), "errcode 300001"], ["w", () => Response.json({ errcode: 310000 }), "errcode 310000"], ["d", () => new Response("", { status: 404 }), "HTTP 404"],
+  ] as const) assert.deepEqual([...await tested(channelId, answer)], [["test", code]]);
 });

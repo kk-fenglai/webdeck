@@ -248,8 +248,7 @@ test("a personal space's name does not reach the AI as a company", async () => {
   assert.match(named, /林薇/);
   assert.doesNotMatch(named, /company: 林薇/);
   assert.match(named, /without a company/);
-  assert.doesNotMatch(await sent("WebDeck 用户"), /WebDeck 用户/);
-  assert.doesNotMatch(await sent("WebDeck user"), /WebDeck user/);
+  for (const unnamed of ["Allpage 用户", "Allpage user", "WebDeck 用户", "WebDeck user"]) assert.doesNotMatch(await sent(unnamed), /(?:Allpage|WebDeck) (?:用户|user)/);
 });
 
 const card = (id: string, model: string): KnowledgeCard => ({

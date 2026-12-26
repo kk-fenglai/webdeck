@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { keepReportText, saveReportText, type SavedDraft } from "@/app/(admin)/slides/actions";
 import { msg, type Message } from "@/lib/i18n/errors";
 import { mergeDrafts, type Conflict } from "@/lib/slides/merge-draft";
+import type { Typed } from "@/lib/slides/text-box";
+import { UndoRecord, type By, type Edit, type Way } from "@/lib/slides/undo-record";
 import { keepUnsent, readUnsent, readUnsentText } from "@/lib/unsent";
 
 const SAVE_AFTER_MS = 1000;
@@ -22,14 +24,12 @@ export type SaveState = "idle" | "pending" | "saved" | "failed" | "busy" | "conf
  */
 export function useDraft(o: {
   deckId: string; userId: string; canEdit: boolean; initial: SavedDraft;
-  /** The text on screen was replaced or added to from elsewhere. `rebase` brings an older text of this studio up to it. */
-  onReplaced: (rebase: ((text: string) => string) | null) => void;
   onBusy: () => void;
   /** A text that was not used is now in the version list. */
   onKept: () => void;
 }) {
   const { deckId, userId, canEdit } = o;
-  const [markdown, setMarkdown] = useState(o.initial.markdown);
+  const [record, setRecord] = useState(() => UndoRecord.start(o.initial.markdown));
   const [state, setState] = useState<SaveState>("idle");
   const [error, setError] = useState<Message | null>(null);
   const [conflict, setConflict] = useState<(Conflict & { theirs: SavedDraft }) | null>(null);
@@ -37,6 +37,8 @@ export function useDraft(o: {
   /** This browser had no room for the text, so only this page has it. */
   const [unkept, setUnkept] = useState(false);
 
+  const now = useRef(record);
+  const put = (next: UndoRecord) => { now.current = next; setRecord(next); };
   /** The newest draft of the server this studio's text contains. */
   const server = useRef(o.initial);
   /** The text the server does not have; null when it has it. */
@@ -66,19 +68,14 @@ export function useDraft(o: {
   };
   /** From here on the text contains `draft`, and shows `text`; what differs is still to be saved. */
   const showOver = (draft: SavedDraft, text: string) => {
-    const was = server.current.markdown;
     server.current = draft;
     sent.current = [];
     unsaved.current = text === draft.markdown ? null : text;
     ask(null);
     setError(null);
-    setMarkdown(text);
+    put(now.current.arrived(text, "other"));
     setState(unsaved.current === null ? "saved" : "pending");
     remember();
-    told.current.onReplaced((older) => {
-      const r = mergeDrafts(was, older, draft.markdown, "theirs");
-      return "merged" in r ? r.merged : draft.markdown;
-    });
   };
 
   /** Takes in the server's draft. False when only the person can say how. */
@@ -142,13 +139,23 @@ export function useDraft(o: {
     return saving.current;
   };
 
-  const edit = (next: string) => {
-    setMarkdown(next);
-    unsaved.current = next;
+  /** The text is this person's to save. */
+  const toSave = (next: UndoRecord) => {
+    const changed = next.text !== now.current.text;
+    put(next);
+    if (!changed) return;
+    unsaved.current = next.text;
     setState((s) => (s === "conflict" ? s : "pending"));
     remember();
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), SAVE_AFTER_MS);
+  };
+  /** What this person made of the text themselves: undo takes it back. */
+  const ownEdit = (next: string, how: Omit<Edit, "at">) => toSave(now.current.ownStep(next, { ...how, at: Date.now() }));
+  const move = (way: Way, typed: Typed | null) => {
+    const moved = now.current.moved(way, typed);
+    if (moved) toSave(moved.record);
+    return moved;
   };
 
   /** The person's answer to a conflict. The side that is not used becomes a version before anything is replaced. */
@@ -191,8 +198,7 @@ export function useDraft(o: {
       server.current = { markdown: left.base, mark: left.mark, changedAt: left.changedAt };
       sent.current = left.sent;
       unsaved.current = kept.current = left.text;
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- only the browser has this text
-      setMarkdown(left.text);
+      put(now.current.arrived(left.text, "other"));
       setState("pending");
       void live.current.flush();
     }
@@ -208,7 +214,11 @@ export function useDraft(o: {
   }, [canEdit, userId, deckId]);
 
   return {
-    markdown, state, error, conflict, deciding, unkept, edit, decide,
+    markdown: record.text, state, error, conflict, deciding, unkept, ownEdit, move, decide,
+    /** The person left the text box. */
+    leftBox: () => put(now.current.left()),
+    /** Why there is nothing to undo or redo; null when there is. */
+    none: (way: Way) => record.none(way),
     save: () => flush(),
     /** Resolves to whether the server has everything typed here. */
     saved: () => flush(true).then(() => unsaved.current === null),
@@ -222,16 +232,15 @@ export function useDraft(o: {
       return true;
     },
     /** The server replaced the draft at this studio's own request: an AI turn, an earlier version. */
-    replaced: (text: string, mark: string) => {
+    replaced: (text: string, mark: string, by: By) => {
       server.current = { markdown: text, mark, changedAt: server.current.changedAt };
       sent.current = [];
       unsaved.current = null;
       ask(null);
       setError(null);
-      setMarkdown(text);
+      put(now.current.arrived(text, by));
       setState("idle");
       remember();
-      told.current.onReplaced(null);
     },
   };
 }

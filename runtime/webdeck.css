@@ -1,4 +1,4 @@
-/* WebDeck runtime styles */
+/* Allpage runtime styles */
 :root {
   --wd-w: 1280px;
   --wd-h: 720px;
@@ -91,10 +91,6 @@ body.wd-present .slide {
 }
 body.wd-present .slide.wd-active { opacity: 1; visibility: visible; }
 
-/* Long columns, scrolled or on paper. The heading's row takes the height of the heading, also beside a column that a theme
-   stretches over both rows, and the columns start right below it, also in a theme that centres them. `minmax(auto, 0)` does
-   not do: a fixed most makes the least 0, and the columns cover the heading. */
-:root { --wd-split-rows: min-content minmax(min-content, 1fr); }
 /* A slide that does not fit scrolls, from its first line: centred content would start above the top edge, out of reach.
    Only on a screen: paper does not scroll. The runtime decides which slides these are (unfit). */
 .wd-below { display: none; }
@@ -105,7 +101,11 @@ body.wd-present .slide.wd-active { opacity: 1; visibility: visible; }
     padding-bottom: var(--wd-tail, 46px) !important;
   }
   body.wd-present .slide.wd-long::-webkit-scrollbar { display: none; }
-  body.wd-present .slide.split.wd-long { grid-template-rows: var(--wd-split-rows); align-items: normal; }
+  /* The heading's row is as high as the heading: min-content is its least, because with `auto` a fixed most makes the least 0
+     and the columns cover the heading. The most is 0, so a column that a theme stretches over both rows adds nothing to it.
+     All of that goes to the columns' row, which is `auto`: with 1fr, Firefox leaves such a column out of the height, and the
+     slide ends without room for the page number. The columns start right below the heading, also in a theme that centres them. */
+  body.wd-present .slide.split.wd-long { grid-template-rows: minmax(min-content, 0) auto; align-items: normal; }
   body.wd-present .slide.wd-long > * { flex-shrink: 0; }
   body.wd-present .slide.wd-no-before::before, body.wd-present .slide.wd-no-after::after { display: none !important; }
   body.wd-present .wd-below.wd-on {
@@ -122,7 +122,8 @@ body.wd-present .slide.wd-active { opacity: 1; visibility: visible; }
 /* The pages paper gets of a slide that does not fit. The runtime says when they show. */
 .slide.wd-page > * { flex-shrink: 0; }
 body .wd-deck .slide.wd-page { justify-content: flex-start; align-content: start; }
-body .wd-deck .slide.split.wd-page { grid-template-rows: var(--wd-split-rows); align-items: normal; }
+/* Not the rows of a slide that scrolls: a page of paper has a height, and the columns fill it. */
+body .wd-deck .slide.split.wd-page { grid-template-rows: min-content minmax(min-content, 1fr); align-items: normal; }
 .slide.wd-page .wd-cont { counter-increment: list-item 0 !important; }
 .slide.wd-page .wd-cont::marker { content: ""; }
 .slide.wd-page .wd-cont::before { display: none !important; }
