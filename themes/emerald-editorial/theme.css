@@ -92,7 +92,7 @@ html[data-theme="emerald-editorial"] {
 [data-theme="emerald-editorial"] .slide blockquote p { margin: 0; font: inherit; color: inherit; letter-spacing: inherit; }
 [data-theme="emerald-editorial"] .slide code { font-family: var(--wd-mono); background: var(--ee-paper); color: var(--ee-ink); border-radius: 0; padding: 1px 6px; }
 [data-theme="emerald-editorial"] .slide pre { background: var(--ee-ink); color: var(--ee-paper); border-radius: 0; padding: 22px 26px; }
-[data-theme="emerald-editorial"] .slide pre code { background: none; color: inherit; font-size: 18px; }
+[data-theme="emerald-editorial"] .slide pre code { background: none; color: inherit; font-size: 18px; padding: 0; }
 [data-theme="emerald-editorial"] .slide img { border-radius: 0; }
 
 /* cover: a playbill title page framed by double rules, subtitle bracketed by the double-rule ornament */
