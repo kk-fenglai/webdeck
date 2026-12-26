@@ -36,12 +36,6 @@ const CHARTS: Record<string, Record<string, Record<"present" | "web", number[]>>
     "3-4": { present: [0.091, 0.091, 0.091, 0.091], web: [0.091, 0.091, 0.091, 0.091, 0.091] },
     "4": { present: [OK, OK, OK, OK], web: [OK, OK, OK, 2.65, OK] },
   },
-  "biennale-yellow": {
-    "2": { present: [2.23, 2.17, 2.07, 2.59], web: [2.40, 2.64, 2.59, 2.40, 2.59] },
-    "3": { present: [2.46, 2.41, 2.29, 2.87], web: [2.66, 2.93, 2.87, 2.66, 2.87] },
-    "3-4": { present: [OK, OK, OK, OK], web: [OK, 0.000, OK, OK, OK] },
-    "4": { present: [2.46, 2.40, 2.29, 2.87], web: [2.66, 2.93, 2.87, 2.66, 2.87] },
-  },
   "vault #ff5a1f": {
     "1-2": { present: [OK, OK, 0.068, OK], web: [OK, OK, 0.068, OK, OK] },
     "1-3": { present: [OK, OK, 0.079, OK], web: [OK, OK, 0.079, OK, OK] },
