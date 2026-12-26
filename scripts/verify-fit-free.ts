@@ -218,6 +218,12 @@ async function unfinished(browser: Browser): Promise<string[]> {
   jobs.push(async () => { const page = await slow(FREE["a long page"].html.replace("<body>", `<body><img src="${O}/never">`)); const heard = await told(page, 14000);
     is("a picture that never answers, told", heard, true); is("a picture that never answers", wrongOnPaper(FREE["a long page"], await (await now(page)).whole()), []);
     page.got.release?.(); await page.waitForTimeout(400); await told(page); const got = await now(page); is("a picture that comes after all, the line", got.line, false); is("a picture that comes after all", got.all.includes("seen0;") && !wrongOnPaper({ ...FREE["a long page"], says: ["seen0;"] }, await got.whole()).length, true); await page.close(); });
+  jobs.push(async () => { // a script puts in a picture that takes its time: the paper is not called whole before the copy has it
+    const page = await slow(FREE["a long page"].html); await told(page);
+    await page.frames()[1].evaluate(() => { document.body.insertAdjacentHTML("beforeend", "<p>one more line</p>"); }); await page.waitForTimeout(200); await told(page); // from the third copy on a frame is used again
+    await page.frames()[1].evaluate((u) => { document.body.insertAdjacentHTML("afterbegin", `<p>${"&nbsp;"}</p><img src="${u}">`); }, `${O}/never`);
+    await page.waitForTimeout(2000); is("a picture put in later that is still on its way, the line", (await now(page)).line, true);
+    page.got.release?.(); await page.waitForTimeout(100); page.got.release?.(); await told(page, 8000); const got = await now(page); is("a picture put in later, the line", got.line, false); is("a picture put in later, on the paper", got.all.includes("seen0;"), true); await page.close(); });
   jobs.push(async () => { const page = await openFree(browser, FREE["a long page"].html.replace("</body>", `<img src="${O}/broken" alt=""></body>`)); is("a broken picture, told", await told(page, 3000), true); is("a broken picture", wrongOnPaper(FREE["a long page"], await (await now(page)).whole()), []); await page.close(); });
   jobs.push(async () => { // what the reader has just typed, printed at once and a little later, without any other sign that the reader will print
     const c = FREE.questions, page = await openFree(browser, c.html); await told(page); await page.frames()[1].locator("#note").fill("TYPED"); const got = await now(page);
