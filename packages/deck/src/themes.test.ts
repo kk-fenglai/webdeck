@@ -31,17 +31,48 @@ test("a cover in a customer's colour gets dark text only where white would be to
   for (const light of ["#ffffff", "#f5d76e", "#F97316", "#fd7", "f5d76e", "FD7", " #f5d76e "]) assert.equal(needsDarkText(light), true, light);
   for (const other of ["#3b82f6", "#1677ff", "#c92a2a", "#1f3a2e", "#000000", "#123", "1f3a2e", "red", "#12345", ""]) assert.equal(needsDarkText(other), false, other);
   const page = (theme: string, primary: string) => buildDeck(`---\ntheme: ${theme}\n---\n\n# Title`, { for: "readers", brand: { primary }, themeCss }).html.match(/<html[^>]*>/)![0];
-  assert.ok(page("vault", "#f5d76e").includes('data-cover="pale dark-text" style="--wd-brand:#f5d76e;"'));
+  assert.ok(page("vault", "#f5d76e").includes('data-cover="pale dark-text" style="--wd-brand:#f5d76e;--wd-brand-link:'));
   assert.ok(page("vault", "#e8590c").includes('data-cover="middle dark-text" '));
   assert.ok(page("vault", "#1f3a2e").includes('data-cover="dark" style="--wd-brand:#1f3a2e;"'));
   assert.ok(!/style=|data-cover/.test(page("light", "#f5d76e")));
 });
 
+type Rgb = number[];
+const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const light = (c: Rgb) => c.reduce((sum, v, i) => sum + [0.2126, 0.7152, 0.0722][i] * (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4), 0);
+const contrast = (a: Rgb, b: Rgb) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+/** Colours a customer may choose: every hue in steps of 10 degrees, from grey to full, from black to white. */
+const BRANDS = Array.from({ length: 36 }, (_, i) => i * 10).flatMap((h) => [0, 0.25, 0.5, 0.75, 1].flatMap((s) => Array.from({ length: 21 }, (_, i) => i / 20).map((l) => {
+  const part = (n: number) => { const k = (n + h / 30) % 12; return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
+  return `#${[0, 8, 4].map((n) => part(n).toString(16).padStart(2, "0")).join("")}`;
+})));
+
+test("a link of Vault can be read in any colour a customer may choose, and keeps that colour where it can", () => {
+  const link = (primary: string) => { const tag = buildDeck("---\ntheme: vault\n---\n\n# Title", { for: "readers", brand: { primary }, themeCss }).html.match(/<html[^>]*>/)![0]; return tag.match(/--wd-brand-link:(#[0-9a-f]{6});/)?.[1] ?? tag.match(/--wd-brand:(#[0-9a-f]{6});/)![1]; };
+  const paper = rgb("#ffffff"), box = paper.map((v) => v * 0.95), at = (c: Rgb) => Math.min(contrast(c, paper), contrast(c, box));
+  let kept = 0;
+  for (const brand of BRANDS) {
+    const is = link(brand);
+    assert.ok(at(rgb(is)) >= 3, `${is} for ${brand}: ${at(rgb(is)).toFixed(2)}`);
+    if (at(rgb(brand)) >= 3) { assert.equal(is, brand); kept++; }
+    else assert.ok(at(rgb(is)) < 3.25, `${is} for ${brand} is darker than it has to be: ${at(rgb(is)).toFixed(2)}`);
+  }
+  assert.ok(kept > 1000 && kept < BRANDS.length - 1000, `${kept} of ${BRANDS.length} kept`);
+});
+
+test("the words on a cover of Vault can be read in any colour a customer may choose, down to its foot", () => {
+  for (const brand of BRANDS) {
+    const ink = needsDarkText(brand) ? 0 : 255;
+    // a sentence is 85 % of the ink; the page number, at the foot and on its own ground of 6 %, is all of it
+    for (const [at, part, what] of [[1, 0.85, "a sentence"], [0.78, 0.85, "a sentence at the foot"], [0.78 * 0.94, 1, "the page number"]] as const) {
+      const cover = rgb(brand).map((v) => v * at), seen = contrast(cover.map((v) => ink * part + v * (1 - part)), cover);
+      assert.ok(seen >= 3, `${what} on ${brand}: ${seen.toFixed(2)}`);
+    }
+  }
+});
+
 test("the colours of a chart on a cover of Vault stand out from any colour a customer may choose", () => {
-  type Rgb = number[];
-  const css = themeCss("vault"), rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  const light = (c: Rgb) => c.reduce((sum, v, i) => sum + [0.2126, 0.7152, 0.0722][i] * (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4), 0);
-  const contrast = (a: Rgb, b: Rgb) => { const [x, y] = [light(a), light(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  const css = themeCss("vault");
   const sets = Object.fromEntries(["dark", "middle", "bright", "light", "pale"].map((tone) => [tone, [1, 2, 3, 4].map((i) => rgb(css.match(new RegExp(`html\\[data-theme="vault"\\]${tone === "dark" ? "" : `\\[data-cover~="${tone}"\\]`} \\{ --vt-cover-1:[^}]*`))![0].match(new RegExp(`--vt-cover-${i}: (#[0-9a-f]{6});`))![1]))]));
   const met = new Set<string>(), steps = Array.from({ length: 18 }, (_, i) => i * 15);
   for (const r of steps) for (const g of steps) for (const b of steps) {

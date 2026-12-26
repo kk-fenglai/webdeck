@@ -7,7 +7,7 @@ import { missingMarks } from "./missing";
 import { studioData, type ReaderData, type ShownData } from "./shown";
 import { RUNTIME_CSS, RUNTIME_JS } from "./runtime.generated";
 import { DEFAULT_LANG, wordsFor, type Words } from "./words";
-import { coverTone, fontLinks, getTheme, needsDarkText, splitThemeCss, type ThemeSlug } from "./themes";
+import { coverTone, fontLinks, getTheme, linkColour, needsDarkText, splitThemeCss, type ThemeSlug } from "./themes";
 
 export type DeckMeta = {
   title?: string;
@@ -506,9 +506,10 @@ function renderDocument(meta: DeckMeta, slides: string[], opts: BuildOptions): s
   const publishedAt = opts.for === "readers" ? opts.publishedAt : undefined;
   const theme = getTheme(meta.theme);
   const [cssBefore, cssAfter] = splitThemeCss(opts.themeCss(theme.slug));
+  const link = opts.brand?.primary && linkColour(opts.brand.primary, theme.colors.bg);
   const brandStyle =
     theme.brand && (opts.brand?.primary || opts.brand?.secondary)
-      ? ` style="${opts.brand?.primary ? `--wd-brand:${esc(opts.brand.primary)};` : ""}${opts.brand?.secondary ? `--wd-brand-2:${esc(opts.brand.secondary)};` : ""}"`
+      ? ` style="${opts.brand?.primary ? `--wd-brand:${esc(opts.brand.primary)};` : ""}${link !== opts.brand?.primary ? `--wd-brand-link:${link};` : ""}${opts.brand?.secondary ? `--wd-brand-2:${esc(opts.brand.secondary)};` : ""}"`
       : "";
   const cover = theme.brand && opts.brand?.primary ? ` data-cover="${coverTone(opts.brand.primary)}${needsDarkText(opts.brand.primary) ? " dark-text" : ""}"` : "";
   return `<!DOCTYPE html>

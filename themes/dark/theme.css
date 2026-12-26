@@ -10,3 +10,5 @@ html[data-theme="dark"] {
   --wd-chart-3: #9a988f;
   --wd-chart-4: #b5521e;
 }
+/* the centred sections of the web page have a lighter ground */
+@media screen { [data-theme="dark"] body.wd-web[data-tone="band"] { --wd-chart-4: #be5e30; } }

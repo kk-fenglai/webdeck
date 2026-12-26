@@ -12,8 +12,8 @@
   --wd-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
   --wd-chart-1: #d9480f;
   --wd-chart-2: #1c1b19;
-  --wd-chart-3: #6b6860;
-  --wd-chart-4: #7a5a2e;
+  --wd-chart-3: #6f757b;
+  --wd-chart-4: #7b5314;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
