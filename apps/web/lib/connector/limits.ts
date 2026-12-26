@@ -1,10 +1,8 @@
 // What a connector token may ask for, and how fast. Pure: the clock is passed in.
 import { MAX_SOURCE_CHARS } from "../slides/source-text";
 
-/** Calls a token may make in a minute; a runaway loop stops here. */
+/** Calls a token may make in a minute; a runaway loop stops here. What a person may use is counted in lib/account-limits. */
 export const CALLS_PER_MINUTE = 60;
-/** Pages a token may have Allpage's model write in an hour. */
-export const GENERATIONS_PER_HOUR = 20;
 /** Files and URLs one generation takes, together: what the home composer takes. */
 export const MAX_SOURCES = 10;
 /** Text passed in the call. More than the model is sent of all sources together would be cut anyway. */
@@ -29,12 +27,6 @@ export function rateLimit(max: number, windowMs: number) {
     uses.set(key, [...recent, now]);
     return { ok: true };
   };
-}
-
-/** "at 14:32 UTC (in 12 minutes)": when a refused caller may try again. */
-export function retryWhen(retryAt: number, now = Date.now()): string {
-  const minutes = Math.max(1, Math.ceil((retryAt - now) / 60_000));
-  return `at ${new Date(retryAt).toISOString().slice(11, 16)} UTC (in ${minutes} minute${minutes === 1 ? "" : "s"})`;
 }
 
 /** Runs one piece of work at a time, in the order asked. For reading files and URLs, which is what fills memory. */

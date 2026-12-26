@@ -151,7 +151,7 @@ test("a run record that cannot be written logs no content", async () => {
 
 test("connector: material that cannot be kept, and a save that fails, leave no content in the log, the record or the answer", async () => {
   let work = async () => {};
-  const { id } = await startGeneration(who, { instruction: "MARK-request", text: "MARK-text" }, (w) => { work = w; });
+  const { id } = await startGeneration(who, { user_agreed: true, instruction: "MARK-request", text: "MARK-text" }, (w) => { work = w; });
   const made = await logged(() => refusing("knowledge_files", "constraint", () => work()));
   const errors = JSON.stringify(await records(id));
   assert.deepEqual(await records(id), [msg("turn.internal")]);
@@ -169,7 +169,7 @@ test("connector: material that cannot be kept, and a save that fails, leave no c
 
 test("connector: an address that cannot be opened is reported in words, without the host or the network error", async () => {
   let work = async () => {};
-  const { id } = await startGeneration(who, { instruction: "make a page", urls: ["http://mark-host.invalid/MARK"] }, (w) => { work = w; });
+  const { id } = await startGeneration(who, { user_agreed: true, instruction: "make a page", urls: ["http://mark-host.invalid/MARK"] }, (w) => { work = w; });
   await logged(() => work());
   const [file] = await db.select({ error: knowledgeFiles.error }).from(knowledgeFiles).where(eq(knowledgeFiles.sourceUrl, "http://mark-host.invalid/MARK"));
   assert.match(sentence("en", file.error!), /^Read failed: .*the address cannot be opened/);

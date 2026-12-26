@@ -196,7 +196,7 @@ test("what was done without the AI does not count as the AI working: a price lis
   const { extractCardsForFile, takeFile } = await import("./extract");
   await extractCardsForFile((await takeFile(who().org.id, file.id, "first"))!);
   assert.equal((await db.select().from(knowledgeFiles).where(eq(knowledgeFiles.id, file.id)))[0].status, "ready");
-  await call("generate_page", { instruction: "做一份报价" }, () => {});
+  await call("generate_page", { user_agreed: true, instruction: "做一份报价" }, () => {});
   assert.equal(await state(), "down");
 });
 
@@ -279,7 +279,7 @@ test("a translation that failed reads the same way when its address is opened ag
 test("the connector says why a page was not written, and once the AI works that it can be tried again", async () => {
   model.refuse = NO_CREDIT;
   const work: (() => Promise<void>)[] = [];
-  const { id } = await call("generate_page", { instruction: "做一份报价" }, (w) => { work.push(w); });
+  const { id } = await call("generate_page", { user_agreed: true, instruction: "做一份报价" }, (w) => { work.push(w); });
   await work[0]();
   assert.equal((await call("read_page", { id })).error, SITE.en);
   await row({});
