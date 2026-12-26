@@ -93,6 +93,9 @@ const headText = (html: string, tag: RegExp) => {
 const TITLE = /<title>([\s\S]*?)<\/title>/;
 const customerOf = (html: string) => headText(html, /<meta property="og:description" content="([^"]*)">/)?.match(/ · (?:给 (.+) 的幻灯片|(?:Slides|Proposal) for (.+))$/)?.slice(1).find(Boolean) ?? null;
 
+/** The theme a slides page was rendered in. */
+export const themeOf = (html: string) => headText(html, /<html\b[^>]* data-theme="([^"]*)"/);
+
 /** What a chat app shows under the title of a shared link. */
 export function shareDescription(company: string, customer: string | null, lang: string): string {
   const zh = lang.startsWith("zh");

@@ -5,18 +5,19 @@ import { revalidatePath } from "next/cache";
 import { and, asc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { db, withTransaction } from "@/lib/db";
-import { deckPermissions, deckTranslations, deckValues, decks, departments, members, publications, users } from "@/lib/db/schema";
+import { deckPermissions, deckTranslations, deckValues, decks, departments, members, users } from "@/lib/db/schema";
 import { memberOfSpace, requireProject, requireSpace, type Membership } from "@/lib/tenant";
 import { accessFor, loadSpace, requireLevel } from "@/lib/slides/permissions";
 import { loadDeckData, restoreVersion } from "@/lib/slides/store";
 import type { VersionRow } from "@/lib/slides/version-list";
 import { listVersions } from "@/lib/slides/versions";
+import { isTranslationOf, SOURCE_KEPT } from "@/lib/slides/translations";
 import { markOf, writeDraft } from "@/lib/slides/draft";
 import { applyManualEdit } from "@/lib/slides/studio";
 import { periodFor } from "@/lib/slides/period";
 import { contentLang, slidesText } from "@/lib/content-lang";
 import { nextTitle, pageLang } from "@/lib/first-turn";
-import { keepVersion, revokePublication, snapshotLanguages } from "@/lib/publish";
+import { keepVersion, pushLanguages, revokePublication } from "@/lib/publish";
 import { acquireLock, busyMessage, lockHolderName, lockState, releaseLock } from "@/lib/pages/lock";
 import { translateMarkdown } from "@/lib/ai/translate";
 import { untranslatedQuery, type Untranslated } from "@/lib/slides/untranslated";
@@ -300,7 +301,7 @@ const translateFailed = (e: unknown) => msg("translate.failed", { reason: descri
 
 async function translateInto(m: Membership, deck: typeof decks.$inferSelect, lang: string): Promise<Untranslated> {
   const { markdown, provider, untranslated } = await translateMarkdown({ orgId: m.org.id, deckId: deck.id, userId: m.user.id, markdown: deck.markdown, from: deck.lang, to: lang });
-  const row = { markdown, sourceVersionId: deck.currentVersionId, stale: false, provider, updatedAt: new Date() };
+  const row = { markdown, sourceMarkdown: deck.markdown, sourceVersionId: SOURCE_KEPT, stale: false, provider, updatedAt: new Date() };
   await db.insert(deckTranslations).values({ deckId: deck.id, lang, ...row })
     .onConflictDoUpdate({ target: [deckTranslations.deckId, deckTranslations.lang], set: row });
   return { lang, texts: untranslated };
@@ -321,9 +322,9 @@ export async function translateSlides(formData: FormData) {
 export async function translateAllStaleSlides(formData: FormData) {
   const id = String(formData.get("id"));
   const { m, deck } = await formTarget(id, "edit", "languages");
-  const stale = await db.select({ lang: deckTranslations.lang }).from(deckTranslations).where(and(eq(deckTranslations.deckId, id), eq(deckTranslations.stale, true), ne(deckTranslations.lang, deck.lang)));
+  const translations = await db.select().from(deckTranslations).where(and(eq(deckTranslations.deckId, id), ne(deckTranslations.lang, deck.lang)));
   const results: Untranslated[] = [];
-  for (const { lang } of stale) {
+  for (const { lang } of translations.filter((t) => !isTranslationOf(t, deck.markdown))) {
     const result = await translateInto(m, deck, lang).catch(translateFailed);
     if ("code" in result) redirect(languagesFailed(id, result, untranslatedQuery(deck.markdown, results)));
     results.push(result);
@@ -340,14 +341,13 @@ export async function removeSlidesTranslation(formData: FormData) {
   redirect(languagesTab(id));
 }
 
-/** Pushes the current translations to the live link without publishing a new version. */
+/** Pushes the translations of the live version to its link without publishing a new version. */
 export async function republishSlidesLanguages(formData: FormData) {
   const id = String(formData.get("id"));
-  const { m, deck } = await formTarget(id, "edit", "languages");
-  const [pub] = await db.select().from(publications).where(eq(publications.deckId, id)).limit(1);
-  if (pub && !pub.revokedAt) await snapshotLanguages(deck, m.org, pub.id, pub.version);
+  const { m } = await formTarget(id, "edit", "languages");
+  const pushed = await pushLanguages(id, m.org);
   revalidatePath(`/slides/${id}`);
-  redirect(languagesTab(id, { done: "published" }));
+  redirect(languagesTab(id, pushed ? { done: "published" } : {}));
 }
 
 /** Deletes the report (可管理 only), with everything that belongs to it (see deleteSpaceDeck). */
