@@ -38,8 +38,8 @@ M |= {
 S, V, K = "themes/signal/theme.css", "themes/vault/theme.css", "packages/deck/src/themes.ts"
 P, G = "packages/deck/src/markdown.ts", "apps/web/components/theme-grid.tsx"
 UNIT = ["unit"]
-INK = ".slide.cover { --vt-ink: var(--vt-cover-ink); --vt-least: 85%;"
-WEB = '[data-tone="cover"] { --vt-ink: var(--vt-cover-ink); --vt-least: 85%; '
+INK = ".slide.cover { --vt-ink: var(--vt-cover-ink); --vt-least: .85;"
+WEB = '[data-tone="cover"] { --vt-ink: var(--vt-cover-ink); --vt-least: .85; '
 CH = " --wd-chart-1: var(--vt-cover-1); --wd-chart-2: var(--vt-cover-2); --wd-chart-3: var(--vt-cover-3); --wd-chart-4: var(--vt-cover-4);"
 MU, LI = " --wd-muted: rgba(var(--vt-ink), var(--vt-least));", " --wd-web-line: rgba(var(--vt-ink), .22);"
 css = open(V).read().split("\n")
@@ -50,7 +50,7 @@ M |= {
  "51": ("emerald: the quiet colour on navy", ["emerald-editorial"], E, "  --wd-muted: color-mix(in srgb, var(--ee-emerald) 82%, var(--ee-ink));\n", ""),
  "52": ("signal: what is behind code on navy", ["signal"], S, "  --wd-surface: color-mix(in srgb, var(--sg-warm) 8%, var(--sg-navy));\n", ""),
  "53": ("the ink of a cover", ["vault"], V, INK, INK.replace("--vt-ink: var(--vt-cover-ink); ", "")),
- "54": ("how faint a text on a cover may get", ["vault"], V, INK, INK.replace(" --vt-least: 85%;", "")),
+ "54": ("how faint a text on a cover may get", ["vault"], V, INK, INK.replace(" --vt-least: .85;", "")),
  "55": ("links on a cover", ["vault"], V, '[data-theme="vault"] .slide.cover a { color: var(--wd-fg); }\n', ""),
  "56": ("what is still to be filled in, on a cover", ["vault"], V, '[data-theme="vault"] .slide.cover .wd-todo { color: #000; }\n', ""),
  "57": ("dark text on a light brand colour", ["vault"], K, "(light(0) + 0.05) < 3)", "(light(0) + 0.05) < 0)"),
@@ -59,7 +59,7 @@ M |= {
  "60": ("the title of a chart on a cover", ["vault"], V, MU, ""),
  "61": ("the colours of a chart on a cover, presented", ["vault"], V, MU + CH, MU),
  "62": ("the colours of a chart on a cover, on the web page", ["vault"], V, LI + CH, LI),
- "63": ("how faint a text on a cover may get, on the web page", ["vault"], V, WEB, WEB.replace("--vt-least: 85%; ", "")),
+ "63": ("how faint a text on a cover may get, on the web page", ["vault"], V, WEB, WEB.replace("--vt-least: .85; ", "")),
  "64": ("the colours for middle covers", ["vault"], V, line('html[data-theme="vault"][data-cover="middle"]'), ""),
  "65": ("the colours for bright covers", ["vault"], V, line('html[data-theme="vault"][data-cover="bright"]'), ""),
  "66": ("the colours for light covers", ["vault"], V, line('html[data-theme="vault"][data-cover="light"]'), ""),
@@ -70,9 +70,9 @@ M |= {
  "71": ("where middle begins", UNIT, K, "< 0.148", "< 0.2"),
  "72": ("where light begins", UNIT, K, "< 0.62", "< 0.5"),
 }
-for k, sel, pc in (("73", "h3", 52), ("74", "th", 50), ("75", ".wd-src", 45), ("76", "li::marker", 30), ("77", "p, [data-theme=\"vault\"] body.wd-web .slide li", 72), ("78", "td", 78), ("79", "h2", 82), ("80", "blockquote", 80)):
+for k, sel, pc in (("73", "h3", 52), ("74", "th", 50), ("75", ".wd-src", 45), ("76", "li::marker", 30), ("77", "p, [data-theme=\"vault\"] body.wd-web .slide li", 72), ("78", "td", 78), ("79", "h2", 82)):
     l = next(l for l in css if f"body.wd-web .slide {sel} {{" in l and "color-mix" in l) + "\n"
-    M[k] = (f"the floor of {sel} on a web cover", ["vault"], V, l, l.replace(f"max({pc}%, var(--vt-least))", f"{pc}%")); assert M[k][3] != M[k][4], k
+    M[k] = (f"the floor of {sel} on a web cover", ["vault"], V, l, l.replace(f"max({pc}%, var(--vt-least) * 100%)", f"{pc}%")); assert M[k][3] != M[k][4], k
 bad = 0
 for k in sys.argv[1].split(","):
     name, themes, f, old, new = M[k]

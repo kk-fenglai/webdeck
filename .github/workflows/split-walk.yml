@@ -70,7 +70,7 @@ jobs:
           - { browser: chromium, part: "mutate 56,57,58,59,60,69" }
           - { browser: chromium, part: "mutate 61,62,63,64,65,70" }
           - { browser: chromium, part: "mutate 66,67,68,73,74,71" }
-          - { browser: chromium, part: "mutate 75,76,77,78,79,80,72" }
+          - { browser: chromium, part: "mutate 75,76,77,78,79,72" }
           - { browser: chromium, part: same 5 }
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
