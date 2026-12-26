@@ -215,7 +215,7 @@
   // a chart of this height is 512 wide, as in one of two columns
   var LEAST = 240;
   // a column that keeps this much of its half still shows a picture well, and the table stays beside it
-  var NARROW = 0.75;
+  var NARROW = 0.6;
   /** Runs `fn` with every slide laid out as 1280×720, and puts the page back as it was before anything is painted. */
   function laidOut(fn) {
     var was = body.className, x = window.pageXOffset, y = window.pageYOffset, at = slides.map(function (s) { return s.scrollTop; });
@@ -413,7 +413,7 @@
     var over = all.filter(function (p) { return p.bottom > p.limit + 1 && !placed(p.owner, page); });
     if (!over.length) return null;
     if (page.classList.contains("wd-rows") || over.some(function (p) { return !cols.some(function (c) { return c.contains(p.node); }); })) cols = [];
-    var next = page.cloneNode(false), moved = false;
+    var next = page.cloneNode(false), moved = false, had = page.querySelectorAll(":scope > .col").length;
     next.style.counterIncrement = "none";
     (cols.length ? cols : [page]).forEach(function (flow) {
       var rest = takeRest(flow, page, all, limit), to = next;
@@ -421,6 +421,12 @@
       if (rest) { to.appendChild(rest); moved = true; }
     });
     if (!moved) return null;
+    // themes tell the first column from the others: those that are done are still counted
+    for (var done = cols.length ? 0 : had - next.querySelectorAll(":scope > .col").length; done > 0; done--) {
+      var gone = el("div", "col");
+      gone.style.cssText = "position: absolute; visibility: hidden;";
+      next.insertBefore(gone, next.firstChild);
+    }
     page.parentNode.insertBefore(next, page.nextSibling);
     return next;
   }

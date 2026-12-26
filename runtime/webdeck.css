@@ -80,9 +80,8 @@ body:not(.wd-web) .slide.wd-top { justify-content: flex-start !important; }
 .slide.split { overflow-wrap: anywhere; }
 .slide.split table { overflow-wrap: normal; }
 /* With a table that leaves the other column too little the columns stand under each other. The runtime measures which slides these are (setRows). */
-.slide.split.wd-rows { display: flex; align-items: stretch; gap: 24px; }
-.slide.split.wd-rows > .col { flex-shrink: 0; min-width: 0; }
-.slide.split.wd-rows > .col + .col { border-inline-start: 0; }
+.slide.split.wd-rows { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: none !important; gap: 24px; }
+.slide.split.wd-rows > :nth-child(n) { grid-area: auto; }
 .slide.split.wd-rows img { max-height: var(--wd-media); }
 .slide.split.wd-rows .wd-chart:has(> svg) { max-width: calc(var(--wd-media) * 640 / 300); }
 
@@ -296,7 +295,7 @@ body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-o
   body.wd-web .slide table { overflow-wrap: break-word; }
   body.wd-web .slide.split { grid-template-columns: minmax(0, 1fr); }
   body.wd-web .slide.split > h2 { grid-column: auto; }
-  body.wd-web .slide.split.wd-rows { display: grid; --wd-media: none !important; }
+  body.wd-web .slide.split.wd-rows { --wd-media: none !important; }
   /* where a theme centres, a box is as wide as its longest line of code, and then it does not scroll */
   body.wd-web .slide > :is(pre, :has(pre)) { max-width: 100% !important; }
   body.wd-web .slide table { display: block; overflow-x: auto; }
