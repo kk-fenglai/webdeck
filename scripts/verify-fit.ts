@@ -35,6 +35,8 @@ SLIDES.push(...COLUMNS);
 const DRAWN = [picture(2400, 400), "{{chart:bar}}"], BOTH = DRAWN.join("\n\n"), ALONE = DRAWN.map((m) => SLIDES.indexOf(split(m)));
 const url = "https://www.example.com/catalogue_2027/anodised_aluminium_HX200/specification_sheet_final_version_for_export.pdf";
 const WORDS = [url, `- ${word}`, `[${word}](https://example.com/a)`, `Use \`${word}\``, "orders_department_for_anodised_aluminium@international_trading_company.example.com"].join("\n\n");
+// beside a table only code breaks
+SLIDES.push(split("| Model | Price |\n| --- | --- |\n| HX-200 | US$1.20 |", `\`\`\`\n${url}\n\`\`\``));
 const BESIDE = [split(`${BOTH}\n\n${code}`), split(BOTH, code), split(code, BOTH), split(`${BOTH}\n\n${url}`), split(BOTH, WORDS).replace("### B", `### ${word}`)], BESIDE_AT = SLIDES.push(...BESIDE) - BESIDE.length;
 
 /** What is wrong in the deck on `page`, measured there. */
@@ -93,13 +95,14 @@ async function beside(page: Page) {
         });
         const past = lines(s).find(({ e, r }) => r.right > Math.min(e.closest(".col")?.getBoundingClientRect().right ?? page.right, page.right) + 1);
         if (past) says(`"${past.e.textContent!.slice(0, 20)}" leaves its column`);
-        if (!pre) return;
-        const box = pre.getBoundingClientRect(), col = pre.closest(".col")!.getBoundingClientRect();
-        if (box.left < col.left - 1 || box.right > col.right + 1 || col.right > page.right + 1) says("the code leaves its column");
+      });
+      slides.forEach((s, i) => s.querySelectorAll<HTMLElement>(".col pre").forEach((pre) => {
+        const says = (what: string) => wrong.push(`slide ${i + 1}, a long line of code: ${what}`), box = pre.getBoundingClientRect(), col = pre.closest(".col")!.getBoundingClientRect();
+        if (box.left < col.left - 1 || box.right > col.right + 1 || col.right > s.getBoundingClientRect().right + 1) says("the code leaves its column");
         const hidden = pre.scrollWidth - pre.clientWidth;
         if (phone ? hidden < 1 : hidden > 1) says(phone ? "on a phone it does not scroll in its box" : `${hidden} pixels of it are hidden`);
-      });
-      if (form === "present") webdeck.unfit().filter((u) => u.slide > from && u.wide).forEach((u) => wrong.push(`slide ${u.slide} is said to be too wide`));
+      }));
+      if (form === "present") webdeck.unfit().filter((u) => u.slide >= from && u.wide).forEach((u) => wrong.push(`slide ${u.slide} is said to be too wide`));
       return wrong;
     }, { form, phone: width < 760, alone: ALONE, from: BESIDE_AT });
     wrong.push(...found.map((w) => `${media ?? form} at ${width}: ${w}`));
