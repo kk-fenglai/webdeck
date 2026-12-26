@@ -35,6 +35,12 @@ export const takeFile = (orgId: string, fileId: string, how: "first" | "again" |
   return { file, kept };
 });
 
+/** Extracts a file that was just added. */
+export async function extractNewFile(orgId: string, fileId: string) {
+  const run = await takeFile(orgId, fileId, "first");
+  if (run) await extractCardsForFile(run);
+}
+
 /** Extracts the cards of a file taken with takeFile. Once someone else has taken or deleted the file, it writes nothing there. */
 export async function extractCardsForFile({ file, kept }: Run) {
   const fileId = file.id;

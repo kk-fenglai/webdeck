@@ -72,13 +72,14 @@ async function mount<P extends object>(Component: (props: P) => ReactNode, props
 const drawnAgain = () => new Promise((r) => setTimeout(r, 20));
 const file = (name: string, content = PRICES) => new File([content], name, { type: "text/csv" });
 /** The upload form with someone at it. A browser forgets the chosen files only when the file input is replaced. */
-async function openForm(o: { lose?: string[]; errorShown?: boolean; r?: AppRouterInstance; onSend?: (name: string) => unknown } = {}) {
+async function openForm(o: { lose?: string[]; errorShown?: boolean; r?: AppRouterInstance; onSend?: (name: string) => unknown; cookies?: Record<string, string> } = {}) {
   const during: string[] = [];
   const form = await mount(UploadForm, { space: "org", errorShown: !!o.errorShown }, o.r);
   globalThis.fetch = (async (url: string, init: RequestInit) => {
     await drawnAgain();
     during.push(words(form.drawn()));
     if (url === "/api/uploads") await o.onSend?.(JSON.parse(init.body as string).name);
+    if (url.startsWith("/api/knowledge")) return (await import("../app/api/knowledge/route")).POST(new NextRequest(`http://localhost:3000${url}`, { method: "POST", body: init.body }));
     if (url === "/api/uploads") return uploads.POST(new NextRequest("http://localhost:3000/api/uploads", { method: "POST", body: init.body }));
     if (o.lose?.includes((init.body as File).name)) throw new TypeError("Failed to fetch");
     return uploads.PUT(new NextRequest(url, { method: "PUT", body: await (init.body as File).arrayBuffer() }));
@@ -101,7 +102,7 @@ async function openForm(o: { lose?: string[]; errorShown?: boolean; r?: AppRoute
       const submit = (form.drawn() as ReactElement<{ onSubmit: (e: FormEvent) => Promise<void> }>).props.onSubmit;
       // outside act, which would hold back what the form draws meanwhile
       Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: false });
-      try { await actAs(who, () => submit({ preventDefault() {}, currentTarget: {} } as unknown as FormEvent)); await drawnAgain(); } finally { globalThis.FormData = Real; }
+      try { await actAs(who, () => submit({ preventDefault() {}, currentTarget: {} } as unknown as FormEvent), { cookies: o.cookies }); await drawnAgain(); } finally { globalThis.FormData = Real; }
     },
   };
 }
@@ -110,7 +111,7 @@ test("the button says uploading only while files are on their way, and the same 
   const f = await openForm();
   await f.choose(file("a.csv"), file("b.csv"));
   await f.click();
-  assert.ok(f.during.length === 4 && f.during.every((s) => /Uploading…/.test(s)), f.during.join("\n"));
+  assert.ok(f.during.length === 6 && f.during.every((s) => /Uploading…/.test(s)), f.during.join("\n"));
   assert.deepEqual(f.button(), { text: "Upload and extract", off: false });
   assert.deepEqual(await names(), ["a.csv", "b.csv"]);
   await f.click();
@@ -154,12 +155,12 @@ test("the form says which file of how many is on its way, and that the page has 
   await f.choose(file("a.csv"), file("b.csv"));
   await f.click();
   const line = (i: number) => `Uploading file ${i} of 2. Keep this page open. If you close it, files not sent yet won't be uploaded.`;
-  assert.deepEqual(f.during.map((s) => [1, 2].filter((i) => s.includes(line(i)))), [[1], [1], [2], [2]]);
+  assert.deepEqual(f.during.map((s) => [1, 2].filter((i) => s.includes(line(i)))), [[1], [1], [1], [2], [2], [2]]);
   assert.doesNotMatch(f.says(), /Keep this page open/);
   f.during.length = 0;
   await f.choose(file("c.csv"));
   await f.click();
-  assert.ok(f.during.length === 2 && f.during.every((s) => /Uploading\. Keep this page open\./.test(s) && !/ of 1/.test(s)), f.during.join("\n"));
+  assert.ok(f.during.length === 3 && f.during.every((s) => /Uploading\. Keep this page open\./.test(s) && !/ of 1/.test(s)), f.during.join("\n"));
   await f.close();
 });
 
@@ -230,9 +231,29 @@ test("the error of something done before leaves the page once an upload has arri
   assert.deepEqual(to, ["/knowledge"]);
 });
 
+test("the page is asked for again after each file, unless it would show another space by now, which stays the one that was chosen", async () => {
+  const { spaceCookie, SPACE_COOKIE } = await import("./spaces");
+  const { POST } = await import("../app/api/knowledge/route");
+  await db.insert(users).values({ id: "b", email: "b@example.com", lang: "en" });
+  await db.insert(members).values([{ orgId: "org", userId: "b", role: "admin" }, { orgId: "other", userId: "b", role: "admin" }]);
+  for (const [chosen, times] of [["org", 2], ["other", 0]] as const) {
+    let refreshed = 0;
+    const f = await openForm({ r: { ...router, refresh: () => { refreshed++; } } as AppRouterInstance, cookies: { [SPACE_COOKIE]: spaceCookie("b", chosen) } });
+    await f.choose(file("a.csv"), file("b.csv"));
+    await f.click("b");
+    const added = await db.select().from(knowledgeFiles);
+    assert.deepEqual([refreshed, added.map((x) => x.orgId)], [times, ["org", "org"]], chosen);
+    await db.delete(knowledgeFiles);
+    await f.close();
+  }
+  const ask = async (who: string) => (await actAs(who, () => POST(new NextRequest("http://localhost:3000/api/knowledge?space=org", { method: "POST", body: "{}" })))).value!.status;
+  assert.deepEqual([await ask("x"), await ask("nobody")], [403, 401]);
+});
+
 test("a file gone from storage before the server read it is named too", async () => {
-  const { value } = await actAs("a", async () => actions.addUpload("org", "org/nothing/gone.csv"));
-  assert.deepEqual(value, { missing: true });
+  const { POST } = await import("../app/api/knowledge/route");
+  const { value } = await actAs("a", () => POST(new NextRequest("http://localhost:3000/api/knowledge?space=org", { method: "POST", body: JSON.stringify({ key: "org/nothing/gone.csv" }) })));
+  assert.deepEqual([value!.status, await value!.json()], [400, { error: { code: "upload.missing" } }]);
 });
 
 test("whether files are being read is what their status says, whatever the address", async () => {

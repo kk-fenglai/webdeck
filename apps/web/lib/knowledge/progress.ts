@@ -5,8 +5,8 @@ export type Stage = "queued" | "extracting" | "stopped" | "empty" | "ready" | "f
 type FileState = Pick<typeof knowledgeFiles.$inferSelect, "status" | "cardsExtracted" | "updatedAt">;
 
 /**
- * Extraction runs in after(), which ends without a word when the server stops or the knowledge page's maxDuration (five
- * minutes) is over. A minute more, and nobody is working on a file that has not moved since.
+ * Extraction runs in after(), which ends without a word when the server stops or the maxDuration of the knowledge page and
+ * of /api/knowledge (five minutes) is over. A minute more, and nobody is working on a file that has not moved since.
  */
 const STOPPED_AFTER_MS = 6 * 60_000;
 
