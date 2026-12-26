@@ -19,8 +19,7 @@ env:
 
 jobs:
   # The steps of check.yml, at the same time. Its build is in `site`.
-  check: # green in 51900851558
-    if: false
+  check:
     strategy:
       fail-fast: false
       matrix:
@@ -52,7 +51,7 @@ jobs:
       # as check.yml does it, for the commit that changed the runtime
       # as check.yml does it: it installs the small browser and nothing else. The commit is the one that merged the runtime.
       - if: matrix.what == 'slides'
-        run: time node scripts/ci-fit.mjs e20b60a
+        run: time node scripts/ci-fit.mjs $(git log -1 --format=%h --no-merges -- runtime)
       - if: matrix.what == 'charts'
         run: |
           sudo apt-get update -q > /dev/null && sudo apt-get install -y -q fonts-noto-cjk > /dev/null
@@ -60,13 +59,12 @@ jobs:
           export CHROMIUM_PATH=$(node -p "require('playwright-core').chromium.executablePath()")
           time node --import tsx scripts/verify-charts.mjs
 
-  walk: # Firefox and WebKit: 51901276719
-    if: false
+  walk:
     strategy:
       fail-fast: false
       matrix:
-        browser: [firefox] # chromium: a, b, c 51897644786, seen 51898399788, moves 51900851558
-        part: [moves]
+        browser: [chromium]
+        part: [a, b, c, seen, moves]
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -94,7 +92,6 @@ jobs:
 
   # Chromium alone, which writes PDFs.
   paper:
-    if: false
     strategy:
       matrix:
         browser: [chromium]
@@ -108,13 +105,38 @@ jobs:
       - name: every line of the PDFs, in 11 themes
         if: ${{ !cancelled() }}
         run: node --import tsx scripts/slide-fit-walk/pages.mts
-      # leaving, same, unchanged, number and the pictures: green in 51897644786
+      - name: long slides, presented, are as before, to the pixel
+        if: ${{ !cancelled() }}
+        env: { BEFORE: 1c5a449 }
+        run: node --import tsx scripts/slide-fit-walk/unchanged.mts
+      - name: PDFs against those of before
+        if: ${{ !cancelled() }}
+        env: { BEFORE: 1c5a449 }
+        run: node --import tsx scripts/slide-fit-walk/same.mts
 
-  mutate: # green in 51900851558
-    if: false
+  # 1024 slides in every theme: what ends just above the footer, against the runtime of before.
+  sweep:
     strategy:
+      fail-fast: false
       matrix:
         browser: [chromium]
+        themes: [light dark vault, emerald-editorial signal monochrome, blue-professional cobalt-grid cartesian, biennale-yellow vellum]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - *browser
+      - env: { BEFORE: 1c5a449, SHOW: 1 }
+        run: node --import tsx scripts/slide-fit-walk/trim.mts chromium ${{ matrix.themes }}
+
+  mutate:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium]
+        part: ["0,50,51,52,53", "13,14,54,55,56", "57,58,59", "60,61,62,63"]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
     steps:
@@ -124,11 +146,10 @@ jobs:
       - *browser
       - run: |
           export CHROMIUM_PATH=$(find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1); echo "$CHROMIUM_PATH"
-          python3 scripts/slide-fit-walk/mutate.py 0,42,43,44
+          python3 scripts/slide-fit-walk/mutate.py ${{ matrix.part }}
 
   # x64: the browser that Vercel's functions get is built for nothing else.
-  site: # green in 51900851558
-    if: true
+  site:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
