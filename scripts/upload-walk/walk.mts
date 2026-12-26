@@ -178,7 +178,10 @@ await step("a tab in the background", 4, async (check, c) => {
   const left = w.asked(ASKS);
   await whileAnotherAsks(3);
   check("asks nothing while another page asks three times", w.asked(ASKS) === left, [left, w.asked(ASKS)]);
+  const answer = w.page.waitForResponse((r: any) => new URL(r.url()).pathname === ASKS);
   check("asks once, at once, when it is looked at again", await w.away(false, ASKS) === 1);
+  // that answer has to be in before the file is let go, or it already tells how it ended
+  await (await answer).finished();
   await w.away(true, ASKS);
   await release(c.id);
   await allRead(c);
@@ -295,8 +298,9 @@ await step("closing the page while files are on their way", 2, async (check, c) 
   await w.page.close({ runBeforeUnload: true });
   check("the browser asks first, and who stays loses nothing", await until(() => w.leaving.asked === 1) && !w.page.isClosed() && (go(), await w.stageIs("b.csv", SAYS.done)) && same(await names(c), ["a.csv", "b.csv"]), [w.leaving, await names(c)]);
   await w.upload.ready();
-  await w.page.close({ runBeforeUnload: true });
-  check("once all are sent it does not ask", await until(() => w.page.isClosed()) && w.leaving.asked === 1, w.leaving);
+  // someone who still answers that they stay: had the browser asked, the page would not load again
+  await w.page.reload({ waitUntil: "load" });
+  check("once all are sent it does not ask", !await w.here() && w.leaving.asked === 1, w.leaving);
 });
 
 await more("following a link inside the site while files are on their way", 2, async (check, c) => {
