@@ -5,7 +5,7 @@ import { SHOTS } from "./shots-table.mts";
 const md = Object.values(SHOTS).join("\n\n---\n\n"), b = await launch(), jobs = [...THEMES], fill = `\n\n---\n\n${Array.from({ length: 60 }, (_, i) => `## Slide ${i}\n\n- one\n- two\n- three`).join("\n\n---\n\n")}`;
 await Promise.all([0, 1, 2].map(async () => { for (let t; (t = jobs.shift()); ) for (const lang of ["zh-CN", "en"]) {
   const p = await b.newPage({ viewport: { width: 1280, height: 720 } });
-  await p.addInitScript(() => { const w = window as any; w.seen = []; const look = () => { const s = [...document.querySelectorAll(".slide.split")]; if (s.length) w.seen.push(s.map((x) => +x.matches(".wd-rows")).join("")); requestAnimationFrame(look); }; requestAnimationFrame(look); });
+  await p.addInitScript(() => { const w = window as any; w.__name = (f: any) => f; w.seen = []; const look = () => { const s = [...document.querySelectorAll(".slide.split")]; if (s.length) w.seen.push(s.map((x) => +x.matches(".wd-rows")).join("")); requestAnimationFrame(look); }; requestAnimationFrame(look); });
   await show(p, build(md + fill, t, lang, data)); const first = await p.evaluate(() => (window as any).seen[0]); await p.waitForTimeout(1500);
   const r = await p.evaluate(() => { const l = document.body.classList; return { all: [...new Set((window as any).seen)], fonts: [...document.fonts].filter((f) => f.status === "loaded").length, mode: l.contains("wd-web"), paint: Math.round(performance.getEntriesByName("first-paint")[0]?.startTime ?? -1) }; });
   console.log(`L ${t} ${lang}: first ${first}, then ${r.all.join(" > ")}, ${r.fonts} fonts arrived, first paint ${r.paint} ms`);

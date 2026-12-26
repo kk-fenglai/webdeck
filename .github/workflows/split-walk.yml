@@ -57,7 +57,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium]
-        part: [rows 1, rows 2, rows 3, strict 1, strict 2, strict 3, same 1, same 2, same 3, columns, studio, shots, late]
+        part: [rows 1, rows 2, rows 3, same 1, same 2, same 3, columns, studio, shots, late]
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15

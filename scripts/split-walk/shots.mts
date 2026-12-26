@@ -5,7 +5,7 @@ import { before, build, launch, show } from "./lib.mts";
 import { data } from "./decks.mts";
 const [out, decks, ...named] = process.argv.slice(2), { SHOTS } = (await import(new URL(decks, import.meta.url).href)) as { SHOTS: Record<string, string> }, themes = named.length ? named : ["light", "emerald-editorial", "vellum"], b = await launch();
 await Promise.all(themes.map(async (t) => { for (const [name, md] of Object.entries(SHOTS).filter(([n]) => !process.env.ONLY || process.env.ONLY.split(",").some((o) => n.startsWith(o)))) {
-  const made = build(`# 开始\n\n---\n\n${md}`, t, process.env.LANG_OF ?? "en", data), html = process.env.STRICT ? made.replace("NARROW = 0.75", "NARROW = 0.999") : made, cells: { label: string; now: Buffer[]; w: number }[] = [["放映 1280 × 720", 620], ["PDF", 620], ["手机 390 宽", 300]].map(([label, w]) => ({ label: String(label), w: +w, now: [] })), sides = [];
+  const made = build(`# 开始\n\n---\n\n${md}`, t, process.env.LANG_OF ?? "en", data), html = process.env.STRICT ? made.replace("NARROW = 0.6", "NARROW = 0.999") : made, cells: { label: string; now: Buffer[]; w: number }[] = [["放映 1280 × 720", 620], ["PDF", 620], ["手机 390 宽", 300]].map(([label, w]) => ({ label: String(label), w: +w, now: [] })), sides = [];
   for (const h of [before(made), html]) {
     const p: Page = await b.newPage({ viewport: { width: 1280, height: 720 }, reducedMotion: "reduce" }), own: Buffer[][] = [[], [], []]; await show(p, h, "?mode=present"); await p.addStyleTag({ content: "@media all{*,*::before,*::after{transition:none!important;animation:none!important}.wd-rv{opacity:1!important;transform:none!important}}" });
     await p.evaluate(() => (window as any).webdeck.go(2)); await p.waitForTimeout(400); own[0].push(await p.screenshot());
