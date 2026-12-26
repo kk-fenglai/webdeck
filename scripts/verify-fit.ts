@@ -89,7 +89,7 @@ const covered = (page: Page, columns: number) => page.evaluate((columns) => {
 
 /** Centred slides and covers: from the first line to the last one all can be reached, and the slide scrolls, and is said not to fit, only when it must. */
 const centred = (page: Page, where = "presenting") => page.evaluate(({ from, where }) => {
-  const unfit = (window as unknown as { webdeck: { unfit(): { slide: number; below: { text?: string } | null }[] } }).webdeck.unfit(), wrong: string[] = [];
+  const unfit = (window as unknown as { webdeck: { unfit(): { slide: number; below: { what: string; text?: string } | null }[] } }).webdeck.unfit(), wrong: string[] = [];
   [...document.querySelectorAll<HTMLElement>(".slide")].slice(from).forEach((s, i) => {
     const n = from + i + 1, box = s.getBoundingClientRect(), scale = box.width / 1280, long = s.matches(".wd-long"), said = unfit.find((u) => u.slide === n)?.below;
     const foot = 720 - (parseFloat(getComputedStyle(s).getPropertyValue("--wd-foot")) || 46), range = document.createRange(), walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT);
@@ -103,7 +103,7 @@ const centred = (page: Page, where = "presenting") => page.evaluate(({ from, whe
     if (low > (long ? s.scrollHeight : foot) + 1) wrong.push(`${where}: the last line of slide ${n} cannot be reached`);
     if (long && low <= foot) wrong.push(`${where}: slide ${n} scrolls, though it fits`);
     if (long !== !!said) wrong.push(`${where}: slide ${n} ${long ? "scrolls, but is not said not to fit" : "is said not to fit, but does not scroll"}`);
-    if (said && !said.text) wrong.push(`${where}: slide ${n} is said not to fit without the line it goes on from`);
+    if (said?.what === "line" && !said.text) wrong.push(`${where}: slide ${n} is said not to fit without the line it goes on from`);
   });
   return wrong;
 }, { from: SLIDES.length - CENTRED.length, where });
