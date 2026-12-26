@@ -2,6 +2,8 @@
 import { getDocumentProxy } from "unpdf";
 import { ALONE, LONG, SHORT, KINDS } from "./decks.mts";
 const bare = (s: string) => s.replace(/\s/g, "").toLowerCase();
+// beside a table an address does not break and makes its column wider
+const TABLE = /example\.com\/w\d|^https:\/\/www\.exam$/;
 /** What has to be in the whole deck: each token as often as it was written. `inside` counts tokens that are part of others. */
 const KIND = Object.fromEntries(KINDS.map(([k, md]) => [k, md.replace(/```/g, "").trim()]));
 export async function letters(name: string, pdf: Uint8Array, foot: number, middle: number) {
@@ -13,7 +15,7 @@ export async function letters(name: string, pdf: Uint8Array, foot: number, middl
       const x = i.transform[4] * k, right = x + i.width * k, low = 720 - i.transform[5] * k;
       if (low > foot + 1) continue; // the page number and the theme's own footer
       if (x < -0.5 || right > 1280.5) wrong.push(`page ${n}: "${i.str.slice(0, 30)}" goes from ${Math.round(x)} to ${Math.round(right)}`);
-      if (x < middle && right > middle + 1 && !/^(Where|WHERE)/.test(i.str)) wrong.push(`page ${n}: "${i.str.slice(0, 30)}" reaches into the other column, to ${Math.round(right)}`);
+      if (x < middle && right > middle + 1 && !/^where/i.test(i.str) && !TABLE.test(bare(i.str))) wrong.push(`page ${n}: "${i.str.slice(0, 30)}" reaches into the other column, to ${Math.round(right)}`);
       col[x < middle ? "left" : "right"] += bare(i.str); count += bare(i.str).length;
     }
   }

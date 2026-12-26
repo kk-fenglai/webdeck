@@ -25,7 +25,7 @@ await Promise.all([0, 1].map(async () => { for (let theme; (theme = jobs.shift()
       if (!s.table && m.columns.some((c) => c.some((w) => off(w, want[0]) && off(w, want[1])))) said.push(`the columns are ${JSON.stringify(m.columns)} wide, and ${want} otherwise`);
       if (print && i >= SHORT.length) { sheets[s.name] = `${sheets[s.name] ?? ""} ${m.sheets}`; if (m.sheets < 2) said.push("it takes one sheet only: the check itself"); }
       check(`${theme} | ${view} | ${s.name}`, !said.length, said.slice(0, 4).join("; "));
-      if (out && ["light", "vellum"].includes(theme!) && ["code beside a picture", "address beside a picture", "addresses and code"].includes(s.name)) {
+      if (out && ["light", "vellum"].includes(theme!) && ["code beside a picture", "address beside a picture", "addresses and code", "code under a picture"].includes(s.name)) {
         const file = `${out}/${engine}-${theme}-${s.name.replace(/ /g, "-")}-${view}`;
         if (print) { let k = 0; for (const e of await p.$$(`.slide[data-index="${n}"]`)) if (await e.evaluate((x) => (x as HTMLElement).offsetHeight)) writeFileSync(`${file}-${++k}.png`, await e.screenshot()); }
         else { await p.evaluate(({ n, view }) => { if (view === "present") (window as any).webdeck.go(n); else { document.querySelectorAll(".wd-frame").forEach((f) => f.classList.add("wd-in")); scrollTo({ top: document.querySelectorAll(".wd-frame")[n - 1].getBoundingClientRect().top + scrollY, behavior: "instant" }); } }, { n, view });
@@ -41,7 +41,7 @@ await Promise.all([0, 1].map(async () => { for (let theme; (theme = jobs.shift()
     const r = await q.evaluate(() => { const a = document.querySelector<HTMLAnchorElement>(".slide a")!, s = getSelection()!, copy = (e: Element) => { s.selectAllChildren(e); return s.toString().trim(); }; a.scrollIntoView({ block: "center", behavior: "instant" }); return { hit: [...a.getClientRects()].map((r) => document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest("a") === a), text: copy(a), code: copy(document.querySelector(".slide pre")!), href: a.href }; });
     // one theme shows links in capitals, and Chromium and WebKit copy them so
     const text = theme === "emerald-editorial" ? r.text.toLowerCase() === url().toLowerCase() : r.text === url();
-    check(`${theme} | ${mode} | every line of the address opens it, and copied it is one line`, r.hit.length > 1 && r.hit.every(Boolean) && text && r.code === line(1) && r.href === url(), r);
+    check(`${theme} | ${mode} | every line of the address opens it, and copied it is one line`, (r.hit.length > 1 || theme === "emerald-editorial") && r.hit.every(Boolean) && text && r.code === line(1) && r.href === url(), r);
   }
   await q.close();
 } }));

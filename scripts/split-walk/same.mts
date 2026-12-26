@@ -1,9 +1,9 @@
 // Temporary: columns without anything too long, against the runtime of 1c5a449: every pixel on the screen, every byte of the PDF.
 import { before, build, check, done, launch, show, THEMES } from "./lib.mts";
-import { data, fence, PIC, split as sp } from "./decks.mts";
+import { data, LONG, PIC, split as sp } from "./decks.mts";
 const list = (n: number, m = "Point") => Array.from({ length: n }, (_, i) => `- ${m} ${i}: every order is inspected`).join("\n"), short = "```js\nconst a = 1;  \n\n\tif (a) {\n    run(a);\n}\n```";
 const four = "| Model | Certification | Specification | Incoterm |\n|---|---|---|---|\n| HX-200-ANODISED | EN-IEC-61000-6-3 | 1200x800x640mm | FOB-Ningbo |", five = "| Model | Certification | Specification | Incoterm | Quantity |\n|---|---|---|---|---|\n| HX-200-ANODISED | EN-IEC-61000-6-3 | 1200x800x640mm | FOB-Ningbo | 5000pcs/month |";
-const PLAIN = [sp(list(3), list(4)), sp(PIC, list(3)), sp("{{chart:bar}}", list(2)), sp("{{chart:bar}}", PIC), sp(four, "Text"), sp("1. First we agree on the terms\n2. Then samples\n10. Payment", "### A second heading\n\nUse `npm run build` and [our website](https://x.example/), or write to a@example.com"), sp("Everything is inspected before delivery", five), sp(list(22), list(4)), sp("> A quote\n\n1. one\n2. two", "Text"), sp(`${list(16)}\n\n${five}`, list(2)), sp(list(14), `${list(14)}\n\n${PIC}`)];
+const PLAIN = [sp(list(3), list(4)), sp(PIC, list(3)), sp("{{chart:bar}}", list(2)), sp("{{chart:bar}}", PIC), sp(four, "Text"), sp("1. First we agree on the terms\n2. Then samples\n10. Payment", "### A second heading\n\nUse `npm run build` and [our website](https://x.example/), or write to a@example.com"), sp("Everything is inspected before delivery", five), sp(list(22), list(4)), sp("> A quote\n\n1. one\n2. two", "Text"), sp(`${list(16)}\n\n${five}`, list(2)), sp(list(14), `${list(14)}\n\n${PIC}`), LONG.find((s) => s.table)!.md];
 const CODE = [sp("{{chart:bar}}", short), sp(short, PIC), sp("> A quote", `${short}\n\nText`)];
 const b = await launch(), strip = (x: Buffer) => x.toString("latin1").replace(/\/(Creation|Mod)Date \([^)]*\)/g, ""), code: string[] = [], jobs = THEMES.flatMap((t) => [[t, PLAIN], [t, CODE]] as const);
 await Promise.all([0, 1].map(async () => { for (let job; (job = jobs.shift()); ) {

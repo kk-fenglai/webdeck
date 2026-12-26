@@ -12,8 +12,8 @@ export const mail = (i: number | string = "") => `orders_department${i}_for_anod
 export const point = (i: number) => `- Point ${i}: every order is inspected before it leaves the factory`;
 export const KINDS: [string, string][] = [["code", fence([line(1)])], ["address", url()], ["mail", `- ${mail()}`], ["model", `Use \`${model()}\` or ${model()}`]];
 /** The picture and the chart alone, which say how wide each has to be and how wide the columns are. */
-export const ALONE = [split(PIC, "- one"), split(CHART, "- one")];
-type Slide = { name: string; md: string; alone?: 0 | 1; table?: true; tokens: { left: string[]; right: string[] } };
+export const ALONE = [split(PIC, "- one"), split(CHART, "- one"), split("- one", PIC)];
+type Slide = { name: string; md: string; alone?: 0 | 1 | 2; table?: true; tokens: { left: string[]; right: string[] } };
 export const SHORT: Slide[] = KINDS.flatMap(([kind, what]) => ([[PIC, "picture"], [CHART, "chart"]] as const).flatMap(([m, media], alone) => [
   { name: `${kind} under a ${media}`, md: split(`${m}\n\n${what}`, "- one"), alone, tokens: { left: [kind], right: [] } },
   { name: `${kind} beside a ${media}`, md: split(m, what), alone, tokens: { left: [], right: [kind] } },
@@ -22,7 +22,7 @@ const U = (n: number, f = 10) => many(n, (i) => `- ${url(i)}`, f).join("\n"), T 
 /** More than one sheet each. */
 export const LONG: Slide[] = [
   { name: "addresses and code", md: split(U(12), fence(T(9, line))), tokens: { left: T(12, url), right: T(9, line) } },
-  { name: "code and a picture", md: split(fence(T(14, line)), PIC), alone: 0, tokens: { left: T(14, line), right: [] } },
+  { name: "code and a picture", md: split(fence(T(14, line)), PIC), alone: 2, tokens: { left: T(14, line), right: [] } },
   { name: "a picture with addresses, and points", md: split(`${PIC}\n\n${U(8)}`, T(14, point).join("\n")), alone: 0, tokens: { left: T(8, url), right: [] } },
   { name: "mail and models, and points with code", md: split(T(7, (i) => `- ${mail(i)}`).concat(T(7, (i) => `- ${model(i)}`)).join("\n"), `${T(7, point).join("\n")}\n\n${fence(T(4, line))}`), tokens: { left: [...T(7, mail), ...T(7, model)], right: T(4, line) } },
   { name: "long words in a heading, a link and points that go on", md: split(`${T(9, point).join("\n")}\n\n${U(4)}`, `[${model(1)}](https://example.com/a)\n\n${T(12, point).join("\n")}`, undefined, ["The product", model(2)]), tokens: { left: T(4, url), right: [model(1), model(2)] } },

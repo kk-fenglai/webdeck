@@ -51,7 +51,7 @@ jobs:
         run: node scripts/ci-tests.mjs
       # as check.yml does it: it installs the small browser and nothing else. The commit is the one that merged the runtime.
       - if: matrix.what == 'slides'
-        run: time node scripts/ci-fit.mjs f2355ad
+        run: time node scripts/ci-fit.mjs $(git log -1 --format=%h -- scripts/verify-fit.ts)
 
   walk:
     if: true
@@ -102,6 +102,8 @@ jobs:
       - *install
       - *browser
       - run: node --import tsx scripts/split-walk/paper.mts "$RUNNER_TEMP/shots"
+      - if: ${{ !cancelled() }}
+        run: sudo apt-get install -y -q poppler-utils > /dev/null; for t in light vellum; do pdftoppm -r 96 -png "$RUNNER_TEMP/shots/$t.pdf" "$RUNNER_TEMP/shots/$t"; done
       - name: columns with nothing too long, against 1c5a449
         if: ${{ !cancelled() }}
         run: node --import tsx scripts/split-walk/same.mts
