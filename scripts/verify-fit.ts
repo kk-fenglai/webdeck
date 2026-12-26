@@ -116,6 +116,22 @@ const centred = (page: Page, where = "presenting") => page.evaluate(({ from, whe
   return wrong;
 }, { from: SLIDES.length - CENTRED.length, where });
 
+/** In a large window the scrolling page has room for them in the middle, and asking what fits on a slide moves nothing there. Printed from it, they do begin at their top. */
+async function scrolling(page: Page) {
+  const from = SLIDES.length - CENTRED.length, wrong: string[] = [];
+  const tops = () => page.evaluate((from) => [...document.querySelectorAll<HTMLElement>(".slide")].slice(from).map((s) => Math.round(s.querySelector("h1,h2")!.getBoundingClientRect().top - s.getBoundingClientRect().top)), from);
+  await page.setViewportSize({ width: 1440, height: 1400 });
+  await page.evaluate(() => { const deck = (window as unknown as { webdeck: { setMode(m: string): void } }).webdeck; document.querySelectorAll(".wd-top").forEach((s) => s.classList.remove("wd-top")); deck.setMode("web"); });
+  const was = await tops();
+  await page.evaluate(() => (window as unknown as { webdeck: { unfit(): unknown } }).webdeck.unfit());
+  (await tops()).forEach((top, i) => { if (top !== was[i]) wrong.push(`web page: the title of slide ${from + i + 1} goes from ${was[i]} to ${top} when something asks what fits on a slide`); });
+  await page.emulateMedia({ media: "print" });
+  const last = (await tops()).at(-1)!;
+  if (last < -1) wrong.push(`printed from the web page, slide ${SLIDES.length} begins ${-last}px above the paper`);
+  await page.emulateMedia({ media: null });
+  return wrong;
+}
+
 /** Turns through the long table as a presenter does; every row must have been whole on the screen, and the last one clear of the buttons. */
 async function present(page: Page, where = "presenting") {
   const wrong: string[] = [], seen = new Set<number>();
@@ -173,7 +189,7 @@ await Promise.all([0, 1].map(async () => {
     // tsx names the functions it compiles with a helper that a page does not have
     await page.addInitScript("window.__name = (f) => f");
     await page.goto("http://deck/?mode=present");
-    problems.push(...[...(await look(page)), ...(await covered(page, COLUMNS.length)), ...(await centred(page)), ...(await present(page)), ...(await inStudio(page))].map((p) => `${slug}: ${p}`));
+    problems.push(...[...(await look(page)), ...(await covered(page, COLUMNS.length)), ...(await centred(page)), ...(await present(page)), ...(await inStudio(page)), ...(await scrolling(page))].map((p) => `${slug}: ${p}`));
     await page.close();
   }
 }));
