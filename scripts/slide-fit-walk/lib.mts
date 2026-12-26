@@ -28,7 +28,7 @@ export async function show(page: Page, html: string, query = "") {
   await page.evaluate(() => document.fonts.ready.then(() => {}));
 }
 export const build = (md: string, theme: string, lang = "zh-CN", data?: DeckData) =>
-  buildDeck(md, { for: "readers", meta: { theme, lang, title: "x" }, data, themeCss }).html;
+  buildDeck(md, { for: "readers", meta: { theme, lang, title: "x" }, data, themeCss }).html.replace("</head>", () => (process.env.CSS ? `<style>@media screen{${process.env.CSS}}</style></head>` : "</head>"));
 
 /** The same page with the runtime as it was at the commit BEFORE names. */
 export const BEFORE = process.env.BEFORE || "466b1d0";

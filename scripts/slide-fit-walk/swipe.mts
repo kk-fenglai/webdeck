@@ -22,7 +22,7 @@ const swipe = async (at: Page | Frame, dx: number, dy = 0) => {
 type Row = { row: number; whole: boolean };
 const look = (at: Page | Frame) => at.evaluate(() => {
   const s = document.querySelector<HTMLElement>(".wd-active")!, b = document.querySelector(".wd-below")!, r = b.getBoundingClientRect(), foot = Math.min(innerHeight, ...[document.querySelector(".wd-counter")!.getBoundingClientRect(), r].filter((x) => x.height).map((x) => x.top));
-  const rows: Row[] = [...s.querySelectorAll("tr,li")].map((e, row) => { const q = document.createRange(); q.selectNodeContents(e); const c = q.getBoundingClientRect(); return { row, whole: c.top >= -1 && c.bottom <= foot + 1 }; });
+  const rows: Row[] = [...s.querySelectorAll("tr,li")].map((e, row) => { const c = (e.tagName === "TR" ? [...e.children] : [e]).map((x) => { const q = document.createRange(); q.selectNodeContents(x); return q.getBoundingClientRect(); }); return { row, whole: Math.min(...c.map((r) => r.top)) >= -1 && Math.max(...c.map((r) => r.bottom)) <= foot + 1 }; });
   const last = Math.max(...[...s.querySelectorAll("td,li,p,pre,img")].map((e) => e.getBoundingClientRect().bottom));
   return { index: (window as any).webdeck.index as number, top: Math.round(s.scrollTop), max: s.scrollHeight - s.clientHeight, whole: rows.filter((x) => x.whole).map((x) => x.row), rows: rows.length, last, high: innerHeight,
     below: b.classList.contains("wd-on") && r.width > 40 && r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth && getComputedStyle(b).visibility === "visible" };
@@ -67,7 +67,7 @@ for (const size of ["desktop", "phone"] as const) for (const lang of ["zh", "en"
   if (out) await p.screenshot({ path: `${out}/studio-slide-${name}-${lang}-${size}-1-top.png` });
   await swipe(f(), 0, -100); says(`${at}: up turns nothing`, (await look(f())).index === 3);
   // what a finger scrolls, scrolled to the end: no empty screen after the last line, and nothing said to be below
-  await f().evaluate(() => { document.querySelector(".wd-active")!.scrollTop = 1e5; }); await p.waitForTimeout(200); const end = await look(f());
+  await f().evaluate(() => { document.querySelector(".wd-active")!.scrollTop = 1e5; }); await f().waitForFunction(() => !document.querySelector(".wd-below.wd-on"), null, { timeout: 3000 }).catch(() => {}); const end = await look(f());
   says(`${at}: at its end the last line is there, near the foot, and nothing is said to be below`, end.last <= end.high + 1 && end.last > end.high * 0.7 && !end.below, end);
   if (out) await p.screenshot({ path: `${out}/studio-slide-${name}-${lang}-${size}-2-end.png` });
   await f().evaluate(() => { document.querySelector(".wd-active")!.scrollTop = 0; }); await p.waitForTimeout(150);

@@ -56,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [firefox, webkit]
+        browser: [chromium, firefox, webkit]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
@@ -66,7 +66,9 @@ jobs:
       - run: |
           (sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress ${{ matrix.browser }}) > "$RUNNER_TEMP/browser.txt" 2>&1
           node scripts/slide-fit-walk/build.mjs "$RUNNER_TEMP/built"
-          node --import tsx scripts/slide-fit-walk/numbers.mts ${{ matrix.browser }} "$RUNNER_TEMP/built"
+          echo "== as it is"; node --import tsx scripts/slide-fit-walk/columns.mts ${{ matrix.browser }} biennale-yellow light || true
+          export CSS='body.wd-present .slide.split.wd-long { grid-template-rows: minmax(min-content, 0) auto; }'
+          echo "== candidate"; node --import tsx scripts/slide-fit-walk/columns.mts ${{ matrix.browser }}
 
   walk:
     if: false
