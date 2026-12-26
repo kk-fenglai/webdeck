@@ -7,7 +7,7 @@ const engine = process.argv[2] as Engine, git = (p: string) => execFileSync("git
 const li = (n: number) => Array.from({ length: n }, (_, i) => `- Point ${i + 1}: every order is inspected before it leaves the factory`).join("\n");
 const md = deck([[2, 14], [14, 2], [2, 2]].map(([l, r]) => `<!-- .class: split -->\n\n## Terms\n\n### Left\n\n${li(l)}\n\n### Right\n\n${li(r)}`), false);
 const total: Record<string, number[]> = {};
-for (let round = 0; round < 6; round++) for (const version of round % 2 ? ["main", "now"] : ["now", "main"]) {
+for (let round = 0; round < 1; round++) for (const version of process.env.FIRST === "main" ? ["main", "now"] : ["now", "main"]) {
   const b = await launch(engine);
   await Promise.all(["light", "dark"].map(async (theme) => {
     const now = build(md, theme, "en"), html = version === "now" ? now : now.replace(RUNTIME_JS, () => git("runtime/webdeck.js")).replace(RUNTIME_CSS, () => git("runtime/webdeck.css"));

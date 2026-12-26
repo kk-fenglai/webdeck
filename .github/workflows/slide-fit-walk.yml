@@ -57,6 +57,8 @@ jobs:
       fail-fast: false
       matrix:
         browser: [webkit]
+        first: [main, now]
+        copy: [1, 2, 3]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
@@ -66,7 +68,7 @@ jobs:
       - run: |
           (sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress ${{ matrix.browser }}) > "$RUNNER_TEMP/browser.txt" 2>&1
           node scripts/slide-fit-walk/build.mjs "$RUNNER_TEMP/built"
-          node --import tsx scripts/slide-fit-walk/blank.mts ${{ matrix.browser }}
+          echo "== first ${{ matrix.first }}"; FIRST=${{ matrix.first }} node --import tsx scripts/slide-fit-walk/blank.mts ${{ matrix.browser }}
 
   walk:
     if: false
