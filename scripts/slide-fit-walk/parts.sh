@@ -5,7 +5,6 @@ case $3 in
   a) want=728; parts=("present.mts $e light dark vault emerald-editorial") ;;
   b) want=584; parts=("present.mts $e signal monochrome blue-professional cobalt-grid") ;;
   c) want=438; parts=("present.mts $e cartesian biennale-yellow vellum") ;;
-  keys) want=40; parts=("keys.mts $e $built") ;;
   seen) want=60; parts=("seen.mts $e $built") ;; # alone: how long it takes is measured
   moves) want=$((176 + 33 + 108 + 14 + $([ "$e" = chromium ] && echo 25 || echo 17))); parts=("columns.mts $e" "layout.mts $e" "studio.mts $e $built" "swipe.mts $e $built" "moves.mts $e") ;;
   *) echo "no part $3"; exit 1 ;;

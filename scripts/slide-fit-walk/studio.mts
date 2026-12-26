@@ -98,7 +98,10 @@ if (!process.env.SHOTS) {
       await note(p).getByRole("button").focus(); await p.keyboard.press("Enter");
       const lines = await note(p).locator("li").allInnerTexts();
       check("opened with the keyboard, a sentence for each", lines.length === 4 && /^第 3 页放不下：放映时从图片起/.test(lines[1]) && /^第 4 页太宽：放映时和 PDF 里，「const quote/.test(lines[2]) && /^第 5 页太宽，也太长：放映时「const quote.+从「第 \d+ 条/.test(lines[3]), lines);
-      await p.keyboard.press("Tab"); await p.keyboard.press("Tab"); await p.keyboard.press("Enter"); await p.waitForTimeout(1200);
+      // a list that scrolls is a stop of its own in Firefox
+      const stops: string[] = []; while (stops.length < 4 && !stops.at(-1)?.startsWith("BUTTON 第 3 页")) { await p.keyboard.press("Tab"); stops.push(await p.evaluate(() => { const e = document.activeElement!; return `${e.tagName} ${e.textContent!.slice(0, 5)} ${e.scrollHeight > e.clientHeight ? "scrolls" : ""}`; })); }
+      console.log("stops of Tab:", stops.join(" | "));
+      await p.keyboard.press("Enter"); await p.waitForTimeout(1200);
       check("and pressed with the keyboard, it leads there", (await at(p)).index === 3, await at(p));
       await p.close();
     },

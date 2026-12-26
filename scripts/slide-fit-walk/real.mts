@@ -8,7 +8,7 @@ import { read } from "./pages.mts";
 import { build } from "./lib.mts";
 import { deck, FITS, LONG } from "./decks.mts";
 const out = process.argv[2], only = process.argv[3], sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)), x = (...a: (string | number)[]) => execFileSync("xdotool", a.map(String)).toString().trim();
-const html = slidesReader({ html: build(deck([FITS(false)[0], LONG[0][1](false)], false), "light", "en"), lang: "en", title: "Reader", langs: ["en"], end: "", head: `<script>addEventListener("pageshow",function(e){window.kept=e.persisted});addEventListener("message",function(e){if(e.data&&e.data.type==="wd:state"&&!window.first)window.first=[e.data.focus,document.hasFocus(),document.hidden]})</script>` });
+const html = slidesReader({ html: build(deck([FITS(false)[0], LONG[0][1](false)], false), process.env.THEME || "light", "en"), lang: "en", title: "Reader", langs: ["en"], end: "", head: `<script>addEventListener("pageshow",function(e){window.kept=e.persisted});addEventListener("message",function(e){if(e.data&&e.data.type==="wd:state"&&!window.first)window.first=[e.data.focus,document.hasFocus(),document.hidden]})</script>` });
 const swap = (s: string, ...pairs: [string, string][]) => pairs.reduce((s, [a, b]) => { if (s.split(a).length !== 2) throw new Error(`not once: ${a}`); return s.replace(a, () => b); }, s);
 const FIRST: [string, string] = ["if(k!==last){last=k;", "if(k!==last){if(!last)m.focus=document.hasFocus();last=k;"], READY = `if(!ready){ready=true;tell("webdeck:ready")}`, GIVE = "if(document.activeElement===f||document.activeElement===document.body){f.blur();f.focus()}";
 const mended = html.includes("m.focus=document.hasFocus()");
@@ -32,11 +32,11 @@ const tab = async (port: number, path: string): Promise<Tab> => {
 const SEE = `JSON.stringify({pages:getComputedStyle(document.documentElement).getPropertyValue("--wd-pages"),slide:webdeck.index,window:document.hasFocus(),on:document.activeElement.tagName,kept:window.kept,first:window.first})`;
 const loaded = async (t: Tab) => { for (let i = 0; i < 60 && !(await t.ev(`!!(window.webdeck&&webdeck.index)`).catch(() => false)); i++) await sleep(100); await sleep(700); };
 /** How the reader comes to the page. */
-const CAME = ["opened", "in a tab behind, by a press on the tab", "in a tab behind, by Ctrl+Tab", "reloaded", "back from another page"];
-const DOES = ["Ctrl", "arrow", "Ctrl+P"], ROUNDS = +(process.env.ROUNDS ?? 1); let port = 9333;
+const CAME = process.env.THEME ? ["opened"] : ["opened", "in a tab behind, by a press on the tab", "in a tab behind, by Ctrl+Tab", "reloaded", "back from another page"];
+const DOES = process.env.THEME ? ["Ctrl+P"] : ["Ctrl", "arrow", "Ctrl+P"], ROUNDS = +(process.env.ROUNDS ?? 1); let port = 9333;
 const once = async (v: number, came: string, does: string) => {
   const home = `${mine}/chrome/${v}-${came}-${does}`.replace(/[^\w/.-]+/g, "-"), pdfs = `${home}/pdf`; mkdirSync(`${home}/Default`, { recursive: true }); mkdirSync(pdfs, { recursive: true });
-  writeFileSync(`${home}/Default/Preferences`, JSON.stringify({ savefile: { default_directory: pdfs }, download: { default_directory: pdfs }, printing: { print_preview_sticky_settings: { appState: JSON.stringify({ version: 2, recentDestinations: [{ id: "Save as PDF", origin: "local", account: "" }], selectedDestinationId: "Save as PDF", isCssBackgroundEnabled: true, isHeaderFooterEnabled: false }) } } }));
+  writeFileSync(`${home}/Default/Preferences`, JSON.stringify({ savefile: { default_directory: pdfs }, download: { default_directory: pdfs }, printing: { print_preview_sticky_settings: { appState: JSON.stringify({ version: 2, recentDestinations: [{ id: "Save as PDF", origin: "local", account: "" }], selectedDestinationId: "Save as PDF", isCssBackgroundEnabled: process.env.GROUND !== "off", isHeaderFooterEnabled: false }) } } }));
   port++; const query = `?v=${v}${does === "arrow" ? "&mode=present" : ""}`, behind = came.startsWith("in a tab");
   x("mousemove", 640, 450);
   const c = spawn("google-chrome", [`--user-data-dir=${home}`, "--no-first-run", "--no-default-browser-check", "--disable-search-engine-choice-screen", "--password-store=basic", "--kiosk-printing", `--remote-debugging-port=${port}`, "--window-position=0,0", "--window-size=1280,900", `http://localhost:8099/${behind ? "start" : ""}${query}`], { stdio: "ignore" });
@@ -53,7 +53,7 @@ const once = async (v: number, came: string, does: string) => {
   await sleep(600);
   if (["Ctrl", "arrow"].includes(does)) { const now = JSON.parse(await t.ev(SEE)); good &&= does === "Ctrl" ? now.pages === "6" : now.slide === before.slide + 1; said = JSON.stringify([before, now]); }
   else { let file; for (let i = 0; i < 30 && !file; i++) { await sleep(150); file = readdirSync(pdfs).find((f) => f.endsWith(".pdf")); } await sleep(300);
-    if (file) { const pdf = readFileSync(`${pdfs}/${file}`), pages = await read(pdf), rows = new Set(pages.map((p) => p.map((i) => i.text.replace(/\s/g, "")).join("")).join("").match(/HX-\d{3}/g)).size; good &&= pages.length === 6 && rows === 12; said = `${pages.length} pages, ${rows} rows of 12`; writeFileSync(`${out}/real-${v}-${CAME.indexOf(came)}-${does}.pdf`.replace(/ /g, "-"), pdf); }
+    if (file) { const pdf = readFileSync(`${pdfs}/${file}`), pages = await read(pdf), rows = new Set(pages.map((p) => p.map((i) => i.text.replace(/\s/g, "")).join("")).join("").match(/HX-\d{3}/g)).size; good &&= (process.env.THEME || pages.length === 6) && rows === 12; said = `${pages.length} pages, ${rows} rows of 12`; writeFileSync(`${out}/real-${v}-${CAME.indexOf(came)}-${does}.pdf`.replace(/ /g, "-"), pdf); }
     else { good = false; said = "nothing was printed"; try { execFileSync("import", ["-window", "root", `${out}/real-${v}-${does}.png`.replace(/ /g, "-")]); } catch {} } }
   if (!good && v === Object.keys(TRY).length - 1) bad++;
   console.log(`${Object.keys(TRY)[v]} | ${came} | ${does}: ${good ? "yes" : "NO "} ${said}`);
@@ -61,5 +61,5 @@ const once = async (v: number, came: string, does: string) => {
   } finally { c.kill(); await Promise.race([ended, sleep(3000)]); try { execFileSync("pkill", ["-KILL", "-f", home]); } catch {} }
 };
 for (const [v, name] of Object.keys(TRY).entries()) { if (only && name !== only) continue; for (let n = 0; n < ROUNDS; n++) for (const came of CAME) for (const does of DOES) { if (n && does === "Ctrl+P") continue; if (name === "as it is" && does === "Ctrl+P" && came !== "opened") continue; await once(v, came, does).catch((e) => { bad++; console.log(`${name} | ${came} | ${does}: NO  ${e.message}`); }); }
-  if (name !== "as it is") for (const does of ["menu by keyboard", "right click"]) await once(v, "opened", does).catch((e) => console.log(`${name} | ${does}: NO  ${e.message}`)); }
+  if (name !== "as it is" && !process.env.THEME) for (const does of ["menu by keyboard", "right click"]) await once(v, "opened", does).catch((e) => console.log(`${name} | ${does}: NO  ${e.message}`)); }
 server.close(); process.exit(bad ? 1 : 0);

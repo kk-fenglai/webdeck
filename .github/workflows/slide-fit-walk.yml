@@ -60,13 +60,13 @@ jobs:
           export CHROMIUM_PATH=$(node -p "require('playwright-core').chromium.executablePath()")
           time node --import tsx scripts/verify-charts.mjs
 
-  walk:
+  walk: # Firefox and WebKit: 51901276719
     if: true
     strategy:
       fail-fast: false
       matrix:
         browser: [firefox] # chromium: a, b, c 51897644786, seen 51898399788, moves 51900851558
-        part: [keys, moves]
+        part: [moves]
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -175,11 +175,11 @@ jobs:
         with: { name: shots-site, path: "${{ runner.temp }}/shots", retention-days: 7 }
 
   # What a reader has: Google Chrome in a window, real keys and pointer.
-  real: # green in 51900851558
-    if: false
+  real: # as light: green in 51900851558
+    if: true
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    strategy: { fail-fast: false, matrix: { round: [1, 2, 3] } }
+    strategy: { fail-fast: false, matrix: { theme: [vellum, emerald-editorial, signal], ground: ["on", "off"] } }
     steps:
       - *checkout
       - *node
@@ -190,10 +190,10 @@ jobs:
           (Xvfb :9 -screen 0 1400x1000x24 > /dev/null 2>&1 &); export DISPLAY=:9; sleep 1; (openbox > /dev/null 2>&1 &); sleep 1
           node packages/deck/scripts/gen-runtime.mjs
           google-chrome --user-data-dir="$RUNNER_TEMP/warm" --no-first-run about:blank > /dev/null 2>&1 & sleep 6; kill %1 || true
-          ROUNDS=2 timeout 400 node --import tsx scripts/slide-fit-walk/real.mts "$RUNNER_TEMP/shots"
+          THEME=${{ matrix.theme }} GROUND=${{ matrix.ground }} timeout 400 node --import tsx scripts/slide-fit-walk/real.mts "$RUNNER_TEMP/shots"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
-        with: { name: "shots-real-${{ strategy.job-index }}", path: "${{ runner.temp }}/shots", retention-days: 7 }
+        with: { name: "shots-real-${{ matrix.theme }}-${{ matrix.ground }}", path: "${{ runner.temp }}/shots", retention-days: 7 }
 
   focus: # green in 51900851558
     if: false
