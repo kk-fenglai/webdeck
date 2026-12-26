@@ -58,11 +58,16 @@ const file = await uploaded.json();
 assert(uploaded.ok && typeof file.file_id === "string", `the upload answers a file_id, got HTTP ${uploaded.status} ${JSON.stringify(file)}`);
 ok(`upload q3-sales.csv: file ${file.file_id}, read as ${file.kind}`);
 
-const unknown = await tool("generate_page", { instruction: "Make a page", file_ids: ["00000000-0000-0000-0000-000000000000"] });
+const unknown = await tool("generate_page", { user_agreed: true, instruction: "Make a page", file_ids: ["00000000-0000-0000-0000-000000000000"] });
 assert(unknown.refused && /among your uploads/.test(unknown.refused), "a file id that is not one of my uploads is refused");
 ok("generate_page with a file id that is not mine: refused");
 
+const unasked = await tool("generate_page", { instruction: "Make a page", file_ids: [file.file_id] });
+assert(/paid feature/.test(unasked.refused ?? ""), "a call that does not say the user agreed is refused");
+ok("generate_page without the user's yes: refused");
+
 const started = await tool("generate_page", {
+  user_agreed: true,
   instruction: "Make a short page on third-quarter sales for the sales team.",
   text: "Notes from the review meeting: the September figure includes one large order from a new customer. The team wants to keep the customer count growing in the fourth quarter.",
   file_ids: [file.file_id],

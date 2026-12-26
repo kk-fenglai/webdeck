@@ -25,7 +25,7 @@ test("files are locked in the order of their ids, however the caller lists them"
 test("Claude takes files up in the order of their ids too, and the request keeps the order they were given in", async () => {
   const [c, a, b] = await Promise.all(["up-c", "up-a", "up-b"].map(file));
   const given = [c, a, b];
-  const { id } = await call("generate_page", { instruction: "做一份报价", kind: "slides", file_ids: given }) as { id: string };
+  const { id } = await call("generate_page", { user_agreed: true, instruction: "做一份报价", kind: "slides", file_ids: given }) as { id: string };
   // each link locks its file as it is written, so the order of the rows is the order of the locks
   const linked = await db.select({ id: deckSources.fileId }).from(deckSources).where(eq(deckSources.deckId, id)).orderBy(sql`ctid`);
   assert.deepEqual(linked.map((l) => l.id), [a, b, c]);
@@ -35,7 +35,7 @@ test("Claude takes files up in the order of their ids too, and the request keeps
   assert.deepEqual((start.input as { fileIds: string[] }).fileIds, given);
 });
 
-const refused = (args: unknown) => call("generate_page", args).then(() => assert.fail("it was made"), (e: Error) => e.message);
+const refused = (args: object) => call("generate_page", { user_agreed: true, ...args }).then(() => assert.fail("it was made"), (e: Error) => e.message);
 /** Runs `first` after startGeneration looked at its files and before it writes. */
 function between(first: () => Promise<unknown>) {
   const real = db.transaction;
