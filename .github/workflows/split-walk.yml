@@ -56,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ["time 40 4", "time 40 6", "time 400 4", "time 400 6", "time 2000 4", "time 2000 6", "time pictures 4", "time pictures 6", requests]
+        part: ["time 40 4", "time 40 6", "time 400 4", "time 400 6", "time 2000 4", "time 2000 6", "time pictures 4", "time pictures 6", requests chromium, requests firefox, requests webkit]
     name: perf ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -66,7 +66,7 @@ jobs:
       - *node
       - *install
       - run: |
-          E=$([ "$P" = requests ] && echo chromium firefox webkit || echo chromium)
+          E=$(case "$P" in requests*) echo chromium ${P#requests };; *) echo chromium;; esac)
           (node node_modules/playwright-core/cli.js install --with-deps --no-progress $E) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
           node packages/deck/scripts/gen-runtime.mjs; git worktree add -q /tmp/base $BASE; cp -al node_modules /tmp/base/
       - run: nproc; uptime; time timeout 400 node --import tsx scripts/split-walk/perf.mts $P; uptime
@@ -75,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [paper, "chrome 0", "chrome 1", "chrome 2", "firefox 0", "firefox 1", "firefox 2", "screen chromium", "screen firefox", "screen webkit", shots, cost, "break 0", "break 1"]
+        part: [paper, "chrome 0", "chrome 1", "chrome 2", "firefox 0", "firefox 1", "firefox 2", "screen chromium", "screen firefox", "screen webkit", shots, cost, "break 0", "break 1", "break 2", "pic phone", "pic computer", "pic devices", "pic samples"]
     name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -94,7 +94,9 @@ jobs:
         run: |
           node --import tsx scripts/split-walk/many.mts; e=$?; git show 11df327:apps/web/lib/pages/paper.ts > apps/web/lib/pages/paper.ts
           echo "N as it was reviewed (11df327):"; node --import tsx scripts/split-walk/many.mts | sed 's/✗/N/'; git checkout -q -- apps; exit $e
-      - if: ${{ !startsWith(matrix.part, 'break') }}
+      - if: startsWith(matrix.part, 'pic')
+        run: time timeout 400 xvfb-run -a -s "-screen 0 1500x1300x24" node --import tsx scripts/split-walk/$(echo $P | sed 's/pic/pic.mts/')
+      - if: ${{ !startsWith(matrix.part, 'break') && !startsWith(matrix.part, 'pic') }}
         run: time timeout 500 xvfb-run -a -s "-screen 0 1500x950x24" node --import tsx scripts/split-walk/fp.mts $P
       - if: startsWith(matrix.part, 'break')
         run: |
@@ -104,7 +106,7 @@ jobs:
           X
           F=apps/web/lib/pages/paper.ts; G=apps/web/lib/pages/frame.ts; n=0
           node --import tsx scripts/one.mts && echo "N intact: GREEN" || { echo "✗ intact: RED"; exit 1; }
-          out() { n=$((n+1)); [ $((n%2)) = ${P#break } ] || return 0; python3 - "$2" "$3" "$4" <<'Y' || { bad=1; return 0; }
+          out() { n=$((n+1)); [ $((n%3)) = ${P#break } ] || return 0; python3 - "$2" "$3" "$4" <<'Y' || { bad=1; return 0; }
           import sys
           p,a,b=sys.argv[1:];s=open(p).read()
           if s.count(a)<1: print("✗ not found:",a); sys.exit(1)
@@ -132,7 +134,14 @@ jobs:
           out "centred rows" $F 'if(h>H){' 'if(0){'
           out "reading anew after scaling" $F 'nodes.forEach(function(o){o.low=0});' ''
           out "reading what has come near" $F 'o.low<next+H/4' 'o.low<H'
+          M='var PICTURES=matchMedia("(hover: hover) and (pointer: fine)").matches'
+          out "sparing phones the pictures" $F "$M" 'var PICTURES=true'
+          out "pictures for those with a mouse" $F "$M" 'var PICTURES=false'
+          out "copying where nothing loads" $F 'document.implementation.createHTMLDocument("").importNode(from,true)' 'from.cloneNode(true)'
+          out "saying what is missing" $F 'p.textContent=words' '0'
+          out "fetching when printing begins" $F 'addEventListener("beforeprint",fetchPictures);' ''
+          out "no words where there is no room" $F 'if(x[1]>72&&x[2]>32)p' 'p'
           exit ${bad:-0}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() && (matrix.part == 'shots' || startsWith(matrix.part, 'chrome') || startsWith(matrix.part, 'firefox')) }}
+        if: ${{ !cancelled() && (matrix.part == 'shots' || startsWith(matrix.part, 'pic') || startsWith(matrix.part, 'chrome') || startsWith(matrix.part, 'firefox')) }}
         with: { name: "out ${{ matrix.part }}", path: /tmp/shots, retention-days: 7, if-no-files-found: ignore }

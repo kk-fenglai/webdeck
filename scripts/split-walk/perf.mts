@@ -51,11 +51,11 @@ if (mode === "time") {
 }
 if (mode === "requests") {
   { const b = await pw.chromium.launch(); await draw(b); await b.close(); }
-  for (const [name, type, o] of [["Chrome", "chromium", { channel: "chrome" }], ["Chrome, one process", "chromium", { channel: "chrome", args: ONE }], ["Firefox", "firefox", {}], ["WebKit", "webkit", {}]] as const) for (const lazy of ["", 'loading="lazy"']) for (which of ["before", "now"]) {
-    let b: Browser; try { b = await pw[type].launch(o as never); } catch (e) { console.log(`✗ ${name}: ${String(e).slice(0, 100)}`); process.exitCode = 1; continue; }
-    source = html("pictures", lazy, `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Lora"><style>p{font-family:Lora}</style>`); hits = [];
-    const p = await b.newPage({ viewport: phone.viewport }), out: string[] = []; p.on("response", async (r) => { if (/google|gstatic/.test(r.url())) out.push(`${new URL(r.url()).host}${(await r.request().sizes().catch(() => null))?.responseBodySize === 0 ? " (no bytes)" : ""}`); });
+  const T: Record<string, [string, "chromium" | "firefox" | "webkit", object, object][]> = { chromium: [["Chrome, computer", "chromium", { channel: "chrome" }, { viewport: { width: 1280, height: 720 } }], ["Chrome, phone", "chromium", { channel: "chrome" }, phone]], firefox: [["Firefox, computer", "firefox", {}, { viewport: { width: 1280, height: 720 } }], ["Firefox that says touch, 390", "firefox", { firefoxUserPrefs: { "ui.primaryPointerCapabilities": 1, "ui.allPointerCapabilities": 1 } }, { viewport: phone.viewport }]], webkit: [["WebKit, computer", "webkit", {}, { viewport: { width: 1280, height: 720 } }], ["WebKit, phone", "webkit", {}, phone]] };
+  for (const [name, type, o, view] of T[kind]) for (const lazy of ["", 'loading="lazy"']) for (which of ["before", "now"]) {
+    const b = await pw[type].launch(o); source = html("pictures", lazy); hits = [];
+    const p = await b.newPage(view), by = [0, 0]; p.on("request", (r) => { if (r.url().includes("/img/")) by[r.frame().parentFrame()?.parentFrame() ? 1 : 0]++; });
     await p.goto(`${O}/`); if (which === "now") await told(p); await wait(2500); const shown = hits.filter((h) => h.startsWith("/img"));
-    console.log(`N ${name}, ${lazy || "plain"}, ${which}: ${shown.length} requests for ${new Set(shown).size} pictures, ${hits.filter((h) => h === "/doc").length} for the page; Google fonts: ${out.length} answers: ${out.join(", ")}`); await b.close(); }
+    console.log(`N ${name}, ${lazy || "plain"}, ${which}: mouse first ${await p.frames()[1].evaluate(`matchMedia("(hover: hover) and (pointer: fine)").matches`)}; the server saw ${shown.length} requests for ${new Set(shown).size} pictures; the page asked for ${by[0]}, the copy for ${by[1]}`); await b.close(); }
 }
 server.close(); process.exit();
