@@ -1,0 +1,61 @@
+# Temporary: the checks of fix/alert-target, and its migration on a real PostgreSQL. Only on this branch.
+name: alert-target-walk
+
+on:
+  push:
+    branches: [walk/alert-target]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.what }}
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [types, tests, build, undone, database]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: ${{ matrix.what == 'database' && 'postgres:17-alpine' || '' }}
+        env: { POSTGRES_USER: walk, POSTGRES_PASSWORD: walk, POSTGRES_DB: walk }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - id: install
+        run: npm ci --no-audit --no-fund
+      - name: lint:rules
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.what == 'types' }}
+        run: npm run lint:rules -w web
+      - name: tsc
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.what == 'types' }}
+        run: |
+          (cd apps/web && npx next typegen) && npm run typecheck -w web || failed=1
+          npx tsc -p packages/deck --lib es2022,dom || failed=1
+          exit ${failed:-0}
+      - if: matrix.what == 'tests'
+        run: node scripts/ci-tests.mjs
+      - if: matrix.what == 'build'
+        run: node packages/deck/scripts/gen-runtime.mjs && cd apps/web && npx next build
+        env:
+          DATABASE_URL: postgres://build:build@127.0.0.1:1/none
+          SKIP_MIGRATE: 1
+      - if: matrix.what == 'undone'
+        run: node scripts/alert-target-walk/undone.mjs
+      - if: matrix.what == 'database'
+        run: node scripts/alert-target-walk/database.mjs
