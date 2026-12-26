@@ -128,6 +128,7 @@ async function phones(browser: Browser): Promise<string[]> {
     const seen = bare(await page.evaluate(() => document.body.innerText)), fixed = await page.evaluate(() => getComputedStyle(document.body).position !== "static"); await page.emulateMedia({ media: null });
     if (seen !== bare(says[lang])) wrong.push(`${who} has ready for paper: ${seen.slice(0, 120)}`);
     if (fixed) wrong.push(`${who} prints an empty sheet in Safari, where a fixed body is left out`);
+    await page.frames()[1].evaluate(() => scrollTo(0, 900)); await page.waitForTimeout(100);
     const sheets = await paper(page); await page.waitForTimeout(300);
     // where there is no Chinese font, the letters of a file cannot be read
     if (sheets.length !== 1 || !bare(sheets[0]).endsWith(`${O}/p/offer`) || lang === "en" && bare(sheets[0]) !== bare(says[lang])) wrong.push(`${who} prints ${sheets.length} sheets: ${sheets.join(" ").slice(0, 120)}`);
