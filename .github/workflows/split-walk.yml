@@ -20,7 +20,7 @@ env:
 jobs:
   # The steps of check.yml, at the same time.
   check:
-    strategy: { fail-fast: false, matrix: { what: [build, "types and rules", tests, slides] } }
+    strategy: { fail-fast: false, matrix: { what: [build] } }
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
@@ -56,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [paper, "chrome 0", "chrome 1", "chrome 2", "firefox 0", "firefox 1", "firefox 2", "screen chromium", "screen firefox", "screen webkit", shots, cost, "break 0", "break 1"]
+        part: ["ruler firefox"]
     name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -72,7 +72,7 @@ jobs:
           node packages/deck/scripts/gen-runtime.mjs; git diff --exit-code --stat; mkdir -p /tmp/shots
           git worktree add -q /tmp/base $BASE; cp -al node_modules /tmp/base/
       - if: ${{ !startsWith(matrix.part, 'break') }}
-        run: time timeout 500 xvfb-run -a -s "-screen 0 1500x950x24" node --import tsx scripts/split-walk/fp.mts $P
+        run: time timeout 500 xvfb-run -a -s "-screen 0 1500x950x24" node --import tsx scripts/split-walk/ruler.mts
       - if: startsWith(matrix.part, 'break')
         run: |
           cat > scripts/one.mts <<'X'
