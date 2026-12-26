@@ -57,7 +57,27 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium, firefox, webkit]
-        part: [dash cartesian, dash monochrome]
+        part: [table light dark, table monochrome, table signal, table emerald-editorial, table cartesian, table blue-professional, table vellum, table biennale-yellow, table cobalt-grid, table vault, "table vault#f5d76e", "table vault#5b1a2e", "table vault#fbfaf6", "table vault#ffffff", "table vault#f97316", "table vault#3b82f6", dash cartesian, dash monochrome]
+        include:
+          - { browser: chromium, part: same light dark monochrome }
+          - { browser: chromium, part: same signal emerald-editorial cartesian }
+          - { browser: chromium, part: same blue-professional cobalt-grid }
+          - { browser: chromium, part: same biennale-yellow vellum }
+          - { browser: chromium, part: same vault }
+          - { browser: chromium, part: lines light dark signal }
+          - { browser: chromium, part: lines monochrome cartesian }
+          - { browser: chromium, part: lines emerald-editorial blue-professional }
+          - { browser: chromium, part: lines cobalt-grid biennale-yellow }
+          - { browser: chromium, part: lines vellum vault }
+          - { browser: chromium, part: numbers }
+          - { browser: chromium, part: shots-lines cartesian monochrome }
+          - { browser: chromium, part: shots }
+          - { browser: chromium, part: "mutate 50,1,2,3,4,5,6,7,8" }
+          - { browser: chromium, part: "mutate 9,10,11,12,13,14,15,16,17,18" }
+          - { browser: chromium, part: "mutate 19,20,21,22,23,24,25,26,27,28" }
+          - { browser: chromium, part: "mutate 29,30,31,32,33,34,35,36,37,38,39" }
+          - { browser: chromium, part: "mutate 40,41,42,43,44,45,46" }
+          - { browser: chromium, part: "mutate 47,48,49,51,52,53" }
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
