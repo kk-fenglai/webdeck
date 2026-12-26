@@ -19,8 +19,7 @@ env:
 
 jobs:
   # The steps of check.yml, at the same time. Its build is in `site`.
-  check: # chromium: 51909047762
-    if: false
+  check:
     strategy:
       fail-fast: false
       matrix:
@@ -60,7 +59,8 @@ jobs:
           export CHROMIUM_PATH=$(node -p "require('playwright-core').chromium.executablePath()")
           time node --import tsx scripts/verify-charts.mjs
 
-  walk: # chromium: 51909047762
+  walk: # chromium: 51909047762, firefox and webkit: 51909536644
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -134,13 +134,12 @@ jobs:
       - env: { BEFORE: 1c5a449, SHOW: 1 }
         run: node --import tsx scripts/slide-fit-walk/trim.mts chromium ${{ matrix.themes }}
 
-  mutate: # chromium: 51909047762
-    if: false
+  mutate:
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium]
-        part: ["0,13,14,50", "51,52,53", "55,56,58", "59,60", "62,63"]
+        part: ["0,42,43,44"]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
     steps:
@@ -233,7 +232,8 @@ jobs:
       - *browser
       - run: node --import tsx scripts/slide-fit-walk/focus.mts ${{ matrix.browser }} $([ ${{ matrix.browser }} = chromium ] && node -p "require('playwright-core').chromium.executablePath()")
 
-  press:
+  press: # 51909536644
+    if: false
     strategy: { fail-fast: false, matrix: { n: [1, 2, 3, 4], browser: [chromium] } }
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 8
