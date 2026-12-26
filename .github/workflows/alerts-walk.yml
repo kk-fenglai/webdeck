@@ -20,6 +20,36 @@ env:
   TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
 
 jobs:
+  # What check.yml does for a pull request, without the slides, which this does not touch. The build is in the walk.
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [types, tests, undone]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - id: install
+        run: npm ci --no-audit --no-fund
+      - name: lint:rules
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.what == 'types' }}
+        run: npm run lint:rules -w web
+      - name: tsc
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.what == 'types' }}
+        run: (cd apps/web && npx next typegen) && npm run typecheck -w web
+      - name: tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.what == 'tests' }}
+        run: node scripts/ci-tests.mjs
+      - name: each part taken back
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.what == 'undone' }}
+        run: node scripts/alerts-walk/undo.mjs
   # Each on a machine of its own, so that all is known as soon as the slowest is done.
   walk:
     strategy:
@@ -27,6 +57,9 @@ jobs:
       matrix:
         include:
           - { side: before, browser: chromium, checks: 72, parts: '"chromium desktop zh" "chromium desktop en" "chromium phone zh" "chromium phone en"' }
+          - { side: after, browser: chromium, checks: 72, parts: '"chromium desktop zh" "chromium desktop en" "chromium phone zh" "chromium phone en"' }
+          - { side: after, browser: firefox, checks: 72, parts: '"firefox desktop zh" "firefox desktop en" "firefox phone zh" "firefox phone en"' }
+          - { side: after, browser: webkit, checks: 72, parts: '"webkit desktop zh" "webkit desktop en" "webkit phone zh" "webkit phone en"' }
     name: ${{ matrix.side }}, ${{ matrix.browser }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
@@ -72,6 +105,9 @@ jobs:
           curl -s -o /dev/null --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:3003/
       - name: the walk
         run: scripts/alerts-walk/parts.sh ${{ matrix.checks }} ${{ matrix.parts }}
+      - name: the new walk is red on the site from before
+        if: ${{ !cancelled() && matrix.side == 'before' }}
+        run: scripts/alerts-walk/control.sh
       - name: screenshots
         if: ${{ always() }}
         run: cat /tmp/shots.txt.* 2> /dev/null || true

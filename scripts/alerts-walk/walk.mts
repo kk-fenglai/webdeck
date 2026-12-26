@@ -12,7 +12,7 @@ import { createPageVersion, publishDeck } from "../../apps/web/lib/publish";
 const web = createRequire(new URL("../../apps/web/package.json", import.meta.url));
 const SITE = "http://localhost:3000", COOKIE = "authjs.session-token", after = process.env.SIDE !== "before";
 const [engine, view, lang] = process.argv.slice(2) as ["chromium" | "firefox" | "webkit", "desktop" | "phone", "zh" | "en"];
-const part = `${engine}-${view}-${lang}`, phone = view === "phone";
+const part = `${process.env.TAG ?? ""}${engine}-${view}-${lang}`, phone = view === "phone";
 type Kind = "page" | "slides";
 
 // The words as they are on the slides today, not taken from the site's own list.
