@@ -17,6 +17,7 @@ export const THEMES: string[] = JSON.parse(readFileSync(new URL("../../themes/in
 const picture = (w: number, h: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#7fb3d5"/><rect x="6" y="6" width="${w - 12}" height="${h - 12}" fill="none" stroke="#c0392b" stroke-width="12"/></svg>`;
 /** Shows `html` as a page of its own. Pictures are at http://pic/<width>x<height>; web fonts only with FONTS=1. */
 export async function show(page: Page, html: string, query = "") {
+  await page.addInitScript("window.__name = (f) => f"); // tsx names the functions it compiles with a helper that a page does not have
   await page.route("**/*", (r) => {
     const u = new URL(r.request().url()), size = /^\/(\d+)x(\d+)$/.exec(u.pathname);
     if (u.hostname === "pic" && size) return r.fulfill({ contentType: "image/svg+xml", body: picture(+size[1], +size[2]) });

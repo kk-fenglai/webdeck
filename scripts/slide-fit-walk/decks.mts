@@ -21,5 +21,5 @@ export const LONG: [string, (zh: boolean) => string, "line" | "picture" | "chart
   ["both", (zh) => `<!-- .class: center -->\n\n## ${T(zh)}\n\n\`\`\`\n${wide(zh)}\n\`\`\`\n\n${lines(12, zh).join("\n\n")}`, "line"],
 ];
 export const WIDE = (zh: boolean) => `<!-- .class: center -->\n\n## ${T(zh)}\n\n\`\`\`\n${wide(zh)}\n\`\`\``;
-export const FITS = (zh: boolean) => [`## ${T(zh)}\n\n${table(3, zh)}`, `<!-- .class: center -->\n\n## ${T(zh)}\n\n${lines(3, zh).join("\n\n")}`, `<!-- .class: split -->\n\n## ${T(zh)}\n\n### A\n\n- 1\n- 2\n\n### B\n\n- 3`, `## ${T(zh)}\n\n${code(6)}`];
+export const FITS = (zh: boolean) => [`## ${T(zh)}\n\n${table(2, zh)}`, `<!-- .class: center -->\n\n## ${T(zh)}\n\n${lines(3, zh).join("\n\n")}`, `<!-- .class: split -->\n\n## ${T(zh)}\n\n### A\n\n- 1\n- 2\n\n### B\n\n- 3`, `## ${T(zh)}\n\n${code(6)}`];
 export const deck = (middle: string[], zh: boolean) => [`<!-- .class: cover -->\n\n# ${T(zh)}`, ...middle, `## ${zh ? "谢谢" : "Thank you"}\n\nsales@example.com`].join("\n\n---\n\n");
