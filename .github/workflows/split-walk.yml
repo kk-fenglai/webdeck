@@ -1,0 +1,64 @@
+# Temporary: which device a browser says it is on. This branch is never merged. No secrets, no AI, no mail.
+name: split-walk
+on: { push: { branches: [walk/which-device] } }
+permissions: { contents: read }
+concurrency: { group: "split-walk-${{ github.ref_name }}", cancel-in-progress: true }
+jobs:
+  android:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: phone, profile: pixel_7, fold: no }
+          - { name: small-phone, profile: Nexus 5, fold: no }
+          - { name: foldable, profile: pixel_fold, fold: fold }
+          - { name: tablet-7, profile: Nexus 7 2013, fold: no }
+          - { name: tablet-11, profile: pixel_tablet, fold: no }
+    name: android ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules; sudo udevadm control --reload-rules; sudo udevadm trigger --name-match=kvm
+          mkdir -p /tmp/shots; nohup node scripts/which-device/serve.mjs > /tmp/shots/said.txt 2>&1 &
+      - run: |
+          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH; I="system-images;android-35;google_apis;x86_64"
+          yes | sdkmanager --install "$I" emulator platform-tools > /tmp/sdk.txt 2>&1 || tail /tmp/sdk.txt; avdmanager list device -c
+          echo no | avdmanager create avd -n t -k "$I" -d "${{ matrix.profile }}"
+          nohup emulator -avd t -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > /tmp/emu.txt 2>&1 &
+          timeout 400 sh -c 'adb wait-for-device; until [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" = 1 ]; do sleep 3; done' || tail -20 /tmp/emu.txt; sleep 25
+          bash scripts/which-device/android.sh ${{ matrix.name }} ${{ matrix.fold }}
+      - if: always()
+        run: cat /tmp/shots/said.txt
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "android ${{ matrix.name }}", path: /tmp/shots, retention-days: 7 }
+  ios:
+    strategy: { fail-fast: false, matrix: { types: ["iPhone 17 Pro Max|iPhone 16e", "iPad mini (A17 Pro)|iPad (A16)"] } }
+    name: ios ${{ matrix.types }}
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          mkdir -p /tmp/shots; nohup node scripts/which-device/serve.mjs > /tmp/shots/said.txt 2>&1 & sleep 2
+          bash scripts/which-device/ios.sh "${{ matrix.types }}"; cat /tmp/shots/said.txt
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: "ios ${{ strategy.job-index }}", path: /tmp/shots, retention-days: 7 }
+  zoom:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          sudo apt-get update -q >/dev/null; sudo apt-get install -y -q xvfb xdotool imagemagick openbox > /dev/null
+          mkdir -p /tmp/shots; nohup node scripts/which-device/serve.mjs > /tmp/shots/said.txt 2>&1 & sleep 2
+          xvfb-run -s "-screen 0 1366x768x24" sh -c 'openbox & sleep 1; node scripts/which-device/zoom.mjs'; cat /tmp/shots/said.txt
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: zoom, path: /tmp/shots, retention-days: 7 }
