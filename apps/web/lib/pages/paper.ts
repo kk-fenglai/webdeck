@@ -232,6 +232,7 @@ begun=true;clearTimeout(late);
 settle();
 unpin(function(backs){cut(function(pages,left){hold(function(){backs.forEach(function(e){set(e,{top:"0",bottom:"auto",height:pages*STEP+"px"})});pictures();parent.postMessage({type:"wd:copy",pages:pages,left:left},"*")})})})
 }
+addEventListener("message",function(e){if(e.source===parent&&e.data==="wd:pictures")each(document.images,function(x){x.loading="eager"})});
 addEventListener("load",function(){document.fonts.ready.then(begin)});
 late=setTimeout(begin,5000);
 })()`;
@@ -329,7 +330,8 @@ new MutationObserver(function(list){if(list.some(function(m){return !ours(m.targ
 addEventListener("input",function(){dirty=true},true);
 addEventListener("load",function(e){if(unsized.has(e.target)&&e.target.naturalWidth){unsized.delete(e.target);dirty=true;soon()}},true);
 addEventListener("change",soon,true);addEventListener("click",soon,true);
-${REACHED}
+function reached(){first();each(document.images,function(e){if(e.loading==="lazy")e.loading="eager"});if(ready)ready.contentWindow.postMessage("wd:pictures","*")}
+(function(first){${REACHED}})(reached);
 function opened(){document.fonts.ready.then(function(){window.requestIdleCallback?requestIdleCallback(first,{timeout:1000}):setTimeout(first)})}
 if(document.readyState==="complete")opened();else addEventListener("load",opened);
 })()`;

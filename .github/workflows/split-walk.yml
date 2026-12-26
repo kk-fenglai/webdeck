@@ -19,7 +19,7 @@ env:
 
 jobs:
   pic:
-    strategy: { fail-fast: false, matrix: { part: ["chrome script", "chrome keys", "firefox script", "firefox keys"] } }
+    strategy: { fail-fast: false, matrix: { part: ["chrome direct", "chrome reached", "firefox direct", "firefox reached"] } }
     name: pic ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
