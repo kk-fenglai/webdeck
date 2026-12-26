@@ -19,8 +19,8 @@ env:
 
 jobs:
   # The steps of check.yml, at the same time. Its build is in `site`.
-  check:
-    if: true
+  check: # green in 51900851558
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -65,8 +65,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium]
-        part: [moves] # a, b, c: green in 51897644786, seen: in 51898399788
+        browser: [firefox, webkit] # chromium: a, b, c 51897644786, seen 51898399788, moves 51900851558
+        part: [a, b, c, moves, seen]
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -110,8 +110,8 @@ jobs:
         run: node --import tsx scripts/slide-fit-walk/pages.mts
       # leaving, same, unchanged, number and the pictures: green in 51897644786
 
-  mutate:
-    if: true
+  mutate: # green in 51900851558
+    if: false
     strategy:
       matrix:
         browser: [chromium]
@@ -127,8 +127,8 @@ jobs:
           python3 scripts/slide-fit-walk/mutate.py 0,42,43,44
 
   # x64: the browser that Vercel's functions get is built for nothing else.
-  site:
-    if: true
+  site: # green in 51900851558
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -175,8 +175,8 @@ jobs:
         with: { name: shots-site, path: "${{ runner.temp }}/shots", retention-days: 7 }
 
   # What a reader has: Google Chrome in a window, real keys and pointer.
-  real:
-    if: true
+  real: # green in 51900851558
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy: { fail-fast: false, matrix: { round: [1, 2, 3] } }
@@ -195,8 +195,8 @@ jobs:
         if: ${{ !cancelled() }}
         with: { name: "shots-real-${{ strategy.job-index }}", path: "${{ runner.temp }}/shots", retention-days: 7 }
 
-  focus:
-    if: true
+  focus: # green in 51900851558
+    if: false
     strategy: { fail-fast: false, matrix: { browser: [chromium, firefox, webkit] } }
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 8
