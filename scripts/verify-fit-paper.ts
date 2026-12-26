@@ -14,6 +14,7 @@ const dots = (n: number, mark = "w") => list(n, mark).map((l) => `- ${l}`).join(
 const FITS = [`# Cover`, `## Fits\n\n${dots(3)}`, `<!-- .class: split -->\n\n## Fits\n\n### A\n\n${dots(2)}\n\n### B\n\n${dots(2)}`];
 /** Columns of which the first goes on, with something at its end that makes it wide. That comes to the next page, and what stays keeps its lines. */
 const wide = (name: string, last: string) => `<!-- .class: split -->\n\n## ${name}\n\n### Left\n\n${list(16, "w").map((l) => `- ${l} and to the factory`).join("\n")}\n\n${last}\n\n### Right\n\n${dots(2, "z")}`;
+const under = `\`\`\`\n${list(24, "w").map((l) => l.slice(0, 12)).join("\n")}\n\`\`\``;
 /** Every line has a mark, w0; w1; and so on; the lines of a second column have z. */
 const LONG: Record<string, string> = {
   table: `## Table\n\n| Model | Description |\n| --- | --- |\n${list(24, "w").map((l, i) => `| ${l} | ${i % 3 ? "Brass" : "Anodised aluminium, colour matched to the sample of the customer, packed in cartons of fifty on export pallets"} |`).join("\n")}`,
@@ -31,6 +32,10 @@ const LONG: Record<string, string> = {
   // without a head, and its last row makes the first column wide, once more than there is room for
   ...Object.fromEntries([["bare", ""], ["bare and too wide", "/specification_of_the_surface_and_the_colours_for_the_year"]].map(([name, more]) => [name, `## Bare\n\n<table class="bare">${list(12, "w").map((l, i) => `<tr><td>${l}, and every order is inspected before it leaves the factory with a copy of the report</td><td>z${i}; every order is inspected before it leaves</td></tr>`).join("")}<tr><td>https://www.example.com/w12;/anodised_aluminium${more}</td><td>x</td></tr></table>`])),
   centre: `<!-- .class: center -->\n\n## Centre\n\n${list(16, "w").join("\n\n")}`,
+  // with as much code as only just fits, the box of the code gives way in a theme whose columns are as high as the slide
+  "code under a picture": `<!-- .class: split -->\n\n## Under\n\n### Left\n\n${picture(360)}\n\n${under}\n\n### Right\n\n${dots(2, "z")}`,
+  "code under a picture on the right": `<!-- .class: split -->\n\n## Under\n\n### Left\n\n${dots(2, "z")}\n\n### Right\n\n${picture(360)}\n\n${under}`,
+  "centred code": `<!-- .class: center -->\n\n## Centred\n\n> Said\n>\n> \`\`\`\n${list(24, "w").map((l) => `> ${l.slice(0, 12)}`).join("\n")}\n> \`\`\``,
   parts: `## Parts\n\n${list(9, "w").map((l, i) => `### Part${i}\n\n${l}`).join("\n\n")}`,
   chart: `## Chart\n\n${dots(6)}\n\n{{chart:bar}}\n\nAfter it`,
   row: `## Row\n\n| Model | Text |\n| --- | --- |\n| r1 | short |\n| r2 | ${words(90)} |\n| r3 | short |`,
@@ -134,15 +139,16 @@ export async function paper(page: Page): Promise<string[]> {
       for (let n: Node | null; (n = walk.nextNode()); ) { range.selectNodeContents(n); if (n.nodeValue!.trim() && getComputedStyle(n.parentElement!).visibility !== "hidden" && range.getBoundingClientRect().right - s.getBoundingClientRect().left > 1281) wrong.push(`paper: ${name}: "${n.nodeValue!.trim().slice(0, 20)}" is off the paper at the side`); }
     }
     boxes(shown);
+    letters(shown);
     dispatchEvent(new Event("afterprint"));
     // a slide that has to begin at its top may go on doing so
     if (deck.outerHTML.replaceAll(" wd-top", "") !== was || document.querySelectorAll("style").length !== styles) wrong.push("paper: printing leaves something behind in the page");
     // the most that fits in each: the lines end above the foot, and the box around them does not
-    const tight = [["code", "code"], ["columns", ".col ul"], ["table", "tbody"]].map(([name, what]) => {
+    const tight = [["code", "code"], ["code under a picture", "code"], ["code under a picture on the right", "code"], ["centred code", "code"], ["columns", ".col ul"], ["table", "tbody"]].map(([name, what]) => {
       const n = fits + names.indexOf(name), s = document.querySelectorAll<HTMLElement>(".slide")[n];
       s.querySelectorAll("pre ~ p").forEach((e) => e.remove());
-      const lists = [...s.querySelectorAll(what)].map((e) => ({ e, all: name === "code" ? e.textContent!.split("\n") : [...e.children] }));
-      const set = (k: number) => lists.forEach(({ e, all }) => (name === "code" ? (e.textContent = all.slice(0, k).join("\n")) : e.replaceChildren(...(all as Element[]).slice(0, k))));
+      const lists = [...s.querySelectorAll(what)].map((e) => ({ e, all: what === "code" ? e.textContent!.split("\n") : [...e.children] }));
+      const set = (k: number) => lists.forEach(({ e, all }) => (what === "code" ? (e.textContent = all.slice(0, k).join("\n")) : e.replaceChildren(...(all as Element[]).slice(0, k))));
       return { name, n, set, low: 1, high: Math.max(...lists.map((l) => l.all.length)) };
     });
     while (tight.some((t) => t.low < t.high)) {
@@ -155,9 +161,28 @@ export async function paper(page: Page): Promise<string[]> {
       const on = [...document.querySelectorAll<HTMLElement>(".slide")].filter((s) => s.offsetHeight && +s.dataset.index! === n + 1);
       if (on.length !== 1) wrong.push(`paper: ${name} that only just fits takes ${on.length} pages`);
       boxes(on, " that only just fits");
+      letters(on, " that only just fits");
     }
     dispatchEvent(new Event("afterprint"));
     return { wrong, pages };
+    /** No letter is above the paper, and none is hidden below the end of any box around it. */
+    function letters(pages: HTMLElement[], which = "") {
+      for (const s of pages) {
+        const walk = document.createTreeWalker(s, NodeFilter.SHOW_TEXT), range = document.createRange(), hides = (e: Element) => getComputedStyle(e).overflowY !== "visible";
+        for (let n: Text | null; (n = walk.nextNode() as Text | null); ) {
+          const e = n.parentElement!;
+          if (!n.data.trim() || e.closest(".notes,svg") || getComputedStyle(e).visibility === "hidden") continue;
+          range.setStart(n, n.data.search(/\S/)); range.setEnd(n, n.data.trimEnd().length);
+          const r = box(s, range as unknown as Element);
+          if (!r.h) continue;
+          let b: Element | null = e;
+          while (b && b !== s && !(hides(b) && r.bottom > box(s, b).bottom + 1.5)) b = b.parentElement;
+          const name = `${names[+s.dataset.index! - fits - 1] ?? "a slide that fits"}${which}`, text = n.data.trim().split("\n").at(-1)!.slice(0, 20);
+          if (r.top < -1) wrong.push(`paper: ${name}: "${text}" begins ${Math.round(-r.top)}px above the paper`);
+          if (b !== s) wrong.push(`paper: ${name}: "${text}" is hidden in the box of ${b!.tagName}`);
+        }
+      }
+    }
     /** No box with a background or a frame reaches into the footer, and none hides a line of code. */
     function boxes(pages: HTMLElement[], which = "") {
       for (const s of pages) for (const e of s.querySelectorAll<HTMLElement>("*")) {
