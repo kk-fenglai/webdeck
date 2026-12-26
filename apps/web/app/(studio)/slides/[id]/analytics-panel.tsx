@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 import type { decks, publications } from "@/lib/db/schema";
 import { deckAnalytics } from "@/lib/analytics";
-import { actionLabel, TOO_MANY } from "@/lib/notify";
+import { TOO_MANY } from "@/lib/alert-reasons";
+import { actionLabel } from "@/lib/notify";
 import { robotReason } from "@/lib/webhook";
 import { countryLabel, deviceLabel } from "@/lib/i18n/core";
 import { msg, sentence } from "@/lib/i18n/errors";
@@ -87,7 +88,7 @@ export async function AnalyticsPanel({ deck, pub, slideTitles }: { deck: Deck; p
           <ul className="space-y-1 text-xs">{a.alerts.map((n) => {
             const reason = robotReason(n.channel, n.error);
             return (
-              <li key={n.id} className="flex justify-between gap-3"><span className="min-w-0 break-words">{t(({ first_open: "首次打开", repeat_open: "再次打开", click: "按钮点击" } as Record<string, string>)[n.kind])} · {n.channel}{n.status === "failed" ? ` · ${t("失败")}: ${reason ? sentence(lang, msg(reason)) : n.error}` : n.status === "skipped" ? ` · ${n.error === TOO_MANY ? t("一小时内提醒太多，没有发送") : t("已合并")}` : ""}</span><span className="shrink-0 text-muted">{fmtDate(n.createdAt)}</span></li>
+              <li key={n.id} className="flex justify-between gap-3"><span className="min-w-0 break-words">{t(({ first_open: "首次打开", repeat_open: "再次打开", click: "按钮点击" } as Record<string, string>)[n.kind])} · {n.channel}{n.status === "failed" ? ` · ${n.error ? `${t("失败")}: ${reason ? sentence(lang, msg(reason)) : n.error}` : t("发送失败")}` : n.status === "skipped" ? ` · ${n.error === TOO_MANY ? t("一小时内提醒太多，没有发送") : t("已合并")}` : ""}</span><span className="shrink-0 text-muted">{fmtDate(n.createdAt)}</span></li>
             );
           })}</ul>
         )}
