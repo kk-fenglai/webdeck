@@ -347,6 +347,14 @@ test("a page still named after its first sentence is named by the first version 
   assert.equal(await p.name(), "Spring fair");
 });
 
+test("a page whose request names its title keeps that title, whatever its <title> says", async () => {
+  const sentence = "Make a page for the spring fair. Title: Fair Offers. Three products";
+  const p = await freePage(provisionalTitle(sentence), "[[To confirm: name]]");
+  await p.say(sentence);
+  await p.save(2, "Welcome to the spring fair");
+  assert.equal(await p.name(), "Fair Offers");
+});
+
 test("a <title> over the name's length is cut the same way each time, so the name goes on following it", async () => {
   const long = `${"a".repeat(119)}\u{1F389} fair`;
   const p = await freePage("Start", "Start");
