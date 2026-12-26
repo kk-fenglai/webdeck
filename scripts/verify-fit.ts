@@ -339,7 +339,7 @@ const faint = (page: Page, form: "present" | "web", least: number, apart: number
     return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
   };
   const seen = (e: Element, s: Element) => { let all = 1; for (let x = e; x !== s; x = x.parentElement!) all *= Number(getComputedStyle(x).opacity); return all; };
-  let all = 99, count = 0, marks = 0, nearest = 99;
+  let all = 99, count = 0, marks = 0, buttons = 0, nearest = 99;
   const near = new Map<string, number>();
   const slides = [...document.querySelectorAll<HTMLElement>(".slide")].map((s) => ({ s, tone: s.closest<HTMLElement>(".wd-frame")?.dataset.tone, of: "" }));
   // the page takes the colours of the slide in its middle: a cover that is still partly seen stands on those of the next one
@@ -378,7 +378,15 @@ const faint = (page: Page, form: "present" | "web", least: number, apart: number
     }
     for (const side of ["::before", "::after"]) { const css = getComputedStyle(s, side); if (css.display !== "none" && !/^(none|normal|"")$/.test(css.content)) all = Math.min(all, measure(`${kind}, the words of ${side}`, css.color, Number(css.opacity), behind(s, s))); }
   }
-  return { worst: all, count, marks, nearest, low: [...wrong], near: [...near], unknown: [...unknown] };
+  // the page number and its buttons stand on whichever slide is shown, at its foot
+  if (form === "present") for (let i = 1; i <= slides.length; i++) {
+    (window as unknown as { webdeck: { go(n: number): void } }).webdeck.go(i);
+    const s = document.querySelector(".slide.wd-active")!, counter = document.querySelector(".wd-counter")!, css = getComputedStyle(counter), under = painted(css, behind(s, s), "page number");
+    const kind = ["center", "cover", "split"].find((c) => s.classList.contains(c)) ?? "plain";
+    all = Math.min(all, measure(`${kind}, the page number`, css.color, Number(css.opacity), under));
+    for (const b of counter.querySelectorAll("button")) if (b.getClientRects().length) { all = Math.min(all, measure(`${kind}, the button beside the page number`, getComputedStyle(b).color, Number(css.opacity), under)); buttons++; }
+  }
+  return { worst: all, count, marks, buttons, nearest, low: [...wrong], near: [...near], unknown: [...unknown] };
 }, { form, least, apart });
 
 /** Text and charts that can be seen, when presented and as a web page, in the colours of the theme and in those of a customer. */
@@ -392,6 +400,7 @@ async function legible(page: Page, slug: string, load: (brand?: string) => Promi
       if (process.env.CONTRAST) console.log(`${slug}, ${brand ?? "its own colours"}, ${form}: ${found.worst.toFixed(2)} at least, of ${found.count} texts and ${found.marks} marks of charts, whose colours are ${found.nearest.toFixed(3)} apart`);
       const says = (what: string) => wrong.push(`${form}${brand ? ` with the cover in ${brand}` : ""}: ${what}`);
       if (found.count < 12) says(`only ${found.count} texts were measured`);
+      if (form === "present" && found.buttons < 5) says(`only ${found.buttons} buttons beside the page number were measured`);
       if (found.marks < 30) says(`only ${found.marks} marks of charts were measured`);
       for (const [name, x] of found.near) if (!(x >= known(name))) says(`${name}: they are ${x.toFixed(3)} apart, and should be at least ${APART}`);
       for (const [name, x] of found.low) if (!(x >= known(name))) says(`${name}: the contrast is ${x.toFixed(2)}, and should be at least 3`);
