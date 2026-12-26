@@ -3,7 +3,7 @@ import subprocess, sys
 J, C = "runtime/webdeck.js", "runtime/webdeck.css"
 G, E = "themes/cobalt-grid/theme.css", "themes/emerald-editorial/theme.css"
 CG, EE, UNIT = ["cobalt-grid"], ["emerald-editorial"], ["unit"]
-F = "--wd-chart-4: #646685;"
+F = "--wd-chart-4: #5A6697;"
 UL, OL = "width: 18px; height: 3px; background: currentColor;", "  font: 900 36px/1 var(--wd-display); letter-spacing: -.02em; font-variation-settings: \"opsz\" 14;\n}"
 M = {
  "50": ("nothing broken", CG + EE, G, F, F),
