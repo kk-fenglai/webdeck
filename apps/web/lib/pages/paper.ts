@@ -212,25 +212,13 @@ if(/^(block|list-item|table-cell|flow-root)$/.test(c.display)&&e.textContent.tri
 },function(){run(list,function(x){set(x[0],{height:x[1]})},done)})
 }
 
-// Now every picture has its place. Until it is handed over, its description stands there.
-function pictures(){
-var list=[];
-each(document.images,function(e){var c=getComputedStyle(e);if(e.hasAttribute("data-wd-picture"))list.push([e,c.width,c.height])});
-list.forEach(function(x){
-var e=x[0],p=document.createElement("p");p.textContent=e.alt;p.setAttribute("style","box-sizing:border-box;height:100%;margin:0;padding:8px;border:1px dashed #888;background:#fff;color:#333;font:14px sans-serif");
-set(e,{width:x[1],height:x[2]});
-e.src="data:image/svg+xml,"+encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='"+parseFloat(x[1])+"' height='"+parseFloat(x[2])+"'><foreignObject width='100%' height='100%'>"+new XMLSerializer().serializeToString(p)+"</foreignObject></svg>")
-})
-}
-addEventListener("message",function(m){var d=m.data,e=m.source===parent&&d&&d.type==="wd:picture"&&document.querySelector('[data-wd-picture="'+(d.i|0)+'"]');if(e)e.src=d.blob?URL.createObjectURL(d.blob):d.src});
-
 function begin(){
 if(begun)return;
 // Firefox can say that all has loaded before the frame has its size
 if((Math.abs(innerWidth-W)>1||Math.abs(innerHeight-H)>1||!body.getBoundingClientRect().width)&&waited++<100){setTimeout(begin,20);return}
 begun=true;clearTimeout(late);
 settle();
-unpin(function(backs){cut(function(pages,left){hold(function(){backs.forEach(function(e){set(e,{top:"0",bottom:"auto",height:pages*STEP+"px"})});pictures();parent.postMessage({type:"wd:copy",pages:pages,left:left},"*")})})})
+unpin(function(backs){cut(function(pages,left){hold(function(){backs.forEach(function(e){set(e,{top:"0",bottom:"auto",height:pages*STEP+"px"})});parent.postMessage({type:"wd:copy",pages:pages,left:left},"*")})})})
 }
 addEventListener("load",function(){document.fonts.ready.then(begin)});
 late=setTimeout(begin,5000);
@@ -243,7 +231,7 @@ const quoted = (s: string) => JSON.stringify(s).replace(/</g, "\\u003c");
 
 /** Runs in the page's document. */
 export const PAPER_RUNTIME = String.raw`(function(){
-var KEY="data-wd-paper",ready=null,coming=null,dirty=true,timer=0,unsized=new WeakSet(),blobs=new WeakMap(),shown=[],edges=null,style=document.createElement("style"),sheet;
+var KEY="data-wd-paper",ready=null,coming=null,dirty=true,timer=0,edges=null,style=document.createElement("style"),sheet;
 ${SLICED}
 function each(list,f){Array.prototype.forEach.call(list,f)}
 var PER={px:1,"in":96,cm:96/2.54,mm:96/25.4,q:96/101.6,pt:4/3,pc:16},NAMED={a3:[297,420],a4:[210,297],a5:[148,210],b4:[250,353],b5:[176,250],letter:[215.9,279.4],legal:[215.9,355.6],ledger:[279.4,431.8]};
@@ -263,37 +251,13 @@ function walk(list){each(list,function(r){if(r.type===6){if(!r.selectorText)own(
 each(document.styleSheets,function(x){if(/screen/i.test(x.media.mediaText))return;var l;try{l=x.cssRules}catch(e){return}walk(l)});
 return s[0]-s[3]-s[5]<200||s[1]-s[2]-s[4]<200||s[0]>4000||s[1]>6000?[792,1120,36,36,36,36]:s
 }
-// The copy does not ask the server for a picture again: it is laid out with an empty one of the same size, and is then handed what the page has loaded.
-function standIn(e,t){
-var src=e.currentSrc||e.src;if(!/^https?:/.test(src))return t.removeAttribute("loading");
-var w=e.naturalWidth||+e.getAttribute("width"),h=e.naturalHeight||+e.getAttribute("height");
-if(!(w&&h)){w=600;h=400;unsized.add(e);t.style.objectFit="scale-down"}
-t.removeAttribute("srcset");t.removeAttribute("sizes");t.removeAttribute("crossorigin");
-t.setAttribute("data-wd-picture",shown.push(e)-1);t.setAttribute("src","data:image/svg+xml,"+encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='"+w+"' height='"+h+"'/>"));
-// last: a copied picture without it is fetched at once, even outside the page
-t.removeAttribute("loading")
-}
-function give(e){
-var to=ready,i=shown.indexOf(e),src=e.currentSrc||e.src,had=blobs.get(e);
-function send(b){if(to===ready&&to)to.contentWindow.postMessage({type:"wd:picture",i:i,blob:b,src:b?"":src},"*")}
-if(i<0||!to||!e.complete||!e.naturalWidth)return Promise.resolve();
-if(had&&had.src===src)return Promise.resolve(send(had.blob));
-var k=Math.min(1,1600/e.naturalWidth,2240/e.naturalHeight),w=Math.max(1,Math.round(e.naturalWidth*k)),h=Math.max(1,Math.round(e.naturalHeight*k));
-return createImageBitmap(e,{resizeWidth:w,resizeHeight:h,resizeQuality:"medium"}).then(function(b){return new Promise(function(done){
-var c=document.createElement("canvas");c.width=w;c.height=h;c.getContext("2d").drawImage(b,0,0);b.close();c.toBlob(function(x){c.width=c.height=0;done(x)},"image/webp",.9)
-})}).then(function(x){blobs.set(e,{src:src,blob:x});send(x)},function(){send(null)})
-}
-function giveAll(){shown.reduce(function(p,e){return p.then(function(){return give(e)})},Promise.resolve())}
 function copy(done){
-shown=[];
 var from=document.documentElement,to=from.cloneNode(true),a=from.querySelectorAll("*"),b=to.querySelectorAll("*"),css=function(s){return Array.prototype.map.call(s.cssRules,function(r){return r.cssText}).join("\n")};
 run(Array.prototype.map.call(a,function(e,i){return [e,b[i]]}),function(x){
 var e=x[0],t=x[1],n=e.localName;
 if(n==="script"||n==="base"||e.hasAttribute(KEY)||n==="meta"&&/refresh/i.test(e.httpEquiv))return t.remove();
-each(Array.prototype.slice.call(t.attributes),function(x){if(/^on|^(autofocus|autoplay)$/i.test(x.name))t.removeAttribute(x.name)});
-if(n==="img")standIn(e,t);
-else if(n==="source"&&e.parentElement.localName==="picture")t.remove();
-else if(n==="style"){if(e.sheet&&!e.textContent.trim())t.textContent=css(e.sheet)}
+each(Array.prototype.slice.call(t.attributes),function(x){if(/^on|^(loading|autofocus|autoplay)$/i.test(x.name))t.removeAttribute(x.name)});
+if(n==="style"){if(e.sheet&&!e.textContent.trim())t.textContent=css(e.sheet)}
 else if(n==="input"){if(/^(checkbox|radio)$/.test(e.type))t.toggleAttribute("checked",e.checked);else if(e.type!=="file"&&e.type!=="password")t.setAttribute("value",e.value)}
 else if(n==="textarea")t.textContent=e.value;
 else if(n==="option")t.toggleAttribute("selected",e.selected);
@@ -333,7 +297,7 @@ style.textContent="iframe["+KEY+"]{all:initial!important;position:fixed!importan
 addEventListener("message",function(e){
 var d=e.data;if(!coming||e.source!==coming.contentWindow||!d||d.type!=="wd:copy")return;
 if(ready)ready.remove();ready=coming;coming=null;sheet=ready.size;ready.setAttribute(KEY,"ready");
-margins(d.pages,d.left);show(d.pages);giveAll();
+margins(d.pages,d.left);show(d.pages);
 parent.postMessage({type:"wd:pages",pages:d.pages,sheet:sheet.slice(0,2)},"*")
 });
 function first(){if(dirty)make()}
@@ -341,10 +305,8 @@ function soon(){clearTimeout(timer);timer=setTimeout(first,600)}
 function ours(n){return n.nodeType===1&&n.hasAttribute(KEY)}
 new MutationObserver(function(list){if(list.some(function(m){return !ours(m.target)&&(m.type!=="childList"||Array.prototype.some.call(m.addedNodes,function(n){return !ours(n)})||Array.prototype.some.call(m.removedNodes,function(n){return !ours(n)}))}))dirty=true}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});
 addEventListener("input",function(){dirty=true},true);
-document.addEventListener("load",function(e){var t=e.target;if(t.localName!=="img"||!t.naturalWidth)return;if(unsized.has(t)){unsized.delete(t);dirty=true;soon()}else give(t)},true);
 addEventListener("change",soon,true);addEventListener("click",soon,true);
-function reached(){first();each(document.images,function(e){if(e.loading==="lazy")e.loading="eager"})}
-(function(first){${REACHED}})(reached);
+${REACHED}
 function opened(){document.fonts.ready.then(function(){window.requestIdleCallback?requestIdleCallback(first,{timeout:1000}):setTimeout(first)})}
 if(document.readyState==="complete")opened();else addEventListener("load",opened);
 })()`;
