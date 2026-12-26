@@ -1,4 +1,4 @@
-// What verify-fit.ts finds too faint in the charts of the themes, and is known: whether to change it is not decided. It may not get worse.
+// Colours of a chart that verify-fit.ts finds too near each other, and that stay so, each for the reason given. It may not get worse.
 // "3" is the contrast of the third colour of a chart, below 3; "3-4" is how far the third and the fourth are apart, below 0.1.
 const OK = Infinity; // nothing known: the rule itself holds
 /** The slides a number is for, in this order. */
@@ -15,6 +15,7 @@ const CHARTS: Record<string, Record<string, Record<"present" | "web", number[]>>
     "1-3": { present: [0.073, 0.073, 0.073, 0.073], web: [0.073, 0.073, 0.073, 0.073, 0.073] },
     "3-4": { present: [0.074, 0.074, 0.074, 0.074], web: [0.074, 0.074, 0.074, 0.074, 0.074] },
   },
+  // On a cover this bright nothing light is 3:1, and of the dark colours only those near black are, down to its foot: they are all much alike.
   "vault #ff5a1f": {
     "1-2": { present: [OK, OK, 0.068, OK], web: [OK, OK, 0.068, OK, OK] },
     "1-3": { present: [OK, OK, 0.079, OK], web: [OK, OK, 0.079, OK, OK] },
