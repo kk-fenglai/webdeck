@@ -34,6 +34,9 @@ export const FREE: Record<string, Case> = {
   "print styles of its own": make(() => ({ html: page(".only{display:none}@media screen{main{background:#10243e;color:#fff}}@media print{nav{display:none}.only{display:block}.new{break-before:page}}", `<nav>menu of the site</nav><main>${ps(3)}<p class="only">${mark()} for paper only</p><div class="new">${ps(3)}</div></main>`), sheets: 2, never: ["menu of the site"] })),
   "@page of its own": make(() => ({ html: page("@page{size:A4 landscape;margin:0}.sheet{width:297mm;height:210mm;padding:15mm;break-after:page}", Array.from({ length: 3 }, () => `<div class="sheet">${ps(5)}</div>`).join("")), sheets: 3, size: [1124, 796], margin: 0 })),
   "wider than paper": make(() => ({ html: page("body{min-width:1200px}.t{overflow-x:auto;width:600px}.t table{width:1400px}pre{overflow-x:auto}", `${part(`<div class="t"><table><tr>${Array.from({ length: 8 }, () => `<td>${mark()} cell</td>`).join("")}</tr></table></div><pre>${Array.from({ length: 12 }, () => `${mark()} ${"code ".repeat(12)}`).join(" ")}</pre>`)}${ps(30)}`) })),
+  "a table of 4000 pixels": make(() => ({ html: page("table{width:4000px;table-layout:fixed}", `<table>${Array.from({ length: 3 }, () => `<tr>${Array.from({ length: 20 }, () => `<td>${mark()}</td>`).join("")}</tr>`).join("")}</table>`), sheets: 1 })),
+  "a table of 8000 pixels, over sheets": make(() => ({ html: page("table{width:8000px;table-layout:fixed}td{height:300px;font-size:40px}", `<table>${Array.from({ length: 60 }, () => `<tr>${Array.from({ length: 12 }, () => `<td>${mark()}</td>`).join("")}</tr>`).join("")}</table>`), columns: true })),
+  "a wide table that scrolls": make(() => ({ html: page("div{overflow-x:auto}table{width:6000px;table-layout:fixed}", `${ps(3)}<div><table><tr>${Array.from({ length: 30 }, () => `<td>${mark()}</td>`).join("")}</tr></table></div>${ps(3)}`) })),
   "a picture higher than paper": make(() => ({ html: page("", part(picture(1600)) + part(ps(3))) })),
   "no doctype": make(() => ({ html: page("body{height:100%}", ps(50), "") })),
   "questions": make(() => ({ html: page("", part(ps(20)) + Array.from({ length: 6 }, (_, i) => `<fieldset data-wd-question="q${i}"><legend>${mark()} Which size?</legend>${["a", "b", "c"].map((v) => `<label><input type="radio" name="q${i}" value="${v}"> ${v}</label><br>`).join("")}</fieldset>`).join("") + `<p><input id="note" size="30"></p><p id="later"></p>`),
@@ -46,14 +49,11 @@ export async function openFree(browser: Pick<Browser, "newPage">, html: string, 
   await page.goto(O + path);
   return page;
 }
-/** Until the page around has been told of the paper, or not in time. */
-export const told = (page: Page) => page.waitForFunction(() => [...document.head.querySelectorAll("style")].some((s) => s.textContent!.startsWith("@page")), null, { timeout: 9000 }).then(() => true, () => false);
+/** Until the page around has been told that the paper is whole, or not in time. */
+export const told = (page: Page, timeout = 9000) => page.waitForFunction(() => [...document.head.querySelectorAll("style")].some((s) => /^@page.*#wd-unfinished\{display:none\}/.test(s.textContent!)), null, { timeout }).then(() => true, () => false);
 /** Changes the page as a reader does, and waits for the new copy. */
 export async function again(page: Page, change: string) {
-  const doc = page.frames()[1], copies = () => doc.evaluate(() => document.querySelector("iframe[data-wd-paper=ready]")?.getAttribute("srcdoc")?.length);
-  const was = await copies();
-  await doc.evaluate(change);
-  for (let i = 0; i < 100 && (await copies()) === was; i++) await page.waitForTimeout(30);
+  await page.frames()[1].evaluate(change); await page.waitForTimeout(50); await told(page);
 }
 
 type Paper = { texts: string[]; /** What an edge goes through. */ cut: string[]; size: [number, number] };
@@ -107,6 +107,7 @@ export const PHONES: Record<string, Device> = {
 };
 export const TABLET = hand(CHROME(ANDROID), 800, 1280);
 const COMPUTERS: Record<string, Device> = {
+  "a computer that is used with a finger": { ...hand(CHROME("Windows NT 10.0; Win64; x64"), 1280, 800), isMobile: false },
   "a narrow window": { userAgent: DESKTOP, screen: { width: 1366, height: 768 }, viewport: { width: 390, height: 700 } },
   "a laptop with a touch screen": { userAgent: CHROME("Windows NT 10.0; Win64; x64"), screen: { width: 1366, height: 768 }, /* hasTouch would make a finger the main pointer, which it is not there */ besides: `Object.defineProperty(navigator,"maxTouchPoints",{get:()=>10})` },
 };
@@ -136,7 +137,7 @@ async function phones(browser: Browser): Promise<string[]> {
     if (await copied(page)) wrong.push(`${who} makes a copy for paper`);
     if ((await page.frames()[1].evaluate(() => scrollY)) !== 900) wrong.push(`${who}: the reader is somewhere else in the page after printing`);
     if (await page.locator("#wd-phone").isVisible()) wrong.push(`${who} shows on the screen what is only for paper`);
-    if (i === 0) { await fold(page, 842, 701); if (!(await copied(page)) || new Set(asked).size !== asked.length) wrong.push(`${who}, unfolded after that: ${await copied(page)} parts of a copy, ${asked.length} pictures fetched, of which ${new Set(asked).size} differ`); }
+    if (i === 0) { await fold(page, 842, 701); if (!(await copied(page))) wrong.push(`${who}, unfolded after that, makes no copy`); }
     await page.close();
   }));
   // a folding phone: open, closed, open again
@@ -154,43 +155,86 @@ async function phones(browser: Browser): Promise<string[]> {
   await page.close();
   return wrong;
 }
-/** Prints them twice, and counts what is asked for before that: by the page, and by its copy. */
+/** Prints them, and counts what is asked for before that: by the page, and by its copy. */
 export async function printed(browser: Pick<Browser, "newPage">) {
   const by: string[][] = [[], []], page = await openFree({ newPage: async (o) => { const p = await browser.newPage(o); p.on("request", (r) => { if (r.url().includes("/picture/")) by[r.frame().parentFrame()?.parentFrame() ? 1 : 0].push(r.url()); }); return p; } }, PICTURES.html);
-  // what is asked for only when printing begins comes after the first print, as on a slow line
-  let arrive = () => {}, held: Promise<void> | null = null; await page.route("**/picture/*", async (r) => { await held; await r.fallback(); });
   const heard = await told(page); await page.waitForTimeout(300);
-  const idle = by.map((x) => x.length), papers: { pictures: number[]; descriptions: number[]; words: number; tiny: boolean; text: Paper }[] = [];
-  held = new Promise((r) => (arrive = r));
-  for (let i = 0; i < 2; i++) {
-    const text = await sheetsOf(await page.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4" })), all = text.texts.join("");
-    papers.push({ pictures: ALL.filter((n) => all.includes(`seen${n};`)), descriptions: ALL.filter((n) => all.includes(`about${n};`)), words: all.split("Picture").length - 1, tiny: all.includes("tiny"), text: { ...text, texts: text.texts.map((t) => t.replace(/(seen|about)\d+;|Picture/g, "")) } });
-    arrive(); await page.waitForTimeout(300);
-    for (const f of page.frames().slice(2)) await f.waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>("img[data-wd-src]")].every((x) => x.complete && !x.src.startsWith("data:")), null, { timeout: 5000 }).catch(() => {});
-  }
+  const byPage = by[0].length, byCopy = by[1].length, text = await sheetsOf(await page.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4" })), all = text.texts.join("");
   await page.close();
-  return { heard, byPage: idle[0], byCopy: idle[1], papers };
+  return { heard, byPage, byCopy, pictures: ALL.filter((n) => all.includes(`seen${n};`)), text: { ...text, texts: text.texts.map((t) => t.replace(/seen\d+;/g, "")) } };
 }
-/** With a mouse every picture is on the paper, in a narrow window and beside a touch screen too. On a tablet the copy asks for none before it is printed, and what is missing then is described in its place. */
+/** Every picture is on the first paper: with a mouse, in a narrow window, beside a touch screen, where a finger is all there is, and on a tablet. */
 async function pictures(browser: Browser): Promise<string[]> {
   const wrong: string[] = [], is = (what: string, got: unknown, want: unknown) => { if (String(got) !== String(want)) wrong.push(`pictures, ${what}: ${got} instead of ${want}`); };
-  const [mouse, tablet, ...others] = await Promise.all([printed(browser), printed(on(browser, TABLET)), ...Object.values(COMPUTERS).map((d) => printed(on(browser, d)))]), names = Object.keys(COMPUTERS);
-  for (const [who, d] of [["with a mouse", mouse], ["on a tablet", tablet], ...others.map((d, i) => [names[i], d] as const)] as const) { is(`${who}, told`, d.heard, true); for (const paper of d.papers) wrong.push(...wrongOnPaper(PICTURES, paper.text).map((w) => `pictures, ${who}: ${w}`)); }
-  is("with a mouse, on the paper", mouse.papers[0].pictures, ALL);
-  others.forEach((d, i) => is(`${names[i]}, on the paper`, d.papers[0].pictures, ALL));
-  is("on a tablet, asked for by the copy before printing", tablet.byCopy, 0);
-  is("asked for by the page while it is copied, those far down among them", mouse.byPage < 11 && tablet.byPage < 11, true);
-  is("on a tablet, on the paper at once", tablet.papers[0].pictures, []);
-  is("on a tablet, described", tablet.papers[0].descriptions, ALL.slice(0, 8));
-  is("on a tablet, without a description", `${tablet.papers[0].words} ${tablet.papers[0].tiny}`, "1 false");
-  is("on a tablet, on the paper the second time", tablet.papers[1].pictures, ALL);
-  is("on a tablet, the sheets", tablet.papers[0].text.texts, mouse.papers[0].text.texts);
+  await Promise.all(Object.entries<Device | null>({ "with a mouse": null, "on a tablet": TABLET, ...COMPUTERS }).map(async ([who, device]) => {
+    const d = await printed(device ? on(browser, device) : browser);
+    is(`${who}, told`, d.heard, true); is(`${who}, on the first paper`, d.pictures, ALL);
+    is(`${who}, asked for by the page while it is copied, those far down among them`, d.byPage < 11, true);
+    wrong.push(...wrongOnPaper(PICTURES, d.text).map((w) => `pictures, ${who}: ${w}`));
+  }));
   return wrong;
 }
 
+const LINE = { en: "This copy is incomplete. Please wait a few seconds and print again.", "zh-CN": "这份内容还不完整，请等几秒再打印一次。" }, bare = (s: string) => s.normalize("NFKC").replace(/\s/g, "");
+const marks = (s: string) => [...s.matchAll(/w(\d+);/g)].map((m) => +m[1]);
+/** The paper of this moment, whether it has the line, and whether that stands above all else. */
+async function now(page: Page, margin = "0") {
+  const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4", margin: { top: margin, right: margin, bottom: margin, left: margin } }), first = await (await getDocumentProxy(new Uint8Array(pdf))).getPage(1), high = first.getViewport({ scale: 1 }).height;
+  const items = (await first.getTextContent()).items.flatMap((t) => ("str" in t && t.str.trim() ? [{ s: bare(t.str), top: high - t.transform[5] - 0.72 * t.transform[3], foot: high - t.transform[5] }] : [])).sort((a, b) => a.foot - b.foot);
+  const text = await sheetsOf(pdf, { margin: -1 }), all = text.texts.join(""), line = all.includes(bare(LINE.en));
+  const own = items.filter((t) => t.s.length > 9 && bare(LINE.en).includes(t.s)), others = items.filter((t) => !own.includes(t));
+  return { line, covered: line && others.length > 0 && Math.min(...others.map((t) => t.top)) < Math.max(...own.map((t) => t.foot)), marks: marks(all), all, whole: () => sheetsOf(pdf) };
+}
+const TURNS = make(() => ({ html: page(".s{display:none}.s.on{display:block}", `<p>It is <b id="clock">12:00:00</b>, <span id="left">90 seconds</span> are left</p>${[0, 1, 2].map((i) => `<div class="s${i ? "" : " on"}"><blockquote>What client number ${i} says about us, which is longer than a clock</blockquote></div>`).join("")}<ul>${[0, 1, 2].map((i) => `<li>Logo of partner number ${i} that takes its turn</li>`).join("")}</ul><p id="quote">One saying that is changed for another again and again</p><i id="bar" style="display:block">.</i>${ps(40)}<script>var n=0,s=document.querySelectorAll(".s"),u=document.querySelector("ul");setInterval(function(){n++;clock.textContent="12:00:"+n;left.firstChild.data=90-n+" seconds"},200);setInterval(function(){s[n%3].classList.add("on");s[(n+1)%3].classList.remove("on");s[(n+2)%3].classList.remove("on");u.appendChild(u.firstElementChild);quote.textContent=["One saying that is changed for another again and again","Another saying that is changed for one again and again"][n%2]},500);(function f(){bar.style.transform="rotate("+performance.now()+"deg)";requestAnimationFrame(f)})()</script>`) }));
+/** Printed too early, or while the page changes. What the page shows is on the paper, or the paper says that it is not whole; and then there is no less than a browser prints by itself. */
+async function unfinished(browser: Browser): Promise<string[]> {
+  const wrong: string[] = [], is = (what: string, got: unknown, want: unknown) => { if (String(got) !== String(want)) wrong.push(`${what}: ${got} instead of ${want}`); };
+  const plain = (html: string, note = true) => frameWrapper({ title: "x", lang: "en", src: `${O}/doc`, answersUrl: "/a", ...(note && { note: pagePrivacyNote({ lang: "en", email: false }) }) });
+  const less = (what: string, got: number[], than: number[]) => is(`${what}, lines that a browser prints by itself and are lost`, than.filter((w) => !got.includes(w)), []);
+  const never = (html: string) => html.replace("</body>", `<img src="${O}/never" style="position:absolute" width="1" height="1"></body>`);
+  // A picture that never answers: until the time for it is over there is no copy.
+  const slow = async (html: string, note = true, doc?: string, around = plain(html, note)) => { const page = await browser.newPage({ viewport: { width: 1280, height: 720 } }), got: { release?: () => void } = {}; page.on("requestfailed", () => {});
+    await page.route("**/*", async (r) => { const u = r.request().url(); if (u.endsWith("/never")) { await new Promise<void>((f) => { const was = got.release; got.release = () => { was?.(); f(); }; }); return r.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><text x="20" y="100" font-size="30">seen0;</text></svg>` }).catch(() => {}); } return u === `${O}/doc` ? r.fulfill({ headers: pageHeaders(O), body: doc ?? pageDocument(html, () => null, { badges: false }) }) : u === `${O}/` ? r.fulfill({ headers: { "content-type": "text/html; charset=utf-8", "content-security-policy": wrapperCsp(O) }, body: around }) : r.abort(); });
+    await page.goto(`${O}/`, { waitUntil: "domcontentloaded" }); await page.waitForTimeout(500); return Object.assign(page, { got }); };
+  const jobs: (() => Promise<void>)[] = [];
+  for (const [name, note] of [["a long page", true], ["a long page", false], ["bars that stay", true], ["bars that stay", false], ["print styles of its own", true], ["as high as the window", true], ["scrolls inside", true], ["no doctype", false]] as const) jobs.push(async () => {
+    const html = never(FREE[name].html), what = `${name}${note ? "" : ", without the note"}, printed at once`, alone = pageDocument(html, () => null, { badges: false }).replace(/<script>\(function\(\)\{\s*var KEY=[^]*?<\/script>/, "");
+    const page = await slow(html, note), old = await slow(html, note, alone, plain(html, note).replace(/<style>#wd-unfinished.*?<\/style>|<div id="wd-unfinished".*?<\/div>/g, ""));
+    const got = await now(page, "0.4in"), was = await now(old, "0.4in");
+    is(`${what}, the line`, got.line, true); is(`${what}, the line covers something`, got.covered, false); is(`${what}, the line without our code`, was.line, false); less(what, got.marks, was.marks); if (!was.marks.length) wrong.push(`${what}: nothing to compare with`);
+    await page.close(); await old.close();
+  });
+  jobs.push(async () => { const page = await slow(FREE["a long page"].html.replace("</body>", `<img src="${O}/never"></body>`)); const heard = await told(page, 14000);
+    is("a picture that never answers, told", heard, true); is("a picture that never answers", wrongOnPaper(FREE["a long page"], await (await now(page)).whole()), []);
+    page.got.release?.(); await page.waitForTimeout(400); await told(page); const got = await now(page); is("a picture that comes after all, the line", got.line, false); is("a picture that comes after all", got.all.includes("seen0;") && !wrongOnPaper({ ...FREE["a long page"], says: ["seen0;"] }, await got.whole()).length, true); await page.close(); });
+  jobs.push(async () => { const page = await openFree(browser, FREE["a long page"].html.replace("</body>", `<img src="${O}/broken" alt=""></body>`)); is("a broken picture, told", await told(page, 3000), true); is("a broken picture", wrongOnPaper(FREE["a long page"], await (await now(page)).whole()), []); await page.close(); });
+  jobs.push(async () => { // what the reader has just typed, printed at once and a little later, without any other sign that the reader will print
+    const c = FREE.questions, page = await openFree(browser, c.html); await told(page); await page.frames()[1].locator("#note").fill("TYPED"); const got = await now(page);
+    is("just typed, on the paper", got.all.includes("TYPED"), true); is("just typed, the line", got.line, true); is("just typed, the line covers something", got.covered, false); less("just typed", got.marks, marks(c.html).slice(0, 20));
+    is("typed, told", await told(page, 2500), true); is("typed", wrongOnPaper({ ...c, says: ["TYPED"] }, await (await now(page)).whole()), []); await page.close(); });
+  jobs.push(async () => { // content that comes after the first copy
+    const c = FREE["a long page"], page = await openFree(browser, page_("INITIAL")); await told(page); await page.frames()[1].evaluate((h) => { document.body.innerHTML = h; }, c.html.replace(/^.*<body>|<\/body>.*$/gs, "")); const got = await now(page);
+    is("just come, the line", got.line, true); is("just come, lines on the paper", got.marks.length > 20, true); is("come later, told", await told(page, 2500), true);
+    const css = FREE["a long page"]; await page.frames()[1].evaluate((s) => { document.head.insertAdjacentHTML("beforeend", s); }, /<style>.*?<\/style>/.exec(css.html)![0]); await page.waitForTimeout(1500); is("come later", wrongOnPaper(c, await (await now(page)).whole()).filter((w) => !w.includes("letters")), []); await page.close(); });
+  jobs.push(async () => { // a clock, a countdown, slides and logos that take turns, and something that never stands still
+    const page = await openFree(browser, TURNS.html); await page.waitForTimeout(6000);
+    for (let i = 0; i < 6; i++) { if (i === 3) await page.frames()[1].locator("body").press("Control+p"); const got = await now(page); is(`a page that never rests, print ${i}, the line`, got.line, false); is(`a page that never rests, print ${i}, its lines`, got.marks, marks(TURNS.html)); await page.waitForTimeout(450); }
+    await page.close(); });
+  jobs.push(async () => { // a page that grows all the time: what is on it is on the paper, or the paper says that something is not
+    const page = await openFree(browser, page_(`${mark()}<ul></ul><script>var n=5000;setInterval(function(){document.querySelector("ul").insertAdjacentHTML("beforeend","<li>w"+n+++"; more</li>")},250)</script>`)); await page.waitForTimeout(2500);
+    for (let i = 0; i < 12; i++) { const before = marks(await page.frames()[1].evaluate(() => document.querySelector("ul")!.textContent!)), got = await now(page); if (!got.line) { is(`a page that grows, print ${i}, lost without a word`, before.filter((w) => !got.marks.includes(w)), []); } await page.waitForTimeout(130); }
+    await page.close(); });
+  jobs.push(async () => { // shown by a script, without a new letter in the page
+    const page = await openFree(browser, page_(`<div id="more" style="display:none">${ps(5)}</div><p>${mark()}</p>`)), all = 6; await told(page); await page.frames()[1].evaluate(() => { document.getElementById("more")!.style.display = "block"; }); const got = await now(page);
+    is("just shown, the line", got.line, true); is("just shown, on the paper", got.marks.length, all); await told(page, 2500); const then = await now(page); is("shown, the line", then.line, false); is("shown, on the paper", then.marks.length, all); await page.close(); });
+  await Promise.all([0, 1, 2, 3].map(async () => { for (let job; (job = jobs.shift()); ) await job(); }));
+  return wrong;
+}
+const page_ = (body: string) => page("", body);
+
 /** What is wrong with the paper of free pages. */
 export async function freePages(browser: Browser): Promise<string[]> {
-  const wrong: string[] = [], pics = pictures(browser), hands = phones(browser), queue = Object.entries(FREE);
+  const wrong: string[] = [], pics = pictures(browser), hands = phones(browser), late = unfinished(browser), queue = Object.entries(FREE);
   await Promise.all([0, 1, 2].map(async () => {
     for (let next; (next = queue.shift()); ) {
       const [name, c] = next, page = await openFree(browser, c.html);
@@ -200,5 +244,5 @@ export async function freePages(browser: Browser): Promise<string[]> {
       await page.close();
     }
   }));
-  return [...wrong, ...(await pics), ...(await hands)];
+  return [...wrong, ...(await pics), ...(await hands), ...(await late)];
 }

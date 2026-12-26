@@ -3,10 +3,30 @@
 // up, and nothing left standing on the edge of a sheet. On paper the copy takes the place of the page, and the page around (frameWrapper) is
 // told how many sheets it is high. The copy is made of the page as it stands, with what the reader filled in, and runs no script but this file's.
 
+import { isZh } from "@/lib/privacy-note";
 import { ON_PHONE } from "./phone";
 
 /** Of paper, whatever a page asks for: a script in it must not make a reader print without end. */
 export const MOST_PAGES = 2000;
+
+/** How long pictures are waited for, in milliseconds: once by the page before it makes its first copy, once by a copy. One that never answers counts as missing after that. */
+const PATIENCE = 5000;
+
+/** The height of the line below, which the page around takes from the first sheet. */
+export const UNFINISHED = 24;
+/**
+ * Stands above the page on paper while the copy is not made yet or lacks something, and then the page itself is printed. It is in the page around, so it
+ * covers nothing. Until the page around has heard of the sheets there is one, as the browser makes it: there the page becomes a little smaller, and all that would fit without the line still does.
+ */
+export const unfinishedPaper = (lang: string) => {
+  const zh = isZh(lang);
+  // theme-lint:off — black on white paper
+  return {
+    head: `<style>#wd-unfinished{display:none}@media print{#wd-unfinished{display:block;box-sizing:border-box;flex:none;height:${UNFINISHED}px;padding:0 8px;overflow:hidden;white-space:nowrap;background:#fff;color:#000;font:12px/${UNFINISHED}px system-ui,sans-serif}#wd-frame{top:${UNFINISHED}px!important;width:calc(100% / .93)!important;height:calc(100% + 16px)!important;margin-bottom:-40px;transform:scale(.93);transform-origin:0 0}}</style>`,
+    body: `<div id="wd-unfinished" lang="${zh ? "zh-CN" : "en"}" dir="ltr">${zh ? "这份内容还不完整，请等几秒再打印一次。" : "This copy is incomplete. Please wait a few seconds and print again."}</div>`,
+  };
+  // theme-lint:on
+};
 
 /** Runs `first` when the reader reaches for the browser's menu or a shortcut: once printing begins it is too late to tell the page around how many sheets there are. */
 export const REACHED = `document.documentElement.addEventListener("mouseleave",first);
@@ -71,16 +91,18 @@ var c=getComputedStyle(e),scrolls=/auto|scroll/;
 if(e.tagName==="TEXTAREA"){if(e.scrollHeight>e.clientHeight)set(e,{height:e.scrollHeight+4+"px"});return}
 if(scrolls.test(c.overflowX)&&e.scrollWidth>e.clientWidth+1&&e.clientWidth>1){
 if(/^pre/.test(c.whiteSpace)||e.querySelector("pre")){set(e,{"white-space":"pre-wrap","overflow-wrap":"anywhere"});each(e.querySelectorAll("pre,code"),function(x){set(x,{"white-space":"pre-wrap","overflow-wrap":"anywhere"})})}
-if(e.scrollWidth>e.clientWidth+1){if(/flex/.test(c.display)&&e.scrollWidth>2*e.clientWidth)set(e,{"flex-wrap":"wrap"});else{var z=Math.max(.3,e.clientWidth/e.scrollWidth);set(e,{"box-sizing":"border-box",width:e.offsetWidth/z+"px","max-width":"none",zoom:z})}}
+if(e.scrollWidth>e.clientWidth+1){if(/flex/.test(c.display)&&e.scrollWidth>2*e.clientWidth)set(e,{"flex-wrap":"wrap"});else{var z=e.clientWidth/e.scrollWidth;set(e,{"box-sizing":"border-box",width:e.offsetWidth/z+"px","max-width":"none",zoom:z});if(e.scrollWidth>e.clientWidth+1)set(e,{overflow:"visible"})}}
 }
 if(scrolls.test(c.overflowY)&&e.scrollHeight>e.clientHeight+1&&e.clientHeight>1)
 for(var a=e;a;a=a.parentElement)set(a,{height:"auto","max-height":"none",overflow:"visible"})
-},function(){
+},function(){fit(1,4,done)})
+}
+// As small as it takes for the last column to be on the paper: small letters are better than none.
+function fit(z,turns,done){
 var right=W;
 run(nodes,function(o){read(o).forEach(function(l){var x=l.right;for(var a=l.e;x>right&&a&&a!==body;a=a.parentElement)if(getComputedStyle(a).overflowX!=="visible")x=Math.min(x,a.getBoundingClientRect().right);right=Math.max(right,x)})},function(){
-if(right>W+1)set(body,{zoom:Math.max(.3,W/right)});
-done()
-})
+if(right<=W+1||!turns)return done();
+z*=W/right;set(body,{zoom:z});fit(z,turns-1,done)
 })
 }
 
@@ -214,32 +236,24 @@ if(/^(block|list-item|table-cell|flow-root)$/.test(c.display)&&e.textContent.tri
 },function(){run(list,function(x){set(x[0],{height:x[1]})},done)})
 }
 
-// Pictures that are not here yet: each keeps its place, and says what it is until it comes. One that is only decoration (alt="") says nothing.
-var waiting=[];
-function pictures(){
-each(document.querySelectorAll("img[data-wd-src]"),function(e){var c=getComputedStyle(e),w=parseFloat(c.width),h=parseFloat(c.height);if(w&&h)waiting.push([e,w,h])});
-waiting.forEach(function(x){
-var e=x[0],p=document.createElement("p"),nameless=!e.hasAttribute("alt"),words=nameless?/^zh/i.test((e.closest("[lang]")||e).lang)?"图片":"Picture":e.alt.trim();
-if(x[1]>72&&x[2]>32)p.textContent=words;
-p.style.cssText="box-sizing:border-box;height:100%;margin:0;padding:7px;overflow:hidden;color:#333;font:"+Math.max(8,Math.min(14,Math.sqrt((x[1]-16)*(x[2]-16)/words.length/1.4)||14))+"px sans-serif;"+(words?"border:1px dashed #888;background:#fff":"");
-set(e,{width:x[1]+"px",height:x[2]+"px"});
-e.setAttribute("src","data:image/svg+xml,"+encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='"+x[1]+"' height='"+x[2]+"'><foreignObject width='100%' height='100%'>"+new XMLSerializer().serializeToString(p)+"</foreignObject></svg>"))
-})
-}
-function fetchPictures(){waiting.splice(0).forEach(function(x){var e=x[0],i=new Image(),from=e.getAttribute("data-wd-src");i.onload=function(){e.setAttribute("src",from)};i.setAttribute("src",from)})}
-addEventListener("beforeprint",fetchPictures);
-addEventListener("message",function(e){if(e.source===parent&&e.data==="wd:pictures")fetchPictures()});
-
 function begin(){
 if(begun)return;
 // Firefox can say that all has loaded before the frame has its size
 if((Math.abs(innerWidth-W)>1||Math.abs(innerHeight-H)>1||!body.getBoundingClientRect().width)&&waited++<100){setTimeout(begin,20);return}
 begun=true;clearTimeout(late);
 settle();
-unpin(function(backs){cut(function(pages,left){hold(function(){backs.forEach(function(e){set(e,{top:"0",bottom:"auto",height:pages*STEP+"px"})});pictures();parent.postMessage({type:"wd:copy",pages:pages,left:left},"*")})})})
+unpin(function(backs){cut(function(pages,left){hold(function(){backs.forEach(function(e){set(e,{top:"0",bottom:"auto",height:pages*STEP+"px"})});parent.postMessage({type:"wd:copy",pages:pages,left:left},"*")})})})
 }
 addEventListener("load",function(){document.fonts.ready.then(begin)});
-late=setTimeout(begin,5000);
+late=setTimeout(begin,${PATIENCE});
+// A picture that comes after all may need room: the page has this frame do it over, with the pictures it has.
+document.addEventListener("load",function(e){if(begun&&e.target.localName==="img")parent.postMessage({type:"wd:copy",late:true},"*")},true);
+// The next copy in the same document: Chrome fetches the pictures anew for every new one, and keeps those of a document as long as something holds them.
+addEventListener("message",function(e){
+if(e.source!==parent||!e.data||typeof e.data.html!=="string")return;
+window.name=e.data.name;window.kept=Array.prototype.slice.call(document.images);
+document.open();document.write(e.data.html);document.close()
+});
 })()`;
 
 /** In the copy, after the page's own styles. An animation is over, and what only comes in as the reader scrolls is there. Letters are as wide as in print, or lines would break elsewhere there, and no scroll bar takes room beside them. */
@@ -249,13 +263,13 @@ const quoted = (s: string) => JSON.stringify(s).replace(/</g, "\\u003c");
 
 /** Runs in the page's document. */
 export const PAPER_RUNTIME = String.raw`(function(){
-var KEY="data-wd-paper",ready=null,coming=null,dirty=true,timer=0,unsized=new WeakSet(),asked=false,edges=null,style=document.createElement("style"),sheet,phone;
+var KEY="data-wd-paper",ready=null,coming=null,spare=null,since=0,edges=null,style=document.createElement("style"),sheet,pages=1,phone,
+// dirty: something is not as it was copied. behind: the copy that is ready lacks something. missed: so does the one being made.
+dirty=true,behind=false,missed=false,hurry=false,open=false,timer=0,due=0,first=0,wait=300,rested=0,acted=-1e4,turns=new WeakMap(),hidden=new Set();
 ${SLICED}
 ${ON_PHONE}
-// Chrome fetches every picture once more for the copy, and does not wait for one when it prints. With a mouse the copy has them all from the
-// start; on tablets, where that would cost each reader data, it has none until the reader is about to print. A phone makes no copy. For true: always all of them.
-var PICTURES=matchMedia("(hover: hover) and (pointer: fine)").matches;
 function each(list,f){Array.prototype.forEach.call(list,f)}
+function says(e){return !!e.textContent.trim()||e.localName==="img"||!!e.querySelector("img,svg,canvas,video,input")}
 var PER={px:1,"in":96,cm:96/2.54,mm:96/25.4,q:96/101.6,pt:4/3,pc:16},NAMED={a3:[297,420],a4:[210,297],a5:[148,210],b4:[250,353],b5:[176,250],letter:[215.9,279.4],legal:[215.9,355.6],ledger:[279.4,431.8]};
 function px(v){var m=/^(\d*\.?\d+)([a-z]*)$/i.exec(v||"");return !m?null:+m[1]===0?0:PER[m[2].toLowerCase()]?m[1]*PER[m[2].toLowerCase()]:null}
 // A4 with the margins browsers give, unless the page has an @page of its own. In whole points, so that no sheet begins a little later than the one before.
@@ -273,28 +287,20 @@ function walk(list){each(list,function(r){if(r.type===6){if(!r.selectorText)own(
 each(document.styleSheets,function(x){if(/screen/i.test(x.media.mediaText))return;var l;try{l=x.cssRules}catch(e){return}walk(l)});
 return s[0]-s[3]-s[5]<200||s[1]-s[2]-s[4]<200||s[0]>4000||s[1]>6000?[792,1120,36,36,36,36]:s
 }
-// An empty picture of the same size. The copy fetches the real one when the reader is about to print.
-function standIn(e,t){
-var from=e.currentSrc||e.src,w=e.naturalWidth||+e.getAttribute("width"),h=e.naturalHeight||+e.getAttribute("height");if(!/^https?:/.test(from))return;
-if(!(w&&h)){w=600;h=400;unsized.add(e);t.style.objectFit="scale-down"}
-t.removeAttribute("srcset");t.removeAttribute("sizes");t.setAttribute("data-wd-src",from);
-t.setAttribute("src","data:image/svg+xml,"+encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='"+w+"' height='"+h+"'/>"))
-}
 function copy(done){
 // in a document that loads nothing: here a copied picture would be fetched as soon as it no longer waits for the reader to scroll
-var from=document.documentElement,to=document.implementation.createHTMLDocument("").importNode(from,true),a=from.querySelectorAll("*"),b=to.querySelectorAll("*"),css=function(s){return Array.prototype.map.call(s.cssRules,function(r){return r.cssText}).join("\n")};
+var from=document.documentElement,to=document.implementation.createHTMLDocument("").importNode(from,true),a=from.querySelectorAll("*"),b=to.querySelectorAll("*"),css=function(s){return Array.prototype.map.call(s.cssRules,function(r){return r.cssText}).join("\n")},shut=new WeakSet();
+hidden.clear();
 run(Array.prototype.map.call(a,function(e,i){return [e,b[i]]}),function(x){
 var e=x[0],t=x[1],n=e.localName;
 if(n==="script"||n==="base"||e.hasAttribute(KEY)||n==="meta"&&/refresh/i.test(e.httpEquiv))return t.remove();
 each(Array.prototype.slice.call(t.attributes),function(x){if(/^on|^(loading|autofocus|autoplay)$/i.test(x.name))t.removeAttribute(x.name)});
-if(!PICTURES&&n==="img")standIn(e,t);
-else if(!PICTURES&&n==="source"&&e.parentElement.localName==="picture")t.remove();
-else if(n==="style"){if(e.sheet&&!e.textContent.trim())t.textContent=css(e.sheet)}
+if(n==="style"){if(e.sheet&&!e.textContent.trim())t.textContent=css(e.sheet)}
 else if(n==="input"){if(/^(checkbox|radio)$/.test(e.type))t.toggleAttribute("checked",e.checked);else if(e.type!=="file"&&e.type!=="password")t.setAttribute("value",e.value)}
 else if(n==="textarea")t.textContent=e.value;
 else if(n==="option")t.toggleAttribute("selected",e.selected);
 else if(n==="canvas")try{var p=document.createElement("img"),c=getComputedStyle(e);p.setAttribute("src",e.toDataURL());p.className=e.className;p.style.cssText=t.style.cssText+";width:"+c.width+";max-width:100%;height:auto;display:"+c.display;t.replaceWith(p)}catch(x){}
-else if(e.closest("body")){var c=getComputedStyle(e);if(c.opacity<.1&&/^(static|relative)$/.test(c.position)&&c.display!=="none"&&e.textContent.trim())t.setAttribute("data-wd-show","")}
+else if(e.closest("body")){var c=getComputedStyle(e);if(c.display==="none"||c.visibility==="hidden"){if(!shut.has(e.parentElement)&&says(e))hidden.add(e);shut.add(e)}if(c.opacity<.1&&/^(static|relative)$/.test(c.position)&&c.display!=="none"&&e.textContent.trim())t.setAttribute("data-wd-show","")}
 },function(){
 each(document.adoptedStyleSheets||[],function(s){var x=document.createElement("style");x.textContent=css(s);to.appendChild(x)});
 var still=document.createElement("style"),run=document.createElement("script");
@@ -304,13 +310,17 @@ done((document.compatMode==="BackCompat"?"":"<!doctype html>")+to.outerHTML)
 })
 }
 function make(){
-if(!document.body||phone)return;
-clearTimeout(timer);dirty=false;if(coming)coming.remove();coming=null;
+// One at a time, so that a page that never rests gets one as well. It ends by itself within a minute or so.
+if(!document.body||phone||coming&&Date.now()-since<70000)return;
+clearTimeout(timer);timer=0;dirty=missed=hurry=false;since=Date.now();if(coming)coming.remove();
+var f=coming=spare||document.createElement("iframe"),again=!!spare;spare=null;
 copy(function(html){
-var size=paper(),W=size[0]-size[3]-size[5],H=size[1]-size[2]-size[4],f=coming=document.createElement("iframe");
+if(coming!==f)return;
+var size=paper(),name=JSON.stringify([size[0]-size[3]-size[5],size[1]-size[2]-size[4],size[1]]);f.size=size;
+if(!ready){sheet=size;show()}
+if(again)return f.contentWindow.postMessage({html:html,name:name},"*");
 f.setAttribute(KEY,"");f.setAttribute("sandbox","allow-scripts");f.setAttribute("aria-hidden","true");f.tabIndex=-1;f.inert=true;
-f.name=JSON.stringify([W,H,size[1]]);f.srcdoc=html;f.size=size;
-if(!ready){sheet=size;show(1)}
+f.name=name;f.srcdoc=html;
 document.documentElement.appendChild(style);document.documentElement.appendChild(f)
 })
 }
@@ -321,34 +331,74 @@ for(var i=0;i<=pages;i++){if(left.indexOf(i)>=0)continue;var y=i*sheet[1]-(i?she
 b.style.cssText="position:absolute;left:0;width:"+sheet[0]+"px;top:"+y+"px;height:"+((i?sheet[4]:0)+(i<pages?sheet[2]:0))+"px;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact";edges.appendChild(b)}
 document.documentElement.appendChild(edges)
 }
-function show(pages){
-var h=sheet[1],W=sheet[0]-sheet[3]-sheet[5],H=h-sheet[2]-sheet[4];
+function show(){
+var on=ready&&!behind,h=sheet[1],W=sheet[0]-sheet[3]-sheet[5],H=h-sheet[2]-sheet[4];
 style.setAttribute(KEY,"");
-style.textContent="iframe["+KEY+"]{all:initial!important;position:fixed!important;left:-20000px!important;top:0!important;width:"+W+"px!important;height:"+H+"px!important;border:0!important;visibility:hidden!important;pointer-events:none!important}div["+KEY+"]{display:none}@media print{iframe["+KEY+"='']{display:none!important}"+(ready?"html{display:block!important;position:relative!important;margin:0!important;padding:0!important;border:0!important;width:"+sheet[0]+"px!important;min-width:0!important;max-width:none!important;height:"+pages*h+"px!important;min-height:0!important;max-height:none!important;overflow:hidden!important;transform:none!important;zoom:1!important}html::before,html::after,html>body{display:none!important}iframe["+KEY+"=ready]{display:block!important;position:absolute!important;left:"+sheet[5]+"px!important;top:"+sheet[2]+"px!important;visibility:visible!important;height:"+(pages*h-sheet[2])+"px!important}div["+KEY+"]{display:block!important}":"")+"}"
+style.textContent="iframe["+KEY+"]{all:initial!important;position:fixed!important;left:-20000px!important;top:0!important;width:"+W+"px!important;height:"+H+"px!important;border:0!important;visibility:hidden!important;pointer-events:none!important}div["+KEY+"]{display:none}@media print{iframe["+KEY+"='']{display:none!important}"+(on?"html{display:block!important;position:relative!important;margin:0!important;padding:0!important;border:0!important;width:"+sheet[0]+"px!important;min-width:0!important;max-width:none!important;height:"+pages*h+"px!important;min-height:0!important;max-height:none!important;overflow:hidden!important;transform:none!important;zoom:1!important}html::before,html::after,html>body{display:none!important}iframe["+KEY+"=ready]{display:block!important;position:absolute!important;left:"+sheet[5]+"px!important;top:"+sheet[2]+"px!important;visibility:visible!important;height:"+(pages*h-sheet[2])+"px!important}div["+KEY+"]{display:block!important}":"iframe["+KEY+"]{display:none!important}"+(ready?"html{box-sizing:border-box!important;margin:0!important;padding:"+sheet.slice(2).join("px ")+"px!important}":""))+"}"
 }
+// While something is missing the page itself is printed, on a sheet more, and the page around says so.
+function tell(){show();if(ready)parent.postMessage({type:"wd:pages",pages:behind?Math.min(pages+1,${MOST_PAGES}):pages,sheet:sheet.slice(0,2),whole:!behind},"*")}
 addEventListener("message",function(e){
-var d=e.data;if(!coming||e.source!==coming.contentWindow||!d||d.type!=="wd:copy")return;
-if(ready)ready.remove();ready=coming;coming=null;sheet=ready.size;ready.setAttribute(KEY,"ready");
-margins(d.pages,d.left);show(d.pages);fetchThem();
-parent.postMessage({type:"wd:pages",pages:d.pages,sheet:sheet.slice(0,2)},"*")
+var d=e.data;if(!d||d.type!=="wd:copy")return;
+if(d.late){if(!ready||e.source!==ready.contentWindow)return;behind=dirty=true;tell();if(coming)return;if(spare)spare.remove();spare=ready;return make()}
+if(!coming||e.source!==coming.contentWindow||!(d.pages>=1&&d.pages<=${MOST_PAGES}))return;
+if(ready&&ready!==coming){ready.setAttribute(KEY,"");spare=ready}
+ready=coming;coming=null;sheet=ready.size;pages=d.pages;ready.setAttribute(KEY,"ready");
+rested=Date.now();behind=missed;margins(pages,d.left);tell();
+if(dirty)hurry?make():remake()
 });
-function first(){if(dirty)make()}
-function fetchThem(){if(asked&&ready&&!coming&&!dirty){asked=false;ready.contentWindow.postMessage("wd:pictures","*")}}
-function reached(){if(phone)return;first();asked=true;fetchThem()}
+function reached(){if(!open||!dirty)return;hurry=true;make()}
 // A folding phone is one only while it is closed: then it keeps no copy, and makes one when it is opened.
 function device(){
 var was=phone;phone=onPhone();if(was===undefined||was===phone)return;
-if(!phone)return soon();
-clearTimeout(timer);todo=null;[ready,coming,edges,style].forEach(function(x){if(x)x.remove()});ready=coming=edges=null;dirty=true
+if(!phone)return remake();
+clearTimeout(timer);timer=0;todo=null;[ready,coming,spare,edges,style].forEach(function(x){if(x)x.remove()});ready=coming=spare=edges=null;dirty=true;behind=false
 }
 device();addEventListener("resize",device);
-function soon(){clearTimeout(timer);timer=setTimeout(first,600)}
+// A change is waited for a little, as more may follow. What a script does over and over is copied less and less often: after 0.3 seconds, 0.6, 1.2 and so on, and
+// every 10 seconds at last, or every 3 while the copy lacks something. What the reader does is copied 0.4 seconds after the last time, and within 3 seconds.
+function byReader(){return performance.now()-acted<1000}
+function remake(){
+if(!open||phone||coming)return;
+var now=Date.now(),mine=byReader();
+if(mine||now-rested>10000)wait=300;
+if(!timer)first=now;
+var at=mine?Math.min(now+400,first+3000):Math.min(timer?due:1/0,now+(behind?Math.min(wait,3000):wait));
+if(timer&&at===due)return;
+clearTimeout(timer);due=at;timer=setTimeout(function(){timer=0;if(document.hidden)return;if(!byReader())wait=Math.min(wait*2,10000);make()},Math.max(0,at-now))
+}
+addEventListener("visibilitychange",function(){if(!document.hidden&&dirty)remake()},true);
+function lacks(){missed=true;if(!behind){behind=true;if(ready)tell()}}
+// Whether what a script writes, shows or draws anew all the time is only that: a clock, a countdown, slides that take turns. From the fourth time on, and unless there is more of it than was copied.
+function turning(e,mine,words){
+var t=turns.get(e)||{n:0,most:0},long=words.length;
+if(t.at!==since){t.at=since;t.had=t.most}
+var only=t.n>2&&long<=t.had+8;t.most=Math.max(t.most,long);if(!mine)t.n++;turns.set(e,t);
+return only
+}
+// Whether the copy lacks what has changed.
+function matters(m){
+var e=m.type==="characterData"?m.target.parentElement:m.target;if(!e)return false;
+if(m.type==="attributes"){if(m.attributeName==="open")return true;if(e.localName!=="img"||!/^src/.test(m.attributeName))return false}
+if(m.type==="childList"&&!Array.prototype.some.call(m.addedNodes,function(n){return n.nodeType===3?n.data.trim():n.nodeType===1&&!/^(script|style|link|meta|template)$/.test(n.localName)&&says(n)}))return false;
+return !turning(e,byReader(),e.textContent)
+}
 function ours(n){return n.nodeType===1&&n.hasAttribute(KEY)}
-new MutationObserver(function(list){if(list.some(function(m){return !ours(m.target)&&(m.type!=="childList"||Array.prototype.some.call(m.addedNodes,function(n){return !ours(n)})||Array.prototype.some.call(m.removedNodes,function(n){return !ours(n)}))}))dirty=true}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});
-addEventListener("input",function(){dirty=true},true);
-addEventListener("change",soon,true);addEventListener("click",soon,true);
-document.addEventListener("load",function(e){if(unsized.delete(e.target))dirty=true},true);
+new MutationObserver(function(list){
+list=list.filter(function(m){return !ours(m.target)&&(m.type!=="childList"||Array.prototype.some.call(m.addedNodes,function(n){return !ours(n)})||Array.prototype.some.call(m.removedNodes,function(n){return !ours(n)}))});
+if(!list.length)return;
+dirty=true;
+var out=false;hidden.forEach(function(e){var c=e.isConnected&&getComputedStyle(e);if(c&&c.display!=="none"&&c.visibility!=="hidden"){hidden.delete(e);if(!e.parentElement||!turning(e.parentElement,byReader(),e.parentElement.innerText||""))out=true}});
+if(list.filter(matters).length||out)lacks();
+remake()
+}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});
+function act(e){if(!/^(Control|Meta)$/.test(e.key)&&!(e.type==="keydown"&&(e.ctrlKey||e.metaKey)))acted=performance.now()}
+["click","keydown"].forEach(function(k){addEventListener(k,act,true)});
+["input","change"].forEach(function(k){addEventListener(k,function(e){act(e);dirty=true;lacks();remake()},true)});
 (function(first){${REACHED}})(reached);
-function opened(){document.fonts.ready.then(function(){window.requestIdleCallback?requestIdleCallback(first,{timeout:1000}):setTimeout(first)})}
-if(document.readyState==="complete")opened();else addEventListener("load",opened);
+function opened(){if(open)return;open=true;window.requestIdleCallback?requestIdleCallback(make,{timeout:1000}):setTimeout(make)}
+// Not the fonts alone: they are not ready before all has loaded
+setTimeout(opened,${PATIENCE});
+function loaded(){document.fonts.ready.then(opened)}
+if(document.readyState==="complete")loaded();else addEventListener("load",loaded);
 })()`;
