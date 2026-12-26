@@ -127,7 +127,7 @@ async function beside(page: Page) {
         getSelection()!.selectAllChildren(pre);
         if (form !== "present" && getSelection()!.toString().trim() !== text) says("copied, it is not what was written");
         const at = (n: number) => { range.setStart(pre.querySelector("code")!.firstChild!, n); range.setEnd(range.startContainer, n + 1); return range.getBoundingClientRect().left; }, indent = text.indexOf("    url");
-        if (indent >= 0 && getComputedStyle(pre).textAlign !== "center" && at(indent + 4) < at(0) + 20) says("its indent is lost");
+        if (indent >= 0 && getComputedStyle(pre).textAlign !== "center" && at(indent + 4) - at(0) < 3.5 * (at(indent + 1) - at(indent) || 9)) says("its indent is lost");
       }));
       if (form === "present") webdeck.unfit().filter((u) => u.slide >= from && u.wide).forEach((u) => wrong.push(`slide ${u.slide} is said to be too wide`));
       return wrong;
