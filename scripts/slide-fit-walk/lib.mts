@@ -44,3 +44,17 @@ export function done(expected: number) {
   console.log(`${passed + failed} of ${expected} checks run, ${passed} passed, ${failed} failed`);
   process.exit(failed || passed + failed !== expected ? 1 : 0);
 }
+
+/** A picture of the page once two in a row are the same: fading in takes longer on a busy machine. */
+export async function still(page: Page): Promise<Buffer> {
+  let last = await page.screenshot();
+  for (let i = 0; i < 20; i++) { await page.waitForTimeout(60); const now = await page.screenshot(); if (now.equals(last)) return now; last = now; }
+  return last;
+}
+/** Where two pictures differ and by how much, for whoever reads the log. */
+export const differ = (page: Page, a: Buffer, b: Buffer) => page.evaluate(async (pair) => {
+  const d = await Promise.all(pair.map(async (x) => { const i = new Image(); i.src = `data:image/png;base64,${x}`; await i.decode(); const c = document.createElement("canvas"); c.width = i.width; c.height = i.height; const g = c.getContext("2d")!; g.drawImage(i, 0, 0); return g.getImageData(0, 0, c.width, c.height); }));
+  let n = 0, most = 0, x0 = 1e9, y0 = 1e9, x1 = 0, y1 = 0; const w = d[0].width;
+  for (let i = 0; i < d[0].data.length; i++) { const by = Math.abs(d[0].data[i] - d[1].data[i]); if (by) { n++; most = Math.max(most, by); const x = (i >> 2) % w, y = Math.floor((i >> 2) / w); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } }
+  return `${n} values by up to ${most}, x ${x0}-${x1}, y ${y0}-${y1}`;
+}, [a.toString("base64"), b.toString("base64")]);

@@ -12,8 +12,10 @@ const { open, browser } = await import("./studio.mts");
 const swipe = async (at: Page | Frame, dx: number, dy = 0) => {
   await at.evaluate(([dx, dy]) => {
     const s = document.querySelector(".wd-active")!, x = innerWidth / 2 - dx / 2, y = innerHeight / 2 - dy / 2;
-    const say = (type: string, x: number, y: number) => { const t = [{ clientX: x, clientY: y, identifier: 0, target: s }]; s.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches: type === "touchend" ? [] : t, changedTouches: t })); };
-    say("touchstart", x, y); for (let i = 1; i <= 4; i++) say("touchmove", x + dx * i / 4, y + dy * i / 4); say("touchend", x + dx, y + dy);
+    for (const [i, type] of ["touchstart", "touchmove", "touchmove", "touchend"].entries()) {
+      const t = [{ clientX: x + dx * i / 3, clientY: y + dy * i / 3, identifier: 0, target: s }];
+      s.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), { touches: type === "touchend" ? [] : t, changedTouches: t }));
+    }
   }, [dx, dy]);
   await at.waitForTimeout(150);
 };

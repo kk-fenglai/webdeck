@@ -12,7 +12,7 @@ export const code = (n: number) => "```\n" + Array.from({ length: n }, (_, i) =>
 export const LONG: [string, (zh: boolean) => string, "line" | "picture" | "chart"][] = [
   ["table", (zh) => `## ${T(zh)}\n\n${table(12, zh)}`, "line"],
   ["list", (zh) => `## ${T(zh)}\n\n${lines(16, zh).map((l) => `- ${l}`).join("\n")}`, "line"],
-  ["text", (zh) => `## ${T(zh)}\n\n${para(zh ? 34 : 28, zh)}`, "line"],
+  ["text", (zh) => `## ${T(zh)}\n\n${para(zh ? 34 : 40, zh)}`, "line"],
   ["code", (zh) => `## ${T(zh)}\n\n${code(26)}`, "line"],
   ["center", (zh) => `<!-- .class: center -->\n\n## ${T(zh)}\n\n${lines(14, zh).join("\n\n")}`, "line"],
   ["split", (zh) => `<!-- .class: split -->\n\n## ${T(zh)}\n\n### A\n\n${lines(4, zh).map((l) => `- ${l}`).join("\n")}\n\n### B\n\n${lines(14, zh).map((l) => `- ${l}`).join("\n")}`, "line"],
