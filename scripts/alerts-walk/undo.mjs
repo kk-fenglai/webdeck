@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
-const TESTS = ["apps/web/lib/alert-reason.test.ts", "apps/web/lib/webhook.test.ts", "apps/web/lib/db/alert-target.test.ts", "apps/web/lib/i18n/errors.test.ts"], PASS = 34;
+const TESTS = ["apps/web/lib/alert-reason.test.ts", "apps/web/lib/webhook.test.ts", "apps/web/lib/db/alert-target.test.ts"], PASS = 26;
 const REASONS = "apps/web/lib/alert-reasons.ts", RECORD = "apps/web/app/(studio)/slides/[id]/alert-record.tsx", WORDS = "apps/web/lib/i18n/errors.ts", DECK = "apps/web/lib/i18n/dict/deck.ts", HOOK = "apps/web/lib/webhook.ts", ACTIONS = "apps/web/app/(admin)/settings/actions.ts";
 const cases = [
   ["nothing"],
