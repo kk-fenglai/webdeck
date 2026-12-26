@@ -162,6 +162,9 @@ html[data-theme="biennale-yellow"] {
 [data-theme="biennale-yellow"] .slide.split > .col { grid-column: 1; grid-row: 2; min-width: 0; }
 [data-theme="biennale-yellow"] .slide.split > .col ~ .col { grid-column: 2; grid-row: auto; }
 [data-theme="biennale-yellow"] .slide.split > .col:nth-of-type(2):last-of-type { grid-row: 1 / 3; }
+/* under each other there are no halves: the sun is a band behind the first group */
+[data-theme="biennale-yellow"] .slide.split.wd-rows { background: var(--wd-bg); gap: 20px; }
+[data-theme="biennale-yellow"] .slide.split.wd-rows > .col:first-of-type { background: var(--by-sun); padding: 20px 24px; }
 /* the column label sits on a full ink rule, as upstream's "Strand · Title · Anchor" head */
 [data-theme="biennale-yellow"] .slide.split > .col h3 { border-bottom: 1px solid var(--wd-fg); padding-bottom: 12px; margin-bottom: 4px; }
 [data-theme="biennale-yellow"] .slide.split > .col p,

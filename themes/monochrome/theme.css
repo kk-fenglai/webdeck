@@ -117,6 +117,7 @@ html[data-theme="monochrome"] {
 [data-theme="monochrome"] .slide.split { column-gap: 0; row-gap: 30px; }
 [data-theme="monochrome"] .slide.split > .col { padding-inline-end: 40px; }
 [data-theme="monochrome"] .slide.split > .col + .col { padding-inline: 40px 0; border-inline-start: 1px solid var(--mono-ink); }
+[data-theme="monochrome"] .slide.split.wd-rows > .col:nth-child(n) { padding-inline: 0; border-inline-start: 0; }
 [data-theme="monochrome"] .slide.split li { font-size: 19px; }
 
 /* proposal marks. A missing fact is the only solid ink block on a sheet of hairlines; a source is a bracketed footnote */

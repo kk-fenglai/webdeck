@@ -198,12 +198,31 @@
     if (table) all.forEach(function (q) { if (q.node.nodeType === 3 && table.contains(q.node) && q.right - q.left > p.right - p.left + 1) p = q; });
     return p ? named(p.owner) : null;
   }
+  /** Puts the columns of a slide under each other when a table takes too much of the room of the other, and leaves its pictures what room there is. */
+  function setRows(s) {
+    var tables = s.classList.contains("split") ? s.querySelectorAll(".col table") : [];
+    if (!tables.length) return;
+    s.classList.remove("wd-rows");
+    var cols = Array.prototype.filter.call(s.children, function (c) { return c.classList.contains("col"); }), half = (roomIn(s) - (parseFloat(getComputedStyle(s).columnGap) || 0)) / 2;
+    var wide = cols.some(function (c) { return c.offsetWidth < half * NARROW; }) || Array.prototype.some.call(tables, function (t) { return t.offsetWidth > roomIn(t.parentNode) + 1; });
+    s.classList.toggle("wd-rows", wide);
+    var media = wide ? Array.prototype.filter.call(s.querySelectorAll("img, .wd-chart > svg"), function (e) { return getComputedStyle(e).display !== "none"; }) : [];
+    if (!media.length) return;
+    s.style.setProperty("--wd-media", "0px");
+    var last = Math.max.apply(null, parts(s).filter(function (p) { return !placed(p.owner, s); }).map(function (p) { return p.bottom; }));
+    s.style.setProperty("--wd-media", Math.round(Math.max(LEAST, Math.min(300, (foot(s) - last) / media.length))) + "px");
+  }
+  // a chart of this height is 512 wide, as in one of two columns
+  var LEAST = 240;
+  // a column that keeps this much of its half still shows a picture well, and the table stays beside it
+  var NARROW = 0.75;
   /** Runs `fn` with every slide laid out as 1280×720, and puts the page back as it was before anything is painted. */
   function laidOut(fn) {
     var was = body.className, x = window.pageXOffset, y = window.pageYOffset, at = slides.map(function (s) { return s.scrollTop; });
     root.classList.add("wd-measuring");
     body.classList.remove("wd-web", "wd-present");
     body.classList.add("wd-read");
+    slides.forEach(setRows);
     var out = fn();
     body.className = was;
     body.offsetHeight;
@@ -370,11 +389,11 @@
     // a playing film would stop
     var page = s.cloneNode(true), tables = page.querySelectorAll("table"), kinds = framed ? "img,canvas" : "img,canvas,video", copies = page.querySelectorAll(kinds);
     each(s.querySelectorAll("table"), function (t, i) { if (t.rows.length && t.offsetWidth) keepTable(tables[i], t, headOf(t) ? Infinity : roomIn(t.parentNode)); });
-    if (s.classList.contains("split")) keepTracks(page, s, true);
+    var rows = s.classList.contains("wd-rows");
+    if (s.classList.contains("split") && !rows) keepTracks(page, s, true);
     Array.from(page.classList).forEach(function (c) { if (/^wd-/.test(c)) page.classList.remove(c); });
     page.classList.add("wd-page", set.id);
-    // the table may go to the next page, and what is cut into pages by then must not break into other lines
-    if (s.querySelector("table")) page.classList.add("wd-had-table");
+    page.classList.toggle("wd-rows", rows);
     s.parentNode.insertBefore(page, s.nextSibling);
     // a copy of a picture may still have to load, and a copied canvas is empty: the real one stands in while this is measured
     each(s.querySelectorAll(kinds), function (node, i) {
@@ -393,7 +412,7 @@
     all.forEach(function (p) { p.limit = limit - under(p.owner, page); });
     var over = all.filter(function (p) { return p.bottom > p.limit + 1 && !placed(p.owner, page); });
     if (!over.length) return null;
-    if (over.some(function (p) { return !cols.some(function (c) { return c.contains(p.node); }); })) cols = [];
+    if (page.classList.contains("wd-rows") || over.some(function (p) { return !cols.some(function (c) { return c.contains(p.node); }); })) cols = [];
     var next = page.cloneNode(false), moved = false;
     next.style.counterIncrement = "none";
     (cols.length ? cols : [page]).forEach(function (flow) {
@@ -447,7 +466,7 @@
     if (at) range.setStart(p.node, at);
     else {
       for (var start = unit; start.previousElementSibling && HEADING.test(start.previousElementSibling.tagName) && all.some(comesBefore(start.previousElementSibling)); ) start = start.previousElementSibling;
-      range.setStartBefore(start);
+      range.setStartBefore(outermost(start));
     }
     range.setEndAfter(flow.lastChild);
     return cutOff(range, flow);
@@ -502,7 +521,7 @@
   var tail = 0;
   function room(s) { return s.classList.contains("wd-long") ? s.scrollHeight - s.clientHeight : 0; }
   function fitSlides() {
-    if (mode !== "present") return;
+    if (mode !== "present") { laidOut(function () {}); return; }
     var long = unfit().filter(function (u) { return u.below !== null; }).map(function (u) { return u.slide - 1; });
     slides.forEach(function (s, i) {
       var is = long.indexOf(i) >= 0;

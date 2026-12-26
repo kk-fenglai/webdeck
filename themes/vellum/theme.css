@@ -140,6 +140,8 @@ html[data-theme="vellum"][dir="rtl"] .slide li { padding: 11px 3em 11px 0; }
   padding: 28px 36px 20px; background: var(--vl-panel-a);
 }
 [data-theme="vellum"] .slide.split > .col + .col { background: var(--vl-panel-b); border-inline-start: 1px solid var(--vl-line); }
+[data-theme="vellum"] .slide.split.wd-rows { gap: 0; }
+[data-theme="vellum"] .slide.split.wd-rows > .col:nth-child(n) { border-inline-start: 0; }
 [data-theme="vellum"] .slide.split h3 { font-size: 30px; }
 [data-theme="vellum"] .slide.split li,
 [data-theme="vellum"] .slide.split p { font-size: 19px; }

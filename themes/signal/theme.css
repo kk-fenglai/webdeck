@@ -156,6 +156,7 @@ html[data-theme="signal"][dir="rtl"] .slide:not(.cover):not(.center)::after { ba
 [data-theme="signal"] .slide.split > h2 { margin-bottom: 4px; }
 [data-theme="signal"] .slide.split > .col { padding-inline-end: 48px; }
 [data-theme="signal"] .slide.split > .col + .col { border-inline-start: 1px solid var(--sg-rule); padding-inline: 48px 0; }
+[data-theme="signal"] .slide.split.wd-rows > .col:nth-child(n) { padding-inline: 0; border-inline-start: 0; }
 
 /* ---------- proposal marks ---------- */
 [data-theme="signal"] .slide .wd-todo {

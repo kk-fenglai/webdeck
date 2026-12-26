@@ -103,7 +103,7 @@ export async function paper(page: Page): Promise<string[]> {
     const wrong: string[] = [], deck = document.querySelector(".wd-deck")!, was = deck.outerHTML, styles = document.querySelectorAll("style").length;
     // what is too wide for the paper is left out here
     const cells = (s: HTMLElement) => [...s.querySelectorAll<HTMLElement>(":scope > .col, .bare tr:first-child td")], widths = (s: HTMLElement) => cells(s).map((c) => Math.round(c.offsetWidth)).join();
-    const columns = [...document.querySelectorAll<HTMLElement>(".slide")].map((s) => (cells(s).some((c) => c.getBoundingClientRect().right > s.getBoundingClientRect().right - parseFloat(getComputedStyle(s).paddingRight) + 1) ? "" : widths(s)));
+    const columns = [...document.querySelectorAll<HTMLElement>(".slide")].map((s) => (s.matches(".wd-rows") || cells(s).some((c) => c.getBoundingClientRect().right > s.getBoundingClientRect().right - parseFloat(getComputedStyle(s).paddingRight) + 1) ? "" : widths(s)));
     dispatchEvent(new Event("beforeprint"));
     const shown = [...document.querySelectorAll<HTMLElement>(".slide")].filter((s) => s.offsetHeight), of = (name: string) => shown.filter((s) => +s.dataset.index! === fits + names.indexOf(name) + 1);
     const box = (s: HTMLElement, e: Element) => { const r = e.getBoundingClientRect(), y = s.getBoundingClientRect(); return { top: r.top - y.top, bottom: r.bottom - y.top, left: r.left - y.left, right: r.right - y.left, h: r.height }; };
