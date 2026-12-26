@@ -40,8 +40,8 @@ const VERSION_NOTE = "来自 Claude";
 export const studioUrl = (deck: { id: string; kind: DeckKind }) => appUrl(projectHref(deck));
 const revisionOf = (deck: { updatedAt: Date }) => deck.updatedAt.toISOString();
 const mine = (m: Membership) => and(eq(decks.orgId, m.org.id), eq(decks.ownerId, m.user.id));
-/** A limit's reason, given back to the caller. */
-export const refusal = (e: unknown): never => { throw e instanceof UserError ? new ConnectorError(sentence("en", e.said)) : e; };
+/** A limit's reason, given back to the caller; the website finds it in its own words in `cause`. */
+export const refusal = (e: unknown): never => { throw e instanceof UserError ? new ConnectorError(sentence("en", e.said), { cause: e }) : e; };
 /** The run-log kind of a page's AI turns. */
 export const logKind = (kind: DeckKind) => (kind === "page" ? "page" : "report"); // kind-audit:ok
 
