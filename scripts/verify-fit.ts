@@ -286,6 +286,7 @@ const KNOWN: Record<string, Record<string, number>> = {
   "emerald-editorial": {
     "web: cover, blockquote p wd-src": 2.8, "web: cover beside a plain slide, blockquote p wd-src": 2.8,
   },
+  cartesian: marks(["web: center"], 2.7), // drawn in the colour of its small headings, on the darker ground of these sections
   vault: { ...marks(["present: plain", "present: center", "present: split", "web: plain", "web: split", "web: cover beside a plain slide"], 2.1), ...marks(["web: center"], 2.6) },
 };
 
