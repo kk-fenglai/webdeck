@@ -1,0 +1,195 @@
+# Temporary: slides that do not fit, on paper, presented and in the studio, for fix/slide-fit-pdf. This branch is never merged.
+# No secrets, no AI and no mail: what is not built here is answered from memory, and the database is this run's own.
+name: slide-fit-walk
+
+on:
+  push:
+    branches: [walk/slide-fit-pdf]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: slide-fit-walk-${{ github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
+  NEXT_TELEMETRY_DISABLED: 1
+
+jobs:
+  # The steps of check.yml, at the same time. Its build is in `site`.
+  check:
+    if: true
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [types and rules, tests, slides, charts]
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the walk compares with earlier runtimes
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - &install
+        run: npm ci --no-audit --no-fund
+      - if: matrix.what == 'types and rules'
+        run: |
+          npm run lint:rules -w web || failed=1
+          (cd apps/web && npx next typegen) && npm run typecheck -w web || failed=1
+          npx tsc -p packages/deck --lib es2022,dom || failed=1
+          exit ${failed:-0}
+      - if: matrix.what == 'tests'
+        run: node scripts/ci-tests.mjs
+      # as check.yml does it, for the commit that changed the runtime
+      - if: matrix.what == 'slides'
+        run: time node scripts/ci-fit.mjs e20b60a
+      - if: matrix.what == 'charts'
+        run: |
+          sudo apt-get update -q > /dev/null && sudo apt-get install -y -q fonts-noto-cjk > /dev/null
+          node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          export CHROMIUM_PATH=$(node -p "require('playwright-core').chromium.executablePath()")
+          time node --import tsx scripts/verify-charts.mjs
+
+  walk:
+    if: true
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium]
+        part: [a, b, c, moves]
+    name: ${{ matrix.browser }} ${{ matrix.part }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - &browser
+        name: browser and studio
+        run: |
+          (sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress ${{ matrix.browser }}) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          node packages/deck/scripts/gen-runtime.mjs
+          git diff --exit-code --stat
+          node scripts/slide-fit-walk/build.mjs "$RUNNER_TEMP/built"
+          mkdir -p "$RUNNER_TEMP/shots"
+      - name: walk
+        env: { OUT: "${{ (matrix.part == 'moves' || matrix.part == 'c') && format('{0}/shots', runner.temp) || '' }}" }
+        run: scripts/slide-fit-walk/parts.sh "$RUNNER_TEMP/built" ${{ matrix.browser }} ${{ matrix.part }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && (matrix.part == 'moves' || matrix.part == 'c') }}
+        with:
+          name: shots-${{ matrix.browser }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/shots
+          retention-days: 7
+
+  # Chromium alone, which writes PDFs.
+  paper:
+    if: true
+    strategy:
+      matrix:
+        browser: [chromium]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - *browser
+      - name: every line of the PDFs, in 11 themes
+        if: ${{ !cancelled() }}
+        run: node --import tsx scripts/slide-fit-walk/pages.mts
+      - name: something wide leaves a page, 660 slides
+        if: ${{ !cancelled() }}
+        run: node --import tsx scripts/slide-fit-walk/leaving.mts -
+      - name: the PDFs are as before the merge, to the byte
+        if: ${{ !cancelled() }}
+        env: { BEFORE: 07f9352 }
+        run: node --import tsx scripts/slide-fit-walk/same.mts | tee "$RUNNER_TEMP/same.txt"; grep -q '^33 of 33' "$RUNNER_TEMP/same.txt"
+      - name: presenting is as in the first pull request, to the pixel
+        if: ${{ !cancelled() }}
+        env: { BEFORE: 30d1170 }
+        run: node --import tsx scripts/slide-fit-walk/unchanged.mts
+      - name: the page number when presenting
+        if: ${{ !cancelled() }}
+        run: node --import tsx scripts/slide-fit-walk/number.mts "$RUNNER_TEMP/shots"
+      - name: PDFs to look at
+        if: ${{ !cancelled() }}
+        env: { FONTS: 1, BEFORE: 30d1170 }
+        run: |
+          node --import tsx scripts/slide-fit-walk/paper-shots.mts "$RUNNER_TEMP/shots" light emerald-editorial vellum cobalt-grid
+          node --import tsx scripts/slide-fit-walk/number-shots.mts "$RUNNER_TEMP/shots"
+          BEFORE=c16714c node --import tsx scripts/slide-fit-walk/wide-shots.mts "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with: { name: shots-paper, path: "${{ runner.temp }}/shots", retention-days: 7 }
+
+  mutate:
+    if: true
+    strategy:
+      matrix:
+        browser: [chromium]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - *browser
+      - run: python3 scripts/slide-fit-walk/mutate.py 10,13,14,14b,31,32,33,40,41
+
+  # x64: the browser that Vercel's functions get is built for nothing else.
+  site:
+    if: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: walk, POSTGRES_PASSWORD: walk, POSTGRES_DB: walk }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      TZ: UTC
+      DATABASE_URL: postgres://walk:walk@127.0.0.1:5432/walk
+      AUTH_SECRET: only-for-this-test
+      AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      WEBDECK_AI_MOCK: 1
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - name: build
+        id: build
+        run: |
+          (node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
+          (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
+          node packages/deck/scripts/gen-runtime.mjs
+          (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
+          wait $browser || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          echo "CHROMIUM_PATH=$(node -p "require('playwright-core').chromium.executablePath()")" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/shots"
+      - name: check:pdf, with the files the build ships
+        run: npm run check:pdf -w web
+      - name: a long deck, exported and printed
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          (cd apps/web && nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
+          node --import tsx scripts/slide-fit-walk/seed.mts
+          curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
+          node --import tsx scripts/slide-fit-walk/site.mts "$RUNNER_TEMP/shots"
+      - name: server log
+        if: failure()
+        run: tail -n 40 "$RUNNER_TEMP/next.txt" || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with: { name: shots-site, path: "${{ runner.temp }}/shots", retention-days: 7 }
