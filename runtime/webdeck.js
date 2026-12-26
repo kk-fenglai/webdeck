@@ -1,4 +1,4 @@
-/* WebDeck runtime — zero dependencies.
+/* Allpage runtime — zero dependencies.
  * Expects: <main class="wd-deck"><section class="slide">…</section>…</main>
  * Modes:   web (default: one scrolling page), present (16:9 page flip), read (stacked 16:9 frames, used for PDF)
  * Emits:   window "webdeck:slidechange" CustomEvent { index, total, previous, dwellMs }
@@ -496,11 +496,13 @@
     keepClear();
   }
   // The page number, and "more below" of the same height, keep their size when the slide is scaled: on a small screen they
-  // cover more of it.
+  // cover more of it. The studio hides the page number; "more below" alone counts there.
   function keepClear() {
     if (mode !== "present") return;
+    var over = counter.getBoundingClientRect();
+    if (!over.height) { below.classList.add("wd-on"); over = below.getBoundingClientRect(); }
     var scale = Math.min(window.innerWidth / W, window.innerHeight / H), bottom = (window.innerHeight + H * scale) / 2;
-    tail = Math.max(H - foot(slides[index]), (bottom - counter.getBoundingClientRect().top) / scale + 4);
+    tail = Math.max(H - foot(slides[index]), (bottom - over.top) / scale + 4);
     root.style.setProperty("--wd-tail", tail + "px");
     showBelow();
   }

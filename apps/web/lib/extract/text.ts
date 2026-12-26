@@ -68,7 +68,7 @@ async function read(file: Sniffed, data: Uint8Array, name: string): Promise<Cont
   const words = (kind: FileKind, pages: PageText[]) => text(kind, { pages, images: [] });
   switch (file.format) {
     case "pdf": return { kind: "pdf", sheets: null, ...(await (await import("./pdf")).pdfContent(data)) };
-    case "sheet": return { kind: "xlsx", images: [], unreadPages: [], ...(await sheetContent(data).catch((e) => { throw extOf(name) === "numbers" ? exportFromIwork("numbers") : e; })) };
+    case "sheet": return { kind: "xlsx", images: [], unreadPages: [], ...(await sheetContent(file.data ?? data).catch((e) => { throw extOf(name) === "numbers" ? exportFromIwork("numbers") : e; })) };
     case "csv": return { kind: ["csv", "tsv"].includes(extOf(name)) ? "csv" : "xlsx", images: [], unreadPages: [], ...(await sheetContent(file.text)) };
     case "image": {
       if (data.length > MAX_IMAGE_BYTES) throw new UnreadableFile(msg("file.picture", { n: MAX_IMAGE_BYTES / 1024 / 1024 }));

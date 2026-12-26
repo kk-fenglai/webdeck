@@ -8,7 +8,7 @@ import { POST as upload } from "../../app/api/mcp/files/route";
 import { POST as mcp } from "../../app/api/mcp/route";
 
 const caller = {
-  user: { id: "u1", email: "test@gmail.com", name: null }, org: { id: "o1", settings: {} }, member: {}, tokenId: "t1",
+  user: { id: "u1", email: "lin@example.com", name: null }, org: { id: "o1", settings: {} }, member: {}, tokenId: "t1",
 } as unknown as Parameters<typeof answer>[1];
 const scheduled: (() => Promise<void>)[] = [];
 const later = (work: () => Promise<void>) => { scheduled.push(work); };
@@ -62,7 +62,7 @@ test("arguments that do not fit are refused before anything is created", async (
     ["an empty title", { instruction: "make a page", title: "  " }, /"title" is empty/],
     ["eleven URLs", { instruction: "make a page", urls: urls(11) }, /urls/],
     ["six URLs and five files", { instruction: "make a page", urls: urls(6), file_ids: ["a", "b", "c", "d", "e"] }, /at most 10 files and URLs together; this call has 11/],
-    ["a file path instead of a URL", { instruction: "make a page", urls: ["/home/me/report.pdf"] }, /is not an http\(s\) URL/],
+    ["a file path instead of a URL", { instruction: "make a page", urls: ["/tmp/report.pdf"] }, /is not an http\(s\) URL/],
     ["a URL that is not http", { instruction: "make a page", urls: ["ftp://example.com/a.pdf"] }, /is not an http\(s\) URL/],
     ["an unknown theme", { instruction: "make a page", theme: "no-such-theme" }, /Unknown theme/],
   ];

@@ -41,11 +41,20 @@ test("truncates past maxCells and sets truncated", () => {
   assert.equal(readSheets(data)[0].truncated, false);
 });
 
-test("drops error and empty cells, reads csv", () => {
-  const [s] = readSheets(book((ws) => { ws.A1 = { t: "e", v: 7 }; ws.A2 = { t: "s", v: "  " }; ws.A3 = { t: "s", v: "ok" }; }));
+test("drops empty cells, reads csv", () => {
+  const [s] = readSheets(book((ws) => { ws.A2 = { t: "s", v: "  " }; ws.A3 = { t: "s", v: "ok" }; }));
   assert.deepEqual(Object.keys(s.cells), ["A3"]);
   const [c] = readSheets("月,额\n9月,1234.5\n");
   assert.equal(c.cells.B2.v, 1234.5);
+});
+
+test("an error value is kept as the text the sheet shows, in a workbook and in a csv", () => {
+  const [s] = readSheets(book((ws) => { ws.A1 = { t: "e", v: 42 }; ws.B1 = { t: "e", v: 7, f: "1/0" }; ws.C1 = { t: "n", v: 5 }; }));
+  const [c] = readSheets("#N/A,#DIV/0!,5\n");
+  for (const { cells } of [s, c]) {
+    assert.deepEqual([cells.A1, cells.B1], [{ v: "#N/A", w: "#N/A", t: "s" }, { v: "#DIV/0!", w: "#DIV/0!", t: "s" }]);
+    assert.equal(cells.C1.v, 5);
+  }
 });
 
 test("sheetsToPrompt writes one line per row", () => {

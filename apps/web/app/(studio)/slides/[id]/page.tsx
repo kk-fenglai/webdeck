@@ -31,7 +31,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const m = await requireProject(id);
   // the title is content too: only people who may open the slides see them
   const allowed = m?.deck.kind === "slides" && (await levelFor(m.user.id, m.org.id, m.deck));
-  return { title: allowed ? m.deck.title : "WebDeck" };
+  return { title: allowed ? m.deck.title : "Allpage" };
 }
 
 export default async function SlidesPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -114,7 +114,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
           actions={{ publish: publishSlides.bind(null, deck.id, publishMark(deck.markdown, data)), revoke: revokeSlidesLink }} canManage={access.level === "manage"} />,
         analytics: <AnalyticsPanel deck={deck} pub={pub ?? null} slideTitles={titled?.slideTitles ?? []} />,
         languages: <TranslationsPanel deck={deck} pub={pub ?? null} translations={translations} publishedLangs={publishedLangs}
-          msg={{ done: initialQuery.done, error: initialQuery.tab === "languages" ? errorInUrl(initialQuery.error) : null }} />,
+          msg={{ done: initialQuery.done, untranslated: initialQuery.untranslated, error: initialQuery.tab === "languages" ? errorInUrl(initialQuery.error) : null }} />,
       } : null}
     />
   );

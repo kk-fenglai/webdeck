@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { decks, events, notifications, publications, users, visitors, visits } from "@/lib/db/schema";
+import { levelsFor } from "@/lib/slides/permissions";
 
 /**
  * Which open of its device a visit is, counted in the database, so it holds however few visits are loaded. For queries
@@ -56,8 +57,13 @@ export async function pageAnalytics(publicationId: string) {
   return { summary: { ...summary, totalDwell: Number(summary.totalDwell) }, recent };
 }
 
-/** Org-wide numbers for the admin dashboard: this week's sent / opened / unopened per rep + a live feed. */
-export async function orgDashboard(orgId: string, since: Date) {
+/** The dashboard's numbers, over the slides this member may open: for an admin, all of the company's. */
+export async function orgDashboard(orgId: string, userId: string, since: Date) {
+  const slides = await db.select({ id: decks.id, orgId: decks.orgId, ownerId: decks.ownerId, kind: decks.kind, departmentId: decks.departmentId, visibility: decks.visibility })
+    .from(decks).where(and(eq(decks.orgId, orgId), eq(decks.kind, "slides")));
+  const levels = await levelsFor(userId, orgId, slides);
+  const mayOpen = inArray(decks.id, slides.filter((d) => levels.get(d.id)).map((d) => d.id));
+
   const sent = await db.select({
     ownerId: decks.ownerId, ownerName: users.name, ownerEmail: users.email,
     deckId: decks.id, title: decks.title, customer: decks.customerName, publicationId: publications.id, publishedAt: publications.publishedAt,
@@ -66,7 +72,7 @@ export async function orgDashboard(orgId: string, since: Date) {
   }).from(publications)
     .innerJoin(decks, eq(decks.id, publications.deckId))
     .innerJoin(users, eq(users.id, decks.ownerId))
-    .where(and(eq(publications.orgId, orgId), eq(decks.kind, "slides"), gte(publications.publishedAt, since)))
+    .where(and(mayOpen, gte(publications.publishedAt, since)))
     .orderBy(desc(publications.publishedAt));
 
   const byRep = new Map<string, { name: string; sent: number; opened: number; unopened: number }>();
@@ -78,12 +84,12 @@ export async function orgDashboard(orgId: string, since: Date) {
   const feed = await db.select({ visit: visits, visitor: visitors, number: visitNumber, title: decks.title, customer: decks.customerName, deckId: decks.id, owner: users.name })
     .from(visits).innerJoin(publications, eq(publications.id, visits.publicationId)).innerJoin(decks, eq(decks.id, publications.deckId)).innerJoin(users, eq(users.id, decks.ownerId))
     .innerJoin(visitors, eq(visitors.id, visits.visitorId))
-    .where(and(eq(publications.orgId, orgId), eq(decks.kind, "slides"))).orderBy(desc(visits.startedAt)).limit(20);
+    .where(mayOpen).orderBy(desc(visits.startedAt)).limit(20);
 
   const [totals] = await db.select({
     decks: sql<number>`count(*)::int`,
     published: sql<number>`count(*) filter (where ${decks.status} = 'published')::int`,
-  }).from(decks).where(and(eq(decks.orgId, orgId), eq(decks.kind, "slides")));
+  }).from(decks).where(mayOpen);
 
   return { sent, byRep: [...byRep.values()].sort((a, b) => b.sent - a.sent), feed, totals };
 }

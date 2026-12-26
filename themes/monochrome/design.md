@@ -1,6 +1,6 @@
 # Monochrome（象牙账本）设计规范
 
-来源：beautiful-html-templates 的 "Monochrome (Ivory Ledger)"，MIT 许可。这里是 WebDeck 版本：1280×720 固定画布，只给 Markdown 产出的元素上样式，链接默认打开网页形式（见第 8 节）。
+来源：beautiful-html-templates 的 "Monochrome (Ivory Ledger)"，MIT 许可。这里是 Allpage 版本：1280×720 固定画布，只给 Markdown 产出的元素上样式，链接默认打开网页形式（见第 8 节）。
 
 ## 1. 概述
 

@@ -1,26 +1,28 @@
-// Getting a user into an org: their company's, their own personal one, or a colleague's by invite.
+// Getting a user into an org: their company's, their own personal one, or a colleague's by invite. And out of one.
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { withTransaction, type Db, type Tx } from "@/lib/db";
-import { decks, invites, knowledgeFiles, members, orgs, productCards, users } from "@/lib/db/schema";
+import { apiTokens, deckPermissions, decks, departmentMembers, departments, invites, knowledgeFiles, members, notifyChannels, orgs, productCards, users } from "@/lib/db/schema";
 import { UNNAMED_SPACE } from "@/lib/author";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
+import { normalizeEmail } from "@/lib/account";
 import { orgSlugFrom } from "@/lib/ids";
+import { findInvite } from "@/lib/invites";
 import type { Lang } from "@/lib/i18n/core";
 
 /** What a new org is: a company with a name, or one person who works without a company. */
 export type NewWorkspace = { kind: "company"; name: string; publicName: string } | { kind: "personal"; lang: Lang };
 
 /**
- * The name of a personal space. Readers see it where a company's name would be (link previews, the password page), so
- * without the person's name it is a neutral one, never the email.
+ * The name of a personal space. Its readers see it where a company's name would be (link previews, the password page).
+ * Without the person's name it is the one that stands for none, never the email, and readers do not get it (senderOf).
  */
 export function personalSpaceName(userName: string | null, lang: Lang): string {
   return userName?.trim() || UNNAMED_SPACE[lang];
 }
 
-/** Everything that puts a user into an org runs under the user's row lock, so repeated clicks take turns. */
+/** Everything that puts a user into an org, or takes them out, runs under the user's row lock, so repeated clicks take turns. */
 async function lockUser(tx: Tx, userId: string) {
-  const [u] = await tx.select({ name: users.name }).from(users).where(eq(users.id, userId)).for("update");
+  const [u] = await tx.select({ id: users.id, email: users.email, name: users.name }).from(users).where(eq(users.id, userId)).for("update");
   if (!u) throw new Error("user not found");
   return u;
 }
@@ -43,12 +45,15 @@ export async function createWorkspace(userId: string, myName: string, space: New
   });
 }
 
-/** Joins the org of an open invite and returns its id. Null when the invite is unknown or already used. */
+/** Joins the org of an invite and returns its id, also for someone who is in it already, whose invite stays as it is. Null when they cannot use it. */
 export async function acceptInvite(userId: string, token: string, myName: string): Promise<string | null> {
   return withTransaction(async (tx) => {
-    await lockUser(tx, userId);
-    const [inv] = await tx.select().from(invites).where(and(eq(invites.token, token), isNull(invites.acceptedAt))).for("update");
-    if (!inv) return null;
+    const user = await lockUser(tx, userId);
+    const found = await findInvite(tx, token, user, true);
+    if (found.state === "member") return found.org.id;
+    if (found.state !== "ok") return null;
+    const { inv } = found;
+    await clearLeftovers(tx, inv.orgId, userId);
     await tx.insert(members).values({ orgId: inv.orgId, userId, role: inv.role }).onConflictDoNothing();
     await tx.update(invites).set({ acceptedAt: new Date() }).where(eq(invites.id, inv.id));
     if (myName) {
@@ -75,6 +80,36 @@ async function leaveUnusedPersonalSpace(tx: Tx, userId: string, joinedOrgId: str
     await tx.select({ id: members.id }).from(members).where(and(eq(members.orgId, own.id), ne(members.userId, userId))).limit(1),
   ].some((rows) => rows.length > 0);
   if (!used) await tx.delete(members).where(and(eq(members.orgId, own.id), eq(members.userId, userId)));
+}
+
+/**
+ * Takes a member out of an org, with all they had there as that member and the open invites to their address. Their
+ * projects stay theirs, and so does the rest in other orgs.
+ */
+export async function leaveOrg(orgId: string, memberId: string): Promise<void> {
+  await withTransaction(async (tx) => {
+    const here = and(eq(members.id, memberId), eq(members.orgId, orgId));
+    const [member] = await tx.select({ userId: members.userId }).from(members).where(here);
+    if (!member) return;
+    const user = await lockUser(tx, member.userId);
+    const [gone] = await tx.delete(members).where(here).returning({ id: members.id });
+    if (!gone) return;
+    await clearLeftovers(tx, orgId, user.id);
+    await tx.delete(invites).where(and(eq(invites.orgId, orgId), isNull(invites.acceptedAt), sql`lower(trim(${invites.email})) = ${normalizeEmail(user.email ?? "")}`));
+  });
+}
+
+/**
+ * What someone has in an org beside their membership: access tokens, departments, grants and own alerts. Cleared when they
+ * leave, and again before they come back, for what was made at the moment they left.
+ */
+async function clearLeftovers(tx: Tx, orgId: string, userId: string): Promise<void> {
+  await tx.update(apiTokens).set({ revokedAt: new Date() }).where(and(eq(apiTokens.orgId, orgId), eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt)));
+  await tx.delete(departmentMembers).where(and(eq(departmentMembers.userId, userId),
+    inArray(departmentMembers.departmentId, tx.select({ id: departments.id }).from(departments).where(eq(departments.orgId, orgId)))));
+  await tx.delete(deckPermissions).where(and(eq(deckPermissions.principalKind, "user"), eq(deckPermissions.principalId, userId),
+    inArray(deckPermissions.deckId, tx.select({ id: decks.id }).from(decks).where(eq(decks.orgId, orgId)))));
+  await tx.delete(notifyChannels).where(and(eq(notifyChannels.orgId, orgId), eq(notifyChannels.userId, userId)));
 }
 
 /** A personal space is signed with its person's name, so it follows a change of that name made in any space. */

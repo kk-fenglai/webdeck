@@ -97,7 +97,7 @@ else if(d.type==="wd:lang"){if(LANGS.indexOf(d.lang)>=0)location.assign(location
 const NAMES = /<title>[^<]*<\/title>|<meta (?:name|property)="(?:description|og:[a-z_]+)" content="[^"]*">/g;
 
 /**
- * The page a reader gets: WebDeck's own, with the slides in a sandboxed frame that fills it. The document is part of the
+ * The page a reader gets: Allpage's own, with the slides in a sandboxed frame that fills it. The document is part of the
  * page rather than at an address of its own, so it costs no second request and there is nothing else to open.
  * Fullscreen is allowed to any origin ("*"): the frame has none, and WebKit and Firefox refuse it when only its own is named.
  * `end` goes last into the slides' document, `head` into the page around it; both are built by the server.

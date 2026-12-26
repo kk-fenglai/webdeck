@@ -1,9 +1,10 @@
 // Buyer-facing gate pages (password / email / expired / revoked): a plain cover in the publisher's brand colour,
-// Chinese first with English beneath.
+// Chinese first with English beneath. `company` is null for a space nobody has named (senderOf).
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 
 import type { DeckKind } from "@/lib/kinds";
 import { gateToken } from "@/lib/crypto";
+import { tooManyTries } from "@/lib/too-many-tries";
 
 /** What the link opens, in English, in Chinese, and in Chinese with its measure word. */
 const NOUN: Record<DeckKind, [string, string, string]> = {
@@ -48,7 +49,7 @@ export function gatePalette(brand?: string) {
 /** Chinese as the main line, English beneath it (or beside it, inline) in a smaller, quieter face. */
 const bi = (zh: string, en: string) => `${zh}<span class="en" lang="en">${en}</span>`;
 
-function shell(title: string, company: string, body: string, brand?: string) {
+function shell(title: string, company: string | null, body: string, brand?: string) {
   const c = gatePalette(brand);
   return `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="theme-color" content="${c.bg}"><title>${esc(title)}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600&display=swap" rel="stylesheet">
@@ -77,6 +78,7 @@ input:focus{outline:none;border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)
 input[aria-invalid=true]{border-color:var(--ink);border-width:2px;padding:0 13px}
 .err{display:flex;align-items:baseline;flex-wrap:wrap;gap:0 2px;margin:-8px 0 20px;font-size:14px;font-weight:500}
 .err::before{content:"!";flex:none;align-self:center;display:inline-grid;place-items:center;width:18px;height:18px;margin-right:8px;border-radius:50%;background:var(--ink);color:var(--bg);font-size:12px;font-weight:600;line-height:1}
+.err.long{display:grid;grid-template-columns:auto 1fr}.err.long::before{align-self:start;margin-top:2px}.err.long .en{grid-column:2;margin:0}
 button{display:inline-flex;align-items:baseline;justify-content:center;min-width:132px;height:48px;padding:13px 24px 0;border:0;border-radius:6px;background:var(--ink);color:var(--bg);font:inherit;font-size:15px;font-weight:600;line-height:1.4;cursor:pointer;transition:box-shadow .15s}
 button .en{font-weight:400}
 button:hover{box-shadow:0 0 0 3px var(--line)}
@@ -87,24 +89,27 @@ button:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 @media (forced-colors:active){input:focus{outline:2px solid Highlight;outline-offset:2px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
-<header><div class="wrap"><p class="org">${esc(company)}</p></div></header>
+<header><div class="wrap"><p class="org">${esc(company ?? "Allpage")}</p></div></header>
 <main><div class="wrap">${body}</div></main>
 </body></html>`;
 }
 
-export function passwordGate(opts: { title: string; company: string; brand?: string; error?: boolean; kind?: DeckKind }) {
+/** Leaves the title out: it may name the customer, and whoever has the link sees this page. */
+export function passwordGate(opts: { company: string | null; brand?: string; error?: boolean; wait?: number | null; kind?: DeckKind }) {
   const [en, zh] = NOUN[opts.kind ?? "slides"];
-  const err = opts.error ? ' aria-invalid="true" aria-describedby="gate-err"' : "";
-  return shell(opts.title, opts.company, `
-<h1>${esc(opts.title)}</h1>
-<p class="lead">${bi(`此${zh}需要密码查看。`, `This ${en} is password protected.`)}</p>
+  const says = opts.wait ? bi(tooManyTries("zh", opts.wait, "ask"), tooManyTries("en", opts.wait, "ask")) : opts.error ? bi("密码不正确", "Wrong password") : null;
+  const err = says ? ' aria-invalid="true" aria-describedby="gate-err"' : "";
+  const heading = `受密码保护的${zh}`;
+  return shell(heading, opts.company, `
+<h1>${bi(heading, `Password-protected ${en}`)}</h1>
+<p class="lead">${bi("请输入发送者给你的密码。", "Enter the password the sender gave you.")}</p>
 <form method="post"><input type="hidden" name="kind" value="password">
 <label for="gate-pw">${bi("密码", "Password")}</label><input id="gate-pw" type="password" name="password" autocomplete="current-password" autofocus required${err}>
-${opts.error ? `<p class="err" id="gate-err" role="alert">${bi("密码不正确", "Wrong password")}</p>` : ""}
+${says ? `<p class="err${opts.wait ? " long" : ""}" id="gate-err" role="alert">${says}</p>` : ""}
 <button type="submit">${bi("打开", "Open")}</button></form>`, opts.brand);
 }
 
-export function emailGate(opts: { title: string; company: string; brand?: string; error?: boolean; kind?: DeckKind }) {
+export function emailGate(opts: { title: string; company: string | null; brand?: string; error?: boolean; kind?: DeckKind }) {
   const [en, zh] = NOUN[opts.kind ?? "slides"];
   const err = opts.error ? ' aria-invalid="true" aria-describedby="gate-err"' : "";
   return shell(opts.title, opts.company, `
@@ -114,7 +119,9 @@ export function emailGate(opts: { title: string; company: string; brand?: string
 <label for="gate-em">${bi("工作邮箱", "Work email")}</label><input id="gate-em" type="email" name="email" placeholder="you@company.com" autocomplete="email" autofocus required${err}>
 ${opts.error ? `<p class="err" id="gate-err" role="alert">${bi("请输入有效邮箱", "Please enter a valid email")}</p>` : ""}
 <button type="submit">${bi("继续", "Continue")}</button></form>
-<p class="note">${bi(`邮箱仅提供给 ${esc(opts.company)}，用于与您联系。`, `Your email is shared only with ${esc(opts.company)} so they can follow up.`)}</p>`, opts.brand);
+<p class="note">${opts.company
+    ? bi(`邮箱仅提供给 ${esc(opts.company)}，用于与您联系。`, `Your email is shared only with ${esc(opts.company)} so they can follow up.`)
+    : bi("邮箱只给发这份内容的人和他的团队，用于与您联系。", "Your email is shared only with the person who sent this page and their team, so they can follow up.")}</p>`, opts.brand);
 }
 
 /** Why a publication's link no longer serves anything, or null while it is live. */
@@ -124,7 +131,7 @@ export function closedReason(pub: { revokedAt: Date | null; expiresAt: Date | nu
   return null;
 }
 
-export function unavailable(opts: { company: string; brand?: string; reason: "expired" | "revoked" | "missing"; kind?: DeckKind }) {
+export function unavailable(opts: { company: string | null; brand?: string; reason: "expired" | "revoked" | "missing"; kind?: DeckKind }) {
   const [en, zh, thisZh] = NOUN[opts.kind ?? "slides"];
   const [msgZh, msgEn] = { expired: ["此链接已过期", "This link has expired"], revoked: [`此${zh}已被发布者撤回`, `This ${en} is no longer available`], missing: [`找不到${thisZh}`, `We couldn't find this ${en}`] }[opts.reason];
   return shell(msgZh, opts.company, `

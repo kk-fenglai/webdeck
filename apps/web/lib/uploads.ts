@@ -5,7 +5,7 @@ import { nameOfKey, newKey, ownsKey, signPut, UPLOAD_TTL_MS, type UploadRequest 
 
 export type UploadTicket = { key: string; url: string; method: "PUT"; headers: Record<string, string> };
 
-/** Where to send a file: object storage directly when it is configured, else WebDeck's own upload route. */
+/** Where to send a file: object storage directly when it is configured, else Allpage's own upload route. */
 export async function startUpload(orgId: string, r: UploadRequest): Promise<UploadTicket> {
   const key = newKey(orgId, r.name);
   const type = r.type || "application/octet-stream";

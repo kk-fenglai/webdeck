@@ -1,12 +1,12 @@
 # Signal design specification
 
-Adapted from the Signal template in [beautiful-html-templates](https://github.com/zarazhangrui/beautiful-html-templates) (MIT, see `../NOTICE`). The upstream is a viewport-fluid 1920×1080 deck with its own HTML components. This version keeps its design language and maps it onto the elements WebDeck Markdown produces, on a fixed 1280×720 canvas, with a scrolling web form (section 8).
+Adapted from the Signal template in [beautiful-html-templates](https://github.com/zarazhangrui/beautiful-html-templates) (MIT, see `../NOTICE`). The upstream is a viewport-fluid 1920×1080 deck with its own HTML components. This version keeps its design language and maps it onto the elements Allpage Markdown produces, on a fixed 1280×720 canvas, with a scrolling web form (section 8).
 
 ## 1. Overview
 
 Signal is a briefing, not a pitch. It should look like a quarterly review from a serious publication or a document an institution sends to a board: sober, ruled, and quietly expensive. Two surfaces carry the deck. Deep navy is for the moments that speak (the cover and statement slides). Bone paper is for the slides that are read (anything with lists or tables). One antique gold connects them, and it appears only as a 36px rule, a list mark, or an italic emphasis inside a sentence. Typography carries the authority: a serif voice for headlines, a plain grotesque for substance, a mono for metadata. Nothing has a shadow, a radius, or a gradient.
 
-**Why navy for `.cover` and `.center` only.** Upstream alternates surfaces freely, but WebDeck has no per-slide surface class, and a customer proposal is mostly tables and lists that must be legible on screen and in print. So the rule is fixed by layout: navy where the deck speaks in one voice (cover, quote, closing call to action), bone where the reader works. A typical proposal opens navy, reads on bone, breaks once on navy for the customer quote, and closes on navy. That rhythm comes free from the layout classes the author already uses.
+**Why navy for `.cover` and `.center` only.** Upstream alternates surfaces freely, but Allpage has no per-slide surface class, and a customer proposal is mostly tables and lists that must be legible on screen and in print. So the rule is fixed by layout: navy where the deck speaks in one voice (cover, quote, closing call to action), bone where the reader works. A typical proposal opens navy, reads on bone, breaks once on navy for the customer quote, and closes on navy. That rhythm comes free from the layout classes the author already uses.
 
 ## 2. Colours
 
@@ -38,7 +38,7 @@ Gold never fills a region and never colours a body paragraph. There is no second
 | Substance: `p`, `li`, `td` | `"DM Sans", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif` | 400, `strong` 600 |
 | Metadata: `h3`, `th`, folio, `.wd-src`, counter | `"IBM Plex Mono", "Noto Sans SC", ui-monospace, Menlo, monospace` | 500, uppercase, 0.14 to 0.16em |
 
-Scale on the 1280×720 canvas. Upstream body (1.05vw) would be 13px here, too small for a deck that is read on a laptop, so body and table sizes are raised for the reading density WebDeck defaults to.
+Scale on the 1280×720 canvas. Upstream body (1.05vw) would be 13px here, too small for a deck that is read on a laptop, so body and table sizes are raised for the reading density Allpage defaults to.
 
 | Element | Size / line height |
 | --- | --- |

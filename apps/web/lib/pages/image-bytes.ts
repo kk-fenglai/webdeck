@@ -1,4 +1,4 @@
-// Page images are served from WebDeck's own origin, so only raster types get in: an SVG (or anything a browser could
+// Page images are served from Allpage's own origin, so only raster types get in: an SVG (or anything a browser could
 // render as a document) would run its scripts with the viewer's cookies.
 import { UserError } from "@/lib/errors";
 import { fetchPublic, type FetchOptions } from "@/lib/net/public-fetch";

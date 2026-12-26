@@ -1,6 +1,6 @@
-# WebDeck 主题库
+# Allpage 主题库
 
-这里是 WebDeck 全部主题的来源。每个主题有三份文件，用途和读取时机不同：
+这里是 Allpage 全部主题的来源。每个主题有三份文件，用途和读取时机不同：
 
 | 文件 | 内容 | 谁读、什么时候读 |
 | --- | --- | --- |
@@ -9,7 +9,7 @@
 | `<slug>/design.md` | 完整设计规范 | 主题选定以后才读，而且只读这一个 |
 | `<slug>/theme.css` | 主题的样式 | 构建时只内联当前方案选中的那一个 |
 
-设计方法来自 [frontend-slides](https://github.com/zarazhangrui/frontend-slides) 和它的模板库 [beautiful-html-templates](https://github.com/zarazhangrui/beautiful-html-templates)，两者都是 MIT 许可，版权声明见 `NOTICE`。我们搬的是方法和设计语言，不是它的固定 16:9 画布：WebDeck 在手机上会变成文章模式，这是我们自己的取舍。
+设计方法来自 [frontend-slides](https://github.com/zarazhangrui/frontend-slides) 和它的模板库 [beautiful-html-templates](https://github.com/zarazhangrui/beautiful-html-templates)，两者都是 MIT 许可，版权声明见 `NOTICE`。我们搬的是方法和设计语言，不是它的固定 16:9 画布：Allpage 在手机上会变成文章模式，这是我们自己的取舍。
 
 ## 一、渐进读取
 
@@ -25,7 +25,7 @@
 - 三张的搭配是：1 个稳妥的，1 个有个性的，1 个和前两个形成对比的。正式场合（董事会、法务、医疗、投资人更新、政府采购）三张整体收敛，对比项也要显得权威，而不是花哨。
 - 预览必须是这份方案真正的第一页，用真实标题和客户名。
 - 预览上绝不出现内部字样：模板名、slug、"方案 A/B/C"、"预览"、文件名、路径，以及"稳妥选项""大胆一点"这类需求备注。主题名只出现在界面的说明文字里，不出现在页面上。
-- WebDeck 的内容和样式是分开的，三张预览就是同一份 Markdown 的封面套三个主题，不需要再调用模型。
+- Allpage 的内容和样式是分开的，三张预览就是同一份 Markdown 的封面套三个主题，不需要再调用模型。
 
 ## 三、两种信息密度
 
@@ -78,7 +78,7 @@ AI 生成的设计会自动滑向最常见的选择，看多了就是一眼能�
 
 ## 六、`design.md` 的结构
 
-照上游的结构写，内容换成 WebDeck 的版本：
+照上游的结构写，内容换成 Allpage 的版本：
 
 1. 概述：这个主题的设计主张，一段话。
 2. 颜色：色板和每个颜色的用途。
