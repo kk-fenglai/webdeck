@@ -47,6 +47,8 @@ export function done(expected: number) {
 
 /** A picture of the page once two in a row are the same: fading in takes longer on a busy machine. */
 export async function still(page: Page): Promise<Buffer> {
+  // when "2 / 4" becomes "3 / 4" the browser paints part of it again, and a pixel at a digit depends on what was painted before: paint it afresh
+  for (const v of ["hidden", ""]) { await page.evaluate((v) => { document.querySelector<HTMLElement>(".wd-counter")!.style.visibility = v; }, v); await page.waitForTimeout(50); }
   let last = await page.screenshot();
   for (let i = 0; i < 20; i++) { await page.waitForTimeout(60); const now = await page.screenshot(); if (now.equals(last)) return now; last = now; }
   return last;
@@ -58,3 +60,16 @@ export const differ = (page: Page, a: Buffer, b: Buffer) => page.evaluate(async 
   for (let i = 0; i < d[0].data.length; i++) { const by = Math.abs(d[0].data[i] - d[1].data[i]); if (by) { n++; most = Math.max(most, by); const x = (i >> 2) % w, y = Math.floor((i >> 2) / w); x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } }
   return `${n} values by up to ${most}, x ${x0}-${x1}, y ${y0}-${y1}`;
 }, [a.toString("base64"), b.toString("base64")]);
+
+/** Which of the pictures `shoot` takes of the page before and of the page now are never the same, taken up to five times each. What has
+ * really changed is different every time. */
+export async function changed(shoot: (old: boolean) => Promise<Buffer[]>, blank: () => Promise<Page>): Promise<string> {
+  const old: Buffer[][] = [], now: Buffer[][] = [];
+  for (let round = 0; ; round++) {
+    old.push(await shoot(true)); now.push(await shoot(false));
+    const left = old[0].findIndex((_, i) => !old.some((o) => now.some((n) => o[i].equals(n[i]))));
+    if (left < 0) { if (round) console.log(`  the same in round ${round + 1}`); return ""; }
+    if (round < 4) continue;
+    const p = await blank(), said = `picture ${left + 1} of ${old[0].length}: ${await differ(p, old[4][left], now[4][left])}`; await p.close(); return said;
+  }
+}

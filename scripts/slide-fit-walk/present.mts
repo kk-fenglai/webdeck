@@ -1,6 +1,6 @@
 // Temporary: presenting slides that do not fit, in a real browser.  present.mts [chromium|firefox|webkit] [theme ...]   SCREEN=lying, ONLY=split: that one alone   OLD=1: the runtime before this branch, which must fail.
 import type { Page } from "playwright-core";
-import { before, build, check, done, launch, show, THEMES, type Engine } from "./lib.mts";
+import { before, build, changed, check, done, launch, show, still, THEMES, type Engine } from "./lib.mts";
 import { deck, FITS, LONG } from "./decks.mts";
 
 const KINDS = LONG.filter(([name]) => !process.env.ONLY || name === process.env.ONLY);
@@ -56,15 +56,17 @@ const reads = async (theme: string, lang: string, screen: string, viewport: { wi
 
 // what fits is as it was: the same presses and, to the pixel, the same picture
 const same = async (theme: string) => {
-  const html = build(deck([...FITS(false), LONG[6][1](false).split("\n").slice(0, 8).join("\n")], false), theme, "en"), shots: Buffer[][] = [];
-  for (const h of [before(html), html]) for (const viewport of [SCREENS.desktop, SCREENS.phone]) {
-    const page = await browser.newPage({ viewport }), got: Buffer[] = [];
-    await show(page, h.replace("</head>", "<style>*,*::before,*::after{transition:none!important}</style></head>"), "?mode=present");
-    for (let n = 0; n < 14; n++) { await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); got.push(await page.screenshot()); await page.keyboard.press(n < 10 ? "PageDown" : "PageUp"); }
-    shots.push(got); await page.close();
-  }
+  const html = build(deck([...FITS(false), LONG[6][1](false).split("\n").slice(0, 8).join("\n")], false), theme, "en").replace("</head>", "<style>*,*::before,*::after{transition:none!important}</style></head>");
   expected += 2;
-  for (const v of [0, 1]) { const other = shots[v].findIndex((a, n) => !a.equals(shots[v + 2][n])); says(`${theme} ${v ? "phone" : "desktop"}: what fits looks and turns as before`, other < 0, `press ${other}`); }
+  for (const viewport of [SCREENS.desktop, SCREENS.phone]) {
+    const said = await changed(async (old) => {
+      const page = await browser.newPage({ viewport }), got: Buffer[] = [];
+      await show(page, old ? before(html) : html, "?mode=present");
+      for (let n = 0; n < 14; n++) { got.push(await still(page)); await page.keyboard.press(n < 10 ? "PageDown" : "PageUp"); }
+      await page.close(); return got;
+    }, () => browser.newPage());
+    says(`${theme} ${viewport === SCREENS.phone ? "phone" : "desktop"}: what fits looks and turns as before`, !said, said);
+  }
 };
 const jobs = themes.flatMap((theme) => [
   ...(theme === "light" ? ["zh-CN", "en"] : ["en"]).flatMap((lang) => Object.entries(SCREENS).filter(([name]) => !process.env.SCREEN || process.env.SCREEN === name).map(([screen, viewport]) => () => reads(theme, lang, screen, viewport))),

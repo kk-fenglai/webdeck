@@ -1,5 +1,5 @@
 // Temporary: long columns under a title, in every theme and both languages, and columns that fit against the commit BEFORE.  columns.mts [chromium|firefox|webkit] [theme ...]
-import { before, build, check, differ, done, launch, show, still, THEMES, type Engine } from "./lib.mts";
+import { before, build, changed, check, done, launch, show, still, THEMES, type Engine } from "./lib.mts";
 import { deck } from "./decks.mts";
 const [engine = "chromium", ...only] = process.argv.slice(2), themes = only.length ? only : THEMES, b = await launch(engine as Engine);
 const li = (n: number, zh: boolean) => Array.from({ length: n }, (_, i) => (zh ? `- 第 ${i + 1} 条：交货以前先做一次出厂检验` : `- Point ${i + 1}: every order is inspected before it leaves the factory`)).join("\n");
@@ -11,11 +11,8 @@ const jobs = themes.flatMap((theme) => [true, false].map((zh) => async () => {
   const got = await p.evaluate(() => [...document.querySelectorAll<HTMLElement>(".slide.split")].map((s) => { const r = document.createRange(), h = s.querySelector("h2")!; r.selectNodeContents(h); const t = [...r.getClientRects()], cols = [...s.querySelectorAll(".col")].map((c) => { const q = document.createRange(); q.selectNodeContents(c.querySelector("h3")!); return q.getBoundingClientRect().top; }); return { long: s.classList.contains("wd-long"), lines: new Set(t.map((x) => Math.round(x.top))).size, gap: Math.min(...cols.filter((_, i) => !(getComputedStyle(s.querySelectorAll(".col")[i]).gridRowStart === "1")).map((c) => c - h.getBoundingClientRect().bottom)) }; }));
   got.forEach((g, i) => check(`${theme} ${zh ? "zh" : "en"} ${["left", "right", "both"][i >> 1]}, title ${i % 2 + 1}: the columns start below the title`, g.long && g.gap >= 0 && (i % 2 === 0 || g.lines >= 2), g));
   await p.close();
-  const shots: Buffer[] = [];
-  for (const h of [0, 1]) { const q = await b.newPage({ viewport: { width: 1280, height: 720 } }), html = build(deck([split(T(zh)[0], 3, 2, zh), split(T(zh)[1], 1, 2, zh)], zh), theme, zh ? "zh-CN" : "en"); await show(q, h ? before(html) : html, "?mode=present"); for (const n of [2, 3]) { await q.evaluate((n) => (window as any).webdeck.go(n), n); await q.waitForTimeout(350); shots.push(await still(q)); } await q.close(); }
-  const other = shots[0].equals(shots[2]) ? 1 : 0, same = other === 1 && shots[1].equals(shots[3]);
-  let said = ""; if (!same) { const q = await b.newPage(); said = `slide ${other + 2}: ${await differ(q, shots[other], shots[other + 2])}`; await q.close(); }
-  check(`${theme} ${zh ? "zh" : "en"}: columns that fit look as before`, same, said);
+  const said = await changed(async (old) => { const shots: Buffer[] = [], q = await b.newPage({ viewport: { width: 1280, height: 720 } }), html = build(deck([split(T(zh)[0], 3, 2, zh), split(T(zh)[1], 1, 2, zh)], zh), theme, zh ? "zh-CN" : "en"); await show(q, old ? before(html) : html, "?mode=present"); for (const n of [2, 3]) { await q.evaluate((n) => (window as any).webdeck.go(n), n); await q.waitForTimeout(350); shots.push(await still(q)); } await q.close(); return shots; }, () => b.newPage());
+  check(`${theme} ${zh ? "zh" : "en"}: columns that fit look as before`, !said, said);
 }));
 const all = jobs.length * 7;
 await Promise.all([0, 1, 2].map(async () => { for (let j; (j = jobs.shift()); ) await j(); }));
