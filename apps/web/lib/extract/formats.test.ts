@@ -3,17 +3,11 @@ import assert from "node:assert/strict";
 import { format } from "node:util";
 import { sentence } from "../i18n/errors";
 import JSZip from "jszip";
-import * as CFB from "cfb";
 import * as XLSX from "xlsx";
 import { extractContent, extractPages, fillImages, imageMarker, readablePages, UnreadableFile, MAX_IMAGES_PER_FILE } from "./text";
 import { kindFromName, UPLOAD_ACCEPT } from "./formats";
+import { utf8, latin1, utf16le, cat, u16, u32, ole, doc, container, chars, byteText, ppt } from "./office97";
 
-const utf8 = (s: string) => new TextEncoder().encode(s);
-const latin1 = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
-const utf16le = (s: string) => Uint8Array.from(s.split("").flatMap((c) => [c.charCodeAt(0) & 0xff, c.charCodeAt(0) >> 8]));
-const cat = (...parts: (Uint8Array | number[])[]) => Uint8Array.from(parts.flatMap((p) => [...p]));
-const u16 = (n: number) => [n & 0xff, (n >> 8) & 0xff];
-const u32 = (n: number) => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff];
 // "你好，世界" as Windows writes it on a Chinese system
 const GBK_HELLO = [0xc4, 0xe3, 0xba, 0xc3, 0xa3, 0xac, 0xca, 0xc0, 0xbd, 0xe7];
 const joined = (pages: { text: string }[]) => pages.map((p) => p.text).join("\n");
@@ -26,12 +20,6 @@ async function zip(files: Record<string, string | Uint8Array>): Promise<Uint8Arr
   for (const [path, body] of Object.entries(files)) z.file(path, body);
   return z.generateAsync({ type: "uint8array" });
 }
-function ole(streams: Record<string, Uint8Array>): Uint8Array {
-  const cfb = CFB.utils.cfb_new();
-  for (const [name, body] of Object.entries(streams)) CFB.utils.cfb_add(cfb, `/${name}`, Buffer.from(body));
-  return new Uint8Array(CFB.write(cfb, { type: "buffer" }) as Buffer);
-}
-
 test("text: UTF-8, UTF-16 with a byte-order mark and GBK all come out as the same words", async () => {
   assert.equal(await read(utf8("你好，世界"), "a.txt"), "你好，世界");
   assert.equal(await read(cat([0xef, 0xbb, 0xbf], utf8("你好，世界")), "a.txt"), "你好，世界");
@@ -109,36 +97,6 @@ test("password-protected Office files fail with a message that says so", async (
   await fails(odt, "secret.odt", /密码保护/);
 });
 
-/** A Word 97-2003 file: text in the WordDocument stream, and a piece table that says where and in which width. */
-function doc(pieces: { text: string; wide: boolean }[], counts: { body: number; footnotes?: number; headers?: number; textboxes?: number }): Uint8Array {
-  const TEXT_AT = 0x400;
-  const bodies = pieces.map((p) => (p.wide ? utf16le(p.text) : latin1(p.text)));
-  const word = new Uint8Array(TEXT_AT + bodies.reduce((n, b) => n + b.length, 0));
-  const head = new DataView(word.buffer);
-  head.setUint16(0, 0xa5ec, true);
-  head.setUint16(2, 0xc1, true);
-  head.setUint16(0x0a, 0x0200, true);
-  head.setInt32(0x4c, counts.body, true);
-  head.setInt32(0x50, counts.footnotes ?? 0, true);
-  head.setInt32(0x54, counts.headers ?? 0, true);
-  head.setInt32(0x64, counts.textboxes ?? 0, true);
-  const cps = [0], pcds: number[] = [];
-  let at = TEXT_AT;
-  pieces.forEach((p, i) => {
-    word.set(bodies[i], at);
-    cps.push(cps[i] + p.text.length);
-    pcds.push(...u16(0), ...u32(p.wide ? at : ((at * 2) | 0x40000000) >>> 0), ...u16(0));
-    at += bodies[i].length;
-  });
-  const plc = [...cps.flatMap(u32), ...pcds];
-  // a property block comes first in real files, and has to be stepped over
-  const clx = [1, ...u16(2), 0xaa, 0xbb, 2, ...u32(plc.length), ...plc];
-  const table = cat(new Uint8Array(16), clx);
-  head.setUint32(0x1a2, 16, true);
-  head.setUint32(0x1a6, clx.length, true);
-  return ole({ WordDocument: word, "1Table": table });
-}
-
 test("doc and wps: body, footnotes and text boxes are read, headers and field codes are not", async () => {
   const body = "季度总结\rSales were \u0013 HYPERLINK \"http://x\" \u0014up 18%\u0015.\r型号\u0007单价\u0007\u0007";
   const footnote = "\u0002 数据来自财务部\r";
@@ -155,32 +113,6 @@ test("doc and wps: body, footnotes and text boxes are read, headers and field co
     assert.equal(joined(got.pages), want, name);
   }
 });
-
-const rec = (type: number, body: Uint8Array | number[], head = 0) => cat(u16(head), u16(type), u32(body.length), body);
-const container = (type: number, children: Uint8Array[], instance = 0) => rec(type, cat(...children), (instance << 4) | 0xf);
-const chars = (s: string) => rec(0x0fa0, utf16le(s));
-const byteText = (s: string) => rec(0x0fa8, latin1(s));
-
-/** A PowerPoint 97-2003 file saved twice: the first save's copy of slide 1 is still in the stream, and is dead. */
-function ppt(): Uint8Array {
-  const parts: Uint8Array[] = [];
-  const offsets: number[] = [];
-  const put = (r: Uint8Array) => { offsets.push(parts.reduce((n, p) => n + p.length, 0)); parts.push(r); return offsets.at(-1)!; };
-  const slidePersist = (ref: number) => rec(0x03f3, cat(u32(ref), u32(0), u32(0), u32(0), u32(0)));
-  const textbox = (s: string) => container(0xf00d, [chars(s)]);
-  const stale = put(container(0x03ee, [textbox("第一次保存的旧文字")]));
-  const document = put(container(0x03e8, [
-    container(0x0ff0, [byteText("Master title")], 1),
-    container(0x0ff0, [slidePersist(2), chars("产品介绍\r第一行"), slidePersist(3), byteText("Price list")], 0),
-  ]));
-  const slide2 = put(container(0x03ee, [container(0xf002, [textbox("单价 35 元")])]));
-  const firstDir = put(rec(0x1772, cat(u32((3 << 20) | 1), u32(document), u32(stale), u32(slide2))));
-  const firstEdit = put(rec(0x0ff5, cat(u32(0), u32(0), u32(0), u32(firstDir), u32(1), u32(4), u32(0))));
-  const slide1 = put(container(0x03ee, [container(0xf002, [textbox("文本框：全新上市")])]));
-  const lastDir = put(rec(0x1772, cat(u32((1 << 20) | 2), u32(slide1))));
-  const lastEdit = put(rec(0x0ff5, cat(u32(0), u32(0), u32(firstEdit), u32(lastDir), u32(1), u32(4), u32(0))));
-  return ole({ "PowerPoint Document": cat(...parts), "Current User": cat(u16(0), u16(0x0ff6), u32(0x14), u32(0x14), u32(0xe391c05f), u32(lastEdit)) });
-}
 
 test("ppt and dps: one page per slide, in slide order, from the live copy of each slide", async () => {
   for (const name of ["deck.ppt", "deck.dps", "deck.bin"]) {

@@ -1,5 +1,6 @@
 import test, { after, mock } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -11,8 +12,9 @@ import * as XLSX from "xlsx";
 import { buildReader } from "../../scripts/build-reader.mjs";
 import { sentence } from "../i18n/errors";
 import { readApart } from "./apart";
+import { doc, ppt } from "./office97";
 import { READ_LIMITS } from "./read-limits";
-import { extractContent, UnreadableFile } from "./text";
+import { extractContent, fillImages, UnreadableFile, type DocImage } from "./text";
 
 // Limits here are far below the real ones, so that no test needs much memory or time.
 const dir = mkdtempSync(join(tmpdir(), "read-apart-"));
@@ -225,8 +227,13 @@ test("a zip file is read apart whatever stands near its start, and pictures and 
   assert.deepEqual((await readApart(png, "a.png", missing)).images[0].data, png);
 });
 
+/** A picture by a hash of its bytes: a difference between two pictures would be thousands of lines long. */
+const marked = ({ data, ...image }: DocImage) => ({ ...image, sha: createHash("sha256").update(data).digest("hex") });
+
 test("every format reads the same apart as in the site's own process, cell by cell and word by word", async () => {
   const picture = Uint8Array.from({ length: 5000 }, (_, i) => [0x89, 0x50, 0x4e, 0x47][i] ?? 7);
+  const second = Uint8Array.from({ length: 6000 }, (_, i) => [0xff, 0xd8, 0xff][i] ?? 9);
+  const words = "季度总结\r单价 35 元\r";
   const rows = [["日期", "型号", "数量", "单价", "金额", "有货"], ...Array.from({ length: 500 }, (_, i) => [new Date(Date.UTC(2026, i % 12, 1 + (i % 28))), `A-${i}`, i, i / 3, -i * 1.005, i % 2 === 0])];
   const page = "<p>第一章</p><p>正文 &amp; 符号 \u{1F600}</p>";
   const files: [string, Uint8Array | Promise<Uint8Array>][] = [
@@ -234,6 +241,9 @@ test("every format reads the same apart as in the site's own process, cell by ce
     ["a.csv", utf8(rows.map((r) => r.join(",")).join("\n"))], ["a.tsv", utf8("型号\t单价\nA1\t35")], ["export.xls", utf8("<table><tr><td>型号</td></tr><tr><td>35</td></tr></table>")],
     ["empty.xlsx", workbook([])],
     ["a.docx", zipOf({ "word/document.xml": `<w:document><w:body>${"<w:p><w:r><w:t>一段文字，\u2028 有些长。</w:t></w:r></w:p>".repeat(3000)}<w:p><a:blip r:embed="r1"/></w:p></w:body></w:document>`, "word/_rels/document.xml.rels": '<Relationship Id="r1" Target="media/a.png"/>', "word/media/a.png": picture })],
+    // the picture listed last comes first in the text
+    ["two.docx", zipOf({ "word/document.xml": '<w:p><w:t>前</w:t></w:p><w:p><a:blip r:embed="r2"/></w:p><w:p><w:t>中</w:t></w:p><w:p><a:blip r:embed="r1"/></w:p><w:p><w:t>后</w:t></w:p>', "word/_rels/document.xml.rels": '<Relationship Id="r1" Target="media/a.png"/><Relationship Id="r2" Target="media/b.jpeg"/>', "word/media/a.png": picture, "word/media/b.jpeg": second })],
+    ["a.doc", doc([{ text: words, wide: true }], { body: words.length })], ["a.ppt", ppt()],
     ["a.pptx", zipOf({ "ppt/slides/slide1.xml": "<a:p><a:t>第一页</a:t></a:p>", "ppt/slides/slide10.xml": "<a:p><a:t>第十页</a:t></a:p>", "ppt/slides/slide2.xml": '<a:p><a:t>第二页</a:t></a:p><a:blip r:embed="r1"/>', "ppt/slides/_rels/slide2.xml.rels": '<Relationship Id="r1" Target="../media/a.png"/>', "ppt/media/a.png": picture })],
     ["a.odt", zipOf({ mimetype: "application/vnd.oasis.opendocument.text", "content.xml": '<office:body><text:p>一段</text:p><draw:image xlink:href="Pictures/a.png"/></office:body>', "Pictures/a.png": picture })],
     ["a.odp", zipOf({ mimetype: "application/vnd.oasis.opendocument.presentation", "content.xml": "<office:body><draw:page><text:p>一页</text:p></draw:page></office:body>" })],
@@ -246,6 +256,11 @@ test("every format reads the same apart as in the site's own process, cell by ce
     const own = await extractContent(await data, name);
     // as they are stored, which is as JSON
     assert.equal(JSON.stringify([pages, sheets]), JSON.stringify([own.pages, own.sheets]), name);
-    assert.deepStrictEqual(rest, { kind: own.kind, images: own.images, unreadPages: own.unreadPages }, name);
+    assert.deepStrictEqual({ ...rest, images: rest.images.map(marked) }, { kind: own.kind, images: own.images.map(marked), unreadPages: own.unreadPages }, name);
+    assert.ok(pages.length || name === "empty.xlsx", `${name} has something to compare`);
+    if (name !== "two.docx") continue;
+    const seen = new Map(rest.images.map((image) => [image.id, image.mime]));
+    assert.equal(fillImages(pages, seen)[0].text, "前\n[图片：image/jpeg]\n中\n[图片：image/png]\n后");
+    assert.deepEqual(rest.images.map((image) => image.data.length), [second.length, picture.length]);
   }
 });
