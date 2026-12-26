@@ -1,0 +1,94 @@
+# Temporary: walks of the slides for walk/print-background-fix. This branch is never merged.
+# No secrets, no AI and no mail: what is not built here is answered from memory, and the database is this run's own.
+name: split-walk
+
+on:
+  push:
+    branches: [walk/print-background-fix]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: split-walk-${{ github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
+  NEXT_TELEMETRY_DISABLED: 1
+
+jobs:
+  # The steps of check.yml, at the same time.
+  check:
+    strategy: { fail-fast: false, matrix: { what: [build, "types and rules", tests, slides] } }
+    name: ${{ matrix.what }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the walk compares with earlier runtimes
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - &install
+        run: npm ci --no-audit --no-fund
+      - if: matrix.what == 'types and rules'
+        run: |
+          npm run lint:rules -w web || failed=1
+          (cd apps/web && npx next typegen) && npm run typecheck -w web || failed=1
+          npx tsc -p packages/deck --lib es2022,dom || failed=1
+          exit ${failed:-0}
+      - if: matrix.what == 'tests'
+        run: node scripts/ci-tests.mjs
+      # as check.yml does it: it installs the small browser and nothing else. The commit is the one that changed the check.
+      - if: matrix.what == 'slides'
+        run: time node scripts/ci-fit.mjs $(git log -1 --format=%h --no-merges -- scripts/verify-fit.ts)
+      - if: matrix.what == 'build'
+        env: { DATABASE_URL: "postgres://build:build@127.0.0.1:1/none", SKIP_MIGRATE: 1 }
+        run: node packages/deck/scripts/gen-runtime.mjs && git diff --exit-code --stat && cd apps/web && npx next build > /tmp/build.txt 2>&1 || { tail -40 /tmp/build.txt; exit 1; }
+
+  walk:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["themes light dark monochrome", "themes vault signal emerald-editorial", "themes cartesian blue-professional vellum", "themes cobalt-grid biennale-yellow", "export light dark monochrome", "export vault signal emerald-editorial", "export cartesian blue-professional vellum", "export cobalt-grid biennale-yellow", "screen light dark monochrome", "screen vault signal emerald-editorial", "screen cartesian blue-professional vellum", "screen cobalt-grid biennale-yellow", free, click, "chrome signal dark vault free", "chrome vellum emerald-editorial light monochrome", "chrome cartesian blue-professional cobalt-grid biennale-yellow", "firefox signal vault free", "firefox dark vellum", "shots light dark monochrome vault", "shots signal emerald-editorial cartesian blue-professional", "shots cobalt-grid biennale-yellow vellum free-page", break]
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env: { P: "${{ matrix.part }}", BASE: 07d5d3c }
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - name: browser
+        run: |
+          E=$(case "$P" in firefox*) echo firefox chromium;; *) echo chromium;; esac)
+          (sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk poppler-utils xvfb imagemagick && node node_modules/playwright-core/cli.js install --with-deps --no-progress $E) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          node packages/deck/scripts/gen-runtime.mjs; git diff --exit-code --stat; mkdir -p /tmp/shots
+      - if: matrix.part != 'break'
+        run: |
+          export CHROMIUM_PATH=$(find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1)
+          case "$P" in export*|shots*) export EXPORT=1;; esac
+          T=$(echo "${P#* }" | sed 's/free-page//;s/\bfree\b//'); case "$P" in free|click) T=signal;; esac
+          git worktree add -q /tmp/base $BASE; cp -al node_modules /tmp/base/; mkdir -p /tmp/base/scripts/split-walk; cp scripts/split-walk/*.mts /tmp/base/scripts/split-walk/
+          (cd /tmp/base && node packages/deck/scripts/gen-runtime.mjs && TSX_TSCONFIG_PATH=/tmp/base/apps/web/tsconfig.json node --import tsx scripts/split-walk/pf-make.mts /tmp/made/before $T)
+          node --import tsx scripts/split-walk/pf-make.mts /tmp/made/now $T
+          case "$P" in screen*) node --import tsx scripts/split-walk/pf.mts same;; esac
+          time timeout 500 xvfb-run -a -s "-screen 0 1500x950x24" node --import tsx scripts/split-walk/pf.mts $P
+      - if: matrix.part == 'break'
+        run: |
+          export CHROMIUM_PATH=$(find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1)
+          red() { git diff --quiet && { echo "✗ $1: nothing was taken out"; exit 1; }; if node --import tsx scripts/verify-fit.ts light > /tmp/o.txt 2>&1; then echo "✗ $1: still GREEN"; bad=1; else echo "N $1: RED"; grep -a "on paper" /tmp/o.txt; fi; git checkout -q -- apps; }
+          node --import tsx scripts/verify-fit.ts light && echo "N intact: GREEN"
+          sed -i 's/})()<\/script>${PRINT_AS_SHOWN}`;/})()<\/script>`;/' apps/web/lib/slides/frame.ts; red "without the line in slides"
+          sed -i 's/ + PRINT_AS_SHOWN + REPORTER/ + REPORTER/' apps/web/lib/pages/frame.ts; red "without the line in free pages"
+          sed -i 's/print-color-adjust:exact/print-color-adjust:economy/g' apps/web/lib/pages/frame.ts; red "with economy instead of exact"
+          exit ${bad:-0}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && (startsWith(matrix.part, 'shots') || matrix.part == 'click' || startsWith(matrix.part, 'chrome') || startsWith(matrix.part, 'firefox')) }}
+        with: { name: "out ${{ matrix.part }}", path: /tmp/shots, retention-days: 7, if-no-files-found: ignore }
