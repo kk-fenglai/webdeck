@@ -25,7 +25,7 @@ import { errorInUrl, saidNow, sentence } from "@/lib/i18n/errors";
 
 export async function generateMetadata() { return { title: (await getI18n()).t("知识库") }; }
 export const dynamic = "force-dynamic";
-export const maxDuration = 300; // extraction runs in after() of the upload action
+export const maxDuration = 300; // cards are extracted in after() of three actions: importing a web page, extracting again, adding a column back
 
 const KIND: Record<string, string> = { pdf: "PDF", xlsx: "Excel", csv: "CSV", pptx: "PPT", docx: "Word", url: "网页", image: "图片", text: "文本" };
 const STAGE: Record<Stage, string> = { queued: "排队中", extracting: "抽取中…", stopped: "抽取中断", empty: "没有整理出卡片", ready: "已完成", failed: "失败" };
