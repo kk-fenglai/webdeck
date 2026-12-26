@@ -2,11 +2,12 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
-import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { signOut, signsIn } from "@/lib/auth";
-import { db } from "@/lib/db";
+import { replacePassword } from "@/lib/account-password";
+import { db, withTransaction } from "@/lib/db";
 import { members, users } from "@/lib/db/schema";
-import { requireMembership, requireSpace } from "@/lib/tenant";
+import { currentUser, requireMembership, requireSpace, type Membership } from "@/lib/tenant";
 import { renamePersonalSpace } from "@/lib/workspace";
 import { sendEmail } from "@/lib/email";
 import { mailHtml, mailLink } from "@/lib/markup";
@@ -18,9 +19,13 @@ import { errorQuery, msg } from "@/lib/i18n/errors";
 import { loginUrl } from "@/lib/next-path";
 import { appUrl } from "@/lib/urls";
 import { hashUserPassword, verifyUserPassword, PASSWORD_MIN } from "@/lib/password";
+import { mailPasswordLink } from "@/lib/password-mail";
+import { RESET_MINUTES } from "@/lib/password-reset";
 import { accountDoor, tryPassword } from "@/lib/password-tries";
+import { tooManyTries } from "@/lib/too-many-tries";
 import { isEmail, newEmailChange, normalizeEmail } from "@/lib/account";
 import { LANG_COOKIE, parseLang } from "@/lib/i18n/core";
+import { getI18n } from "@/lib/i18n/server";
 
 const PAGE = "/settings/account";
 
@@ -54,31 +59,34 @@ export async function setLanguage(formData: FormData) {
   redirect(`${PAGE}?saved=lang`);
 }
 
-/** Why the current password someone typed does not count: it is wrong, or was wrong too often, here or on the sign-in page. Null when it does, or the account has none. */
-async function currentRefused(email: string | null, u: { passwordHash: string | null; sessionVersion: number | null } | undefined, typed: string): Promise<"wrong" | "wait" | null> {
-  const passwordHash = u?.passwordHash;
-  if (!passwordHash) return null;
-  const tried = await tryPassword(accountDoor(email, u.sessionVersion, await headers()), () => verifyUserPassword(typed, passwordHash));
-  return tried === "right" ? null : tried === "wrong" ? "wrong" : "wait";
+/** The hash of the current password, once what was typed is found to be that password. Else why not: it is wrong, was wrong too often, here or on the sign-in page, or the account has none. */
+async function currentPassword(m: Membership, typed: string): Promise<{ hash: string } | { refused: "wrong" | "wait" | "none" }> {
+  const [u] = await db.select({ passwordHash: users.passwordHash, sessionVersion: users.sessionVersion }).from(users).where(eq(users.id, m.user.id)).limit(1);
+  const hash = u?.passwordHash;
+  if (!hash) return { refused: "none" };
+  const tried = await tryPassword(accountDoor(m.user.email, u.sessionVersion, await headers()), () => verifyUserPassword(typed, hash));
+  return tried === "right" ? { hash } : { refused: tried === "wrong" ? "wrong" : "wait" };
 }
 
 /** The account, if its password is still the one that was just checked: another device or a sign-in link may have ended it meanwhile. */
-const sameSince = (userId: string, passwordHash: string | null | undefined) => and(eq(users.id, userId), passwordHash ? eq(users.passwordHash, passwordHash) : isNull(users.passwordHash));
+const sameSince = (userId: string, checked: { hash: string }) => and(eq(users.id, userId), eq(users.passwordHash, checked.hash));
 
-/** Signs every other device out: their sign-ins were made at an earlier version. */
+/** Signs every other device out: their sign-ins were made at an earlier version. With `revoke` ticked it also revokes the account's access tokens, in every space. */
 export async function setPassword(formData: FormData) {
   const m = await requireMembership();
-  const current = String(formData.get("current") ?? "");
   const password = String(formData.get("password") ?? "");
   const confirm = String(formData.get("confirm") ?? "");
-  const [u] = await db.select({ passwordHash: users.passwordHash, sessionVersion: users.sessionVersion }).from(users).where(eq(users.id, m.user.id)).limit(1);
-  const unchanged = sameSince(m.user.id, u?.passwordHash), refused = await currentRefused(m.user.email, u, current);
-  if (refused) redirect(`${PAGE}?pw=${refused}`);
+  const current = await currentPassword(m, String(formData.get("current") ?? ""));
+  if ("refused" in current) redirect(`${PAGE}?pw=${current.refused}`);
   if (password.length < PASSWORD_MIN) redirect(`${PAGE}?pw=short`);
   if (password !== confirm) redirect(`${PAGE}?pw=mismatch`);
-  const changed = await db.update(users).set({ passwordHash: await hashUserPassword(password), sessionVersion: sql`coalesce(${users.sessionVersion}, 0) + 1` })
-    .where(unchanged).returning();
-  if (!changed.length) redirect(`${PAGE}?pw=wrong`);
+  const passwordHash = await hashUserPassword(password);
+  const changed = await withTransaction(async (tx) => {
+    const [u] = await tx.select({ id: users.id }).from(users).where(sameSince(m.user.id, current)).for("update");
+    if (u) await replacePassword(tx, u.id, passwordHash, { tokens: formData.has("revoke") });
+    return !!u;
+  });
+  if (!changed) redirect(`${PAGE}?pw=wrong`);
   if (!(await signsIn(m.user.email, password))) {
     await signOut({ redirect: false }); // this sign-in is over too; without its cookie the sign-in page needs no database
     redirect(loginUrl(PAGE, { pw: "changed" }));
@@ -87,20 +95,32 @@ export async function setPassword(formData: FormData) {
   redirect(`${PAGE}?saved=password`);
 }
 
+/** Mails the link that sets an account's first password to its sign-in address. What to say about the mail. */
+export async function sendPasswordLink(): Promise<{ sent: boolean; says: string }> {
+  const m = await requireMembership();
+  if ((await currentUser())?.passwordHash) redirect(PAGE); // set since the page was opened
+  const mail = await mailPasswordLink(m.user.email, PAGE, "account"), { lang, t } = await getI18n();
+  if (typeof mail === "object") return { sent: false, says: tooManyTries(lang, mail.wait, "reset") };
+  return { sent: mail === "sent", says: {
+    sent: t("邮件已发到 {email}。打开里面的链接就能设置密码，{n} 分钟内有效，只能用一次。没有收到？先看看垃圾邮件。", { email: m.user.email, n: RESET_MINUTES }),
+    "not sent": t("设置密码的邮件没有发出去，密码还没有设置。请稍后再试。"),
+    unsure: t("不确定设置密码的邮件有没有发出去。请先看看邮箱，也看看垃圾邮件；没有收到再重试。"),
+  }[mail] };
+}
+
 /** Sends a confirmation link to the new address. The sign-in email changes only when the button on the page it opens is pressed. */
 export async function requestEmailChange(formData: FormData) {
   const m = await requireMembership();
   const email = normalizeEmail(String(formData.get("email") ?? ""));
-  const [u] = await db.select({ passwordHash: users.passwordHash, sessionVersion: users.sessionVersion }).from(users).where(eq(users.id, m.user.id)).limit(1);
-  const unchanged = sameSince(m.user.id, u?.passwordHash), refused = await currentRefused(m.user.email, u, String(formData.get("current") ?? ""));
-  if (refused) redirect(`${PAGE}?em=${refused}`);
+  const current = await currentPassword(m, String(formData.get("current") ?? ""));
+  if ("refused" in current) redirect(`${PAGE}?em=${current.refused}`);
   if (!isEmail(email)) redirect(`${PAGE}?em=invalid`);
   if (email === normalizeEmail(m.user.email)) redirect(`${PAGE}?em=same`);
   const [taken] = await db.select({ id: users.id }).from(users).where(and(eq(users.email, email), ne(users.id, m.user.id))).limit(1);
   if (taken) redirect(`${PAGE}?em=taken`);
 
   const { token, hash, expiresAt } = newEmailChange(new Date());
-  const asked = await db.update(users).set({ pendingEmail: email, pendingEmailHash: hash, pendingEmailExpires: expiresAt }).where(unchanged).returning();
+  const asked = await db.update(users).set({ pendingEmail: email, pendingEmailHash: hash, pendingEmailExpires: expiresAt }).where(sameSince(m.user.id, current)).returning();
   if (!asked.length) redirect(`${PAGE}?em=wrong`);
   const link = appUrl(`/api/account/confirm-email?token=${token}`);
   const failed = (em: string) => (why: string) => {

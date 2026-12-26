@@ -39,6 +39,7 @@ html[data-theme="signal"] {
   --wd-bg: var(--sg-navy);
   --wd-fg: var(--sg-warm);
   --wd-muted: #8A96A8;
+  --wd-surface: color-mix(in srgb, var(--sg-warm) 8%, var(--sg-navy));
   --sg-rule: #2E3D5C;
   --sg-rule-strong: #4E5A6E;
   --sg-accent-text: var(--sg-gold);

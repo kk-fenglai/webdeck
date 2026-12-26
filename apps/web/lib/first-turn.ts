@@ -1,3 +1,4 @@
+import { askedTitle } from "@/lib/asked-title";
 import { readMessage, type Message } from "@/lib/i18n/errors";
 
 /**
@@ -43,8 +44,29 @@ export function readFirstTurn(store: Pick<Storage, "getItem">, userId: string, d
   }
 }
 
-/** A page started from one sentence is named after it until it has a cover title. */
-export const provisionalTitle = (message: string) => message.trim().replace(/\s+/g, " ").slice(0, 40).trim();
+const LONGEST = 40;
+const oneLine = (message: string) => message.trim().replace(/\s+/g, " ");
+/** One character as a reader sees it: a flag, or a sign with its accents, skin tone and joined signs. */
+const SEEN = /\p{Regional_Indicator}{2}|\P{M}(?:[\p{M}\p{Emoji_Modifier}]|\u200d\P{M})*/gu;
+/** The last word begun, in a script that puts spaces between words. */
+const BEGUN = /[^\s\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}，。、；：！？]+$/u;
+
+/** The opening words of a request, cut between characters and, where there are spaces, between words. */
+function openingWords(message: string): string {
+  const line = oneLine(message);
+  let head = "";
+  for (const [c] of line.matchAll(SEEN)) {
+    if (head.length + c.length > LONGEST) break;
+    head += c;
+  }
+  const inWord = /[\p{L}\p{N}]$/u.test(head) && /^[\p{L}\p{N}]/u.test(line.slice(head.length));
+  return ((inWord && BEGUN.test(line.slice(head.length)[0]) && head.replace(BEGUN, "").trim()) || head).trim();
+}
+/** Whether a page's name is the opening words of a request. Pages made before 2026-12-23 were named by a plain cut at 40. */
+const isOpening = (name: string, message: string) => name === openingWords(message) || name === oneLine(message).slice(0, LONGEST).trim();
+
+/** What a page started from this request is called: the title it asks for, or else its opening words until there is a cover title. */
+export const provisionalTitle = (message: string) => askedTitle(message) ?? openingWords(message);
 
 /** The language a new page starts in, guessed from the sentence that starts it; once written, its content decides (contentLang). */
 export function pageLang(text: string): "zh-CN" | "en" {
@@ -62,12 +84,17 @@ export function coverTitle(markdown: string): string | null {
 
 /**
  * The new name of a page whose own title went from `before` to `after` (null: it has none), or null to keep `current`.
- * A name taken from the sentence that started the page (one of `messages`) or from its title follows the title; a name
- * the author chose stays.
+ * `messages` are the requests made for the page, oldest first. A title they ask for is the page's name, and only another
+ * one they ask for replaces it. A name taken from the opening words of one of them, or from the page's title, follows
+ * the title. A name the author typed stays.
  */
 export function followTitle(current: string, before: string | null, after: string | null, messages: string[] = []): string | null {
-  if (before !== current && !messages.some((m) => provisionalTitle(m) === current)) return null;
-  return after === current ? null : after;
+  const asked = messages.map(askedTitle).filter((t) => t !== null);
+  const next = asked.includes(current) ? (after !== before && after !== null && asked.includes(after) ? after : current)
+    : messages.some((m) => isOpening(current, m)) ? asked.at(-1) ?? after
+    : before === current ? after
+    : current;
+  return next === current ? null : next;
 }
 
 /**

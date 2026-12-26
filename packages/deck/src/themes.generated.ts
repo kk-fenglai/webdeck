@@ -19,7 +19,12 @@ export const THEME_INDEX = [
     "best_for": "Drafts and internal notes where the content matters more than the look.",
     "avoid_for": "Customer-facing proposals that should feel designed.",
     "fonts": null,
-    "brand": false
+    "brand": false,
+    "colors": {
+      "bg": "#f6f5f1",
+      "fg": "#1c1b19",
+      "accent": "#d9480f"
+    }
   },
   {
     "slug": "dark",
@@ -39,7 +44,12 @@ export const THEME_INDEX = [
     "best_for": "Live talks in dim rooms, technical walkthroughs.",
     "avoid_for": "Decks that will be printed or read on paper.",
     "fonts": null,
-    "brand": false
+    "brand": false,
+    "colors": {
+      "bg": "#15161a",
+      "fg": "#ecebe6",
+      "accent": "#ff8a4c"
+    }
   },
   {
     "slug": "vault",
@@ -60,7 +70,12 @@ export const THEME_INDEX = [
     "best_for": "Company-branded proposals that should carry the customer's own colours.",
     "avoid_for": "Decks that need a strong visual identity of their own.",
     "fonts": "https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500&family=DM+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400&display=swap",
-    "brand": true
+    "brand": true,
+    "colors": {
+      "bg": "#ffffff",
+      "fg": "#000000",
+      "accent": "#1f3a2e"
+    }
   },
   {
     "slug": "emerald-editorial",
@@ -85,7 +100,12 @@ export const THEME_INDEX = [
     "avoid_for": "Decks that should read as quiet or neutral; the emerald field is too saturated to disappear.",
     "fonts": "https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,800;6..96,900&family=Manrope:wght@500;700;800&family=Noto+Serif+SC:wght@700;900&family=Noto+Sans+SC:wght@500;700&display=swap",
     "brand": false,
-    "source": "beautiful-html-templates/emerald-editorial"
+    "source": "beautiful-html-templates/emerald-editorial",
+    "colors": {
+      "bg": "#3cd896",
+      "fg": "#0f1a5c",
+      "accent": "#0f1a5c"
+    }
   },
   {
     "slug": "signal",
@@ -110,7 +130,12 @@ export const THEME_INDEX = [
     "avoid_for": "Decks that should feel hot, fast or playful; navy and gold commit to a sober voice.",
     "fonts": "https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,300..700;1,8..60,300..700&family=DM+Sans:opsz,wght@9..40,400..600&family=IBM+Plex+Mono:wght@400;500&family=Noto+Sans+SC:wght@400;500;700&display=swap",
     "brand": false,
-    "source": "beautiful-html-templates/signal"
+    "source": "beautiful-html-templates/signal",
+    "colors": {
+      "bg": "#F0ECE3",
+      "fg": "#1A2030",
+      "accent": "#C8A870"
+    }
   },
   {
     "slug": "monochrome",
@@ -135,7 +160,12 @@ export const THEME_INDEX = [
     "avoid_for": "Decks that need colour-led storytelling or visual personality; the all-ink palette is intentionally austere.",
     "fonts": "https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400;1,500&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@300;400;500;700&family=Noto+Serif+SC:wght@400;500;700&display=swap",
     "brand": false,
-    "source": "beautiful-html-templates/monochrome"
+    "source": "beautiful-html-templates/monochrome",
+    "colors": {
+      "bg": "#fafadf",
+      "fg": "#1a1a16",
+      "accent": "#1a1a16"
+    }
   },
   {
     "slug": "blue-professional",
@@ -160,7 +190,12 @@ export const THEME_INDEX = [
     "avoid_for": "需要热烈、俏皮或刻意随意的场合；冷静的电光蓝会显得过于端正。",
     "fonts": "https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@500;600;700&family=Instrument+Sans:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;700&display=swap",
     "brand": false,
-    "source": "beautiful-html-templates/blue-professional"
+    "source": "beautiful-html-templates/blue-professional",
+    "colors": {
+      "bg": "#FDFAE7",
+      "fg": "#111111",
+      "accent": "#1E2BFA"
+    }
   },
   {
     "slug": "cobalt-grid",
@@ -188,7 +223,12 @@ export const THEME_INDEX = [
     "avoid_for": "需要温暖、多彩活力或随意俏皮语气的场合；钴蓝、奶油纸加方格的配色刻意克制、近乎严苛。",
     "fonts": "https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400..500;1,6..72,400..500&family=Hanken+Grotesk:wght@400..700&family=DM+Mono:wght@400;500&family=Noto+Serif+SC:wght@400;500;700&display=swap",
     "brand": false,
-    "source": "beautiful-html-templates/cobalt-grid"
+    "source": "beautiful-html-templates/cobalt-grid",
+    "colors": {
+      "bg": "#F0EBDE",
+      "fg": "#1F2BE0",
+      "accent": "#1F2BE0"
+    }
   },
   {
     "slug": "cartesian",
@@ -213,7 +253,12 @@ export const THEME_INDEX = [
     "avoid_for": "需要视觉热度、多种强调色或紧迫感的场合；暖中性色板刻意低能量。",
     "fonts": "https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400..600;1,400&family=Geist:wght@400..600&family=Noto+Serif+SC:wght@400;500&display=swap",
     "brand": false,
-    "source": "beautiful-html-templates/cartesian"
+    "source": "beautiful-html-templates/cartesian",
+    "colors": {
+      "bg": "#EDE8E0",
+      "fg": "#1A1A1A",
+      "accent": "#1A1A1A"
+    }
   },
   {
     "slug": "biennale-yellow",
@@ -240,7 +285,12 @@ export const THEME_INDEX = [
     "avoid_for": "需要强烈视觉冲击或多彩高饱和活力的场合；暖纸底加单一黄色的配色刻意安静、偏氛围。",
     "fonts": "https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Archivo:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Noto+Serif+SC:wght@400;500&family=Noto+Sans+SC:wght@400;500;600&display=swap",
     "brand": false,
-    "source": "beautiful-html-templates/biennale-yellow"
+    "source": "beautiful-html-templates/biennale-yellow",
+    "colors": {
+      "bg": "#E9E5DB",
+      "fg": "#1B2566",
+      "accent": "#1B2566"
+    }
   },
   {
     "slug": "vellum",
@@ -266,7 +316,12 @@ export const THEME_INDEX = [
     "avoid_for": "需要视觉热度或冲击力的场合；深蓝配暖黄斜体衬线的气质刻意放慢节奏。",
     "fonts": "https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400;1,500&family=DM+Sans:wght@400;500&family=Courier+Prime&family=LXGW+WenKai+TC:wght@400;700&family=Noto+Serif+SC:wght@400;500;700&family=Noto+Sans+SC:wght@400&display=swap",
     "brand": false,
-    "source": "beautiful-html-templates/vellum"
+    "source": "beautiful-html-templates/vellum",
+    "colors": {
+      "bg": "#2A3870",
+      "fg": "#E8D85C",
+      "accent": "#86C2BA"
+    }
   }
 ] as const;
 export const THEME_SLUGS: ReadonlySet<string> = new Set(["light","dark","vault","emerald-editorial","signal","monochrome","blue-professional","cobalt-grid","cartesian","biennale-yellow","vellum"]);

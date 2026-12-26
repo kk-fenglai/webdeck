@@ -10,7 +10,7 @@ export const DECK: Record<string, string> = {
   "导出 PDF": "Export PDF",
   导出时显示数据来源: "Sources in exports",
   发布新版本: "Publish new version",
-  发布设置: "Publishing settings",
+  发布设置: "Link settings",
   发布: "Publish",
   未填写客户: "No buyer set",
   "业务员 {name}": "rep {name}",
