@@ -3,8 +3,8 @@ name: check
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
+  # On main only by hand, before a release: docs/deploy-vercel.md says how. A merge alone starts nothing.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -50,7 +50,7 @@ jobs:
         run: node scripts/ci-tests.mjs
       - name: slides
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        # What fits on a slide, in a browser. Downloads one, so only for changes to the slides' own files: see the script.
+        # What fits on a slide, in a browser. Downloads one, so a pull request has it only when it changes the slides' own files: see the script.
         run: node scripts/ci-fit.mjs
       # Last and on its own: the tests already use both cores, and some of them measure time.
       - name: build
