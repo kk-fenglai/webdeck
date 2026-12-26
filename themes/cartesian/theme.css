@@ -21,7 +21,8 @@ html[data-theme="cartesian"] {
   --wd-stage: #DDD6CB;
   --wd-chart-1: var(--ct-ink);
   --wd-chart-2: var(--ct-taupe);
-  --wd-chart-3: var(--ct-line);
+  /* the line colour is too pale for a bar: a brown as dark as the greys around it, the only other neutral that can be told from the taupe */
+  --wd-chart-3: #4E3A2A;
   --wd-chart-4: var(--ct-grey);
   --wd-font: "Geist", "Noto Serif SC", "Songti SC", "SimSun", sans-serif;
   --wd-serif: "Playfair Display", "Noto Serif SC", "Songti SC", "SimSun", Georgia, serif;
@@ -204,8 +205,8 @@ html[data-theme="cartesian"]:lang(zh) .slide.center blockquote + p { font-size: 
     --wd-motion-dist: clamp(14px, 1.8vw, 22px); --wd-motion-dur: .9s; --wd-motion-gap: 110ms;
   }
   [data-theme="cartesian"] body.wd-web[data-tone="cover"] { --wd-web-bg: var(--ct-stone); }
-  [data-theme="cartesian"] body.wd-web[data-tone="b"] { --wd-web-bg: #E8E2D9; }
-  [data-theme="cartesian"] body.wd-web[data-tone="band"] { --wd-web-bg: var(--ct-stone-deep); }
+  [data-theme="cartesian"] body.wd-web[data-tone="b"] { --wd-web-bg: #E8E2D9; --ct-taupe: #8D786A; --wd-chart-2: #8D786A; }
+  [data-theme="cartesian"] body.wd-web[data-tone="band"] { --wd-web-bg: var(--ct-stone-deep); --ct-taupe: #8D786A; --wd-chart-2: #8D786A; }
   [data-theme="cartesian"] body.wd-web .slide {
     --wd-bg: var(--wd-web-bg); --wd-fg: var(--wd-web-fg); --wd-muted: var(--wd-web-muted); --ct-line: var(--wd-web-line);
   }

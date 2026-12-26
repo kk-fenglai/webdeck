@@ -273,21 +273,13 @@ const TEXT = ["", "center", "cover"].flatMap((name) => [`${name === "cover" ? "#
   .map((body) => (name ? `<!-- .class: ${name} -->\n\n${body}` : body)));
 TEXT.push(split(`${SAID}\n\n- ${SAID}\n\n{{chart:bar}}\n\n${lines(2, "")}`, `> ${SAID}\n\n{{chart:table}}\n\n| Head | Two |\n| --- | --- |\n| ${SAID} | cell |`));
 TEXT.push(split("{{chart:bar4}}", "{{chart:line4}}"));
-const COVERS = TEXT.filter((md) => md.includes("class: cover"));
-/** Colours a customer may give a cover: light ones, some in between on either side of where its text turns dark, and dark ones. */
-const BRANDS = ["#ffffff", "#f5d76e", "#f97316", "#ff5a1f", "#3b82f6", "#1677ff", "#e8590c", "#c92a2a", "#5b1a2e", "#000000"];
+/** What a customer's colour is on: covers, and the links of every other kind of slide. */
+const BRANDED = TEXT.filter((md) => md.includes("class: cover") || md.includes("### Heading") || md.includes(SAID) && md.includes("class: split"));
+/** Colours a customer may have: light ones, some in between on either side of where the text of a cover turns dark, and dark ones. */
+const BRANDS = ["#ffffff", "#fbfaf6", "#f5d76e", "#f97316", "#ff5a1f", "#3b82f6", "#1677ff", "#e8590c", "#c92a2a", "#5b1a2e", "#000000"];
 
 /** The least distance between two colours of a chart: five times what one just sees. */
 const APART = 0.1;
-
-const marks = (places: string[], least: number) => Object.fromEntries(places.flatMap((p) => ["ul", "ol"].map((list) => [`${p}, the mark of ${list} li`, least])));
-/** Too faint, and known: whether to change it is not decided. It may not get fainter. For charts: verify-fit-known.ts. */
-const KNOWN: Record<string, Record<string, number>> = {
-  "emerald-editorial": {
-    ...marks(["present: center", "web: center"], 1), "web: cover, blockquote p wd-src": 2.8, "web: cover beside a plain slide, blockquote p wd-src": 2.8,
-  },
-  vault: { ...marks(["present: plain", "present: center", "present: split", "web: plain", "web: split", "web: cover beside a plain slide"], 2.1), ...marks(["web: center"], 2.6) },
-};
 
 /** The least contrast of each kind of text, below `least`. A gradient counts with each of its colours, whichever is worst for the text; a picture cannot be
  * measured, and is said. Not here: a large quotation mark, and the axis of a chart.
@@ -322,9 +314,12 @@ const faint = (page: Page, form: "present" | "web", least: number, apart: number
       return now;
     }, [[255, 255, 255, 1]]);
   };
-  const measure = (name: string, colour: string, opacity: number, under: Colour[]) => {
+  const contrast = (colour: string, under: Colour[], opacity = 1) => {
     const [r, g, b, a] = rgba(colour);
-    const worst = Math.min(...under.map((c) => { const [x, y] = [light(over([r, g, b, a * opacity], c)), light(c)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); }));
+    return Math.min(...under.map((c) => { const [x, y] = [light(over([r, g, b, a * opacity], c)), light(c)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); }));
+  };
+  const measure = (name: string, colour: string, opacity: number, under: Colour[]) => {
+    const worst = contrast(colour, under, opacity);
     if (worst < Math.min(least, wrong.get(name) ?? least)) wrong.set(name, worst);
     return worst;
   };
@@ -334,7 +329,9 @@ const faint = (page: Page, form: "present" | "web", least: number, apart: number
     return [0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s, 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s, 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s];
   };
   const seen = (e: Element, s: Element) => { let all = 1; for (let x = e; x !== s; x = x.parentElement!) all *= Number(getComputedStyle(x).opacity); return all; };
-  let all = 99, count = 0, marks = 0, nearest = 99;
+  /** What is wrong with the dashes of the lines, by slide: two lines alike, or a legend that shows another line than the one drawn. */
+  const dashes = new Set<string>();
+  let all = 99, count = 0, marks = 0, buttons = 0, sampled = 0, nearest = 99;
   const near = new Map<string, number>();
   const slides = [...document.querySelectorAll<HTMLElement>(".slide")].map((s) => ({ s, tone: s.closest<HTMLElement>(".wd-frame")?.dataset.tone, of: "" }));
   // the page takes the colours of the slide in its middle: a cover that is still partly seen stands on those of the next one
@@ -351,14 +348,27 @@ const faint = (page: Page, form: "present" | "web", least: number, apart: number
       const css = getComputedStyle(e);
       all = Math.min(all, measure(`${kind}, ${names.join(" ")}`, e.closest("svg") ? css.fill : css.color, seen(e, s), behind(e, s))); count++;
     }
-    for (const li of s.querySelectorAll("li")) { all = Math.min(all, measure(`${kind}, the mark of ${li.parentElement!.tagName.toLowerCase()} li`, getComputedStyle(li, "::marker").color, 1, behind(li, s))); }
+    // a theme draws its marks in ::before, as words or as a small box, and the ::marker is then not painted
+    for (const li of s.querySelectorAll("li")) {
+      const own = getComputedStyle(li, "::before"), name = `${kind}, the mark of ${li.parentElement!.tagName.toLowerCase()} li`, under = behind(li, s);
+      if (/^(none|normal)$/.test(own.content)) { all = Math.min(all, measure(name, getComputedStyle(li).listStyleType === "none" ? "transparent" : getComputedStyle(li, "::marker").color, 1, under)); continue; }
+      const colours = own.content === '""' ? [own.backgroundColor, ...(parseFloat(own.borderTopWidth) ? [own.borderTopColor] : [])] : [own.color];
+      all = Math.min(all, measure(name, colours.reduce((a, c) => (contrast(c, under) > contrast(a, under) ? c : a)), Number(own.opacity), under));
+    }
     for (const svg of s.querySelectorAll(".wd-chart svg")) {
       const under = behind(svg, s), colours = new Map<string, Colour>();
       for (const e of svg.querySelectorAll("[style*='--wd-chart-']")) {
         if (!e.getClientRects().length) continue;
-        const css = getComputedStyle(e), colour = e.tagName === "polyline" ? css.stroke : css.fill, n = /--wd-chart-(\d)/.exec(e.getAttribute("style")!)![1], [r, g, b, a] = rgba(colour);
+        const css = getComputedStyle(e), colour = /^(polyline|line)$/.test(e.tagName) ? css.stroke : css.fill, n = /--wd-chart-(\d)/.exec(e.getAttribute("style")!)![1], [r, g, b, a] = rgba(colour);
         all = Math.min(all, measure(`${kind}, colour ${n} of a chart`, colour, seen(e, s), under)); marks++;
         colours.set(n, [r, g, b, a * seen(e, s)]);
+      }
+      const drawn = (tag: string) => [...svg.querySelectorAll(`${tag}[style*='--wd-chart-']`)].map((e) => { const css = getComputedStyle(e); return `${css.stroke} ${css.strokeWidth} ${css.strokeDasharray} ${css.strokeDashoffset}`; }), plotted = drawn("polyline"), samples = drawn("line");
+      if (samples.length) {
+        sampled += samples.length;
+        const own = [...svg.querySelectorAll("polyline")].map((e) => getComputedStyle(e).strokeDasharray.replace(e.style.getPropertyValue("--wd-len") + "px", "none"));
+        if (new Set(own).size < Math.min(own.length, 4)) dashes.add(`${kind}: two lines have the same dashes (${own.join(" | ")})`);
+        samples.forEach((s, i) => { const [a, b] = [s, plotted[i] ?? ""].map((x) => x.replace(/ \S+$/, "")); if (own[i] === "none" ? !s.includes(" none ") : a !== b) dashes.add(`${kind}: the legend shows line ${i + 1} as ${a}, and it is ${b}`); });
       }
       for (const [n, a] of colours) for (const [m, b] of colours) if (n < m) {
         const far = Math.min(...under.map((c) => { const [x, y] = [oklab(over(a, c)), oklab(over(b, c))]; return Math.hypot(...x.map((v, i) => v - y[i])); })), name = `${kind}, colours ${n} and ${m} of a chart`;
@@ -367,8 +377,35 @@ const faint = (page: Page, form: "present" | "web", least: number, apart: number
     }
     for (const side of ["::before", "::after"]) { const css = getComputedStyle(s, side); if (css.display !== "none" && !/^(none|normal|"")$/.test(css.content)) all = Math.min(all, measure(`${kind}, the words of ${side}`, css.color, Number(css.opacity), behind(s, s))); }
   }
-  return { worst: all, count, marks, nearest, low: [...wrong], near: [...near], unknown: [...unknown] };
+  // the page number and its buttons stand on whichever slide is shown, at its foot
+  if (form === "present") for (let i = 1; i <= slides.length; i++) {
+    (window as unknown as { webdeck: { go(n: number): void } }).webdeck.go(i);
+    const s = document.querySelector(".slide.wd-active")!, counter = document.querySelector(".wd-counter")!, css = getComputedStyle(counter), under = painted(css, behind(s, s), "page number");
+    const kind = ["center", "cover", "split"].find((c) => s.classList.contains(c)) ?? "plain";
+    all = Math.min(all, measure(`${kind}, the page number`, css.color, Number(css.opacity), under));
+    for (const b of counter.querySelectorAll("button")) if (b.getClientRects().length) { all = Math.min(all, measure(`${kind}, the button beside the page number`, getComputedStyle(b).color, Number(css.opacity), under)); buttons++; }
+  }
+  return { worst: all, count, marks, buttons, sampled, dashes: [...dashes], nearest, low: [...wrong], near: [...near], unknown: [...unknown] };
 }, { form, least, apart });
+
+/** The lines of a chart on the web page: one without dashes is drawn in when it is scrolled to, one with dashes of its own is there from the start,
+ * and with reduced motion every one is. The page must be loaded with charts of lines. */
+async function drawnIn(page: Page) {
+  const wrong: string[] = [];
+  for (const [when, reducedMotion, seen] of [["before it is scrolled to", "no-preference", false], ["scrolled to", "no-preference", true], ["with reduced motion", "reduce", false]] as const) {
+    await page.emulateMedia({ reducedMotion });
+    const lines = await page.evaluate((seen) => {
+      (window as unknown as { webdeck: { setMode(m: string): void } }).webdeck.setMode("web");
+      for (const f of document.querySelectorAll(".wd-frame")) f.classList.toggle("wd-in", seen);
+      return [...document.querySelectorAll<SVGPolylineElement>(".wd-chart polyline")].map((e) => { const css = getComputedStyle(e); return { dashed: e.hasAttribute("stroke-dasharray"), own: css.strokeDasharray.replace(/px/g, "") === (e.getAttribute("stroke-dasharray") ?? "").replace(/ /g, ", "), hidden: parseFloat(css.strokeDashoffset) !== 0 }; });
+    }, seen);
+    if (lines.length < 8) wrong.push(`${when}: only ${lines.length} lines of charts were looked at`);
+    if (lines.some((l) => l.dashed && (!l.own || l.hidden))) wrong.push(`${when}: a dashed line of a chart does not have its own dashes`);
+    if (lines.some((l) => !l.dashed && l.hidden !== (when === "before it is scrolled to"))) wrong.push(`${when}: a line of a chart is ${when === "before it is scrolled to" ? "drawn already" : "not drawn"}`);
+  }
+  await page.emulateMedia({ reducedMotion: null });
+  return wrong;
+}
 
 /** Text and charts that can be seen, when presented and as a web page, in the colours of the theme and in those of a customer. */
 async function legible(page: Page, slug: string, load: (brand?: string) => Promise<unknown>) {
@@ -376,12 +413,19 @@ async function legible(page: Page, slug: string, load: (brand?: string) => Promi
   for (const brand of [undefined, ...(getTheme(slug).brand ? BRANDS : [])]) {
     await load(brand);
     await page.addStyleTag({ content: "*,*::before,*::after{transition:none!important;animation:none!important}.wd-rv{opacity:1!important}" });
+    if (!brand) wrong.push(...(await drawnIn(page)).map((w) => `web: ${w}`));
     for (const form of ["present", "web"] as const) {
-      const found = await faint(page, form, 3, APART), known = (name: string) => KNOWN[slug]?.[`${form}: ${name}`] ?? Math.min(knownInChart(slug, form, name), knownInChart(`${slug} ${brand}`, form, name));
+      const found = await faint(page, form, 3, APART), known = (name: string) => Math.min(knownInChart(slug, form, name), knownInChart(`${slug} ${brand}`, form, name));
       if (process.env.CONTRAST) console.log(`${slug}, ${brand ?? "its own colours"}, ${form}: ${found.worst.toFixed(2)} at least, of ${found.count} texts and ${found.marks} marks of charts, whose colours are ${found.nearest.toFixed(3)} apart`);
       const says = (what: string) => wrong.push(`${form}${brand ? ` with the cover in ${brand}` : ""}: ${what}`);
       if (found.count < 12) says(`only ${found.count} texts were measured`);
+      if (form === "present" && found.buttons < 5) says(`only ${found.buttons} buttons beside the page number were measured`);
       if (found.marks < 30) says(`only ${found.marks} marks of charts were measured`);
+      for (const what of found.dashes) says(what);
+      // colours that are too alike have to be told apart in some other way; those on a customer's cover are not the theme's choice
+      const dashed = getTheme(slug).dashedLines;
+      if (!brand && found.near.length && !dashed) says("some of its colours are too alike, and its lines are not dashed");
+      if (dashed ? found.sampled < 16 : found.sampled) says(`${found.sampled} samples of lines are in the legends`);
       for (const [name, x] of found.near) if (!(x >= known(name))) says(`${name}: they are ${x.toFixed(3)} apart, and should be at least ${APART}`);
       for (const [name, x] of found.low) if (!(x >= known(name))) says(`${name}: the contrast is ${x.toFixed(2)}, and should be at least 3`);
       for (const where of found.unknown) says(`there is a picture behind the text (${where}): its contrast cannot be measured`);
@@ -420,7 +464,7 @@ await Promise.all([0, 1].map(async () => {
     html = deckOf(PAPER, slug);
     await page.goto("http://deck/");
     wrong.push(...(await paper(page)));
-    wrong.push(...(await legible(page, slug, (brand) => { html = deckOf((brand ? COVERS : TEXT).join("\n\n---\n\n"), slug, brand); return page.goto("http://deck/?mode=present"); })));
+    wrong.push(...(await legible(page, slug, (brand) => { html = deckOf((brand ? BRANDED : TEXT).join("\n\n---\n\n"), slug, brand); return page.goto("http://deck/?mode=present"); })));
     problems.push(...wrong.map((p) => `${slug}: ${p}`));
     await page.close();
   }
