@@ -21,7 +21,9 @@ export async function openTab(context: any, o: { site: string; lang: Lang; phone
   const t = (zh: string, more?: Record<string, string | number>) => translate(o.lang, zh, more);
   const page = await context.newPage();
   page.setDefaultTimeout(20_000);
-  page.on("dialog", (d: any) => { void d.accept(); });
+  /** What the browser asked before leaving the page; with `stay` the person answers that they stay. */
+  const leaving = { asked: 0, stay: false };
+  page.on("dialog", (d: any) => { if (d.type() === "beforeunload") { leaving.asked++; if (leaving.stay) return void d.dismiss(); } void d.accept(); });
   page.on("pageerror", (e: any) => o.note(`page error: ${String(e).slice(0, 300)}`));
   const requests: string[] = [];
   page.on("request", (r: any) => requests.push(new URL(r.url()).pathname));
@@ -32,14 +34,14 @@ export async function openTab(context: any, o: { site: string; lang: Lang; phone
   const row = (name: string) => page.locator("ul.divide-y > li", { hasText: name });
   const tools = page.locator(`aside[aria-label="${t("工具")}"]`);
   const upload = {
-    form, button: uploadButton, says: form.locator("[role=status]"), chosen: form.locator("label > span").last(),
+    form, button: uploadButton, says: form.locator("[role=status]"), sending: form.locator("button[type=submit] + p"), chosen: form.locator("label > span").last(),
     choose: (...files: File[]) => form.locator("input[name=files]").setInputFiles(files.map((f) => ({ name: f.name, mimeType: "text/csv", buffer: Buffer.from(f.text) }))),
     send: async (...files: File[]) => { await upload.choose(...files); await uploadButton.click(); },
     /** The button can be clicked again and says what it does. */
     ready: () => until(async () => await uploadButton.isEnabled() && flat(await uploadButton.innerText()) === t("上传并抽取")),
   };
   return {
-    context, page, row, tools, upload,
+    context, page, row, tools, upload, leaving,
     go: async (path: string) => { await page.goto(o.site + path, { waitUntil: "load", timeout: 60_000 }); await settle(); await page.evaluate("window.walkHere = true"); },
     /** Whether this is still the document that was opened last. */
     here: () => page.evaluate("window.walkHere === true") as Promise<boolean>,

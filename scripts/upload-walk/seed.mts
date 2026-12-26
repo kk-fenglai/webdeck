@@ -6,7 +6,7 @@ import type { Lang } from "../../apps/web/lib/i18n/core";
 import { createPageVersion } from "../../apps/web/lib/publish";
 
 /**
- * While walk_holds has a company's id, its extractions have written their cards but are not done; while it has a project's
+ * While walk_holds has a company's id, its extractions have their cards but are not done; while it has a project's
  * id, the AI has written there but nothing is saved. A hold that was forgotten ends after two minutes.
  */
 const HOLDS = [
@@ -47,7 +47,9 @@ export async function add(org: Company, name: string, status: "uploaded" | "extr
   const pages = [{ page: 1, text: "A1=Model | B1=Price\nA2=K-200 | B2=1180" }];
   return (await db.insert(knowledgeFiles).values({ orgId: org.id, name, kind: "csv", size: 40, status, pages, pageCount: 1, uploadedBy: org.ann, createdAt: ago(created), updatedAt: ago(updated) }).returning())[0].id;
 }
-export const move = (id: string, updated: number) => db.update(knowledgeFiles).set({ updatedAt: ago(updated) }).where(eq(knowledgeFiles.id, id));
+/** Another window has just started this file. */
+export const take = (id: string) => db.update(knowledgeFiles).set({ status: "extracting", updatedAt: new Date() }).where(eq(knowledgeFiles.id, id));
+export const takenAt = async (id: string) => (await db.select({ at: knowledgeFiles.updatedAt }).from(knowledgeFiles).where(eq(knowledgeFiles.id, id)))[0].at.getTime();
 
 export const filesOf = (org: Company) => db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name, status: knowledgeFiles.status }).from(knowledgeFiles).where(eq(knowledgeFiles.orgId, org.id)).orderBy(asc(knowledgeFiles.createdAt));
 export const specsOf = async (org: Company) => (await db.select({ specs: productCards.specs }).from(productCards).where(eq(productCards.orgId, org.id))).flatMap((c) => Object.keys(c.specs));

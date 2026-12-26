@@ -4,7 +4,7 @@
 import { appendFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { translate, type Lang } from "../../apps/web/lib/i18n/core";
-import { add, ago, company, filesOf, hold, loseStored, move, project, release, specsOf, type Company } from "./seed.mts";
+import { add, ago, company, filesOf, hold, loseStored, project, release, specsOf, take, takenAt, type Company } from "./seed.mts";
 import { allSeen, BEFORE_LOAD, flat, openTab, until, type Window } from "./tab.mts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -22,13 +22,15 @@ const SAYS = {
     uploading: "上传中…", working: (n: number) => `正在后台抽取产品卡片，还有 ${n} 个文件。 页面会自动更新，不用刷新。`, refused: (n: number) => `正在后台抽取产品卡片，还有 ${n} 个文件。 这个页面不再自动更新，请刷新页面看进度。`, background: "正在后台",
     queued: "排队中", extracting: "抽取中…", stopped: "抽取中断", empty: "没有整理出卡片", done: "已完成", cards: (n: number) => `${n} 张卡片`,
     whyStopped: "好几分钟没有进展，多半是中断了，不会自己继续。请点「重新抽取」。", start: "上传一份产品目录 PDF 或报价 Excel，几分钟后就能在「产品卡片」里看到结果。",
-    none: "请先选择文件", emptyFile: "文件是空的", failed: "上传失败", missing: "文件没有上传成功，请重试", unanswered: "没有收到上传结果，不能确定文件有没有收到。请刷新页面，资料列表里没有的再重新上传", held: "Ann Lin 正在让 AI 修改",
+    none: "请先选择文件", emptyFile: "文件是空的", failed: "上传失败", missing: "文件没有上传成功，请重试", unanswered: "没有收到结果，不能确定有没有收到。请刷新页面，资料列表里没有它，再重新上传",
+    one: "正在上传。请先不要关闭这个页面。", of: (i: number, n: number) => `正在上传第 ${i} 份，共 ${n} 份。请先不要关闭这个页面，关掉后还没传的不会继续传。`, held: "Ann Lin 正在让 AI 修改",
   },
   en: {
     uploading: "Uploading…", working: (n: number) => `Extracting product cards in the background. Files left: ${n}. This page updates by itself.`, refused: (n: number) => `Extracting product cards in the background. Files left: ${n}. This page no longer updates by itself. Refresh it to see progress.`, background: "in the background",
     queued: "Queued", extracting: "Extracting…", stopped: "Interrupted", empty: "No cards found", done: "Done", cards: (n: number) => `${n} cards`,
     whyStopped: 'Nothing has happened for several minutes, so it was probably cut off and will not go on by itself. Click "Re-extract".', start: 'Upload a product catalogue in PDF or a price list in Excel. After a few minutes the result is under "Product cards".',
-    none: "Choose a file first", emptyFile: "The file is empty", failed: "Upload failed", missing: "The file did not arrive. Please try again", unanswered: "We didn't hear back about this upload, so we can't tell whether the files arrived. Refresh the page, then upload again only what is missing from the list", held: "Ann Lin is having the AI edit this page",
+    none: "Choose a file first", emptyFile: "The file is empty", failed: "Upload failed", missing: "The file did not arrive. Please try again", unanswered: "We didn't hear back, so we can't tell whether this file arrived. Refresh the page, and upload it again only if it isn't in the list",
+    one: "Uploading. Keep this page open.", of: (i: number, n: number) => `Uploading file ${i} of ${n}. Keep this page open. If you close it, files not sent yet won't be uploaded.`, held: "Ann Lin is having the AI edit this page",
   },
 }[lang];
 
@@ -82,6 +84,7 @@ const csv = (name: string, text = "Model,Price\nK-200,1180\nK-300,1290\n") => ({
 const gone = (w: Window) => until(async () => await w.progress.count() === 0);
 const working = (w: Window, n: number) => until(async () => await w.progress.count() === 1 && flat(await w.progress.innerText()) === SAYS.working(n));
 const formSays = (w: Window, ...lines: string[]) => until(async () => await w.upload.says.count() === 1 && same((await w.upload.says.locator("div").allInnerTexts()).map(flat), lines), 10_000);
+const isSending = (w: Window, line: string) => until(async () => await w.upload.sending.count() === 1 && flat(await w.upload.sending.innerText()) === line);
 const names = async (c: Company) => (await filesOf(c)).map((f) => f.name);
 const allRead = (c: Company) => until(async () => (await filesOf(c)).every((f) => f.status === "ready"));
 
@@ -96,7 +99,7 @@ async function whileAnotherAsks(times: number) {
   open.splice(open.indexOf(w), 1);
 }
 
-await step("one price list, from the click to the last card", 14, async (check, c) => {
+await step("one price list, from the click to the last card", 16, async (check, c) => {
   const w = await knowledge(c.ann), go: { on: () => void } = { on: () => {} }, held = new Promise<void>((r) => { go.on = r; });
   await seen(check, "how to start, while there are no files", w.page.getByText(SAYS.start, { exact: true }));
   await hold(c.id);
@@ -104,6 +107,8 @@ await step("one price list, from the click to the last card", 14, async (check, 
   await w.upload.send(csv("prices.csv"));
   const during = await until(async () => flat(await w.upload.button.innerText()) === SAYS.uploading);
   check("the button says that it is uploading, and cannot be clicked, while the file is on its way", during && await w.upload.button.isDisabled(), await w.upload.button.innerText());
+  check("below it the page asks to be kept open", await isSending(w, SAYS.one), await w.upload.form.innerText());
+  await seen(check, "that request to keep the page open", w.upload.sending);
   go.on();
   check("then the button is back and the file is no longer chosen, though it is still being read", await w.upload.ready() && flat(await w.upload.chosen.innerText()) === t("未选择文件") && (await filesOf(c))[0]?.status !== "ready", [await w.upload.button.innerText(), await w.upload.chosen.innerText()]);
   check("the page says that one file is left, and the row that it is being read", await working(w, 1) && await w.stageIs("prices.csv", SAYS.extracting), await w.text());
@@ -151,7 +156,7 @@ await more("an upload that goes wrong", 7, async (check, c) => {
   const isAction = (u: URL) => u.pathname === KNOWLEDGE;
   await w.page.route(isAction, (route: any) => (route.request().method() === "POST" ? route.abort() : route.fallback()));
   await w.upload.send(csv("second.csv"));
-  check("when the answer is lost, the button works again and the form says what to do", await formSays(w, SAYS.unanswered) && await w.upload.ready(), await w.upload.form.innerText());
+  check("when the answer is lost, the button works again and the form says what to do", await formSays(w, `second.csv · ${SAYS.unanswered}`) && await w.upload.ready(), await w.upload.form.innerText());
   await seen(check, "that the answer was lost", w.upload.says);
   await shot("unanswered", w);
   await w.page.unrouteAll({ behavior: "wait" });
@@ -243,22 +248,76 @@ await more("a file that was cut off while it waited", 2, async (check, c) => {
   check("and afterwards", await w.stageIs("new.csv", SAYS.done) && await gone(w) && await w.stageIs("old.csv", SAYS.stopped), await w.text());
 });
 
-// The page cannot tell a batch that goes on from one file of it that was started again. Written down as it is, not as it should be.
-await more("known limit: several files of one batch were cut off", 4, async (check, c) => {
-  const first = await add(c, "first.csv", "extracting", 20.2, 20);
+await more("several files were cut off", 3, async (check, c) => {
+  await add(c, "first.csv", "extracting", 20.2, 20);
   await add(c, "second.csv", "uploaded", 20.1, 20.1);
-  const last = await add(c, "third.csv", "uploaded", 20, 20);
+  await add(c, "third.csv", "uploaded", 20, 20);
   const w = await knowledge(c.ann), stages = async (...want: string[]) => (await Promise.all(["first.csv", "second.csv", "third.csv"].map((name, i) => w.stageIs(name, want[i], 10_000)))).every(Boolean);
   check("all three say that they were cut off", await stages(SAYS.stopped, SAYS.stopped, SAYS.stopped) && await w.progress.count() === 0, await w.text());
-  await w.again("third.csv").click();
-  check("extracting the last one again leaves the others as they are", await stages(SAYS.stopped, SAYS.stopped, SAYS.done), await w.text());
-  await move(last, 20);
   await w.again("first.csv").click();
-  const claims = await stages(SAYS.done, SAYS.queued, SAYS.done) && await working(w, 1) && await w.again("second.csv").count() === 0;
-  await shot("known-limit", w);
-  check("extracting the first one again shows the later one as waiting, without its button, though nobody reads it", claims, await w.text());
-  await move(first, 7);
-  check("until the first has not moved for more than six minutes; then the page says so by itself", await stages(SAYS.done, SAYS.stopped, SAYS.done) && await w.again("second.csv").count() === 1 && await gone(w), await w.text());
+  check("extracting the first one again leaves the others as they are, each with its button", await stages(SAYS.done, SAYS.stopped, SAYS.stopped) && await gone(w) && await w.again("second.csv").count() === 1 && await w.again("third.csv").count() === 1, await w.text());
+  await w.again("second.csv").click();
+  check("and so for the next one", await stages(SAYS.done, SAYS.done, SAYS.stopped) && await gone(w), await w.text());
+});
+
+/** Keeps the browser's calls of the site's own actions on this page until they are let go; `lose` breaks off the nth one. */
+async function actions(w: Window, o: { hold?: number; lose?: number }) {
+  let n = 0, go = () => {};
+  const held = new Promise<void>((r) => { go = r; });
+  await w.page.route((u: URL) => u.pathname === KNOWLEDGE, async (route: any) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    n++;
+    if (n === o.hold) await held;
+    return n === o.lose ? route.abort() : route.fallback();
+  });
+  return () => go();
+}
+
+await step("three files, and the answer for the second is lost", 6, async (check, c) => {
+  const w = await knowledge(c.ann), go = await actions(w, { hold: 2, lose: 2 });
+  await w.upload.send(csv("a.csv"), csv("b.csv"), csv("c.csv"));
+  check("the page says that the second of three is on its way", await isSending(w, SAYS.of(2, 3)), await w.upload.form.innerText());
+  await seen(check, "which file is on its way", w.upload.sending);
+  await shot("second-of-three", w);
+  check("by then the first one is read to the end, and the third is not there yet", await until(async () => same((await filesOf(c)).map((f) => [f.name, f.status]), [["a.csv", "ready"]])), await filesOf(c));
+  go();
+  check("the first and the third are read to the end", await w.stageIs("c.csv", SAYS.done) && await w.stageIs("a.csv", SAYS.done) && same(await names(c), ["a.csv", "c.csv"]), [await w.text(), await names(c)]);
+  check("the second is named with what to do, and the button works again", await formSays(w, `b.csv · ${SAYS.unanswered}`) && await w.upload.ready() && await w.upload.sending.count() === 0, await w.upload.form.innerText());
+  await seen(check, "what happened to the second", w.upload.says);
+  await shot("second-lost", w);
+});
+
+await step("closing the page while files are on their way", 2, async (check, c) => {
+  const w = await knowledge(c.ann), go = await actions(w, { hold: 1 });
+  w.leaving.stay = true;
+  await w.upload.send(csv("a.csv"), csv("b.csv"));
+  await isSending(w, SAYS.of(1, 2));
+  await w.page.close({ runBeforeUnload: true });
+  check("the browser asks first, and who stays loses nothing", await until(() => w.leaving.asked === 1) && !w.page.isClosed() && (go(), await w.stageIs("b.csv", SAYS.done)) && same(await names(c), ["a.csv", "b.csv"]), [w.leaving, await names(c)]);
+  await w.upload.ready();
+  await w.page.close({ runBeforeUnload: true });
+  check("once all are sent it does not ask", await until(() => w.page.isClosed()) && w.leaving.asked === 1, w.leaving);
+});
+
+await more("following a link inside the site while files are on their way", 2, async (check, c) => {
+  const w = await knowledge(c.ann), go = await actions(w, { hold: 1 });
+  await w.upload.send(csv("a.csv"), csv("b.csv"), csv("c.csv"));
+  await isSending(w, SAYS.of(1, 3));
+  await w.page.locator('a[href="/knowledge?tab=cards"]').click();
+  await until(async () => await w.upload.form.count() === 0);
+  go();
+  check("the files not sent yet still arrive and are read", await until(async () => same((await filesOf(c)).map((f) => [f.name, f.status]), [["a.csv", "ready"], ["b.csv", "ready"], ["c.csv", "ready"]])), await filesOf(c));
+  check("and the person stays where the link led", w.at() === `${KNOWLEDGE}?tab=cards` && await w.here(), w.at());
+});
+
+await more("a window that still shows the button while the file is being read", 2, async (check, c) => {
+  const id = await add(c, "prices.csv", "uploaded", 10, 10), w = await knowledge(c.ann);
+  await w.again("prices.csv").waitFor();
+  await take(id);
+  const before = await takenAt(id);
+  await w.again("prices.csv").click();
+  check("a click shows it as being read", await w.stageIs("prices.csv", SAYS.extracting) && await working(w, 1), await w.text());
+  check("and does not start it again", await takenAt(id) === before && (await filesOf(c))[0].status === "extracting", [before, await takenAt(id)]);
 });
 
 await more("who may ask how the files are doing", 4, async (check, c) => {

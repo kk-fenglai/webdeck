@@ -5,7 +5,7 @@ name: upload-walk
 
 on:
   push:
-    branches: [fix/upload-status]
+    branches: [walk/upload-status]
 
 permissions:
   contents: read
@@ -15,7 +15,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # One job: a second one would install and build again.
   walk:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -61,16 +60,46 @@ jobs:
           (cd apps/web && nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
           curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
           curl -s -o /dev/null --fail --retry 10 --retry-connrefused --retry-delay 1 "$CATALOGUE"
+      - name: at the same moment
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+        run: node --no-wasm-code-gc --import tsx scripts/upload-walk/race.mts
       # What fails does not stop the rest, so one push shows everything.
       - name: chromium
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        run: scripts/upload-walk/parts.sh 268 "chromium desktop zh" "chromium desktop en" "chromium phone zh" "chromium phone en"
+        run: scripts/upload-walk/parts.sh 320 "chromium desktop zh" "chromium desktop en" "chromium phone zh" "chromium phone en"
       - name: firefox and webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        run: scripts/upload-walk/parts.sh 124 "firefox desktop en" "firefox phone zh" "webkit desktop zh" "webkit phone en"
+        run: scripts/upload-walk/parts.sh 164 "firefox desktop en" "firefox phone zh" "webkit desktop zh" "webkit phone en"
       - name: screenshots
         if: ${{ always() }}
         run: cat /tmp/shots.txt.* 2> /dev/null || true
       - name: server logs
         if: ${{ always() }}
         run: tail -n 60 "$RUNNER_TEMP"/{next,catalogue}.txt 2> /dev/null || true
+
+  check:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [tests, types]
+    env:
+      NODE_COMPILE_CACHE: /tmp/node-compile-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - if: matrix.part == 'tests'
+        run: node scripts/ci-tests.mjs
+      - if: matrix.part == 'types'
+        run: |
+          npm run lint:rules -w web || failed=1
+          (cd apps/web && npx next typegen) && npm run typecheck -w web || failed=1
+          npx tsc -p packages/deck --lib es2022,dom || failed=1
+          exit ${failed:-0}
