@@ -8,6 +8,7 @@ import type { SheetCells } from "@/lib/extract/sheets";
 import type { DocDefaults, Level } from "@/lib/slides/types";
 import type { DeckKind } from "@/lib/kinds";
 import type { Limited } from "@/lib/account-limits";
+import type { Plan } from "@/lib/charging";
 import type { Answers } from "@/lib/pages/survey";
 import { spaceNameNow } from "../author"; // relative: drizzle-kit loads this file
 import { packMessage, storedMessage, type Message } from "../i18n/errors"; // relative: drizzle-kit loads this file
@@ -31,12 +32,14 @@ export const users = pgTable("users", {
   sessionVersion: integer("session_version"),
   /** interface language chosen on the account page; a device's own `lang` cookie still wins */
   lang: text("lang").$type<"en" | "zh">(),
+  /** what the account pays for: its markup is in lib/charging */
+  plan: text("plan").$type<Plan>().notNull().default("free"),
   /** a sign-in email change waiting for the new address to confirm it (lib/account.ts) */
   pendingEmail: text("pending_email"),
   pendingEmailHash: text("pending_email_hash").unique(),
   pendingEmailExpires: timestamp("pending_email_expires", { mode: "date" }),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
-});
+}, (t) => [check("users_plan", sql`${t.plan} in ('free', 'paid')`)]);
 
 export const accounts = pgTable("accounts", {
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
@@ -139,7 +142,7 @@ export const ledger = pgTable("ledger", {
   /** names what happened, so that it is recorded once */
   key: text("key").notNull().unique(),
   reason: text("reason").notNull(),
-  /** the generations.id a charge or refund is for, or the payment a top-up came with */
+  /** the message that asked for the turn a charge or refund is for (`turn` in the input of its generations), or the payment of a top-up */
   ref: text("ref"),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 }, (t) => [

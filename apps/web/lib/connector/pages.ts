@@ -38,6 +38,8 @@ const noticesOf = (text: string) => {
 
 const VERSION_NOTE = "来自 Claude";
 export const studioUrl = (deck: { id: string; kind: DeckKind }) => appUrl(projectHref(deck));
+/** Where a person sees and adds money. */
+export const balanceUrl = () => appUrl("/settings/balance");
 const revisionOf = (deck: { updatedAt: Date }) => deck.updatedAt.toISOString();
 const mine = (m: Membership) => and(eq(decks.orgId, m.org.id), eq(decks.ownerId, m.user.id));
 /** A limit's reason, given back to the caller; the website finds it in its own words in `cause`. */

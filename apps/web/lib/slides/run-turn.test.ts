@@ -40,12 +40,13 @@ function turn(scripts: Part[][], o: { slideIndex?: number; signal?: AbortSignal;
     save: async (t) => { saved.push(t); return { versionId: "v1", markdown: t.slides.join("\n\n---\n\n"), data: { values: {}, charts: {} }, notices: [] }; },
     reply: async (r) => { replies.push(r.reply); },
     log: async (row) => { logs.push(row); },
+    whyNotStart: async () => null, charge: async () => null,
     cards: async (orgId) => o.cards?.[orgId] ?? [],
   };
   const outcome = runTurn({
     deck: { id: "deck-1", theme: "default", lang: "zh-CN", title: "季度汇报", markdown: "# 旧的一页" } as typeof decks.$inferSelect,
     org: { id: "org-1", ...(o.org ?? { name: "小王家具厂", brand: {}, settings: {} }) } as typeof orgs.$inferSelect, userId: "user-1",
-    message: o.message ?? "写第三季度汇报", slideIndex: o.slideIndex ?? null, uiLang: o.uiLang ?? "en", slides: ["# 一", "## 二", "## 三"], page: true,
+    turnId: "m-1", message: o.message ?? "写第三季度汇报", slideIndex: o.slideIndex ?? null, uiLang: o.uiLang ?? "en", slides: ["# 一", "## 二", "## 三"], page: true,
     stored: o.stored ?? [], data: { values: {}, charts: {} }, sources: [], mayAsk: o.mayAsk ?? true, signal: o.signal, onEvent: (ev) => events.push(ev),
   }, io);
   const slides = () => events.flatMap((ev) => (ev.type === "slide" ? [[ev.index, ev.markdown]] : []));

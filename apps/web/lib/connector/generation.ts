@@ -8,6 +8,7 @@ import { deckMessages, deckSources, decks, generations, knowledgeFiles, users } 
 import type { Membership } from "@/lib/tenant";
 import type { DeckKind } from "@/lib/kinds";
 import { authorOf } from "@/lib/author";
+import { whyNotStart } from "@/lib/charging";
 import { aiConfigured, logRun } from "@/lib/ai/client";
 import { readUpload } from "@/lib/ai/vision";
 import { describeFailure, describeReadError, logFailure, pointsNowhere, UserError } from "@/lib/errors";
@@ -26,7 +27,7 @@ import { loadSources } from "@/lib/slides/store";
 import { putObject } from "@/lib/storage";
 import { newKey } from "@/lib/upload-ticket";
 import { ConnectorError } from "./content";
-import { logKind, refusal, studioUrl } from "./pages";
+import { balanceUrl, logKind, refusal, studioUrl } from "./pages";
 import { filesNotYours, GENERATION_START, MAX_ATTEMPTS, MAX_SOURCES, oneAtATime, resumable } from "./limits";
 import { msg, sentence, SITE_PROBLEM } from "@/lib/i18n/errors";
 
@@ -158,6 +159,8 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
   if (input.theme !== undefined && !isThemeSlug(input.theme)) throw new ConnectorError(`Unknown theme "${input.theme}". The themes are listed in this server's instructions.`);
   if (!aiConfigured()) throw new ConnectorError(`${sentence("en", SITE_PROBLEM)} Allpage cannot write pages itself until then. Write the page yourself with create_page.`);
 
+  if (await whyNotStart(m.user.id, false)) throw new ConnectorError(`Nothing was written: the user's Allpage balance is too low for Allpage's AI. Tell them they can add money at ${balanceUrl()}, or write the page yourself with create_page, which is free.`);
+
   const rows = await uploadsOf(m, fileIds);
 
   const { deck, request } = await withTransaction(async (tx) => {
@@ -280,7 +283,7 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
     if (deck.kind === "page") {
       lockHandedOver = true;
       const turn = await runPageTurn({
-        deck, userId: m.user.id, message: r.instruction, replyContext: { earlier: [], uiLang }, author: authorOf(m.org), signal: new AbortController().signal, onEvent: () => {}, lockHeld: true,
+        deck, userId: m.user.id, message: r.instruction, turnId: r.messageId, replyContext: { earlier: [], uiLang }, author: authorOf(m.org), signal: new AbortController().signal, onEvent: () => {}, lockHeld: true,
         // the request's time limit counts from its start, and gathering the material spent part of it
         budgetMs: TURN_BUDGET_MS - (Date.now() - startedAt),
         attachments: sources.filter((s) => !failed.has(s.id)).map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
@@ -288,7 +291,7 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
       if (turn.status === "failed") throw new UserError(turn.message);
     } else {
       await runTurn({
-        deck, org: m.org, userId: m.user.id, message: r.instruction, slideIndex: null, uiLang, slides: [], page: r.read,
+        deck, org: m.org, userId: m.user.id, message: r.instruction, turnId: r.messageId, slideIndex: null, uiLang, slides: [], page: r.read,
         stored: [], data: { values: {}, charts: {} }, sources, mayAsk: false,
       });
     }

@@ -107,7 +107,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     send({ type: "turn", messageId: userMessage.id });
     // released before the last event: whoever hears that the turn ended may start the next one at once
     const turn = await runTurn({
-      deck, org: m.org, userId: m.user.id, message, slideIndex, uiLang, slides, page: !deck.departmentId,
+      deck, org: m.org, userId: m.user.id, message, turnId: userMessage.id, slideIndex, uiLang, slides, page: !deck.departmentId,
       stored, data, sources, mayAsk: true, signal: AbortSignal.timeout(TURN_BUDGET_MS), onEvent: send,
     }).finally(release);
     if (turn.status === "saved") send({ type: "done", markdown: turn.markdown, mark: markOf(turn.markdown), data: turn.data, notices: turn.notices, versionId: turn.versionId });

@@ -71,7 +71,7 @@ function turn(o: {
       o.onImages?.(r.signal);
       r.onProgress?.(0, 1);
       r.onProgress?.(1, 1);
-      return { html: r.html, generated: o.over ? 0 : 1, uploaded: 0, leftover: o.over ? 0 : 2, over: o.over ?? 0, failed: 0 };
+      return { html: r.html, generated: o.over ? 0 : 1, uploaded: 0, leftover: o.over ? 0 : 2, over: o.over ?? 0, failed: 0, used: [] };
     },
     save: async (_deck, html, _userId, note, base, reply, lang) => {
       o.beforeSave?.();
@@ -83,11 +83,12 @@ function turn(o: {
     log: async (row) => { logs.push(row); },
     cards: async () => [],
     current: async () => (o.current == null ? null : { versionId: "v-base", html: o.current }),
+    whyNotStart: async () => null, charge: async () => null,
     holder: async () => "王小明",
     clock: o.clock ?? fakeClock(),
   };
   const outcome = runPageTurn({
-    deck, userId: "user-1", message: o.message ?? "标题大一点，换成蓝色", replyContext: { earlier: [], uiLang: o.uiLang ?? "zh" }, author: { kind: "company", name: "小王家具厂" },
+    deck, userId: "user-1", turnId: "m-1", message: o.message ?? "标题大一点，换成蓝色", replyContext: { earlier: [], uiLang: o.uiLang ?? "zh" }, author: { kind: "company", name: "小王家具厂" },
     attachments: [{ id: "f-1", name: "logo.png", text: "a logo", isImage: true }],
     signal: o.signal ?? new AbortController().signal, onEvent: (e) => events.push(e), lockHeld: o.lockHeld,
   }, io);

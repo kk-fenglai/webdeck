@@ -56,6 +56,10 @@ export const ERRORS = {
   "token.limit": { zh: "令牌数量已到上限，请先撤销不用的", en: "You have reached the token limit. Revoke one you no longer use first" },
 
   // what one account may use (lib/account-limits); they name no number and no plan
+  "balance.low": {
+    zh: "余额不够，Allpage 的 AI 没有开始写。请到「设置 → 余额」充值，再试一次。你也可以让自己的 AI 写好网页，免费粘贴进来。",
+    en: "Your balance is too low, so Allpage's AI did not start. Add money under Settings → Balance, then try again. You can also have your own AI write the page and paste it in for free.",
+  },
   "limit.pages": { zh: "今天不能再新建了，请明天再试。", en: "You can't create any more pages today. Please try again tomorrow." },
   "limit.generations": { zh: "Allpage 现在不能再为你写新网页，请过一会儿再试。", en: "Allpage can't write another page for you right now. Please try again later." },
 

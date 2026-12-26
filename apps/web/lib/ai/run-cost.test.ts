@@ -82,7 +82,7 @@ test("a page's drawn pictures are counted from the run log: this page's, really 
   const { resolveImages, MAX_IMAGES_PER_PAGE } = await import("../pages/images");
   const drawn = (n: number, over: Partial<typeof generations.$inferInsert> = {}) => db.insert(generations).values(Array.from({ length: n }, () => ({ orgId: "o", deckId: "d", kind: "image" as const, model: "m", status: "ok" as const, ...over })));
   const left = async () => {
-    const { leftover, over } = await resolveImages({ html: '<img data-wd-gen="a cat" data-wd-aspect="4:3" alt="">', deck: { id: "d", orgId: "o" }, userId: "u", files: new Set(), generate: false, signal: new AbortController().signal });
+    const { leftover, over } = await resolveImages({ html: '<img data-wd-gen="a cat" data-wd-aspect="4:3" alt="">', deck: { id: "d", orgId: "o" }, userId: "u", turnId: "t", files: new Set(), generate: false, signal: new AbortController().signal });
     return { leftover, over };
   };
   await drawn(MAX_IMAGES_PER_PAGE - 1);

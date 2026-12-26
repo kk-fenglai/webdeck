@@ -32,15 +32,29 @@ async function post(on: Db | Tx, e: { userId: string; kind: "topup" | "charge" |
 export const topUp = (o: { userId: string; micros: number; paymentId: string; reason: string }, on: Db | Tx = db) =>
   post(on, { userId: o.userId, kind: "topup", micros: o.micros, ref: o.paymentId, reason: o.reason });
 
-/** Takes what a run of the AI costs; `micros` is above zero. `generationId` is the run's generations.id: charging it again takes nothing. */
-export const charge = (o: { userId: string; micros: number; generationId: string; reason: string }, on: Db | Tx = db) =>
-  post(on, { userId: o.userId, kind: "charge", micros: -o.micros, ref: o.generationId, reason: o.reason });
+/** Takes the price of a turn of the AI; `micros` is above zero. `turnId` is the message that asked for it (deck_messages.id, `turn` in the run log's input): charging it again takes nothing. */
+export const charge = (o: { userId: string; micros: number; turnId: string; reason: string }, on: Db | Tx = db) =>
+  post(on, { userId: o.userId, kind: "charge", micros: -o.micros, ref: o.turnId, reason: o.reason });
 
-/** Gives back all that was charged for a run, once. Null when it was never charged. */
-export async function refund(o: { generationId: string; reason: string }, on: Db | Tx = db): Promise<Posted | null> {
+/**
+ * Charges a turn that is already written: what the balance does not cover is not taken, so it never goes below zero and the
+ * work is not lost. `micros` in the answer is what was taken, zero or less.
+ */
+export async function chargeUpTo(tx: Tx, o: { userId: string; micros: number; turnId: string; reason: string }): Promise<Posted> {
+  // locked, so that what is read here still holds when it is taken
+  const [held] = await tx.select({ micros: balances.micros }).from(balances).where(eq(balances.userId, o.userId)).for("update");
+  const [before] = await tx.select({ micros: ledger.micros, balanceAfter: ledger.balanceAfter }).from(ledger).where(eq(ledger.key, `charge:${o.turnId}`));
+  if (before) return { ...before, repeated: true };
+  const left = held?.micros ?? 0;
+  const micros = Math.min(o.micros, left);
+  return micros > 0 ? charge({ ...o, micros }, tx) : { micros: 0, balanceAfter: left, repeated: false };
+}
+
+/** Gives back all that was charged for a turn, once. Null when it was never charged. */
+export async function refund(o: { turnId: string; reason: string }, on: Db | Tx = db): Promise<Posted | null> {
   const [charged] = await on.select({ userId: balances.userId, micros: ledger.micros }).from(ledger)
-    .innerJoin(balances, eq(balances.id, ledger.balanceId)).where(eq(ledger.key, `charge:${o.generationId}`));
-  return charged ? post(on, { userId: charged.userId, kind: "refund", micros: -charged.micros, ref: o.generationId, reason: o.reason }) : null;
+    .innerJoin(balances, eq(balances.id, ledger.balanceId)).where(eq(ledger.key, `charge:${o.turnId}`));
+  return charged ? post(on, { userId: charged.userId, kind: "refund", micros: -charged.micros, ref: o.turnId, reason: o.reason }) : null;
 }
 
 /** What someone has left, in micros; zero for who never had any. */
