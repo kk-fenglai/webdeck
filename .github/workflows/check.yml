@@ -58,7 +58,9 @@ jobs:
         # Not `npm run build`: its prebuild runs the database migrations.
         run: |
           node packages/deck/scripts/gen-runtime.mjs
-          cd apps/web && npx next build
+          node apps/web/scripts/build-reader.mjs
+          (cd apps/web && npx next build)
+          npm run check:reader -w web
         env:
           # A made-up address that nothing answers. lib/db only needs it to be set. Never put a real one here.
           DATABASE_URL: postgres://build:build@127.0.0.1:1/none

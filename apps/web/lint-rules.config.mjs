@@ -1,4 +1,4 @@
-// The app's own rules: one way to the server log, one place for a visitor's address, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides, one undo record that knows whose each change is, dates in the viewer's time zone, one name for the product, one answer to who a page is from, one answer to whether the AI can be used. eslint.config.mjs includes them, and `npm run lint:rules` runs them
+// The app's own rules: one way to the server log, one place for a visitor's address, one way to read an uploaded file, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides, one undo record that knows whose each change is, dates in the viewer's time zone, one name for the product, one answer to who a page is from, one answer to whether the AI can be used. eslint.config.mjs includes them, and `npm run lint:rules` runs them
 // alone before every build, where nothing in a file can switch them off (--no-inline-config).
 import { dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,8 +12,9 @@ const pdfMessage = "Read PDFs with pdfContent from @/lib/extract/pdf: PDF.js pri
 const oneLog = {
   name: "webdeck/one-log",
   files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
-  // scripts/ run by hand or in a build and print to whoever started them; tests replace console to read it
-  ignores: ["lib/errors.ts", "scripts/**", "**/*.test.ts"],
+  // scripts/ run by hand or in a build and print to whoever started them; tests replace console to read it; what reader.ts
+  // writes to its output goes to the site, which started it, and to no log
+  ignores: ["lib/errors.ts", "lib/extract/reader.ts", "scripts/**", "**/*.test.ts"],
   rules: {
     "no-restricted-globals": ["error", { globals: [{ name: "console", message }], checkGlobalObject: true }],
     "no-restricted-properties": ["error", { object: "process", property: "stdout", message }, { object: "process", property: "stderr", message }],
@@ -26,6 +27,14 @@ const onePdfReader = {
   // scripts/ and tests for the reason above
   ignores: ["lib/extract/pdf.ts", "scripts/**", "**/*.test.ts"],
   rules: { "no-restricted-syntax": ["error", { selector: "Literal[value=/^(unpdf|pdfjs-dist)\\b/]", message: pdfMessage }] },
+};
+
+const oneFileReader = {
+  name: "webdeck/one-file-reader",
+  files: oneLog.files,
+  // the two sides of it; scripts/ and tests for the reason above
+  ignores: ["lib/extract/apart.ts", "lib/extract/reader.ts", "scripts/**", "**/*.test.ts"],
+  rules: { "no-restricted-imports": ["error", { patterns: [{ regex: "(^|/)text$", importNames: ["extractContent", "extractPages"], message: "Read what people upload with readApart from @/lib/extract/apart: it reads each file in a process of its own, within limits, and says why when a file is over one." }] }] },
 };
 
 const GLOBAL_REQUESTS = new Set(["fetch", "WebSocket", "EventSource", "XMLHttpRequest"]);
@@ -475,10 +484,10 @@ const senderHasOnePlace = {
   rules: { "webdeck-sender/one-sender": "error" },
 };
 
-export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, undoKnowsWhose, datesInViewersZone, productHasOneName, senderHasOnePlace, aiStateHasOnePlace, visitorsAddressHasOnePlace, wordsStayApart];
+export const rules = [oneLog, onePdfReader, oneFileReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, undoKnowsWhose, datesInViewersZone, productHasOneName, senderHasOnePlace, aiStateHasOnePlace, visitorsAddressHasOnePlace, wordsStayApart];
 
 const lintRules = [
-  { ignores: [".next/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },
+  { ignores: [".next/**", ".reader/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },
   { files: ["**/*.{ts,tsx,mts,cts}"], languageOptions: { parser } },
   ...rules,
 ];
