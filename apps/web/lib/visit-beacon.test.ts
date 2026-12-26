@@ -477,7 +477,7 @@ test("a link sends sixty alerts of openings and sixty of clicks in an hour, each
     const request = { type: "request", phase: "action", headers: new Headers({ "accept-language": "zh-CN" }), cookies, mutableCookies: cookies, userspaceMutableCookies: cookies };
     const shown = await workAsyncStorage.run({ route: "/slides", incrementalCache: {} } as never, () => workUnitAsyncStorage.run(request as never, async () => markup(await AnalyticsPanel({ deck, pub, slideTitles: [] }))));
     assert.match(shown, /一小时内提醒太多，没有发送/);
-    assert.doesNotMatch(shown, /已合并/);
+    assert.doesNotMatch(shown, /刚提醒过/);
 
     sent = [];
     wait(HOUR + MINUTE);

@@ -56,7 +56,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const waits = wait && tooManyTries(lang, wait, "wait");
   const pwError = sp.pw === "wait" ? waits : sp.pw === "wrong" ? t("当前密码不正确。") : sp.pw === "short" ? t("新密码至少 {n} 位。", { n: PASSWORD_MIN }) : sp.pw === "mismatch" ? t("两次输入的新密码不一致。") : null;
   const emailNote = sp.em === "wait" ? waits : sp.em && EMAIL_NOTES[sp.em] ? t(EMAIL_NOTES[sp.em]) : null;
-  const tested = testNote(sp.test, t);
+  const tested = testNote(sp.test, lang, t);
   const tokens = await liveTokens(m.user.id);
   const channels = await db.select().from(notifyChannels).where(eq(notifyChannels.orgId, m.org.id));
   const emailOn = mailAlertsOn(channels, m.user.id);

@@ -6,13 +6,14 @@ import { db } from "@/lib/db";
 import { invites, members, notifyChannels, orgs } from "@/lib/db/schema";
 import { requireSpace, requireSpaceAdmin, type Membership } from "@/lib/tenant";
 import { leaveOrg } from "@/lib/workspace";
+import { alertSays } from "@/lib/alert-reasons";
 import { setMailAlerts } from "@/lib/notify";
 import { freshInvite, INVITE_DAYS, inviteLink, type Invite } from "@/lib/invites";
 import { sendEmail } from "@/lib/email";
 import { mailHtml, mailLink, oneLine, robotText } from "@/lib/markup";
 import { logMail } from "@/lib/errors";
 import { givenName } from "@/lib/author";
-import { isRobot, mayManageRobot, postRobot, robotAddress, robotReason, TEST_TITLE, testCode, WRONG_ADDRESS } from "@/lib/webhook";
+import { isRobot, mayManageRobot, postRobot, robotAddress, TEST_TITLE } from "@/lib/webhook";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import type { DocDefaults } from "@/lib/slides/types";
 import type { Edits, FormSaved } from "@/lib/form-edits";
@@ -150,10 +151,9 @@ export async function testChannel(space: string, formData: FormData) {
   if (!c?.config.webhook) return;
   const from = robotText`来自 ${m.org.name} · ${m.user.name || m.user.email}`, what = "客户打开方案时，提醒会发到这里。";
   const body = c.type === "wecom" ? robotText`> ${from}\n> ${what}` : robotText`${from}\n\n${what}`;
-  const result = await postRobot(c.type, c.config.webhook, { title: TEST_TITLE, body }, { sent: () => "ok", notSent: (why) => (why === WRONG_ADDRESS ? why : testCode(why)), unsure: () => "unsure" });
-  const reason = robotReason(c.type, result);
-  if (reason) redirect(`/settings/account?${errorQuery(msg(reason))}`);
-  redirect(`/settings/account?test=${encodeURIComponent(result)}`);
+  const end = await postRobot(c.type, c.config.webhook, { title: TEST_TITLE, body }, { sent: () => "ok" as const, notSent: (why) => alertSays(c.type, why), unsure: () => "unsure" as const });
+  if (end === "robot.address" || end === "robot.refused") redirect(`/settings/account?${errorQuery(msg(end))}`);
+  redirect(`/settings/account?test=${end === "ok" || end === "unsure" ? end : "failed"}`);
 }
 
 /** Company defaults for new reports (spec 6.9). Org admins only. */
