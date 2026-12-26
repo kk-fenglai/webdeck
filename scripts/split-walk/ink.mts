@@ -1,6 +1,6 @@
 // Temporary: the slides of this walk.
 import { fence } from "./decks.mts";
-export const BRANDS: [string, string][] = [["", "its own"], ["#ffffff", "light"], ["#f5d76e", "light"], ["#f97316", "light"], ["#3b82f6", "between"], ["#1677ff", "between"], ["#e8590c", "between"], ["#c92a2a", "between"], ["#5b1a2e", "dark"], ["#000000", "dark"]];
+export const BRANDS: [string, string][] = [["", "its own"], ["#ffffff", "light"], ["#f5d76e", "light"], ["#f97316", "light"], ["#ff5a1f", "light"], ["#3b82f6", "between"], ["#1677ff", "between"], ["#e8590c", "between"], ["#c92a2a", "between"], ["#5b1a2e", "dark"], ["#000000", "dark"]];
 const T = 'Text with `code`, **bold**, *stressed*, [a link](https://example.com) <span class="wd-src">Source</span> <span class="wd-todo">Open</span>';
 const kinds: Record<string, string> = { plain: "", center: "<!-- .class: center -->\n\n", cover: "<!-- .class: cover -->\n\n" }, tab = "| Head | Two |\n|---|---|\n| **HX-200** and [a link](https://example.com) | US$1.20 |", code = fence(["const a = 1;", "  run(a);"]);
 export type Slide = { kind: string; what: string; md: string };

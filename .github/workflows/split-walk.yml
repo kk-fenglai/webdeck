@@ -71,6 +71,7 @@ jobs:
           - { browser: chromium, part: "mutate 61,62,63,64,65,70" }
           - { browser: chromium, part: "mutate 66,67,68,73,74,71" }
           - { browser: chromium, part: "mutate 75,76,77,78,79,72" }
+          - { browser: chromium, part: "mutate 80,81,82,83" }
           - { browser: chromium, part: same 5 }
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
@@ -95,7 +96,7 @@ jobs:
             "same 3") run same-ink signal emerald-editorial cartesian ;;
             "same 4") run same-ink blue-professional cobalt-grid biennale-yellow vellum ;;
             numbers) time CONTRAST=1 node --import tsx scripts/verify-fit.ts ;;
-            shots) run shots /tmp/shots ./shots-vault.mts vault & for c in f5d76e 3b82f6 5b1a2e f97316; do BRAND="#$c" run shots /tmp/shots ./shots-vault.mts vault; done; wait
+            shots) run shots /tmp/shots ./shots-vault.mts vault & for c in f5d76e 3b82f6 5b1a2e f97316 e8590c ff5a1f; do BRAND="#$c" run shots /tmp/shots ./shots-vault.mts vault; done; wait
               for c in 1677ff c92a2a e8590c; do WEB=1 BRAND="#$c" run shots /tmp/shots ./shots-vault.mts vault; done; run shots /tmp/shots ./shots-signal.mts signal; run shots /tmp/shots ./shots-emerald.mts emerald-editorial ;;
             mutate*) time python3 scripts/split-walk/mutate.py "${P#mutate }" ;;
           esac
