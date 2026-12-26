@@ -51,7 +51,12 @@ for (const form of FORMS) {
     const close = (g: Awaited<ReturnType<typeof take>>) => ["rect", "circle"].some((tag) => { const m = g.out.filter((o) => o.mark && o.tag === tag && o.is); return m.some((x) => m.some((y) => x.mark! < y.mark! && apart(x.is, y.is) < 0.0995)); });
     let got = await take(); for (let again = 0; again < 2 && close(got); again++) { const was = got; await p.waitForTimeout(500); got = await take(); if (!close(got)) console.log(`N   still painting: ${theme} ${form} ${s.kind} ${s.what}: ${was.out.filter((o) => o.mark).map((o) => `${o.mark} ${o.is}`).join(", ")}`); }
     if (close(got) && theme === "signal") { mkdirSync("/tmp/shots", { recursive: true }); await p.screenshot({ path: `/tmp/shots/close-${engine}-${form}-${s.kind}-${s.what}.png` }); console.log(`N   close: ${form} ${s.kind} ${s.what}: ${got.out.filter((o) => o.mark).map((o) => `${o.tag} ${o.mark} ${o.is} at ${o.box}`).join("; ")}`); }
-    if (got.out.some((o) => o.x < 3)) { await p.waitForTimeout(500); const more = await take(); if (more.out.length === got.out.length) got.out = got.out.map((o, n) => (more.out[n].x > o.x ? more.out[n] : o)); else got = more; }
+    // two in a row have to agree on the colour of every mark; what is too faint has to be so twice
+    if (got.out.some((o) => o.x < 3)) for (let tries = 0; tries < 6; tries++) {
+      await p.waitForTimeout(500); const more = await take(), other = more.out.length !== got.out.length ? ["another number of them"] : got.out.flatMap((o, n) => (o.mark && o.is !== more.out[n].is ? [`${o.tag} ${o.mark} ${o.is} ${o.x.toFixed(2)} then ${more.out[n].is} ${more.out[n].x.toFixed(2)} at ${o.box}`] : []));
+      if (!other.length) { got.out = got.out.map((o, n) => (more.out[n].x > o.x ? more.out[n] : o)); break; }
+      console.log(`N   not settled: ${engine} ${theme} ${form} ${s.kind} ${s.what}: ${other.join("; ")}`); got = more;
+    }
     missed += got.missed;
     const where = `${form} | ${s.kind}${beside ? " beside a plain slide" : ""}`;
     for (const o of got.out) { measured++; const at = `${where} | ${o.name}`, was = least.get(at); if (!was || o.x < was.x) least.set(at, { x: o.x, is: o.is, on: o.on }); }

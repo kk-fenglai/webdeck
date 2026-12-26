@@ -86,7 +86,7 @@ jobs:
           run() { local f=$1; shift; time node --import tsx scripts/split-walk/$f.mts "$@"; }
           export CHROMIUM_PATH=$(find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell \) 2>/dev/null | head -1)
           case "$P" in
-            table*) set -- ${P#table }; for t; do b=; case $t in *#*) b=#${t#*#};; esac; [ $E != chromium ] || OLD=1 run table $E ${t%%#*} $b & run table $E ${t%%#*} $b; wait; done ;;
+            table*) set -- ${P#table }; [ "$E $1" != "webkit signal" ] || set -- signal signal signal signal signal signal; for t; do b=; case $t in *#*) b=#${t#*#};; esac; [ $E != chromium ] || OLD=1 run table $E ${t%%#*} $b & run table $E ${t%%#*} $b; wait; done ;;
             same*) run same-ink ${P#same } ;;
             numbers) time CONTRAST=1 node --import tsx scripts/verify-fit.ts ;;
             shots) for t in vault cobalt-grid biennale-yellow cartesian blue-professional dark monochrome vellum emerald-editorial signal light; do THEME=$t run shots /tmp/shots ./shots-second.mts $t; done; for b in "#ffffff" "#f5d76e" "#5b1a2e"; do THEME=vault BRAND=$b run shots /tmp/shots ./shots-second.mts vault; done ;;
