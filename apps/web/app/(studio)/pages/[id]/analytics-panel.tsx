@@ -1,9 +1,10 @@
 import type { publications } from "@/lib/db/schema";
 import { pageAnalytics } from "@/lib/analytics";
 import { getI18n } from "@/lib/i18n/server";
+import { AlertRecord } from "@/app/(studio)/slides/[id]/alert-record";
 import { Empty, Stat } from "@/app/(studio)/slides/[id]/analytics-panel";
 
-/** The page studio's "谁看了" panel: opens, total time and deepest scroll of the public link, then each recent open. */
+/** The page studio's "谁看了" panel: opens, total time and deepest scroll of the public link, then each recent open and the record of alerts. */
 export async function PageAnalyticsPanel({ pub }: { pub: typeof publications.$inferSelect | null }) {
   const { t, fmtDate, fmtDuration } = await getI18n();
   if (!pub) return <div className="px-4"><Empty title={t("发布后这里会显示谁看了")}>{t("每次打开、看了多久、往下看到哪里。")}</Empty></div>;
@@ -33,6 +34,7 @@ export async function PageAnalyticsPanel({ pub }: { pub: typeof publications.$in
           ))}
         </ul>
       </section>
+      <AlertRecord publicationId={pub.id} />
     </div>
   );
 }
