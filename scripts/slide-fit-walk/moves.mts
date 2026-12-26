@@ -36,7 +36,9 @@ const jobs: (() => Promise<void>)[] = [
   },
   async () => {
     const p = await open(); await p.keyboard.press("PageDown");
-    await p.setViewportSize({ width: 844, height: 390 }); await p.waitForTimeout(200);
+    // WebKit may report the new size a second late: go on once the page has heard of it, not after a fixed wait.
+    await p.evaluate(() => { addEventListener("resize", () => requestAnimationFrame(() => { (window as any).turned = innerHeight; })); });
+    await p.setViewportSize({ width: 844, height: 390 }); await p.waitForFunction(() => (window as any).turned === 390, null, { timeout: 10000 }); await p.waitForTimeout(200);
     for (let i = 0; i < 9 && (await state(p)).top < (await state(p)).max - 2; i++) await p.keyboard.press("PageDown");
     const gap = await p.evaluate(() => { const td = [...document.querySelectorAll(".wd-active td")].at(-1)!, r = document.createRange(); r.selectNodeContents(td); return document.querySelector(".wd-counter")!.getBoundingClientRect().top - r.getBoundingClientRect().bottom; });
     says("a phone turned while presenting: the last line stands clear of the page number", gap >= -1, gap);
