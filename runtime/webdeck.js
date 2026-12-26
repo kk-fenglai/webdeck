@@ -371,6 +371,8 @@
     if (s.classList.contains("split")) keepTracks(page, s, true);
     Array.from(page.classList).forEach(function (c) { if (/^wd-/.test(c)) page.classList.remove(c); });
     page.classList.add("wd-page", set.id);
+    // the table may go to the next page, and what is cut into pages by then must not break into other lines
+    if (s.querySelector("table")) page.classList.add("wd-had-table");
     s.parentNode.insertBefore(page, s.nextSibling);
     // a copy of a picture may still have to load, and a copied canvas is empty: the real one stands in while this is measured
     each(s.querySelectorAll(kinds), function (node, i) {
