@@ -18,121 +18,23 @@ env:
   NEXT_TELEMETRY_DISABLED: 1
 
 jobs:
-  # The steps of check.yml, at the same time.
-  check:
-    strategy: { fail-fast: false, matrix: { what: [build, "types and rules", tests, slides] } }
-    name: ${{ matrix.what }}
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 12
-    steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0 # the walk compares with earlier runtimes
-      - &node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
-      - &install
-        run: npm ci --no-audit --no-fund
-      - if: matrix.what == 'types and rules'
-        run: |
-          npm run lint:rules -w web || failed=1
-          (cd apps/web && npx next typegen) && npm run typecheck -w web || failed=1
-          npx tsc -p packages/deck --lib es2022,dom || failed=1
-          exit ${failed:-0}
-      - if: matrix.what == 'tests'
-        run: node scripts/ci-tests.mjs
-      # as check.yml does it: it installs the small browser and nothing else. The commit is the one that changed the check.
-      - if: matrix.what == 'slides'
-        run: time node scripts/ci-fit.mjs $(git log -1 --format=%h --no-merges -- scripts/verify-fit.ts)
-      - if: matrix.what == 'build'
-        env: { DATABASE_URL: "postgres://build:build@127.0.0.1:1/none", SKIP_MIGRATE: 1 }
-        run: node packages/deck/scripts/gen-runtime.mjs && git diff --exit-code --stat && cd apps/web && npx next build > /tmp/build.txt 2>&1 || { tail -40 /tmp/build.txt; exit 1; }
-
-  perf:
-    strategy:
-      fail-fast: false
-      matrix:
-        part: ["time 40 4", "time 40 6", "time 400 4", "time 400 6", "time 2000 4", "time 2000 6", "time pictures 4", "time pictures 6", requests]
-    name: perf ${{ matrix.part }}
+  pic:
+    strategy: { fail-fast: false, matrix: { part: ["chrome script", "chrome keys", "firefox script", "firefox keys"] } }
+    name: pic ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
-    env: { P: "${{ matrix.part }}", BASE: c487583 }
+    env: { P: "${{ matrix.part }}" }
     steps:
-      - *checkout
-      - *node
-      - *install
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --no-audit --no-fund
       - run: |
-          E=$([ "$P" = requests ] && echo chromium firefox webkit || echo chromium)
-          (node node_modules/playwright-core/cli.js install --with-deps --no-progress $E) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
-          node packages/deck/scripts/gen-runtime.mjs; git worktree add -q /tmp/base $BASE; cp -al node_modules /tmp/base/
-      - run: nproc; uptime; time timeout 400 node --import tsx scripts/split-walk/perf.mts $P; uptime
-
-  walk:
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [paper, "chrome 0", "chrome 1", "chrome 2", "firefox 0", "firefox 1", "firefox 2", "screen chromium", "screen firefox", "screen webkit", shots, cost, "break 0", "break 1"]
-    name: ${{ matrix.part }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
-    env: { P: "${{ matrix.part }}", BASE: c487583 }
-    steps:
-      - *checkout
-      - *node
-      - *install
-      - name: browser
-        run: |
-          E=$(case "$P" in *firefox*) echo firefox;; *webkit) echo webkit;; *) echo chromium;; esac)
-          (sudo apt-get update -q && sudo apt-get install -y -q poppler-utils xvfb && node node_modules/playwright-core/cli.js install --with-deps --no-progress $E) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
-          node packages/deck/scripts/gen-runtime.mjs; git diff --exit-code --stat; mkdir -p /tmp/shots
-          git worktree add -q /tmp/base $BASE; cp -al node_modules /tmp/base/
-      - if: matrix.part == 'paper'
-        run: |
-          node --import tsx scripts/split-walk/many.mts; e=$?; git show 11df327:apps/web/lib/pages/paper.ts > apps/web/lib/pages/paper.ts
-          echo "N as it was reviewed (11df327):"; node --import tsx scripts/split-walk/many.mts | sed 's/✗/N/'; git checkout -q -- apps; exit $e
-      - if: ${{ !startsWith(matrix.part, 'break') }}
-        run: time timeout 500 xvfb-run -a -s "-screen 0 1500x950x24" node --import tsx scripts/split-walk/fp.mts $P
-      - if: startsWith(matrix.part, 'break')
-        run: |
-          cat > scripts/one.mts <<'X'
-          import { createRequire } from "node:module"; import { freePages } from "./verify-fit-free.ts";
-          const b = await createRequire(new URL("../apps/web/package.json", import.meta.url))("playwright-core").chromium.launch(), w = await freePages(b); console.log(w.slice(0, 3).map((x: string) => "   " + x.slice(0, 160)).join("\n") || "   nothing wrong"); await b.close(); process.exit(w.length ? 1 : 0);
-          X
-          F=apps/web/lib/pages/paper.ts; G=apps/web/lib/pages/frame.ts; n=0
-          node --import tsx scripts/one.mts && echo "N intact: GREEN" || { echo "✗ intact: RED"; exit 1; }
-          out() { n=$((n+1)); [ $((n%2)) = ${P#break } ] || return 0; python3 - "$2" "$3" "$4" <<'Y' || { bad=1; return 0; }
-          import sys
-          p,a,b=sys.argv[1:];s=open(p).read()
-          if s.count(a)<1: print("✗ not found:",a); sys.exit(1)
-          open(p,"w").write(s.replace(a,b,1))
-          Y
-          if node --import tsx scripts/one.mts > /tmp/o.txt 2>&1; then echo "✗ without $1: still GREEN"; bad=1; else echo "N without $1: RED"; head -2 /tmp/o.txt; fi; git checkout -q -- apps; }
-          out "the runtime" $G '`<script>${PAPER_RUNTIME}</script>`' '""'
-          out "the height in the page around" $G 'if(d.type==="wd:pages")return paper(d.pages,d.sheet);' ''
-          out "opening what scrolls" $F 'scrolls=/auto|scroll/' 'scrolls=/never/'
-          out "taking down bars" $F 'unpin(function(backs){' '(function(f){f([])})(function(backs){'
-          out "settling the window's height" $F $'\nsettle();\nunpin' $'\nunpin'
-          out "splitting long texts" $F 'else if(l.text){var o=split(l,next);live.push(o);near.push(o)}' ''
-          out "moving parts" $F 'if(e)row(e).forEach(function(x){move(x,next)});else' ''
-          out "breaks that are asked for" $F 'breaks.some(' '[].some('
-          out "showing what comes in" $F '[data-wd-show]{opacity:1!important' '[data-wd-show]{color:inherit'
-          out "making a high picture smaller" $F 'if(r&&r.height>H)set' 'if(0)set'
-          out "the page's own @page" $F 'if(!r.selectorText)own(r.style)' ''
-          out "making it again" $F 'dirty=true}).observe' '}).observe'
-          out "what the reader typed" $F 't.setAttribute("value",e.value)' '0'
-          out "fitting what is wide" $F 'if(right>W+1)set(body' 'if(0)set(body'
-          out "rows of cards" $F 'row(e).forEach(function(x){move(x,next)})' 'move(e,next)'
-          out "a sheet for what is as high as the window" $F 'h>H*.9&&' 'false&&'
-          out "asking whether the page made it as high" $F '&&screen(e)&&' '&&'
-          out "columns" $F 'if(c.columnCount!=="auto"||c.columnWidth!=="auto")' 'if(0)'
-          out "centred rows" $F 'if(h>H){' 'if(0){'
-          out "reading anew after scaling" $F 'nodes.forEach(function(o){o.low=0});' ''
-          out "reading what has come near" $F 'o.low<next+H/4' 'o.low<H'
-          exit ${bad:-0}
+          E=$(case "$P" in firefox*) echo firefox;; *) echo chromium;; esac)
+          (sudo apt-get update -q && sudo apt-get install -y -q poppler-utils xvfb xdotool openbox && node node_modules/playwright-core/cli.js install --with-deps --no-progress $E) > "$RUNNER_TEMP/b.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/b.txt"; exit 1; }
+          node packages/deck/scripts/gen-runtime.mjs
+      - run: time timeout 300 xvfb-run -a -s "-screen 0 1500x950x24" bash -c 'openbox & sleep 1; node --import tsx scripts/split-walk/pic.mts $P'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() && (matrix.part == 'shots' || startsWith(matrix.part, 'chrome') || startsWith(matrix.part, 'firefox')) }}
+        if: ${{ !cancelled() }}
         with: { name: "out ${{ matrix.part }}", path: /tmp/shots, retention-days: 7, if-no-files-found: ignore }

@@ -212,13 +212,25 @@ if(/^(block|list-item|table-cell|flow-root)$/.test(c.display)&&e.textContent.tri
 },function(){run(list,function(x){set(x[0],{height:x[1]})},done)})
 }
 
+// Now every picture has its place, and its address can come back: the browser fetches it when it prints. Until it is there, its description stands in its place.
+function pictures(){
+var list=[];
+each(document.images,function(e){var src=e.getAttribute("data-wd-src"),c=getComputedStyle(e);if(src)list.push([e,src,c.width,c.height])});
+list.forEach(function(x){
+var e=x[0],p=document.createElement("p"),was=e.style.cssText;p.textContent=e.alt;
+set(e,{width:x[2],height:x[3],background:"url(\"data:image/svg+xml,"+encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='"+parseFloat(x[2])+"' height='"+parseFloat(x[3])+"'><foreignObject width='100%' height='100%'>"+new XMLSerializer().serializeToString(p).replace("<p ","<p style='box-sizing:border-box;height:100%;margin:0;padding:8px;border:1px dashed #888;background:#fff;color:#333;font:14px sans-serif' ")+"</foreignObject></svg>")+"\") 0 0/100% 100% no-repeat"});
+e.addEventListener("load",function(){e.style.cssText=was;set(e,{width:x[2],height:x[3]})},{once:true});
+e.loading="lazy";e.src=x[1]
+})
+}
+
 function begin(){
 if(begun)return;
 // Firefox can say that all has loaded before the frame has its size
 if((Math.abs(innerWidth-W)>1||Math.abs(innerHeight-H)>1||!body.getBoundingClientRect().width)&&waited++<100){setTimeout(begin,20);return}
 begun=true;clearTimeout(late);
 settle();
-unpin(function(backs){cut(function(pages,left){hold(function(){backs.forEach(function(e){set(e,{top:"0",bottom:"auto",height:pages*STEP+"px"})});parent.postMessage({type:"wd:copy",pages:pages,left:left},"*")})})})
+unpin(function(backs){cut(function(pages,left){hold(function(){backs.forEach(function(e){set(e,{top:"0",bottom:"auto",height:pages*STEP+"px"})});pictures();parent.postMessage({type:"wd:copy",pages:pages,left:left},"*")})})})
 }
 addEventListener("load",function(){document.fonts.ready.then(begin)});
 late=setTimeout(begin,5000);
@@ -231,7 +243,7 @@ const quoted = (s: string) => JSON.stringify(s).replace(/</g, "\\u003c");
 
 /** Runs in the page's document. */
 export const PAPER_RUNTIME = String.raw`(function(){
-var KEY="data-wd-paper",ready=null,coming=null,dirty=true,timer=0,edges=null,style=document.createElement("style"),sheet;
+var KEY="data-wd-paper",ready=null,coming=null,dirty=true,timer=0,unsized=new WeakSet(),edges=null,style=document.createElement("style"),sheet;
 ${SLICED}
 function each(list,f){Array.prototype.forEach.call(list,f)}
 var PER={px:1,"in":96,cm:96/2.54,mm:96/25.4,q:96/101.6,pt:4/3,pc:16},NAMED={a3:[297,420],a4:[210,297],a5:[148,210],b4:[250,353],b5:[176,250],letter:[215.9,279.4],legal:[215.9,355.6],ledger:[279.4,431.8]};
@@ -251,13 +263,23 @@ function walk(list){each(list,function(r){if(r.type===6){if(!r.selectorText)own(
 each(document.styleSheets,function(x){if(/screen/i.test(x.media.mediaText))return;var l;try{l=x.cssRules}catch(e){return}walk(l)});
 return s[0]-s[3]-s[5]<200||s[1]-s[2]-s[4]<200||s[0]>4000||s[1]>6000?[792,1120,36,36,36,36]:s
 }
+// Pictures from the server are not asked for again until the page is printed: the copy is laid out with an empty picture of the same size.
+function standIn(e,t){
+var src=e.currentSrc||e.src;if(!/^https?:/.test(src))return t.removeAttribute("loading");
+var w=e.naturalWidth||+e.getAttribute("width"),h=e.naturalHeight||+e.getAttribute("height");
+if(!(w&&h)){w=600;h=400;unsized.add(e);t.style.objectFit="scale-down"}
+t.removeAttribute("srcset");t.removeAttribute("sizes");
+t.setAttribute("data-wd-src",src);t.setAttribute("src","data:image/svg+xml,"+encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='"+w+"' height='"+h+"'/>"))
+}
 function copy(done){
 var from=document.documentElement,to=from.cloneNode(true),a=from.querySelectorAll("*"),b=to.querySelectorAll("*"),css=function(s){return Array.prototype.map.call(s.cssRules,function(r){return r.cssText}).join("\n")};
 run(Array.prototype.map.call(a,function(e,i){return [e,b[i]]}),function(x){
 var e=x[0],t=x[1],n=e.localName;
 if(n==="script"||n==="base"||e.hasAttribute(KEY)||n==="meta"&&/refresh/i.test(e.httpEquiv))return t.remove();
-each(Array.prototype.slice.call(t.attributes),function(x){if(/^on|^(loading|autofocus|autoplay)$/i.test(x.name))t.removeAttribute(x.name)});
-if(n==="style"){if(e.sheet&&!e.textContent.trim())t.textContent=css(e.sheet)}
+each(Array.prototype.slice.call(t.attributes),function(x){if(/^on|^(autofocus|autoplay)$/i.test(x.name))t.removeAttribute(x.name)});
+if(n==="img")standIn(e,t);
+else if(n==="source"&&e.parentElement.localName==="picture")t.remove();
+else if(n==="style"){if(e.sheet&&!e.textContent.trim())t.textContent=css(e.sheet)}
 else if(n==="input"){if(/^(checkbox|radio)$/.test(e.type))t.toggleAttribute("checked",e.checked);else if(e.type!=="file"&&e.type!=="password")t.setAttribute("value",e.value)}
 else if(n==="textarea")t.textContent=e.value;
 else if(n==="option")t.toggleAttribute("selected",e.selected);
@@ -305,6 +327,7 @@ function soon(){clearTimeout(timer);timer=setTimeout(first,600)}
 function ours(n){return n.nodeType===1&&n.hasAttribute(KEY)}
 new MutationObserver(function(list){if(list.some(function(m){return !ours(m.target)&&(m.type!=="childList"||Array.prototype.some.call(m.addedNodes,function(n){return !ours(n)})||Array.prototype.some.call(m.removedNodes,function(n){return !ours(n)}))}))dirty=true}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});
 addEventListener("input",function(){dirty=true},true);
+addEventListener("load",function(e){if(unsized.has(e.target)&&e.target.naturalWidth){unsized.delete(e.target);dirty=true;soon()}},true);
 addEventListener("change",soon,true);addEventListener("click",soon,true);
 ${REACHED}
 function opened(){document.fonts.ready.then(function(){window.requestIdleCallback?requestIdleCallback(first,{timeout:1000}):setTimeout(first)})}
