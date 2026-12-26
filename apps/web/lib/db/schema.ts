@@ -229,7 +229,7 @@ export const notifications = pgTable("notifications", {
   channel: text("channel").notNull(),
   target: text("target"),
   status: text("status").$type<"sent" | "failed" | "skipped">().notNull(),
-  error: text("error"), // a state or an HTTP status for whoever runs the site; no page shows it
+  error: text("error"), // why it was not sent, one of lib/alert-reasons.ts; the slides' analytics show it
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 }, (t) => [index("notifications_pub_created").on(t.publicationId, t.createdAt)]);
 

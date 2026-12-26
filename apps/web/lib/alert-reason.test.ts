@@ -5,6 +5,8 @@ import test, { before, mock } from "node:test";
 import assert from "node:assert/strict";
 import { renderToStaticMarkup } from "react-dom/server";
 import { decodeEntities } from "@webdeck/deck";
+import { KNOWN_WORDS } from "./alert-reasons";
+import { deckAnalytics } from "./analytics";
 import { db } from "./db";
 import { decks, deckVersions, members, notifications, notifyChannels, orgs, publications, users, visitors, visits } from "./db/schema";
 import { errorInUrl, sentence } from "./i18n/errors";
@@ -17,8 +19,8 @@ before(async () => {
   await db.insert(members).values({ orgId: "org", userId: "lin", role: "admin" });
 });
 
-/** The line in the record for an alert that ended like this. */
-async function recorded(channel: string, error: string, lang: Lang, status: "failed" | "skipped" = "failed") {
+/** The page about a link with one alert that ended like this, and what is read from the database for it. */
+async function page(channel: string, error: string, lang: Lang, status: "failed" | "skipped" = "failed") {
   const { AnalyticsPanel } = await import("../app/(studio)/slides/[id]/analytics-panel");
   const [deck] = await db.insert(decks).values({ orgId: "org", ownerId: "lin", kind: "slides", title: "Quote", lang: "en", theme: "vault", markdown: "# One" }).returning();
   const [version] = await db.insert(deckVersions).values({ deckId: deck.id, version: 1, markdown: "# One", html: "", slides: 1, slideTitles: ["One"], createdBy: "lin" }).returning();
@@ -27,7 +29,12 @@ async function recorded(channel: string, error: string, lang: Lang, status: "fai
   const [visit] = await db.insert(visits).values({ id: crypto.randomUUID(), publicationId: pub.id, visitorId: visitor.id, version: 1 }).returning();
   await db.insert(notifications).values({ orgId: "org", publicationId: pub.id, visitorId: visitor.id, visitId: visit.id, kind: "first_open", channel, status, error });
   const { value } = await actAs("lin", async () => renderToStaticMarkup(await AnalyticsPanel({ deck, pub, slideTitles: ["One"] })), { cookies: { lang } });
-  return decodeEntities(value!.match(/<li class="flex justify-between gap-3"><span[^>]*>(.*?)<\/span>/)![1]);
+  return { html: value!, read: await deckAnalytics(pub.id) };
+}
+
+/** Its line in the record. */
+async function recorded(...alert: Parameters<typeof page>) {
+  return decodeEntities((await page(...alert)).html.match(/<li class="flex justify-between gap-3"><span[^>]*>(.*?)<\/span>/)![1]);
 }
 
 /** What the account page says after a test message that DingTalk answered like this. */
@@ -54,6 +61,26 @@ test("an address that is not the service's own keeps its sentence, and every oth
   for (const [channel, error] of [["wecom", "errcode 310000"], ["dingtalk", "errcode 300001"], ["dingtalk", "HTTP 404"], ["email", "HTTP 403"]])
     assert.equal(await recorded(channel, error, "zh"), `首次打开 · ${channel} · 失败: ${error}`);
   assert.equal(await recorded("-", "merged", "zh", "skipped"), "首次打开 · - · 已合并");
+});
+
+test("only a known reason is shown; any other reads as not sent, and stays on the server", async () => {
+  const other = "refused by https://robot.example.com/hello";
+  for (const error of [other, `HTTP 404 ${other}`, `errcode 1\n${other}`, `no connection (${other})`, "errcode hello", "HTTP 404 hello.example.com", ""]) {
+    const { html, read } = await page("wecom", error, "zh");
+    assert.doesNotMatch(html + JSON.stringify(read), /hello|example\.com/, error);
+    assert.deepEqual(Object.keys(read.alerts[0]).sort(), ["channel", "createdAt", "error", "id", "kind", "status"]);
+    assert.equal(await recorded("wecom", error, "zh"), "首次打开 · wecom · 发送失败", error);
+  }
+  assert.equal(await recorded("wecom", other, "en"), "First open · wecom · Send failed");
+});
+
+test("every known reason is shown as before", async () => {
+  const codes = ["errcode -1", "errcode ?", "HTTP 502", "HTTP 403 validation_error", "no connection", "no connection (ECONNREFUSED)", "no connection (ERR_TLS_CERT_ALTNAME_INVALID)"];
+  for (const error of [...KNOWN_WORDS, ...codes]) {
+    const shown = error === "robot.address" ? sentence("zh", { code: error }) : error;
+    assert.equal(await recorded("email", error, "zh"), `首次打开 · email · 失败: ${shown}`);
+  }
+  assert.equal(await recorded("-", "too-many", "zh", "skipped"), "首次打开 · - · 一小时内提醒太多，没有发送");
 });
 
 test("the words name what the pages in both languages call it", async () => {
