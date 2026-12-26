@@ -5,47 +5,19 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { db, withTransaction } from "@/lib/db";
-import { glossary, knowledgeFiles, productCards, type CardField, type CardSource, type PageText } from "@/lib/db/schema";
+import { glossary, knowledgeFiles, productCards, type CardField, type CardSource } from "@/lib/db/schema";
 import { requireSpace, requireSpaceAdmin } from "@/lib/tenant";
-import { describeFailure, describeReadError, UserError } from "@/lib/errors";
+import { describeFailure, UserError } from "@/lib/errors";
 import type { Edits, Fields, FormSaved } from "@/lib/form-edits";
 import { cardFields, termFields } from "@/lib/form-fields";
 import { saveForm, toWrite } from "@/lib/save-form";
 import { SPEC_FIELD } from "@/lib/knowledge/cards";
 import { cardPatch, splitCerts } from "@/lib/knowledge/card-form";
 import { deleteObject } from "@/lib/storage";
-import { kindFromName } from "@/lib/extract/text";
-import { takeUpload } from "@/lib/uploads";
 import { fetchUrlPages } from "@/lib/extract/url";
-import { readUpload } from "@/lib/ai/vision";
-import { extractCardsForFile, takeFile, type Run } from "@/lib/ai/extract";
+import { extractCardsForFile, extractNewFile, takeFile, type Run } from "@/lib/ai/extract";
 import { internalFields } from "@/lib/knowledge/internal";
-import { errorQuery, msg, type Message } from "@/lib/i18n/errors";
-
-/**
- * Reads and extracts one file the browser already sent to storage (`key` from /api/uploads); `missing`: there is none. One
- * file a request, so that none takes another's time. It must not redirect: the form waits for the answer, and Next.js
- * rejects the call of an action that redirects.
- */
-export async function addUpload(space: string, key: string): Promise<{ missing: boolean }> {
-  const m = await requireSpace(space);
-  const f = await takeUpload(m.org.id, key);
-  if (!f) return { missing: true };
-  let kind = kindFromName(f.name, f.mime ?? "");
-  let pages: PageText[] = [];
-  let err: Message | null = null;
-  try { ({ kind, pages } = await readUpload(f.data, f.name, { orgId: m.org.id, userId: m.user.id })); } catch (e) { err = describeReadError(e, { stage: "read upload" }); }
-  const [row] = await db.insert(knowledgeFiles).values({ orgId: m.org.id, name: f.name, kind, mime: f.mime, size: f.data.byteLength, storageKey: key, pages, pageCount: pages.length, status: err ? "failed" : "uploaded", error: err, uploadedBy: m.user.id }).returning();
-  if (!err) extractFirst(m.org.id, row.id);
-  revalidatePath("/knowledge");
-  return { missing: false };
-}
-
-/** Extracts a file that was just added, once the page has come back, which shows it on its way. */
-const extractFirst = (orgId: string, id: string) => after(async () => {
-  const run = await takeFile(orgId, id, "first");
-  if (run) await extractCardsForFile(run);
-});
+import { errorQuery, msg } from "@/lib/i18n/errors";
 
 export async function importUrl(space: string, formData: FormData) {
   const m = await requireSpace(space);
@@ -58,7 +30,7 @@ export async function importUrl(space: string, formData: FormData) {
   } catch (e) {
     redirect(`/knowledge?${errorQuery(msg("url.failed", { reason: describeFailure(e, msg("read.internal"), { stage: "import url" }) }))}`);
   }
-  extractFirst(m.org.id, row!.id);
+  after(() => extractNewFile(m.org.id, row!.id));
   revalidatePath("/knowledge");
   redirect("/knowledge");
 }

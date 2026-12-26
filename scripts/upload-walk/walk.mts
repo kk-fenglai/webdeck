@@ -153,7 +153,7 @@ await more("an upload that goes wrong", 7, async (check, c) => {
   await w.upload.button.click();
   check("the file is still chosen, so another click sends it", await w.stageIs("prices.csv", SAYS.done) && same(await names(c), ["prices.csv"]), await w.text());
 
-  const isAction = (u: URL) => u.pathname === KNOWLEDGE;
+  const isAction = (u: URL) => u.pathname === ASKS;
   await w.page.route(isAction, (route: any) => (route.request().method() === "POST" ? route.abort() : route.fallback()));
   await w.upload.send(csv("second.csv"));
   check("when the answer is lost, the button works again and the form says what to do", await formSays(w, `second.csv · ${SAYS.unanswered}`) && await w.upload.ready(), await w.upload.form.innerText());
@@ -263,11 +263,11 @@ await more("several files were cut off", 3, async (check, c) => {
   check("and so for the next one", await stages(SAYS.done, SAYS.done, SAYS.stopped) && await gone(w), await w.text());
 });
 
-/** Keeps the browser's calls of the site's own actions on this page until they are let go; `lose` breaks off the nth one. */
-async function actions(w: Window, o: { hold?: number; lose?: number }) {
+/** Keeps the browser's nth file from being handed over until it is let go; `lose` breaks that off for the nth one. */
+async function handingOver(w: Window, o: { hold?: number; lose?: number }) {
   let n = 0, go = () => {};
   const held = new Promise<void>((r) => { go = r; });
-  await w.page.route((u: URL) => u.pathname === KNOWLEDGE, async (route: any) => {
+  await w.page.route((u: URL) => u.pathname === ASKS, async (route: any) => {
     if (route.request().method() !== "POST") return route.fallback();
     n++;
     if (n === o.hold) await held;
@@ -277,12 +277,12 @@ async function actions(w: Window, o: { hold?: number; lose?: number }) {
 }
 
 await step("three files, and the answer for the second is lost", 6, async (check, c) => {
-  const w = await knowledge(c.ann), go = await actions(w, { hold: 2, lose: 2 });
+  const w = await knowledge(c.ann), go = await handingOver(w, { hold: 2, lose: 2 });
   await w.upload.send(csv("a.csv"), csv("b.csv"), csv("c.csv"));
   check("the page says that the second of three is on its way", await isSending(w, SAYS.of(2, 3)), await w.upload.form.innerText());
   await seen(check, "which file is on its way", w.upload.sending);
   await shot("second-of-three", w);
-  check("by then the first one is read to the end, and the third is not there yet", await until(async () => same((await filesOf(c)).map((f) => [f.name, f.status]), [["a.csv", "ready"]])), await filesOf(c));
+  check("by then the page shows the first one read to the end, and the third is not there yet", await w.stageIs("a.csv", SAYS.done) && await gone(w) && await until(async () => same((await filesOf(c)).map((f) => [f.name, f.status]), [["a.csv", "ready"]])), [await filesOf(c), await w.text()]);
   go();
   check("the first and the third are read to the end", await w.stageIs("c.csv", SAYS.done) && await w.stageIs("a.csv", SAYS.done) && same(await names(c), ["a.csv", "c.csv"]), [await w.text(), await names(c)]);
   check("the second is named with what to do, and the button works again", await formSays(w, `b.csv · ${SAYS.unanswered}`) && await w.upload.ready() && await w.upload.sending.count() === 0, await w.upload.form.innerText());
@@ -291,7 +291,7 @@ await step("three files, and the answer for the second is lost", 6, async (check
 });
 
 await step("closing the page while files are on their way", 2, async (check, c) => {
-  const w = await knowledge(c.ann), go = await actions(w, { hold: 1 });
+  const w = await knowledge(c.ann), go = await handingOver(w, { hold: 1 });
   w.leaving.stay = true;
   await w.upload.send(csv("a.csv"), csv("b.csv"));
   await isSending(w, SAYS.of(1, 2));
@@ -304,7 +304,7 @@ await step("closing the page while files are on their way", 2, async (check, c) 
 });
 
 await more("following a link inside the site while files are on their way", 2, async (check, c) => {
-  const w = await knowledge(c.ann), go = await actions(w, { hold: 1 });
+  const w = await knowledge(c.ann), go = await handingOver(w, { hold: 1 });
   await w.upload.send(csv("a.csv"), csv("b.csv"), csv("c.csv"));
   await isSending(w, SAYS.of(1, 3));
   await w.page.locator('a[href="/knowledge?tab=cards"]').click();

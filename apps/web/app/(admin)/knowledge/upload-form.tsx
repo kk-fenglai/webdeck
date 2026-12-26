@@ -1,12 +1,11 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { unstable_rethrow, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { FilePicker } from "@/components/client";
 import { useLang, useT } from "@/components/i18n";
-import { msg, sentence, type Message } from "@/lib/i18n/errors";
+import { msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
 import { UPLOAD_ACCEPT } from "@/lib/extract/formats";
-import { sendFile, uploadProblem } from "@/lib/upload-client";
-import { addUpload } from "./actions";
+import { attachKey, sendFile, uploadProblem } from "@/lib/upload-client";
 
 /**
  * Sends each file straight to storage and has the server read it before the next one is sent, so what happens to one leaves
@@ -39,10 +38,10 @@ export function UploadForm({ space, errorShown }: { space: string; errorShown: b
     let key: string;
     try { key = await sendFile(file, space); } catch (err) { return uploadProblem(err); }
     onStored();
-    try { return (await addUpload(space, key)).missing ? msg("upload.missing") : null; } catch (err) {
-      unstable_rethrow(err);
-      return msg("upload.unanswered");
-    }
+    const res = await attachKey(`/api/knowledge?space=${encodeURIComponent(space)}`, key).catch(() => null);
+    const said = await res?.json().catch(() => null);
+    if (res?.ok) { if (here.current && said?.current) router.refresh(); return null; }
+    return said?.error ? readMessage(said.error) : msg("upload.unanswered");
   }
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
