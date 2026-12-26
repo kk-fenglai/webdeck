@@ -443,7 +443,7 @@ const WRITERS: Record<string, Record<string, How>> = {
     updatePageInfo: { form: "page info" },
   },
   "app/(admin)/knowledge/actions.ts": {
-    addUploads: { safe: own }, importUrl: { safe: own }, createCard: { safe: own }, deleteFile: { safe: removes }, deleteCard: { safe: removes }, removeTerm: { safe: removes },
+    importUrl: { safe: own }, createCard: { safe: own }, deleteFile: { safe: removes }, deleteCard: { safe: removes }, removeTerm: { safe: removes },
     reextract: { safe: "says before it starts that edited cards are lost" }, addColumnBack: { safe: "says before it starts that edited cards are lost" }, setApproved: { safe: one }, approveAll: { safe: one },
     updateCard: { form: "product card" },
     addTerm: { case: "a glossary term added twice" },
@@ -471,6 +471,7 @@ const WRITERS: Record<string, Record<string, How>> = {
   "app/api/pages/[id]/chat/route.ts": { POST: { safe: "createPageVersion refuses a base that is not current (save-errors.test.ts)" } },
   "app/api/mcp/route.ts": { POST: { case: "Claude's connector" }, DELETE: { safe: "saves nothing" } },
   "app/api/mcp/files/route.ts": { POST: { safe: own } },
+  "app/api/knowledge/route.ts": { POST: { safe: own } },
   "app/api/uploads/route.ts": { POST: { safe: own }, PUT: { safe: own } },
   "app/api/account/confirm-email/route.ts": { POST: { safe: "changes the address only while the change the link was sent for is still the one waiting" } },
   "app/api/account/first-link/route.ts": { POST: { safe: "sets the password only while the link and the account wait for it, and uses the link up" } },
