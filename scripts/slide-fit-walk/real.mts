@@ -10,14 +10,12 @@ import { deck, FITS, LONG } from "./decks.mts";
 const out = process.argv[2], sleep = (ms: number) => new Promise((r) => setTimeout(r, ms)), x = (...a: (string | number)[]) => execFileSync("xdotool", a.map(String)).toString().trim();
 const html = slidesReader({ html: build(deck([FITS(false)[0], LONG[0][1](false)], false), "light", "en"), lang: "en", title: "Reader", langs: ["en"], end: "", head: "" });
 const swap = (s: string, a: string, b: string) => { if (s.split(a).length !== 2) throw new Error(`not once: ${a}`); return s.replace(a, () => b); };
-const FOCUS = "f.focus();\n", GO = `if(e.source===parent&amp;&amp;d&amp;&amp;d.type===&quot;wd:go&quot;`;
+const FOCUS = "f.focus();\n", READY = `if(!ready){ready=true;tell("webdeck:ready")}`;
 /** Two ways to mend it, tried on the page that is sent. */
 const TRY: Record<string, string> = {
   "as it is": html,
   "focus once the frame has loaded": swap(html, FOCUS, `f.focus();f.addEventListener("load",function(){if(document.activeElement===f||document.activeElement===document.body){f.blur();f.focus()}});\n`),
-  "the page around listens too": swap(swap(html, FOCUS, `f.focus();function ask(){f.contentWindow.postMessage({type:"wd:paper"},"*")}
-window.addEventListener("keydown",function(e){if(e.key==="Control"||e.key==="Meta")ask()},true);window.addEventListener("blur",function(){if(!document.hasFocus())ask()});document.documentElement.addEventListener("mouseleave",ask);\n`),
-    GO, `if(e.source===parent&amp;&amp;d&amp;&amp;d.type===&quot;wd:paper&quot;)first();${GO}`),
+  "focus at the frame's first word": swap(html, READY, `if(!ready){ready=true;if(document.activeElement===f){f.blur();f.focus()}tell("webdeck:ready")}`),
 };
 const server = createServer((q, r) => { const i = Number(new URL(q.url!, "http://x").searchParams.get("v") ?? -1); r.setHeader("content-type", "text/html; charset=utf-8"); r.end(Object.values(TRY)[i] ?? "<title>other</title>"); }).listen(8099);
 const HOW: Record<string, () => Promise<void>> = {
@@ -26,7 +24,7 @@ const HOW: Record<string, () => Promise<void>> = {
   "pointer up to the tabs": async () => { x("mousemove", 640, 500); await sleep(150); for (const y of [400, 250, 140, 60, 15]) { x("mousemove", 640, y); await sleep(40); } },
   "another window": async () => { x("key", "ctrl+n"); await sleep(900); x("key", "ctrl+w"); },
   "a click, then Ctrl": async () => { x("mousemove", 640, 500, "click", 1); await sleep(200); x("key", "Control_L"); },
-  "arrow key": async () => { x("key", "Right"); },
+  "arrow key, presenting": async () => { x("key", "Right"); },
   "Ctrl+P": async () => { x("keydown", "Control_L"); await sleep(120); x("key", "p"); await sleep(60); x("keyup", "Control_L"); },
 };
 for (const [v, name] of Object.keys(TRY).entries()) for (const how of Object.keys(HOW)) {
@@ -34,7 +32,7 @@ for (const [v, name] of Object.keys(TRY).entries()) for (const how of Object.key
   writeFileSync(`${home}/Default/Preferences`, JSON.stringify({ savefile: { default_directory: pdfs }, download: { default_directory: pdfs }, printing: { print_preview_sticky_settings: { appState: JSON.stringify({ version: 2, recentDestinations: [{ id: "Save as PDF", origin: "local", account: "" }], selectedDestinationId: "Save as PDF", isCssBackgroundEnabled: true, isHeaderFooterEnabled: false }) } } }));
   // park the pointer over the slides, as after pressing a link in a chat
   x("mousemove", 640, 450);
-  const c = spawn("google-chrome", [`--user-data-dir=${home}`, "--no-first-run", "--no-default-browser-check", "--disable-search-engine-choice-screen", "--password-store=basic", "--kiosk-printing", "--remote-debugging-port=9333", "--window-position=0,0", "--window-size=1280,900", `http://localhost:8099/?v=${v}`], { stdio: "ignore" });
+  const c = spawn("google-chrome", [`--user-data-dir=${home}`, "--no-first-run", "--no-default-browser-check", "--disable-search-engine-choice-screen", "--password-store=basic", "--kiosk-printing", "--remote-debugging-port=9333", "--window-position=0,0", "--window-size=1280,900", `http://localhost:8099/?v=${v}${how.includes("presenting") ? "&mode=present" : ""}`], { stdio: "ignore" });
   const ended = new Promise((r) => c.on("exit", r)); let page: any;
   for (let i = 0; i < 60 && !page; i++) { await sleep(150); page = await fetch("http://127.0.0.1:9333/json").then((r) => r.json()).then((l: any[]) => l.find((t) => t.type === "page" && t.url.includes("8099"))).catch(() => null); }
   // reads values and does nothing else: Playwright would tell every frame that it has the focus
@@ -44,7 +42,7 @@ for (const [v, name] of Object.keys(TRY).entries()) for (const how of Object.key
   await sleep(700); const say = `JSON.stringify({slides:getComputedStyle(document.documentElement).getPropertyValue("--wd-slides"),pages:getComputedStyle(document.documentElement).getPropertyValue("--wd-pages"),slide:webdeck.index,focus:document.hasFocus(),on:document.activeElement.tagName})`;
   await HOW[how](); await sleep(500); const said = await ev(say); let paper = "";
   if (how === "Ctrl+P") { let file; for (let i = 0; i < 40 && !file; i++) { await sleep(150); file = readdirSync(pdfs).find((f) => f.endsWith(".pdf")); } await sleep(300);
-    if (file) { const pdf = readFileSync(`${pdfs}/${file}`), pages = await read(pdf), rows = pages.flat().filter((i) => /HX-\d{3}/.test(i.text) && i.bottom <= 720).length; writeFileSync(`${out}/real-${v}.pdf`, pdf); paper = ` paper: ${pages.length} pages, ${rows} rows on them`; } else { paper = " no file was saved"; } }
+    if (file) { const pdf = readFileSync(`${pdfs}/${file}`), pages = await read(pdf), rows = new Set(pages.map((p) => p.filter((i) => i.bottom <= 720).map((i) => i.text.replace(/\s/g, "")).join("")).join("").match(/HX-\d{3}/g)).size; writeFileSync(`${out}/real-${v}.pdf`, pdf); paper = ` paper: ${pages.length} pages, ${rows} rows on them`; } else { paper = " no file was saved"; } }
   if (how === "nothing" || paper.startsWith(" no")) try { execFileSync("import", ["-window", "root", `${out}/real-${v}-${how.replace(/\W+/g, "-")}.png`]); } catch {}
   console.log(`${name} | ${how}: ${said}${paper}`);
   ws.close(); c.kill(); await Promise.race([ended, sleep(3000)]); if (existsSync(`${home}/SingletonLock`)) c.kill("SIGKILL");

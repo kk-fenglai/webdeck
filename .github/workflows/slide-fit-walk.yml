@@ -52,9 +52,8 @@ jobs:
       # as check.yml does it, for the commit that changed the runtime
       - if: matrix.what == 'slides'
         run: |
-          node node_modules/playwright-core/cli.js install --with-deps --only-shell --no-progress chromium > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
-          export CHROMIUM_PATH=$(find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1); echo "$CHROMIUM_PATH"
-          time node --import tsx scripts/verify-fit.ts
+          python3 scripts/slide-fit-walk/trial.py; sed -i 's/"--only-shell"/"--no-shell"/' scripts/ci-fit.mjs
+          time node scripts/ci-fit.mjs e20b60a
       - if: matrix.what == 'charts'
         run: |
           sudo apt-get update -q > /dev/null && sudo apt-get install -y -q fonts-noto-cjk > /dev/null
@@ -63,7 +62,7 @@ jobs:
           time node --import tsx scripts/verify-charts.mjs
 
   walk:
-    if: true
+    if: false # green in 51898399788
     strategy:
       fail-fast: false
       matrix:
@@ -96,7 +95,7 @@ jobs:
 
   # Chromium alone, which writes PDFs.
   paper:
-    if: true
+    if: false # green in 51898399788
     strategy:
       matrix:
         browser: [chromium]
@@ -113,7 +112,7 @@ jobs:
       # leaving, same, unchanged, number and the pictures: green in 51897644786
 
   mutate:
-    if: true
+    if: false # green in 51898399788
     strategy:
       matrix:
         browser: [chromium]
@@ -153,6 +152,7 @@ jobs:
       - name: build
         id: build
         run: |
+          python3 scripts/slide-fit-walk/trial.py
           (node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
           (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
           node packages/deck/scripts/gen-runtime.mjs
@@ -194,3 +194,15 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with: { name: shots-real, path: "${{ runner.temp }}/shots", retention-days: 7 }
+
+  focus:
+    if: true
+    strategy: { fail-fast: false, matrix: { browser: [chromium, firefox, webkit] } }
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 8
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - *browser
+      - run: node --import tsx scripts/slide-fit-walk/focus.mts ${{ matrix.browser }} $([ ${{ matrix.browser }} = chromium ] && node -p "require('playwright-core').chromium.executablePath()")
