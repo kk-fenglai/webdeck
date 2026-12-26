@@ -150,7 +150,8 @@ function refuseSlidesOnly(input: Partial<Record<(typeof SLIDES_ONLY)[number], un
 
 export type CreateInput = { kind?: DeckKind; title: string; html?: string; theme?: string; lang?: string } & Content;
 
-export async function createPage(m: Membership, input: CreateInput) {
+/** `note` says in the page's history where a Free page came from. */
+export async function createPage(m: Membership, input: CreateInput, note = VERSION_NOTE) {
   const title = pageTitle(input.title);
   if (input.kind === "page") {
     refuseSlidesOnly(input);
@@ -162,7 +163,7 @@ export async function createPage(m: Membership, input: CreateInput) {
       lang, theme: parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
     }).returning();
     try {
-      await createPageVersion(deck, html, m.user.id, VERSION_NOTE, null, undefined, lang);
+      await createPageVersion(deck, html, m.user.id, note, null, undefined, lang);
     } catch (e) {
       await db.delete(decks).where(eq(decks.id, deck.id));
       throw e;
