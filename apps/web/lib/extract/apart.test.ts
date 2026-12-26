@@ -1,4 +1,4 @@
-import test, { after, before, mock } from "node:test";
+import test, { after, mock } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { format } from "node:util";
 import JSZip from "jszip";
 import * as XLSX from "xlsx";
+import { buildReader } from "../../scripts/build-reader.mjs";
 import { sentence } from "../i18n/errors";
 import { readApart } from "./apart";
 import { READ_LIMITS } from "./read-limits";
@@ -16,7 +17,7 @@ import { extractContent, UnreadableFile } from "./text";
 // Limits here are far below the real ones, so that no test needs much memory or time.
 const dir = mkdtempSync(join(tmpdir(), "read-apart-"));
 const reader = join(dir, "reader.cjs");
-before(async () => { await (await import("../../scripts/build-reader.mjs")).buildReader(reader); });
+buildReader(reader);
 after(() => rmSync(dir, { recursive: true, force: true }));
 
 const TOO_MUCH = "文件内容太多，读不了。请删掉不用的工作表或图片，或分成几份再上传";

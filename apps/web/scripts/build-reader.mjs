@@ -3,14 +3,14 @@
 import { mkdirSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
+import { buildSync } from "esbuild";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
 
-export async function buildReader(to = join(web, ".reader/reader.cjs")) {
+export function buildReader(to = join(web, ".reader/reader.cjs")) {
   mkdirSync(dirname(to), { recursive: true });
   const made = `${to}.${process.pid}`;
-  await build({
+  buildSync({
     entryPoints: [join(web, "lib/extract/reader.ts")], outfile: made, tsconfig: join(web, "tsconfig.json"),
     bundle: true, platform: "node", format: "cjs", target: "node22", minify: true, logLevel: "warning",
     // PDFs are read by the site itself, so their reader is left out
@@ -20,4 +20,4 @@ export async function buildReader(to = join(web, ".reader/reader.cjs")) {
   return to;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await buildReader();
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) buildReader();

@@ -2,7 +2,7 @@
 // that neither side holds a second copy of a long text: four bytes of length, one byte that tells JSON from the bytes
 // of a picture, and the body. The process has handled a file from outside, so nothing it says is taken unchecked.
 import type { FileKind, PageText } from "@/lib/db/schema";
-import { msg, type Message } from "@/lib/i18n/errors";
+import type { Message } from "@/lib/i18n/errors";
 import { MAX_CELLS } from "./read-limits";
 import type { SheetCell, SheetCells } from "./sheets";
 import { imageMime, OverLimit } from "./sniff";
@@ -49,7 +49,9 @@ export function* framesOf(o: Outcome): Generator<Uint8Array> {
 type Shape = Record<string, unknown>;
 const isObject = (v: unknown): v is Shape => typeof v === "object" && v !== null && !Array.isArray(v);
 const only = (v: Shape, names: string[]) => Object.keys(v).every((k) => names.includes(k));
-const must = (ok: boolean): asserts ok => { if (!ok) throw new Error("the reading process gave an answer that does not fit"); };
+function must(ok: boolean): asserts ok {
+  if (!ok) throw new Error("the reading process gave an answer that does not fit");
+}
 
 const VALUE: Record<SheetCell["t"], (v: unknown) => boolean> = {
   n: Number.isFinite, s: (v) => typeof v === "string", d: (v) => typeof v === "string", b: (v) => typeof v === "boolean",
@@ -129,7 +131,7 @@ export class Answer {
     if (said.refused !== undefined) {
       const reason = REASONS.find((r) => r === said.refused);
       must(reason !== undefined);
-      this.outcome = { refused: msg(reason) };
+      this.outcome = { refused: { code: reason } };
       return;
     }
     const kind = KINDS.find((k) => k === said.kind);
