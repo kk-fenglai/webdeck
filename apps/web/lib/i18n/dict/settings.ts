@@ -45,6 +45,7 @@ export const SETTINGS: Record<string, string> = {
   "登录邮箱没有改变。可以登录后到「个人账号」取消这次修改，再换一个邮箱。": "Your sign-in email has not changed. Sign in, cancel this change under My account, and choose another address.",
   这个确认链接已经失效: "This confirmation link no longer works",
   "这次修改可能已经取消，或者你后来又申请了一次。请登录后到「个人账号」查看现在的登录邮箱。": "The change may have been cancelled, or you may have asked for another one since. Sign in to see your current sign-in email under My account.",
+  "登录邮箱没有改变。这个账号还没有密码，要先设置密码才能修改登录邮箱。请登录后到「个人账号」设置密码，再重新修改。": "Your sign-in email has not changed. This account has no password yet, and it needs one before the email can be changed. Sign in, set a password under My account, then start again.",
   打开个人账号: "Open My account",
   // access tokens for the connector
   访问令牌: "Access tokens",
@@ -111,6 +112,20 @@ export const SETTINGS: Record<string, string> = {
   "保存后，其他设备都要重新登录，这台设备不用。": "Once you save, every other device has to sign in again. This one stays signed in.",
   修改密码: "Change password",
   设置密码: "Set password",
+  // the first password, by a link to the sign-in address
+  "为了确认是你本人，我们会把一个链接发到 {email}。打开链接就能设置密码。保存后，其他设备都要重新登录。": "To make sure it's you, we'll send a link to {email}. Open it to set a password. Once you save, every other device has to sign in again.",
+  发送设置链接: "Send link",
+  "邮件已发到 {email}。打开里面的链接就能设置密码，{n} 分钟内有效，只能用一次。没有收到？先看看垃圾邮件。": "We sent an email to {email}. Open the link in it to set your password. The link is valid for {n} minutes and works once. Nothing there? Check your spam folder.",
+  "设置密码的邮件没有发出去，密码还没有设置。请稍后再试。": "The email was not sent, so no password has been set. Please try again later.",
+  "不确定设置密码的邮件有没有发出去。请先看看邮箱，也看看垃圾邮件；没有收到再重试。": "We can't tell whether the email was sent. Check your inbox and spam folder first, and try again only if it isn't there.",
+  "你的账号还没有密码。请先设置密码，再修改登录邮箱。这样别人就算用了你已登录的设备，也不能把账号改到他的邮箱。": "Your account has no password yet. Set one first, then change your sign-in email. That way, someone using a device you're signed in on can't move your account to their own address.",
+  "我们会把设置密码的链接发到 {email}。设好以后，再回到这里修改。": "We'll send a link to set your password to {email}. Once it's set, come back here to change your email.",
+  "{email} 已经收不到信？请联系公司管理员，邀请你的新邮箱加入。加入后是一个新账号，原来的工程仍在原账号里。": "No longer receiving mail at {email}? Ask a company admin to invite your new address. That makes a new account, and your projects stay in the old one.",
+  "{email} 已经收不到信？我们没有办法确认是你本人，所以不能在这里修改。请写信到 {contact}。": "No longer receiving mail at {email}? We can't confirm that it's you, so the email can't be changed here. Please write to {contact}.",
+  // access tokens in the dialog that changes the password
+  还有效的访问令牌: "Active access tokens",
+  同时撤销上面全部访问令牌: "Also revoke all the access tokens above",
+  "用它们接入的 AI 应用（例如 Claude、千问）会立刻断开，要用新令牌重新接入。看到不认识的，建议勾选。": "AI apps connected with them, such as Claude or Qwen, lose access at once and need a new token to reconnect. If you see one you don't recognise, we suggest ticking this.",
   公司与品牌: "Company & brand",
   "（仅管理员可改）": " (admins only)",
   "品牌色用于 Vault 主题的封面和强调色，所有业务员的方案统一。": "Brand colours drive the cover and accents of the Vault theme, the same for every sales rep.",

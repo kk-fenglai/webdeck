@@ -27,7 +27,7 @@ beforeEach(async () => {
   await db.delete(users);
   const change = newEmailChange(new Date());
   token = change.token;
-  await db.insert(users).values({ id: "u", email: "old@example.com", pendingEmail: "new@example.com", pendingEmailHash: change.hash, pendingEmailExpires: change.expiresAt });
+  await db.insert(users).values({ id: "u", email: "old@example.com", passwordHash: "set", pendingEmail: "new@example.com", pendingEmailHash: change.hash, pendingEmailExpires: change.expiresAt });
 });
 
 const account = async () => (await db.select().from(users).where(eq(users.id, "u")))[0];
