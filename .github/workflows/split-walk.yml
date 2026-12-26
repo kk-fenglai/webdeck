@@ -56,7 +56,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ["ruler firefox"]
+        part: [paper, "chrome 0", "chrome 1", "chrome 2", "firefox 0", "firefox 1", "firefox 2", "screen chromium", "screen firefox", "screen webkit", shots, cost, "break 0", "break 1"]
     name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -72,7 +72,7 @@ jobs:
           node packages/deck/scripts/gen-runtime.mjs; git diff --exit-code --stat; mkdir -p /tmp/shots
           git worktree add -q /tmp/base $BASE; cp -al node_modules /tmp/base/
       - if: ${{ !startsWith(matrix.part, 'break') }}
-        run: time timeout 500 xvfb-run -a -s "-screen 0 1500x950x24" node --import tsx scripts/split-walk/ruler.mts
+        run: time timeout 500 xvfb-run -a -s "-screen 0 1500x950x24" node --import tsx scripts/split-walk/fp.mts $P
       - if: startsWith(matrix.part, 'break')
         run: |
           cat > scripts/one.mts <<'X'
@@ -93,10 +93,11 @@ jobs:
           out "opening what scrolls" $F 'gather();unroll();gather();' 'gather();'
           out "taking down bars" $F 'var backs=unpin();' 'var backs=[];'
           out "settling the window's height" $F $'\nsettle();\nvar backs' $'\nvar backs'
-          out "splitting long texts" $F 'else if(l.text)split(l,edge)' ''
-          out "moving parts" $F 'if(e)move(e,edge);else' ''
+          out "splitting long texts" $F 'else if(l.text)split(l,next)' ''
+          out "moving parts" $F 'if(e)move(e,next);else' ''
           out "breaks that are asked for" $F 'breaks.some(' '[].some('
           out "showing what comes in" $F '[data-wd-show]{opacity:1!important' '[data-wd-show]{color:inherit'
+          out "making a high picture smaller" $F 'if(r&&r.height>H)set' 'if(0)set'
           out "the page's own @page" $F 'if(!r.selectorText)own(r.style)' ''
           out "making it again" $F 'dirty=true}).observe' '}).observe'
           out "what the reader typed" $F 't.setAttribute("value",e.value)' '0'
