@@ -19,12 +19,12 @@ env:
 
 jobs:
   # The steps of check.yml, at the same time. Its build is in `site`.
-  check: # not in this push
-    if: false
+  check:
+    if: true
     strategy:
       fail-fast: false
       matrix:
-        what: [slides] # types and rules, tests, charts: green in 51897644786
+        what: [types and rules, tests, slides, charts]
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
@@ -50,10 +50,9 @@ jobs:
       - if: matrix.what == 'tests'
         run: node scripts/ci-tests.mjs
       # as check.yml does it, for the commit that changed the runtime
+      # as check.yml does it: it installs the small browser and nothing else. The commit is the one that merged the runtime.
       - if: matrix.what == 'slides'
-        run: |
-          python3 scripts/slide-fit-walk/trial.py; sed -i 's/"--only-shell"/"--no-shell"/' scripts/ci-fit.mjs
-          time node scripts/ci-fit.mjs e20b60a
+        run: time node scripts/ci-fit.mjs e20b60a
       - if: matrix.what == 'charts'
         run: |
           sudo apt-get update -q > /dev/null && sudo apt-get install -y -q fonts-noto-cjk > /dev/null
@@ -62,12 +61,12 @@ jobs:
           time node --import tsx scripts/verify-charts.mjs
 
   walk:
-    if: false # green in 51898399788
+    if: true
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium]
-        part: [moves, seen] # a, b, c: green in 51897644786
+        part: [moves] # a, b, c: green in 51897644786, seen: in 51898399788
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -112,7 +111,7 @@ jobs:
       # leaving, same, unchanged, number and the pictures: green in 51897644786
 
   mutate:
-    if: false # green in 51898399788
+    if: true
     strategy:
       matrix:
         browser: [chromium]
@@ -125,11 +124,11 @@ jobs:
       - *browser
       - run: |
           export CHROMIUM_PATH=$(find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1); echo "$CHROMIUM_PATH"
-          python3 scripts/slide-fit-walk/mutate.py 0,10,13,14,14b,31,32,33,40,41
+          python3 scripts/slide-fit-walk/mutate.py 0,42,43,44
 
   # x64: the browser that Vercel's functions get is built for nothing else.
   site:
-    if: false
+    if: true
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     services:
@@ -152,7 +151,6 @@ jobs:
       - name: build
         id: build
         run: |
-          python3 scripts/slide-fit-walk/trial.py
           (node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
           (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
           node packages/deck/scripts/gen-runtime.mjs
@@ -181,7 +179,7 @@ jobs:
     if: true
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    strategy: { fail-fast: false, matrix: { round: [1, 2, 3], try: ["asked for", "and in a window without focus, once it has it"] } }
+    strategy: { fail-fast: false, matrix: { round: [1, 2, 3] } }
     steps:
       - *checkout
       - *node
@@ -192,13 +190,13 @@ jobs:
           (Xvfb :9 -screen 0 1400x1000x24 > /dev/null 2>&1 &); export DISPLAY=:9; sleep 1; (openbox > /dev/null 2>&1 &); sleep 1
           node packages/deck/scripts/gen-runtime.mjs
           google-chrome --user-data-dir="$RUNNER_TEMP/warm" --no-first-run about:blank > /dev/null 2>&1 & sleep 6; kill %1 || true
-          ROUNDS=2 timeout 400 node --import tsx scripts/slide-fit-walk/real.mts "$RUNNER_TEMP/shots" "${{ matrix.try }}"
+          ROUNDS=2 timeout 400 node --import tsx scripts/slide-fit-walk/real.mts "$RUNNER_TEMP/shots"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with: { name: "shots-real-${{ strategy.job-index }}", path: "${{ runner.temp }}/shots", retention-days: 7 }
 
   focus:
-    if: false
+    if: true
     strategy: { fail-fast: false, matrix: { browser: [chromium, firefox, webkit] } }
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 8

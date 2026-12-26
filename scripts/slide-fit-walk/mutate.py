@@ -12,6 +12,9 @@ M = {
  "32": ("slides that fit get an empty page", FEW, J, "    return set.pages;", "    return set.pages + 1;"),
  "33": ("slides that fit move a little on paper", FEW, F, "made=true;", 'made=true;document.adoptedStyleSheets=[Object.assign(new CSSStyleSheet())];document.adoptedStyleSheets[0].replaceSync("@media print{.slide h1{letter-spacing:.1px}}");'),
  "40": ("the reader is scrolled away", FEW, J, 'window.scrollTo({ left: x, top: y, behavior: "instant" });', ""),
+ "42": ("the focus is not given again", ["signal"], F, "{f.blur();f.focus()}", "{}"),
+ "43": ("a control outside loses the focus", ["signal"], F, "&&(document.activeElement===f||document.activeElement===document.body)", ""),
+ "44": ("the focus is given again whether it is there or not", ["signal"], F, "d.focus===false&&", ""),
  "41": ("the end of a long slide in the studio, the first pull request", FEW, J, "if (!over.height) {", "if (false) {"),
 }
 bad = 0
