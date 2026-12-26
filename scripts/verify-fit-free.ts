@@ -163,9 +163,20 @@ export async function printed(browser: Pick<Browser, "newPage">) {
   await page.close();
   return { heard, byPage, byCopy, pictures: ALL.filter((n) => all.includes(`seen${n};`)), text: { ...text, texts: text.texts.map((t) => t.replace(/seen\d+;/g, "")) } };
 }
+/** A page that changes all the time is copied again and again, and still asks for a picture at most twice for all its copies together. */
+export async function pictureOnce(browser: Browser): Promise<string[]> {
+  const asked: string[] = [], html = page("", `<p>It is <b id="clock"></b></p><img src="${O}/picture/0"><picture><source srcset="${O}/picture/1"><img src="${O}/picture/2"></picture><script>var n=0;setInterval(function(){clock.textContent="12:"+(10+n++)},300)</script>`);
+  const p = await openFree({ newPage: async (o) => { const p = await browser.newPage(o); await p.addInitScript(() => { const w = window as unknown as { copies: number }; w.copies = 0; addEventListener("message", (e) => { if (e.data?.type === "wd:copy" && e.data.pages) w.copies++; }); }); p.on("request", (r) => { if (r.url().includes("/picture/") && r.frame().parentFrame()?.parentFrame()) asked.push(r.url().slice(-1)); }); return p; } }, html);
+  let copies = 0;
+  for (let i = 0; i < 120 && copies < 5; i++) { await p.waitForTimeout(250); copies = Number(await p.frames()[1].evaluate("copies")); }
+  const most = Math.max(...["0", "1", "2"].map((n) => asked.filter((x) => x === n).length)), all = (await sheetsOf(await p.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4" }))).texts.join("");
+  await p.close();
+  return [copies >= 5 ? "" : `${copies} copies instead of 5`, most <= 2 ? "" : `a picture asked for ${most} times by ${copies} copies`, all.includes("seen0;") && all.includes("seen1;") ? "" : "a picture is not on the paper of the last copy"].filter(Boolean).map((w) => `pictures, a clock beside them: ${w}`);
+}
 /** Every picture is on the first paper: with a mouse, in a narrow window, beside a touch screen, where a finger is all there is, and on a tablet. */
 async function pictures(browser: Browser): Promise<string[]> {
   const wrong: string[] = [], is = (what: string, got: unknown, want: unknown) => { if (String(got) !== String(want)) wrong.push(`pictures, ${what}: ${got} instead of ${want}`); };
+  wrong.push(...await pictureOnce(browser));
   await Promise.all(Object.entries<Device | null>({ "with a mouse": null, "on a tablet": TABLET, ...COMPUTERS }).map(async ([who, device]) => {
     const d = await printed(device ? on(browser, device) : browser);
     is(`${who}, told`, d.heard, true); is(`${who}, on the first paper`, d.pictures, ALL);
@@ -204,13 +215,13 @@ async function unfinished(browser: Browser): Promise<string[]> {
     is(`${what}, the line`, got.line, true); is(`${what}, the line covers something`, got.covered, false); is(`${what}, the line without our code`, was.line, false); less(what, got.marks, was.marks); if (!was.marks.length) wrong.push(`${what}: nothing to compare with`);
     await page.close(); await old.close();
   });
-  jobs.push(async () => { const page = await slow(FREE["a long page"].html.replace("</body>", `<img src="${O}/never"></body>`)); const heard = await told(page, 14000);
+  jobs.push(async () => { const page = await slow(FREE["a long page"].html.replace("<body>", `<body><img src="${O}/never">`)); const heard = await told(page, 14000);
     is("a picture that never answers, told", heard, true); is("a picture that never answers", wrongOnPaper(FREE["a long page"], await (await now(page)).whole()), []);
     page.got.release?.(); await page.waitForTimeout(400); await told(page); const got = await now(page); is("a picture that comes after all, the line", got.line, false); is("a picture that comes after all", got.all.includes("seen0;") && !wrongOnPaper({ ...FREE["a long page"], says: ["seen0;"] }, await got.whole()).length, true); await page.close(); });
   jobs.push(async () => { const page = await openFree(browser, FREE["a long page"].html.replace("</body>", `<img src="${O}/broken" alt=""></body>`)); is("a broken picture, told", await told(page, 3000), true); is("a broken picture", wrongOnPaper(FREE["a long page"], await (await now(page)).whole()), []); await page.close(); });
   jobs.push(async () => { // what the reader has just typed, printed at once and a little later, without any other sign that the reader will print
     const c = FREE.questions, page = await openFree(browser, c.html); await told(page); await page.frames()[1].locator("#note").fill("TYPED"); const got = await now(page);
-    is("just typed, on the paper", got.all.includes("TYPED"), true); is("just typed, the line", got.line, true); is("just typed, the line covers something", got.covered, false); less("just typed", got.marks, marks(c.html).slice(0, 20));
+    is("just typed, on the paper", got.all.includes("TYPED"), true); is("just typed, the line", got.line, true); is("just typed, the line covers something", got.covered, false); is("just typed, the page begins on the sheet with the line", marks((await got.whole()).texts[0]).length > 5, true); less("just typed", got.marks, marks(c.html).slice(0, 20));
     is("typed, told", await told(page, 2500), true); is("typed", wrongOnPaper({ ...c, says: ["TYPED"] }, await (await now(page)).whole()), []); await page.close(); });
   jobs.push(async () => { // content that comes after the first copy
     const c = FREE["a long page"], page = await openFree(browser, page_("INITIAL")); await told(page); await page.frames()[1].evaluate((h) => { document.body.innerHTML = h; }, c.html.replace(/^.*<body>|<\/body>.*$/gs, "")); const got = await now(page);
@@ -224,6 +235,12 @@ async function unfinished(browser: Browser): Promise<string[]> {
     const page = await openFree(browser, page_(`${mark()}<ul></ul><script>var n=5000;setInterval(function(){document.querySelector("ul").insertAdjacentHTML("beforeend","<li>w"+n+++"; more</li>")},250)</script>`)); await page.waitForTimeout(2500);
     for (let i = 0; i < 12; i++) { const before = marks(await page.frames()[1].evaluate(() => document.querySelector("ul")!.textContent!)), got = await now(page); if (!got.line) { is(`a page that grows, print ${i}, lost without a word`, before.filter((w) => !got.marks.includes(w)), []); } await page.waitForTimeout(130); }
     await page.close(); });
+  jobs.push(async () => { // one that begins anew at every sign of the reader would never be ready
+    const page = await openFree(browser, page_(`<b id="t">.</b>${ps(400)}`)); await page.frames()[1].evaluate(() => { let i = 0; setInterval(() => { document.getElementById("t")!.textContent = `${i++ % 9}`; dispatchEvent(new Event("blur")); }, 15); });
+    is("a page that is reached for all the time, told", await told(page, 6000), true); await page.close(); });
+  jobs.push(async () => { // a sheet that is full by itself, with a word typed: the line takes the place of none
+    const html = page_(`<input id="note">${ps(40).replace(/<p>/g, '<p style="margin:0">')}`), old = await slow(never(html), true, pageDocument(never(html), () => null, { badges: false }).replace(/<script>\(function\(\)\{\s*var KEY=[^]*?<\/script>/, ""), plain(html).replace(/<style>#wd-unfinished.*?<\/style>|<div id="wd-unfinished".*?<\/div>/g, "")), was = await now(old, "0.4in"), one = html.replace(new RegExp(`<p style="margin:0">w${Math.max(...was.marks) + 1};.*(?=</body>)`), ""), page = await openFree(browser, one);
+    await told(page); await page.frames()[1].locator("#note").fill("TYPED"); const got = await now(page); is("a full sheet, the line", got.line, true); less("a full sheet", got.marks, was.marks); await old.close(); await page.close(); });
   jobs.push(async () => { // shown by a script, without a new letter in the page
     const page = await openFree(browser, page_(`<div id="more" style="display:none">${ps(5)}</div><p>${mark()}</p>`)), all = 6; await told(page); await page.frames()[1].evaluate(() => { document.getElementById("more")!.style.display = "block"; }); const got = await now(page);
     is("just shown, the line", got.line, true); is("just shown, on the paper", got.marks.length, all); await told(page, 2500); const then = await now(page); is("shown, the line", then.line, false); is("shown, on the paper", then.marks.length, all); await page.close(); });

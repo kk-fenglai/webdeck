@@ -259,6 +259,6 @@ test("the sheets of paper the page asks for are taken only as whole numbers with
   assert.equal(styles.length, 1);
   assert.match(styles[0].textContent, /^@page\{size:1124px 796px;margin:0\}@media print\{.*width:1124px!important;height:3184px!important\}\}$/);
   assert.match(styles[0].textContent, /#wd-unfinished\{display:none\}/);
-  // anything but true keeps the line that says so, and its place
-  for (const no of [false, null, 1, "true"]) { say(4, [1124, 796], frame.contentWindow, no); assert.doesNotMatch(styles[0].textContent, /wd-unfinished/); assert.match(styles[0].textContent, /height:3160px/); }
+  // anything but true keeps the line that says so, and room for it
+  for (const no of [false, null, 1, "true"]) { say(4, [1124, 796], frame.contentWindow, no); assert.doesNotMatch(styles[0].textContent, /display:none/); assert.match(styles[0].textContent, /padding-top:24px!important.*height:3184px/); }
 });
