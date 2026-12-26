@@ -6,7 +6,7 @@ import { db } from "../../apps/web/lib/db";
 import { deckSources, knowledgeFiles } from "../../apps/web/lib/db/schema";
 import { docx, TOKEN, WORDS, xlsx } from "./files.mts";
 
-const SITE = "http://localhost:3000", COOKIE = "authjs.session-token", CHECKS = 20;
+const SITE = "http://localhost:3000", COOKIE = "authjs.session-token", CHECKS = 22;
 let ran = 0, red = 0;
 const check = (name: string, ok: boolean, more: unknown = "") => { ran++; if (!ok) red++; console.log(ok ? "ok" : "red", name, ok ? "" : JSON.stringify(more)?.slice(0, 700)); };
 const right = (f: typeof knowledgeFiles.$inferSelect | undefined, kind: string) => !!f && f.status !== "failed" && f.kind === kind && JSON.stringify(f.pages).includes(kind === "xlsx" ? "B2=1234" : WORDS);
@@ -56,6 +56,7 @@ for (const [lang, view] of [["zh", "desktop"], ["zh", "phone"], ["en", "desktop"
     for (const kind of Object.keys(FILES)) check(`knowledge base, ${kind}`, right(await named(`base.${kind}`), kind));
   }
   await page.goto(`${SITE}/slides/${lang}-${view}`);
+  if (phone) await page.locator("header button").last().click(); // the chat is a closed drawer here
   await page.locator('input[type="file"]').first().setInputFiles({ name: "Quillon-特别.docx", mimeType: "application/octet-stream", buffer: many });
   const said = page.getByText(TOO_MUCH[lang], { exact: false }).first();
   await said.waitFor().catch(() => {});
