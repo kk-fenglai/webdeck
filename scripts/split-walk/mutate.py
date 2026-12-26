@@ -1,6 +1,6 @@
 # Temporary: takes parts of the fix out in turn and runs verify:fit; every one has to turn red.  mutate.py <number,number,...>
 import subprocess, sys
-C, TS = "runtime/webdeck.css", "packages/deck/src/themes.ts"
+C, TS, CH, MD = "runtime/webdeck.css", "packages/deck/src/themes.ts", "packages/deck/src/chart.ts", "packages/deck/src/markdown.ts"
 T = lambda t: f"themes/{t}/theme.css"
 def colour(t, old, new, f=None, of=1): return (f"{t}: {new} as it was, {old}", [t], f or T(t), new, old, of)
 V = "vault"
@@ -28,6 +28,23 @@ M = {
  "38": colour("light", "#6b6860", "#6f757b", C), "39": colour("light", "#7a5a2e", "#7b5314", C),
 }
 M["34"] = ("signal: --wd-chart-2 as it was, #806128", ["signal"], T("signal"), "--wd-chart-2: #795400", "--wd-chart-2: #806128", 1)
+TWO, UNIT = ["cartesian", "monochrome"], ["unit"]
+WH = "polyline:where(:not([stroke-dasharray])) {"
+M.update({
+ "40": ("two lines with the same dashes (the unit test)", UNIT, CH, '"2 5"', '"8 5"', 1),
+ "41": ("two lines with the same dashes (verify:fit)", TWO, CH, '"2 5"', '"8 5"', 1),
+ "42": ("the samples of the legend are not dashed (the unit test)", UNIT, CH, "${stroke(i, true)}/>", "${stroke(i, false)}/>", 1),
+ "43": ("the samples of the legend are not dashed (verify:fit)", TWO, CH, "${stroke(i, true)}/>", "${stroke(i, false)}/>", 1),
+ "44": ("the lines are not dashed, only their samples", TWO, CH, "${stroke(si, dashed)} points", "${stroke(si, false)} points", 1),
+ "45": ("squares in the legend of dashed lines", UNIT, CH, "const line = dashed ? { x, y } : undefined", "const line = undefined", 1),
+ "46": ("the room of a legend worked out for squares", UNIT, CH, "const width = dashed ? SAMPLE + SAMPLE_GAP + roomFor(s.name, 12) : ", "const width = ", 1),
+ "47": ("a long name never goes below its sample", UNIT, CH, "below = dashed && x + width > w", "below = false", 1),
+ "48": ("cartesian and monochrome do not ask for dashes", TWO, "themes/index.json", '"dashedLines": true,', '"dashedLines": false,', 2),
+ "49": ("the page does not hand on what the theme asks", TWO, MD, "const { dashedLines } = getTheme(meta.theme);", "const dashedLines = false;", 1),
+ "51": ("dashed lines are drawn in like the others", TWO, C, WH, "polyline {", 1),
+ "52": ("the rule wins over the one for reduced motion", ["light"], C, WH, "polyline:not([stroke-dasharray]) {", 1),
+ "53": ("bars get the legend of lines", UNIT, CH, 'dashed = dashedLines && chart.type === "line"', "dashed = dashedLines", 1),
+})
 bad = 0
 for k in sys.argv[1].split(","):
     name, themes, f, old, new, times = M[k]
@@ -35,7 +52,7 @@ for k in sys.argv[1].split(","):
     open(f, "w").write(s.replace(old, new))
     try:
         subprocess.run(["node", "packages/deck/scripts/gen-runtime.mjs"], check=True, capture_output=True)
-        cmd = ["--test", "packages/deck/src/themes.test.ts", "apps/web/lib/ui/theme-pictures.test.ts"] if themes == ["unit"] else ["scripts/verify-fit.ts", *themes]
+        cmd = ["--test", "packages/deck/src/themes.test.ts", "packages/deck/src/chart.test.ts", "apps/web/lib/ui/theme-pictures.test.ts"] if themes == ["unit"] else ["scripts/verify-fit.ts", *themes]
         r = subprocess.run(["node", "--import", "tsx", *cmd], capture_output=True, text=True, timeout=240)
         out = [l for l in (r.stdout + r.stderr).strip().split("\n") if l.startswith("✗")] or [l for l in r.stdout.split("\n") if themes == ["unit"] and l.startswith("✖")]
         bad += bool(out) or r.returncode != 0 if k in ("0", "50") else not out

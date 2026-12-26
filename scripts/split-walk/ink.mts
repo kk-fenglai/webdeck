@@ -11,12 +11,17 @@ export const SLIDES: Slide[] = [...Object.entries(kinds).flatMap(([kind, c]) => 
   { kind: "split", what: "text", md: `<!-- .class: split -->\n\n## Terms\n\n### A\n\n${T}\n\n{{chart:bar}}\n\n### B\n\n${code}\n\n${tab}` }];
 const four = (s: Slide) => ["bars", "lines"].includes(s.what), links = (s: Slide) => ["text", "table", "quote"].includes(s.what);
 /** What is meant to look different on paper. */
-export const meantOnPaper = (t: string, s: Slide, brand?: string): boolean => t === "vault" ? s.kind !== "cover" && (four(s) || s.what === "list" || (/^#(f5d76e|fbfaf6)$/.test(brand ?? "") && links(s)))
+const LINES = !!process.env.LINES; // against the commit that already had the colours: only the lines of these two themes change
+/** Lines that are dashed, with their samples in the legend: what is in the drawing moves. */
+export const dashedLines = (t: string, s: Slide) => ["cartesian", "monochrome"].includes(t) && s.what === "lines";
+export const meantOnPaper = (t: string, s: Slide, brand?: string): boolean => dashedLines(t, s) || (!LINES && colours(t, s, brand));
+const colours = (t: string, s: Slide, brand?: string): boolean => t === "vault" ? s.kind !== "cover" && (four(s) || s.what === "list" || (/^#(f5d76e|fbfaf6)$/.test(brand ?? "") && links(s)))
   : t === "emerald-editorial" ? four(s) && s.kind !== "center" : !["dark", "monochrome"].includes(t) && four(s);
 /** When presented: also the page number on a cover of vault. */
-export const meant = (t: string, s: Slide, brand?: string): boolean => (t === "vault" && s.kind === "cover") || meantOnPaper(t, s, brand);
+export const meant = (t: string, s: Slide, brand?: string): boolean => (!LINES && t === "vault" && s.kind === "cover") || meantOnPaper(t, s, brand);
 /** And on the web page, where the links of vault have no colour of their own. */
-export const meantOnWeb = (t: string, s: Slide): boolean => t === "vault" ? s.kind !== "cover" && (four(s) || s.what === "list" || (s.kind === "center" && s.what === "chart"))
+export const meantOnWeb = (t: string, s: Slide): boolean => dashedLines(t, s) || (!LINES && coloursOnWeb(t, s));
+const coloursOnWeb = (t: string, s: Slide): boolean => t === "vault" ? s.kind !== "cover" && (four(s) || s.what === "list" || (s.kind === "center" && s.what === "chart"))
   : t === "dark" || t === "monochrome" ? four(s) && s.kind === "center"
   : t === "cartesian" ? four(s) || (s.what === "list" && s.kind !== "cover")
   : t === "emerald-editorial" ? (four(s) && s.kind !== "center") || (s.kind === "cover" && s.what === "quote") : four(s);

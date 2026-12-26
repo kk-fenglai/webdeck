@@ -1,9 +1,9 @@
 // Temporary: a browser and built decks for the walk of fix/slide-fit. CHROME names a Chromium of this machine.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import type { Browser, Page } from "playwright-core";
-import { buildDeck, RUNTIME_CSS, RUNTIME_JS, type DeckData } from "../../packages/deck/src/index.ts";
+import { buildDeck, type DeckData } from "../../packages/deck/src/index.ts";
 import { themeCss } from "../../packages/deck/src/theme-css.ts";
 
 export type Engine = "chromium" | "firefox" | "webkit";
@@ -27,18 +27,21 @@ export async function show(page: Page, html: string, query = "") {
   await page.goto(`http://deck/${query}`);
   await page.evaluate(() => document.fonts.ready.then(() => {}));
 }
-export const build = (md: string, theme: string, lang = "zh-CN", data?: DeckData, primary?: string) =>
-  buildDeck(md, { for: "readers", brand: { primary }, meta: { theme, lang, title: "x" }, data, themeCss }).html;
-
-/** The same page with the runtime as it was at the commit BEFORE names. */
 export const BEFORE = process.env.BEFORE || "42b405d";
-const git = (path: string) => execFileSync("git", ["show", `${BEFORE}:${path}`], { encoding: "utf8", maxBuffer: 1 << 25 });
-export const before = (html: string) => {
-  if (!html.includes(RUNTIME_JS) || !html.includes(RUNTIME_CSS)) throw new Error("the runtime is not in the page as built");
-  const slug = /data-theme="([^"]+)"/.exec(html)?.[1] ?? "light", now = themeCss(slug); let out = html.replace(/--wd-brand-link:#[0-9a-f]{6};/, "");
-  if (now) { const old = git(`themes/${slug}/theme.css`), here = readFileSync(new URL(`../../themes/${slug}/theme.css`, import.meta.url), "utf8"); if (old !== here) { if (!html.includes(now.trim())) throw new Error(`the theme ${slug} is not in the page as built`); out = html.replace(now.trim(), () => old.trim()); } }
-  return out.replace(RUNTIME_JS, () => git("runtime/webdeck.js")).replace(RUNTIME_CSS, () => git("runtime/webdeck.css"));
+/** The builder, the runtime and the themes as they were at that commit, checked out beside this one. */
+const there = `/tmp/before-${BEFORE}`, repo = new URL("../..", import.meta.url).pathname;
+if (!existsSync(`${there}/ready`)) {
+  execFileSync("git", ["-C", repo, "worktree", "add", "--detach", "--force", there, BEFORE], { stdio: "ignore" });
+  symlinkSync(`${repo}node_modules`, `${there}/node_modules`); writeFileSync(`${there}/ready`, "");
+}
+const old = { ...(await import(`${there}/packages/deck/src/index.ts`)), ...(await import(`${there}/packages/deck/src/theme-css.ts`)) } as { buildDeck: typeof buildDeck; themeCss: typeof themeCss };
+const made = new Map<string, () => string>();
+export const build = (md: string, theme: string, lang = "zh-CN", data?: DeckData, primary?: string) => {
+  const by = (b: typeof buildDeck, css: typeof themeCss) => b(md, { for: "readers", brand: { primary }, meta: { theme, lang, title: "x" }, data, themeCss: css }).html, html = by(buildDeck, themeCss);
+  made.set(html, () => by(old.buildDeck, old.themeCss)); return html;
 };
+/** The same page as the commit BEFORE names makes it. */
+export const before = (html: string) => { const make = made.get(html); if (!make) throw new Error("this page was not built here"); return make(); };
 let failed = 0, passed = 0;
 export function check(name: string, ok: unknown, said: unknown = "") {
   if (ok) passed++; else { failed++; console.log(`✗ ${name}  ${typeof said === "string" ? said : JSON.stringify(said)}`); }
