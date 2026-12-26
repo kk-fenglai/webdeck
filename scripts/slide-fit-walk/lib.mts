@@ -48,6 +48,8 @@ export function done(expected: number) {
 
 /** A picture of the page once two in a row are the same: fading in takes longer on a busy machine. */
 export async function still(page: Page): Promise<Buffer> {
+  // the first page of WebKit on a fresh machine stands still for almost two seconds, in the middle of the fade, whatever the runtime is (run 51894669372)
+  await page.waitForFunction(() => getComputedStyle(document.querySelector(".slide.wd-active")!).opacity === "1");
   // when "2 / 4" becomes "3 / 4" the browser paints part of it again, and a pixel at a digit depends on what was painted before: paint it afresh
   for (const v of ["hidden", ""]) { await page.evaluate((v) => { document.querySelector<HTMLElement>(".wd-counter")!.style.visibility = v; }, v); await page.waitForTimeout(50); }
   let last = await page.screenshot();

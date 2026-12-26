@@ -19,7 +19,6 @@ env:
 
 jobs:
   check:
-    if: false # green in run 51891297903, and nothing they look at has changed since
     strategy:
       fail-fast: false
       matrix:
@@ -50,28 +49,9 @@ jobs:
         run: node scripts/ci-tests.mjs
       # as check.yml does it, for the commit that changed the runtime
       - if: matrix.what == 'slides'
-        run: time node scripts/ci-fit.mjs 99d1d26
-
-  numbers:
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [webkit]
-        first: [main, now]
-        copy: [1, 2, 3]
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 10
-    steps:
-      - *checkout
-      - *node
-      - *install
-      - run: |
-          (sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress ${{ matrix.browser }}) > "$RUNNER_TEMP/browser.txt" 2>&1
-          node scripts/slide-fit-walk/build.mjs "$RUNNER_TEMP/built"
-          echo "== first ${{ matrix.first }}"; FIRST=${{ matrix.first }} node --import tsx scripts/slide-fit-walk/blank.mts ${{ matrix.browser }}
+        run: time node scripts/ci-fit.mjs c6b4ea8
 
   walk:
-    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -104,7 +84,6 @@ jobs:
 
   # Chromium alone: what #101 checks, presenting as it was, the pictures, and that the walk is red without the last fix.
   more:
-    if: false
     strategy:
       matrix:
         browser: [chromium]
@@ -116,24 +95,24 @@ jobs:
       - *install
       - *browser
       - name: the swipes of 101
-        if: false # done in run 51891812977
+        if: ${{ !cancelled() }}
         run: node --import tsx scripts/e2e-phone-swipe.mjs
       - name: presenting is as before the last fix, to the pixel
         if: ${{ !cancelled() }}
         env: { BEFORE: 22a23da }
         run: node --import tsx scripts/slide-fit-walk/unchanged.mts
       - name: pictures of the studio
-        if: false # done in run 51891812977
+        if: ${{ !cancelled() }}
         env: { FONTS: 1 }
         run: node --import tsx scripts/slide-fit-walk/shots.mts studio "$RUNNER_TEMP/shots" "$RUNNER_TEMP/built"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: false
+        if: ${{ !cancelled() }}
         with:
           name: shots-studio
           path: ${{ runner.temp }}/shots
           retention-days: 7
       - name: without the fix, and with the footer alone, the walk is red
-        if: false # done in run 51891812977
+        if: ${{ !cancelled() }}
         run: |
           red() {
             node packages/deck/scripts/gen-runtime.mjs > /dev/null && node scripts/slide-fit-walk/build.mjs "$RUNNER_TEMP/old"
