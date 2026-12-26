@@ -13,7 +13,7 @@ import { READER, readApart } from "../lib/extract/apart.ts";
 
 const web = fileURLToPath(new URL("..", import.meta.url));
 const server = join(web, ".next/server/app");
-const ROUTES = ["api/slides/[id]/files/route", "api/mcp/files/route", "api/mcp/route", "(admin)/knowledge/page"];
+const ROUTES = ["api/slides/[id]/files/route", "api/mcp/files/route", "api/mcp/route", "api/knowledge/route"];
 
 const book = XLSX.utils.book_new();
 XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([["型号", "单价"], ["A1", 35.5]]), "报价");

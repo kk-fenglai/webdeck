@@ -3,6 +3,7 @@
 // looks like, and how Next.js puts a new page in place, are not covered here.
 import { actAs } from "./test-session";
 import { migrated } from "./db/test-db";
+import "./extract/test-reader";
 import test, { afterEach, before, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { act, createElement, isValidElement, type ComponentType, type FormEvent, type ReactElement, type ReactNode } from "react";
