@@ -157,3 +157,7 @@ test("on a phone no theme lets what is in a column of a split slide widen it", (
   });
   assert.deepEqual(wrong, []);
 });
+
+test("the two themes without colours of their own dash the lines of a chart, and no other does", () => {
+  assert.deepEqual(themeIndex.filter((t) => t.dashedLines).map((t) => t.slug).sort(), ["cartesian", "monochrome"]);
+});

@@ -1,4 +1,5 @@
 import { and, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { shownReason } from "@/lib/alert-reasons";
 import { db } from "@/lib/db";
 import { decks, events, notifications, publications, users, visitors, visits } from "@/lib/db/schema";
 import { levelsFor } from "@/lib/slides/permissions";
@@ -39,7 +40,10 @@ export async function deckAnalytics(publicationId: string) {
   }).from(events).where(and(inArray(events.visitId, visitIds), eq(events.type, "leave"))).groupBy(events.visitId, events.slide) : [];
 
   const visitorList = await db.select().from(visitors).where(eq(visitors.publicationId, publicationId)).orderBy(desc(visitors.lastSeenAt)).limit(100);
-  const alerts = await db.select().from(notifications).where(eq(notifications.publicationId, publicationId)).orderBy(desc(notifications.createdAt)).limit(20);
+  const alerts = (await db.select({
+    id: notifications.id, kind: notifications.kind, channel: notifications.channel, status: notifications.status, error: notifications.error, createdAt: notifications.createdAt,
+  }).from(notifications).where(eq(notifications.publicationId, publicationId)).orderBy(desc(notifications.createdAt)).limit(20))
+    .map((a) => ({ ...a, error: shownReason(a.error) }));
 
   return { summary, perSlide, clicks, recentVisits, slideByVisit, visitorList, alerts };
 }

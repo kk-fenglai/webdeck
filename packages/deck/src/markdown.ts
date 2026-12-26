@@ -203,18 +203,18 @@ const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#3
 export const decodeEntities = (s: string) => s.replace(/&(#\d+|#x[0-9a-f]+|\w+);/gi, (m, e: string) => e[0] === "#" ? String.fromCodePoint(e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)) : (ENT[e] ?? m));
 
 /** What every slide of one page is rendered with. */
-type Page = { w: Words; data?: ShownData; readers: boolean };
+type Page = { w: Words; data?: ShownData; readers: boolean; dashedLines?: boolean };
 
 /** A {{v:key}} with the inline marks that close right after it and the text up to the next tag or reference. */
 const VALUE_THEN_TEXT = /(\{\{v[:：]\s*([\w.-]+)\s*\}\})((?:<\/(?:strong|em|del|a)>)*)([^<{]*)/g;
 
 /** Replaces {{chart:key}} paragraphs and {{v:key}} references, leaving <code>/<pre> content untouched. */
-function applyDataRefs(html: string, { w, data, readers }: Page, editable = false): string {
+function applyDataRefs(html: string, { w, data, readers, dashedLines }: Page, editable = false): string {
   const missing = (key: string, attrs = "") => missingMarks([key], data?.values, w, readers, attrs);
   const raw = (match: string) => (editable ? ` data-wd-raw="${esc(decodeEntities(match))}"` : "");
   html = html.replace(/<p>\s*\{\{chart[:：]\s*([\w.-]+)\s*\}\}\s*<\/p>/g, (_, key: string) => {
     const chart = data?.charts[key];
-    return chart ? renderChart(chart, data!.values, w, readers ? undefined : key) : `<p>${missing(key)}</p>`;
+    return chart ? renderChart(chart, data!.values, w, readers ? undefined : key, dashedLines) : `<p>${missing(key)}</p>`;
   });
   return html
     .split(/(<pre[\s\S]*?<\/pre>|<code[\s\S]*?<\/code>)/g)
@@ -229,7 +229,7 @@ function applyDataRefs(html: string, { w, data, readers }: Page, editable = fals
         })
         .replace(/\{\{chart[:：]\s*([\w.-]+)\s*\}\}/g, (_, key: string) => {
           const chart = data?.charts[key];
-          return chart ? renderChart(chart, data!.values, w, readers ? undefined : key) : missing(key);
+          return chart ? renderChart(chart, data!.values, w, readers ? undefined : key, dashedLines) : missing(key);
         });
     })
     .join("");
@@ -489,7 +489,8 @@ export function buildDeck(src: string, opts: BuildOptions): BuildResult {
   const bodyStart = src.length - parsed.body.length;
   const spans = opts.for === "studio" && opts.editable ? slideSpans(parsed.body) : [];
   const w = wordsFor(meta.lang || undefined);
-  const page: Page = opts.for === "readers" ? { w, data: opts.data, readers: true } : { w, data: opts.data && studioData(opts.data, w, opts.fileNames), readers: false };
+  const { dashedLines } = getTheme(meta.theme);
+  const page: Page = opts.for === "readers" ? { w, data: opts.data, readers: true, dashedLines } : { w, data: opts.data && studioData(opts.data, w, opts.fileNames), readers: false, dashedLines };
   const rendered = slides.map((s, i) => {
     const span = spans.length === slides.length && parsed.body.slice(spans[i].start, spans[i].end) === s ? spans[i] : undefined;
     return renderSlide(s, i, page, span && bodyStart + span.start);

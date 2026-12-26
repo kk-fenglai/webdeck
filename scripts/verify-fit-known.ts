@@ -4,13 +4,13 @@ const OK = Infinity; // nothing known: the rule itself holds
 /** The slides a number is for, in this order. */
 const PLACES = ["plain", "center", "cover", "split", "cover beside a plain slide"];
 const CHARTS: Record<string, Record<string, Record<"present" | "web", number[]>>> = {
-  // Four greys, which is what this theme is. To be 0.1 apart one of them would have to be olive. Its lines are also dashed, each in its own way.
+  // Four greys, which is what this theme is. To be 0.1 apart one of them would have to be olive. Its lines are dashed, each in its own way, and the legend shows how.
   "monochrome": {
     "1-2": { present: [0.096, 0.096, 0.096, 0.096], web: [0.096, 0.079, 0.096, 0.096, 0.096] },
     "2-3": { present: [0.100, 0.100, 0.100, 0.100], web: [0.100, 0.078, 0.100, 0.100, 0.100] },
     "3-4": { present: [0.078, 0.078, 0.078, 0.078], web: [0.078, 0.088, 0.078, 0.078, 0.078] },
   },
-  // The theme allows ink, taupe and grey and no other colour. Between ink and the lightest taupe that is 3:1 there is no room for four steps of 0.1.
+  // The theme allows ink, taupe and grey and no other colour. Between ink and the lightest taupe that is 3:1 there is no room for four steps of 0.1. Its lines are dashed, each in its own way, and the legend shows how.
   "cartesian": {
     "1-3": { present: [0.073, 0.073, 0.073, 0.073], web: [0.073, 0.073, 0.073, 0.073, 0.073] },
     "3-4": { present: [0.074, 0.074, 0.074, 0.074], web: [0.074, 0.074, 0.074, 0.074, 0.074] },

@@ -160,6 +160,7 @@ export const THEME_INDEX = [
     "avoid_for": "Decks that need colour-led storytelling or visual personality; the all-ink palette is intentionally austere.",
     "fonts": "https://fonts.googleapis.com/css2?family=Jost:wght@300;400;500;600&family=Lora:ital,wght@0,400;0,500;0,600;1,400;1,500&family=JetBrains+Mono:wght@400;500&family=Noto+Sans+SC:wght@300;400;500;700&family=Noto+Serif+SC:wght@400;500;700&display=swap",
     "brand": false,
+    "dashedLines": true,
     "source": "beautiful-html-templates/monochrome",
     "colors": {
       "bg": "#fafadf",
@@ -253,6 +254,7 @@ export const THEME_INDEX = [
     "avoid_for": "需要视觉热度、多种强调色或紧迫感的场合；暖中性色板刻意低能量。",
     "fonts": "https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400..600;1,400&family=Geist:wght@400..600&family=Noto+Serif+SC:wght@400;500&display=swap",
     "brand": false,
+    "dashedLines": true,
     "source": "beautiful-html-templates/cartesian",
     "colors": {
       "bg": "#EDE8E0",

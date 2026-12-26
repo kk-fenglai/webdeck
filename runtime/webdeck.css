@@ -225,7 +225,8 @@ body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-o
   }
   body.wd-web .wd-in .wd-bar { transform: none; }
   body.wd-web .wd-bar:hover, body.wd-web .wd-chart circle:hover { opacity: .75; }
-  body.wd-web .wd-chart polyline { stroke-dasharray: var(--wd-len); stroke-dashoffset: var(--wd-len); transition: stroke-dashoffset 1.4s ease .2s; }
+  /* a line is drawn in by one dash as long as itself, so a line with dashes of its own is there from the start. :where, or this would win over the rule for reduced motion below */
+  body.wd-web .wd-chart polyline:where(:not([stroke-dasharray])) { stroke-dasharray: var(--wd-len); stroke-dashoffset: var(--wd-len); transition: stroke-dashoffset 1.4s ease .2s; }
   body.wd-web .wd-in .wd-chart polyline { stroke-dashoffset: 0; }
   body.wd-web .wd-chart circle { opacity: 0; transition: opacity .4s ease 1.2s; cursor: pointer; }
   body.wd-web .wd-in .wd-chart circle { opacity: 1; }
