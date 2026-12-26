@@ -40,7 +40,7 @@ INK = ".slide.cover { --vt-ink: var(--wd-on-brand, 255,255,255); --vt-least: .85
 M |= {
  "50": ("nothing broken", ALL, V, INK, INK),
  "51": ("emerald: the quiet colour on navy", ["emerald-editorial"], E, "  --wd-muted: color-mix(in srgb, var(--ee-emerald) 82%, var(--ee-ink));\n", ""),
- "52": ("signal: what is behind code on navy", ["signal"], S, "  --wd-surface: color-mix(in srgb, var(--sg-warm) 8%, transparent);\n", ""),
+ "52": ("signal: what is behind code on navy", ["signal"], S, "  --wd-surface: color-mix(in srgb, var(--sg-warm) 8%, var(--sg-navy));\n", ""),
  "53": ("vault: the ink of a cover", ["vault"], V, INK, INK.replace("--vt-ink: var(--wd-on-brand, 255,255,255); ", "")),
  "54": ("vault: how faint a text on a cover may get", ["vault"], V, INK, INK.replace(" --vt-least: .85;", "")),
  "55": ("vault: links on a cover", ["vault"], V, '[data-theme="vault"] .slide.cover a { color: var(--wd-fg); }\n', ""),
