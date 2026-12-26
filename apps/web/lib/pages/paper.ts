@@ -25,9 +25,12 @@ function settled(css,own){
 css=css.replace(/(-?\d*\.?\d+)[sld]?v(h|b|min|max)\b/g,function(m,n,u){return n*(u==="min"?Math.min(W,H):u==="max"?Math.max(W,H):H)/100+"px"});
 return own?css.replace(/(height:\s*)(\d*\.?\d+)%/g,function(m,p,n){return p+n*H/100+"px"}):css
 }
+// What the page makes as high as the window, by rule or by itself.
+var screens=[],SCREEN=/(^|[ ;]|min-)height:[^;]*vh/;
+function screen(e){return screens.some(function(s){try{return s===e||e.matches(s)}catch(x){return false}})}
 function rules(list){each(list,function(r){
 if(r.media&&r.cssRules)r.media.mediaText=applies(r.media.mediaText)?"all":"not all";
-if(r.style&&r.selectorText){var own=false;try{own=root.matches(r.selectorText)}catch(e){}var was=r.style.cssText,now=settled(was,own);if(now!==was)r.style.cssText=now}
+if(r.style&&r.selectorText){var own=false;try{own=root.matches(r.selectorText)}catch(e){}var was=r.style.cssText,now=settled(was,own);if(now!==was)r.style.cssText=now;if(SCREEN.test(was))screens.push(r.selectorText)}
 if(r.cssRules)rules(r.cssRules)
 })}
 function settle(){
@@ -35,7 +38,7 @@ each(document.styleSheets,function(s){
 if(s.media.mediaText&&s.ownerNode)s.ownerNode.media=applies(s.media.mediaText)?"all":"not all";
 var list;try{list=s.cssRules}catch(e){return}rules(list)
 });
-each(document.querySelectorAll("[style]"),function(e){var was=e.style.cssText,now=settled(was,e===root);if(now!==was)e.style.cssText=now})
+each(document.querySelectorAll("[style]"),function(e){var was=e.style.cssText,now=settled(was,e===root);if(now!==was)e.style.cssText=now;if(SCREEN.test(was))screens.push(e)})
 }
 
 // What keeps its place on the screen while the rest scrolls would lie over the words of one sheet: it goes where it stands in the page.
@@ -137,7 +140,7 @@ each(all(),function(e){
 var c=getComputedStyle(e);if(c.display==="none")return;
 var h=e.getBoundingClientRect().height;
 if(PAGE.test(c.breakBefore))out.push([e,2]);
-else if(h>H*.9&&h<H+2&&/^(static|relative)$/.test(c.position)&&!/^inline/.test(c.display))out.push([e,H/2]);
+else if(h>H*.9&&h<H+2&&screen(e)&&/^(static|relative)$/.test(c.position)&&!/^inline/.test(c.display))out.push([e,H/2]);
 if(PAGE.test(c.breakAfter)){for(var a=e;a&&a!==body&&!a.nextElementSibling;)a=a.parentElement;if(a&&a!==body)out.push([a.nextElementSibling,2])}
 });
 return out
