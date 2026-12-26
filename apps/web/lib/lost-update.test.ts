@@ -437,7 +437,7 @@ const WRITERS: Record<string, Record<string, How>> = {
     translateSlides: { safe: "machine translation of the saved slides; nobody edits it by hand" }, translateAllStaleSlides: { safe: "as translateSlides" }, removeSlidesTranslation: { safe: removes }, republishSlidesLanguages: { safe: "copies what is saved to the link" },
   },
   "app/(admin)/pages/actions.ts": {
-    startPage: { safe: own }, createPage: { safe: own }, revokePageLink: { safe: one }, deletePage: { safe: removes },
+    startPage: { safe: own }, createPage: { safe: own }, importPage: { safe: own }, revokePageLink: { safe: one }, deletePage: { safe: removes },
     restorePageVersion: { safe: "a free page changes only by new versions, so what was replaced is in the list" },
     publishPage: { form: "publish settings of a free page" },
     updatePageInfo: { form: "page info" },
