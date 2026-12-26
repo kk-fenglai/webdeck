@@ -7,7 +7,7 @@ import { missingMarks } from "./missing";
 import { studioData, type ReaderData, type ShownData } from "./shown";
 import { RUNTIME_CSS, RUNTIME_JS } from "./runtime.generated";
 import { DEFAULT_LANG, wordsFor, type Words } from "./words";
-import { fontLinks, getTheme, splitThemeCss, type ThemeSlug } from "./themes";
+import { coverTone, fontLinks, getTheme, needsDarkText, splitThemeCss, type ThemeSlug } from "./themes";
 
 export type DeckMeta = {
   title?: string;
@@ -510,8 +510,9 @@ function renderDocument(meta: DeckMeta, slides: string[], opts: BuildOptions): s
     theme.brand && (opts.brand?.primary || opts.brand?.secondary)
       ? ` style="${opts.brand?.primary ? `--wd-brand:${esc(opts.brand.primary)};` : ""}${opts.brand?.secondary ? `--wd-brand-2:${esc(opts.brand.secondary)};` : ""}"`
       : "";
+  const cover = theme.brand && opts.brand?.primary ? ` data-cover="${coverTone(opts.brand.primary)}${needsDarkText(opts.brand.primary) ? " dark-text" : ""}"` : "";
   return `<!DOCTYPE html>
-<html ${langAttrs(meta.lang || DEFAULT_LANG)} data-theme="${theme.slug}"${brandStyle}>
+<html ${langAttrs(meta.lang || DEFAULT_LANG)} data-theme="${theme.slug}"${cover}${brandStyle}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
