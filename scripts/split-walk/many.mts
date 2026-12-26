@@ -1,0 +1,11 @@
+// Temporary: 84 page shapes on paper.
+import { createRequire } from "node:module"; import { freePages, openFree, told, sheetsOf, wrongOnPaper } from "../verify-fit-free.ts";
+const b = await createRequire(new URL("../../apps/web/package.json", import.meta.url))("playwright-core").chromium.launch(); const out:string[]=[...(await freePages(b))]; let n=0;
+const words=(w:number)=>"ordered goods leave the factory in time ".repeat(6).split(" ").slice(0,w).join(" "),ps=(m:number,w:number)=>Array.from({length:m},()=>`<p>w${n++}; ${words(w)}</p>`).join("");
+const kinds:Record<string,[string,(m:number,w:number)=>string]>={columns3:["div{columns:3}",(m,w)=>`<div>${ps(m,w)}</div>`],columns2:["div{columns:2}",(m,w)=>`${ps(9,w)}<div>${ps(m>>2,w)}</div>${ps(5,w)}<div>${ps(m,w)}</div>`],
+ floats:[".f{float:left;width:30%}",(m,w)=>`<div class="f">${ps(m>>1,w)}</div>${ps(m,w)}`],center:[".r{display:flex;align-items:center;gap:9px}.r>*{flex:1}",(m,w)=>Array.from({length:4},(_,i)=>`<div class="r"><div>${ps(3+i,w)}</div><div>${ps(m>>2,w)}</div><div>${ps(1,w)}</div></div>`).join("")],
+ end:[".r{display:grid;grid-template-columns:1fr 2fr;align-items:end}",(m,w)=>`<div class="r"><div>${ps(7,w)}</div><div>${ps(m>>1,w)}</div></div>`.repeat(1)+ps(5,w)],cells:["td{width:33%}",(m,w)=>`<table><tr><td>${ps(m>>1,w)}</td><td>${ps(2,w)}</td><td>${ps(m>>2,w)}</td></tr></table>`],between:[".r{display:flex;flex-direction:column;justify-content:space-between;min-height:1500px}",(m,w)=>`<div class="r">${ps(m>>2,w)}</div>${ps(9,w)}`]};
+const todo:[string,number,number][]=[];for(const k in kinds)for(const m of [60,100,150])for(const w of [8,12,20,33])todo.push([k,m,w]);const total=todo.length;let bad=0;
+await Promise.all([0,1,2].map(async()=>{for(let t;t=todo.shift();){n=0;const [k,m,w]=t,html=`<!doctype html><style>body{margin:0;font:18px/1.6 sans-serif}${kinds[k][0]}</style><body>${kinds[k][1](m,w)}</body>`,p=await openFree(b,html);await told(p);const s=await sheetsOf(await p.pdf({preferCSSPageSize:true,printBackground:true})),x=wrongOnPaper({html,columns:true},s);if(x.length){bad++;if(bad<9)out.push(`${t}: ${x.join("; ").slice(0,130)}`)}await p.close()}}));
+console.log(`${bad ? "✗" : "N"} many: ${bad} of ${total} bad\n`+out.join("\n")); await b.close();
+process.exit(bad ? 1 : 0);
