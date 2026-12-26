@@ -18,7 +18,9 @@ M = {
  "41": ("the end of a long slide in the studio, the first pull request", FEW, J, "if (!over.height) {", "if (false) {"),
  # the same rule for what fits, the top edge, and nothing hidden in a box
  "50": ("the notice does not look at the top edge", [], J, "var all = fromTop(s), below", "var all = parts(s), below"),
- "51": ("a slide with too much on it stays centred", [], C, ".slide.wd-top { justify-content: flex-start !important; }", ""),
+ "51": ("a slide with too much on it stays centred", [], C, "body:not(.wd-web) .slide.wd-top { justify-content: flex-start !important; }", ""),
+ "64": ("Ctrl moves the cover of the scrolling page", ["light"], C, "body:not(.wd-web) .slide.wd-top {", ".slide.wd-top {"),
+ "65": ("printed from the scrolling page a centred slide is cut", ["light", "signal"], C, "@media print { .slide.wd-top { justify-content: flex-start !important; } }", ""),
  "52": ("paper has a rule of its own for what fits", [], J, "return !!firstBelow(s, foot(s), fromTop(s));", 's.classList.remove("wd-top"); return !!firstBelow(s, foot(s));'),
  "53": ("what is in a column gives way on paper", [], C, ".slide.wd-page > *, .slide.wd-page > .col > * {", ".slide.wd-page > * {"),
  "55": ("a slide that fits starts at the top of its page", [], J, "Math.abs(by) > 0.5", "false"),

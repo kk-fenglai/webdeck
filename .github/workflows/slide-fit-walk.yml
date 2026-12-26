@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        what: [types and rules, tests, slides, charts]
+        what: [types and rules, tests, slides, charts, build]
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
@@ -52,6 +52,9 @@ jobs:
       # as check.yml does it: it installs the small browser and nothing else. The commit is the one that merged the runtime.
       - if: matrix.what == 'slides'
         run: time node scripts/ci-fit.mjs $(git log -1 --format=%h --no-merges -- runtime)
+      - if: matrix.what == 'build'
+        env: { DATABASE_URL: "postgres://build:build@127.0.0.1:1/none", SKIP_MIGRATE: 1 }
+        run: node packages/deck/scripts/gen-runtime.mjs && git diff --exit-code --stat && cd apps/web && npx next build > /tmp/build.txt 2>&1 || { tail -40 /tmp/build.txt; exit 1; }
       - if: matrix.what == 'charts'
         run: |
           sudo apt-get update -q > /dev/null && sudo apt-get install -y -q fonts-noto-cjk > /dev/null
@@ -59,13 +62,12 @@ jobs:
           export CHROMIUM_PATH=$(node -p "require('playwright-core').chromium.executablePath()")
           time node --import tsx scripts/verify-charts.mjs
 
-  walk: # chromium: 51909047762, firefox and webkit: 51909536644
-    if: false
+  walk:
     strategy:
       fail-fast: false
       matrix:
-        browser: [firefox, webkit]
-        part: [a, b, c, seen, moves]
+        browser: [chromium, firefox, webkit]
+        part: [web, moves]
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -83,7 +85,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/shots"
       - name: walk
         env: { OUT: "${{ (matrix.part == 'moves' || matrix.part == 'seen') && format('{0}/shots', runner.temp) || '' }}" }
-        run: scripts/slide-fit-walk/parts.sh "$RUNNER_TEMP/built" ${{ matrix.browser }} ${{ matrix.part }}
+        run: if [ ${{ matrix.part }} = web ]; then OUT=$RUNNER_TEMP/shots node --import tsx scripts/slide-fit-walk/web-top.mts ${{ matrix.browser }}; else scripts/slide-fit-walk/parts.sh "$RUNNER_TEMP/built" ${{ matrix.browser }} ${{ matrix.part }}; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && (matrix.part == 'moves' || matrix.part == 'seen') }}
         with:
@@ -139,7 +141,7 @@ jobs:
       fail-fast: false
       matrix:
         browser: [chromium]
-        part: ["0,42,43,44"]
+        part: ["0,1,2,3,4,5", "6,7,8,9,11,12", "15,16,17,18,19,20", "21,22,23,24,25,26", "27,28,29,30,34", "35,36,37,38,39", "new"]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
     steps:
@@ -149,7 +151,7 @@ jobs:
       - *browser
       - run: |
           export CHROMIUM_PATH=$(find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell \) | head -1); echo "$CHROMIUM_PATH"
-          python3 scripts/slide-fit-walk/mutate.py ${{ matrix.part }}
+          [ '${{ matrix.part }}' = new ] && python3 scripts/slide-fit-walk/mutate.py 0,50,51,52,55,64,65 || { [ '${{ matrix.part }}' != new ] && python3 scripts/slide-fit-walk/mutate-old.py ${{ matrix.part }}; }
 
   # x64: the browser that Vercel's functions get is built for nothing else.
   site: # chromium: 51909047762
@@ -200,11 +202,10 @@ jobs:
         with: { name: shots-site, path: "${{ runner.temp }}/shots", retention-days: 7 }
 
   # What a reader has: Google Chrome in a window, real keys and pointer.
-  real: # as light: green in 51900851558
-    if: false
+  real:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    strategy: { fail-fast: false, matrix: { theme: [vellum, emerald-editorial, signal], ground: ["on", "off"] } }
+    timeout-minutes: 25
+    strategy: { fail-fast: false, matrix: { what: [ways, centred, press 1, press 2, press busy 1, press busy 2] } }
     steps:
       - *checkout
       - *node
@@ -215,10 +216,16 @@ jobs:
           (Xvfb :9 -screen 0 1400x1000x24 > /dev/null 2>&1 &); export DISPLAY=:9; sleep 1; (openbox > /dev/null 2>&1 &); sleep 1
           node packages/deck/scripts/gen-runtime.mjs
           google-chrome --user-data-dir="$RUNNER_TEMP/warm" --no-first-run about:blank > /dev/null 2>&1 & sleep 6; kill %1 || true
-          THEME=${{ matrix.theme }} GROUND=${{ matrix.ground }} timeout 400 node --import tsx scripts/slide-fit-walk/real.mts "$RUNNER_TEMP/shots"
+          export RUN="node --import tsx scripts/slide-fit-walk/real.mts $RUNNER_TEMP/shots"
+          case '${{ matrix.what }}' in
+            ways) timeout 700 $RUN ;;
+            centred) DECK=centred timeout 700 $RUN ;;
+            press\ busy*) BUSY=1 PRESS=60 timeout 1200 $RUN ;;
+            press*) PRESS=60 timeout 1200 $RUN ;;
+          esac
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
-        with: { name: "shots-real-${{ matrix.theme }}-${{ matrix.ground }}", path: "${{ runner.temp }}/shots", retention-days: 7 }
+        with: { name: "shots-real-${{ matrix.what }}", path: "${{ runner.temp }}/shots", retention-days: 7 }
 
   focus: # green in 51900851558
     if: false
