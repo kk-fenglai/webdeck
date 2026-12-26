@@ -111,6 +111,11 @@ var before=best&&best.previousElementSibling;
 if(before&&/^H[1-6]$/.test(before.tagName)&&before.getBoundingClientRect().top>start+2&&!best.closest("tr"))best=before;
 return best
 }
+// What stands beside e in a row, and as high, goes with it: a row of cards stays a row.
+function row(e){
+var r=e.getBoundingClientRect(),up=e.parentElement;
+return /flex|grid/.test(getComputedStyle(up).display)?Array.prototype.filter.call(up.children,function(x){var q=x.getBoundingClientRect();return x===e||Math.abs(q.top-r.top)<2&&Math.abs(q.height-r.height)<2}):[e]
+}
 // Breaks a long text before the line that stands on the edge.
 function split(l,y){
 var n=l.n,range=document.createRange(),lo=0,hi=n.length-1;
@@ -125,12 +130,15 @@ nodes.splice(nodes.indexOf(n)+(lo?1:0),lo?0:1,rest)
 }
 
 var PAGE=/^(page|always|left|right|recto|verso)$/;
+// Where a sheet begins: where the page asks for it, and at a part as high as the window, which has a sheet to itself unless little stands above it.
 function asked(){
-var next=false,out=[];
+var out=[];
 each(all(),function(e){
 var c=getComputedStyle(e);if(c.display==="none")return;
-if(PAGE.test(c.breakBefore))out.push(e);
-if(PAGE.test(c.breakAfter)){for(var a=e;a&&a!==body&&!a.nextElementSibling;)a=a.parentElement;if(a&&a!==body)out.push(a.nextElementSibling)}
+var h=e.getBoundingClientRect().height;
+if(PAGE.test(c.breakBefore))out.push([e,2]);
+else if(h>H*.9&&h<H+2&&/^(static|relative)$/.test(c.position)&&!/^inline/.test(c.display))out.push([e,H/2]);
+if(PAGE.test(c.breakAfter)){for(var a=e;a&&a!==body&&!a.nextElementSibling;)a=a.parentElement;if(a&&a!==body)out.push([a.nextElementSibling,2])}
 });
 return out
 }
@@ -142,12 +150,12 @@ var breaks=asked(),until=Date.now()+8000,k=1,left=[];
 (function sheet(){
 var start=(k-1)*STEP,edge=start+H,next=k*STEP,tried=new Map();
 function crosses(l){return l.top<next-1&&l.bottom>edge+1}
-breaks.some(function(e){var t=e.getBoundingClientRect().top;if(t<=start+2||t>=next-1)return false;move(e,next);return true});
+breaks.some(function(b){var t=b[0].getBoundingClientRect().top;if(t<=start+b[1]||t>=next-1)return false;move(b[0],next);return true});
 for(var i=0;i<200;i++){
 var l=lines(start,next).find(function(l){return crosses(l)&&(tried.get(l.n)||0)<3});
 if(!l)break;
 var times=tried.get(l.n)||0,e=times<2?whole(l,start):null;tried.set(l.n,times+1);
-if(e)move(e,next);else if(l.text)split(l,next)
+if(e)row(e).forEach(function(x){move(x,next)});else if(l.text)split(l,next)
 }
 if(lines(start,next).some(crosses))left.push(k);
 var end=lines(0,Infinity).reduce(function(m,l){return Math.max(m,l.bottom)},1),pages=Math.max(1,Math.ceil((end-1)/STEP));

@@ -21,7 +21,8 @@ const all: string[] = JSON.parse(read("themes/index.json")).themes.map((t: { slu
 const slugs = process.argv.length > 2 ? process.argv.slice(2) : all;
 
 const values = Object.fromEntries([1, 2, 3, 4].map((i) => [`v${i}`, { key: `v${i}`, label: "x", value: i * 900, source: null, edited: null }]));
-const data = { values, charts: { bar: { key: "bar", type: "bar", title: "Orders", categories: ["Q1", "Q2", "Q3", "Q4"], series: [{ name: "2026", valueKeys: ["v1", "v2", "v3", "v4"] }] },
+const chart = (key: string, type: string) => ({ key, type, title: "Orders", categories: ["Q1", "Q2", "Q3", "Q4"], series: [{ name: "2026", valueKeys: ["v1", "v2", "v3", "v4"] }] });
+const data = { values, charts: { bar: chart("bar", "bar"), table: chart("table", "table"),
   ...Object.fromEntries(["bar", "line"].map((type) => [`${type}4`, { key: `${type}4`, type, title: "Four", categories: ["Q1", "Q2"], series: [1, 2, 3, 4].map((i) => ({ name: `S${i}`, valueKeys: [`v${i}`, `v${5 - i}`] })) }])) } } as unknown as DeckData;
 const picture = (w: number, h: number) => `<img src="data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"/>`)}">`;
 const code = "```\nconst quote = await fetch('https://api.example.com/v2/quotes?series=HX-200&currency=USD&incoterm=FOB&port=Ningbo&quantity=5000&finish=anodised&expires=2027');\n```";
@@ -36,8 +37,15 @@ const points = (n: number) => Array.from({ length: n }, (_, i) => `- Point ${i +
 const COLUMNS = [[14, 2], [2, 14], [14, 14]].flatMap(([a, b]) => ["Terms", "What is agreed for the three series, with the prices and the lead times that belong to each of them"].map((title) => `<!-- .class: split -->\n\n## ${title}\n\n### A\n\n${points(a)}\n\n### B\n\n${points(b)}`));
 SLIDES.push(...COLUMNS);
 const word4 = `| ${[1, 2, 3, 4].map((i) => word + i).join(" | ")} |\n| --- | --- | --- | --- |\n| 1 | 2 | 3 | 4 |`, address = `https://www.example.com/${"catalogue_2027_".repeat(9)}`;
-/** Still cut off at the sides, and said to be. */
-const CUT = [word4, address].flatMap((m) => [`## Title\n\n${m}`, `<!-- .class: center -->\n\n## Title\n\n${m}`]), CUT_AT = SLIDES.push(...CUT) - CUT.length;
+// every row is cut off at the side, its head first, and one of them is why
+const oneLong = `| Model | Drawing | Price |\n| --- | --- | --- |\n| HX-200 | On request | US$1.20 |\n| HX-250 | ${address} | US$1.68 |\n| HX-300 | On request | US$2.10 |`;
+// outside a table the first one is named, also when there is a longer one below it
+const twoLong = `${address}\n\nSee ${address}2027`;
+/** Still cut off at the sides, and said to be: by the name of what is too long. */
+const NAMED: [string, string][] = [[word4, "HX_200"], [twoLong, "https"], [oneLong, "HX-250"]];
+const CUT = NAMED.flatMap(([m]) => [`## Title\n\n${m}`, `<!-- .class: center -->\n\n## Title\n\n${m}`]), CUT_AT = SLIDES.push(...CUT) - CUT.length;
+/** A chart, drawn and as a table: on a normal slide, a centred one and a cover. */
+const CHARTS = ["", "<!-- .class: center -->\n\n", "<!-- .class: cover -->\n\n"].map((c) => `${c}## Title\n\n{{chart:bar}}\n\n{{chart:table}}`), CHARTS_AT = SLIDES.push(...CHARTS) - CHARTS.length;
 /** A picture and a chart with a long line of code or long words, in one column and in two, and the slides that have each of them alone. */
 const DRAWN = [picture(2400, 400), "{{chart:bar}}"], BOTH = DRAWN.join("\n\n"), ALONE = DRAWN.map((m) => SLIDES.indexOf(split(m)));
 const url = "https://www.example.com/catalogue_2027/anodised_aluminium_HX200/specification_sheet_final_version_for_export.pdf";
@@ -52,12 +60,12 @@ SLIDES.push(`## Title\n\n${within("")}\n\n- one`, `## Title\n\n- Point\n\n${with
 // Each theme has its own height for that, so there are a few. The last one fits once it starts at its top: the room below it is no line.
 const lines = (n: number, before: string) => ["```", ...Array.from({ length: n }, (_, i) => `line ${i + 1}`), "```"].map((l) => before + l).join("\n");
 const quote = (n: number) => `> Said\n>\n${lines(n, "> ")}`, item = (n: number) => `- Point\n\n${lines(n, "  ")}`;
-const CENTRED = [["center", quote(9)], ["center", `${picture(900, 360)}\n\n${lines(5, "")}`], ["center", item(14)], ["cover", item(10)], ["cover", item(12)], ["cover", item(14)], ["cover", quote(8)], ["cover", `${picture(900, 360)}\n\n${quote(6)}`],
+const CENTRED = [["center", quote(9)], ["center", `${picture(900, 360)}\n\n${lines(5, "")}`], ["center", item(14)], ["cover", item(10)], ["cover", item(12)], ["cover", item(14)], ["cover", quote(8)], ["cover", `${picture(900, 360)}\n\n${quote(6)}`], ["center", `${points(6)}\n\n{{chart:bar}}`],
   ["cover", `<div style="margin-bottom:380px"><p>${"Every order is inspected.<br>".repeat(5)}</p></div>`]].map(([name, body]) => `<!-- .class: ${name} -->\n\n${name === "cover" ? "#" : "##"} Terms\n\n${body}`);
 SLIDES.push(...CENTRED);
 
 /** What is wrong in the deck on `page`, measured there. */
-const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE, cut }) => {
+const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE, cut, charts }) => {
   const deck = (window as unknown as { webdeck: { unfit(): { slide: number; below: { text?: string } | null; wide: string | null }[] } }).webdeck, wrong: string[] = [];
   const slides = [...document.querySelectorAll<HTMLElement>(".slide")];
   const foot = 720 - (parseFloat(getComputedStyle(slides[0]).getPropertyValue("--wd-foot")) || 46);
@@ -76,7 +84,24 @@ const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE, cut }
   const unfit = deck.unfit(), of = (n: number) => unfit.find((u) => u.slide === n);
   if (unfit.some((u) => u.slide <= from)) wrong.push("a slide with a title alone is said not to fit");
   if (!of(WIDE)?.wide?.startsWith("HX_200")) wrong.push("a table too wide for its column is not reported");
-  for (const n of cut) if (!/^HX_200|^https/.test(of(n)?.wide ?? "")) wrong.push(`slide ${n} is cut off at the sides, and not said to be too wide`);
+  for (const { n, name } of cut) {
+    const said = of(n)?.wide;
+    if (!said) wrong.push(`slide ${n} is cut off at the sides, and not said to be too wide`);
+    else if (!said.startsWith(name)) wrong.push(`slide ${n} is too wide because of "${name}…", and "${said}" is named`);
+  }
+  const wide = charts.map((n) => [...slides[n - 1].querySelectorAll<HTMLElement>(".wd-chart")].map((c) => c.offsetWidth));
+  wide.slice(1).forEach((w, i) => { if (w.some((x, k) => x < wide[0][k] - 1)) wrong.push(`${["a centred slide", "a cover"][i]}: its charts are ${w} wide, and ${wide[0]} on a normal slide`); });
+  const see = document.createElement("canvas").getContext("2d")!, light = (...colours: string[]) => {
+    see.fillStyle = "#fff"; see.fillRect(0, 0, 1, 1);
+    for (const c of colours) { see.fillStyle = c; see.fillRect(0, 0, 1, 1); }
+    const [r, g, b] = [...see.getImageData(0, 0, 1, 1).data].map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05;
+  };
+  for (const e of slides[charts[1] - 1].querySelectorAll(".wd-chart figcaption, .wd-chart th, .wd-chart td")) {
+    const behind: string[] = []; for (let x: Element | null = e; x; x = x.parentElement) behind.unshift(getComputedStyle(x).backgroundColor);
+    const [a, b] = [light(...behind), light(...behind, getComputedStyle(e).color)], times = Math.max(a, b) / Math.min(a, b);
+    if (times < 3) wrong.push(`a centred slide: "${e.textContent}" (${e.tagName}) of a chart has a contrast of ${times.toFixed(2)}`);
+  }
   if (!of(TABLE)?.below?.text?.startsWith("HX-2")) wrong.push("a table of 14 rows is not reported with the row it goes on from");
   // the line itself: text that ends just above the foot fits, text that ends just below it does not
   const s = slides[0], p = s.appendChild(document.createElement("p")), range = document.createRange();
@@ -97,7 +122,7 @@ const look = (page: Page) => page.evaluate(({ layouts, media, WIDE, TABLE, cut }
   p.remove(); deck.unfit();
   if (title() !== at) wrong.push("a centred slide that had too much on it does not go back to the middle");
   return wrong;
-}, { layouts: Object.keys(LAYOUTS), media: MEDIA.length, WIDE, TABLE, cut: CUT.map((_, i) => CUT_AT + i + 1) });
+}, { layouts: Object.keys(LAYOUTS), media: MEDIA.length, WIDE, TABLE, cut: CUT.map((_, i) => ({ n: CUT_AT + i + 1, name: NAMED[i >> 1][1] })), charts: CHARTS.map((_, i) => CHARTS_AT + i + 1) });
 
 /** A long line of code or a long word in a column takes nothing from the picture or the chart, and stands in its column. No other word is cut. Code can be read to its end on every slide. */
 async function beside(page: Page) {
@@ -132,6 +157,7 @@ async function beside(page: Page) {
         if (form !== "present" && getSelection()!.toString().trim() !== text) says("copied, it is not what was written");
         const at = (n: number) => { range.setStart(pre.querySelector("code")!.firstChild!, n); range.setEnd(range.startContainer, n + 1); return range.getBoundingClientRect().left; }, indent = text.indexOf("    url");
         if (indent >= 0 && getComputedStyle(pre).textAlign !== "center" && at(indent + 4) - at(text.lastIndexOf("}")) < 3.5 * (at(indent + 1) - at(indent) || 9)) says("its indent is lost");
+        if (indent >= 0 && getComputedStyle(pre).textAlign !== "center" && Math.abs(at(0) - at(text.lastIndexOf("}"))) > 1) says("its first line does not begin where the others do");
       }));
       if (form === "present") webdeck.unfit().filter((u) => u.slide >= from && u.wide).forEach((u) => wrong.push(`slide ${u.slide} is said to be too wide`));
       return wrong;

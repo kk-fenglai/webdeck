@@ -5,7 +5,7 @@ import { getDocumentProxy } from "unpdf";
 import { frameWrapper, pageDocument, pageHeaders, wrapperCsp } from "../apps/web/lib/pages/frame.ts";
 import { pagePrivacyNote } from "../apps/web/lib/privacy-note.ts";
 
-type Case = { html: string; sheets?: number; size?: [number, number]; /** The margin of its sheets; 36 unless the page says so. */ margin?: number; /** Before it is printed, in the page. */ first?: string; says?: string[]; never?: string[]; columns?: true };
+type Case = { html: string; sheets?: number; size?: [number, number]; /** The margin of its sheets; 36 unless the page says so. */ margin?: number; /** Before it is printed, in the page. */ first?: string; says?: string[]; never?: string[]; columns?: true; /** So many lines from the first on, and the next as many, stand on one sheet each time. */ together?: [each: number, times: number] };
 let n = 0;
 const mark = () => `w${n++};`;
 const p = (words = 12) => `<p>${mark()} ${"ordered goods leave the factory in time ".repeat(Math.ceil(words / 7)).split(" ").slice(0, words).join(" ")}</p>`;
@@ -21,8 +21,8 @@ const make = (f: () => Case): Case => { n = 0; return f(); };
 export const FREE: Record<string, Case> = {
   "a short page": make(() => ({ html: page("", part(ps(3))), sheets: 1 })),
   "a long page": make(() => ({ html: page("", [part(ps(9), "background:#10243e;color:#fff"), part(text(30)), part(ps(4) + picture(420) + ps(5), "background:#f5d76e"), part(`<ul>${Array.from({ length: 30 }, () => `<li>${mark()} point</li>`).join("")}</ul>`), part(`<table>${Array.from({ length: 30 }, () => `<tr><td>${mark()}</td><td>US$1.20</td></tr>`).join("")}</table>`)].join("")) })),
-  "cards side by side": make(() => ({ html: page(".g{display:grid;grid-template-columns:1fr 1fr;gap:16px}.c{border:1px solid #888;padding:16px}.f{display:flex;gap:16px;align-items:center}.f>*{flex:1}", part(`<div class="g">${Array.from({ length: 14 }, () => `<div class="c">${ps(2)}</div>`).join("")}</div>`) + part(`<div class="f"><div>${ps(9)}</div><div>${ps(20)}</div></div>`)), columns: true })),
-  "as high as the window": make(() => ({ html: page(".s{min-height:100vh;display:flex;flex-direction:column;justify-content:center}.h{height:100vh}@media (min-height:3000px){p{display:none}}", Array.from({ length: 4 }, (_, i) => `<div class="${i % 2 ? "s" : "h"}">${ps(3)}</div>`).join("")), sheets: 4 })),
+  "cards side by side": make(() => ({ html: page(".g{display:grid;grid-template-columns:1fr 1fr;gap:16px}.c{border:1px solid #888;padding:16px}.f{display:flex;gap:16px;align-items:center}.f>*{flex:1}", part(`<div class="g">${Array.from({ length: 14 }, () => `<div class="c">${ps(2)}</div>`).join("")}</div>`) + part(`<div class="f"><div>${ps(9)}</div><div>${ps(20)}</div></div>`)), columns: true, together: [4, 7] })),
+  "as high as the window": make(() => ({ html: page(".s{min-height:100vh;display:flex;flex-direction:column;justify-content:center}.h{height:100vh}@media (min-height:3000px){p{display:none}}", Array.from({ length: 4 }, (_, i) => `<div class="${i % 2 ? "s" : "h"}">${ps(3)}</div>`).join("")), sheets: 4, together: [3, 4] })),
   "scrolls inside": make(() => ({ html: page("html,body{height:100%;overflow:hidden}.app{height:100vh;display:flex;flex-direction:column}main{flex:1;min-height:0;overflow-y:auto}", `<div class="app"><header>${p(3)}</header><main>${ps(60)}</main></div>`) })),
   "bars that stay": make(() => ({ html: page("nav{position:fixed;top:0;left:0;right:0;background:#eee}.side{position:sticky;top:0}main{padding-top:60px}.cta{position:fixed;top:50%;left:0;right:0;background:#222;color:#fff}.menu{position:fixed;inset:0;transform:translateX(-100%)}.bg{position:fixed;inset:0;background:#e8f5ee;z-index:-1}", `<div class="bg"></div><nav>${mark()} Acme</nav><div class="menu">hidden menu</div><main><h2 class="side">${mark()} Offer</h2>${ps(40)}</main><div class="cta">${mark()} Order now</div>`), never: ["hidden menu"] })),
   "comes in as one scrolls": make(() => ({ html: page(".r{opacity:0;transform:translateY(40px);transition:.6s}.r.in{opacity:1;transform:none}@keyframes up{from{opacity:0}to{opacity:1}}.a{animation:up 1s 2s both}", Array.from({ length: 8 }, (_, i) => `<div class="${i % 2 ? "r" : "a"}">${part(ps(4))}</div>`).join("") + `<script>var o=new IntersectionObserver(function(l){l.forEach(function(e){if(e.isIntersecting)e.target.classList.add("in")})});document.querySelectorAll(".r").forEach(function(e){o.observe(e)})</script>`) })),
@@ -76,6 +76,8 @@ export function wrongOnPaper(c: Case, { texts: sheets, cut, size }: Paper): stri
   if (twice.length) wrong.push(`on two sheets: ${twice}`);
   if (cut.length) wrong.push(`cut by an edge: ${cut.slice(0, 5)}`);
   if (!lost.length && !twice.length && !c.columns && String(got) !== String(want)) wrong.push(`the order is ${got}`);
+  const [each, times] = c.together ?? [0, 0], on = (w: number) => sheets.findIndex((s) => new RegExp(`w${w};`).test(s));
+  for (let w = 0; w < times * each; w++) if (on(w) !== on(w - (w % each))) wrong.push(`w${w} is not on the sheet of w${w - (w % each)}`);
   sheets.forEach((s, i) => { if (!s) wrong.push(`sheet ${i + 1} of ${sheets.length} is empty`); });
   if (c.sheets && sheets.length !== c.sheets) wrong.push(`${sheets.length} sheets instead of ${c.sheets}`);
   if (c.size && c.size.some((x, i) => Math.abs(x - size[i]) > 4)) wrong.push(`the sheets are ${size}, not ${c.size}`);

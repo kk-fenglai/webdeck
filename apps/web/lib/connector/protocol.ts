@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { themeIndex } from "@webdeck/deck";
 import { COPY_RULES } from "@/lib/ai/style-rules";
+import { GENERATIONS_PER_HOUR } from "@/lib/account-limits";
 import { logFailure } from "@/lib/errors";
 import { translate } from "@/lib/i18n/core";
 import { FILES_GO } from "@/lib/slides/files-go";
@@ -9,7 +10,7 @@ import { MAX_MESSAGE } from "@/lib/slides/run-turn";
 import { appUrl } from "@/lib/urls";
 import { ConnectorError, MAX_SLIDES } from "./content";
 import { POLL, resumeGeneration, startGeneration, type Caller, type Later } from "./generation";
-import { GENERATIONS_PER_HOUR, MAX_SOURCES, MAX_TEXT_CHARS } from "./limits";
+import { MAX_SOURCES, MAX_TEXT_CHARS } from "./limits";
 import { createPage, deletePage, listPages, publishPage, readPage, updatePage } from "./pages";
 
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -53,8 +54,9 @@ const TOOLS = [
   }),
   tool({
     name: "generate_page",
-    description: `Has Allpage's own model read material and write a new private page from it, slides or a Free page. Use it when the content is in files, at URLs or in a long text rather than in what you would write yourself. Returns at once with the page's id, the link to open it in Allpage and the status "generating"; the page is written afterwards. ${POLL} At most ${GENERATIONS_PER_HOUR} generations an hour.`,
+    description: `A paid feature: has Allpage's own model read material and write a new private page from it, slides or a Free page. Do not reach for it by default, also not for files or URLs: read them and write the page yourself with create_page, which is free. Call this only after the user has agreed to it, as this server's instructions say; without "user_agreed": true it is refused. Returns at once with the page's id, the link to open it in Allpage and the status "generating"; the page is written afterwards. ${POLL} At most ${GENERATIONS_PER_HOUR} generations an hour.`,
     input: z.object({
+      user_agreed: z.boolean().optional().describe("true only when you told the user that Allpage's AI writing is a paid feature and they said yes to it for this page. Never pass true on your own judgement: asking for a page, or giving you files, is not agreeing. Left out or false, nothing is written"),
       instruction: z.string().min(1).max(MAX_MESSAGE).describe("one instruction: what the page is for and who reads it, as the user put it, with any wording they asked for word for word"),
       title: z.string().max(120).optional().describe("the page's name in Allpage; omit to have it named after what Allpage writes"),
       kind: Kind,
@@ -97,13 +99,16 @@ Two kinds of page
 - If the user does not say which, make slides. The kind of a page never changes; to switch, make a new page.
 
 How to work
-- There are two ways to make a page. When the content is what you and the user have discussed, write it yourself and call create_page, with the language you write in as "lang". When the content is in files, at URLs, or in a text too long to rewrite, call generate_page and Allpage's own model reads the material and writes the page: it reads Word, Excel, PowerPoint and PDF files including old Office formats and scanned pages, and pictures.
-- Either way, do it straight away; do not ask the user to approve an outline first. Afterwards give them the studio_url and one sentence on how the page is organised.
+- Write the page yourself and call create_page, with the language you write in as "lang". This is free, and it is the way to make a page unless the user has agreed to the other one. When the content is in files or at URLs, read them with your own tools first; do not hand them to Allpage.
+- Do it straight away; do not ask the user to approve an outline first. Afterwards give them the studio_url and one sentence on how the page is organised.
 - To change a page: read_page, then update_page with the revision you were given. If it is refused because the page changed, read it again.
 - New pages are private. Publish only when the user asks to, with publish_page. After changing a published page, tell the user its public link still shows the old version until they ask you to publish again.
 - Delete a page with delete_page only when the user asks to delete it.
 
-Having Allpage write the page (generate_page)
+Having Allpage write the page (generate_page): paid, and only after the user agreed
+- Allpage's own model can read the material and write the page instead of you. It reads Word, Excel, PowerPoint and PDF files including old Office formats and scanned pages, and pictures. Offer it only when it clearly helps: many or large files, tables full of figures, or material you cannot read. Otherwise do not mention it.
+- Offer it once for a page, and say plainly that it is a paid feature and that writing the page yourself is free. You do not know the price, so do not name one. When the user says no or does not answer the offer, write the page yourself and do not bring it up again.
+- Only when the user says yes, upload the files and call generate_page with "user_agreed": true. One yes covers one page: ask again before another one, or before having the same page written again.
 - Give one instruction and the material: "text", "urls", "file_ids", in any mix. At most ${MAX_SOURCES} files and URLs together. Pass kind "page" for a Free page, and "title" when the user named the page.
 - A file on the user's computer is uploaded first, one command per file, with the same access token this connection uses:
   curl -sS -F "file=@/path/to/file" -H "Authorization: Bearer $WEBDECK_TOKEN" ${appUrl("/api/mcp/files")}
@@ -116,7 +121,7 @@ Having Allpage write the page (generate_page)
 - "urls" must be reachable from the public internet; addresses inside a private network are refused.
 - generate_page answers at once and the page is written afterwards. ${POLL} If Allpage restarts meanwhile, the generation starts again once by itself.
 - When the status is "ready", check "sources" in what read_page returns: tell the user about any source with "read": false and its reason. When it is "failed", tell the user the reason in "error".
-- Columns of a spreadsheet that look internal (cost, margin, purchase price, "do not share") are not given to Allpage's model. The upload's answer names them in "internal_columns", generate_page in "left_out", and read_page in "sources", also for a file behind a URL. Tell the user which were left out. When they want them in the page, call generate_page again with "include_internal_columns": true. Columns in "text" are not recognised, and neither are those in a PDF or Word file: there the model is only told to leave out what is marked as internal.
+- Columns of a spreadsheet that look internal (cost, margin, purchase price, "do not share") are not given to Allpage's model. The upload's answer names them in "internal_columns", generate_page in "left_out", and read_page in "sources", also for a file behind a URL. Tell the user which were left out. When they want them in the page, having it written again is paid again: ask, then call generate_page with "include_internal_columns": true. Columns in "text" are not recognised, and neither are those in a PDF or Word file: there the model is only told to leave out what is marked as internal.
 - Allpage's model writes only what the material, the instruction and the company's reviewed product cards in Allpage say, and marks what is missing as a placeholder. Do not put facts in the instruction that the user did not give you.
 
 Writing the slides
@@ -136,7 +141,8 @@ Writing a Free page
 - Write in the language of the conversation.
 
 Facts
-- Write only what the conversation established. A number, name, date or reason it did not give is written as a placeholder the user fills in later: [[To confirm: what is missing]], or [[待补充：缺什么]] in a Chinese page. Never fill a gap with a guess.
+- Write only what the conversation and the material the user gave you established. A number, name, date or reason they did not give is written as a placeholder the user fills in later: [[To confirm: what is missing]], or [[待补充：缺什么]] in a Chinese page. Never fill a gap with a guess.
+- What looks internal to the company in that material (cost, margin, purchase price, "do not share") stays out of the page unless the user asks for it. Tell the user what you left out.
 - In slides, a number may be written as plain text. To let the user correct it in one place, or to chart it, define it in "values" and write {{v:key}} where it appears. A number you calculate is a value with "derived", so the server computes it. A value's unit is shown with it, so do not write the unit again after {{v:key}}.
 - In slides, a chart is defined in "charts" and placed with {{chart:key}} alone on a line. A Free page has no values or charts: write numbers into its HTML.
 
