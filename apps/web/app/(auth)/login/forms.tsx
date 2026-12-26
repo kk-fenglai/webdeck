@@ -4,7 +4,7 @@ import { useActionState, useState } from "react";
 import { useT } from "@/components/i18n";
 import { Field } from "@/components/ui";
 import { loginUrl } from "@/lib/next-path";
-import { passwordLogin, register, sendLink } from "./actions";
+import { passwordLogin, register, sendLink, sendReset, setNewPassword } from "./actions";
 
 const SUBMIT = "btn-primary h-[52px] w-full text-[17px]";
 
@@ -20,9 +20,12 @@ export function PasswordForm({ next, passwordMin, notice }: Props & { notice: st
       <Field label={t("工作邮箱")}>
         <input name="email" type="email" required autoFocus defaultValue={state?.email} autoComplete="email" placeholder="you@company.com" className="input" />
       </Field>
-      <Field label={t("密码")}>
-        <input name="password" type="password" required autoComplete="current-password" className="input" />
-      </Field>
+      <div>
+        <Field label={t("密码")}>
+          <input name="password" type="password" required autoComplete="current-password" className="input" />
+        </Field>
+        <p className="mt-2 text-right text-[14px]"><Link href={loginUrl(next, { mode: "forgot" })} className="link">{t("忘记密码？")}</Link></p>
+      </div>
       {error && <p role="alert" className="note-warn">{error}</p>}
       <button className={SUBMIT} type="submit" disabled={pending}>{t("登录")}</button>
       <p className="flex justify-between text-[14px]">
@@ -50,18 +53,37 @@ export function LinkForm({ next, notice }: { next: string; notice: string | null
   );
 }
 
-export function RegisterForm({ next, passwordMin }: Props) {
-  const t = useT();
-  const [state, action, pending] = useActionState(register, null);
+/** Two different passwords never leave the browser, so nothing typed is lost. */
+function useSamePassword() {
   const [mismatch, setMismatch] = useState(false);
-  const error = mismatch ? t("两次输入的密码不一致。") : state && !pending ? t(state.error, { n: passwordMin }) : null;
-  // Two different passwords never leave the browser, so nothing typed is lost.
   const check = (e: React.FormEvent<HTMLFormElement>) => {
     const typed = new FormData(e.currentTarget);
     const differ = typed.get("password") !== typed.get("confirm");
     setMismatch(differ);
     if (differ) e.preventDefault();
   };
+  return { mismatch, check };
+}
+
+function NewPassword({ passwordMin, autoFocus }: { passwordMin: number; autoFocus?: boolean }) {
+  const t = useT();
+  return (
+    <div className="grid items-end gap-6 sm:grid-cols-2">
+      <Field label={t("密码（至少 {n} 位）", { n: passwordMin })}>
+        <input name="password" type="password" required autoFocus={autoFocus} minLength={passwordMin} autoComplete="new-password" className="input" />
+      </Field>
+      <Field label={t("确认密码")}>
+        <input name="confirm" type="password" required minLength={passwordMin} autoComplete="new-password" className="input" />
+      </Field>
+    </div>
+  );
+}
+
+export function RegisterForm({ next, passwordMin }: Props) {
+  const t = useT();
+  const [state, action, pending] = useActionState(register, null);
+  const { mismatch, check } = useSamePassword();
+  const error = mismatch ? t("两次输入的密码不一致。") : state && !pending ? t(state.error, { n: passwordMin }) : null;
   return (
     <form action={action} onSubmit={check} className="mt-8 space-y-6">
       <input type="hidden" name="next" value={next} />
@@ -71,17 +93,45 @@ export function RegisterForm({ next, passwordMin }: Props) {
       <Field label={t("姓名（可选）")}>
         <input name="name" autoComplete="name" defaultValue={state?.name} className="input" />
       </Field>
-      <div className="grid gap-6 sm:grid-cols-2">
-        <Field label={t("密码（至少 {n} 位）", { n: passwordMin })}>
-          <input name="password" type="password" required minLength={passwordMin} autoComplete="new-password" className="input" />
-        </Field>
-        <Field label={t("确认密码")}>
-          <input name="confirm" type="password" required minLength={passwordMin} autoComplete="new-password" className="input" />
-        </Field>
-      </div>
+      <NewPassword passwordMin={passwordMin} />
       {error && <p role="alert" className="note-warn">{error}</p>}
       <button className={SUBMIT} type="submit" disabled={pending}>{t("注册并登录")}</button>
       <p className="text-[14px] text-muted">{t("已有账号？")}<Link href={loginUrl(next)} className="link">{t("去登录")}</Link></p>
+    </form>
+  );
+}
+
+export function ForgotForm({ next, notice }: { next: string; notice: string | null }) {
+  const t = useT();
+  const [state, action, pending] = useActionState(sendReset, null);
+  const error = state ? t(state.error) : notice;
+  return (
+    <form action={action} className="mt-8 space-y-6">
+      <input type="hidden" name="next" value={next} />
+      <Field label={t("工作邮箱")}>
+        <input name="email" type="email" required autoFocus defaultValue={state?.email} autoComplete="email" placeholder="you@company.com" className="input" />
+      </Field>
+      {error && <p role="alert" className="note-warn">{error}</p>}
+      <button className={SUBMIT} type="submit" disabled={pending}>{t("发送重设链接")}</button>
+      <p className="text-[14px]"><Link href={loginUrl(next)} className="link">{t("返回登录")}</Link></p>
+    </form>
+  );
+}
+
+export function ResetForm({ next, passwordMin, token, email }: Props & { token: string; email: string }) {
+  const t = useT();
+  const [state, action, pending] = useActionState(setNewPassword, null);
+  const { mismatch, check } = useSamePassword();
+  const error = mismatch ? t("两次输入的密码不一致。") : state && !pending ? t(state.error, { n: passwordMin }) : null;
+  return (
+    <form action={action} onSubmit={check} className="mt-8 space-y-6">
+      <input type="hidden" name="next" value={next} />
+      <input type="hidden" name="token" value={token} />
+      {/* for password managers: whose password this is */}
+      <input type="email" autoComplete="username" value={email} readOnly hidden />
+      <NewPassword passwordMin={passwordMin} autoFocus />
+      {error && <p role="alert" className="note-warn">{error}</p>}
+      <button className={SUBMIT} type="submit" disabled={pending}>{t("保存并登录")}</button>
     </form>
   );
 }

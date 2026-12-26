@@ -3,7 +3,7 @@ import { MAX_SOURCE_CHARS } from "../slides/source-text";
 
 /** Calls a token may make in a minute; a runaway loop stops here. */
 export const CALLS_PER_MINUTE = 60;
-/** Pages a token may have WebDeck's model write in an hour. */
+/** Pages a token may have Allpage's model write in an hour. */
 export const GENERATIONS_PER_HOUR = 20;
 /** Files and URLs one generation takes, together: what the home composer takes. */
 export const MAX_SOURCES = 10;
@@ -13,12 +13,17 @@ export const MAX_TEXT_CHARS = MAX_SOURCE_CHARS;
 export type Allowance = { ok: true } | { ok: false; retryAt: number };
 
 /**
- * At most `max` uses per key in any `windowMs`. A refused use is not counted. Kept in memory: one process serves
- * the site, and a restart forgetting the counts only errs toward letting a call through.
+ * At most `max` uses per key in any `windowMs`. A refused use is not counted. Kept in memory, so every server process
+ * counts on its own and a restart forgets: both only err toward letting a call through. Keys out of use are dropped.
  */
 export function rateLimit(max: number, windowMs: number) {
   const uses = new Map<string, number[]>();
+  let swept = 0;
   return (key: string, now = Date.now()): Allowance => {
+    if (now - swept >= windowMs) {
+      swept = now;
+      for (const [k, at] of uses) if (now - at[at.length - 1] >= windowMs) uses.delete(k);
+    }
     const recent = (uses.get(key) ?? []).filter((at) => now - at < windowMs);
     if (recent.length >= max) { uses.set(key, recent); return { ok: false, retryAt: recent[0] + windowMs }; }
     uses.set(key, [...recent, now]);
@@ -47,10 +52,10 @@ export type TurnState = { status: "ready" } | { status: "generating" } | { statu
 
 /** How many times one generate_page call is started: the first run, and one more after an interruption. */
 export const MAX_ATTEMPTS = 2;
-export const INTERRUPTED = "Generation was interrupted before it finished (WebDeck restarted) and could not be resumed. Nothing it wrote was saved. Call generate_page again.";
+export const INTERRUPTED = "Generation was interrupted before it finished (Allpage restarted) and could not be resumed. Nothing it wrote was saved. Call generate_page again.";
 /** The stage a generate_page run logs when it starts, with its request; read_page counts them to know whether a run was resumed. */
 export const GENERATION_START = "connector-start";
-export const TURN_INTERRUPTED = "The last change to this page was interrupted before it finished (WebDeck restarted). Nothing was saved.";
+export const TURN_INTERRUPTED = "The last change to this page was interrupted before it finished (Allpage restarted). Nothing was saved.";
 
 /**
  * A turn is a user message answered by an assistant message. A last message without an answer is being written while

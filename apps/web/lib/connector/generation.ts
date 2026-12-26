@@ -1,4 +1,4 @@
-// Having WebDeck's own model write a page for a connector caller: the files it uploads beforehand, and the
+// Having Allpage's own model write a page for a connector caller: the files it uploads beforehand, and the
 // generation that goes on after the call has been answered.
 import { and, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 import { isThemeSlug, parseTheme } from "@webdeck/deck";
@@ -7,7 +7,7 @@ import { deckMessages, deckSources, decks, generations, knowledgeFiles, users } 
 import type { Membership } from "@/lib/tenant";
 import type { DeckKind } from "@/lib/kinds";
 import { authorOf } from "@/lib/author";
-import { aiAvailable, logRun } from "@/lib/ai/client";
+import { aiConfigured, logRun } from "@/lib/ai/client";
 import { readUpload } from "@/lib/ai/vision";
 import { describeFailure, describeReadError, logFailure, pointsNowhere, UserError } from "@/lib/errors";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
@@ -27,7 +27,7 @@ import { newKey } from "@/lib/upload-ticket";
 import { ConnectorError } from "./content";
 import { logKind, studioUrl } from "./pages";
 import { filesNotYours, GENERATION_START, GENERATIONS_PER_HOUR, MAX_ATTEMPTS, MAX_SOURCES, oneAtATime, rateLimit, resumable, retryWhen } from "./limits";
-import { msg, sentence } from "@/lib/i18n/errors";
+import { msg, sentence, SITE_PROBLEM } from "@/lib/i18n/errors";
 
 /** The member a token speaks for, and which token it is. */
 export type Caller = Membership & { tokenId: string };
@@ -42,7 +42,7 @@ export const reading = oneAtATime();
 export const POLL = "Generating takes from half a minute to a few minutes. Call read_page with this id every 15 seconds until its status is \"ready\" or \"failed\"; do not poll faster, and stop after 10 minutes.";
 
 /** Goes with the names of internal columns wherever the connector reports them. */
-const INTERNAL_NOTE = "These columns or lines look internal to the company. WebDeck leaves them out of what its model reads unless generate_page is called with include_internal_columns true. Tell the user which ones they are, and include them only when the user asks for them.";
+const INTERNAL_NOTE = "These columns or lines look internal to the company. Allpage leaves them out of what its model reads unless generate_page is called with include_internal_columns true. Tell the user which ones they are, and include them only when the user asks for them.";
 
 /** An upload that was not kept, with the HTTP status that says why. */
 export class UploadRefused extends Error {
@@ -77,7 +77,7 @@ export async function keepUpload(m: Membership, f: Bytes & { key?: string }) {
   try {
     read = await readUpload(data, f.name, { orgId: m.org.id, userId: m.user.id });
   } catch (e) {
-    throw new UploadRefused(422, `WebDeck could not read this file: ${sentence("en", describeFailure(e, msg("read.internal"), { stage: "read upload" }))}`);
+    throw new UploadRefused(422, `Allpage could not read this file: ${sentence("en", describeFailure(e, msg("read.internal"), { stage: "read upload" }))}`);
   }
   const row = await keepFile(m, f, read);
   const internal = internalNames(row.sheets);
@@ -133,7 +133,7 @@ async function uploadsOf(m: Caller, fileIds: string[]) {
 }
 
 /**
- * Starts a page that WebDeck's model writes from the caller's material, and answers at once: the page exists, its
+ * Starts a page that Allpage's model writes from the caller's material, and answers at once: the page exists, its
  * instruction is stored as the first message of its conversation, the page's lock is taken, and the writing goes on
  * after the answer.
  */
@@ -141,7 +141,7 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
   const instruction = input.instruction.trim();
   if (!instruction) throw new ConnectorError('Say what the page should be, in "instruction".');
   const title = input.title?.trim().slice(0, 120);
-  if (input.title !== undefined && !title) throw new ConnectorError('"title" is empty. Leave it out to have the page named after what WebDeck writes.');
+  if (input.title !== undefined && !title) throw new ConnectorError('"title" is empty. Leave it out to have the page named after what Allpage writes.');
   const kind = input.kind ?? "slides";
   if (kind === "page" && (input.mode !== undefined || input.theme !== undefined)) throw new ConnectorError(`A Free page designs its own look: it takes no ${input.mode !== undefined ? '"mode"' : '"theme"'}. Those belong to slides (kind "slides").`);
   const text = input.text?.trim() ?? "";
@@ -152,7 +152,7 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
   const notUrl = urls.find((u) => !/^https?:\/\//i.test(u) || !URL.canParse(u));
   if (notUrl !== undefined) throw new ConnectorError(`"${notUrl}" is not an http(s) URL.`);
   if (input.theme !== undefined && !isThemeSlug(input.theme)) throw new ConnectorError(`Unknown theme "${input.theme}". The themes are listed in this server's instructions.`);
-  if (!aiAvailable()) throw new ConnectorError("This WebDeck has no AI key configured, so it cannot write pages itself. Write the page yourself with create_page.");
+  if (!aiConfigured()) throw new ConnectorError(`${sentence("en", SITE_PROBLEM)} Allpage cannot write pages itself until then. Write the page yourself with create_page.`);
 
   const rows = await uploadsOf(m, fileIds);
 

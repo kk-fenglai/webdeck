@@ -29,7 +29,7 @@ const Chart = z.object({
 const Slides = z.array(z.string()).describe('slides only: the slides in order, one Markdown string each; never separate slides with ---');
 const Theme = z.string().optional().describe("slides only: a theme slug from this server's instructions; omit to keep the default");
 const Kind = z.enum(["slides", "page"]).optional()
-  .describe('"slides" (the default): Markdown slides in a WebDeck theme, read by scrolling or presented one by one. "page": a Free page, one HTML document with a layout and design of its own, read by scrolling, never presented as slides');
+  .describe('"slides" (the default): Markdown slides in an Allpage theme, read by scrolling or presented one by one. "page": a Free page, one HTML document with a layout and design of its own, read by scrolling, never presented as slides');
 const Html = z.string().optional().describe('Free pages only: the complete HTML document, from <!DOCTYPE html> to </html>; see "Writing a Free page" in this server\'s instructions');
 
 type Tool<S extends z.ZodType> = { name: string; description: string; input: S; run: (m: Caller, args: z.infer<S>, later: Later) => Promise<unknown> };
@@ -37,33 +37,33 @@ const tool = <S extends z.ZodType>(t: Tool<S>) => t as unknown as Tool<z.ZodType
 
 const TOOLS = [
   tool({
-    name: "list_pages", description: 'Lists the WebDeck pages the user created, newest first, with each page\'s id and kind ("slides" or "page" for a Free page).',
+    name: "list_pages", description: 'Lists the Allpage pages the user created, newest first, with each page\'s id and kind ("slides" or "page" for a Free page).',
     input: z.object({}), run: (m) => listPages(m),
   }),
   tool({
     name: "read_page",
-    description: 'Returns one page: its kind, its status, and the revision that update_page needs. Slides come back as Markdown with their values and charts; a Free page comes back as its HTML document in "html", which is the way to check its text (in WebDeck it renders in a sandboxed frame that browser tools cannot read). Also the sources it was written from; "internal_columns" names what looks internal in a spreadsheet, and "internal_columns_included" says whether WebDeck\'s model was given it. Always read a page before changing it. The status is "generating" while WebDeck is still writing the page (wait 15 seconds and read again), "ready" when it is written, and "failed" with the reason in "error" when the last generation did not finish. A generation cut off by a WebDeck restart is restarted once by itself, and reads as "generating" meanwhile.',
+    description: 'Returns one page: its kind, its status, and the revision that update_page needs. Slides come back as Markdown with their values and charts; a Free page comes back as its HTML document in "html", which is the way to check its text (in Allpage it renders in a sandboxed frame that browser tools cannot read). Also the sources it was written from; "internal_columns" names what looks internal in a spreadsheet, and "internal_columns_included" says whether Allpage\'s model was given it. Always read a page before changing it. The status is "generating" while Allpage is still writing the page (wait 15 seconds and read again), "ready" when it is written, and "failed" with the reason in "error" when the last generation did not finish. A generation cut off by an Allpage restart is restarted once by itself, and reads as "generating" meanwhile.',
     input: z.object({ id: z.string() }), run: (m, a, later) => readPage(m, a.id, (deck) => resumeGeneration(m, deck, later)),
   }),
   tool({
     name: "create_page",
-    description: 'Creates a new private WebDeck page from content you write, and returns its id and the link to open it in WebDeck. Slides (kind "slides", the default) take "slides" and optionally "values", "charts" and "theme". A Free page (kind "page") takes one complete HTML document in "html". Only the user can see it until it is published.',
+    description: 'Creates a new private Allpage page from content you write, and returns its id and the link to open it in Allpage. Slides (kind "slides", the default) take "slides" and optionally "values", "charts" and "theme". A Free page (kind "page") takes one complete HTML document in "html". Only the user can see it until it is published.',
     input: z.object({ kind: Kind, title: z.string(), lang: z.string().optional().describe('the code of the language you write the page in, such as "en", "de" or "zh-CN". Tables, quotations, names and technical terms in another language do not count. It picks the language of the buttons and hints readers see'), slides: Slides.optional(), html: Html, theme: Theme, values: z.array(Value).optional(), charts: z.array(Chart).optional() }),
     run: (m, a) => createPage(m, a),
   }),
   tool({
     name: "generate_page",
-    description: `Has WebDeck's own model read material and write a new private page from it, slides or a Free page. Use it when the content is in files, at URLs or in a long text rather than in what you would write yourself. Returns at once with the page's id, the link to open it in WebDeck and the status "generating"; the page is written afterwards. ${POLL} At most ${GENERATIONS_PER_HOUR} generations an hour.`,
+    description: `Has Allpage's own model read material and write a new private page from it, slides or a Free page. Use it when the content is in files, at URLs or in a long text rather than in what you would write yourself. Returns at once with the page's id, the link to open it in Allpage and the status "generating"; the page is written afterwards. ${POLL} At most ${GENERATIONS_PER_HOUR} generations an hour.`,
     input: z.object({
       instruction: z.string().min(1).max(MAX_MESSAGE).describe("one instruction: what the page is for and who reads it, as the user put it, with any wording they asked for word for word"),
-      title: z.string().max(120).optional().describe("the page's name in WebDeck; omit to have it named after what WebDeck writes"),
+      title: z.string().max(120).optional().describe("the page's name in Allpage; omit to have it named after what Allpage writes"),
       kind: Kind,
       text: z.string().max(MAX_TEXT_CHARS).optional().describe("material as text: notes, a transcript, a document's contents"),
-      urls: z.array(z.string()).max(MAX_SOURCES).optional().describe("public http(s) addresses WebDeck fetches: web pages, or links that download a file"),
+      urls: z.array(z.string()).max(MAX_SOURCES).optional().describe("public http(s) addresses Allpage fetches: web pages, or links that download a file"),
       file_ids: z.array(z.string()).max(MAX_SOURCES).optional().describe("ids of files uploaded beforehand; see this server's instructions for the upload command"),
       mode: z.enum(["read", "present"]).optional().describe('slides only, and either way the result is slides, never a Free page: "read" (the default) words the slides to be read on screen without a speaker; "present" writes them to be presented aloud'),
       theme: Theme,
-      include_internal_columns: z.boolean().optional().describe("spreadsheet columns that look internal to the company (cost, margin, purchase price, \"do not share\") are left out of what WebDeck's model reads, and named in \"left_out\". Pass true only when the user has asked for them in the page, for example for an internal report"),
+      include_internal_columns: z.boolean().optional().describe("spreadsheet columns that look internal to the company (cost, margin, purchase price, \"do not share\") are left out of what Allpage's model reads, and named in \"left_out\". Pass true only when the user has asked for them in the page, for example for an internal report"),
     }),
     run: (m, a, later) => startGeneration(m, a, later),
   }),
@@ -89,21 +89,21 @@ const TOOLS = [
   }),
 ];
 
-export const INSTRUCTIONS = `WebDeck makes web pages from content, in two kinds. Use these tools when the user wants what you have discussed, or material they have, made into a page, a report or a deck.
+export const INSTRUCTIONS = `Allpage makes web pages from content, in two kinds. Use these tools when the user wants what you have discussed, or material they have, made into a page, a report or a deck.
 
 Two kinds of page
-- Slides (kind "slides", the default): a sequence of Markdown slides in one of WebDeck's themes. Readers scroll through them as a web page, and they can also be presented slide by slide and exported to PDF. Use them for reports, plans, summaries and anything presented.
+- Slides (kind "slides", the default): a sequence of Markdown slides in one of Allpage's themes. Readers scroll through them as a web page, and they can also be presented slide by slide and exported to PDF. Use them for reports, plans, summaries and anything presented.
 - Free page (kind "page"): one free-scrolling HTML web page with a layout and design of its own, as a web designer would make it: a landing page, an event or product page, an introduction. It has no slides, no theme, and is not presented or exported to PDF. Use it when the user asks for a web page, a landing page, a 网页 or a 自由页面 rather than slides or a deck.
 - If the user does not say which, make slides. The kind of a page never changes; to switch, make a new page.
 
 How to work
-- There are two ways to make a page. When the content is what you and the user have discussed, write it yourself and call create_page, with the language you write in as "lang". When the content is in files, at URLs, or in a text too long to rewrite, call generate_page and WebDeck's own model reads the material and writes the page: it reads Word, Excel, PowerPoint and PDF files including old Office formats and scanned pages, and pictures.
+- There are two ways to make a page. When the content is what you and the user have discussed, write it yourself and call create_page, with the language you write in as "lang". When the content is in files, at URLs, or in a text too long to rewrite, call generate_page and Allpage's own model reads the material and writes the page: it reads Word, Excel, PowerPoint and PDF files including old Office formats and scanned pages, and pictures.
 - Either way, do it straight away; do not ask the user to approve an outline first. Afterwards give them the studio_url and one sentence on how the page is organised.
 - To change a page: read_page, then update_page with the revision you were given. If it is refused because the page changed, read it again.
 - New pages are private. Publish only when the user asks to, with publish_page. After changing a published page, tell the user its public link still shows the old version until they ask you to publish again.
 - Delete a page with delete_page only when the user asks to delete it.
 
-Having WebDeck write the page (generate_page)
+Having Allpage write the page (generate_page)
 - Give one instruction and the material: "text", "urls", "file_ids", in any mix. At most ${MAX_SOURCES} files and URLs together. Pass kind "page" for a Free page, and "title" when the user named the page.
 - A file on the user's computer is uploaded first, one command per file, with the same access token this connection uses:
   curl -sS -F "file=@/path/to/file" -H "Authorization: Bearer $WEBDECK_TOKEN" ${appUrl("/api/mcp/files")}
@@ -114,10 +114,10 @@ Having WebDeck write the page (generate_page)
   curl -sS -H "Authorization: Bearer $WEBDECK_TOKEN" -H "content-type: application/json" -d '{"key":"<key>"}' ${appUrl("/api/mcp/files")}
   The first answers {"upload_url", "headers", "key"}; send the content-type it gives. The last answers {"file_id": …} as above.
 - "urls" must be reachable from the public internet; addresses inside a private network are refused.
-- generate_page answers at once and the page is written afterwards. ${POLL} If WebDeck restarts meanwhile, the generation starts again once by itself.
+- generate_page answers at once and the page is written afterwards. ${POLL} If Allpage restarts meanwhile, the generation starts again once by itself.
 - When the status is "ready", check "sources" in what read_page returns: tell the user about any source with "read": false and its reason. When it is "failed", tell the user the reason in "error".
-- Columns of a spreadsheet that look internal (cost, margin, purchase price, "do not share") are not given to WebDeck's model. The upload's answer names them in "internal_columns", generate_page in "left_out", and read_page in "sources", also for a file behind a URL. Tell the user which were left out. When they want them in the page, call generate_page again with "include_internal_columns": true. Columns in "text" are not recognised, and neither are those in a PDF or Word file: there the model is only told to leave out what is marked as internal.
-- WebDeck's model writes only what the material, the instruction and the company's reviewed product cards in WebDeck say, and marks what is missing as a placeholder. Do not put facts in the instruction that the user did not give you.
+- Columns of a spreadsheet that look internal (cost, margin, purchase price, "do not share") are not given to Allpage's model. The upload's answer names them in "internal_columns", generate_page in "left_out", and read_page in "sources", also for a file behind a URL. Tell the user which were left out. When they want them in the page, call generate_page again with "include_internal_columns": true. Columns in "text" are not recognised, and neither are those in a PDF or Word file: there the model is only told to leave out what is marked as internal.
+- Allpage's model writes only what the material, the instruction and the company's reviewed product cards in Allpage say, and marks what is missing as a placeholder. Do not put facts in the instruction that the user did not give you.
 
 Writing the slides
 - Work out what the content is (a summary, an introduction, a plan, a how-to …) and choose the sections it needs. At most ${MAX_SLIDES} slides.
@@ -130,7 +130,7 @@ Writing the slides
 Writing a Free page
 - One self-contained HTML document, from <!DOCTYPE html> to </html>, with a <title> that names the page. Design its sections, layout and look for its content; it must read well on a phone and on a wide screen.
 - CSS only in <style> elements and style attributes; JavaScript only in inline <script> elements. No external scripts, stylesheets, frames or media, and no network requests: the page runs in a sandbox that blocks them. Google Fonts through a <link> to fonts.googleapis.com is the one exception.
-- No image URLs or data: URLs. A picture is a placeholder WebDeck draws later: <img data-wd-gen="what the picture shows, in detail" data-wd-aspect="16:9" alt="…"> (aspect 1:1, 4:3, 3:4, 16:9 or 9:16). Tell the user they can have the pictures drawn by asking in the page's WebDeck chat. Keep the data-wd-img attribute of an image already in the page exactly as it is.
+- No image URLs or data: URLs. A picture is a placeholder Allpage draws later: <img data-wd-gen="what the picture shows, in detail" data-wd-aspect="16:9" alt="…"> (aspect 1:1, 4:3, 3:4, 16:9 or 9:16). Tell the user they can have the pictures drawn by asking in the page's Allpage chat. Keep the data-wd-img attribute of an image already in the page exactly as it is.
 - A link to another site opens in a new tab: target="_blank" rel="noopener".
 - To change a Free page, read its "html", change what was asked, and pass the whole document back to update_page.
 - Write in the language of the conversation.
@@ -158,7 +158,7 @@ export async function answer(msg: Rpc, m: Caller, later: Later): Promise<object 
       const asked = String(msg.params?.protocolVersion ?? "");
       return result(msg.id, {
         protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
-        capabilities: { tools: {} }, serverInfo: { name: "webdeck", title: "WebDeck", version: "1.0.0" }, instructions: INSTRUCTIONS,
+        capabilities: { tools: {} }, serverInfo: { name: "webdeck", title: "Allpage", version: "1.0.0" }, instructions: INSTRUCTIONS,
       });
     }
     case "ping":
@@ -175,7 +175,7 @@ export async function answer(msg: Rpc, m: Caller, later: Later): Promise<object 
       } catch (e) {
         if (e instanceof ConnectorError) return result(msg.id, text(e.message, true));
         logFailure("connector", e, { tool: found.name });
-        return result(msg.id, text("WebDeck could not finish this because of an internal error, and it may not have been saved. Check with read_page or list_pages before you try again; if it keeps happening, tell the user to contact the site's administrator.", true));
+        return result(msg.id, text("Allpage could not finish this because of an internal error, and it may not have been saved. Check with read_page or list_pages before you try again; if it keeps happening, tell the user to contact the site's administrator.", true));
       }
     }
     default:

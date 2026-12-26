@@ -5,10 +5,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import { readerData, type DeckChart, type DeckData, type DeckValue, type ValueSource } from "@webdeck/deck";
-import { db } from "./db";
+import { db, withTransaction } from "./db";
 import { decks, deckSources, deckTranslations, knowledgeFiles, members, orgs, publications, users } from "./db/schema";
 import { publicHtml } from "./public-html";
-import { createVersion, draftForReaders, loadPublication, publishDeck, renderDeckHtml } from "./publish";
+import { draftForReaders, loadPublication, publishDeck, renderDeckHtml, replaceDraft } from "./publish";
 import { slidesPage } from "./reader-page";
 import { replaceDeckData } from "./slides/store";
 
@@ -77,7 +77,7 @@ async function readerPages({ deck, org, owner, data }: Awaited<ReturnType<typeof
   await publishDeck(deck, org, owner.id);
   const [pub] = await db.select().from(publications).where(eq(publications.deckId, deck.id));
   const row = (await loadPublication(pub.slug))!;
-  const link = async (param: string) => (await slidesPage(row, { want: { param, cookie: undefined, header: null }, email: null, owner: false })).html;
+  const link = async (param: string) => (await slidesPage(row, { want: { param, cookie: undefined, header: null }, email: null, visit: null })).html;
   return {
     link: await link("zh-CN"), "link in English": await link("en"), stored: row.html,
     // the data as it is in memory: the database keeps only the fields it has columns for
@@ -112,7 +112,7 @@ test("naming the sources adds their names under the charts and nothing else", as
 
 test("the people working on the page still see file names, keys, comments and editing marks", async () => {
   const { deck, org, owner, data } = await draft();
-  const saved = await createVersion(deck, org, MARKDOWN, owner.id, "AI", data);
+  const { version: saved } = await withTransaction((tx) => replaceDraft(deck, org, owner.id, "kept:before-ai", { markdown: MARKDOWN, data, note: "AI" }, tx));
   const studio = renderDeckHtml(deck, org, MARKDOWN, { for: "studio", data, fileNames: {}, editable: true }).html;
   for (const text of [`title="${FILE}"`, 'title="文件已删除"', "缺少数据：mark_derived", "缺少数据：mark_absent", 'data-key="mark_chart"', "<!-- 标记注释"]) assert.ok(saved.html.includes(text), text);
   assert.match(studio, /data-wd-at="[\s\S]*data-wd-raw="/);
@@ -152,5 +152,6 @@ test("only these files render for the studio or read stored pages; anything else
     "app/api/pages/doc/[token]/route.ts", // free pages; serveDoc cleans a reader's copy
     "lib/publish.ts",
     "lib/slides/publishing.ts", "lib/slides/store.ts", // compared, never sent
+    "lib/slides/versions.ts", // the database looks for the publish mark; no page leaves it
   ]);
 });

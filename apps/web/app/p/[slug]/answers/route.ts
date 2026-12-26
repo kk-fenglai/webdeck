@@ -4,6 +4,8 @@ import { and, count, eq, gte } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { pageResponses } from "@/lib/db/schema";
 import { loadPublication } from "@/lib/publish";
+import { clientIp } from "@/lib/client-ip";
+import { keyedHash } from "@/lib/crypto";
 import { closedReason, readerGate } from "@/lib/gate";
 import { parseQuestions, parseSubmission } from "@/lib/pages/survey";
 import { appUrl, shareUrl } from "@/lib/urls";
@@ -12,7 +14,8 @@ export const dynamic = "force-dynamic";
 
 const MAX_BODY = 16 * 1024;
 const RATE_WINDOW_MS = 10 * 60_000;
-const RATE_MAX = 10;
+/** Colleagues and people in one training room share an address. */
+const RATE_MAX = 100;
 /** Every submission is kept, so a page stops taking answers here to stay inside the free database plan. */
 const PAGE_MAX = 2000;
 
@@ -20,12 +23,7 @@ const json = (body: unknown, status = 200) => NextResponse.json(body, { status, 
 
 const enc = new TextEncoder();
 
-async function ipHash(headers: Headers): Promise<string> {
-  const ip = headers.get("x-forwarded-for")?.split(",")[0].trim() || headers.get("x-real-ip")?.trim() || "unknown";
-  const key = await crypto.subtle.importKey("raw", enc.encode(process.env.AUTH_SECRET ?? ""), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", key, enc.encode(ip)));
-  return Array.from(sig.slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("");
-}
+const ipHash = async (headers: Headers) => (await keyedHash(clientIp(headers) ?? "unknown")).slice(0, 24);
 
 /**
  * A reader's answers to a published free page, posted by the reader page's wrapper (same origin, so the link's gate

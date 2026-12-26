@@ -1,6 +1,6 @@
 // The line at the foot of a published link that tells the reader what is recorded about their visit. It is added when
-// the page is served, so links published earlier have it too. It must name every kind of thing /api/t and
-// /p/<slug>/answers store, and nothing they do not: change it together with them.
+// the page is served, so links published earlier have it too. It must name every kind of thing
+// /p/<slug>/visit and /p/<slug>/answers store, and nothing they do not: change it together with them.
 import type { DeckKind } from "@/lib/kinds";
 
 type Recorded = {

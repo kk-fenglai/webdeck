@@ -1,7 +1,7 @@
 // Knowledge base page and its action messages.
 export const KNOWLEDGE: Record<string, string> = {
   "把产品目录和报价单传上来，整理成产品卡片。AI 写页面时会引用与要求相关、「已审核」的卡片；幻灯片里引用的数字，可以在工作台的「数据」里看到来源。": "Upload product catalogues and price lists to turn them into product cards. When the AI writes a page, it draws on the approved cards that fit the request. For slides, the studio's Data panel shows where each cited number comes from.",
-  "AI 暂时用不了，现在只有 Excel 和 CSV 能整理出产品卡片。PDF、PPT、Word 和网页会显示「失败」，请等 AI 恢复后再传。这不是你的问题；如果一直这样，请联系网站管理员。": "The AI isn't available right now, so only Excel and CSV files can be turned into product cards. PDF, PPT and Word files and web pages will show \"failed\". Please upload them once the AI is back. You did nothing wrong. Contact the site administrator if this keeps happening.",
+  "AI 暂时用不了，现在只有 Excel 和 CSV 能整理出产品卡片。PDF、PPT、Word 和网页会显示「失败」，请等 AI 恢复后再传。这不是你的问题；如果一直这样，请联系技术支持。": "The AI isn't available right now, so only Excel and CSV files can be turned into product cards. PDF, PPT and Word files and web pages will show \"failed\". Please upload them once the AI is back. You did nothing wrong. Contact technical support if this keeps happening.",
   "AI mock 模式": "AI mock mode",
   "正在后台抽取产品卡片，还有 {n} 个文件。": "Extracting product cards in the background. Files left: {n}.",
   "页面会自动更新，不用刷新。": "This page updates by itself.",

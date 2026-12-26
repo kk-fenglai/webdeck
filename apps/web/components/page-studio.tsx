@@ -8,6 +8,7 @@ import { ReportChat } from "@/components/report-chat";
 import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/components/turn-status";
 import { PageInfo } from "@/components/slides-info";
 import { VersionList } from "@/components/slides-menus";
+import type { VersionRow } from "@/lib/slides/version-list";
 import type { StudioMessage } from "@/components/slides-studio";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
 import { AttachmentChips, sourceList, useSources } from "@/components/studio/sources";
@@ -18,6 +19,7 @@ import { useStudioAddress } from "@/components/studio/use-studio-address";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { deleteProject } from "@/components/studio/delete-project";
 import { Dialog } from "@/components/studio/dialog";
+import { SiteProblem } from "@/components/studio/site-problem";
 import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
 import { heldText, useLock } from "@/components/studio/use-lock";
 import { MoreMenu } from "@/components/studio/more-menu";
@@ -30,6 +32,7 @@ import { markFailedTurns, parseSse } from "@/lib/slides/studio";
 import { watermarkBackground } from "@/lib/slides/sharing";
 import { STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
 import { deletePage, restorePageVersion } from "@/app/(admin)/pages/actions";
+import { earlierVersions } from "@/app/(admin)/slides/actions";
 import { msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
 
 /** Where this studio's own turn is, in the order the server reports it. */
@@ -48,7 +51,9 @@ type PageStudioProps = {
   access: ReportAccess;
   watermark: { name: string; date: string } | null;
   /** Newest first. */
-  versions: { id: string; version: number; note: string; at: string }[];
+  versions: VersionRow[];
+  /** The version the link opens now; null when there is no link or it is closed. */
+  liveVersion: number | null;
   published: { url: string; version: number } | null;
   /** Who edits the page as the page loaded, and its current version. */
   lock: LockView;
@@ -81,6 +86,7 @@ export function PageStudio(props: PageStudioProps) {
   const sources = useSources({ deckId: deck.id, space: deck.space, initial: props.files, internal });
   const { files, attachments, setAttachments, upload, uploading, ready } = sources;
   const abort = useRef<AbortController | null>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   const generating = turn !== null;
   const request = useRequest({ deckId: deck.id, userId: props.me, canEdit, messages, sources });
 
@@ -200,9 +206,8 @@ export function PageStudio(props: PageStudioProps) {
 
   const [restoring, setRestoring] = useState(false);
   const [restoreError, setRestoreError] = useState<Message | null>(null);
-  const restore = async (version: number) => {
-    const target = props.versions.find((v) => v.version === version);
-    if (!target || restoring) return;
+  const restore = async (target: VersionRow) => {
+    if (restoring) return;
     setRestoring(true);
     setRestoreError(null);
     try {
@@ -283,7 +288,7 @@ export function PageStudio(props: PageStudioProps) {
       onDrop={(e) => { if (!canEdit || heldBy) return; e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void upload(e.dataTransfer.files); }}>
       <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
         placeholder={t(hasContent ? "说一句话让 AI 改，或拖入文件…" : "描述你要的页面，可以拖入文件或图片…")}
-        selectedLabel={heldBy} onFiles={(f) => void upload(f)} attachments={chips} sendEmpty={attachments.some((a) => a.status === "ready")} />
+        selectedLabel={heldBy} onFiles={(f) => void upload(f)} attachments={chips} box={box} sendEmpty={attachments.some((a) => a.status === "ready")} />
     </div>
   );
 
@@ -315,6 +320,7 @@ export function PageStudio(props: PageStudioProps) {
         onPanel={setPanel}
         composer={canEdit ? composer : undefined}
       />
+      <SiteProblem error={turnError} box={box} />
 
       <Dialog open={dialog === "publish"} onClose={() => setDialog(null)} title={t(kind.primary)}>
         {refused && <p className="note-warn mx-5 mt-4">{sentence(lang, refused)}</p>}
@@ -323,7 +329,7 @@ export function PageStudio(props: PageStudioProps) {
 
       <Dialog open={dialog === "versions"} onClose={() => setDialog(null)} title={label("versions")}>
         {restoreError && <p className="note-warn mx-5 mt-4">{sentence(lang, restoreError)}</p>}
-        <VersionList versions={props.versions} current={props.versions[0]?.version ?? null} restore={canEdit ? (v) => void restore(v) : undefined} busy={restoring || generating || heldBy !== null} />
+        <VersionList versions={props.versions} earlier={(before) => earlierVersions(deck.id, before)} current={props.versions[0]?.version ?? null} live={props.liveVersion} restore={canEdit ? (v) => void restore(v) : undefined} busy={restoring || generating || heldBy !== null} />
       </Dialog>
 
       <Dialog open={dialog === "info"} onClose={() => setDialog(null)} title={label("info")}>

@@ -7,7 +7,7 @@ import { deckMessages, deckSources, decks, generations, knowledgeFiles, publicat
 import { wordingNotices } from "@/lib/ai/style-rules";
 import type { Membership } from "@/lib/tenant";
 import type { DeckKind } from "@/lib/kinds";
-import { createPageVersion, createVersion, currentPageVersion } from "@/lib/publish";
+import { createPageVersion, currentPageVersion, replaceDraft } from "@/lib/publish";
 import { acquireLock, lockState, releaseLock } from "@/lib/pages/lock";
 import { UserError } from "@/lib/errors";
 import { projectHref } from "@/lib/projects";
@@ -15,14 +15,15 @@ import { isRunning } from "@/lib/slides/running";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { internalColumnsOf } from "@/lib/slides/internal-choice";
 import { dataForAi } from "@/lib/slides/removed";
-import { loadDeckData, replaceDeckData } from "@/lib/slides/store";
+import { loadDeckData } from "@/lib/slides/store";
 import { assembleMarkdown, reportSlides } from "@/lib/slides/turn";
 import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
 import { contentLang, firstLang, htmlLang, langCode, pageText, slidesText } from "@/lib/content-lang";
 import { appUrl, shareUrl } from "@/lib/urls";
 import { ConnectorError, contentProblem, freePageHtml, mergeData, type ChartInput, type ValueInput } from "./content";
 import { GENERATION_START, INTERRUPTED, turnState, type TurnState } from "./limits";
-import { sentence } from "@/lib/i18n/errors";
+import { isSiteProblem, saidNow, sentence } from "@/lib/i18n/errors";
+import { aiState } from "@/lib/ai/client";
 
 type Deck = typeof decks.$inferSelect;
 
@@ -50,7 +51,7 @@ async function own(m: Membership, id: string) {
  * writing; the in-process mark covers a turn here that outlasted its lock.
  */
 const busy = (deck: Pick<Deck, "id" | "lockedBy" | "lockedUntil">) => isRunning(deck.id) || lockState(deck, "", new Date()) !== "free";
-const STILL_WRITING = "WebDeck is still writing this page. Wait until read_page reports the status \"ready\", then read it and make your change.";
+const STILL_WRITING = "Allpage is still writing this page. Wait until read_page reports the status \"ready\", then read it and make your change.";
 
 const liveLink = async (deckId: string) => {
   const [pub] = await db.select().from(publications).where(and(eq(publications.deckId, deckId), isNull(publications.revokedAt))).limit(1);
@@ -74,7 +75,7 @@ async function lastTurn(deck: Deck): Promise<TurnState | { status: "resume" }> {
     db.select({ error: generations.error }).from(generations).where(and(since, eq(generations.status, "failed"))).orderBy(desc(generations.createdAt)).limit(1),
     db.select({ n: count() }).from(generations).where(and(since, sql`${generations.input}->>'stage' = ${GENERATION_START}`)),
   ]);
-  return turnState({ lastRole: "user", running: false, failure: run?.error ? sentence("en", run.error) : null, attempts: started?.n ?? 0 });
+  return turnState({ lastRole: "user", running: false, failure: run?.error ? sentence("en", isSiteProblem(run.error) ? saidNow(run.error, await aiState()) : run.error) : null, attempts: started?.n ?? 0 });
 }
 
 const sourcesOf = async (deckId: string) => {
@@ -117,12 +118,11 @@ export async function readPage(m: Membership, id: string, resume: Resume) {
 
 type Content = { slides?: string[]; values?: ValueInput[]; charts?: ChartInput[] };
 
-/** Saves checked content as a new version of the deck, inside `tx`. Nothing is written when the content has a problem. */
-async function save(tx: Parameters<Parameters<typeof withTransaction>[0]>[0], m: Membership, deck: typeof decks.$inferSelect, markdown: string, data: DeckData) {
+/** Saves checked content as a new version of the deck, inside `tx`, under the name, theme and language in `as`. Nothing is written when the content has a problem. */
+async function save(tx: Parameters<Parameters<typeof withTransaction>[0]>[0], m: Membership, deck: Deck, markdown: string, data: DeckData, as?: Pick<Deck, "title" | "theme" | "lang">) {
   const problem = contentProblem(reportSlides(markdown), data);
   if (problem) throw new ConnectorError(problem);
-  await replaceDeckData(deck.id, data, tx);
-  await createVersion(deck, m.org, markdown, m.user.id, VERSION_NOTE, data, tx);
+  await replaceDraft(deck, m.org, m.user.id, "kept:before-ai", { markdown, data, note: VERSION_NOTE, as }, tx);
   const [saved] = await tx.select({ updatedAt: decks.updatedAt }).from(decks).where(eq(decks.id, deck.id)).limit(1);
   return revisionOf(saved);
 }
@@ -236,9 +236,9 @@ async function updateSlides(m: Membership, deck: Deck, input: UpdateInput) {
       : fresh.markdown;
     const data = mergeData(await loadDeckData(deck.id, tx), input.values, input.charts);
     const title = input.title === undefined ? fresh.title : pageTitle(input.title);
-    const next = { ...fresh, title, theme: theme(input.theme, fresh.theme), lang: contentLang(slidesText(markdown), fresh.lang) };
-    await tx.update(decks).set({ title: next.title, theme: next.theme }).where(eq(decks.id, deck.id));
-    return { revision: await save(tx, m, next, markdown, data), markdown };
+    const next = { title, theme: theme(input.theme, fresh.theme), lang: contentLang(slidesText(markdown), fresh.lang) };
+    await tx.update(decks).set({ title, theme: next.theme }).where(eq(decks.id, deck.id));
+    return { revision: await save(tx, m, fresh, markdown, data, next), markdown };
   });
   return changedNote(deck, revision, slidesText(markdown));
 }
@@ -246,7 +246,7 @@ async function updateSlides(m: Membership, deck: Deck, input: UpdateInput) {
 /** Deletes one of the caller's own pages, with its versions, files only it used, and its public link. */
 export async function deletePage(m: Membership, id: string) {
   const deck = await own(m, id);
-  if (busy(deck)) throw new ConnectorError("WebDeck is still writing this page. Wait until read_page reports the status \"ready\" or \"failed\", then delete it.");
+  if (busy(deck)) throw new ConnectorError("Allpage is still writing this page. Wait until read_page reports the status \"ready\" or \"failed\", then delete it.");
   const pub = await liveLink(deck.id);
   await deleteSpaceDeck(m.org.id, deck.id);
   return { id: deck.id, kind: deck.kind, title: deck.title, deleted: true, ...(pub ? { note: `Its public link ${shareUrl(pub.slug)} no longer opens.` } : {}) };

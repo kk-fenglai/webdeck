@@ -88,5 +88,5 @@ test("a value inside a tag or an address is refused", () => {
 });
 
 test("ordinary names, emails and file names look the same in a group message", () => {
-  for (const s of ["Müller & Söhne GmbH", "john_doe@mueller.de", "2026 报价 v2.0（Q4_final.xlsx）", "A-1 / 20% #3 (new)!"]) assert.equal(robotText`${s}`.source.replaceAll("\u200B", ""), s);
+  for (const s of ["Müller & Söhne GmbH", "john_doe@example.com", "2026 报价 v2.0（Q4_final.xlsx）", "A-1 / 20% #3 (new)!"]) assert.equal(robotText`${s}`.source.replaceAll("\u200B", ""), s);
 });

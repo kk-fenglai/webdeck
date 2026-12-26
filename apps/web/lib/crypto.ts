@@ -15,6 +15,12 @@ export async function verifyPassword(password: string, stored: string) {
   return (await hashPassword(password, salt)) === stored;
 }
 
+/** A digest of `text` that only this site can make, so nobody can work out a short text, such as a network address, by trying them all. */
+export async function keyedHash(text: string) {
+  const key = await crypto.subtle.importKey("raw", enc.encode(process.env.AUTH_SECRET ?? ""), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return toHex(await crypto.subtle.sign("HMAC", key, enc.encode(text)));
+}
+
 /** Stable, non-reversible token proving a password/email gate was passed for a slug. */
 export async function gateToken(slug: string, secret: string) {
   const bits = await crypto.subtle.digest("SHA-256", enc.encode(`${slug}:${secret}:${process.env.AUTH_SECRET ?? ""}`));

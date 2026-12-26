@@ -1,4 +1,4 @@
-# WebDeck
+# Allpage
 
 > **PPT 的下一个形态是网页。** 一个 AI 原生、单文件、可分享、可追踪的 HTML 演示格式与工具链。
 
@@ -18,14 +18,14 @@ PowerPoint 诞生于"投影仪 + U 盘"的时代。今天演示文稿的真实�
 | 发出去就不知道了 | 想知道谁看了、看到第几页、在哪页停留最久 |
 | `.pptx` 只能用 Office 打开 | 浏览器就是播放器 |
 
-HTML 天然满足这些：任何设备都能打开、能放交互内容、能被 AI 精确读写（它就是文本）、能托管成链接、能埋点。缺的只是一个**约定好的格式**和一套**顺手的工具链**。WebDeck 就是做这件事的。
+HTML 天然满足这些：任何设备都能打开、能放交互内容、能被 AI 精确读写（它就是文本）、能托管成链接、能埋点。缺的只是一个**约定好的格式**和一套**顺手的工具链**。Allpage 就是做这件事的。
 
 ## 核心理念
 
 1. **单文件即演示**：输出一个自包含的 `.html`，CSS/JS 全部内联，离线可用，邮件附件可发。
 2. **打开就是网页**：链接在电脑和手机上默认都是一个可以一路下拉的网页，每页是其中一段，带进场动画、章节导航和进度条。要上台讲时按"放映"切到 16:9 翻页。
 3. **AI 可编辑**：源文件是 Markdown，产物是语义化 HTML（每页一个 `<section class="slide">`），大模型可以按页精确修改，而不是重画整份文档。
-4. **兼容旧世界**：打印 / 导出 PDF 时一页一张 16:9；后续支持 PPTX ⇄ WebDeck 互转。
+4. **兼容旧世界**：打印 / 导出 PDF 时一页一张 16:9；后续支持 PPTX ⇄ Allpage 互转。
 5. **可观测**：运行时会抛出 `webdeck:slidechange` 事件，接上任意埋点就能知道每页停留时长。
 
 ## 快速开始
@@ -84,7 +84,7 @@ URL 会同步当前页（`#/3`），可以直接分享"第 3 页"的链接。
 runtime/        webdeck.css + webdeck.js — 放映 / 文章双模式运行时（零依赖，vault 主题）
 cli/            webdeck.mjs — Markdown → 单文件 HTML
 packages/deck/  @webdeck/deck — 浏览器可用的 Markdown 构建器 + 买家端追踪脚本（运行时打包为字符串）
-apps/web/       WebDeck 后台 + 阅读端 + API（Next.js 16 · Neon Postgres · Drizzle · Auth.js）
+apps/web/       Allpage 后台 + 阅读端 + API（Next.js 16 · Neon Postgres · Drizzle · Auth.js）
 examples/       示例 deck 与阅读页视觉样稿（proposal-demo.html）
 docs/           PRD、市场研究、商业模式、v1 构建方案
 ```
@@ -131,4 +131,6 @@ npm run dev                                    # http://localhost:3000
 
 ## License
 
-MIT
+[PolyForm Noncommercial 1.0.0](LICENSE)。代码公开，可以用于非商业用途。
+
+用 Allpage 做的页面归你用，商业用途也可以，见 [LICENSE-PAGES.md](LICENSE-PAGES.md)。第三方内容按它们各自的授权，见 [THIRD-PARTY.md](THIRD-PARTY.md)。

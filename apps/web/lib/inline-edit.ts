@@ -24,29 +24,41 @@ export function isPlainInline(node: InlineNode): boolean {
   return Array.from(node.childNodes).every((child) => child.nodeType !== 1 || raw(child) !== null || (KNOWN.has(child.tagName ?? "") && isPlainInline(child)));
 }
 
-function escapeText(text: string, cell: boolean): string {
-  const out = text
-    .replace(/\u200b/g, "")
-    .replace(/[\n\u00a0]/g, " ")
-    .replace(/[\\`*[\]<]/g, "\\$&")
+/** A web address as the renderer finds one in plain text, up to the next space. A backslash in it would become part of the address. */
+const ADDRESS = /((?:(?:ftp|https?):\/\/|www\.)[a-z\d-][^\s<]*)/i;
+/** In angle brackets an address ends where the brackets do, and every character in it stands for itself. */
+const bracketed = (address: string) => `<${address}>`;
+const keepEntities = (address: string) => address.replace(/&(?=#?\w+;)/g, "&amp;");
+
+function escapeText(text: string, cell: boolean, inLink: boolean): string {
+  const plain = (s: string) => s
+    .replace(/[\\`*~[\]<]/g, "\\$&")
     .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "\\_")
     .replace(/&(?=#?\w+;)/g, "\\&");
+  const clean = text.replace(/\u200b/g, "").replace(/[\n\u00a0]/g, " ");
+  // the text of a link is not searched for addresses
+  const out = inLink ? plain(clean) : clean.split(ADDRESS).map((part, i, parts) => {
+    if (i % 2 === 0) return plain(part);
+    return parts[i + 1].startsWith("<") && !/^www/i.test(part) ? bracketed(keepEntities(part)) : keepEntities(part);
+  }).join("");
   return cell ? out.replace(/\|/g, "\\|") : out;
 }
 
-function inline(node: InlineNode, cell: boolean): string {
-  if (node.nodeType === 3) return escapeText(node.textContent ?? "", cell);
+function inline(node: InlineNode, cell: boolean, inLink = false): string {
+  if (node.nodeType === 3) return escapeText(node.textContent ?? "", cell, inLink);
   if (node.nodeType !== 1) return "";
   const source = raw(node);
   if (source !== null) return source;
   const tag = node.tagName ?? "";
   if (tag === "BR") return cell ? "<br>" : " ";
   if (tag === "CODE") return node.textContent ? `\`${node.textContent}\`` : "";
-  const inner = Array.from(node.childNodes).map((child) => inline(child, cell)).join("");
+  const href = tag === "A" ? node.getAttribute?.("href") ?? "" : "";
+  if (/^(?:ftp|https?):\/\/[^\s<>|]+$/i.test(href) && node.textContent === href && Array.from(node.childNodes).every((c) => c.nodeType === 3)) return bracketed(keepEntities(href));
+  const inner = Array.from(node.childNodes).map((child) => inline(child, cell, inLink || tag === "A")).join("");
   // markers must hug the text: "**bold **" is not bold
   const [, lead, body, trail] = inner.match(/^(\s*)([\s\S]*?)(\s*)$/) as RegExpMatchArray;
   if (!body) return inner;
-  if (tag === "A") return `${lead}[${body}](${node.getAttribute?.("href") ?? ""})${trail}`;
+  if (tag === "A") return `${lead}[${body}](${href})${trail}`;
   const mark = WRAP[tag];
   return mark ? `${lead}${mark}${body}${mark}${trail}` : inner;
 }
@@ -54,10 +66,10 @@ function inline(node: InlineNode, cell: boolean): string {
 /** The inline Markdown of an edited block. `cell` is for a table cell, where a pipe would end the cell. */
 export function inlineMarkdown(block: InlineNode, cell = false): string {
   const text = Array.from(block.childNodes).map((child) => inline(child, cell)).join("").trim()
-    // alone on a line these would start a new slide, a code block or the speaker notes
-    .replace(/^(?=-{3,}$|\?{3}$)/, "\\").replace(/^~{3,}/, (marks) => marks.replace(/~/g, "\\~"));
+    // alone on a line these would start a new slide or the speaker notes
+    .replace(/^(?=-{3,}$|\?{3}$)/, "\\");
   // at the start of a line these would open a heading, a quote or a list, or draw a rule
-  return cell ? text : text.replace(/^([#>+-])(?=\s|#|$|[-\s]*$)/, "\\$1").replace(/^(\d+)([.)])(?=\s|$)/, "$1\\$2");
+  return cell ? text : text.replace(/^(?:>|[#+-](?=\s|#|$|[-\s]*$))/, "\\$&").replace(/^(\d+)([.)])(?=\s|$)/, "$1\\$2");
 }
 
 function line(md: string, start: number, end: number): [number, number] {

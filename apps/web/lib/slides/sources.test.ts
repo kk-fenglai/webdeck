@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { sentence } from "../i18n/errors";
 import { validateValues, type SourceFile } from "./sources";
 import type { KnowledgeCard } from "../knowledge/cards";
+import { readSheets } from "../extract/sheets";
+import { turnNotices } from "./turn";
 import { formatValue, type DeckValue } from "../../../../packages/deck/src/data";
 import { buildDeck } from "../../../../packages/deck/src/markdown";
 
@@ -24,6 +26,19 @@ test("cell source: wrong value is corrected to the cell's v", () => {
   assert.equal(r.values[0].value, 1234.5);
   assert.deepEqual(r.corrected, [{ key: "k", from: 999, to: 1234.5 }]);
   assert.equal(r.dropped.length, 0);
+});
+
+test("cell source: an error value stands as the sheet shows it, and what is said about it holds nothing internal", () => {
+  const sheets = readSheets("型号,内部成本,售价\nVB-500,2.83,#N/A\nVB-600,#DIV/0!,4.35\n");
+  const cite = (key: string, at: string, value: number) => mk({ key, value, source: cell(at, sheets[0].name) });
+  const r = validateValues([cite("price", "C2", 5), cite("cost", "B2", 6), cite("costError", "B3", 7)], [{ id: "f1", pages: [], sheets }]);
+  assert.deepEqual(r.values.map((v) => [v.key, v.value]), [["price", "#N/A"]]);
+  for (const lang of ["zh", "en"] as const) {
+    const said = turnNotices({ labels: {}, sourceChanged: [], mismatched: [], ...r }, lang);
+    assert.equal(said.length, 3);
+    assert.match(said.join("\n"), /#N\/A/);
+    assert.doesNotMatch(said.join("\n"), /2\.83|DIV/);
+  }
 });
 
 test("cell source: missing sheet or cell drops the value", () => {

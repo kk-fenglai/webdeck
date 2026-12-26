@@ -26,7 +26,7 @@ async function published(markdown: string, named: string, translations: Record<s
   const html = v.html.replace(/<html lang="[^"]*"(?: dir="rtl")?/, `<html lang="${named}"${named === "ar" ? ' dir="rtl"' : ""}`);
   await db.update(deckVersions).set({ html }).where(eq(deckVersions.id, v.id));
   const get = async (want: { param?: string; cookie?: string; header?: string } = {}) => {
-    const page = await slidesPage((await loadPublication(pub.slug))!, { want: { param: want.param ?? null, cookie: want.cookie, header: want.header ?? null }, email: null, owner: false });
+    const page = await slidesPage((await loadPublication(pub.slug))!, { want: { param: want.param ?? null, cookie: want.cookie, header: want.header ?? null }, email: null, visit: null });
     const slides = decodeEntities(page.html.match(/ srcdoc="([^"]*)"/)![1]);
     return {
       lang: page.lang, available: page.available, tag: slides.match(/<html[^>]*?(?= data-theme)/)?.[0],

@@ -1,4 +1,5 @@
 // Editing text in place inside the studio preview's iframe. The pure half is lib/inline-edit.ts.
+import { kindOf, type StepKind } from "@/lib/slides/undo-record";
 import { applySplice, inlineMarkdown, insertAfter, isPlainInline, removeBlock, shiftRange, type Splice } from "@/lib/inline-edit";
 
 export type Editing = {
@@ -7,9 +8,10 @@ export type Editing = {
   /** False while editing is locked (a view-only member, AI at work). */
   enabled: () => boolean;
   /** The source after an edit; the page already shows it. */
-  emit: (md: string) => void;
-  undo: () => void;
-  redo: () => void;
+  emit: (md: string, kind: StepKind) => void;
+  /** False when there is nothing to undo or redo. */
+  undo: () => boolean;
+  redo: () => boolean;
   save: () => void;
   /** A number or a chart that comes from the deck's data was clicked; those are changed in the data, not in the text. */
   data?: () => void;
@@ -51,23 +53,23 @@ export function attachEditing(win: Window, o: Editing): void {
   /** The element that goes when the block goes: the list item around an item's text, else the block itself. */
   const shell = (el: HTMLElement) => (el.tagName === "SPAN" ? el.closest("li") ?? el : el);
 
-  const apply = (s: Splice, edited?: HTMLElement) => {
+  const apply = (s: Splice, kind: StepKind, edited?: HTMLElement) => {
     md = applySplice(md, s);
     for (const el of doc.querySelectorAll<HTMLElement>("[data-wd-at]")) {
       if (el === edited) continue;
       const moved = shiftRange(rangeOf(el)!, s);
       if (moved) setRange(el, ...moved); else el.removeAttribute("data-wd-at");
     }
-    o.emit(md);
+    o.emit(md, kind);
   };
 
-  const commit = (el: HTMLElement) => {
+  const commit = (el: HTMLElement, kind: StepKind = "typing") => {
     const text = inlineMarkdown(el, isCell(el));
     const range = rangeOf(el);
     if (range) {
       if (text === md.slice(...range)) return;
       setRange(el, range[0], range[0] + text.length);
-      apply({ start: range[0], end: range[1], text }, el);
+      apply({ start: range[0], end: range[1], text }, kind, el);
       return;
     }
     const before = follows.get(el);
@@ -76,7 +78,7 @@ export function attachEditing(win: Window, o: Editing): void {
     const { splice, at } = insertAfter(md, after[0], after[1], text);
     el.removeAttribute("data-wd-new");
     setRange(el, at, at + text.length);
-    apply(splice, el);
+    apply(splice, kind, el);
   };
 
   const caret = (el: HTMLElement, atEnd: boolean) => {
@@ -115,7 +117,7 @@ export function attachEditing(win: Window, o: Editing): void {
     item.remove();
     leaving = null;
     if (list && !list.children.length) list.remove();
-    if (range) apply(removeBlock(md, ...range));
+    if (range) apply(removeBlock(md, ...range), "typing");
     if (focusPrevious && previous?.isConnected) focus(previous, true);
   };
 
@@ -172,7 +174,7 @@ export function attachEditing(win: Window, o: Editing): void {
       // a selection that cuts through another element cannot be wrapped; leave it alone
       try { range.surroundContents(wrapper); } catch { return; }
     }
-    commit(el);
+    commit(el, "whole");
   };
   doc.addEventListener("selectionchange", () => {
     if (doc.activeElement === url) return;
@@ -230,22 +232,30 @@ export function attachEditing(win: Window, o: Editing): void {
       sel?.addRange(range);
     }
   }, true);
+  let replaces = false, pasting = false, composedOver = false;
   doc.addEventListener("beforeinput", (e) => {
     const el = blockOf(e.target as Node);
     if (!el) return;
+    replaces = !win.getSelection()?.isCollapsed;
     if (e.inputType === "insertParagraph" || e.inputType === "insertLineBreak") { e.preventDefault(); split(el); }
     else if (e.inputType === "deleteContentBackward" && !inlineMarkdown(el)) { e.preventDefault(); remove(el, true); }
     else if (e.inputType.startsWith("format")) e.preventDefault();
     else if (e.inputType === "insertFromPaste" && el.getAttribute("contenteditable") === "true") {
       e.preventDefault();
+      pasting = true;
       doc.execCommand("insertText", false, (e.dataTransfer?.getData("text/plain") ?? "").replace(/\s*\n\s*/g, " "));
+      pasting = false;
     }
   });
   doc.addEventListener("input", (e) => {
-    const el = blockOf(e.target as Node);
-    if (el && !(e as InputEvent).isComposing) commit(el);
+    const el = blockOf(e.target as Node), { isComposing, inputType } = e as InputEvent;
+    if (!el || isComposing) return;
+    // from the browser's menu: the studio's own step takes its place, and the page is built again from that
+    if ((inputType === "historyUndo" && o.undo()) || (inputType === "historyRedo" && o.redo())) return;
+    commit(el, pasting ? "whole" : kindOf(inputType, replaces));
   });
-  doc.addEventListener("compositionend", (e) => { const el = blockOf(e.target as Node); if (el) commit(el); });
+  doc.addEventListener("compositionstart", () => { composedOver = !win.getSelection()?.isCollapsed; });
+  doc.addEventListener("compositionend", (e) => { const el = blockOf(e.target as Node); if (el) commit(el, kindOf("insertCompositionText", composedOver)); });
   doc.addEventListener("focusout", (e) => {
     const el = blockOf(e.target as Node);
     if (!el || e.target !== el || el === leaving) return;
@@ -255,6 +265,8 @@ export function attachEditing(win: Window, o: Editing): void {
   win.addEventListener("keydown", (e) => {
     if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
     const key = e.key.toLowerCase();
+    // the browser itself takes back what an input method composes
+    if ((key === "z" || key === "y") && e.isComposing) return;
     if (key === "z" || key === "y") { e.preventDefault(); if (key === "y" || e.shiftKey) o.redo(); else o.undo(); }
     else if (key === "s") { e.preventDefault(); o.save(); }
     else if (key === "b") { e.preventDefault(); const now = selection(); if (now) format(now.range, "strong"); }
