@@ -81,7 +81,7 @@ ok("the statements run by hand give that record the name and changes nothing els
 // the version that is live while the build of this one runs, on the changed database
 const repo = new URL("../../", import.meta.url).pathname, oldTree = mkdtempSync("/tmp/old-");
 const sh = (command, args, options) => { const r = spawnSync(command, args, { encoding: "utf8", ...options }); assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`); return r.stdout; };
-sh("git", ["worktree", "add", "--force", "--detach", oldTree, "85e50e2"], { cwd: repo });
+sh("git", ["worktree", "add", "--force", "--detach", oldTree, "ca219ff"], { cwd: repo });
 symlinkSync(join(repo, "node_modules"), join(oldTree, "node_modules"));
 cpSync(new URL("./old-code.ts", import.meta.url).pathname, join(oldTree, "apps/web/lib/old-code.ts"));
 const said = sh("node", ["--import", "tsx", "apps/web/lib/old-code.ts"], { cwd: oldTree, env: { ...process.env, DATABASE_URL: `${SERVER}deploy`, TSX_TSCONFIG_PATH: "apps/web/tsconfig.json" } });

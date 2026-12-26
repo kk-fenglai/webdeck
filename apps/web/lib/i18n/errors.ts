@@ -55,6 +55,10 @@ export const ERRORS = {
   "token.name": { zh: "请给令牌起个名字", en: "Give the token a name" },
   "token.limit": { zh: "令牌数量已到上限，请先撤销不用的", en: "You have reached the token limit. Revoke one you no longer use first" },
 
+  // what one account may use (lib/account-limits); they name no number and no plan
+  "limit.pages": { zh: "今天不能再新建了，请明天再试。", en: "You can't create any more pages today. Please try again tomorrow." },
+  "limit.generations": { zh: "Allpage 现在不能再为你写新网页，请过一会儿再试。", en: "Allpage can't write another page for you right now. Please try again later." },
+
   // publishing and sharing
   "publish.external": { zh: "公司或部门空间不允许对外分享", en: "External sharing is turned off for the company or department space" },
   "publish.forbidden": { zh: "没有发布的权限", en: "You don't have permission to publish" },
@@ -70,6 +74,16 @@ export const ERRORS = {
   "robot.dingtalk": { zh: "没有添加：这不是钉钉群机器人的地址。正确的地址以 https://oapi.dingtalk.com/ 开头。请回到群机器人那里重新复制，并确认类型选对了", en: "Not added: this is not the address of a DingTalk group bot. The right one starts with https://oapi.dingtalk.com/. Copy it again from the group bot, and check that you chose the right type" },
   "robot.address": { zh: "没有发送：这个机器人的地址不是企业微信或钉钉的官方地址，或者类型选错了。添加它的人或管理员可以在「个人账号」里删除它，再重新添加", en: "Not sent: this bot's address is not an official WeCom or DingTalk address, or the wrong type was chosen. Whoever added it, or an admin, can delete it under My account and add it again" },
   "robot.refused": { zh: "没有发送：钉钉机器人的安全设置拒收了这条消息。请到钉钉打开这个机器人的设置，安全设置只选「自定义关键词」，填 Allpage，保存后到「个人账号」的「我的提醒」里点「测试」", en: "Not sent: the DingTalk bot's security settings refused this message. Open the bot's settings in DingTalk, choose only “custom keyword” under security, enter Allpage, save, then click Test under “My alerts” in My account" },
+
+  // a finished page, pasted or uploaded
+  "html.document": {
+    zh: "这不是一个完整的网页。代码要从 <!DOCTYPE html> 或 <html> 开始，到 </html> 结束。可以让你的 AI 重新给一份完整的 HTML 文件。",
+    en: "This is not a complete web page. The code has to start with <!DOCTYPE html> or <html> and end with </html>. Ask your AI for the complete HTML file.",
+  },
+  "html.long": {
+    zh: "这个网页太大了，最多 {max} 个字符。通常是因为图片直接写在了文件里。请让你的 AI 用小一点的图片，再试一次。",
+    en: "This page is too large: the limit is {max} characters. Pictures written into the file are the usual reason. Ask your AI to use smaller ones, then try again.",
+  },
 
   // exporting a PDF
   "pdf.failed": {

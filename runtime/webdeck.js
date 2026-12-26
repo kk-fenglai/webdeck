@@ -193,7 +193,9 @@
     return first;
   }
   function firstWide(s, all) {
-    var p = all.filter(function (p) { return p.node.nodeType === 3 && (p.left < -1 || p.right > W + 1) && !placed(p.owner, s); })[0];
+    var p = all.filter(function (p) { return p.node.nodeType === 3 && (p.left < -1 || p.right > W + 1) && !placed(p.owner, s); })[0], table = p && p.owner.closest("table");
+    // every row of a table that is too wide is cut off: the one with the longest text is why
+    if (table) all.forEach(function (q) { if (q.node.nodeType === 3 && table.contains(q.node) && q.right - q.left > p.right - p.left + 1) p = q; });
     return p ? named(p.owner) : null;
   }
   /** Runs `fn` with every slide laid out as 1280×720, and puts the page back as it was before anything is painted. */

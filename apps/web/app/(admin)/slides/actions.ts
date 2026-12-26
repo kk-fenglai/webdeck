@@ -4,6 +4,7 @@ import { notFound, redirect, unstable_rethrow } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, asc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
+import { addDeck } from "@/lib/account-limits";
 import { db, withTransaction } from "@/lib/db";
 import { deckPermissions, deckTranslations, deckValues, decks, departments, members, users } from "@/lib/db/schema";
 import { memberOfSpace, requireProject, requireSpace, type Membership } from "@/lib/tenant";
@@ -87,13 +88,14 @@ export async function startReport(space: string, input: { departmentId?: string 
   }
   const title = given || report?.title;
   if (!title) return { error: msg("project.name") };
-  const [deck] = await db.insert(decks).values({
+  const made = await attempt(() => withTransaction((tx) => addDeck(tx, {
     orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: dept?.id ?? null, period, title,
     lang: report?.lang ?? pageLang(title), theme: parseTheme(input.theme, m.org.settings.defaultTheme), markdown: "",
-  }).returning();
+  })));
+  if (!made.ok) return { error: made.error };
   if (dept) (await cookies()).set(LAST_DEPARTMENT, dept.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
   revalidatePath("/home");
-  return { id: deck.id };
+  return { id: made.value.id };
 }
 
 /** The departments of a space that a project can be filed under, each with its current period, and the one used last. */

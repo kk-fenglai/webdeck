@@ -437,7 +437,7 @@ const WRITERS: Record<string, Record<string, How>> = {
     translateSlides: { safe: "machine translation of the saved slides; nobody edits it by hand" }, translateAllStaleSlides: { safe: "as translateSlides" }, removeSlidesTranslation: { safe: removes }, republishSlidesLanguages: { safe: "copies what is saved to the link" },
   },
   "app/(admin)/pages/actions.ts": {
-    startPage: { safe: own }, createPage: { safe: own }, revokePageLink: { safe: one }, deletePage: { safe: removes },
+    startPage: { safe: own }, createPage: { safe: own }, importPage: { safe: own }, revokePageLink: { safe: one }, deletePage: { safe: removes },
     restorePageVersion: { safe: "a free page changes only by new versions, so what was replaced is in the list" },
     publishPage: { form: "publish settings of a free page" },
     updatePageInfo: { form: "page info" },
@@ -459,7 +459,7 @@ const WRITERS: Record<string, Record<string, How>> = {
     saveSpaceSettings: { form: "department security" },
   },
   "app/(admin)/settings/account/actions.ts": {
-    setLanguage: { safe: one }, setPassword: { safe: "asks for the password it replaces" }, requestEmailChange: { safe: one }, cancelEmailChange: { safe: removes },
+    setLanguage: { safe: one }, setPassword: { safe: "asks for the password it replaces" }, sendPasswordLink: { safe: "adds a link of its own" }, requestEmailChange: { safe: one }, cancelEmailChange: { safe: removes },
     updateProfile: { form: "own profile" },
   },
   "app/(admin)/settings/token-actions.ts": { createApiToken: { safe: own }, revokeApiToken: { safe: removes } },

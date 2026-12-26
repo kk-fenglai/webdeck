@@ -1,20 +1,11 @@
 "use client";
-import { themesByFormality } from "@webdeck/deck";
+import { needsDarkText, themesByFormality } from "@webdeck/deck";
 import { useT } from "@/components/i18n";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import { THEME_PICTURES } from "@/lib/ui/theme-pictures";
 import { THEME_TAGLINES } from "@/lib/ui/theme-taglines";
 
 const UPSTREAM = "https://github.com/zarazhangrui/beautiful-html-templates";
-
-/** Readable text colour on a hex background (white on dark, near-black on light). */
-const inkOn = (hex: string) => {
-  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(hex.trim());
-  if (!m) return "#ffffff";
-  const h = m[1].length === 3 ? [...m[1]].map((c) => c + c).join("") : m[1];
-  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
-  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.6 ? "#111111" : "#ffffff";
-};
 
 /** Thumbnail picker for deck themes. A theme without a picture is drawn in its own colours, Vault in the org's brand colours. */
 export function ThemeGrid({ value, onPick, disabled, brand }: {
@@ -30,7 +21,7 @@ export function ThemeGrid({ value, onPick, disabled, brand }: {
         {themesByFormality().map((x) => {
           const on = x.slug === value;
           const brandBg = brand?.primary ?? DEFAULT_BRAND.primary;
-          const { bg, fg, accent } = x.brand ? { bg: brandBg, fg: inkOn(brandBg), accent: brand?.secondary ?? DEFAULT_BRAND.secondary } : x.colors;
+          const { bg, fg, accent } = x.brand ? { bg: brandBg, fg: needsDarkText(brandBg) ? "#000000" : "#ffffff", accent: brand?.secondary ?? DEFAULT_BRAND.secondary } : x.colors;
           return (
             <li key={x.slug} role="presentation">
               <button type="button" role="option" aria-selected={on} disabled={disabled} title={t(THEME_TAGLINES[x.slug])} onClick={() => onPick(x.slug)}
