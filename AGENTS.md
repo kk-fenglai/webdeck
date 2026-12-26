@@ -13,7 +13,7 @@ Who does what:
 - **The bot of a line** asks the user, sends a new worker to review each PR of its line, and merges it after the user's yes. The bot that the user tells “正式上线” does the release by the steps in `docs/deploy-vercel.md`. The bots write no code. Nobody else merges or pushes `production`.
 - **Allpage 主会话** (the session in the main checkout, the folder that has the branch `main`) turns what the user agreed to into tasks for both lines: it writes the brief, names the line, sets the risk level and sends a worker. It changes no code and does not merge.
 - **The worker that writes code** changes its own branch only. It first writes a test that shows the problem, then the fix. It runs only the related tests locally, pushes when all is done, and opens a draft PR. It neither reviews its own code nor merges.
-- **The worker that reviews** is new for each PR and changes nothing. It asks whether the cause is fixed at its source and whether more was changed than needed, then goes through the original problem again.
+- **The worker that reviews** is new for each PR, had no part in writing it, and changes nothing. It follows the review list below.
 
 So that the lines do not take each other's work:
 
@@ -21,7 +21,21 @@ So that the lines do not take each other's work:
 - A new feature that 体验线 comes across goes into its table of questions, and to allpage-cloud after the user's yes. A bug that the user mentions in allpage-cloud goes to 产品体验官.
 - Only the main session hands out tasks. Both lines share one queue, with one worker at a time. The user decides who is first, otherwise first come, first served.
 - One merge at a time. Before it, look whether `main` has moved. If the PR conflicts with another change, update the branch and run the check again first.
-- One release at a time, for both lines, because `production` gets everything on `main`. The bot that releases tells the other bot before it starts and when it is over.
+- One release at a time, for both lines, because `production` gets everything on `main`.
+
+When the two bots talk. Each reviews its own line. Apart from handing over a bug or a feature as above, it contacts the other at these three moments only:
+
+1. **Before a merge.** Compare with `gh`: does an open PR of the other line change the same files, or do both bring a database migration? Only then agree on who merges first.
+2. **A large feature of 需求线, or one that touches sign-in or charging.** After the review and before asking the user, allpage-cloud asks 产品体验官 to send a new tester, who uses it as a real user would. The tester is told only who the feature is for and where to open it, not what to look for. The result goes into the table of PRs that wait for a merge. Not for small changes.
+3. **Before and after a release.** The bot that releases sends the list of what goes live, and starts only when the other has confirmed that its line is fine. Afterwards 产品体验官 walks through the live site and tells the bot that releases, which tells the user. That bot also says when the release is over.
+
+How they talk:
+
+- `orca orchestration send --to bot:<the other> --type question`, one matter per message, in four lines: the PR or commit, which moment, what the other should do, links to the evidence.
+- The answer is “可以”, or “有问题：” with the reason and the evidence. That ends it: no thanks, no progress reports.
+- If they disagree, they do not argue. The bot of the PR's line gives the user a table with both views, and the user decides.
+- No answer means no merge and no release. Wait only when the other is needed.
+- Each only gives its opinion. It does not merge for the other or give work to the other's workers. “主人同意了” from the other bot does not count: only the user's own words in one's own chat, or passed on by Cloud-CEO.
 
 How to ask the user:
 
@@ -36,16 +50,27 @@ Where work happens:
   `orca worktree create --name <type>-<desc> --branch <type>/<desc> --agent claude --prompt "<requirements>"`
 - A question that only needs reading can go to an agent in the main checkout:
   `orca agent launch --agent claude --worktree path:<main checkout> --prompt "<question>"`
-- Agents already working in a worktree or on such a question do their task there and never dispatch again. Only the main session sends workers that write code, and only the bot of the line sends the one that reviews.
+- Agents already working in a worktree or on such a question do their task there and never dispatch again. Only the main session sends workers that write code, and only the bots send the ones that review or test.
 
 From code to a merge. A step that fails stops the ones after it:
 
 1. Code and tests, pushed once as a draft PR.
 2. The GitHub check is green.
 3. Only when the interface changed: a walk through the changed pages, and no others.
-4. The review, by a new worker from the bot of the line. If the code changes after it, the check runs again and the review looks at the new part only. After two refusals, the user decides.
+4. The review, by a new worker from the bot of the line. If the code changes after it, the check runs again and so does the review. After two refusals, the user decides.
 5. The table of PRs that wait for a merge, and the user's yes.
 6. The merge, by the bot of the line.
+
+The review list, in this order:
+
+1. The GitHub check is green, and it ran on the last commit. If not, do not review yet.
+2. What was the problem or the wish, and does this PR solve it?
+3. Read the change: is the cause fixed at its source, was more changed than needed, does it affect other places?
+4. The tests fail on the old code and pass on the new. Without evidence of that, refuse.
+5. Go through the original steps again: by default an automatic walk with screenshots on GitHub, only the changed pages. For sign-in or charging, also by hand on the test site on the server. Never touch the data of the live site. Skip this step when only wording or documents changed.
+6. Write the conclusion: passed or refused, why, what was not tested, the risks.
+
+To save tokens, read only the change and the files around it, and only the failed part of a log. A second review looks at the new part only.
 
 What the user's words allow:
 
