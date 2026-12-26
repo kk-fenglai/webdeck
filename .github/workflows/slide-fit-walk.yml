@@ -235,7 +235,7 @@ jobs:
   lost:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { browser: [chrome, firefox, webkit], way: [0, 1, 2] } }
+    strategy: { fail-fast: false, matrix: { browser: [chrome, firefox, webkit], way: [0, 1, 2], what: ["lost: back at once", "lost: back 60", "lost: back 400", "opened,reloaded,window,tab,control,walk", sweep 1, sweep 2, sweep 3, sweep 4, sweep 5, sweep 6], exclude: [{ way: 1, what: "lost: back 60" }, { way: 2, what: "lost: back 60" }, { way: 1, what: "lost: back 400" }, { way: 2, what: "lost: back 400" }, { way: 2, browser: firefox }, { way: 2, browser: webkit }, { way: 1, what: sweep 1 }, { way: 1, what: sweep 2 }, { way: 1, what: sweep 3 }, { way: 1, what: sweep 4 }, { way: 1, what: sweep 5 }, { way: 1, what: sweep 6 }, { way: 2, what: sweep 1 }, { way: 2, what: sweep 2 }, { way: 2, what: sweep 3 }, { way: 2, what: sweep 4 }, { way: 2, what: sweep 5 }, { way: 2, what: sweep 6 }, { browser: firefox, what: sweep 2 }, { browser: firefox, what: sweep 3 }, { browser: firefox, what: sweep 4 }, { browser: firefox, what: sweep 5 }, { browser: firefox, what: sweep 6 }, { browser: webkit, what: sweep 2 }, { browser: webkit, what: sweep 3 }, { browser: webkit, what: sweep 4 }, { browser: webkit, what: sweep 5 }, { browser: webkit, what: sweep 6 }] } }
     steps:
       - *checkout
       - *node
@@ -246,10 +246,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/shots"; (Xvfb :9 -screen 0 1400x1000x24 > /dev/null 2>&1 &); export DISPLAY=:9; sleep 1; (openbox > /dev/null 2>&1 &); sleep 1
           node packages/deck/scripts/gen-runtime.mjs
           export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 WEBKIT_DISABLE_DMABUF_RENDERER=1
-          ONLY=${{ matrix.way }} timeout 400 dbus-run-session -- node --import tsx scripts/slide-fit-walk/lost.mts ${{ matrix.browser }} "$RUNNER_TEMP/shots"
+          W='${{ matrix.what }}'; N=50 WHAT="${W%% [1-6]}" ONLY=${{ matrix.way }} timeout 300 dbus-run-session -- node --import tsx scripts/slide-fit-walk/lost.mts ${{ matrix.browser }} "$RUNNER_TEMP/shots"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
-        with: { name: "shots-lost-${{ matrix.browser }}-${{ matrix.way }}", path: "${{ runner.temp }}/shots", retention-days: 7 }
+        with: { name: "shots-lost-${{ strategy.job-index }}", path: "${{ runner.temp }}/shots", retention-days: 7 }
 
   focus: # green in 51900851558
     if: false
