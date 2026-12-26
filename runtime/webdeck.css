@@ -69,7 +69,9 @@ html.wd-measuring .slide > pre { flex-shrink: 0; }
 }
 .slide.center { justify-content: center; align-items: center; text-align: center; }
 /* its first line would be above the top edge (fromTop) */
-.slide.wd-top { justify-content: flex-start !important; }
+body:not(.wd-web) .slide.wd-top { justify-content: flex-start !important; }
+/* the scrolling page has its own heights on a screen, and is slides again on paper */
+@media print { .slide.wd-top { justify-content: flex-start !important; } }
 .slide.split { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-content: start; }
 .slide.split > h2 { grid-column: 1 / -1; margin-bottom: 0; }
 
