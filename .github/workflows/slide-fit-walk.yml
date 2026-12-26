@@ -19,7 +19,8 @@ env:
 
 jobs:
   # The steps of check.yml, at the same time. Its build is in `site`.
-  check:
+  check: # 51912072965
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -66,8 +67,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, firefox, webkit]
-        part: [web, moves]
+        browser: [webkit]
+        part: [web, web last]
     name: ${{ matrix.browser }} ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -85,9 +86,9 @@ jobs:
           mkdir -p "$RUNNER_TEMP/shots"
       - name: walk
         env: { OUT: "${{ (matrix.part == 'moves' || matrix.part == 'seen') && format('{0}/shots', runner.temp) || '' }}" }
-        run: if [ ${{ matrix.part }} = web ]; then OUT=$RUNNER_TEMP/shots node --import tsx scripts/slide-fit-walk/web-top.mts ${{ matrix.browser }}; else scripts/slide-fit-walk/parts.sh "$RUNNER_TEMP/built" ${{ matrix.browser }} ${{ matrix.part }}; fi
+        run: if [ '${{ matrix.part }}' = web ]; then OUT=$RUNNER_TEMP/shots node --import tsx scripts/slide-fit-walk/web-top.mts ${{ matrix.browser }}; elif [ '${{ matrix.part }}' = 'web last' ]; then OUT=$RUNNER_TEMP/shots node --import tsx scripts/slide-fit-walk/web-top.mts ${{ matrix.browser }} signal dark vellum light; else scripts/slide-fit-walk/parts.sh "$RUNNER_TEMP/built" ${{ matrix.browser }} ${{ matrix.part }}; fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() && (matrix.part == 'moves' || matrix.part == 'seen') }}
+        if: ${{ !cancelled() && (matrix.part != 'layout') }}
         with:
           name: shots-${{ matrix.browser }}-${{ matrix.part }}
           path: ${{ runner.temp }}/shots
@@ -136,7 +137,8 @@ jobs:
       - env: { BEFORE: 1c5a449, SHOW: 1 }
         run: node --import tsx scripts/slide-fit-walk/trim.mts chromium ${{ matrix.themes }}
 
-  mutate:
+  mutate: # 51912072965
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -202,7 +204,8 @@ jobs:
         with: { name: shots-site, path: "${{ runner.temp }}/shots", retention-days: 7 }
 
   # What a reader has: Google Chrome in a window, real keys and pointer.
-  real:
+  real: # 51912072965
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy: { fail-fast: false, matrix: { what: [ways, centred, press 1, press 2, press busy 1, press busy 2] } }
@@ -226,6 +229,26 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with: { name: "shots-real-${{ matrix.what }}", path: "${{ runner.temp }}/shots", retention-days: 7 }
+
+  # Real browsers that the page itself reports from.
+  lost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy: { fail-fast: false, matrix: { browser: [chrome, firefox, webkit] } }
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - run: |
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q xvfb openbox xdotool xterm imagemagick dbus-x11 ${{ matrix.browser == 'webkit' && 'epiphany-browser' || '' }} > "$RUNNER_TEMP/apt.txt" 2>&1 || { tail "$RUNNER_TEMP/apt.txt"; exit 1; }
+          case ${{ matrix.browser }} in chrome) google-chrome --version ;; firefox) firefox --version ;; webkit) epiphany --version; dpkg -l | grep -m1 libwebkitgtk ;; esac
+          mkdir -p "$RUNNER_TEMP/shots"; (Xvfb :9 -screen 0 1400x1000x24 > /dev/null 2>&1 &); export DISPLAY=:9; sleep 1; (openbox > /dev/null 2>&1 &); sleep 1
+          node packages/deck/scripts/gen-runtime.mjs
+          export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 WEBKIT_DISABLE_DMABUF_RENDERER=1
+          timeout 900 dbus-run-session -- node --import tsx scripts/slide-fit-walk/lost.mts ${{ matrix.browser }} "$RUNNER_TEMP/shots"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with: { name: "shots-lost-${{ matrix.browser }}", path: "${{ runner.temp }}/shots", retention-days: 7 }
 
   focus: # green in 51900851558
     if: false

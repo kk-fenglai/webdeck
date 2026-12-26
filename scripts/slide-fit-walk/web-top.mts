@@ -19,7 +19,7 @@ await Promise.all([0, 1].map(async () => { for (let job; (job = jobs.shift()); )
     else if (way === "unfit") await f.evaluate(() => { (window as any).webdeck.unfit(); }); else { await f.evaluate(() => { (window as any).webdeck.setMode("present"); }); await p.waitForTimeout(300); await f.evaluate(() => { (window as any).webdeck.setMode("web"); }); }
     await p.waitForTimeout(300); const z = await tops(), two = await shots(), off = y.map((v, i) => v - z[i]), px = one.filter((x, i) => !x.equals(two[i])).length;
     most = Math.max(most, ...off.map(Math.abs)); if (px || off.some(Boolean)) moved.push(`${way}: titles move by ${off.join()}, ${px} of 4 pictures differ`);
-    if (px && process.env.OUT && way === "Ctrl") { const i = one.findIndex((x, i) => !x.equals(two[i])); for (const [n, x] of [["before", one[i]], ["after", two[i]]] as const) writeFileSync(`${process.env.OUT}/web-${t}-${w}-${n}.png`, x); }
+    if (px && process.env.OUT) { const i = one.findIndex((x, i) => !x.equals(two[i])); for (const [n, x] of [["before", one[i]], ["after", two[i]]] as const) writeFileSync(`${process.env.OUT}/web-${t}-${w}-${way.replace(/ /g, "-")}-${[0, 2, 4, 8][i]}-${n}.png`, x); }
     await p.close();
   }
   check(`${t} ${w}x${h}: nothing moves`, !moved.length, `most ${most} | ${moved.slice(0, 5).join(" | ")}`);
