@@ -78,8 +78,7 @@ for (const [lang, view] of [["zh", "desktop"], ["zh", "phone"], ["en", "desktop"
       const node = [...e.childNodes].find((n) => n.textContent!.includes(words)) ?? e, range = document.createRange();
       range.selectNodeContents(node);
       const lines = [...range.getClientRects()].filter((r) => r.width > 0);
-      const on = (x: number, y: number) => { const hit = document.elementFromPoint(x, y); return !!hit && (e === hit || e.contains(hit)); };
-      return { ok: lines.length > 0 && document.documentElement.scrollWidth <= innerWidth && lines.every((l) => l.left >= 0 && l.right <= innerWidth && l.top >= 0 && l.bottom <= innerHeight && on(l.left + 2, (l.top + l.bottom) / 2) && on(l.right - 2, (l.top + l.bottom) / 2)), lines: lines.map((l) => [l.left, l.top, l.right, l.bottom].map(Math.round)) };
+      return { ok: lines.length > 0 && document.documentElement.scrollWidth <= innerWidth && lines.every((l) => l.left >= 0 && l.right <= innerWidth && l.top >= 0 && l.bottom <= innerHeight && [l.left + 2, l.right - 2].every((x) => e.contains(document.elementFromPoint(x, (l.top + l.bottom) / 2)))), lines: lines.map((l) => [l.left, l.top, l.right, l.bottom].map(Math.round)) };
     }, words).catch((e) => ({ ok: false, lines: String(e).slice(0, 300) }));
     check(`${lang} ${view}: all of it is on the screen: ${what}`, seen.ok, seen);
     const jpg = await page.screenshot({ type: "jpeg", quality: 75 });
