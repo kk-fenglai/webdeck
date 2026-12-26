@@ -158,6 +158,10 @@ export async function paper(page: Page): Promise<string[]> {
     }
     for (const more of [-2, -1, 0, 1]) {
       tight.forEach((t) => t.set(t.low + more));
+      // the last row ends right above the line, and the room in its cells reaches below it
+      const table = document.querySelectorAll<HTMLElement>(".slide")[fits + names.indexOf("table")].querySelector("table")!, last = document.createRange();
+      last.selectNodeContents(table.rows[table.rows.length - 1].cells[0]);
+      table.style.marginTop = more ? "" : `${foot - 1 - (last.getBoundingClientRect().bottom - table.closest(".slide")!.getBoundingClientRect().top)}px`;
       dispatchEvent(new Event("beforeprint"));
       const which = more > 0 ? " with one line more than fits" : more ? ` with room for ${-more} more` : " that only just fits";
       for (const { name, n } of tight) {
