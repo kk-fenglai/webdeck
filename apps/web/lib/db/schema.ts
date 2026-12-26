@@ -35,6 +35,8 @@ export const users = pgTable("users", {
   lang: text("lang").$type<"en" | "zh">(),
   /** what the account pays for: its markup is in lib/charging */
   plan: text("plan").$type<Plan>().notNull().default("free"),
+  /** a month's spending above this, in micros, sends one mail; null: none is asked for */
+  monthlyAlertMicros: bigint("monthly_alert_micros", { mode: "number" }),
   /** a sign-in email change waiting for the new address to confirm it (lib/account.ts) */
   pendingEmail: text("pending_email"),
   pendingEmailHash: text("pending_email_hash").unique(),
@@ -153,6 +155,13 @@ export const ledger = pgTable("ledger", {
 ]);
 
 export type ChannelConfig = { webhook?: string; email?: string };
+/** What an account was told by mail, by a name for the occasion, so that nothing is said twice (lib/account-alerts.ts). */
+export const accountAlerts = pgTable("account_alerts", {
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  key: text("key").notNull(),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.key] })]);
+
 export const notifyChannels = pgTable("notify_channels", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
   orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),

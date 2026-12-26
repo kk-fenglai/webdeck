@@ -169,4 +169,9 @@ export const SETTINGS: Record<string, string> = {
   "AI 代写": "AI writing",
   "（已删除，或你已经打不开）": "(deleted, or no longer open to you)",
   更早的记录: "Earlier entries",
+  "本月已花 {amount}。": "{amount} spent this month.",
+  "余额低于 {amount} 时，会发一封邮件到 {email}。": "When less than {amount} is left, a mail goes to {email}.",
+  "本月花费超过这个数时，也发邮件提醒我（美元，留空就不提醒）": "Also mail me when a month's spending goes over (US dollars; leave empty for no mail)",
+  "这只是提醒，代写不会停。每月 1 日重新计算。": "It is only a reminder: writing goes on. Each month starts from zero.",
+  "请填一个 0.01 到 100000 之间的金额，或者留空。": "Enter an amount from 0.01 to 100000, or leave it empty.",
 };

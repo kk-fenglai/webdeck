@@ -166,6 +166,8 @@ group by b.id having b.micros <> coalesce(sum(l.micros), 0);
 update users set plan = 'paid' where email = 'customer@example.com';
 ```
 
+打开以后，客户的余额低于 1 美元，或本月花费超过客户自己在余额页设的数时，会收到一封提醒邮件。它和其他邮件用同一个 `RESEND_API_KEY`。1 美元这个数在 `apps/web/lib/account-alerts.ts` 开头。
+
 倍数、配图是否收费、开始代写要有多少余额，都写在 `apps/web/lib/charging.ts` 开头。
 
 ## 检查清单
