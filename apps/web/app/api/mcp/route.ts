@@ -15,7 +15,7 @@ const rpcError = (status: number, code: number, message: string, headers?: Recor
 /** The connector: MCP over plain HTTP, one JSON answer per request, authorised by a member's access token. */
 export async function POST(req: NextRequest) {
   const m = await membershipForToken(req.headers.get("authorization"));
-  if (!m) return rpcError(401, -32001, "A valid WebDeck access token is required. Create one in WebDeck under Settings.", { "www-authenticate": "Bearer" });
+  if (!m) return rpcError(401, -32001, "A valid Allpage access token is required. Create one in Allpage under Settings.", { "www-authenticate": "Bearer" });
   if (!perMinute(m.tokenId).ok) return rpcError(429, -32002, `Too many calls: at most ${CALLS_PER_MINUTE} a minute. Wait a moment.`);
   const body: unknown = await req.json().catch(() => null);
   if (!body || typeof body !== "object") return rpcError(400, -32700, "The request body is not JSON.");

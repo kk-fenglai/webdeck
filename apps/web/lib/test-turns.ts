@@ -18,6 +18,16 @@ import { decks, deckSources, members, orgs, users } from "./db/schema";
 export type Refusal = { status: number; error?: object; headers?: Record<string, string>; late?: boolean };
 /** What the model answers a streamed call with, what it refuses every call with, and everything it was sent. */
 export const model = { answer: "", refuse: null as Refusal | null, plain: { mode: "rewrite", edits: [], replyLang: "", reply: "" } as object, sent: [] as string[] };
+/** The model answers a translation with what `answer` makes of each text, and leaves out those it makes undefined. */
+export function translates(answer: (text: string) => string | undefined) {
+  model.plain = {
+    toJSON() {
+      const { messages } = JSON.parse(model.sent.at(-1)!) as { messages: { role: string; content: string }[] };
+      const { segments } = JSON.parse(messages.find((m) => m.role === "user")!.content) as { segments: { id: number; text: string }[] };
+      return { segments: segments.flatMap(({ id, text }) => { const said = answer(text); return said === undefined ? [] : [{ id, text: said }]; }) };
+    },
+  };
+}
 const server = createServer((req, res) => {
   let body = "";
   // a character of several bytes can arrive in two pieces

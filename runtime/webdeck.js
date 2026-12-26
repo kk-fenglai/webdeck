@@ -1,4 +1,4 @@
-/* WebDeck runtime — zero dependencies.
+/* Allpage runtime — zero dependencies.
  * Expects: <main class="wd-deck"><section class="slide">…</section>…</main>
  * Modes:   web (default: one scrolling page), present (16:9 page flip), read (stacked 16:9 frames, used for PDF)
  * Emits:   window "webdeck:slidechange" CustomEvent { index, total, previous, dwellMs }

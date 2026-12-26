@@ -10,7 +10,7 @@ test("a personal space carries the person's name", () => {
 
 test("without a name it is neutral, in the language of the person", () => {
   for (const name of [null, "", "  "]) {
-    assert.equal(personalSpaceName(name, "zh"), "WebDeck 用户");
-    assert.equal(personalSpaceName(name, "en"), "WebDeck user");
+    assert.equal(personalSpaceName(name, "zh"), "Allpage 用户");
+    assert.equal(personalSpaceName(name, "en"), "Allpage user");
   }
 });

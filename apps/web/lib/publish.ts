@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { and, desc, eq, ne } from "drizzle-orm";
 import { buildDeck, esc, readerData, type Audience, type DeckData } from "@webdeck/deck";
 import { themeCss } from "@webdeck/deck/theme-css";
+import { senderOf } from "@/lib/author";
 import { db, withTransaction, type Db, type Tx } from "@/lib/db";
 import { contentLang, pageText, slidesLang, slidesText } from "@/lib/content-lang";
 import { followTitle } from "@/lib/first-turn";
@@ -23,7 +24,7 @@ export type DbExecutor = Db | Tx;
 
 /** Renders a deck's Markdown into the single-file HTML that gets stored and served. */
 export function renderDeckHtml(deck: Pick<Deck, "title" | "lang" | "theme" | "customerName" | "kind">, org: Pick<Org, "brand" | "name">, markdown: string, audience: Audience, slug?: string) {
-  const company = org.brand.companyName || org.name;
+  const company = senderOf(org) ?? "Allpage";
   const description = shareDescription(company, deck.customerName, deck.lang);
   const og = [
     `<meta property="og:type" content="website">`,
@@ -254,5 +255,5 @@ export async function loadPublication(slug: string) {
   if (!row) return null;
   const { slideTitles, ...rest } = row;
   // deck.title is the draft's: what readers see is `title`
-  return { ...rest, title: publishedTitle({ kind: row.deck.kind, html: row.html, slideTitles }, row.deck.title) ?? (row.org.brand.companyName || row.org.name) };
+  return { ...rest, title: publishedTitle({ kind: row.deck.kind, html: row.html, slideTitles }, row.deck.title) ?? senderOf(row.org) ?? "Allpage" };
 }

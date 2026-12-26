@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveStudioQuery, STUDIO_KINDS } from "./studio-kinds";
+import { resolveStudioQuery, STUDIO_KINDS, withoutAsked } from "./studio-kinds";
 import { DICT } from "./i18n/dict";
 
 test("default panel is ai", () => assert.deepEqual(resolveStudioQuery("slides", {}), { panel: "ai", dialog: null, notice: null }));
@@ -33,4 +33,8 @@ test("page analytics panel and dialogs", () => {
   assert.equal(resolveStudioQuery("page", { tab: "theme" }).dialog, null);
   assert.equal(resolveStudioQuery("page", { tab: "publish" }).dialog, "publish");
   assert.equal(resolveStudioQuery("page", { tab: "versions" }).dialog, "versions");
+});
+test("how a translation ended is said once", () => {
+  assert.equal(withoutAsked("slides", "tab=languages&done=de&untranslated=x~de:1:0", false), "tab=languages");
+  assert.equal(withoutAsked("slides", "tab=languages&error=x&untranslated=x~de:1:0", true), "");
 });

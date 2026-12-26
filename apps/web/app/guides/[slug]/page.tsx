@@ -27,7 +27,7 @@ export default async function GuidePage({ params }: Props) {
     <main className="min-h-screen bg-background px-6 pb-20">
       <div className="mx-auto max-w-[680px]">
         <header className="flex items-center justify-between gap-4 py-6">
-          <Link href="/" className="text-[17px] font-semibold" aria-label={t("WebDeck 首页")}>WebDeck</Link>
+          <Link href="/" className="text-[17px] font-semibold" aria-label={t("Allpage 首页")}>Allpage</Link>
           <div className="flex items-center gap-3">
             <LangSwitch />
             <Link href="/login" className="link text-sm max-sm:hidden">{t("登录")}</Link>

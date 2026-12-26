@@ -1,5 +1,6 @@
 "use server";
 import { redirect } from "next/navigation";
+import { signOut } from "@/lib/auth";
 import { getLang } from "@/lib/i18n/server";
 import { loginUrl } from "@/lib/next-path";
 import { currentUser, enterSpace } from "@/lib/tenant";
@@ -31,11 +32,19 @@ export async function skipCompany(formData: FormData): Promise<void> {
   redirect("/home");
 }
 
+/** The page of an invitation. It has an answer for one that cannot be used, too. */
+const invitePage = (token: string) => `/onboarding?invite=${encodeURIComponent(token)}`;
+
 export async function joinTeam(formData: FormData): Promise<void> {
   const token = field(formData, "token");
-  const u = await signedIn(`/onboarding?invite=${encodeURIComponent(token)}`);
+  const u = await signedIn(invitePage(token));
   const joined = await acceptInvite(u.id, token, field(formData, "myName"));
-  if (!joined) redirect("/onboarding");
+  if (!joined) redirect(invitePage(token));
   await enterSpace(u.id, joined);
   redirect("/home");
+}
+
+/** Signs out, and comes back to the invitation with whichever account is signed in next. */
+export async function changeAccount(formData: FormData): Promise<void> {
+  await signOut({ redirectTo: loginUrl(invitePage(field(formData, "token"))) });
 }

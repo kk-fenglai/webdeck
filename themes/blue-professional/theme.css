@@ -1,6 +1,7 @@
 /* blue-professional theme — adapted from beautiful-html-templates "Blue Professional" (MIT): cream paper, one electric cobalt
  * accent, a grotesk display over a quiet sans body in muted grey, soft cobalt-tinted rounded cards, pill chrome.
  * Fonts: upstream Space Grotesk / Inter are on the lint's overused list, swapped for Schibsted Grotesk / Instrument Sans. */
+/* © 2026 Zara Zhang, MIT License, https://github.com/zarazhangrui/beautiful-html-templates */
 html[data-theme="blue-professional"] {
   --bp-cream: #FDFAE7;
   --bp-cobalt: #1E2BFA;

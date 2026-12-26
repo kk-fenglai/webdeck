@@ -1,5 +1,5 @@
 ---
-title: WebDeck · PPT 的下一个形态是网页
+title: Allpage · PPT 的下一个形态是网页
 theme: light
 description: 一个 AI 原生、单文件、可分享的 HTML 演示格式
 ---
@@ -7,7 +7,7 @@ description: 一个 AI 原生、单文件、可分享的 HTML 演示格式
 <!-- .class: cover -->
 # PPT 的下一个形态<br>是网页
 
-WebDeck · AI 原生的 HTML 演示格式
+Allpage · AI 原生的 HTML 演示格式
 
 ???
 开场：问一下在场的人，上一次在投影仪上放 PPT 是什么时候？
@@ -60,7 +60,7 @@ webdeck build deck.md -o deck.html
 | v0.1 | 格式 + 运行时 + Markdown 构建 ✅ |
 | v0.2 | `generate` / `edit`：用 AI 生成和修改 |
 | v0.3 | `publish`：分享链接 + 每页浏览统计 |
-| v0.4 | PPTX ⇄ WebDeck 互转 |
+| v0.4 | PPTX ⇄ Allpage 互转 |
 | v0.5 | 交互组件：图表、投票、可运行代码 |
 
 ---

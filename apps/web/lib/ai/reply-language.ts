@@ -20,7 +20,7 @@ export const REPLY_LANGUAGE = `Language of the reply to the employee
 export const PLAIN_REPLY = `The reply is read by someone who has never seen this format. Write it in plain words: no {{…}}, no [[…]], no keys, tags or other syntax. Never quote a placeholder's markup: say in the language of the reply that something is still to be filled in ("待补充" in a Chinese reply, "to be filled in" in an English one).`;
 
 /**
- * The language of the words WebDeck adds to a reply: Chinese under a Chinese reply, English under any other. `named` is
+ * The language of the words Allpage adds to a reply: Chinese under a Chinese reply, English under any other. `named` is
  * the code the model gave for its reply; when it gave none, or one that names no language, the interface language decides.
  */
 export function addedTextLang(named: string | null, uiLang: Lang): Lang {
