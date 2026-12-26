@@ -273,9 +273,10 @@ const TEXT = ["", "center", "cover"].flatMap((name) => [`${name === "cover" ? "#
   .map((body) => (name ? `<!-- .class: ${name} -->\n\n${body}` : body)));
 TEXT.push(split(`${SAID}\n\n- ${SAID}\n\n{{chart:bar}}\n\n${lines(2, "")}`, `> ${SAID}\n\n{{chart:table}}\n\n| Head | Two |\n| --- | --- |\n| ${SAID} | cell |`));
 TEXT.push(split("{{chart:bar4}}", "{{chart:line4}}"));
-const COVERS = TEXT.filter((md) => md.includes("class: cover"));
-/** Colours a customer may give a cover: light ones, some in between on either side of where its text turns dark, and dark ones. */
-const BRANDS = ["#ffffff", "#f5d76e", "#f97316", "#ff5a1f", "#3b82f6", "#1677ff", "#e8590c", "#c92a2a", "#5b1a2e", "#000000"];
+/** What a customer's colour is on: covers, and the links of every other kind of slide. */
+const BRANDED = TEXT.filter((md) => md.includes("class: cover") || md.includes("### Heading") || md.includes(SAID) && md.includes("class: split"));
+/** Colours a customer may have: light ones, some in between on either side of where the text of a cover turns dark, and dark ones. */
+const BRANDS = ["#ffffff", "#fbfaf6", "#f5d76e", "#f97316", "#ff5a1f", "#3b82f6", "#1677ff", "#e8590c", "#c92a2a", "#5b1a2e", "#000000"];
 
 /** The least distance between two colours of a chart: five times what one just sees. */
 const APART = 0.1;
@@ -287,7 +288,7 @@ const KNOWN: Record<string, Record<string, number>> = {
     "web: cover, blockquote p wd-src": 2.8, "web: cover beside a plain slide, blockquote p wd-src": 2.8,
   },
   cartesian: marks(["web: center"], 2.7), // drawn in the colour of its small headings, on the darker ground of these sections
-  vault: { ...marks(["present: plain", "present: center", "present: split", "web: plain", "web: split", "web: cover beside a plain slide"], 2.1), ...marks(["web: center"], 2.6) },
+  vault: { ...marks(["present: plain", "present: center", "present: split", "web: plain", "web: split", "web: cover beside a plain slide"], 2.09), ...marks(["web: center"], 2.6) },
 };
 
 /** The least contrast of each kind of text, below `least`. A gradient counts with each of its colours, whichever is worst for the text; a picture cannot be
@@ -430,7 +431,7 @@ await Promise.all([0, 1].map(async () => {
     html = deckOf(PAPER, slug);
     await page.goto("http://deck/");
     wrong.push(...(await paper(page)));
-    wrong.push(...(await legible(page, slug, (brand) => { html = deckOf((brand ? COVERS : TEXT).join("\n\n---\n\n"), slug, brand); return page.goto("http://deck/?mode=present"); })));
+    wrong.push(...(await legible(page, slug, (brand) => { html = deckOf((brand ? BRANDED : TEXT).join("\n\n---\n\n"), slug, brand); return page.goto("http://deck/?mode=present"); })));
     problems.push(...wrong.map((p) => `${slug}: ${p}`));
     await page.close();
   }

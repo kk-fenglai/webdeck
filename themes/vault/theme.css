@@ -34,6 +34,8 @@ html[data-theme="vault"][data-cover~="pale"] { --vt-cover-1: #000000; --vt-cover
 [data-theme="vault"] .slide h3 { font-family: var(--wd-mono); text-transform: uppercase; font-size: 16px; letter-spacing: .02em; color: rgba(var(--vt-ink), max(.5, var(--vt-least))); margin-bottom: 18px; }
 [data-theme="vault"] .slide p, [data-theme="vault"] .slide li { color: rgba(var(--vt-ink), max(.72, var(--vt-least))); font-size: 28px; }
 [data-theme="vault"] .slide strong { color: var(--wd-fg); font-weight: 500; }
+/* buildDeck gives --wd-brand-link where the customer's colour is too light to be read on paper */
+[data-theme="vault"] .slide a { color: var(--wd-brand-link, var(--wd-brand)); }
 [data-theme="vault"] .slide li::marker { color: rgba(var(--vt-ink), max(.3, var(--vt-least))); }
 [data-theme="vault"] .slide th { font-family: var(--wd-mono); text-transform: uppercase; font-size: 14px; font-weight: 400; color: rgba(var(--vt-ink), max(.5, var(--vt-least))); }
 [data-theme="vault"] .slide th, [data-theme="vault"] .slide td { border-bottom-color: rgba(0,0,0,.1); }
