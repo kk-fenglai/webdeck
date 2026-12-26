@@ -11,7 +11,7 @@ import { PageHeader } from "@/components/ui";
 export async function generateMetadata() { return { title: (await getI18n()).t("余额") }; }
 export const dynamic = "force-dynamic";
 
-const KINDS: Record<Entry["kind"], string> = { topup: "充值", charge: "AI 代写", refund: "退回", adjustment: "调整" };
+const KINDS: Record<Entry["kind"], string> = { topup: "存入", charge: "AI 代写", refund: "退回", adjustment: "调整" };
 
 /** The signed-in person's own balance, whichever space they are in, with every entry of the ledger. */
 export default async function Balance({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -34,20 +34,23 @@ export default async function Balance({ searchParams }: { searchParams: Promise<
               <thead>
                 <tr className="border-b border-line text-[13px] text-muted">
                   <th className="py-2 pr-4 font-normal">{t("时间")}</th><th className="py-2 pr-4 font-normal">{t("内容")}</th>
-                  <th className="py-2 pr-4 text-right font-normal">{t("金额（美元）")}</th><th className="py-2 text-right font-normal">{t("余额（美元）")}</th>
+                  <th className="py-2 text-right sm:pr-4 font-normal">{t("金额")}</th><th className="hidden py-2 text-right font-normal sm:table-cell">{t("余额")}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {entries.map((e) => (
                   <tr key={e.id} className="align-top">
                     <td className="whitespace-nowrap py-3 pr-4 text-muted">{fmtDate(e.at)}</td>
-                    <td className="min-w-48 py-3 pr-4 wrap-anywhere">
-                      {t(KINDS[e.kind])}
+                    <td className="py-3 pr-4 wrap-anywhere">
+                      {t(KINDS[e.kind === "adjustment" && e.micros > 0 ? "topup" : e.kind])}
                       {(e.kind === "charge" || e.kind === "refund") && <> · {e.page ? <Link href={e.page.href} className="link">{e.page.title}</Link> : <span className="text-muted">{t("（已删除，或你已经打不开）")}</span>}</>}
                       {e.kind === "charge" && e.work && <span className="block text-[13px] text-muted">{workText(e.work, lang)}</span>}
                     </td>
-                    <td className="whitespace-nowrap py-3 pr-4 text-right tabular-nums">{e.micros > 0 ? "+" : ""}{dollars(e.micros, 4)}</td>
-                    <td className="whitespace-nowrap py-3 text-right tabular-nums">{dollars(e.balanceAfter, 4)}</td>
+                    <td className="whitespace-nowrap py-3 text-right tabular-nums sm:pr-4">
+                      {e.micros > 0 ? "+" : ""}{dollars(e.micros, 4)}
+                      <span className="block text-[13px] text-muted sm:hidden">{t("余额")} {dollars(e.balanceAfter, 4)}</span>
+                    </td>
+                    <td className="hidden whitespace-nowrap py-3 text-right tabular-nums sm:table-cell">{dollars(e.balanceAfter, 4)}</td>
                   </tr>
                 ))}
               </tbody>
