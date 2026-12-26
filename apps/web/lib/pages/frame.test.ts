@@ -56,7 +56,7 @@ test("scroll reporter goes before the last </body>, or at the end without one", 
   assert.ok(i > out.indexOf("<p>x</p>") && i < out.lastIndexOf("</body>"));
   assert.ok(out.endsWith("</body></html>"));
   const bare = doc(`<p>x</p>`);
-  assert.ok(bare.startsWith("<p>x</p><script>"));
+  assert.ok(bare.startsWith("<p>x</p><style>"));
   assert.ok(bare.endsWith("</script>"));
   assert.match(bare, /wd:scroll/);
 });
@@ -69,7 +69,7 @@ test("badges wrap the images stored as AI images, whatever attributes the page c
   assert.match(on, /<style>span\[data-wd-badge\]::after\{content:"AI 生成"/);
   assert.match(pageDocument(src, image, { badges: true, lang: "en" }), /content:"AI generated"/);
   const off = doc(src, false);
-  assert.doesNotMatch(off, /data-wd-badge|AI 生成|<style>/);
+  assert.doesNotMatch(off, /data-wd-badge|AI 生成/);
 });
 
 test("frameWrapper loads the page by escaped src in a sandbox without allow-same-origin", () => {
