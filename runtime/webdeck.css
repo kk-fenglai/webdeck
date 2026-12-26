@@ -289,8 +289,8 @@ body.wd-read .wd-frame .slide { position: absolute; left: 0; top: 0; transform-o
   body.wd-web .slide table { overflow-wrap: break-word; }
   body.wd-web .slide.split { grid-template-columns: minmax(0, 1fr); }
   body.wd-web .slide.split > h2 { grid-column: auto; }
-  /* centred, a box is as wide as its longest line of code, and then it does not scroll */
-  body.wd-web .slide.center > * { max-width: 100%; }
+  /* where a theme centres, a box is as wide as its longest line of code, and then it does not scroll */
+  body.wd-web .slide > :is(pre, :has(pre)) { max-width: 100% !important; }
   body.wd-web .slide table { display: block; overflow-x: auto; }
   body.wd-web .slide .wd-wide, body.wd-web .slide td .wd-v, body.wd-web .wd-nb { white-space: nowrap; }
   body.wd-web .slide th, body.wd-web .slide td { padding: 8px 6px; }
