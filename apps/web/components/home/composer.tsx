@@ -1,6 +1,7 @@
 "use client";
 import { UserError } from "@/lib/errors";
 import { attachFile, uploadProblem } from "@/lib/upload-client";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowUp, Plus, X } from "lucide-react";
@@ -166,6 +167,7 @@ export function Composer({ userId, space, ai, brand, defaultTheme }: { userId: s
             <button type="button" disabled={busy} aria-haspopup="dialog" onClick={() => setPicking(true)}>{t("风格")} · {getTheme(theme).name}</button>
           </div>
         )}
+        <Link href="/pages/import" className="ml-auto px-2 text-sm text-muted underline-offset-4 hover:underline">{t("已有做好的网页？粘贴或上传")}</Link>
       </div>
       <Dialog open={picking} onClose={() => setPicking(false)} title={t("风格")}>
         <ThemeGrid value={theme} brand={brand} onPick={(slug) => { setTheme(slug); setPicking(false); }} />

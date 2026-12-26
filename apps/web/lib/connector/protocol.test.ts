@@ -25,7 +25,7 @@ test("the server lists the page tools, generate_page and delete_page", async () 
 test("generate_page asks for one instruction, takes a title, the kind, text, URLs and file ids, and a reading or presenting mode for slides", async () => {
   const tool = (await list()).find((t) => t.name === "generate_page")!;
   assert.deepEqual(tool.inputSchema.required, ["instruction"]);
-  assert.deepEqual(Object.keys(tool.inputSchema.properties), ["instruction", "title", "kind", "text", "urls", "file_ids", "mode", "theme", "include_internal_columns"]);
+  assert.deepEqual(Object.keys(tool.inputSchema.properties), ["user_agreed", "instruction", "title", "kind", "text", "urls", "file_ids", "mode", "theme", "include_internal_columns"]);
   assert.deepEqual(tool.inputSchema.properties.kind.enum, ["slides", "page"]);
   assert.deepEqual(tool.inputSchema.properties.mode.enum, ["read", "present"]);
   assert.equal(tool.inputSchema.properties.title.maxLength, 120);
@@ -67,11 +67,30 @@ test("arguments that do not fit are refused before anything is created", async (
     ["an unknown theme", { instruction: "make a page", theme: "no-such-theme" }, /Unknown theme/],
   ];
   for (const [what, args, reason] of refused) {
-    const r = await call("generate_page", args);
+    const r = await call("generate_page", { user_agreed: true, ...(args as object) });
     assert.equal(r.isError, true, what);
     assert.match(r.content[0].text, reason, what);
   }
   assert.equal(scheduled.length, 0, "no generation was started");
+});
+
+test("Allpage's AI writes nothing until the call says that the user agreed", async () => {
+  const material = { instruction: "make a page", text: "notes", urls: ["https://example.com/a"], file_ids: ["a"] };
+  for (const [what, args] of Object.entries({ "left out": material, "false": { ...material, user_agreed: false } })) {
+    const r = await call("generate_page", args);
+    assert.equal(r.isError, true, what);
+    assert.match(r.content[0].text, /^Nothing was written: .*paid feature.*create_page, which is free.*only after they say yes/, what);
+  }
+  assert.equal((await call("generate_page", { ...material, user_agreed: "yes" })).isError, true, "only true is a yes");
+  assert.equal(scheduled.length, 0, "no generation was started");
+});
+
+test("the calling model is told to write pages itself, and to offer Allpage's writing once, as a paid feature", async () => {
+  assert.match(INSTRUCTIONS, /Write the page yourself and call create_page/);
+  assert.match(INSTRUCTIONS, /in files or at URLs, read them with your own tools first/);
+  assert.match(INSTRUCTIONS, /Offer it once for a page, and say plainly that it is a paid feature/);
+  assert.match(INSTRUCTIONS, /Only when the user says yes, upload the files and call generate_page with "user_agreed": true/);
+  assert.match((await list()).find((t) => t.name === "generate_page")!.description, /^A paid feature: .*Call this only after the user has agreed/);
 });
 
 test("every tool and the server instructions say how slides and a Free page differ", async () => {

@@ -143,7 +143,7 @@ test("connector: read_page returns nothing of it", async () => {
 
 for (const kind of ["slides", "page"] as Kind[]) test(`connector, ${kind}: a generation that was interrupted and starts again does not fetch the removed text and address again`, async () => {
   const url = "http://127.0.0.1:1/price", text = "暗号紫色长颈鹿，单价 8,642.75";
-  const said = await call("generate_page", { instruction: "给客户做一份报价", kind, text, urls: [url] });
+  const said = await call("generate_page", { user_agreed: true, instruction: "给客户做一份报价", kind, text, urls: [url] });
   // as the interrupted run left it: both kept, nothing written, nobody at work
   const files = [await stored("随请求提供的文字.txt", { kind: "text", pages: [{ page: 1, text }] }), await stored("price", { kind: "url", sourceUrl: url, pages: [{ page: 1, text }] })];
   await db.insert(deckSources).values(files.map((fileId) => ({ deckId: said.id, fileId })));
@@ -164,7 +164,7 @@ test("connector: a failure that repeats the model's own words does not repeat th
   const file = await sheet(OTHERS);
   const work: (() => Promise<void>)[] = [];
   model.answer = "<reply-lang>zh-CN</reply-lang>\n<reply>紫色长颈鹿 8,642.75 是给谁的？</reply>";
-  const said = await call("generate_page", { instruction: "给客户做一份报价", file_ids: [file] }, (w) => { work.push(w); });
+  const said = await call("generate_page", { user_agreed: true, instruction: "给客户做一份报价", file_ids: [file] }, (w) => { work.push(w); });
   for (const w of work) await w();
   assert.match(JSON.stringify(await call("read_page", { id: said.id })), SECRET, "the test can see it while it is attached");
   await remove(said.id, file);
@@ -276,7 +276,7 @@ test("two projects that both said it is kept, at once: the first goes through, t
 });
 
 test("the log of an interrupted generation keeps the rest of its request", async () => {
-  const said = await call("generate_page", { instruction: "给客户做一份报价", text: "交期 45 天", urls: ["http://127.0.0.1:1/a", "http://127.0.0.1:1/b"] });
+  const said = await call("generate_page", { user_agreed: true, instruction: "给客户做一份报价", text: "交期 45 天", urls: ["http://127.0.0.1:1/a", "http://127.0.0.1:1/b"] });
   const file = await stored("a", { kind: "url", sourceUrl: "http://127.0.0.1:1/a" });
   await db.insert(deckSources).values({ deckId: said.id, fileId: file });
   await db.update(decks).set({ lockedBy: null, lockedUntil: null }).where(eq(decks.id, said.id));

@@ -7,6 +7,7 @@ import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
 import type { SheetCells } from "@/lib/extract/sheets";
 import type { DocDefaults, Level } from "@/lib/slides/types";
 import type { DeckKind } from "@/lib/kinds";
+import type { Limited } from "@/lib/account-limits";
 import type { Answers } from "@/lib/pages/survey";
 import { spaceNameNow } from "../author"; // relative: drizzle-kit loads this file
 import { packMessage, storedMessage, type Message } from "../i18n/errors"; // relative: drizzle-kit loads this file
@@ -108,6 +109,14 @@ export const rateLimits = pgTable("rate_limits", {
   windowStart: timestamp("window_start", { mode: "date" }).notNull(),
   count: integer("count").notNull(),
 });
+
+/** How much of a limit someone has used since `window_start` (lib/account-limits), over all their keys and spaces. */
+export const accountUsage = pgTable("account_usage", {
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<Limited>().notNull(),
+  windowStart: timestamp("window_start", { mode: "date" }).notNull(),
+  count: integer("count").notNull(),
+}, (t) => [primaryKey({ columns: [t.userId, t.kind] })]);
 
 export type ChannelConfig = { webhook?: string; email?: string };
 export const notifyChannels = pgTable("notify_channels", {
