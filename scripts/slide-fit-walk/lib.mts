@@ -9,7 +9,9 @@ import { themeCss } from "../../packages/deck/src/theme-css.ts";
 export type Engine = "chromium" | "firefox" | "webkit";
 const web = createRequire(new URL("../../apps/web/package.json", import.meta.url));
 export const launch = (engine: Engine = "chromium"): Promise<Browser> =>
-  web("playwright-core")[engine].launch(engine === "chromium" && process.env.CHROME ? { executablePath: process.env.CHROME } : {});
+  web("playwright-core")[engine].launch(engine === "chromium" && process.env.CHROME ? { executablePath: process.env.CHROME }
+    // it offers what was typed before in a box of its own over the page
+    : engine === "firefox" ? { firefoxUserPrefs: { "browser.formfill.enable": false } } : {});
 export const THEMES: string[] = JSON.parse(readFileSync(new URL("../../themes/index.json", import.meta.url), "utf8")).themes.map((t: { slug: string }) => t.slug);
 
 const picture = (w: number, h: number) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="#7fb3d5"/><rect x="6" y="6" width="${w - 12}" height="${h - 12}" fill="none" stroke="#c0392b" stroke-width="12"/></svg>`;

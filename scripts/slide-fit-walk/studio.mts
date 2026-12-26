@@ -9,8 +9,8 @@ const files: Record<string, [string, Buffer]> = { "/studio.js": ["text/javascrip
 const HTML = (d: object) => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700"><style>:root{--font-inter:Inter}</style><link rel="stylesheet" href="/studio.css"></head><body><div id="root"></div><script>window.DECK=${JSON.stringify(d).replace(/</g, "\\u003c")}</script><script src="/studio.js"></script></body></html>`;
 const browser = await launch(engine as Engine);
 const SIZES = { desktop: { width: 1366, height: 900 }, phone: { width: 390, height: 844 }, narrow: { width: 320, height: 568 } };
-async function open(md: string, { lang = "zh", theme = "light", size = "desktop" as keyof typeof SIZES, level = "manage" } = {}) {
-  const page = await browser.newPage({ viewport: SIZES[size] });
+async function open(md: string, { lang = "zh", theme = "light", size = "desktop" as keyof typeof SIZES, level = "manage", touch = false } = {}) {
+  const page = await browser.newPage({ viewport: SIZES[size], hasTouch: touch });
   await page.route("**/*", (r) => {
     const u = new URL(r.request().url()), file = files[u.pathname], pic = /^\/(\d+)x(\d+)$/.exec(u.pathname);
     if (u.hostname === "pic" && pic) return r.fulfill({ contentType: "image/svg+xml", body: `<svg xmlns="http://www.w3.org/2000/svg" width="${pic[1]}" height="${pic[2]}"><rect width="100%" height="100%" fill="#7fb3d5"/></svg>` });
