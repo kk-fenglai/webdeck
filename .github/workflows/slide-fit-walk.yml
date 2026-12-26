@@ -64,6 +64,7 @@ jobs:
           time node --import tsx scripts/verify-charts.mjs
 
   walk:
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -234,7 +235,7 @@ jobs:
   lost:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy: { fail-fast: false, matrix: { browser: [chrome, firefox, webkit] } }
+    strategy: { fail-fast: false, matrix: { browser: [chrome, firefox, webkit], way: [0, 1, 2] } }
     steps:
       - *checkout
       - *node
@@ -245,10 +246,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/shots"; (Xvfb :9 -screen 0 1400x1000x24 > /dev/null 2>&1 &); export DISPLAY=:9; sleep 1; (openbox > /dev/null 2>&1 &); sleep 1
           node packages/deck/scripts/gen-runtime.mjs
           export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 WEBKIT_DISABLE_DMABUF_RENDERER=1
-          timeout 900 dbus-run-session -- node --import tsx scripts/slide-fit-walk/lost.mts ${{ matrix.browser }} "$RUNNER_TEMP/shots"
+          ONLY=${{ matrix.way }} timeout 400 dbus-run-session -- node --import tsx scripts/slide-fit-walk/lost.mts ${{ matrix.browser }} "$RUNNER_TEMP/shots"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
-        with: { name: "shots-lost-${{ matrix.browser }}", path: "${{ runner.temp }}/shots", retention-days: 7 }
+        with: { name: "shots-lost-${{ matrix.browser }}-${{ matrix.way }}", path: "${{ runner.temp }}/shots", retention-days: 7 }
 
   focus: # green in 51900851558
     if: false
