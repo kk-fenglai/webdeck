@@ -131,6 +131,21 @@ test("a file over the memory limit is stopped: outside the heap by the site, ins
   assert.equal(inside.said, TOO_MUCH);
 });
 
+test("a file over the memory limit is not taken for a program that did not start when the site is busy until then", async () => {
+  const path = program("");
+  // before it waits for the file, so that it needs nothing from the site, which is busy
+  writeFileSync(path, `${readFileSync(path, "utf8")}\nconst all = Buffer.alloc(300 * 1024 * 1024, 1); setInterval(() => all.length, 1000);`);
+  const memory = () => { for (const pid of children()) if (cmdline(pid).includes(path)) return Number(/^VmRSS:\s+(\d+)/m.exec(readFileSync(`/proc/${pid}/status`, "utf8"))?.[1] ?? 0) / 1024; return 0; };
+  const got = refused(TEXT, "a.txt", { reader: path, limits: { ...READ_LIMITS, memoryMb: 300, marginMb: 100 } });
+  const until = Date.now() + 15_000;
+  let used = 0;
+  while ((used = memory()) < 250 && Date.now() < until);
+  assert.ok(used >= 250, "it is over the limit before the site looks for the first time");
+  const { said, log } = await got;
+  assert.equal(said, TOO_MUCH);
+  assert.match(log.join("\n"), /"code":"memory"/);
+});
+
 test("a zip file that is too much once unpacked, or has too many parts, is refused before it is read", async () => {
   const limits = { ...READ_LIMITS, openedBytes: 1024 * 1024, parts: 20 };
   const big = await docx("第一段", { "word/media/filler.bin": "0".repeat(2 * 1024 * 1024) });

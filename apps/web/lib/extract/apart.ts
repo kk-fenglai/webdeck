@@ -102,7 +102,8 @@ function run(data: Uint8Array, name: string, limits: ReadLimits, reader: string)
       if (signal === "SIGABRT" || signal === "SIGKILL" || code === 134) return end("memory");
       end(code === 0 && answer.outcome ? answer.outcome : "broken");
     });
-    child.stdout.on("data", (chunk: Buffer) => { if (!stopped) try { answer.push(chunk); } catch (e) { stop(e instanceof OverLimit ? e.over : "broken"); } });
+    // after a busy moment the timers run before what has arrived is read, and that it was ready still counts
+    child.stdout.on("data", (chunk: Buffer) => { if (!stopped || !answer.ready) try { answer.push(chunk); } catch (e) { stop(e instanceof OverLimit ? e.over : "broken"); } });
     child.stdin.on("error", () => {}); // it ended before it had the whole file; "close" says why
     const order: Order = { name: `file.${extOf(name)}`, bytes: data.byteLength, limits: { openedBytes: limits.openedBytes, parts: limits.parts } };
     child.stdin.write(`${JSON.stringify(order)}\n`);
