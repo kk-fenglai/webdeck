@@ -1,5 +1,8 @@
 /* vault theme — derived from the design-vault template: serif display, white paper, black ink at opacities, brand colour for accents */
 html[data-theme="vault"] {
+  /* the ink of every text, and how faint it may get: a cover sets its own */
+  --vt-ink: 0,0,0;
+  --vt-least: 0;
   --wd-brand: #1f3a2e;
   --wd-brand-2: #c9a961;
   --wd-bg: #ffffff;
@@ -16,49 +19,63 @@ html[data-theme="vault"] {
   --wd-serif: "Newsreader", "Noto Serif SC", Georgia, serif;
   --wd-mono: "DM Mono", "Noto Sans SC", ui-monospace, monospace;
 }
+/* What stands on a cover, whose colour is the customer's: its ink, and the colours of a chart. buildDeck says in data-cover how light the cover is, and whether its text is dark.
+   Each colour is 3:1 or more on every cover of its tone, also where the cover darkens towards its foot. On a bright cover that leaves only colours so dark that they are hard to tell apart. */
+html[data-theme="vault"] { --vt-cover-ink: 255,255,255; }
+html[data-theme="vault"][data-cover~="dark-text"] { --vt-cover-ink: 0,0,0; }
+html[data-theme="vault"] { --vt-cover-1: #ffffff; --vt-cover-2: #ffd23f; --vt-cover-3: #6fe3f0; --vt-cover-4: #ffadbd; }
+html[data-theme="vault"][data-cover~="middle"] { --vt-cover-1: #ffe9ff; --vt-cover-2: #dbff00; --vt-cover-3: #fff299; --vt-cover-4: #afffea; }
+html[data-theme="vault"][data-cover~="bright"] { --vt-cover-1: #00004c; --vt-cover-2: #480024; --vt-cover-3: #002700; --vt-cover-4: #00007e; }
+html[data-theme="vault"][data-cover~="light"] { --vt-cover-1: #000058; --vt-cover-2: #5e0027; --vt-cover-3: #003400; --vt-cover-4: #0000a0; }
+html[data-theme="vault"][data-cover~="pale"] { --vt-cover-1: #000000; --vt-cover-2: #1a3fd0; --vt-cover-3: #a01818; --vt-cover-4: #005a15; }
 [data-theme="vault"] .slide h1, [data-theme="vault"] .slide h2, [data-theme="vault"] .slide blockquote { font-family: var(--wd-serif); font-weight: 400; letter-spacing: -.02em; }
-[data-theme="vault"] .slide h1 { font-size: 84px; color: rgba(0,0,0,.85); }
-[data-theme="vault"] .slide h2 { font-size: 52px; color: rgba(0,0,0,.75); }
-[data-theme="vault"] .slide h3 { font-family: var(--wd-mono); text-transform: uppercase; font-size: 16px; letter-spacing: .02em; color: rgba(0,0,0,.5); margin-bottom: 18px; }
-[data-theme="vault"] .slide p, [data-theme="vault"] .slide li { color: rgba(0,0,0,.72); font-size: 28px; }
+[data-theme="vault"] .slide h1 { font-size: 84px; color: rgba(var(--vt-ink), max(.85, var(--vt-least))); }
+[data-theme="vault"] .slide h2 { font-size: 52px; color: rgba(var(--vt-ink), max(.75, var(--vt-least))); }
+[data-theme="vault"] .slide h3 { font-family: var(--wd-mono); text-transform: uppercase; font-size: 16px; letter-spacing: .02em; color: rgba(var(--vt-ink), max(.5, var(--vt-least))); margin-bottom: 18px; }
+[data-theme="vault"] .slide p, [data-theme="vault"] .slide li { color: rgba(var(--vt-ink), max(.72, var(--vt-least))); font-size: 28px; }
 [data-theme="vault"] .slide strong { color: var(--wd-fg); font-weight: 500; }
-[data-theme="vault"] .slide li::marker { color: rgba(0,0,0,.3); }
-[data-theme="vault"] .slide th { font-family: var(--wd-mono); text-transform: uppercase; font-size: 14px; font-weight: 400; color: rgba(0,0,0,.5); }
+[data-theme="vault"] .slide li::marker { color: rgba(var(--vt-ink), max(.3, var(--vt-least))); }
+[data-theme="vault"] .slide th { font-family: var(--wd-mono); text-transform: uppercase; font-size: 14px; font-weight: 400; color: rgba(var(--vt-ink), max(.5, var(--vt-least))); }
 [data-theme="vault"] .slide th, [data-theme="vault"] .slide td { border-bottom-color: rgba(0,0,0,.1); }
-[data-theme="vault"] .slide.cover { background: var(--wd-brand); color: #fff; }
+/* nothing on a cover is fainter than its sentences, here and on the web page below */
+[data-theme="vault"] .slide.cover { --vt-ink: var(--vt-cover-ink); --vt-least: .85; --wd-fg: rgb(var(--vt-ink)); --wd-muted: rgba(var(--vt-ink), var(--vt-least)); --wd-chart-1: var(--vt-cover-1); --wd-chart-2: var(--vt-cover-2); --wd-chart-3: var(--vt-cover-3); --wd-chart-4: var(--vt-cover-4); background: var(--wd-brand); color: var(--wd-fg); }
 [data-theme="vault"] .slide.cover::before { content: ""; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(180deg, transparent 35%, rgba(0,0,0,.22) 100%); }
 [data-theme="vault"] .slide.cover > * { position: relative; }
-[data-theme="vault"] .slide.cover h1 { color: #fff; font-size: 120px; line-height: .95; letter-spacing: -.04em; }
-[data-theme="vault"] .slide.cover p { color: rgba(255,255,255,.85); }
+[data-theme="vault"] .slide.cover h1 { color: var(--wd-fg); font-size: 120px; line-height: .95; letter-spacing: -.04em; }
+[data-theme="vault"] .slide.cover p { color: var(--wd-muted); }
+[data-theme="vault"] .slide.cover a { color: var(--wd-fg); }
+[data-theme="vault"] .slide.cover .wd-todo { color: #000; }
 [data-theme="vault"] .slide.cover::after { background: var(--wd-brand-2); height: 2px; width: 160px; border-radius: 0; }
 [data-theme="vault"] .slide.center blockquote { border: 0; padding: 0; font-size: 56px; color: rgba(0,0,0,.8); }
 [data-theme="vault"] .wd-counter { font-family: var(--wd-mono); text-transform: uppercase; font-size: 12px; background: rgba(0,0,0,.06); }
 [data-theme="vault"] .wd-progress { background: var(--wd-brand); }
 [data-theme="vault"] .slide .wd-todo { background: #fff3bf; border-bottom: 2px solid #f0b400; padding: 0 4px; border-radius: 2px; }
-[data-theme="vault"] .slide .wd-src { display: inline-block; margin-inline-start: 6px; font-family: var(--wd-mono); font-size: 12px; color: rgba(0,0,0,.45); border: 1px solid rgba(0,0,0,.15); border-radius: 4px; padding: 0 5px; vertical-align: middle; cursor: help; }
+[data-theme="vault"] .slide .wd-src { display: inline-block; margin-inline-start: 6px; font-family: var(--wd-mono); font-size: 12px; color: rgba(var(--vt-ink), max(.45, var(--vt-least))); border: 1px solid rgba(0,0,0,.15); border-radius: 4px; padding: 0 5px; vertical-align: middle; cursor: help; }
 
 /* web form: page colours per section tone; every text colour below derives from --wd-web-fg so it follows the tone */
 @media screen {
   [data-theme="vault"] body.wd-web { --wd-web-muted: rgba(0,0,0,.55); --wd-web-line: rgba(0,0,0,.12); }
   [data-theme="vault"] body.wd-web[data-tone="b"] { --wd-web-bg: var(--wd-stage); }
   [data-theme="vault"] body.wd-web[data-tone="band"] { --wd-web-bg: #0f1412; --wd-web-fg: #fff; --wd-web-muted: rgba(255,255,255,.62); --wd-web-line: rgba(255,255,255,.18); --wd-chart-1: #7fb59b; --wd-chart-2: #c9a961; --wd-chart-3: #a3a3a3; --wd-chart-4: #cfe3d8; }
-  [data-theme="vault"] body.wd-web[data-tone="cover"] { --wd-web-bg: var(--wd-brand); --wd-web-fg: #fff; --wd-web-muted: rgba(255,255,255,.82); --wd-web-line: rgba(255,255,255,.22); --wd-chart-1: #fff; --wd-chart-2: var(--wd-brand-2); --wd-chart-3: rgba(255,255,255,.6); --wd-chart-4: rgba(255,255,255,.35); }
+  [data-theme="vault"] body.wd-web[data-tone="cover"] { --vt-ink: var(--vt-cover-ink); --vt-least: .85; --wd-web-bg: var(--wd-brand); --wd-web-fg: rgb(var(--vt-ink)); --wd-web-muted: rgba(var(--vt-ink), var(--vt-least)); --wd-web-line: rgba(var(--vt-ink), .22); --wd-chart-1: var(--vt-cover-1); --wd-chart-2: var(--vt-cover-2); --wd-chart-3: var(--vt-cover-3); --wd-chart-4: var(--vt-cover-4); }
 
+  /* these follow the tone of the page, also in a cover that is still partly seen */
+  [data-theme="vault"] body.wd-web .slide.cover { --vt-ink: inherit; --vt-least: inherit; --wd-chart-1: inherit; --wd-chart-2: inherit; --wd-chart-3: inherit; --wd-chart-4: inherit; }
   [data-theme="vault"] body.wd-web .slide h1 { font-size: clamp(40px, 6.4vw, 92px); line-height: 1.02; color: color-mix(in srgb, var(--wd-web-fg) 88%, transparent); }
-  [data-theme="vault"] body.wd-web .slide h2 { font-size: clamp(30px, 4.2vw, 60px); line-height: 1.1; max-width: 18em; color: color-mix(in srgb, var(--wd-web-fg) 82%, transparent); }
-  [data-theme="vault"] body.wd-web .slide h3 { font-size: clamp(11px, 1vw, 14px); margin-bottom: 14px; color: color-mix(in srgb, var(--wd-web-fg) 52%, transparent); }
-  [data-theme="vault"] body.wd-web .slide p, [data-theme="vault"] body.wd-web .slide li { color: color-mix(in srgb, var(--wd-web-fg) 72%, transparent); }
+  [data-theme="vault"] body.wd-web .slide h2 { font-size: clamp(30px, 4.2vw, 60px); line-height: 1.1; max-width: 18em; color: color-mix(in srgb, var(--wd-web-fg) max(82%, var(--vt-least) * 100%), transparent); }
+  [data-theme="vault"] body.wd-web .slide h3 { font-size: clamp(11px, 1vw, 14px); margin-bottom: 14px; color: color-mix(in srgb, var(--wd-web-fg) max(52%, var(--vt-least) * 100%), transparent); }
+  [data-theme="vault"] body.wd-web .slide p, [data-theme="vault"] body.wd-web .slide li { color: color-mix(in srgb, var(--wd-web-fg) max(72%, var(--vt-least) * 100%), transparent); }
   [data-theme="vault"] body.wd-web .slide strong, [data-theme="vault"] body.wd-web .slide a { color: var(--wd-web-fg); }
   [data-theme="vault"] body.wd-web .slide a { text-underline-offset: 4px; }
-  [data-theme="vault"] body.wd-web .slide li::marker { color: color-mix(in srgb, var(--wd-web-fg) 30%, transparent); }
+  [data-theme="vault"] body.wd-web .slide li::marker { color: color-mix(in srgb, var(--wd-web-fg) max(30%, var(--vt-least) * 100%), transparent); }
   [data-theme="vault"] body.wd-web .slide blockquote { border-color: var(--wd-web-line); color: color-mix(in srgb, var(--wd-web-fg) 80%, transparent); }
   [data-theme="vault"] body.wd-web .slide blockquote p { color: inherit; margin: 0; }
-  [data-theme="vault"] body.wd-web .slide th { font-size: clamp(10px, .9vw, 13px); color: color-mix(in srgb, var(--wd-web-fg) 50%, transparent); }
-  [data-theme="vault"] body.wd-web .slide td { color: color-mix(in srgb, var(--wd-web-fg) 78%, transparent); }
+  [data-theme="vault"] body.wd-web .slide th { font-size: clamp(10px, .9vw, 13px); color: color-mix(in srgb, var(--wd-web-fg) max(50%, var(--vt-least) * 100%), transparent); }
+  [data-theme="vault"] body.wd-web .slide td { color: color-mix(in srgb, var(--wd-web-fg) max(78%, var(--vt-least) * 100%), transparent); }
   [data-theme="vault"] body.wd-web .slide th, [data-theme="vault"] body.wd-web .slide td { padding: 16px 14px 16px 0; }
   [data-theme="vault"] body.wd-web .slide .wd-todo { color: #000; }
-  [data-theme="vault"] body.wd-web .slide .wd-src { font-size: 11px; color: color-mix(in srgb, var(--wd-web-fg) 45%, transparent); border-color: var(--wd-web-line); }
+  [data-theme="vault"] body.wd-web .slide .wd-src { font-size: 11px; color: color-mix(in srgb, var(--wd-web-fg) max(45%, var(--vt-least) * 100%), transparent); border-color: var(--wd-web-line); }
 
   [data-theme="vault"] body.wd-web .slide.cover { justify-content: flex-end; padding-bottom: clamp(96px, 16vh, 160px); }
   [data-theme="vault"] body.wd-web .slide.cover::before { display: none; }
