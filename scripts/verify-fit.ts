@@ -287,7 +287,6 @@ const KNOWN: Record<string, Record<string, number>> = {
   "emerald-editorial": {
     "web: cover, blockquote p wd-src": 2.8, "web: cover beside a plain slide, blockquote p wd-src": 2.8,
   },
-  cartesian: marks(["web: center"], 2.7), // drawn in the colour of its small headings, on the darker ground of these sections
 };
 
 /** The least contrast of each kind of text, below `least`. A gradient counts with each of its colours, whichever is worst for the text; a picture cannot be

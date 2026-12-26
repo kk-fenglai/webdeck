@@ -27,9 +27,10 @@ const CHARTS: Record<string, Record<string, Record<"present" | "web", number[]>>
   "blue-professional": {
     "3": { present: [2.70, 2.70, 2.70, 2.53], web: [2.55, 2.42, 2.70, 2.39, 2.70] },
   },
+  // The theme allows ink, taupe and grey and no other colour. Between ink and the lightest taupe that is 3:1 there is no room for four steps of 0.1.
   "cartesian": {
-    "2": { present: [OK, OK, OK, OK], web: [2.97, 2.78, OK, OK, OK] },
-    "3": { present: [1.76, 1.76, 1.76, 1.87], web: [1.67, 1.56, 1.76, 1.80, 1.76] },
+    "1-3": { present: [0.073, 0.073, 0.073, 0.073], web: [0.073, 0.073, 0.073, 0.073, 0.073] },
+    "3-4": { present: [0.074, 0.074, 0.074, 0.074], web: [0.074, 0.074, 0.074, 0.074, 0.074] },
   },
   "vellum": {
     "3": { present: [OK, OK, OK, OK], web: [OK, OK, OK, 2.94, OK] },
