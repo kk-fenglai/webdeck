@@ -423,9 +423,9 @@
     if (!moved) return null;
     // themes tell the first column from the others: those that are done are still counted
     for (var done = cols.length ? 0 : had - next.querySelectorAll(":scope > .col").length; done > 0; done--) {
-      var gone = el("div", "col");
-      gone.style.cssText = "position: absolute; visibility: hidden;";
-      next.insertBefore(gone, next.firstChild);
+      var past = el("div", "col");
+      past.style.cssText = "position: absolute; visibility: hidden;";
+      next.insertBefore(past, next.firstChild);
     }
     page.parentNode.insertBefore(next, page.nextSibling);
     return next;
