@@ -55,6 +55,10 @@ export const ERRORS = {
   "token.name": { zh: "请给令牌起个名字", en: "Give the token a name" },
   "token.limit": { zh: "令牌数量已到上限，请先撤销不用的", en: "You have reached the token limit. Revoke one you no longer use first" },
 
+  // what one account may use (lib/account-limits); they name no number and no plan
+  "limit.pages": { zh: "今天不能再新建了，请明天再试。", en: "You can't create any more pages today. Please try again tomorrow." },
+  "limit.generations": { zh: "Allpage 现在不能再为你写新网页，请过一会儿再试。", en: "Allpage can't write another page for you right now. Please try again later." },
+
   // publishing and sharing
   "publish.external": { zh: "公司或部门空间不允许对外分享", en: "External sharing is turned off for the company or department space" },
   "publish.forbidden": { zh: "没有发布的权限", en: "You don't have permission to publish" },

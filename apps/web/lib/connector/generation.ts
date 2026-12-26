@@ -2,6 +2,7 @@
 // generation that goes on after the call has been answered.
 import { and, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 import { isThemeSlug, parseTheme } from "@webdeck/deck";
+import { addDeck, countUse } from "@/lib/account-limits";
 import { db, withTransaction, type Tx } from "@/lib/db";
 import { deckMessages, deckSources, decks, generations, knowledgeFiles, users } from "@/lib/db/schema";
 import type { Membership } from "@/lib/tenant";
@@ -25,8 +26,8 @@ import { loadSources } from "@/lib/slides/store";
 import { putObject } from "@/lib/storage";
 import { newKey } from "@/lib/upload-ticket";
 import { ConnectorError } from "./content";
-import { logKind, studioUrl } from "./pages";
-import { filesNotYours, GENERATION_START, GENERATIONS_PER_HOUR, MAX_ATTEMPTS, MAX_SOURCES, oneAtATime, rateLimit, resumable, retryWhen } from "./limits";
+import { logKind, refusal, studioUrl } from "./pages";
+import { filesNotYours, GENERATION_START, MAX_ATTEMPTS, MAX_SOURCES, oneAtATime, resumable } from "./limits";
 import { msg, sentence, SITE_PROBLEM } from "@/lib/i18n/errors";
 
 /** The member a token speaks for, and which token it is. */
@@ -34,7 +35,6 @@ export type Caller = Membership & { tokenId: string };
 /** Schedules work for after the call has been answered. The route passes Next's `after`. */
 export type Later = (work: () => Promise<void>) => void;
 
-const perHour = rateLimit(GENERATIONS_PER_HOUR, 60 * 60_000);
 /** Reading a file or a URL holds it in memory, so the connector reads one at a time across all callers. */
 export const reading = oneAtATime();
 
@@ -156,16 +156,14 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
 
   const rows = await uploadsOf(m, fileIds);
 
-  const allowance = perHour(m.tokenId);
-  if (!allowance.ok) throw new ConnectorError(`A token may start at most ${GENERATIONS_PER_HOUR} generations an hour. Try again ${retryWhen(allowance.retryAt)}. Until then you can still write a page yourself with create_page.`);
-
   const { deck, request } = await withTransaction(async (tx) => {
     // taken as the page is created, so no read_page, on any server, finds it unanswered and unheld
-    const [deck] = await tx.insert(decks).values({
+    const deck = await addDeck(tx, {
       orgId: m.org.id, ownerId: m.user.id, kind, departmentId: null, period: null, title: title || provisionalTitle(instruction),
       lang: pageLang(instruction), theme: input.theme ?? parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
       lockedBy: m.user.id, lockedUntil: new Date(Date.now() + LOCK_TTL_MS),
-    }).returning();
+    }).catch(refusal);
+    await countUse(tx, m.user.id, "generation").catch(refusal);
     // each link locks its file, so they go in the order dropUnused locks them in
     if (fileIds.length) await tx.insert(deckSources).values([...fileIds].sort().map((fileId) => ({ deckId: deck.id, fileId })));
     if (includeInternal) for (const fileId of fileIds) await chooseInternal(deck.id, fileId, true, tx);
