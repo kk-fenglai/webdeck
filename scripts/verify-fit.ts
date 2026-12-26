@@ -131,8 +131,10 @@ const deckOf = (md: string, slug: string) => {
   const file = `themes/${slug}/theme.css`, css = existsSync(new URL(file, root)) ? read(file) : "";
   return buildDeck(md, { for: "readers", meta: { theme: slug, lang: "en", title: "fit" }, data, themeCss: () => css }).html;
 };
-process.env.CHROMIUM_PATH ||= chromium.executablePath(); // the export starts a browser of its own
-const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+// the export starts a browser of its own, and has to be told where it is: GitHub installs only the small one, whose path Playwright does not name
+const server = await chromium.launchServer({ executablePath: process.env.CHROMIUM_PATH || undefined });
+process.env.CHROMIUM_PATH ||= server.process().spawnfile;
+const browser = await chromium.connect(server.wsEndpoint());
 const problems: string[] = [], started = Date.now();
 const rest = [
   { name: "public page", run: () => inFrame(browser, (md) => deckOf(md, "light")) },
@@ -157,6 +159,6 @@ await Promise.all([0, 1].map(async () => {
     await page.close();
   }
 }));
-await browser.close();
+await server.close();
 if (problems.length) { console.error(problems.map((p) => `✗ ${p}`).join("\n")); process.exit(1); }
 console.log(`✓ ${slugs.length} themes: footers, pictures and long slides are where they should be, on paper too (${((Date.now() - started) / 1000).toFixed(1)} s)`);
