@@ -10,6 +10,7 @@ export async function letters(name: string, pdf: Uint8Array, foot: number, middl
   const doc = await getDocumentProxy(new Uint8Array(pdf)), wrong: string[] = [], col = { left: "", right: "" }; let count = 0;
   for (let n = 1; n <= doc.numPages; n++) {
     const p = await doc.getPage(n), v = p.getViewport({ scale: 1 }), k = 1280 / v.width;
+    col.left += "¶"; col.right += "¶"; // a theme may write the number of the column at the top of the next sheet
     for (const i of (await p.getTextContent()).items) {
       if (!("str" in i) || !i.str.trim()) continue;
       const x = i.transform[4] * k, right = x + i.width * k, low = 720 - i.transform[5] * k;
@@ -23,11 +24,11 @@ export async function letters(name: string, pdf: Uint8Array, foot: number, middl
   for (const side of ["left", "right"] as const) {
     let at = 0;
     for (const s of [...SHORT, ...LONG]) for (const t of s.tokens[side]) {
-      const want = s.md && KIND[t] !== undefined ? bare(KIND[t].replace(/`/g, "").replace(/^- /, "")) : bare(t), found = col[side].indexOf(want);
+      const want = s.md && KIND[t] !== undefined ? bare(KIND[t].replace(/`/g, "").replace(/^- /, "")) : bare(t), hit = new RegExp([...want].map((c) => c.replace(/[^\w]/g, "\\$&")).join("(?:¶[^¶]{0,6}?)?")).exec(col[side]), found = hit ? hit.index : -1;
       tokens++; chars += want.length;
       if (found < 0) { wrong.push(`${s.name}: not whole, letter by letter: ${t.slice(0, 60)}`); continue; }
       // taken out, so the same one written twice has to be there twice
-      col[side] = `${col[side].slice(0, found)}|${col[side].slice(found + want.length)}`; at = found;
+      col[side] = `${col[side].slice(0, found)}|${col[side].slice(found + hit![0].length)}`; at = found;
     }
     void at;
   }
