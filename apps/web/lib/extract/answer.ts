@@ -1,6 +1,7 @@
 // What the reading process (reader.ts) answers with, and how the site takes it (apart.ts). The answer comes in frames, so
 // that neither side holds a second copy of a long text: four bytes of length, one byte that tells JSON from the bytes
-// of a picture, and the body. The process has handled a file from outside, so nothing it says is taken unchecked.
+// of a picture, and the body. The first one says that the program is ready, before it has seen the file. Every part is
+// checked before the site uses it.
 import type { FileKind, PageText } from "@/lib/db/schema";
 import type { Message } from "@/lib/i18n/errors";
 import { MAX_CELLS } from "./read-limits";
@@ -32,6 +33,8 @@ function* frame(type: number, body: Uint8Array) {
 }
 const json = (value: unknown) => frame(JSON_BODY, Buffer.from(JSON.stringify(value)));
 
+export const readyFrame = () => json({ ready: true });
+
 export function* framesOf(o: Outcome): Generator<Uint8Array> {
   if (!("content" in o)) return yield* json("refused" in o ? { refused: o.refused.code } : o);
   const { kind, pages, images, sheets } = o.content;
@@ -62,6 +65,8 @@ function isCell(v: unknown): v is SheetCell {
 
 /** Takes an answer as it arrives. Throws as soon as something in it is not what framesOf writes, and OverLimit when it is too long. */
 export class Answer {
+  /** Whether the first frame has come. */
+  ready = false;
   /** Null until the last frame has come. */
   outcome: Outcome | null = null;
   private chunks: Buffer[] = [];
@@ -100,6 +105,7 @@ export class Answer {
     must(type === JSON_BODY);
     const said: unknown = JSON.parse(body.toString("utf8"));
     must(isObject(said));
+    if (!this.ready) { must(said.ready === true); this.ready = true; return; }
     if (!this.content) return this.first(said);
     const { pages, sheets } = this.content;
     if (said.done === true) { this.outcome = { content: this.content }; return; }

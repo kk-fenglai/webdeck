@@ -1,8 +1,11 @@
 import test, { after, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import childProcess from "node:child_process";
+import { EventEmitter } from "node:events";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { syncBuiltinESMExports } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -26,6 +29,7 @@ const TOO_MUCH = "文件内容太多，读不了。请删掉不用的工作表�
 const TOO_SLOW = "文件读得太久，已停下。请分成几份再上传；表格也可以另存为 CSV";
 const BUSY = "现在读文件的人多，请过几分钟再上传";
 const UNOPENED = "文件打不开，可能已损坏，或者内容和扩展名不符";
+const NOT_STARTED = "网站这边出了问题，这份文件没有读成。文件没有坏，请过几分钟再上传；还是不行，请联系网站管理员";
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
 const TEXT = utf8("你好");
@@ -42,10 +46,11 @@ const workbook = (rows: unknown[][], bookType: XLSX.BookType = "xlsx") => {
 };
 
 let programs = 0;
-/** A reading program that does something else. `say(value)` writes one frame. */
-function program(body: string): string {
+/** A reading program that does something else. `say(value)` writes one frame; `ready`: it starts by saying that it is ready. */
+function program(body: string, ready = true): string {
   const path = join(dir, `other-${++programs}.cjs`);
   writeFileSync(path, `const say = (value) => { const b = Buffer.from(JSON.stringify(value)), h = Buffer.alloc(5); h.writeUInt32LE(b.length, 0); process.stdout.write(Buffer.concat([h, b])); };
+${ready ? "say({ ready: true });" : ""}
 process.stdin.resume(); process.stdin.on("end", async () => { ${body} });`);
   return path;
 }
@@ -95,7 +100,7 @@ test("the reading program has no way to the network in it", () => {
   assert.doesNotMatch(code, /(?:require|import)\(["'](?:node:)?(?:https?|http2|net|tls|dns|dgram|undici)(?:\/\w+)?["']\)/);
 });
 
-test("a file that is read too long is stopped, says so, and the site answers others meanwhile", async () => {
+test("a file over the time limit is stopped and says so, and other requests are answered while it is read", async () => {
   const server = createServer((_, res) => res.end("ok")).listen(0, "127.0.0.1");
   await new Promise((r) => server.once("listening", r));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -116,9 +121,9 @@ test("a file that is read too long is stopped, says so, and the site answers oth
   }
 });
 
-test("a file that takes too much memory is stopped: outside the heap by the site, inside it by Node", async () => {
+test("a file over the memory limit is stopped: outside the heap by the site, inside it by Node", async () => {
   const limits = { ...READ_LIMITS, memoryMb: 300, marginMb: 100 };
-  // a slow, bounded growth, so that without the limit the test fails and the machine does not
+  // slow and bounded, so that without the limit this test only fails
   const outside = await refused(TEXT, "a.txt", { limits, reader: program("const all = []; for (let i = 0; i < 40; i++) { all.push(Buffer.alloc(10 * 1024 * 1024, 1)); await new Promise((r) => setTimeout(r, 40)); }") });
   assert.equal(outside.said, TOO_MUCH);
   assert.match(outside.log.join("\n"), /"code":"memory"/);
@@ -129,7 +134,7 @@ test("a file that takes too much memory is stopped: outside the heap by the site
 test("a zip file that is too much once unpacked, or has too many parts, is refused before it is read", async () => {
   const limits = { ...READ_LIMITS, openedBytes: 1024 * 1024, parts: 20 };
   const big = await docx("第一段", { "word/media/filler.bin": "0".repeat(2 * 1024 * 1024) });
-  assert.ok(big.length < 20_000, "small as it arrives");
+  assert.ok(big.length < 20_000, "the limit is about the unpacked size");
   const opened = await refused(big, "a.docx", { reader, limits });
   assert.equal(opened.said, TOO_MUCH);
   assert.match(opened.log.join("\n"), /"code":"opened"/);
@@ -161,11 +166,11 @@ test("whoever waits too long for a turn is told so, and the line goes on without
   assert.equal((await next).pages[0].text, "你好");
 });
 
-test("a process that does not start, ends early or answers with something that does not fit reads nothing, and the site does not read the file itself", async () => {
+test("a process that ends early or answers with something that does not fit reads nothing, and the site does not read the file itself", async () => {
   const start = 'say({ kind: "xlsx", sheets: true }); ', end = " say({ done: true });";
   const wrong: Record<string, string> = {
-    "not there": join(dir, "missing.cjs"),
-    "ends without a word": program(""),
+    "ends once it is ready": program(""),
+    "says twice that it is ready": program("say({ ready: true });"),
     "stops half way": program(start),
     "fails after its answer": program(`${start}${end} process.exitCode = 3;`),
     "not a frame": program('process.stdout.write("hello, this is not a frame");'),
@@ -183,13 +188,63 @@ test("a process that does not start, ends early or answers with something that d
     assert.equal(said, UNOPENED, what);
     assert.match(log.join("\n"), /"code":"broken"/, what);
   }
-  const exec = process.execPath;
-  process.execPath = join(dir, "no-node");
-  try {
-    assert.equal((await refused(TEXT, "a.txt", { reader })).said, UNOPENED);
-  } finally {
+});
+
+test("a reading program that never says it is ready did not start: the file is not blamed, and the next one is read", async () => {
+  const node = process.execPath;
+  const strict = join(dir, "strict-node");
+  writeFileSync(strict, `#!/bin/sh\nexec "${node}" --a-switch-it-does-not-know "$@"\n`);
+  chmodSync(strict, 0o755);
+  const answer = 'say({ kind: "text", sheets: false }); say({ page: { page: 1, text: "a" } }); say({ done: true });';
+  const ways: Record<string, { exec?: string; path?: string; readMs?: number }> = {
+    "no such program": { exec: join(dir, "no-node") },
+    "a switch it does not know": { exec: strict },
+    "the reading program is not there": { path: join(dir, "missing.cjs") },
+    "it ends at once": { path: program("", false) },
+    "it is killed at once": { path: program('process.kill(process.pid, "SIGKILL");', false) },
+    "it says nothing until the time is over": { path: program("for (;;);", false), readMs: 1000 },
+    "it answers without having said so": { path: program(answer, false) },
+    "it says something else first": { path: program('process.stdout.write("hello, this is not a frame");', false) },
+  };
+  for (const [what, { exec = node, path = reader, readMs = READ_LIMITS.readMs }] of Object.entries(ways)) {
     process.execPath = exec;
+    try {
+      const { said, log } = await refused(TEXT, "a.txt", { reader: path, limits: { ...READ_LIMITS, readMs } });
+      assert.equal(said, NOT_STARTED, what);
+      assert.equal(log.length, 1, what);
+      assert.match(log[0], /"code":"unstarted"/, what);
+    } finally {
+      process.execPath = node;
+    }
   }
+  assert.equal((await readApart(TEXT, "a.txt", { reader })).pages[0].text, "你好");
+});
+
+/** Stands in for Node's spawn while `run` runs. */
+async function withSpawn<T>(spawn: () => unknown, run: () => Promise<T>): Promise<T> {
+  const real = mock.method(childProcess, "spawn", spawn as never);
+  syncBuiltinESMExports();
+  try { return await run(); } finally { real.mock.restore(); syncBuiltinESMExports(); }
+}
+const timers = () => process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
+
+for (const [what, spawn] of Object.entries({
+  // what Node does with ENOMEM
+  "Node throws": () => { throw Object.assign(new Error("spawn ENOMEM"), { code: "ENOMEM" }); },
+  // and with EMFILE: a child without a pid and without pipes, and the error a moment later
+  "Node gives a child without pipes": () => {
+    const child = Object.assign(new EventEmitter(), { pid: undefined, stdin: undefined, stdout: undefined, kill: () => false });
+    process.nextTick(() => child.emit("error", Object.assign(new Error("spawn EMFILE"), { code: "EMFILE" })));
+    return child;
+  },
+})) test(`no process could be made, and ${what}: said and logged as not started, nothing goes on running, and the next file is read`, async () => {
+  const before = timers();
+  const { said, log } = await withSpawn(spawn, () => refused(TEXT, "a.txt", { reader }));
+  assert.equal(said, NOT_STARTED);
+  assert.equal(log.length, 1);
+  assert.match(log[0], /"code":"unstarted"/);
+  assert.equal(timers(), before);
+  assert.equal((await readApart(TEXT, "a.txt", { reader })).pages[0].text, "你好");
 });
 
 test("the log has the format, the size and the reason of a file that was given up, and neither its name nor its words", async () => {
@@ -222,7 +277,7 @@ test("a zip file is read apart whatever stands near its start, and pictures and 
   const both = await z.generateAsync({ type: "uint8array" });
   assert.equal((await readApart(both, "a.pdf", { reader })).pages[0].text, "里面是 Word");
   const missing = { reader: join(dir, "missing.cjs") };
-  assert.equal((await refused(both, "a.pdf", missing)).said, UNOPENED);
+  assert.equal((await refused(both, "a.pdf", missing)).said, NOT_STARTED);
   const png = Uint8Array.from({ length: 5000 }, (_, i) => [0x89, 0x50, 0x4e, 0x47][i] ?? 7);
   assert.deepEqual((await readApart(png, "a.png", missing)).images[0].data, png);
 });

@@ -184,6 +184,7 @@ export const ERRORS = {
   "file.unopened": { zh: "文件打不开，可能已损坏，或者内容和扩展名不符", en: "the file cannot be opened. It may be damaged, or its content may not match its extension" },
   "file.tooMuch": { zh: "文件内容太多，读不了。请删掉不用的工作表或图片，或分成几份再上传", en: "the file holds too much to read. Remove sheets or pictures you don't need, or split it into several files" },
   "file.tooSlow": { zh: "文件读得太久，已停下。请分成几份再上传；表格也可以另存为 CSV", en: "reading the file took too long, so it was stopped. Split it into several files; a spreadsheet can also be saved as CSV" },
+  "file.notStarted": { zh: "网站这边出了问题，这份文件没有读成。文件没有坏，请过几分钟再上传；还是不行，请联系网站管理员", en: "something went wrong on our side and this file was not read. The file itself is not the problem. Upload it again in a few minutes, and contact the site's administrator if it still fails" },
   "file.readersBusy": { zh: "现在读文件的人多，请过几分钟再上传", en: "many files are being read right now. Upload it again in a few minutes" },
   "file.picture": { zh: "图片超过 {n}MB，请压缩后再上传", en: "the picture is over {n} MB. Compress it and upload it again" },
   "file.onlyPictures": { zh: "文件里只有图片或扫描页，没有读出文字", en: "the file holds only pictures or scanned pages, and no text could be read from them" },
