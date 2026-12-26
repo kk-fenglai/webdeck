@@ -212,9 +212,8 @@ test("whose address was confirmed, who has no password, and who is new goes stra
   assert.equal(to, OFFER);
   for (const s of [before, session]) assert.equal(await whoIs(s), "lin");
   assert.equal(await connections(), 2);
-  // also after changing the address, which leaves it unconfirmed
-  await db.insert(users).values({ id: "wei", email: "old@example.com", emailVerified: new Date(1), pendingEmail: "wei@example.com", pendingEmailHash: hashEmailToken("w"), pendingEmailExpires: new Date(Date.now() + 60_000) });
-  await on("", () => confirmEmail.POST(new NextRequest(`${SITE}/api/account/confirm-email`, { method: "POST", body: form({ token: "w" }) })));
+  // also with an address that nobody confirmed yet
+  await db.insert(users).values({ id: "wei", email: "wei@example.com" });
   assert.equal(await whoIs((await opens(await mailed("wei@example.com"))).session), "wei");
   assert.equal((await stored("wei")).passwordHash, null);
   assert.ok(await whoIs((await opens(await mailed("fresh@example.com"))).session));

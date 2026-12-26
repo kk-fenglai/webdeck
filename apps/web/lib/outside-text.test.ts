@@ -11,6 +11,7 @@ import { newEmailChange } from "./account";
 import { db } from "./db";
 import { decks, deckVersions, members, notifications, notifyChannels, orgs, publications, users, visitors, visits } from "./db/schema";
 import { errorInUrl, sentence } from "./i18n/errors";
+import { hashUserPassword } from "./password";
 
 process.env.RESEND_API_KEY = "fake";
 process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
@@ -27,7 +28,7 @@ let notifyVisit: typeof import("./notify").notifyVisit;
 before(async () => {
   await migrated();
   [settings, account, confirm, { notifyVisit }] = await Promise.all([import("../app/(admin)/settings/actions"), import("../app/(admin)/settings/account/actions"), import("../app/api/account/confirm-email/route"), import("./notify")]);
-  await db.insert(users).values([{ id: "boss", email: "boss@example.com", name: OUTSIDE }, { id: "rep", email: "rep@example.com" }, { id: "other", email: "other@example.com" }]);
+  await db.insert(users).values([{ id: "boss", email: "boss@example.com", name: OUTSIDE, passwordHash: await hashUserPassword("right-1234") }, { id: "rep", email: "rep@example.com" }, { id: "other", email: "other@example.com" }]);
   await db.insert(orgs).values({ id: "org", name: OUTSIDE, slug: "org" });
   await db.insert(members).values([{ orgId: "org", userId: "boss", role: "admin" }, { orgId: "org", userId: "rep", role: "rep" }, { orgId: "org", userId: "other", role: "rep" }]);
   await db.insert(decks).values({ id: "deck", orgId: "org", ownerId: "rep", title: OUTSIDE, customerName: OUTSIDE });
@@ -71,9 +72,9 @@ test("an invitation shows the names of the company and of who invites as text", 
 });
 
 test("the mails about a new sign-in address show names and addresses as text", async () => {
-  onlyText((await as("boss", () => account.requestEmailChange(form({ email: "next@example.com" })))).mails[0], 1);
+  onlyText((await as("boss", () => account.requestEmailChange(form({ email: "next@example.com", current: "right-1234" })))).mails[0], 1);
   const { token, hash, expiresAt } = newEmailChange(new Date());
-  await db.insert(users).values({ email: "old@example.com", pendingEmail: "<b>MARK</b>@example.com", pendingEmailHash: hash, pendingEmailExpires: expiresAt });
+  await db.insert(users).values({ email: "old@example.com", passwordHash: "set", pendingEmail: "<b>MARK</b>@example.com", pendingEmailHash: hash, pendingEmailExpires: expiresAt });
   onlyText((await as("boss", () => confirm.POST(new NextRequest("http://localhost:3000/api/account/confirm-email", { method: "POST", body: form({ token }) })))).mails[0], 0);
 });
 
