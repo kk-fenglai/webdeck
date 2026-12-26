@@ -16,7 +16,7 @@ M = {
  "7": ("vault: list marks presented at 30 %", [V], T(V), "li::marker { color: rgba(var(--vt-ink), max(.45,", "li::marker { color: rgba(var(--vt-ink), max(.3,", 1),
  "8": ("vault: list marks on the web page at 30 %", [V], T(V), "li::marker { color: color-mix(in srgb, var(--wd-web-fg) max(45%,", "li::marker { color: color-mix(in srgb, var(--wd-web-fg) max(30%,", 1),
  "9": colour(V, "#8a6d1e", "#8c6d16"), "10": colour(V, "#737373", "#777183"), "11": colour(V, "#4f7a64", "#2c805c"), "12": colour(V, "#7fb59b", "#78b799"), "13": colour(V, "#a3a3a3", "#b09aa7"),
- "14": colour("cobalt-grid", "#7A82EA", "#6158C9"), "15": colour("cobalt-grid", "#5A6697", "#3C6B91"),
+ "14": colour("cobalt-grid", "#7A82EA", "#4260C5"), "15": colour("cobalt-grid", "#5A6697", "#3A527D"),
  "16": colour("biennale-yellow", "#E26B4A", "#C8471F"), "17": colour("biennale-yellow", "#8285A0", "#6D7091"), "18": colour("biennale-yellow", "#8F8A1A", "#7A7500"),
  "19": colour("cartesian", "#B8B0A4", "#4E3A2A"), "20": ("cartesian: the second colour on the web page as it was", ["cartesian"], T("cartesian"), " --wd-chart-2: #8D786A;", "", 2), "21": ("cartesian: list marks on the web page as they were", ["cartesian"], T("cartesian"), " --ct-taupe: #8D786A;", "", 2),
  "22": colour("blue-professional", "#8A90F7", "#7B7BE4"), "23": colour("dark", "#b5521e", "#be5e30"),
