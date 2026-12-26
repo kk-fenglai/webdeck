@@ -95,7 +95,7 @@ jobs:
           run() { local f=$1; shift; time node --import tsx scripts/split-walk/$f.mts "$@"; }
           export CHROMIUM_PATH=$(find ~/.cache/ms-playwright/chromium_headless_shell-* -type f \( -name chrome-headless-shell -o -name headless_shell \) 2>/dev/null | head -1)
           case "$P" in
-            table*) set -- ${P#table }; for t; do b=; case $t in *#*) b=#${t#*#};; esac; [ $E != chromium ] || OLD=1 run table $E ${t%%#*} $b & run table $E ${t%%#*} $b; wait; done ;;
+            table*) set -- ${P#table }; for t; do b=; case $t in *#*) b=#${t#*#};; esac; [ $E != chromium ] || OLD=1 run table $E ${t%%#*} $b & run table $E ${t%%#*} $b || bad=1; wait; done; [ -z "$bad" ] ;;
             dash*) run dash $E ${P#dash } ;;
             shots-lines*) run shots-lines /tmp/shots ${P#shots-lines } ;;
             lines*) LINES=1 run same-ink ${P#lines } ;;
