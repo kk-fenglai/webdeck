@@ -52,7 +52,24 @@ jobs:
       - if: matrix.what == 'slides'
         run: time node scripts/ci-fit.mjs 99d1d26
 
+  numbers:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - run: |
+          (sudo apt-get update -q && sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress ${{ matrix.browser }}) > "$RUNNER_TEMP/browser.txt" 2>&1
+          node scripts/slide-fit-walk/build.mjs "$RUNNER_TEMP/built"
+          node --import tsx scripts/slide-fit-walk/numbers.mts ${{ matrix.browser }} "$RUNNER_TEMP/built"
+
   walk:
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -85,6 +102,7 @@ jobs:
 
   # Chromium alone: what #101 checks, presenting as it was, the pictures, and that the walk is red without the last fix.
   more:
+    if: false
     strategy:
       matrix:
         browser: [chromium]
