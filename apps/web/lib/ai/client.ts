@@ -14,7 +14,7 @@ import { msg, SITE_PROBLEM, type AiState, type Message } from "@/lib/i18n/errors
  * is a matter of OPENAI_MODEL. Point OPENAI_BASE_URL elsewhere to use another compatible provider.
  */
 const BASE_URL = filled(process.env.OPENAI_BASE_URL) ?? "https://openrouter.ai/api/v1";
-export const MODEL = filled(process.env.OPENAI_MODEL) ?? "google/gemini-4-neon";
+export const MODEL = filled(process.env.OPENAI_MODEL) ?? "anthropic/claude-sonnet-5.6";
 /** The model that is sent pictures; it must accept image input. */
 export const VISION_MODEL = filled(process.env.OPENAI_VISION_MODEL) ?? MODEL;
 /** The model that draws page images; it must output images through chat completions. */

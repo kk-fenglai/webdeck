@@ -25,6 +25,7 @@ const LONG: Record<string, string> = {
   code: `## Code\n\n\`\`\`\n${list(60, "w").join("\n")}\n\`\`\`\n\nAfter it`,
   columns: `<!-- .class: split -->\n\n## Columns\n\n### Left\n\n${dots(16)}\n\n### Right\n\n${dots(22, "z")}`,
   wrapped: `<!-- .class: split -->\n\n## Wrapped\n\n### Code\n\n\`\`\`\n${list(14, "w").map((l) => `${l}, and a line of code goes on for longer than its column is wide`).join("\n")}\n\`\`\`\n\n### Beside it\n\n${Array.from({ length: 4 }, (_, i) => `- https://www.example.com/catalogue_2027/anodised_aluminium_HX200/z${i};/specification_sheet_final_version.pdf`).join("\n")}`,
+  ...Object.fromEntries([["long lines", "## Lines"], ["long lines in the middle", "<!-- .class: center -->\n\n## Lines"]].map(([name, title]) => [name, `${title}\n\n\`\`\`\n${list(16, "w").map((l) => `${l}, and ${"a line of code goes on for longer than the slide is wide, ".repeat(3)}`).join("\n")}\n\`\`\``])),
   // the table goes to the next page, and what stays breaks into the same lines as beside it
   moved: `<!-- .class: split -->\n\n## Moved\n\n### Addresses\n\n${list(14, "w").map((l) => `- https://www.example.com/${l.split(" ")[0]}/anodised_aluminium_HX`).join("\n")}\n\n### A table\n\n${Array.from({ length: 9 }, (_, i) => `- z${i};`).join("\n")}\n\n| Model | Price |\n| --- | --- |\n${list(6, "z").map((l, i) => `| ${l.replace(/\d+;.*/, `${i + 9};`)} | US$1.20 |`).join("\n")}`,
   "wide table": wide("Wide table", `| Model | Price in dollars | Finish of the surface | Certificate |\n| --- | --- | --- | --- |\n${[16, 17, 18].map((i) => `| w${i};HX-200-ANODISED | US$1.20 | Electropolished | ISO-9001-2015 |`).join("\n")}`),
@@ -42,6 +43,7 @@ const LONG: Record<string, string> = {
   "centred picture and code": `<!-- .class: center -->\n\n## Centred\n\n${picture(300)}\n\n${under}`,
   parts: `## Parts\n\n${list(9, "w").map((l, i) => `### Part${i}\n\n${l}`).join("\n\n")}`,
   chart: `## Chart\n\n${dots(6)}\n\n{{chart:bar}}\n\nAfter it`,
+  "chart in the middle": `<!-- .class: center -->\n\n## Chart\n\n${dots(6)}\n\n{{chart:bar}}\n\nAfter it`,
   row: `## Row\n\n| Model | Text |\n| --- | --- |\n| r1 | short |\n| r2 | ${words(90)} |\n| r3 | short |`,
   picture: `## Picture\n\n${dots(5)}\n\n${picture(1200)}\n\nAfter it`,
   // made smaller, and there is no further page
@@ -107,7 +109,7 @@ export async function paper(page: Page): Promise<string[]> {
     const box = (s: HTMLElement, e: Element) => { const r = e.getBoundingClientRect(), y = s.getBoundingClientRect(); return { top: r.top - y.top, bottom: r.bottom - y.top, left: r.left - y.left, right: r.right - y.left, h: r.height }; };
     if (window.webdeck.printed.map((p) => p.slide).join() !== names.map((_, i) => fits + i + 1).join()) wrong.push(`paper: not every long slide goes on: ${window.webdeck.printed.map((p) => p.slide)}`);
     if (window.webdeck.total !== slides) wrong.push("paper: the further pages are counted as slides");
-    for (const [name, what] of [["picture", "img"], ["alone", "img"], ["whole", "img"], ["chart", "svg"], ["row", "tr:nth-child(1) td"]] as const) {
+    for (const [name, what] of [["picture", "img"], ["alone", "img"], ["whole", "img"], ["chart", "svg"], ["chart in the middle", "svg"], ["row", "tr:nth-child(1) td"]] as const) {
       const found = of(name).flatMap((s) => [...s.querySelectorAll(what)].filter((e) => (e as HTMLElement).getBoundingClientRect().height > 0).map((e) => box(s, e.closest("tr") ?? e)));
       if (!found.length || found.some((r) => r.top < 0 || r.bottom > foot + 20 || r.left < -1 || r.right > 1281)) wrong.push(`paper: ${name}: not whole on a page: ${JSON.stringify(found)}`);
       if (name !== "row" && found.length !== 1) wrong.push(`paper: ${name}: ${found.length} times on paper`);
@@ -124,7 +126,7 @@ export async function paper(page: Page): Promise<string[]> {
       }
       return page;
     });
-    for (const s of of("wrapped")) if ([...s.querySelectorAll("pre")].some((e) => e.scrollWidth > e.clientWidth + 1 || box(s, e).right > 1281) || [...s.querySelectorAll("a")].some((e) => box(s, e).right > 1281)) wrong.push("paper: wrapped: a line of code or an address is cut off at the side");
+    for (const name of ["wrapped", "long lines", "long lines in the middle"]) for (const s of of(name)) if ([...s.querySelectorAll("pre")].some((e) => e.scrollWidth > e.clientWidth + 1 || box(s, e).right > 1281) || [...s.querySelectorAll("a")].some((e) => box(s, e).right > 1281)) wrong.push(`paper: ${name}: a line of code or an address is cut off at the side`);
     const small = shown.flatMap((s) => [...s.children].filter((e) => /scale/.test((e as HTMLElement).style.transform)).map((e) => ({ name: names[+s.dataset.index! - fits - 1], ...box(s, e) })));
     if (small.map((s) => s.name).join() !== "row,picture,alone") wrong.push(`paper: made smaller: ${small.map((s) => s.name)}`);
     if (getComputedStyle(of("alone")[0]).alignItems === "center" && small.some((s) => Math.abs(s.left + s.right - 1280) > 4)) wrong.push("paper: made smaller, it is no longer in the middle");
