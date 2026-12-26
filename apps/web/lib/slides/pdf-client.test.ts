@@ -1,12 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { msg } from "@/lib/i18n/errors";
-import { pdfRefusal } from "./pdf-client";
+import { continuedIn, pdfRefusal } from "./pdf-client";
 
 const answer = (body: string | null, status: number, type?: string) => new Response(body, { status, headers: type ? { "content-type": type } : {} });
 
 test("a PDF is not refused", async () => {
   assert.equal(await pdfRefusal(answer("%PDF-1.4", 200, "application/pdf")), null);
+});
+
+test("the slides that went on on the next page are in the answer", () => {
+  assert.deepEqual(continuedIn(new Response("", { headers: { "x-continued-slides": "3,12" } })), [3, 12]);
+  assert.deepEqual(continuedIn(new Response("", { headers: { "x-continued-slides": "" } })), []);
+  assert.deepEqual(continuedIn(new Response("")), []);
 });
 
 test("every other answer to a PDF export has a reason to read, also one the site never wrote", async () => {

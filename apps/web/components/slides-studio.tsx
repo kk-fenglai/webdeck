@@ -23,7 +23,7 @@ import { SiteProblem } from "@/components/studio/site-problem";
 import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
 import { heldText, useLock } from "@/components/studio/use-lock";
 import { useDraft } from "@/components/studio/use-draft";
-import { FitNote } from "@/components/studio/fit-note";
+import { FitNote, PdfNote } from "@/components/studio/fit-note";
 import { SaveNotes } from "@/components/studio/save-notes";
 import { ThemeGrid } from "@/components/theme-grid";
 import { MoreMenu } from "@/components/studio/more-menu";
@@ -168,6 +168,8 @@ export function SlidesStudio(props: StudioProps) {
   const [dragging, setDragging] = useState(false);
   /** A PDF being made, or why the last one was not. */
   const [pdf, setPdf] = useState<"busy" | Message | null>(null);
+  /** The slides that took more than one page of the PDF saved last. */
+  const [continued, setContinued] = useState<number[]>([]);
   /** Why the last request was not started; the sentence is back in the composer. */
   const [refused, setRefused] = useState<Message | null>(null);
   const abort = useRef<AbortController | null>(null);
@@ -513,7 +515,10 @@ export function SlidesStudio(props: StudioProps) {
   });
   const exportPdf = async () => {
     setPdf("busy");
-    setPdf(await savePdf(`/api/decks/${deck.id}/pdf${withSources ? "?sources=1" : ""}`));
+    setContinued([]);
+    const done = await savePdf(`/api/decks/${deck.id}/pdf${withSources ? "?sources=1" : ""}`);
+    setPdf("refused" in done ? done.refused : null);
+    if ("continued" in done) setContinued(done.continued);
   };
 
   const timeline = markFailedTurns(messages);
@@ -596,6 +601,7 @@ export function SlidesStudio(props: StudioProps) {
     whyRefused && <WhyNot key="undo" why={whyRefused} onClose={() => setRefusedWay(null)} />,
     notice && !dialog && <p key="notice" role="status" className="note bg-background">{t(notice.key, notice.vars)}</p>,
     pdf === "busy" && <p key="pdf" role="status" className="note bg-background">{t("正在导出 PDF，通常要几秒，页数多时会久一些…")}</p>,
+    continued.length > 0 && <PdfNote key="continued" slides={continued} onClose={() => setContinued([])} />,
     pdf && pdf !== "busy" && (
       <p key="pdf" role="alert" className="note-warn flex flex-wrap items-center gap-x-3 gap-y-2">
         {sentence(lang, pdf)}

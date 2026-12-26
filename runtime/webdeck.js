@@ -162,6 +162,17 @@
     if (pre) return brief(pre.textContent.trim().split("\n")[0]);
     return brief((e.closest("li,p,h1,h2,h3,h4,h5,h6,blockquote,figcaption") || e).textContent);
   }
+  /** How many letters of a text stand in lines that end above `limit`. */
+  function above(p, limit) {
+    var range = document.createRange(), low = 0, high = p.node.length;
+    range.setStart(p.node, 0);
+    while (low < high) {
+      var mid = (low + high + 1) >> 1;
+      range.setEnd(p.node, mid);
+      if (p.y(range.getBoundingClientRect().bottom) <= limit + 1) low = mid; else high = mid - 1;
+    }
+    return low;
+  }
   /** The topmost thing that ends below `limit`: where it starts, what it is ("line", "picture" or "chart") and a line's text. */
   function firstBelow(s, limit, all) {
     var first = null;
@@ -170,14 +181,7 @@
       var row = p.owner.closest("tr"), top = p.top, what = "line", text;
       if (row) { top = p.y(row.getBoundingClientRect().top); text = named(p.owner); if (!text) what = "picture"; }
       else if (p.node.nodeType === 3) {
-        // how much of the text is above the limit
-        var range = document.createRange(), low = 0, high = p.node.length;
-        range.setStart(p.node, 0);
-        while (low < high) {
-          var mid = (low + high + 1) >> 1;
-          range.setEnd(p.node, mid);
-          if (p.y(range.getBoundingClientRect().bottom) <= limit + 1) low = mid; else high = mid - 1;
-        }
+        var range = document.createRange(), low = above(p, limit);
         text = p.node.data.slice(low);
         range.setStart(p.node, low + text.search(/\S/));
         range.setEnd(p.node, low + text.search(/\S/) + 1);
@@ -200,10 +204,10 @@
     body.classList.add("wd-read");
     var out = fn();
     body.className = was;
-    slides.forEach(function (s, i) { if (at[i]) s.scrollTop = at[i]; });
-    window.scrollTo({ left: x, top: y, behavior: "instant" });
     body.offsetHeight;
     root.classList.remove("wd-measuring");
+    slides.forEach(function (s, i) { if (at[i]) s.scrollTop = at[i]; });
+    window.scrollTo({ left: x, top: y, behavior: "instant" });
     return out;
   }
   /** The slides that do not fit, whatever form the page has now. `below`: the first thing past the foot; `wide`: the text cut off at the sides. */
@@ -214,6 +218,280 @@
         return { slide: i + 1, below: below && { what: below.what, text: below.text }, wide: firstWide(s, all) };
       }).filter(function (u) { return u.below !== null || u.wide !== null; });
     });
+  }
+
+  // ---- printing a slide that does not fit: it goes on on the next page ----
+  // Paper gets copies of the slide, each with what comes next, and the slide itself is left out of print: taking the
+  // copies away undoes it all. A page of its own makes them as it is printed. In a frame that is too late, because the page
+  // around it has to be as high as all of them: there `paper()` makes them ahead and says how many. They show only on paper
+  // of exactly that height, so whatever is printed before the page around has heard of them comes out as the slides do.
+  var framed = window.parent !== window, printed = [], sets = [], lent = [];
+  function drop(set) {
+    set.nodes.forEach(function (n) { n.remove(); });
+    slides.forEach(function (s) { s.classList.remove("wd-paged-" + set.id); });
+  }
+  function giveBack() {
+    lent.splice(0).forEach(function (l) {
+      l.node.replaceWith(l.copy);
+      l.place.replaceWith(l.node);
+      if (l.node.width && l.copy.getContext) l.copy.getContext("2d").drawImage(l.node, 0, 0);
+    });
+  }
+  function unpage() { giveBack(); sets.splice(0).forEach(drop); }
+  function onlyOnPaper(set) {
+    var on = framed ? "print and (height: " + set.pages * H + "px)" : "print";
+    [[on, ".slide.wd-paged-" + set.id], ["not " + on, "html:not(.wd-measuring) .slide." + set.id]].forEach(function (rule) {
+      var css = document.createElement("style");
+      css.media = rule[0];
+      css.textContent = rule[1] + " { display: none !important; }";
+      document.head.appendChild(css);
+      set.nodes.push(css);
+    });
+  }
+  // A box with a background, such as code or a column, reaches lower than its last line, and there it would cover the page number.
+  function boxed(e, css) { return css.display !== "inline" && (css.backgroundImage !== "none" || !/^transparent$|, 0\)$/.test(css.backgroundColor) || parseFloat(css.borderLeftWidth) > 0); }
+  /** How much of the boxes around a line comes below it. */
+  function under(e, page) {
+    for (var sum = 0, out = 0; e !== page; e = e.parentElement) {
+      var css = getComputedStyle(e);
+      if (css.display === "inline") continue;
+      sum += parseFloat(css.paddingBottom) + parseFloat(css.borderBottomWidth);
+      if (boxed(e, css)) out = sum;
+      sum += Math.max(0, parseFloat(css.marginBottom) || 0);
+    }
+    return out;
+  }
+  /** The boxes that reach below `limit`, and by how much. */
+  function lowBoxes(s, limit) {
+    var box = s.getBoundingClientRect(), k = box.width / s.offsetWidth || 1, out = [];
+    each(s.querySelectorAll("*"), function (e) {
+      var by = (e.getBoundingClientRect().bottom - box.top) / k - limit;
+      if (by > 1 && !e.closest("svg,.notes") && boxed(e, getComputedStyle(e)) && !placed(e, s)) out.push({ box: e, by: by });
+    });
+    return out;
+  }
+  /** Ends them at `limit`. Their lines end above it, so only empty room goes. */
+  function trim(low) {
+    low.forEach(function (l) {
+      var table = l.box.closest("table"), height = l.box.offsetHeight - l.by;
+      if (table) { table.style.clipPath = "inset(0 0 " + l.by + "px)"; return; }
+      l.box.style.boxSizing = "border-box";
+      l.box.style.height = height + "px";
+      l.box.style.overflow = "hidden";
+    });
+  }
+  /** On paper a code box gives way when the slide is full, and hides its last lines. */
+  function squeezes(s) {
+    if (!s.querySelector(":scope > pre")) return false;
+    var box = s.getBoundingClientRect(), k = box.width / s.offsetWidth || 1, end = H - parseFloat(getComputedStyle(s).paddingBottom);
+    return Array.prototype.some.call(s.children, function (c) { return (c.getBoundingClientRect().bottom - box.top) / k + parseFloat(getComputedStyle(c).marginBottom) > end + 0.5 && !placed(c, s); });
+  }
+  /** Makes the pages of every slide that does not fit; `printed` says which those are and how many pages each takes. */
+  function makePages() {
+    var set = { id: "wd-set" + Date.now(), nodes: [], pages: slides.length };
+    laidOut(function () {
+      // a slide that fits, but whose box does not, is one page
+      var long = slides.map(function (s) { return !!firstBelow(s, foot(s), fromTop(s)); });
+      printed = slides.filter(function (s, i) { return long[i] || squeezes(s) || lowBoxes(s, foot(s)).length; }).map(function (s) {
+        var limit = foot(s), top = head(s).top, pages = [firstPage(s, set)], more = long[slides.indexOf(s)];
+        // what fits begins as low as on the slide, which may be centred
+        var now = head(pages[0]), by = more || !now.node ? 0 : top - now.top;
+        if (Math.abs(by) > 0.5) now.node.style.marginTop = parseFloat(getComputedStyle(now.node).marginTop) + by + "px";
+        function cut(n) { var next = more && pages.length < 99 && goOn(pages[n], limit); if (next) pages.splice(n + 1, 0, next); }
+        for (var n = 0; n < pages.length; n++) {
+          cut(n);
+          if (ownWidths(pages[n])) cut(n);
+          trim(lowBoxes(pages[n], limit));
+          set.nodes.push(pages[n]);
+        }
+        set.pages += n - 1;
+        return { slide: slides.indexOf(s) + 1, pages: n };
+      });
+      // before the reader is put back where they were: until then the page has another height
+      if (framed) giveBack();
+      if (printed.length) onlyOnPaper(set);
+    });
+    sets.push(set);
+    return set;
+  }
+  /** In a frame: makes the pages ahead and says how high paper has to be, in pages. */
+  function paper() {
+    var old = sets.splice(0), set = makePages();
+    // the page around may be printed before it hears of the new number, so pages for the old one stay a moment longer
+    old.forEach(function (o) { if (o.pages === set.pages) drop(o); else setTimeout(drop, 1000, o); });
+    return set.pages;
+  }
+  // Columns stay as wide as they are on the slide, whatever a page has of it. When a wide table goes to the next page, what
+  // stays would break into other lines, and they would end below the paper. Columns that reach past the side of the paper are
+  // made to fit first. A page on which something then sticks out takes the widths its own content asks for.
+  function roomIn(e) { var css = getComputedStyle(e); return e.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight); }
+  function keepWidths(e, widths, all, room) {
+    if (all > room + 1) {
+      e.setAttribute("data-wd-wide", "");
+      // the widest give way
+      var left = room, most = 0;
+      widths.slice().sort(function (a, b) { return a - b; }).forEach(function (w, i) { most = Math.min(w, left / (widths.length - i)); left -= most; });
+      widths = widths.map(function (w) { return Math.min(w, most); });
+      all = room;
+    }
+    if (e.tagName !== "TABLE") { e.style.gridTemplateColumns = widths.map(function (w) { return w + "px"; }).join(" "); return; }
+    e.style.width = all + "px";
+    e.style.tableLayout = "fixed";
+    each(e.rows[0].cells, function (c, k) { c.style.width = widths[k] + "px"; });
+  }
+  function keepTable(table, from, room) { keepWidths(table, Array.from(from.rows[0].cells, function (c) { return c.offsetWidth; }), from.offsetWidth, room); }
+  function keepTracks(page, from, fit) {
+    var css = getComputedStyle(from), tracks = css.gridTemplateColumns.split(" ").map(parseFloat), all = tracks.reduce(function (a, w) { return a + w; }, 0);
+    keepWidths(page, tracks, all, fit ? roomIn(from) - (tracks.length - 1) * (parseFloat(css.columnGap) || 0) : all);
+  }
+  /** Whether the page got other widths. */
+  function ownWidths(page) {
+    function out(e) { return e.scrollWidth > e.clientWidth + 1; }
+    function wide(e, inside) { return e.hasAttribute("data-wd-wide") && Array.prototype.some.call(e.querySelectorAll(inside), out); }
+    var tables = Array.prototype.filter.call(page.querySelectorAll("table"), function (t) { return wide(t, "th, td, pre"); });
+    tables.forEach(function (t) {
+      t.style.width = t.style.tableLayout = "";
+      each(t.rows[0].cells, function (c) { c.style.width = ""; });
+      keepTable(t, t, Infinity);
+    });
+    if (!wide(page, ".col, .col pre")) return tables.length > 0;
+    page.style.gridTemplateColumns = "";
+    keepTracks(page, page);
+    return true;
+  }
+  /** The first thing on a slide or page, and how far down it begins. */
+  function head(s) {
+    var e = Array.prototype.filter.call(s.children, function (c) { return c.offsetHeight && !placed(c, s); })[0];
+    return { node: e, top: e ? (e.getBoundingClientRect().top - s.getBoundingClientRect().top) / (s.getBoundingClientRect().width / s.offsetWidth || 1) : 0 };
+  }
+  function firstPage(s, set) {
+    // a playing film would stop
+    var page = s.cloneNode(true), tables = page.querySelectorAll("table"), kinds = framed ? "img,canvas" : "img,canvas,video", copies = page.querySelectorAll(kinds);
+    each(s.querySelectorAll("table"), function (t, i) { if (t.rows.length && t.offsetWidth) keepTable(tables[i], t, headOf(t) ? Infinity : roomIn(t.parentNode)); });
+    if (s.classList.contains("split")) keepTracks(page, s, true);
+    Array.from(page.classList).forEach(function (c) { if (/^wd-/.test(c)) page.classList.remove(c); });
+    page.classList.add("wd-page", set.id);
+    s.parentNode.insertBefore(page, s.nextSibling);
+    // a copy of a picture may still have to load, and a copied canvas is empty: the real one stands in while this is measured
+    each(s.querySelectorAll(kinds), function (node, i) {
+      var place = document.createComment("");
+      node.replaceWith(place);
+      copies[i].replaceWith(node);
+      lent.push({ node: node, place: place, copy: copies[i] });
+    });
+    each(page.querySelectorAll(".notes"), function (e) { e.remove(); });
+    s.classList.add("wd-paged-" + set.id);
+    return page;
+  }
+  /** Moves what is below `limit` to a new page behind this one; null when there is nothing. Columns go on side by side. */
+  function goOn(page, limit) {
+    var all = parts(page), cols = Array.prototype.filter.call(page.children, function (c) { return c.classList.contains("col"); });
+    all.forEach(function (p) { p.limit = limit - under(p.owner, page); });
+    var over = all.filter(function (p) { return p.bottom > p.limit + 1 && !placed(p.owner, page); });
+    if (!over.length) return null;
+    if (over.some(function (p) { return !cols.some(function (c) { return c.contains(p.node); }); })) cols = [];
+    var next = page.cloneNode(false), moved = false;
+    next.style.counterIncrement = "none";
+    (cols.length ? cols : [page]).forEach(function (flow) {
+      var rest = takeRest(flow, page, all, limit), to = next;
+      if (cols.length) { to = flow.cloneNode(false); if (!rest) to.style.visibility = "hidden"; next.appendChild(to); }
+      if (rest) { to.appendChild(rest); moved = true; }
+    });
+    if (!moved) return null;
+    page.parentNode.insertBefore(next, page.nextSibling);
+    return next;
+  }
+  var HEADING = /^H[1-6]$/;
+  function headOf(table) {
+    var row = table.rows[0];
+    return row && !row.querySelector("td") ? row : null;
+  }
+  /** Takes out of `flow` what goes to the next page, cut between lines, rows, items and pictures. */
+  function takeRest(flow, page, all, limit) {
+    var mine = all.filter(function (p) { return flow.contains(p.node) && !placed(p.owner, page); });
+    var p = mine.filter(function (p) { return p.bottom > p.limit + 1; })[0];
+    if (!p) return null;
+    function comesBefore(node) { return function (q) { return !node.contains(q.node) && !!(q.node.compareDocumentPosition(node) & 4); }; }
+    // a head without rows, or a list without items, does not stay behind
+    function outermost(node) {
+      while (node.parentNode !== flow && !mine.some(function (q) { return node.parentNode.contains(q.node) && comesBefore(node)(q) && !inHead(q); })) node = node.parentNode;
+      return node;
+    }
+    function inHead(q) { var row = q.owner.closest("tr"); return !!row && row === headOf(row.closest("table")); }
+    var solid = p.owner.closest("tr"), range = document.createRange(), at = 0;
+    if (solid && inHead(p)) solid = solid.closest("table");
+    else if (solid) solid = spanned(solid);
+    else solid = p.owner.closest("figure") || (p.node.nodeType === 3 ? null : p.node);
+    var unit = outermost(solid || p.owner.closest("li,h1,h2,h3,h4,h5,h6") || p.node);
+    var lead = mine.some(function (q) { return comesBefore(unit)(q) && !q.owner.closest("h1,h2,h3,h4,h5,h6"); });
+    if (solid && !lead) {
+      var box = solid.getBoundingClientRect(), tall = p.y(box.bottom) - p.y(unit.getBoundingClientRect().top);
+      // higher than a page by itself: made smaller, and what comes after it goes on
+      if (tall > limit - parseFloat(getComputedStyle(page).paddingTop) || !all.some(comesBefore(unit))) {
+        range.setStartAfter(solid);
+        range.setEndAfter(flow.lastChild);
+        var after = mine.some(function (q) { return !solid.contains(q.node) && !comesBefore(solid)(q); }) ? cutOff(range, flow) : null;
+        shrink(solid, flow, page, limit);
+        return after;
+      }
+    }
+    if (!solid && (!lead || unit === p.node || unit.nodeType === 3)) {
+      at = above(p, p.limit);
+      if (p.owner.closest("pre")) { if (at && p.node.data.charAt(at) === "\n") at++; }
+      else while (at && /\s/.test(p.node.data.charAt(at))) at++;
+    }
+    if (at) range.setStart(p.node, at);
+    else {
+      for (var start = unit; start.previousElementSibling && HEADING.test(start.previousElementSibling.tagName) && all.some(comesBefore(start.previousElementSibling)); ) start = start.previousElementSibling;
+      range.setStartBefore(start);
+    }
+    range.setEndAfter(flow.lastChild);
+    return cutOff(range, flow);
+  }
+  // A cell over several rows keeps them together: the row where they begin.
+  function spanned(row) {
+    var rows = row.parentNode.rows || row.closest("table").rows, i = Array.prototype.indexOf.call(rows, row);
+    for (var k = 0; k < i; k++) if (Array.prototype.some.call(rows[k].cells, function (c) { return k + c.rowSpan > i; })) return rows[k];
+    return row;
+  }
+  // What is cut through is on both pages. There a table has its head again, a list counts on, and an item that goes on is no new item.
+  function cutOff(range, flow) {
+    var here = range.startContainer, cut = [];
+    for (; here !== flow; here = here.parentNode) if (here.nodeType === 1) cut.unshift(here);
+    var rest = range.extractContents(), to = rest;
+    cut.forEach(function (from) {
+      to = to.firstElementChild;
+      if (from.tagName === "TABLE" && headOf(from)) {
+        var head = from.tHead || headOf(from);
+        to.insertBefore(head.cloneNode(true), to.firstChild);
+        to = { firstElementChild: to.children[1] };
+      } else if (from.tagName === "TABLE") {
+        // the widths stand in the first row, and here that is another one
+        each(from.rows[0].cells, function (c, k) { if (to.rows[0].cells[k]) to.rows[0].cells[k].style.width = c.style.width; });
+      } else if (/^[OU]L$/.test(from.tagName)) {
+        var n = from.querySelectorAll(":scope > li:not(.wd-cont)").length;
+        if (from.tagName === "OL") to.start = from.start + n;
+        to.style.counterReset = getComputedStyle(from).counterReset.replace(/-?\d+/g, function (at) { return +at + n; });
+      } else if (/^(LI|BLOCKQUOTE)$/.test(from.tagName)) to.classList.add("wd-cont");
+    });
+    return rest;
+  }
+  function shrink(unit, flow, page, limit) {
+    var box = unit, wide = unit.tagName === "TR" || unit.tagName === "TABLE";
+    while (box.parentNode !== flow) box = box.parentNode;
+    var was = box.getBoundingClientRect(), k = page.getBoundingClientRect().width / page.offsetWidth || 1, width = box.offsetWidth;
+    var centred = getComputedStyle(page).alignItems === "center";
+    function fits() { return !parts(page).some(function (p) { return box.contains(p.node) && p.bottom + under(p.owner, page) > limit + 1; }); }
+    function size(z, w) {
+      box.style.transform = "none";
+      if (w) { box.style.maxWidth = "none"; box.style.width = w + "px"; }
+      box.style.transformOrigin = "0 0";
+      box.style.transform = "translateX(" + ((was.left - box.getBoundingClientRect().left) / k + (centred ? (width - box.offsetWidth * z) / 2 : 0)) + "px) scale(" + z + ")";
+    }
+    // smaller letters need fewer lines, so a row first gets more room for them
+    for (var z = 0.95; wide && z > 0.3; z -= 0.05) { size(z, width / z); if (fits()) return; }
+    size(1, width);
+    for (z = 0.95; z > 0.02; z *= 0.95) { size(z); if (fits()) return; }
   }
 
   // ---- presenting a slide that does not fit: it scrolls ----
@@ -346,6 +624,7 @@
         if (i === 0 && tones[0] === "cover") f.appendChild(el("div", "wd-hint"));
       } else if (m === "present" && framed) {
         deck.insertBefore(s, parent);
+        each(parent.querySelectorAll(":scope > .wd-page"), function (p) { deck.insertBefore(p, parent); });
         parent.remove();
       }
     });
@@ -528,13 +807,14 @@
     if (n && n - 1 !== index) jump(n - 1);
   });
   // paper shows a slide from its top, and the presentation goes on where it was
-  var printed = null;
+  var left = null;
   window.addEventListener("beforeprint", function () {
     body.classList.remove("wd-show-notes");
-    printed = { slide: slides[index], at: slides[index].scrollTop };
-    printed.slide.scrollTop = 0;
+    left = { slide: slides[index], at: slides[index].scrollTop };
+    left.slide.scrollTop = 0;
+    if (!framed) { unpage(); makePages(); }
   });
-  window.addEventListener("afterprint", function () { if (printed) printed.slide.scrollTop = printed.at; printed = null; });
+  window.addEventListener("afterprint", function () { if (!framed) unpage(); if (left) left.slide.scrollTop = left.at; left = null; });
 
   deck.addEventListener("scroll", function () { if (mode === "present") showBelow(); }, { capture: true, passive: true });
   // A font or a picture that arrives late changes how much there is. Those that arrive together are measured once, and not
@@ -559,7 +839,8 @@
   setMode(params.get("mode") || (pinned && pinned.content) || "web");
 
   window.webdeck = {
-    next: next, prev: prev, go: function (i) { jump(i - 1); }, setMode: setMode, unfit: unfit,
+    next: next, prev: prev, go: function (i) { jump(i - 1); }, setMode: setMode, unfit: unfit, paper: paper,
+    get printed() { return printed; },
     get index() { return index + 1; }, get total() { return slides.length; }, get mode() { return mode; }
   };
   window.dispatchEvent(new CustomEvent("webdeck:ready"));

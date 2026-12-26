@@ -108,7 +108,7 @@ async function look(at, html, list, { width, height, mode, online }) {
 
 /** The PDF the site exports: Chromium leaves out the characters a drawing cuts off, so what its text lacks was cut. */
 async function print(at, html, list) {
-  const bytes = await renderPdf(html);
+  const { pdf: bytes } = await renderPdf(html);
   if (shots) writeFileSync(join(shots, `${at.replace(/\W+/g, "-")}.pdf`), bytes);
   const doc = await getDocumentProxy(new Uint8Array(bytes));
   if (doc.numPages !== list.length) problems.push(`${at}: ${doc.numPages} pages for ${list.length} slides`);

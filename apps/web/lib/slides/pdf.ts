@@ -34,10 +34,11 @@ const LOAD_MS = 20_000;
 export type PictureLoader = (url: string) => Promise<{ data: Uint8Array; type: string | null } | null>;
 
 /**
- * Prints a deck's HTML: one 16:9 page per slide, selectable text, clickable links. The browser runs beside the server,
+ * Prints a deck's HTML: 16:9 pages, selectable text, clickable links. The browser runs beside the server,
  * inside its network, and the HTML is a person's: every request is refused but the fonts, and pictures come from `picture`.
+ * A slide that does not fit goes on on further pages: `continued` names those slides, from 1.
  */
-export async function renderPdf(html: string, picture: PictureLoader): Promise<Uint8Array> {
+export async function renderPdf(html: string, picture: PictureLoader): Promise<{ pdf: Uint8Array; continued: number[] }> {
   const browser = await launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
@@ -63,7 +64,9 @@ export async function renderPdf(html: string, picture: PictureLoader): Promise<U
     await page.evaluate(() => (window as unknown as { webdeck?: { setMode: (m: string) => void } }).webdeck?.setMode("read"));
     await page.emulateMedia({ media: "print" });
     await page.evaluate(() => document.fonts.ready.then(() => {}));
-    return await page.pdf({ width: "1280px", height: "720px", printBackground: true, preferCSSPageSize: true, margin: { top: "0", right: "0", bottom: "0", left: "0" } });
+    const pdf = await page.pdf({ width: "1280px", height: "720px", printBackground: true, preferCSSPageSize: true, margin: { top: "0", right: "0", bottom: "0", left: "0" } });
+    const continued = await page.evaluate(() => (window as unknown as { webdeck?: { printed: { slide: number; pages: number }[] } }).webdeck?.printed.filter((s) => s.pages > 1).map((s) => s.slide) ?? []);
+    return { pdf, continued };
   } finally {
     await browser.close();
   }
