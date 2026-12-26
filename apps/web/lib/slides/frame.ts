@@ -35,8 +35,9 @@ else if(h&&!/^javascript:/i.test(a.href)){a.setAttribute("target","_blank");a.se
 /** Last in the framed document, after the runtime: tells the page around it what a reader does, and takes the slide to go to. */
 const FRAMED_END = `<script>(function(){
 var last="",most=0;
+// The first one says whether keys arrive here. Chrome runs this document in a process of its own, and the focus given before it was there is lost.
 function post(m){parent.postMessage(m,"*")}
-function state(){var w=window.webdeck;if(!w)return;var m={type:"wd:state",slide:w.index,total:w.total,mode:w.mode},k=JSON.stringify(m);if(k!==last){last=k;post(m)}}
+function state(){var w=window.webdeck;if(!w)return;var m={type:"wd:state",slide:w.index,total:w.total,mode:w.mode},k=JSON.stringify(m);if(k!==last){if(!last)m.focus=document.hasFocus();last=k;post(m)}}
 try{var mode=JSON.parse(window.name).mode;if(mode&&window.webdeck)window.webdeck.setMode(mode)}catch(e){}
 state();
 addEventListener("webdeck:slidechange",state);
@@ -81,7 +82,12 @@ var before=window.webdeck&&window.webdeck.index;
 window.webdeck={index:d.slide,mode:d.mode};
 slides=d.total;document.documentElement.style.setProperty("--wd-slides",slides);
 if(location.hash!=="#/"+d.slide)history.replaceState(null,"","#/"+d.slide);
-if(!ready){ready=true;tell("webdeck:ready")}else if(before!==d.slide)tell("webdeck:slidechange",{index:d.slide-1})
+if(!ready){
+ready=true;
+// Given again only where it is missing: taking it from slides that have it would make the pages for paper as the page opens. A control out here that the reader is in keeps it.
+if(d.focus===false&&(document.activeElement===f||document.activeElement===document.body)){f.blur();f.focus()}
+tell("webdeck:ready")
+}else if(before!==d.slide)tell("webdeck:slidechange",{index:d.slide-1})
 }
 window.addEventListener("message",function(e){
 var d=e.data;if(e.source!==f.contentWindow||!d||typeof d!=="object")return;

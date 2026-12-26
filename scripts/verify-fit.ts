@@ -9,7 +9,7 @@ import { createRequire } from "node:module";
 import type { Page } from "playwright-core";
 import { buildDeck, type DeckData } from "../packages/deck/src/index.ts";
 import { protectHtml } from "../apps/web/lib/slides/sharing.ts";
-import { exported, inFrame, PAPER, paper } from "./verify-fit-paper.ts";
+import { exported, inFrame, unclicked, PAPER, paper } from "./verify-fit-paper.ts";
 
 const root = new URL("..", import.meta.url);
 const { chromium } = createRequire(new URL("apps/web/package.json", root))("playwright-core") as typeof import("playwright-core");
@@ -138,6 +138,7 @@ const browser = await chromium.connect(server.wsEndpoint());
 const problems: string[] = [], started = Date.now();
 const rest = [
   { name: "public page", run: () => inFrame(browser, (md) => deckOf(md, "light")) },
+  { name: "public page", run: () => unclicked((md) => deckOf(md, "light")) },
   { name: "export", run: () => exported(protectHtml(deckOf(PAPER, "signal"), { viewOnly: false, watermark: { name: "Ann Lin", date: "2031-05-06" } })) },
 ];
 const queue = [...slugs];
