@@ -149,4 +149,26 @@ for (const kind of ["slides", "page"] as const) {
     await space(kind, false);
     assert.match((await opened(kind)).text(), /Visibility/, "a company of one keeps it");
   });
+
+  test(`${kind}: alone in one's own space, what everyone may see can always be taken back, and the choice stays until the window is closed`, async () => {
+    await space(kind, true);
+    await db.update(decks).set({ visibility: "org" });
+    const tab = await opened(kind);
+    assert.match(tab.text(), /Visibility/, "the choice is there");
+    const choose = async (name: string, saved: string) => {
+      const chosen = () => tab.text().includes("Visibility") && tab.attr(name, "aria-checked") === true && !tab.disabled(name);
+      await actAs("lin", async () => { await tab.press(name); await answered(tab, chosen); });
+      assert.equal((await db.select().from(decks))[0].visibility, saved);
+      assert.match(tab.text(), /Visibility/, `the choice is still there after ${name}`);
+      assert.deepEqual(["Department space", "Private", "Whole company"].filter((n) => tab.attr(n, "aria-checked")), [name]);
+    };
+    await choose("Private", "private");
+    await choose("Whole company", "org");
+    await choose("Department space", "inherit");
+    await choose("Private", "private");
+    await tab.closeWindow();
+    await actAs("lin", async () => { await tab.press("Share"); await answered(tab, () => /Company admins/.test(tab.text())); });
+    assert.match(tab.text(), /lin.*Company admins/);
+    assert.doesNotMatch(tab.text(), /Visibility/, "opened again, there is nobody to choose for");
+  });
 }

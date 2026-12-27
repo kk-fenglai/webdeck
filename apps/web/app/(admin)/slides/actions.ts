@@ -371,7 +371,7 @@ export async function deleteReport(deckId: string): Promise<ActionResult<null>> 
 export type Principal = { kind: "user" | "department" | "role"; id: string };
 export type Visibility = "inherit" | "private" | "org";
 export type ShareState = {
-  /** Null in a personal space with nobody else and no department: there is nobody to choose for. */
+  /** Null in a personal space with nobody else and no department: there is nobody to choose for. What everyone may see can still be taken back. */
   visibility: Visibility | null;
   grants: { id: string; kind: Principal["kind"]; principalId: string; name: string; level: Level }[];
   inherited: InheritedRow[];
@@ -415,7 +415,7 @@ async function shareState(org: Membership["org"], deck: typeof decks.$inferSelec
     "role:admin": ROLE_NAMES.admin, "role:rep": ROLE_NAMES.rep,
   };
   return {
-    visibility: others ? deck.visibility : null,
+    visibility: others || deck.visibility === "org" ? deck.visibility : null,
     grants: rows.map((r) => ({ id: r.id, kind: r.principalKind, principalId: r.principalId, name: names[`${r.principalKind}:${r.principalId}`] ?? "—", level: r.level })),
     inherited: inheritedAccess({ visibility: deck.visibility, department: dept?.name ?? null, space, owner: owner?.name || owner?.email || "" }),
   };

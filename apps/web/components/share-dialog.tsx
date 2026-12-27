@@ -82,13 +82,14 @@ function ShareBody({ deckId, access, link }: { deckId: string; access: ReportAcc
 
   const shown = canAdd && query.trim() ? results : [];
 
-  const run = async (fn: () => Promise<ActionResult<ShareState>>) => {
+  /** A choice that was there stays until the window is closed, also when what was `picked` leaves nobody to choose for. */
+  const run = async (fn: () => Promise<ActionResult<ShareState>>, picked?: Visibility) => {
     setBusy(true);
     setFailed(false);
     setError(null);
     try {
       const r = await fn();
-      if (r.ok) setState(r.value); else setError(r.error);
+      if (r.ok) setState((was) => ({ ...r.value, visibility: r.value.visibility ?? picked ?? was?.visibility ?? null })); else setError(r.error);
     } catch { setFailed(true); } finally { setBusy(false); }
   };
   const field = "h-9 rounded-full border border-line-strong bg-background px-3 text-sm outline-none disabled:opacity-45";
@@ -131,7 +132,7 @@ function ShareBody({ deckId, access, link }: { deckId: string; access: ReportAcc
         <div className="lang w-max max-w-full" role="radiogroup" aria-label={t("可见范围")}>
           {VISIBILITY.map(([v, name]) => (
             <button key={v} type="button" role="radio" aria-checked={state.visibility === v} disabled={!canManage || busy}
-              onClick={() => run(() => setVisibility(deckId, v))} className="disabled:cursor-not-allowed">{t(name)}</button>
+              onClick={() => run(() => setVisibility(deckId, v), v)} className="disabled:cursor-not-allowed">{t(name)}</button>
           ))}
         </div>
       </section>}
