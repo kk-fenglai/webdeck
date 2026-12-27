@@ -7,7 +7,7 @@ import { sendEmail, type SendEnds } from "@/lib/email";
 import { logFailure, withCode } from "@/lib/errors";
 import { mailHtml, mailLink, oneLine, robotLink, robotText } from "@/lib/markup";
 import { appUrl } from "@/lib/urls";
-import { postRobot, robotAddress, robotTarget } from "@/lib/webhook";
+import { postRobot, robotAddress, robotTarget, WRONG_ADDRESS } from "@/lib/webhook";
 
 export type NotifyKind = "first_open" | "repeat_open" | "click";
 
@@ -19,9 +19,9 @@ const COUNTRY: Record<string, string> = { DE: "德国", US: "美国", GB: "英�
 export const countryName = (c?: string | null) => (c ? COUNTRY[c] ?? c : "未知地区");
 const SOURCE: Record<string, string> = { wa: "WhatsApp", em: "邮件", qr: "二维码", ref: "外部链接", direct: "直接打开" };
 
-/** An alert's record: why it failed, or null, and then the log gets the channel and the code. One that may have arrived is recorded as failed too, with the reason telling them apart. */
+/** An alert's record: why it failed, or null. A service that refused it or did not answer goes to the log too, by channel and code; an address that was not even tried is its owner's to see to. One that may have arrived is recorded as failed too, with the reason telling them apart. */
 function recordOf(kind: Channel["type"]): SendEnds<string | null> {
-  const failed = (why: string) => { logFailure("visit alert", withCode(new Error("not sent, or may not have been"), why), { kind }); return alertReason(why); };
+  const failed = (why: string) => { if (why !== WRONG_ADDRESS) logFailure("visit alert", withCode(new Error("not sent, or may not have been"), why), { kind }); return alertReason(why); };
   return { sent: () => null, notSent: failed, unsure: failed };
 }
 
