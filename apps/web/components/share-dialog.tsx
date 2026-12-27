@@ -2,9 +2,10 @@
 import { useEffect, useState } from "react";
 import { Share2 } from "lucide-react";
 import { useLang, useT } from "@/components/i18n";
+import { PublicLink } from "@/components/public-link";
 import { Dialog } from "@/components/studio/dialog";
 import { can } from "@/lib/slides/permissions-core";
-import { grantableLevels, LEVEL_NAMES, type InheritedRow } from "@/lib/slides/sharing";
+import { grantableLevels, LEVEL_NAMES, publishProblem, type InheritedRow } from "@/lib/slides/sharing";
 import type { DocDefaults, Level, SpaceSettings } from "@/lib/slides/types";
 import { grant, loadShare, revoke, searchCollaborators, setVisibility, type ActionResult, type Principal, type ShareState, type Visibility } from "@/app/(admin)/slides/actions";
 import { sentence, type Message } from "@/lib/i18n/errors";
@@ -15,13 +16,16 @@ const VISIBILITY: [Visibility, string][] = [["inherit", "继承部门空间"], [
 
 type Result = Principal & { name: string; detail: string };
 
+/** The link customers open, for who may publish. `notNow`: why the publish window cannot be used at the moment. */
+export type ShareLink = { url: string | null; expired: boolean; notNow: string | null; onPublish: () => void };
+
 /**
- * The share dialog (spec 6.9): add people, departments or roles at a level, choose the visibility, and see who has
- * access and where it comes from. The public link lives in the publish dialog. What is enabled follows `can()` only;
- * every action is checked again on the server.
+ * The share dialog (spec 6.9): the public link, or the way to the publish dialog that makes one; add people, departments
+ * or roles at a level, choose the visibility, and see who has access and where it comes from. What is enabled follows
+ * `can()` only; every action is checked again on the server.
  */
-export function ShareDialog({ deckId, access, open, onOpenChange }: {
-  deckId: string; access: ReportAccess;
+export function ShareDialog({ deckId, access, link, open, onOpenChange }: {
+  deckId: string; access: ReportAccess; link: ShareLink;
   open: boolean; onOpenChange: (open: boolean) => void;
 }) {
   const t = useT();
@@ -33,13 +37,27 @@ export function ShareDialog({ deckId, access, open, onOpenChange }: {
         <span>{t("分享")}</span>
       </button>
       <Dialog open={open} onClose={() => onOpenChange(false)} title={t("分享")}>
-        <ShareBody deckId={deckId} access={access} />
+        <ShareBody deckId={deckId} access={access} link={link} />
       </Dialog>
     </>
   );
 }
 
-function ShareBody({ deckId, access }: { deckId: string; access: ReportAccess }) {
+function LinkSection({ access, link }: { access: ReportAccess; link: ShareLink }) {
+  const t = useT();
+  const { lang } = useLang();
+  if (link.url && !link.expired) return <PublicLink url={link.url} />;
+  const problem = publishProblem(access.level, false, access);
+  const why = problem ? sentence(lang, problem) : link.notNow;
+  return (
+    <section className="space-y-3">
+      <p>{why ?? t(link.expired ? "链接已过期" : "发布后得到一个短链接和二维码，复制到 WhatsApp 或邮件里就能发。")}</p>
+      {!why && <button type="button" onClick={link.onPublish} className="btn-primary h-9 px-4">{t("发布")}</button>}
+    </section>
+  );
+}
+
+function ShareBody({ deckId, access, link }: { deckId: string; access: ReportAccess; link: ShareLink }) {
   const t = useT();
   const { lang } = useLang();
   const ctx = { docDefaults: access.docDefaults, space: access.space };
@@ -84,6 +102,7 @@ function ShareBody({ deckId, access }: { deckId: string; access: ReportAccess })
 
   return (
     <div className="space-y-6 px-5 py-4 text-sm">
+      {can(access.level, "edit", ctx) && <LinkSection access={access} link={link} />}
       <section className="space-y-2">
         <div className="font-semibold">{t("添加协作者")}</div>
         <div className="flex gap-2">
@@ -107,15 +126,15 @@ function ShareBody({ deckId, access }: { deckId: string; access: ReportAccess })
         )}
       </section>
 
-      <section className="space-y-2">
+      {state?.visibility && <section className="space-y-2">
         <div className="font-semibold">{t("可见范围")}</div>
         <div className="lang w-max max-w-full" role="radiogroup" aria-label={t("可见范围")}>
           {VISIBILITY.map(([v, name]) => (
-            <button key={v} type="button" role="radio" aria-checked={state?.visibility === v} disabled={!canManage || busy || !state}
+            <button key={v} type="button" role="radio" aria-checked={state.visibility === v} disabled={!canManage || busy}
               onClick={() => run(() => setVisibility(deckId, v))} className="disabled:cursor-not-allowed">{t(name)}</button>
           ))}
         </div>
-      </section>
+      </section>}
 
       <section className="space-y-2">
         <div className="font-semibold">{t("有权限的人")}</div>
