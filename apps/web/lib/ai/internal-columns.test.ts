@@ -214,7 +214,7 @@ test("a PDF: an internal field the model returned empty blots out none of the ot
 
 test("a column is added back alone, never as the price, and the file's cards wait for approval again", async () => {
   const id = await upload(await csv("型号,内部成本价(USD),毛利率,售价(USD)\nVB-500,2.83,35%,4.35\nVB-600,2.99,33%,4.99\n"));
-  await act(actions.approveAll, { fileId: id });
+  await act(actions.approveAll, { cards: (await cardsOf(id)).map((c) => c.id).join() });
   assert.deepEqual((await cardsOf(id)).map((c) => c.approved), [true, true]);
 
   await act(actions.addColumnBack, { fileId: id, column: "内部成本价(USD)" });
@@ -245,9 +245,10 @@ test("approving all leaves the cards with internal details, new and old, until t
   const approved = async () => (await db.select().from(productCards).orderBy(productCards.model)).filter((c) => c.approved).map((c) => c.model);
   const before = await db.select().from(productCards).orderBy(productCards.model);
 
-  await act(actions.approveAll, {});
+  const cards = before.map((c) => c.id).join();
+  await act(actions.approveAll, { cards });
   assert.deepEqual(await approved(), ["A-PLAIN"]);
-  await act(actions.approveAll, { internal: "1" });
+  await act(actions.approveAll, { cards, internal: "1" });
   assert.deepEqual(await approved(), ["A-PLAIN", "B-OLD-SPEC", "C-OLD-PRICE", "D-OLD-NOTE"]);
   const now = await db.select().from(productCards).orderBy(productCards.model);
   assert.deepEqual(now.map((c) => [c.specs, c.priceRange]), before.map((c) => [c.specs, c.priceRange]), "the cards themselves are left as they were");
