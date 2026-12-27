@@ -157,8 +157,8 @@ export const GUIDES: Guide[] = [
       {
         title: { zh: "新建这个月的汇报", en: "Create this month's report" },
         body: {
-          zh: "点左侧的[[新建工程]]，写名称，选部门。[[时间段]]会按部门的周期填好当月，做上个月的就改一下。汇报用新建的人的界面语言写：界面是中文就写中文，是英文就写英文。",
-          en: "Click [[新建工程]] on the left, give it a name and choose the department. [[时间段]] is filled in with the current month from the cadence. Change it if you are reporting on last month. The report is written in the interface language of the person who creates it, English or Chinese.",
+          zh: "点左侧[[我的工程]]右边的[[+ 新建]]，写名称，选部门。[[时间段]]会按部门的周期填好当月，做上个月的就改一下。汇报用新建的人的界面语言写：界面是中文就写中文，是英文就写英文。",
+          en: "Click [[+ 新建]] beside [[我的工程]] on the left, give it a name and choose the department. [[时间段]] is filled in with the current month from the cadence. Change it if you are reporting on last month. The report is written in the interface language of the person who creates it, English or Chinese.",
         },
       },
       {
@@ -305,8 +305,8 @@ export const GUIDES: Guide[] = [
       {
         title: { zh: "新建工程，选部门和季度", en: "Create it under the department and quarter" },
         body: {
-          zh: "点[[新建工程]]，名称写“第三季度销售汇报”，部门选销售部，[[时间段]]填 2026-Q3。部门还没建的话，先请管理员在[[部门与汇报权限]]里添加，周期选[[每季度]]。",
-          en: "Click [[新建工程]], name it “Q3 sales report”, choose the sales department and set [[时间段]] to 2026-Q3. If the department does not exist yet, ask an admin to add it under [[部门与汇报权限]] with the cadence [[每季度]].",
+          zh: "点左侧[[我的工程]]右边的[[+ 新建]]，名称写“第三季度销售汇报”，部门选销售部，[[时间段]]填 2026-Q3。部门还没建的话，先请管理员在[[部门与汇报权限]]里添加，周期选[[每季度]]。",
+          en: "Click [[+ 新建]] beside [[我的工程]] on the left, name it “Q3 sales report”, choose the sales department and set [[时间段]] to 2026-Q3. If the department does not exist yet, ask an admin to add it under [[部门与汇报权限]] with the cadence [[每季度]].",
         },
       },
       {

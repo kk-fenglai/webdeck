@@ -1,9 +1,10 @@
 import type { T } from "@/lib/i18n/core";
 import type { DeckKind } from "@/lib/kinds";
+import type { Why } from "@/lib/slides/permissions";
 
 export type ProjectCard = {
   id: string; kind: DeckKind; title: string; theme: string; lang: string;
-  updatedAt: Date; ownerId: string; ownerName: string;
+  updatedAt: Date; ownerId: string; ownerName: string; ownerLeft: boolean; why: Why;
   departmentId: string | null; department: string | null; period: string | null; submitted: boolean;
   published: boolean; opens: number;
 };
@@ -21,9 +22,36 @@ export function selectProjects(cards: ProjectCard[], view: ProjectView, me: stri
 
 export const projectKindLabel = (card: Pick<ProjectCard, "kind">): string => (card.kind === "page" ? "自由页面" : "幻灯片");
 
-/** Filed work shows its department, period and whether it was submitted; anything else, whether its link is out. */
+/** What each list is called, what stands over the box in it, and what it says while it is empty. */
+export const PROJECT_VIEWS: Record<ProjectView, { name: string; heading: string; empty: string }> = {
+  recent: { name: "最近", heading: "今天要做什么？", empty: "还没有工程。在上面说一句要做什么。" },
+  mine: { name: "我的工程", heading: "我的工程", empty: "你还没有自己的工程。在上面说一句要做什么。" },
+  shared: { name: "分享给我的", heading: "分享给我的", empty: "还没有人分享工程给你。" },
+};
+
+export const emptyWords = (view: ProjectView, filter: ProjectFilter): string => (Object.keys(filter).length > 0 ? "没有符合条件的工程。" : PROJECT_VIEWS[view].empty);
+
+function whyWords(why: Exclude<Why, { via: "owner" }>, t: T): string {
+  switch (why.via) {
+    case "user": return t("分享给你");
+    case "department": return why.name;
+    case "role": return t(why.role === "admin" ? "管理员都能看" : "业务员都能看");
+    case "org": return t("全公司可看");
+    case "admin": return t("你是管理员，所以能看到");
+  }
+}
+
+/** Whose project it is and why one sees it, or null for one's own. */
+export function projectOwner({ ownerName: name, ownerLeft, why }: ProjectCard, t: T): { owner: string; why: string } | null {
+  if (why.via === "owner") return null;
+  const owner = ownerLeft ? (name ? t("{name}（已离开）", { name }) : t("已离开的同事")) : name || t("没填名字的同事");
+  return { owner, why: whyWords(why, t) };
+}
+
+/** Filed work shows its department, period and whether it was submitted; anything else, whether its link is out. The department is left out when projectOwner names it. */
 export function projectSubtitle(card: ProjectCard, t: T): string {
-  if (card.departmentId) return [card.department, card.period, t(card.submitted ? "已提交" : "草稿")].filter(Boolean).join(" · ");
+  const named = card.why.via === "department" && card.why.id === card.departmentId;
+  if (card.departmentId) return [named ? null : card.department, card.period, t(card.submitted ? "已提交" : "草稿")].filter(Boolean).join(" · ");
   return card.published ? t("已发布 · 打开 {n} 次", { n: card.opens }) : t("草稿");
 }
 

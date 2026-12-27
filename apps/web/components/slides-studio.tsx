@@ -11,6 +11,7 @@ import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/
 import { ReportDataPanel } from "@/components/slides-data-panel";
 import { ReportInfo } from "@/components/slides-info";
 import { VersionList } from "@/components/slides-menus";
+import type { Receipt } from "@/lib/receipt";
 import type { VersionRow } from "@/lib/slides/version-list";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
 import { StudioShell } from "@/components/studio/studio-shell";
@@ -57,6 +58,8 @@ export type StudioMessage = {
   attachments: { id: string; name: string }[];
   /** Notes from verification and merging (assistant turns). */
   notices?: string[];
+  /** What the turn took from the reader's own balance (assistant turns). */
+  receipt?: Receipt;
 };
 
 /** Where a chat turn is, in the order the server reports it. */
@@ -455,7 +458,7 @@ export function SlidesStudio(props: StudioProps) {
             finished = true;
             draft.replaced(payload.markdown, payload.mark, "ai");
             setData(payload.data);
-            setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex, attachments: [], notices: payload.notices }]);
+            setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex, attachments: [], notices: payload.notices, receipt: payload.receipt ?? undefined }]);
             router.refresh(); // version list and link status
           }
         }

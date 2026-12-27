@@ -2,7 +2,7 @@
 import type { FileKind, PageText } from "@/lib/db/schema";
 import { extractContent, imageDescription, readablePages, type DocImage } from "@/lib/extract/text";
 import type { SheetCells } from "@/lib/extract/sheets";
-import { aiConfigured, describeAiError, describeImage, logRun, MOCK, VISION_MODEL } from "./client";
+import { addUsage, aiConfigured, describeAiError, describeImage, logRun, MOCK, VISION_MODEL, type Usage } from "./client";
 import { type Message } from "@/lib/i18n/errors";
 
 const IN_FLIGHT = 4;
@@ -61,14 +61,15 @@ export async function describeImages(images: DocImage[], ctx: Ctx): Promise<Map<
   const out = new Map<number, string>();
   if (!images.length || !aiConfigured()) return out;
   const started = Date.now();
-  const usage = { input_tokens: 0, output_tokens: 0 };
+  let usage: Usage | null = null;
+  const count = (more: Usage | null) => { usage = addUsage(usage, more); };
   const errors: Message[] = [];
   const signal = AbortSignal.timeout(BUDGET_MS);
   const queue = [...images];
   await Promise.all(Array.from({ length: IN_FLIGHT }, async () => {
     for (let image = queue.shift(); image; image = queue.shift()) {
       try {
-        const description = imageDescription(MOCK ? `（模拟）第 ${image.id} 张图片的说明` : await describe(image, ctx.name, usage, signal));
+        const description = imageDescription(MOCK ? `（模拟）第 ${image.id} 张图片的说明` : await describe(image, ctx.name, count, signal));
         if (description) out.set(image.id, description);
       } catch (e) {
         errors.push(describeAiError(e, { stage: "vision", model: VISION_MODEL, afterMs: Date.now() - started }));
@@ -78,16 +79,15 @@ export async function describeImages(images: DocImage[], ctx: Ctx): Promise<Map<
   await logRun({
     orgId: ctx.orgId, userId: ctx.userId, kind: "extract", model: MOCK ? "mock" : VISION_MODEL,
     input: { file: ctx.name, images: images.length, scannedPages: images.filter((i) => i.pdfPage?.scanned).length, described: out.size, failed: errors.length },
-    usage: MOCK ? null : usage, durationMs: Date.now() - started,
+    usage, durationMs: Date.now() - started,
     status: errors.length === images.length ? "failed" : "ok", error: errors[0],
   });
   return out;
 }
 
-async function describe(image: DocImage, name: string, usage: { input_tokens: number; output_tokens: number }, signal: AbortSignal): Promise<string> {
+async function describe(image: DocImage, name: string, count: (more: Usage | null) => void, signal: AbortSignal): Promise<string> {
   const mode = modeOf(image);
   const r = await describeImage({ system: mode.system, text: mode.about(name, image.pdfPage?.number), mime: image.mime, data: image.data, maxTokens: mode.maxTokens, signal });
-  usage.input_tokens += r.usage?.input_tokens ?? 0;
-  usage.output_tokens += r.usage?.output_tokens ?? 0;
+  count(r.usage);
   return r.text;
 }

@@ -2,6 +2,8 @@
 // and only ever sees the pages that member created.
 import { and, count, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
+import { receiptsIn } from "@/lib/charging";
+import { receiptText } from "@/lib/receipt";
 import { addDeck } from "@/lib/account-limits";
 import { db, withTransaction } from "@/lib/db";
 import { deckMessages, deckSources, decks, generations, knowledgeFiles, publications } from "@/lib/db/schema";
@@ -38,6 +40,8 @@ const noticesOf = (text: string) => {
 
 const VERSION_NOTE = "来自 Claude";
 export const studioUrl = (deck: { id: string; kind: DeckKind }) => appUrl(projectHref(deck));
+/** Where a person sees and adds money. */
+export const balanceUrl = () => appUrl("/settings/balance");
 const revisionOf = (deck: { updatedAt: Date }) => deck.updatedAt.toISOString();
 const mine = (m: Membership) => and(eq(decks.orgId, m.org.id), eq(decks.ownerId, m.user.id));
 /** A limit's reason, given back to the caller; the website finds it in its own words in `cause`. */
@@ -97,6 +101,16 @@ export type Resume = (deck: Deck) => Promise<boolean>;
 
 const WITHHELD_NOTE = "These values and charts came from a file that was removed from the page, so they are not shown. They still work where the slides use them: keep those references as they are, and do not use them anywhere else.";
 
+const JUST_PAID_MS = 60 * 60_000;
+/** What the user's last writing by Allpage's AI in this page cost, in words for them, while it is news. */
+async function lastPaid(m: Membership, deckId: string): Promise<string | null> {
+  const [last] = await db.select({ id: deckMessages.id, createdAt: deckMessages.createdAt }).from(deckMessages)
+    .where(and(eq(deckMessages.deckId, deckId), eq(deckMessages.role, "user"))).orderBy(desc(deckMessages.createdAt)).limit(1);
+  if (!last || Date.now() - last.createdAt.getTime() > JUST_PAID_MS) return null;
+  const receipt = (await receiptsIn(deckId, m.user.id)).get(last.id);
+  return receipt ? receiptText(receipt, "en") : null;
+}
+
 /** One page as read_page returns it: slides with their values and charts, or a Free page's HTML. */
 export async function readPage(m: Membership, id: string, resume: Resume) {
   const deck = await own(m, id);
@@ -104,7 +118,8 @@ export async function readPage(m: Membership, id: string, resume: Resume) {
   const turn: TurnState = last.status !== "resume" ? last
     : (await resume(deck)) ? { status: "generating" } : { status: "failed", error: INTERRUPTED };
   const [pub, sources] = await Promise.all([liveLink(deck.id), sourcesOf(deck.id)]);
-  const head = { id: deck.id, kind: deck.kind, title: deck.title, ...turn };
+  const paid = turn.status === "ready" ? await lastPaid(m, deck.id) : null;
+  const head = { id: deck.id, kind: deck.kind, title: deck.title, ...turn, ...(paid ? { paid } : {}) };
   const tail = { revision: revisionOf(deck), studio_url: studioUrl(deck), public_url: pub ? shareUrl(pub.slug) : null };
   if (deck.kind === "page") {
     const html = (await currentPageVersion(deck.id))?.html ?? null;

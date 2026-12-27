@@ -42,7 +42,7 @@ function turn(o: {
   current?: string | null; draft?: Stream; rewrite?: Part[]; edit?: EditAnswer | Error | ((signal: AbortSignal) => Promise<EditAnswer>);
   acquire?: (n: number, renew: boolean) => boolean; lock?: ReturnType<typeof fakeLock>;
   signal?: AbortSignal; beforeSave?: () => void; clock?: ReturnType<typeof fakeClock>;
-  lockHeld?: boolean; onImages?: (signal: AbortSignal) => void; message?: string; uiLang?: "zh" | "en";
+  lockHeld?: boolean; onImages?: (signal: AbortSignal) => void; over?: number; message?: string; uiLang?: "zh" | "en";
 } = {}) {
   const calls: string[] = [];
   const events: PageEvent[] = [];
@@ -71,7 +71,7 @@ function turn(o: {
       o.onImages?.(r.signal);
       r.onProgress?.(0, 1);
       r.onProgress?.(1, 1);
-      return { html: r.html, generated: 1, uploaded: 0, leftover: 2, failed: 0 };
+      return { html: r.html, generated: o.over ? 0 : 1, uploaded: 0, leftover: o.over ? 0 : 2, over: o.over ?? 0, failed: 0, used: [] };
     },
     save: async (_deck, html, _userId, note, base, reply, lang) => {
       o.beforeSave?.();
@@ -83,11 +83,12 @@ function turn(o: {
     log: async (row) => { logs.push(row); },
     cards: async () => [],
     current: async () => (o.current == null ? null : { versionId: "v-base", html: o.current }),
+    whyNotStart: async () => null, charge: async () => null,
     holder: async () => "王小明",
     clock: o.clock ?? fakeClock(),
   };
   const outcome = runPageTurn({
-    deck, userId: "user-1", message: o.message ?? "标题大一点，换成蓝色", replyContext: { earlier: [], uiLang: o.uiLang ?? "zh" }, author: { kind: "company", name: "小王家具厂" },
+    deck, userId: "user-1", turnId: "m-1", read: { files: 0, read: 0 }, message: o.message ?? "标题大一点，换成蓝色", replyContext: { earlier: [], uiLang: o.uiLang ?? "zh" }, author: { kind: "company", name: "小王家具厂" },
     attachments: [{ id: "f-1", name: "logo.png", text: "a logo", isImage: true }],
     signal: o.signal ?? new AbortController().signal, onEvent: (e) => events.push(e), lockHeld: o.lockHeld,
   }, io);
@@ -97,7 +98,7 @@ function turn(o: {
 test("the first turn drafts the whole page, fills images and saves it", async () => {
   const t = turn({ draft: [DOC.slice(0, 30), DOC.slice(30) + "\n<reply>写好了</reply>", end()] });
   const out = await t.outcome;
-  assert.deepEqual(out, { status: "saved", notices: [], versionId: "v-new" });
+  assert.deepEqual(out, { status: "saved", notices: [], versionId: "v-new", receipt: null });
   assert.deepEqual(t.calls, ["draft"]);
   assert.equal(t.saved.length, 1);
   assert.equal(t.saved[0].html, DOC);
@@ -372,6 +373,15 @@ test("what is added to the reply is in the language the model marked it with, fo
       assert.equal((await t.outcome).status, "saved");
       assert.equal(t.saved[0].reply, `${reply}\n\n${note}`);
     }
+  }
+});
+
+test("places that will never get a drawn picture are not promised one", async () => {
+  for (const [uiLang, over, said] of [["zh", 3, /还有 3 处没有图，可以上传你自己的图片放进去/], ["en", 1, /1 place is still empty, and you can upload your own pictures for it/], ["en", 2, /2 places are still empty/]] as const) {
+    const t = turn({ draft: [DOC, end()], uiLang, over });
+    await t.outcome;
+    assert.match(t.saved[0].reply!, said);
+    assert.match(t.saved[0].reply!, /\n\n(这个网页|This page)/);
   }
 });
 
