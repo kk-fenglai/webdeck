@@ -14,7 +14,8 @@ export function Dialog({ open, onClose, title, children }: { open: boolean; onCl
     if (!open && d.open) d.close();
   }, [open]);
   return (
-    <dialog ref={ref} onClose={onClose} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    // closed by its owner, for another window to open, it does not say so again: that would close the other one
+    <dialog ref={ref} onClose={() => { if (open) onClose(); }} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
       className="m-auto max-h-[85vh] w-[min(640px,calc(100vw-32px))] max-w-none overflow-hidden rounded-2xl border border-line bg-background p-0 text-text backdrop:bg-[rgba(0,0,0,0.2)]">
       {open && (
         <div className="flex max-h-[85vh] flex-col">

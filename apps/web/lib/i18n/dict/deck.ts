@@ -105,6 +105,7 @@ export const DECK: Record<string, string> = {
   "展会、名片、样品箱上都能贴。扫码打开计为「二维码」来源。": "Put it on trade-show stands, business cards and sample boxes. Scans are tracked as the “QR code” source.",
   "下载 SVG": "Download SVG",
   链接已撤回: "Link revoked",
+  链接已过期: "Link expired",
   还没有发布: "Not published yet",
   "重新发布会沿用同一个短链接，之前发给客户的链接会恢复可用。": "Republishing reuses the same short link, so links you've already sent start working again.",
   "发布后得到一个短链接和二维码，复制到 WhatsApp 或邮件里就能发。": "Publishing gives you a short link and a QR code to paste into WhatsApp or email.",

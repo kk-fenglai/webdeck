@@ -232,12 +232,15 @@ export function PageStudio(props: PageStudioProps) {
     ...(canManage ? [{ key: "delete", label: label("delete"), danger: true, onSelect: () => void remove() }] : []),
   ];
 
+  const notNow = !hasContent ? t("还没有内容。") : generating ? t("AI 正在写") : heldBy;
+
   const actions = (
     <>
       <MoreMenu items={moreItems} />
-      <ShareDialog deckId={deck.id} access={access} open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
+      <ShareDialog deckId={deck.id} access={access} link={{ url: props.published?.url ?? null, expired: !!props.published && props.liveVersion === null, notNow, onPublish: () => setDialog("publish") }}
+        open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
       {canEdit && (
-        <button type="button" disabled={!hasContent || generating || heldBy !== null} title={hasContent ? undefined : t("还没有内容。")} aria-label={t(kind.primary)} className="btn-primary h-9 gap-1.5 px-3" onClick={() => setDialog("publish")}>
+        <button type="button" disabled={notNow !== null} title={hasContent ? undefined : t("还没有内容。")} aria-label={t(kind.primary)} className="btn-primary h-9 gap-1.5 px-3" onClick={() => setDialog("publish")}>
           <Send size={16} /><span className="hidden sm:inline">{t(kind.primary)}</span>
         </button>
       )}

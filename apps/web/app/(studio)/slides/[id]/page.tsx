@@ -110,7 +110,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
       versions={versions}
       liveVersion={pub && !closedReason(pub) ? pub.version : null}
       currentVersion={current?.version ?? null}
-      publication={live ? { url: shareUrl(live.slug), version: live.version, outdated } : null}
+      publication={canEdit && live ? { url: shareUrl(live.slug), version: live.version, outdated } : null}
       lock={lock}
       slots={canEdit ? {
         publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={slidePlaceholders(deck.markdown, data)} languages={outdatedLangs(translations, deck.markdown, live ? langPages.map((p) => p.lang) : [])} published={initialQuery.published}

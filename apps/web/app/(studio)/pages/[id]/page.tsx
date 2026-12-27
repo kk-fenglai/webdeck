@@ -81,7 +81,7 @@ export default async function FreePage({ params, searchParams }: { params: Promi
       watermark={watermark}
       versions={versions}
       liveVersion={pub && !closedReason(pub) ? pub.version : null}
-      published={!!pub && !pub.revokedAt ? { url: shareUrl(pub.slug), version: pub.version } : null}
+      published={canEdit && pub && !pub.revokedAt ? { url: shareUrl(pub.slug), version: pub.version } : null}
       lock={lock}
       slots={canEdit ? {
         publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={htmlPlaceholders(current?.html ?? "")} blocked={blockedIn(current?.html ?? "")} published={initialQuery.published}
