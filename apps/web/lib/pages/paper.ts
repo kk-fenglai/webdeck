@@ -446,7 +446,8 @@ function act(e){if(!/^(Control|Meta)$/.test(e.key)&&!(e.type==="keydown"&&(e.ctr
 ["input","change"].forEach(function(k){addEventListener(k,function(e){act(e);dirty=true;lacks();remake()},true)});
 (function(first){${REACHED}})(reached);
 // On paper the frame is as high as the copy, so nothing in it is scrolled any more, and that is so before the browser says that it prints: the places are kept while the reader scrolls.
-addEventListener("scroll",function(e){var x=e.target===document?document.scrollingElement:e.target;if(x&&!phone)x.scrollTop||x.scrollLeft?places.set(x,[x.scrollLeft,x.scrollTop]):places.delete(x)},true);
+addEventListener("scroll",function(e){var x=e.target===document?document.scrollingElement:e.target;if(!x||phone)return;
+if(x.scrollTop||x.scrollLeft)places.set(x,[x.scrollLeft,x.scrollTop]);else if(x!==document.scrollingElement||x.scrollHeight>innerHeight)places.delete(x)},true);
 // Afterwards it can take a moment until the frame has its own height again.
 addEventListener("beforeprint",function(){
 var was=Array.from(places),tries=0;
