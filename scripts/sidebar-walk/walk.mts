@@ -22,7 +22,7 @@ async function open(who: string, lang: Lang, phone: boolean, size?: { width: num
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
   page.on("pageerror", (e: any) => console.log(`note ${engine}: page error`, String(e).slice(0, 300)));
-  const w = WORDS[lang], side = page.locator("aside:visible");
+  const w = WORDS[lang], side = page.locator("aside.bg-sidebar:visible");
   const dialog = page.locator("dialog[open]");
   const home = async (path = "/home") => { await page.goto(SITE + path, { waitUntil: "load" }); await page.waitForLoadState("networkidle", { timeout: 4_000 }).catch(() => {}); };
   return {
