@@ -21,6 +21,9 @@ import { brandFields, docDefaultFields } from "@/lib/form-fields";
 import { FieldError, isEdits, saveForm, toWrite } from "@/lib/save-form";
 import { errorQuery, msg } from "@/lib/i18n/errors";
 
+/** A year. With some thousands of years an alert could not be sent: the database has no such date. */
+const MAX_MINUTES = 525_600;
+
 export async function updateBrand(space: string, edits: Edits): Promise<FormSaved> {
   const m = await requireSpaceAdmin(space);
   if (!isEdits(edits)) redirect(`/settings?${errorQuery(msg("form.outdated"))}`);
@@ -35,6 +38,7 @@ export async function updateBrand(space: string, edits: Edits): Promise<FormSave
     const minutes = s("repeatNotifyMinutes");
     if (minutes !== undefined) {
       if (!/^\d+(\.\d+)?$/.test(minutes)) throw new FieldError("repeatNotifyMinutes", msg("minutes.invalid"));
+      if (Number(minutes) > MAX_MINUTES) throw new FieldError("repeatNotifyMinutes", msg("minutes.tooMany", { n: MAX_MINUTES }));
       settings.repeatNotifyMinutes = Number(minutes);
     }
     const name = s("name") ?? o.name;
