@@ -41,6 +41,7 @@ const PIECES = [
   ["the server takes no save over the parting", DRAFT, ', mark: "" }', " }", NEW],
   ["a second question keeps the first one's answer to come", DRAFT, "asked.current?.theirs ?? server.current", "server.current", NEW],
   ["what the box composed is put over what it began with", BOX, "target, text), over };", "target, text), over: markdown };", "^box, composing"],
+  ["the page follows the answer to the question", STUDIO, "if (instead) setReveal(instead); ", "", NEW],
   ["a number of no slide does not count", STUDIO, "&& reportSlides(text).some((slide) => slideValueKeys(slide, data).some(({ key }) => typedNumbers[key]))", "", NEW],
   ["a page that goes says that nothing is composed", PAGE, "    edit?.busy(null);\n", "", NEW],
 ];

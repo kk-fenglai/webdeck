@@ -172,6 +172,33 @@ for (const [answer, title] of [["Use mine", "Oak table"], ["Use the latest", "Bi
   assert.equal(await saved(), deck(title, "Sixty days"));
 });
 
+at("after \"Use the latest\" the page shows the colleague's words, also in a browser that leaves the caret in the text", async () => {
+  const { tab, page, loads, stays, frames } = await typing();
+  await colleague(tab, deck("Birch", "Sixty days"));
+  await tab.does(() => page.puts("Oak table"));
+  await says(tab, "Not saved yet");
+  await tab.does(() => wait(1200));
+  assert.ok(stays() && frames() === 1, "the page goes before the person has said anything");
+  await tab.press("Use the latest");
+  await says(tab, "Saved");
+  await tab.does(() => wait(200));
+  assert.equal(frames(), 2, "the words that were not kept still stand there");
+  await loads("Birch", deck("Birch", "Sixty days"));
+  assert.ok(!stays() && frames() === 1);
+});
+
+at("the page is loaded again before the person is asked: they are asked then, and theirs is not saved over", async () => {
+  const { tab, page } = await typing();
+  await colleague(tab, deck("Birch", "Sixty days"));
+  await tab.does(() => page.puts("Oak table"));
+  await tab.reload();
+  await tab.does(() => wait(1200));
+  assert.equal(await saved(), deck("Birch", "Sixty days"));
+  await tab.press("Use mine");
+  await says(tab, "Saved");
+  assert.equal(await saved(), deck("Oak table", "Sixty days"));
+});
+
 at("another place is changed by both while the person is still asked about the first: the answer is about both", async () => {
   const { tab, page } = await typing();
   await colleague(tab, deck("Birch", "Quite another matter"));

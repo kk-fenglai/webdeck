@@ -301,7 +301,7 @@ for (const answer of ["用我的", "用最新的"]) cases.push({ name: `page: a 
   const asked = await t.page.getByText("两边都改了").first().waitFor({ timeout: 6000 }).then(() => true, () => false);
   if (!asked) return { want: [], early: ["the question which one to keep"] };
   const theirs = await missingOf(t, ["- 全款预付\n\n同事写的话。"]), mine = await onScreen(t, [DUE + MORE]);
-  await t.run("others.length = 0");
+  await t.run(`others.length = 0; if (${answer === "用最新的"}) earlier.push(${JSON.stringify(DUE + MORE)})`);
   await t.tap(t.page.getByRole("button", { name: answer, exact: true }));
   return { want: [`- 签合同后 30 天交货\n- ${answer === "用我的" ? `${DUE + MORE}\n\n${OTHER}` : "全款预付\n\n同事写的话。"}\n`], early: [...theirs, ...mine], screen: answer === "用我的" ? DUE + MORE : "全款预付" };
 } });

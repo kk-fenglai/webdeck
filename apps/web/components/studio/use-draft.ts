@@ -4,7 +4,7 @@ import { keepReportText, saveReportText, type SavedDraft } from "@/app/(admin)/s
 import { msg, type Message } from "@/lib/i18n/errors";
 import { editOver, madeFrom, mergeDrafts, type Conflict } from "@/lib/slides/merge-draft";
 import type { Typed } from "@/lib/slides/text-box";
-import { UndoRecord, type By, type Edit, type Way } from "@/lib/slides/undo-record";
+import { changedPlace, UndoRecord, type By, type Edit, type Way } from "@/lib/slides/undo-record";
 import { keepUnsent, readUnsent, readUnsentText } from "@/lib/unsent";
 
 const SAVE_AFTER_MS = 1000;
@@ -25,8 +25,8 @@ export type SaveState = "idle" | "pending" | "saved" | "failed" | "busy" | "conf
 export function useDraft(o: {
   deckId: string; userId: string; canEdit: boolean; initial: SavedDraft;
   onBusy: () => void;
-  /** A text that was not used is now in the version list. */
-  onKept: () => void;
+  /** A text that was not used is now in the version list. `instead`: the words that took the place of this person's, and where. */
+  onKept: (instead: { source: string; slide: number; offset: number } | null) => void;
   /** Whether something is typed that is not in the text yet. */
   loose: (text: string) => boolean;
 }) {
@@ -199,8 +199,9 @@ export function useDraft(o: {
       // what was typed while the answer was on its way goes on top
       const typed = unsaved.current ?? mine;
       const text = mergeDrafts(mine, typed, r.merged, "mine");
-      showOver(draft, "merged" in text ? text.merged : typed);
-      told.current.onKept();
+      const shown = "merged" in text ? text.merged : typed;
+      showOver(draft, shown);
+      told.current.onKept(side === "theirs" ? { source: shown, ...changedPlace(typed, shown) } : null);
       return true;
     }).finally(() => setDeciding(false));
     saving.current = decided.then(() => {});

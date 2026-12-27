@@ -83,16 +83,20 @@ export class UndoRecord {
     if (!step) return null;
     const back = way === "undo" ? "redo" : "undo";
     const steps = { [way]: this.steps[way].slice(0, -1), [back]: [...this.steps[back], { text: this.text, typed }] } as Record<Way, Step[]>;
-    const slide = Math.min(changedSlide(this.text, step.text) ?? 0, Math.max(reportSlides(step.text).length - 1, 0));
-    let offset = 0;
-    while (offset < step.text.length && step.text[offset] === this.text[offset]) offset++;
-    return { record: new UndoRecord(step.text, steps, this.lost, null), typed: step.typed, slide, offset };
+    return { record: new UndoRecord(step.text, steps, this.lost, null), typed: step.typed, ...changedPlace(this.text, step.text) };
   }
 
   /** Why there is no step that way; null when there is one. */
   none(way: Way): By | "nothing" | null {
     return this.steps[way].length || (way === "undo" && this.unsaid) ? null : this.lost[way] ?? "nothing";
   }
+}
+
+/** The slide of `to` that shows what differs, and where in the text that begins. */
+export function changedPlace(from: string, to: string): { slide: number; offset: number } {
+  let offset = 0;
+  while (offset < to.length && to[offset] === from[offset]) offset++;
+  return { slide: Math.min(changedSlide(from, to) ?? 0, Math.max(reportSlides(to).length - 1, 0)), offset };
 }
 
 /** The first slide that differs; null when only the settings before the slides do. */

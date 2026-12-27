@@ -143,10 +143,12 @@ export function SlidesStudio(props: StudioProps) {
   /** Whether something on the screen is in no text or number yet: an input method composes it, or it stands in the field of a number the slides have. */
   const isLoose = (text: string) => composing || typed?.composing !== undefined
     || (Object.keys(typedNumbers).length > 0 && reportSlides(text).some((slide) => slideValueKeys(slide, data).some(({ key }) => typedNumbers[key])));
+  const [reveal, setReveal] = useState<{ source: string; slide: number; offset: number } | null>(null);
   const draft = useDraft({
     deckId: deck.id, userId: props.me, canEdit, initial: { markdown: props.markdown, mark: props.mark, changedAt: props.changedAt },
     onBusy: () => void refreshLock(),
-    onKept: () => router.refresh(),
+    // also under the caret: not every browser takes it out of the page when a button beside the page is pressed
+    onKept: (instead) => { if (instead) setReveal(instead); router.refresh(); },
     loose: isLoose,
   });
   const { markdown } = draft;
@@ -315,7 +317,6 @@ export function SlidesStudio(props: StudioProps) {
 
   /** The way that was asked for when there was nothing there, and the text it was asked over. */
   const [refusedWay, setRefusedWay] = useState<{ way: Way; over: string } | null>(null);
-  const [reveal, setReveal] = useState<{ source: string; slide: number; offset: number } | null>(null);
   const whyNotUndo = (way: Way): string | null => restoring ? t("正在回退，完成后才能撤销或重做。") : generating ? t("AI 正在写，写完才能撤销或重做。")
     : way === "undo" && typed?.composing !== undefined ? null : whyNone(t, way, draft.none(way));
   /** Undo and redo, from wherever they are asked for: one record, so one way through it. False when there is nothing that way; then it says why. */
