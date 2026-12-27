@@ -108,9 +108,9 @@ test("slides: the words asked for stay through a retry, a continued answer and a
   const turn = async (calls: (string | StreamEnd)[][], slideIndex: number | null) => {
     const deck = await stored(id);
     const r = await runTurn({
-      deck, org: who.org, userId: who.user.id, message: `标题就用“${HEADLINE}”`, slideIndex, uiLang: "zh", slides: reportSlides(deck.markdown), page: true,
+      deck, org: who.org, userId: who.user.id, turnId: "m", message: `标题就用“${HEADLINE}”`, slideIndex, uiLang: "zh", slides: reportSlides(deck.markdown), page: true,
       stored: [], data: { values: {}, charts: {} }, sources: [], mayAsk: true,
-    }, { stream: async function* () { yield* calls.shift()!; }, save: saveTurn, reply: saveReply, log: async () => {}, cards: async () => [] });
+    }, { stream: async function* () { yield* calls.shift()!; }, save: saveTurn, reply: saveReply, log: async () => {}, cards: async () => [], whyNotStart: async () => null, charge: async () => null });
     assert.ok(r.status === "saved");
     return r;
   };
@@ -131,12 +131,12 @@ test("a free page: the words asked for stay through the draft, a small change an
   const { id } = await newDeck("page");
   const turn = async (io: Partial<PageTurnIo>) => {
     const r = await runPageTurn({
-      deck: await stored(id), userId: who.user.id, message: `标题就用“${HEADLINE}”`, replyContext: { earlier: [], uiLang: "zh" }, author: { kind: "company", name: "Kaiyue" },
+      deck: await stored(id), userId: who.user.id, turnId: "m", read: { files: 0, read: 0 }, message: `标题就用“${HEADLINE}”`, replyContext: { earlier: [], uiLang: "zh" }, author: { kind: "company", name: "Kaiyue" },
       attachments: [], signal: new AbortController().signal, onEvent: () => {},
     }, {
       draft: async function* () { assert.fail("draft"); }, rewrite: async function* () { assert.fail("rewrite"); }, edit: async () => assert.fail("edit"),
-      resolveImages: async (x) => ({ html: x.html, generated: 0, uploaded: 0, leftover: 0, failed: 0 }),
-      save: createPageVersion, acquire: async () => true, release: async () => {}, log: async () => {}, cards: async () => [], current: currentPageVersion,
+      resolveImages: async (x) => ({ html: x.html, generated: 0, uploaded: 0, leftover: 0, over: 0, failed: 0, used: [] }),
+      save: createPageVersion, acquire: async () => true, release: async () => {}, log: async () => {}, cards: async () => [], whyNotStart: async () => null, charge: async () => null, current: currentPageVersion,
       holder: async () => null, clock: { now: Date.now, deadline: () => new AbortController().signal }, ...io,
     });
     assert.ok(r.status === "saved");

@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckMessages, deckSources, deckTranslations, deckVersions, departments, knowledgeFiles, publicationLangs, publications, users } from "@/lib/db/schema";
+import { receiptsIn, receiptsOfReplies } from "@/lib/charging";
 import { requireProject } from "@/lib/tenant";
 import { accessFor, levelFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
@@ -65,6 +66,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
     attachmentIds.length ? db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name }).from(knowledgeFiles).where(and(eq(knowledgeFiles.orgId, m.org.id), inArray(knowledgeFiles.id, attachmentIds))) : [],
     editorIds.length ? db.select({ id: users.id, name: users.name, email: users.email }).from(users).where(inArray(users.id, editorIds)) : [],
   ]);
+  const receipts = receiptsOfReplies(messages, await receiptsIn(deck.id, m.user.id));
   const attachmentNames = { ...files, ...Object.fromEntries(oldFiles.map((f) => [f.id, f.name])) };
   const people = { ...Object.fromEntries(editors.map((u) => [u.id, u.name || u.email || ""])), [m.user.id]: m.user.name || m.user.email };
 
@@ -95,7 +97,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
       changedAt={deck.updatedAt.toISOString()}
       data={data}
       messages={messages.map((msg) => ({
-        id: msg.id, role: msg.role, content: msg.content, slideIndex: msg.slideIndex, notices: msg.notices ?? undefined,
+        id: msg.id, role: msg.role, content: msg.content, slideIndex: msg.slideIndex, notices: msg.notices ?? undefined, receipt: receipts.get(msg.id),
         attachments: msg.attachments.map((fid) => ({ id: fid, name: attachmentNames[fid] ?? "" })),
       }))}
       files={files}

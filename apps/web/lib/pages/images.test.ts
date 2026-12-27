@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveImages, monthStartUtc, MAX_IMAGES_PER_TURN, type ImageIo, type NewPageImage } from "./images";
+import { resolveImages, monthStartUtc, MAX_IMAGES_PER_PAGE, MAX_IMAGES_PER_TURN, type ImageIo, type NewPageImage } from "./images";
 import { findSlots } from "./slots";
 
 const deck = { id: "deck-1", orgId: "org-1" };
@@ -15,6 +15,7 @@ function fakeIo(over: Partial<ImageIo> = {}) {
     readFile: async (orgId, fileId) => (orgId === "org-1" && fileId === "f-mine" ? { data: new Uint8Array([9]), mime: "image/jpeg" } : null),
     put: async (key, _data, mime) => { puts.push({ key, mime }); },
     insertImage: async (row) => { rows.push(row); },
+    drawn: async () => 0,
     ...over,
   };
   return { io, rows, puts, prompts };
@@ -23,7 +24,7 @@ function fakeIo(over: Partial<ImageIo> = {}) {
 const gen = (p: string) => `<img data-wd-gen="${p}" data-wd-aspect="4:3" alt="">`;
 const file = (id: string) => `<img data-wd-file="${id}" alt="">`;
 const linked = new Set(["f-mine", "f-other-org"]);
-const run = (html: string, io: ImageIo, files: ReadonlySet<string> = linked, generate = true) => resolveImages({ html, deck, userId: "u-1", files, generate, signal: new AbortController().signal }, io);
+const run = (html: string, io: ImageIo, files: ReadonlySet<string> = linked, generate = true) => resolveImages({ html, deck, userId: "u-1", turnId: "t-1", files, generate, signal: new AbortController().signal }, io);
 const imgIds = (html: string) => [...html.matchAll(/data-wd-img="([^"]+)"/g)].map((m) => ({ id: m[1] }));
 
 test("two generated slots and one uploaded file are all filled and stored", async () => {
@@ -63,6 +64,15 @@ test(`at most ${MAX_IMAGES_PER_TURN} images are generated per turn; the rest sta
   assert.equal(findSlots(r.html).length, 3);
 });
 
+test(`a page gets ${MAX_IMAGES_PER_PAGE} drawn pictures over all its turns, and the person's own ones after that`, async () => {
+  const page = `${gen("a")}${gen("b")}${gen("c")}${file("f-mine")}`;
+  const counts = async (drawn: number, generate = true) => { const { html, used: _, ...r } = await run(page, fakeIo({ drawn: async () => drawn }).io, linked, generate); return { ...r, empty: findSlots(html).length }; };
+  assert.deepEqual(await counts(MAX_IMAGES_PER_PAGE - 3), { generated: 3, uploaded: 1, leftover: 0, over: 0, failed: 0, empty: 0 });
+  assert.deepEqual(await counts(MAX_IMAGES_PER_PAGE - 1), { generated: 1, uploaded: 1, leftover: 0, over: 2, failed: 0, empty: 2 });
+  assert.deepEqual(await counts(MAX_IMAGES_PER_PAGE + 1), { generated: 0, uploaded: 1, leftover: 0, over: 3, failed: 0, empty: 3 });
+  assert.deepEqual(await counts(MAX_IMAGES_PER_PAGE - 1, false), { generated: 0, uploaded: 1, leftover: 1, over: 2, failed: 0, empty: 3 });
+});
+
 test("without time to draw, uploads are placed and every drawing is left for later", async () => {
   const f = fakeIo();
   const r = await run(`${gen("a cat")}${file("f-mine")}${gen("a dog")}`, f.io, linked, false);
@@ -94,7 +104,7 @@ test("a page without slots is returned unchanged", async () => {
   const f = fakeIo();
   const html = `<img src="https://example.com/a.png">`;
   const r = await run(html, f.io);
-  assert.deepEqual(r, { html, generated: 0, uploaded: 0, leftover: 0, failed: 0 });
+  assert.deepEqual(r, { html, generated: 0, uploaded: 0, leftover: 0, over: 0, failed: 0, used: [] });
 });
 
 test("a file shown in two slots is stored once", async () => {
@@ -131,14 +141,14 @@ test("monthStartUtc is the first instant of the UTC month", () => {
 test("drawing reports progress: none done first, then one more per finished drawing, failures included; uploads are not counted", async () => {
   const f = fakeIo({ generate: async (prompt) => { if (prompt === "bad") throw new Error("model down"); return png; } });
   const seen: [number, number][] = [];
-  await resolveImages({ html: `${gen("good")}${file("f-mine")}${gen("bad")}`, deck, userId: "u-1", files: linked, generate: true,
+  await resolveImages({ html: `${gen("good")}${file("f-mine")}${gen("bad")}`, deck, userId: "u-1", turnId: "t-1", files: linked, generate: true,
     signal: new AbortController().signal, onProgress: (done, total) => seen.push([done, total]) }, f.io);
   assert.deepEqual(seen, [[0, 2], [1, 2], [2, 2]]);
 });
 
 test("nothing to draw reports no progress", async () => {
   const seen: unknown[] = [];
-  await resolveImages({ html: file("f-mine"), deck, userId: "u-1", files: linked, generate: true,
+  await resolveImages({ html: file("f-mine"), deck, userId: "u-1", turnId: "t-1", files: linked, generate: true,
     signal: new AbortController().signal, onProgress: (...a) => seen.push(a) }, fakeIo().io);
   assert.deepEqual(seen, []);
 });
