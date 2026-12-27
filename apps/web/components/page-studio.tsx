@@ -165,7 +165,7 @@ export function PageStudio(props: PageStudioProps) {
           else if (ev.event === "done") {
             finished = true;
             setVersionId(payload.versionId);
-            setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex: null, attachments: [], notices: payload.notices }]);
+            setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex: null, attachments: [], notices: payload.notices, receipt: payload.receipt ?? undefined }]);
             router.refresh(); // version list and link status
           }
         }

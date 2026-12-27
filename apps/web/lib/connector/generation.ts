@@ -2,12 +2,14 @@
 // generation that goes on after the call has been answered.
 import { and, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 import { isThemeSlug, parseTheme } from "@webdeck/deck";
+import { alertAccount } from "@/lib/account-alerts";
 import { addDeck, countUse } from "@/lib/account-limits";
 import { db, withTransaction, type Tx } from "@/lib/db";
 import { deckMessages, deckSources, decks, generations, knowledgeFiles, users } from "@/lib/db/schema";
 import type { Membership } from "@/lib/tenant";
 import type { DeckKind } from "@/lib/kinds";
 import { authorOf } from "@/lib/author";
+import { whyNotStart } from "@/lib/charging";
 import { aiConfigured, logRun } from "@/lib/ai/client";
 import { readUpload } from "@/lib/ai/vision";
 import { describeFailure, describeReadError, logFailure, pointsNowhere, UserError } from "@/lib/errors";
@@ -21,12 +23,12 @@ import { runTurn } from "@/lib/slides/run-turn";
 import { markRunning } from "@/lib/slides/running";
 import { chooseInternal } from "@/lib/slides/internal-choice";
 import { internalNames } from "@/lib/slides/withheld";
-import { sourceBody } from "@/lib/slides/source-text";
+import { readOf, sourceBody } from "@/lib/slides/source-text";
 import { loadSources } from "@/lib/slides/store";
 import { putObject } from "@/lib/storage";
 import { newKey } from "@/lib/upload-ticket";
 import { ConnectorError } from "./content";
-import { logKind, refusal, studioUrl } from "./pages";
+import { balanceUrl, logKind, refusal, studioUrl } from "./pages";
 import { filesNotYours, GENERATION_START, MAX_ATTEMPTS, MAX_SOURCES, oneAtATime, resumable } from "./limits";
 import { msg, sentence, SITE_PROBLEM } from "@/lib/i18n/errors";
 
@@ -158,6 +160,8 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
   if (input.theme !== undefined && !isThemeSlug(input.theme)) throw new ConnectorError(`Unknown theme "${input.theme}". The themes are listed in this server's instructions.`);
   if (!aiConfigured()) throw new ConnectorError(`${sentence("en", SITE_PROBLEM)} Allpage cannot write pages itself until then. Write the page yourself with create_page.`);
 
+  if (await whyNotStart(m.user.id, false)) throw new ConnectorError(`Nothing was written: the user's Allpage balance is too low for Allpage's AI. Tell them they can add money at ${balanceUrl()}, or write the page yourself with create_page, which is free.`);
+
   const rows = await uploadsOf(m, fileIds);
 
   const { deck, request } = await withTransaction(async (tx) => {
@@ -186,7 +190,7 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
     return columns.length ? [{ file_id: f.id, name: f.name, columns }] : [];
   });
   const startedAt = Date.now();
-  later(() => write(m, deck, request, startedAt));
+  later(() => writeAndAlert(m, deck, request, startedAt));
   return { id: deck.id, kind: deck.kind, status: "generating" as const, studio_url: studioUrl(deck), ...(leftOut.length ? { left_out: leftOut, left_out_note: INTERNAL_NOTE } : {}), next: POLL };
 }
 
@@ -209,7 +213,7 @@ export async function resumeGeneration(m: Membership, deck: Deck, later: Later):
   const { messageId, instruction, text, urls, fileIds, read, includeInternal } = latest.input;
   const request = { messageId, instruction, text, urls, fileIds, read, includeInternal: includeInternal === true };
   await started(db, m, deck, request, 2);
-  later(() => write(m, fresh, request, Date.now()));
+  later(() => writeAndAlert(m, fresh, request, Date.now()));
   return true;
 }
 
@@ -257,6 +261,11 @@ async function gather(m: Membership, deck: Deck, r: Request) {
   });
 }
 
+async function writeAndAlert(m: Membership, deck: Deck, r: Request, startedAt: number) {
+  await write(m, deck, r, startedAt);
+  await alertAccount(m.user.id);
+}
+
 /**
  * Gathers the material and runs the page's first turn, then lets go of the page. Whatever goes wrong is logged
  * against the page, which is where read_page finds the reason.
@@ -279,16 +288,18 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
     const uiLang = parseLang(user?.lang);
     if (deck.kind === "page") {
       lockHandedOver = true;
+      const given = sources.filter((s) => !failed.has(s.id));
       const turn = await runPageTurn({
-        deck, userId: m.user.id, message: r.instruction, replyContext: { earlier: [], uiLang }, author: authorOf(m.org), signal: new AbortController().signal, onEvent: () => {}, lockHeld: true,
+        deck, userId: m.user.id, message: r.instruction, turnId: r.messageId, replyContext: { earlier: [], uiLang }, author: authorOf(m.org), signal: new AbortController().signal, onEvent: () => {}, lockHeld: true,
         // the request's time limit counts from its start, and gathering the material spent part of it
         budgetMs: TURN_BUDGET_MS - (Date.now() - startedAt),
-        attachments: sources.filter((s) => !failed.has(s.id)).map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
+        read: readOf(given),
+        attachments: given.map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
       });
       if (turn.status === "failed") throw new UserError(turn.message);
     } else {
       await runTurn({
-        deck, org: m.org, userId: m.user.id, message: r.instruction, slideIndex: null, uiLang, slides: [], page: r.read,
+        deck, org: m.org, userId: m.user.id, message: r.instruction, turnId: r.messageId, slideIndex: null, uiLang, slides: [], page: r.read,
         stored: [], data: { values: {}, charts: {} }, sources, mayAsk: false,
       });
     }

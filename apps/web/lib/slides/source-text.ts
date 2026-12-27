@@ -1,5 +1,6 @@
 // The source-file section of the report prompt. Pure, no DB.
 import { sheetsToPrompt } from "../extract/sheets";
+import { wordsIn } from "../receipt";
 import type { SourceFile } from "./sources";
 import { internalNames, sentFile } from "./withheld";
 
@@ -45,4 +46,15 @@ export function sourcesText(sources: SourceFile[], maxChars = MAX_SOURCE_CHARS):
     budget -= body.length;
   }
   return parts.join("\n\n");
+}
+
+/** How many files a turn is given that have words in them, and how many words, without the notes and addresses put around them. */
+export function readOf(sources: SourceFile[], maxChars = MAX_SOURCE_CHARS): { files: number; read: number } {
+  let budget = maxChars;
+  const words = sources.map((f) => {
+    const text = (f.sheets?.length ? sentFile(f).sheets!.flatMap((s) => Object.values(s.cells).map((c) => c.w ?? String(c.v))) : f.pages.map((p) => p.text)).join("\n").slice(0, Math.max(0, budget));
+    budget -= text.length;
+    return wordsIn(text).length;
+  }).filter(Boolean);
+  return { files: words.length, read: words.reduce((a, b) => a + b, 0) };
 }
