@@ -78,7 +78,9 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { engine: [chromium, firefox, webkit], part: ${{ fromJSON(contains(github.event.head_commit.message, '[edit only]') && '["edit"]' || '["edit","paste"]') }} }
+      matrix:
+        engine: [chromium, firefox, webkit]
+        part: ${{ fromJSON(contains(github.event.head_commit.message, '[edit only]') && '["edit"]' || '["edit","paste"]') }}
     services:
       postgres:
         image: postgres:17-alpine
