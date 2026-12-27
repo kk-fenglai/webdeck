@@ -307,7 +307,7 @@ const REAL: { source: string; mark: string; name: string }[] = [
 ];
 async function edits(phone: boolean) {
   for (const view of ["网页", "放映"]) await step(`typed in the preview, ${view}`, "ann", "zh", phone, async (d) => {
-    const id = await seed(`edit-${view}`, { markdown: `${LINES.map((l) => l.source).join("\n\n")}\n\n---\n\n${REAL.map((l) => l.source).join("\n\n")}\n\n{{chart:a}}\n` });
+    const id = await seed(`edit-${view === "网页" ? "web" : "present"}`, { markdown: `${LINES.map((l) => l.source).join("\n\n")}\n\n---\n\n${REAL.map((l) => l.source).join("\n\n")}\n\n{{chart:a}}\n` });
     const value = (key: string, n: number) => ({ deckId: id, key, data: { key, label: key, value: n, unit: "", source: null, edited: null } });
     await db.insert(deckValues).values([value("total", 45), value("x", 3), value("y", 5)]);
     await db.insert(deckCharts).values({ deckId: id, key: "a", data: { key: "a", type: "bar", title: "图", categories: ["甲", "乙"], series: [{ name: "数", valueKeys: ["x", "y"] }] } });
@@ -332,7 +332,7 @@ async function edits(phone: boolean) {
     const leave = () => inside("d.activeElement?.blur()");
     for (let round = 1; round <= 3; round++) {
       await d.go(`/slides/${id}`);
-      await d.page.getByRole("button", { name: view, exact: true }).first().click();
+      await d.page.getByRole("group", { name: "预览模式" }).getByRole("button", { name: view, exact: true }).click();
       await f.locator("section.slide").first().waitFor({ state: "attached" });
       await d.page.waitForTimeout(700);
       const was = await marks();

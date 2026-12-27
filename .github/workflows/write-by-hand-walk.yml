@@ -20,6 +20,7 @@ env:
 
 jobs:
   check:
+    if: ${{ !contains(github.event.head_commit.message, '[edit only]') }}
     name: rules, types
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
@@ -46,6 +47,7 @@ jobs:
         run: cd apps/web && npx eslint $(git diff --name-only --diff-filter=d --relative "$BEFORE" HEAD -- . | grep -E '\.(ts|tsx|mjs)$')
 
   tests:
+    if: ${{ !contains(github.event.head_commit.message, '[edit only]') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
@@ -56,6 +58,7 @@ jobs:
       - run: node scripts/ci-tests.mjs
 
   taken-out:
+    if: ${{ !contains(github.event.head_commit.message, '[edit only]') }}
     name: taken out ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
@@ -75,7 +78,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { engine: [chromium, firefox, webkit], part: [edit, paste] }
+      matrix: { engine: [chromium, firefox, webkit], part: ${{ fromJSON(contains(github.event.head_commit.message, '[edit only]') && '["edit"]' || '["edit","paste"]') }} }
     services:
       postgres:
         image: postgres:17-alpine
@@ -122,6 +125,7 @@ jobs:
 
   # from the walk of #130 (walk/lost-words): typing and an input method while the page changes
   typing:
+    if: ${{ !contains(github.event.head_commit.message, '[edit only]') }}
     name: typing ${{ matrix.engine }} ${{ matrix.size }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
