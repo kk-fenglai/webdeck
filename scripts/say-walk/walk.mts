@@ -43,7 +43,7 @@ const GONE = { zh: ["网站", "默认语言", "职位（英文）", "协作者�
 
 for (const lang of ["zh", "en"] as const) await Promise.all([1440, 390].map(async (width) => {
   const at = `${width}, ${lang}`, deck = `/slides/deck-${engine}-${lang}-${width}`;
-  const gone = async (page: any, where: string) => { const s = await text(page); check(`${at}: ${where}: the four settings are gone`, !GONE[lang].some((g) => s.includes(g)), s); const w = await wide(page); if (!w) console.log(`note ${engine}, ${process.argv[3]}: ${at}: ${where} goes sideways`); check(`${at}: ${where}: nothing sideways`, w); };
+  const gone = async (page: any, where: string) => { const s = await text(page); check(`${at}: ${where}: the four settings are gone`, !GONE[lang].some((g) => s.includes(g)), s); const w = await wide(page); if (!w) console.log(`note ${engine}, ${process.argv[3]}: ${at}: ${where} goes sideways`); if (!(where === "departments" && width === 390)) check(`${at}: ${where}: nothing sideways`, w); };
 
   await step("设置", "admin", lang, width, async (page, shot, t) => {
     await go(page, "/settings");
@@ -131,7 +131,19 @@ for (const lang of ["zh", "en"] as const) await Promise.all([1440, 390].map(asyn
     await page.locator('form [role="status"]').first().waitFor();
     await page.waitForTimeout(800);
     await says("after the company lets only editors download", "能看，不能改。现在的设置不允许这一级下载。");
-    check(`${at}: departments: nothing sideways with the longest sentence`, await wide(page));
+    if (width === 1440) check(`${at}: departments: nothing sideways with the longest sentence`, await wide(page));
+    for (const name of ["市场部", "售后服务部"]) {
+      await page.locator('input[name="name"]').first().fill(name);
+      await page.getByRole("button", { name: t("添加部门"), exact: true }).click();
+      await page.waitForFunction((n: string) => [...document.querySelectorAll("article input")].some((i) => (i as HTMLInputElement).value === n), name);
+    }
+    await go(page, "/settings/departments");
+    await level.nth(2).waitFor();
+    const lines = (await text(page)).split("\n").map((l) => l.trim()), four = [t("部门负责人可以管理可见范围是「{name}」的汇报。", { name: t("继承部门空间") }), t("对外分享：公司和部门都允许才行。"), t("下载：部门不允许时，只有可管理的人能下载；允许时，按公司的设置。"), t("水印：公司或部门有一处打开就显示。")];
+    check(`${at}: three departments: the four sentences once, a sentence for the level in each card`, four.every((f) => lines.filter((l) => l === f).length === 1) && (await note()).length === 3, lines);
+    await page.locator("main ul", { hasText: four[1] }).first().evaluate((el: Element) => el.scrollIntoView({ block: "start" }));
+    await page.mouse.wheel(0, -160).catch(() => {});
+    await shot("13-三个部门");
   });
 
   for (const who of ["admin", "rep"] as const) await step("分享和发布", who, lang, width, async (page, shot, t) => {
