@@ -1,0 +1,51 @@
+// Temporary. mutate.mjs <part> <of>: takes one piece of the fix out at a time and runs the tests and the walk, one of which has to fail each time.
+import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+
+const [part, of] = process.argv.slice(2).map(Number);
+const C = "apps/web/components/", L = "apps/web/lib/";
+const PAGE = C + "deck-preview.tsx", EDIT = C + "deck-editing.ts", STUDIO = C + "slides-studio.tsx", PANEL = C + "slides-data-panel.tsx", DRAFT = C + "studio/use-draft.ts";
+/** What is taken out, from which file, what stands there and what then, and the cases of the walk it is for. */
+const PIECES = [
+  ["nothing", null, "", "", "."],
+  ["the page is compared with the newest text", PAGE, "page.text === edit.latest", "page.text === edit.source", "page"],
+  ["no other page while the caret is in a block", PAGE, "const kept = !!busy && !edit?.replacing;", "const kept = false;", "page"],
+  ["a page that is ready does not take the place of one typed in", PAGE, "const stays = busyNow.current &&", "const stays = false && busyNow.current &&", "page"],
+  ["both of the last two", PAGE, [["const kept = !!busy && !edit?.replacing;", "const kept = false;"], ["const stays = busyNow.current &&", "const stays = false && busyNow.current &&"]], null, "page"],
+  ["undo changes the block with the caret", PAGE, "edited.current?.take(page.text, edit.source, html)", '("elsewhere" as string)', "undo"],
+  ["take: nothing typed since is replaced", EDIT, 'if (md !== shown || composing) return "later";', "", "undo"],
+  ["take: the space at the end stays", EDIT, "if (room &&", "if (false &&", "undo"],
+  ["an edit goes on top of the newest text", DRAFT, "editOver(over, next, now.current.text)", "next", "colleague|loaded again"],
+  ["saved is not said while something is loose", STUDIO, 'draft.state === "saved" && !loose', 'draft.state === "saved"', "composing"],
+  ["a question before leaving while something is loose", DRAFT, "else if (!told.current.loose) return;", "else return;", "^data"],
+  ["the page can be typed in while the AI writes for a colleague", STUDIO, "const editable = canEdit && canDownload;", "const editable = canEdit && canDownload && heldBy === null;", "AI"],
+  ["so can the box", STUDIO, "readOnly={!editable || replacing || (locked && !typed)}", "readOnly={!editable || locked || heldBy !== null}", "box.*AI"],
+  ["so can a number", PANEL, "(canEdit || typed !== null)", "canEdit", "^data"],
+  ["a number not saved is kept by the studio", PANEL, [["canEdit, typed, onTyped, onSaved }: {\n  deckId: string; k", "canEdit, typed: held, onTyped: hold, onSaved }: {\n  deckId: string; k"], ["  const draft = typed?.text", "  void held; void hold;\n  const [typed, onTyped] = useState<TypedNumber | null>(null);\n  const draft = typed?.text"], ['"use client";', '"use client";\nimport { useState } from "react";']], null, "^data"],
+];
+const TESTS = ["typing-in-preview", "deck-editing", "studio-undo", "slides/merge-draft", "slides/text-box"].map((n) => `${L}${n}.test.ts`);
+const run = (cmd, args, env = {}) => spawnSync(cmd, args, { encoding: "utf8", env: { ...process.env, TSX_TSCONFIG_PATH: "apps/web/tsconfig.json", ...env }, maxBuffer: 1 << 26 });
+
+let wrong = 0;
+for (const [i, [name, file, from, to, only]] of PIECES.entries()) {
+  if (i % of !== part) continue;
+  const was = file && readFileSync(file, "utf8");
+  if (file) {
+    let text = was;
+    for (const [a, b] of Array.isArray(from) ? from : [[from, to]]) { if (text.split(a).length !== 2) throw new Error(`${name}: not once in ${file}: ${a}`); text = text.replace(a, () => b); }
+    writeFileSync(file, text);
+  }
+  const tests = run("node", ["--no-wasm-code-gc", "--import", "tsx", "--test", "--test-reporter=tap", ...TESTS]);
+  const red = [...tests.stdout.matchAll(/^not ok \d+ - (.*)$/gm)].map((m) => m[1]);
+  execFileSync("node", ["scripts/lost-words-walk/build.mjs", "/tmp/taken-out"], { stdio: "inherit" });
+  const walk = run("node", ["--import", "tsx", "scripts/lost-words-walk/walk.mts", "chromium", "desktop", "/tmp/taken-out"], { ONLY: only, RUNS: process.env.RUNS ?? "6", HUMAN: "0" });
+  if (file) writeFileSync(file, was);
+  const fails = walk.stdout.split("\n").filter((l) => l.startsWith("FAIL"));
+  const failed = red.length > 0 || fails.length > 0, ok = failed === !!file;
+  if (!ok) wrong++;
+  console.log(`${ok ? "as it should" : "WRONG"} | without: ${name} | tests red: ${red.length} | walk red: ${fails.length}`);
+  for (const r of red.slice(0, 6)) console.log(`     test: ${r}`);
+  for (const f of fails.slice(0, 6)) console.log(`     ${f}`);
+  if (!ok) console.log(walk.stdout.slice(-3000), walk.stderr.slice(-1500), tests.stdout.slice(-1500));
+}
+process.exit(wrong ? 1 : 0);

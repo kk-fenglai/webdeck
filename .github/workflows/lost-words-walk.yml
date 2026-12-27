@@ -1,0 +1,112 @@
+# Temporary: words typed in the slides studio while its page changes, in real browsers. Never merged.
+# No database, no server of ours and no secrets: the real studio is one page here, and what it asks of the server is answered in the page.
+name: lost-words-walk
+
+on:
+  push:
+    branches: [walk/lost-words]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lost-words-walk
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: 1
+  TSX_TSCONFIG_PATH: apps/web/tsconfig.json
+  BEFORE: 20a8b8d
+
+jobs:
+  walk:
+    name: ${{ matrix.side }} ${{ matrix.engine }} ${{ matrix.size }} ${{ matrix.slow && 'slow' || '' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+        engine: [chromium, firefox, webkit]
+        size: [desktop, phone]
+        slow: [""]
+        include:
+          - { side: before, engine: chromium, size: desktop, slow: "4" }
+          - { side: after, engine: chromium, size: desktop, slow: "4" }
+          - { side: before, engine: chromium, size: phone, slow: "4" }
+          - { side: after, engine: chromium, size: phone, slow: "4" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - name: browser
+        run: |
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress ${{ matrix.engine }}) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          node packages/deck/scripts/gen-runtime.mjs
+          if [ ${{ matrix.side }} = before ]; then git diff --name-only "$BEFORE" HEAD -- apps packages | grep -v '\.test\.ts$' | xargs git checkout "$BEFORE" --; fi
+          node scripts/lost-words-walk/build.mjs "$RUNNER_TEMP/built"
+      - name: walk
+        env: { SLOW: "${{ matrix.slow || '1' }}" }
+        run: |
+          export $(cat scripts/lost-words-walk/counts)
+          if [ "$SLOW" != 1 ]; then export HUMAN=$SLOWHUMAN TABS=2; fi
+          node --import tsx scripts/lost-words-walk/walk.mts ${{ matrix.engine }} ${{ matrix.size }} "$RUNNER_TEMP/built" | tee /tmp/walk.txt; code=${PIPESTATUS[0]}
+          grep -q '^TOTAL' /tmp/walk.txt || exit 1
+          # the code before the change is expected to lose words
+          [ ${{ matrix.side }} = before ] || exit $code
+
+  taken-out:
+    name: taken out ${{ matrix.part }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { part: [0, 1, 2, 3, 4] }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: |
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          node packages/deck/scripts/gen-runtime.mjs
+      - run: export $(cat scripts/lost-words-walk/counts) && RUNS=$TAKEN node scripts/lost-words-walk/mutate.mjs ${{ matrix.part }} 5
+
+  # The same steps as the check of a pull request, and the tests of this change on the code before it.
+  check:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - id: install
+        run: npm ci --no-audit --no-fund
+      # the walk goes no further than its branch
+      - run: rm -r scripts/lost-words-walk .github/workflows/lost-words-walk.yml
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run lint:rules -w web
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          (cd apps/web && npx next typegen) && npm run typecheck -w web || failed=1
+          npx tsc -p packages/deck --lib es2022,dom || failed=1
+          exit ${failed:-0}
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npx eslint $(git diff --name-only "$BEFORE" HEAD -- apps packages) || (cd apps/web && npx eslint $(git diff --name-only --relative "$BEFORE" HEAD -- .))
+      - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: node scripts/ci-tests.mjs
+      - name: build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          node packages/deck/scripts/gen-runtime.mjs
+          cd apps/web && npx next build
+        env: { DATABASE_URL: "postgres://build:build@127.0.0.1:1/none", SKIP_MIGRATE: 1 }
+      - name: the tests on the code before
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          git diff --name-only "$BEFORE" HEAD -- apps packages | grep -v 'test' | xargs git checkout "$BEFORE" --
+          if node --no-wasm-code-gc --import tsx --test apps/web/lib/typing-in-preview.test.ts; then echo "green on the code before"; exit 1; fi

@@ -20,6 +20,7 @@ export const saveReportText = async (_id: string, markdown: string, base: string
   if (window.held) return { ok: false, busy: true, error: { code: "unknown" } };
   if (s.down) return { ok: false, error: { code: "unknown" } };
   if (base !== s.mark) return { ok: false, error: { code: "slides.changed" }, latest: { markdown: s.text, mark: s.mark, changedAt: now() } };
+  window.overwritten.push(...window.others.filter((words) => !markdown.includes(words)));
   Object.assign(s, { text: markdown, mark: `m${s.saves.length + 1}`, at: Date.now() });
   s.saves.push(markdown);
   const value = { markdown, mark: s.mark, changedAt: now() };
@@ -41,12 +42,16 @@ export const unstable_rethrow = () => {};
 
 /** Whether the AI writes for somebody else now, and how long a theme takes to come. */
 declare global { interface Window { held: boolean; themeWait: number; theirs: (from: string, to: string) => void } }
+/** What somebody else wrote, and what of it was saved over. */
+declare global { interface Window { others: string[]; overwritten: string[] } }
+window.others = [];
+window.overwritten = [];
 window.held = false;
 window.themeWait = 0;
 /** What an answer waits for, when a test says so. */
 declare global { interface Window { gate?: Promise<void>; open_: () => void; close_: () => void } }
 window.close_ = () => { window.gate = new Promise((r) => { window.open_ = () => { window.gate = undefined; r(); }; }); };
-window.theirs = (from, to) => { const s = window.server; if (!s.text.includes(from)) throw new Error(`no ${from}`); Object.assign(s, { text: s.text.replace(from, to), mark: `t${Math.random()}`, at: Date.now() }); };
+window.theirs = (from, to) => { const s = window.server; if (!s.text.includes(from)) throw new Error(`no ${from}`); window.others.push(to); Object.assign(s, { text: s.text.replace(from, to), mark: `t${Math.random()}`, at: Date.now() }); };
 const real = window.fetch.bind(window);
 window.fetch = async (url: RequestInfo | URL, init?: RequestInit) => {
   const path = String(url);
