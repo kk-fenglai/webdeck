@@ -47,7 +47,7 @@ for (const lang of ["zh", "en"] as const) await Promise.all([1440, 390].map(asyn
     try { await run(page, shot, asked); } catch (e) { broke++; console.log(`FAIL ${engine}: ${at}: ${name} broke off`, String((e as Error).stack ?? e).slice(0, 700)); await shot(`断在-${name}`).catch(() => {}); }
     await context.close();
   };
-  const go = async (page: any, path: string) => { await page.goto(SITE + path, { waitUntil: "load" }); await page.locator("h1").waitFor(); };
+  const go = async (page: any, path: string) => { const to = () => page.goto(SITE + path, { waitUntil: "load" }); await to().catch(async (e: any) => { if (!/interrupted/.test(String(e))) throw e; await page.waitForTimeout(500); await to(); }); await page.locator("h1").waitFor(); };
   const deletes = (page: any) => page.getByRole("button", { name: w.del, exact: true });
   const openCard = async (page: any, model: string) => {
     const card = page.locator("li", { has: page.locator("summary", { hasText: model }) });
