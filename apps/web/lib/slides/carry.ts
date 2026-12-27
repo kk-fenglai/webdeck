@@ -1,4 +1,5 @@
 // Puts an edit made over an older text into the text there is now. Pure; runs in the browser.
+import { applySplice, change, shiftRange } from "../inline-edit";
 
 /** The only place where `run` stands in `all`; -1 when it is not there, or more than once. */
 export function onlyPlace(run: string[], all: string[]): number {
@@ -31,4 +32,11 @@ export function carry(before: string, text: string, now: string): string | null 
   const known = about.every((line) => line === "---" || [b, n].every((all) => onlyPlace([line], all) >= 0));
   if (at < 0 || onlyPlace(run, b) < 0 || !known) return null;
   return n.toSpliced(at + from - above, to - from, ...a.slice(from, a.length - tail)).slice(2, -2).join("");
+}
+
+/** The same when nobody but this person made `now` out of `before`, by undo or in another place: there is nobody to ask, and what was typed stays. */
+export function carryOwn(before: string, text: string, now: string): string {
+  const typed = change(before, text), since = change(before, now), end = since.start + since.text.length;
+  const [start, stop] = shiftRange([typed.start, typed.end], since) ?? [end, end];
+  return applySplice(now, { start, end: stop, text: typed.text });
 }
