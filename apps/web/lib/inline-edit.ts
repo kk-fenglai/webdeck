@@ -108,3 +108,20 @@ export function shiftRange(range: [number, number], s: Splice): [number, number]
   if (range[0] >= s.end) return [range[0] + delta, range[1] + delta];
   return null;
 }
+
+/** What makes `to` out of `from`, as one splice. */
+export function change(from: string, to: string): Splice {
+  let start = 0;
+  while (start < from.length && from[start] === to[start]) start++;
+  let tail = 0;
+  while (tail < Math.min(from.length, to.length) - start && from.at(-1 - tail) === to.at(-1 - tail)) tail++;
+  return { start, end: from.length - tail, text: to.slice(start, to.length - tail) };
+}
+
+/** Makes in `now` the change that made `text` out of `before`; `now` came out of `before` too. */
+export function carry(before: string, text: string, now: string): string {
+  const typed = change(before, text), theirs = change(before, now);
+  const end = theirs.start + theirs.text.length;
+  const [start, stop] = shiftRange([typed.start, typed.end], theirs) ?? [end, end];
+  return applySplice(now, { start, end: stop, text: typed.text });
+}
