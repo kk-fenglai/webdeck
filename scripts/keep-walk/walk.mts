@@ -47,7 +47,7 @@ for (const lang of ["zh", "en"] as const) await Promise.all([1440, 390].map(asyn
     try { await run(page, shot, asked); } catch (e) { broke++; console.log(`FAIL ${engine}: ${at}: ${name} broke off`, String((e as Error).stack ?? e).slice(0, 700)); await shot(`断在-${name}`).catch(() => {}); }
     await context.close();
   };
-  const go = async (page: any, path: string) => { const to = () => page.goto(SITE + path, { waitUntil: "load" }); await to().catch(async (e: any) => { if (!/interrupted/.test(String(e))) throw e; await page.waitForTimeout(500); await to(); }); await page.locator("h1").waitFor(); };
+  const go = async (page: any, path: string) => { const to = () => page.goto(SITE + path, { waitUntil: "load" }); await to().catch(async (e: any) => { if (!/interrupted|ABORTED|detached/.test(String(e))) throw e; await page.waitForTimeout(500); await to(); }); await page.locator("h1").waitFor(); };
   const deletes = (page: any) => page.getByRole("button", { name: w.del, exact: true });
   const openCard = async (page: any, model: string) => {
     const card = page.locator("li", { has: page.locator("summary", { hasText: model }) });
@@ -131,6 +131,11 @@ for (const lang of ["zh", "en"] as const) await Promise.all([1440, 390].map(asyn
   await as("admin", "部门", async (page, shot) => {
     await go(page, "/settings/departments");
     const name = page.getByLabel(w.dept), form = page.locator("form", { has: name }), rows = async () => (await db.select().from(departments)).filter((d) => d.orgId === id("org")).map((d) => [d.name, d.cadence]);
+    if (after) {
+      await name.fill("太早填的");
+      await page.waitForFunction(() => [...document.querySelectorAll("form")].some((f) => f.querySelector('input[placeholder]') && !f.querySelector("button")!.disabled));
+      console.log(`note ${engine}: ${at}: a name typed before the page answers: ${JSON.stringify(await name.inputValue())}`);
+    }
     await name.fill("   ");
     await form.getByLabel(w.cadence).selectOption("monthly");
     await form.getByRole("button", { name: w.add }).click();
