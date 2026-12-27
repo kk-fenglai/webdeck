@@ -298,7 +298,8 @@ const LINES: { source: string; typed?: string; seen: string; mark?: string; stud
   { source: "&#123;{chart: a}}", seen: "{{chart: a}}" },
   { source: "<\\!-- .class: cover -->", seen: "<!-- .class: cover -->" },
   { source: "<\\!-- 注释 -->", seen: "<!-- 注释 -->" },
-  { source: "https://example.com/?a=1&amp;amp;b=2", seen: "https://example.com/?a=1&amp;b=2" },
+  // the brackets keep what is typed behind the address out of the link, as on main
+  { source: "https://example.com/?a=1&amp;amp;b=2", typed: "<https://example.com/?a=1&amp;amp;b=2>", seen: "https://example.com/?a=1&amp;b=2" },
 ];
 const REAL: { source: string; mark: string; name: string }[] = [
   { source: "负责人 [[待补充: 名字]] 来定", mark: "[[待补充: 名字]]", name: "wd-todo" },
@@ -351,7 +352,7 @@ async function edits(phone: boolean) {
       if (round === 3) { await type(1, 1, " {{src: 乙.pdf}}"); second[1] += " &#123;{src: 乙.pdf}}"; }
       check(`${view}: round ${round}, words beside a real mark are saved, and the mark is letter for letter`, await until(async () => await saved(id) === all(), 6_000), [await saved(id), all()]);
       check(`${view}: round ${round}, no mark was made and none is gone`, await marks() === was, await marks());
-      check(`${view}: round ${round}, the preview shows every word`, await until(async () => { const seen = flat((await d.slides()).join("")); return LINES.every((l) => seen.includes(flat(l.seen + "改".repeat(round)))); }), await d.slides());
+      check(`${view}: round ${round}, the preview shows every word`, await until(async () => { const seen = flat(String(await inside(`[...d.querySelectorAll(".slide")].map((s) => s.textContent).join("")`)).replace(/\u200b/g, "")); return LINES.every((l) => seen.includes(flat(l.seen + "改".repeat(round)))); }), await d.slides());
       check(`${view}: nothing can be typed in a chart`, await inside(`!d.querySelector(".wd-chart")?.closest("[data-wd-at]")`));
       if (round === 3) await d.shot(`marks-${view === "网页" ? "web" : "present"}`);
       await leave();
