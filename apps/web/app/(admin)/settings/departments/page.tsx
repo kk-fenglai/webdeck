@@ -121,7 +121,7 @@ export default async function Departments() {
                   </form>
                 </div>
 
-                <div className="grid gap-6 lg:grid-cols-2">
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                   <div className="space-y-2">
                     <h3 className="font-semibold">{t("成员")}</h3>
                     <ul>
