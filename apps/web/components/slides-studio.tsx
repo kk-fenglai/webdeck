@@ -691,7 +691,7 @@ export function SlidesStudio(props: StudioProps) {
         readOnly={!editable || replacing || (locked && !typed)} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
         className="min-h-[240px] flex-1 resize-none border-y border-line bg-background px-4 py-3 text-sm leading-[1.6] tabular-nums outline-none" />
       <p className="shrink-0 px-4 py-3 text-xs leading-5 text-muted">
-        <button type="button" disabled={!editable || locked} className="link text-text" onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onClick={addSlide}>--- {t("分页")}</button> · <span className="text-text"># {t("标题@mark")}</span> · <span className="text-text">&lt;!-- .class: cover --&gt;</span> {t("封面")} · <span className="text-text">[[待补充: E0 认证]]</span> {t("高亮占位")} · <span className="text-text">{"{{src: 目录.pdf p.12}}"}</span> {t("来源标签")} · <span className="text-text">???</span> {t("之后是备注")}
+        <button type="button" disabled={!editable || locked} className="link text-text" onMouseDown={(e) => e.preventDefault()} onClick={addSlide}>--- {t("分页")}</button> · <span className="text-text"># {t("标题@mark")}</span> · <span className="text-text">&lt;!-- .class: cover --&gt;</span> {t("封面")} · <span className="text-text">[[待补充: E0 认证]]</span> {t("高亮占位")} · <span className="text-text">{"{{src: 目录.pdf p.12}}"}</span> {t("来源标签")} · <span className="text-text">???</span> {t("之后是备注")}
       </p>
     </div>
   );

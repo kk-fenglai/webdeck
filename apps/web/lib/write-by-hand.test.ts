@@ -131,6 +131,13 @@ at("plain text pasted onto an empty slide keeps its characters; into a slide wit
   await s.stored(`${first}*一*\n\n---\n\n\\*二\\*\n\n---\n\n# 三\n\n**粗**\n`);
 });
 
+at("a paste over selected text, or into a box that cannot be written in, is left to the browser", async () => {
+  const s = await sits("zh", { markdown: "# 甲\n", search: "?tab=text" });
+  const taken = async (box: object) => { let took = false; await s.tab.does(() => (s.tab.slideBox().props.onPaste as (e: object) => void)({ currentTarget: box, clipboardData: { getData: () => "*一*" }, preventDefault() { took = true; } })); return took; };
+  assert.ok(!await taken({ value: "\n\n---\n\n乙", selectionStart: 0, selectionEnd: 8 }));
+  assert.ok(!await taken({ value: "", selectionStart: 0, selectionEnd: 0, readOnly: true }));
+});
+
 at("a paste between two slides selects the slide it made", async () => {
   const s = await sits("zh", { markdown: "# 甲\n\n---\n\n# 乙\n", search: "?tab=text" });
   await s.types("。\n\n---\n\n\n\n---\n\n# 丙");
@@ -146,6 +153,9 @@ at("the words for a new slide make one: behind the caret, or at the end when the
   await s.stored("# 甲\n\n---\n\n乙\n");
   assert.equal(document.activeElement, s.tab.slideBox());
   s.at("# 甲".length);
+  let kept = false;
+  await s.tab.does(() => (s.tab.button(WORDS.en.more).props.onMouseDown as (e: object) => void)({ preventDefault() { kept = true; } }));
+  assert.ok(kept, "the caret stays in the box when the words are pressed");
   await s.tab.press(WORDS.en.more);
   assert.equal(s.value(), "# 甲\n\n---\n\n---\n\n乙");
 });
