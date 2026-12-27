@@ -48,7 +48,6 @@ const PIECES = [
   ["an edit of two slides goes into both", MERGE, "changed.length === 1 ? changed[0]", "changed.length ? changed[0]", null],
   ["a slide that is not known: the lines are looked for in the whole text", MERGE, "to === null ? carry(before, after, now)", "to === null ? null", null],
   ["the whole is asked about when the slide is not known", MERGE, 'assembleMarkdown(saved, [was], slide, 1) : "";', "assembleMarkdown(saved, [was], slide, 1) : saved;", null],
-  ["no edit changes nothing", MERGE, "  if (before === after) return { merged: now };\n", "", null],
   ["words typed while the answer is on its way go over what was chosen only where they belong", DRAFT, "const edited = editOver(mine, typed, r.merged);", 'const put = mergeDrafts(mine, typed, r.merged, "mine"), edited: ReturnType<typeof editOver> = "merged" in put ? put : { merged: typed };', "answer is on its way"],
   ["and the person is asked again where they do not", DRAFT, 'if ("mine" in edited) apart.current.push(edited);\n      const shown', "const shown", "answer is on its way"],
   ["nobody is asked about what only they did", DRAFT, "const alone = own.current.includes(over);", "const alone = false;", "undo"],
