@@ -170,6 +170,32 @@
 
 构建日志说没有 `VERCEL_ENV` 并失败时，去勾上「3. Vercel：建项目」里说的系统变量，再重新部署。
 
+## 手动给账号加余额
+
+余额以美元计。网站上没有加余额的页面，也没有任何网址能加，只有能登录 Neon 的人做得到。
+
+1. 登录 Neon，选正式库，打开 **SQL Editor**。
+2. 粘贴这一行，改掉引号里的内容和金额，点 **Run**：
+
+   ```sql
+   select * from adjust_balance('customer@example.com', 5.00, '试用', '试用-1号客户-第1次');
+   ```
+
+   依次是：对方的登录邮箱、美元金额、原因、这一笔的名字。
+3. 看结果：`account` 是加给了谁，`balance_after` 是现在的余额，`already_done` 是 `f` 或 `false` 表示这次加上了。
+
+**每一笔都起一个新名字。** 同一个名字再运行一次不会重复加，结果里 `already_done` 是 `t` 或 `true`。所以不确定刚才成功没有时，原样再运行一次就行。
+
+加错了就再记一笔负数，例如 `-5.00`，名字换一个。余额不够减时会拒绝；确实要减成负数，在最后加一个 `, true`。账本里的行不能改也不能删。
+
+核对账目。下面这一句没有结果，就是每个账号的余额都和它的账本对得上：
+
+```sql
+select b.user_id, b.micros, coalesce(sum(l.micros), 0) as from_ledger
+from balances b left join ledger l on l.balance_id = b.id
+group by b.id having b.micros <> coalesce(sum(l.micros), 0);
+```
+
 ## 检查清单
 
 第一次上线前走一遍。用预览部署来走的话，先照上面的「预览部署和数据库」给 Preview 填单独的测试库并让它迁移，再手动部署那个分支：
