@@ -6,7 +6,7 @@ export const KEY = { Tab: "\uE004", Shift: "\uE008", Escape: "\uE00C", Enter: "\
 export async function firefox(headless: boolean, port: number) {
   const driver = spawn("geckodriver", ["-p", String(port), "--websocket-port", String(port + 1000)], { stdio: "ignore" });
   await wait(1500);
-  const ask = async (method: string, path: string, body?: object) => { const r: any = await (await fetch(`http://127.0.0.1:${port}/session${path}`, { method, signal: AbortSignal.timeout(60_000), ...(body ? { body: JSON.stringify(body) } : {}) })).json(); if (r.value?.error) throw new Error(`${path}: ${r.value.error} ${r.value.message}`); return r.value; };
+  const ask = async (method: string, path: string, body?: object) => { const r: any = await (await fetch(`http://127.0.0.1:${port}/session${path}`, { method, signal: AbortSignal.timeout(60_000), ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}) })).json(); if (r.value?.error) throw new Error(`${path}: ${r.value.error} ${r.value.message}`); return r.value; };
   const made = await ask("POST", "", { capabilities: { alwaysMatch: { browserName: "firefox", "moz:firefoxOptions": { args: headless ? ["-headless"] : [] } } } });
   const s = `/${made.sessionId}`;
   const act = (actions: object[]) => ask("POST", `${s}/actions`, { actions });
