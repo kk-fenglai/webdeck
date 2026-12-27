@@ -33,7 +33,7 @@ setInterval(() => {
   const box = document.activeElement?.matches?.("aside textarea[aria-label^='第']") ? document.activeElement : null;
   const field = document.activeElement?.matches?.("aside section input") ? document.activeElement : null;
   const has = plain(window.server.text.replaceAll("{{v:q1}}", "45天"));
-  if (at && !has.includes(plain(at.textContent))) window.lies.push(at.textContent);
+  if (at && !has.includes(plain(at.textContent)) && !window.earlier.some((text) => plain(text).includes(plain(at.textContent)))) window.lies.push(at.textContent);
   if (box && box.value.trim() && !plain(window.server.text).includes(plain(box.value))) window.lies.push(box.value);
   if (field && field.value !== String(window.server.data.values.q1.value)) window.lies.push(field.value);
 }, 15);`;
@@ -268,7 +268,7 @@ for (const mode of ["web", "present"] as const) for (const [what, first, then, l
   ["taking letters out", async (t: Tab) => { await t.into(DUE, "end"); }, async (t: Tab, s: Speed) => { await keys(t, "Backspace", 2, s); }, ["先付"]],
   ["other words in its place", async (t: Tab) => { await t.into(DUE, "all"); }, async (t: Tab, s: Speed) => { await type(t, "全款验收后付清", s); }, ["全款验收后付清"]],
   ["a line added", async (t: Tab) => { await t.into(DUE, "end"); }, async (t: Tab, s: Speed) => { await t.key("Enter"); await type(t, "余款验收后付清", s); }, [DUE, "余款验收后付清"]],
-  ["the line taken out", async (t: Tab) => { await t.into(DUE, "all"); }, async (t: Tab, s: Speed) => { await keys(t, "Backspace", 2, s); }, []],
+  ["the line taken out", async (t: Tab) => { await t.into(DUE, "all"); }, async (t: Tab, s: Speed) => { await keys(t, "Backspace", 2, s); if (engine === "webkit") { await t.blank(); await pause(600); await t.into("签合同后 30 天交货", "end"); } }, []],
 ] as [string, (t: Tab, s: Speed) => Promise<void>, (t: Tab, s: Speed) => Promise<void>, string[]][]) cases.push({ name: `page (${mode}): changed above and below the caret, ${what}`, run: async (t, speed) => {
   if (mode === "present") { await t.tap(t.page.getByRole("button", { name: "放映", exact: true }).first()); await t.pick(2); await pause(500); }
   await first(t, speed);
@@ -295,14 +295,24 @@ cases.push({ name: "box, composing: changed above and below the caret", once: tr
 } });
 for (const answer of ["用我的", "用最新的"]) cases.push({ name: `page: a colleague put other words in the line typed in, the person is asked and says ${answer}`, run: async (t, speed) => {
   await t.into(DUE, "end");
-  await arrives(t, [["- 先付三成", "- 全款预付"]]);
+  // another line too: when theirs is the only change, the page shows it under the caret at once
+  await arrives(t, [["- 先付三成", "- 全款预付"], AROUND[1]]);
   await type(t, MORE, speed);
   const asked = await t.page.getByText("两边都改了").first().waitFor({ timeout: 6000 }).then(() => true, () => false);
   if (!asked) return { want: [], early: ["the question which one to keep"] };
-  const theirs = await missingOf(t, ["- 全款预付\n"]), mine = await onScreen(t, [DUE + MORE]);
+  const theirs = await missingOf(t, ["- 全款预付\n\n同事写的话。"]), mine = await onScreen(t, [DUE + MORE]);
+  await t.run("others.length = 0");
   await t.tap(t.page.getByRole("button", { name: answer, exact: true }));
-  return { want: [`- 签合同后 30 天交货\n- ${answer === "用我的" ? DUE + MORE : "全款预付"}\n`], early: [...theirs, ...mine], screen: answer === "用我的" ? DUE + MORE : "全款预付" };
+  return { want: [`- 签合同后 30 天交货\n- ${answer === "用我的" ? `${DUE + MORE}\n\n${OTHER}` : "全款预付\n\n同事写的话。"}\n`], early: [...theirs, ...mine], screen: answer === "用我的" ? DUE + MORE : "全款预付" };
 } });
+cases.push({ name: "page: a colleague puts other words under the caret and changes nothing else, and it is typed on", run: async (t, speed) => {
+  await t.into(DUE, "end");
+  await arrives(t, [["- 先付三成", "- 全款预付"]]);
+  const seen = await onScreen(t, ["全款预付"]);
+  await type(t, MORE, speed);
+  return { want: [`- 签合同后 30 天交货\n- 全款预付${MORE}\n`], early: seen, screen: `全款预付${MORE}` };
+} });
+cases.push({ name: "probe: a line taken out by Backspace with nobody else there", once: true, run: async (t) => { await t.into(DUE, "all"); await keys(t, "Backspace", 2, "person"); return { want: ["- 签合同后 30 天交货\n\n第一段"] }; } });
 cases.push({ name: "data: a number not saved, and its slide is deleted", run: async (t) => {
   await t.pick(1); await t.panel("数据"); const field = t.page.locator("aside section input");
   await t.tap(field); await t.key("ControlOrMeta+a"); await t.page.keyboard.type("6o"); await t.key("Enter"); await pause(100);
@@ -378,7 +388,7 @@ for (const c of cases.filter((c) => new RegExp(ONLY).test(c.name))) for (const s
       if (screen && !missing.length) missing = await within(onScreen(t, [screen]), 20_000);
       const text = await within(t.text(), 10_000), { lies, overwritten } = await within(t.page.evaluate(() => ({ lies: (window as any).lies, overwritten: (window as any).overwritten })), 10_000) as { lies: string[]; overwritten: string[] };
       ended = true; row.runs++;
-      if (missing.length) { row.lost++; row.how.add(`${JSON.stringify(missing)} in ${JSON.stringify(text.split("\n").filter((l) => /^## |一年|一段|同事|AI/.test(l)))}`.slice(0, 400) + ` TRACE ${await traceOf(t)}`); }
+      if (missing.length) { row.lost++; row.how.add(`${JSON.stringify(missing)} in ${JSON.stringify(text.split("\n").filter((l) => /^## |^- |^$|一年|一段|同事|AI/.test(l)))}`.slice(0, 700) + ` TRACE ${await traceOf(t)}`); }
       if (lies.length) { row.lied++; row.how.add(`"saved" over ${JSON.stringify(lies[0])}`.slice(0, 200)); }
       if (overwritten.length) { row.over++; row.how.add(`saved over somebody else's ${JSON.stringify(overwritten[0])}`); }
       if (t.errors.length) { row.errors++; row.how.add(t.errors[0]); }

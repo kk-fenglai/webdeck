@@ -43,15 +43,17 @@ export const unstable_rethrow = () => {};
 /** Whether the AI writes for somebody else now, and how long a theme takes to come. */
 declare global { interface Window { held: boolean; themeWait: number; theirs: (from: string, to: string) => void } }
 /** What somebody else wrote, and what of it was saved over. */
-declare global { interface Window { others: string[]; overwritten: string[] } }
+declare global { interface Window { others: string[]; overwritten: string[]; earlier: string[] } }
 window.others = [];
 window.overwritten = [];
+/** Texts the server had before somebody else changed them: a page that still shows one of them has nothing unsaved. */
+window.earlier = [];
 window.held = false;
 window.themeWait = 0;
 /** What an answer waits for, when a test says so. */
 declare global { interface Window { gate?: Promise<void>; open_: () => void; close_: () => void } }
 window.close_ = () => { window.gate = new Promise((r) => { window.open_ = () => { window.gate = undefined; r(); }; }); };
-window.theirs = (from, to) => { const s = window.server; if (!s.text.includes(from)) throw new Error(`no ${from}`); window.others.push(to); Object.assign(s, { text: s.text.replace(from, to), mark: `t${Math.random()}`, at: Date.now() }); };
+window.theirs = (from, to) => { const s = window.server; if (!s.text.includes(from)) throw new Error(`no ${from}`); window.earlier.push(s.text); /* their own words, changed again by them */ window.others = [...window.others.filter((words) => !words.includes(from)), to]; Object.assign(s, { text: s.text.replace(from, to), mark: `t${Math.random()}`, at: Date.now() }); };
 const real = window.fetch.bind(window);
 window.fetch = async (url: RequestInfo | URL, init?: RequestInit) => {
   const path = String(url);

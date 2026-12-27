@@ -34,6 +34,9 @@ jobs:
         slow: [""]
         exclude: [{ side: before, part: touched }, { side: before, part: rest }]
         include:
+          - { part: probe, side: before, engine: webkit, size: desktop }
+          - { part: probe, side: after, engine: webkit, size: desktop }
+          - { part: probe, side: after, engine: chromium, size: desktop }
           - { part: new, side: before, engine: chromium, size: desktop, slow: "4" }
           - { part: new, side: after, engine: chromium, size: desktop, slow: "4" }
           - { part: new, side: before, engine: chromium, size: phone, slow: "4" }
@@ -55,12 +58,12 @@ jobs:
         run: |
           export $(cat scripts/lost-words-walk/counts)
           NEW='changed above|the line typed in|slide is deleted' TOUCHED='colleague|composing|^data|loaded again|on its way'
-          case $PART in new) export ONLY="$NEW";; touched) export ONLY="^(?!.*($NEW)).*($TOUCHED)";; rest) export ONLY="^(?!.*($NEW|$TOUCHED))" RUNS=$FEW HUMAN=$FEW;; esac
+          case $PART in new) export ONLY="$NEW";; touched) export ONLY="^(?!.*($NEW)).*($TOUCHED)";; rest) export ONLY="^(?!.*($NEW|$TOUCHED|probe))" RUNS=$FEW HUMAN=$FEW;; probe) export ONLY="^probe" RUNS=3;; esac
           if [ "$SLOW" != 1 ]; then export HUMAN=$SLOWHUMAN RUNS=6 TABS=2; fi
           node --import tsx scripts/lost-words-walk/walk.mts ${{ matrix.engine }} ${{ matrix.size }} "$RUNNER_TEMP/built" | tee /tmp/walk.txt; code=${PIPESTATUS[0]}
           grep -q '^TOTAL' /tmp/walk.txt || exit 1
           # the code before the change is expected to lose words
-          [ ${{ matrix.side }} = before ] || exit $code
+          [ ${{ matrix.side }} = before ] || [ $PART = probe ] || exit $code
 
   taken-out:
     name: taken out ${{ matrix.part }}
