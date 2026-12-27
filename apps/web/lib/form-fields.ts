@@ -35,6 +35,7 @@ export function docDefaultFields(o: Pick<typeof orgs.$inferSelect, "settings">):
 }
 
 export const departmentFields = (d: Pick<typeof departments.$inferSelect, "name" | "cadence">): Fields => ({ name: d.name, cadence: d.cadence });
+export const NEW_DEPARTMENT = departmentFields({ name: "", cadence: "weekly" });
 
 export function spaceFields(s: SpaceSettings | undefined): Fields {
   const d = { ...DEFAULT_SPACE_SETTINGS, ...s };
