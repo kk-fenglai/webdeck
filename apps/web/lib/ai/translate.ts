@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { cellText, codeLines, NOTES, tableCells } from "@webdeck/deck";
 import { db } from "@/lib/db";
 import { glossary } from "@/lib/db/schema";
-import { AiFailure, describeAiError, structured, MODEL, MOCK, logRun } from "./client";
+import { AiFailure, describeAiError, structured, MODEL, MOCK, logRun, type Usage } from "./client";
 import { Translation } from "./schemas";
 import { hasWords, lockProtected, NOT_WORDS, unlockProtected } from "./protect";
 
@@ -80,7 +80,7 @@ export async function translateMarkdown(opts: { orgId: string; deckId: string; u
   const prepared = segs.map((s) => ({ id: s.id, text: lockProtected(s.text, locked) }));
   const started = Date.now();
   try {
-    let out: { id: number; text: string }[]; let usage: { input_tokens: number; output_tokens: number } | null = null; let provider = MODEL;
+    let out: { id: number; text: string }[]; let usage: Usage | null = null; let provider = MODEL;
     if (MOCK) { out = prepared.map((s) => ({ id: s.id, text: `[${opts.to}] ${s.text}` })); provider = "mock"; }
     else {
       const r = await structured(Translation, {

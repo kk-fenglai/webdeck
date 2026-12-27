@@ -66,13 +66,13 @@ class Stop extends Error {
   constructor(readonly outcome: PageTurnOutcome) { super("stop"); }
 }
 
-function imageNote(r: { generated: number; leftover: number; failed: number }, lang: Lang): string {
+function imageNote(r: { generated: number; leftover: number; over: number; failed: number }, lang: Lang): string {
   const zh = lang === "zh";
   const parts = zh
-    ? [r.generated && `这次生成了 ${r.generated} 张图`, r.leftover && `还有 ${r.leftover} 处图片没有生成，说一句"生成剩下的图"就会补上`, r.failed && `${r.failed} 处图片没有放上，仍是占位`]
-    : [r.generated && `${r.generated} image${r.generated === 1 ? "" : "s"} generated`, r.leftover && `${r.leftover} more not generated yet; say "generate the remaining images" to add them`, r.failed && `${r.failed} image${r.failed === 1 ? "" : "s"} could not be placed and still show a placeholder`];
+    ? [r.generated && `这次生成了 ${r.generated} 张图`, r.leftover && `还有 ${r.leftover} 处图片没有生成，说一句"生成剩下的图"就会补上`, r.over && `这个网页能生成的图已经用完，还有 ${r.over} 处没有图，可以上传你自己的图片放进去`, r.failed && `${r.failed} 处图片没有放上，仍是占位`]
+    : [r.generated && `${r.generated} image${r.generated === 1 ? "" : "s"} generated`, r.leftover && `${r.leftover} more not generated yet; say "generate the remaining images" to add them`, r.over && `this page has had all the pictures Allpage can draw for it; ${r.over} place${r.over === 1 ? " is" : "s are"} still empty, and you can upload your own pictures for ${r.over === 1 ? "it" : "them"}`, r.failed && `${r.failed} image${r.failed === 1 ? "" : "s"} could not be placed and still show a placeholder`];
   const text = parts.filter(Boolean).join(zh ? "；" : "; ");
-  return text ? text + (zh ? "。" : ".") : "";
+  return text ? text[0].toUpperCase() + text.slice(1) + (zh ? "。" : ".") : "";
 }
 
 /**
@@ -153,7 +153,7 @@ export async function runPageTurn(o: {
     const started = Date.now();
     let answer: Awaited<ReturnType<typeof io.edit>>;
     try {
-      answer = await io.edit({ html: current, message, reply: replyContext, author, attachments, knowledge, signal: modelSignal });
+      answer = await io.edit({ html: current, pageId: deck.id, message, reply: replyContext, author, attachments, knowledge, signal: modelSignal });
     } catch (e) {
       const failure = await failedCall("edit", started, e);
       if (hitLengthLimit(e) && !modelSignal.aborted) return null;

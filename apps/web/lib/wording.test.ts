@@ -135,7 +135,7 @@ test("a free page: the words asked for stay through the draft, a small change an
       attachments: [], signal: new AbortController().signal, onEvent: () => {},
     }, {
       draft: async function* () { assert.fail("draft"); }, rewrite: async function* () { assert.fail("rewrite"); }, edit: async () => assert.fail("edit"),
-      resolveImages: async (x) => ({ html: x.html, generated: 0, uploaded: 0, leftover: 0, failed: 0 }),
+      resolveImages: async (x) => ({ html: x.html, generated: 0, uploaded: 0, leftover: 0, over: 0, failed: 0 }),
       save: createPageVersion, acquire: async () => true, release: async () => {}, log: async () => {}, cards: async () => [], current: currentPageVersion,
       holder: async () => null, clock: { now: Date.now, deadline: () => new AbortController().signal }, ...io,
     });
