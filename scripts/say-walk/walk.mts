@@ -32,13 +32,16 @@ async function step(name: string, who: "admin" | "rep", lang: Lang, width: numbe
     const file = `${after ? "改后" : "改前"}-${width < 700 ? "手机" : "电脑"}-${lang === "zh" ? "中文" : "英文"}-${who === "admin" ? "管理员" : "业务员"}-${n}`;
     appendFileSync(`/tmp/shots-${engine}.txt`, data.toString("base64").match(/.{1,4000}/g)!.map((d, i) => `SHOT ${file} ${i} ${d}\n`).join(""));
   };
-  if (name !== "部门") { await context.close(); return; }
+  if (!["设置", "个人账号", "部门"].includes(name)) { await context.close(); return; }
   try { await run(page, shot, (s, v) => translate(lang, s, v)); }
   catch (e) { if (after) broke++; console.log(`${after ? "FAIL" : "note"} ${engine}: ${name} ${who} ${lang} ${width} broke off`, String((e as Error).stack ?? e).slice(0, 900)); await shot(`断在-${name}`).catch(() => {}); }
   await context.close();
 }
 const go = async (page: any, path: string) => { await page.goto(SITE + path, { waitUntil: "load" }); };
 const text = (page: any) => page.evaluate(() => document.body.innerText) as Promise<string>;
+/** What a form says after a save: its notices, and those that stand below the whole form. */
+const saysOf = (form: any) => form.evaluate((f: Element) => { const of = (role: string) => [...f.querySelectorAll(`[role="${role}"]`)].map((n) => n.textContent); return { alerts: of("alert"), status: of("status"), below: [...f.children].filter((n) => n.getAttribute("role") === "alert").length }; });
+const savedOnly = async (what: string, form: any, said: string) => { const s = await saysOf(form); check(`${what}: says that it is saved, and nothing else`, !s.alerts.length && s.status.length === 1 && s.status[0] === said, s); };
 const wide = (page: any) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll("main")].every((m) => m.scrollWidth <= m.clientWidth));
 const GONE = { zh: ["网站", "默认语言", "职位（英文）", "协作者只能是公司内部成员"], en: ["Website", "Default language", "Job title", "Collaborators must be company members"] };
 
@@ -62,6 +65,8 @@ for (const lang of ["zh", "en"] as const) await Promise.all([1440, 390].map(asyn
     if (!after) { await shot("3-提醒合并填0", f("repeatNotifyMinutes")); return; }
     let b = await beside("name");
     check(`${at}: an empty company name is refused right below its field, in sight`, b.said === (lang === "zh" ? "请填写公司名称" : "Enter the company name") && b.gap! >= 0 && b.gap! < 12 && b.seen && b.alerts === 1, b);
+    let below = await saysOf(form);
+    check(`${at}: the company name: said once, not below the form`, below.alerts.length === 1 && below.below === 0 && !below.status.length, below);
     check(`${at}: what else was typed is still there`, await f("companyName").inputValue() === "Sample GmbH" && await f("repeatNotifyMinutes").inputValue() === "0");
     await f("name").fill("示例公司二");
     for (const typed of ["", "-1", "abc"]) {
@@ -69,6 +74,8 @@ for (const lang of ["zh", "en"] as const) await Promise.all([1440, 390].map(asyn
       await save();
       b = await beside("repeatNotifyMinutes");
       check(`${at}: "${typed}" minutes are refused right below the field`, b.said === (lang === "zh" ? "请填写分钟数，0 或更大" : "Enter a number of minutes, 0 or more") && b.gap! >= 0 && b.gap! < 12 && b.seen && b.alerts === 1 && await f("repeatNotifyMinutes").inputValue() === typed, b);
+      below = await saysOf(form);
+      check(`${at}: "${typed}" minutes: said once, not below the form, and the rest is still there`, below.alerts.length === 1 && below.below === 0 && !below.status.length && await f("name").inputValue() === "示例公司二" && await f("companyName").inputValue() === "Sample GmbH", below);
     }
     await shot("3-提醒合并不是数字", f("repeatNotifyMinutes"));
     await go(page, "/settings");
@@ -76,6 +83,7 @@ for (const lang of ["zh", "en"] as const) await Promise.all([1440, 390].map(asyn
     await f("repeatNotifyMinutes").fill("0");
     await save();
     check(`${at}: 0 is saved and says so`, (await form.locator('[role="status"]').textContent()) === t("已保存。") && !(await form.locator('[role="alert"]').count()));
+    await savedOnly(`${at}: settings`, form, t("已保存。"));
     await shot("4-提醒合并填0", f("repeatNotifyMinutes"));
     await go(page, "/settings");
     check(`${at}: 0 is there after loading again`, await f("repeatNotifyMinutes").inputValue() === "0");
@@ -100,6 +108,8 @@ for (const lang of ["zh", "en"] as const) await Promise.all([1440, 390].map(asyn
     await input.fill(`新名字 ${who}`);
     await page.locator("dialog[open]").getByRole("button", { name: t("保存"), exact: true }).click();
     await page.locator('dialog[open] [role="status"]').waitFor();
+    await savedOnly(`${at}: ${who}: the name`, page.locator("dialog[open] form", { has: input }), t("已保存。"));
+    await shot("14-名字已保存");
     await page.waitForLoadState("networkidle");
     await page.waitForTimeout(1000);
     await go(page, "/settings/account");
@@ -133,6 +143,12 @@ for (const lang of ["zh", "en"] as const) await Promise.all([1440, 390].map(asyn
     await page.locator('select[name="download"]').selectOption("edit");
     await page.locator("form", { has: page.locator('select[name="download"]') }).getByRole("button", { name: t("保存"), exact: true }).click();
     await page.locator('form [role="status"]').first().waitFor();
+    await savedOnly(`${at}: departments, the company's defaults`, page.locator("form", { has: page.locator('select[name="download"]') }), t("已保存。"));
+    const space = page.locator("form", { has: level });
+    await space.getByRole("button", { name: t("保存"), exact: true }).click();
+    await space.locator('[role="status"], [role="alert"]').first().waitFor();
+    await savedOnly(`${at}: departments, a department's settings`, space, t("已保存。"));
+    await shot("15-部门-已保存", level);
     await page.waitForTimeout(800);
     await says("after the company lets only editors download", "能看，不能改。现在的设置不允许这一级下载。");
     await inside("one department, the longest sentence");
