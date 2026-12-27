@@ -5,6 +5,8 @@ import { call, GOOD, model, project, translates, who } from "../test-turns";
 import { actAs, form, shown } from "../test-session";
 import test, { after, afterEach, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { BlockList, type AddressInfo } from "node:net";
 import { and, eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { db } from "../db";
@@ -142,10 +144,11 @@ test("cards of a file the AI does not finish: failed with the reason, the earlie
   assert.deepEqual(await cardsOf(id), ["K-200"]);
 });
 
-/** Time goes by just before the file is there, as when it takes long to read. */
+/** Time goes by just before the file is there, as when it takes long to read. The clock is behind until then, because `new Date()` cannot be set ahead with it. */
 const slowToRead = (ms: number) => {
   const insert = db.insert.bind(db);
-  mock.method(db, "insert", ((table: never) => { if (table === (knowledgeFiles as never) && !ahead) ahead = ms; return insert(table); }) as never);
+  ahead = -ms;
+  mock.method(db, "insert", ((table: never) => { if (table === (knowledgeFiles as never)) ahead = 0; return insert(table); }) as never);
 };
 
 test("the limit counts from the start of the request that brought the file, not from when its cards are begun", async () => {
@@ -160,6 +163,21 @@ test("the limit counts from the start of the request that brought the file, not 
   const { fileId } = await value!.json() as { fileId: string };
   assert.equal((await settled(fileId)).status, "ready");
   leavesRoom(asked.at(-1)!, 100_000);
+});
+
+test("the same when the request brought a web page", async () => {
+  model.plain = { cards: [CARD], skipped: [], notes: null };
+  slowToRead(100_000);
+  mock.method(BlockList.prototype, "check", () => false); // this machine plays the public site
+  const site = createServer((_, res) => { res.setHeader("content-type", "text/html"); res.end("<title>K-200</title><p>K-200 封边机</p>"); });
+  await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
+  try {
+    const { importUrl } = await knowledge();
+    await soon(actAs(who().user.id, () => importUrl(who().org.id, form({ url: `http://127.0.0.1:${(site.address() as AddressInfo).port}/` }))));
+    const [{ id }] = await db.select().from(knowledgeFiles).where(eq(knowledgeFiles.kind, "url"));
+    assert.equal((await settled(id)).status, "ready");
+    leavesRoom(asked.at(-1)!, 100_000);
+  } finally { site.close(); }
 });
 
 test("a file whose time was up before its cards were begun fails at once", async () => {
