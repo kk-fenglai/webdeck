@@ -9,13 +9,13 @@ for (const [kind, frame] of Object.entries(FRAMES)) {
   const page = await browser.newPage();
   await page.setContent(`<body><input id=before><div id=box><button id=menu>Menu</button><div id=pad style="padding:20px">words</div><button id=item>Item</button><button id=last onclick="this.disabled=true">Last</button></div><iframe ${frame} width=300 height=200></iframe><button id=after>After</button>`);
   await page.waitForTimeout(400);
-  await page.evaluate(() => {
-    const w = window as any, name = (n: any) => (n === window ? "window" : n === document ? "document" : n ? n.id || n.tagName : "null");
+  await page.evaluate(`(() => {
+    const w = window, name = (n) => (n === window ? "window" : n === document ? "document" : n ? n.id || n.tagName : "null");
     w.log = [];
-    const say = (e: any) => { const i = w.log.push("") - 1, now = name(document.activeElement); w.log[i] = `${e.type}@${name(e.target)}>${name(e.relatedTarget)} active=${now}`; setTimeout(() => { w.log[i] += `/${name(document.activeElement)}`; }); };
+    const say = (e) => { const i = w.log.push("") - 1, now = name(document.activeElement); w.log[i] = e.type + "@" + name(e.target) + ">" + name(e.relatedTarget) + " active=" + now; setTimeout(() => { w.log[i] += "/" + name(document.activeElement); }); };
     for (const t of ["focusin", "focusout"]) document.addEventListener(t, say, true);
     for (const t of ["blur", "focus"]) window.addEventListener(t, (e) => { if (e.target === window) say(e); });
-  });
+  })()`);
   const did = async (what: string, run: () => Promise<any>) => { await page.evaluate(() => { (window as any).log = []; }); await run(); await page.waitForTimeout(250); console.log(`FOCUS ${who} | ${kind} | ${what} | ${(await page.evaluate(() => (window as any).log.join("; "))) || "nothing"} | now ${await page.evaluate(() => document.activeElement?.id || document.activeElement?.tagName)}`); };
   const box = await page.locator("iframe").boundingBox();
   await did("mouse on the menu's button", () => page.locator("#menu").click());
