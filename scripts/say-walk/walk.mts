@@ -99,6 +99,8 @@ for (const lang of ["zh", "en"] as const) await Promise.all([1440, 390].map(asyn
     await input.fill(`新名字 ${who}`);
     await page.locator("dialog[open]").getByRole("button", { name: t("保存"), exact: true }).click();
     await page.locator('dialog[open] [role="status"]').waitFor();
+    await page.waitForLoadState("networkidle");
+    await page.waitForTimeout(1000);
     await go(page, "/settings/account");
     check(`${at}: ${who}: the name is saved`, (await text(page)).includes(`新名字 ${who}`));
   });
