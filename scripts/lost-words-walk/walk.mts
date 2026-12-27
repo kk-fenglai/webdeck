@@ -33,6 +33,9 @@ setInterval(() => {
   if (field && field.value !== String(window.server.data.values.q1.value)) window.lies.push(field.value);
 }, 15);`;
 
+/** Words that were typed are not in the page any more. */
+class Gone extends Error {}
+
 async function tab() {
   const context = await b.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, ...(phone ? { hasTouch: true, deviceScaleFactor: 2, ...(engine === "firefox" ? {} : { isMobile: true }) } : {}) });
   await context.addInitScript(WATCH);
@@ -50,13 +53,29 @@ async function tab() {
   const tap = async (l: any, o = {}, again = 3): Promise<void> => { try { await touch(l, o); } catch (e) { if (!again || !/detached|not attached|Cannot find context|context was destroyed/.test(String(e))) throw e; await pause(50); await tap(l, o, again - 1); } };
   const touch = async (l: any, o = {}) => { await l.scrollIntoViewIfNeeded(); await (phone && engine !== "firefox" ? l.tap(o) : l.click(o)); };
   const tools = page.getByRole("button", { name: "工具", exact: true });
+  /** Playwright can lose sight of a frame of Firefox that was loaded again: the person would still see it, so the place is then clicked by where it is. */
+  const reach = async (l: any, css: string, words: string, o: { position?: { x: number; y: number } } = {}) => {
+    try { await l.waitFor({ state: "attached", timeout: 2500 }); } catch {
+      const at = await page.evaluate(([css, words, x, y]) => {
+        const f = document.querySelector<HTMLIFrameElement>('iframe[title="preview"]')!, el = [...f.contentDocument!.querySelectorAll(css as string)].find((e) => e.textContent!.replace(/\u00a0/g, " ").includes(words as string));
+        if (!el) return null;
+        el.scrollIntoView({ block: "center" });
+        const a = f.getBoundingClientRect(), r = el.getBoundingClientRect(), s = a.width / f.offsetWidth;
+        return { x: a.x + s * (x === null ? r.x + Math.min(r.width / 2, 40) : Math.max(r.x, 0) + +x), y: a.y + s * (y === null ? r.y + r.height / 2 : Math.max(r.y, 0) + +y) };
+      }, [css, words, o.position?.x ?? null, o.position?.y ?? null] as const);
+      if (!at) throw new Gone(words);
+      await page.mouse.click(at.x, at.y);
+      return;
+    }
+    await tap(l, o);
+  };
   const it = {
     page, f, errors, tap, cdp,
     key: (k: string) => page.keyboard.press(k),
     block: (words: string) => f.locator("[data-wd-at]", { hasText: words }).first(),
     /** Puts the caret at the end of a block, or takes all of it. */
-    into: async (words: string, how: "all" | "end") => { await tap(it.block(words)); await page.keyboard.press("ControlOrMeta+a"); if (how === "end") await page.keyboard.press("ArrowRight"); },
-    blank: () => tap(f.locator("section.slide").nth(1), { position: { x: 4, y: 4 } }),
+    into: async (words: string, how: "all" | "end") => { await reach(it.block(words), "[data-wd-at]", words); await page.keyboard.press("ControlOrMeta+a"); if (how === "end") await page.keyboard.press("ArrowRight"); },
+    blank: () => reach(f.locator("section.slide").nth(1), "section.slide:nth-of-type(2)", "", { position: { x: 4, y: 4 } }),
     panel: async (name: string) => { if (phone && await tools.isVisible() && !await page.locator("aside").getByRole("tab", { name }).or(page.locator("aside").getByRole("button", { name, exact: true })).first().isVisible()) await tap(tools); await tap(page.locator("aside").getByRole("tab", { name }).or(page.locator("aside").getByRole("button", { name, exact: true })).first()); },
     shut: async () => { if (phone) { await page.keyboard.press("Escape"); await pause(350); } },
     box: page.locator('aside textarea[aria-label^="第"]'),
@@ -221,13 +240,20 @@ for (const [name, first, second] of [
   await t.into(TITLE, "all");
   const cut = Math.min(k, [...LINE].length - 6), saved = async () => { for (const end = Date.now() + 4000; Date.now() < end && await t.run("server.text !== server.saves.at(-1)"); ) await pause(50); await pause(1300); };
   await type(t, LINE.slice(0, cut), speed); await saved();
-  await t.run(`theirs(${JSON.stringify(first[0])}, ${JSON.stringify(first[1])}); answer()`); await pause(rand(0, 500));
+  await t.run(`theirs(${JSON.stringify(first[0])}, ${JSON.stringify(first[1])}); answer()`); await pause(name === "the slide typed in" ? 300 * +SLOW : rand(0, 500));
   await type(t, LINE.slice(cut, cut + 3), speed); await saved();
-  await t.run(`theirs(${JSON.stringify(second[0])}, ${JSON.stringify(second[1])}); answer()`); await pause(rand(0, 500));
+  await t.run(`theirs(${JSON.stringify(second[0])}, ${JSON.stringify(second[1])}); answer()`); await pause(name === "the slide typed in" ? 300 * +SLOW : rand(0, 500));
   await type(t, LINE.slice(cut + 3), speed);
   const want = [`## ${LINE}\n`, first[1], second[1]], early = await missingOf(t, want);
   await t.blank(); await pause(600);
   return { want, screen: LINE, early: early.length ? early : await onScreen(t, [LINE, first[1], second[1].replace(/^- |^\| | \|$/g, "").split(" | ").at(-1)!]) };
+} });
+
+cases.push({ name: "page: a colleague changes the slide typed in before it is saved, and the person is asked", run: async (t, speed, k) => {
+  await t.into(TITLE, "all");
+  await type(t, LINE, speed, k, async () => { await t.run('theirs("价格含 13% 税", "价格含税"); answer()'); await pause(250); });
+  const asked = await t.page.getByText("两边都改了").first().waitFor({ timeout: 5000 }).then(() => true, () => false);
+  return { want: ["价格含税"], early: asked ? await onScreen(t, [LINE]) : ["the question which one to keep"] };
 } });
 
 /* An input method at work. */
@@ -263,8 +289,8 @@ async function missingOf(t: Tab, want: string[]) {
 }
 async function onScreen(t: Tab, want: string[]) {
   for (const end = Date.now() + 3500; ; await pause(60)) {
-    const seen = (await t.page.evaluate(() => document.querySelector<HTMLIFrameElement>('iframe[title="preview"]')?.contentDocument?.body?.textContent ?? "") as string).replace(/\u200b/g, "");
-    const missing = want.filter((w) => !seen.includes(w)).map((w) => `on the screen: ${w}`);
+    const seen = (await t.page.evaluate(() => document.querySelector<HTMLIFrameElement>('iframe[title="preview"]')?.contentDocument?.body?.textContent ?? "") as string).replace(/\u200b/g, "").replace(/\u00a0/g, " ");
+    const missing = want.filter((w) => !seen.includes(w)).map((w) => `on the screen: ${w}, there is ${/合计[^\n]{0,30}/.exec(seen)?.[0]}`);
     if (!missing.length || Date.now() > end) return missing;
   }
 }
@@ -292,8 +318,10 @@ for (const c of cases.filter((c) => new RegExp(ONLY).test(c.name))) for (const s
       if (overwritten.length) { row.over++; row.how.add(`saved over somebody else's ${JSON.stringify(overwritten[0])}`); }
       if (t.errors.length) { row.errors++; row.how.add(t.errors[0]); }
     } catch (e) {
-      row.broke++; row.why.add(String((e as Error).message).replace(/\s+/g, " ").slice(0, 400) + (t ? ` TRACE ${await traceOf(t)}` : ""));
-      if (OUT && t) await t.page.screenshot({ path: `${OUT}-broke-${c.name.replace(/\W+/g, "-")}.png` }).catch(() => {});
+      if (e instanceof Gone) { ended = true; row.runs++; row.lost++; row.how.add(`typed, and not in the page any more: ${JSON.stringify(e.message)} TRACE ${await traceOf(t!)}`); }
+      else row.broke++;
+      if (!ended) row.why.add(String((e as Error).message).replace(/\s+/g, " ").slice(0, 400) + (t ? ` TRACE ${await traceOf(t)}` : ""));
+      if (OUT && t && !ended) await t.page.screenshot({ path: `${OUT}-broke-${c.name.replace(/\W+/g, "-")}.png` }).catch(() => {});
     }
     await t?.page.context().close().catch(() => {});
     if (!ended) { if (tries > 1) await once(i, tries - 1); else row.never++; }

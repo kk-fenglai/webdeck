@@ -22,7 +22,7 @@ jobs:
   walk:
     name: ${{ matrix.side }} ${{ matrix.engine }} ${{ matrix.size }} ${{ matrix.slow && 'slow' || '' }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 120
+    timeout-minutes: 170
     strategy:
       fail-fast: false
       matrix:
@@ -51,7 +51,7 @@ jobs:
         env: { SLOW: "${{ matrix.slow || '1' }}" }
         run: |
           export $(cat scripts/lost-words-walk/counts)
-          if [ "$SLOW" != 1 ]; then export HUMAN=$SLOWHUMAN TABS=2; fi
+          if [ "$SLOW" != 1 ]; then export HUMAN=$SLOWHUMAN RUNS=6 TABS=2; fi
           node --import tsx scripts/lost-words-walk/walk.mts ${{ matrix.engine }} ${{ matrix.size }} "$RUNNER_TEMP/built" | tee /tmp/walk.txt; code=${PIPESTATUS[0]}
           grep -q '^TOTAL' /tmp/walk.txt || exit 1
           # the code before the change is expected to lose words
