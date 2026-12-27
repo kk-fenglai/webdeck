@@ -50,21 +50,18 @@ function plainLine(line: string, left = "", right = ""): string {
   const same = (put: string) => unmarked(put) === put && wants.every(([who, want]) => seen(put, who, ends) === want);
   const bare = unmarked(line);
   if (same(bare)) return bare;
-  // in the middle of an address or of a mark the rest cannot always stay as it was: then every word does, or else the pasted ones
-  const there = (put: string) => unmarked(put) === put && wants.every(([who, want]) => words(seen(put, who, ends)) === words(want));
-  const shown = (put: string) => unmarked(put) === put && wants.every(([who]) => words(seen(put, who, ends)).includes(flat(line)));
   const usual = unmarked(line.replace(/\S(?:[^]*\S)?/, written)), every = unmarked(line.replace(/[!-/;-@[-`|~]/g, "\\$&"));
   const number = line.replace(SIGNS, numbered).replace(/^\s*[^\s&]|[^\s;]\s*$/gu, numbered);
   // an address on the left takes in all that follows it without a space
   const ways = [bare, usual, every, number, ...[" ", NOTHING].flatMap((c) => [usual, every, number].map((way) => `${c}${way}${c === " " ? "" : c}`))];
-  const fits = [same, there].find((one) => ways.some(one)) ?? shown;
-  let least = ways.find(fits) ?? line;
+  // what is pasted can finish a link or a mark, and then the rest cannot stay as it was: the pasted words are what counts
+  let least = ways.find(same) ?? ways.find((put) => wants.every(([who]) => words(seen(put, who, ends)).includes(flat(line)))) ?? bare;
   if ((least.match(/\\|&#/g)?.length ?? 0) > MAX_TRIED) return least;
   for (let at = 0; at < least.length;) {
     const sign = /^(?:\\|\u200b|&#(\d+);)/.exec(least.slice(at));
     if (!sign) { at++; continue; }
     const without = least.slice(0, at) + (sign[1] ? String.fromCodePoint(+sign[1]) : "") + least.slice(at + sign[0].length);
-    if (fits(without)) { least = without; if (sign[1]) at++; } else at += sign[0] === "\\" ? 2 : sign[0].length;
+    if (same(without)) { least = without; if (sign[1]) at++; } else at += sign[0] === "\\" ? 2 : sign[0].length;
   }
   return least;
 }
@@ -102,7 +99,7 @@ export function pastePlain(box: string, from: number, to: number, text: string):
     return whole(before, put, after);
   } else if (!words(seen).includes(X) || ["code", "pre", "spanwd-todo", "spanwd-src"].some(within)) return whole(before, pieces.join(" "), after);
 
-  const code = /^\s*(?:```|~~~)/.test(rest);
+  const code = codeLines(after)[0];
   const starts = alone || !lines[0].trim() || (!row.trim() && (!rest.trim() || code || lines.length > 1));
   const ends = alone || (lines.length > 1 && !lines.at(-1)!.trim()) || ((!rest.trim() || code) && (starts || pieces.length > 1));
   if (starts && !row.trim()) before = [...before.slice(0, -1), ""];
