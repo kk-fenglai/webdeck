@@ -150,12 +150,12 @@ jobs:
           out "copying what a script changes" $F $'\nremake()\n}).observe' $'\n}).observe'
           out "copying what is typed" $F 'lacks();remake()},true)' 'lacks()},true)'
           out "saying at once that typing is missing" $F 'dirty=true;lacks();remake()' 'dirty=true;remake()'
-          out "saying at once that content is missing" $F 'acted<200)return lacks();' 'acted<200)return;'
+          out "saying at once that content is missing" $F '(known?200:3000))return lacks();' '(known?200:3000))return;'
           out "seeing what is shown without a new letter" $F 'hidden.delete(e);part(e.parentElement,"",text(e));' 'hidden.delete(e);'
           out "letting one thing take the place of another" $F '!was.trim()?is.trim().length>2:' 'is?true:'
           out "letting slides be that are shown in turn" $F 'if(!hidden.has(x)&&x!==e&&!seen(x))' 'if(0)'
           out "seeing that there is much more" $F 'is.length>was.length+300||' ''
-          out "seeing what the reader asks for" $F '||is&&performance.now()-acted<200' ''
+          out "seeing what the reader asks for" $F '||is&&performance.now()-acted<(known?200:3000)' ''
           out "copying other words soon" $F 'if(!known||was.replace' 'if(0&&was.replace'
           out "copying soon what begins to move" $F 'if(!known&&Date.now()-rested>1000)wait=300;' ''
           out "not counting twice what is put in and filled" $F 'if(p||!e)return;' 'if(!e)return;'
@@ -179,6 +179,8 @@ jobs:
           out "keeping them in their document" $F 'p.replaceWith(here);swaps.push([here,old])' 'p.replaceWith(old)'
           out "waiting for the new pictures of the next copy" $F 'if(!i.complete){' 'if(0){'
           out "not taking our own rules for a change" $F 'if(n.nodeType===3)n=n.parentElement;' ''
+          out "waiting for an answer the reader asked for" $F '(known?200:3000)' '200'
+          out "putting the reader back a little later" $F '&&tries++<40' '&&tries++<0'
           exit ${bad:-0}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && (startsWith(matrix.part, 'devices') || startsWith(matrix.part, 'pic') || startsWith(matrix.part, 'round2') || startsWith(matrix.part, 'chrome') || startsWith(matrix.part, 'firefox')) }}
