@@ -439,8 +439,10 @@ function Footer({ signedIn }: { signedIn: boolean }) {
           <div>
             <Logo />
             <p className="mt-[24px] max-w-[261px] text-[16px] leading-[26px] text-(--on-sub)">{t("外贸方案和部门汇报：一句话生成，一个链接发出。")}</p>
-            <Enter signedIn={signedIn} href={SIGNUP} label="免费开始" className="mt-[12px] block text-[20px] font-medium leading-[26px]" />
-            {!signedIn && <Link href={LOGIN} className="mt-[6px] block text-[16px] leading-[16px] text-(--on-sub) transition-colors duration-300 hover:text-white">{t("已有账号？登录")}</Link>}
+            {!signedIn && <>
+              <Link href={SIGNUP} className="mt-[12px] block text-[20px] font-medium leading-[26px]">{t("免费开始")}</Link>
+              <Link href={LOGIN} className="mt-[6px] block text-[16px] leading-[16px] text-(--on-sub) transition-colors duration-300 hover:text-white">{t("已有账号？登录")}</Link>
+            </>}
           </div>
           {FOOT.map((c) => (
             <div key={c.title}>

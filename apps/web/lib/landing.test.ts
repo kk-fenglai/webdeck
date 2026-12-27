@@ -50,7 +50,7 @@ for (const lang of ["zh", "en"] as const) {
 
   test(`${lang}: signed in, every button for getting in opens the workspace, once in each place, and the page does not say who it is`, async () => {
     const page = await home(lang, await session(2));
-    assert.deepEqual(page.to("/home"), Array(5).fill([w.enter, "/home"]), "the bar, the top, why Allpage, and two parts of the footer");
+    assert.deepEqual(page.to("/home"), Array(4).fill([w.enter, "/home"]), "the bar, the top, why Allpage, and the footer");
     assert.deepEqual(gettingIn(page.to("/login")), []);
     for (const name of w.kept) assert.ok(page.to("/login").some(([n]) => n === name), name);
     assert.doesNotMatch(page.html, /Zhou|zhou/);

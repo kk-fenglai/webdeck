@@ -21,6 +21,7 @@ if (engine === "time") {
   for (const who of ["out", "in"]) { const all = took[who].sort((a, b) => a - b); console.log(`TIME ${side} home page, signed ${who}: median ${all[30].toFixed(1)} ms, 90% ${all[54].toFixed(1)} ms of 60`); }
   for (const [path, lang] of [["/", "zh"], ["/", "en"], ["/zh", ""], ["/robots.txt", ""], ["/sitemap.xml", ""], ["/llms.txt", ""]]) {
     const r = await fetch(SITE + path, { headers: lang ? { cookie: `lang=${lang}` } : {} }), text = (await r.text()).replace(/<script(?! type="application\/ld)[\s\S]*?<\/script>/g, "").replace(/<link[^>]*_next[^>]*>/g, "").replace(/<!--.*?-->/g, "").replace(/__variable_\w+|\w+_module__\w+/g, "");
+    if (path === "/" && lang === "en") console.log("HEAD", text.slice(0, text.indexOf("<body")), "\nBODY", sha(text.slice(text.indexOf("<body"))), "END", text.slice(-700));
     console.log(`SAME ${path} ${lang} ${r.status} ${text.length} ${sha(text)} cache=${r.headers.get("cache-control")}`);
   }
   process.exit(0);
@@ -39,14 +40,15 @@ async function step(name: string, who: string | null, lang: Lang, width: number,
   await context.addCookies([["lang", lang], ["tz", "Asia/Shanghai"], ...(who ? [[COOKIE, await sessionOf(who)]] : [])].map(([n, value]) => ({ name: n, value, url: SITE })));
   const page = await context.newPage();
   page.setDefaultTimeout(8_000);
-  page.on("pageerror", (e: any) => console.log(`note ${side} ${engine}: page error`, String(e).slice(0, 300)));
+  await page.addInitScript(() => { const seen = ((window as any).seen = [] as string[]); for (const type of ["pointerdown", "mousedown", "pointerup", "click", "touchstart", "pointercancel"]) window.addEventListener(type, (e) => seen.push(`${type} ${Math.round(performance.now())} ${(e.target as Element).tagName}.${(e.target as Element).textContent?.slice(0, 12)}`), true); });
+  page.on("pageerror", (e: any) => String(e).includes("_rsc=") || console.log(`note ${side} ${engine}: page error`, String(e).slice(0, 300)));
   const shot = async (n: string) => {
-    if (engine !== "chromium") return;
+    if (engine !== "chromium" && !n.startsWith("断在")) return;
     await page.waitForTimeout(400);
     const data: Buffer = await page.screenshot({ type: "jpeg", quality: 72 });
-    appendFileSync(`/tmp/shots-${side}.txt`, data.toString("base64").match(/.{1,4000}/g)!.map((d, i) => `SHOT ${side === "before" ? "改前" : "改后"}-${phone ? "手机" : "电脑"}${phone && width !== 390 ? width : ""}-${W[lang].file}-${n} ${i} ${d}\n`).join(""));
+    appendFileSync(`/tmp/shots-${side}.txt`, data.toString("base64").match(/.{1,4000}/g)!.map((d, i) => `SHOT ${engine === "chromium" ? "" : engine + "-"}${side === "before" ? "改前" : "改后"}-${phone ? "手机" : "电脑"}${phone && width !== 390 ? width : ""}-${W[lang].file}-${n} ${i} ${d}\n`).join(""));
   };
-  try { await run(page, shot); } catch (e) { broke++; console.log(`FAIL ${side} ${engine}: ${name}, ${width}, ${lang} broke off`, String((e as Error).stack ?? e).slice(0, 700)); await shot(`断在-${name}`).catch(() => {}); }
+  try { await run(page, shot); } catch (e) { broke++; console.log(`FAIL ${side} ${engine}: ${name}, ${width}, ${lang} broke off`, String((e as Error).stack ?? e).slice(0, 700), page.url(), (await page.evaluate(() => document.body.innerText).catch(String)).slice(0, 200)); await shot(`断在-${name}`).catch(() => {}); }
   await context.close();
 }
 
@@ -117,7 +119,7 @@ const walk = async (lang: Lang, width: number) => {
     if (phone) return page.touchscreen.tap(x, y);
     await page.mouse.move(x, y); await page.mouse.down(); await page.waitForTimeout(120); await page.mouse.up();
   };
-  for (const [i, name] of ["空间菜单", "账号菜单"].entries()) for (const target of ["知识库", ...(i ? ["新建"] : []), ...(phone ? [] : ["切换语言"]), ...(phone || i ? [] : ["收起侧边栏"])]) await step(`${name}外的${target}`, "two", lang, width, async (page, shot) => {
+  for (const [i, name] of ["空间菜单", "账号菜单"].entries()) for (const target of ["知识库", ...(engine === "firefox" && !phone ? ["知识库", "知识库", "知识库", "知识库"] : []), ...(i ? ["新建"] : []), ...(phone ? [] : ["切换语言"]), ...(phone || i ? [] : ["收起侧边栏"])]) await step(`${name}外的${target}`, "two", lang, width, async (page, shot) => {
     const s = await side_(page), button = i ? s.account : s.spaces;
     await menuOf(page, name, button, phone, shot, at).set(true);
     const other = page.locator("header .lang button[aria-pressed=false]");
@@ -126,7 +128,7 @@ const walk = async (lang: Lang, width: number) => {
       : target === "新建" ? await visible(page.locator("dialog[open]"))
       : target === "切换语言" ? await page.waitForFunction((l: string) => document.documentElement.lang !== l, lang === "zh" ? "zh-CN" : "en", { timeout: 5_000 }).then(() => true, () => false)
       : await s.aside.waitFor({ state: "hidden", timeout: 5_000 }).then(() => true, () => false);
-    check(`${at}, ${name}: one press on ${target} outside does what it says`, did, page.url());
+    check(`${at}, ${name}: one press on ${target} outside does what it says`, did, [page.url(), await page.evaluate(() => (window as any).seen).catch(String)]);
     await page.waitForTimeout(300);
     check(`${at}, ${name}: and the menu is closed`, !(await page.locator("aside:visible button[aria-expanded=true]").count()));
   });
@@ -191,7 +193,7 @@ const walk = async (lang: Lang, width: number) => {
     await page.waitForTimeout(400);
     const opened = phone ? await page.locator(`aside[aria-label="${w.tools}"]`).isVisible() : await visible(page.locator("dialog[open]"));
     check(`${at}, ${name}: one press on a button outside does what it says and closes the menu`, opened && !(await menu.isOpen()), [opened]);
-    if (phone) await page.keyboard.press("Escape"); else await page.locator("dialog[open] button").first().click();
+    if (phone) await page.locator("header ~ button").last().tap({ position: { x: 20, y: 400 } }); else await page.locator("dialog[open] button").first().click();
     await page.waitForTimeout(300);
     await menu.set(true);
     await menu.press(page.getByRole("menu").getByRole("menuitem", { name: w.versions, exact: true }));
@@ -216,7 +218,7 @@ const walk = async (lang: Lang, width: number) => {
     await as("two");
     for (const path of lang === "zh" ? ["/", "/zh"] : ["/"]) {
       const p = await read(path);
-      check(`${at}, home page ${path}, signed in: five ways in, all to /home, and none of the old ones, already in what the server sent`, p.enters.length === 5 && p.enters.every((h) => h === "/home") && !p.old.length && p.sent.split(`>${w.enter}<`).length === 6 && !p.sent.includes(`>${w.start}<`), [p.enters, p.old]);
+      check(`${at}, home page ${path}, signed in: four ways in, all to /home, and none of the old ones, already in what the server sent`, p.enters.length === 4 && p.enters.every((h) => h === "/home") && !p.old.length && p.sent.split(`>${w.enter}<`).length === 5 && !p.sent.includes(`>${w.start}<`), [p.enters, p.old]);
       check(`${at}, home page ${path}, signed in: nothing says who it is`, !/陈晨|two@example|示例公司/.test(p.all));
       check(`${at}, home page ${path}, signed in: no shared cache may keep it`, /private/.test(p.cache) && /no-store/.test(p.cache), p.cache);
     }
@@ -240,11 +242,11 @@ const walk = async (lang: Lang, width: number) => {
     check(`${at}, home page, signed in: one press on the button in the bar opens the workspace`, await page.waitForURL(/\/home$/, { timeout: 8_000 }).then(() => true, () => false), page.url());
   });
 
-  await step("筛选框", "two", lang, width, async (page, shot) => {
+  await step("筛选框", "one", lang, width, async (page, shot) => {
     for (const [i, path] of ["/home", "/home?department=big&period=2026-Q4"].entries()) {
       await page.goto(SITE + path, { waitUntil: "load" });
       await page.locator("h1").waitFor();
-      const pushed = await wide(page), boxes = await page.locator("main select").evaluateAll((all: any[]) => all.filter((s) => s.ariaLabel).map((s) => ({ name: s.getAttribute("aria-label"), width: s.getBoundingClientRect().width, right: s.getBoundingClientRect().right, title: s.title, list: [...s.options].map((o: any) => o.text) })));
+      const pushed = await wide(page), boxes = await page.locator("main select").evaluateAll((all: any[]) => all.filter((s) => s.getAttribute("aria-label")).map((s) => ({ name: s.getAttribute("aria-label"), width: s.getBoundingClientRect().width, right: s.getBoundingClientRect().right, title: s.title, list: [...s.options].map((o: any) => o.text) })));
       check(`${at}, filters ${i ? "chosen" : "open"}: the page does not slide sideways`, !pushed.length, pushed);
       check(`${at}, filters ${i ? "chosen" : "open"}: no wider than 200`, boxes.length >= 2 && boxes.every((b: any) => b.width <= 200.5 && b.right <= width), boxes);
       const dept = boxes.find((b: any) => b.name === w.dept);
@@ -255,10 +257,11 @@ const walk = async (lang: Lang, width: number) => {
   });
 };
 for (const lang of ["zh", "en"] as const) await Promise.all([1440, 390].map((width) => walk(lang, width)));
-for (const width of [360, 320]) await step("窄手机首页", "two", "en", width, async (page, shot) => {
+for (const width of [375, 360, 320]) await step("窄手机首页", "two", "en", width, async (page, shot) => {
   await page.goto(SITE, { waitUntil: "load" });
   await page.waitForTimeout(900);
   console.log(`note ${side} ${engine}: ${width}, en, the bar:`, JSON.stringify(await page.locator(".hero-signin").evaluate((b: any) => { const r = b.getBoundingClientRect(); return [r.height, r.right]; })), "sideways:", JSON.stringify(await wide(page)));
+  if (width >= 360) check(`${width}, en, home page, signed in: the button in the bar is on one line`, await page.locator(".hero-signin").evaluate((b: any) => b.getBoundingClientRect().height < 45 && b.getBoundingClientRect().right <= innerWidth));
   await shot("首页-2登录后");
 });
 await browser.close();

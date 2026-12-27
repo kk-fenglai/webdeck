@@ -18,6 +18,7 @@
 }
 
 html, body { overflow-x: clip; }
+html[data-menu-open] iframe { pointer-events: none; } /* components/use-menu.ts */
 html { background: #ffffff; color: #0d0d0d; -webkit-font-smoothing: antialiased; }
 body { font-family: var(--font-sans); background: #ffffff; color: #0d0d0d; }
 html[lang="zh-CN"] [class*="tracking-"] { letter-spacing: 0; }

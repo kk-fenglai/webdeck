@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-/** A menu that drops from a button. `box` holds both. It closes on a press outside, on Esc, which goes back to the button, and when the window loses the focus: a click in the preview, a page of its own, is heard no other way. */
+/** A menu that drops from a button. `box` holds both. It closes on a press outside and on Esc, which goes back to the button. A press in the preview, a page of its own, is not heard here, so while a menu is open no frame takes one (globals.css). */
 export function useMenu() {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -8,20 +8,19 @@ export function useMenu() {
 
   useEffect(() => {
     if (!open) return;
-    const close = () => setOpen(false);
-    const down = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) close(); };
+    const down = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpen(false); };
     const key = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.isComposing) return;
-      close();
+      setOpen(false);
       button.current?.focus();
     };
     document.addEventListener("pointerdown", down);
     document.addEventListener("keydown", key);
-    window.addEventListener("blur", close);
+    document.documentElement.toggleAttribute("data-menu-open", true);
     return () => {
       document.removeEventListener("pointerdown", down);
       document.removeEventListener("keydown", key);
-      window.removeEventListener("blur", close);
+      document.documentElement.toggleAttribute("data-menu-open", false);
     };
   }, [open]);
 

@@ -41,6 +41,7 @@ class Node {
   removeChild(child: Node): Node { this.childNodes = this.childNodes.filter((n) => n !== child); child.parentNode = null; return child; }
   setAttribute(name: string, value: string) { this.attributes.set(name, String(value)); }
   removeAttribute(name: string) { this.attributes.delete(name); }
+  toggleAttribute(name: string, on: boolean) { if (on) this.setAttribute(name, ""); else this.removeAttribute(name); }
   hasAttribute(name: string) { return this.attributes.has(name); }
   getAttribute(name: string) { return this.attributes.get(name) ?? null; }
   heard = new Map<string, Set<Handler>>();
@@ -79,7 +80,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
   const path = `/${kind === "slides" ? "slides" : "pages"}/d1`;
   const asked: string[] = [], alerts: string[] = [], requests: Record<string, unknown>[] = [], answers: (Answer | (() => Promise<Answer>))[] = [], replies: boolean[] = [], uploads: { done: () => void; fail: () => void }[] = [];
   const listeners = new Map<string, Set<Handler>>();
-  const doc = Object.assign(new Node("#document", null), { nodeType: 9, activeElement: null, hidden: false, cookie: "", documentElement: { lang: "" } });
+  const doc = Object.assign(new Node("#document", null), { nodeType: 9, activeElement: null, hidden: false, cookie: "", documentElement: Object.assign(new Node("HTML", null), { lang: "" }) });
   Object.assign(doc, { createElement: (t: string) => new Node(t.toUpperCase(), doc), createElementNS: (_: string, t: string) => new Node(t, doc), createTextNode: (t: string) => textNode(t, doc), createComment: (t: string) => textNode(t, doc) });
   /** Entries of the tab's history, each with the address the server last answered for it. */
   const entries = [{ search, read: search }];

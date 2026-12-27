@@ -1,8 +1,9 @@
-// The menus that drop from a button, all three by the same rules: a click outside, Esc or a click in the preview closes them.
+// The menus that drop from a button, all three by the same rules: a press outside, in the preview too, or Esc closes them.
 // Not a browser: see test-studio.ts.
 import { openTab } from "../test-studio";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { AppSidebar } from "@/components/shell/app-sidebar";
@@ -16,7 +17,7 @@ const MENUS = [
   { name: "the account", button: "AAnnSales rep", item: "Sign out", screen: sidebar },
   { name: "More", button: "More", item: "Rename", screen: () => createElement(MoreMenu, { items: [{ key: "rename", label: "Rename", onSelect() {} }] }) },
 ];
-type Heard = { heard: Map<string, Set<(e: object) => void>>; activeElement: unknown; all(): { tagName: string; textContent: string; props: Record<string, unknown> }[] };
+type Heard = { heard: Map<string, Set<(e: object) => void>>; activeElement: unknown; documentElement: { hasAttribute(name: string): boolean }; all(): { tagName: string; textContent: string; props: Record<string, unknown> }[] };
 const page = () => document as unknown as Heard;
 
 for (const menu of MENUS) {
@@ -51,10 +52,12 @@ for (const menu of MENUS) {
     assert.ok(page().activeElement === tab.element(menu.button), "the button has the focus again");
   });
 
-  test(`${menu.name}: a click in the preview, which is a page of its own, closes the menu`, async () => {
-    const { tab, isOpen } = await open();
-    await tab.does(() => window.dispatchEvent(new Event("blur")));
-    assert.ok(!isOpen());
+  test(`${menu.name}: while the menu is open the preview, a page of its own, takes no press, so it lands outside the menu`, async () => {
+    const { isOpen, hears } = await open(), marked = () => page().documentElement.hasAttribute("data-menu-open");
+    assert.ok(marked());
+    await hears("pointerdown", { target: {} });
+    assert.deepEqual([isOpen(), marked()], [false, false]);
+    assert.match(readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8"), /html\[data-menu-open\] iframe \{ pointer-events: none; \}/);
   });
 }
 
