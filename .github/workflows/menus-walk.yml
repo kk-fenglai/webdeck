@@ -13,7 +13,32 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  tap:
+    if: ${{ contains(github.event.head_commit.message, '[tap only]') }}
+    name: tap ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - if: ${{ startsWith(matrix.os, 'ubuntu') }}
+        run: |
+          node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium firefox webkit > /tmp/b.txt 2>&1 || { tail -20 /tmp/b.txt; exit 1; }
+          for e in webkit chromium firefox; do timeout 100 node --import tsx scripts/menus-walk/tap.mts $e; done
+      - if: ${{ startsWith(matrix.os, 'macos') }}
+        run: node --import tsx scripts/menus-walk/tap.mts iphone
   walk:
+    if: ${{ !contains(github.event.head_commit.message, '[tap only]') }}
     name: ${{ matrix.side }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
