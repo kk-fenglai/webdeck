@@ -99,7 +99,8 @@ async function extractWithModel(file: KFile, kept: string[]) {
     skipped.push(...parsed.skipped);
     used = addUsage(used, usage);
   }
-  return { ...withoutInternal(dedupe(all), kept, skipped), usage: used };
+  const { cards, skipped: left } = withoutInternal(all, kept, skipped);
+  return { cards: cards.filter(isNews()), skipped: left, usage: used };
 }
 
 const unique = (names: string[]) => [...new Set(names)];
@@ -152,10 +153,22 @@ function chunkPages(pages: PageText[], maxChars: number): PageText[][] {
   return out.length ? out : [[]];
 }
 
-function dedupe(cards: ExtractedCardT[]) {
-  const seen = new Map<string, ExtractedCardT>();
-  for (const c of cards) { const k = c.model.trim().toLowerCase(); if (!seen.has(k)) seen.set(k, c); }
-  return [...seen.values()];
+/** What a card says, apart from where it was read. Two specs of one name are stored as one, so they count as one here. */
+function content({ model, name, category, description, specs, priceRange, moq, certs, leadTime, packing }: ExtractedCardT): string {
+  return JSON.stringify([
+    model.trim().toLowerCase(), name === model ? null : name, category, description,
+    ...[priceRange, moq, certs, leadTime, packing].map((f) => f?.value ?? null),
+    Object.entries(Object.fromEntries(specs.map((s) => [s.key, s.value]))).sort(([a], [b]) => (a < b ? -1 : 1)),
+  ]);
+}
+
+/**
+ * Asked of a file's cards one after the other, once nothing internal is left in them: false for one that says what an
+ * earlier one said. One model with other facts is news: which row counts is for a person to say.
+ */
+function isNews(): (card: ExtractedCardT) => boolean {
+  const said = new Set<string>();
+  return (card) => said.size < said.add(content(card)).size;
 }
 
 function toRow(c: ExtractedCardT, file: KFile): typeof productCards.$inferInsert {
@@ -236,7 +249,7 @@ export const cardsFromTables = (pages: PageText[]): ExtractedCardT[] => readTabl
 function readTables(pages: PageText[], kept: string[]): Extraction {
   const out: ExtractedCardT[] = [];
   const skipped: string[] = [];
-  const codes = new Map<string, Set<string>>();
+  const news = isNews();
   for (const p of pages) {
     const rows = tableRows(p.text);
     const hi = headerRow(rows);
@@ -256,21 +269,18 @@ function readTables(pages: PageText[], kept: string[]): Extraction {
       // A row with its own model is a product whatever its other cells say: TOTAL is also a brand.
       const model = row[iModel] || (row.filter(Boolean).length >= 2 && !isTotal(row[iName] ?? "") ? code : "");
       if (!model || isTotal(model)) continue;
-      // One model sold under several item numbers is several products. Any other repeat is the same product again.
-      const seen = codes.get(model.toLowerCase());
-      if (seen && (!code || seen.has("") || seen.has(code))) continue;
-      codes.set(model.toLowerCase(), new Set([...(seen ?? []), code]));
       const src = { page: p.page, quote: row.filter((c, i) => c && open[i]).join(" | ").slice(0, 120) };
       const specs = open.map((h, i) => ({ h, i })).filter(({ h, i }) => h && !known.has(i) && row[i]).map(({ h, i }) => ({ key: h, value: row[i], source: src }));
       for (const [i, name] of asked) if (row[i]) specs.push({ key: name, value: row[i], source: { page: p.page, quote: `${model} | ${row[i]}`.slice(0, 120) } });
-      out.push({
+      const card: ExtractedCardT = {
         model, name: iName >= 0 && row[iName] ? row[iName] : model, category: iCat >= 0 ? row[iCat] || null : null, description: null, specs,
         priceRange: iPrice >= 0 && row[iPrice] ? { value: priceText(row[iPrice], header[iPrice]), source: src } : null,
         moq: iMoq >= 0 && row[iMoq] ? { value: row[iMoq], source: src } : null,
         certs: iCerts >= 0 && row[iCerts] ? { value: row[iCerts].split(/[,，;/、]/).map((s) => s.trim()).filter(Boolean), source: src } : null,
         leadTime: iLead >= 0 && row[iLead] ? { value: row[iLead], source: src } : null,
         packing: iPack >= 0 && row[iPack] ? { value: row[iPack], source: src } : null,
-      });
+      };
+      if (news(card)) out.push(card);
     }
     if (out.length > before) skipped.push(...[...internal.values()].filter((name) => !kept.includes(name)));
   }
