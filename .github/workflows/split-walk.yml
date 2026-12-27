@@ -168,6 +168,7 @@ jobs:
           out "keeping the pictures of the last copy" $F 'if(!old)return;' 'return;'
           out "keeping them in their document" $F 'p.replaceWith(here);swaps.push([here,old])' 'p.replaceWith(old)'
           out "waiting for the new pictures of the next copy" $F 'if(!i.complete){' 'if(0){'
+          out "not taking our own rules for a change" $F 'if(n.nodeType===3)n=n.parentElement;' ''
           exit ${bad:-0}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && (startsWith(matrix.part, 'devices') || startsWith(matrix.part, 'pic') || startsWith(matrix.part, 'round2') || startsWith(matrix.part, 'chrome') || startsWith(matrix.part, 'firefox')) }}
