@@ -1,0 +1,91 @@
+// Temporary: takes out each part of the change, one at a time, and says which tests turn red.   mutate.mjs <part> <of>   |   mutate.mjs old
+import { execFileSync, spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+
+const W = "write-by-hand", E = "slides/empty-box", P = "slides/plain-text", H = "home-down", U = "undo-rule";
+const STUDIO = "apps/web/components/slides-studio.tsx", BOX = "apps/web/lib/slides/text-box.ts", PLAIN = "apps/web/lib/slides/plain-text.ts", CANVAS = "apps/web/components/studio/canvas-state.tsx";
+const ACTIONS = "apps/web/app/(admin)/slides/actions.ts", HOME = "apps/web/components/home/composer.tsx", SHELL = "apps/web/components/studio/studio-shell.tsx", DICT = "apps/web/lib/i18n/dict/slides.ts", RULES = "apps/web/lint-rules.config.mjs";
+const OUT = [
+  ["the box refuses text while there is no slide", STUDIO, "    const was = boxText(typed, slides, target);\n    // from the browser", "    if (target >= slides.length) return;\n    const was = boxText(typed, slides, target);\n    // from the browser", W],
+  ["undo keys only with slides", STUDIO, "useUndoKeys(move, undoable)", "useUndoKeys(move, undoable && slides.length > 0)", W],
+  ["undo buttons only with slides", STUDIO, "const undoButtons = undoable ?", "const undoButtons = undoable && slides.length > 0 ?", W],
+  ["undo buttons on slides never written", STUDIO, "&& (slides.length > 0 || draft.none(\"undo\") === null || draft.none(\"redo\") === null)", "", W],
+  ["no escaping of a paste", STUDIO, "onPaste={pasteInBox} ", "", W],
+  ["no grey words in the box", STUDIO, "placeholder={slides.length ? undefined : t(\"在这里写，或粘贴写好的文字。\")}", "", W],
+  ["grey words also beside text", STUDIO, "placeholder={slides.length ? undefined : t(", "placeholder={t(", W],
+  ["a paste into a closed box", STUDIO, "el.readOnly || at", "at", W],
+  ["a paste over a selection", STUDIO, "at !== el.selectionEnd || ", "", W],
+  ["a paste into text is escaped too", STUDIO, " || !onBlankSlide(value, at)", "", W],
+  ["the caret does not go behind the paste", STUDIO, "caret: at + put.length", "caret: 0", W],
+  ["put into the box without the caret in it", STUDIO, "    el.focus();\n    showCaret(el, caret);", "    showCaret(el, caret);", W],
+  ["the words for a new slide do nothing", STUDIO, " onClick={addSlide}", "", W],
+  ["pressing them takes the caret away", STUDIO, " onMouseDown={(e) => e.preventDefault()} onClick={addSlide}", " onClick={addSlide}", W],
+  ["a new slide always at the end", STUDIO, "document.activeElement === el ? el.selectionStart : null", "null", W],
+  ["a new slide where the caret was once", STUDIO, "document.activeElement === el ? el.selectionStart : null", "el.selectionStart", W],
+  ["a box for who may only look", STUDIO, "const canBegin = editable && (", "const canBegin = (", W],
+  ["a box while the AI writes", STUDIO, "const canBegin = editable && (!locked || typed !== null)", "const canBegin = editable", W],
+  ["a begun word goes when an AI turn starts", STUDIO, "(!locked || typed !== null)", "!locked", W],
+  ["the caret is not in the box", STUDIO, "    textBox.current?.focus();\n  };\n  /** The box shows", "  };\n  /** The box shows", W],
+  ["the panels stay closed on a phone", STUDIO, "setPanel(\"text\"); openTools();", "setPanel(\"text\");", W],
+  ["another panel stays open", STUDIO, "setPanel(\"text\"); openTools();", "openTools();", W],
+  ["the shell gives no way to open the panels", SHELL, "canvas(() => setDrawer(\"tools\"))", "canvas(() => {})", W],
+  ["no way to write from the empty preview", STUDIO, "onWrite={canBegin ? () => writeByHand(openTools) : undefined}", "", W],
+  ["a way to write without a box", STUDIO, "onWrite={canBegin ? () => writeByHand(openTools) : undefined}", "onWrite={() => writeByHand(openTools)}", W],
+  ["no way to write after the AI failed", CANVAS, "{onWrite && <p className=\"mt-3\">{withWrite(t(\"也可以{button}。\"))}</p>}", "", W],
+  ["home says nothing of writing", HOME, "<WithButton sentence={t(\"你也可以{button}。\")} button={<NewProjectButton className=\"link\">{t(\"新建工程自己写\")}</NewProjectButton>} />", "", H],
+  ["two English sentences without a space", HOME, "{lang === \"zh\" ? \"\" : \" \"}", "", H],
+  ["the rule does not know the new way in", RULES, "[\"editSlide\", \"composed\", \"putInBox\"]", "[\"editSlide\", \"composed\"]", U],
+  ["the server takes no empty text", ACTIONS, "const invalidText = (markdown: string) => markdown", "const invalidText = (markdown: string) => !markdown.trim() || markdown", W],
+  ["nothing becomes a version of the colleague", ACTIONS, "if (fresh.markdown.trim()) await", "await", W],
+  ["nothing becomes a version of this person", ACTIONS, "    if (!markdown.trim()) return null;\n", "", W],
+  ["no box stands for no slides", BOX, "(typed.pages.length ? target >= typed.index && target < typed.index + typed.pages.length : !slides.length)", "target >= typed.index && target < typed.index + typed.pages.length", E],
+  ["no slides give no empty box", BOX, "slides.length ? { index: target, text: slides[target], pages: [slides[target]] } : { index: 0, text: \"\", pages: [] }", "{ index: target, text: slides[target], pages: [slides[target]] }", E],
+  ["the first words go into a slide that is not there", BOX, "pages.length ? index : null, pages.length", "index, pages.length", E],
+  ["the slide before the first is selected", BOX, "Math.max(Math.min(begun, typed.pages.length), 1)", "Math.min(Math.max(begun, 1), typed.pages.length)", W],
+  ["a slide with text before the caret is blank", BOX, "beginsSlide(text, caret) && /^", "/^", E],
+  ["a slide with text behind the caret is blank", BOX, "beginsSlide(text, caret) && /^\\s*(?:$|---[ \\t]*(?:\\n|$))/.test(text.slice(caret))", "beginsSlide(text, caret)", E],
+  ["the caret at the beginning parts nothing from it", BOX, "caret === null || beginsSlide(text, caret) ?", "caret === null ?", E],
+  ["room is made again and again", BOX, "  if (onBlankSlide(text, at)) return { text, caret: at };\n", "", E],
+  ["Markdown is escaped too", PLAIN, "  if (text.startsWith(\"# \")) return text;\n", "", P],
+  ["a heading anywhere means Markdown", PLAIN, "text.startsWith(\"# \")", "/^# /m.test(text)", P],
+  ["nothing is escaped", PLAIN, "asCharacters(inlineMarkdown({ nodeType: 1, textContent: line, childNodes: [{ nodeType: 3, textContent: line, childNodes: [] }] }))", "line", P],
+  ["signs of the slides' own are not looked at", PLAIN, "asCharacters(inlineMarkdown(", "((s) => s)(inlineMarkdown(", P],
+  ["doubled brackets stay", PLAIN, ".replace(/([{[])(?=\\1)/g, (sign) => `&#${sign.charCodeAt(0)};`)", "", P],
+  ["escaped signs stay escaped", PLAIN, ".replace(/\\\\(.)/g, (escaped, sign) => (sign === \"<\" ? \"&lt;\" : sign === \"[\" ? \"&#91;\" : escaped))", "", P],
+  ["--- parts no slides", PLAIN, "/^---\\s*$/.test(line) ? \"---\" : ", "", P],
+  ["lines run together", PLAIN, "join(\"\\n\\n\")", "join(\"\\n\")", P],
+  ["--- before the first slide stays", PLAIN, ".replace(/^(?:---\\n\\n)+/, \"\")", "", P],
+  ["no English for the empty preview", DICT, "drop files, or {button}.", "drop files.", W],
+  ["the button is not called what the sentence says", DICT, "Tap Tools at the top right to say something or add files, or", "Tap the chat icon at the top right to say something or add files, or", W],
+  ["what was composed is not said to be made from older slides", STUDIO, "next.over ?? markdown", "markdown", W],
+];
+const run = (tests) => {
+  const all = [];
+  for (const test of [tests].flat()) {
+    const { stdout } = spawnSync("node", ["--no-wasm-code-gc", "--import", "tsx", "--test", "--test-reporter=tap", `apps/web/lib/${test}.test.ts`], { encoding: "utf8", timeout: 240_000 });
+    all.push(...stdout.split("\n").filter((line) => /^(    )*not ok/.test(line)).map((line) => `${test}: ${line.trim().replace(/^not ok \d+ - /, "")}`));
+  }
+  return all;
+};
+const [part, of] = process.argv.slice(2);
+if (part === "old") {
+  // the code before the change, with its new tests
+  const BEFORE = process.env.BEFORE, git = (...a) => execFileSync("git", a, { encoding: "utf8" });
+  const changed = git("diff", "--name-status", BEFORE, "HEAD", "--", "apps", "packages").trim().split("\n").map((l) => l.split("\t")).filter(([, f]) => !/\.test\.ts$|test-studio\.ts$/.test(f));
+  for (const [how, file] of changed) { console.log("before:", how, file); if (how === "A") git("rm", "-q", file); else git("checkout", BEFORE, "--", file); }
+  let green = 0;
+  for (const test of [W, E, P, H, "slides/text-box", U]) { const red = run(test); console.log(`== ${test} on the code before: ${red.length} red`); red.forEach((r) => console.log("  ", r)); if (!red.length && [W, E, P, H].includes(test)) green++; }
+  process.exit(green ? 1 : 0);
+}
+let left = 0;
+for (const [name, file, from, to, tests] of OUT.filter((_, i) => i % +of === +part)) {
+  const code = readFileSync(file, "utf8");
+  if (code.split(from).length !== 2) { left++; console.log(`FAIL ${name}: found ${code.split(from).length - 1} times`); continue; }
+  writeFileSync(file, code.replace(from, () => to));
+  const red = run(tests);
+  writeFileSync(file, code);
+  if (!red.length) left++;
+  console.log(`${red.length ? "red " : "FAIL still green"} ${name}${red.length ? `: ${red.length}, ${red[0].slice(0, 160)}` : ""}`);
+}
+console.log(`TOTAL part ${part}: ${left} not noticed`);
+process.exit(left ? 1 : 0);
