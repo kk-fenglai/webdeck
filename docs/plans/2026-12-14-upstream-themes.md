@@ -123,6 +123,6 @@ Batch 1 slugs, one task each, in this order: `blue-professional`, `cobalt-grid`,
 
 - [ ] **Step 1:** `npm test`, `npm run lint:themes`, `npm run build -w web` all pass.
 - [ ] **Step 2:** Show the user the 8 themes' desktop and phone screenshots (paths in the scratchpad) and the picker. **Wait for their OK**; fix or drop any theme they reject.
-- [ ] **Step 3:** Run `npm run gen -w @webdeck/deck` and commit the regenerated `packages/deck/src/*.generated.ts` (they must include all new themes). Revert `apps/web/AGENTS.md` if `next dev` rewrote it. Push `main`, wait for the Vercel deployment status `success`, and confirm https://webdeck-three.vercel.app responds 200.
+- [ ] **Step 3:** Run `npm run gen -w @webdeck/deck` and commit the regenerated `packages/deck/src/*.generated.ts` (they must include all new themes). Revert `apps/web/AGENTS.md` if `next dev` rewrote it. ~~Push `main` and wait for the Vercel deployment.~~ No longer valid: a push to `main` releases nothing. Release as `docs/deploy-vercel.md` says.
 
 Batches 2–4 reuse Tasks 5–12 with the slugs listed in the spec, then Task 13.

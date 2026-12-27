@@ -31,7 +31,8 @@ export function StudioShell({ back, title, subtitle, actions, pages, assets, can
   /** Slide titles for the left list; left out for a page that has no slides, where the left pane holds only its sources. */
   pages?: { titles: string[]; current: number | null; onSelect: (i: number) => void };
   assets?: ReactNode;
-  canvas: ReactNode;
+  /** Given a way to open the tool panels, which a phone keeps in a closed drawer. */
+  canvas: ReactNode | ((openTools: () => void) => ReactNode);
   panels: { key: PanelKey; label: string; body: ReactNode }[];
   panel: PanelKey;
   onPanel: (k: PanelKey) => void;
@@ -102,7 +103,7 @@ export function StudioShell({ back, title, subtitle, actions, pages, assets, can
         </aside>}
 
         {/* The canvas iframe would swallow the pointer mid-drag, so it stops taking events while resizing. */}
-        <main className={`relative flex min-w-0 flex-1 flex-col bg-surface ${dragging ? "pointer-events-none select-none" : ""}`}>{canvas}</main>
+        <main className={`relative flex min-w-0 flex-1 flex-col bg-surface ${dragging ? "pointer-events-none select-none" : ""}`}>{typeof canvas === "function" ? canvas(() => setDrawer("tools")) : canvas}</main>
 
         <aside aria-label={t("工具")} style={{ "--tools-w": `${toolsW}px` } as CSSProperties}
           className={`${drawer === "tools" ? "flex" : "hidden"} absolute inset-y-0 right-0 z-20 w-[320px] max-w-[85vw] flex-col border-l border-line bg-background lg:relative lg:z-auto lg:flex lg:w-(--tools-w) lg:max-w-none lg:shrink-0`}>

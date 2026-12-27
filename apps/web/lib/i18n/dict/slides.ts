@@ -72,7 +72,7 @@ export const REPORTS: Record<string, string> = {
   "AI 正在写": "The AI is writing",
   写好后会自动显示在这里: "The result appears here when it is done",
   上次没有写完: "The last request was not finished",
-  "还没有内容。点右上角的对话图标，说一句话或添加文件。": "Nothing here yet. Tap the chat icon at the top right to say something or add files.",
+  "还没有内容。点右上角的「工具」，说一句话或添加文件。": "Nothing here yet. Tap Tools at the top right to say something or add files.",
   // text typed in the studio that is not on the server
   还没保存: "Not saved yet",
   "刚才的修改没有存上，还留在这个页面里。": "Your last changes were not saved. They are still on this page.",
@@ -100,6 +100,15 @@ export const REPORTS: Record<string, string> = {
   手机: "Phone",
   页面: "Slides",
   "还没有内容。在右边说一句话，或拖入文件。": "Nothing here yet. Say something on the right, or drop files.",
+  // writing without the AI; {button} is where the words that can be clicked stand
+  "还没有内容。在右边说一句话，或拖入文件，也可以{button}。": "Nothing here yet. Say something on the right, drop files, or {button}.",
+  "还没有内容。点右上角的「工具」，说一句话或添加文件，也可以{button}。": "Nothing here yet. Tap Tools at the top right to say something or add files, or {button}.",
+  "也可以{button}。": "Or {button}.",
+  自己写: "write it yourself",
+  "你也可以{button}。": "You can also {button}.",
+  新建工程自己写: "start a project and write it yourself",
+  "在这里写，或粘贴写好的文字。": "Write here, or paste text you already have.",
+  "标题@mark": "heading",
   // data panel
   数据: "Data",
   "第 {n} 页的数据": "Data on slide {n}",

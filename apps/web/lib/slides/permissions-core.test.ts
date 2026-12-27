@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { resolveLevel, can, DEFAULT_DOC_DEFAULTS, type Facts } from "./permissions-core";
-import type { SpaceSettings } from "./types";
+import type { Level, SpaceSettings } from "./types";
 
 const space = (over: Partial<SpaceSettings> = {}): SpaceSettings => ({ defaultMemberLevel: "view", allowExternalShare: true, allowDownload: true, watermark: false, ...over });
 
@@ -117,4 +117,37 @@ test("new slides without a department are private to the owner (and admins)", ()
   const fresh = { departmentId: null, visibility: "inherit" as const };
   assert.equal(resolveLevel(facts({ user: { id: "owner" }, deck: fresh, space: null })), "manage");
   assert.equal(resolveLevel(facts({ deck: fresh, space: null })), null);
+});
+
+/** The rule as it was written before each path was listed on its own. */
+function before(f: Facts): Level | null {
+  if (f.user.orgRole === "admin" || f.deck.ownerId === f.user.id) return "manage";
+  const levels = f.grants.filter((g) => (g.principalKind === "user" && g.principalId === f.user.id)
+    || (g.principalKind === "department" && f.user.departments.some((d) => d.id === g.principalId))
+    || (g.principalKind === "role" && g.principalId === f.user.orgRole)).map((g) => g.level);
+  const membership = f.deck.visibility === "inherit" && f.deck.departmentId ? f.user.departments.find((d) => d.id === f.deck.departmentId) : undefined;
+  if (membership) levels.push(membership.role === "lead" ? "manage" : f.space?.defaultMemberLevel ?? "view");
+  if (f.deck.visibility === "org") levels.push("view");
+  const level = (["manage", "edit", "download", "view"] as const).find((l) => levels.includes(l)) ?? null;
+  return level === "download" && f.space && !f.space.allowDownload ? "view" : level;
+}
+
+test("random companies: the level is the one the former rule gave", () => {
+  let seed = 7;
+  const upTo = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const one = <V>(list: readonly V[]) => list[upTo(list.length)];
+  const LEVELS = ["view", "download", "edit", "manage"] as const, IDS = { user: ["u1", "u2"], department: ["a", "b", "c"], role: ["admin", "rep"] } as const;
+  const seen = new Map<Level | null, number>();
+  for (let i = 0; i < 100_000; i++) {
+    const f: Facts = {
+      user: { id: "u1", orgRole: upTo(8) ? "rep" : "admin", departments: ["a", "b", "c"].filter(() => upTo(2)).map((id) => ({ id, role: one(["lead", "member", "member"] as const) })) },
+      deck: { ownerId: upTo(8) ? "u2" : "u1", departmentId: one([null, "a", "b", "c"]), visibility: one(["inherit", "private", "org"] as const) },
+      grants: Array.from({ length: upTo(4) }, () => { const principalKind = one(["user", "department", "role"] as const); return { principalKind, principalId: one<string>(IDS[principalKind]), level: one(LEVELS) }; }),
+      space: upTo(4) ? space({ defaultMemberLevel: one(LEVELS), allowDownload: !!upTo(2) }) : null,
+    };
+    const level = resolveLevel(f);
+    if (level !== before(f)) assert.fail(`${level}, was ${before(f)}: ${JSON.stringify(f)}`);
+    seen.set(level, (seen.get(level) ?? 0) + 1);
+  }
+  for (const level of [null, ...LEVELS]) assert.ok(seen.get(level)! > 1000, `${level} came up`);
 });

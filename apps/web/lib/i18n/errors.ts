@@ -56,6 +56,10 @@ export const ERRORS = {
   "token.limit": { zh: "令牌数量已到上限，请先撤销不用的", en: "You have reached the token limit. Revoke one you no longer use first" },
 
   // what one account may use (lib/account-limits); they name no number and no plan
+  "balance.low": {
+    zh: "余额不够，Allpage 的 AI 没有开始写。请到「设置 → 余额」充值，再试一次。你也可以让自己的 AI 写好网页，免费粘贴进来。",
+    en: "Your balance is too low, so Allpage's AI did not start. Add money under Settings → Balance, then try again. You can also have your own AI write the page and paste it in for free.",
+  },
   "limit.pages": { zh: "今天不能再新建了，请明天再试。", en: "You can't create any more pages today. Please try again tomorrow." },
   "limit.generations": { zh: "Allpage 现在不能再为你写新网页，请过一会儿再试。", en: "Allpage can't write another page for you right now. Please try again later." },
 
@@ -72,8 +76,15 @@ export const ERRORS = {
   // group robots
   "robot.wecom": { zh: "没有添加：这不是企业微信群机器人的地址。正确的地址以 https://qyapi.weixin.qq.com/ 开头。请回到群机器人那里重新复制，并确认类型选对了", en: "Not added: this is not the address of a WeCom group bot. The right one starts with https://qyapi.weixin.qq.com/. Copy it again from the group bot, and check that you chose the right type" },
   "robot.dingtalk": { zh: "没有添加：这不是钉钉群机器人的地址。正确的地址以 https://oapi.dingtalk.com/ 开头。请回到群机器人那里重新复制，并确认类型选对了", en: "Not added: this is not the address of a DingTalk group bot. The right one starts with https://oapi.dingtalk.com/. Copy it again from the group bot, and check that you chose the right type" },
-  "robot.address": { zh: "没有发送：这个机器人的地址不是企业微信或钉钉的官方地址，或者类型选错了。添加它的人或管理员可以在「个人账号」里删除它，再重新添加", en: "Not sent: this bot's address is not an official WeCom or DingTalk address, or the wrong type was chosen. Whoever added it, or an admin, can delete it under My account and add it again" },
-  "robot.refused": { zh: "没有发送：钉钉机器人的安全设置拒收了这条消息。请到钉钉打开这个机器人的设置，安全设置只选「自定义关键词」，填 Allpage，保存后到「个人账号」的「我的提醒」里点「测试」", en: "Not sent: the DingTalk bot's security settings refused this message. Open the bot's settings in DingTalk, choose only “custom keyword” under security, enter Allpage, save, then click Test under “My alerts” in My account" },
+
+  // why an alert did not go out, in the record of alerts; which reason says which is in lib/alert-reasons.ts. The two of robots also follow a test message
+  "robot.address": { zh: "这个群机器人不能用了。请添加它的人或管理员在群里新建一个，再到「个人账号」换掉旧的", en: "This group bot no longer works. Whoever added it, or an admin, can create a new one in the group and replace the old one under My account" },
+  "robot.refused": { zh: "钉钉拒收了。请在钉钉把这个机器人的安全设置改成只选「自定义关键词」，填 Allpage", en: "DingTalk refused it. In DingTalk, set this bot's security to “custom keyword” only and enter Allpage" },
+  "alert.notSent": { zh: "没有发出去，你不用处理", en: "Not sent. Nothing you need to do" },
+  "alert.unsure": { zh: "不确定有没有送到，你不用处理", en: "We can't tell whether it arrived. Nothing you need to do" },
+  "alert.failed": { zh: "发送失败", en: "Send failed" },
+  "alert.tooMany": { zh: "一小时内提醒太多，没有发送", en: "Not sent: too many alerts within an hour" },
+  "alert.merged": { zh: "刚提醒过，没有再发", en: "Not sent again: you were alerted a short while ago" },
 
   // a finished page, pasted or uploaded
   "html.document": {

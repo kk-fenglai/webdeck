@@ -5,7 +5,7 @@ import { parseProjectQuery, projectHref, projectSubtitle, projectKindLabel, sele
 
 const at = (n: number) => new Date(2026, 10, 20 - n);
 const card = (o: Partial<ProjectCard> & Pick<ProjectCard, "id">): ProjectCard => ({
-  kind: "slides", title: o.id, theme: "vault", lang: "zh", updatedAt: at(0), ownerId: "me", ownerName: "Me",
+  kind: "slides", title: o.id, theme: "vault", lang: "zh", updatedAt: at(0), ownerId: "me", ownerName: "Me", ownerLeft: false, why: { via: "owner" },
   departmentId: null, department: null, period: null, submitted: false, published: false, opens: 0, ...o,
 });
 const s1 = card({ id: "s1", updatedAt: at(0), published: true, opens: 5 });

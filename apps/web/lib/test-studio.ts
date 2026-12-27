@@ -69,7 +69,8 @@ type Said = { event: string; data: unknown };
 /** The chat route's answer to one request: an error status, or the events of its stream. Never: the request is on its way. */
 export type Answer = { status: number; body?: unknown } | { events: Said[] } | "never" | "no connection";
 
-const ACCESS = { level: "manage", docDefaults: { watermark: false, download: "download", addCollaborators: "manage" }, space: null };
+/** What the person may do with the project. A test may give them less. */
+export const ACCESS = { level: "manage", docDefaults: { watermark: false, download: "download", addCollaborators: "manage" }, space: null };
 
 /** A browser tab at a project's address. `storage`: whether this browser lets a page keep anything. `screen`: another part of the site, read again at every reload, in place of the studio. */
 export async function openTab(kind: Kind, has: Partial<Project> = {}, { search = "", lang = "en" as Lang, me = "u1", storage = true, screen = null as (() => Promise<ReactNode>) | null } = {}) {
@@ -93,7 +94,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     ResizeObserver: class { observe() {} disconnect() {} }, IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} },
     // everything a page's window shares with this process, such as timers and encodeURIComponent, is found further up
     window: Object.assign(Object.create(globalThis), { document: doc, location, history, innerWidth: 1366, HTMLIFrameElement: class {},
-      addEventListener: (type: string, f: Handler) => void listeners.set(type, (listeners.get(type) ?? new Set()).add(f)), removeEventListener: (type: string, f: Handler) => void listeners.get(type)?.delete(f), getSelection: () => null,
+      addEventListener: (type: string, f: Handler) => void listeners.set(type, (listeners.get(type) ?? new Set()).add(f)), removeEventListener: (type: string, f: Handler) => void listeners.get(type)?.delete(f), dispatchEvent: (e: Event) => { [...(listeners.get(e.type) ?? [])].forEach((f) => f(e)); return true; }, getSelection: () => null,
       confirm: (q: string) => { asked.push(q); return replies.shift() ?? false; }, alert: (a: string) => void alerts.push(a) }),
     fetch: async (url: string, init?: RequestInit) => {
       if (url.endsWith("/lock")) return Response.json({ state: "free", versionId: project.versionId });
@@ -154,7 +155,9 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
   const named = (n: Node) => String(n.props["aria-label"] ?? n.textContent);
   const button = (name: string) => find(`the button "${name}"`, (n) => n.tagName === "BUTTON" && named(n) === name && !!n.props.onClick);
   const event = (n: Node) => ({ target: n, currentTarget: n, preventDefault() {}, stopPropagation() {}, nativeEvent: {} });
-  const box = () => find("the box", (n) => n.tagName === "TEXTAREA" && !!n.props.placeholder);
+  /** The text panel's box is named after the slide in it. */
+  const isSlide = (n: Node) => /^(第 \d+ 页|Slide \d+)$/.test(String(n.props["aria-label"]));
+  const box = () => find("the box", (n) => n.tagName === "TEXTAREA" && !isSlide(n));
   return {
     project, asked, alerts, requests, answers, replies, session, local, router, does,
     /** How often the server read the page again. */
@@ -188,7 +191,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     /** Loads the whole page again. */
     reload: async (as?: string) => { await leave(); if (as) me = as; reads++; entries[at] = { ...entries[at], read: entries[at].search }; await mount(); },
     /** The text panel's box, and what React gave it. */
-    slideBox: () => find("the slides' text", (n) => n.tagName === "TEXTAREA" && !n.props.placeholder),
+    slideBox: () => find("the slides' text", (n) => n.tagName === "TEXTAREA" && isSlide(n)),
     /** The buttons and notices over the preview, from the top down. */
     overPreview: () => find("the middle of the studio", (n) => n.tagName === "MAIN").all().filter((n) => n.tagName === "BUTTON" || / note(-warn)? /.test(` ${String(n.props.className ?? "")} `)).map(named),
     /** What the preview is given: the slide to show, and for edits the text and what an edit made in it calls. It is a frame, and nothing is laid out here. */

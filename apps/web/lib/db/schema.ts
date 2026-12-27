@@ -1,6 +1,7 @@
 import {
-  customType, pgTable, text, timestamp, integer, boolean, jsonb, primaryKey, uniqueIndex, index, bigserial,
+  customType, pgTable, text, timestamp, integer, boolean, jsonb, primaryKey, uniqueIndex, index, bigint, bigserial, check,
 } from "drizzle-orm/pg-core";
+import type { Work } from "@/lib/receipt";
 import type { AdapterAccountType } from "next-auth/adapters";
 import { relations, sql } from "drizzle-orm";
 import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
@@ -8,6 +9,7 @@ import type { SheetCells } from "@/lib/extract/sheets";
 import type { DocDefaults, Level } from "@/lib/slides/types";
 import type { DeckKind } from "@/lib/kinds";
 import type { Limited } from "@/lib/account-limits";
+import type { Plan } from "@/lib/charging";
 import type { Answers } from "@/lib/pages/survey";
 import { spaceNameNow } from "../author"; // relative: drizzle-kit loads this file
 import { packMessage, storedMessage, type Message } from "../i18n/errors"; // relative: drizzle-kit loads this file
@@ -31,12 +33,16 @@ export const users = pgTable("users", {
   sessionVersion: integer("session_version"),
   /** interface language chosen on the account page; a device's own `lang` cookie still wins */
   lang: text("lang").$type<"en" | "zh">(),
+  /** what the account pays for: its markup is in lib/charging */
+  plan: text("plan").$type<Plan>().notNull().default("free"),
+  /** a month's spending above this, in micros, sends one mail; null: none is asked for */
+  monthlyAlertMicros: bigint("monthly_alert_micros", { mode: "number" }),
   /** a sign-in email change waiting for the new address to confirm it (lib/account.ts) */
   pendingEmail: text("pending_email"),
   pendingEmailHash: text("pending_email_hash").unique(),
   pendingEmailExpires: timestamp("pending_email_expires", { mode: "date" }),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
-});
+}, (t) => [check("users_plan", sql`${t.plan} in ('free', 'paid')`)]);
 
 export const accounts = pgTable("accounts", {
   userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
@@ -118,7 +124,44 @@ export const accountUsage = pgTable("account_usage", {
   count: integer("count").notNull(),
 }, (t) => [primaryKey({ columns: [t.userId, t.kind] })]);
 
+/** Prepaid money, in millionths of a US dollar. Written only by post_to_ledger() in the database (lib/ledger). */
+export const balances = pgTable("balances", {
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  /** whose money it is; an account that has money cannot be deleted */
+  userId: text("user_id").notNull().unique().references(() => users.id),
+  micros: bigint("micros", { mode: "number" }).notNull().default(0),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+});
+
+/** Every change of a balance. A trigger refuses to change or delete a row; a mistake is put right with another row. */
+export const ledger = pgTable("ledger", {
+  /** in the order things happened to one balance */
+  id: bigserial("id", { mode: "number" }).primaryKey(),
+  balanceId: bigint("balance_id", { mode: "number" }).notNull().references(() => balances.id),
+  kind: text("kind").$type<"topup" | "charge" | "refund" | "adjustment">().notNull(),
+  /** above zero adds to the balance, below zero takes from it */
+  micros: bigint("micros", { mode: "number" }).notNull(),
+  balanceAfter: bigint("balance_after", { mode: "number" }).notNull(),
+  /** names what happened, so that it is recorded once */
+  key: text("key").notNull().unique(),
+  reason: text("reason").notNull(),
+  /** the message that asked for the turn a charge or refund is for (`turn` in the input of its generations), or the payment of a top-up */
+  ref: text("ref"),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [
+  index("ledger_balance").on(t.balanceId, t.id),
+  check("ledger_sign", sql`case ${t.kind} when 'topup' then ${t.micros} > 0 when 'refund' then ${t.micros} > 0 when 'charge' then ${t.micros} < 0 when 'adjustment' then ${t.micros} <> 0 else false end`),
+  check("ledger_named", sql`${t.key} <> '' and ${t.reason} <> '' and (${t.kind} = 'adjustment' or coalesce(${t.ref}, '') <> '')`),
+]);
+
 export type ChannelConfig = { webhook?: string; email?: string };
+/** What an account was told by mail, by a name for the occasion, so that nothing is said twice (lib/account-alerts.ts). */
+export const accountAlerts = pgTable("account_alerts", {
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  key: text("key").notNull(),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.key] })]);
+
 export const notifyChannels = pgTable("notify_channels", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
   orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
@@ -362,6 +405,11 @@ export const generations = pgTable("generations", {
   model: text("model"),
   inputTokens: integer("input_tokens"),
   outputTokens: integer("output_tokens"),
+  /** of the input tokens: read from the provider's cache, and stored in it. null when the provider did not say */
+  cacheReadTokens: integer("cache_read_tokens"),
+  cacheWriteTokens: integer("cache_write_tokens"),
+  /** what the provider charged for the run, in millionths of a US dollar; null when it did not say */
+  costMicros: integer("cost_micros"),
   durationMs: integer("duration_ms"),
   status: text("status").$type<"ok" | "failed">().notNull(),
   error: failure("error"),
@@ -444,6 +492,8 @@ export const deckMessages = pgTable("deck_messages", {
   slideIndex: integer("slide_index"),
   /** assistant turns: notes from verification and merging, shown under the reply */
   notices: jsonb("notices").$type<string[]>(),
+  /** user turns that were paid for: how much was read and written; what it took is in the ledger */
+  work: jsonb("work").$type<Work>(),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 }, (t) => [index("deck_messages_deck_created").on(t.deckId, t.createdAt)]);
 

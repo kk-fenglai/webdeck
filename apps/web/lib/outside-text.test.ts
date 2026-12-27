@@ -158,7 +158,7 @@ test("an address stored before that is not one of these gets nothing, stays as i
   assert.deepEqual(rows.map((n) => [n.status, n.error]), [["failed", "robot.address"], ["failed", "robot.address"]]);
   const tested = await as("rep", () => settings.testChannel("org", form({ channelId: "old" })));
   assert.deepEqual(tested.robots, []);
-  assert.match(says(tested.to)!, /没有发送/);
+  assert.match(says(tested.to)!, /这个群机器人不能用了/);
   assert.equal((await db.select().from(notifyChannels).where(eq(notifyChannels.id, "old")))[0].config.webhook, old);
 });
 
@@ -172,13 +172,13 @@ test("a test message is for the robot's owner and admins, as removing it is", as
   assert.equal((await db.select().from(notifyChannels)).length, 2);
 });
 
-test("a test message DingTalk's security settings refuse says what to change; every other refusal still gives its code", async () => {
+test("a test message DingTalk's security settings refuse says what to change; a refusal whose meaning is not settled says only that it failed", async () => {
   await db.insert(notifyChannels).values([{ id: "w", orgId: "org", userId: "rep", type: "wecom", config: { webhook: WECOM } }, { id: "d", orgId: "org", userId: "rep", type: "dingtalk", config: { webhook: DINGTALK } }]);
   const tested = async (channelId: string, answer: () => Response) => (await as("rep", () => settings.testChannel("org", form({ channelId })), answer)).to!.searchParams;
   const refused = errorInUrl((await tested("d", () => Response.json({ errcode: 310000, errmsg: "keywords not in content" }))).get("error")!)!;
-  assert.match(sentence("zh", refused), /安全设置只选「自定义关键词」，填 Allpage/);
-  assert.match(sentence("en", refused), /choose only “custom keyword” under security, enter Allpage/);
-  for (const [channelId, answer, code] of [
-    ["d", () => Response.json({ errcode: 300001 }), "errcode 300001"], ["w", () => Response.json({ errcode: 310000 }), "errcode 310000"], ["d", () => new Response("", { status: 404 }), "HTTP 404"],
-  ] as const) assert.deepEqual([...await tested(channelId, answer)], [["test", code]]);
+  assert.match(sentence("zh", refused), /安全设置改成只选「自定义关键词」，填 Allpage/);
+  assert.match(sentence("en", refused), /set this bot's security to “custom keyword” only and enter Allpage/);
+  for (const [channelId, answer] of [
+    ["d", () => Response.json({ errcode: 300001 })], ["w", () => Response.json({ errcode: 310000 })], ["d", () => new Response("", { status: 404 })],
+  ] as const) assert.deepEqual([...await tested(channelId, answer)], [["test", "failed"]]);
 });

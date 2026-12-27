@@ -166,7 +166,8 @@ export type SavedDraft = { markdown: string; mark: string; changedAt: string };
 /** `latest` comes with a refusal because the draft is another one by now; `busy` with one because an AI turn holds it. */
 export type TextSaved = { ok: true; value: SavedDraft } | { ok: false; error: Message; latest?: SavedDraft; busy?: boolean };
 
-const invalidText = (markdown: string) => !markdown.trim() || markdown.length > 400_000;
+/** Nothing is a text too: undo goes back to slides nobody had written yet. */
+const invalidText = (markdown: string) => markdown.length > 400_000;
 
 /**
  * Saves text edited in the studio over the draft `base` marks, and over no other: a draft changed meanwhile comes back
@@ -190,7 +191,7 @@ export async function saveReportText(deckId: string, markdown: string, base: str
     const written = !keepReplaced ? await writeDraft(db, deckId, base, set, { unlessHeld: true }) : await withTransaction(async (tx) => {
       const [fresh] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
       if (!fresh || !(await writeDraft(tx, deckId, base, set, { unlessHeld: true }))) return false;
-      await keepVersion(fresh, m.org, fresh.markdown, m.user.id, "kept:theirs", await loadDeckData(deckId, tx), tx);
+      if (fresh.markdown.trim()) await keepVersion(fresh, m.org, fresh.markdown, m.user.id, "kept:theirs", await loadDeckData(deckId, tx), tx);
       return true;
     });
     if (written) return { ok: true, value: { markdown, mark: markOf(markdown), changedAt: changedAt.toISOString() } };
@@ -211,6 +212,7 @@ export async function keepReportText(deckId: string, markdown: string): Promise<
   return attempt(async () => {
     const { m } = await slides(deckId, "edit");
     if (invalidText(markdown)) throw new UserError(msg("content.invalid"));
+    if (!markdown.trim()) return null;
     await withTransaction(async (tx) => {
       const [fresh] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
       if (!fresh) throw new UserError(msg("slides.missing"));

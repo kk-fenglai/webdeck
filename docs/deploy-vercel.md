@@ -22,7 +22,7 @@
 1. 在 Neon 新建一个项目，地域选择和 Vercel 函数相同或相近的地区。
 2. 复制连接串（Connection string），选 pooled 那一种。它就是 `DATABASE_URL`。
 
-不用手动建表。每次在 Vercel 上构建时，`npm run build` 会先执行数据库迁移。地址里含 `neon.tech` 时，代码会自动改用 Neon 的驱动。
+不用手动建表。在 Vercel 上构建正式站时，`npm run build` 会先执行数据库迁移。预览部署默认不迁移，见「预览部署和数据库」。地址里含 `neon.tech` 时，代码会自动改用 Neon 的驱动。
 
 ## 2. R2：建存储桶
 
@@ -46,10 +46,17 @@
 
 ## 3. Vercel：建项目
 
-1. 在 Vercel 导入这个 GitHub 仓库。
+1. 先看 GitHub 仓库里有没有 `production` 分支。没有就从 `main` 建一个，再到 Vercel 导入这个仓库：
+
+   ```bash
+   git fetch origin
+   git push origin origin/main:refs/heads/production
+   ```
+
+   要在导入之前建。导入以后 Vercel 先把 `main` 当正式分支，这时再推 `production`，可能得到一次预览部署。这是推断，没有试过。
 2. **Root Directory 选 `apps/web`。** 框架会自动识别为 Next.js。
 3. 函数地域（Settings → Functions → Region）选和 Neon 相同的地区。
-4. 在 Settings → Environment Variables 里填：
+4. 在 Settings → Environment Variables 里填。每个变量都要选用在哪个环境：**`DATABASE_URL`、`AUTH_SECRET` 和所有 `S3_` 开头的变量，正式的值只选 Production，不选 Preview。** Preview 要用的话，另外填单独的测试库和测试存储桶。导入时就填好的变量，也到这里核对一遍。
 
    | 变量 | 值 |
    |---|---|
@@ -63,9 +70,11 @@
    | `RESEND_API_KEY`、`EMAIL_FROM` | 发信用 |
    | `S3_ENDPOINT`、`S3_BUCKET`、`S3_REGION`、`S3_ACCESS_KEY_ID`、`S3_SECRET_ACCESS_KEY` | 第 2 步的 R2 信息，`S3_REGION` 填 `auto` |
 
+   **勾上 Enable access to System Environment Variables**（在同一个页面）。构建时靠 Vercel 给的 `VERCEL` 和 `VERCEL_ENV` 分清正式站和预览。官方文档写的是勾上才提供这些变量。没勾时，预览可能被当成不在 Vercel 上，照样执行数据库迁移。
+
    不要填 `WEBDECK_AI_MOCK` 和 `CHROMIUM_PATH`。在 Vercel 上，导出 PDF 会自动使用 `@sparticuz/chromium`。
 
-5. 点 **Deploy**，完成第一次部署。以后推送和合并都不会自动部署，见「更新正式站」。
+5. 点 **Deploy**，完成第一次部署。然后把正式分支从 `main` 改成 `production`：**Settings** → **Environments** → **Production**，在 **Branch Tracking** 里把 `main` 改成 `production`，点 **Save**。以后更新 `production` 分支就会部署正式站，见「更新正式站」。
 
 `NEXT_PUBLIC_APP_URL` 是在构建时写进页面的。改了域名，要重新部署一次才会生效（对正式站当前那一次部署点 **Redeploy**）。
 
@@ -79,36 +88,59 @@
 2. 在「设置」里邀请同事。对方要用收到邀请的邮箱登录，邀请 7 天内有效；邮件没发出去时，管理员可以复制链接转给对方。
 3. 要让 AI 应用接入，在「设置」里生成访问令牌，接口地址是 `https://你的域名/api/mcp`，详见 `docs/connect-ai-apps.md`。
 
-## 更新正式站（手动部署）
+## 更新正式站
 
-推送代码、合并 PR 都只到 GitHub，不会部署。`apps/web/vercel.json` 关掉了所有分支的自动部署，包括 `main`。还没并入最新 `main` 的旧分支没有这个文件，推送时可能仍会产生预览部署。正式站什么时候更新，由你在 Vercel 后台决定。
+合并 PR，代码只进 `main`，不检查，也不上线。主人同意上线以后，在 `main` 上检查一次，绿了才把 `production` 分支更新到那个提交，由 Vercel 自动部署。`apps/web/vercel.json` 只让 `production` 自动部署。这份文件管不到没有它的旧分支，见「预览部署和数据库」。
+
+主人对产品体验官或 allpage-cloud 说上线，下面的步骤就由哪个 bot 做。同一时间只能有一个在上线。Vercel 的正式分支（Production Branch）必须是 `production`，新建一套时的设置见「3. Vercel：建项目」。
+
+**不要手动部署 `main` 或别的分支来上线。** 得到的只是预览，不是正式站。
 
 **部署正式站会自动改数据库。** 构建网站之前，会先执行还没执行过的数据库迁移。所以即使后面构建失败、网站还是旧版，数据库也可能已经改了。
 
-### 部署前看三件事
+### 上线步骤
 
-1. **检查是绿的。** 打开 [main 的提交列表](https://github.com/kk-fenglai/webdeck/commits/main)，最上面那个提交旁边是绿色的勾。红叉或黄点就先不部署。
-2. **记下要部署的是哪个提交。** 就是最上面那个，记下右边的 7 位编号，比如 `789c141`。
-3. **有没有数据库改动。** 打开 [数据库迁移的提交列表](https://github.com/kk-fenglai/webdeck/commits/main/apps/web/drizzle)。上次部署之后有新的提交，就是有。先看那个 PR 说明的开头，里面写了改什么、旧版网站能不能照常运行、怎么退回。看不明白就先问清楚再部署。
+1. **主人说“正式上线”，或者对普通改动说“合并并上线”。** 没有就不开始。两种说法都要等下面的检查绿了才上线。先确认另一个 bot 没有在上线，再告诉它你在准备上线。
+2. **在 `main` 最新的提交上跑一次检查。** 先记下 [main 最上面那个提交](https://github.com/kk-fenglai/webdeck/commits/main) 的编号，再运行 `gh workflow run check.yml --ref main`。也可以在 [check 页面](https://github.com/kk-fenglai/webdeck/actions/workflows/check.yml) 点 **Run workflow**，分支选 `main`。
+3. **核对检查结果。** 那次运行的提交编号和记下的一样，并且是绿的。`main` 又有新的合并，就从第 2 步重来。
+4. **列出这次会上线什么。** `production` 会带上 `main` 里的全部改动，所以体验线和需求线的都要列。从上次上线到这个提交之间，新增了哪些 PR、各归哪条线、有没有数据库迁移：
 
-### 部署
+   ```bash
+   git fetch origin
+   git log --first-parent --oneline origin/production..<提交编号>
+   git diff --stat origin/production <提交编号> -- apps/web/drizzle
+   ```
 
-1. 打开 Vercel，选这个项目，点左边的 **Deployments**。
-2. 点 **Create Deployment**。
-3. 填 `main`，部署 `main` 上最新的代码。
-4. 点 **Create Deployment**，等它构建完。
+   涉及数据库、登录、收费的，不管主人说的是哪一句，都先再问一次，得到同意才继续。有数据库迁移的，把那个 PR 说明里的内容一起告诉主人：改了什么、旧版网站能不能照常运行、怎么退回。上次上线后退回过的话，正式站比 `production` 分支旧，要从正式站当前的那个提交开始列。
 
-第一次这样做时留意：Vercel 的文档没有明说关掉自动部署后这个按钮照常可用。如果它不让部署，正式站不受影响，还是旧版，先停下来问，不要改别的设置。
+   把清单发给另一个 bot。它确认自己那条线没有问题，才做第 5 步。它没回，就不上线。怎么联系见 `AGENTS.md`。
+5. **把 `production` 快进到这个提交。** 写完整的提交编号，不写 `main`，免得把刚合并、没检查过的代码带上去：
 
-不要用 **Redeploy** 来上新代码。它重新构建你选中的那一次旧部署，不会去拿 `main` 的最新代码。只改了环境变量或域名、代码不变时才用它，选正式站当前那一次部署。
+   ```bash
+   git push origin <完整提交编号>:refs/heads/production
+   ```
 
-### 确认已经是新版
+   只能快进。GitHub 拒绝这次推送，就是不能快进，停下来。绝不 force push。
+6. **等 Vercel 部署成功。** 在 Vercel 的 **Deployments** 里点开这次部署，四样都要对：环境是 **Production**，提交编号和推上去的一样，状态是 **Ready**，标着 **Current**。如果是 **Staged**，还没有上线，见下面「退回之后再部署」。进不了 Vercel 后台，就请主人看。
+7. **产品体验官到正式站走一遍这次改过的地方。** 打开正式网址，刷新，登录，打开一份已有的页面，再逐个看这次改的地方。产品体验官把结果告诉上线的 bot，由上线的 bot 告诉主人。
+8. **上线的 bot 告诉另一个 bot，上线结束了。** 中途停下、不再继续的，也要告诉它。
 
-1. 在 **Deployments** 里点开刚才那次部署，环境是 **Production**，提交编号和你记下的一样，状态是 **Ready**。如果环境是 **Preview**，正式站没有更新，先停下来问。
-2. 它标着 **Current**，表示正式网址已经指向它。如果是 **Staged**，还没有上线，见下面「退回之后再部署」。
-3. 打开正式网址，刷新，登录，打开一份已有的页面，再看一眼这次改的地方。
+**检查是红的、不能快进、环境不是 Production、部署失败，都停下来告诉主人。** 部署失败时，正式网址仍是旧版，但数据库可能已经改了。这次带数据库迁移的，先确认旧版还能正常使用，再处理失败。
 
-构建失败时，正式网址仍是旧版。这次如果带数据库改动，先确认旧版还能正常使用，再处理失败。
+只改了 Vercel 的环境变量或域名、代码不变时，不走上面的步骤：对正式站当前那一次部署点 **Redeploy**。它只重新构建那一次的代码，不能用来上新代码。
+
+仓库现在是公开的。以后改回私有时要注意：Vercel 免费版只部署账号主人本人的提交，别人的提交推上去也不会部署。
+
+### 过渡期：第一次自动部署成功之前
+
+第一次自动部署成功以后，这一节就可以删。
+
+`production` 分支已经建好，Vercel 的正式分支也已经改成它。让 `production` 自动部署的新 `apps/web/vercel.json` 还没有在 Vercel 上试过，不能确定推上去以后会不会自动部署。所以「上线步骤」的第 6 步先这样做：
+
+1. 推完 `production`，在 **Deployments** 里找提交编号相同的部署。
+2. **有，** 不管是在排队、在构建还是已经成功，就用这一次，不再手动建。
+3. **没有，** 先查原因：Vercel 的正式分支是不是 `production`，推上去的那个提交里 `apps/web/vercel.json` 有没有让 `production` 部署。查清以后，再手动部署 `production` 分支：**Deployments** → **Create Deployment**，填 `production`。
+4. 照第 6 步核对，环境要是 **Production**，提交编号要和推上去的一样。
 
 ### 出问题时退回上一版
 
@@ -119,15 +151,73 @@
 
 **退回的只是网站，数据库不会跟着退回。** 新版改过的表和数据保持原样，旧版可能读不了。带数据库改动的，按那个 PR 说明里的退回办法做。
 
-**退回之后再部署：** 退回后，Vercel 不再把新的正式部署自动接到正式网址。修好后照常部署，再到项目首页的 **Production Deployment** 那一块点 **Manage**，选新的那次部署，点 **Confirm**。以后就恢复正常。
+**退回之后再部署：** 退回后，Vercel 不再把新的正式部署自动接到正式网址。修好的代码合并到 `main` 后，照「上线步骤」把 `production` 快进到新的提交，不要把 `production` 往回推。部署完是 **Staged**，请主人再到项目首页的 **Production Deployment** 那一块点 **Manage**，选新的那次部署，点 **Confirm**。以后就恢复正常。
 
-### 预览部署也会改数据库
+### 预览部署和数据库
 
-部署 `main` 以外的分支，得到的是预览，不影响正式网址。但只要预览环境设了 `DATABASE_URL`，预览部署也会执行那个分支里的数据库迁移。请先在 Settings → Environment Variables 里核对 Preview 用的是哪个数据库。**不要用预览部署去试带数据库改动的分支**，除非已经确认它连的是单独的测试库。
+**哪些分支会有预览部署。** 分支里有现在这份 `apps/web/vercel.json` 的话，只有 `production` 自动部署。下面几种仍然可能产生预览部署：
+
+- 还没并入最新 `main` 的旧分支，里面可能没有这个文件，一推送就部署。
+- 别人从 fork 开的 PR，得到放行以后。
+- 手动部署一个分支：**Deployments** → **Create Deployment**，填分支名。关掉自动部署的分支还能不能这样部署，Vercel 的文档没有明说，没有试过。
+
+**预览部署默认不改数据库。** 在 Vercel 上，只有正式环境的构建会执行迁移，预览会跳过，并在构建日志里写明原因。旧分支里没有这道保护，有 `DATABASE_URL` 就会迁移。所以正式的 `DATABASE_URL` 只能选 Production，不能只靠这道保护。推旧分支、放行 fork 的 PR、手动部署之前，都先请主人核对 Preview 里没有填正式的数据库。
+
+**要用预览，就给它单独的测试库。** 在 Settings → Environment Variables 里只为 Preview 填：
+
+- `DATABASE_URL`：单独的测试库。不填的话，预览会构建失败。
+- `PREVIEW_MIGRATE`：填 `1`，预览构建时就会对这个测试库执行迁移。其他值都不算。**这个库不是单独的测试库，就不要填。**
+
+构建日志说没有 `VERCEL_ENV` 并失败时，去勾上「3. Vercel：建项目」里说的系统变量，再重新部署。
+
+## 手动给账号加余额
+
+余额以美元计。网站上没有加余额的页面，也没有任何网址能加，只有能登录 Neon 的人做得到。
+
+1. 登录 Neon，选正式库，打开 **SQL Editor**。
+2. 粘贴这一行，改掉引号里的内容和金额，点 **Run**：
+
+   ```sql
+   select * from adjust_balance('customer@example.com', 5.00, '试用', '试用-1号客户-第1次');
+   ```
+
+   依次是：对方的登录邮箱、美元金额、原因、这一笔的名字。
+3. 看结果：`account` 是加给了谁，`balance_after` 是现在的余额，`already_done` 是 `f` 或 `false` 表示这次加上了。
+
+**每一笔都起一个新名字。** 同一个名字再运行一次不会重复加，结果里 `already_done` 是 `t` 或 `true`。所以不确定刚才成功没有时，原样再运行一次就行。
+
+加错了就再记一笔负数，例如 `-5.00`，名字换一个。余额不够减时会拒绝；确实要减成负数，在最后加一个 `, true`。账本里的行不能改也不能删。
+
+核对账目。下面这一句没有结果，就是每个账号的余额都和它的账本对得上：
+
+```sql
+select b.user_id, b.micros, coalesce(sum(l.micros), 0) as from_ledger
+from balances b left join ledger l on l.balance_id = b.id
+group by b.id having b.micros <> coalesce(sum(l.micros), 0);
+```
+
+## 打开代写收费
+
+默认不收费。没有打开时，谁都不扣钱，也没有人因为余额不够被拦住。
+
+1. 在 Vercel 的 Settings → Environment Variables 里给 Production 加 `BILLING_ENABLED`，值填 `1`。
+2. 重新部署一次才生效。要停止收费，删掉它再部署。
+
+**打开以后，余额不到 0.10 美元的账号不能让 Allpage 的 AI 写。** 所有老账号的余额都是 0，所以先给要继续用的账号加余额，再打开。用自己的 AI 写不受影响。
+
+每个账号默认按免费用户的倍数收费。改成付费用户，在 Neon 的 SQL Editor 里运行（改回去把 `paid` 换成 `free`）：
+
+```sql
+update users set plan = 'paid' where email = 'customer@example.com';
+```
+
+打开以后，客户的余额低于 1 美元，或本月花费超过客户自己在余额页设的数时，会收到一封提醒邮件。它和其他邮件用同一个 `RESEND_API_KEY`。1 美元这个数在 `apps/web/lib/account-alerts.ts` 开头。
+
+倍数、配图是否收费、开始代写要有多少余额，都写在 `apps/web/lib/charging.ts` 开头。
 
 ## 检查清单
 
-第一次上线前走一遍。用预览部署来走的话，要手动部署那个分支，并先看上面的「预览部署也会改数据库」：
+第一次上线前走一遍。用预览部署来走的话，先照上面的「预览部署和数据库」给 Preview 填单独的测试库并让它迁移，再手动部署那个分支：
 
 - 新建一份汇报，在对话框里上传一个超过 5 MB 的文件（比如一份大 Excel），能正常读取。
 - 在知识库上传文件，能出现在列表里。
