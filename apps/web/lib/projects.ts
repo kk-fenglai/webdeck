@@ -42,10 +42,10 @@ function whyWords(why: Exclude<Why, { via: "owner" }>, t: T): string {
 }
 
 /** Whose project it is and why one sees it, or null for one's own. */
-export function projectOwner({ ownerName: name, ownerLeft, why }: ProjectCard, t: T): string | null {
+export function projectOwner({ ownerName: name, ownerLeft, why }: ProjectCard, t: T): { owner: string; why: string } | null {
   if (why.via === "owner") return null;
   const owner = ownerLeft ? (name ? t("{name}（已离开）", { name }) : t("已离开的同事")) : name || t("没填名字的同事");
-  return `${owner} · ${whyWords(why, t)}`;
+  return { owner, why: whyWords(why, t) };
 }
 
 /** Filed work shows its department, period and whether it was submitted; anything else, whether its link is out. The department is left out when projectOwner names it. */
