@@ -143,6 +143,29 @@ at("pasted text is changed in the box, undone and redone like any other", async 
   await s.stored(`${pasted} cm\n`);
 });
 
+/** Written in the box with a number in place of a sign; each time they are read and saved again they could grow. */
+const NUMBERED = [["[[待补充: 名字]]", "&#91;[待补充: 名字]]"], ["{{src: 表.xlsx}}", "&#123;{src: 表.xlsx}}"], ["https://example.com/?a=1&amp;b=2", "https://example.com/?a=1&amp;amp;b=2"]];
+
+at("other lines are changed in the box, saved and opened again, time after time: pasted signs neither grow nor change", async () => {
+  const s = await sits();
+  await s.write();
+  await s.paste(["甲", ...NUMBERED.map(([text]) => text), "乙"].join("\n"));
+  const kept = NUMBERED.map(([, box]) => box).join("\n\n");
+  let first = "甲", last = "乙";
+  await s.stored(`${first}\n\n${kept}\n\n${last}\n`);
+  for (let round = 1; round <= 4; round++) {
+    s.tab.project.markdown = await s.saved();
+    await s.tab.reload();
+    if (!boxes(s)) await s.tab.press(WORDS.zh.advanced);
+    assert.equal(s.value(), `${first}\n\n${kept}\n\n${last}`, `opened again, round ${round}`);
+    await s.types("丁");
+    last += "丁";
+    assert.equal(await s.paste("*丙", first.length), false);
+    first += "*丙";
+    await s.stored(`${first}\n\n${kept}\n\n${last}\n`);
+  }
+});
+
 at("a paste over selected text, or into a box that cannot be written in, is left to the browser", async () => {
   const s = await sits("zh", { markdown: "# 甲\n", search: "?tab=text" });
   const taken = async (box: object) => { let took = false; await s.tab.does(() => (s.tab.slideBox().props.onPaste as (e: object) => void)({ currentTarget: box, clipboardData: { getData: () => "*一*" }, preventDefault() { took = true; } })); return took; };
