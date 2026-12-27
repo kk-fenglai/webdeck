@@ -196,6 +196,23 @@ from balances b left join ledger l on l.balance_id = b.id
 group by b.id having b.micros <> coalesce(sum(l.micros), 0);
 ```
 
+## 打开代写收费
+
+默认不收费。没有打开时，谁都不扣钱，也没有人因为余额不够被拦住。
+
+1. 在 Vercel 的 Settings → Environment Variables 里给 Production 加 `BILLING_ENABLED`，值填 `1`。
+2. 重新部署一次才生效。要停止收费，删掉它再部署。
+
+**打开以后，余额不到 0.10 美元的账号不能让 Allpage 的 AI 写。** 所有老账号的余额都是 0，所以先给要继续用的账号加余额，再打开。用自己的 AI 写不受影响。
+
+每个账号默认按免费用户的倍数收费。改成付费用户，在 Neon 的 SQL Editor 里运行（改回去把 `paid` 换成 `free`）：
+
+```sql
+update users set plan = 'paid' where email = 'customer@example.com';
+```
+
+倍数、配图是否收费、开始代写要有多少余额，都写在 `apps/web/lib/charging.ts` 开头。
+
 ## 检查清单
 
 第一次上线前走一遍。用预览部署来走的话，先照上面的「预览部署和数据库」给 Preview 填单独的测试库并让它迁移，再手动部署那个分支：

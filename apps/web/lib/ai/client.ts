@@ -144,7 +144,7 @@ export async function structured<S extends z.ZodType>(schema: S, opts: { name: s
     messages: [{ role: "system", content: opts.system }, { role: "user", content }],
   }, { signal: opts.signal }));
   const { message, finish_reason: finish } = r.choices[0] ?? {};
-  if (finish === "length") throw new LengthFinishReasonError();
+  if (finish === "length") throw Object.assign(new LengthFinishReasonError(), { usage: usageOf(r.usage) });
   if (finish === "content_filter") throw new ContentFilterFinishReasonError();
   if (message?.refusal) throw new AiFailure(msg("ai.refused"));
   if (!message?.content) throw new Error("the answer has no content");
@@ -195,6 +195,9 @@ export async function logRun(row: { orgId: string; deckId?: string | null; userI
     });
   } catch (e) { logFailure("logRun", e, { kind: row.kind, deck: row.deckId ?? undefined }); }
 }
+
+/** What a call used that was answered and still failed. */
+export const usageOfFailed = (e: unknown): Usage | null => (e instanceof LengthFinishReasonError ? (e as { usage?: Usage | null }).usage ?? null : null);
 
 /** True when a structured call stopped at its token limit before the answer was complete. */
 export const hitLengthLimit = (e: unknown) => e instanceof LengthFinishReasonError;

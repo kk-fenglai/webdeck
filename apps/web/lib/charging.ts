@@ -1,0 +1,58 @@
+// What Allpage's own AI writing costs a customer, and when it may start. Each number the owner may want to change is here.
+// Customers see what was taken in dollars, never tokens, our cost or the markup.
+import { and, count, eq, gt } from "drizzle-orm";
+import type { Usage } from "@/lib/ai/client";
+import { db, type Tx } from "@/lib/db";
+import { decks, users } from "@/lib/db/schema";
+import { logFailure } from "@/lib/errors";
+import { msg, type Message } from "@/lib/i18n/errors";
+import { balanceOf, chargeUpTo, type Posted } from "@/lib/ledger";
+
+/** What a customer pays for each dollar of cost, by their plan (users.plan). */
+export const MARKUP = { free: 2.5, paid: 2 };
+export type Plan = keyof typeof MARKUP;
+/** OpenRouter's fee on buying credit, which is part of our cost. */
+const CREDIT_FEE = 1.055;
+/** How much of what drawn pictures cost is charged: 1 all of it, with the same markup as the text, 0 nothing. */
+const PICTURES_CHARGED = 1;
+/** What has to be there, in micros, for each piece of writing under way: about the price of a small change. */
+const NEEDED_TO_START = 100_000;
+
+/** Off until BILLING_ENABLED=1: nobody is charged or turned away before there is a way to add money. */
+export const billing = () => process.env.BILLING_ENABLED === "1";
+
+/** What the calls of one turn cost us, in micros. */
+export type Cost = { text: number; pictures: number };
+export const noCost = (): Cost => ({ text: 0, pictures: 0 });
+
+/** Adds a call. One that was answered without its cost would go unpaid, so the log says it. */
+export function addCost(cost: Cost, what: keyof Cost, usage: Usage | null | undefined): void {
+  if (usage && usage.cost_micros === undefined && billing()) logFailure("AI call without a cost");
+  cost[what] += usage?.cost_micros ?? 0;
+}
+
+/** In whole micros, rounded once. */
+export const priceOf = (cost: Cost, plan: Plan) => Math.round((cost.text + cost.pictures * PICTURES_CHARGED) * CREDIT_FEE * MARKUP[plan]);
+
+/**
+ * Why someone's balance does not let Allpage's AI start, or null. What a turn will cost is not known before, so each one
+ * under way counts as a small one. `held`: the page to be written is already locked for them.
+ */
+export async function whyNotStart(userId: string, held: boolean): Promise<Message | null> {
+  if (!billing()) return null;
+  const [balance, [writing]] = await Promise.all([
+    balanceOf(userId),
+    db.select({ n: count() }).from(decks).where(and(eq(decks.lockedBy, userId), gt(decks.lockedUntil, new Date()))),
+  ]);
+  return balance < NEEDED_TO_START * Math.max(1, writing.n + (held ? 0 : 1)) ? msg("balance.low") : null;
+}
+
+/**
+ * Takes the price of a turn in the transaction that saves what it wrote, so a turn is saved and paid or neither. `turnId` is
+ * the message that asked for it: writing it again after an interruption is not paid twice. Null when nothing is charged.
+ */
+export async function chargeTurn(tx: Tx, o: { userId: string; turnId: string; kind: "page" | "slides"; cost: Cost }): Promise<Posted | null> {
+  if (!billing()) return null;
+  const [{ plan }] = await tx.select({ plan: users.plan }).from(users).where(eq(users.id, o.userId));
+  return chargeUpTo(tx, { userId: o.userId, micros: priceOf(o.cost, plan), turnId: o.turnId, reason: o.kind });
+}

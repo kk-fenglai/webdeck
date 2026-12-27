@@ -16,8 +16,8 @@ import { decks, deckSources, members, orgs, users } from "./db/schema";
 
 /** A provider's refusal: with its HTTP status, or in an answer that began with 200, as OpenRouter does once a request is under way. */
 export type Refusal = { status: number; error?: object; headers?: Record<string, string>; late?: boolean };
-/** What the model answers a streamed call with, what it refuses every call with, and everything it was sent. */
-export const model = { answer: "", refuse: null as Refusal | null, plain: { mode: "rewrite", edits: [], replyLang: "", reply: "" } as object, sent: [] as string[] };
+/** What the model answers a streamed call with, what each call uses, what it refuses every call with, and everything it was sent. */
+export const model = { answer: "", refuse: null as Refusal | null, usage: undefined as object | undefined, plain: { mode: "rewrite", edits: [], replyLang: "", reply: "" } as object, sent: [] as string[] };
 /** The model answers a translation with what `answer` makes of each text, and leaves out those it makes undefined. */
 export function translates(answer: (text: string) => string | undefined) {
   model.plain = {
@@ -45,11 +45,11 @@ const server = createServer((req, res) => {
     }
     if (!JSON.parse(body).stream) {
       res.setHeader("content-type", "application/json");
-      res.end(JSON.stringify({ ...base, object: "chat.completion", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", refusal: null, content: JSON.stringify(model.plain) } }] }));
+      res.end(JSON.stringify({ ...base, object: "chat.completion", choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", refusal: null, content: JSON.stringify(model.plain) } }], usage: model.usage }));
       return;
     }
     res.setHeader("content-type", "text/event-stream");
-    res.end(`data: ${JSON.stringify({ ...base, object: "chat.completion.chunk", choices: [{ index: 0, delta: { role: "assistant", content: model.answer }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+    res.end(`data: ${JSON.stringify({ ...base, object: "chat.completion.chunk", choices: [{ index: 0, delta: { role: "assistant", content: model.answer }, finish_reason: "stop" }] })}\n\ndata: ${JSON.stringify({ ...base, object: "chat.completion.chunk", choices: [], usage: model.usage })}\n\ndata: [DONE]\n\n`);
   });
 });
 

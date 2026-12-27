@@ -20,7 +20,7 @@ beforeEach(async () => {
 });
 
 const pay = (micros: number, paymentId = `test:${who}`) => topUp({ userId: who, micros, paymentId, reason: "top-up" });
-const take = (micros: number, run: string) => charge({ userId: who, micros, generationId: `${who}-${run}`, reason: "page" });
+const take = (micros: number, run: string) => charge({ userId: who, micros, turnId: `${who}-${run}`, reason: "page" });
 const entries = (userId = who) => db.select({ kind: ledger.kind, micros: ledger.micros, after: ledger.balanceAfter, ref: ledger.ref, reason: ledger.reason }).from(ledger)
   .innerJoin(balances, eq(balances.id, ledger.balanceId)).where(eq(balances.userId, userId)).orderBy(asc(ledger.id));
 /** The balance, after checking that the rows add up to it one by one. */
@@ -49,11 +49,11 @@ test("the same payment, run or refund again changes nothing and answers as the f
   await take(50, "b");
   assert.deepEqual(await take(100, "a"), { ...first, repeated: true });
   assert.equal((await pay(FIVE)).repeated, true);
-  assert.equal((await refund({ generationId: `${who}-a`, reason: "failed" }))!.balanceAfter, FIVE - 50);
-  assert.equal((await refund({ generationId: `${who}-a`, reason: "failed" }))!.repeated, true);
+  assert.equal((await refund({ turnId: `${who}-a`, reason: "failed" }))!.balanceAfter, FIVE - 50);
+  assert.equal((await refund({ turnId: `${who}-a`, reason: "failed" }))!.repeated, true);
   assert.equal((await take(100, "a")).repeated, true, "a charge given back is not taken again");
   assert.equal(await balance(), FIVE - 50);
-  assert.equal(await refund({ generationId: "never", reason: "failed" }), null);
+  assert.equal(await refund({ turnId: "never", reason: "failed" }), null);
 });
 
 test("a known run with another amount or another person is an error, not a repeat", async () => {
@@ -85,7 +85,7 @@ test("charges asked for at once never take more than there is", async () => {
 test("a charge belongs to the caller's transaction: when that fails nothing was taken", async () => {
   await pay(1000);
   await assert.rejects(withTransaction(async (tx) => {
-    await charge({ userId: who, micros: 100, generationId: `${who}-a`, reason: "page" }, tx);
+    await charge({ userId: who, micros: 100, turnId: `${who}-a`, reason: "page" }, tx);
     throw new Error("the page was not saved");
   }), /not saved/);
   assert.equal(await balance(), 1000);
