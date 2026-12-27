@@ -16,13 +16,13 @@ export type Typed = {
   composing?: string;
 };
 
-/** Whether the box still stands for the slides: nothing but the box changed them, and one of them is selected. */
+/** Whether the box still stands for the slides: nothing but the box changed them, and one of them is selected, or there are none yet. */
 const stands = (typed: Typed | null, slides: string[], target: number): boolean =>
-  !!typed && target >= typed.index && target < typed.index + typed.pages.length && typed.pages.every((page, i) => slides[typed.index + i] === page);
+  !!typed && (typed.pages.length ? target >= typed.index && target < typed.index + typed.pages.length : !slides.length) && typed.pages.every((page, i) => slides[typed.index + i] === page);
 
 /** What stands in the box while slide `target` is selected. */
 export const boxNow = (typed: Typed | null, slides: string[], target: number): Typed =>
-  typed && stands(typed, slides, target) ? typed : { index: target, text: slides[target], pages: [slides[target]] };
+  typed && stands(typed, slides, target) ? typed : slides.length ? { index: target, text: slides[target], pages: [slides[target]] } : { index: 0, text: "", pages: [] };
 
 /** The box's text while slide `target` is selected. */
 export function boxText(typed: Typed | null, slides: string[], target: number): string {
@@ -33,9 +33,11 @@ export function boxText(typed: Typed | null, slides: string[], target: number): 
 /** The box now holds `text`: what stands in it, and the Markdown with its slides replaced. An emptied box changes no slide. */
 export function typeText(markdown: string, typed: Typed | null, target: number, text: string): { typed: Typed; markdown: string } {
   const slides = reportSlides(markdown);
-  const { index, pages } = boxNow(typed, slides, target);
+  // composed before there was any slide, and somebody else's came meanwhile: theirs stay, and this is a slide behind them
+  const behind = typed?.composing !== undefined && !typed.pages.length && slides.length > 0;
+  const { index, pages } = behind ? { index: slides.length, pages: [] } : boxNow(typed, slides, target);
   if (!splitSlides(text).length) return { typed: { index, text, pages }, markdown };
-  const next = assembleMarkdown(markdown, [text], index, pages.length);
+  const next = behind ? assembleMarkdown(markdown, [slides[index - 1], text], index - 1) : assembleMarkdown(markdown, [text], pages.length ? index : null, pages.length);
   const after = reportSlides(next);
   const made = after.slice(index, index + after.length - slides.length + pages.length);
   const same = made.length === pages.length && made.every((page, i) => page === pages[i]);
@@ -53,7 +55,7 @@ export const beforeComposing = ({ index, pages, composing, text }: Typed): Typed
 /** The input method is done and the box holds `text`. When the slide was changed elsewhere meanwhile, what was composed goes into the new text. */
 export function endComposing(markdown: string, typed: Typed, target: number, text: string): { typed: Typed; markdown: string } {
   const slides = reportSlides(markdown);
-  if (typed.composing === undefined || stands(typed, slides, target)) return typeText(markdown, typed, target, text);
+  if (typed.composing === undefined || !typed.pages.length || stands(typed, slides, target)) return typeText(markdown, typed, target, text);
   return typeText(markdown, null, target, carry(typed.composing, text, slides[target]));
 }
 
@@ -82,5 +84,17 @@ function carry(before: string, text: string, now: string): string {
 /** Which of the box's slides the caret is in. */
 export function caretSlide(typed: Typed, caret: number): number {
   const begun = slideSpans(typed.text).filter((span) => span.start <= caret).length;
-  return typed.index + Math.min(Math.max(begun, 1), typed.pages.length) - 1;
+  return typed.index + Math.max(Math.min(begun, typed.pages.length), 1) - 1;
+}
+
+/** Whether there is no text yet between the caret and the "---", or the end of the box, on both sides of it. */
+export const onBlankSlide = (text: string, caret: number): boolean => beginsSlide(text, caret) && /^\s*(?:$|---[ \t]*(?:\n|$))/.test(text.slice(caret));
+const beginsSlide = (text: string, caret: number): boolean => /(?:^|\n---[ \t]*\n)\s*$/.test(text.slice(0, caret));
+
+/** The box's text with room for one more slide, and where the caret goes: behind the caret, or at the end when it is not in the box (null) or has no text of its slide before it. */
+export function roomForSlide(text: string, caret: number | null): { text: string; caret: number } {
+  const at = caret === null || beginsSlide(text, caret) ? text.length : caret;
+  if (onBlankSlide(text, at)) return { text, caret: at };
+  const before = `${text.slice(0, at).trimEnd()}\n\n---\n\n`;
+  return { text: before + text.slice(at).trimStart(), caret: before.length };
 }
