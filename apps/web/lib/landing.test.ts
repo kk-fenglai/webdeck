@@ -22,9 +22,9 @@ before(async () => {
 const session = (sessionVersion: number) => encode({ token: { sub: "zhou", sessionVersion }, secret: process.env.AUTH_SECRET!, salt: "authjs.session-token" });
 
 /** What the server sends to someone with this sign-in, "" for none, and how often it asked the database. */
-async function home(lang: Lang, signIn: string) {
+async function home(lang: Lang, signIn: string, select: () => unknown = db.select.bind(db)) {
   const { default: Home } = await import("../app/page");
-  const asked = mock.method(db, "select");
+  const asked = mock.method(db, "select", select as typeof db.select);
   try {
     const { value } = await actAs("", () => Home(), { session: signIn, cookies: { lang } });
     const html = await markup(createElement(AppRouterContext.Provider, { value: {} as never }, createElement(I18nProvider as ComponentType<{ lang: Lang; timeZone: string }>, { lang, timeZone: "UTC" }, value)));
@@ -58,5 +58,18 @@ for (const lang of ["zh", "en"] as const) {
 
   test(`${lang}: a sign-in that no longer counts is signed out`, async () => {
     assert.deepEqual(gettingIn((await home(lang, await session(1))).to("/login")), outside);
+  });
+
+  test(`${lang}: signed in while the database fails, the home page still opens, signed out, and the log says why without saying who`, async () => {
+    const log = mock.method(console, "error", () => {});
+    try {
+      const failing = () => { throw Object.assign(new Error("no answer for zhou@example.com"), { code: "ECONNREFUSED" }); };
+      const page = await home(lang, await session(2), failing);
+      assert.deepEqual([gettingIn(page.to("/login")), page.to("/home"), page.asked], [outside, [], 1]);
+      const lines = log.mock.calls.map((c) => c.arguments.join(" "));
+      assert.equal(lines.length, 1);
+      assert.match(lines[0], /^\[webdeck\] home page sign-in .*"code":"ECONNREFUSED"/);
+      assert.doesNotMatch(lines[0], /zhou/i);
+    } finally { log.mock.restore(); }
   });
 }
