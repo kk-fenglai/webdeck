@@ -44,13 +44,23 @@ function pageOf(title: string, source: string) {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let close = async () => {};
-/** Somebody at the slide view of the studio, with the caret in the title. */
-async function typing() {
+async function opens(search = "") {
   await close();
   await db.delete(decks);
   await db.insert(decks).values({ id: "d1", orgId: "org", ownerId: "u1", kind: "slides", title: "Q", lang: "en", theme: "vault", markdown: deck("Oak"), visibility: "org" });
-  const tab: Tab = await openTab("slides", { markdown: deck("Oak") });
+  const tab: Tab = await openTab("slides", { markdown: deck("Oak") }, { search });
   close = async () => { await tab.leave(); for (const end = Date.now() + 2000; tab.session.items.size && Date.now() < end;) await wait(20); };
+  return tab;
+}
+/** A colleague saves, and the studio reads the page again. */
+const colleague = async (tab: Tab, markdown: string) => {
+  await db.update(decks).set({ markdown, updatedAt: new Date() }).where(eq(decks.id, "d1"));
+  Object.assign(tab.project, { markdown, changedAt: new Date().toISOString() });
+  await tab.does(() => tab.router.refresh());
+};
+/** Somebody at the slide view of the studio, with the caret in the title. */
+async function typing() {
+  const tab = await opens();
   await tab.view("Slides");
   await tab.does(() => wait(170));
   const shown = () => tab.frames().find((f) => f.props.title === "preview")!;
@@ -82,9 +92,7 @@ at("a colleague's words wait for the end of the typing, and both are saved", asy
   const { tab, page, loads, stays, frames } = await typing();
   await tab.does(() => page.puts("Oak t"));
   await says(tab, "Saved");
-  await db.update(decks).set({ markdown: deck("Oak t", "Sixty days"), updatedAt: new Date() }).where(eq(decks.id, "d1"));
-  Object.assign(tab.project, { markdown: deck("Oak t", "Sixty days"), changedAt: new Date().toISOString() });
-  await tab.does(() => tab.router.refresh());
+  await colleague(tab, deck("Oak t", "Sixty days"));
   await tab.does(() => wait(200));
   assert.ok(stays() && frames() === 1, "the page was loaded again under the caret");
   await tab.does(() => page.puts("Oak table"));
@@ -105,4 +113,13 @@ at("what an input method composes is not called saved", async () => {
   await tab.does(() => { page.puts("Oak t纸"); page.composed(); });
   await says(tab, "Saved");
   assert.equal(await saved(), deck("Oak t纸"));
+});
+
+at("a letter in the box goes on top of a colleague's words that came before the box was drawn again", async () => {
+  const tab = await opens("?tab=text");
+  const box = tab.slideBox(), drawn = box.props.onChange!;
+  await colleague(tab, deck("Oak", "Sixty days"));
+  await tab.does(() => drawn({ target: Object.assign(box, { value: "# Oak table\n\nFirst words", selectionStart: 11 }), nativeEvent: { inputType: "insertText", data: "e", isComposing: false } }));
+  await says(tab, "Saved");
+  assert.equal(await saved(), deck("Oak table", "Sixty days"));
 });

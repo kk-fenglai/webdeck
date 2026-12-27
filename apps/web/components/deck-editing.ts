@@ -234,7 +234,10 @@ export function attachEditing(win: Window, o: Editing): EditedPage {
   win.addEventListener("mouseover", () => doc.documentElement.classList.toggle("wd-can-edit", o.enabled()), true);
   win.addEventListener("pointerdown", (e) => {
     const el = blockOf(e.target as Node);
-    if (el && o.enabled() && !bar.contains(e.target as Node)) open(el);
+    if (!el || !o.enabled() || bar.contains(e.target as Node)) return;
+    open(el);
+    // the caret comes a moment after the finger, and the page has to be there still
+    tell(el);
   }, true);
   win.addEventListener("click", (e) => {
     const target = e.target as Element;
@@ -252,6 +255,8 @@ export function attachEditing(win: Window, o: Editing): EditedPage {
       sel?.addRange(range);
     }
   }, true);
+  for (const type of ["click", "pointercancel", "contextmenu"]) win.addEventListener(type, () => tell(doc.activeElement), true);
+  win.addEventListener("pointerup", (e) => { if (e.pointerType === "mouse") tell(doc.activeElement); }, true);
   let replaces = false, pasting = false, composedOver = false;
   doc.addEventListener("beforeinput", (e) => {
     const el = blockOf(e.target as Node);
@@ -278,6 +283,8 @@ export function attachEditing(win: Window, o: Editing): EditedPage {
   doc.addEventListener("compositionend", (e) => { const el = blockOf(e.target as Node); composing = false; if (el) commit(el, kindOf("insertCompositionText", composedOver)); tell(doc.activeElement); });
   doc.addEventListener("focusout", (e) => {
     const el = blockOf(e.target as Node);
+    // in another window or tab: the caret is here again when the person comes back
+    if (el && doc.activeElement === el && !win.parent.document.hasFocus()) return;
     tell(e.relatedTarget as Element | null);
     if (!el || e.target !== el || el === leaving) return;
     el.removeAttribute("contenteditable");

@@ -195,7 +195,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     /** What the preview is given: the slide to show, and for edits the text and what an edit made in it calls. It is a frame, and nothing is laid out here. */
     preview: () => {
       const group = find("the preview", (n) => n.props["aria-label"] === (lang === "en" ? "Preview mode" : "预览模式"));
-      type Edit = { source: string; labels?: object; reveal?: { source: string; slide: number; offset: number } | null; onSource: (md: string, kind: string) => void; undo: () => boolean; redo: () => boolean };
+      type Edit = { source: string; labels?: object; reveal?: { source: string; slide: number; offset: number } | null; onSource: (md: string, kind: string, before: string) => void; undo: () => boolean; redo: () => boolean };
       type Fiber = { memoizedProps: { edit?: Edit; current?: number } | null; return: Fiber | null; child: Fiber | null; sibling: Fiber | null; stateNode: { current: Fiber } };
       let top = Object.entries(group).find(([k]) => k.startsWith("__reactFiber$"))![1] as Fiber;
       while (top.return) top = top.return;

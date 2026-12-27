@@ -74,7 +74,7 @@ async function sits(lang: "en" | "zh" = "en") {
     leaves: () => tab.does(() => { const box = tab.slideBox(); tab.focus(null); (box.props.onBlur as ((e: object) => void) | undefined)?.({ target: box, currentTarget: box }); }),
     undo: () => inBox("z"), redo: () => inBox("z", true),
     undoOutside: () => tab.key({ key: "z", ctrlKey: true }), redoOutside: () => tab.key({ key: "z", ctrlKey: true, shiftKey: true }),
-    inPreview: (from: string, to: string) => tab.does(() => { const p = tab.preview(); p.onSource(p.source.replace(from, to), "typing"); }),
+    inPreview: (from: string, to: string) => tab.does(() => { const p = tab.preview(); p.onSource(p.source.replace(from, to), "typing", p.source); }),
     pause: () => tab.does(() => new Promise((r) => setTimeout(r, 1050))),
     /** What the preview shows of all slides, once it has caught up. */
     slides: async () => { await tab.does(() => new Promise((r) => setTimeout(r, 170))); return tab.preview().source; },

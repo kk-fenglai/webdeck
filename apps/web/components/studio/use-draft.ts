@@ -152,8 +152,8 @@ export function useDraft(o: {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), SAVE_AFTER_MS);
   };
-  /** What this person made of the text themselves: undo takes it back. `over`: the text they made it from, where that is not the one here. */
-  const ownEdit = (next: string, how: Omit<Edit, "at">, over = now.current.text) => toSave(now.current.ownStep(editOver(over, next, now.current.text), { ...how, at: Date.now() }));
+  /** What this person made of the text themselves: undo takes it back. `over`: the text they made it from; somebody else's words may have come since. */
+  const ownEdit = (next: string, how: Omit<Edit, "at">, over: string) => toSave(now.current.ownStep(editOver(over, next, now.current.text), { ...how, at: Date.now() }));
   const move = (way: Way, typed: Typed | null) => {
     const moved = now.current.moved(way, typed);
     if (moved) toSave(moved.record);

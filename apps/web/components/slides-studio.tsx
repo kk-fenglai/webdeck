@@ -296,7 +296,7 @@ export function SlidesStudio(props: StudioProps) {
   };
   const intoSlides = (box: HTMLTextAreaElement, next: { typed: Typed; markdown: string }, kind: StepKind) => {
     setTyped(next.typed);
-    draft.ownEdit(next.markdown, { kind, box: { before: beforeComposing(boxNow(typed, slides, target)), now: next.typed.text } });
+    draft.ownEdit(next.markdown, { kind, box: { before: beforeComposing(boxNow(typed, slides, target)), now: next.typed.text } }, markdown);
     selectCaret(next.typed, box.selectionStart);
   };
   const editSlide = (box: HTMLTextAreaElement, { isComposing, inputType = "", data }: InputEvent) => {
@@ -353,7 +353,7 @@ export function SlidesStudio(props: StudioProps) {
   };
   const deleteSlide = () => {
     if (slides.length < 2 || !window.confirm(t("删除第 {n} 页？", { n: target + 1 }))) return;
-    draft.ownEdit(removeSlide(markdown, target), { kind: "whole" });
+    draft.ownEdit(removeSlide(markdown, target), { kind: "whole" }, markdown);
     setSelected(target > 0 ? target - 1 : 0);
   };
   const editInPreview: PreviewEdit["onSource"] = (next, kind, before) => draft.ownEdit(next, { kind }, before);

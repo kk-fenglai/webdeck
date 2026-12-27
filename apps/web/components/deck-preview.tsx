@@ -1,5 +1,6 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { flushSync } from "react-dom";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { newNonce, sealSlides } from "@/lib/slides/seal";
 import { protectHtml } from "@/lib/slides/sharing";
 import { ContentFrame } from "@/components/content-frame";
@@ -86,7 +87,8 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
   else if (ahead && next) setPages({ page, next: null });
   else if (!ahead && !next && other && !kept) setPages({ page, next: newPage(page.id + 1) });
   const now = useRef({ pages, edit });
-  useEffect(() => { click.current = onSlideClick; shown.current = current; pin.current = pinned; now.current = { pages, edit }; });
+  // before the browser goes on: Safari can have a new page ready before other effects have run
+  useLayoutEffect(() => { click.current = onSlideClick; shown.current = current; pin.current = pinned; now.current = { pages, edit }; });
   const shownFrame = useCallback(() => frames.current.get(now.current.pages.page.id), []);
 
   // Undo asked for while typing: shown in the block with the caret, or, when it changed another place, in a new page.
@@ -146,7 +148,8 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
     if (pages.next?.id === booted.id) {
       // somebody began to type in the page that is still shown: it stays, and is built again when they are done
       const stays = busyNow.current && !edit?.replacing && !(booted.over && busyNow.current === "writing");
-      setPages((p) => (p.next?.id !== booted.id ? p : { page: stays ? p.page : booted, next: null }));
+      // at once, so that nobody can begin to type in the page that goes
+      flushSync(() => { setPages((p) => (p.next?.id !== booted.id ? p : { page: stays ? p.page : booted, next: null })); if (!stays) setBusy(null); });
       if (stays) return;
     }
     busyNow.current = null;
