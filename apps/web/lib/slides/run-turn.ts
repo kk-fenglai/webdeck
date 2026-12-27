@@ -153,7 +153,7 @@ export async function runTurn(o: {
     end ??= { kind: "failed", message: msg("ai.interrupted") };
     await log({ ...(knowledge.cards.length ? { cards: knowledge.cards.length } : {}), ...(repair ? { attempt: draft.calls + 1, repair: repair.kind } : {}) }, {
       usage, durationMs: Date.now() - started,
-      status: end.kind === "complete" ? "ok" : "failed", error: end.kind === "complete" ? undefined : endReason(end),
+      status: end.kind === "complete" ? "ok" : "failed", error: end.kind === "complete" ? undefined : end.kind === "aborted" && signal.reason?.name === "TimeoutError" ? msg("timeout") : endReason(end),
     });
     return end;
   };

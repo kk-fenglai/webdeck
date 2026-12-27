@@ -205,6 +205,8 @@ for (const kind of ["slides", "page"] as const) {
     await soon(work());
     const { status, error } = await call("read_page", { id });
     assert.deepEqual([status, error], ["failed", TOO_LONG]);
+    const reasons = (await db.select().from(generations).where(and(eq(generations.deckId, id), eq(generations.status, "failed")))).map((g) => g.error?.code);
+    assert.deepEqual([...new Set(reasons)], ["timeout"], "every record of it gives the same reason");
     const [deck] = await db.select().from(decks).where(eq(decks.id, id));
     assert.deepEqual([deck.markdown, deck.lockedBy], ["", null]);
     leavesRoom(asked.at(-1)!, 60_000);
@@ -219,6 +221,18 @@ for (const kind of ["slides", "page"] as const) {
     assert.equal((await db.select().from(decks).where(eq(decks.id, id)))[0].lockedBy, null);
   });
 }
+
+test("the connector's slides: the time is up when the AI has just finished", async () => {
+  const { id, work } = await generate("slides");
+  const limit = new AbortController(), insert = db.insert.bind(db);
+  mock.method(AbortSignal, "timeout", () => limit.signal);
+  mock.method(db, "insert", ((table: never) => { if (table === (generations as never)) limit.abort(new DOMException("", "TimeoutError")); return insert(table); }) as never);
+  await soon(work());
+  const { status, error } = await call("read_page", { id });
+  assert.deepEqual([status, error], ["failed", TOO_LONG]);
+  assert.deepEqual((await db.select().from(generations).where(eq(generations.deckId, id)).orderBy(generations.createdAt)).filter((g) => (g.input as { turn?: string }).turn).map((g) => g.status), ["ok"], "the AI had finished");
+  assert.equal((await db.select().from(decks).where(eq(decks.id, id)))[0].markdown, "");
+});
 
 test("the connector's slides are written as before when the AI answers", async () => {
   const { id, work } = await generate("slides");
