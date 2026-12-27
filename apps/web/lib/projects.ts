@@ -48,7 +48,7 @@ export function projectOwner({ ownerName: name, ownerLeft, why }: ProjectCard, t
   return `${owner} · ${whyWords(why, t)}`;
 }
 
-/** Filed work shows its department, period and whether it was submitted; anything else, whether its link is out. The line about its owner may name the department already. */
+/** Filed work shows its department, period and whether it was submitted; anything else, whether its link is out. The department is left out when projectOwner names it. */
 export function projectSubtitle(card: ProjectCard, t: T): string {
   const named = card.why.via === "department" && card.why.id === card.departmentId;
   if (card.departmentId) return [named ? null : card.department, card.period, t(card.submitted ? "已提交" : "草稿")].filter(Boolean).join(" · ");
