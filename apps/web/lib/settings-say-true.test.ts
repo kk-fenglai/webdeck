@@ -260,16 +260,17 @@ test("the share window explains the level that is chosen, and only that one", as
 
 test("switching the language in the workbench is kept with the account too, and never waits for it", async () => {
   const saved = async () => (await db.select({ lang: users.lang }).from(users).where(eq(users.id, "a")))[0].lang;
-  const switched = async (node: ReactNode, to: string) => { const tab = await screenOf(node, "en"); await as(() => tab.press(to)); return { cookie: document.cookie, reads: tab.reads(), text: tab.text() }; };
+  /** The switch does not wait for the account, so this does: until it is `told`, or for half a second. */
+  const switched = async (node: ReactNode, to: string, told: () => Promise<boolean> | boolean) => { const tab = await screenOf(node, "en"); await as(async () => { await tab.press(to); for (let i = 0; i < 50 && !(await told()); i++) await new Promise((r) => setTimeout(r, 10)); }); return { cookie: document.cookie, reads: tab.reads(), text: tab.text() }; };
   await db.update(users).set({ lang: null }).where(eq(users.id, "a"));
-  const elsewhere = await switched(h(LangSwitch), "中文");
+  const elsewhere = await switched(h(LangSwitch), "中文", async () => (await saved()) !== null);
   assert.match(elsewhere.cookie, /^lang=zh/);
   assert.equal(await saved(), null, "the home page, the guides and the sign-in page keep it on this device");
-  assert.match((await switched(h(AppTopbar), "中文")).cookie, /^lang=zh/);
+  assert.match((await switched(h(AppTopbar), "中文", async () => (await saved()) === "zh")).cookie, /^lang=zh/);
   assert.equal(await saved(), "zh");
   const broken = mock.method(db, "update", () => { throw new Error("the database is away"); });
   try {
-    const now = await switched(h(AppTopbar), "中文");
+    const now = await switched(h(AppTopbar), "中文", () => broken.mock.callCount() > 0);
     assert.match(now.cookie, /^lang=zh/);
     assert.equal(now.reads, 1);
     assert.equal(broken.mock.callCount(), 1);
