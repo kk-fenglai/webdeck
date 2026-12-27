@@ -198,8 +198,9 @@ export function useDraft(o: {
       }
       // what was typed while the answer was on its way goes on top
       const typed = unsaved.current ?? mine;
-      const text = mergeDrafts(mine, typed, r.merged, "mine");
-      const shown = "merged" in text ? text.merged : typed;
+      const edited = editOver(mine, typed, r.merged);
+      if ("mine" in edited) apart.current.push(edited);
+      const shown = "mine" in edited ? edited.mine : edited.merged;
       showOver(draft, shown);
       told.current.onKept(side === "theirs" ? { source: shown, ...changedPlace(typed, shown) } : null);
       return true;

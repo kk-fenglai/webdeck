@@ -13,7 +13,8 @@ type Recorded = {
   questions?: boolean;
 };
 
-const isZh = (lang: string) => /^zh\b/i.test(lang);
+/** The texts we add to a reader's page are in Chinese and English; every other language reads the English. */
+export const isZh = (lang: string) => /^zh\b/i.test(lang);
 
 export function privacyText({ kind, lang, email, questions }: Recorded): string {
   // clicks inside a free page stay in its sandboxed frame, so none are recorded there

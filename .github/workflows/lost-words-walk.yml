@@ -16,7 +16,11 @@ concurrency:
 env:
   NEXT_TELEMETRY_DISABLED: 1
   TSX_TSCONFIG_PATH: apps/web/tsconfig.json
-  BEFORE: "7209014"
+  # the head of #130 at its first review, and the files changed since
+  BEFORE: "064196c"
+  FILES: apps/web/lib/slides/carry.ts apps/web/lib/slides/merge-draft.ts apps/web/lib/slides/text-box.ts apps/web/components/studio/use-draft.ts apps/web/components/slides-studio.tsx
+  # what the branch was brought up to
+  MAIN: 2dc071b
 
 jobs:
   walk:
@@ -51,13 +55,13 @@ jobs:
         run: |
           (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress ${{ matrix.engine }}) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
           node packages/deck/scripts/gen-runtime.mjs
-          if [ ${{ matrix.side }} = before ]; then git diff --diff-filter=M --name-only "$BEFORE" HEAD -- apps packages | grep -v '\.test\.ts$' | xargs git checkout "$BEFORE" --; fi
+          if [ ${{ matrix.side }} = before ]; then git checkout "$BEFORE" -- $FILES; fi
           node scripts/lost-words-walk/build.mjs "$RUNNER_TEMP/built"
       - name: walk
         env: { SLOW: "${{ matrix.slow || '1' }}", PART: "${{ matrix.part }}" }
         run: |
           export $(cat scripts/lost-words-walk/counts)
-          NEW='changed above|the line typed in|slide is deleted' TOUCHED='colleague|composing|^data|loaded again|on its way'
+          NEW='changed above|the line typed in|slide is deleted|box emptied|repeated line|answer is on its way' TOUCHED='colleague|composing|^data|loaded again|on its way'
           case $PART in new) export ONLY="$NEW";; touched) export ONLY="^(?!.*($NEW)).*($TOUCHED)";; rest) export ONLY="^(?!.*($NEW|$TOUCHED|probe))" RUNS=$FEW HUMAN=$FEW;; probe) export ONLY="^probe" RUNS=3;; esac
           if [ "$SLOW" != 1 ]; then export HUMAN=$SLOWHUMAN RUNS=6 TABS=2; fi
           node --import tsx scripts/lost-words-walk/walk.mts ${{ matrix.engine }} ${{ matrix.size }} "$RUNNER_TEMP/built" | tee /tmp/walk.txt; code=${PIPESTATUS[0]}
@@ -71,7 +75,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: { part: [0, 1, 2, 3, 4, 5, 6, 7, 8] }
+      matrix: { part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 0 }
@@ -81,7 +85,7 @@ jobs:
       - run: |
           (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium webkit) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
           node packages/deck/scripts/gen-runtime.mjs
-      - run: export $(cat scripts/lost-words-walk/counts) && RUNS=$TAKEN node scripts/lost-words-walk/mutate.mjs ${{ matrix.part }} 9
+      - run: export $(cat scripts/lost-words-walk/counts) && RUNS=$TAKEN node scripts/lost-words-walk/mutate.mjs ${{ matrix.part }} 12
 
   # The same steps as the check of a pull request, and the tests of this change on the code before it.
   check:
@@ -104,7 +108,7 @@ jobs:
           npx tsc -p packages/deck --lib es2022,dom || failed=1
           exit ${failed:-0}
       - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: npx eslint $(git diff --name-only "$BEFORE" HEAD -- apps packages) || (cd apps/web && npx eslint $(git diff --name-only --relative "$BEFORE" HEAD -- .))
+        run: npx eslint $(git diff --name-only "$MAIN" HEAD -- apps packages) || (cd apps/web && npx eslint $(git diff --name-only --relative "$MAIN" HEAD -- .))
       - if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: node scripts/ci-tests.mjs
       - name: build
@@ -116,5 +120,8 @@ jobs:
       - name: the tests on the code before
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
-          git diff --diff-filter=M --name-only "$BEFORE" HEAD -- apps packages | grep -v '\.test\.ts$\|test-studio' | xargs git checkout "$BEFORE" --
-          if node --no-wasm-code-gc --import tsx --test apps/web/lib/typing-in-preview.test.ts; then echo "green on the code before"; exit 1; fi
+          git checkout "$BEFORE" -- $FILES
+          for t in typing-in-preview slides/merge-draft slides/text-box; do
+            node --no-wasm-code-gc --import tsx --test --test-reporter=tap apps/web/lib/$t.test.ts > /tmp/red.txt
+            echo "== $t on the code before"; grep '^not ok' /tmp/red.txt || { echo "all green on the code before"; exit 1; }
+          done

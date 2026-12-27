@@ -12,8 +12,8 @@ export type Typed = {
   index: number;
   text: string;
   pages: string[];
-  /** While an input method composes: the text before it began. The slides wait for the end. */
-  composing?: string;
+  /** While an input method composes: the box's text and all the slides before it began. The slides wait for the end. */
+  composing?: { text: string; over: string };
 };
 
 /** Whether the box still stands for the slides: nothing but the box changed them, and one of them is selected. */
@@ -42,22 +42,18 @@ export function typeText(markdown: string, typed: Typed | null, target: number, 
   return { typed: { index, text, pages: made }, markdown: same ? markdown : next };
 }
 
-export function startComposing(typed: Typed | null, slides: string[], target: number): Typed {
-  const now = boxNow(typed, slides, target);
-  return { ...now, composing: now.text };
+export function startComposing(markdown: string, typed: Typed | null, target: number): Typed {
+  const now = boxNow(typed, reportSlides(markdown), target);
+  return { ...now, composing: { text: now.text, over: markdown } };
 }
 
 /** What stood in the box before the input method began. */
-export const beforeComposing = ({ index, pages, composing, text }: Typed): Typed => ({ index, pages, text: composing ?? text });
+export const beforeComposing = ({ index, pages, composing, text }: Typed): Typed => ({ index, pages, text: composing?.text ?? text });
 
-/** The input method is done and the box holds `text`. `over`: what the Markdown was made from. That has the slide as the box began with it, when it was changed elsewhere meanwhile. */
-export function endComposing(markdown: string, typed: Typed, target: number, text: string): { typed: Typed; markdown: string; over: string } {
-  const slides = reportSlides(markdown);
-  if (typed.composing === undefined || stands(typed, slides, target) || !splitSlides(typed.composing).length) return { ...typeText(markdown, typed, target, text), over: markdown };
-  const index = typed.index < slides.length ? typed.index : target;
-  const over = assembleMarkdown(markdown, [typed.composing], index, typed.pages.length);
-  const before = reportSlides(over), pages = before.slice(index, before.length - slides.slice(index + typed.pages.length).length);
-  return { ...typeText(over, { index, text: typed.composing, pages }, target, text), over };
+/** The input method is done and the box holds `text`. `over`: what the Markdown was made from, which are the slides the person saw as they began, whatever has come since. */
+export function endComposing({ index, pages, composing }: Typed & Required<Pick<Typed, "composing">>, text: string): { typed: Typed; markdown: string; over: string } {
+  const { over } = composing;
+  return { ...typeText(over, { index, pages, text: composing.text }, index, text), over };
 }
 
 /** Where the caret goes when the box's text is put back from `from` to `to`: behind what changed. */

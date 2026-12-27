@@ -121,6 +121,7 @@ Having Allpage write the page (generate_page): paid, and only after the user agr
 - "urls" must be reachable from the public internet; addresses inside a private network are refused.
 - generate_page answers at once and the page is written afterwards. ${POLL} If Allpage restarts meanwhile, the generation starts again once by itself.
 - When the status is "ready", check "sources" in what read_page returns: tell the user about any source with "read": false and its reason. When it is "failed", tell the user the reason in "error".
+- When read_page returns "paid" after generate_page, tell the user what it says: how much was read and written, what it took from their balance and what is left. Say it once.
 - Columns of a spreadsheet that look internal (cost, margin, purchase price, "do not share") are not given to Allpage's model. The upload's answer names them in "internal_columns", generate_page in "left_out", and read_page in "sources", also for a file behind a URL. Tell the user which were left out. When they want them in the page, having it written again is paid again: ask, then call generate_page with "include_internal_columns": true. Columns in "text" are not recognised, and neither are those in a PDF or Word file: there the model is only told to leave out what is marked as internal.
 - Allpage's model writes only what the material, the instruction and the company's reviewed product cards in Allpage say, and marks what is missing as a placeholder. Do not put facts in the instruction that the user did not give you.
 

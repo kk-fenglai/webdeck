@@ -127,6 +127,41 @@
       "when": 1798293571478,
       "tag": "0017_alert_target",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798311728324,
+      "tag": "0018_ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798312120025,
+      "tag": "0019_run_cost",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798312632403,
+      "tag": "0020_plan",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798313523542,
+      "tag": "0021_turn_work",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798314444005,
+      "tag": "0022_account_alerts",
+      "breakpoints": true
     }
   ]
 }

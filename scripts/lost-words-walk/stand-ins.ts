@@ -27,6 +27,7 @@ export const saveReportText = async (_id: string, markdown: string, base: string
   await wait();
   return { ok: true, value };
 };
+export const keepReportText = async () => { await window.gate; await wait(); return { ok: true, value: null }; };
 export const updateValue = async (_id: string, key: string, value: number) => {
   await window.gate;
   await wait();
@@ -36,7 +37,7 @@ export const updateValue = async (_id: string, key: string, value: number) => {
 };
 export const restoreSlidesVersion = async () => { await wait(); return { ok: true, value: { markdown: window.server.text, mark: window.server.mark, data: window.server.data, version: 3, before: 2 } }; };
 const no = async () => ({ ok: true, value: null });
-export { no as deleteReport, no as earlierVersions, no as setReportTheme, no as submitReport, no as keepReportText, no as updateReportInfo, no as loadShare, no as searchCollaborators, no as grant, no as revoke, no as setVisibility, no as removeSource, no as deleteProject, no as reportOptions, no as startReport, no as startPage, no as deletePage, no as restorePageVersion, no as updatePageInfo };
+export { no as deleteReport, no as earlierVersions, no as setReportTheme, no as submitReport, no as updateReportInfo, no as loadShare, no as searchCollaborators, no as grant, no as revoke, no as setVisibility, no as removeSource, no as deleteProject, no as reportOptions, no as startReport, no as startPage, no as deletePage, no as restorePageVersion, no as updatePageInfo };
 export const unstable_isUnrecognizedActionError = () => false;
 export const unstable_rethrow = () => {};
 

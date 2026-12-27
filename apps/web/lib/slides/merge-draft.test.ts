@@ -110,7 +110,13 @@ test("2000 random decks where one side adds or removes a slide are never put tog
 });
 
 /** The text with the edit in it; null when the person is to be asked. */
-const put = (before: string, after: string, now: string) => { const edited = editOver(before, after, now); return "merged" in edited ? edited.merged : null; };
+const put = (before: string, after: string, now: string) => {
+  const edited = editOver(before, after, now);
+  if ("merged" in edited) return edited.merged;
+  // both wrote the same: nothing to ask
+  if (edited.mine !== now) assert.ok("conflict" in mergeDrafts(madeFrom(now, edited), edited.mine, now), "nobody is asked");
+  return null;
+};
 
 test("an edit made in a page that shows an older text goes into the newer one, and nothing of either is lost", () => {
   const typed = deck(["# 一", "## 二甲", "## 三"]);
@@ -118,8 +124,8 @@ test("an edit made in a page that shows an older text goes into the newer one, a
     ["the same text", BASE, ["# 一", "## 二甲", "## 三"]],
     ["another slide changed", ["# 一乙", "## 二", "## 三丙"], ["# 一乙", "## 二甲", "## 三丙"]],
     ["slides added on both sides", ["# 零", "# 一", "## 二", "## 三", "## 四"], ["# 零", "# 一", "## 二甲", "## 三", "## 四"]],
-    ["that slide changed too, elsewhere in it", ["# 一", "## 二\n\n新", "## 三"], ["# 一", "## 二甲\n\n新", "## 三"]],
   ] as [string, string[], string[]][]) assert.equal(put(deck(BASE), typed, deck(now)), deck(want), what);
+  assert.equal(put(deck(BASE), deck(BASE), deck(["# 一", "## 二", "## 全新"])), deck(["# 一", "## 二", "## 全新"]), "nothing was edited");
   assert.equal(put(deck(BASE), typed, deck(["# 一乙", ...BASE.slice(1)], FRONT)), deck(["# 一乙", "## 二甲", "## 三"], FRONT));
 });
 
@@ -135,26 +141,74 @@ const typing = (page: (middle: string[]) => string[], steps: string[][], was: st
   return now;
 };
 
-test("somebody changed the slide above and below the line that is edited: the edit stays in that line", () => {
-  const page = (middle: string[]) => ["# 标题", ...middle, "- 末尾"], theirs = (middle: string[]) => list(["# 标题改", ...middle, "- 末尾改"]);
-  for (const [what, steps] of [
-    ["typing", [["- 中间一"], ["- 中间一二"], ["- 中间一二三"]]],
-    ["a letter taken out", [["- 中"]]],
-    ["another word in its place", [["- 新"], ["- 新字"]]],
-    ["a line added", [["- 中间", "- 新"], ["- 中间", "- 新字"]]],
-    ["the line taken out", [[]]],
-    ["the line made into two", [["- 中", "- 间"]]],
-  ] as [string, string[][]][]) assert.equal(typing(page, steps, ["- 中间"], theirs(["- 中间"])), theirs(steps.at(-1)!), what);
+const EDITS: [string, string[][]][] = [
+  ["typing", [["- 中间一"], ["- 中间一二"], ["- 中间一二三"]]],
+  ["a letter taken out", [["- 中"]]],
+  ["another word in its place", [["- 新"], ["- 新字"]]],
+  ["a line added", [["- 中间", "- 新"], ["- 中间", "- 新字"]]],
+  ["the line taken out", [[]]],
+  ["the line made into two", [["- 中", "- 间"]]],
+];
+test("somebody changed the slide above and below, and the lines beside the edited one are as they were: the edit stays in its line", () => {
+  const page = (middle: string[]) => ["# 标题", "- 上", ...middle, "- 下", "- 末尾"], theirs = (middle: string[]) => list(["# 全新", "另加一行", "- 上", ...middle, "- 下", "- 换掉了", "- 末尾"]);
+  for (const [what, steps] of EDITS) assert.equal(typing(page, steps, ["- 中间"], theirs(["- 中间"])), theirs(steps.at(-1)!), what);
 });
 
-test("somebody changed the very line that is edited: both are kept where that is certain, else the person is asked", () => {
-  const page = (middle: string[]) => ["# 标题", ...middle, "- 末尾"], theirs = (line: string) => list(["# 标题改", line, "- 末尾改"]);
-  assert.equal(typing(page, [["- 三台设备报价一"], ["- 三台设备报价一二"]], ["- 三台设备报价"], theirs("- 五台设备报价")), theirs("- 五台设备报价一二"));
-  for (const [what, was, steps, line] of [
-    ["other words there", "- 中间", [["- 中间一"]], "- 完全不同"],
-    ["the words that are taken out", "- 三台设备报价", [["- 设备报价"]], "- 五台设备报价"],
-    ["the line taken out", "- 三台设备报价", [[]], "- 五台设备报价"],
-  ] as [string, string, string[][], string][]) assert.equal(typing(page, steps, [was], theirs(line)), null, what);
+test("somebody changed the edited line or one beside it: the person is asked", () => {
+  const page = (middle: string[]) => ["# 标题", ...middle, "- 末尾"];
+  for (const [what, steps] of EDITS) for (const [where, now] of [
+    // a new line is about the two it stands between
+    ...(what === "a line added" ? [["the line below", ["# 标题", "- 中间", "- 末尾改"]]] : [["the line below", ["# 标题", "- 中间", "- 末尾改"]],
+    ["the line above", ["# 标题改", "- 中间", "- 末尾"]],
+    ["a line put above", ["# 标题", "- 加", "- 中间", "- 末尾"]]]),
+    ["the line itself", ["# 标题", "- 中间改", "- 末尾"]],
+    ["the line itself, gone", ["# 标题", "- 末尾"]],
+  ] as [string, string[]][]) assert.equal(typing(page, steps, ["- 中间"], list(now)), null, `${what}, ${where}`);
+  assert.equal(typing(page, [["- 中间一"]], ["- 中间"], list(["# 标题", "- 中间", "- 加", "- 末尾"])), null, "a line put below");
+});
+
+test("somebody wrote the same words in another place: the edit is not put there", () => {
+  const TERMS = "，免费上门";
+  for (const [what, page, now] of [
+    ["one of two equal lines is changed, and another is added under a new heading", (l: string) => ["# 条款", "- 一年保修", l, "尾"], ["# 条款", "- 两年保修", "- 一年保修", "新增设备", "- 一年保修", "尾"]],
+    ["the only line that says it is changed, and one that says it is added", (l: string) => ["设备A", l, "交货"], ["设备A", "- 三年保修", "新设备", "- 一年保修", "交货"]],
+    ["the line goes, and another device gets it", (l: string) => ["设备A", l, "设备B", "- 两年保修", "尾"], ["设备A", "设备B", "- 一年保修", "尾"]],
+    ["of two that say the same the other one now stands as this one did", (l: string) => ["甲", "- 一年保修", "乙", "丙", l, "乙"], ["丙", "- 一年保修", "乙", "丙改", "- 一年保修", "乙"]],
+    ["the line is changed to other words, and written again above them", (l: string) => ["# 条款", l, "尾"], ["# 条款", "- 一年保修", "- 终身维护", "尾"]],
+  ] as [string, (l: string) => string[], string[]][]) assert.equal(put(list(page("- 一年保修")), list(page(`- 一年保修${TERMS}`)), list(now)), null, what);
+});
+
+test("a slide nobody touched takes an edit where it was made, also in one of its equal lines", () => {
+  const page = (l: string) => ["# 条款", "- 一年保修", l, "- 一年保修", "尾"].join("\n\n"), mine = page("- 一年保修，免费上门");
+  for (const now of [[page("- 一年保修"), "## 尾改"], ["## 新的一页", page("- 一年保修"), "## 尾改"]]) {
+    const want = now.map((slide) => (slide === page("- 一年保修") ? mine : slide));
+    assert.equal(put(deck([page("- 一年保修"), "## 尾"]), deck([mine, "## 尾"]), deck(now)), deck(want));
+  }
+});
+
+test("a colleague changed this slide and the one beside it: the edit still goes where its lines are, and a --- ends its slide", () => {
+  const slide = (title: string, middle: string, last: string) => [title, "甲", middle, last].join("\n\n");
+  const was = deck([slide("# 一", "乙", "丙"), "## 二"]), theirs = [slide("# 新", "乙", "丙"), "## 二改"];
+  assert.equal(put(was, deck([slide("# 一", "乙一", "丙"), "## 二"]), deck(theirs)), deck([slide("# 新", "乙一", "丙"), "## 二改"]));
+  assert.equal(put(was, deck([slide("# 一", "乙", "丙一"), "## 二"]), deck(theirs)), deck([slide("# 新", "乙", "丙一"), "## 二改"]));
+  assert.equal(put(was, deck([slide("# 一", "乙", "丙一"), "## 二"]), deck([slide("# 新", "乙", "丙\n\n丁"), "## 二改"])), null, "a line put below the last one");
+});
+
+test("two slides that say the same: an edit of one is never put into the other", () => {
+  const was = ["## 报价", "## 中", "## 报价", "## 尾"], mine = was.with(2, "## 报价一");
+  assert.equal(put(deck(was), deck(mine), deck(was.with(2, "## 报价\n\n同事"))), null, "somebody changed that slide");
+  assert.equal(put(deck(was), deck(mine), deck(["## 报价", "## 中", "## 新", "## 尾"])), null, "that slide is another one now");
+  assert.equal(put(deck(was), deck(mine), deck(was.with(3, "## 尾改"))), null, "nothing says which of the two it is");
+  assert.equal(put(deck(was), deck(mine), deck(was.with(0, "## 报价改"))), deck(["## 报价改", "## 中", "## 报价一", "## 尾"]), "it is between two that nobody changed");
+});
+
+test("an edit that changes two slides at once goes into both, or the person is asked about the whole", () => {
+  const two = deck(["# 一甲", "## 二甲", "## 三", "## 四"]), four = [...BASE, "## 四"];
+  assert.equal(put(deck(four), two, deck(four.with(3, "## 四改"))), deck(["# 一甲", "## 二甲", "## 三", "## 四改"]));
+  const now = deck(four.with(1, "## 二乙")), edited = editOver(deck(four), two, now);
+  assert.ok("mine" in edited);
+  assert.equal(edited.mine, two);
+  assert.deepEqual(mergeDrafts(madeFrom(now, edited), edited.mine, now), { conflict: { slides: null } });
 });
 
 test("what cannot be put together is for the person to decide, and either answer leaves the rest of both", () => {
@@ -167,30 +221,35 @@ test("what cannot be put together is for the person to decide, and either answer
   assert.deepEqual(mergeDrafts(base, edited.mine, theirs, "theirs"), { merged: theirs });
 });
 
-for (const [name, alike] of [["", false], [", also where lines are the same", true]] as const) test(`3000 random slides, one line edited letter by letter while somebody changes others${name}`, () => {
+type Row = { id: number; text: string };
+for (const [name, alike] of [["", false], [", with lines that say the same", true]] as const) test(`3000 random slides, one line edited letter by letter while somebody changes others${name}: it is that very line, or the person is asked`, () => {
   const roll = dice(alike ? 31 : 30);
-  let asked = 0;
+  let asked = 0, unknown = 0;
   for (let round = 0; round < 3000; round++) {
-    const word = (i: number) => (alike ? `- ${"甲乙丙"[roll(3)]}` : `- 第${i}条`);
-    const was = Array.from({ length: 2 + roll(6) }, (_, i) => word(i)), at = roll(was.length);
-    // what somebody else makes of every other line, and puts between them
-    const more = () => (roll(4) ? [] : [alike ? word(0) : `- 添${round}-${roll(1e6)}`]);
-    const above = was.slice(0, at).flatMap((l) => [...more(), ...[[l], [l], [], [`${l}改`], [`- 换${roll(1e6)}`]][roll(5)]]).concat(more());
-    const below = more().concat(was.slice(at + 1).flatMap((l) => [...[[l], [l], [], [`- 前${l.slice(2)}`], [`- 换${roll(1e6)}`]][roll(5)], ...more()]));
-    const line = was[at], steps: string[][] = [];
-    const how = roll(5);
-    if (how === 0) for (const n of [1, 2, 3]) steps.push([line + "一二三".slice(0, n)]);
-    if (how === 1) for (const n of [1, 2]) steps.push([line.slice(0, -n)].map((l) => l.trimEnd()));
-    if (how === 2) for (const n of [1, 2]) steps.push([`- ${"新字".slice(0, n)}`]);
-    if (how === 3) for (const n of [1, 2]) steps.push([line, `- ${"新加".slice(0, n)}`]);
-    if (how === 4) steps.push([]);
-    const page = (middle: string[]) => ["# 标题", ...was.slice(0, at), ...middle, ...was.slice(at + 1), "末段"];
-    const theirs = (middle: string[]) => list(["# 标题", ...above, ...middle, ...below, "末段"]);
-    const got = typing(page, steps, [line], theirs([line]));
+    const word = () => (alike && roll(2) ? `- ${["一年保修", "现货", "含税"][roll(3)]}` : `- 第${roll(1e9)}条`);
+    const was: Row[] = Array.from({ length: 4 + roll(5) }, (_, id) => ({ id, text: word() })), at = roll(was.length), line = was[at].text;
+    let now = [...was];
+    for (let n = 1 + roll(3); n; n--) {
+      const i = roll(now.length), how = roll(4);
+      if (how === 0) now = now.toSpliced(i, 0, { id: 100 + n, text: word() });
+      else if (how === 1) now = now.with(i, { ...now[i], text: `${now[i].text}改` });
+      else if (how === 2) now = now.with(i, { ...now[i], text: word() });
+      else now = now.toSpliced(i, 1);
+    }
+    const steps = [["，免", "，免费"].map((more) => [line + more]), [[line.slice(0, -1)]], [[line, "- 加"], [line, "- 加上"]], [[]]][roll(4)];
+    const page = (rows: Row[], middle: string[]) => ["# 标题", ...rows.flatMap((row) => (row.id === at ? middle : [row.text])), "末段"];
+    const got = typing((middle) => page(was, middle), steps, [line], list(page(now, [now.find((row) => row.id === at)?.text ?? ""])));
+
+    if (now.map((row) => row.text).join() === was.map((row) => row.text).join()) continue;
+    const mine = now.findIndex((row) => row.id === at), there = now.filter((row) => row.text === line);
+    const want = list(page(now, steps.at(-1)!));
     if (got === null) asked++;
-    // lines that say the same cannot be told apart, so any of them may be the one: what counts is which lines there are
-    else if (alike) assert.deepEqual(got.split("\n").sort(), theirs(steps.at(-1)!).split("\n").sort(), `round ${round}, ${how}`);
-    else assert.equal(got, theirs(steps.at(-1)!), `round ${round}, ${how}`);
+    // taken out or changed, and written again between the same two lines: no text says so
+    else if (got !== want && there.length === 1 && there[0].id !== at) unknown++;
+    else assert.equal(got, want, `round ${round}`);
+    // what nobody came near is never asked about
+    const beside = (rows: Row[], i: number) => [rows[i - 1]?.id, rows[i]?.text, rows[i + 1]?.id, rows[i - 1]?.text, rows[i + 1]?.text].join();
+    if (!alike && mine >= 0 && beside(now, mine) === beside(was, at)) assert.ok(got !== null, `asked in round ${round}`);
   }
-  assert.ok(alike ? asked < 1500 : asked === 0, `asked ${asked} times`);
+  assert.ok(asked > 500 && asked < 2700 && unknown < 30, `asked ${asked} times, ${unknown} cannot be known`);
 });

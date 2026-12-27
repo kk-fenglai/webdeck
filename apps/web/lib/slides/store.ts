@@ -1,7 +1,7 @@
 // Report storage: loading a deck's values, charts and source files, and saving one chat turn.
 import { and, eq } from "drizzle-orm";
 import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
-import { db, withTransaction } from "@/lib/db";
+import { db, withTransaction, type Tx } from "@/lib/db";
 import { deckCharts, deckMessages, deckSources, deckValues, deckVersions, decks, knowledgeFiles, type orgs } from "@/lib/db/schema";
 import { wordingNotices } from "@/lib/ai/style-rules";
 import { cardFacts } from "@/lib/knowledge/cards";
@@ -83,6 +83,8 @@ export async function saveTurn(opts: {
   rejected: Rejected[];
   /** Everything the employee wrote in this conversation; a value without a source must appear in it. */
   userText: string;
+  /** Pays for the turn in the transaction that saves it. */
+  pay?: (tx: Tx) => Promise<unknown>;
 }): Promise<{ versionId: string; markdown: string; data: DeckData; notices: string[] }> {
   const { deck, org, userId, slideIndex } = opts;
   const scope = slideIndex === null ? "deck" : "slide";
@@ -96,6 +98,7 @@ export async function saveTurn(opts: {
     // Lock and re-read the deck: the lock on the page can run out before a turn does, and then others may save.
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
     if (!fresh) throw new UserError(msg("slides.missing"));
+    await opts.pay?.(tx);
     const at = slideIndex === null ? null : slideNow(deck.markdown, fresh.markdown, slideIndex);
     const replaces = slideIndex === null ? fresh.markdown === deck.markdown : at !== null;
     const markdown = replaces ? assembleMarkdown(fresh.markdown, opts.slides, at) : assembleMarkdown(deck.markdown, opts.slides, slideIndex);

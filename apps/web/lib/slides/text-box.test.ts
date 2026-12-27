@@ -91,18 +91,17 @@ test("a whole text pasted over a slide becomes its slides", () => {
 });
 
 test("the slides wait while an input method composes, and nothing composed is lost when the slide changes meanwhile", () => {
-  const began = startComposing(null, PAGES, 1);
+  const began = startComposing(DECK, null, 1);
   const composing = { ...began, text: `${PAGES[1]}ni'hao` };
   assert.equal(boxText(composing, PAGES, 1), `${PAGES[1]}ni'hao`);
-  const done = endComposing(DECK, composing, 1, `${PAGES[1]}你好`);
+  const done = endComposing(composing, `${PAGES[1]}你好`);
   assert.equal(reportSlides(done.markdown)[1], `${PAGES[1]}你好`);
   assert.equal(done.typed.composing, undefined);
-  for (const [theirs, both] of [["## 二甲\n\n正文乙。", "## 二甲\n\n正文乙。你好"], ["## 二甲\n\n正文乙。\n\n末段甲", "## 二甲\n\n正文乙。你好\n\n末段甲"], ["## 全新", null]]) {
-    const now = assembleMarkdown(DECK, [theirs!], 1);
+  for (const theirs of ["## 二甲\n\n正文乙。", "## 全新"]) {
+    const now = assembleMarkdown(DECK, [theirs], 1);
     assert.equal(boxText(composing, reportSlides(now), 1), `${PAGES[1]}ni'hao`, "the letters stay on screen");
-    const ended = endComposing(now, composing, 1, `${PAGES[1]}你好`), edited = editOver(ended.over, ended.markdown, now);
-    if (both) assert.deepEqual("merged" in edited && reportSlides(edited.merged)[1], both);
-    else assert.deepEqual(edited, { mine: assembleMarkdown(now, [`${PAGES[1]}你好`], 1), slide: 1, was: PAGES[1] }, "with their words gone the person is asked");
+    const ended = endComposing(composing, `${PAGES[1]}你好`), edited = editOver(ended.over, ended.markdown, now);
+    assert.deepEqual(edited, { mine: assembleMarkdown(now, [`${PAGES[1]}你好`], 1), slide: 1, was: PAGES[1] }, "the person is asked");
   }
 });
 
@@ -113,8 +112,8 @@ test("the caret says which of the box's slides is selected", () => {
 });
 
 test("a box that stands for two slides: what was composed goes into the one it was typed in, when somebody changed the other", () => {
-  const { typed } = typeText(DECK, null, 1, "## 甲\n\n---\n\n## 乙");
+  const { typed, markdown } = typeText(DECK, null, 1, "## 甲\n\n---\n\n## 乙");
   const now = `${["# 一", "## 甲改", "## 乙", "## 三", "## 四"].join("\n\n---\n\n")}\n`;
-  const ended = endComposing(now, { ...typed, composing: typed.text }, 2, `${typed.text}你好`), edited = editOver(ended.over, ended.markdown, now);
+  const ended = endComposing({ ...typed, composing: { text: typed.text, over: markdown } }, `${typed.text}你好`), edited = editOver(ended.over, ended.markdown, now);
   assert.deepEqual("merged" in edited && reportSlides(edited.merged), ["# 一", "## 甲改", "## 乙你好", "## 三", "## 四"]);
 });

@@ -62,14 +62,14 @@ const colleague = async (tab: Tab, markdown: string) => {
   await tab.does(() => tab.router.refresh());
 };
 /** Somebody at the slide view of the studio, with the caret in the title. */
-async function typing() {
-  const tab = await opens();
+async function typing(source = deck("Oak")) {
+  const tab = await opens("", source);
   await tab.view("Slides");
   await tab.does(() => wait(170));
   const shown = () => tab.frames().find((f) => f.props.title === "preview")!;
   /** The browser has loaded the frame that came last. */
   const loads = (title: string, source: string) => { const page = pageOf(title, source), f = tab.frames().at(-1)!; Object.assign(f, { contentWindow: page.win, contentDocument: page.document }); return tab.does(() => f.heard.get("webdeck:boot")!.forEach((g) => g({}))).then(() => page); };
-  const page = await loads("Oak", deck("Oak"));
+  const page = await loads("Oak", source);
   await tab.does(page.enter);
   const loaded = shown().props.srcDoc;
   return { tab, page, loads, stays: () => shown().props.srcDoc === loaded, frames: () => tab.frames().length };
@@ -149,13 +149,14 @@ for (const [how, begins] of [["the caret", "enter"], ["a finger", "touched"]] as
   assert.equal(await saved(), deck("Oak table", "Sixty days"));
 });
 
-at("a colleague changed the slide above and below the title too: what is typed stays in the title", async () => {
-  const { tab, page } = await typing();
-  await colleague(tab, `Above\n\n${deck("Oak").replace("First words", "Other words")}`);
+at("a colleague changed the slide of the title too, further down: what is typed stays in the title", async () => {
+  const long = (title: string, last: string) => deck(title).replace("First words", `First words\n\n${last}`);
+  const { tab, page } = await typing(long("Oak", "Last words"));
+  await colleague(tab, long("Oak", "Other words"));
   await tab.does(() => page.puts("Oak t"));
   await tab.does(() => page.puts("Oak table"));
   await says(tab, "Saved");
-  assert.equal(await saved(), `Above\n\n${deck("Oak table").replace("First words", "Other words")}`);
+  assert.equal(await saved(), long("Oak table", "Other words"));
 });
 
 for (const [answer, title] of [["Use mine", "Oak table"], ["Use the latest", "Birch"]] as const) at(`a colleague put another title there while it is typed on: the person is asked, and "${answer}" does that`, async () => {
@@ -210,6 +211,87 @@ at("another place is changed by both while the person is still asked about the f
   await tab.press("Use mine");
   await says(tab, "Saved");
   assert.equal(await saved(), deck("Oak table", "Thirty days net"));
+});
+
+/** The text panel's box, drawn with the text there is now; its handlers are kept, as a browser may call them before it is drawn again. */
+function boxOf(tab: Tab) {
+  const el = tab.slideBox(), { onChange, onCompositionStart, onCompositionEnd } = el.props as Record<string, (e: object) => void>;
+  const has = (value: string) => Object.assign(el, { value, selectionStart: value.length, selectionEnd: value.length });
+  return {
+    puts: (value: string, inputType = "insertText") => onChange({ target: has(value), nativeEvent: { inputType, data: null, isComposing: inputType === "insertCompositionText" } }),
+    begins: () => onCompositionStart({ currentTarget: el }),
+    ends: (value: string) => onCompositionEnd({ currentTarget: has(value) }),
+  };
+}
+const THEIRS = deck("Birch").replace("First words", "Other words");
+
+at("the box is emptied and written anew with an input method while a colleague's slide comes: the person is asked, and theirs is not saved over", async () => {
+  const tab = await opens("?tab=text");
+  await tab.does(() => boxOf(tab).puts("", "deleteContentBackward"));
+  await tab.does(() => boxOf(tab).begins());
+  await tab.does(() => boxOf(tab).puts("ni hao", "insertCompositionText"));
+  await colleague(tab, THEIRS);
+  await tab.does(() => boxOf(tab).ends("你好"));
+  await tab.does(() => wait(1200));
+  assert.equal(await saved(), THEIRS);
+  await tab.press("Use mine");
+  await says(tab, "Saved");
+  assert.equal(await saved(), deck("Oak").replace("# Oak\n\nFirst words", "你好"));
+});
+
+for (const [how, before, value, inputType] of [
+  ["typed in an emptied box", "", "N", "insertText"],
+  ["pasted into an emptied box", "", "New words", "insertFromPaste"],
+  ["left when one of the slides in the box is taken out", "# Oak\n\nFirst words\n\n---\n\nSecond", "Second", "deleteContentBackward"],
+]) at(`what is ${how} just as a colleague's slide comes is not saved over theirs`, async () => {
+  const tab = await opens("?tab=text");
+  await tab.does(() => boxOf(tab).puts(before, before ? "insertFromPaste" : "deleteContentBackward"));
+  if (before) await says(tab, "Saved");
+  const drawn = boxOf(tab), now = (await saved()).replace("# Oak\n\nFirst words", "# Birch\n\nOther words");
+  await colleague(tab, now);
+  await tab.does(() => drawn.puts(value, inputType));
+  await tab.does(() => wait(1200));
+  assert.equal(await saved(), now);
+  assert.equal(tab.state(), "Not saved yet");
+});
+
+at("an emptied box shows a colleague's slide when it comes, and typing goes on in that", async () => {
+  const tab = await opens("?tab=text");
+  await tab.does(() => boxOf(tab).puts("", "deleteContentBackward"));
+  await colleague(tab, THEIRS);
+  assert.equal(tab.slideBox().props.value, "# Birch\n\nOther words");
+  await tab.does(() => boxOf(tab).puts("# Birch\n\nOther words, new"));
+  await says(tab, "Saved");
+  assert.equal(await saved(), THEIRS.replace("Other words", "Other words, new"));
+});
+
+at("a colleague writes the edited line once more under a new heading: the person is asked, and it is not changed there", async () => {
+  const terms = (lines: string) => `# Terms\n\n${lines}\n\nEnd\n`;
+  const was = terms("- One year\n- One year"), theirs = terms("- Two years\n- One year\n\nNew device\n\n- One year");
+  const tab = await opens("", was);
+  await colleague(tab, theirs);
+  await tab.does(() => tab.preview().onSource(terms("- One year\n- One year, at your door"), "typing", was));
+  await tab.does(() => wait(1200));
+  assert.equal(await saved(), theirs);
+  assert.equal(tab.state(), "Not saved yet");
+});
+
+at("typing goes on while \"Use the latest\" is on its way: the colleague's slide just chosen is not saved over", async () => {
+  const { tab, page } = await typing();
+  await colleague(tab, THEIRS);
+  await tab.does(() => page.puts("Oak t"));
+  await tab.does(() => wait(1200));
+  await tab.does(async () => {
+    (tab.attr("Use the latest", "onClick") as (e: object) => void)({});
+    // the answer is read, and the server has not said anything yet
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    page.puts("Oak table");
+  });
+  await tab.does(() => wait(1300));
+  assert.equal(await saved(), THEIRS);
+  await tab.press("Use the latest");
+  await says(tab, "Saved");
+  assert.equal(await saved(), THEIRS);
 });
 
 at("a number that could not be saved does not count once no slide has it", async () => {
