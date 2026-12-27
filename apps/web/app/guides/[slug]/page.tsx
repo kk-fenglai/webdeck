@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 import { LangSwitch } from "@/components/i18n";
+import { JsonLd } from "@/components/json-ld";
+import { SiteLink as Link } from "@/components/site-link";
 import { GUIDES, guideText } from "@/lib/guides";
 import { getI18n, getLang } from "@/lib/i18n/server";
+import { guideJsonLd, guidePage, publicMetadata } from "@/lib/public-site";
 
 type Props = { params: Promise<{ slug: string }> };
 
@@ -13,9 +15,7 @@ const find = async (params: Props["params"]) => {
 };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const guide = await find(params);
-  const lang = await getLang();
-  return { title: guide.title[lang], description: guideText(guide.intro, lang) };
+  return publicMetadata(guidePage(await find(params)), await getLang());
 }
 
 /** One guide or example, readable by anyone. */
@@ -25,6 +25,7 @@ export default async function GuidePage({ params }: Props) {
   const tips = guide.tips.map((tip) => guideText(tip, lang));
   return (
     <main className="min-h-screen bg-background px-6 pb-20">
+      <JsonLd data={guideJsonLd(guide, lang)} />
       <div className="mx-auto max-w-[680px]">
         <header className="flex items-center justify-between gap-4 py-6">
           <Link href="/" className="text-[17px] font-semibold" aria-label={t("Allpage 首页")}>Allpage</Link>
