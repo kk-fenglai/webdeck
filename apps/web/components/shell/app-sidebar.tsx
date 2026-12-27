@@ -100,15 +100,6 @@ function SidebarBody({ space, spaces, user, logout, onCollapse, onNavigate }: Pr
       <div className="mt-auto flex shrink-0 flex-col gap-0.5 border-t border-line px-3 pb-4 pt-3">
         {ACCOUNT_NAV.map(row)}
         <div ref={userBox} className="relative mt-1.5">
-          {userOpen && (
-            <div className="absolute inset-x-0 bottom-full z-10 mb-1.5 rounded-2xl border border-line bg-background p-1.5">
-              <Link href="/settings/account" onClick={() => { setUserOpen(false); onNavigate?.(); }}
-                className="flex h-9 w-full items-center rounded-full px-3 text-sm hover:bg-hover">{t("个人账号")}</Link>
-              <form action={logout}>
-                <button type="submit" className="flex h-9 w-full items-center rounded-full px-3 text-sm hover:bg-hover">{t("退出")}</button>
-              </form>
-            </div>
-          )}
           <button ref={userButton} type="button" onClick={() => setUserOpen((v) => !v)} aria-expanded={userOpen}
             className="flex w-full items-center gap-3 rounded-full p-1.5 text-left hover:bg-hover">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-line text-sm font-medium">
@@ -119,6 +110,15 @@ function SidebarBody({ space, spaces, user, logout, onCollapse, onNavigate }: Pr
               <span className="block text-xs text-muted">{t(user.role === "admin" ? "管理员" : "业务员")}</span>
             </span>
           </button>
+          {userOpen && (
+            <div className="absolute inset-x-0 bottom-full z-10 mb-1.5 rounded-2xl border border-line bg-background p-1.5">
+              <Link href="/settings/account" onClick={() => { setUserOpen(false); onNavigate?.(); }}
+                className="flex h-9 w-full items-center rounded-full px-3 text-sm hover:bg-hover">{t("个人账号")}</Link>
+              <form action={logout}>
+                <button type="submit" className="flex h-9 w-full items-center rounded-full px-3 text-sm hover:bg-hover">{t("退出")}</button>
+              </form>
+            </div>
+          )}
         </div>
       </div>
     </>
