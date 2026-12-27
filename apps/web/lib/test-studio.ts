@@ -43,8 +43,9 @@ class Node {
   removeAttribute(name: string) { this.attributes.delete(name); }
   hasAttribute(name: string) { return this.attributes.has(name); }
   getAttribute(name: string) { return this.attributes.get(name) ?? null; }
-  addEventListener() {}
-  removeEventListener() {}
+  heard = new Map<string, Set<Handler>>();
+  addEventListener(type: string, f: Handler) { this.heard.set(type, (this.heard.get(type) ?? new Set()).add(f)); }
+  removeEventListener(type: string, f: Handler) { this.heard.get(type)?.delete(f); }
   contains() { return false; }
   scrollIntoView() {}
   setSelectionRange() {}
@@ -64,7 +65,7 @@ const store = () => {
 };
 
 /** What the server has of the project; a test changes it as a colleague, or a turn, would. */
-export type Project = { markdown: string; changedAt: string; messages: StudioMessage[]; files: Record<string, string>; published: boolean; versionId: string | null; versions: VersionRow[] };
+export type Project = { markdown: string; changedAt: string; messages: StudioMessage[]; files: Record<string, string>; published: boolean; versionId: string | null; versions: VersionRow[]; data: object };
 type Said = { event: string; data: unknown };
 /** The chat route's answer to one request: an error status, or the events of its stream. Never: the request is on its way. */
 export type Answer = { status: number; body?: unknown } | { events: Said[] } | "never" | "no connection";
@@ -73,7 +74,7 @@ const ACCESS = { level: "manage", docDefaults: { watermark: false, download: "do
 
 /** A browser tab at a project's address. `storage`: whether this browser lets a page keep anything. `screen`: another part of the site, read again at every reload, in place of the studio. */
 export async function openTab(kind: Kind, has: Partial<Project> = {}, { search = "", lang = "en" as Lang, me = "u1", storage = true, screen = null as (() => Promise<ReactNode>) | null } = {}) {
-  const project: Project = { markdown: "", changedAt: "2026-12-23T00:00:00.000Z", messages: [], files: {}, published: false, versionId: null, versions: [], ...has };
+  const project: Project = { markdown: "", changedAt: "2026-12-23T00:00:00.000Z", messages: [], files: {}, published: false, versionId: null, versions: [], data: { values: {}, charts: {} }, ...has };
   const session = store(), local = store();
   const path = `/${kind === "slides" ? "slides" : "pages"}/d1`;
   const asked: string[] = [], alerts: string[] = [], requests: Record<string, unknown>[] = [], answers: (Answer | (() => Promise<Answer>))[] = [], replies: boolean[] = [], uploads: { done: () => void; fail: () => void }[] = [];
@@ -131,7 +132,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     const common = { messages: [...project.messages], files: { ...project.files }, internal: {}, me, access: ACCESS, watermark: null, initialQuery: Object.fromEntries(new URLSearchParams(entries[at].read)) };
     props = kind === "slides"
       ? { ...common, deck: { id: "d1", space: "s", title: "报价", theme: "vault", lang: "zh-CN", period: "", departmentId: "dep", department: "", owner: "", submitted: false, customerName: "", customerCountry: "" },
-        markdown: project.markdown, mark: markOf(project.markdown), changedAt: project.changedAt, themeCss: "", data: { values: {}, charts: {} }, people: {}, brand: {}, versions: project.versions, currentVersion: null,
+        markdown: project.markdown, mark: markOf(project.markdown), changedAt: project.changedAt, themeCss: "", data: project.data, people: {}, brand: {}, versions: project.versions, currentVersion: null,
         publication: project.published ? { url: "u", version: 1, outdated: false } : null, lock: { state: "free", versionId: null }, slots: { publish: "PUBLISH FORM", analytics: "READERS", languages: "LANGUAGES" }, error: null }
       : { ...common, deck: { id: "d1", space: "s", title: "报价", departmentId: null, department: "", owner: "" }, versions: [], published: project.published ? { url: "u", version: 1 } : null,
         lock: { state: "free", versionId: project.versionId }, slots: { publish: "PUBLISH FORM", analytics: "READERS", answers: "ANSWERS" } };
@@ -174,8 +175,10 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     attach: (name: string) => does(() => { const i = find("the file field", (n) => n.tagName === "INPUT" && n.props.type === "file"); i.props.onChange!({ target: { files: [new File(["x"], name)], value: "" } }); }),
     uploaded: () => does(() => uploads.shift()!.done()),
     uploadFails: () => does(() => uploads.shift()!.fail()),
-    /** The page is told that it is being left, by a reload too. Firefox and Safari then break off what is on its way, and it still runs. */
-    leaving: () => does(() => listeners.get("beforeunload")?.forEach((f) => f({ preventDefault() {} }))),
+    /** The page is told that it is being left, by a reload too. Firefox and Safari then break off what is on its way, and it still runs. Returns whether the browser asks first. */
+    leaving: async () => { let asks = false; await does(() => listeners.get("beforeunload")?.forEach((f) => f({ preventDefault() { asks = true; } }))); return asks; },
+    /** A field of a panel, by what it is called. */
+    field: (name: string) => find(`the field "${name}"`, (n) => n.tagName === "INPUT" && n.props["aria-label"] === name),
     /** The title of the window that is open, or null. */
     window: () => { const d = body.all().find((n) => n.tagName === "DIALOG" && n.open); return d ? d.all().find((n) => n.tagName === "H2")!.textContent : null; },
     /** Whether the button that sends can be pressed. */
@@ -194,7 +197,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     /** What the preview is given: the slide to show, and for edits the text and what an edit made in it calls. It is a frame, and nothing is laid out here. */
     preview: () => {
       const group = find("the preview", (n) => n.props["aria-label"] === (lang === "en" ? "Preview mode" : "预览模式"));
-      type Edit = { source: string; labels?: object; reveal?: { source: string; slide: number; offset: number } | null; onSource: (md: string, kind: string) => void; undo: () => boolean; redo: () => boolean };
+      type Edit = { source: string; labels?: object; reveal?: { source: string; slide: number; offset: number } | null; onSource: (md: string, kind: string, before: string) => void; undo: () => boolean; redo: () => boolean };
       type Fiber = { memoizedProps: { edit?: Edit; current?: number } | null; return: Fiber | null; child: Fiber | null; sibling: Fiber | null; stateNode: { current: Fiber } };
       let top = Object.entries(group).find(([k]) => k.startsWith("__reactFiber$"))![1] as Fiber;
       while (top.return) top = top.return;
@@ -204,6 +207,12 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
       if (!given) throw new Error("nothing can be edited in the preview");
       return { ...given.edit!, current: given.current };
     },
+    /** The frames of the preview, in the order they stand in: what React gave each, and what listens to it. Nothing is loaded in them. */
+    frames: () => body.all().filter((n) => n.tagName === "IFRAME"),
+    /** Chooses how the preview shows the slides. */
+    view: (name: string) => does(() => find(`the view "${name}"`, (n) => n.tagName === "BUTTON" && n.props["aria-pressed"] !== undefined && named(n) === name).props.onClick!({})),
+    /** Whether the studio says that the text is saved, and what it says instead. */
+    state: () => body.all().find((n) => n.tagName === "SPAN" && n.props.role === "status")?.textContent ?? "",
     /** A key pressed outside every field. */
     key: (event: object) => does(() => [...(listeners.get("keydown") ?? [])].forEach((f) => f({ altKey: false, shiftKey: false, preventDefault() {}, target: { closest: () => null }, ...event }))),
     focus: (n: Node | null) => { doc.activeElement = n as never; },
