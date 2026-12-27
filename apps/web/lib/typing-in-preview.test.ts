@@ -294,6 +294,27 @@ at("typing goes on while \"Use the latest\" is on its way: the colleague's slide
   assert.equal(await saved(), THEIRS);
 });
 
+at("a letter typed before the page has taken in an undo: nobody else was there, so nobody is asked, and the letter is saved", async () => {
+  const { tab, page } = await typing();
+  await tab.does(() => page.puts("Oak table"));
+  await says(tab, "Saved");
+  await tab.does(() => { tab.preview().undo(); page.puts("Oak tables"); page.puts("Oak tables!"); });
+  await says(tab, "Saved");
+  assert.equal(await saved(), deck("Oaks!"));
+});
+
+at("somebody else's words come after an undo the page has not taken in: the person is asked, and theirs stay", async () => {
+  const { tab, page } = await typing();
+  await tab.does(() => page.puts("Oak table"));
+  await says(tab, "Saved");
+  await tab.does(() => { tab.preview().undo(); });
+  await colleague(tab, deck("Oak table", "Sixty days"));
+  await tab.does(() => page.puts("Oak tables"));
+  await tab.does(() => wait(1200));
+  assert.equal(tab.state(), "Not saved yet");
+  assert.match(await saved(), /Sixty days/);
+});
+
 at("a number that could not be saved does not count once no slide has it", async () => {
   const tab = await opens("?tab=data", `${deck("Oak")}\n---\n\n## Price\n\nFor {{v:q1}} days\n`);
   await tab.pick("Price");

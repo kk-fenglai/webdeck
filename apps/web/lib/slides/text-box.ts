@@ -16,6 +16,8 @@ export type Typed = {
   composing?: { text: string; over: string };
 };
 
+type Composing = Typed & Required<Pick<Typed, "composing">>;
+
 /** Whether the box still stands for the slides: nothing but the box changed them, and one of them is selected. */
 const stands = (typed: Typed | null, slides: string[], target: number): boolean =>
   !!typed && target >= typed.index && target < typed.index + typed.pages.length && typed.pages.every((page, i) => slides[typed.index + i] === page);
@@ -42,7 +44,7 @@ export function typeText(markdown: string, typed: Typed | null, target: number, 
   return { typed: { index, text, pages: made }, markdown: same ? markdown : next };
 }
 
-export function startComposing(markdown: string, typed: Typed | null, target: number): Typed {
+export function startComposing(markdown: string, typed: Typed | null, target: number): Composing {
   const now = boxNow(typed, reportSlides(markdown), target);
   return { ...now, composing: { text: now.text, over: markdown } };
 }
@@ -51,7 +53,7 @@ export function startComposing(markdown: string, typed: Typed | null, target: nu
 export const beforeComposing = ({ index, pages, composing, text }: Typed): Typed => ({ index, pages, text: composing?.text ?? text });
 
 /** The input method is done and the box holds `text`. `over`: what the Markdown was made from, which are the slides the person saw as they began, whatever has come since. */
-export function endComposing({ index, pages, composing }: Typed & Required<Pick<Typed, "composing">>, text: string): { typed: Typed; markdown: string; over: string } {
+export function endComposing({ index, pages, composing }: Composing, text: string): { typed: Typed; markdown: string; over: string } {
   const { over } = composing;
   return { ...typeText(over, { index, pages, text: composing.text }, index, text), over };
 }

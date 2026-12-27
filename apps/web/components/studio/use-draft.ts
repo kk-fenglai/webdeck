@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { keepReportText, saveReportText, type SavedDraft } from "@/app/(admin)/slides/actions";
 import { msg, type Message } from "@/lib/i18n/errors";
+import { carryOwn } from "@/lib/slides/carry";
 import { editOver, madeFrom, mergeDrafts, type Conflict } from "@/lib/slides/merge-draft";
 import type { Typed } from "@/lib/slides/text-box";
 import { changedPlace, UndoRecord, type By, type Edit, type Way } from "@/lib/slides/undo-record";
@@ -10,6 +11,8 @@ import { keepUnsent, readUnsent, readUnsentText } from "@/lib/unsent";
 const SAVE_AFTER_MS = 1000;
 /** Sends in a row while the draft keeps changing under this one. */
 const MAX_ROUNDS = 5;
+/** How far the preview can be behind, in edits. */
+const MAX_OWN = 50;
 
 /**
  * `busy`: an AI turn holds the slides, and the text waits here for its end. `conflict`: someone else changed the same
@@ -40,7 +43,15 @@ export function useDraft(o: {
   const [unkept, setUnkept] = useState(false);
 
   const now = useRef(record);
+  /** The texts that differ from the one there is now only by what this person did. The preview shows one of them for a moment after an undo. */
+  const own = useRef([record.text]);
   const put = (next: UndoRecord) => { now.current = next; setRecord(next); };
+  const isOwn = (...texts: string[]) => { own.current = [...own.current, ...texts].slice(-MAX_OWN); };
+  /** Somebody else's words are in the text from here on. */
+  const arrive = (text: string, by: By) => {
+    if (text !== now.current.text) own.current = [text];
+    put(now.current.arrived(text, by));
+  };
   /** The newest draft of the server this studio's text contains. */
   const server = useRef(o.initial);
   /** The text the server does not have; null when it has it. */
@@ -79,7 +90,7 @@ export function useDraft(o: {
     unsaved.current = text === draft.markdown ? null : text;
     ask(null);
     setError(null);
-    put(now.current.arrived(text, "other"));
+    arrive(text, "other");
     setState(unsaved.current === null ? "saved" : "pending");
     remember();
   };
@@ -157,6 +168,7 @@ export function useDraft(o: {
     const changed = next.text !== now.current.text;
     put(next);
     if (!changed) return;
+    isOwn(next.text);
     unsaved.current = next.text;
     setState((s) => (s === "conflict" ? s : "pending"));
     remember();
@@ -165,7 +177,9 @@ export function useDraft(o: {
   };
   /** What this person made of the text themselves: undo takes it back. `over`: the text they made it from; somebody else's words may have come since. */
   const ownEdit = (next: string, how: Omit<Edit, "at">, over: string) => {
-    const edited = editOver(over, next, now.current.text);
+    const alone = own.current.includes(over);
+    const edited = alone ? { merged: carryOwn(over, next, now.current.text) } : editOver(over, next, now.current.text);
+    if (alone) isOwn(next);
     if ("mine" in edited && edited.mine !== now.current.text) apart.current.push(edited);
     toSave(now.current.ownStep("mine" in edited ? edited.mine : edited.merged, { ...how, at: Date.now() }));
   };
@@ -217,7 +231,7 @@ export function useDraft(o: {
       server.current = { markdown: left.base, mark: left.mark, changedAt: left.changedAt };
       sent.current = left.sent;
       unsaved.current = kept.current = left.text;
-      put(now.current.arrived(left.text, "other"));
+      arrive(left.text, "other");
       setState("pending");
       void live.current.flush();
     }
@@ -258,7 +272,7 @@ export function useDraft(o: {
       unsaved.current = null;
       ask(null);
       setError(null);
-      put(now.current.arrived(text, by));
+      arrive(text, by);
       setState("idle");
       remember();
     },
