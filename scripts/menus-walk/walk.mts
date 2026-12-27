@@ -179,7 +179,7 @@ const walk = async (lang: Lang, width: number) => {
     await page.locator("iframe").first().waitFor();
     await page.waitForTimeout(1_500);
     const button = page.getByRole("button", { name: w.more, exact: true }), name = `更多-${what}`, menu = menuOf(page, name, button, phone, shot, at);
-    await menu.common(async () => { const h = await page.locator("header h1").boundingBox(); await (phone ? page.touchscreen.tap(h.x + 4, h.y + 8) : page.mouse.click(h.x + 4, h.y + 8)); });
+    await menu.common(async () => { const m = await page.locator("main").boundingBox(); await (phone ? page.touchscreen.tap(m.x + 60, m.y + (path === "/pages/p1" ? 6 : 34)) : page.mouse.click(m.x + 60, m.y + (path === "/pages/p1" ? 6 : 34))); });
     const frame = page.locator("main iframe:visible").first();
     for (const [turn, dx, dy] of [["first", 0.3, 0.5], ["second", 0.25, 0.6], ["third, on an empty place", 0.06, 0.92]] as const) {
       await menu.set(true);
@@ -256,7 +256,24 @@ const walk = async (lang: Lang, width: number) => {
     }
   });
 };
-for (const lang of ["zh", "en"] as const) await Promise.all([1440, 390].map((width) => walk(lang, width)));
+// Firefox one window at a time: presses in several at once were lost or came twice, on main too
+for (const lang of ["zh", "en"] as const) if (engine === "firefox") for (const width of [1440, 390]) await walk(lang, width); else await Promise.all([1440, 390].map((width) => walk(lang, width)));
+for (const [lang, width] of [["zh", 1440], ["en", 390]] as const) await step("点外面20遍", "two", lang, width, async (page) => {
+  const phone = width < 700;
+  let kept = 0, lost = 0;
+  for (let i = 0; i < 20; i++) {
+    await page.goto(`${SITE}/home`, { waitUntil: "load" });
+    await page.waitForTimeout(400);
+    if (phone) await page.getByRole("button", { name: W[lang].drawer, exact: true }).tap();
+    const aside = page.locator("aside:visible"), button = i % 2 ? aside.locator("button[aria-expanded]").last() : aside.locator("button[aria-expanded]").first(), row = aside.getByRole("link", { name: W[lang].knowledge, exact: true });
+    await (phone ? button.tap() : button.click());
+    if ((await button.getAttribute("aria-expanded")) !== "true") { kept++; console.log(`note ${side} ${engine}: did not open`, JSON.stringify(await page.evaluate(() => (window as any).seen))); continue; }
+    const b = await row.boundingBox();
+    if (phone) await page.touchscreen.tap(b.x + 40, b.y + 18); else { await page.mouse.move(b.x + 40, b.y + 18); await page.mouse.down(); await page.waitForTimeout(120); await page.mouse.up(); }
+    if (!(await page.waitForURL(/\/knowledge/, { timeout: 5_000 }).then(() => true, () => false))) { lost++; console.log(`note ${side} ${engine}: press lost`, JSON.stringify(await page.evaluate(() => (window as any).seen))); }
+  }
+  check(`${width}, ${lang}: 20 times over, one press on 知识库 outside an open menu opens it`, !lost && !kept, { lost, kept });
+});
 for (const width of [375, 360, 320]) await step("窄手机首页", "two", "en", width, async (page, shot) => {
   await page.goto(SITE, { waitUntil: "load" });
   await page.waitForTimeout(900);
