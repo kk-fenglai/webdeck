@@ -163,10 +163,12 @@ export async function printed(browser: Pick<Browser, "newPage">) {
   await page.close();
   return { heard, byPage, byCopy, pictures: ALL.filter((n) => all.includes(`seen${n};`)), text: { ...text, texts: text.texts.map((t) => t.replace(/seen\d+;/g, "")) } };
 }
+/** Counts, in the page, the copies that are ready. */
+const COPIES = `window.copies=0;addEventListener("message",function(e){if(e.data&&e.data.type==="wd:copy"&&e.data.pages)copies++})`;
 /** A page that changes all the time is copied again and again, and still asks for a picture at most twice for all its copies together. */
 export async function pictureOnce(browser: Browser): Promise<string[]> {
   const asked: string[] = [], html = page("", `<p>It is <b id="clock"></b></p><img src="${O}/picture/0"><picture><source srcset="${O}/picture/1"><img src="${O}/picture/2"></picture><script>var n=0;setInterval(function(){clock.textContent="12:"+(10+n++)},300)</script>`);
-  const p = await openFree({ newPage: async (o) => { const p = await browser.newPage(o); await p.addInitScript(() => { const w = window as unknown as { copies: number }; w.copies = 0; addEventListener("message", (e) => { if (e.data?.type === "wd:copy" && e.data.pages) w.copies++; }); }); p.on("request", (r) => { if (r.url().includes("/picture/") && r.frame().parentFrame()?.parentFrame()) asked.push(r.url().slice(-1)); }); return p; } }, html);
+  const p = await openFree({ newPage: async (o) => { const p = await browser.newPage(o); await p.addInitScript(COPIES); p.on("request", (r) => { if (r.url().includes("/picture/") && r.frame().parentFrame()?.parentFrame()) asked.push(r.url().slice(-1)); }); return p; } }, html);
   let copies = 0;
   for (let i = 0; i < 120 && copies < 5; i++) { await p.waitForTimeout(250); copies = Number(await p.frames()[1].evaluate("copies")); }
   const most = Math.max(...["0", "1", "2"].map((n) => asked.filter((x) => x === n).length)), all = (await sheetsOf(await p.pdf({ preferCSSPageSize: true, printBackground: true, format: "A4" }))).texts.join("");
@@ -241,6 +243,9 @@ async function unfinished(browser: Browser): Promise<string[]> {
     const page = await openFree(browser, page_(`${mark()}<ul></ul><script>var n=5000;setInterval(function(){document.querySelector("ul").insertAdjacentHTML("beforeend","<li>w"+n+++"; more</li>")},250)</script>`)); await page.waitForTimeout(2500);
     for (let i = 0; i < 12; i++) { const before = marks(await page.frames()[1].evaluate(() => document.querySelector("ul")!.textContent!)), got = await now(page); if (!got.line) { is(`a page that grows, print ${i}, lost without a word`, before.filter((w) => !got.marks.includes(w)), []); } await page.waitForTimeout(130); }
     await page.close(); });
+  jobs.push(async () => { // a page that stands still is copied once: our own rules, which Firefox changes in place, are no change of the page
+    const page = await openFree({ newPage: async (o) => { const p = await browser.newPage(o); await p.addInitScript(COPIES); return p; } }, page_(ps(5))); await told(page); const n = () => page.frames()[1].evaluate("copies"), was = await n();
+    await page.frames()[1].evaluate(() => { (document.querySelector("style[data-wd-paper]")!.firstChild as Text).data += " "; }); await page.waitForTimeout(1500); is("a page that stands still, copies", `${was} ${await n()}`, "1 1"); await page.close(); });
   jobs.push(async () => { // one that begins anew at every sign of the reader would never be ready
     const page = await openFree(browser, page_(`<b id="t">.</b>${ps(400)}`)); await page.frames()[1].evaluate(() => { let i = 0; setInterval(() => { document.getElementById("t")!.textContent = `${i++ % 9}`; dispatchEvent(new Event("blur")); }, 15); });
     is("a page that is reached for all the time, told", await told(page, 6000), true); await page.close(); });

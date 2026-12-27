@@ -407,7 +407,8 @@ if(m.type==="attributes"){if(m.attributeName==="open")return true;if(e.localName
 if(m.type==="childList"&&!Array.prototype.some.call(m.addedNodes,function(n){return n.nodeType===3?n.data.trim():n.nodeType===1&&!/^(script|style|link|meta|template)$/.test(n.localName)&&says(n)}))return false;
 return !turning(e,byReader(),e.textContent)
 }
-function ours(n){return n.nodeType===1&&n.hasAttribute(KEY)}
+// Firefox writes new rules into the text that is already in our style
+function ours(n){if(n.nodeType===3)n=n.parentElement;return !!n&&n.nodeType===1&&n.hasAttribute(KEY)}
 new MutationObserver(function(list){
 list=list.filter(function(m){return !ours(m.target)&&(m.type!=="childList"||Array.prototype.some.call(m.addedNodes,function(n){return !ours(n)})||Array.prototype.some.call(m.removedNodes,function(n){return !ours(n)}))});
 if(!list.length)return;
