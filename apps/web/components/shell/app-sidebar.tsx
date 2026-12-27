@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Check, ChevronDown, PanelLeft, Plus } from "lucide-react";
+import { Check, ChevronDown, PanelLeft } from "lucide-react";
 import { useT } from "@/components/i18n";
 import { switchSpace } from "@/app/(admin)/space-actions";
 import { ACCOUNT_NAV, NAV, type NavItem } from "./nav";
@@ -48,8 +48,8 @@ function SidebarBody({ space, spaces, user, logout, onCollapse, onNavigate }: Pr
           <span className="truncate">{t(n.label)}</span>
         </Link>
         {n.creates && (
-          <NewProjectButton label={t("新建工程")} onOpen={onNavigate} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] hover:bg-line">
-            <Plus size={18} />
+          <NewProjectButton label={t("新建工程")} onOpen={onNavigate} className="group flex h-9 shrink-0 items-center rounded-[10px] px-1.5">
+            <span className="whitespace-nowrap rounded-full border border-line-strong bg-white px-2.5 py-0.5 text-[13px] group-hover:bg-surface">{t("+ 新建")}</span>
           </NewProjectButton>
         )}
       </div>

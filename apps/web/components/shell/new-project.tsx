@@ -10,7 +10,7 @@ const NEW_PROJECT_EVENT = "shell:new-project";
 
 type Options = Awaited<ReturnType<typeof reportOptions>>;
 
-/** Opens the new-project dialog, which the app sidebar hosts on every admin page. A button without words takes a `label`. */
+/** Opens the new-project dialog, which the app sidebar hosts on every admin page. A `label` is its tooltip and its name for screen readers. */
 export function NewProjectButton({ className, children, label, onOpen }: { className?: string; children: ReactNode; label?: string; onOpen?: () => void }) {
   return (
     <button type="button" className={className} aria-label={label} title={label} onClick={() => { onOpen?.(); window.dispatchEvent(new Event(NEW_PROJECT_EVENT)); }}>

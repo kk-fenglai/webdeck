@@ -5,7 +5,7 @@ export type NavItem = {
   label: string;
   icon: LucideIcon;
   match: (path: string, search: URLSearchParams) => boolean;
-  /** The row ends in a "+" that makes a new project. */
+  /** The row ends in a button that makes a new project. */
   creates?: boolean;
 };
 

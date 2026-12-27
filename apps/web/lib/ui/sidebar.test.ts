@@ -1,4 +1,4 @@
-// The sidebar of the app: what stands where, and the "+" that makes a new project. Not a browser: see test-studio.ts.
+// The sidebar of the app: what stands where, and the button that makes a new project. Not a browser: see test-studio.ts.
 import { openTab } from "../test-studio";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -8,6 +8,7 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { PathnameContext, SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { I18nProvider } from "@/components/i18n";
 import { AppSidebar } from "@/components/shell/app-sidebar";
+import { GUIDES, guideText } from "../guides";
 import type { Lang } from "../i18n/core";
 
 const sidebar = (path = "/home", role = "member") => createElement(PathnameContext.Provider, { value: path },
@@ -18,10 +19,10 @@ const words = (s: string) => s.replace(/<[^>]+>/g, "").trim();
 /** Links and buttons from the top down: what each is called, and where a link leads. */
 const controls = (s: string) => [...s.matchAll(/<(a|button)\b([^>]*)>(.*?)<\/\1>/g)].map(([, , attrs, inner]) => {
   const attr = (name: string) => new RegExp(` ${name}="([^"]*)"`).exec(attrs)?.[1];
-  return { name: attr("aria-label") ?? words(inner), title: attr("title"), href: attr("href"), current: attr("aria-current") === "page" };
+  return { name: attr("aria-label") ?? words(inner), words: words(inner), title: attr("title"), href: attr("href"), current: attr("aria-current") === "page" };
 });
 
-test("the sidebar has the projects with their +, recent, shared and knowledge on top, and dashboard and settings with the account", () => {
+test("the sidebar has the projects with + New, recent, shared and knowledge on top, and dashboard and settings with the account", () => {
   const places = ["/home?view=mine", undefined, "/home", "/home?view=shared", "/knowledge", "/dashboard", "/settings", undefined];
   for (const [lang, names] of [
     ["zh", ["我的工程", "新建工程", "最近", "分享给我的", "知识库", "看板", "设置"]],
@@ -34,10 +35,20 @@ test("the sidebar has the projects with their +, recent, shared and knowledge on
   }
 });
 
-test("the + says what it does to people who see it and to people who hear the page, and is not inside the link", () => {
-  const page = html("zh");
-  assert.equal(controls(page).find((c) => c.name === "新建工程")?.title, "新建工程");
-  for (const [link] of page.matchAll(/<a\b.*?<\/a>/g)) assert.doesNotMatch(link, /<button/);
+test("the button reads + New, is called New project in its tooltip and by a screen reader, and is not inside the link", () => {
+  for (const [lang, name, shown] of [["zh", "新建工程", "+ 新建"], ["en", "New project", "+ New"]] as const) {
+    const page = html(lang), button = controls(page).find((c) => c.name === name);
+    assert.deepEqual([button?.words, button?.title], [shown, name]);
+    for (const [link] of page.matchAll(/<a\b.*?<\/a>/g)) assert.doesNotMatch(link, /<button/);
+  }
+});
+
+test("the guides that start with a new project name the button as it reads", () => {
+  for (const lang of ["zh", "en"] as const) {
+    const shown = controls(html(lang)).find((c) => c.title)!.words, quoted = lang === "zh" ? `「${shown}」` : `“${shown}”`;
+    const steps = GUIDES.flatMap((g) => g.steps).map((s) => guideText(s.body, lang)).filter((s) => s.includes(quoted));
+    assert.equal(steps.length, 2, quoted);
+  }
 });
 
 test("one row is marked, the one of the page that is open", () => {
@@ -45,7 +56,7 @@ test("one row is marked, the one of the page that is open", () => {
     assert.deepEqual(controls(html("en", path, search)).filter((c) => c.current).map((c) => c.href), [href], path + search);
 });
 
-test("the + opens the window for a new project and leaves the page where it is", async () => {
+test("+ New opens the window for a new project and leaves the page where it is", async () => {
   const tab = await openTab("slides", {}, { search: "?view=shared", screen: async () => sidebar() });
   assert.equal(tab.window(), null);
   await tab.press("New project");
@@ -53,7 +64,7 @@ test("the + opens the window for a new project and leaves the page where it is",
   assert.deepEqual([tab.search(), tab.entries()], ["?view=shared", 1]);
 });
 
-test("on a phone the + closes the menu and opens the window", async () => {
+test("on a phone + New closes the menu and opens the window", async () => {
   const tab = await openTab("slides", {}, { screen: async () => sidebar() });
   await tab.press("Collapse sidebar"); // the one of a computer, so that only the menu has these rows
   assert.doesNotMatch(tab.text(), /My projects/);
