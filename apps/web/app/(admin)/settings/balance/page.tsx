@@ -1,12 +1,17 @@
 import Link from "next/link";
+import { eq } from "drizzle-orm";
+import { LOW_BALANCE, spentThisMonth } from "@/lib/account-alerts";
+import { db } from "@/lib/db";
+import { users } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
-import { balanceOf } from "@/lib/ledger";
+import { balanceOf, MICROS_PER_DOLLAR } from "@/lib/ledger";
 import { dollars, workText } from "@/lib/receipt";
 import { statement, type Entry } from "@/lib/statement";
 import { getI18n } from "@/lib/i18n/server";
 import { withContact } from "@/components/contact";
 import { InSpace } from "@/components/shell/in-space";
 import { PageHeader } from "@/components/ui";
+import { setMonthlyAlert } from "./actions";
 
 export async function generateMetadata() { return { title: (await getI18n()).t("余额") }; }
 export const dynamic = "force-dynamic";
@@ -16,9 +21,12 @@ const KINDS: Record<Entry["kind"], string> = { topup: "存入", charge: "AI 代�
 /** The signed-in person's own balance, whichever space they are in, with every entry of the ledger. */
 export default async function Balance({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const m = await requireMembership();
-  const { before } = await searchParams;
+  const { before, alert } = await searchParams;
   const { t, lang, fmtDate } = await getI18n();
-  const [balance, { entries, more }] = await Promise.all([balanceOf(m.user.id), statement(m.user.id, typeof before === "string" && /^\d{1,15}$/.test(before) ? Number(before) : null)]);
+  const [balance, spent, [{ limit }], { entries, more }] = await Promise.all([
+    balanceOf(m.user.id), spentThisMonth(m.user.id), db.select({ limit: users.monthlyAlertMicros }).from(users).where(eq(users.id, m.user.id)),
+    statement(m.user.id, typeof before === "string" && /^\d{1,15}$/.test(before) ? Number(before) : null),
+  ]);
 
   return (
     <InSpace space={m.org.id}>
@@ -26,7 +34,20 @@ export default async function Balance({ searchParams }: { searchParams: Promise<
         <PageHeader title={t("余额")} eyebrow={m.user.email}>{t("让 Allpage 的 AI 代写时，从这里扣钱。用你自己的 AI 写是免费的。")}</PageHeader>
         <div className="mb-10">
           <div className="text-[32px] leading-tight text-text">{dollars(balance)}</div>
-          <p className="mt-2 text-[14px] text-muted">{withContact("要充值，请写信到 {contact}。", t)}</p>
+          <p className="mt-2 text-[14px] text-muted">{t("本月已花 {amount}。", { amount: dollars(spent) })} {withContact("要充值，请写信到 {contact}。", t)}</p>
+        </div>
+        <div className="mb-10 space-y-3 text-[14px] text-muted">
+          <p>{t("余额低于 {amount} 时，会发一封邮件到 {email}。", { amount: dollars(LOW_BALANCE), email: m.user.email })}</p>
+          <form action={setMonthlyAlert} className="space-y-2">
+            <label htmlFor="monthly-alert" className="block">{t("本月花费超过这个数时，也发邮件提醒我（美元，留空就不提醒）")}</label>
+            <div className="flex items-center gap-3">
+              <input id="monthly-alert" name="dollars" type="number" inputMode="decimal" min="0.01" max="100000" step="0.01" defaultValue={limit === null ? "" : limit / MICROS_PER_DOLLAR} key={limit} className="input max-w-40" />
+              <button type="submit" className="btn-ghost h-10">{t("保存")}</button>
+              {alert === "saved" && <span role="status">{t("已保存。")}</span>}
+            </div>
+            {alert === "invalid" && <p role="alert" className="note-warn">{t("请填一个 0.01 到 100000 之间的金额，或者留空。")}</p>}
+            <p className="text-[13px]">{t("这只是提醒，代写不会停。每月 1 日重新计算。")}</p>
+          </form>
         </div>
         {entries.length === 0 ? <p className="text-[14px] text-muted">{t("还没有记录。")}</p> : (
           <div className="overflow-x-auto">

@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
+import { alertAccount } from "@/lib/account-alerts";
 import { db } from "@/lib/db";
 import { deckMessages, decks } from "@/lib/db/schema";
 import { logFailure } from "@/lib/errors";
@@ -113,5 +114,5 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     if (turn.status === "saved") send({ type: "done", markdown: turn.markdown, mark: markOf(turn.markdown), data: turn.data, notices: turn.notices, versionId: turn.versionId, receipt: turn.receipt });
     else if (turn.status === "replied") send({ type: "answered" });
     else send({ type: "error", message: turn.status === "aborted" ? msg("timeout") : turn.message });
-  });
+  }, (work) => after(work.then(() => alertAccount(m.user.id))));
 }

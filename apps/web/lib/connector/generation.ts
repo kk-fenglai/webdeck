@@ -2,6 +2,7 @@
 // generation that goes on after the call has been answered.
 import { and, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 import { isThemeSlug, parseTheme } from "@webdeck/deck";
+import { alertAccount } from "@/lib/account-alerts";
 import { addDeck, countUse } from "@/lib/account-limits";
 import { db, withTransaction, type Tx } from "@/lib/db";
 import { deckMessages, deckSources, decks, generations, knowledgeFiles, users } from "@/lib/db/schema";
@@ -189,7 +190,7 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
     return columns.length ? [{ file_id: f.id, name: f.name, columns }] : [];
   });
   const startedAt = Date.now();
-  later(() => write(m, deck, request, startedAt));
+  later(() => writeAndAlert(m, deck, request, startedAt));
   return { id: deck.id, kind: deck.kind, status: "generating" as const, studio_url: studioUrl(deck), ...(leftOut.length ? { left_out: leftOut, left_out_note: INTERNAL_NOTE } : {}), next: POLL };
 }
 
@@ -212,7 +213,7 @@ export async function resumeGeneration(m: Membership, deck: Deck, later: Later):
   const { messageId, instruction, text, urls, fileIds, read, includeInternal } = latest.input;
   const request = { messageId, instruction, text, urls, fileIds, read, includeInternal: includeInternal === true };
   await started(db, m, deck, request, 2);
-  later(() => write(m, fresh, request, Date.now()));
+  later(() => writeAndAlert(m, fresh, request, Date.now()));
   return true;
 }
 
@@ -258,6 +259,11 @@ async function gather(m: Membership, deck: Deck, r: Request) {
     }
     for (const url of r.urls) if (!kept.some((f) => f.url === url)) await keep(await keepUrl(m, url));
   });
+}
+
+async function writeAndAlert(m: Membership, deck: Deck, r: Request, startedAt: number) {
+  await write(m, deck, r, startedAt);
+  await alertAccount(m.user.id);
 }
 
 /**

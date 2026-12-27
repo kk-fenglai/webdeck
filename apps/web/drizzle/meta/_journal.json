@@ -155,6 +155,13 @@
       "when": 1798313523542,
       "tag": "0021_turn_work",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1798314444005,
+      "tag": "0022_account_alerts",
+      "breakpoints": true
     }
   ]
 }
