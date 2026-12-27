@@ -282,7 +282,7 @@ at("typing goes on while \"Use the latest\" is on its way: the colleague's slide
   await tab.does(() => page.puts("Oak t"));
   await tab.does(() => wait(1200));
   await tab.does(async () => {
-    void tab.press("Use the latest");
+    (tab.attr("Use the latest", "onClick") as (e: object) => void)({});
     // the answer is read, and the server has not said anything yet
     for (let i = 0; i < 20; i++) await Promise.resolve();
     page.puts("Oak table");
