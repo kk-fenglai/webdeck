@@ -6,6 +6,7 @@ import { migrated } from "./db/test-db";
 import { ACCESS, openTab } from "./test-studio";
 import test, { before } from "node:test";
 import assert from "node:assert/strict";
+import { buildDeck, decodeEntities } from "../../../packages/deck/src/markdown";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
 import { decks, deckVersions, members, orgs, users } from "./db/schema";
@@ -54,13 +55,14 @@ async function sits(lang: Lang = "zh", { markdown = "", messages = [] as StudioM
     write: () => tab.press(WORDS[lang].write),
     types: async (letters: string) => { for (const data of letters) await tab.does(() => { const box = at(); Object.assign(box, { value: box.value + data, selectionStart: box.value.length + data.length }); call("onChange", box, { nativeEvent: { inputType: "insertText", data, isComposing: false } }); }); },
     /** Returns whether the studio put the text in; if not, the browser does. */
-    paste: async (text: string, caret?: number) => {
+    paste: async (text: string, caret?: number, to = caret) => {
       let taken = false;
       await tab.does(() => {
-        const box = at(caret), start = box.selectionStart;
+        const box = at(caret), start = box.selectionStart, end = to ?? start;
+        box.selectionEnd = end;
         call("onPaste", box, { clipboardData: { getData: () => text }, preventDefault() { taken = true; } });
         if (taken) return;
-        const next = box.value.slice(0, start) + text.replace(/\r\n?/g, "\n") + box.value.slice(start);
+        const next = box.value.slice(0, start) + text.replace(/\r\n?/g, "\n") + box.value.slice(end);
         call("onChange", Object.assign(box, { value: next, selectionStart: start + text.length }), { nativeEvent: { inputType: "insertFromPaste", data: null, isComposing: false } });
       });
       return taken;
@@ -124,18 +126,19 @@ at("an input method composes the first words: nothing is saved before it is done
   await s.stored("你好\n");
 });
 
-at("plain text pasted onto an empty slide keeps its characters; into a slide with text, or a text that begins with a heading, it goes as it is", async () => {
+at("plain text keeps its characters, on an empty slide and in one with text; a text that begins with a heading goes as it is", async () => {
   const s = await sits();
   await s.write();
   assert.ok(await s.paste(PLAIN));
   const first = "价格*不含税，运费\\*另计\n\n1\\. 10*20 cm\n\n\\# 3 号仓库";
   assert.equal(s.value(), first);
-  assert.equal(await s.paste("*一*"), false);
+  // this was left to the browser once, and a reader saw no signs
+  assert.ok(await s.paste("*一*"));
   await s.tab.press(WORDS.zh.more);
   assert.ok(await s.paste("*二*"));
   await s.tab.press(WORDS.zh.more);
   await s.paste("# 三\n\n**粗**");
-  await s.stored(`${first}*一*\n\n---\n\n*二\\*\n\n---\n\n# 三\n\n**粗**\n`);
+  await s.stored(`${first}*一\\*\n\n---\n\n*二\\*\n\n---\n\n# 三\n\n**粗**\n`);
 });
 
 at("pasted text is changed in the box, undone and redone like any other", async () => {
@@ -167,8 +170,8 @@ at("other lines are changed in the box, saved and opened again, time after time:
     assert.equal(s.value(), `${first}\n\n${kept}\n\n${last}`, `opened again, round ${round}`);
     await s.types("丁");
     last += "丁";
-    assert.equal(await s.paste("*丙", first.length), false);
-    first += "*丙";
+    assert.ok(await s.paste("丙", first.length));
+    first += "丙";
     await s.stored(`${first}\n\n${kept}\n\n${last}\n`);
   }
 });
@@ -190,11 +193,53 @@ for (const how of ["Copy", "Cut"] as const) for (const line of ["\n", "\r\n"]) a
   await s.stored(`${both}\n\n---\n\nA\\&amp;B\n`);
 });
 
-at("a paste over selected text, or into a box that cannot be written in, is left to the browser", async () => {
+at("a title is typed and the text pasted under it, then all of it is replaced: every character is kept, the caret is behind it, and undo takes one paste back", async () => {
+  const s = await sits(), text = "价格*不含税，运费*另计\n型号 <b>，交期 30~45 天", is = "价格*不含税，运费\\*另计\n\n型号 \\<b>，交期 30~45 天";
+  const caret = () => { const box = document.activeElement as unknown as { value: string; selectionStart: number; selectionEnd: number }; return [box.selectionStart, box.selectionEnd]; };
+  /** What a reader of the public page sees. */
+  const read = () => {
+    const { html } = buildDeck(s.value(), { for: "readers", themeCss: () => "" });
+    return html.slice(html.indexOf("<main"), html.indexOf("</main>")).replace(/<[^>]*>|\s/g, "").replace(/&#?\w+;/g, decodeEntities);
+  };
+  await s.write();
+  await s.types("报价清单\n");
+  await s.paste(text);
+  assert.equal(read(), "报价清单价格*不含税，运费*另计型号<b>，交期30~45天");
+  const titled = `报价清单\n\n${is}`;
+  assert.equal(s.value(), titled);
+  assert.deepEqual(caret(), [titled.length, titled.length]);
+  await s.stored(`${titled}\n`);
+  await s.paste("新*报价*", 0, titled.length);
+  assert.equal(read(), "新*报价*");
+  assert.equal(s.value(), "新*报价\\*");
+  await s.stored("新*报价\\*\n");
+  await s.key("z");
+  assert.equal(s.value(), titled);
+  await s.key("z");
+  assert.equal(s.value(), "报价清单\n");
+  await s.key("z", true);
+  await s.stored(`${titled}\n`);
+  assert.ok(await s.paste("*甲", 2));
+  assert.deepEqual([s.value(), caret()], [titled.replace("报价", "报价*甲"), [4, 4]]);
+});
+
+at("a paste over parts of two slides leaves one, and into one of the slides' marks it goes as it is", async () => {
+  const s = await sits("zh", { markdown: "甲\n\n---\n\n乙 {{src: 表.xlsx}}\n" });
+  await s.tab.press(WORDS.zh.advanced);
+  await s.types("\n\n---\n\n丙丁");
+  assert.ok(await s.paste("*一*", 0, "甲\n\n---\n\n丙".length));
+  await s.stored("*一\\*丁\n\n---\n\n乙 {{src: 表.xlsx}}\n");
+  const mark = await sits("zh", { markdown: "见 {{src: 表.xlsx}}\n", search: "?tab=text" });
+  await mark.paste("*b*", "见 {{src: 表".length);
+  await mark.stored("见 {{src: 表*b*.xlsx}}\n");
+});
+
+at("a paste while an input method composes, or into a box that cannot be written in, is left to the browser", async () => {
   const s = await sits("zh", { markdown: "# 甲\n", search: "?tab=text" });
   const taken = async (box: object) => { let took = false; await s.tab.does(() => (s.tab.slideBox().props.onPaste as (e: object) => void)({ currentTarget: box, clipboardData: { getData: () => "*一*" }, preventDefault() { took = true; } })); return took; };
-  assert.ok(!await taken({ value: "\n\n---\n\n乙", selectionStart: 0, selectionEnd: 8 }));
   assert.ok(!await taken({ value: "", selectionStart: 0, selectionEnd: 0, readOnly: true }));
+  await s.composes("ni");
+  assert.ok(!await taken({ value: "# 甲ni", selectionStart: 5, selectionEnd: 5 }));
 });
 
 at("a paste between two slides selects the slide it made", async () => {

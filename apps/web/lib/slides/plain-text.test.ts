@@ -3,8 +3,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildDeck, decodeEntities } from "../../../../packages/deck/src/markdown";
-import { plainMarkdown } from "./plain-text";
+import { pastePlain } from "./plain-text";
 import { typeText } from "./text-box";
+
+/** Pasted onto a slide with nothing on it. */
+const plainMarkdown = (text: string) => pastePlain("", 0, 0, text)?.text ?? text;
 
 const TEXTS: Record<string, string> = {
   "a plan": `新员工安全培训方案
@@ -69,7 +72,8 @@ https://example.com/[[待补充: 名字]]
   "a line in the middle that begins with a number sign": "仓库检查安排\n# 3 号仓库\n上午 9:00 开始，10*20 cm 的牌子要换。",
 };
 
-const flat = (text: string) => text.replace(/\s/g, "");
+// a space without a width is not seen
+const flat = (text: string) => text.replace(/[\s\u200b]/g, "");
 const shown = (markdown: string, page: { for: "readers" } | { for: "studio"; editable: true }) => {
   const { html } = buildDeck(markdown, { ...page, themeCss: () => "" });
   const slides = html.slice(html.indexOf(">", html.indexOf("<main")) + 1, html.indexOf("</main>"));
@@ -134,14 +138,105 @@ test("only text whose first line is a heading is taken for Markdown and left as 
   for (const text of ["## 标题\n**一**", "\n# 标题\n**一**", "#标题\n**一**", "一\n# 标题"]) assert.notEqual(plainMarkdown(text), text, text);
 });
 
+const BITS = ["*", "**", "_", "~", "~~", "`", "```", "---", "???", "<", ">", "<!--", "-->", "<!-- steps -->", ".class: a", "<b>", "</p>", "<A1>", "< 30", "a<b", "&", "&amp;", "&lt;", "&copy;", "&LT;", "&#169;", "[", "]", "[1]", "[附件]", "[[附件]]", "[[待补充: ", "[[TODO", "[[To confirm", "]]", "{{v:a", "{{src:", "{{chart:a}}", "{{total}}", "{{", "}}", "|", "\\", "#", "# ", "1. ", "1)", "- ", "+ ", "=", " ", "  ", "\t", "\u3000", "\n", "\n", "\n\n", "：", "。", "28,000", "3~5", "10*20", "a@example.com", "www.example.com/a_b", "https://example.com/a?x=1&y=2", "中文字", "Word", "😀", "!", "](", ")", "(", "\"", "'", "^", ":", "."];
+/** mulberry32, always from the same start */
+const randomFrom = (state: number) => (n: number) => { state = (state + 0x6d2b79f5) | 0; let t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n; };
+
 test("random plain text keeps every character", () => {
-  const BITS = ["*", "**", "_", "~", "~~", "`", "```", "---", "???", "<", ">", "<!--", "-->", "<!-- steps -->", ".class: a", "<b>", "</p>", "<A1>", "< 30", "a<b", "&", "&amp;", "&lt;", "&copy;", "&LT;", "&#169;", "[", "]", "[1]", "[附件]", "[[附件]]", "[[待补充: ", "[[TODO", "[[To confirm", "]]", "{{v:a", "{{src:", "{{chart:a}}", "{{total}}", "{{", "}}", "|", "\\", "#", "# ", "1. ", "1)", "- ", "+ ", "=", " ", "  ", "\t", "\u3000", "\n", "\n", "\n\n", "：", "。", "28,000", "3~5", "10*20", "a@example.com", "www.example.com/a_b", "https://example.com/a?x=1&y=2", "中文字", "Word", "😀", "!", "](", ")", "(", "\"", "'", "^", ":", "."];
-  // mulberry32, always from the same start
-  let state = 7;
-  const random = (n: number) => { state = (state + 0x6d2b79f5) | 0; let t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n; };
+  const random = randomFrom(7);
   for (let i = 0; i < 4000; i++) {
     const text = Array.from({ length: 1 + random(30) }, () => BITS[random(BITS.length)]).join("");
     const said = flat(text.split("\n").filter((line) => !/^---\s*$/.test(line)).join(""));
     if (said && !text.startsWith("# ")) everyCharacter(text, said);
   }
+});
+
+/** Pastes `text` at the "‸" of `box`, or over what stands between two of them; "‸" is in the result where the caret is. */
+function paste(box: string, text: string): string | null {
+  const [left, ...rest] = box.split("‸"), right = rest.at(-1)!;
+  const whole = rest.length > 1 ? left + rest.join("") : left + right;
+  const put = pastePlain(whole, left.length, whole.length - right.length, text);
+  return put && `${put.text.slice(0, put.caret)}‸${put.text.slice(put.caret)}`;
+}
+// the line before keeps a "---" at the beginning from opening the settings of the slides
+const both = (markdown: string) => [shown(`\n${markdown}`, { for: "readers" }), shown(`\n${markdown}`, { for: "studio", editable: true })];
+const REPORT = "价格*不含税，运费*另计\n型号 <b>，交期 30~45 天", IS = "价格*不含税，运费\\*另计\n\n型号 \\<b>，交期 30~45 天";
+const TABLE = "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |";
+
+/** Where it is pasted, what, what stands in the box then, and what a reader sees. */
+const PLACES: [name: string, box: string, text: string, want: string, sees: string][] = [
+  ["behind a title", "报价清单\n‸", REPORT, `报价清单\n\n${IS}‸`, "报价清单价格*不含税，运费*另计型号<b>，交期30~45天"],
+  ["over everything", "‸旧报价‸", REPORT, `${IS}‸`, "价格*不含税，运费*另计型号<b>，交期30~45天"],
+  ["over parts of three slides", "甲‸一\n\n---\n\n二\n\n---\n\n三‸乙", "*x*", "甲*x\\*‸乙", "甲*x*乙"],
+  ["a word in a line", "甲 ‸乙", "10*20 ", "甲 10*20 ‸乙", "甲10*20乙"],
+  ["a star where the line has one", "价格*不含税‸元", "，运费*另计", "价格*不含税，运费\\*另计‸元", "价格*不含税，运费*另计元"],
+  ["the end of a mark", "见 [[‸", "待补充: 甲]]", "见 [[&#24453;补充: 甲]]‸", "见[[待补充:甲]]"],
+  ["the inside of a mark", "见 [[‸]]", "待补充", "见 [[待补&#20805;‸]]", "见[[待补充]]"],
+  ["the end of a value", "{{‸", "v:a}}", "{{v:a}&#125;‸", "{{v:a}}"],
+  ["behind an address", "https://example.com/a‸", "_b", "https://example.com/a_b‸", "https://example.com/a_b"],
+  ["a tag behind an address", "https://example.com/a‸", "<b>*x*", "https://example.com/a \\<b>*x\\*‸", "https://example.com/a<b>*x*"],
+  ["a sign at the end of bold text", "**重点‸**说明", "（一）", "**重点（一）\u200b‸**说明", "重点（一）说明"],
+  ["a dash in a line", "- 甲‸", "- 乙", "- 甲- 乙‸", "甲-乙"],
+  ["a dash where a line begins", "‸甲", "- 乙", "\\- 乙‸甲", "-乙甲"],
+  ["a number where an item begins", "- ‸", "1. 乙", "- 1\\. 乙‸", "1.乙"],
+  ["the end of a number", "1‸", ". 甲", "1\\. 甲‸", "1.甲"],
+  ["lines into a line", "甲‸乙", "一\n二*x*\n三", "甲一\n\n二*x\\*\n\n三‸乙", "甲一二*x*三乙"],
+  ["a line with its end before another", "‸乙", "一\n", "一‸\n\n乙", "一乙"],
+  ["a line with its end into a line", "甲‸乙", "一\n", "甲一‸\n\n乙", "甲一乙"],
+  ["between two lines", "甲\n‸\n乙", "一", "甲\n\n一‸\n\n乙", "甲一乙"],
+  ["lines behind an item", "- 甲\n‸\n- 乙", "- 一\n二", "- 甲\n\n\\- 一\n\n二‸\n\n- 乙", "甲-一二乙"],
+  ["before code", "‸```\na*b*\n```", "一", "一‸\n\n```\na*b*\n```", "一a*b*"],
+  ["into a cell", TABLE.replace("1", "1‸"), "x|y\n**z**\n1. q", TABLE.replace("1", "1x\\|y<br>**z\\*\\*<br>1. q‸"), "ab1x|y**z**1.q234"],
+  ["into bold text in a cell", TABLE.replace("1", "**1**‸"), "一\n二", TABLE.replace("1", "**1**一<br>二‸"), "ab1一二234"],
+  ["behind a row", `${TABLE.replace("2 |", "2 |‸")}\n\n尾`, "x|y\n1. z", `${TABLE}\n\nx|y\n\n1\\. z‸\n\n尾`, "ab1234x|y1.z尾"],
+  ["before a table", `‸${TABLE}`, "x|y", `x|y‸\n\n${TABLE}`, "x|yab1234"],
+  ["--- on a line of its own", "甲\n‸", "---\n*乙*", "甲\n\n---\n\n*乙\\*‸", "甲*乙*"],
+  ["--- in a line", "甲‸乙", "---", "甲---‸乙", "甲---乙"],
+  ["into code", "甲 `a‸b` 乙", "*x*\n&lt;", "甲 `a*x* &lt;‸b` 乙", "甲a*x*&lt;b乙"],
+  ["into an address of a link", "[字](https://example.com/‸)", "a*b*", "[字](https://example.com/a*b*‸)", "字"],
+  ["beside a named address", "[1]: https://example.com\n\n见‸", " [1]", "[1]: https://example.com\n\n见 [1\\]‸", "见[1]"],
+];
+for (const [name, box, text, want, sees] of PLACES) test(`pasted: ${name}`, () => {
+  assert.equal(paste(box, text), want);
+  assert.deepEqual(both(want.replace("‸", "")), [sees, sees]);
+});
+
+test("pasted into one of the slides' marks it goes as it is", () => {
+  assert.equal(paste("{{src: a‸.pdf}}", "*b*"), "{{src: a*b*‸.pdf}}");
+  assert.equal(paste("[[待补充: ‸]]", "*b*"), "[[待补充: *b*‸]]");
+  assert.equal(paste("```\n‸\n```", "*b*"), null);
+  assert.equal(paste("甲\n‸", "# 标题\n**一**"), null, "a text that begins with a heading is Markdown");
+});
+
+test("what is pasted again and again looks the same every time", () => {
+  let box = "甲 *乙‸";
+  for (let n = 0; n < 4; n++) box = paste(box, "&amp;*x*")!;
+  assert.equal(box, `甲 *乙${"\\&amp;*x\\*".repeat(4)}‸`);
+  assert.deepEqual(both(box.replace("‸", "")), Array(2).fill(`甲*乙${"&amp;*x*".repeat(4)}`));
+});
+
+test("random text at a random place, or over a random part, of random slides: every character of it is shown, and what was there stays as it was", () => {
+  const INLINE = ["甲乙", "价格 10*20 cm", "**粗体**", "*斜*", "~~划~~", "`代码 a`", "[字](https://example.com/a)", "[[待补充: 名]]", "{{src: 表.xlsx}}", "https://example.com/a_b ", "见 [[", "一个 *", "word ", "，", "\\*星\\*", "&#91;[待补充: 子]]", "<A1>", " "];
+  const random = randomFrom(11), one = <T,>(all: T[]) => all[random(all.length)];
+  const line = () => Array.from({ length: 1 + random(4) }, () => one(INLINE)).join("");
+  const block = () => one([() => line(), () => `# ${line()}`, () => `${line()}\n${line()}`, () => `- ${line()}\n- ${line()}`, () => `1. ${line()}\n2. ${line()}`, () => `> ${line()}`, () => `| a | b |\n|---|---|\n| ${line()} | 2 |\n| 3 | ${line()} |`, () => "```\n甲 *a*\n```", () => "---", () => ""])();
+  // inside a mark a letter breaks it as well, and text goes in as it is
+  const MARKS = /\[\[待补充[^\]]*\]\]|\{\{[^}]*\}\}|\[字\]\([^)]*\)|`[^`\n]+`|```[^`]*```|\*+|~~|&#91;\[|\\\*|https:[\w/.]*|<A1>|\[\[|^[-|]+$|^\d\. |^- |^[>#] /gm;
+  const seen = new Set<string>();
+  for (let i = 0; i < 3000; i++) {
+    const box = Array.from({ length: 1 + random(4) }, block).join("\n\n"), text = Array.from({ length: 1 + random(one([4, 12])) }, () => one(BITS)).join("");
+    const from = random(box.length + 1), to = random(3) ? from : from + random(box.length - from + 1);
+    if (!text.trim() || text.startsWith("# ") || [...box.matchAll(MARKS)].some((m) => [from, to].some((at) => at > m.index && at < m.index + m[0].length))) continue;
+    seen.add(`${box}‸${from}‸${to}‸${text}`);
+    const left = box.slice(0, from), right = box.slice(to), markdown = pastePlain(box, from, to, text)?.text;
+    // into code it goes as it is
+    if (markdown === undefined) continue;
+    // what the slides show with a letter there, on the same line or on one of its own, or beside a table
+    const pasted = [text, text.replace(/^\s*---\s*$/gm, "")].map(flat), now = both(markdown);
+    const wants = ["Q", "\n\nQ\n\n", "Q\n\n", "\n\nQ"].map((letter) => both(left + letter.replace("Q", "\ue123") + right));
+    const was = both(left + right);
+    const fits = now.every((page, k) => pasted.some((said) => wants.some((w) => w[k].replace("\ue123", () => said) === page && w[k] !== page) || [...Array(page.length + 1).keys()].some((at) => page.startsWith(said, at) && page.slice(0, at) + page.slice(at + said.length) === was[k])));
+    assert.ok(fits, JSON.stringify({ left, right, text, markdown, now, was }));
+  }
+  assert.ok(seen.size > 1000, `${seen.size} different ones`);
 });

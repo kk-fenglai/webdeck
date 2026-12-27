@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
 import { decks, members, orgs, users } from "./db/schema";
-import { plainMarkdown } from "./slides/plain-text";
+import { pastePlain } from "./slides/plain-text";
 
 const deck = (title: string, terms = "Thirty days") => `# ${title}\n\nFirst words\n\n---\n\n## Terms\n\n${terms}\n`;
 
@@ -350,7 +350,7 @@ at("a page that goes while an input method composes in it leaves nothing that is
 at("another line of the slide is changed in the preview, saved and opened again, time after time: pasted signs neither grow nor change", async () => {
   const kept = "&#91;[待补充: 名字]]\n\n&#123;{src: 表.xlsx}}\n\nhttps://example.com/?a=1&amp;amp;b=2";
   const slide = (first: string, last: string) => `${first}\n\n${kept}\n\n${last}\n`;
-  const pasted = plainMarkdown("Oak\n[[待补充: 名字]]\n{{src: 表.xlsx}}\nhttps://example.com/?a=1&amp;b=2\nElm");
+  const pasted = pastePlain("", 0, 0, "Oak\n[[待补充: 名字]]\n{{src: 表.xlsx}}\nhttps://example.com/?a=1&amp;b=2\nElm")!.text;
   assert.equal(`${pasted}\n`, slide("Oak", "Elm"));
   let first = "Oak", last = "Elm";
   for (let round = 1; round <= 4; round++) {
