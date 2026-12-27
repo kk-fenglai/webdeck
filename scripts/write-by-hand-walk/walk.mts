@@ -432,11 +432,16 @@ async function places(phone: boolean) {
   };
   await step("behind a title", "ann", "zh", phone, async (d) => {
     const id = await seed("title");
-    await d.go(`/slides/${id}`); await d.write();
+    await d.go(`/slides/${id}`);
+    await d.copy(REPORT); await d.write();
     await d.page.keyboard.type("报价清单"); await d.page.keyboard.press("Enter");
-    const at = (await caret(d))[0] as number, all = `报价清单\n\n${IS}`;
+    const all = `报价清单\n\n${IS}`;
     await d.page.waitForTimeout(1_200);
-    await put(d, REPORT, at);
+    // what the box hears when another window comes in front, to copy from
+    await d.box.evaluate((e: Element) => { e.dispatchEvent(new FocusEvent("blur")); e.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); });
+    await d.page.waitForTimeout(300);
+    check("behind a title: the new line is still there", await d.box.inputValue() === "报价清单\n", await d.box.inputValue());
+    await d.paste();
     check("behind a title: every character is shown", await seen(d, `报价清单${REPORT}`), await d.slides());
     check("behind a title: the box", await d.box.inputValue() === all, await d.box.inputValue());
     check("behind a title: the caret is behind the paste", JSON.stringify(await caret(d)) === JSON.stringify([all.length, all.length, true]), await caret(d));
