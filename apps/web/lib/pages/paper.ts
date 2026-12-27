@@ -412,7 +412,7 @@ if(!known||was.replace(/\d/g,"")!==is.replace(/\d/g,""))fresh=true
 }
 function seen(e){var c=getComputedStyle(e);return c.display!=="none"&&c.visibility!=="hidden"}
 function look(list){
-var parts=new Map(),added=new Set();
+var parts=new Map(),added=new Set(),swept=new Set();
 function part(e,was,is){var p=parts.get(e)||["",""];p[0]+=was;p[1]+=is;parts.set(e,p)}
 list.forEach(function(m){each(m.addedNodes,function(n){added.add(n)})});
 list.forEach(function(m){
@@ -427,6 +427,7 @@ else if(e.localName==="img"&&/^src/.test(m.attributeName)){var now=e.getAttribut
 hidden.forEach(function(e){
 if(!e.isConnected||!seen(e))return;
 hidden.delete(e);part(e.parentElement,"",text(e));
+if(swept.has(e.parentElement))return;swept.add(e.parentElement);
 each(e.parentElement.children,function(x){if(!hidden.has(x)&&x!==e&&!seen(x)){hidden.add(x);part(e.parentElement,text(x),"")}})
 });
 parts.forEach(function(p,e){changed(e,p[0],p[1])})

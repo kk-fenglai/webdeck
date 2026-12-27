@@ -204,7 +204,7 @@ const COUNTDOWN = `<b id="hours">03</b>:<b id="seconds">59</b><script>var left=5
 /** Sayings that take turns: all are there and one is shown, or one part is written anew. */
 const shown = (ms: number) => `${SAYINGS.map((q, i) => `<div class="s${i ? "" : " on"}">${q}</div>`).join("")}<script>(function(){var n=0,s=document.querySelectorAll(".s");setInterval(function(){n++;s.forEach(function(x,i){x.classList.toggle("on",i===n%4)})},${ms})})()</script>`;
 const written = (ms: number) => `<div id="quote">${SAYINGS[0]}</div><script>(function(){var n=0,q=${JSON.stringify(SAYINGS)};setInterval(function(){n++;quote.innerHTML="<blockquote>"+q[n%4]+"</blockquote>"},${ms})})()</script>`;
-const TURNS: Record<string, string> = { "a clock": CLOCK, "a countdown": COUNTDOWN, "sayings, 3 s": shown(3000), "sayings, 6 s": written(6000), "a clock and sayings, 3 s": CLOCK + shown(3000), "a clock and sayings, 5 s": CLOCK + shown(5000), "a countdown and sayings, 4 s": COUNTDOWN + written(4000), "a table that is drawn row by row, 1 s": `<table><tbody id="rows"></tbody></table><script>var turn=0;setInterval(function(){turn++;rows.innerHTML="";for(var i=0;i<4;i++){var r=document.createElement("tr");rows.appendChild(r);r.innerHTML="<td>Price of number "+i+"</td><td>"+(100+turn)+"</td>"}},1000)</script>`, "logos that move up and a bar that turns": `<ul>${[0, 1, 2].map((i) => `<li>Logo of partner number ${i}</li>`).join("")}</ul><i id="bar" style="display:block">.</i><script>setInterval(function(){var u=document.querySelector("ul");u.appendChild(u.firstElementChild)},3000);(function f(){bar.style.transform="rotate("+performance.now()+"deg)";requestAnimationFrame(f)})()</script>` };
+const TURNS: Record<string, string> = { "a clock": CLOCK, "a countdown": COUNTDOWN, "sayings, 3 s": shown(3000), "sayings, 6 s": written(6000), "a clock and sayings, 3 s": CLOCK + shown(3000), "a clock and sayings, 5 s": CLOCK + shown(5000), "a countdown and sayings, 4 s": COUNTDOWN + written(4000), "six parts, three at a time, 4 s": `${Array.from({ length: 6 }, (_, i) => `<div class="s${i < 3 ? " on" : ""}">${`Part ${i} says a good deal about one of our clients. `.repeat(5)}</div>`).join("")}<script>(function(){var n=0,s=document.querySelectorAll(".s");setInterval(function(){n++;s.forEach(function(x,i){x.classList.toggle("on",(i<3)===(n%2===0))})},4000)})()</script>`, "a table that is drawn row by row, 1 s": `<table><tbody id="rows"></tbody></table><script>var turn=0;setInterval(function(){turn++;rows.innerHTML="";for(var i=0;i<4;i++){var r=document.createElement("tr");rows.appendChild(r);r.innerHTML="<td>Price of number "+i+"</td><td>"+(100+turn)+"</td>"}},1000)</script>`, "logos that move up and a bar that turns": `<ul>${[0, 1, 2].map((i) => `<li>Logo of partner number ${i}</li>`).join("")}</ul><i id="bar" style="display:block">.</i><script>setInterval(function(){var u=document.querySelector("ul");u.appendChild(u.firstElementChild)},3000);(function f(){bar.style.transform="rotate("+performance.now()+"deg)";requestAnimationFrame(f)})()</script>` };
 /** Printed too early, or while the page changes. What the page shows is on the paper, or the paper says that it is not whole; and then there is no less than a browser prints by itself. */
 export async function unfinished(browser: Browser): Promise<string[]> {
   const wrong: string[] = [], is = (what: string, got: unknown, want: unknown) => { if (String(got) !== String(want)) wrong.push(`${what}: ${got} instead of ${want}`); };
@@ -286,17 +286,33 @@ export async function unfinished(browser: Browser): Promise<string[]> {
   return wrong;
 }
 const page_ = (body: string) => page("", body);
-/** Three thousand rows put in one by one, by a script and at a key: with our code a reader waits about as long as without it, on a phone too. */
+/** Many rows put in one by one, by a script and at a key, and many that a button hides and shows: with our code a reader waits about as long as without it, on a phone too. */
 export async function quick(browser: Browser): Promise<string[]> {
   const html = page_(`<input id="note"><table><tbody id="rows"></tbody></table><script>function draw(){rows.innerHTML="";for(var i=0;i<3000;i++){var r=document.createElement("tr");r.innerHTML="<td>Customer number "+i+"</td><td>City</td><td>1,234.00</td>";rows.appendChild(r)}}note.oninput=draw</script>`), wrong: string[] = [];
+  const alone = (html: string) => pageDocument(html, () => null, { badges: false }).replace(/<script>\(function\(\)\{\s*var KEY=[^]*?<\/script>/, "");
+  // from the change to the next frame
+  const took = (page: Page, how: string) => page.frames()[1].evaluate(async (how) => { const t = performance.now(), w = window as unknown as { draw: () => void }; if (how === "at a key") document.getElementById("note")!.dispatchEvent(new InputEvent("input", { bubbles: true })); else if (how === "by a script") w.draw(); else document.getElementById(how)!.click(); await new Promise((r) => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); })); return performance.now() - t; }, how);
   for (const [who, device] of [["computer", null], ["phone", Object.values(PHONES)[0]]] as const) for (const how of ["by a script", "at a key"]) {
     const ms: number[] = [];
-    for (const doc of [undefined, pageDocument(html, () => null, { badges: false }).replace(/<script>\(function\(\)\{\s*var KEY=[^]*?<\/script>/, "")]) {
+    for (const doc of [undefined, alone(html)]) {
       const page = await openFree(device ? on(browser, device) : browser, html, undefined, doc); await page.waitForTimeout(400); let best = Infinity;
-      for (let i = 0; i < 4; i++) { best = Math.min(best, await page.frames()[1].evaluate(async (key) => { const t = performance.now(), w = window as unknown as { draw: () => void }; if (key) document.getElementById("note")!.dispatchEvent(new InputEvent("input", { bubbles: true })); else w.draw(); await new Promise((r) => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); })); return performance.now() - t; }, how === "at a key")); await page.waitForTimeout(60); }
+      for (let i = 0; i < 4; i++) { best = Math.min(best, await took(page, how)); await page.waitForTimeout(60); }
       ms.push(best); await page.close();
     }
     if (ms[0] > 2 * ms[1] + 20) wrong.push(`3000 rows ${how}, on a ${who}: ${Math.round(ms[0])} ms, and ${Math.round(ms[1])} without our code`);
+  }
+  for (const [who, device] of [["computer", null], ["computer, in a narrow window", COMPUTERS["a narrow window"]], ["phone", PHONES["a phone"]]] as const) for (const many of [1000, 3000]) {
+    const list = page_(`<style>.off{display:none}</style><button id="half">1</button><button id="other">2</button><button id="all">All</button><div id="list">${Array.from({ length: many }, (_, i) => `<p>Product number ${i}, 1,234.00</p>`).join("")}</div><script>function only(half){for(var i=0;i<list.children.length;i++)list.children[i].classList.toggle("off",half!==null&&i%2!==half)}half.onclick=function(){only(0)};other.onclick=function(){only(1)};all.onclick=function(){only(null)}</script>`);
+    const best: Record<string, number>[] = [];
+    for (const doc of [undefined, alone(list)]) {
+      const page = await openFree({ newPage: async (o) => { const p = await (device ? on(browser, device) : browser).newPage(o); await p.addInitScript(COPIES); return p; } }, list, undefined, doc), ms: Record<string, number> = { half: Infinity, other: Infinity, all: Infinity }; let copies = 0;
+      // the copy that is made after each press knows what is hidden
+      const copied = async () => { copies++; if (doc || who === "phone") await page.waitForTimeout(60); else await page.frames()[1].waitForFunction((n) => (window as unknown as { copies: number }).copies >= n, copies, { timeout: 15000 }); };
+      await copied();
+      for (let i = 0; i < 2; i++) for (const id of ["half", "other", "all"]) { ms[id] = Math.min(ms[id], await took(page, id)); await copied(); }
+      best.push(ms); await page.close();
+    }
+    for (const [id, what] of [["half", "hides half of them"], ["other", "shows the other half instead"], ["all", "shows them all again"]]) { const [now, without] = best.map((b) => Math.round(b[id])); if (now > 2 * without + 20) wrong.push(`${many} rows, a button ${what}, on a ${who}: ${now} ms, and ${without} without our code`); }
   }
   return wrong;
 }
