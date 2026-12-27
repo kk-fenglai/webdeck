@@ -22,6 +22,7 @@ export async function firefox(headless: boolean, port: number) {
     /** Runs `js` in the frame that `find` returns. */
     inFrame: async (find: string, js: string): Promise<any> => {
       await ask("POST", `${s}/frame`, { id: await ask("POST", `${s}/execute/sync`, { script: find, args: [] }) });
+      if (await ask("POST", `${s}/execute/sync`, { script: "return document.querySelectorAll('iframe').length", args: [] })) await ask("POST", `${s}/frame`, { id: 0 });
       try { return await ask("POST", `${s}/execute/sync`, { script: js, args: [] }); } finally { await ask("POST", `${s}/frame`, { id: null }); }
     },
     here: (): Promise<string> => ask("GET", `${s}/window`),

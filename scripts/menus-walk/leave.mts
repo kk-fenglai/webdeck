@@ -20,7 +20,8 @@ async function start(): Promise<Browser> {
   const name = (key: Key, shift?: boolean) => `${shift ? "Shift+" : ""}${key === "Tab" && who === "webkit" ? "Alt+" : ""}${key}`;
   return {
     open: (url) => page.goto(url), run: (js) => page.evaluate(`(() => { ${js} })()`), press: (key, shift) => page.keyboard.press(name(key, shift)), click: (x, y) => page.mouse.click(x, y, { delay: 80 }),
-    inFrame: async (find, js) => (await (await page.evaluateHandle(`(() => { ${find} })()`)).asElement().contentFrame()).evaluate(`(() => { ${js} })()`),
+    // the free page stands in a frame of the frame
+    inFrame: async (find, js) => { const f = await (await page.evaluateHandle(`(() => { ${find} })()`)).asElement().contentFrame(); return (f.childFrames()[0] ?? f).evaluate(`(() => { ${js} })()`); },
     cookies: async (all) => { await context.clearCookies(); await context.addCookies(Object.entries(all).map(([n, value]) => ({ name: n, value, url: SITE }))); }, end: () => browser.close(),
   };
 }
@@ -55,7 +56,7 @@ for (const [what, path] of [["slides", "/slides/s1"], ["free page", "/pages/p1"]
     check(`${at}: ${how}, the focus stays in the preview`, await focused(FRAME), await active());
     await pressed(how);
   };
-  // the free page runs no script, so a listener would never be called there; a <details> opens without one
+  // a <details> shows a press by itself
   const pressed = async (how: string) => {
     const page = what === "free page", read = () => b.inFrame(`return ${FRAME}`, page ? `return String(document.querySelector("details").open)` : `return document.documentElement.dataset.presses`);
     if (!page) await b.inFrame(`return ${FRAME}`, `document.documentElement.dataset.presses = "0"; document.addEventListener("pointerdown", () => { document.documentElement.dataset.presses = String(+document.documentElement.dataset.presses + 1); }, true)`);
