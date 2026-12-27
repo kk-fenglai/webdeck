@@ -6,6 +6,7 @@ import { migrated } from "./db/test-db";
 import { ACCESS, openTab } from "./test-studio";
 import test, { before } from "node:test";
 import assert from "node:assert/strict";
+import { buildDeck, decodeEntities } from "../../../packages/deck/src/markdown";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
 import { decks, deckVersions, members, orgs, users } from "./db/schema";
@@ -195,14 +196,21 @@ for (const how of ["Copy", "Cut"] as const) for (const line of ["\n", "\r\n"]) a
 at("a title is typed and the text pasted under it, then all of it is replaced: every character is kept, the caret is behind it, and undo takes one paste back", async () => {
   const s = await sits(), text = "价格*不含税，运费*另计\n型号 <b>，交期 30~45 天", is = "价格*不含税，运费\\*另计\n\n型号 \\<b>，交期 30~45 天";
   const caret = () => { const box = document.activeElement as unknown as { value: string; selectionStart: number; selectionEnd: number }; return [box.selectionStart, box.selectionEnd]; };
+  /** What a reader of the public page sees. */
+  const read = () => {
+    const { html } = buildDeck(s.value(), { for: "readers", themeCss: () => "" });
+    return html.slice(html.indexOf("<main"), html.indexOf("</main>")).replace(/<[^>]*>|\s/g, "").replace(/&#?\w+;/g, decodeEntities);
+  };
   await s.write();
   await s.types("报价清单\n");
-  assert.ok(await s.paste(text));
+  await s.paste(text);
+  assert.equal(read(), "报价清单价格*不含税，运费*另计型号<b>，交期30~45天");
   const titled = `报价清单\n\n${is}`;
   assert.equal(s.value(), titled);
   assert.deepEqual(caret(), [titled.length, titled.length]);
   await s.stored(`${titled}\n`);
-  assert.ok(await s.paste("新*报价*", 0, titled.length));
+  await s.paste("新*报价*", 0, titled.length);
+  assert.equal(read(), "新*报价*");
   assert.equal(s.value(), "新*报价\\*");
   await s.stored("新*报价\\*\n");
   await s.key("z");
