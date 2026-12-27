@@ -45,12 +45,14 @@ export function useFmt() {
   return useMemo(() => makeFmt(lang, timeZone), [lang, timeZone]);
 }
 
-export function LangSwitch({ className = "" }: { className?: string }) {
+/** `onSwitch` hears of a choice once this device has it. */
+export function LangSwitch({ className = "", onSwitch }: { className?: string; onSwitch?: (l: Lang) => void }) {
   const { lang, setLang } = useLang();
+  const choose = (l: Lang) => { setLang(l); onSwitch?.(l); };
   return (
     <div className={`lang ${className}`} role="group" aria-label={lang === "en" ? "Language" : "语言"}>
-      <button type="button" aria-pressed={lang === "en"} onClick={() => setLang("en")}>EN</button>
-      <button type="button" aria-pressed={lang === "zh"} onClick={() => setLang("zh")}>中文</button>
+      <button type="button" aria-pressed={lang === "en"} onClick={() => choose("en")}>EN</button>
+      <button type="button" aria-pressed={lang === "zh"} onClick={() => choose("zh")}>中文</button>
     </div>
   );
 }

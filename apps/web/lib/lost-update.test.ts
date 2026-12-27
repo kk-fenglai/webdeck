@@ -131,6 +131,10 @@ const CASES: Record<string, () => Promise<Editors>> = {
     const add = (who: string, en: string) => () => saves(who, () => knowledge.addTerm("org", "保温杯", { t_en: en }));
     return { first: add("a", "vacuum flask"), second: add("b", "thermos"), now: async () => JSON.stringify(await db.select().from(glossary)), words: ["vacuum flask", "thermos"] };
   },
+  async "one's own name, open in two windows"() {
+    const save = (now: string) => () => saves("a", () => account.updateProfile("org", { name: { was: "甲", now } }));
+    return { first: save("林薇"), second: save("李想"), now: async () => JSON.stringify(await db.select({ name: users.name }).from(users)), words: ["林薇", "李想"] };
+  },
 };
 
 /** A form as someone opened it: `one` and `other` are two of its fields, each with two values nobody has yet. */
@@ -166,7 +170,7 @@ const FORMS: Record<string, () => Promise<OpenForm>> = {
     return linkForm(id, (e) => pages.publishPage(id, SHOWN_IN, e));
   },
   async "company and brand"() {
-    return { save: (e) => settings.updateBrand("org", e), read: async () => fields.brandFields(await only(db.select().from(orgs))), one: ["companyName", "Kaiyue Ltd", "Kaiyue GmbH"], other: ["website", "https://kaiyue.example", "https://other.example"] };
+    return { save: (e) => settings.updateBrand("org", e), read: async () => fields.brandFields(await only(db.select().from(orgs))), one: ["companyName", "Kaiyue Ltd", "Kaiyue GmbH"], other: ["repeatNotifyMinutes", "30", "0"] };
   },
   async "company defaults"() {
     return { save: (e) => settings.saveDocDefaults("org", e), read: async () => fields.docDefaultFields(await only(db.select().from(orgs))), one: ["watermark", "on", ""], other: ["download", "edit", "download"] };
@@ -179,16 +183,11 @@ const FORMS: Record<string, () => Promise<OpenForm>> = {
     const [{ id }] = await db.insert(departments).values({ orgId: "org", name: "研发部" }).returning();
     return { save: (e) => depts.saveSpaceSettings("org", id, e), read: async () => fields.spaceFields(await only(db.select().from(spaceSettings).where(eq(spaceSettings.departmentId, id)))), one: ["defaultMemberLevel", "edit", "download"], other: ["allowDownload", "", "on"] };
   },
-  async "own profile"() {
-    return { save: (e) => account.updateProfile("org", e), read: async () => fields.profileFields(await only(db.select().from(users).where(eq(users.id, "a"))), await only(db.select().from(members).where(eq(members.userId, "a")))), one: ["name", "林薇", "林薇薇"], other: ["title", "Export Manager", "Sales Manager"] };
-  },
 };
 async function linkForm(id: string, save: OpenForm["save"]): Promise<OpenForm> {
   await actAs("a", () => save({}));
   return { save, read: async () => fields.linkFields(await only(db.select().from(publications).where(eq(publications.deckId, id))), SHOWN_IN), one: ["expiresAt", "2030-05-06", "2031-07-08"], other: ["requireEmail", "on", ""] };
 }
-/** One's own profile is open in two of one's own windows. */
-const second = (name: string) => (name === "own profile" ? "a" : "b");
 const answer = async (who: string, run: () => Promise<FormSaved>) => (await actAs(who, run)).value!;
 
 for (const [name, open] of Object.entries(FORMS)) {
@@ -196,7 +195,7 @@ for (const [name, open] of Object.entries(FORMS)) {
     const { save, read, one, other } = await open();
     const seen = await read();
     assert.ok((await answer("a", () => save({ [one[0]]: { was: seen[one[0]] ?? "", now: one[1] } }))).ok);
-    const saved = await answer(second(name), () => save({ [other[0]]: { was: seen[other[0]] ?? "", now: other[1] } }));
+    const saved = await answer("b", () => save({ [other[0]]: { was: seen[other[0]] ?? "", now: other[1] } }));
     const expected = { ...seen, [one[0]]: one[1], [other[0]]: other[1] };
     assert.deepEqual(await read(), expected);
     assert.ok(saved.ok);
@@ -214,22 +213,22 @@ for (const [name, open] of Object.entries(FORMS)) {
     const before = await read();
     const free = other.slice(1).find((v) => v !== before[other[0]])!;
     const both = { [field]: { was, now: mine }, [other[0]]: { was: before[other[0]] ?? "", now: free } };
-    const told = await answer(second(name), () => save(both));
+    const told = await answer("b", () => save(both));
     assert.ok(!told.ok);
     assert.deepEqual(told.theirs, { [field]: first });
     for (const lang of ["zh", "en"] as const) assert.notEqual(sentence(lang, told.error), sentence(lang, readMessage(null)));
     assert.deepEqual(await read(), before, "not even the field nobody else touched");
-    assert.ok((await answer(second(name), () => save({ ...both, [field]: { was: first, now: mine } }))).ok);
+    assert.ok((await answer("b", () => save({ ...both, [field]: { was: first, now: mine } }))).ok);
     assert.deepEqual(await read(), { ...before, [field]: mine, [other[0]]: free });
     // the answer was lost, so it is sent again
-    assert.ok((await answer(second(name), () => save({ ...both, [field]: { was: first, now: mine } }))).ok);
+    assert.ok((await answer("b", () => save({ ...both, [field]: { was: first, now: mine } }))).ok);
   });
 
   test(`${name}: what does not say what its fields said is refused and changes nothing`, async () => {
     const { save, read, one } = await open();
     const before = await read();
     for (const sent of [{ [one[0]]: one[1] }, form({ [one[0]]: one[1] }), "x", null]) {
-      const { value, to } = await actAs(second(name), () => save(sent as never));
+      const { value, to } = await actAs("b", () => save(sent as never));
       const told = value && !value.ok ? value.error : readMessage(to?.searchParams.get("error"));
       assert.equal(told.code, "form.outdated");
     }
@@ -459,8 +458,8 @@ const WRITERS: Record<string, Record<string, How>> = {
     saveSpaceSettings: { form: "department security" },
   },
   "app/(admin)/settings/account/actions.ts": {
-    setLanguage: { safe: one }, setPassword: { safe: "asks for the password it replaces" }, sendPasswordLink: { safe: "adds a link of its own" }, requestEmailChange: { safe: one }, cancelEmailChange: { safe: removes },
-    updateProfile: { form: "own profile" },
+    setLanguage: { safe: one }, rememberLanguage: { safe: one }, setPassword: { safe: "asks for the password it replaces" }, sendPasswordLink: { safe: "adds a link of its own" }, requestEmailChange: { safe: one }, cancelEmailChange: { safe: removes },
+    updateProfile: { case: "one's own name, open in two windows" },
   },
   "app/(admin)/settings/token-actions.ts": { createApiToken: { safe: own }, revokeApiToken: { safe: removes } },
   "app/(admin)/settings/balance/actions.ts": { setMonthlyAlert: { safe: one } },

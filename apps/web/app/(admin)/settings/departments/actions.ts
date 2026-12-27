@@ -81,7 +81,7 @@ export async function setDepartmentMember(space: string, departmentId: string, u
   revalidatePath(PAGE);
 }
 
-/** The space's security settings; reports in the department can only be stricter than these. */
+/** The space's security settings. Org admins only. */
 export async function saveSpaceSettings(space: string, departmentId: string, edits: Edits): Promise<FormSaved> {
   const m = await requireSpaceAdmin(space);
   const saved = await saveForm(async (tx) => {

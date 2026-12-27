@@ -4,7 +4,7 @@ import { Share2 } from "lucide-react";
 import { useLang, useT } from "@/components/i18n";
 import { Dialog } from "@/components/studio/dialog";
 import { can } from "@/lib/slides/permissions-core";
-import { grantableLevels, LEVEL_NAMES, type InheritedRow } from "@/lib/slides/sharing";
+import { grantableLevels, LEVEL_NAMES, levelSays, type InheritedRow } from "@/lib/slides/sharing";
 import type { DocDefaults, Level, SpaceSettings } from "@/lib/slides/types";
 import { grant, loadShare, revoke, searchCollaborators, setVisibility, type ActionResult, type Principal, type ShareState, type Visibility } from "@/app/(admin)/slides/actions";
 import { sentence, type Message } from "@/lib/i18n/errors";
@@ -93,7 +93,7 @@ function ShareBody({ deckId, access }: { deckId: string; access: ReportAccess })
             {levels.map((l) => <option key={l} value={l}>{t(LEVEL_NAMES[l])}</option>)}
           </select>
         </div>
-        {!canAdd && <p className="text-muted">{t("你没有添加协作者的权限。")}</p>}
+        <p className="text-muted">{t(canAdd ? levelSays(newLevel, ctx) : "你没有添加协作者的权限。")}</p>
         {shown.length > 0 && (
           <ul className="rounded-2xl border border-line">
             {shown.map((r) => (
