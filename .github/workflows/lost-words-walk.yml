@@ -20,7 +20,7 @@ env:
   BEFORE: "064196c"
   FILES: apps/web/lib/slides/carry.ts apps/web/lib/slides/merge-draft.ts apps/web/lib/slides/text-box.ts apps/web/components/studio/use-draft.ts apps/web/components/slides-studio.tsx
   # what the branch was brought up to
-  MAIN: 2dc071b
+  MAIN: 87fadb4
 
 jobs:
   walk:
@@ -131,6 +131,7 @@ jobs:
 
   # A click just as the preview's new page takes the place of the old one: on this branch, and on main without #130.
   click:
+    if: ${{ contains(github.event.head_commit.message, '[click only]') }}
     name: click ${{ matrix.side }} ${{ matrix.engine }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20

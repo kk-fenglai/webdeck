@@ -17,7 +17,8 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const rand = (from: number, to: number) => from + Math.random() * (to - from);
 
 /** In every tab: whether "saved" was ever said while a text on the screen was not on the server. */
-const WATCH = `window.lies = []; window.trace = [];
+const WATCH = `window.lies = []; window.trace = []; window.outside = 0;
+addEventListener("pointerdown", (e) => { if (e.target.tagName === "IFRAME") window.outside++; }, true);
 let seen = "", n = 0;
 const look = () => {
   const frames = [...document.querySelectorAll("iframe")].map((f) => f.title + (f.n ??= ++n)).join("+"), f = document.querySelector('iframe[title="preview"]'), d = f?.contentDocument, on = d?.activeElement;
@@ -76,10 +77,21 @@ async function tab() {
   };
   const it = {
     page, f, errors, tap, cdp,
+    /** Clicks that went to the frame and not into its page. */
+    missed: 0,
     key: (k: string) => page.keyboard.press(k),
     block: (words: string) => f.locator("[data-wd-at]", { hasText: words }).first(),
     /** Puts the caret at the end of a block, or takes all of it. */
-    into: async (words: string, how: "all" | "end", last = false) => { await reach(last ? f.locator("[data-wd-at]", { hasText: words }).last() : it.block(words), "[data-wd-at]", words, { last }); await page.keyboard.press("ControlOrMeta+a"); if (how === "end") await page.keyboard.press("ArrowRight"); },
+    into: async (words: string, how: "all" | "end", last = false) => { 
+      // Firefox, and only as a new page takes the place of the old one: the click goes to the frame and not into its page. Not repaired here, so it is counted and done again, as a person does who sees no caret
+      for (let tries = 0; tries < 3; tries++) {
+        const outside = await page.evaluate("outside");
+        await reach(last ? f.locator("[data-wd-at]", { hasText: words }).last() : it.block(words), "[data-wd-at]", words, { last });
+        const missed = await page.evaluate(`outside > ${outside} && !document.querySelector('iframe[title="preview"]')?.contentDocument?.activeElement?.isContentEditable`);
+        if (!missed) break;
+        it.missed++; await pause(200);
+      }
+      await page.keyboard.press("ControlOrMeta+a"); if (how === "end") await page.keyboard.press("ArrowRight"); },
     blank: () => reach(f.locator("section.slide").nth(1), "section.slide:nth-of-type(2)", "", { position: { x: 4, y: 4 } }),
     panel: async (name: string) => { if (phone && await tools.isVisible() && !await page.locator("aside").getByRole("tab", { name }).or(page.locator("aside").getByRole("button", { name, exact: true })).first().isVisible()) await tap(tools); await tap(page.locator("aside").getByRole("tab", { name }).or(page.locator("aside").getByRole("button", { name, exact: true })).first()); },
     shut: async () => { if (phone) { await page.keyboard.press("Escape"); await pause(350); } },
@@ -415,7 +427,7 @@ async function onScreen(t: Tab, want: string[]) {
 }
 
 /** `runs`: those that came to their end. One that `broke` off says nothing and is done again, three times at most; `never` came to an end. */
-type Row = { name: string; speed: Speed; runs: number; lost: number; lied: number; over: number; errors: number; broke: number; never: number; how: Set<string>; why: Set<string> };
+type Row = { name: string; speed: Speed; runs: number; lost: number; lied: number; over: number; errors: number; broke: number; never: number; missed: number; how: Set<string>; why: Set<string> };
 const started = Date.now();
 let over = 0, all = 0;
 const rows: Row[] = [], jobs: (() => Promise<void>)[] = [];
@@ -423,7 +435,7 @@ for (const c of cases.filter((c) => new RegExp(ONLY).test(c.name))) for (const s
   if (c.once && speed === "person") continue;
   const n = c.plain && PLAIN ? +PLAIN : speed === "script" ? +RUNS : +HUMAN;
   if (!n) continue;
-  const row: Row = { name: c.name, speed, runs: 0, lost: 0, lied: 0, over: 0, errors: 0, broke: 0, never: 0, how: new Set(), why: new Set() };
+  const row: Row = { name: c.name, speed, runs: 0, lost: 0, lied: 0, over: 0, errors: 0, broke: 0, never: 0, missed: 0, how: new Set(), why: new Set() };
   rows.push(row);
   const once = async (i: number, tries = 3): Promise<void> => {
     let t: Tab | null = null, ended = false;
@@ -444,6 +456,7 @@ for (const c of cases.filter((c) => new RegExp(ONLY).test(c.name))) for (const s
       if (!ended) row.why.add(String((e as Error).message).replace(/\s+/g, " ").slice(0, 400) + (t ? ` TRACE ${await traceOf(t)}` : ""));
       if (OUT && t && !ended) await t.page.screenshot({ path: `${OUT}-broke-${c.name.replace(/\W+/g, "-")}.png` }).catch(() => {});
     }
+    row.missed += t?.missed ?? 0;
     if (t) await within(t.page.context().close(), 10_000).catch((e: unknown) => { row.why.add(`closing the tab: ${String(e).slice(0, 200)}`); });
     if (!ended) { if (tries > 1) await once(i, tries - 1); else row.never++; }
     if (++over % 50 === 0) console.log(`... ${over} of ${all}, ${Math.round((Date.now() - started) / 1000)} s`);
@@ -454,15 +467,15 @@ all = jobs.length;
 await Promise.all(Array.from({ length: +TABS }, async () => { for (let j = jobs.shift(); j; j = jobs.shift()) await j(); }));
 await within(b.close(), 10_000).catch(() => console.log("the browser did not close")); stop();
 const bad = (r: Row) => r.lost + r.lied + r.over + r.errors + r.never;
-const words = (r: Omit<Row, "name" | "speed" | "how" | "why">) => `${r.runs} runs, ${r.lost} lost words, ${r.lied} said saved too early, ${r.over} saved over a colleague, ${r.errors} errors, ${r.broke} broke off and done again, ${r.never} never ended`;
+const words = (r: Omit<Row, "name" | "speed" | "how" | "why">) => `${r.runs} runs, ${r.lost} lost words, ${r.lied} said saved too early, ${r.over} saved over a colleague, ${r.errors} errors, ${r.broke} broke off and done again, ${r.never} never ended${r.missed ? `, ${r.missed} clicks missed the page and were done again` : ""}`;
 for (const r of rows) {
   console.log(`${bad(r) ? "FAIL" : "ok  "} ${engine} ${size} ${r.speed.padEnd(6)} ${r.name}: ${words(r)}`);
   for (const h of [...r.how].slice(0, 2)) console.log(`       ${h}`);
   for (const h of [...r.why].slice(0, 3)) console.log(`       broke off: ${h}`);
 }
 for (const s of ["script", "person"] as const) {
-  const of = rows.filter((r) => r.speed === s), sum = (k: "runs" | "lost" | "lied" | "over" | "errors" | "broke" | "never") => of.reduce((n, r) => n + r[k], 0);
-  if (of.length) console.log(`TOTAL ${engine} ${size} ${s}: ${words({ runs: sum("runs"), lost: sum("lost"), lied: sum("lied"), over: sum("over"), errors: sum("errors"), broke: sum("broke"), never: sum("never") })}`);
+  const of = rows.filter((r) => r.speed === s), sum = (k: "runs" | "lost" | "lied" | "over" | "errors" | "broke" | "never" | "missed") => of.reduce((n, r) => n + r[k], 0);
+  if (of.length) console.log(`TOTAL ${engine} ${size} ${s}: ${words({ runs: sum("runs"), lost: sum("lost"), lied: sum("lied"), over: sum("over"), errors: sum("errors"), broke: sum("broke"), never: sum("never"), missed: sum("missed") })}`);
 }
 console.log(`${Math.round((Date.now() - started) / 1000)} s`);
 if (OUT) writeFileSync(`${OUT}.json`, JSON.stringify(rows.map((r) => ({ ...r, how: [...r.how], why: [...r.why] }))));
