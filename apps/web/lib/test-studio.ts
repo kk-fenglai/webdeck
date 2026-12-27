@@ -159,7 +159,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
   const isSlide = (n: Node) => /^(第 \d+ 页|Slide \d+)$/.test(String(n.props["aria-label"]));
   const box = () => find("the box", (n) => n.tagName === "TEXTAREA" && !isSlide(n));
   return {
-    project, asked, alerts, requests, answers, replies, session, local, router, does,
+    project, asked, alerts, requests, answers, replies, session, local, router, does, button,
     /** How often the server read the page again. */
     reads: () => reads, entries: () => entries.length, search: () => entries[at].search,
     text: () => body.textContent, box: () => box().props.value as string,
