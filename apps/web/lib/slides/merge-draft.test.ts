@@ -110,7 +110,13 @@ test("2000 random decks where one side adds or removes a slide are never put tog
 });
 
 /** The text with the edit in it; null when the person is to be asked. */
-const put = (before: string, after: string, now: string) => { const edited = editOver(before, after, now); return "merged" in edited ? edited.merged : null; };
+const put = (before: string, after: string, now: string) => {
+  const edited = editOver(before, after, now);
+  if ("merged" in edited) return edited.merged;
+  // both wrote the same: nothing to ask
+  if (edited.mine !== now) assert.ok("conflict" in mergeDrafts(madeFrom(now, edited), edited.mine, now), "nobody is asked");
+  return null;
+};
 
 test("an edit made in a page that shows an older text goes into the newer one, and nothing of either is lost", () => {
   const typed = deck(["# 一", "## 二甲", "## 三"]);
@@ -119,6 +125,7 @@ test("an edit made in a page that shows an older text goes into the newer one, a
     ["another slide changed", ["# 一乙", "## 二", "## 三丙"], ["# 一乙", "## 二甲", "## 三丙"]],
     ["slides added on both sides", ["# 零", "# 一", "## 二", "## 三", "## 四"], ["# 零", "# 一", "## 二甲", "## 三", "## 四"]],
   ] as [string, string[], string[]][]) assert.equal(put(deck(BASE), typed, deck(now)), deck(want), what);
+  assert.equal(put(deck(BASE), deck(BASE), deck(["# 一", "## 二", "## 全新"])), deck(["# 一", "## 二", "## 全新"]), "nothing was edited");
   assert.equal(put(deck(BASE), typed, deck(["# 一乙", ...BASE.slice(1)], FRONT)), deck(["# 一乙", "## 二甲", "## 三"], FRONT));
 });
 
