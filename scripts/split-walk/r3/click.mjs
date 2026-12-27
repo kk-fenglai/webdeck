@@ -1,0 +1,6 @@
+import {launch,open,sleep,doc,paras} from './lib.mjs';
+// what the reader asks for, at once or 1.5 s later, beside a clock: how long the paper has the old words without the line
+const clock=`<b id="c">12:00:00</b><script>setInterval(()=>c.textContent=new Date().toTimeString().slice(0,8),1000)</script>`;
+const b=await launch(),v=process.argv[2];await Promise.all([0,1500].flatMap(wait=>[9,12,15,18].map(async t=>{const p=await open(b,v,doc(`${clock}<button id="k" onclick="setTimeout(()=>{v.textContent='Your price is ninety';window.at=performance.now()},${wait})">x</button><p id="v">Asking for it now...</p>${paras(20)}`));await sleep(t*1000);const f=p.doc();await f.locator('#k').click();const L=[];
+ for(let i=0;i<70;i++){const line=await p.evaluate(()=>![...document.head.querySelectorAll('style')].some(s=>/^@page.*#wd-unfinished\{display:none\}/.test(s.textContent)));const el=await f.$('iframe[data-wd-paper=ready]');const x=await(await el?.contentFrame())?.evaluate(()=>document.getElementById('v')?.textContent).catch(()=>null);const at=await f.evaluate(()=>window.at?Math.round(performance.now()-at):null);if(at!==null&&!line&&x?.startsWith('Asking'))L.push(at);await sleep(60)}
+ console.log('N',v,`answer ${wait} ms after a click at ${t} s: old words without the line until`,L.at(-1)??'never','ms');await p.close()})));await b.close();process.exit(0)
