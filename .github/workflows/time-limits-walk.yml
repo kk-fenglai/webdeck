@@ -1,0 +1,86 @@
+# Temporary: the PDF export, translating and product cards when a service does not answer. The limit for the AI is 15 s here.
+name: time-limits-walk
+
+on:
+  push:
+    branches: [walk/time-limits]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: time-limits-walk
+  cancel-in-progress: true
+
+env:
+  TZ: UTC
+  NEXT_TELEMETRY_DISABLED: 1
+  TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
+
+jobs:
+  walk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: walk, POSTGRES_PASSWORD: walk, POSTGRES_DB: walk }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://walk:walk@127.0.0.1:5432/walk
+      AUTH_SECRET: only-for-this-test
+      AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      OPENAI_API_KEY: made-up
+      OPENAI_BASE_URL: http://127.0.0.1:3482/v1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: build
+        run: |
+          (sudo apt-get install -y -q fonts-noto-cjk poppler-utils && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
+          (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
+          node packages/deck/scripts/gen-runtime.mjs
+          sed -i 's/TURN_BUDGET_MS = 280_000/TURN_BUDGET_MS = 15_000/' apps/web/lib/time-budget.ts
+          grep -q 'TURN_BUDGET_MS = 15_000' apps/web/lib/time-budget.ts
+          (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
+          wait $browser || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+      - name: the PDF with the deployed route's own browser and files, font services as they are
+        run: npm run check:pdf -w web
+      - name: the font services stop answering
+        run: |
+          sudo nohup "$(which node)" scripts/time-limits-walk/silent.mjs > "$RUNNER_TEMP/silent.txt" 2>&1 &
+          printf '127.0.0.2 fonts.googleapis.com\n127.0.0.2 fonts.gstatic.com\n' | sudo tee -a /etc/hosts > /dev/null
+          sleep 1; code=0; curl -s -m 3 https://fonts.googleapis.com/ || code=$?; test "$code" = 28
+      - name: the same PDF without them
+        run: npm run check:pdf -w web
+      - name: server
+        run: |
+          # the server's browser has no Chinese font of its own, like the deployed one
+          printf '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig><dir>/usr/share/fonts/truetype/dejavu</dir><dir>/usr/share/fonts/truetype/liberation</dir><cachedir>/tmp/fc</cachedir></fontconfig>' > "$RUNNER_TEMP/fonts.conf"
+          nohup node scripts/time-limits-walk/ai.mjs > "$RUNNER_TEMP/ai.txt" 2>&1 &
+          export CHROMIUM_PATH="$(node -p 'require("playwright-core").chromium.executablePath()')"
+          (cd apps/web && FONTCONFIG_FILE="$RUNNER_TEMP/fonts.conf" nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
+          node --import tsx scripts/time-limits-walk/seed.mts
+          curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
+      - name: the walk
+        run: |
+          failed=0; all="zh-desktop zh-phone en-desktop en-phone"
+          for c in $all; do node --import tsx scripts/time-limits-walk/walk.mts $c > "$RUNNER_TEMP/walk-$c.txt" 2>&1 & done
+          wait
+          cat "$RUNNER_TEMP"/walk-*.txt
+          for c in $all; do grep -q "expected 17, ran 17, passed 17" "$RUNNER_TEMP/walk-$c.txt" || failed=1; done
+          sleep 6
+          if pgrep -fa 'chrom.*--headless'; then echo "FAIL a browser is still running"; failed=1; else echo "ok no browser is left"; fi
+          cat "$RUNNER_TEMP/ai.txt"; tail -1 "$RUNNER_TEMP/silent.txt"
+          exit $failed
+      - name: server log
+        if: failure()
+        run: tail -n 40 "$RUNNER_TEMP/next.txt" "$RUNNER_TEMP/ai.txt" || true
