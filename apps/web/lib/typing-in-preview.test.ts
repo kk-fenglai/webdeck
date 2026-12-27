@@ -23,13 +23,14 @@ before(async () => {
 type Handler = (e: object) => void;
 type Tab = Awaited<ReturnType<typeof openTab>>;
 
-/** What a loaded page of the preview does, with the title as its one block. */
-function pageOf(title: string, source: string) {
+/** What a loaded page of the preview does, with the title as its one block; `mark`: one of the slides' own marks behind the title. */
+function pageOf(title: string, source: string, mark = "") {
   const on = new Map<string, Handler[]>(), overAll = new Map<string, Handler[]>(), start = source.indexOf(title);
   const hear = (all: typeof on) => (type: string, f: Handler) => void all.set(type, [...(all.get(type) ?? []), f]);
   const el = (): object => ({ appendChild: (child: object) => child, addEventListener() {}, contains: () => false, style: {}, classList: { add() {}, remove() {}, toggle() {} } });
-  const words = { nodeType: 3, textContent: title }, at = { wdAt: `${start}:${start + title.length}` };
-  const block: Record<string, unknown> = { nodeType: 1, tagName: "H1", dataset: at, childNodes: [words], isContentEditable: true, isConnected: true, removeAttribute() {}, closest: (s: string) => (s.includes("data-wd-at") ? block : null) };
+  const words = { nodeType: 3, textContent: title }, at = { wdAt: `${start}:${start + title.length + mark.length}` };
+  const chip = { nodeType: 1, tagName: "SPAN", textContent: "what it shows", childNodes: [], getAttribute: (name: string) => (name === "data-wd-raw" ? mark : null) };
+  const block: Record<string, unknown> = { nodeType: 1, tagName: "H1", dataset: at, childNodes: mark ? [words, chip] : [words], isContentEditable: true, isConnected: true, removeAttribute() {}, closest: (s: string) => (s.includes("data-wd-at") ? block : null) };
   const document = { ...el(), URL: "about:srcdoc", activeElement: null as object | null, head: el(), body: el(), documentElement: { classList: { remove() {}, toggle() {} } }, fonts: { addEventListener() {} }, createElement: el, getElementById: () => null, querySelectorAll: (s: string) => (s === "[data-wd-at]" ? [block] : []), addEventListener: hear(on) };
   const win = { document, webdeck: { mode: "present", index: 1, total: 2, go() {}, unfit: () => [] }, addEventListener: hear(overAll), requestAnimationFrame() {}, getSelection: () => null };
   const say = (type: string, more: object = {}) => on.get(type)?.forEach((f) => f({ target: block, relatedTarget: null, ...more }));
@@ -361,5 +362,20 @@ at("another line of the slide is changed in the preview, saved and opened again,
       await says(tab, "Saved");
       assert.equal(await saved(), slide(first, last), `round ${round}, the ${line} line`);
     }
+  }
+});
+
+for (const mark of ["[[待补充: 名字]]", "{{src: 表.xlsx}}", "{{v:q1}}"]) at(`words are typed beside ${mark}, and the same is typed as words: the mark is saved as it was, the words as words`, async () => {
+  const source = deck(`Oak ${mark}`), tab = await opens("", source);
+  await tab.view("Slides");
+  await tab.does(() => wait(170));
+  const f = tab.frames().at(-1)!, page = pageOf("Oak ", source, mark);
+  Object.assign(f, { contentWindow: page.win, contentDocument: page.document });
+  await tab.does(() => f.heard.get("webdeck:boot")!.forEach((g) => g({})));
+  await tab.does(page.enter);
+  for (const [typed, written] of [["Oak tree ", "Oak tree "], [`Oak ${mark} `, `Oak ${mark.startsWith("[") ? "&#91;\\[待补充: 名字\\]\\]" : `&#123;${mark.slice(1)}`} `]]) {
+    await tab.does(() => page.puts(typed));
+    await says(tab, "Saved");
+    assert.equal(await saved(), deck(`${written}${mark}`));
   }
 });

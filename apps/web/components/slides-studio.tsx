@@ -188,6 +188,7 @@ export function SlidesStudio(props: StudioProps) {
   const abort = useRef<AbortController | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const textBox = useRef<HTMLTextAreaElement>(null);
+  const takenFromBox = useRef("");
   /** An input method began over a selection, which its text will take the place of. */
   const overSelection = useRef(false);
 
@@ -358,10 +359,11 @@ export function SlidesStudio(props: StudioProps) {
     el.focus();
     showCaret(el, caret);
   };
-  /** Plain text pasted onto a slide with nothing on it keeps every character. */
+  const takeFromBox = ({ currentTarget: el }: ClipboardEvent<HTMLTextAreaElement>) => { takenFromBox.current = el.value.slice(el.selectionStart, el.selectionEnd); };
+  /** Plain text pasted onto a slide with nothing on it keeps every character. What was taken from the box has its signs already. */
   const pasteInBox = (e: ClipboardEvent<HTMLTextAreaElement>) => {
     const el = e.currentTarget, { selectionStart: at, value } = el, text = e.clipboardData.getData("text/plain");
-    if (el.readOnly || at !== el.selectionEnd || !text.trim() || !onBlankSlide(value, at)) return;
+    if (el.readOnly || at !== el.selectionEnd || !text.trim() || !onBlankSlide(value, at) || text.replace(/\r\n?/g, "\n") === takenFromBox.current) return;
     e.preventDefault();
     const put = plainMarkdown(text);
     putInBox(el, { text: value.slice(0, at) + put + value.slice(at), caret: at + put.length });
@@ -686,7 +688,7 @@ export function SlidesStudio(props: StudioProps) {
       </div>
       {whyRefused && <div className="px-4 pb-2 lg:hidden"><WhyNot why={whyRefused} onClose={() => setRefusedWay(null)} /></div>}
       <textarea ref={textBox} value={boxText(typed, slides, target)} onChange={(e) => editSlide(e.target, e.nativeEvent as InputEvent)} onKeyDown={keyInBox}
-        onPaste={pasteInBox} placeholder={slides.length ? undefined : t("在这里写，或粘贴写好的文字。")}
+        onCopy={takeFromBox} onCut={takeFromBox} onPaste={pasteInBox} placeholder={slides.length ? undefined : t("在这里写，或粘贴写好的文字。")}
         onCompositionStart={(e) => { overSelection.current = e.currentTarget.selectionStart !== e.currentTarget.selectionEnd; setTyped(startComposing(markdown, typed, target)); }} onCompositionEnd={(e) => composed(e.currentTarget)} onBlur={(e) => leaveBox(e.currentTarget)}
         readOnly={!editable || replacing || (locked && !typed)} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
         className="min-h-[240px] flex-1 resize-none border-y border-line bg-background px-4 py-3 text-sm leading-[1.6] tabular-nums outline-none" />

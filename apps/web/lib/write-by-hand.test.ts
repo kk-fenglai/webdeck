@@ -60,10 +60,17 @@ async function sits(lang: Lang = "zh", { markdown = "", messages = [] as StudioM
         const box = at(caret), start = box.selectionStart;
         call("onPaste", box, { clipboardData: { getData: () => text }, preventDefault() { taken = true; } });
         if (taken) return;
-        const next = box.value.slice(0, start) + text + box.value.slice(start);
+        const next = box.value.slice(0, start) + text.replace(/\r\n?/g, "\n") + box.value.slice(start);
         call("onChange", Object.assign(box, { value: next, selectionStart: start + text.length }), { nativeEvent: { inputType: "insertFromPaste", data: null, isComposing: false } });
       });
       return taken;
+    },
+    /** Copies or cuts the first letters of the box, `length` of them; returns them. */
+    takes: async (how: "Copy" | "Cut", length: number) => {
+      const box = Object.assign(at(0), { selectionEnd: length }), text = box.value.slice(0, length);
+      await tab.does(() => (box.props[`on${how}`] as ((e: object) => void) | undefined)?.(event(box)));
+      if (how === "Cut") await tab.does(() => call("onChange", Object.assign(box, { value: box.value.slice(length), selectionStart: 0, selectionEnd: 0 }), { nativeEvent: { inputType: "deleteByCut", data: null, isComposing: false } }));
+      return text;
     },
     composes: (text: string) => tab.does(() => { const box = at(); call("onCompositionStart", box); call("onChange", Object.assign(box, { value: box.value + text }), { nativeEvent: { inputType: "insertCompositionText", isComposing: true } }); }),
     composed: (text: string) => tab.does(() => call("onCompositionEnd", Object.assign(at(), { value: text, selectionStart: text.length }))),
@@ -164,6 +171,23 @@ at("other lines are changed in the box, saved and opened again, time after time:
     first += "*丙";
     await s.stored(`${first}\n\n${kept}\n\n${last}\n`);
   }
+});
+
+for (const how of ["Copy", "Cut"] as const) for (const line of ["\n", "\r\n"]) at(`${how}, ${JSON.stringify(line)}: what was taken from the box goes onto a new slide as it is, and text from elsewhere still keeps its characters`, async () => {
+  const s = await sits();
+  await s.write();
+  await s.paste(`${PLAIN}\nA&amp;B`);
+  const first = s.value();
+  const text = await s.takes(how, first.length);
+  assert.equal(text, first);
+  if (how === "Copy") await s.tab.press(WORDS.zh.more);
+  assert.equal(await s.paste(text.replaceAll("\n", line)), false);
+  const both = how === "Copy" ? `${first}\n\n---\n\n${first}` : first;
+  assert.equal(s.value(), both);
+  await s.stored(`${both}\n`);
+  await s.tab.press(WORDS.zh.more);
+  assert.ok(await s.paste("A&amp;B"));
+  await s.stored(`${both}\n\n---\n\nA\\&amp;B\n`);
 });
 
 at("a paste over selected text, or into a box that cannot be written in, is left to the browser", async () => {
