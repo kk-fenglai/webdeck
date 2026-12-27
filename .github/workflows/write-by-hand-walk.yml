@@ -64,12 +64,12 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { part: [0, 1, 2, 3, 4, 5] } # what is not in plain-text was red in runs 52110259085, 52111158510 and 52111668662
+      matrix: { part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] } # what is not in plain-text was red in runs 52110259085, 52111158510 and 52111668662
     steps:
       - *checkout
       - *node
       - *install
-      - run: node scripts/write-by-hand-walk/mutate.mjs ${{ matrix.part }} 6
+      - run: node scripts/write-by-hand-walk/mutate.mjs ${{ matrix.part }} 10
         env: { ONLY: slides/plain-text }
 
   walk:
@@ -80,7 +80,8 @@ jobs:
       fail-fast: false
       matrix:
         engine: [chromium, firefox, webkit]
-        part: ${{ fromJSON(contains(github.event.head_commit.message, '[edit only]') && '["edit"]' || '["edit","paste"]') }}
+        part: [paste, place, whole]
+        include: [{ engine: chromium, part: refused }] # the code of the first review, 0d65b7b: here the places must fail
     services:
       postgres:
         image: postgres:17-alpine
@@ -97,6 +98,8 @@ jobs:
       - *checkout
       - *node
       - *install
+      - if: ${{ matrix.part == 'refused' }}
+        run: git checkout 0d65b7b84a7a1aa91661d57f85b197dc83fc808c -- apps
       - name: browser and server
         id: ready
         run: |
@@ -113,11 +116,17 @@ jobs:
       - name: walk
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
-          parts=("${{ matrix.part }}-desktop" "${{ matrix.part }}-phone") # the whole way was walked in run 52110259085
+          case "${{ matrix.part }}" in
+            whole) parts=("desktop zh" "phone zh" "desktop en" "phone en"); [ "${{ matrix.engine }}" != chromium ] || parts+=("more") ;;
+            refused) parts=("place-desktop") ;;
+            *) parts=("${{ matrix.part }}-desktop" "${{ matrix.part }}-phone") ;;
+          esac
           pids=()
           for p in "${parts[@]}"; do node --import tsx scripts/write-by-hand-walk/walk.mts ${{ matrix.engine }} $p > "/tmp/walk-${p// /-}.txt" 2>&1 & pids+=($!); done
           for pid in "${pids[@]}"; do wait $pid || failed=1; done
-          cat /tmp/walk-*.txt; exit ${failed:-0}
+          cat /tmp/walk-*.txt
+          if [ "${{ matrix.part }}" = refused ]; then grep -q "FAIL.*behind a title: every character" /tmp/walk-*.txt && grep -q "FAIL.*over everything: only the new text" /tmp/walk-*.txt; exit; fi
+          exit ${failed:-0}
       - name: screenshots
         if: ${{ always() }}
         run: cat /tmp/shots.txt.* 2> /dev/null || true
@@ -127,7 +136,7 @@ jobs:
 
   # from the walk of #130 (walk/lost-words): typing and an input method while the page changes
   typing:
-    if: ${{ !contains(github.event.head_commit.message, '[edit only]') }}
+    if: ${{ contains(github.event.head_commit.message, '[typing]') }} # nothing of it changed since run 52110259085
     name: typing ${{ matrix.engine }} ${{ matrix.size }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20

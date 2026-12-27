@@ -403,7 +403,110 @@ async function edits(phone: boolean) {
   });
 }
 
-if (size.startsWith("edit")) await edits(size.endsWith("phone")); else if (size.startsWith("paste")) await pastes(size.endsWith("phone")); else if (size === "more") await more(); else await path(language, size === "phone");
+/** Text from elsewhere pasted where there are words already: the box, the preview, what is saved, undo, the public page. */
+async function places(phone: boolean) {
+  const REPORT = "价格*不含税，运费*另计\n型号 <b>，交期 30~45 天\n1. 规格 10*20*30 cm", IS = "价格*不含税，运费\\*另计\n\n型号 \\<b>，交期 30~45 天\n\n1\\. 规格 10*20*30 cm";
+  const seen = (d: Device, text: string) => until(async () => flat((await d.slides()).join("")) === flat(text), 8_000);
+  const way = async (d: Device, name: string, keys: string) => { if (phone) await d.tools.getByRole("button", { name, exact: true }).click(); else await d.page.keyboard.press(keys); };
+  const caret = (d: Device) => d.box.evaluate((e: HTMLTextAreaElement) => [e.selectionStart, e.selectionEnd, document.activeElement === e]);
+  /** Copying takes the caret out of the box; it is put back to where it was. */
+  const put = async (d: Device, text: string, from: number, to = from) => {
+    await d.copy(text);
+    await d.box.evaluate((e: HTMLTextAreaElement, [a, b]: number[]) => { e.focus(); e.setSelectionRange(a, b); }, [from, to]);
+    await d.paste();
+  };
+  const isSaved = (d: Device, id: string, text: string) => until(async () => (await saved(id)).trim() === text.trim());
+  const publicPage = async (d: Device, id: string, text: string, shot: string) => {
+    await d.closeTools();
+    await d.page.locator("header").getByRole("button", { name: d.w.publish, exact: true }).click();
+    await d.page.locator("dialog[open]").getByRole("button", { name: d.w.publish, exact: true }).click();
+    const link = async () => (await db.select().from(publications).where(eq(publications.deckId, id)))[0];
+    check(`${shot}: it can be published`, await until(async () => !!await link()));
+    const guest = await browser.newContext(d.screen), reader = await guest.newPage();
+    await reader.goto(`${SITE}/p/${(await link()).slug}`, { waitUntil: "load" });
+    let now = "";
+    const read = async () => (now = flat((await Promise.all(reader.frames().map((f: any) => f.evaluate(() => [...document.querySelectorAll(".slide")].map((s) => (s as HTMLElement).innerText).join("")).catch(() => "")))).join(""))) === flat(text);
+    check(`${shot}: the public page shows every character`, await until(read), now);
+    await d.shot(`${shot}-public`, reader);
+    await guest.close();
+  };
+  await step("behind a title", "ann", "zh", phone, async (d) => {
+    const id = await seed("title");
+    await d.go(`/slides/${id}`); await d.write();
+    await d.page.keyboard.type("报价清单"); await d.page.keyboard.press("Enter");
+    const at = (await caret(d))[0] as number, all = `报价清单\n\n${IS}`;
+    await d.page.waitForTimeout(1_200);
+    await put(d, REPORT, at);
+    check("behind a title: every character is shown", await seen(d, `报价清单${REPORT}`), await d.slides());
+    check("behind a title: the box", await d.box.inputValue() === all, await d.box.inputValue());
+    check("behind a title: the caret is behind the paste", JSON.stringify(await caret(d)) === JSON.stringify([all.length, all.length, true]), await caret(d));
+    check("behind a title: it is saved", await isSaved(d, id, all), await saved(id));
+    await d.shot("title-box");
+    await way(d, d.w.undo, "Control+z");
+    check("behind a title: one undo takes back the paste and no more", await until(async () => await d.box.inputValue() === "报价清单\n") && await seen(d, "报价清单"), await d.box.inputValue());
+    await way(d, d.w.redo, "Control+Shift+z");
+    check("behind a title: redo brings it back", await until(async () => await d.box.inputValue() === all) && await isSaved(d, id, all), [await d.box.inputValue(), await saved(id)]);
+    await publicPage(d, id, `报价清单${REPORT}`, "title");
+  });
+  await step("over everything", "ann", "zh", phone, async (d) => {
+    const id = await seed("over");
+    await d.go(`/slides/${id}`); await d.write();
+    await d.page.keyboard.type("旧报价");
+    await d.page.waitForTimeout(1_200);
+    await d.copy(REPORT);
+    await caretAt(d, 0);
+    await d.page.keyboard.press("Control+a");
+    await d.paste();
+    check("over everything: only the new text is there, every character", await seen(d, REPORT) && await d.box.inputValue() === IS && await isSaved(d, id, IS), [await d.box.inputValue(), await d.slides(), await saved(id)]);
+    await way(d, d.w.undo, "Control+z");
+    check("over everything: one undo brings the old text back", await until(async () => await d.box.inputValue() === "旧报价") && await seen(d, "旧报价"), await d.box.inputValue());
+    await way(d, d.w.redo, "Control+Shift+z");
+    check("over everything: redo", await until(async () => await d.box.inputValue() === IS) && await isSaved(d, id, IS), await d.box.inputValue());
+    await publicPage(d, id, REPORT, "over");
+  });
+  await step("into what is there", "ann", "zh", phone, async (d) => {
+    let box = "一个 * 在行中间\n\n- 甲\n- 丁\n\n| 名称 | 尺寸 |\n|---|---|\n| 牌子 | 大 |\n| 帽子 | 小 |\n\n**粗体** 和 [[待补充: 名字]]";
+    const id = await seed("into", { markdown: `${box}\n` });
+    await d.go(`/slides/${id}?tab=text`); await d.openTools();
+    check("into: the box has the slide", await until(async () => await d.box.inputValue() === box), await d.box.inputValue());
+    const count = () => Promise.all(d.page.frames().slice(1).map((f: any) => f.evaluate(() => ["li", "tr", "td", "strong", ".wd-todo"].map((n) => document.querySelectorAll(`.slide ${n}`).length).join()).catch(() => ""))).then((all) => all.join(""));
+    let all = "一个 * 在行中间甲丁名称尺寸牌子大帽子小粗体和名字";
+    await until(async () => (await count()).startsWith("2,3,4,1,"));
+    const was = await count(), start = flat((await d.slides()).join(""));
+    note("what the marks look like in the preview", start);
+    all = start;
+    for (const [name, behind, text, is, after, shown] of [
+      ["a line", "一个 * 在", "10*20 cm 的", "10*20 cm 的", "一个*在", "10*20cm的"],
+      ["an item", "- 甲", "- <b>乙", "- \\<b>乙", "甲", "-<b>乙"],
+      ["a cell", "| 大", "，60*40\n*含*边|框", "，60*40<br>*含\\*边\\|框", "牌子大", "，60*40*含*边|框"],
+    ] as const) {
+      const at = box.indexOf(behind) + behind.length;
+      await put(d, text, at);
+      const now = box.slice(0, at) + is + box.slice(at);
+      all = all.replace(after, () => after + shown);
+      check(`into ${name}: every character is shown and the rest is as it was`, await seen(d, all), [await d.slides(), all]);
+      check(`into ${name}: the box, the caret and what is saved`, await d.box.inputValue() === now && (await caret(d))[0] === at + is.length && await isSaved(d, id, now), [await d.box.inputValue(), now, await caret(d)]);
+      check(`into ${name}: items, rows, bold words and marks are the same`, await count() === was, [await count(), was]);
+      if (name === "a line") {
+        await way(d, d.w.undo, "Control+z");
+        check(`into ${name}: undo`, await until(async () => await d.box.inputValue() === box), await d.box.inputValue());
+        await way(d, d.w.redo, "Control+Shift+z");
+        check(`into ${name}: redo`, await until(async () => await d.box.inputValue() === now), await d.box.inputValue());
+      }
+      box = now;
+      await d.page.waitForTimeout(1_200);
+    }
+    await d.shot("into-box");
+    await d.closeTools(); await d.shot("into-preview"); await d.openTools();
+    const gone = box.indexOf("\n\n**粗体**");
+    await d.box.evaluate((e: HTMLTextAreaElement, a: number) => { e.focus(); e.setSelectionRange(a, e.value.length); }, gone);
+    await d.page.keyboard.press("Delete");
+    await isSaved(d, id, box.slice(0, gone));
+    await publicPage(d, id, all.slice(0, all.indexOf("粗体")), "into");
+  });
+}
+
+if (size.startsWith("place")) await places(size.endsWith("phone")); else if (size.startsWith("edit")) await edits(size.endsWith("phone")); else if (size.startsWith("paste")) await pastes(size.endsWith("phone")); else if (size === "more") await more(); else await path(language, size === "phone");
 await browser.close();
 console.log(`TOTAL ${part}: ran ${ran}, passed ${passed}, broke off ${broke}`);
 process.exit(ran && ran === passed && !broke ? 0 : 1);
