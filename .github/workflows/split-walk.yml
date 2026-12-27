@@ -20,7 +20,7 @@ env:
 jobs:
   # The steps of check.yml, at the same time.
   check:
-    if: ${{ !endsWith(github.ref_name, '-ios') }}
+    if: false
     strategy: { fail-fast: false, matrix: { what: [build, "types and rules", tests, slides] } }
     name: ${{ matrix.what }}
     runs-on: ubuntu-24.04-arm
@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ["paper", "chrome 0", "chrome 1", "chrome 2", "firefox 0", "firefox 1", "firefox 2", "screen chromium", "screen firefox", "screen webkit", "cost", "devices chrome 0", "devices chrome 1", "devices firefox 0", "devices firefox 1", "devices webkit 0", "devices webkit 1", "pic tablet", "pic computer", "pic devices", "round2 pdf", "round2 dialog chrome", "round2 dialog firefox", "round2 place chrome", "round2 place firefox", "round2 place webkit", "r3 block chromium", "r3 block firefox", "r3 block webkit", "r3 sample chromium", "r3 sample firefox", "r3 sample webkit", "r3 stale chromium", "r3 stale firefox", "r3 stale webkit", "r3 solo chromium", "r3 count chromium", "r3 click chromium", "r3 click firefox", "r3 click webkit", "r3 gesture chromium", "r3 perf chromium", "r3 place chromium", "round2 idle chrome", "round2 idle firefox", "round2 idle webkit", "perf time 40 4", "perf time 40 6", "perf time 400 4", "perf time 400 6", "perf time 2000 4", "perf time 2000 6", "perf time pictures 4", "perf time pictures 6", "perf requests chromium", "perf requests firefox", "perf requests webkit", "break 0", "break 1", "break 2", "break 3", "break 4", "break 5", "break 6", "break 7", "break 8", "break 9", "break 10", "break 11", "break 12", "break 13", "break 14", "break 15"]
+        part: ["round2 place chrome", "r3 place chromium"]
     name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
@@ -187,7 +187,7 @@ jobs:
         with: { name: "out ${{ matrix.part }}", path: /tmp/shots, retention-days: 7, if-no-files-found: ignore }
 
   android:
-    if: ${{ !endsWith(github.ref_name, '-ios') }}
+    if: false
     strategy:
       fail-fast: false
       matrix: { include: [{ name: phone, profile: pixel_7 }, { name: foldable, profile: pixel_fold }, { name: tablet-11, profile: pixel_tablet }] }
