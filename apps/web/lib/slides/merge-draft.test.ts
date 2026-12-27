@@ -174,6 +174,7 @@ test("somebody wrote the same words in another place: the edit is not put there"
     ["the only line that says it is changed, and one that says it is added", (l: string) => ["设备A", l, "交货"], ["设备A", "- 三年保修", "新设备", "- 一年保修", "交货"]],
     ["the line goes, and another device gets it", (l: string) => ["设备A", l, "设备B", "- 两年保修", "尾"], ["设备A", "设备B", "- 一年保修", "尾"]],
     ["of two that say the same the other one now stands as this one did", (l: string) => ["甲", "- 一年保修", "乙", "丙", l, "乙"], ["丙", "- 一年保修", "乙", "丙改", "- 一年保修", "乙"]],
+    ["one device goes, and the other gets its name", (l: string) => ["# 条款", "设备A", "- 一年保修", "设备B", l, "尾"], ["# 条款", "设备B", "- 一年保修", "尾"]],
     ["the line is changed to other words, and written again above them", (l: string) => ["# 条款", l, "尾"], ["# 条款", "- 一年保修", "- 终身维护", "尾"]],
   ] as [string, (l: string) => string[], string[]][]) assert.equal(put(list(page("- 一年保修")), list(page(`- 一年保修${TERMS}`)), list(now)), null, what);
 });

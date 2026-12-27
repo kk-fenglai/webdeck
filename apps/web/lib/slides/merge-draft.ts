@@ -51,7 +51,6 @@ function slideNow(was: string[], is: string[], at: number): number | null {
 /** An edit made in a page that still shows `before` while the slides say `now`: puts that edit into `now`, in its slide or, when it is not certain which that is, in the whole text. */
 export function editOver(before: string, after: string, now: string): Edited {
   if (before === now) return { merged: after };
-  if (before === after) return { merged: now };
   const [b, a, n] = [before, after, now].map(reportSlides);
   const changed = a.length === b.length ? b.flatMap((slide, i) => (slide !== a[i] ? [i] : [])) : [];
   const at = changed.length === 1 ? changed[0] : null, to = at === null ? null : slideNow(b, n, at);
