@@ -175,6 +175,7 @@ const PLACES: [name: string, box: string, text: string, want: string, sees: stri
   ["the end of a value", "{{‸", "v:a}}", "{{v:a}&#125;‸", "{{v:a}}"],
   ["behind an address", "https://example.com/a‸", "_b", "https://example.com/a_b‸", "https://example.com/a_b"],
   ["a tag behind an address", "https://example.com/a‸", "<b>*x*", "https://example.com/a \\<b>*x\\*‸", "https://example.com/a<b>*x*"],
+  ["between an address and a mark", "https://example.com/a‸~~划~~", "1. 甲~~|", "https://example.com/a 1\\. 甲\\~\\~|‸~~划~~", "https://example.com/a1.甲~~|划"],
   ["a sign at the end of bold text", "**重点‸**说明", "（一）", "**重点（一）\u200b‸**说明", "重点（一）说明"],
   ["a dash in a line", "- 甲‸", "- 乙", "- 甲- 乙‸", "甲-乙"],
   ["a dash where a line begins", "‸甲", "- 乙", "\\- 乙‸甲", "-乙甲"],
@@ -194,6 +195,11 @@ const PLACES: [name: string, box: string, text: string, want: string, sees: stri
   ["--- in a line", "甲‸乙", "---", "甲---‸乙", "甲---乙"],
   ["into code", "甲 `a‸b` 乙", "*x*\n&lt;", "甲 `a*x* &lt;‸b` 乙", "甲a*x*&lt;b乙"],
   ["into an address of a link", "[字](https://example.com/‸)", "a*b*", "[字](https://example.com/a*b*‸)", "字"],
+  ["a value into an address of a link", "[字](https://example.com/‸)", "{{v:a}}", "[字](https://example.com/{{v:a}}‸)", "字"],
+  ["the end of a link", "[字](https://example.com/‸", ")", "[字](https://example.com/ \\)‸", "[字](https://example.com/)"],
+  ["a sign behind slanted text", "_斜_‸", "（一）", "_斜_（一）‸", "斜（一）"],
+  ["below an item, over an empty line", "- 甲\n\n      ‸", "*x*", "- 甲\n\n      *x*‸", "甲*x*"],
+  ["lines before a line right below another", "甲\n‸乙", "一\n二", "甲\n\n一\n\n二‸乙", "甲一二乙"],
   ["beside a named address", "[1]: https://example.com\n\n见‸", " [1]", "[1]: https://example.com\n\n见 [1\\]‸", "见[1]"],
 ];
 for (const [name, box, text, want, sees] of PLACES) test(`pasted: ${name}`, () => {
