@@ -90,7 +90,7 @@ for (const lang of ["zh", "en"] as const) at(`${lang}: the empty preview says on
   for (const words of [w.wide, w.phone]) assert.ok(s.tab.text().includes(words), words);
   assert.ok(w.phone.includes(w.tools) && has(s, w.tools), "the button is called what the words call it");
   await s.write();
-  assert.equal(document.activeElement, s.tab.slideBox());
+  assert.ok(document.activeElement === (s.tab.slideBox() as unknown));
   assert.equal(s.tab.slideBox().props.placeholder, w.hint);
   assert.ok(s.tab.text().includes(w.marks));
   assert.equal(s.tab.attr(w.tools, "aria-expanded"), true, "on a phone the panels are a drawer, and it opens");
@@ -149,7 +149,7 @@ at("a paste between two slides selects the slide it made", async () => {
 at("the words for a new slide make one: behind the caret, or at the end when the box was left", async () => {
   const s = await sits("en", { markdown: "# 甲\n", search: "?tab=text" });
   await s.tab.press(WORDS.en.more);
-  assert.equal(document.activeElement, s.tab.slideBox(), "one can type at once");
+  assert.ok(document.activeElement === (s.tab.slideBox() as unknown), "one can type at once");
   await s.types("乙");
   await s.stored("# 甲\n\n---\n\n乙\n");
   s.at("# 甲".length);
