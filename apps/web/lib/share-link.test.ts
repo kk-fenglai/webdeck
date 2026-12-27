@@ -1,7 +1,7 @@
 // Someone who wants to send a page to a customer opens "Share", and has the link there or a way to the window that makes
 // it. The real studios, in the tab of ./test-studio; below, what the server gives them, on a real database.
 import { actAs } from "./test-session";
-import { ACCESS, openTab, type Kind, type Project } from "./test-studio";
+import { ACCESS, openTab, type Kind, type Project, type Tab } from "./test-studio";
 import { migrated } from "./db/test-db";
 import test, { before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -102,7 +102,13 @@ const urlsIn = (node: unknown): string[] => {
   return props ? [...(props.url ? [props.url] : []), ...urlsIn(props.children)] : [];
 };
 /** Lin's share window, as the server answers it. */
-const opened = async (kind: Kind) => (await actAs("lin", () => shared(kind))).value!;
+const opened = async (kind: Kind) => (await actAs("lin", async () => {
+  const tab = await shared(kind);
+  await answered(tab, () => /Company admins/.test(tab.text()));
+  return tab;
+})).value!;
+/** The database takes longer than the tab waits. */
+const answered = async (tab: Tab, there: () => boolean) => { for (let i = 0; i < 200 && !there(); i++) await tab.does(() => {}); };
 
 for (const kind of ["slides", "page"] as const) {
   test(`${kind}: the studio gets the link of the publish window, and somebody who may not open that window does not get it at all`, async () => {
@@ -135,8 +141,9 @@ for (const kind of ["slides", "page"] as const) {
       await more();
       const tab = await opened(kind);
       assert.equal(tab.attr("Whole company", "aria-checked"), true);
-      await actAs("lin", () => tab.press("Private"));
-      assert.equal(tab.attr("Private", "aria-checked"), true);
+      const chosen = () => tab.attr("Private", "aria-checked") === true;
+      await actAs("lin", async () => { await tab.press("Private"); await answered(tab, chosen); });
+      assert.ok(chosen());
       assert.equal(await read(), "private");
     }
     await space(kind, false);
