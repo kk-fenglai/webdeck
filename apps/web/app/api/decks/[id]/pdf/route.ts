@@ -11,6 +11,7 @@ import { CONTINUED } from "@/lib/slides/pdf-client";
 import { pictureLoader } from "@/lib/slides/pictures";
 import { logFailure } from "@/lib/errors";
 import { msg, type Refused } from "@/lib/i18n/errors";
+import { deadline, PDF_BUDGET_MS } from "@/lib/time-budget";
 
 export const maxDuration = 60;
 export const dynamic = "force-dynamic";
@@ -21,6 +22,7 @@ export const dynamic = "force-dynamic";
  * names under the charts. A header names the slides that took more than one page.
  */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const signal = deadline(PDF_BUDGET_MS, Date.now());
   const { id } = await ctx.params;
   const m = await requireProject(id);
   if (!m || m.deck.kind === "page") return NextResponse.json({ error: msg("slides.missing") } satisfies Refused, { status: 404 });
@@ -35,7 +37,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const started = Date.now();
   let made: Awaited<ReturnType<typeof renderPdf>>;
   try {
-    made = await renderPdf(sealSlides(html, newNonce()), pictureLoader());
+    made = await renderPdf(sealSlides(html, newNonce()), pictureLoader(), signal);
   } catch (e) {
     logFailure("pdf export", e, { deck: deck.id, ms: Date.now() - started });
     return NextResponse.json({ error: msg("pdf.failed") } satisfies Refused, { status: 500 });

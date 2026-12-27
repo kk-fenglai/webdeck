@@ -6,6 +6,7 @@ import { knowledgeFiles, productCards, type CardSource, type CardSpecs, type Pag
 import { addUsage, structured, MOCK, logRun, describeAiError, type Usage } from "./client";
 import { ExtractedCards, type ExtractedCardT } from "./schemas";
 import { cleanText, msg } from "@/lib/i18n/errors";
+import { deadline, TURN_BUDGET_MS } from "@/lib/time-budget";
 import { internalWords, isInternalName } from "@/lib/knowledge/internal";
 import { inProgress, stageOf } from "@/lib/knowledge/progress";
 import { COL, firstValue, headerRow, headerText, internalColumns, isName, modelColumns, withoutBrackets } from "@/lib/knowledge/table-header";
@@ -35,14 +36,18 @@ export const takeFile = (orgId: string, fileId: string, how: "first" | "again" |
   return { file, kept };
 });
 
-/** Extracts a file that was just added. */
-export async function extractNewFile(orgId: string, fileId: string) {
+/** Extracts a file that was just added, by a request that began at `requestedAt`. */
+export async function extractNewFile(orgId: string, fileId: string, requestedAt: number) {
   const run = await takeFile(orgId, fileId, "first");
-  if (run) await extractCardsForFile(run);
+  if (run) await extractCardsForFile(run, requestedAt);
 }
 
-/** Extracts the cards of a file taken with takeFile. Once someone else has taken or deleted the file, it writes nothing there. */
-export async function extractCardsForFile({ file, kept }: Run) {
+/**
+ * Extracts the cards of a file taken with takeFile. Once someone else has taken or deleted the file, it writes nothing there.
+ * This runs in after(), whose time the request has already spent a part of: `requestedAt` is when that began, unless
+ * taking the file was the first it did.
+ */
+export async function extractCardsForFile({ file, kept }: Run, requestedAt = file.updatedAt.getTime()) {
   const fileId = file.id;
   // set when the file was taken, and by nobody until it is done or taken again
   const stillMine = and(eq(knowledgeFiles.id, fileId), eq(knowledgeFiles.status, "extracting"), eq(knowledgeFiles.updatedAt, file.updatedAt));
@@ -56,7 +61,7 @@ export async function extractCardsForFile({ file, kept }: Run) {
     else if (file.kind === "image") cards = [];
     else if (MOCK) ({ cards, skipped } = withoutInternal(mockCards(file.pages), kept));
     else {
-      const r = await extractWithModel(file, kept);
+      const r = await extractWithModel(file, kept, deadline(TURN_BUDGET_MS, requestedAt));
       cards = r.cards; usage = r.usage;
       skipped = r.skipped;
     }
@@ -84,7 +89,7 @@ Rules
 - Keep the catalogue's language for names and specs (Chinese stays Chinese, English stays English).
 - Prefer at most 40 cards per call; if there are more, pick the ones with the richest data and mention the rest in notes.`;
 
-async function extractWithModel(file: KFile, kept: string[]) {
+async function extractWithModel(file: KFile, kept: string[], signal: AbortSignal) {
   const chunks = chunkPages(file.pages, 60_000);
   const all: ExtractedCardT[] = [], skipped: string[] = [];
   const asked = kept.length ? `\n\nThe company has asked for these fields although they look internal. Put each in specs under exactly this name: ${JSON.stringify(kept)}` : "";
@@ -92,7 +97,7 @@ async function extractWithModel(file: KFile, kept: string[]) {
   for (const chunk of chunks) {
     const doc = chunk.map((p) => `<page n="${p.page}"${p.label ? ` label="${p.label}"` : ""}>\n${p.text}\n</page>`).join("\n\n") + asked;
     const { parsed, usage } = await structured(ExtractedCards, {
-      name: "product_cards", maxTokens: 16000, system: SYSTEM,
+      name: "product_cards", maxTokens: 16000, system: SYSTEM, signal,
       user: `File: ${file.name} (${file.kind})\n\n${doc}\n\nExtract the product cards.`,
     });
     all.push(...parsed.cards);

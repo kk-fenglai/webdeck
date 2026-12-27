@@ -66,7 +66,7 @@ const KINDS: Record<"slides" | "page", () => Promise<Made>> = {
     const [row] = await db.insert(decks).values({ orgId: who.org.id, ownerId: who.user.id, kind: "slides", title: "Offer", lang: "en", markdown: "# Before" }).returning();
     const turn = async (before?: () => Promise<unknown>, answerText = "<slide>\n# MARK-slide\n</slide><reply>MARK-reply</reply>") => runTurn({
       deck: (await stored(row.id)).deck, org: who.org, userId: who.user.id, turnId: "m", message: "MARK-request", slideIndex: null, uiLang: "zh", slides: ["# Before"], page: true,
-      stored: [], data: { values: {}, charts: {} }, sources: [], mayAsk: true,
+      stored: [], data: { values: {}, charts: {} }, sources: [], mayAsk: true, signal: new AbortController().signal,
     }, { stream: async function* () { yield answerText; await before?.(); yield end; }, save: saveTurn, reply: saveReply, log: logRun, cards: async () => [], whyNotStart: async () => null, charge: async () => null });
     assert.equal((await turn()).status, "saved");
     return { id: row.id, turn };

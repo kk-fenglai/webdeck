@@ -76,7 +76,7 @@ export async function runTurn(o: {
   data: DeckData; sources: SourceFile[];
   /** Whether the AI may answer with a question instead of a page; without it such a turn fails, with the answer as the reason. */
   mayAsk: boolean;
-  signal?: AbortSignal; onEvent?: (ev: TurnEvent) => void;
+  signal: AbortSignal; onEvent?: (ev: TurnEvent) => void;
 }, io: TurnIo = defaultIo): Promise<TurnOutcome> {
   const { deck, org, userId, message, turnId, slideIndex, signal } = o;
   const cost = noCost();
@@ -123,7 +123,7 @@ export async function runTurn(o: {
         instruction: message, reply: { earlier, uiLang: o.uiLang }, markdown, data: o.data,
         slideIndex, sources: o.sources, knowledge, repair, signal,
       })) {
-        if (signal?.aborted) break;
+        if (signal.aborted) break;
         if (typeof part === "string") {
           chars += part.length;
           const refused = take(parser.push(part));
@@ -147,9 +147,9 @@ export async function runTurn(o: {
         break;
       }
     } catch (e) {
-      if (!signal?.aborted) end = { kind: "failed", message: describeAiError(e, { stage: repair ? `slides-${repair.kind}` : "slides", deck: deck.id, afterMs: Date.now() - started, chars }) };
+      if (!signal.aborted) end = { kind: "failed", message: describeAiError(e, { stage: repair ? `slides-${repair.kind}` : "slides", deck: deck.id, afterMs: Date.now() - started, chars }) };
     }
-    if (signal?.aborted) end = { kind: "aborted" };
+    if (signal.aborted) end = { kind: "aborted" };
     end ??= { kind: "failed", message: msg("ai.interrupted") };
     await log({ ...(knowledge.cards.length ? { cards: knowledge.cards.length } : {}), ...(repair ? { attempt: draft.calls + 1, repair: repair.kind } : {}) }, {
       usage, durationMs: Date.now() - started,
@@ -173,9 +173,9 @@ export async function runTurn(o: {
     do {
       last = draft.last = await attempt(repair);
       draft.calls++;
-      repair = signal?.aborted ? null : nextRepair(draft);
+      repair = signal.aborted ? null : nextRepair(draft);
     } while (repair);
-    if (signal?.aborted || last.kind === "aborted") return { status: "aborted" };
+    if (signal.aborted || last.kind === "aborted") return { status: "aborted" };
     if (last.kind !== "complete") return { status: "failed", message: endReason(last) };
     const asked = !draft.slides.some((s) => s.trim()) && !draft.values.length && !draft.charts.length ? draft.reply : "";
     if (asked && !o.mayAsk) {

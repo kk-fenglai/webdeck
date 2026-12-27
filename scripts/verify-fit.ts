@@ -10,7 +10,7 @@ import { createRequire } from "node:module";
 import type { Page } from "playwright-core";
 import { buildDeck, getTheme, type DeckData } from "../packages/deck/src/index.ts";
 import { protectHtml } from "../apps/web/lib/slides/sharing.ts";
-import { exported, inColour, inFrame, unclicked, PAPER, paper } from "./verify-fit-paper.ts";
+import { exported, inColour, inFrame, unclicked, PAPER, paper, withoutFonts } from "./verify-fit-paper.ts";
 import { freePages } from "./verify-fit-free.ts";
 import { knownInChart } from "./verify-fit-known.ts";
 
@@ -451,6 +451,7 @@ const rest = [
   { name: "on paper", run: () => inColour(browser, deckOf(LAYOUTS.center, "signal")) },
   { name: "free page", run: () => freePages(browser) },
   { name: "export", run: () => exported(protectHtml(deckOf(PAPER, "signal"), { viewOnly: false, watermark: { name: "Ann Lin", date: "2031-05-06" } })) },
+  { name: "export without fonts", run: () => withoutFonts((md) => deckOf(md, "emerald-editorial")) },
 ];
 const queue = [...slugs];
 await Promise.all([0, 1].map(async () => {

@@ -3,7 +3,7 @@
 // Minutes pass in milliseconds: AbortSignal.timeout notes what it was asked for and waits less.
 import { call, GOOD, model, project, translates, who } from "../test-turns";
 import { actAs, form, shown } from "../test-session";
-import test, { afterEach, beforeEach, mock } from "node:test";
+import test, { after, afterEach, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { and, eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
@@ -30,6 +30,8 @@ beforeEach(async () => {
   await db.delete(knowledgeFiles);
 });
 afterEach(() => mock.restoreAll());
+// its own timer waits for the time these tests were ahead
+after(() => (db as unknown as { $client: { close: () => Promise<void> } }).$client.close());
 
 /** Fails a wait that would otherwise hold the whole run. */
 const soon = <T>(p: Promise<T>) => {

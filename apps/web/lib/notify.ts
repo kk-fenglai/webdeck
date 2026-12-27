@@ -4,6 +4,7 @@ import { decks, members, notifications, notifyChannels, orgs, publications, user
 import { alertReason, MERGED, NOT_FINISHED, TOO_MANY } from "@/lib/alert-reasons";
 import { visitNumber } from "@/lib/analytics";
 import { sendEmail, type SendEnds } from "@/lib/email";
+import { logFailure, withCode } from "@/lib/errors";
 import { mailHtml, mailLink, oneLine, robotLink, robotText } from "@/lib/markup";
 import { appUrl } from "@/lib/urls";
 import { postRobot, robotAddress, robotTarget } from "@/lib/webhook";
@@ -18,8 +19,11 @@ const COUNTRY: Record<string, string> = { DE: "德国", US: "美国", GB: "英�
 export const countryName = (c?: string | null) => (c ? COUNTRY[c] ?? c : "未知地区");
 const SOURCE: Record<string, string> = { wa: "WhatsApp", em: "邮件", qr: "二维码", ref: "外部链接", direct: "直接打开" };
 
-/** An alert's record: why it failed, or null. One that may have arrived is recorded as failed too, with the reason telling them apart. */
-const RECORD: SendEnds<string | null> = { sent: () => null, notSent: alertReason, unsure: alertReason };
+/** An alert's record: why it failed, or null, and then the log gets the channel and the code. One that may have arrived is recorded as failed too, with the reason telling them apart. */
+function recordOf(kind: Channel["type"]): SendEnds<string | null> {
+  const failed = (why: string) => { logFailure("visit alert", withCode(new Error("not sent, or may not have been"), why), { kind }); return alertReason(why); };
+  return { sent: () => null, notSent: failed, unsure: failed };
+}
 
 type Channel = typeof notifyChannels.$inferSelect;
 
@@ -114,14 +118,14 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
         html: mailHtml`<div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto;padding:24px"><p style="font-size:13px;color:#666">Allpage 提醒</p><h2 style="font-weight:500;margin:0 0 12px">${headline}</h2>${mailLines.map((l) => mailHtml`<p style="margin:4px 0;color:#333">${l}</p>`)}<p style="margin-top:20px">${mailLink(link, "display:inline-block;background:#111;color:#fff;padding:10px 18px;border-radius:99px;text-decoration:none", linkLabel)}</p></div>`,
         // theme-lint:on
         text: [headline, ...mailLines].map(oneLine).concat(link).join("\n"),
-      }, RECORD);
+      }, recordOf("email"));
     }));
   }
   for (const { type, webhook } of robots) {
     const body = type === "wecom"
       ? robotText`${lines.map((l) => robotText`> ${l}\n`)}${robotLink(link, linkLabel)}`
       : robotText`${lines.map((l) => robotText`- ${l}\n`)}\n${robotLink(link, linkLabel)}`;
-    tasks.push(record(type, robotTarget(type), () => postRobot(type, webhook, { title: headline, body }, RECORD)));
+    tasks.push(record(type, robotTarget(type), () => postRobot(type, webhook, { title: headline, body }, recordOf(type))));
   }
   await Promise.all(tasks);
   await db.delete(notifications).where(eq(notifications.id, place.id));

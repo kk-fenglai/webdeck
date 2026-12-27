@@ -5,15 +5,16 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import { renderPdf } from "./pdf";
 
-const FONTS = "https://fonts.googleapis.com/css2?family=X";
+const FONTS = "https://fonts.googleapis.com/css2?family=X:wght@400&family=Noto+Serif+SC:wght@700;900&family=Noto+Sans+SC:wght@500&display=swap";
 const never = () => new Promise<never>(() => {});
 const after = (ms: number, name: string) => new Promise<never>((_, no) => { setTimeout(() => no(Object.assign(new Error(name), { name })), ms); });
 
-type Route = { request: () => { url: () => string; resourceType: () => string }; continue: () => Promise<void>; abort: () => Promise<void>; fulfill: (o: object) => Promise<void>; fetch: (o: { timeout?: number }) => Promise<unknown> };
+type Route = { request: () => { url: () => string; resourceType: () => string }; continue: () => Promise<void>; abort: () => Promise<void>; fulfill: (o: object) => Promise<void>; fetch: (o: { url?: string; timeout?: number }) => Promise<unknown> };
 /** What the browser and the font service do; each test changes what it is about. */
 let does: { launch: () => Promise<void>; print: () => Promise<Uint8Array>; close: () => Promise<void>; fonts: "silent" | "answer" };
 let closed = 0;
 let got: string[] = [];
+let asked: string[] = [];
 
 function browser() {
   let handler: (r: Route) => Promise<void>;
@@ -24,7 +25,7 @@ function browser() {
     void handler({
       request: () => ({ url: () => url, resourceType: () => "stylesheet" }), abort: end("refused"), fulfill: end("answered"),
       continue: does.fonts === "silent" ? async () => {} : end("answered"),
-      fetch: ({ timeout }) => (does.fonts === "answer" ? Promise.resolve({ ok: () => true }) : timeout ? after(timeout, "TimeoutError") : never()),
+      fetch: ({ url: to = url, timeout }) => { asked.push(to); return does.fonts === "answer" ? Promise.resolve({ ok: () => true }) : timeout ? after(timeout, "TimeoutError") : never(); },
     });
   }));
   const page = {
@@ -46,6 +47,7 @@ beforeEach(() => {
   does = { launch: async () => {}, print: async () => PDF, close: async () => {}, fonts: "answer" };
   closed = 0;
   got = [];
+  asked = [];
   mock.method(chromium, "launch", async () => { await does.launch(); return browser(); });
 });
 afterEach(() => { mock.restoreAll(); if (path === undefined) delete process.env.CHROMIUM_PATH; else process.env.CHROMIUM_PATH = path; });
@@ -62,6 +64,11 @@ test("a font service that never answers: the PDF is made with the fonts there ar
   does.fonts = "silent";
   assert.deepEqual((await render(2000)).pdf, PDF);
   assert.deepEqual([got, closed], [["refused"], 1]);
+});
+
+test("Chinese fonts are not asked of the font service: one of the same name whose file does not come would hide ours", async () => {
+  await render(2000);
+  assert.deepEqual(asked, ["https://fonts.googleapis.com/css2?family=X:wght@400&display=swap"]);
 });
 
 test("a browser that never prints is closed, and the export fails in time", async () => {

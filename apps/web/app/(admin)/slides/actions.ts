@@ -32,6 +32,7 @@ import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { reportDefaults } from "@/lib/slides/new-report";
 import { getLang, today } from "@/lib/i18n/server";
 import { UserError } from "@/lib/errors";
+import { deadline, TURN_BUDGET_MS } from "@/lib/time-budget";
 import type { Action } from "@/lib/slides/permissions-core";
 import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/slides/sharing";
 import type { Level } from "@/lib/slides/types";
@@ -299,10 +300,10 @@ export async function earlierVersions(deckId: string, before: number): Promise<V
 
 const languagesTab = (id: string, q: Record<string, string> = {}) => `/slides/${id}?${new URLSearchParams({ tab: "languages", ...q })}`;
 const languagesFailed = (id: string, e: Message, q?: Record<string, string>) => `${languagesTab(id, q)}&${errorQuery(e)}`;
-const translateFailed = (e: unknown) => msg("translate.failed", { reason: describeAiError(e) });
+const translateFailed = (code: "translate.failed" | "translate.unfinished") => (e: unknown) => msg(code, { reason: describeAiError(e) });
 
-async function translateInto(m: Membership, deck: typeof decks.$inferSelect, lang: string): Promise<Untranslated> {
-  const { markdown, provider, untranslated } = await translateMarkdown({ orgId: m.org.id, deckId: deck.id, userId: m.user.id, markdown: deck.markdown, from: deck.lang, to: lang });
+async function translateInto(m: Membership, deck: typeof decks.$inferSelect, lang: string, signal: AbortSignal): Promise<Untranslated> {
+  const { markdown, provider, untranslated } = await translateMarkdown({ orgId: m.org.id, deckId: deck.id, userId: m.user.id, markdown: deck.markdown, from: deck.lang, to: lang, signal });
   const row = { markdown, sourceMarkdown: deck.markdown, sourceVersionId: SOURCE_KEPT, stale: false, provider, updatedAt: new Date() };
   await db.insert(deckTranslations).values({ deckId: deck.id, lang, ...row })
     .onConflictDoUpdate({ target: [deckTranslations.deckId, deckTranslations.lang], set: row });
@@ -310,24 +311,27 @@ async function translateInto(m: Membership, deck: typeof decks.$inferSelect, lan
 }
 
 export async function translateSlides(formData: FormData) {
+  const signal = deadline(TURN_BUDGET_MS, Date.now());
   const id = String(formData.get("id"));
   const lang = String(formData.get("lang") ?? "");
   const { m, deck } = await formTarget(id, "edit", "languages");
   if (!lang || lang === deck.lang) redirect(languagesTab(id));
   if (!aiConfigured()) redirect(languagesFailed(id, SITE_PROBLEM));
-  const result = await translateInto(m, deck, lang).catch(translateFailed);
+  const result = await translateInto(m, deck, lang, signal).catch(translateFailed("translate.failed"));
   if ("code" in result) redirect(languagesFailed(id, result));
   revalidatePath(`/slides/${id}`);
   redirect(languagesTab(id, { done: lang, ...untranslatedQuery(deck.markdown, [result]) }));
 }
 
+/** One language after the other, all within one time limit. Each is saved when it is done, so what comes after it can fail alone. */
 export async function translateAllStaleSlides(formData: FormData) {
+  const signal = deadline(TURN_BUDGET_MS, Date.now());
   const id = String(formData.get("id"));
   const { m, deck } = await formTarget(id, "edit", "languages");
   const translations = await db.select().from(deckTranslations).where(and(eq(deckTranslations.deckId, id), ne(deckTranslations.lang, deck.lang)));
   const results: Untranslated[] = [];
   for (const { lang } of translations.filter((t) => !isTranslationOf(t, deck.markdown))) {
-    const result = await translateInto(m, deck, lang).catch(translateFailed);
+    const result = await translateInto(m, deck, lang, signal).catch(translateFailed("translate.unfinished"));
     if ("code" in result) redirect(languagesFailed(id, result, untranslatedQuery(deck.markdown, results)));
     results.push(result);
   }

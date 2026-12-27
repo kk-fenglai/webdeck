@@ -18,7 +18,7 @@ import { fetchUrl } from "@/lib/extract/url";
 import { parseLang } from "@/lib/i18n/core";
 import { pageLang, provisionalTitle } from "@/lib/first-turn";
 import { acquireLock, LOCK_TTL_MS, releaseLock } from "@/lib/pages/lock";
-import { runPageTurn, TURN_BUDGET_MS } from "@/lib/pages/run-page-turn";
+import { runPageTurn } from "@/lib/pages/run-page-turn";
 import { runTurn } from "@/lib/slides/run-turn";
 import { markRunning } from "@/lib/slides/running";
 import { chooseInternal } from "@/lib/slides/internal-choice";
@@ -31,6 +31,7 @@ import { ConnectorError } from "./content";
 import { balanceUrl, logKind, refusal, studioUrl } from "./pages";
 import { filesNotYours, GENERATION_START, MAX_ATTEMPTS, MAX_SOURCES, oneAtATime, resumable } from "./limits";
 import { msg, sentence, SITE_PROBLEM } from "@/lib/i18n/errors";
+import { deadline, timeLeft, TURN_BUDGET_MS } from "@/lib/time-budget";
 
 /** The member a token speaks for, and which token it is. */
 export type Caller = Membership & { tokenId: string };
@@ -292,16 +293,18 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
       const turn = await runPageTurn({
         deck, userId: m.user.id, message: r.instruction, turnId: r.messageId, replyContext: { earlier: [], uiLang }, author: authorOf(m.org), signal: new AbortController().signal, onEvent: () => {}, lockHeld: true,
         // the request's time limit counts from its start, and gathering the material spent part of it
-        budgetMs: TURN_BUDGET_MS - (Date.now() - startedAt),
+        budgetMs: timeLeft(TURN_BUDGET_MS, startedAt),
         read: readOf(given),
         attachments: given.map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
       });
       if (turn.status === "failed") throw new UserError(turn.message);
     } else {
-      await runTurn({
+      const turn = await runTurn({
         deck, org: m.org, userId: m.user.id, message: r.instruction, turnId: r.messageId, slideIndex: null, uiLang, slides: [], page: r.read,
-        stored: [], data: { values: {}, charts: {} }, sources, mayAsk: false,
+        stored: [], data: { values: {}, charts: {} }, sources, mayAsk: false, signal: deadline(TURN_BUDGET_MS, startedAt),
       });
+      // it keeps the reason of any other failure itself
+      if (turn.status === "aborted") throw new UserError(msg("timeout"));
     }
   } catch (e) {
     const error = describeFailure(e, msg("turn.internal"), { stage: "connector", deck: deck.id });

@@ -19,14 +19,20 @@ export async function TranslationsPanel({ deck, pub, translations, pages, liveMa
   const stale = translations.filter((tr) => !isTranslationOf(tr, deck.markdown));
   const ofLive = translations.filter((tr) => liveMarkdown !== null && isTranslationOf(tr, liveMarkdown));
   const toPush = ofLive.filter((tr) => !pages.some((p) => p.lang === tr.lang && p.updatedAt >= tr.updatedAt));
-  const leftOut = translations.filter((tr) => !ofLive.includes(tr)).map((tr) => langLabel(tr.lang)).join(lang === "zh" ? "、" : ", ");
+  const names = (list: Tr[]) => list.map((tr) => langLabel(tr.lang)).join(lang === "zh" ? "、" : ", ");
+  const leftOut = names(translations.filter((tr) => !ofLive.includes(tr)));
   const pushed = leftOut ? t("对得上的语言版本已同步到线上链接。{langs} 的译文和线上的原文对不上，没有同步，线上没有变。", { langs: leftOut }) : t("已把所有语言版本同步到线上链接。");
   const untranslated = untranslatedInUrl(msg?.untranslated, deck.markdown, translations.map((tr) => tr.lang));
   const remaining = LANGS.filter((l) => l.code !== deck.lang && !translations.some((tr) => tr.lang === l.code));
   return (
     <div className="space-y-5 px-5 py-5">
       <section className="space-y-5">
-        {msg?.error && <p className="note-warn">{sentence(lang, saidNow(msg.error, ai))}</p>}
+        {msg?.error && (
+          <div className="note-warn space-y-1">
+            <p>{sentence(lang, saidNow(msg.error, ai))}</p>
+            {msg.error.code === "translate.unfinished" && stale.length > 0 && <p>{t("{langs} 还是原来的译文。", { langs: names(stale) })}</p>}
+          </div>
+        )}
         {msg?.done && <p className="note">{msg.done === "published" ? pushed : msg.done === "all" ? t("已重新翻译所有过期版本。") : t("已生成 {lang} 版本。", { lang: langLabel(msg.done) })}</p>}
         {untranslated.map(({ lang: code, count, first }) => (
           <div key={code} className="note-warn space-y-1">
