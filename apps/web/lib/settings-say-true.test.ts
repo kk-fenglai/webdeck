@@ -4,15 +4,15 @@
 import { actAs, shown } from "./test-session";
 import { migrated } from "./db/test-db";
 import { openTab } from "./test-studio";
-import test, { before, beforeEach, mock } from "node:test";
+import test, { before, beforeEach, mock, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { createElement as h, type ReactNode } from "react";
-import { eq } from "drizzle-orm";
+import { eq, ne } from "drizzle-orm";
 import { FormInput, SaveButton, SaveForm } from "@/components/save-form";
 import { AppTopbar } from "@/components/shell/app-topbar";
 import { LangSwitch } from "@/components/i18n";
 import { db } from "./db";
-import { decks, deckVersions, departments, members, notifications, notifyChannels, orgs, publications, spaceSettings, users, visitors, visits } from "./db/schema";
+import { decks, deckVersions, departments, members, notifications, orgs, publications, spaceSettings, users, visitors, visits } from "./db/schema";
 import type { Edits, FormSaved } from "./form-edits";
 import { brandFields } from "./form-fields";
 import { makeT, type Lang } from "./i18n/core";
@@ -115,28 +115,38 @@ test("the minutes: 0 and more are kept as typed, anything else is refused", asyn
   assert.deepEqual(await org(), before);
 });
 
-test("0 minutes: every opening is told, up to the hourly limit; 60 minutes: the next ones are not", async (t) => {
+/** Opens the link again this often after the company has asked for `minutes`, and counts the mails about it. */
+async function mailsAbout(t: TestContext, minutes: string, times: number) {
   const { notifyVisit } = await import("./notify");
-  await db.insert(decks).values({ id: "deck", orgId: "org", ownerId: "a", title: "Offer" });
-  await db.insert(deckVersions).values({ id: "ver", deckId: "deck", version: 1, markdown: "", html: "" });
-  await db.insert(publications).values({ id: "pub", deckId: "deck", orgId: "org", slug: "s", versionId: "ver", version: 1 });
-  await db.insert(visitors).values({ id: "vr", publicationId: "pub", vid: "device" });
+  if (!(await db.select().from(decks)).length) {
+    await db.insert(decks).values({ id: "deck", orgId: "org", ownerId: "a", title: "Offer" });
+    await db.insert(deckVersions).values({ id: "ver", deckId: "deck", version: 1, markdown: "", html: "" });
+    await db.insert(publications).values({ id: "pub", deckId: "deck", orgId: "org", slug: "s", versionId: "ver", version: 1 });
+    await db.insert(visitors).values({ id: "vr", publicationId: "pub", vid: "device" });
+  }
   let mails = 0;
-  t.mock.method(globalThis, "fetch", async () => { mails++; return Response.json({ id: "1" }); });
-  const opened = async (minutes: string, times: number) => {
-    assert.ok((await brand({ repeatNotifyMinutes: minutes })).ok);
-    await db.delete(notifications);
-    mails = 0;
-    for (let i = 0; i < times; i++) {
-      const [{ id }] = await db.insert(visits).values({ id: crypto.randomUUID(), visitorId: "vr", publicationId: "pub" }).returning();
-      await as(() => notifyVisit({ publicationId: "pub", visitId: id, visitorId: "vr", kind: "repeat_open" }));
-    }
-    return mails;
-  };
-  assert.equal(await opened("0", 3), 3);
-  assert.equal(await opened("60", 3), 1);
-  assert.equal(await opened("0", 62), 60);
-  await db.delete(notifyChannels);
+  const post = t.mock.method(globalThis, "fetch", async () => { mails++; return Response.json({ id: "1" }); });
+  const saved = (await brand({ repeatNotifyMinutes: minutes })).ok;
+  await db.delete(notifications);
+  for (let i = 0; i < times; i++) {
+    const [{ id }] = await db.insert(visits).values({ id: crypto.randomUUID(), visitorId: "vr", publicationId: "pub" }).returning();
+    await as(() => notifyVisit({ publicationId: "pub", visitId: id, visitorId: "vr", kind: "repeat_open" }));
+  }
+  post.mock.restore();
+  return { saved, mails };
+}
+
+test("alerts go out whatever is typed as the minutes: more than a year is not saved", async (t) => {
+  for (const [typed, saved] of [["525600", true], ["525601", false], ["9999999999", false], ["9".repeat(400), false]] as const)
+    assert.deepEqual(await mailsAbout(t, typed, 2), { saved, mails: 1 }, typed.slice(0, 12));
+  const r = await brand({ repeatNotifyMinutes: "525601" });
+  assert.deepEqual([refusal(r), refusal(r, "en")], [["repeatNotifyMinutes", "最多 525600 分钟（一年）"], ["repeatNotifyMinutes", "At most 525600 minutes (one year)"]]);
+});
+
+test("0 minutes: every opening is told, up to the hourly limit; 60 minutes: the next ones are not", async (t) => {
+  assert.deepEqual(await mailsAbout(t, "0", 3), { saved: true, mails: 3 });
+  assert.deepEqual(await mailsAbout(t, "60", 3), { saved: true, mails: 1 });
+  assert.deepEqual(await mailsAbout(t, "0", 62), { saved: true, mails: 60 });
 });
 
 /** A screen with a field of its own, by which a test finds everything else on it. */
@@ -211,9 +221,11 @@ test("the sentence under a level says what that level may do, whatever the compa
 });
 
 test("whose settings count: each sentence on the departments page is what the code does", async () => {
+  await db.insert(departments).values([{ id: "export", orgId: "org", name: "Export" }, { id: "service", orgId: "org", name: "Service" }]);
   const says = async (lang: Lang) => as(async () => shown(await pages.departments()), lang);
   const zh = await says("zh"), en = (await says("en")).join("\n");
   for (const s of ["部门负责人可以管理可见范围是「继承部门空间」的汇报。", "对外分享：公司和部门都允许才行。", "下载：部门不允许时，只有可管理的人能下载；允许时，按公司的设置。", "水印：公司或部门有一处打开就显示。"]) assert.ok(zh.includes(s), s);
+  assert.equal(zh.filter((s) => s.startsWith("对外分享：")).length, 1, "said once, however many departments there are");
   assert.ok(en.includes("“Department space”"));
   assert.doesNotMatch(zh.join("\n"), /只能更严格/);
 
@@ -231,6 +243,7 @@ test("whose settings count: each sentence on the departments page is what the co
 });
 
 test("a department's form explains the level as the form stands, also before it is saved", async () => {
+  await db.delete(departments).where(ne(departments.id, "sales"));
   await db.insert(spaceSettings).values({ departmentId: "sales", ...DEFAULT_SPACE_SETTINGS, defaultMemberLevel: "download" });
   const page = await screenOf(await as(() => pages.departments()));
   const field = (name: string) => page.all().find((n) => n.props.name === name)!;

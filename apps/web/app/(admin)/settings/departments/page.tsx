@@ -96,6 +96,14 @@ export default async function Departments() {
           </form>
 
           {depts.length === 0 && <p>{t("还没有部门。")}</p>}
+          {depts.length > 0 && (
+            <ul className="space-y-1 text-[12px]">
+              <li>{t("部门负责人可以管理可见范围是「{name}」的汇报。", { name: t("继承部门空间") })}</li>
+              <li>{t("对外分享：公司和部门都允许才行。")}</li>
+              <li>{t("下载：部门不允许时，只有可管理的人能下载；允许时，按公司的设置。")}</li>
+              <li>{t("水印：公司或部门有一处打开就显示。")}</li>
+            </ul>
+          )}
           {depts.map((d) => {
             const deptMembers = memberRows.filter((r) => r.departmentId === d.id).sort((a, b) => (a.role === b.role ? 0 : a.role === "lead" ? -1 : 1));
             const outside = people.filter((p) => !deptMembers.some((r) => r.userId === p.id));
@@ -113,7 +121,7 @@ export default async function Departments() {
                   </form>
                 </div>
 
-                <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                <div className="grid gap-6 lg:grid-cols-2">
                   <div className="space-y-2">
                     <h3 className="font-semibold">{t("成员")}</h3>
                     <ul>
@@ -152,12 +160,6 @@ export default async function Departments() {
                     <h3 className="font-semibold">{t("空间安全设置")}</h3>
                     <label className="flex items-center gap-2">{t("部门成员默认")} <FormSelect name="defaultMemberLevel" className={INPUT}>{LEVELS.map((l) => <option key={l} value={l}>{t(LEVEL_NAMES[l])}</option>)}</FormSelect></label>
                     <LevelNote docDefaults={{ ...DEFAULT_DOC_DEFAULTS, ...m.org.settings.docDefaults }} />
-                    <ul className="space-y-1 text-[12px]">
-                      <li>{t("部门负责人可以管理可见范围是「{name}」的汇报。", { name: t("继承部门空间") })}</li>
-                      <li>{t("对外分享：公司和部门都允许才行。")}</li>
-                      <li>{t("下载：部门不允许时，只有可管理的人能下载；允许时，按公司的设置。")}</li>
-                      <li>{t("水印：公司或部门有一处打开就显示。")}</li>
-                    </ul>
                     {check("allowExternalShare", t("允许对外分享"))}
                     {check("allowDownload", t("允许下载和打印"))}
                     {check("watermark", t("显示水印"))}

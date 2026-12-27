@@ -121,6 +121,7 @@ export const ERRORS = {
   "form.unanswered": { zh: "没有收到保存结果。你填的还在这里，请检查网络，再点一次保存", en: "We didn't hear back about this save. What you entered is still here. Check your network and save again" },
   "company.unnamed": { zh: "请填写公司名称", en: "Enter the company name" },
   "minutes.invalid": { zh: "请填写分钟数，0 或更大", en: "Enter a number of minutes, 0 or more" },
+  "minutes.tooMany": { zh: "最多 {n} 分钟（一年）", en: "At most {n} minutes (one year)" },
   "card.missing": { zh: "这张产品卡片已经不在了，可能被删除或重新抽取了。请先复制你填的内容，再刷新页面", en: "This product card is gone. It was probably deleted or extracted again. Copy what you entered first, then refresh the page" },
   "term.exists": { zh: "术语表里已经有「{name}」了，所以还没有保存。", en: "“{name}” is already in the glossary, so nothing is saved yet." },
 
