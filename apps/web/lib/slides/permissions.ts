@@ -62,7 +62,7 @@ export async function levelsFor(userId: string, orgId: string, list: PermissionD
 }
 
 /** The most specific way to a deck, with the department's name: what a list says about why one sees it. */
-export type Why = { via: "owner" } | { via: "user" | "org" | "admin" } | { via: "department"; id: string; name: string } | { via: "role"; role: "admin" | "rep" };
+export type Why = { via: "owner" } | { via: "user" | "org" | "admin" } | { via: "role"; role: "admin" | "rep" } | { via: "department"; id: string; name: string };
 
 /**
  * The decks among `list` that the user may open, each with their level and why. Four queries in total instead of about

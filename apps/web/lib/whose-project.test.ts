@@ -128,6 +128,6 @@ test("an empty list says so in its own words, and a filter that leaves nothing s
     ["en", "", "No projects yet. Say what you want to make above."], ["en", "mine", "You have no projects of your own yet. Say what you want to make above."], ["en", "shared", "No one has shared a project with you yet."],
   ] as const) {
     assert.equal((await home("me", { view }, lang)).words, words);
-    for (const filter of [{ type: "page" }, { department: "sales" }, { period: "2026-Q3" }]) assert.equal((await home("me", { view, ...filter }, lang)).words, none[lang]);
+    for (const filter of [{ type: "page" }, { department: "sales" }, { period: "2026-Q3" }] as Record<string, string>[]) assert.equal((await home("me", { view, ...filter }, lang)).words, none[lang]);
   }
 });
