@@ -46,7 +46,7 @@ class Node {
   heard = new Map<string, Set<Handler>>();
   addEventListener(type: string, f: Handler) { this.heard.set(type, (this.heard.get(type) ?? new Set()).add(f)); }
   removeEventListener(type: string, f: Handler) { this.heard.get(type)?.delete(f); }
-  contains() { return false; }
+  contains(n: unknown) { return this.all().includes(n as Node); }
   scrollIntoView() {}
   setSelectionRange() {}
   focus() { (this.ownerDocument as { activeElement: unknown }).activeElement = this; }
@@ -154,6 +154,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
   const find = (what: string, is: (n: Node) => boolean) => { const n = body.all().find(is); if (!n) throw new Error(`${what} is not on the screen`); return n; };
   const named = (n: Node) => String(n.props["aria-label"] ?? n.textContent);
   const button = (name: string) => find(`the button "${name}"`, (n) => n.tagName === "BUTTON" && named(n) === name && !!n.props.onClick);
+  const control = (name: string) => find(`"${name}"`, (n) => (n.tagName === "BUTTON" || n.tagName === "A") && named(n) === name);
   const event = (n: Node) => ({ target: n, currentTarget: n, preventDefault() {}, stopPropagation() {}, nativeEvent: {} });
   const box = () => find("the box", (n) => n.tagName === "TEXTAREA" && !!n.props.placeholder);
   return {
@@ -215,6 +216,9 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     state: () => body.all().find((n) => n.tagName === "SPAN" && n.props.role === "status")?.textContent ?? "",
     /** A key pressed outside every field. */
     key: (event: object) => does(() => [...(listeners.get("keydown") ?? [])].forEach((f) => f({ altKey: false, shiftKey: false, preventDefault() {}, target: { closest: () => null }, ...event }))),
+    /** The button or link of that name, and the classes of what it stands in, from the inside out. */
+    element: (name: string) => control(name),
+    around: (name: string) => { const all: string[] = []; for (let n = control(name).parentNode; n; n = n.parentNode) all.push(String(n.props.className ?? "")); return all; },
     focus: (n: Node | null) => { doc.activeElement = n as never; },
     leave,
     /** Comes back to the entry with the Back button: the router shows the page it kept for it. */
