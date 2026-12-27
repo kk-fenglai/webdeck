@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        side: [after]
+        side: [early, after]
     services:
       postgres:
         image: postgres:17-alpine
@@ -47,6 +47,9 @@ jobs:
         run: |
           git diff --name-only --diff-filter=A d87ad51a HEAD -- apps/web packages | xargs rm
           git checkout d87ad51a -- apps/web packages
+      - name: the branch before its fields waited
+        if: ${{ matrix.side == 'early' }}
+        run: git checkout 2200711fd10a3b29543b4561765faccdac2ccb4c -- apps/web packages
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24

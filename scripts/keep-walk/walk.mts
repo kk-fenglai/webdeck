@@ -9,7 +9,7 @@ import { departments, knowledgeFiles, productCards } from "../../apps/web/lib/db
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const web = createRequire(new URL("../../apps/web/package.json", import.meta.url));
 const { encode } = web("next-auth/jwt");
-const SITE = "http://localhost:3000", COOKIE = "authjs.session-token", engine = process.argv[2], after = process.env.SIDE === "after";
+const SITE = "http://localhost:3000", COOKIE = "authjs.session-token", engine = process.argv[2], after = process.env.SIDE !== "before", early = process.env.SIDE === "early";
 let ran = 0, passed = 0, broke = 0;
 /** `old`: what main does, which this run confirms on main. */
 const check = (what: string, got: unknown, want: unknown, old: unknown = want) => {
@@ -57,6 +57,24 @@ for (const lang of ["zh", "en"] as const) await Promise.all([1440, 390].map(asyn
   };
   const settled = async (ok: () => Promise<boolean>) => { for (let i = 0; i < 40 && !await ok(); i++) await new Promise((r) => setTimeout(r, 150)); };
   const sideways = (page: any) => page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+
+  await as("admin", "太早填", async (page) => {
+    // the page is there and its scripts are not yet
+    await page.route("**/_next/static/**/*.js", async (r: any) => { await new Promise((ok) => setTimeout(ok, 2500)); await r.continue(); });
+    await page.goto(`${SITE}/settings/departments`, { waitUntil: "commit" });
+    const name = page.getByLabel(w.dept), form = page.locator("form", { has: name });
+    await name.waitFor();
+    const waits = await name.isDisabled();
+    if (!waits) await name.fill("外贸部");
+    await form.locator("button:enabled").waitFor({ timeout: 30_000 });
+    if (waits) await name.fill("外贸部");
+    await form.getByLabel(w.cadence).selectOption("monthly");
+    ran++;
+    const got = [waits, await name.inputValue()], ok = JSON.stringify(got) === JSON.stringify(early ? [false, ""] : [true, "外贸部"]);
+    if (ok) passed++;
+    console.log(`${ok ? "ok  " : "FAIL"} ${engine}: ${at}: a name typed as early as it can be, then the cadence chosen: ${JSON.stringify(got)}`);
+  });
+  if (early) return;
 
   await as("colleague", "同事", async (page, shot) => {
     await go(page, "/knowledge");
@@ -131,11 +149,6 @@ for (const lang of ["zh", "en"] as const) await Promise.all([1440, 390].map(asyn
   await as("admin", "部门", async (page, shot) => {
     await go(page, "/settings/departments");
     const name = page.getByLabel(w.dept), form = page.locator("form", { has: name }), rows = async () => (await db.select().from(departments)).filter((d) => d.orgId === id("org")).map((d) => [d.name, d.cadence]);
-    if (after) {
-      await name.fill("太早填的");
-      await page.waitForFunction(() => [...document.querySelectorAll("form")].some((f) => f.querySelector('input[placeholder]') && !f.querySelector("button")!.disabled));
-      console.log(`note ${engine}: ${at}: a name typed before the page answers: ${JSON.stringify(await name.inputValue())}`);
-    }
     await name.fill("   ");
     await form.getByLabel(w.cadence).selectOption("monthly");
     await form.getByRole("button", { name: w.add }).click();
