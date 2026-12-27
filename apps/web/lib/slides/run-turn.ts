@@ -11,7 +11,8 @@ import { addCost, chargeTurn, noCost, whyNotStart } from "@/lib/charging";
 import { describeSaveError, logFailure } from "@/lib/errors";
 import { describeAiError, logRun } from "@/lib/ai/client";
 import { addedTextLang } from "@/lib/ai/reply-language";
-import { langCode } from "@/lib/content-lang";
+import { langCode, slidesText } from "@/lib/content-lang";
+import { wordsIn, type Receipt } from "@/lib/receipt";
 import { translate, type Lang } from "@/lib/i18n/core";
 import { nextTitle } from "@/lib/first-turn";
 import { NO_CARDS } from "@/lib/knowledge/cards";
@@ -19,7 +20,7 @@ import { loadApprovedCards } from "@/lib/knowledge/load";
 import { selectCards } from "@/lib/knowledge/select";
 import { messagesForAi } from "./removed";
 import { markRunning } from "./running";
-import { sourcesText } from "./source-text";
+import { readOf, sourcesText } from "./source-text";
 import type { SourceFile } from "./sources";
 import { saveReply, saveTurn } from "./store";
 import { endReason, newDraft, nextRepair, type AttemptEnd, type Repair } from "./attempts";
@@ -36,7 +37,7 @@ export type TurnEvent = Exclude<ReportEvent, { type: "error" | "lang" | "replyLa
   | { type: "writing"; part: "slide"; index: number }
   | { type: "saving" };
 export type TurnOutcome =
-  | ({ status: "saved" } & Awaited<ReturnType<typeof saveTurn>>)
+  | ({ status: "saved"; receipt: Receipt | null } & Awaited<ReturnType<typeof saveTurn>>)
   /** The AI answered without writing a page: it needs to know more first. The reply is saved, no version is made. */
   | { status: "replied"; reply: string }
   | { status: "failed"; message: Message }
@@ -193,14 +194,16 @@ export async function runTurn(o: {
         await io.reply({ deckId: deck.id, slideIndex, reply: asked });
         return { status: "replied", reply: asked };
       }
+      let receipt: Receipt | null = null;
+      const work = { ...readOf(o.sources), wrote: wordsIn(slidesText(draft.slides.join("\n\n---\n\n"))).length };
       const saved = await io.save({ deck, org, userId, instruction: message, slideIndex, slides: draft.slides, values: draft.values, charts: draft.charts, reply: draft.reply, lang: draft.lang, noticeLang, rejected: draft.rejected,
         userText: said.join("\n"),
-        pay: (tx) => io.charge(tx, { userId, turnId, kind: "slides", cost }),
+        pay: async (tx) => { receipt = await io.charge(tx, { userId, turnId, kind: "slides", cost, work }); },
       });
       const title = nextTitle(deck.title, deck.markdown, saved.markdown, said);
       // the version is saved: a failed rename must not report the turn as unsaved
       if (title) await rename(deck.id, title).catch((e) => logFailure("name page", e, { deck: deck.id }));
-      return { status: "saved", ...saved };
+      return { status: "saved", receipt, ...saved };
     } catch (e) {
       const reason = describeSaveError(e, { deck: deck.id });
       await log({ stage: "save" }, { durationMs: 0, status: "failed", error: reason });

@@ -22,7 +22,7 @@ import { runTurn } from "@/lib/slides/run-turn";
 import { markRunning } from "@/lib/slides/running";
 import { chooseInternal } from "@/lib/slides/internal-choice";
 import { internalNames } from "@/lib/slides/withheld";
-import { sourceBody } from "@/lib/slides/source-text";
+import { readOf, sourceBody } from "@/lib/slides/source-text";
 import { loadSources } from "@/lib/slides/store";
 import { putObject } from "@/lib/storage";
 import { newKey } from "@/lib/upload-ticket";
@@ -282,11 +282,13 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
     const uiLang = parseLang(user?.lang);
     if (deck.kind === "page") {
       lockHandedOver = true;
+      const given = sources.filter((s) => !failed.has(s.id));
       const turn = await runPageTurn({
         deck, userId: m.user.id, message: r.instruction, turnId: r.messageId, replyContext: { earlier: [], uiLang }, author: authorOf(m.org), signal: new AbortController().signal, onEvent: () => {}, lockHeld: true,
         // the request's time limit counts from its start, and gathering the material spent part of it
         budgetMs: TURN_BUDGET_MS - (Date.now() - startedAt),
-        attachments: sources.filter((s) => !failed.has(s.id)).map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
+        read: readOf(given),
+        attachments: given.map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
       });
       if (turn.status === "failed") throw new UserError(turn.message);
     } else {

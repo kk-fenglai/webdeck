@@ -1,6 +1,7 @@
 import {
   customType, pgTable, text, timestamp, integer, boolean, jsonb, primaryKey, uniqueIndex, index, bigint, bigserial, check,
 } from "drizzle-orm/pg-core";
+import type { Work } from "@/lib/receipt";
 import type { AdapterAccountType } from "next-auth/adapters";
 import { relations, sql } from "drizzle-orm";
 import type { DeckChart, DeckData, DeckValue } from "@webdeck/deck";
@@ -482,6 +483,8 @@ export const deckMessages = pgTable("deck_messages", {
   slideIndex: integer("slide_index"),
   /** assistant turns: notes from verification and merging, shown under the reply */
   notices: jsonb("notices").$type<string[]>(),
+  /** user turns that were paid for: how much was read and written; what it took is in the ledger */
+  work: jsonb("work").$type<Work>(),
   createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
 }, (t) => [index("deck_messages_deck_created").on(t.deckId, t.createdAt)]);
 

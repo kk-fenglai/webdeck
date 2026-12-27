@@ -75,7 +75,7 @@ const KINDS: Record<"slides" | "page", () => Promise<Made>> = {
     const [row] = await db.insert(decks).values({ orgId: who.org.id, ownerId: who.user.id, kind: "page", title: "Thermos", lang: "en" }).returning();
     await createPageVersion(row, html("Before"), who.user.id, "first", null);
     const turn = async (before?: () => Promise<unknown>) => runPageTurn({
-      deck: (await stored(row.id)).deck, userId: who.user.id, turnId: "m", message: "MARK-request", replyContext: { earlier: [], uiLang: "zh" }, author: { kind: "company", name: "Kaiyue" },
+      deck: (await stored(row.id)).deck, userId: who.user.id, turnId: "m", read: { files: 0, read: 0 }, message: "MARK-request", replyContext: { earlier: [], uiLang: "zh" }, author: { kind: "company", name: "Kaiyue" },
       attachments: [], signal: new AbortController().signal, onEvent: () => {},
     }, {
       draft: async function* () { yield html("MARK-page"); yield end; }, rewrite: async function* () { yield html("MARK-page"); await before?.(); yield end; },
