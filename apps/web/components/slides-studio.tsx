@@ -42,7 +42,7 @@ import { removeSlide, reportSlides } from "@/lib/slides/turn";
 import { kindOf, type StepKind, type Way } from "@/lib/slides/undo-record";
 import { UserError } from "@/lib/errors";
 import { savePdf } from "@/lib/slides/pdf-client";
-import { markFailedTurns, parseSse, previewMarkdown, streamingData } from "@/lib/slides/studio";
+import { markFailedTurns, parseSse, previewMarkdown, slideValueKeys, streamingData } from "@/lib/slides/studio";
 import { deleteReport, earlierVersions, restoreSlidesVersion, setReportTheme, submitReport } from "@/app/(admin)/slides/actions";
 import { msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
 
@@ -139,16 +139,18 @@ export function SlidesStudio(props: StudioProps) {
   const [typed, setTyped] = useState<Typed | null>(null);
   const [typedNumbers, setTypedNumbers] = useState<Record<string, TypedNumber>>({});
   const [composing, setComposing] = useState(false);
-  /** Something on the screen is in no text or number yet: an input method composes it, or it stands in a number's field. */
-  const loose = composing || typed?.composing !== undefined || Object.keys(typedNumbers).length > 0;
+  const [data, setData] = useState(props.data);
+  /** Whether something on the screen is in no text or number yet: an input method composes it, or it stands in the field of a number the slides have. */
+  const isLoose = (text: string) => composing || typed?.composing !== undefined
+    || (Object.keys(typedNumbers).length > 0 && reportSlides(text).some((slide) => slideValueKeys(slide, data).some(({ key }) => typedNumbers[key])));
   const draft = useDraft({
     deckId: deck.id, userId: props.me, canEdit, initial: { markdown: props.markdown, mark: props.mark, changedAt: props.changedAt },
     onBusy: () => void refreshLock(),
     onKept: () => router.refresh(),
-    loose,
+    loose: isLoose,
   });
   const { markdown } = draft;
-  const [data, setData] = useState(props.data);
+  const loose = isLoose(markdown);
   /** The server's data a number was edited over; until the page is read again, the link is behind by that edit. */
   const [editedOver, setEditedOver] = useState<DeckData | null>(null);
   const [theme, setTheme] = useState({ slug: deck.theme, css: props.themeCss });
@@ -294,9 +296,9 @@ export function SlidesStudio(props: StudioProps) {
     const at = caretSlide(box, caret);
     if (at !== target) setSelected(at);
   };
-  const intoSlides = (box: HTMLTextAreaElement, next: { typed: Typed; markdown: string }, kind: StepKind) => {
+  const intoSlides = (box: HTMLTextAreaElement, next: { typed: Typed; markdown: string; over?: string }, kind: StepKind) => {
     setTyped(next.typed);
-    draft.ownEdit(next.markdown, { kind, box: { before: beforeComposing(boxNow(typed, slides, target)), now: next.typed.text } }, markdown);
+    draft.ownEdit(next.markdown, { kind, box: { before: beforeComposing(boxNow(typed, slides, target)), now: next.typed.text } }, next.over ?? markdown);
     selectCaret(next.typed, box.selectionStart);
   };
   const editSlide = (box: HTMLTextAreaElement, { isComposing, inputType = "", data }: InputEvent) => {

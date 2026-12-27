@@ -46,11 +46,12 @@ function pageOf(title: string, source: string) {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let close = async () => {};
-async function opens(search = "") {
+const DATA = { values: { q1: { key: "q1", label: "Days", value: 45, unit: "" } }, charts: {} };
+async function opens(search = "", markdown = deck("Oak")) {
   await close();
   await db.delete(decks);
-  await db.insert(decks).values({ id: "d1", orgId: "org", ownerId: "u1", kind: "slides", title: "Q", lang: "en", theme: "vault", markdown: deck("Oak"), visibility: "org" });
-  const tab: Tab = await openTab("slides", { markdown: deck("Oak") }, { search });
+  await db.insert(decks).values({ id: "d1", orgId: "org", ownerId: "u1", kind: "slides", title: "Q", lang: "en", theme: "vault", markdown, visibility: "org" });
+  const tab: Tab = await openTab("slides", { markdown, data: DATA }, { search });
   close = async () => { await tab.leave(); for (const end = Date.now() + 2000; tab.session.items.size && Date.now() < end;) await wait(20); };
   return tab;
 }
@@ -146,4 +147,70 @@ for (const [how, begins] of [["the caret", "enter"], ["a finger", "touched"]] as
   await tab.does(() => page.puts("Oak table"));
   await says(tab, "Saved");
   assert.equal(await saved(), deck("Oak table", "Sixty days"));
+});
+
+at("a colleague changed the slide above and below the title too: what is typed stays in the title", async () => {
+  const { tab, page } = await typing();
+  await colleague(tab, `Above\n\n${deck("Oak").replace("First words", "Other words")}`);
+  await tab.does(() => page.puts("Oak t"));
+  await tab.does(() => page.puts("Oak table"));
+  await says(tab, "Saved");
+  assert.equal(await saved(), `Above\n\n${deck("Oak table").replace("First words", "Other words")}`);
+});
+
+for (const [answer, title] of [["Use mine", "Oak table"], ["Use the latest", "Birch"]] as const) at(`a colleague put another title there while it is typed on: the person is asked, and "${answer}" does that`, async () => {
+  const { tab, page } = await typing();
+  await colleague(tab, deck("Birch", "Sixty days"));
+  await tab.does(() => page.puts("Oak t"));
+  await tab.does(() => page.puts("Oak table"));
+  await says(tab, "Not saved yet");
+  assert.equal(await saved(), deck("Birch", "Sixty days"), "theirs is not saved over");
+  await tab.does(() => wait(1200));
+  assert.equal(await saved(), deck("Birch", "Sixty days"), "nor by the next save");
+  await tab.press(answer);
+  await says(tab, "Saved");
+  assert.equal(await saved(), deck(title, "Sixty days"));
+});
+
+at("another place is changed by both while the person is still asked about the first: the answer is about both", async () => {
+  const { tab, page } = await typing();
+  await colleague(tab, deck("Birch", "Quite another matter"));
+  await tab.does(() => page.puts("Oak table"));
+  await says(tab, "Not saved yet");
+  await tab.does(() => tab.preview().onSource(deck("Oak table", "Thirty days net"), "typing", deck("Oak table")));
+  await tab.does(() => wait(1200));
+  assert.equal(await saved(), deck("Birch", "Quite another matter"));
+  await tab.press("Use mine");
+  await says(tab, "Saved");
+  assert.equal(await saved(), deck("Oak table", "Thirty days net"));
+});
+
+at("a number that could not be saved does not count once no slide has it", async () => {
+  const tab = await opens("?tab=data", `${deck("Oak")}\n---\n\n## Price\n\nFor {{v:q1}} days\n`);
+  await tab.pick("Price");
+  const field = () => tab.field("Days");
+  await tab.does(() => field().props.onChange!({ target: { value: "6o" } }));
+  await tab.does(() => (field().props.onBlur as () => void)());
+  assert.equal(tab.state(), "Not saved yet");
+  assert.ok(await tab.leaving(), "the browser asks before the tab is closed");
+  await tab.press("Advanced");
+  tab.replies.push(true);
+  await tab.press("Delete slide");
+  await says(tab, "Saved");
+  assert.ok(!(await tab.leaving()), "the browser still asks");
+  await tab.press("Undo");
+  await says(tab, "Not saved yet");
+});
+
+at("a page that goes while an input method composes in it leaves nothing that is called not saved", async () => {
+  const { tab, page, loads } = await typing();
+  await tab.does(() => page.puts("Oak t"));
+  await says(tab, "Saved");
+  await tab.does(() => page.composes("Oak tzhi"));
+  assert.equal(tab.state(), "Not saved yet");
+  // Safari leaves the caret where it is when a button is pressed
+  await tab.view("Web page");
+  await tab.view("Slides");
+  await loads("Oak t", deck("Oak t"));
+  assert.equal(tab.state(), "Saved");
 });

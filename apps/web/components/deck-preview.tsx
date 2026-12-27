@@ -154,6 +154,8 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
     }
     busyNow.current = null;
     setBusy(null);
+    // the page that went cannot say any more that nothing is composed in it
+    edit?.busy(null);
     const win = el.contentWindow as Deck | null;
     if (!win?.webdeck) return;
     const doc = win.document;
