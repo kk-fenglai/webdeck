@@ -5,10 +5,10 @@
  * - A deck from another org, or a user who is not a member of orgId, gets null.
  * - Every other case: DingTalk-style levels via resolveLevel (permissions-core.ts).
  */
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckPermissions, decks, deckSources, departmentMembers, departments, members, orgs, spaceSettings } from "@/lib/db/schema";
-import { can, DEFAULT_DOC_DEFAULTS, DEFAULT_SPACE_SETTINGS, resolveLevel, type Action, type Facts } from "./permissions-core";
+import { can, DEFAULT_DOC_DEFAULTS, DEFAULT_SPACE_SETTINGS, pathsTo, resolveLevel, type Action, type Facts, type Path } from "./permissions-core";
 import type { DocDefaults, Level, SpaceSettings } from "./types";
 
 export type PermissionDeck = Pick<typeof decks.$inferSelect, "id" | "orgId" | "ownerId" | "kind" | "departmentId" | "visibility">;
@@ -55,20 +55,30 @@ export async function levelFor(userId: string, orgId: string, deck: PermissionDe
   return (await resolve(userId, orgId, deck)).level;
 }
 
-/**
- * levelFor for many decks of one org at once: four queries in total instead of about four per deck.
- * Same rules as resolve(); used where a page lists every report the user may open.
- */
+/** levelFor for many decks of one org at once. */
 export async function levelsFor(userId: string, orgId: string, list: PermissionDeck[]): Promise<Map<string, Level | null>> {
-  const out = new Map<string, Level | null>();
+  const reached = await reachFor(userId, orgId, list);
+  return new Map(list.map((d) => [d.id, reached.get(d.id)?.level ?? null]));
+}
+
+/** The most specific way to a deck, with the department's name: what a list says about why one sees it. */
+export type Why = { via: "owner" } | { via: "user" | "org" | "admin" } | { via: "department"; id: string; name: string } | { via: "role"; role: "admin" | "rep" };
+
+/**
+ * The decks among `list` that the user may open, each with their level and why. Four queries in total instead of about
+ * four per deck. Same rules as resolve(); used where a page lists every report the user may open.
+ */
+export async function reachFor(userId: string, orgId: string, list: PermissionDeck[]): Promise<Map<string, { level: Level; why: Why }>> {
+  const out = new Map<string, { level: Level; why: Why }>();
   const [member] = await db.select({ role: members.role }).from(members).where(and(eq(members.userId, userId), eq(members.orgId, orgId))).limit(1);
-  if (!member) return new Map(list.map((d) => [d.id, null]));
+  if (!member) return out;
   const mine = list.filter((d) => d.orgId === orgId);
   const [userDepartments, grantRows, spaceRows] = mine.length === 0 ? [[], [], []] : await Promise.all([
-    db.select({ id: departmentMembers.departmentId, role: departmentMembers.role })
+    db.select({ id: departmentMembers.departmentId, role: departmentMembers.role, name: departments.name })
       .from(departmentMembers)
       .innerJoin(departments, eq(departments.id, departmentMembers.departmentId))
-      .where(and(eq(departmentMembers.userId, userId), eq(departments.orgId, orgId))),
+      .where(and(eq(departmentMembers.userId, userId), eq(departments.orgId, orgId)))
+      .orderBy(asc(departments.sortOrder), asc(departments.name), asc(departments.id)),
     db.select({ deckId: deckPermissions.deckId, principalKind: deckPermissions.principalKind, principalId: deckPermissions.principalId, level: deckPermissions.level })
       .from(deckPermissions)
       .innerJoin(decks, eq(decks.id, deckPermissions.deckId))
@@ -81,14 +91,18 @@ export async function levelsFor(userId: string, orgId: string, list: PermissionD
   const grants = new Map<string, Facts["grants"]>();
   for (const { deckId, ...g } of grantRows) grants.set(deckId, [...(grants.get(deckId) ?? []), g]);
   const spaces = new Map<string, SpaceSettings>(spaceRows.map(({ space: r }) => [r.departmentId, { defaultMemberLevel: r.defaultMemberLevel, allowExternalShare: r.allowExternalShare, allowDownload: r.allowDownload, watermark: r.watermark }]));
-  for (const deck of list) {
-    if (deck.orgId !== orgId) { out.set(deck.id, null); continue; }
-    out.set(deck.id, resolveLevel({
+  const names = new Map(userDepartments.map((d) => [d.id, d.name]));
+  for (const deck of mine) {
+    const facts: Facts = {
       user: { id: userId, orgRole: member.role, departments: userDepartments },
       deck: { ownerId: deck.ownerId, departmentId: deck.departmentId, visibility: deck.visibility },
       grants: grants.get(deck.id) ?? [],
       space: deck.departmentId ? spaces.get(deck.departmentId) ?? DEFAULT_SPACE_SETTINGS : null,
-    }));
+    };
+    const level = resolveLevel(facts);
+    if (!level) continue;
+    const [first] = pathsTo(facts);
+    out.set(deck.id, { level, why: first.via === "department" ? { via: "department", id: first.id, name: names.get(first.id)! } : first });
   }
   return out;
 }

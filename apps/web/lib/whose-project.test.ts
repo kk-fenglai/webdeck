@@ -44,7 +44,7 @@ async function home(who: string, query: Record<string, string> = {}, lang: Lang 
     return { tab: (await (page.generateMetadata as (p: typeof props) => Promise<{ title: string }>)(props)).title, title: find(tree, "HomeHero")!.props.title, html: await markup(find(tree, "ProjectGrid")) };
   }, { cookies: { lang } });
   const { html } = value!;
-  const cards = [...html.matchAll(/<a\b.*?<\/a>/g)].map(([a]) => [...a.matchAll(/<div class="[^"]*text-\[1\dpx\][^"]*"[^>]*>(.*?)<\/div>/g)].slice(1).map((d) => d[1].replace(/<[^>]+>/g, "").replace(DAY, "").replace(/ · $/, "")));
+  const cards = [...html.matchAll(/<a\b.*?<\/a>/g)].map(([a]) => [...a.matchAll(/<div\b[^>]*class="[^"]*text-\[1\dpx\][^"]*"[^>]*>(.*?)<\/div>/g)].slice(1).map((d) => d[1].replace(/<[^>]+>/g, "").replace(DAY, "").replace(/ · $/, "")));
   return { ...value!, cards, words: html.replace(/<[^>]+>/g, "") };
 }
 const line = async (who = "me", lang: Lang = "zh") => (await home(who, {}, lang)).cards[0]?.[1];
