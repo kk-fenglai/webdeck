@@ -53,12 +53,19 @@ for (const [what, path] of [["slides", "/slides/s1"], ["free page", "/pages/p1"]
     check(`${at}: ${how}, the menu is closed`, !(await open(MORE)));
     check(`${at}: ${how}, the clear sheet is gone`, !(await marked()) && await b.run(`return getComputedStyle(${FRAME}.closest(".preview-box"), "::after").content === "none"`));
     check(`${at}: ${how}, the focus stays in the preview`, await focused(FRAME), await active());
-    await b.inFrame(`return ${FRAME}`, `document.documentElement.dataset.presses = "0"; document.addEventListener("pointerdown", () => { document.documentElement.dataset.presses = String(+document.documentElement.dataset.presses + 1); }, true)`);
+    await pressed(how);
+  };
+  // the free page runs no script, so a listener would never be called there; a <details> opens without one
+  const pressed = async (how: string) => {
+    const page = what === "free page", read = () => b.inFrame(`return ${FRAME}`, page ? `return String(document.querySelector("details").open)` : `return document.documentElement.dataset.presses`);
+    if (!page) await b.inFrame(`return ${FRAME}`, `document.documentElement.dataset.presses = "0"; document.addEventListener("pointerdown", () => { document.documentElement.dataset.presses = String(+document.documentElement.dataset.presses + 1); }, true)`);
+    const was = await read();
     const [x, y] = await b.run(`const r = ${FRAME}.getBoundingClientRect(); return [r.x + r.width * 0.4, r.y + Math.min(r.height, innerHeight - r.y) * 0.5]`);
     await b.click(x, y); await wait(250);
-    const presses = await b.inFrame(`return ${FRAME}`, `return document.documentElement.dataset.presses`);
-    check(`${at}: ${how}, the first press on the preview reaches it`, presses === "1", presses);
+    const now = await read();
+    check(`${at}: ${how}, the first press on the preview reaches it`, was === (page ? "false" : "0") && now === (page ? "true" : "1"), [was, now]);
   };
+  await step(`${at}, control`, path, ready, () => pressed("no menu was opened"));
   await step(`${at}, Tab`, path, ready, async () => {
     await byKey(MORE);
     console.log(`note ${side} ${who}: ${at}: ${(await tabTo(FRAME)).join(" > ")}`);
