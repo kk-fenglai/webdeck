@@ -1,5 +1,4 @@
-# Temporary: what writing slides without any AI is like now, and how it would be, for the plan of feat/write-by-hand. This branch is never merged.
-# after.patch is a look at the plan, not a finished change. No secrets, no AI and no artifact.
+# Temporary: writing slides without any AI (feat/write-by-hand, with fix/lost-words 32fec16 merged in). This branch is never merged. No secrets, no AI, no artifact.
 name: write-by-hand-walk
 
 on:
@@ -16,38 +15,66 @@ concurrency:
 env:
   NEXT_TELEMETRY_DISABLED: 1
   TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
+  # fix/lost-words, which has main 8262ef0: the code without this change
+  BEFORE: 32fec160a7c2b0fd83aaa1faf39d627efa85d85b
 
 jobs:
   check:
-    name: with the patch, types and tests
+    name: rules, types
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+        with: { persist-credentials: false, fetch-depth: 0 }
       - &node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          cache: npm
+        with: { node-version: 24, cache: npm }
       - &install
         run: npm ci --no-audit --no-fund
-      - run: git apply scripts/write-by-hand-walk/after.patch
-      - run: (cd apps/web && npx next typegen) && npm run typecheck -w web
-      - name: tests, of which those that say the old words are expected to be red
-        if: ${{ !cancelled() }}
-        run: node scripts/ci-tests.mjs
+      # the walk goes no further than its branch
+      - &without
+        run: rm -r scripts/write-by-hand-walk .github/workflows/write-by-hand-walk.yml
+      - if: ${{ !cancelled() }}
+        run: npm run lint:rules -w web
+      - if: ${{ !cancelled() }}
+        run: |
+          (cd apps/web && npx next typegen) && npm run typecheck -w web || failed=1
+          npx tsc -p packages/deck --lib es2022,dom || failed=1
+          exit ${failed:-0}
+      - if: ${{ !cancelled() }}
+        run: cd apps/web && npx eslint $(git diff --name-only --diff-filter=d --relative "$BEFORE" HEAD -- . | grep -E '\.(ts|tsx|mjs)$')
 
-  walk:
+  tests:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - *without
+      - run: node scripts/ci-tests.mjs
+
+  taken-out:
+    name: taken out ${{ matrix.part }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix:
-        state: [now, after]
-    name: walk ${{ matrix.state }}
+      matrix: { part: [0, 1, 2, 3, 4, 5, 6, 7, old] }
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - run: node scripts/write-by-hand-walk/mutate.mjs ${{ matrix.part }} 8
+
+  walk:
+    name: walk ${{ matrix.engine }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { engine: [chromium, firefox, webkit] }
     services:
       postgres:
         image: postgres:17-alpine
@@ -64,12 +91,11 @@ jobs:
       - *checkout
       - *node
       - *install
-      - if: matrix.state == 'after'
-        run: git apply scripts/write-by-hand-walk/after.patch
       - name: browser and server
         id: ready
         run: |
-          (sudo apt-get install -y -q fonts-noto-cjk poppler-utils && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
+          # chromium in every job: the server makes the PDF with it
+          (sudo apt-get install -y -q fonts-noto-cjk poppler-utils && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium ${{ matrix.engine }}) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
           (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
           node packages/deck/scripts/gen-runtime.mjs
           (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
@@ -77,12 +103,18 @@ jobs:
           export CHROMIUM_PATH=$(node -e 'console.log(require("playwright-core").chromium.executablePath())')
           (cd apps/web && nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
           curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
+          node --import tsx scripts/write-by-hand-walk/walk.mts seed
       - name: walk
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        run: node --import tsx scripts/write-by-hand-walk/walk.mts ${{ matrix.state }}
+        run: |
+          parts=("desktop zh" "desktop en" "phone zh" "phone en"); [ ${{ matrix.engine }} = chromium ] && parts+=("more")
+          pids=()
+          for p in "${parts[@]}"; do node --import tsx scripts/write-by-hand-walk/walk.mts ${{ matrix.engine }} $p > "/tmp/walk-${p// /-}.txt" 2>&1 & pids+=($!); done
+          for pid in "${pids[@]}"; do wait $pid || failed=1; done
+          cat /tmp/walk-*.txt; exit ${failed:-0}
       - name: screenshots
         if: ${{ always() }}
-        run: cat /tmp/shots.txt 2> /dev/null || true
+        run: cat /tmp/shots.txt.* 2> /dev/null || true
       - name: server logs
         if: ${{ always() }}
         run: tail -n 60 "$RUNNER_TEMP"/next.txt 2> /dev/null || true
