@@ -1,7 +1,7 @@
 // The text panel's box over the slides' Markdown. The slides are the only copy of their text; what is typed is shown to
 // the letter for as long as it says the same as they do. Pure; runs in the browser.
 import { slideSpans, splitSlides } from "../../../../packages/deck/src/markdown";
-import { applySplice, shiftRange, type Splice } from "../inline-edit";
+import { change } from "../inline-edit";
 import { assembleMarkdown, reportSlides } from "./turn";
 
 /**
@@ -12,9 +12,11 @@ export type Typed = {
   index: number;
   text: string;
   pages: string[];
-  /** While an input method composes: the text before it began. The slides wait for the end. */
-  composing?: string;
+  /** While an input method composes: the box's text and all the slides before it began. The slides wait for the end. */
+  composing?: { text: string; over: string };
 };
+
+type Composing = Typed & Required<Pick<Typed, "composing">>;
 
 /** Whether the box still stands for the slides: nothing but the box changed them, and one of them is selected, or there are none yet. */
 const stands = (typed: Typed | null, slides: string[], target: number): boolean =>
@@ -42,41 +44,24 @@ export function typeText(markdown: string, typed: Typed | null, target: number, 
   return { typed: { index, text, pages: made }, markdown: same ? markdown : next };
 }
 
-export function startComposing(typed: Typed | null, slides: string[], target: number): Typed {
-  const now = boxNow(typed, slides, target);
-  return { ...now, composing: now.text };
+export function startComposing(markdown: string, typed: Typed | null, target: number): Composing {
+  const now = boxNow(typed, reportSlides(markdown), target);
+  return { ...now, composing: { text: now.text, over: markdown } };
 }
 
 /** What stood in the box before the input method began. */
-export const beforeComposing = ({ index, pages, composing, text }: Typed): Typed => ({ index, pages, text: composing ?? text });
+export const beforeComposing = ({ index, pages, composing, text }: Typed): Typed => ({ index, pages, text: composing?.text ?? text });
 
-/** The input method is done and the box holds `text`. When the slide was changed elsewhere meanwhile, what was composed goes into the new text. */
-export function endComposing(markdown: string, typed: Typed, target: number, text: string): { typed: Typed; markdown: string } {
-  const slides = reportSlides(markdown);
-  if (typed.composing === undefined || stands(typed, slides, target)) return typeText(markdown, typed, target, text);
-  return typeText(markdown, null, target, carry(typed.composing, text, slides[target]));
-}
-
-function change(from: string, to: string): Splice {
-  let start = 0;
-  while (start < from.length && from[start] === to[start]) start++;
-  let tail = 0;
-  while (tail < Math.min(from.length, to.length) - start && from.at(-1 - tail) === to.at(-1 - tail)) tail++;
-  return { start, end: from.length - tail, text: to.slice(start, to.length - tail) };
+/** The input method is done and the box holds `text`. `over`: what the Markdown was made from, which are the slides the person saw as they began, whatever has come since. */
+export function endComposing({ index, pages, composing }: Composing, text: string): { typed: Typed; markdown: string; over: string } {
+  const { over } = composing;
+  return { ...typeText(over, { index, pages, text: composing.text }, index, text), over };
 }
 
 /** Where the caret goes when the box's text is put back from `from` to `to`: behind what changed. */
 export function caretAfter(from: string, to: string): number {
   const { start, text } = change(from, to);
   return start + text.length;
-}
-
-/** Makes in `now` the change that made `text` out of `before`; `now` came out of `before` too. */
-function carry(before: string, text: string, now: string): string {
-  const typed = change(before, text), theirs = change(before, now);
-  const end = theirs.start + theirs.text.length;
-  const [start, stop] = shiftRange([typed.start, typed.end], theirs) ?? [end, end];
-  return applySplice(now, { start, end: stop, text: typed.text });
 }
 
 /** Which of the box's slides the caret is in. */
