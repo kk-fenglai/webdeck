@@ -71,7 +71,7 @@ export function caretSlide(typed: Typed, caret: number): number {
 }
 
 /** Whether there is no text yet between the caret and the "---", or the end of the box, on both sides of it. */
-export const onBlankSlide = (text: string, caret: number): boolean => beginsSlide(text, caret) && /^\s*(?:$|---[ \t]*(?:\n|$))/.test(text.slice(caret));
+const onBlankSlide = (text: string, caret: number): boolean => beginsSlide(text, caret) && /^\s*(?:$|---[ \t]*(?:\n|$))/.test(text.slice(caret));
 const beginsSlide = (text: string, caret: number): boolean => /(?:^|\n---[ \t]*\n)\s*$/.test(text.slice(0, caret));
 
 /** The box's text with room for one more slide, and where the caret goes: behind the caret, or at the end when it is not in the box (null) or has no text of its slide before it. */

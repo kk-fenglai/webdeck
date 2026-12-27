@@ -38,8 +38,8 @@ import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
 import type { LockView } from "@/lib/pages/lock";
 import { can } from "@/lib/slides/permissions-core";
-import { beforeComposing, boxNow, boxText, caretAfter, caretSlide, endComposing, onBlankSlide, roomForSlide, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
-import { plainMarkdown } from "@/lib/slides/plain-text";
+import { beforeComposing, boxNow, boxText, caretAfter, caretSlide, endComposing, roomForSlide, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
+import { pastePlain } from "@/lib/slides/plain-text";
 import { removeSlide, reportSlides } from "@/lib/slides/turn";
 import { kindOf, type StepKind, type Way } from "@/lib/slides/undo-record";
 import { UserError } from "@/lib/errors";
@@ -360,13 +360,14 @@ export function SlidesStudio(props: StudioProps) {
     showCaret(el, caret);
   };
   const takeFromBox = ({ currentTarget: el }: ClipboardEvent<HTMLTextAreaElement>) => { takenFromBox.current = el.value.slice(el.selectionStart, el.selectionEnd); };
-  /** Plain text pasted onto a slide with nothing on it keeps every character. What was taken from the box has its signs already. */
+  /** Text from elsewhere keeps every character, wherever it goes. What was taken from the box has its signs already. */
   const pasteInBox = (e: ClipboardEvent<HTMLTextAreaElement>) => {
-    const el = e.currentTarget, { selectionStart: at, value } = el, text = e.clipboardData.getData("text/plain");
-    if (el.readOnly || at !== el.selectionEnd || !text.trim() || !onBlankSlide(value, at) || text.replace(/\r\n?/g, "\n") === takenFromBox.current) return;
+    const el = e.currentTarget, text = e.clipboardData.getData("text/plain");
+    if (el.readOnly || typed?.composing !== undefined || !text.trim() || text.replace(/\r\n?/g, "\n") === takenFromBox.current) return;
+    const next = pastePlain(el.value, el.selectionStart, el.selectionEnd, text);
+    if (!next) return;
     e.preventDefault();
-    const put = plainMarkdown(text);
-    putInBox(el, { text: value.slice(0, at) + put + value.slice(at), caret: at + put.length });
+    putInBox(el, next);
   };
   const addSlide = () => {
     const el = textBox.current;
