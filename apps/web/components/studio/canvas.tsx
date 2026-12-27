@@ -40,7 +40,7 @@ export function Canvas({ html, mode, onMode, current, onSelect, viewOnly = false
         </div>
       </div>
       {notes}
-      <div className={`relative flex min-h-0 flex-1 items-stretch justify-center overflow-hidden pt-4 ${mode === "present" ? "px-8 pb-8" : "px-4 pb-4"}`}>
+      <div className={`${empty ? "" : "preview-box "}relative flex min-h-0 flex-1 items-stretch justify-center overflow-hidden pt-4 ${mode === "present" ? "px-8 pb-8" : "px-4 pb-4"}`}>
         {empty ?? (
           <DeckPreview html={html} mode={mode} single current={current ?? undefined} onSlideClick={onSelect} viewOnly={viewOnly} onFit={onFit} visit={visit}
             edit={edit && { ...edit, labels: { bold: t("加粗"), link: t("链接"), apply: t("确定") } }} />

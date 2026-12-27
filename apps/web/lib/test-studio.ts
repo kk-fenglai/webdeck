@@ -219,6 +219,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     key: (event: object) => does(() => [...(listeners.get("keydown") ?? [])].forEach((f) => f({ altKey: false, shiftKey: false, preventDefault() {}, target: { closest: () => null }, ...event }))),
     /** The button or link of that name, and the classes of what it stands in, from the inside out. */
     element: (name: string) => control(name),
+    withClass: (name: string) => body.all().filter((n) => String(n.props.className ?? "").split(" ").includes(name)),
     around: (name: string) => { const all: string[] = []; for (let n = control(name).parentNode; n; n = n.parentNode) all.push(String(n.props.className ?? "")); return all; },
     focus: (n: Node | null) => { doc.activeElement = n as never; },
     leave,

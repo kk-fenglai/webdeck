@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-/** A menu that drops from a button. `box` holds both. It closes on a press outside and on Esc, which goes back to the button. A press in the preview, a page of its own, is not heard here, so while a menu is open no frame takes one (globals.css). */
+/** A menu that drops from a button. `box` holds both. It closes on a press outside and on Esc, which goes back to the button. A press in the preview, a page of its own, is not heard here, so while a menu is open a clear sheet lies over it (.preview-box in globals.css). */
 export function useMenu() {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);

@@ -14,14 +14,14 @@ concurrency:
 
 jobs:
   tap:
-    if: ${{ contains(github.event.head_commit.message, '[tap only]') }}
+    continue-on-error: true
     name: tap ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: [macos-15]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,7 +36,11 @@ jobs:
           node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium firefox webkit > /tmp/b.txt 2>&1 || { tail -20 /tmp/b.txt; exit 1; }
           for e in webkit chromium firefox; do timeout 100 node --import tsx scripts/menus-walk/tap.mts $e; done
       - if: ${{ startsWith(matrix.os, 'macos') }}
-        run: node --import tsx scripts/menus-walk/tap.mts iphone
+        timeout-minutes: 14
+        run: |
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([p['udid'] for k in sorted(d) if 'iOS' in k for p in d[k] if p['name'].startswith('iPhone')][-1])")
+          xcrun simctl boot $id; time xcrun simctl bootstatus $id -b | tail -2
+          node --import tsx scripts/menus-walk/tap.mts iphone
   walk:
     if: ${{ !contains(github.event.head_commit.message, '[tap only]') }}
     name: ${{ matrix.side }}

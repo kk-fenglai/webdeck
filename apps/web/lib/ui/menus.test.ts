@@ -52,14 +52,29 @@ for (const menu of MENUS) {
     assert.ok(page().activeElement === tab.element(menu.button), "the button has the focus again");
   });
 
-  test(`${menu.name}: while the menu is open the preview, a page of its own, takes no press, so it lands outside the menu`, async () => {
+  test(`${menu.name}: the page is marked while the menu is open, and only then`, async () => {
     const { isOpen, hears } = await open(), marked = () => page().documentElement.hasAttribute("data-menu-open");
     assert.ok(marked());
     await hears("pointerdown", { target: {} });
     assert.deepEqual([isOpen(), marked()], [false, false]);
-    assert.match(readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8"), /html\[data-menu-open\] iframe \{ pointer-events: none; \}/);
   });
 }
+
+// A press in a frame is not heard outside it, and "pointer-events: none" on a frame does not help on a phone's Safari.
+test("on a page with an open menu a clear sheet lies over the preview of both studios, and over nothing that can be pressed", async () => {
+  assert.match(readFileSync(new URL("../../app/globals.css", import.meta.url), "utf8"), /html\[data-menu-open\] \.preview-box::after \{ content: ""; position: absolute; inset: 0; \}/);
+  for (const [kind, has] of [["slides", { markdown: "# Oak table" }], ["page", { versionId: "v1" }]] as const) {
+    const tab = await openTab(kind, has);
+    if (kind === "slides") await tab.view("Slides"); // the other view waits for its width, and nothing is laid out here
+    const frames = tab.frames(), boxes = tab.withClass("preview-box");
+    assert.ok(frames.length && boxes.length === 1, `${kind}: ${frames.length} frames, ${boxes.length} boxes`);
+    const [box] = boxes, inside = box.all();
+    assert.ok(String(box.props.className).split(" ").includes("relative") && frames.every((f) => inside.includes(f)), kind);
+    assert.deepEqual(inside.filter((n) => n.tagName === "BUTTON" || n.tagName === "A").map((n) => n.textContent), [], kind);
+    await tab.leave();
+  }
+  assert.equal((await openTab("slides")).withClass("preview-box").length, 0, "while there are no slides, buttons can stand there");
+});
 
 test("a press outside moves nothing in the sidebar, so the click that follows lands on what was pressed", async () => {
   const tab = await openTab("slides", {}, { screen: async () => sidebar() });

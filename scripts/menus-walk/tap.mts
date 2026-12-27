@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const who = process.argv[2], O = "http://localhost:8099";
 const inner = "<!doctype html><meta name=viewport content='width=device-width'><body style='margin:0;font:20px sans-serif'><h1>Inside</h1><p>words</p>";
-const WAYS = ["plain", "none", "cover", "none-pointer"], FRAMES = ["srcdoc", "sandboxed"];
+const WAYS = ["plain", "none", "cover"], FRAMES = ["srcdoc", "sandboxed"];
 createServer((q, r) => {
   const u = new URL(q.url!, O);
   if (u.pathname === "/inner") return void r.writeHead(200, { "content-type": "text/html", "content-security-policy": "sandbox allow-scripts" }).end(inner);
@@ -23,7 +23,8 @@ if (who === "iphone") {
   execFileSync("sudo", ["safaridriver", "--enable"]);
   const driver = spawn("safaridriver", ["-p", "4444"], { stdio: "inherit" });
   await wait(3000);
-  const ask = async (method: string, path: string, body?: object) => { const r: any = await (await fetch(`http://localhost:4444/session${path}`, { method, signal: AbortSignal.timeout(400_000), ...(body ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } } : {}) })).json(); if (r.value?.error) throw new Error(JSON.stringify(r.value).slice(0, 400)); return r.value; };
+  const ask = async (method: string, path: string, body?: object) => { const r: any = await (await fetch(`http://localhost:4444/session${path}`, { method, signal: AbortSignal.timeout(path ? 60_000 : 280_000), ...(body ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } } : {}) })).json(); if (r.value?.error) throw new Error(JSON.stringify(r.value).slice(0, 400)); return r.value; };
+  console.log("TAP iphone: asking for a session");
   const made = await ask("POST", "", { capabilities: { alwaysMatch: { browserName: "Safari", platformName: "iOS", "safari:useSimulator": true, "safari:deviceType": "iPhone" } } });
   console.log("TAP iphone", JSON.stringify(made.capabilities).slice(0, 300));
   const s = `/${made.sessionId}`;
@@ -49,6 +50,6 @@ for (const frame of FRAMES) for (const way of WAYS) for (const [place, x, y] of 
   await page.tap(x, y);
   await wait(700);
   console.log(`TAP ${who} ${frame} ${way}, ${place}: ${await page.run("log.join(' ')") || "nothing"}   (button: ${before})`);
-} catch (e) { failed++; console.log(`TAP ${who} ${frame} ${way}, ${place}: ${String(e).slice(0, 300)}`); if (failed > 3) break; }
+} catch (e) { failed++; console.log(`TAP ${who} ${frame} ${way}, ${place}: ${String(e).slice(0, 300)}`); if (failed > 1) break; }
 await end();
 process.exit(0);
