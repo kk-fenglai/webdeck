@@ -40,7 +40,7 @@ async function step(name: string, who: "admin" | "rep", lang: Lang, width: numbe
 const go = async (page: any, path: string) => { await page.goto(SITE + path, { waitUntil: "load" }); };
 const text = (page: any) => page.evaluate(() => document.body.innerText) as Promise<string>;
 /** What a form says after a save: its notices, and those that stand below the whole form. */
-const saysOf = (form: any) => form.evaluate((f: Element) => { const of = (role: string) => [...f.querySelectorAll(`[role="${role}"]`)].map((n) => n.textContent); return { alerts: of("alert"), status: of("status"), below: [...f.children].filter((n) => n.getAttribute("role") === "alert").length }; });
+const saysOf = (form: any) => form.evaluate((f: Element) => ({ alerts: [...f.querySelectorAll('[role="alert"]')].map((n) => n.textContent), status: [...f.querySelectorAll('[role="status"]')].map((n) => n.textContent), below: [...f.children].filter((n) => n.getAttribute("role") === "alert").length }));
 const savedOnly = async (what: string, form: any, said: string) => { const s = await saysOf(form); check(`${what}: says that it is saved, and nothing else`, !s.alerts.length && s.status.length === 1 && s.status[0] === said, s); };
 const wide = (page: any) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll("main")].every((m) => m.scrollWidth <= m.clientWidth));
 const GONE = { zh: ["网站", "默认语言", "职位（英文）", "协作者只能是公司内部成员"], en: ["Website", "Default language", "Job title", "Collaborators must be company members"] };
@@ -108,7 +108,7 @@ for (const lang of ["zh", "en"] as const) await Promise.all([1440, 390].map(asyn
     await input.fill(`新名字 ${who}`);
     await page.locator("dialog[open]").getByRole("button", { name: t("保存"), exact: true }).click();
     await page.locator('dialog[open] [role="status"]').waitFor();
-    await savedOnly(`${at}: ${who}: the name`, page.locator("dialog[open] form", { has: input }), t("已保存。"));
+    await savedOnly(`${at}: ${who}: the name`, page.locator("dialog[open] form"), t("已保存。"));
     await shot("14-名字已保存");
     await page.waitForLoadState("networkidle");
     await page.waitForTimeout(1000);
