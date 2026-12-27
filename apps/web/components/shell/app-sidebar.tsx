@@ -2,10 +2,10 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Check, ChevronDown, PanelLeft, SquarePen } from "lucide-react";
+import { Check, ChevronDown, PanelLeft, Plus } from "lucide-react";
 import { useT } from "@/components/i18n";
 import { switchSpace } from "@/app/(admin)/space-actions";
-import { NAV } from "./nav";
+import { ACCOUNT_NAV, NAV, type NavItem } from "./nav";
 import { NewProjectButton, NewProjectDialog } from "./new-project";
 
 export const DRAWER_EVENT = "shell:drawer";
@@ -37,6 +37,24 @@ function SidebarBody({ space, spaces, user, logout, onCollapse, onNavigate }: Pr
   const org = spaces.find((s) => s.id === space);
   const several = spaces.length > 1;
   const display = user.name || user.email;
+
+  const row = (n: NavItem) => {
+    const on = n.match(path, search);
+    const Icon = n.icon;
+    return (
+      <div key={n.href} className={`flex h-9 shrink-0 items-center rounded-[10px] text-sm tracking-[-0.15px] hover:bg-hover ${on ? "bg-hover" : ""}`}>
+        <Link href={n.href} onClick={onNavigate} aria-current={on ? "page" : undefined} className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-[10px] px-2.5">
+          <Icon size={18} className="shrink-0" />
+          <span className="truncate">{t(n.label)}</span>
+        </Link>
+        {n.creates && (
+          <NewProjectButton label={t("新建工程")} onOpen={onNavigate} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] hover:bg-line">
+            <Plus size={18} />
+          </NewProjectButton>
+        )}
+      </div>
+    );
+  };
 
   return (
     <>
@@ -75,26 +93,11 @@ function SidebarBody({ space, spaces, user, logout, onCollapse, onNavigate }: Pr
           </div>
         ))}
       </div>
-      <nav className="flex flex-col gap-0.5 px-3 pt-2">
-        <NewProjectButton onOpen={onNavigate} className="flex h-9 items-center gap-1.5 rounded-[10px] px-2.5 text-left text-sm tracking-[-0.15px] hover:bg-hover">
-          <SquarePen size={18} className="shrink-0" />
-          <span className="truncate">{t("新建工程")}</span>
-        </NewProjectButton>
-        {NAV.map((n) => {
-          const on = n.match(path, search);
-          const Icon = n.icon;
-          return (
-            <Link key={n.href} href={n.href} onClick={onNavigate} aria-current={on ? "page" : undefined}
-              className={`flex h-9 items-center gap-1.5 rounded-[10px] px-2.5 text-sm tracking-[-0.15px] hover:bg-hover ${on ? "bg-hover" : ""}`}>
-              <Icon size={18} className="shrink-0" />
-              <span className="truncate">{t(n.label)}</span>
-            </Link>
-          );
-        })}
-      </nav>
-      <div className="relative mt-auto border-t border-line p-5">
+      <nav className="flex shrink-0 flex-col gap-0.5 px-3 pb-3 pt-2">{NAV.map(row)}</nav>
+      <div className="mt-auto flex shrink-0 flex-col gap-0.5 border-t border-line px-3 pb-4 pt-3">
+        {ACCOUNT_NAV.map(row)}
         {userOpen && (
-          <div className="absolute inset-x-5 bottom-[calc(100%-8px)] z-10 rounded-2xl border border-line bg-background p-1.5">
+          <div className="mt-1.5 rounded-2xl border border-line bg-background p-1.5">
             <Link href="/settings/account" onClick={() => { setUserOpen(false); onNavigate?.(); }}
               className="flex h-9 w-full items-center rounded-full px-3 text-sm hover:bg-hover">{t("个人账号")}</Link>
             <form action={logout}>
@@ -103,7 +106,7 @@ function SidebarBody({ space, spaces, user, logout, onCollapse, onNavigate }: Pr
           </div>
         )}
         <button type="button" onClick={() => setUserOpen((v) => !v)} aria-expanded={userOpen}
-          className="flex w-full items-center gap-3 rounded-full text-left hover:bg-hover">
+          className="mt-1.5 flex w-full items-center gap-3 rounded-full p-1.5 text-left hover:bg-hover">
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-line text-sm font-medium">
             {display.trim().charAt(0).toUpperCase()}
           </span>
@@ -144,14 +147,14 @@ export function AppSidebar(props: Props) {
           <PanelLeft size={18} />
         </button>
       ) : (
-        <aside className="hidden h-full w-[260px] shrink-0 flex-col border-r border-line bg-sidebar lg:flex">
+        <aside className="hidden h-full w-[260px] shrink-0 flex-col overflow-y-auto border-r border-line bg-sidebar lg:flex">
           <SidebarBody {...props} onCollapse={() => setCollapse(true)} />
         </aside>
       )}
       {drawer && (
         <div className="fixed inset-0 z-40 lg:hidden">
           <button type="button" aria-label={t("关闭")} onClick={() => setDrawerPath(null)} className="absolute inset-0 bg-line-strong" />
-          <aside className="absolute inset-y-0 left-0 flex w-[260px] max-w-[85vw] flex-col border-r border-line bg-sidebar">
+          <aside className="absolute inset-y-0 left-0 flex w-[260px] max-w-[85vw] flex-col overflow-y-auto border-r border-line bg-sidebar">
             <SidebarBody {...props} onNavigate={() => setDrawerPath(null)} />
           </aside>
         </div>
