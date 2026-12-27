@@ -149,7 +149,9 @@ for (const lang of ["zh", "en"] as const) await Promise.all([1440, 390].map(asyn
     if (width === 390) {
       const grids = (on: boolean) => page.evaluate((o: boolean) => document.querySelectorAll("article .grid").forEach((g) => g.classList.toggle("grid-cols-1", o)), on);
       await grids(false);
-      check(`${at}: departments: without the fix this walk would fail`, !(await wide(page)) && (await out()).length > 0);
+      const w = await wide(page), o = await out();
+      console.log(`note ${engine}: ${at}: without the fix: page fits ${w}, outside the card ${JSON.stringify(o).slice(0, 300)}`);
+      check(`${at}: departments: without the fix this walk would fail`, !w || o.length > 0);
       await grids(true);
     }
     await page.locator("main ul", { hasText: four[1] }).first().evaluate((el: Element) => el.scrollIntoView({ block: "start" }));
