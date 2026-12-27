@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: ["paper", "chrome 0", "chrome 1", "chrome 2", "firefox 0", "firefox 1", "firefox 2", "screen chromium", "screen firefox", "screen webkit", "cost", "devices chrome 0", "devices chrome 1", "devices firefox 0", "devices firefox 1", "devices webkit 0", "devices webkit 1", "pic tablet", "pic computer", "pic devices", "round2 pdf", "round2 dialog chrome", "round2 dialog firefox", "round2 place chrome", "round2 place firefox", "round2 place webkit", "r3 block chromium", "r3 block firefox", "r3 block webkit", "r3 sample chromium", "r3 sample firefox", "r3 sample webkit", "r3 stale chromium", "r3 stale firefox", "r3 stale webkit", "r3 solo chromium", "r3 count chromium", "r3 click chromium", "r3 click firefox", "r3 click webkit", "r3 gesture chromium", "r3 perf chromium", "r3 place chromium", "round2 idle chrome", "round2 idle firefox", "round2 idle webkit", "perf time 40 4", "perf time 40 6", "perf time 400 4", "perf time 400 6", "perf time 2000 4", "perf time 2000 6", "perf time pictures 4", "perf time pictures 6", "perf requests chromium", "perf requests firefox", "perf requests webkit", "break 0", "break 1", "break 2", "break 3", "break 4", "break 5", "break 6", "break 7", "break 8", "break 9", "break 10", "break 11", "break 12", "break 13", "break 14", "break 15"]
+        part: ["paper", "chrome 0", "chrome 1", "chrome 2", "firefox 0", "firefox 1", "firefox 2", "screen chromium", "screen firefox", "screen webkit", "cost", "devices chrome 0", "devices chrome 1", "devices firefox 0", "devices firefox 1", "devices webkit 0", "devices webkit 1", "pic tablet", "pic computer", "pic devices", "round2 pdf", "round2 dialog chrome", "round2 dialog firefox", "round2 place chrome", "round2 place firefox", "round2 place webkit", "r3 block chromium", "r3 block firefox", "r3 block webkit", "r3 sample chromium", "r3 sample firefox", "r3 sample webkit", "r3 stale chromium", "r3 stale firefox", "r3 stale webkit", "r3 solo chromium", "r3 count chromium", "r3 click chromium", "r3 click firefox", "r3 click webkit", "r3 gesture chromium", "r3 perf chromium", "r3 place chromium", "round2 idle chrome 0", "round2 idle chrome 1", "round2 idle chrome 2", "round2 idle chrome 3", "round2 idle chrome 4", "round2 idle firefox 0", "round2 idle firefox 1", "round2 idle firefox 2", "round2 idle firefox 3", "round2 idle firefox 4", "round2 idle webkit 0", "round2 idle webkit 1", "round2 idle webkit 2", "round2 idle webkit 3", "round2 idle webkit 4", "r4 chip3 desktop chromium", "r4 chip3 desktop firefox", "r4 chip3 desktop webkit", "r4 chip3 narrow chromium", "r4 chip3 narrow firefox", "r4 chip3 narrow webkit", "r4 chip3 phone chromium", "r4 chip3 phone firefox", "r4 chip3 phone webkit", "r4 sample old chromium", "r4 sample old firefox", "r4 sample old webkit", "r4 sample new chromium", "r4 sample new firefox", "r4 sample new webkit", "r4 win old chromium", "r4 win old firefox", "r4 win old webkit", "r4 win new chromium", "r4 win new firefox", "r4 win new webkit", "r4 equal x chromium", "r4 equal x firefox", "r4 equal x webkit", "r4 grow x chromium", "r4 grow x firefox", "r4 grow x webkit", "r4 quick old chromium", "r4 quick old firefox", "r4 quick old webkit", "r4 quick new chromium", "r4 quick new firefox", "r4 quick new webkit", "perf time 40 4", "perf time 40 6", "perf time 400 4", "perf time 400 6", "perf time 2000 4", "perf time 2000 6", "perf time pictures 4", "perf time pictures 6", "perf requests chromium", "perf requests firefox", "perf requests webkit", "break 0", "break 1", "break 2", "break 3", "break 4", "break 5", "break 6", "break 7", "break 8", "break 9", "break 10", "break 11", "break 12", "break 13", "break 14", "break 15", "break 16", "break 17", "break 18", "break 19", "break 20", "break 21", "break 22", "break 23"]
     name: ${{ matrix.part }}
     runs-on: ubuntu-24.04
     timeout-minutes: 18
@@ -73,7 +73,7 @@ jobs:
           get() { sudo timeout 60 apt-get update -q && sudo timeout 120 apt-get install -y -q poppler-utils xvfb && timeout 150 node node_modules/playwright-core/cli.js install --with-deps --no-progress $E; }
           (get || { sudo pkill apt; sleep 5; sudo dpkg --configure -a; get; } || { sudo pkill apt; sleep 5; get; }) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
           node packages/deck/scripts/gen-runtime.mjs; git diff --exit-code --stat; mkdir -p /tmp/shots
-          git worktree add -q /tmp/base $BASE; cp -al node_modules /tmp/base/; git worktree add -q /tmp/main 3f97173; cp -al node_modules /tmp/main/; git worktree add -q /tmp/prev 07c92d7; cp -al node_modules /tmp/prev/
+          git worktree add -q /tmp/base $BASE; cp -al node_modules /tmp/base/; git worktree add -q /tmp/main 7cdf319; cp -al node_modules /tmp/main/; git worktree add -q /tmp/prev ccd856b; cp -al node_modules /tmp/prev/
       - if: matrix.part == 'paper'
         run: |
           node --import tsx scripts/split-walk/many.mts
@@ -84,11 +84,20 @@ jobs:
           set -- $P; export ENGINE=$3; mkdir -p /tmp/wd-round3
           for v in main:/tmp/main old:/tmp/prev new:$PWD; do (cd ${v#*:}; cp $GITHUB_WORKSPACE/scripts/split-walk/r3/gen.ts zz-gen.ts; TSX_TSCONFIG_PATH=$PWD/apps/web/tsconfig.json node --import tsx zz-gen.ts ${v%%:*}); done; ls -la /tmp/wd-round3
           case $2 in block|perf|solo|place) timeout 780 node scripts/split-walk/r3/$2.mjs;; *) timeout 350 node scripts/split-walk/r3/$2.mjs old; timeout 350 node scripts/split-walk/r3/$2.mjs new;; esac
+      - if: startsWith(matrix.part, 'r4')
+        run: |
+          set -- $P; export ENGINE=$4; mkdir -p /tmp/wd-round3
+          for v in main:/tmp/main old:/tmp/prev new:$PWD; do (cd ${v#*:}; cp $GITHUB_WORKSPACE/scripts/split-walk/r3/gen.ts zz-gen.ts; TSX_TSCONFIG_PATH=$PWD/apps/web/tsconfig.json node --import tsx zz-gen.ts ${v%%:*}); done; rm -f zz-gen.ts
+          if [ $2 = quick ]; then
+            [ $3 = new ] || { cp scripts/verify-fit-free.ts /tmp/prev/scripts/; cd /tmp/prev; export TSX_TSCONFIG_PATH=$PWD/apps/web/tsconfig.json; }
+            cp $GITHUB_WORKSPACE/scripts/split-walk/r4/quick.mts scripts/zz-quick.mts; o=0; time timeout 600 node --import tsx scripts/zz-quick.mts || o=$?
+            [ $3 = new ] && exit $o; [ $o = 3 ] && echo "N ccd856b is red, as it should be" || { echo "✗ ccd856b is not red: $o"; exit 1; }
+          else case $2 in sample|win) timeout 350 node scripts/split-walk/r4/$2.mjs $3;; *) time timeout 900 node scripts/split-walk/r4/$2.mjs $3;; esac; fi
       - if: startsWith(matrix.part, 'round2') || startsWith(matrix.part, 'perf')
         run: time timeout 840 xvfb-run -a -s "-screen 0 1500x1300x24" node --import tsx scripts/split-walk/${P%% *}.mts ${P#* }
       - if: startsWith(matrix.part, 'devices')
         run: time timeout 400 xvfb-run -a -s "-screen 0 1500x1300x24" node --import tsx scripts/split-walk/devices.mts ${P#devices }
-      - if: ${{ !startsWith(matrix.part, 'break') && !startsWith(matrix.part, 'pic') && !startsWith(matrix.part, 'devices') && !startsWith(matrix.part, 'round2') && !startsWith(matrix.part, 'r3') && !startsWith(matrix.part, 'perf') }}
+      - if: ${{ !startsWith(matrix.part, 'break') && !startsWith(matrix.part, 'pic') && !startsWith(matrix.part, 'devices') && !startsWith(matrix.part, 'round2') && !startsWith(matrix.part, 'r3') && !startsWith(matrix.part, 'r4') && !startsWith(matrix.part, 'perf') }}
         run: time timeout 500 xvfb-run -a -s "-screen 0 1500x950x24" node --import tsx scripts/split-walk/fp.mts $P
       - if: startsWith(matrix.part, 'break')
         run: |
@@ -99,7 +108,7 @@ jobs:
           F=apps/web/lib/pages/paper.ts; G=apps/web/lib/pages/frame.ts; H=apps/web/lib/pages/phone.ts; n=0
           look() { node --import tsx --test apps/web/lib/pages/phone.test.ts apps/web/lib/pages/frame.test.ts > /tmp/u.txt 2>&1; u=$?; grep '^✖' /tmp/u.txt | sort -u | grep -v failing | head -2 | cut -c1-150; node --import tsx scripts/one.mts; o=$?; [ $u = 0 ] && [ $o = 0 ]; }
           look && echo "N intact: GREEN" || { echo "✗ intact: RED"; exit 1; }
-          out() { n=$((n+1)); [ $((n%16)) = ${P#break } ] || return 0; python3 - "$2" "$3" "$4" <<'Y' || { bad=1; return 0; }
+          out() { n=$((n+1)); [ $((n%24)) = ${P#break } ] || return 0; python3 - "$2" "$3" "$4" <<'Y' || { bad=1; return 0; }
           import sys
           p,a,b=sys.argv[1:];s=open(p).read()
           if s.count(a)<1: print("✗ not found:",a); sys.exit(1)
@@ -154,6 +163,8 @@ jobs:
           out "seeing what is shown without a new letter" $F 'hidden.delete(e);part(e.parentElement,"",text(e));' 'hidden.delete(e);'
           out "letting one thing take the place of another" $F '!was.trim()?is.trim().length>2:' 'is?true:'
           out "letting slides be that are shown in turn" $F 'if(!hidden.has(x)&&x!==e&&!seen(x))' 'if(0)'
+          out "reading the children of one parent once" $F 'if(swept.has(e.parentElement))return;' ''
+          out "counting every part that is hidden, not the first alone" $F 'hidden.add(x);part(e.parentElement,text(x),"")' 'hidden.add(x);if(!parts.get(e.parentElement)[0])part(e.parentElement,text(x),"")'
           out "seeing that there is much more" $F 'is.length>was.length+300||' ''
           out "seeing what the reader asks for" $F '||is&&performance.now()-acted<(known?200:3000)' ''
           out "copying other words soon" $F 'if(!known||was.replace' 'if(0&&was.replace'
