@@ -2,11 +2,14 @@ import { cache } from "react";
 import { cookies, headers } from "next/headers";
 import { pickLang } from "@/lib/langs";
 import { currentUser } from "@/lib/tenant";
+import { LANG_HEADER } from "./address";
 import { dayIn, LANG_COOKIE, makeFmt, makeT, parseLang, type Lang } from "./core";
 import { chooseTimeZone, IP_TIME_ZONE_HEADER, momentIn, TIME_ZONE_COOKIE } from "./time-zone";
 
-/** This device's choice (the `lang` cookie), then the signed-in user's saved language, then the browser's, then English. */
+/** The language the address stands for (/zh), then this device's choice (the `lang` cookie), then the signed-in user's saved language, then the browser's, then English. */
 export const getLang = cache(async (): Promise<Lang> => {
+  const address = (await headers()).get(LANG_HEADER);
+  if (address) return parseLang(address);
   const cookie = (await cookies()).get(LANG_COOKIE)?.value;
   if (cookie) return parseLang(cookie);
   const saved = (await currentUser())?.lang;
