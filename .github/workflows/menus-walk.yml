@@ -1,71 +1,26 @@
-# Temporary: menus that close, the home page signed in, a long department (fix/menus-close) in three browsers, on main and on the branch. This branch is never merged. No secrets, no AI and no artifact.
+# Temporary (fix/menus-close). This branch is never merged. No secrets, no AI and no artifact.
 name: menus-walk
-
 on:
   push:
     branches: [walk/menus-close]
-
 permissions:
   contents: read
-
 concurrency:
   group: menus-walk
   cancel-in-progress: true
-
 jobs:
-  walk:
-    name: ${{ matrix.side }}
+  focus:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        side: [after]
-    services:
-      postgres:
-        image: postgres:17-alpine
-        env: { POSTGRES_USER: walk, POSTGRES_PASSWORD: walk, POSTGRES_DB: walk }
-        ports: ["5432:5432"]
-        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
-    env:
-      TZ: UTC
-      NEXT_TELEMETRY_DISABLED: 1
-      TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
-      DATABASE_URL: postgres://walk:walk@127.0.0.1:5432/walk
-      AUTH_SECRET: only-for-this-test
-      AUTH_URL: http://localhost:3000
-      NEXT_PUBLIC_APP_URL: http://localhost:3000
-      WEBDECK_AI_MOCK: 1
-      SIDE: ${{ matrix.side }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 20
-      - name: main as it was
-        if: ${{ matrix.side == 'before' }}
-        run: |
-          git diff --name-only --diff-filter=A d87ad51a HEAD -- apps/web packages | xargs rm
-          git checkout d87ad51a -- apps/web packages
-      - name: the first version, c0c79765
-        if: ${{ matrix.side == 'first' }}
-        run: git checkout c0c79765 -- apps/web packages
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - name: browsers and server
-        run: |
-          (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
-          node packages/deck/scripts/gen-runtime.mjs
-          (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
-          (cd apps/web && nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
-          curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
-          node --import tsx scripts/menus-walk/seed.mts
-      - name: the database answers, is gone, is silent
-        timeout-minutes: 10
-        run: node --import tsx scripts/menus-walk/down.mts "${{ job.services.postgres.id }}"
-      - name: server logs
-        if: ${{ always() }}
-        run: tail -n 60 "$RUNNER_TEMP"/next.txt 2> /dev/null || true
+      - run: |
+          node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium firefox webkit > /tmp/b.txt 2>&1 || { tail -20 /tmp/b.txt; exit 1; }
+          for e in chromium firefox webkit; do timeout 90 node --import tsx scripts/menus-walk/focus.mts $e & p="$p $!"; done; for x in $p; do wait $x; done
