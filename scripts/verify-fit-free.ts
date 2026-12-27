@@ -231,7 +231,7 @@ async function unfinished(browser: Browser): Promise<string[]> {
     is("typed, told", await told(page, 2500), true); is("typed", wrongOnPaper({ ...c, says: ["TYPED"] }, await (await now(page)).whole()), []); await page.close(); });
   jobs.push(async () => { // content that comes after the first copy
     const c = FREE["a long page"], page = await openFree(browser, page_("INITIAL")); await told(page); await page.frames()[1].evaluate((h) => { document.body.innerHTML = h; }, c.html.replace(/^.*<body>|<\/body>.*$/gs, "")); const got = await now(page);
-    is("just come, the line", got.line, true); is("just come, lines on the paper", got.marks.length > 20, true); is("come later, told", await told(page, 2500), true);
+    is("just come, the line", got.line, true); is("just come, sheets: one more than the copy had", (await got.whole()).texts.length, 2); is("just come, lines on the paper", got.marks.length > 20, true); is("come later, told", await told(page, 2500), true);
     const css = FREE["a long page"]; await page.frames()[1].evaluate((s) => { document.head.insertAdjacentHTML("beforeend", s); }, /<style>.*?<\/style>/.exec(css.html)![0]); await page.waitForTimeout(1500); is("come later", wrongOnPaper(c, await (await now(page)).whole()).filter((w) => !w.includes("letters")), []); await page.close(); });
   jobs.push(async () => { // a clock, a countdown, slides and logos that take turns, and something that never stands still
     const page = await openFree(browser, TURNS.html); await page.waitForTimeout(6000);
