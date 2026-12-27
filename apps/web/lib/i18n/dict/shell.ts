@@ -19,6 +19,7 @@ export const SHELL: Record<string, string> = {
   业务员: "Sales rep",
   退出: "Sign out",
   新建工程: "New project",
+  "+ 新建": "+ New",
   工程名称: "Project name",
   创建并进入工作台: "Create and open the studio",
   取消: "Cancel",
