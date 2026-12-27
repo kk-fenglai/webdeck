@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { eq } from "drizzle-orm";
 import { db } from "../../apps/web/lib/db/index";
-import { deckMessages, decks, members, orgs, publications, users } from "../../apps/web/lib/db/schema";
+import { deckCharts, deckMessages, deckValues, decks, members, orgs, publications, users } from "../../apps/web/lib/db/schema";
 import { TEXTS } from "./texts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -289,7 +289,120 @@ async function pastes(phone: boolean) {
   });
 }
 
-if (size.startsWith("paste")) await pastes(size.endsWith("phone")); else if (size === "more") await more(); else await path(language, size === "phone");
+/** Lines as they stand in the slides, how they stand there once they were typed in, and what everybody sees. The last ones have a real mark in them. */
+const LINES: { source: string; typed?: string; seen: string; mark?: string; studio?: string }[] = [
+  { source: "普通一行 10*20 cm", seen: "普通一行 10*20 cm", typed: "普通一行 10\\*20 cm" },
+  { source: "&#91;[待补充: 名字]]", typed: "&#91;\\[待补充: 名字\\]\\]", seen: "[[待补充: 名字]]" },
+  { source: "&#123;{src: 表.xlsx}}", seen: "{{src: 表.xlsx}}" },
+  { source: "&#123;{v:total}}", seen: "{{v:total}}" },
+  { source: "&#123;{chart: a}}", seen: "{{chart: a}}" },
+  { source: "<\\!-- .class: cover -->", seen: "<!-- .class: cover -->" },
+  { source: "<\\!-- 注释 -->", seen: "<!-- 注释 -->" },
+  { source: "https://example.com/?a=1&amp;amp;b=2", seen: "https://example.com/?a=1&amp;b=2" },
+];
+const REAL: { source: string; mark: string; name: string }[] = [
+  { source: "负责人 [[待补充: 名字]] 来定", mark: "[[待补充: 名字]]", name: "wd-todo" },
+  { source: "见 {{src: 表.xlsx}} 第二行", mark: "{{src: 表.xlsx}}", name: "wd-src" },
+  { source: "共 {{v:total}} 件", mark: "{{v:total}}", name: "wd-v" },
+];
+async function edits(phone: boolean) {
+  for (const view of ["网页", "放映"]) await step(`typed in the preview, ${view}`, "ann", "zh", phone, async (d) => {
+    const id = await seed(`edit-${view}`, { markdown: `${LINES.map((l) => l.source).join("\n\n")}\n\n---\n\n${REAL.map((l) => l.source).join("\n\n")}\n\n{{chart:a}}\n` });
+    const value = (key: string, n: number) => ({ deckId: id, key, data: { key, label: key, value: n, unit: "", source: null, edited: null } });
+    await db.insert(deckValues).values([value("total", 45), value("x", 3), value("y", 5)]);
+    await db.insert(deckCharts).values({ deckId: id, key: "a", data: { key: "a", type: "bar", title: "图", categories: ["甲", "乙"], series: [{ name: "数", valueKeys: ["x", "y"] }] } });
+    const f = d.page.frameLocator('iframe[title="preview"]');
+    const inside = (code: string) => d.page.evaluate(`(() => { const d = document.querySelector('iframe[title="preview"]')?.contentDocument; return d ? (${code}) : null; })()`) as Promise<any>;
+    const marks = () => inside(`["wd-todo", "wd-src", "wd-v", "wd-chart"].map((n) => d.querySelectorAll(".slide ." + n).length).join()`);
+    let first = LINES.map((l) => l.source), second = REAL.map((l) => l.source);
+    const all = () => `${first.join("\n\n")}\n\n---\n\n${second.join("\n\n")}\n\n{{chart:a}}\n`;
+    const type = async (slide: number, n: number, text: string) => {
+      const block = f.locator("section.slide").nth(slide).locator("[data-wd-at]").nth(n);
+      // Firefox: a click just as a new page takes the place of the old one goes to the frame; a person who sees no caret clicks again
+      for (let tries = 0; ; tries++) {
+        await block.scrollIntoViewIfNeeded();
+        await (phone && engine !== "firefox" ? block.tap() : block.click());
+        if (await until(() => inside("!!d.activeElement?.isContentEditable"), 700)) break;
+        note("clicked again", `${view} ${slide} ${n}`);
+        if (tries > 2) throw new Error("no caret in the line");
+      }
+      await d.page.keyboard.press("End");
+      await d.page.keyboard.type(text);
+    };
+    const leave = () => inside("d.activeElement?.blur()");
+    for (let round = 1; round <= 3; round++) {
+      await d.go(`/slides/${id}`);
+      await d.page.getByRole("button", { name: view, exact: true }).first().click();
+      await f.locator("section.slide").first().waitFor({ state: "attached" });
+      await d.page.waitForTimeout(700);
+      const was = await marks();
+      if (round === 1) check(`${view}: the marks that are there are marks`, was === "1,1,1,1", was);
+      for (const [n, l] of LINES.entries()) { await type(0, n, "改"); first[n] = `${round === 1 ? l.typed ?? l.source : first[n]}改`; }
+      check(`${view}: round ${round}, words behind each line are saved, and nothing else changes`, await until(async () => await saved(id) === all(), 6_000), [await saved(id), all()]);
+      await leave();
+      if (round === 1) await d.shot(`edit-${view === "网页" ? "web" : "present"}`);
+      if (view === "放映") await d.page.keyboard.press("PageDown").catch(() => {});
+      if (view === "放映" && !(await until(() => f.locator("section.slide").nth(1).locator("[data-wd-at]").first().isVisible(), 1_500))) {
+        if (phone) await d.page.locator("header").getByRole("button", { name: "页面", exact: true }).click();
+        await d.page.locator("nav button").nth(1).click();
+        await d.page.waitForTimeout(700);
+      }
+      for (const n of REAL.keys()) { await type(1, n, "改"); second[n] += "改"; }
+      if (round === 3) { await type(1, 1, " {{src: 乙.pdf}}"); second[1] += " &#123;{src: 乙.pdf}}"; }
+      check(`${view}: round ${round}, words beside a real mark are saved, and the mark is letter for letter`, await until(async () => await saved(id) === all(), 6_000), [await saved(id), all()]);
+      check(`${view}: round ${round}, no mark was made and none is gone`, await marks() === was, await marks());
+      check(`${view}: round ${round}, the preview shows every word`, await until(async () => { const seen = flat((await d.slides()).join("")); return LINES.every((l) => seen.includes(flat(l.seen + "改".repeat(round)))); }), await d.slides());
+      check(`${view}: nothing can be typed in a chart`, await inside(`!d.querySelector(".wd-chart")?.closest("[data-wd-at]")`));
+      if (round === 3) await d.shot(`marks-${view === "网页" ? "web" : "present"}`);
+      await leave();
+    }
+    await d.page.locator("header").getByRole("button", { name: d.w.publish, exact: true }).click();
+    await d.page.locator("dialog[open]").getByRole("button", { name: d.w.publish, exact: true }).click();
+    // facts that are still to be filled in are asked about first
+    const anyway = d.page.locator("dialog[open]").getByRole("button", { name: /仍然|继续|仍要/ });
+    const link = async () => (await db.select().from(publications).where(eq(publications.deckId, id)))[0];
+    await until(async () => { if (await link()) return true; if (await anyway.count()) await anyway.first().click().catch(() => {}); return false; });
+    if (!await link()) { check("it can be published", false, await d.page.locator("dialog[open]").innerText().catch(() => "")); return; }
+    const guest = await browser.newContext(d.screen), reader = await guest.newPage();
+    await reader.goto(`${SITE}/p/${(await link()).slug}`, { waitUntil: "load" });
+    let text = "";
+    const wanted = [...LINES.map((l) => `${l.seen}改改改`), "见表.xlsx第二行改改改{{src: 乙.pdf}}", "共45件改改改"].map(flat);
+    const read = async () => { text = flat((await Promise.all(reader.frames().map((x: any) => x.evaluate(() => [...document.querySelectorAll(".slide")].map((s) => (s as HTMLElement).textContent).join("")).catch(() => "")))).join("")); return wanted.every((w) => text.includes(w)); };
+    check(`${view}: the public page shows every word`, await until(read), [wanted.filter((w) => !text.includes(w)), text]);
+    const made = async (name: string) => (await Promise.all(reader.frames().map((x: any) => x.evaluate((n: string) => document.querySelectorAll(`.slide .${n}`).length, name).catch(() => 0)))).reduce((a: number, b: number) => a + b, 0);
+    check(`${view}: and only the real marks as marks`, await made("wd-src") === 1 && await made("wd-chart") === 1 && await made("wd-todo") === 1, [await made("wd-src"), await made("wd-chart"), await made("wd-todo")]);
+    await d.shot(`edit-public-${view === "网页" ? "web" : "present"}`, reader);
+    await guest.close();
+  });
+  for (const how of ["x", "c"]) await step(`a slide is taken with Ctrl+${how} and put on a new one`, "ann", "zh", phone, async (d) => {
+    const id = await seed(`take-${how}`, { markdown: "甲\n" });
+    await d.go(`/slides/${id}?tab=text`);
+    await d.openTools();
+    const more = d.tools.getByRole("button", { name: d.w.more, exact: true });
+    await caretAt(d, 1);
+    await d.copy(SIGNS); await caretAt(d, 1); await more.click(); await d.paste();
+    check("the paste keeps its signs", await until(async () => await saved(id) === `甲\n\n---\n\n${IN_THE_BOX}\n`), await saved(id));
+    await d.go(`/slides/${id}?tab=text`);
+    await d.openTools();
+    // the second slide alone in the box
+    if (phone) { await d.closeTools(); await d.page.locator("header").getByRole("button", { name: "页面", exact: true }).click(); }
+    await d.page.locator("nav button").nth(1).click();
+    await d.openTools();
+    check("the box has that slide", await until(async () => await d.box.inputValue() === IN_THE_BOX), await d.box.inputValue());
+    await d.box.evaluate((e: HTMLTextAreaElement) => { e.focus(); e.select(); });
+    await d.page.keyboard.press(`Control+${how}`);
+    if (how === "x") check("it is cut", await until(async () => await d.box.inputValue() === ""), await d.box.inputValue());
+    else await caretAt(d, IN_THE_BOX.length);
+    if (how === "c") await more.click();
+    await d.paste();
+    const want2 = how === "x" ? `甲\n\n---\n\n${IN_THE_BOX}\n` : `甲\n\n---\n\n${IN_THE_BOX}\n\n---\n\n${IN_THE_BOX}\n`;
+    check("it is on the new slide as it was", await until(async () => await saved(id) === want2 && (await d.box.inputValue()).includes(IN_THE_BOX)), await saved(id));
+    check("and the preview shows no more signs", await until(async () => { const s = await d.slides(); return s.length === (how === "x" ? 2 : 3) && s.slice(1).every((x) => flat(x) === want(SIGNS)); }, 6_000), await d.slides());
+    await d.shot(`taken-${how}`);
+  });
+}
+
+if (size.startsWith("edit")) await edits(size.endsWith("phone")); else if (size.startsWith("paste")) await pastes(size.endsWith("phone")); else if (size === "more") await more(); else await path(language, size === "phone");
 await browser.close();
 console.log(`TOTAL ${part}: ran ${ran}, passed ${passed}, broke off ${broke}`);
 process.exit(ran && ran === passed && !broke ? 0 : 1);

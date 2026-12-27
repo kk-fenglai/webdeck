@@ -15,8 +15,8 @@ concurrency:
 env:
   NEXT_TELEMETRY_DISABLED: 1
   TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
-  # main with #130: the code without this change
-  BEFORE: bf41ba051c902aa2158270172aeabf9120b54a4b
+  # main: the code without this change
+  BEFORE: d87ad51a39c14adbf72743a361533785230be997
 
 jobs:
   check:
@@ -34,7 +34,7 @@ jobs:
         run: npm ci --no-audit --no-fund
       # the walk goes no further than its branch
       - &without
-        run: rm -r scripts/write-by-hand-walk .github/workflows/write-by-hand-walk.yml
+        run: rm -r scripts/write-by-hand-walk scripts/lost-words-walk .github/workflows/write-by-hand-walk.yml
       - if: ${{ !cancelled() }}
         run: npm run lint:rules -w web
       - if: ${{ !cancelled() }}
@@ -61,21 +61,21 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { part: [0, 1, 2, 3] } # what is not in plain-text was red in runs 52110259085, 52111158510 and 52111668662
+      matrix: { part: [0, 1, 2, 3, 4, 5] } # what is not in plain-text was red in runs 52110259085, 52111158510 and 52111668662
     steps:
       - *checkout
       - *node
       - *install
-      - run: node scripts/write-by-hand-walk/mutate.mjs ${{ matrix.part }} 4
+      - run: node scripts/write-by-hand-walk/mutate.mjs ${{ matrix.part }} 6
         env: { ONLY: slides/plain-text }
 
   walk:
-    name: walk ${{ matrix.engine }}
+    name: walk ${{ matrix.part }} ${{ matrix.engine }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { engine: [chromium, firefox, webkit] }
+      matrix: { engine: [chromium, firefox, webkit], part: [edit, paste] }
     services:
       postgres:
         image: postgres:17-alpine
@@ -108,7 +108,7 @@ jobs:
       - name: walk
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
-          parts=("paste-desktop" "paste-phone") # the whole way was walked in run 52110259085
+          parts=("${{ matrix.part }}-desktop" "${{ matrix.part }}-phone") # the whole way was walked in run 52110259085
           pids=()
           for p in "${parts[@]}"; do node --import tsx scripts/write-by-hand-walk/walk.mts ${{ matrix.engine }} $p > "/tmp/walk-${p// /-}.txt" 2>&1 & pids+=($!); done
           for pid in "${pids[@]}"; do wait $pid || failed=1; done
@@ -119,3 +119,22 @@ jobs:
       - name: server logs
         if: ${{ always() }}
         run: tail -n 60 "$RUNNER_TEMP"/next.txt 2> /dev/null || true
+
+  # from the walk of #130 (walk/lost-words): typing and an input method while the page changes
+  typing:
+    name: typing ${{ matrix.engine }} ${{ matrix.size }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { engine: [chromium, firefox, webkit], size: [desktop, phone] }
+    steps:
+      - *checkout
+      - *node
+      - *install
+      - run: |
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress ${{ matrix.engine }}) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          node packages/deck/scripts/gen-runtime.mjs
+          node scripts/lost-words-walk/build.mjs "$RUNNER_TEMP/built"
+          node --import tsx scripts/lost-words-walk/walk.mts ${{ matrix.engine }} ${{ matrix.size }} "$RUNNER_TEMP/built"
+        env: { RUNS: 3, HUMAN: 1, ONLY: "nothing else|the text is saved|words come|composing|undo|then on" }

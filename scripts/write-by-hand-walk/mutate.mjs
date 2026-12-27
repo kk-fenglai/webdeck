@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 
 const W = "write-by-hand", E = "slides/empty-box", P = "slides/plain-text", H = "home-down", U = "undo-rule";
-const STUDIO = "apps/web/components/slides-studio.tsx", BOX = "apps/web/lib/slides/text-box.ts", PLAIN = "apps/web/lib/slides/plain-text.ts", CANVAS = "apps/web/components/studio/canvas-state.tsx";
+const STUDIO = "apps/web/components/slides-studio.tsx", BOX = "apps/web/lib/slides/text-box.ts", PLAIN = "apps/web/lib/slides/plain-text.ts", EDIT = "apps/web/lib/inline-edit.ts", N = "number-text", I = "inline-edit", T = "typing-in-preview", CANVAS = "apps/web/components/studio/canvas-state.tsx";
 const ACTIONS = "apps/web/app/(admin)/slides/actions.ts", HOME = "apps/web/components/home/composer.tsx", SHELL = "apps/web/components/studio/studio-shell.tsx", DICT = "apps/web/lib/i18n/dict/slides.ts", RULES = "apps/web/lint-rules.config.mjs";
 const OUT = [
   ["the box refuses text while there is no slide", STUDIO, "    const was = boxText(typed, slides, target);\n    // from the browser", "    if (target >= slides.length) return;\n    const was = boxText(typed, slides, target);\n    // from the browser", W],
@@ -55,19 +55,28 @@ const OUT = [
   ["<!-- is looked at line by line only", PLAIN, "unmarked(without) === without && ", "", P],
   ["signs behind an address", PLAIN, "shows(usual, line) ? usual : unmarked(line.replace(/[!-/;-@[-`|~]/g, \"\\\\$&\"))", "usual", P],
   ["every sign is tried, however many", PLAIN, "  if (least.split(\"\\\\\").length > MAX_TRIED) return least;\n", "", P],
-  ["<!-- as a number", PLAIN, "\"<\\\\!--\"", "\"&lt;!--\"", P],
-  ["<!-- as it is", PLAIN, "\n  .replace(/\\\\?<!--/g, \"<\\\\!--\")", "", P],
-  ["any [[ as a number", PLAIN, "(?=\\\\?\\[(?:待补充|TODO|To confirm))", "(?=\\\\?\\[)", P],
-  ["any [ as a number", PLAIN, "/\\\\?\\[(?=\\\\?\\[(?:待补充|TODO|To confirm))/g", "/\\\\?\\[/g", P],
-  ["[[待补充 as it is", PLAIN, "待补充|", "", P], ["[[TODO as it is", PLAIN, "|TODO", "", P], ["[[To confirm as it is", PLAIN, "|To confirm", "", P],
-  ["any {{ as a number", PLAIN, "(?=\\{(?:src|v|chart)[:：])", "(?=\\{)", P],
-  ["{{value as a number", PLAIN, "(?:src|v|chart)[:：]", "(?:src|v|chart)", P],
-  ["{{src as it is", PLAIN, "(?:src|v|chart)", "(?:v|chart)", P], ["{{v as it is", PLAIN, "(?:src|v|chart)", "(?:src|chart)", P], ["{{chart as it is", PLAIN, "(?:src|v|chart)", "(?:src|v)", P],
+  ["<!-- as a number", EDIT, "\"<\\\\!--\"", "\"&lt;!--\"", [P, N]],
+  ["<!-- as it is", EDIT, "\n  .replace(/\\\\?<!--/g, \"<\\\\!--\")", "", [P, N]],
+  ["any [[ as a number", EDIT, "(?=\\\\?\\[(?:待补充|TODO|To confirm))", "(?=\\\\?\\[)", [P, N]],
+  ["any [ as a number", EDIT, "/\\\\?\\[(?=\\\\?\\[(?:待补充|TODO|To confirm))/g", "/\\\\?\\[/g", [P, N]],
+  ["[[待补充 as it is", EDIT, "待补充|", "", [P, N]], ["[[TODO as it is", EDIT, "|TODO", "", [P, N]], ["[[To confirm as it is", EDIT, "|To confirm", "", [P, N]],
+  ["any {{ as a number", EDIT, "(?=\\{(?:src|v|chart)[:：])", "(?=\\{)", [P, N]],
+  ["{{value as a number", EDIT, "(?:src|v|chart)[:：]", "(?:src|v|chart)", [P, N]],
+  ["{{src as it is", EDIT, "(?:src|v|chart)", "(?:v|chart)", [P, N]], ["{{v as it is", EDIT, "(?:src|v|chart)", "(?:src|chart)", [P, N]], ["{{chart as it is", EDIT, "(?:src|v|chart)", "(?:src|v)", [P, N]],
   ["the names a browser knows are not looked at", PLAIN, "!/&(?!(?:amp|lt|gt|quot);)[A-Za-z]\\w*;/.test(text) && ", "", P],
   ["--- parts no slides", PLAIN, "/^---\\s*$/.test(line) ? \"---\" : ", "", P],
   ["lines run together", PLAIN, "join(\"\\n\\n\")", "join(\"\\n\")", P],
   ["a sign nobody sees makes a paragraph", PLAIN, ".replace(/\\u200b/g, \"\")", "", P],
   ["--- before the first slide stays", PLAIN, ".replace(/^(?:---\\n\\n)+/, \"\")", "", P],
+  ["typed marks are marks", EDIT, "const out = unmarked(inLink", "const out = ((s) => s)(inLink", [N, T]],
+  ["pieces of text are read one by one", EDIT, "child.nodeType === 3 && last?.nodeType === 3", "false", I],
+  ["a real mark is written as words", EDIT, "if (source !== null) return source;", "if (source !== null) return unmarked(source);", N],
+  ["a real mark is written as words, in the studio", EDIT, "if (source !== null) return source;", "if (source !== null) return unmarked(source);", T],
+  ["a copy is not remembered", STUDIO, "onCopy={takeFromBox} ", "", W],
+  ["a cut is not remembered", STUDIO, "onCut={takeFromBox} ", "", W],
+  ["other line ends are other text", STUDIO, "text.replace(/\\r\\n?/g, \"\\n\") === takenFromBox.current", "text === takenFromBox.current", W],
+  ["what was taken gets its signs again", STUDIO, " || text.replace(/\\r\\n?/g, \"\\n\") === takenFromBox.current", "", W],
+  ["after a copy every paste is left alone", STUDIO, "=== takenFromBox.current", "&& takenFromBox.current !== \"\"", W],
   ["no English for the empty preview", DICT, "drop files, or {button}.", "drop files.", W],
   ["the button is not called what the sentence says", DICT, "Tap Tools at the top right to say something or add files, or", "Tap the chat icon at the top right to say something or add files, or", W],
   ["what was composed is not said to be made from older slides", STUDIO, "next.over ?? markdown", "markdown", W],
@@ -91,7 +100,7 @@ if (part === "old") {
   process.exit(green ? 1 : 0);
 }
 let left = 0;
-const only = process.env.ONLY ? OUT.filter(([, , , , tests]) => tests === process.env.ONLY) : OUT;
+const only = process.env.ONLY ? OUT.filter(([name, file, , , tests]) => file === EDIT || tests === P || /remembered|line ends|taken gets|every paste|escaped too/.test(name)) : OUT;
 for (const [name, file, from, to, tests] of only.filter((_, i) => i % +of === +part)) {
   const code = readFileSync(file, "utf8");
   if (code.split(from).length !== 2) { left++; console.log(`FAIL ${name}: found ${code.split(from).length - 1} times`); continue; }
