@@ -40,7 +40,7 @@ try {
     const p = await doc.getPage(n); text += (await p.getTextContent()).items.map((i: { str?: string }) => i.str ?? "").join("");
     for (const args of (await p.getOperatorList()).argsArray) for (const run of args ?? []) if (Array.isArray(run)) boxes += run.filter((g) => g?.originalCharCode === 0).length;
   }
-  const plain = text.replace(/\s+/g, "").normalize("NFKC"), lost = words(TEXT[l]).filter((w) => !plain.includes(w));
+  const plain = text.replace(/\s+/g, "").normalize("NFKC").toLowerCase(), lost = words(TEXT[l]).filter((w) => !plain.includes(w.toLowerCase())); // the theme sets table heads in capitals
   check("every line of the text is in the PDF", lost.length === 0 && words(TEXT[l]).length > 12, { lost, plain });
   check("no letter is an empty box", boxes === 0, boxes);
   check("one page per slide", doc.numPages === 4, doc.numPages);
