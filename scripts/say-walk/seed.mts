@@ -4,7 +4,7 @@ import { decks, deckVersions, departmentMembers, departments, members, orgs, pub
 // one company for each browser, language and width: they save at the same time
 for (const e of ["chromium", "firefox", "webkit"]) for (const lang of ["zh", "en"]) for (const width of [1440, 390]) {
   const k = `${e}-${lang}-${width}`, admin = `admin-${k}`, rep = `rep-${k}`, [dep, deck] = [`dep-${k}`, `deck-${k}`];
-  await db.insert(users).values([{ id: admin, name: "王小明", email: `${admin}@example.com` }, { id: rep, name: "陈晨", email: `${rep}@example.com` }]);
+  await db.insert(users).values([{ id: admin, name: "新名字 admin", email: `${admin}@example.com` }, { id: rep, name: "新名字 rep", email: `${rep}@example.com` }]);
   await db.insert(orgs).values({ id: k, slug: k, name: "示例公司", brand: { companyName: "Sample Co", website: "https://sample.example" } as never, settings: { repeatNotifyMinutes: 60, defaultLang: "de" } as never });
   await db.insert(members).values([{ orgId: k, userId: admin, role: "admin" }, { orgId: k, userId: rep, role: "rep", title: "Export Manager" }]);
   await db.insert(departments).values({ id: dep, orgId: k, name: "销售部" });
