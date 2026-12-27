@@ -88,6 +88,15 @@
 2. 在「设置」里邀请同事。对方要用收到邀请的邮箱登录，邀请 7 天内有效；邮件没发出去时，管理员可以复制链接转给对方。
 3. 要让 AI 应用接入，在「设置」里生成访问令牌，接口地址是 `https://你的域名/api/mcp`，详见 `docs/connect-ai-apps.md`。
 
+### 让搜索引擎找到
+
+首页和指南（`/guides/…`）可以被搜到，中文版的固定网址是 `/zh` 和 `/zh/guides/…`。其他页面都带 noindex：登录后的页面、登录页、客户的分享链接（`/p/…`）。`/sitemap.xml`、`/robots.txt`、`/llms.txt` 由 `apps/web/lib/public-site.ts` 生成，新增指南会自动进去。网址都用 `NEXT_PUBLIC_APP_URL`，填错了，搜索引擎就会收到错的网址。预览部署不给出这些内容，页面也都带 noindex。
+
+第一次带着这些内容上线后：
+
+1. 打开 `https://你的域名/sitemap.xml`，看里面的网址是不是正式域名。
+2. 在 Google Search Console 和 Bing Webmaster Tools 里验证域名，提交这个 `sitemap.xml`。这一步要主人自己的账号。
+
 ## 更新正式站
 
 合并 PR，代码只进 `main`，不检查，也不上线。主人同意上线以后，在 `main` 上检查一次，绿了才把 `production` 分支更新到那个提交，由 Vercel 自动部署。`apps/web/vercel.json` 只让 `production` 自动部署。这份文件管不到没有它的旧分支，见「预览部署和数据库」。

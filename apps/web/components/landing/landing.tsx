@@ -1,9 +1,10 @@
 "use client";
 import "./landing.css";
-import Link from "next/link";
 import { useEffect, type ReactNode } from "react";
 import { useLang, useT } from "@/components/i18n";
+import { SiteLink as Link } from "@/components/site-link";
 import type { GuideCard } from "@/lib/guides";
+import { FAQ, HERO, SERVICES } from "@/lib/landing-text";
 import { DotHands } from "./dot-hands";
 
 const SIGNUP = "/login?mode=register";
@@ -37,12 +38,6 @@ const ICONS: ReactNode[] = [
   <><rect x="3" y="4" width="7" height="7" /><rect x="14" y="13" width="7" height="7" /><path d="M10 7h4a3 3 0 0 1 3 3v3" /></>,
   <><path d="M3 12a9 9 0 0 1 15-6.7L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-15 6.7L3 16" /><path d="M3 21v-5h5" /></>,
 ];
-const SERVICES = [
-  { title: "知识库", body: "导入 PDF 目录、Excel 报价和旧 PPT，整理成带来源的产品卡片。你审核过的，AI 写方案时会引用。" },
-  { title: "AI 写方案", body: "一句话说清客户和产品，附上目录和报价单。AI 照你给的资料和审核过的产品卡片写，缺的数据标「待补充」。" },
-  { title: "链接发布", body: "短链接加二维码，WhatsApp 里带预览卡片；可设密码和有效期，随时撤回。" },
-  { title: "打开提醒", body: "客户首次打开 60 秒内通知你，每页停留多久、从哪国打开一目了然。" },
-];
 
 const STEPS = [
   { title: "附上目录和报价单", who: "业务员", time: "拖进输入框就行" },
@@ -59,13 +54,6 @@ const ROLES = [
   { img: "1684598273404-2d94d7a7ce2f", role: "部门负责人", task: "写月度汇报" },
   { img: "1532171875345-9712d9d4f65a", role: "管理员", task: "管部门和权限" },
   { img: "1603775020644-eb8decd79994", role: "海外买家", task: "在手机上打开链接" },
-];
-
-const FAQ = [
-  { q: "买家坚持要文件怎么办？", a: "方案可以一键导出 PDF，内容和链接里的一样。" },
-  { q: "AI 会编数字吗？", a: "它被要求只用你说的话、你附上的文件和审核过的产品卡片，缺的数据标「待补充」。幻灯片里来自文件和卡片的数字，能在「数据」里查到出处；自由页面不能。发出前请自己核对一遍。" },
-  { q: "内部汇报也能用吗？", a: "能。部门汇报和外贸方案用同一个创作区，按部门设置谁能看、谁能改。" },
-  { q: "我的方案会被锁在这里吗？", a: "不会。每份方案都是一个 HTML 文件，随时可以带走，也可以用在自己的生意里。" },
 ];
 
 const ALERTS = [
@@ -192,7 +180,7 @@ function Hero() {
       </nav>
       <div className="hero-copy">
         <h1><span>{t("一句话生成，")}</span>{t("一个链接发出。")}</h1>
-        <p>{t("外贸方案和部门汇报做成网页，手机三秒打开，每一页谁看了多久都有记录。")}</p>
+        <p>{t(HERO)}</p>
         <div className="hero-cta"><Link href={SIGNUP}>{t("免费开始")}</Link></div>
       </div>
       <div className="hero-facts" role="list" aria-label={t("产品特点")}>

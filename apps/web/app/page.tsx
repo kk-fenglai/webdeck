@@ -1,16 +1,13 @@
 import type { Metadata } from "next";
+import { JsonLd } from "@/components/json-ld";
 import { Landing } from "@/components/landing/landing";
 import { guideCards } from "@/lib/guides";
 import { getLang } from "@/lib/i18n/server";
+import { HOME, homeJsonLd, publicMetadata } from "@/lib/public-site";
 
-export async function generateMetadata(): Promise<Metadata> {
-  const en = (await getLang()) === "en";
-  return {
-    title: { absolute: en ? "Allpage — export proposals sent as one link" : "Allpage — 一个链接发出的外贸方案" },
-    description: en ? "Export proposals: written from one sentence, sent as one link, every page timed." : "外贸方案：一句话生成、一个链接发出、每一页都知道客户看了多久。",
-  };
-}
+export const generateMetadata = async (): Promise<Metadata> => publicMetadata(HOME, await getLang());
 
 export default async function Home() {
-  return <Landing guides={guideCards(await getLang())} />;
+  const lang = await getLang();
+  return <><JsonLd data={homeJsonLd(lang)} /><Landing guides={guideCards(lang)} /></>;
 }

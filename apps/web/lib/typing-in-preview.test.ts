@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
 import { decks, members, orgs, users } from "./db/schema";
+import { plainMarkdown } from "./slides/plain-text";
 
 const deck = (title: string, terms = "Thirty days") => `# ${title}\n\nFirst words\n\n---\n\n## Terms\n\n${terms}\n`;
 
@@ -22,13 +23,14 @@ before(async () => {
 type Handler = (e: object) => void;
 type Tab = Awaited<ReturnType<typeof openTab>>;
 
-/** What a loaded page of the preview does, with the title as its one block. */
-function pageOf(title: string, source: string) {
+/** What a loaded page of the preview does, with the title as its one block; `mark`: one of the slides' own marks behind the title. */
+function pageOf(title: string, source: string, mark = "") {
   const on = new Map<string, Handler[]>(), overAll = new Map<string, Handler[]>(), start = source.indexOf(title);
   const hear = (all: typeof on) => (type: string, f: Handler) => void all.set(type, [...(all.get(type) ?? []), f]);
   const el = (): object => ({ appendChild: (child: object) => child, addEventListener() {}, contains: () => false, style: {}, classList: { add() {}, remove() {}, toggle() {} } });
-  const words = { nodeType: 3, textContent: title }, at = { wdAt: `${start}:${start + title.length}` };
-  const block: Record<string, unknown> = { nodeType: 1, tagName: "H1", dataset: at, childNodes: [words], isContentEditable: true, isConnected: true, removeAttribute() {}, closest: (s: string) => (s.includes("data-wd-at") ? block : null) };
+  const words = { nodeType: 3, textContent: title }, at = { wdAt: `${start}:${start + title.length + mark.length}` };
+  const chip = { nodeType: 1, tagName: "SPAN", textContent: "what it shows", childNodes: [], getAttribute: (name: string) => (name === "data-wd-raw" ? mark : null) };
+  const block: Record<string, unknown> = { nodeType: 1, tagName: "H1", dataset: at, childNodes: mark ? [words, chip] : [words], isContentEditable: true, isConnected: true, removeAttribute() {}, closest: (s: string) => (s.includes("data-wd-at") ? block : null) };
   const document = { ...el(), URL: "about:srcdoc", activeElement: null as object | null, head: el(), body: el(), documentElement: { classList: { remove() {}, toggle() {} } }, fonts: { addEventListener() {} }, createElement: el, getElementById: () => null, querySelectorAll: (s: string) => (s === "[data-wd-at]" ? [block] : []), addEventListener: hear(on) };
   const win = { document, webdeck: { mode: "present", index: 1, total: 2, go() {}, unfit: () => [] }, addEventListener: hear(overAll), requestAnimationFrame() {}, getSelection: () => null };
   const say = (type: string, more: object = {}) => on.get(type)?.forEach((f) => f({ target: block, relatedTarget: null, ...more }));
@@ -62,14 +64,14 @@ const colleague = async (tab: Tab, markdown: string) => {
   await tab.does(() => tab.router.refresh());
 };
 /** Somebody at the slide view of the studio, with the caret in the title. */
-async function typing(source = deck("Oak")) {
+async function typing(source = deck("Oak"), title = "Oak") {
   const tab = await opens("", source);
   await tab.view("Slides");
   await tab.does(() => wait(170));
   const shown = () => tab.frames().find((f) => f.props.title === "preview")!;
   /** The browser has loaded the frame that came last. */
   const loads = (title: string, source: string) => { const page = pageOf(title, source), f = tab.frames().at(-1)!; Object.assign(f, { contentWindow: page.win, contentDocument: page.document }); return tab.does(() => f.heard.get("webdeck:boot")!.forEach((g) => g({}))).then(() => page); };
-  const page = await loads("Oak", source);
+  const page = await loads(title, source);
   await tab.does(page.enter);
   const loaded = shown().props.srcDoc;
   return { tab, page, loads, stays: () => shown().props.srcDoc === loaded, frames: () => tab.frames().length };
@@ -343,4 +345,37 @@ at("a page that goes while an input method composes in it leaves nothing that is
   await tab.view("Slides");
   await loads("Oak t", deck("Oak t"));
   assert.equal(tab.state(), "Saved");
+});
+
+at("another line of the slide is changed in the preview, saved and opened again, time after time: pasted signs neither grow nor change", async () => {
+  const kept = "&#91;[待补充: 名字]]\n\n&#123;{src: 表.xlsx}}\n\nhttps://example.com/?a=1&amp;amp;b=2";
+  const slide = (first: string, last: string) => `${first}\n\n${kept}\n\n${last}\n`;
+  const pasted = plainMarkdown("Oak\n[[待补充: 名字]]\n{{src: 表.xlsx}}\nhttps://example.com/?a=1&amp;b=2\nElm");
+  assert.equal(`${pasted}\n`, slide("Oak", "Elm"));
+  let first = "Oak", last = "Elm";
+  for (let round = 1; round <= 4; round++) {
+    for (const line of ["first", "last"] as const) {
+      const old = line === "first" ? first : last;
+      const { tab, page } = await typing(slide(first, last), old);
+      await tab.does(() => page.puts(`${old} ${round}`));
+      if (line === "first") first += ` ${round}`; else last += ` ${round}`;
+      await says(tab, "Saved");
+      assert.equal(await saved(), slide(first, last), `round ${round}, the ${line} line`);
+    }
+  }
+});
+
+for (const mark of ["[[待补充: 名字]]", "{{src: 表.xlsx}}", "{{v:q1}}"]) at(`words are typed beside ${mark}, and the same is typed as words: the mark is saved as it was, the words as words`, async () => {
+  const source = deck(`Oak ${mark}`), tab = await opens("", source);
+  await tab.view("Slides");
+  await tab.does(() => wait(170));
+  const f = tab.frames().at(-1)!, page = pageOf("Oak ", source, mark);
+  Object.assign(f, { contentWindow: page.win, contentDocument: page.document });
+  await tab.does(() => f.heard.get("webdeck:boot")!.forEach((g) => g({})));
+  await tab.does(page.enter);
+  for (const [typed, written] of [["Oak tree ", "Oak tree "], [`Oak ${mark} `, `Oak ${mark.startsWith("[") ? "&#91;\\[待补充: 名字\\]\\]" : `&#123;${mark.slice(1)}`} `]]) {
+    await tab.does(() => page.puts(typed));
+    await says(tab, "Saved");
+    assert.equal(await saved(), deck(`${written}${mark}`));
+  }
 });

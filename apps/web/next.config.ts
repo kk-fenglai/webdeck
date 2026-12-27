@@ -9,6 +9,8 @@ const nextConfig: NextConfig = {
   redirects: async () => ["/reports", "/decks", "/api/reports"].map((from) => ({
     source: `${from}/:path*`, destination: `${from.startsWith("/api") ? "/api/slides" : "/slides"}/:path*`, permanent: true,
   })),
+  // No answer of the API is a page to find in a search, whether it is a document, a picture or a PDF.
+  headers: async () => [{ source: "/api/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex" }] }],
   experimental: { serverActions: { bodySizeLimit: "60mb" } },
   serverExternalPackages: ["@sparticuz/chromium", "playwright-core", "pg", "@napi-rs/canvas"],
   // PDF export reads files from these packages by paths put together at run time, which file tracing cannot see, so they are
