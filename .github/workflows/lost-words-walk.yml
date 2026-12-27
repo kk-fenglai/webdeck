@@ -20,21 +20,28 @@ env:
 
 jobs:
   walk:
-    name: ${{ matrix.side }} ${{ matrix.engine }} ${{ matrix.size }} ${{ matrix.slow && 'slow' || '' }}
+    name: ${{ matrix.side }} ${{ matrix.engine }} ${{ matrix.size }} ${{ matrix.slow && 'slow' || '' }} ${{ matrix.copy }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 170
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
+        # the big run was 52049120545: here again the three cases whose test was wrong, and the part that hung
         side: [before, after]
         engine: [chromium, firefox, webkit]
         size: [desktop, phone]
         slow: [""]
+        only: ["then on$"]
+        copy: [""]
         include:
-          - { side: before, engine: chromium, size: desktop, slow: "4" }
-          - { side: after, engine: chromium, size: desktop, slow: "4" }
-          - { side: before, engine: chromium, size: phone, slow: "4" }
-          - { side: after, engine: chromium, size: phone, slow: "4" }
+          - { side: before, engine: chromium, size: desktop, slow: "4", only: "then on$" }
+          - { side: after, engine: chromium, size: desktop, slow: "4", only: "then on$" }
+          - { side: before, engine: chromium, size: phone, slow: "4", only: "then on$" }
+          - { side: after, engine: chromium, size: phone, slow: "4", only: "then on$" }
+          - { side: after, engine: webkit, size: phone, only: ".", copy: all 1 }
+          - { side: after, engine: webkit, size: phone, only: ".", copy: all 2 }
+          - { side: after, engine: webkit, size: phone, only: ".", copy: all 3 }
+          - { side: before, engine: webkit, size: phone, only: ".", copy: all 4 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 0 }
@@ -48,7 +55,7 @@ jobs:
           if [ ${{ matrix.side }} = before ]; then git diff --name-only "$BEFORE" HEAD -- apps packages | grep -v '\.test\.ts$' | xargs git checkout "$BEFORE" --; fi
           node scripts/lost-words-walk/build.mjs "$RUNNER_TEMP/built"
       - name: walk
-        env: { SLOW: "${{ matrix.slow || '1' }}" }
+        env: { SLOW: "${{ matrix.slow || '1' }}", ONLY: "${{ matrix.only }}" }
         run: |
           export $(cat scripts/lost-words-walk/counts)
           if [ "$SLOW" != 1 ]; then export HUMAN=$SLOWHUMAN RUNS=6 TABS=2; fi
@@ -58,6 +65,7 @@ jobs:
           [ ${{ matrix.side }} = before ] || exit $code
 
   taken-out:
+    if: ${{ false }} # all as they should in 52049120545, over the same code of the app
     name: taken out ${{ matrix.part }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
@@ -77,6 +85,7 @@ jobs:
 
   # The same steps as the check of a pull request, and the tests of this change on the code before it.
   check:
+    if: ${{ false }} # green there too
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:

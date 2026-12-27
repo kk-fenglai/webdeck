@@ -6,7 +6,12 @@ import { launch, serve, type Engine } from "./serve.mts";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const [engine, size, built] = process.argv.slice(2) as [Engine, "desktop" | "phone", string];
 const { RUNS = "3", HUMAN = "1", PLAIN = "", ONLY = ".", SLOW = "1", TABS = "3", OUT = "" } = process.env;
-const phone = size === "phone", b = await launch(engine), { site, stop } = await serve(built, {});
+const phone = size === "phone";
+const b = await launch(engine);
+const { site, stop } = await serve(built, {});
+/** Longer than any case takes, also on a slow machine. */
+const LIMIT = 120_000;
+const within = <T,>(p: Promise<T>, ms: number) => { let timer: ReturnType<typeof setTimeout>; return Promise.race([p, new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error(`HUNG: nothing for ${ms / 1000} s`)), ms); })]).finally(() => clearTimeout(timer)); };
 const LINE = "合计 181,500元，含 13% 税", TITLE = "三套设备合计 171,800 元", OTHER = "第一段说明文字。", LAST = "一年保修。";
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const rand = (from: number, to: number) => from + Math.random() * (to - from);
@@ -50,7 +55,7 @@ async function tab() {
   const f = page.frameLocator('iframe[title="preview"]');
   await f.locator("h2", { hasText: TITLE }).waitFor();
   await pause(300);
-  const tap = async (l: any, o = {}, again = 3): Promise<void> => { try { await touch(l, o); } catch (e) { if (!again || !/detached|not attached|Cannot find context|context was destroyed/.test(String(e))) throw e; await pause(50); await tap(l, o, again - 1); } };
+  const tap = async (l: any, o = {}, again = 3): Promise<void> => { try { await touch(l, o); } catch (e) { if (!again || !/detached|not attached|Cannot find context|context was destroyed|adopt|Node not found|Failed to find frame/.test(String(e))) throw e; await pause(50); await tap(l, o, again - 1); } };
   const touch = async (l: any, o = {}) => { await l.scrollIntoViewIfNeeded(); await (phone && engine !== "firefox" ? l.tap(o) : l.click(o)); };
   const tools = page.getByRole("button", { name: "工具", exact: true });
   /** Playwright can lose sight of a frame of Firefox that was loaded again: the person would still see it, so the place is then clicked by where it is. */
@@ -171,7 +176,9 @@ for (const [name, leave] of [
   await type(t, LINE.slice(0, k), speed);
   await leave(t);
   await t.into(LINE.slice(0, k).trim(), "end");
-  await type(t, LINE.slice(0, k).trimEnd().length < k ? ` ${LINE.slice(k)}` : LINE.slice(k), speed);
+  // the space at the end may be on the screen or not: a person types one where there is none
+  const spaced = /[\s\u00a0]$/.test(await t.run(`document.querySelector('iframe[title="preview"]').contentDocument.activeElement.textContent.replace(/\\u200b/g, "")`) as string);
+  await type(t, LINE.slice(0, k).endsWith(" ") && !spaced ? ` ${LINE.slice(k)}` : LINE.slice(k), speed);
   await t.blank();
   return { want: [`## ${LINE}\n`], screen: LINE };
 } });
@@ -278,7 +285,7 @@ for (const place of ["page", "box"] as const) if (engine === "chromium") cases.p
   return { want: [`${LAST}含zhi`], screen: `${LAST}含zhi` };
 } });
 
-const traceOf = (t: Tab) => t.page.evaluate(() => (window as any).trace.slice(-9).join(" | ")).catch(() => "") as Promise<string>;
+const traceOf = (t: Tab) => within(t.page.evaluate(() => (window as any).trace.slice(-9).join(" | ")) as Promise<string>, 4000).catch((e) => `none, the page does not answer: ${String(e).slice(0, 120)}`);
 /** What of `want` the server does not have within 3.5 s. */
 async function missingOf(t: Tab, want: string[]) {
   for (const end = Date.now() + 3500; ; await pause(60)) {
@@ -297,6 +304,8 @@ async function onScreen(t: Tab, want: string[]) {
 
 /** `runs`: those that came to their end. One that `broke` off says nothing and is done again, three times at most; `never` came to an end. */
 type Row = { name: string; speed: Speed; runs: number; lost: number; lied: number; over: number; errors: number; broke: number; never: number; how: Set<string>; why: Set<string> };
+const started = Date.now();
+let over = 0, all = 0;
 const rows: Row[] = [], jobs: (() => Promise<void>)[] = [];
 for (const c of cases.filter((c) => new RegExp(ONLY).test(c.name))) for (const speed of ["script", "person"] as const) {
   if (c.once && speed === "person") continue;
@@ -307,11 +316,11 @@ for (const c of cases.filter((c) => new RegExp(ONLY).test(c.name))) for (const s
   const once = async (i: number, tries = 3): Promise<void> => {
     let t: Tab | null = null, ended = false;
     try {
-      t = await tab();
-      const { want, screen, early } = await c.run(t, speed, 1 + (i * 5) % ([...LINE].length - 3));
-      let missing = early?.length ? early.map((w) => `before the end: ${w}`) : await missingOf(t, want);
-      if (screen && !missing.length) missing = await onScreen(t, [screen]);
-      const text = await t.text(), { lies, overwritten } = await t.page.evaluate(() => ({ lies: (window as any).lies, overwritten: (window as any).overwritten })) as { lies: string[]; overwritten: string[] };
+      t = await within(tab(), 40_000);
+      const { want, screen, early } = await within(c.run(t, speed, 1 + (i * 5) % ([...LINE].length - 3)), LIMIT);
+      let missing = early?.length ? early.map((w) => `before the end: ${w}`) : await within(missingOf(t, want), 20_000);
+      if (screen && !missing.length) missing = await within(onScreen(t, [screen]), 20_000);
+      const text = await within(t.text(), 10_000), { lies, overwritten } = await within(t.page.evaluate(() => ({ lies: (window as any).lies, overwritten: (window as any).overwritten })), 10_000) as { lies: string[]; overwritten: string[] };
       ended = true; row.runs++;
       if (missing.length) { row.lost++; row.how.add(`${JSON.stringify(missing)} in ${JSON.stringify(text.split("\n").filter((l) => /^## |一年|一段|同事|AI/.test(l)))}`.slice(0, 400) + ` TRACE ${await traceOf(t)}`); }
       if (lies.length) { row.lied++; row.how.add(`"saved" over ${JSON.stringify(lies[0])}`.slice(0, 200)); }
@@ -323,14 +332,15 @@ for (const c of cases.filter((c) => new RegExp(ONLY).test(c.name))) for (const s
       if (!ended) row.why.add(String((e as Error).message).replace(/\s+/g, " ").slice(0, 400) + (t ? ` TRACE ${await traceOf(t)}` : ""));
       if (OUT && t && !ended) await t.page.screenshot({ path: `${OUT}-broke-${c.name.replace(/\W+/g, "-")}.png` }).catch(() => {});
     }
-    await t?.page.context().close().catch(() => {});
+    if (t) await within(t.page.context().close(), 10_000).catch((e: unknown) => { row.why.add(`closing the tab: ${String(e).slice(0, 200)}`); });
     if (!ended) { if (tries > 1) await once(i, tries - 1); else row.never++; }
+    if (++over % 50 === 0) console.log(`... ${over} of ${all}, ${Math.round((Date.now() - started) / 1000)} s`);
   };
   for (let i = 0; i < n; i++) jobs.push(() => once(i));
 }
-const started = Date.now();
+all = jobs.length;
 await Promise.all(Array.from({ length: +TABS }, async () => { for (let j = jobs.shift(); j; j = jobs.shift()) await j(); }));
-await b.close(); stop();
+await within(b.close(), 10_000).catch(() => console.log("the browser did not close")); stop();
 const bad = (r: Row) => r.lost + r.lied + r.over + r.errors + r.never;
 const words = (r: Omit<Row, "name" | "speed" | "how" | "why">) => `${r.runs} runs, ${r.lost} lost words, ${r.lied} said saved too early, ${r.over} saved over a colleague, ${r.errors} errors, ${r.broke} broke off and done again, ${r.never} never ended`;
 for (const r of rows) {
