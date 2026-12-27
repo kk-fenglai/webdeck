@@ -21,7 +21,11 @@ const SOURCE: Record<string, string> = { wa: "WhatsApp", em: "邮件", qr: "二�
 
 /** An alert's record: why it failed, or null. A service that refused it or did not answer goes to the log too, by channel and code; an address that was not even tried is its owner's to see to. One that may have arrived is recorded as failed too, with the reason telling them apart. */
 function recordOf(kind: Channel["type"]): SendEnds<string | null> {
-  const failed = (why: string) => { if (why !== WRONG_ADDRESS) logFailure("visit alert", withCode(new Error("not sent, or may not have been"), why), { kind }); return alertReason(why); };
+  const failed = (why: string) => {
+    const reason = alertReason(why);
+    if (why !== WRONG_ADDRESS) logFailure("visit alert", withCode(new Error("not sent, or may not have been"), reason), { kind });
+    return reason;
+  };
   return { sent: () => null, notSent: failed, unsure: failed };
 }
 

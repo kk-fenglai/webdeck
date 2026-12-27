@@ -11,7 +11,7 @@ const after = (ms: number, name: string) => new Promise<never>((_, no) => { setT
 
 type Route = { request: () => { url: () => string; resourceType: () => string }; continue: () => Promise<void>; abort: () => Promise<void>; fulfill: (o: object) => Promise<void>; fetch: (o: { url?: string; timeout?: number }) => Promise<unknown> };
 /** What the browser and the font service do; each test changes what it is about. */
-let does: { launch: () => Promise<void>; print: () => Promise<Uint8Array>; close: () => Promise<void>; fonts: "silent" | "answer" };
+let does: { launch: () => Promise<void>; print: () => Promise<Uint8Array>; close: () => Promise<void>; fonts: "silent" | "answer" | "too big" };
 let closed = 0;
 let got: string[] = [];
 let asked: string[] = [];
@@ -25,7 +25,7 @@ function browser() {
     void handler({
       request: () => ({ url: () => url, resourceType: () => "stylesheet" }), abort: end("refused"), fulfill: end("answered"),
       continue: does.fonts === "silent" ? async () => {} : end("answered"),
-      fetch: ({ url: to = url, timeout }) => { asked.push(to); return does.fonts === "answer" ? Promise.resolve({ ok: () => true }) : timeout ? after(timeout, "TimeoutError") : never(); },
+      fetch: ({ url: to = url, timeout }) => { asked.push(to); return does.fonts !== "silent" ? Promise.resolve({ ok: () => true, body: async () => ({ length: 10 * 1024 * 1024 + (does.fonts === "too big" ? 1 : 0) }) }) : timeout ? after(timeout, "TimeoutError") : never(); },
     });
   }));
   const page = {
@@ -62,6 +62,12 @@ test("fonts that come are used, and the browser is closed", async () => {
 
 test("a font service that never answers: the PDF is made with the fonts there are", async () => {
   does.fonts = "silent";
+  assert.deepEqual((await render(2000)).pdf, PDF);
+  assert.deepEqual([got, closed], [["refused"], 1]);
+});
+
+test("a font that is too big is done without", async () => {
+  does.fonts = "too big";
   assert.deepEqual((await render(2000)).pdf, PDF);
   assert.deepEqual([got, closed], [["refused"], 1]);
 });

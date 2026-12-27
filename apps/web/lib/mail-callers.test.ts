@@ -112,7 +112,7 @@ test("the record of a robot's alert keeps a known reason, also when the alert ma
   const logs: string[] = [];
   for (const robot of robots) logs.push((await as((signal, url) => (!url!.includes("resend") ? robot(signal) : accept()), () => notifyVisit({ publicationId: "pub", visitId: "v", visitorId: "vr", kind: "first_open" }))).log);
   assert.equal(logs[0], "");
-  for (const [i, code] of [[1, "errcode-93000"], [2, "HTTP-502"], [3, "timed-out"], [4, "errcode-hello"]] as const) assert.match(logs[i], new RegExp(`^\\[webdeck\\] visit alert \\{"kind":"wecom",.*"code":"${code}"[^\\n]*$`));
+  for (const [i, code] of [[1, "errcode-93000"], [2, "HTTP-502"], [3, "timed-out"], [4, "unknown"]] as const) assert.match(logs[i], new RegExp(`^\\[webdeck\\] visit alert \\{"kind":"wecom",.*"code":"${code}"[^\\n]*$`));
   assert.doesNotMatch(logs.join(), /MARK|example\.com|qyapi|https?:/);
   const rows = await db.select({ status: notifications.status, error: notifications.error }).from(notifications).where(eq(notifications.channel, "wecom")).orderBy(notifications.createdAt);
   assert.deepEqual(rows, [{ status: "sent", error: null }, { status: "failed", error: "errcode 93000" }, { status: "failed", error: "HTTP 502" }, { status: "failed", error: "timed out" }, { status: "failed", error: "unknown" }]);

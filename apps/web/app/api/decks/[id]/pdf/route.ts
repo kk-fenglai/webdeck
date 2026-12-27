@@ -40,7 +40,9 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
     made = await renderPdf(sealSlides(html, newNonce()), pictureLoader(), signal);
   } catch (e) {
     logFailure("pdf export", e, { deck: deck.id, ms: Date.now() - started });
-    return NextResponse.json({ error: msg("pdf.failed") } satisfies Refused, { status: 500 });
+    // the error itself, not signal.aborted: the time can run out while the browser of a failed export closes
+    const slow = e === signal.reason;
+    return NextResponse.json({ error: msg(slow ? "pdf.slow" : "pdf.failed") } satisfies Refused, { status: slow ? 504 : 500 });
   }
   const name = encodeURIComponent(deck.title.replace(/[\\/:*?"<>|]+/g, "-")) + ".pdf";
   return new NextResponse(new Uint8Array(made.pdf), {

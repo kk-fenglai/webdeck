@@ -37,6 +37,8 @@ const withoutOurs = (url: string) => url.replace(/(?<=[?&])family=Noto\+(?:Sans|
 const LOAD_MS = 20_000;
 /** For all fonts from outside together. Those that are not there by then are done without: the text is printed in the next font its theme names. */
 const FONTS_MS = 10_000;
+/** For each answer of a font service, as for a picture (EACH_BYTES in pictures.ts). A bigger one is done without. */
+const FONT_BYTES = 10 * 1024 * 1024;
 /** A browser that has not closed by then goes on closing while the answer is sent. */
 const CLOSE_MS = 5_000;
 
@@ -76,7 +78,7 @@ async function print(browser: Browser, html: string, picture: PictureLoader, fon
         // fetched here, because a request that the browser makes cannot be called back, and the page would wait for it
         const timeout = fontsBy - Date.now();
         const response = timeout > 0 ? await route.fetch({ url: withoutOurs(url), timeout, maxRedirects: 0 }).catch(() => null) : null;
-        return response?.ok() ? await route.fulfill({ response }) : await route.abort();
+        return response?.ok() && (await response.body()).length <= FONT_BYTES ? await route.fulfill({ response }) : await route.abort();
       }
       const got = route.request().resourceType() === "image" ? await picture(url) : null;
       if (!got) return await route.abort();
