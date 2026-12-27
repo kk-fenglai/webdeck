@@ -4,7 +4,6 @@ export const PAGES: Record<string, string> = {
   谁看了: "Who viewed",
   页面信息: "Page info",
   // creation
-  新建自由页面: "New free page",
   "方案不能带文件，请先移除文件": "A proposal can't take files. Remove the files first.",
   // a finished page, pasted or uploaded
   "已有做好的网页？粘贴或上传": "Already have a finished page? Paste or upload it",

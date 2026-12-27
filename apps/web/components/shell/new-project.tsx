@@ -1,12 +1,22 @@
 "use client";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { useLang, useT } from "@/components/i18n";
 import { Dialog } from "@/components/studio/dialog";
+import { startPage } from "@/app/(admin)/pages/actions";
 import { reportOptions, startReport } from "@/app/(admin)/slides/actions";
 import { msg, sentence, type Message } from "@/lib/i18n/errors";
+import type { DeckKind } from "@/lib/kinds";
+import { projectHref, projectKindLabel } from "@/lib/projects";
 
 const NEW_PROJECT_EVENT = "shell:new-project";
+
+/** What one can make, each with the sentence that is shown while it is chosen. */
+const KINDS: { kind: DeckKind; note: string }[] = [
+  { kind: "slides", note: "一页一页的，能放映，也能导出 PDF。" },
+  { kind: "page", note: "一整张网页，往下滑着看。" },
+];
 
 type Options = Awaited<ReturnType<typeof reportOptions>>;
 
@@ -19,26 +29,42 @@ export function NewProjectButton({ className, children, label, onOpen }: { class
   );
 }
 
+/** The window itself. An address opens it too: `?new=slides` or `?new=page`, on any admin page, with that kind chosen. */
 export function NewProjectDialog({ space }: { space: string }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const [kind, setKind] = useState<DeckKind | null>(null);
+  const close = () => setKind(null);
   useEffect(() => {
-    const show = () => setOpen(true);
+    const show = () => setKind("slides");
     window.addEventListener(NEW_PROJECT_EVENT, show);
     return () => window.removeEventListener(NEW_PROJECT_EVENT, show);
   }, []);
+  const asked = useSearchParams().get("new");
+  // The address says it once, so that neither loading the page again nor going back brings the window up.
+  // On a timer: the router takes over replaceState in an effect of its own, which on the first load runs after this one.
+  useEffect(() => {
+    if (asked !== "slides" && asked !== "page") return;
+    const timer = setTimeout(() => {
+      setKind(asked);
+      const url = new URL(window.location.href);
+      url.searchParams.delete("new");
+      window.history.replaceState(null, "", url);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [asked]);
   return (
-    <Dialog open={open} onClose={() => setOpen(false)} title={t("新建工程")}>
-      <NewProjectForm space={space} onClose={() => setOpen(false)} />
+    <Dialog open={kind !== null} onClose={close} title={t("新建工程")}>
+      {kind && <NewProjectForm space={space} initialKind={kind} onClose={close} />}
     </Dialog>
   );
 }
 
-/** Name and an optional department, which makes the slides that department's report. Creates them and opens the studio; a free page has its own form. */
-function NewProjectForm({ space, onClose }: { space: string; onClose: () => void }) {
+/** Kind, name and an optional department, which makes slides that department's report. Creates the project and opens its studio. */
+function NewProjectForm({ space, initialKind, onClose }: { space: string; initialKind: DeckKind; onClose: () => void }) {
   const t = useT();
   const { lang } = useLang();
   const router = useRouter();
+  const [kind, setKind] = useState(initialKind);
   const [title, setTitle] = useState("");
   const [options, setOptions] = useState<Options | null>(null);
   const [deptId, setDeptId] = useState("");
@@ -53,7 +79,7 @@ function NewProjectForm({ space, onClose }: { space: string; onClose: () => void
   }, [space]);
 
   const departments = options?.departments ?? [];
-  const ready = title.trim() !== "" && (deptId === "" || period.trim() !== "");
+  const ready = title.trim() !== "" && (kind === "page" || deptId === "" || period.trim() !== "");
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -62,12 +88,13 @@ function NewProjectForm({ space, onClose }: { space: string; onClose: () => void
     setError(null);
     let r: { id: string } | { error: Message };
     try {
-      r = await startReport(space, { departmentId: deptId || null, period, title });
+      const departmentId = deptId || null;
+      r = kind === "page" ? await startPage(space, { departmentId, title }) : await startReport(space, { departmentId, period, title });
     } catch {
       r = { error: msg("project.create") };
     }
     if ("error" in r) { setError(r.error); setBusy(false); return; }
-    router.push(`/slides/${r.id}`);
+    router.push(projectHref({ kind, id: r.id }));
   };
 
   return (
@@ -80,9 +107,18 @@ function NewProjectForm({ space, onClose }: { space: string; onClose: () => void
       <div>
         <div className="text-sm font-semibold">{t("类型")}</div>
         <div className="lang mt-1 w-fit" role="group" aria-label={t("类型")}>
-          <button type="button" aria-pressed disabled={busy}>{t("幻灯片")}</button>
-          {/* a free page is named and filed on its own form, then written with the AI in its studio */}
-          <button type="button" aria-pressed={false} disabled={busy} onClick={() => { onClose(); router.push("/pages/new"); }}>{t("自由页面")}</button>
+          {KINDS.map((k) => (
+            <button key={k.kind} type="button" aria-pressed={kind === k.kind} aria-describedby={`new-${k.kind}`} disabled={busy} onClick={() => { setKind(k.kind); setError(null); }}>{t(projectKindLabel(k))}</button>
+          ))}
+        </div>
+        {/* all in one place, and only the chosen one seen: the window keeps its height */}
+        <div className="mt-2 grid text-sm text-muted">
+          {KINDS.map((k) => (
+            <div key={k.kind} className={`col-start-1 row-start-1 ${kind === k.kind ? "" : "invisible"}`}>
+              <p id={`new-${k.kind}`}>{t(k.note)}</p>
+              {k.kind === "page" && <Link href="/pages/import" onClick={onClose} className="mt-1 inline-block underline-offset-4 hover:underline">{t("已有做好的网页？粘贴或上传")}</Link>}
+            </div>
+          ))}
         </div>
       </div>
       {departments.length > 0 && (
@@ -96,15 +132,15 @@ function NewProjectForm({ space, onClose }: { space: string; onClose: () => void
             </select>
           </label>
           {deptId !== "" && (
-            <label className="block text-sm font-semibold">
+            <label className={`block text-sm font-semibold ${kind === "page" ? "invisible" : ""}`}>
               {t("时间段")}
-              <input required value={period} disabled={busy} onChange={(e) => setPeriod(e.target.value)} className="input mt-1 block" />
+              <input required value={period} disabled={busy || kind === "page"} onChange={(e) => setPeriod(e.target.value)} className="input mt-1 block" />
             </label>
           )}
         </div>
       )}
       {error && <p className="note-warn">{sentence(lang, error)}</p>}
-      <div className="flex justify-end gap-2">
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
         <button type="button" className="btn-ghost" onClick={onClose} disabled={busy}>{t("取消")}</button>
         <button type="submit" className="btn-primary" disabled={!ready || busy}>{busy ? t("正在创建…") : t("创建并进入工作台")}</button>
       </div>
