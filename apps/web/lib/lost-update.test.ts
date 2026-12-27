@@ -482,7 +482,7 @@ const WRITERS: Record<string, Record<string, How>> = {
   "app/api/t/route.ts": { POST: { safe: "counts a visit" } },
 };
 /** Actions written inside a page: how many, all of which only call the ones above. */
-const INLINE: Record<string, number> = { "app/(admin)/settings/departments/page.tsx": 5, "app/(admin)/layout.tsx": 1 };
+const INLINE: Record<string, number> = { "app/(admin)/settings/departments/page.tsx": 4, "app/(admin)/layout.tsx": 1 };
 
 test("every action and route that can write is registered here", () => {
   const web = fileURLToPath(new URL("../", import.meta.url));

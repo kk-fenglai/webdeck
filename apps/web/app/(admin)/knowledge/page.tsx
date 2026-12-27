@@ -7,6 +7,7 @@ import { noCardsReason } from "@/lib/ai/extract";
 import { reextractWarnings } from "@/lib/knowledge/reextract-warning";
 import { FIELD_LABELS, SPEC_FIELD } from "@/lib/knowledge/cards";
 import { internalFields, isInternalName } from "@/lib/knowledge/internal";
+import { mayDelete } from "@/lib/knowledge/may-delete";
 import { inProgress, progressMark, stagesOf, type Stage } from "@/lib/knowledge/progress";
 import { sheetName, sourcePlace } from "@/lib/knowledge/source-place";
 import { LANGS } from "@/lib/templates";
@@ -59,14 +60,22 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
   const list = (names: string[]) => [...new Set(names)].join(lang === "zh" ? "、" : ", ");
   /** What each card holds that looks internal, by the names the card shows. */
   const internal = new Map(cards.map((c) => [c.id, internalFields(c).map((f) => (f.startsWith(SPEC_FIELD) ? f.slice(SPEC_FIELD.length) : t(FIELD_LABELS[f])))]));
-  /** One click approves the ordinary cards; the ones with internal details have a button of their own that says what they hold. */
-  const approveButtons = (of: typeof cards, fileId?: string) => {
+  /**
+   * One click approves the ordinary cards, and asks first when some lack what a quotation needs. The ones with internal
+   * details have a button of their own that says what they hold. Each sends the cards it counted.
+   */
+  const approveButtons = (of: typeof cards) => {
     const pending = of.filter((c) => !c.approved);
     const held = pending.filter((c) => internal.get(c.id)!.length);
-    const file = fileId && <input type="hidden" name="fileId" value={fileId} />;
+    const plain = pending.filter((c) => !internal.get(c.id)!.length);
+    const lacking = plain.filter((c) => !c.priceRange || !c.moq || !c.leadTime).length;
+    const all = `${t("全部标为已审核")} (${plain.length})`;
+    const sent = (which: typeof cards) => <input type="hidden" name="cards" value={which.map((c) => c.id).join()} />;
     return isAdmin && <>
-      {held.length < pending.length && <form action={approveAll.bind(null, space)}>{file}<button className="btn-ghost h-8" type="submit">{t("全部标为已审核")}</button></form>}
-      {held.length > 0 && <form action={approveAll.bind(null, space)}>{file}<input type="hidden" name="internal" value="1" /><ConfirmButton confirm={t("这 {n} 张卡片含内部信息：{names}。标为已审核后，AI 可能把它写进给客户的内容。确定全部通过？", { n: held.length, names: list(held.flatMap((c) => internal.get(c.id)!)) })} className="btn-ghost h-8" type="submit">{t("通过含内部信息的 {n} 张", { n: held.length })}</ConfirmButton></form>}
+      {plain.length > 0 && <form action={approveAll.bind(null, space)}>{sent(plain)}{lacking > 0
+        ? <ConfirmButton confirm={t("有 {n} 张缺价格、起订量或交期。确定全部通过？", { n: lacking })} className="btn-ghost h-8" type="submit">{all}</ConfirmButton>
+        : <button className="btn-ghost h-8" type="submit">{all}</button>}</form>}
+      {held.length > 0 && <form action={approveAll.bind(null, space)}>{sent(held)}<input type="hidden" name="internal" value="1" /><ConfirmButton confirm={t("这 {n} 张卡片含内部信息：{names}。标为已审核后，AI 可能把它写进给客户的内容。确定全部通过？", { n: held.length, names: list(held.flatMap((c) => internal.get(c.id)!)) })} className="btn-ghost h-8" type="submit">{t("通过含内部信息的 {n} 张", { n: held.length })}</ConfirmButton></form>}
     </>;
   };
 
@@ -116,9 +125,9 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                         )}
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        {stage === "ready" && approveButtons(cards.filter((c) => c.fileId === f.id), f.id)}
+                        {stage === "ready" && approveButtons(cards.filter((c) => c.fileId === f.id))}
                         {!inProgress(stage) && <form action={reextract.bind(null, space)}><input type="hidden" name="fileId" value={f.id} />{warnings.has(f.id) ? <ConfirmButton confirm={t(warnings.get(f.id)!)} className="btn-ghost h-8" type="submit">{t("重新抽取")}</ConfirmButton> : <button className="btn-ghost h-8" type="submit">{t("重新抽取")}</button>}</form>}
-                        <form action={deleteFile.bind(null, space)}><input type="hidden" name="fileId" value={f.id} /><ConfirmButton confirm={t("删除「{name}」及其抽取的卡片？", { name: f.name })} className="btn-ghost h-8" type="submit">{t("删除")}</ConfirmButton></form>
+                        {mayDelete(m.member, f) && <form action={deleteFile.bind(null, space)}><input type="hidden" name="fileId" value={f.id} /><ConfirmButton confirm={t("删除「{name}」及其抽取的卡片？", { name: f.name })} className="btn-ghost h-8" type="submit">{t("删除")}</ConfirmButton></form>}
                       </div>
                     </li>
                   );
@@ -145,8 +154,9 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
           </div>
           {cards.length === 0 ? <Empty title={t("还没有产品卡片")}>{t("上传资料后自动生成，或者在下方手工录入一张。")}</Empty> : (
             <ul className="space-y-3">
-              {cards.map((c) => (
-                <li key={c.id} className="card p-0">
+              {cards.map((c) => {
+                const deletable = mayDelete(m.member, c.fileId ? fileById.get(c.fileId) : null);
+                return <li key={c.id} className="card p-0">
                   <details>
                     <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-5 py-3 text-[14px]">
                       <div className="min-w-0">
@@ -158,7 +168,7 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                         ? <ConfirmButton type="submit" className="pill bg-surface text-text" confirm={t("这张卡片含内部信息：{names}。标为已审核后，AI 可能把它写进给客户的内容。确定通过？", { names: list(internal.get(c.id)!) })}>{t("待审核 · 点击通过")}</ConfirmButton>
                         : <button type="submit" className={`pill ${c.approved ? "bg-surface text-text" : "bg-surface text-text"}`}>{t(c.approved ? "已审核" : "待审核 · 点击通过")}</button>}</form>
                     </summary>
-                    <form id={`delete-${c.id}`} action={deleteCard.bind(null, space)}><input type="hidden" name="cardId" value={c.id} /></form>
+                    {deletable && <form id={`delete-${c.id}`} action={deleteCard.bind(null, space)}><input type="hidden" name="cardId" value={c.id} /></form>}
                     <SaveForm fields={cardFields(c)} labels={cardLabels} save={updateCard.bind(null, space, c.id)} className="space-y-4 border-t border-line px-5 py-4">
                       <div className="grid gap-4 sm:grid-cols-3">
                         <Field label={t("型号")}><FormInput name="model" className="input" /></Field>
@@ -176,17 +186,16 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
                         <div className="label mb-2">{t("参数")}</div>
                         <SpecRows sources={Object.fromEntries(Object.entries(c.specs).map(([k, v]) => [k, source(v.source)]))} />
                       </div>
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <label className="flex items-center gap-2 text-[14px]"><FormCheck name="approved" /> {t("已审核，AI 可以引用")}</label>
-                        <div className="flex gap-2">
-                          <SaveButton className="btn-primary h-8">{t("保存")}</SaveButton>
-                          <button className="btn-ghost h-8" type="submit" form={`delete-${c.id}`}>{t("删除卡片")}</button>
-                        </div>
+                      <label className="flex items-center gap-2 text-[14px]"><FormCheck name="approved" /> {t("已审核，AI 可以引用")}</label>
+                      {/* reversed, so that the Tab key still comes to saving first */}
+                      <div className="flex flex-row-reverse justify-between gap-3">
+                        <SaveButton className="btn-primary h-8">{t("保存")}</SaveButton>
+                        {deletable && <button className="btn-ghost h-8" type="submit" form={`delete-${c.id}`}>{t("删除卡片")}</button>}
                       </div>
                     </SaveForm>
                   </details>
-                </li>
-              ))}
+                </li>;
+              })}
             </ul>
           )}
           <form action={createCard.bind(null, space)} className="card space-y-4">
