@@ -19,9 +19,5 @@ const isSignedIn = () => currentUser().then(Boolean, (e) => {
 
 export default async function Home() {
   const lang = await getLang();
-<<<<<<< HEAD
-  return <><JsonLd data={homeJsonLd(lang)} /><Landing guides={guideCards(lang)} signedIn={!!(await currentUser())} /></>;
-=======
   return <><JsonLd data={homeJsonLd(lang)} /><Landing guides={guideCards(lang)} signedIn={await isSignedIn()} /></>;
->>>>>>> 30147819330acd1d635ded48dcc8e048f9f5f33b
 }
