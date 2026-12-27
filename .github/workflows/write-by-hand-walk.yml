@@ -1,4 +1,4 @@
-# Temporary: writing slides without any AI (feat/write-by-hand, with fix/lost-words 32fec16 merged in). This branch is never merged. No secrets, no AI, no artifact.
+# Temporary: writing slides without any AI (feat/write-by-hand). This branch is never merged. No secrets, no AI, no artifact.
 name: write-by-hand-walk
 
 on:
@@ -15,8 +15,8 @@ concurrency:
 env:
   NEXT_TELEMETRY_DISABLED: 1
   TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
-  # fix/lost-words, which has main 8262ef0: the code without this change
-  BEFORE: 32fec160a7c2b0fd83aaa1faf39d627efa85d85b
+  # main with #130: the code without this change
+  BEFORE: bf41ba051c902aa2158270172aeabf9120b54a4b
 
 jobs:
   check:

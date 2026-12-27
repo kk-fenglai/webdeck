@@ -63,6 +63,7 @@ const OUT = [
   ["any {{ as a number", PLAIN, "(?=\\{(?:src|v|chart)[:：])", "(?=\\{)", P],
   ["{{value as a number", PLAIN, "(?:src|v|chart)[:：]", "(?:src|v|chart)", P],
   ["{{src as it is", PLAIN, "(?:src|v|chart)", "(?:v|chart)", P], ["{{v as it is", PLAIN, "(?:src|v|chart)", "(?:src|chart)", P], ["{{chart as it is", PLAIN, "(?:src|v|chart)", "(?:src|v)", P],
+  ["the names a browser knows are not looked at", PLAIN, "!/&(?!(?:amp|lt|gt|quot);)[A-Za-z]\\w*;/.test(text) && ", "", P],
   ["--- parts no slides", PLAIN, "/^---\\s*$/.test(line) ? \"---\" : ", "", P],
   ["lines run together", PLAIN, "join(\"\\n\\n\")", "join(\"\\n\")", P],
   ["a sign nobody sees makes a paragraph", PLAIN, ".replace(/\\u200b/g, \"\")", "", P],

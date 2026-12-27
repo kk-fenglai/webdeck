@@ -246,8 +246,8 @@ async function more() {
 }
 
 /** The paste alone, after it came to add fewer signs. */
-const SIGNS = "报价说明\n见 [1] 和 [附件]，[[附件]] 随后寄出\n安全帽，型号 <A1>，温度 < 30，a<b\n1. 规格 10*20*30 cm，3~5 天\n价格*不含税，运费*另计\n王经理 <wang@example.com>\n[1]: 见 www.example.com/a_b\n<!-- 注释 -->\n{{total}}\n[[待补充: 名字]]\n{{src: 表.xlsx}} {{v:total}} {{chart: a}}\nhttps://example.com/?a=1&amp;b=2";
-const IN_THE_BOX = "报价说明\n\n见 [1] 和 [附件]，[[附件]] 随后寄出\n\n安全帽，型号 <A1>，温度 < 30，a<b\n\n1\\. 规格 10*20*30 cm，3~5 天\n\n价格*不含税，运费\\*另计\n\n王经理 \\<wang@example.com>\n\n[1\\]: 见 www.example.com/a_b\n\n<\\!-- 注释 -->\n\n{{total}}\n\n&#91;[待补充: 名字]]\n\n&#123;{src: 表.xlsx}} &#123;{v:total}} &#123;{chart: a}}\n\nhttps://example.com/?a=1&amp;amp;b=2";
+const SIGNS = "报价说明\n见 [1] 和 [附件]，[[附件]] 随后寄出\n安全帽，型号 <A1>，温度 < 30，a<b\n1. 规格 10*20*30 cm，3~5 天\n价格*不含税，运费*另计\n王经理 <wang@example.com>\n[1]: 说明，A&copy;B\nwww.example.com/a_b</p>\n<!-- 注释 -->\n{{total}}\n[[待补充: 名字]]\n{{src: 表.xlsx}} {{v:total}} {{chart: a}}\nhttps://example.com/?a=1&amp;b=2";
+const IN_THE_BOX = "报价说明\n\n见 [1] 和 [附件]，[[附件]] 随后寄出\n\n安全帽，型号 <A1>，温度 < 30，a<b\n\n1\\. 规格 10*20*30 cm，3~5 天\n\n价格*不含税，运费\\*另计\n\n王经理 \\<wang@example.com>\n\n[1\\]: 说明，A\\&copy;B\n\nwww\\.example.com/a_b</p\\>\n\n<\\!-- 注释 -->\n\n{{total}}\n\n&#91;[待补充: 名字]]\n\n&#123;{src: 表.xlsx}} &#123;{v:total}} &#123;{chart: a}}\n\nhttps://example.com/?a=1&amp;amp;b=2";
 async function pastes(phone: boolean) {
   const all: Record<string, string> = { ...TEXTS, 标记多: TEXTS.标记多.replace(/^# .*\n/, "") };
   const shows = (d: Device, text: string) => until(async () => flat((await d.slides()).join("")) === want(text), 8_000);
