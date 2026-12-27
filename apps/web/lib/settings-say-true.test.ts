@@ -6,9 +6,9 @@ import { migrated } from "./db/test-db";
 import { openTab } from "./test-studio";
 import test, { before, beforeEach, mock, type TestContext } from "node:test";
 import assert from "node:assert/strict";
-import { createElement as h, type ReactNode } from "react";
+import { createElement as h, useEffect, useState, type ReactNode } from "react";
 import { eq, ne } from "drizzle-orm";
-import { FormInput, SaveButton, SaveForm } from "@/components/save-form";
+import { FormCheck, FormInput, FormSelect, SaveButton, SaveForm } from "@/components/save-form";
 import { AppTopbar } from "@/components/shell/app-topbar";
 import { LangSwitch } from "@/components/i18n";
 import { db } from "./db";
@@ -182,6 +182,43 @@ test("the form says why beside the field, and keeps everything that was typed", 
   assert.match(form.text(), /已保存。/);
   const now = await org();
   assert.deepEqual([now.name, now.brand.companyName, now.settings.repeatNotifyMinutes], ["Kaiyue Trading", "Kaiyue GmbH", 0]);
+});
+
+const WHY = "请填写公司名称";
+/** A form with these inputs, which can come and go, a select and a tick box; its save was refused because of `field`. */
+const refusedFor = async (field: string, names: string[]) => {
+  let show!: (names: string[]) => void;
+  const Inputs = () => { const [now, set] = useState(names); useEffect(() => { show = set; }, []); return now.map((name, i) => h("div", { key: i, id: `at-${name}-${i}` }, h(FormInput, { name, "aria-label": name }))); };
+  const save = async (): Promise<FormSaved> => ({ ok: false, error: { code: "company.unnamed" }, field });
+  const form = await screenOf(h(SaveForm, { fields: { other: "", name: "", level: "view", tick: "" }, labels: {}, save, children: [h(Inputs, { key: 1 }), h(FormSelect, { key: 2, name: "level" }), h(FormCheck, { key: 3, name: "tick" })] }));
+  await form.does(() => form.field("other").props.onChange!({ target: { value: "typed" } }));
+  await form.does(() => form.all().find((n) => n.tagName === "FORM")!.props.onSubmit!({ preventDefault() {} }));
+  const said = () => form.all().filter((n) => n.props.role === "alert").map((n) => [n.parentNode!.props.id ?? n.parentNode!.tagName, n.textContent]);
+  return { form, said, typed: () => form.field("other").props.value, show: (now: string[]) => form.does(() => show(now)) };
+};
+
+test("a save refused for a field that is not on the page says why below the form", async () => {
+  const { said, typed } = await refusedFor("name", ["other"]);
+  assert.deepEqual([said(), typed()], [[["FORM", WHY]], "typed"]);
+});
+
+test("a save refused for a select or a tick box says why below the form", async () => {
+  for (const field of ["level", "tick"]) {
+    const { said, typed } = await refusedFor(field, ["other"]);
+    assert.deepEqual([said(), typed()], [[["FORM", WHY]], "typed"], field);
+  }
+});
+
+test("a save refused for a field on the page says why beside it only, and below the form once the field is gone", async () => {
+  const { form, said, typed, show } = await refusedFor("name", ["other", "name", "name"]);
+  assert.deepEqual(said(), [["at-name-1", WHY], ["at-name-2", WHY]]);
+  await show(["other", "name"]);
+  assert.deepEqual(said(), [["at-name-1", WHY]]);
+  assert.equal(form.field("name").props["aria-describedby"], form.all().find((n) => n.props.role === "alert")!.props.id ?? "no id");
+  await show(["other"]);
+  assert.deepEqual([said(), typed()], [[["FORM", WHY]], "typed"]);
+  await show(["other", "name"]);
+  assert.deepEqual(said(), [["at-name-1", WHY]]);
 });
 
 test("the publish window calls the setting what the settings call it", async () => {

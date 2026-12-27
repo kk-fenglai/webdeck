@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, useTransition, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, useTransition, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
 import { unstable_isUnrecognizedActionError, unstable_rethrow, useRouter } from "next/navigation";
 import { useLang, useT } from "@/components/i18n";
 import { choose, edit, editsOf, forget, notSaved, renew, saved, sending, shown, type Edits, type Fields, type FormSaved, type FormState } from "@/lib/form-edits";
@@ -18,6 +18,8 @@ type Form = {
   forget: (name: string) => void;
   /** Why the last save was refused, when that is about this field. */
   problem: (name: string) => string | null;
+  /** An input that shows its `problem` says so while it is on the page; without one the form shows it. Returns what takes that back. */
+  showsProblem: (name: string) => () => void;
   changed: boolean; saving: boolean;
 };
 const Ctx = createContext<Form | null>(null);
@@ -52,6 +54,12 @@ export function SaveForm({ fields, labels, save, onSaved, className, children }:
   const [done, setDone] = useState(false);
   const [refused, setRefused] = useState<{ error: Message; field?: string } | null>(null);
   const [theirs, setTheirs] = useState<Fields>({});
+  // a name is here once for each of its inputs
+  const [showing, setShowing] = useState<string[]>([]);
+  const showsProblem = useCallback((name: string) => {
+    setShowing((names) => [...names, name]);
+    return () => setShowing((names) => names.filter((_, i) => i !== names.indexOf(name)));
+  }, []);
   const read = JSON.stringify(fields);
   const [seen, setSeen] = useState(read);
   if (read !== seen) {
@@ -103,14 +111,14 @@ export function SaveForm({ fields, labels, save, onSaved, className, children }:
     value: (name) => shown(state, name), mine: (name) => (Object.hasOwn(state.mine, name) ? state.mine[name] : undefined), base: state.base,
     set: (changes) => { setDone(false); setState((s) => edit(s, changes)); },
     forget: (name) => setState((s) => forget(s, name)),
-    problem: (name) => (refused?.field === name ? sentence(lang, refused.error) : null),
+    problem: (name) => (refused?.field === name ? sentence(lang, refused.error) : null), showsProblem,
     changed: Object.keys(state.mine).length > 0, saving,
   };
   return (
     <Ctx.Provider value={form}>
       <form className={className} onSubmit={(e) => { e.preventDefault(); if (!saving) send(state); }}>
         {children}
-        {refused && !refused.field && (
+        {refused && !(refused.field && showing.includes(refused.field)) && (
           <div ref={intoView} role="alert" className="note-warn basis-full space-y-3">
             <p>{sentence(lang, refused.error)}</p>
             {Object.keys(theirs).map((name) => (
@@ -133,11 +141,13 @@ export function SaveForm({ fields, labels, save, onSaved, className, children }:
 
 export function FormInput({ name, ...rest }: InputHTMLAttributes<HTMLInputElement> & { name: string }) {
   const form = useSaveForm();
-  const problem = form.problem(name);
+  const { showsProblem } = form;
+  useEffect(() => showsProblem(name), [showsProblem, name]);
+  const problem = form.problem(name), why = useId();
   return (
     <>
-      <input {...rest} name={name} value={form.value(name)} onChange={(e) => form.set({ [name]: e.target.value })} aria-invalid={problem ? true : undefined} />
-      {problem && <span ref={intoView} role="alert" className="note-warn mt-1 block">{problem}</span>}
+      <input {...rest} name={name} value={form.value(name)} onChange={(e) => form.set({ [name]: e.target.value })} aria-invalid={problem ? true : undefined} aria-describedby={problem ? why : undefined} />
+      {problem && <span id={why} ref={intoView} role="alert" className="note-warn mt-1 block">{problem}</span>}
     </>
   );
 }
