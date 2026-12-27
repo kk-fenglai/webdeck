@@ -7,7 +7,7 @@ import { translate } from "../../apps/web/lib/i18n/core";
 const web = createRequire(new URL("../../apps/web/package.json", import.meta.url));
 const { encode } = web("next-auth/jwt");
 const SITE = "http://localhost:3000", COOKIE = "authjs.session-token", engine = process.argv[2], after = process.argv[3] === "after";
-let ran = 0, passed = 0, broke = 0;
+let prefetch = 0, ran = 0, passed = 0, broke = 0;
 const check = (what: string, ok: boolean, more: unknown = "") => { if (!after) return; ran++; if (ok) passed++; console.log(`${ok ? "ok  " : "FAIL"} ${engine}: ${what}`, ok ? "" : JSON.stringify(more)?.slice(0, 900)); };
 type Lang = "zh" | "en";
 const browser = await web("playwright-core")[engine].launch();
@@ -19,7 +19,7 @@ async function open(user: string, lang: Lang, width: number, cookies: Record<str
   await context.addCookies(Object.entries({ tz: "Asia/Shanghai", [COOKIE]: session, ...cookies }).map(([name, value]) => ({ name, value, url: SITE })));
   const page = await context.newPage();
   page.setDefaultTimeout(12_000);
-  page.on("pageerror", (e: any) => { if (after) check(`no error in the page: ${String(e).slice(0, 200)}`, false); });
+  page.on("pageerror", (e: any) => { if (/_rsc=.*access control checks/.test(String(e))) prefetch++; else if (after) check(`no error in the page: ${String(e).slice(0, 200)}`, false); });
   return { context, page };
 }
 async function step(name: string, who: "admin" | "rep", lang: Lang, width: number, run: (page: any, shot: (n: string, at?: any) => Promise<void>, t: (s: string, v?: any) => string) => Promise<void>) {
@@ -43,7 +43,7 @@ const GONE = { zh: ["网站", "默认语言", "职位（英文）", "协作者�
 
 for (const lang of ["zh", "en"] as const) await Promise.all([1440, 390].map(async (width) => {
   const at = `${width}, ${lang}`, deck = `/slides/deck-${engine}-${lang}-${width}`;
-  const gone = async (page: any, where: string) => { const s = await text(page); check(`${at}: ${where}: the four settings are gone`, !GONE[lang].some((g) => s.includes(g)), s); check(`${at}: ${where}: nothing sideways`, await wide(page)); };
+  const gone = async (page: any, where: string) => { const s = await text(page); check(`${at}: ${where}: the four settings are gone`, !GONE[lang].some((g) => s.includes(g)), s); const w = await wide(page); if (!w) console.log(`note ${engine}, ${process.argv[3]}: ${at}: ${where} goes sideways`); check(`${at}: ${where}: nothing sideways`, w); };
 
   await step("设置", "admin", lang, width, async (page, shot, t) => {
     await go(page, "/settings");
@@ -190,5 +190,6 @@ for (const lang of ["zh", "en"] as const) await Promise.all([1440, 390].map(asyn
   });
 }));
 await browser.close();
+console.log(`note ${engine}, ${process.argv[3]}: prefetches the browser broke off when a page was left: ${prefetch}`);
 console.log(`checks (${engine}, ${process.argv[3]}): ran ${ran}, passed ${passed}, broke off ${broke}`);
 process.exit(ran === passed && !broke ? 0 : 1);

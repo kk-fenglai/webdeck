@@ -58,7 +58,7 @@ jobs:
           node --import tsx scripts/say-walk/seed.mts
       - name: walk, the browsers at the same time
         env:
-          BROWSERS: ${{ matrix.code == 'before' && 'chromium' || 'chromium firefox webkit' }}
+          BROWSERS: ${{ matrix.code == 'before' && 'chromium webkit' || 'chromium firefox webkit' }}
         run: |
           for e in $BROWSERS; do node --import tsx scripts/say-walk/walk.mts $e ${{ matrix.code }} > "$RUNNER_TEMP/$e.txt" 2>&1 & pids="$pids $!"; done
           for p in $pids; do wait $p || failed=1; done
