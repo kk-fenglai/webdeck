@@ -1,7 +1,7 @@
 // The text panel's box over slides nobody has written yet, and over a slide with nothing on it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boxNow, boxText, caretSlide, endComposing, onBlankSlide, roomForSlide, startComposing, typeText, type Typed } from "./text-box";
+import { boxNow, boxText, caretSlide, onBlankSlide, roomForSlide, typeText, type Typed } from "./text-box";
 import { reportSlides } from "./turn";
 
 type State = { markdown: string; typed: Typed | null; target: number };
@@ -26,12 +26,6 @@ test("slides nobody has written yet have an empty box, and its first letter make
   assert.deepEqual([reportSlides(s.markdown), s.target], [["你好", "# 二"], 1]);
   assert.equal(type(EMPTY, " \n").markdown, "", "a blank line is no slide");
   assert.equal(box({ ...type(EMPTY, " \n"), markdown: "# 同事的\n" }), "# 同事的", "somebody else began meanwhile");
-});
-
-test("an input method composes the first words", () => {
-  const composing = { ...startComposing(null, [], 0), text: "ni'hao" };
-  assert.equal(boxText(composing, [], 0), "ni'hao");
-  assert.equal(endComposing("", composing, 0, "你好").markdown, "你好\n");
 });
 
 test("a blank slide is one with nothing on it on either side of the caret", () => {

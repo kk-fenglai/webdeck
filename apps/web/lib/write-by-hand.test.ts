@@ -202,6 +202,21 @@ for (const [side, name] of [["mine", "用我的"], ["theirs", "用最新的"]] a
   assert.deepEqual((await db.select().from(deckVersions)).map((v) => v.markdown), [side === "mine" ? "同事的\n" : "我的\n"]);
 });
 
+at("somebody else's first words arrive while an input method composes: both are in the text, or the person is asked", async () => {
+  const s = await sits();
+  await s.write();
+  await s.composes("ni'hao");
+  await s.colleague("同事的\n", true);
+  assert.equal(s.value(), "ni'hao");
+  await s.composed("你好");
+  let all = "";
+  for (const end = Date.now() + 5000; !["你好", "同事的"].every((words) => all.includes(words));) {
+    assert.ok(Date.now() < end, `somebody's words are gone: ${JSON.stringify(all)}`);
+    await s.tab.does(() => new Promise((r) => setTimeout(r, 40)));
+    all = await s.saved() + (has(s, "用我的") && has(s, "用最新的") ? s.value() : "");
+  }
+});
+
 at("undone to nothing while somebody else changed the text: they are asked, and nothing makes no version", async () => {
   const s = await sits();
   await s.write();
