@@ -42,11 +42,11 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 20
-      - name: as it was reviewed, e16e0137
+      - name: as it was before, 487bd493
         if: ${{ matrix.side == 'before' }}
         run: |
-          git fetch -q --depth 1 origin e16e0137b99d5cfa6ac164c87132dfa83d60bbbd
-          git checkout e16e0137b99d5cfa6ac164c87132dfa83d60bbbd -- apps packages
+          git fetch -q --depth 1 origin 487bd493f7281296f82af315bb67bf8628d63aa0
+          git checkout 487bd493f7281296f82af315bb67bf8628d63aa0 -- apps packages
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
@@ -62,13 +62,16 @@ jobs:
           (cd apps/web && nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
           curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
           node --import tsx scripts/menus-walk/seed.mts
-      - name: the focus leaves the menus
+      - name: the account menu by key
         timeout-minutes: 8
         run: |
-          for e in chromium firefox webkit; do node --import tsx scripts/menus-walk/leave.mts $e > "$RUNNER_TEMP/$e.txt" 2>&1 & pids="$pids $!"; done
+          for e in chromium firefox webkit; do node --import tsx scripts/menus-walk/account.mts $e > "$RUNNER_TEMP/$e.txt" 2>&1 & pids="$pids $!"; done
           for p in $pids; do wait $p || failed=1; done
           cat "$RUNNER_TEMP"/{chromium,firefox,webkit}.txt
           exit ${failed:-0}
+      - name: screenshots
+        if: ${{ always() }}
+        run: cat /tmp/shots-*.txt 2> /dev/null || true
       - name: server logs
         if: ${{ always() }}
         run: tail -n 60 "$RUNNER_TEMP"/next.txt 2> /dev/null || true

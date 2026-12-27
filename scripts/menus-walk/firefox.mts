@@ -25,6 +25,7 @@ export async function firefox(headless: boolean, port: number) {
       if (await ask("POST", `${s}/execute/sync`, { script: "return document.querySelectorAll('iframe').length", args: [] })) await ask("POST", `${s}/frame`, { id: 0 });
       try { return await ask("POST", `${s}/execute/sync`, { script: js, args: [] }); } finally { await ask("POST", `${s}/frame`, { id: null }); }
     },
+    shot: (): Promise<string> => ask("GET", `${s}/screenshot`),
     here: (): Promise<string> => ask("GET", `${s}/window`),
     another: async () => (await ask("POST", `${s}/window/new`, { type: "window" })).handle as string,
     to: (handle: string) => ask("POST", `${s}/window`, { handle }),

@@ -13,9 +13,9 @@ const sidebar = () => createElement(PathnameContext.Provider, { value: "/home" }
   space: "s", spaces: [{ id: "s", name: "Sample", personal: false }, { id: "p", name: "Ann's own", personal: true }], user: { name: "Ann", email: "ann@example.com", role: "member" }, logout() {},
 }));
 const MENUS = [
-  { name: "the spaces", button: "Allpage Sample", item: "Ann's ownPersonal space", screen: sidebar },
-  { name: "the account", button: "AAnnSales rep", item: "Sign out", screen: sidebar },
-  { name: "More", button: "More", item: "Rename", screen: () => createElement(MoreMenu, { items: [{ key: "rename", label: "Rename", onSelect() {} }] }) },
+  { name: "the spaces", button: "Allpage Sample", item: "Ann's ownPersonal space", first: "Ann's ownPersonal space", screen: sidebar },
+  { name: "the account", button: "AAnnSales rep", item: "Sign out", first: "My account", screen: sidebar },
+  { name: "More", button: "More", item: "Rename", first: "Rename", screen: () => createElement(MoreMenu, { items: [{ key: "rename", label: "Rename", onSelect() {} }] }) },
 ];
 type Heard = { heard: Map<string, Set<(e: object) => void>>; activeElement: unknown; documentElement: { hasAttribute(name: string): boolean }; all(): { tagName: string; textContent: string; props: Record<string, unknown> }[] };
 const page = () => document as unknown as Heard;
@@ -84,6 +84,11 @@ for (const menu of MENUS) {
     await focusGoes(tab, bodyOf(item));
     await focusGoes(tab, bodyOf(item), "another window");
     assert.ok(isOpen(), "a press on plain words, a button that went grey, and Safari, where a pressed button takes no focus");
+  });
+
+  test(`${menu.name}: the next thing after the button, by Tab, is the menu's first item`, async () => {
+    const { tab } = await open(), stops = bodyOf(tab.element(menu.item)!).all().filter((n) => ["A", "BUTTON"].includes(n.tagName) && !n.props.disabled);
+    assert.equal(stops[stops.indexOf(tab.element(menu.button)!) + 1]?.textContent, menu.first);
   });
 
   test(`${menu.name}: the page is marked while the menu is open, and only then`, async () => {
