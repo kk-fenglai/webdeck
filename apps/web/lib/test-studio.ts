@@ -55,6 +55,8 @@ class Node {
   showModal() { this.open = true; }
   close() { this.open = false; this.props.onClose?.({ target: this, currentTarget: this }); }
   get props(): Props { return (Object.entries(this).find(([k]) => k.startsWith("__reactProps$"))?.[1] ?? {}) as Props; }
+  /** Of a select. */
+  get options(): Node[] { return this.all().filter((n) => n.tagName === "OPTION"); }
   all(): Node[] { return [this, ...this.childNodes.flatMap((n) => n.all())]; }
 }
 const textNode = (text: string, doc: unknown) => Object.assign(new Node("#text", doc), { nodeType: 3, data: text });
