@@ -149,9 +149,9 @@ at("a paste between two slides selects the slide it made", async () => {
 at("the words for a new slide make one: behind the caret, or at the end when the box was left", async () => {
   const s = await sits("en", { markdown: "# 甲\n", search: "?tab=text" });
   await s.tab.press(WORDS.en.more);
+  assert.equal(document.activeElement, s.tab.slideBox(), "one can type at once");
   await s.types("乙");
   await s.stored("# 甲\n\n---\n\n乙\n");
-  assert.equal(document.activeElement, s.tab.slideBox());
   s.at("# 甲".length);
   let kept = false;
   await s.tab.does(() => (s.tab.button(WORDS.en.more).props.onMouseDown as (e: object) => void)({ preventDefault() { kept = true; } }));
@@ -256,6 +256,15 @@ at("who may only look sees no box and no way to write, also with the panel open"
     await s.tab.press(WORDS.zh.advanced);
     assert.ok(!boxes(s) && s.tab.text().includes(WORDS.zh.none));
   } finally { ACCESS.level = "manage"; }
+});
+
+at("who may change the slides but not copy from them has no box, and is not told to write in one", async () => {
+  const { docDefaults } = ACCESS;
+  Object.assign(ACCESS, { level: "edit", docDefaults: { ...docDefaults, download: "manage" } });
+  try {
+    const s = await sits();
+    assert.ok(s.tab.text().includes(WORDS.zh.plainWide) && !has(s, WORDS.zh.write));
+  } finally { Object.assign(ACCESS, { level: "manage", docDefaults }); }
 });
 
 at("while the AI writes for somebody there is no box and no way to write; the words for the empty page say nothing of it either", async () => {
