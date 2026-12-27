@@ -198,9 +198,15 @@ async function now(page: Page, margin = "0") {
   const own = items.filter((t) => t.s.length > 9 && bare(LINE.en).includes(t.s)), others = items.filter((t) => !own.includes(t));
   return { line, covered: line && others.length > 0 && Math.min(...others.map((t) => t.top)) < Math.max(...own.map((t) => t.foot)), marks: marks(all), all, whole: () => sheetsOf(pdf) };
 }
-const TURNS = make(() => ({ html: page(".s{display:none}.s.on{display:block}", `<p>It is <b id="clock">12:00:00</b>, <span id="left">90 seconds</span> are left</p>${[0, 1, 2].map((i) => `<div class="s${i ? "" : " on"}"><blockquote>What client number ${i} says about us, which is longer than a clock</blockquote></div>`).join("")}<ul>${[0, 1, 2].map((i) => `<li>Logo of partner number ${i} that takes its turn</li>`).join("")}</ul><p id="quote">One saying that is changed for another again and again</p><i id="bar" style="display:block">.</i>${ps(40)}<script>var n=0,s=document.querySelectorAll(".s"),u=document.querySelector("ul");setInterval(function(){n++;clock.textContent="12:00:"+n;left.firstChild.data=90-n+" seconds"},200);setInterval(function(){s[n%3].classList.add("on");s[(n+1)%3].classList.remove("on");s[(n+2)%3].classList.remove("on");u.appendChild(u.firstElementChild);quote.textContent=["One saying that is changed for another again and again","Another saying that is changed for one again and again"][n%2]},500);(function f(){bar.style.transform="rotate("+performance.now()+"deg)";requestAnimationFrame(f)})()</script>`) }));
+const SAYINGS = ["Short words.", "Words of a second client that are a good deal longer than the first.", "Middle length of words, third client.", "A fourth client says the most of them all, and goes on and on for quite some time."];
+const CLOCK = `<b id="clock">12:00:00</b><script>setInterval(function(){clock.textContent=new Date().toTimeString().slice(0,8)},1000)</script>`;
+const COUNTDOWN = `<b id="hours">03</b>:<b id="seconds">59</b><script>var left=59;setInterval(function(){left--;seconds.textContent=String((left+60)%60).padStart(2,"0");hours.textContent="03"},1000)</script>`;
+/** Sayings that take turns: all are there and one is shown, or one part is written anew. */
+const shown = (ms: number) => `${SAYINGS.map((q, i) => `<div class="s${i ? "" : " on"}">${q}</div>`).join("")}<script>(function(){var n=0,s=document.querySelectorAll(".s");setInterval(function(){n++;s.forEach(function(x,i){x.classList.toggle("on",i===n%4)})},${ms})})()</script>`;
+const written = (ms: number) => `<div id="quote">${SAYINGS[0]}</div><script>(function(){var n=0,q=${JSON.stringify(SAYINGS)};setInterval(function(){n++;quote.innerHTML="<blockquote>"+q[n%4]+"</blockquote>"},${ms})})()</script>`;
+const TURNS: Record<string, string> = { "a clock": CLOCK, "a countdown": COUNTDOWN, "sayings, 3 s": shown(3000), "sayings, 6 s": written(6000), "a clock and sayings, 3 s": CLOCK + shown(3000), "a clock and sayings, 5 s": CLOCK + shown(5000), "a countdown and sayings, 4 s": COUNTDOWN + written(4000), "a table that is drawn row by row, 1 s": `<table><tbody id="rows"></tbody></table><script>var turn=0;setInterval(function(){turn++;rows.innerHTML="";for(var i=0;i<4;i++){var r=document.createElement("tr");rows.appendChild(r);r.innerHTML="<td>Price of number "+i+"</td><td>"+(100+turn)+"</td>"}},1000)</script>`, "logos that move up and a bar that turns": `<ul>${[0, 1, 2].map((i) => `<li>Logo of partner number ${i}</li>`).join("")}</ul><i id="bar" style="display:block">.</i><script>setInterval(function(){var u=document.querySelector("ul");u.appendChild(u.firstElementChild)},3000);(function f(){bar.style.transform="rotate("+performance.now()+"deg)";requestAnimationFrame(f)})()</script>` };
 /** Printed too early, or while the page changes. What the page shows is on the paper, or the paper says that it is not whole; and then there is no less than a browser prints by itself. */
-async function unfinished(browser: Browser): Promise<string[]> {
+export async function unfinished(browser: Browser): Promise<string[]> {
   const wrong: string[] = [], is = (what: string, got: unknown, want: unknown) => { if (String(got) !== String(want)) wrong.push(`${what}: ${got} instead of ${want}`); };
   const plain = (html: string, note = true) => frameWrapper({ title: "x", lang: "en", src: `${O}/doc`, answersUrl: "/a", ...(note && { note: pagePrivacyNote({ lang: "en", email: false }) }) });
   const less = (what: string, got: number[], than: number[]) => is(`${what}, lines that a browser prints by itself and are lost`, than.filter((w) => !got.includes(w)), []);
@@ -235,10 +241,29 @@ async function unfinished(browser: Browser): Promise<string[]> {
     const c = FREE["a long page"], page = await openFree(browser, page_("INITIAL")); await told(page); await page.frames()[1].evaluate((h) => { document.body.innerHTML = h; }, c.html.replace(/^.*<body>|<\/body>.*$/gs, "")); const got = await now(page);
     is("just come, the line", got.line, true); is("just come, sheets: one more than the copy had", (await got.whole()).texts.length, 2); is("just come, lines on the paper", got.marks.length > 20, true); is("come later, told", await told(page, 2500), true);
     const css = FREE["a long page"]; await page.frames()[1].evaluate((s) => { document.head.insertAdjacentHTML("beforeend", s); }, /<style>.*?<\/style>/.exec(css.html)![0]); await page.waitForTimeout(1500); is("come later", wrongOnPaper(c, await (await now(page)).whole()).filter((w) => !w.includes("letters")), []); await page.close(); });
-  jobs.push(async () => { // a clock, a countdown, slides and logos that take turns, and something that never stands still
-    const page = await openFree(browser, TURNS.html); await page.waitForTimeout(6000);
-    for (let i = 0; i < 6; i++) { if (i === 3) await page.frames()[1].locator("body").press("Control+p"); const got = await now(page); is(`a page that never rests, print ${i}, the line`, got.line, false); is(`a page that never rests, print ${i}, its lines`, got.marks, marks(TURNS.html)); await page.waitForTimeout(450); }
-    await page.close(); });
+  const turning = Object.entries(TURNS).map(async ([name, html]) => { // from 5 seconds on none of them brings the line, and what is really added does
+    const page = await openFree(browser, make(() => ({ html: page_(`<style>.s{display:none}.s.on{display:block}</style>${html}${ps(40)}`) })).html), all = marks(await page.frames()[1].evaluate(() => document.body.textContent!)), at = Date.now();
+    await page.evaluate(() => { const w = window as unknown as { lines: number[] }; w.lines = []; setInterval(() => { if (performance.now() > 5000 && ![...document.head.querySelectorAll("style")].some((s) => /^@page.*#wd-unfinished\{display:none\}/.test(s.textContent!))) w.lines.push(Math.round(performance.now())); }, 50); });
+    for (const t of [6500, 11500, 16500]) { await page.waitForTimeout(Math.max(0, at + t - Date.now())); if (t === 11500) await page.frames()[1].locator("body").press("Control+p"); const got = await now(page); is(`${name}, after ${t} ms, the line`, got.line, false); is(`${name}, after ${t} ms, its lines`, got.marks, all); }
+    is(`${name}, moments with the line after 5 s`, (await page.evaluate("lines")) as number[], []);
+    await page.frames()[1].evaluate(() => { document.body.insertAdjacentHTML("beforeend", "<p>One new line</p>"); }); await page.waitForTimeout(80); const got = await now(page); is(`${name}, something added, the line`, got.line, true); is(`${name}, something added, on the paper`, got.all.includes("Onenewline"), true); await page.close(); });
+  const later = [
+    async () => { // drawn anew every second, and then with other words: the paper has them soon
+      const page = await openFree(browser, page_(`<div id="a"></div>${ps(5)}<script>var say="12 seats left";function draw(){a.innerHTML="<p>"+new Date().toTimeString().slice(0,8)+"</p><p>"+say+"</p>"}draw();setInterval(draw,1000)</script>`)); await page.waitForTimeout(14000);
+      await page.frames()[1].evaluate(() => { (window as unknown as { say: string }).say = "Sold out"; }); await page.waitForTimeout(4500); is("other words in a part that is drawn every second", (await now(page)).all.includes("Soldout"), true); await page.close(); },
+    async () => { // a number that counts up late, beside a clock: the paper has where it ends
+      const page = await openFree(browser, page_(`${CLOCK}<p id="sum">0</p>${ps(5)}<script>function count(){var at=performance.now();(function step(){var part=Math.min(1,(performance.now()-at)/2000);sum.textContent=Math.floor(48250*part);if(part<1)requestAnimationFrame(step)})()}</script>`)); await page.waitForTimeout(15000);
+      await page.frames()[1].evaluate("count()"); await page.waitForTimeout(2000);
+      await page.waitForTimeout(1800); is("a number that has counted up", (await now(page)).all.includes("48250"), true); await page.close(); },
+  ].map((f) => f());
+  jobs.push(async () => { // the reader asks for other words of the same length
+    const page = await openFree(browser, page_(`<button onclick="plan.textContent='Yearly, 90 euros'">Yearly</button><p id="plan">Monthly, 9 euros</p>${ps(5)}`)); await told(page); await page.frames()[1].locator("button").click(); await page.waitForTimeout(80); const got = await now(page);
+    is("just asked for, on the paper", got.all.includes("90euros"), true); is("just asked for, the line", got.line, true); await page.close(); });
+  jobs.push(async () => { // the reader is where they were, on the page and in a part that scrolls. In the Chrome that people have, nothing is scrolled any more when the page hears of the printing, and the small browser does not do that: here it is done by hand, in the same order
+    const page = await openFree(browser, page_(`<div id="box" style="height:200px;overflow:auto">${ps(30)}</div>${ps(60)}`)), at = () => page.frames()[1].evaluate(() => [Math.round(scrollY), document.getElementById("box")!.scrollTop].join()); await told(page);
+    await page.frames()[1].evaluate(() => { scrollTo(0, 900); document.getElementById("box")!.scrollTop = 300; }); await page.waitForTimeout(300); is("where the reader was", await at(), "900,300");
+    await page.frames()[1].evaluate(() => { scrollTo(0, 0); document.getElementById("box")!.scrollTop = 0; dispatchEvent(new Event("beforeprint")); dispatchEvent(new Event("afterprint")); });
+    await page.waitForTimeout(200); is("where the reader is after printing", await at(), "900,300"); await page.close(); });
   jobs.push(async () => { // a page that grows all the time: what is on it is on the paper, or the paper says that something is not
     const page = await openFree(browser, page_(`${mark()}<ul></ul><script>var n=5000;setInterval(function(){document.querySelector("ul").insertAdjacentHTML("beforeend","<li>w"+n+++"; more</li>")},250)</script>`)); await page.waitForTimeout(2500);
     for (let i = 0; i < 12; i++) { const before = marks(await page.frames()[1].evaluate(() => document.querySelector("ul")!.textContent!)), got = await now(page); if (!got.line) { is(`a page that grows, print ${i}, lost without a word`, before.filter((w) => !got.marks.includes(w)), []); } await page.waitForTimeout(130); }
@@ -256,9 +281,24 @@ async function unfinished(browser: Browser): Promise<string[]> {
     const page = await openFree(browser, page_(`<div id="more" style="display:none">${ps(5)}</div><p>${mark()}</p>`)), all = 6; await told(page); await page.frames()[1].evaluate(() => { document.getElementById("more")!.style.display = "block"; }); const got = await now(page);
     is("just shown, the line", got.line, true); is("just shown, on the paper", got.marks.length, all); await told(page, 2500); const then = await now(page); is("shown, the line", then.line, false); is("shown, on the paper", then.marks.length, all); await page.close(); });
   await Promise.all([0, 1, 2, 3].map(async () => { for (let job; (job = jobs.shift()); ) await job(); }));
+  await Promise.all([...turning, ...later]);
   return wrong;
 }
 const page_ = (body: string) => page("", body);
+/** Three thousand rows put in one by one, by a script and at a key: with our code a reader waits about as long as without it, on a phone too. */
+export async function quick(browser: Browser): Promise<string[]> {
+  const html = page_(`<input id="note"><table><tbody id="rows"></tbody></table><script>function draw(){rows.innerHTML="";for(var i=0;i<3000;i++){var r=document.createElement("tr");r.innerHTML="<td>Customer number "+i+"</td><td>City</td><td>1,234.00</td>";rows.appendChild(r)}}note.oninput=draw</script>`), wrong: string[] = [];
+  for (const [who, device] of [["computer", null], ["phone", Object.values(PHONES)[0]]] as const) for (const how of ["by a script", "at a key"]) {
+    const ms: number[] = [];
+    for (const doc of [undefined, pageDocument(html, () => null, { badges: false }).replace(/<script>\(function\(\)\{\s*var KEY=[^]*?<\/script>/, "")]) {
+      const page = await openFree(device ? on(browser, device) : browser, html, undefined, doc); await page.waitForTimeout(400); let best = Infinity;
+      for (let i = 0; i < 4; i++) { best = Math.min(best, await page.frames()[1].evaluate(async (key) => { const t = performance.now(), w = window as unknown as { draw: () => void }; if (key) document.getElementById("note")!.dispatchEvent(new InputEvent("input", { bubbles: true })); else w.draw(); await new Promise((r) => requestAnimationFrame(() => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); })); return performance.now() - t; }, how === "at a key")); await page.waitForTimeout(60); }
+      ms.push(best); await page.close();
+    }
+    if (ms[0] > 2 * ms[1] + 20) wrong.push(`3000 rows ${how}, on a ${who}: ${Math.round(ms[0])} ms, and ${Math.round(ms[1])} without our code`);
+  }
+  return wrong;
+}
 
 /** What is wrong with the paper of free pages. */
 export async function freePages(browser: Browser): Promise<string[]> {
@@ -272,5 +312,5 @@ export async function freePages(browser: Browser): Promise<string[]> {
       await page.close();
     }
   }));
-  return [...wrong, ...(await pics), ...(await hands), ...(await late)];
+  return [...wrong, ...(await pics), ...(await hands), ...(await late), ...(await quick(browser))];
 }

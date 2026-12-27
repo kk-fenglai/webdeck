@@ -289,11 +289,19 @@ const quoted = (s: string) => JSON.stringify(s).replace(/</g, "\\u003c");
 export const PAPER_RUNTIME = String.raw`(function(){
 var KEY="data-wd-paper",ready=null,coming=null,spare=null,since=0,edges=null,style=document.createElement("style"),sheet,pages=1,phone,
 // dirty: something is not as it was copied. behind: the copy that is ready lacks something. missed: so does the one being made.
-dirty=true,behind=false,missed=false,hurry=false,open=false,timer=0,due=0,first=0,wait=300,rested=0,acted=-1e4,turns=new WeakMap(),hidden=new Set();
+// fresh: something changed that is more than a clock going on.
+dirty=true,behind=false,missed=false,fresh=false,hurry=false,open=false,timer=0,due=0,first=0,wait=300,rested=0,acted=-1e4,moves=new WeakSet(),hidden=new Set(),places=new Map();
 ${SLICED}
 ${ON_PHONE}
 function each(list,f){Array.prototype.forEach.call(list,f)}
-function says(e){return !!e.textContent.trim()||e.localName==="img"||!!e.querySelector("img,svg,canvas,video,input")}
+var SEEN="img,svg,canvas,video,input";
+// What a part says, as one text. A picture counts as much as two lines.
+function text(n){
+if(n.nodeType===3)return n.data;
+if(n.nodeType!==1||/^(script|style|link|meta|template)$/.test(n.localName))return "";
+return Array.prototype.reduce.call(n.querySelectorAll(SEEN),function(t,e){return t+picture(e.src)},n.textContent+(n.matches(SEEN)?picture(n.src):""))
+}
+function picture(src){return ("\ufffc"+(src||"")).slice(-200).padEnd(200,"\ufffc")}
 var PER={px:1,"in":96,cm:96/2.54,mm:96/25.4,q:96/101.6,pt:4/3,pc:16},NAMED={a3:[297,420],a4:[210,297],a5:[148,210],b4:[250,353],b5:[176,250],letter:[215.9,279.4],legal:[215.9,355.6],ledger:[279.4,431.8]};
 function px(v){var m=/^(\d*\.?\d+)([a-z]*)$/i.exec(v||"");return !m?null:+m[1]===0?0:PER[m[2].toLowerCase()]?m[1]*PER[m[2].toLowerCase()]:null}
 // A4 with the margins browsers give, unless the page has an @page of its own. In whole points, so that no sheet begins a little later than the one before.
@@ -324,7 +332,7 @@ else if(n==="input"){if(/^(checkbox|radio)$/.test(e.type))t.toggleAttribute("che
 else if(n==="textarea")t.textContent=e.value;
 else if(n==="option")t.toggleAttribute("selected",e.selected);
 else if(n==="canvas")try{var p=document.createElement("img"),c=getComputedStyle(e);p.setAttribute("src",e.toDataURL());p.className=e.className;p.style.cssText=t.style.cssText+";width:"+c.width+";max-width:100%;height:auto;display:"+c.display;t.replaceWith(p)}catch(x){}
-else if(e.closest("body")){var c=getComputedStyle(e);if(c.display==="none"||c.visibility==="hidden"){if(!shut.has(e.parentElement)&&says(e))hidden.add(e);shut.add(e)}if(c.opacity<.1&&/^(static|relative)$/.test(c.position)&&c.display!=="none"&&e.textContent.trim())t.setAttribute("data-wd-show","")}
+else if(e.closest("body")){var c=getComputedStyle(e);if(c.display==="none"||c.visibility==="hidden"){if(!shut.has(e.parentElement)&&text(e).trim())hidden.add(e);shut.add(e)}if(c.opacity<.1&&/^(static|relative)$/.test(c.position)&&c.display!=="none"&&e.textContent.trim())t.setAttribute("data-wd-show","")}
 },function(){
 each(document.adoptedStyleSheets||[],function(s){var x=document.createElement("style");x.textContent=css(s);to.appendChild(x)});
 var still=document.createElement("style"),run=document.createElement("script");
@@ -336,7 +344,7 @@ done((document.compatMode==="BackCompat"?"":"<!doctype html>")+to.outerHTML)
 function make(){
 // One at a time, so that a page that never rests gets one as well. It ends by itself within a minute or so.
 if(!document.body||phone||coming&&Date.now()-since<70000)return;
-clearTimeout(timer);timer=0;dirty=missed=hurry=false;since=Date.now();if(coming)coming.remove();
+clearTimeout(timer);timer=0;dirty=missed=fresh=hurry=false;since=Date.now();if(coming)coming.remove();
 var f=coming=spare||document.createElement("iframe"),again=!!spare;spare=null;
 copy(function(html){
 if(coming!==f)return;
@@ -380,32 +388,48 @@ clearTimeout(timer);timer=0;todo=null;[ready,coming,spare,edges,style].forEach(f
 }
 device();addEventListener("resize",device);
 // A change is waited for a little, as more may follow. What a script does over and over is copied less and less often: after 0.3 seconds, 0.6, 1.2 and so on, and
-// every 10 seconds at last, or every 3 while the copy lacks something. What the reader does is copied 0.4 seconds after the last time, and within 3 seconds.
+// every 10 seconds at last. What is fresh is copied 0.3 seconds later, but not more often than every 3 seconds. What the reader does is copied 0.4 seconds after the last time, and within 3 seconds.
 function byReader(){return performance.now()-acted<1000}
 function remake(){
 if(!open||phone||coming)return;
 var now=Date.now(),mine=byReader();
 if(mine||now-rested>10000)wait=300;
 if(!timer)first=now;
-var at=mine?Math.min(now+400,first+3000):Math.min(timer?due:1/0,now+(behind?Math.min(wait,3000):wait));
+var at=mine?Math.min(now+400,first+3000):Math.min(timer?due:1/0,now+(fresh?Math.min(wait,Math.max(300,rested+3000-now)):wait));
 if(timer&&at===due)return;
 clearTimeout(timer);due=at;timer=setTimeout(function(){timer=0;if(document.hidden)return;if(!byReader())wait=Math.min(wait*2,10000);make()},Math.max(0,at-now))
 }
 addEventListener("visibilitychange",function(){if(!document.hidden&&dirty)remake()},true);
-function lacks(){missed=true;if(!behind){behind=true;if(ready)tell()}}
-// Whether what a script writes, shows or draws anew all the time is only that: a clock, a countdown, slides that take turns. From the fourth time on, and unless there is more of it than was copied.
-function turning(e,mine,words){
-var t=turns.get(e)||{n:0,most:0},long=words.length;
-if(t.at!==since){t.at=since;t.had=t.most}
-var only=t.n>2&&long<=t.had+8;t.most=Math.max(t.most,long);if(!mine)t.n++;turns.set(e,t);
-return only
+function lacks(){missed=fresh=true;if(!behind){behind=true;if(ready)tell()}}
+// What was there before, and what is there now, of one part of the page. The copy lacks what is added. One thing in the place of another is none of that, unless
+// it is much more or the reader has just asked for it: it is copied soon, and where only the figures change, as in a clock, less and less often.
+function changed(e,was,is){
+if(was===is)return;
+var known=moves.has(e);moves.add(e);
+if(!was.trim()?is.trim().length>2:is.length>was.length+300||is&&performance.now()-acted<200)return lacks();
+if(!known&&Date.now()-rested>1000)wait=300;
+if(!known||was.replace(/\d/g,"")!==is.replace(/\d/g,""))fresh=true
 }
-// Whether the copy lacks what has changed.
-function matters(m){
-var e=m.type==="characterData"?m.target.parentElement:m.target;if(!e)return false;
-if(m.type==="attributes"){if(m.attributeName==="open")return true;if(e.localName!=="img"||!/^src/.test(m.attributeName))return false}
-if(m.type==="childList"&&!Array.prototype.some.call(m.addedNodes,function(n){return n.nodeType===3?n.data.trim():n.nodeType===1&&!/^(script|style|link|meta|template)$/.test(n.localName)&&says(n)}))return false;
-return !turning(e,byReader(),e.textContent)
+function seen(e){var c=getComputedStyle(e);return c.display!=="none"&&c.visibility!=="hidden"}
+function look(list){
+var parts=new Map(),added=new Set();
+function part(e,was,is){var p=parts.get(e)||["",""];p[0]+=was;p[1]+=is;parts.set(e,p)}
+list.forEach(function(m){each(m.addedNodes,function(n){added.add(n)})});
+list.forEach(function(m){
+var e=m.target.nodeType===3?m.target.parentElement:m.target;
+for(var p=e;p&&!added.has(p);)p=p.parentElement;
+if(p||!e)return;
+if(m.type==="characterData")part(e,m.oldValue,m.target.data);
+else if(m.type==="childList"){each(m.removedNodes,function(n){part(e,text(n),"")});each(m.addedNodes,function(n){part(e,"",text(n))})}
+else if(m.attributeName==="open")lacks();
+else if(e.localName==="img"&&/^src/.test(m.attributeName)){var now=e.getAttribute(m.attributeName)||"";part(e,!m.oldValue||/^data:/.test(m.oldValue)&&!/^data:/.test(now)?"":picture(m.oldValue),picture(now))}
+});
+hidden.forEach(function(e){
+if(!e.isConnected||!seen(e))return;
+hidden.delete(e);part(e.parentElement,"",text(e));
+each(e.parentElement.children,function(x){if(!hidden.has(x)&&x!==e&&!seen(x)){hidden.add(x);part(e.parentElement,text(x),"")}})
+});
+parts.forEach(function(p,e){changed(e,p[0],p[1])})
 }
 // Firefox writes new rules into the text that is already in our style
 function ours(n){if(n.nodeType===3)n=n.parentElement;return !!n&&n.nodeType===1&&n.hasAttribute(KEY)}
@@ -413,14 +437,17 @@ new MutationObserver(function(list){
 list=list.filter(function(m){return !ours(m.target)&&(m.type!=="childList"||Array.prototype.some.call(m.addedNodes,function(n){return !ours(n)})||Array.prototype.some.call(m.removedNodes,function(n){return !ours(n)}))});
 if(!list.length)return;
 dirty=true;
-var out=false;hidden.forEach(function(e){var c=e.isConnected&&getComputedStyle(e);if(c&&c.display!=="none"&&c.visibility!=="hidden"){hidden.delete(e);if(!e.parentElement||!turning(e.parentElement,byReader(),e.parentElement.innerText||""))out=true}});
-if(list.filter(matters).length||out)lacks();
+// Nothing to compare with on a phone and before the first copy, and nothing new once it is known that something is missing
+if(!phone&&!missed&&(ready||coming))look(list);
 remake()
-}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});
+}).observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true,attributeOldValue:true,characterDataOldValue:true});
 function act(e){if(!/^(Control|Meta)$/.test(e.key)&&!(e.type==="keydown"&&(e.ctrlKey||e.metaKey)))acted=performance.now()}
 ["click","keydown"].forEach(function(k){addEventListener(k,act,true)});
 ["input","change"].forEach(function(k){addEventListener(k,function(e){act(e);dirty=true;lacks();remake()},true)});
 (function(first){${REACHED}})(reached);
+// On paper the frame is as high as the copy, so nothing in it is scrolled any more, and that is so before the browser says that it prints: the places are kept while the reader scrolls.
+addEventListener("scroll",function(e){var x=e.target===document?document.scrollingElement:e.target;if(x&&!phone)x.scrollTop||x.scrollLeft?places.set(x,[x.scrollLeft,x.scrollTop]):places.delete(x)},true);
+addEventListener("beforeprint",function(){var was=Array.from(places);addEventListener("afterprint",function(){setTimeout(function(){was.forEach(function(p){p[0].scrollTo({left:p[1][0],top:p[1][1],behavior:"instant"})})})},{once:true})});
 function opened(){if(open)return;open=true;window.requestIdleCallback?requestIdleCallback(make,{timeout:1000}):setTimeout(make)}
 // Not the fonts alone: they are not ready before all has loaded
 setTimeout(opened,${PATIENCE});
