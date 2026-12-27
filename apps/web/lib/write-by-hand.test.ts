@@ -1,0 +1,277 @@
+// Slides nobody has written yet can be written without the AI: the box is found from the empty preview, takes typed and
+// pasted text, and what stands in it is saved, undone and kept apart from somebody else's as in slides that have text.
+// The real studio in the tab of ./test-studio, the real actions and database. Browsers are walked through by hand.
+import { actAs } from "./test-session";
+import { migrated } from "./db/test-db";
+import { ACCESS, openTab } from "./test-studio";
+import test, { before } from "node:test";
+import assert from "node:assert/strict";
+import { eq } from "drizzle-orm";
+import { db } from "./db";
+import { decks, deckVersions, members, orgs, users } from "./db/schema";
+import { markOf } from "./slides/draft";
+import type { Lang } from "./i18n/core";
+import type { StudioMessage } from "@/components/slides-studio";
+
+const WORDS = {
+  zh: {
+    wide: "还没有内容。在右边说一句话，或拖入文件，也可以自己写。", phone: "还没有内容。点右上角的「工具」，说一句话或添加文件，也可以自己写。",
+    failed: "也可以自己写。", write: "自己写", hint: "在这里写，或粘贴写好的文字。", advanced: "高级", none: "还没有页面", tools: "工具",
+    plainWide: "还没有内容。在右边说一句话，或拖入文件。", plainPhone: "还没有内容。点右上角的「工具」，说一句话或添加文件。", marks: "--- 分页 · # 标题 · ", more: "--- 分页", undo: "撤销", redo: "重做", retry: "重试",
+  },
+  en: {
+    wide: "Nothing here yet. Say something on the right, drop files, or write it yourself.", phone: "Nothing here yet. Tap Tools at the top right to say something or add files, or write it yourself.",
+    failed: "Or write it yourself.", write: "write it yourself", hint: "Write here, or paste text you already have.", advanced: "Advanced", none: "No slides yet", tools: "Tools",
+    plainWide: "Nothing here yet. Say something on the right, or drop files.", plainPhone: "Nothing here yet. Tap Tools at the top right to say something or add files.", marks: "--- new slide · # heading · ", more: "--- new slide", undo: "Undo", redo: "Redo", retry: "retry",
+  },
+};
+const PLAIN = "价格*不含税，运费*另计\n1. 10*20 cm\n# 3 号仓库";
+
+before(async () => {
+  await migrated();
+  await db.insert(users).values(["u1", "u2"].map((id) => ({ id, email: `${id}@example.com`, name: id })));
+  await db.insert(orgs).values({ id: "org", name: "Kaiyue", slug: "kaiyue" });
+  await db.insert(members).values(["u1", "u2"].map((userId) => ({ orgId: "org", userId, role: "admin" as const })));
+});
+
+let close = async () => {};
+/** Somebody at slides that say `markdown`; nothing yet, unless a test says otherwise. */
+async function sits(lang: Lang = "zh", { markdown = "", messages = [] as StudioMessage[], search = "" } = {}) {
+  await close();
+  await db.delete(decks);
+  await db.insert(decks).values({ id: "d1", orgId: "org", ownerId: "u1", kind: "slides", title: "报价", lang: "zh-CN", theme: "vault", markdown, visibility: "org" });
+  const tab = await openTab("slides", { markdown, messages }, { lang, search });
+  close = tab.leave;
+  const saved = async () => (await db.select().from(decks).where(eq(decks.id, "d1")))[0].markdown;
+  const value = () => tab.slideBox().props.value as string;
+  type Box = ReturnType<typeof tab.slideBox> & { value: string; selectionStart: number; selectionEnd: number };
+  /** The box as the browser has it, with the caret at `caret`. */
+  const at = (caret = value().length) => { const box = Object.assign(tab.slideBox(), { value: value(), selectionStart: caret, selectionEnd: caret }) as Box; tab.focus(box); return box; };
+  const event = (box: Box, more: object = {}) => ({ target: box, currentTarget: box, preventDefault() {}, ...more });
+  const call = (name: string, box: Box, more: object = {}) => (box.props[name] as (e: object) => void)(event(box, more));
+  return {
+    tab, saved, value, at,
+    write: () => tab.press(WORDS[lang].write),
+    types: async (letters: string) => { for (const data of letters) await tab.does(() => { const box = at(); Object.assign(box, { value: box.value + data, selectionStart: box.value.length + data.length }); call("onChange", box, { nativeEvent: { inputType: "insertText", data, isComposing: false } }); }); },
+    /** Returns whether the studio put the text in; if not, the browser does. */
+    paste: async (text: string, caret?: number) => {
+      let taken = false;
+      await tab.does(() => {
+        const box = at(caret), start = box.selectionStart;
+        call("onPaste", box, { clipboardData: { getData: () => text }, preventDefault() { taken = true; } });
+        if (taken) return;
+        const next = box.value.slice(0, start) + text + box.value.slice(start);
+        call("onChange", Object.assign(box, { value: next, selectionStart: start + text.length }), { nativeEvent: { inputType: "insertFromPaste", data: null, isComposing: false } });
+      });
+      return taken;
+    },
+    composes: (text: string) => tab.does(() => { const box = at(); call("onCompositionStart", box); call("onChange", Object.assign(box, { value: box.value + text }), { nativeEvent: { inputType: "insertCompositionText", isComposing: true } }); }),
+    composed: (text: string) => tab.does(() => call("onCompositionEnd", Object.assign(at(), { value: text, selectionStart: text.length }))),
+    key: (key: string, shiftKey = false) => tab.does(() => call("onKeyDown", at(), { key, ctrlKey: true, metaKey: false, altKey: false, shiftKey, nativeEvent: { isComposing: false } })),
+    stored: (want: string) => tab.does(async () => { let is = ""; for (const end = Date.now() + 5000; (is = await saved()) !== want;) { assert.ok(Date.now() < end, `it is not saved: ${JSON.stringify(is)}`); await new Promise((r) => setTimeout(r, 40)); } }),
+    /** Somebody else changes the slides on the server; `heard`: the studio reads them again at once, not only with its next save. */
+    colleague: async (markdown: string, heard = false) => {
+      const updatedAt = new Date();
+      await db.update(decks).set({ markdown, updatedAt }).where(eq(decks.id, "d1"));
+      if (!heard) return;
+      Object.assign(tab.project, { markdown, changedAt: updatedAt.toISOString() });
+      await tab.does(() => tab.router.refresh());
+    },
+  };
+}
+type Studio = Awaited<ReturnType<typeof sits>>;
+const at = (name: string, run: () => Promise<void>) => test(name, async () => { await actAs("u1", run); });
+const has = (s: Studio, name: string) => { try { s.tab.attr(name, "type"); return true; } catch { return false; } };
+const asked = async (s: Studio) => { for (const end = Date.now() + 5000; !has(s, "用我的") || !has(s, "用最新的");) { assert.ok(Date.now() < end, "nobody is asked"); await s.tab.does(() => new Promise((r) => setTimeout(r, 40))); } };
+const boxes = (s: Studio) => { try { s.tab.slideBox(); return true; } catch { return false; } };
+
+for (const lang of ["zh", "en"] as const) at(`${lang}: the empty preview says one can write, and that opens the box with the caret in it`, async () => {
+  const w = WORDS[lang], s = await sits(lang);
+  for (const words of [w.wide, w.phone]) assert.ok(s.tab.text().includes(words), words);
+  assert.ok(w.phone.includes(w.tools) && has(s, w.tools), "the button is called what the words call it");
+  await s.write();
+  assert.equal(document.activeElement, s.tab.slideBox());
+  assert.equal(s.tab.slideBox().props.placeholder, w.hint);
+  assert.ok(s.tab.text().includes(w.marks));
+  assert.equal(s.tab.attr(w.tools, "aria-expanded"), true, "on a phone the panels are a drawer, and it opens");
+  await s.types("你");
+  assert.equal(s.tab.slideBox().props.placeholder, undefined);
+});
+
+at("what is typed into the empty box is saved letter by letter", async () => {
+  const s = await sits();
+  await s.write();
+  await s.types("你好");
+  assert.equal(s.value(), "你好");
+  await s.stored("你好\n");
+  assert.equal(s.tab.preview().source, "你好\n");
+});
+
+at("an input method composes the first words: nothing is saved before it is done, and then once", async () => {
+  const s = await sits();
+  await s.write();
+  await s.composes("ni'hao");
+  assert.deepEqual([s.value(), await s.saved()], ["ni'hao", ""]);
+  await s.composed("你好");
+  assert.equal(s.value(), "你好");
+  await s.stored("你好\n");
+});
+
+at("plain text pasted onto an empty slide keeps its characters; into a slide with text, or a text that begins with a heading, it goes as it is", async () => {
+  const s = await sits();
+  await s.write();
+  assert.ok(await s.paste(PLAIN));
+  const first = "价格\\*不含税，运费\\*另计\n\n1\\. 10\\*20 cm\n\n\\# 3 号仓库";
+  assert.equal(s.value(), first);
+  assert.equal(await s.paste("*一*"), false);
+  await s.tab.press(WORDS.zh.more);
+  assert.ok(await s.paste("*二*"));
+  await s.tab.press(WORDS.zh.more);
+  await s.paste("# 三\n\n**粗**");
+  await s.stored(`${first}*一*\n\n---\n\n\\*二\\*\n\n---\n\n# 三\n\n**粗**\n`);
+});
+
+at("a paste between two slides selects the slide it made", async () => {
+  const s = await sits("zh", { markdown: "# 甲\n\n---\n\n# 乙\n", search: "?tab=text" });
+  await s.types("。\n\n---\n\n\n\n---\n\n# 丙");
+  await s.paste("*中*", "# 甲。\n\n---\n\n".length);
+  await s.stored("# 甲。\n\n---\n\n\\*中\\*\n\n---\n\n# 丙\n\n---\n\n# 乙\n");
+  assert.equal(s.tab.preview().current, 1);
+});
+
+at("the words for a new slide make one: behind the caret, or at the end when the box was left", async () => {
+  const s = await sits("en", { markdown: "# 甲\n", search: "?tab=text" });
+  await s.tab.press(WORDS.en.more);
+  await s.types("乙");
+  await s.stored("# 甲\n\n---\n\n乙\n");
+  assert.equal(document.activeElement, s.tab.slideBox());
+  s.at("# 甲".length);
+  await s.tab.press(WORDS.en.more);
+  assert.equal(s.value(), "# 甲\n\n---\n\n---\n\n乙");
+});
+
+at("undo gives the empty slides back and saves that, redo brings the text again, from the box and from the buttons", async () => {
+  const s = await sits();
+  await s.write();
+  await s.paste("一\n二");
+  await s.stored("一\n\n二\n");
+  await s.key("z");
+  assert.equal(s.value(), "");
+  await s.stored("");
+  assert.ok(!s.tab.text().includes("没有存上"));
+  assert.ok(s.tab.text().includes(WORDS.zh.wide), "the preview says how to start again");
+  await s.key("z", true);
+  assert.equal(s.value(), "一\n\n二");
+  await s.stored("一\n\n二\n");
+  await s.tab.press(WORDS.zh.undo);
+  await s.stored("");
+  await s.tab.press(WORDS.zh.redo);
+  await s.stored("一\n\n二\n");
+  await s.tab.does(() => s.tab.focus(null));
+  await s.tab.key({ key: "z", ctrlKey: true });
+  await s.stored("");
+  await s.tab.key({ key: "z", ctrlKey: true, shiftKey: true });
+  await s.stored("一\n\n二\n");
+});
+
+at("slides that were never written have no undo buttons", async () => {
+  const s = await sits();
+  assert.ok(!has(s, WORDS.zh.undo));
+});
+
+at("a blank line in the empty box is not a slide, and typing goes on in it", async () => {
+  const s = await sits();
+  await s.write();
+  await s.types("\n");
+  assert.equal(s.tab.search().includes("-1"), false);
+  await s.types("字");
+  assert.equal(s.value(), "\n字");
+  await s.stored("字\n");
+  assert.equal(s.tab.preview().current, undefined);
+});
+
+for (const [side, name] of [["mine", "用我的"], ["theirs", "用最新的"]] as const) at(`two people write the first words: the second is asked, and ${side} is what stays, with the other as a version`, async () => {
+  const s = await sits();
+  await s.write();
+  await s.types("我的");
+  await s.colleague("同事的\n");
+  await asked(s);
+  assert.deepEqual([s.value(), await s.saved()], ["我的", "同事的\n"]);
+  await s.tab.press(name);
+  await s.stored(side === "mine" ? "我的\n" : "同事的\n");
+  assert.deepEqual((await db.select().from(deckVersions)).map((v) => v.markdown), [side === "mine" ? "同事的\n" : "我的\n"]);
+});
+
+at("somebody else's first words arrive while an input method composes: both stay, each on its own slide", async () => {
+  const s = await sits();
+  await s.write();
+  await s.composes("ni'hao");
+  await s.colleague("同事的\n", true);
+  assert.equal(s.value(), "ni'hao");
+  await s.composed("你好");
+  assert.equal(s.value(), "你好");
+  await s.stored("同事的\n\n---\n\n你好\n");
+});
+
+at("undone to nothing while somebody else changed the text: they are asked, and nothing makes no version", async () => {
+  const s = await sits();
+  await s.write();
+  await s.types("我的");
+  await s.stored("我的\n");
+  await s.colleague("我的，同事改过\n");
+  await s.key("z");
+  await asked(s);
+  await s.tab.press("用最新的");
+  assert.equal(s.value(), "我的，同事改过");
+  assert.deepEqual([await s.saved(), (await db.select().from(deckVersions)).length], ["我的，同事改过\n", 0]);
+});
+
+at("nothing in place of somebody else's words is chosen by a person, and theirs become a version", async () => {
+  await sits("zh", { markdown: "同事的\n" });
+  const { saveReportText } = await import("../app/(admin)/slides/actions");
+  assert.ok((await saveReportText("d1", "", markOf("同事的\n"), { keepReplaced: true })).ok);
+  assert.ok((await saveReportText("d1", "我的\n", markOf(""), { keepReplaced: true })).ok);
+  assert.deepEqual((await db.select().from(deckVersions)).map((v) => v.markdown), ["同事的\n"], "of nothing there is no version");
+});
+
+at("who may only look sees no box and no way to write, also with the panel open", async () => {
+  ACCESS.level = "view";
+  try {
+    const s = await sits();
+    assert.ok(!has(s, WORDS.zh.write));
+    await s.tab.press(WORDS.zh.advanced);
+    assert.ok(!boxes(s) && s.tab.text().includes(WORDS.zh.none));
+  } finally { ACCESS.level = "manage"; }
+});
+
+at("while the AI writes for somebody there is no box and no way to write; the words for the empty page say nothing of it either", async () => {
+  const s = await sits(), real = globalThis.fetch;
+  let held = true;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => (held && url.endsWith("/lock") ? Response.json({ state: "held", name: "乙", elapsedMs: 0, versionId: null }) : real(url, init))) as typeof fetch;
+  await s.tab.reload();
+  assert.ok(!has(s, WORDS.zh.write));
+  await s.tab.press(WORDS.zh.advanced);
+  assert.ok(!boxes(s) && s.tab.text().includes(WORDS.zh.none));
+  held = false;
+  await s.tab.reload();
+  assert.ok(has(s, WORDS.zh.write));
+});
+
+for (const lang of ["zh", "en"] as const) at(`${lang}: after the AI failed one can write beside trying again`, async () => {
+  const failed: StudioMessage = { id: "m1", role: "user", content: "写一份培训方案", slideIndex: null, attachments: [] };
+  const w = WORDS[lang], s = await sits(lang, { messages: [failed] });
+  assert.ok(s.tab.text().includes(w.failed));
+  assert.ok(has(s, w.retry));
+  await s.write();
+  assert.ok(boxes(s));
+});
+
+for (const lang of ["zh", "en"] as const) test(`${lang}: a free page has no box, so its empty preview does not offer one, and names the same button`, async () => {
+  await actAs("u1", async () => {
+    await close();
+    const w = WORDS[lang], tab = await openTab("page", {}, { lang });
+    close = tab.leave;
+    for (const words of [w.plainWide, w.plainPhone]) assert.ok(tab.text().includes(words), words);
+    assert.ok(!tab.text().includes(w.write));
+  });
+});
