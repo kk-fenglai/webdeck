@@ -33,11 +33,9 @@ export function boxText(typed: Typed | null, slides: string[], target: number): 
 /** The box now holds `text`: what stands in it, and the Markdown with its slides replaced. An emptied box changes no slide. */
 export function typeText(markdown: string, typed: Typed | null, target: number, text: string): { typed: Typed; markdown: string } {
   const slides = reportSlides(markdown);
-  // composed before there was any slide, and somebody else's came meanwhile: theirs stay, and this is a slide behind them
-  const behind = typed?.composing !== undefined && !typed.pages.length && slides.length > 0;
-  const { index, pages } = behind ? { index: slides.length, pages: [] } : boxNow(typed, slides, target);
+  const { index, pages } = boxNow(typed, slides, target);
   if (!splitSlides(text).length) return { typed: { index, text, pages }, markdown };
-  const next = behind ? assembleMarkdown(markdown, [slides[index - 1], text], index - 1) : assembleMarkdown(markdown, [text], pages.length ? index : null, pages.length);
+  const next = assembleMarkdown(markdown, [text], pages.length ? index : null, pages.length);
   const after = reportSlides(next);
   const made = after.slice(index, index + after.length - slides.length + pages.length);
   const same = made.length === pages.length && made.every((page, i) => page === pages[i]);
@@ -55,7 +53,7 @@ export const beforeComposing = ({ index, pages, composing, text }: Typed): Typed
 /** The input method is done and the box holds `text`. When the slide was changed elsewhere meanwhile, what was composed goes into the new text. */
 export function endComposing(markdown: string, typed: Typed, target: number, text: string): { typed: Typed; markdown: string } {
   const slides = reportSlides(markdown);
-  if (typed.composing === undefined || !typed.pages.length || stands(typed, slides, target)) return typeText(markdown, typed, target, text);
+  if (typed.composing === undefined || stands(typed, slides, target)) return typeText(markdown, typed, target, text);
   return typeText(markdown, null, target, carry(typed.composing, text, slides[target]));
 }
 

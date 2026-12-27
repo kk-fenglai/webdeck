@@ -28,15 +28,10 @@ test("slides nobody has written yet have an empty box, and its first letter make
   assert.equal(box({ ...type(EMPTY, " \n"), markdown: "# 同事的\n" }), "# 同事的", "somebody else began meanwhile");
 });
 
-test("an input method composes the first words, and they stay beside what somebody else wrote meanwhile", () => {
+test("an input method composes the first words", () => {
   const composing = { ...startComposing(null, [], 0), text: "ni'hao" };
   assert.equal(boxText(composing, [], 0), "ni'hao");
   assert.equal(endComposing("", composing, 0, "你好").markdown, "你好\n");
-  const late = endComposing("# 甲\n\n---\n\n# 乙\n", composing, 0, "你好");
-  assert.deepEqual(reportSlides(late.markdown), ["# 甲", "# 乙", "你好"]);
-  assert.equal(caretSlide(late.typed, 2), 2);
-  assert.equal(boxText(late.typed, reportSlides(late.markdown), 2), "你好");
-  assert.equal(endComposing("# 甲\n", composing, 0, "").markdown, "# 甲\n", "given up");
 });
 
 test("a blank slide is one with nothing on it on either side of the caret", () => {

@@ -202,17 +202,6 @@ for (const [side, name] of [["mine", "用我的"], ["theirs", "用最新的"]] a
   assert.deepEqual((await db.select().from(deckVersions)).map((v) => v.markdown), [side === "mine" ? "同事的\n" : "我的\n"]);
 });
 
-at("somebody else's first words arrive while an input method composes: both stay, each on its own slide", async () => {
-  const s = await sits();
-  await s.write();
-  await s.composes("ni'hao");
-  await s.colleague("同事的\n", true);
-  assert.equal(s.value(), "ni'hao");
-  await s.composed("你好");
-  assert.equal(s.value(), "你好");
-  await s.stored("同事的\n\n---\n\n你好\n");
-});
-
 at("undone to nothing while somebody else changed the text: they are asked, and nothing makes no version", async () => {
   const s = await sits();
   await s.write();
