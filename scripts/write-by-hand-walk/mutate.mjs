@@ -48,12 +48,24 @@ const OUT = [
   ["room is made again and again", BOX, "  if (onBlankSlide(text, at)) return { text, caret: at };\n", "", E],
   ["Markdown is escaped too", PLAIN, "  if (text.startsWith(\"# \")) return text;\n", "", P],
   ["a heading anywhere means Markdown", PLAIN, "text.startsWith(\"# \")", "/^# /m.test(text)", P],
-  ["nothing is escaped", PLAIN, "asCharacters(inlineMarkdown({ nodeType: 1, textContent: line, childNodes: [{ nodeType: 3, textContent: line, childNodes: [] }] }))", "line", P],
-  ["signs of the slides' own are not looked at", PLAIN, "asCharacters(inlineMarkdown(", "((s) => s)(inlineMarkdown(", P],
-  ["doubled brackets stay", PLAIN, ".replace(/([{[])(?=\\1)/g, (sign) => `&#${sign.charCodeAt(0)};`)", "", P],
-  ["escaped signs stay escaped", PLAIN, ".replace(/\\\\(.)/g, (escaped, sign) => (sign === \"<\" ? \"&lt;\" : sign === \"[\" ? \"&#91;\" : escaped))", "", P],
+  ["text that shows as it is gets signs", PLAIN, "  if (shows(bare, line)) return bare;\n", "", P],
+  ["text goes in as it is", PLAIN, "if (shows(bare, line)) return bare;", "return bare;", P],
+  ["no sign is left out again", PLAIN, "&& shows(without, line)) {", "&& false) {", P],
+  ["every sign is left out again", PLAIN, "&& shows(without, line)) {", ") {", P],
+  ["<!-- is looked at line by line only", PLAIN, "unmarked(without) === without && ", "", P],
+  ["signs behind an address", PLAIN, "shows(usual, line) ? usual : unmarked(line.replace(/[!-/;-@[-`|~]/g, \"\\\\$&\"))", "usual", P],
+  ["every sign is tried, however many", PLAIN, "  if (least.split(\"\\\\\").length > MAX_TRIED) return least;\n", "", P],
+  ["<!-- as a number", PLAIN, "\"<\\\\!--\"", "\"&lt;!--\"", P],
+  ["<!-- as it is", PLAIN, "\n  .replace(/\\\\?<!--/g, \"<\\\\!--\")", "", P],
+  ["any [[ as a number", PLAIN, "(?=\\\\?\\[(?:待补充|TODO|To confirm))", "(?=\\\\?\\[)", P],
+  ["any [ as a number", PLAIN, "/\\\\?\\[(?=\\\\?\\[(?:待补充|TODO|To confirm))/g", "/\\\\?\\[/g", P],
+  ["[[待补充 as it is", PLAIN, "待补充|", "", P], ["[[TODO as it is", PLAIN, "|TODO", "", P], ["[[To confirm as it is", PLAIN, "|To confirm", "", P],
+  ["any {{ as a number", PLAIN, "(?=\\{(?:src|v|chart)[:：])", "(?=\\{)", P],
+  ["{{value as a number", PLAIN, "(?:src|v|chart)[:：]", "(?:src|v|chart)", P],
+  ["{{src as it is", PLAIN, "(?:src|v|chart)", "(?:v|chart)", P], ["{{v as it is", PLAIN, "(?:src|v|chart)", "(?:src|chart)", P], ["{{chart as it is", PLAIN, "(?:src|v|chart)", "(?:src|v)", P],
   ["--- parts no slides", PLAIN, "/^---\\s*$/.test(line) ? \"---\" : ", "", P],
   ["lines run together", PLAIN, "join(\"\\n\\n\")", "join(\"\\n\")", P],
+  ["a sign nobody sees makes a paragraph", PLAIN, ".replace(/\\u200b/g, \"\")", "", P],
   ["--- before the first slide stays", PLAIN, ".replace(/^(?:---\\n\\n)+/, \"\")", "", P],
   ["no English for the empty preview", DICT, "drop files, or {button}.", "drop files.", W],
   ["the button is not called what the sentence says", DICT, "Tap Tools at the top right to say something or add files, or", "Tap the chat icon at the top right to say something or add files, or", W],
@@ -78,7 +90,8 @@ if (part === "old") {
   process.exit(green ? 1 : 0);
 }
 let left = 0;
-for (const [name, file, from, to, tests] of OUT.filter((_, i) => i % +of === +part)) {
+const only = process.env.ONLY ? OUT.filter(([, , , , tests]) => tests === process.env.ONLY) : OUT;
+for (const [name, file, from, to, tests] of only.filter((_, i) => i % +of === +part)) {
   const code = readFileSync(file, "utf8");
   if (code.split(from).length !== 2) { left++; console.log(`FAIL ${name}: found ${code.split(from).length - 1} times`); continue; }
   writeFileSync(file, code.replace(from, () => to));

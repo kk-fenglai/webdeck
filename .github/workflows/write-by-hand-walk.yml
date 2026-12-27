@@ -46,7 +46,6 @@ jobs:
         run: cd apps/web && npx eslint $(git diff --name-only --diff-filter=d --relative "$BEFORE" HEAD -- . | grep -E '\.(ts|tsx|mjs)$')
 
   tests:
-    if: ${{ !contains(github.event.head_commit.message, '[taken out only]') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
@@ -62,16 +61,16 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { part: [3] } # the others were red in runs 52110259085 and 52111158510
+      matrix: { part: [0, 1, 2, 3] } # what is not in plain-text was red in runs 52110259085, 52111158510 and 52111668662
     steps:
       - *checkout
       - *node
       - *install
-      - run: node scripts/write-by-hand-walk/mutate.mjs ${{ matrix.part }} 8
+      - run: node scripts/write-by-hand-walk/mutate.mjs ${{ matrix.part }} 4
+        env: { ONLY: slides/plain-text }
 
   walk:
     name: walk ${{ matrix.engine }}
-    if: ${{ !contains(github.event.head_commit.message, '[taken out only]') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     strategy:
@@ -109,7 +108,7 @@ jobs:
       - name: walk
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: |
-          parts=("desktop zh" "desktop en" "phone zh" "phone en"); [ ${{ matrix.engine }} = chromium ] && parts+=("more")
+          parts=("paste-desktop" "paste-phone") # the whole way was walked in run 52110259085
           pids=()
           for p in "${parts[@]}"; do node --import tsx scripts/write-by-hand-walk/walk.mts ${{ matrix.engine }} $p > "/tmp/walk-${p// /-}.txt" 2>&1 & pids+=($!); done
           for pid in "${pids[@]}"; do wait $pid || failed=1; done

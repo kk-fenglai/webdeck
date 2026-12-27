@@ -245,7 +245,51 @@ async function more() {
   });
 }
 
-if (size === "more") await more(); else await path(language, size === "phone");
+/** The paste alone, after it came to add fewer signs. */
+const SIGNS = "报价说明\n见 [1] 和 [附件]，[[附件]] 随后寄出\n安全帽，型号 <A1>，温度 < 30，a<b\n1. 规格 10*20*30 cm，3~5 天\n价格*不含税，运费*另计\n王经理 <wang@example.com>\n[1]: 见 www.example.com/a_b\n<!-- 注释 -->\n{{total}}\n[[待补充: 名字]]\n{{src: 表.xlsx}} {{v:total}} {{chart: a}}\nhttps://example.com/?a=1&amp;b=2";
+const IN_THE_BOX = "报价说明\n\n见 [1] 和 [附件]，[[附件]] 随后寄出\n\n安全帽，型号 <A1>，温度 < 30，a<b\n\n1\\. 规格 10*20*30 cm，3~5 天\n\n价格*不含税，运费\\*另计\n\n王经理 \\<wang@example.com>\n\n[1\\]: 见 www.example.com/a_b\n\n<\\!-- 注释 -->\n\n{{total}}\n\n&#91;[待补充: 名字]]\n\n&#123;{src: 表.xlsx}} &#123;{v:total}} &#123;{chart: a}}\n\nhttps://example.com/?a=1&amp;amp;b=2";
+async function pastes(phone: boolean) {
+  const all: Record<string, string> = { ...TEXTS, 标记多: TEXTS.标记多.replace(/^# .*\n/, "") };
+  const shows = (d: Device, text: string) => until(async () => flat((await d.slides()).join("")) === want(text), 8_000);
+  for (const [name, text] of Object.entries(all)) await step(`paste of ${name}`, "ann", "zh", phone, async (d) => {
+    await d.go(`/slides/${await seed(`p${Object.keys(all).indexOf(name)}`)}`);
+    await d.copy(text); await d.write(); await d.paste();
+    check(`${name}: every character is shown`, await shows(d, text), await d.slides());
+    note(`${name}: numbers in the box`, (await d.box.inputValue()).match(/&#?\w+;/g) ?? []);
+  });
+  await step("signs", "ann", "zh", phone, async (d) => {
+    const id = await seed("signs");
+    await d.go(`/slides/${id}`);
+    await d.copy(SIGNS); await d.write(); await d.paste();
+    check("every character is shown", await shows(d, SIGNS), await d.slides());
+    check("the box has no more signs than it takes", await d.box.inputValue() === IN_THE_BOX, await d.box.inputValue());
+    await d.shot("signs-box");
+    await d.page.waitForTimeout(1_200);
+    await d.page.keyboard.type(" 改过");
+    check("it can be changed in the box", await shows(d, `${SIGNS} 改过`) && await until(async () => await saved(id) === `${IN_THE_BOX} 改过\n`), [await d.box.inputValue(), await saved(id)]);
+    const way = async (name: string, keys: string) => { if (phone) await d.tools.getByRole("button", { name, exact: true }).click(); else await d.page.keyboard.press(keys); };
+    await way(d.w.undo, "Control+z");
+    check("undo takes back the change", await until(async () => await d.box.inputValue() === IN_THE_BOX) && await shows(d, SIGNS), await d.box.inputValue());
+    await way(d.w.undo, "Control+z");
+    check("and then the paste", await until(async () => await d.box.inputValue() === "" && await saved(id) === ""), await d.box.inputValue());
+    await way(d.w.redo, "Control+Shift+z"); await way(d.w.redo, "Control+Shift+z");
+    check("redo brings both back", await until(async () => await saved(id) === `${IN_THE_BOX} 改过\n`) && await shows(d, `${SIGNS} 改过`), [await d.box.inputValue(), await saved(id)]);
+    await d.closeTools();
+    await d.page.locator("header").getByRole("button", { name: d.w.publish, exact: true }).click();
+    await d.page.locator("dialog[open]").getByRole("button", { name: d.w.publish, exact: true }).click();
+    const link = async () => (await db.select().from(publications).where(eq(publications.deckId, id)))[0];
+    check("it can be published", await until(async () => !!await link()));
+    const guest = await browser.newContext(d.screen), reader = await guest.newPage();
+    await reader.goto(`${SITE}/p/${(await link()).slug}`, { waitUntil: "load" });
+    let text = "";
+    const read = async () => (text = flat((await Promise.all(reader.frames().map((f: any) => f.evaluate(() => [...document.querySelectorAll(".slide")].map((s) => (s as HTMLElement).innerText).join("")).catch(() => "")))).join(""))) === want(`${SIGNS} 改过`);
+    check("the public page shows every character", await until(read), text);
+    await d.shot("signs-public", reader);
+    await guest.close();
+  });
+}
+
+if (size.startsWith("paste")) await pastes(size.endsWith("phone")); else if (size === "more") await more(); else await path(language, size === "phone");
 await browser.close();
 console.log(`TOTAL ${part}: ran ${ran}, passed ${passed}, broke off ${broke}`);
 process.exit(ran && ran === passed && !broke ? 0 : 1);
