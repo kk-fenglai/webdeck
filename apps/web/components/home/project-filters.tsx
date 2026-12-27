@@ -23,7 +23,7 @@ export function ProjectFilters({ query, departments, periods }: {
   };
   const go = (patch: Partial<Query>) => router.push(href(patch));
   const types: [string | undefined, string][] = [[undefined, t("全部")], ["slides", t("幻灯片")], ["page", t("自由页面")]];
-  const select = "h-9 rounded-full border border-line-strong bg-background px-3 text-[14px] font-medium hover:bg-surface";
+  const select = "h-9 max-w-[200px] truncate rounded-full border border-line-strong bg-background px-3 text-[14px] font-medium hover:bg-surface";
   return (
     <div className="mt-8 flex flex-wrap items-center gap-2">
       {types.map(([value, label]) => (
@@ -31,13 +31,13 @@ export function ProjectFilters({ query, departments, periods }: {
           className={`${PILL} ${(query.type ?? undefined) === value ? "bg-surface" : "hover:bg-surface"}`}>{label}</Link>
       ))}
       {departments.length > 0 && (
-        <select aria-label={t("部门")} value={query.department ?? ""} onChange={(e) => go({ department: e.target.value || undefined })} className={select}>
+        <select aria-label={t("部门")} title={departments.find((d) => d.id === query.department)?.name} value={query.department ?? ""} onChange={(e) => go({ department: e.target.value || undefined })} className={select}>
           <option value="">{t("全部部门")}</option>
           {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
         </select>
       )}
       {periods.length > 0 && (
-        <select aria-label={t("时间段")} value={query.period ?? ""} onChange={(e) => go({ period: e.target.value || undefined })} className={select}>
+        <select aria-label={t("时间段")} title={query.period} value={query.period ?? ""} onChange={(e) => go({ period: e.target.value || undefined })} className={select}>
           <option value="">{t("全部时间段")}</option>
           {periods.map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
