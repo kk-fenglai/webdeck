@@ -308,11 +308,11 @@ export function SlidesStudio(props: StudioProps) {
     const was = boxText(typed, slides, target);
     // from the browser's menu: it says what is wanted, the text is the studio's
     if (inputType === "historyUndo" || inputType === "historyRedo") move(inputType === "historyUndo" ? "undo" : "redo");
-    else if (isComposing) setTyped({ ...(typed?.composing === undefined ? startComposing(typed, slides, target) : typed), text: box.value });
+    else if (isComposing) setTyped({ ...(typed?.composing === undefined ? startComposing(markdown, typed, target) : typed), text: box.value });
     else intoSlides(box, typeText(markdown, typed, target, box.value), kindOf(inputType, !!data && box.value.length - was.length !== data.length));
   };
   const composed = (box: HTMLTextAreaElement) => {
-    if (typed?.composing !== undefined) intoSlides(box, endComposing(markdown, typed, target, box.value), kindOf("insertCompositionText", overSelection.current));
+    if (typed?.composing) intoSlides(box, endComposing({ ...typed, composing: typed.composing }, box.value), kindOf("insertCompositionText", overSelection.current));
   };
 
   /** The way that was asked for when there was nothing there, and the text it was asked over. */
@@ -656,7 +656,7 @@ export function SlidesStudio(props: StudioProps) {
       </div>
       {whyRefused && <div className="px-4 pb-2 lg:hidden"><WhyNot why={whyRefused} onClose={() => setRefusedWay(null)} /></div>}
       <textarea ref={textBox} value={boxText(typed, slides, target)} onChange={(e) => editSlide(e.target, e.nativeEvent as InputEvent)} onKeyDown={keyInBox}
-        onCompositionStart={(e) => { overSelection.current = e.currentTarget.selectionStart !== e.currentTarget.selectionEnd; setTyped(startComposing(typed, slides, target)); }} onCompositionEnd={(e) => composed(e.currentTarget)} onBlur={(e) => leaveBox(e.currentTarget)}
+        onCompositionStart={(e) => { overSelection.current = e.currentTarget.selectionStart !== e.currentTarget.selectionEnd; setTyped(startComposing(markdown, typed, target)); }} onCompositionEnd={(e) => composed(e.currentTarget)} onBlur={(e) => leaveBox(e.currentTarget)}
         readOnly={!editable || replacing || (locked && !typed)} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
         className="min-h-[240px] flex-1 resize-none border-y border-line bg-background px-4 py-3 text-sm leading-[1.6] tabular-nums outline-none" />
       <p className="shrink-0 px-4 py-3 text-xs leading-5 text-muted">
