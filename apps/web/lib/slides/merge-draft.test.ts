@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { conflictText, editOver, mergeDrafts } from "./merge-draft";
+import { conflictText, editOver, madeFrom, mergeDrafts } from "./merge-draft";
 import { reportSlides } from "./turn";
 
 const deck = (slides: string[], front = "") => `${front}${slides.join("\n\n---\n\n")}\n`;
@@ -109,6 +109,9 @@ test("2000 random decks where one side adds or removes a slide are never put tog
   }
 });
 
+/** The text with the edit in it; null when the person is to be asked. */
+const put = (before: string, after: string, now: string) => { const edited = editOver(before, after, now); return "merged" in edited ? edited.merged : null; };
+
 test("an edit made in a page that shows an older text goes into the newer one, and nothing of either is lost", () => {
   const typed = deck(["# 一", "## 二甲", "## 三"]);
   for (const [what, now, want] of [
@@ -116,7 +119,78 @@ test("an edit made in a page that shows an older text goes into the newer one, a
     ["another slide changed", ["# 一乙", "## 二", "## 三丙"], ["# 一乙", "## 二甲", "## 三丙"]],
     ["slides added on both sides", ["# 零", "# 一", "## 二", "## 三", "## 四"], ["# 零", "# 一", "## 二甲", "## 三", "## 四"]],
     ["that slide changed too, elsewhere in it", ["# 一", "## 二\n\n新", "## 三"], ["# 一", "## 二甲\n\n新", "## 三"]],
-    ["the very words changed too", ["# 一", "## 贰", "## 三"], ["# 一", "## 贰甲", "## 三"]],
-  ] as [string, string[], string[]][]) assert.deepEqual(reportSlides(editOver(deck(BASE), typed, deck(now))), want, what);
-  assert.equal(editOver(deck(BASE), typed, deck(["# 一乙", ...BASE.slice(1)], FRONT)), deck(["# 一乙", "## 二甲", "## 三"], FRONT));
+  ] as [string, string[], string[]][]) assert.equal(put(deck(BASE), typed, deck(now)), deck(want), what);
+  assert.equal(put(deck(BASE), typed, deck(["# 一乙", ...BASE.slice(1)], FRONT)), deck(["# 一乙", "## 二甲", "## 三"], FRONT));
+});
+
+const list = (lines: string[]) => deck([lines.join("\n\n"), "## 尾"]);
+/** Types `steps` in the page that goes on showing its own text, over what somebody else made of the slide. Null once the person is asked. */
+const typing = (page: (middle: string[]) => string[], steps: string[][], was: string[], now: string) => {
+  let before = list(page(was));
+  for (const step of steps) {
+    const after = list(page(step)), next = put(before, after, now);
+    if (next === null) return null;
+    [before, now] = [after, next];
+  }
+  return now;
+};
+
+test("somebody changed the slide above and below the line that is edited: the edit stays in that line", () => {
+  const page = (middle: string[]) => ["# 标题", ...middle, "- 末尾"], theirs = (middle: string[]) => list(["# 标题改", ...middle, "- 末尾改"]);
+  for (const [what, steps] of [
+    ["typing", [["- 中间一"], ["- 中间一二"], ["- 中间一二三"]]],
+    ["a letter taken out", [["- 中"]]],
+    ["another word in its place", [["- 新"], ["- 新字"]]],
+    ["a line added", [["- 中间", "- 新"], ["- 中间", "- 新字"]]],
+    ["the line taken out", [[]]],
+    ["the line made into two", [["- 中", "- 间"]]],
+  ] as [string, string[][]][]) assert.equal(typing(page, steps, ["- 中间"], theirs(["- 中间"])), theirs(steps.at(-1)!), what);
+});
+
+test("somebody changed the very line that is edited: both are kept where that is certain, else the person is asked", () => {
+  const page = (middle: string[]) => ["# 标题", ...middle, "- 末尾"], theirs = (line: string) => list(["# 标题改", line, "- 末尾改"]);
+  assert.equal(typing(page, [["- 三台设备报价一"], ["- 三台设备报价一二"]], ["- 三台设备报价"], theirs("- 五台设备报价")), theirs("- 五台设备报价一二"));
+  for (const [what, was, steps, line] of [
+    ["other words there", "- 中间", [["- 中间一"]], "- 完全不同"],
+    ["the words that are taken out", "- 三台设备报价", [["- 设备报价"]], "- 五台设备报价"],
+    ["the line taken out", "- 三台设备报价", [[]], "- 五台设备报价"],
+  ] as [string, string, string[][], string][]) assert.equal(typing(page, steps, [was], theirs(line)), null, what);
+});
+
+test("what cannot be put together is for the person to decide, and either answer leaves the rest of both", () => {
+  const before = deck(["# 一", "## 二", "## 三"]), theirs = deck(["# 一改", "## 贰", "## 三"]), edited = editOver(before, deck(["# 一", "## 二甲", "## 三"]), theirs);
+  assert.ok("mine" in edited);
+  assert.equal(edited.mine, deck(["# 一改", "## 二甲", "## 三"]));
+  const base = madeFrom(theirs, edited);
+  assert.deepEqual(mergeDrafts(base, edited.mine, theirs), { conflict: { slides: [1] } });
+  assert.deepEqual(mergeDrafts(base, edited.mine, theirs, "mine"), { merged: edited.mine });
+  assert.deepEqual(mergeDrafts(base, edited.mine, theirs, "theirs"), { merged: theirs });
+});
+
+for (const [name, alike] of [["", false], [", also where lines are the same", true]] as const) test(`3000 random slides, one line edited letter by letter while somebody changes others${name}`, () => {
+  const roll = dice(alike ? 31 : 30);
+  let asked = 0;
+  for (let round = 0; round < 3000; round++) {
+    const word = (i: number) => (alike ? `- ${"甲乙丙"[roll(3)]}` : `- 第${i}条`);
+    const was = Array.from({ length: 2 + roll(6) }, (_, i) => word(i)), at = roll(was.length);
+    // what somebody else makes of every other line, and puts between them
+    const more = () => (roll(4) ? [] : [alike ? word(0) : `- 添${round}-${roll(1e6)}`]);
+    const above = was.slice(0, at).flatMap((l) => [...more(), ...[[l], [l], [], [`${l}改`], [`- 换${roll(1e6)}`]][roll(5)]]).concat(more());
+    const below = more().concat(was.slice(at + 1).flatMap((l) => [...[[l], [l], [], [`- 前${l.slice(2)}`], [`- 换${roll(1e6)}`]][roll(5)], ...more()]));
+    const line = was[at], steps: string[][] = [];
+    const how = roll(5);
+    if (how === 0) for (const n of [1, 2, 3]) steps.push([line + "一二三".slice(0, n)]);
+    if (how === 1) for (const n of [1, 2]) steps.push([line.slice(0, -n)].map((l) => l.trimEnd()));
+    if (how === 2) for (const n of [1, 2]) steps.push([`- ${"新字".slice(0, n)}`]);
+    if (how === 3) for (const n of [1, 2]) steps.push([line, `- ${"新加".slice(0, n)}`]);
+    if (how === 4) steps.push([]);
+    const page = (middle: string[]) => ["# 标题", ...was.slice(0, at), ...middle, ...was.slice(at + 1), "末段"];
+    const theirs = (middle: string[]) => list(["# 标题", ...above, ...middle, ...below, "末段"]);
+    const got = typing(page, steps, [line], theirs([line]));
+    if (got === null) asked++;
+    // lines that say the same cannot be told apart, so any of them may be the one: what counts is which lines there are
+    else if (alike) assert.deepEqual(got.split("\n").sort(), theirs(steps.at(-1)!).split("\n").sort(), `round ${round}, ${how}`);
+    else assert.equal(got, theirs(steps.at(-1)!), `round ${round}, ${how}`);
+  }
+  assert.ok(alike ? asked < 1500 : asked === 0, `asked ${asked} times`);
 });

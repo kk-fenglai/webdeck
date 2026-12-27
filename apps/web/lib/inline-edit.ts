@@ -117,11 +117,3 @@ export function change(from: string, to: string): Splice {
   while (tail < Math.min(from.length, to.length) - start && from.at(-1 - tail) === to.at(-1 - tail)) tail++;
   return { start, end: from.length - tail, text: to.slice(start, to.length - tail) };
 }
-
-/** Makes in `now` the change that made `text` out of `before`; `now` came out of `before` too. */
-export function carry(before: string, text: string, now: string): string {
-  const typed = change(before, text), theirs = change(before, now);
-  const end = theirs.start + theirs.text.length;
-  const [start, stop] = shiftRange([typed.start, typed.end], theirs) ?? [end, end];
-  return applySplice(now, { start, end: stop, text: typed.text });
-}

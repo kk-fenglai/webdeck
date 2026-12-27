@@ -4,7 +4,16 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const [part, of] = process.argv.slice(2).map(Number);
 const C = "apps/web/components/", L = "apps/web/lib/";
-const PAGE = C + "deck-preview.tsx", EDIT = C + "deck-editing.ts", STUDIO = C + "slides-studio.tsx", PANEL = C + "slides-data-panel.tsx", DRAFT = C + "studio/use-draft.ts";
+const PAGE = C + "deck-preview.tsx", EDIT = C + "deck-editing.ts", STUDIO = C + "slides-studio.tsx", PANEL = C + "slides-data-panel.tsx", DRAFT = C + "studio/use-draft.ts", CARRY = L + "slides/carry.ts", BOX = L + "slides/text-box.ts";
+const NEW = "changed above|the line typed in|slide is deleted";
+/** `carry` as it was. */
+const OLD = `export function carry(before: string, text: string, now: string): string | null {
+  const typed = change(before, text), theirs = change(before, now);
+  const end = theirs.start + theirs.text.length;
+  const [start, stop] = shiftRange([typed.start, typed.end], theirs) ?? [end, end];
+  return applySplice(now, { start, end: stop, text: typed.text });
+}
+`;
 /** What is taken out, from which file, what stands there and what then, and the cases of the walk it is for. */
 const PIECES = [
   ["nothing", null, "", "", "."],
@@ -18,15 +27,24 @@ const PIECES = [
   ["undo changes the block with the caret", PAGE, "edited.current?.take(page.text, edit.source, html)", '("elsewhere" as string)', "undo"],
   ["take: nothing typed since is replaced", EDIT, 'if (md !== shown || composing) return "later";', "", "undo"],
   ["take: the space at the end stays", EDIT, "if (room &&", "if (false &&", "undo"],
-  ["an edit goes on top of the newest text", DRAFT, "editOver(over, next, now.current.text)", "next", "colleague|loaded again"],
+  ["an edit goes on top of the newest text", DRAFT, "editOver(over, next, now.current.text)", "({ merged: next } as ReturnType<typeof editOver>)", "colleague|loaded again"],
   ["saved is not said while something is loose", STUDIO, 'draft.state === "saved" && !loose', 'draft.state === "saved"', "composing"],
-  ["a question before leaving while something is loose", DRAFT, "else if (!told.current.loose) return;", "else return;", "^data"],
+  ["a question before leaving while something is loose", DRAFT, "else if (!told.current.loose(now.current.text)) return;", "else return;", "^data"],
   ["the page can be typed in while the AI writes for a colleague", STUDIO, "const editable = canEdit && canDownload;", "const editable = canEdit && canDownload && heldBy === null;", "AI"],
   ["so can the box", STUDIO, "readOnly={!editable || replacing || (locked && !typed)}", "readOnly={!editable || locked || heldBy !== null}", "box.*AI"],
   ["so can a number", PANEL, "(canEdit || typed !== null)", "canEdit", "^data"],
   ["a number not saved is kept by the studio", PANEL, [["canEdit, typed, onTyped, onSaved }: {\n  deckId: string; k", "canEdit, typed: held, onTyped: hold, onSaved }: {\n  deckId: string; k"], ["  const draft = typed?.text", "  void held; void hold;\n  const [typed, onTyped] = useState<TypedNumber | null>(null);\n  const draft = typed?.text"], ['"use client";', '"use client";\nimport { useState } from "react";']], null, "^data"],
+  ["an edit goes where its line is", CARRY, [["export function carry(", OLD + "function byLines("], ["import { applySplice, change }", "import { applySplice, change, shiftRange }"]], null, NEW],
+  ["a line changed by both is found by its likeness", CARRY, "const j = at[from] ?? changed(from)", "const j = at[from]", NEW],
+  ["a line that may still stand there is not taken for a changed one", CARRY, "    if (n.some((l) => l.text === b[i].text)) return null;\n", "", NEW],
+  ["the person is asked about what both changed", DRAFT, "apart.current.push(edited);", "{}", NEW],
+  ["the server takes no save over the parting", DRAFT, ', mark: "" }', " }", NEW],
+  ["a second question keeps the first one's answer to come", DRAFT, "asked.current?.theirs ?? server.current", "server.current", NEW],
+  ["what the box composed is put over what it began with", BOX, "target, text), over };", "target, text), over: markdown };", "^box, composing"],
+  ["a number of no slide does not count", STUDIO, "&& reportSlides(text).some((slide) => slideValueKeys(slide, data).some(({ key }) => typedNumbers[key]))", "", NEW],
+  ["a page that goes says that nothing is composed", PAGE, "    edit?.busy(null);\n", "", NEW],
 ];
-const TESTS = ["typing-in-preview", "deck-editing", "studio-undo", "slides/merge-draft", "slides/text-box"].map((n) => `${L}${n}.test.ts`);
+const TESTS = ["typing-in-preview", "deck-editing", "studio-undo", "slides/merge-draft", "slides/text-box", "inline-edit"].map((n) => `${L}${n}.test.ts`);
 const run = (cmd, args, env = {}) => spawnSync(cmd, args, { encoding: "utf8", env: { ...process.env, TSX_TSCONFIG_PATH: "apps/web/tsconfig.json", ...env }, maxBuffer: 1 << 26 });
 
 let wrong = 0;

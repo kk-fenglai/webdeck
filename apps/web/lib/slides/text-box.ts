@@ -1,7 +1,7 @@
 // The text panel's box over the slides' Markdown. The slides are the only copy of their text; what is typed is shown to
 // the letter for as long as it says the same as they do. Pure; runs in the browser.
 import { slideSpans, splitSlides } from "../../../../packages/deck/src/markdown";
-import { carry, change } from "../inline-edit";
+import { change } from "../inline-edit";
 import { assembleMarkdown, reportSlides } from "./turn";
 
 /**
@@ -50,11 +50,14 @@ export function startComposing(typed: Typed | null, slides: string[], target: nu
 /** What stood in the box before the input method began. */
 export const beforeComposing = ({ index, pages, composing, text }: Typed): Typed => ({ index, pages, text: composing ?? text });
 
-/** The input method is done and the box holds `text`. When the slide was changed elsewhere meanwhile, what was composed goes into the new text. */
-export function endComposing(markdown: string, typed: Typed, target: number, text: string): { typed: Typed; markdown: string } {
+/** The input method is done and the box holds `text`. `over`: what the Markdown was made from. That has the slide as the box began with it, when it was changed elsewhere meanwhile. */
+export function endComposing(markdown: string, typed: Typed, target: number, text: string): { typed: Typed; markdown: string; over: string } {
   const slides = reportSlides(markdown);
-  if (typed.composing === undefined || stands(typed, slides, target)) return typeText(markdown, typed, target, text);
-  return typeText(markdown, null, target, carry(typed.composing, text, slides[target]));
+  if (typed.composing === undefined || stands(typed, slides, target) || !splitSlides(typed.composing).length) return { ...typeText(markdown, typed, target, text), over: markdown };
+  const index = typed.index < slides.length ? typed.index : target;
+  const over = assembleMarkdown(markdown, [typed.composing], index, typed.pages.length);
+  const before = reportSlides(over), pages = before.slice(index, before.length - slides.slice(index + typed.pages.length).length);
+  return { ...typeText(over, { index, text: typed.composing, pages }, target, text), over };
 }
 
 /** Where the caret goes when the box's text is put back from `from` to `to`: behind what changed. */

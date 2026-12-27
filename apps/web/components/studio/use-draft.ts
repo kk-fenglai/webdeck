@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { keepReportText, saveReportText, type SavedDraft } from "@/app/(admin)/slides/actions";
 import { msg, type Message } from "@/lib/i18n/errors";
-import { editOver, mergeDrafts, type Conflict } from "@/lib/slides/merge-draft";
+import { editOver, madeFrom, mergeDrafts, type Conflict } from "@/lib/slides/merge-draft";
 import type { Typed } from "@/lib/slides/text-box";
 import { UndoRecord, type By, type Edit, type Way } from "@/lib/slides/undo-record";
 import { keepUnsent, readUnsent, readUnsentText } from "@/lib/unsent";
@@ -27,8 +27,8 @@ export function useDraft(o: {
   onBusy: () => void;
   /** A text that was not used is now in the version list. */
   onKept: () => void;
-  /** Something is typed that is not in the text yet. */
-  loose: boolean;
+  /** Whether something is typed that is not in the text yet. */
+  loose: (text: string) => boolean;
 }) {
   const { deckId, userId, canEdit } = o;
   const [record, setRecord] = useState(() => UndoRecord.start(o.initial.markdown));
@@ -47,6 +47,8 @@ export function useDraft(o: {
   const unsaved = useRef<string | null>(null);
   /** Sent, with no answer yet or none that came through: a draft equal to one of these is this person's own. */
   const sent = useRef<string[]>([]);
+  /** Slides this person went on with over words somebody else changed too, and what they were made from: to be asked about before the next save. */
+  const apart = useRef<{ slide: number | null; was: string }[]>([]);
   const kept = useRef<string | null>(null);
   const asked = useRef<typeof conflict>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -55,11 +57,13 @@ export function useDraft(o: {
   useEffect(() => { told.current = o; });
 
   const ask = (next: typeof conflict) => { asked.current = next; setConflict(next); };
+  /** The draft as it was where the two went apart. No draft has its mark, so the server does not take a save over it. */
+  const parting = (): SavedDraft => (apart.current.length ? { ...server.current, markdown: apart.current.reduce(madeFrom, server.current.markdown), mark: "" } : server.current);
   const remember = () => {
     const store = () => sessionStorage;
     const text = unsaved.current;
     if (text !== null) {
-      const { markdown: base, mark, changedAt } = server.current;
+      const { markdown: base, mark, changedAt } = parting();
       setUnkept(!keepUnsent(store, userId, deckId, "slides-text", { text, base, mark, changedAt, sent: sent.current }));
       kept.current = text;
     } else if (kept.current !== null) {
@@ -122,6 +126,13 @@ export function useDraft(o: {
     if (unsaved.current === null) return saving.current;
     saving.current = saving.current.then(async () => {
       for (let round = 0; round < MAX_ROUNDS && unsaved.current !== null; round++) {
+        if (apart.current.length) {
+          const theirs = asked.current?.theirs ?? server.current;
+          server.current = parting();
+          apart.current = [];
+          if (!takeIn(theirs)) return;
+          continue;
+        }
         const next = unsaved.current;
         sent.current = [...sent.current.filter((s) => s !== next), next].slice(-3);
         remember();
@@ -153,7 +164,11 @@ export function useDraft(o: {
     timer.current = setTimeout(() => void flush(), SAVE_AFTER_MS);
   };
   /** What this person made of the text themselves: undo takes it back. `over`: the text they made it from; somebody else's words may have come since. */
-  const ownEdit = (next: string, how: Omit<Edit, "at">, over: string) => toSave(now.current.ownStep(editOver(over, next, now.current.text), { ...how, at: Date.now() }));
+  const ownEdit = (next: string, how: Omit<Edit, "at">, over: string) => {
+    const edited = editOver(over, next, now.current.text);
+    if ("mine" in edited && edited.mine !== now.current.text) apart.current.push(edited);
+    toSave(now.current.ownStep("mine" in edited ? edited.mine : edited.merged, { ...how, at: Date.now() }));
+  };
   const move = (way: Way, typed: Typed | null) => {
     const moved = now.current.moved(way, typed);
     if (moved) toSave(moved.record);
@@ -204,7 +219,7 @@ export function useDraft(o: {
       setState("pending");
       void live.current.flush();
     }
-    const onLeave = (e: BeforeUnloadEvent) => { if (unsaved.current !== null) void live.current.flush(); else if (!told.current.loose) return; e.preventDefault(); };
+    const onLeave = (e: BeforeUnloadEvent) => { if (unsaved.current !== null) void live.current.flush(); else if (!told.current.loose(now.current.text)) return; e.preventDefault(); };
     const onOnline = () => void live.current.flush();
     window.addEventListener("beforeunload", onLeave);
     window.addEventListener("online", onOnline);
@@ -237,6 +252,7 @@ export function useDraft(o: {
     replaced: (text: string, mark: string, by: By) => {
       server.current = { markdown: text, mark, changedAt: server.current.changedAt };
       sent.current = [];
+      apart.current = [];
       unsaved.current = null;
       ask(null);
       setError(null);

@@ -256,6 +256,62 @@ for (const [name, first, second] of [
   return { want, screen: LINE, early: early.length ? early : await onScreen(t, [LINE, first[1], second[1].replace(/^- |^\| | \|$/g, "").split(" | ").at(-1)!]) };
 } });
 
+/* A colleague changes the third slide above and below the line with the caret, twice, and the caret stays there. */
+const AROUND = [["## 交货与付款", "## 交货和付款方式"], [OTHER, "同事写的话。"]], AGAIN = [["## 交货和付款方式", "## 怎么交货和付款"], ["同事写的话。", "同事又改了一次。"]];
+const settled = async (t: Tab) => { for (const end = Date.now() + 5000; Date.now() < end && await t.run("server.text !== (server.saves.at(-1) ?? server.text)");) await pause(50); await pause(1300); };
+const arrives = async (t: Tab, changes: string[][]) => { for (const [from, to] of changes) await t.run(`theirs(${JSON.stringify(from)}, ${JSON.stringify(to)})`); await t.run("answer()"); await pause(300 * +SLOW); };
+const third = ([title, last]: string[], lines: string[]) => `${title}\n\n- 签合同后 30 天交货\n${lines.map((l) => `- ${l}\n`).join("")}\n${last}\n`;
+const keys = async (t: Tab, key: string, n: number, speed: Speed) => { for (let i = 0; i < n; i++) { if (speed === "person") await pause(rand(150, 330)); await t.key(key); } };
+const DUE = "先付三成", MORE = "，余款验收后付";
+for (const mode of ["web", "present"] as const) for (const [what, first, then, lines] of [
+  ["typing", async (t: Tab, s: Speed) => { await t.into(DUE, "end"); await type(t, MORE.slice(0, 3), s); await settled(t); }, async (t: Tab, s: Speed) => { await type(t, MORE.slice(3), s); }, [DUE + MORE]],
+  ["taking letters out", async (t: Tab) => { await t.into(DUE, "end"); }, async (t: Tab, s: Speed) => { await keys(t, "Backspace", 2, s); }, ["先付"]],
+  ["other words in its place", async (t: Tab) => { await t.into(DUE, "all"); }, async (t: Tab, s: Speed) => { await type(t, "全款验收后付清", s); }, ["全款验收后付清"]],
+  ["a line added", async (t: Tab) => { await t.into(DUE, "end"); }, async (t: Tab, s: Speed) => { await t.key("Enter"); await type(t, "余款验收后付清", s); }, [DUE, "余款验收后付清"]],
+  ["the line taken out", async (t: Tab) => { await t.into(DUE, "all"); }, async (t: Tab, s: Speed) => { await keys(t, "Backspace", 2, s); }, []],
+] as [string, (t: Tab, s: Speed) => Promise<void>, (t: Tab, s: Speed) => Promise<void>, string[]][]) cases.push({ name: `page (${mode}): changed above and below the caret, ${what}`, run: async (t, speed) => {
+  if (mode === "present") { await t.tap(t.page.getByRole("button", { name: "放映", exact: true }).first()); await t.pick(2); await pause(500); }
+  await first(t, speed);
+  await arrives(t, AROUND);
+  await then(t, speed);
+  const once = await missingOf(t, [third(AROUND.map((c) => c[1]), lines)]);
+  if (once.length) return { want: [], early: once };
+  await settled(t);
+  await arrives(t, AGAIN);
+  // the caret of a line that was taken out is in the line before it
+  await type(t, "，另行通知", speed);
+  const all = lines.length ? lines.map((l, i) => (i === lines.length - 1 ? `${l}，另行通知` : l)) : [];
+  const text = lines.length ? third(AGAIN.map((c) => c[1]), all) : third(AGAIN.map((c) => c[1]), []).replace("天交货\n", "天交货，另行通知\n");
+  const early = await missingOf(t, [text]);
+  await t.blank(); await pause(600);
+  return { want: [text], early: early.length ? early : await onScreen(t, ["怎么交货和付款", "同事又改了一次。", "，另行通知"]) };
+} });
+cases.push({ name: "box, composing: changed above and below the caret", once: true, run: async (t) => {
+  await t.pick(2); await t.panel("高级"); await t.box.waitFor(); await t.tap(t.box); await t.key("ControlOrMeta+End"); await t.key("ArrowUp"); await t.key("ArrowUp"); await t.key("End");
+  await t.page.keyboard.type("含"); await settled(t);
+  await compose(t, ["z", "zhi", "zhi bao"], "质保", () => arrives(t, AROUND));
+  await settled(t);
+  return { want: [third(AROUND.map((c) => c[1]), [`${DUE}含质保`])] };
+} });
+for (const answer of ["用我的", "用最新的"]) cases.push({ name: `page: a colleague put other words in the line typed in, the person is asked and says ${answer}`, run: async (t, speed) => {
+  await t.into(DUE, "end");
+  await arrives(t, [["- 先付三成", "- 全款预付"]]);
+  await type(t, MORE, speed);
+  const asked = await t.page.getByText("两边都改了").first().waitFor({ timeout: 6000 }).then(() => true, () => false);
+  if (!asked) return { want: [], early: ["the question which one to keep"] };
+  const theirs = await missingOf(t, ["- 全款预付\n"]), mine = await onScreen(t, [DUE + MORE]);
+  await t.tap(t.page.getByRole("button", { name: answer, exact: true }));
+  return { want: [`- 签合同后 30 天交货\n- ${answer === "用我的" ? DUE + MORE : "全款预付"}\n`], early: [...theirs, ...mine], screen: answer === "用我的" ? DUE + MORE : "全款预付" };
+} });
+cases.push({ name: "data: a number not saved, and its slide is deleted", run: async (t) => {
+  await t.pick(1); await t.panel("数据"); const field = t.page.locator("aside section input");
+  await t.tap(field); await t.key("ControlOrMeta+a"); await t.page.keyboard.type("6o"); await t.key("Enter"); await pause(100);
+  await t.panel("高级"); await t.tap(t.page.getByRole("button", { name: "删除此页" })); await settled(t);
+  const warned = await t.run('(() => { const e = new Event("beforeunload", { cancelable: true }); dispatchEvent(e); return e.defaultPrevented; })()');
+  const says = await t.run('document.querySelector("header [role=status]")?.textContent');
+  return { want: ["## 交货与付款"], early: warned || says !== "已保存" ? [`it says ${says}, ${warned ? "and asks before the tab is closed" : ""}`] : [] };
+} });
+
 cases.push({ name: "page: a colleague changes the slide typed in before it is saved, and the person is asked", run: async (t, speed, k) => {
   await t.into(TITLE, "all");
   await type(t, LINE, speed, k, async () => { await t.run('theirs("价格含 13% 税", "价格含税"); answer()'); await pause(250); });
