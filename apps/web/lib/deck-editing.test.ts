@@ -13,7 +13,7 @@ function frame(has: boolean) {
   const block = { nodeType: 1, tagName: "P", dataset: { wdAt: "0:3" }, childNodes: [words], closest: () => block } as object;
   const document = { ...el(), head: el(), body: el(), createElement: el, querySelectorAll: () => [], addEventListener: (type: string, f: Handler) => void on.set(type, f) };
   attachEditing({ document, addEventListener() {}, getSelection: () => null } as unknown as Window, {
-    md: "Oak", enabled: () => true, save() {}, labels: { bold: "", link: "", apply: "" },
+    md: "Oak", enabled: () => true, busy() {}, save() {}, labels: { bold: "", link: "", apply: "" },
     emit: (md, kind) => calls.push(`${kind}: ${md}`), undo: () => { calls.push("undo"); return has; }, redo: () => { calls.push("redo"); return has; },
   });
   return { calls, puts: (text: string, inputType: string) => { Object.assign(words, { textContent: text, nodeValue: text, data: text }); on.get("input")!({ target: block, inputType, isComposing: false }); } };

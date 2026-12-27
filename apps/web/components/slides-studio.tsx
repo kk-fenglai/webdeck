@@ -4,11 +4,11 @@ import { flushSync } from "react-dom";
 import { useEffect, useMemo, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
 import { Check, Play, Send, Trash2 } from "lucide-react";
 import { buildDeck, wordsFor, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
-import type { Unfit } from "@/components/deck-preview";
+import type { PreviewEdit, Unfit } from "@/components/deck-preview";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
 import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/components/turn-status";
-import { ReportDataPanel } from "@/components/slides-data-panel";
+import { ReportDataPanel, type TypedNumber } from "@/components/slides-data-panel";
 import { ReportInfo } from "@/components/slides-info";
 import { VersionList } from "@/components/slides-menus";
 import type { VersionRow } from "@/lib/slides/version-list";
@@ -136,10 +136,16 @@ export function SlidesStudio(props: StudioProps) {
   const canDownload = can(access.level, "download", ctx);
   const canManage = can(access.level, "manage", ctx);
   const router = useRouter();
+  const [typed, setTyped] = useState<Typed | null>(null);
+  const [typedNumbers, setTypedNumbers] = useState<Record<string, TypedNumber>>({});
+  const [composing, setComposing] = useState(false);
+  /** Something on the screen is in no text or number yet: an input method composes it, or it stands in a number's field. */
+  const loose = composing || typed?.composing !== undefined || Object.keys(typedNumbers).length > 0;
   const draft = useDraft({
     deckId: deck.id, userId: props.me, canEdit, initial: { markdown: props.markdown, mark: props.mark, changedAt: props.changedAt },
     onBusy: () => void refreshLock(),
     onKept: () => router.refresh(),
+    loose,
   });
   const { markdown } = draft;
   const [data, setData] = useState(props.data);
@@ -159,7 +165,6 @@ export function SlidesStudio(props: StudioProps) {
   const [submitted, setSubmitted] = useState(deck.submitted);
   const { dialog, setDialog, notice, refused: formRefused, panel: askedPanel } = useStudioAddress("slides");
   const [panel, setPanel] = useState<PanelKey>(askedPanel);
-  const [typed, setTyped] = useState<Typed | null>(null);
   const analyticsRef = useRef<HTMLDivElement>(null);
   const internal = useInternalColumns(deck.id, props.internal);
   const sources = useSources({ deckId: deck.id, space: deck.space, initial: props.files, internal });
@@ -194,9 +199,11 @@ export function SlidesStudio(props: StudioProps) {
   const [restoring, setRestoring] = useState(false);
   /** Nothing may be typed now: it would be gone when what the server is making arrives. */
   const locked = generating || restoring;
+  /** As above, and also for what somebody has begun to type. A turn of somebody else takes nothing away: the draft puts both together. */
+  const replacing = turn !== null || restoring;
 
   // Text can be edited in place by whoever may edit and may select text in the preview; not while a turn streams.
-  const editable = canEdit && canDownload && heldBy === null;
+  const editable = canEdit && canDownload;
   const shownMarkdown = turn ? previewMarkdown(markdown, turn.slides, turn.slideIndex) : markdown;
   const shownData = useMemo(() => (turn ? streamingData(data, turn.values, turn.charts) : data), [turn, data]);
   const build = useMemo(() => {
@@ -208,14 +215,15 @@ export function SlidesStudio(props: StudioProps) {
   }, [shownMarkdown, shownData, files, theme, deck.title, deck.lang, props.brand, editable, turn]);
 
   // Throttle iframe reloads while slides stream in.
-  // The page and the Markdown it was built from travel together, so the preview knows which source it shows.
-  const [shown, setShown] = useState({ html: build.html, md: build.md });
+  // The page and what it was built from travel together, so the preview knows what it shows.
+  const look = useMemo(() => JSON.stringify([shownData, files, theme.slug, props.brand, deck.title, deck.lang, turn !== null]), [shownData, files, theme, props.brand, deck.title, deck.lang, turn]);
+  const [shown, setShown] = useState({ html: build.html, md: build.md, look });
   const lastSwap = useRef(0);
   useEffect(() => {
     const wait = Math.max(0, THROTTLE_MS - (Date.now() - lastSwap.current));
-    const timer = setTimeout(() => { lastSwap.current = Date.now(); setShown({ html: build.html, md: build.md }); }, wait);
+    const timer = setTimeout(() => { lastSwap.current = Date.now(); setShown({ html: build.html, md: build.md, look }); }, wait);
     return () => clearTimeout(timer);
-  }, [build.html, build.md]);
+  }, [build.html, build.md, look]);
 
   const [serverMessages, setServerMessages] = useState(props.messages);
   if (props.messages !== serverMessages) {
@@ -348,7 +356,7 @@ export function SlidesStudio(props: StudioProps) {
     draft.ownEdit(removeSlide(markdown, target), { kind: "whole" });
     setSelected(target > 0 ? target - 1 : 0);
   };
-  const editInPreview = (next: string, kind: StepKind) => draft.ownEdit(next, { kind });
+  const editInPreview: PreviewEdit["onSource"] = (next, kind, before) => draft.ownEdit(next, { kind }, before);
 
   async function send(message: string, attachments: { id: string; name: string }[], slideIndex: number | null, replaceId?: string) {
     const before = messages;
@@ -568,8 +576,8 @@ export function SlidesStudio(props: StudioProps) {
     <>
       {draft.state === "failed" ? (
         <button type="button" onClick={() => void draft.save()} className="text-xs font-semibold underline max-sm:hidden">{t("保存失败")} · {t("重试")}</button>
-      ) : draft.state !== "idle" && (
-        <span role="status" className="text-xs text-muted max-sm:hidden">{t(draft.state === "pending" ? "保存中…" : draft.state === "saved" ? "已保存" : "还没保存")}</span>
+      ) : (loose || draft.state !== "idle") && (
+        <span role="status" className="text-xs text-muted max-sm:hidden">{t(draft.state === "pending" ? "保存中…" : draft.state === "saved" && !loose ? "已保存" : "还没保存")}</span>
       )}
       <MoreMenu items={moreItems} />
       <ShareDialog deckId={deck.id} access={access}
@@ -636,7 +644,7 @@ export function SlidesStudio(props: StudioProps) {
     <div className="flex h-full flex-col">
       <div className="@container flex shrink-0 items-center justify-between gap-2 px-4 pb-2">
         <span className="flex items-center gap-2 whitespace-nowrap text-xs text-muted">{t("第 {n} 页", { n: target + 1 })}{undoButtons && <span className="lg:hidden">{undoButtons}</span>}</span>
-        {editable && <button type="button" onClick={deleteSlide} disabled={slides.length < 2 || locked} title={slides.length < 2 ? t("至少保留一页") : undefined} aria-label={t("删除此页")}
+        {editable && heldBy === null && <button type="button" onClick={deleteSlide} disabled={slides.length < 2 || locked} title={slides.length < 2 ? t("至少保留一页") : undefined} aria-label={t("删除此页")}
           className="inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-xs text-muted hover:bg-hover disabled:opacity-45">
           <Trash2 size={14} />
           {/* beside the undo buttons, a narrow phone has room for the icon only */}
@@ -646,7 +654,7 @@ export function SlidesStudio(props: StudioProps) {
       {whyRefused && <div className="px-4 pb-2 lg:hidden"><WhyNot why={whyRefused} onClose={() => setRefusedWay(null)} /></div>}
       <textarea ref={textBox} value={boxText(typed, slides, target)} onChange={(e) => editSlide(e.target, e.nativeEvent as InputEvent)} onKeyDown={keyInBox}
         onCompositionStart={(e) => { overSelection.current = e.currentTarget.selectionStart !== e.currentTarget.selectionEnd; setTyped(startComposing(typed, slides, target)); }} onCompositionEnd={(e) => composed(e.currentTarget)} onBlur={(e) => leaveBox(e.currentTarget)}
-        readOnly={!editable || locked} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
+        readOnly={!editable || replacing || (locked && !typed)} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
         className="min-h-[240px] flex-1 resize-none border-y border-line bg-background px-4 py-3 text-sm leading-[1.6] tabular-nums outline-none" />
       <p className="shrink-0 px-4 py-3 text-xs leading-5 text-muted">
         <span className="text-text">---</span> {t("分页")} · <span className="text-text">&lt;!-- .class: cover --&gt;</span> {t("封面")} · <span className="text-text">[[待补充: E0 认证]]</span> {t("高亮占位")} · <span className="text-text">{"{{src: 目录.pdf p.12}}"}</span> {t("来源标签")} · <span className="text-text">???</span> {t("之后是备注")}
@@ -690,7 +698,8 @@ export function SlidesStudio(props: StudioProps) {
       key: "data" as const, label: t(kind.panels[1].label),
       body: current !== null ? (
         <ReportDataPanel deckId={deck.id} index={current} slide={slides[current] ?? ""} data={shownData}
-          files={files} people={props.people} canEdit={canEdit && heldBy === null && !restoring} onSaved={(next) => { setData(next); setEditedOver(props.data); }} />
+          files={files} people={props.people} canEdit={canEdit && heldBy === null && !restoring} onSaved={(next) => { setData(next); setEditedOver(props.data); }}
+          typed={typedNumbers} onTyped={(key, next) => setTypedNumbers((all) => { const rest = { ...all }; delete rest[key]; return next ? { ...rest, [key]: next } : rest; })} />
       ) : (
         <p className="px-4 pt-1 text-sm text-muted">{t("选一页查看它用到的数字")}</p>
       ),
@@ -734,7 +743,7 @@ export function SlidesStudio(props: StudioProps) {
               {notes.length > 0 && <div className="flex shrink-0 flex-col gap-2 px-4 pt-3">{notes}</div>}
             </>}
             viewOnly={!canDownload} watermark={props.watermark}
-            edit={editable ? { source: shown.md, onSource: editInPreview, locked, undo: () => move("undo"), redo: () => move("redo"), reveal, save: () => void draft.save(), data: () => setPanel("data") } : undefined}
+            edit={editable ? { source: shown.md, latest: shownMarkdown, look: shown.look, onSource: editInPreview, busy: (is) => setComposing(is === "composing"), locked, replacing, undo: () => move("undo"), redo: () => move("redo"), reveal, save: () => void draft.save(), data: () => setPanel("data") } : undefined}
             empty={build.slides ? undefined : (
               asking && canEdit ? <AskInternal turn={asking} internal={internal} onStart={(include) => void start(include)} />
                 : <EmptyCanvas status={progress} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />

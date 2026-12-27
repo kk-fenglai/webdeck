@@ -1,0 +1,238 @@
+// walk.mts <engine> desktop|phone <folder build.mjs wrote>: types into the real studio while something happens that changes the page, many times, and counts the runs in which words are missing.
+//   RUNS=<n> a case at the speed of a script   HUMAN=<n> at that of a person   PLAIN=<n> of either for the cases without anything else   ONLY=<regexp>   SLOW=<cpu slowdown, chromium>   TABS=<n at once>
+import { writeFileSync } from "node:fs";
+import { launch, serve, type Engine } from "./serve.mts";
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+const [engine, size, built] = process.argv.slice(2) as [Engine, "desktop" | "phone", string];
+const { RUNS = "3", HUMAN = "1", PLAIN = "", ONLY = ".", SLOW = "1", TABS = "3", OUT = "" } = process.env;
+const phone = size === "phone", b = await launch(engine), { site, stop } = await serve(built, {});
+const LINE = "合计 181,500元，含 13% 税", TITLE = "三套设备合计 171,800 元", OTHER = "第一段说明文字。", LAST = "一年保修。";
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const rand = (from: number, to: number) => from + Math.random() * (to - from);
+
+/** In every tab: whether "saved" was ever said while a text on the screen was not on the server. */
+const WATCH = `window.lies = [];
+const plain = (s) => s.replace(/[\\u200b\\s]/g, "");
+setInterval(() => {
+  const said = [...document.querySelectorAll("header [role=status]")].some((n) => n.textContent === "已保存");
+  if (!said || !window.server) return;
+  const d = document.querySelector('iframe[title="preview"]')?.contentDocument, at = d?.activeElement?.closest?.("[data-wd-at],[data-wd-new]");
+  const box = document.activeElement?.matches?.("aside textarea[aria-label^='第']") ? document.activeElement : null;
+  const field = document.activeElement?.matches?.("aside section input") ? document.activeElement : null;
+  const has = plain(window.server.text.replaceAll("{{v:q1}}", "45天"));
+  if (at && !has.includes(plain(at.textContent))) window.lies.push(at.textContent);
+  if (box && box.value.trim() && !plain(window.server.text).includes(plain(box.value))) window.lies.push(box.value);
+  if (field && field.value !== String(window.server.data.values.q1.value)) window.lies.push(field.value);
+}, 15);`;
+
+async function tab() {
+  const context = await b.newContext({ viewport: phone ? { width: 390, height: 844 } : { width: 1440, height: 900 }, ...(phone ? { hasTouch: true, deviceScaleFactor: 2, ...(engine === "firefox" ? {} : { isMobile: true }) } : {}) });
+  await context.addInitScript(WATCH);
+  const page = await context.newPage();
+  page.setDefaultTimeout(9000);
+  page.on("dialog", (d: any) => void d.accept().catch(() => {}));
+  const errors: string[] = [];
+  page.on("pageerror", (e: unknown) => errors.push(String(e).slice(0, 200)));
+  const cdp = engine === "chromium" ? await context.newCDPSession(page) : null;
+  if (+SLOW > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: +SLOW });
+  await page.goto(`${site}/studio`);
+  const f = page.frameLocator('iframe[title="preview"]');
+  await f.locator("h2", { hasText: TITLE }).waitFor();
+  await pause(300);
+  const tap = async (l: any, o = {}, again = true): Promise<void> => { try { await touch(l, o); } catch (e) { if (!again || !/detached|not attached|Cannot find context/.test(String(e))) throw e; await tap(l, o, false); } };
+  const touch = async (l: any, o = {}) => { await l.scrollIntoViewIfNeeded(); await (phone && engine !== "firefox" ? l.tap(o) : l.click(o)); };
+  const tools = page.getByRole("button", { name: "工具", exact: true });
+  const it = {
+    page, f, errors, tap, cdp,
+    key: (k: string) => page.keyboard.press(k),
+    block: (words: string) => f.locator("[data-wd-at]", { hasText: words }).first(),
+    /** Puts the caret at the end of a block, or takes all of it. */
+    into: async (words: string, how: "all" | "end") => { await tap(it.block(words)); await page.keyboard.press("ControlOrMeta+a"); if (how === "end") await page.keyboard.press("ArrowRight"); },
+    blank: () => tap(f.locator("section.slide").nth(1), { position: { x: 4, y: 4 } }),
+    panel: async (name: string) => { if (phone && await tools.isVisible() && !await page.locator("aside").getByRole("tab", { name }).or(page.locator("aside").getByRole("button", { name, exact: true })).first().isVisible()) await tap(tools); await tap(page.locator("aside").getByRole("tab", { name }).or(page.locator("aside").getByRole("button", { name, exact: true })).first()); },
+    shut: async () => { if (phone) { await page.keyboard.press("Escape"); await pause(350); } },
+    box: page.locator('aside textarea[aria-label^="第"]'),
+    pick: async (n: number) => { if (phone) await tap(page.locator("header").getByRole("button", { name: "页面", exact: true })); await tap(page.locator("nav button").nth(n)); },
+    text: () => page.evaluate(() => window.server.text) as Promise<string>,
+    run: (code: string) => page.evaluate(code),
+  };
+  return it;
+}
+type Tab = Awaited<ReturnType<typeof tab>>;
+type Speed = "script" | "person";
+
+/** Types `text` a letter at a time; `at` happens before the letter `k` of them. A person also stops to think once. */
+async function type(t: Tab, text: string, speed: Speed, k = -1, at?: () => Promise<unknown>) {
+  const letters = [...text], think = Math.floor(rand(3, letters.length - 2));
+  let done: Promise<unknown> | undefined;
+  for (const [i, c] of letters.entries()) {
+    if (i === k) done = at!();
+    if (speed === "person") await pause(i === think ? rand(900, 1500) : rand(125, 330));
+    await t.page.keyboard.type(c);
+  }
+  await done;
+}
+/** Types with an input method: the letters stand there composed, and \`at\` happens while they do. */
+async function compose(t: Tab, steps: string[], word: string, at: () => Promise<unknown>) {
+  const target = `(() => { const i = document.querySelector('iframe[title="preview"]'); const d = document.activeElement === i ? i.contentDocument : document; return d; })()`;
+  if (t.cdp) {
+    for (const s of steps) { await t.cdp.send("Input.imeSetComposition", { text: s, selectionStart: s.length, selectionEnd: s.length }); await pause(60); }
+    await at();
+    await t.cdp.send("Input.insertText", { text: word });
+    return;
+  }
+  // no input method can be driven in Firefox and WebKit: its events and what it does to the text are played
+  const play = (kind: string, was: string, is: string) => t.page.evaluate(`(() => { const d = ${target}, w = d.defaultView, el = d.activeElement, was = ${JSON.stringify(was)}, is = ${JSON.stringify(is)};
+    const say = (C, type, o) => el.dispatchEvent(new w[C](type, { bubbles: true, ...o }));
+    if (${JSON.stringify(kind)} === "start") say("CompositionEvent", "compositionstart", { data: "" });
+    if (el.matches("textarea")) { const p = el.selectionStart - was.length; w.composingInPlay = true; const set = Object.getOwnPropertyDescriptor(w.HTMLTextAreaElement.prototype, "value").set; set.call(el, el.value.slice(0, p) + is + el.value.slice(p + was.length)); el.setSelectionRange(p + is.length, p + is.length); }
+    else { const s = w.getSelection(); if (s.focusNode.nodeType !== 3) { const n = d.createTextNode(""); const r = s.getRangeAt(0); r.insertNode(n); s.collapse(n, 0); } const n = s.focusNode, p = s.focusOffset - was.length; n.data = n.data.slice(0, p) + is + n.data.slice(p + was.length); s.collapse(n, p + is.length); }
+    say("InputEvent", "input", { inputType: "insertCompositionText", data: is, isComposing: true });
+    if (${JSON.stringify(kind)} === "end") say("CompositionEvent", "compositionend", { data: is }); })()`);
+  let was = "";
+  for (const [i, s] of steps.entries()) { await play(i ? "more" : "start", was, s); was = s; await pause(60); }
+  await at();
+  await play("end", was, word);
+}
+
+/** \`want\`: what has to be on the server at the end, and on the screen. */
+type Result = { want: string[]; screen?: string };
+type Case = { name: string; plain?: boolean; once?: boolean; run: (t: Tab, speed: Speed, k: number) => Promise<Result> };
+const cases: Case[] = [];
+const where = (n: string) => `\n\n---\n\n## ${n}`;
+
+/** What can change the page while somebody types: \`before\` the typing, and \`during\` it. */
+const EVENTS: { name: string; before?: (t: Tab) => Promise<unknown>; during?: (t: Tab) => Promise<unknown>; after?: (t: Tab) => Promise<unknown>; want?: string[]; box?: boolean }[] = [
+  { name: "nothing else" },
+  { name: "a cell changed just before", before: async (t) => { await t.into("171,800元", "all"); await t.page.keyboard.type("181,500元"); await t.blank(); await pause(rand(0, 1700)); }, want: ["| 181,500元 |"], box: false },
+  { name: "the text is saved", during: async (t) => { await pause(1150); } },
+  { name: "a colleague's words come with a save", during: async (t) => { await t.run(`theirs(${JSON.stringify(OTHER)}, "同事写的话。")`); await pause(1400); }, want: ["同事写的话。"] },
+  { name: "a colleague's words come as the page is read again", during: async (t) => { await t.run(`theirs(${JSON.stringify(OTHER)}, "同事写的话。"); answer()`); await pause(200); }, want: ["同事写的话。"] },
+  { name: "the AI writes for a colleague", during: async (t) => { await t.run("held = true"); await pause(1500); },
+    after: async (t) => { await pause(300); await t.run(`theirs(${JSON.stringify(OTHER)}, "AI 写的话。"); held = false; dispatchEvent(new Event("focus"))`); await pause(700); }, want: ["AI 写的话。"] },
+  { name: "another theme arrives", before: async (t) => { await t.run("close_()"); await tapMore(t, "换个风格"); await t.tap(t.page.locator("dialog[open] button").filter({ hasNotText: "关闭" }).nth(3)); await pause(100); }, during: async (t) => { await t.run("open_()"); await pause(250); } },
+  { name: "a number changed in the panel arrives", before: async (t) => { await t.run("close_()"); await t.pick(1); await t.panel("数据"); const field = t.page.locator("aside section input"); await field.fill("60"); await field.press("Enter"); await t.shut(); }, during: async (t) => { await t.run("open_()"); await pause(350); }, want: ["NUMBER 60"] },
+  { name: "the preview is loaded again just then", before: async (t) => { await t.run(`theirs(${JSON.stringify(OTHER)}, "同事写的话。"); setTimeout(() => answer(), ${Math.round(rand(0, 400))})`); }, want: ["同事写的话。"] },
+];
+async function tapMore(t: Tab, name: string) { await t.tap(t.page.getByRole("button", { name: "更多", exact: true })); await t.tap(t.page.getByRole("menuitem", { name }).or(t.page.getByRole("button", { name, exact: true })).first()); await t.page.locator("dialog[open]").waitFor(); }
+
+for (const mode of ["web", "present"] as const) for (const e of EVENTS) cases.push({ name: `page (${mode}): ${e.name}`, plain: !e.before && !e.during, run: async (t, speed, k) => {
+  if (mode === "present") { await t.tap(t.page.getByRole("button", { name: "放映", exact: true }).first()); await t.pick(1); await pause(500); }
+  await e.before?.(t);
+  await t.into(TITLE, "all");
+  await type(t, LINE, speed, e.during ? k : -1, () => e.during!(t));
+  await e.after?.(t);
+  await t.blank();
+  return { want: [`## ${LINE}\n`, ...(e.want ?? [])], screen: LINE };
+} });
+
+for (const e of EVENTS.filter((x) => x.box !== false && !x.name.startsWith("a number"))) cases.push({ name: `box: ${e.name}`, plain: !e.before && !e.during, run: async (t, speed, k) => {
+  await e.before?.(t);
+  await t.pick(3); await t.panel("高级"); await t.box.waitFor(); await t.tap(t.box); await t.key("ControlOrMeta+End");
+  await type(t, LINE, speed, e.during ? k : -1, () => e.during!(t));
+  await e.after?.(t);
+  await t.tap(t.page.locator('aside textarea[aria-label^="第"] ~ p')); await t.shut();
+  return { want: [`${LAST}${LINE}`, ...(e.want ?? [])], screen: `${LAST}${LINE}` };
+} });
+
+for (const [name, leave] of [
+  ["a click beside the text", async (t: Tab) => { await t.blank(); }],
+  ["another slide is picked", async (t: Tab) => { await t.pick(0); await pause(100); }],
+  ["the other view is chosen", async (t: Tab) => { await t.tap(t.page.getByRole("button", { name: "放映", exact: true }).first()); await pause(250); await t.tap(t.page.getByRole("button", { name: "网页", exact: true })); await pause(400); }],
+] as const) cases.push({ name: `page: ${name}, then on`, run: async (t, speed, k) => {
+  await t.into(TITLE, "all");
+  await type(t, LINE.slice(0, k), speed);
+  await leave(t);
+  await t.into(LINE.slice(0, k).trim(), "end");
+  await type(t, LINE.slice(0, k).trimEnd().length < k ? ` ${LINE.slice(k)}` : LINE.slice(k), speed);
+  await t.blank();
+  return { want: [`## ${LINE}\n`], screen: LINE };
+} });
+
+cases.push({ name: "page: undo, and typing goes on", run: async (t, speed, k) => {
+  await t.into(TITLE, "all");
+  await type(t, LINE.slice(0, 8), speed); await pause(1100);
+  await t.page.keyboard.type("多余的字"); await pause(rand(0, 300));
+  await t.key("ControlOrMeta+z"); if (speed === "person") await pause(300);
+  await type(t, LINE.slice(8), speed);
+  await t.blank();
+  return { want: [`## ${LINE}\n`], screen: LINE };
+} });
+
+cases.push({ name: "data: a number typed while the AI writes for a colleague, and another slide after it", run: async (t, speed) => {
+  await t.pick(1); await t.panel("数据"); const field = t.page.locator("aside section input"); await t.tap(field); await t.key("ControlOrMeta+a");
+  await t.page.keyboard.type("6"); await t.run('held = true; dispatchEvent(new Event("focus"))'); await pause(speed === "person" ? 400 : 60);
+  await t.page.keyboard.type("0"); await pause(100);
+  await t.run('held = false; dispatchEvent(new Event("focus"))'); await pause(200);
+  await t.key("Enter").catch(() => {}); await pause(300);
+  return { want: ["NUMBER 60"] };
+} });
+cases.push({ name: "data: a number that could not be saved is still there after another slide", run: async (t) => {
+  await t.pick(1); await t.panel("数据"); const field = t.page.locator("aside section input");
+  await t.tap(field); await t.key("ControlOrMeta+a"); await t.page.keyboard.type("6o"); await t.key("Enter"); await pause(100);
+  await t.shut(); await t.pick(0); await pause(200); await t.pick(1); await t.panel("数据"); await pause(100);
+  return { want: [`FIELD 6o`] };
+} });
+
+/* An input method at work. */
+const WORD = "质保";
+for (const [name, at, want] of [
+  ["the text is saved", async (t: Tab) => { await pause(1300); }, []],
+  ["a colleague's words come", async (t: Tab) => { await t.run(`theirs(${JSON.stringify(OTHER)}, "同事写的话。"); answer()`); await pause(500); }, ["同事写的话。"]],
+  ["the AI begins to write for a colleague", async (t: Tab) => { await t.run('held = true; dispatchEvent(new Event("focus"))'); await pause(500); await t.run('held = false; dispatchEvent(new Event("focus"))'); await pause(200); }, []],
+] as const) for (const place of ["page", "box"] as const) cases.push({ name: `${place}, composing: ${name}`, once: true, run: async (t) => {
+  if (place === "page") await t.into(LAST, "end"); else { await t.pick(3); await t.panel("高级"); await t.box.waitFor(); await t.tap(t.box); await t.key("ControlOrMeta+End"); }
+  await t.page.keyboard.type("含");
+  await compose(t, ["z", "zhi", "zhi bao"], WORD, () => at(t));
+  await t.page.keyboard.type("两年");
+  if (place === "page") await t.blank(); else { await t.tap(t.page.locator('aside textarea[aria-label^="第"] ~ p')); await t.shut(); }
+  return { want: [`${LAST}含${WORD}两年`, ...want], screen: `${LAST}含${WORD}两年` };
+} });
+for (const place of ["page", "box"] as const) if (engine === "chromium") cases.push({ name: `${place}, composing: a click beside the text`, once: true, run: async (t) => {
+  if (place === "page") await t.into(LAST, "end"); else { await t.pick(3); await t.panel("高级"); await t.box.waitFor(); await t.tap(t.box); await t.key("ControlOrMeta+End"); }
+  await t.page.keyboard.type("含");
+  await t.cdp.send("Input.imeSetComposition", { text: "zhi", selectionStart: 3, selectionEnd: 3 }); await pause(100);
+  if (place === "page") await t.blank(); else { await t.tap(t.page.locator('aside textarea[aria-label^="第"] ~ p')); await t.shut(); }
+  return { want: [`${LAST}含zhi`], screen: `${LAST}含zhi` };
+} });
+
+type Row = { name: string; speed: Speed; runs: number; lost: number; lied: number; broke: number; how: Set<string> };
+const rows: Row[] = [], jobs: (() => Promise<void>)[] = [];
+for (const c of cases.filter((c) => new RegExp(ONLY).test(c.name))) for (const speed of ["script", "person"] as const) {
+  if (c.once && speed === "person") continue;
+  const n = c.plain && PLAIN ? +PLAIN : speed === "script" ? +RUNS : +HUMAN;
+  if (!n) continue;
+  const row: Row = { name: c.name, speed, runs: 0, lost: 0, lied: 0, broke: 0, how: new Set() };
+  rows.push(row);
+  for (let i = 0; i < n; i++) jobs.push(async () => {
+    let t: Tab | null = null;
+    row.runs++;
+    try {
+      t = await tab();
+      const { want, screen } = await c.run(t, speed, 1 + (i * 5) % ([...LINE].length - 2));
+      let missing: string[] = [];
+      for (const end = Date.now() + 3500; ;) {
+        const has = await t.text(), more = await t.page.evaluate(() => `NUMBER ${window.server.data.values.q1.value} FIELD ${document.querySelector<HTMLInputElement>("aside section input")?.value}`);
+        missing = want.filter((w) => !(w.startsWith("NUMBER") || w.startsWith("FIELD") ? more : has).includes(w));
+        if (screen && !missing.length) { const seen = await t.page.evaluate(() => document.querySelector<HTMLIFrameElement>('iframe[title="preview"]')?.contentDocument?.body?.textContent ?? ""); if (!seen.replace(/\u200b/g, "").includes(screen)) missing = [`on the screen: ${screen}`]; }
+        if (!missing.length || Date.now() > end) break;
+        await pause(60);
+      }
+      if (missing.length) { row.lost++; row.how.add(`${JSON.stringify(missing)} in ${JSON.stringify((await t.text()).split("\n").filter((l) => /^## |一年|一段|同事|AI/.test(l)))}`.slice(0, 400)); }
+      const lies = await t.page.evaluate(() => (window as any).lies) as string[];
+      if (lies.length) { row.lied++; row.how.add(`"saved" over ${JSON.stringify(lies[0])}`.slice(0, 200)); }
+      if (t.errors.length) { row.broke++; row.how.add(t.errors[0]); }
+    } catch (e) { row.broke++; row.how.add(String((e as Error).message).slice(0, 400)); if (OUT && t) await t.page.screenshot({ path: `${OUT}-broke-${c.name.replace(/\W+/g, "-")}.png` }).catch(() => {}); }
+    await t?.page.context().close().catch(() => {});
+  });
+}
+const started = Date.now();
+await Promise.all(Array.from({ length: +TABS }, async () => { for (let j = jobs.shift(); j; j = jobs.shift()) await j(); }));
+await b.close(); stop();
+for (const r of rows) { console.log(`${r.lost || r.lied || r.broke ? "FAIL" : "ok  "} ${engine} ${size} ${r.speed.padEnd(6)} ${r.name}: ${r.runs} runs, ${r.lost} lost words, ${r.lied} said saved too early, ${r.broke} broke off`); for (const h of [...r.how].slice(0, 2)) console.log(`       ${h}`); }
+const sum = (of: (r: Row) => number, s?: Speed) => rows.filter((r) => !s || r.speed === s).reduce((n, r) => n + of(r), 0);
+for (const s of ["script", "person"] as const) console.log(`TOTAL ${engine} ${size} ${s}: ${sum((r) => r.runs, s)} runs, ${sum((r) => r.lost, s)} lost, ${sum((r) => r.lied, s)} said saved too early, ${sum((r) => r.broke, s)} broke off`);
+console.log(`${Math.round((Date.now() - started) / 1000)} s`);
+if (OUT) writeFileSync(`${OUT}.json`, JSON.stringify(rows.map((r) => ({ ...r, how: [...r.how] }))));
+process.exit(sum((r) => r.lost + r.lied + r.broke) ? 1 : 0);

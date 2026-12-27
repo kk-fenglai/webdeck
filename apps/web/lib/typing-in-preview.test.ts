@@ -1,0 +1,108 @@
+// Words typed in the preview are never lost to the page being built again under them, and "Saved" is said only of what is
+// saved. The real studio, its preview and the editing in it, with the real actions and database; the frame is a stand-in
+// with one block, in which only the events of a browser are played.
+import { actAs } from "./test-session";
+import { migrated } from "./db/test-db";
+import { openTab } from "./test-studio";
+import test, { before } from "node:test";
+import assert from "node:assert/strict";
+import { eq } from "drizzle-orm";
+import { db } from "./db";
+import { decks, members, orgs, users } from "./db/schema";
+
+const deck = (title: string, terms = "Thirty days") => `# ${title}\n\nFirst words\n\n---\n\n## Terms\n\n${terms}\n`;
+
+before(async () => {
+  await migrated();
+  await db.insert(users).values({ id: "u1", email: "u1@example.com", name: "u1" });
+  await db.insert(orgs).values({ id: "org", name: "Kaiyue", slug: "kaiyue" });
+  await db.insert(members).values({ orgId: "org", userId: "u1", role: "admin" });
+});
+
+type Handler = (e: object) => void;
+type Tab = Awaited<ReturnType<typeof openTab>>;
+
+/** What a loaded page of the preview does, with the title as its one block. */
+function pageOf(title: string, source: string) {
+  const on = new Map<string, Handler[]>(), start = source.indexOf(title);
+  const hears = (type: string, f: Handler) => void on.set(type, [...(on.get(type) ?? []), f]);
+  const el = (): object => ({ appendChild: (child: object) => child, addEventListener() {}, contains: () => false, classList: { add() {}, remove() {}, toggle() {} } });
+  const words = { nodeType: 3, textContent: title }, at = { wdAt: `${start}:${start + title.length}` };
+  const block: Record<string, unknown> = { nodeType: 1, tagName: "H1", dataset: at, childNodes: [words], isContentEditable: true, isConnected: true, removeAttribute() {}, closest: (s: string) => (s.includes("data-wd-at") ? block : null) };
+  const document = { ...el(), URL: "about:srcdoc", activeElement: null as object | null, head: el(), body: el(), documentElement: { classList: { remove() {}, toggle() {} } }, fonts: { addEventListener() {} }, createElement: el, getElementById: () => null, querySelectorAll: (s: string) => (s === "[data-wd-at]" ? [block] : []), addEventListener: hears };
+  const win = { document, webdeck: { mode: "present", index: 1, total: 2, go() {}, unfit: () => [] }, addEventListener() {}, requestAnimationFrame() {}, getSelection: () => null };
+  const say = (type: string, more: object = {}) => on.get(type)?.forEach((f) => f({ target: block, relatedTarget: null, ...more }));
+  return {
+    win, document,
+    enter: () => { document.activeElement = block; say("focusin"); },
+    leave: () => { document.activeElement = null; say("focusout"); },
+    puts: (text: string) => { words.textContent = text; say("input", { inputType: "insertText", isComposing: false }); },
+    composes: (text: string) => { say("compositionstart"); words.textContent = text; say("input", { inputType: "insertCompositionText", isComposing: true }); },
+    composed: () => say("compositionend"),
+  };
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+let close = async () => {};
+/** Somebody at the slide view of the studio, with the caret in the title. */
+async function typing() {
+  await close();
+  await db.delete(decks);
+  await db.insert(decks).values({ id: "d1", orgId: "org", ownerId: "u1", kind: "slides", title: "Q", lang: "en", theme: "vault", markdown: deck("Oak"), visibility: "org" });
+  const tab: Tab = await openTab("slides", { markdown: deck("Oak") });
+  close = async () => { await tab.leave(); for (const end = Date.now() + 2000; tab.session.items.size && Date.now() < end;) await wait(20); };
+  await tab.view("Slides");
+  await tab.does(() => wait(170));
+  const shown = () => tab.frames().find((f) => f.props.title === "preview")!;
+  /** The browser has loaded the frame that came last. */
+  const loads = (title: string, source: string) => { const page = pageOf(title, source), f = tab.frames().at(-1)!; Object.assign(f, { contentWindow: page.win, contentDocument: page.document }); return tab.does(() => f.heard.get("webdeck:boot")!.forEach((g) => g({}))).then(() => page); };
+  const page = await loads("Oak", deck("Oak"));
+  await tab.does(page.enter);
+  const loaded = shown().props.srcDoc;
+  return { tab, page, loads, stays: () => shown().props.srcDoc === loaded, frames: () => tab.frames().length };
+}
+const at = (name: string, run: () => Promise<void>) => test(name, async () => { await actAs("u1", run); });
+const saved = async () => (await db.select().from(decks).where(eq(decks.id, "d1")))[0].markdown;
+const says = async (tab: Tab, state: string) => { for (const end = Date.now() + 4000; tab.state() !== state;) { assert.ok(Date.now() < end, `it says "${tab.state()}", not "${state}"`); await tab.does(() => wait(30)); } };
+
+at("a letter typed as the page of the letter before it is ready does not take the page away", async () => {
+  const { tab, page, stays } = await typing();
+  await tab.does(() => page.puts("Oak t"));
+  await tab.does(() => page.puts("Oak ta"));
+  // the page of "Oak ta" is handed over and the next letter comes, before React has drawn either
+  await tab.does(async () => { await wait(160); page.puts("Oak tab"); });
+  assert.ok(stays(), "the page was loaded again under the caret");
+  await tab.does(() => page.puts("Oak table"));
+  await says(tab, "Saved");
+  assert.ok(stays());
+  assert.equal(await saved(), deck("Oak table"));
+});
+
+at("a colleague's words wait for the end of the typing, and both are saved", async () => {
+  const { tab, page, loads, stays, frames } = await typing();
+  await tab.does(() => page.puts("Oak t"));
+  await says(tab, "Saved");
+  await db.update(decks).set({ markdown: deck("Oak t", "Sixty days"), updatedAt: new Date() }).where(eq(decks.id, "d1"));
+  Object.assign(tab.project, { markdown: deck("Oak t", "Sixty days"), changedAt: new Date().toISOString() });
+  await tab.does(() => tab.router.refresh());
+  await tab.does(() => wait(200));
+  assert.ok(stays() && frames() === 1, "the page was loaded again under the caret");
+  await tab.does(() => page.puts("Oak table"));
+  await says(tab, "Saved");
+  assert.equal(await saved(), deck("Oak table", "Sixty days"));
+  await tab.does(page.leave);
+  await tab.does(() => wait(200));
+  await loads("Oak table", deck("Oak table", "Sixty days"));
+  assert.ok(!stays() && frames() === 1, "the colleague's words are shown once nobody types");
+});
+
+at("what an input method composes is not called saved", async () => {
+  const { tab, page } = await typing();
+  await tab.does(() => page.puts("Oak t"));
+  await says(tab, "Saved");
+  await tab.does(() => page.composes("Oak tzhi"));
+  assert.equal(tab.state(), "Not saved yet");
+  await tab.does(() => { page.puts("Oak t纸"); page.composed(); });
+  await says(tab, "Saved");
+  assert.equal(await saved(), deck("Oak t纸"));
+});

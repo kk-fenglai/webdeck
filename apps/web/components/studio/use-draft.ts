@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { keepReportText, saveReportText, type SavedDraft } from "@/app/(admin)/slides/actions";
 import { msg, type Message } from "@/lib/i18n/errors";
-import { mergeDrafts, type Conflict } from "@/lib/slides/merge-draft";
+import { editOver, mergeDrafts, type Conflict } from "@/lib/slides/merge-draft";
 import type { Typed } from "@/lib/slides/text-box";
 import { UndoRecord, type By, type Edit, type Way } from "@/lib/slides/undo-record";
 import { keepUnsent, readUnsent, readUnsentText } from "@/lib/unsent";
@@ -27,6 +27,8 @@ export function useDraft(o: {
   onBusy: () => void;
   /** A text that was not used is now in the version list. */
   onKept: () => void;
+  /** Something is typed that is not in the text yet. */
+  loose: boolean;
 }) {
   const { deckId, userId, canEdit } = o;
   const [record, setRecord] = useState(() => UndoRecord.start(o.initial.markdown));
@@ -150,8 +152,8 @@ export function useDraft(o: {
     if (timer.current) clearTimeout(timer.current);
     timer.current = setTimeout(() => void flush(), SAVE_AFTER_MS);
   };
-  /** What this person made of the text themselves: undo takes it back. */
-  const ownEdit = (next: string, how: Omit<Edit, "at">) => toSave(now.current.ownStep(next, { ...how, at: Date.now() }));
+  /** What this person made of the text themselves: undo takes it back. `over`: the text they made it from, where that is not the one here. */
+  const ownEdit = (next: string, how: Omit<Edit, "at">, over = now.current.text) => toSave(now.current.ownStep(editOver(over, next, now.current.text), { ...how, at: Date.now() }));
   const move = (way: Way, typed: Typed | null) => {
     const moved = now.current.moved(way, typed);
     if (moved) toSave(moved.record);
@@ -202,7 +204,7 @@ export function useDraft(o: {
       setState("pending");
       void live.current.flush();
     }
-    const onLeave = (e: BeforeUnloadEvent) => { if (unsaved.current !== null) { void live.current.flush(); e.preventDefault(); } };
+    const onLeave = (e: BeforeUnloadEvent) => { if (unsaved.current !== null) void live.current.flush(); else if (!told.current.loose) return; e.preventDefault(); };
     const onOnline = () => void live.current.flush();
     window.addEventListener("beforeunload", onLeave);
     window.addEventListener("online", onOnline);

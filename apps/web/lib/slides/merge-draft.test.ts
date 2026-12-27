@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { conflictText, mergeDrafts } from "./merge-draft";
+import { conflictText, editOver, mergeDrafts } from "./merge-draft";
 import { reportSlides } from "./turn";
 
 const deck = (slides: string[], front = "") => `${front}${slides.join("\n\n---\n\n")}\n`;
@@ -107,4 +107,16 @@ test("2000 random decks where one side adds or removes a slide are never put tog
     assert.deepEqual(mergeDrafts(b, m, t, "mine"), { merged: m });
     assert.deepEqual(mergeDrafts(b, m, t, "theirs"), { merged: t });
   }
+});
+
+test("an edit made in a page that shows an older text goes into the newer one, and nothing of either is lost", () => {
+  const typed = deck(["# 一", "## 二甲", "## 三"]);
+  for (const [what, now, want] of [
+    ["the same text", BASE, ["# 一", "## 二甲", "## 三"]],
+    ["another slide changed", ["# 一乙", "## 二", "## 三丙"], ["# 一乙", "## 二甲", "## 三丙"]],
+    ["slides added on both sides", ["# 零", "# 一", "## 二", "## 三", "## 四"], ["# 零", "# 一", "## 二甲", "## 三", "## 四"]],
+    ["that slide changed too, elsewhere in it", ["# 一", "## 二\n\n新", "## 三"], ["# 一", "## 二甲\n\n新", "## 三"]],
+    ["the very words changed too", ["# 一", "## 贰", "## 三"], ["# 一", "## 贰甲", "## 三"]],
+  ] as [string, string[], string[]][]) assert.deepEqual(reportSlides(editOver(deck(BASE), typed, deck(now))), want, what);
+  assert.equal(editOver(deck(BASE), typed, deck(["# 一乙", ...BASE.slice(1)], FRONT)), deck(["# 一乙", "## 二甲", "## 三"], FRONT));
 });
