@@ -128,6 +128,11 @@ export function SaveForm({ fields, labels, save, onSaved, className, children }:
   );
 }
 
+/** Fields that cannot be filled in before the page answers: the form would not know of it, and empty them again at the next change. */
+export function FieldsWhenReady({ children }: { children: ReactNode }) {
+  return <fieldset className="contents" disabled={!useReady()}>{children}</fieldset>;
+}
+
 export function FormInput({ name, ...rest }: InputHTMLAttributes<HTMLInputElement> & { name: string }) {
   const form = useSaveForm();
   return <input {...rest} name={name} value={form.value(name)} onChange={(e) => form.set({ [name]: e.target.value })} />;

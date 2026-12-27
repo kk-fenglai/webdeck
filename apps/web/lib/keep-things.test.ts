@@ -200,3 +200,8 @@ test("a new department whose name is only spaces: the form says so and nothing i
   const done = await save({ name: { was: "", now: " 外贸部 " }, cadence: { was: "weekly", now: "monthly" } });
   assert.deepEqual([done.ok && done.fields, await names()], [add.props.fields, [["外贸部", "monthly"]]]);
 });
+
+test("a new department cannot be typed before the page answers, when the form would forget it", async () => {
+  const sent = html((await actAs("admin", () => departmentsPage.default())).value);
+  assert.match(sent, /<fieldset[^>]* disabled=""[^>]*>(?:(?!<\/fieldset>)[^])*placeholder="新部门名称"/);
+});
