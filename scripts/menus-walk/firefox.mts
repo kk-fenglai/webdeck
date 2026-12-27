@@ -18,6 +18,12 @@ export async function firefox(headless: boolean, port: number) {
     size: (width: number, height: number) => ask("POST", `${s}/window/rect`, { width, height }),
     press: (key: string, held?: string) => act([{ type: "key", id: "k", actions: [...(held ? [{ type: "keyDown", value: held }] : []), { type: "keyDown", value: key }, { type: "keyUp", value: key }, ...(held ? [{ type: "keyUp", value: held }] : [])] }]),
     click: (x: number, y: number) => act([{ type: "pointer", id: "m", parameters: { pointerType: "mouse" }, actions: [{ type: "pointerMove", duration: 0, x: Math.round(x), y: Math.round(y) }, { type: "pointerDown", button: 0 }, { type: "pause", duration: 80 }, { type: "pointerUp", button: 0 }] }]),
+    clear: () => ask("DELETE", `${s}/cookie`),
+    /** Runs `js` in the frame that `find` returns. */
+    inFrame: async (find: string, js: string): Promise<any> => {
+      await ask("POST", `${s}/frame`, { id: await ask("POST", `${s}/execute/sync`, { script: find, args: [] }) });
+      try { return await ask("POST", `${s}/execute/sync`, { script: js, args: [] }); } finally { await ask("POST", `${s}/frame`, { id: null }); }
+    },
     here: (): Promise<string> => ask("GET", `${s}/window`),
     another: async () => (await ask("POST", `${s}/window/new`, { type: "window" })).handle as string,
     to: (handle: string) => ask("POST", `${s}/window`, { handle }),
