@@ -20,9 +20,10 @@ async function draw(answer: () => Promise<Response>, signal = new AbortControlle
   const [{ db }, { resolveImages }] = await Promise.all([import("../db"), import("./images")]);
   const records: { status: string; error?: Message }[] = [];
   mock.method(db, "insert", () => ({ values: async (row: { status: string; error?: Message }) => { records.push(row); } }));
+  mock.method(db, "select", () => ({ from: () => ({ where: async () => [{ n: 0 }] }) }));
   respond = answer;
   const log = mock.method(console, "error", () => {});
-  const result = await resolveImages({ html: '<img data-wd-gen="a cat" data-wd-aspect="4:3" alt="">', deck: { id: "deck-1", orgId: "org-1" }, userId: "u-1", files: new Set(), generate: true, signal });
+  const result = await resolveImages({ html: '<img data-wd-gen="a cat" data-wd-aspect="4:3" alt="">', deck: { id: "deck-1", orgId: "org-1" }, userId: "u-1", turnId: "t-1", files: new Set(), generate: true, signal });
   return { records, result, logged: log.mock.calls.map((c) => format(...c.arguments)).join("\n") };
 }
 

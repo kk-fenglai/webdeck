@@ -1,10 +1,11 @@
 // One AI turn on a free page, from the employee's sentence to the saved version. The chat route streams its events.
 import type { decks } from "@/lib/db/schema";
-import { AiFailure, describeAiError, hitLengthLimit, logRun, type StreamEnd, type Usage } from "@/lib/ai/client";
+import { AiFailure, describeAiError, hitLengthLimit, logRun, usageOfFailed, type StreamEnd, type Usage } from "@/lib/ai/client";
 import { draftPage, editPage, pageReply, rewritePage, type PageAttachment } from "@/lib/ai/page";
 import { addedTextLang, type ReplyContext } from "@/lib/ai/reply-language";
 import { wordingNotices } from "@/lib/ai/style-rules";
 import type { Author } from "@/lib/author";
+import { addCost, chargeTurn, noCost, whyNotStart } from "@/lib/charging";
 import { htmlLang, pageText } from "@/lib/content-lang";
 import { describeSaveError, logFailure } from "@/lib/errors";
 import { translate, type Lang } from "@/lib/i18n/core";
@@ -12,6 +13,7 @@ import type { CardSelection } from "@/lib/knowledge/cards";
 import { loadApprovedCards } from "@/lib/knowledge/load";
 import { selectCards } from "@/lib/knowledge/select";
 import { createPageVersion, currentPageVersion } from "@/lib/publish";
+import { newWords, wordsIn, type Receipt } from "@/lib/receipt";
 import { resolveImages } from "./images";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "./lock";
 import { applyEdits, extractDocument } from "./patch";
@@ -27,16 +29,16 @@ export type PageEvent =
   | { type: "images"; generated: number; leftover: number; failed: number }
   | { type: "saving" }
   | { type: "reply"; text: string }
-  | { type: "done"; notices: string[]; versionId: string }
+  | { type: "done"; notices: string[]; versionId: string; receipt: Receipt | null }
   | { type: "error"; message: Message };
 
-export type PageTurnOutcome = { status: "saved"; notices: string[]; versionId: string } | { status: "failed"; message: Message } | { status: "aborted" };
+export type PageTurnOutcome = { status: "saved"; notices: string[]; versionId: string; receipt: Receipt | null } | { status: "failed"; message: Message } | { status: "aborted" };
 
 /** What a turn reaches outside itself through. Tests replace it; everything else takes the default. */
 export type PageTurnIo = {
   draft: typeof draftPage; edit: typeof editPage; rewrite: typeof rewritePage;
   resolveImages: typeof resolveImages;
-  save: typeof createPageVersion; acquire: typeof acquireLock; release: typeof releaseLock; log: typeof logRun;
+  save: typeof createPageVersion; whyNotStart: typeof whyNotStart; charge: typeof chargeTurn; acquire: typeof acquireLock; release: typeof releaseLock; log: typeof logRun;
   cards: typeof loadApprovedCards;
   /** The page's current version, read after the lock is taken; null before the first version. */
   current: typeof currentPageVersion;
@@ -48,7 +50,7 @@ export type PageTurnIo = {
 
 const defaultIo: PageTurnIo = {
   draft: draftPage, edit: editPage, rewrite: rewritePage, resolveImages,
-  save: createPageVersion, acquire: acquireLock, release: releaseLock, log: logRun, cards: loadApprovedCards,
+  save: createPageVersion, whyNotStart, charge: chargeTurn, acquire: acquireLock, release: releaseLock, log: logRun, cards: loadApprovedCards,
   current: currentPageVersion, holder: (deckId, userId) => lockHolderName(deckId, userId),
   clock: { now: Date.now, deadline: (ms) => AbortSignal.timeout(ms) },
 };
@@ -66,13 +68,13 @@ class Stop extends Error {
   constructor(readonly outcome: PageTurnOutcome) { super("stop"); }
 }
 
-function imageNote(r: { generated: number; leftover: number; failed: number }, lang: Lang): string {
+function imageNote(r: { generated: number; leftover: number; over: number; failed: number }, lang: Lang): string {
   const zh = lang === "zh";
   const parts = zh
-    ? [r.generated && `这次生成了 ${r.generated} 张图`, r.leftover && `还有 ${r.leftover} 处图片没有生成，说一句"生成剩下的图"就会补上`, r.failed && `${r.failed} 处图片没有放上，仍是占位`]
-    : [r.generated && `${r.generated} image${r.generated === 1 ? "" : "s"} generated`, r.leftover && `${r.leftover} more not generated yet; say "generate the remaining images" to add them`, r.failed && `${r.failed} image${r.failed === 1 ? "" : "s"} could not be placed and still show a placeholder`];
+    ? [r.generated && `这次生成了 ${r.generated} 张图`, r.leftover && `还有 ${r.leftover} 处图片没有生成，说一句"生成剩下的图"就会补上`, r.over && `这个网页能生成的图已经用完，还有 ${r.over} 处没有图，可以上传你自己的图片放进去`, r.failed && `${r.failed} 处图片没有放上，仍是占位`]
+    : [r.generated && `${r.generated} image${r.generated === 1 ? "" : "s"} generated`, r.leftover && `${r.leftover} more not generated yet; say "generate the remaining images" to add them`, r.over && `this page has had all the pictures Allpage can draw for it; ${r.over} place${r.over === 1 ? " is" : "s are"} still empty, and you can upload your own pictures for ${r.over === 1 ? "it" : "them"}`, r.failed && `${r.failed} image${r.failed === 1 ? "" : "s"} could not be placed and still show a placeholder`];
   const text = parts.filter(Boolean).join(zh ? "；" : "; ");
-  return text ? text + (zh ? "。" : ".") : "";
+  return text ? text[0].toUpperCase() + text.slice(1) + (zh ? "。" : ".") : "";
 }
 
 /**
@@ -84,17 +86,21 @@ function imageNote(r: { generated: number; leftover: number; failed: number }, l
  */
 export async function runPageTurn(o: {
   deck: Deck; userId: string; message: string;
+  /** The stored message the turn answers; the turn is charged once under it. */
+  turnId: string;
   replyContext: ReplyContext;
   author: Author;
   /** The files linked to the page: what the model may cite, and the only files an image slot may show. */
   attachments: PageAttachment[];
+  /** How much there is to read in them. */
+  read: { files: number; read: number };
   signal: AbortSignal; onEvent: (e: PageEvent) => void;
   /** The caller already took the lock strictly (before storing the message); the turn only renews and releases it. */
   lockHeld?: boolean;
   /** How long the model may work, when the request already spent part of its time limit; TURN_BUDGET_MS otherwise. */
   budgetMs?: number;
 }, io: PageTurnIo = defaultIo): Promise<PageTurnOutcome> {
-  const { deck, userId, message, replyContext, author, attachments, signal } = o;
+  const { deck, userId, message, turnId, replyContext, author, attachments, signal } = o;
   const budget = o.budgetMs ?? TURN_BUDGET_MS;
   const deadlineAt = io.clock.now() + budget;
   const deadline = io.clock.deadline(budget);
@@ -110,11 +116,14 @@ export async function runPageTurn(o: {
   /** Logs a model call that threw, and returns what to throw on: a failure with its reason, unless the turn was stopped. */
   const failedCall = async (stage: "draft" | "rewrite" | "edit", started: number, e: unknown, chars?: number) => {
     const failure = modelSignal.aborted ? null : new AiFailure(describeAiError(e, { stage, deck: deck.id, afterMs: Date.now() - started, chars }));
-    await log(stage, started, null, failure?.said ?? stopped());
+    await log(stage, started, usageOfFailed(e), failure?.said ?? stopped());
     return failure ?? e;
   };
-  const log = (stage: string, started: number, usage: Usage | null, error?: Message, extra: Record<string, unknown> = {}) =>
-    io.log({ orgId: deck.orgId, deckId: deck.id, userId, kind: "page", input: { stage, instruction: message, ...extra }, usage, durationMs: Date.now() - started, status: error ? "failed" : "ok", error });
+  const cost = noCost();
+  const log = (stage: string, started: number, usage: Usage | null, error?: Message, extra: Record<string, unknown> = {}, model?: null) => {
+    addCost(cost, "text", usage);
+    return io.log({ orgId: deck.orgId, deckId: deck.id, userId, kind: "page", input: { stage, instruction: message, turn: turnId, ...extra }, model, usage, durationMs: Date.now() - started, status: error ? "failed" : "ok", error });
+  };
 
   /** Reads one streamed document to its end; logs the call. */
   const written = async (stage: "draft" | "rewrite", parts: AsyncGenerator<string | StreamEnd>) => {
@@ -153,7 +162,7 @@ export async function runPageTurn(o: {
     const started = Date.now();
     let answer: Awaited<ReturnType<typeof io.edit>>;
     try {
-      answer = await io.edit({ html: current, message, reply: replyContext, author, attachments, knowledge, signal: modelSignal });
+      answer = await io.edit({ html: current, pageId: deck.id, message, reply: replyContext, author, attachments, knowledge, signal: modelSignal });
     } catch (e) {
       const failure = await failedCall("edit", started, e);
       if (hitLengthLimit(e) && !modelSignal.aborted) return null;
@@ -176,17 +185,26 @@ export async function runPageTurn(o: {
   if (!o.lockHeld && !(await io.acquire(deck.id, userId, { renew: false }))) return busy();
   try {
     stopIfAborted();
+    const low = await io.whyNotStart(userId, true);
+    if (low) {
+      await log("start", Date.now(), null, low, {}, null);
+      return { status: "failed", message: low };
+    }
     const current = await io.current(deck.id);
     const knowledge = selectCards(await io.cards(deck.orgId), { message, context: [deck.title, current?.html ?? "", ...attachments.map((a) => a.text)].join("\n"), cited: [] });
+    const patch = current && await patched(current.html, knowledge);
     const result = current === null
       ? await written("draft", io.draft({ message, reply: replyContext, author, attachments, knowledge, signal: modelSignal }))
-      : (await patched(current.html, knowledge)) ?? await written("rewrite", io.rewrite({ html: current.html, message, reply: replyContext, author, attachments, knowledge, signal: modelSignal }));
+      : patch ?? await written("rewrite", io.rewrite({ html: current.html, message, reply: replyContext, author, attachments, knowledge, signal: modelSignal }));
     stopIfStopped();
+    const text = pageText(result.html);
+    const work = { ...o.read, wrote: patch ? newWords(text, pageText(current!.html)) : wordsIn(text).length };
 
     const generate = deadlineAt - io.clock.now() >= IMAGE_RESERVE_MS;
     // Images stop at the deadline too (unfinished ones stay placeholders), so the save still fits in the route's limit.
-    const images = await io.resolveImages({ deck, userId, html: result.html, files: new Set(attachments.map((a) => a.id)), generate, signal: modelSignal,
+    const images = await io.resolveImages({ deck, userId, turnId, html: result.html, files: new Set(attachments.map((a) => a.id)), generate, signal: modelSignal,
       onProgress: (done, total) => o.onEvent({ type: "drawing", done, total }) });
+    for (const usage of images.used) addCost(cost, "pictures", usage);
     o.onEvent({ type: "images", generated: images.generated, leftover: images.leftover, failed: images.failed });
     stopIfAborted();
     const added = addedTextLang(result.replyLang, replyContext.uiLang);
@@ -196,16 +214,18 @@ export async function runPageTurn(o: {
     // A turn can outlast the lock's lifetime: renew it, and save nothing if someone else took the page meanwhile.
     if (!(await io.acquire(deck.id, userId, { renew: true }))) return await busy();
     let saved: Awaited<ReturnType<typeof io.save>>;
+    let receipt: Receipt | null = null;
     o.onEvent({ type: "saving" });
     try {
-      saved = await io.save(deck, images.html, userId, message, current?.versionId ?? null, { text: reply, notices }, result.lang);
+      saved = await io.save(deck, images.html, userId, message, current?.versionId ?? null, { text: reply, notices }, result.lang,
+        async (tx) => { receipt = await io.charge(tx, { userId, turnId, kind: "page", cost, work }); });
     } catch (e) {
       const reason = describeSaveError(e, { deck: deck.id });
       await log("save", Date.now(), null, reason);
       return { status: "failed", message: reason };
     }
     o.onEvent({ type: "reply", text: reply });
-    return { status: "saved", notices, versionId: saved.versionId };
+    return { status: "saved", notices, versionId: saved.versionId, receipt };
   } catch (e) {
     if (signal.aborted) return { status: "aborted" };
     if (e instanceof Stop) return e.outcome;

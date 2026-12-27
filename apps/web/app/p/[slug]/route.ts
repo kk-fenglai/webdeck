@@ -58,14 +58,14 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ slug: strin
   const visit = owner ? null : await signVisitToken(pub.id, Date.now() + READ_DAYS * 24 * 60 * 60_000);
 
   if (deck.kind === "page") {
-    const zh = deck.lang.startsWith("zh");
+    const zh = deck.lang.startsWith("zh"), lang = htmlLang(row.html) ?? deck.lang;
     const tracker = trackerScript({
       endpoint: `/p/${slug}/visit`, visit, version: pub.version, pollUrl: `/api/p/${slug}/version`,
       labels: zh ? { updated: "页面已更新", reload: "刷新" } : { updated: "This page was updated", reload: "Reload" },
     });
     const src = await pageDocUrl(pub.versionId, false, DOC_TTL, pub.id);
-    const note = pagePrivacyNote({ lang: htmlLang(row.html) ?? deck.lang, email: !!email, questions: parseQuestions(row.html).length > 0 });
-    return framingPage(frameWrapper({ title, lang: deck.lang, src, head: tracker, answersUrl: `/p/${slug}/answers`, note }), wrapperCsp(new URL(appUrl("")).origin), {
+    const note = pagePrivacyNote({ lang, email: !!email, questions: parseQuestions(row.html).length > 0 });
+    return framingPage(frameWrapper({ title, lang, src, head: tracker, answersUrl: `/p/${slug}/answers`, note }), wrapperCsp(new URL(appUrl("")).origin), {
       headers: { ...HEADERS, "x-webdeck-version": String(pub.version), "x-webdeck-owner": owner ? "1" : "0", vary: "cookie" },
     });
   }

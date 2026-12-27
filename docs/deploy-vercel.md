@@ -170,6 +170,51 @@
 
 构建日志说没有 `VERCEL_ENV` 并失败时，去勾上「3. Vercel：建项目」里说的系统变量，再重新部署。
 
+## 手动给账号加余额
+
+余额以美元计。网站上没有加余额的页面，也没有任何网址能加，只有能登录 Neon 的人做得到。
+
+1. 登录 Neon，选正式库，打开 **SQL Editor**。
+2. 粘贴这一行，改掉引号里的内容和金额，点 **Run**：
+
+   ```sql
+   select * from adjust_balance('customer@example.com', 5.00, '试用', '试用-1号客户-第1次');
+   ```
+
+   依次是：对方的登录邮箱、美元金额、原因、这一笔的名字。
+3. 看结果：`account` 是加给了谁，`balance_after` 是现在的余额，`already_done` 是 `f` 或 `false` 表示这次加上了。
+
+**每一笔都起一个新名字。** 同一个名字再运行一次不会重复加，结果里 `already_done` 是 `t` 或 `true`。所以不确定刚才成功没有时，原样再运行一次就行。
+
+加错了就再记一笔负数，例如 `-5.00`，名字换一个。余额不够减时会拒绝；确实要减成负数，在最后加一个 `, true`。账本里的行不能改也不能删。
+
+核对账目。下面这一句没有结果，就是每个账号的余额都和它的账本对得上：
+
+```sql
+select b.user_id, b.micros, coalesce(sum(l.micros), 0) as from_ledger
+from balances b left join ledger l on l.balance_id = b.id
+group by b.id having b.micros <> coalesce(sum(l.micros), 0);
+```
+
+## 打开代写收费
+
+默认不收费。没有打开时，谁都不扣钱，也没有人因为余额不够被拦住。
+
+1. 在 Vercel 的 Settings → Environment Variables 里给 Production 加 `BILLING_ENABLED`，值填 `1`。
+2. 重新部署一次才生效。要停止收费，删掉它再部署。
+
+**打开以后，余额不到 0.10 美元的账号不能让 Allpage 的 AI 写。** 所有老账号的余额都是 0，所以先给要继续用的账号加余额，再打开。用自己的 AI 写不受影响。
+
+每个账号默认按免费用户的倍数收费。改成付费用户，在 Neon 的 SQL Editor 里运行（改回去把 `paid` 换成 `free`）：
+
+```sql
+update users set plan = 'paid' where email = 'customer@example.com';
+```
+
+打开以后，客户的余额低于 1 美元，或本月花费超过客户自己在余额页设的数时，会收到一封提醒邮件。它和其他邮件用同一个 `RESEND_API_KEY`。1 美元这个数在 `apps/web/lib/account-alerts.ts` 开头。
+
+倍数、配图是否收费、开始代写要有多少余额，都写在 `apps/web/lib/charging.ts` 开头。
+
 ## 检查清单
 
 第一次上线前走一遍。用预览部署来走的话，先照上面的「预览部署和数据库」给 Preview 填单独的测试库并让它迁移，再手动部署那个分支：

@@ -4,6 +4,7 @@ import { useLang, useT } from "@/components/i18n";
 import type { StudioMessage } from "@/components/slides-studio";
 import { TurnStatus, type TurnProgress } from "@/components/turn-status";
 import { sentence, type Message } from "@/lib/i18n/errors";
+import { receiptText } from "@/lib/receipt";
 
 /** A studio's AI panel: the conversation with the turn in flight; the input is the studio's PanelComposer. */
 export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry }: {
@@ -54,6 +55,7 @@ export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry
               {m.notices.map((n, k) => <li key={k}>· {n}</li>)}
             </ul>
           )}
+          {m.receipt && <p className="mt-1 text-xs text-muted">{receiptText(m.receipt, lang)}</p>}
         </div>
       )))}
       {status && <TurnStatus turn={status} />}

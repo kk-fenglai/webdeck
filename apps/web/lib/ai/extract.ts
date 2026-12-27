@@ -3,7 +3,7 @@
 import { and, eq } from "drizzle-orm";
 import { db, withTransaction } from "@/lib/db";
 import { knowledgeFiles, productCards, type CardSource, type CardSpecs, type PageText } from "@/lib/db/schema";
-import { structured, MOCK, logRun, describeAiError } from "./client";
+import { addUsage, structured, MOCK, logRun, describeAiError, type Usage } from "./client";
 import { ExtractedCards, type ExtractedCardT } from "./schemas";
 import { cleanText, msg } from "@/lib/i18n/errors";
 import { internalWords, isInternalName } from "@/lib/knowledge/internal";
@@ -51,7 +51,7 @@ export async function extractCardsForFile({ file, kept }: Run) {
   const model = file.kind === "xlsx" || file.kind === "csv" || file.kind === "image" ? null : undefined;
   try {
     let cards: ExtractedCardT[] = [], skipped: string[] = [];
-    let usage: { input_tokens: number; output_tokens: number } | null = null;
+    let usage: Usage | null = null;
     if (file.kind === "xlsx" || file.kind === "csv") ({ cards, skipped } = readTables(file.pages, kept));
     else if (file.kind === "image") cards = [];
     else if (MOCK) ({ cards, skipped } = withoutInternal(mockCards(file.pages), kept));
@@ -88,7 +88,7 @@ async function extractWithModel(file: KFile, kept: string[]) {
   const chunks = chunkPages(file.pages, 60_000);
   const all: ExtractedCardT[] = [], skipped: string[] = [];
   const asked = kept.length ? `\n\nThe company has asked for these fields although they look internal. Put each in specs under exactly this name: ${JSON.stringify(kept)}` : "";
-  let input_tokens = 0, output_tokens = 0;
+  let used: Usage | null = null;
   for (const chunk of chunks) {
     const doc = chunk.map((p) => `<page n="${p.page}"${p.label ? ` label="${p.label}"` : ""}>\n${p.text}\n</page>`).join("\n\n") + asked;
     const { parsed, usage } = await structured(ExtractedCards, {
@@ -97,9 +97,9 @@ async function extractWithModel(file: KFile, kept: string[]) {
     });
     all.push(...parsed.cards);
     skipped.push(...parsed.skipped);
-    input_tokens += usage?.input_tokens ?? 0; output_tokens += usage?.output_tokens ?? 0;
+    used = addUsage(used, usage);
   }
-  return { ...withoutInternal(dedupe(all), kept, skipped), usage: { input_tokens, output_tokens } };
+  return { ...withoutInternal(dedupe(all), kept, skipped), usage: used };
 }
 
 const unique = (names: string[]) => [...new Set(names)];
