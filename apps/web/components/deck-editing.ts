@@ -1,14 +1,22 @@
 // Editing text in place inside the studio preview's iframe. The pure half is lib/inline-edit.ts.
 import { kindOf, type StepKind } from "@/lib/slides/undo-record";
-import { applySplice, inlineMarkdown, insertAfter, isPlainInline, removeBlock, shiftRange, type Splice } from "@/lib/inline-edit";
+import { applySplice, change, inlineMarkdown, insertAfter, isPlainInline, removeBlock, shiftRange, type Splice } from "@/lib/inline-edit";
 
+/** What is going on in the page: a block has the caret, or an input method composes in it, which is not in the source yet. */
+export type Busy = "writing" | "composing" | null;
+export type EditedPage = {
+  /** Shows `source`, which `html` was built from, in place of `shown`, when they differ only in the block with the caret. The caret stays where it was in the text. "later": something was typed since `shown`, so a newer source is on its way. */
+  take: (shown: string, source: string, html: string) => "taken" | "elsewhere" | "later";
+};
 export type Editing = {
   /** The deck source the loaded page was built from. */
   md: string;
   /** False while editing is locked (a view-only member, AI at work). */
   enabled: () => boolean;
-  /** The source after an edit; the page already shows it. */
-  emit: (md: string, kind: StepKind) => void;
+  /** The source after an edit, which the page already shows, and before it. */
+  emit: (md: string, kind: StepKind, before: string) => void;
+  /** Hears when somebody begins and stops to type in the page. */
+  busy: (busy: Busy) => void;
   /** False when there is nothing to undo or redo. */
   undo: () => boolean;
   redo: () => boolean;
@@ -37,7 +45,7 @@ p[data-wd-new]:empty{min-height:1em}
 `;
 
 /** Makes the marked blocks of a loaded editable deck editable in place. Lives as long as the page does. */
-export function attachEditing(win: Window, o: Editing): void {
+export function attachEditing(win: Window, o: Editing): EditedPage {
   const doc = win.document;
   let md = o.md;
   // a block added with Enter is written to the source once it has text; until then it remembers the block it follows
@@ -53,14 +61,18 @@ export function attachEditing(win: Window, o: Editing): void {
   /** The element that goes when the block goes: the list item around an item's text, else the block itself. */
   const shell = (el: HTMLElement) => (el.tagName === "SPAN" ? el.closest("li") ?? el : el);
 
-  const apply = (s: Splice, kind: StepKind, edited?: HTMLElement) => {
+  const splice = (s: Splice, edited?: HTMLElement) => {
     md = applySplice(md, s);
     for (const el of doc.querySelectorAll<HTMLElement>("[data-wd-at]")) {
       if (el === edited) continue;
       const moved = shiftRange(rangeOf(el)!, s);
       if (moved) setRange(el, ...moved); else el.removeAttribute("data-wd-at");
     }
-    o.emit(md, kind);
+  };
+  const apply = (s: Splice, kind: StepKind, edited?: HTMLElement) => {
+    const before = md;
+    splice(s, edited);
+    o.emit(md, kind, before);
   };
 
   const commit = (el: HTMLElement, kind: StepKind = "typing") => {
@@ -75,10 +87,10 @@ export function attachEditing(win: Window, o: Editing): void {
     const before = follows.get(el);
     const after = before && rangeOf(before);
     if (!text || !after) return;
-    const { splice, at } = insertAfter(md, after[0], after[1], text);
+    const { splice: added, at } = insertAfter(md, after[0], after[1], text);
     el.removeAttribute("data-wd-new");
     setRange(el, at, at + text.length);
-    apply(splice, kind, el);
+    apply(added, kind, el);
   };
 
   const caret = (el: HTMLElement, atEnd: boolean) => {
@@ -94,6 +106,9 @@ export function attachEditing(win: Window, o: Editing): void {
     el.setAttribute("contenteditable", "plaintext-only");
     // browsers without plaintext-only fall back to rich editing; paste is cleaned below either way
     if (!el.isContentEditable) el.setAttribute("contenteditable", "true");
+    holdCaret(el);
+  };
+  const holdCaret = (el: HTMLElement) => {
     for (const mark of el.querySelectorAll("[data-wd-raw]")) {
       mark.setAttribute("contenteditable", "false");
       // the caret needs text to stand in on both sides of a mark, also at the ends of the block
@@ -119,6 +134,8 @@ export function attachEditing(win: Window, o: Editing): void {
     if (list && !list.children.length) list.remove();
     if (range) apply(removeBlock(md, ...range), "typing");
     if (focusPrevious && previous?.isConnected) focus(previous, true);
+    // not every browser says so when the block with the caret is taken out
+    if (focusPrevious) tell(doc.activeElement);
   };
 
   const split = (el: HTMLElement) => {
@@ -211,10 +228,16 @@ export function attachEditing(win: Window, o: Editing): void {
   url.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") applyLink(); if (e.key === "Escape") hideBar(); });
 
   // ---- events ----
+  let composing = false;
+  const tell = (at: Element | null) => o.busy(composing ? "composing" : at && (bar.contains(at) || blockOf(at)) ? "writing" : null);
+  doc.addEventListener("focusin", (e) => tell(e.target as Element));
   win.addEventListener("mouseover", () => doc.documentElement.classList.toggle("wd-can-edit", o.enabled()), true);
   win.addEventListener("pointerdown", (e) => {
     const el = blockOf(e.target as Node);
-    if (el && o.enabled() && !bar.contains(e.target as Node)) open(el);
+    if (!el || !o.enabled() || bar.contains(e.target as Node)) return;
+    open(el);
+    // the caret comes a moment after the finger, and the page has to be there still
+    tell(el);
   }, true);
   win.addEventListener("click", (e) => {
     const target = e.target as Element;
@@ -232,6 +255,8 @@ export function attachEditing(win: Window, o: Editing): void {
       sel?.addRange(range);
     }
   }, true);
+  for (const type of ["click", "pointercancel", "contextmenu"]) win.addEventListener(type, () => tell(doc.activeElement), true);
+  win.addEventListener("pointerup", (e) => { if (e.pointerType === "mouse") tell(doc.activeElement); }, true);
   let replaces = false, pasting = false, composedOver = false;
   doc.addEventListener("beforeinput", (e) => {
     const el = blockOf(e.target as Node);
@@ -254,10 +279,13 @@ export function attachEditing(win: Window, o: Editing): void {
     if ((inputType === "historyUndo" && o.undo()) || (inputType === "historyRedo" && o.redo())) return;
     commit(el, pasting ? "whole" : kindOf(inputType, replaces));
   });
-  doc.addEventListener("compositionstart", () => { composedOver = !win.getSelection()?.isCollapsed; });
-  doc.addEventListener("compositionend", (e) => { const el = blockOf(e.target as Node); if (el) commit(el, kindOf("insertCompositionText", composedOver)); });
+  doc.addEventListener("compositionstart", () => { composing = true; tell(doc.activeElement); composedOver = !win.getSelection()?.isCollapsed; });
+  doc.addEventListener("compositionend", (e) => { const el = blockOf(e.target as Node); composing = false; if (el) commit(el, kindOf("insertCompositionText", composedOver)); tell(doc.activeElement); });
   doc.addEventListener("focusout", (e) => {
     const el = blockOf(e.target as Node);
+    // in another window or tab: the caret is here again when the person comes back
+    if (el && doc.activeElement === el && !win.parent.document.hasFocus()) return;
+    tell(e.relatedTarget as Element | null);
     if (!el || e.target !== el || el === leaving) return;
     el.removeAttribute("contenteditable");
     if (!inlineMarkdown(el, isCell(el)) && el.isConnected) remove(el, false);
@@ -271,4 +299,33 @@ export function attachEditing(win: Window, o: Editing): void {
     else if (key === "s") { e.preventDefault(); o.save(); }
     else if (key === "b") { e.preventDefault(); const now = selection(); if (now) format(now.range, "strong"); }
   }, true);
+
+  const take: EditedPage["take"] = (shown, source, html) => {
+    if (md !== shown || composing) return "later";
+    const el = blockOf(doc.activeElement), range = el && rangeOf(el), sel = win.getSelection();
+    if (!range || !sel?.focusNode) return "elsewhere";
+    const [start, end] = range, to = end + source.length - md.length;
+    if (to < start || md.slice(0, start) !== source.slice(0, start) || md.slice(end) !== source.slice(to)) return "elsewhere";
+    const built = Object.assign(doc.createElement("template"), { innerHTML: html }).content.querySelector(`[data-wd-at="${start}:${to}"]`);
+    if (!built || !isPlainInline(built)) return "elsewhere";
+    const upToCaret = doc.createRange();
+    upToCaret.setStart(el, 0);
+    upToCaret.setEnd(sel.focusNode, sel.focusOffset);
+    const was = el.textContent ?? "", caretWas = upToCaret.toString().length;
+    el.replaceChildren(...Array.from(built.childNodes, (node) => doc.importNode(node, true)));
+    // the source has no space at the end of a block, and the next word may be on its way
+    const room = /\s*$/.exec(was)![0];
+    if (room && !/\s$/.test(el.textContent ?? "")) el.append(room);
+    holdCaret(el);
+    const made = change(was, el.textContent ?? "");
+    let left = caretWas < made.start ? caretWas : made.start + made.text.length + Math.max(0, caretWas - made.end);
+    const texts = doc.createTreeWalker(el, 4);
+    let text = texts.nextNode();
+    while (text && left > (text.textContent ?? "").length) { left -= (text.textContent ?? "").length; text = texts.nextNode(); }
+    sel.collapse(text ?? el, text ? left : 0);
+    setRange(el, start, to);
+    splice({ start, end, text: source.slice(start, to) }, el);
+    return "taken";
+  };
+  return { take };
 }

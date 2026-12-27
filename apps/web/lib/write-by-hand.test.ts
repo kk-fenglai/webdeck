@@ -292,6 +292,18 @@ at("while the AI writes for somebody there is no box and no way to write; the wo
   assert.ok(has(s, WORDS.zh.write));
 });
 
+at("an AI turn of somebody else starts while the first word is composed: the word stays in its box", async () => {
+  const s = await sits(), real = globalThis.fetch;
+  await s.write();
+  await s.composes("ni'hao");
+  globalThis.fetch = (async (url: string, init?: RequestInit) => (url.endsWith("/lock") ? Response.json({ state: "held", name: "乙", elapsedMs: 0, versionId: null }) : real(url, init))) as typeof fetch;
+  try {
+    await s.tab.does(() => window.dispatchEvent(new Event("focus")));
+    for (const end = Date.now() + 5000; !s.tab.text().includes("乙 正在让 AI 修改");) { assert.ok(Date.now() < end, "the turn is not noticed"); await s.tab.does(() => new Promise((r) => setTimeout(r, 40))); }
+    assert.equal(s.value(), "ni'hao");
+  } finally { globalThis.fetch = real; }
+});
+
 for (const lang of ["zh", "en"] as const) at(`${lang}: after the AI failed one can write beside trying again`, async () => {
   const failed: StudioMessage = { id: "m1", role: "user", content: "写一份培训方案", slideIndex: null, attachments: [] };
   const w = WORDS[lang], s = await sits(lang, { messages: [failed] });

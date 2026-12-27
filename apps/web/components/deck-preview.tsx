@@ -1,19 +1,29 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { newNonce, sealSlides } from "@/lib/slides/seal";
 import { protectHtml } from "@/lib/slides/sharing";
 import { ContentFrame } from "@/components/content-frame";
-import { attachEditing, type Editing } from "@/components/deck-editing";
+import { attachEditing, type Busy, type EditedPage, type Editing } from "@/components/deck-editing";
 
 /** Editing the deck's text in place. `html` must be an editable build of `source`. */
 export type PreviewEdit = {
   source: string;
+  /** The text as it is now. `source` is what it was a moment ago while somebody types. */
+  latest: string;
+  /** Names everything else `html` was built from, such as the numbers and the theme. */
+  look: string;
   onSource: Editing["emit"];
   /** True while nothing may be edited (AI at work). */
   locked: boolean;
+  /** True while something is on its way that takes the place of the whole text: typing does not go on over it. */
+  replacing: boolean;
   /** Where undo or redo changed `source`: the page built from it shows that place, once. */
   reveal?: { source: string; slide: number; offset: number } | null;
-} & Pick<Editing, "undo" | "redo" | "save" | "data" | "labels">;
+} & Pick<Editing, "busy" | "undo" | "redo" | "save" | "data" | "labels">;
+
+/** `text`: what the page shows, edits made in it included. `over`: takes the place of the shown one though somebody types there. */
+type Page = { id: number; html: string; mode: "web" | "present"; look?: string; text?: string; over: boolean };
 
 /** What the runtime says of a slide (1-based) that does not fit when presented: the first thing below its foot, and the text cut off at its sides. */
 export type Unfit = { slide: number; below: { what: "line" | "picture" | "chart"; text?: string } | null; wide: string | null };
@@ -30,14 +40,14 @@ const FIT_MS = 700;
  * Live preview of a built deck in an iframe that runs no script but Allpage's own, as the scrolling web page ("web") or a 16:9 slide ("present").
  * With `current`, the preview shows that slide (0-based); with `onSlideClick`, clicking a slide reports its index
  * instead of advancing the deck. Scrolling the web page never changes `current`.
- * A rebuilt `html` reloads the iframe and puts it back where it was, without replaying the entrance of what is in view.
+ * A rebuilt `html` is loaded beside the page that is shown, and takes its place where that was, without replaying the entrance of what is in view.
  * The preview fills its container with a bare thin-line frame (the studio canvas).
  * `single` is for a host with its own mode switch: no present button and no runtime shortcuts; in present mode also
  * only the current slide: no deck chrome, steps fully shown, no click navigation, and a sideways swipe reports the slide
  * next to it to `onSlideClick`.
  * `viewOnly` blocks selecting, copying, the context menu and printing inside the iframe.
  * With `edit`, text is edited where it stands. The page then already shows what was typed, so the `html` rebuilt from
- * that edit does not reload it.
+ * that edit does not reload it, and nothing else does while the caret is in a block: that waits until the person is done.
  * `onFit` hears which slides do not fit, each time the page has changed and come to rest. A new `visit` shows `current`
  * again, wherever the page has been scrolled to.
  */
@@ -52,7 +62,7 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
   onFit?: (slides: Unfit[]) => void;
   visit?: number;
 }) {
-  const frame = useRef<HTMLIFrameElement>(null);
+  const frames = useRef(new Map<number, HTMLIFrameElement>());
   const click = useRef(onSlideClick);
   const shown = useRef(current);
   const pinned = single && mode === "present";
@@ -63,32 +73,36 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
   // A page the author picked by clicking it in the preview is already where they are looking; scrolling to its top would yank the page.
   const picked = useRef<number | null>(null);
   const [first] = useState(html);
-  // What the iframe was loaded from, and the source its page shows now that edits were made in it.
-  const [loaded, setLoaded] = useState({ html, mode });
-  const [live, setLive] = useState(edit?.source);
-  // Each new `html` is judged once: the build of an edit made in the page is only taken note of. A new build of the same
-  // source is something else, such as a number changed in the data panel, which the page does not show yet.
-  const [seen, setSeen] = useState({ html, source: edit?.source });
-  if (seen.html !== html || loaded.mode !== mode) {
-    setSeen({ html, source: edit?.source });
-    if (loaded.mode !== mode || !(edit && edit.source === live && edit.source !== seen.source)) {
-      setLoaded({ html, mode });
-      setLive(edit?.source);
-    }
-  }
-  const rebuilt = loaded.html !== first;
-  const editing = useRef(edit);
-  const built = useRef(live);
-  useEffect(() => { click.current = onSlideClick; shown.current = current; pin.current = pinned; editing.current = edit; built.current = live; });
+  const newPage = (id: number, over = false): Page => ({ id, html, mode, look: edit?.look, text: edit?.source, over });
+  const [pages, setPages] = useState<{ page: Page; next: Page | null }>(() => ({ page: newPage(0), next: null }));
+  const { page, next } = pages;
+  const [busy, setBusy] = useState<Busy>(null);
+  const busyNow = useRef<Busy>(null);
+  // Typing begun in the page goes on in it. A build is of the text a moment ago, so what counts is whether the page shows
+  // the text the studio has now, not whether it shows what the build was made from.
+  const ahead = !!edit && page.text === edit.latest && page.look === edit.look;
+  const other = edit ? page.text !== edit.source || page.look !== edit.look : page.html !== html;
+  const kept = !!busy && !edit?.replacing;
+  if (page.mode !== mode) setPages({ page: newPage((next ?? page).id + 1), next: null });
+  else if (ahead && next) setPages({ page, next: null });
+  else if (!ahead && !next && other && !kept) setPages({ page, next: newPage(page.id + 1) });
+  const now = useRef({ pages, edit });
+  // before the browser goes on: Safari can have a new page ready before other effects have run
+  useLayoutEffect(() => { click.current = onSlideClick; shown.current = current; pin.current = pinned; now.current = { pages, edit }; });
+  const shownFrame = useCallback(() => frames.current.get(now.current.pages.page.id), []);
 
-  const src = useMemo(() => {
-    // pin the mode: the iframe may be measured before it reaches its final size
-    const doc = protectHtml(loaded.html, { viewOnly, watermark: null }).replace("</head>", `<meta name="webdeck:mode" content="${loaded.mode}"><base target="_blank"><script>history.replaceState=function(){};</script>${BOOTED}</head>`);
-    // sealed last: the scripts added here are among those that may run
-    if (loaded.mode === "web") return sealSlides(doc.replace("</head>", `${single ? WEB_SINGLE : ""}${rebuilt ? STILL : ""}</head>`), newNonce());
-    const out = doc.replace("<main", '<script>location.hash="";</script><main');
-    return sealSlides(pinned ? out.replace("</head>", `${SINGLE}</head>`) : out, newNonce());
-  }, [loaded, viewOnly, pinned, single, rebuilt]);
+  // Undo asked for while typing: shown in the block with the caret, or, when it changed another place, in a new page.
+  const edited = useRef<EditedPage | null>(null);
+  useEffect(() => {
+    if (ahead) revealed.current = edit!.reveal;
+    if (!edit || busy !== "writing" || next || !other || page.look !== edit.look || edit.source !== edit.latest) return;
+    const undone = edit.reveal && edit.reveal !== revealed.current;
+    const took = page.text !== undefined && edited.current?.take(page.text, edit.source, html);
+    if (took === "taken") {
+      revealed.current = edit.reveal;
+      setPages({ page: { ...page, text: edit.source }, next: null });
+    } else if (undone && took === "elsewhere") setPages({ page, next: { id: page.id + 1, html, mode, look: edit.look, text: edit.source, over: true } });
+  }, [edit, busy, page, next, ahead, other, html, mode]);
 
   const fit = useRef(onFit);
   const resting = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -96,18 +110,17 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
   const askFit = useCallback(() => {
     clearTimeout(resting.current);
     resting.current = setTimeout(() => {
-      const runtime = (frame.current?.contentWindow as Deck | null | undefined)?.webdeck;
+      const runtime = (shownFrame()?.contentWindow as Deck | null | undefined)?.webdeck;
       if (runtime) fit.current?.(runtime.unfit());
     }, FIT_MS);
-  }, []);
+  }, [shownFrame]);
   const wanted = !!onFit;
   useEffect(() => { if (wanted) askFit(); }, [html, mode, wanted, askFit]);
   useEffect(() => () => clearTimeout(resting.current), []);
 
-  const show = useCallback((index: number | undefined) => {
-    const win = frame.current?.contentWindow as Deck | null | undefined;
+  const show = useCallback((index: number | undefined, win = shownFrame()?.contentWindow as Deck | null | undefined) => {
     if (index !== undefined) win?.webdeck?.go(index + 1);
-  }, []);
+  }, [shownFrame]);
 
   useEffect(() => {
     const inView = picked.current === current;
@@ -120,38 +133,54 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
   useEffect(() => {
     const take = (e: MouseEvent) => {
       const field = e.target as HTMLElement;
-      if (frame.current && document.activeElement === frame.current && field.matches("input:read-write,textarea:read-write")) field.focus();
+      if (document.activeElement && document.activeElement === shownFrame() && field.matches("input:read-write,textarea:read-write")) field.focus();
     };
     document.addEventListener("click", take);
     return () => document.removeEventListener("click", take);
-  }, []);
+  }, [shownFrame]);
 
   // Coming back from present mode, the selected page wins over where the web page was left.
   useEffect(() => { if (shown.current !== undefined) place.current = null; }, [mode]);
 
   // Runs inside the runtime's own boot, so the page is back in place before it can be painted anywhere else.
-  const onBoot = useCallback((el: HTMLIFrameElement) => {
+  const onBoot = useCallback((el: HTMLIFrameElement, booted: Page) => {
+    const { pages, edit } = now.current;
+    if (pages.next?.id === booted.id) {
+      // somebody began to type in the page that is still shown: it stays, and is built again when they are done
+      const stays = busyNow.current && !edit?.replacing && !(booted.over && busyNow.current === "writing");
+      // at once, so that nobody can begin to type in the page that goes
+      flushSync(() => { setPages((p) => (p.next?.id !== booted.id ? p : { page: stays ? p.page : booted, next: null })); if (!stays) setBusy(null); });
+      if (stays) return;
+    }
+    busyNow.current = null;
+    setBusy(null);
+    // the page that went cannot say any more that nothing is composed in it
+    edit?.busy(null);
     const win = el.contentWindow as Deck | null;
     if (!win?.webdeck) return;
     const doc = win.document;
-    if (editing.current && built.current !== undefined) {
-      attachEditing(win, {
-        md: built.current,
-        enabled: () => !!editing.current && !editing.current.locked,
-        emit: (md, kind) => { setLive(md); editing.current?.onSource(md, kind); },
-        undo: () => editing.current?.undo() ?? false,
-        redo: () => editing.current?.redo() ?? false,
-        save: () => editing.current?.save(),
-        data: () => editing.current?.data?.(),
-        labels: editing.current.labels,
+    if (edit && booted.text !== undefined) {
+      edited.current = attachEditing(win, {
+        md: booted.text,
+        enabled: () => !!now.current.edit && !now.current.edit.locked,
+        emit: (md, kind, before) => {
+          setPages((p) => (p.page.id === booted.id ? { ...p, page: { ...p.page, text: md } } : p));
+          now.current.edit?.onSource(md, kind, before);
+        },
+        busy: (is) => { if (!frames.current.has(booted.id)) return; busyNow.current = is; setBusy(is); now.current.edit?.busy(is); },
+        undo: () => now.current.edit?.undo() ?? false,
+        redo: () => now.current.edit?.redo() ?? false,
+        save: () => now.current.edit?.save(),
+        data: () => now.current.edit?.data?.(),
+        labels: edit.labels,
       });
     }
     const web = win.webdeck.mode === "web";
     const at = web && place.current ? doc.getElementById(`slide-${place.current.index + 1}`) : null;
     if (at && place.current) win.scrollTo({ top: win.scrollY + at.getBoundingClientRect().top + place.current.offset, behavior: "instant" });
-    else show(shown.current);
-    const reveal = editing.current?.reveal;
-    if (reveal && reveal !== revealed.current && reveal.source === built.current) {
+    else show(shown.current, win);
+    const reveal = edit?.reveal;
+    if (reveal && reveal !== revealed.current && reveal.source === booted.text) {
       revealed.current = reveal;
       if (web) bringIntoView(win, reveal);
     }
@@ -187,24 +216,50 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
     }, true);
   }, [show, askFit]);
 
-  const attach = useCallback((el: HTMLIFrameElement | null) => {
-    frame.current = el;
-    if (!el) return;
-    const on = () => onBoot(el);
-    el.addEventListener(BOOT_EVENT, on);
-    return () => { el.removeEventListener(BOOT_EVENT, on); frame.current = null; };
-  }, [onBoot]);
-
+  const frame = (p: Page, className: string, style?: CSSProperties) => (
+    <PreviewFrame key={p.id} page={p} hidden={p !== page} still={p.html !== first} viewOnly={viewOnly} single={single} frames={frames} onBoot={onBoot} className={className} style={style} />
+  );
+  const all = next ? [page, next] : [page];
   return mode === "web" ? (
     <Scaled>
-      {(style) => <ContentFrame ref={attach} title="preview" srcDoc={src} className="absolute left-0 top-0 origin-top-left border-0" style={style} />}
+      {(style) => all.map((p) => frame(p, "absolute left-0 top-0 origin-top-left border-0", style))}
     </Scaled>
   ) : (
     // a size container, so the frame can be the largest 16:9 box that fits both ways
     <div className="flex h-full w-full items-center justify-center [container-type:size]">
-      <ContentFrame ref={attach} title="preview" srcDoc={src} className="aspect-video w-[min(100cqw,calc(100cqh*16/9))] border border-line bg-white" />
+      {all.map((p) => frame(p, "aspect-video w-[min(100cqw,calc(100cqh*16/9))] border border-line bg-white"))}
     </div>
   );
+}
+
+/** One loaded page. Until it takes the place of the one that is shown it is laid out, but not seen. */
+function PreviewFrame({ page, hidden, still, viewOnly, single, frames, onBoot, className, style }: {
+  page: Page; hidden: boolean; still: boolean; viewOnly: boolean; single: boolean;
+  frames: RefObject<Map<number, HTMLIFrameElement>>; onBoot: (el: HTMLIFrameElement, page: Page) => void; className: string; style?: CSSProperties;
+}) {
+  const { id, html, mode } = page;
+  const [booted] = useState(page);
+  const pinned = single && mode === "present";
+  const src = useMemo(() => {
+    // pin the mode: the iframe may be measured before it reaches its final size
+    const doc = protectHtml(html, { viewOnly, watermark: null }).replace("</head>", `<meta name="webdeck:mode" content="${mode}"><base target="_blank"><script>history.replaceState=function(){};</script>${BOOTED}</head>`);
+    // sealed last: the scripts added here are among those that may run
+    if (mode === "web") return sealSlides(doc.replace("</head>", `${single ? WEB_SINGLE : ""}${still ? STILL : ""}</head>`), newNonce());
+    const out = doc.replace("<main", '<script>location.hash="";</script><main');
+    return sealSlides(pinned ? out.replace("</head>", `${SINGLE}</head>`) : out, newNonce());
+  }, [html, mode, viewOnly, pinned, single, still]);
+  const attach = useCallback((el: HTMLIFrameElement | null) => {
+    if (!el) return;
+    const all = frames.current;
+    let done = false;
+    const on = () => { if (!done && el.contentDocument?.URL === "about:srcdoc") { done = true; onBoot(el, booted); } };
+    all.set(id, el);
+    el.addEventListener(BOOT_EVENT, on);
+    // a page that could not be built has no runtime to say so
+    el.addEventListener("load", on);
+    return () => { el.removeEventListener(BOOT_EVENT, on); el.removeEventListener("load", on); all.delete(id); };
+  }, [id, booted, frames, onBoot]);
+  return <ContentFrame ref={attach} title={hidden ? "" : "preview"} srcDoc={src} className={className} style={hidden ? { ...style, position: "absolute", visibility: "hidden" } : style} />;
 }
 
 /** Calls `turn` with 1 for one finger swiped to the left and -1 to the right. SINGLE keeps touches from the slides only, not from other listeners on `win`. */
