@@ -24,16 +24,18 @@ type Tab = Awaited<ReturnType<typeof openTab>>;
 
 /** What a loaded page of the preview does, with the title as its one block. */
 function pageOf(title: string, source: string) {
-  const on = new Map<string, Handler[]>(), start = source.indexOf(title);
-  const hears = (type: string, f: Handler) => void on.set(type, [...(on.get(type) ?? []), f]);
-  const el = (): object => ({ appendChild: (child: object) => child, addEventListener() {}, contains: () => false, classList: { add() {}, remove() {}, toggle() {} } });
+  const on = new Map<string, Handler[]>(), overAll = new Map<string, Handler[]>(), start = source.indexOf(title);
+  const hear = (all: typeof on) => (type: string, f: Handler) => void all.set(type, [...(all.get(type) ?? []), f]);
+  const el = (): object => ({ appendChild: (child: object) => child, addEventListener() {}, contains: () => false, style: {}, classList: { add() {}, remove() {}, toggle() {} } });
   const words = { nodeType: 3, textContent: title }, at = { wdAt: `${start}:${start + title.length}` };
   const block: Record<string, unknown> = { nodeType: 1, tagName: "H1", dataset: at, childNodes: [words], isContentEditable: true, isConnected: true, removeAttribute() {}, closest: (s: string) => (s.includes("data-wd-at") ? block : null) };
-  const document = { ...el(), URL: "about:srcdoc", activeElement: null as object | null, head: el(), body: el(), documentElement: { classList: { remove() {}, toggle() {} } }, fonts: { addEventListener() {} }, createElement: el, getElementById: () => null, querySelectorAll: (s: string) => (s === "[data-wd-at]" ? [block] : []), addEventListener: hears };
-  const win = { document, webdeck: { mode: "present", index: 1, total: 2, go() {}, unfit: () => [] }, addEventListener() {}, requestAnimationFrame() {}, getSelection: () => null };
+  const document = { ...el(), URL: "about:srcdoc", activeElement: null as object | null, head: el(), body: el(), documentElement: { classList: { remove() {}, toggle() {} } }, fonts: { addEventListener() {} }, createElement: el, getElementById: () => null, querySelectorAll: (s: string) => (s === "[data-wd-at]" ? [block] : []), addEventListener: hear(on) };
+  const win = { document, webdeck: { mode: "present", index: 1, total: 2, go() {}, unfit: () => [] }, addEventListener: hear(overAll), requestAnimationFrame() {}, getSelection: () => null };
   const say = (type: string, more: object = {}) => on.get(type)?.forEach((f) => f({ target: block, relatedTarget: null, ...more }));
   return {
     win, document,
+    /** A finger comes down on the title; the caret is there only when it has gone up. */
+    touched: () => overAll.get("pointerdown")!.forEach((f) => f({ target: block, pointerType: "touch" })),
     enter: () => { document.activeElement = block; say("focusin"); },
     leave: () => { document.activeElement = null; say("focusout"); },
     puts: (text: string) => { words.textContent = text; say("input", { inputType: "insertText", isComposing: false }); },
@@ -120,6 +122,28 @@ at("a letter in the box goes on top of a colleague's words that came before the 
   const box = tab.slideBox(), drawn = box.props.onChange!;
   await colleague(tab, deck("Oak", "Sixty days"));
   await tab.does(() => drawn({ target: Object.assign(box, { value: "# Oak table\n\nFirst words", selectionStart: 11 }), nativeEvent: { inputType: "insertText", data: "e", isComposing: false } }));
+  await says(tab, "Saved");
+  assert.equal(await saved(), deck("Oak table", "Sixty days"));
+});
+
+at("the page of the letters before the last is not loaded when the person leaves right after that one", async () => {
+  const { tab, page, stays, frames } = await typing();
+  await tab.does(() => page.puts("Oak tab"));
+  await tab.does(() => { page.puts("Oak table"); page.leave(); });
+  assert.ok(stays() && frames() === 1, "the page without the last letters was loaded");
+});
+
+for (const [how, begins] of [["the caret", "enter"], ["a finger", "touched"]] as const) at(`a page that is ready just after ${how} came into the text does not take it away`, async () => {
+  const { tab, page, loads, stays, frames } = await typing();
+  await tab.does(page.leave);
+  await colleague(tab, deck("Oak", "Sixty days"));
+  await tab.does(() => wait(200));
+  assert.equal(frames(), 2, "a page with the colleague's words is on its way");
+  await tab.does(page[begins]);
+  await loads("Oak", deck("Oak", "Sixty days"));
+  assert.ok(stays(), "the page was taken away");
+  await tab.does(page.enter);
+  await tab.does(() => page.puts("Oak table"));
   await says(tab, "Saved");
   assert.equal(await saved(), deck("Oak table", "Sixty days"));
 });
