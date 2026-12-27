@@ -256,14 +256,15 @@ export async function unfinished(browser: Browser): Promise<string[]> {
       await page.frames()[1].evaluate("count()"); await page.waitForTimeout(2000);
       await page.waitForTimeout(1800); is("a number that has counted up", (await now(page)).all.includes("48250"), true); await page.close(); },
   ].map((f) => f());
-  jobs.push(async () => { // the reader asks for other words of the same length
-    const page = await openFree(browser, page_(`<button onclick="plan.textContent='Yearly, 90 euros'">Yearly</button><p id="plan">Monthly, 9 euros</p>${ps(5)}`)); await told(page); await page.frames()[1].locator("button").click(); await page.waitForTimeout(80); const got = await now(page);
-    is("just asked for, on the paper", got.all.includes("90euros"), true); is("just asked for, the line", got.line, true); await page.close(); });
-  jobs.push(async () => { // the reader is where they were, on the page and in a part that scrolls. In the Chrome that people have, nothing is scrolled any more when the page hears of the printing, and the small browser does not do that: here it is done by hand, in the same order
+  jobs.push(async () => { // the reader asks for other words of the same length, and some of them take a while
+    const page = await openFree(browser, page_(`<button onclick="plan.textContent='Yearly, 90 euros';setTimeout(function(){total.textContent='Together 90 euros'},1500)">Yearly</button><p id="plan">Monthly, 9 euros</p><p id="total">Together 9 euros..</p>${ps(5)}`)); await told(page);
+    await page.frames()[1].locator("button").click(); const at = Date.now(); await page.waitForTimeout(80); const got = await now(page); is("just asked for, on the paper", got.all.includes("Yearly,90"), true); is("just asked for, the line", got.line, true);
+    await page.waitForTimeout(at + 1600 - Date.now()); const late = await now(page); is("come 1.5 s later, on the paper", late.all.includes("Together90"), true); is("come 1.5 s later, the line", late.line, true); await page.close(); });
+  jobs.push(async () => { // the reader is where they were, on the page and in a part that scrolls. In the Chrome that people have, nothing is scrolled any more when the page hears of the printing, and the small browser does not do that: here it is done by hand, in the same order, with the page high again a little later
     const page = await openFree(browser, page_(`<div id="box" style="height:200px;overflow:auto">${ps(30)}</div>${ps(60)}`)), at = () => page.frames()[1].evaluate(() => [Math.round(scrollY), document.getElementById("box")!.scrollTop].join()); await told(page);
     await page.frames()[1].evaluate(() => { scrollTo(0, 900); document.getElementById("box")!.scrollTop = 300; }); await page.waitForTimeout(300); is("where the reader was", await at(), "900,300");
-    await page.frames()[1].evaluate(() => { scrollTo(0, 0); document.getElementById("box")!.scrollTop = 0; dispatchEvent(new Event("beforeprint")); dispatchEvent(new Event("afterprint")); });
-    await page.waitForTimeout(200); is("where the reader is after printing", await at(), "900,300"); await page.close(); });
+    await page.frames()[1].evaluate(() => { document.body.style.display = "none"; scrollTo(0, 0); dispatchEvent(new Event("beforeprint")); dispatchEvent(new Event("afterprint")); setTimeout(() => { document.body.style.display = ""; document.getElementById("box")!.scrollTop = 0; }, 150); });
+    await page.waitForTimeout(500); is("where the reader is after printing", await at(), "900,300"); await page.close(); });
   jobs.push(async () => { // a page that grows all the time: what is on it is on the paper, or the paper says that something is not
     const page = await openFree(browser, page_(`${mark()}<ul></ul><script>var n=5000;setInterval(function(){document.querySelector("ul").insertAdjacentHTML("beforeend","<li>w"+n+++"; more</li>")},250)</script>`)); await page.waitForTimeout(2500);
     for (let i = 0; i < 12; i++) { const before = marks(await page.frames()[1].evaluate(() => document.querySelector("ul")!.textContent!)), got = await now(page); if (!got.line) { is(`a page that grows, print ${i}, lost without a word`, before.filter((w) => !got.marks.includes(w)), []); } await page.waitForTimeout(130); }

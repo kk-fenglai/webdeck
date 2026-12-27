@@ -402,11 +402,11 @@ clearTimeout(timer);due=at;timer=setTimeout(function(){timer=0;if(document.hidde
 addEventListener("visibilitychange",function(){if(!document.hidden&&dirty)remake()},true);
 function lacks(){missed=fresh=true;if(!behind){behind=true;if(ready)tell()}}
 // What was there before, and what is there now, of one part of the page. The copy lacks what is added. One thing in the place of another is none of that, unless
-// it is much more or the reader has just asked for it: it is copied soon, and where only the figures change, as in a clock, less and less often.
+// it is much more or the reader has just asked for it, and an answer can take a while: it is copied soon, and where only the figures change, as in a clock, less and less often.
 function changed(e,was,is){
 if(was===is)return;
 var known=moves.has(e);moves.add(e);
-if(!was.trim()?is.trim().length>2:is.length>was.length+300||is&&performance.now()-acted<200)return lacks();
+if(!was.trim()?is.trim().length>2:is.length>was.length+300||is&&performance.now()-acted<(known?200:3000))return lacks();
 if(!known&&Date.now()-rested>1000)wait=300;
 if(!known||was.replace(/\d/g,"")!==is.replace(/\d/g,""))fresh=true
 }
@@ -447,7 +447,12 @@ function act(e){if(!/^(Control|Meta)$/.test(e.key)&&!(e.type==="keydown"&&(e.ctr
 (function(first){${REACHED}})(reached);
 // On paper the frame is as high as the copy, so nothing in it is scrolled any more, and that is so before the browser says that it prints: the places are kept while the reader scrolls.
 addEventListener("scroll",function(e){var x=e.target===document?document.scrollingElement:e.target;if(x&&!phone)x.scrollTop||x.scrollLeft?places.set(x,[x.scrollLeft,x.scrollTop]):places.delete(x)},true);
-addEventListener("beforeprint",function(){var was=Array.from(places);addEventListener("afterprint",function(){setTimeout(function(){was.forEach(function(p){p[0].scrollTo({left:p[1][0],top:p[1][1],behavior:"instant"})})})},{once:true})});
+// Afterwards it can take a moment until the frame has its own height again.
+addEventListener("beforeprint",function(){
+var was=Array.from(places),tries=0;
+function back(){was.forEach(function(p){p[0].scrollTo({left:p[1][0],top:p[1][1],behavior:"instant"})});if(was.some(function(p){return p[1][1]&&!p[0].scrollTop})&&tries++<40)setTimeout(back,50)}
+addEventListener("afterprint",function(){setTimeout(back)},{once:true})
+});
 function opened(){if(open)return;open=true;window.requestIdleCallback?requestIdleCallback(make,{timeout:1000}):setTimeout(make)}
 // Not the fonts alone: they are not ready before all has loaded
 setTimeout(opened,${PATIENCE});
