@@ -93,7 +93,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     ResizeObserver: class { observe() {} disconnect() {} }, IntersectionObserver: class { observe() {} unobserve() {} disconnect() {} },
     // everything a page's window shares with this process, such as timers and encodeURIComponent, is found further up
     window: Object.assign(Object.create(globalThis), { document: doc, location, history, innerWidth: 1366, HTMLIFrameElement: class {},
-      addEventListener: (type: string, f: Handler) => void listeners.set(type, (listeners.get(type) ?? new Set()).add(f)), removeEventListener: (type: string, f: Handler) => void listeners.get(type)?.delete(f), getSelection: () => null,
+      addEventListener: (type: string, f: Handler) => void listeners.set(type, (listeners.get(type) ?? new Set()).add(f)), removeEventListener: (type: string, f: Handler) => void listeners.get(type)?.delete(f), dispatchEvent: (e: Event) => { [...(listeners.get(e.type) ?? [])].forEach((f) => f(e)); return true; }, getSelection: () => null,
       confirm: (q: string) => { asked.push(q); return replies.shift() ?? false; }, alert: (a: string) => void alerts.push(a) }),
     fetch: async (url: string, init?: RequestInit) => {
       if (url.endsWith("/lock")) return Response.json({ state: "free", versionId: project.versionId });
