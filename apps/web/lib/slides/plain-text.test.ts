@@ -75,6 +75,19 @@ const shown = (markdown: string, page: { for: "readers" } | { for: "studio"; edi
   const slides = html.slice(html.indexOf(">", html.indexOf("<main")) + 1, html.indexOf("</main>"));
   return flat(decodeEntities(slides.replace(/<aside class="notes">[\s\S]*?<\/aside>/g, "").replace(/<[^>]+>/g, "")));
 };
+/** What each writing looks like in the box: nothing is added where it is shown as it is, then a backslash, and only for the slides' own marks a number. */
+const IN_THE_BOX: Record<string, string> = {
+  "见 [1] 和 [附件]": "见 [1] 和 [附件]", "[ ] 待办": "[ ] 待办", "[[附件]]": "[[附件]]", "{{total}}": "{{total}}", "{{value: 3}}": "{{value: 3}}",
+  "安全帽，型号 <A1>": "安全帽，型号 <A1>", "温度 < 30": "温度 < 30", "a<b": "a<b", "10*20*30 cm，3~5 天，8~10 人": "10*20*30 cm，3~5 天，8~10 人", "AT&T，C:\\temp": "AT&T，C:\\temp",
+  "https://example.com/a_b?x=1&y=2": "https://example.com/a_b?x=1&y=2", "[[见 www.example.com/a_b*": "[[见 www.example.com/a_b*",
+  "[1]: 说明": "[1\\]: 说明", "[1](附件)": "[1\\](附件)", "<b>粗</b>": "\\<b>粗\\</b>", "王经理 <wang@example.com>": "王经理 \\<wang@example.com>", "A&lt;5": "A\\&lt;5",
+  "价格*不含税，运费*另计": "价格*不含税，运费\\*另计", "1. 约 3~5 个，10*20 cm": "1\\. 约 3~5 个，10*20 cm", "- <A1> [1]": "\\- <A1> [1]", "> 3": "\\> 3", "???": "\\???",
+  "<!-- 注释 -->": "<\\!-- 注释 -->", "<!-- .class: cover -->": "<\\!-- .class: cover -->", "<!-- steps -->": "<\\!-- steps -->",
+  "[[待补充: 名字]]": "&#91;[待补充: 名字]]", "[[TODO: a]]": "&#91;[TODO: a]]", "[[To confirm: a]]": "&#91;[To confirm: a]]",
+  "{{src: 表.xlsx}}": "&#123;{src: 表.xlsx}}", "{{v:total}}": "&#123;{v:total}}", "{{chart：a}}": "&#123;{chart：a}}",
+  "https://example.com/?a=1&amp;b=2": "https://example.com/?a=1&amp;amp;b=2",
+};
+
 const everyCharacter = (text: string, want = flat(text)) => {
   // the way it goes into the slides
   const { markdown } = typeText("", null, 0, plainMarkdown(text));
@@ -83,6 +96,27 @@ const everyCharacter = (text: string, want = flat(text)) => {
 };
 
 for (const [name, text] of Object.entries(TEXTS)) test(`every character of ${name} is shown`, () => everyCharacter(text));
+
+for (const [text, box] of Object.entries(IN_THE_BOX)) test(`in the box: ${text}`, () => {
+  assert.equal(plainMarkdown(text), box);
+  everyCharacter(text);
+});
+
+test("what stands on one line is not read together with the next", () => {
+  for (const text of ["1. 说明 <!--\n.class: cover\n-->", "说明 {{src: 表\n一}} 完", "说明 [[待补充: 表\n一]] 完", "[1]\n[1]: 说明"]) everyCharacter(text);
+});
+
+test("signs that stand right behind an address are kept", () => {
+  for (const text of ["www.example.com/a_b</p>&lt;", "https://example.com/a&amp;{{src:", "*www.example.com/a_b*</b>"]) everyCharacter(text);
+});
+
+test("lines with nothing to see on them make no paragraph", () => {
+  assert.equal(plainMarkdown("一\n\n \u200b\n　\n二\u200b"), "一\n\n二");
+});
+
+test("a line of nothing but signs is not tried sign by sign", () => {
+  assert.equal(plainMarkdown("<b>".repeat(100)), "\\<b>".repeat(100));
+});
 
 test("a line that says only --- parts two slides, wherever it stands, and nothing else is lost by it", () => {
   const text = "---\ntitle: 一月\n---\n第一页\n--- \n1. 第二页\n----";
@@ -97,9 +131,10 @@ test("only text whose first line is a heading is taken for Markdown and left as 
 });
 
 test("random plain text keeps every character", () => {
-  const BITS = ["*", "**", "_", "~", "~~", "`", "```", "---", "???", "<", ">", "<!--", "-->", "<b>", "</p>", "&", "&amp;", "&lt;", "[", "]", "[[待补充: ", "]]", "{{v:a", "{{src:", "{{", "}}", "|", "\\", "#", "# ", "1. ", "1)", "- ", "+ ", "=", " ", "  ", "\t", "\u3000", "\n", "\n", "\n\n", "：", "。", "28,000", "3~5", "a@example.com", "中文字", "Word", "😀", "!", "](", ")", "(", "\"", "'", "^", ":", "."];
-  let seed = 7;
-  const random = (n: number) => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return (seed >> 8) % n; };
+  const BITS = ["*", "**", "_", "~", "~~", "`", "```", "---", "???", "<", ">", "<!--", "-->", "<!-- steps -->", ".class: a", "<b>", "</p>", "<A1>", "< 30", "a<b", "&", "&amp;", "&lt;", "[", "]", "[1]", "[附件]", "[[附件]]", "[[待补充: ", "[[TODO", "[[To confirm", "]]", "{{v:a", "{{src:", "{{chart:a}}", "{{total}}", "{{", "}}", "|", "\\", "#", "# ", "1. ", "1)", "- ", "+ ", "=", " ", "  ", "\t", "\u3000", "\n", "\n", "\n\n", "：", "。", "28,000", "3~5", "10*20", "a@example.com", "www.example.com/a_b", "https://example.com/a?x=1&y=2", "中文字", "Word", "😀", "!", "](", ")", "(", "\"", "'", "^", ":", "."];
+  // mulberry32, always from the same start
+  let state = 7;
+  const random = (n: number) => { state = (state + 0x6d2b79f5) | 0; let t = Math.imul(state ^ (state >>> 15), 1 | state); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n; };
   for (let i = 0; i < 4000; i++) {
     const text = Array.from({ length: 1 + random(30) }, () => BITS[random(BITS.length)]).join("");
     const said = flat(text.split("\n").filter((line) => !/^---\s*$/.test(line)).join(""));

@@ -121,14 +121,26 @@ at("plain text pasted onto an empty slide keeps its characters; into a slide wit
   const s = await sits();
   await s.write();
   assert.ok(await s.paste(PLAIN));
-  const first = "价格\\*不含税，运费\\*另计\n\n1\\. 10\\*20 cm\n\n\\# 3 号仓库";
+  const first = "价格*不含税，运费\\*另计\n\n1\\. 10*20 cm\n\n\\# 3 号仓库";
   assert.equal(s.value(), first);
   assert.equal(await s.paste("*一*"), false);
   await s.tab.press(WORDS.zh.more);
   assert.ok(await s.paste("*二*"));
   await s.tab.press(WORDS.zh.more);
   await s.paste("# 三\n\n**粗**");
-  await s.stored(`${first}*一*\n\n---\n\n\\*二\\*\n\n---\n\n# 三\n\n**粗**\n`);
+  await s.stored(`${first}*一*\n\n---\n\n*二\\*\n\n---\n\n# 三\n\n**粗**\n`);
+});
+
+at("pasted text is changed in the box, undone and redone like any other", async () => {
+  const s = await sits();
+  await s.write();
+  await s.paste("1. [[待补充: 名字]]\n<A1> 10*20");
+  const pasted = "1\\. &#91;[待补充: 名字]]\n\n<A1> 10*20";
+  assert.equal(s.value(), pasted);
+  await s.types(" cm");
+  await s.stored(`${pasted} cm\n`);
+  for (const [again, want] of [[false, pasted], [false, ""], [true, pasted], [true, `${pasted} cm`]] as const) { await s.key("z", again); assert.equal(s.value(), want); }
+  await s.stored(`${pasted} cm\n`);
 });
 
 at("a paste over selected text, or into a box that cannot be written in, is left to the browser", async () => {
@@ -142,7 +154,7 @@ at("a paste between two slides selects the slide it made", async () => {
   const s = await sits("zh", { markdown: "# 甲\n\n---\n\n# 乙\n", search: "?tab=text" });
   await s.types("。\n\n---\n\n\n\n---\n\n# 丙");
   await s.paste("*中*", "# 甲。\n\n---\n\n".length);
-  await s.stored("# 甲。\n\n---\n\n\\*中\\*\n\n---\n\n# 丙\n\n---\n\n# 乙\n");
+  await s.stored("# 甲。\n\n---\n\n*中\\*\n\n---\n\n# 丙\n\n---\n\n# 乙\n");
   assert.equal(s.tab.preview().current, 1);
 });
 
