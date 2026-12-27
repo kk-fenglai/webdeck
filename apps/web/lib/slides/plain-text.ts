@@ -18,8 +18,9 @@ const unmarked = (line: string) => line
 const flat = (text: string) => text.replace(/\s/g, "");
 function shows(markdown: string, line: string): boolean {
   const { html } = buildDeck(markdown, { for: "readers", themeCss: () => "" });
-  const slide = html.slice(html.indexOf(">", html.indexOf("<section")) + 1, html.indexOf("</main>"));
-  return flat(decodeEntities(slide.replace(/<[^>]+>/g, ""))) === flat(line);
+  const text = html.slice(html.indexOf(">", html.indexOf("<section")) + 1, html.indexOf("</main>")).replace(/<[^>]+>/g, "");
+  // a browser shows a sign for many more names, such as "&copy;", than decodeEntities knows
+  return !/&(?!(?:amp|lt|gt|quot);)[A-Za-z]\w*;/.test(text) && flat(decodeEntities(text)) === flat(line);
 }
 
 /** One line as Markdown that shows every character of it, with as few signs added as that takes. */
