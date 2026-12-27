@@ -261,7 +261,8 @@ each(from.attributes,function(a){if(to.getAttribute(a.name)!==a.value)to.setAttr
 }
 addEventListener("message",function(e){
 if(e.source!==parent||!e.data||typeof e.data.html!=="string")return;
-var next=new DOMParser().parseFromString(e.data.html,"text/html"),have=new Map(),swaps=[];
+var next=document.implementation.createHTMLDocument(""),have=new Map(),swaps=[];
+next.open();next.write(e.data.html);next.close();
 each(next.querySelectorAll("script,noscript"),function(x){x.remove()});
 each(document.images,function(i){var p=picture(i),k=shows(p);if(have.has(k))have.get(k).push(p);else have.set(k,[p])});
 each(Array.prototype.slice.call(next.images),function(i){

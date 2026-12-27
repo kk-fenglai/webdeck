@@ -10,7 +10,7 @@ const CLOCK = doc(`<p>It is <b id="c">12:00:00</b></p>${ps(60)}<script>var n=0;s
 type Case = { html: string; marks: number; pics?: number; device?: object; before?: (p: Page) => Promise<unknown>; has?: string; /** The line has to be there, must not, or either. */ line: boolean; whole: boolean };
 const settle = (ms: number) => () => wait(ms);
 const CASES: Record<string, Case> = {
-  "50 parts that come 2.6 s after loading, printed 1 s later": { html: doc(`<p>INITIAL</p><script>setTimeout(function(){document.body.innerHTML=${JSON.stringify(ps(50))}},2600)</script>`), marks: 50, before: async (p) => { await p.frames()[1].waitForFunction(() => document.body.textContent!.includes("MARK049Z")).catch(async () => { for (let i = 0; i < 60 && !(await p.frames()[1].evaluate(() => document.body.textContent!.includes("MARK049Z"))); i++) await wait(100); }); await wait(1000); }, line: false, whole: true },
+  "50 parts that come 2.6 s after loading, printed 1 s later": { html: doc(`<p>INITIAL</p><script>setTimeout(function(){document.body.innerHTML=${JSON.stringify(ps(50))}},2600)</script>`), marks: 50, before: async (p) => { for (let i = 0; i < 200 && (await p.frames()[1].evaluate(() => document.querySelectorAll("p").length)) < 50; i++) await wait(50); await wait(1000); }, line: false, whole: true },
   "typed and printed at once": { html: doc(`<input id="field">${ps(35)}`), marks: 35, has: "NEWVALUE", before: async (p) => { await wait(2000); await p.frames()[1].locator("#field").fill("NEWVALUE"); }, line: true, whole: false },
   "typed and printed after 1.5 s": { html: doc(`<input id="field">${ps(35)}`), marks: 35, has: "NEWVALUE", before: async (p) => { await wait(2000); await p.frames()[1].locator("#field").fill("NEWVALUE"); await wait(1500); }, line: false, whole: true },
   "printed as soon as it has loaded": { html: doc(ps(100) + `<img src="/slow" width="1" height="1">`), marks: 100, line: true, whole: false },
@@ -18,7 +18,7 @@ const CASES: Record<string, Case> = {
   "six pictures on a computer used with a finger": { html: six, marks: 30, pics: 6, device: TOUCH, before: settle(3000), line: false, whole: true },
   "a table of 4000 pixels": { html: wide(4000, 20), marks: 20, before: settle(2000), line: false, whole: true },
   "a table of 8000 pixels": { html: wide(8000, 40), marks: 40, before: settle(2000), line: false, whole: true },
-  "a table of 20000 pixels": { html: wide(20000, 100, 40), marks: 100, before: settle(2000), line: false, whole: true },
+  "a table of 20000 pixels": { html: wide(20000, 100, 60), marks: 100, before: settle(2000), line: false, whole: true },
   "a clock": { html: CLOCK, marks: 60, before: settle(6000), line: false, whole: true },
   "a picture that never answers, after 13 s": { html: doc(ps(60) + `<img src="/never">`), marks: 60, before: settle(13000), line: false, whole: true },
   "a broken picture": { html: doc(ps(60) + `<img src="/broken">`), marks: 60, before: settle(2500), line: false, whole: true },
