@@ -116,7 +116,7 @@ function NewProjectForm({ space, initialKind, onClose }: { space: string; initia
           {KINDS.map((k) => (
             <div key={k.kind} className={`col-start-1 row-start-1 ${kind === k.kind ? "" : "invisible"}`}>
               <p id={`new-${k.kind}`}>{t(k.note)}</p>
-              {k.kind === "page" && <Link href="/pages/import" onClick={onClose} className="mt-1 inline-block underline-offset-4 hover:underline">{t("已有做好的网页？粘贴或上传")}</Link>}
+              {k.kind === "page" && <Link href="/pages/import" onClick={onClose} className="link mt-1 inline-block">{t("已有做好的网页？粘贴或上传")}</Link>}
             </div>
           ))}
         </div>

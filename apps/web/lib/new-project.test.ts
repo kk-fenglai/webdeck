@@ -143,6 +143,7 @@ test("the way to a finished page leads there and closes the window", async () =>
   await s.open();
   await s.choose("Free page");
   assert.equal(s.link(IMPORT).props.href, "/pages/import");
+  assert.match(String(s.link(IMPORT).props.className), /(^| )link( |$)/, "underlined: it stands right under plain words of the same grey");
   const click = s.link(IMPORT).props.onClick as (e: object) => void;
   await s.tab.does(() => click({ defaultPrevented: true, preventDefault() {}, currentTarget: s.link(IMPORT), nativeEvent: {} }));
   assert.equal(s.tab.window(), null);
