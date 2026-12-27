@@ -6,12 +6,12 @@ import { requireAdmin } from "@/lib/tenant";
 import { InSpace } from "@/components/shell/in-space";
 import { getI18n } from "@/lib/i18n/server";
 import { LEVEL_NAMES, LEVELS } from "@/lib/slides/sharing";
-import { DEFAULT_DOC_DEFAULTS } from "@/lib/slides/permissions-core";
 import { FormCheck, FormInput, FormSelect, SaveButton, SaveForm } from "@/components/save-form";
 import { departmentFields, docDefaultFields, spaceFields } from "@/lib/form-fields";
 import { saveDocDefaults } from "../actions";
 import { addDepartment, archiveDepartment, saveDepartment, saveSpaceSettings, setDepartmentMember } from "./actions";
 import { LevelNote } from "./level-note";
+import { DEFAULT_DOC_DEFAULTS } from "@/lib/slides/permissions-core";
 
 export async function generateMetadata() { return { title: (await getI18n()).t("部门与汇报权限") }; }
 export const dynamic = "force-dynamic";

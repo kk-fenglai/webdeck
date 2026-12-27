@@ -4,10 +4,11 @@ import { Share2 } from "lucide-react";
 import { useLang, useT } from "@/components/i18n";
 import { Dialog } from "@/components/studio/dialog";
 import { can } from "@/lib/slides/permissions-core";
-import { grantableLevels, LEVEL_NAMES, levelSays, type InheritedRow } from "@/lib/slides/sharing";
+import { grantableLevels, LEVEL_NAMES, type InheritedRow } from "@/lib/slides/sharing";
 import type { DocDefaults, Level, SpaceSettings } from "@/lib/slides/types";
 import { grant, loadShare, revoke, searchCollaborators, setVisibility, type ActionResult, type Principal, type ShareState, type Visibility } from "@/app/(admin)/slides/actions";
 import { sentence, type Message } from "@/lib/i18n/errors";
+import { levelSays } from "@/lib/slides/sharing";
 
 export type ReportAccess = { level: Level | null; docDefaults: DocDefaults; space: SpaceSettings | null };
 
