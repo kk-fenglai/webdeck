@@ -117,7 +117,7 @@ test("two cards of one model both go to the AI, and a price counts only for the 
   await db.update(productCards).set({ approved: true });
   const { cards } = selectCards(await loadApprovedCards("org"), { message: "写 K-200 的报价", context: "", cited: [] });
   assert.deepEqual(cards.map((c) => c.priceRange!.value).sort(), ["1100", "1180"]);
-  const cite = (cardId: string, value: number) => validateValues([{ key: "p", label: "价格", value, source: { kind: "card", cardId, field: "priceRange" } }], [], "", cards);
+  const cite = (cardId: string, value: number) => validateValues([{ key: "p", label: "价格", value, source: { kind: "card", cardId, field: "priceRange" }, edited: null }], [], "", cards);
   for (const card of cards) for (const price of [1100, 1180]) {
     const own = card.priceRange!.value === String(price), { values, dropped } = cite(card.id, price);
     assert.deepEqual([values.length, dropped.map((d) => d.reason.code)], own ? [1, []] : [0, ["value.notOnCard"]]);

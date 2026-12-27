@@ -20,7 +20,7 @@ const PEOPLE = ["admin", "uploader", "colleague", "left", "outsider", "alone"];
 before(async () => {
   await migrated();
   [actions, knowledge, departmentsPage] = await Promise.all([import("../app/(admin)/knowledge/actions"), import("../app/(admin)/knowledge/page"), import("../app/(admin)/settings/departments/page")]);
-  await db.insert(users).values(PEOPLE.map((id) => ({ id, email: `${id}@example.com`, lang: "zh" })));
+  await db.insert(users).values(PEOPLE.map((id) => ({ id, email: `${id}@example.com`, lang: "zh" as const })));
   await db.insert(orgs).values([{ id: "org", name: "示例公司", slug: "org" }, { id: "other", name: "别的公司", slug: "other" }]);
   await db.insert(members).values([
     { orgId: "org", userId: "admin", role: "admin" }, { orgId: "org", userId: "uploader", role: "rep" }, { orgId: "org", userId: "colleague", role: "rep" },
@@ -37,9 +37,9 @@ function all(node: ReactNode, is: (e: El) => boolean): El[] {
   if (!isValidElement<Props>(node)) return [];
   return [...(is(node) ? [node] : []), ...all(node.props.children, is)];
 }
-const router = createElement.bind(null, AppRouterContext.Provider, { value: { refresh() {} } as unknown as AppRouterInstance });
-const html = (node: ReactNode) => renderToStaticMarkup(router(node));
-const words = (node: ReactNode) => html(node).replace(/<script.*?<\/script>|<[^>]+>/gs, "");
+const router = { refresh() {} } as unknown as AppRouterInstance;
+const html = (node: ReactNode) => renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: router }, node));
+const words = (node: ReactNode) => html(node).replace(/<script[^]*?<\/script>|<[^>]+>/g, "");
 
 const open = async (who: string, tab: string) => (await actAs(who, () => knowledge.default({ searchParams: Promise.resolve({ tab }) }))).value!;
 const hidden = (node: ReactNode) => Object.fromEntries(all(node, (e) => e.type === "input" && e.props.type === "hidden").map((e) => [String(e.props.name), String(e.props.value)]));
@@ -129,7 +129,7 @@ test("in a personal space its person deletes everything, also what has no upload
 
 test("saving and deleting a card stand at opposite ends of their row", async () => {
   await addCard();
-  const row = html(await open("admin", "cards")).match(/<div class="([^"]*)">(?:(?!<\/?div).)*保存(?:(?!<\/?div).)*删除卡片/s);
+  const row = html(await open("admin", "cards")).match(/<div class="([^"]*)">(?:(?!<\/?div)[^])*保存(?:(?!<\/?div)[^])*删除卡片/);
   assert.match(row![1], /\bjustify-between\b/);
 });
 
@@ -173,6 +173,14 @@ test("a card that got internal details after the page was opened is not approved
   await db.update(productCards).set({ specs: { 成本: { value: "9" } } }).where(eq(productCards.id, id));
   await button(page, "全部标为已审核")!.click("admin");
   assert.deepEqual(await approved(), ["PLAIN"]);
+});
+
+test("a card someone else approved after the page was opened stays approved by them", async () => {
+  const id = await addCard(WHOLE);
+  const page = await open("admin", "cards");
+  await db.update(productCards).set({ approved: true, approvedBy: "uploader" }).where(eq(productCards.id, id));
+  await button(page, "全部标为已审核")!.click("admin");
+  assert.equal((await db.select().from(productCards))[0].approvedBy, "uploader");
 });
 
 test("a request to approve all that names no cards approves none and says the page is old", async () => {
