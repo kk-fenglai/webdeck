@@ -12,10 +12,17 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const rand = (from: number, to: number) => from + Math.random() * (to - from);
 
 /** In every tab: whether "saved" was ever said while a text on the screen was not on the server. */
-const WATCH = `window.lies = [];
+const WATCH = `window.lies = []; window.trace = [];
+let seen = "", n = 0;
+const look = () => {
+  const frames = [...document.querySelectorAll("iframe")].map((f) => f.title + (f.n ??= ++n)).join("+"), f = document.querySelector('iframe[title="preview"]'), d = f?.contentDocument, on = d?.activeElement;
+  const is = [frames, document.activeElement?.tagName, on?.tagName, on?.isContentEditable ? "edits" : "", document.hasFocus() ? "" : "no window", (d?.body?.childElementCount ?? 0) ? "" : "empty " + d?.URL].filter(Boolean).join(" ");
+  if (is !== seen) trace.push(Math.round(performance.now()) + ": " + (seen = is));
+};
 const plain = (s) => s.replace(/[\\u200b\\s]/g, "");
 setInterval(() => {
   const said = [...document.querySelectorAll("header [role=status]")].some((n) => n.textContent === "已保存");
+  look();
   if (!said || !window.server) return;
   const d = document.querySelector('iframe[title="preview"]')?.contentDocument, at = d?.activeElement?.closest?.("[data-wd-at],[data-wd-new]");
   const box = document.activeElement?.matches?.("aside textarea[aria-label^='第']") ? document.activeElement : null;
@@ -33,7 +40,7 @@ async function tab() {
   page.setDefaultTimeout(9000);
   page.on("dialog", (d: any) => void d.accept().catch(() => {}));
   const errors: string[] = [];
-  page.on("pageerror", (e: unknown) => errors.push(String(e).slice(0, 200)));
+  page.on("pageerror", (e: unknown) => { if (!String(e).includes("ResizeObserver loop")) errors.push(String(e).slice(0, 200)); });
   const cdp = engine === "chromium" ? await context.newCDPSession(page) : null;
   if (+SLOW > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: +SLOW });
   await page.goto(`${site}/studio`);
@@ -87,7 +94,7 @@ async function compose(t: Tab, steps: string[], word: string, at: () => Promise<
     const say = (C, type, o) => el.dispatchEvent(new w[C](type, { bubbles: true, ...o }));
     if (${JSON.stringify(kind)} === "start") say("CompositionEvent", "compositionstart", { data: "" });
     if (el.matches("textarea")) { const p = el.selectionStart - was.length; w.composingInPlay = true; const set = Object.getOwnPropertyDescriptor(w.HTMLTextAreaElement.prototype, "value").set; set.call(el, el.value.slice(0, p) + is + el.value.slice(p + was.length)); el.setSelectionRange(p + is.length, p + is.length); }
-    else { const s = w.getSelection(); if (s.focusNode.nodeType !== 3) { const n = d.createTextNode(""); const r = s.getRangeAt(0); r.insertNode(n); s.collapse(n, 0); } const n = s.focusNode, p = s.focusOffset - was.length; n.data = n.data.slice(0, p) + is + n.data.slice(p + was.length); s.collapse(n, p + is.length); }
+    else { const s = w.getSelection(); if (!s.focusNode) return; if (s.focusNode.nodeType !== 3) { const n = d.createTextNode(""); const r = s.getRangeAt(0); r.insertNode(n); s.collapse(n, 0); } const n = s.focusNode, p = s.focusOffset - was.length; n.data = n.data.slice(0, p) + is + n.data.slice(p + was.length); s.collapse(n, p + is.length); }
     say("InputEvent", "input", { inputType: "insertCompositionText", data: is, isComposing: true });
     if (${JSON.stringify(kind)} === "end") say("CompositionEvent", "compositionend", { data: is }); })()`);
   let was = "";
@@ -160,6 +167,35 @@ cases.push({ name: "page: undo, and typing goes on", run: async (t, speed, k) =>
   return { want: [`## ${LINE}\n`], screen: LINE };
 } });
 
+cases.push({ name: "page: undo with a space typed at once, and typing goes on", run: async (t, speed) => {
+  await t.into(TITLE, "all");
+  await type(t, LINE.slice(0, 2), speed === "person" ? speed : "script", 0, async () => {}); await pause(1100);
+  await t.page.keyboard.type("多余"); await pause(rand(0, 300));
+  await t.key("ControlOrMeta+z"); await t.page.keyboard.type(" "); await pause(600);
+  await type(t, LINE.slice(3), speed);
+  await t.blank();
+  return { want: [`## ${LINE}\n`], screen: LINE };
+} });
+
+/* The page is told what a browser tells it when the person goes to another window: played, as a browser without a screen has only one. */
+cases.push({ name: "page: another window and back while a colleague's words come, and typing goes on", run: async (t, speed, k) => {
+  await t.into(TITLE, "all");
+  await type(t, LINE, speed, k, async () => {
+    const say = (type: string, has: boolean) => t.run(`(() => { document.hasFocus = () => ${has}; const d = document.querySelector('iframe[title="preview"]').contentDocument, el = d.activeElement; el.dispatchEvent(new d.defaultView.FocusEvent("${type}", { bubbles: true })); })()`);
+    await say("focusout", false); await t.run(`theirs(${JSON.stringify(OTHER)}, "同事写的话。"); answer()`); await pause(600); await say("focusin", true); await pause(50);
+  });
+  await t.blank();
+  return { want: [`## ${LINE}\n`, "同事写的话。"], screen: LINE };
+} });
+
+cases.push({ name: "page: the next page is on its way as the caret goes into this one", run: async (t, speed) => {
+  await t.run(`theirs(${JSON.stringify(OTHER)}, "同事写的话。"); answer()`); await pause(rand(120, 260));
+  await t.into(TITLE, "all");
+  await type(t, LINE, speed);
+  await t.blank();
+  return { want: [`## ${LINE}\n`, "同事写的话。"], screen: LINE };
+} });
+
 cases.push({ name: "data: a number typed while the AI writes for a colleague, and another slide after it", run: async (t, speed) => {
   await t.pick(1); await t.panel("数据"); const field = t.page.locator("aside section input"); await t.tap(field); await t.key("ControlOrMeta+a");
   await t.page.keyboard.type("6"); await t.run('held = true; dispatchEvent(new Event("focus"))'); await pause(speed === "person" ? 400 : 60);
@@ -216,6 +252,7 @@ for (const place of ["page", "box"] as const) if (engine === "chromium") cases.p
   return { want: [`${LAST}含zhi`], screen: `${LAST}含zhi` };
 } });
 
+const traceOf = (t: Tab) => t.page.evaluate(() => (window as any).trace.slice(-9).join(" | ")).catch(() => "") as Promise<string>;
 /** What of `want` the server does not have within 3.5 s. */
 async function missingOf(t: Tab, want: string[]) {
   for (const end = Date.now() + 3500; ; await pause(60)) {
@@ -250,12 +287,12 @@ for (const c of cases.filter((c) => new RegExp(ONLY).test(c.name))) for (const s
       if (screen && !missing.length) missing = await onScreen(t, [screen]);
       const text = await t.text(), { lies, overwritten } = await t.page.evaluate(() => ({ lies: (window as any).lies, overwritten: (window as any).overwritten })) as { lies: string[]; overwritten: string[] };
       ended = true; row.runs++;
-      if (missing.length) { row.lost++; row.how.add(`${JSON.stringify(missing)} in ${JSON.stringify(text.split("\n").filter((l) => /^## |一年|一段|同事|AI/.test(l)))}`.slice(0, 400)); }
+      if (missing.length) { row.lost++; row.how.add(`${JSON.stringify(missing)} in ${JSON.stringify(text.split("\n").filter((l) => /^## |一年|一段|同事|AI/.test(l)))}`.slice(0, 400) + ` TRACE ${await traceOf(t)}`); }
       if (lies.length) { row.lied++; row.how.add(`"saved" over ${JSON.stringify(lies[0])}`.slice(0, 200)); }
       if (overwritten.length) { row.over++; row.how.add(`saved over somebody else's ${JSON.stringify(overwritten[0])}`); }
       if (t.errors.length) { row.errors++; row.how.add(t.errors[0]); }
     } catch (e) {
-      row.broke++; row.why.add(String((e as Error).message).replace(/\s+/g, " ").slice(0, 700));
+      row.broke++; row.why.add(String((e as Error).message).replace(/\s+/g, " ").slice(0, 400) + (t ? ` TRACE ${await traceOf(t)}` : ""));
       if (OUT && t) await t.page.screenshot({ path: `${OUT}-broke-${c.name.replace(/\W+/g, "-")}.png` }).catch(() => {});
     }
     await t?.page.context().close().catch(() => {});

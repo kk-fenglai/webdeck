@@ -12,6 +12,9 @@ const PIECES = [
   ["no other page while the caret is in a block", PAGE, "const kept = !!busy && !edit?.replacing;", "const kept = false;", "page"],
   ["a page that is ready does not take the place of one typed in", PAGE, "const stays = busyNow.current &&", "const stays = false && busyNow.current &&", "page"],
   ["both of the last two", PAGE, [["const kept = !!busy && !edit?.replacing;", "const kept = false;"], ["const stays = busyNow.current &&", "const stays = false && busyNow.current &&"]], null, "page"],
+  ["a page is known as soon as it stands there", PAGE, "  useLayoutEffect(() => { click", "  useEffect(() => { click", "^box: (nothing|the text)", "webkit"],
+  ["the page stays from the moment it is touched", EDIT, "    tell(el);\n  }, true);", "  }, true);", "on its way|again just then"],
+  ["another window is no end of the typing", EDIT, "if (el && doc.activeElement === el && !win.parent.document.hasFocus()) return;", "", "another window"],
   ["undo changes the block with the caret", PAGE, "edited.current?.take(page.text, edit.source, html)", '("elsewhere" as string)', "undo"],
   ["take: nothing typed since is replaced", EDIT, 'if (md !== shown || composing) return "later";', "", "undo"],
   ["take: the space at the end stays", EDIT, "if (room &&", "if (false &&", "undo"],
@@ -27,7 +30,7 @@ const TESTS = ["typing-in-preview", "deck-editing", "studio-undo", "slides/merge
 const run = (cmd, args, env = {}) => spawnSync(cmd, args, { encoding: "utf8", env: { ...process.env, TSX_TSCONFIG_PATH: "apps/web/tsconfig.json", ...env }, maxBuffer: 1 << 26 });
 
 let wrong = 0;
-for (const [i, [name, file, from, to, only]] of PIECES.entries()) {
+for (const [i, [name, file, from, to, only, engine = "chromium"]] of PIECES.entries()) {
   if (i % of !== part) continue;
   const was = file && readFileSync(file, "utf8");
   if (file) {
@@ -38,7 +41,7 @@ for (const [i, [name, file, from, to, only]] of PIECES.entries()) {
   const tests = run("node", ["--no-wasm-code-gc", "--import", "tsx", "--test", "--test-reporter=tap", ...TESTS]);
   const red = [...tests.stdout.matchAll(/^not ok \d+ - (.*)$/gm)].map((m) => m[1]);
   execFileSync("node", ["scripts/lost-words-walk/build.mjs", "/tmp/taken-out"], { stdio: "inherit" });
-  const walk = run("node", ["--import", "tsx", "scripts/lost-words-walk/walk.mts", "chromium", "desktop", "/tmp/taken-out"], { ONLY: only, RUNS: process.env.RUNS ?? "6", HUMAN: "0" });
+  const walk = run("node", ["--import", "tsx", "scripts/lost-words-walk/walk.mts", engine, "desktop", "/tmp/taken-out"], { ONLY: only, RUNS: process.env.RUNS ?? "6", HUMAN: "0" });
   if (file) writeFileSync(file, was);
   const fails = walk.stdout.split("\n").filter((l) => l.startsWith("FAIL"));
   const failed = red.length > 0 || fails.length > 0, ok = failed === !!file;

@@ -63,7 +63,7 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      matrix: { part: [0, 1, 2, 3, 4] }
+      matrix: { part: [0, 1, 2, 3, 4, 5, 6] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 0 }
@@ -71,9 +71,9 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci --no-audit --no-fund
       - run: |
-          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium webkit) > "$RUNNER_TEMP/browser.txt" 2>&1 || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
           node packages/deck/scripts/gen-runtime.mjs
-      - run: export $(cat scripts/lost-words-walk/counts) && RUNS=$TAKEN node scripts/lost-words-walk/mutate.mjs ${{ matrix.part }} 5
+      - run: export $(cat scripts/lost-words-walk/counts) && RUNS=$TAKEN node scripts/lost-words-walk/mutate.mjs ${{ matrix.part }} 7
 
   # The same steps as the check of a pull request, and the tests of this change on the code before it.
   check:
