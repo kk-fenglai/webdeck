@@ -143,6 +143,8 @@ export function usePageEditing(o: {
       }
     };
     window.addEventListener("message", hear);
+    // it may have been ready before anybody listened here
+    tellPage({ type: "wd:hello" });
     return () => window.removeEventListener("message", hear);
   }, [o.canEdit, edits, open, tellPage]);
 

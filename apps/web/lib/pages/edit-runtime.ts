@@ -6,7 +6,7 @@ import { RUN_MARK } from "./text-messages";
  * studio takes what it says as a hint only (text-messages.ts).
  *
  * To the studio: wd:words (what is under the pointer; `tapped` when it was pressed here), wd:no-words, wd:ready.
- * From it: wd:edit (whether editing is on), wd:look, wd:press, wd:wheel (all at a point), wd:put (new words of a run).
+ * From it: wd:hello (asks for wd:ready), wd:edit (whether editing is on), wd:look, wd:press, wd:wheel (all at a point), wd:put (new words of a run).
  */
 export const EDIT_RUNTIME = String.raw`(function(){
 var studio=parent.parent,on=false,over=false;
@@ -65,7 +65,8 @@ addEventListener("message",function(e){
 if(e.source!==studio)return;
 var d=e.data;
 if(!d)return;
-if(d.type==="wd:edit")on=d.on===true;
+if(d.type==="wd:hello")send({type:"wd:ready"});
+else if(d.type==="wd:edit")on=d.on===true;
 else if(d.type==="wd:look")look(document.elementFromPoint(d.x,d.y),d.x,d.y);
 else if(d.type==="wd:press")press(d.x,d.y);
 else if(d.type==="wd:wheel")wheel(d.x,d.y,d.dx,d.dy);
