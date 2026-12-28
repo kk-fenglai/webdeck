@@ -9,6 +9,7 @@ import { grantableLevels, LEVEL_NAMES, publishProblem, type InheritedRow } from 
 import type { DocDefaults, Level, SpaceSettings } from "@/lib/slides/types";
 import { grant, loadShare, revoke, searchCollaborators, setVisibility, type ActionResult, type Principal, type ShareState, type Visibility } from "@/app/(admin)/slides/actions";
 import { sentence, type Message } from "@/lib/i18n/errors";
+import { noAnswer } from "@/lib/no-answer";
 import { levelSays } from "@/lib/slides/sharing";
 
 export type ReportAccess = { level: Level | null; docDefaults: DocDefaults; space: SpaceSettings | null };
@@ -86,12 +87,11 @@ function ShareBody({ deckId, access, link }: { deckId: string; access: ReportAcc
   /** A choice that was there stays until the window is closed, also when what was `picked` leaves nobody to choose for. */
   const run = async (fn: () => Promise<ActionResult<ShareState>>, picked?: Visibility) => {
     setBusy(true);
-    setFailed(false);
     setError(null);
     try {
       const r = await fn();
       if (r.ok) setState((was) => ({ ...r.value, visibility: r.value.visibility ?? picked ?? was?.visibility ?? null })); else setError(r.error);
-    } catch { setFailed(true); } finally { setBusy(false); }
+    } catch (e) { setError(noAnswer(e, "step.unknown")); } finally { setBusy(false); }
   };
   const field = "h-9 rounded-full border border-line-strong bg-background px-3 text-sm outline-none disabled:opacity-45";
   const label = (r: InheritedRow) => ({
@@ -168,8 +168,7 @@ function ShareBody({ deckId, access, link }: { deckId: string; access: ReportAcc
             ))}
           </ul>
         )}
-        {failed && state && <p className="font-semibold">{t("没有保存，请重试")}</p>}
-        {error && <p className="font-semibold">{sentence(lang, error)}</p>}
+        {error && <p role="alert" className="font-semibold">{sentence(lang, error)}</p>}
       </section>
 
     </div>

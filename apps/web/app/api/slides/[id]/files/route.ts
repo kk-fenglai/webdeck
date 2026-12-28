@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { deckSources, knowledgeFiles } from "@/lib/db/schema";
-import { describeReadError } from "@/lib/errors";
+import { describeReadError, notSaved, type UserError } from "@/lib/errors";
 import { currentProject, currentUser } from "@/lib/tenant";
 import { requireLevel } from "@/lib/slides/permissions";
 import { chooseInternal, internalColumnsOf, type InternalColumns } from "@/lib/slides/internal-choice";
@@ -85,7 +85,10 @@ export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: stri
   if (m instanceof NextResponse) return m;
   const { fileId, deletes } = await req.json().catch(() => ({}));
   if (typeof fileId !== "string") return NextResponse.json({ error: "bad request" }, { status: 400 });
-  const removed = await removeFile(m.deck.id, fileId, typeof deletes === "boolean" ? deletes : null);
+  let removed: Awaited<ReturnType<typeof removeFile>>;
+  try {
+    removed = await removeFile(m.deck.id, fileId, typeof deletes === "boolean" ? deletes : null).catch(notSaved(msg("source.remove"), msg("step.unknown")));
+  } catch (e) { return NextResponse.json({ error: (e as UserError).said } satisfies Refused, { status: 500 }); }
   if (removed === "busy") return NextResponse.json({ error: msg("source.busy") } satisfies Refused, { status: 409 });
   return NextResponse.json(removed, { status: "deletes" in removed ? 409 : 200 });
 }

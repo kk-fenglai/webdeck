@@ -89,7 +89,7 @@ for (const way of ["a company", "a space of their own"]) test(`someone new regis
   assert.equal(first!.pathname, "/onboarding");
   const { value: page } = await on(session, () => Onboarding({ searchParams: Promise.resolve(Object.fromEntries(first!.searchParams)) }));
   const fields = form({ name: "Harbor", companyName: "Harbor", myName: "New", next: carried(page) });
-  const made = await on(session, async () => { await (way === "a company" ? onboarding.createCompany(null, fields) : onboarding.skipCompany(fields)); });
+  const made = await on(session, async () => { if (way !== "a company") fields.set("skip", "1"); await onboarding.createCompany(null, fields); });
   await isBack(session, made.to!.href);
 });
 
@@ -106,7 +106,7 @@ test("only a page of this site is come back to", async () => {
     assert.equal((await on(session, () => Onboarding({ searchParams: Promise.resolve({ next }) }))).to!.href, `${LOCAL}/home`, next);
     await db.insert(users).values({ id: "new", email: "new@example.com" });
     const { session: fresh } = await actAs("new", async () => {});
-    assert.equal((await on(fresh, () => onboarding.skipCompany(form({ next, myName: "New" })))).to!.href, `${LOCAL}/home`, next);
+    assert.equal((await on(fresh, () => onboarding.createCompany(null, form({ skip: "1", next, myName: "New" })))).to!.href, `${LOCAL}/home`, next);
     await db.delete(members).where(eq(members.userId, "new"));
     await db.execute(sql`update orgs set settings = '{}'`);
     await db.delete(users).where(eq(users.id, "new"));

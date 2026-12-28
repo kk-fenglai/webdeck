@@ -7,7 +7,8 @@ import { SettingsRow, SettingsSection, smallBtn } from "@/components/settings-li
 import { createApiToken, disconnectApp, revokeApiToken } from "@/app/(admin)/settings/token-actions";
 import { connectWith, signInWith } from "@/lib/connector/connect";
 import type { T } from "@/lib/i18n/core";
-import { msg, sentence, type Message } from "@/lib/i18n/errors";
+import { sentence, type Message } from "@/lib/i18n/errors";
+import { noAnswer } from "@/lib/no-answer";
 
 /** `latest`: of several, the one used last. */
 export type AppRow = { id: string; app: string; space: string; createdAt: string; lastUsedAt: string | null; latest: boolean };
@@ -54,7 +55,7 @@ export function ApiTokens({ space, apps, tokens, endpoint }: { space: string; ap
     if (busy || !name.trim()) return;
     setBusy(true);
     setError(null);
-    const r = await createApiToken(space, name).catch(() => ({ ok: false as const, error: msg("project.create") }));
+    const r = await createApiToken(space, name).catch((e) => ({ ok: false as const, error: noAnswer(e, "token.unknown") }));
     setBusy(false);
     if (!r.ok) { setError(r.error); return; }
     setFresh(r.token);
@@ -63,13 +64,15 @@ export function ApiTokens({ space, apps, tokens, endpoint }: { space: string; ap
   };
   const revoke = async (id: string) => {
     if (!window.confirm(t("撤销后，用这个令牌接入的应用立刻不能再访问。确定撤销？"))) return;
-    await revokeApiToken(id);
+    setError(null);
+    try { await revokeApiToken(id); } catch (e) { setError(noAnswer(e, "step.unknown")); return; }
     router.refresh();
   };
 
   const end = async (row: AppRow) => {
     if (!window.confirm(beforeDisconnect(t, row))) return;
-    await disconnectApp(row.id);
+    setError(null);
+    try { await disconnectApp(row.id); } catch (e) { setError(noAnswer(e, "step.unknown")); return; }
     router.refresh();
   };
 

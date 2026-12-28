@@ -1,9 +1,11 @@
 "use client";
 import { formatValue, type DeckData, type DeckValue } from "@webdeck/deck";
-import { useFmt, useT } from "@/components/i18n";
+import { useFmt, useLang, useT } from "@/components/i18n";
 import type { T } from "@/lib/i18n/core";
+import { sentence, type Message } from "@/lib/i18n/errors";
 import { FIELD_LABELS, SPEC_FIELD } from "@/lib/knowledge/cards";
 import { sourcePlace } from "@/lib/knowledge/source-place";
+import { noAnswer } from "@/lib/no-answer";
 import { editText, originalText, parseEditInput, slideValueKeys } from "@/lib/slides/studio";
 import { updateValue } from "@/app/(admin)/slides/actions";
 
@@ -29,7 +31,7 @@ function sourceText(v: DeckValue, data: DeckData, files: Record<string, string>,
 }
 
 /** A number typed in the panel that the server does not have, and how saving it went. */
-export type TypedNumber = { text: string; state: "idle" | "saving" | "error" | "invalid" | "changed" };
+export type TypedNumber = { text: string; state: "idle" | "saving" | "error" | "invalid" | "changed"; error?: Message };
 
 /** The selected slide's numbers (the studio's 数据 panel): label, value, source and manual-edit mark. */
 export function ReportDataPanel({ deckId, index, slide, data, files, people, canEdit, typed, onTyped, onSaved }: {
@@ -69,6 +71,7 @@ function Row({ deckId, k, via, data, files, people, canEdit, typed, onTyped, onS
   typed: TypedNumber | null; onTyped: (typed: TypedNumber | null) => void; onSaved: (data: DeckData) => void;
 }) {
   const t = useT();
+  const { lang } = useLang();
   const { fmtDate } = useFmt();
   const v = data.values[k];
   const draft = typed?.text ?? null, state = typed?.state ?? "idle";
@@ -93,10 +96,11 @@ function Row({ deckId, k, via, data, files, people, canEdit, typed, onTyped, onS
     onTyped({ text: draft, state: "saving" });
     try {
       const r = await updateValue(deckId, k, value, v.value);
-      onSaved(r.ok ? r.value : r.latest);
-      onTyped(r.ok ? null : { text: draft, state: "changed" });
-    } catch {
-      onTyped({ text: draft, state: "error" });
+      if (r.ok) { onSaved(r.value); onTyped(null); }
+      else if (r.latest) { onSaved(r.latest); onTyped({ text: draft, state: "changed" }); }
+      else onTyped({ text: draft, state: "error", error: r.error });
+    } catch (e) {
+      onTyped({ text: draft, state: "error", error: noAnswer(e, "save.unknown") });
     }
   };
   return (
@@ -120,7 +124,7 @@ function Row({ deckId, k, via, data, files, people, canEdit, typed, onTyped, onS
           <span className="flex h-9 w-full items-center rounded-full bg-surface px-3 text-sm tabular-nums" title={derived ? t("算出来的数字只读") : t("只读")}>{formatValue(v) || "—"}</span>
         )}
       </div>
-      {state === "error" && <div className="mt-1 font-semibold">{t("没有保存，请重试")}</div>}
+      {typed?.error && <div role="alert" className="mt-1 font-semibold">{sentence(lang, typed.error)}</div>}
       {state === "changed" && (
         <div role="alert" className="mt-1">
           <span className="font-semibold">{t("这个数字刚在别处改成了 {v}，你填的还没有保存。", { v: formatValue(v) })}</span>

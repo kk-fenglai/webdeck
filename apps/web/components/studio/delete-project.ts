@@ -1,4 +1,5 @@
 import { sentence } from "@/lib/i18n/errors";
+import { noAnswer } from "@/lib/no-answer";
 import type { ActionResult } from "@/app/(admin)/slides/actions";
 import { FILES_GO } from "@/lib/slides/files-go";
 import type { Lang, T } from "@/lib/i18n/core";
@@ -10,7 +11,6 @@ export async function deleteProject({ t, lang, question, run }: { t: T; lang: La
     const r = await run();
     if (!r.ok) window.alert(sentence(lang, r.error));
   } catch (e) {
-    if (e && typeof e === "object" && "digest" in e) throw e; // the success redirect
-    window.alert(t("删除失败，请重试"));
+    window.alert(sentence(lang, noAnswer(e, "step.unknown"))); // the redirect after a deletion goes on its way
   }
 }

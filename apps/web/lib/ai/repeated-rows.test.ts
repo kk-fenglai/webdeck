@@ -1,6 +1,6 @@
 // One model in several rows, sheets or pages: what says the same is one card, and what differs is kept, each in a card of
 // its own. Then what a turn of the AI makes of two such cards. A server in this process plays the model.
-import { migrated } from "../db/test-db";
+import { migrated, rowsText } from "../db/test-db";
 import test, { after, before } from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -76,7 +76,7 @@ test("rows that differ only in an internal column are one card, which says nothi
   const id = await upload("xlsx", await pages({ 报价: [["型号", "价格", "成本价"], ["K-200", 1180, 777], ["K-200", 1180, 888]] }));
   const cards = await cardsOf(id);
   assert.equal(cards.length, 1);
-  assert.doesNotMatch(JSON.stringify(cards), /777|888|成本/);
+  assert.doesNotMatch(rowsText(cards), /777|888|成本/);
   await extract.extractCardsForFile((await extract.takeFile("org", id, { column: "成本价" }))!);
   assert.deepEqual((await cardsOf(id)).map((c) => c.specs["成本价"].value).sort(), ["777", "888"]);
 });

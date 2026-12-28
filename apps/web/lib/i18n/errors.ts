@@ -47,6 +47,7 @@ export const ERRORS = {
   "slides.changed": { zh: "这份幻灯片刚在别处改过，这一步没有执行。请先看一下最新的内容，再做一次。", en: "These slides were just changed somewhere else, so nothing was done. Look at the latest slides first, then do this again." },
   "slides.outdated": { zh: "这个页面打开得太久，已经不能保存。请先复制你的修改，再刷新页面", en: "This page has been open too long to save. Copy your changes first, then refresh the page" },
   "value.changed": { zh: "这个数字刚在别处改过，你填的还没有保存。", en: "This number was just changed somewhere else. What you typed is not saved." },
+  "project.delete": { zh: "删除失败，请重试", en: "Could not delete, please try again" },
   "version.missing": { zh: "版本不存在", en: "Version not found" },
   "version.restore": { zh: "恢复失败，请重试", en: "Could not restore, please try again" },
   "page.stale": { zh: "页面在这期间有了新版本，请再试一次", en: "The page got a new version meanwhile. Please try again." },
@@ -111,8 +112,18 @@ export const ERRORS = {
   "save.refused": { zh: "没有保存：{reason}", en: "Not saved: {reason}" },
   "save.failed": { zh: "这次没有保存，原来的内容没有变。请再试一次；如果一直这样，请联系网站管理员", en: "This was not saved, and your earlier content is unchanged. Please try again. If it keeps happening, contact the site's administrator" },
   "save.unknown": {
-    zh: "保存时和数据库的连接断了，不能确定这次有没有保存。请先复制你刚填的内容，再刷新页面看一看，内容没有变就再试一次；如果一直这样，请联系网站管理员",
-    en: "The connection to the database broke while saving, so we can't tell whether this was saved. Copy what you just entered, then refresh the page to check, and try again if nothing changed. If it keeps happening, contact the site's administrator",
+    zh: "没有收到保存结果，不能确定这次有没有保存。请先复制你刚填的内容，再刷新页面看一看，内容没有变就再试一次；如果一直这样，请联系网站管理员",
+    en: "We didn't hear back, so we can't tell whether this was saved. Copy what you just entered, then refresh the page to check, and try again if nothing changed. If it keeps happening, contact the site's administrator",
+  },
+
+  // the same for a step nothing was typed for
+  "step.unknown": {
+    zh: "没有收到结果，不能确定这一步有没有做成。请刷新页面看一看，没有变就再试一次；如果一直这样，请联系网站管理员",
+    en: "We didn't hear back, so we can't tell whether this was done. Refresh the page to check, and try again if nothing changed. If it keeps happening, contact the site's administrator",
+  },
+  "token.unknown": {
+    zh: "没有收到结果，不能确定令牌有没有生成。请刷新页面看一看：列表里有它，就先撤销，再生成一个新的，因为令牌的内容只显示一次",
+    en: "We didn't hear back, so we can't tell whether the token was made. Refresh the page: if it is in the list, revoke it and generate a new one, because a token is shown only once",
   },
 
   // a form that was open in two places
@@ -266,6 +277,10 @@ type Mismatched = { [C in keyof typeof ERRORS]: (typeof ERRORS)[C] extends { zh:
 
 export type ErrorCode = keyof typeof ERRORS;
 type NamesOf<C extends ErrorCode> = Names<(typeof ERRORS)[C]["zh"]> & ParamName;
+/** The entries that say nobody knows whether something was done. */
+export const UNSURE = ["save.unknown", "step.unknown", "token.unknown", "form.unanswered", "upload.unanswered"] as const satisfies readonly ErrorCode[];
+export type Unsure = (typeof UNSURE)[number];
+export const isUnsure = (m: Message | null) => (UNSURE as readonly string[]).includes(m?.code ?? "");
 export type ParamsOf<C extends ErrorCode> = { [P in NamesOf<C>]: ParamOf<P> };
 /** One reason: its code, with the parameters its sentence names. */
 export type Message = { [C in ErrorCode]: [NamesOf<C>] extends [never] ? { code: C } : { code: C; params: ParamsOf<C> } }[ErrorCode];

@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { and, eq, isNull } from "drizzle-orm";
 import { db, withTransaction } from "@/lib/db";
 import { apiTokens, users } from "@/lib/db/schema";
-import { CommitUnknown } from "@/lib/errors";
+import { notSaved, type UserError } from "@/lib/errors";
 import { loginUrl } from "@/lib/next-path";
 import { currentUser, requireMembership, requireSpace } from "@/lib/tenant";
 import { disconnect } from "@/lib/connect/connections";
@@ -27,10 +27,7 @@ export async function createApiToken(space: string, name: string): Promise<{ ok:
     if (u?.sessionVersion !== user.sessionVersion) return false;
     await tx.insert(apiTokens).values({ userId: m.user.id, orgId: m.org.id, name: label, hash, prefix });
     return true;
-  }).catch((e): Message => {
-    if (e instanceof CommitUnknown) return e.said;
-    throw e;
-  });
+  }).catch(notSaved(msg("project.create"), msg("token.unknown"))).catch((e: UserError) => e.said);
   if (typeof made === "object") return { ok: false, error: made };
   if (!made) redirect(loginUrl("/settings/account"));
   revalidatePath("/settings/account");
