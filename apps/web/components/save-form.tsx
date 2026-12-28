@@ -1,9 +1,10 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, useSyncExternalStore, useTransition, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes } from "react";
-import { unstable_isUnrecognizedActionError, unstable_rethrow, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useLang, useT } from "@/components/i18n";
 import { choose, edit, editsOf, forget, notSaved, renew, saved, sending, shown, type Edits, type Fields, type FormSaved, type FormState } from "@/lib/form-edits";
-import { msg, sentence, type Message } from "@/lib/i18n/errors";
+import { sentence, type Message } from "@/lib/i18n/errors";
+import { noAnswer } from "@/lib/no-answer";
 
 /** What a field is called when both sides changed it, and how its value reads: a tick, words for each value ("*" for any other), or not at all. */
 export type FieldLabel = { label: string; as?: "box" | "secret" | Record<string, string> };
@@ -77,8 +78,7 @@ export function SaveForm({ fields, labels, save, onSaved, className, children }:
   };
   const answer = async (sent: Edits) => {
     const r = await save(sent).catch((e): FormSaved => {
-      unstable_rethrow(e);
-      return { ok: false, error: msg(unstable_isUnrecognizedActionError(e) ? "form.outdated" : "form.unanswered") };
+      return { ok: false, error: noAnswer(e, "form.unanswered") };
     });
     if (!r.ok) {
       setState(notSaved);

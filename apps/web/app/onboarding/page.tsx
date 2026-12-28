@@ -32,7 +32,6 @@ export default async function Onboarding({ searchParams }: Params) {
   if (!user) redirect(loginUrl(token === null ? "/onboarding" : `/onboarding?invite=${encodeURIComponent(token)}`));
   if (token === null && (await currentMembership())) redirect("/home");
   const { lang, t } = await getI18n();
-  const note = unsure !== undefined && <p role="alert" className="note-warn mt-6">{sentence(lang, msg("save.unknown"))}</p>;
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-6 py-12">
@@ -43,10 +42,9 @@ export default async function Onboarding({ searchParams }: Params) {
           <>
             <h1 className="mt-2 text-[24px] font-normal">{t("创建")}<span className="font-semibold">{t("公司空间")}</span></h1>
             <p className={TEXT}>{t("一个公司一个空间。你将成为管理员，之后可以邀请业务员。")}</p>
-            {note}
             <CompanyForm userName={user.name ?? ""} />
           </>
-        ) : await answer(token, user, note)}
+        ) : await answer(token, user, unsure !== undefined && <p role="alert" className="note-warn mt-6">{sentence(lang, msg("step.unknown"))}</p>)}
       </div>
     </main>
   );

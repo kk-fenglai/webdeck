@@ -172,13 +172,13 @@ const RUNTIME_TEXT = {
     name: "你的名字", submit: "提交", needName: "请先填写你的名字", none: "请至少回答一个问题", sending: "正在提交…",
     done: "已提交，可以修改后再次提交",
     preview: "这是预览，回答不会提交", rate: "提交太频繁了，请过几分钟再试", full: "这个页面收到的回答已经满了",
-    closed: "这个链接已经关闭，回答没有提交", invalid: "回答没能提交，请刷新页面后再试", network: "网络出了问题，没有提交成功，请再试一次",
+    closed: "这个链接已经关闭，回答没有提交", invalid: "回答没能提交，请刷新页面后再试", network: "没有收到结果，不能确定有没有提交上。请检查网络，再提交一次",
   },
   en: {
     name: "Your name", submit: "Submit", needName: "Please enter your name first", none: "Please answer at least one question", sending: "Submitting…",
     done: "Submitted. You can change your answers and submit again.",
     preview: "This is a preview. Answers are not sent from here.", rate: "Too many submissions. Please try again in a few minutes.", full: "This page can't take more answers.",
-    closed: "This link is closed. Your answers were not sent.", invalid: "Your answers could not be sent. Please reload the page and try again.", network: "Network problem: your answers were not sent. Please try again.",
+    closed: "This link is closed. Your answers were not sent.", invalid: "Your answers could not be sent. Please reload the page and try again.", network: "We didn't hear back, so we can't tell whether your answers were sent. Check your network and submit again.",
   },
 } as const;
 

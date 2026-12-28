@@ -5,6 +5,7 @@ import { useLang, useT } from "@/components/i18n";
 import type { InternalChoice } from "@/components/studio/internal-columns";
 import { UserError } from "@/lib/errors";
 import { msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
+import { noAnswer, whyRefused } from "@/lib/no-answer";
 import type { Removed } from "@/lib/slides/remove-file";
 import { attachFile, uploadProblem } from "@/lib/upload-client";
 
@@ -66,18 +67,18 @@ export function useSources({ deckId, space, initial, internal }: { deckId: strin
       for (;;) {
         setRemoving({ id, agreed: told !== undefined });
         const res = await fetch(url, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ fileId: id, deletes: told }) });
-        const json = await res.json();
+        const json = await res.json().catch((e) => { if (res.ok) throw e; return {}; });
         if (res.ok) {
           forget([id]);
           setOutcome({ at, name, removed: json });
           return true;
         }
-        if (typeof json.deletes !== "boolean") { setOutcome({ at, name, error: typeof json.error === "object" ? readMessage(json.error) : msg("source.remove") }); return false; }
+        if (typeof json.deletes !== "boolean") { setOutcome({ at, name, error: whyRefused(res.status, json.error, msg("source.remove"), "step.unknown") }); return false; }
         if (!agrees(name, json.deletes, told !== undefined)) return false;
         told = json.deletes;
       }
-    } catch {
-      setOutcome({ at, name, error: msg("source.remove") });
+    } catch (e) {
+      setOutcome({ at, name, error: noAnswer(e, "step.unknown") });
       return false;
     } finally {
       setRemoving(null);

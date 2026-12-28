@@ -47,6 +47,7 @@ import { savePdf } from "@/lib/slides/pdf-client";
 import { markFailedTurns, parseSse, previewMarkdown, slideValueKeys, streamingData } from "@/lib/slides/studio";
 import { deleteReport, earlierVersions, restoreSlidesVersion, setReportTheme, submitReport } from "@/app/(admin)/slides/actions";
 import { msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
+import { noAnswer } from "@/lib/no-answer";
 
 export type StudioMessage = {
   id: string;
@@ -534,7 +535,7 @@ export function SlidesStudio(props: StudioProps) {
       setBlocked({ again: () => void restore(version, ask) });
       return;
     }
-    const r = await restoreSlidesVersion(deck.id, version, draft.mark()).catch(() => ({ ok: false as const, error: msg("version.restore") }));
+    const r = await restoreSlidesVersion(deck.id, version, draft.mark()).catch((e) => ({ ok: false as const, error: noAnswer(e, "step.unknown") }));
     setRestoring(false);
     if (!r.ok) { window.alert(sentence(lang, r.error)); router.refresh(); return; }
     draft.replaced(r.value.markdown, r.value.mark, "restore");
@@ -610,9 +611,9 @@ export function SlidesStudio(props: StudioProps) {
   const actions = (
     <>
       {draft.state === "failed" ? (
-        <button type="button" onClick={() => void draft.save()} className="text-xs font-semibold underline max-sm:hidden">{t("保存失败")} · {t("重试")}</button>
+        <button type="button" onClick={() => void draft.save()} className="text-xs font-semibold underline max-sm:hidden">{t(draft.unsure ? "不确定有没有保存" : "保存失败")} · {t(draft.unsure ? "再保存一次" : "重试")}</button>
       ) : (loose || draft.state !== "idle") && (
-        <span role="status" className="text-xs text-muted max-sm:hidden">{t(draft.state === "pending" ? "保存中…" : draft.state === "saved" && !loose ? "已保存" : "还没保存")}</span>
+        <span role="status" className="text-xs text-muted max-sm:hidden">{t(draft.state === "pending" ? "保存中…" : draft.state === "saved" && !loose ? "已保存" : draft.unsure ? "不确定有没有保存" : "还没保存")}</span>
       )}
       <MoreMenu items={moreItems} />
       <ShareDialog deckId={deck.id} access={access}

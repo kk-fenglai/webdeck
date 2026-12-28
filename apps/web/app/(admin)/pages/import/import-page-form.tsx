@@ -3,7 +3,8 @@ import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { BlockedNote } from "@/components/blocked-note";
 import { useLang, useT } from "@/components/i18n";
-import { msg, sentence, type Message } from "@/lib/i18n/errors";
+import { sentence, type Message } from "@/lib/i18n/errors";
+import { noAnswer } from "@/lib/no-answer";
 import { blockedIn } from "@/lib/pages/blocked";
 import { finishedPageProblem } from "@/lib/pages/finished";
 import { importPage } from "../actions";
@@ -32,8 +33,8 @@ export function ImportPageForm({ space }: { space: string }) {
     let r: { id: string } | { error: Message };
     try {
       r = await importPage(space, { html, fileName });
-    } catch {
-      r = { error: msg("project.create") };
+    } catch (e) {
+      r = { error: noAnswer(e, "save.unknown") };
     }
     if ("error" in r) { setError(r.error); setBusy(false); return; }
     router.push(`/pages/${r.id}`);

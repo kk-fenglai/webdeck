@@ -12,11 +12,20 @@ export class UserError extends Error {
 /** A finished transaction was being committed and the database never said whether it did: it may or may not have kept it. */
 export class CommitUnknown extends UserError {
   name = "CommitUnknown"; // a production build shortens class names
-  constructor(cause: unknown) { super(msg("save.unknown"), { cause }); }
+  constructor(cause: unknown, said: Message = msg("save.unknown")) { super(said, { cause }); }
 }
 
 /** Whether something was turned down for a reason the person can read, which also says that nothing was saved. */
 export const turnedDown = (e: unknown): e is UserError => e instanceof UserError && !(e instanceof CommitUnknown);
+
+/**
+ * For what one transaction threw. Nothing of it was kept, so the person reads `said`, unless the error has a reason of its
+ * own or nobody knows: then `unsure`.
+ */
+export const notSaved = (said: Message, unsure?: Message) => (e: unknown): never => {
+  if (e instanceof CommitUnknown) throw new CommitUnknown(e.cause, unsure);
+  throw e instanceof UserError ? e : new UserError(describeFailure(e, said, { stage: "save" }), { cause: e });
+};
 
 /** A code or a type name, unless a sentence was put there. */
 export const codeOf = (v: unknown) => (typeof v === "number" || (typeof v === "string" && /^[\w.-]{1,60}$/.test(v)) ? v : undefined);

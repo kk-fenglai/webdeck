@@ -6,7 +6,8 @@ import { CopyButton } from "@/components/client";
 import { SettingsRow, SettingsSection, smallBtn } from "@/components/settings-list";
 import { createApiToken, revokeApiToken } from "@/app/(admin)/settings/token-actions";
 import { connectWith } from "@/lib/connector/connect";
-import { msg, sentence, type Message } from "@/lib/i18n/errors";
+import { sentence, type Message } from "@/lib/i18n/errors";
+import { noAnswer } from "@/lib/no-answer";
 
 export type TokenRow = { id: string; name: string; prefix: string; createdAt: string; lastUsedAt: string | null };
 
@@ -48,7 +49,7 @@ export function ApiTokens({ space, tokens, endpoint }: { space: string; tokens: 
     if (busy || !name.trim()) return;
     setBusy(true);
     setError(null);
-    const r = await createApiToken(space, name).catch(() => ({ ok: false as const, error: msg("project.create") }));
+    const r = await createApiToken(space, name).catch((e) => ({ ok: false as const, error: noAnswer(e, "token.unknown") }));
     setBusy(false);
     if (!r.ok) { setError(r.error); return; }
     setFresh(r.token);
@@ -57,7 +58,8 @@ export function ApiTokens({ space, tokens, endpoint }: { space: string; tokens: 
   };
   const revoke = async (id: string) => {
     if (!window.confirm(t("撤销后，用这个令牌接入的应用立刻不能再访问。确定撤销？"))) return;
-    await revokeApiToken(id);
+    setError(null);
+    try { await revokeApiToken(id); } catch (e) { setError(noAnswer(e, "step.unknown")); return; }
     router.refresh();
   };
 

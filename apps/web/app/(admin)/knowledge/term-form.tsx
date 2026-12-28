@@ -1,10 +1,10 @@
 "use client";
 import { useRef, useState, useTransition, type ReactNode } from "react";
-import { unstable_isUnrecognizedActionError, unstable_rethrow } from "next/navigation";
 import { useLang, useT } from "@/components/i18n";
 import { intoView, useReady } from "@/components/save-form";
 import type { Fields } from "@/lib/form-edits";
-import { msg, sentence, type Message } from "@/lib/i18n/errors";
+import { sentence, type Message } from "@/lib/i18n/errors";
+import { noAnswer } from "@/lib/no-answer";
 import { addTerm, type TermSaved } from "./actions";
 
 /** Adds a glossary term. When it is there already, its translations are shown before anything replaces them. */
@@ -21,8 +21,7 @@ export function TermForm({ space, children }: { space: string; children: ReactNo
   const add = (seen?: Fields) => start(async () => {
     const { term = "", ...filled } = Object.fromEntries([...new FormData(form.current!)].map(([k, v]) => [k, String(v)]));
     const r = await addTerm(space, term, filled, seen).catch((e): TermSaved => {
-      unstable_rethrow(e);
-      return { ok: false, error: msg(unstable_isUnrecognizedActionError(e) ? "form.outdated" : "form.unanswered") };
+      return { ok: false, error: noAnswer(e, "form.unanswered") };
     });
     setDone(r.ok);
     setError(r.ok ? null : r.error);
