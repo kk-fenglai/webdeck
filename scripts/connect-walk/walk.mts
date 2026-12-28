@@ -56,7 +56,7 @@ async function signIn(page: any, email: string, password: string) {
 /** Runs the Inspector. `url` is the address it asks a person to open, `done` what it said in the end. */
 function inspector(...args: string[]) {
   const child = spawn("npx", ["--no-install", "mcp-inspector", "--cli", "--server-url", MCP, "--transport", "http", "--client-metadata-url", "https://claude.ai/oauth/claude-code-client-metadata", "--callback-url", CALLBACK, "--format", "json", "--oauth-debug", ...args],
-    { cwd: process.env.INSPECTOR_DIR, env: { ...process.env, HOME, NO_COLOR: "1", MCP_AUTO_OPEN_ENABLED: "false" } });
+    { cwd: process.env.INSPECTOR_DIR, env: { ...process.env, HOME, NO_COLOR: "1", MCP_AUTO_OPEN_ENABLED: "true", BROWSER: "/bin/true" } });
   let out = "", err = "";
   child.stdout.on("data", (d) => { out += d; }); child.stderr.on("data", (d) => { err += d; });
   const timer = setTimeout(() => child.kill(), 90_000);
@@ -171,7 +171,10 @@ await step("what else the page can say", async () => {
 await step("inside another site", async () => {
   const other = createServer((_q, r) => r.writeHead(200, { "content-type": "text/html" }).end(`<iframe src="${SITE}${hosted("s").replaceAll("&", "&amp;")}" width="800" height="700"></iframe>`));
   await new Promise<void>((done) => other.listen(6500 + n, "127.0.0.1", done));
-  await me.page.goto(`http://127.0.0.1:${6500 + n}/`);
+  const { headers } = await me.page.goto(SITE + hosted("s")).then(async (r: any) => ({ headers: await r.allHeaders() }));
+  check("the page says that no other site may frame it, and is kept nowhere", headers["content-security-policy"] === "frame-ancestors 'none'" && headers["x-frame-options"] === "DENY" && /no-store/.test(headers["cache-control"]) && headers["referrer-policy"] === "strict-origin", headers);
+  check("and shows there when opened by itself", (await me.page.evaluate(() => document.body.innerText)).includes("把 Claude 连接到 Allpage"));
+  await me.page.goto(`http://localhost:${6500 + n}/`);
   await new Promise((r) => setTimeout(r, 1500));
   const inside = await Promise.all(me.page.frames().slice(1).map((f: any) => f.evaluate(() => document.body?.innerText ?? "").catch(() => "")));
   check("the page does not show in a frame", !inside.join("").includes("Allpage"), inside);
