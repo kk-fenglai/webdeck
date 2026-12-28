@@ -10,7 +10,8 @@ import { NextRequest } from "next/server";
 import { decodeEntities } from "@webdeck/deck";
 import { ApiTokens, NewToken } from "@/components/api-tokens";
 import { db } from "../db";
-import { apiTokens, members, orgs, users } from "../db/schema";
+import { apiTokens, connections, connectionSecrets, members, orgs, users } from "../db/schema";
+import { appUrl } from "../urls";
 
 let tokens: typeof import("../../app/(admin)/settings/token-actions"), Account: typeof import("../../app/(admin)/settings/account/page").default;
 before(async () => {
@@ -64,4 +65,33 @@ test("the address and the header the settings show are all an app needs, until t
   await actAs("lin", () => tokens.revokeApiToken(id));
   assert.equal((await asks("tools/list")).status, 401);
   assert.equal((await (await app(address))("tools/list")).status, 401, "no header");
+});
+
+test("the settings teach the address and signing in first, keep the token below, and list the apps with when they came and were last used", async () => {
+  const app = { id: "c1", app: "Claude", space: "Kaiyue", createdAt: "2026-12-28", lastUsedAt: "2026-12-29" };
+  const html = (apps: object[]) => renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never }, createElement(ApiTokens, { space: "org", apps, tokens: [], endpoint: "https://allpage.example/api/mcp" } as never)));
+  const page = html([app, { ...app, id: "c2", app: "ChatGPT", lastUsedAt: null }]);
+  const [signIn, token] = page.split("<details");
+  assert.match(signIn, /https:\/\/allpage\.example\/api\/mcp/);
+  assert.match(signIn, /In Claude, add a custom connector with this address, sign in/);
+  assert.doesNotMatch(signIn, /token/i);
+  for (const said of [/Claude <span[^>]*>· Kaiyue/, /Connected 2026-12-28 · Last used 2026-12-29/, /ChatGPT/, /Never used/]) assert.match(signIn, said);
+  assert.equal(signIn.match(/>Disconnect</g)?.length, 2);
+  assert.match(token, /access token/i);
+  assert.match(token, /token-name/);
+  assert.doesNotMatch(token.split(">")[0], /open/, "folded away");
+  assert.doesNotMatch(html([]), /Disconnect/);
+});
+
+test("the account page lists what this person let in, in all their spaces", async () => {
+  await db.insert(orgs).values({ id: "two", name: "Harbor", slug: "harbor" });
+  await db.insert(users).values({ id: "wei", email: "wei@example.com" });
+  await db.insert(members).values([{ id: "m2", orgId: "two", userId: "lin", role: "rep" }, { id: "m3", orgId: "org", userId: "wei", role: "rep" }]);
+  for (const [id, memberId] of [["mine", "m2"], ["theirs", "m3"]]) {
+    await db.insert(connections).values({ id, memberId, sessionVersion: 0, clientId: "x", app: "Claude", resource: appUrl("/api/mcp") });
+    await db.insert(connectionSecrets).values({ hash: id, connectionId: id, kind: "refresh", expiresAt: new Date(Date.now() + 60_000) });
+  }
+  const page = (await actAs("lin", () => Account({ searchParams: Promise.resolve({}) }))).value;
+  const { apps } = within(page).find((e) => e.type === ApiTokens)!.props as { apps: { id: string; app: string; space: string }[] };
+  assert.deepEqual(apps.map(({ id, app, space }) => [id, app, space]), [["mine", "Claude", "Harbor"]]);
 });

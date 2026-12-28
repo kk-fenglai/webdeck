@@ -1,6 +1,9 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { membershipForToken } from "@/lib/api-auth";
+import { membershipForConnection } from "@/lib/connect/connections";
+import { signInHere } from "@/lib/connect/request";
 import { CALLS_PER_MINUTE, rateLimit } from "@/lib/connector/limits";
+import type { Caller } from "@/lib/connector/generation";
 import { answer } from "@/lib/connector/protocol";
 
 export const dynamic = "force-dynamic";
@@ -12,11 +15,12 @@ const perMinute = rateLimit(CALLS_PER_MINUTE, 60_000);
 const rpcError = (status: number, code: number, message: string, headers?: Record<string, string>) =>
   NextResponse.json({ jsonrpc: "2.0", id: null, error: { code, message } }, { status, headers });
 
-/** The connector: MCP over plain HTTP, one JSON answer per request, authorised by a member's access token. */
+/** The connector: MCP over plain HTTP, one JSON answer per request, authorised by a member's access token or by an app they signed in to. */
 export async function POST(req: NextRequest) {
-  const m = await membershipForToken(req.headers.get("authorization"));
-  if (!m) return rpcError(401, -32001, "A valid Allpage access token is required. Create one in Allpage under Settings.", { "www-authenticate": "Bearer" });
-  if (!perMinute(m.tokenId).ok) return rpcError(429, -32002, `Too many calls: at most ${CALLS_PER_MINUTE} a minute. Wait a moment.`);
+  const authorization = req.headers.get("authorization");
+  const m: Caller | null = await membershipForToken(authorization) ?? await membershipForConnection(authorization);
+  if (!m) return rpcError(401, -32001, "Sign in to Allpage to connect, or use an access token made in Allpage under Settings.", { "www-authenticate": signInHere(!!authorization) });
+  if (!perMinute(m.user.id).ok) return rpcError(429, -32002, `Too many calls: at most ${CALLS_PER_MINUTE} a minute. Wait a moment.`);
   const body: unknown = await req.json().catch(() => null);
   if (!body || typeof body !== "object") return rpcError(400, -32700, "The request body is not JSON.");
   if (Array.isArray(body)) {
