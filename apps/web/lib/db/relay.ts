@@ -5,7 +5,7 @@ import type { IncomingMessage } from "node:http";
 import { Duplex } from "node:stream";
 import type { PGlite } from "@electric-sql/pglite";
 
-/** How a connection stops working. `on` is the statement it happens at, which the database still runs; without it nothing is ever answered. */
+/** How a connection stops working. `on` is the statement it happens at, which the database still runs; without it that is while the connection is being opened. */
 export type Fault = { how: "silent" | "halfway" | "cut"; on?: RegExp };
 export type Relay = {
   fault: Fault | null;
@@ -72,6 +72,7 @@ export function relayTo(pg: PGlite): Relay & { serve(line: Duplex): void } {
             started = true;
             const words = whole.subarray(8).toString().split("\0");
             relay.opened.push(Object.fromEntries(words.flatMap((w, i) => (i % 2 || !w ? [] : [[w, words[i + 1]]]))));
+            if (relay.fault?.how === "cut" && !relay.fault.on) return void line.destroy();
             quiet = !!relay.fault && !relay.fault.on;
             if (!quiet) line.write(message("R", int(3)));
           } else if (type === "p") {

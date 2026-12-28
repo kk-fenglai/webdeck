@@ -306,8 +306,8 @@ const datesInViewersZone = {
 const oneWayOut = {
   name: "webdeck/one-way-out",
   files: oneLog.files,
-  // scripts/ and tests for the reason above; lib/test-turns.ts plays the model for tests, and lib/db/test-db.ts the database server
-  ignores: ["lib/test-turns.ts", "lib/db/test-db.ts", "scripts/**", "**/*.test.ts"],
+  // scripts/ and tests for the reason above; lib/test-turns.ts plays the model for tests, lib/db/test-db.ts the database server, lib/db/real-postgres.ts makes their database
+  ignores: ["lib/test-turns.ts", "lib/db/test-db.ts", "lib/db/real-postgres.ts", "scripts/**", "**/*.test.ts"],
   plugins: { webdeck: { rules: { "time-limits": timeLimits } } },
   rules: { "webdeck/time-limits": "error" },
 };
