@@ -1,7 +1,7 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { membershipForToken } from "@/lib/api-auth";
 import { membershipForConnection } from "@/lib/connect/connections";
-import { signInHere } from "@/lib/connect/request";
+import { atOwnAddress, resource, signInHere } from "@/lib/connect/request";
 import { CALLS_PER_MINUTE, rateLimit } from "@/lib/connector/limits";
 import type { Caller } from "@/lib/connector/generation";
 import { answer } from "@/lib/connector/protocol";
@@ -18,7 +18,9 @@ const rpcError = (status: number, code: number, message: string, headers?: Recor
 /** The connector: MCP over plain HTTP, one JSON answer per request, authorised by a member's access token or by an app they signed in to. */
 export async function POST(req: NextRequest) {
   const authorization = req.headers.get("authorization");
-  const m: Caller | null = await membershipForToken(authorization) ?? await membershipForConnection(authorization);
+  const own = atOwnAddress(req.headers);
+  const m: Caller | null = await membershipForToken(authorization) ?? (own ? await membershipForConnection(authorization) : null);
+  if (!m && !own) return rpcError(421, -32001, `Connect to Allpage at ${resource()} instead. Signing in does not work at the address you used.`);
   if (!m) return rpcError(401, -32001, "Sign in to Allpage to connect, or use an access token made in Allpage under Settings.", { "www-authenticate": signInHere(!!authorization) });
   if (!perMinute(m.user.id).ok) return rpcError(429, -32002, `Too many calls: at most ${CALLS_PER_MINUTE} a minute. Wait a moment.`);
   const body: unknown = await req.json().catch(() => null);

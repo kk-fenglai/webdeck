@@ -303,6 +303,21 @@ test("an app can sign itself out, with either token", async () => {
   assert.equal(await revoke("rt_nobody"), 200, "the same answer for one that nobody has");
 });
 
+test("at another address that leads here too, an app is told the right one in words, and nobody signs in there", async () => {
+  await db.insert(apiTokens).values({ orgId: "a", userId: "lin", name: "laptop", prefix: "wd_x", hash: hashToken(`wd_${"x".repeat(43)}`) });
+  const { access } = await connected(LIN);
+  for (const other of [{ host: "old.example" }, { host: "10.0.0.1:3000", "x-forwarded-host": "old.example" }, { host: "allpage.example.old.example" }]) {
+    for (const token of [null, "at_nobody", access]) {
+      const { status, headers, body } = await calls(token, "initialize", {}, other);
+      assert.deepEqual([status, headers.get("www-authenticate")], [421, null], "no way to sign in from there: the tokens would be for the other address");
+      assert.equal(body.error.message, `Connect to Allpage at ${RESOURCE} instead. Signing in does not work at the address you used.`);
+    }
+    assert.equal((await calls(`wd_${"x".repeat(43)}`, "tools/list", undefined, other)).status, 200, "an access token set up there earlier goes on working");
+  }
+  for (const own of [{ host: "allpage.example" }, { host: "10.0.0.1:3000", "x-forwarded-host": "allpage.example" }]) assert.deepEqual([(await calls(null, "initialize", {}, own)).status, (await calls(access, "initialize", {}, own)).status], [401, 200]);
+  for (const resource of ["https://old.example/api/mcp", "http://allpage.example/api/mcp"]) assert.equal(answered((await open(LIN, asks(CLAUDE, { resource }))).to).error, "invalid_target");
+});
+
 test("a member's access token works as before, also after the password is changed", async () => {
   await db.insert(apiTokens).values({ orgId: "a", userId: "lin", name: "laptop", prefix: "wd_x", hash: hashToken(`wd_${"x".repeat(43)}`) });
   assert.equal((await calls(`wd_${"x".repeat(43)}`)).status, 200);

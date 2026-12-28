@@ -7,6 +7,15 @@ export const issuer = (): string => appUrl();
 /** The one address that tokens from here work at. */
 export const resource = (): string => appUrl("/api/mcp");
 
+/**
+ * Whether a request came to the address this site goes by, and not to another one that leads here too. An app holds the address
+ * it was given against the one its tokens are for, so signing in works at this one alone.
+ */
+export function atOwnAddress(headers: Headers): boolean {
+  const host = (headers.get("x-forwarded-host") ?? headers.get("host"))?.split(",")[0].trim().toLowerCase();
+  return !host || host === new URL(issuer()).host;
+}
+
 /** What a request without a valid token is told: where to read how to sign in. `had`: it came with one, which does not count or no longer does. */
 export const signInHere = (had: boolean) => `Bearer ${had ? 'error="invalid_token", ' : ""}resource_metadata="${appUrl("/.well-known/oauth-protected-resource/api/mcp")}"`;
 

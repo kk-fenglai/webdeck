@@ -92,6 +92,14 @@ test("the account page lists what this person let in, in all their spaces", asyn
     await db.insert(connectionSecrets).values({ hash: id, connectionId: id, kind: "refresh", expiresAt: new Date(Date.now() + 60_000) });
   }
   const page = (await actAs("lin", () => Account({ searchParams: Promise.resolve({}) }))).value;
-  const { apps } = within(page).find((e) => e.type === ApiTokens)!.props as { apps: { id: string; app: string; space: string }[] };
+  const { apps, endpoint } = within(page).find((e) => e.type === ApiTokens)!.props as { apps: { id: string; app: string; space: string }[]; endpoint: string };
   assert.deepEqual(apps.map(({ id, app, space }) => [id, app, space]), [["mine", "Claude", "Harbor"]]);
+  assert.equal(endpoint, appUrl("/api/mcp"));
+
+  const was = process.env.NEXT_PUBLIC_APP_URL;
+  process.env.NEXT_PUBLIC_APP_URL = "https://allpage.example";
+  try {
+    const { value } = await actAs("lin", () => Account({ searchParams: Promise.resolve({}) }), { headers: { "x-forwarded-host": "old.example" } });
+    assert.equal((within(value).find((e) => e.type === ApiTokens)!.props as { endpoint: string }).endpoint, "https://allpage.example/api/mcp", "the site's own address, wherever the page was opened");
+  } finally { if (was === undefined) delete process.env.NEXT_PUBLIC_APP_URL; else process.env.NEXT_PUBLIC_APP_URL = was; }
 });

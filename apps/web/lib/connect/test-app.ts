@@ -85,10 +85,10 @@ export async function connected(who: Browser = { user: "lin" }, app = CLAUDE, sp
   const { body } = await trade(codeIn(await allows(who, asks(app), space)), app);
   return { access: body.access_token, refresh: body.refresh_token };
 }
-/** What the app gets from Allpage with this token. */
-export async function calls(token: string | null, method = "tools/list", params?: object) {
+/** What the app gets from Allpage with this token. `host`: at another address that leads to the same site. */
+export async function calls(token: string | null, method = "tools/list", params?: object, host?: Fields) {
   const { POST } = await import("../../app/api/mcp/route");
-  const res = await POST(new NextRequest(RESOURCE, { method: "POST", headers: token ? { authorization: `Bearer ${token}` } : {}, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }));
+  const res = await POST(new NextRequest(RESOURCE, { method: "POST", headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...host }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }));
   return { status: res.status, headers: res.headers, body: await res.json() };
 }
 export const tool = async (token: string, name: string, args: object = {}) => {

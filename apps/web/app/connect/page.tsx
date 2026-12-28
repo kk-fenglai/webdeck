@@ -83,7 +83,7 @@ function Consent({ t, client, asked, email, spaces, space }: { t: T; client: Cli
             <li>{t("在你同意后让 Allpage 代写，费用从余额扣")}</li>
           </ul>
         </div>
-        <p className={TEXT}>{local ? t("同意后会回到这台电脑上的 {app}。", { app }) : t("同意后会回到 {host}。", { host: new URL(client.redirectUri).host })}{" "}{t("以后可以在「个人账号」里断开。")}</p>
+        <p className={TEXT}>{local ? t("同意后会回到这台电脑上的 {app}。以后可以在「个人账号」里断开。", { app }) : t("同意后会回到 {host}。以后可以在「个人账号」里断开。", { host: new URL(client.redirectUri).host })}</p>
         {local && <p className="note-warn mt-4">{t("只有你刚才在这台电脑上用 {app} 连接 Allpage，才点同意（{host}）。", { app, host: new URL(client.redirectUri).host })}</p>}
         <div className="mt-6 space-y-3">
           <SubmitButton className={`btn-primary ${BIG}`}>{t("同意并连接")}</SubmitButton>

@@ -15,7 +15,7 @@ concurrency:
 jobs:
   walk:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: 12
     services:
       postgres:
         image: postgres:17-alpine
@@ -56,16 +56,15 @@ jobs:
           curl -s -o /dev/null -D - http://localhost:3000/connect | grep -i -E "^(HTTP|content-security|x-frame|referrer|cache-control)"
       - name: walk, the browsers at the same time
         run: |
-          for e in chromium firefox webkit; do timeout 420 node --import tsx scripts/connect-walk/walk.mts $e > "$RUNNER_TEMP/$e.txt" 2>&1 & pids="$pids $!"; done
+          for e in chromium firefox webkit; do timeout -k 5 300 node --import tsx scripts/connect-walk/walk.mts $e 2>&1 & pids="$pids $!"; done
           for p in $pids; do wait $p || failed=1; done
-          cat "$RUNNER_TEMP"/{chromium,firefox,webkit}.txt 2> /dev/null || true
           exit ${failed:-0}
       - name: many at once
         if: ${{ !cancelled() }}
-        run: timeout 120 node --import tsx scripts/connect-walk/race.mts
+        run: timeout -k 5 120 node --import tsx scripts/connect-walk/race.mts
       - name: the real Claude Code
         if: ${{ !cancelled() }}
-        run: timeout 150 bash scripts/connect-walk/claude-code.sh
+        run: timeout -k 5 150 bash scripts/connect-walk/claude-code.sh
       - name: nothing secret in the server's log
         if: ${{ always() }}
         run: |

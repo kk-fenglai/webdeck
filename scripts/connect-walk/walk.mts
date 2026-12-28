@@ -40,9 +40,9 @@ async function person(phone = false, lang = "zh") {
   page.on("dialog", (d: any) => void d.accept());
   return { page, left, blocked, context };
 }
-const shot = async (page: any, name: string) => {
+const shot = async (page: any, name: string, part?: any) => {
   if (engine === "firefox") return;
-  const data: Buffer = await page.screenshot({ type: "jpeg", quality: 60, fullPage: true });
+  const data: Buffer = await (part ?? page).screenshot({ type: "jpeg", quality: 60, ...(part ? {} : { fullPage: true }) });
   appendFileSync(`/tmp/shots-${engine}.txt`, data.toString("base64").match(/.{1,4000}/g)!.map((d, i) => `SHOT ${engine}-${name} ${i} ${d}\n`).join(""));
 };
 const until = async (ok: () => unknown, ms = 20_000) => { for (const end = Date.now() + ms; Date.now() < end;) { if (await ok()) return true; await new Promise((r) => setTimeout(r, 80)); } return false; };
@@ -93,7 +93,7 @@ await step("the settings, and disconnecting", async () => {
   await me.page.goto(`${SITE}/settings/account`);
   const row = me.page.getByText("Claude Code", { exact: false }).first();
   await row.waitFor();
-  await shot(me.page, "settings");
+  await shot(me.page, "settings", me.page.locator("section", { hasText: t("连接 AI 应用") }).last());
   await press(me.page, "断开");
   check("the row goes", await until(async () => !(await me.page.getByRole("button", { name: t("断开"), exact: true }).count())));
   const after = await uses("--method", "tools/list");
@@ -115,6 +115,15 @@ await step("a new password ends it", async () => {
   check("the password is changed", me.page.url().includes("saved=password"), me.page.url());
   const after = await uses("--method", "tools/list");
   check("and the app is out at once", after.code !== 0 && !after.out.includes("create_page"), after);
+});
+
+await step("at another address that leads here too", async () => {
+  const child = spawn("npx", ["--no-install", "mcp-inspector", "--cli", "--server-url", MCP.replace("localhost", "127.0.0.1"), "--transport", "http", "--client-metadata-url", "https://claude.ai/oauth/claude-code-client-metadata", "--callback-url", CALLBACK, "--method", "tools/list"], { cwd: process.env.INSPECTOR_DIR, env: { ...process.env, HOME, NO_COLOR: "1", MCP_AUTO_OPEN_ENABLED: "true", BROWSER: "/bin/true" } });
+  let said = "";
+  child.stdout.on("data", (d) => { said += d; }); child.stderr.on("data", (d) => { said += d; });
+  const timer = setTimeout(() => child.kill("SIGKILL"), 30_000), code = await new Promise((r) => child.on("close", r));
+  clearTimeout(timer);
+  check("the Inspector shows which address to use, and asks nobody to sign in", code !== 0 && said.includes(`Connect to Allpage at ${MCP} instead`) && !said.includes("navigate to"), said.slice(-900));
 });
 
 const hosted = (state: string, more = {}) => `/connect?${new URLSearchParams({ response_type: "code", client_id: "https://claude.ai/oauth/mcp-oauth-client-metadata", redirect_uri: "https://claude.ai/api/mcp/auth_callback", code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256", state, resource: MCP, ...more })}`;
@@ -157,7 +166,7 @@ await step("what else the page can say", async () => {
   await en.page.getByRole("button", { name: "Allow", exact: true }).waitFor();
   await shot(en.page, "consent-en");
   await en.page.goto(`${SITE}/settings/account`);
-  await shot(en.page, "settings-en");
+  await shot(en.page, "settings-en", en.page.locator("section", { hasText: "Connect AI apps" }).last());
   await me.page.goto(SITE + hosted("s", { client_id: "https://other.example.com/app" }));
   check("another app is named as one that cannot", (await me.page.evaluate(() => document.body.innerText)).includes("这个应用还不能用登录的方式连接"));
   await shot(me.page, "unknown-app");
@@ -181,6 +190,6 @@ await step("inside another site", async () => {
   other.close();
 });
 
-await browser.close();
 console.log(`checks (${engine}): ran ${ran}, passed ${passed}`);
+await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 5_000))]);
 process.exit(ran === passed ? 0 : 1);
