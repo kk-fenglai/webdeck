@@ -30,6 +30,7 @@ before(async () => {
 });
 beforeEach(async () => {
   setUp();
+  process.env.BILLING_ENABLED = "1";
   logged = [];
   mock.method(console, "error", (...line: unknown[]) => { logged.push(line.join(" ")); });
   await db.execute(sql`truncate ledger, balances`);
@@ -232,7 +233,6 @@ test("a refund whose payment was never told of records both", async () => {
 });
 
 test("money that was spent and went back leaves a balance below zero: no writing, said plainly, and new money fills it first", async () => {
-  process.env.BILLING_ENABLED = "1";
   const id = paid("a", 10);
   await send(completed(id)); await spend(3);
   await send(body("refund.created", refunded(id, 10)));
@@ -307,6 +307,13 @@ test("switched on, the page has the amounts, the rule for refunds and no address
     assert.match(text, rule);
     assert.doesNotMatch(text, new RegExp(translate(lang, "要充值，请写信到 {contact}。").split("{")[0]));
   }
+});
+
+test("money can be added, and seen, before anything is charged", async () => {
+  delete process.env.BILLING_ENABLED;
+  await send(completed(paid("a", 20)));
+  assert.match(await says(), /\$20\.00.*Add money/s);
+  assert.match(shown((await actAs("a", () => Settings({ searchParams: Promise.resolve({}) }), { cookies: { lang: "en" } })).value).join(""), /\$20\.00 left/);
 });
 
 test("coming back shows one's own payment, waits for its notice, and shows nothing of anyone else's", async () => {
