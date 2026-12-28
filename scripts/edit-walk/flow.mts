@@ -275,6 +275,11 @@ async function phone(lang: Lang) {
   await wait(500);
   await s.shot("21-手机打开AI对话");
   check(`${at}: nothing was changed`, await p.html() === report(lang) && !s.errors.length, s.errors);
+  const plain = await studio(c.id("eve"), lang, p, true);
+  await plain.load();
+  await plain.button("工具").tap(); await wait(900);
+  note(`${at}: resize notices: ${s.loops.length} with the tap on words, ${plain.loops.length} when somebody who may only look opens Tools, without any of this code`);
+  await plain.context.close();
   await s.context.close();
 }
 
