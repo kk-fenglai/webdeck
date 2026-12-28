@@ -13,7 +13,7 @@ import { readUpload } from "@/lib/ai/vision";
 import { msg, type Message, type Refused } from "@/lib/i18n/errors";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 120;
+export const maxDuration = 300; // fetching the file and reading its pictures may take 90 s each
 
 /** The project with the caller, who may edit it, or the answer that refuses them. */
 async function editor(ctx: { params: Promise<{ id: string }> }) {
@@ -39,7 +39,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   if (m instanceof NextResponse) return m;
   const { deck } = m;
   const { key } = await req.json().catch(() => ({}));
-  const f = await takeUpload(m.org.id, key);
+  let f: Awaited<ReturnType<typeof takeUpload>>;
+  try { f = await takeUpload(m.org.id, key); } catch (e) { return NextResponse.json({ error: describeReadError(e, { stage: "read upload", deck: deck.id }) } satisfies Refused, { status: 503 }); }
   if (!f) return NextResponse.json({ error: msg("upload.missing") } satisfies Refused, { status: 400 });
 
   let kind = kindFromName(f.name, f.mime ?? "");
