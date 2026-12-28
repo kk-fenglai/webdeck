@@ -153,7 +153,7 @@ async function desktop(lang: Lang) {
 
   await step("refresh, publish", async () => {
     await s.settled();
-    await s.load(() => s.page.reload({ waitUntil: "load" }));
+    await s.page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {}); await wait(300); note(`reload at ${new Date().toISOString()}`); await s.load(() => s.page.reload({ waitUntil: "load" }));
     check(`${at}: after loading again everything is there`, (await shown(s)).includes(w.title + more) && (await same(p, html)).ok, await shown(s));
     await s.shot("10-刷新后");
     const dialog = s.page.locator("dialog[open]"), submit = dialog.locator("form button[type=submit]").first();
@@ -203,7 +203,7 @@ async function desktop(lang: Lang) {
   });
 
   await step("a colleague", async () => {
-    await s.load(() => s.page.reload({ waitUntil: "load" }));
+    await s.page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {}); await wait(300); note(`reload at ${new Date().toISOString()}`); await s.load(() => s.page.reload({ waitUntil: "load" }));
     const b = await studio(c.id("bob"), lang, p);
     await b.load();
     await edit(b, w.quote, w.quote + " B");
@@ -218,7 +218,7 @@ async function desktop(lang: Lang) {
     await b.page.evaluate(() => window.dispatchEvent(new Event("focus")));
     check(`${at}: the colleague sees mine on coming back to the window`, await until(async () => { try { return (await shown(b)).includes(w.items[0] + " A"); } catch { return false; } }));
     await p.hold("bob");
-    await s.load(() => s.page.reload({ waitUntil: "load" }));
+    await s.page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {}); await wait(300); note(`reload at ${new Date().toISOString()}`); await s.load(() => s.page.reload({ waitUntil: "load" }));
     const l = await s.at(w.lead);
     await s.page.mouse.move(l.x, l.y); await wait(500); await s.page.mouse.click(l.x, l.y); await wait(400);
     check(`${at}: while somebody has the AI write, nothing opens`, !(await s.hovering.count()) && !(await s.field.count()));
@@ -262,7 +262,10 @@ async function phone(lang: Lang) {
   const p = await c.project("report", w.title, report(lang)), s = await studio(c.id("ann"), lang, p, true);
   await s.load();
   const l = await s.at(w.lead);
+  await s.inner().evaluate(() => { (window as any).heard = []; for (const n of ["touchstart", "touchend", "touchcancel", "mousedown", "click"]) addEventListener(n, (e) => (window as any).heard.push(n + (e.isTrusted ? "" : " made up") + " " + (e.target as Element).tagName), true); });
   await s.page.touchscreen.tap(l.x, l.y);
+  await wait(700);
+  note(`${at}: the page heard ${JSON.stringify(await s.inner().evaluate(() => (window as any).heard))}`);
   check(`${at}: a tap says to ask the AI or use a computer; no box`, await s.says(s.t(NO_EDIT_ON_PHONE)) && !(await s.field.count()) && !(await s.hovering.count()));
   check(`${at}: nothing goes sideways`, await s.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await wait(300);
