@@ -162,6 +162,13 @@
       "when": 1798314444005,
       "tag": "0022_account_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798470024118,
+      "tag": "0023_connections",
+      "breakpoints": true
     }
   ]
 }

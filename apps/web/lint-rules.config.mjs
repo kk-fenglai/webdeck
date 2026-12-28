@@ -306,8 +306,8 @@ const datesInViewersZone = {
 const oneWayOut = {
   name: "webdeck/one-way-out",
   files: oneLog.files,
-  // scripts/ and tests for the reason above; lib/test-turns.ts plays the model for tests
-  ignores: ["lib/test-turns.ts", "scripts/**", "**/*.test.ts"],
+  // scripts/ and tests for the reason above; lib/test-turns.ts plays the model for tests, lib/connect/test-app.ts the internet
+  ignores: ["lib/test-turns.ts", "lib/connect/test-app.ts", "scripts/**", "**/*.test.ts"],
   plugins: { webdeck: { rules: { "time-limits": timeLimits } } },
   rules: { "webdeck/time-limits": "error" },
 };
@@ -395,8 +395,8 @@ const oneAddress = {
 const visitorsAddressHasOnePlace = {
   name: "webdeck/one-address",
   files: oneLog.files,
-  // scripts/ and tests for the reason above
-  ignores: ["lib/client-ip.ts", "scripts/**", "**/*.test.ts"],
+  // scripts/ and tests for the reason above; lib/connect/test-app.ts calls the site's routes for tests, from an address of its own
+  ignores: ["lib/client-ip.ts", "lib/connect/test-app.ts", "scripts/**", "**/*.test.ts"],
   plugins: { "webdeck-address": { rules: { "one-address": oneAddress } } },
   rules: { "webdeck-address/one-address": "error" },
 };

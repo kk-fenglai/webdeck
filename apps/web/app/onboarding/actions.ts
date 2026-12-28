@@ -2,7 +2,7 @@
 import { redirect } from "next/navigation";
 import { signOut } from "@/lib/auth";
 import { getLang } from "@/lib/i18n/server";
-import { loginUrl } from "@/lib/next-path";
+import { loginUrl, onboardingUrl, safeNext } from "@/lib/next-path";
 import { currentUser, enterSpace } from "@/lib/tenant";
 import { acceptInvite, createWorkspace } from "@/lib/workspace";
 
@@ -18,18 +18,18 @@ async function signedIn(next: string) {
 }
 
 export async function createCompany(_: CompanyState, formData: FormData): Promise<CompanyState> {
-  const u = await signedIn("/onboarding");
+  const next = safeNext(formData.get("next")), u = await signedIn(onboardingUrl(next));
   const typed = { name: field(formData, "name"), companyName: field(formData, "companyName"), myName: field(formData, "myName") };
   if (!typed.name) return { error: "请填写公司名称。", ...typed };
   await createWorkspace(u.id, typed.myName, { kind: "company", name: typed.name, publicName: typed.companyName });
-  redirect("/home");
+  redirect(next);
 }
 
 /** Into the product without a company: a space of the person's own. */
 export async function skipCompany(formData: FormData): Promise<void> {
-  const u = await signedIn("/onboarding");
+  const next = safeNext(formData.get("next")), u = await signedIn(onboardingUrl(next));
   await createWorkspace(u.id, field(formData, "myName"), { kind: "personal", lang: await getLang() });
-  redirect("/home");
+  redirect(next);
 }
 
 /** The page of an invitation. It has an answer for one that cannot be used, too. */
