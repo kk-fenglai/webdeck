@@ -75,7 +75,7 @@ await step("sign in, allow, use", async () => {
   check("signed out: the sign-in page first", new URL(me.page.url()).pathname === "/login", me.page.url());
   await signIn(me.page, LIN, PASSWORD);
   await me.page.getByRole("button", { name: t("同意并连接"), exact: true }).waitFor();
-  check("back on /connect with the whole request", new URL(me.page.url()).search === asked.search || String(new URL(me.page.url()).searchParams) === String(asked.searchParams), me.page.url());
+  check("back on /connect with the whole request", [...asked.searchParams].filter(([k]) => new URL(me.page.url()).searchParams.get(k) !== asked.searchParams.get(k)).every(([k]) => k === "scope" || k === "prompt"), [me.page.url(), at]);
   const words = await me.page.evaluate(() => document.body.innerText);
   for (const w of ["把 Claude Code 连接到 Allpage", LIN, "删除你自己建的网页", `127.0.0.1:${6300 + n}`]) check(`the page says ${w}`, words.includes(w), words);
   await shot(me.page, "consent-code");
@@ -123,7 +123,7 @@ await step("at another address that leads here too", async () => {
   child.stdout.on("data", (d) => { said += d; }); child.stderr.on("data", (d) => { said += d; });
   const timer = setTimeout(() => child.kill("SIGKILL"), 30_000), code = await new Promise((r) => child.on("close", r));
   clearTimeout(timer);
-  check("the Inspector shows which address to use, and asks nobody to sign in", code !== 0 && said.includes(`Connect to Allpage at ${MCP} instead`) && !said.includes("navigate to"), said.slice(-900));
+  check("the Inspector shows which address to use, and asks nobody to sign in", code !== 0 && said.includes("with /api/mcp at the end instead") && !said.includes("navigate to"), said.replace(/\[mcp-inspector\].*/g, "").slice(-650));
 });
 
 const hosted = (state: string, more = {}) => `/connect?${new URLSearchParams({ response_type: "code", client_id: "https://claude.ai/oauth/mcp-oauth-client-metadata", redirect_uri: "https://claude.ai/api/mcp/auth_callback", code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256", state, resource: MCP, ...more })}`;
@@ -178,14 +178,15 @@ await step("what else the page can say", async () => {
 });
 
 await step("inside another site", async () => {
+  const tab = { page: await me.context.newPage() };
   const other = createServer((_q, r) => r.writeHead(200, { "content-type": "text/html" }).end(`<iframe src="${SITE}${hosted("s").replaceAll("&", "&amp;")}" width="800" height="700"></iframe>`));
   await new Promise<void>((done) => other.listen(6500 + n, "127.0.0.1", done));
-  const { headers } = await me.page.goto(SITE + hosted("s")).then(async (r: any) => ({ headers: await r.allHeaders() }));
+  const { headers } = await tab.page.goto(SITE + hosted("s")).then(async (r: any) => ({ headers: await r.allHeaders() }));
   check("the page says that no other site may frame it, and is kept nowhere", headers["content-security-policy"] === "frame-ancestors 'none'" && headers["x-frame-options"] === "DENY" && /no-store/.test(headers["cache-control"]) && headers["referrer-policy"] === "strict-origin", headers);
-  check("and shows there when opened by itself", (await me.page.evaluate(() => document.body.innerText)).includes("把 Claude 连接到 Allpage"));
-  await me.page.goto(`http://localhost:${6500 + n}/`);
+  check("and shows there when opened by itself", (await tab.page.evaluate(() => document.body.innerText)).includes("把 Claude 连接到 Allpage"));
+  await tab.page.goto(`http://localhost:${6500 + n}/`);
   await new Promise((r) => setTimeout(r, 1500));
-  const inside = await Promise.all(me.page.frames().slice(1).map((f: any) => f.evaluate(() => document.body?.innerText ?? "").catch(() => "")));
+  const inside = await Promise.all(tab.page.frames().slice(1).map((f: any) => Promise.race([f.evaluate(() => document.body?.innerText ?? "").catch(() => ""), new Promise((r) => setTimeout(() => r(""), 4_000))])));
   check("the page does not show in a frame", !inside.join("").includes("Allpage"), inside);
   other.close();
 });

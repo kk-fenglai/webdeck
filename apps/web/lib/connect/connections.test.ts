@@ -310,7 +310,7 @@ test("at another address that leads here too, an app is told the right one in wo
     for (const token of [null, "at_nobody", access]) {
       const { status, headers, body } = await calls(token, "initialize", {}, other);
       assert.deepEqual([status, headers.get("www-authenticate")], [421, null], "no way to sign in from there: the tokens would be for the other address");
-      assert.equal(body.error.message, `Connect to Allpage at ${RESOURCE} instead. Signing in does not work at the address you used.`);
+      assert.equal(body.error.message, `Signing in does not work at this address. Use ${SITE} with /api/mcp at the end instead.`);
     }
     assert.equal((await calls(`wd_${"x".repeat(43)}`, "tools/list", undefined, other)).status, 200, "an access token set up there earlier goes on working");
   }
