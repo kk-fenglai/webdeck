@@ -4,7 +4,7 @@ import { signOut } from "@/lib/auth";
 import { CommitUnknown } from "@/lib/errors";
 import { sentence } from "@/lib/i18n/errors";
 import { getLang } from "@/lib/i18n/server";
-import { loginUrl } from "@/lib/next-path";
+import { loginUrl, onboardingUrl, safeNext } from "@/lib/next-path";
 import { currentUser, enterSpace } from "@/lib/tenant";
 import { acceptInvite, createWorkspace } from "@/lib/workspace";
 
@@ -26,7 +26,7 @@ async function signedIn(next: string) {
 }
 
 export async function createCompany(_: CompanyState, formData: FormData): Promise<CompanyState> {
-  const u = await signedIn("/onboarding");
+  const next = safeNext(formData.get("next")), u = await signedIn(onboardingUrl(next));
   const typed = { name: field(formData, "name"), companyName: field(formData, "companyName"), myName: field(formData, "myName") };
   if (!typed.name) return { error: "请填写公司名称。", ...typed };
   try {
@@ -35,14 +35,14 @@ export async function createCompany(_: CompanyState, formData: FormData): Promis
     if (e instanceof CommitUnknown) return { error: sentence(await getLang(), e.said), ...typed };
     throw e;
   }
-  redirect("/home");
+  redirect(next);
 }
 
 /** Into the product without a company: a space of the person's own. */
 export async function skipCompany(formData: FormData): Promise<void> {
-  const u = await signedIn("/onboarding");
-  await createWorkspace(u.id, field(formData, "myName"), { kind: "personal", lang: await getLang() }).catch(unsureAt("/onboarding?unsure=1"));
-  redirect("/home");
+  const next = safeNext(formData.get("next")), u = await signedIn(onboardingUrl(next));
+  await createWorkspace(u.id, field(formData, "myName"), { kind: "personal", lang: await getLang() }).catch(unsureAt(`${onboardingUrl(next)}${next === "/home" ? "?" : "&"}unsure=1`));
+  redirect(next);
 }
 
 /** The page of an invitation. It has an answer for one that cannot be used, too. */

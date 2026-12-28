@@ -55,7 +55,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <p className="label">{t(label)}</p>
           <h1 className="mt-2 text-[24px] font-normal">{t(title)}</h1>
           <p className="mt-2 text-[14px] text-muted">{view === "forgot" ? t("填写登录邮箱，我们会发一个链接，点开就能设置新密码。")
-            : view === "reset" ? t("为 {email} 设置新密码。保存后，其他设备都要重新登录。", { email: reset!.email })
+            : view === "reset" ? t("为 {email} 设置新密码。保存后，其他设备都要重新登录，登录连接的 AI 应用也要重新连接。", { email: reset!.email })
             : view === "resetSent" ? t("打开邮箱里的「重设 Allpage 密码」邮件。如果这个邮箱有账号，里面有设置新密码的链接，{n} 分钟内有效，只能用一次。", { n: RESET_MINUTES })
             : t("发出去的方案，终于有回音了。客户一打开，你就知道他停在哪一页。")}</p>
           {view === "sent" ? (

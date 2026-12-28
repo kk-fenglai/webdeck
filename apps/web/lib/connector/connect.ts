@@ -1,5 +1,13 @@
-/** What an AI app is given to connect as the owner of `token`, word for word as it goes into the app. */
+// What the settings give to take into an AI app, word for word as it goes in there. docs/connect-ai-apps.md has the same commands.
+
+/** Without `--scope user`, Claude Code would know Allpage only in the folder the command was run in. */
+const add = (address: string) => `claude mcp add --transport http --scope user allpage ${address}`;
+
+/** The two commands that connect Claude Code by signing in. Each is run on its own: `add` swallows a line pasted after it. */
+export const signInWith = (address: string) => ({ add: add(address), login: "claude mcp login allpage" });
+
+/** What connects an app as the owner of `token`. */
 export const connectWith = (address: string, token: string) => {
   const header = `Authorization: Bearer ${token}`;
-  return { header, claudeCode: `claude mcp add --transport http allpage ${address} --header "${header}"` };
+  return { header, claudeCode: `${add(address)} --header "${header}"` };
 };

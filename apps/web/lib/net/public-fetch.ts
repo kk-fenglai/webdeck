@@ -38,6 +38,8 @@ const resolveAll: Resolve = (hostname) =>
 export type Fetched = { url: string; status: number; contentType: string | null; disposition: string | null; data: Uint8Array };
 export type FetchOptions = {
   maxBytes: number; timeoutMs?: number;
+  /** How many redirects to follow; five unless said. */
+  maxHops?: number;
   /** Replaced in tests. */
   resolve?: Resolve; isPublic?: (ip: string) => boolean;
 };
@@ -46,7 +48,7 @@ const MAX_HOPS = 5;
 const REFUSED = msg("url.private");
 
 /**
- * GETs a public http(s) URL and returns the body, following up to five redirects. Throws UrlRefused when the URL,
+ * GETs a public http(s) URL and returns the body, following up to five redirects, or `maxHops`. Throws UrlRefused when the URL,
  * or anything it redirects to, is not http(s) or resolves to an address that is not public. A name that resolves
  * to several addresses is refused if any of them is not public, and the socket connects only to an address that
  * was checked, so a name cannot answer differently between the check and the connection.
@@ -54,7 +56,7 @@ const REFUSED = msg("url.private");
 export async function fetchPublic(url: string, opts: FetchOptions): Promise<Fetched> {
   const signal = AbortSignal.timeout(opts.timeoutMs ?? 20_000);
   let current = url;
-  for (let hop = 0; hop <= MAX_HOPS; hop++) {
+  for (let hop = 0; hop <= (opts.maxHops ?? MAX_HOPS); hop++) {
     const r = await get(current, opts, signal);
     if (!r.location) return { url: current, status: r.status, contentType: r.contentType, disposition: r.disposition, data: r.data };
     current = new URL(r.location, current).href;

@@ -33,8 +33,8 @@ import { filesNotYours, GENERATION_START, MAX_ATTEMPTS, MAX_SOURCES, oneAtATime,
 import { msg, sentence, SITE_PROBLEM } from "@/lib/i18n/errors";
 import { deadline, timeLeft, TURN_BUDGET_MS } from "@/lib/time-budget";
 
-/** The member a token speaks for, and which token it is. */
-export type Caller = Membership & { tokenId: string };
+/** The member a request speaks for, and the access token it came with: none when it came from an app they signed in to, which sees no token. */
+export type Caller = Membership & { tokenId?: string };
 /** Schedules work for after the call has been answered. The route passes Next's `after`. */
 export type Later = (work: () => Promise<void>) => void;
 
