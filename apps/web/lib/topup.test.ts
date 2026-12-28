@@ -75,6 +75,12 @@ test("the same notice twice, and two notices about one payment, add it once and 
   assert.equal(held.mails.length, 1);
 });
 
+test("a refund whose notice comes first is not announced as money added", async () => {
+  const id = paid("a", 20);
+  assert.equal(await send(body("refund.created", refunded(id, 20))), 200);
+  assert.deepEqual([await dollarsOf(), (await entries()).length, held.mails.length], [0, 2, 0]);
+});
+
 test("two payments are two entries", async () => {
   await send(completed(paid("a", 10))); await send(completed(paid("a", 10)));
   assert.equal(await dollarsOf(), 20);
@@ -238,8 +244,8 @@ test("money that was spent and went back leaves a balance below zero: no writing
   await send(body("refund.created", refunded(id, 10)));
   assert.equal(await dollarsOf(), -3);
   assert.equal((await whyNotStart("a", false))?.code, "balance.low");
-  assert.match(await says(), /−\$3\.00.*New money covers this first/s);
-  assert.match(await says({}, "zh"), /−\$3\.00.*再充值会先补上这部分/s);
+  assert.match(await says(), /−\$3\.00[\s\S]*New money covers this first/);
+  assert.match(await says({}, "zh"), /−\$3\.00[\s\S]*再充值会先补上这部分/);
   const card = async (lang: string) => shown((await actAs("a", () => Settings({ searchParams: Promise.resolve({}) }), { cookies: { lang } })).value).join("");
   assert.match(await card("en"), /Your balance is −\$3\.00\./); assert.match(await card("zh"), /余额是 −\$3\.00。/);
   held.mails = []; await alertAccount("a");
@@ -312,7 +318,7 @@ test("switched on, the page has the amounts, the rule for refunds and no address
 test("money can be added, and seen, before anything is charged", async () => {
   delete process.env.BILLING_ENABLED;
   await send(completed(paid("a", 20)));
-  assert.match(await says(), /\$20\.00.*Add money/s);
+  assert.match(await says(), /\$20\.00[\s\S]*Add money/);
   assert.match(shown((await actAs("a", () => Settings({ searchParams: Promise.resolve({}) }), { cookies: { lang: "en" } })).value).join(""), /\$20\.00 left/);
 });
 
