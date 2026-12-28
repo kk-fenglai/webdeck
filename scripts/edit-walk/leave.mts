@@ -6,13 +6,20 @@ import { report, words } from "./pages.mts";
 const LEFT = { zh: "你离开时这段字还没有保存", en: "You left before this was saved" }, FIRST = "还有字没有保存。先点重试，或选不要了，再发布或发给 AI。";
 const text = (s: Studio) => s.page.evaluate(() => document.body.innerText) as Promise<string>;
 const shown = async (s: Studio) => { try { return (await s.inner().evaluate(() => document.body.innerText)) as string; } catch { return ""; } };
+/** Nothing is being loaded: what is broken off by the next step is no fault of the page. */
+const calm = async (s: Studio) => { await s.page.waitForLoadState("networkidle", { timeout: 5_000 }).catch(() => {}); await wait(300); };
+/** The preview is there; the studio may put another one in its place at first. */
+const ready = async (s: Studio) => { await calm(s); if (!await until(async () => { try { return (await s.inner().evaluate(() => document.readyState)) === "complete"; } catch { return false; } }, 20_000)) throw new Error("no preview"); await calm(s); };
+const reload = async (s: Studio) => { await calm(s); await s.page.reload({ waitUntil: "load" }); };
+/** What the page reads, without what the printing copy adds. */
+const pieces = (s: Studio) => s.inner().evaluate(() => [...document.querySelectorAll("body, body *")].filter((e) => !e.matches("style, script")).flatMap((e) => [...e.childNodes].filter((n) => n.nodeType === 3 && n.nodeValue!.trim()).map((n) => n.nodeValue!.trim()))) as Promise<string[]>;
 const kept = (s: Studio) => s.page.evaluate(() => Object.keys(sessionStorage).filter((k) => k.endsWith(":page-text")).length) as Promise<number>;
 
 async function walk(lang: Lang) {
   const c = await company("leave", lang), w = words[lang], at = lang, more = lang === "zh" ? "（改）" : " (new)";
   const card = (s: Studio, p: Project) => s.page.locator(`a[href*="${p.path}"]`).first();
   /** To the list of projects and from there into the page, as a person gets there: the site is loaded once and stays. */
-  const enter = async (s: Studio, p: Project) => { await s.load(async () => { await card(s, p).waitFor({ timeout: 20_000 }); await card(s, p).click(); await s.page.waitForURL(`**${p.path}*`); }); };
+  const enter = async (s: Studio, p: Project) => { await calm(s); await card(s, p).waitFor({ timeout: 20_000 }); await card(s, p).click(); await s.page.waitForURL(`**${p.path}*`); await ready(s); };
   const open = async (title: string, html: string) => {
     const p = await c.project(title, title, html), s = await studio(c.id("ann"), lang, p), asked: string[] = [];
     s.page.on("dialog", (d: any) => { asked.push(d.type()); void d.accept(); });
@@ -32,13 +39,13 @@ async function walk(lang: Lang) {
     await s.page.goBack(); await home(s);
     check(`${at}: Back while typing, without a question: the words are saved`, await until(async () => (await p.html()) === html) && !asked.length && await stays(), { asked, stays: await stays() });
     check(`${at}: and nothing is left in the tab`, await until(async () => (await kept(s)) === 0));
-    await s.page.reload({ waitUntil: "load" });
+    await reload(s);
     await enter(s, p);
     check(`${at}: on return the page has them and nothing is said to be missing`, (await shown(s)).includes(next) && !(await text(s)).includes(s.t("不要了")), await text(s));
     await s.click(w.title); await s.retype(w.title + more);
     await s.page.goBack(); await home(s);
-    await s.load(() => s.page.goForward());
-    await wait(800);
+    await s.page.goForward();
+    await ready(s);
     check(`${at}: straight back again, perhaps before the answer: nothing is said to be missing`, !(await text(s)).includes(s.t("不要了")) && (await p.html()).includes(w.title + more) && await until(async () => (await shown(s)).includes(w.title + more)), [await text(s), await shown(s)]);
     check(`${at}: no error`, !s.errors.length, s.errors);
     await s.context.close();
@@ -90,7 +97,7 @@ async function walk(lang: Lang) {
   await step("reload while typing", async () => {
     const { p, s, asked } = await open("reload", report(lang)), next = w.lead + more;
     await s.click(w.lead); await s.retype(next);
-    await s.load(() => s.page.reload({ waitUntil: "load" }));
+    await s.page.reload({ waitUntil: "load" }); await ready(s);
     check(`${at}: loaded again while typing: the browser asks, and the words are there, or saved`, asked.join() === "beforeunload" && ((await p.html()).includes(next) || (await says(s, next) && (await text(s)).includes(LEFT[lang]))), { asked, text: await text(s) });
     await s.context.close();
   });
@@ -103,17 +110,18 @@ async function walk(lang: Lang) {
     // from the end of the box, as a person who leaves its beginning alone
     const place = async (n: string) => { const b = await s.inner().locator(n).boundingBox(); return { x: b.x + 80, y: b.y + b.height / 2 }; };
     const click = async (n: string) => { const a = await place(n); await s.page.mouse.move(a.x - 3, a.y); await s.page.mouse.move(a.x, a.y, { steps: 3 }); await s.hovering.waitFor(); await s.page.mouse.down(); await s.page.mouse.up(); await s.field.waitFor(); };
+    const end = (x: Studio) => x.field.evaluate((e: HTMLTextAreaElement) => e.setSelectionRange(e.value.length, e.value.length));
     await click("p >> nth=0");
     check(`${at}: the box has the spaces at the beginning`, await s.field.inputValue() === `\u3000\u3000${first}`, await s.field.inputValue());
-    await s.page.keyboard.press("End"); await s.page.keyboard.type("!"); await s.beside();
+    await end(s); await s.page.keyboard.type("!"); await s.beside();
     let want = html.replace(`${first}<`, `${first}!<`);
     check(`${at}: two full-width spaces stay`, await until(async () => (await p.html()) === want), await p.html());
-    await click("p >> nth=1"); await s.page.keyboard.press("End"); await s.page.keyboard.type("!"); await s.beside();
+    await click("p >> nth=1"); await end(s); await s.page.keyboard.type("!"); await s.beside();
     want = want.replace(`${first} 2<`, `${first} 2!<`);
     check(`${at}: so does &emsp;`, await until(async () => (await p.html()) === want), await p.html());
     const b = await s.at("288"); await s.page.mouse.move(b.box.x - 25, b.y); await s.page.mouse.move(b.box.x - 22, b.y, { steps: 3 }); await s.hovering.waitFor(); await s.page.mouse.down(); await s.page.mouse.up(); await s.field.waitFor();
     check(`${at}: &nbsp; is in the box`, await s.field.inputValue() === `${sum}\u00a0`, await s.field.inputValue());
-    await s.page.keyboard.press("Home"); for (let i = 0; i < sum.length; i++) await s.page.keyboard.press("Shift+ArrowRight"); await s.page.keyboard.type(to); await s.beside();
+    await s.field.evaluate((e: HTMLTextAreaElement, n: number) => e.setSelectionRange(0, n), sum.length); await s.page.keyboard.type(to); await s.beside();
     want = want.replace(`${sum}&nbsp;`, `${to}&nbsp;`);
     check(`${at}: and stays before the bold number`, await until(async () => (await p.html()) === want), await p.html());
     check(`${at}: the preview shows the same`, await until(async () => (await line()) === `${to}\u00a0288\u00a0${unit}`), await line());
@@ -130,7 +138,7 @@ async function walk(lang: Lang) {
     let boxes = 0;
     note(`${at}: ${spots.length} places read "${same}"`);
     for (const [i, l] of spots.entries()) {
-      const b = await l.boundingBox(), before = await s.inner().evaluate(() => [...document.querySelectorAll("*")].flatMap((e) => [...e.childNodes].filter((n) => n.nodeType === 3 && n.nodeValue!.trim()).map((n) => n.nodeValue!.trim())));
+      const b = await l.boundingBox(), before = await pieces(s);
       const x = b.x + 8, y = b.y + b.height / 2;
       await s.page.mouse.move(x - 3, y); await s.page.mouse.move(x, y, { steps: 3 }); await wait(300);
       if (!(await s.hovering.count())) {
@@ -142,11 +150,11 @@ async function walk(lang: Lang) {
       }
       boxes++;
       await s.page.mouse.down(); await s.page.mouse.up(); await s.field.waitFor(); await s.retype(`N${i}`); await s.beside(); await s.settled(); await wait(300);
-      const after = await s.inner().evaluate(() => [...document.querySelectorAll("*")].flatMap((e) => [...e.childNodes].filter((n) => n.nodeType === 3 && n.nodeValue!.trim()).map((n) => n.nodeValue!.trim())));
+      const after = await pieces(s);
       const differ = before.flatMap((t: string, n: number) => (t === after[n] ? [] : [`${t}>${after[n]}`]));
       check(`${at}: place ${i + 1}: that one alone changed`, differ.length === 1 && differ[0] === `${same}>N${i}` && ((await p.html()).match(new RegExp(`N${i}`, "g")) ?? []).length === 1, { differ, html: await p.html() });
       const now = await s.inner().evaluate(() => document.body.innerText.replace(/\s+/g, " "));
-      await s.load(() => s.page.reload({ waitUntil: "load" }));
+      await reload(s); await ready(s);
       check(`${at}: place ${i + 1}: loaded again it reads the same`, await s.inner().evaluate(() => document.body.innerText.replace(/\s+/g, " ")) === now, now);
     }
     note(`${at}: ${boxes} of ${spots.length} can be typed over`);

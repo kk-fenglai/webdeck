@@ -74,8 +74,8 @@ if(e.getAttribute("${RUN_MARK}").split(",").indexOf(String(d.run))<0)return;
 var n=kids(e).filter(function(n){return flat(n.data)===d.was})[d.nth];
 if(!n)return;
 // the same pieces stay as in what is stored: line breaks count where a page shows them
-var s=n.data,start=/^${SPACE}*/.exec(s)[0].length,all=s.slice(start,s.length-/${SPACE}*$/.exec(s)[0].length).match(/${SPACE}+|[^]/g),c=differing(all.map(function(p){return flat(p)?p:" "}),d.text);
-n.data=s.slice(0,start+all.slice(0,c.first).join("").length)+d.text.slice(c.from,c.to)+s.slice(start+all.slice(0,c.last).join("").length)
+var all=n.data.match(/${SPACE}+|[^]/g),lead=flat(all[0])?"":all.shift(),tail=flat(all[all.length-1])?"":all.pop(),c=differing(all.map(function(p){return flat(p)?p:" "}),d.text);
+n.data=lead+all.slice(0,c.first).join("")+d.text.slice(c.from,c.to)+all.slice(c.last).join("")+tail
 })
 }
 addEventListener("message",function(e){

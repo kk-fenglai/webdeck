@@ -13,11 +13,11 @@ export const TEXTS_ID = "wd-texts";
  * take for space is more than this: they are not used on the words of a page. A pattern, for EDIT_RUNTIME too.
  */
 export const SPACE = "[ \\t\\n\\r\\f]";
-const FOLDS = new RegExp(`${SPACE}+`, "g"), LINE_BREAKS = new RegExp(`${SPACE}*[\\r\\n]${SPACE}*`, "g");
+const FOLDS = new RegExp(`${SPACE}+`, "g");
 /** The words of a run as they are read. */
 export const collapsed = (text: string) => text.replace(FOLDS, " ").replace(/^ | $/g, "");
 /** Text typed or pasted over several lines, in one. */
-export const inOneLine = (text: string) => text.replace(LINE_BREAKS, " ");
+export const inOneLine = (text: string) => text.replace(FOLDS, (space) => (/[\r\n]/.test(space) ? " " : space));
 /** Whether there is anything to read: spaces alone, of whichever kind, are no words. */
 export const hasWords = (text: string) => /\S/.test(text);
 

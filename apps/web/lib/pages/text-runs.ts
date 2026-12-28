@@ -9,7 +9,7 @@ type Run = { start: number; end: number; text: string };
 const NOT_WORDS = new Set(["script", "style", "title", "textarea", "option", "noscript", "template", "iframe", "xmp", "noembed", "noframes", "plaintext"]);
 /** Space that HTML folds, as written: it may stand there as a character reference. */
 const GAP = `(?:${SPACE}|&#0*(?:9|10|12|13|32)(?!\\d);?|&#[xX]0*(?:9|[aAcCdD]|20)(?![\\da-fA-F]);?|&Tab;|&NewLine;)`;
-const LEAD = new RegExp(`^${GAP}*`), TAIL = new RegExp(`${GAP}*$`);
+const IS_GAP = new RegExp(`^${GAP}`);
 /** Pieces of a run as written: space between words, a character reference (also one that is not finished), any other character. */
 const PIECES = new RegExp(`${GAP}+|&#?\\w*;?|[^]`, "g");
 
@@ -58,7 +58,7 @@ export function markRuns(html: string): { html: string; texts: string[] } {
 }
 
 const escaped = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\u00a0/g, "&nbsp;");
-const decoded = (unit: string) => (LEAD.exec(unit)![0] ? " " : unit[0] === "&" ? referred(unit) : unit);
+const decoded = (unit: string) => (IS_GAP.test(unit) ? " " : unit[0] === "&" ? referred(unit) : unit);
 const referred = (reference: string) => (parseFragment(reference).childNodes as DefaultTreeAdapterTypes.TextNode[]).map((n) => n.value).join("");
 
 /**
@@ -71,8 +71,9 @@ export function replaceRun(html: string, index: number, was: string, text: strin
   if (!run || run.text !== was) return { refused: "changed" };
   if (!hasWords(next)) return { refused: "empty" };
   const raw = html.slice(run.start, run.end);
-  const lead = LEAD.exec(raw)![0].length, tail = TAIL.exec(raw)![0].length;
-  const units = raw.slice(lead, raw.length - tail).match(PIECES)!, reads = units.map(decoded);
+  const units = raw.match(PIECES)!, lead = IS_GAP.test(units[0]) ? units.shift()!.length : 0;
+  if (IS_GAP.test(units.at(-1)!)) units.pop();
+  const reads = units.map(decoded);
   const { first, last, from, to } = differing(reads, next);
   // an "&" that stays right before what changes would take the letters after it for its own, as in "&lt"
   const open = first > 0 && /^&[^;]*$/.test(units[first - 1]) && reads[first - 1] !== " " ? 1 : 0;
