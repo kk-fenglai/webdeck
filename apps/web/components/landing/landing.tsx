@@ -9,6 +9,7 @@ import { DotHands } from "./dot-hands";
 
 const SIGNUP = "/login?mode=register";
 const LOGIN = "/login";
+const WORKSPACE = "/home";
 const U = (id: string, w: number) => `https://images.unsplash.com/photo-${id}?w=${w}&q=80&auto=format&fit=crop`;
 
 const NAV = [
@@ -66,15 +67,15 @@ const CHANNELS = ["WhatsApp", "邮件@channel", "微信", "二维码", "PDF"];
 
 const FOOT = [
   { title: "产品", links: NAV },
-  { title: "账号", links: [{ label: "登录", href: LOGIN }, { label: "注册", href: SIGNUP }] },
+  { title: "账号", links: [{ label: "登录", href: LOGIN }, { label: "注册", href: SIGNUP }], signedIn: [{ label: "进入工作台", href: WORKSPACE }] },
 ];
 
-export function Landing({ guides }: { guides: GuideCard[] }) {
+export function Landing({ guides, signedIn }: { guides: GuideCard[]; signedIn: boolean }) {
   useEffect(initPage, []);
   return (
     <main className="landing relative min-h-screen bg-(--bg) font-sans text-(--ink)">
-      <Hero />
-      <About />
+      <Hero signedIn={signedIn} />
+      <About signedIn={signedIn} />
       <Stats />
       <Services />
       <Steps />
@@ -83,7 +84,7 @@ export function Landing({ guides }: { guides: GuideCard[] }) {
       <Cases cards={guides.filter((g) => g.kind === "example")} />
       <Alerts />
       <Guides cards={guides.filter((g) => g.kind === "guide")} />
-      <Footer />
+      <Footer signedIn={signedIn} />
     </main>
   );
 }
@@ -140,6 +141,12 @@ function A({ href, className, children }: { href: string; className?: string; ch
   return href.startsWith("/") ? <Link href={href} className={className}>{children}</Link> : <a href={href} className={className}>{children}</a>;
 }
 
+/** A button for getting in: signing in or up, and for someone signed in the way to their projects. */
+function Enter({ signedIn, href, label, className }: { signedIn: boolean; href: string; label: string; className?: string }) {
+  const t = useT();
+  return <Link href={signedIn ? WORKSPACE : href} className={className}>{t(signedIn ? "进入工作台" : label)}</Link>;
+}
+
 function Logo() {
   const t = useT();
   return (
@@ -164,7 +171,7 @@ function LangSwitch() {
   );
 }
 
-function Hero() {
+function Hero({ signedIn }: { signedIn: boolean }) {
   const t = useT();
   return (
     <section id="hero" className="hero">
@@ -176,12 +183,12 @@ function Hero() {
         </a>
         {NAV.map((l) => <A key={l.label} href={l.href} className="hero-link">{t(l.label)}</A>)}
         <LangSwitch />
-        <Link href={LOGIN} className="hero-signin">{t("登录")}</Link>
+        <Enter signedIn={signedIn} href={LOGIN} label="登录" className="hero-signin" />
       </nav>
       <div className="hero-copy">
         <h1><span>{t("一句话生成，")}</span>{t("一个链接发出。")}</h1>
         <p>{t(HERO)}</p>
-        <div className="hero-cta"><Link href={SIGNUP}>{t("免费开始")}</Link></div>
+        <div className="hero-cta"><Enter signedIn={signedIn} href={SIGNUP} label="免费开始" /></div>
       </div>
       <div className="hero-facts" role="list" aria-label={t("产品特点")}>
         {FACTS.map((f) => (
@@ -192,7 +199,7 @@ function Hero() {
   );
 }
 
-function About() {
+function About({ signedIn }: { signedIn: boolean }) {
   const t = useT();
   const sp = useSp();
   return (
@@ -215,7 +222,7 @@ function About() {
             <h3 className="text-[16px] leading-[19.2px] text-(--sub)">{t("你好，我们是")}{sp}<span className="font-semibold text-(--ink)">{t("Allpage 团队。")}</span></h3>
             <span className="label rounded-full border border-(--line) px-4 leading-[26px]">{t("来自做外贸独立站的团队")}</span>
           </div>
-          <Link href={SIGNUP} className="btn mt-10">{t("免费开始")}</Link>
+          <Enter signedIn={signedIn} href={SIGNUP} label="免费开始" className="btn mt-10" />
         </div>
       </div>
     </section>
@@ -423,7 +430,7 @@ function Guides({ cards }: { cards: GuideCard[] }) {
   );
 }
 
-function Footer() {
+function Footer({ signedIn }: { signedIn: boolean }) {
   const t = useT();
   return (
     <div className="on-ink pt-[93px]">
@@ -432,14 +439,16 @@ function Footer() {
           <div>
             <Logo />
             <p className="mt-[24px] max-w-[261px] text-[16px] leading-[26px] text-(--on-sub)">{t("外贸方案和部门汇报：一句话生成，一个链接发出。")}</p>
-            <Link href={SIGNUP} className="mt-[12px] block text-[20px] font-medium leading-[26px]">{t("免费开始")}</Link>
-            <Link href={LOGIN} className="mt-[6px] block text-[16px] leading-[16px] text-(--on-sub) transition-colors duration-300 hover:text-white">{t("已有账号？登录")}</Link>
+            {!signedIn && <>
+              <Link href={SIGNUP} className="mt-[12px] block text-[20px] font-medium leading-[26px]">{t("免费开始")}</Link>
+              <Link href={LOGIN} className="mt-[6px] block text-[16px] leading-[16px] text-(--on-sub) transition-colors duration-300 hover:text-white">{t("已有账号？登录")}</Link>
+            </>}
           </div>
           {FOOT.map((c) => (
             <div key={c.title}>
               <h3 className="title text-[20px] leading-[28.8px]">{t(c.title)}</h3>
               <ul className="mt-[20px] flex flex-col gap-[17px] text-[16px] leading-[16px] text-(--on-sub)">
-                {c.links.map((l) => <li key={l.label}><A href={l.href} className="transition-colors duration-300 hover:text-white"><i className="not-italic">• </i>{t(l.label)}</A></li>)}
+                {((signedIn && c.signedIn) || c.links).map((l) => <li key={l.label}><A href={l.href} className="transition-colors duration-300 hover:text-white"><i className="not-italic">• </i>{t(l.label)}</A></li>)}
               </ul>
             </div>
           ))}

@@ -41,12 +41,13 @@ class Node {
   removeChild(child: Node): Node { this.childNodes = this.childNodes.filter((n) => n !== child); child.parentNode = null; return child; }
   setAttribute(name: string, value: string) { this.attributes.set(name, String(value)); }
   removeAttribute(name: string) { this.attributes.delete(name); }
+  toggleAttribute(name: string, on: boolean) { if (on) this.setAttribute(name, ""); else this.removeAttribute(name); }
   hasAttribute(name: string) { return this.attributes.has(name); }
   getAttribute(name: string) { return this.attributes.get(name) ?? null; }
   heard = new Map<string, Set<Handler>>();
   addEventListener(type: string, f: Handler) { this.heard.set(type, (this.heard.get(type) ?? new Set()).add(f)); }
   removeEventListener(type: string, f: Handler) { this.heard.get(type)?.delete(f); }
-  contains() { return false; }
+  contains(n: unknown) { return this.all().includes(n as Node); }
   scrollIntoView() {}
   setSelectionRange() {}
   focus() { (this.ownerDocument as { activeElement: unknown }).activeElement = this; }
@@ -82,7 +83,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
   const path = `/${kind === "slides" ? "slides" : "pages"}/d1`;
   const asked: string[] = [], alerts: string[] = [], requests: Record<string, unknown>[] = [], answers: (Answer | (() => Promise<Answer>))[] = [], replies: boolean[] = [], uploads: { done: () => void; fail: () => void }[] = [];
   const listeners = new Map<string, Set<Handler>>();
-  const doc = Object.assign(new Node("#document", null), { nodeType: 9, activeElement: null, hidden: false, cookie: "", documentElement: { lang: "" } });
+  const doc = Object.assign(new Node("#document", null), { nodeType: 9, activeElement: null, hidden: false, cookie: "", documentElement: Object.assign(new Node("HTML", null), { lang: "" }) });
   Object.assign(doc, { createElement: (t: string) => new Node(t.toUpperCase(), doc), createElementNS: (_: string, t: string) => new Node(t, doc), createTextNode: (t: string) => textNode(t, doc), createComment: (t: string) => textNode(t, doc) });
   /** Entries of the tab's history, each with the address the server last answered for it. */
   const entries = [{ search, read: search }];
@@ -158,6 +159,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
   const find = (what: string, is: (n: Node) => boolean) => { const n = body.all().find(is); if (!n) throw new Error(`${what} is not on the screen`); return n; };
   const named = (n: Node) => String(n.props["aria-label"] ?? n.textContent);
   const button = (name: string) => find(`the button "${name}"`, (n) => n.tagName === "BUTTON" && named(n) === name && !!n.props.onClick);
+  const control = (name: string) => find(`"${name}"`, (n) => (n.tagName === "BUTTON" || n.tagName === "A") && named(n) === name);
   const event = (n: Node) => ({ target: n, currentTarget: n, preventDefault() {}, stopPropagation() {}, nativeEvent: {} });
   /** The text panel's box is named after the slide in it. */
   const isSlide = (n: Node) => /^(第 \d+ 页|Slide \d+)$/.test(String(n.props["aria-label"]));
@@ -223,6 +225,10 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     state: () => body.all().find((n) => n.tagName === "SPAN" && n.props.role === "status")?.textContent ?? "",
     /** A key pressed outside every field. */
     key: (event: object) => does(() => [...(listeners.get("keydown") ?? [])].forEach((f) => f({ altKey: false, shiftKey: false, preventDefault() {}, target: { closest: () => null }, ...event }))),
+    /** The button or link of that name, and the classes of what it stands in, from the inside out. */
+    element: (name: string) => control(name),
+    withClass: (name: string) => body.all().filter((n) => String(n.props.className ?? "").split(" ").includes(name)),
+    around: (name: string) => { const all: string[] = []; for (let n = control(name).parentNode; n; n = n.parentNode) all.push(String(n.props.className ?? "")); return all; },
     focus: (n: Node | null) => { doc.activeElement = n as never; },
     leave,
     /** Comes back to the entry with the Back button: the router shows the page it kept for it. */
