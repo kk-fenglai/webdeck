@@ -24,6 +24,7 @@ async function shot(page: Page, name: string) {
   jpg?.toString("base64").match(/.{1,4000}/g)!.forEach((d, i) => console.log(`SHOT ${OLD ? "old-" : ""}${name}-${c} ${i} ${d}`));
 }
 const secs = (from: number) => (Date.now() - from) / 1000;
+// A new tab is known here only once the server answers: until then it is empty, and there is no picture of it.
 /** Looks every second until `end` is there: how long it took, and what stood there instead of `busy` in the meantime. */
 async function wait(from: number, busy: Locator, end: Locator, during?: () => Promise<unknown>) {
   const gaps: string[] = []; let pictured = !during;
@@ -46,7 +47,7 @@ const add = (name: string) => studio.locator('form input[type="file"]').first().
 const chip = (name: string) => studio.locator("span.inline-flex", { hasText: name });
 const upload = async (name: string) => { await base.locator('input[type="file"][name="files"]').setInputFiles(csv(name)); await base.getByRole("button", { name: L("上传并抽取", "Upload and extract") }).click(); };
 const note = base.locator("form .note-warn");
-const open = async () => { const [tab] = await Promise.all([ctx.waitForEvent("page"), list.getByRole("link", { name: "stored.csv" }).click()]); return tab; };
+const open = async () => { const [tab] = await Promise.all([ctx.waitForEvent("page", { timeout: 130_000 }), list.getByRole("link", { name: "stored.csv" }).click()]); return tab; };
 
 async function silent() {
   await mode("GET", "silent");
@@ -71,7 +72,6 @@ async function silent() {
     })(),
     (async () => {
       const from = Date.now(), tab = await open();
-      setTimeout(() => void shot(tab, "open-silent-waiting"), 45_000);
       await tab.waitForURL(/\/api\/files\//, { timeout: 130_000 }); const took = secs(from), said = await tab.locator("body").innerText();
       await shot(tab, "open-silent-said"); await tab.close();
       check("opening, no answer: what it says", said.includes('"unavailable"'), said);
@@ -104,9 +104,9 @@ async function normal() {
   await upload(name); const row = base.locator("li", { hasText: name });
   await row.getByText(L("1 张卡片", "1 cards")).waitFor(); await base.waitForTimeout(500); await shot(base, "knowledge-again");
   check("knowledge base: the same file again is taken and read", (await note.count()) === 0, (await row.innerText()).replace(/\s+/g, " "));
-  const saved = new Promise<string>((ok) => ctx.on("page", (p) => p.on("download", async (d) => ok(`${d.suggestedFilename()} ${readFileSync(await d.path(), "utf8")}`))));
-  await list.getByRole("link", { name: "stored.csv" }).click();
-  const file = await saved; check("opening: the file is saved, whole", file === "stored.csv Model,Price\nKB-500,1.20\n", file);
+  // a file that is saved leaves no tab behind, and counts for the page that asked for it
+  const [d] = await Promise.all([list.waitForEvent("download"), list.getByRole("link", { name: "stored.csv" }).click()]);
+  const file = `${d.suggestedFilename()} ${readFileSync(await d.path(), "utf8")}`; check("opening: the file is saved, whole", file === "stored.csv Model,Price\nKB-500,1.20\n", file);
 }
 
 /** Deletes a project from its own page; resolves when the list is there. */

@@ -72,7 +72,7 @@ jobs:
       - name: the walk
         run: |
           failed=0; all="zh-desktop zh-phone en-desktop en-phone"
-          for c in $all; do node --import tsx scripts/store-walk/walk.mts $c > "$RUNNER_TEMP/walk-$c.txt" 2>&1 || true & done
+          for c in $all; do timeout 360 node --import tsx scripts/store-walk/walk.mts $c > "$RUNNER_TEMP/walk-$c.txt" 2>&1 || true & done
           wait
           cat "$RUNNER_TEMP"/walk-*.txt
           for c in $all; do grep -qE "expected ([0-9]+), ran \1, passed \1$" "$RUNNER_TEMP/walk-$c.txt" || failed=1; done
