@@ -1,7 +1,7 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { membershipForToken } from "@/lib/api-auth";
 import { membershipForConnection } from "@/lib/connect/connections";
-import { atOwnAddress, issuer, resource, signInHere } from "@/lib/connect/request";
+import { atOwnAddress, issuer, signInHere } from "@/lib/connect/request";
 import { CALLS_PER_MINUTE, rateLimit } from "@/lib/connector/limits";
 import type { Caller } from "@/lib/connector/generation";
 import { answer } from "@/lib/connector/protocol";
@@ -20,8 +20,8 @@ export async function POST(req: NextRequest) {
   const authorization = req.headers.get("authorization");
   const own = atOwnAddress(req.headers);
   const m: Caller | null = await membershipForToken(authorization) ?? (own ? await membershipForConnection(authorization) : null);
-  // the path is named by itself: some apps hide the paths of the addresses they show
-  if (!m && !own) return rpcError(421, -32001, `Signing in does not work at this address. Use ${issuer()} with ${new URL(resource()).pathname} at the end instead.`);
+  // not 401, which would start a sign-in, nor 421, which fetch sends again and then fails; and no path, since some apps blank those out
+  if (!m && !own) return rpcError(403, -32001, `Signing in does not work at this address. Open ${issuer()}, go to Settings, My account, and copy the address shown under "Connect AI apps".`);
   if (!m) return rpcError(401, -32001, "Sign in to Allpage to connect, or use an access token made in Allpage under Settings.", { "www-authenticate": signInHere(!!authorization) });
   if (!perMinute(m.user.id).ok) return rpcError(429, -32002, `Too many calls: at most ${CALLS_PER_MINUTE} a minute. Wait a moment.`);
   const body: unknown = await req.json().catch(() => null);

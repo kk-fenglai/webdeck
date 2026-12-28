@@ -123,7 +123,7 @@ await step("at another address that leads here too", async () => {
   child.stdout.on("data", (d) => { said += d; }); child.stderr.on("data", (d) => { said += d; });
   const timer = setTimeout(() => child.kill("SIGKILL"), 30_000), code = await new Promise((r) => child.on("close", r));
   clearTimeout(timer);
-  check("the Inspector shows which address to use, and asks nobody to sign in", code !== 0 && said.includes("with /api/mcp at the end instead") && !said.includes("navigate to"), said.replace(/\[mcp-inspector\].*/g, "").slice(-650));
+  check("the Inspector shows which address to use, and asks nobody to sign in", code !== 0 && said.includes("go to Settings, My account, and copy the address") && !said.includes("navigate to"), said.replace(/\[mcp-inspector\].*/g, "").slice(-650));
 });
 
 const hosted = (state: string, more = {}) => `/connect?${new URLSearchParams({ response_type: "code", client_id: "https://claude.ai/oauth/mcp-oauth-client-metadata", redirect_uri: "https://claude.ai/api/mcp/auth_callback", code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256", state, resource: MCP, ...more })}`;
