@@ -136,7 +136,10 @@ for (const lang of ["zh", "en"] as const) for (const width of [1440, 390]) {
   };
   const one = async (sql: string, values: unknown[]) => Object.values((await db.query(sql, values)).rows[0] ?? {})[0];
   const phone = width < 700;
-  const tools = async (page: any, panel: string) => { if (phone) await page.getByRole("button", { name: t("工具"), exact: true }).click(); await page.getByRole("button", { name: t(panel), exact: true }).first().click(); };
+  const tools = async (page: any, panel: string) => { if (phone) await page.getByRole("button", { name: t("工具"), exact: true }).click(); await page.getByRole("button", { name: t(panel === "高级" ? "高级@panel" : panel), exact: true }).first().click(); };
+  const pagesPane = async (page: any) => { if (phone) await page.getByRole("banner").getByRole("button", { name: t("页面"), exact: true }).click(); };
+  /** On a phone the notes are behind the open drawer. */
+  const away = async (page: any) => { if (phone) await page.keyboard.press("Escape"); };
   const DENIES = lang === "zh" ? /(?<!有)没有(保存|存上|移除|删)|失败|还没保存/ : /not saved|could ?n[o']t|not removed/i;
   /** Nothing in sight says that it was not done, beside the sentence that nobody knows. */
   const denies = async (page: any, what: string) => { const text: string = await page.locator("body").innerText(); check(`${what}, ${lang}, ${width}: nothing says it was not done`, !DENIES.test(text), DENIES.exec(text)?.[0] + " in " + text.slice(0, 500)); };
@@ -144,6 +147,8 @@ for (const lang of ["zh", "en"] as const) for (const width of [1440, 390]) {
   await step("数字", true, true, async (page, who, shot) => {
     const id = await project(who, "slides"), value = () => one("select data->>'value' from deck_values where deck_id = $1", [id]);
     await go(page, `/slides/${id}`);
+    await pagesPane(page);
+    await page.getByRole("button", { name: /Offer 30 days/ }).first().click();
     await tools(page, "数据");
     const box = page.getByLabel("Days", { exact: true });
     await box.fill("45");
@@ -168,7 +173,7 @@ for (const lang of ["zh", "en"] as const) for (const width of [1440, 390]) {
   await step("素材", true, true, async (page, who, shot) => {
     const id = await project(who, "slides");
     await go(page, `/slides/${id}`);
-    if (phone) await page.getByRole("button", { name: t("页面"), exact: true }).click();
+    await pagesPane(page);
     page.on("dialog", async (d: any) => { await line("cut"); await d.accept(); });
     await page.getByRole("button", { name: t("移除「{file}」", { file: "prices.csv" }), exact: true }).click();
     await says(page, CHECK, "a file");
@@ -186,6 +191,7 @@ for (const lang of ["zh", "en"] as const) for (const width of [1440, 390]) {
     const box = page.locator("textarea:visible").first();
     await line("cutwrite");
     await box.fill("# My cover");
+    await away(page);
     await says(page, sentence(lang, msg("form.unanswered")), "the text of slides");
     await line("ok");
     check(`the text is saved, ${lang}, ${width}`, String(await md()).trim() === "# My cover", await md());
@@ -193,8 +199,10 @@ for (const lang of ["zh", "en"] as const) for (const width of [1440, 390]) {
     await shot("11-自己写的字说不准");
     await page.getByRole("button", { name: t("再保存一次"), exact: true }).last().click();
     await page.getByText(sentence(lang, msg("form.unanswered"))).waitFor({ state: "detached" });
+    if (phone) await tools(page, "高级");
     await db.query("update decks set markdown = '# Their cover\n', updated_at = now() where id = $1", [id]);
     await box.fill("# My other cover");
+    await away(page);
     const mine = page.getByRole("button", { name: t("用我的"), exact: true });
     await mine.waitFor();
     await line("cut");
