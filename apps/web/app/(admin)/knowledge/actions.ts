@@ -13,7 +13,7 @@ import { cardFields, termFields } from "@/lib/form-fields";
 import { saveForm, toWrite } from "@/lib/save-form";
 import { SPEC_FIELD } from "@/lib/knowledge/cards";
 import { cardPatch, splitCerts } from "@/lib/knowledge/card-form";
-import { deleteObject } from "@/lib/storage";
+import { deleteStored } from "@/lib/slides/delete";
 import { fetchUrlPages } from "@/lib/extract/url";
 import { extractCardsForFile, extractNewFile, takeFile, type Run } from "@/lib/ai/extract";
 import { internalFields } from "@/lib/knowledge/internal";
@@ -64,7 +64,7 @@ export async function deleteFile(space: string, formData: FormData) {
     await tx.delete(productCards).where(eq(productCards.fileId, id));
     await tx.delete(knowledgeFiles).where(eq(knowledgeFiles.id, id));
   });
-  if (f.storageKey) await deleteObject(f.storageKey);
+  if (f.storageKey) await deleteStored({ file: id }, [f.storageKey]);
   revalidatePath("/knowledge");
   redirect("/knowledge");
 }

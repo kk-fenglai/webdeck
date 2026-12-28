@@ -34,7 +34,8 @@ export async function POST(req: NextRequest) {
   const m = await memberOfSpace(req.nextUrl.searchParams.get("space"));
   if (!m) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const { key } = await req.json().catch(() => ({}));
-  const f = await takeUpload(m.org.id, key);
+  let f: Awaited<ReturnType<typeof takeUpload>>;
+  try { f = await takeUpload(m.org.id, key); } catch (e) { return NextResponse.json({ error: describeReadError(e, { stage: "read upload" }) } satisfies Refused, { status: 503 }); }
   if (!f) return NextResponse.json({ error: msg("upload.missing") } satisfies Refused, { status: 400 });
   let kind = kindFromName(f.name, f.mime ?? "");
   let pages: PageText[] = [];

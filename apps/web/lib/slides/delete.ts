@@ -33,16 +33,15 @@ export async function dropUnused(tx: Tx, fileIds: string[]): Promise<string[]> {
   return keys;
 }
 
-/** Deletes stored objects once their rows are gone, best effort: an orphaned object is not a failed delete. */
-export async function deleteStored(deckId: string, keys: string[]): Promise<void> {
-  for (const key of keys) {
-    try {
-      await deleteObject(key);
-    } catch (e) {
-      // the end of an upload's key is its file name
-      logFailure("delete stored file", e, { deck: deckId, key: key.split("/").slice(0, 2).join("/") });
-    }
-  }
+/**
+ * Deletes stored objects once their rows are gone, best effort: an orphaned object is not a failed delete. All at once, so
+ * that a store that does not answer is waited for once and not for each.
+ */
+export async function deleteStored(of: { deck: string } | { file: string }, keys: string[]): Promise<void> {
+  await Promise.all(keys.map((key) => deleteObject(key).catch((e) => {
+    // the end of an upload's key is its file name
+    logFailure("delete stored file", e, { ...of, key: key.split("/").slice(0, 2).join("/") });
+  })));
 }
 
 /**
@@ -61,5 +60,5 @@ export async function deleteSpaceDeck(orgId: string, deckId: string): Promise<vo
     await tx.delete(generations).where(and(eq(generations.deckId, deckId), eq(generations.orgId, orgId), sql`${generations.input}->>'stage' = ${GENERATION_START}`));
     return [...images.map((i) => i.key), ...(await dropUnused(tx, files.map((f) => f.id)))];
   });
-  await deleteStored(deckId, orphaned);
+  await deleteStored({ deck: deckId }, orphaned);
 }
