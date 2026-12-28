@@ -23,3 +23,9 @@ export function loginUrl(next: unknown, params: Record<string, string> = {}): st
   const q = new URLSearchParams({ ...params, ...(to !== HOME ? { next: to } : {}) }).toString();
   return `/login${q ? `?${q}` : ""}`;
 }
+
+/** Where someone without a space makes one, carrying `next` like loginUrl: an AI app may have sent them here to connect. */
+export function onboardingUrl(next: unknown): string {
+  const to = safeNext(next);
+  return to === HOME ? "/onboarding" : `/onboarding?${new URLSearchParams({ next: to })}`;
+}
