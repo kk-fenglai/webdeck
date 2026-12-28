@@ -43,7 +43,7 @@ jobs:
       - name: browsers, Inspector, Claude Code and server
         run: |
           (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium firefox webkit) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
-          (mkdir -p "$INSPECTOR_DIR" && cd "$INSPECTOR_DIR" && npm init -y && npm install --no-audit --no-fund @modelcontextprotocol/inspector@2.21.0 && npm install -g --no-audit --no-fund @anthropic-ai/claude-code@2.1.358) > "$RUNNER_TEMP/tools.txt" 2>&1 & tools=$!
+          (npm install -g --no-audit --no-fund @anthropic-ai/claude-code@2.1.358) > "$RUNNER_TEMP/tools.txt" 2>&1 & tools=$!
           (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
           node packages/deck/scripts/gen-runtime.mjs
           (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
@@ -54,17 +54,14 @@ jobs:
           curl -s http://localhost:3000/.well-known/oauth-protected-resource/api/mcp; echo
           curl -s http://localhost:3000/.well-known/oauth-authorization-server; echo
           curl -s -o /dev/null -D - http://localhost:3000/connect | grep -i -E "^(HTTP|content-security|x-frame|referrer|cache-control)"
-      - name: walk, the browsers at the same time
+      - name: the settings, the browsers at the same time
         run: |
-          for e in chromium firefox webkit; do timeout -k 5 300 node --import tsx scripts/connect-walk/walk.mts $e 2>&1 & pids="$pids $!"; done
+          for e in chromium firefox webkit; do timeout -k 5 150 node --import tsx scripts/connect-walk/settings.mts $e 2>&1 & pids="$pids $!"; done
           for p in $pids; do wait $p || failed=1; done
           exit ${failed:-0}
-      - name: many at once
+      - name: the real Claude Code, with what the page copies
         if: ${{ !cancelled() }}
-        run: timeout -k 5 120 node --import tsx scripts/connect-walk/race.mts
-      - name: the real Claude Code
-        if: ${{ !cancelled() }}
-        run: timeout -k 5 150 bash scripts/connect-walk/claude-code.sh
+        run: timeout -k 5 170 node --import tsx scripts/connect-walk/copied.mts
       - name: nothing secret in the server's log
         if: ${{ always() }}
         run: |
@@ -74,19 +71,62 @@ jobs:
         if: ${{ always() }}
         run: cat /tmp/shots-*.txt 2> /dev/null || true
 
-  tests:
-    runs-on: ubuntu-24.04-arm
+  # The job of check.yml, as it stands in the branch.
+  check:
+    runs-on: ubuntu-24.04-arm # finishes sooner than the x64 runner and costs less per minute
     timeout-minutes: 10
+    services:
+      # For the tests that need several connections at once (apps/web/lib/db/real-postgres.ts). About ten seconds to start and stop.
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: test, POSTGRES_PASSWORD: test, POSTGRES_DB: test }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
     env:
       NEXT_TELEMETRY_DISABLED: 1
+      NODE_COMPILE_CACHE: /tmp/node-compile-cache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # the parent too: the slides step asks what changed
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
-      - run: npm ci --no-audit --no-fund
-      - run: npm run lint:rules -w web
-      - run: node scripts/ci-tests.mjs
+      - id: install
+        run: npm ci --no-audit --no-fund
+
+      # Each check runs even when the one before it failed, so one run shows everything that is broken.
+      - name: lint:rules
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: npm run lint:rules -w web
+      - name: tsc
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # The second line is for the tests in packages/deck. Its tsconfig names ES2020, which its code is past.
+        run: |
+          (cd apps/web && npx next typegen) && npm run typecheck -w web || failed=1
+          npx tsc -p packages/deck --lib es2022,dom || failed=1
+          exit ${failed:-0}
+      - name: tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # `npm test` in two halves. A file is run again only after one known crash of Node itself: see the script.
+        run: node scripts/ci-tests.mjs
+        env:
+          TEST_POSTGRES_URL: postgres://test:test@127.0.0.1:5432/test
+      - name: slides
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # What fits on a slide, in a browser. Downloads one, so a pull request has it only when it changes the slides' own files: see the script.
+        run: node scripts/ci-fit.mjs
+      # Last and on its own: the tests already use both cores, and some of them measure time.
+      - name: build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        # Not `npm run build`: its prebuild runs the database migrations.
+        run: |
+          node packages/deck/scripts/gen-runtime.mjs
+          cd apps/web && npx next build
+        env:
+          # A made-up address that nothing answers. lib/db only needs it to be set. Never put a real one here.
+          DATABASE_URL: postgres://build:build@127.0.0.1:1/none
+          # A second guard, in case someone changes this step to `npm run build`.
+          SKIP_MIGRATE: 1

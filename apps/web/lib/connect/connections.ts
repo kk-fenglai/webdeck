@@ -2,6 +2,7 @@
 // asked of the database on every use (`counts`), so nothing that ends an account's access has to remember to end these.
 import { createHash, randomBytes } from "node:crypto";
 import { and, desc, eq, exists, gt, inArray, lt, notExists, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import { db, withTransaction, type Tx } from "@/lib/db";
 import { connections, connectionSecrets as secrets, members, orgs, users } from "@/lib/db/schema";
 import { logFailure } from "@/lib/errors";
@@ -17,7 +18,7 @@ type Kind = keyof typeof LIVES;
 const AGAIN_MS = MINUTE;
 /** How long a used code or refresh token is remembered, to notice when somebody comes with it. */
 const REMEMBERED_MS = 7 * DAY;
-/** A connection's use is written down at most this often. */
+/** A connection's use is written down at most this often, unless another of the same person was used in between. */
 const USED_EVERY_MS = 5 * MINUTE;
 
 const PREFIX = { code: "ac_", access: "at_", refresh: "rt_" };
@@ -96,13 +97,15 @@ async function redeem(tx: Tx, connectionId: string, kind: "code" | "refresh", ha
 export async function membershipForConnection(authorization: string | null): Promise<Membership | null> {
   const token = authorization?.match(/^Bearer\s+(\S+)$/i)?.[1];
   if (!token?.startsWith(PREFIX.access)) return null;
-  const [row] = await db.select({ connection: connections, user: users, member: members, org: orgs }).from(secrets)
+  const other = alias(connections, "other"), theirs = alias(members, "theirs");
+  const overtaken = exists(db.select({ id: other.id }).from(other).innerJoin(theirs, eq(theirs.id, other.memberId)).where(and(eq(theirs.userId, users.id), gt(other.lastUsedAt, connections.lastUsedAt))));
+  const [row] = await db.select({ connection: connections, user: users, member: members, org: orgs, overtaken: sql<boolean>`${overtaken}` }).from(secrets)
     .innerJoin(connections, eq(connections.id, secrets.connectionId)).innerJoin(members, eq(members.id, connections.memberId))
     .innerJoin(users, eq(users.id, members.userId)).innerJoin(orgs, eq(orgs.id, members.orgId))
     .where(and(eq(secrets.hash, hashOf(token)), eq(secrets.kind, "access"), gt(secrets.expiresAt, new Date()), counts())).limit(1);
   if (!row) return null;
   const now = new Date(), used = row.connection.lastUsedAt;
-  if (!used || now.getTime() - used.getTime() > USED_EVERY_MS) await db.update(connections).set({ lastUsedAt: now }).where(eq(connections.id, row.connection.id));
+  if (!used || row.overtaken || now.getTime() - used.getTime() > USED_EVERY_MS) await db.update(connections).set({ lastUsedAt: now }).where(eq(connections.id, row.connection.id));
   return { user: { id: row.user.id, email: row.user.email!, name: row.user.name }, org: row.org, member: row.member };
 }
 
@@ -111,6 +114,12 @@ export const liveConnections = (userId: string) => db.select({ id: connections.i
   .innerJoin(members, eq(members.id, connections.memberId)).innerJoin(users, eq(users.id, members.userId)).innerJoin(orgs, eq(orgs.id, members.orgId))
   .where(and(eq(users.id, userId), counts(), exists(db.select({ hash: secrets.hash }).from(secrets).where(and(eq(secrets.connectionId, connections.id), eq(secrets.kind, "refresh"), gt(secrets.expiresAt, new Date()))))))
   .orderBy(desc(connections.createdAt));
+
+/** Of several connections, the one that was used last. Null when that says nothing: there is one only, none was used, or two were at the same moment. */
+export function latestUsed(all: { id: string; lastUsedAt: Date | null }[]): string | null {
+  const [first, second] = all.toSorted((a, b) => (b.lastUsedAt?.getTime() ?? 0) - (a.lastUsedAt?.getTime() ?? 0));
+  return second && first.lastUsedAt && first.lastUsedAt.getTime() !== second.lastUsedAt?.getTime() ? first.id : null;
+}
 
 /** Ends one of this person's own connections, in whichever space. Pages made with it stay. */
 export async function disconnect(userId: string, id: string): Promise<void> {

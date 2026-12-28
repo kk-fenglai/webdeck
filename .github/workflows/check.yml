@@ -18,6 +18,13 @@ jobs:
   check:
     runs-on: ubuntu-24.04-arm # finishes sooner than the x64 runner and costs less per minute
     timeout-minutes: 10
+    services:
+      # For the tests that need several connections at once (apps/web/lib/db/real-postgres.ts). About ten seconds to start and stop.
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: test, POSTGRES_PASSWORD: test, POSTGRES_DB: test }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
     env:
       NEXT_TELEMETRY_DISABLED: 1
       NODE_COMPILE_CACHE: /tmp/node-compile-cache
@@ -48,6 +55,8 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         # `npm test` in two halves. A file is run again only after one known crash of Node itself: see the script.
         run: node scripts/ci-tests.mjs
+        env:
+          TEST_POSTGRES_URL: postgres://test:test@127.0.0.1:5432/test
       - name: slides
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         # What fits on a slide, in a browser. Downloads one, so a pull request has it only when it changes the slides' own files: see the script.

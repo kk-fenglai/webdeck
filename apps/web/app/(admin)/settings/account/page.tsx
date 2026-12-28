@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { notifyChannels } from "@/lib/db/schema";
 import { liveTokens } from "@/lib/api-auth";
-import { liveConnections } from "@/lib/connect/connections";
+import { latestUsed, liveConnections } from "@/lib/connect/connections";
 import { isPersonal } from "@/lib/spaces";
 import { currentUser, requireMembership } from "@/lib/tenant";
 import { PASSWORD_MIN } from "@/lib/password";
@@ -58,7 +58,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const pwError = sp.pw === "wait" ? waits : sp.pw === "wrong" ? t("当前密码不正确。") : sp.pw === "short" ? t("新密码至少 {n} 位。", { n: PASSWORD_MIN }) : sp.pw === "mismatch" ? t("两次输入的新密码不一致。") : null;
   const emailNote = sp.em === "wait" ? waits : sp.em && EMAIL_NOTES[sp.em] ? t(EMAIL_NOTES[sp.em]) : null;
   const tested = testNote(sp.test, lang, t);
-  const [tokens, apps] = await Promise.all([liveTokens(m.user.id), liveConnections(m.user.id)]);
+  const [tokens, apps] = await Promise.all([liveTokens(m.user.id), liveConnections(m.user.id)]), latest = latestUsed(apps);
   const channels = await db.select().from(notifyChannels).where(eq(notifyChannels.orgId, m.org.id));
   const emailOn = mailAlertsOn(channels, m.user.id);
   const myImages = await imagesThisMonth(m.org.id, m.user.id);
@@ -189,7 +189,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
           </SettingsRow>
         </SettingsSection>
 
-        <ApiTokens apps={apps.map((a) => ({ id: a.id, app: a.app, space: a.space, createdAt: fmtDate(a.createdAt, false), lastUsedAt: a.lastUsedAt ? fmtDate(a.lastUsedAt) : null }))} space={space} endpoint={appUrl("/api/mcp")} tokens={tokens.filter((k) => k.orgId === space).map((k) => ({ id: k.id, name: k.name, prefix: k.prefix, createdAt: fmtDate(k.createdAt), lastUsedAt: k.lastUsedAt ? fmtDate(k.lastUsedAt) : null }))} />
+        <ApiTokens apps={apps.map((a) => ({ id: a.id, app: a.app, space: a.space, createdAt: fmtDate(a.createdAt), lastUsedAt: a.lastUsedAt ? fmtDate(a.lastUsedAt) : null, latest: a.id === latest }))} space={space} endpoint={appUrl("/api/mcp")} tokens={tokens.filter((k) => k.orgId === space).map((k) => ({ id: k.id, name: k.name, prefix: k.prefix, createdAt: fmtDate(k.createdAt), lastUsedAt: k.lastUsedAt ? fmtDate(k.lastUsedAt) : null }))} />
       </div>
     </InSpace>
   );

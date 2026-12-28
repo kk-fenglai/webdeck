@@ -5,10 +5,12 @@ import { useLang, useT } from "@/components/i18n";
 import { CopyButton } from "@/components/client";
 import { SettingsRow, SettingsSection, smallBtn } from "@/components/settings-list";
 import { createApiToken, disconnectApp, revokeApiToken } from "@/app/(admin)/settings/token-actions";
-import { connectWith } from "@/lib/connector/connect";
+import { connectWith, signInWith } from "@/lib/connector/connect";
+import type { T } from "@/lib/i18n/core";
 import { msg, sentence, type Message } from "@/lib/i18n/errors";
 
-export type AppRow = { id: string; app: string; space: string; createdAt: string; lastUsedAt: string | null };
+/** `latest`: of several, the one used last. */
+export type AppRow = { id: string; app: string; space: string; createdAt: string; lastUsedAt: string | null; latest: boolean };
 export type TokenRow = { id: string; name: string; prefix: string; createdAt: string; lastUsedAt: string | null };
 
 /** A value to take into another app, as it goes in there, with its button. */
@@ -31,12 +33,15 @@ export function NewToken({ token, endpoint }: { token: string; endpoint: string 
   );
 }
 
+/** What is asked before a connection ends. Two of the same app differ in nothing but their time, so it names that. */
+export const beforeDisconnect = (t: T, { app, createdAt }: AppRow) => t("断开 {date} 连接的 {app}？断开后它立刻不能再访问，做好的网页会保留。", { app, date: createdAt });
+
 /**
  * How a member connects an AI app: with the address alone, by signing in, and below that with an access token, for apps that
  * cannot do that. A new token is shown once, ready to be copied into an app; after that only its first characters are known.
  */
 export function ApiTokens({ space, apps, tokens, endpoint }: { space: string; apps: AppRow[]; tokens: TokenRow[]; endpoint: string }) {
-  const t = useT();
+  const t = useT(), claudeCode = signInWith(endpoint);
   const { lang } = useLang();
   const router = useRouter();
   const [name, setName] = useState("");
@@ -62,9 +67,9 @@ export function ApiTokens({ space, apps, tokens, endpoint }: { space: string; ap
     router.refresh();
   };
 
-  const end = async ({ id, app }: AppRow) => {
-    if (!window.confirm(t("断开后，{app} 立刻不能再访问。做好的网页会保留。确定断开？", { app }))) return;
-    await disconnectApp(id);
+  const end = async (row: AppRow) => {
+    if (!window.confirm(beforeDisconnect(t, row))) return;
+    await disconnectApp(row.id);
     router.refresh();
   };
 
@@ -73,8 +78,15 @@ export function ApiTokens({ space, apps, tokens, endpoint }: { space: string; ap
       <SettingsRow label={t("接口地址")} sub={<>{t("在 Claude 里添加自定义连接器，填这个地址，登录后点「同意并连接」。")}<code className="mt-1 block break-all text-text">{endpoint}</code></>}>
         <CopyButton text={endpoint} label={t("复制地址")} className={smallBtn} />
       </SettingsRow>
+      <SettingsRow label={t("连接 Claude Code")} sub={<>
+        {t("在终端里先后执行这两条命令。第二条会打开网页，登录后点「同意并连接」。")}
+        <div className="mt-2 space-y-2 text-text">
+          <Copied text={claudeCode.add} label={t("复制第 1 条")} />
+          <Copied text={claudeCode.login} label={t("复制第 2 条")} />
+        </div>
+      </>} />
       {apps.map((a) => (
-        <SettingsRow key={a.id} label={<>{a.app} <span className="text-muted">· {a.space}</span></>}
+        <SettingsRow key={a.id} label={<>{a.app} <span className="text-muted">· {a.space}</span>{a.latest && <span className="pill ml-2">{t("最近用的是这个")}</span>}</>}
           sub={<>{t("连接于 {date}", { date: a.createdAt })} · {a.lastUsedAt ? t("最近使用 {date}", { date: a.lastUsedAt }) : t("还没有用过")}</>}>
           <button type="button" className={smallBtn} onClick={() => void end(a)}>{t("断开")}</button>
         </SettingsRow>
