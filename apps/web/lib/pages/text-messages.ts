@@ -7,7 +7,30 @@ export const RUN_MARK = "data-wd-text";
 /** The element of the preview's outer page that holds the version it shows and the words of its runs. */
 export const TEXTS_ID = "wd-texts";
 
-export const collapsed = (text: string) => text.replace(/[ \t\n\r\f]+/g, " ").trim();
+/**
+ * One character of the space between words that HTML folds into one and that nobody sees at the ends of a text. Every
+ * other space, such as &nbsp; or the full-width one, is a character somebody put there. What JavaScript's trim() and \s
+ * take for space is more than this: they are not used on the words of a page. A pattern, for EDIT_RUNTIME too.
+ */
+export const SPACE = "[ \\t\\n\\r\\f]";
+const FOLDS = new RegExp(`${SPACE}+`, "g"), LINE_BREAKS = new RegExp(`${SPACE}*[\\r\\n]${SPACE}*`, "g");
+/** The words of a run as they are read. */
+export const collapsed = (text: string) => text.replace(FOLDS, " ").replace(/^ | $/g, "");
+/** Text typed or pasted over several lines, in one. */
+export const inOneLine = (text: string) => text.replace(LINE_BREAKS, " ");
+/** Whether there is anything to read: spaces alone, of whichever kind, are no words. */
+export const hasWords = (text: string) => /\S/.test(text);
+
+/**
+ * What has to be written for pieces that read `reads` one after another to read `next`: the pieces from `first` up to
+ * `last` make way for next.slice(from, to). It stands by itself: EDIT_RUNTIME contains its source.
+ */
+export function differing(reads: string[], next: string): { first: number; last: number; from: number; to: number } {
+  let first = 0, from = 0, last = reads.length, to = next.length;
+  while (first < last && next.startsWith(reads[first], from)) from += reads[first++].length;
+  while (last > first && to - reads[last - 1].length >= from && next.endsWith(reads[last - 1], to)) to -= reads[--last].length;
+  return { first, last, from, to };
+}
 
 export type Line = { x: number; y: number; w: number; h: number };
 /** What the pointer is on. `run` is null for words that are not in the page's source: a script of the page writes them. */

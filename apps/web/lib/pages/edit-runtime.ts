@@ -1,4 +1,4 @@
-import { RUN_MARK } from "./text-messages";
+import { differing, RUN_MARK, SPACE } from "./text-messages";
 
 /**
  * Runs in the page inside the studio's preview, for somebody who may edit: says which words the pointer is on, and shows
@@ -12,8 +12,9 @@ export const EDIT_RUNTIME = String.raw`(function(){
 var studio=parent.parent,on=false,over=false;
 if(studio===parent)return;
 function send(m){studio.postMessage(m,"*")}
-function flat(s){return s.replace(/[ \t\n\r\f]+/g," ").trim()}
-function kids(e){return Array.prototype.filter.call(e.childNodes,function(n){return n.nodeType===3&&flat(n.data)})}
+var differing=${differing.toString()};
+function flat(s){return s.replace(/${SPACE}+/g," ").replace(/^ | $/g,"")}
+function kids(e){return Array.prototype.filter.call(e.childNodes,function(n){return n.nodeType===3&&/\S/.test(n.data)})}
 function inside(r,x,y){return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom}
 function leaves(e){var a=e.closest&&e.closest("a[href]");if(!a)return null;var h=a.getAttribute("href"),u;try{u=new URL(h,location.href)}catch(x){return null}return u.protocol==="javascript:"||h.indexOf("#")>=0&&u.href.split("#")[0]===location.href.split("#")[0]?null:u.href}
 function words(e,x,y){
@@ -71,7 +72,10 @@ function put(d){
 Array.prototype.forEach.call(document.querySelectorAll('[${RUN_MARK}]'),function(e){
 if(e.getAttribute("${RUN_MARK}").split(",").indexOf(String(d.run))<0)return;
 var n=kids(e).filter(function(n){return flat(n.data)===d.was})[d.nth];
-if(n)n.data=/^[ \t\n\r\f]*/.exec(n.data)[0]+d.text+/[ \t\n\r\f]*$/.exec(n.data)[0]
+if(!n)return;
+// the same pieces stay as in what is stored: line breaks count where a page shows them
+var s=n.data,start=/^${SPACE}*/.exec(s)[0].length,all=s.slice(start,s.length-/${SPACE}*$/.exec(s)[0].length).match(/${SPACE}+|[^]/g),c=differing(all.map(function(p){return flat(p)?p:" "}),d.text);
+n.data=s.slice(0,start+all.slice(0,c.first).join("").length)+d.text.slice(c.from,c.to)+s.slice(start+all.slice(0,c.last).join("").length)
 })
 }
 addEventListener("message",function(e){

@@ -1,9 +1,12 @@
 // Temporary: words of a free page changed by hand, as a person does it, in a production build.   flow.mts chromium | firefox | webkit
 import { NO_EDIT_ON_PHONE } from "../../apps/web/lib/pages/phone";
-import { check, company, finish, note, SITE, step, studio, until, wait, type Lang, type Project, type Studio } from "./common.mts";
+import { check, company, finish, note, SITE, step as run, studio, until, wait, type Lang, type Project, type Studio } from "./common.mts";
 import { busy, pasted, report, words } from "./pages.mts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
+/** This time the parts for changing words, undo and publishing only. */
+const PARTS = ["desktop zh", "desktop en", "edits", "one after another without a pause", "undo", "refresh, publish"];
+const step: typeof run = async (name, what) => { if (PARTS.includes(name)) await run(name, what); };
 const shown = async (s: Studio) => (await s.inner().evaluate(() => document.body.innerText)).replace(/\s+/g, " ") as string;
 const same = async (p: Project, html: string) => { const now = await p.html(); return { ok: now === html, more: { now: now.slice(now.indexOf("<main>") + 1, now.indexOf("</main>")) } }; };
 const edit = async (s: Studio, from: string, to: string) => { await s.click(from); await s.retype(to); await s.beside(); await s.field.waitFor({ state: "detached" }); };
@@ -103,8 +106,8 @@ async function desktop(lang: Lang) {
     const f = await s.at("1,240");
     await s.page.mouse.move(f.x, f.y); await wait(200);
     await s.page.mouse.click(f.x, f.y);
-    check(`${at}: words the page writes itself: said so, no box`, await s.says(s.t("这些字是网页打开时自动生成的，不能点着改，请让 AI 改。")) && !(await s.field.count()));
-    await s.shot("08-自动生成的字");
+    check(`${at}: words the page writes itself: said so, no box`, await s.says(s.t("这些字不能点着改，请让 AI 改。")) && !(await s.field.count()));
+    await s.shot("08-不能点的字");
     await s.button("关闭").first().click();
     await s.click(w.small); await s.page.keyboard.press("ControlOrMeta+A"); await s.page.keyboard.press("Backspace"); await s.beside();
     check(`${at}: all words deleted: nothing changed, said so`, await s.says(lang === "zh" ? "字没有变。" : "Nothing was changed.") && (await same(p, html)).ok, (await same(p, html)).more);

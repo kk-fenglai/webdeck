@@ -109,12 +109,12 @@ export function PageStudio(props: PageStudioProps) {
   useEffect(() => () => abort.current?.abort(), []);
 
   const editing = usePageEditing({
-    deckId: deck.id, title: deck.title, versionId, canEdit, off: generating || lock.state !== "free",
+    deckId: deck.id, me: props.me, title: deck.title, versionId, canEdit, off: generating || lock.state !== "free",
     onStored: (next, last) => { setVersionId(next); if (last) router.refresh(); }, // version list and link status
     onOther: (next) => { setVersionId(next); router.refresh(); },
     onRefused: () => void refreshLock(),
   });
-  const openPublish = () => void editing.settled().then(() => setDialog("publish"));
+  const openPublish = () => void editing.allSaved().then((all) => setDialog(all ? "publish" : null));
 
   async function send(message: string, sent: { id: string; name: string }[], replaceId?: string) {
     const before = messages;
@@ -133,18 +133,22 @@ export function PageStudio(props: PageStudioProps) {
     let stored = false;
     let reply = "";
     let failure: Message | null = null;
+    /** Nothing was stored, so the sentence goes back into the composer. */
+    const takeBack = () => {
+      setMessages(before);
+      request.back(message);
+      setAttachments(sent.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
+    };
     try {
       // the AI reads the page as it is saved
-      await editing.settled();
+      if (!(await editing.allSaved())) { takeBack(); return; }
       const res = await fetch(`/api/pages/${deck.id}/chat`, {
         method: "POST", headers: { "content-type": "application/json" }, signal: ctrl.signal,
         body: JSON.stringify({ message, attachments: sent.map((a) => a.id), retryOf }),
       });
       if (res.status === 409) {
-        // someone took the page first; nothing was stored, so the sentence goes back into the composer
-        setMessages(before);
-        request.back(message);
-        setAttachments(sent.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
+        // someone took the page first
+        takeBack();
         // or a file of it was removed in another window: the rest is offered again
         const { error, gone = [] } = await res.json().catch(() => ({})) as { error?: unknown; gone?: string[] };
         if (gone.length) sources.gone(gone, readMessage(error));

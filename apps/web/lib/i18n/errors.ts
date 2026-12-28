@@ -52,6 +52,7 @@ export const ERRORS = {
   "page.stale": { zh: "页面在这期间有了新版本，请再试一次", en: "The page got a new version meanwhile. Please try again." },
   "text.changed": { zh: "这段字刚在别处改过，你改的还没有保存", en: "These words were just changed somewhere else. Your change is not saved" },
   "text.empty": { zh: "字没有变。这里不能把一段字全部删掉，要删请让 AI 改", en: "Nothing was changed. You can't delete a whole piece of text here. Ask AI to remove it" },
+  "text.left": { zh: "你离开时这段字还没有保存", en: "You left before this was saved" },
   "text.save": { zh: "没有保存成功，请再试一次", en: "This could not be saved. Please try again" },
   "page.busy": { zh: "这个页面正在修改中，请稍等", en: "Someone is editing this page. Please wait." },
   "page.busyBy": { zh: "{name} 正在让 AI 修改，请稍等", en: "{name} is having the AI edit this page. Please wait." },

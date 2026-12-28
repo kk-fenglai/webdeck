@@ -106,13 +106,13 @@ test("a save that waited while another version was loaded is not made over that 
   t.edits.change(0, [0], "Ash");
   t.edits.change(1, [1], "Elm");
   await tick();
-  t.edits.loaded("w1", ["Birch", "Pine", "Oak"]);
+  t.edits.loaded("w1", ["Birch", "Oak", "Pine"]);
   t.slow(false);
   t.answer();
   await t.edits.settled();
   assert.equal(t.sent.length, 1);
   assert.equal(t.edits.base, "w1");
-  assert.ok(t.edits.unsaved.some((u) => u.text === "Elm"));
+  assert.deepEqual(t.edits.unsaved.map((u) => [u.was, u.text]), [["Pine", "Elm"]], "with the words it was typed over, not what stands in that place now");
 });
 
 test("nothing is saved for words left as they were, and all of them gone is refused", () => {
@@ -140,4 +140,34 @@ test("made-up messages give nothing, or something that stays inside the preview"
   assert.equal(readSpot({ ...words, size: "9e9" }, TEXTS, ROOM)?.size, 16);
   for (const href of ["javascript:alert(1)", "data:text/html,x", "blob:x", "x", 5, "file:///etc/passwd"]) assert.equal(readSpot({ ...words, href }, TEXTS, ROOM)?.href, null, String(href));
   assert.equal(readSpot({ ...words, href: "https://example.com/" }, TEXTS, ROOM)?.href, "https://example.com/");
+});
+
+test("what the server does not have yet: refused, on its way, and in the box, each once", async () => {
+  const t = open();
+  const left = (typed?: string) => t.edits.left(typed === undefined ? undefined : { run: 1, siblings: [1], typed }).map((u) => [u.was, u.text]);
+  assert.deepEqual(left(), []);
+  assert.deepEqual(left("Pine"), []);
+  assert.deepEqual(left("Pine tree"), [["Pine", "Pine tree"]]);
+  assert.deepEqual(left("\u00a0"), [], "no words");
+  t.slow(true);
+  t.edits.change(1, [1], "Elm");
+  t.edits.change(1, [1], "Larch");
+  t.edits.change(0, [0, 2], "Ash");
+  await tick();
+  assert.deepEqual(left(), [["Pine", "Larch"], ["Oak", "Ash"]], "of the same words, what was typed last");
+  assert.deepEqual(left("Lime"), [["Oak", "Ash"], ["Pine", "Lime"]]);
+  t.answer(); await tick();
+  assert.deepEqual(left(), [["Elm", "Larch"], ["Oak", "Ash"]], "over what the server has by now");
+  t.answer(); await tick();
+  t.refuse({ ok: false, error: msg("page.busy") });
+  t.answer(); await tick();
+  assert.deepEqual(t.edits.left(), t.edits.unsaved);
+  assert.deepEqual(left(), [["Oak", "Ash"]]);
+});
+
+test("words that were left behind come back unless the server has them", () => {
+  const t = open(["Oak", "Elm"]);
+  const entry = (run: number, was: string, text: string) => ({ run, siblings: [run], was, text, why: msg("text.left") });
+  t.edits.bringBack([entry(0, "Oak", "Ash"), entry(1, "Pine", "Elm")]);
+  assert.deepEqual(t.edits.unsaved.map((u) => u.text), ["Ash"]);
 });

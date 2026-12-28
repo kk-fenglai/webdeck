@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { code: [before, after] }
+      matrix: { part: [flow, leave] }
     services:
       postgres:
         image: postgres:17-alpine
@@ -37,14 +37,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
-      - name: the code of main
-        if: ${{ matrix.code == 'before' }}
-        run: rm -rf apps/web && git checkout c414856e -- apps/web package-lock.json
       - run: npm ci --no-audit --no-fund
       - name: browsers and server
         run: |
@@ -57,7 +53,7 @@ jobs:
           curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
       - name: walk, the browsers at the same time
         run: |
-          for e in chromium firefox webkit; do timeout 480 node --import tsx scripts/edit-walk/public.mts $e > "$RUNNER_TEMP/$e.txt" 2>&1 & pids="$pids $!"; done
+          for e in chromium firefox webkit; do timeout 480 node --import tsx scripts/edit-walk/${{ matrix.part }}.mts $e > "$RUNNER_TEMP/$e.txt" 2>&1 & pids="$pids $!"; done
           for p in $pids; do wait $p || failed=1; done
           cat "$RUNNER_TEMP"/{chromium,firefox,webkit}.txt 2> /dev/null || true
           exit ${failed:-0}
