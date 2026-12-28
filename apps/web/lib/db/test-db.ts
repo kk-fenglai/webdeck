@@ -20,6 +20,8 @@ server.listen(join(dir, ".s.PGSQL.5432")).unref();
 process.env.DATABASE_URL = `postgres://test:test@localhost/test?host=${encodeURIComponent(dir)}`;
 after(() => { for (const line of lines) line.destroy(); server.close(); rmSync(dir, { recursive: true, force: true }); });
 
+/** For a test that set the clock ahead: the database keeps a timer that would wait for that time. */
+export const closeDatabase = () => pg.close();
 export const migrated = () => migrate(drizzle(pg), { migrationsFolder: fileURLToPath(new URL("../../drizzle", import.meta.url)) });
 
 const TIME = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/;

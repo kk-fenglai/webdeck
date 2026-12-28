@@ -1,5 +1,5 @@
 import { relay } from "./test-db";
-import test, { mock } from "node:test";
+import test, { beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { sql } from "drizzle-orm";
@@ -7,7 +7,9 @@ import type { Pool, PoolClient } from "pg";
 import { db, withTransaction } from "./index";
 import { HANGS, loseIdle, transactionSuite } from "./limits-suite";
 
-transactionSuite(relay, { pooled: true });
+const logs: string[] = [];
+beforeEach(() => { mock.method(console, "error", (...line: unknown[]) => { logs.push(line.join(" ")); }); });
+transactionSuite(relay, { pooled: true, logs });
 const pool = (db as unknown as { $client: Pool }).$client;
 const one = () => db.execute(sql`select 1 as n`);
 
@@ -31,6 +33,16 @@ test("a connection that was given up is closed and never handed on, and a good o
   } finally { pool.off("acquire", see); }
 });
 
+test("whoever waits for a connection while all are taken gives up, does nothing when one comes free later, and leaves it to the next", HANGS, async () => {
+  const taken = await Promise.all(Array.from({ length: 5 }, () => pool.connect()));
+  let ran = false;
+  await assert.rejects(withTransaction(async () => { ran = true; }, 200), { name: "DatabaseTimeout" });
+  taken.forEach((client) => client.release());
+  await sleep(100);
+  assert.ok(!ran);
+  assert.deepEqual([pool.waitingCount, pool.idleCount], [0, pool.totalCount]);
+});
+
 test("the server is told to stop a statement after 20 seconds", HANGS, async () => {
   await one();
   assert.ok(relay.opened.length);
@@ -51,12 +63,10 @@ test("a connection that does not come about is given up after 10 seconds", HANGS
 });
 
 test("a connection lost while nobody uses it is only logged, and the next query gets another", HANGS, async () => {
-  const lines: string[] = [];
-  mock.method(console, "error", (...line: unknown[]) => { lines.push(line.join(" ")); });
   await one();
   relay.fault = null;
   await loseIdle();
   await sleep(100);
-  assert.match(lines.join(), /database connection/);
+  assert.match(logs.join(), /database connection/);
   assert.equal((await one()).rows.length, 1);
 });

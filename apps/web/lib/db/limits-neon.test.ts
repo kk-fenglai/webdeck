@@ -1,7 +1,7 @@
 // Neon's two drivers, spoken to by stand-ins in this process: its WebSocket leads to the database of ./test-db, and its
 // queries over HTTP get the answers of `reply`.
 import { relay } from "./test-db";
-import test, { after, mock } from "node:test";
+import test, { after, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -31,7 +31,9 @@ const ready = new Promise<void>((r) => server.listen(0, "127.0.0.1", r)).then(()
 });
 after(() => { server.close(); server.closeAllConnections(); });
 
-transactionSuite(relay, { pooled: false, ready });
+const logs: string[] = [];
+beforeEach(() => { mock.method(console, "error", (...line: unknown[]) => { logs.push(line.join(" ")); }); });
+transactionSuite(relay, { pooled: false, logs, ready });
 
 const FAST = 50;
 async function fast<T>(run: (db: typeof import("./index").db) => Promise<T>): Promise<T> {
@@ -61,7 +63,7 @@ test("an answer in time is the rows", HANGS, async () => {
 test("a write is waited for, however it is written, since nobody could say whether it arrived", HANGS, async () => {
   reply = async (res) => { await sleep((20_000 / FAST) * 2); res.end(ROWS); };
   await fast((db) => Promise.all([
-    db.insert(users).values({ email: "a@example.com" }).returning({ id: users.id }), db.update(users).set({ name: "A" }), db.delete(users),
+    db.insert(users).values({ email: "a@example.com" }).returning(), db.update(users).set({ name: "A" }), db.delete(users),
     db.execute(sql`with gone as (delete from users returning id) select * from gone`),
     db.execute(sql`select entry_after from post_to_ledger('a', 'charge', 1, 'k', 'r', 'x')`),
   ]));
