@@ -9,13 +9,12 @@ import { requireMembership } from "@/lib/tenant";
 import { inviteEnds, inviteLink, type Invite } from "@/lib/invites";
 import { orgMembers } from "@/lib/notify";
 import { imagesThisMonth } from "@/lib/pages/images";
-import { LANGS } from "@/lib/templates";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import { Field, PageHeader } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
 import { InSpace } from "@/components/shell/in-space";
 import { CopyButton, ConfirmButton } from "@/components/client";
-import { FormInput, FormSelect, SaveButton, SaveForm } from "@/components/save-form";
+import { FormInput, SaveButton, SaveForm } from "@/components/save-form";
 import { brandFields } from "@/lib/form-fields";
 import { errorInUrl, sentence } from "@/lib/i18n/errors";
 import { invite, removeMember, resendInvite, setRole, updateBrand, withdrawInvite } from "./actions";
@@ -50,8 +49,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   };
 
   const brandLabels = {
-    name: { label: t("公司名称（后台）") }, companyName: { label: t("对外公司名") }, primary: { label: t("主色") }, secondary: { label: t("辅色") }, website: { label: t("网站") },
-    defaultLang: { label: t("默认语言"), as: Object.fromEntries(LANGS.map((l) => [l.code, l.label])) }, repeatNotifyMinutes: { label: t("重复打开提醒合并（分钟）") },
+    name: { label: t("公司名称（后台）") }, companyName: { label: t("对外公司名") }, primary: { label: t("主色") }, secondary: { label: t("辅色") },
+    repeatNotifyMinutes: { label: t("重复打开提醒合并（分钟）") },
   };
   const error = errorInUrl(sp.error);
 
@@ -95,14 +94,12 @@ export default async function Settings({ searchParams }: { searchParams: Promise
                 <Field label={t("公司名称（后台）")}><FormInput name="name" className="input" /></Field>
                 <Field label={t("对外公司名")}><FormInput name="companyName" className="input" /></Field>
               </div>
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid gap-4 sm:grid-cols-2">
                 <Field label={t("主色")}><div className="flex items-center gap-2"><FormInput type="color" name="primary" className="h-9 w-12 cursor-pointer rounded border-0 bg-transparent" /><span className="text-[12px] text-muted">{m.org.brand.primary ?? DEFAULT_BRAND.primary}</span></div></Field>
                 <Field label={t("辅色")}><div className="flex items-center gap-2"><FormInput type="color" name="secondary" className="h-9 w-12 cursor-pointer rounded border-0 bg-transparent" /><span className="text-[12px] text-muted">{m.org.brand.secondary ?? DEFAULT_BRAND.secondary}</span></div></Field>
-                <Field label={t("网站")}><FormInput name="website" className="input" placeholder="https://" /></Field>
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field label={t("默认语言")}><FormSelect name="defaultLang" className="input">{LANGS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</FormSelect></Field>
-                <Field label={t("重复打开提醒合并（分钟）")} hint={t("同一设备在此时间内再次打开不重复提醒")}><FormInput name="repeatNotifyMinutes" type="number" min={0} className="input" /></Field>
+                <Field label={t("重复打开提醒合并（分钟）")} hint={t("同一设备在此时间内再次打开不重复提醒。填 0 就每次都提醒。")}><FormInput name="repeatNotifyMinutes" inputMode="decimal" className="input" /></Field>
               </div>
               <SaveButton>{t("保存")}</SaveButton>
             </fieldset>

@@ -6,12 +6,12 @@ import { and, eq, ne } from "drizzle-orm";
 import { signOut, signsIn } from "@/lib/auth";
 import { replacePassword } from "@/lib/account-password";
 import { db, withTransaction } from "@/lib/db";
-import { members, users } from "@/lib/db/schema";
+import { users } from "@/lib/db/schema";
 import { currentUser, requireMembership, requireSpace, type Membership } from "@/lib/tenant";
 import { renamePersonalSpace } from "@/lib/workspace";
 import { sendEmail } from "@/lib/email";
 import { mailHtml, mailLink } from "@/lib/markup";
-import { logMail, UserError } from "@/lib/errors";
+import { logMail } from "@/lib/errors";
 import type { Edits, FormSaved } from "@/lib/form-edits";
 import { profileFields } from "@/lib/form-fields";
 import { isEdits, saveForm, toWrite } from "@/lib/save-form";
@@ -24,7 +24,7 @@ import { RESET_MINUTES } from "@/lib/password-reset";
 import { accountDoor, tryPassword } from "@/lib/password-tries";
 import { tooManyTries } from "@/lib/too-many-tries";
 import { isEmail, newEmailChange, normalizeEmail } from "@/lib/account";
-import { LANG_COOKIE, parseLang } from "@/lib/i18n/core";
+import { LANG_COOKIE, parseLang, type Lang } from "@/lib/i18n/core";
 import { getI18n } from "@/lib/i18n/server";
 
 const PAGE = "/settings/account";
@@ -34,17 +34,13 @@ export async function updateProfile(space: string, edits: Edits): Promise<FormSa
   if (!isEdits(edits)) redirect(`${PAGE}?${errorQuery(msg("form.outdated"))}`);
   const saved = await saveForm(async (tx) => {
     const [u] = await tx.select({ name: users.name }).from(users).where(eq(users.id, m.user.id)).for("update");
-    const [member] = await tx.select({ title: members.title }).from(members).where(eq(members.id, m.member.id)).for("update");
-    if (!member) throw new UserError(msg("space.left"));
-    const set = toWrite(edits, profileFields(u, member));
+    const set = toWrite(edits, profileFields(u));
     const name = set.name?.trim();
     if (name) {
       await tx.update(users).set({ name }).where(eq(users.id, m.user.id));
       await renamePersonalSpace(tx, m.user.id, name);
     }
-    const title = "title" in set ? set.title.trim() || null : member.title;
-    await tx.update(members).set({ title }).where(eq(members.id, m.member.id));
-    return profileFields({ name: name || u.name }, { title });
+    return profileFields({ name: name || u.name });
   });
   if (saved.ok) revalidatePath(PAGE);
   return saved;
@@ -57,6 +53,12 @@ export async function setLanguage(formData: FormData) {
   (await cookies()).set(LANG_COOKIE, lang, { path: "/", maxAge: 31536000, sameSite: "lax" });
   revalidatePath("/", "layout");
   redirect(`${PAGE}?saved=lang`);
+}
+
+/** Keeps with the account what the switch in the bar has already set on this device. */
+export async function rememberLanguage(lang: Lang) {
+  const user = await currentUser();
+  if (user) await db.update(users).set({ lang: parseLang(lang) }).where(eq(users.id, user.id));
 }
 
 /** The hash of the current password, once what was typed is found to be that password. Else why not: it is wrong, was wrong too often, here or on the sign-in page, or the account has none. */

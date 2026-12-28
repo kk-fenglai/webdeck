@@ -157,7 +157,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
           <div className="label mb-2 text-text">{t("你会收到什么")}</div>
           <ul className="list-disc space-y-1 pl-4">
             <li>{t("客户首次打开 60 秒内：邮件 + 企微 / 钉钉提醒（在设置里配置）。")}</li>
-            <li>{t("重复打开按「设置 → 提醒合并间隔」合并。")}</li>
+            <li>{t("重复打开按「设置 → {name}」合并。", { name: t("重复打开提醒合并（分钟）") })}</li>
             <li>{t("点击 WhatsApp、下载 PDF 等按钮也会提醒。")}</li>
             <li>{t("你和同事自己打开链接不计入。")}</li>
           </ul>

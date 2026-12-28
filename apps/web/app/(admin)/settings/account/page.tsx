@@ -63,10 +63,9 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const myImages = await imagesThisMonth(m.org.id, m.user.id);
   const hooks = channels.filter((c) => c.type !== "email" && (!c.userId || c.userId === m.user.id || isAdmin));
 
-  const profileForm = (focus: "name" | "title") => (
-    <SaveForm fields={profileFields(m.user, m.member)} labels={{ name: { label: t("名字") }, title: { label: t("职位（英文）") } }} save={updateProfile.bind(null, space)} className="space-y-5">
-      {focus === "name" ? <Field label={t("名字")}><FormInput name="name" className="input" placeholder="Lin Wei" autoFocus /></Field>
-        : <Field label={t("职位（英文）")}><FormInput name="title" className="input" placeholder="Export Manager" autoFocus /></Field>}
+  const profileForm = (
+    <SaveForm fields={profileFields(m.user)} labels={{ name: { label: t("名字") } }} save={updateProfile.bind(null, space)} className="space-y-5">
+      <Field label={t("名字")}><FormInput name="name" className="input" placeholder="Lin Wei" autoFocus /></Field>
       <div className="flex justify-end"><SaveButton className="btn-primary h-10">{t("保存")}</SaveButton></div>
     </SaveForm>
   );
@@ -87,11 +86,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
         <SettingsSection title={t("常规")} description={t("同事在工程和看板里看到你的名字。个人空间发出去的页面也用它署名。")}>
           <SettingsRow label={t("名字")}>
             <span className="text-text">{m.user.name || unset}</span>
-            <DialogButton label={t("编辑")} title={t("名字")}>{profileForm("name")}</DialogButton>
-          </SettingsRow>
-          <SettingsRow label={t("职位（英文）")}>
-            <span className="text-text">{m.member.title || unset}</span>
-            <DialogButton label={t("编辑")} title={t("职位（英文）")}>{profileForm("title")}</DialogButton>
+            <DialogButton label={t("编辑")} title={t("名字")}>{profileForm}</DialogButton>
           </SettingsRow>
           <SettingsRow label={t("界面语言")} sub={t("记在你的账号上，换一台设备登录也一样。")}>
             <form action={setLanguage}>

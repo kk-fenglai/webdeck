@@ -71,8 +71,8 @@ export const verificationTokens = pgTable("verification_tokens", {
 }, (t) => [primaryKey({ columns: [t.identifier, t.token] })]);
 
 // ---------- Tenancy ----------
-export type Brand = { companyName?: string; primary?: string; secondary?: string; logoUrl?: string; website?: string; whatsapp?: string };
-export type OrgSettings = { repeatNotifyMinutes?: number; defaultLang?: string; defaultTheme?: string; docDefaults?: DocDefaults;
+export type Brand = { companyName?: string; primary?: string; secondary?: string; logoUrl?: string; whatsapp?: string };
+export type OrgSettings = { repeatNotifyMinutes?: number; defaultTheme?: string; docDefaults?: DocDefaults;
   /** The user this org is the personal space of: it has no company, and its name is that user's. Gone once a company is filled in. */
   personalOf?: string };
 

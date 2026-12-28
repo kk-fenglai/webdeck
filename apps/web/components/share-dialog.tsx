@@ -9,6 +9,7 @@ import { grantableLevels, LEVEL_NAMES, publishProblem, type InheritedRow } from 
 import type { DocDefaults, Level, SpaceSettings } from "@/lib/slides/types";
 import { grant, loadShare, revoke, searchCollaborators, setVisibility, type ActionResult, type Principal, type ShareState, type Visibility } from "@/app/(admin)/slides/actions";
 import { sentence, type Message } from "@/lib/i18n/errors";
+import { levelSays } from "@/lib/slides/sharing";
 
 export type ReportAccess = { level: Level | null; docDefaults: DocDefaults; space: SpaceSettings | null };
 
@@ -113,7 +114,7 @@ function ShareBody({ deckId, access, link }: { deckId: string; access: ReportAcc
             {levels.map((l) => <option key={l} value={l}>{t(LEVEL_NAMES[l])}</option>)}
           </select>
         </div>
-        {!canAdd && <p className="text-muted">{t("你没有添加协作者的权限。")}</p>}
+        <p className="text-muted">{t(canAdd ? levelSays(newLevel, ctx) : "你没有添加协作者的权限。")}</p>
         {shown.length > 0 && (
           <ul className="rounded-2xl border border-line">
             {shown.map((r) => (

@@ -18,8 +18,11 @@ import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import type { DocDefaults } from "@/lib/slides/types";
 import type { Edits, FormSaved } from "@/lib/form-edits";
 import { brandFields, docDefaultFields } from "@/lib/form-fields";
-import { isEdits, saveForm, toWrite } from "@/lib/save-form";
+import { FieldError, isEdits, saveForm, toWrite } from "@/lib/save-form";
 import { errorQuery, msg } from "@/lib/i18n/errors";
+
+/** A year. With some thousands of years an alert could not be sent: the database has no such date. */
+const MAX_MINUTES = 525_600;
 
 export async function updateBrand(space: string, edits: Edits): Promise<FormSaved> {
   const m = await requireSpaceAdmin(space);
@@ -29,11 +32,16 @@ export async function updateBrand(space: string, edits: Edits): Promise<FormSave
     const set = toWrite(edits, brandFields(o));
     const s = (k: string) => set[k]?.trim();
     const brand = { ...o.brand }, settings = { ...o.settings };
-    for (const k of ["companyName", "website"] as const) if (k in set) brand[k] = s(k);
+    if (s("name") === "") throw new FieldError("name", msg("company.unnamed"));
+    if ("companyName" in set) brand.companyName = s("companyName");
     for (const k of ["primary", "secondary"] as const) if (k in set) brand[k] = s(k) || DEFAULT_BRAND[k];
-    if ("defaultLang" in set) settings.defaultLang = s("defaultLang") || "en";
-    if ("repeatNotifyMinutes" in set) settings.repeatNotifyMinutes = Math.max(0, parseInt(s("repeatNotifyMinutes") || "60", 10) || 60);
-    const name = s("name") || o.name;
+    const minutes = s("repeatNotifyMinutes");
+    if (minutes !== undefined) {
+      if (!/^\d+(\.\d+)?$/.test(minutes)) throw new FieldError("repeatNotifyMinutes", msg("minutes.invalid"));
+      if (Number(minutes) > MAX_MINUTES) throw new FieldError("repeatNotifyMinutes", msg("minutes.tooMany", { n: MAX_MINUTES }));
+      settings.repeatNotifyMinutes = Number(minutes);
+    }
+    const name = s("name") ?? o.name;
     // filling in a company turns a personal space into that company's
     if (brand.companyName || name !== o.name) delete settings.personalOf;
     const [now] = await tx.update(orgs).set({ name, brand, settings }).where(eq(orgs.id, o.id)).returning();
@@ -164,9 +172,9 @@ export async function saveDocDefaults(space: string, edits: Edits): Promise<Form
     const now = docDefaultFields(o);
     const d = { ...now, ...toWrite(edits, now) };
     const docDefaults: DocDefaults = {
+      ...o.settings.docDefaults,
       externalShare: d.externalShare === "on",
       addCollaborators: d.addCollaborators === "manage" ? "manage" : "edit",
-      internalOnly: d.internalOnly === "on",
       download: d.download === "edit" ? "edit" : "download",
       watermark: d.watermark === "on",
     };

@@ -135,7 +135,7 @@ export const DECK: Record<string, string> = {
   "页面底部有一行说明，告诉打开的人会记录哪些访问信息。": "A line at the bottom tells readers what is recorded about their visit.",
   你会收到什么: "What you get",
   "客户首次打开 60 秒内：邮件 + 企微 / 钉钉提醒（在设置里配置）。": "Within 60 seconds of the first open: email plus WeCom / DingTalk alerts (set up in Settings).",
-  "重复打开按「设置 → 提醒合并间隔」合并。": "Repeat opens are merged by Settings → alert merge window.",
+  "重复打开按「设置 → {name}」合并。": "Repeat opens are merged by “Settings → {name}”.",
   "点击 WhatsApp、下载 PDF 等按钮也会提醒。": "Clicks on WhatsApp, Download PDF and other buttons trigger alerts too.",
   "你和同事自己打开链接不计入。": "Opens by you and your colleagues aren't counted.",
   "{langs} 的译文还是旧的，客户会继续看到上次发布的那一页，文字和数字都不会变，里面可能有你后来删掉的内容。可以先到「多语言」重新翻译。": "Out-of-date translations: {langs}. Buyers will keep seeing the page as it was last published, with the old text and numbers. It may include content you have deleted since. You can translate them again under Languages first.",

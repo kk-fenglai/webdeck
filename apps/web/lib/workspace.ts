@@ -38,7 +38,7 @@ export async function createWorkspace(userId: string, myName: string, space: New
     const [org] = await tx.insert(orgs).values({
       name, slug: orgSlugFrom(name),
       brand: { ...DEFAULT_BRAND, ...(personal ? {} : { companyName: space.publicName || space.name }) },
-      settings: { repeatNotifyMinutes: 60, defaultLang: "en", defaultTheme: "vault", ...(personal ? { personalOf: userId } : {}) },
+      settings: { repeatNotifyMinutes: 60, defaultTheme: "vault", ...(personal ? { personalOf: userId } : {}) },
     }).returning({ id: orgs.id });
     await tx.insert(members).values({ orgId: org.id, userId, role: "admin" });
     if (myName) await tx.update(users).set({ name: myName }).where(eq(users.id, userId));

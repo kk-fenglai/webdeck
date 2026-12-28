@@ -11,6 +11,17 @@ export const LEVELS: Level[] = ["manage", "edit", "download", "view"];
 /** Chinese source labels (translated with t()). */
 export const LEVEL_NAMES: Record<Level, string> = { manage: "可管理", edit: "可编辑", download: "可查看/下载", view: "仅查看" };
 
+/** What a level may do under these settings, in a sentence (translated with t()). */
+export function levelSays(level: Level, ctx: { docDefaults: DocDefaults; space: SpaceSettings | null }): string {
+  const downloads = can(level, "download", ctx);
+  switch (level) {
+    case "view": return "能看，不能改。";
+    case "download": return downloads ? "能看，也能复制、下载、打印。" : "能看，不能改。现在的设置不允许这一级下载。";
+    case "edit": return downloads ? "能改内容，也能复制、下载、打印。" : "能改内容，不能下载。";
+    case "manage": return can(level, "shareExternal", ctx) ? "能改内容和权限，也能对外分享。" : "能改内容和权限。";
+  }
+}
+
 const rank = (l: Level) => LEVELS.length - LEVELS.indexOf(l);
 
 /** Levels a caller may hand out: never above their own. */

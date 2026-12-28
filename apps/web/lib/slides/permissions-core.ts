@@ -17,7 +17,6 @@ export type Action = "view" | "download" | "edit" | "addCollaborator" | "manage"
 export const DEFAULT_DOC_DEFAULTS: DocDefaults = {
   externalShare: true,
   addCollaborators: "edit",
-  internalOnly: true,
   download: "download",
   watermark: false,
 };
