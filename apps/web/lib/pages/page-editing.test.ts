@@ -83,7 +83,7 @@ test("a click on words opens a box with them, a press elsewhere saves, undo take
   const s = await opens();
   await s.click(0, "Company party");
   assert.ok(s.box(), "open at once");
-  assert.ok(document.activeElement === s.box(), "with the caret in it");
+  assert.ok(s.box() === (document.activeElement as unknown), "with the caret in it");
   assert.ok(s.told.some((m) => m.type === "wd:press"), "and the page does what a click does");
   await s.type("Company evening");
   assert.equal(await s.html(), HTML, "nothing is saved while somebody types");
@@ -135,7 +135,7 @@ test("a page that takes the caret away gets it taken back; one that goes on lose
   const s = await opens(), frame = s.tab.frames()[0];
   await s.click(0, "Company party");
   await s.type("Company ev");
-  for (let i = 0; i < 2; i++) { await s.caretGoes(frame); assert.ok(document.activeElement === s.box()); }
+  for (let i = 0; i < 2; i++) { await s.caretGoes(frame); assert.ok(s.box() === (document.activeElement as unknown)); }
   await s.caretGoes(frame);
   assert.ok(!s.box());
   assert.match(s.tab.text()!, /keeps interrupting your typing/);
