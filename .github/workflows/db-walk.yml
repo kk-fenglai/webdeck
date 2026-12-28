@@ -18,7 +18,7 @@ jobs:
     timeout-minutes: 12
     strategy:
       fail-fast: false
-      matrix: { code: ["", "-142", "-143"] }
+      matrix: { code: ["", "-142", "-143", "-145"] }
     services:
       postgres:
         image: postgres:17-alpine
@@ -51,18 +51,21 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { shard: [0, 1, 2] }
+      matrix: { shard: [0, 1, 2, 3, 4, 5] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24, cache: npm }
       - run: npm ci --no-audit --no-fund
-      - run: git tag fix-base && node scripts/db-walk/mutate.mjs ${{ matrix.shard }} 3
+      - run: git tag fix-base && node scripts/db-walk/mutate.mjs ${{ matrix.shard }} 6
   walk:
     if: ${{ !contains(github.event.head_commit.message, '[no-walk]') }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix: { browser: [chromium, firefox, webkit] }
     services:
       postgres:
         image: postgres:17-alpine
@@ -83,7 +86,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: browser, database and build
         run: |
-          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress ${{ matrix.browser }}) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
           (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
           node packages/deck/scripts/gen-runtime.mjs
           (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
@@ -92,11 +95,12 @@ jobs:
           (cd apps/web && DATABASE_URL=postgres://walk:walk@127.0.0.1:6543/walk nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
           curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
       - name: the limits on a real Postgres
+        if: ${{ matrix.browser == 'chromium' }}
         run: node --import tsx scripts/db-walk/real.mts pg; a=$?; node --import tsx scripts/db-walk/real.mts neon; b=$?; exit $((a + b))
         shell: bash {0}
       - name: walk
         if: ${{ !cancelled() }}
-        run: node --import tsx scripts/db-walk/walk.mts
+        run: node --import tsx scripts/db-walk/walk.mts ${{ matrix.browser }}
       - name: screenshots
         if: ${{ always() }}
         run: cat /tmp/shots.txt 2> /dev/null || true

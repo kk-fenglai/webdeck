@@ -1,4 +1,4 @@
-// Temporary: a line to Postgres that breaks when told to. GET :6544/<how>   ok | cut (commits are run, their answers lost) | drop (commits never arrive) | refuse (nobody there) | silent
+// Temporary: a line to Postgres that breaks when told to. GET :6544/<how>   ok | cut (commits are run, their answers lost) | cutwrite (the same for a write of its own) | drop (commits never arrive) | refuse (nobody there) | silent
 import { createServer, connect, type Socket } from "node:net";
 import { createServer as http } from "node:http";
 let how = "ok";
@@ -12,6 +12,7 @@ createServer((near) => {
   near.on("error", end).on("close", end).on("data", (d) => {
     if (how === "silent") return;
     if (/(?<![a-z])commit\0/.test(d.toString("latin1"))) { if (how === "drop") return end(); if (how === "cut") lost = true; }
+    if (how === "cutwrite" && /(?:insert into|update|delete from) "/.test(d.toString("latin1"))) lost = true;
     far.write(d);
   });
   far.on("error", end).on("close", end).on("data", (d) => { if (lost) end(); else if (how !== "silent") near.write(d); });
