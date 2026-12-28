@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 
 import "./test-env";
 import { NextRequest } from "next/server";
-import { answer, INSTRUCTIONS } from "./protocol";
+import { answer, INSTRUCTIONS, SIGNED_IN_INSTRUCTIONS } from "./protocol";
 import { POST as upload } from "../../app/api/mcp/files/route";
 import { POST as mcp } from "../../app/api/mcp/route";
 
@@ -154,4 +154,22 @@ test("create_page takes the language of the page, and does not ask for it", asyn
   assert.ok("lang" in tool.inputSchema.properties);
   assert.ok(!tool.inputSchema.required?.includes("lang"));
   assert.match(INSTRUCTIONS, /call create_page, with the language you write in as "lang"/);
+});
+
+const signedIn = { ...caller, tokenId: undefined } as typeof caller;
+const asked = async (as: typeof caller, method: string, params?: Record<string, unknown>) => ((await answer({ jsonrpc: "2.0", id: 3, method, params }, as, later)) as { result: { instructions: string; tools: Listed[] } }).result;
+
+test("an app that someone signed in to is told nothing of tokens, commands or file ids, and how a file gets to Allpage instead", async () => {
+  const { instructions } = await asked(signedIn, "initialize"), { tools } = await asked(signedIn, "tools/list");
+  assert.equal(instructions, SIGNED_IN_INSTRUCTIONS);
+  const all = `${instructions}\n${JSON.stringify(tools)}`;
+  for (const word of [/curl/i, /token/i, /bearer/i, /authorization/i, /file_ids?/i, /api\/mcp\/files/, /upload (the|them|it|a)\b|upload.s answer|upload command/i]) assert.ok(!word.test(all), `${word}: ${all.slice(Math.max(0, all.search(word) - 80), all.search(word) + 80)}`);
+  assert.match(instructions, /cannot send files to Allpage\. Read a file yourself and pass what it says in "text"/);
+  assert.match(instructions, /tell the user to open \S+\/home and add it there/);
+  assert.equal((await asked(caller, "initialize")).instructions, INSTRUCTIONS);
+});
+
+test("signed in or with a token, an app has the same tools", async () => {
+  const names = async (as: typeof caller) => (await asked(as, "tools/list")).tools.map((t) => t.name);
+  assert.deepEqual(await names(signedIn), await names(caller));
 });

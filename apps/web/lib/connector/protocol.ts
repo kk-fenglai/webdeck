@@ -9,7 +9,7 @@ import { FILES_GO } from "@/lib/slides/files-go";
 import { MAX_MESSAGE } from "@/lib/slides/run-turn";
 import { appUrl } from "@/lib/urls";
 import { ConnectorError, MAX_SLIDES } from "./content";
-import { POLL, resumeGeneration, startGeneration, type Caller, type Later } from "./generation";
+import { POLL, resumeGeneration, startGeneration, type Caller, type GenerateInput, type Later } from "./generation";
 import { MAX_SOURCES, MAX_TEXT_CHARS } from "./limits";
 import { createPage, deletePage, listPages, publishPage, readPage, updatePage } from "./pages";
 
@@ -36,6 +36,25 @@ const Html = z.string().optional().describe('Free pages only: the complete HTML 
 type Tool<S extends z.ZodType> = { name: string; description: string; input: S; run: (m: Caller, args: z.infer<S>, later: Later) => Promise<unknown> };
 const tool = <S extends z.ZodType>(t: Tool<S>) => t as unknown as Tool<z.ZodType>;
 
+const generate = {
+  name: "generate_page",
+  description: `A paid feature: has Allpage's own model read material and write a new private page from it, slides or a Free page. Do not reach for it by default, also not for files or URLs: read them and write the page yourself with create_page, which is free. Call this only after the user has agreed to it, as this server's instructions say; without "user_agreed": true it is refused. Returns at once with the page's id, the link to open it in Allpage and the status "generating"; the page is written afterwards. ${POLL} At most ${GENERATIONS_PER_HOUR} generations an hour.`,
+  input: z.object({
+    user_agreed: z.boolean().optional().describe("true only when you told the user that Allpage's AI writing is a paid feature and they said yes to it for this page. Never pass true on your own judgement: asking for a page, or giving you files, is not agreeing. Left out or false, nothing is written"),
+    instruction: z.string().min(1).max(MAX_MESSAGE).describe("one instruction: what the page is for and who reads it, as the user put it, with any wording they asked for word for word"),
+    title: z.string().max(120).optional().describe("the page's name in Allpage; omit to have it named after what Allpage writes"),
+    kind: Kind,
+    text: z.string().max(MAX_TEXT_CHARS).optional().describe("material as text: notes, a transcript, a document's contents"),
+    urls: z.array(z.string()).max(MAX_SOURCES).optional().describe("public http(s) addresses Allpage fetches: web pages, or links that download a file"),
+    file_ids: z.array(z.string()).max(MAX_SOURCES).optional().describe("ids of files uploaded beforehand; see this server's instructions for the upload command"),
+    mode: z.enum(["read", "present"]).optional().describe('slides only, and either way the result is slides, never a Free page: "read" (the default) words the slides to be read on screen without a speaker; "present" writes them to be presented aloud'),
+    theme: Theme,
+    include_internal_columns: z.boolean().optional().describe("spreadsheet columns that look internal to the company (cost, margin, purchase price, \"do not share\") are left out of what Allpage's model reads, and named in \"left_out\". Pass true only when the user has asked for them in the page, for example for an internal report"),
+  }),
+  run: (m: Caller, a: GenerateInput, later: Later) => startGeneration(m, a, later),
+};
+const GENERATE = tool(generate), GENERATE_SIGNED_IN = tool({ ...generate, input: generate.input.omit({ file_ids: true }) });
+
 const TOOLS = [
   tool({
     name: "list_pages", description: 'Lists the Allpage pages the user created, newest first, with each page\'s id and kind ("slides" or "page" for a Free page).',
@@ -52,23 +71,7 @@ const TOOLS = [
     input: z.object({ kind: Kind, title: z.string(), lang: z.string().optional().describe('the code of the language you write the page in, such as "en", "de" or "zh-CN". Tables, quotations, names and technical terms in another language do not count. It picks the language of the buttons and hints readers see'), slides: Slides.optional(), html: Html, theme: Theme, values: z.array(Value).optional(), charts: z.array(Chart).optional() }),
     run: (m, a) => createPage(m, a),
   }),
-  tool({
-    name: "generate_page",
-    description: `A paid feature: has Allpage's own model read material and write a new private page from it, slides or a Free page. Do not reach for it by default, also not for files or URLs: read them and write the page yourself with create_page, which is free. Call this only after the user has agreed to it, as this server's instructions say; without "user_agreed": true it is refused. Returns at once with the page's id, the link to open it in Allpage and the status "generating"; the page is written afterwards. ${POLL} At most ${GENERATIONS_PER_HOUR} generations an hour.`,
-    input: z.object({
-      user_agreed: z.boolean().optional().describe("true only when you told the user that Allpage's AI writing is a paid feature and they said yes to it for this page. Never pass true on your own judgement: asking for a page, or giving you files, is not agreeing. Left out or false, nothing is written"),
-      instruction: z.string().min(1).max(MAX_MESSAGE).describe("one instruction: what the page is for and who reads it, as the user put it, with any wording they asked for word for word"),
-      title: z.string().max(120).optional().describe("the page's name in Allpage; omit to have it named after what Allpage writes"),
-      kind: Kind,
-      text: z.string().max(MAX_TEXT_CHARS).optional().describe("material as text: notes, a transcript, a document's contents"),
-      urls: z.array(z.string()).max(MAX_SOURCES).optional().describe("public http(s) addresses Allpage fetches: web pages, or links that download a file"),
-      file_ids: z.array(z.string()).max(MAX_SOURCES).optional().describe("ids of files uploaded beforehand; see this server's instructions for the upload command"),
-      mode: z.enum(["read", "present"]).optional().describe('slides only, and either way the result is slides, never a Free page: "read" (the default) words the slides to be read on screen without a speaker; "present" writes them to be presented aloud'),
-      theme: Theme,
-      include_internal_columns: z.boolean().optional().describe("spreadsheet columns that look internal to the company (cost, margin, purchase price, \"do not share\") are left out of what Allpage's model reads, and named in \"left_out\". Pass true only when the user has asked for them in the page, for example for an internal report"),
-    }),
-    run: (m, a, later) => startGeneration(m, a, later),
-  }),
+  GENERATE,
   tool({
     name: "update_page",
     description: 'Changes a page and saves it as a new version. Pass the revision from read_page. For slides, give "slides" to replace the whole page or "slide" to replace one slide; values and charts you pass are added or replaced by key. For a Free page, give the whole new HTML document in "html". "title" renames either kind.',
@@ -91,7 +94,22 @@ const TOOLS = [
   }),
 ];
 
-export const INSTRUCTIONS = `Allpage makes web pages from content, in two kinds. Use these tools when the user wants what you have discussed, or material they have, made into a page, a report or a deck.
+// How material gets to generate_page: files need the access token, which an app that somebody signed in to does not have.
+const WITH_TOKEN = `Only when the user says yes, upload the files and call generate_page with "user_agreed": true. One yes covers one page: ask again before another one, or before having the same page written again.
+- Give one instruction and the material: "text", "urls", "file_ids", in any mix. At most ${MAX_SOURCES} files and URLs together. Pass kind "page" for a Free page, and "title" when the user named the page.
+- A file on the user's computer is uploaded first, one command per file, with the same access token this connection uses:
+  curl -sS -F "file=@/path/to/file" -H "Authorization: Bearer $WEBDECK_TOKEN" ${appUrl("/api/mcp/files")}
+  It answers {"file_id": …} to pass in "file_ids", or {"error": …} saying why the file could not be read. Files up to 50 MB. If you cannot run commands or do not have the token, ask the user to run it, or use "text" and "urls".
+- A file over 4 MB may be refused by the host as too large. Send it in three steps instead:
+  curl -sS -H "Authorization: Bearer $WEBDECK_TOKEN" -H "content-type: application/json" -d '{"name":"report.pdf","size":<bytes>,"type":"application/pdf"}' ${appUrl("/api/mcp/files")}
+  curl -sS -X PUT -H "content-type: application/pdf" --data-binary @/path/to/report.pdf "<upload_url>"
+  curl -sS -H "Authorization: Bearer $WEBDECK_TOKEN" -H "content-type: application/json" -d '{"key":"<key>"}' ${appUrl("/api/mcp/files")}
+  The first answers {"upload_url", "headers", "key"}; send the content-type it gives. The last answers {"file_id": …} as above.`;
+const SIGNED_IN = `Only when the user says yes, call generate_page with "user_agreed": true. One yes covers one page: ask again before another one, or before having the same page written again.
+- Give one instruction and the material: "text", "urls", in any mix. At most ${MAX_SOURCES} URLs. Pass kind "page" for a Free page, and "title" when the user named the page.
+- This connection cannot send files to Allpage. Read a file yourself and pass what it says in "text". When Allpage has to read the file itself, such as a scan you cannot read, tell the user to open ${appUrl("/home")} and add it there: Allpage's model then writes the page on the website.`;
+
+const instructions = (files: string, uploaded = "") => `Allpage makes web pages from content, in two kinds. Use these tools when the user wants what you have discussed, or material they have, made into a page, a report or a deck.
 
 Two kinds of page
 - Slides (kind "slides", the default): a sequence of Markdown slides in one of Allpage's themes. Readers scroll through them as a web page, and they can also be presented slide by slide and exported to PDF. Use them for reports, plans, summaries and anything presented.
@@ -108,21 +126,12 @@ How to work
 Having Allpage write the page (generate_page): paid, and only after the user agreed
 - Allpage's own model can read the material and write the page instead of you. It reads Word, Excel, PowerPoint and PDF files including old Office formats and scanned pages, and pictures. Offer it only when it clearly helps: many or large files, tables full of figures, or material you cannot read. Otherwise do not mention it.
 - Offer it once for a page, and say plainly that it is a paid feature and that writing the page yourself is free. You do not know the price, so do not name one. When the user says no or does not answer the offer, write the page yourself and do not bring it up again.
-- Only when the user says yes, upload the files and call generate_page with "user_agreed": true. One yes covers one page: ask again before another one, or before having the same page written again.
-- Give one instruction and the material: "text", "urls", "file_ids", in any mix. At most ${MAX_SOURCES} files and URLs together. Pass kind "page" for a Free page, and "title" when the user named the page.
-- A file on the user's computer is uploaded first, one command per file, with the same access token this connection uses:
-  curl -sS -F "file=@/path/to/file" -H "Authorization: Bearer $WEBDECK_TOKEN" ${appUrl("/api/mcp/files")}
-  It answers {"file_id": …} to pass in "file_ids", or {"error": …} saying why the file could not be read. Files up to 50 MB. If you cannot run commands or do not have the token, ask the user to run it, or use "text" and "urls".
-- A file over 4 MB may be refused by the host as too large. Send it in three steps instead:
-  curl -sS -H "Authorization: Bearer $WEBDECK_TOKEN" -H "content-type: application/json" -d '{"name":"report.pdf","size":<bytes>,"type":"application/pdf"}' ${appUrl("/api/mcp/files")}
-  curl -sS -X PUT -H "content-type: application/pdf" --data-binary @/path/to/report.pdf "<upload_url>"
-  curl -sS -H "Authorization: Bearer $WEBDECK_TOKEN" -H "content-type: application/json" -d '{"key":"<key>"}' ${appUrl("/api/mcp/files")}
-  The first answers {"upload_url", "headers", "key"}; send the content-type it gives. The last answers {"file_id": …} as above.
+- ${files}
 - "urls" must be reachable from the public internet; addresses inside a private network are refused.
 - generate_page answers at once and the page is written afterwards. ${POLL} If Allpage restarts meanwhile, the generation starts again once by itself.
 - When the status is "ready", check "sources" in what read_page returns: tell the user about any source with "read": false and its reason. When it is "failed", tell the user the reason in "error".
 - When read_page returns "paid" after generate_page, tell the user what it says: how much was read and written, what it took from their balance and what is left. Say it once.
-- Columns of a spreadsheet that look internal (cost, margin, purchase price, "do not share") are not given to Allpage's model. The upload's answer names them in "internal_columns", generate_page in "left_out", and read_page in "sources", also for a file behind a URL. Tell the user which were left out. When they want them in the page, having it written again is paid again: ask, then call generate_page with "include_internal_columns": true. Columns in "text" are not recognised, and neither are those in a PDF or Word file: there the model is only told to leave out what is marked as internal.
+- Columns of a spreadsheet that look internal (cost, margin, purchase price, "do not share") are not given to Allpage's model. ${uploaded}generate_page names them in "left_out", and read_page in "sources", also for a file behind a URL. Tell the user which were left out. When they want them in the page, having it written again is paid again: ask, then call generate_page with "include_internal_columns": true. Columns in "text" are not recognised, and neither are those in a PDF or Word file: there the model is only told to leave out what is marked as internal.
 - Allpage's model writes only what the material, the instruction and the company's reviewed product cards in Allpage say, and marks what is missing as a placeholder. Do not put facts in the instruction that the user did not give you.
 
 Writing the slides
@@ -151,6 +160,14 @@ ${COPY_RULES}
 - After a save, and in read_page, "notices" names the discouraged wording the page has. Tell the user which words these are. Reword only what you chose yourself; what the user asked for, or what was already in the page, stays unless they say otherwise.
 
 Themes for slides: ${themeIndex.map((t) => `${t.slug} (${t.tagline})`).join("; ")}.`;
+/** For a connection made with an access token. */
+export const INSTRUCTIONS = instructions(WITH_TOKEN, `The upload's answer names them in "internal_columns", `);
+/** For one that somebody signed in to: nothing in it asks for a token, which such an app never sees. */
+export const SIGNED_IN_INSTRUCTIONS = instructions(SIGNED_IN);
+
+const instructionsFor = (m: Caller) => (m.tokenId === undefined ? SIGNED_IN_INSTRUCTIONS : INSTRUCTIONS);
+/** Without a token there is nothing to upload a file with, so nothing speaks of files either. */
+const toolsFor = (m: Caller) => (m.tokenId === undefined ? TOOLS.map((t) => (t === GENERATE ? GENERATE_SIGNED_IN : t)) : TOOLS);
 
 type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
 const result = (id: Rpc["id"], value: unknown) => ({ jsonrpc: "2.0" as const, id: id ?? null, result: value });
@@ -165,15 +182,15 @@ export async function answer(msg: Rpc, m: Caller, later: Later): Promise<object 
       const asked = String(msg.params?.protocolVersion ?? "");
       return result(msg.id, {
         protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
-        capabilities: { tools: {} }, serverInfo: { name: "webdeck", title: "Allpage", version: "1.0.0" }, instructions: INSTRUCTIONS,
+        capabilities: { tools: {} }, serverInfo: { name: "webdeck", title: "Allpage", version: "1.0.0" }, instructions: instructionsFor(m),
       });
     }
     case "ping":
       return result(msg.id, {});
     case "tools/list":
-      return result(msg.id, { tools: TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: z.toJSONSchema(t.input) })) });
+      return result(msg.id, { tools: toolsFor(m).map((t) => ({ name: t.name, description: t.description, inputSchema: z.toJSONSchema(t.input) })) });
     case "tools/call": {
-      const found = TOOLS.find((t) => t.name === msg.params?.name);
+      const found = toolsFor(m).find((t) => t.name === msg.params?.name);
       if (!found) return failure(msg.id, -32602, `Unknown tool: ${String(msg.params?.name)}`);
       const args = found.input.safeParse(msg.params?.arguments ?? {});
       if (!args.success) return result(msg.id, text(`The arguments do not fit this tool: ${z.prettifyError(args.error)}`, true));
