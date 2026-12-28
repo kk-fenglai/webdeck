@@ -3,11 +3,13 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckTranslations } from "@/lib/db/schema";
 import { requireProject } from "@/lib/tenant";
-import { draftForReaders } from "@/lib/publish";
+import { currentPageVersion, draftForReaders } from "@/lib/publish";
 import { framingPage, htmlDownload, slidesResponse } from "@/lib/html-response";
-import { pageDocUrl } from "@/lib/pages/doc";
+import { editDocUrl, pageDocUrl } from "@/lib/pages/doc";
 import { frameWrapper, wrapperCsp } from "@/lib/pages/frame";
-import { accessFor, requireLevel } from "@/lib/slides/permissions";
+import { markRuns } from "@/lib/pages/text-runs";
+import { TEXTS_ID } from "@/lib/pages/text-messages";
+import { accessFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
 import { protectHtml } from "@/lib/slides/sharing";
 import { watermarkFor } from "@/lib/slides/watermark";
@@ -20,7 +22,7 @@ export const dynamic = "force-dynamic";
  * Preview of the current draft (or one of its translations, `?lang=`) as the reader would see it, without tracking.
  * Slides need view level and render with their numbers; `?download=1` returns the file (download level), with the source
  * names under its charts only for `&sources=1`, and people who may not download get the view-only guard, and the watermark when the space or company turns it on.
- * Free pages need view level and frame their current version.
+ * Free pages need view level and frame their current version. For somebody who may edit, the words that can be changed by hand come with it.
  */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const { id } = await ctx.params;
@@ -28,10 +30,19 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   if (!m) return NextResponse.json({ error: "not found" }, { status: 404 });
   const { deck } = m;
   if (deck.kind === "page") {
-    try { await requireLevel(m.user.id, m.org.id, deck, "view"); } catch { return NextResponse.json({ error: "not found" }, { status: 404 }); }
-    if (!deck.currentVersionId) return NextResponse.json({ error: "no content" }, { status: 404 });
-    const src = await pageDocUrl(deck.currentVersionId, true, 60 * 60_000, undefined, await getLang());
-    return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": "private, no-store" } });
+    const access = await accessFor(m.user.id, m.org.id, deck);
+    if (!can(access.level, "view", access)) return NextResponse.json({ error: "not found" }, { status: 404 });
+    const current = await currentPageVersion(id);
+    if (!current) return NextResponse.json({ error: "no content" }, { status: 404 });
+    const lang = await getLang();
+    if (!can(access.level, "edit", access)) {
+      const src = await pageDocUrl(current.versionId, true, 60 * 60_000, undefined, lang);
+      return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": "private, no-store" } });
+    }
+    const src = await editDocUrl(current.versionId, 60 * 60_000, lang);
+    const words = JSON.stringify({ version: current.versionId, texts: markRuns(current.html).texts }).replace(/</g, "\\u003c");
+    const head = `<script type="application/json" id="${TEXTS_ID}">${words}</script>`;
+    return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src, head }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": "private, no-store" } });
   }
 
   const access = await accessFor(m.user.id, m.org.id, deck);

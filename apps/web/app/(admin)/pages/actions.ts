@@ -11,7 +11,7 @@ import { htmlLang, pageText } from "@/lib/content-lang";
 import { ConnectorError } from "@/lib/connector/content";
 import { createPage as saveFinished } from "@/lib/connector/pages";
 import { pageLang } from "@/lib/first-turn";
-import { createPageVersion, revokePublication } from "@/lib/publish";
+import { createPageVersion, revokePublication, savePageText } from "@/lib/publish";
 import { finishedPageProblem, IMPORTED } from "@/lib/pages/finished";
 import { documentTitle } from "@/lib/public-html";
 import { translate } from "@/lib/i18n/core";
@@ -147,6 +147,15 @@ export async function deletePage(deckId: string): Promise<ActionResult<null>> {
     redirect("/home");
   }
   return result;
+}
+
+/** Changes words of the page by hand: `run` counts them in the version `base`, where they read `was`. No AI has a part in it, and nothing is charged. */
+export async function editPageText(deckId: string, change: { base: string; run: number; was: string; text: string }): Promise<ActionResult<{ versionId: string }>> {
+  return attempt(async () => {
+    const { m } = await page(deckId, "edit");
+    const { versionId } = await savePageText(deckId, m.user.id, { base: String(change.base), run: Number(change.run), was: String(change.was), text: String(change.text) });
+    return { versionId };
+  });
 }
 
 /**
