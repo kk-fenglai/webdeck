@@ -22,6 +22,8 @@ export const SHELL: Record<string, string> = {
   "+ 新建": "+ New",
   工程名称: "Project name",
   创建并进入工作台: "Create and open the studio",
+  "一页一页的，能放映，也能导出 PDF。": "Page by page. Present it or export a PDF.",
+  "一整张网页，往下滑着看。": "One long page that scrolls.",
   取消: "Cancel",
   最近: "Recent",
   "今天要做什么？": "What are we making today?",

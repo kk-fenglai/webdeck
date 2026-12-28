@@ -85,13 +85,6 @@ export async function startPage(space: string, input: { title?: string; departme
   return { id: made.value.id };
 }
 
-/** The /pages/new form. */
-export async function createPage(space: string, formData: FormData) {
-  const r = await startPage(space, { title: String(formData.get("title") ?? ""), departmentId: String(formData.get("departmentId") ?? "") || null });
-  if ("error" in r) redirect(`/pages/new?${errorQuery(r.error)}`);
-  redirect(`/pages/${r.id}`);
-}
-
 /** Saves a finished page as it is, the way the connector saves one: no AI reads or changes it. It is private until published. */
 export async function importPage(space: string, input: { html: string; fileName?: string }): Promise<{ id: string } | { error: Message }> {
   const m = await requireSpace(space);
