@@ -53,6 +53,15 @@ export function transactionSuite(relay: Relay, { pooled, logs, ready }: { pooled
     assert.equal(await kept("never"), 0);
   });
 
+  test("a connection lost while it is being opened is a failure at once, and the work is not begun", HANGS, async () => {
+    await loseIdle();
+    await sleep(50);
+    relay.fault = { how: "cut" };
+    let begun = false;
+    const run = await withTransaction(async () => { begun = true; }, PLENTY).then(() => "saved", (e: unknown) => (e instanceof CommitUnknown ? "unknown" : "failed"));
+    assert.deepEqual([run, begun], ["failed", false]);
+  });
+
   for (const how of ["silent", "halfway"] as const) test(`an answer that is ${how === "silent" ? "missing" : "cut short"}: failed, and nothing is kept, also not by whoever comes next`, HANGS, async () => {
     relay.fault = { how, on: /insert into kept/ };
     await givenUp(withTransaction((tx) => write(tx, how), LIMIT));
