@@ -210,6 +210,8 @@ const PLACES: [what: string, was: string[], run: number, now: string[], at: numb
   ["the same in a list of equal words", ["yes", "yes", "yes", "yes", "yes"], 2, ["yes", "yes", "MINE", "yes", "yes", "yes"], null],
   ["in a list of equal words of the same length", ["yes", "yes", "yes", "yes", "no"], 2, ["yes", "yes", "MINE", "no", "yes"], null],
   ["words that stand once, a row added on top", ["East", "10%", "South", "12%"], 3, ["North", "10%", "East", "10%", "South", "12%"], 5],
+  ["a label that stands once between equal numbers, a row added on top", ["East", "10%", "South", "10%"], 2, ["North", "10%", "East", "10%", "South", "10%"], 4],
+  ["between equal signs, my number changed and another one became it", ["|", "10%", "|", "20%", "|"], 1, ["|", "12%", "|", "10%", "|"], null],
   ["rows in another order", ["East", "10%", "South", "20%"], 1, ["South", "20%", "East", "10%"], 3],
   ["items of a list in another order", ["A", "B", "C"], 1, ["B", "C", "A"], 0],
   ["the heading above changed", ["Party", "At 6"], 1, ["Ball", "At 6"], 1],

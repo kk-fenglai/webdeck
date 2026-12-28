@@ -47,8 +47,8 @@ export function readUnsentText(value: unknown): UnsentText | null {
 }
 
 const isPlace = (v: unknown): v is Place => {
-  const p = v as Partial<Place> | null | undefined, end = (t: unknown) => t === null || typeof t === "string";
-  return !!p && typeof p.once === "boolean" && end(p.before) && end(p.after) && typeof p.of === "number";
+  const p = v as Partial<Place> | null | undefined, side = (v: unknown) => Array.isArray(v) && v.length > 0 && v.every((t) => t === null || typeof t === "string");
+  return !!p && typeof p.once === "boolean" && side(p.before) && side(p.after) && typeof p.of === "number";
 };
 /** Words of a free page the server does not have. */
 export function readUnsentWords(value: unknown): Unsaved[] | null {

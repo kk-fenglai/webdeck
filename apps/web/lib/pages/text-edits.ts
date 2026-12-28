@@ -7,8 +7,13 @@ export type Change = { base: string; run: number; was: string; text: string };
 export type Saved = { ok: true; versionId: string } | { ok: false; error: Message };
 /** New words for the page the person looks at. */
 export type Shown = { run: number; was: string; nth: number; text: string };
-/** What the page read around some words when they were typed over: whether they stood there only once, what was before and after them (null at an end of the page), and how many runs there were. */
-export type Place = { once: boolean; before: string | null; after: string | null; of: number };
+/**
+ * What the page read around some words when they were typed over: whether they stood there only once, what came before
+ * and after them, from the nearest on to the first that stood once (null: an end of the page), and how many runs there were.
+ */
+export type Place = { once: boolean; before: (string | null)[]; after: (string | null)[]; of: number };
+/** Further than this nobody looks for words that stand once. */
+const FAR = 30;
 /**
  * `was`: what the server had there. `run` counts in `version` and in no other: once somebody else has changed the page,
  * the same number is another place. `reads`: the mark of the page this save leaves, by which it is known again when its answer never came.
@@ -32,17 +37,20 @@ const times = (texts: readonly string[], text: string) => texts.reduce((n, t) =>
 
 /**
  * Where words typed in another version belong in a page that reads `now`; null unless that is certain. They have to stand
- * there once, as they did then, and beside the same words: a number may have been written into another row meanwhile.
+ * there once, as they did then, and beside the same words, up to one that stands once: a number may have been written into another row meanwhile.
  */
 function findPlace({ run, was, place }: Unsaved, now: readonly string[]): number | null {
   const at = now.indexOf(was);
   if (at < 0 || times(now, was) > 1) return null;
   if (!place) return at;
   if (!place.once) return null;
-  const same = (then: string | null, text: string | undefined) => then === (text ?? null) && (then === null || times(now, then) === 1);
-  const still = (then: string | null) => then === null || now.includes(then);
-  const before = same(place.before, now[at - 1]), after = same(place.after, now[at + 1]);
-  if (before && place.before !== null) return at;
+  const same = (then: (string | null)[], step: 1 | -1) => {
+    const last = then[then.length - 1];
+    return then.every((t, i) => t === (now[at + step * (i + 1)] ?? null)) && (last === null || times(now, last) === 1);
+  };
+  const still = (then: (string | null)[]) => then.every((t) => t === null || now.includes(t));
+  const before = same(place.before, -1), after = same(place.after, 1);
+  if (before && !place.before.includes(null)) return at;
   return (before && still(place.after)) || (after && still(place.before)) || ((before || after) && at === run && now.length === place.of) ? at : null;
 }
 
@@ -137,7 +145,15 @@ export class TextEdits {
 
   private placeOf(run: number, was: string): Place {
     const { kept } = this;
-    return { once: kept[run] === was && times(kept, was) === 1, before: kept[run - 1] ?? null, after: kept[run + 1] ?? null, of: kept.length };
+    const beside = (step: 1 | -1) => {
+      const all: (string | null)[] = [];
+      for (let n = run + step; ; n += step) {
+        const text = all.length < FAR ? kept[n] ?? null : null;
+        all.push(text);
+        if (text === null || times(kept, text) === 1) return all;
+      }
+    };
+    return { once: kept[run] === was && times(kept, was) === 1, before: beside(-1), after: beside(1), of: kept.length };
   }
 
   private entry(run: number, siblings: number[], was: string, text: string, why: Message): Unsaved {
