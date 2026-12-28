@@ -67,10 +67,10 @@ function realIo({ deck, userId, turnId }: Ctx): ImageIo {
  * Turns the page's image placeholders into stored images: an uploaded file is copied, a description is drawn by the image
  * model (at most MAX_IMAGES_PER_TURN per call, in parallel, and MAX_IMAGES_PER_PAGE over the life of the page). A slot whose image fails stays a placeholder for a later turn.
  * The html is model output, so a file slot is used only when its id is in `files`, the files linked to this page.
- * `used` is what the drawn pictures that are now in the page took.
+ * `used` is what each drawn picture that is now in the page took, null for one that came without saying.
  * With `generate: false` (no time left in the turn) nothing is drawn. `leftover` can be drawn in a later turn, `over` never.
  */
-export async function resolveImages(o: Ctx & { html: string; files: ReadonlySet<string>; generate: boolean; signal: AbortSignal; onProgress?: (done: number, total: number) => void }, io: ImageIo = realIo(o)): Promise<{ html: string; generated: number; uploaded: number; leftover: number; over: number; failed: number; used: Usage[] }> {
+export async function resolveImages(o: Ctx & { html: string; files: ReadonlySet<string>; generate: boolean; signal: AbortSignal; onProgress?: (done: number, total: number) => void }, io: ImageIo = realIo(o)): Promise<{ html: string; generated: number; uploaded: number; leftover: number; over: number; failed: number; used: (Usage | null)[] }> {
   const slots = findSlots(o.html);
   const gens = slots.filter((s) => s.kind === "gen");
   const files = slots.filter((s) => s.kind === "file");
@@ -96,11 +96,11 @@ export async function resolveImages(o: Ctx & { html: string; files: ReadonlySet<
   };
 
   let drawn = 0;
-  const used: Usage[] = [];
+  const used: (Usage | null)[] = [];
   const draw = async (s: Slot & { kind: "gen" }) => {
     const { usage, ...bytes } = await io.generate(s.prompt, s.aspect, o.signal);
     const id = await store(bytes, "ai", s.prompt);
-    if (usage) used.push(usage);
+    used.push(usage ?? null);
     return id;
   };
   const settle = async (s: Slot): Promise<[Slot, string | null]> => {

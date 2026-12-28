@@ -220,9 +220,9 @@ group by b.id having b.micros <> coalesce(sum(l.micros), 0);
 update users set plan = 'paid' where email = 'customer@example.com';
 ```
 
-打开以后，客户的余额低于 1 美元，或本月花费超过客户自己在余额页设的数时，会收到一封提醒邮件。它和其他邮件用同一个 `RESEND_API_KEY`。1 美元这个数在 `apps/web/lib/account-alerts.ts` 开头。
+打开以后，客户的余额低于 1 美元，或本月花费超过客户自己在余额页设的数时，会收到一封提醒邮件。它和其他邮件用同一个 `RESEND_API_KEY`。页面上的提醒用同一个数。
 
-倍数、配图是否收费、开始代写要有多少余额，都写在 `apps/web/lib/charging.ts` 开头。
+1 美元这个数、倍数、“做一份大概多少钱”、配图是否收费、开始代写要有多少余额，都写在 `apps/web/lib/charging.ts` 开头。改倍数，“大概多少钱”跟着变；换模型要重新量，再改那里的数。
 
 ## 检查清单
 

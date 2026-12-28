@@ -14,6 +14,7 @@ export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry
   status: TurnProgress | null;
   /** Shown while there are no messages yet. */
   hint: string;
+  /** Why the last message was not answered; the studio says beside its box that the balance is too low. */
   turnError: Message | null;
   onRetry: (m: StudioMessage) => void;
 }) {
@@ -41,7 +42,7 @@ export function ReportChat({ canEdit, messages, status, hint, turnError, onRetry
           </div>
           {m.failed && !(busy && i === messages.length - 1) && (
             <div className="mt-1 text-right text-xs text-muted">
-              {i === messages.length - 1 && turnError ? `${sentence(lang, turnError)} · ` : ""}{t("未完成，")}
+              {i === messages.length - 1 && turnError && turnError.code !== "balance.low" ? `${sentence(lang, turnError)} · ` : ""}{t("未完成，")}
               <button type="button" className="rounded-full font-semibold text-text underline disabled:cursor-not-allowed disabled:opacity-45" disabled={!canEdit || busy}
                 onClick={() => onRetry(m)}>{t("重试")}</button>
             </div>

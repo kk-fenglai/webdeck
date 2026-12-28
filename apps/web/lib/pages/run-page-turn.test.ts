@@ -1,5 +1,5 @@
 import "../connector/test-env";
-import test from "node:test";
+import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import { LengthFinishReasonError } from "openai/core/error";
 import OpenAI from "openai";
@@ -42,7 +42,7 @@ function turn(o: {
   current?: string | null; draft?: Stream; rewrite?: Part[]; edit?: EditAnswer | Error | ((signal: AbortSignal) => Promise<EditAnswer>);
   acquire?: (n: number, renew: boolean) => boolean; lock?: ReturnType<typeof fakeLock>;
   signal?: AbortSignal; beforeSave?: () => void; clock?: ReturnType<typeof fakeClock>;
-  lockHeld?: boolean; onImages?: (signal: AbortSignal) => void; over?: number; message?: string; uiLang?: "zh" | "en";
+  lockHeld?: boolean; onImages?: (signal: AbortSignal) => void; over?: number; used?: Awaited<ReturnType<PageTurnIo["resolveImages"]>>["used"]; message?: string; uiLang?: "zh" | "en";
 } = {}) {
   const calls: string[] = [];
   const events: PageEvent[] = [];
@@ -71,7 +71,7 @@ function turn(o: {
       o.onImages?.(r.signal);
       r.onProgress?.(0, 1);
       r.onProgress?.(1, 1);
-      return { html: r.html, generated: o.over ? 0 : 1, uploaded: 0, leftover: o.over ? 0 : 2, over: o.over ?? 0, failed: 0, used: [] };
+      return { html: r.html, generated: o.over ? 0 : 1, uploaded: 0, leftover: o.over ? 0 : 2, over: o.over ?? 0, failed: 0, used: o.used ?? [] };
     },
     save: async (_deck, html, _userId, note, base, reply, lang) => {
       o.beforeSave?.();
@@ -394,4 +394,18 @@ test("a reply without a usable mark, or no reply at all, gets the interface lang
     await en.outcome;
     assert.equal(en.saved[0].reply, `The page is updated.\n\n${EN_NOTE}`);
   }
+});
+
+test("a picture that came without its cost is in the server log once, with the page; one that said it is not", async () => {
+  const log = mock.method(console, "error", () => {});
+  process.env.BILLING_ENABLED = "1";
+  try {
+    const paid = { input_tokens: 1, output_tokens: 1, cost_micros: 40_000 };
+    const said = (usage: typeof paid | null) => [DOC, { stop: "complete" as const, usage }];
+    assert.equal((await turn({ draft: said(paid), used: [paid, null] }).outcome).status, "saved");
+    const lines = log.mock.calls.map((c) => c.arguments.join(" "));
+    assert.equal(lines.length, 1, lines.join("\n"));
+    assert.match(lines[0], /AI call without a cost .*"deck":"deck-1".*"code":"no-usage"/);
+    assert.doesNotMatch(lines[0], /标题|Q3/);
+  } finally { delete process.env.BILLING_ENABLED; log.mock.restore(); }
 });
