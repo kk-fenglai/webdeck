@@ -13,8 +13,9 @@ import type { Money, Receipt, Work } from "@/lib/receipt";
 export const MARKUP = { free: 2.5, paid: 2 };
 export type Plan = keyof typeof MARKUP;
 /**
- * What a customer is told that one costs, a short one and a long one, in micros at a markup of 2.5: the first version and
- * two rounds of changes. Another markup changes what is shown by itself; another model or fee needs new numbers here.
+ * What a customer is told that one draft and two AI changes cost in all, a short one and a long one, in micros at a
+ * markup of 2.5. Each change is charged; what one costs alone has not been measured. Another markup changes what is
+ * shown by itself; another model or fee needs new numbers here.
  * Measured with free pages, one short and one long, without drawn pictures. Slides have not been measured.
  */
 const ONE = { at: 2.5, from: 500_000, to: 1_000_000 };

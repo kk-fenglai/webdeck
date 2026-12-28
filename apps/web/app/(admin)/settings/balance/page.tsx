@@ -40,8 +40,8 @@ export default async function Balance({ searchParams }: { searchParams: Promise<
           <div className="text-[32px] leading-tight text-text">{dollars(money.left)}</div>
           <p className="mt-2 text-[14px] text-muted">{t("本月已花 {amount}。", { amount: dollars(spent) })} {withContact("要充值，请写信到 {contact}。", t)}</p>
           <p className="mt-4 text-[14px] text-muted">
-            {t("做一份大概 {from} 到 {to}，含改两次", { from: dollars(money.from), to: dollars(money.to) })}{lang === "zh" ? "。" : ". "}
-            {[t("材料越多、写得越长、配图越多就越贵。"), t("回退不退钱。"), t("翻译、读文件、提取产品卡片现在不收费。")].join(lang === "zh" ? "" : " ")}
+            {t("写一稿加两次 AI 修改，一共大概 {from} 到 {to}", { from: dollars(money.from), to: dollars(money.to) })}{lang === "zh" ? "。" : ". "}
+            {[t("材料越多、写得越长、配图越多就越贵。"), t("回退不退钱。"), t("翻译、提取产品卡片、上传文件时读取文字，现在都不收费。")].join(lang === "zh" ? "" : " ")}
           </p>
         </div>
         <div className="mb-10 space-y-3 text-[14px] text-muted">

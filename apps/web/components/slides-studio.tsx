@@ -759,7 +759,7 @@ export function SlidesStudio(props: StudioProps) {
     <InternalNotes files={files} internal={internal} disabled={generating || heldBy !== null || asking !== null} />
     <LeftFiles request={request} />
     <AttachmentChips sources={sources} writing={generating} of="slides" />
-    <MoneyNote money={props.money} />
+    <MoneyNote money={props.money} has={hasContent ? "slides" : null} />
   </>;
 
   const composer = (

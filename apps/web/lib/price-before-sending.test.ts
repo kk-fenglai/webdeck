@@ -18,22 +18,24 @@ import type { VersionRow } from "./slides/version-list";
 
 const SAYS = {
   zh: {
-    left: "余额 $7.58", little: "余额只剩 $0.78", free: "做一份大概 $0.50 到 $1.00，含改两次", paid: "做一份大概 $0.40 到 $0.80，含改两次",
+    left: "余额 $7.58", little: "余额只剩 $0.78", free: "写一稿加两次 AI 修改，一共大概 $0.50 到 $1.00", paid: "写一稿加两次 AI 修改，一共大概 $0.40 到 $0.80",
+    change: { slides: "每次让 AI 改都会扣钱。自己改字不花钱。", page: "每次让 AI 改都会扣钱。" }, byHand: "自己改字不花钱。", stops: "不会欠费，余额不够付时扣到 $0 为止。",
     short: "余额不够，Allpage 的 AI 写不了。请到「设置 → 余额」充值，再试一次。你也可以让自己的 AI 写好网页，免费粘贴进来。",
     links: ["设置 → 余额", "免费粘贴进来"], unfinished: "上次没有写完", retry: "未完成，重试", restore: "回退不退钱。", translate: "翻译现在不收费。",
-    more: "材料越多、写得越长、配图越多就越贵。", notCharged: "翻译、读文件、提取产品卡片现在不收费。", told: "余额低于 $1.00 时，页面上会提醒，也会发一封邮件到 a@example.com。",
+    more: "材料越多、写得越长、配图越多就越贵。", notCharged: "翻译、提取产品卡片、上传文件时读取文字，现在都不收费。", told: "余额低于 $1.00 时，页面上会提醒，也会发一封邮件到 a@example.com。",
   },
   en: {
-    left: "Balance $7.58", little: "Only $0.78 left", free: "About $0.50 to $1.00 for one, with two rounds of changes", paid: "About $0.40 to $0.80 for one, with two rounds of changes",
+    left: "Balance $7.58", little: "Only $0.78 left", free: "About $0.50 to $1.00 in all for one draft and two AI changes", paid: "About $0.40 to $0.80 in all for one draft and two AI changes",
+    change: { slides: "Each AI change costs money. Changing words yourself is free.", page: "Each AI change costs money." }, byHand: "Changing words yourself is free.", stops: "You can't go below $0. If the balance runs out, it stops at $0.",
     short: "Your balance is too low for Allpage's AI to write. Add money under Settings → Balance, then try again. You can also have your own AI write the page and paste it in for free.",
     links: ["Settings → Balance", "paste it in for free"], unfinished: "", retry: "", restore: "Restoring an earlier version does not give money back.", translate: "Translating is free for now.",
-    more: "More material, longer text and more pictures cost more.", notCharged: "Translating, reading files and making product cards are free for now.", told: "When less than $1.00 is left, the page tells you and a mail goes to a@example.com.",
+    more: "More material, longer text and more pictures cost more.", notCharged: "Translating, making product cards and reading the text of files you upload are free for now.", told: "When less than $1.00 is left, the page tells you and a mail goes to a@example.com.",
   },
 };
 SAYS.en.unfinished = translate("en", "上次没有写完");
 SAYS.en.retry = translate("en", "未完成，") + translate("en", "重试");
 /** Every sentence and number about money that this adds. */
-const MONEY = /余额|充值|含改两次|不收费|不退钱|越贵|balance|rounds of changes|for free|free for now|money back|\$\d/i;
+const MONEY = /余额|充值|一共大概|扣钱|不花钱|欠费|不收费|不退钱|越贵|balance|in all for|costs money|is free|for free|free for now|money back|below \$|\$\d/i;
 const LANGS = ["zh", "en"] as const, KINDS = ["slides", "page"] as const;
 const ASK = "给德国客户介绍我们的橱柜";
 const times = (all: string, part: string) => all.split(part).length - 1;
@@ -105,7 +107,7 @@ const sends = (tab: Tab) => actAs("a", async () => {
 for (const lang of LANGS) {
   const says = SAYS[lang];
 
-  test(`${lang}: beside the box, on the home page and in both studios, stand the balance and about what one costs`, async () => {
+  test(`${lang}: beside the box, on the home page and in both studios, stand the balance and about what one costs, or that each change is paid once there is something`, async () => {
     await add(7_580_000);
     const home = await homeTab(lang);
     assert.ok(home.text().includes(`${says.left} · ${says.free}`), home.text());
@@ -116,7 +118,9 @@ for (const lang of LANGS) {
     await home.leave();
     for (const kind of KINDS) for (const written of [false, true]) {
       const tab = await studioTab(kind, await project(kind, written), lang);
-      assert.equal(times(tab.text(), `${says.left} · ${says.paid}`), 1, tab.text());
+      assert.equal(times(tab.text(), `${says.left} · ${written ? says.change[kind] : says.paid}`), 1, tab.text());
+      assert.equal(tab.text().includes(written ? says.paid : says.change.page), false);
+      if (kind === "page") assert.ok(!tab.text().includes(says.byHand), "words on a page cannot be changed by hand yet");
       const link = tab.element(says.left).props as Record<string, unknown>;
       assert.deepEqual([link.href, link.target], ["/settings/balance", "_blank"]);
       assert.ok(!tab.text().includes(says.short));
@@ -202,6 +206,79 @@ for (const lang of LANGS) {
     tab.answers.push(async () => { tab.project.money = { ...LOTS, left: 780_000, low: true }; return { events: DONE }; });
     await tab.send();
     assert.ok(tab.text().includes(says.little) && !tab.text().includes(says.left), tab.text());
+    await tab.leave();
+  });
+
+  for (const kind of KINDS) test(`${lang}, ${kind}: the words beside the box follow what is there: a first version being written, one that failed, one just done, and one made elsewhere`, async () => {
+    const tab = await openTab(kind, { money: LOTS }, { lang });
+    const reads = (what: "draft" | "change", when: string) => assert.deepEqual([tab.text().includes(says.free), tab.text().includes(says.change[kind])], [what === "draft", what === "change"], when);
+    reads("draft", "empty");
+    let write!: () => void;
+    await tab.type("x");
+    tab.answers.push(async () => { await new Promise<void>((done) => { write = done; }); return { events: [{ event: "turn", data: { messageId: "m" } }, { event: "slide", data: { markdown: "# 新" } }, { event: "error", data: { message: msg("turn.connection") } }] }; });
+    await tab.send();
+    reads("draft", "being written");
+    await tab.does(() => write());
+    reads("draft", "failed");
+    const { refresh } = tab.router;
+    tab.router.refresh = () => {};
+    await tab.type("x");
+    tab.answers.push({ events: DONE });
+    await tab.send();
+    reads("change", "just done, and the page not read again");
+    tab.router.refresh = refresh;
+    await tab.leave();
+    const elsewhere = await openTab(kind, { money: LOTS, markdown: "# 粘贴的", versionId: "v1" }, { lang });
+    assert.ok(elsewhere.text().includes(says.change[kind]) && !elsewhere.text().includes(says.free), "pasted, or made by a connected AI");
+    await elsewhere.leave();
+  });
+
+  test(`${lang}: between enough to start and the higher price it says that nothing is owed; exactly that price, or too little to start, does not`, async () => {
+    for (const [left, says_] of [[1_000_000, false], [999_999, true], [100_000, true], [99_999, false]] as const) {
+      await db.execute(sql`truncate ledger, balances`);
+      await add(left);
+      const home = await homeTab(lang);
+      assert.equal(times(home.text(), says.stops), says_ ? 1 : 0, `home, ${left}`);
+      assert.equal(home.text().includes(says.short), left < 100_000);
+      await home.leave();
+      for (const kind of KINDS) for (const written of [false, true]) {
+        const tab = await studioTab(kind, await project(kind, written), lang);
+        assert.equal(times(tab.text(), says.stops), says_ ? 1 : 0, `${kind}, ${written}, ${left}`);
+        await tab.leave();
+      }
+    }
+    await db.execute(sql`truncate ledger, balances`);
+    await add(900_000);
+    await db.update(users).set({ plan: "paid" }).where(eq(users.id, "a"));
+    const paid = await homeTab(lang);
+    assert.ok(paid.text().includes(says.paid) && !paid.text().includes(says.stops), "enough for the higher price of their own plan");
+    await paid.leave();
+  });
+
+  for (const spentSince of [false, true]) test(`${lang}: each press of send that is refused${spentSince ? ", also when the page still said enough," : ""} brings the reason into view, plays its reaction and is read out`, async () => {
+    await add(spentSince ? 5_000_000 : 50_000);
+    const tab = await homeTab(lang);
+    const alerts = () => tab.withClass("note-warn").filter((n) => n.props.role === "alert" && n.textContent === says.short);
+    assert.equal(alerts().length, 0, "nothing is read out before a press");
+    if (spentSince) await spend(4_950_000);
+    const moved: unknown[][] = [], shows = mock.method(Object.getPrototypeOf(tab.element(translate(lang, "发送"))), "scrollIntoView", function (this: { textContent: string }, ...how: unknown[]) { moved.push([this.textContent, ...how]); });
+    await tab.type(ASK);
+    const seen = new Set<unknown>();
+    for (const press of [1, 2, 3]) {
+      await sends(tab);
+      const [alert, ...more] = alerts();
+      assert.ok(alert && !more.length, `press ${press}: read out once`);
+      assert.ok(!seen.has(alert), `press ${press}: put there anew, or it would not be read again`);
+      seen.add(alert);
+      assert.ok(String(alert.props.className).split(" ").includes("refused"));
+      assert.deepEqual(moved.splice(0), [[says.short, { block: "center" }]], `press ${press}`);
+      assert.equal(times(tab.text(), says.short), 1, "said once");
+      assert.deepEqual([tab.box(), tab.canSend()], [ASK, true]);
+    }
+    await tab.type(`${ASK}。`);
+    assert.equal(moved.length, 0, "typing on is no press");
+    if (!spentSince) assert.ok(seen.has(alerts()[0]), "nor does it take the reason away"); // the balance that is read again is not in this tab
+    shows.mock.restore();
     await tab.leave();
   });
 

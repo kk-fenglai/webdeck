@@ -292,7 +292,7 @@ export function PageStudio(props: PageStudioProps) {
     <InternalNotes files={files} internal={internal} disabled={generating || heldBy !== null || asking !== null} />
     <LeftFiles request={request} />
     <AttachmentChips sources={sources} writing={generating || heldBy !== null} of="page" />
-    <MoneyNote money={props.money} />
+    <MoneyNote money={props.money} has={hasContent ? "page" : null} />
   </>;
   const composer = (
     <div className={`rounded-[28px] ${dragging ? "bg-surface" : ""}`}

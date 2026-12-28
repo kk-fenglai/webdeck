@@ -4,7 +4,7 @@ import { ask, call, GOOD, model, project, routes, turn, viewer, who } from "./te
 import test, { afterEach, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { and, asc, eq, sql } from "drizzle-orm";
-import { chargeTurn, MARKUP, noCost, priceOf, receiptsIn, receiptsOfReplies, whyNotStart } from "./charging";
+import { billing, chargeTurn, MARKUP, noCost, priceOf, receiptsIn, receiptsOfReplies, whyNotStart } from "./charging";
 import type { Receipt } from "./receipt";
 import { statement } from "./statement";
 import { db, withTransaction } from "./db";
@@ -233,6 +233,15 @@ test("a call answered without its cost is in the server log once, with the proje
   delete process.env.BILLING_ENABLED;
   await pays("page", await project("page"));
   assert.deepEqual(lines(), [], "with billing off there is nothing to miss");
+});
+
+test("only the value 1 switches charging on", () => {
+  for (const value of ["true", "0", "", undefined]) {
+    if (value === undefined) delete process.env.BILLING_ENABLED; else process.env.BILLING_ENABLED = value;
+    assert.equal(billing(), false, String(value));
+  }
+  process.env.BILLING_ENABLED = "1";
+  assert.equal(billing(), true);
 });
 
 test("about what one costs follows the markup of the plan, and the balance what was taken", async () => {

@@ -52,6 +52,8 @@ export function Composer({ userId, space, ai, money, brand, defaultTheme }: { us
   const [files, setFiles] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<Message | null>(null);
+  /** How often send was refused for the balance. */
+  const [refusals, setRefusals] = useState(0);
   const [failed, setFailed] = useState<{ name: string; reason: Message }[]>([]);
   const [extra, setExtra] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -121,7 +123,10 @@ export function Composer({ userId, space, ai, money, brand, defaultTheme }: { us
     if ("error" in r) {
       setError(r.error);
       setBusy(false);
-      if (r.error.code === "balance.low") router.refresh(); // the balance shown is from before
+      if (r.error.code === "balance.low") {
+        setRefusals((n) => n + 1);
+        router.refresh(); // the balance shown is from before
+      }
       return;
     }
     const attachments: { id: string; name: string }[] = [];
@@ -149,6 +154,7 @@ export function Composer({ userId, space, ai, money, brand, defaultTheme }: { us
     router.push(chosen.studio + r.id);
   }
 
+  const tooLittle = error?.code === "balance.low";
   return (
     <form onSubmit={(e) => { e.preventDefault(); void start(); }}>
       {ai === "down" && <p id="ai-unavailable" className="note-warn mb-3">{t(MAY_FAIL)}</p>}
@@ -167,7 +173,7 @@ export function Composer({ userId, space, ai, money, brand, defaultTheme }: { us
           onDrop: (e) => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); },
         }}
       />
-      {money && <div className="mt-2"><MoneyNote money={money} /></div>}
+      {money && <div className="mt-2"><MoneyNote money={money} has={null} refusal={tooLittle ? error : null} presses={refusals} /></div>}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <div className="lang w-fit" role="group" aria-label={t("类型")}>
           {KINDS.map((k) => (
@@ -206,7 +212,7 @@ export function Composer({ userId, space, ai, money, brand, defaultTheme }: { us
           {failed.map((f, i) => <div key={`${f.name}-${i}`}>{f.name} · {sentence(lang, f.reason)}</div>)}
         </div>
       )}
-      {error && !(error.code === "balance.low" && money?.short) && <p className="note-warn mt-3"><Said message={error} /></p>}
+      {error && !tooLittle && <p className="note-warn mt-3"><Said message={error} /></p>}
     </form>
   );
 }
