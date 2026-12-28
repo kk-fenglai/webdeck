@@ -33,13 +33,25 @@ return null
 }
 function look(e,x,y){var m=words(e,x,y);if(m){over=true;send(m)}else if(over){over=false;send({type:"wd:no-words"})}}
 addEventListener("mousemove",function(e){look(e.target,e.clientX,e.clientY)},true);
+function tap(e,at,keys){
+var away=e.closest&&leaves(e);
+if(away&&(!on||keys))return false;
+var m=words(e,at.clientX,at.clientY);
+if(m){m.tapped=true;send(m)}
+return!!away
+}
+var finger=null,late=0;
 addEventListener("click",function(e){
 if(!e.isTrusted)return;
-var m=words(e.target,e.clientX,e.clientY),away=e.target.closest&&leaves(e.target);
-if(away&&(!on||e.ctrlKey||e.metaKey))return;
-if(away)e.preventDefault();
-if(m){m.tapped=true;send(m)}
+clearTimeout(late);
+if(tap(e.target,e,e.ctrlKey||e.metaKey))e.preventDefault()
 },true);
+// Safari on an iPhone sends no click for a tap on plain words
+addEventListener("touchstart",function(e){finger=e.isTrusted&&e.touches.length===1?e.touches[0]:null},{capture:true,passive:true});
+addEventListener("touchend",function(e){
+var t=e.changedTouches[0],from=finger;finger=null;clearTimeout(late);
+if(from&&Math.abs(t.clientX-from.clientX)<10&&Math.abs(t.clientY-from.clientY)<10)late=setTimeout(function(){tap(e.target,t,false)},400)
+},{capture:true,passive:true});
 function press(x,y){
 var e=document.elementFromPoint(x,y);
 if(!e||leaves(e))return;
