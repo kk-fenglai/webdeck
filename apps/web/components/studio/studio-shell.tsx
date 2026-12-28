@@ -13,6 +13,12 @@ import { PageList } from "./page-list";
  */
 const TOOLS_W = 320;
 const TOOLS_W_KEY = "studio-tools-width";
+/**
+ * On a phone the bar's buttons show their word in place of their icon, over two lines when there are two words. The
+ * longest word makes the button's width: the title needs the rest. The icon stays below 360px, where there is no room for words. The buttons are the studios' own: <button><svg/><span>word</span></button>.
+ */
+const WORDS_ON_PHONE = "min-[360px]:max-sm:[&>button]:px-2 min-[360px]:max-sm:[&>button>svg]:hidden min-[360px]:max-sm:[&>button>span]:inline min-[360px]:max-sm:[&>button>span]:w-min min-[360px]:max-sm:[&>button>span]:break-keep "
+  + "min-[360px]:max-sm:[&>button>span]:whitespace-normal min-[360px]:max-sm:[&>button>span]:text-center min-[360px]:max-sm:[&>button>span]:text-[11px] min-[360px]:max-sm:[&>button>span]:leading-3";
 const noSubscribe = () => () => {};
 /** The tool panel stays between 280px and 60% of the window, so the canvas never disappears. */
 const clampToolsW = (w: number) => Math.round(Math.min(Math.max(w, 280), Math.max(280, window.innerWidth * 0.6)));
@@ -25,7 +31,8 @@ export function StudioShell({ back, title, subtitle, actions, pages, assets, can
   /** Slide titles for the left list; left out for a page that has no slides, where the left pane holds only its sources. */
   pages?: { titles: string[]; current: number | null; onSelect: (i: number) => void };
   assets?: ReactNode;
-  canvas: ReactNode;
+  /** Given a way to open the tool panels, which a phone keeps in a closed drawer. */
+  canvas: ReactNode | ((openTools: () => void) => ReactNode);
   panels: { key: PanelKey; label: string; body: ReactNode }[];
   panel: PanelKey;
   onPanel: (k: PanelKey) => void;
@@ -74,9 +81,10 @@ export function StudioShell({ back, title, subtitle, actions, pages, assets, can
           <h1 className="truncate text-sm font-semibold">{title}</h1>
           {subtitle && <span className="hidden truncate text-xs text-muted lg:block">{subtitle}</span>}
         </div>
-        <div className="flex shrink-0 items-center gap-2">{actions}</div>
-        <button type="button" onClick={() => setDrawer("tools")} aria-label={t("工具")} aria-expanded={drawer === "tools"} className={`${iconBtn} ml-1 lg:hidden`}>
-          <MessageSquare size={20} />
+        <div className={`flex shrink-0 items-center gap-1 sm:gap-2 ${WORDS_ON_PHONE}`}>{actions}</div>
+        <button type="button" onClick={() => setDrawer("tools")} aria-label={t("工具")} aria-expanded={drawer === "tools"} className="btn-ghost ml-1 h-9 shrink-0 gap-1.5 px-2 sm:px-3 lg:hidden">
+          <MessageSquare size={16} className="min-[360px]:max-sm:hidden" />
+          <span className="text-[11px] leading-3 max-[360px]:hidden sm:text-sm">{t("工具")}</span>
         </button>
       </header>
 
@@ -95,7 +103,7 @@ export function StudioShell({ back, title, subtitle, actions, pages, assets, can
         </aside>}
 
         {/* The canvas iframe would swallow the pointer mid-drag, so it stops taking events while resizing. */}
-        <main className={`relative flex min-w-0 flex-1 flex-col bg-surface ${dragging ? "pointer-events-none select-none" : ""}`}>{canvas}</main>
+        <main className={`relative flex min-w-0 flex-1 flex-col bg-surface ${dragging ? "pointer-events-none select-none" : ""}`}>{typeof canvas === "function" ? canvas(() => setDrawer("tools")) : canvas}</main>
 
         <aside aria-label={t("工具")} style={{ "--tools-w": `${toolsW}px` } as CSSProperties}
           className={`${drawer === "tools" ? "flex" : "hidden"} absolute inset-y-0 right-0 z-20 w-[320px] max-w-[85vw] flex-col border-l border-line bg-background lg:relative lg:z-auto lg:flex lg:w-(--tools-w) lg:max-w-none lg:shrink-0`}>

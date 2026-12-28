@@ -1,7 +1,7 @@
-import { count, desc, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { decks, departments, publications, users, visits } from "@/lib/db/schema";
-import { levelsFor } from "@/lib/slides/permissions";
+import { decks, departments, members, publications, users, visits } from "@/lib/db/schema";
+import { reachFor } from "@/lib/slides/permissions";
 import type { Membership } from "@/lib/tenant";
 import type { ProjectCard } from "@/lib/projects";
 
@@ -11,15 +11,18 @@ export async function loadProjects(m: Membership): Promise<ProjectCard[]> {
     id: decks.id, orgId: decks.orgId, kind: decks.kind, title: decks.title, theme: decks.theme, lang: decks.lang,
     updatedAt: decks.updatedAt, ownerId: decks.ownerId, departmentId: decks.departmentId, visibility: decks.visibility,
     period: decks.period, submittedAt: decks.submittedAt, owner: users.name, ownerEmail: users.email,
-    department: departments.name, pub: publications.id, revokedAt: publications.revokedAt,
+    ownerIn: members.id, department: departments.name, pub: publications.id, revokedAt: publications.revokedAt,
   })
     .from(decks).innerJoin(users, eq(users.id, decks.ownerId))
+    .leftJoin(members, and(eq(members.userId, decks.ownerId), eq(members.orgId, decks.orgId)))
     .leftJoin(departments, eq(departments.id, decks.departmentId)).leftJoin(publications, eq(publications.deckId, decks.id))
     .where(eq(decks.orgId, m.org.id)).orderBy(desc(decks.updatedAt));
-  const levels = await levelsFor(m.user.id, m.org.id, rows);
-  return rows.filter((r) => levels.get(r.id)).map((r): ProjectCard => ({
+  const reached = await reachFor(m.user.id, m.org.id, rows);
+  return rows.filter((r) => reached.has(r.id)).map((r): ProjectCard => ({
     id: r.id, kind: r.kind, title: r.title, theme: r.theme, lang: r.lang,
-    updatedAt: r.updatedAt, ownerId: r.ownerId, ownerName: r.owner || r.ownerEmail || "",
+    updatedAt: r.updatedAt, ownerId: r.ownerId,
+    // The team list shows colleagues the address of everyone in it, and of nobody who has left.
+    ownerName: r.owner?.trim() || (r.ownerIn && r.ownerEmail) || "", ownerLeft: !r.ownerIn, why: reached.get(r.id)!.why,
     departmentId: r.departmentId, department: r.department, period: r.period, submitted: Boolean(r.submittedAt),
     published: Boolean(r.pub && !r.revokedAt), opens: 0,
   }));

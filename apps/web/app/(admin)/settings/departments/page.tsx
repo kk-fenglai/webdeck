@@ -6,10 +6,12 @@ import { requireAdmin } from "@/lib/tenant";
 import { InSpace } from "@/components/shell/in-space";
 import { getI18n } from "@/lib/i18n/server";
 import { LEVEL_NAMES, LEVELS } from "@/lib/slides/sharing";
-import { FormCheck, FormInput, FormSelect, SaveButton, SaveForm } from "@/components/save-form";
-import { departmentFields, docDefaultFields, spaceFields } from "@/lib/form-fields";
+import { FieldsWhenReady, FormCheck, FormInput, FormSelect, SaveButton, SaveForm } from "@/components/save-form";
+import { departmentFields, docDefaultFields, NEW_DEPARTMENT, spaceFields } from "@/lib/form-fields";
 import { saveDocDefaults } from "../actions";
 import { addDepartment, archiveDepartment, saveDepartment, saveSpaceSettings, setDepartmentMember } from "./actions";
+import { LevelNote } from "./level-note";
+import { DEFAULT_DOC_DEFAULTS } from "@/lib/slides/permissions-core";
 
 export async function generateMetadata() { return { title: (await getI18n()).t("部门与汇报权限") }; }
 export const dynamic = "force-dynamic";
@@ -44,7 +46,7 @@ export default async function Departments() {
   const box = (label: string) => ({ label, as: "box" as const });
   const docLabels = {
     externalShare: box(t("允许对组织外分享（只有可管理的人能生成链接）")), addCollaborators: { label: t("谁能添加协作者"), as: words({ edit: "可编辑及以上", manage: "仅可管理" }) },
-    internalOnly: box(t("协作者只能是公司内部成员")), download: { label: t("复制、下载、打印"), as: words({ download: "可查看/下载及以上", edit: "可编辑及以上" }) },
+    download: { label: t("复制、下载、打印"), as: words({ download: "可查看/下载及以上", edit: "可编辑及以上" }) },
     watermark: box(t("查看时显示水印（查看人姓名和日期）")),
   };
   const departmentLabels = { name: { label: t("部门名称") }, cadence: { label: t("周期"), as: words(CADENCE_NAMES) } };
@@ -71,7 +73,6 @@ export default async function Departments() {
                 <option value="manage">{t("仅可管理")}</option>
               </FormSelect>
             </label>
-            {check("internalOnly", t("协作者只能是公司内部成员"))}
             <label className="flex items-center gap-2">{t("复制、下载、打印")}
               <FormSelect name="download" className={INPUT}>
                 <option value="download">{t("可查看/下载及以上")}</option>
@@ -85,16 +86,23 @@ export default async function Departments() {
 
         <section className="mt-10 space-y-4 border-t border-line pt-8">
           <h2 className="text-[16px] font-semibold">{t("部门")}</h2>
-          <form className="flex flex-wrap items-center gap-2" action={async (fd: FormData) => {
-            "use server";
-            await addDepartment(space, { name: String(fd.get("name") ?? ""), cadence: String(fd.get("cadence")) as Cadence });
-          }}>
-            <input name="name" required maxLength={60} placeholder={t("新部门名称")} aria-label={t("新部门名称")} className={`${INPUT} w-56`} />
-            <select name="cadence" defaultValue="weekly" aria-label={t("周期")} className={INPUT}>{cadences}</select>
-            <button type="submit" className={BTN_PRIMARY}>{t("添加部门")}</button>
-          </form>
+          <SaveForm fields={NEW_DEPARTMENT} labels={departmentLabels} save={addDepartment.bind(null, space)} className="flex flex-wrap items-center gap-2">
+            <FieldsWhenReady>
+              <FormInput name="name" required maxLength={60} placeholder={t("新部门名称")} aria-label={t("新部门名称")} className={`${INPUT} w-56`} />
+              <FormSelect name="cadence" aria-label={t("周期")} className={INPUT}>{cadences}</FormSelect>
+            </FieldsWhenReady>
+            <SaveButton className={BTN_PRIMARY}>{t("添加部门")}</SaveButton>
+          </SaveForm>
 
           {depts.length === 0 && <p>{t("还没有部门。")}</p>}
+          {depts.length > 0 && (
+            <ul className="space-y-1 text-[12px]">
+              <li>{t("部门负责人可以管理可见范围是「{name}」的汇报。", { name: t("继承部门空间") })}</li>
+              <li>{t("对外分享：公司和部门都允许才行。")}</li>
+              <li>{t("下载：部门不允许时，只有可管理的人能下载；允许时，按公司的设置。")}</li>
+              <li>{t("水印：公司或部门有一处打开就显示。")}</li>
+            </ul>
+          )}
           {depts.map((d) => {
             const deptMembers = memberRows.filter((r) => r.departmentId === d.id).sort((a, b) => (a.role === b.role ? 0 : a.role === "lead" ? -1 : 1));
             const outside = people.filter((p) => !deptMembers.some((r) => r.userId === p.id));
@@ -112,7 +120,7 @@ export default async function Departments() {
                   </form>
                 </div>
 
-                <div className="grid gap-6 lg:grid-cols-2">
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
                   <div className="space-y-2">
                     <h3 className="font-semibold">{t("成员")}</h3>
                     <ul>
@@ -150,7 +158,7 @@ export default async function Departments() {
                   <SaveForm fields={spaceFields(spaces.find((s) => s.departmentId === d.id))} labels={spaceLabels} save={saveSpaceSettings.bind(null, space, d.id)} className="space-y-2">
                     <h3 className="font-semibold">{t("空间安全设置")}</h3>
                     <label className="flex items-center gap-2">{t("部门成员默认")} <FormSelect name="defaultMemberLevel" className={INPUT}>{LEVELS.map((l) => <option key={l} value={l}>{t(LEVEL_NAMES[l])}</option>)}</FormSelect></label>
-                    <p className="text-[12px]">{t("负责人始终可管理。空间设置是上限，汇报只能更严格。")}</p>
+                    <LevelNote docDefaults={{ ...DEFAULT_DOC_DEFAULTS, ...m.org.settings.docDefaults }} />
                     {check("allowExternalShare", t("允许对外分享"))}
                     {check("allowDownload", t("允许下载和打印"))}
                     {check("watermark", t("显示水印"))}

@@ -1,11 +1,10 @@
 import type { ReactNode } from "react";
 import type { decks, publications } from "@/lib/db/schema";
 import { deckAnalytics } from "@/lib/analytics";
-import { actionLabel, TOO_MANY } from "@/lib/notify";
-import { robotReason } from "@/lib/webhook";
+import { actionLabel } from "@/lib/notify";
 import { countryLabel, deviceLabel } from "@/lib/i18n/core";
-import { msg, sentence } from "@/lib/i18n/errors";
 import { getI18n } from "@/lib/i18n/server";
+import { AlertRecord } from "./alert-record";
 
 type Deck = typeof decks.$inferSelect; type Pub = typeof publications.$inferSelect;
 
@@ -81,17 +80,7 @@ export async function AnalyticsPanel({ deck, pub, slideTitles }: { deck: Deck; p
         {a.visitorList.length > 1 && <p className="mt-2 text-xs text-muted">{t("同一链接被多台设备打开，可能被转发了。需要时可在「发布与分享」里撤回链接。")}</p>}
       </section>
 
-      <section>
-        <div className="label mb-2">{t("提醒记录")}</div>
-        {a.alerts.length === 0 ? <p className="text-xs text-muted">{t("暂无")}</p> : (
-          <ul className="space-y-1 text-xs">{a.alerts.map((n) => {
-            const reason = robotReason(n.channel, n.error);
-            return (
-              <li key={n.id} className="flex justify-between gap-3"><span className="min-w-0 break-words">{t(({ first_open: "首次打开", repeat_open: "再次打开", click: "按钮点击" } as Record<string, string>)[n.kind])} · {n.channel}{n.status === "failed" ? ` · ${t("失败")}: ${reason ? sentence(lang, msg(reason)) : n.error}` : n.status === "skipped" ? ` · ${n.error === TOO_MANY ? t("一小时内提醒太多，没有发送") : t("已合并")}` : ""}</span><span className="shrink-0 text-muted">{fmtDate(n.createdAt)}</span></li>
-            );
-          })}</ul>
-        )}
-      </section>
+      <AlertRecord publicationId={pub.id} />
       <p className="text-xs text-muted">{t("幻灯片「{title}」· 停留时长按页面切换和切后台事件计算，误差约 1–2 秒。", { title: deck.title })}</p>
     </div>
   );

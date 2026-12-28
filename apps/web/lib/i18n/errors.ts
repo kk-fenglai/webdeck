@@ -55,6 +55,14 @@ export const ERRORS = {
   "token.name": { zh: "请给令牌起个名字", en: "Give the token a name" },
   "token.limit": { zh: "令牌数量已到上限，请先撤销不用的", en: "You have reached the token limit. Revoke one you no longer use first" },
 
+  // what one account may use (lib/account-limits); they name no number and no plan
+  "balance.low": {
+    zh: "余额不够，Allpage 的 AI 没有开始写。请到「设置 → 余额」充值，再试一次。你也可以让自己的 AI 写好网页，免费粘贴进来。",
+    en: "Your balance is too low, so Allpage's AI did not start. Add money under Settings → Balance, then try again. You can also have your own AI write the page and paste it in for free.",
+  },
+  "limit.pages": { zh: "今天不能再新建了，请明天再试。", en: "You can't create any more pages today. Please try again tomorrow." },
+  "limit.generations": { zh: "Allpage 现在不能再为你写新网页，请过一会儿再试。", en: "Allpage can't write another page for you right now. Please try again later." },
+
   // publishing and sharing
   "publish.external": { zh: "公司或部门空间不允许对外分享", en: "External sharing is turned off for the company or department space" },
   "publish.forbidden": { zh: "没有发布的权限", en: "You don't have permission to publish" },
@@ -68,8 +76,25 @@ export const ERRORS = {
   // group robots
   "robot.wecom": { zh: "没有添加：这不是企业微信群机器人的地址。正确的地址以 https://qyapi.weixin.qq.com/ 开头。请回到群机器人那里重新复制，并确认类型选对了", en: "Not added: this is not the address of a WeCom group bot. The right one starts with https://qyapi.weixin.qq.com/. Copy it again from the group bot, and check that you chose the right type" },
   "robot.dingtalk": { zh: "没有添加：这不是钉钉群机器人的地址。正确的地址以 https://oapi.dingtalk.com/ 开头。请回到群机器人那里重新复制，并确认类型选对了", en: "Not added: this is not the address of a DingTalk group bot. The right one starts with https://oapi.dingtalk.com/. Copy it again from the group bot, and check that you chose the right type" },
-  "robot.address": { zh: "没有发送：这个机器人的地址不是企业微信或钉钉的官方地址，或者类型选错了。添加它的人或管理员可以在「个人账号」里删除它，再重新添加", en: "Not sent: this bot's address is not an official WeCom or DingTalk address, or the wrong type was chosen. Whoever added it, or an admin, can delete it under My account and add it again" },
-  "robot.refused": { zh: "没有发送：钉钉机器人的安全设置拒收了这条消息。请到钉钉打开这个机器人的设置，安全设置只选「自定义关键词」，填 Allpage，保存后到「个人账号」的「我的提醒」里点「测试」", en: "Not sent: the DingTalk bot's security settings refused this message. Open the bot's settings in DingTalk, choose only “custom keyword” under security, enter Allpage, save, then click Test under “My alerts” in My account" },
+
+  // why an alert did not go out, in the record of alerts; which reason says which is in lib/alert-reasons.ts. The two of robots also follow a test message
+  "robot.address": { zh: "这个群机器人不能用了。请添加它的人或管理员在群里新建一个，再到「个人账号」换掉旧的", en: "This group bot no longer works. Whoever added it, or an admin, can create a new one in the group and replace the old one under My account" },
+  "robot.refused": { zh: "钉钉拒收了。请在钉钉把这个机器人的安全设置改成只选「自定义关键词」，填 Allpage", en: "DingTalk refused it. In DingTalk, set this bot's security to “custom keyword” only and enter Allpage" },
+  "alert.notSent": { zh: "没有发出去，你不用处理", en: "Not sent. Nothing you need to do" },
+  "alert.unsure": { zh: "不确定有没有送到，你不用处理", en: "We can't tell whether it arrived. Nothing you need to do" },
+  "alert.failed": { zh: "发送失败", en: "Send failed" },
+  "alert.tooMany": { zh: "一小时内提醒太多，没有发送", en: "Not sent: too many alerts within an hour" },
+  "alert.merged": { zh: "刚提醒过，没有再发", en: "Not sent again: you were alerted a short while ago" },
+
+  // a finished page, pasted or uploaded
+  "html.document": {
+    zh: "这不是一个完整的网页。代码要从 <!DOCTYPE html> 或 <html> 开始，到 </html> 结束。可以让你的 AI 重新给一份完整的 HTML 文件。",
+    en: "This is not a complete web page. The code has to start with <!DOCTYPE html> or <html> and end with </html>. Ask your AI for the complete HTML file.",
+  },
+  "html.long": {
+    zh: "这个网页太大了，最多 {max} 个字符。通常是因为图片直接写在了文件里。请让你的 AI 用小一点的图片，再试一次。",
+    en: "This page is too large: the limit is {max} characters. Pictures written into the file are the usual reason. Ask your AI to use smaller ones, then try again.",
+  },
 
   // exporting a PDF
   "pdf.failed": {
@@ -94,6 +119,9 @@ export const ERRORS = {
   "form.changed": { zh: "这里刚在别处改过，和你改的是同一栏，所以还没有保存。你填的都还在，请选一下留哪个：", en: "Someone changed the same fields somewhere else, so nothing is saved yet. What you entered is still here. Choose which to keep:" },
   "form.outdated": { zh: "这个页面打开得太久，已经不能保存，这次没有改动任何内容。请先复制你填的内容，再刷新页面", en: "This page has been open too long to save, and nothing was changed. Copy what you entered first, then refresh the page" },
   "form.unanswered": { zh: "没有收到保存结果。你填的还在这里，请检查网络，再点一次保存", en: "We didn't hear back about this save. What you entered is still here. Check your network and save again" },
+  "company.unnamed": { zh: "请填写公司名称", en: "Enter the company name" },
+  "minutes.invalid": { zh: "请填写分钟数，0 或更大", en: "Enter a number of minutes, 0 or more" },
+  "minutes.tooMany": { zh: "最多 {n} 分钟（一年）", en: "At most {n} minutes (one year)" },
   "card.missing": { zh: "这张产品卡片已经不在了，可能被删除或重新抽取了。请先复制你填的内容，再刷新页面", en: "This product card is gone. It was probably deleted or extracted again. Copy what you entered first, then refresh the page" },
   "term.exists": { zh: "术语表里已经有「{name}」了，所以还没有保存。", en: "“{name}” is already in the glossary, so nothing is saved yet." },
 
@@ -120,6 +148,7 @@ export const ERRORS = {
   "ai.unfinished": { zh: "上次没有完成，请再试一次", en: "This didn't finish last time. Please try again." },
   "ai.interrupted": { zh: "和 AI 的连接中途断了，这次没有完成，请再试一次", en: "The connection to the AI dropped before it finished. Please try again." },
   "ai.unreachable": { zh: "连不上 AI，这次没有完成，请过一会儿再试", en: "The AI could not be reached, so this was not finished. Please try again in a little while." },
+  "ai.slow": { zh: "AI 用的时间太长，已经停下，这次没有完成。请再试一次；如果一直这样，请减少内容后再试", en: "The AI took too long and was stopped, so this was not finished. Please try again, and if it keeps happening, try with less content." },
   "ai.busy": { zh: "现在用 AI 的人太多，这次没有完成，请过一两分钟再试", en: "The AI is too busy right now, so this was not finished. Please try again in a minute or two." },
   "ai.rejected": { zh: "AI 处理不了这次的内容，可能是太长了，请减少文字或文件后再试", en: "The AI could not handle this content; it may be too long. Please try again with less text or fewer files." },
   "ai.tooLong": { zh: "内容太多，AI 一次写不完，请减少内容后再试", en: "This is too much for the AI to finish in one go. Please try again with less content." },
@@ -138,6 +167,8 @@ export const ERRORS = {
   },
   "ai.asked": { zh: "AI 没有写页面，而是回复说：{reply}", en: "The AI did not write the page. It answered instead: {reply}" },
   "translate.failed": { zh: "翻译失败：{reason}", en: "Translation failed: {reason}" },
+  // of several languages; the page names those that are left
+  "translate.unfinished": { zh: "没有全部翻译完：{reason}", en: "Not everything was translated: {reason}" },
 
   // pictures the AI drew
   "image.none": { zh: "图片模型没有返回图片", en: "The image model returned no picture" },

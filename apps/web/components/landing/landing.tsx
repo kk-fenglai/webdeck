@@ -1,13 +1,15 @@
 "use client";
 import "./landing.css";
-import Link from "next/link";
 import { useEffect, type ReactNode } from "react";
 import { useLang, useT } from "@/components/i18n";
+import { SiteLink as Link } from "@/components/site-link";
 import type { GuideCard } from "@/lib/guides";
+import { FAQ, HERO, SERVICES } from "@/lib/landing-text";
 import { DotHands } from "./dot-hands";
 
 const SIGNUP = "/login?mode=register";
 const LOGIN = "/login";
+const WORKSPACE = "/home";
 const U = (id: string, w: number) => `https://images.unsplash.com/photo-${id}?w=${w}&q=80&auto=format&fit=crop`;
 
 const NAV = [
@@ -37,12 +39,6 @@ const ICONS: ReactNode[] = [
   <><rect x="3" y="4" width="7" height="7" /><rect x="14" y="13" width="7" height="7" /><path d="M10 7h4a3 3 0 0 1 3 3v3" /></>,
   <><path d="M3 12a9 9 0 0 1 15-6.7L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-15 6.7L3 16" /><path d="M3 21v-5h5" /></>,
 ];
-const SERVICES = [
-  { title: "知识库", body: "导入 PDF 目录、Excel 报价和旧 PPT，整理成带来源的产品卡片。你审核过的，AI 写方案时会引用。" },
-  { title: "AI 写方案", body: "一句话说清客户和产品，附上目录和报价单。AI 照你给的资料和审核过的产品卡片写，缺的数据标「待补充」。" },
-  { title: "链接发布", body: "短链接加二维码，WhatsApp 里带预览卡片；可设密码和有效期，随时撤回。" },
-  { title: "打开提醒", body: "客户首次打开 60 秒内通知你，每页停留多久、从哪国打开一目了然。" },
-];
 
 const STEPS = [
   { title: "附上目录和报价单", who: "业务员", time: "拖进输入框就行" },
@@ -61,13 +57,6 @@ const ROLES = [
   { img: "1603775020644-eb8decd79994", role: "海外买家", task: "在手机上打开链接" },
 ];
 
-const FAQ = [
-  { q: "买家坚持要文件怎么办？", a: "方案可以一键导出 PDF，内容和链接里的一样。" },
-  { q: "AI 会编数字吗？", a: "它被要求只用你说的话、你附上的文件和审核过的产品卡片，缺的数据标「待补充」。幻灯片里来自文件和卡片的数字，能在「数据」里查到出处；自由页面不能。发出前请自己核对一遍。" },
-  { q: "内部汇报也能用吗？", a: "能。部门汇报和外贸方案用同一个创作区，按部门设置谁能看、谁能改。" },
-  { q: "我的方案会被锁在这里吗？", a: "不会。每份方案都是一个 HTML 文件，随时可以带走，也可以用在自己的生意里。" },
-];
-
 const ALERTS = [
   { img: "1532170579297-281918c8ae72", name: "Lukas Müller", city: "Berlin", text: "Müller 首次打开了你的幻灯片。德国 · Berlin，手机，来自 WhatsApp。" },
   { img: "1654765437547-6b572f52ee1a", name: "Sofía Ruiz", city: "Madrid", text: "Sofía 再次打开了你的幻灯片。这是该设备第 3 次打开。" },
@@ -78,15 +67,15 @@ const CHANNELS = ["WhatsApp", "邮件@channel", "微信", "二维码", "PDF"];
 
 const FOOT = [
   { title: "产品", links: NAV },
-  { title: "账号", links: [{ label: "登录", href: LOGIN }, { label: "注册", href: SIGNUP }] },
+  { title: "账号", links: [{ label: "登录", href: LOGIN }, { label: "注册", href: SIGNUP }], signedIn: [{ label: "进入工作台", href: WORKSPACE }] },
 ];
 
-export function Landing({ guides }: { guides: GuideCard[] }) {
+export function Landing({ guides, signedIn }: { guides: GuideCard[]; signedIn: boolean }) {
   useEffect(initPage, []);
   return (
     <main className="landing relative min-h-screen bg-(--bg) font-sans text-(--ink)">
-      <Hero />
-      <About />
+      <Hero signedIn={signedIn} />
+      <About signedIn={signedIn} />
       <Stats />
       <Services />
       <Steps />
@@ -95,7 +84,7 @@ export function Landing({ guides }: { guides: GuideCard[] }) {
       <Cases cards={guides.filter((g) => g.kind === "example")} />
       <Alerts />
       <Guides cards={guides.filter((g) => g.kind === "guide")} />
-      <Footer />
+      <Footer signedIn={signedIn} />
     </main>
   );
 }
@@ -152,6 +141,12 @@ function A({ href, className, children }: { href: string; className?: string; ch
   return href.startsWith("/") ? <Link href={href} className={className}>{children}</Link> : <a href={href} className={className}>{children}</a>;
 }
 
+/** A button for getting in: signing in or up, and for someone signed in the way to their projects. */
+function Enter({ signedIn, href, label, className }: { signedIn: boolean; href: string; label: string; className?: string }) {
+  const t = useT();
+  return <Link href={signedIn ? WORKSPACE : href} className={className}>{t(signedIn ? "进入工作台" : label)}</Link>;
+}
+
 function Logo() {
   const t = useT();
   return (
@@ -176,7 +171,7 @@ function LangSwitch() {
   );
 }
 
-function Hero() {
+function Hero({ signedIn }: { signedIn: boolean }) {
   const t = useT();
   return (
     <section id="hero" className="hero">
@@ -188,12 +183,12 @@ function Hero() {
         </a>
         {NAV.map((l) => <A key={l.label} href={l.href} className="hero-link">{t(l.label)}</A>)}
         <LangSwitch />
-        <Link href={LOGIN} className="hero-signin">{t("登录")}</Link>
+        <Enter signedIn={signedIn} href={LOGIN} label="登录" className="hero-signin" />
       </nav>
       <div className="hero-copy">
         <h1><span>{t("一句话生成，")}</span>{t("一个链接发出。")}</h1>
-        <p>{t("外贸方案和部门汇报做成网页，手机三秒打开，每一页谁看了多久都有记录。")}</p>
-        <div className="hero-cta"><Link href={SIGNUP}>{t("免费开始")}</Link></div>
+        <p>{t(HERO)}</p>
+        <div className="hero-cta"><Enter signedIn={signedIn} href={SIGNUP} label="免费开始" /></div>
       </div>
       <div className="hero-facts" role="list" aria-label={t("产品特点")}>
         {FACTS.map((f) => (
@@ -204,7 +199,7 @@ function Hero() {
   );
 }
 
-function About() {
+function About({ signedIn }: { signedIn: boolean }) {
   const t = useT();
   const sp = useSp();
   return (
@@ -227,7 +222,7 @@ function About() {
             <h3 className="text-[16px] leading-[19.2px] text-(--sub)">{t("你好，我们是")}{sp}<span className="font-semibold text-(--ink)">{t("Allpage 团队。")}</span></h3>
             <span className="label rounded-full border border-(--line) px-4 leading-[26px]">{t("来自做外贸独立站的团队")}</span>
           </div>
-          <Link href={SIGNUP} className="btn mt-10">{t("免费开始")}</Link>
+          <Enter signedIn={signedIn} href={SIGNUP} label="免费开始" className="btn mt-10" />
         </div>
       </div>
     </section>
@@ -435,7 +430,7 @@ function Guides({ cards }: { cards: GuideCard[] }) {
   );
 }
 
-function Footer() {
+function Footer({ signedIn }: { signedIn: boolean }) {
   const t = useT();
   return (
     <div className="on-ink pt-[93px]">
@@ -444,14 +439,16 @@ function Footer() {
           <div>
             <Logo />
             <p className="mt-[24px] max-w-[261px] text-[16px] leading-[26px] text-(--on-sub)">{t("外贸方案和部门汇报：一句话生成，一个链接发出。")}</p>
-            <Link href={SIGNUP} className="mt-[12px] block text-[20px] font-medium leading-[26px]">{t("免费开始")}</Link>
-            <Link href={LOGIN} className="mt-[6px] block text-[16px] leading-[16px] text-(--on-sub) transition-colors duration-300 hover:text-white">{t("已有账号？登录")}</Link>
+            {!signedIn && <>
+              <Link href={SIGNUP} className="mt-[12px] block text-[20px] font-medium leading-[26px]">{t("免费开始")}</Link>
+              <Link href={LOGIN} className="mt-[6px] block text-[16px] leading-[16px] text-(--on-sub) transition-colors duration-300 hover:text-white">{t("已有账号？登录")}</Link>
+            </>}
           </div>
           {FOOT.map((c) => (
             <div key={c.title}>
               <h3 className="title text-[20px] leading-[28.8px]">{t(c.title)}</h3>
               <ul className="mt-[20px] flex flex-col gap-[17px] text-[16px] leading-[16px] text-(--on-sub)">
-                {c.links.map((l) => <li key={l.label}><A href={l.href} className="transition-colors duration-300 hover:text-white"><i className="not-italic">• </i>{t(l.label)}</A></li>)}
+                {((signedIn && c.signedIn) || c.links).map((l) => <li key={l.label}><A href={l.href} className="transition-colors duration-300 hover:text-white"><i className="not-italic">• </i>{t(l.label)}</A></li>)}
               </ul>
             </div>
           ))}

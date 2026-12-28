@@ -6,19 +6,23 @@ import { db } from "@/lib/db";
 import { invites, members, notifyChannels, orgs } from "@/lib/db/schema";
 import { requireSpace, requireSpaceAdmin, type Membership } from "@/lib/tenant";
 import { leaveOrg } from "@/lib/workspace";
+import { alertSays } from "@/lib/alert-reasons";
 import { setMailAlerts } from "@/lib/notify";
 import { freshInvite, INVITE_DAYS, inviteLink, type Invite } from "@/lib/invites";
 import { sendEmail } from "@/lib/email";
 import { mailHtml, mailLink, oneLine, robotText } from "@/lib/markup";
 import { logMail } from "@/lib/errors";
 import { givenName } from "@/lib/author";
-import { isRobot, mayManageRobot, postRobot, robotAddress, robotReason, TEST_TITLE, testCode, WRONG_ADDRESS } from "@/lib/webhook";
+import { isRobot, mayManageRobot, postRobot, robotAddress, TEST_TITLE } from "@/lib/webhook";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import type { DocDefaults } from "@/lib/slides/types";
 import type { Edits, FormSaved } from "@/lib/form-edits";
 import { brandFields, docDefaultFields } from "@/lib/form-fields";
-import { isEdits, saveForm, toWrite } from "@/lib/save-form";
+import { FieldError, isEdits, saveForm, toWrite } from "@/lib/save-form";
 import { errorQuery, msg } from "@/lib/i18n/errors";
+
+/** A year. With some thousands of years an alert could not be sent: the database has no such date. */
+const MAX_MINUTES = 525_600;
 
 export async function updateBrand(space: string, edits: Edits): Promise<FormSaved> {
   const m = await requireSpaceAdmin(space);
@@ -28,11 +32,16 @@ export async function updateBrand(space: string, edits: Edits): Promise<FormSave
     const set = toWrite(edits, brandFields(o));
     const s = (k: string) => set[k]?.trim();
     const brand = { ...o.brand }, settings = { ...o.settings };
-    for (const k of ["companyName", "website"] as const) if (k in set) brand[k] = s(k);
+    if (s("name") === "") throw new FieldError("name", msg("company.unnamed"));
+    if ("companyName" in set) brand.companyName = s("companyName");
     for (const k of ["primary", "secondary"] as const) if (k in set) brand[k] = s(k) || DEFAULT_BRAND[k];
-    if ("defaultLang" in set) settings.defaultLang = s("defaultLang") || "en";
-    if ("repeatNotifyMinutes" in set) settings.repeatNotifyMinutes = Math.max(0, parseInt(s("repeatNotifyMinutes") || "60", 10) || 60);
-    const name = s("name") || o.name;
+    const minutes = s("repeatNotifyMinutes");
+    if (minutes !== undefined) {
+      if (!/^\d+(\.\d+)?$/.test(minutes)) throw new FieldError("repeatNotifyMinutes", msg("minutes.invalid"));
+      if (Number(minutes) > MAX_MINUTES) throw new FieldError("repeatNotifyMinutes", msg("minutes.tooMany", { n: MAX_MINUTES }));
+      settings.repeatNotifyMinutes = Number(minutes);
+    }
+    const name = s("name") ?? o.name;
     // filling in a company turns a personal space into that company's
     if (brand.companyName || name !== o.name) delete settings.personalOf;
     const [now] = await tx.update(orgs).set({ name, brand, settings }).where(eq(orgs.id, o.id)).returning();
@@ -150,10 +159,9 @@ export async function testChannel(space: string, formData: FormData) {
   if (!c?.config.webhook) return;
   const from = robotText`来自 ${m.org.name} · ${m.user.name || m.user.email}`, what = "客户打开方案时，提醒会发到这里。";
   const body = c.type === "wecom" ? robotText`> ${from}\n> ${what}` : robotText`${from}\n\n${what}`;
-  const result = await postRobot(c.type, c.config.webhook, { title: TEST_TITLE, body }, { sent: () => "ok", notSent: (why) => (why === WRONG_ADDRESS ? why : testCode(why)), unsure: () => "unsure" });
-  const reason = robotReason(c.type, result);
-  if (reason) redirect(`/settings/account?${errorQuery(msg(reason))}`);
-  redirect(`/settings/account?test=${encodeURIComponent(result)}`);
+  const end = await postRobot(c.type, c.config.webhook, { title: TEST_TITLE, body }, { sent: () => "ok" as const, notSent: (why) => alertSays(c.type, why), unsure: () => "unsure" as const });
+  if (end === "robot.address" || end === "robot.refused") redirect(`/settings/account?${errorQuery(msg(end))}`);
+  redirect(`/settings/account?test=${end === "ok" || end === "unsure" ? end : "failed"}`);
 }
 
 /** Company defaults for new reports (spec 6.9). Org admins only. */
@@ -164,9 +172,9 @@ export async function saveDocDefaults(space: string, edits: Edits): Promise<Form
     const now = docDefaultFields(o);
     const d = { ...now, ...toWrite(edits, now) };
     const docDefaults: DocDefaults = {
+      ...o.settings.docDefaults,
       externalShare: d.externalShare === "on",
       addCollaborators: d.addCollaborators === "manage" ? "manage" : "edit",
-      internalOnly: d.internalOnly === "on",
       download: d.download === "edit" ? "edit" : "download",
       watermark: d.watermark === "on",
     };

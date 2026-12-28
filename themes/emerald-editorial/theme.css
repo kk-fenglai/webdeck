@@ -13,9 +13,9 @@ html[data-theme="emerald-editorial"] {
   --wd-surface: var(--ee-paper);
   --wd-stage: var(--ee-paper);
   --wd-chart-1: var(--ee-ink);
-  --wd-chart-2: #0b6e4a;
-  --wd-chart-3: #4a5896;
-  --wd-chart-4: #1f5d70;
+  --wd-chart-2: #00764c;
+  --wd-chart-3: #4b5aa6;
+  --wd-chart-4: #205363;
   --wd-font: "Manrope", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --wd-display: "Bodoni Moda", "Noto Serif SC", "Songti SC", "STSong", Didot, Georgia, serif;
   --wd-mono: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
@@ -92,7 +92,7 @@ html[data-theme="emerald-editorial"] {
 [data-theme="emerald-editorial"] .slide blockquote p { margin: 0; font: inherit; color: inherit; letter-spacing: inherit; }
 [data-theme="emerald-editorial"] .slide code { font-family: var(--wd-mono); background: var(--ee-paper); color: var(--ee-ink); border-radius: 0; padding: 1px 6px; }
 [data-theme="emerald-editorial"] .slide pre { background: var(--ee-ink); color: var(--ee-paper); border-radius: 0; padding: 22px 26px; }
-[data-theme="emerald-editorial"] .slide pre code { background: none; color: inherit; font-size: 18px; }
+[data-theme="emerald-editorial"] .slide pre code { background: none; color: inherit; font-size: 18px; padding: 0; }
 [data-theme="emerald-editorial"] .slide img { border-radius: 0; }
 
 /* cover: a playbill title page framed by double rules, subtitle bracketed by the double-rule ornament */
@@ -170,8 +170,9 @@ html[data-theme="emerald-editorial"] {
 [data-theme="emerald-editorial"]:lang(zh) .slide.center > p { font-size: 18px; font-weight: 700; }
 [data-theme="emerald-editorial"]:lang(zh) .slide th { font-size: 15px; }
 
-/* navy statement pages: charts there use the light set */
+/* navy statement pages: charts there use the light set, and quiet text is a light one */
 [data-theme="emerald-editorial"] .slide.center {
+  --wd-muted: color-mix(in srgb, var(--ee-emerald) 82%, var(--ee-ink));
   --wd-chart-1: var(--ee-emerald); --wd-chart-2: var(--ee-paper); --wd-chart-3: #2a8c7f; --wd-chart-4: #8a96c8;
 }
 
@@ -223,6 +224,7 @@ html[data-theme="emerald-editorial"] {
   [data-theme="emerald-editorial"] body.wd-web .slide th { font-size: clamp(10px, .95vw, 13px); padding: clamp(8px, .9vw, 11px) clamp(8px, 1.3vw, 16px); }
   [data-theme="emerald-editorial"] body.wd-web .slide th:last-child { box-shadow: none; }
   [data-theme="emerald-editorial"] body.wd-web .slide td { padding: clamp(8px, 1vw, 13px) clamp(8px, 1.3vw, 16px); }
+  [data-theme="emerald-editorial"] body.wd-web .slide.cover blockquote .wd-src { opacity: .68; }
   [data-theme="emerald-editorial"] body.wd-web .slide blockquote { padding: 0; color: var(--wd-web-fg); font-size: clamp(24px, 3.2vw, 42px); }
 
   [data-theme="emerald-editorial"] body.wd-web .slide.cover h1 { font-size: clamp(44px, 9.4vw, 132px); margin-bottom: clamp(24px, 3vw, 40px); }

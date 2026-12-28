@@ -65,7 +65,7 @@ for (const kind of ["slides", "page"] as const) test(`connector, ${kind}: genera
     const work: (() => Promise<void>)[] = [];
     model.sent = [];
     model.answer = GOOD[kind];
-    const said = await call("generate_page", { instruction: "给客户做一份报价", kind, file_ids: [file], ...more }, (w) => { work.push(w); });
+    const said = await call("generate_page", { user_agreed: true, instruction: "给客户做一份报价", kind, file_ids: [file], ...more }, (w) => { work.push(w); });
     for (const w of work) await w();
     return { said, prompt: model.sent.join("\n"), read: await call("read_page", { id: said.id }) };
   };
@@ -296,7 +296,7 @@ for (const kind of ["slides", "page"] as const) test(`${kind}: beside the column
 test("connector: a cost the AI cited unseen is not in the page, and Claude is told of its own parameter, not of a button", async () => {
   const file = await sheetFile(PRICES), work: (() => Promise<void>)[] = [];
   model.answer = slidesAnswer([{ key: "unit_cost", value: 9.99, source: at(file, "C2") }], [], ["# 报价 {{v:unit_cost}}"]);
-  const said = await call("generate_page", { instruction: "给客户做一份报价", kind: "slides", file_ids: [file] }, (w) => { work.push(w); });
+  const said = await call("generate_page", { user_agreed: true, instruction: "给客户做一份报价", kind: "slides", file_ids: [file] }, (w) => { work.push(w); });
   for (const w of work) await w();
   const read = await call("read_page", { id: said.id });
   assert.deepEqual(read.values, []);

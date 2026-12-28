@@ -3,11 +3,16 @@ import { unstable_rethrow } from "next/navigation";
 import { withTransaction, type Tx } from "@/lib/db";
 import { UserError } from "@/lib/errors";
 import { compare, type Edits, type Fields, type FormSaved } from "@/lib/form-edits";
-import { msg } from "@/lib/i18n/errors";
+import { msg, type Message } from "@/lib/i18n/errors";
 
 /** Someone else changed the same fields since the form was opened. */
 class Clash extends UserError {
   constructor(readonly theirs: Fields) { super(msg("form.changed")); }
+}
+
+/** One field holds what cannot be saved; the form says why below it. */
+export class FieldError extends UserError {
+  constructor(readonly field: string, said: Message) { super(said); }
 }
 
 const isEdit = (v: unknown): v is Edits[string] => !!v && typeof v === "object" && typeof (v as Edits[string]).was === "string" && typeof (v as Edits[string]).now === "string";
@@ -38,6 +43,7 @@ export async function answerForm(run: () => Promise<FormSaved>): Promise<FormSav
   } catch (e) {
     unstable_rethrow(e);
     if (e instanceof Clash) return { ok: false, error: e.said, theirs: e.theirs };
+    if (e instanceof FieldError) return { ok: false, error: e.said, field: e.field };
     if (e instanceof UserError) return { ok: false, error: e.said };
     if (e instanceof Error && e.message === "forbidden") return { ok: false, error: msg("forbidden") };
     throw e;

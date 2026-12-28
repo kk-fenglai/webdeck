@@ -18,7 +18,7 @@ beforeEach(async () => { await db.delete(glossary); });
 async function translate(markdown: string, answer: Answer): Promise<string> {
   const { translateMarkdown } = await import("./translate");
   translates(answer);
-  return (await translateMarkdown({ orgId: who().org.id, deckId: await project("slides"), userId: who().user.id, markdown, from: "zh-CN", to: "de" })).markdown;
+  return (await translateMarkdown({ orgId: who().org.id, deckId: await project("slides"), userId: who().user.id, markdown, from: "zh-CN", to: "de", signal: new AbortController().signal })).markdown;
 }
 
 /** The tables on the built page: rows of cells, as a reader sees them. */

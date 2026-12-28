@@ -5,8 +5,8 @@ import type { Message } from "@/lib/i18n/errors";
 /** A form's fields as the form shows them; a ticked box is "on", and a field that is not there says "". */
 export type Fields = Record<string, string>;
 export type Edits = Record<string, { was: string; now: string }>;
-/** `fields`: what is saved now. `theirs`: the fields both sides changed, as someone else saved them; nothing was written. */
-export type FormSaved = { ok: true; fields: Fields; to?: string } | { ok: false; error: Message; theirs?: Fields };
+/** `fields`: what is saved now. `theirs`: the fields both sides changed, as someone else saved them; `field`: the one the error is about. Nothing was written. */
+export type FormSaved = { ok: true; fields: Fields; to?: string } | { ok: false; error: Message; theirs?: Fields; field?: string };
 
 const at = (fields: Fields, name: string) => (Object.hasOwn(fields, name) ? fields[name] : "");
 const without = (fields: Fields, names: string[]): Fields => Object.fromEntries(Object.entries(fields).filter(([name]) => !names.includes(name)));

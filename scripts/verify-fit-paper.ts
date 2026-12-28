@@ -1,11 +1,15 @@
 // Part of verify-fit.ts: a slide that does not fit goes on on the next page of paper. What counts is where the letters stand:
 // text that is cut off is in a PDF too. Every theme is measured in the layout for print; the export and the public page are
 // printed and the PDF is read back, which takes most of a second each.
+import dns from "node:dns";
 import { inflateSync } from "node:zlib";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { getDocumentProxy } from "unpdf";
+import { told } from "./verify-fit-free.ts";
+import { esc } from "../packages/deck/src/index.ts";
 import { renderPdf } from "../apps/web/lib/slides/pdf.ts";
 import { slidesReader } from "../apps/web/lib/slides/frame.ts";
+import { frameWrapper, pageDocument, pageHeaders, PRINT_AS_SHOWN } from "../apps/web/lib/pages/frame.ts";
 
 const list = (n: number, mark: string) => Array.from({ length: n }, (_, i) => `${mark}${i}; point that has some words to it`);
 const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}; is a sentence about one more thing that was agreed on.`).join(" ");
@@ -24,6 +28,10 @@ const LONG: Record<string, string> = {
   item: `## Item\n\n- ${words(60)}\n- short`,
   code: `## Code\n\n\`\`\`\n${list(60, "w").join("\n")}\n\`\`\`\n\nAfter it`,
   columns: `<!-- .class: split -->\n\n## Columns\n\n### Left\n\n${dots(16)}\n\n### Right\n\n${dots(22, "z")}`,
+  wrapped: `<!-- .class: split -->\n\n## Wrapped\n\n### Code\n\n\`\`\`\n${list(14, "w").map((l) => `${l}, and a line of code goes on for longer than its column is wide`).join("\n")}\n\`\`\`\n\n### Beside it\n\n${Array.from({ length: 4 }, (_, i) => `- https://www.example.com/catalogue_2027/anodised_aluminium_HX200/z${i};/specification_sheet_final_version.pdf`).join("\n")}`,
+  ...Object.fromEntries([["long lines", "## Lines"], ["long lines in the middle", "<!-- .class: center -->\n\n## Lines"]].map(([name, title]) => [name, `${title}\n\n\`\`\`\n${list(16, "w").map((l) => `${l}, and ${"a line of code goes on for longer than the slide is wide, ".repeat(3)}`).join("\n")}\n\`\`\``])),
+  // the table goes to the next page, and what stays breaks into the same lines as beside it
+  moved: `<!-- .class: split -->\n\n## Moved\n\n### Addresses\n\n${list(14, "w").map((l) => `- https://www.example.com/${l.split(" ")[0]}/anodised_aluminium_HX`).join("\n")}\n\n### A table\n\n${Array.from({ length: 9 }, (_, i) => `- z${i};`).join("\n")}\n\n| Model | Price |\n| --- | --- |\n${list(6, "z").map((l, i) => `| ${l.replace(/\d+;.*/, `${i + 9};`)} | US$1.20 |`).join("\n")}`,
   "wide table": wide("Wide table", `| Model | Price in dollars | Finish of the surface | Certificate |\n| --- | --- | --- | --- |\n${[16, 17, 18].map((i) => `| w${i};HX-200-ANODISED | US$1.20 | Electropolished | ISO-9001-2015 |`).join("\n")}`),
   "wide code": wide("Wide code", `\`\`\`\nw16; const order = await client.orders.create({ model: 1, quantity: 2 });\nw17;\n\`\`\``),
   "wide address": wide("Wide address", `- https://www.example.com/w16;/catalogue_2027/anodised_aluminium_HX200/specification`),
@@ -39,6 +47,7 @@ const LONG: Record<string, string> = {
   "centred picture and code": `<!-- .class: center -->\n\n## Centred\n\n${picture(300)}\n\n${under}`,
   parts: `## Parts\n\n${list(9, "w").map((l, i) => `### Part${i}\n\n${l}`).join("\n\n")}`,
   chart: `## Chart\n\n${dots(6)}\n\n{{chart:bar}}\n\nAfter it`,
+  "chart in the middle": `<!-- .class: center -->\n\n## Chart\n\n${dots(6)}\n\n{{chart:bar}}\n\nAfter it`,
   row: `## Row\n\n| Model | Text |\n| --- | --- |\n| r1 | short |\n| r2 | ${words(90)} |\n| r3 | short |`,
   picture: `## Picture\n\n${dots(5)}\n\n${picture(1200)}\n\nAfter it`,
   // made smaller, and there is no further page
@@ -56,7 +65,7 @@ const marks = (md: string, mark: string) => [...md.matchAll(new RegExp(`${mark}(
 type Runtime = { index: number; total: number; mode: string; paper(): number; go(n: number): void; setMode(m: string): void; printed: { slide: number; pages: number }[] };
 declare global { interface Window { webdeck: Runtime } }
 
-const pdfOf = (page: Page) => page.pdf({ width: "1280px", height: "720px", printBackground: true, preferCSSPageSize: true });
+const pdfOf = (page: Page, printBackground = true) => page.pdf({ width: "1280px", height: "720px", printBackground, preferCSSPageSize: true });
 /** The same browser writes the same file but for the time it was made. */
 const bytes = (pdf: Buffer) => pdf.toString("latin1").replace(/\/(Creation|Mod)Date \([^)]*\)/g, "");
 /** Where two files first differ, with what is drawn on a page in plain words. */
@@ -104,7 +113,7 @@ export async function paper(page: Page): Promise<string[]> {
     const box = (s: HTMLElement, e: Element) => { const r = e.getBoundingClientRect(), y = s.getBoundingClientRect(); return { top: r.top - y.top, bottom: r.bottom - y.top, left: r.left - y.left, right: r.right - y.left, h: r.height }; };
     if (window.webdeck.printed.map((p) => p.slide).join() !== names.map((_, i) => fits + i + 1).join()) wrong.push(`paper: not every long slide goes on: ${window.webdeck.printed.map((p) => p.slide)}`);
     if (window.webdeck.total !== slides) wrong.push("paper: the further pages are counted as slides");
-    for (const [name, what] of [["picture", "img"], ["alone", "img"], ["whole", "img"], ["chart", "svg"], ["row", "tr:nth-child(1) td"]] as const) {
+    for (const [name, what] of [["picture", "img"], ["alone", "img"], ["whole", "img"], ["chart", "svg"], ["chart in the middle", "svg"], ["row", "tr:nth-child(1) td"]] as const) {
       const found = of(name).flatMap((s) => [...s.querySelectorAll(what)].filter((e) => (e as HTMLElement).getBoundingClientRect().height > 0).map((e) => box(s, e.closest("tr") ?? e)));
       if (!found.length || found.some((r) => r.top < 0 || r.bottom > foot + 20 || r.left < -1 || r.right > 1281)) wrong.push(`paper: ${name}: not whole on a page: ${JSON.stringify(found)}`);
       if (name !== "row" && found.length !== 1) wrong.push(`paper: ${name}: ${found.length} times on paper`);
@@ -121,6 +130,7 @@ export async function paper(page: Page): Promise<string[]> {
       }
       return page;
     });
+    for (const name of ["wrapped", "long lines", "long lines in the middle"]) for (const s of of(name)) if ([...s.querySelectorAll("pre")].some((e) => e.scrollWidth > e.clientWidth + 1 || box(s, e).right > 1281) || [...s.querySelectorAll("a")].some((e) => box(s, e).right > 1281)) wrong.push(`paper: ${name}: a line of code or an address is cut off at the side`);
     const small = shown.flatMap((s) => [...s.children].filter((e) => /scale/.test((e as HTMLElement).style.transform)).map((e) => ({ name: names[+s.dataset.index! - fits - 1], ...box(s, e) })));
     if (small.map((s) => s.name).join() !== "row,picture,alone") wrong.push(`paper: made smaller: ${small.map((s) => s.name)}`);
     if (getComputedStyle(of("alone")[0]).alignItems === "center" && small.some((s) => Math.abs(s.left + s.right - 1280) > 4)) wrong.push("paper: made smaller, it is no longer in the middle");
@@ -213,7 +223,7 @@ export async function paper(page: Page): Promise<string[]> {
 
 /** The studio's export: the same pages, and the slides that take more than one. The theme of `html` has page numbers, and it has a watermark. */
 export async function exported(html: string): Promise<string[]> {
-  const { pdf, continued } = await renderPdf(html, async () => null), pages = await read(pdf), wrong = lines(pages, 674);
+  const { pdf, continued } = await renderPdf(html, async () => null, AbortSignal.timeout(50_000)), pages = await read(pdf), wrong = lines(pages, 674);
   if (!/20\.?w19;/i.test(pages.map((p) => p.text).join(""))) wrong.push("a numbered list does not count on");
   // a watermark is no text in a PDF: it is a picture laid as tiles
   const doc = await getDocumentProxy(new Uint8Array(pdf));
@@ -221,6 +231,23 @@ export async function exported(html: string): Promise<string[]> {
   if (!pages.at(-1)!.text.includes(String(SLIDES))) wrong.push(`the last slide, number ${SLIDES}, says ${pages.at(-1)!.text}`);
   const want = NAMES.flatMap((name, i) => (name === "alone" ? [] : [FITS.length + i + 1])).join();
   return continued.join() === want ? wrong : [...wrong, `says that ${continued} go on, not ${want}`];
+}
+
+const CHINESE = "# 第三季度销售汇报\n\n华东区与海外市场 Overseas\n\n---\n\n## 重点事项\n\n- 交货周期**缩短**到十二天\n\n| 型号 | 单价 |\n| --- | --- |\n| 封边机 | 88 |";
+/** The export while the service of the themes' fonts names its fonts and never sends one: every word is there, and none as an empty box. */
+export async function withoutFonts(build: (md: string) => string): Promise<string[]> {
+  const real = dns.promises.lookup, wrong: string[] = [];
+  // 192.0.2.1 is kept for examples: nobody answers there
+  dns.promises.lookup = (async (host: string, how: never) => (host === "fonts.gstatic.com" ? [{ address: "192.0.2.1", family: 4 }] : real(host, how))) as never;
+  try {
+    const { pdf } = await renderPdf(build(CHINESE), async () => null, AbortSignal.timeout(50_000), { fonts: 3_000, close: 5_000 }), text = (await read(pdf)).map((p) => p.text).join("").normalize("NFKC");
+    for (const word of ["第三季度销售汇报", "华东区与海外市场Overseas", "重点事项", "缩短", "十二天", "型号", "封边机"]) if (!text.includes(word)) wrong.push(`lacks “${word}”: ${text}`);
+    const doc = await getDocumentProxy(new Uint8Array(pdf));
+    let boxes = 0;
+    for (let n = 1; n <= doc.numPages; n++) for (const args of (await (await doc.getPage(n)).getOperatorList()).argsArray) for (const run of args ?? []) if (Array.isArray(run)) boxes += run.filter((g) => g?.originalCharCode === 0).length;
+    if (boxes) wrong.push(`${boxes} characters are empty boxes`);
+  } finally { dns.promises.lookup = real; }
+  return wrong;
 }
 
 /** The page a reader gets: the slides in a frame, which has to be as high as all pages before printing begins. */
@@ -316,6 +343,34 @@ export async function inFrame(browser: Browser, build: (md: string) => string): 
     },
   ].map((run) => run()));
   return wrong;
+}
+
+/**
+ * What is wrong with the colours a reader gets on paper: they have to be the same whether "Background graphics" is ticked or not.
+ * This small browser prints them when it is ticked. In the Chrome that people have the tick does not reach a sandboxed frame, so
+ * there a page without PRINT_AS_SHOWN stays white either way.
+ */
+export async function inColour(browser: Browser, slides: string): Promise<string[]> {
+  const free = `<!doctype html><html><head><style>body{margin:0}h1{margin:0;padding:80px;background:#10243e;color:#fff}</style></head><body><h1>Offer</h1></body></html>`;
+  const pages = {
+    slides: { "/": slidesReader({ html: slides, lang: "en", title: "x", langs: ["en"], end: "", head: "" }) },
+    "a free page": { "/": frameWrapper({ title: "x", lang: "en", src: "http://deck/doc" }), "/doc": pageDocument(free, () => null, { badges: false }) },
+  };
+  /** Whether both ways of printing give the same file. */
+  const same = async (at: Record<string, string>) => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, reducedMotion: "reduce" });
+    await page.route(/^https?:/, (r) => { const { host, pathname } = new URL(r.request().url()), body = host === "deck" ? at[pathname] : undefined; return body ? r.fulfill({ headers: pathname === "/doc" ? pageHeaders("http://deck") : { "content-type": "text/html; charset=utf-8" }, body }) : r.abort(); });
+    await page.goto("http://deck/", { waitUntil: "load" });
+    if (at["/doc"]) await told(page);
+    const [off, on] = [await pdfOf(page, false), await pdfOf(page, true)];
+    await page.close();
+    return bytes(off) === bytes(on);
+  };
+  const without = (at: Record<string, string>) => Object.fromEntries(Object.entries(at).map(([path, html]) => [path, html.replace(PRINT_AS_SHOWN, "").replace(esc(PRINT_AS_SHOWN), "")]));
+  return (await Promise.all(Object.entries(pages).map(async ([name, at]) => [
+    ...((await same(at)) ? [] : [`${name}: printed without "Background graphics" the colours are missing`]),
+    ...((await same(without(at))) ? [`${name}: the check itself: this browser prints no colours when it is told to`] : []),
+  ]))).flat();
 }
 
 /**

@@ -165,7 +165,7 @@ export function PageStudio(props: PageStudioProps) {
           else if (ev.event === "done") {
             finished = true;
             setVersionId(payload.versionId);
-            setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex: null, attachments: [], notices: payload.notices }]);
+            setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex: null, attachments: [], notices: payload.notices, receipt: payload.receipt ?? undefined }]);
             router.refresh(); // version list and link status
           }
         }
@@ -232,12 +232,15 @@ export function PageStudio(props: PageStudioProps) {
     ...(canManage ? [{ key: "delete", label: label("delete"), danger: true, onSelect: () => void remove() }] : []),
   ];
 
+  const notNow = !hasContent ? t("还没有内容。") : generating ? t("AI 正在写") : heldBy;
+
   const actions = (
     <>
       <MoreMenu items={moreItems} />
-      <ShareDialog deckId={deck.id} access={access} open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
+      <ShareDialog deckId={deck.id} access={access} link={{ url: props.published?.url ?? null, expired: !!props.published && props.liveVersion === null, notNow, onPublish: () => setDialog("publish") }}
+        open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
       {canEdit && (
-        <button type="button" disabled={!hasContent || generating || heldBy !== null} title={hasContent ? undefined : t("还没有内容。")} aria-label={t(kind.primary)} className="btn-primary h-9 gap-1.5 px-3" onClick={() => setDialog("publish")}>
+        <button type="button" disabled={notNow !== null} title={hasContent ? undefined : t("还没有内容。")} aria-label={t(kind.primary)} className="btn-primary h-9 gap-1.5 px-3" onClick={() => setDialog("publish")}>
           <Send size={16} /><span className="hidden sm:inline">{t(kind.primary)}</span>
         </button>
       )}
@@ -296,7 +299,7 @@ export function PageStudio(props: PageStudioProps) {
     <>
     {status && <CanvasTurn turn={status} />}
     {canEdit && !generating && !heldBy && last?.failed && <div className="note mx-4 mt-3 shrink-0 bg-background"><UnfinishedTurn last={last} error={turnError} onRetry={retry} /></div>}
-    <div className="relative flex min-h-0 flex-1 p-4">
+    <div className="preview-box relative flex min-h-0 flex-1 p-4">
       <ContentFrame src={`/api/decks/${deck.id}/preview?v=${versionId}`} title={deck.title} className="size-full rounded-2xl border border-line bg-background" />
       {props.watermark && <div aria-hidden="true" data-watermark className="pointer-events-none absolute inset-4" style={{ backgroundImage: watermarkBackground(props.watermark.name, props.watermark.date) }} />}
     </div>

@@ -2,11 +2,14 @@
 // generation that goes on after the call has been answered.
 import { and, desc, eq, gte, inArray, sql, type SQL } from "drizzle-orm";
 import { isThemeSlug, parseTheme } from "@webdeck/deck";
+import { alertAccount } from "@/lib/account-alerts";
+import { addDeck, countUse } from "@/lib/account-limits";
 import { db, withTransaction, type Tx } from "@/lib/db";
 import { deckMessages, deckSources, decks, generations, knowledgeFiles, users } from "@/lib/db/schema";
 import type { Membership } from "@/lib/tenant";
 import type { DeckKind } from "@/lib/kinds";
 import { authorOf } from "@/lib/author";
+import { whyNotStart } from "@/lib/charging";
 import { aiConfigured, logRun } from "@/lib/ai/client";
 import { readUpload } from "@/lib/ai/vision";
 import { describeFailure, describeReadError, logFailure, pointsNowhere, UserError } from "@/lib/errors";
@@ -15,26 +18,26 @@ import { fetchUrl } from "@/lib/extract/url";
 import { parseLang } from "@/lib/i18n/core";
 import { pageLang, provisionalTitle } from "@/lib/first-turn";
 import { acquireLock, LOCK_TTL_MS, releaseLock } from "@/lib/pages/lock";
-import { runPageTurn, TURN_BUDGET_MS } from "@/lib/pages/run-page-turn";
+import { runPageTurn } from "@/lib/pages/run-page-turn";
 import { runTurn } from "@/lib/slides/run-turn";
 import { markRunning } from "@/lib/slides/running";
 import { chooseInternal } from "@/lib/slides/internal-choice";
 import { internalNames } from "@/lib/slides/withheld";
-import { sourceBody } from "@/lib/slides/source-text";
+import { readOf, sourceBody } from "@/lib/slides/source-text";
 import { loadSources } from "@/lib/slides/store";
 import { putObject } from "@/lib/storage";
 import { newKey } from "@/lib/upload-ticket";
 import { ConnectorError } from "./content";
-import { logKind, studioUrl } from "./pages";
-import { filesNotYours, GENERATION_START, GENERATIONS_PER_HOUR, MAX_ATTEMPTS, MAX_SOURCES, oneAtATime, rateLimit, resumable, retryWhen } from "./limits";
+import { balanceUrl, logKind, refusal, studioUrl } from "./pages";
+import { filesNotYours, GENERATION_START, MAX_ATTEMPTS, MAX_SOURCES, oneAtATime, resumable } from "./limits";
 import { msg, sentence, SITE_PROBLEM } from "@/lib/i18n/errors";
+import { deadline, timeLeft, TURN_BUDGET_MS } from "@/lib/time-budget";
 
 /** The member a token speaks for, and which token it is. */
 export type Caller = Membership & { tokenId: string };
 /** Schedules work for after the call has been answered. The route passes Next's `after`. */
 export type Later = (work: () => Promise<void>) => void;
 
-const perHour = rateLimit(GENERATIONS_PER_HOUR, 60 * 60_000);
 /** Reading a file or a URL holds it in memory, so the connector reads one at a time across all callers. */
 export const reading = oneAtATime();
 
@@ -104,8 +107,11 @@ async function keepUrl(m: Membership, url: string): Promise<string> {
 }
 
 export type GenerateInput = {
-  instruction: string; title?: string; kind?: DeckKind; text?: string; urls?: string[]; file_ids?: string[]; mode?: "read" | "present"; theme?: string; include_internal_columns?: boolean;
+  user_agreed?: boolean; instruction: string; title?: string; kind?: DeckKind; text?: string; urls?: string[]; file_ids?: string[]; mode?: "read" | "present"; theme?: string; include_internal_columns?: boolean;
 };
+
+/** Allpage's writing costs money, so the server asks for the user's yes itself and does not count on the caller having read the instructions. */
+const NOT_AGREED = 'Nothing was written: Allpage\'s AI writing is a paid feature, and this call does not say that the user agreed to it. Write the page yourself with create_page, which is free. If Allpage\'s AI would clearly do better here, tell the user that it is paid and ask once; call generate_page with "user_agreed": true only after they say yes.';
 
 /** What one generate_page run needs, as its start is logged: a resumed run reads it back from there. */
 type Request = { messageId: string; instruction: string; text: string; urls: string[]; fileIds: string[]; read: boolean; includeInternal?: boolean };
@@ -138,6 +144,7 @@ async function uploadsOf(m: Caller, fileIds: string[]) {
  * after the answer.
  */
 export async function startGeneration(m: Caller, input: GenerateInput, later: Later) {
+  if (input.user_agreed !== true) throw new ConnectorError(NOT_AGREED);
   const instruction = input.instruction.trim();
   if (!instruction) throw new ConnectorError('Say what the page should be, in "instruction".');
   const title = input.title?.trim().slice(0, 120);
@@ -154,18 +161,18 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
   if (input.theme !== undefined && !isThemeSlug(input.theme)) throw new ConnectorError(`Unknown theme "${input.theme}". The themes are listed in this server's instructions.`);
   if (!aiConfigured()) throw new ConnectorError(`${sentence("en", SITE_PROBLEM)} Allpage cannot write pages itself until then. Write the page yourself with create_page.`);
 
-  const rows = await uploadsOf(m, fileIds);
+  if (await whyNotStart(m.user.id, false)) throw new ConnectorError(`Nothing was written: the user's Allpage balance is too low for Allpage's AI. Tell them they can add money at ${balanceUrl()}, or write the page yourself with create_page, which is free.`);
 
-  const allowance = perHour(m.tokenId);
-  if (!allowance.ok) throw new ConnectorError(`A token may start at most ${GENERATIONS_PER_HOUR} generations an hour. Try again ${retryWhen(allowance.retryAt)}. Until then you can still write a page yourself with create_page.`);
+  const rows = await uploadsOf(m, fileIds);
 
   const { deck, request } = await withTransaction(async (tx) => {
     // taken as the page is created, so no read_page, on any server, finds it unanswered and unheld
-    const [deck] = await tx.insert(decks).values({
+    const deck = await addDeck(tx, {
       orgId: m.org.id, ownerId: m.user.id, kind, departmentId: null, period: null, title: title || provisionalTitle(instruction),
       lang: pageLang(instruction), theme: input.theme ?? parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
       lockedBy: m.user.id, lockedUntil: new Date(Date.now() + LOCK_TTL_MS),
-    }).returning();
+    }).catch(refusal);
+    await countUse(tx, m.user.id, "generation").catch(refusal);
     // each link locks its file, so they go in the order dropUnused locks them in
     if (fileIds.length) await tx.insert(deckSources).values([...fileIds].sort().map((fileId) => ({ deckId: deck.id, fileId })));
     if (includeInternal) for (const fileId of fileIds) await chooseInternal(deck.id, fileId, true, tx);
@@ -184,7 +191,7 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
     return columns.length ? [{ file_id: f.id, name: f.name, columns }] : [];
   });
   const startedAt = Date.now();
-  later(() => write(m, deck, request, startedAt));
+  later(() => writeAndAlert(m, deck, request, startedAt));
   return { id: deck.id, kind: deck.kind, status: "generating" as const, studio_url: studioUrl(deck), ...(leftOut.length ? { left_out: leftOut, left_out_note: INTERNAL_NOTE } : {}), next: POLL };
 }
 
@@ -207,7 +214,7 @@ export async function resumeGeneration(m: Membership, deck: Deck, later: Later):
   const { messageId, instruction, text, urls, fileIds, read, includeInternal } = latest.input;
   const request = { messageId, instruction, text, urls, fileIds, read, includeInternal: includeInternal === true };
   await started(db, m, deck, request, 2);
-  later(() => write(m, fresh, request, Date.now()));
+  later(() => writeAndAlert(m, fresh, request, Date.now()));
   return true;
 }
 
@@ -255,6 +262,11 @@ async function gather(m: Membership, deck: Deck, r: Request) {
   });
 }
 
+async function writeAndAlert(m: Membership, deck: Deck, r: Request, startedAt: number) {
+  await write(m, deck, r, startedAt);
+  await alertAccount(m.user.id);
+}
+
 /**
  * Gathers the material and runs the page's first turn, then lets go of the page. Whatever goes wrong is logged
  * against the page, which is where read_page finds the reason.
@@ -277,18 +289,22 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
     const uiLang = parseLang(user?.lang);
     if (deck.kind === "page") {
       lockHandedOver = true;
+      const given = sources.filter((s) => !failed.has(s.id));
       const turn = await runPageTurn({
-        deck, userId: m.user.id, message: r.instruction, replyContext: { earlier: [], uiLang }, author: authorOf(m.org), signal: new AbortController().signal, onEvent: () => {}, lockHeld: true,
+        deck, userId: m.user.id, message: r.instruction, turnId: r.messageId, replyContext: { earlier: [], uiLang }, author: authorOf(m.org), signal: new AbortController().signal, onEvent: () => {}, lockHeld: true,
         // the request's time limit counts from its start, and gathering the material spent part of it
-        budgetMs: TURN_BUDGET_MS - (Date.now() - startedAt),
-        attachments: sources.filter((s) => !failed.has(s.id)).map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
+        budgetMs: timeLeft(TURN_BUDGET_MS, startedAt),
+        read: readOf(given),
+        attachments: given.map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
       });
       if (turn.status === "failed") throw new UserError(turn.message);
     } else {
-      await runTurn({
-        deck, org: m.org, userId: m.user.id, message: r.instruction, slideIndex: null, uiLang, slides: [], page: r.read,
-        stored: [], data: { values: {}, charts: {} }, sources, mayAsk: false,
+      const turn = await runTurn({
+        deck, org: m.org, userId: m.user.id, message: r.instruction, turnId: r.messageId, slideIndex: null, uiLang, slides: [], page: r.read,
+        stored: [], data: { values: {}, charts: {} }, sources, mayAsk: false, signal: deadline(TURN_BUDGET_MS, startedAt),
       });
+      // it keeps the reason of any other failure itself
+      if (turn.status === "aborted") throw new UserError(msg("timeout"));
     }
   } catch (e) {
     const error = describeFailure(e, msg("turn.internal"), { stage: "connector", deck: deck.id });

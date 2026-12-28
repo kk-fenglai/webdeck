@@ -2,6 +2,9 @@
 // and only ever sees the pages that member created.
 import { and, count, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
+import { receiptsIn } from "@/lib/charging";
+import { receiptText } from "@/lib/receipt";
+import { addDeck } from "@/lib/account-limits";
 import { db, withTransaction } from "@/lib/db";
 import { deckMessages, deckSources, decks, generations, knowledgeFiles, publications } from "@/lib/db/schema";
 import { wordingNotices } from "@/lib/ai/style-rules";
@@ -37,8 +40,12 @@ const noticesOf = (text: string) => {
 
 const VERSION_NOTE = "来自 Claude";
 export const studioUrl = (deck: { id: string; kind: DeckKind }) => appUrl(projectHref(deck));
+/** Where a person sees and adds money. */
+export const balanceUrl = () => appUrl("/settings/balance");
 const revisionOf = (deck: { updatedAt: Date }) => deck.updatedAt.toISOString();
 const mine = (m: Membership) => and(eq(decks.orgId, m.org.id), eq(decks.ownerId, m.user.id));
+/** A limit's reason, given back to the caller; the website finds it in its own words in `cause`. */
+export const refusal = (e: unknown): never => { throw e instanceof UserError ? new ConnectorError(sentence("en", e.said), { cause: e }) : e; };
 /** The run-log kind of a page's AI turns. */
 export const logKind = (kind: DeckKind) => (kind === "page" ? "page" : "report"); // kind-audit:ok
 
@@ -94,6 +101,16 @@ export type Resume = (deck: Deck) => Promise<boolean>;
 
 const WITHHELD_NOTE = "These values and charts came from a file that was removed from the page, so they are not shown. They still work where the slides use them: keep those references as they are, and do not use them anywhere else.";
 
+const JUST_PAID_MS = 60 * 60_000;
+/** What the user's last writing by Allpage's AI in this page cost, in words for them, while it is news. */
+async function lastPaid(m: Membership, deckId: string): Promise<string | null> {
+  const [last] = await db.select({ id: deckMessages.id, createdAt: deckMessages.createdAt }).from(deckMessages)
+    .where(and(eq(deckMessages.deckId, deckId), eq(deckMessages.role, "user"))).orderBy(desc(deckMessages.createdAt)).limit(1);
+  if (!last || Date.now() - last.createdAt.getTime() > JUST_PAID_MS) return null;
+  const receipt = (await receiptsIn(deckId, m.user.id)).get(last.id);
+  return receipt ? receiptText(receipt, "en") : null;
+}
+
 /** One page as read_page returns it: slides with their values and charts, or a Free page's HTML. */
 export async function readPage(m: Membership, id: string, resume: Resume) {
   const deck = await own(m, id);
@@ -101,7 +118,8 @@ export async function readPage(m: Membership, id: string, resume: Resume) {
   const turn: TurnState = last.status !== "resume" ? last
     : (await resume(deck)) ? { status: "generating" } : { status: "failed", error: INTERRUPTED };
   const [pub, sources] = await Promise.all([liveLink(deck.id), sourcesOf(deck.id)]);
-  const head = { id: deck.id, kind: deck.kind, title: deck.title, ...turn };
+  const paid = turn.status === "ready" ? await lastPaid(m, deck.id) : null;
+  const head = { id: deck.id, kind: deck.kind, title: deck.title, ...turn, ...(paid ? { paid } : {}) };
   const tail = { revision: revisionOf(deck), studio_url: studioUrl(deck), public_url: pub ? shareUrl(pub.slug) : null };
   if (deck.kind === "page") {
     const html = (await currentPageVersion(deck.id))?.html ?? null;
@@ -150,19 +168,20 @@ function refuseSlidesOnly(input: Partial<Record<(typeof SLIDES_ONLY)[number], un
 
 export type CreateInput = { kind?: DeckKind; title: string; html?: string; theme?: string; lang?: string } & Content;
 
-export async function createPage(m: Membership, input: CreateInput) {
+/** `note` says in the page's history where a Free page came from. */
+export async function createPage(m: Membership, input: CreateInput, note = VERSION_NOTE) {
   const title = pageTitle(input.title);
   if (input.kind === "page") {
     refuseSlidesOnly(input);
     if (input.html === undefined) throw new ConnectorError('A Free page needs its HTML document in "html".');
     const html = freePageHtml(input.html);
     const lang = langCode(input.lang) ?? htmlLang(html) ?? firstLang(pageText(html), title);
-    const [deck] = await db.insert(decks).values({
+    const deck = await withTransaction((tx) => addDeck(tx, {
       orgId: m.org.id, ownerId: m.user.id, kind: "page", departmentId: null, period: null, title,
       lang, theme: parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
-    }).returning();
+    })).catch(refusal);
     try {
-      await createPageVersion(deck, html, m.user.id, VERSION_NOTE, null, undefined, lang);
+      await createPageVersion(deck, html, m.user.id, note, null, undefined, lang);
     } catch (e) {
       await db.delete(decks).where(eq(decks.id, deck.id));
       throw e;
@@ -176,10 +195,10 @@ export async function createPage(m: Membership, input: CreateInput) {
   const data = mergeData({ values: {}, charts: {} }, input.values, input.charts);
   const markdown = assembleMarkdown("", slides, null);
   return withTransaction(async (tx) => {
-    const [deck] = await tx.insert(decks).values({
+    const deck = await addDeck(tx, {
       orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: null, period: null, title,
       lang: langCode(input.lang) ?? firstLang(slidesText(markdown), title), theme: theme(input.theme, m.org.settings.defaultTheme ?? ""), markdown: "",
-    }).returning();
+    }).catch(refusal);
     const revision = await save(tx, m, deck, markdown, data);
     return { id: deck.id, kind: deck.kind, revision, studio_url: studioUrl(deck), ...noticesOf(slidesText(markdown)) };
   });

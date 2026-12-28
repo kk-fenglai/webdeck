@@ -26,3 +26,9 @@ export async function membershipForToken(authorization: string | null): Promise<
   }
   return { user: { id: row.user.id, email: row.user.email!, name: row.user.name }, org: row.org, member: row.member, tokenId: row.token.id };
 }
+
+/** The access tokens that work for this person, in every space they belong to. */
+export const liveTokens = (userId: string) => db.select({ id: apiTokens.id, name: apiTokens.name, prefix: apiTokens.prefix, createdAt: apiTokens.createdAt, lastUsedAt: apiTokens.lastUsedAt, orgId: orgs.id, space: orgs.name }).from(apiTokens)
+  .innerJoin(members, and(eq(members.userId, apiTokens.userId), eq(members.orgId, apiTokens.orgId)))
+  .innerJoin(orgs, eq(orgs.id, apiTokens.orgId))
+  .where(and(eq(apiTokens.userId, userId), isNull(apiTokens.revokedAt))).orderBy(apiTokens.createdAt);

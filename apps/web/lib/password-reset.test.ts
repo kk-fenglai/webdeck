@@ -55,8 +55,8 @@ async function ask(email = EMAIL, { from = OFFICE, session = "", next = "", head
 }
 const linkIn = (mail: { text: string }) => new URL(mail.text.match(/https?:\S+/)![0]);
 async function link(email = EMAIL) { await ask(email); return linkIn(mails.at(-1)!); }
-async function save(at: URL, password = NEW, confirm = password, session = "") {
-  const { to, value, session: held } = await on(session, () => login.setNewPassword(null, form({ token: at.searchParams.get("token")!, next: at.searchParams.get("next") ?? "", password, confirm })));
+async function save(at: URL, password = NEW, confirm = password, session = "", revoke = false) {
+  const { to, value, session: held } = await on(session, () => login.setNewPassword(null, form({ token: at.searchParams.get("token")!, next: at.searchParams.get("next") ?? "", password, confirm, ...(revoke ? { revoke: "on" } : {}) })));
   return { says: address(to) ?? value!.error, session: held };
 }
 const signIn = (password: string, from = OFFICE) => on("", () => login.passwordLogin(null, form({ email: EMAIL, password })), from);
@@ -96,13 +96,15 @@ test("someone signed in by an email link, who does not know the password, resets
   assert.equal(await whoIs(here), null);
 });
 
-test("the connections of Claude stay, unless nobody had confirmed the address: then they may be a stranger's", async () => {
-  for (const emailVerified of [new Date(), null]) {
+test("the connections of Claude stay unless the box is ticked, or nobody had confirmed the address: then they may be a stranger's", async () => {
+  for (const [emailVerified, revoke] of [[new Date(), false], [new Date(), true], [null, false]] as const) {
     await db.update(users).set({ passwordHash: oldHash, emailVerified, pendingEmail: "x@example.com" }).where(eq(users.id, "lin"));
     await db.insert(apiTokens).values({ orgId: "org", userId: "lin", name: "laptop", prefix: "wd_x", hash: `hash-${emailVerified}` });
-    assert.equal((await save(await link())).says, "/home");
-    const kept = !!emailVerified, [token] = await db.select().from(apiTokens);
-    assert.deepEqual([!token.revokedAt, !!(await lin()).pendingEmail, !!(await lin()).emailVerified], [kept, kept, true]);
+    const at = await link(), page = JSON.stringify((await open(at)).value, (k, v) => (k === "_owner" || k === "type" || typeof v === "bigint" ? undefined : v));
+    assert.equal(page.includes('"name":"laptop","space":"Kaiyue"'), !!emailVerified, "the box is there when there is a choice");
+    assert.equal((await save(at, NEW, NEW, "", revoke)).says, "/home");
+    const [token] = await db.select().from(apiTokens);
+    assert.deepEqual([!token.revokedAt, (await lin()).pendingEmail, !!(await lin()).emailVerified], [!!emailVerified && !revoke, null, true]);
     await db.delete(apiTokens);
   }
 });

@@ -57,6 +57,12 @@ html[lang="zh-CN"] .landing .hero-copy p { line-height: 1.6; }
   .landing .hero-copy { top: 20%; }
   .landing .hero-facts { gap: 14px 24px; font-size: 13px; }
 }
+/* "Open workspace" is longer than "Sign in": on one line on a small phone too */
+@media (max-width: 389px) {
+  .landing .hero-nav:has(> [href="/home"]) { gap: 6px; padding-inline: 12px; }
+  .landing .hero-nav:has(> [href="/home"]) .hero-lang { margin-left: 0; }
+  .landing .hero-signin[href="/home"] { padding-inline: 14px; }
+}
 .landing .expert, .landing .faq-side { writing-mode: vertical-rl; rotate: 180deg; color: var(--line); }
 html[lang="zh-CN"] .landing .expert, html[lang="zh-CN"] .landing .faq-side { rotate: none; }
 .landing .dot { width: 8px; height: 8px; border-radius: 50%; background: #cfcfca; transition: background .2s ease; cursor: pointer; }

@@ -14,14 +14,29 @@ import { msg, SITE_PROBLEM, type AiState, type Message } from "@/lib/i18n/errors
  * is a matter of OPENAI_MODEL. Point OPENAI_BASE_URL elsewhere to use another compatible provider.
  */
 const BASE_URL = filled(process.env.OPENAI_BASE_URL) ?? "https://openrouter.ai/api/v1";
-export const MODEL = filled(process.env.OPENAI_MODEL) ?? "google/gemini-4-neon";
+export const MODEL = filled(process.env.OPENAI_MODEL) ?? "anthropic/claude-sonnet-5.6";
 /** The model that is sent pictures; it must accept image input. */
 export const VISION_MODEL = filled(process.env.OPENAI_VISION_MODEL) ?? MODEL;
 /** The model that draws page images; it must output images through chat completions. */
 export const IMAGE_MODEL = filled(process.env.OPENAI_IMAGE_MODEL) ?? "google/gemini-nano-banana-3";
 export const MOCK = process.env.WEBDECK_AI_MOCK === "1";
 
-export type Usage = { input_tokens: number; output_tokens: number };
+/**
+ * `input_tokens` is all that was sent, with what the provider read from its cache or stored in it. `cost_micros` is what the
+ * provider says the call cost, in millionths of a US dollar; absent when it does not say (OpenRouter does).
+ */
+export type Usage = { input_tokens: number; output_tokens: number; cache_read_tokens?: number; cache_write_tokens?: number; cost_micros?: number };
+
+/** What several calls used together. */
+export function addUsage(a: Usage | null, b: Usage | null): Usage | null {
+  if (!a || !b) return a ?? b;
+  const sum = (x?: number, y?: number) => (x === undefined && y === undefined ? undefined : (x ?? 0) + (y ?? 0));
+  return {
+    input_tokens: a.input_tokens + b.input_tokens, output_tokens: a.output_tokens + b.output_tokens,
+    cache_read_tokens: sum(a.cache_read_tokens, b.cache_read_tokens), cache_write_tokens: sum(a.cache_write_tokens, b.cache_write_tokens),
+    cost_micros: sum(a.cost_micros, b.cost_micros),
+  };
+}
 
 /** The output tokens to ask for: what the call wants, within OPENAI_MAX_TOKENS when the provider caps one reply. */
 export function maxTokens(wanted: number) {
@@ -85,7 +100,32 @@ export function openai() {
   return _client;
 }
 
-const usageOf = (u?: OpenAI.CompletionUsage | null): Usage | null => (u ? { input_tokens: u.prompt_tokens, output_tokens: u.completion_tokens } : null);
+/** OpenRouter's additions to the usage (docs/use-cases/usage-accounting); `cost` is in US dollars. */
+type Billed = { cost?: number | null; prompt_tokens_details?: { cached_tokens?: number | null; cache_write_tokens?: number | null } | null };
+export function usageOf(u?: OpenAI.CompletionUsage | null): Usage | null {
+  if (!u) return null;
+  const { cost, prompt_tokens_details: input } = u as Billed;
+  return {
+    input_tokens: u.prompt_tokens, output_tokens: u.completion_tokens,
+    cache_read_tokens: input?.cached_tokens ?? undefined, cache_write_tokens: input?.cache_write_tokens ?? undefined,
+    cost_micros: typeof cost === "number" ? Math.round(cost * 1_000_000) : undefined,
+  };
+}
+
+/** A message whose first part comes again in the next calls of the same `session`, word for word. */
+export type Repeated = { again: string; rest: string; session: string };
+
+/**
+ * Asks Claude to keep the system prompt and `again` for five minutes, renewed by every use: storing costs a quarter more than
+ * sending, reading a twentieth of it. `session_id` keeps a session's calls at one provider, since each has a cache of its own.
+ * Both are OpenRouter's (docs/guides/best-practices/prompt-caching); elsewhere the message goes as one text.
+ */
+function userMessage(user: string | Repeated) {
+  if (typeof user === "string") return { content: user };
+  if (API_HOST !== "openrouter.ai" || !MODEL.startsWith("anthropic/")) return { content: user.again + user.rest };
+  const again = { type: "text" as const, text: user.again, cache_control: { type: "ephemeral" } };
+  return { content: [again, { type: "text" as const, text: user.rest }], session: { session_id: user.session } };
+}
 
 /** OpenRouter can answer 200 with an error in place of the answer, or beside a part of it; the SDK takes that for an answer. */
 export function answered(r: OpenAI.ChatCompletion): OpenAI.ChatCompletion {
@@ -95,15 +135,16 @@ export function answered(r: OpenAI.ChatCompletion): OpenAI.ChatCompletion {
   return r;
 }
 
-/** One request whose answer must match `schema`. Throws when the model refuses or returns something the schema rejects. */
-export async function structured<S extends z.ZodType>(schema: S, opts: { name: string; system: string; user: string; maxTokens: number; signal?: AbortSignal }): Promise<{ parsed: z.infer<S>; usage: Usage | null }> {
+/** One request whose answer must match `schema`. Throws when the model refuses or returns something the schema rejects, and the signal's own reason once it fired. */
+export async function structured<S extends z.ZodType>(schema: S, opts: { name: string; system: string; user: string | Repeated; maxTokens: number; signal: AbortSignal }): Promise<{ parsed: z.infer<S>; usage: Usage | null }> {
+  const { content, session } = userMessage(opts.user);
   const r = answered(await openai().chat.completions.create({
-    model: MODEL, max_tokens: maxTokens(opts.maxTokens),
+    model: MODEL, max_tokens: maxTokens(opts.maxTokens), ...session,
     response_format: zodResponseFormat(schema, opts.name),
-    messages: [{ role: "system", content: opts.system }, { role: "user", content: opts.user }],
-  }, { signal: opts.signal }));
+    messages: [{ role: "system", content: opts.system }, { role: "user", content }],
+  }, { signal: opts.signal }).catch((e) => { throw opts.signal.aborted ? opts.signal.reason : e; }));
   const { message, finish_reason: finish } = r.choices[0] ?? {};
-  if (finish === "length") throw new LengthFinishReasonError();
+  if (finish === "length") throw Object.assign(new LengthFinishReasonError(), { usage: usageOf(r.usage) });
   if (finish === "content_filter") throw new ContentFilterFinishReasonError();
   if (message?.refusal) throw new AiFailure(msg("ai.refused"));
   if (!message?.content) throw new Error("the answer has no content");
@@ -113,7 +154,7 @@ export async function structured<S extends z.ZodType>(schema: S, opts: { name: s
 export type StreamEnd = { stop: "complete" | "truncated" | "refused"; usage: Usage | null };
 
 /** Streams the reply's text, then how it ended. */
-export async function* streamText(opts: { system: string; messages: { role: "user" | "assistant"; content: string }[]; maxTokens: number; signal?: AbortSignal }): AsyncGenerator<string | StreamEnd> {
+export async function* streamText(opts: { system: string; messages: { role: "user" | "assistant"; content: string }[]; maxTokens: number; signal: AbortSignal }): AsyncGenerator<string | StreamEnd> {
   const stream = await openai().chat.completions.create({
     model: MODEL, max_tokens: maxTokens(opts.maxTokens), stream: true, stream_options: { include_usage: true },
     messages: [{ role: "system", content: opts.system }, ...opts.messages],
@@ -149,10 +190,14 @@ export async function logRun(row: { orgId: string; deckId?: string | null; userI
   try {
     await db.insert(generations).values({
       orgId: row.orgId, deckId: row.deckId ?? null, userId: row.userId ?? null, kind: row.kind, input: row.input, model: row.model === undefined ? (MOCK ? "mock" : MODEL) : row.model,
-      inputTokens: row.usage?.input_tokens ?? null, outputTokens: row.usage?.output_tokens ?? null, durationMs: row.durationMs, status: row.status, error: row.error,
+      inputTokens: row.usage?.input_tokens ?? null, outputTokens: row.usage?.output_tokens ?? null,
+      cacheReadTokens: row.usage?.cache_read_tokens, cacheWriteTokens: row.usage?.cache_write_tokens, costMicros: row.usage?.cost_micros, durationMs: row.durationMs, status: row.status, error: row.error,
     });
   } catch (e) { logFailure("logRun", e, { kind: row.kind, deck: row.deckId ?? undefined }); }
 }
+
+/** What a call used that was answered and still failed. */
+export const usageOfFailed = (e: unknown): Usage | null => (e instanceof LengthFinishReasonError ? (e as { usage?: Usage | null }).usage ?? null : null);
 
 /** True when a structured call stopped at its token limit before the answer was complete. */
 export const hitLengthLimit = (e: unknown) => e instanceof LengthFinishReasonError;
@@ -210,6 +255,7 @@ export function describeAiError(e: unknown, at: At = {}): Message {
   // an error sent while streaming has no HTTP status; its code is one with some providers (OpenRouter)
   const status = api ? api.status ?? (Number(api.code) || undefined) : undefined;
   logFailure("AI call failed", e, where);
+  if (e instanceof Error && e.name === "TimeoutError") return msg("ai.slow");
   if (e instanceof LengthFinishReasonError) return msg("ai.tooLong");
   if (e instanceof ContentFilterFinishReasonError) return msg("ai.refused");
   if (e instanceof OpenAI.APIConnectionError) return msg("ai.unreachable");

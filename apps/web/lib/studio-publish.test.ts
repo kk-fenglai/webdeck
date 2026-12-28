@@ -18,5 +18,5 @@ for (const kind of ["slides", "page"] as const) for (const lang of ["en", "zh"] 
 
 test("slides: a link that is live can still be managed when nothing is left of the slides", async () => {
   const tab = await openTab("slides", { published: true });
-  assert.equal(tab.disabled("Publishing settings"), false);
+  assert.equal(tab.disabled("Link settings"), false);
 });

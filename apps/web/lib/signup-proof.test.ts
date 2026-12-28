@@ -212,9 +212,8 @@ test("whose address was confirmed, who has no password, and who is new goes stra
   assert.equal(to, OFFER);
   for (const s of [before, session]) assert.equal(await whoIs(s), "lin");
   assert.equal(await connections(), 2);
-  // also after changing the address, which leaves it unconfirmed
-  await db.insert(users).values({ id: "wei", email: "old@example.com", emailVerified: new Date(1), pendingEmail: "wei@example.com", pendingEmailHash: hashEmailToken("w"), pendingEmailExpires: new Date(Date.now() + 60_000) });
-  await on("", () => confirmEmail.POST(new NextRequest(`${SITE}/api/account/confirm-email`, { method: "POST", body: form({ token: "w" }) })));
+  // also with an address that nobody confirmed yet
+  await db.insert(users).values({ id: "wei", email: "wei@example.com" });
   assert.equal(await whoIs((await opens(await mailed("wei@example.com"))).session), "wei");
   assert.equal((await stored("wei")).passwordHash, null);
   assert.ok(await whoIs((await opens(await mailed("fresh@example.com"))).session));
@@ -266,4 +265,26 @@ test("what was asked for before the save and arrives after it does not count", a
   assert.equal((await stored()).pendingEmail, null, "a new address");
   await late(apiTokens, () => tokens.createApiToken("a", "late"));
   assert.equal((await db.select().from(apiTokens).where(and(eq(apiTokens.userId, "lin"), isNull(apiTokens.revokedAt)))).length, 0, "a connection");
+});
+
+test("a token asked for when the sign-in has ended leads to the sign-in page", async () => {
+  await person();
+  const device = (await withPassword(OLD))!, real = db.select.bind(db);
+  /** Makes a token; the sign-in ends right before its `end`th look at who is signed in. */
+  const make = async (end: number) => {
+    let looks = 0;
+    const watch = mock.method(db, "select", ((fields?: never) => {
+      const query = real(fields as never) as unknown as { from: (table: unknown) => unknown }, from = query.from.bind(query);
+      if (!fields) query.from = (table) => {
+        if (table === users && ++looks === end) void db.update(users).set({ sessionVersion: 99 }).execute();
+        return from(table);
+      };
+      return query;
+    }) as never);
+    try { return { looks: () => looks, ...await on(device, () => tokens.createApiToken("a", "laptop")) }; } finally { watch.mock.restore(); }
+  };
+  const whole = await make(0);
+  assert.ok(whole.value?.ok);
+  assert.equal(address((await make(whole.looks())).to), "/login?next=%2Fsettings%2Faccount");
+  assert.equal((await db.select().from(apiTokens).where(eq(apiTokens.name, "laptop"))).length, 1, "only the first was made");
 });

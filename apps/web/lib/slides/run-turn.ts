@@ -7,10 +7,12 @@ import { db } from "@/lib/db";
 import { decks, type orgs } from "@/lib/db/schema";
 import { streamReport } from "@/lib/ai/slides";
 import { authorOf } from "@/lib/author";
+import { addCost, chargeTurn, noCost, whyNotStart } from "@/lib/charging";
 import { describeSaveError, logFailure } from "@/lib/errors";
 import { describeAiError, logRun } from "@/lib/ai/client";
 import { addedTextLang } from "@/lib/ai/reply-language";
-import { langCode } from "@/lib/content-lang";
+import { langCode, slidesText } from "@/lib/content-lang";
+import { wordsIn, type Receipt } from "@/lib/receipt";
 import { translate, type Lang } from "@/lib/i18n/core";
 import { nextTitle } from "@/lib/first-turn";
 import { NO_CARDS } from "@/lib/knowledge/cards";
@@ -18,7 +20,7 @@ import { loadApprovedCards } from "@/lib/knowledge/load";
 import { selectCards } from "@/lib/knowledge/select";
 import { messagesForAi } from "./removed";
 import { markRunning } from "./running";
-import { sourcesText } from "./source-text";
+import { readOf, sourcesText } from "./source-text";
 import type { SourceFile } from "./sources";
 import { saveReply, saveTurn } from "./store";
 import { endReason, newDraft, nextRepair, type AttemptEnd, type Repair } from "./attempts";
@@ -35,7 +37,7 @@ export type TurnEvent = Exclude<ReportEvent, { type: "error" | "lang" | "replyLa
   | { type: "writing"; part: "slide"; index: number }
   | { type: "saving" };
 export type TurnOutcome =
-  | ({ status: "saved" } & Awaited<ReturnType<typeof saveTurn>>)
+  | ({ status: "saved"; receipt: Receipt | null } & Awaited<ReturnType<typeof saveTurn>>)
   /** The AI answered without writing a page: it needs to know more first. The reply is saved, no version is made. */
   | { status: "replied"; reply: string }
   | { status: "failed"; message: Message }
@@ -43,8 +45,8 @@ export type TurnOutcome =
   | { status: "aborted" };
 
 /** What a turn reaches outside itself through. Tests replace it; everything else takes the default. */
-export type TurnIo = { stream: typeof streamReport; save: typeof saveTurn; reply: typeof saveReply; log: typeof logRun; cards: typeof loadApprovedCards };
-const defaultIo: TurnIo = { stream: streamReport, save: saveTurn, reply: saveReply, log: logRun, cards: loadApprovedCards };
+export type TurnIo = { stream: typeof streamReport; save: typeof saveTurn; reply: typeof saveReply; log: typeof logRun; whyNotStart: typeof whyNotStart; charge: typeof chargeTurn; cards: typeof loadApprovedCards };
+const defaultIo: TurnIo = { stream: streamReport, save: saveTurn, reply: saveReply, log: logRun, whyNotStart, charge: chargeTurn, cards: loadApprovedCards };
 
 async function rename(deckId: string, title: string) {
   await db.update(decks).set({ title }).where(eq(decks.id, deckId));
@@ -61,6 +63,8 @@ async function rename(deckId: string, title: string) {
 export async function runTurn(o: {
   deck: typeof decks.$inferSelect; org: typeof orgs.$inferSelect; userId: string;
   message: string; slideIndex: number | null;
+  /** The stored message the turn answers; the turn is charged once under it. */
+  turnId: string;
   /** The interface language of whoever sent the message. */
   uiLang: Lang;
   /** The page's own Markdown split into slides, when one slide is being changed. */
@@ -72,12 +76,15 @@ export async function runTurn(o: {
   data: DeckData; sources: SourceFile[];
   /** Whether the AI may answer with a question instead of a page; without it such a turn fails, with the answer as the reason. */
   mayAsk: boolean;
-  signal?: AbortSignal; onEvent?: (ev: TurnEvent) => void;
+  signal: AbortSignal; onEvent?: (ev: TurnEvent) => void;
 }, io: TurnIo = defaultIo): Promise<TurnOutcome> {
-  const { deck, org, userId, message, slideIndex, signal } = o;
+  const { deck, org, userId, message, turnId, slideIndex, signal } = o;
+  const cost = noCost();
   const release = markRunning(deck.id);
-  const log = (extra: Record<string, unknown>, run: Pick<Parameters<typeof logRun>[0], "usage" | "durationMs" | "status" | "error">) =>
-    io.log({ orgId: org.id, deckId: deck.id, userId, kind: "report", input: { slide: slideIndex, instruction: message, ...extra }, ...run }); // kind-audit:ok
+  const log = (extra: Record<string, unknown>, run: Pick<Parameters<typeof logRun>[0], "usage" | "durationMs" | "status" | "error" | "model">) => {
+    addCost(cost, "text", run.usage);
+    return io.log({ orgId: org.id, deckId: deck.id, userId, kind: "report", input: { slide: slideIndex, instruction: message, turn: turnId, ...extra }, ...run }); // kind-audit:ok
+  };
   const draft = newDraft();
   const markdown = slideIndex === null ? deck.markdown : o.slides[slideIndex];
   const earlier = o.stored.filter((s) => s.role === "user").map((s) => s.content);
@@ -116,7 +123,7 @@ export async function runTurn(o: {
         instruction: message, reply: { earlier, uiLang: o.uiLang }, markdown, data: o.data,
         slideIndex, sources: o.sources, knowledge, repair, signal,
       })) {
-        if (signal?.aborted) break;
+        if (signal.aborted) break;
         if (typeof part === "string") {
           chars += part.length;
           const refused = take(parser.push(part));
@@ -140,18 +147,23 @@ export async function runTurn(o: {
         break;
       }
     } catch (e) {
-      if (!signal?.aborted) end = { kind: "failed", message: describeAiError(e, { stage: repair ? `slides-${repair.kind}` : "slides", deck: deck.id, afterMs: Date.now() - started, chars }) };
+      if (!signal.aborted) end = { kind: "failed", message: describeAiError(e, { stage: repair ? `slides-${repair.kind}` : "slides", deck: deck.id, afterMs: Date.now() - started, chars }) };
     }
-    if (signal?.aborted) end = { kind: "aborted" };
+    if (signal.aborted) end = { kind: "aborted" };
     end ??= { kind: "failed", message: msg("ai.interrupted") };
     await log({ ...(knowledge.cards.length ? { cards: knowledge.cards.length } : {}), ...(repair ? { attempt: draft.calls + 1, repair: repair.kind } : {}) }, {
       usage, durationMs: Date.now() - started,
-      status: end.kind === "complete" ? "ok" : "failed", error: end.kind === "complete" ? undefined : endReason(end),
+      status: end.kind === "complete" ? "ok" : "failed", error: end.kind === "complete" ? undefined : end.kind === "aborted" && signal.reason?.name === "TimeoutError" ? msg("timeout") : endReason(end),
     });
     return end;
   };
 
   try {
+    const low = await io.whyNotStart(userId, true);
+    if (low) {
+      await log({ stage: "start" }, { model: null, durationMs: 0, status: "failed", error: low });
+      return { status: "failed", message: low };
+    }
     knowledge = selectCards(await io.cards(org.id), {
       message, context: [deck.title, markdown, ...said, sourcesText(o.sources)].join("\n"),
       cited: Object.values(o.data.values).flatMap((v) => (v.source?.kind === "card" ? [v.source.cardId] : [])),
@@ -161,9 +173,9 @@ export async function runTurn(o: {
     do {
       last = draft.last = await attempt(repair);
       draft.calls++;
-      repair = signal?.aborted ? null : nextRepair(draft);
+      repair = signal.aborted ? null : nextRepair(draft);
     } while (repair);
-    if (signal?.aborted || last.kind === "aborted") return { status: "aborted" };
+    if (signal.aborted || last.kind === "aborted") return { status: "aborted" };
     if (last.kind !== "complete") return { status: "failed", message: endReason(last) };
     const asked = !draft.slides.some((s) => s.trim()) && !draft.values.length && !draft.charts.length ? draft.reply : "";
     if (asked && !o.mayAsk) {
@@ -182,13 +194,16 @@ export async function runTurn(o: {
         await io.reply({ deckId: deck.id, slideIndex, reply: asked });
         return { status: "replied", reply: asked };
       }
+      let receipt: Receipt | null = null;
+      const work = { ...readOf(o.sources), wrote: wordsIn(slidesText(draft.slides.join("\n\n---\n\n"))).length };
       const saved = await io.save({ deck, org, userId, instruction: message, slideIndex, slides: draft.slides, values: draft.values, charts: draft.charts, reply: draft.reply, lang: draft.lang, noticeLang, rejected: draft.rejected,
         userText: said.join("\n"),
+        pay: async (tx) => { receipt = await io.charge(tx, { userId, turnId, kind: "slides", cost, work }); },
       });
       const title = nextTitle(deck.title, deck.markdown, saved.markdown, said);
       // the version is saved: a failed rename must not report the turn as unsaved
       if (title) await rename(deck.id, title).catch((e) => logFailure("name page", e, { deck: deck.id }));
-      return { status: "saved", ...saved };
+      return { status: "saved", receipt, ...saved };
     } catch (e) {
       const reason = describeSaveError(e, { deck: deck.id });
       await log({ stage: "save" }, { durationMs: 0, status: "failed", error: reason });

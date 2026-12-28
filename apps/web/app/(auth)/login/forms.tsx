@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useActionState, useState } from "react";
 import { useT } from "@/components/i18n";
+import { RevokeTokens, type LiveToken } from "@/components/revoke-tokens";
 import { Field } from "@/components/ui";
 import { loginUrl } from "@/lib/next-path";
 import { passwordLogin, register, sendLink, sendReset, setNewPassword } from "./actions";
@@ -118,7 +119,7 @@ export function ForgotForm({ next, notice }: { next: string; notice: string | nu
   );
 }
 
-export function ResetForm({ next, passwordMin, token, email }: Props & { token: string; email: string }) {
+export function ResetForm({ next, passwordMin, token, email, tokens }: Props & { token: string; email: string; tokens: LiveToken[] }) {
   const t = useT();
   const [state, action, pending] = useActionState(setNewPassword, null);
   const { mismatch, check } = useSamePassword();
@@ -130,6 +131,7 @@ export function ResetForm({ next, passwordMin, token, email }: Props & { token: 
       {/* for password managers: whose password this is */}
       <input type="email" autoComplete="username" value={email} readOnly hidden />
       <NewPassword passwordMin={passwordMin} autoFocus />
+      <RevokeTokens t={t} tokens={tokens} />
       {error && <p role="alert" className="note-warn">{error}</p>}
       <button className={SUBMIT} type="submit" disabled={pending}>{t("保存并登录")}</button>
     </form>

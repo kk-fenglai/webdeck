@@ -12,6 +12,7 @@ const MAILS = new Set([
   "you@company.com", "colleague@company.com", // shown in empty fields for a work address
   "onboarding@resend.dev", // the mail service's own sender for sites without a domain
   "noreply@anthropic.com", // signs commits
+  "hello@zolzy.dev", // the site's public contact address, decided by the owner on 2026-12-26
 ]);
 /** Addresses in the private ranges that stand for no machine: where a range starts or ends, and the examples of the tests. */
 const HOSTS = new Set([
@@ -48,7 +49,7 @@ const folder = (...parts: string[]) => parts.join("/");
 
 test("one of each kind is found, with its line and without its words", () => {
   for (const [kind, ...texts] of [
-    ["a mail address", at("someone", "mail.test"), at("you", "mail.company.com"), at("someone", "notexample.com"), at("someone", "example.com.test")],
+    ["a mail address", at("someone", "mail.test"), at("you", "mail.company.com"), at("someone", "notexample.com"), at("someone", "example.com.test"), at("someone", "zolzy.dev"), at("hello", "mail.zolzy.dev")],
     ["an address in a private network", ["10", "20.30.40"].join("."), `http://${["192", "168.7.8"].join(".")}:3000/`, ["172", "20.1.1"].join("."), ["100", "101.102.103"].join(".")],
     ["a folder of a person", folder("", "home", "someone", "x"), `cd ${folder("", "Users", "someone", "x")}`, ["C:", "Users", "someone"].join("\\"), ["C:", "Users", "someone"].join("\\\\"), folder("D:", "Users", "someone")],
   ]) for (const text of texts) assert.deepEqual(personal(`fine\n${text}\nfine`), [`2: ${kind}`], text);

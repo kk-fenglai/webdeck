@@ -4,22 +4,24 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { and, eq, inArray } from "drizzle-orm";
-import { db, withTransaction } from "@/lib/db";
-import { glossary, knowledgeFiles, productCards, type CardField, type CardSource } from "@/lib/db/schema";
-import { requireSpace, requireSpaceAdmin } from "@/lib/tenant";
+import { db, withTransaction, type Tx } from "@/lib/db";
+import { glossary, knowledgeFiles, members, productCards, type CardField, type CardSource } from "@/lib/db/schema";
+import { requireSpace, requireSpaceAdmin, type Membership } from "@/lib/tenant";
 import { describeFailure, UserError } from "@/lib/errors";
 import type { Edits, Fields, FormSaved } from "@/lib/form-edits";
 import { cardFields, termFields } from "@/lib/form-fields";
 import { saveForm, toWrite } from "@/lib/save-form";
 import { SPEC_FIELD } from "@/lib/knowledge/cards";
 import { cardPatch, splitCerts } from "@/lib/knowledge/card-form";
-import { deleteObject } from "@/lib/storage";
+import { mayDelete } from "@/lib/knowledge/may-delete";
+import { deleteStored } from "@/lib/slides/delete";
 import { fetchUrlPages } from "@/lib/extract/url";
 import { extractCardsForFile, extractNewFile, takeFile, type Run } from "@/lib/ai/extract";
 import { internalFields } from "@/lib/knowledge/internal";
 import { errorQuery, msg, type Message } from "@/lib/i18n/errors";
 
 export async function importUrl(space: string, formData: FormData) {
+  const requestedAt = Date.now();
   const m = await requireSpace(space);
   const url = String(formData.get("url") ?? "").trim();
   if (!/^https?:\/\//.test(url)) redirect(`/knowledge?${errorQuery(msg("url.scheme"))}`);
@@ -30,7 +32,7 @@ export async function importUrl(space: string, formData: FormData) {
   } catch (e) {
     redirect(`/knowledge?${errorQuery(msg("url.failed", { reason: describeFailure(e, msg("read.internal"), { stage: "import url" }) }))}`);
   }
-  after(() => extractNewFile(m.org.id, row!.id));
+  after(() => extractNewFile(m.org.id, row!.id, requestedAt));
   revalidatePath("/knowledge");
   redirect("/knowledge");
 }
@@ -53,20 +55,25 @@ function extractAgain(run: Run | null): never {
   redirect("/knowledge");
 }
 
+/** The membership as it is while the deletion runs: someone made a member or removed since the click has no more right to it. */
+const memberNow = async (tx: Tx, m: Membership) => (await tx.select().from(members).where(eq(members.id, m.member.id)).for("share"))[0];
+
 export async function deleteFile(space: string, formData: FormData) {
   const m = await requireSpace(space);
   const id = String(formData.get("fileId"));
-  const [f] = await db.select().from(knowledgeFiles).where(and(eq(knowledgeFiles.id, id), eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.purpose, "knowledge"))).limit(1);
-  if (!f) return;
-  await withTransaction(async (tx) => {
+  const { allowed, storageKey } = await withTransaction(async (tx) => {
+    const member = await memberNow(tx, m);
     // an extraction that ends now waits here, and then finds no file to write cards for
-    await tx.select({ id: knowledgeFiles.id }).from(knowledgeFiles).where(eq(knowledgeFiles.id, id)).for("update");
+    const [f] = await tx.select().from(knowledgeFiles).where(and(eq(knowledgeFiles.id, id), eq(knowledgeFiles.orgId, m.org.id), eq(knowledgeFiles.purpose, "knowledge"))).for("update");
+    const allowed = !f || mayDelete(member, f);
+    if (!f || !allowed) return { allowed };
     await tx.delete(productCards).where(eq(productCards.fileId, id));
     await tx.delete(knowledgeFiles).where(eq(knowledgeFiles.id, id));
+    return { allowed, storageKey: f.storageKey };
   });
-  if (f.storageKey) await deleteObject(f.storageKey);
+  if (storageKey) await deleteStored({ file: id }, [storageKey]);
   revalidatePath("/knowledge");
-  redirect("/knowledge");
+  redirect(allowed ? "/knowledge" : `/knowledge?${errorQuery(msg("forbidden"))}`);
 }
 
 /** Saves the fields of a card that were changed in its form. */
@@ -93,13 +100,17 @@ export async function setApproved(space: string, formData: FormData) {
   revalidatePath("/knowledge");
 }
 
-/** Approves every card without internal details or, when they were confirmed on their own (`internal`), every card with them. */
+/**
+ * Approves the cards the page showed as pending: those without internal details or, when they were confirmed on their own
+ * (`internal`), those with them. `cards` names them, so one that came since is not approved unseen.
+ */
 export async function approveAll(space: string, formData: FormData) {
   const m = await requireSpaceAdmin(space);
-  const fileId = String(formData.get("fileId") ?? "");
-  const where = fileId ? and(eq(productCards.orgId, m.org.id), eq(productCards.fileId, fileId)) : eq(productCards.orgId, m.org.id);
+  const shown = formData.get("cards");
+  if (shown === null) redirect(`/knowledge?tab=cards&${errorQuery(msg("form.outdated"))}`);
+  const where = and(eq(productCards.orgId, m.org.id), eq(productCards.approved, false));
   const internal = formData.get("internal") === "1";
-  const ids = (await db.select().from(productCards).where(where)).filter((c) => internalFields(c).length > 0 === internal).map((c) => c.id);
+  const ids = (await db.select().from(productCards).where(and(where, inArray(productCards.id, String(shown).split(","))))).filter((c) => internalFields(c).length > 0 === internal).map((c) => c.id);
   await db.update(productCards).set({ approved: true, approvedBy: m.user.id, approvedAt: new Date() }).where(and(where, inArray(productCards.id, ids)));
   revalidatePath("/knowledge");
   redirect("/knowledge?tab=cards");
@@ -107,9 +118,16 @@ export async function approveAll(space: string, formData: FormData) {
 
 export async function deleteCard(space: string, formData: FormData) {
   const m = await requireSpace(space);
-  await db.delete(productCards).where(and(eq(productCards.id, String(formData.get("cardId"))), eq(productCards.orgId, m.org.id)));
+  const card = and(eq(productCards.id, String(formData.get("cardId"))), eq(productCards.orgId, m.org.id));
+  const allowed = await withTransaction(async (tx) => {
+    const member = await memberNow(tx, m);
+    const [c] = await tx.select({ uploadedBy: knowledgeFiles.uploadedBy }).from(productCards).leftJoin(knowledgeFiles, eq(knowledgeFiles.id, productCards.fileId)).where(card);
+    if (c && !mayDelete(member, c)) return false;
+    await tx.delete(productCards).where(card);
+    return true;
+  });
   revalidatePath("/knowledge");
-  redirect("/knowledge?tab=cards");
+  redirect(`/knowledge?tab=cards${allowed ? "" : `&${errorQuery(msg("forbidden"))}`}`);
 }
 
 export async function createCard(space: string, formData: FormData) {

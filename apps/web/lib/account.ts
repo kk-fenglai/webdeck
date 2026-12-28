@@ -1,4 +1,4 @@
-// Changing the sign-in email: the new address must prove it can receive mail before it replaces the old one. Pure.
+// Changing the sign-in email: the new address must prove it can receive mail before it replaces the old one, and the account needs a password. Pure.
 import { createHash, randomBytes } from "node:crypto";
 
 export const EMAIL_CHANGE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -14,11 +14,12 @@ export function newEmailChange(now: Date): { token: string; hash: string; expire
   return { token, hash: hashEmailToken(token), expiresAt: new Date(now.getTime() + EMAIL_CHANGE_TTL_MS) };
 }
 
-export type PendingEmail = { pendingEmail: string | null; pendingEmailExpires: Date | null };
+export type PendingEmail = { pendingEmail: string | null; pendingEmailExpires: Date | null; passwordHash: string | null };
 
 /** Whether the change found by its token hash can still be applied. Once applied, only the hash is left. */
-export function checkEmailChange(row: PendingEmail | undefined, now: Date): "ok" | "changed" | "expired" | "invalid" {
+export function checkEmailChange(row: PendingEmail | undefined, now: Date): "ok" | "changed" | "no-password" | "expired" | "invalid" {
   if (!row) return "invalid";
   if (!row.pendingEmail || !row.pendingEmailExpires) return "changed";
+  if (!row.passwordHash) return "no-password";
   return row.pendingEmailExpires.getTime() > now.getTime() ? "ok" : "expired";
 }

@@ -112,11 +112,20 @@ function attachmentsText(files: PageAttachment[]): string {
 
 const CARDS_INTRO = `Reviewed product cards of the company, one JSON object per line. They are a source of facts like the attached files. Use only the cards the instruction is about, copy their figures, currencies, trade terms and units exactly and never convert them, and do not mention the cards in the page. Where the message or a file gives another figure, use that one. If the list says that more cards were not sent, do not state how many products the company has.`;
 
-export function pageUserMessage(o: Turn & { html?: string }): string {
+/** `again` is the same for every message about a page until its files change. */
+function messageParts(o: Turn & { html?: string }) {
   const page = o.html === undefined ? "" : `Current page:\n<page>\n${o.html}\n</page>\n\n`;
   const cards = o.knowledge.cards.length ? `${CARDS_INTRO}\n${cardsText(o.knowledge)}\n\n` : "";
   const author = o.author.kind === "company" ? `The employee's company: ${o.author.name}` : personLine(o.author);
-  return `${author}\n\nAttached files:\n${attachmentsText(o.attachments)}\n\n${cards}${page}${replyContextText(o.reply)}\n\nInstruction: ${o.message}`;
+  return {
+    again: `${author}\n\nAttached files:\n${attachmentsText(o.attachments)}\n\n`,
+    rest: `${cards}${page}${replyContextText(o.reply)}\n\nInstruction: ${o.message}`,
+  };
+}
+
+export function pageUserMessage(o: Turn & { html?: string }): string {
+  const { again, rest } = messageParts(o);
+  return again + rest;
 }
 
 /** The language tag of the reply, closed or alone on its line. */
@@ -154,11 +163,12 @@ export type PageEdit = ({ mode: "patch"; edits: Edit[]; reply: string; replyLang
 
 /**
  * Asks for the change as replacements; "rewrite" means the caller should call rewritePage next. A patch may come
- * back without edits: the caller decides whether that means a rewrite.
+ * back without edits: the caller decides whether that means a rewrite. The files are kept in the model's cache between the
+ * edits of a page; a draft and a rewrite have rules of their own before the files, so they cannot share them.
  */
-export async function editPage(o: Turn & { html: string }): Promise<PageEdit> {
+export async function editPage(o: Turn & { html: string; pageId: string }): Promise<PageEdit> {
   if (MOCK) return mockEdit(o);
-  const { parsed, usage } = await structured(EditAnswer, { name: "page_edit", system: EDIT_SYSTEM, user: pageUserMessage(o), maxTokens: 8000, signal: o.signal });
+  const { parsed, usage } = await structured(EditAnswer, { name: "page_edit", system: EDIT_SYSTEM, user: { ...messageParts(o), session: o.pageId }, maxTokens: 8000, signal: o.signal });
   return parsed.mode === "patch" ? { mode: "patch", edits: parsed.edits, reply: parsed.reply, replyLang: parsed.replyLang, usage } : { mode: "rewrite", reply: "", usage };
 }
 

@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { and, asc, eq } from "drizzle-orm";
+import { alertAccount } from "@/lib/account-alerts";
 import { db } from "@/lib/db";
 import { deckMessages, decks } from "@/lib/db/schema";
 import { logFailure } from "@/lib/errors";
@@ -8,7 +9,7 @@ import { currentProject, currentUser } from "@/lib/tenant";
 import { unlinkedAttachments } from "@/lib/slides/content";
 import { requireLevel } from "@/lib/slides/permissions";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
-import { TURN_BUDGET_MS } from "@/lib/pages/run-page-turn";
+import { TURN_BUDGET_MS } from "@/lib/time-budget";
 import { turnResponse } from "@/lib/pages/turn-stream";
 import { MAX_MESSAGE, runTurn } from "@/lib/slides/run-turn";
 import { loadDeckData, loadSources } from "@/lib/slides/store";
@@ -107,11 +108,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     send({ type: "turn", messageId: userMessage.id });
     // released before the last event: whoever hears that the turn ended may start the next one at once
     const turn = await runTurn({
-      deck, org: m.org, userId: m.user.id, message, slideIndex, uiLang, slides, page: !deck.departmentId,
+      deck, org: m.org, userId: m.user.id, message, turnId: userMessage.id, slideIndex, uiLang, slides, page: !deck.departmentId,
       stored, data, sources, mayAsk: true, signal: AbortSignal.timeout(TURN_BUDGET_MS), onEvent: send,
     }).finally(release);
-    if (turn.status === "saved") send({ type: "done", markdown: turn.markdown, mark: markOf(turn.markdown), data: turn.data, notices: turn.notices, versionId: turn.versionId });
+    if (turn.status === "saved") send({ type: "done", markdown: turn.markdown, mark: markOf(turn.markdown), data: turn.data, notices: turn.notices, versionId: turn.versionId, receipt: turn.receipt });
     else if (turn.status === "replied") send({ type: "answered" });
     else send({ type: "error", message: turn.status === "aborted" ? msg("timeout") : turn.message });
-  });
+  }, (work) => after(work.then(() => alertAccount(m.user.id))));
 }

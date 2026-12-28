@@ -2,11 +2,13 @@ import { notFound } from "next/navigation";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckMessages, deckSources, departments, knowledgeFiles, publications, users } from "@/lib/db/schema";
+import { receiptsIn, receiptsOfReplies } from "@/lib/charging";
 import { requireProject } from "@/lib/tenant";
 import { accessFor, levelFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
 import { watermarkFor } from "@/lib/slides/watermark";
 import { internalColumnsOf } from "@/lib/slides/internal-choice";
+import { blockedIn } from "@/lib/pages/blocked";
 import { lockView } from "@/lib/pages/lock";
 import { currentPageVersion, loadPublication } from "@/lib/publish";
 import { htmlPlaceholders } from "@/lib/slides/placeholders";
@@ -56,6 +58,7 @@ export default async function FreePage({ params, searchParams }: { params: Promi
   const oldFiles = attachmentIds.length
     ? await db.select({ id: knowledgeFiles.id, name: knowledgeFiles.name }).from(knowledgeFiles).where(and(eq(knowledgeFiles.orgId, m.org.id), inArray(knowledgeFiles.id, attachmentIds)))
     : [];
+  const receipts = receiptsOfReplies(messages, await receiptsIn(deck.id, m.user.id));
   const attachmentNames = { ...files, ...Object.fromEntries(oldFiles.map((f) => [f.id, f.name])) };
   const latest = versions[0]?.version ?? 0;
   // Readers' emails and the link's settings are for the people who work on the page, not for viewers.
@@ -68,7 +71,7 @@ export default async function FreePage({ params, searchParams }: { params: Promi
     <PageStudio
       deck={{ id: deck.id, space: deck.orgId, title: deck.title, departmentId: deck.departmentId, department: dept?.name ?? "", owner: owner?.name || owner?.email || "" }}
       messages={messages.map((msg) => ({
-        id: msg.id, role: msg.role, content: msg.content, slideIndex: null, notices: msg.notices ?? undefined,
+        id: msg.id, role: msg.role, content: msg.content, slideIndex: null, notices: msg.notices ?? undefined, receipt: receipts.get(msg.id),
         attachments: msg.attachments.map((fid) => ({ id: fid, name: attachmentNames[fid] ?? "" })),
       }))}
       files={files}
@@ -78,10 +81,10 @@ export default async function FreePage({ params, searchParams }: { params: Promi
       watermark={watermark}
       versions={versions}
       liveVersion={pub && !closedReason(pub) ? pub.version : null}
-      published={!!pub && !pub.revokedAt ? { url: shareUrl(pub.slug), version: pub.version } : null}
+      published={canEdit && pub && !pub.revokedAt ? { url: shareUrl(pub.slug), version: pub.version } : null}
       lock={lock}
       slots={canEdit ? {
-        publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={htmlPlaceholders(current?.html ?? "")} published={initialQuery.published}
+        publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={htmlPlaceholders(current?.html ?? "")} blocked={blockedIn(current?.html ?? "")} published={initialQuery.published}
           actions={{ publish: publishPage.bind(null, deck.id), revoke: revokePageLink }} canManage={access.level === "manage"} />,
         analytics: <PageAnalyticsPanel pub={pub ?? null} />,
         answers: <PageAnswersPanel deckId={deck.id} pub={pub ?? null} />,

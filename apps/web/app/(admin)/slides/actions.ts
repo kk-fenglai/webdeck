@@ -4,6 +4,7 @@ import { notFound, redirect, unstable_rethrow } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { and, asc, eq, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
+import { addDeck } from "@/lib/account-limits";
 import { db, withTransaction } from "@/lib/db";
 import { deckPermissions, deckTranslations, deckValues, decks, departments, members, users } from "@/lib/db/schema";
 import { memberOfSpace, requireProject, requireSpace, type Membership } from "@/lib/tenant";
@@ -31,6 +32,7 @@ import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { reportDefaults } from "@/lib/slides/new-report";
 import { getLang, today } from "@/lib/i18n/server";
 import { UserError } from "@/lib/errors";
+import { deadline, TURN_BUDGET_MS } from "@/lib/time-budget";
 import type { Action } from "@/lib/slides/permissions-core";
 import { grantProblem, inheritedAccess, LEVELS, type InheritedRow } from "@/lib/slides/sharing";
 import type { Level } from "@/lib/slides/types";
@@ -87,13 +89,14 @@ export async function startReport(space: string, input: { departmentId?: string 
   }
   const title = given || report?.title;
   if (!title) return { error: msg("project.name") };
-  const [deck] = await db.insert(decks).values({
+  const made = await attempt(() => withTransaction((tx) => addDeck(tx, {
     orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: dept?.id ?? null, period, title,
     lang: report?.lang ?? pageLang(title), theme: parseTheme(input.theme, m.org.settings.defaultTheme), markdown: "",
-  }).returning();
+  })));
+  if (!made.ok) return { error: made.error };
   if (dept) (await cookies()).set(LAST_DEPARTMENT, dept.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
   revalidatePath("/home");
-  return { id: deck.id };
+  return { id: made.value.id };
 }
 
 /** The departments of a space that a project can be filed under, each with its current period, and the one used last. */
@@ -164,7 +167,8 @@ export type SavedDraft = { markdown: string; mark: string; changedAt: string };
 /** `latest` comes with a refusal because the draft is another one by now; `busy` with one because an AI turn holds it. */
 export type TextSaved = { ok: true; value: SavedDraft } | { ok: false; error: Message; latest?: SavedDraft; busy?: boolean };
 
-const invalidText = (markdown: string) => !markdown.trim() || markdown.length > 400_000;
+/** Nothing is a text too: undo goes back to slides nobody had written yet. */
+const invalidText = (markdown: string) => markdown.length > 400_000;
 
 /**
  * Saves text edited in the studio over the draft `base` marks, and over no other: a draft changed meanwhile comes back
@@ -188,7 +192,7 @@ export async function saveReportText(deckId: string, markdown: string, base: str
     const written = !keepReplaced ? await writeDraft(db, deckId, base, set, { unlessHeld: true }) : await withTransaction(async (tx) => {
       const [fresh] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
       if (!fresh || !(await writeDraft(tx, deckId, base, set, { unlessHeld: true }))) return false;
-      await keepVersion(fresh, m.org, fresh.markdown, m.user.id, "kept:theirs", await loadDeckData(deckId, tx), tx);
+      if (fresh.markdown.trim()) await keepVersion(fresh, m.org, fresh.markdown, m.user.id, "kept:theirs", await loadDeckData(deckId, tx), tx);
       return true;
     });
     if (written) return { ok: true, value: { markdown, mark: markOf(markdown), changedAt: changedAt.toISOString() } };
@@ -209,6 +213,7 @@ export async function keepReportText(deckId: string, markdown: string): Promise<
   return attempt(async () => {
     const { m } = await slides(deckId, "edit");
     if (invalidText(markdown)) throw new UserError(msg("content.invalid"));
+    if (!markdown.trim()) return null;
     await withTransaction(async (tx) => {
       const [fresh] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
       if (!fresh) throw new UserError(msg("slides.missing"));
@@ -297,10 +302,10 @@ export async function earlierVersions(deckId: string, before: number): Promise<V
 
 const languagesTab = (id: string, q: Record<string, string> = {}) => `/slides/${id}?${new URLSearchParams({ tab: "languages", ...q })}`;
 const languagesFailed = (id: string, e: Message, q?: Record<string, string>) => `${languagesTab(id, q)}&${errorQuery(e)}`;
-const translateFailed = (e: unknown) => msg("translate.failed", { reason: describeAiError(e) });
+const translateFailed = (code: "translate.failed" | "translate.unfinished") => (e: unknown) => msg(code, { reason: describeAiError(e) });
 
-async function translateInto(m: Membership, deck: typeof decks.$inferSelect, lang: string): Promise<Untranslated> {
-  const { markdown, provider, untranslated } = await translateMarkdown({ orgId: m.org.id, deckId: deck.id, userId: m.user.id, markdown: deck.markdown, from: deck.lang, to: lang });
+async function translateInto(m: Membership, deck: typeof decks.$inferSelect, lang: string, signal: AbortSignal): Promise<Untranslated> {
+  const { markdown, provider, untranslated } = await translateMarkdown({ orgId: m.org.id, deckId: deck.id, userId: m.user.id, markdown: deck.markdown, from: deck.lang, to: lang, signal });
   const row = { markdown, sourceMarkdown: deck.markdown, sourceVersionId: SOURCE_KEPT, stale: false, provider, updatedAt: new Date() };
   await db.insert(deckTranslations).values({ deckId: deck.id, lang, ...row })
     .onConflictDoUpdate({ target: [deckTranslations.deckId, deckTranslations.lang], set: row });
@@ -308,24 +313,27 @@ async function translateInto(m: Membership, deck: typeof decks.$inferSelect, lan
 }
 
 export async function translateSlides(formData: FormData) {
+  const signal = deadline(TURN_BUDGET_MS, Date.now());
   const id = String(formData.get("id"));
   const lang = String(formData.get("lang") ?? "");
   const { m, deck } = await formTarget(id, "edit", "languages");
   if (!lang || lang === deck.lang) redirect(languagesTab(id));
   if (!aiConfigured()) redirect(languagesFailed(id, SITE_PROBLEM));
-  const result = await translateInto(m, deck, lang).catch(translateFailed);
+  const result = await translateInto(m, deck, lang, signal).catch(translateFailed("translate.failed"));
   if ("code" in result) redirect(languagesFailed(id, result));
   revalidatePath(`/slides/${id}`);
   redirect(languagesTab(id, { done: lang, ...untranslatedQuery(deck.markdown, [result]) }));
 }
 
+/** One language after the other, all within one time limit. Each is saved when it is done, so what comes after it can fail alone. */
 export async function translateAllStaleSlides(formData: FormData) {
+  const signal = deadline(TURN_BUDGET_MS, Date.now());
   const id = String(formData.get("id"));
   const { m, deck } = await formTarget(id, "edit", "languages");
   const translations = await db.select().from(deckTranslations).where(and(eq(deckTranslations.deckId, id), ne(deckTranslations.lang, deck.lang)));
   const results: Untranslated[] = [];
   for (const { lang } of translations.filter((t) => !isTranslationOf(t, deck.markdown))) {
-    const result = await translateInto(m, deck, lang).catch(translateFailed);
+    const result = await translateInto(m, deck, lang, signal).catch(translateFailed("translate.unfinished"));
     if ("code" in result) redirect(languagesFailed(id, result, untranslatedQuery(deck.markdown, results)));
     results.push(result);
   }
@@ -369,7 +377,8 @@ export async function deleteReport(deckId: string): Promise<ActionResult<null>> 
 export type Principal = { kind: "user" | "department" | "role"; id: string };
 export type Visibility = "inherit" | "private" | "org";
 export type ShareState = {
-  visibility: Visibility;
+  /** Null in a personal space with nobody else and no department: there is nobody to choose for. What everyone may see can still be taken back. */
+  visibility: Visibility | null;
   grants: { id: string; kind: Principal["kind"]; principalId: string; name: string; level: Level }[];
   inherited: InheritedRow[];
 };
@@ -379,15 +388,26 @@ const ROLE_NAMES: Record<"admin" | "rep", string> = { admin: "角色：管理员
 /** Collaborators and inherited access of a report or free page, for the share dialog. */
 export async function loadShare(deckId: string): Promise<ShareState> {
   const { m, deck } = await shared(deckId, "view");
-  return shareState(m.org.id, deck);
+  return shareState(m.org, deck);
 }
 
-async function shareState(orgId: string, deck: typeof decks.$inferSelect): Promise<ShareState> {
-  const [rows, [owner], [dept], space] = await Promise.all([
+async function hasOthers(org: Membership["org"]): Promise<boolean> {
+  if (!org.settings.personalOf) return true;
+  const [people, depts] = await Promise.all([
+    db.select({ id: members.id }).from(members).where(eq(members.orgId, org.id)).limit(2),
+    db.select({ id: departments.id }).from(departments).where(eq(departments.orgId, org.id)).limit(1),
+  ]);
+  return people.length > 1 || depts.length > 0;
+}
+
+async function shareState(org: Membership["org"], deck: typeof decks.$inferSelect): Promise<ShareState> {
+  const orgId = org.id;
+  const [rows, [owner], [dept], space, others] = await Promise.all([
     db.select().from(deckPermissions).where(eq(deckPermissions.deckId, deck.id)),
     db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, deck.ownerId)).limit(1),
     deck.departmentId ? db.select({ name: departments.name }).from(departments).where(eq(departments.id, deck.departmentId)).limit(1) : Promise.resolve([]),
     loadSpace(deck.departmentId),
+    hasOthers(org),
   ]);
   const userIds = rows.filter((r) => r.principalKind === "user").map((r) => r.principalId);
   const deptIds = rows.filter((r) => r.principalKind === "department").map((r) => r.principalId);
@@ -401,7 +421,7 @@ async function shareState(orgId: string, deck: typeof decks.$inferSelect): Promi
     "role:admin": ROLE_NAMES.admin, "role:rep": ROLE_NAMES.rep,
   };
   return {
-    visibility: deck.visibility,
+    visibility: others || deck.visibility === "org" ? deck.visibility : null,
     grants: rows.map((r) => ({ id: r.id, kind: r.principalKind, principalId: r.principalId, name: names[`${r.principalKind}:${r.principalId}`] ?? "—", level: r.level })),
     inherited: inheritedAccess({ visibility: deck.visibility, department: dept?.name ?? null, space, owner: owner?.name || owner?.email || "" }),
   };
@@ -447,7 +467,7 @@ export async function grant(deckId: string, principal: Principal, level: Level):
     await db.insert(deckPermissions).values({ deckId, principalKind: principal.kind, principalId: principal.id, level })
       .onConflictDoUpdate({ target: [deckPermissions.deckId, deckPermissions.principalKind, deckPermissions.principalId], set: { level } });
     revalidatePath("/home");
-    return shareState(m.org.id, deck);
+    return shareState(m.org, deck);
   });
 }
 
@@ -457,7 +477,7 @@ export async function revoke(deckId: string, permissionId: string): Promise<Acti
     const { m, deck } = await shared(deckId, "manage");
     await db.delete(deckPermissions).where(and(eq(deckPermissions.id, permissionId), eq(deckPermissions.deckId, deckId)));
     revalidatePath("/home");
-    return shareState(m.org.id, deck);
+    return shareState(m.org, deck);
   });
 }
 
@@ -468,6 +488,6 @@ export async function setVisibility(deckId: string, visibility: Visibility): Pro
     if (!["inherit", "private", "org"].includes(visibility)) throw new UserError(msg("share.visibility"));
     await db.update(decks).set({ visibility, updatedAt: new Date() }).where(eq(decks.id, deckId));
     revalidatePath("/home");
-    return shareState(m.org.id, { ...deck, visibility });
+    return shareState(m.org, { ...deck, visibility });
   });
 }

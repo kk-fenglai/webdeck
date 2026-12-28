@@ -46,8 +46,8 @@ for (const [name, value] of UNFILLED) {
     const { ai, request } = await askAi();
     assert.equal(request.url, "https://openrouter.ai/api/v1/chat/completions");
     assert.equal(request.auth, "Bearer fake-key");
-    assert.equal(request.body.model, "google/gemini-4-neon");
-    assert.equal(ai.MODEL, "google/gemini-4-neon");
+    assert.equal(request.body.model, "anthropic/claude-sonnet-5.6");
+    assert.equal(ai.MODEL, "anthropic/claude-sonnet-5.6");
     assert.equal(ai.IMAGE_MODEL, "google/gemini-nano-banana-3");
   });
 

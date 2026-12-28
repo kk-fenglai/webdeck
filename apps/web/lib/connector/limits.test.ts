@@ -1,27 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { filesNotYours, GENERATIONS_PER_HOUR, INTERRUPTED, MAX_ATTEMPTS, oneAtATime, rateLimit, RESUME_WITHIN_MS, resumable, retryWhen, TURN_INTERRUPTED, turnState } from "./limits";
+import { CALLS_PER_MINUTE, filesNotYours, INTERRUPTED, MAX_ATTEMPTS, oneAtATime, rateLimit, RESUME_WITHIN_MS, resumable, TURN_INTERRUPTED, turnState } from "./limits";
 
-const HOUR = 60 * 60_000;
+const MINUTE = 60_000;
 
-test("a token starts twenty generations in an hour, and the twenty-first is told when to come back", () => {
-  const perHour = rateLimit(GENERATIONS_PER_HOUR, HOUR);
-  const t0 = Date.UTC(2026, 10, 28, 9, 0);
-  for (let i = 0; i < 20; i++) assert.deepEqual(perHour("token-a", t0 + i * 60_000), { ok: true }, `generation ${i + 1}`);
-  const refused = perHour("token-a", t0 + 30 * 60_000);
-  assert.deepEqual(refused, { ok: false, retryAt: t0 + HOUR }, "an hour after the first of the twenty");
-  assert.equal(retryWhen(t0 + HOUR, t0 + 30 * 60_000), "at 10:00 UTC (in 30 minutes)");
-  assert.deepEqual(perHour("token-b", t0 + 30 * 60_000), { ok: true }, "another token has its own count");
-});
-test("the hour slides: one generation is free again as soon as the oldest is an hour old, and a refusal uses nothing up", () => {
-  const perHour = rateLimit(GENERATIONS_PER_HOUR, HOUR);
-  for (let i = 0; i < 20; i++) perHour("t", i * 60_000);
-  for (let i = 0; i < 5; i++) assert.equal(perHour("t", HOUR - 1).ok, false);
-  assert.equal(perHour("t", HOUR).ok, true, "the first one is an hour old");
-  assert.deepEqual(perHour("t", HOUR), { ok: false, retryAt: HOUR + 60_000 }, "the next frees up a minute later");
-});
-test("a wait of under a minute is still told as one minute", () => {
-  assert.equal(retryWhen(Date.UTC(2026, 0, 1, 0, 5, 20), Date.UTC(2026, 0, 1, 0, 5, 0)), "at 00:05 UTC (in 1 minute)");
+test("a token makes sixty calls in a minute, and the next one only when the first is a minute old", () => {
+  const perMinute = rateLimit(CALLS_PER_MINUTE, MINUTE);
+  for (let i = 0; i < 60; i++) assert.deepEqual(perMinute("token-a", i * 100), { ok: true }, `call ${i + 1}`);
+  assert.deepEqual(perMinute("token-a", 30_000), { ok: false, retryAt: MINUTE });
+  assert.deepEqual(perMinute("token-b", 30_000), { ok: true }, "another token has its own count");
+  assert.deepEqual(perMinute("token-a", MINUTE), { ok: true }, "a refusal uses nothing up");
+  assert.deepEqual(perMinute("token-a", MINUTE), { ok: false, retryAt: MINUTE + 100 }, "the next frees up with the second");
 });
 
 const turn = (o: Partial<Parameters<typeof turnState>[0]>) => turnState({ lastRole: "user", running: false, failure: null, attempts: 1, ...o });

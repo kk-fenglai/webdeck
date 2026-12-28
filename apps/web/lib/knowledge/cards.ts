@@ -13,7 +13,7 @@ export type CardFact = { field: string; text: string; fileId?: string; file?: st
 export const SPEC_FIELD = "spec:";
 /** The fields a value may cite besides specs, with the names the interface shows for them. */
 export const FIELD_LABELS: Record<string, string> = {
-  name: "名称", description: "描述", priceRange: "价格", moq: "MOQ", certs: "认证", leadTime: "交期", packing: "包装",
+  name: "名称", description: "描述", priceRange: "价格", moq: "起订量", certs: "认证", leadTime: "交期", packing: "包装",
 };
 
 export const cardLabel = (c: Pick<KnowledgeCard, "model" | "name">) => (c.name === c.model ? c.model : `${c.model} ${c.name}`);

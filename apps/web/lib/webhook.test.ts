@@ -4,7 +4,7 @@ import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { sendEmail } from "./email";
 import { mailHtml, robotText } from "./markup";
-import { postRobot, testCode, testNote } from "./webhook";
+import { postRobot, testNote } from "./webhook";
 
 afterEach(() => mock.restoreAll());
 const url = "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=MARK-KEY";
@@ -67,13 +67,13 @@ test("a robot nobody can connect to: certainly not sent", async () => {
   assert.equal(await ask(url), "not sent: no connection (ECONNREFUSED)");
 });
 
-test("the page says of a test message only what Allpage itself put into its address", () => {
-  const says = (test?: string) => testNote(test, (zh) => zh);
+test("the page says of a test message only what Allpage itself put into its address, and never a code", () => {
+  const says = (test?: string) => testNote(test, "zh", (zh) => zh);
   assert.equal(says("ok"), "测试消息已发出，去群里看看。");
   assert.equal(says("unsure"), "不确定有没有发到群里，请先去群里看看。");
-  for (const why of ["errcode 93000", "errcode -1", "errcode ?", "HTTP 404", "HTTP 307", "no connection (ENOTFOUND)"]) assert.equal(says(testCode(why)), `发送失败: ${why}`);
-  assert.equal(says(testCode("errcode call-0800-MARK")), "发送失败: errcode ?");
-  for (const other of [undefined, "", "timed out", "call 0800", "errcode 1 call 0800", "HTTP 404\ncall 0800", "no connection (MARK)", "OK"]) assert.equal(says(other), null, other);
+  // the later ones are addresses of earlier versions
+  for (const failed of ["failed", "errcode 93000", "errcode -1", "errcode ?", "HTTP 404", "HTTP 307", "no connection (ENOTFOUND)"]) assert.equal(says(failed), "发送失败");
+  for (const other of [undefined, "", "call 0800", "errcode 1 call 0800", "HTTP 404\ncall 0800", "OK"]) assert.equal(says(other), null, other);
 });
 
 test("a refused email is reported by status and code, without the account's address", async () => {

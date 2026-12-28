@@ -1,5 +1,4 @@
 "use client";
-import { useState } from "react";
 import { formatValue, type DeckData, type DeckValue } from "@webdeck/deck";
 import { useFmt, useT } from "@/components/i18n";
 import type { T } from "@/lib/i18n/core";
@@ -29,8 +28,11 @@ function sourceText(v: DeckValue, data: DeckData, files: Record<string, string>,
   return [file, ...at].filter(Boolean).join(" · ");
 }
 
+/** A number typed in the panel that the server does not have, and how saving it went. */
+export type TypedNumber = { text: string; state: "idle" | "saving" | "error" | "invalid" | "changed" };
+
 /** The selected slide's numbers (the studio's 数据 panel): label, value, source and manual-edit mark. */
-export function ReportDataPanel({ deckId, index, slide, data, files, people, canEdit, onSaved }: {
+export function ReportDataPanel({ deckId, index, slide, data, files, people, canEdit, typed, onTyped, onSaved }: {
   deckId: string;
   index: number;
   slide: string;
@@ -38,6 +40,9 @@ export function ReportDataPanel({ deckId, index, slide, data, files, people, can
   files: Record<string, string>;
   people: Record<string, string>;
   canEdit: boolean;
+  /** By key. The studio holds them, so that another slide or another panel in between loses none. */
+  typed: Record<string, TypedNumber>;
+  onTyped: (key: string, typed: TypedNumber | null) => void;
   onSaved: (data: DeckData) => void;
 }) {
   const t = useT();
@@ -50,7 +55,7 @@ export function ReportDataPanel({ deckId, index, slide, data, files, people, can
       ) : (
         <ul className="border-t border-line">
           {keys.map(({ key, via }) => (
-            <Row key={`${index}-${key}`} deckId={deckId} k={key} via={via} data={data} files={files} people={people} canEdit={canEdit} onSaved={onSaved} />
+            <Row key={`${index}-${key}`} deckId={deckId} k={key} via={via} data={data} files={files} people={people} canEdit={canEdit} typed={typed[key] ?? null} onTyped={(next) => onTyped(key, next)} onSaved={onSaved} />
           ))}
         </ul>
       )}
@@ -58,15 +63,15 @@ export function ReportDataPanel({ deckId, index, slide, data, files, people, can
   );
 }
 
-function Row({ deckId, k, via, data, files, people, canEdit, onSaved }: {
+function Row({ deckId, k, via, data, files, people, canEdit, typed, onTyped, onSaved }: {
   deckId: string; k: string; via: "text" | "chart" | "formula"; data: DeckData;
-  files: Record<string, string>; people: Record<string, string>; canEdit: boolean; onSaved: (data: DeckData) => void;
+  files: Record<string, string>; people: Record<string, string>; canEdit: boolean;
+  typed: TypedNumber | null; onTyped: (typed: TypedNumber | null) => void; onSaved: (data: DeckData) => void;
 }) {
   const t = useT();
   const { fmtDate } = useFmt();
   const v = data.values[k];
-  const [draft, setDraft] = useState<string | null>(null);
-  const [state, setState] = useState<"idle" | "saving" | "error" | "invalid" | "changed">("idle");
+  const draft = typed?.text ?? null, state = typed?.state ?? "idle";
   if (!v) {
     return (
       <li className="border-b border-line py-3 text-sm">
@@ -76,23 +81,22 @@ function Row({ deckId, k, via, data, files, people, canEdit, onSaved }: {
     );
   }
   const derived = v.source?.kind === "derived";
-  const editable = canEdit && !derived;
+  // an answer the AI is writing for somebody else does not take away what is being typed
+  const editable = (canEdit || typed !== null) && !derived;
   const save = async (decided = false) => {
     // the number changed elsewhere: leaving the field is no answer to which of the two counts
     if (draft === null || (state === "changed" && !decided)) return;
-    if (!draft.trim() || draft.trim() === editText(v)) { setDraft(null); setState("idle"); return; }
+    if (!draft.trim() || draft.trim() === editText(v)) { onTyped(null); return; }
     const value = parseEditInput(draft, v);
-    if (value === null) { setState("invalid"); return; }
-    if (value === v.value) { setDraft(null); setState("idle"); return; }
-    setState("saving");
+    if (value === null) { onTyped({ text: draft, state: "invalid" }); return; }
+    if (value === v.value) { onTyped(null); return; }
+    onTyped({ text: draft, state: "saving" });
     try {
       const r = await updateValue(deckId, k, value, v.value);
       onSaved(r.ok ? r.value : r.latest);
-      if (!r.ok) { setState("changed"); return; }
-      setDraft(null);
-      setState("idle");
+      onTyped(r.ok ? null : { text: draft, state: "changed" });
     } catch {
-      setState("error");
+      onTyped({ text: draft, state: "error" });
     }
   };
   return (
@@ -106,9 +110,9 @@ function Row({ deckId, k, via, data, files, people, canEdit, onSaved }: {
           <input
             aria-label={v.label || k}
             value={draft ?? editText(v)}
-            onChange={(e) => { setDraft(e.target.value); setState((s) => (s === "changed" ? s : "idle")); }}
+            onChange={(e) => onTyped({ text: e.target.value, state: state === "changed" ? state : "idle" })}
             onBlur={() => void save()}
-            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { setDraft(null); setState("idle"); } }}
+            onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") onTyped(null); }}
             disabled={state === "saving"}
             className="h-9 w-full rounded-full border border-line-strong bg-background px-3 text-sm tabular-nums outline-none disabled:opacity-45"
           />
@@ -122,7 +126,7 @@ function Row({ deckId, k, via, data, files, people, canEdit, onSaved }: {
           <span className="font-semibold">{t("这个数字刚在别处改成了 {v}，你填的还没有保存。", { v: formatValue(v) })}</span>
           <div className="mt-2 flex flex-wrap gap-2">
             <button type="button" className="btn-ghost h-8 px-3" onClick={() => void save(true)}>{t("用我填的")}</button>
-            <button type="button" className="btn-ghost h-8 px-3" onClick={() => { setDraft(null); setState("idle"); }}>{t("用最新的")}</button>
+            <button type="button" className="btn-ghost h-8 px-3" onClick={() => onTyped(null)}>{t("用最新的")}</button>
           </div>
         </div>
       )}

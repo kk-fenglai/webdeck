@@ -3,9 +3,9 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 import { hashEmailToken } from "@/lib/account";
+import { replacePassword } from "@/lib/account-password";
 import { db, withTransaction } from "@/lib/db";
 import { users, verificationTokens as links } from "@/lib/db/schema";
-import { giveTo } from "@/lib/first-link";
 import { hashUserPassword } from "@/lib/password";
 
 export const RESET_MINUTES = 30;
@@ -33,17 +33,20 @@ export async function newReset(email: string): Promise<string | null> {
   return token;
 }
 
-/** The address of the account whose password this link can set, or null. Mail scanners open links too, so looking does not use it up. */
-export async function resetFor(token: string): Promise<string | null> {
+// a password from before anybody confirmed the address may be a stranger's, and so may the access tokens they left behind (lib/first-link.ts)
+const revokesAnyway = (u: { passwordHash: string | null; emailVerified: Date | null }) => !!u.passwordHash && !u.emailVerified;
+
+/** The account whose password this link can set, or null, and whether its access tokens are revoked without being asked for. Mail scanners open links too, so looking does not use it up. */
+export async function resetFor(token: string): Promise<{ id: string; email: string; revokesAnyway: boolean } | null> {
   const [link] = await db.select().from(links).where(live(token)).limit(1);
   const whose = link && readName(link.identifier);
   if (!whose) return null;
-  const [u] = await db.select({ id: users.id }).from(users).where(account(whose)).limit(1);
-  return u ? whose.email : null;
+  const [u] = await db.select({ id: users.id, passwordHash: users.passwordHash, emailVerified: users.emailVerified }).from(users).where(account(whose)).limit(1);
+  return u ? { id: u.id, email: whose.email, revokesAnyway: revokesAnyway(u) } : null;
 }
 
-/** Uses the link up: sets the password and ends every sign-in made before. The account's address, or null when the link no longer counts. */
-export async function resetPassword(token: string, password: string): Promise<string | null> {
+/** Uses the link up: sets the password, ends every sign-in made before and, when `revoke` says so, revokes the access tokens. The account's address, or null when the link no longer counts. */
+export async function resetPassword(token: string, password: string, revoke: boolean): Promise<string | null> {
   if (!(await resetFor(token))) return null;
   const passwordHash = await hashUserPassword(password);
   return withTransaction(async (tx) => {
@@ -53,9 +56,7 @@ export async function resetPassword(token: string, password: string): Promise<st
     // of two at once the second waits here, and then finds the version gone up
     const [u] = await tx.select({ id: users.id, passwordHash: users.passwordHash, emailVerified: users.emailVerified }).from(users).where(account(whose)).for("update");
     if (!u) return null;
-    // a password from before anybody confirmed the address may be a stranger's, and so may all they left behind (lib/first-link.ts)
-    if (u.passwordHash && !u.emailVerified) await giveTo(tx, u.id, passwordHash);
-    else await tx.update(users).set({ passwordHash, emailVerified: new Date(), sessionVersion: sql`coalesce(${users.sessionVersion}, 0) + 1` }).where(eq(users.id, u.id));
+    await replacePassword(tx, u.id, passwordHash, { mailbox: true, tokens: revoke || revokesAnyway(u) });
     await tx.delete(links).where(eq(links.identifier, link.identifier));
     return whose.email;
   });

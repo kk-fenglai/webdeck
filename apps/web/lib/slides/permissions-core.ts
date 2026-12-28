@@ -17,7 +17,6 @@ export type Action = "view" | "download" | "edit" | "addCollaborator" | "manage"
 export const DEFAULT_DOC_DEFAULTS: DocDefaults = {
   externalShare: true,
   addCollaborators: "edit",
-  internalOnly: true,
   download: "download",
   watermark: false,
 };
@@ -40,33 +39,36 @@ function highest(levels: Level[]): Level | null {
   return best;
 }
 
+/** One way a user gets to a report, and the level it gives. */
+export type Path = { level: Level } & ({ via: "owner" | "user" | "org" | "admin" } | { via: "department"; id: string } | { via: "role"; role: "admin" | "rep" });
+
 /**
- * The user's final level on a report, or null when no path grants access.
- * Org admins and the owner are always manage. Otherwise the highest of: explicit grants
- * (user, department, role), the department space when visibility is "inherit"
- * (lead = manage, member = space.defaultMemberLevel), and view when visibility is "org".
+ * Every way the user gets to the report, from the most specific to the least: owner, added by name, a department
+ * (the report's own first, the others as listed for the user), a role, visible to the company, org admin.
+ * A department space counts when visibility is "inherit": lead = manage, member = space.defaultMemberLevel.
+ */
+export function pathsTo({ user, deck, grants, space }: Facts): Path[] {
+  const granted = (kind: Facts["grants"][number]["principalKind"], id: string) => grants.filter((g) => g.principalKind === kind && g.principalId === id).map((g) => g.level);
+  const ownFirst = [...user.departments].sort((a, b) => Number(b.id === deck.departmentId) - Number(a.id === deck.departmentId));
+  const paths: Path[] = [];
+  if (deck.ownerId === user.id) paths.push({ via: "owner", level: "manage" });
+  for (const level of granted("user", user.id)) paths.push({ via: "user", level });
+  for (const { id, role } of ownFirst) {
+    if (deck.visibility === "inherit" && id === deck.departmentId) paths.push({ via: "department", id, level: role === "lead" ? "manage" : (space ?? DEFAULT_SPACE_SETTINGS).defaultMemberLevel });
+    for (const level of granted("department", id)) paths.push({ via: "department", id, level });
+  }
+  for (const level of granted("role", user.orgRole)) paths.push({ via: "role", role: user.orgRole, level });
+  if (deck.visibility === "org") paths.push({ via: "org", level: "view" });
+  if (user.orgRole === "admin") paths.push({ via: "admin", level: "manage" });
+  return paths;
+}
+
+/**
+ * The user's final level on a report, or null when no path grants access: the highest that any path gives.
  * The space ceiling only lowers "download" to "view" when the space forbids downloads.
  */
 export function resolveLevel(f: Facts): Level | null {
-  if (f.user.orgRole === "admin" || f.deck.ownerId === f.user.id) return "manage";
-
-  const deptIds = new Set(f.user.departments.map((d) => d.id));
-  const candidates: Level[] = [];
-  for (const g of f.grants) {
-    if (
-      (g.principalKind === "user" && g.principalId === f.user.id) ||
-      (g.principalKind === "department" && deptIds.has(g.principalId)) ||
-      (g.principalKind === "role" && g.principalId === f.user.orgRole)
-    ) candidates.push(g.level);
-  }
-
-  if (f.deck.visibility === "inherit" && f.deck.departmentId) {
-    const membership = f.user.departments.find((d) => d.id === f.deck.departmentId);
-    if (membership) candidates.push(membership.role === "lead" ? "manage" : (f.space ?? DEFAULT_SPACE_SETTINGS).defaultMemberLevel);
-  }
-  if (f.deck.visibility === "org") candidates.push("view");
-
-  const level = highest(candidates);
+  const level = highest(pathsTo(f).map((p) => p.level));
   if (level === "download" && f.space && !f.space.allowDownload) return "view";
   return level;
 }

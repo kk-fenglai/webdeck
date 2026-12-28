@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { cellText, codeLines, NOTES, tableCells } from "@webdeck/deck";
 import { db } from "@/lib/db";
 import { glossary } from "@/lib/db/schema";
-import { AiFailure, describeAiError, structured, MODEL, MOCK, logRun } from "./client";
+import { AiFailure, describeAiError, structured, MODEL, MOCK, logRun, type Usage } from "./client";
 import { Translation } from "./schemas";
 import { hasWords, lockProtected, NOT_WORDS, unlockProtected } from "./protect";
 
@@ -71,7 +71,7 @@ function reassemble(template: Line[], map: Map<number, string>) {
 }
 
 /** `untranslated` are the texts that have words and kept their original, because the AI gave no translation that can be used. */
-export async function translateMarkdown(opts: { orgId: string; deckId: string; userId: string; markdown: string; from: string; to: string }) {
+export async function translateMarkdown(opts: { orgId: string; deckId: string; userId: string; markdown: string; from: string; to: string; signal: AbortSignal }) {
   const terms = await db.select().from(glossary).where(eq(glossary.orgId, opts.orgId));
   const { segs, template } = segment(opts.markdown);
   // lock numbers, links and other protected tokens behind ⟦n⟧ markers so the model cannot alter them
@@ -80,13 +80,13 @@ export async function translateMarkdown(opts: { orgId: string; deckId: string; u
   const prepared = segs.map((s) => ({ id: s.id, text: lockProtected(s.text, locked) }));
   const started = Date.now();
   try {
-    let out: { id: number; text: string }[]; let usage: { input_tokens: number; output_tokens: number } | null = null; let provider = MODEL;
+    let out: { id: number; text: string }[]; let usage: Usage | null = null; let provider = MODEL;
     if (MOCK) { out = prepared.map((s) => ({ id: s.id, text: `[${opts.to}] ${s.text}` })); provider = "mock"; }
     else {
       const r = await structured(Translation, {
         name: "translation", maxTokens: 16000,
         system: translateSystem(opts.from, opts.to, [...glossaryMap.entries()]),
-        user: JSON.stringify({ segments: prepared }),
+        user: JSON.stringify({ segments: prepared }), signal: opts.signal,
       });
       out = r.parsed.segments; usage = r.usage;
     }

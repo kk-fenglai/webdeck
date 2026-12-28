@@ -1,26 +1,33 @@
 import { and, desc, eq, gt, ne, or, sql } from "drizzle-orm";
 import { db, withTransaction } from "@/lib/db";
 import { decks, members, notifications, notifyChannels, orgs, publications, users, visitors, visits } from "@/lib/db/schema";
+import { alertReason, MERGED, NOT_FINISHED, TOO_MANY } from "@/lib/alert-reasons";
 import { visitNumber } from "@/lib/analytics";
 import { sendEmail, type SendEnds } from "@/lib/email";
+import { logFailure, withCode } from "@/lib/errors";
 import { mailHtml, mailLink, oneLine, robotLink, robotText } from "@/lib/markup";
 import { appUrl } from "@/lib/urls";
-import { postRobot, robotAddress, robotTarget } from "@/lib/webhook";
+import { postRobot, robotAddress, robotTarget, WRONG_ADDRESS } from "@/lib/webhook";
 
 export type NotifyKind = "first_open" | "repeat_open" | "click";
 
 /** Alerts one link sends in any hour: this many of openings, and as many of clicks. The visits are recorded all the same. */
 const ALERTS_PER_HOUR = 60;
 const LAST_ALERT = `一小时内已发了 ${ALERTS_PER_HOUR} 条提醒，后面的暂时不发，过一阵会自动恢复。没发的请到「谁看了」里查看。`;
-/** The recorded reason of an alert that was over the limit. */
-export const TOO_MANY = "too-many";
 
 const COUNTRY: Record<string, string> = { DE: "德国", US: "美国", GB: "英国", FR: "法国", ES: "西班牙", IT: "意大利", NL: "荷兰", AE: "阿联酋", SA: "沙特", BR: "巴西", MX: "墨西哥", JP: "日本", KR: "韩国", AU: "澳大利亚", CA: "加拿大", IN: "印度", RU: "俄罗斯", TR: "土耳其", PL: "波兰", VN: "越南", TH: "泰国", ID: "印尼", MY: "马来西亚", SG: "新加坡", PH: "菲律宾", EG: "埃及", ZA: "南非", NG: "尼日利亚", CN: "中国", HK: "中国香港", TW: "中国台湾" };
 export const countryName = (c?: string | null) => (c ? COUNTRY[c] ?? c : "未知地区");
 const SOURCE: Record<string, string> = { wa: "WhatsApp", em: "邮件", qr: "二维码", ref: "外部链接", direct: "直接打开" };
 
-/** An alert's record: why it failed, or null. One that may have arrived is recorded as failed too, with the reason telling them apart. */
-const RECORD: SendEnds<string | null> = { sent: () => null, notSent: (why) => why, unsure: (why) => why };
+/** An alert's record: why it failed, or null. A service that refused it or did not answer goes to the log too, by channel and code; an address that was not even tried is its owner's to see to. One that may have arrived is recorded as failed too, with the reason telling them apart. */
+function recordOf(kind: Channel["type"]): SendEnds<string | null> {
+  const failed = (why: string) => {
+    const reason = alertReason(why);
+    if (why !== WRONG_ADDRESS) logFailure("visit alert", withCode(new Error("not sent, or may not have been"), reason), { kind });
+    return reason;
+  };
+  return { sent: () => null, notSent: failed, unsure: failed };
+}
 
 type Channel = typeof notifyChannels.$inferSelect;
 
@@ -74,7 +81,7 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
       .where(and(eq(notifications.visitorId, visitor.id), eq(notifications.status, "sent"), gt(notifications.createdAt, since)))
       .orderBy(desc(notifications.createdAt)).limit(1);
     if (recent) {
-      await db.insert(notifications).values({ orgId: org.id, publicationId: pub.id, visitorId: visitor.id, visitId: visit.id, kind: opts.kind, channel: "-", status: "skipped", error: "merged" });
+      await db.insert(notifications).values({ orgId: org.id, publicationId: pub.id, visitorId: visitor.id, visitId: visit.id, kind: opts.kind, channel: "-", status: "skipped", error: MERGED });
       return;
     }
   }
@@ -93,7 +100,7 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
     const full = sent >= ALERTS_PER_HOUR;
     const [row] = await tx.insert(notifications).values({
       orgId: org.id, publicationId: pub.id, visitorId: visitor.id, visitId: visit.id, kind: opts.kind, channel: "-", createdAt: at,
-      ...(full ? { status: "skipped" as const, error: TOO_MANY } : { status: "failed" as const, error: "not finished" }),
+      ...(full ? { status: "skipped" as const, error: TOO_MANY } : { status: "failed" as const, error: NOT_FINISHED }),
     }).returning({ id: notifications.id });
     return { id: row.id, at, full, last: sent === ALERTS_PER_HOUR - 1 };
   });
@@ -115,14 +122,14 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
         html: mailHtml`<div style="font-family:system-ui,sans-serif;max-width:520px;margin:auto;padding:24px"><p style="font-size:13px;color:#666">Allpage 提醒</p><h2 style="font-weight:500;margin:0 0 12px">${headline}</h2>${mailLines.map((l) => mailHtml`<p style="margin:4px 0;color:#333">${l}</p>`)}<p style="margin-top:20px">${mailLink(link, "display:inline-block;background:#111;color:#fff;padding:10px 18px;border-radius:99px;text-decoration:none", linkLabel)}</p></div>`,
         // theme-lint:on
         text: [headline, ...mailLines].map(oneLine).concat(link).join("\n"),
-      }, RECORD);
+      }, recordOf("email"));
     }));
   }
   for (const { type, webhook } of robots) {
     const body = type === "wecom"
       ? robotText`${lines.map((l) => robotText`> ${l}\n`)}${robotLink(link, linkLabel)}`
       : robotText`${lines.map((l) => robotText`- ${l}\n`)}\n${robotLink(link, linkLabel)}`;
-    tasks.push(record(type, robotTarget(type, webhook), () => postRobot(type, webhook, { title: headline, body }, RECORD)));
+    tasks.push(record(type, robotTarget(type), () => postRobot(type, webhook, { title: headline, body }, recordOf(type))));
   }
   await Promise.all(tasks);
   await db.delete(notifications).where(eq(notifications.id, place.id));

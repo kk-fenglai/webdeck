@@ -1,7 +1,7 @@
 // What each form shows of a row, field by field. The page and the server read a row the same way, so that a field that
 // nobody touched compares equal.
 import { createHash } from "node:crypto";
-import type { decks, departments, glossary, members, orgs, productCards, publications, users } from "@/lib/db/schema";
+import type { decks, departments, glossary, orgs, productCards, publications, users } from "@/lib/db/schema";
 import { DEFAULT_BRAND } from "@/lib/brand-defaults";
 import type { Fields } from "@/lib/form-edits";
 import { dayIn } from "@/lib/i18n/core";
@@ -26,22 +26,23 @@ export const termFields = (g: Pick<typeof glossary.$inferSelect, "translations" 
 
 export const brandFields = (o: Pick<typeof orgs.$inferSelect, "name" | "brand" | "settings">): Fields => ({
   name: o.name, companyName: o.brand.companyName ?? "", primary: o.brand.primary ?? DEFAULT_BRAND.primary, secondary: o.brand.secondary ?? DEFAULT_BRAND.secondary,
-  website: o.brand.website ?? "", defaultLang: o.settings.defaultLang ?? "en", repeatNotifyMinutes: String(o.settings.repeatNotifyMinutes ?? 60),
+  repeatNotifyMinutes: String(o.settings.repeatNotifyMinutes ?? 60),
 });
 
 export function docDefaultFields(o: Pick<typeof orgs.$inferSelect, "settings">): Fields {
   const d = { ...DEFAULT_DOC_DEFAULTS, ...o.settings.docDefaults };
-  return { externalShare: box(d.externalShare), addCollaborators: d.addCollaborators, internalOnly: box(d.internalOnly), download: d.download, watermark: box(d.watermark) };
+  return { externalShare: box(d.externalShare), addCollaborators: d.addCollaborators, download: d.download, watermark: box(d.watermark) };
 }
 
 export const departmentFields = (d: Pick<typeof departments.$inferSelect, "name" | "cadence">): Fields => ({ name: d.name, cadence: d.cadence });
+export const NEW_DEPARTMENT = departmentFields({ name: "", cadence: "weekly" });
 
 export function spaceFields(s: SpaceSettings | undefined): Fields {
   const d = { ...DEFAULT_SPACE_SETTINGS, ...s };
   return { defaultMemberLevel: d.defaultMemberLevel, allowExternalShare: box(d.allowExternalShare), allowDownload: box(d.allowDownload), watermark: box(d.watermark) };
 }
 
-export const profileFields = (u: Pick<typeof users.$inferSelect, "name">, m: Pick<typeof members.$inferSelect, "title">): Fields => ({ name: u.name ?? "", title: m.title ?? "" });
+export const profileFields = (u: Pick<typeof users.$inferSelect, "name">): Fields => ({ name: u.name ?? "" });
 
 export const pageInfoFields = (d: Pick<typeof decks.$inferSelect, "title" | "departmentId">): Fields => ({ title: d.title, departmentId: d.departmentId ?? "" });
 export const slidesInfoFields = (d: Pick<typeof decks.$inferSelect, "title" | "departmentId" | "period" | "customerName" | "customerCountry">): Fields => ({

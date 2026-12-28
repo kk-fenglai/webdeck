@@ -47,7 +47,7 @@ const translated = (t: string) => `Ü ${t}`;
 async function translate(markdown: string, answer: (text: string) => string | undefined) {
   const { translateMarkdown } = await import("./translate");
   translates(answer);
-  return translateMarkdown({ orgId: who().org.id, deckId: await project("slides"), userId: who().user.id, markdown, from: "zh-CN", to: "de" });
+  return translateMarkdown({ orgId: who().org.id, deckId: await project("slides"), userId: who().user.id, markdown, from: "zh-CN", to: "de", signal: new AbortController().signal });
 }
 const line = (markdown: string, word: string) => markdown.split("\n").find((l) => l.includes(word))!;
 

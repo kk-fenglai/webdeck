@@ -30,6 +30,16 @@ const ADDRESS = /((?:(?:ftp|https?):\/\/|www\.)[a-z\d-][^\s<]*)/i;
 const bracketed = (address: string) => `<${address}>`;
 const keepEntities = (address: string) => address.replace(/&(?=#?\w+;)/g, "&amp;");
 
+/**
+ * Written text that looks like one of the slides' own marks stays text. The marks are looked for outside of Markdown, also
+ * from one line to the next. The studio does so in the finished page, where a backslash is gone, so there one of the two
+ * brackets is written as its number.
+ */
+export const unmarked = (text: string) => text
+  .replace(/\\?<!--/g, "<\\!--")
+  .replace(/\\?\[(?=\\?\[(?:待补充|TODO|To confirm))/g, "&#91;")
+  .replace(/\{(?=\{(?:src|v|chart)[:：])/g, "&#123;");
+
 function escapeText(text: string, cell: boolean, inLink: boolean): string {
   const plain = (s: string) => s
     .replace(/[\\`*~[\]<]/g, "\\$&")
@@ -37,11 +47,22 @@ function escapeText(text: string, cell: boolean, inLink: boolean): string {
     .replace(/&(?=#?\w+;)/g, "\\&");
   const clean = text.replace(/\u200b/g, "").replace(/[\n\u00a0]/g, " ");
   // the text of a link is not searched for addresses
-  const out = inLink ? plain(clean) : clean.split(ADDRESS).map((part, i, parts) => {
+  const out = unmarked(inLink ? plain(clean) : clean.split(ADDRESS).map((part, i, parts) => {
     if (i % 2 === 0) return plain(part);
     return parts[i + 1].startsWith("<") && !/^www/i.test(part) ? bracketed(keepEntities(part)) : keepEntities(part);
-  }).join("");
+  }).join(""));
   return cell ? out.replace(/\|/g, "\\|") : out;
+}
+
+/** The children of a node; text that the browser keeps in several pieces is read as one. */
+function pieces(node: InlineNode): InlineNode[] {
+  const all: InlineNode[] = [];
+  for (const child of Array.from(node.childNodes)) {
+    const last = all.at(-1);
+    if (child.nodeType === 3 && last?.nodeType === 3) all[all.length - 1] = { nodeType: 3, textContent: `${last.textContent ?? ""}${child.textContent ?? ""}`, childNodes: [] };
+    else all.push(child);
+  }
+  return all;
 }
 
 function inline(node: InlineNode, cell: boolean, inLink = false): string {
@@ -54,7 +75,7 @@ function inline(node: InlineNode, cell: boolean, inLink = false): string {
   if (tag === "CODE") return node.textContent ? `\`${node.textContent}\`` : "";
   const href = tag === "A" ? node.getAttribute?.("href") ?? "" : "";
   if (/^(?:ftp|https?):\/\/[^\s<>|]+$/i.test(href) && node.textContent === href && Array.from(node.childNodes).every((c) => c.nodeType === 3)) return bracketed(keepEntities(href));
-  const inner = Array.from(node.childNodes).map((child) => inline(child, cell, inLink || tag === "A")).join("");
+  const inner = pieces(node).map((child) => inline(child, cell, inLink || tag === "A")).join("");
   // markers must hug the text: "**bold **" is not bold
   const [, lead, body, trail] = inner.match(/^(\s*)([\s\S]*?)(\s*)$/) as RegExpMatchArray;
   if (!body) return inner;
@@ -65,7 +86,7 @@ function inline(node: InlineNode, cell: boolean, inLink = false): string {
 
 /** The inline Markdown of an edited block. `cell` is for a table cell, where a pipe would end the cell. */
 export function inlineMarkdown(block: InlineNode, cell = false): string {
-  const text = Array.from(block.childNodes).map((child) => inline(child, cell)).join("").trim()
+  const text = pieces(block).map((child) => inline(child, cell)).join("").trim()
     // alone on a line these would start a new slide or the speaker notes
     .replace(/^(?=-{3,}$|\?{3}$)/, "\\");
   // at the start of a line these would open a heading, a quote or a list, or draw a rule
@@ -107,4 +128,13 @@ export function shiftRange(range: [number, number], s: Splice): [number, number]
   const delta = s.text.length - (s.end - s.start);
   if (range[0] >= s.end) return [range[0] + delta, range[1] + delta];
   return null;
+}
+
+/** What makes `to` out of `from`, as one splice. */
+export function change(from: string, to: string): Splice {
+  let start = 0;
+  while (start < from.length && from[start] === to[start]) start++;
+  let tail = 0;
+  while (tail < Math.min(from.length, to.length) - start && from.at(-1 - tail) === to.at(-1 - tail)) tail++;
+  return { start, end: from.length - tail, text: to.slice(start, to.length - tail) };
 }

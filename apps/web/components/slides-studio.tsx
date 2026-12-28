@@ -1,16 +1,17 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { flushSync } from "react-dom";
-import { useEffect, useMemo, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Check, Play, Send, Trash2 } from "lucide-react";
 import { buildDeck, wordsFor, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
-import type { Unfit } from "@/components/deck-preview";
+import type { PreviewEdit, Unfit } from "@/components/deck-preview";
 import { useLang, useT } from "@/components/i18n";
 import { ReportChat } from "@/components/report-chat";
 import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/components/turn-status";
-import { ReportDataPanel } from "@/components/slides-data-panel";
+import { ReportDataPanel, type TypedNumber } from "@/components/slides-data-panel";
 import { ReportInfo } from "@/components/slides-info";
 import { VersionList } from "@/components/slides-menus";
+import type { Receipt } from "@/lib/receipt";
 import type { VersionRow } from "@/lib/slides/version-list";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
 import { StudioShell } from "@/components/studio/studio-shell";
@@ -37,12 +38,13 @@ import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
 import type { LockView } from "@/lib/pages/lock";
 import { can } from "@/lib/slides/permissions-core";
-import { beforeComposing, boxNow, boxText, caretAfter, caretSlide, endComposing, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
+import { beforeComposing, boxNow, boxText, caretAfter, caretSlide, endComposing, roomForSlide, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
+import { pastePlain } from "@/lib/slides/plain-text";
 import { removeSlide, reportSlides } from "@/lib/slides/turn";
 import { kindOf, type StepKind, type Way } from "@/lib/slides/undo-record";
 import { UserError } from "@/lib/errors";
 import { savePdf } from "@/lib/slides/pdf-client";
-import { markFailedTurns, parseSse, previewMarkdown, streamingData } from "@/lib/slides/studio";
+import { markFailedTurns, parseSse, previewMarkdown, slideValueKeys, streamingData } from "@/lib/slides/studio";
 import { deleteReport, earlierVersions, restoreSlidesVersion, setReportTheme, submitReport } from "@/app/(admin)/slides/actions";
 import { msg, readMessage, sentence, type Message } from "@/lib/i18n/errors";
 
@@ -56,6 +58,8 @@ export type StudioMessage = {
   attachments: { id: string; name: string }[];
   /** Notes from verification and merging (assistant turns). */
   notices?: string[];
+  /** What the turn took from the reader's own balance (assistant turns). */
+  receipt?: Receipt;
 };
 
 /** Where a chat turn is, in the order the server reports it. */
@@ -136,13 +140,23 @@ export function SlidesStudio(props: StudioProps) {
   const canDownload = can(access.level, "download", ctx);
   const canManage = can(access.level, "manage", ctx);
   const router = useRouter();
+  const [typed, setTyped] = useState<Typed | null>(null);
+  const [typedNumbers, setTypedNumbers] = useState<Record<string, TypedNumber>>({});
+  const [composing, setComposing] = useState(false);
+  const [data, setData] = useState(props.data);
+  /** Whether something on the screen is in no text or number yet: an input method composes it, or it stands in the field of a number the slides have. */
+  const isLoose = (text: string) => composing || typed?.composing !== undefined
+    || (Object.keys(typedNumbers).length > 0 && reportSlides(text).some((slide) => slideValueKeys(slide, data).some(({ key }) => typedNumbers[key])));
+  const [reveal, setReveal] = useState<{ source: string; slide: number; offset: number } | null>(null);
   const draft = useDraft({
     deckId: deck.id, userId: props.me, canEdit, initial: { markdown: props.markdown, mark: props.mark, changedAt: props.changedAt },
     onBusy: () => void refreshLock(),
-    onKept: () => router.refresh(),
+    // also under the caret: not every browser takes it out of the page when a button beside the page is pressed
+    onKept: (instead) => { if (instead) setReveal(instead); router.refresh(); },
+    loose: isLoose,
   });
   const { markdown } = draft;
-  const [data, setData] = useState(props.data);
+  const loose = isLoose(markdown);
   /** The server's data a number was edited over; until the page is read again, the link is behind by that edit. */
   const [editedOver, setEditedOver] = useState<DeckData | null>(null);
   const [theme, setTheme] = useState({ slug: deck.theme, css: props.themeCss });
@@ -159,7 +173,6 @@ export function SlidesStudio(props: StudioProps) {
   const [submitted, setSubmitted] = useState(deck.submitted);
   const { dialog, setDialog, notice, refused: formRefused, panel: askedPanel } = useStudioAddress("slides");
   const [panel, setPanel] = useState<PanelKey>(askedPanel);
-  const [typed, setTyped] = useState<Typed | null>(null);
   const analyticsRef = useRef<HTMLDivElement>(null);
   const internal = useInternalColumns(deck.id, props.internal);
   const sources = useSources({ deckId: deck.id, space: deck.space, initial: props.files, internal });
@@ -175,6 +188,7 @@ export function SlidesStudio(props: StudioProps) {
   const abort = useRef<AbortController | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const textBox = useRef<HTMLTextAreaElement>(null);
+  const takenFromBox = useRef("");
   /** An input method began over a selection, which its text will take the place of. */
   const overSelection = useRef(false);
 
@@ -194,9 +208,11 @@ export function SlidesStudio(props: StudioProps) {
   const [restoring, setRestoring] = useState(false);
   /** Nothing may be typed now: it would be gone when what the server is making arrives. */
   const locked = generating || restoring;
+  /** As above, and also for what somebody has begun to type. A turn of somebody else takes nothing away: the draft puts both together. */
+  const replacing = turn !== null || restoring;
 
   // Text can be edited in place by whoever may edit and may select text in the preview; not while a turn streams.
-  const editable = canEdit && canDownload && heldBy === null;
+  const editable = canEdit && canDownload;
   const shownMarkdown = turn ? previewMarkdown(markdown, turn.slides, turn.slideIndex) : markdown;
   const shownData = useMemo(() => (turn ? streamingData(data, turn.values, turn.charts) : data), [turn, data]);
   const build = useMemo(() => {
@@ -208,14 +224,15 @@ export function SlidesStudio(props: StudioProps) {
   }, [shownMarkdown, shownData, files, theme, deck.title, deck.lang, props.brand, editable, turn]);
 
   // Throttle iframe reloads while slides stream in.
-  // The page and the Markdown it was built from travel together, so the preview knows which source it shows.
-  const [shown, setShown] = useState({ html: build.html, md: build.md });
+  // The page and what it was built from travel together, so the preview knows what it shows.
+  const look = useMemo(() => JSON.stringify([shownData, files, theme.slug, props.brand, deck.title, deck.lang, turn !== null]), [shownData, files, theme, props.brand, deck.title, deck.lang, turn]);
+  const [shown, setShown] = useState({ html: build.html, md: build.md, look });
   const lastSwap = useRef(0);
   useEffect(() => {
     const wait = Math.max(0, THROTTLE_MS - (Date.now() - lastSwap.current));
-    const timer = setTimeout(() => { lastSwap.current = Date.now(); setShown({ html: build.html, md: build.md }); }, wait);
+    const timer = setTimeout(() => { lastSwap.current = Date.now(); setShown({ html: build.html, md: build.md, look }); }, wait);
     return () => clearTimeout(timer);
-  }, [build.html, build.md]);
+  }, [build.html, build.md, look]);
 
   const [serverMessages, setServerMessages] = useState(props.messages);
   if (props.messages !== serverMessages) {
@@ -286,26 +303,24 @@ export function SlidesStudio(props: StudioProps) {
     const at = caretSlide(box, caret);
     if (at !== target) setSelected(at);
   };
-  const intoSlides = (box: HTMLTextAreaElement, next: { typed: Typed; markdown: string }, kind: StepKind) => {
+  const intoSlides = (box: HTMLTextAreaElement, next: { typed: Typed; markdown: string; over?: string }, kind: StepKind) => {
     setTyped(next.typed);
-    draft.ownEdit(next.markdown, { kind, box: { before: beforeComposing(boxNow(typed, slides, target)), now: next.typed.text } });
+    draft.ownEdit(next.markdown, { kind, box: { before: beforeComposing(boxNow(typed, slides, target)), now: next.typed.text } }, next.over ?? markdown);
     selectCaret(next.typed, box.selectionStart);
   };
   const editSlide = (box: HTMLTextAreaElement, { isComposing, inputType = "", data }: InputEvent) => {
-    if (target >= slides.length) return;
     const was = boxText(typed, slides, target);
     // from the browser's menu: it says what is wanted, the text is the studio's
     if (inputType === "historyUndo" || inputType === "historyRedo") move(inputType === "historyUndo" ? "undo" : "redo");
-    else if (isComposing) setTyped({ ...(typed?.composing === undefined ? startComposing(typed, slides, target) : typed), text: box.value });
+    else if (isComposing) setTyped({ ...(typed?.composing === undefined ? startComposing(markdown, typed, target) : typed), text: box.value });
     else intoSlides(box, typeText(markdown, typed, target, box.value), kindOf(inputType, !!data && box.value.length - was.length !== data.length));
   };
   const composed = (box: HTMLTextAreaElement) => {
-    if (typed?.composing !== undefined) intoSlides(box, endComposing(markdown, typed, target, box.value), kindOf("insertCompositionText", overSelection.current));
+    if (typed?.composing) intoSlides(box, endComposing({ ...typed, composing: typed.composing }, box.value), kindOf("insertCompositionText", overSelection.current));
   };
 
   /** The way that was asked for when there was nothing there, and the text it was asked over. */
   const [refusedWay, setRefusedWay] = useState<{ way: Way; over: string } | null>(null);
-  const [reveal, setReveal] = useState<{ source: string; slide: number; offset: number } | null>(null);
   const whyNotUndo = (way: Way): string | null => restoring ? t("正在回退，完成后才能撤销或重做。") : generating ? t("AI 正在写，写完才能撤销或重做。")
     : way === "undo" && typed?.composing !== undefined ? null : whyNone(t, way, draft.none(way));
   /** Undo and redo, from wherever they are asked for: one record, so one way through it. False when there is nothing that way; then it says why. */
@@ -327,13 +342,40 @@ export function SlidesStudio(props: StudioProps) {
     if (inBox) showCaret(el, caretAfter(step.slide === null || step.slide === target ? was : slides[step.slide] ?? "", el.value));
     return true;
   };
-  useUndoKeys(move, canEdit && canDownload && slides.length > 0);
+  // slides nobody has written yet have nothing to undo; emptied by undo, they can be had again
+  const undoable = canEdit && canDownload && (slides.length > 0 || draft.none("undo") === null || draft.none("redo") === null);
+  useUndoKeys(move, undoable);
   const keyInBox = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     const way = wayOf(e);
     // the browser itself takes back what an input method composes
     if (!way || !canEdit || !canDownload || e.nativeEvent.isComposing || typed?.composing !== undefined) return;
     e.preventDefault();
     move(way);
+  };
+  /** Puts `text` into the box, the caret at `caret`: one step of its own. */
+  const putInBox = (el: HTMLTextAreaElement, { text, caret }: { text: string; caret: number }) => {
+    Object.assign(el, { value: text, selectionStart: caret, selectionEnd: caret });
+    flushSync(() => intoSlides(el, typeText(markdown, typed, target, text), "whole"));
+    el.focus();
+    showCaret(el, caret);
+  };
+  const takeFromBox = ({ currentTarget: el }: ClipboardEvent<HTMLTextAreaElement>) => { takenFromBox.current = el.value.slice(el.selectionStart, el.selectionEnd); };
+  /** Text from elsewhere keeps every character, wherever it goes. What was taken from the box has its signs already. */
+  const pasteInBox = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const el = e.currentTarget, text = e.clipboardData.getData("text/plain");
+    if (el.readOnly || typed?.composing !== undefined || !text.trim() || text.replace(/\r\n?/g, "\n") === takenFromBox.current) return;
+    const next = pastePlain(el.value, el.selectionStart, el.selectionEnd, text);
+    if (!next) return;
+    e.preventDefault();
+    putInBox(el, next);
+  };
+  const addSlide = () => {
+    const el = textBox.current;
+    if (el) putInBox(el, roomForSlide(el.value, document.activeElement === el ? el.selectionStart : null));
+  };
+  const writeByHand = (openTools: () => void) => {
+    flushSync(() => { setPanel("text"); openTools(); });
+    textBox.current?.focus();
   };
   /** The box shows the selected slide as it is saved again once the person is done with it. Another window in front is not that. */
   const leaveBox = (box: HTMLTextAreaElement) => {
@@ -345,10 +387,10 @@ export function SlidesStudio(props: StudioProps) {
   };
   const deleteSlide = () => {
     if (slides.length < 2 || !window.confirm(t("删除第 {n} 页？", { n: target + 1 }))) return;
-    draft.ownEdit(removeSlide(markdown, target), { kind: "whole" });
+    draft.ownEdit(removeSlide(markdown, target), { kind: "whole" }, markdown);
     setSelected(target > 0 ? target - 1 : 0);
   };
-  const editInPreview = (next: string, kind: StepKind) => draft.ownEdit(next, { kind });
+  const editInPreview: PreviewEdit["onSource"] = (next, kind, before) => draft.ownEdit(next, { kind }, before);
 
   async function send(message: string, attachments: { id: string; name: string }[], slideIndex: number | null, replaceId?: string) {
     const before = messages;
@@ -430,7 +472,7 @@ export function SlidesStudio(props: StudioProps) {
             finished = true;
             draft.replaced(payload.markdown, payload.mark, "ai");
             setData(payload.data);
-            setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex, attachments: [], notices: payload.notices }]);
+            setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex, attachments: [], notices: payload.notices, receipt: payload.receipt ?? undefined }]);
             router.refresh(); // version list and link status
           }
         }
@@ -545,6 +587,7 @@ export function SlidesStudio(props: StudioProps) {
   /** On what is grey because there is nothing to show yet. */
   const whyNot = hasContent ? undefined : t("还没有内容。");
   const outdated = !!props.publication && (props.publication.outdated || markdown !== props.markdown || editedOver === props.data);
+  const notNow = !hasContent && !props.publication ? t("还没有内容。") : generating ? heldBy ?? t("AI 正在写") : null;
   const publishLabel = t(outdated ? "发布更新" : props.publication ? "发布设置" : STUDIO_KINDS.slides.primary);
   const kind = STUDIO_KINDS.slides;
   const label = (key: string) => t(kind.more.find((m) => m.key === key)?.label ?? key);
@@ -568,11 +611,12 @@ export function SlidesStudio(props: StudioProps) {
     <>
       {draft.state === "failed" ? (
         <button type="button" onClick={() => void draft.save()} className="text-xs font-semibold underline max-sm:hidden">{t("保存失败")} · {t("重试")}</button>
-      ) : draft.state !== "idle" && (
-        <span role="status" className="text-xs text-muted max-sm:hidden">{t(draft.state === "pending" ? "保存中…" : draft.state === "saved" ? "已保存" : "还没保存")}</span>
+      ) : (loose || draft.state !== "idle") && (
+        <span role="status" className="text-xs text-muted max-sm:hidden">{t(draft.state === "pending" ? "保存中…" : draft.state === "saved" && !loose ? "已保存" : "还没保存")}</span>
       )}
       <MoreMenu items={moreItems} />
       <ShareDialog deckId={deck.id} access={access}
+        link={{ url: props.publication?.url ?? null, expired: !!props.publication && props.liveVersion === null, notNow, onPublish: () => { setDialog(null); void openPublish(); } }}
         open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
       {!deck.departmentId ? null : submitted ? (
         <button type="button" disabled aria-label={t("已提交")} className="btn-ghost h-9 gap-1.5 px-3 max-sm:hidden">
@@ -588,7 +632,7 @@ export function SlidesStudio(props: StudioProps) {
         <Play size={16} /><span className="hidden sm:inline">{t("放映")}</span>
       </button>
       {props.slots && (
-        <button type="button" disabled={generating || opening || (!hasContent && !props.publication)} title={props.publication ? undefined : whyNot} onClick={() => void openPublish()} aria-label={publishLabel} className="btn-primary h-9 gap-1.5 px-3">
+        <button type="button" disabled={notNow !== null || opening} title={props.publication ? undefined : whyNot} onClick={() => void openPublish()} aria-label={publishLabel} className="btn-primary h-9 gap-1.5 px-3">
           <Send size={16} /><span className="hidden sm:inline">{publishLabel}</span>
         </button>
       )}
@@ -596,7 +640,7 @@ export function SlidesStudio(props: StudioProps) {
   );
 
   const whyRefused = refusedWay && refusedWay.over === markdown ? whyNotUndo(refusedWay.way) : null;
-  const undoButtons = canEdit && canDownload && slides.length > 0 ? <UndoButtons why={whyNotUndo} onMove={move} /> : null;
+  const undoButtons = undoable ? <UndoButtons why={whyNotUndo} onMove={move} /> : null;
   const notes = [
     whyRefused && <WhyNot key="undo" why={whyRefused} onClose={() => setRefusedWay(null)} />,
     notice && !dialog && <p key="notice" role="status" className="note bg-background">{t(notice.key, notice.vars)}</p>,
@@ -630,13 +674,15 @@ export function SlidesStudio(props: StudioProps) {
 
   const assets = sourceList({ sources, canEdit, writing: generating, of: "slides" });
 
-  const textBody = slides.length === 0 ? (
+  /** Whether the first words can be written now. Words already begun stay in the box when an AI turn of somebody else starts. */
+  const canBegin = editable && (!locked || typed !== null);
+  const textBody = slides.length === 0 && !canBegin ? (
     <p className="px-4 pt-1 text-sm text-muted">{t("还没有页面")}</p>
   ) : (
     <div className="flex h-full flex-col">
       <div className="@container flex shrink-0 items-center justify-between gap-2 px-4 pb-2">
         <span className="flex items-center gap-2 whitespace-nowrap text-xs text-muted">{t("第 {n} 页", { n: target + 1 })}{undoButtons && <span className="lg:hidden">{undoButtons}</span>}</span>
-        {editable && <button type="button" onClick={deleteSlide} disabled={slides.length < 2 || locked} title={slides.length < 2 ? t("至少保留一页") : undefined} aria-label={t("删除此页")}
+        {editable && heldBy === null && <button type="button" onClick={deleteSlide} disabled={slides.length < 2 || locked} title={slides.length < 2 ? t("至少保留一页") : undefined} aria-label={t("删除此页")}
           className="inline-flex h-8 items-center gap-1 rounded-full px-2.5 text-xs text-muted hover:bg-hover disabled:opacity-45">
           <Trash2 size={14} />
           {/* beside the undo buttons, a narrow phone has room for the icon only */}
@@ -645,11 +691,12 @@ export function SlidesStudio(props: StudioProps) {
       </div>
       {whyRefused && <div className="px-4 pb-2 lg:hidden"><WhyNot why={whyRefused} onClose={() => setRefusedWay(null)} /></div>}
       <textarea ref={textBox} value={boxText(typed, slides, target)} onChange={(e) => editSlide(e.target, e.nativeEvent as InputEvent)} onKeyDown={keyInBox}
-        onCompositionStart={(e) => { overSelection.current = e.currentTarget.selectionStart !== e.currentTarget.selectionEnd; setTyped(startComposing(typed, slides, target)); }} onCompositionEnd={(e) => composed(e.currentTarget)} onBlur={(e) => leaveBox(e.currentTarget)}
-        readOnly={!editable || locked} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
+        onCopy={takeFromBox} onCut={takeFromBox} onPaste={pasteInBox} placeholder={slides.length ? undefined : t("在这里写，或粘贴写好的文字。")}
+        onCompositionStart={(e) => { overSelection.current = e.currentTarget.selectionStart !== e.currentTarget.selectionEnd; setTyped(startComposing(markdown, typed, target)); }} onCompositionEnd={(e) => composed(e.currentTarget)} onBlur={(e) => leaveBox(e.currentTarget)}
+        readOnly={!editable || replacing || (locked && !typed)} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
         className="min-h-[240px] flex-1 resize-none border-y border-line bg-background px-4 py-3 text-sm leading-[1.6] tabular-nums outline-none" />
       <p className="shrink-0 px-4 py-3 text-xs leading-5 text-muted">
-        <span className="text-text">---</span> {t("分页")} · <span className="text-text">&lt;!-- .class: cover --&gt;</span> {t("封面")} · <span className="text-text">[[待补充: E0 认证]]</span> {t("高亮占位")} · <span className="text-text">{"{{src: 目录.pdf p.12}}"}</span> {t("来源标签")} · <span className="text-text">???</span> {t("之后是备注")}
+        <button type="button" disabled={!editable || locked} className="link text-text" onMouseDown={(e) => e.preventDefault()} onClick={addSlide}>--- {t("分页")}</button> · <span className="text-text"># {t("标题@mark")}</span> · <span className="text-text">&lt;!-- .class: cover --&gt;</span> {t("封面")} · <span className="text-text">[[待补充: E0 认证]]</span> {t("高亮占位")} · <span className="text-text">{"{{src: 目录.pdf p.12}}"}</span> {t("来源标签")} · <span className="text-text">???</span> {t("之后是备注")}
       </p>
     </div>
   );
@@ -690,7 +737,8 @@ export function SlidesStudio(props: StudioProps) {
       key: "data" as const, label: t(kind.panels[1].label),
       body: current !== null ? (
         <ReportDataPanel deckId={deck.id} index={current} slide={slides[current] ?? ""} data={shownData}
-          files={files} people={props.people} canEdit={canEdit && heldBy === null && !restoring} onSaved={(next) => { setData(next); setEditedOver(props.data); }} />
+          files={files} people={props.people} canEdit={canEdit && heldBy === null && !restoring} onSaved={(next) => { setData(next); setEditedOver(props.data); }}
+          typed={typedNumbers} onTyped={(key, next) => setTypedNumbers((all) => { const rest = { ...all }; delete rest[key]; return next ? { ...rest, [key]: next } : rest; })} />
       ) : (
         <p className="px-4 pt-1 text-sm text-muted">{t("选一页查看它用到的数字")}</p>
       ),
@@ -727,17 +775,17 @@ export function SlidesStudio(props: StudioProps) {
         actions={actions}
         pages={{ titles: build.slideTitles, current, onSelect: setSelected }}
         assets={assets}
-        canvas={
+        canvas={(openTools) =>
           <Canvas html={shown.html} mode={mode} onMode={setMode} tools={undoButtons} current={current} onSelect={setSelected}
             notes={<>
               {progress && build.slides > 0 && <CanvasTurn turn={progress} />}
               {notes.length > 0 && <div className="flex shrink-0 flex-col gap-2 px-4 pt-3">{notes}</div>}
             </>}
             viewOnly={!canDownload} watermark={props.watermark}
-            edit={editable ? { source: shown.md, onSource: editInPreview, locked, undo: () => move("undo"), redo: () => move("redo"), reveal, save: () => void draft.save(), data: () => setPanel("data") } : undefined}
+            edit={editable ? { source: shown.md, latest: shownMarkdown, look: shown.look, onSource: editInPreview, busy: (is) => setComposing(is === "composing"), locked, replacing, undo: () => move("undo"), redo: () => move("redo"), reveal, save: () => void draft.save(), data: () => setPanel("data") } : undefined}
             empty={build.slides ? undefined : (
               asking && canEdit ? <AskInternal turn={asking} internal={internal} onStart={(include) => void start(include)} />
-                : <EmptyCanvas status={progress} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
+                : <EmptyCanvas status={progress} last={last} error={turnError} canEdit={canEdit} onRetry={retry} onWrite={canBegin ? () => writeByHand(openTools) : undefined} />
             )} onFit={canEdit && !generating ? setUnfit : undefined} visit={visit} />
         }
         panels={panels}

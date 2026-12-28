@@ -3,7 +3,10 @@ import type { decks, publications } from "@/lib/db/schema";
 import { shareUrl } from "@/lib/urls";
 import { Field } from "@/components/ui";
 import { getI18n, getTimeZone } from "@/lib/i18n/server";
+import { BlockedNote } from "@/components/blocked-note";
+import type { Blocked } from "@/lib/pages/blocked";
 import { CopyButton, ConfirmButton, PasswordSwitch } from "@/components/client";
+import { PublicLink } from "@/components/public-link";
 import { FormCheck, FormInput, SaveButton, SaveForm } from "@/components/save-form";
 import type { Edits, FormSaved } from "@/lib/form-edits";
 import { endOfDay, linkFields } from "@/lib/form-fields";
@@ -19,12 +22,14 @@ type FormAction = (formData: FormData) => Promise<void>;
  * written for slides sent to a customer. Without `canManage` (an editor) the panel only publishes: the access settings
  * and revoking are 可管理's, and the server keeps them out of an editor's publish too.
  */
-export async function PublishPanel({ deck, pub, outdated, placeholders, languages, published, actions, canManage }: {
+export async function PublishPanel({ deck, pub, outdated, placeholders, blocked = [], languages, published, actions, canManage }: {
   deck: Deck; pub: Pub | null;
   /** The content changed since the link was published. */
   outdated: boolean;
   /** What is still marked to be filled in; `pages` is empty where there are no page numbers. */
   placeholders: { total: number; pages: number[] };
+  /** What a free page uses that its readers will not get. */
+  blocked?: Blocked[];
   /** The languages of slides whose translation is not of the text to be published. */
   languages?: OutdatedLangs;
   /** ?published= of the form's redirect: "1" for a new version or a link that was not live, "updated" when the version stayed and its title or languages changed, "same" when only the settings were saved. */
@@ -55,10 +60,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, language
           {published === "same" && <p className="note">{t("已保存，线上仍是第 {n} 版。", { n: pub!.version })}</p>}
           <section id="deck-share" className="scroll-mt-4 space-y-5">
             <div>
-              <div className="label mb-2">{t("短链接")}</div>
-              <div className="break-all rounded-2xl bg-surface px-4 py-2 text-sm tabular-nums">{url}</div>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <CopyButton text={url!} label={t("复制链接")} className="btn-ghost h-9 px-4" />
+              <PublicLink url={url!}>
                 <a className="btn-ghost h-9 px-4" href={`/p/${pub!.slug}`} target="_blank" rel="noopener">{t("打开链接")}</a>
                 {slides && (
                   <>
@@ -67,7 +69,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, language
                     <CopyButton text={`${deck.title}\n\n${mailBody}`} label={t("复制邮件内容")} className="btn-ghost h-9 px-4" />
                   </>
                 )}
-              </div>
+              </PublicLink>
               <p className="mt-2 text-xs text-muted">{t("线上版本：第 {n} 版 · 发布于 {a} · 最近更新 {b}", { n: pub!.version, a: fmtDate(pub!.publishedAt), b: fmtDate(pub!.updatedAt) })}</p>
               {outdated && <p className="mt-2 text-sm">{t("发布后又改过内容，客户看到的还是旧的。点下方「发布更新」同步。")}</p>}
             </div>
@@ -115,6 +117,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, language
               : t("还有 {n} 处待补充。现在发布，对方会看到这些标记。", { n: placeholders.total })}
           </p>
         )}
+        <BlockedNote blocked={blocked} />
         {!!languages?.kept.length && <p role="status" className="note-warn">{t("{langs} 的译文还是旧的，客户会继续看到上次发布的那一页，文字和数字都不会变，里面可能有你后来删掉的内容。可以先到「多语言」重新翻译。", named(languages.kept))}</p>}
         {!!languages?.off.length && <p role="status" className="note-warn">{t("{langs} 的译文是旧的，这次不会上线。请先到「多语言」重新翻译。", named(languages.off))}</p>}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -154,7 +157,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, language
           <div className="label mb-2 text-text">{t("你会收到什么")}</div>
           <ul className="list-disc space-y-1 pl-4">
             <li>{t("客户首次打开 60 秒内：邮件 + 企微 / 钉钉提醒（在设置里配置）。")}</li>
-            <li>{t("重复打开按「设置 → 提醒合并间隔」合并。")}</li>
+            <li>{t("重复打开按「设置 → {name}」合并。", { name: t("重复打开提醒合并（分钟）") })}</li>
             <li>{t("点击 WhatsApp、下载 PDF 等按钮也会提醒。")}</li>
             <li>{t("你和同事自己打开链接不计入。")}</li>
           </ul>

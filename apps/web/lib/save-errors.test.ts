@@ -66,9 +66,9 @@ const KINDS: Record<"slides" | "page", () => Promise<Made>> = {
   async slides() {
     const [row] = await db.insert(decks).values({ orgId: who.org.id, ownerId: who.user.id, kind: "slides", title: "Offer", lang: "en", markdown: "# Before" }).returning();
     const turn = async (before?: () => Promise<unknown>, answerText = "<slide>\n# MARK-slide\n</slide><reply>MARK-reply</reply>") => runTurn({
-      deck: (await stored(row.id)).deck, org: who.org, userId: who.user.id, message: "MARK-request", slideIndex: null, uiLang: "zh", slides: ["# Before"], page: true,
-      stored: [], data: { values: {}, charts: {} }, sources: [], mayAsk: true,
-    }, { stream: async function* () { yield answerText; await before?.(); yield end; }, save: saveTurn, reply: saveReply, log: logRun, cards: async () => [] });
+      deck: (await stored(row.id)).deck, org: who.org, userId: who.user.id, turnId: "m", message: "MARK-request", slideIndex: null, uiLang: "zh", slides: ["# Before"], page: true,
+      stored: [], data: { values: {}, charts: {} }, sources: [], mayAsk: true, signal: new AbortController().signal,
+    }, { stream: async function* () { yield answerText; await before?.(); yield end; }, save: saveTurn, reply: saveReply, log: logRun, cards: async () => [], whyNotStart: async () => null, charge: async () => null });
     assert.equal((await turn()).status, "saved");
     return { id: row.id, turn };
   },
@@ -76,13 +76,13 @@ const KINDS: Record<"slides" | "page", () => Promise<Made>> = {
     const [row] = await db.insert(decks).values({ orgId: who.org.id, ownerId: who.user.id, kind: "page", title: "Thermos", lang: "en" }).returning();
     await createPageVersion(row, html("Before"), who.user.id, "first", null);
     const turn = async (before?: () => Promise<unknown>) => runPageTurn({
-      deck: (await stored(row.id)).deck, userId: who.user.id, message: "MARK-request", replyContext: { earlier: [], uiLang: "zh" }, author: { kind: "company", name: "Kaiyue" },
+      deck: (await stored(row.id)).deck, userId: who.user.id, turnId: "m", read: { files: 0, read: 0 }, message: "MARK-request", replyContext: { earlier: [], uiLang: "zh" }, author: { kind: "company", name: "Kaiyue" },
       attachments: [], signal: new AbortController().signal, onEvent: () => {},
     }, {
       draft: async function* () { yield html("MARK-page"); yield end; }, rewrite: async function* () { yield html("MARK-page"); await before?.(); yield end; },
       edit: async () => ({ mode: "rewrite", edits: [], reply: "", replyLang: null, usage: null }),
-      resolveImages: async (r) => ({ html: r.html, generated: 0, uploaded: 0, leftover: 0, failed: 0 }),
-      save: createPageVersion, acquire: async () => true, release: async () => {}, log: logRun, cards: async () => [],
+      resolveImages: async (r) => ({ html: r.html, generated: 0, uploaded: 0, leftover: 0, over: 0, failed: 0, used: [] }),
+      save: createPageVersion, acquire: async () => true, release: async () => {}, log: logRun, cards: async () => [], whyNotStart: async () => null, charge: async () => null,
       current: async () => { const { deck } = await stored(row.id); const [v] = await db.select().from(deckVersions).where(eq(deckVersions.id, deck.currentVersionId!)); return { versionId: v.id, html: v.html }; },
       holder: async () => null, clock: { now: Date.now, deadline: () => new AbortController().signal },
     });
@@ -152,7 +152,7 @@ test("a run record that cannot be written logs no content", async () => {
 
 test("connector: material that cannot be kept, and a save that fails, leave no content in the log, the record or the answer", async () => {
   let work = async () => {};
-  const { id } = await startGeneration(who, { instruction: "MARK-request", text: "MARK-text" }, (w) => { work = w; });
+  const { id } = await startGeneration(who, { user_agreed: true, instruction: "MARK-request", text: "MARK-text" }, (w) => { work = w; });
   const made = await logged(() => refusing("knowledge_files", "constraint", () => work()));
   const errors = JSON.stringify(await records(id));
   assert.deepEqual(await records(id), [msg("turn.internal")]);
@@ -170,7 +170,7 @@ test("connector: material that cannot be kept, and a save that fails, leave no c
 
 test("connector: an address that cannot be opened is reported in words, without the host or the network error", async () => {
   let work = async () => {};
-  const { id } = await startGeneration(who, { instruction: "make a page", urls: ["http://mark-host.invalid/MARK"] }, (w) => { work = w; });
+  const { id } = await startGeneration(who, { user_agreed: true, instruction: "make a page", urls: ["http://mark-host.invalid/MARK"] }, (w) => { work = w; });
   await logged(() => work());
   const [file] = await db.select({ error: knowledgeFiles.error }).from(knowledgeFiles).where(eq(knowledgeFiles.sourceUrl, "http://mark-host.invalid/MARK"));
   assert.match(sentence("en", file.error!), /^Read failed: .*the address cannot be opened/);

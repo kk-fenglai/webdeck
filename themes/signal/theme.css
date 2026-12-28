@@ -17,8 +17,8 @@ html[data-theme="signal"] {
   --wd-surface: var(--sg-bone-alt);
   --wd-stage: #D8D2C5;
   --wd-chart-1: var(--sg-navy);
-  --wd-chart-2: #806128;
-  --wd-chart-3: #5A6270;
+  --wd-chart-2: #795400;
+  --wd-chart-3: #58647A;
   --wd-chart-4: #9A7A3C;
   --wd-font: "DM Sans", "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
   --wd-serif: "Source Serif 4", "Noto Sans SC", "PingFang SC", Georgia, serif;
@@ -39,6 +39,7 @@ html[data-theme="signal"] {
   --wd-bg: var(--sg-navy);
   --wd-fg: var(--sg-warm);
   --wd-muted: #8A96A8;
+  --wd-surface: color-mix(in srgb, var(--sg-warm) 8%, var(--sg-navy));
   --sg-rule: #2E3D5C;
   --sg-rule-strong: #4E5A6E;
   --sg-accent-text: var(--sg-gold);
@@ -201,7 +202,7 @@ html[data-theme="signal"]:lang(zh) .slide th { font-size: 14px; }
 
 /* navy slides: the bone-slide series colours would vanish on navy, so charts there use the light set */
 [data-theme="signal"] .slide.cover, [data-theme="signal"] .slide.center {
-  --wd-chart-1: var(--sg-gold); --wd-chart-2: var(--sg-bone); --wd-chart-3: #8A96A8; --wd-chart-4: var(--sg-warm);
+  --wd-chart-1: var(--sg-gold); --wd-chart-2: #F9F9F4; --wd-chart-3: #8A96A8; --wd-chart-4: #DCD5C7;
 }
 
 /* web form: bone and deeper bone for reading sections, navy for the cover and statements. The page colours live on
@@ -223,7 +224,7 @@ html[data-theme="signal"]:lang(zh) .slide th { font-size: 14px; }
   [data-theme="signal"] body.wd-web[data-tone="band"],
   [data-theme="signal"] body.wd-web[data-tone="cover"] {
     --wd-web-bg: var(--sg-navy); --wd-web-fg: var(--sg-warm); --wd-web-muted: #8A96A8; --wd-web-line: #2E3D5C;
-    --wd-chart-1: var(--sg-gold); --wd-chart-2: var(--sg-bone); --wd-chart-3: #8A96A8; --wd-chart-4: var(--sg-warm);
+    --wd-chart-1: var(--sg-gold); --wd-chart-2: #F9F9F4; --wd-chart-3: #8A96A8; --wd-chart-4: #DCD5C7;
   }
   [data-theme="signal"] body.wd-web .wd-deck {
     --sg-web-accent: var(--sg-gold-deep); --sg-web-mark: #9A7A3C;

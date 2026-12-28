@@ -95,14 +95,6 @@ test("changing the password signs the other devices out and keeps this one, on t
   assert.equal(await whoIs(await older("wei")), "wei");
 });
 
-test("so does the first password of an account that had none", async () => {
-  const here = await withLink("wei@example.com"), others = [await withLink("wei@example.com"), await older("wei")];
-  const { to, session } = await change(here, NEW, "");
-  assert.equal(address(to), `${PAGE}?saved=password`);
-  assert.equal(await whoIs(session), "wei");
-  for (const d of others) assert.equal(await whoIs(d), null);
-});
-
 test("after a change, signing in works both ways, and the next change ends those sessions too", async () => {
   const { session } = await change(await older("lin"));
   const password = (await withPassword(NEW)).session, link = await withLink(EMAIL);
@@ -161,9 +153,9 @@ test("two changes at once: the password that was kept is the one whose device st
 const CHANGED = "密码已经改好，但这台设备没能重新登录。请用新密码登录。";
 const FAILURES: [name: string, email: string, fail: () => Promise<unknown>, over: () => Promise<unknown>][] = [
   ["the database stops answering", EMAIL, async () => {
-    const select = db.select.bind(db), update = db.update.bind(db);
+    const select = db.select.bind(db), site = db as unknown as { transaction: (run: unknown) => Promise<unknown> }, transaction = site.transaction.bind(db);
     let gone = false;
-    mock.method(db, "update", ((table: typeof users) => { gone = true; return update(table); }) as never);
+    mock.method(site, "transaction", (run: unknown) => transaction(run).finally(() => { gone = true; }));
     mock.method(db, "select", ((fields: never) => { if (gone) throw new Error("no connection"); return select(fields); }) as never);
   }, async () => mock.restoreAll()],
   ["the sign-in address moves", "moved@example.com", async () => {
@@ -218,13 +210,18 @@ test("a new name, language or sign-in address and signing out leave the other de
   assert.equal((await membershipForToken(`Bearer wd_${"x".repeat(40)}`))?.user.id, "lin");
 });
 
-test("who is signed in is decided in one place, and a password is never written without ending the other sessions", () => {
+test("who is signed in is decided in one place, and so is how a password is replaced and an address changed", () => {
   const web = fileURLToPath(new URL("../", import.meta.url));
-  const files = execFileSync("git", ["ls-files", "app", "components", "lib"], { cwd: web, encoding: "utf8" }).split("\n").filter((f) => /\.tsx?$/.test(f) && !f.endsWith(".test.ts"));
+  const files = execFileSync("git", ["ls-files", "app", "components", "lib"], { cwd: web, encoding: "utf8" }).split("\n").filter((f) => /\.tsx?$/.test(f) && !/\.test\.ts$|\/test-/.test(f));
   const sources = files.map((f) => [f, readFileSync(web + f, "utf8")] as const);
   // the reader route only asks whether to count the visit
   assert.deepEqual(sources.filter(([, s]) => /import \{[^}]*\bauth\b[^}]*\} from "@\/lib\/auth"/.test(s)).map(([f]) => f), ["app/p/[slug]/route.ts", "lib/tenant.ts"]);
-  const writes = sources.flatMap(([f, s]) => [...s.matchAll(/\.set\(\{[^;]*?\bpasswordHash\b[^;]*;/g)].map((m) => [f, m[0]] as const));
-  assert.ok(writes.length > 0);
-  for (const [f, write] of writes) assert.match(write, /sessionVersion: sql/, f);
+  const having = (what: RegExp) => sources.filter(([, s]) => what.test(s)).map(([f]) => f);
+  assert.deepEqual(having(/\.set\(\{(?:\$\{[^}]*\}|[^}])*\bpasswordHash\b/), ["lib/account-password.ts"]);
+  assert.match(sources.find(([f]) => f === "lib/account-password.ts")![1], /passwordHash, sessionVersion: sql/);
+  // whoever is added here shows that it asks for the current password, or for a link that only the account's mailbox gets
+  assert.deepEqual(having(/\breplacePassword\(tx, /), ["app/(admin)/settings/account/actions.ts", "lib/first-link.ts", "lib/password-reset.ts"]);
+  assert.deepEqual(having(/update\(users\)\s*\.set\(\{(?:\$\{[^}]*\}|[^}])*?(?<=[{,]\s*)email\b/), ["app/api/account/confirm-email/route.ts"]);
+  assert.deepEqual(having(/update\(users\)\s*\.set\((?!\{)/), []);
+  assert.deepEqual(having(/insert\(users\)/), ["app/(auth)/login/actions.ts"]);
 });

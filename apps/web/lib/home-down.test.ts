@@ -13,12 +13,12 @@ import type { Lang } from "./i18n/core";
 const WORDS = {
   zh: {
     refused: "目前官网有问题，AI 可能写不了。你可以照常发送试试，写好的文字会保留。",
-    noKey: "AI 暂时用不了，现在不能生成。这不是你的问题，请稍后再来；如果一直这样，请联系技术支持。你写的文字会保留在这个浏览器里，文件到时需要重新添加。",
+    noKey: "AI 暂时用不了，现在不能生成。这不是你的问题，请稍后再来；如果一直这样，请联系技术支持。你也可以新建工程自己写。你写的文字会保留在这个浏览器里，文件到时需要重新添加。",
     ask: "给德国客户介绍我们的橱柜",
   },
   en: {
     refused: "There's a problem with our website right now, so the AI may not be able to write. You can still try sending. Your text will be kept.",
-    noKey: "The AI isn't available right now, so nothing can be generated. You did nothing wrong. Please come back later, and contact technical support if this keeps happening.The text you write is kept in this browser. Files will need to be added again.",
+    noKey: "The AI isn't available right now, so nothing can be generated. You did nothing wrong. Please come back later, and contact technical support if this keeps happening. You can also start a project and write it yourself.The text you write is kept in this browser. Files will need to be added again.",
     ask: "Introduce our cabinets to a buyer",
   },
 };

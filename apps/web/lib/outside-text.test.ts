@@ -11,6 +11,7 @@ import { newEmailChange } from "./account";
 import { db } from "./db";
 import { decks, deckVersions, members, notifications, notifyChannels, orgs, publications, users, visitors, visits } from "./db/schema";
 import { errorInUrl, sentence } from "./i18n/errors";
+import { hashUserPassword } from "./password";
 
 process.env.RESEND_API_KEY = "fake";
 process.env.NEXT_PUBLIC_APP_URL = "http://localhost:3000";
@@ -27,7 +28,7 @@ let notifyVisit: typeof import("./notify").notifyVisit;
 before(async () => {
   await migrated();
   [settings, account, confirm, { notifyVisit }] = await Promise.all([import("../app/(admin)/settings/actions"), import("../app/(admin)/settings/account/actions"), import("../app/api/account/confirm-email/route"), import("./notify")]);
-  await db.insert(users).values([{ id: "boss", email: "boss@example.com", name: OUTSIDE }, { id: "rep", email: "rep@example.com" }, { id: "other", email: "other@example.com" }]);
+  await db.insert(users).values([{ id: "boss", email: "boss@example.com", name: OUTSIDE, passwordHash: await hashUserPassword("right-1234") }, { id: "rep", email: "rep@example.com" }, { id: "other", email: "other@example.com" }]);
   await db.insert(orgs).values({ id: "org", name: OUTSIDE, slug: "org" });
   await db.insert(members).values([{ orgId: "org", userId: "boss", role: "admin" }, { orgId: "org", userId: "rep", role: "rep" }, { orgId: "org", userId: "other", role: "rep" }]);
   await db.insert(decks).values({ id: "deck", orgId: "org", ownerId: "rep", title: OUTSIDE, customerName: OUTSIDE });
@@ -71,9 +72,9 @@ test("an invitation shows the names of the company and of who invites as text", 
 });
 
 test("the mails about a new sign-in address show names and addresses as text", async () => {
-  onlyText((await as("boss", () => account.requestEmailChange(form({ email: "next@example.com" })))).mails[0], 1);
+  onlyText((await as("boss", () => account.requestEmailChange(form({ email: "next@example.com", current: "right-1234" })))).mails[0], 1);
   const { token, hash, expiresAt } = newEmailChange(new Date());
-  await db.insert(users).values({ email: "old@example.com", pendingEmail: "<b>MARK</b>@example.com", pendingEmailHash: hash, pendingEmailExpires: expiresAt });
+  await db.insert(users).values({ email: "old@example.com", passwordHash: "set", pendingEmail: "<b>MARK</b>@example.com", pendingEmailHash: hash, pendingEmailExpires: expiresAt });
   onlyText((await as("boss", () => confirm.POST(new NextRequest("http://localhost:3000/api/account/confirm-email", { method: "POST", body: form({ token }) })))).mails[0], 0);
 });
 
@@ -122,13 +123,13 @@ test("every DingTalk message has the word its robots are told to ask for, whatev
   assert.deepEqual([title, text.split("\n")[0]], ["Allpage 测试消息", "### Allpage 测试消息"]);
 });
 
-test("the record of an alert names the robot's service and host, and nothing else of its address", async () => {
+test("the record of an alert names the robot's service, and nothing of its address", async () => {
   const to = (id: string, type: "wecom" | "dingtalk", webhook: string) => ({ id, orgId: "org", userId: "rep", type, config: { webhook } });
   await db.insert(notifyChannels).values([to("w", "wecom", WECOM), to("d", "dingtalk", DINGTALK), to("old", "wecom", "https://name:SECRET@robot.example.com/SECRET?key=SECRET#SECRET"), to("none", "dingtalk", "SECRET")]);
   await visit();
   const rows = await db.select().from(notifications);
   assert.doesNotMatch(JSON.stringify(rows), /SECRET/);
-  assert.deepEqual(rows.map((n) => n.target).sort(), ["dingtalk", "dingtalk oapi.dingtalk.com", "rep@example.com", "wecom qyapi.weixin.qq.com", "wecom robot.example.com"]);
+  assert.deepEqual(rows.map((n) => n.target).sort(), ["rep@example.com", "企业微信", "企业微信", "钉钉", "钉钉"]);
 });
 
 const says = (to: URL | undefined) => { const e = errorInUrl(to?.searchParams.get("error") ?? undefined); return e && sentence("zh", e); };
@@ -157,7 +158,7 @@ test("an address stored before that is not one of these gets nothing, stays as i
   assert.deepEqual(rows.map((n) => [n.status, n.error]), [["failed", "robot.address"], ["failed", "robot.address"]]);
   const tested = await as("rep", () => settings.testChannel("org", form({ channelId: "old" })));
   assert.deepEqual(tested.robots, []);
-  assert.match(says(tested.to)!, /没有发送/);
+  assert.match(says(tested.to)!, /这个群机器人不能用了/);
   assert.equal((await db.select().from(notifyChannels).where(eq(notifyChannels.id, "old")))[0].config.webhook, old);
 });
 
@@ -171,13 +172,13 @@ test("a test message is for the robot's owner and admins, as removing it is", as
   assert.equal((await db.select().from(notifyChannels)).length, 2);
 });
 
-test("a test message DingTalk's security settings refuse says what to change; every other refusal still gives its code", async () => {
+test("a test message DingTalk's security settings refuse says what to change; a refusal whose meaning is not settled says only that it failed", async () => {
   await db.insert(notifyChannels).values([{ id: "w", orgId: "org", userId: "rep", type: "wecom", config: { webhook: WECOM } }, { id: "d", orgId: "org", userId: "rep", type: "dingtalk", config: { webhook: DINGTALK } }]);
   const tested = async (channelId: string, answer: () => Response) => (await as("rep", () => settings.testChannel("org", form({ channelId })), answer)).to!.searchParams;
   const refused = errorInUrl((await tested("d", () => Response.json({ errcode: 310000, errmsg: "keywords not in content" }))).get("error")!)!;
-  assert.match(sentence("zh", refused), /安全设置只选「自定义关键词」，填 Allpage/);
-  assert.match(sentence("en", refused), /choose only “custom keyword” under security, enter Allpage/);
-  for (const [channelId, answer, code] of [
-    ["d", () => Response.json({ errcode: 300001 }), "errcode 300001"], ["w", () => Response.json({ errcode: 310000 }), "errcode 310000"], ["d", () => new Response("", { status: 404 }), "HTTP 404"],
-  ] as const) assert.deepEqual([...await tested(channelId, answer)], [["test", code]]);
+  assert.match(sentence("zh", refused), /安全设置改成只选「自定义关键词」，填 Allpage/);
+  assert.match(sentence("en", refused), /set this bot's security to “custom keyword” only and enter Allpage/);
+  for (const [channelId, answer] of [
+    ["d", () => Response.json({ errcode: 300001 })], ["w", () => Response.json({ errcode: 310000 })], ["d", () => new Response("", { status: 404 })],
+  ] as const) assert.deepEqual([...await tested(channelId, answer)], [["test", "failed"]]);
 });

@@ -1,0 +1,31 @@
+// Colours of a chart that verify-fit.ts finds too near each other, and that stay so, each for the reason given. It may not get worse.
+// "3" is the contrast of the third colour of a chart, below 3; "3-4" is how far the third and the fourth are apart, below 0.1.
+const OK = Infinity; // nothing known: the rule itself holds
+/** The slides a number is for, in this order. */
+const PLACES = ["plain", "center", "cover", "split", "cover beside a plain slide"];
+const CHARTS: Record<string, Record<string, Record<"present" | "web", number[]>>> = {
+  // Four greys, which is what this theme is. To be 0.1 apart one of them would have to be olive. Its lines are dashed, each in its own way, and the legend shows how.
+  "monochrome": {
+    "1-2": { present: [0.096, 0.096, 0.096, 0.096], web: [0.096, 0.079, 0.096, 0.096, 0.096] },
+    "2-3": { present: [0.100, 0.100, 0.100, 0.100], web: [0.100, 0.078, 0.100, 0.100, 0.100] },
+    "3-4": { present: [0.078, 0.078, 0.078, 0.078], web: [0.078, 0.088, 0.078, 0.078, 0.078] },
+  },
+  // The theme allows ink, taupe and grey and no other colour. Between ink and the lightest taupe that is 3:1 there is no room for four steps of 0.1. Its lines are dashed, each in its own way, and the legend shows how.
+  "cartesian": {
+    "1-3": { present: [0.073, 0.073, 0.073, 0.073], web: [0.073, 0.073, 0.073, 0.073, 0.073] },
+    "3-4": { present: [0.074, 0.074, 0.074, 0.074], web: [0.074, 0.074, 0.074, 0.074, 0.074] },
+  },
+  // On a cover this bright nothing light is 3:1, and of the dark colours only those near black are, down to its foot: they are all much alike.
+  "vault #ff5a1f": {
+    "1-2": { present: [OK, OK, 0.068, OK], web: [OK, OK, 0.068, OK, OK] },
+    "1-3": { present: [OK, OK, 0.079, OK], web: [OK, OK, 0.079, OK, OK] },
+    "1-4": { present: [OK, OK, 0.069, OK], web: [OK, OK, 0.069, OK, OK] },
+    "2-3": { present: [OK, OK, 0.069, OK], web: [OK, OK, 0.069, OK, OK] },
+  },
+};
+/** The least a chart may have, for a name such as "cover, colour 3 of a chart"; Infinity where nothing is known. */
+export const knownInChart = (slug: string, form: "present" | "web", name: string): number => {
+  const [, place, one, other] = /^([^,]+), colours? (\d)(?: and (\d))? of a chart$/.exec(name) ?? [];
+  const known = CHARTS[slug]?.[other ? `${one}-${other}` : one]?.[form][PLACES.indexOf(place)] ?? OK;
+  return known - (other ? 0.0006 : 0.006); // the numbers are rounded
+};

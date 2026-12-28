@@ -1,31 +1,21 @@
 "use client";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment } from "react";
 import { Check, MoreHorizontal } from "lucide-react";
 import { useT } from "@/components/i18n";
+import { useMenu } from "@/components/use-menu";
 
 /** `checked`: a setting for the items above it, so choosing it leaves the menu open. `narrow`: only listed below the sm breakpoint, where the top bar folds those buttons into this menu. */
 type Item = { key: string; label: string; onSelect?: () => void; href?: string; danger?: boolean; narrow?: boolean; disabled?: boolean; checked?: boolean };
 
-/** "More" secondary button with a dropdown; closes on an outside click, Esc, or choosing an item. Labels arrive translated. */
+/** "More" secondary button with a dropdown. Labels arrive translated. */
 export function MoreMenu({ items }: { items: Item[] }) {
   const t = useT();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const down = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
-    document.addEventListener("pointerdown", down);
-    document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("pointerdown", down); document.removeEventListener("keydown", key); };
-  }, [open]);
-
+  const { open, setOpen, box, button } = useMenu();
   const cls = "flex h-9 w-full shrink-0 items-center rounded-[10px] px-2.5 text-left text-sm hover:bg-hover";
   return (
-    <div ref={ref} className="relative">
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-haspopup="menu" aria-expanded={open} aria-label={t("更多")}
-        className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line-strong bg-background px-3 text-sm font-semibold hover:bg-surface">
+    <div ref={box} className="relative">
+      <button ref={button} type="button" onClick={() => setOpen((v) => !v)} aria-haspopup="menu" aria-expanded={open} aria-label={t("更多")}
+        className="inline-flex h-9 items-center gap-1.5 rounded-full border border-line-strong bg-background px-2 sm:px-3 text-sm font-semibold hover:bg-surface">
         <MoreHorizontal size={18} />
         <span className="hidden sm:inline">{t("更多")}</span>
       </button>
