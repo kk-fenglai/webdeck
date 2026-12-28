@@ -120,7 +120,7 @@ for (const lang of ["zh", "en"] as const) for (const width of [1440, 390]) {
   });
   await step("语言", true, true, async (page, _, shot) => {
     await line("refuse");
-    const answer = await page.goto(`${SITE}/guides`, { waitUntil: "load" });
+    const answer = await page.goto(`${SITE}/guides/knowledge-base`, { waitUntil: "load" });
     check(`a page without an account opens in the browser's language, ${lang}, ${width}`, answer.status() === 200 && (await page.locator("html").getAttribute("lang"))!.startsWith(lang), [answer.status(), await page.locator("html").getAttribute("lang")]);
     await shot("8-语言查不到");
     await page.goto(`${SITE}/home`, { waitUntil: "load" });
