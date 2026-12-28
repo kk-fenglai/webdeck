@@ -309,7 +309,7 @@ test("at another address that leads here too, an app is told the right one in wo
   for (const other of [{ host: "old.example" }, { host: "10.0.0.1:3000", "x-forwarded-host": "old.example" }, { host: "allpage.example.old.example" }] as Fields[]) {
     for (const token of [null, "at_nobody", access]) {
       const { status, headers, body } = await calls(token, "initialize", {}, other);
-      assert.deepEqual([status, headers.get("www-authenticate")], [403, null], "no way to sign in from there: the tokens would be for the other address");
+      assert.deepEqual([status, headers.get("www-authenticate")], [410, null], "no way to sign in from there: the tokens would be for the other address");
       assert.equal(body.error.message, `Signing in does not work at this address. Open ${SITE}, go to Settings, My account, and copy the address shown under "Connect AI apps".`);
     }
     assert.equal((await calls(`wd_${"x".repeat(43)}`, "tools/list", undefined, other)).status, 200, "an access token set up there earlier goes on working");
