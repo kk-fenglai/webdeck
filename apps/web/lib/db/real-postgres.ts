@@ -17,7 +17,12 @@ if (!server && process.env.CI) throw new Error("TEST_POSTGRES_URL is not set. Th
 export const skip = server ? false : "needs a real Postgres: set TEST_POSTGRES_URL (lib/db/real-postgres.ts says how)";
 
 const name = `test_${randomBytes(6).toString("hex")}`, url = new URL(server ?? "postgres://unused.invalid/none");
-const admin = async (command: string) => { const on = new Client({ connectionString: server }); await on.connect(); try { await on.query(command); } finally { await on.end(); } };
+/** Runs `run` on a connection to the server itself, outside the database of the tests. */
+async function onServer(run: (on: Client) => Promise<unknown>) {
+  const on = new Client({ connectionString: server });
+  await on.connect();
+  try { await run(on); } finally { await on.end(); }
+}
 url.pathname = `/${name}`;
 process.env.DATABASE_URL = url.href;
 
@@ -25,11 +30,16 @@ let pool: Pool | undefined;
 after(async () => {
   if (!pool) return;
   await Promise.all([pool.end(), (globalThis.__webdeck_db as unknown as { $client: Pool } | undefined)?.$client.end()]);
-  await admin(`drop database ${name} with (force)`);
+  await onServer(async (on) => {
+    // a pool says it has ended before its connections are closed, and dropping the database under one would fail the test file
+    const open = async () => (await on.query("select count(*)::int as n from pg_stat_activity where datname = $1", [name])).rows[0].n as number;
+    for (const end = Date.now() + 10_000; (await open()) && Date.now() < end;) await new Promise((r) => setTimeout(r, 10));
+    await on.query(`drop database ${name}`); // an error when something is still connected
+  });
 });
 /** Makes the database, with every migration applied. */
 export async function migrated() {
-  await admin(`create database ${name}`);
+  await onServer((on) => on.query(`create database ${name}`));
   pool = new Pool({ connectionString: url.href });
   await migrate(drizzle(pool), { migrationsFolder: fileURLToPath(new URL("../../drizzle", import.meta.url)) });
 }

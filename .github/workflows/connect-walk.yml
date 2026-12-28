@@ -1,77 +1,50 @@
-# Temporary: an AI app is let in by signing in (feat/login-connect), in three browsers. This branch is never merged. No secrets, no AI and no artifact.
+# Temporary: the tests on a real Postgres, many times (feat/login-connect). This branch is never merged. No secrets, no AI and no artifact.
 name: connect-walk
-
 on:
   push:
     branches: [walk/login-connect]
-
 permissions:
   contents: read
-
 concurrency:
   group: connect-walk
   cancel-in-progress: true
-
 jobs:
-  walk:
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 12
+  repeat:
+    runs-on: ubuntu-24.04-arm # finishes sooner than the x64 runner and costs less per minute
+    timeout-minutes: 10
     services:
+      # For the tests that need several connections at once (apps/web/lib/db/real-postgres.ts). About ten seconds to start and stop.
       postgres:
         image: postgres:17-alpine
-        env: { POSTGRES_USER: walk, POSTGRES_PASSWORD: walk, POSTGRES_DB: walk }
+        env: { POSTGRES_USER: test, POSTGRES_PASSWORD: test, POSTGRES_DB: test }
         ports: ["5432:5432"]
-        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
+        options: --health-cmd "pg_isready -U test" --health-interval 2s --health-timeout 3s --health-retries 20
     env:
-      TZ: UTC
       NEXT_TELEMETRY_DISABLED: 1
-      TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
-      DATABASE_URL: postgres://walk:walk@127.0.0.1:5432/walk
-      AUTH_SECRET: only-for-this-test
-      AUTH_URL: http://localhost:3000
-      NEXT_PUBLIC_APP_URL: http://localhost:3000
-      INSPECTOR_DIR: /tmp/inspector
+      NODE_COMPILE_CACHE: /tmp/node-compile-cache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2 # the parent too: the slides step asks what changed
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: npm
-      - run: npm ci --no-audit --no-fund
-      - name: browsers, Inspector, Claude Code and server
-        run: |
-          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium firefox webkit) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
-          (npm install -g --no-audit --no-fund @anthropic-ai/claude-code@2.1.358) > "$RUNNER_TEMP/tools.txt" 2>&1 & tools=$!
-          (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
-          node packages/deck/scripts/gen-runtime.mjs
-          (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
-          wait $browser || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
-          wait $tools || { tail -20 "$RUNNER_TEMP/tools.txt"; exit 1; }
-          (cd apps/web && nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
-          curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
-          curl -s http://localhost:3000/.well-known/oauth-protected-resource/api/mcp; echo
-          curl -s http://localhost:3000/.well-known/oauth-authorization-server; echo
-          curl -s -o /dev/null -D - http://localhost:3000/connect | grep -i -E "^(HTTP|content-security|x-frame|referrer|cache-control)"
-      - name: the settings, the browsers at the same time
-        run: |
-          for e in chromium firefox webkit; do timeout -k 5 150 node --import tsx scripts/connect-walk/settings.mts $e 2>&1 & pids="$pids $!"; done
-          for p in $pids; do wait $p || failed=1; done
-          exit ${failed:-0}
-      - name: the real Claude Code, with what the page copies
-        if: ${{ !cancelled() }}
-        run: timeout -k 5 170 node --import tsx scripts/connect-walk/copied.mts
-      - name: nothing secret in the server's log
-        if: ${{ always() }}
-        run: |
-          tail -n 40 "$RUNNER_TEMP"/next.txt || true
-          ! grep -E "(ac|at|rt)_[A-Za-z0-9_-]{20}|state=" "$RUNNER_TEMP"/next.txt
-      - name: screenshots
-        if: ${{ always() }}
-        run: cat /tmp/shots-*.txt 2> /dev/null || true
+      - id: install
+        run: npm ci --no-audit --no-fund
 
-  # The job of check.yml, as it stands in the branch.
+      - name: the tests at once, many times, on a busy machine
+        run: |
+          export TEST_POSTGRES_URL=postgres://test:test@127.0.0.1:5432/test TSX_TSCONFIG_PATH=apps/web/tsconfig.json
+          F=apps/web/lib/db/real-postgres.ts; cp $F /tmp/new.ts
+          (while :; do :; done) & (while :; do :; done) &
+          many() { red=0; for i in $(seq $1); do node --no-wasm-code-gc --import tsx --test apps/web/lib/connect/at-once.test.ts > /tmp/o.txt 2>&1 || { red=$((red+1)); grep -m1 -oE "terminating connection|error: database.*" /tmp/o.txt; }; done; echo "$2: $red of $1 red"; }
+          cp scripts/connect-walk/old-real-postgres.txt $F; many 25 "old clean-up"
+          cp /tmp/new.ts $F; many 40 "new clean-up"; bad=$red
+          sed -i 's/connectionId))\.for("update")/connectionId))/' apps/web/lib/connect/connections.ts; many 10 "without the lock"
+          kill %1 %2; [ $bad = 0 ] && [ $red = 10 ]
+
   check:
     runs-on: ubuntu-24.04-arm # finishes sooner than the x64 runner and costs less per minute
     timeout-minutes: 10
