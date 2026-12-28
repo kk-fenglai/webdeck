@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { notifyChannels } from "@/lib/db/schema";
 import { liveTokens } from "@/lib/api-auth";
+import { liveConnections } from "@/lib/connect/connections";
 import { isPersonal } from "@/lib/spaces";
 import { currentUser, requireMembership } from "@/lib/tenant";
 import { PASSWORD_MIN } from "@/lib/password";
@@ -57,7 +58,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const pwError = sp.pw === "wait" ? waits : sp.pw === "wrong" ? t("当前密码不正确。") : sp.pw === "short" ? t("新密码至少 {n} 位。", { n: PASSWORD_MIN }) : sp.pw === "mismatch" ? t("两次输入的新密码不一致。") : null;
   const emailNote = sp.em === "wait" ? waits : sp.em && EMAIL_NOTES[sp.em] ? t(EMAIL_NOTES[sp.em]) : null;
   const tested = testNote(sp.test, lang, t);
-  const tokens = await liveTokens(m.user.id);
+  const [tokens, apps] = await Promise.all([liveTokens(m.user.id), liveConnections(m.user.id)]);
   const channels = await db.select().from(notifyChannels).where(eq(notifyChannels.orgId, m.org.id));
   const emailOn = mailAlertsOn(channels, m.user.id);
   const myImages = await imagesThisMonth(m.org.id, m.user.id);
@@ -136,7 +137,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
             <DialogButton label={t(hasPassword ? "修改" : "设置")} title={t(hasPassword ? "修改密码" : "设置密码")} defaultOpen={Boolean(pwError) || sp.pw === "none"}>
               {hasPassword ? (
                 <form action={setPassword} className="space-y-5">
-                  <p className="text-[13px] leading-[1.5] text-muted">{t("保存后，其他设备都要重新登录，这台设备不用。")}</p>
+                  <p className="text-[13px] leading-[1.5] text-muted">{t("保存后，其他设备都要重新登录，这台设备不用。登录连接的 AI 应用也要重新连接。")}</p>
                   {pwError && <p className="note-warn">{pwError}</p>}
                   <div>
                     <Field label={t("当前密码")}><input name="current" type="password" className="input" autoComplete="current-password" required autoFocus /></Field>
@@ -149,7 +150,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
                 </form>
               ) : (
                 <div className="space-y-5">
-                  <p className="text-[13px] leading-[1.5] text-muted">{t("为了确认是你本人，我们会把一个链接发到 {email}。打开链接就能设置密码。保存后，其他设备都要重新登录。", { email: m.user.email })}</p>
+                  <p className="text-[13px] leading-[1.5] text-muted">{t("为了确认是你本人，我们会把一个链接发到 {email}。打开链接就能设置密码。保存后，其他设备都要重新登录，登录连接的 AI 应用也要重新连接。", { email: m.user.email })}</p>
                   <PasswordLinkForm />
                 </div>
               )}
@@ -188,7 +189,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
           </SettingsRow>
         </SettingsSection>
 
-        <ApiTokens space={space} endpoint={appUrl("/api/mcp")} tokens={tokens.filter((k) => k.orgId === space).map((k) => ({ id: k.id, name: k.name, prefix: k.prefix, createdAt: fmtDate(k.createdAt), lastUsedAt: k.lastUsedAt ? fmtDate(k.lastUsedAt) : null }))} />
+        <ApiTokens apps={apps.map((a) => ({ id: a.id, app: a.app, space: a.space, createdAt: fmtDate(a.createdAt, false), lastUsedAt: a.lastUsedAt ? fmtDate(a.lastUsedAt) : null }))} space={space} endpoint={appUrl("/api/mcp")} tokens={tokens.filter((k) => k.orgId === space).map((k) => ({ id: k.id, name: k.name, prefix: k.prefix, createdAt: fmtDate(k.createdAt), lastUsedAt: k.lastUsedAt ? fmtDate(k.lastUsedAt) : null }))} />
       </div>
     </InSpace>
   );
