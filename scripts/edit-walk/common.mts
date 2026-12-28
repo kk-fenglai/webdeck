@@ -37,6 +37,8 @@ export async function company(tag: string, lang: Lang) {
     return {
       id: deckId, path: `/pages/${deckId}`,
       html: async () => (await db.select({ html: deckVersions.html }).from(decks).innerJoin(deckVersions, eq(deckVersions.id, decks.currentVersionId)).where(eq(decks.id, deckId)))[0].html,
+      /** Bob saves the page from elsewhere. */
+      other: async (next: string) => { await createPageVersion(await read(), next, id("bob"), "bob", null); },
       versions: async () => (await db.select({ version: deckVersions.version, note: deckVersions.note }).from(deckVersions).where(eq(deckVersions.deckId, deckId)).orderBy(deckVersions.version)).map((v) => `${v.version} ${v.note}`),
       asked: async () => (await db.select().from(generations).where(eq(generations.deckId, deckId))).length,
       slug: async () => (await db.select().from(publications).where(eq(publications.deckId, deckId)))[0]?.slug,

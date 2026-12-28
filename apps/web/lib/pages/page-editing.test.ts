@@ -8,8 +8,9 @@ import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import { db } from "../db";
 import { deckVersions, decks, members, orgs, users } from "../db/schema";
-import { createPageVersion } from "../publish";
+import { createPageVersion, savePageText } from "../publish";
 import { translate } from "../i18n/core";
+import { SLOW_STEP_MS } from "@/components/turn-status";
 import { acquireLock } from "./lock";
 import { NO_EDIT_ON_PHONE } from "./phone";
 import { markRuns } from "./text-runs";
@@ -300,25 +301,136 @@ test("back while typing: the words are saved, and nothing is said about them whe
   assert.equal([...s.tab.session.items.keys()].join(), "", "nothing is kept that is stored");
 });
 
+/** Runs while the database answers nobody; `letGo` lets it answer again. */
+async function withoutAnswers(run: (letGo: () => Promise<void>) => Promise<void>) {
+  let open = () => {};
+  const held = db.transaction(() => new Promise<void>((r) => { open = r; }));
+  const letGo = async () => { open(); await held; await wait(200); };
+  try { await run(letGo); } finally { await letGo(); await db.update(decks).set({ lockedBy: null, lockedUntil: null }); }
+}
+/** The studio gives up waiting after `ms` instead of 15 seconds. */
+async function impatient(ms: number, run: () => Promise<void>) {
+  const real = globalThis.setTimeout;
+  globalThis.setTimeout = ((f: () => void, after?: number, ...more: []) => real(f, after === SLOW_STEP_MS ? ms : after, ...more)) as typeof setTimeout;
+  try { await run(); } finally { globalThis.setTimeout = real; }
+}
+const typedAndLeft = async (refused: boolean) => {
+  const s = await opens();
+  await s.click(0, "Company party");
+  await s.type("Company evening");
+  if (refused) await acquireLock("d1", "u2", { renew: false });
+  return s;
+};
+
 test("gone and back before the save has its answer: the page is not read before it, and the words are not said to be missing, unless it is refused", async () => {
   for (const refused of [false, true]) {
-    const s = await opens();
-    await s.click(0, "Company party");
-    await s.type("Company evening");
-    if (refused) await acquireLock("d1", "u2", { renew: false });
-    let letGo = () => {};
-    const held = db.transaction(() => new Promise<void>((r) => { letGo = r; }));
-    await actAs("u1", () => s.tab.leave());
-    await s.tab.reload();
-    assert.equal(s.tab.frames().length, 0, "the save may take the place of the version the preview would ask for");
-    await s.does(async () => { letGo(); await held; await wait(200); });
+    const s = await typedAndLeft(refused);
+    await withoutAnswers(async (letGo) => {
+      await actAs("u1", () => s.tab.leave());
+      await s.tab.reload();
+      assert.equal(s.tab.frames().length, 0, "the save may take the place of the version the preview would ask for");
+      assert.match(s.tab.text()!, /Saving…/);
+      await s.does(letGo);
+    });
     s.laidOut();
     await s.loads();
     if (refused) assert.match(s.tab.text()!, /Bob is having the AI edit this page.*Your text: Company evening/);
     else assert.doesNotMatch(s.tab.text()!, /Your text/);
     assert.equal(await s.html(), refused ? HTML : HTML.replace("Company party", "Company evening"));
-    await db.update(decks).set({ lockedBy: null, lockedUntil: null });
   }
+});
+
+const PUBLISH = "PUBLISH FORM";
+test("Publish while a save is on its way, here or from before the person was elsewhere, waits for it: the new words, or the notice", async () => {
+  for (const away of [false, true]) for (const refused of [false, true]) {
+    const s = await typedAndLeft(refused), at = `${away ? "away" : "here"}, ${refused ? "refused" : "saved"}`;
+    await withoutAnswers(async (letGo) => {
+      if (away) { await actAs("u1", () => s.tab.leave()); await s.tab.reload(); }
+      const publish = () => (s.tab.button("Publish").props.onClick as () => void)();
+      await actAs("u1", () => s.tab.does(() => { publish(); publish(); }));
+      assert.equal(s.tab.window(), null, at);
+      assert.ok(s.tab.disabled("Publish"), `${at}: a third press does nothing`);
+      assert.match(s.tab.text()!, /Saving…/, at);
+      await s.does(letGo);
+    });
+    if (away && refused) { s.laidOut(); assert.equal(s.tab.window(), null, `${at}: the preview has not said yet what the page reads`); await s.loads(); }
+    assert.equal(await s.html(), refused ? HTML : HTML.replace("Company party", "Company evening"), at);
+    assert.equal(s.tab.window() !== null, !refused, at);
+    assert.equal(s.tab.text()!.split(PUBLISH).length, refused ? 1 : 2, `${at}: one window`);
+    if (refused) assert.match(s.tab.text()!, /Some of your text is not saved yet.*Your text: Company evening/, at);
+    assert.ok(!s.tab.disabled("Publish"), at);
+  }
+});
+
+test("the AI is not asked either before the save that was on its way is known to be there", async () => {
+  for (const refused of [false, true]) {
+    const s = await typedAndLeft(refused);
+    await withoutAnswers(async (letGo) => {
+      await actAs("u1", () => s.tab.leave());
+      await s.tab.reload();
+      await actAs("u1", async () => { await s.tab.type("Make it blue"); await s.tab.send(); });
+      assert.equal(s.tab.requests.length, 0);
+      await s.does(letGo);
+    });
+    if (refused) { s.laidOut(); await s.loads(); }
+    assert.equal(s.tab.requests.length, refused ? 0 : 1);
+    if (refused) assert.equal(s.tab.box(), "Make it blue");
+  }
+});
+
+test("no answer at all: after the limit the notice has the words, the preview is there, and publishing goes on after Discard", async () => {
+  for (const away of [false, true]) await impatient(80, async () => {
+    const s = await typedAndLeft(false);
+    await withoutAnswers(async () => {
+      if (away) { await actAs("u1", () => s.tab.leave()); await s.tab.reload(); }
+      await actAs("u1", () => s.tab.does(() => (s.tab.button("Publish").props.onClick as () => void)()));
+      assert.equal(s.tab.window(), null);
+      await s.tab.does(() => wait(400));
+      assert.equal(s.tab.frames().length, 1);
+      assert.match(s.tab.text()!, /Some of your text is not saved yet.*This could not be saved.*Your text: Company evening/);
+      assert.equal(s.tab.window(), null);
+      s.tab.button("Copy");
+      await s.tab.does(() => (s.tab.button("Discard").props.onClick as () => void)());
+      await s.tab.does(() => (s.tab.button("Publish").props.onClick as () => void)());
+      assert.notEqual(s.tab.window(), null);
+    });
+  });
+});
+
+const row = (name: string, share: string) => `<tr><td>${name}</td><td>${share}</td></tr>`;
+const table = (...rows: string[]) => `<!doctype html><html lang="en"><head><title>Party</title></head><body><h1>Share</h1><table><tbody>${rows.join("")}</tbody></table></body></html>`;
+test("a row was added above meanwhile: Retry does not write the number into another row, at once as after having been away", async () => {
+  for (const away of [false, true]) for (const [mine, then, goes] of [["10%", null, "nowhere"], ["12%", table(row("North", "10%"), row("East", "10%"), row("South", "25%")), "home"]] as const) {
+    const s = await opens({ html: table(row("East", "10%"), row("South", mine)) });
+    await s.click(4, mine);
+    await s.type("25%");
+    const [d] = await db.select().from(decks), theirs = table(row("North", "10%"), row("East", "10%"), row("South", mine));
+    const { versionId } = await createPageVersion(d, theirs, "u2", "AI", d.currentVersionId);
+    s.tab.project.versionId = versionId;
+    await s.pressElsewhere();
+    if (away) { await s.leaves(); await s.comesBack(); } else await s.loads();
+    assert.match(s.tab.text()!, /Your text: 25%/);
+    await s.press("retry");
+    assert.equal(await s.html(), then ?? theirs, `${goes}, ${away}`);
+    if (goes === "home") { assert.doesNotMatch(s.tab.text()!, /Your text/); continue; }
+    assert.match(s.tab.text()!, /The original text is no longer there.*Your text: 25%/);
+    s.tab.button("Copy");
+    await s.press("Discard");
+    assert.doesNotMatch(s.tab.text()!, /Your text/);
+  }
+});
+
+test("another version is shown while somebody types: the words are not saved into what has that number now", async () => {
+  const s = await opens({ html: table(row("East", "10%"), row("South", "10%")) });
+  await s.click(4, "10%");
+  await s.type("25%");
+  const [d] = await db.select().from(decks), theirs = table(row("North", "10%"), row("East", "10%"), row("South", "10%"));
+  s.tab.project.versionId = (await createPageVersion(d, theirs, "u2", "AI", d.currentVersionId)).versionId;
+  await s.loads();
+  await s.pressElsewhere();
+  assert.equal(await s.html(), theirs);
+  assert.match(s.tab.text()!, /Your text: 25%/);
+  assert.ok(!s.box());
 });
 
 test("words not saved are there again after the person was elsewhere, with the reason, for them alone", async () => {
@@ -363,9 +475,14 @@ test("the tab is gone in the middle of a save: words that arrived are not said t
     const s = await opens();
     await s.click(0, "Company party");
     await s.type("Company evening");
-    const kept = [...s.tab.session.items];
+    let kept = [...s.tab.session.items];
     assert.match(String(kept), /Company evening/, "kept as they are typed");
-    if (arrived) await s.key("Enter"); else await s.key("Escape");
+    if (arrived) await withoutAnswers(async (letGo) => {
+      await actAs("u1", () => s.tab.does(() => (s.box()!.props as { onKeyDown(e: object): void }).onKeyDown({ key: "Enter", nativeEvent: {}, preventDefault() {}, stopPropagation() {} })));
+      kept = [...s.tab.session.items];
+      await s.does(letGo);
+    });
+    else await s.key("Escape");
     assert.equal(s.tab.session.items.size, 0);
     await s.leaves();
     kept.forEach(([k, v]) => s.tab.session.setItem(k, v));
@@ -394,4 +511,26 @@ test("with words not saved, neither the window to publish opens nor does the AI 
   assert.doesNotMatch(s.tab.text()!, /Some of your text is not saved yet/);
   await s.press("Publish");
   assert.notEqual(s.tab.window(), null);
+});
+
+test("Undo after a row was added above, by a colleague or by the same person in another tab, writes into no other row", async () => {
+  const before = table(row("East", "10%"), row("South", "10%")), mine = table(row("East", "10%"), row("South", "25%"));
+  for (const other of ["a colleague", "another tab"]) {
+    const s = await opens({ html: before });
+    await s.click(4, "10%");
+    await s.type("25%");
+    await s.key("Enter");
+    assert.equal(await s.html(), mine);
+    const [d] = await db.select().from(decks);
+    const theirs = other === "another tab" ? mine.replace("<td>East<", "<td>North<") : table(row("North", "25%"), row("East", "25%"), row("South", "25%"));
+    const { versionId } = other === "another tab" ? await savePageText("d1", "u1", { base: d.currentVersionId!, run: 1, was: "East", text: "North" }) : await createPageVersion(d, theirs, "u2", "AI", d.currentVersionId);
+    s.tab.project.versionId = versionId;
+    await s.press("Undo");
+    assert.equal(await s.html(), theirs, other);
+    assert.match(s.tab.text()!, /Your text: 10%/, `${other}: said, not lost`);
+    await s.loads();
+    assert.ok(s.tab.disabled("Undo"), "what was done to the page before is no step in this one");
+    await s.press("retry");
+    assert.equal(await s.html(), other === "another tab" ? theirs.replace("25%", "10%") : theirs, `${other}: back only where it is certain`);
+  }
 });

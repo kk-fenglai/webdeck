@@ -1,5 +1,5 @@
 import { readMessage } from "./i18n/errors";
-import type { Unsaved } from "./pages/text-edits";
+import type { Place, Unsaved } from "./pages/text-edits";
 
 /**
  * What someone entered in a studio that the server does not have yet, kept in this tab: it survives a reload, going back
@@ -46,11 +46,19 @@ export function readUnsentText(value: unknown): UnsentText | null {
   return { text: v.text, base: v.base, mark: v.mark, changedAt: v.changedAt, sent: Array.isArray(v.sent) ? v.sent.filter((s) => typeof s === "string") : [] };
 }
 
+const isPlace = (v: unknown): v is Place => {
+  const p = v as Partial<Place> | null | undefined, side = (v: unknown) => Array.isArray(v) && v.length > 0 && v.every((t) => t === null || typeof t === "string");
+  return !!p && typeof p.once === "boolean" && side(p.before) && side(p.after) && typeof p.of === "number";
+};
 /** Words of a free page the server does not have. */
 export function readUnsentWords(value: unknown): Unsaved[] | null {
   if (!Array.isArray(value)) return null;
   const words = (value as Partial<Unsaved>[]).filter((v): v is Unsaved => !!v && Number.isInteger(v.run) && Array.isArray(v.siblings) && v.siblings.every(Number.isInteger) && typeof v.was === "string" && typeof v.text === "string");
-  return words.map(({ run, siblings, was, text, why }) => ({ run, siblings, was, text, why: readMessage(why) }));
+  // without a version, as older entries are, `run` counts for nothing
+  return words.map(({ version, run, siblings, was, text, why, place, reads }) => ({
+    version: typeof version === "string" ? version : null, run, siblings, was, text, why: readMessage(why),
+    place: isPlace(place) ? place : undefined, reads: typeof reads === "string" ? reads : undefined,
+  }));
 }
 
 /** A request on its way: `after` is the last message the server had before it, `files` the ids it was sent with. */

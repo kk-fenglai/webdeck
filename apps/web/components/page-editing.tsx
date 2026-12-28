@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { Undo2 } from "lucide-react";
 import { ContentFrame } from "@/components/content-frame";
 import { useLang, useT } from "@/components/i18n";
+import { SLOW_STEP_MS } from "@/components/turn-status";
 import { editPageText } from "@/app/(admin)/pages/actions";
 import { msg, sentence } from "@/lib/i18n/errors";
 import { NO_EDIT_ON_PHONE, onPhone } from "@/lib/pages/phone";
@@ -17,6 +18,8 @@ type Words = Spot & { run: number };
 type Box = Words & { id: number; text: string; room: { width: number; height: number } };
 /** `drawn`: words that a script of the page wrote, or whose place in its source is not certain. `first`: words not saved have to be dealt with before what the person asked for. */
 type Notice = "phone" | "drawn" | "empty" | "interrupted" | "first";
+/** Why words are kept instead of saved: typing was interrupted, the studio was left in the middle of a word, another version of the page came. */
+const KEPT = { keep: msg("text.save"), leave: msg("text.left"), stale: msg("page.stale") };
 type Point = { x: number; y: number };
 
 /** So often the page may take the keyboard away from the box, each time within the span of the time before, until editing stops. */
@@ -59,7 +62,9 @@ export function usePageEditing(o: {
   const [stopped, setStopped] = useState(false);
   const [mac, setMac] = useState(false);
   const [early, setEarly] = useState(() => onTheirWay.has(`${o.me}:${o.deckId}`));
-  const active = o.canEdit && !o.off && !stopped;
+  /** How many wait for all to be saved: until then nothing more is typed. */
+  const [held, setHeld] = useState(0);
+  const active = o.canEdit && !o.off && !stopped && !held;
 
   const latest = useRef({ ...o, active, box });
   const openNow = useRef<Box | null>(null), boxes = useRef(0), composing = useRef(false), interruptions = useRef<number[]>([]), shownPage = useRef<Document | null>(null);
@@ -76,7 +81,7 @@ export function usePageEditing(o: {
     changed: () => { remember.current(); redraw((n) => n + 1); },
     stored: (versionId, last) => latest.current.onStored(versionId, last),
     refused: () => latest.current.onRefused(),
-  }));
+  }, SLOW_STEP_MS));
 
   // The preview is loaded again only for a version that did not come from here, and not while somebody types or a save is on its way.
   const [frameVersion, setFrameVersion] = useState(o.versionId);
@@ -93,7 +98,7 @@ export function usePageEditing(o: {
   }, []);
 
   /** Ends typing. What an input method still composes is in the box by the time it has lost the caret. */
-  const close = useCallback((then: "save" | "discard" | "keep" | "leave") => {
+  const close = useCallback((then: "save" | "discard" | keyof typeof KEPT) => {
     const b = openNow.current, el = area.current;
     if (!b) return;
     openNow.current = null;
@@ -101,7 +106,7 @@ export function usePageEditing(o: {
     const text = el?.value ?? typed.current;
     composing.current = false;
     setBox(null);
-    if (then === "keep" || then === "leave") edits.keep(b.run, b.siblings, text, msg(then === "leave" ? "text.left" : "text.save"));
+    if (then !== "save" && then !== "discard") edits.keep(b.run, b.siblings, text, KEPT[then]);
     else if (then === "save" && !edits.change(b.run, b.siblings, text)) setNotice("empty");
     remember.current();
   }, [edits]);
@@ -127,12 +132,16 @@ export function usePageEditing(o: {
   // Whatever the server does not have is kept in this tab, from the first letter on; leaving saves what it can. The words
   // come back when the preview has said what the page reads by now.
   const { deckId, me, canEdit } = o;
-  const catchUp = useRef(() => {});
+  const catchUp = useRef(() => {}), caughtUp = useRef<(() => void)[]>([]);
+  /** Words from earlier are in this tab, and the preview has not said yet what the page reads. */
+  const behind = useRef<() => boolean>(() => false);
   useEffect(() => {
     const key = `${me}:${deckId}`, store = () => sessionStorage;
     void Promise.resolve(onTheirWay.get(key)).then(() => setEarly(false));
     if (!canEdit) return;
     let known = false;
+    const kept = () => readUnsent(store, me, deckId, "page-text", readUnsentWords) ?? [];
+    behind.current = () => !known && kept().length > 0;
     remember.current = () => {
       if (!known) return;
       const b = openNow.current, left = edits.left(b ? { ...b, typed: typed.current } : undefined);
@@ -141,7 +150,8 @@ export function usePageEditing(o: {
     catchUp.current = () => {
       if (known) return;
       known = true;
-      edits.bringBack(readUnsent(store, me, deckId, "page-text", readUnsentWords) ?? []);
+      edits.bringBack(kept());
+      caughtUp.current.splice(0).forEach((go) => go());
     };
     return () => {
       close(composing.current ? "leave" : "save");
@@ -166,6 +176,9 @@ export function usePageEditing(o: {
           const { version, texts } = JSON.parse(page.getElementById(TEXTS_ID)?.textContent || "{}") as { version?: string; texts?: string[] };
           if (version && texts) {
             const known = version === now.versionId || edits.own(version);
+            // what the pointer is on, and what is being typed, belong to the page that was there before
+            setHover(null);
+            if (version !== edits.base) close("stale");
             edits.loaded(version, texts);
             catchUp.current();
             if (!known) now.onOther(version);
@@ -191,7 +204,7 @@ export function usePageEditing(o: {
     // it may have been ready before anybody listened here
     tellPage({ type: "wd:hello" });
     return () => window.removeEventListener("message", hear);
-  }, [o.canEdit, edits, open, tellPage]);
+  }, [o.canEdit, edits, open, close, tellPage]);
 
   const saveOpen = useCallback(() => {
     const b = openNow.current, el = area.current;
@@ -216,7 +229,7 @@ export function usePageEditing(o: {
     });
   };
 
-  const { waiting } = edits, unsaved = edits.unsaved.length;
+  const { waiting } = edits, saving = waiting > 0 || early, unsaved = edits.unsaved.length;
   useEffect(() => {
     const pressed = (e: MouseEvent) => { if (openNow.current && !stage.current?.contains(e.target as Node)) close("save"); };
     const undoKey = (e: KeyboardEvent) => {
@@ -285,7 +298,8 @@ export function usePageEditing(o: {
   const shown = notice === "first" && !unsaved ? null : notice;
   const preview = (ask: () => void) => (
     <div ref={stage} className="relative size-full overflow-hidden rounded-2xl bg-background">
-      {!early && <ContentFrame ref={frame} src={`/api/decks/${o.deckId}/preview?v=${frameVersion}`} title={o.title} className="block size-full border-0" />}
+      {early ? <p role="status" className="p-8 text-center text-sm text-muted">{t("保存中…")}</p>
+        : <ContentFrame ref={frame} src={`/api/decks/${o.deckId}/preview?v=${frameVersion}`} title={o.title} className="block size-full border-0" />}
       {box && <div data-edit-around className="absolute inset-0" onMouseDown={pressBeside} onMouseMove={(e) => tellPage({ type: "wd:look", ...at(e) })} />}
       {active && hover && (
         <div data-edit-words onMouseLeave={() => setHover(null)}>
@@ -325,7 +339,7 @@ export function usePageEditing(o: {
               </span>
             </div>
           )}
-          {edits.unsaved.map((u, i) => <NotSaved key={i} entry={u} retry={() => edits.retry(u)} drop={() => edits.drop(u)} off={!o.canEdit || o.off} />)}
+          {edits.unsaved.map((u, i) => <NotSaved key={i} entry={u} retry={() => edits.retry(u)} drop={() => edits.drop(u)} off={!o.canEdit || o.off || held > 0 || edits.base === null} />)}
         </div>
       )}
     </div>
@@ -333,7 +347,7 @@ export function usePageEditing(o: {
 
   const controls = o.canEdit && o.versionId !== null && (
     <>
-      {(waiting > 0 || unsaved > 0 || edits.saved) && <span role="status" className="text-xs text-muted max-sm:hidden">{t(waiting ? "保存中…" : unsaved ? "还没保存" : "已保存")}</span>}
+      {(saving || unsaved > 0 || edits.saved) && <span role="status" className="text-xs text-muted max-sm:hidden">{t(saving ? "保存中…" : unsaved ? "还没保存" : "已保存")}</span>}
       <button type="button" disabled={!active || !edits.canUndo} onClick={() => edits.undo()} className="btn-ghost h-9 gap-1.5 px-3 max-sm:hidden"><Undo2 size={16} /><span>{t("撤销@edit")}</span></button>
     </>
   );
@@ -347,10 +361,22 @@ export function usePageEditing(o: {
     saving: () => edits.waiting > 0,
     /** Resolves when all that was typed is saved, or known not to be. */
     settled: () => { close("save"); return edits.settled(); },
-    /** The same, and whether all of it is saved. If not, the notice over the preview says that this comes first. */
+    /** Somebody waits for `allSaved`. */
+    held: held > 0,
+    /**
+     * The same, and whether all of it is saved, what was typed before the studio was opened again included. If not, the
+     * notice over the preview says that this comes first. Each save gives up by itself, and so does the wait for the preview.
+     */
     allSaved: async () => {
+      setHeld((n) => n + 1);
       close("save");
+      await onTheirWay.get(`${o.me}:${o.deckId}`);
+      if (behind.current()) {
+        await new Promise<void>((go) => { caughtUp.current.push(go); setTimeout(go, SLOW_STEP_MS); });
+        catchUp.current();
+      }
       await edits.settled();
+      setHeld((n) => n - 1);
       if (edits.unsaved.length) setNotice("first");
       return !edits.unsaved.length;
     },
@@ -358,19 +384,18 @@ export function usePageEditing(o: {
 }
 
 /** Words the server did not take, with the reason. They stay until the person has done something with them. */
-function NotSaved({ entry, retry, drop, off }: { entry: Unsaved; retry: () => boolean; drop: () => void; off: boolean }) {
+function NotSaved({ entry, retry, drop, off }: { entry: Unsaved; retry: () => void; drop: () => void; off: boolean }) {
   const t = useT();
   const { lang } = useLang();
-  const [moved, setMoved] = useState(false);
   const [copied, setCopied] = useState(false);
   return (
     <div role="alert" className="note flex flex-wrap items-center gap-x-3 gap-y-2 border border-line bg-background">
       <span className="min-w-40 flex-1 break-words">
-        <span className="font-semibold">{moved ? t("原来的字已经不在了，放不回去。请复制你的字，再找地方改。") : sentence(lang, entry.why)}</span>
+        <span className="font-semibold">{entry.gone ? t("原来的字已经不在了，放不回去。请复制你的字，再找地方改。") : sentence(lang, entry.why)}</span>
         <span className="block select-text text-muted">{t("你的字：{text}", { text: entry.text })}</span>
       </span>
       <span className="flex flex-wrap gap-x-3 gap-y-2">
-        {!moved && <button type="button" disabled={off} className="btn-ghost h-8 shrink-0 px-3" onClick={() => setMoved(!retry())}>{t("重试")}</button>}
+        {!entry.gone && <button type="button" disabled={off} className="btn-ghost h-8 shrink-0 px-3" onClick={retry}>{t("重试")}</button>}
         <button type="button" className="btn-ghost h-8 shrink-0 px-3" onClick={() => void navigator.clipboard.writeText(entry.text).then(() => setCopied(true), () => {})}>{t(copied ? "已复制" : "复制")}</button>
         <button type="button" className="btn-ghost h-8 shrink-0 px-3" onClick={drop}>{t("不要了")}</button>
       </span>
