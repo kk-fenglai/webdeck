@@ -587,6 +587,7 @@ export function SlidesStudio(props: StudioProps) {
   /** On what is grey because there is nothing to show yet. */
   const whyNot = hasContent ? undefined : t("还没有内容。");
   const outdated = !!props.publication && (props.publication.outdated || markdown !== props.markdown || editedOver === props.data);
+  const notNow = !hasContent && !props.publication ? t("还没有内容。") : generating ? heldBy ?? t("AI 正在写") : null;
   const publishLabel = t(outdated ? "发布更新" : props.publication ? "发布设置" : STUDIO_KINDS.slides.primary);
   const kind = STUDIO_KINDS.slides;
   const label = (key: string) => t(kind.more.find((m) => m.key === key)?.label ?? key);
@@ -615,6 +616,7 @@ export function SlidesStudio(props: StudioProps) {
       )}
       <MoreMenu items={moreItems} />
       <ShareDialog deckId={deck.id} access={access}
+        link={{ url: props.publication?.url ?? null, expired: !!props.publication && props.liveVersion === null, notNow, onPublish: () => { setDialog(null); void openPublish(); } }}
         open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
       {!deck.departmentId ? null : submitted ? (
         <button type="button" disabled aria-label={t("已提交")} className="btn-ghost h-9 gap-1.5 px-3 max-sm:hidden">
@@ -630,7 +632,7 @@ export function SlidesStudio(props: StudioProps) {
         <Play size={16} /><span className="hidden sm:inline">{t("放映")}</span>
       </button>
       {props.slots && (
-        <button type="button" disabled={generating || opening || (!hasContent && !props.publication)} title={props.publication ? undefined : whyNot} onClick={() => void openPublish()} aria-label={publishLabel} className="btn-primary h-9 gap-1.5 px-3">
+        <button type="button" disabled={notNow !== null || opening} title={props.publication ? undefined : whyNot} onClick={() => void openPublish()} aria-label={publishLabel} className="btn-primary h-9 gap-1.5 px-3">
           <Send size={16} /><span className="hidden sm:inline">{publishLabel}</span>
         </button>
       )}

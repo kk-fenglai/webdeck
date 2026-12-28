@@ -55,6 +55,8 @@ class Node {
   showModal() { this.open = true; }
   close() { this.open = false; this.props.onClose?.({ target: this, currentTarget: this }); }
   get props(): Props { return (Object.entries(this).find(([k]) => k.startsWith("__reactProps$"))?.[1] ?? {}) as Props; }
+  /** Of a select. */
+  get options(): Node[] { return this.all().filter((n) => n.tagName === "OPTION"); }
   all(): Node[] { return [this, ...this.childNodes.flatMap((n) => n.all())]; }
 }
 const textNode = (text: string, doc: unknown) => Object.assign(new Node("#text", doc), { nodeType: 3, data: text });
@@ -65,7 +67,7 @@ const store = () => {
 };
 
 /** What the server has of the project; a test changes it as a colleague, or a turn, would. */
-export type Project = { markdown: string; changedAt: string; messages: StudioMessage[]; files: Record<string, string>; published: boolean; versionId: string | null; versions: VersionRow[]; data: object };
+export type Project = { markdown: string; changedAt: string; messages: StudioMessage[]; files: Record<string, string>; published: boolean; expired?: boolean; versionId: string | null; versions: VersionRow[]; data: object };
 type Said = { event: string; data: unknown };
 /** The chat route's answer to one request: an error status, or the events of its stream. Never: the request is on its way. */
 export type Answer = { status: number; body?: unknown } | { events: Said[] } | "never" | "no connection";
@@ -130,13 +132,14 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     const key = `${reads} ${at} ${entries[at].read}`;
     if (key === propsOf) return props;
     propsOf = key;
-    const common = { messages: [...project.messages], files: { ...project.files }, internal: {}, me, access: ACCESS, watermark: null, initialQuery: Object.fromEntries(new URLSearchParams(entries[at].read)) };
+    const canEdit = ["edit", "manage"].includes(ACCESS.level);
+    const common = { messages: [...project.messages], files: { ...project.files }, internal: {}, me, access: ACCESS, watermark: null, liveVersion: project.published && !project.expired ? 1 : null, initialQuery: Object.fromEntries(new URLSearchParams(entries[at].read)) };
     props = kind === "slides"
       ? { ...common, deck: { id: "d1", space: "s", title: "报价", theme: "vault", lang: "zh-CN", period: "", departmentId: "dep", department: "", owner: "", submitted: false, customerName: "", customerCountry: "" },
         markdown: project.markdown, mark: markOf(project.markdown), changedAt: project.changedAt, themeCss: "", data: project.data, people: {}, brand: {}, versions: project.versions, currentVersion: null,
-        publication: project.published ? { url: "u", version: 1, outdated: false } : null, lock: { state: "free", versionId: null }, slots: { publish: "PUBLISH FORM", analytics: "READERS", languages: "LANGUAGES" }, error: null }
-      : { ...common, deck: { id: "d1", space: "s", title: "报价", departmentId: null, department: "", owner: "" }, versions: [], published: project.published ? { url: "u", version: 1 } : null,
-        lock: { state: "free", versionId: project.versionId }, slots: { publish: "PUBLISH FORM", analytics: "READERS", answers: "ANSWERS" } };
+        publication: project.published && canEdit ? { url: "https://allpage.example/p/abc", version: 1, outdated: false } : null, lock: { state: "free", versionId: null }, slots: canEdit ? { publish: "PUBLISH FORM", analytics: "READERS", languages: "LANGUAGES" } : null, error: null }
+      : { ...common, deck: { id: "d1", space: "s", title: "报价", departmentId: null, department: "", owner: "" }, versions: [], published: project.published && canEdit ? { url: "https://allpage.example/p/abc", version: 1 } : null,
+        lock: { state: "free", versionId: project.versionId }, slots: canEdit ? { publish: "PUBLISH FORM", analytics: "READERS", answers: "ANSWERS" } : null };
     return props;
   };
   const client = await import("react-dom/client");
@@ -175,6 +178,8 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     /** The pictures in a button, and whether each is kept from people who hear the page. */
     icons: (name: string) => button(name).all().filter((n) => n.tagName === "svg").map((n) => ({ icon: /lucide-([a-z-]+)/.exec(String(n.getAttribute("class")))?.[1], hidden: n.getAttribute("aria-hidden") === "true" })),
     press: (name: string) => does(() => { const b = button(name); if (!b.props.disabled) b.props.onClick!(event(b)); }),
+    /** Presses a button of the window that is open: the bar above may have one of the same name. */
+    pressInWindow: (name: string) => does(() => { const b = find("a window", (n) => n.tagName === "DIALOG" && n.open).all().find((n) => n.tagName === "BUTTON" && named(n) === name); if (!b) throw new Error(`the window has no button "${name}"`); b.props.onClick!(event(b)); }),
     attach: (name: string) => does(() => { const i = find("the file field", (n) => n.tagName === "INPUT" && n.props.type === "file"); i.props.onChange!({ target: { files: [new File(["x"], name)], value: "" } }); }),
     uploaded: () => does(() => uploads.shift()!.done()),
     uploadFails: () => does(() => uploads.shift()!.fail()),

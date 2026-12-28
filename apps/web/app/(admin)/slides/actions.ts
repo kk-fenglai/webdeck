@@ -373,7 +373,8 @@ export async function deleteReport(deckId: string): Promise<ActionResult<null>> 
 export type Principal = { kind: "user" | "department" | "role"; id: string };
 export type Visibility = "inherit" | "private" | "org";
 export type ShareState = {
-  visibility: Visibility;
+  /** Null in a personal space with nobody else and no department: there is nobody to choose for. What everyone may see can still be taken back. */
+  visibility: Visibility | null;
   grants: { id: string; kind: Principal["kind"]; principalId: string; name: string; level: Level }[];
   inherited: InheritedRow[];
 };
@@ -383,15 +384,26 @@ const ROLE_NAMES: Record<"admin" | "rep", string> = { admin: "角色：管理员
 /** Collaborators and inherited access of a report or free page, for the share dialog. */
 export async function loadShare(deckId: string): Promise<ShareState> {
   const { m, deck } = await shared(deckId, "view");
-  return shareState(m.org.id, deck);
+  return shareState(m.org, deck);
 }
 
-async function shareState(orgId: string, deck: typeof decks.$inferSelect): Promise<ShareState> {
-  const [rows, [owner], [dept], space] = await Promise.all([
+async function hasOthers(org: Membership["org"]): Promise<boolean> {
+  if (!org.settings.personalOf) return true;
+  const [people, depts] = await Promise.all([
+    db.select({ id: members.id }).from(members).where(eq(members.orgId, org.id)).limit(2),
+    db.select({ id: departments.id }).from(departments).where(eq(departments.orgId, org.id)).limit(1),
+  ]);
+  return people.length > 1 || depts.length > 0;
+}
+
+async function shareState(org: Membership["org"], deck: typeof decks.$inferSelect): Promise<ShareState> {
+  const orgId = org.id;
+  const [rows, [owner], [dept], space, others] = await Promise.all([
     db.select().from(deckPermissions).where(eq(deckPermissions.deckId, deck.id)),
     db.select({ name: users.name, email: users.email }).from(users).where(eq(users.id, deck.ownerId)).limit(1),
     deck.departmentId ? db.select({ name: departments.name }).from(departments).where(eq(departments.id, deck.departmentId)).limit(1) : Promise.resolve([]),
     loadSpace(deck.departmentId),
+    hasOthers(org),
   ]);
   const userIds = rows.filter((r) => r.principalKind === "user").map((r) => r.principalId);
   const deptIds = rows.filter((r) => r.principalKind === "department").map((r) => r.principalId);
@@ -405,7 +417,7 @@ async function shareState(orgId: string, deck: typeof decks.$inferSelect): Promi
     "role:admin": ROLE_NAMES.admin, "role:rep": ROLE_NAMES.rep,
   };
   return {
-    visibility: deck.visibility,
+    visibility: others || deck.visibility === "org" ? deck.visibility : null,
     grants: rows.map((r) => ({ id: r.id, kind: r.principalKind, principalId: r.principalId, name: names[`${r.principalKind}:${r.principalId}`] ?? "—", level: r.level })),
     inherited: inheritedAccess({ visibility: deck.visibility, department: dept?.name ?? null, space, owner: owner?.name || owner?.email || "" }),
   };
@@ -451,7 +463,7 @@ export async function grant(deckId: string, principal: Principal, level: Level):
     await db.insert(deckPermissions).values({ deckId, principalKind: principal.kind, principalId: principal.id, level })
       .onConflictDoUpdate({ target: [deckPermissions.deckId, deckPermissions.principalKind, deckPermissions.principalId], set: { level } });
     revalidatePath("/home");
-    return shareState(m.org.id, deck);
+    return shareState(m.org, deck);
   });
 }
 
@@ -461,7 +473,7 @@ export async function revoke(deckId: string, permissionId: string): Promise<Acti
     const { m, deck } = await shared(deckId, "manage");
     await db.delete(deckPermissions).where(and(eq(deckPermissions.id, permissionId), eq(deckPermissions.deckId, deckId)));
     revalidatePath("/home");
-    return shareState(m.org.id, deck);
+    return shareState(m.org, deck);
   });
 }
 
@@ -472,6 +484,6 @@ export async function setVisibility(deckId: string, visibility: Visibility): Pro
     if (!["inherit", "private", "org"].includes(visibility)) throw new UserError(msg("share.visibility"));
     await db.update(decks).set({ visibility, updatedAt: new Date() }).where(eq(decks.id, deckId));
     revalidatePath("/home");
-    return shareState(m.org.id, { ...deck, visibility });
+    return shareState(m.org, { ...deck, visibility });
   });
 }
