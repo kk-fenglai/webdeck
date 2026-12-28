@@ -22,7 +22,7 @@ type Point = { x: number; y: number };
 /** So often the page may take the keyboard away from the box, each time within the span of the time before, until editing stops. */
 const MOST_INTERRUPTIONS = 3, INTERRUPTION_SPAN = 3000;
 
-/** Saves still on their way when a studio was left, by person and page: the one opened next waits for them, to know what became of the words. */
+/** Saves still on their way when a studio was left, by person and page. The one opened next loads its preview after them: a save takes the place of the version before it, and only then is it known what became of the words. */
 const onTheirWay = new Map<string, Promise<void>>();
 
 /** The box around the lines. */
@@ -58,9 +58,8 @@ export function usePageEditing(o: {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [stopped, setStopped] = useState(false);
   const [mac, setMac] = useState(false);
-  /** What was left behind in this tab earlier is known. */
-  const [caughtUp, setCaughtUp] = useState(false);
-  const active = o.canEdit && !o.off && !stopped && caughtUp;
+  const [early, setEarly] = useState(() => onTheirWay.has(`${o.me}:${o.deckId}`));
+  const active = o.canEdit && !o.off && !stopped;
 
   const latest = useRef({ ...o, active, box });
   const openNow = useRef<Box | null>(null), boxes = useRef(0), composing = useRef(false), interruptions = useRef<number[]>([]), shownPage = useRef<Document | null>(null);
@@ -130,27 +129,21 @@ export function usePageEditing(o: {
   const { deckId, me, canEdit } = o;
   const catchUp = useRef(() => {});
   useEffect(() => {
-    if (!canEdit) return;
     const key = `${me}:${deckId}`, store = () => sessionStorage;
-    let known = false, gone = false;
+    void Promise.resolve(onTheirWay.get(key)).then(() => setEarly(false));
+    if (!canEdit) return;
+    let known = false;
     remember.current = () => {
       if (!known) return;
       const b = openNow.current, left = edits.left(b ? { ...b, typed: typed.current } : undefined);
       keepUnsent(store, me, deckId, "page-text", left.length ? left : null);
     };
     catchUp.current = () => {
-      const now = () => {
-        if (known || gone) return;
-        known = true;
-        edits.bringBack(readUnsent(store, me, deckId, "page-text", readUnsentWords) ?? []);
-        setCaughtUp(true);
-      };
-      const before = onTheirWay.get(key);
-      // the preview may be from before those saves
-      if (before) void before.then(() => { now(); latest.current.onRefused(); }); else now();
+      if (known) return;
+      known = true;
+      edits.bringBack(readUnsent(store, me, deckId, "page-text", readUnsentWords) ?? []);
     };
     return () => {
-      gone = true;
       close(composing.current ? "leave" : "save");
       if (!edits.waiting) return;
       const rest = edits.settled();
@@ -292,7 +285,7 @@ export function usePageEditing(o: {
   const shown = notice === "first" && !unsaved ? null : notice;
   const preview = (ask: () => void) => (
     <div ref={stage} className="relative size-full overflow-hidden rounded-2xl bg-background">
-      <ContentFrame ref={frame} src={`/api/decks/${o.deckId}/preview?v=${frameVersion}`} title={o.title} className="block size-full border-0" />
+      {!early && <ContentFrame ref={frame} src={`/api/decks/${o.deckId}/preview?v=${frameVersion}`} title={o.title} className="block size-full border-0" />}
       {box && <div data-edit-around className="absolute inset-0" onMouseDown={pressBeside} onMouseMove={(e) => tellPage({ type: "wd:look", ...at(e) })} />}
       {active && hover && (
         <div data-edit-words onMouseLeave={() => setHover(null)}>

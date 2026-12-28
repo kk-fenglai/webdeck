@@ -52,9 +52,9 @@ async function opens({ device = COMPUTER, me = "u1", html = HTML } = {}) {
   laidOut();
   const told: Record<string, unknown>[] = [], inner = { postMessage: (m: Record<string, unknown>) => told.push(m) };
   /** The preview is loaded with what is stored now. */
-  const loads = async (read?: { id: string; html: string }) => {
-    const { currentVersionId } = read ? { currentVersionId: read.id } : (await db.select().from(decks))[0];
-    const v = read ?? (await db.select().from(deckVersions).where(eq(deckVersions.id, currentVersionId!)))[0];
+  const loads = async () => {
+    const { currentVersionId } = (await db.select().from(decks))[0];
+    const [v] = await db.select().from(deckVersions).where(eq(deckVersions.id, currentVersionId!));
     Object.assign(frame, { contentWindow: { frames: [inner] }, contentDocument: { getElementById: () => ({ textContent: JSON.stringify({ version: v.id, texts: markRuns(v.html).texts }) }) } });
     await does(() => dispatch("message", { source: inner, data: { type: "wd:ready" } }));
   };
@@ -65,11 +65,9 @@ async function opens({ device = COMPUTER, me = "u1", html = HTML } = {}) {
   const event = { button: 0, clientX: 20, clientY: 20, ctrlKey: false, metaKey: false, preventDefault() {}, stopPropagation() {} };
   const area = () => stage.all().find((n) => n.props.className === "absolute cursor-text");
   return {
-    tab, does, told, inner, loads, says, words, box, dispatch, area, stage,
+    tab, does, told, inner, loads, laidOut, says, words, box, dispatch, area, stage,
     /** Goes to another page of the site, as with Back or the arrow, and opens this one again, where the server has what it has by then. */
     leaves: () => actAs(me, async () => { await tab.leave(); await wait(100); }),
-    /** `read`: what the server had when it was asked, if that is not what it has now. */
-    returns: async (read: { id: string; html: string }) => { await tab.reload(); laidOut(); await loads(read); },
     comesBack: async () => { tab.project.versionId = (await db.select().from(decks))[0].currentVersionId; await actAs(me, () => tab.reload()); laidOut(); await loads(); },
     press: (name: string) => does(() => (tab.button(name).props.onClick as () => void)()),
     /** The pointer comes to the words and presses, as with a mouse. */
@@ -302,20 +300,20 @@ test("back while typing: the words are saved, and nothing is said about them whe
   assert.equal([...s.tab.session.items.keys()].join(), "", "nothing is kept that is stored");
 });
 
-test("gone and back before the save has its answer: the words are not said to be missing, unless it is refused", async () => {
+test("gone and back before the save has its answer: the page is not read before it, and the words are not said to be missing, unless it is refused", async () => {
   for (const refused of [false, true]) {
-    const s = await opens(), before = { id: (await db.select().from(decks))[0].currentVersionId!, html: HTML };
+    const s = await opens();
     await s.click(0, "Company party");
     await s.type("Company evening");
     if (refused) await acquireLock("d1", "u2", { renew: false });
     let letGo = () => {};
     const held = db.transaction(() => new Promise<void>((r) => { letGo = r; }));
     await actAs("u1", () => s.tab.leave());
-    await s.returns(before);
-    assert.doesNotMatch(s.tab.text()!, /Your text/);
-    await s.says(s.words(0, "Company party"));
-    assert.ok(!s.area(), "nothing is typed over a page that may be older than the save");
+    await s.tab.reload();
+    assert.equal(s.tab.frames().length, 0, "the save may take the place of the version the preview would ask for");
     await s.does(async () => { letGo(); await held; await wait(200); });
+    s.laidOut();
+    await s.loads();
     if (refused) assert.match(s.tab.text()!, /Bob is having the AI edit this page.*Your text: Company evening/);
     else assert.doesNotMatch(s.tab.text()!, /Your text/);
     assert.equal(await s.html(), refused ? HTML : HTML.replace("Company party", "Company evening"));

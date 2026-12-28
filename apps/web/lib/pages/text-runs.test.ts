@@ -119,6 +119,12 @@ test("a sign that begins a character reference together with what is typed after
   }
 });
 
+test("a text with very many spaces in the middle is changed at once", () => {
+  const page = `<!doctype html><p>a${" ".repeat(150_000)}b</p>`, from = performance.now();
+  assert.equal(changed(page, 0, "a c"), page.replace("b<", "c<"));
+  assert.ok(performance.now() - from < 1500, `${performance.now() - from} ms`);
+});
+
 test("words that would read otherwise once they are stored are not stored", () => {
   assert.equal(refused(PAGE, 0, "公司年会", "公司\u0000年会"), "changed", "HTML drops this character");
 });
