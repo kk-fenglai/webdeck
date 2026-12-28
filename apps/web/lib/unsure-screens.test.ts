@@ -149,7 +149,7 @@ for (const lang of LANGS) as(`${lang}, sharing: the choice is made and the answe
 });
 
 for (const lang of LANGS) as(`${lang}, an access key: made and the answer lost, it says what to do about the one in the list`, async () => {
-  const tab = await openTab("slides", {}, { lang, screen: async () => createElement(ApiTokens, { space: "org", tokens: [], endpoint: "https://allpage.example/api/mcp" }) });
+  const tab = await openTab("slides", {}, { lang, screen: async () => createElement(ApiTokens, { space: "org", apps: [], tokens: [], endpoint: "https://allpage.example/api/mcp" }) });
   leave = tab.leave;
   const name = makeT(lang)("令牌名称");
   await tab.does(() => (tab.field(name).props.onChange as (e: object) => void)({ target: { value: "laptop" } }));
