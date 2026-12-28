@@ -5,6 +5,7 @@ import { invites } from "@/lib/db/schema";
 import { billing } from "@/lib/charging";
 import { balanceOf } from "@/lib/ledger";
 import { dollars } from "@/lib/receipt";
+import { topups } from "@/lib/topup";
 import { requireMembership } from "@/lib/tenant";
 import { inviteEnds, inviteLink, type Invite } from "@/lib/invites";
 import { orgMembers } from "@/lib/notify";
@@ -36,7 +37,8 @@ export default async function Settings({ searchParams }: { searchParams: Promise
   const inviteNote = INVITE_NOTES.get(sp.saved ?? "");
   const isAdmin = m.member.role === "admin";
   const people = await orgMembers(m.org.id);
-  const balance = billing() ? await balanceOf(m.user.id) : 0;
+  const showsBalance = billing() || topups();
+  const balance = showsBalance ? await balanceOf(m.user.id) : 0;
   const orgImages = isAdmin ? await imagesThisMonth(m.org.id) : 0;
   const pending = isAdmin ? await db.select().from(invites).where(and(eq(invites.orgId, m.org.id), isNull(invites.acceptedAt))).orderBy(asc(invites.createdAt)) : [];
   const invited = pending.find((p) => p.id === sp.invite);
@@ -65,9 +67,9 @@ export default async function Settings({ searchParams }: { searchParams: Promise
         <span aria-hidden="true">→</span>
       </Link>
 
-      {billing() && (
+      {showsBalance && (
         <Link href="/settings/balance" className="card mb-6 flex items-center justify-between gap-4 text-[14px]">
-          <span><span className="label block">{t("余额")}</span><span className="mt-1 block text-muted">{t("还剩 {amount}。看每一笔花费和充值。", { amount: dollars(balance) })}</span></span>
+          <span><span className="label block">{t("余额")}</span><span className="mt-1 block text-muted">{t(balance < 0 ? "余额是 {amount}。看每一笔花费和充值。" : "还剩 {amount}。看每一笔花费和充值。", { amount: dollars(balance) })}</span></span>
           <span aria-hidden="true">→</span>
         </Link>
       )}

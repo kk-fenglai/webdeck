@@ -1,0 +1,372 @@
+// Adding money with Stripe: what is paid is in the balance once, whoever was signed in when it was ordered gets it, and
+// what goes back to the customer leaves it again. The site's own route, action and page on a real database; Stripe is ./test-stripe.
+import { actAs, form, shown } from "./test-session";
+import { migrated } from "./db/test-db";
+import { body, completed, disputed, held, notice, paid, refunded, setUp, signed, takeDown } from "./test-stripe";
+import test, { afterEach, before, beforeEach, mock } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { isValidElement, type ReactNode } from "react";
+import { asc, eq, sql } from "drizzle-orm";
+import { db } from "./db";
+import { accountAlerts, accountUsage, balances, ledger, members, orgs, users } from "./db/schema";
+import { translate } from "./i18n/core";
+import { balanceOf, charge, refund } from "./ledger";
+
+const DOLLAR = 1_000_000;
+type Search = Record<string, string>;
+let route: typeof import("../app/api/stripe/webhook/route"), actions: typeof import("../app/(admin)/settings/balance/actions");
+let Balance: (o: { searchParams: Promise<Search> }) => Promise<ReactNode>, Settings: typeof Balance;
+let whyNotStart: typeof import("./charging").whyNotStart, alertAccount: typeof import("./account-alerts").alertAccount;
+let logged: string[] = [], turns = 0;
+
+before(async () => {
+  await migrated();
+  [route, actions, Balance, Settings, { whyNotStart }, { alertAccount }] = await Promise.all([import("../app/api/stripe/webhook/route"), import("../app/(admin)/settings/balance/actions"),
+    import("../app/(admin)/settings/balance/page").then((m) => m.default as typeof Balance), import("../app/(admin)/settings/page").then((m) => m.default as unknown as typeof Balance), import("./charging"), import("./account-alerts")]);
+  await db.insert(users).values(["a", "b"].map((id) => ({ id, email: `${id}@example.com`, name: "MARK" })));
+  await db.insert(orgs).values({ id: "org", name: "Kaiyue", slug: "kaiyue" });
+  await db.insert(members).values(["a", "b"].map((userId) => ({ orgId: "org", userId, role: "rep" as const })));
+});
+beforeEach(async () => {
+  setUp();
+  logged = [];
+  mock.method(console, "error", (...line: unknown[]) => { logged.push(line.join(" ")); });
+  await db.execute(sql`truncate ledger, balances`);
+  await db.delete(accountAlerts); await db.delete(accountUsage);
+});
+afterEach(() => { takeDown(); delete process.env.BILLING_ENABLED; });
+
+/** What the site answers to a notice, with what it does after answering. */
+const send = async (payload: string, signature?: string | null) => (await actAs("a", () => route.POST(notice(payload, signature)), { session: "" })).value!.status;
+const entries = (userId = "a") => db.select({ kind: ledger.kind, micros: ledger.micros, key: ledger.key, reason: ledger.reason }).from(ledger)
+  .innerJoin(balances, eq(balances.id, ledger.balanceId)).where(eq(balances.userId, userId)).orderBy(asc(ledger.id));
+const dollarsOf = async (userId = "a") => (await balanceOf(userId)) / DOLLAR;
+const spend = (dollars: number, turnId = `t${++turns}`) => charge({ userId: "a", micros: dollars * DOLLAR, turnId, reason: "page" });
+const gift = (dollars: number) => db.execute(sql.raw(`select * from adjust_balance('a@example.com', ${dollars}, 'gift', 'gift-${++turns}', true)`));
+const page = async (search: Search = {}, lang: "zh" | "en" = "en", who = "a") => (await actAs(who, () => Balance({ searchParams: Promise.resolve(search) }), { cookies: { lang } })).value;
+const says = async (...a: Parameters<typeof page>) => shown(await page(...a)).join("");
+const has = (node: ReactNode, name: string): boolean => Array.isArray(node) ? node.some((n) => has(n, name))
+  : isValidElement<{ children?: ReactNode }>(node) && ((typeof node.type === "function" && node.type.name === name) || has(node.props.children, name));
+const pay = (dollars: string, who = "a", more: Record<string, string> = {}, lang = "en") => actAs(who, () => actions.addMoney(form({ dollars, ...more })), { cookies: { lang } });
+
+test("a payment is in the balance to the cent, with one entry and one mail", async () => {
+  const id = paid("a", 20);
+  assert.equal(await send(completed(id)), 200);
+  assert.equal(await dollarsOf(), 20);
+  assert.deepEqual(await entries(), [{ kind: "topup", micros: 20 * DOLLAR, key: `topup:stripe:${id}`, reason: "stripe" }]);
+  assert.deepEqual(held.mails.map((m) => [m.to, m.subject]), [["a@example.com", "$20.00 added to your Allpage balance"]]);
+  assert.match(held.mails[0].text, /now \$20\.00/);
+  assert.match(await says(), /Top-up/);
+});
+
+test("the mail is in the language of the account", async () => {
+  await db.update(users).set({ lang: "zh" }).where(eq(users.id, "a"));
+  await send(completed(paid("a", 10)));
+  assert.equal(held.mails[0].subject, "已到账 $10.00");
+  await db.update(users).set({ lang: null }).where(eq(users.id, "a"));
+});
+
+test("the same notice twice, and two notices about one payment, add it once and mail once", async () => {
+  const id = paid("a", 20), first = completed(id);
+  for (const payload of [first, first, completed(id)]) assert.equal(await send(payload), 200);
+  assert.equal(await dollarsOf(), 20);
+  assert.equal(held.mails.length, 1);
+});
+
+test("two payments are two entries", async () => {
+  await send(completed(paid("a", 10))); await send(completed(paid("a", 10)));
+  assert.equal(await dollarsOf(), 20);
+});
+
+test("a notice Stripe did not sign like this, now, is refused and changes nothing", async () => {
+  const payload = completed(paid("a", 20)), old = Math.floor(Date.now() / 1000) - 301;
+  for (const [what, sent, signature] of [
+    ["none", payload, null], ["nonsense", payload, "t=1,v1=00"], ["another secret", payload, signed(payload, { secret: "whsec_other" })],
+    ["another body", payload.replace("evt_", "evt_x"), signed(payload)], ["a space more", `${payload} `, signed(payload)], ["too old", payload, signed(payload, { timestamp: old })],
+  ] as const) assert.equal(await send(sent, signature), 400, what);
+  assert.deepEqual(await entries(), []);
+});
+
+test("without the keys, or with a key of the other kind, notices are not taken and nothing can be ordered", async () => {
+  const payload = completed(paid("a", 20));
+  const off = async (what: string) => {
+    assert.equal(await send(payload), 503, what);
+    assert.match(String((await pay("10")).to), /paid=closed/, what);
+    assert.doesNotMatch(await says(), /Add money/, what);
+  };
+  for (const name of ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"]) {
+    const was = process.env[name]; process.env[name] = " "; await off(name); process.env[name] = was;
+  }
+  for (const key of ["sk_live_x", "rk_live_x", "pk_test_x", "x"]) { process.env.STRIPE_SECRET_KEY = key; await off(key); }
+  process.env.VERCEL_ENV = "production";
+  for (const key of ["sk_test_x", "rk_test_x"]) { process.env.STRIPE_SECRET_KEY = key; await off(`${key} on the live site`); }
+  assert.equal(held.asked.length, 0);
+  process.env.STRIPE_SECRET_KEY = "rk_live_x";
+  assert.equal(await send(payload), 200);
+  assert.equal(await dollarsOf(), 20);
+});
+
+test("a payment that is not what was asked for adds nothing, and Stripe is told to come again", async () => {
+  for (const but of [{ currency: "eur" }, { amount_received: 1900 }, { amount: 5000, amount_received: 5000 }, { status: "processing" }, { status: "requires_payment_method", amount_received: 0 }]) {
+    const id = paid("a", 20, but);
+    assert.equal(await send(completed(id)), 500, JSON.stringify(but));
+    assert.match(logged.at(-1)!, new RegExp(`Stripe notice.*"payment":"${id}"`));
+  }
+  assert.deepEqual(await entries(), []);
+});
+
+test("payments that are for something else are left alone", async () => {
+  const other = paid("a", 20, { metadata: {} });
+  held.sessions.get(`cs_test_${other}`)!.client_reference_id = "a";
+  refunded(other, 20);
+  for (const payload of [completed(other), body("refund.created", { payment_intent: other }), body("refund.created", { payment_intent: null }), body("customer.created", { id: "cus_1" })]) assert.equal(await send(payload), 200);
+  assert.deepEqual([await entries(), logged], [[], []]);
+});
+
+test("a payment for an account that is gone is in the log by its number alone", async () => {
+  const id = paid("gone", 20);
+  assert.equal(await send(completed(id)), 500);
+  assert.equal(logged.length, 1);
+  assert.match(logged[0], new RegExp(`"payment":"${id}"`));
+  assert.doesNotMatch(logged[0], /example\.com|MARK/);
+});
+
+test("when Stripe does not answer, or the database does not say whether it saved, the next notice settles it", async () => {
+  const id = paid("a", 20);
+  held.before = () => { throw new TypeError("MARK fetch failed"); };
+  assert.equal(await send(completed(id)), 500);
+  held.before = () => {};
+  const run = db.execute.bind(db);
+  mock.method(db, "execute", async (...a: Parameters<typeof run>) => { await run(...a); throw Object.assign(new Error("MARK lost"), { code: "ECONNRESET" }); }, { times: 1 });
+  assert.equal(await send(completed(id)), 500);
+  assert.equal(held.mails.length, 0);
+  assert.equal(await send(completed(id)), 200);
+  assert.deepEqual([await dollarsOf(), (await entries()).length, held.mails.length], [20, 1, 1]);
+  assert.doesNotMatch(logged.join(), /MARK/);
+});
+
+test("Stripe that never answers is given up", { timeout: 20_000 }, async () => {
+  const id = paid("a", 20);
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const asked = new Promise<void>((asks) => { held.before = () => { asks(); return new Promise(() => {}); }; });
+  const answer = send(completed(id));
+  await asked;
+  mock.timers.tick(10_000);
+  assert.equal(await answer, 500);
+  mock.timers.reset();
+});
+
+test("a refund, whole or in part, leaves the balance once, and comes back when it fails or is called off", async () => {
+  for (const ended of ["failed", "canceled"]) {
+    const id = paid("a", 20), was = await dollarsOf();
+    await send(completed(id));
+    const part = refunded(id, 5, "pending");
+    for (const type of ["refund.created", "refund.updated", "refund.created"]) assert.equal(await send(body(type, part)), 200);
+    assert.equal(await dollarsOf(), was + 15);
+    const rest = refunded(id, 15);
+    await send(body("refund.created", rest));
+    assert.equal(await dollarsOf(), was);
+    part.status = ended;
+    await send(body(ended === "failed" ? "refund.failed" : "refund.updated", part));
+    assert.equal(await dollarsOf(), was + 5);
+  }
+  assert.deepEqual((await entries()).slice(0, 4).map((e) => [e.kind, e.micros / DOLLAR, e.reason]), [["topup", 20, "stripe"], ["adjustment", -5, "refund"], ["adjustment", -15, "refund"], ["adjustment", 5, "refund"]]);
+});
+
+test("a dispute takes the money when the bank does, not when it only asks, and gives it back when it is won", async () => {
+  const id = paid("a", 20);
+  await send(completed(id));
+  const d = disputed(id, 20, "warning_needs_response");
+  const now = async (type: string, status: string) => { d.status = status; assert.equal(await send(body(type, d)), 200); return dollarsOf(); };
+  for (const asks of ["warning_needs_response", "warning_under_review", "warning_closed", "prevented"]) assert.equal(await now("charge.dispute.closed", asks), 20, asks);
+  for (const has of ["needs_response", "under_review", "lost", "appeal_needs_response", "appeal_under_review"]) assert.equal(await now("charge.dispute.funds_withdrawn", has), 0, has);
+  assert.equal(await now("charge.dispute.funds_reinstated", "won"), 20);
+  assert.equal(await now("charge.dispute.closed", "won"), 20);
+  const text = await says({}, "zh");
+  assert.match(text, /银行收回充值/); assert.match(text, /已加回充值/);
+  assert.equal((await entries()).filter((e) => e.kind !== "topup").length, 2);
+});
+
+test("a dispute in another currency is about the whole payment", async () => {
+  const id = paid("a", 20);
+  await send(completed(id));
+  await send(body("charge.dispute.funds_withdrawn", disputed(id, 3, "needs_response", "eur")));
+  assert.equal(await dollarsOf(), 0);
+});
+
+/** Every order of a list. */
+const orders = <T>(all: T[]): T[][] => (all.length < 2 ? [all] : all.flatMap((x, i) => orders(all.toSpliced(i, 1)).map((rest) => [x, ...rest])));
+
+test("$10 paid, $5 refunded, $10 disputed, the refund fails: nothing is left, in whichever order the notices come", async () => {
+  for (const later of ["lost", "won"]) for (const order of orders(["paid", "refund", "dispute", "failed"])) {
+    await db.execute(sql`truncate ledger, balances`);
+    const id = paid("a", 10), r = refunded(id, 5), d = disputed(id, 10);
+    r.status = "failed"; // what Stripe says by the time these come
+    const bodies: Record<string, string> = { paid: completed(id), refund: body("refund.created", { ...r, status: "pending" }), dispute: body("charge.dispute.funds_withdrawn", d), failed: body("refund.failed", r) };
+    for (const what of order) assert.equal(await send(bodies[what]), 200);
+    assert.equal(await dollarsOf(), 0, order.join());
+    d.status = later;
+    await send(body("charge.dispute.closed", d));
+    assert.equal(await dollarsOf(), later === "won" ? 10 : 0, `${later} after ${order.join()}`);
+  }
+});
+
+test("the same, with each notice sent while Stripe is where the notice says", async () => {
+  const id = paid("a", 10), left: number[] = [];
+  const then = async (payload: string) => { assert.equal(await send(payload), 200); left.push(await dollarsOf()); };
+  await then(completed(id));
+  const r = refunded(id, 5); await then(body("refund.created", r));
+  const d = disputed(id, 10); await then(body("charge.dispute.funds_withdrawn", d));
+  r.status = "failed"; await then(body("refund.failed", r));
+  d.status = "won"; await then(body("charge.dispute.funds_reinstated", d));
+  assert.deepEqual(left, [10, 5, 0, 0, 10]);
+});
+
+test("a refund whose payment was never told of records both", async () => {
+  const id = paid("a", 20);
+  await send(body("refund.created", refunded(id, 20)));
+  assert.deepEqual((await entries()).map((e) => e.micros / DOLLAR), [20, -20]);
+  await send(completed(id));
+  assert.equal(await dollarsOf(), 0);
+});
+
+test("money that was spent and went back leaves a balance below zero: no writing, said plainly, and new money fills it first", async () => {
+  process.env.BILLING_ENABLED = "1";
+  const id = paid("a", 10);
+  await send(completed(id)); await spend(3);
+  await send(body("refund.created", refunded(id, 10)));
+  assert.equal(await dollarsOf(), -3);
+  assert.equal((await whyNotStart("a", false))?.code, "balance.low");
+  assert.match(await says(), /−\$3\.00.*New money covers this first/s);
+  assert.match(await says({}, "zh"), /−\$3\.00.*再充值会先补上这部分/s);
+  const card = async (lang: string) => shown((await actAs("a", () => Settings({ searchParams: Promise.resolve({}) }), { cookies: { lang } })).value).join("");
+  assert.match(await card("en"), /Your balance is −\$3\.00\./); assert.match(await card("zh"), /余额是 −\$3\.00。/);
+  held.mails = []; await alertAccount("a");
+  assert.deepEqual(held.mails, [], "it is not about to run out");
+  await send(completed(paid("a", 20)));
+  assert.equal(await dollarsOf(), 17);
+  assert.equal(await whyNotStart("a", false), null);
+  assert.doesNotMatch(await says(), /covers this first/);
+});
+
+test("the order says whom it is for, how much, in dollars, by card, and where to come back to, all from here", async () => {
+  process.env.NEXT_PUBLIC_APP_URL = "https://site.example/";
+  const { to } = await pay("20", "a", { user: "b", userId: "b", allpage_user: "b", amount: "1", currency: "eur", success_url: "https://elsewhere.example", next: "https://elsewhere.example" });
+  delete process.env.NEXT_PUBLIC_APP_URL;
+  assert.equal(to?.href, "https://checkout.stripe.com/c/pay/cs_test_1");
+  const asked = Object.fromEntries(held.asked[0]), { expires_at, ...rest } = asked;
+  assert.deepEqual(rest, {
+    mode: "payment", "line_items[0][quantity]": "1", "line_items[0][price_data][currency]": "usd", "line_items[0][price_data][unit_amount]": "2000", "line_items[0][price_data][product_data][name]": "Allpage balance",
+    "allowed_payment_method_types[0]": "card", "adaptive_pricing[enabled]": "false", "payment_intent_data[metadata][allpage_user]": "a", "payment_intent_data[metadata][allpage_cents]": "2000",
+    customer_email: "a@example.com", locale: "en", success_url: "https://site.example/settings/balance?paid={CHECKOUT_SESSION_ID}", cancel_url: "https://site.example/settings/balance",
+  });
+  const minutes = (Number(expires_at) * 1000 - Date.now()) / 60_000;
+  assert.ok(minutes > 30 && minutes <= 60);
+});
+
+test("only the three amounts can be ordered, and only by someone signed in", async () => {
+  for (const n of ["", "0", "1", "10.5", "-10", "1000", "NaN", "10,20"]) assert.match(String((await pay(n)).to), /paid=closed/, n);
+  const { to } = await actAs("a", () => actions.addMoney(form({ dollars: "10" })), { session: "" });
+  assert.match(String(to), /\/login/);
+  assert.equal(held.asked.length, 0);
+  for (const n of ["10", "20", "50"]) assert.equal((await pay(n, "a", {}, "zh")).to?.host, "checkout.stripe.com");
+  assert.deepEqual(held.asked.map((a) => [a.get("line_items[0][price_data][unit_amount]"), a.get("locale")]), [["1000", "zh"], ["2000", "zh"], ["5000", "zh"]]);
+});
+
+test("when Stripe refuses the order, or too many were made in an hour, the page says that nothing was charged", async () => {
+  held.before = () => Response.json({ error: { type: "invalid_request_error", message: "MARK a@example.com" } }, { status: 400 });
+  assert.match(String((await pay("10")).to), /paid=closed/);
+  assert.doesNotMatch(logged.join(), /MARK|example\.com/);
+  held.before = () => {};
+  assert.match(await says({ paid: "closed" }), /You have not been charged/);
+  for (let i = 0; i < 25; i++) await pay("10");
+  assert.equal(held.asked.length, 19);
+  assert.equal((await pay("10", "b")).to?.host, "checkout.stripe.com", "each account has its own count");
+});
+
+test("switched off, there is no way to order, and what was already paid or goes back is still recorded", async () => {
+  const id = paid("a", 20);
+  for (const value of ["", "0", "true"]) {
+    process.env.TOPUP_ENABLED = value;
+    assert.match(String((await pay("10")).to), /paid=closed/);
+    const text = await says();
+    assert.doesNotMatch(text, /Add money|\$10|Stripe/); assert.match(text, /To add money, write to/);
+  }
+  assert.equal(held.asked.length, 0);
+  assert.equal(await send(completed(id)), 200);
+  assert.equal(await dollarsOf(), 20);
+  await send(body("refund.created", refunded(id, 20)));
+  assert.equal(await dollarsOf(), 0);
+});
+
+test("switched on, the page has the amounts, the rule for refunds and no address to write to for money", async () => {
+  for (const [lang, rule] of [["en", /within 14 days/], ["zh", /14 天内可以全额退/]] as const) {
+    const text = await says({}, lang);
+    for (const amount of ["$10", "$20", "$50"]) assert.ok(text.includes(amount));
+    assert.match(text, rule);
+    assert.doesNotMatch(text, new RegExp(translate(lang, "要充值，请写信到 {contact}。").split("{")[0]));
+  }
+});
+
+test("coming back shows one's own payment, waits for its notice, and shows nothing of anyone else's", async () => {
+  const id = paid("a", 20), back = { paid: `cs_test_${id}` };
+  assert.ok(has(await page(back), "FollowPayment"), "paid, and not told of yet");
+  assert.equal(await dollarsOf(), 0, "coming back adds nothing");
+  await send(completed(id));
+  assert.match(await says(back), /\$20\.00 added\./); assert.ok(!has(await page(back), "FollowPayment"));
+  for (const [who, search] of [["b", back], ["a", { paid: "cs_test_none" }], ["a", { paid: "../refunds" }], ["a", { paid: "" }], ["a", {}]] as const) {
+    const theirs = await page(search as Search, "en", who);
+    assert.doesNotMatch(shown(theirs).join(""), / added\./); assert.ok(!has(theirs, "FollowPayment"));
+  }
+  const asked: string[] = [];
+  held.before = (path) => { asked.push(path); };
+  for (const no of ["", "../refunds", "cs_test_1/line_items", "pi_1", `cs_${"x".repeat(300)}`]) await page({ paid: no });
+  assert.deepEqual(asked, [], "what is not the number of a session is not looked up");
+  const open = paid("a", 20, { status: "requires_payment_method" });
+  assert.ok(!has(await page({ paid: `cs_test_${open}` }), "FollowPayment"), "not paid");
+});
+
+// ---------- what can be refunded: the query the owner runs, taken from the document they take it from ----------
+const DOC = readFileSync(new URL("../../../docs/deploy-vercel.md", import.meta.url), "utf8");
+const QUERY = DOC.match(/```sql\n(\s+with entries as[\s\S]*?)```/)![1].replace("customer@example.com", " A@example.com ");
+const verdicts = async () => (await db.execute<Record<string, string>>(sql.raw(QUERY))).rows.map((r) => [Number(r["美元"]), r["能不能退"].split("：")[1] ?? "yes"]).reverse();
+const top = async (dollars: number) => { const id = paid("a", dollars); await send(completed(id)); return id; };
+const USED = "已经用过", BACK = "已经退过，或被银行收回";
+
+test("what came first is spent first: a top-up is unused while the balance still covers it and all that came after", async () => {
+  await gift(5); const id = await top(10); await spend(3);
+  assert.deepEqual(await verdicts(), [[10, "yes"]], "the gift went first");
+  assert.equal((await db.execute<Record<string, string>>(sql.raw(QUERY))).rows[0]["付款编号"], id);
+  await spend(2); assert.deepEqual(await verdicts(), [[10, "yes"]]);
+  await spend(0.01); assert.deepEqual(await verdicts(), [[10, USED]]);
+});
+test("a later top-up is unused although an earlier one is not", async () => {
+  await top(10); await spend(3); await top(20);
+  assert.deepEqual(await verdicts(), [[10, USED], [20, "yes"]]);
+});
+test("a gift that came later does not hide what was spent", async () => {
+  await top(10); await gift(5); await spend(3);
+  assert.deepEqual(await verdicts(), [[10, USED]]);
+});
+test("money for a turn that was given back was not spent, and a correction downwards was", async () => {
+  await top(10); await spend(3, "undone"); await refund({ turnId: "undone", reason: "failed" });
+  assert.deepEqual(await verdicts(), [[10, "yes"]]);
+  await gift(-1); assert.deepEqual(await verdicts(), [[10, USED]]);
+});
+test("a refunded top-up is not refunded again and does not count against another; a refund that failed does not stand in the way", async () => {
+  await top(10); const id = await top(20), r = refunded(id, 5);
+  await send(body("refund.created", r));
+  assert.deepEqual(await verdicts(), [[10, "yes"], [20, BACK]]);
+  r.status = "failed"; await send(body("refund.failed", r));
+  assert.deepEqual(await verdicts(), [[10, "yes"], [20, "yes"]]);
+});
+test("after 14 days it is too late, and the page and the query name the same number", async () => {
+  await top(10);
+  await db.execute(sql`alter table ledger disable trigger ledger_is_final`);
+  const aged = async (days: number) => { await db.execute(sql.raw(`update ledger set created_at = now() - interval '${days} days'`)); return verdicts(); };
+  assert.deepEqual(await aged(13.99), [[10, "yes"]]); assert.deepEqual(await aged(14.01), [[10, "超过 14 天"]]);
+  await db.execute(sql`alter table ledger enable trigger ledger_is_final`);
+  const { REFUND_DAYS } = await import("./topup");
+  assert.ok(QUERY.includes(`interval '${REFUND_DAYS} days'`) && QUERY.includes(`超过 ${REFUND_DAYS} 天`));
+});

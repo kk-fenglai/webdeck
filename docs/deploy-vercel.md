@@ -181,7 +181,7 @@
 
 ## 手动给账号加余额
 
-余额以美元计。网站上没有加余额的页面，也没有任何网址能加，只有能登录 Neon 的人做得到。
+余额以美元计。客户自己用银行卡充值，见「打开充值」。送余额或改正错账，只有能登录 Neon 的人做得到。
 
 1. 登录 Neon，选正式库，打开 **SQL Editor**。
 2. 粘贴这一行，改掉引号里的内容和金额，点 **Run**：
@@ -205,6 +205,63 @@ from balances b left join ledger l on l.balance_id = b.id
 group by b.id having b.micros <> coalesce(sum(l.micros), 0);
 ```
 
+## 打开充值
+
+默认关着。关着时余额页没有充值入口，也下不了单。它和代写收费分开，先开充值，自己充一笔再退掉，都对了再开收费。
+
+1. 在 Stripe 后台把通知地址（webhook endpoint）设成 `https://你的域名/api/stripe/webhook`，类型选账号自己的事件，API 版本选 `2026-12-16.endive`，勾这七个事件：
+   - `checkout.session.completed`
+   - `refund.created`、`refund.updated`、`refund.failed`
+   - `charge.dispute.funds_withdrawn`、`charge.dispute.funds_reinstated`、`charge.dispute.closed`
+2. 在 Stripe 后台建一把限制权限的正式密钥：Checkout Sessions 可写，PaymentIntents、Refunds（有的界面写作 Charges and Refunds）、Disputes 可读，别的都不给。
+3. 在 Vercel 的 Settings → Environment Variables 里只给 Production 填：
+
+   | 变量 | 填什么 |
+   |---|---|
+   | `STRIPE_SECRET_KEY` | 第 2 步的密钥。正式站只收正式密钥，其他地方只收测试密钥 |
+   | `STRIPE_WEBHOOK_SECRET` | 第 1 步那个通知地址的签名密钥，`whsec_` 开头 |
+   | `TOPUP_ENABLED` | `1` |
+
+4. 重新部署一次才生效。
+
+要停止充值，只删 `TOPUP_ENABLED` 再部署，**两个密钥留着**：已经付了款的、以后退款和拒付的，还要靠它们记账。
+
+三档金额和退款天数写在 `apps/web/lib/topup.ts` 开头。改退款天数时，下面查询里的 `14 days` 一起改。
+
+**通知没处理成功时，** Stripe 会自己重发，最多三天，重发不会多加钱。日志里搜 `Stripe notice`，`payment` 是付款编号。过了三天还没好，修好以后在 Stripe 后台找到那个事件，手动重发。
+
+### 给客户退款
+
+规则：没用过的充值，14 天内可以全额退，用过一部分的不退。先存进来的先花，赠送的也一样。
+
+1. 登录 Neon，选正式库，打开 **SQL Editor**，把邮箱换成客户的，运行：
+
+   ```sql
+   with entries as (
+     select l.*, b.micros as left_now from ledger l join balances b on b.id = l.balance_id join users u on u.id = b.user_id
+     where u.email = lower(trim('customer@example.com'))
+   ), added as (
+     select min(id) as id, min(created_at) as at, coalesce(ref, key) as name, max(left_now) as left_now,
+       sum(micros) as worth, sum(micros) filter (where kind = 'topup') as paid
+     from entries where kind = 'topup' or (kind = 'adjustment' and (ref is not null or micros > 0))
+     group by coalesce(ref, key)
+   ), judged as (
+     select *, sum(worth) over (order by id desc) as since from added
+   )
+   select at as "到账时间", round(paid / 1000000.0, 2) as "美元", replace(name, 'stripe:', '') as "付款编号",
+     case when worth < paid then '不能退：已经退过，或被银行收回'
+       when at < now() - interval '14 days' then '不能退：超过 14 天'
+       when left_now < since then '不能退：已经用过'
+       else '可以全额退' end as "能不能退"
+   from judged where paid is not null order by id desc;
+   ```
+
+2. 写着「可以全额退」的，拿付款编号到 Stripe 后台搜到这一笔，点退款，退全额。
+3. **点退款之前再运行一次。** 从查完到点退款，客户可能又花了钱。
+4. 余额会自动减少，客户在余额页能看到这一笔。Stripe 当初收的手续费不会退给我们。
+
+客户向银行拒付时，余额也会自动减少，赢回来会自动加回。钱已经花掉、不够减的，余额变成负数：在补上之前不能让 Allpage 的 AI 写，用自己的 AI 写不受影响。
+
 ## 打开代写收费
 
 默认不收费。没有打开时，谁都不扣钱，也没有人因为余额不够被拦住。
@@ -212,7 +269,7 @@ group by b.id having b.micros <> coalesce(sum(l.micros), 0);
 1. 在 Vercel 的 Settings → Environment Variables 里给 Production 加 `BILLING_ENABLED`，值填 `1`。
 2. 重新部署一次才生效。要停止收费，删掉它再部署。
 
-**打开以后，余额不到 0.10 美元的账号不能让 Allpage 的 AI 写。** 所有老账号的余额都是 0，所以先给要继续用的账号加余额，再打开。用自己的 AI 写不受影响。
+**打开以后，余额不到 0.10 美元的账号不能让 Allpage 的 AI 写。** 所有老账号的余额都是 0，所以先打开充值，再打开收费。用自己的 AI 写不受影响。
 
 每个账号默认按免费用户的倍数收费。改成付费用户，在 Neon 的 SQL Editor 里运行（改回去把 `paid` 换成 `free`）：
 
