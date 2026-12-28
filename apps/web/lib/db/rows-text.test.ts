@@ -1,5 +1,6 @@
 // A row holds the time it was written, and "12.832Z" contains "2.83": a test that looks for a number in the text of whole
-// rows fails now and then for no reason. Such a test takes the text from rowsText, which leaves the times out.
+// rows fails now and then for no reason. So does one whose number is in a random id. Such a test takes the text from rowsText, which leaves both out.
+import { rowsText } from "./test-db";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -20,6 +21,11 @@ const seeksNumber = (code: string) => [...code.matchAll(/\.includes\((?:"([^"]*)
 const rowsAsText = (code: string) => [...code.matchAll(/JSON\.stringify(?=\()/g)]
   .filter((m) => /(?:^\(*|[[,:]\s*)await\b/.test(inBrackets(code, m.index + m[0].length)))
   .map((m) => code.slice(0, m.index).split("\n").length);
+
+test("the text of rows has no time and no id, and everything else", () => {
+  const row = { id: "c777046b-96d3-432f-8bdb-9c8c166df1f9", at: new Date("2026-01-01T00:00:12.832Z"), price: "2.83", text: "777 c777046b" };
+  assert.equal(rowsText([row]), '[{"price":"2.83","text":"777 c777046b"}]');
+});
 
 test("a test that looks for a number in stored rows takes their text from rowsText", () => {
   const files = readdirSync(LIB, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".test.ts")).map((f) => ({ f, code: readFileSync(LIB + f, "utf8") }));
