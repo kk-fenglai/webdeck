@@ -29,7 +29,7 @@ export const PAGES: Record<string, string> = {
   "让 AI 改": "Ask AI",
   改了文字: "Text changed by hand",
   "手机上不能点着改字，请让 AI 改，或到电脑上改。": "You can't edit text by tapping on a phone. Ask AI to change it, or edit it on a computer.",
-  "这些字是网页打开时自动生成的，不能点着改，请让 AI 改。": "The page writes this text by itself when it opens, so you can't edit it here. Ask AI to change it.",
+  "这些字不能点着改，请让 AI 改。": "This text can't be edited by clicking it. Ask AI to change it.",
   "这个网页一直在打断你打字，所以先停下了。请让 AI 改。": "This page keeps interrupting your typing, so editing has stopped. Ask AI to change it.",
   "按住 {key} 点打开链接": "Hold {key} and click to open the link",
   "原来的字已经不在了，放不回去。请复制你的字，再找地方改。": "The original text is no longer there, so yours can't be put back. Copy your text and find the place to change.",

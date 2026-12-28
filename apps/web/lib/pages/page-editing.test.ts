@@ -253,7 +253,7 @@ test("words a script of the page wrote: a tap says so", async () => {
   const s = await opens();
   await s.says({ ...s.words(0, "1,240"), runs: [], tapped: true });
   assert.ok(!s.box());
-  assert.match(s.tab.text()!, /The page writes this text by itself/);
+  assert.match(s.tab.text()!, /This text can't be edited by clicking it/);
 });
 
 test("a link that leaves the page is typed over, and opened with Ctrl", async () => {

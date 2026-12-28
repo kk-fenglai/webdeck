@@ -15,7 +15,7 @@ import { keepUnsent, readUnsent, readUnsentWords } from "@/lib/unsent";
 type Words = Spot & { run: number };
 /** `room`: how large the preview is. */
 type Box = Words & { id: number; text: string; room: { width: number; height: number } };
-/** `first`: words not saved have to be dealt with before what the person asked for. */
+/** `drawn`: words that a script of the page wrote, or whose place in its source is not certain. `first`: words not saved have to be dealt with before what the person asked for. */
 type Notice = "phone" | "drawn" | "empty" | "interrupted" | "first";
 type Point = { x: number; y: number };
 
@@ -284,7 +284,7 @@ export function usePageEditing(o: {
   const askAi = (ask: () => void) => <button type="button" className="btn-ghost h-8 shrink-0 px-3" onClick={() => { setNotice(null); ask(); }}>{t("让 AI 改")}</button>;
   const said: Record<Notice, ReactNode> = {
     phone: t(NO_EDIT_ON_PHONE),
-    drawn: t("这些字是网页打开时自动生成的，不能点着改，请让 AI 改。"),
+    drawn: t("这些字不能点着改，请让 AI 改。"),
     empty: sentence(lang, msg("text.empty")),
     interrupted: t("这个网页一直在打断你打字，所以先停下了。请让 AI 改。"),
     first: t("还有字没有保存。先点重试，或选不要了，再发布或发给 AI。"),
