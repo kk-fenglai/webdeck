@@ -6,18 +6,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { UnrecognizedActionError } from "next/dist/client/components/unrecognized-action-error";
 import { msg, UNSURE } from "./i18n/errors";
 import { noAnswer, whyRefused } from "./no-answer";
 
-const READS = "only reads", KEEPS = "this browser's own storage or clipboard", TURN = "an AI turn: says the connection was lost, or waits for the turn like after a reload";
+const READS = "only reads", KEEPS = "this browser's own storage or clipboard", ASKS = "works something out here: nothing is sent", TURN = "an AI turn: says the connection was lost, or waits for the turn like after a reload";
 /** By file, what each failure is that is heard of without noAnswer. */
 const OTHER: Record<string, string[]> = {
   "app/(admin)/knowledge/follow-progress.tsx": [READS],
   "app/(admin)/knowledge/upload-form.tsx": ["the file did not reach the store, and nothing was asked of Allpage yet", "says upload.unanswered", "an answer without words: says upload.unanswered"],
   "components/client.tsx": [KEEPS, KEEPS],
+  "components/deck-editing.ts": [ASKS],
   "components/home/composer.tsx": [KEEPS, KEEPS, "an answer without words", "attachFile gives the reason", KEEPS],
   "components/page-studio.tsx": [TURN, "an answer without words"],
   "components/share-dialog.tsx": [READS, READS],
@@ -31,6 +33,16 @@ const OTHER: Record<string, string[]> = {
   "components/studio/sources.tsx": ["an answer without words: whyRefused", "an answer without words", "attachFile gives the reason"],
   "components/studio/use-first-turn.ts": [KEEPS, KEEPS],
   "components/studio/use-lock.ts": [READS],
+  "lib/first-turn.ts": [KEEPS],
+  "lib/home-draft.ts": [KEEPS],
+  "lib/i18n/core.ts": [ASKS],
+  "lib/i18n/errors.ts": [ASKS],
+  "lib/i18n/time-zone.ts": [ASKS],
+  "lib/next-path.ts": [ASKS],
+  "lib/pages/blocked.ts": [ASKS],
+  "lib/slides/pdf-client.ts": ["an answer without words", "only reads: the PDF"],
+  "lib/slides/studio.ts": [ASKS],
+  "lib/unsent.ts": [KEEPS, KEEPS, KEEPS],
   "lib/upload-client.ts": ["an answer without words"],
 };
 /** Requests that change something: who says what became of them. */
@@ -43,9 +55,16 @@ const CHANGES: Record<string, string[]> = {
 };
 
 const web = fileURLToPath(new URL("../", import.meta.url));
-const inBrowser = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "app", "components", "lib"], { cwd: web, encoding: "utf8" }).split("\n")
-  .filter((f) => /\.tsx?$/.test(f) && !f.endsWith(".test.ts")).map((file) => ({ file, code: readFileSync(web + file, "utf8") }))
-  .filter(({ file, code }) => /^\s*"use client"/.test(code) || file === "components/studio/delete-project.ts" || file === "lib/upload-client.ts");
+const ours = new Map(execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "app", "components", "lib"], { cwd: web, encoding: "utf8" }).split("\n")
+  .filter((f) => /\.tsx?$/.test(f) && !f.endsWith(".test.ts")).map((f) => [f, readFileSync(web + f, "utf8")]));
+/** The files that say "use client", and all they import, up to the actions, which run on the server. */
+const reached = new Set([...ours.keys()].filter((f) => /^\s*"use client"/.test(ours.get(f)!)));
+for (const file of reached) for (const [, from, later] of ours.get(file)!.matchAll(/^(?:import|export)(?! type)[^;]*?from "([^"]+)"|import\("([^"]+)"\)/gm)) {
+  const to = from ?? later, path = to.startsWith("@/") ? to.slice(2) : posix.join(posix.dirname(file), to);
+  const found = !/^(@\/|\.)/.test(to) ? undefined : ["", ".ts", ".tsx", "/index.ts", "/index.tsx"].map((end) => path + end).find((f) => ours.has(f));
+  if (found && !/^\s*"use server"/.test(ours.get(found)!)) reached.add(found);
+}
+const inBrowser = [...reached].map((file) => ({ file, code: ours.get(file)! }));
 
 /** The failures a file hears of without noAnswer, and the requests in it that are not plain reads. */
 function look(file: string, code: string) {
