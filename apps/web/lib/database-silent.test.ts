@@ -111,7 +111,7 @@ test("the first password of an account that a link hands over, nobody is sure: t
 
 test("a sign-in that the database does not answer is not called a wrong password; a wrong one still is", async () => {
   const signIn = (password: string) => actAs("", () => login.passwordLogin(null, form({ email: EMAIL, password })), { session: "" });
-  assert.equal((await refused(/"password_hash".* from "users"/s, () => signIn(OLD))).value?.error, NOT_YOU);
+  assert.equal((await refused(/"password_hash".* from "users"/, () => signIn(OLD))).value?.error, NOT_YOU);
   assert.equal((await signIn("something-else")).value?.error, "邮箱或密码不正确。");
 });
 
@@ -170,7 +170,7 @@ test("a page an AI app made and nobody is sure of: it stays, and the app is told
     assert.equal(others.length, 0);
     assert.match(said, /Do not create it again yet/);
     assert.ok(said.includes(deck.id));
-    const read = await connector.readPage(m, deck.id, async () => {}) as { html?: string | null };
+    const read = await connector.readPage(m, deck.id, async () => false) as { html?: string | null };
     assert.equal(read.html, html);
     await db.delete(decks);
   }
@@ -185,7 +185,7 @@ test("an update from an AI app nobody is sure of is not said to have saved nothi
 
 test("a database that does not answer never makes anybody signed out", async () => {
   await inCompany();
-  for (const ask of [() => tenant.currentUser(), () => tenant.requireMembership()]) await assert.rejects(refused(/from "users"/, () => as(ask)));
+  for (const ask of [tenant.currentUser, tenant.requireMembership] as (() => Promise<unknown>)[]) await assert.rejects(refused(/from "users"/, () => as(ask)));
 });
 
 test("a page whose language cannot be looked up opens in the browser's, and the log says so", async () => {

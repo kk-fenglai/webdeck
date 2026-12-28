@@ -79,24 +79,17 @@ export type Tx = NodePgTx | NeonTx;
  */
 export async function withTransaction<T>(fn: (tx: Tx) => Promise<T>, ms = TRANSACTION_MS): Promise<T> {
   const line = isNeonUrl(url!) ? neonLine() : pooledLine();
-  let late = false, committing = false, timer: ReturnType<typeof setTimeout> | undefined;
-  const inTime = () => { if (late) throw new DatabaseTimeout("transaction"); };
+  let committing = false, timer: ReturnType<typeof setTimeout> | undefined;
   const run = async () => {
     const on = await line.open();
-    inTime();
     return on.transaction(async (tx: Tx) => {
       const result = await fn(tx);
-      inTime();
       committing = true;
       return result;
     });
   };
   const limit = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      late = true;
-      line.close(true);
-      reject(new DatabaseTimeout("transaction"));
-    }, ms);
+    timer = setTimeout(() => reject(new DatabaseTimeout("transaction")), ms);
   });
   try {
     const result = await Promise.race([run(), limit]);
@@ -115,7 +108,7 @@ export async function withTransaction<T>(fn: (tx: Tx) => Promise<T>, ms = TRANSA
 /** The server answered the commit with an error of its own, so it rolled back; a lost connection (08), a shutdown (57) and 40003 say nothing about the outcome. */
 const refusedCommit = (e: unknown) => !/^(08|57|40003)/.test(sqlState(e) ?? "08");
 
-/** One connection for one transaction. `close` can come before `open` is done, and again. `broken`: nobody may use the connection after this. */
+/** One connection for one transaction. After `close`, which can come before `open` is done, nothing more reaches the database through it. `broken`: nobody else may use the connection either. */
 type Line = { open(): Promise<Pick<NodePgDatabase<typeof schema>, "transaction">>; close(broken: boolean): void };
 /** A connection that is lost fails the query that waits for it. It also says so by itself, which would end the process if nobody listened. */
 const heard = () => {};
@@ -128,14 +121,16 @@ function pooledLine(): Line {
   return {
     async open() {
       const got = await (db as NodePgDatabase<typeof schema> & { $client: Pool }).$client.connect();
-      if (closed) got.release();
-      else client = got.on("error", heard);
+      if (closed) {
+        got.release(); // whoever waited has given up
+        throw new DatabaseTimeout("transaction");
+      }
+      client = got.on("error", heard);
       return drizzle(got, { schema });
     },
     close(broken) {
       closed = true;
       client?.release(broken);
-      if (broken) cut(client);
       client?.off("error", heard);
       client = undefined;
     },
@@ -155,15 +150,11 @@ function neonLine(): Line {
       await client.connect();
       return drizzle(client, { schema }) as unknown as Awaited<ReturnType<Line["open"]>>;
     },
-    close(broken) {
+    close() {
       if (closed) return;
       closed = true;
       // not waited for: the transaction has ended, and a connection that closes badly must neither hold up nor fail a committed one
       client.end().catch((e: unknown) => logFailure("close database connection", e));
-      if (broken) cut(client);
     },
   };
 }
-
-/** Closes the connection without waiting for the other side, which may no longer be there. */
-const cut = (client: object | undefined) => (client as { connection?: { stream?: { destroy(): void } } } | undefined)?.connection?.stream?.destroy();

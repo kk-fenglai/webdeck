@@ -1,6 +1,6 @@
 // What a transaction does when the database goes quiet, the same for both drivers: limits.test.ts has it from node-postgres,
 // limits-neon.test.ts from Neon's. Limits are short here; what they are on the site is beside withTransaction.
-import test, { before, beforeEach, mock } from "node:test";
+import test, { before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import type { Duplex } from "node:stream";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -20,15 +20,14 @@ export async function loseIdle() {
   for (const { client } of [...($client._idle ?? [])]) client.connection.stream.destroy();
 }
 
-export function transactionSuite(relay: Relay, { pooled, ready }: { pooled: boolean; ready?: Promise<unknown> }) {
+export function transactionSuite(relay: Relay, { pooled, logs, ready }: { pooled: boolean; logs: string[]; ready?: Promise<unknown> }) {
   let withTransaction: typeof import("@/lib/db").withTransaction;
-  let logs: string[] = [];
   before(async () => {
     await ready; // hooks at the top of a file all start at once
     ({ withTransaction } = await import("@/lib/db"));
     await withTransaction((tx) => tx.execute(sql`create table kept (tag text)`));
   });
-  beforeEach(() => { relay.fault = null; logs = []; mock.method(console, "error", (...line: unknown[]) => { logs.push(line.join(" ")); }); });
+  beforeEach(() => { relay.fault = null; logs.length = 0; });
 
   const write = (tx: Tx, tag: string) => tx.execute(sql`insert into kept values (${tag})`);
   /** Read by the next person, whose transaction ends well, as one that took over a connection would commit what it was left. */
