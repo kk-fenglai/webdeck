@@ -47,7 +47,7 @@ const add = (name: string) => studio.locator('form input[type="file"]').first().
 const chip = (name: string) => studio.locator("span.inline-flex", { hasText: name });
 const upload = async (name: string) => { await base.locator('input[type="file"][name="files"]').setInputFiles(csv(name)); await base.getByRole("button", { name: L("上传并抽取", "Upload and extract") }).click(); };
 const note = base.locator("form .note-warn");
-const open = async () => { const [tab] = await Promise.all([ctx.waitForEvent("page", { timeout: 130_000 }), list.getByRole("link", { name: "stored.csv" }).click()]); return tab; };
+const open = async (name: string) => { const [tab] = await Promise.all([ctx.waitForEvent("page", { timeout: 130_000 }), list.getByRole("link", { name }).click()]); return tab; };
 
 async function silent() {
   await mode("GET", "silent");
@@ -71,7 +71,7 @@ async function silent() {
       check("knowledge base: the message fits", await fits(base));
     })(),
     (async () => {
-      const from = Date.now(), tab = await open();
+      const from = Date.now(), tab = await open("stored.csv");
       await tab.waitForURL(/\/api\/files\//, { timeout: 130_000 }); const took = secs(from), said = await tab.locator("body").innerText();
       await shot(tab, "open-silent-said"); await tab.close();
       check("opening, no answer: what it says", said.includes('"unavailable"'), said);
@@ -89,7 +89,7 @@ async function missing() {
   await upload("missing.csv"); await note.getByText("missing.csv").waitFor();
   const inBase = await note.innerText(); await note.scrollIntoViewIfNeeded(); await shot(base, "knowledge-missing-said");
   check("knowledge base, no such file: what it says", inBase === `missing.csv · ${NOT_THERE}`, inBase);
-  const tab = await open(); await tab.waitForURL(/\/api\/files\//); const said = await tab.locator("body").innerText(); await shot(tab, "open-missing-said"); await tab.close();
+  const tab = await open("lost.csv"); await tab.waitForURL(/\/api\/files\//); const said = await tab.locator("body").innerText(); await shot(tab, "open-missing-said"); await tab.close();
   check("opening, no such file: what it says", said.includes('"gone"'), said);
 }
 
@@ -104,7 +104,8 @@ async function normal() {
   await upload(name); const row = base.locator("li", { hasText: name });
   await row.getByText(L("1 张卡片", "1 cards")).waitFor(); await base.waitForTimeout(500); await shot(base, "knowledge-again");
   check("knowledge base: the same file again is taken and read", (await note.count()) === 0, (await row.innerText()).replace(/\s+/g, " "));
-  // a file that is saved leaves no tab behind, and counts for the page that asked for it
+  // the file the store kept silent about. One that was gone (410) stays so in this browser, which does not ask again.
+  // A file that is saved leaves no tab behind, and counts for the page that asked for it
   const [d] = await Promise.all([list.waitForEvent("download"), list.getByRole("link", { name: "stored.csv" }).click()]);
   const file = `${d.suggestedFilename()} ${readFileSync(await d.path(), "utf8")}`; check("opening: the file is saved, whole", file === "stored.csv Model,Price\nKB-500,1.20\n", file);
 }
