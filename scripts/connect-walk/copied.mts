@@ -29,7 +29,7 @@ await page.goto(`${SITE}/settings/account`);
 await page.locator("input[name=email]").fill("cc@example.com");
 await page.locator("input[name=password]").fill("right-1234");
 await page.keyboard.press("Enter");
-await page.waitForURL(`${SITE}/**`);
+await page.waitForURL((url: URL) => url.pathname !== "/login");
 await page.goto(`${SITE}/settings/account`);
 const copy = async (name: string) => { await page.getByRole("button", { name, exact: true }).click(); await page.getByRole("button", { name: "已复制", exact: true }).waitFor(); return page.evaluate(() => navigator.clipboard.readText()) as Promise<string>; };
 

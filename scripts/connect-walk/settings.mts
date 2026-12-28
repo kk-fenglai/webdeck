@@ -51,7 +51,7 @@ await page.goto(`${SITE}/settings/account`);
 await page.locator("input[name=email]").fill(`${id}@example.com`);
 await page.locator("input[name=password]").fill(PASSWORD);
 await page.getByRole("button", { name: "登录", exact: true }).click();
-await page.waitForURL(`${SITE}/**`);
+await page.waitForURL((url: URL) => url.pathname !== "/login");
 await page.goto(`${SITE}/settings/account`);
 await section("zh").waitFor();
 check("nobody connected: no mark, nothing to disconnect", !/最近用的|断开/.test(await section("zh").innerText()));

@@ -363,9 +363,10 @@ test("of several connections the one used last is known, also when both are in u
     assert.equal(await latest(), deskId);
   }
   await pass(MINUTE);
+  await calls((await connected({ user: "boss" })).access);
   const before = await liveConnections("lin");
   await calls(desk.access);
-  assert.deepEqual(await liveConnections("lin"), before, "the one in use alone is still written down once in five minutes");
+  assert.deepEqual(await liveConnections("lin"), before, "still once in five minutes, when only somebody else was in between");
 });
 
 test("no connection is marked as used last when none was used, or when two were at the same moment", () => {

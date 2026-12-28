@@ -24,7 +24,7 @@ jobs:
         image: postgres:17-alpine
         env: { POSTGRES_USER: test, POSTGRES_PASSWORD: test, POSTGRES_DB: test }
         ports: ["5432:5432"]
-        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
+        options: --health-cmd "pg_isready -U test" --health-interval 2s --health-timeout 3s --health-retries 20
     env:
       NEXT_TELEMETRY_DISABLED: 1
       NODE_COMPILE_CACHE: /tmp/node-compile-cache
