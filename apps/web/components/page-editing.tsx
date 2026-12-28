@@ -8,17 +8,22 @@ import { editPageText } from "@/app/(admin)/pages/actions";
 import { msg, sentence } from "@/lib/i18n/errors";
 import { NO_EDIT_ON_PHONE, onPhone } from "@/lib/pages/phone";
 import { TextEdits, type Unsaved } from "@/lib/pages/text-edits";
-import { readSpot, TEXTS_ID, type Line, type Spot } from "@/lib/pages/text-messages";
+import { collapsed, hasWords, inOneLine, readSpot, TEXTS_ID, type Line, type Spot } from "@/lib/pages/text-messages";
 import { sendsOnEnter } from "@/lib/ui/enter-key";
+import { keepUnsent, readUnsent, readUnsentWords } from "@/lib/unsent";
 
 type Words = Spot & { run: number };
 /** `room`: how large the preview is. */
 type Box = Words & { id: number; text: string; room: { width: number; height: number } };
-type Notice = "phone" | "drawn" | "empty" | "interrupted";
+/** `first`: words not saved have to be dealt with before what the person asked for. */
+type Notice = "phone" | "drawn" | "empty" | "interrupted" | "first";
 type Point = { x: number; y: number };
 
 /** So often the page may take the keyboard away from the box, each time within the span of the time before, until editing stops. */
 const MOST_INTERRUPTIONS = 3, INTERRUPTION_SPAN = 3000;
+
+/** Saves still on their way when a studio was left, by person and page: the one opened next waits for them, to know what became of the words. */
+const onTheirWay = new Map<string, Promise<void>>();
 
 /** The box around the lines. */
 function around(lines: Line[]): Line {
@@ -36,7 +41,7 @@ const inField = (el: Element | null) => !!el?.closest("input,textarea,select,[co
  * box to type in opens at once with the server's words, and only what is typed in it is saved.
  */
 export function usePageEditing(o: {
-  deckId: string; title: string; versionId: string | null; canEdit: boolean;
+  deckId: string; me: string; title: string; versionId: string | null; canEdit: boolean;
   /** Why nothing can be changed right now: the AI writes, or somebody has the page. */
   off: boolean;
   onStored: (versionId: string, last: boolean) => void;
@@ -53,10 +58,14 @@ export function usePageEditing(o: {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [stopped, setStopped] = useState(false);
   const [mac, setMac] = useState(false);
-  const active = o.canEdit && !o.off && !stopped;
+  /** What was left behind in this tab earlier is known. */
+  const [caughtUp, setCaughtUp] = useState(false);
+  const active = o.canEdit && !o.off && !stopped && caughtUp;
 
   const latest = useRef({ ...o, active, box });
   const openNow = useRef<Box | null>(null), boxes = useRef(0), composing = useRef(false), interruptions = useRef<number[]>([]), shownPage = useRef<Document | null>(null);
+  /** What is in the box: it outlives the element, which is gone first when the studio is left. */
+  const typed = useRef(""), remember = useRef(() => {});
 
   const tellPage = useCallback((message: object) => {
     try { frame.current?.contentWindow?.frames[0]?.postMessage(message, "*"); } catch { /* the frame is being replaced */ }
@@ -65,7 +74,7 @@ export function usePageEditing(o: {
   const [edits] = useState(() => new TextEdits({
     save: (change) => editPageText(o.deckId, change).then((r) => (r.ok ? { ok: true, versionId: r.value.versionId } : r)),
     show: (shown) => tellPage({ type: "wd:put", ...shown }),
-    changed: () => redraw((n) => n + 1),
+    changed: () => { remember.current(); redraw((n) => n + 1); },
     stored: (versionId, last) => latest.current.onStored(versionId, last),
     refused: () => latest.current.onRefused(),
   }));
@@ -85,22 +94,24 @@ export function usePageEditing(o: {
   }, []);
 
   /** Ends typing. What an input method still composes is in the box by the time it has lost the caret. */
-  const close = useCallback((then: "save" | "discard" | "keep") => {
+  const close = useCallback((then: "save" | "discard" | "keep" | "leave") => {
     const b = openNow.current, el = area.current;
     if (!b) return;
     openNow.current = null;
     el?.blur();
-    const typed = el?.value ?? b.text;
+    const text = el?.value ?? typed.current;
     composing.current = false;
     setBox(null);
-    if (then === "keep") edits.keep(b.run, b.siblings, typed, msg("text.save"));
-    else if (then === "save" && !edits.change(b.run, b.siblings, typed)) setNotice("empty");
+    if (then === "keep" || then === "leave") edits.keep(b.run, b.siblings, text, msg(then === "leave" ? "text.left" : "text.save"));
+    else if (then === "save" && !edits.change(b.run, b.siblings, text)) setNotice("empty");
+    remember.current();
   }, [edits]);
 
   const open = useCallback((spot: Words, at: Point | null) => {
     close("save");
     const next: Box = { ...spot, id: ++boxes.current, text: edits.texts[spot.run], room: { width: stage.current?.clientWidth ?? 0, height: stage.current?.clientHeight ?? 0 } };
     openNow.current = next;
+    typed.current = next.text;
     interruptions.current = [];
     // the caret has to be in the box before the next key comes
     flushSync(() => { setHover(null); setNotice(null); setBox(next); });
@@ -113,6 +124,40 @@ export function usePageEditing(o: {
   }, [close, edits, takeCaret]);
 
   useEffect(() => { latest.current = { ...o, active, box }; });
+
+  // Whatever the server does not have is kept in this tab, from the first letter on; leaving saves what it can. The words
+  // come back when the preview has said what the page reads by now.
+  const { deckId, me, canEdit } = o;
+  const catchUp = useRef(() => {});
+  useEffect(() => {
+    if (!canEdit) return;
+    const key = `${me}:${deckId}`, store = () => sessionStorage;
+    let known = false, gone = false;
+    remember.current = () => {
+      if (!known) return;
+      const b = openNow.current, left = edits.left(b ? { ...b, typed: typed.current } : undefined);
+      keepUnsent(store, me, deckId, "page-text", left.length ? left : null);
+    };
+    catchUp.current = () => {
+      const now = () => {
+        if (known || gone) return;
+        known = true;
+        edits.bringBack(readUnsent(store, me, deckId, "page-text", readUnsentWords) ?? []);
+        setCaughtUp(true);
+      };
+      const before = onTheirWay.get(key);
+      // the preview may be from before those saves
+      if (before) void before.then(() => { now(); latest.current.onRefused(); }); else now();
+    };
+    return () => {
+      gone = true;
+      close(composing.current ? "leave" : "save");
+      if (!edits.waiting) return;
+      const rest = edits.settled();
+      onTheirWay.set(key, rest);
+      void rest.then(() => { if (onTheirWay.get(key) === rest) onTheirWay.delete(key); });
+    };
+  }, [canEdit, me, deckId, edits, close]);
   useEffect(() => { tellPage({ type: "wd:edit", on: active && !onPhone() }); }, [active, tellPage]);
 
   useEffect(() => {
@@ -129,6 +174,7 @@ export function usePageEditing(o: {
           if (version && texts) {
             const known = version === now.versionId || edits.own(version);
             edits.loaded(version, texts);
+            catchUp.current();
             if (!known) now.onOther(version);
           }
         }
@@ -156,7 +202,7 @@ export function usePageEditing(o: {
 
   const saveOpen = useCallback(() => {
     const b = openNow.current, el = area.current;
-    if (b && el && el.value.trim()) edits.change(b.run, b.siblings, el.value);
+    if (b && el && hasWords(el.value)) edits.change(b.run, b.siblings, el.value);
   }, [edits]);
 
   /** The box lost the caret and nobody pressed anything here: another window has it, or the page took it. */
@@ -187,7 +233,7 @@ export function usePageEditing(o: {
     };
     const leaving = (e: BeforeUnloadEvent) => {
       const b = openNow.current;
-      if (waiting || unsaved || (b && area.current && area.current.value.trim() !== edits.texts[b.run])) e.preventDefault();
+      if (waiting || unsaved || (b && collapsed(typed.current) !== edits.texts[b.run])) e.preventDefault();
     };
     window.addEventListener("mousedown", pressed, true);
     window.addEventListener("keydown", undoKey);
@@ -215,11 +261,13 @@ export function usePageEditing(o: {
   const fit = (el: HTMLTextAreaElement | null) => { if (el) { el.style.height = "auto"; el.style.height = `${el.scrollHeight + 2}px`; } };
   const onInput = (el: HTMLTextAreaElement) => {
     if (!composing.current && el.value.includes("\n")) {
-      const caret = el.value.slice(0, el.selectionStart).replace(/\s*\n\s*/g, " ").length;
-      el.value = el.value.replace(/\s*\n\s*/g, " ");
+      const caret = inOneLine(el.value.slice(0, el.selectionStart)).length;
+      el.value = inOneLine(el.value);
       el.setSelectionRange(caret, caret);
     }
     fit(el);
+    typed.current = el.value;
+    remember.current();
   };
 
   const boxStyle = (b: Box): CSSProperties => {
@@ -239,7 +287,9 @@ export function usePageEditing(o: {
     drawn: t("这些字是网页打开时自动生成的，不能点着改，请让 AI 改。"),
     empty: sentence(lang, msg("text.empty")),
     interrupted: t("这个网页一直在打断你打字，所以先停下了。请让 AI 改。"),
+    first: t("还有字没有保存。先点重试，或选不要了，再发布或发给 AI。"),
   };
+  const shown = notice === "first" && !unsaved ? null : notice;
   const preview = (ask: () => void) => (
     <div ref={stage} className="relative size-full overflow-hidden rounded-2xl bg-background">
       <ContentFrame ref={frame} src={`/api/decks/${o.deckId}/preview?v=${frameVersion}`} title={o.title} className="block size-full border-0" />
@@ -271,13 +321,13 @@ export function usePageEditing(o: {
           {linkHint(box, (boxStyle(box).top as number) - 32)}
         </>
       )}
-      {(notice || unsaved > 0) && (
+      {(shown || unsaved > 0) && (
         <div className="absolute inset-x-3 bottom-3 flex max-h-[50%] flex-col gap-2 overflow-y-auto">
-          {notice && (
+          {shown && (
             <div role="status" className="note flex flex-wrap items-center gap-x-3 gap-y-2 border border-line bg-background">
-              <span className="min-w-40 flex-1">{said[notice]}</span>
+              <span className="min-w-40 flex-1">{said[shown]}</span>
               <span className="flex gap-3">
-                {askAi(ask)}
+                {shown !== "first" && askAi(ask)}
                 <button type="button" className="btn-ghost h-8 shrink-0 px-3" onClick={() => setNotice(null)}>{t("关闭")}</button>
               </span>
             </div>
@@ -304,6 +354,13 @@ export function usePageEditing(o: {
     saving: () => edits.waiting > 0,
     /** Resolves when all that was typed is saved, or known not to be. */
     settled: () => { close("save"); return edits.settled(); },
+    /** The same, and whether all of it is saved. If not, the notice over the preview says that this comes first. */
+    allSaved: async () => {
+      close("save");
+      await edits.settled();
+      if (edits.unsaved.length) setNotice("first");
+      return !edits.unsaved.length;
+    },
   };
 }
 

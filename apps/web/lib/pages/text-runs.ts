@@ -1,30 +1,47 @@
 // The words of a free page that a person may change by hand: where each unbroken run of them stands in the stored HTML,
 // and that HTML with one run changed and every other byte as it was. Server only.
 import { parse, parseFragment, type DefaultTreeAdapterTypes } from "parse5";
-import { collapsed, RUN_MARK } from "./text-messages";
+import { collapsed, differing, hasWords, RUN_MARK, SPACE } from "./text-messages";
 
 type Run = { start: number; end: number; text: string };
 
 /** Their text is no words on the page, or cannot be clicked. */
 const NOT_WORDS = new Set(["script", "style", "title", "textarea", "option", "noscript", "template", "iframe", "xmp", "noembed", "noframes", "plaintext"]);
-const SPACE = /[ \t\n\r\f]+/;
+/** Space that HTML folds, as written: it may stand there as a character reference. */
+const GAP = `(?:${SPACE}|&#0*(?:9|10|12|13|32)(?!\\d);?|&#[xX]0*(?:9|[aAcCdD]|20)(?![\\da-fA-F]);?|&Tab;|&NewLine;)`;
+const LEAD = new RegExp(`^${GAP}*`), TAIL = new RegExp(`${GAP}*$`);
+/** Pieces of a run as written: space between words, a character reference (also one that is not finished), any other character. */
+const PIECES = new RegExp(`${GAP}+|&#?\\w*;?|[^]`, "g");
 
-/** A run whose place in the source is not certain, as in wrongly nested tags, is left out. `marks`: for each open tag, where its name ends and the runs right inside it. */
+/**
+ * A run whose place in the source is not certain, as in wrongly nested tags, is left out. So are all runs in elements
+ * that share one start tag: of a <b> left open, a browser makes another one in the next paragraph, with the same
+ * attributes, and the mark on the tag could mean the words in either. The parser gives them one list of attributes.
+ * `marks`: for each open tag, where its name ends and the runs right inside it.
+ */
 function readRuns(html: string): { runs: Run[]; marks: [at: number, runs: number[]][] } {
   const runs: Run[] = [], marks: [number, number[]][] = [];
+  const page = parse(html, { sourceCodeLocationInfo: true });
+  const met = new Set<unknown>(), shared = new Set<unknown>();
+  const count = (node: DefaultTreeAdapterTypes.ParentNode) => {
+    if ("attrs" in node) (met.has(node.attrs) ? shared : met).add(node.attrs);
+    for (const child of node.childNodes) if ("childNodes" in child) count(child);
+  };
+  count(page);
   const walk = (node: DefaultTreeAdapterTypes.ParentNode) => {
-    const tag = "sourceCodeLocation" in node ? (node as DefaultTreeAdapterTypes.Element).sourceCodeLocation?.startTag : undefined;
+    const element = "attrs" in node ? node : null, tag = element?.sourceCodeLocation?.startTag, sure = tag && !shared.has(element!.attrs);
     const inside: number[] = [];
     for (const child of node.childNodes) {
       if (child.nodeName === "#text") {
         const { value, sourceCodeLocation: at } = child as DefaultTreeAdapterTypes.TextNode, text = collapsed(value);
-        if (!text || !tag || !at || /<[a-z/!?]/i.test(html.slice(at.startOffset, at.endOffset))) continue;
+        if (!hasWords(text) || !sure || !at || /<[a-z/!?]/i.test(html.slice(at.startOffset, at.endOffset))) continue;
         inside.push(runs.push({ start: at.startOffset, end: at.endOffset, text }) - 1);
       } else if ("childNodes" in child && !NOT_WORDS.has(child.nodeName)) walk(child);
     }
-    if (tag && inside.length) marks.push([tag.startOffset + /^<[^\s/>]*/.exec(html.slice(tag.startOffset, tag.endOffset))![0].length, inside]);
+    // a mark the page brought along itself is made to say nothing
+    if (tag && (inside.length || element!.attrs.some((a) => a.name === RUN_MARK))) marks.push([tag.startOffset + /^<[^\s/>]*/.exec(html.slice(tag.startOffset, tag.endOffset))![0].length, inside]);
   };
-  walk(parse(html, { sourceCodeLocationInfo: true }));
+  walk(page);
   return { runs, marks: marks.sort(([a], [b]) => a - b) };
 }
 
@@ -41,8 +58,8 @@ export function markRuns(html: string): { html: string; texts: string[] } {
 }
 
 const escaped = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\u00a0/g, "&nbsp;");
-const decoded = (unit: string) => (unit[0] === "&" ? collapsedText(unit) : SPACE.test(unit) ? " " : unit);
-const collapsedText = (reference: string) => (parseFragment(reference).childNodes as DefaultTreeAdapterTypes.TextNode[]).map((n) => n.value).join("");
+const decoded = (unit: string) => (LEAD.exec(unit)![0] ? " " : unit[0] === "&" ? referred(unit) : unit);
+const referred = (reference: string) => (parseFragment(reference).childNodes as DefaultTreeAdapterTypes.TextNode[]).map((n) => n.value).join("");
 
 /**
  * Puts `text`, as plain text, in place of run `index`, which has to read `was`. Only what differs between the two is
@@ -52,15 +69,15 @@ const collapsedText = (reference: string) => (parseFragment(reference).childNode
 export function replaceRun(html: string, index: number, was: string, text: string): { html: string } | { refused: "changed" | "empty" } {
   const { runs } = readRuns(html), run = runs[index], next = collapsed(text);
   if (!run || run.text !== was) return { refused: "changed" };
-  if (!next) return { refused: "empty" };
+  if (!hasWords(next)) return { refused: "empty" };
   const raw = html.slice(run.start, run.end);
-  const lead = /^[ \t\n\r\f]*/.exec(raw)![0].length, tail = /[ \t\n\r\f]*$/.exec(raw)![0].length;
-  const units = raw.slice(lead, raw.length - tail).match(/[ \t\n\r\f]+|&#?\w+;?|[^]/g)!, reads = units.map(decoded);
-  let first = 0, from = 0, last = units.length, to = next.length;
-  while (first < last && next.startsWith(reads[first], from)) from += reads[first++].length;
-  while (last > first && to - reads[last - 1].length >= from && next.endsWith(reads[last - 1], to)) to -= reads[--last].length;
-  const start = run.start + lead;
-  const changed = html.slice(0, start + units.slice(0, first).join("").length) + escaped(next.slice(from, to)) + html.slice(start + units.slice(0, last).join("").length);
+  const lead = LEAD.exec(raw)![0].length, tail = TAIL.exec(raw)![0].length;
+  const units = raw.slice(lead, raw.length - tail).match(PIECES)!, reads = units.map(decoded);
+  const { first, last, from, to } = differing(reads, next);
+  // an "&" that stays right before what changes would take the letters after it for its own, as in "&lt"
+  const open = first > 0 && /^&[^;]*$/.test(units[first - 1]) && reads[first - 1] !== " " ? 1 : 0;
+  const upTo = (n: number) => run.start + lead + units.slice(0, n).join("").length;
+  const changed = html.slice(0, upTo(first - open)) + escaped((open ? reads[first - 1] : "") + next.slice(from, to)) + html.slice(upTo(last));
   const after = readRuns(changed).runs;
   if (after.length !== runs.length || after.some((r, i) => r.text !== (i === index ? next : runs[i].text))) return { refused: "changed" };
   return { html: changed };

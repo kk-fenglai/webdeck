@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RUN_MARK } from "./text-messages";
+import { parse, type DefaultTreeAdapterTypes } from "parse5";
+import { EDIT_RUNTIME } from "./edit-runtime";
+import { nthOf, readSpot, RUN_MARK } from "./text-messages";
 import { markRuns, replaceRun } from "./text-runs";
 
 const PAGE = `<!doctype html><html><head><title>年会</title><style>p{color:red}</style></head><body><h1>公司年会</h1>
@@ -15,6 +17,7 @@ const changed = (html: string, run: number, text: string) => {
   assert.ok("html" in r, JSON.stringify(r));
   return r.html;
 };
+const picker = (seed = 7) => <T,>(all: T[]) => { seed = (seed * 48271) % 2147483647; return all[seed % all.length]; };
 const refused = (html: string, run: number, was: string, text: string) => { const r = replaceRun(html, run, was, text); return "refused" in r ? r.refused : null; };
 
 test("headings, paragraphs, lists, table cells, buttons and questions can be changed; scripts, styles, titles and comments cannot", () => {
@@ -62,24 +65,130 @@ test("a page that has the mark itself does not confuse it", () => {
 });
 
 test("in tag soup, everything outside the changed run stays byte for byte", () => {
-  const bits = ["<p>", "</p>", "<b>", "</b>", "<div class='x>y'>", "</div>", "<table>", "<tr>", "<td>", "</table>", "<li>", "字", "a &amp; b", "&nbsp;", "&copy ", "x < y", "<!-- c -->", "<br>", "<i>", "</i>", "<a href=x>", "</a>", "<svg>", "</svg>", "<script>if(a<b)'字'</script>", "<select><option>o</select>", "\r\n", "&notit;", "&#x4e2d;", "<textarea>t</textarea>", "<h2/>"];
-  const typed = ["新字", "</p><script>x</script>", "a&lt;b & <!-- ", "x"];
-  let seed = 7, tried = 0;
-  const pick = <T,>(all: T[]) => { seed = (seed * 48271) % 2147483647; return all[seed % all.length]; };
+  const bits = ["<p>", "</p>", "<b>", "</b>", "<div class='x>y'>", "</div>", "<table>", "<tr>", "<td>", "</table>", "<li>", "字", "a &amp; b", "&nbsp;", "&copy ", "x < y", "<!-- c -->", "<br>", "<i>", "</i>", "<a href=x>", "</a>", "<svg>", "</svg>", "<script>if(a<b)'字'</script>", "<select><option>o</select>", "\r\n", "&notit;", "&#x4e2d;", "<textarea>t</textarea>", "<h2/>", "&emsp;", "\u3000"];
+  const typed = ["新字", "</p><script>x</script>", "a&lt;b & <!--", "x"];
+  const pick = picker();
+  let tried = 0;
   for (let doc = 0; doc < 1500; doc++) {
     const html = "<!doctype html><body>" + Array.from({ length: 4 + (doc % 12) }, () => pick(bits)).join("");
     const before = words(html);
     before.forEach((was, run) => {
-      const text = pick(typed), r = replaceRun(html, run, was, text);
+      const text = /^[\u00a0\u2003\u3000]*/.exec(was)![0] + pick(typed) + /[\u00a0\u2003\u3000]*$/.exec(was)![0], r = replaceRun(html, run, was, text);
       assert.ok("html" in r, html);
       const after = words(r.html);
-      assert.deepEqual(after, before.with(run, text.trim()), html);
+      assert.deepEqual(after, before.with(run, text), html);
       let a = 0, z = 0;
       while (a < html.length && html[a] === r.html[a]) a++;
       while (z < html.length - a && z < r.html.length - a && html.at(-1 - z) === r.html.at(-1 - z)) z++;
       assert.doesNotMatch(html.slice(a, html.length - z), /<[a-z/!]/i, html);
+      for (const [at, there] of [[/^[\u00a0\u2003\u3000]/, /^(&nbsp;|&emsp;|\u3000)/], [/[\u00a0\u2003\u3000]$/, /(&nbsp;|&emsp;|\u3000)$/]])
+        if (at.test(was)) assert.doesNotMatch(html.slice(a, html.length - z), there, `the spaces at its ends: ${html}`);
       tried++;
     });
   }
   assert.ok(tried > 1500, String(tried));
+});
+
+test("spaces HTML does not fold are words: at the ends of a run they stay, and undo gives the page back byte for byte", () => {
+  for (const space of ["&nbsp;", "&nbsp;&nbsp;", "\u3000\u3000", "&emsp;&emsp;", "&#160;", "&ensp;", "&thinsp;", "\u00a0", "\u2003", "\ufeff", " &nbsp; ", "\n  \u3000", "&#32;", "&#xA; &#x3000;", "&Tab;"]) {
+    for (const [html, was, next] of [[`<p>${space}今天天气好</p>`, "好", "坏"], [`<p>合计:${space}<b>288</b></p>`, "合计", "总计"], [`<p>${space}合计${space}<b>288</b>${space}元</p>`, "合计", "总计"]]) {
+      const page = `<!doctype html><body>${html}</body>`, before = words(page)[0];
+      const made = changed(page, 0, before.replace(was, next));
+      assert.equal(made, page.replace(was, next));
+      assert.equal(changed(made, 0, before), page);
+    }
+  }
+});
+
+test("a space at the end that the person deletes is gone", () => {
+  assert.equal(changed("<!doctype html><p>合计:&nbsp;<b>288</b>", 0, "合计:"), "<!doctype html><p>合计:<b>288</b>");
+});
+
+test("spaces alone are no words: nothing to click, and nothing that can be left of a text", () => {
+  assert.deepEqual(words("<!doctype html><p>&nbsp;</p><p>\u3000 &emsp;</p><p>一</p>"), ["一"]);
+  for (const text of ["\u00a0", " \u3000 \u2003"]) assert.equal(refused(PAGE, 0, "公司年会", text), "empty");
+});
+
+test("a sign that begins a character reference together with what is typed after it is written so that it stays itself", () => {
+  const page = (words: string) => `<!doctype html><p>${words}</p><p>二</p>`;
+  for (const [raw, next, made] of [["a & b", "a &lt b", "a &amp;lt b"], ["a & lt b", "a &lt b", "a &amp;lt b"], ["x&no", "x&not", "x&amp;not"], ["&#", "&#65", "&amp;#65"], ["&copy", "\u00a96", "\u00a96"], ["a & b", "a & c", "a & c"], ["R&D &amp; x", "R&D & y", "R&D &amp; y"]]) {
+    const html = changed(page(raw), 0, next);
+    assert.equal(html, page(made));
+    assert.deepEqual(words(html), [next, "二"]);
+    assert.equal(words(changed(html, 0, words(page(raw))[0]))[0], words(page(raw))[0], "and back");
+  }
+});
+
+test("words that would read otherwise once they are stored are not stored", () => {
+  assert.equal(refused(PAGE, 0, "公司年会", "公司\u0000年会"), "changed", "HTML drops this character");
+});
+
+/** The page as a browser has it: parse5 builds the tree the way browsers do. The preview's own script runs in it. */
+function browser(html: string) {
+  type Text = { nodeType: 3; data: string };
+  type El = { nodeType: 1; tagName: string; childNodes: (Text | El)[]; getAttribute(name: string): string | null };
+  const all: El[] = [];
+  const build = (n: DefaultTreeAdapterTypes.ParentNode): El => {
+    const e: El = { nodeType: 1, tagName: n.nodeName.toUpperCase(), childNodes: [], getAttribute: (name) => ("attrs" in n && n.attrs.find((a) => a.name === name)?.value) || null };
+    all.push(e);
+    e.childNodes = n.childNodes.flatMap((c): (Text | El)[] => (c.nodeName === "#text" ? [{ nodeType: 3, data: (c as DefaultTreeAdapterTypes.TextNode).value }] : "childNodes" in c ? [build(c)] : []));
+    return e;
+  };
+  build(parse(html));
+  let at: Text | null = null, last: unknown = null;
+  const heard: Record<string, (e: object) => void> = {}, studio = { postMessage: (m: unknown) => { last = m; } };
+  const doc = {
+    createRange: () => { let n: Text; return { selectNodeContents: (x: Text) => { n = x; }, getClientRects: () => (n === at ? [{ left: 0, right: 50, top: 0, bottom: 20, width: 50, height: 20 }] : []) }; },
+    querySelectorAll: () => all.filter((e) => e.getAttribute(RUN_MARK) !== null),
+  };
+  new Function("parent", "document", "addEventListener", "getComputedStyle", EDIT_RUNTIME)({ parent: studio }, doc, (type: string, f: (e: object) => void) => { heard[type] = f; }, () => ({ lineHeight: "20", fontSize: "16", fontWeight: "400" }));
+  const texts = () => all.flatMap((e) => e.childNodes.filter((n): n is Text => n.nodeType === 3));
+  return {
+    texts: () => texts().map((n) => n.data),
+    /** What the studio makes of the pointer being on the n-th text. */
+    point: (n: number, known: string[]) => { at = texts()[n]; last = null; heard.mousemove({ target: all.find((e) => e.childNodes.includes(at!)), clientX: 5, clientY: 5 }); return last === null ? null : readSpot(last, known, { width: 800, height: 600 }); },
+    put: (m: object) => heard.message({ source: studio, data: { type: "wd:put", ...m } }),
+  };
+}
+/** Points at every text of the page as the browser has it and changes it. Whatever can be changed is changed right there, in the preview as in what is stored. */
+function changesWhatIsPointedAt(html: string): { can: number; cannot: number } {
+  const { html: marked, texts } = markRuns(html);
+  let can = 0, cannot = 0;
+  browser(marked).texts().forEach((_, n) => {
+    const page = browser(marked), before = page.texts(), run = page.point(n, texts);
+    if (!run || run.run === null) { if (run) cannot++; return; }
+    can++;
+    const text = `${texts[run.run]}新`;
+    const r = replaceRun(html, run.run, texts[run.run], text);
+    assert.ok("html" in r, html);
+    page.put({ run: run.run, was: texts[run.run], nth: nthOf(texts, run.siblings, run.run), text });
+    const now = page.texts();
+    assert.deepEqual(now.flatMap((t, i) => (t === before[i] ? [] : [i])), [n], `${html}: the preview changes elsewhere`);
+    assert.deepEqual(browser(markRuns(r.html).html).texts(), now, `${html}: the stored page is not what the preview shows`);
+  });
+  return { can, cannot };
+}
+
+test("a tag the browser makes two of names no words, so the same words beside it are never changed instead", () => {
+  for (const [html, can] of [
+    ["<p><b>重点<p>重点</p>", 0],
+    ["<b>重点<p>重点</b>重点</p>", 1],
+    ["<a href=x>重点<p>重点<a href=y>重点</a>", 1],
+    ["<p><font color=red>重点<p>重点", 0],
+    ["<table><tr><td><b>重点<td>重点</table>重点", 3],
+    ["<table><b>重点<tr><td>重点</table>重点", 1],
+    [`<b>重点<p ${RUN_MARK}="1">重点</b></p><i>重点</i>`, 1],
+    ["<p><b>重点</b><p>重点</p>", 2],
+  ] as const) assert.equal(changesWhatIsPointedAt(`<!doctype html><body>${html}`).can, can, html);
+});
+
+test("in tag soup, what is changed is what was pointed at, and the preview shows what is stored", () => {
+  const bits = ["<p>", "</p>", "<b>", "</b>", "<a href=x>", "</a>", "<font size=2>", "</font>", "<table>", "<tr>", "<td>", "</table>", "<div>", "</div>", "<i>", "<li>", "<button>", "重点", "重点", "&nbsp;重点", "&#10;重点&#32; 重点&#x9;", "重点\u3000", " \n 重点  重点 ", "&nbsp;", "a & b", "<br>", `<p ${RUN_MARK}="0">`, `<b ${RUN_MARK}="1">`, "<svg><text>重点</text></svg>", "<pre>\n重点\n  重点</pre>"];
+  const pick = picker(11);
+  let can = 0, cannot = 0;
+  for (let doc = 0; doc < 1200; doc++) {
+    const all = changesWhatIsPointedAt("<!doctype html><body>" + Array.from({ length: 4 + (doc % 14) }, () => pick(bits)).join(""));
+    can += all.can; cannot += all.cannot;
+  }
+  assert.ok(can > 1500 && cannot > 100, `${can} ${cannot}`);
 });

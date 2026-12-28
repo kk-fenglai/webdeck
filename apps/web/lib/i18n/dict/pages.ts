@@ -35,6 +35,7 @@ export const PAGES: Record<string, string> = {
   "原来的字已经不在了，放不回去。请复制你的字，再找地方改。": "The original text is no longer there, so yours can't be put back. Copy your text and find the place to change.",
   "你的字：{text}": "Your text: {text}",
   不要了: "Discard",
+  "还有字没有保存。先点重试，或选不要了，再发布或发给 AI。": "Some of your text is not saved yet. Press retry or Discard first, then publish or send to the AI.",
   // studio: chat, lock, turn progress
   "说一句要做什么页面，比如「做一个新品发布活动页，蓝色调」。可以拖入文件和图片。": "Say what page you want, like “a launch event page in blue”. You can drop in files and images.",
   "这个页面你只能查看。": "You can only view this page.",
