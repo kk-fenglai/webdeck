@@ -30,15 +30,19 @@ const missing = refusal(404, "NoSuchKey");
 
 let answer: Answer = silent;
 let asked: string[] = [];
-let open = 0;
+/** Questions the store has not answered yet: how many there are, and the most there were. */
+let open = 0, most = 0;
+/** Connections to the store, asked over or not. */
+let lines = 0;
 const store = createServer((req, res) => {
   asked.push(`${req.method} ${new URL(req.url!, "http://x").pathname}`);
-  open++;
+  most = Math.max(most, ++open);
   res.on("close", () => { open--; });
   answer(req, res);
 });
 
 let storage: typeof import("./storage");
+store.on("connection", (line) => { lines++; line.on("close", () => { lines--; }); });
 before(async () => {
   await new Promise<void>((r) => store.listen(0, "127.0.0.1", r));
   Object.assign(process.env, { S3_BUCKET: "b", S3_ENDPOINT: `http://127.0.0.1:${(store.address() as AddressInfo).port}`, S3_ACCESS_KEY_ID: "a", S3_SECRET_ACCESS_KEY: "b" });
@@ -58,7 +62,8 @@ beforeEach(async () => {
   speed = FAST;
   // a step that a failed test left behind asks again when it is cut off, and ends when it is refused
   answer = refusal(403, "AccessDenied");
-  for (store.closeAllConnections(); open; ) await sleep(5);
+  for (store.closeAllConnections(); open || lines; ) await sleep(5);
+  most = 0;
   await db.delete(knowledgeFiles);
   answer = silent; asked = []; logs = []; mock.method(console, "error", (...line: unknown[]) => { logs.push(line.join(" ")); });
 });
@@ -68,8 +73,8 @@ async function seconds(run: () => Promise<unknown>) {
   const from = performance.now();
   await run();
   const took = ((performance.now() - from) * speed) / 1000;
-  for (let i = 0; open && i < 50; i++) await sleep(10);
-  assert.equal(open, 0, "the connection is still there");
+  for (let i = 0; lines && i < 50; i++) await sleep(10);
+  assert.equal(lines, 0, "the connection is still there");
   return took;
 }
 const HANGS = { timeout: 15_000 };
@@ -176,6 +181,39 @@ test("deleting a project does not wait for the store once for every file", HANGS
   assert.equal((await db.select().from(decks).where(eq(decks.id, deck))).length, 0);
   assert.equal(new Set(asked).size, 9, "every file was asked for");
   assert.equal(logs.filter((l) => /^\[webdeck\] delete stored file /.test(l)).length, 9);
+});
+
+const hundreds = Array.from({ length: 300 }, (_, i) => `org/page-images/${i}`);
+const kept = () => logs.filter((l) => l.startsWith("[webdeck] delete stored file ")).length;
+const deleteAll = async (keys: string[]) => (await import("./slides/delete")).deleteStored({ deck: "d" }, keys);
+const goneAfter = (s: number): Answer => async (req, res) => { req.resume(); await sleep((s * 1000) / speed); res.writeHead(204).end(); };
+
+test("the hundreds of pictures of a project are all deleted over a few connections, and none stays open", { timeout: 30_000 }, async () => {
+  speed = 1; // this machine's own speed is what could use up the limits
+  answer = goneAfter(0.1);
+  await seconds(() => deleteAll(hundreds));
+  assert.deepEqual([new Set(asked).size, kept()], [300, 0]);
+  assert.ok(most <= 10, `${most} at once`);
+});
+
+test("a store that does not answer is given up for hundreds of files as soon as for a few", HANGS, async () => {
+  speed = SLOWER;
+  assert.ok(await seconds(() => deleteAll(hundreds)) < 10 + 25);
+  assert.equal(kept(), 300, "every file that stayed is in the log");
+});
+
+test("one file that the store does not answer for leaves the others to be deleted", HANGS, async () => {
+  speed = SLOWER;
+  answer = (req, res) => (req.url!.includes("/page-images/299") ? silent : goneAfter(4))(req, res);
+  await seconds(() => deleteAll(hundreds.slice(-80)));
+  assert.deepEqual([new Set(asked).size, kept()], [80, 1]);
+});
+
+test("a store that answers, but slowly, does not hold up the person for as long as the files last", HANGS, async () => {
+  speed = SLOWER;
+  answer = goneAfter(8);
+  assert.ok(await seconds(() => deleteAll(hundreds)) < 60 + 25);
+  assert.ok(kept() > 100 && kept() < 300, `${kept()} stayed`);
 });
 
 test("a deleted knowledge base file is reported as deleted, and what the store kept is in the log", HANGS, async () => {

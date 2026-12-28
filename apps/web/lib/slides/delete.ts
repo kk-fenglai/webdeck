@@ -33,15 +33,31 @@ export async function dropUnused(tx: Tx, fileIds: string[]): Promise<string[]> {
   return keys;
 }
 
+const AT_ONCE = 10;
+/** How long the person waits at most, however many files there are. */
+const ALL_MS = 60_000;
+
 /**
- * Deletes stored objects once their rows are gone, best effort: an orphaned object is not a failed delete. All at once, so
- * that a store that does not answer is waited for once and not for each.
+ * Deletes stored objects once their rows are gone, best effort: an orphaned object is not a failed delete. It ends early when
+ * one was waited for in vain and the store answered for no other meanwhile; one that hangs alone does not keep the rest.
  */
 export async function deleteStored(of: { deck: string } | { file: string }, keys: string[]): Promise<void> {
-  await Promise.all(keys.map((key) => deleteObject(key).catch((e) => {
-    // the end of an upload's key is its file name
-    logFailure("delete stored file", e, { ...of, key: key.split("/").slice(0, 2).join("/") });
-  })));
+  const left = [...keys], stop = new AbortController(), limit = AbortSignal.any([stop.signal, AbortSignal.timeout(ALL_MS)]);
+  let answers = 0;
+  await Promise.all(Array.from({ length: AT_ONCE }, async () => {
+    for (let key = left.pop(); key !== undefined; key = left.pop()) {
+      const before = answers;
+      try {
+        await deleteObject(key, limit);
+        answers++;
+      } catch (e) {
+        if ((e as Error).name !== "TimeoutError") answers++;
+        else if (answers === before) stop.abort(e);
+        // the end of an upload's key is its file name
+        logFailure("delete stored file", e, { ...of, key: key.split("/").slice(0, 2).join("/") });
+      }
+    }
+  }));
 }
 
 /**

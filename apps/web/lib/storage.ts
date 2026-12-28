@@ -29,15 +29,19 @@ async function s3() {
 
 /**
  * Asks the store one thing within `ms`, or until `stop`, whichever is first; then the connection is broken off and this
- * throws the signal's reason. A write that was broken off may still have arrived.
+ * throws the signal's reason. A write that was broken off may still have arrived. No connection outlives its question: left
+ * open, the ones of a few hundred files use up what the server may open.
  */
 async function within<T>(ms: number, stop: AbortSignal | undefined, ask: (client: Awaited<ReturnType<typeof s3>>, on: { abortSignal: AbortSignal }) => Promise<T>): Promise<T> {
   const limit = AbortSignal.timeout(ms);
   const abortSignal = stop ? AbortSignal.any([stop, limit]) : limit;
+  const client = await s3();
   try {
-    return await ask(await s3(), { abortSignal });
+    return await ask(client, { abortSignal });
   } catch (e) {
     throw abortSignal.aborted ? abortSignal.reason : e;
+  } finally {
+    client.destroy();
   }
 }
 
@@ -79,10 +83,10 @@ export async function getObject(key: string, stop?: AbortSignal): Promise<{ data
   return row ? { data: new Uint8Array(Buffer.from(row.data, "base64")), mime: row.mime ?? undefined } : null;
 }
 
-export async function deleteObject(key: string) {
+export async function deleteObject(key: string, stop?: AbortSignal) {
   if (s3cfg) {
     const { DeleteObjectCommand } = await import("@aws-sdk/client-s3");
-    await within(DELETE_MS, undefined, (client, on) => client.send(new DeleteObjectCommand({ Bucket: s3cfg.bucket, Key: key }), on));
+    await within(DELETE_MS, stop, (client, on) => client.send(new DeleteObjectCommand({ Bucket: s3cfg.bucket, Key: key }), on));
     return;
   }
   await db.delete(blobs).where(eq(blobs.key, key));
