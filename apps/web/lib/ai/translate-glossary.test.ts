@@ -21,7 +21,7 @@ async function translate(markdown: string, terms: Terms, answer: (text: string) 
   const rows = Object.entries(terms).map(([term, de]): typeof glossary.$inferInsert => ({ orgId: who().org.id, term, translations: de ? { de } : {} }));
   if (rows.length) await db.insert(glossary).values(rows);
   translates(answer);
-  return translateMarkdown({ orgId: who().org.id, deckId: await project("slides"), userId: who().user.id, markdown, from: "zh-CN", to: "de" });
+  return translateMarkdown({ orgId: who().org.id, deckId: await project("slides"), userId: who().user.id, markdown, from: "zh-CN", to: "de", signal: new AbortController().signal });
 }
 
 /** [what, the page, its translation, the glossary] */

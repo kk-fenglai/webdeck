@@ -21,6 +21,7 @@ import { internalFields } from "@/lib/knowledge/internal";
 import { errorQuery, msg, type Message } from "@/lib/i18n/errors";
 
 export async function importUrl(space: string, formData: FormData) {
+  const requestedAt = Date.now();
   const m = await requireSpace(space);
   const url = String(formData.get("url") ?? "").trim();
   if (!/^https?:\/\//.test(url)) redirect(`/knowledge?${errorQuery(msg("url.scheme"))}`);
@@ -31,7 +32,7 @@ export async function importUrl(space: string, formData: FormData) {
   } catch (e) {
     redirect(`/knowledge?${errorQuery(msg("url.failed", { reason: describeFailure(e, msg("read.internal"), { stage: "import url" }) }))}`);
   }
-  after(() => extractNewFile(m.org.id, row!.id));
+  after(() => extractNewFile(m.org.id, row!.id, requestedAt));
   revalidatePath("/knowledge");
   redirect("/knowledge");
 }

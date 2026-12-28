@@ -19,6 +19,7 @@ import { acquireLock, busyMessage, lockHolderName, releaseLock } from "./lock";
 import { applyEdits, extractDocument } from "./patch";
 import { findSlots } from "./slots";
 import { msg, type Message } from "@/lib/i18n/errors";
+import { TURN_BUDGET_MS } from "@/lib/time-budget";
 
 type Deck = typeof decks.$inferSelect;
 
@@ -55,8 +56,6 @@ const defaultIo: PageTurnIo = {
   clock: { now: Date.now, deadline: (ms) => AbortSignal.timeout(ms) },
 };
 
-/** How long the model may work on one turn, inside the chat route's 300 s limit with room left to save. */
-export const TURN_BUDGET_MS = 280_000;
 /** Images are drawn only when at least this much of the budget is left; otherwise they wait for a later turn. */
 const IMAGE_RESERVE_MS = 130_000;
 

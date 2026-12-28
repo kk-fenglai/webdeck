@@ -7,6 +7,9 @@ import { spawn } from "node:child_process";
 import { connect } from "node:net";
 import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
+import { z } from "zod";
+import { streamText, structured } from "../ai/client";
+import { renderPdf } from "../slides/pdf";
 import { fetchWithin } from "./fetch-within";
 
 const web = fileURLToPath(new URL("../..", import.meta.url));
@@ -41,6 +44,12 @@ void (() => {
   void fetchWithin("https://api.example.com", {}, async (r) => r.status);
   // @ts-expect-error a signal of one's own would take the place of the limit
   void fetchWithin(1000, "https://api.example.com", { signal: null }, async (r) => r.status);
+  // @ts-expect-error a question to the AI that nothing stops
+  void structured(z.object({}), { name: "x", system: "", user: "", maxTokens: 1 });
+  // @ts-expect-error the same, answered bit by bit
+  void streamText({ system: "", messages: [], maxTokens: 1 });
+  // @ts-expect-error a PDF that nothing stops
+  void renderPdf("", async () => null);
 });
 
 test("a file store that takes no connection is given up after three tries of 10 seconds", { timeout: 10_000 }, async () => {

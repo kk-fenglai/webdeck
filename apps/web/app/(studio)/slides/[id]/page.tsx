@@ -27,6 +27,7 @@ import { themeCss } from "@webdeck/deck/theme-css";
 import { errorInUrl } from "@/lib/i18n/errors";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300; // its actions translate
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

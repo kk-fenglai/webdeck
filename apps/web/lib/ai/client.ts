@@ -135,14 +135,14 @@ export function answered(r: OpenAI.ChatCompletion): OpenAI.ChatCompletion {
   return r;
 }
 
-/** One request whose answer must match `schema`. Throws when the model refuses or returns something the schema rejects. */
-export async function structured<S extends z.ZodType>(schema: S, opts: { name: string; system: string; user: string | Repeated; maxTokens: number; signal?: AbortSignal }): Promise<{ parsed: z.infer<S>; usage: Usage | null }> {
+/** One request whose answer must match `schema`. Throws when the model refuses or returns something the schema rejects, and the signal's own reason once it fired. */
+export async function structured<S extends z.ZodType>(schema: S, opts: { name: string; system: string; user: string | Repeated; maxTokens: number; signal: AbortSignal }): Promise<{ parsed: z.infer<S>; usage: Usage | null }> {
   const { content, session } = userMessage(opts.user);
   const r = answered(await openai().chat.completions.create({
     model: MODEL, max_tokens: maxTokens(opts.maxTokens), ...session,
     response_format: zodResponseFormat(schema, opts.name),
     messages: [{ role: "system", content: opts.system }, { role: "user", content }],
-  }, { signal: opts.signal }));
+  }, { signal: opts.signal }).catch((e) => { throw opts.signal.aborted ? opts.signal.reason : e; }));
   const { message, finish_reason: finish } = r.choices[0] ?? {};
   if (finish === "length") throw Object.assign(new LengthFinishReasonError(), { usage: usageOf(r.usage) });
   if (finish === "content_filter") throw new ContentFilterFinishReasonError();
@@ -154,7 +154,7 @@ export async function structured<S extends z.ZodType>(schema: S, opts: { name: s
 export type StreamEnd = { stop: "complete" | "truncated" | "refused"; usage: Usage | null };
 
 /** Streams the reply's text, then how it ended. */
-export async function* streamText(opts: { system: string; messages: { role: "user" | "assistant"; content: string }[]; maxTokens: number; signal?: AbortSignal }): AsyncGenerator<string | StreamEnd> {
+export async function* streamText(opts: { system: string; messages: { role: "user" | "assistant"; content: string }[]; maxTokens: number; signal: AbortSignal }): AsyncGenerator<string | StreamEnd> {
   const stream = await openai().chat.completions.create({
     model: MODEL, max_tokens: maxTokens(opts.maxTokens), stream: true, stream_options: { include_usage: true },
     messages: [{ role: "system", content: opts.system }, ...opts.messages],
@@ -255,6 +255,7 @@ export function describeAiError(e: unknown, at: At = {}): Message {
   // an error sent while streaming has no HTTP status; its code is one with some providers (OpenRouter)
   const status = api ? api.status ?? (Number(api.code) || undefined) : undefined;
   logFailure("AI call failed", e, where);
+  if (e instanceof Error && e.name === "TimeoutError") return msg("ai.slow");
   if (e instanceof LengthFinishReasonError) return msg("ai.tooLong");
   if (e instanceof ContentFilterFinishReasonError) return msg("ai.refused");
   if (e instanceof OpenAI.APIConnectionError) return msg("ai.unreachable");

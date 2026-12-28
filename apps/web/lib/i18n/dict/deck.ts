@@ -152,6 +152,7 @@ export const DECK: Record<string, string> = {
   其他语言: "Other languages",
   "还没有翻译。客户打开时会按浏览器语言自动选择已有版本，顶部可手动切换。": "No translations yet. Buyers get the version matching their browser language and can switch at the top.",
   需要同步翻译: "Needs re-translating",
+  "{langs} 还是原来的译文。": "Still the earlier translation: {langs}.",
   未上线: "Not live",
   重新翻译: "Re-translate",
   删除: "Delete",
