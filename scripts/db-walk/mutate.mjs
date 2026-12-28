@@ -69,7 +69,8 @@ const GUARDS = [
   ["what the notes say", DRAFT, "unsure: isUnsure(error)", "unsure: false", [SCREENS]],
   ["a conflict asks again after an answer", DRAFT, "    ask({ ...r.conflict, theirs: draft });\n    setError(null);", "    ask({ ...r.conflict, theirs: draft });", [SCREENS]],
   ["the bar above, failed", STUDIO, 'draft.unsure ? "不确定有没有保存" : "保存失败"', '"保存失败"', [SCREENS]],
-  ["the bar above, a conflict", STUDIO, 'draft.unsure ? "不确定有没有保存" : "还没保存"', '"还没保存"', [SCREENS]],
+  ["the bar above, a conflict", STUDIO, 'draft.unsure || unsureNumber ?', 'unsureNumber ?', [SCREENS]],
+  ["the bar above, a number", STUDIO, 'draft.unsure || unsureNumber ?', 'draft.unsure ?', [SCREENS]],
   ["noAnswer lets a redirect through", L + "no-answer.ts", "  unstable_rethrow(e);\n", "", [RULE]],
   ["noAnswer knows an old page", L + "no-answer.ts", 'unstable_isUnrecognizedActionError(e) ? "form.outdated" : unsure', "unsure", [RULE]],
 ];
