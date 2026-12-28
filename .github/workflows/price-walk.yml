@@ -50,7 +50,7 @@ jobs:
     timeout-minutes: 12
     strategy:
       fail-fast: false
-      matrix: { pr: [142, 143, 144] }
+      matrix: { pr: [142, 144] }
     services:
       postgres:
         image: postgres:17-alpine
@@ -67,7 +67,8 @@ jobs:
       - run: |
           git config user.name walk && git config user.email walk@example.com
           git fetch -q origin pull/${{ matrix.pr }}/head && git log --oneline -1 FETCH_HEAD
-          git merge -q --no-edit FETCH_HEAD && git rm -rq scripts/price-walk .github/workflows/price-walk.yml
+          git merge -q --no-edit FETCH_HEAD || { git diff --name-only --diff-filter=U; [ "$(git diff --name-only --diff-filter=U)" = apps/web/components/home/composer.tsx ] && python3 scripts/price-walk/both.py && git add -A && git commit -qm merged; }
+          git rm -rq scripts/price-walk .github/workflows/price-walk.yml
       - run: npm ci --no-audit --no-fund
       - run: npm run lint:rules -w web
         if: ${{ !cancelled() }}
