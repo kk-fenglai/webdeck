@@ -6,8 +6,8 @@ import { requireAdmin } from "@/lib/tenant";
 import { InSpace } from "@/components/shell/in-space";
 import { getI18n } from "@/lib/i18n/server";
 import { LEVEL_NAMES, LEVELS } from "@/lib/slides/sharing";
-import { FormCheck, FormInput, FormSelect, SaveButton, SaveForm } from "@/components/save-form";
-import { departmentFields, docDefaultFields, spaceFields } from "@/lib/form-fields";
+import { FieldsWhenReady, FormCheck, FormInput, FormSelect, SaveButton, SaveForm } from "@/components/save-form";
+import { departmentFields, docDefaultFields, NEW_DEPARTMENT, spaceFields } from "@/lib/form-fields";
 import { saveDocDefaults } from "../actions";
 import { addDepartment, archiveDepartment, saveDepartment, saveSpaceSettings, setDepartmentMember } from "./actions";
 
@@ -85,14 +85,13 @@ export default async function Departments() {
 
         <section className="mt-10 space-y-4 border-t border-line pt-8">
           <h2 className="text-[16px] font-semibold">{t("部门")}</h2>
-          <form className="flex flex-wrap items-center gap-2" action={async (fd: FormData) => {
-            "use server";
-            await addDepartment(space, { name: String(fd.get("name") ?? ""), cadence: String(fd.get("cadence")) as Cadence });
-          }}>
-            <input name="name" required maxLength={60} placeholder={t("新部门名称")} aria-label={t("新部门名称")} className={`${INPUT} w-56`} />
-            <select name="cadence" defaultValue="weekly" aria-label={t("周期")} className={INPUT}>{cadences}</select>
-            <button type="submit" className={BTN_PRIMARY}>{t("添加部门")}</button>
-          </form>
+          <SaveForm fields={NEW_DEPARTMENT} labels={departmentLabels} save={addDepartment.bind(null, space)} className="flex flex-wrap items-center gap-2">
+            <FieldsWhenReady>
+              <FormInput name="name" required maxLength={60} placeholder={t("新部门名称")} aria-label={t("新部门名称")} className={`${INPUT} w-56`} />
+              <FormSelect name="cadence" aria-label={t("周期")} className={INPUT}>{cadences}</FormSelect>
+            </FieldsWhenReady>
+            <SaveButton className={BTN_PRIMARY}>{t("添加部门")}</SaveButton>
+          </SaveForm>
 
           {depts.length === 0 && <p>{t("还没有部门。")}</p>}
           {depts.map((d) => {

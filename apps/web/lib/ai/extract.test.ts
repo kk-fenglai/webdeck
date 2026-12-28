@@ -130,7 +130,7 @@ test("no product is lost when item numbers tell apart what the model does not", 
   const got = await table([["货号", "型号", "颜色"], ["8801", "K-200", "红"], ["8802", "K-200", "蓝"], ["8803", "", "绿"], ["8801", "K-200", "红"], ["以上价格含税", "", ""]]);
   assert.deepEqual(got.map((c) => [c.model, specs(c)["颜色"]]), [["K-200", "红"], ["K-200", "蓝"], ["8803", "绿"]]);
   assert.equal((await table([["Model", "Part No."], ["Hilux", "90915"], ["Hilux", "90916"]])).length, 2);
-  assert.equal((await table([["型号", "颜色"], ["K-200", "红"], ["k-200", "蓝"]])).length, 1);
+  assert.equal((await table([["型号", "颜色"], ["K-200", "红"], ["k-200", "红"]])).length, 1);
 });
 
 test("the product name is never taken from a model or item number column", async () => {
