@@ -276,8 +276,10 @@ export function usePageEditing(o: {
           {notice && (
             <div role="status" className="note flex flex-wrap items-center gap-x-3 gap-y-2 border border-line bg-background">
               <span className="min-w-40 flex-1">{said[notice]}</span>
-              {askAi(ask)}
-              <button type="button" className="btn-ghost h-8 shrink-0 px-3" onClick={() => setNotice(null)}>{t("关闭")}</button>
+              <span className="flex gap-3">
+                {askAi(ask)}
+                <button type="button" className="btn-ghost h-8 shrink-0 px-3" onClick={() => setNotice(null)}>{t("关闭")}</button>
+              </span>
             </div>
           )}
           {edits.unsaved.map((u, i) => <NotSaved key={i} entry={u} retry={() => edits.retry(u)} drop={() => edits.drop(u)} off={!o.canEdit || o.off} />)}
@@ -317,9 +319,11 @@ function NotSaved({ entry, retry, drop, off }: { entry: Unsaved; retry: () => bo
         <span className="font-semibold">{moved ? t("原来的字已经不在了，放不回去。请复制你的字，再找地方改。") : sentence(lang, entry.why)}</span>
         <span className="block select-text text-muted">{t("你的字：{text}", { text: entry.text })}</span>
       </span>
-      {!moved && <button type="button" disabled={off} className="btn-ghost h-8 shrink-0 px-3" onClick={() => setMoved(!retry())}>{t("重试")}</button>}
-      <button type="button" className="btn-ghost h-8 shrink-0 px-3" onClick={() => void navigator.clipboard.writeText(entry.text).then(() => setCopied(true), () => {})}>{t(copied ? "已复制" : "复制")}</button>
-      <button type="button" className="btn-ghost h-8 shrink-0 px-3" onClick={drop}>{t("不要了")}</button>
+      <span className="flex flex-wrap gap-x-3 gap-y-2">
+        {!moved && <button type="button" disabled={off} className="btn-ghost h-8 shrink-0 px-3" onClick={() => setMoved(!retry())}>{t("重试")}</button>}
+        <button type="button" className="btn-ghost h-8 shrink-0 px-3" onClick={() => void navigator.clipboard.writeText(entry.text).then(() => setCopied(true), () => {})}>{t(copied ? "已复制" : "复制")}</button>
+        <button type="button" className="btn-ghost h-8 shrink-0 px-3" onClick={drop}>{t("不要了")}</button>
+      </span>
     </div>
   );
 }
