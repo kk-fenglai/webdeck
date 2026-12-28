@@ -37,9 +37,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   if (deck.kind === "page") {
     const lang = await getLang();
     if (!deck.currentVersionId) return ownPage(emptyPage(lang), { headers: { "cache-control": CACHE } });
-    // The signed document URL outlives the cached wrapper (1 h against 5 min).
+    // not kept: a version made by changing words by hand goes when its successor comes, and a kept cover would still ask for it
     const src = await pageDocUrl(deck.currentVersionId, true, 60 * 60_000, undefined, lang);
-    return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": CACHE } });
+    return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": "private, no-store" } });
   }
   const data = deck.kind === "slides" ? await loadDeckData(deck.id) : undefined;
   const { html } = buildDeck(firstSlide(deck.markdown), {

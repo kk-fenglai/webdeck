@@ -1,4 +1,5 @@
 import { and, eq, gt, ne, or, isNull, lte } from "drizzle-orm";
+import type { DbExecutor } from "@/lib/publish";
 import { decks, users } from "@/lib/db/schema";
 import { msg, type Message } from "@/lib/i18n/errors";
 
@@ -58,8 +59,8 @@ export async function releaseLock(deckId: string, userId: string): Promise<void>
  * The display name of whoever holds the lock now, other than `except`; null when it is free, held by `except`, or the
  * holder has no name. Never an id or an email.
  */
-export async function lockHolderName(deckId: string, except?: string, now: Date = new Date()): Promise<string | null> {
-  const db = await getDb();
+export async function lockHolderName(deckId: string, except?: string, now: Date = new Date(), exec?: DbExecutor): Promise<string | null> {
+  const db = exec ?? await getDb();
   const [row] = await db
     .select({ name: users.name })
     .from(decks)

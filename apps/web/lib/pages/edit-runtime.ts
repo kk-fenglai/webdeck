@@ -1,0 +1,75 @@
+import { RUN_MARK } from "./text-messages";
+
+/**
+ * Runs in the page inside the studio's preview, for somebody who may edit: says which words the pointer is on, and shows
+ * the new ones after they were changed. It draws nothing and saves nothing. The page's scripts run beside it, so the
+ * studio takes what it says as a hint only (text-messages.ts).
+ *
+ * To the studio: wd:words (what is under the pointer; `tapped` when it was pressed here), wd:no-words, wd:ready.
+ * From it: wd:edit (whether editing is on), wd:look, wd:press, wd:wheel (all at a point), wd:put (new words of a run).
+ */
+export const EDIT_RUNTIME = String.raw`(function(){
+var studio=parent.parent,on=false,over=false;
+if(studio===parent)return;
+function send(m){studio.postMessage(m,"*")}
+function flat(s){return s.replace(/[ \t\n\r\f]+/g," ").trim()}
+function kids(e){return Array.prototype.filter.call(e.childNodes,function(n){return n.nodeType===3&&flat(n.data)})}
+function inside(r,x,y){return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom}
+function leaves(e){var a=e.closest&&e.closest("a[href]");if(!a)return null;var h=a.getAttribute("href"),u;try{u=new URL(h,location.href)}catch(x){return null}return u.protocol==="javascript:"||h.indexOf("#")>=0&&u.href.split("#")[0]===location.href.split("#")[0]?null:u.href}
+function words(e,x,y){
+if(!e||e.nodeType!==1)return null;
+var list=kids(e),range=document.createRange();
+for(var i=0;i<list.length;i++){
+range.selectNodeContents(list[i]);
+var rects=Array.prototype.slice.call(range.getClientRects(),0,200);
+if(!rects.some(function(r){return inside(r,x,y)}))continue;
+var shown=flat(list[i].data),c=getComputedStyle(e);
+return{type:"wd:words",shown:shown,runs:(e.getAttribute("${RUN_MARK}")||"").split(",").filter(Boolean).map(Number),nth:list.slice(0,i).filter(function(n){return flat(n.data)===shown}).length,
+lines:rects.map(function(r){return[r.left,r.top,r.width,r.height]}),size:parseFloat(c.fontSize),weight:parseFloat(c.fontWeight),href:leaves(e)}
+}
+if(e.tagName==="CANVAS"){var b=e.getBoundingClientRect();return{type:"wd:words",shown:"",runs:[],nth:0,lines:[[b.left,b.top,b.width,b.height]],size:16,weight:400,href:null}}
+return null
+}
+function look(e,x,y){var m=words(e,x,y);if(m){over=true;send(m)}else if(over){over=false;send({type:"wd:no-words"})}}
+addEventListener("mousemove",function(e){look(e.target,e.clientX,e.clientY)},true);
+addEventListener("click",function(e){
+if(!e.isTrusted)return;
+var m=words(e.target,e.clientX,e.clientY),away=e.target.closest&&leaves(e.target);
+if(away&&(!on||e.ctrlKey||e.metaKey))return;
+if(away)e.preventDefault();
+if(m){m.tapped=true;send(m)}
+},true);
+function press(x,y){
+var e=document.elementFromPoint(x,y);
+if(!e||leaves(e))return;
+["pointerdown","mousedown","pointerup","mouseup","click"].forEach(function(t){
+var C=t.indexOf("pointer")===0?PointerEvent:MouseEvent;
+e.dispatchEvent(new C(t,{bubbles:true,cancelable:true,composed:true,view:window,clientX:x,clientY:y,detail:1}))
+})
+}
+function wheel(x,y,dx,dy){
+for(var e=document.elementFromPoint(x,y);e&&e!==document.body&&e!==document.documentElement;e=e.parentElement){
+var c=getComputedStyle(e);
+if(dy&&/auto|scroll/.test(c.overflowY)&&(dy<0?e.scrollTop>0:e.scrollTop+e.clientHeight<e.scrollHeight-1)||dx&&/auto|scroll/.test(c.overflowX)&&(dx<0?e.scrollLeft>0:e.scrollLeft+e.clientWidth<e.scrollWidth-1)){e.scrollBy({left:dx,top:dy,behavior:"instant"});return}
+}
+scrollBy({left:dx,top:dy,behavior:"instant"})
+}
+function put(d){
+Array.prototype.forEach.call(document.querySelectorAll('[${RUN_MARK}]'),function(e){
+if(e.getAttribute("${RUN_MARK}").split(",").indexOf(String(d.run))<0)return;
+var n=kids(e).filter(function(n){return flat(n.data)===d.was})[d.nth];
+if(n)n.data=/^[ \t\n\r\f]*/.exec(n.data)[0]+d.text+/[ \t\n\r\f]*$/.exec(n.data)[0]
+})
+}
+addEventListener("message",function(e){
+if(e.source!==studio)return;
+var d=e.data;
+if(!d)return;
+if(d.type==="wd:edit")on=d.on===true;
+else if(d.type==="wd:look")look(document.elementFromPoint(d.x,d.y),d.x,d.y);
+else if(d.type==="wd:press")press(d.x,d.y);
+else if(d.type==="wd:wheel")wheel(d.x,d.y,d.dx,d.dy);
+else if(d.type==="wd:put")put(d)
+});
+send({type:"wd:ready"})
+})()`;

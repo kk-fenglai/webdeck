@@ -2,9 +2,11 @@ import { stripComments } from "@webdeck/deck";
 import { logFailure } from "@/lib/errors";
 import { closedReason } from "@/lib/gate";
 import { appUrl } from "@/lib/urls";
-import { pageDocument, pageHeaders, type BadgeLang } from "./frame";
-import { signDocToken, signImageToken, verifyDocToken } from "./image-url";
+import { EDIT_RUNTIME } from "./edit-runtime";
+import { injectBodyEnd, pageDocument, pageHeaders, type BadgeLang } from "./frame";
+import { signDocToken, signEditToken, signImageToken, verifyDocToken } from "./image-url";
 import { allImageIds, withoutImageNotes } from "./slots";
+import { markRuns } from "./text-runs";
 
 const MAX_IMAGE_TTL = 24 * 60 * 60_000;
 const IMAGE_EXP_STEP = 15 * 60_000;
@@ -15,6 +17,10 @@ const IMAGE_EXP_STEP = 15 * 60_000;
  */
 export const pageDocUrl = async (versionId: string, badges: boolean, ttlMs: number, pub?: string, lang?: BadgeLang) =>
   appUrl(`/api/pages/doc/${await signDocToken(versionId, badges, ttlMs, pub, lang)}`);
+
+/** As pageDocUrl for the studio, for somebody who may change the page's words by hand. */
+export const editDocUrl = async (versionId: string, ttlMs: number, lang?: BadgeLang) =>
+  appUrl(`/api/pages/doc/${await signEditToken(versionId, true, ttlMs, lang)}`);
 
 /**
  * When the image tokens of a document expiring at `docExp` expire: within 24 hours and never after the document,
@@ -65,12 +71,12 @@ export async function serveDoc(token: string, load: DocLoader, now = Date.now())
     if (claim.pub && !servesVersion(await load.publication(claim.pub), claim.versionId, new Date(now))) return page("Not found", 404);
     const v = await load.version(claim.versionId);
     if (!v) return page("Not found", 404);
-    const html = claim.pub ? stripComments(v.html) : v.html;
+    const html = claim.pub ? stripComments(v.html) : claim.edit ? markRuns(v.html).html : v.html;
     const ids = allImageIds(html);
     const owned = ids.length ? await load.ownedImages(v.deckId, ids) : [];
     const served = await servedPage(html, owned, { badges: claim.badges, lang: claim.lang, exp: claim.exp, pub: claim.pub, now });
     // the studio works on the stored page; a reader's copy carries nothing that is only for making it
-    return page(claim.pub ? withoutImageNotes(served) : served);
+    return page(claim.pub ? withoutImageNotes(served) : claim.edit ? injectBodyEnd(served, `<script>${EDIT_RUNTIME}</script>`) : served);
   } catch (e) {
     logFailure("page doc", e);
     return page("Error", 500);

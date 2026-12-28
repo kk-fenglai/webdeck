@@ -3,13 +3,22 @@
 import { isZh } from "@/lib/privacy-note";
 
 /**
- * Whether a reader is on a phone, asked in one place for the page and the page around it. It goes by the screen, never by the window:
+ * Whether a reader is on a phone, asked in one place for the page, the page around it and the studio. It goes by the screen, never by the window:
  * 600 is where Android itself draws the line, and Firefox calls itself mobile on tablets too. A phone that was told to ask for desktop
  * sites calls itself a Mac or Linux; what gives it away is that a finger is its main pointer. Windows is never a phone.
  * A folding phone is one while it is closed. What cannot be told from a phone counts as one: a small tablet with its display
  * made larger, and an iPad browsing privately in a window under 600, for which Safari gives the window as the screen.
  */
-export const ON_PHONE = String.raw`function onPhone(){var ua=navigator.userAgent;return /iPhone|iPod/.test(ua)||Math.min(screen.width,screen.height)<600&&(/Android|OpenHarmony/.test(ua)||/Macintosh|X11; Linux/.test(ua)&&matchMedia("(pointer: coarse)").matches)}`;
+export function onPhone(): boolean {
+  const ua = navigator.userAgent;
+  return /iPhone|iPod/.test(ua) || (Math.min(screen.width, screen.height) < 600 && (/Android|OpenHarmony/.test(ua) || (/Macintosh|X11; Linux/.test(ua) && matchMedia("(pointer: coarse)").matches)));
+}
+
+/** The same for a script that is written into a page: it stands on its own, so it can be taken there as it is. */
+export const ON_PHONE = `var onPhone=${onPhone.toString()};`;
+
+/** What tapping words says on a phone, for slides and free pages alike; the way to the AI stands beside it. */
+export const NO_EDIT_ON_PHONE = "手机上不能点着改字，请让 AI 改，或到电脑上改。";
 
 /** Runs in the page around. In time for the paper: while a browser prints it is too late to ask. A folding phone opens and closes. */
 export const PHONE_SCRIPT = `(function(){${ON_PHONE}
