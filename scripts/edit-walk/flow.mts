@@ -18,9 +18,9 @@ async function desktop(lang: Lang) {
 
   await step("hover", async () => {
     await s.point(w.lead);
-    const line = await s.hovering.locator("div[aria-hidden]").evaluate((e: Element) => { const st = getComputedStyle(e), r = e.getBoundingClientRect(); return { style: st.outlineStyle, w: r.width, h: r.height }; });
+    const line = await s.page.locator("[data-edit-words] > div[aria-hidden]").evaluate((e: Element) => { const st = getComputedStyle(e), r = e.getBoundingClientRect(); return { style: st.outlineStyle, w: r.width, h: r.height }; });
     const box = (await s.at(w.lead)).box;
-    check(`${at}: a dashed frame around the words the pointer is on`, line.style === "dashed" && Math.abs(line.h - box.height) < 14 && line.w > 100, { line, box });
+    check(`${at}: a dashed frame around the words the pointer is on`, line.style === "dashed" && Math.abs(line.h - box.height) < 20 && line.w > 100, { line, box });
     await s.shot("02-指着出现虚线框");
     await s.page.mouse.move(700, 5);
     check(`${at}: gone when the pointer leaves`, await until(async () => !(await s.hovering.count())));

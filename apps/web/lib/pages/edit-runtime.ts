@@ -18,14 +18,15 @@ function inside(r,x,y){return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom}
 function leaves(e){var a=e.closest&&e.closest("a[href]");if(!a)return null;var h=a.getAttribute("href"),u;try{u=new URL(h,location.href)}catch(x){return null}return u.protocol==="javascript:"||h.indexOf("#")>=0&&u.href.split("#")[0]===location.href.split("#")[0]?null:u.href}
 function words(e,x,y){
 if(!e||e.nodeType!==1)return null;
-var list=kids(e),range=document.createRange();
+var list=kids(e),range=document.createRange(),c=getComputedStyle(e),high=parseFloat(c.lineHeight)||0;
 for(var i=0;i<list.length;i++){
 range.selectNodeContents(list[i]);
-var rects=Array.prototype.slice.call(range.getClientRects(),0,200);
+// a line reaches as far as its line height: between two lines the pointer is still on the words
+var rects=Array.prototype.slice.call(range.getClientRects(),0,200).map(function(r){var more=Math.max(0,high-r.height)/2;return{left:r.left,right:r.right,top:r.top-more,bottom:r.bottom+more}});
 if(!rects.some(function(r){return inside(r,x,y)}))continue;
-var shown=flat(list[i].data),c=getComputedStyle(e);
+var shown=flat(list[i].data);
 return{type:"wd:words",shown:shown,runs:(e.getAttribute("${RUN_MARK}")||"").split(",").filter(Boolean).map(Number),nth:list.slice(0,i).filter(function(n){return flat(n.data)===shown}).length,
-lines:rects.map(function(r){return[r.left,r.top,r.width,r.height]}),size:parseFloat(c.fontSize),weight:parseFloat(c.fontWeight),href:leaves(e)}
+lines:rects.map(function(r){return[r.left,r.top,r.right-r.left,r.bottom-r.top]}),size:parseFloat(c.fontSize),weight:parseFloat(c.fontWeight),href:leaves(e)}
 }
 if(e.tagName==="CANVAS"){var b=e.getBoundingClientRect();return{type:"wd:words",shown:"",runs:[],nth:0,lines:[[b.left,b.top,b.width,b.height]],size:16,weight:400,href:null}}
 return null

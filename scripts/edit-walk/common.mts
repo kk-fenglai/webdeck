@@ -60,7 +60,7 @@ export async function studio(user: string, lang: Lang, project: Project, phone =
   const session = await encode({ token: { sub: user }, secret: process.env.AUTH_SECRET!, salt: "authjs.session-token" });
   await context.addCookies([["lang", lang], ["tz", "Asia/Shanghai"], ["authjs.session-token", session]].map(([name, value]) => ({ name, value, url: SITE })));
   const page = await context.newPage();
-  page.setDefaultTimeout(10_000);
+  page.setDefaultTimeout(6_000);
   const errors: string[] = [];
   page.on("pageerror", (e: any) => { if (!/_rsc=.*access control checks/.test(String(e))) errors.push(String(e).slice(0, 300)); });
   const t = (s: string, v?: any) => translate(lang, s, v);
@@ -79,7 +79,7 @@ export async function studio(user: string, lang: Lang, project: Project, phone =
     if (!box) throw new Error(`"${words}" is not in the preview`);
     return { x: box.x + Math.min(24, box.width / 2), y: box.y + box.height / 2, box };
   };
-  const field = page.locator(`textarea[aria-label="${t("改这段字")}"]`), hovering = page.locator("[data-edit-words]");
+  const field = page.locator(`textarea[aria-label="${t("改这段字")}"]`), hovering = page.locator("[data-edit-words] > div.cursor-text").first();
   const point = async (words: string) => { const p = await at(words); await page.mouse.move(p.x - 3, p.y - 1); await page.mouse.move(p.x, p.y, { steps: 3 }); await hovering.waitFor(); return p; };
   const click = async (words: string) => { const p = await point(words); await page.mouse.down(); await wait(60); await page.mouse.up(); await field.waitFor(); return p; };
   const retype = async (text: string) => { await page.keyboard.press("ControlOrMeta+A"); await page.keyboard.type(text, { delay: 25 }); };
