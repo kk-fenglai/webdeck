@@ -26,7 +26,7 @@ const line = (how: string) => fetch(`http://127.0.0.1:6544/${how}`);
 const T = sql.raw(table);
 const add = (tag: string, ms?: number, then?: (tx: Tx) => Promise<unknown>) => withTransaction(async (tx) => { await tx.execute(sql`insert into ${T} values (${tag}, 1)`); await then?.(tx); }, ms);
 const has = async (tag: string) => (await eye.query(`select 1 from ${table} where tag = $1`, [tag])).rowCount as number;
-const how = async (run: Promise<unknown>) => { const from = Date.now(); const e = await run.then(() => null, (x) => x); return { name: e?.name ?? "fine", code: e?.cause?.code ?? e?.code, ms: Date.now() - from }; };
+const how = async (run: Promise<unknown>) => { const from = Date.now(); const e = await run.then(() => null, (x) => x ?? {}); return { name: e ? e.name ?? e.constructor.name : "fine", code: e?.cause?.code ?? e?.code, ms: Date.now() - from }; };
 
 // waiting for a row that another transaction holds: gives up, and leaves nothing once the row is free
 const holder = new Client({ connectionString: DIRECT });

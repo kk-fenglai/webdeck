@@ -16,9 +16,19 @@ jobs:
     if: ${{ !contains(github.event.head_commit.message, '[no-check]') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix: { code: ["", "-142", "-143"] }
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: test, POSTGRES_PASSWORD: test, POSTGRES_DB: test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U test" --health-interval 2s --health-timeout 3s --health-retries 20
+    env: { TEST_POSTGRES_URL: "postgres://test:test@127.0.0.1:5432/test" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, fetch-depth: 0, ref: "walk/db-limits${{ matrix.code }}" }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: 24, cache: npm }
       - id: install
@@ -30,6 +40,11 @@ jobs:
         if: ${{ !cancelled() }}
       - run: node scripts/ci-tests.mjs
         if: ${{ !cancelled() }}
+      - name: the test on a real Postgres fails on the old code
+        if: ${{ !cancelled() && matrix.code == '' }}
+        run: |
+          git checkout -q origin/main -- apps/web/lib/db/index.ts apps/web/lib/errors.ts
+          ! TSX_TSCONFIG_PATH=apps/web/tsconfig.json timeout 60 node --import tsx --test apps/web/lib/db/limits-real.test.ts
   guards:
     if: ${{ !contains(github.event.head_commit.message, '[no-guards]') }}
     runs-on: ubuntu-24.04-arm

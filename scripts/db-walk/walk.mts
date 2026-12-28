@@ -21,7 +21,7 @@ for (const lang of ["zh", "en"] as const) for (const width of [1440, 390]) {
   const step = async (name: string, signedIn: boolean, company: boolean, run: (page: any, who: { id: string; email: string }, shot: (n: string) => Promise<void>, context: any) => Promise<void>, cookies: Record<string, string> = { lang }) => {
     await line("ok");
     const id = `u${++n}`, email = `${id}@example.com`, at = `${name}, ${lang}, ${width}`;
-    await db.query(`insert into users (id, name, email, password_hash, "emailVerified") values ($1, 'Lin', $2, $3, now())`, [id, email, hash]);
+    await db.query(`insert into users (id, name, email, password_hash, email_verified) values ($1, 'Lin', $2, $3, now())`, [id, email, hash]);
     if (company) { await db.query("insert into orgs (id, name, slug) values ($1, 'Kaiyue', $1)", [`o-${id}`]); await db.query("insert into members (id, org_id, user_id, role) values ($1, $2, $3, 'admin')", [`m-${id}`, `o-${id}`, id]); }
     const context = await browser.newContext({ viewport: { width, height: width < 700 ? 844 : 900 }, deviceScaleFactor: width < 700 ? 2 : 1, locale: lang === "zh" ? "zh-CN" : "en-US" });
     const jar: Record<string, string> = { ...cookies, ...(signedIn ? { [COOKIE]: await encode({ token: { sub: id }, secret: process.env.AUTH_SECRET!, salt: COOKIE }) } : {}) };
