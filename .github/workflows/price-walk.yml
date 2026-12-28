@@ -44,6 +44,37 @@ jobs:
         with: { node-version: 24, cache: npm }
       - run: npm ci --no-audit --no-fund
       - run: node scripts/price-walk/mutate.mjs ${{ matrix.shard }}
+  merged:
+    if: ${{ contains(github.event.head_commit.message, '[merged]') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix: { pr: [142, 143, 144] }
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: test, POSTGRES_PASSWORD: test, POSTGRES_DB: test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U test" --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      TEST_POSTGRES_URL: postgres://test:test@127.0.0.1:5432/test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: true, fetch-depth: 0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - run: |
+          git config user.name walk && git config user.email walk@example.com
+          git fetch -q origin pull/${{ matrix.pr }}/head && git log --oneline -1 FETCH_HEAD
+          git merge -q --no-edit FETCH_HEAD && git rm -rq scripts/price-walk .github/workflows/price-walk.yml
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint:rules -w web
+        if: ${{ !cancelled() }}
+      - run: (cd apps/web && npx next typegen) && npm run typecheck -w web
+        if: ${{ !cancelled() }}
+      - run: node scripts/ci-tests.mjs
+        if: ${{ !cancelled() }}
   walk:
     if: ${{ !contains(github.event.head_commit.message, '[no-walk]') }}
     runs-on: ubuntu-24.04-arm

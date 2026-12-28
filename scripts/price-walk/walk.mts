@@ -96,7 +96,7 @@ await part("too little, then enough", async () => {
   await tools(page);
   await page.getByText(lang === "zh" ? "本次扣 $0.26" : "This took $0.26").waitFor({ timeout: 40_000 });
   const line = page.locator("p", { hasText: PRICE }).first();
-  await page.getByText("$0.79").first().waitFor();
+  await page.locator("p", { hasText: PRICE }).filter({ hasText: "$0.79" }).first().waitFor();
   check("money added in another tab was enough; the turn is paid and the line says what is left", (await line.innerText()).startsWith(t("余额只剩 {amount}", { amount: "$0.79" })), await line.innerText());
   check("one project more", (await count(id)) === before + 1);
   await shot(page, "studio-paid");

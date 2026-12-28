@@ -12,7 +12,7 @@ for (const l of ["zh", "en"]) for (const view of ["desktop", "phone"]) for (cons
   await topUp({ userId: id, micros: left, paymentId: `walk:${id}`, reason: "walk" });
   for (const kind of ["slides", "page"] as const) for (const written of [false, true]) {
     const deck = `${kind}-${written ? "full" : "empty"}-${id}`, markdown = "# 橱柜报价\n\n---\n\n## 交期\n\n- 30 天";
-    await db.insert(decks).values({ id: deck, orgId: id, ownerId: id, kind, title: "橱柜报价", lang: "zh-CN", theme: "vault", markdown: written && kind === "slides" ? markdown : "", createdAt: at, updatedAt: at });
+    await db.insert(decks).values({ id: deck, orgId: id, ownerId: id, kind, title: "橱柜报价", lang: "zh-CN", theme: "vault", markdown: written && kind === "slides" ? `${markdown}\n- 含安装` : "", createdAt: at, updatedAt: at });
     if (written) {
       const rows = await db.insert(deckVersions).values([1, 2].map((version) => ({ deckId: deck, version, markdown: kind === "slides" ? markdown : "", html: HTML, note: version === 1 ? "第一稿" : "改短", createdBy: id, createdAt: at }))).returning();
       await db.update(decks).set({ currentVersionId: rows[1].id }).where(eq(decks.id, deck));
