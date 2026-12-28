@@ -24,6 +24,18 @@ export const PAGES: Record<string, string> = {
   "打开时才从网上读取的数据：读不到": "Data loaded from the internet when the page opens: it will not load",
   "保存在读者浏览器里的内容：存不了，用到它的功能可能不动": "Things saved in the reader's browser: they cannot be saved, and features that use them may not work",
   "可以让你的 AI 把样式、脚本和图片都写进同一个 HTML 文件，再重新粘贴。": "Ask your AI to put the styles, scripts and pictures into the one HTML file, then paste it again.",
+  // words changed by hand in the preview
+  改这段字: "Change this text",
+  "让 AI 改": "Ask AI",
+  改了文字: "Text changed by hand",
+  "手机上不能点着改字，请让 AI 改，或到电脑上改。": "You can't edit text by tapping on a phone. Ask AI to change it, or edit it on a computer.",
+  "这些字不能点着改，请让 AI 改。": "This text can't be edited by clicking it. Ask AI to change it.",
+  "这个网页一直在打断你打字，所以先停下了。请让 AI 改。": "This page keeps interrupting your typing, so editing has stopped. Ask AI to change it.",
+  "按住 {key} 点打开链接": "Hold {key} and click to open the link",
+  "原来的字已经不在了，放不回去。请复制你的字，再找地方改。": "The original text is no longer there, so yours can't be put back. Copy your text and find the place to change.",
+  "你的字：{text}": "Your text: {text}",
+  不要了: "Discard",
+  "还有字没有保存。先点重试，或选不要了，再发布或发给 AI。": "Some of your text is not saved yet. Press retry or Discard first, then publish or send to the AI.",
   // studio: chat, lock, turn progress
   "说一句要做什么页面，比如「做一个新品发布活动页，蓝色调」。可以拖入文件和图片。": "Say what page you want, like “a launch event page in blue”. You can drop in files and images.",
   "这个页面你只能查看。": "You can only view this page.",

@@ -2,8 +2,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Send } from "lucide-react";
-import { ContentFrame } from "@/components/content-frame";
 import { useLang, useT } from "@/components/i18n";
+import { usePageEditing } from "@/components/page-editing";
 import { ReportChat } from "@/components/report-chat";
 import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/components/turn-status";
 import { PageInfo } from "@/components/slides-info";
@@ -100,13 +100,21 @@ export function PageStudio(props: PageStudioProps) {
   const { lock, setLock, refreshLock } = useLock({
     deckId: deck.id, initial: props.lock, ownTurn: generating,
     onRead: (next) => {
-      if (next.versionId === versionId) return;
+      if (next.versionId === versionId || editing.saving() || editing.own(next.versionId)) return;
       setVersionId(next.versionId);
       router.refresh(); // messages, versions and link status of the new version
     },
   });
 
   useEffect(() => () => abort.current?.abort(), []);
+
+  const editing = usePageEditing({
+    deckId: deck.id, me: props.me, title: deck.title, versionId, canEdit, off: generating || lock.state !== "free",
+    onStored: (next, last) => { setVersionId(next); if (last) router.refresh(); }, // version list and link status
+    onOther: (next) => { setVersionId(next); router.refresh(); },
+    onRefused: () => void refreshLock(),
+  });
+  const openPublish = () => void editing.allSaved().then((all) => setDialog(all ? "publish" : null));
 
   async function send(message: string, sent: { id: string; name: string }[], replaceId?: string) {
     const before = messages;
@@ -125,16 +133,22 @@ export function PageStudio(props: PageStudioProps) {
     let stored = false;
     let reply = "";
     let failure: Message | null = null;
+    /** Nothing was stored, so the sentence goes back into the composer. */
+    const takeBack = () => {
+      setMessages(before);
+      request.back(message);
+      setAttachments(sent.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
+    };
     try {
+      // the AI reads the page as it is saved
+      if (!(await editing.allSaved())) { takeBack(); return; }
       const res = await fetch(`/api/pages/${deck.id}/chat`, {
         method: "POST", headers: { "content-type": "application/json" }, signal: ctrl.signal,
         body: JSON.stringify({ message, attachments: sent.map((a) => a.id), retryOf }),
       });
       if (res.status === 409) {
-        // someone took the page first; nothing was stored, so the sentence goes back into the composer
-        setMessages(before);
-        request.back(message);
-        setAttachments(sent.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
+        // someone took the page first
+        takeBack();
         // or a file of it was removed in another window: the rest is offered again
         const { error, gone = [] } = await res.json().catch(() => ({})) as { error?: unknown; gone?: string[] };
         if (gone.length) sources.gone(gone, readMessage(error));
@@ -211,6 +225,7 @@ export function PageStudio(props: PageStudioProps) {
     setRestoring(true);
     setRestoreError(null);
     try {
+      await editing.settled();
       const r = await restorePageVersion(deck.id, target.id);
       if (!r.ok) { setRestoreError(r.error); return; }
       setVersionId(r.value.versionId);
@@ -236,11 +251,12 @@ export function PageStudio(props: PageStudioProps) {
 
   const actions = (
     <>
+      {editing.controls}
       <MoreMenu items={moreItems} />
-      <ShareDialog deckId={deck.id} access={access} link={{ url: props.published?.url ?? null, expired: !!props.published && props.liveVersion === null, notNow, onPublish: () => setDialog("publish") }}
+      <ShareDialog deckId={deck.id} access={access} link={{ url: props.published?.url ?? null, expired: !!props.published && props.liveVersion === null, notNow, onPublish: openPublish }}
         open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
       {canEdit && (
-        <button type="button" disabled={notNow !== null} title={hasContent ? undefined : t("还没有内容。")} aria-label={t(kind.primary)} className="btn-primary h-9 gap-1.5 px-3" onClick={() => setDialog("publish")}>
+        <button type="button" disabled={notNow !== null || editing.held} title={hasContent ? undefined : t("还没有内容。")} aria-label={t(kind.primary)} className="btn-primary h-9 gap-1.5 px-3" onClick={openPublish}>
           <Send size={16} /><span className="hidden sm:inline">{t(kind.primary)}</span>
         </button>
       )}
@@ -295,12 +311,12 @@ export function PageStudio(props: PageStudioProps) {
     </div>
   );
 
-  const canvas = hasContent ? (
+  const canvas = (openTools: () => void) => hasContent ? (
     <>
     {status && <CanvasTurn turn={status} />}
     {canEdit && !generating && !heldBy && last?.failed && <div className="note mx-4 mt-3 shrink-0 bg-background"><UnfinishedTurn last={last} error={turnError} onRetry={retry} /></div>}
     <div className="preview-box relative flex min-h-0 flex-1 p-4">
-      <ContentFrame src={`/api/decks/${deck.id}/preview?v=${versionId}`} title={deck.title} className="size-full rounded-2xl border border-line bg-background" />
+      <div className="size-full rounded-2xl border border-line">{editing.preview(() => { setPanel("ai"); openTools(); setTimeout(() => box.current?.focus()); })}</div>
       {props.watermark && <div aria-hidden="true" data-watermark className="pointer-events-none absolute inset-4" style={{ backgroundImage: watermarkBackground(props.watermark.name, props.watermark.date) }} />}
     </div>
     </>

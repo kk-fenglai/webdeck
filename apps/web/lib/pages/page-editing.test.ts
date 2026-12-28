@@ -1,0 +1,536 @@
+// Clicking words in the studio of a free page: the real studio, actions and database. The preview is a stand-in that sends
+// what a page can send, also what a script in it could make up. Real browsers are walked through apart from this.
+import { actAs } from "../test-session";
+import { migrated } from "../db/test-db";
+import { openTab, type Tab } from "../test-studio";
+import test, { before } from "node:test";
+import assert from "node:assert/strict";
+import { eq } from "drizzle-orm";
+import { db } from "../db";
+import { deckVersions, decks, members, orgs, users } from "../db/schema";
+import { createPageVersion, savePageText } from "../publish";
+import { translate } from "../i18n/core";
+import { SLOW_STEP_MS } from "@/components/turn-status";
+import { acquireLock } from "./lock";
+import { NO_EDIT_ON_PHONE } from "./phone";
+import { markRuns } from "./text-runs";
+
+const HTML = `<!doctype html><html lang="en"><head><title>Party</title></head><body><h1>Company party</h1><p>At 6 pm</p></body></html>`;
+before(async () => {
+  await migrated();
+  await db.insert(users).values([{ id: "u1", email: "u1@example.com", name: "u1" }, { id: "u2", email: "u2@example.com", name: "Bob" }]);
+  await db.insert(orgs).values({ id: "org", name: "Org", slug: "org" });
+  await db.insert(members).values([{ orgId: "org", userId: "u1", role: "admin" }, { orgId: "org", userId: "u2", role: "admin" }]);
+});
+
+type El = ReturnType<Tab["frames"]>[number];
+type Fields = { value: string; selectionStart: number; focus(): void; blur(): void };
+const COMPUTER = { userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", platform: "Win32" }, PHONE = { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)", platform: "iPhone" };
+const wait = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+let close = async () => {};
+
+async function opens({ device = COMPUTER, me = "u1", html = HTML } = {}) {
+  await close();
+  await db.delete(decks);
+  const [row] = await db.insert(decks).values({ id: "d1", orgId: "org", ownerId: "u1", kind: "page", title: "Party", lang: "en", visibility: "org" }).returning();
+  const { versionId } = await createPageVersion(row, html, "u1", "first", null);
+  Object.defineProperty(globalThis, "navigator", { value: device, configurable: true });
+  const tab = await openTab("page", { versionId }, { me });
+  close = () => tab.leave();
+  const does = (what: () => unknown) => actAs(me, async () => {
+    await tab.does(async () => { await what(); await wait(); });
+    for (let i = 0; i < 500 && tab.text()!.includes("Saving…"); i++) await tab.does(() => wait());
+  });
+  let focused = true;
+  Object.assign(document, { hasFocus: () => focused });
+  const dispatch = (type: string, more: object) => window.dispatchEvent({ type, ...more } as Event);
+
+  let frame = tab.frames()[0], stage = frame.parentNode!;
+  const laidOut = () => {
+    frame = tab.frames()[0]; stage = frame.parentNode!;
+    Object.assign(stage, { clientWidth: 800, clientHeight: 600, getBoundingClientRect: () => ({ left: 0, top: 0 }) });
+  };
+  laidOut();
+  const told: Record<string, unknown>[] = [], inner = { postMessage: (m: Record<string, unknown>) => told.push(m) };
+  /** The preview is loaded with what is stored now. */
+  const loads = async () => {
+    const { currentVersionId } = (await db.select().from(decks))[0];
+    const [v] = await db.select().from(deckVersions).where(eq(deckVersions.id, currentVersionId!));
+    Object.assign(frame, { contentWindow: { frames: [inner] }, contentDocument: { getElementById: () => ({ textContent: JSON.stringify({ version: v.id, texts: markRuns(v.html).texts }) }) } });
+    await does(() => dispatch("message", { source: inner, data: { type: "wd:ready" } }));
+  };
+  await loads();
+  const box = () => tab.frames()[0].parentNode!.all().find((n) => n.tagName === "TEXTAREA") as (El & Fields) | undefined;
+  const says = (data: object, source: unknown = inner) => does(() => dispatch("message", { source, data }));
+  const words = (run: number, shown: string, more: object = {}) => ({ type: "wd:words", shown, runs: [run], nth: 0, lines: [[10, 10 + run * 40, 100, 20]], size: 20, weight: 400, href: null, ...more });
+  const event = { button: 0, clientX: 20, clientY: 20, ctrlKey: false, metaKey: false, preventDefault() {}, stopPropagation() {} };
+  const area = () => stage.all().find((n) => n.props.className === "absolute cursor-text");
+  return {
+    tab, does, told, inner, loads, laidOut, says, words, box, dispatch, area, stage,
+    /** Goes to another page of the site, as with Back or the arrow, and opens this one again, where the server has what it has by then. */
+    leaves: () => actAs(me, async () => { await tab.leave(); await wait(100); }),
+    comesBack: async () => { tab.project.versionId = (await db.select().from(decks))[0].currentVersionId; await actAs(me, () => tab.reload()); laidOut(); await loads(); },
+    press: (name: string) => does(() => (tab.button(name).props.onClick as () => void)()),
+    /** The pointer comes to the words and presses, as with a mouse. */
+    click: async (run: number, shown: string, more: object = {}, keys: object = {}) => {
+      await says(words(run, shown, more));
+      const at = area();
+      if (at) await does(() => { (at.props as Record<string, (e: object) => void>).onMouseDown({ ...event, ...keys }); const b = box(); if (b) Object.assign(b, { blur() { (b.props as { onBlur(): void }).onBlur(); } }); });
+    },
+    type: (text: string) => does(() => { const b = box()!; b.value = text; (b.props as { onInput(e: object): void }).onInput({ currentTarget: b }); }),
+    key: (key: string, more: object = {}) => does(() => (box()!.props as { onKeyDown(e: object): void }).onKeyDown({ ...event, key, shiftKey: false, keyCode: 0, nativeEvent: { isComposing: false }, ...more })),
+    composition: (which: "Start" | "End") => does(() => { const b = box()!; (b.props as Record<string, (e: object) => void>)[`onComposition${which}`]({ currentTarget: b }); }),
+    pressElsewhere: () => does(() => dispatch("mousedown", { target: {} })),
+    /** The caret leaves the box without anything being pressed here. */
+    caretGoes: async (to: unknown, otherWindow = false) => { focused = !otherWindow; await does(() => { tab.focus(to as El); (box()!.props as { onBlur(): void }).onBlur(); }); focused = true; },
+    html: async () => { const [d] = await db.select().from(decks); return (await db.select().from(deckVersions).where(eq(deckVersions.id, d.currentVersionId!)))[0].html; },
+    versions: async () => (await db.select().from(deckVersions)).length,
+  };
+}
+
+test("a click on words opens a box with them, a press elsewhere saves, undo takes it back, and the preview is not loaded again", async () => {
+  const s = await opens();
+  await s.click(0, "Company party");
+  assert.ok(s.box(), "open at once");
+  assert.ok(s.box() === (document.activeElement as unknown), "with the caret in it");
+  assert.ok(s.told.some((m) => m.type === "wd:press"), "and the page does what a click does");
+  await s.type("Company evening");
+  assert.equal(await s.html(), HTML, "nothing is saved while somebody types");
+  await s.pressElsewhere();
+  assert.ok(!s.box());
+  assert.equal(await s.html(), HTML.replace("Company party", "Company evening"));
+  assert.ok(s.tab.text()!.includes("Saved"));
+  const src = s.tab.frames()[0].props.src;
+  await s.does(() => (s.tab.button("Undo").props.onClick as () => void)());
+  assert.equal(await s.html(), HTML);
+  assert.equal(s.tab.frames()[0].props.src, src);
+  assert.equal(await s.versions(), 2);
+});
+
+test("a preview that was there before the studio could listen is asked whether it is ready", async () => {
+  const s = await opens();
+  Object.defineProperty(Object.getPrototypeOf(s.tab.frames()[0]), "contentWindow", { get: () => ({ frames: [s.inner] }), set(v) { Object.defineProperty(this, "contentWindow", { value: v, writable: true }); }, configurable: true });
+  s.told.length = 0;
+  await s.tab.reload();
+  assert.ok(s.told.some((m) => m.type === "wd:hello"));
+});
+
+test("from one text straight to the next, no word is lost", async () => {
+  const s = await opens();
+  await s.click(0, "Company party");
+  await s.type("Company evening");
+  await s.click(1, "At 6 pm");
+  await s.type("At 7 pm");
+  await s.key("Enter");
+  assert.equal(await s.html(), HTML.replace("Company party", "Company evening").replace("6 pm", "7 pm"));
+});
+
+test("made-up messages change nothing: no box without a click here, no words but the server's, nothing saved", async () => {
+  const s = await opens();
+  await s.says({ type: "wd:save", run: 0, was: "Company party", text: "HACKED" });
+  await s.says({ type: "wd:put", run: 0, was: "Company party", nth: 0, text: "HACKED" });
+  await s.says(s.words(0, "Company party"));
+  assert.ok(!s.box(), "pointing opens nothing");
+  await s.says({ ...s.words(0, "Company party"), tapped: true }, {});
+  assert.ok(!s.box(), "nor does a window that is not the preview");
+  await s.click(0, "HACKED");
+  assert.ok(!s.box(), "words that are not the server's");
+  s.tab.focus(s.stage);
+  Object.assign(s.stage, { closest: () => s.stage });
+  await s.says({ ...s.words(0, "Company party"), tapped: true });
+  assert.ok(!s.box(), "nor anything while somebody types in another field");
+  s.tab.focus(null);
+  await s.click(0, "Company party");
+  await s.says({ ...s.words(1, "At 6 pm"), tapped: true });
+  assert.equal(s.box()!.props.defaultValue, "Company party", "nor in the middle of typing");
+  await s.type("Mine");
+  await s.key("Enter");
+  assert.equal(await s.html(), HTML.replace("Company party", "Mine"));
+});
+
+test("a page that takes the caret away gets it taken back; one that goes on loses the words to nobody", async () => {
+  const s = await opens(), frame = s.tab.frames()[0];
+  let letGo = 0;
+  Object.assign(frame, { blur: () => { letGo++; } });
+  await s.click(0, "Company party");
+  assert.equal(letGo, 1, "Firefox moves the caret out of the preview only after this");
+  await s.type("Company ev");
+  for (let i = 0; i < 2; i++) { await s.caretGoes(frame); assert.ok(s.box() === (document.activeElement as unknown)); }
+  await s.caretGoes(frame);
+  assert.ok(!s.box());
+  assert.match(s.tab.text()!, /keeps interrupting your typing/);
+  assert.match(s.tab.text()!, /Your text: Company ev/);
+  assert.equal(await s.html(), HTML, "half a sentence is not saved");
+  await s.click(0, "Company party");
+  assert.ok(!s.box(), "and it stays off");
+});
+
+test("an input method: nothing is saved before it is done, and Enter that picks a word closes nothing", async () => {
+  const s = await opens();
+  await s.click(0, "Company party");
+  await s.composition("Start");
+  await s.type("nian");
+  await s.key("Enter", { nativeEvent: { isComposing: true } });
+  await s.key("Enter", { keyCode: 229 });
+  await s.key("Escape", { nativeEvent: { isComposing: true } });
+  assert.ok(s.box());
+  await s.caretGoes(null, true);
+  assert.equal(await s.html(), HTML, "another window, in the middle of a word");
+  s.box()!.value = "年会";
+  await s.composition("End");
+  await s.key("Enter");
+  assert.equal(await s.html(), HTML.replace("Company party", "年会"));
+});
+
+test("to another window and back: the words are saved, and the box stays", async () => {
+  const s = await opens();
+  await s.click(0, "Company party");
+  await s.type("Company evening");
+  await s.caretGoes(null, true);
+  assert.equal(await s.html(), HTML.replace("Company party", "Company evening"));
+  assert.ok(s.box());
+});
+
+test("while the AI writes nothing opens, and words typed as it began are kept and saved later", async () => {
+  const s = await opens();
+  await s.click(0, "Company party");
+  await s.type("Company evening");
+  await acquireLock("d1", "u2", { renew: false });
+  await s.pressElsewhere();
+  assert.match(s.tab.text()!, /Bob is having the AI edit this page.*Your text: Company evening/);
+  assert.equal(await s.html(), HTML);
+  await db.update(decks).set({ lockedBy: null, lockedUntil: null });
+  await s.does(() => (s.tab.button("retry").props.onClick as () => void)());
+  assert.equal(await s.html(), HTML.replace("Company party", "Company evening"));
+  assert.doesNotMatch(s.tab.text()!, /Your text/);
+
+  s.tab.answers.push("never");
+  await s.does(() => s.tab.type("Make it blue"));
+  await s.does(() => s.tab.send());
+  await s.click(0, "Company evening");
+  assert.ok(!s.box());
+});
+
+test("somebody else's version came first: the words are kept, and go into the new one", async () => {
+  const s = await opens();
+  await s.click(1, "At 6 pm");
+  await s.type("At 7 pm");
+  const [d] = await db.select().from(decks);
+  const theirs = await createPageVersion(d, HTML.replace("Company party", "Company ball"), "u2", "AI", d.currentVersionId);
+  s.tab.project.versionId = theirs.versionId;
+  await s.pressElsewhere();
+  assert.match(s.tab.text()!, /Your text: At 7 pm/);
+  assert.ok(String(s.tab.frames()[0].props.src).endsWith(theirs.versionId), "the new version is shown");
+  await s.loads();
+  await s.does(() => (s.tab.button("retry").props.onClick as () => void)());
+  assert.equal(await s.html(), HTML.replace("Company party", "Company ball").replace("6 pm", "7 pm"));
+});
+
+test("all words of a text deleted: nothing changed, said so, with the way to the AI", async () => {
+  const s = await opens();
+  await s.click(0, "Company party");
+  await s.type("  ");
+  await s.key("Enter");
+  assert.equal(await s.html(), HTML);
+  assert.match(s.tab.text()!, /Nothing was changed/);
+  s.tab.button("Ask AI");
+});
+
+test("on a phone a tap says where words can be changed, with the way to the AI", async () => {
+  const s = await opens({ device: PHONE });
+  await s.says(s.words(0, "Company party"));
+  assert.ok(!s.area());
+  await s.says({ ...s.words(0, "Company party"), tapped: true });
+  assert.ok(!s.box());
+  assert.ok(s.tab.text()!.includes(translate("en", NO_EDIT_ON_PHONE)));
+  await s.does(() => (s.tab.button("Ask AI").props.onClick as () => void)());
+  assert.ok(!s.tab.text()!.includes(translate("en", NO_EDIT_ON_PHONE)));
+  assert.ok(s.tab.inBox());
+});
+
+test("words a script of the page wrote: a tap says so", async () => {
+  const s = await opens();
+  await s.says({ ...s.words(0, "1,240"), runs: [], tapped: true });
+  assert.ok(!s.box());
+  assert.match(s.tab.text()!, /This text can't be edited by clicking it/);
+});
+
+test("a link that leaves the page is typed over, and opened with Ctrl", async () => {
+  const s = await opens(), href = "https://example.com/";
+  const opened: string[] = [];
+  Object.assign(window, { open: (url: string) => void opened.push(url) });
+  await s.says(s.words(0, "Company party", { href }));
+  assert.match(s.tab.text()!, /Hold Ctrl and click to open the link/);
+  await s.click(0, "Company party", { href }, { ctrlKey: true });
+  assert.ok(!s.box());
+  await s.does(() => (s.area()!.props as { onClick(e: object): void }).onClick({ ctrlKey: true }));
+  assert.deepEqual(opened, [href]);
+  await s.click(0, "Company party", { href });
+  assert.ok(s.box());
+  assert.ok(!s.told.some((m) => m.type === "wd:press"));
+});
+
+test("spaces HTML does not fold are in the box as they are, and stay when the person leaves them", async () => {
+  const html = HTML.replace("At 6 pm", "&emsp;At 6 pm:&nbsp;<b>288</b>"), s = await opens({ html });
+  await s.click(1, "\u2003At 6 pm:\u00a0");
+  assert.equal(s.box()!.props.defaultValue, "\u2003At 6 pm:\u00a0");
+  await s.key("Enter");
+  assert.equal(await s.versions(), 1, "nothing was changed");
+  await s.click(1, "\u2003At 6 pm:\u00a0");
+  await s.type("\u2003At 7 pm:\u00a0\n");
+  await s.key("Enter");
+  assert.equal(await s.html(), html.replace("6 pm", "7 pm"));
+  assert.equal(s.told.findLast((m) => m.type === "wd:put")!.text, "\u2003At 7 pm:\u00a0", "the preview gets what is stored");
+  await s.press("Undo");
+  assert.equal(await s.html(), html);
+  await s.click(0, "Company party");
+  await s.type("\u3000 \u00a0");
+  await s.key("Enter");
+  assert.equal(await s.html(), html);
+  assert.match(s.tab.text()!, /Nothing was changed/);
+});
+
+test("back while typing: the words are saved, and nothing is said about them when the person returns", async () => {
+  const s = await opens();
+  await s.click(0, "Company party");
+  await s.type("Company evening");
+  await s.leaves();
+  assert.equal(await s.html(), HTML.replace("Company party", "Company evening"));
+  await s.comesBack();
+  assert.doesNotMatch(s.tab.text()!, /Your text|Not saved/);
+  assert.equal([...s.tab.session.items.keys()].join(), "", "nothing is kept that is stored");
+});
+
+/** Runs while the database answers nobody; `letGo` lets it answer again. */
+async function withoutAnswers(run: (letGo: () => Promise<void>) => Promise<void>) {
+  let open = () => {};
+  const held = db.transaction(() => new Promise<void>((r) => { open = r; }));
+  const letGo = async () => { open(); await held; await wait(200); };
+  try { await run(letGo); } finally { await letGo(); await db.update(decks).set({ lockedBy: null, lockedUntil: null }); }
+}
+/** The studio gives up waiting after `ms` instead of 15 seconds. */
+async function impatient(ms: number, run: () => Promise<void>) {
+  const real = globalThis.setTimeout;
+  globalThis.setTimeout = ((f: () => void, after?: number, ...more: []) => real(f, after === SLOW_STEP_MS ? ms : after, ...more)) as typeof setTimeout;
+  try { await run(); } finally { globalThis.setTimeout = real; }
+}
+const typedAndLeft = async (refused: boolean) => {
+  const s = await opens();
+  await s.click(0, "Company party");
+  await s.type("Company evening");
+  if (refused) await acquireLock("d1", "u2", { renew: false });
+  return s;
+};
+
+test("gone and back before the save has its answer: the page is not read before it, and the words are not said to be missing, unless it is refused", async () => {
+  for (const refused of [false, true]) {
+    const s = await typedAndLeft(refused);
+    await withoutAnswers(async (letGo) => {
+      await actAs("u1", () => s.tab.leave());
+      await s.tab.reload();
+      assert.equal(s.tab.frames().length, 0, "the save may take the place of the version the preview would ask for");
+      assert.match(s.tab.text()!, /Saving…/);
+      await s.does(letGo);
+    });
+    s.laidOut();
+    await s.loads();
+    if (refused) assert.match(s.tab.text()!, /Bob is having the AI edit this page.*Your text: Company evening/);
+    else assert.doesNotMatch(s.tab.text()!, /Your text/);
+    assert.equal(await s.html(), refused ? HTML : HTML.replace("Company party", "Company evening"));
+  }
+});
+
+const PUBLISH = "PUBLISH FORM";
+test("Publish while a save is on its way, here or from before the person was elsewhere, waits for it: the new words, or the notice", async () => {
+  for (const away of [false, true]) for (const refused of [false, true]) {
+    const s = await typedAndLeft(refused), at = `${away ? "away" : "here"}, ${refused ? "refused" : "saved"}`;
+    await withoutAnswers(async (letGo) => {
+      if (away) { await actAs("u1", () => s.tab.leave()); await s.tab.reload(); }
+      const publish = () => (s.tab.button("Publish").props.onClick as () => void)();
+      await actAs("u1", () => s.tab.does(() => { publish(); publish(); }));
+      assert.equal(s.tab.window(), null, at);
+      assert.ok(s.tab.disabled("Publish"), `${at}: a third press does nothing`);
+      assert.match(s.tab.text()!, /Saving…/, at);
+      await s.does(letGo);
+    });
+    if (away && refused) { s.laidOut(); assert.equal(s.tab.window(), null, `${at}: the preview has not said yet what the page reads`); await s.loads(); }
+    assert.equal(await s.html(), refused ? HTML : HTML.replace("Company party", "Company evening"), at);
+    assert.equal(s.tab.window() !== null, !refused, at);
+    assert.equal(s.tab.text()!.split(PUBLISH).length, refused ? 1 : 2, `${at}: one window`);
+    if (refused) assert.match(s.tab.text()!, /Some of your text is not saved yet.*Your text: Company evening/, at);
+    assert.ok(!s.tab.disabled("Publish"), at);
+  }
+});
+
+test("the AI is not asked either before the save that was on its way is known to be there", async () => {
+  for (const refused of [false, true]) {
+    const s = await typedAndLeft(refused);
+    await withoutAnswers(async (letGo) => {
+      await actAs("u1", () => s.tab.leave());
+      await s.tab.reload();
+      await actAs("u1", async () => { await s.tab.type("Make it blue"); await s.tab.send(); });
+      assert.equal(s.tab.requests.length, 0);
+      await s.does(letGo);
+    });
+    if (refused) { s.laidOut(); await s.loads(); }
+    assert.equal(s.tab.requests.length, refused ? 0 : 1);
+    if (refused) assert.equal(s.tab.box(), "Make it blue");
+  }
+});
+
+test("no answer at all: after the limit the notice has the words, the preview is there, and publishing goes on after Discard", async () => {
+  for (const away of [false, true]) await impatient(80, async () => {
+    const s = await typedAndLeft(false);
+    await withoutAnswers(async () => {
+      if (away) { await actAs("u1", () => s.tab.leave()); await s.tab.reload(); }
+      await actAs("u1", () => s.tab.does(() => (s.tab.button("Publish").props.onClick as () => void)()));
+      assert.equal(s.tab.window(), null);
+      await s.tab.does(() => wait(400));
+      assert.equal(s.tab.frames().length, 1);
+      assert.match(s.tab.text()!, /Some of your text is not saved yet.*This could not be saved.*Your text: Company evening/);
+      assert.equal(s.tab.window(), null);
+      s.tab.button("Copy");
+      await s.tab.does(() => (s.tab.button("Discard").props.onClick as () => void)());
+      await s.tab.does(() => (s.tab.button("Publish").props.onClick as () => void)());
+      assert.notEqual(s.tab.window(), null);
+    });
+  });
+});
+
+const row = (name: string, share: string) => `<tr><td>${name}</td><td>${share}</td></tr>`;
+const table = (...rows: string[]) => `<!doctype html><html lang="en"><head><title>Party</title></head><body><h1>Share</h1><table><tbody>${rows.join("")}</tbody></table></body></html>`;
+test("a row was added above meanwhile: Retry does not write the number into another row, at once as after having been away", async () => {
+  for (const away of [false, true]) for (const [mine, then, goes] of [["10%", null, "nowhere"], ["12%", table(row("North", "10%"), row("East", "10%"), row("South", "25%")), "home"]] as const) {
+    const s = await opens({ html: table(row("East", "10%"), row("South", mine)) });
+    await s.click(4, mine);
+    await s.type("25%");
+    const [d] = await db.select().from(decks), theirs = table(row("North", "10%"), row("East", "10%"), row("South", mine));
+    const { versionId } = await createPageVersion(d, theirs, "u2", "AI", d.currentVersionId);
+    s.tab.project.versionId = versionId;
+    await s.pressElsewhere();
+    if (away) { await s.leaves(); await s.comesBack(); } else await s.loads();
+    assert.match(s.tab.text()!, /Your text: 25%/);
+    await s.press("retry");
+    assert.equal(await s.html(), then ?? theirs, `${goes}, ${away}`);
+    if (goes === "home") { assert.doesNotMatch(s.tab.text()!, /Your text/); continue; }
+    assert.match(s.tab.text()!, /The original text is no longer there.*Your text: 25%/);
+    s.tab.button("Copy");
+    await s.press("Discard");
+    assert.doesNotMatch(s.tab.text()!, /Your text/);
+  }
+});
+
+test("another version is shown while somebody types: the words are not saved into what has that number now", async () => {
+  const s = await opens({ html: table(row("East", "10%"), row("South", "10%")) });
+  await s.click(4, "10%");
+  await s.type("25%");
+  const [d] = await db.select().from(decks), theirs = table(row("North", "10%"), row("East", "10%"), row("South", "10%"));
+  s.tab.project.versionId = (await createPageVersion(d, theirs, "u2", "AI", d.currentVersionId)).versionId;
+  await s.loads();
+  await s.pressElsewhere();
+  assert.equal(await s.html(), theirs);
+  assert.match(s.tab.text()!, /Your text: 25%/);
+  assert.ok(!s.box());
+});
+
+test("words not saved are there again after the person was elsewhere, with the reason, for them alone", async () => {
+  const s = await opens();
+  await s.click(0, "Company party");
+  await s.type("Company evening");
+  await acquireLock("d1", "u2", { renew: false });
+  await s.pressElsewhere();
+  await s.click(1, "At 6 pm");
+  await s.type("At 7 pm");
+  await s.leaves();
+  assert.equal(await s.html(), HTML);
+  await db.update(decks).set({ lockedBy: null, lockedUntil: null });
+  await actAs("u2", () => s.tab.reload("u2"));
+  await s.comesBack();
+  assert.doesNotMatch(s.tab.text()!, /Your text/, "somebody else in this tab");
+  await actAs("u1", () => s.tab.reload("u1"));
+  await s.comesBack();
+  assert.match(s.tab.text()!, /Bob is having the AI edit this page.*Your text: Company evening.*Your text: At 7 pm/);
+  await s.press("retry");
+  assert.equal(await s.html(), HTML.replace("Company party", "Company evening"));
+  await s.press("Discard");
+  assert.doesNotMatch(s.tab.text()!, /Your text/);
+  await s.leaves();
+  await s.comesBack();
+  assert.doesNotMatch(s.tab.text()!, /Your text/, "dealt with once and for all");
+});
+
+test("left while a word was still being composed: it is kept and not saved half", async () => {
+  const s = await opens();
+  await s.click(0, "Company party");
+  await s.composition("Start");
+  await s.type("Company nian");
+  await s.leaves();
+  assert.equal(await s.html(), HTML);
+  await s.comesBack();
+  assert.match(s.tab.text()!, /You left before this was saved.*Your text: Company nian/);
+});
+
+test("the tab is gone in the middle of a save: words that arrived are not said to be missing, others are", async () => {
+  for (const arrived of [true, false]) {
+    const s = await opens();
+    await s.click(0, "Company party");
+    await s.type("Company evening");
+    let kept = [...s.tab.session.items];
+    assert.match(String(kept), /Company evening/, "kept as they are typed");
+    if (arrived) await withoutAnswers(async (letGo) => {
+      await actAs("u1", () => s.tab.does(() => (s.box()!.props as { onKeyDown(e: object): void }).onKeyDown({ key: "Enter", nativeEvent: {}, preventDefault() {}, stopPropagation() {} })));
+      kept = [...s.tab.session.items];
+      await s.does(letGo);
+    });
+    else await s.key("Escape");
+    assert.equal(s.tab.session.items.size, 0);
+    await s.leaves();
+    kept.forEach(([k, v]) => s.tab.session.setItem(k, v));
+    await s.comesBack();
+    if (arrived) assert.doesNotMatch(s.tab.text()!, /Your text/);
+    else assert.match(s.tab.text()!, /You left before this was saved.*Your text: Company evening/);
+  }
+});
+
+test("with words not saved, neither the window to publish opens nor does the AI begin; the notice says why", async () => {
+  const s = await opens();
+  await s.click(0, "Company party");
+  await s.type("Company evening");
+  await acquireLock("d1", "u2", { renew: false });
+  await s.pressElsewhere();
+  await db.update(decks).set({ lockedBy: null, lockedUntil: null });
+  await s.tab.router.refresh();
+  await s.press("Publish");
+  assert.equal(s.tab.window(), null);
+  assert.match(s.tab.text()!, /Some of your text is not saved yet.*Your text: Company evening/);
+  await s.does(() => s.tab.type("Make it blue"));
+  await s.does(() => s.tab.send());
+  assert.equal(s.tab.requests.length, 0);
+  assert.equal(s.tab.box(), "Make it blue", "the request is back in the box");
+  await s.press("Discard");
+  assert.doesNotMatch(s.tab.text()!, /Some of your text is not saved yet/);
+  await s.press("Publish");
+  assert.notEqual(s.tab.window(), null);
+});
+
+test("Undo after a row was added above, by a colleague or by the same person in another tab, writes into no other row", async () => {
+  const before = table(row("East", "10%"), row("South", "10%")), mine = table(row("East", "10%"), row("South", "25%"));
+  for (const other of ["a colleague", "another tab"]) {
+    const s = await opens({ html: before });
+    await s.click(4, "10%");
+    await s.type("25%");
+    await s.key("Enter");
+    assert.equal(await s.html(), mine);
+    const [d] = await db.select().from(decks);
+    const theirs = other === "another tab" ? mine.replace("<td>East<", "<td>North<") : table(row("North", "25%"), row("East", "25%"), row("South", "25%"));
+    const { versionId } = other === "another tab" ? await savePageText("d1", "u1", { base: d.currentVersionId!, run: 1, was: "East", text: "North" }) : await createPageVersion(d, theirs, "u2", "AI", d.currentVersionId);
+    s.tab.project.versionId = versionId;
+    await s.press("Undo");
+    assert.equal(await s.html(), theirs, other);
+    assert.match(s.tab.text()!, /Your text: 10%/, `${other}: said, not lost`);
+    await s.loads();
+    assert.ok(s.tab.disabled("Undo"), "what was done to the page before is no step in this one");
+    await s.press("retry");
+    assert.equal(await s.html(), other === "another tab" ? theirs.replace("25%", "10%") : theirs, `${other}: back only where it is certain`);
+  }
+});

@@ -1,8 +1,11 @@
+import { readMessage } from "./i18n/errors";
+import type { Place, Unsaved } from "./pages/text-edits";
+
 /**
  * What someone entered in a studio that the server does not have yet, kept in this tab: it survives a reload, going back
  * and a crashed page, and is gone with the tab. One entry per account, project and purpose, so purposes never meet.
  */
-export type Purpose = "slides-text" | "request";
+export type Purpose = "slides-text" | "page-text" | "request";
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 const keyOf = (userId: string, deckId: string, purpose: Purpose) => `webdeck:unsent:${userId}:${deckId}:${purpose}`;
@@ -41,6 +44,21 @@ export function readUnsentText(value: unknown): UnsentText | null {
   const v = value as Partial<UnsentText> | null;
   if (!v || typeof v.text !== "string" || typeof v.base !== "string" || typeof v.mark !== "string" || typeof v.changedAt !== "string") return null;
   return { text: v.text, base: v.base, mark: v.mark, changedAt: v.changedAt, sent: Array.isArray(v.sent) ? v.sent.filter((s) => typeof s === "string") : [] };
+}
+
+const isPlace = (v: unknown): v is Place => {
+  const p = v as Partial<Place> | null | undefined, side = (v: unknown) => Array.isArray(v) && v.length > 0 && v.every((t) => t === null || typeof t === "string");
+  return !!p && typeof p.once === "boolean" && side(p.before) && side(p.after) && typeof p.of === "number";
+};
+/** Words of a free page the server does not have. */
+export function readUnsentWords(value: unknown): Unsaved[] | null {
+  if (!Array.isArray(value)) return null;
+  const words = (value as Partial<Unsaved>[]).filter((v): v is Unsaved => !!v && Number.isInteger(v.run) && Array.isArray(v.siblings) && v.siblings.every(Number.isInteger) && typeof v.was === "string" && typeof v.text === "string");
+  // without a version, as older entries are, `run` counts for nothing
+  return words.map(({ version, run, siblings, was, text, why, place, reads }) => ({
+    version: typeof version === "string" ? version : null, run, siblings, was, text, why: readMessage(why),
+    place: isPlace(place) ? place : undefined, reads: typeof reads === "string" ? reads : undefined,
+  }));
 }
 
 /** A request on its way: `after` is the last message the server had before it, `files` the ids it was sent with. */

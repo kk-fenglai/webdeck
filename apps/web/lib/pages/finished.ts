@@ -5,6 +5,8 @@ import { extractDocument } from "./patch";
 export const MAX_PAGE_CHARS = 400_000;
 /** The version note of a page that came in this way. */
 export const IMPORTED = "import";
+/** The version note of words changed by hand in the studio. */
+export const BY_HAND = "by-hand";
 
 /** Why this cannot be saved as a page, or null. The connector refuses the same (freePageHtml). */
 export function finishedPageProblem(html: string): Message | null {

@@ -5,8 +5,8 @@ import { isBadgeLang, type BadgeLang } from "./frame";
 
 /** `pub`: the publication a reader token was issued for; studio preview tokens have none. */
 type ImageClaim = { p: "img"; id: string; exp: number; pub?: string };
-/** `pub`: as in ImageClaim. `lang`: the badge label of a preview token. */
-type DocClaim = { p: "doc"; v: string; b: boolean; exp: number; pub?: string; lang?: BadgeLang };
+/** `pub`: as in ImageClaim. `lang`: the badge label of a preview token. `edit`: the preview of somebody who may change its words. */
+type DocClaim = { p: "doc"; v: string; b: boolean; exp: number; lang?: BadgeLang } & ({ pub?: string; edit?: undefined } | { pub?: undefined; edit?: true });
 /** One opening of a public link, given to the page around the content. `sid`: the visit it is recorded as. */
 type VisitClaim = { p: "visit"; pub: string; sid: string; exp: number };
 type Claim = ImageClaim | DocClaim | VisitClaim;
@@ -51,13 +51,17 @@ export async function verifyImageToken(token: string, now = Date.now()): Promise
 export const signDocToken = (versionId: string, badges: boolean, ttlMs: number, pub?: string, lang?: BadgeLang) =>
   sign({ p: "doc", v: versionId, b: badges, exp: Date.now() + ttlMs, ...(pub ? { pub } : {}), ...(lang ? { lang } : {}) });
 
-export type DocGrant = { versionId: string; badges: boolean; exp: number; pub?: string; lang?: BadgeLang };
+/** As signDocToken for the studio, for somebody who may edit: the page then carries what editing its words takes. */
+export const signEditToken = (versionId: string, badges: boolean, ttlMs: number, lang?: BadgeLang) =>
+  sign({ p: "doc", v: versionId, b: badges, exp: Date.now() + ttlMs, edit: true, ...(lang ? { lang } : {}) });
+
+export type DocGrant = { versionId: string; badges: boolean; exp: number; pub?: string; lang?: BadgeLang; edit?: true };
 
 /** The page version the token grants, or null. */
 export async function verifyDocToken(token: string, now = Date.now()): Promise<DocGrant | null> {
   const claim = await verify(token, "doc", now);
   if (!claim || typeof claim.v !== "string" || typeof claim.b !== "boolean" || (claim.pub !== undefined && typeof claim.pub !== "string") || (claim.lang !== undefined && !isBadgeLang(claim.lang))) return null;
-  return { versionId: claim.v, badges: claim.b, exp: claim.exp, ...(claim.pub ? { pub: claim.pub } : {}), ...(claim.lang ? { lang: claim.lang } : {}) };
+  return { versionId: claim.v, badges: claim.b, exp: claim.exp, ...(claim.pub ? { pub: claim.pub } : {}), ...(claim.lang ? { lang: claim.lang } : {}), ...(claim.edit === true && !claim.pub ? { edit: true } : {}) };
 }
 
 /** The pass a public page records its visit with. Each one names a new visit, so opening the page once is at most one visit. */
