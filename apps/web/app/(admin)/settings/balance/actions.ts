@@ -1,15 +1,17 @@
 "use server";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
+import { billing } from "@/lib/charging";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { MICROS_PER_DOLLAR } from "@/lib/ledger";
 import { getI18n } from "@/lib/i18n/server";
 import { requireMembership } from "@/lib/tenant";
-import { paymentPage } from "@/lib/topup";
+import { paymentPage, topups } from "@/lib/topup";
 
 /** The month's spending above which the signed-in person wants a mail; empty for none. */
 export async function setMonthlyAlert(formData: FormData) {
+  if (!billing() && !topups()) notFound();
   const m = await requireMembership();
   const typed = String(formData.get("dollars") ?? "").trim();
   const cents = Math.round(Number(typed) * 100);

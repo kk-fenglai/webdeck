@@ -2,6 +2,7 @@ import type { decks, deckTranslations, publicationLangs, publications } from "@/
 import { LANGS } from "@/lib/templates";
 import { langLabel } from "@/lib/langs";
 import { aiState } from "@/lib/ai/client";
+import { billing } from "@/lib/charging";
 import { Field } from "@/components/ui";
 import { getI18n } from "@/lib/i18n/server";
 import { ConfirmButton, SubmitButton } from "@/components/client";
@@ -78,6 +79,7 @@ export async function TranslationsPanel({ deck, pub, translations, pages, liveMa
           <div className="min-w-[200px]"><Field label={t("追加语言")}><select name="lang" className="input">{remaining.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select></Field></div>
           <SubmitButton className="btn-primary" pendingLabel={t("翻译中…")} disabled={ai === "unconfigured" || remaining.length === 0}>{t("翻译")}</SubmitButton>
           {(ai === "unconfigured" || (ai === "down" && !msg?.error)) && <span className="text-xs font-semibold">{sentence(lang, SITE_PROBLEM)}</span>}
+          {billing() && <span className="basis-full text-xs text-muted">{t("翻译现在不收费。")}</span>}
         </form>
       </section>
       <aside className="border-t border-line pt-5 text-sm text-muted">

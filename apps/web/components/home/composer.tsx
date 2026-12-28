@@ -13,12 +13,15 @@ import { UPLOAD_ACCEPT } from "@/lib/extract/formats";
 import { startReport } from "@/app/(admin)/slides/actions";
 import { startPage } from "@/app/(admin)/pages/actions";
 import { getTheme } from "@webdeck/deck";
+import { MoneyNote } from "@/components/money-note";
+import { Said } from "@/components/said";
 import { NewProjectButton } from "@/components/shell/new-project";
 import { Dialog } from "@/components/studio/dialog";
 import { WithButton } from "@/components/studio/with-button";
 import { ThemeGrid } from "@/components/theme-grid";
 import { GrowingTextarea } from "@/components/growing-textarea";
 import type { DeckKind } from "@/lib/kinds";
+import type { Money } from "@/lib/receipt";
 import { msg, readMessage, sentence, type AiState, type Message } from "@/lib/i18n/errors";
 
 const noSubscribe = () => () => {};
@@ -41,7 +44,7 @@ const KINDS: { kind: Kind; label: string; studio: string; fromFiles: string }[] 
  * it. Until then the entry survives a reload, in this browser and for this account. The caller keys it on `userId`, so
  * one account's text is never saved as another's.
  */
-export function Composer({ userId, space, ai, brand, defaultTheme }: { userId: string; space: string; ai: AiState; brand: { primary?: string; secondary?: string }; defaultTheme: string }) {
+export function Composer({ userId, space, ai, money, brand, defaultTheme }: { userId: string; space: string; ai: AiState; money: Money | null; brand: { primary?: string; secondary?: string }; defaultTheme: string }) {
   const t = useT();
   const { lang } = useLang();
   const router = useRouter();
@@ -49,6 +52,8 @@ export function Composer({ userId, space, ai, brand, defaultTheme }: { userId: s
   const [files, setFiles] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<Message | null>(null);
+  /** How often send was refused for the balance. */
+  const [refusals, setRefusals] = useState(0);
   const [failed, setFailed] = useState<{ name: string; reason: Message }[]>([]);
   const [extra, setExtra] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -111,11 +116,19 @@ export function Composer({ userId, space, ai, brand, defaultTheme }: { userId: s
     let r: { id: string } | { error: Message };
     try {
       const title = provisionalTitle(message);
-      r = kind === "page" ? await startPage(space, { title }) : await startReport(space, { title, theme });
+      r = kind === "page" ? await startPage(space, { title, aiWrites: true }) : await startReport(space, { title, theme, aiWrites: true });
     } catch {
       r = { error: msg("project.create") };
     }
-    if ("error" in r) { setError(r.error); setBusy(false); return; }
+    if ("error" in r) {
+      setError(r.error);
+      setBusy(false);
+      if (r.error.code === "balance.low") {
+        setRefusals((n) => n + 1);
+        router.refresh(); // the balance shown is from before
+      }
+      return;
+    }
     const attachments: { id: string; name: string }[] = [];
     const lost: FirstTurn["failed"] = [];
     for (const file of files) {
@@ -141,6 +154,7 @@ export function Composer({ userId, space, ai, brand, defaultTheme }: { userId: s
     router.push(chosen.studio + r.id);
   }
 
+  const tooLittle = error?.code === "balance.low";
   return (
     <form onSubmit={(e) => { e.preventDefault(); void start(); }}>
       {ai === "down" && <p id="ai-unavailable" className="note-warn mb-3">{t(MAY_FAIL)}</p>}
@@ -159,6 +173,7 @@ export function Composer({ userId, space, ai, brand, defaultTheme }: { userId: s
           onDrop: (e) => { e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); },
         }}
       />
+      {money && <div className="mt-2"><MoneyNote money={money} has={null} refusal={tooLittle ? error : null} presses={refusals} /></div>}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <div className="lang w-fit" role="group" aria-label={t("类型")}>
           {KINDS.map((k) => (
@@ -197,7 +212,7 @@ export function Composer({ userId, space, ai, brand, defaultTheme }: { userId: s
           {failed.map((f, i) => <div key={`${f.name}-${i}`}>{f.name} · {sentence(lang, f.reason)}</div>)}
         </div>
       )}
-      {error && <p className="note-warn mt-3">{sentence(lang, error)}</p>}
+      {error && !tooLittle && <p className="note-warn mt-3"><Said message={error} /></p>}
     </form>
   );
 }

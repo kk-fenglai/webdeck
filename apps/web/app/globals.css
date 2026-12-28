@@ -26,6 +26,11 @@ html[lang="zh-CN"] [class*="tracking-"] { letter-spacing: 0; }
 @media (prefers-reduced-motion: no-preference) { .home-enter { animation: home-enter .35s ease-out both; } }
 @keyframes turn-step { from { opacity: 0; transform: translateY(4px); } }
 @media (prefers-reduced-motion: no-preference) { .turn-step { animation: turn-step .25s ease-out both; } }
+/* A refused press: the reason turns dark for a moment. Nothing moves for who asked for less motion. */
+@keyframes refused { from, to { background: #0d0d0d; color: #ffffff; } }
+@keyframes nudge { 25% { transform: translateX(-4px); } 75% { transform: translateX(4px); } }
+.refused { animation: refused .9s step-end; }
+@media (prefers-reduced-motion: no-preference) { .refused { animation: refused .9s step-end, nudge .15s ease-in-out 2; } }
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 
