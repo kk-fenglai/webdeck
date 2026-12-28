@@ -20,6 +20,7 @@ import { ThemeGrid } from "@/components/theme-grid";
 import { GrowingTextarea } from "@/components/growing-textarea";
 import type { DeckKind } from "@/lib/kinds";
 import { msg, readMessage, sentence, type AiState, type Message } from "@/lib/i18n/errors";
+import { noAnswer } from "@/lib/no-answer";
 
 const noSubscribe = () => () => {};
 const MAX_FILES = 10;
@@ -112,8 +113,8 @@ export function Composer({ userId, space, ai, brand, defaultTheme }: { userId: s
     try {
       const title = provisionalTitle(message);
       r = kind === "page" ? await startPage(space, { title }) : await startReport(space, { title, theme });
-    } catch {
-      r = { error: msg("project.create") };
+    } catch (e) {
+      r = { error: noAnswer(e, "save.unknown") };
     }
     if ("error" in r) { setError(r.error); setBusy(false); return; }
     const attachments: { id: string; name: string }[] = [];

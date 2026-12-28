@@ -6,18 +6,20 @@ import { migrated, relay } from "./db/test-db";
 import test, { before, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import type { ReactNode } from "react";
 import { db } from "./db";
-import { apiTokens, decks, deckVersions, invites, members, orgs, users, verificationTokens } from "./db/schema";
+import { apiTokens, decks, deckTranslations, deckValues, deckVersions, invites, members, orgs, users, verificationTokens } from "./db/schema";
 import { DICT } from "./i18n/dict";
 import { msg, sentence } from "./i18n/errors";
+import { markOf } from "./slides/draft";
 import { hashUserPassword, verifyUserPassword } from "./password";
 import { newReset } from "./password-reset";
 
 const EMAIL = "lin@example.com", OLD = "old-password", NEW = "new-password", ACCOUNT = "/settings/account";
 const REFRESH = sentence("zh", msg("save.unknown"));
+const CHECK = sentence("zh", msg("step.unknown"));
 const TRY = "和数据库的连接断了，不能确定新密码有没有保存。请用新密码登录试一下；提示密码不正确，就是没有保存，请再设一次。";
 const NOT_YOU = "现在不能登录，是 Allpage 这边出了问题，不是密码不对。请稍后再试。";
 const HTML = "<!DOCTYPE html><html lang=\"en\"><head><title>Offer</title></head><body><p>Hello</p></body></html>";
@@ -30,16 +32,17 @@ let firstLink: typeof import("../app/api/account/first-link/route");
 let onboarding: typeof import("../app/onboarding/actions");
 let onboardingPage: typeof import("../app/onboarding/page").default;
 let pages: typeof import("../app/(admin)/pages/actions");
+let slides: typeof import("../app/(admin)/slides/actions");
 let connector: typeof import("./connector/pages");
 let server: typeof import("./i18n/server");
 let tenant: typeof import("./tenant");
 let oldHash: string, logs: string[] = [];
 before(async () => {
   await migrated();
-  [account, tokens, login, { default: loginPage }, firstLink, onboarding, { default: onboardingPage }, pages, connector, server, tenant] = await Promise.all([
+  [account, tokens, login, { default: loginPage }, firstLink, onboarding, { default: onboardingPage }, pages, connector, server, tenant, slides] = await Promise.all([
     import("../app/(admin)/settings/account/actions"), import("../app/(admin)/settings/token-actions"), import("../app/(auth)/login/actions"), import("../app/(auth)/login/page"),
     import("../app/api/account/first-link/route"), import("../app/onboarding/actions"), import("../app/onboarding/page"), import("../app/(admin)/pages/actions"),
-    import("./connector/pages"), import("./i18n/server"), import("./tenant"),
+    import("./connector/pages"), import("./i18n/server"), import("./tenant"), import("../app/(admin)/slides/actions"),
   ]);
   oldHash = await hashUserPassword(OLD);
 });
@@ -122,15 +125,14 @@ test("a company nobody is sure of: the form keeps what was typed, and a second p
   assert.equal(await spaces(), 1);
 });
 
-test("a personal space nobody is sure of: refreshing the page leads into it, and a second press makes no second one", async () => {
-  const press = () => as(() => onboarding.skipCompany(form({ myName: "Lin" })));
-  assert.equal(address((await lost(press)).to), "/onboarding?unsure=1");
-  const open = () => as(() => onboardingPage({ searchParams: Promise.resolve({ unsure: "1" }) }));
+test("a personal space nobody is sure of: the form keeps what was typed, refreshing the page leads into the space, and a second press makes no second one", async () => {
+  const press = () => as(() => onboarding.createCompany(null, form({ skip: "1", name: "Kaiyue", companyName: "", myName: "Lin Wei" })));
+  assert.deepEqual((await lost(press)).value, { error: REFRESH, name: "Kaiyue", companyName: "", myName: "Lin Wei" });
+  assert.equal((await db.select().from(orgs))[0].settings.personalOf, "lin", "not the company named in the form");
+  const open = () => as(() => onboardingPage({ searchParams: Promise.resolve({}) }));
   assert.equal(address((await open()).to), "/home");
   assert.equal(address((await press()).to), "/home");
   assert.equal(await spaces(), 1);
-  await db.delete(orgs); // had it not been saved
-  assert.ok(shown((await open()).value as ReactNode).includes(REFRESH));
 });
 
 test("an invitation nobody is sure was accepted: its page tells whether one belongs to the team", async () => {
@@ -141,9 +143,13 @@ test("an invitation nobody is sure was accepted: its page tells whether one belo
   const { value } = await as(() => onboardingPage({ searchParams: Promise.resolve({ invite: "i", unsure: "1" }) }));
   assert.ok(shown(value as ReactNode).join().includes("你已经是 Team 的成员"));
   assert.equal(await spaces(), 1);
+  await db.delete(members); // had it not been saved
+  await db.update(invites).set({ acceptedAt: null });
+  const words = shown((await as(() => onboardingPage({ searchParams: Promise.resolve({ invite: "i", unsure: "1" }) }))).value as ReactNode);
+  assert.ok(words.includes(CHECK) && !words.join().includes("复制"), "the name typed is gone, so nothing asks to copy it");
 });
 
-test("a form, a new page, an imported page and an access key nobody is sure of say so in the same words", async () => {
+test("a form, a new page and an imported page nobody is sure of say so in the same words; an access key says what to do about it", async () => {
   await inCompany();
   const { value: started } = await lost(() => as(() => pages.startPage("org", { title: "Offer" })));
   assert.deepEqual(started, { error: msg("save.unknown") });
@@ -152,8 +158,57 @@ test("a form, a new page, an imported page and an access key nobody is sure of s
   assert.deepEqual(saved, { ok: false, error: msg("save.unknown") });
   assert.equal((await db.select().from(decks))[0].title, "Autumn");
   assert.deepEqual((await lost(() => as(() => pages.importPage("org", { html: HTML })))).value, { error: msg("save.unknown") });
-  assert.deepEqual((await lost(() => as(() => tokens.createApiToken("org", "Claude")))).value, { ok: false, error: msg("save.unknown") });
+  assert.deepEqual((await lost(() => as(() => tokens.createApiToken("org", "Claude")))).value, { ok: false, error: msg("token.unknown") });
   assert.equal((await db.select().from(apiTokens)).length, 1);
+});
+
+/** Slides with a number and two versions, and a free page with two. */
+async function projects() {
+  await inCompany();
+  for (const kind of ["slides", "page"] as const) {
+    await db.insert(decks).values({ id: kind, orgId: "org", ownerId: "lin", kind, title: "Offer", lang: "en", markdown: kind === "slides" ? "# New\n" : "" });
+    const kept = await db.insert(deckVersions).values([1, 2].map((version) => ({ deckId: kind, version, markdown: version === 1 ? "# Old\n" : "# New\n", html: HTML, slides: 1, slideTitles: ["Offer"], createdBy: "lin" }))).returning();
+    await db.update(decks).set({ currentVersionId: kept[1].id }).where(eq(decks.id, kind));
+  }
+  const [old] = await db.select().from(deckVersions).where(and(eq(deckVersions.deckId, "page"), eq(deckVersions.version, 1)));
+  return { old };
+}
+const versionsOf = async (id: string) => (await db.select().from(deckVersions).where(eq(deckVersions.deckId, id))).length;
+
+test("going back to a version and deleting a project: nobody knows, or certainly not done, each in its own words", async () => {
+  const { old } = await projects();
+  const steps = [
+    [() => slides.restoreSlidesVersion("slides", 1, markOf("# New\n")), "version.restore", /insert into "deck_versions"/],
+    [() => pages.restorePageVersion("page", old.id), "version.restore", /insert into "deck_versions"/],
+    [() => slides.deleteReport("slides"), "project.delete", /delete from "decks"/],
+    [() => pages.deletePage("page"), "project.delete", /delete from "decks"/],
+  ] as const;
+  for (const [step, not, on] of steps) {
+    const before = [await versionsOf("slides"), await versionsOf("page")];
+    assert.deepEqual((await refused(on, () => as(step as () => Promise<unknown>))).value, { ok: false, error: msg(not) });
+    assert.deepEqual([await versionsOf("slides"), await versionsOf("page")], before, "nothing was done");
+    assert.deepEqual((await lost(() => as(step as () => Promise<unknown>))).value, { ok: false, error: msg("step.unknown") });
+    assert.notDeepEqual([await versionsOf("slides"), await versionsOf("page")], before, "it was done");
+  }
+  assert.equal((await db.select().from(decks)).length, 0);
+});
+
+test("what is certainly not saved is still said not to be: a project, an access key, a number, a text given up", async () => {
+  await projects();
+  await db.insert(deckValues).values({ deckId: "slides", key: "days", data: { key: "days", label: "Days", value: 30, unit: "" } as never });
+  const says = async (on: RegExp, run: () => Promise<unknown>) => (await refused(on, () => as(run))).value;
+  for (const make of [() => pages.startPage("org", { title: "Two" }), () => slides.startReport("org", { title: "Two" })]) assert.deepEqual(await says(/insert into "decks"/, make), { error: msg("project.create") });
+  assert.deepEqual(await says(/insert into "api_tokens"/, () => tokens.createApiToken("org", "Claude")), { ok: false, error: msg("project.create") });
+  assert.deepEqual(await says(/update "deck_values"/, () => slides.updateValue("slides", "days", 45, 30)), { ok: false, error: msg("save.failed") });
+  assert.deepEqual(await says(/insert into "deck_versions"/, () => slides.keepReportText("slides", "# Mine\n")), { ok: false, error: msg("project.info") });
+  assert.deepEqual([(await db.select().from(decks)).length, (await db.select().from(apiTokens)).length, await versionsOf("slides")], [2, 0, 2]);
+});
+
+test("a translation whose storing nobody is sure of is not said to have failed", async () => {
+  await projects();
+  const { to } = await refused(/insert into "deck_translations"/, () => as(() => slides.translateSlides(form({ id: "slides", lang: "de" }))));
+  assert.equal(to?.searchParams.get("error"), "step.unknown");
+  assert.equal((await db.select().from(deckTranslations)).length, 1);
 });
 
 test("a page an AI app made and nobody is sure of: it stays, and the app is told where to look before it makes another", async () => {
@@ -194,6 +249,13 @@ test("a page whose language cannot be looked up opens in the browser's, and the 
   assert.equal((await lang()).value, "en");
   assert.equal((await refused(/from "users"/, lang)).value, "zh");
   assert.match(logs.join(), /language/);
+});
+
+test("a redirect of Next's while the language is looked up goes on its way", async () => {
+  const signal = Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/login;307;" });
+  mock.method(db, "select", () => { throw signal; });
+  assert.equal(address((await as(server.getLang, { cookies: {} })).to), "/login");
+  assert.equal(logs.length, 0);
 });
 
 test("the new sentences exist in English", () => {

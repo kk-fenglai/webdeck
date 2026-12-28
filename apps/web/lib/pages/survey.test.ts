@@ -223,7 +223,7 @@ test("the runtime posts the answers to its parent and shows the parent's reply",
   assert.equal(r.status.textContent, "This is a preview. Answers are not sent from here.");
   r.click();
   r.reply({ type: "wd:answers:done", id: 3, ok: false, error: "toString" });
-  assert.match(String(r.status.textContent), /^Network problem/);
+  assert.match(String(r.status.textContent), /^We didn.t hear back/);
 });
 
 test("the runtime gives up after its timeout and ignores a late reply", () => {
@@ -232,7 +232,7 @@ test("the runtime gives up after its timeout and ignores a late reply", () => {
   r.budget[0].checked = true;
   r.click();
   r.timers[0]();
-  assert.match(String(r.status.textContent), /^网络出了问题/);
+  assert.match(String(r.status.textContent), /^没有收到结果/);
   r.reply({ type: "wd:answers:done", id: 1, ok: true });
-  assert.match(String(r.status.textContent), /^网络出了问题/);
+  assert.match(String(r.status.textContent), /^没有收到结果/);
 });

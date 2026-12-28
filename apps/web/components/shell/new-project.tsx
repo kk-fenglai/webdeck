@@ -6,7 +6,8 @@ import { useLang, useT } from "@/components/i18n";
 import { Dialog } from "@/components/studio/dialog";
 import { startPage } from "@/app/(admin)/pages/actions";
 import { reportOptions, startReport } from "@/app/(admin)/slides/actions";
-import { msg, sentence, type Message } from "@/lib/i18n/errors";
+import { sentence, type Message } from "@/lib/i18n/errors";
+import { noAnswer } from "@/lib/no-answer";
 import type { DeckKind } from "@/lib/kinds";
 import { projectHref, projectKindLabel } from "@/lib/projects";
 
@@ -90,8 +91,8 @@ function NewProjectForm({ space, initialKind, onClose }: { space: string; initia
     try {
       const departmentId = deptId || null;
       r = kind === "page" ? await startPage(space, { departmentId, title }) : await startReport(space, { departmentId, period, title });
-    } catch {
-      r = { error: msg("project.create") };
+    } catch (e) {
+      r = { error: noAnswer(e, "save.unknown") };
     }
     if ("error" in r) { setError(r.error); setBusy(false); return; }
     router.push(projectHref({ kind, id: r.id }));
