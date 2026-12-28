@@ -146,6 +146,7 @@ test("only these files render for the studio or read stored pages; anything else
     "app/api/projects/[id]/cover/route.ts", // thumbnails on the company's own project list
     "components/slides-studio.tsx",
     "lib/publish.ts",
+    "lib/slides/plain-text.ts", // looks in the browser whether a pasted line shows every character, and sends nothing
   ]);
   assert.deepEqual(using(/deckVersions\.html|publicationLangs\.html/), [
     "app/(admin)/pages/actions.ts", "app/(studio)/pages/[id]/answers-panel.tsx", // free pages

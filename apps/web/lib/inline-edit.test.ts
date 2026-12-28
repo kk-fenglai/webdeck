@@ -28,6 +28,9 @@ test("typed characters that mean something in Markdown are escaped", () => {
   assert.equal(inlineMarkdown(el("P", ["-5% and #1"])), "-5% and #1");
   assert.equal(inlineMarkdown(el("TD", ["a | b"]), true), "a \\| b");
 });
+test("the slides' own marks, typed as words, are words also when the browser keeps the letters apart", () => {
+  for (const [parts, source] of [[["{", "{src: a}}"], "&#123;{src: a}}"], [["[", "[待补充: a]]"], "&#91;\\[待补充: a\\]\\]"], [["<", "!-- a -->"], "<\\!-- a -->"], [["{\u200b", "\u200b{v:a}}"], "&#123;{v:a}}"]] as const) assert.equal(inlineMarkdown(el("P", [...parts])), source);
+});
 test("a block with anything else inside is not offered for editing", () => {
   assert.equal(isPlainInline(el("P", ["a", el("STRONG", ["b", mark("{{v:x}}", "1")])])), true);
   assert.equal(isPlainInline(el("P", ["a", el("IMG")])), false);

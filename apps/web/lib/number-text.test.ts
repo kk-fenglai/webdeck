@@ -199,16 +199,63 @@ test("HTML people have always put in slides still works", () => {
   }
 });
 
+const PAGE = Object.entries(PLACES).filter(([, p]) => !p.notes);
+const TYPED_MARKS = ["[[待补充: 名字]]", "[[TODO：名字]]", "[[To confirm: name]]", "{{src: 表.xlsx}}", "{{v:a}}", "{{chart: a}}", "<!-- 注释 -->", "<!-- .class: cover -->", "<!-- steps -->"];
+/** The slides' own marks, and what the studio's page has for each. */
+const REAL_MARKS = { "[[待补充: 名字]]": "wd-todo", "[[To confirm: name]]": "wd-todo", "{{src: 表.xlsx}}": "wd-src", "{{v:a}}": "wd-v", "{{v:gone}}": "wd-todo" };
+const marks = (place: Place, md: string, who: Build, name: string) => all(place.find(slides(md, who))!).filter((n) => n.getAttribute?.("class")?.split(" ").includes(name)).length;
+
+test("a mark that is there stays a mark, letter for letter, while words are typed on its line, and one that is typed is only words", () => {
+  for (const [mark, name] of Object.entries(REAL_MARKS)) for (const [where, place] of PAGE) for (const line of [mark, `前 ${mark} 后`, `前 **${mark}**，后`]) {
+    let md = place.md(line);
+    for (const more of [" 改", ` ${mark}`, " 改", " <!-- 改 -->"]) {
+      const was = md, before = shown(place, was, "readers");
+      md = type(place, was, more)!;
+      const at = `${where}: ${JSON.stringify(md)}`;
+      assert.ok(md.startsWith(was.slice(0, was.indexOf(mark) + mark.length)) && md.split(mark).length === 2, `the source of the mark changed, ${at}`);
+      for (const who of BUILDS) assert.equal(marks(place, md, who, name), 1, `${who}, ${at}`);
+      assert.equal(shown(place, md, "readers"), `${before}${more}`, at);
+    }
+  }
+});
+
+test("a line with a chart in it is not typed in, and one beside a chart leaves it alone", () => {
+  for (const [, place] of PAGE) assert.equal(type(place, place.md("前 {{chart: a}} 后"), "改"), null);
+  assert.equal(type(PLACES.text, "甲\n\n{{chart: a}}\n", " {{chart: a}}"), "甲 &#123;{chart: a}}\n\n{{chart: a}}\n");
+});
+
+test("marks that were typed stay words and do not grow, however often the line is changed", () => {
+  for (const t of TYPED_MARKS) for (const [where, place] of PAGE) {
+    let md = place.md(fresh(place, t, "readers").source);
+    const first = md;
+    for (let n = 1; n <= 4; n++) {
+      md = type(place, md, "改")!;
+      assert.equal(md.replace(/改+/, ""), first, where);
+      for (const who of BUILDS) assert.equal(shown(place, md, who), t + "改".repeat(n), `${where}, ${who}: ${md}`);
+    }
+  }
+});
+
+test("a mark typed right behind an address stays words too", () => {
+  for (const t of ["https://example.com/[[待补充: 名字]]", "https://example.com/{{src:a}}", "https://example.com/<!-- steps -->"]) for (const [where, place] of PAGE) {
+    let md = place.md(fresh(place, t, "readers").source);
+    for (let n = 0; n <= 4; n++) {
+      for (const who of BUILDS) assert.equal(place.find(slides(md, who))!.textContent.trim(), t + "改".repeat(n), `${where}, ${who}: ${md}`);
+      const next = type(place, md, "改")!;
+      if (n > 1) assert.equal(next.length - md.length, 1, `${where} grows: ${md} ${next}`);
+      md = next;
+    }
+  }
+});
+
 /** The text typed into an empty block of the page: its source, and what a reader then sees. */
 function fresh(place: Place, t: string, who: Build) {
   const source = inlineMarkdown(block([text(t)]), place.cell);
   const md = place.md("@@").replace("@@", () => source);
   return { source, reads: shown(place, md, who) };
 }
-const PAGE = Object.entries(PLACES).filter(([, p]) => !p.notes);
-
 test("what is typed on the page is what a reader sees", () => {
-  for (const t of [...RANGES, ...SIZES, ...MODELS, ">10", "> 10 件", ">=10", "~~5~~", "~~~", "3~~5", "3*5*6", "价格*不含税，运费*另计", "[A1](B2)", "# 1", "- 5°C", "1) 甲", "3. 甲", "A|B|C", "_A1_ 型", "`A1`", "A&lt;5", "5\\*3"]) {
+  for (const t of [...RANGES, ...SIZES, ...MODELS, ">10", "> 10 件", ">=10", "~~5~~", "~~~", "3~~5", "3*5*6", "价格*不含税，运费*另计", "[A1](B2)", "# 1", "- 5°C", "1) 甲", "3. 甲", "A|B|C", "_A1_ 型", "`A1`", "A&lt;5", "5\\*3", ...TYPED_MARKS]) {
     for (const [name, place] of PAGE) for (const who of BUILDS) {
       const { source, reads } = fresh(place, t, who);
       assert.equal(reads, t, `${name}, ${who}: ${source}`);
