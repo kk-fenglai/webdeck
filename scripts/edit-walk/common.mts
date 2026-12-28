@@ -18,7 +18,7 @@ export const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export const until = async (ok: () => Promise<boolean> | boolean, ms = 8_000) => { for (const end = Date.now() + ms; Date.now() < end;) { if (await ok()) return true; await wait(60); } return false; };
 
 let ran = 0, passed = 0, broke = 0;
-export const check = (what: string, ok: boolean, more: unknown = "") => { ran++; if (ok) passed++; console.log(`${ok ? "ok  " : "FAIL"} ${engine}: ${what}`, ok ? "" : JSON.stringify(more)?.slice(0, 700)); };
+export const check = (what: string, ok: boolean, more: unknown = "") => { ran++; if (ok) passed++; console.log(`${ok ? "ok  " : "FAIL"} ${engine}: ${what}`, ok ? "" : JSON.stringify(more)?.slice(0, 1600)); };
 export const note = (s: string) => console.log(`note ${engine}: ${s}`);
 export const step = async (name: string, run: () => Promise<void>) => { try { await run(); } catch (e) { broke++; console.log(`FAIL ${engine}: ${name} broke off`, String((e as Error).stack ?? e).slice(0, 900)); } };
 export const finish = async () => { await browser.close(); console.log(`checks (${engine}): ran ${ran}, passed ${passed}, broke off ${broke}`); process.exit(ran === passed && !broke ? 0 : 1); };
@@ -36,7 +36,7 @@ export async function company(tag: string, lang: Lang) {
     await db.insert(deckPermissions).values([["bob", "edit"], ["eve", "view"]].map(([w, level]) => ({ deckId, principalKind: "user" as const, principalId: id(w), level: level as "edit" | "view" })));
     return {
       id: deckId, path: `/pages/${deckId}`,
-      html: async () => { const d = await read(); return (await db.select().from(deckVersions).where(eq(deckVersions.id, d.currentVersionId!)))[0].html; },
+      html: async () => (await db.select({ html: deckVersions.html }).from(decks).innerJoin(deckVersions, eq(deckVersions.id, decks.currentVersionId)).where(eq(decks.id, deckId)))[0].html,
       versions: async () => (await db.select({ version: deckVersions.version, note: deckVersions.note }).from(deckVersions).where(eq(deckVersions.deckId, deckId)).orderBy(deckVersions.version)).map((v) => `${v.version} ${v.note}`),
       asked: async () => (await db.select().from(generations).where(eq(generations.deckId, deckId))).length,
       slug: async () => (await db.select().from(publications).where(eq(publications.deckId, deckId)))[0]?.slug,

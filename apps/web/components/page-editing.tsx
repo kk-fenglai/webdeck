@@ -78,6 +78,12 @@ export function usePageEditing(o: {
     setStopped(false);
   }
 
+  /** Puts the caret in the box. While it is in a field of the page, Firefox leaves it there and tells nobody, unless the preview lets go of it first. */
+  const takeCaret = useCallback(() => {
+    frame.current?.blur();
+    area.current?.focus();
+  }, []);
+
   /** Ends typing. What an input method still composes is in the box by the time it has lost the caret. */
   const close = useCallback((then: "save" | "discard" | "keep") => {
     const b = openNow.current, el = area.current;
@@ -100,11 +106,11 @@ export function usePageEditing(o: {
     flushSync(() => { setHover(null); setNotice(null); setBox(next); });
     const el = area.current;
     if (!el) return;
-    el.focus();
+    takeCaret();
     const caret = at && document.caretPositionFromPoint?.(at.x, at.y);
     const offset = caret && caret.offsetNode === el ? caret.offset : el.value.length;
     el.setSelectionRange(offset, offset);
-  }, [close, edits]);
+  }, [close, edits, takeCaret]);
 
   useEffect(() => { latest.current = { ...o, active, box }; });
   useEffect(() => { tellPage({ type: "wd:edit", on: active && !onPhone() }); }, [active, tellPage]);
@@ -164,7 +170,7 @@ export function usePageEditing(o: {
       if (has && has !== document.body && has !== frame.current) { close("save"); return; }
       const now = Date.now();
       interruptions.current = [...interruptions.current.filter((at) => now - at < INTERRUPTION_SPAN), now];
-      if (interruptions.current.length < MOST_INTERRUPTIONS) { area.current?.focus(); return; }
+      if (interruptions.current.length < MOST_INTERRUPTIONS) { takeCaret(); return; }
       close("keep");
       setStopped(true);
       setNotice("interrupted");

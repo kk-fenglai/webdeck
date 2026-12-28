@@ -5,7 +5,7 @@ import { busy, pasted, report, words } from "./pages.mts";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const shown = async (s: Studio) => (await s.inner().evaluate(() => document.body.innerText)).replace(/\s+/g, " ") as string;
-const same = async (p: Project, html: string) => { const now = await p.html(); return { ok: now === html, more: { now: now.slice(0, 1500) } }; };
+const same = async (p: Project, html: string) => { const now = await p.html(); return { ok: now === html, more: { now: now.slice(now.indexOf("<main>") + 1, now.indexOf("</main>")) } }; };
 const edit = async (s: Studio, from: string, to: string) => { await s.click(from); await s.retype(to); await s.beside(); await s.field.waitFor({ state: "detached" }); };
 
 async function desktop(lang: Lang) {
@@ -56,13 +56,13 @@ async function desktop(lang: Lang) {
   });
 
   await step("undo", async () => {
-    await s.button("撤销@edit").click();
-    html = html.replace(`>${w.td[3]}${more}<`, `>${w.td[3]}<`);
-    check(`${at}: Undo takes the last change back`, await until(async () => (await same(p, html)).ok), (await same(p, html)).more);
-    await s.beside();
     await s.page.keyboard.press("ControlOrMeta+Z");
+    html = html.replace(`>${w.td[3]}${more}<`, `>${w.td[3]}<`);
+    check(`${at}: Ctrl+Z takes the last change back`, await until(async () => (await same(p, html)).ok), (await same(p, html)).more);
+    await s.beside();
+    await s.button("撤销@edit").click();
     html = html.replace(`>${w.items[2]}${more}<`, `>${w.items[2]}<`);
-    check(`${at}: Ctrl+Z the one before`, await until(async () => (await same(p, html)).ok), (await same(p, html)).more);
+    check(`${at}: Undo the one before`, await until(async () => (await same(p, html)).ok), (await same(p, html)).more);
     check(`${at}: the page shows it`, await until(async () => { const t = await shown(s); return t.includes(w.items[2]) && !t.includes(w.items[2] + more); }), await shown(s));
     await s.settled();
     await s.shot("05-撤销后");
@@ -237,7 +237,7 @@ async function desktop(lang: Lang) {
     const o = await c.project("pasted", w.title, pasted(lang)), d = await studio(c.id("ann"), lang, o);
     await d.load();
     let want = pasted(lang);
-    for (const x of [w.td[3], w.lead, w.small]) { await edit(d, x, x + more); want = want.replace(x, x + more); }
+    for (const x of [w.td[3], w.td[0], w.lead]) { await edit(d, x, x + more); want = want.replace(x, x + more); }
     check(`${at}: a pasted old page: three changes, everything else byte for byte`, await until(async () => (await same(o, want)).ok), (await same(o, want)).more);
     await d.settled(); await d.shot("14-粘贴的旧网页");
     await d.context.close();

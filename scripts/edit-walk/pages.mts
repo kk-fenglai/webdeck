@@ -26,6 +26,7 @@ table{border-collapse:collapse;width:100%;margin:12px 0}td,th{border-bottom:1px 
 <blockquote>${w.quote}</blockquote>
 <div class="fig" id="fig"></div>
 <small>${w.small}</small>
+<p><input id="ask" size="30"></p>
 </main><script>
 document.getElementById("fig").textContent="1,240";
 var b=[].slice.call(document.querySelectorAll(".tabs button")),p=[].slice.call(document.querySelectorAll(".panel"));
