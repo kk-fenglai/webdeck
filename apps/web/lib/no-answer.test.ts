@@ -42,6 +42,7 @@ const OTHER: Record<string, string[]> = {
   "lib/next-path.ts": [ASKS],
   "lib/pages/blocked.ts": [ASKS],
   "lib/pages/text-edits.ts": ["TO DO, whoever is merged second: says text.save, and nobody knows"],
+  "lib/pages/text-messages.ts": [ASKS],
   "lib/slides/pdf-client.ts": ["an answer without words", "only reads: the PDF"],
   "lib/slides/studio.ts": [ASKS],
   "lib/unsent.ts": [KEEPS, KEEPS, KEEPS],
