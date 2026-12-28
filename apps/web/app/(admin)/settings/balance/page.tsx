@@ -1,10 +1,12 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
-import { LOW_BALANCE, spentThisMonth } from "@/lib/account-alerts";
+import { spentThisMonth } from "@/lib/account-alerts";
+import { billing, LOW_BALANCE, moneyOf } from "@/lib/charging";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
-import { balanceOf, MICROS_PER_DOLLAR } from "@/lib/ledger";
+import { MICROS_PER_DOLLAR } from "@/lib/ledger";
 import { dollars, workText } from "@/lib/receipt";
 import { statement, type Entry } from "@/lib/statement";
 import { getI18n } from "@/lib/i18n/server";
@@ -13,31 +15,37 @@ import { InSpace } from "@/components/shell/in-space";
 import { PageHeader } from "@/components/ui";
 import { setMonthlyAlert } from "./actions";
 
-export async function generateMetadata() { return { title: (await getI18n()).t("余额") }; }
+export async function generateMetadata() { return billing() ? { title: (await getI18n()).t("余额") } : {}; }
 export const dynamic = "force-dynamic";
 
 const KINDS: Record<Entry["kind"], string> = { topup: "存入", charge: "AI 代写", refund: "退回", adjustment: "调整" };
 
-/** The signed-in person's own balance, whichever space they are in, with every entry of the ledger. */
+/** The signed-in person's own balance, whichever space they are in, with every entry of the ledger. There is no such page while nothing is charged. */
 export default async function Balance({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  if (!billing()) notFound();
   const m = await requireMembership();
   const { before, alert } = await searchParams;
   const { t, lang, fmtDate } = await getI18n();
-  const [balance, spent, [{ limit }], { entries, more }] = await Promise.all([
-    balanceOf(m.user.id), spentThisMonth(m.user.id), db.select({ limit: users.monthlyAlertMicros }).from(users).where(eq(users.id, m.user.id)),
+  const [money, spent, [{ limit }], { entries, more }] = await Promise.all([
+    moneyOf(m.user.id, false), spentThisMonth(m.user.id), db.select({ limit: users.monthlyAlertMicros }).from(users).where(eq(users.id, m.user.id)),
     statement(m.user.id, typeof before === "string" && /^\d{1,15}$/.test(before) ? Number(before) : null),
   ]);
+  if (!money) notFound();
 
   return (
     <InSpace space={m.org.id}>
       <div className="mx-auto max-w-[860px]">
         <PageHeader title={t("余额")} eyebrow={m.user.email}>{t("让 Allpage 的 AI 代写时，从这里扣钱。用你自己的 AI 写是免费的。")}</PageHeader>
         <div className="mb-10">
-          <div className="text-[32px] leading-tight text-text">{dollars(balance)}</div>
+          <div className="text-[32px] leading-tight text-text">{dollars(money.left)}</div>
           <p className="mt-2 text-[14px] text-muted">{t("本月已花 {amount}。", { amount: dollars(spent) })} {withContact("要充值，请写信到 {contact}。", t)}</p>
+          <p className="mt-4 text-[14px] text-muted">
+            {t("做一份大概 {from} 到 {to}，含改两次", { from: dollars(money.from), to: dollars(money.to) })}{lang === "zh" ? "。" : ". "}
+            {[t("材料越多、写得越长、配图越多就越贵。"), t("回退不退钱。"), t("翻译、读文件、提取产品卡片现在不收费。")].join(lang === "zh" ? "" : " ")}
+          </p>
         </div>
         <div className="mb-10 space-y-3 text-[14px] text-muted">
-          <p>{t("余额低于 {amount} 时，会发一封邮件到 {email}。", { amount: dollars(LOW_BALANCE), email: m.user.email })}</p>
+          <p>{t("余额低于 {amount} 时，页面上会提醒，也会发一封邮件到 {email}。", { amount: dollars(LOW_BALANCE), email: m.user.email })}</p>
           <form action={setMonthlyAlert} className="space-y-2">
             <label htmlFor="monthly-alert" className="block">{t("本月花费超过这个数时，也发邮件提醒我（美元，留空就不提醒）")}</label>
             <div className="flex items-center gap-3">

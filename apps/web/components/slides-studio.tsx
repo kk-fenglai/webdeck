@@ -11,7 +11,7 @@ import { SLOW_STEP_MS, SLOW_TURN_MS, type TurnProgress, type TurnStep } from "@/
 import { ReportDataPanel, type TypedNumber } from "@/components/slides-data-panel";
 import { ReportInfo } from "@/components/slides-info";
 import { VersionList } from "@/components/slides-menus";
-import type { Receipt } from "@/lib/receipt";
+import type { Money, Receipt } from "@/lib/receipt";
 import type { VersionRow } from "@/lib/slides/version-list";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
 import { StudioShell } from "@/components/studio/studio-shell";
@@ -20,6 +20,7 @@ import { useUndoKeys, wayOf } from "@/components/studio/use-undo-keys";
 import { Canvas, type PreviewMode } from "@/components/studio/canvas";
 import { deleteProject } from "@/components/studio/delete-project";
 import { Dialog } from "@/components/studio/dialog";
+import { MoneyNote } from "@/components/money-note";
 import { SiteProblem } from "@/components/studio/site-problem";
 import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
 import { heldText, useLock } from "@/components/studio/use-lock";
@@ -108,6 +109,8 @@ export type StudioProps = {
   currentVersion: number | null;
   /** `outdated`: the slides changed since the link was published. */
   publication: { url: string; version: number; outdated: boolean } | null;
+  /** What the person may be told about their balance; null while nothing is charged, and for a viewer. */
+  money: Money | null;
   /** Whether an AI turn was writing the slides as the page loaded. */
   lock: LockView;
   /** Server-rendered dialogs and the readers panel, for people who may edit; null for viewers. */
@@ -481,7 +484,10 @@ export function SlidesStudio(props: StudioProps) {
       if (!finished) throw new UserError(msg("turn.connection"));
     } catch (e) {
       // an abort we started on a model error still reports that error; an abort on unmount reports nothing
-      if (failure) setTurnError(failure);
+      if (failure) {
+        setTurnError(failure);
+        if (failure.code === "balance.low") router.refresh(); // the balance shown is from before
+      }
       // the connection broke, not the turn: it goes on, or has ended, on the server, so wait for it like after a reload
       else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", elapsedMs: Date.now() - startedAt, versionId: null });
       else if (!ctrl.signal.aborted) setTurnError(e instanceof UserError ? e.said : msg("turn.connection"));
@@ -566,6 +572,8 @@ export function SlidesStudio(props: StudioProps) {
 
   const timeline = markFailedTurns(messages);
   const last = timeline.at(-1);
+  // not kept with the message: after a reload the balance itself says whether it is still so
+  const unfinished = turnError ?? props.money?.short ?? null;
   const retry = (m: StudioMessage) => {
     const i = m.slideIndex;
     // slides come, go and move, so the number alone does not say which one was meant
@@ -658,7 +666,7 @@ export function SlidesStudio(props: StudioProps) {
       <p key="replaced" role="status" className="note flex flex-wrap items-center gap-x-3 gap-y-2 bg-background">
         {justRestored
           ? `${t("已回退到第 {n} 版。", { n: justRestored.version })}${lang === "zh" ? "" : " "}${t("回退前的内容是第 {m} 版。", { m: goBack })}`
-          : t("AI 改写前的内容存成了第 {n} 版。", { n: goBack })}
+          : `${t("AI 改写前的内容存成了第 {n} 版。", { n: goBack })}${props.money ? `${lang === "zh" ? "" : " "}${t("回退不退钱。")}` : ""}`}
         <button type="button" className="btn-ghost h-8 px-3" disabled={restoring} onClick={() => void restore(goBack, false)}>{t("回退到第 {n} 版@button", { n: goBack })}</button>
         <button type="button" className="btn-ghost h-8 px-3" onClick={() => { setRestored(null); setSeenVersion(props.currentVersion); }}>{t("关闭")}</button>
       </p>
@@ -669,7 +677,7 @@ export function SlidesStudio(props: StudioProps) {
         <button type="button" className="btn-ghost h-8 px-3" onClick={() => setRefused(null)}>{t("关闭")}</button>
       </p>
     ),
-    hasContent && canEdit && !generating && last?.failed && <div key="unfinished" className="note bg-background"><UnfinishedTurn last={last} error={turnError} onRetry={retry} /></div>,
+    hasContent && canEdit && !generating && last?.failed && <div key="unfinished" className="note bg-background"><UnfinishedTurn last={last} error={unfinished} onRetry={retry} /></div>,
     canEdit && !generating && tooBig.length > 0 && <FitNote key="fit" slides={tooBig} onGo={(i) => { setSelected(i); setVisit((v) => v + 1); }} />,
   ].filter(Boolean);
 
@@ -752,6 +760,7 @@ export function SlidesStudio(props: StudioProps) {
     <InternalNotes files={files} internal={internal} disabled={generating || heldBy !== null || asking !== null} />
     <LeftFiles request={request} />
     <AttachmentChips sources={sources} writing={generating} of="slides" />
+    <MoneyNote money={props.money} />
   </>;
 
   const composer = (
@@ -786,7 +795,7 @@ export function SlidesStudio(props: StudioProps) {
             edit={editable ? { source: shown.md, latest: shownMarkdown, look: shown.look, onSource: editInPreview, busy: (is) => setComposing(is === "composing"), locked, replacing, undo: () => move("undo"), redo: () => move("redo"), reveal, save: () => void draft.save(), data: () => setPanel("data") } : undefined}
             empty={build.slides ? undefined : (
               asking && canEdit ? <AskInternal turn={asking} internal={internal} onStart={(include) => void start(include)} />
-                : <EmptyCanvas status={progress} last={last} error={turnError} canEdit={canEdit} onRetry={retry} onWrite={canBegin ? () => writeByHand(openTools) : undefined} />
+                : <EmptyCanvas status={progress} last={last} error={unfinished} canEdit={canEdit} onRetry={retry} onWrite={canBegin ? () => writeByHand(openTools) : undefined} />
             )} onFit={canEdit && !generating ? setUnfit : undefined} visit={visit} />
         }
         panels={panels}
@@ -805,7 +814,7 @@ export function SlidesStudio(props: StudioProps) {
       </>}
 
       <Dialog open={dialog === "versions"} onClose={() => setDialog(null)} title={label("versions")}>
-        <VersionList versions={props.versions} earlier={(before) => earlierVersions(deck.id, before)} current={props.currentVersion} live={props.liveVersion} restore={canEdit ? (v) => void restore(v.version) : undefined} busy={restoring || generating} />
+        <VersionList versions={props.versions} earlier={(before) => earlierVersions(deck.id, before)} current={props.currentVersion} live={props.liveVersion} restore={canEdit ? (v) => void restore(v.version) : undefined} busy={restoring || generating} paid={props.money !== null} />
       </Dialog>
 
       <Dialog open={dialog === "theme"} onClose={() => setDialog(null)} title={label("theme")}>

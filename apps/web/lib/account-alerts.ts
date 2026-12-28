@@ -1,7 +1,7 @@
 // The two mails an account gets about its money: the balance is nearly used up, and a month's spending went over the
 // number its owner chose. Each occasion has a name that is recorded before the mail goes out, so it is told once.
 import { and, desc, eq, gt, gte, inArray, sql } from "drizzle-orm";
-import { billing } from "@/lib/charging";
+import { billing, LOW_BALANCE } from "@/lib/charging";
 import { db } from "@/lib/db";
 import { accountAlerts, balances, ledger, users } from "@/lib/db/schema";
 import { sendEmail } from "@/lib/email";
@@ -11,9 +11,6 @@ import { mailHtml, mailLink } from "@/lib/markup";
 import { monthStartUtc } from "@/lib/pages/images";
 import { dollars } from "@/lib/receipt";
 import { appUrl } from "@/lib/urls";
-
-/** Below this, in micros, a balance is nearly used up: a page or a few changes are left. */
-export const LOW_BALANCE = 1_000_000;
 
 /** What someone spent since the first of the month (UTC), less what was given back. */
 export async function spentThisMonth(userId: string, now = new Date()): Promise<number> {

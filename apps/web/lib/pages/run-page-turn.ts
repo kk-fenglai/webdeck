@@ -119,8 +119,9 @@ export async function runPageTurn(o: {
     return failure ?? e;
   };
   const cost = noCost();
-  const log = (stage: string, started: number, usage: Usage | null, error?: Message, extra: Record<string, unknown> = {}, model?: null) => {
-    addCost(cost, "text", usage);
+  /** `usage` as addCost takes it. */
+  const log = (stage: string, started: number, usage: Usage | null | undefined, error?: Message, extra: Record<string, unknown> = {}, model?: null) => {
+    addCost(cost, "text", usage, deck.id);
     return io.log({ orgId: deck.orgId, deckId: deck.id, userId, kind: "page", input: { stage, instruction: message, turn: turnId, ...extra }, model, usage, durationMs: Date.now() - started, status: error ? "failed" : "ok", error });
   };
 
@@ -141,12 +142,12 @@ export async function runPageTurn(o: {
       throw await failedCall(stage, started, e, out.length);
     }
     if (modelSignal.aborted) {
-      await log(stage, started, end?.usage ?? null, stopped());
+      await log(stage, started, end?.usage, stopped());
       stopIfStopped();
     }
     const html = extractDocument(out);
     const error = end?.stop === "refused" ? msg("ai.refused") : html ? undefined : msg(end?.stop === "truncated" ? "ai.tooBig" : "ai.incomplete");
-    await log(stage, started, end?.usage ?? null, error);
+    await log(stage, started, end?.usage, error);
     if (error || !html) throw new Stop({ status: "failed", message: error ?? msg("ai.incomplete") });
     const reply = pageReply(out);
     return { html, reply: reply.text, replyLang: reply.lang, lang: htmlLang(html) };
@@ -186,7 +187,7 @@ export async function runPageTurn(o: {
     stopIfAborted();
     const low = await io.whyNotStart(userId, true);
     if (low) {
-      await log("start", Date.now(), null, low, {}, null);
+      await log("start", Date.now(), undefined, low, {}, null);
       return { status: "failed", message: low };
     }
     const current = await io.current(deck.id);
@@ -203,7 +204,7 @@ export async function runPageTurn(o: {
     // Images stop at the deadline too (unfinished ones stay placeholders), so the save still fits in the route's limit.
     const images = await io.resolveImages({ deck, userId, turnId, html: result.html, files: new Set(attachments.map((a) => a.id)), generate, signal: modelSignal,
       onProgress: (done, total) => o.onEvent({ type: "drawing", done, total }) });
-    for (const usage of images.used) addCost(cost, "pictures", usage);
+    for (const usage of images.used) addCost(cost, "pictures", usage, deck.id);
     o.onEvent({ type: "images", generated: images.generated, leftover: images.leftover, failed: images.failed });
     stopIfAborted();
     const added = addedTextLang(result.replyLang, replyContext.uiLang);
@@ -220,7 +221,7 @@ export async function runPageTurn(o: {
         async (tx) => { receipt = await io.charge(tx, { userId, turnId, kind: "page", cost, work }); });
     } catch (e) {
       const reason = describeSaveError(e, { deck: deck.id });
-      await log("save", Date.now(), null, reason);
+      await log("save", Date.now(), undefined, reason);
       return { status: "failed", message: reason };
     }
     o.onEvent({ type: "reply", text: reply });

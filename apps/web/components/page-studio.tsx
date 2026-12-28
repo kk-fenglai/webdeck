@@ -19,6 +19,7 @@ import { useStudioAddress } from "@/components/studio/use-studio-address";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { deleteProject } from "@/components/studio/delete-project";
 import { Dialog } from "@/components/studio/dialog";
+import { MoneyNote } from "@/components/money-note";
 import { SiteProblem } from "@/components/studio/site-problem";
 import { CanvasTurn, EmptyCanvas, UnfinishedTurn } from "@/components/studio/canvas-state";
 import { heldText, useLock } from "@/components/studio/use-lock";
@@ -26,6 +27,7 @@ import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
 import { StudioShell } from "@/components/studio/studio-shell";
 import type { LockView } from "@/lib/pages/lock";
+import type { Money } from "@/lib/receipt";
 import { can } from "@/lib/slides/permissions-core";
 import { UserError } from "@/lib/errors";
 import { markFailedTurns, parseSse } from "@/lib/slides/studio";
@@ -56,6 +58,8 @@ type PageStudioProps = {
   /** The version the link opens now; null when there is no link or it is closed. */
   liveVersion: number | null;
   published: { url: string; version: number } | null;
+  /** What the person may be told about their balance; null while nothing is charged, and for a viewer. */
+  money: Money | null;
   /** Who edits the page as the page loaded, and its current version. */
   lock: LockView;
   /** Server-rendered dialog and panel bodies; null for a viewer, who gets neither. */
@@ -174,7 +178,10 @@ export function PageStudio(props: PageStudioProps) {
       if (!finished) throw new UserError(msg("turn.connection"));
     } catch (e) {
       // an abort we started on a model error still reports that error; an abort on unmount reports nothing
-      if (failure) setTurnError(failure);
+      if (failure) {
+        setTurnError(failure);
+        if (failure.code === "balance.low") router.refresh(); // the balance shown is from before
+      }
       // the connection broke, not the turn: it goes on, or has ended, on the server, so wait for it like after a reload
       else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", elapsedMs: Date.now() - startedAt, versionId });
       else if (!ctrl.signal.aborted) setTurnError(e instanceof UserError ? e.said : msg("turn.connection"));
@@ -252,6 +259,8 @@ export function PageStudio(props: PageStudioProps) {
 
   const timeline = markFailedTurns(messages);
   const last = timeline.at(-1);
+  // not kept with the message: after a reload the balance itself says whether it is still so
+  const unfinished = turnError ?? props.money?.short ?? null;
   const retry = (m: StudioMessage) => void send(m.content, sources.still(m.attachments), m.id);
   const status: TurnProgress | null = turn ? { ...turnStep(turn), startedAt: clock.startedAt, slowAt: clock.heardAt + SLOW_STEP_MS }
     : heldBy !== null ? { title: heldBy, detail: t("写好后会自动显示在这里"), startedAt: lock.startedAt, slowAt: (lock.startedAt ?? Infinity) + SLOW_TURN_MS } : null;
@@ -284,6 +293,7 @@ export function PageStudio(props: PageStudioProps) {
     <InternalNotes files={files} internal={internal} disabled={generating || heldBy !== null || asking !== null} />
     <LeftFiles request={request} />
     <AttachmentChips sources={sources} writing={generating || heldBy !== null} of="page" />
+    <MoneyNote money={props.money} />
   </>;
   const composer = (
     <div className={`rounded-[28px] ${dragging ? "bg-surface" : ""}`}
@@ -299,7 +309,7 @@ export function PageStudio(props: PageStudioProps) {
   const canvas = hasContent ? (
     <>
     {status && <CanvasTurn turn={status} />}
-    {canEdit && !generating && !heldBy && last?.failed && <div className="note mx-4 mt-3 shrink-0 bg-background"><UnfinishedTurn last={last} error={turnError} onRetry={retry} /></div>}
+    {canEdit && !generating && !heldBy && last?.failed && <div className="note mx-4 mt-3 shrink-0 bg-background"><UnfinishedTurn last={last} error={unfinished} onRetry={retry} /></div>}
     <div className="preview-box relative flex min-h-0 flex-1 p-4">
       <ContentFrame src={`/api/decks/${deck.id}/preview?v=${versionId}`} title={deck.title} className="size-full rounded-2xl border border-line bg-background" />
       {props.watermark && <div aria-hidden="true" data-watermark className="pointer-events-none absolute inset-4" style={{ backgroundImage: watermarkBackground(props.watermark.name, props.watermark.date) }} />}
@@ -307,7 +317,7 @@ export function PageStudio(props: PageStudioProps) {
     </>
   ) : (
     asking && canEdit ? <AskInternal turn={asking} internal={internal} onStart={(include) => void start(include)} />
-      : <EmptyCanvas status={status} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
+      : <EmptyCanvas status={status} last={last} error={unfinished} canEdit={canEdit} onRetry={retry} />
   );
 
   return (
@@ -333,7 +343,7 @@ export function PageStudio(props: PageStudioProps) {
 
       <Dialog open={dialog === "versions"} onClose={() => setDialog(null)} title={label("versions")}>
         {restoreError && <p className="note-warn mx-5 mt-4">{sentence(lang, restoreError)}</p>}
-        <VersionList versions={props.versions} earlier={(before) => earlierVersions(deck.id, before)} current={props.versions[0]?.version ?? null} live={props.liveVersion} restore={canEdit ? (v) => void restore(v) : undefined} busy={restoring || generating || heldBy !== null} />
+        <VersionList versions={props.versions} earlier={(before) => earlierVersions(deck.id, before)} current={props.versions[0]?.version ?? null} live={props.liveVersion} restore={canEdit ? (v) => void restore(v) : undefined} busy={restoring || generating || heldBy !== null} paid={props.money !== null} />
       </Dialog>
 
       <Dialog open={dialog === "info"} onClose={() => setDialog(null)} title={label("info")}>

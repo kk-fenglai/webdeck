@@ -204,10 +204,50 @@ test("with billing off nobody is charged or turned away", async () => {
   assert.equal((await db.select().from(balances)).length, 0);
 });
 
-test("a call answered without its cost is in the server log", async () => {
+test("a call answered without its cost is in the server log once, with the project and the reason; what it wrote is kept and nothing is taken", async () => {
   await add(DOLLAR);
-  model.usage = { prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 };
   const log = mock.method(console, "error", () => {});
-  assert.equal((await pays("page", await project("page"))).took, 0);
-  assert.match(log.mock.calls.map((c) => c.arguments.join(" ")).join(), /AI call without a cost/);
+  const lines = () => { const said = log.mock.calls.map((c) => c.arguments.join(" ")).filter((l) => l.includes("AI call without a cost")); log.mock.resetCalls(); return said; };
+  for (const [usage, why] of [[undefined, "no-usage"], [{ prompt_tokens: 1, completion_tokens: 1, total_tokens: 2 }, "no-cost"]] as const) {
+    for (const kind of ["slides", "page"] as const) {
+      model.usage = usage;
+      const id = await project(kind);
+      assert.deepEqual(await pays(kind, id), { refused: null, took: 0 });
+      assert.equal((await db.select().from(deckVersions).where(eq(deckVersions.deckId, id))).length, 1);
+      const said = lines();
+      assert.equal(said.length, 1, `${kind} ${why}: ${said.join("\n")}`);
+      const at = JSON.parse(said[0].slice(said[0].indexOf("{")));
+      assert.deepEqual([at.deck, at.code], [id, why]);
+      assert.doesNotMatch(said[0], /保温杯|报价|给客户/);
+    }
+  }
+  model.usage = undefined;
+  const id = await project("page");
+  model.refuse = { status: 402 };
+  await pays("page", id);
+  model.refuse = null;
+  await db.execute(sql`truncate ledger, balances`);
+  for (const kind of ["slides", "page"] as const) await ask(routes()[kind], await project(kind), { message: "x", attachments: [], retryOf: null });
+  assert.deepEqual(lines(), [], "a call that failed or was never made was not answered");
+  await add(DOLLAR);
+  delete process.env.BILLING_ENABLED;
+  await pays("page", await project("page"));
+  assert.deepEqual(lines(), [], "with billing off there is nothing to miss");
+});
+
+test("about what one costs follows the markup of the plan, and the balance what was taken", async () => {
+  await add(5 * DOLLAR);
+  const { moneyOf } = await import("./charging");
+  const shown = async () => { const m = await moneyOf(me(), false); return m && [m.left, m.from, m.to]; };
+  assert.deepEqual(await shown(), [5 * DOLLAR, 500_000, 1_000_000]);
+  cost(0.1);
+  await pays("page", await project("page"));
+  assert.deepEqual(await shown(), [5 * DOLLAR - 263_750, 500_000, 1_000_000]);
+  await db.update(users).set({ plan: "paid" }).where(eq(users.id, me()));
+  assert.deepEqual((await shown())!.slice(1), [400_000, 800_000]);
+  const was = MARKUP.paid;
+  MARKUP.paid = 3;
+  try { assert.deepEqual((await shown())!.slice(1), [600_000, 1_200_000]); } finally { MARKUP.paid = was; }
+  delete process.env.BILLING_ENABLED;
+  assert.equal(await shown(), null);
 });
