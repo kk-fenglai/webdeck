@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { cookies, headers } from "next/headers";
 import { and, eq, ne } from "drizzle-orm";
-import { signOut, signsIn } from "@/lib/auth";
+import { signInAnew, signsIn } from "@/lib/auth";
 import { replacePassword } from "@/lib/account-password";
 import { db, withTransaction } from "@/lib/db";
 import { users } from "@/lib/db/schema";
@@ -11,12 +11,11 @@ import { currentUser, requireMembership, requireSpace, type Membership } from "@
 import { renamePersonalSpace } from "@/lib/workspace";
 import { sendEmail } from "@/lib/email";
 import { mailHtml, mailLink } from "@/lib/markup";
-import { logMail } from "@/lib/errors";
+import { CommitUnknown, logMail } from "@/lib/errors";
 import type { Edits, FormSaved } from "@/lib/form-edits";
 import { profileFields } from "@/lib/form-fields";
 import { isEdits, saveForm, toWrite } from "@/lib/save-form";
 import { errorQuery, msg } from "@/lib/i18n/errors";
-import { loginUrl } from "@/lib/next-path";
 import { appUrl } from "@/lib/urls";
 import { hashUserPassword, verifyUserPassword, PASSWORD_MIN } from "@/lib/password";
 import { mailPasswordLink } from "@/lib/password-mail";
@@ -87,12 +86,12 @@ export async function setPassword(formData: FormData) {
     const [u] = await tx.select({ id: users.id }).from(users).where(sameSince(m.user.id, current)).for("update");
     if (u) await replacePassword(tx, u.id, passwordHash, { tokens: formData.has("revoke") });
     return !!u;
+  }).catch(async (e) => {
+    if (e instanceof CommitUnknown) redirect(await signInAnew(PAGE, "unknown"));
+    throw e;
   });
   if (!changed) redirect(`${PAGE}?pw=wrong`);
-  if (!(await signsIn(m.user.email, password))) {
-    await signOut({ redirect: false }); // this sign-in is over too; without its cookie the sign-in page needs no database
-    redirect(loginUrl(PAGE, { pw: "changed" }));
-  }
+  if (!(await signsIn(m.user.email, password))) redirect(await signInAnew(PAGE, "changed")); // this sign-in is over too
   revalidatePath(PAGE);
   redirect(`${PAGE}?saved=password`);
 }

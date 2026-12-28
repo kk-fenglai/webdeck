@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
-import { signsIn } from "@/lib/auth";
+import { signInAnew, signsIn } from "@/lib/auth";
+import { CommitUnknown } from "@/lib/errors";
 import { canBeUsed, handOver, needsNewPassword } from "@/lib/first-link";
 import { newPasswordPage } from "@/lib/first-link-page";
 import { loginUrl, safeNext } from "@/lib/next-path";
@@ -14,7 +15,12 @@ export async function POST(req: NextRequest) {
   if (await canBeUsed(link) && await needsNewPassword(link.email)) {
     if (password.length < PASSWORD_MIN) return newPasswordPage(link, next, "密码至少 {n} 位。");
     if (password !== field("confirm")) return newPasswordPage(link, next, "两次输入的密码不一致。");
-    if (await handOver(link, password)) return to(await signsIn(link.email, password) ? next : loginUrl(next, { pw: "changed" }));
+    const handed = await handOver(link, password).catch((e) => {
+      if (e instanceof CommitUnknown) return "unknown";
+      throw e;
+    });
+    if (handed === "unknown") return to(await signInAnew(next, handed));
+    if (handed) return to(await signsIn(link.email, password) ? next : loginUrl(next, { pw: "changed" }));
   }
   // pressed twice: the first press may have set this very password
   const settled = !!link.email && !!password && !(await needsNewPassword(link.email)) && await signsIn(link.email, password);

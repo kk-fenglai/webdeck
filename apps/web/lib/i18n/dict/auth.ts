@@ -30,6 +30,8 @@ export const AUTH: Record<string, string> = {
   "不确定登录邮件有没有发出去。请先看看邮箱，也看看垃圾邮件；没有收到再重试。": "We can't tell whether the sign-in email was sent. Check your inbox and spam folder first, and try again only if it isn't there.",
   "登录邮件没有发出去。请检查邮箱地址是否正确。": "The sign-in email was not sent. Please check that the address is correct.",
   "密码已经改好，但这台设备没能重新登录。请用新密码登录。": "Your password has been changed, but this device could not be signed in again. Please sign in with the new password.",
+  "和数据库的连接断了，不能确定新密码有没有保存。请用新密码登录试一下；提示密码不正确，就是没有保存，请再设一次。": "The connection to the database broke, so we can't tell whether your new password was saved. Try signing in with it. If it is reported as wrong, it was not saved, so please set it again.",
+  "现在不能登录，是 Allpage 这边出了问题，不是密码不对。请稍后再试。": "You can't sign in right now because of a problem in Allpage, not with your password. Please try again later.",
   "邮箱或密码不正确。": "Wrong email or password.",
   "这个邮箱已经注册过了，请直接登录。": "This email is already registered — please sign in.",
   "这个邮箱已有账号，但还没有密码。请到登录页点「忘记密码？」，用邮件里的链接设置。": "This email already has an account, but no password yet. On the sign-in page, choose “Forgot password?” and set one with the link we email you.",

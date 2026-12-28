@@ -111,8 +111,8 @@ export const ERRORS = {
   "save.refused": { zh: "没有保存：{reason}", en: "Not saved: {reason}" },
   "save.failed": { zh: "这次没有保存，原来的内容没有变。请再试一次；如果一直这样，请联系网站管理员", en: "This was not saved, and your earlier content is unchanged. Please try again. If it keeps happening, contact the site's administrator" },
   "save.unknown": {
-    zh: "保存时和数据库的连接断了，不能确定这次有没有保存。请刷新页面看一看，内容没有变就再试一次；如果一直这样，请联系网站管理员",
-    en: "The connection to the database broke while saving, so we can't tell whether this was saved. Refresh the page to check, and try again if nothing changed. If it keeps happening, contact the site's administrator",
+    zh: "保存时和数据库的连接断了，不能确定这次有没有保存。请先复制你刚填的内容，再刷新页面看一看，内容没有变就再试一次；如果一直这样，请联系网站管理员",
+    en: "The connection to the database broke while saving, so we can't tell whether this was saved. Copy what you just entered, then refresh the page to check, and try again if nothing changed. If it keeps happening, contact the site's administrator",
   },
 
   // a form that was open in two places

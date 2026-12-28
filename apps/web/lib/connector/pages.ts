@@ -1,5 +1,6 @@
 // What the Claude connector does to a member's pages. Every function acts as the member the access token belongs to,
 // and only ever sees the pages that member created.
+import { randomUUID } from "node:crypto";
 import { and, count, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { receiptsIn } from "@/lib/charging";
@@ -12,7 +13,7 @@ import type { Membership } from "@/lib/tenant";
 import type { DeckKind } from "@/lib/kinds";
 import { createPageVersion, currentPageVersion, replaceDraft } from "@/lib/publish";
 import { acquireLock, lockState, releaseLock } from "@/lib/pages/lock";
-import { UserError } from "@/lib/errors";
+import { CommitUnknown, turnedDown } from "@/lib/errors";
 import { translate } from "@/lib/i18n/core";
 import { langLabel } from "@/lib/langs";
 import { projectHref } from "@/lib/projects";
@@ -45,7 +46,7 @@ export const balanceUrl = () => appUrl("/settings/balance");
 const revisionOf = (deck: { updatedAt: Date }) => deck.updatedAt.toISOString();
 const mine = (m: Membership) => and(eq(decks.orgId, m.org.id), eq(decks.ownerId, m.user.id));
 /** A limit's reason, given back to the caller; the website finds it in its own words in `cause`. */
-export const refusal = (e: unknown): never => { throw e instanceof UserError ? new ConnectorError(sentence("en", e.said), { cause: e }) : e; };
+export const refusal = (e: unknown): never => { throw turnedDown(e) ? new ConnectorError(sentence("en", e.said), { cause: e }) : e; };
 /** The run-log kind of a page's AI turns. */
 export const logKind = (kind: DeckKind) => (kind === "page" ? "page" : "report"); // kind-audit:ok
 
@@ -168,21 +169,29 @@ function refuseSlidesOnly(input: Partial<Record<(typeof SLIDES_ONLY)[number], un
 
 export type CreateInput = { kind?: DeckKind; title: string; html?: string; theme?: string; lang?: string } & Content;
 
+/** For a page whose saving was cut off at the commit: it may be there, so it stays, and whoever asked learns where to look instead of making a second one. */
+const unsureOf = (deck: { id: string; kind: DeckKind }) => (e: unknown): never => {
+  if (!(e instanceof CommitUnknown)) throw e;
+  throw new ConnectorError(`Allpage can't tell whether this page was saved. Do not create it again yet: call read_page with the id ${deck.id} first (its studio page is ${studioUrl(deck)}). If there is no such page, nothing was saved and you can create it. If its "html" is null, the page is there without its content: send the document with update_page. Otherwise it was saved.`, { cause: e });
+};
+
 /** `note` says in the page's history where a Free page came from. */
 export async function createPage(m: Membership, input: CreateInput, note = VERSION_NOTE) {
-  const title = pageTitle(input.title);
+  const title = pageTitle(input.title), id = randomUUID();
   if (input.kind === "page") {
     refuseSlidesOnly(input);
     if (input.html === undefined) throw new ConnectorError('A Free page needs its HTML document in "html".');
     const html = freePageHtml(input.html);
     const lang = langCode(input.lang) ?? htmlLang(html) ?? firstLang(pageText(html), title);
+    const unsure = unsureOf({ id, kind: "page" });
     const deck = await withTransaction((tx) => addDeck(tx, {
-      orgId: m.org.id, ownerId: m.user.id, kind: "page", departmentId: null, period: null, title,
+      id, orgId: m.org.id, ownerId: m.user.id, kind: "page", departmentId: null, period: null, title,
       lang, theme: parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
-    })).catch(refusal);
+    })).catch(unsure).catch(refusal);
     try {
       await createPageVersion(deck, html, m.user.id, note, null, undefined, lang);
     } catch (e) {
+      if (e instanceof CommitUnknown) unsure(e);
       await db.delete(decks).where(eq(decks.id, deck.id));
       throw e;
     }
@@ -196,12 +205,12 @@ export async function createPage(m: Membership, input: CreateInput, note = VERSI
   const markdown = assembleMarkdown("", slides, null);
   return withTransaction(async (tx) => {
     const deck = await addDeck(tx, {
-      orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: null, period: null, title,
+      id, orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: null, period: null, title,
       lang: langCode(input.lang) ?? firstLang(slidesText(markdown), title), theme: theme(input.theme, m.org.settings.defaultTheme ?? ""), markdown: "",
     }).catch(refusal);
     const revision = await save(tx, m, deck, markdown, data);
     return { id: deck.id, kind: deck.kind, revision, studio_url: studioUrl(deck), ...noticesOf(slidesText(markdown)) };
-  });
+  }).catch(unsureOf({ id, kind: "slides" }));
 }
 
 export type UpdateInput = { id: string; revision: string; title?: string; html?: string; theme?: string; slide?: { number: number; markdown: string } } & Content;
@@ -232,7 +241,7 @@ async function updateFreePage(m: Membership, deck: Deck, input: UpdateInput) {
     const [fresh] = await db.select().from(decks).where(eq(decks.id, deck.id)).limit(1);
     if (!fresh || revisionOf(fresh) !== input.revision) throw new ConnectorError(STALE);
     // the version first: a rename must not be kept when the save it came with fails
-    if (html !== undefined) await createPageVersion(fresh, html, m.user.id, VERSION_NOTE, fresh.currentVersionId).catch((e) => { throw e instanceof UserError ? new ConnectorError(`Nothing was saved: ${sentence("en", e.said)}`) : e; });
+    if (html !== undefined) await createPageVersion(fresh, html, m.user.id, VERSION_NOTE, fresh.currentVersionId).catch((e) => { throw turnedDown(e) ? new ConnectorError(`Nothing was saved: ${sentence("en", e.said)}`) : e; });
     if (title !== undefined) await db.update(decks).set({ title, updatedAt: new Date() }).where(eq(decks.id, deck.id));
   } finally {
     await releaseLock(deck.id, m.user.id);

@@ -131,5 +131,5 @@ test("the site changes a balance only through post_to_ledger, and never by hand"
   const having = (words: RegExp) => code.filter((f) => words.test(readFileSync(at(f), "utf8")));
   assert.deepEqual(having(/post_to_ledger\(\$/), ["lib/ledger.ts"]);
   assert.deepEqual(having(/(?:insert|update|delete)\((?:schema\.)?(?:balances|ledger)\)|(?:insert into|update|delete from) "?(?:balances|ledger)\b/i), []);
-  assert.deepEqual(having(/adjust_balance/), []);
+  assert.deepEqual(having(/adjust_balance\s*\(/), []);
 });

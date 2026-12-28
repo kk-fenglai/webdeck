@@ -99,7 +99,8 @@ export async function importPage(space: string, input: { html: string; fileName?
     return { id };
   } catch (e) {
     // the reason a person reads, where the connector put its own words around one
-    if (e instanceof ConnectorError && e.cause instanceof UserError) return { error: e.cause.said };
+    const reason = e instanceof ConnectorError ? e.cause : e;
+    if (reason instanceof UserError) return { error: reason.said };
     throw e;
   }
 }

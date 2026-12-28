@@ -1,6 +1,8 @@
 "use server";
 import { redirect } from "next/navigation";
 import { signOut } from "@/lib/auth";
+import { CommitUnknown } from "@/lib/errors";
+import { sentence } from "@/lib/i18n/errors";
 import { getLang } from "@/lib/i18n/server";
 import { loginUrl } from "@/lib/next-path";
 import { currentUser, enterSpace } from "@/lib/tenant";
@@ -8,6 +10,12 @@ import { acceptInvite, createWorkspace } from "@/lib/workspace";
 
 /** Why the company form came back, with what was typed in it. */
 export type CompanyState = { error: string; name: string; companyName: string; myName: string } | null;
+
+/** Leads back to `page`, which says that nobody knows whether this was saved. */
+const unsureAt = (page: string) => (e: unknown): never => {
+  if (e instanceof CommitUnknown) redirect(page);
+  throw e;
+};
 
 const field = (formData: FormData, name: string) => String(formData.get(name) ?? "").trim();
 
@@ -21,14 +29,19 @@ export async function createCompany(_: CompanyState, formData: FormData): Promis
   const u = await signedIn("/onboarding");
   const typed = { name: field(formData, "name"), companyName: field(formData, "companyName"), myName: field(formData, "myName") };
   if (!typed.name) return { error: "请填写公司名称。", ...typed };
-  await createWorkspace(u.id, typed.myName, { kind: "company", name: typed.name, publicName: typed.companyName });
+  try {
+    await createWorkspace(u.id, typed.myName, { kind: "company", name: typed.name, publicName: typed.companyName });
+  } catch (e) {
+    if (e instanceof CommitUnknown) return { error: sentence(await getLang(), e.said), ...typed };
+    throw e;
+  }
   redirect("/home");
 }
 
 /** Into the product without a company: a space of the person's own. */
 export async function skipCompany(formData: FormData): Promise<void> {
   const u = await signedIn("/onboarding");
-  await createWorkspace(u.id, field(formData, "myName"), { kind: "personal", lang: await getLang() });
+  await createWorkspace(u.id, field(formData, "myName"), { kind: "personal", lang: await getLang() }).catch(unsureAt("/onboarding?unsure=1"));
   redirect("/home");
 }
 
@@ -38,7 +51,7 @@ const invitePage = (token: string) => `/onboarding?invite=${encodeURIComponent(t
 export async function joinTeam(formData: FormData): Promise<void> {
   const token = field(formData, "token");
   const u = await signedIn(invitePage(token));
-  const joined = await acceptInvite(u.id, token, field(formData, "myName"));
+  const joined = await acceptInvite(u.id, token, field(formData, "myName")).catch(unsureAt(`${invitePage(token)}&unsure=1`));
   if (!joined) redirect(invitePage(token));
   await enterSpace(u.id, joined);
   redirect("/home");

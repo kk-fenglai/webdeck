@@ -1,7 +1,8 @@
 // What a click in the knowledge base or on the departments page may take away or let through, and whose click it is: the
 // real pages and actions on a real database. What a person sends is read from the page they had open.
 import { actAs, form } from "./test-session";
-import { migrated } from "./db/test-db";
+import { BEGIN } from "./db/relay";
+import { migrated, relay } from "./db/test-db";
 import test, { before, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
@@ -105,14 +106,13 @@ test("deleting a file takes its cards along and no others", async () => {
 
 test("someone who stops being an admin while the request is under way deletes nothing", async () => {
   const file = await addFile("uploader"), card = await addCard();
-  const transaction = db.transaction.bind(db) as (...args: unknown[]) => Promise<unknown>;
-  const meanwhile = mock.method(db, "transaction", async (...args: unknown[]) => { await db.update(members).set({ role: "rep" }).where(eq(members.userId, "admin")); return transaction(...args); });
+  relay.meanwhile = { on: BEGIN, run: () => db.update(members).set({ role: "rep" }).where(eq(members.userId, "admin")) };
   try {
     await actAs("admin", () => actions.deleteFile("org", form({ fileId: file })));
     await db.update(members).set({ role: "admin" }).where(eq(members.userId, "admin"));
     await actAs("admin", () => actions.deleteCard("org", form({ cardId: card })));
   } finally {
-    meanwhile.mock.restore();
+    relay.meanwhile = null;
     await db.update(members).set({ role: "admin" }).where(eq(members.userId, "admin"));
   }
   assert.deepEqual(await left(), [file, card].sort());

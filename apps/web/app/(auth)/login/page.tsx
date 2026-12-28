@@ -42,8 +42,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const tokens = reset && !reset.revokesAnyway ? tokenList(await liveTokens(reset.id), t, fmtDate) : [];
   // Auth.js sends a failed email link back here; the forms answer their own errors.
   const linkError = !sp.error ? null : t(view === "forgot" ? "重设链接无效、已过期或已经用过。请重新发送。" : "登录链接无效或已过期，请重新发送。");
-  // the password was changed, and this device could not be signed in again
-  const changed = sp.pw === "changed" ? t("密码已经改好，但这台设备没能重新登录。请用新密码登录。") : null;
+  // what became of a password that was set, when this device could not be signed in with it (signInAnew)
+  const changed = sp.pw === "changed" ? t("密码已经改好，但这台设备没能重新登录。请用新密码登录。")
+    : sp.pw === "unknown" ? t("和数据库的连接断了，不能确定新密码有没有保存。请用新密码登录试一下；提示密码不正确，就是没有保存，请再设一次。") : null;
   const [label, title] = HEADS[view];
 
   return (
