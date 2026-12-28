@@ -61,7 +61,7 @@ async function opens({ device = COMPUTER, me = "u1" } = {}) {
   const event = { button: 0, clientX: 20, clientY: 20, ctrlKey: false, metaKey: false, preventDefault() {}, stopPropagation() {} };
   const area = () => stage.all().find((n) => n.props.className === "absolute cursor-text");
   return {
-    tab, does, told, loads, says, words, box, dispatch, area, stage,
+    tab, does, told, inner, loads, says, words, box, dispatch, area, stage,
     /** The pointer comes to the words and presses, as with a mouse. */
     click: async (run: number, shown: string, more: object = {}, keys: object = {}) => {
       await says(words(run, shown, more));
@@ -96,6 +96,14 @@ test("a click on words opens a box with them, a press elsewhere saves, undo take
   assert.equal(await s.html(), HTML);
   assert.equal(s.tab.frames()[0].props.src, src);
   assert.equal(await s.versions(), 2);
+});
+
+test("a preview that was there before the studio could listen is asked whether it is ready", async () => {
+  const s = await opens();
+  Object.defineProperty(Object.getPrototypeOf(s.tab.frames()[0]), "contentWindow", { get: () => ({ frames: [s.inner] }), set(v) { Object.defineProperty(this, "contentWindow", { value: v, writable: true }); }, configurable: true });
+  s.told.length = 0;
+  await s.tab.reload();
+  assert.ok(s.told.some((m) => m.type === "wd:hello"));
 });
 
 test("from one text straight to the next, no word is lost", async () => {
