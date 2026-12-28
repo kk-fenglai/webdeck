@@ -9,7 +9,7 @@ import { msg } from "@/lib/i18n/errors";
 import { LEVELS } from "@/lib/slides/sharing";
 import type { DbExecutor } from "@/lib/publish";
 import type { Edits, FormSaved } from "@/lib/form-edits";
-import { departmentFields, spaceFields } from "@/lib/form-fields";
+import { departmentFields, NEW_DEPARTMENT, spaceFields } from "@/lib/form-fields";
 import { saveForm, toWrite } from "@/lib/save-form";
 
 type Cadence = "weekly" | "monthly" | "quarterly";
@@ -31,13 +31,18 @@ const named = (name: string, cadence: string) => {
   return d;
 };
 
-/** Creates a department. Org admins only. */
-export async function addDepartment(space: string, input: { name: string; cadence: Cadence }) {
+/** Creates a department. Org admins only. The form then holds what an empty one does. */
+export async function addDepartment(space: string, edits: Edits): Promise<FormSaved> {
   const m = await requireSpaceAdmin(space);
-  const department = named(input.name, input.cadence);
-  const [{ last }] = await db.select({ last: max(departments.sortOrder) }).from(departments).where(eq(departments.orgId, m.org.id));
-  await db.insert(departments).values({ orgId: m.org.id, ...department, sortOrder: (last ?? 0) + 1 });
-  revalidatePath(PAGE);
+  const saved = await saveForm(async (tx) => {
+    const set = { ...NEW_DEPARTMENT, ...toWrite(edits, NEW_DEPARTMENT) };
+    const department = named(set.name, set.cadence);
+    const [{ last }] = await tx.select({ last: max(departments.sortOrder) }).from(departments).where(eq(departments.orgId, m.org.id));
+    await tx.insert(departments).values({ orgId: m.org.id, ...department, sortOrder: (last ?? 0) + 1 });
+    return NEW_DEPARTMENT;
+  });
+  if (saved.ok) revalidatePath(PAGE);
+  return saved;
 }
 
 /** Renames a department or changes its cadence. Org admins only. */
@@ -81,7 +86,7 @@ export async function setDepartmentMember(space: string, departmentId: string, u
   revalidatePath(PAGE);
 }
 
-/** The space's security settings; reports in the department can only be stricter than these. */
+/** The space's security settings. Org admins only. */
 export async function saveSpaceSettings(space: string, departmentId: string, edits: Edits): Promise<FormSaved> {
   const m = await requireSpaceAdmin(space);
   const saved = await saveForm(async (tx) => {

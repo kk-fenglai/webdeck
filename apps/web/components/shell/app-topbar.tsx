@@ -1,6 +1,7 @@
 "use client";
 import { Menu } from "lucide-react";
 import { LangSwitch, useT } from "@/components/i18n";
+import { rememberLanguage } from "@/app/(admin)/settings/account/actions";
 import { DRAWER_EVENT } from "./app-sidebar";
 
 export function AppTopbar() {
@@ -12,7 +13,7 @@ export function AppTopbar() {
         <Menu size={20} />
       </button>
       <span className="absolute left-1/2 -translate-x-1/2 text-base font-semibold lg:hidden">Allpage</span>
-      <div className="ml-auto"><LangSwitch /></div>
+      <div className="ml-auto"><LangSwitch onSwitch={(l) => { rememberLanguage(l).catch(() => {}); }} /></div>
     </header>
   );
 }

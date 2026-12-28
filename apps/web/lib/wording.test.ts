@@ -109,7 +109,7 @@ test("slides: the words asked for stay through a retry, a continued answer and a
     const deck = await stored(id);
     const r = await runTurn({
       deck, org: who.org, userId: who.user.id, turnId: "m", message: `标题就用“${HEADLINE}”`, slideIndex, uiLang: "zh", slides: reportSlides(deck.markdown), page: true,
-      stored: [], data: { values: {}, charts: {} }, sources: [], mayAsk: true,
+      stored: [], data: { values: {}, charts: {} }, sources: [], mayAsk: true, signal: new AbortController().signal,
     }, { stream: async function* () { yield* calls.shift()!; }, save: saveTurn, reply: saveReply, log: async () => {}, cards: async () => [], whyNotStart: async () => null, charge: async () => null });
     assert.ok(r.status === "saved");
     return r;

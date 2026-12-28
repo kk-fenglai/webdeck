@@ -119,6 +119,9 @@ export const ERRORS = {
   "form.changed": { zh: "这里刚在别处改过，和你改的是同一栏，所以还没有保存。你填的都还在，请选一下留哪个：", en: "Someone changed the same fields somewhere else, so nothing is saved yet. What you entered is still here. Choose which to keep:" },
   "form.outdated": { zh: "这个页面打开得太久，已经不能保存，这次没有改动任何内容。请先复制你填的内容，再刷新页面", en: "This page has been open too long to save, and nothing was changed. Copy what you entered first, then refresh the page" },
   "form.unanswered": { zh: "没有收到保存结果。你填的还在这里，请检查网络，再点一次保存", en: "We didn't hear back about this save. What you entered is still here. Check your network and save again" },
+  "company.unnamed": { zh: "请填写公司名称", en: "Enter the company name" },
+  "minutes.invalid": { zh: "请填写分钟数，0 或更大", en: "Enter a number of minutes, 0 or more" },
+  "minutes.tooMany": { zh: "最多 {n} 分钟（一年）", en: "At most {n} minutes (one year)" },
   "card.missing": { zh: "这张产品卡片已经不在了，可能被删除或重新抽取了。请先复制你填的内容，再刷新页面", en: "This product card is gone. It was probably deleted or extracted again. Copy what you entered first, then refresh the page" },
   "term.exists": { zh: "术语表里已经有「{name}」了，所以还没有保存。", en: "“{name}” is already in the glossary, so nothing is saved yet." },
 
@@ -145,6 +148,7 @@ export const ERRORS = {
   "ai.unfinished": { zh: "上次没有完成，请再试一次", en: "This didn't finish last time. Please try again." },
   "ai.interrupted": { zh: "和 AI 的连接中途断了，这次没有完成，请再试一次", en: "The connection to the AI dropped before it finished. Please try again." },
   "ai.unreachable": { zh: "连不上 AI，这次没有完成，请过一会儿再试", en: "The AI could not be reached, so this was not finished. Please try again in a little while." },
+  "ai.slow": { zh: "AI 用的时间太长，已经停下，这次没有完成。请再试一次；如果一直这样，请减少内容后再试", en: "The AI took too long and was stopped, so this was not finished. Please try again, and if it keeps happening, try with less content." },
   "ai.busy": { zh: "现在用 AI 的人太多，这次没有完成，请过一两分钟再试", en: "The AI is too busy right now, so this was not finished. Please try again in a minute or two." },
   "ai.rejected": { zh: "AI 处理不了这次的内容，可能是太长了，请减少文字或文件后再试", en: "The AI could not handle this content; it may be too long. Please try again with less text or fewer files." },
   "ai.tooLong": { zh: "内容太多，AI 一次写不完，请减少内容后再试", en: "This is too much for the AI to finish in one go. Please try again with less content." },
@@ -163,6 +167,8 @@ export const ERRORS = {
   },
   "ai.asked": { zh: "AI 没有写页面，而是回复说：{reply}", en: "The AI did not write the page. It answered instead: {reply}" },
   "translate.failed": { zh: "翻译失败：{reason}", en: "Translation failed: {reason}" },
+  // of several languages; the page names those that are left
+  "translate.unfinished": { zh: "没有全部翻译完：{reason}", en: "Not everything was translated: {reason}" },
 
   // pictures the AI drew
   "image.none": { zh: "图片模型没有返回图片", en: "The image model returned no picture" },

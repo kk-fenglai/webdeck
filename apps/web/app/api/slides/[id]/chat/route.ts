@@ -9,7 +9,7 @@ import { currentProject, currentUser } from "@/lib/tenant";
 import { unlinkedAttachments } from "@/lib/slides/content";
 import { requireLevel } from "@/lib/slides/permissions";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
-import { TURN_BUDGET_MS } from "@/lib/pages/run-page-turn";
+import { TURN_BUDGET_MS } from "@/lib/time-budget";
 import { turnResponse } from "@/lib/pages/turn-stream";
 import { MAX_MESSAGE, runTurn } from "@/lib/slides/run-turn";
 import { loadDeckData, loadSources } from "@/lib/slides/store";

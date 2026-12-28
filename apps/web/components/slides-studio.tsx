@@ -1,7 +1,7 @@
 "use client";
 import { useRouter } from "next/navigation";
 import { flushSync } from "react-dom";
-import { useEffect, useMemo, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Check, Play, Send, Trash2 } from "lucide-react";
 import { buildDeck, wordsFor, type DeckChart, type DeckData, type DeckValue } from "@webdeck/deck";
 import type { PreviewEdit, Unfit } from "@/components/deck-preview";
@@ -38,7 +38,8 @@ import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
 import type { LockView } from "@/lib/pages/lock";
 import { can } from "@/lib/slides/permissions-core";
-import { beforeComposing, boxNow, boxText, caretAfter, caretSlide, endComposing, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
+import { beforeComposing, boxNow, boxText, caretAfter, caretSlide, endComposing, roomForSlide, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
+import { pastePlain } from "@/lib/slides/plain-text";
 import { removeSlide, reportSlides } from "@/lib/slides/turn";
 import { kindOf, type StepKind, type Way } from "@/lib/slides/undo-record";
 import { UserError } from "@/lib/errors";
@@ -187,6 +188,7 @@ export function SlidesStudio(props: StudioProps) {
   const abort = useRef<AbortController | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const textBox = useRef<HTMLTextAreaElement>(null);
+  const takenFromBox = useRef("");
   /** An input method began over a selection, which its text will take the place of. */
   const overSelection = useRef(false);
 
@@ -307,7 +309,6 @@ export function SlidesStudio(props: StudioProps) {
     selectCaret(next.typed, box.selectionStart);
   };
   const editSlide = (box: HTMLTextAreaElement, { isComposing, inputType = "", data }: InputEvent) => {
-    if (target >= slides.length) return;
     const was = boxText(typed, slides, target);
     // from the browser's menu: it says what is wanted, the text is the studio's
     if (inputType === "historyUndo" || inputType === "historyRedo") move(inputType === "historyUndo" ? "undo" : "redo");
@@ -341,13 +342,40 @@ export function SlidesStudio(props: StudioProps) {
     if (inBox) showCaret(el, caretAfter(step.slide === null || step.slide === target ? was : slides[step.slide] ?? "", el.value));
     return true;
   };
-  useUndoKeys(move, canEdit && canDownload && slides.length > 0);
+  // slides nobody has written yet have nothing to undo; emptied by undo, they can be had again
+  const undoable = canEdit && canDownload && (slides.length > 0 || draft.none("undo") === null || draft.none("redo") === null);
+  useUndoKeys(move, undoable);
   const keyInBox = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     const way = wayOf(e);
     // the browser itself takes back what an input method composes
     if (!way || !canEdit || !canDownload || e.nativeEvent.isComposing || typed?.composing !== undefined) return;
     e.preventDefault();
     move(way);
+  };
+  /** Puts `text` into the box, the caret at `caret`: one step of its own. */
+  const putInBox = (el: HTMLTextAreaElement, { text, caret }: { text: string; caret: number }) => {
+    Object.assign(el, { value: text, selectionStart: caret, selectionEnd: caret });
+    flushSync(() => intoSlides(el, typeText(markdown, typed, target, text), "whole"));
+    el.focus();
+    showCaret(el, caret);
+  };
+  const takeFromBox = ({ currentTarget: el }: ClipboardEvent<HTMLTextAreaElement>) => { takenFromBox.current = el.value.slice(el.selectionStart, el.selectionEnd); };
+  /** Text from elsewhere keeps every character, wherever it goes. What was taken from the box has its signs already. */
+  const pasteInBox = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const el = e.currentTarget, text = e.clipboardData.getData("text/plain");
+    if (el.readOnly || typed?.composing !== undefined || !text.trim() || text.replace(/\r\n?/g, "\n") === takenFromBox.current) return;
+    const next = pastePlain(el.value, el.selectionStart, el.selectionEnd, text);
+    if (!next) return;
+    e.preventDefault();
+    putInBox(el, next);
+  };
+  const addSlide = () => {
+    const el = textBox.current;
+    if (el) putInBox(el, roomForSlide(el.value, document.activeElement === el ? el.selectionStart : null));
+  };
+  const writeByHand = (openTools: () => void) => {
+    flushSync(() => { setPanel("text"); openTools(); });
+    textBox.current?.focus();
   };
   /** The box shows the selected slide as it is saved again once the person is done with it. Another window in front is not that. */
   const leaveBox = (box: HTMLTextAreaElement) => {
@@ -559,6 +587,7 @@ export function SlidesStudio(props: StudioProps) {
   /** On what is grey because there is nothing to show yet. */
   const whyNot = hasContent ? undefined : t("还没有内容。");
   const outdated = !!props.publication && (props.publication.outdated || markdown !== props.markdown || editedOver === props.data);
+  const notNow = !hasContent && !props.publication ? t("还没有内容。") : generating ? heldBy ?? t("AI 正在写") : null;
   const publishLabel = t(outdated ? "发布更新" : props.publication ? "发布设置" : STUDIO_KINDS.slides.primary);
   const kind = STUDIO_KINDS.slides;
   const label = (key: string) => t(kind.more.find((m) => m.key === key)?.label ?? key);
@@ -587,6 +616,7 @@ export function SlidesStudio(props: StudioProps) {
       )}
       <MoreMenu items={moreItems} />
       <ShareDialog deckId={deck.id} access={access}
+        link={{ url: props.publication?.url ?? null, expired: !!props.publication && props.liveVersion === null, notNow, onPublish: () => { setDialog(null); void openPublish(); } }}
         open={dialog === "share"} onOpenChange={(o) => setDialog(o ? "share" : null)} />
       {!deck.departmentId ? null : submitted ? (
         <button type="button" disabled aria-label={t("已提交")} className="btn-ghost h-9 gap-1.5 px-3 max-sm:hidden">
@@ -602,7 +632,7 @@ export function SlidesStudio(props: StudioProps) {
         <Play size={16} /><span className="hidden sm:inline">{t("放映")}</span>
       </button>
       {props.slots && (
-        <button type="button" disabled={generating || opening || (!hasContent && !props.publication)} title={props.publication ? undefined : whyNot} onClick={() => void openPublish()} aria-label={publishLabel} className="btn-primary h-9 gap-1.5 px-3">
+        <button type="button" disabled={notNow !== null || opening} title={props.publication ? undefined : whyNot} onClick={() => void openPublish()} aria-label={publishLabel} className="btn-primary h-9 gap-1.5 px-3">
           <Send size={16} /><span className="hidden sm:inline">{publishLabel}</span>
         </button>
       )}
@@ -610,7 +640,7 @@ export function SlidesStudio(props: StudioProps) {
   );
 
   const whyRefused = refusedWay && refusedWay.over === markdown ? whyNotUndo(refusedWay.way) : null;
-  const undoButtons = canEdit && canDownload && slides.length > 0 ? <UndoButtons why={whyNotUndo} onMove={move} /> : null;
+  const undoButtons = undoable ? <UndoButtons why={whyNotUndo} onMove={move} /> : null;
   const notes = [
     whyRefused && <WhyNot key="undo" why={whyRefused} onClose={() => setRefusedWay(null)} />,
     notice && !dialog && <p key="notice" role="status" className="note bg-background">{t(notice.key, notice.vars)}</p>,
@@ -644,7 +674,9 @@ export function SlidesStudio(props: StudioProps) {
 
   const assets = sourceList({ sources, canEdit, writing: generating, of: "slides" });
 
-  const textBody = slides.length === 0 ? (
+  /** Whether the first words can be written now. Words already begun stay in the box when an AI turn of somebody else starts. */
+  const canBegin = editable && (!locked || typed !== null);
+  const textBody = slides.length === 0 && !canBegin ? (
     <p className="px-4 pt-1 text-sm text-muted">{t("还没有页面")}</p>
   ) : (
     <div className="flex h-full flex-col">
@@ -659,11 +691,12 @@ export function SlidesStudio(props: StudioProps) {
       </div>
       {whyRefused && <div className="px-4 pb-2 lg:hidden"><WhyNot why={whyRefused} onClose={() => setRefusedWay(null)} /></div>}
       <textarea ref={textBox} value={boxText(typed, slides, target)} onChange={(e) => editSlide(e.target, e.nativeEvent as InputEvent)} onKeyDown={keyInBox}
+        onCopy={takeFromBox} onCut={takeFromBox} onPaste={pasteInBox} placeholder={slides.length ? undefined : t("在这里写，或粘贴写好的文字。")}
         onCompositionStart={(e) => { overSelection.current = e.currentTarget.selectionStart !== e.currentTarget.selectionEnd; setTyped(startComposing(markdown, typed, target)); }} onCompositionEnd={(e) => composed(e.currentTarget)} onBlur={(e) => leaveBox(e.currentTarget)}
         readOnly={!editable || replacing || (locked && !typed)} spellCheck={false} aria-label={t("第 {n} 页", { n: target + 1 })}
         className="min-h-[240px] flex-1 resize-none border-y border-line bg-background px-4 py-3 text-sm leading-[1.6] tabular-nums outline-none" />
       <p className="shrink-0 px-4 py-3 text-xs leading-5 text-muted">
-        <span className="text-text">---</span> {t("分页")} · <span className="text-text">&lt;!-- .class: cover --&gt;</span> {t("封面")} · <span className="text-text">[[待补充: E0 认证]]</span> {t("高亮占位")} · <span className="text-text">{"{{src: 目录.pdf p.12}}"}</span> {t("来源标签")} · <span className="text-text">???</span> {t("之后是备注")}
+        <button type="button" disabled={!editable || locked} className="link text-text" onMouseDown={(e) => e.preventDefault()} onClick={addSlide}>--- {t("分页")}</button> · <span className="text-text"># {t("标题@mark")}</span> · <span className="text-text">&lt;!-- .class: cover --&gt;</span> {t("封面")} · <span className="text-text">[[待补充: E0 认证]]</span> {t("高亮占位")} · <span className="text-text">{"{{src: 目录.pdf p.12}}"}</span> {t("来源标签")} · <span className="text-text">???</span> {t("之后是备注")}
       </p>
     </div>
   );
@@ -742,7 +775,7 @@ export function SlidesStudio(props: StudioProps) {
         actions={actions}
         pages={{ titles: build.slideTitles, current, onSelect: setSelected }}
         assets={assets}
-        canvas={
+        canvas={(openTools) =>
           <Canvas html={shown.html} mode={mode} onMode={setMode} tools={undoButtons} current={current} onSelect={setSelected}
             notes={<>
               {progress && build.slides > 0 && <CanvasTurn turn={progress} />}
@@ -752,7 +785,7 @@ export function SlidesStudio(props: StudioProps) {
             edit={editable ? { source: shown.md, latest: shownMarkdown, look: shown.look, onSource: editInPreview, busy: (is) => setComposing(is === "composing"), locked, replacing, undo: () => move("undo"), redo: () => move("redo"), reveal, save: () => void draft.save(), data: () => setPanel("data") } : undefined}
             empty={build.slides ? undefined : (
               asking && canEdit ? <AskInternal turn={asking} internal={internal} onStart={(include) => void start(include)} />
-                : <EmptyCanvas status={progress} last={last} error={turnError} canEdit={canEdit} onRetry={retry} />
+                : <EmptyCanvas status={progress} last={last} error={turnError} canEdit={canEdit} onRetry={retry} onWrite={canBegin ? () => writeByHand(openTools) : undefined} />
             )} onFit={canEdit && !generating ? setUnfit : undefined} visit={visit} />
         }
         panels={panels}

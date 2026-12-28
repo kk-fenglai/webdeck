@@ -110,7 +110,7 @@ export type ReportStreamOpts = {
   /** Set on a further call of the same turn, after one that was cut off or rejected. */
   repair?: Repair | null;
   /** Aborting stops the model request (client went away). */
-  signal?: AbortSignal;
+  signal: AbortSignal;
 };
 
 const dataText = (values: DeckValue[], charts: DeckChart[]) => {
@@ -118,7 +118,7 @@ const dataText = (values: DeckValue[], charts: DeckChart[]) => {
   return JSON.stringify({ values: rows, charts });
 };
 
-export function reportUserMessage(o: ReportStreamOpts) {
+export function reportUserMessage(o: Omit<ReportStreamOpts, "signal">) {
   const scope = o.slideIndex === null
     ? o.markdown.trim() ? `Current report Markdown (revise it as instructed and output all slides):\n<report>\n${o.markdown}\n</report>` : "There is no report yet: write all slides."
     : `Change only slide ${o.slideIndex + 1}. Current slide Markdown:\n<slide>\n${o.markdown}\n</slide>\nOutput exactly one <slide> that replaces it.`;
@@ -142,7 +142,7 @@ const problem = (r: Repair) => r.cause.kind === "truncated" ? "it reached the ou
  * request before it stays byte-identical, so the provider's prompt cache still applies, and the model keeps the
  * sources it cites and every key it defined. No assistant prefill: the last message is always the user's.
  */
-export function reportMessages(o: ReportStreamOpts): { role: "user" | "assistant"; content: string }[] {
+export function reportMessages(o: Omit<ReportStreamOpts, "signal">): { role: "user" | "assistant"; content: string }[] {
   const request = reportUserMessage(o);
   const r = o.repair;
   if (!r) return [...o.history, { role: "user", content: request }];
@@ -172,7 +172,7 @@ export type { StreamEnd };
 export async function* streamReport(opts: ReportStreamOpts): AsyncGenerator<string | StreamEnd> {
   if (MOCK) {
     for await (const c of mockChunks(opts)) {
-      opts.signal?.throwIfAborted();
+      opts.signal.throwIfAborted();
       yield c;
       await new Promise((r) => setTimeout(r, MOCK_DELAY_MS));
     }

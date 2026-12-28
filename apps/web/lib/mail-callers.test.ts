@@ -96,7 +96,11 @@ test("the record of an alert tells a refusal from no answer", async () => {
   await db.insert(publications).values({ id: "pub", deckId: "deck", orgId: "org", slug: "s", versionId: "ver", version: 1 });
   await db.insert(visitors).values({ id: "vr", publicationId: "pub", vid: "device" });
   await db.insert(visits).values({ id: "v", visitorId: "vr", publicationId: "pub" });
-  for (const answer of [accept, refuse, silent]) await as(answer, () => notifyVisit({ publicationId: "pub", visitId: "v", visitorId: "vr", kind: "first_open" }));
+  const logs: string[] = [];
+  for (const answer of [accept, refuse, silent]) logs.push((await as(answer, () => notifyVisit({ publicationId: "pub", visitId: "v", visitorId: "vr", kind: "first_open" }))).log);
+  assert.equal(logs[0], "");
+  for (const [i, code] of [[1, "HTTP-403-validation_error"], [2, "timed-out"]] as const) assert.match(logs[i], new RegExp(`^\\[webdeck\\] visit alert \\{"kind":"email",.*"code":"${code}"[^\\n]*$`));
+  assert.doesNotMatch(logs.join(), LEAK);
   const rows = await db.select({ status: notifications.status, error: notifications.error }).from(notifications).orderBy(notifications.createdAt);
   assert.deepEqual(rows, [{ status: "sent", error: null }, { status: "failed", error: "HTTP 403 validation_error" }, { status: "failed", error: "timed out" }]);
 });
@@ -105,7 +109,11 @@ test("the record of a robot's alert keeps a known reason, also when the alert ma
   await db.delete(notifications);
   await db.insert(notifyChannels).values({ orgId: "org", type: "wecom", config: { webhook: "https://qyapi.weixin.qq.com/x" } });
   const robots: Answer[] = [async () => Response.json({ errcode: 0 }), async () => Response.json({ errcode: 93000 }), async () => new Response("", { status: 502 }), silent, async () => Response.json({ errcode: "hello" })];
-  for (const robot of robots) await as((signal, url) => (!url!.includes("resend") ? robot(signal) : accept()), () => notifyVisit({ publicationId: "pub", visitId: "v", visitorId: "vr", kind: "first_open" }));
+  const logs: string[] = [];
+  for (const robot of robots) logs.push((await as((signal, url) => (!url!.includes("resend") ? robot(signal) : accept()), () => notifyVisit({ publicationId: "pub", visitId: "v", visitorId: "vr", kind: "first_open" }))).log);
+  assert.equal(logs[0], "");
+  for (const [i, code] of [[1, "errcode-93000"], [2, "HTTP-502"], [3, "timed-out"], [4, "unknown"]] as const) assert.match(logs[i], new RegExp(`^\\[webdeck\\] visit alert \\{"kind":"wecom",.*"code":"${code}"[^\\n]*$`));
+  assert.doesNotMatch(logs.join(), /MARK|example\.com|qyapi|https?:/);
   const rows = await db.select({ status: notifications.status, error: notifications.error }).from(notifications).where(eq(notifications.channel, "wecom")).orderBy(notifications.createdAt);
   assert.deepEqual(rows, [{ status: "sent", error: null }, { status: "failed", error: "errcode 93000" }, { status: "failed", error: "HTTP 502" }, { status: "failed", error: "timed out" }, { status: "failed", error: "unknown" }]);
   await db.delete(notifyChannels);
@@ -128,7 +136,7 @@ test("one alert channel that never answers neither holds up nor loses the others
   const rows = await db.select({ channel: notifications.channel, status: notifications.status, error: notifications.error }).from(notifications).orderBy(notifications.channel);
   assert.deepEqual(rows, [{ channel: "dingtalk", status: "sent", error: null }, { channel: "email", status: "sent", error: null }, { channel: "wecom", status: "failed", error: "timed out" }]);
   assert.equal(before.length, 2);
-  assert.equal(log, "");
+  assert.match(log, /^\[webdeck\] visit alert \{"kind":"wecom",[^\n]*"code":"timed-out"[^\n]*$/);
 });
 
 test("a robot's test message: sent, not sent and unsure are three answers, and neither a code nor anything of the robot's gets into the address", async () => {

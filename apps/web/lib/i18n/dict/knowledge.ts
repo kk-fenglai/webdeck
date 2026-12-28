@@ -41,6 +41,7 @@ export const KNOWLEDGE: Record<string, string> = {
   "{n} 页@file": "{n} pages",
   "删除「{name}」及其抽取的卡片？": "Delete “{name}” and the cards extracted from it?",
   全部标为已审核: "Approve all",
+  "有 {n} 张缺价格、起订量或交期。确定全部通过？": "Cards without a price, an MOQ or a lead time: {n}. Approve them all?",
   // internal details: columns left out of the cards, and cards that hold them
   "下面的内容像内部信息，没有收进产品卡片。能给客户看的，可以加回来。": "These look internal and were left out of the product cards. Add back what customers may see.",
   加回来: "Add back",

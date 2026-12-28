@@ -13,7 +13,9 @@ import { UPLOAD_ACCEPT } from "@/lib/extract/formats";
 import { startReport } from "@/app/(admin)/slides/actions";
 import { startPage } from "@/app/(admin)/pages/actions";
 import { getTheme } from "@webdeck/deck";
+import { NewProjectButton } from "@/components/shell/new-project";
 import { Dialog } from "@/components/studio/dialog";
+import { WithButton } from "@/components/studio/with-button";
 import { ThemeGrid } from "@/components/theme-grid";
 import { GrowingTextarea } from "@/components/growing-textarea";
 import type { DeckKind } from "@/lib/kinds";
@@ -144,7 +146,8 @@ export function Composer({ userId, space, ai, brand, defaultTheme }: { userId: s
       {ai === "down" && <p id="ai-unavailable" className="note-warn mb-3">{t(MAY_FAIL)}</p>}
       {ai === "unconfigured" && (
         <p id="ai-unavailable" className="note-warn mb-3">
-          {t("AI 暂时用不了，现在不能生成。这不是你的问题，请稍后再来；如果一直这样，请联系技术支持。")}
+          {t("AI 暂时用不了，现在不能生成。这不是你的问题，请稍后再来；如果一直这样，请联系技术支持。")}{lang === "zh" ? "" : " "}
+          <WithButton sentence={t("你也可以{button}。")} button={<NewProjectButton className="link">{t("新建工程自己写")}</NewProjectButton>} />
           {keepsText && <span className="block">{t("你写的文字会保留在这个浏览器里，文件到时需要重新添加。")}</span>}
         </p>
       )}

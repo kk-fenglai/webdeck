@@ -45,7 +45,7 @@ const WAYS = {
     const { translateMarkdown } = await import("./translate");
     model.plain = { segments: [] };
     try {
-      await translateMarkdown({ orgId: who().org.id, deckId: await project("slides"), userId: who().user.id, markdown: "# 报价\n", from: "zh-CN", to: "en" });
+      await translateMarkdown({ orgId: who().org.id, deckId: await project("slides"), userId: who().user.id, markdown: "# 报价\n", from: "zh-CN", to: "en", signal: new AbortController().signal });
       return null;
     } catch (e) { return (e as { said: Message }).said; }
   },

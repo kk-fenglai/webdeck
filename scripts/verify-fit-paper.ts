@@ -1,6 +1,7 @@
 // Part of verify-fit.ts: a slide that does not fit goes on on the next page of paper. What counts is where the letters stand:
 // text that is cut off is in a PDF too. Every theme is measured in the layout for print; the export and the public page are
 // printed and the PDF is read back, which takes most of a second each.
+import dns from "node:dns";
 import { inflateSync } from "node:zlib";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { getDocumentProxy } from "unpdf";
@@ -222,7 +223,7 @@ export async function paper(page: Page): Promise<string[]> {
 
 /** The studio's export: the same pages, and the slides that take more than one. The theme of `html` has page numbers, and it has a watermark. */
 export async function exported(html: string): Promise<string[]> {
-  const { pdf, continued } = await renderPdf(html, async () => null), pages = await read(pdf), wrong = lines(pages, 674);
+  const { pdf, continued } = await renderPdf(html, async () => null, AbortSignal.timeout(50_000)), pages = await read(pdf), wrong = lines(pages, 674);
   if (!/20\.?w19;/i.test(pages.map((p) => p.text).join(""))) wrong.push("a numbered list does not count on");
   // a watermark is no text in a PDF: it is a picture laid as tiles
   const doc = await getDocumentProxy(new Uint8Array(pdf));
@@ -230,6 +231,23 @@ export async function exported(html: string): Promise<string[]> {
   if (!pages.at(-1)!.text.includes(String(SLIDES))) wrong.push(`the last slide, number ${SLIDES}, says ${pages.at(-1)!.text}`);
   const want = NAMES.flatMap((name, i) => (name === "alone" ? [] : [FITS.length + i + 1])).join();
   return continued.join() === want ? wrong : [...wrong, `says that ${continued} go on, not ${want}`];
+}
+
+const CHINESE = "# 第三季度销售汇报\n\n华东区与海外市场 Overseas\n\n---\n\n## 重点事项\n\n- 交货周期**缩短**到十二天\n\n| 型号 | 单价 |\n| --- | --- |\n| 封边机 | 88 |";
+/** The export while the service of the themes' fonts names its fonts and never sends one: every word is there, and none as an empty box. */
+export async function withoutFonts(build: (md: string) => string): Promise<string[]> {
+  const real = dns.promises.lookup, wrong: string[] = [];
+  // 192.0.2.1 is kept for examples: nobody answers there
+  dns.promises.lookup = (async (host: string, how: never) => (host === "fonts.gstatic.com" ? [{ address: "192.0.2.1", family: 4 }] : real(host, how))) as never;
+  try {
+    const { pdf } = await renderPdf(build(CHINESE), async () => null, AbortSignal.timeout(50_000), { fonts: 3_000, close: 5_000 }), text = (await read(pdf)).map((p) => p.text).join("").normalize("NFKC");
+    for (const word of ["第三季度销售汇报", "华东区与海外市场Overseas", "重点事项", "缩短", "十二天", "型号", "封边机"]) if (!text.includes(word)) wrong.push(`lacks “${word}”: ${text}`);
+    const doc = await getDocumentProxy(new Uint8Array(pdf));
+    let boxes = 0;
+    for (let n = 1; n <= doc.numPages; n++) for (const args of (await (await doc.getPage(n)).getOperatorList()).argsArray) for (const run of args ?? []) if (Array.isArray(run)) boxes += run.filter((g) => g?.originalCharCode === 0).length;
+    if (boxes) wrong.push(`${boxes} characters are empty boxes`);
+  } finally { dns.promises.lookup = real; }
+  return wrong;
 }
 
 /** The page a reader gets: the slides in a frame, which has to be as high as all pages before printing begins. */

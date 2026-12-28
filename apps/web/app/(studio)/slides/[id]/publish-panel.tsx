@@ -6,6 +6,7 @@ import { getI18n, getTimeZone } from "@/lib/i18n/server";
 import { BlockedNote } from "@/components/blocked-note";
 import type { Blocked } from "@/lib/pages/blocked";
 import { CopyButton, ConfirmButton, PasswordSwitch } from "@/components/client";
+import { PublicLink } from "@/components/public-link";
 import { FormCheck, FormInput, SaveButton, SaveForm } from "@/components/save-form";
 import type { Edits, FormSaved } from "@/lib/form-edits";
 import { endOfDay, linkFields } from "@/lib/form-fields";
@@ -59,10 +60,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
           {published === "same" && <p className="note">{t("已保存，线上仍是第 {n} 版。", { n: pub!.version })}</p>}
           <section id="deck-share" className="scroll-mt-4 space-y-5">
             <div>
-              <div className="label mb-2">{t("短链接")}</div>
-              <div className="break-all rounded-2xl bg-surface px-4 py-2 text-sm tabular-nums">{url}</div>
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <CopyButton text={url!} label={t("复制链接")} className="btn-ghost h-9 px-4" />
+              <PublicLink url={url!}>
                 <a className="btn-ghost h-9 px-4" href={`/p/${pub!.slug}`} target="_blank" rel="noopener">{t("打开链接")}</a>
                 {slides && (
                   <>
@@ -71,7 +69,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
                     <CopyButton text={`${deck.title}\n\n${mailBody}`} label={t("复制邮件内容")} className="btn-ghost h-9 px-4" />
                   </>
                 )}
-              </div>
+              </PublicLink>
               <p className="mt-2 text-xs text-muted">{t("线上版本：第 {n} 版 · 发布于 {a} · 最近更新 {b}", { n: pub!.version, a: fmtDate(pub!.publishedAt), b: fmtDate(pub!.updatedAt) })}</p>
               {outdated && <p className="mt-2 text-sm">{t("发布后又改过内容，客户看到的还是旧的。点下方「发布更新」同步。")}</p>}
             </div>
@@ -159,7 +157,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
           <div className="label mb-2 text-text">{t("你会收到什么")}</div>
           <ul className="list-disc space-y-1 pl-4">
             <li>{t("客户首次打开 60 秒内：邮件 + 企微 / 钉钉提醒（在设置里配置）。")}</li>
-            <li>{t("重复打开按「设置 → 提醒合并间隔」合并。")}</li>
+            <li>{t("重复打开按「设置 → {name}」合并。", { name: t("重复打开提醒合并（分钟）") })}</li>
             <li>{t("点击 WhatsApp、下载 PDF 等按钮也会提醒。")}</li>
             <li>{t("你和同事自己打开链接不计入。")}</li>
           </ul>

@@ -29,6 +29,7 @@ export async function GET(req: NextRequest) {
  * answer. One file a request, so that none takes another's time. `current`: loading the page again would still show this space.
  */
 export async function POST(req: NextRequest) {
+  const requestedAt = Date.now();
   const user = await currentUser();
   if (!user) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const m = await memberOfSpace(req.nextUrl.searchParams.get("space"));
@@ -42,6 +43,6 @@ export async function POST(req: NextRequest) {
   let error: Message | null = null;
   try { ({ kind, pages } = await readUpload(f.data, f.name, { orgId: m.org.id, userId: user.id })); } catch (e) { error = describeReadError(e, { stage: "read upload" }); }
   const [row] = await db.insert(knowledgeFiles).values({ orgId: m.org.id, name: f.name, kind, mime: f.mime, size: f.data.byteLength, storageKey: key, pages, pageCount: pages.length, status: error ? "failed" : "uploaded", error, uploadedBy: user.id }).returning();
-  if (!error) after(() => extractNewFile(m.org.id, row.id));
+  if (!error) after(() => extractNewFile(m.org.id, row.id, requestedAt));
   return NextResponse.json({ fileId: row.id, current: (await currentMembership())?.org.id === m.org.id });
 }

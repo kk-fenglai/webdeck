@@ -4,7 +4,6 @@ export type Level = "manage" | "edit" | "download" | "view";
 export type DocDefaults = {
   externalShare: boolean;
   addCollaborators: "edit" | "manage";
-  internalOnly: boolean;
   download: "download" | "edit";
   watermark: boolean;
 };
