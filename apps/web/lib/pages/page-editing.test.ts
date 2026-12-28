@@ -141,7 +141,10 @@ test("made-up messages change nothing: no box without a click here, no words but
 
 test("a page that takes the caret away gets it taken back; one that goes on loses the words to nobody", async () => {
   const s = await opens(), frame = s.tab.frames()[0];
+  let letGo = 0;
+  Object.assign(frame, { blur: () => { letGo++; } });
   await s.click(0, "Company party");
+  assert.equal(letGo, 1, "Firefox moves the caret out of the preview only after this");
   await s.type("Company ev");
   for (let i = 0; i < 2; i++) { await s.caretGoes(frame); assert.ok(s.box() === (document.activeElement as unknown)); }
   await s.caretGoes(frame);
