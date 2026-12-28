@@ -12,7 +12,7 @@ import { hashToken } from "../api-tokens";
 import { db } from "../db";
 import { apiTokens, connections, connectionSecrets, decks, members, orgs, rateLimits, users } from "../db/schema";
 import { hashUserPassword } from "../password";
-import { liveConnections } from "./connections";
+import { latestUsed, liveConnections } from "./connections";
 import { allows, asks, calls, CHATGPT, CLAUDE, CLAUDE_CODE, codeIn, connected, documents, internet, open, renew, RESOURCE, revoke, SITE, tokenRoute, tool, trade, without, type Fields } from "./test-app";
 
 process.env.NEXT_PUBLIC_APP_URL = SITE;
@@ -345,6 +345,36 @@ test("a use is written down at most every five minutes", async () => {
   await pass(2 * MINUTE);
   await calls(access);
   assert.ok((await used())! >= first);
+});
+
+test("of several connections the one used last is known, also when both are in use within the same minutes", async () => {
+  const latest = async () => latestUsed(await liveConnections("lin"));
+  const desk = await connected({ user: "lin" }, CLAUDE_CODE), [{ id: deskId }] = await liveConnections("lin");
+  await calls(desk.access);
+  assert.equal(await latest(), null, "one alone needs no mark");
+  const laptop = await connected({ user: "lin" }, CLAUDE_CODE, "b"), laptopId = (await liveConnections("lin")).find(({ id }) => id !== deskId)!.id;
+  assert.equal(await latest(), deskId);
+  for (let i = 0; i < 2; i++) {
+    await pass(10);
+    await calls(laptop.access);
+    assert.equal(await latest(), laptopId);
+    await pass(10);
+    await calls(desk.access);
+    assert.equal(await latest(), deskId);
+  }
+  await pass(MINUTE);
+  await calls((await connected({ user: "boss" })).access);
+  const before = await liveConnections("lin");
+  await calls(desk.access);
+  assert.deepEqual(await liveConnections("lin"), before, "still once in five minutes, when only somebody else was in between");
+});
+
+test("no connection is marked as used last when none was used, or when two were at the same moment", () => {
+  const at = new Date(), none = { id: "a", lastUsedAt: null };
+  assert.equal(latestUsed([none, { id: "b", lastUsedAt: null }]), null);
+  assert.equal(latestUsed([{ id: "a", lastUsedAt: at }, { id: "b", lastUsedAt: new Date(at) }]), null);
+  assert.equal(latestUsed([none, { id: "b", lastUsedAt: at }]), "b");
+  assert.equal(latestUsed([]), null);
 });
 
 test("what has run out is swept away when somebody connects or an app renews", async () => {

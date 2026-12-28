@@ -9,12 +9,12 @@ Allpage 提供一个 MCP 接口。接上之后，你在 Claude Code、Cursor、C
 
 ## 登录连接
 
-1. 在 Claude 里添加自定义连接器，填上接口地址。在 Claude Code 里执行 `claude mcp add --transport http allpage <Allpage 地址>/api/mcp`，再执行 `claude mcp login allpage`。
+1. 在 Claude 里添加自定义连接器，填上接口地址。用 Claude Code 的，在终端里先执行 `claude mcp add --transport http --scope user allpage <Allpage 地址>/api/mcp`，再执行 `claude mcp login allpage`。两条命令设置里都有，地址已经填好，各有复制按钮。要一条一条执行：一起粘贴时，第二条会丢。
 2. 浏览器打开 Allpage，登录。在几个空间里的人选一个空间。
 3. 点“同意并连接”，自动回到原来的应用。
 
 - 一个连接只属于一个空间。要换空间，断开后重新连接。
-- 设置里能看到每个连接、什么时候连的、最近什么时候用过，可以单个断开，断开立刻失效。
+- 设置里能看到每个连接、什么时候连的、最近什么时候用过，可以单个断开，断开立刻失效。连了几个时，会标出最近用的是哪一个。
 - 改密码、被移出公司后，连接立刻失效。60 天没用过也要重新连接。
 - 登录连接的应用不能把文件传给 Allpage。它自己读文件，把文字写进网页；一定要 Allpage 读原文件时，请在 Allpage 首页把文件拖进去。
 
@@ -86,10 +86,10 @@ AI 应用只在你明确说要删除时才删除，只能删你自己创建的�
 生成令牌后，页面上会给出一条完整的命令，复制后在终端里执行：
 
 ```bash
-claude mcp add --transport http allpage <Allpage 地址>/api/mcp --header "Authorization: Bearer <你的令牌>"
+claude mcp add --transport http --scope user allpage <Allpage 地址>/api/mcp --header "Authorization: Bearer <你的令牌>"
 ```
 
-这条命令默认只对当前目录的项目生效。想在所有项目里都能用，加上 `--scope user`。执行 `claude mcp list`，看到 `allpage` 一行显示已连接，就接上了。
+`--scope user` 让它在你电脑上的每个目录里都能用；不带的话，只在执行命令的那个目录里有效。执行 `claude mcp list`，看到 `allpage` 一行显示已连接，就接上了。
 
 ### Cursor
 
