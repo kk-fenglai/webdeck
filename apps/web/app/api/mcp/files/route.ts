@@ -30,7 +30,7 @@ const refuse = (status: number, error: string, headers?: Record<string, string>)
 export async function POST(req: NextRequest) {
   const m = await membershipForToken(req.headers.get("authorization"));
   if (!m) return refuse(401, "A valid Allpage access token is required. Create one in Allpage under Settings.", { "www-authenticate": "Bearer" });
-  if (!perMinute(m.tokenId).ok) return refuse(429, `Too many uploads: at most ${CALLS_PER_MINUTE} a minute. Wait a moment.`);
+  if (!perMinute(m.user.id).ok) return refuse(429, `Too many uploads: at most ${CALLS_PER_MINUTE} a minute. Wait a moment.`);
   if (Number(req.headers.get("content-length")) > MAX_FILE_BYTES + ENVELOPE) return refuse(413, "The file is over 50 MB.");
   if (req.headers.get("content-type")?.startsWith("application/json")) return throughStorage(m, await req.json().catch(() => ({})));
   try {

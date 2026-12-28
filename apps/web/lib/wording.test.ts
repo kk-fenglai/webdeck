@@ -12,7 +12,7 @@ import type { StreamEnd } from "./ai/client";
 import { DRAFT_SYSTEM, EDIT_SYSTEM, REWRITE_SYSTEM } from "./ai/page";
 import { PAGE_SYSTEM, REPORT_SYSTEM } from "./ai/slides";
 import { COPY_RULES, wordingNotices } from "./ai/style-rules";
-import { answer, INSTRUCTIONS } from "./connector/protocol";
+import { answer, INSTRUCTIONS, SIGNED_IN_INSTRUCTIONS } from "./connector/protocol";
 import { pageText, slidesText } from "./content-lang";
 import { runPageTurn, type PageTurnIo } from "./pages/run-page-turn";
 import { createPageVersion, currentPageVersion } from "./publish";
@@ -30,7 +30,7 @@ const PROMPTS: Record<string, string[] | string> = {
   "lib/ai/page.ts DRAFT_SYSTEM": [DRAFT_SYSTEM],
   "lib/ai/page.ts REWRITE_SYSTEM": [REWRITE_SYSTEM],
   "lib/ai/page.ts EDIT_SYSTEM": [EDIT_SYSTEM],
-  "lib/connector/protocol.ts INSTRUCTIONS": [INSTRUCTIONS],
+  "lib/connector/protocol.ts instructionsFor": [INSTRUCTIONS, SIGNED_IN_INSTRUCTIONS],
   "lib/ai/translate.ts translateSystem": "says what the page already says, in another language",
   "lib/ai/extract.ts SYSTEM": "copies a file's facts into product cards",
   "lib/ai/vision.ts DESCRIBE": "describes a picture to another prompt",
