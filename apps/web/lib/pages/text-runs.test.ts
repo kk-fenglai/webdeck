@@ -71,8 +71,9 @@ test("in tag soup, everything outside the changed run stays byte for byte", () =
   let tried = 0;
   for (let doc = 0; doc < 1500; doc++) {
     const html = "<!doctype html><body>" + Array.from({ length: 4 + (doc % 12) }, () => pick(bits)).join("");
-    const before = words(html);
+    const before = words(html), read = new Set(browser(html).texts().map((t) => t.replace(/[ \t\n\r\f]+/g, " ").replace(/^ | $/g, "")));
     before.forEach((was, run) => {
+      assert.ok(read.has(was), `"${was}" is not all that a browser reads there: ${html}`);
       const text = /^[\u00a0\u2003\u3000]*/.exec(was)![0] + pick(typed) + /[\u00a0\u2003\u3000]*$/.exec(was)![0], r = replaceRun(html, run, was, text);
       assert.ok("html" in r, html);
       const after = words(r.html);
