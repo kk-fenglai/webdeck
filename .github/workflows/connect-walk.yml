@@ -1,0 +1,76 @@
+# Temporary: an AI app is let in by signing in (feat/login-connect), in three browsers. This branch is never merged. No secrets, no AI and no artifact.
+name: connect-walk
+
+on:
+  push:
+    branches: [walk/login-connect]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: connect-walk
+  cancel-in-progress: true
+
+jobs:
+  walk:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: walk, POSTGRES_PASSWORD: walk, POSTGRES_DB: walk }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      TZ: UTC
+      NEXT_TELEMETRY_DISABLED: 1
+      TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
+      DATABASE_URL: postgres://walk:walk@127.0.0.1:5432/walk
+      AUTH_SECRET: only-for-this-test
+      AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      INSPECTOR_DIR: /tmp/inspector
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: browsers, Inspector, Claude Code and server
+        run: |
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium firefox webkit) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
+          (mkdir -p "$INSPECTOR_DIR" && cd "$INSPECTOR_DIR" && npm init -y && npm install --no-audit --no-fund @modelcontextprotocol/inspector@2.21.0 && npm install -g --no-audit --no-fund @anthropic-ai/claude-code@2.1.358) > "$RUNNER_TEMP/tools.txt" 2>&1 & tools=$!
+          (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
+          node packages/deck/scripts/gen-runtime.mjs
+          (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
+          wait $browser || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          wait $tools || { tail -20 "$RUNNER_TEMP/tools.txt"; exit 1; }
+          (cd apps/web && nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
+          curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
+          curl -s http://localhost:3000/.well-known/oauth-protected-resource/api/mcp; echo
+          curl -s http://localhost:3000/.well-known/oauth-authorization-server; echo
+          curl -s -o /dev/null -D - http://localhost:3000/connect | grep -i -E "^(HTTP|content-security|x-frame|referrer|cache-control)"
+      - name: walk, the browsers at the same time
+        run: |
+          for e in chromium firefox webkit; do timeout 420 node --import tsx scripts/connect-walk/walk.mts $e > "$RUNNER_TEMP/$e.txt" 2>&1 & pids="$pids $!"; done
+          for p in $pids; do wait $p || failed=1; done
+          cat "$RUNNER_TEMP"/{chromium,firefox,webkit}.txt 2> /dev/null || true
+          exit ${failed:-0}
+      - name: many at once
+        if: ${{ !cancelled() }}
+        run: timeout 120 node --import tsx scripts/connect-walk/race.mts
+      - name: the real Claude Code
+        if: ${{ !cancelled() }}
+        run: timeout 150 bash scripts/connect-walk/claude-code.sh
+      - name: nothing secret in the server's log
+        if: ${{ always() }}
+        run: |
+          tail -n 40 "$RUNNER_TEMP"/next.txt || true
+          ! grep -E "(ac|at|rt)_[A-Za-z0-9_-]{20}|state=" "$RUNNER_TEMP"/next.txt
+      - name: screenshots
+        if: ${{ always() }}
+        run: cat /tmp/shots-*.txt 2> /dev/null || true
