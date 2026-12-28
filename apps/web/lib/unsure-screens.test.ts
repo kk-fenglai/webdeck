@@ -89,8 +89,8 @@ as("a number that is saved is never called unsaved because the numbers could not
 });
 
 /** The studio at the slides, as a person who writes in the text panel. */
-async function studio(lang: Lang = "zh") {
-  const tab = await openTab("slides", { markdown: (await row()).markdown, changedAt: (await row()).updatedAt.toISOString() }, { lang });
+async function studio(lang: Lang = "zh", more: object = {}) {
+  const tab = await openTab("slides", { ...more, markdown: (await row()).markdown, changedAt: (await row()).updatedAt.toISOString() }, { lang });
   leave = tab.leave;
   await tab.press(lang === "zh" ? "高级" : "Advanced");
   const box = () => tab.slideBox();
@@ -99,6 +99,22 @@ async function studio(lang: Lang = "zh") {
     types: (value: string) => tab.does(() => { const b = Object.assign(box(), { value, selectionStart: value.length, selectionEnd: value.length }); tab.focus(b); (b.props.onChange as (e: object) => void)({ target: b, currentTarget: b, nativeEvent: { inputType: "insertText", data: value.at(-1), isComposing: false } }); }),
   };
 }
+
+for (const lang of LANGS) as(`${lang}, a number in the studio: the bar above does not call it unsaved either, and once it is certain it does`, async () => {
+  const markdown = "# Offer {{v:days}} days\n";
+  await db.update(decks).set({ markdown });
+  const { tab } = await studio(lang, { data: { values: { days }, charts: {} } }), t = makeT(lang);
+  await tab.press("1Offer 30 days");
+  await tab.press(t("数据"));
+  const box = () => tab.field("Days").props as unknown as { disabled: boolean; onChange: (e: object) => void; onBlur: (e: object) => void };
+  const types = async (value: string) => { await tab.does(() => box().onChange({ target: { value } })); await tab.does(() => box().onBlur({})); await wait(tab, "still saving", () => !box().disabled); };
+  await breaks(COMMIT, () => types("45"));
+  assert.equal(await stored(), 45);
+  denies(tab.text().replace(sentence(lang, msg("save.unknown")), ""));
+  assert.ok(tab.text().includes(t("不确定有没有保存")), tab.text());
+  await breaks(/update "deck_values"/, () => types("60"));
+  assert.ok(!tab.text().includes(t("不确定有没有保存")) && tab.text().includes(t("还没保存")), tab.text());
+});
 
 for (const lang of LANGS) as(`${lang}, slides somebody writes: saved and the answer lost; saving again is no conflict and changes nothing`, async () => {
   const s = await studio(lang), again = lang === "zh" ? "再保存一次" : "Save again", unsure = sentence(lang, msg("form.unanswered"));
@@ -133,6 +149,19 @@ for (const side of ["用我的", "用最新的"] as const) as(`both changed the 
   await s.tab.press(side);
   await wait(s.tab, "still asked", () => !s.has(side));
   assert.deepEqual([(await row()).markdown.trim(), (await db.select().from(deckVersions)).map((v) => v.markdown.trim())], side === "用我的" ? ["# 我的封面", ["# 同事的封面"]] : ["# 同事的封面", ["# 我的封面"]]);
+});
+
+as("nobody knows whether the choice was saved, and somebody else changed the slide again: the next choice asks about that, and is unsure of nothing", async () => {
+  const s = await studio(), unsure = sentence("zh", msg("save.unknown"));
+  await db.update(decks).set({ markdown: "# 同事的封面\n", updatedAt: new Date() });
+  await s.types("# 我的封面");
+  await wait(s.tab, "nobody is asked", () => s.has("用我的"));
+  await breaks(COMMIT, async () => { await s.tab.press("用我的"); await wait(s.tab, "nobody is told", () => s.tab.text().includes(unsure)); });
+  await db.update(decks).set({ markdown: "# 同事又改了\n", updatedAt: new Date() });
+  await s.tab.press("用我的");
+  await wait(s.tab, "still unsure", () => !s.tab.text().includes(unsure));
+  assert.match(s.tab.text(), /你的修改还没有保存，要留哪一份/);
+  assert.equal((await row()).markdown.trim(), "# 同事又改了");
 });
 
 for (const lang of LANGS) as(`${lang}, sharing: the choice is made and the answer lost`, async () => {
