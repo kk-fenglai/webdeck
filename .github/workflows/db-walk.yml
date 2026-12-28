@@ -51,7 +51,7 @@ jobs:
     timeout-minutes: 20
     strategy:
       fail-fast: false
-      matrix: { shard: [0, 1, 2, 3, 4, 5] }
+      matrix: { shard: [0, 1, 2, 3, 4, 5, old, refused] }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false, fetch-depth: 0 }

@@ -1,4 +1,4 @@
-// Temporary: takes each guard out, one at a time, and expects its tests to go red. The first shard also runs the new tests on the old code.   mutate.mjs <shard> <of>
+// Temporary: takes each guard out, one at a time, and expects its tests to go red. "old" and "refused" run the new tests on the code of main, and on the code that was refused.   mutate.mjs <shard> <of>
 import { execSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 const L = "apps/web/lib/", INDEX = L + "db/index.ts", PG = L + "db/limits.test.ts", NEON = L + "db/limits-neon.test.ts", SITE = L + "database-silent.test.ts";
@@ -78,20 +78,20 @@ const run = (files) => {
   const lines = (stdout ?? "").split("\n"), end = lines.findIndex((l) => /failing tests/.test(l));
   return { status, red: [...new Set(lines.slice(0, end < 0 ? undefined : end).filter((l) => /^\s*✖/.test(l)).map((l) => l.trim()))], green: lines.filter((l) => /^\s*✔/.test(l)).length };
 };
-const [shard, of] = process.argv.slice(2).map(Number);
+const which = process.argv[2], [shard, of] = process.argv.slice(2).map(Number);
 let missed = 0;
-if (shard === 0) {
+if (which === "old") {
   const old = execSync("git diff --name-only --diff-filter=M origin/main fix-base -- apps/web").toString().trim().split("\n").filter((f) => !/\.test\.ts$|test-db/.test(f));
   execSync(`git checkout -q origin/main -- ${old.map((f) => `'${f}'`).join(" ")}`);
   for (const f of [PG, NEON, SITE, L + "db/driver.test.ts"]) { const r = run([f]); console.log(`\nOLD CODE ${f}: ${r.red.length} red, ${r.green} green\n  ${r.red.join("\n  ")}`); if (!r.red.length) missed++; }
-  execSync("git checkout -q fix-base -- apps/web");
+}
+if (which === "refused") {
   // the second round: the product as it was refused
   const second = execSync("git diff --name-only --diff-filter=M fc952dab fix-base -- apps/web").toString().trim().split("\n").filter((f) => !/\.test\.ts$/.test(f));
   execSync(`git checkout -q fc952dab -- ${second.map((f) => `'${f}'`).join(" ")}`);
   // words that are new, so that the tests can name them; nothing used them then
   execSync("git checkout -q fix-base -- apps/web/lib/i18n/errors.ts");
   for (const f of [SITE, SCREENS, REMOVE, RULE, L + "new-project.test.ts"]) { const r = run([f]); console.log(`\nREFUSED CODE ${f}: ${r.red.length} red, ${r.green} green\n  ${r.red.join("\n  ")}`); if (!r.red.length) missed++; }
-  execSync("git checkout -q fix-base -- apps/web");
 }
 for (const [i, [name, file, from, to, tests]] of GUARDS.entries()) {
   if (i % of !== shard) continue;
