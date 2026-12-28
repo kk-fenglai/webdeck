@@ -80,13 +80,12 @@ export function ApiTokens({ space, apps, tokens, endpoint }: { space: string; ap
       </SettingsRow>
       <SettingsRow label={t("连接 Claude Code")} sub={<>
         {t("在终端里先后执行这两条命令。第二条会打开网页，登录后点「同意并连接」。")}
-        <div className="mt-2 space-y-2 text-text">
-          <Copied text={claudeCode.add} label={t("复制第 1 条")} />
-          <Copied text={claudeCode.login} label={t("复制第 2 条")} />
-        </div>
+        {[[claudeCode.add, t("复制第 1 条")], [claudeCode.login, t("复制第 2 条")]].map(([command, label]) => (
+          <div key={command} className="mt-2 flex items-center justify-between gap-3 text-text"><code className="min-w-0">{command}</code><CopyButton text={command} label={label} className={`${smallBtn} shrink-0`} /></div>
+        ))}
       </>} />
       {apps.map((a) => (
-        <SettingsRow key={a.id} label={<>{a.app} <span className="text-muted">· {a.space}</span>{a.latest && <span className="pill ml-2">{t("最近用的是这个")}</span>}</>}
+        <SettingsRow key={a.id} label={<>{a.app} <span className="text-muted">· {a.space}</span>{a.latest && <> <span className="pill">{t("最近用的是这个")}</span></>}</>}
           sub={<>{t("连接于 {date}", { date: a.createdAt })} · {a.lastUsedAt ? t("最近使用 {date}", { date: a.lastUsedAt }) : t("还没有用过")}</>}>
           <button type="button" className={smallBtn} onClick={() => void end(a)}>{t("断开")}</button>
         </SettingsRow>

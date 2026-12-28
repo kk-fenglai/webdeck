@@ -48,7 +48,7 @@ await tab.getByRole("button", { name: "同意并连接", exact: true }).click();
 await until("signed in", () => /Authenticat(ed|ion successful)|Successfully|Logged in/i.test(plain()));
 await new Promise((r) => setTimeout(r, 1500));
 shell.stdin.write(`cd ${two}\rclaude mcp list\r`);
-await until("connected, from another folder", () => /allpage: .*Connected/.test(plain()));
+await until("connected, from another folder", () => /allpage:.*Connected/.test(plain()));
 await page.reload();
 await until("the settings list it", async () => /Claude Code\s*·\s*Kaiyue/.test(await page.locator("section", { hasText: "连接 AI 应用" }).last().innerText()));
 console.log("--- the terminal\n" + plain());
