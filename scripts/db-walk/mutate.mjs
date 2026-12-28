@@ -5,12 +5,10 @@ const L = "apps/web/lib/", INDEX = L + "db/index.ts", PG = L + "db/limits.test.t
 const ACCOUNT = "apps/web/app/(admin)/settings/account/actions.ts", LOGIN = "apps/web/app/(auth)/login/actions.ts", ONBOARD = "apps/web/app/onboarding/actions.ts";
 /** name, file, what is there, what is put instead, the tests that must fail */
 const GUARDS = [
-  ["the look at the clock before the commit", INDEX, "const result = await fn(tx);\n      inTime();", "const result = await fn(tx);", [PG, NEON]],
-  ["closing at the limit, and the look before the commit", INDEX, [["const result = await fn(tx);\n      inTime();", "const result = await fn(tx);"], ["      line.close(true);\n      reject", "      reject"]], null, [PG]],
-  ["closing at the limit", INDEX, "      line.close(true);\n      reject", "      reject", [PG, NEON]],
+  ["closing a connection that failed", INDEX, "    line.close(true);\n", "", [PG, NEON]],
+  ["a connection that comes too late", INDEX, /      if \(closed\) \{[\s\S]*?\n      \}\n/, "", [PG]],
   ["the limit of a transaction", INDEX, "Promise.race([run(), limit])", "run()", [PG, NEON]],
-  ["not handing a broken connection on", INDEX, "client?.release(broken);\n      if (broken) cut(client);", "client?.release();", [PG]],
-  ["cutting the connection of Neon", INDEX, "      if (broken) cut(client);\n    },\n  };\n}\n\n/** Closes", "    },\n  };\n}\n\n/** Closes", [NEON]],
+  ["not handing a broken connection on", INDEX, "client?.release(broken);", "client?.release();", [PG]],
   ["knowing that a commit was sent", INDEX, "committing = true;", "", [PG, NEON]],
   ["the listener for lost idle connections", INDEX, /  pool\.on\("error".*\n/, "", [PG]],
   ["statement_timeout", INDEX, ", statement_timeout: QUERY_MS", "", [PG]],
@@ -18,6 +16,7 @@ const GUARDS = [
   ["the limit of a read", INDEX, "{ ...options, fetchOptions: { signal } }", "options", [NEON]],
   ["writes are not broken off", INDEX, "if (!onlyReads(text)) return http.query(text, values, options);", "", [NEON]],
   ["a WITH that writes is a write", L + "db/driver.ts", " && !WRITES.test(sql)", "", [L + "db/driver.test.ts", NEON]],
+  ["a spent budget stops at once", L + "time-budget.ts", "return left ?", "return true ?", [L + "ai/time-budget.test.ts"]],
   ["getLang falls back", L + "i18n/server.ts", "    logFailure(\"language\", e);", "    throw e;", [SITE]],
   ["getLang logs", L + "i18n/server.ts", "    logFailure(\"language\", e);", "", [SITE]],
   ["currentUser fails and is not signed out", L + "tenant.ts", ".where(eq(users.id, session.user.id)).limit(1);", ".where(eq(users.id, session.user.id)).limit(1).catch(() => []);", [SITE]],
