@@ -37,7 +37,7 @@ jobs:
             alone) ;;
             145) git checkout -q --detach origin/walk/stripe-topup-145 && git merge -q --no-edit $GITHUB_SHA ;;
             *) git fetch -q origin pull/${{ matrix.with }}/head && git log --oneline -1 FETCH_HEAD
-               git merge -q --no-edit FETCH_HEAD || { git diff --name-only --diff-filter=U; [ "$(git diff --name-only --diff-filter=U)" = apps/web/lint-rules.config.mjs ] && python3 scripts/topup-walk/join.py && git add -A && git commit -qm joined; } ;;
+               git merge -q --no-edit FETCH_HEAD || { git diff --name-only --diff-filter=U; [ -z "$(git diff --name-only --diff-filter=U | grep -vE 'lint-rules.config.mjs|lost-update.test.ts')" ] && python3 scripts/topup-walk/join.py && git add -A && git commit -qm joined; } ;;
           esac
           rm -rf scripts/topup-walk .github/workflows/topup-walk.yml && git add -A
       - id: install
