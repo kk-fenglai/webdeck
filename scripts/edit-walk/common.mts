@@ -62,7 +62,7 @@ export async function studio(user: string, lang: Lang, project: Project, phone =
   const page = await context.newPage();
   page.setDefaultTimeout(6_000);
   const errors: string[] = [];
-  page.on("pageerror", (e: any) => { if (!/_rsc=.*access control checks/.test(String(e))) errors.push(`${new Date().toISOString()} ${String(e.stack ?? e).slice(0, 500)}`); });
+  page.on("pageerror", (e: any) => { if (!/_rsc=.*access control checks/.test(String(e))) errors.push(`${new Date().toISOString()} ${String(e)} | ${e?.name} | ${e?.message} | ${JSON.stringify(e)} | ${String(e?.stack).slice(0, 400)}`); });
   const t = (s: string, v?: any) => translate(lang, s, v);
   const inner = () => page.frames().find((f: any) => f.url().includes("/api/pages/doc/"));
   const load = async (go: () => Promise<unknown> = () => page.goto(SITE + project.path, { waitUntil: "load" })) => {
