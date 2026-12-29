@@ -1,9 +1,9 @@
 // When a file's turn to be read comes, and when it comes too late: the real routes, database and reading program, with a
-// clock that this test moves. What the host does with a request that runs out of time is not covered here.
+// clock that this test moves for the code that counts the time, and for no other: the database has times of its own. What the host does with a request that runs out of time is not covered here.
 import { actAs } from "./test-session";
 import { migrated } from "./db/test-db";
 import "./extract/test-reader";
-import test, { after, afterEach, before, beforeEach, mock } from "node:test";
+import test, { afterEach, before, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { setImmediate as breath } from "node:timers/promises";
 import { NextRequest } from "next/server";
@@ -27,28 +27,41 @@ before(async () => {
   await Promise.all([import("../app/api/slides/[id]/files/route"), import("../app/api/knowledge/route"), import("../app/api/mcp/files/route")]);
 });
 
-// it sets timers by the clock, and after this one jumped they would keep the process for minutes
-after(() => (db as unknown as { $client: { close(): Promise<void> } }).$client.close());
-
 let log: string[] = [], fetching = 0;
+let now = 0;
+const timers = new Map<object, { at: number; run: () => void }>();
 /** The times that timers were set to, in the order they were set. */
 let armed: number[] = [];
+/** Whether the line that asks for the time is in lib/extract/turn.ts or a route. */
+const counts = () => /[\\/](extract[\\/]turn|route)\.ts/.test(new Error().stack!.split("\n").slice(1).find((l) => !/upload-turns\.test|node:internal/.test(l)) ?? "");
+/** Moves the clock and then runs what is due. */
+function pass(ms: number) {
+  now += ms;
+  for (const [timer, { at, run }] of [...timers].sort(([, a], [, b]) => a.at - b.at)) if (at <= now && timers.delete(timer)) run();
+}
 beforeEach(async () => {
   await db.delete(deckSources); await db.delete(knowledgeFiles); await db.delete(blobs);
   log = []; fetching = 0; armed = [];
   mock.method(console, "error", (...line: unknown[]) => { log.push(line.join(" ")); });
-  mock.timers.enable({ apis: ["Date", "setTimeout"], now: Date.now() });
-  const held = globalThis.setTimeout;
-  mock.method(globalThis, "setTimeout", (run: () => void, ms = 0, ...more: []) => { armed.push(ms); return held(run, ms, ...more); });
+  now = Date.now(); timers.clear();
+  const { setTimeout: set, clearTimeout: clear } = globalThis, time = Date.now;
+  mock.method(Date, "now", () => (counts() ? now : time()));
+  mock.method(globalThis, "setTimeout", (run: (...more: unknown[]) => void, ms = 0, ...more: unknown[]) => {
+    if (!counts()) return set(run, ms, ...more);
+    const timer = {};
+    timers.set(timer, { at: now + ms, run: () => run(...more) }); armed.push(ms);
+    return timer;
+  });
+  mock.method(globalThis, "clearTimeout", (timer: NodeJS.Timeout | undefined) => { if (!timers.delete(timer as object)) clear(timer); });
   const select = db.select.bind(db) as (...a: unknown[]) => { from: (t: unknown) => unknown };
   mock.method(db, "select", (...a: unknown[]) => {
     const q = select(...a), from = q.from.bind(q);
     // fetching the file from the store takes this long
-    q.from = (t) => { if (t === blobs && fetching) { const took = fetching; fetching = 0; mock.timers.tick(took); } return from(t); };
+    q.from = (t) => { if (t === blobs && fetching) { const took = fetching; fetching = 0; pass(took); } return from(t); };
     return q;
   });
 });
-afterEach(() => { mock.restoreAll(); mock.timers.reset(); });
+afterEach(() => { mock.restoreAll(); });
 
 const put = async () => { const key = newKey("org", "prices.csv"); await db.insert(blobs).values({ key, mime: "text/csv", data: Buffer.from("Model,Price\nK-200,1180\n").toString("base64"), size: 23 }); return key; };
 const post = (path: string, body: unknown, headers = {}) => new NextRequest(`http://localhost:3000${path}`, { method: "POST", headers, body: JSON.stringify(body) });
@@ -69,7 +82,7 @@ const STORED: Record<string, (key: string) => Promise<Answer>> = {
 async function sent(took = 0): Promise<Answer> {
   const form = new Response((() => { const f = new FormData(); f.append("file", new File(["Model,Price\nK-200,1180\n"], "prices.csv")); return f; })());
   const bytes = new Uint8Array(await form.arrayBuffer());
-  const body = new ReadableStream({ pull(c) { if (took) mock.timers.tick(took); c.enqueue(bytes); c.close(); } }, { highWaterMark: 0 });
+  const body = new ReadableStream({ pull(c) { if (took) pass(took); c.enqueue(bytes); c.close(); } }, { highWaterMark: 0 });
   return answered(await (await import("../app/api/mcp/files/route")).POST(new NextRequest("http://localhost:3000/api/mcp/files", { method: "POST", headers: { ...bearer, "content-type": form.headers.get("content-type")! }, body, duplex: "half" } as never)));
 }
 
@@ -101,7 +114,7 @@ for (const [where, send] of Object.entries(STORED)) {
       const answer = send(await put());
       await waiting();
       // the clock moves without its timers, as when the server was busy: whoever's turn it is looks at the time again
-      mock.timers.setTime(Date.now() + wait);
+      now += wait;
       others.end();
       const { status: got, said } = await answer;
       assert.equal(got, status, said);
@@ -117,7 +130,7 @@ for (const [where, send] of Object.entries(STORED)) {
       const others = othersRead();
       const answer = send(await put());
       await waiting();
-      mock.timers.tick(wait);
+      pass(wait);
       others.end();
       assert.equal((await answer).status, status);
     }
@@ -138,7 +151,7 @@ test("a file sent to the connector that took 60 seconds to arrive is read when n
   const others = othersRead();
   const answer = sent(60 * S);
   await waiting();
-  mock.timers.tick(1);
+  pass(1);
   const { status, said } = await answer;
   others.end();
   assert.equal(status, 503);
@@ -153,7 +166,7 @@ test("a file that is still on its way to the connector after 60 seconds is told 
   const others = await othersSent();
   const answer = sent(30 * S + 1);
   await inLine(60 * S);
-  mock.timers.tick(30 * S);
+  pass(30 * S);
   await others.end();
   const { status, said } = await answer;
   assert.equal(status, 503);
@@ -166,7 +179,7 @@ for (const [how, limit] of [["sent", 60 * S], ["stored", 150 * S]] as const) tes
     const before = await kept();
     const answer = how === "sent" ? sent() : STORED["the connector"](await put());
     await inLine(limit);
-    mock.timers.tick(wait);
+    pass(wait);
     if (status === 503) {
       const { status: got, said } = await answer; // and nobody has let go of the line
       assert.equal(got, 503);
