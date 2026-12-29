@@ -11,13 +11,14 @@
     "typecheck": "tsc --noEmit",
     "check:theme": "node --import tsx scripts/check-theme.mjs",
     "check:pdf": "node --import tsx scripts/check-pdf.mjs",
+    "check:reader": "node --import tsx scripts/check-reader.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
-    "prebuild": "npm run lint:rules && node ../../packages/deck/scripts/gen-runtime.mjs && node scripts/migrate-if-db.mjs",
-    "postbuild": "npm run check:pdf -- --in-vercel-build",
-    "predev": "node ../../packages/deck/scripts/gen-runtime.mjs"
+    "prebuild": "npm run lint:rules && node ../../packages/deck/scripts/gen-runtime.mjs && node scripts/build-reader.mjs && node scripts/migrate-if-db.mjs",
+    "postbuild": "npm run check:pdf -- --in-vercel-build && npm run check:reader",
+    "predev": "node ../../packages/deck/scripts/gen-runtime.mjs && node scripts/build-reader.mjs"
   },
   "dependencies": {
     "@auth/drizzle-adapter": "^1.10.0",
@@ -58,6 +59,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "drizzle-kit": "^0.31.0",
+    "esbuild": "^0.25.12",
     "eslint": "^9",
     "eslint-config-next": "16.5.1",
     "tailwindcss": "^4",
