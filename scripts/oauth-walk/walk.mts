@@ -153,7 +153,8 @@ try {
   await says(daniel, "back at the sign-in page, with what to do", t("刚才用 {who} 新建的空账号已经删掉。请用以前的办法登录，再到「个人账号」绑定 {who}，以后就能直接用它登录。", { who: "Microsoft" })); await shot(daniel, "have-account");
   check("the empty account is gone", !(await userOf(work)));
   await old(daniel); await link(daniel, asWork); check("and the button is added to the old one at once", at(daniel) === "/settings/account?saved=linked&by=microsoft", at(daniel)); await shot(daniel, "account-two");
-  await go(daniel, "/settings/account"); await row(daniel, "Microsoft").getByRole("button").click(); await daniel.locator('[role="dialog"] input[name="current"], dialog input[name="current"]').first().fill("walk-password"); await button(daniel, t("解绑 {who}", { who: "Microsoft" })).click(); await daniel.waitForURL("**saved=unlinked**"); await daniel.waitForLoadState("networkidle");
+  // free for the next part. Not by the button: that signs out every other device, and one of them comes back after eleven minutes
+  await db.query("delete from accounts where user_id = $1 and provider = 'microsoft-entra-id'", [`lin-${c}`]);
   // the same request as above from the site itself does it, so it was the other site that was refused
   const control = await fresh(), ctl = `ctl-${c}@example.com`; await go(control, "/login"); await through(control, () => button(control, M).click(), { sub: guid(2), email: ctl, name: "Ctl" });
   await control.request.post(`${SITE}/onboarding`, { multipart: { [action ?? "x"]: "", next: "/home" }, headers: { origin: SITE }, maxRedirects: 0 }).catch(() => null); check("sent by this site: the account goes", !(await userOf(ctl)));

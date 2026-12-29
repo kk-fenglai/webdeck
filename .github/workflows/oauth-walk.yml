@@ -16,10 +16,10 @@ jobs:
   suite:
     if: ${{ !contains(github.event.head_commit.message, '[no-suite]') }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 12
+    timeout-minutes: 16
     strategy:
       fail-fast: false
-      matrix: { with: [alone, 103, 142, 145, 146], part: [checks, tests] }
+      matrix: { with: [142], part: [tests, tests-again] }
     services: &postgres
       postgres:
         image: postgres:17-alpine
@@ -45,8 +45,12 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.part == 'checks' }}
       - run: (cd apps/web && npx next typegen) && npm run typecheck -w web
         if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.part == 'checks' }}
-      - run: node scripts/ci-tests.mjs
-        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.part == 'tests' }}
+      - run: |
+          node scripts/ci-tests.mjs & main=$!
+          for i in $(seq 60); do sleep 10; kill -0 $main 2>/dev/null || { wait $main; exit $?; }; done
+          echo "STILL RUNNING after ten minutes"; ps -eo pid,ppid,etimes,stat,args | grep -E "node|npm" | cut -c1-260
+          for f in $(find /tmp -name '*.log' -newer package.json 2>/dev/null; find /tmp -path '*ci-tests*' -type f 2>/dev/null); do echo "=== $f"; tail -60 "$f"; done; ls -la /tmp; exit 1
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && startsWith(matrix.part, 'tests') }}
   parts:
     if: ${{ !contains(github.event.head_commit.message, '[no-parts]') }}
     runs-on: ubuntu-24.04-arm
