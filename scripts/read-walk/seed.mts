@@ -1,0 +1,10 @@
+import { db } from "../../apps/web/lib/db";
+import { apiTokens, decks, members, orgs, users } from "../../apps/web/lib/db/schema";
+import { hashToken } from "../../apps/web/lib/api-tokens";
+import { TOKEN } from "./files.mts";
+await db.insert(users).values({ id: "a", email: "test@example.com", name: "Test" });
+await db.insert(orgs).values({ id: "org", name: "Kaiyue", slug: "kaiyue" });
+await db.insert(members).values({ orgId: "org", userId: "a", role: "admin" });
+await db.insert(apiTokens).values({ userId: "a", orgId: "org", name: "walk", hash: hashToken(TOKEN), prefix: TOKEN.slice(0, 10) });
+for (const id of ["read", "zh-desktop", "zh-phone", "en-desktop", "en-phone"]) await db.insert(decks).values({ id, orgId: "org", ownerId: "a", kind: "slides", title: "Read", lang: "zh-CN", theme: "vault", markdown: "# 一页" });
+console.log("seeded"); process.exit(0);

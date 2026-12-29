@@ -1,0 +1,180 @@
+# Temporary: feat/read-apart after main was merged into it. Everything side by side.
+name: read-apart-walk
+
+on:
+  push:
+    branches: [walk/read-apart-2]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: read-apart-walk-2
+  cancel-in-progress: true
+
+env:
+  TZ: UTC
+  NEXT_TELEMETRY_DISABLED: 1
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [tests, types, proof, without-knowledge, main-route-reads]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    env:
+      NODE_COMPILE_CACHE: /tmp/node-compile-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - if: matrix.part == 'tests'
+        run: node scripts/ci-tests.mjs
+      - if: matrix.part == 'types'
+        run: |
+          npm run lint:rules -w web || failed=1
+          (cd apps/web && npx next typegen) && npm run typecheck -w web || failed=1
+          npx tsc -p packages/deck --lib es2022,dom || failed=1
+          exit ${failed:-0}
+      - if: matrix.part == 'proof'
+        run: node scripts/read-walk/proof.mjs
+      - name: the build check names a way in that is shipped without the reading program, and no other
+        if: matrix.part == 'without-knowledge' || matrix.part == 'main-route-reads'
+        run: |
+          if [ ${{ matrix.part }} = without-knowledge ]; then
+            sed -i 's#, "/api/knowledge"\]#]#' apps/web/next.config.ts; want="app/api/knowledge/route"
+          else
+            # a route that came with main, made to read a file
+            f=apps/web/app/llms.txt/route.ts; want="app/llms.txt/route"
+            sed -i 's/force-static/force-dynamic/' $f
+            { echo 'import { readUpload } from "@/lib/ai/vision";'; cat $f; echo 'export async function POST(req: Request) { return Response.json(await readUpload(new Uint8Array(await req.arrayBuffer()), "a.txt", { orgId: "", userId: "" })); }'; } > /tmp/route.ts && cp /tmp/route.ts $f
+          fi
+          git diff --stat; ! git diff --quiet
+          node packages/deck/scripts/gen-runtime.mjs; node apps/web/scripts/build-reader.mjs
+          (cd apps/web && npx next build > /tmp/build.txt 2>&1) || { tail -40 /tmp/build.txt; exit 1; }
+          if npm run check:reader -w web > /tmp/said.txt 2>&1; then cat /tmp/said.txt; echo "NOT NOTICED"; exit 1; fi
+          grep "✗" /tmp/said.txt; grep -qx "✗ shipped without .reader/reader.cjs: $want" /tmp/said.txt
+        env:
+          DATABASE_URL: postgres://build:build@127.0.0.1:1/none
+          SKIP_MIGRATE: 1
+
+  walk:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { engine: chromium, script: walk.mts }
+          - { engine: firefox, script: walk.mts }
+          - { engine: webkit, script: walk.mts }
+          - { engine: chromium, script: turn.mts }
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: walk, POSTGRES_PASSWORD: walk, POSTGRES_DB: walk }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://walk:walk@127.0.0.1:5432/walk
+      AUTH_SECRET: only-for-this-test
+      AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      WEBDECK_AI_MOCK: 1
+      TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
+      SERVER_LOG: /tmp/next.txt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: build
+        run: |
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress ${{ matrix.engine }}) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
+          node packages/deck/scripts/gen-runtime.mjs
+          [ ! -f apps/web/scripts/build-reader.mjs ] || node apps/web/scripts/build-reader.mjs
+          (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
+          grep -i "warn\|trac" "$RUNNER_TEMP/build.txt" || true
+          [ ! -f apps/web/scripts/check-reader.mjs ] || npm run check:reader -w web || failed=1
+          wait $browser || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          exit ${failed:-0}
+      - name: walk
+        run: |
+          (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
+          (cd apps/web && nohup npx next start -p 3000 > "$SERVER_LOG" 2>&1 &)
+          node --import tsx scripts/read-walk/seed.mts
+          curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
+          node --import tsx scripts/read-walk/${{ matrix.script }} ${{ matrix.engine }}
+      - name: server log
+        if: failure()
+        run: tail -n 40 "$SERVER_LOG" || true
+
+  notice:
+    # only when a walk is red: what WebKit says on main, where no file is sent
+    needs: [walk]
+    if: failure()
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { code: main }
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: walk, POSTGRES_PASSWORD: walk, POSTGRES_DB: walk }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      DATABASE_URL: postgres://walk:walk@127.0.0.1:5432/walk
+      AUTH_SECRET: only-for-this-test
+      AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      WEBDECK_AI_MOCK: 1
+      TSX_TSCONFIG_PATH: ${{ github.workspace }}/apps/web/tsconfig.json
+      SERVER_LOG: /tmp/next.txt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: cp -r scripts/read-walk "$RUNNER_TEMP/walk" && git checkout -q eaf5bb22 && cp -r "$RUNNER_TEMP/walk" scripts/read-walk
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: build
+        run: |
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress webkit) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
+          node packages/deck/scripts/gen-runtime.mjs
+          [ ! -f apps/web/scripts/build-reader.mjs ] || node apps/web/scripts/build-reader.mjs
+          (cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
+          grep -i "warn\|trac" "$RUNNER_TEMP/build.txt" || true
+          [ ! -f apps/web/scripts/check-reader.mjs ] || npm run check:reader -w web || failed=1
+          wait $browser || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+          exit ${failed:-0}
+      - name: walk
+        run: |
+          (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
+          (cd apps/web && nohup npx next start -p 3000 > "$SERVER_LOG" 2>&1 &)
+          node --import tsx scripts/read-walk/seed.mts
+          curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
+          node --import tsx scripts/read-walk/notice.mts
+      - name: server log
+        if: failure()
+        run: tail -n 40 "$SERVER_LOG" || true
