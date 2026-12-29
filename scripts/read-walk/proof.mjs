@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 const L = "apps/web/lib/", A = "apps/web/app/api/", LIMITS = L + "extract/read-limits.ts", TURN = L + "extract/turn.ts";
 const TURNS = [L + "upload-turns.test.ts"], SUMS = [L + "extract/read-limits.test.ts"];
 const env = { ...process.env, TSX_TSCONFIG_PATH: "apps/web/tsconfig.json" };
-const run = (tests) => { const r = spawnSync("node", ["--no-wasm-code-gc", "--import", "tsx", "--test", ...tests], { env, encoding: "utf8", maxBuffer: 1 << 28 }); return { ok: r.status === 0, failed: [...new Set((r.stdout.match(/^✖ .*(?= \()/gm) ?? []))] }; };
+const run = (tests) => { const r = spawnSync("node", ["--no-wasm-code-gc", "--import", "tsx", "--test-force-exit", "--test", ...tests], { env, encoding: "utf8", maxBuffer: 1 << 28 }); return { ok: r.status === 0, failed: [...new Set((r.stdout.match(/^✖ .*(?= \()/gm) ?? []))] }; };
 let wrong = 0;
 const say = (what, noticed, by) => { if (!noticed) wrong++; console.log(noticed ? "noticed" : "NOT NOTICED", what, by.length ? `\n    ${by.join("\n    ")}` : ""); };
 const without = (what, file, from, to, tests) => {
