@@ -56,6 +56,7 @@ try {
   for (const [mode, name] of [["", "login"], ["?mode=register", "register"], ["?mode=link", "link"]]) {
     await go(page, `/login${mode}`); check(`${name}: both buttons`, await button(page, G).isVisible() && await button(page, M).isVisible());
     check(`${name}: both drawings are there`, await page.evaluate(() => [...document.images].length === 2 && [...document.images].every((i) => i.naturalWidth > 0)));
+    check(`${name}: each drawing is in the middle of its place`, await page.evaluate(() => [...document.images].every((i) => { const a = i.getBoundingClientRect(), b = i.parentElement!.getBoundingClientRect(); return Math.abs(a.x + a.width / 2 - b.x - b.width / 2) < 1 && Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < 1; })));
     await shot(page, name);
   }
   await go(page, "/login?next=%2Fpages%2F7");
@@ -118,4 +119,4 @@ try {
   check("no page asked another site for anything", outside.length === 0, outside);
   check("the browser had nothing to complain about", problems.length === 0, problems);
 } catch (e) { check("the walk broke off", false, String(e)); }
-console.log(`${c}: ${passed} of ${ran}`); await browser.close(); await db.end(); process.exit(passed === ran && ran > 45 ? 0 : 1);
+console.log(`${c}: ${passed} of ${ran}`); await browser.close(); await db.end(); process.exit(passed === ran && ran > 50 ? 0 : 1);

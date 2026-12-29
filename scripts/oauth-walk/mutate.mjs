@@ -79,7 +79,7 @@ for (const [i, [name, file, from, to, test]] of PARTS.entries()) {
   writeFileSync(file, now);
   const r = run(test ?? IN);
   writeFileSync(file, was);
-  const caught = r.red.length > 0 && r.green > 0;
+  const caught = r.red.length > 0 && (r.green > 0 || test === OFF); // OFF has two tests, and both are about this
   did++;
   if (!caught && test === null) { second++; console.log(`SECOND GUARD, nothing red without: ${name}`); continue; }
   if (!caught) missed++;
