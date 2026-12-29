@@ -56,7 +56,7 @@ export function FileDrop({ note, space, app, kept, most, mb }: { note: string; s
     for (const { id, file } of taken) line.current = line.current.then(() => send(id, file));
   }
 
-  const count = items.filter((i) => i.is === "kept").length, busy = items.some((i) => i.is === "sending" || i.is === "checking");
+  const count = items.filter((i) => i.is === "kept").length, complete = count > 0 && items.every((i) => i.is === "kept") && extra.length === 0;
   return (
     <div className="mt-6">
       <input ref={picker} type="file" multiple accept={UPLOAD_ACCEPT} className="hidden" onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
@@ -80,7 +80,7 @@ export function FileDrop({ note, space, app, kept, most, mb }: { note: string; s
           </li>
         ))}
       </ul>
-      {count > 0 && !busy && <p role="status" className="mt-6 rounded-2xl bg-surface px-5 py-4 text-[15px]">{t("收到 {n} 个文件。回到 {app}，告诉它文件传好了。", { n: count, app })}</p>}
+      {complete && <p role="status" className="mt-6 rounded-2xl bg-surface px-5 py-4 text-[15px]">{t("收到 {n} 个文件。回到 {app}，告诉它文件传好了。", { n: count, app })}</p>}
     </div>
   );
 }

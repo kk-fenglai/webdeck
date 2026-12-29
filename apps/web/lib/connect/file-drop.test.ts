@@ -50,6 +50,7 @@ test("when no answer came, the page looks for the file, and never says that it w
       replies.push(reply);
       await tab.attach(`${name}.docx`);
       await until(tab, lang === "en" ? /we can't tell whether this file arrived.*isn't there yet/ : /不确定有没有收到这个文件.*还没有找到/);
+      assert.doesNotMatch(tab.text(), /tell it you are done|告诉它文件传好了/);
       assert.doesNotMatch(tab.text(), NOT_TAKEN);
       has.push({ name: `${name}.docx`, key: `k/${name}.docx` });
       await tab.press(lang === "en" ? "Check again" : "再看一次");
@@ -84,4 +85,14 @@ test("files over the number are named, and what a reload finds on the server is 
   assert.match(tab.text(), /one\.docx ?Received ?two\.docx ?Received/);
   await tab.attach("three.docx");
   await until(tab, /Up to 2 files at a time\. These were not uploaded: three\.docx/);
+  assert.doesNotMatch(tab.text(), /tell it you are done/);
+});
+
+test("one confirmed file does not complete a batch with a refused file", async () => {
+  const { tab, replies } = await opened({ kept: [{ name: "one.docx", key: "k/one" }] });
+  replies.push({ status: 422, error: msg("file.password") });
+  await tab.attach("locked.xlsx");
+  await until(tab, /Not taken: the file is password-protected/);
+  assert.doesNotMatch(tab.text(), /tell it you are done/);
+  await tab.leave();
 });
