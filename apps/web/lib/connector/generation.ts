@@ -14,6 +14,7 @@ import { aiConfigured, logRun } from "@/lib/ai/client";
 import { readUpload } from "@/lib/ai/vision";
 import { describeFailure, describeReadError, logFailure, pointsNowhere, UserError } from "@/lib/errors";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
+import { inTurn, NotBegun, type Begin, type Line } from "@/lib/extract/turn";
 import { fetchUrl } from "@/lib/extract/url";
 import { parseLang } from "@/lib/i18n/core";
 import { pageLang, provisionalTitle } from "@/lib/first-turn";
@@ -29,7 +30,7 @@ import { putObject } from "@/lib/storage";
 import { newKey } from "@/lib/upload-ticket";
 import { ConnectorError } from "./content";
 import { balanceUrl, logKind, refusal, studioUrl } from "./pages";
-import { filesNotYours, GENERATION_START, MAX_ATTEMPTS, MAX_SOURCES, oneAtATime, resumable } from "./limits";
+import { filesNotYours, GENERATION_START, MAX_ATTEMPTS, MAX_SOURCES, resumable } from "./limits";
 import { msg, sentence, SITE_PROBLEM } from "@/lib/i18n/errors";
 import { deadline, timeLeft, TURN_BUDGET_MS } from "@/lib/time-budget";
 
@@ -39,7 +40,8 @@ export type Caller = Membership & { tokenId: string };
 export type Later = (work: () => Promise<void>) => void;
 
 /** Reading a file or a URL holds it in memory, so the connector reads one at a time across all callers. */
-export const reading = oneAtATime();
+const line: Line = { busy: false, waiting: [] };
+export const reading = <T>(work: (begin: Begin) => Promise<T>, begin?: Begin) => inTurn(line, work, begin);
 
 /** How often a caller should ask whether the page is written. */
 export const POLL = "Generating takes from half a minute to a few minutes. Call read_page with this id every 15 seconds until its status is \"ready\" or \"failed\"; do not poll faster, and stop after 10 minutes.";
@@ -70,16 +72,17 @@ async function keepFile(m: Membership, f: Bytes & { sourceUrl?: string; key?: st
 
 /**
  * Reads an uploaded file the way the site does and keeps it for a later generate_page. A file that cannot be
- * read is not kept, and the reason is the refusal.
+ * read is not kept, and the reason is the refusal. Throws NotBegun when it is too late to begin.
  */
-export async function keepUpload(m: Membership, f: Bytes & { key?: string }) {
+export async function keepUpload(m: Membership, f: Bytes & { key?: string }, begin: Begin) {
   const data = f.data;
   if (data.byteLength === 0) throw new UploadRefused(400, "The file is empty.");
   if (data.byteLength > MAX_FILE_BYTES) throw new UploadRefused(413, "The file is over 50 MB.");
   let read: Read;
   try {
-    read = await readUpload(data, f.name, { orgId: m.org.id, userId: m.user.id });
+    read = await readUpload(data, f.name, { orgId: m.org.id, userId: m.user.id }, begin);
   } catch (e) {
+    if (e instanceof NotBegun) throw e;
     throw new UploadRefused(422, `Allpage could not read this file: ${sentence("en", describeFailure(e, msg("read.internal"), { stage: "read upload" }))}`);
   }
   const row = await keepFile(m, f, read);

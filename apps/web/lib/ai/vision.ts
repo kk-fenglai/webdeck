@@ -4,6 +4,7 @@ import { imageDescription, readablePages, type DocImage } from "@/lib/extract/te
 import { readApart } from "@/lib/extract/apart";
 import { PICTURES_MS } from "@/lib/extract/read-limits";
 import type { SheetCells } from "@/lib/extract/sheets";
+import type { Begin } from "@/lib/extract/turn";
 import { addUsage, aiConfigured, describeAiError, describeImage, logRun, MOCK, VISION_MODEL, type Usage } from "./client";
 import { type Message } from "@/lib/i18n/errors";
 
@@ -49,10 +50,10 @@ type Ctx = { orgId: string; userId: string; name: string };
 /**
  * Reads an uploaded file: its text, a description of each picture where the picture sits, and the text of each
  * scanned page. kind is what the bytes are, which is the kind to store. Vision failing never fails the upload, but a
- * file that gives no text at all throws UnreadableFile.
+ * file that gives no text at all throws UnreadableFile. `begin`: until when a request can still begin; one without goes on after its answer.
  */
-export async function readUpload(data: Uint8Array, name: string, who: { orgId: string; userId: string }): Promise<{ kind: FileKind; pages: PageText[]; sheets: SheetCells[] | null }> {
-  const content = await readApart(data, name);
+export async function readUpload(data: Uint8Array, name: string, who: { orgId: string; userId: string }, begin?: Begin): Promise<{ kind: FileKind; pages: PageText[]; sheets: SheetCells[] | null }> {
+  const content = await readApart(data, name, { begin });
   return { kind: content.kind, pages: readablePages(content, await describeImages(content.images, { ...who, name })), sheets: content.sheets };
 }
 

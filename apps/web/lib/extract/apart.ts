@@ -12,60 +12,44 @@ import { READ_LIMITS, type ReadLimits } from "./read-limits";
 import type { Order } from "./reader";
 import { OverLimit, pictureOrPdf, unsupported } from "./sniff";
 import { extractContent, UnreadableFile, type Content } from "./text";
+import { inTurn, type Begin, type Line } from "./turn";
 
 /**
  * Why a file was given up. "unstarted": the reading program never said that it is ready, which is the site's own trouble.
  * "broken": it was ready, and then ended early or answered with something that does not fit.
  */
-type Stopped = "memory" | "opened" | "parts" | "time" | "queue" | "unstarted" | "broken";
+type Stopped = "memory" | "opened" | "parts" | "time" | "unstarted" | "broken";
 const SAID: Record<Stopped, Message> = {
   memory: msg("file.tooMuch"), opened: msg("file.tooMuch"), parts: msg("file.tooMuch"),
-  time: msg("file.tooSlow"), queue: msg("file.readersBusy"), unstarted: msg("file.notStarted"), broken: msg("file.unopened"),
+  time: msg("file.tooSlow"), unstarted: msg("file.notStarted"), broken: msg("file.unopened"),
 };
 
 /** Built by scripts/build-reader.mjs; next.config.ts ships it with the routes that read files. */
 export const READER = ".reader/reader.cjs";
-type Options = { limits?: ReadLimits; reader?: string };
+type Options = { limits?: ReadLimits; reader?: string; begin?: Begin };
 
 /**
  * extractContent for what people upload. Pictures are only looked at and PDFs have their own way, so these two are
- * read here. Throws UnreadableFile with a reason for the person who uploaded the file.
+ * read here, without waiting for a turn. Throws UnreadableFile with a reason for the person who uploaded the file, and
+ * NotBegun when it is too late to begin.
  */
-export async function readApart(data: Uint8Array, name: string, { limits = READ_LIMITS, reader = join(/* turbopackIgnore: true */ process.cwd(), READER) }: Options = {}): Promise<Content> {
-  if (pictureOrPdf(data)) return extractContent(data, name);
-  const got = await inTurn(limits.waitMs, () => run(data, name, limits, reader));
+export async function readApart(data: Uint8Array, name: string, { limits = READ_LIMITS, reader = join(/* turbopackIgnore: true */ process.cwd(), READER), begin }: Options = {}): Promise<Content> {
+  const ext = extOf(name), about = { format: isKnownExt(ext) ? ext : "other", bytes: data.byteLength };
+  if (pictureOrPdf(data)) return inTurn({ busy: false, waiting: [] }, () => extractContent(data, name), begin, 0, about);
+  const got = await inTurn(line, () => run(data, name, limits, reader), begin, limits.waitMs, about);
   if (typeof got !== "string") {
     if ("content" in got) return got.content;
     if ("refused" in got) throw new UnreadableFile(got.refused);
     if ("unsupported" in got) throw unsupported(name);
   }
   const why = typeof got === "string" ? got : got.over;
-  const ext = extOf(name);
-  logFailure("file not read", withCode(new Error("given up"), why), { format: isKnownExt(ext) ? ext : "other", bytes: data.byteLength });
+  logFailure("file not read", withCode(new Error("given up"), why), about);
   throw new UnreadableFile(SAID[why]);
 }
 
-declare global { var __webdeck_reading: { busy: boolean; waiting: (() => void)[] } | undefined }
+declare global { var __webdeck_reading: Line | undefined }
 /** Kept on globalThis: the routes of one server may each have their own copy of this module. */
 const line = globalThis.__webdeck_reading ?? (globalThis.__webdeck_reading = { busy: false, waiting: [] });
-
-async function inTurn<T>(waitMs: number, work: () => Promise<T>): Promise<T | "queue"> {
-  if (line.busy) {
-    const mine = await new Promise<boolean>((done) => {
-      const go = () => { clearTimeout(timer); done(true); };
-      const timer = setTimeout(() => { line.waiting.splice(line.waiting.indexOf(go), 1); done(false); }, waitMs);
-      line.waiting.push(go);
-    });
-    if (!mine) return "queue";
-  }
-  line.busy = true;
-  try {
-    return await work();
-  } finally {
-    const next = line.waiting.shift();
-    if (next) next(); else line.busy = false;
-  }
-}
 
 /** Null when there is no process: Node throws for some reasons, and for others gives a child without a pid, perhaps without pipes. */
 function start(limits: ReadLimits, reader: string) {

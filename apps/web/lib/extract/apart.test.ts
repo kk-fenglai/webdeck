@@ -29,7 +29,7 @@ const TOO_MUCH = "文件内容太多，读不了。请删掉不用的工作表�
 const TOO_SLOW = "文件读得太久，已停下。请分成几份再上传；表格也可以另存为 CSV";
 const BUSY = "现在读文件的人多，请过几分钟再上传";
 const UNOPENED = "文件打不开，可能已损坏，或者内容和扩展名不符";
-const NOT_STARTED = "网站这边出了问题，这份文件没有读成。文件没有坏，请过几分钟再上传；还是不行，请联系网站管理员";
+const NOT_STARTED = "Allpage 这边出了问题，这份文件没有读成。文件没有坏，请过几分钟再上传；如果一直这样，请联系网站管理员";
 
 const utf8 = (s: string) => new TextEncoder().encode(s);
 const TEXT = utf8("你好");

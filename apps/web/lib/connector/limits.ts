@@ -29,16 +29,6 @@ export function rateLimit(max: number, windowMs: number) {
   };
 }
 
-/** Runs one piece of work at a time, in the order asked. For reading files and URLs, which is what fills memory. */
-export function oneAtATime() {
-  let last: Promise<unknown> = Promise.resolve();
-  return <T>(work: () => Promise<T>): Promise<T> => {
-    const run = last.then(work, work);
-    last = run.catch(() => undefined);
-    return run;
-  };
-}
-
 /** A page's last AI turn, as read_page reports it. */
 export type TurnState = { status: "ready" } | { status: "generating" } | { status: "failed"; error: string };
 
