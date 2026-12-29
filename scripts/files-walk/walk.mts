@@ -139,7 +139,7 @@ try {
   await says(page, "a link that ran out says so", t("这个链接已经过期")); await shot(page, "expired");
   const three = await calls("add_files"); await go(page, three.page_for_the_user);
   await db.query("delete from connections where id = $1", [`app-${c}`]);
-  await page.locator('input[type="file"]').setInputFiles(note("late.txt")); await says(page, "disconnected while the page is open: says so", lang === "zh" ? "AI 应用的连接已经断开，文件没有收下" : "The AI app is no longer connected, so the file was not taken"); await shot(page, "ended-meanwhile");
+  await page.locator('input[type="file"]').setInputFiles(note("late.txt")); await says(page, "disconnected while the page is open: says so", lang === "zh" ? "没有收下：AI 应用的连接已经断开。请重新连接 Allpage" : "Not taken: The AI app is no longer connected. Connect Allpage again"); await shot(page, "ended-meanwhile");
   check("and the command is refused", !!bash(three.commands.up_to_4_mb.replace("/path/to/file", word)).error);
   await go(page, three.page_for_the_user); await says(page, "opened after that: says so", t("这个连接已经断开")); await shot(page, "ended");
   check("no page asked another site for anything", outside.length === 0, outside);
