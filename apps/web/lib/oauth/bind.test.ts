@@ -6,18 +6,20 @@ import test, { before, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
+import { decode, encode } from "next-auth/jwt";
 import { connect, exchange, membershipForConnection } from "../connect/connections";
 import { resource } from "../connect/request";
 import { db } from "../db";
 import { accounts, members, orgs, rateLimits, users, verificationTokens } from "../db/schema";
 import { hashUserPassword } from "../password";
 import { membershipsOf } from "../spaces";
+import { TRIP_COOKIE } from "./callback";
 import { agrees, cancels, instead, type Name, type Person } from "./test-provider";
 import { Browser, online, read, SITE, VARIABLES } from "./test-browser";
 
 process.env.RESEND_API_KEY = "fake";
 Object.assign(process.env, VARIABLES);
-const EMAIL = "lin@example.com", OLD = "old-password", NEW = "new-password", PAGE = "/settings/account", ADDED = `${PAGE}?saved=provider`;
+const EMAIL = "lin@example.com", OLD = "old-password", NEW = "new-password", PAGE = "/settings/account", added = (by: Name) => `${PAGE}?saved=linked&by=${by}`, ADDED = added("google");
 const HERS: Record<Name, Person> = { google: { sub: "1001", email: "lin.private@example.com", name: "Lin" }, microsoft: { sub: "aaaaaaaa-0000-4000-8000-000000000001", email: "l.wei@example.com", name: "Lin" } };
 const BOTH: Name[] = ["google", "microsoft"];
 const mails: { to: string; text: string }[] = [];
@@ -66,13 +68,13 @@ async function aiApp() {
 
 for (const by of BOTH) test(`${by}: added with the password, it opens this account, whatever address it has there`, async () => {
   const browser = await signedIn();
-  assert.equal(await binds(browser, by), ADDED);
+  assert.equal(await binds(browser, by), added(by));
   assert.equal(await browser.whoIs(), "lin");
   assert.equal(await letsIn(by), "lin");
   assert.deepEqual((await db.select().from(users).where(eq(users.id, "lin")))[0].email, EMAIL);
-  const { html } = await browser.page("account", { saved: "provider" });
-  assert.ok(html.includes("已绑定") && html.includes("未绑定"), "one is, the other is not");
-  assert.equal(await binds(browser, by), ADDED, "once more changes nothing");
+  const { html } = await browser.page("account", { saved: "linked", by });
+  assert.ok(html.includes(`已绑定 ${by === "google" ? "Google" : "Microsoft"}。以后可以直接用它登录。`) && html.includes("未绑定"), "one is, the other is not");
+  assert.equal(await binds(browser, by), added(by), "once more changes nothing");
   assert.equal((await links()).length, 1);
 });
 
@@ -80,7 +82,7 @@ test("a wrong password, none, or too many wrong ones do not even lead to the pro
   const browser = await signedIn();
   assert.equal((await browser.bind("google", "not-it")).search, "?link=wrong&by=google");
   assert.equal((await browser.bind("google", "")).search, "?link=wrong&by=google");
-  assert.ok(!browser.jar.has("webdeck_link"));
+  assert.ok(!browser.jar.has(TRIP_COOKIE));
   for (let i = 0; i < 10; i++) await browser.bind("google", "not-it");
   assert.equal((await browser.bind("google", OLD)).search, "?link=wait&by=google");
   await db.delete(rateLimits);
@@ -118,21 +120,74 @@ test("the leave to add a provider counts for one trip, one provider, this person
     assert.equal(to, `/login?oauth=ended&by=google&next=%2Fsettings%2Faccount`, name);
     assert.deepEqual(await links(), [], name);
   }
-
-  // a leave somebody made up, or that is over
-  await db.delete(accounts); await change({ passwordHash: hash, sessionVersion: 0 });
-  const forged = await signedIn("wei@example.com"), page = await forged.bind("google", OLD), own = forged.jar.get("webdeck_link")!;
-  forged.jar.set("webdeck_link", own.slice(0, -4) + "AAAA");
-  await forged.visit(agrees(page, HERS.google));
-  assert.ok(!(await links()).some((l) => /^(lin|wei) /.test(l)));
 });
 
-test("a leave is over after ten minutes", async () => {
-  const browser = await signedIn(), page = await browser.bind("google", OLD), back = agrees(page, HERS.google);
-  const { decode } = await import("next-auth/jwt");
-  const leave = await decode({ token: browser.jar.get("webdeck_link")!, secret: process.env.AUTH_SECRET!, salt: "webdeck_link" });
-  assert.equal(leave!.exp! - leave!.iat!, 600);
-  assert.equal((await browser.visit(back)).to, ADDED);
+/** The site's own note of what a trip is for, whatever it is called. */
+const noteOf = (b: Browser) => [...b.jar.keys()].find((k) => k.startsWith("webdeck_"))!;
+const LOST: [name: string, lose: (b: Browser, by: Name) => Promise<unknown>][] = [
+  ["gone", async (b) => { b.jar.delete(noteOf(b)); }],
+  ["run out", async (b) => {
+    const salt = noteOf(b), secret = process.env.AUTH_SECRET!, { exp: _, ...token } = (await decode({ token: b.jar.get(salt)!, secret, salt }))!;
+    b.jar.set(salt, await encode({ token, secret, salt, maxAge: -60 }));
+  }],
+  ["made up", async (b) => { b.jar.set(noteOf(b), b.jar.get(noteOf(b))!.slice(0, -4) + "AAAA"); }],
+  ["that of another trip", async (b, by) => {
+    const other = new Browser();
+    await other.withPassword("wei@example.com", OLD); await other.bind(by, OLD);
+    b.jar.set(noteOf(b), other.jar.get(noteOf(other))!);
+  }],
+];
+for (const by of BOTH) for (const [name, lose] of LOST) test(`${by}: coming back to add it while the note of the trip is ${name} adds nothing, makes no account and signs nobody else in`, async () => {
+  const browser = await signedIn(), back = agrees(await browser.bind(by, OLD), HERS[by]);
+  await lose(browser, by);
+  const { to } = await quiet(() => browser.visit(back));
+  assert.deepEqual([await browser.whoIs(), (await db.select().from(users)).length, await links()], ["lin", 2, []]);
+  assert.equal(to, `${PAGE}?link=failed&by=${by}`);
+  assert.match((await browser.page("account", { link: "failed", by })).html, /role="alert"[^>]*>没有绑定 (Google|Microsoft)。请再试一次。</);
+  assert.equal(await binds(browser, by), added(by), "and once more works");
+});
+
+test("a provider that already leads into another account does not sign them in there when the note is lost", async () => {
+  await binds(await signedIn("wei@example.com"), "google");
+  const browser = await signedIn(), back = agrees(await browser.bind("google", OLD), HERS.google);
+  browser.jar.delete(noteOf(browser));
+  assert.equal((await quiet(() => browser.visit(back))).to, `${PAGE}?link=failed&by=google`);
+  assert.equal(await browser.whoIs(), "lin");
+});
+
+test("the note of a trip outlives everything Auth.js keeps of it, so that a trip that still counts is always known for what it is", async () => {
+  const browser = await signedIn(), page = await browser.bind("google", OLD), secret = process.env.AUTH_SECRET!;
+  const until = async (token: string, salt: string) => (await decode({ token, secret, salt }))!.exp!;
+  const theirs = await Promise.all([until(page.searchParams.get("state")!, "encodedState"), ...["state", "pkce.code_verifier", "nonce"].map((n) => until(browser.jar.get(`authjs.${n}`)!, `authjs.${n}`))]);
+  const ours = await until(browser.jar.get(TRIP_COOKIE)!, TRIP_COOKIE);
+  assert.ok(ours - Math.max(...theirs) >= 5 * 60, `${ours - Math.max(...theirs)} seconds longer`);
+  assert.ok(browser.until.get(TRIP_COOKIE)! - browser.until.get("authjs.state")! >= 5 * 60 * 1000, "and so does its cookie");
+});
+
+for (const [minutes, to] of [[12, ADDED], [14.9, ADDED], [16, `${PAGE}?link=failed&by=google`], [40, `${PAGE}?link=failed&by=google`]] as const) test(`back after ${minutes} minutes: ${to === ADDED ? "added" : "not added"}, and still signed in as before`, async () => {
+  const browser = await signedIn(), Now = Date, ago = minutes * 60_000;
+  // the trip began that long ago: only its beginning runs at another time
+  globalThis.Date = class extends Now { constructor(...at: [string]) { super(...(at.length ? at : [Now.now() - ago]) as [string]); } static now() { return Now.now() - ago; } } as DateConstructor;
+  const page = await browser.bind("google", OLD).finally(() => { globalThis.Date = Now; });
+  assert.equal((await quiet(() => browser.visit(agrees(page, HERS.google)))).to, to);
+  assert.deepEqual([await browser.whoIs(), (await db.select().from(users)).length, await links()], ["lin", 2, to === ADDED ? ["lin google"] : []]);
+});
+
+test("signing in on the way to the account page is signing in, also when it goes to the very address where adding ends", async () => {
+  for (const by of BOTH) for (const next of [PAGE, added(by)]) {
+    const browser = new Browser();
+    assert.equal(await browser.signIn(by, HERS[by], { next }), next);
+    const who = await browser.whoIs();
+    assert.ok(who && who !== "lin" && who !== "wei");
+  }
+  assert.equal((await db.select().from(users)).length, 4);
+});
+
+test("signing in while the note of the trip is gone lets nobody in, and keeps the way on", async () => {
+  const browser = new Browser(), page = await browser.press("google", "/pages/7");
+  browser.jar.delete(TRIP_COOKIE);
+  assert.equal((await quiet(() => browser.visit(agrees(page, HERS.google)))).to, "/login?oauth=failed&by=google&next=%2Fpages%2F7");
+  assert.equal((await db.select().from(users)).length, 2);
 });
 
 test("one that belongs to another account, or a second one of the same provider, is not added", async () => {
@@ -170,7 +225,9 @@ test("taking one off: with the password, and then it leads in no more, other dev
   assert.equal((await links()).length, 2);
   const { html } = await here.page("account", { link: "wrong", by: "google" });
   assert.ok(html.includes("解绑后不能再用 Google 登录") && html.includes("其他设备都要重新登录") && html.includes("登录连接的 AI 应用也要重新连接") && html.includes("当前密码不正确"));
-  assert.equal(await here.unbind("google", OLD), ADDED);
+  assert.equal(await here.unbind("google", OLD), `${PAGE}?saved=unlinked&by=google`);
+  assert.ok((await here.page("account", { saved: "unlinked", by: "google" })).html.includes("已解绑 Google"));
+  for (const [saved, by] of [["linked", "google"], ["unlinked", "microsoft"], ["linked", "evil"]]) assert.doesNotMatch((await here.page("account", { saved, by })).html, /已绑定 (Google|Microsoft)。|已解绑/, "only what is so");
   assert.deepEqual(await links(), ["lin microsoft-entra-id"]);
   assert.deepEqual([await here.whoIs(), await other.whoIs(), await app()], ["lin", null, false]);
   assert.notEqual(await letsIn("google"), "lin");
@@ -237,10 +294,28 @@ test("the first mail link to an address nobody confirmed ends the earlier passwo
   const app = await aiApp(), owner = new Browser();
   await owner.mailLink(EMAIL);
   const page = await owner.visit(new URL(/http\S+/.exec(mails.at(-1)!.text)![0]));
-  assert.ok(page.html.includes("Microsoft 登录会解绑"));
+  assert.ok(page.html.includes("Microsoft 登录会解绑") && page.html.includes("这不代表账号被盗"));
   assert.equal(await app(), true, "opening it changes nothing");
   await owner.saveFirst(page.html, NEW);
   assert.deepEqual([await owner.whoIs(), await stranger.whoIs(), await app(), await links()], ["lin", null, false, []]);
+});
+
+test("the first mail link can be left alone: back to the button they used, and everything is as it was, the link too", async () => {
+  const microsoft = HERS.microsoft, phone = new Browser(), at = new Browser(), next = "/pages/7";
+  await db.delete(users);
+  await phone.signIn("microsoft", { ...microsoft, email: EMAIL });
+  const all = async () => [await db.select().from(users), await db.select().from(accounts), await db.select().from(verificationTokens)];
+  await at.mailLink(EMAIL, next);
+  const link = new URL(/http\S+/.exec(mails.at(-1)!.text)![0]), before = await all(), { html } = await at.visit(link);
+  const back = /<a href="([^"]+)">什么都不改，回登录页用以前的按钮登录</.exec(html)![1];
+  assert.equal(back, "/login?next=%2Fpages%2F7");
+  assert.equal(await at.whoIs(), null);
+  assert.equal(await at.signIn("microsoft", { ...microsoft, email: EMAIL }, { next: read(back).get("next")! }), next);
+  assert.deepEqual(await all(), before);
+  assert.equal(await phone.whoIs(), await at.whoIs());
+  assert.ok((await new Browser().visit(link)).html.includes("什么都不改"), "and the link still opens the page");
+  at.jar.set("lang", "en");
+  assert.match((await at.visit(link)).html, /does not mean that your account was stolen[^]*Change nothing, and sign in with the button you used before/);
 });
 
 test("the account page offers both, in both languages, and only at the site's own address", async () => {

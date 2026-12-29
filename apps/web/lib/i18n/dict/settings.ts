@@ -122,6 +122,10 @@ export const SETTINGS: Record<string, string> = {
   修改密码: "Change password",
   设置密码: "Set password",
   // Google and Microsoft
+  "Allpage 的当前密码": "Current Allpage password",
+  "Allpage 的当前密码不正确。": "The current Allpage password is wrong.",
+  "已绑定 {who}。以后可以直接用它登录。": "{who} is linked. You can now sign in with it directly.",
+  "已解绑 {who}。不能再用它登录这个账号。": "{who} is unlinked. You can no longer sign in to this account with it.",
   已绑定: "Linked",
   未绑定: "Not linked",
   绑定: "Link",
@@ -132,10 +136,10 @@ export const SETTINGS: Record<string, string> = {
   "现在连不上 {who}，没有绑定。请稍后再试。": "We can't reach {who} right now, so it was not linked. Try again later.",
   "你在 {who} 那边取消了，没有绑定。": "You cancelled at {who}, so it was not linked.",
   "没有绑定 {who}。请再试一次。": "{who} was not linked. Please try again.",
-  "这个 {who} 账号已经绑定在另一个 Allpage 账号上，所以没有绑定。": "This {who} account is already linked to another Allpage account, so it was not linked here.",
+  "这个 {who} 账号已经绑定在另一个 Allpage 账号上，所以没有绑定。要换到这里：先退出，用这个 {who} 账号登录，在「个人账号」按提示解绑它，再回到这个账号绑定。": "This {who} account is already linked to another Allpage account, so it was not linked here. To move it: sign out, sign in with this {who} account, unlink it under My account as the page tells you, then come back to this account and link it.",
   "你已经绑定了一个 {who} 账号。要换一个，请先解绑。": "You have already linked a {who} account. To use a different one, unlink it first.",
   "解绑后不能再用 {who} 登录，要用密码或邮件链接。其他设备都要重新登录，这台设备不用。登录连接的 AI 应用也要重新连接。": "After this you can no longer sign in with {who}. Use your password or an email link. Every other device has to sign in again, but not this one. AI apps you signed in to connect have to reconnect.",
-  "输入当前密码后，会去 {who} 选择账号，再回到这里。绑定后就能直接用它登录，原来的登录办法照常可用。": "Enter your current password, choose an account at {who}, and you'll come back here. You can then sign in with it directly. The ways you sign in now keep working.",
+  "输入 Allpage 的当前密码后，会去 {who} 选择账号，再回到这里。绑定后就能直接用它登录，原来的登录办法照常可用。": "Enter your current Allpage password, choose an account at {who}, and you'll come back here. You can then sign in with it directly. The ways you sign in now keep working.",
   "解绑前请先设置密码，不然以后可能进不了账号。我们会把设置密码的链接发到 {email}。": "Set a password before you unlink, so that you can still get into your account. We'll send a link to set it to {email}.",
   "绑定前请先设置密码，这样别人就算用了你已登录的设备，也不能绑上他自己的账号。我们会把设置密码的链接发到 {email}。": "Set a password before you link. That way, someone using a device you're signed in on can't link an account of their own. We'll send a link to set it to {email}.",
   // the first password, by a link to the sign-in address

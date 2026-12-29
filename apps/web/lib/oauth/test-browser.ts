@@ -30,15 +30,19 @@ export function online(mails: { to: string; text: string }[] = []) {
 const app = {
   login: () => import("../../app/(auth)/login/actions"), LoginPage: () => import("../../app/(auth)/login/page"),
   account: () => import("../../app/(admin)/settings/account/actions"), AccountPage: () => import("../../app/(admin)/settings/account/page"),
+  onboarding: () => import("../../app/onboarding/actions"), OnboardingPage: () => import("../../app/onboarding/page"),
   auth: () => import("../../app/api/auth/[...nextauth]/route"), firstLink: () => import("../../app/api/account/first-link/route"), tenant: () => import("../tenant"),
 };
 const pathOf = (url: URL) => url.pathname + url.search;
 
 export class Browser {
   jar = new Map<string, string>([["lang", "zh"]]);
+  /** When the browser throws a cookie away by itself. */
+  until = new Map<string, number>();
   constructor(readonly host = "localhost:3000") {}
   private headers() { return new Headers({ host: this.host, "x-forwarded-proto": "http", cookie: [...this.jar].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("; ") }); }
-  private keep(cookies: { name: string; value: string; maxAge?: number }[]) {
+  private keep(cookies: { name: string; value: string; maxAge?: number; expires?: Date | number }[]) {
+    for (const { name, maxAge, expires } of cookies) if (maxAge || expires) this.until.set(name, maxAge ? Date.now() + maxAge * 1000 : Number(expires));
     for (const { name, value, maxAge } of cookies) if (!value || maxAge === 0) this.jar.delete(name); else this.jar.set(name, value);
   }
 
@@ -110,6 +114,20 @@ export class Browser {
     const { value } = await this.run(() => POST(new NextRequest(`${SITE}/api/account/first-link`, { method: "POST", body: form({ ...hidden, password, confirm: password }) })));
     return value!.headers.get("location");
   }
+  /** "I already have an account", on the page that makes a space. */
+  async haveAccount(fields: Record<string, string> = {}): Promise<string> {
+    const { haveAccount } = await app.onboarding();
+    return pathOf((await this.run(() => haveAccount(form(fields)))).to!);
+  }
+  async skipCompany(next = ""): Promise<string> {
+    const { skipCompany } = await app.onboarding();
+    return pathOf((await this.run(() => skipCompany(form({ next })))).to!);
+  }
+  /** What the sign-up page says to them. */
+  async register(email: string, password: string): Promise<string | undefined> {
+    const { register } = await app.login();
+    return (await this.run(() => register(null, form({ email, password, confirm: password })))).value?.error;
+  }
   async mailLink(email: string, next = ""): Promise<string | undefined> {
     const { sendLink } = await app.login();
     const { to } = await this.run(() => sendLink(null, form({ email, next })));
@@ -119,9 +137,9 @@ export class Browser {
     const { currentUser } = await app.tenant();
     return (await this.run(() => currentUser())).value?.id ?? null;
   }
-  async page(which: "login" | "account", params: Record<string, string> = {}): Promise<{ html: string; to?: string }> {
-    const Page = which === "login" ? (await app.LoginPage()).default : (await app.AccountPage()).default;
-    const { value, to } = await this.run(() => Page({ searchParams: Promise.resolve(params) }));
+  async page(which: "login" | "account" | "onboarding", params: Record<string, string> = {}): Promise<{ html: string; to?: string }> {
+    const Page = (await { login: app.LoginPage, account: app.AccountPage, onboarding: app.OnboardingPage }[which]()).default as (p: { searchParams: Promise<never> }) => Promise<ReactNode>;
+    const { value, to } = await this.run(() => Page({ searchParams: Promise.resolve(params as never) }));
     return { html: value ? renderToStaticMarkup(createElement(AppRouterContext.Provider, { value: {} as never }, createElement(I18nProvider, { lang: this.jar.get("lang") as "zh" | "en", timeZone: "UTC", children: value as ReactNode }))) : "", to: to && pathOf(to) };
   }
 }

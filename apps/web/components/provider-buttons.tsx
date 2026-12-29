@@ -18,7 +18,7 @@ const LABEL: Record<Provider, string> = { google: "使用 Google 账号登录", 
 export function ProviderButtons({ providers, next, notice, t }: { providers: Provider[]; next: string; notice: string | null; t: T }) {
   return (
     <div className="mt-8">
-      {notice && <p role="alert" className="note-warn mb-6">{notice}</p>}
+      {notice && <p role="alert" className="note mb-6">{notice}</p>}
       <div className="space-y-3">
         {providers.map((by) => (
           <form key={by} action={continueWith}>

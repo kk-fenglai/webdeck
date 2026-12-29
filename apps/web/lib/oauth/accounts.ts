@@ -3,7 +3,8 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db, withTransaction, type Tx } from "@/lib/db";
 import { accounts, users } from "@/lib/db/schema";
-import { ALL, providerOf, PROVIDERS, type Identity, type Provider } from "./providers";
+import { UNUSED } from "@/lib/unused-account";
+import { ALL, providerOf, PROVIDERS, type Identity, type Link, type Provider } from "./providers";
 
 /** `in`: the id has an account now. Everything else is why not, and then nothing was written. */
 export type Entered = "in" | "no-email" | "other-way";
@@ -33,7 +34,7 @@ export async function enter(by: Provider, who: Identity): Promise<Entered> {
       }
       const [made] = await tx.insert(users).values({ email: who.email, name: who.name, emailVerified: who.proven ? new Date() : null }).onConflictDoNothing({ target: users.email }).returning();
       if (!made) continue;
-      await tx.insert(accounts).values(row(made.id, by, who));
+      await tx.insert(accounts).values({ ...row(made.id, by, who), session_state: UNUSED });
       return "in";
     }
     throw new Error("the address is neither free nor taken");
@@ -41,7 +42,7 @@ export async function enter(by: Provider, who: Identity): Promise<Entered> {
 }
 
 /** Someone who gave their password on the account page adds a provider. `version`: the sign-in they did it with, which a new password ends. */
-export async function bind(user: { user: string; version: number }, by: Provider, who: Identity): Promise<Bound> {
+export async function bind(user: Link, by: Provider, who: Identity): Promise<Bound> {
   return withTransaction(async (tx) => {
     const [u] = await tx.select({ id: users.id }).from(users).where(and(eq(users.id, user.user), eq(sql`coalesce(${users.sessionVersion}, 0)`, user.version))).for("update");
     if (!u) return "ended";
