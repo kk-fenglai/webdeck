@@ -19,7 +19,7 @@ import { ForgotForm, LinkForm, PasswordForm, RegisterForm, ResetForm } from "./f
 export async function generateMetadata() { return { title: (await getI18n()).t("登录") }; }
 
 type View = "password" | "register" | "link" | "forgot" | "reset" | "sent" | "resetSent";
-type SP = { sent?: string; error?: string; next?: string; mode?: string; pw?: string; token?: string; oauth?: string; by?: string };
+type SP = { sent?: string; error?: string; next?: string; mode?: string; pw?: string; token?: string; oauth?: string; by?: string; own?: string };
 
 const HEADS: Record<View, [label: string, title: string]> = {
   password: ["Allpage · 欢迎回来", "登录"],
@@ -37,8 +37,15 @@ const NOT_LET_IN: Record<Exclude<Refused, "taken" | "already">, string> = {
   cancelled: "你在 {who} 那边取消了，还没有登录。可以再试一次，也可以用邮箱登录。",
   failed: "用 {who} 登录没有完成。请再试一次，也可以用邮箱登录。",
   "no-email": "{who} 没有把你的邮箱告诉我们，所以不能用它建账号。请点「注册新账号」，用邮箱注册。",
-  "other-way": "这个邮箱已经有 Allpage 账号，但还没有绑定 {who}。请先用原来的办法登录：输入密码，或者点「用邮件链接登录」。登录后到「个人账号」的「登录与安全」绑定 {who}，以后就能直接用它登录。",
+  "other-way": "这个邮箱已经有 Allpage 账号，但这个 {who} 账号还不能打开它。请输入密码，点你以前用的那个按钮，或者点「用邮件链接登录」。登录后可以到「个人账号」绑定 {who}。",
   ended: "{who} 没有绑定：这台设备的登录已经失效。请重新登录，再到「个人账号」绑定。",
+};
+
+/** Why someone who said that they already have an account is here (app/onboarding/actions). */
+const OWN: Record<string, string> = {
+  removed: "刚才用 {who} 新建的空账号已经删掉。请用以前的办法登录，再到「个人账号」绑定 {who}，以后就能直接用它登录。",
+  left: "已经退出。请用以前的办法登录你原来的账号。",
+  gone: "这个新账号已经在另一个页面里删掉了。请登录你原来的账号，或者重新注册。",
 };
 
 function viewOf({ sent, mode }: SP): View {
@@ -60,7 +67,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   // the password was changed, and this device could not be signed in again
   const changed = sp.pw === "changed" ? t("密码已经改好，但这台设备没能重新登录。请用新密码登录。") : null;
   const by = ALL.find((p) => p === sp.by), why = Object.entries(NOT_LET_IN).find(([k]) => k === sp.oauth)?.[1];
-  const notLetIn = by && why ? t(why, { who: PROVIDERS[by].name }) : null;
+  const own = Object.entries(OWN).find(([k]) => k === sp.own)?.[1], says = why && by ? why : own && (by || !own.includes("{who}")) ? own : null;
+  const told = says ? t(says, { who: by ? PROVIDERS[by].name : "" }) : null;
   const providers = view === "password" || view === "register" || view === "link" ? offered(await headers()) : [];
   const bound = reset ? await boundTo(reset.id) : [];
   const [label, title] = HEADS[view];
@@ -76,7 +84,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             : view === "reset" ? t("为 {email} 设置新密码。保存后，其他设备都要重新登录，登录连接的 AI 应用也要重新连接。", { email: reset!.email })
             : view === "resetSent" ? t("打开邮箱里的「重设 Allpage 密码」邮件。如果这个邮箱有账号，里面有设置新密码的链接，{n} 分钟内有效，只能用一次。", { n: RESET_MINUTES })
             : t("发出去的方案，终于有回音了。客户一打开，你就知道他停在哪一页。")}</p>
-          {providers.length > 0 && <ProviderButtons t={t} providers={providers} next={next} notice={notLetIn} />}
+          {providers.length > 0 && <ProviderButtons t={t} providers={providers} next={next} notice={told} />}
           {view === "sent" ? (
             <p className="mt-5 text-[14px] leading-[1.55] text-muted">{t("打开邮箱里的「登录 Allpage」邮件，点击按钮即可进入。链接 24 小时内有效。")}{!canMail() && !process.env.VERCEL && <span className="mt-2 block text-muted">{t("（开发模式：未配置 RESEND_API_KEY，登录链接已打印在服务器控制台）")}</span>}</p>
           ) : view === "resetSent" ? (
@@ -90,7 +98,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           ) : view === "reset" ? (
             <ResetForm next={next} passwordMin={PASSWORD_MIN} token={token} email={reset!.email} tokens={tokens} bound={namesOf(bound)} goes={reset!.revokesAnyway} />
           ) : (
-            <PasswordForm next={next} passwordMin={PASSWORD_MIN} notice={changed ?? (providers.length ? null : notLetIn) ?? linkError} />
+            <PasswordForm next={next} passwordMin={PASSWORD_MIN} notice={changed ?? (providers.length ? null : told) ?? linkError} />
           )}
         </div>
       </div>

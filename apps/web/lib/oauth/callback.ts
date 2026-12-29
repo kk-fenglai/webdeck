@@ -5,26 +5,30 @@ import type { NextRequest } from "next/server";
 import { decode, encode } from "next-auth/jwt";
 import { loginUrl, safeNext } from "@/lib/next-path";
 import { bind, enter } from "./accounts";
-import { isOn, providerOf, PROVIDERS, round, type Provider, type Round } from "./providers";
+import { isOn, providerOf, PROVIDERS, round, type Link, type Provider, type Round } from "./providers";
 
 export const ACCOUNT_PAGE = "/settings/account";
 
-/**
- * Leave to add a provider to an account, given for a password on the account page. It counts for one trip only: it names the trip's
- * `state`, which Auth.js takes once and from the same browser.
- */
-export const LINK_COOKIE = "webdeck_link";
-export const LINK_SECONDS = 10 * 60;
-const digest = (state: string) => createHash("sha256").update(state).digest("base64url");
-export const linkLeave = (user: string, version: number, by: Provider, trip: URL) =>
-  encode({ token: { sub: user, version, by, trip: digest(trip.searchParams.get("state")!) }, secret: process.env.AUTH_SECRET!, salt: LINK_COOKIE, maxAge: LINK_SECONDS });
+/** Where adding a provider ends. */
+export const addedAt = (by: Provider) => `${ACCOUNT_PAGE}?${new URLSearchParams({ saved: "linked", by })}`;
 
-async function linkOf(req: NextRequest, by: Provider, signedIn: () => Promise<{ id: string } | null>): Promise<Round["link"]> {
-  const token = req.cookies.get(LINK_COOKIE)?.value, state = req.nextUrl.searchParams.get("state");
-  if (!token || !state) return null;
-  const leave = await decode({ token, secret: process.env.AUTH_SECRET!, salt: LINK_COOKIE }).catch(() => null);
-  if (!leave?.sub || leave.by !== by || leave.trip !== digest(state)) return null;
-  return (await signedIn())?.id === leave.sub ? { user: leave.sub, version: Number(leave.version) } : "ended";
+/**
+ * What a trip to a provider is for: signing in, or adding the provider to the account whose password was just given. It names the trip's
+ * `state`, which Auth.js takes once and from the same browser. Without it nobody is let in, so one that got lost never turns adding into signing in.
+ */
+export const TRIP_COOKIE = "webdeck_trip";
+/** Longer than Auth.js keeps a trip's `state` (15 minutes): bind.test.ts compares the two. */
+export const TRIP_SECONDS = 30 * 60;
+const digest = (state: string) => createHash("sha256").update(state).digest("base64url");
+export const tripFor = (by: Provider, page: URL, link: Link | null) =>
+  encode({ token: { by, trip: digest(page.searchParams.get("state")!), ...(link ? { sub: link.user, version: link.version } : {}) }, secret: process.env.AUTH_SECRET!, salt: TRIP_COOKIE, maxAge: TRIP_SECONDS });
+
+async function purposeOf(req: NextRequest, by: Provider, signedIn: () => Promise<{ id: string } | null>): Promise<Round["purpose"]> {
+  const token = req.cookies.get(TRIP_COOKIE)?.value, state = req.nextUrl.searchParams.get("state");
+  const trip = token && state ? await decode({ token, secret: process.env.AUTH_SECRET!, salt: TRIP_COOKIE }).catch(() => null) : null;
+  if (!trip || trip.by !== by || trip.trip !== digest(state!)) return "unknown";
+  if (!trip.sub) return "sign-in";
+  return (await signedIn())?.id === trip.sub ? { user: trip.sub, version: Number(trip.version) } : "ended";
 }
 
 /** The page someone was on their way to, which Auth.js keeps in a cookie. */
@@ -35,9 +39,9 @@ function nextOf(req: NextRequest): string {
 
 export type Refused = "down" | "cancelled" | "failed" | "no-email" | "other-way" | "ended" | "taken" | "already";
 /** Where the reason is read: the account page for someone who was adding a provider there, else the sign-in page. */
-function told({ by, next, link }: Round, why: Refused): string {
-  if (link === "ended" || why === "ended") return loginUrl(ACCOUNT_PAGE, { oauth: "ended", by });
-  if (link) return `${ACCOUNT_PAGE}?${new URLSearchParams({ link: why, by })}`;
+function told({ by, next, purpose }: Round, why: Refused): string {
+  if (purpose === "ended" || why === "ended") return loginUrl(ACCOUNT_PAGE, { oauth: "ended", by });
+  if (typeof purpose === "object" || (purpose === "unknown" && next === addedAt(by))) return `${ACCOUNT_PAGE}?${new URLSearchParams({ link: why, by })}`;
   // signing in the other way leads to where the provider is added, unless they were on their way to something
   return loginUrl(why === "other-way" && next === safeNext(null) ? ACCOUNT_PAGE : next, { oauth: why, by });
 }
@@ -47,7 +51,9 @@ export async function arrive(by: Provider, claims: unknown): Promise<true | stri
   const at = round.getStore();
   if (!at) throw new Error("not on the way back from a provider");
   const who = PROVIDERS[by].who(claims as JWTPayload);
-  const end = at.link === "ended" ? "ended" : at.link ? await bind(at.link, by, who) : await enter(by, who);
+  const { purpose } = at;
+  if (purpose === "unknown") return told(at, "failed");
+  const end = purpose === "ended" ? "ended" : purpose === "sign-in" ? await enter(by, who) : await bind(purpose, by, who);
   return end === "in" || told(at, end);
 }
 
@@ -57,7 +63,7 @@ export async function fromProvider(req: NextRequest, authJs: (req: NextRequest) 
   if (!by) return null;
   if (!isOn(by)) return new Response(null, { status: 404 });
   if (step !== "callback") return null;
-  const at: Round = { by, next: nextOf(req), link: await linkOf(req, by, signedIn), down: false };
+  const at: Round = { by, next: nextOf(req), purpose: await purposeOf(req, by, signedIn), down: false };
   const answer = await round.run(at, () => authJs(req));
   const to = URL.parse(answer.headers.get("location") ?? "", req.url);
   // Auth.js sends its own errors to its own pages, without the page someone was on their way to

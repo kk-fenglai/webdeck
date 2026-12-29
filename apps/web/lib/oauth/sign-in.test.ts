@@ -310,11 +310,12 @@ test("every reason is told in words, in both languages, and what the address say
     }
     assert.equal(seen.size, 6);
   }
-  // the names it gives are the ones people find on the pages
+  // the names it gives are the ones people find on the pages; the button they used is named without saying whose it is
   for (const lang of ["zh", "en"] as const) {
     browser.jar.set("lang", lang);
     const said = /role="alert"[^>]*>([^<]+)</.exec((await browser.page("login", { oauth: "other-way", by: "google" })).html)![1];
-    for (const name of ["用邮件链接登录", "个人账号", "登录与安全"]) assert.ok(said.includes(translate(lang, name)), `${lang} ${name}: ${said}`);
+    for (const name of ["用邮件链接登录", "个人账号"]) assert.ok(said.includes(translate(lang, name)), `${lang} ${name}: ${said}`);
+    assert.ok(said.includes(lang === "zh" ? "点你以前用的那个按钮" : "choose the button you used") && !said.includes("Microsoft"), said);
   }
   for (const params of [{ oauth: "<b>x", by: "google" }, { oauth: "toString", by: "google" }, { oauth: "down", by: "evil" }]) assert.doesNotMatch((await browser.page("login", params as never)).html, /role="alert"/);
 });
@@ -351,4 +352,30 @@ test("a provider's address answers nothing but what it should", async () => {
     assert.match(res.headers.get("location")!, /\/login\?oauth=failed&by=/);
   }
   await nothing(browser);
+});
+
+test("someone without a password who signs up again is told of the button they used, and not whose it is", async () => {
+  await new Browser().signIn("microsoft", PEOPLE.microsoft);
+  const said = await new Browser().register("lin@example.com", "new-password");
+  assert.ok(said?.includes("点你以前用的那个按钮") && said.includes("忘记密码"), said);
+  assert.doesNotMatch(said!, /Google|Microsoft/);
+});
+
+test("a wrong password says the same to everybody, and names the buttons that are there", async () => {
+  await person(); await new Browser().signIn("microsoft", { ...PEOPLE.microsoft, email: "wei@example.com" });
+  const { passwordLogin } = await import("../../app/(auth)/login/actions"), { form } = await import("../test-session");
+  const said = async (email: string, lang = "zh") => { const b = new Browser(); b.jar.set("lang", lang); const { value } = await b.run(() => passwordLogin(null, form({ email, password: "not-it" }))); return { error: value!.error, who: value!.who }; };
+  const mine = await said("lin@example.com");
+  assert.deepEqual(mine, { error: "邮箱或密码不正确。如果以前用 {who} 登录，请点上面的按钮。", who: "Google 或 Microsoft" });
+  for (const email of ["wei@example.com", "nobody@example.com"]) assert.deepEqual(await said(email), mine);
+  assert.equal((await said("lin@example.com", "en")).who, "Google or Microsoft");
+  const secret = process.env.GOOGLE_CLIENT_SECRET; delete process.env.GOOGLE_CLIENT_SECRET;
+  try { assert.equal((await said("lin@example.com")).who, "Microsoft"); } finally { process.env.GOOGLE_CLIENT_SECRET = secret; }
+});
+
+test("an account that is taken away while its owner comes back is not made again by half", async () => {
+  await db.execute(sql`create function away() returns trigger language plpgsql as 'begin delete from users where id = new.user_id; return null; end'`);
+  await db.execute(sql`create trigger away after insert on accounts for each row execute function away()`);
+  try { assert.equal(read((await quiet(async () => new Browser().signIn("google", PEOPLE.google)))).get("oauth"), "failed"); } finally { await db.execute(sql`drop function away cascade`); }
+  assert.deepEqual([await all(), await links()], [[], []]);
 });

@@ -49,7 +49,7 @@ const LINK_NOTES: Record<string, string> = {
   down: "现在连不上 {who}，没有绑定。请稍后再试。",
   cancelled: "你在 {who} 那边取消了，没有绑定。",
   failed: "没有绑定 {who}。请再试一次。",
-  taken: "这个 {who} 账号已经绑定在另一个 Allpage 账号上，所以没有绑定。",
+  taken: "这个 {who} 账号已经绑定在另一个 Allpage 账号上，所以没有绑定。要换到这里：先退出，用这个 {who} 账号登录，在「个人账号」按提示解绑它，再回到这个账号绑定。",
   already: "你已经绑定了一个 {who} 账号。要换一个，请先解绑。",
 };
 /** Notes that mean no change was asked for: shown inside the reopened dialog, not above the page. Once one waits to be confirmed there is no dialog. */
@@ -69,10 +69,12 @@ export default async function Account({ searchParams }: { searchParams: Promise<
   const pwError = sp.pw === "wait" ? waits : sp.pw === "wrong" ? t("当前密码不正确。") : sp.pw === "short" ? t("新密码至少 {n} 位。", { n: PASSWORD_MIN }) : sp.pw === "mismatch" ? t("两次输入的新密码不一致。") : null;
   const emailNote = sp.em === "wait" ? waits : sp.em && EMAIL_NOTES[sp.em] ? t(EMAIL_NOTES[sp.em]) : null;
   const linkBy = ALL.find((p) => p === sp.by), linkNote = linkBy && sp.link && LINK_NOTES[sp.link] ? t(LINK_NOTES[sp.link], { who: PROVIDERS[linkBy].name }) : null;
-  const linkError = sp.link === "wait" ? waits : sp.link === "wrong" ? t("当前密码不正确。") : null;
+  const linkError = sp.link === "wait" ? waits : sp.link === "wrong" ? t("Allpage 的当前密码不正确。") : null;
   const tested = testNote(sp.test, lang, t);
   const [tokens, apps] = await Promise.all([liveTokens(m.user.id), liveConnections(m.user.id)]), latest = latestUsed(apps);
   const bound = await boundTo(m.user.id), who = namesOf(bound), here = offered(await headers());
+  // only what is so now, whatever the address says
+  const linkDone = linkBy && sp.saved === (bound.includes(linkBy) ? "linked" : "unlinked") ? t(sp.saved === "linked" ? "已绑定 {who}。以后可以直接用它登录。" : "已解绑 {who}。不能再用它登录这个账号。", { who: PROVIDERS[linkBy].name }) : null;
   const channels = await db.select().from(notifyChannels).where(eq(notifyChannels.orgId, m.org.id));
   const emailOn = mailAlertsOn(channels, m.user.id);
   const myImages = await imagesThisMonth(m.org.id, m.user.id);
@@ -93,7 +95,7 @@ export default async function Account({ searchParams }: { searchParams: Promise<
     <InSpace space={space}>
       <div className="mx-auto max-w-[720px]">
         <PageHeader title={t("个人账号")} eyebrow={m.user.email}>{t("你的资料、登录方式、界面语言和提醒。")}</PageHeader>
-        {sp.saved && <p className="mb-6 note">{t("已保存。")}</p>}
+        {sp.saved && <p className="mb-6 note">{linkDone ?? t("已保存。")}</p>}
         {error && !notAdded && <p className="mb-6 note-warn">{sentence(lang, error)}</p>}
         {emailNote && !emailFailed && <p className="mb-6 note">{emailNote}</p>}
         {linkNote && <p role="alert" className="mb-6 note-warn">{linkNote}</p>}
@@ -184,9 +186,9 @@ export default async function Account({ searchParams }: { searchParams: Promise<
                       <input type="hidden" name="by" value={p} />
                       <p className="text-[13px] leading-[1.5] text-muted">{on
                         ? t("解绑后不能再用 {who} 登录，要用密码或邮件链接。其他设备都要重新登录，这台设备不用。登录连接的 AI 应用也要重新连接。", { who: name })
-                        : t("输入当前密码后，会去 {who} 选择账号，再回到这里。绑定后就能直接用它登录，原来的登录办法照常可用。", { who: name })}</p>
+                        : t("输入 Allpage 的当前密码后，会去 {who} 选择账号，再回到这里。绑定后就能直接用它登录，原来的登录办法照常可用。", { who: name })}</p>
                       {linkError && <p className="note-warn">{linkError}</p>}
-                      <Field label={t("当前密码")}><input name="current" type="password" className="input" autoComplete="current-password" required autoFocus /></Field>
+                      <Field label={t("Allpage 的当前密码")}><input name="current" type="password" className="input" autoComplete="current-password" required autoFocus /></Field>
                       <div className="flex justify-end"><button className="btn-primary h-10" type="submit">{title}</button></div>
                     </form>
                   ) : (

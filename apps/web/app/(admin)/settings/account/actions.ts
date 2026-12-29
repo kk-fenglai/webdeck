@@ -17,7 +17,7 @@ import { profileFields } from "@/lib/form-fields";
 import { isEdits, saveForm, toWrite } from "@/lib/save-form";
 import { errorQuery, msg } from "@/lib/i18n/errors";
 import { loginUrl } from "@/lib/next-path";
-import { LINK_COOKIE, LINK_SECONDS, linkLeave } from "@/lib/oauth/callback";
+import { addedAt } from "@/lib/oauth/callback";
 import { ALL, offered, PROVIDERS } from "@/lib/oauth/providers";
 import { appUrl } from "@/lib/urls";
 import { hashUserPassword, verifyUserPassword, PASSWORD_MIN } from "@/lib/password";
@@ -105,9 +105,8 @@ export async function bindProvider(formData: FormData) {
   if (!by) redirect(PAGE);
   const current = await currentPassword(m, String(formData.get("current") ?? ""));
   if ("refused" in current) redirect(`${PAGE}?link=${current.refused}&by=${by}`);
-  const page = await toProvider(by, `${PAGE}?saved=provider`);
+  const page = await toProvider(by, addedAt(by), { user: m.user.id, version: current.version });
   if (!page) redirect(`${PAGE}?link=down&by=${by}`);
-  (await cookies()).set(LINK_COOKIE, await linkLeave(m.user.id, current.version, by, page), { path: "/api/auth", maxAge: LINK_SECONDS, sameSite: "lax", httpOnly: true, secure: page.searchParams.get("redirect_uri")?.startsWith("https:") });
   redirect(page.href);
 }
 
@@ -128,7 +127,7 @@ export async function unbindProvider(formData: FormData) {
     redirect(loginUrl(PAGE));
   }
   revalidatePath(PAGE);
-  redirect(`${PAGE}?saved=provider`);
+  redirect(`${PAGE}?saved=unlinked&by=${by}`);
 }
 
 /** Mails the link that sets an account's first password to its sign-in address. What to say about the mail. */

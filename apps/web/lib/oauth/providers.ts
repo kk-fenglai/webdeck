@@ -59,8 +59,10 @@ export const isOn = (by: Provider): boolean => Object.values(PROVIDERS[by].env()
 /** The provider a form names, if people can sign in with it here. Only at the site's own address: a provider sends nobody back to another. */
 export const offered = (headers: Headers): Provider[] => (atOwnAddress(headers) ? ALL.filter(isOn) : []);
 
-/** One return from a provider, while it is being answered. `link`: whose account it is to be added to, `ended` when they are no longer signed in. */
-export type Round = { by: Provider; next: string; link: { user: string; version: number } | "ended" | null; down: boolean };
+/** Whose account a provider is to be added to, and the sign-in they asked for it with. */
+export type Link = { user: string; version: number };
+/** One return from a provider, while it is being answered. `purpose`: `ended` when who was adding it is no longer signed in, `unknown` when nothing says what the trip was for. */
+export type Round = { by: Provider; next: string; purpose: "sign-in" | Link | "ended" | "unknown"; down: boolean };
 export const round = new AsyncLocalStorage<Round>();
 
 const ANSWER_WITHIN_MS = 5_000;

@@ -14,7 +14,7 @@ type Props = { next: string; passwordMin: number };
 export function PasswordForm({ next, passwordMin, notice }: Props & { notice: string | null }) {
   const t = useT();
   const [state, action, pending] = useActionState(passwordLogin, null);
-  const error = state ? t(state.error, { n: passwordMin }) : notice;
+  const error = state ? t(state.error, { n: passwordMin, who: state.who ?? "" }) : notice;
   return (
     <form action={action} className="mt-8 space-y-6">
       <input type="hidden" name="next" value={next} />
