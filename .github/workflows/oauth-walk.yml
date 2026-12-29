@@ -1,0 +1,103 @@
+# Temporary: signing in with Google and Microsoft (feat/oauth-login). This branch is never merged. No secrets, no real provider, no artifact.
+name: oauth-walk
+on:
+  push:
+    branches: [walk/oauth-login]
+permissions:
+  contents: read
+concurrency:
+  group: oauth-walk
+  cancel-in-progress: true
+env:
+  TZ: UTC
+  NEXT_TELEMETRY_DISABLED: 1
+  TEST_POSTGRES_URL: postgres://test:test@127.0.0.1:5432/test
+jobs:
+  suite:
+    if: ${{ !contains(github.event.head_commit.message, '[no-suite]') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix: { with: [alone, 103, 142, 145, 146], part: [checks, tests] }
+    services: &postgres
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: test, POSTGRES_PASSWORD: test, POSTGRES_DB: test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U test" --health-interval 2s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: true, fetch-depth: 0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - run: |
+          git config user.name walk && git config user.email walk@example.com
+          case ${{ matrix.with }} in
+            alone) ;;
+            *) git fetch -q origin pull/${{ matrix.with }}/head && git log --oneline -1 FETCH_HEAD
+               git merge -q --no-edit FETCH_HEAD || { git diff --name-only --diff-filter=U; python3 scripts/oauth-walk/join.py && git add -A && git commit -qm joined; } ;;
+          esac
+          rm -rf scripts/oauth-walk .github/workflows/oauth-walk.yml && git add -A
+      - id: install
+        run: npm ci --no-audit --no-fund
+      - run: npm run lint:rules -w web
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.part == 'checks' }}
+      - run: (cd apps/web && npx next typegen) && npm run typecheck -w web
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.part == 'checks' }}
+      - run: node scripts/ci-tests.mjs
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.part == 'tests' }}
+  parts:
+    if: ${{ !contains(github.event.head_commit.message, '[no-parts]') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: { shard: [old, "0 6", "1 6", "2 6", "3 6", "4 6", "5 6"] }
+    services: *postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - run: node scripts/oauth-walk/mutate.mjs ${{ matrix.shard }}
+  walk:
+    if: ${{ !contains(github.event.head_commit.message, '[no-walk]') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    services: *postgres
+    env:
+      DATABASE_URL: postgres://test:test@127.0.0.1:5432/test
+      AUTH_SECRET: only-for-this-test
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      WEBDECK_AI_MOCK: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - run: npm ci --no-audit --no-fund
+      - name: browser, database and build
+        run: |
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
+          (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
+          (node packages/deck/scripts/gen-runtime.mjs && cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
+          wait $browser || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+      - name: servers
+        run: |
+          TSX_TSCONFIG_PATH=$PWD/apps/web/tsconfig.json nohup node --import tsx scripts/oauth-walk/provider.mts > "$RUNNER_TEMP/provider.txt" 2>&1 &
+          (cd apps/web && AUTH_URL=http://localhost:3000 GOOGLE_CLIENT_ID=google-client GOOGLE_CLIENT_SECRET=google-secret MICROSOFT_CLIENT_ID=microsoft-client MICROSOFT_CLIENT_SECRET=microsoft-secret NODE_OPTIONS="--import $GITHUB_WORKSPACE/scripts/oauth-walk/preload.mjs" nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
+          (cd apps/web && AUTH_URL=http://localhost:3001 nohup npx next start -p 3001 > "$RUNNER_TEMP/next-off.txt" 2>&1 &)
+          TSX_TSCONFIG_PATH=$PWD/apps/web/tsconfig.json node --import tsx scripts/oauth-walk/seed.mts
+          for p in 3000 3001; do curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:$p/login; done
+      - name: the walk
+        run: |
+          export TSX_TSCONFIG_PATH=$PWD/apps/web/tsconfig.json SITE_LOG="$RUNNER_TEMP/next.txt"
+          for c in zh-desktop zh-phone en-desktop en-phone; do (timeout 300 node --import tsx scripts/oauth-walk/walk.mts $c > "$RUNNER_TEMP/walk-$c.txt" 2>&1; echo "exit $?" >> "$RUNNER_TEMP/walk-$c.txt") & done
+          wait
+          cat "$RUNNER_TEMP"/walk-*.txt
+          [ "$(cat "$RUNNER_TEMP"/walk-*.txt | grep -c '^exit 0$')" = 4 ]
+      - name: server logs
+        if: always()
+        run: for f in next next-off provider; do echo "== $f"; tail -n 25 "$RUNNER_TEMP/$f.txt" | cut -c1-400; done || true
