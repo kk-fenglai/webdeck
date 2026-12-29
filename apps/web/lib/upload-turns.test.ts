@@ -61,7 +61,9 @@ beforeEach(async () => {
     return q;
   });
 });
-afterEach(() => { mock.restoreAll(); });
+/** Lets go of what a failed test still holds, so that the next one finds nobody in line. */
+let letGo: (() => void)[] = [];
+afterEach(() => { mock.restoreAll(); for (const end of letGo) end(); letGo = []; });
 
 const put = async () => { const key = newKey("org", "prices.csv"); await db.insert(blobs).values({ key, mime: "text/csv", data: Buffer.from("Model,Price\nK-200,1180\n").toString("base64"), size: 23 }); return key; };
 const post = (path: string, body: unknown, headers = {}) => new NextRequest(`http://localhost:3000${path}`, { method: "POST", headers, body: JSON.stringify(body) });
@@ -90,9 +92,20 @@ const line = () => globalThis.__webdeck_reading!;
 /** Someone else's file is being read, until `end`. */
 function othersRead() {
   line().busy = true;
-  return { end() { const next = line().waiting.shift(); if (next) next(); else line().busy = false; } };
+  let over = false;
+  const end = () => { if (over) return; over = true; const next = line().waiting.shift(); if (next) next(); else line().busy = false; };
+  letGo.push(end);
+  return { end };
 }
 async function until(what: () => boolean) { for (const from = performance.now(); performance.now() - from < 20_000; ) { if (what()) return; await breath(); } assert.fail("it never came to that"); }
+/** The answer, or a failure when none comes. */
+async function soon(answer: Promise<Answer>): Promise<Answer> {
+  let got: Answer | undefined, failed: unknown;
+  answer.then((a) => { got = a; }, (e) => { failed = e; });
+  await until(() => !!got || !!failed);
+  if (!got) throw failed;
+  return got;
+}
 const waiting = () => until(() => line().waiting.length === 1);
 /** Someone else's file is in the connector's own line, until `end`. */
 async function othersSent() {
@@ -100,6 +113,7 @@ async function othersSent() {
   let end = () => {};
   const done = reading(() => new Promise<void>((r) => { end = r; }));
   await breath();
+  letGo.push(() => end());
   return { end() { end(); return done; } };
 }
 /** A file has begun to wait in the connector's own line, which it may for `ms`. */
@@ -116,7 +130,7 @@ for (const [where, send] of Object.entries(STORED)) {
       // the clock moves without its timers, as when the server was busy: whoever's turn it is looks at the time again
       now += wait;
       others.end();
-      const { status: got, said } = await answer;
+      const { status: got, said } = await soon(answer);
       assert.equal(got, status, said);
       if (status === 503) assert.match(said, BUSY);
     }
@@ -132,7 +146,7 @@ for (const [where, send] of Object.entries(STORED)) {
       await waiting();
       pass(wait);
       others.end();
-      assert.equal((await answer).status, status);
+      assert.equal((await soon(answer)).status, status);
     }
   });
 
@@ -152,7 +166,7 @@ test("a file sent to the connector that took 60 seconds to arrive is read when n
   const answer = sent(60 * S);
   await waiting();
   pass(1);
-  const { status, said } = await answer;
+  const { status, said } = await soon(answer);
   others.end();
   assert.equal(status, 503);
   assert.match(said, BUSY);
@@ -168,7 +182,7 @@ test("a file that is still on its way to the connector after 60 seconds is told 
   await inLine(60 * S);
   pass(30 * S);
   await others.end();
-  const { status, said } = await answer;
+  const { status, said } = await soon(answer);
   assert.equal(status, 503);
   assert.match(said, BUSY);
 });
@@ -181,13 +195,13 @@ for (const [how, limit] of [["sent", 60 * S], ["stored", 150 * S]] as const) tes
     await inLine(limit);
     pass(wait);
     if (status === 503) {
-      const { status: got, said } = await answer; // and nobody has let go of the line
+      const { status: got, said } = await soon(answer); // and nobody has let go of the line
       assert.equal(got, 503);
       assert.match(said, BUSY);
       assert.deepEqual(await kept(), before);
     }
     await others.end();
-    if (status === 200) assert.equal((await answer).status, 200);
+    if (status === 200) assert.equal((await soon(answer)).status, 200);
   }
   assert.equal((await sent()).status, 200, "the line goes on without the one that left");
 });
