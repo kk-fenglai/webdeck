@@ -9,7 +9,7 @@ import type { Provider } from "@/lib/oauth/providers";
  */
 export function ProviderMark({ by }: { by: Provider }) {
   // eslint-disable-next-line @next/next/no-img-element
-  return <span aria-hidden className="grid size-5 shrink-0 place-items-center overflow-hidden"><img src={by === "google" ? "/sign-in/google.png" : "/sign-in/microsoft.svg"} alt="" className={by === "google" ? "size-10 max-w-none" : "size-5"} /></span>;
+  return <span aria-hidden className="flex size-5 shrink-0 items-center justify-center overflow-hidden"><img src={by === "google" ? "/sign-in/google.png" : "/sign-in/microsoft.svg"} alt="" className={by === "google" ? "size-10 max-w-none shrink-0" : "size-5"} /></span>;
 }
 
 const LABEL: Record<Provider, string> = { google: "使用 Google 账号登录", microsoft: "使用 Microsoft 账号登录" };

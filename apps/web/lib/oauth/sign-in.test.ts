@@ -9,6 +9,7 @@ import { sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { db } from "../db";
 import { accounts, invites, members, orgs, rateLimits, users, verificationTokens } from "../db/schema";
+import { translate } from "../i18n/core";
 import { hashUserPassword } from "../password";
 import { agrees, asked, cancels, COMPANY, instead, issuerOf, PERSONAL, type Name, type Person, type Wrong } from "./test-provider";
 import { Browser, online, read, SITE, VARIABLES } from "./test-browser";
@@ -309,9 +310,12 @@ test("every reason is told in words, in both languages, and what the address say
     }
     assert.equal(seen.size, 6);
   }
-  browser.jar.set("lang", "zh");
-  const { html } = await browser.page("login", { oauth: "other-way", by: "google" });
-  for (const part of ["输入密码", "用邮件链接登录", "个人账号", "登录与安全"]) assert.ok(html.includes(part), part);
+  // the names it gives are the ones people find on the pages
+  for (const lang of ["zh", "en"] as const) {
+    browser.jar.set("lang", lang);
+    const said = /role="alert"[^>]*>([^<]+)</.exec((await browser.page("login", { oauth: "other-way", by: "google" })).html)![1];
+    for (const name of ["用邮件链接登录", "个人账号", "登录与安全"]) assert.ok(said.includes(translate(lang, name)), `${lang} ${name}: ${said}`);
+  }
   for (const params of [{ oauth: "<b>x", by: "google" }, { oauth: "toString", by: "google" }, { oauth: "down", by: "evil" }]) assert.doesNotMatch((await browser.page("login", params as never)).html, /role="alert"/);
 });
 
