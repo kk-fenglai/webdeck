@@ -1,0 +1,120 @@
+# Temporary: handing over files without a token (feat/tokenless-upload). This branch is never merged. No secrets, no real AI, no artifact.
+name: files-walk
+on:
+  push:
+    branches: [walk/tokenless-upload]
+permissions:
+  contents: read
+concurrency:
+  group: files-walk
+  cancel-in-progress: true
+env:
+  TZ: UTC
+  NEXT_TELEMETRY_DISABLED: 1
+  TEST_POSTGRES_URL: postgres://test:test@127.0.0.1:5432/test
+  FEATURE: 19e6f56d46b1ddbee7f560063ee0cfe431281081
+  MAIN: bec1c5aee2e8ab354a59ece40e38fff28122686b
+jobs:
+  suite:
+    if: ${{ !contains(github.event.head_commit.message, '[no-suite]') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 16
+    strategy:
+      fail-fast: false
+      matrix: { with: [alone, 103, 148], part: [checks, tests] }
+    services: &postgres
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: test, POSTGRES_PASSWORD: test, POSTGRES_DB: test }
+        ports: ["5432:5432"]
+        options: --health-cmd "pg_isready -U test" --health-interval 2s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: true, fetch-depth: 0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - run: |
+          git config user.name walk && git config user.email walk@example.com
+          cp scripts/files-walk/join148.py /tmp/
+          case ${{ matrix.with }} in
+            103) git rm -rq scripts/files-walk .github/workflows/files-walk.yml && git commit -qm "without the walk" ;; # this branch is the merge with it
+            alone) git checkout -q --detach $FEATURE ;;
+            148) git checkout -q --detach $FEATURE; git fetch -q origin pull/148/head && git log --oneline -1 FETCH_HEAD
+                 git merge -q --no-edit FETCH_HEAD || { git diff --name-only --diff-filter=U; python3 /tmp/join148.py && git add -A && git commit -qm joined; } ;;
+          esac
+          git log --oneline -3; git status --short
+      - id: install
+        run: npm ci --no-audit --no-fund
+      - run: npm run lint:rules -w web
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.part == 'checks' }}
+      - run: (cd apps/web && npx next typegen) && npm run typecheck -w web && npx tsc -p packages/deck --lib es2022,dom
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.part == 'checks' }}
+      - name: build
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.part == 'checks' }}
+        run: |
+          node packages/deck/scripts/gen-runtime.mjs
+          [ -f apps/web/scripts/build-reader.mjs ] && node apps/web/scripts/build-reader.mjs
+          (cd apps/web && npx next build) > "$RUNNER_TEMP/build.txt" 2>&1 || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
+          grep -E "connect/files" "$RUNNER_TEMP/build.txt"
+          [ ! -f apps/web/scripts/check-reader.mjs ] || npm run check:reader -w web
+        env: { DATABASE_URL: "postgres://build:build@127.0.0.1:1/none", SKIP_MIGRATE: 1 }
+      - name: tests
+        if: ${{ !cancelled() && steps.install.outcome == 'success' && matrix.part == 'tests' }}
+        run: |
+          if [ ${{ matrix.with }} = 148 ]; then
+            TSX_TSCONFIG_PATH=apps/web/tsconfig.json node --no-wasm-code-gc --import tsx --test "apps/web/lib/connect/*.test.ts" "apps/web/lib/oauth/*.test.ts" apps/web/lib/unused-account.test.ts apps/web/lib/lost-update.test.ts apps/web/lib/next-path.test.ts "apps/web/lib/i18n/*.test.ts"; exit $?
+          fi
+          node scripts/ci-tests.mjs & main=$!
+          for i in $(seq 60); do sleep 10; kill -0 $main 2>/dev/null || { wait $main; exit $?; }; done
+          echo "STILL RUNNING after ten minutes"; ps -eo pid,ppid,etimes,stat,args | grep -E "node|npm" | cut -c1-260; exit 1
+  parts:
+    if: ${{ !contains(github.event.head_commit.message, '[no-parts]') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix: { shard: [old, "0 6", "1 6", "2 6", "3 6", "4 6", "5 6"] }
+    services: *postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - run: cp scripts/files-walk/mutate.mjs /tmp/ && git checkout -q --detach $FEATURE && npm ci --no-audit --no-fund
+      - run: node /tmp/mutate.mjs ${{ matrix.shard }}
+  walk:
+    if: ${{ !contains(github.event.head_commit.message, '[no-walk]') }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    services: *postgres
+    env:
+      DATABASE_URL: postgres://test:test@127.0.0.1:5432/test
+      AUTH_SECRET: only-for-this-test
+      AUTH_URL: http://localhost:3000
+      NEXT_PUBLIC_APP_URL: http://localhost:3000
+      WEBDECK_AI_MOCK: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - run: cp -r scripts/files-walk /tmp/files-walk && git checkout -q --detach $FEATURE && cp -r /tmp/files-walk scripts/ && npm ci --no-audit --no-fund
+      - name: browser, database and build
+        run: |
+          (sudo apt-get install -y -q fonts-noto-cjk && node node_modules/playwright-core/cli.js install --with-deps --no-progress chromium) > "$RUNNER_TEMP/browser.txt" 2>&1 & browser=$!
+          (cd apps/web && npx drizzle-kit migrate > "$RUNNER_TEMP/migrate.txt" 2>&1) || { tail -20 "$RUNNER_TEMP/migrate.txt"; exit 1; }
+          (node packages/deck/scripts/gen-runtime.mjs && cd apps/web && npx next build > "$RUNNER_TEMP/build.txt" 2>&1) || { tail -40 "$RUNNER_TEMP/build.txt"; exit 1; }
+          wait $browser || { tail -20 "$RUNNER_TEMP/browser.txt"; exit 1; }
+      - name: the walk
+        run: |
+          (cd apps/web && nohup npx next start -p 3000 > "$RUNNER_TEMP/next.txt" 2>&1 &)
+          export TSX_TSCONFIG_PATH=$PWD/apps/web/tsconfig.json
+          node --import tsx scripts/files-walk/seed.mts
+          curl -s -o /dev/null --fail --retry 30 --retry-connrefused --retry-delay 1 --max-time 60 http://localhost:3000/login
+          for c in zh-desktop zh-phone en-desktop en-phone; do (timeout 400 node --import tsx scripts/files-walk/walk.mts $c > "$RUNNER_TEMP/walk-$c.txt" 2>&1; echo "exit $?" >> "$RUNNER_TEMP/walk-$c.txt") & done
+          wait $(jobs -p)
+          cat "$RUNNER_TEMP"/walk-*.txt
+          [ "$(cat "$RUNNER_TEMP"/walk-*.txt | grep -c '^exit 0$')" = 4 ]
+      - name: server log
+        if: always()
+        run: tail -n 40 "$RUNNER_TEMP/next.txt" | cut -c1-400
