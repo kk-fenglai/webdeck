@@ -36,7 +36,15 @@ for (const r of ["slides/[id]/files", "knowledge"]) without(`${r} keeps a record
 // the way it was before the last moment was counted, with the new test
 const OLD = "c23c79b5", NEW = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 const swap = (to) => execFileSync("git", ["checkout", "-q", to, "--", "apps/web/lib/extract", "apps/web/lib/connector", "apps/web/lib/uploads.ts", "apps/web/lib/storage.ts", "apps/web/lib/ai/vision.ts", "apps/web/app/api"]);
-swap(OLD); const old = run(TURNS); swap(NEW);
+swap(OLD);
+  // its line was in apart.ts, so the clock of the test has to hold there too
+  const mine = readFileSync(TURNS[0], "utf8"), clocked = mine.replace("extract[\\\\/]turn|route", "extract[\\\\/](?:turn|apart)|route");
+  if (clocked === mine) throw new Error("the clock was not found");
+  writeFileSync(TURNS[0], clocked);
+  const r = spawnSync("node", ["--no-wasm-code-gc", "--import", "tsx", "--test-force-exit", "--test", ...TURNS], { env, encoding: "utf8", maxBuffer: 1 << 28 });
+  console.log(r.stdout.slice(r.stdout.indexOf("failing tests")).split("\n").filter((l) => /^✖|Error \[|^  \S+ !== |upload-turns\.test\.ts:\d+:\d+\)|input did not match/.test(l)).join("\n"));
+  const old = { ok: r.status === 0, failed: [] };
+  writeFileSync(TURNS[0], mine); swap(NEW);
 say("the code before", !old.ok, old.failed);
 }
 console.log(wrong ? `${wrong} WRONG` : "every one of them was noticed");

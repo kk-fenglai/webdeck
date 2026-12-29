@@ -21,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [proof refused, proof before] # the others passed in run 52416415681
+        part: [proof before] # the others passed in runs 52416415681 and 52417630986
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     env:
