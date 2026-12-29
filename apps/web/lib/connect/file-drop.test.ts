@@ -45,14 +45,15 @@ test("when no answer came, the page looks for the file, and never says that it w
     await tab.attach("a.docx");
     await until(tab, lang === "en" ? /Files received: 1/ : /收到 1 个文件/);
 
-    for (const reply of ["the answer is lost", "the host gives up"] as const) {
+    const none: [string, Reply][] = [["lost", "the answer is lost"], ["host", "the host gives up"], ["host in its own words", { status: 504, error: { code: "504", message: "timed out" } }], ["site", { status: 500, error: msg("upload.unsure") }]];
+    for (const [name, reply] of none) {
       replies.push(reply);
-      await tab.attach(`${reply}.docx`);
+      await tab.attach(`${name}.docx`);
       await until(tab, lang === "en" ? /we can't tell whether this file arrived.*isn't there yet/ : /不确定有没有收到这个文件.*还没有找到/);
       assert.doesNotMatch(tab.text(), NOT_TAKEN);
-      has.push({ name: `${reply}.docx`, key: `k/${reply}.docx` });
+      has.push({ name: `${name}.docx`, key: `k/${name}.docx` });
       await tab.press(lang === "en" ? "Check again" : "再看一次");
-      await until(tab, lang === "en" ? /Files received: [23]/ : /收到 [23] 个文件/);
+      await until(tab, lang === "en" ? /Files received: [2-5]/ : /收到 [2-5] 个文件/);
       assert.doesNotMatch(tab.text(), /can't tell|不确定/);
     }
 
