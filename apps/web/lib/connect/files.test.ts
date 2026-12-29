@@ -132,7 +132,7 @@ test("a Word file and an Excel file sent with the commands an app is given, and 
 
   await db.insert(decks).values({ id: "d", orgId: "a", ownerId: "lin", title: "t" });
   const { POST: attach } = await import("../../app/api/slides/[id]/files/route");
-  const byWebsite = [];
+  const byWebsite: Awaited<ReturnType<typeof rows>> = [];
   for (const [name, data, mime] of [["报告.docx", WORD, ""], ["prices.xlsx", TABLE, type]] as const) {
     const key = await stored("lin", name, data, mime);
     const { value } = await actAs("lin", () => attach(new NextRequest(`${SITE}/api/slides/d/files`, { method: "POST", body: JSON.stringify({ key }) }), { params: Promise.resolve({ id: "d" }) }));
