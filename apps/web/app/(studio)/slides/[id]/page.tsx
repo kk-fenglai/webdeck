@@ -8,7 +8,7 @@ import { accessFor, levelFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
 import { watermarkFor } from "@/lib/slides/watermark";
 import { internalColumnsOf } from "@/lib/slides/internal-choice";
-import { publishSlides, revokeSlidesLink } from "@/app/(admin)/slides/actions";
+import { publishSlides, revokeSlidesLink, saveSlidesLink } from "@/app/(admin)/slides/actions";
 import { PublishPanel } from "./publish-panel";
 import { AnalyticsPanel } from "./analytics-panel";
 import { TranslationsPanel } from "./translations-panel";
@@ -82,7 +82,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
   const [liveVersion] = canEdit && live
     ? await db.select({ markdown: deckVersions.markdown, html: deckVersions.html, data: deckVersions.data }).from(deckVersions).where(eq(deckVersions.id, live.versionId)).limit(1)
     : [];
-  const outdated = !!liveVersion && liveIsOutdated({ title: deck.title, theme: parseTheme(deck.theme), markdown: deck.markdown, data }, liveVersion);
+  const outdated = !!liveVersion && liveIsOutdated({ kind: "slides", title: deck.title, theme: parseTheme(deck.theme), customerName: deck.customerName, brand: m.org.brand, markdown: deck.markdown, data }, liveVersion);
   // a version kept beside the draft can be newer than the one the draft came from
   const current = versions.find((v) => v.id === deck.currentVersionId) ?? versions[0];
 
@@ -115,7 +115,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
       lock={lock}
       slots={canEdit ? {
         publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={slidePlaceholders(deck.markdown, data)} languages={outdatedLangs(translations, deck.markdown, live ? langPages.map((p) => p.lang) : [])} published={initialQuery.published}
-          actions={{ publish: publishSlides.bind(null, deck.id, publishMark(deck.markdown, data)), revoke: revokeSlidesLink }} canManage={access.level === "manage"} />,
+          actions={{ publish: publishSlides.bind(null, deck.id, publishMark(deck.markdown, data)), save: saveSlidesLink.bind(null, deck.id), revoke: revokeSlidesLink }} canManage={access.level === "manage"} />,
         analytics: <AnalyticsPanel deck={deck} pub={pub ?? null} slideTitles={titled?.slideTitles ?? []} />,
         languages: <TranslationsPanel deck={deck} pub={pub ?? null} translations={translations} pages={langPages} liveMarkdown={liveVersion?.markdown ?? null}
           msg={{ done: initialQuery.done, untranslated: initialQuery.untranslated, error: initialQuery.tab === "languages" ? errorInUrl(initialQuery.error) : null }} />,

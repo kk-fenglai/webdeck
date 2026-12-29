@@ -21,7 +21,7 @@ import { requireLevel } from "@/lib/slides/permissions";
 import { UserError } from "@/lib/errors";
 import type { Action } from "@/lib/slides/permissions-core";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
-import { publishFromForm } from "@/lib/slides/publish-form";
+import { publishFromForm, saveLinkFromForm } from "@/lib/slides/publish-form";
 import { saveInfo } from "@/lib/slides/info-form";
 import type { Edits, FormSaved } from "@/lib/form-edits";
 import { pageInfoFields } from "@/lib/form-fields";
@@ -115,6 +115,14 @@ export async function publishPage(id: string, timeZone: string, edits: Edits): P
   return answerForm(async () => {
     const { m, deck } = await page(id, "edit");
     return publishFromForm(m, deck, edits, timeZone);
+  });
+}
+
+/** Saves who can open the link and until when (可管理 only), without publishing. `timeZone` as in publishPage. */
+export async function savePageLink(id: string, timeZone: string, edits: Edits): Promise<FormSaved> {
+  return answerForm(async () => {
+    const { m, deck } = await page(id, "manage");
+    return saveLinkFromForm(m, deck, edits, timeZone);
   });
 }
 

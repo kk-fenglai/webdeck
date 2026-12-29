@@ -65,6 +65,7 @@ export const ERRORS = {
 
   // publishing and sharing
   "publish.external": { zh: "公司或部门空间不允许对外分享", en: "External sharing is turned off for the company or department space" },
+  "link.revoked": { zh: "链接已撤回", en: "Link revoked" },
   "publish.forbidden": { zh: "没有发布的权限", en: "You don't have permission to publish" },
   "publish.manage": { zh: "只有可管理的人能生成对外链接", en: "Only people who can manage this report can create a public link" },
   "share.collaborator": { zh: "协作者无效", en: "Invalid collaborator" },

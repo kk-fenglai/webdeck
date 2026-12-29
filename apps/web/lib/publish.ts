@@ -152,6 +152,20 @@ export async function createPageVersion(deck: Deck, html: string, userId: string
 
 export type PublishSettings = { password?: string | null; clearPassword?: boolean; expiresAt?: Date | null; requireEmail?: boolean };
 
+async function settingsPatch(settings: PublishSettings): Promise<Partial<typeof publications.$inferInsert>> {
+  return {
+    ...(settings.clearPassword ? { passwordHash: null } : settings.password ? { passwordHash: await hashPassword(settings.password) } : {}),
+    ...(settings.expiresAt !== undefined ? { expiresAt: settings.expiresAt } : {}),
+    ...(settings.requireEmail !== undefined ? { requireEmail: settings.requireEmail } : {}),
+  };
+}
+
+/** Changes who can open a link and until when; what it shows stays. */
+export async function updateLinkSettings(publicationId: string, settings: PublishSettings, exec: DbExecutor) {
+  const [pub] = await exec.update(publications).set({ ...(await settingsPatch(settings)), updatedAt: new Date() }).where(eq(publications.id, publicationId)).returning();
+  return pub;
+}
+
 /**
  * Creates or updates the publication for a deck so the short link serves the deck's current version.
  * Pass an open transaction as `exec` (with the deck row locked and re-read) so nothing interleaves.
@@ -161,11 +175,7 @@ export async function publishDeck(draft: Deck, org: Org, userId: string, setting
   const deck = { ...draft, lang: contentLang(slidesText(draft.markdown), draft.lang) };
   const { versionId, version } = await versionToPublish(deck, org, userId, exec);
   const [existing] = await exec.select().from(publications).where(eq(publications.deckId, deck.id)).limit(1);
-  const patch: Partial<typeof publications.$inferInsert> = { versionId, version, revokedAt: null, updatedAt: new Date() };
-  if (settings.clearPassword) patch.passwordHash = null;
-  else if (settings.password) patch.passwordHash = await hashPassword(settings.password);
-  if (settings.expiresAt !== undefined) patch.expiresAt = settings.expiresAt;
-  if (settings.requireEmail !== undefined) patch.requireEmail = settings.requireEmail;
+  const patch: Partial<typeof publications.$inferInsert> = { versionId, version, revokedAt: null, updatedAt: new Date(), ...(await settingsPatch(settings)) };
 
   let pub: typeof publications.$inferSelect;
   if (existing) {

@@ -268,15 +268,15 @@ export const GUIDES: Guide[] = [
       {
         title: { zh: "发布，要求留邮箱", en: "Publish, and ask for an email" },
         body: {
-          zh: "点[[发布]]，勾选[[需要留邮箱才能查看]]，这样二十个人里谁看过一目了然。报价有时效的话，填上[[有效期至]]。",
-          en: "Click [[发布]] and tick [[需要留邮箱才能查看]], so you can tell which of the twenty have read it. If the prices are only good for a while, set [[有效期至]].",
+          zh: "点[[发布]]，在[[更多设置]]里勾选[[需要留邮箱才能查看]]，这样二十个人里谁看过一目了然。报价有时效的话，填上[[有效期至]]。",
+          en: "Click [[发布]] and, under [[更多设置]], tick [[需要留邮箱才能查看]], so you can tell which of the twenty have read it. If the prices are only good for a while, set [[有效期至]].",
         },
       },
       {
         title: { zh: "发出同一个链接", en: "Send the same link to everyone" },
         body: {
-          zh: "用[[发到 WhatsApp]]、[[发邮件]]或[[复制链接]]发出去，展会样品上可以贴二维码。对方点开就能看，不用下载。",
-          en: "Use [[发到 WhatsApp]], [[发邮件]] or [[复制链接]]. The QR code can go on your samples. Buyers open it straight away, with nothing to download.",
+          zh: "用[[复制链接]]，或[[更多设置]]里的[[发到 WhatsApp]]、[[发邮件]]发出去，展会样品上可以贴二维码。对方点开就能看，不用下载。",
+          en: "Use [[复制链接]], or [[发到 WhatsApp]] and [[发邮件]] under [[更多设置]]. The QR code can go on your samples. Buyers open it straight away, with nothing to download.",
         },
       },
       {

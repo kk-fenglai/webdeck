@@ -169,6 +169,16 @@ const FORMS: Record<string, () => Promise<OpenForm>> = {
     const { id } = await page();
     return linkForm(id, (e) => pages.publishPage(id, SHOWN_IN, e));
   },
+  async "settings of a live link"() {
+    const { id } = await deck();
+    await answer("a", async () => slides.publishSlides(id, publishMark((await read(id)).markdown, await store.loadDeckData(id)), SHOWN_IN, {}));
+    return linkForm(id, (e) => slides.saveSlidesLink(id, SHOWN_IN, e));
+  },
+  async "settings of a free page's live link"() {
+    const { id } = await page();
+    await answer("a", () => pages.publishPage(id, SHOWN_IN, {}));
+    return linkForm(id, (e) => pages.savePageLink(id, SHOWN_IN, e));
+  },
   async "company and brand"() {
     return { save: (e) => settings.updateBrand("org", e), read: async () => fields.brandFields(await only(db.select().from(orgs))), one: ["companyName", "Kaiyue Ltd", "Kaiyue GmbH"], other: ["repeatNotifyMinutes", "30", "0"] };
   },
@@ -431,14 +441,14 @@ const WRITERS: Record<string, Record<string, How>> = {
     startReport: { safe: own }, createReport: { safe: own }, reportOptions: { safe: "reads" }, earlierVersions: { safe: "reads" }, loadShare: { safe: "reads" }, searchCollaborators: { safe: "reads" },
     saveReportText: { case: "text typed in the studio" }, keepReportText: { safe: "adds a version, the draft stays" }, updateValue: { case: "one number" }, restoreSlidesVersion: { case: "going back to an earlier version" },
     updateReportInfo: { form: "slide info" },
-    publishSlides: { form: "publish settings" },
+    publishSlides: { form: "publish settings" }, saveSlidesLink: { form: "settings of a live link" },
     setReportTheme: { safe: one }, submitReport: { safe: one }, setVisibility: { safe: one }, grant: { safe: one }, revoke: { safe: removes }, revokeSlidesLink: { safe: one }, deleteReport: { safe: removes },
     translateSlides: { safe: "machine translation of the saved slides; nobody edits it by hand" }, translateAllStaleSlides: { safe: "as translateSlides" }, removeSlidesTranslation: { safe: removes }, republishSlidesLanguages: { safe: "copies what is saved to the link" },
   },
   "app/(admin)/pages/actions.ts": {
     startPage: { safe: own }, importPage: { safe: own }, revokePageLink: { safe: one }, deletePage: { safe: removes },
     restorePageVersion: { safe: "a free page changes only by new versions, so what was replaced is in the list" },
-    publishPage: { form: "publish settings of a free page" },
+    publishPage: { form: "publish settings of a free page" }, savePageLink: { form: "settings of a free page's live link" },
     updatePageInfo: { form: "page info" },
   },
   "app/(admin)/knowledge/actions.ts": {

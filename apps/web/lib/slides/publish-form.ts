@@ -10,7 +10,7 @@ import { parseTimeZone } from "@/lib/i18n/time-zone";
 import { projectHref } from "@/lib/projects";
 import type { PublishSettings } from "@/lib/publish";
 import { isEdits, toWrite } from "@/lib/save-form";
-import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
+import { publishReportAs, PublishRefused, saveLinkAs } from "@/lib/slides/publishing";
 import type { Membership } from "@/lib/tenant";
 
 /** The link's settings that were changed in the dialog, checked against the link as it is now. */
@@ -29,21 +29,29 @@ async function changes(edits: Edits, link: typeof publications.$inferSelect | nu
 }
 
 /**
- * Publishes from the publish dialog. An editor's dialog has no settings, and none of theirs are taken (publishReportAs).
- * `shownIn` is the time zone the dialog was written in, which is not where the person is now when they travelled meanwhile.
+ * Runs what a form of the publish dialog asks for. `shownIn` is the time zone the dialog was written in, which is not
+ * where the person is now when they travelled meanwhile. The page is written again with the answer, in the zone they are in now.
  */
-export async function publishFromForm(m: Membership, deck: typeof decks.$inferSelect, edits: Edits, shownIn: string, mark?: string): Promise<FormSaved> {
-  const path = projectHref(deck);
+async function answerDialog(deck: typeof decks.$inferSelect, shownIn: string, run: (timeZone: string) => Promise<{ pub: typeof publications.$inferSelect; to?: string }>): Promise<FormSaved> {
   const timeZone = parseTimeZone(shownIn);
   if (!timeZone) throw new UserError(msg("form.outdated"));
   try {
-    const { pub, outcome } = await publishReportAs(m.user.id, m.org, deck, (link) => changes(edits, link, timeZone), mark);
-    revalidatePath(path);
-    // the page is written again with this answer, in the zone they are in now
-    return { ok: true, fields: linkFields(pub, await getTimeZone()), to: `${path}?tab=publish&published=${outcome === "new" ? "1" : outcome}` };
+    const { pub, to } = await run(timeZone);
+    revalidatePath(projectHref(deck));
+    return { ok: true, fields: linkFields(pub, await getTimeZone()), to };
   } catch (e) {
     // the dialog has to show what it is about to publish
-    if (e instanceof PublishRefused) revalidatePath(path);
+    if (e instanceof PublishRefused) revalidatePath(projectHref(deck));
     throw e;
   }
 }
+
+/** Publishes from the publish dialog. An editor's dialog has no settings, and none of theirs are taken (publishReportAs). */
+export const publishFromForm = (m: Membership, deck: typeof decks.$inferSelect, edits: Edits, shownIn: string, mark?: string) => answerDialog(deck, shownIn, async (timeZone) => {
+  const { pub, outcome } = await publishReportAs(m.user.id, m.org, deck, (link) => changes(edits, link, timeZone), mark);
+  return { pub, to: `${projectHref(deck)}?tab=publish&published=${outcome === "new" ? "1" : outcome}` };
+});
+
+/** Saves the link's settings from the publish dialog, and publishes nothing. */
+export const saveLinkFromForm = (m: Membership, deck: typeof decks.$inferSelect, edits: Edits, shownIn: string) => answerDialog(deck, shownIn, async (timeZone) => (
+  { pub: await saveLinkAs(m.user.id, m.org, deck, (link) => changes(edits, link, timeZone)) }));

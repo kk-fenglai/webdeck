@@ -98,7 +98,7 @@ test("an old deck with an open block is not changed or offered for publishing by
   const data = { values: {}, charts: {} };
   const html = buildDeck(old, { for: "readers", meta: { title: "旧", theme: "vault" }, themeCss }).html;
   reportSlides(old);
-  assert.equal(liveIsOutdated({ title: "旧", theme: "vault", markdown: old, data }, { markdown: old, html, data }), false);
+  assert.equal(liveIsOutdated({ kind: "slides", customerName: null, brand: {}, title: "旧", theme: "vault", markdown: old, data }, { markdown: old, html, data }), false);
 });
 
 const words = (s: string): InlineNode => ({ nodeType: 1, tagName: "P", textContent: s, childNodes: [{ nodeType: 3, textContent: s, childNodes: [] }] });

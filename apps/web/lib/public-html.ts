@@ -91,7 +91,8 @@ const headText = (html: string, tag: RegExp) => {
   return text === undefined ? null : decodeEntities(text);
 };
 const TITLE = /<title>([\s\S]*?)<\/title>/;
-const customerOf = (html: string) => headText(html, /<meta property="og:description" content="([^"]*)">/)?.match(/ · (?:给 (.+) 的幻灯片|(?:Slides|Proposal) for (.+))$/)?.slice(1).find(Boolean) ?? null;
+/** The customer a slides page was published for, or null. */
+export const customerOf = (html: string) => headText(html, /<meta property="og:description" content="([^"]*)">/)?.match(/ · (?:给 (.+) 的幻灯片|(?:Slides|Proposal) for (.+))$/)?.slice(1).find(Boolean) ?? null;
 
 /** The theme a slides page was rendered in. */
 export const themeOf = (html: string) => headText(html, /<html\b[^>]* data-theme="([^"]*)"/);

@@ -18,6 +18,9 @@ export type Kind = "slides" | "page";
 type Handler = (event: object) => void;
 type Props = Record<string, unknown> & { onClick?: Handler; onChange?: Handler; onSubmit?: Handler; onClose?: Handler };
 
+/** The text of what asked to be brought into view, by every tab. */
+const brought: string[] = [];
+
 /** An element as React sees one: it holds children, attributes and React's own notes on it. */
 class Node {
   nodeType = 1; childNodes: Node[] = []; parentNode: Node | null = null; attributes = new Map<string, string>(); data = "";
@@ -48,7 +51,7 @@ class Node {
   addEventListener(type: string, f: Handler) { this.heard.set(type, (this.heard.get(type) ?? new Set()).add(f)); }
   removeEventListener(type: string, f: Handler) { this.heard.get(type)?.delete(f); }
   contains(n: unknown) { return this.all().includes(n as Node); }
-  scrollIntoView() {}
+  scrollIntoView() { brought.push(this.textContent); }
   setSelectionRange() {}
   focus() { (this.ownerDocument as { activeElement: unknown }).activeElement = this; }
   querySelector() { return null; }
@@ -68,7 +71,7 @@ const store = () => {
 };
 
 /** What the server has of the project; a test changes it as a colleague, or a turn, would. */
-export type Project = { markdown: string; changedAt: string; messages: StudioMessage[]; files: Record<string, string>; published: boolean; expired?: boolean; versionId: string | null; versions: VersionRow[]; data: object };
+export type Project = { markdown: string; changedAt: string; messages: StudioMessage[]; files: Record<string, string>; published: boolean; expired?: boolean; /** The content changed since. */ outdated?: boolean; versionId: string | null; versions: VersionRow[]; data: object };
 type Said = { event: string; data: unknown };
 /** The chat route's answer to one request: an error status, or the events of its stream. Never: the request is on its way. */
 export type Answer = { status: number; body?: unknown } | { events: Said[] } | "never" | "no connection";
@@ -138,8 +141,8 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     props = kind === "slides"
       ? { ...common, deck: { id: "d1", space: "s", title: "报价", theme: "vault", lang: "zh-CN", period: "", departmentId: "dep", department: "", owner: "", submitted: false, customerName: "", customerCountry: "" },
         markdown: project.markdown, mark: markOf(project.markdown), changedAt: project.changedAt, themeCss: "", data: project.data, people: {}, brand: {}, versions: project.versions, currentVersion: null,
-        publication: project.published && canEdit ? { url: "https://allpage.example/p/abc", version: 1, outdated: false } : null, lock: { state: "free", versionId: null }, slots: canEdit ? { publish: "PUBLISH FORM", analytics: "READERS", languages: "LANGUAGES" } : null, error: null }
-      : { ...common, deck: { id: "d1", space: "s", title: "报价", departmentId: null, department: "", owner: "" }, versions: [], published: project.published && canEdit ? { url: "https://allpage.example/p/abc", version: 1 } : null,
+        publication: project.published && canEdit ? { url: "https://allpage.example/p/abc", version: 1, outdated: !!project.outdated } : null, lock: { state: "free", versionId: null }, slots: canEdit ? { publish: "PUBLISH FORM", analytics: "READERS", languages: "LANGUAGES" } : null, error: null }
+      : { ...common, deck: { id: "d1", space: "s", title: "报价", departmentId: null, department: "", owner: "" }, versions: [], published: project.published && canEdit ? { url: "https://allpage.example/p/abc", version: 1, outdated: !!project.outdated } : null,
         lock: { state: "free", versionId: project.versionId }, slots: canEdit ? { publish: "PUBLISH FORM", analytics: "READERS", answers: "ANSWERS" } : null };
     return props;
   };
@@ -168,7 +171,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     project, asked, alerts, requests, answers, replies, session, local, router, does, button,
     /** How often the server read the page again. */
     reads: () => reads, entries: () => entries.length, search: () => entries[at].search,
-    text: () => body.textContent, box: () => box().props.value as string,
+    scrolled: () => [...brought], text: () => body.textContent, box: () => box().props.value as string,
     title: (name: string) => button(name).props.title, disabled: (name: string) => !!button(name).props.disabled, attr: (name: string, prop: string) => button(name).props[prop],
     /** What a screen reader is told as it happens. */
     said: () => find("the live region", (n) => n.tagName === "P" && n.props.role === "status" && n.props.className === "sr-only").textContent,

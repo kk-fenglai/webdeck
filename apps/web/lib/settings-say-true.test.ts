@@ -225,7 +225,7 @@ test("the publish window calls the setting what the settings call it", async () 
   const { PublishPanel } = await import("../app/(studio)/slides/[id]/publish-panel");
   const [deck] = await db.select().from(decks).where(eq(decks.id, "deck"));
   for (const lang of ["zh", "en"] as const) {
-    const panel = await as(async () => shown(await PublishPanel({ deck, pub: null, outdated: false, placeholders: { total: 0, pages: [] }, published: undefined, canManage: true, actions: { publish: async () => ({}) as never, revoke: async () => {} } })), lang);
+    const panel = await as(async () => shown(await PublishPanel({ deck, pub: null, outdated: false, placeholders: { total: 0, pages: [] }, published: undefined, canManage: true, actions: { publish: async () => ({}) as never, save: async () => ({}) as never, revoke: async () => {} } })), lang);
     const company = await as(async () => shown(await pages.company()), lang);
     const [, name] = panel.join("\n").match(lang === "zh" ? /「设置 → (.*?)」合并/ : /Settings → (.*?)”/)!;
     assert.ok(company.includes(name), name);
