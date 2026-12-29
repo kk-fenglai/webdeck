@@ -77,17 +77,17 @@ try {
   const lin = await fresh();
   await go(lin, "/login");
   await through(lin, () => button(lin, G).click(), { sub: `w-${c}`, email: mine, name: "Lin", hd: "example.com" });
-  await says(lin, "an address that has an account: how to go on", t("登录与安全")); await shot(lin, "other-way");
+  await says(lin, "an address that has an account: how to go on", lang === "zh" ? "请输入密码，点你以前用的那个按钮" : "Enter your password, choose the button you used before"); await shot(lin, "other-way");
   check("nobody is signed in", !(await lin.context().cookies()).some((x: any) => x.name === "authjs.session-token"));
   await lin.locator('input[name="email"]').fill(mine); await lin.locator('input[name="password"]').fill("walk-password");
   await button(lin, t("登录")).click(); await lin.waitForURL("**/settings/account");
   check("signing in the old way leads to where it is added", true); await lin.waitForLoadState("networkidle"); await shot(lin, "account-none");
   await row(lin, "Google").getByRole("button").click(); await shot(lin, "dialog-bind");
   await lin.locator('dialog input[name="current"], [role="dialog"] input[name="current"]').first().fill("not-it"); await button(lin, t("绑定 {who}", { who: "Google" })).click();
-  await says(lin, "a wrong password is said in the dialog", t("当前密码不正确。")); await shot(lin, "dialog-bind-wrong");
+  await says(lin, "a wrong password is said in the dialog", t("Allpage 的当前密码不正确。")); await shot(lin, "dialog-bind-wrong");
   await lin.locator('[role="dialog"] input[name="current"], dialog input[name="current"]').first().fill("walk-password");
   await through(lin, () => button(lin, t("绑定 {who}", { who: "Google" })).click(), { sub: `w-${c}`, email: mine, name: "Lin", hd: "example.com" });
-  check("back on the account page", at(lin) === "/settings/account?saved=provider", at(lin));
+  check("back on the account page", at(lin) === "/settings/account?saved=linked&by=google", at(lin)); await says(lin, "it says what was linked", t("已绑定 {who}。以后可以直接用它登录。", { who: "Google" }));
   check("Google is linked, Microsoft is not", (await row(lin, "Google").innerText()).includes(t("已绑定")) && (await row(lin, "Microsoft").innerText()).includes(t("未绑定"))); await shot(lin, "account-one");
   const second = await fresh(); await go(second, "/login?next=%2Fsettings%2Faccount");
   await through(second, () => button(second, G).click(), { sub: `w-${c}`, email: `moved-${c}@example.com`, name: "Lin" });
@@ -95,10 +95,23 @@ try {
   await row(lin, t("登录密码")).getByRole("button").click(); await says(lin, "changing the password names it", t("同时解绑 {who}", { who: "Google" })); await shot(lin, "dialog-password");
   await go(lin, "/settings/account"); await row(lin, "Google").getByRole("button").click(); await shot(lin, "dialog-unbind");
   await lin.locator('[role="dialog"] input[name="current"], dialog input[name="current"]').first().fill("walk-password"); await button(lin, t("解绑 {who}", { who: "Google" })).click();
-  await lin.waitForURL("**/settings/account?saved=provider"); await lin.waitForLoadState("networkidle");
+  await lin.waitForURL("**/settings/account?saved=unlinked&by=google"); await lin.waitForLoadState("networkidle");
+  await says(lin, "it says what was unlinked", t("已解绑 {who}。不能再用它登录这个账号。", { who: "Google" })); await shot(lin, "account-unlinked");
   check("taken off, and this device stays", (await row(lin, "Google").innerText()).includes(t("未绑定")));
   await go(second, "/settings/account"); check("the other device has to sign in again", at(second).startsWith("/login"), at(second));
 
+  // adding it, and the note of what the trip was for is lost on the way
+  const adds = async (page: any) => { await go(page, "/settings/account"); await row(page, "Google").getByRole("button").click(); await page.locator('[role="dialog"] input[name="current"], dialog input[name="current"]').first().fill("walk-password"); who = { sub: `late-${c}`, email: `late-${c}@example.com`, name: "Late", hd: "example.com" }; await button(page, t("绑定 {who}", { who: "Google" })).click(); await page.locator("#go").waitFor(); };
+  const back = async (page: any) => { await page.locator("#go").click(); await page.waitForURL(SITE + "/**"); await page.waitForLoadState("networkidle"); };
+  const nobodyNew = async () => (await db.query("select 1 from users where email = $1", [`late-${c}@example.com`])).rowCount === 0;
+  await adds(lin);
+  const kept = (await lin.context().cookies(SITE + "/api/auth/callback/google")), until = (n: string) => kept.find((x: any) => x.name === n)?.expires ?? 0;
+  check("the browser keeps the note longer than the trip", until("webdeck_trip") - until("authjs.state") > 300, kept.map((x: any) => [x.name, x.expires]));
+  await lin.context().clearCookies({ name: "webdeck_trip" }); await back(lin);
+  check("lost on the way: back on the account page", at(lin) === "/settings/account?link=failed&by=google", at(lin));
+  await says(lin, "it says that it was not linked", t("没有绑定 {who}。请再试一次。", { who: "Google" })); await shot(lin, "account-lost");
+  check("still the same person, and no new account", (await text(lin)).includes(mine) && await nobodyNew());
+  await adds(lin); const since = Date.now(); // and comes back after eleven minutes, at the end
   // someone new by Microsoft, whose address nobody vouches for
   const ms = await fresh(), msMail = `ms-${c}@example.com`, oid = `aaaaaaaa-0000-4000-8000-${Buffer.from(c.slice(0, 6)).toString("hex").padEnd(12, "0")}`;
   await go(ms, "/login?mode=register"); await through(ms, () => button(ms, M).click(), { sub: oid, email: msMail, name: "Ming" });
@@ -111,12 +124,66 @@ try {
   await go(mailbox, "/login?mode=link"); await mailbox.locator('input[name="email"]').fill(msMail); await button(mailbox, t("发送登录链接")).click(); await mailbox.waitForURL("**/login?sent=1");
   const first = await mailed(msMail); await mailbox.goto(first); check("the first mail link names it", (await text(mailbox)).includes("Microsoft"), await text(mailbox)); await shot(mailbox, "first-link");
 
+  // B: that page can be left alone
+  const state = async () => JSON.stringify([(await db.query("select * from users where id = $1", [mu.id])).rows, (await db.query("select * from accounts where user_id = $1", [mu.id])).rows, (await db.query("select * from verification_tokens where identifier = $1", [msMail])).rows]);
+  const untouched = await state();
+  await mailbox.getByRole("link", { name: t("什么都不改，回登录页用以前的按钮登录") }).click(); await mailbox.waitForURL("**/login*");
+  await through(mailbox, () => button(mailbox, M).click(), { sub: oid, email: msMail, name: "Ming" });
+  check("the button they used lets them in", (await text(mailbox)).length > 0 && at(mailbox) === "/home", at(mailbox));
+  check("and nothing was changed: password, link, sign-ins, the mail link", await state() === untouched);
+  await go(ms, "/settings/account"); check("the other device is still signed in", at(ms) === "/settings/account", at(ms));
+  // A: a wrong password
+  const forgot = await fresh(); await go(forgot, "/login"); await forgot.locator('input[name="email"]').fill(msMail); await forgot.locator('input[name="password"]').fill("not-it"); await button(forgot, t("登录")).click();
+  await says(forgot, "a wrong password: the buttons are named", t("邮箱或密码不正确。如果以前用 {who} 登录，请点上面的按钮。", { who: lang === "zh" ? "Google 或 Microsoft" : "Google or Microsoft" })); await shot(forgot, "wrong-password");
+  // C: another address made a new account
+  const guid = (n: number) => `${String(n).repeat(8)}-0000-4000-8000-${Buffer.from(c.slice(0, 6)).toString("hex").padEnd(12, "0")}`;
+  const userOf = async (mail: string) => (await db.query("select id from users where email = $1", [mail])).rows[0]?.id as string | undefined;
+  const old = async (page: any) => { await page.locator('input[name="email"]').fill(mine); await page.locator('input[name="password"]').fill("walk-password"); await button(page, t("登录")).click(); await page.waitForURL("**/settings/account"); await page.waitForLoadState("networkidle"); };
+  const link = async (page: any, as: Who) => { await row(page, "Microsoft").getByRole("button").click(); await page.locator('[role="dialog"] input[name="current"], dialog input[name="current"]').first().fill("walk-password"); await through(page, () => button(page, t("绑定 {who}", { who: "Microsoft" })).click(), as); };
+  const work = `work-${c}@example.com`, asWork = { sub: guid(1), email: work, name: "Lin" }, daniel = await fresh();
+  await go(daniel, "/login"); await through(daniel, () => button(daniel, M).click(), asWork);
+  await says(daniel, "the page says which address makes an account", t("正在用 {email} 新建账号。", { email: work })); await says(daniel, "and what the way out does", t("会退出登录，并删掉这个还没用过的新账号。")); await shot(daniel, "new-account");
+  // another site sends the form for them
+  const html = await (await daniel.request.get(`${SITE}/onboarding`)).text(), inForm = html.slice(0, html.indexOf(t("我已经有账号"))).split("<form").pop()!, action = /name="(\$ACTION_ID_\w+)"/.exec(inForm)?.[1];
+  check("the form can be sent by itself", !!action, inForm.slice(0, 300));
+  const send = (origin: string) => daniel.request.post(`${SITE}/onboarding`, { multipart: { [action ?? "x"]: "", next: "/home" }, headers: { origin }, maxRedirects: 0 });
+  await send("https://evil.example").catch(() => null); check("sent by another site: nothing happens", !!(await userOf(work)));
+  await daniel.request.get(`${SITE}/onboarding?${action}=&next=/home`); check("opened as an address: nothing happens", !!(await userOf(work)));
+  await button(daniel, t("我已经有账号")).click(); await daniel.waitForURL("**/login*"); await daniel.waitForLoadState("networkidle");
+  await says(daniel, "back at the sign-in page, with what to do", t("刚才用 {who} 新建的空账号已经删掉。请用以前的办法登录，再到「个人账号」绑定 {who}，以后就能直接用它登录。", { who: "Microsoft" })); await shot(daniel, "have-account");
+  check("the empty account is gone", !(await userOf(work)));
+  await old(daniel); await link(daniel, asWork); check("and the button is added to the old one at once", at(daniel) === "/settings/account?saved=linked&by=microsoft", at(daniel)); await shot(daniel, "account-two");
+  await go(daniel, "/settings/account"); await row(daniel, "Microsoft").getByRole("button").click(); await daniel.locator('[role="dialog"] input[name="current"], dialog input[name="current"]').first().fill("walk-password"); await button(daniel, t("解绑 {who}", { who: "Microsoft" })).click(); await daniel.waitForURL("**saved=unlinked**"); await daniel.waitForLoadState("networkidle");
+  // the same request as above from the site itself does it, so it was the other site that was refused
+  const control = await fresh(), ctl = `ctl-${c}@example.com`; await go(control, "/login"); await through(control, () => button(control, M).click(), { sub: guid(2), email: ctl, name: "Ctl" });
+  await control.request.post(`${SITE}/onboarding`, { multipart: { [action ?? "x"]: "", next: "/home" }, headers: { origin: SITE }, maxRedirects: 0 }).catch(() => null); check("sent by this site: the account goes", !(await userOf(ctl)));
+  // on the way to an AI app
+  const app = await fresh(); await go(app, connect); await through(app, () => button(app, M).click(), { sub: guid(3), email: `app-${c}@example.com`, name: "App" });
+  await button(app, t("我已经有账号")).click(); await app.waitForURL("**/login*"); check("the way to /connect is kept", new URL(app.url()).searchParams.get("next") === connect, at(app));
+  // the account is in use already: what the words say to do, step by step
+  const used = `used-${c}@example.com`, asUsed = { sub: guid(4), email: used, name: "Lin" }, two = await fresh();
+  await go(two, "/login"); await through(two, () => button(two, M).click(), asUsed); await button(two, t("跳过，个人使用")).click(); await two.waitForURL("**/home");
+  await two.context().clearCookies({ name: "authjs.session-token" }); await go(two, "/login?next=%2Fsettings%2Faccount"); await old(two); await link(two, asUsed);
+  await says(two, "linked elsewhere: what to do", t("这个 {who} 账号已经绑定在另一个 Allpage 账号上，所以没有绑定。要换到这里：先退出，用这个 {who} 账号登录，在「个人账号」按提示解绑它，再回到这个账号绑定。", { who: "Microsoft" })); await shot(two, "account-taken");
+  await two.context().clearCookies({ name: "authjs.session-token" }); await go(two, "/login?next=%2Fsettings%2Faccount"); await through(two, () => button(two, M).click(), asUsed);
+  await row(two, "Microsoft").getByRole("button").click(); await button(two, t("发送设置链接")).click(); const set = await mailed(used); await go(two, set.replace(SITE, ""));
+  for (const n of ["password", "confirm"]) await two.locator(`input[name="${n}"]`).fill("walk-password"); await button(two, t("保存并登录")).click(); await two.waitForURL("**/settings/account*"); await two.waitForLoadState("networkidle");
+  check("there it is unlinked", (await row(two, "Microsoft").innerText()).includes(t("未绑定")));
+  await two.context().clearCookies({ name: "authjs.session-token" }); await go(two, "/login?next=%2Fsettings%2Faccount"); await old(two); await link(two, asUsed);
+  check("and then it is linked here", at(two) === "/settings/account?saved=linked&by=microsoft" && (await text(two)).includes(mine), at(two));
   // things nobody should do
   const evil = await fresh(); await go(evil, "/login?next=https%3A%2F%2Fevil.example%2F");
   await through(evil, () => button(evil, G).click(), { sub: `g-${c}`, email: `new-${c}@example.com`, name: "Wei", hd: "example.com" });
   check("on the way to another site: stays here", evil.url().startsWith(SITE) && !evil.url().includes("evil"), evil.url());
   await go(evil, "/api/auth/callback/google?code=x&state=y"); check("a made-up answer gets the sign-in page", evil.url().startsWith(SITE), evil.url());
+  // signing up again with the address of an account that Microsoft made
+  const again = await fresh(); await go(again, "/login?mode=register");
+  await db.query("insert into users (id, email) values ($1, $2)", [`again-${c}`, `again-${c}@example.com`]);
+  await again.locator('input[name="email"]').fill(`again-${c}@example.com`); for (const n of ["password", "confirm"]) await again.locator(`input[name="${n}"]`).fill("walk-password");
+  await button(again, t("注册并登录")).click(); await says(again, "signing up again: the button they used comes first", t("这个邮箱已有账号，但还没有密码。请点你以前用的那个按钮登录，或者到登录页点「忘记密码？」，用邮件里的链接设置。")); await shot(again, "register-again");
+  await new Promise((r) => setTimeout(r, Math.max(0, 11 * 60_000 - (Date.now() - since))));
+  await back(lin); check("back after eleven minutes: added, to the same person", at(lin) === "/settings/account?saved=linked&by=google" && (await text(lin)).includes(mine) && await nobodyNew(), at(lin)); await shot(lin, "account-late");
   check("no page asked another site for anything", outside.length === 0, outside);
   check("the browser had nothing to complain about", problems.length === 0, problems);
 } catch (e) { check("the walk broke off", false, String(e)); }
-console.log(`${c}: ${passed} of ${ran}`); await browser.close(); await db.end(); process.exit(passed === ran && ran > 50 ? 0 : 1);
+console.log(`${c}: ${passed} of ${ran}`); await browser.close(); await db.end(); process.exit(passed === ran && ran > 80 ? 0 : 1);

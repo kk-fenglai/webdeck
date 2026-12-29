@@ -3,7 +3,7 @@ import { execSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 const L = "apps/web/lib/", P = L + "oauth/providers.ts", A = L + "oauth/accounts.ts", C = L + "oauth/callback.ts", U = L + "auth.ts", W = L + "account-password.ts", F = L + "first-link.ts", R = L + "password-reset.ts";
 const S = "apps/web/app/(admin)/settings/account/actions.ts", G = "apps/web/app/(auth)/login/actions.ts";
-const IN = L + "oauth/sign-in.test.ts", BIND = L + "oauth/bind.test.ts", OFF = L + "oauth/off.test.ts", MANY = L + "oauth/at-once.test.ts";
+const IN = L + "oauth/sign-in.test.ts", BIND = L + "oauth/bind.test.ts", GONE = L + "unused-account.test.ts", N = L + "unused-account.ts", WS = L + "workspace.ts", O = "apps/web/app/onboarding/actions.ts", FP = L + "first-link-page.ts", OFF = L + "oauth/off.test.ts", MANY = L + "oauth/at-once.test.ts";
 const CHECKS = 'checks: ["pkce" as const, "state" as const, "nonce" as const]';
 /** what is taken out, file, what is there, what is put instead, the test file that must fail */
 const PARTS = [
@@ -35,13 +35,41 @@ const PARTS = [
   ["one of each provider, adding", A, '    if (await has(tx, u.id, by)) return "already";\n', "", BIND],
   ["no address, no account", A, '      if (!who.email) return "no-email";\n', "", IN],
   ["what a new account's address counts for", A, "emailVerified: who.proven ? new Date() : null", "emailVerified: new Date()", IN],
-  ["all together or nothing", A, "const [made] = await tx.insert(users)", "const [made] = await db.insert(users)", null], // the same connection in PGlite: see the next one
+  ["all together or nothing", A, "return withTransaction(async (tx) => {\n    // the second", "return (async (run: (tx: Tx) => Promise<Entered>) => run(db as unknown as Tx))(async (tx) => {\n    // the second", IN],
   ["the second try", A, "tries < 2", "tries < 1", MANY],
   ["the version of the sign-in", A, ", eq(sql`coalesce(${users.sessionVersion}, 0)`, user.version)", "", null], // the page finds the sign-in over before
   ["whose it is already", A, 'if (owner) return owner === u.id ? "in" : "taken";', 'if (owner) return "in";', BIND],
   ["two at once", A, ".onConflictDoNothing().returning();\n    return made ?", ".returning();\n    return made ?", MANY],
-  ["the leave is for this trip", C, " || leave.trip !== digest(state)", "", BIND],
-  ["the leave is for who is signed in", C, '(await signedIn())?.id === leave.sub ? { user: leave.sub, version: Number(leave.version) } : "ended"', "{ user: leave.sub, version: Number(leave.version) + 0 * (await signedIn() ? 1 : 1) }", BIND],
+  ["the note is for this trip", C, " || trip.trip !== digest(state!)", "", BIND],
+  ["the note is for who is signed in", C, '(await signedIn())?.id === trip.sub ? { user: trip.sub, version: Number(trip.version) } : "ended"', "{ user: trip.sub, version: Number(trip.version) + 0 * (await signedIn() ? 1 : 1) }", BIND],
+  ["no note, nobody let in", C, 'digest(state!)) return "unknown";', 'digest(state!)) return "sign-in";', BIND],
+  ["no note, refused at the end", C, '  if (purpose === "unknown") return told(at, "failed");\n', '  if (purpose === "unknown") return await enter(by, who) === "in";\n', BIND],
+  ["the note outlives the trip", C, "export const TRIP_SECONDS = 30 * 60;", "export const TRIP_SECONDS = 10 * 60;", BIND],
+  ["who was adding is told on the account page", C, ' || (purpose === "unknown" && next === addedAt(by))', "", BIND],
+  ["the button in the words for signing up again", G, "offered(await headers()).length ?", "false ?", IN],
+  ["no button, no word of one", G, "offered(await headers()).length ?", "true ?", OFF],
+  ["unused: a provider made it", N, ", eq(accounts.session_state, UNUSED),", ",", GONE],
+  ["unused: no password", N, "isNull(users.passwordHash), ", "", GONE],
+  ["unused: no address that waits", N, "isNull(users.pendingEmail), ", "", GONE],
+  ["unused: no mail about spending", N, "isNull(users.monthlyAlertMicros), ", "", GONE],
+  ["unused: not paying", N, ', eq(users.plan, "free"),', ",", GONE],
+  ["unused: nothing points at it", N, "...POINTING.map((c): [PgTable, SQL] => [c.table as PgTable, eq(c, id)]), ", "", GONE],
+  ["unused: nothing written", N, "  [generations, eq(generations.userId, id)],\n", "", GONE],
+  ["unused: no card approved", N, "  [productCards, eq(productCards.approvedBy, id)],\n", "", GONE],
+  ["unused: nothing shared with it", N, '  [deckPermissions, and(eq(deckPermissions.principalKind, "user"), eq(deckPermissions.principalId, id))!],\n', "", GONE],
+  ["unused: no personal space made for it", N, "  [orgs, sql`${orgs.settings}->>'personalOf' = ${id}`],\n", "", GONE],
+  ["unused: never made a space", WS, '    await tx.insert(members).values({ orgId: org.id, userId, role: "admin" });\n    await markUsed(tx, userId);\n', '    await tx.insert(members).values({ orgId: org.id, userId, role: "admin" });\n', GONE],
+  ["unused: never joined one", WS, "onConflictDoNothing();\n    await markUsed(tx, userId);\n", "onConflictDoNothing();\n", GONE],
+  ["the lock on the account", N, '.for("update");', ";", MANY],
+  ["the version, under the lock", N, ", eq(sql`coalesce(${users.sessionVersion}, 0)`, version)", "", GONE],
+  ["whose it is says the sign-in", O, "await removeUnused(u.id, u.sessionVersion ?? 0)", 'await removeUnused(field(formData, "userId") || u.id, u.sessionVersion ?? 0)', GONE],
+  ["the account is gone: making a space says so", WS, "    if (!user) return false;\n", '    if (!user) throw new Error("user not found");\n', MANY],
+  ["the account is gone: joining says so", WS, "    if (!user) return null;\n", '    if (!user) throw new Error("user not found");\n', MANY],
+  ["no half account from Auth.js", U, 'if (round.getStore()) throw new Error("only lib/oauth/accounts makes accounts for a provider"); ', "", IN],
+  ["the way on is kept when they have an account", O, "next === safeNext(null) ? ACCOUNT_PAGE : next", "next ? ACCOUNT_PAGE : next", GONE],
+  ["the way back from the first mail link", FP, "loginUrl(next)", 'loginUrl("/home")', BIND],
+  ["no word of a button that is not there", FP, "bound.some((by) => here.includes(by))", "bound.length", OFF],
+  ["the same words for every wrong password", G, "if (error === WRONG && here.length)", 'if (error === WRONG && here.length && (await db.select().from(users).where(eq(users.email, email))).length)', IN],
   ["the way back is on this site", C, "return safeNext(to && to.pathname + to.search + to.hash);", "return kept?.value ?? \"/home\";", IN],
   ["the way on is kept", C, "return loginUrl(why ===", "return loginUrl(\"/home\") && loginUrl(why !== why && why ===", null],
   ["a provider that is off", C, "  if (!isOn(by)) return new Response(null, { status: 404 });\n", "", OFF],
@@ -62,12 +90,11 @@ const run = (file) => {
 };
 let missed = 0;
 if (process.argv[2] === "old") {
-  // the new tests need the test files' own helpers, so what goes back is the site: its way in, its pages and its rules
-  for (const f of execSync("git -c core.quotepath=off diff --name-only origin/main HEAD -- apps/web").toString().trim().split("\n").filter((f) => !/\.test\.ts$|oauth\/test-|package\.json/.test(f))) {
-    if (spawnSync("git", ["cat-file", "-e", `origin/main:${f}`]).status === 0) execSync(`git checkout -q origin/main -- "${f}"`); else if (existsSync(f)) rmSync(f);
-  }
-  for (const f of [IN, BIND, MANY]) { const r = run(f); console.log(`OLD CODE ${f}: ${r.red.length} red, ${r.green} green\n    ${r.red.slice(0, 3).join("\n    ")}`); if (!r.red.length) missed++; }
-  const off = run(OFF); console.log(`OLD CODE ${OFF}: ${off.red.length} red, ${off.green} green`);
+  // the tests of the second round on the site as it was after the first: its own files go back, the tests and their helpers stay
+  const FIRST = "bd66406b9551cf179c237c6439014a1fc2ab1a23";
+  for (const f of execSync(`git -c core.quotepath=off diff --name-only ${FIRST} HEAD -- apps/web`).toString().trim().split("\n").filter((f) => !/\.test\.ts$|oauth\/test-/.test(f) && f !== N)) execSync(`git checkout -q ${FIRST} -- "${f}"`);
+  writeFileSync(C, readFileSync(C, "utf8") + '\nexport { LINK_COOKIE as TRIP_COOKIE };\n');
+  for (const f of [BIND, IN, OFF, GONE]) { const r = run(f); console.log(`FIRST ROUND ${f}: ${r.red.length} red, ${r.green} green\n    ${r.red.join("\n    ")}`); if (!r.red.length) missed++; }
   process.exit(missed ? 1 : 0);
 }
 const [shard, of] = process.argv.slice(2).map(Number);

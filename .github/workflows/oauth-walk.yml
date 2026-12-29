@@ -53,7 +53,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { shard: [old, "0 6", "1 6", "2 6", "3 6", "4 6", "5 6"] }
+      matrix: { shard: [old, "0 9", "1 9", "2 9", "3 9", "4 9", "5 9", "6 9", "7 9", "8 9"] }
     services: *postgres
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -65,7 +65,7 @@ jobs:
   walk:
     if: ${{ !contains(github.event.head_commit.message, '[no-walk]') }}
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: 22
     services: *postgres
     env:
       DATABASE_URL: postgres://test:test@127.0.0.1:5432/test
@@ -94,7 +94,7 @@ jobs:
       - name: the walk
         run: |
           export TSX_TSCONFIG_PATH=$PWD/apps/web/tsconfig.json SITE_LOG="$RUNNER_TEMP/next.txt"
-          for c in zh-desktop zh-phone en-desktop en-phone; do (timeout 300 node --import tsx scripts/oauth-walk/walk.mts $c > "$RUNNER_TEMP/walk-$c.txt" 2>&1; echo "exit $?" >> "$RUNNER_TEMP/walk-$c.txt") & done
+          for c in zh-desktop zh-phone en-desktop en-phone; do (timeout 900 node --import tsx scripts/oauth-walk/walk.mts $c > "$RUNNER_TEMP/walk-$c.txt" 2>&1; echo "exit $?" >> "$RUNNER_TEMP/walk-$c.txt") & done
           wait
           cat "$RUNNER_TEMP"/walk-*.txt
           [ "$(cat "$RUNNER_TEMP"/walk-*.txt | grep -c '^exit 0$')" = 4 ]
