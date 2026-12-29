@@ -6,6 +6,7 @@ import { db, withTransaction } from "@/lib/db";
 import { apiTokens, users } from "@/lib/db/schema";
 import { loginUrl } from "@/lib/next-path";
 import { currentUser, requireMembership, requireSpace } from "@/lib/tenant";
+import { disconnect } from "@/lib/connect/connections";
 import { MAX_TOKENS, newToken } from "@/lib/api-tokens";
 import { msg, type Message } from "@/lib/i18n/errors";
 
@@ -36,5 +37,12 @@ export async function revokeApiToken(id: string): Promise<void> {
   const m = await requireMembership();
   await db.update(apiTokens).set({ revokedAt: new Date() })
     .where(and(eq(apiTokens.id, String(id)), eq(apiTokens.userId, m.user.id), isNull(apiTokens.revokedAt)));
+  revalidatePath("/settings/account");
+}
+
+/** Ends the connection of an app the caller signed in to. Pages made with it stay. */
+export async function disconnectApp(id: string): Promise<void> {
+  const m = await requireMembership();
+  await disconnect(m.user.id, String(id));
   revalidatePath("/settings/account");
 }
