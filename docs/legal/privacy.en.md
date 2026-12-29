@@ -26,6 +26,12 @@ Readers' visits and answers are collected for the user who sent the link. Who is
 
 **Password.** We don't store the password itself. We store a result calculated from it with scrypt, which lets us check what you type. You can also have no password and sign in with a link sent by email.
 
+**Signing in with Google or Microsoft (only after launch).** We ask them for three things only (openid, email, profile). We don't look at your mail, calendar or files.
+
+- We receive: your name, your email, and the fixed ID they have for you. What Google sends also includes the web address of your picture.
+- We store: which of the two you used, and that fixed ID, to recognise your account. If signing in this way makes a new account, we also store the name and email.
+- We don't store: the picture, or the tokens they send.
+
 **Company and colleagues.** Company name, brand colours, departments, members and their roles. When you invite a colleague we store their email, even if they never sign up.
 
 **Your content.**
@@ -89,6 +95,7 @@ We have added no advertising or third-party analytics code. These are kept in th
 |---|---|
 | Keeping you signed in | 30 days, renewed while you use the site |
 | Security check and return address during sign-in | Until the browser is closed |
+| Security check when you sign in with or link Google or Microsoft (**only after launch**) | Up to 30 minutes |
 | Interface language, time zone, current company, last department chosen | 1 year |
 | A reader entered the right link password | 30 days |
 | The email a reader entered | 30 days |
@@ -121,8 +128,11 @@ Whether we use your content to train AI ourselves, and whether we sell personal 
 | OpenRouter, and the AI companies it passes requests to | AI writing, drawing, translation and picture reading | See below |
 | Resend | Sends email | The recipient's email and the message. Alerts may include an email a reader entered |
 | Google | Provides fonts | Some pages make the browser download fonts from Google, which then sees the browser's IP address |
+| Google, Microsoft (**only after launch**) | Sign-in with their accounts, only if you press their button | Your browser goes to their site. They learn that you are signing in to Allpage, and see the browser's IP address |
 | WeCom, DingTalk | Group alerts, only if you add a robot | Project title, customer name, and the reader's country, city, device, source and the email they entered |
 | Stripe (**only after launch**) | Payments and refunds | Your email, the amount and your Allpage account number. You give your card number to Stripe directly |
+
+**The Google and Microsoft sites (only after launch).** What you do on their sites is covered by their own privacy policies: [Google Privacy Policy](https://policies.google.com/privacy), [Microsoft Privacy Statement](https://www.microsoft.com/en-us/privacy/privacystatement).
 
 **What the AI receives.** Your request and earlier conversation, the current page, the text of the project's files, related product cards, and your company's name or your own. Translations also send your list of terms. **When you upload a file, the pictures and scanned pages in it are sent to the AI automatically, to be turned into text.** When you add a PDF, Word or PowerPoint file or a web address to the knowledge base, its text is also sent to the AI automatically, to find product cards. Readers' visits and form answers are not passed to the AI automatically.
 
@@ -173,6 +183,7 @@ We may also have to provide data when the law requires it: [[To be added: how su
 - Change your name, email, password, language and alerts in settings.
 - Download slides and uploaded files, and delete pages, slides and files. Free pages can't be downloaded today.
 - Revoke access tokens and disconnect apps (disconnecting is available **only after launch**).
+- Unlink Google or Microsoft under "My account" (**only after launch**). We then delete the record of that link. The name and email in your account stay.
 - **You can't delete your account on the site yourself today.** To delete your account, get a copy of your data, correct it, or delete the records that section 10 says stay, write to hello@zolzy.dev.
 - Balance entries may have to be kept under accounting rules: [[To be added: for how long, and what happens to them when an account is deleted]].
 - How soon we reply: [[To be added: reply time]]

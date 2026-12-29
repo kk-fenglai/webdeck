@@ -1,6 +1,6 @@
 # Allpage terms of use (draft)
 
-> **This is a draft and is not in force.** Anything marked `[[To be added: …]]` is not decided yet. Rules marked "**[Awaiting owner's approval]**" are proposals the operator has not agreed to.
+> **This is a draft and is not in force.** Anything marked `[[To be added: …]]` is not decided yet. Rules marked "**[Awaiting owner's approval]**" are proposals the operator has not agreed to. Features marked "**only after launch**" can't be used today.
 >
 > Effective date: [[To be added: effective date]]
 
@@ -21,6 +21,7 @@ To keep the service usable for everyone, we set limits, for example on file size
 ## 3. Your account
 
 - Use an email address at which you can receive mail.
+- You can also sign in with a Google or Microsoft account (**only after launch**). Keep that account safe: anyone who can use it can get into your Allpage account. What you do on their sites is covered by their own rules.
 - Keep your password, access tokens and sign-in links safe. Anyone who gets them may be able to use your account and spend your balance.
 - If someone else has used your account, change your password at once, revoke your tokens and write to us.
 - Admins of a company can see, change and delete what you make in that company's space. If you leave the company, that content stays there.
