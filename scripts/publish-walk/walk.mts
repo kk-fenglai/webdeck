@@ -50,7 +50,12 @@ async function open(kind: Kind, state: State, what = "") {
   return { ...project, page, dialog, bar, button, text, inSight, said, fits, shot, press };
 }
 const dark = (l: any) => l.evaluate((e: Element) => getComputedStyle(e).backgroundColor === "rgb(13, 13, 13)") as Promise<boolean>;
-const readers = async (slug: string) => (await fetch(`${SITE}/p/${slug}`)).text();
+/** What a reader gets: slides are in the document itself, a free page in the document that it frames. */
+const readers = async (slug: string) => {
+  const outer = await (await fetch(`${SITE}/p/${slug}`)).text(), src = outer.match(/<iframe id="wd-frame"[^>]* src="([^"]+)"/)?.[1];
+  return src ? (await fetch(new URL(src.replaceAll("&amp;", "&"), SITE))).text() : outer;
+};
+const has = async (slug: string, now: string, not: string) => { const html = await readers(slug); return html.includes(now) && !html.includes(not); };
 
 for (const kind of ["slides", "page"] as Kind[]) {
   await step(`${kind}, changed since`, 8, async (check) => {
@@ -60,17 +65,17 @@ for (const kind of ["slides", "page"] as Kind[]) {
     check("the window begins with it, and its one button is in sight", await w.inSight(w.said(T.old)) && await w.inSight(w.button(T.update)) && await w.button(T.update).count() === 1, await w.text());
     check("the whole window fits without scrolling", await w.fits() && await w.inSight(w.dialog.locator("summary")), await w.text());
     await w.shot("changed");
-    check("before: readers have the old one", !(await readers(slug)).includes("Second"));
+    check("before: readers have the old one", await has(slug, "First", "Second"));
     await w.button(T.update).click();
     check("the answer is in sight", await until(() => w.inSight(w.said(T.done))), await w.text());
-    check("readers have the new one", (await readers(slug)).includes("Second"));
+    check("readers have the new one", await has(slug, "Second", "First"));
     check("nothing is left to update", await w.button(T.update).count() === 0 && !(await w.text()).includes(T.old), await w.text());
     check("the button above is white again", await until(async () => await w.page.locator(`header button[aria-label="${T.settings}"]`).count() === 1) && !(await dark(w.page.locator(`header button[aria-label="${T.settings}"]`))));
     await w.shot("updated");
     await w.page.close();
   });
 
-  await step(`${kind}, in the middle of the settings`, 7, async (check) => {
+  await step(`${kind}, in the middle of the settings`, 9, async (check) => {
     const w = await open(kind, "changed", "half");
     await w.press(T.update);
     check("the settings are folded away", !(await w.dialog.locator("[data-pw-toggle]").isVisible()));
@@ -78,6 +83,8 @@ for (const kind of ["slides", "page"] as Kind[]) {
     await w.dialog.locator("[data-pw-toggle]").check();
     await w.dialog.locator("input[name=password]").fill("half-typ");
     check("they say that they are not saved", (await w.dialog.locator("summary").innerText()).includes(T.unsaved), await w.text());
+    const label = await w.dialog.locator("summary .pill").boundingBox(), revoke = await w.button(T.revoke).boundingBox();
+    check("that label keeps clear of the button beside it", !!label && !!revoke && (label.x + label.width + 4 <= revoke.x || label.y >= revoke.y + revoke.height), { label, revoke });
     await w.shot("half");
     await w.button(T.update).scrollIntoViewIfNeeded();
     await w.button(T.update).click();
@@ -91,7 +98,9 @@ for (const kind of ["slides", "page"] as Kind[]) {
     await w.shot("saved");
     const after = await w.pub();
     check("the password is set and nothing was published", !!after.passwordHash && after.version === 2, after.version);
-    check("the line under the link says so", (await w.text()).includes(T.needs) && !(await w.text()).includes(T.anyone), await w.text());
+    check("the line under the link says so", await until(async () => (await w.text()).includes(T.needs) && !(await w.text()).includes(T.anyone)), await w.text());
+    check("what changed meanwhile is still to be published", await until(async () => await w.button(T.update).count() === 1 && await w.page.locator(`header button[aria-label="${T.update}"]`).count() === 1), await w.text());
+    await w.shot("after");
     await w.page.close();
   });
 

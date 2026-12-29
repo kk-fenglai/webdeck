@@ -56,13 +56,13 @@ jobs:
       # What fails does not stop the rest, so one push shows everything.
       - name: chromium
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        run: scripts/publish-walk/parts.sh 208 "chromium desktop zh" "chromium desktop en" "chromium phone zh" "chromium phone en"
+        run: scripts/publish-walk/parts.sh 224 "chromium desktop zh" "chromium desktop en" "chromium phone zh" "chromium phone en"
       - name: firefox
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        run: scripts/publish-walk/parts.sh 208 "firefox desktop zh" "firefox desktop en" "firefox phone zh" "firefox phone en"
+        run: scripts/publish-walk/parts.sh 224 "firefox desktop zh" "firefox desktop en" "firefox phone zh" "firefox phone en"
       - name: webkit
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-        run: scripts/publish-walk/parts.sh 208 "webkit desktop zh" "webkit desktop en" "webkit phone zh" "webkit phone en"
+        run: scripts/publish-walk/parts.sh 224 "webkit desktop zh" "webkit desktop en" "webkit phone zh" "webkit phone en"
       - name: types
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
         run: npm run typecheck -w web
