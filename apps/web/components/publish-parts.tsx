@@ -17,7 +17,8 @@ export function MoreSettings({ open, unsaved, children }: { open: boolean; unsav
   return (
     // a browser cannot point at a field that is folded away, and would refuse to send the form without a word
     <details ref={box} open={open} onInvalidCapture={() => { box.current!.open = true; }}>
-      <summary className="w-fit cursor-pointer py-1.5 text-sm font-semibold">
+      {/* the margin keeps clear of the button that revokes the link, at the other end of this row */}
+      <summary className="mr-28 w-fit cursor-pointer py-1.5 text-sm font-semibold">
         {t("更多设置")}{unsaved && changed && <span className="pill ml-2">{t("还没保存")}</span>}
       </summary>
       <div className="space-y-5 pt-4">{children}</div>
