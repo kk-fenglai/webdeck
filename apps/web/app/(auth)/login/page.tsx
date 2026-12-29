@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { liveTokens } from "@/lib/api-auth";
 import { tokenList } from "@/components/revoke-tokens";
@@ -8,13 +9,17 @@ import { PASSWORD_MIN } from "@/lib/password";
 import { LangSwitch } from "@/components/i18n";
 import { getI18n } from "@/lib/i18n/server";
 import { loginUrl, safeNext } from "@/lib/next-path";
+import { boundTo, namesOf } from "@/lib/oauth/accounts";
+import type { Refused } from "@/lib/oauth/callback";
+import { ALL, offered, PROVIDERS } from "@/lib/oauth/providers";
+import { ProviderButtons } from "@/components/provider-buttons";
 import { RESET_MINUTES, resetFor } from "@/lib/password-reset";
 import { ForgotForm, LinkForm, PasswordForm, RegisterForm, ResetForm } from "./forms";
 
 export async function generateMetadata() { return { title: (await getI18n()).t("登录") }; }
 
 type View = "password" | "register" | "link" | "forgot" | "reset" | "sent" | "resetSent";
-type SP = { sent?: string; error?: string; next?: string; mode?: string; pw?: string; token?: string };
+type SP = { sent?: string; error?: string; next?: string; mode?: string; pw?: string; token?: string; oauth?: string; by?: string };
 
 const HEADS: Record<View, [label: string, title: string]> = {
   password: ["Allpage · 欢迎回来", "登录"],
@@ -24,6 +29,16 @@ const HEADS: Record<View, [label: string, title: string]> = {
   reset: ["Allpage · 找回密码", "设置新密码"],
   sent: ["Allpage · 邮件链接", "邮件已发出"],
   resetSent: ["Allpage · 找回密码", "邮件已发出"],
+};
+
+/** Why Google or Microsoft did not let someone in. The other two reasons belong to the account page. */
+const NOT_LET_IN: Record<Exclude<Refused, "taken" | "already">, string> = {
+  down: "现在连不上 {who}。请稍后再试，也可以用邮箱登录。",
+  cancelled: "你在 {who} 那边取消了，还没有登录。可以再试一次，也可以用邮箱登录。",
+  failed: "用 {who} 登录没有完成。请再试一次，也可以用邮箱登录。",
+  "no-email": "{who} 没有把你的邮箱告诉我们，所以不能用它建账号。请点「注册新账号」，用邮箱注册。",
+  "other-way": "这个邮箱已经有 Allpage 账号，但还没有绑定 {who}。请先用原来的办法登录：输入密码，或者点「用邮件链接登录」。登录后到「个人账号」的「登录与安全」绑定 {who}，以后就能直接用它登录。",
+  ended: "{who} 没有绑定：这台设备的登录已经失效。请重新登录，再到「个人账号」绑定。",
 };
 
 function viewOf({ sent, mode }: SP): View {
@@ -44,6 +59,10 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const linkError = !sp.error ? null : t(view === "forgot" ? "重设链接无效、已过期或已经用过。请重新发送。" : "登录链接无效或已过期，请重新发送。");
   // the password was changed, and this device could not be signed in again
   const changed = sp.pw === "changed" ? t("密码已经改好，但这台设备没能重新登录。请用新密码登录。") : null;
+  const by = ALL.find((p) => p === sp.by), why = Object.entries(NOT_LET_IN).find(([k]) => k === sp.oauth)?.[1];
+  const notLetIn = by && why ? t(why, { who: PROVIDERS[by].name }) : null;
+  const providers = view === "password" || view === "register" || view === "link" ? offered(await headers()) : [];
+  const bound = reset ? await boundTo(reset.id) : [];
   const [label, title] = HEADS[view];
 
   return (
@@ -57,6 +76,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             : view === "reset" ? t("为 {email} 设置新密码。保存后，其他设备都要重新登录，登录连接的 AI 应用也要重新连接。", { email: reset!.email })
             : view === "resetSent" ? t("打开邮箱里的「重设 Allpage 密码」邮件。如果这个邮箱有账号，里面有设置新密码的链接，{n} 分钟内有效，只能用一次。", { n: RESET_MINUTES })
             : t("发出去的方案，终于有回音了。客户一打开，你就知道他停在哪一页。")}</p>
+          {providers.length > 0 && <ProviderButtons t={t} providers={providers} next={next} notice={notLetIn} />}
           {view === "sent" ? (
             <p className="mt-5 text-[14px] leading-[1.55] text-muted">{t("打开邮箱里的「登录 Allpage」邮件，点击按钮即可进入。链接 24 小时内有效。")}{!canMail() && !process.env.VERCEL && <span className="mt-2 block text-muted">{t("（开发模式：未配置 RESEND_API_KEY，登录链接已打印在服务器控制台）")}</span>}</p>
           ) : view === "resetSent" ? (
@@ -68,9 +88,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           ) : view === "forgot" ? (
             <ForgotForm next={next} notice={linkError} />
           ) : view === "reset" ? (
-            <ResetForm next={next} passwordMin={PASSWORD_MIN} token={token} email={reset!.email} tokens={tokens} />
+            <ResetForm next={next} passwordMin={PASSWORD_MIN} token={token} email={reset!.email} tokens={tokens} bound={namesOf(bound)} goes={reset!.revokesAnyway} />
           ) : (
-            <PasswordForm next={next} passwordMin={PASSWORD_MIN} notice={changed ?? linkError} />
+            <PasswordForm next={next} passwordMin={PASSWORD_MIN} notice={changed ?? (providers.length ? null : notLetIn) ?? linkError} />
           )}
         </div>
       </div>

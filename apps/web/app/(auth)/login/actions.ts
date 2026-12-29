@@ -4,12 +4,13 @@ import { redirect } from "next/navigation";
 import { AuthError } from "next-auth";
 import { eq } from "drizzle-orm";
 import { isEmail, normalizeEmail } from "@/lib/account";
-import { MustWait, signIn, signOut, signsIn } from "@/lib/auth";
+import { MustWait, signIn, signOut, signsIn, toProvider } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { canMail } from "@/lib/email";
 import { getLang } from "@/lib/i18n/server";
 import { loginUrl, safeNext } from "@/lib/next-path";
+import { offered } from "@/lib/oauth/providers";
 import { hashUserPassword, PASSWORD_MIN } from "@/lib/password";
 import { mailPasswordLink } from "@/lib/password-mail";
 import { resetPassword } from "@/lib/password-reset";
@@ -63,6 +64,14 @@ export async function passwordLogin(_: LoginState, formData: FormData): Promise<
   redirect(safeNext(formData.get("next")));
 }
 
+/** On to Google or Microsoft, and from there back to `next`. */
+export async function continueWith(formData: FormData): Promise<void> {
+  const next = safeNext(formData.get("next")), by = offered(await headers()).find((p) => p === formData.get("by"));
+  if (!by) redirect(loginUrl(next));
+  const page = await toProvider(by, next);
+  redirect(page?.href ?? loginUrl(next, { oauth: "down", by }));
+}
+
 /** Why the new password typed twice cannot be one, or null. */
 function passwordRefused(formData: FormData): string | null {
   const password = field(formData, "password");
@@ -104,7 +113,7 @@ export async function setNewPassword(_: LoginState, formData: FormData): Promise
   const next = safeNext(formData.get("next")), password = field(formData, "password");
   const refused = passwordRefused(formData);
   if (refused) return { error: refused, email: "" };
-  const email = await resetPassword(field(formData, "token"), password, formData.has("revoke"));
+  const email = await resetPassword(field(formData, "token"), password, { tokens: formData.has("revoke"), providers: formData.has("unbind") });
   if (!email) redirect(loginUrl(next, { mode: "forgot", error: "1" }));
   if (await signsIn(email, password)) redirect(next);
   await signOut({ redirect: false }); // whoever was signed in here before: the sign-in page would send them on

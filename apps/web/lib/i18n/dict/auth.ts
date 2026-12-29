@@ -61,6 +61,21 @@ export const AUTH: Record<string, string> = {
   // the mail that the account page sends for a first password
   "设置 Allpage 密码": "Set your Allpage password",
   "链接 {n} 分钟内有效，只能用一次。这封邮件是从已登录你账号的设备上申请的。如果不是你本人操作，说明有人登录了你的账号：用上面的按钮设置密码，其他设备就会全部退出。": "The link is valid for {n} minutes and works once. A device signed in to your account asked for this email. If that wasn't you, someone else is signed in to your account. Set a password with the button above and every other device will be signed out.",
+  // Google and Microsoft
+  "使用 Google 账号登录": "Sign in with Google",
+  "使用 Microsoft 账号登录": "Sign in with Microsoft",
+  或用邮箱: "or use your email",
+  "现在连不上 {who}。请稍后再试，也可以用邮箱登录。": "We can't reach {who} right now. Try again later, or sign in with your email.",
+  "你在 {who} 那边取消了，还没有登录。可以再试一次，也可以用邮箱登录。": "You cancelled at {who}, so you aren't signed in. Try again, or sign in with your email.",
+  "用 {who} 登录没有完成。请再试一次，也可以用邮箱登录。": "Signing in with {who} didn't finish. Try again, or sign in with your email.",
+  "{who} 没有把你的邮箱告诉我们，所以不能用它建账号。请点「注册新账号」，用邮箱注册。": "{who} didn't share an email address with us, so we can't create an account with it. Choose “Create an account” and sign up with your email.",
+  "这个邮箱已经有 Allpage 账号，但还没有绑定 {who}。请先用原来的办法登录：输入密码，或者点「用邮件链接登录」。登录后到「个人账号」的「登录与安全」绑定 {who}，以后就能直接用它登录。": "This email already has an Allpage account, but {who} isn't linked to it yet. Sign in the way you did before: enter your password, or choose “Sign in with an email link”. Then link {who} on your Account page, under “Sign-in & security”. After that you can sign in with it directly.",
+  "{who} 没有绑定：这台设备的登录已经失效。请重新登录，再到「个人账号」绑定。": "{who} was not linked, because this device is no longer signed in. Sign in again, then link it on your Account page.",
+  "保存后，{who} 登录会解绑，因为这个邮箱还没有确认过。设好密码后，可以到「个人账号」重新绑定。": "Once you save, {who} is unlinked, because this email address hasn't been confirmed yet. After setting the password you can link it again on your Account page.",
+  "这个账号还绑定了 {who}。改密码后，用它仍然可以登录。": "This account is also linked to {who}, which keeps working for signing in after the password changes.",
+  "同时解绑 {who}": "Also unlink {who}",
+  "不是你自己绑定的，请勾选。": "Tick this if it wasn't you who linked it.",
+  "这是第一次用这个邮箱的登录链接进入这个账号。我们不能确定以前的登录方式是你设的，请设一个新密码。保存后，以前的密码作废，{who} 登录会解绑，别的设备都要重新登录，访问令牌会撤销，登录连接的 AI 应用要重新连接。{who} 可以到「个人账号」重新绑定。": "This is the first time this account is being opened with a sign-in link sent to this address. We can't be sure that the earlier ways to sign in were yours, so please set a new password. Once you save, any earlier password stops working, {who} is unlinked, every other device has to sign in again, your access tokens are revoked, and AI apps you signed in to connect have to reconnect. You can link {who} again on your Account page.",
   // onboarding
   创建公司空间: "Create your company workspace",
   "Allpage · 加入团队": "Allpage · Join the team",

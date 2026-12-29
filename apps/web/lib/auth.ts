@@ -11,6 +11,8 @@ import type { OwnUrl } from "@/lib/urls";
 import { logFailure, printWithoutContent, withCode } from "@/lib/errors";
 import { verifyUserPassword } from "@/lib/password";
 import { needsNewPassword } from "@/lib/first-link";
+import { arrive } from "@/lib/oauth/callback";
+import { authJsProviders, providerOf, PROVIDERS, type Provider } from "@/lib/oauth/providers";
 import { accountDoor, tryPassword } from "@/lib/password-tries";
 
 declare module "next-auth" {
@@ -32,11 +34,13 @@ const adapter = DrizzleAdapter(db, { usersTable: users, accountsTable: accounts,
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   // A link that has to wait for a new password signs nobody in here, whichever way it comes, and stays unused (lib/first-link.ts).
-  adapter: { ...adapter, useVerificationToken: async (link) => (await needsNewPassword(link.identifier)) ? null : adapter.useVerificationToken!(link) },
+  // Auth.js would add a provider to whoever the cookie names, even one whose sign-in is over. It is told of nobody and adds nothing: lib/oauth does.
+  adapter: { ...adapter, getUser: async () => null, linkAccount: () => { throw new Error("only lib/oauth/accounts links accounts"); }, useVerificationToken: async (link) => (await needsNewPassword(link.identifier)) ? null : adapter.useVerificationToken!(link) },
   // Credentials login only works with JWT sessions; magic links keep working through the adapter.
   session: { strategy: "jwt" },
   pages: { signIn: "/login", verifyRequest: "/login?sent=1", error: "/login?error=1" },
   providers: [
+    ...authJsProviders(),
     Credentials({
       id: "password",
       name: "邮箱密码",
@@ -77,6 +81,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
   callbacks: {
+    signIn({ account, profile }) {
+      const by = providerOf(account?.provider);
+      return by ? arrive(by, profile) : true;
+    },
     // `user` is there only when someone signs in. Anyone holding a cookie can have it renewed, so a renewal keeps the version it came with.
     jwt({ token, user }) {
       if (user?.id) {
@@ -106,4 +114,15 @@ export async function signsIn(email: string, password: string): Promise<boolean>
     if (!(e instanceof AuthError)) logFailure("sign-in", e); // Auth.js has logged its own
     return false;
   }
+}
+
+/** The provider's own page, for someone who is to come back to `next`. Null when it cannot be reached. */
+export async function toProvider(by: Provider, next: string): Promise<URL | null> {
+  const { authJs, origin } = PROVIDERS[by];
+  const to = await signIn(authJs, { redirectTo: next, redirect: false }).catch((e) => {
+    if (!(e instanceof AuthError)) logFailure("sign-in", e); // Auth.js has logged its own
+    return "";
+  });
+  const page = URL.parse(to);
+  return page?.origin === origin ? page : null;
 }
