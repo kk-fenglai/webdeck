@@ -159,17 +159,22 @@ test("create_page takes the language of the page, and does not ask for it", asyn
 const signedIn = { ...caller, tokenId: undefined } as typeof caller;
 const asked = async (as: typeof caller, method: string, params?: Record<string, unknown>) => ((await answer({ jsonrpc: "2.0", id: 3, method, params }, as, later)) as { result: { instructions: string; tools: Listed[] } }).result;
 
-test("an app that someone signed in to is told nothing of tokens, commands or file ids, and how a file gets to Allpage instead", async () => {
+test("an app that someone signed in to is told nothing of tokens, and how files get to Allpage as they are", async () => {
   const { instructions } = await asked(signedIn, "initialize"), { tools } = await asked(signedIn, "tools/list");
   assert.equal(instructions, SIGNED_IN_INSTRUCTIONS);
   const all = `${instructions}\n${JSON.stringify(tools)}`;
-  for (const word of [/curl/i, /token/i, /bearer/i, /authorization/i, /file_ids?/i, /api\/mcp\/files/, /upload (the|them|it|a)\b|upload.s answer|upload command/i]) assert.ok(!word.test(all), `${word}: ${all.slice(Math.max(0, all.search(word) - 80), all.search(word) + 80)}`);
-  assert.match(instructions, /cannot send files to Allpage\. Read a file yourself and pass what it says in "text"/);
-  assert.match(instructions, /tell the user to open \S+\/home and add it there/);
+  for (const word of [/curl/i, /token/i, /bearer/i, /authorization/i, /api\/mcp\/files/]) assert.ok(!word.test(all), `${word}: ${all.slice(Math.max(0, all.search(word) - 80), all.search(word) + 80)}`);
+  assert.match(instructions, /For files, call add_files\./);
+  assert.match(instructions, /do not copy a file's words into "text" instead/);
+  assert.match(instructions, /请打开这个链接，把文件拖进去，好了告诉我。/);
+  assert.match(instructions, /add_files names them in "internal_columns"/);
+  assert.match(tools.find((t) => t.name === "add_files")!.description, /only after the user agreed/);
   assert.equal((await asked(caller, "initialize")).instructions, INSTRUCTIONS);
 });
 
-test("signed in or with a token, an app has the same tools", async () => {
-  const names = async (as: typeof caller) => (await asked(as, "tools/list")).tools.map((t) => t.name);
-  assert.deepEqual(await names(signedIn), await names(caller));
+test("signed in or with a token, an app has the same tools, but for the one that stands in for the token", async () => {
+  const list = async (as: typeof caller) => (await asked(as, "tools/list")).tools;
+  const [signed, token] = [await list(signedIn), await list(caller)];
+  assert.deepEqual(signed.filter((t) => t.name !== "add_files"), token);
+  assert.equal(signed.length, token.length + 1);
 });
