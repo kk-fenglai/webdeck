@@ -2,7 +2,7 @@
 // the person adds them. What gets in, as it was sent, and what does not. The site's own tools, page and routes run against a
 // real database.
 import { actAs, form } from "../test-session";
-import { migrated } from "../db/test-db";
+import { closed, migrated } from "../db/test-db";
 import test, { after, before, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
@@ -15,6 +15,7 @@ import { promisify } from "node:util";
 import { isValidElement, type ReactElement } from "react";
 import { eq, sql } from "drizzle-orm";
 import JSZip from "jszip";
+import { encode } from "next-auth/jwt";
 import { NextRequest } from "next/server";
 import { unstable_getResponseFromNextConfig as configured } from "next/experimental/testing/server";
 import nextConfig from "../../next.config";
@@ -62,7 +63,7 @@ before(async () => {
   await new Promise<void>((done) => site.listen(0, "127.0.0.1", done));
   local = `http://127.0.0.1:${(site.address() as AddressInfo).port}`;
 });
-after(() => { net.stop(); site.closeAllConnections(); site.close(); rmSync(folder, { recursive: true }); });
+after(async () => { mock.timers.reset(); net.stop(); site.closeAllConnections(); site.close(); rmSync(folder, { recursive: true }); await closed(); });
 beforeEach(async () => {
   mock.timers.reset();
   await db.execute(sql`truncate users, orgs, rate_limits cascade`);
@@ -77,7 +78,8 @@ const opens = async (access: string) => JSON.parse((await tool(access, "add_file
 const arrived = async (access: string, id: string) => JSON.parse((await tool(access, "add_files", { upload_id: id })).text) as Arrived;
 const headerIn = (o: Opened) => /-H "([^:]+): ([^"]+)"/.exec(o.commands.up_to_4_mb)!.slice(1) as [string, string];
 const noteIn = (o: Opened) => new URL(o.page_for_the_user).searchParams.get("u")!;
-const later = (minutes: number) => mock.timers.enable({ apis: ["Date"], now: Date.now() + minutes * MINUTE });
+/** The clock, this many minutes ahead of the real one. */
+const later = (minutes: number) => { mock.timers.reset(); mock.timers.enable({ apis: ["Date"], now: Date.now() + minutes * MINUTE }); };
 
 /** Runs a command the way an app would, with only the path and the names in angle brackets filled in. */
 const shell = async (command: string) => JSON.parse((await run("bash", ["-c", command.replaceAll(SITE, local)], { cwd: folder })).stdout || "null");
@@ -90,8 +92,8 @@ async function sent([name, value]: [string, string], file = new File(["hello"], 
 }
 const HERE = { origin: "http://localhost:3000", host: "localhost:3000", "content-type": "application/json" };
 /** What the page asks of its route, as whoever is signed in there. */
-async function pageAsks(user: string, body: object, headers: Record<string, string> = HERE) {
-  const { value } = await actAs(user, () => fromPage(new NextRequest(`${SITE}/api/connect/files`, { method: "POST", headers, body: JSON.stringify(body) })), user ? {} : { session: "" });
+async function pageAsks(user: string, body: object, headers: Record<string, string> = HERE, session = user ? undefined : "") {
+  const { value } = await actAs(user, () => fromPage(new NextRequest(`${SITE}/api/connect/files`, { method: "POST", headers, body: JSON.stringify(body) })), { session });
   return { status: value!.status, body: await value!.json() as { files?: { name: string; key: string }[]; error?: unknown } };
 }
 const why = (r: { body: { error?: unknown } }) => readMessage(r.body.error).code;
@@ -187,7 +189,7 @@ test("a note counts for thirty minutes, and one that was changed does not count"
   later(29);
   assert.equal((await sent([header, send])).status, 200);
   assert.equal((await pageAsks("lin", { note: show })).status, 200);
-  later(1);
+  later(30);
   const late = await sent([header, send]);
   assert.equal(late.status, 401);
   assert.match(late.body.error, /no longer open.*Call add_files again/);
@@ -246,20 +248,11 @@ for (const [what, end] of Object.entries(ENDS)) test(`when ${what}, commands and
   await end();
   assert.equal((await sent(header)).status, 401);
   assert.match((await page("lin", show)).says, /这个连接已经断开/);
-  // a changed password signs this browser out as well; the connection is asked about apart from that
-  await db.update(users).set({ sessionVersion: 0 }).where(eq(users.id, "lin"));
-  if (what.includes("password")) return;
-  assert.equal(why(await pageAsks("lin", { note: show, key })), "upload.ended");
+  // a changed password signed this browser out as well, so the person signs in again
+  const [{ sessionVersion }] = await db.select().from(users).where(eq(users.id, "lin"));
+  const again = await encode({ token: { sub: "lin", sessionVersion }, secret: process.env.AUTH_SECRET!, salt: "authjs.session-token" });
+  for (const body of [{ note: show }, { note: show, key }]) assert.equal(why(await pageAsks("lin", body, HERE, again)), "upload.ended");
   assert.equal((await rows()).length, 1);
-});
-
-test("a changed password ends the page's batch for the person who signs in with the new one", async () => {
-  const { access } = await connected(LIN), show = noteIn(await opens(access));
-  await db.update(users).set({ sessionVersion: 1 }).where(eq(users.id, "lin"));
-  const { encode } = await import("next-auth/jwt"), salt = "authjs.session-token";
-  const session = await encode({ token: { sub: "lin", sessionVersion: 1 }, secret: process.env.AUTH_SECRET!, salt });
-  const { value } = await actAs("lin", () => fromPage(new NextRequest(`${SITE}/api/connect/files`, { method: "POST", headers: HERE, body: JSON.stringify({ note: show }) })), { session });
-  assert.ok([401, 410].includes(value!.status), String(value!.status));
 });
 
 test("a batch takes ten files, the eleventh is not even read, and nothing takes the place of another", async () => {
