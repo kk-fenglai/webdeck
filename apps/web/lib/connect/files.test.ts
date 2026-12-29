@@ -157,6 +157,9 @@ test("the files go into the page the user agreed to, and only this person's", as
   const boss = await connected({ user: "boss", space: "boss.a" });
   assert.match((await writes(boss.access, body.file_id)).content[0].text, /No uploaded file with id/);
   assert.deepEqual((await arrived(boss.access, upload.upload_id)).files, [], "nor does the other's app see it");
+  const elsewhere = await connected(LIN, undefined, "b");
+  assert.deepEqual((await arrived(elsewhere.access, upload.upload_id)).files, [], "nor does their own app in another space");
+  assert.match((await writes(elsewhere.access, body.file_id)).content[0].text, /No uploaded file with id/);
   const made = await writes(access, body.file_id);
   assert.equal(made.isError, undefined, made.content[0].text);
   assert.deepEqual((await db.select({ fileId: deckSources.fileId }).from(deckSources)), [{ fileId: body.file_id }]);
