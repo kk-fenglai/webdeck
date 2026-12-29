@@ -1,7 +1,7 @@
 // What a connector token may ask for, and how fast. Pure: the clock is passed in.
 import { MAX_SOURCE_CHARS } from "../slides/source-text";
 
-/** Calls a token may make in a minute; a runaway loop stops here. What a person may use is counted in lib/account-limits. */
+/** Calls a person may make in a minute, with all their tokens and apps; a runaway loop stops here. What a person may use is counted in lib/account-limits. */
 export const CALLS_PER_MINUTE = 60;
 /** Files and URLs one generation takes, together: what the home composer takes. */
 export const MAX_SOURCES = 10;

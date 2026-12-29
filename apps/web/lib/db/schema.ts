@@ -464,6 +464,35 @@ export const apiTokens = pgTable("api_tokens", {
   revokedAt: timestamp("revoked_at", { mode: "date" }),
 }, (t) => [index("api_tokens_user").on(t.userId)]);
 
+/**
+ * An AI app that a member let in by signing in (lib/connect). It ends with the membership (cascade) and with the password it was
+ * made under: at another `sessionVersion` it is over, as a sign-in is (currentUser).
+ */
+export const connections = pgTable("connections", {
+  id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
+  memberId: text("member_id").notNull().references(() => members.id, { onDelete: "cascade" }),
+  sessionVersion: integer("session_version").notNull(),
+  /** the app's address, which is its name for itself, and what people call it */
+  clientId: text("client_id").notNull(),
+  app: text("app").notNull(),
+  /** the address its tokens work at */
+  resource: text("resource").notNull(),
+  createdAt: timestamp("created_at", { mode: "date" }).notNull().defaultNow(),
+  lastUsedAt: timestamp("last_used_at", { mode: "date" }),
+}, (t) => [index("connections_member").on(t.memberId)]);
+
+/** What a connection is recognised by. Only hashes: the secrets themselves are given to the app and kept nowhere. */
+export const connectionSecrets = pgTable("connection_secrets", {
+  hash: text("hash").primaryKey(),
+  connectionId: text("connection_id").notNull().references(() => connections.id, { onDelete: "cascade" }),
+  kind: text("kind").$type<"code" | "access" | "refresh">().notNull(),
+  expiresAt: timestamp("expires_at", { mode: "date" }).notNull(),
+  usedAt: timestamp("used_at", { mode: "date" }),
+  /** codes only: where the code was sent, and the PKCE challenge it was asked for with */
+  redirectUri: text("redirect_uri"),
+  challenge: text("challenge"),
+}, (t) => [index("connection_secrets_connection").on(t.connectionId), index("connection_secrets_expires").on(t.expiresAt)]);
+
 export const deckSources = pgTable("deck_sources", {
   deckId: text("deck_id").notNull().references(() => decks.id, { onDelete: "cascade" }),
   fileId: text("file_id").notNull().references(() => knowledgeFiles.id, { onDelete: "cascade" }),
