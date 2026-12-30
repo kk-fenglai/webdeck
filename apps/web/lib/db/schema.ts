@@ -197,6 +197,16 @@ export const decks = pgTable("decks", {
   updatedAt: timestamp("updated_at", { mode: "date" }).notNull().defaultNow(),
 }, (t) => [index("decks_org").on(t.orgId), index("decks_owner").on(t.ownerId)]);
 
+/**
+ * The names given automatically, the only ones that may change on their own (lib/project-name.ts). A project without a row,
+ * or whose title is another one by now, was named by a person. Apart from `decks` because every read of that table lists its
+ * columns: with a new one there, the site would fail wherever the code runs before the migration.
+ */
+export const autoTitles = pgTable("auto_titles", {
+  deckId: text("deck_id").primaryKey().references(() => decks.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+});
+
 export const deckVersions = pgTable("deck_versions", {
   id: text("id").primaryKey().$defaultFn(() => crypto.randomUUID()),
   deckId: text("deck_id").notNull().references(() => decks.id, { onDelete: "cascade" }),

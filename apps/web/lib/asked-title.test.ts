@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { askedTitle } from "./asked-title";
 import { MAX_MESSAGE } from "./message-limit";
-import { followTitle, nextTitle, provisionalTitle } from "./first-turn";
+import { coverTitle, followTitle, provisionalTitle } from "./first-turn";
 
 /** A sentence, and the title it names word for word. */
 const NAMED: [string, string][] = [
@@ -49,26 +49,23 @@ test("a request that only speaks of a title gives the page its opening words, as
   for (const said of NOT_NAMED) assert.ok(said.replace(/\s+/g, " ").startsWith(provisionalTitle(said)), `${said} -> ${provisionalTitle(said)}`);
 });
 
+const followCover = (current: string, cover: string, said: string[]) => followTitle(current, coverTitle(cover), said);
+
 test("the cover does not replace a title the author asked for", () => {
   const said = "给德国客户做报价，标题叫 Alpine 报价单，三款产品";
-  assert.equal(nextTitle("Alpine 报价单", "", "# 德国客户橱柜方案", [said]), null);
-  assert.equal(nextTitle("Alpine 报价单", "# Alpine 报价单", "# 橱柜方案（精简版）", [said, "精简一下"]), null);
-  assert.equal(followTitle("Alpine 报价单", "Alpine 报价单", "橱柜方案", [said]), null, "a web page is named by the same rule");
+  assert.equal(followCover("Alpine 报价单", "# 德国客户橱柜方案", [said]), "Alpine 报价单");
+  assert.equal(followCover("Alpine 报价单", "# 橱柜方案（精简版）", [said, "精简一下"]), "Alpine 报价单");
 });
 
 test("asking for another title later renames the page when its cover takes that title", () => {
   const said = ["标题叫春季新品，三款产品", "标题改成「夏季新品」"];
-  assert.equal(nextTitle("春季新品", "# 春季新品", "# 夏季新品", said), "夏季新品");
-  assert.equal(nextTitle("春季新品", "# 春季新品 2026", "# 夏季新品", said), "夏季新品");
-  assert.equal(nextTitle("春季新品", "# 夏季新品", "# 夏季新品", said), null, "renamed back by hand");
+  assert.equal(followCover("春季新品", "# 夏季新品", said), "夏季新品");
+  assert.equal(followCover("春季新品", "# 夏季新品 2026", said), "春季新品");
+  assert.equal(followCover("夏季新品", "# 春季新品", said), "夏季新品", "an earlier cover asks for nothing");
 });
 
 test("a title asked for after the page was named from its opening words becomes its name", () => {
-  assert.equal(nextTitle("给德国客户做报价", "", "# 橱柜方案 2026", ["给德国客户做报价", "标题叫春季新品"]), "春季新品");
-});
-
-test("a name the author typed stays, whatever title was asked for", () => {
-  assert.equal(nextTitle("我自己起的名字", "", "# 春季新品", ["标题叫春季新品，三款产品"]), null);
+  assert.equal(followCover("给德国客户做报价", "# 橱柜方案 2026", ["给德国客户做报价", "标题叫春季新品"]), "春季新品");
 });
 
 test("opening words are not cut inside a word or an emoji", () => {
@@ -78,11 +75,6 @@ test("opening words are not cut inside a word or an emoji", () => {
   assert.equal(provisionalTitle(`${"新".repeat(37)}🇩🇪🇫🇷`), "新".repeat(37));
   assert.equal(provisionalTitle(`${"新".repeat(39)}❤️`), "新".repeat(39));
   assert.equal(provisionalTitle("a".repeat(60)), "a".repeat(40), "one long word has no better place to end");
-});
-
-test("a page named by the old 40-character cut still takes its cover title", () => {
-  const said = "Launch plan for our brand new garden furniture collection";
-  assert.equal(nextTitle(said.slice(0, 40).trim(), "", "# Garden 2026", [said]), "Garden 2026");
 });
 
 test("white space of any kind and length stands for one space, or for the end of a line", () => {

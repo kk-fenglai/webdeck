@@ -111,7 +111,7 @@ export function Composer({ userId, space, ai, brand, defaultTheme }: { userId: s
     let r: { id: string } | { error: Message };
     try {
       const title = provisionalTitle(message);
-      r = kind === "page" ? await startPage(space, { title }) : await startReport(space, { title, theme });
+      r = kind === "page" ? await startPage(space, { title, auto: true }) : await startReport(space, { title, auto: true, theme });
     } catch {
       r = { error: msg("project.create") };
     }

@@ -5,7 +5,7 @@ import test, { beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { asc, eq } from "drizzle-orm";
 import { db } from "./db";
-import { decks, deckVersions } from "./db/schema";
+import { accountUsage, decks, deckVersions } from "./db/schema";
 import { documentTitle } from "./public-html";
 import { coverTitle, provisionalTitle } from "./first-turn";
 import { markOf } from "./slides/draft";
@@ -15,7 +15,7 @@ delete process.env.WEBDECK_AI_MOCK;
 let slides: typeof import("../app/(admin)/slides/actions");
 let pages: typeof import("../app/(admin)/pages/actions");
 // on first use: ./test-turns sets the model's address, which is read when they are loaded
-beforeEach(async () => { [slides, pages] = await Promise.all([import("../app/(admin)/slides/actions"), import("../app/(admin)/pages/actions")]); });
+beforeEach(async () => { [slides, pages] = await Promise.all([import("../app/(admin)/slides/actions"), import("../app/(admin)/pages/actions")]); await db.delete(accountUsage); });
 
 type Kind = "slides" | "page";
 const SAID = "给客户做一份报价";
