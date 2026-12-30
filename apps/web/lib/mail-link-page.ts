@@ -22,6 +22,8 @@ h1 b{font-weight:600}
 label{display:block;margin:0 0 24px;color:#5d5d5d}
 input{display:block;width:100%;height:52px;margin-top:8px;padding:0 20px;border:1px solid #d9d9d9;border-radius:26px;background:#ffffff;color:#0d0d0d;font:inherit;font-size:17px}
 input:focus-visible{outline:2px solid #0d0d0d;outline-offset:1px}
+.back{margin:24px 0 0;text-align:center}
+.back a{color:#0d0d0d;text-underline-offset:2px}
 .error{margin:0 0 24px;padding:12px 16px;border-radius:16px;background:#f3f3f3;font-weight:600}`;
 
 /** `heading` and `action` are HTML, the rest is text. */
