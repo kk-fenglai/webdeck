@@ -234,9 +234,24 @@ group by b.id having b.micros <> coalesce(sum(l.micros), 0);
 
 ### 给客户退款
 
-规则：充值后 14 天内，扣掉已经用的，剩下的退回。先存进来的先花，赠送的也一样；赠送的不退现金。余额是负数时，新充的钱先补上负数，补掉的算已经用的。
+规则：充值后 14 天内，扣掉已经用的，剩下的退回。先存进来的先花，赠送的也一样；赠送的不退现金。余额是负数时，新充的钱先补上负数，补掉的暂时不能退。补掉的以后算谁的，看负数是怎么来的：
+
+- **退款或拒付造成的：只是垫着。** 拒付赢回来，或者那笔退款失败、钱回来了，垫的就还给后充的那笔。早先花掉的，仍然算在当初付钱的那一笔上。
+- **手工减余额造成的：算已经用掉，** 不会再还。
+
+例（美元）：
+
+| 依次发生 | 余额 | 第一笔最多可退 | 第二笔最多可退 |
+|---|---|---|---|
+| 1. 第一笔充 10，用掉 6.50 | 3.50 | 3.50 | 0 |
+| 2. 银行收回第一笔 | −6.50 | 0 | 0 |
+| 3. 第二笔充 20，其中 6.50 垫给第一笔 | 13.50 | 0 | 13.50 |
+| 4. 又用掉 2 | 11.50 | 0 | 11.50 |
+| 5. 第一笔赢回来，垫的 6.50 还给第二笔 | 21.50 | 3.50 | 18 |
 
 下面的查询按账本的先后一笔一笔算：每次花钱，记在当时还有钱的最早一笔上。银行收回一笔充值期间花的是后面的钱，这笔赢回来以后，仍然算后面的钱花掉了。
+
+**查出来的数只是上限，不等于可以退。** 账本不知道 Stripe 上的争议结束了没有，所以每一笔都要先在 Stripe 后台核对。争议（dispute）没有结束的，先挂起，一分都不退：争议期间 Stripe 不允许另外退款。
 
 1. 登录 Neon，选正式库，打开 **SQL Editor**，把邮箱换成客户的，运行：
 
@@ -267,7 +282,7 @@ group by b.id having b.micros <> coalesce(sum(l.micros), 0);
        from (
          select *, greatest(0, least(free, due - (sum(free) over (order by n) - free))) as taken -- 先存的先花
          from (
-           -- 花掉以后又被收回的，先用别的存入补上，也是先存的先补
+           -- 花掉以后又被收回的，先用别的存入垫上，也是先存的先垫；每一行都重新算，所以钱回来了，垫的就还了
            select n, u.spent, due, greatest(0, least(own, sum(greatest(own, 0)) over (order by n) - sum(greatest(-own, 0)) over ())) as free
            from added a
            cross join lateral (
@@ -282,20 +297,28 @@ group by b.id having b.micros <> coalesce(sum(l.micros), 0);
        ) g
      ) now
    ), judged as (
-     select a.*, trunc(w.rest[a.n] / 1000000, 2) as dollars, a.at < now() - interval '14 days' as late
+     select a.*, trunc(w.rest[a.n] / 1000000, 2) as dollars, a.at < now() - interval '14 days' as late,
+       -- 有过拒付，而且还有钱没回来。争议还在进行，还是已经输了，账本分不出来
+       exists (select from entries e where e.kind = 'adjustment' and e.ref = a.ref and e.reason = 'dispute')
+         and (select sum(t.micros) from taken_back t where t.ref = a.ref) < 0 as disputed
      from added a cross join (select rest from walk order by id desc limit 1) w where a.paid
    )
    select at as "到账时间", round(micros / 1000000.0, 2) as "美元", replace(ref, 'stripe:', '') as "付款编号",
-     case when late then 0 else dollars end as "可退美元",
+     case when late then 0 else dollars end as "最多可退美元",
      case when late then '不能退：超过 14 天'
        when dollars = 0 then '不能退：已经用完、退过，或被银行收回'
-       else '可以退' end as "能不能退"
+       when disputed then '先不要退：有拒付，Stripe 上确认争议已经结束才能退'
+       else '先查 Stripe：确认没有进行中的争议才能退' end as "能不能退"
    from judged order by id desc;
    ```
 
-2. 写着「可以退」的，拿付款编号到 Stripe 后台搜到这一笔，点退款，金额填「可退美元」那一列的数。没用过的，这个数就是全额。
-3. **点退款之前再运行一次，** 按新的数退。从查完到点退款，客户可能又花了钱。
-4. 余额会自动减少，客户在余额页能看到这一笔。Stripe 当初收的手续费不会退给我们。
+2. 写着「不能退」的，到此为止。其余的，拿付款编号到 Stripe 后台搜到这一笔，**先看它的争议和退款记录：**
+   - 有争议还没有结果（等待回应、审核中、申诉中，或者银行还只是来询问）：**挂起，不退。** 等 Stripe 上写明赢了或输了，从第 1 步重新来。查询写着「先查 Stripe」的也可能有争议，通知还没到。
+   - 有退款还在处理，或者 Stripe 上的退款和余额页对不上：等它有了结果、余额也对上了，从第 1 步重新来。
+   - 没有争议，或者争议都结束了，也没有处理中的退款：继续第 3 步。写着「先不要退」的，争议结束后仍然会这样写，以 Stripe 上的结果为准。
+3. **点退款之前再运行一次查询，** 按新的数退。从查完到点退款，客户可能又花了钱。
+4. 在 Stripe 上点退款，金额填「最多可退美元」那一列的数。没用过的，这个数就是全额。Stripe 上显示的可退金额更少时，先不要退，查清楚为什么。
+5. 余额会自动减少，客户在余额页能看到这一笔。Stripe 当初收的手续费不会退给我们。
 
 客户向银行拒付时，余额也会自动减少，赢回来会自动加回。钱已经花掉、不够减的，余额变成负数：在补上之前不能让 Allpage 的 AI 写，用自己的 AI 写不受影响。
 

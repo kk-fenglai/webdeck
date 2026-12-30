@@ -124,18 +124,21 @@ export async function settle({ payment, takenBack }: About): Promise<Paid | null
 /** The states of a dispute in which the bank has the money. Before that it only asks (warning_…), and a dispute that was won gave it back. */
 const BANK_HAS_IT = new Set<Stripe.Dispute.Status>(["needs_response", "under_review", "lost", "appeal_needs_response", "appeal_under_review"]);
 
-/** Every page of a list: Stripe's library wants a limit, and this is the highest it takes. */
-const ALL = { limit: 10_000 };
+/** The cents of those in one of Stripe's lists that count, over every page: autoPagingToArray() would stop at its limit and not say so. */
+async function centsOf<T extends { amount: number; currency: string }>(list: AsyncIterable<T>, counts: (one: T) => boolean): Promise<number> {
+  let cents = 0;
+  // in another currency the number says nothing: then it is all of the payment
+  for await (const one of list) if (counts(one)) cents += one.currency === "usd" ? one.amount : Infinity;
+  return cents;
+}
 
 /** How many cents of a payment went back to the customer, by refunds that stand and disputes. It can be more than was paid. */
 async function goneFrom(api: Stripe, payment: string): Promise<number> {
   const [refunds, disputes] = await Promise.all([
-    api.refunds.list({ payment_intent: payment, limit: 100 }).autoPagingToArray(ALL),
-    api.disputes.list({ payment_intent: payment, limit: 100 }).autoPagingToArray(ALL),
+    centsOf(api.refunds.list({ payment_intent: payment, limit: 100 }), (r) => r.status !== "failed" && r.status !== "canceled"),
+    centsOf(api.disputes.list({ payment_intent: payment, limit: 100 }), (d) => BANK_HAS_IT.has(d.status)),
   ]);
-  const gone = [...refunds.filter((r) => r.status !== "failed" && r.status !== "canceled"), ...disputes.filter((d) => BANK_HAS_IT.has(d.status))];
-  // in another currency the number says nothing: then it is all of it
-  return gone.reduce((sum, { amount, currency }) => sum + (currency === "usd" ? amount : Infinity), 0);
+  return refunds + disputes;
 }
 
 /**
