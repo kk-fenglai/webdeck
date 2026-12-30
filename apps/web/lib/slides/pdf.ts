@@ -5,6 +5,9 @@ import type { Browser } from "playwright-core";
 
 // scripts/check-pdf.mjs runs this file as it is, on nothing but the files the deployed route gets: import packages only.
 
+/** With `offline` in print: the browser has no network, in any of its pages. Each of the two covers connections that the other does not. */
+const NO_NETWORK = "--host-resolver-rules=MAP * ~NOTFOUND";
+
 /**
  * On Vercel the browser comes from @sparticuz/chromium, the only one that fits in a function. It is built for Amazon Linux
  * on x64, so a developer's own machine and a self-hosted server name theirs in CHROMIUM_PATH. The launch is all that differs.
@@ -12,9 +15,9 @@ import type { Browser } from "playwright-core";
 async function launch() {
   const { chromium } = await import("playwright-core");
   const installed = process.env.VERCEL ? undefined : process.env.CHROMIUM_PATH;
-  if (installed) return chromium.launch({ executablePath: installed, args: ["--no-sandbox"], headless: true });
+  if (installed) return chromium.launch({ executablePath: installed, args: ["--no-sandbox", NO_NETWORK], headless: true });
   const { default: sparticuz } = await import("@sparticuz/chromium");
-  return chromium.launch({ executablePath: await sparticuz.executablePath(), args: sparticuz.args, headless: true });
+  return chromium.launch({ executablePath: await sparticuz.executablePath(), args: [...sparticuz.args, NO_NETWORK], headless: true });
 }
 
 /** Answered from the font packages below, never by the network. */
@@ -26,7 +29,7 @@ const fontDir = (name: string) => dirname(createRequire(join(process.cwd(), "pac
 const cjkFontCss = () => CJK_FONTS.map((name) => readFileSync(join(fontDir(name), "index.css"), "utf8")
   .replace(/ SC Variable'/g, " SC'").replaceAll("url(./files/", `url(${FONT_HOST}${name}/`)).join("\n");
 
-/** Where the themes' other fonts come from. The browser may go nowhere else. */
+/** Where the themes' other fonts come from. The server fetches them. */
 const FONT_SERVICES = ["https://fonts.googleapis.com/", "https://fonts.gstatic.com/"];
 /**
  * What is asked of them: all but the Chinese fonts above. A face of the same name from there would be chosen before ours, and
@@ -46,8 +49,8 @@ const CLOSE_MS = 5_000;
 export type PictureLoader = (url: string) => Promise<{ data: Uint8Array; type: string | null } | null>;
 
 /**
- * Prints a deck's HTML: 16:9 pages, selectable text, clickable links. The browser runs beside the server,
- * inside its network, and the HTML is a person's: every request is refused but the fonts, and pictures come from `picture`.
+ * Prints a deck's HTML: 16:9 pages, selectable text, clickable links. The browser has no network: the server gets the
+ * fonts and, through `picture`, the pictures, and hands them to the page. Every other request is refused.
  * A slide that does not fit goes on on further pages: `continued` names those slides, from 1. Once `signal` fires it
  * throws the signal's reason, and the browser is closed, also one that starts only later. `wait` is for tests.
  */
@@ -63,7 +66,7 @@ export async function renderPdf(html: string, picture: PictureLoader, signal: Ab
 }
 
 async function print(browser: Browser, html: string, picture: PictureLoader, fontsMs: number): Promise<{ pdf: Uint8Array; continued: number[] }> {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 }, offline: true });
   const fontsBy = Date.now() + fontsMs;
   await page.routeWebSocket(/.*/, (socket) => socket.close());
   await page.route("**/*", async (route) => {
