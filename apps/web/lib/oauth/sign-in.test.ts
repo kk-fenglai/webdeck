@@ -283,9 +283,31 @@ test("the log says what went wrong without a word of who, or of the code and the
 });
 
 // ---------- the sign-in page ----------
+test("Auth.js absolute callback keeps the invitation in all three forms unless next takes precedence", async () => {
+  const browser = new Browser(), path = "/invite/7?from=a%2Fb#join";
+  const { to } = await browser.visit(new URL("/api/auth/signin?" + new URLSearchParams({ callbackUrl: path }), SITE));
+  const callbackUrl = read(to).get("callbackUrl");
+  assert.equal(callbackUrl, SITE + path);
+  for (const [params, expected] of [[{ callbackUrl }, path], [{ callbackUrl, next: "/pages/7" }, "/pages/7"]] as const) {
+    const { html } = await browser.page("login", params);
+    assert.deepEqual(Array.from(html.matchAll(/name="next" value="([^"]*)"/g), m => m[1]), Array(3).fill(expected));
+  }
+});
+
+test("login rejects foreign, malformed and protocol-relative callbacks", async () => {
+  const browser = new Browser();
+  const spoofed = await new Browser("evil.test").page("login", { callbackUrl: "http://evil.test/x" });
+  assert.match(spoofed.html, /name="next" value="\/home"/);
+  for (const callbackUrl of ["https://evil.test/x", "//evil.test/x", "//same.site/x", "http://localhost:3001/x",
+    "https://localhost:3000/x", "http://evil.test@localhost:3000/x", SITE + "@evil.test/x", SITE + "/.//evil.test", "http://[bad"]) {
+    const { html } = await browser.page("login", { callbackUrl });
+    assert.equal(html.match(/name="next" value="\/home"/g)?.length, 3, callbackUrl);
+  }
+});
+
 test("email first, then password and an explicit link request, keeping the invitation", async () => {
   const browser = new Browser();
-  for (const [lang, heading, button] of [["zh", "登录 Allpage", "用邮箱继续"], ["en", "Log in to Allpage", "Continue with Email"]]) {
+  for (const [lang, heading, button] of [["zh", "登录 Allpage", "用邮箱继续"], ["en", "Sign in to Allpage", "Continue with Email"]]) {
     browser.jar.set("lang", lang);
     const { html } = await browser.page("login", { callbackUrl: "/invite/7" });
     assert.ok(html.includes(heading) && html.includes(button));

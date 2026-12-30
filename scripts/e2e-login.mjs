@@ -26,8 +26,8 @@ try {
     };
     const email = page.locator('input[name="email"]'), password = page.locator('input[name="password"]');
     const send = page.locator('button[value="link"]');
-    await page.goto(base + "/login?callbackUrl=%2Finvite%2F7", { waitUntil: "networkidle" });
-    await page.getByRole("heading", { name: lang === "zh" ? "登录 Allpage" : "Log in to Allpage" }).waitFor();
+    await page.goto(base + "/api/auth/signin?callbackUrl=%2Finvite%2F7", { waitUntil: "networkidle" });
+    await page.getByRole("heading", { name: lang === "zh" ? "登录 Allpage" : "Sign in to Allpage" }).waitFor();
     assert.equal(await password.count() + await send.count(), 0);
     await capture("first");
     const proceed = page.getByRole("button", { name: lang === "zh" ? "用邮箱继续" : "Continue with Email" });

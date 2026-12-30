@@ -24,7 +24,7 @@ export const AUTH: Record<string, string> = {
   "已有账号？": "Have an account? ",
   去登录: "Sign in",
   注册新账号: "Create an account",
-  "登录 Allpage": "Log in to Allpage",
+  "登录 Allpage": "Sign in to Allpage",
   用邮箱继续: "Continue with Email",
   发送邮件登录链接: "Send login link by email",
   "登录链接无效或已过期，请重新发送。": "The sign-in link is invalid or expired. Please request a new one.",

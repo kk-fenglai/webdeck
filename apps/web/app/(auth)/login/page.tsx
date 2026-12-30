@@ -8,7 +8,8 @@ import { canMail } from "@/lib/email";
 import { PASSWORD_MIN } from "@/lib/password";
 import { LangSwitch } from "@/components/i18n";
 import { getI18n } from "@/lib/i18n/server";
-import { loginUrl, safeNext } from "@/lib/next-path";
+import { appUrl } from "@/lib/urls";
+import { loginUrl, safeCallback, safeNext } from "@/lib/next-path";
 import { boundTo, namesOf } from "@/lib/oauth/accounts";
 import type { Refused } from "@/lib/oauth/callback";
 import { ALL, offered, PROVIDERS } from "@/lib/oauth/providers";
@@ -56,7 +57,8 @@ function viewOf({ sent, mode }: SP): View {
 export default async function LoginPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams;
   const { t, fmtDate } = await getI18n();
-  const next = safeNext(sp.next ?? sp.callbackUrl), view = viewOf(sp);
+  const next = sp.next != null ? safeNext(sp.next) : safeCallback(sp.callbackUrl, appUrl());
+  const view = viewOf(sp);
   // someone signed in by an email link may still not know their password
   if (view !== "forgot" && view !== "reset" && view !== "resetSent" && await currentUser()) redirect(next);
   const token = sp.token ?? "", reset = view === "reset" ? await resetFor(token) : null;
