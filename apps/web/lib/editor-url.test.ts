@@ -43,7 +43,7 @@ for (const [path, kind, page] of [["slides", "slides", slides], ["pages", "page"
         return renderToStaticMarkup(createElement("div", null, await NotFoundView()));
       }, { session: "", headers: { [PATH_HEADER]: `/${at}/${id}?tab=analytics` } });
       assert.ok(shown.value?.includes(encodeURIComponent(`/${at}/${id}?tab=analytics`)), why);
-      seen.set(why, shown.value.replaceAll(id, "ID").replaceAll(`%2F${at}%2F`, "%2FKIND%2F"));
+      seen.set(why, shown.value!.replaceAll(id, "ID").replaceAll(`%2F${at}%2F`, "%2FKIND%2F"));
     };
 
     const [version] = await db.insert(deckVersions).values({ deckId: deck.id, version: 1, markdown: "", html: "" }).returning();
