@@ -42,10 +42,10 @@ test("a browser with storage switched off, and an entry nobody can read, count a
   }
 });
 
-test("words of a page keep the mark of the page they were typed on and the version they were to make; nonsense in their place counts for nothing", () => {
-  const words = { version: "v1", run: 3, siblings: [3], was: "10%", text: "25%", why: "text.left", before: "ab", makes: "cd" };
+test("words of a page keep the mark of the page they were typed on; nonsense in their place counts for nothing", () => {
+  const words = { version: "v1", run: 3, siblings: [3], was: "10%", text: "25%", why: "text.left", before: "ab" };
   const [kept] = readUnsentWords(JSON.parse(JSON.stringify([words])))!;
-  assert.deepEqual([kept.version, kept.before, kept.makes], ["v1", "ab", "cd"]);
-  const [older] = readUnsentWords([{ ...words, version: 1, before: 5, makes: null, reads: "2.x.y" }])!;
-  assert.deepEqual([older.version, older.before, older.makes, "reads" in older, older.text], [null, undefined, undefined, false, "25%"]);
+  assert.deepEqual([kept.version, kept.before], ["v1", "ab"]);
+  const [older] = readUnsentWords([{ ...words, version: 1, before: 5, makes: "cd", reads: "2.x.y" }])!;
+  assert.deepEqual([older.version, older.before, "makes" in older, "reads" in older, older.text], [null, undefined, false, false, "25%"]);
 });

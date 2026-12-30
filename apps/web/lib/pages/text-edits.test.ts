@@ -5,9 +5,12 @@ import { msg } from "@/lib/i18n/errors";
 import { readUnsentWords } from "../unsent";
 import { readSpot } from "./text-messages";
 import { markRuns, replaceRun } from "./text-runs";
-import { TextEdits, type Change, type Saved, type Shown } from "./text-edits";
+import { TextEdits, type Saved, type Shown } from "./text-edits";
+import type { Change } from "./version-id";
 
 const sha256 = (html: string) => createHash("sha256").update(html).digest("hex");
+/** The id the server gives to the version a save makes. */
+const idAfter = (c: Change, html: string) => sha256(JSON.stringify([c.base, c.run, c.was, c.text, sha256(html)]));
 const paragraphs = (texts: string[]) => texts.map((t) => `<p>${t}</p>`).join("");
 type Page = string[] | string;
 const htmlOf = (page: Page) => (typeof page === "string" ? page : paragraphs(page));
@@ -25,7 +28,7 @@ function open(page: Page = ["Oak", "Pine", "Oak"], limitMs = 5_000) {
       const made = replaceRun(html, c.run, c.was, c.text);
       assert.ok("html" in made, "the words sent as the old ones stand there");
       html = made.html;
-      version = c.id;
+      version = idAfter(c, html);
       return { ok: true, versionId: version, mark: sha256(html) };
     },
     show: (s) => shown.push(s), changed: () => {}, stored: (v) => stored.push(v), refused: () => { looks.n++; },
@@ -102,7 +105,7 @@ test("Retry requires unchanged page text across versions", async () => {
     t.refuse({ ok: false, error: msg("page.stale") });
     t.edits.change(1, [1], "Elm");
     await t.edits.settled();
-    t.moved(arrived ? t.sent[0].id : "w1", now);
+    t.moved(arrived ? idAfter(t.sent[0], paragraphs(now)) : "w1", now);
     t.loads();
     t.refuse(null);
     const went = t.edits.unsaved.length ? t.edits.retry(t.edits.unsaved[0]) : null;
@@ -288,7 +291,7 @@ test("a save that arrived without an answer is recognized by the page, and what 
     await tick();
     const left = readUnsentWords(JSON.parse(JSON.stringify(t.edits.left())))!, now = ["East", "11%", "South", "10%"];
     const s = away ? open(now) : t;
-    s.moved(t.sent[0].id, now);
+    s.moved(idAfter(t.sent[0], paragraphs(now)), now);
     s.loads();
     if (away) s.edits.bringBack(left); else { t.refuse({ ok: false, error: msg("text.save") }); t.slow(false); t.answer(); await t.edits.settled(); t.refuse(null); }
     assert.deepEqual(s.edits.unsaved.map((u) => u.text), ["25%"]);

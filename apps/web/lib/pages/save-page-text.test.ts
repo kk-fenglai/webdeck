@@ -3,7 +3,7 @@ import { actAs } from "../test-session";
 import { migrated } from "../db/test-db";
 import test, { before, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { db } from "../db";
@@ -40,7 +40,7 @@ beforeEach(async () => {
 const deck = async () => (await db.select().from(decks).where(eq(decks.id, "d")))[0];
 const rows = () => db.select().from(deckVersions).where(eq(deckVersions.deckId, "d")).orderBy(deckVersions.version);
 const now = async () => { const id = (await deck()).currentVersionId; return (await rows()).find((v) => v.id === id)!; };
-const edit = async (who: string, run: number, was: string, text: string, base?: string, id = randomBytes(16).toString("hex")) => (await actAs(who, async () => editPageText("d", { id, base: base ?? (await now()).id, run, was, text }))).value!;
+const edit = async (who: string, run: number, was: string, text: string, base?: string, more: object = {}) => (await actAs(who, async () => editPageText("d", { ...more, base: base ?? (await now()).id, run, was, text }))).value!;
 const done = async (...args: Parameters<typeof edit>) => { const r = await edit(...args); assert.ok(r.ok, JSON.stringify(r)); return r.value.versionId; };
 const whyNot = async (...args: Parameters<typeof edit>) => { const before = await rows(), r = await edit(...args); assert.deepEqual(await rows(), before, "nothing was written"); return r.ok ? null : r.error.code; };
 const get = async <P,>(who: string, route: { GET(req: NextRequest, ctx: { params: Promise<P> }): Promise<Response> }, params: P) =>
@@ -160,15 +160,15 @@ test("somebody who may edit gets the marks and the script; the rest of the page 
   for (const html of [theirs.page, theirs.outer]) for (const sign of [RUN_MARK, "wd-texts", "wd:words", "wd:edit"]) assert.ok(!html.includes(sign), sign);
 });
 
-test("the preview and the answer to a save name the version and the exact HTML it has, and the version has the id that was asked for", async () => {
+test("the preview and the answer to a save name the version and the exact HTML it has, and the version has the id that this save alone gives", async () => {
   const sha256 = (html: string) => createHash("sha256").update(html).digest("hex");
   const told = async () => JSON.parse(/id="wd-texts">(.*?)<\/script>/.exec((await shownTo("ann")).outer)![1]) as { version: string; mark: string };
-  const { id: first } = await now(), id = "0123456789abcdef".repeat(2);
+  const { id: first } = await now(), made = sha256(HTML.replace("Company party", "A"));
+  const id = sha256(JSON.stringify([first, 0, "Company party", "A", made]));
   assert.deepEqual([(await told()).version, (await told()).mark], [first, sha256(HTML)]);
-  assert.deepEqual(await edit("ann", 0, "Company party", "A", undefined, id), { ok: true, value: { versionId: id, mark: sha256(HTML.replace("Company party", "A")) } });
+  assert.deepEqual(await edit("ann", 0, "Company party", "A"), { ok: true, value: { versionId: id, mark: made } });
   assert.deepEqual([(await told()).version, (await told()).mark], [id, sha256((await now()).html)]);
-  for (const bad of ["", "x", `${id}0`, first]) assert.equal(await whyNot("ann", 0, "A", "B", undefined, bad), "text.save");
-  assert.equal(await whyNot("ann", 0, "Company party", "A", first, id), "page.stale", "the same save once more");
+  assert.equal(await whyNot("ann", 0, "Company party", "A", first), "page.stale", "the same save once more");
 });
 
 test("no save can give a version the id of one that is gone: an id never stands for other HTML", async () => {
@@ -176,7 +176,7 @@ test("no save can give a version the id of one that is gone: an id never stands 
   const stood = new Map<string, Set<string>>();
   const look = async () => { for (const v of await rows()) stood.set(v.id, (stood.get(v.id) ?? new Set()).add(v.html)); };
   /** A save that also asks for an id, as a studio of somebody's own making can. */
-  const claims = async (id: string, run: number, was: string, text: string) => { const r = await edit("ann", run, was, text, undefined, id); await look(); return r; };
+  const claims = async (id: string, run: number, was: string, text: string) => { const r = await edit("ann", run, was, text, undefined, { id }); await look(); return r; };
   const gone = "a".repeat(32), other = "b".repeat(32);
   await look();
   await claims(gone, 0, "Company party", "A");

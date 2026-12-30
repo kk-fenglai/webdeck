@@ -19,6 +19,7 @@ import { markOf, nextVersion, writeDraft, type KeptNote, type ReplacedNote } fro
 import { BY_HAND, MAX_PAGE_CHARS } from "@/lib/pages/finished";
 import { busyMessage, lockHolderName, lockState } from "@/lib/pages/lock";
 import { htmlMark, replaceRun } from "@/lib/pages/text-runs";
+import { versionAfter, type Change } from "@/lib/pages/version-id";
 import { msg } from "@/lib/i18n/errors";
 
 type Deck = typeof decks.$inferSelect;
@@ -139,10 +140,9 @@ const BY_HAND_MS = 30 * 60_000;
  * Changes one run of a free page's words by hand (replaceRun), at `base`, the version the person saw. Everything is
  * looked at with the deck row locked: an AI turn takes its lock in that row, and publishing locks it as well.
  * A version never changes, so this one is new too; it takes the place, the number and the time of the one before when that
- * came from the same person changing words just before and no reader got it. The studio chooses the new `id`, so that it
- * knows the version again when the answer is lost.
+ * came from the same person changing words just before and no reader got it. Its id is its own (versionAfter).
  */
-export async function savePageText(deckId: string, userId: string, change: { id: string; base: string; run: number; was: string; text: string }): Promise<{ versionId: string; version: number; mark: string }> {
+export async function savePageText(deckId: string, userId: string, change: Change): Promise<{ versionId: string; version: number; mark: string }> {
   return withTransaction(async (tx) => {
     const [deck] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
     if (!deck) throw new UserError(msg("page.missing"));
@@ -157,11 +157,12 @@ export async function savePageText(deckId: string, userId: string, change: { id:
     const published = last.slideTitles.length > 1;
     const goesOn = last.note === BY_HAND && last.createdBy === userId && !published && now.getTime() - last.createdAt.getTime() < BY_HAND_MS;
     if (goesOn) await tx.delete(deckVersions).where(eq(deckVersions.id, last.id));
+    const mark = htmlMark(made.html);
     const saved = await addPageVersion(tx, deck, {
-      id: change.id, version: goesOn ? last.version : await nextVersion(tx, deckId), createdAt: goesOn ? last.createdAt : undefined,
+      id: versionAfter(change, mark), version: goesOn ? last.version : await nextVersion(tx, deckId), createdAt: goesOn ? last.createdAt : undefined,
       html: made.html, title: deck.title, note: BY_HAND, userId,
     });
-    return { ...saved, mark: htmlMark(made.html) };
+    return { ...saved, mark };
   });
 }
 
