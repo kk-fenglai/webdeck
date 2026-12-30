@@ -391,7 +391,7 @@ function NotSaved({ entry, retry, drop, off }: { entry: Unsaved; retry: () => vo
   return (
     <div role="alert" className="note flex flex-wrap items-center gap-x-3 gap-y-2 border border-line bg-background">
       <span className="min-w-40 flex-1 break-words">
-        <span className="font-semibold">{entry.gone ? t("原来的字已经不在了，放不回去。请复制你的字，再找地方改。") : sentence(lang, entry.why)}</span>
+        <span className="font-semibold">{entry.gone ? t("网页上的文字已更改。请复制你的字，再点正确的位置重新编辑。") : sentence(lang, entry.why)}</span>
         <span className="block select-text text-muted">{t("你的字：{text}", { text: entry.text })}</span>
       </span>
       <span className="flex flex-wrap gap-x-3 gap-y-2">

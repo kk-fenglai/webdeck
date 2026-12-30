@@ -32,7 +32,7 @@ export const PAGES: Record<string, string> = {
   "这些字不能点着改，请让 AI 改。": "This text can't be edited by clicking it. Ask AI to change it.",
   "这个网页一直在打断你打字，所以先停下了。请让 AI 改。": "This page keeps interrupting your typing, so editing has stopped. Ask AI to change it.",
   "按住 {key} 点打开链接": "Hold {key} and click to open the link",
-  "原来的字已经不在了，放不回去。请复制你的字，再找地方改。": "The original text is no longer there, so yours can't be put back. Copy your text and find the place to change.",
+  "网页上的文字已更改。请复制你的字，再点正确的位置重新编辑。": "The page text has changed. Copy your text, then click the right place to edit it again.",
   "你的字：{text}": "Your text: {text}",
   不要了: "Discard",
   "还有字没有保存。先点重试，或选不要了，再发布或发给 AI。": "Some of your text is not saved yet. Press retry or Discard first, then publish or send to the AI.",

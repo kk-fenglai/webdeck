@@ -8,18 +8,12 @@ export type Saved = { ok: true; versionId: string } | { ok: false; error: Messag
 /** New words for the page the person looks at. */
 export type Shown = { run: number; was: string; nth: number; text: string };
 /**
- * What the page read around some words when they were typed over: whether they stood there only once, what came before
- * and after them, from the nearest on to the first that stood once (null: an end of the page), and how many runs there were.
- */
-export type Place = { once: boolean; before: (string | null)[]; after: (string | null)[]; of: number };
-/** Further than this nobody looks for words that stand once. */
-const FAR = 30;
-/**
  * `was`: what the server had there. `run` counts in `version` and in no other: once somebody else has changed the page,
  * the same number is another place. `reads`: the mark of the page this save leaves, by which it is known again when its answer never came.
+ * `before`: mark of all saved words in order before this edit. Only an unchanged page can reuse the index across versions.
  * `gone`: it was tried, and it cannot be told where the words belong by now.
  */
-export type Unsaved = { version: string | null; run: number; siblings: number[]; was: string; text: string; why: Message; place?: Place; reads?: string; gone?: boolean };
+export type Unsaved = { version: string | null; run: number; siblings: number[]; was: string; text: string; why: Message; before?: string; reads?: string; gone?: boolean };
 type Step = { run: number; siblings: number[]; back: string; text: string };
 
 /** A short mark of all the words of a page. */
@@ -33,26 +27,6 @@ function markOf(texts: readonly string[]): string {
   }
   return `${texts.length}.${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
 }
-const times = (texts: readonly string[], text: string) => texts.reduce((n, t) => n + (t === text ? 1 : 0), 0);
-
-/**
- * Where words typed in another version belong in a page that reads `now`; null unless that is certain. They have to stand
- * there once, as they did then, and beside the same words, up to one that stands once: a number may have been written into another row meanwhile.
- */
-function findPlace({ run, was, place }: Unsaved, now: readonly string[]): number | null {
-  const at = now.indexOf(was);
-  if (at < 0 || times(now, was) > 1) return null;
-  if (!place) return at;
-  if (!place.once) return null;
-  const same = (then: (string | null)[], step: 1 | -1) => {
-    const last = then[then.length - 1];
-    return then.every((t, i) => t === (now[at + step * (i + 1)] ?? null)) && (last === null || times(now, last) === 1);
-  };
-  const still = (then: (string | null)[]) => then.every((t) => t === null || now.includes(t));
-  const before = same(place.before, -1), after = same(place.after, 1);
-  if (before && !place.before.includes(null)) return at;
-  return (before && still(place.after)) || (after && still(place.before)) || ((before || after) && at === run && now.length === place.of) ? at : null;
-}
 
 export class TextEdits {
   /** The version the words are of; null until the preview has told. */
@@ -60,8 +34,7 @@ export class TextEdits {
   /** What the preview shows, and what the server has. They differ while a save is on its way. */
   texts: string[] = [];
   private kept: string[] = [];
-  /** The same as it was when it was loaded. */
-  private came: string[] = [];
+  private keptMark = "";
   private steps: Step[] = [];
   /** Saves whose answer has not come, in their order. */
   private going: Unsaved[] = [];
@@ -85,7 +58,7 @@ export class TextEdits {
     this.base = version;
     this.texts = [...texts];
     this.kept = [...texts];
-    this.came = [...texts];
+    this.keptMark = markOf(texts);
     this.meet();
     this.io.changed();
   }
@@ -122,15 +95,13 @@ export class TextEdits {
   /** Brings the words that are not saved together with the page that was loaded. */
   private meet() {
     if (this.base === null) return;
-    const page = markOf(this.came);
+    const page = this.keptMark;
     // the page is what this save makes of it: it arrived, only its answer did not
     for (const u of this.unsaved) if (u.reads === page && u.version !== null) this.moveOn(u.version, this.base);
     this.unsaved = this.unsaved.filter((u) => u.reads !== page);
     for (const u of this.unsaved) {
       if (u.version === this.base) continue;
-      u.gone = false;
-      const run = findPlace(u, this.came);
-      if (run !== null) Object.assign(u, { version: this.base, run, siblings: [run], place: this.placeOf(run, u.was) });
+      if (u.version !== null && u.before === page) u.version = this.base;
     }
   }
 
@@ -139,25 +110,12 @@ export class TextEdits {
     for (const u of [...this.going, ...this.unsaved]) {
       if (u.version !== from) continue;
       u.version = to;
-      if (to === this.base) u.place = this.placeOf(u.run, u.was);
+      u.before = to === this.base ? this.keptMark : undefined;
     }
   }
 
-  private placeOf(run: number, was: string): Place {
-    const { kept } = this;
-    const beside = (step: 1 | -1) => {
-      const all: (string | null)[] = [];
-      for (let n = run + step; ; n += step) {
-        const text = all.length < FAR ? kept[n] ?? null : null;
-        all.push(text);
-        if (text === null || times(kept, text) === 1) return all;
-      }
-    };
-    return { once: kept[run] === was && times(kept, was) === 1, before: beside(-1), after: beside(1), of: kept.length };
-  }
-
   private entry(run: number, siblings: number[], was: string, text: string, why: Message): Unsaved {
-    return { version: this.base, run, siblings, was, text, why, place: this.placeOf(run, was) };
+    return { version: this.base, run, siblings, was, text, why, before: this.keptMark };
   }
 
   drop(entry: Unsaved) {
@@ -240,6 +198,7 @@ export class TextEdits {
       for (const next of this.going) if (next.run === run) next.was = text;
       if (here) {
         this.kept[run] = text;
+        this.keptMark = entry.reads ?? this.keptMark;
         if (answer.versionId !== base) this.past.add(base);
         this.base = answer.versionId;
       }

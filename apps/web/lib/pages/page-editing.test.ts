@@ -211,7 +211,7 @@ test("while the AI writes nothing opens, and words typed as it began are kept an
   assert.ok(!s.box());
 });
 
-test("somebody else's version came first: the words are kept, and go into the new one", async () => {
+test("somebody else's version came first: Retry keeps the words for copying", async () => {
   const s = await opens();
   await s.click(1, "At 6 pm");
   await s.type("At 7 pm");
@@ -223,7 +223,8 @@ test("somebody else's version came first: the words are kept, and go into the ne
   assert.ok(String(s.tab.frames()[0].props.src).endsWith(theirs.versionId), "the new version is shown");
   await s.loads();
   await s.does(() => (s.tab.button("retry").props.onClick as () => void)());
-  assert.equal(await s.html(), HTML.replace("Company party", "Company ball").replace("6 pm", "7 pm"));
+  assert.equal(await s.html(), HTML.replace("Company party", "Company ball"));
+  assert.match(s.tab.text()!, /Copy your text.*click.*Your text: At 7 pm/);
 });
 
 test("all words of a text deleted: nothing changed, said so, with the way to the AI", async () => {
@@ -400,7 +401,7 @@ test("no answer at all: after the limit the notice has the words, the preview is
 const row = (name: string, share: string) => `<tr><td>${name}</td><td>${share}</td></tr>`;
 const table = (...rows: string[]) => `<!doctype html><html lang="en"><head><title>Party</title></head><body><h1>Share</h1><table><tbody>${rows.join("")}</tbody></table></body></html>`;
 test("a row was added above meanwhile: Retry does not write the number into another row, at once as after having been away", async () => {
-  for (const away of [false, true]) for (const [mine, then, goes] of [["10%", null, "nowhere"], ["12%", table(row("North", "10%"), row("East", "10%"), row("South", "25%")), "home"]] as const) {
+  for (const away of [false, true]) for (const mine of ["10%", "12%"]) {
     const s = await opens({ html: table(row("East", "10%"), row("South", mine)) });
     await s.click(4, mine);
     await s.type("25%");
@@ -411,9 +412,8 @@ test("a row was added above meanwhile: Retry does not write the number into anot
     if (away) { await s.leaves(); await s.comesBack(); } else await s.loads();
     assert.match(s.tab.text()!, /Your text: 25%/);
     await s.press("retry");
-    assert.equal(await s.html(), then ?? theirs, `${goes}, ${away}`);
-    if (goes === "home") { assert.doesNotMatch(s.tab.text()!, /Your text/); continue; }
-    assert.match(s.tab.text()!, /The original text is no longer there.*Your text: 25%/);
+    assert.equal(await s.html(), theirs);
+    assert.match(s.tab.text()!, /Copy your text.*click.*Your text: 25%/);
     s.tab.button("Copy");
     await s.press("Discard");
     assert.doesNotMatch(s.tab.text()!, /Your text/);
@@ -531,6 +531,7 @@ test("Undo after a row was added above, by a colleague or by the same person in 
     await s.loads();
     assert.ok(s.tab.disabled("Undo"), "what was done to the page before is no step in this one");
     await s.press("retry");
-    assert.equal(await s.html(), other === "another tab" ? theirs.replace("25%", "10%") : theirs, `${other}: back only where it is certain`);
+    assert.equal(await s.html(), theirs, other);
+    assert.match(s.tab.text()!, /Copy your text.*click.*Your text: 10%/);
   }
 });

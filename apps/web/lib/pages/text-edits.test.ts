@@ -83,7 +83,7 @@ test("words the server refuses are kept with the reason, and the preview shows w
   }
 });
 
-test("after another version came, kept words go back only where it is certain", async () => {
+test("Retry requires unchanged page text across versions", async () => {
   const kept = async (now: string[]) => {
     const t = open(["Oak", "Pine"]);
     t.refuse({ ok: false, error: msg("page.stale") });
@@ -96,8 +96,8 @@ test("after another version came, kept words go back only where it is certain", 
     await t.edits.settled();
     return { went, server: t.server, left: t.edits.unsaved.length };
   };
-  assert.deepEqual(await kept(["Ash", "Pine"]), { went: true, server: ["Ash", "Elm"], left: 0 });
-  assert.deepEqual(await kept(["New", "Oak", "Pine"]), { went: true, server: ["New", "Oak", "Elm"], left: 0 });
+  assert.deepEqual(await kept(["Ash", "Pine"]), { went: false, server: ["Ash", "Pine"], left: 1 });
+  assert.deepEqual(await kept(["New", "Oak", "Pine"]), { went: false, server: ["New", "Oak", "Pine"], left: 1 });
   assert.deepEqual(await kept(["Pine", "Oak", "Pine"]), { went: false, server: ["Pine", "Oak", "Pine"], left: 1 });
   assert.deepEqual(await kept(["Oak", "Larch"]), { went: false, server: ["Oak", "Larch"], left: 1 });
   assert.deepEqual(await kept(["Oak", "Elm"]), { went: null, server: ["Oak", "Elm"], left: 0 }, "it had arrived, only the answer had not");
@@ -195,33 +195,38 @@ async function retried(was: string[], run: number, now: string[], { away = false
   assert.equal(changed.length, went ? 1 : 0);
   return went ? changed[0] : null;
 }
-const PLACES: [what: string, was: string[], run: number, now: string[], at: number | null][] = [
-  ["a row added on top, the same number in the place that has this count now", ["T", "East", "10%", "South", "10%"], 4, ["T", "North", "10%", "East", "10%", "South", "10%"], null],
-  ["a row added below", ["East", "10%", "South", "10%"], 1, ["East", "10%", "South", "10%", "West", "10%"], null],
-  ["my row removed, the same number left in another one", ["East", "10%", "South", "10%", "Sum"], 3, ["East", "10%", "Sum"], null],
-  ["two numbers changed places", ["East", "10%", "South", "20%"], 1, ["East", "20%", "South", "10%"], null],
-  ["my row removed, and its number written into the one above", ["East", "12%", "South", "10%", "Sum"], 3, ["East", "10%", "Sum"], null],
-  ["the first row removed, and its number written into the next", ["10%", "East", "20%", "South"], 0, ["10%", "South"], null],
-  ["months: my number changed, another row got it", ["East", "10", "12", "South", "10", "11"], 2, ["East", "10", "13", "South", "10", "12"], null],
-  ["my month removed, the next one has the same number", ["East", "10", "10", "South"], 1, ["East", "10", "South"], null],
-  ["the words are gone", ["East", "10%"], 1, ["East", "11%"], null],
-  ["a full-width space is another text", ["East", "10\u3000%"], 1, ["East", "10 %"], null],
-  ["somebody wrote my very words into another place with this count", ["East", "10%", "South", "10%"], 3, ["North", "10%", "East", "MINE", "South", "10%"], null],
-  ["the same in a list of equal words", ["yes", "yes", "yes", "yes", "yes"], 2, ["yes", "yes", "MINE", "yes", "yes", "yes"], null],
-  ["in a list of equal words of the same length", ["yes", "yes", "yes", "yes", "no"], 2, ["yes", "yes", "MINE", "no", "yes"], null],
-  ["words that stand once, a row added on top", ["East", "10%", "South", "12%"], 3, ["North", "10%", "East", "10%", "South", "12%"], 5],
-  ["a label that stands once between equal numbers, a row added on top", ["East", "10%", "South", "10%"], 2, ["North", "10%", "East", "10%", "South", "10%"], 4],
-  ["between equal signs, my number changed and another one became it", ["|", "10%", "|", "20%", "|"], 1, ["|", "12%", "|", "10%", "|"], null],
-  ["the label stands twice by now, and my number is beside the other one", ["East", "10%", "Total"], 1, ["East", "12%", "East", "10%", "Sum"], null],
-  ["rows in another order", ["East", "10%", "South", "20%"], 1, ["South", "20%", "East", "10%"], 3],
-  ["items of a list in another order", ["A", "B", "C"], 1, ["B", "C", "A"], 0],
-  ["the heading above changed", ["Party", "At 6"], 1, ["Ball", "At 6"], 1],
-  ["a line put right above", ["Party", "At 6", "Bye"], 1, ["Party", "New", "At 6", "Bye"], 2],
-  ["a line put right below", ["Party", "At 6", "Bye"], 1, ["Party", "At 6", "New", "Bye"], 1],
-  ["a line below the title", ["Party", "At 6"], 0, ["Party", "New", "At 6"], 0],
+const PLACES: [what: string, was: string[], run: number, now: string[]][] = [
+  ["a row added on top, the same number in the place that has this count now", ["T", "East", "10%", "South", "10%"], 4, ["T", "North", "10%", "East", "10%", "South", "10%"]],
+  ["a row added below", ["East", "10%", "South", "10%"], 1, ["East", "10%", "South", "10%", "West", "10%"]],
+  ["my row removed, the same number left in another one", ["East", "10%", "South", "10%", "Sum"], 3, ["East", "10%", "Sum"]],
+  ["two numbers changed places", ["East", "10%", "South", "20%"], 1, ["East", "20%", "South", "10%"]],
+  ["my row removed, and its number written into the one above", ["East", "12%", "South", "10%", "Sum"], 3, ["East", "10%", "Sum"]],
+  ["the first row removed, and its number written into the next", ["10%", "East", "20%", "South"], 0, ["10%", "South"]],
+  ["months: my number changed, another row got it", ["East", "10", "12", "South", "10", "11"], 2, ["East", "10", "13", "South", "10", "12"]],
+  ["my month removed, the next one has the same number", ["East", "10", "10", "South"], 1, ["East", "10", "South"]],
+  ["the words are gone", ["East", "10%"], 1, ["East", "11%"]],
+  ["a full-width space is another text", ["East", "10\u3000%"], 1, ["East", "10 %"]],
+  ["somebody wrote my very words into another place with this count", ["East", "10%", "South", "10%"], 3, ["North", "10%", "East", "MINE", "South", "10%"]],
+  ["the same in a list of equal words", ["yes", "yes", "yes", "yes", "yes"], 2, ["yes", "yes", "MINE", "yes", "yes", "yes"]],
+  ["in a list of equal words of the same length", ["yes", "yes", "yes", "yes", "no"], 2, ["yes", "yes", "MINE", "no", "yes"]],
+  ["words that stand once, a row added on top", ["East", "10%", "South", "12%"], 3, ["North", "10%", "East", "10%", "South", "12%"]],
+  ["a label that stands once between equal numbers, a row added on top", ["East", "10%", "South", "10%"], 2, ["North", "10%", "East", "10%", "South", "10%"]],
+  ["between equal signs, my number changed and another one became it", ["|", "10%", "|", "20%", "|"], 1, ["|", "12%", "|", "10%", "|"]],
+  ["the label stands twice by now, and my number is beside the other one", ["East", "10%", "Total"], 1, ["East", "12%", "East", "10%", "Sum"]],
+  ["rows in another order", ["East", "10%", "South", "20%"], 1, ["South", "20%", "East", "10%"]],
+  ["items of a list in another order", ["A", "B", "C"], 1, ["B", "C", "A"]],
+  ["the heading above changed", ["Party", "At 6"], 1, ["Ball", "At 6"]],
+  ["a line put right above", ["Party", "At 6", "Bye"], 1, ["Party", "New", "At 6", "Bye"]],
+  ["a line put right below", ["Party", "At 6", "Bye"], 1, ["Party", "At 6", "New", "Bye"]],
+  ["a line below the title", ["Party", "At 6"], 0, ["Party", "New", "At 6"]],
 ];
-test("somebody else changed the page: Retry writes into the place that was clicked or into none, and the words stay until then", async () => {
-  for (const [what, was, run, now, at] of PLACES) for (const away of [false, true]) assert.equal(await retried(was, run, now, { away }), at, `${what}${away ? ", after having been away" : ""}`);
+test("somebody else changed the page: Retry never writes, even for unique words", async () => {
+  for (const [what, was, run, now] of PLACES) for (const away of [false, true]) assert.equal(await retried(was, run, now, { away }), null, `${what}${away ? ", after having been away" : ""}`);
+});
+
+test("unchanged text in a new version keeps the original index even for repeated words", async () => {
+  const page = ["East", "10%", "South", "10%"];
+  for (const away of [false, true]) assert.equal(await retried(page, 3, page, { away }), 3);
 });
 
 test("own saves in between change nothing about the place, and do not make a number that stood twice stand once", async () => {
@@ -250,13 +255,13 @@ test("own saves in between change nothing about the place, and do not make a num
   assert.deepEqual(u.server, ["East", "10%", "South", "30%"]);
 });
 
-test("words of an older entry, without a version, go back only where they stand once", () => {
-  for (const [now, at] of [[["North", "10%", "East", "10%"], null], [["North", "East", "10%"], 2]] as [string[], number | null][]) {
+test("words of an older entry, without a version, are kept for copying", () => {
+  for (const now of [["North", "10%", "East", "10%"], ["North", "East", "10%"]]) {
     const t = open([...now]);
     t.edits.bringBack(readUnsentWords([{ run: 1, siblings: [1], was: "10%", text: "25%", why: "text.left" }, null, { run: 1, siblings: [1], was: "10%", text: "x", version: 5, place: "?" }])!);
     assert.deepEqual(t.edits.unsaved.map((u) => u.text), ["25%", "x"]);
-    assert.equal(t.edits.retry(t.edits.unsaved[0]), at !== null);
-    assert.deepEqual(t.edits.texts, at === null ? now : now.with(at, "25%"));
+    assert.equal(t.edits.retry(t.edits.unsaved[0]), false);
+    assert.deepEqual(t.edits.texts, now);
   }
 });
 
