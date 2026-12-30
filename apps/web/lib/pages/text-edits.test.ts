@@ -1,31 +1,44 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { msg } from "@/lib/i18n/errors";
 import { readUnsentWords } from "../unsent";
 import { readSpot } from "./text-messages";
+import { markRuns, replaceRun } from "./text-runs";
 import { TextEdits, type Change, type Saved, type Shown } from "./text-edits";
 
-/** A server with one page, that takes its time. */
-function open(texts = ["Oak", "Pine", "Oak"], limitMs = 5_000) {
+const sha256 = (html: string) => createHash("sha256").update(html).digest("hex");
+const paragraphs = (texts: string[]) => texts.map((t) => `<p>${t}</p>`).join("");
+type Page = string[] | string;
+const htmlOf = (page: Page) => (typeof page === "string" ? page : paragraphs(page));
+
+/** A server with one page, that takes its time. The page is HTML, or texts that each get a paragraph. */
+function open(page: Page = ["Oak", "Pine", "Oak"], limitMs = 5_000) {
   const sent: Change[] = [], shown: Shown[] = [], stored: string[] = [], held: (() => void)[] = [], looks = { n: 0 };
-  let refuse: Saved | null = null, slow = false, n = 1, line = "v";
-  const server = [...texts];
+  let refuse: Saved | null = null, slow = false, version = "v1", html = htmlOf(page);
   const edits = new TextEdits({
     save: async (c) => {
       sent.push(c);
       if (slow) await new Promise<void>((r) => held.push(r));
       if (refuse) return refuse;
-      if (c.base !== `${line}${n}`) return { ok: false, error: msg("page.stale") };
-      assert.equal(server[c.run], c.was);
-      server[c.run] = c.text;
-      return { ok: true, versionId: `${line}${++n}` };
+      if (c.base !== version) return { ok: false, error: msg("page.stale") };
+      const made = replaceRun(html, c.run, c.was, c.text);
+      assert.ok("html" in made, "the words sent as the old ones stand there");
+      html = made.html;
+      version = c.id;
+      return { ok: true, versionId: version, mark: sha256(html) };
     },
     show: (s) => shown.push(s), changed: () => {}, stored: (v) => stored.push(v), refused: () => { looks.n++; },
   }, limitMs);
-  edits.loaded("v1", texts);
-  /** Somebody else's version is the newest on the server. */
-  const moved = (to: string, now: string[]) => { line = to; n = 1; server.splice(0, server.length, ...now); };
-  return { moved, looks, edits, sent, shown, stored, server, refuse: (r: Saved | null) => { refuse = r; }, slow: (on: boolean) => { slow = on; }, answer: () => held.shift()!() };
+  /** The preview shows what the server has. */
+  const loads = () => edits.loaded(version, markRuns(html).texts, sha256(html));
+  /** Another version is the newest on the server. */
+  const moved = (to: string, now: Page) => { version = to; html = htmlOf(now); };
+  loads();
+  return {
+    moved, loads, looks, edits, sent, shown, stored, refuse: (r: Saved | null) => { refuse = r; }, slow: (on: boolean) => { slow = on; }, answer: () => held.shift()!(),
+    get html() { return html; }, get server() { return markRuns(html).texts; },
+  };
 }
 const tick = () => new Promise((r) => setTimeout(r));
 
@@ -40,8 +53,8 @@ test("changes made faster than they are saved go one after another, each over th
   assert.deepEqual(t.edits.texts, ["Oak bench", "Pine table", "Oak"], "what the person sees does not wait");
   for (let i = 0; i < 3; i++) { t.answer(); await tick(); }
   assert.deepEqual(t.server, ["Oak bench", "Pine table", "Oak"]);
-  assert.deepEqual(t.stored, ["v2", "v3", "v4"]);
-  for (const v of ["v1", "v2", "v3", "v4"]) assert.ok(t.edits.own(v), "older news of the page is not somebody else's version");
+  assert.equal(new Set(t.stored).size, 3);
+  for (const v of ["v1", ...t.stored]) assert.ok(t.edits.own(v), "older news of the page is not somebody else's version");
   assert.ok(!t.edits.own("v9"));
 });
 
@@ -84,13 +97,13 @@ test("words the server refuses are kept with the reason, and the preview shows w
 });
 
 test("Retry requires unchanged page text across versions", async () => {
-  const kept = async (now: string[]) => {
+  const kept = async (now: string[], arrived = false) => {
     const t = open(["Oak", "Pine"]);
     t.refuse({ ok: false, error: msg("page.stale") });
     t.edits.change(1, [1], "Elm");
     await t.edits.settled();
-    t.edits.loaded("w1", now);
-    t.moved("w", now);
+    t.moved(arrived ? t.sent[0].id : "w1", now);
+    t.loads();
     t.refuse(null);
     const went = t.edits.unsaved.length ? t.edits.retry(t.edits.unsaved[0]) : null;
     await t.edits.settled();
@@ -100,7 +113,7 @@ test("Retry requires unchanged page text across versions", async () => {
   assert.deepEqual(await kept(["New", "Oak", "Pine"]), { went: false, server: ["New", "Oak", "Pine"], left: 1 });
   assert.deepEqual(await kept(["Pine", "Oak", "Pine"]), { went: false, server: ["Pine", "Oak", "Pine"], left: 1 });
   assert.deepEqual(await kept(["Oak", "Larch"]), { went: false, server: ["Oak", "Larch"], left: 1 });
-  assert.deepEqual(await kept(["Oak", "Elm"]), { went: null, server: ["Oak", "Elm"], left: 0 }, "it had arrived, only the answer had not");
+  assert.deepEqual(await kept(["Oak", "Elm"], true), { went: null, server: ["Oak", "Elm"], left: 0 }, "it had arrived, only the answer had not");
 });
 
 test("a save that waited while another version was loaded is not made over that one", async () => {
@@ -109,7 +122,8 @@ test("a save that waited while another version was loaded is not made over that 
   t.edits.change(0, [0], "Ash");
   t.edits.change(1, [1], "Elm");
   await tick();
-  t.edits.loaded("w1", ["Birch", "Oak", "Pine"]);
+  t.moved("w1", ["Birch", "Oak", "Pine"]);
+  t.loads();
   t.slow(false);
   t.answer();
   await t.edits.settled();
@@ -184,8 +198,8 @@ async function retried(was: string[], run: number, now: string[], { away = false
   t.refuse(null);
   if (ownBefore) { t.edits.change(0, [0], `${was[0]}!`); await t.edits.settled(); }
   const back = open(now), left = readUnsentWords(JSON.parse(JSON.stringify(t.edits.left())))!, s = away ? back : t;
-  s.moved("w", now);
-  s.edits.loaded("w1", now);
+  s.moved("w1", now);
+  s.loads();
   if (away) s.edits.bringBack(left);
   assert.deepEqual(s.edits.unsaved.map((u) => u.text), ["MINE"], "still there");
   const went = s.edits.retry(s.edits.unsaved[0]);
@@ -274,8 +288,8 @@ test("a save that arrived without an answer is recognized by the page, and what 
     await tick();
     const left = readUnsentWords(JSON.parse(JSON.stringify(t.edits.left())))!, now = ["East", "11%", "South", "10%"];
     const s = away ? open(now) : t;
-    s.moved("w", now);
-    s.edits.loaded("w1", now);
+    s.moved(t.sent[0].id, now);
+    s.loads();
     if (away) s.edits.bringBack(left); else { t.refuse({ ok: false, error: msg("text.save") }); t.slow(false); t.answer(); await t.edits.settled(); t.refuse(null); }
     assert.deepEqual(s.edits.unsaved.map((u) => u.text), ["25%"]);
     assert.ok(s.edits.retry(s.edits.unsaved[0]));
@@ -289,7 +303,8 @@ test("words not saved for one place are not replaced by those for the place that
   t.refuse({ ok: false, error: msg("page.busy") });
   t.edits.change(3, [3], "25%");
   await t.edits.settled();
-  t.edits.loaded("w1", ["North", "10%", "East", "10%", "South", "10%"]);
+  t.moved("w1", ["North", "10%", "East", "10%", "South", "10%"]);
+  t.loads();
   t.edits.change(3, [3], "40%");
   assert.deepEqual(t.edits.left().map((u) => u.text), ["25%", "40%"]);
   await t.edits.settled();
@@ -299,7 +314,8 @@ test("words not saved for one place are not replaced by those for the place that
   w.slow(true);
   w.edits.change(3, [3], "25%");
   await tick();
-  w.edits.loaded("w1", ["North", "10%", "East", "10%", "South", "10%"]);
+  w.moved("w1", ["North", "10%", "East", "10%", "South", "10%"]);
+  w.loads();
   w.edits.change(3, [3], "40%");
   assert.deepEqual(w.edits.left().map((u) => u.text), ["25%", "40%"], "on their way, too");
 });
@@ -317,10 +333,93 @@ test("no answer to a save: after the limit it counts as not saved, and so does w
   const looks = t.looks.n;
   t.answer(); await tick();
   assert.equal(t.looks.n, looks + 1);
-  t.edits.loaded("v2", [...t.server]);
+  t.loads();
   assert.deepEqual(t.edits.unsaved.map((u) => u.text), ["Elm"]);
   t.slow(false);
   assert.ok(t.edits.retry(t.edits.unsaved[0]));
   await t.edits.settled();
   assert.deepEqual(t.server, ["Ash", "Elm"]);
+});
+
+const row = (...cells: string[]) => `<tr>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
+const table = (...rows: string[]) => `<table>${rows.join("")}</table>`;
+/** Pages that differ although their words, one after another, are the same. */
+const SAME_WORDS: [what: string, was: string, run: number, now: string][] = [
+  ["South has no number any more, and a new row without a name has it", table(row("East", "10%"), row("South", "10%")), 3, table(row("East", "10%"), row("South", ""), row("", "10%"))],
+  ["a space that the page shows became a line break", "<pre>A  B</pre>", 0, "<pre>A\nB</pre>"],
+  ["another tag", "<p>East</p><p>10%</p>", 1, "<p>East</p><h2>10%</h2>"],
+  ["another attribute", "<p>East</p><p>10%</p>", 1, `<p>East</p><p title="South">10%</p>`],
+];
+test("the same words in other HTML are another page: Retry writes nothing and keeps what was typed for copying", async () => {
+  for (const [what, was, run, now] of SAME_WORDS) for (const away of [false, true]) {
+    assert.deepEqual(markRuns(now).texts, markRuns(was).texts, what);
+    const t = open(was);
+    t.refuse({ ok: false, error: msg("page.busy") });
+    t.edits.change(run, [run], "25%");
+    await t.edits.settled();
+    const s = away ? open(now) : t;
+    s.refuse(null);
+    s.moved("w1", now);
+    s.loads();
+    if (away) s.edits.bringBack(readUnsentWords(JSON.parse(JSON.stringify(t.edits.left())))!);
+    const went = s.edits.retry(s.edits.unsaved[0]);
+    await s.edits.settled();
+    assert.equal(s.html, now, what);
+    assert.equal(went, false, what);
+    assert.deepEqual(s.edits.unsaved.map((u) => [u.version, u.text, u.gone]), [["v1", "25%", true]], what);
+  }
+});
+
+test("a save without an answer has not arrived because another page reads the same, and what waited behind it moves nowhere", async () => {
+  const was = table(row("East", "10%"), row("South", "10%")), now = table(row("East", "11%"), row("South", ""), row("", "10%"));
+  for (const away of [false, true]) {
+    const t = open(was);
+    t.slow(true);
+    t.edits.change(1, [1], "11%");
+    t.edits.change(3, [3], "25%");
+    await tick();
+    const left = readUnsentWords(JSON.parse(JSON.stringify(t.edits.left())))!, s = away ? open(now) : t;
+    s.moved("w1", now);
+    s.loads();
+    if (away) s.edits.bringBack(left); else { t.slow(false); t.answer(); await t.edits.settled(); }
+    assert.deepEqual(s.edits.unsaved.map((u) => u.text), ["11%", "25%"]);
+    for (const u of [...s.edits.unsaved]) assert.equal(s.edits.retry(u), false);
+    await s.edits.settled();
+    assert.equal(s.html, now);
+  }
+});
+
+test("the very same HTML in a new version, also after own saves, keeps the place", async () => {
+  for (const away of [false, true]) {
+    const t = open(table(row("East", "10%"), row("South", "10%")));
+    t.refuse({ ok: false, error: msg("page.busy") });
+    t.edits.change(3, [3], "25%");
+    await t.edits.settled();
+    t.refuse(null);
+    t.edits.change(1, [1], "11%");
+    await t.edits.settled();
+    const now = t.html, s = away ? open(now) : t;
+    s.moved("w1", now);
+    s.loads();
+    if (away) s.edits.bringBack(readUnsentWords(JSON.parse(JSON.stringify(t.edits.left())))!);
+    assert.ok(s.edits.retry(s.edits.unsaved[0]));
+    await s.edits.settled();
+    assert.equal(s.html, table(row("East", "11%"), row("South", "25%")));
+  }
+});
+
+test("Retry of a save that arrived without an answer is known by the page too, and is not made twice", async () => {
+  const t = open(["Oak", "Pine"], 40);
+  t.slow(true);
+  t.edits.change(0, [0], "Ash");
+  await t.edits.settled();
+  t.slow(false);
+  t.answer();
+  await tick();
+  assert.deepEqual(t.server, ["Ash", "Pine"]);
+  assert.ok(t.edits.retry(t.edits.unsaved[0]));
+  await t.edits.settled();
+  assert.deepEqual(t.edits.unsaved.map((u) => u.text), ["Ash"], "refused: the version is not the newest any more");
+  t.loads();
+  assert.deepEqual(t.edits.unsaved, []);
 });

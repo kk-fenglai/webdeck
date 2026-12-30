@@ -5,6 +5,7 @@ import { migrated } from "../db/test-db";
 import { openTab, type Tab } from "../test-studio";
 import test, { before } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { db } from "../db";
 import { deckVersions, decks, members, orgs, users } from "../db/schema";
@@ -56,7 +57,7 @@ async function opens({ device = COMPUTER, me = "u1", html = HTML } = {}) {
   const loads = async () => {
     const { currentVersionId } = (await db.select().from(decks))[0];
     const [v] = await db.select().from(deckVersions).where(eq(deckVersions.id, currentVersionId!));
-    Object.assign(frame, { contentWindow: { frames: [inner] }, contentDocument: { getElementById: () => ({ textContent: JSON.stringify({ version: v.id, texts: markRuns(v.html).texts }) }) } });
+    Object.assign(frame, { contentWindow: { frames: [inner] }, contentDocument: { getElementById: () => ({ textContent: JSON.stringify({ version: v.id, texts: markRuns(v.html).texts, mark: createHash("sha256").update(v.html).digest("hex") }) }) } });
     await does(() => dispatch("message", { source: inner, data: { type: "wd:ready" } }));
   };
   await loads();
@@ -417,6 +418,26 @@ test("a row was added above meanwhile: Retry does not write the number into anot
     s.tab.button("Copy");
     await s.press("Discard");
     assert.doesNotMatch(s.tab.text()!, /Your text/);
+  }
+});
+
+test("the same words stand in other rows or with other spaces by now: Retry writes nothing, at once as after having been away", async () => {
+  const pre = (text: string) => HTML.replace("</body>", `<pre>${text}</pre></body>`);
+  for (const [was, run, shown, theirs] of [
+    [table(row("East", "10%"), row("South", "10%")), 4, "10%", table(row("East", "10%"), row("South", ""), row("", "10%"))],
+    [pre("A  B"), 2, "A B", pre("A\nB")],
+  ] as const) for (const away of [false, true]) {
+    const s = await opens({ html: was });
+    await s.click(run, shown);
+    await s.type("25%");
+    const [d] = await db.select().from(decks);
+    s.tab.project.versionId = (await createPageVersion(d, theirs, "u2", "AI", d.currentVersionId)).versionId;
+    await s.pressElsewhere();
+    if (away) { await s.leaves(); await s.comesBack(); } else await s.loads();
+    await s.press("retry");
+    assert.equal(await s.html(), theirs);
+    assert.match(s.tab.text()!, /Copy your text.*click.*Your text: 25%/);
+    s.tab.button("Copy");
   }
 });
 
