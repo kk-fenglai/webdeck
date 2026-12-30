@@ -29,8 +29,8 @@ export async function seal(use: Use, { id, connectionId, until }: Batch): Promis
 /** What a note says, when it was made here for this use. */
 async function unseal(use: Use, note: unknown): Promise<Batch | null> {
   if (typeof note !== "string") return null;
-  const [body, mark = ""] = note.split("."), right = await markOf(use, body);
-  if (mark.length !== right.length || !timingSafeEqual(Buffer.from(mark), Buffer.from(right))) return null;
+  const [body, mark = ""] = note.split("."), given = Buffer.from(mark), right = Buffer.from(await markOf(use, body));
+  if (given.length !== right.length || !timingSafeEqual(given, right)) return null;
   const [id, connectionId, until] = JSON.parse(Buffer.from(body, "base64url").toString()) as [string, string, number];
   return { id, connectionId, until };
 }

@@ -188,7 +188,10 @@ test("a note counts for thirty minutes, and one that was changed does not count"
   const { access } = await connected(LIN), upload = await opens(access), [header, send] = headerIn(upload), show = noteIn(upload);
   const [body, mark] = send.split("."), [id, connection, until] = JSON.parse(Buffer.from(body, "base64url").toString());
   const longer = Buffer.from(JSON.stringify([id, connection, until + 60 * MINUTE])).toString("base64url");
-  for (const bad of [`${longer}.${mark}`, body, `${body}.`, "", ".", `${body}.${mark}0`]) assert.equal((await sent([header, bad])).status, 401, bad);
+  for (const bad of [`${longer}.${mark}`, body, `${body}.`, "", ".", `${body}.${mark}0`, `${body}.${"é".repeat(mark.length)}`]) assert.equal((await sent([header, bad])).status, 401, bad);
+  const [shown, shownMark] = show.split("."), foreign = `${shown}.${"é".repeat(shownMark.length)}`;
+  assert.match((await page("lin", foreign)).says, /这个链接已经过期/);
+  assert.equal(why(await pageAsks("lin", { note: foreign })), "upload.expired");
   later(29);
   assert.equal((await sent([header, send])).status, 200);
   assert.equal((await pageAsks("lin", { note: show })).status, 200);
