@@ -283,18 +283,41 @@ test("the log says what went wrong without a word of who, or of the code and the
 });
 
 // ---------- the sign-in page ----------
+test("email first, then password and an explicit link request, keeping the invitation", async () => {
+  const browser = new Browser();
+  for (const [lang, heading, button] of [["zh", "登录 Allpage", "用邮箱继续"], ["en", "Log in to Allpage", "Continue with Email"]]) {
+    browser.jar.set("lang", lang);
+    const { html } = await browser.page("login", { callbackUrl: "/invite/7" });
+    assert.ok(html.includes(heading) && html.includes(button));
+    assert.doesNotMatch(html, /type="password"|发送邮件登录链接|Send login link/);
+    assert.ok(html.indexOf(button) < html.indexOf("Google") && html.indexOf("Google") < html.indexOf("Microsoft"));
+    assert.ok(html.indexOf("Microsoft") < html.indexOf("mode=register"));
+    assert.equal(html.match(/name="next" value="\/invite\/7"/g)?.length, 3);
+  }
+  browser.jar.set("lang", "zh");
+  for (const params of [{ email: "lin@example.com" }, { error: "Verification" }, { oauth: "other-way", by: "google" }, { own: "left" }, { pw: "changed" }] as Record<string, string>[]) {
+    const { html } = await browser.page("login", { ...params, next: "/invite/7" });
+    assert.match(html, /type="password"/);
+    assert.match(html, /mode=forgot&amp;next=%2Finvite%2F7/);
+    assert.match(html, />发送邮件登录链接</);
+    assert.match(html, params.email ? /value="lin@example.com"/ : /role="alert"/);
+  }
+  assert.equal(mails.length, 0);
+});
+
 test("the buttons stand on the three pages one signs in at, in both languages, and nowhere else", async () => {
   const browser = new Browser();
   for (const mode of ["", "register", "link"]) {
     const { html } = await browser.page("login", { mode, next: "/pages/7" });
-    assert.ok(html.includes("使用 Google 账号登录") && html.includes("使用 Microsoft 账号登录") && html.includes("或用邮箱"), mode);
+    assert.ok(html.includes("使用 Google 账号登录") && html.includes("使用 Microsoft 账号登录"), mode);
+    assert.equal(html.includes("或用邮箱"), !!mode);
     assert.equal(html.match(/name="next" value="\/pages\/7"/g)?.length, 3);
     assert.doesNotMatch(html, /(?:src|href)="https?:/);
   }
   assert.ok(!(await browser.page("login", { mode: "forgot" })).html.includes("Google"));
   browser.jar.set("lang", "en");
   const { html } = await browser.page("login");
-  assert.ok(html.includes("Sign in with Google") && html.includes("Sign in with Microsoft") && html.includes("or use your email"));
+  assert.ok(html.includes("Sign in with Google") && html.includes("Sign in with Microsoft") && !html.includes("or use your email"));
 });
 
 test("every reason is told in words, in both languages, and what the address says is not repeated", async () => {
@@ -314,7 +337,7 @@ test("every reason is told in words, in both languages, and what the address say
   for (const lang of ["zh", "en"] as const) {
     browser.jar.set("lang", lang);
     const said = /role="alert"[^>]*>([^<]+)</.exec((await browser.page("login", { oauth: "other-way", by: "google" })).html)![1];
-    for (const name of ["用邮件链接登录", "个人账号"]) assert.ok(said.includes(translate(lang, name)), `${lang} ${name}: ${said}`);
+    for (const name of ["发送邮件登录链接", "个人账号"]) assert.ok(said.includes(translate(lang, name)), `${lang} ${name}: ${said}`);
     assert.ok(said.includes(lang === "zh" ? "点你以前用的那个按钮" : "choose the button you used") && !said.includes("Microsoft"), said);
   }
   for (const params of [{ oauth: "<b>x", by: "google" }, { oauth: "toString", by: "google" }, { oauth: "down", by: "evil" }]) assert.doesNotMatch((await browser.page("login", params as never)).html, /role="alert"/);
@@ -366,7 +389,7 @@ test("a wrong password says the same to everybody, and names the buttons that ar
   const { passwordLogin } = await import("../../app/(auth)/login/actions"), { form } = await import("../test-session");
   const said = async (email: string, lang = "zh") => { const b = new Browser(); b.jar.set("lang", lang); const { value } = await b.run(() => passwordLogin(null, form({ email, password: "not-it" }))); return { error: value!.error, who: value!.who }; };
   const mine = await said("lin@example.com");
-  assert.deepEqual(mine, { error: "邮箱或密码不正确。如果以前用 {who} 登录，请点上面的按钮。", who: "Google 或 Microsoft" });
+  assert.deepEqual(mine, { error: "邮箱或密码不正确。如果以前用 {who} 登录，请点下方对应的按钮。", who: "Google 或 Microsoft" });
   for (const email of ["wei@example.com", "nobody@example.com"]) assert.deepEqual(await said(email), mine);
   assert.equal((await said("lin@example.com", "en")).who, "Google or Microsoft");
   const secret = process.env.GOOGLE_CLIENT_SECRET; delete process.env.GOOGLE_CLIENT_SECRET;
