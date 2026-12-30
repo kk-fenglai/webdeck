@@ -41,7 +41,7 @@ const deletes = (code: string) => /\bdeleteSpaceDeck\(/.test(code);
 
 test("every way to delete a project says what becomes of its files; a new one is named here first", async () => {
   const { answer } = await import("./connector/protocol");
-  const { result } = await answer({ id: 1, method: "tools/list" }, null as never, () => {}) as { result: { tools: { name: string; description: string }[] } };
+  const { result } = await answer({ id: 1, method: "tools/list" }, { tokenId: "a token" } as never, () => {}) as { result: { tools: { name: string; description: string }[] } };
   const callers = SOURCES.filter(({ file, code }) => file !== "lib/slides/delete.ts" && deletes(code));
   assert.deepEqual(callers.map((s) => s.file).sort(), Object.keys(DELETES).sort());
   for (const [from, { action, tool }] of Object.entries(DELETES)) {
