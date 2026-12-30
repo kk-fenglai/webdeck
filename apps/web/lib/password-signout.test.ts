@@ -223,5 +223,7 @@ test("who is signed in is decided in one place, and so is how a password is repl
   assert.deepEqual(having(/\breplacePassword\(tx, /), ["app/(admin)/settings/account/actions.ts", "lib/first-link.ts", "lib/password-reset.ts"]);
   assert.deepEqual(having(/update\(users\)\s*\.set\(\{(?:\$\{[^}]*\}|[^}])*?(?<=[{,]\s*)email\b/), ["app/api/account/confirm-email/route.ts"]);
   assert.deepEqual(having(/update\(users\)\s*\.set\((?!\{)/), []);
-  assert.deepEqual(having(/insert\(users\)/), ["app/(auth)/login/actions.ts"]);
+  assert.deepEqual(having(/insert\(users\)/), ["app/(auth)/login/actions.ts", "lib/oauth/accounts.ts"]);
+  // whoever adds a way in shows that the person is the account's: the rules are in lib/oauth/accounts alone
+  assert.deepEqual(having(/insert\(accounts\)/), ["lib/oauth/accounts.ts"]);
 });
