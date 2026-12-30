@@ -4,7 +4,11 @@ import test, { before } from "node:test";
 import assert from "node:assert/strict";
 import { eq, sql } from "drizzle-orm";
 import { NextRequest } from "next/server";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { NotFoundView } from "../components/not-found-view";
 import { db } from "./db";
+import { PATH_HEADER } from "./next-path";
 import { decks, deckVersions, members, orgs, publications, users } from "./db/schema";
 import { proxy } from "../proxy";
 
@@ -31,6 +35,16 @@ for (const [path, kind, page] of [["slides", "slides", slides], ["pages", "page"
     const props = { params: Promise.resolve({ id: deck.id }), searchParams: Promise.resolve({ s: "ignored" }) };
     const open = () => page.default(props);
     const missing = { digest: "NEXT_HTTP_ERROR_FALLBACK;404" };
+    const seen = new Map<string, string>();
+    /** Signed out, this address is a 404: what the page then says, but for the address itself. */
+    const gone = async (why: string, at: string = path, id = deck.id) => {
+      const shown = await actAs("", async () => {
+        await assert.rejects((at === "slides" ? slides : pages).default({ ...props, params: Promise.resolve({ id }) }), missing, why);
+        return renderToStaticMarkup(createElement("div", null, await NotFoundView()));
+      }, { session: "", headers: { [PATH_HEADER]: `/${at}/${id}?tab=analytics` } });
+      assert.ok(shown.value?.includes(encodeURIComponent(`/${at}/${id}?tab=analytics`)), why);
+      seen.set(why, shown.value.replaceAll(id, "ID").replaceAll(`%2F${at}%2F`, "%2FKIND%2F"));
+    };
 
     const [version] = await db.insert(deckVersions).values({ deckId: deck.id, version: 1, markdown: "", html: "" }).returning();
     const slug = path + "-live";
@@ -62,15 +76,18 @@ for (const [path, kind, page] of [["slides", "slides", slides], ["pages", "page"
         assert.match(await response.text(), new RegExp(`type="${gate}"`));
       }
       await db.update(publications).set({ revokedAt: new Date() }).where(target);
-      await assert.rejects(open(), missing);
+      await gone("revoked");
       await db.update(publications).set({ revokedAt: null, expiresAt: new Date(0) }).where(target);
-      await assert.rejects(open(), missing);
+      await gone("expired");
       await db.insert(publications).values({ ...link, slug: path + "-second" });
       await assert.rejects(open(), { digest: `NEXT_REDIRECT;replace;/p/${path}-second;307;` });
       await db.update(publications).set({ expiresAt: null }).where(target);
-      await assert.rejects(open(), missing);
+      await gone("several links");
+      await gone("wrong kind", kind === "slides" ? "pages" : "slides");
       await db.delete(publications).where(eq(publications.deckId, deck.id));
-      await assert.rejects(open(), missing);
+      await gone("draft");
+      await gone("absent", path, "absent");
+      assert.equal(new Set(seen.values()).size, 1, [...seen.keys()].join());
     });
   });
 
