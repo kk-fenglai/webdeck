@@ -10,11 +10,14 @@ import { markAutoNamed } from "@/lib/project-name";
 export const NEW_PAGES_PER_DAY = 20;
 /** Pages someone may have Allpage's model write through the connector in an hour. */
 export const GENERATIONS_PER_HOUR = 20;
+/** Payment pages someone may open in an hour. */
+const PAYMENT_PAGES_PER_HOUR = 20;
 
 const HOUR_MS = 60 * 60_000;
 const LIMITS = {
   page: { most: NEW_PAGES_PER_DAY, windowMs: 24 * HOUR_MS, full: msg("limit.pages") },
   generation: { most: GENERATIONS_PER_HOUR, windowMs: HOUR_MS, full: msg("limit.generations") },
+  topup: { most: PAYMENT_PAGES_PER_HOUR, windowMs: HOUR_MS, full: msg("limit.topups") },
 };
 export type Limited = keyof typeof LIMITS;
 

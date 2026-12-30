@@ -183,7 +183,7 @@
 
 ## 手动给账号加余额
 
-余额以美元计。网站上没有加余额的页面，也没有任何网址能加，只有能登录 Neon 的人做得到。
+余额以美元计。客户自己用银行卡充值，见「打开充值」。送余额或改正错账，只有能登录 Neon 的人做得到。
 
 1. 登录 Neon，选正式库，打开 **SQL Editor**。
 2. 粘贴这一行，改掉引号里的内容和金额，点 **Run**：
@@ -207,6 +207,121 @@ from balances b left join ledger l on l.balance_id = b.id
 group by b.id having b.micros <> coalesce(sum(l.micros), 0);
 ```
 
+## 打开充值
+
+默认关着。关着时余额页没有充值入口，也下不了单。它和代写收费分开，先开充值，自己充一笔再退掉，都对了再开收费。
+
+1. 在 Stripe 后台把通知地址（webhook endpoint）设成 `https://你的域名/api/stripe/webhook`，类型选账号自己的事件，API 版本选 `2026-12-16.endive`，勾这七个事件：
+   - `checkout.session.completed`
+   - `refund.created`、`refund.updated`、`refund.failed`
+   - `charge.dispute.funds_withdrawn`、`charge.dispute.funds_reinstated`、`charge.dispute.closed`
+2. 在 Stripe 后台建一把限制权限的正式密钥：Checkout Sessions 可写，PaymentIntents、Refunds（有的界面写作 Charges and Refunds）、Disputes 可读，别的都不给。
+3. 在 Vercel 的 Settings → Environment Variables 里只给 Production 填：
+
+   | 变量 | 填什么 |
+   |---|---|
+   | `STRIPE_SECRET_KEY` | 第 2 步的密钥。正式站只收正式密钥，其他地方只收测试密钥 |
+   | `STRIPE_WEBHOOK_SECRET` | 第 1 步那个通知地址的签名密钥，`whsec_` 开头 |
+   | `TOPUP_ENABLED` | `1` |
+
+4. 重新部署一次才生效。
+
+要停止充值，只删 `TOPUP_ENABLED` 再部署，**两个密钥留着**：已经付了款的、以后退款和拒付的，还要靠它们记账。
+
+三档金额和退款天数写在 `apps/web/lib/topup.ts` 开头。改退款天数时，下面查询里的 `14 days` 一起改。
+
+**通知没处理成功时，** Stripe 会自己重发，最多三天，重发不会多加钱。日志里搜 `Stripe notice`，`payment` 是付款编号。过了三天还没好，修好以后在 Stripe 后台找到那个事件，手动重发。
+
+### 给客户退款
+
+规则：充值后 14 天内，扣掉已经用的，剩下的退回。先存进来的先花，赠送的也一样；赠送的不退现金。余额是负数时，新充的钱先补上负数，补掉的暂时不能退。补掉的以后算谁的，看负数是怎么来的：
+
+- **退款或拒付造成的：只是垫着。** 拒付赢回来，或者那笔退款失败、钱回来了，垫的就还给后充的那笔。早先花掉的，仍然算在当初付钱的那一笔上。
+- **手工减余额造成的：算已经用掉，** 不会再还。
+
+例（美元）：
+
+| 依次发生 | 余额 | 第一笔最多可退 | 第二笔最多可退 |
+|---|---|---|---|
+| 1. 第一笔充 10，用掉 6.50 | 3.50 | 3.50 | 0 |
+| 2. 银行收回第一笔 | −6.50 | 0 | 0 |
+| 3. 第二笔充 20，其中 6.50 垫给第一笔 | 13.50 | 0 | 13.50 |
+| 4. 又用掉 2 | 11.50 | 0 | 11.50 |
+| 5. 第一笔赢回来，垫的 6.50 还给第二笔 | 21.50 | 3.50 | 18 |
+
+下面的查询按账本的先后一笔一笔算：每次花钱，记在当时还有钱的最早一笔上。银行收回一笔充值期间花的是后面的钱，这笔赢回来以后，仍然算后面的钱花掉了。
+
+**查出来的数只是上限，不等于可以退。** 账本不知道 Stripe 上的争议结束了没有，所以每一笔都要先在 Stripe 后台核对。争议（dispute）没有结束的，先挂起，一分都不退：争议期间 Stripe 不允许另外退款。
+
+1. 登录 Neon，选正式库，打开 **SQL Editor**，把邮箱换成客户的，运行：
+
+   ```sql
+   with recursive account as materialized (
+     select b.id from balances b join users u on u.id = b.user_id where u.email = lower(trim('customer@example.com'))
+   ), entries as materialized (
+     select l.* from ledger l join account on account.id = l.balance_id
+   ), added as materialized ( -- 每一笔存入，充值和赠送都算，按先后编号
+     select row_number() over (order by id) as n, id, created_at as at, ref, micros, kind = 'topup' as paid
+     from entries where kind = 'topup' or (kind = 'adjustment' and ref is null and micros > 0)
+   ), taken_back as materialized ( -- 退款和拒付，记在各自那一笔充值上
+     select id, ref, micros from entries where kind = 'adjustment' and ref is not null
+   ), walk as ( -- 从第一行账走到最后一行。spent：每笔存入花掉了多少；rest：还剩多少；owed：手工减掉、还没有钱来补的
+     select 0::bigint as id, array_agg(0::numeric) as spent, array_agg(0::numeric) as rest, 0::numeric as owed, '{}'::jsonb as turns from added
+     union all
+     select e.id, now.spent, now.rest, now.owed,
+       -- 后来退回的代写，记下当时花的是哪几笔
+       case when e.kind = 'charge' and e.ref in (select ref from entries where kind = 'refund')
+         then w.turns || jsonb_build_object(e.ref, now.taken) else w.turns end
+     from walk w
+     cross join lateral (
+       select l.* from ledger l where l.balance_id = (select id from account) and l.id > w.id order by l.id limit 1
+     ) e
+     cross join lateral (
+       select array_agg(spent + taken order by n) as spent, array_agg(free - taken order by n) as rest,
+         max(due) - sum(taken) as owed, array_agg(taken order by n) as taken
+       from (
+         select *, greatest(0, least(free, due - (sum(free) over (order by n) - free))) as taken -- 先存的先花
+         from (
+           -- 花掉以后又被收回的，先用别的存入垫上，也是先存的先垫；每一行都重新算，所以钱回来了，垫的就还了
+           select n, u.spent, due, greatest(0, least(own, sum(greatest(own, 0)) over (order by n) - sum(greatest(-own, 0)) over ())) as free
+           from added a
+           cross join lateral (
+             select w.spent[a.n] - case when e.kind = 'refund' then coalesce((w.turns -> e.ref ->> (a.n - 1)::int)::numeric, 0) else 0 end as spent,
+               w.owed + case when e.kind = 'charge' or (e.kind = 'adjustment' and e.ref is null) then greatest(0, -e.micros) else 0 end as due
+           ) u
+           cross join lateral (
+             select case when a.id > e.id then 0
+               else a.micros - u.spent + coalesce((select sum(t.micros) from taken_back t where t.ref = a.ref and t.id <= e.id), 0) end as own
+           ) o
+         ) f
+       ) g
+     ) now
+   ), judged as (
+     select a.*, trunc(w.rest[a.n] / 1000000, 2) as dollars, a.at < now() - interval '14 days' as late,
+       -- 有过拒付，而且还有钱没回来。争议还在进行，还是已经输了，账本分不出来
+       exists (select from entries e where e.kind = 'adjustment' and e.ref = a.ref and e.reason = 'dispute')
+         and (select sum(t.micros) from taken_back t where t.ref = a.ref) < 0 as disputed
+     from added a cross join (select rest from walk order by id desc limit 1) w where a.paid
+   )
+   select at as "到账时间", round(micros / 1000000.0, 2) as "美元", replace(ref, 'stripe:', '') as "付款编号",
+     case when late then 0 else dollars end as "最多可退美元",
+     case when late then '不能退：超过 14 天'
+       when dollars = 0 then '不能退：已经用完、退过，或被银行收回'
+       when disputed then '先不要退：有拒付，Stripe 上确认争议已经结束才能退'
+       else '先查 Stripe：确认没有进行中的争议才能退' end as "能不能退"
+   from judged order by id desc;
+   ```
+
+2. 写着「不能退」的，到此为止。其余的，拿付款编号到 Stripe 后台搜到这一笔，**先看它的争议和退款记录：**
+   - 有争议还没有结果（等待回应、审核中、申诉中，或者银行还只是来询问）：**挂起，不退。** 等 Stripe 上写明赢了或输了，从第 1 步重新来。查询写着「先查 Stripe」的也可能有争议，通知还没到。
+   - 有退款还在处理，或者 Stripe 上的退款和余额页对不上：等它有了结果、余额也对上了，从第 1 步重新来。
+   - 没有争议，或者争议都结束了，也没有处理中的退款：继续第 3 步。写着「先不要退」的，争议结束后仍然会这样写，以 Stripe 上的结果为准。
+3. **点退款之前再运行一次查询，** 按新的数退。从查完到点退款，客户可能又花了钱。
+4. 在 Stripe 上点退款，金额填「最多可退美元」那一列的数。没用过的，这个数就是全额。Stripe 上显示的可退金额更少时，先不要退，查清楚为什么。
+5. 余额会自动减少，客户在余额页能看到这一笔。Stripe 当初收的手续费不会退给我们。
+
+客户向银行拒付时，余额也会自动减少，赢回来会自动加回。钱已经花掉、不够减的，余额变成负数：在补上之前不能让 Allpage 的 AI 写，用自己的 AI 写不受影响。
+
 ## 打开代写收费
 
 默认不收费。没有打开时，谁都不扣钱，也没有人因为余额不够被拦住。
@@ -214,7 +329,7 @@ group by b.id having b.micros <> coalesce(sum(l.micros), 0);
 1. 在 Vercel 的 Settings → Environment Variables 里给 Production 加 `BILLING_ENABLED`，值填 `1`。
 2. 重新部署一次才生效。要停止收费，删掉它再部署。
 
-**打开以后，余额不到 0.10 美元的账号不能让 Allpage 的 AI 写。** 所有老账号的余额都是 0，所以先给要继续用的账号加余额，再打开。用自己的 AI 写不受影响。
+**打开以后，余额不到 0.10 美元的账号不能让 Allpage 的 AI 写。** 所有老账号的余额都是 0，所以先打开充值，再打开收费。用自己的 AI 写不受影响。
 
 每个账号默认按免费用户的倍数收费。改成付费用户，在 Neon 的 SQL Editor 里运行（改回去把 `paid` 换成 `free`）：
 

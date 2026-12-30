@@ -47,6 +47,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "resend": "^6.37.0",
+    "stripe": "^23.4.0",
     "unpdf": "^1.9.1",
     "xlsx": "file:vendor/xlsx/xlsx-0.20.3.tgz",
     "zod": "^4.0.0"

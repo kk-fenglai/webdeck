@@ -5,34 +5,50 @@ import { useT } from "@/components/i18n";
 import { RevokeTokens, UnbindProviders, type LiveToken } from "@/components/revoke-tokens";
 import { Field } from "@/components/ui";
 import { loginUrl } from "@/lib/next-path";
-import { passwordLogin, register, sendLink, sendReset, setNewPassword } from "./actions";
+import { type LoginState, passwordLogin, register, sendLink, sendReset, setNewPassword } from "./actions";
 
 const SUBMIT = "btn-primary h-[52px] w-full text-[17px]";
 
 type Props = { next: string; passwordMin: number };
 
-export function PasswordForm({ next, passwordMin, notice }: Props & { notice: string | null }) {
+export function PasswordForm({ next, passwordMin, notice, email = "" }: Props & { notice: string | null; email?: string }) {
   const t = useT();
-  const [state, action, pending] = useActionState(passwordLogin, null);
+  const [continued, setContinued] = useState(false);
+  const [state, action, pending] = useActionState(async (_: LoginState, data: FormData) => {
+    if (data.get("intent") !== "link") return passwordLogin(null, data);
+    // Never send a typed password along with a link request.
+    data.delete("password");
+    return sendLink(null, data);
+  }, null);
+  const expanded = continued || !!email || !!notice || !!state;
   const error = state ? t(state.error, { n: passwordMin, who: state.who ?? "" }) : notice;
   return (
-    <form action={action} className="mt-8 space-y-6">
+    <form action={action} className="mt-7 space-y-4" onSubmit={(event) => {
+      // The link button skips password validation, but still needs a valid address.
+      const address = event.currentTarget.elements.namedItem("email") as HTMLInputElement;
+      if (!address.reportValidity()) event.preventDefault();
+      else if (!expanded) {
+        event.preventDefault();
+        setContinued(true);
+      }
+    }}>
       <input type="hidden" name="next" value={next} />
-      <Field label={t("工作邮箱")}>
-        <input name="email" type="email" required autoFocus defaultValue={state?.email} autoComplete="email" placeholder="you@company.com" className="input" />
-      </Field>
-      <div>
-        <Field label={t("密码")}>
-          <input name="password" type="password" required autoComplete="current-password" className="input" />
-        </Field>
-        <p className="mt-2 text-right text-[14px]"><Link href={loginUrl(next, { mode: "forgot" })} className="link">{t("忘记密码？")}</Link></p>
-      </div>
       {error && <p role="alert" className="note-warn">{error}</p>}
-      <button className={SUBMIT} type="submit" disabled={pending}>{t("登录")}</button>
-      <p className="flex justify-between text-[14px]">
-        <Link href={loginUrl(next, { mode: "register" })} className="link">{t("注册新账号")}</Link>
-        <Link href={loginUrl(next, { mode: "link" })} className="link">{t("用邮件链接登录")}</Link>
-      </p>
+      <Field label={t("工作邮箱")}>
+        <input name="email" type="email" required autoFocus={!email} defaultValue={state?.email ?? email} autoComplete="email" placeholder="you@company.com" className="input h-12" />
+      </Field>
+      {expanded && (
+        <div>
+          <Field label={t("密码")}>
+            <input name="password" type="password" required autoFocus={continued || !!email} autoComplete="current-password" className="input h-12" />
+          </Field>
+          <p className="mt-2 text-right text-[14px]"><Link href={loginUrl(next, { mode: "forgot" })} className="link">{t("忘记密码？")}</Link></p>
+        </div>
+      )}
+      <button className={SUBMIT} type="submit" disabled={pending}>{expanded ? t("登录") : t("用邮箱继续")}</button>
+      {expanded && (
+        <button className="link block w-full text-center text-[14px]" type="submit" name="intent" value="link" formNoValidate disabled={pending}>{t("发送邮件登录链接")}</button>
+      )}
     </form>
   );
 }

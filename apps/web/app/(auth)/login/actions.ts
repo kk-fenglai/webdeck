@@ -63,7 +63,7 @@ export async function passwordLogin(_: LoginState, formData: FormData): Promise<
   const error = await notSignedIn(email, field(formData, "password"));
   const here = offered(await headers());
   // the same words for every address, so that they say nothing about it
-  if (error === WRONG && here.length) return { error: "邮箱或密码不正确。如果以前用 {who} 登录，请点上面的按钮。", email, who: here.map((by) => PROVIDERS[by].name).join((await getLang()) === "zh" ? " 或 " : " or ") };
+  if (error === WRONG && here.length) return { error: "邮箱或密码不正确。如果以前用 {who} 登录，请点下方对应的按钮。", email, who: here.map((by) => PROVIDERS[by].name).join((await getLang()) === "zh" ? " 或 " : " or ") };
   if (error) return { error, email };
   redirect(safeNext(formData.get("next")));
 }
