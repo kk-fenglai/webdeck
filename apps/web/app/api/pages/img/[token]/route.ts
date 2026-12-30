@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { pageImages, publications } from "@/lib/db/schema";
+import { logFailure } from "@/lib/errors";
 import { closedReason } from "@/lib/gate";
 import { getObject } from "@/lib/storage";
 import { rasterMime } from "@/lib/pages/image-bytes";
@@ -32,7 +33,13 @@ export async function GET(_req: Request, ctx: { params: Promise<{ token: string 
   ]);
   const mime = rasterMime(img?.mime);
   if (!live || !img || !mime) return notFound();
-  const obj = await getObject(img.key);
+  let obj: Awaited<ReturnType<typeof getObject>>;
+  try {
+    obj = await getObject(img.key);
+  } catch (e) {
+    logFailure("page image", e, { deck: img.deckId, file: img.id });
+    return NextResponse.json({ error: "unavailable" }, { status: 503 });
+  }
   if (!obj) return notFound();
   // The token's URL serves the same bytes for as long as it works, and loads in the same window sign the same token (imageTokenExp).
   const maxAge = Math.min(MAX_CACHE_SECONDS, Math.max(0, Math.floor((grant.exp - Date.now()) / 1000)));

@@ -68,6 +68,8 @@
    | `OPENAI_MODEL` | 可不填，默认 `anthropic/claude-sonnet-5.6` |
    | `OPENAI_IMAGE_MODEL` | 可不填，默认 `google/gemini-nano-banana-3`，自由页面的 AI 配图用它，同样走 OpenRouter |
    | `RESEND_API_KEY`、`EMAIL_FROM` | 发信用 |
+   | `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET` | 可不填。两个都填了，登录页才有「使用 Google 账号登录」，见「打开 Google 和 Microsoft 登录」 |
+   | `MICROSOFT_CLIENT_ID`、`MICROSOFT_CLIENT_SECRET` | 可不填。两个都填了，登录页才有「使用 Microsoft 账号登录」，见「打开 Google 和 Microsoft 登录」 |
    | `S3_ENDPOINT`、`S3_BUCKET`、`S3_REGION`、`S3_ACCESS_KEY_ID`、`S3_SECRET_ACCESS_KEY` | 第 2 步的 R2 信息，`S3_REGION` 填 `auto` |
 
    **勾上 Enable access to System Environment Variables**（在同一个页面）。构建时靠 Vercel 给的 `VERCEL` 和 `VERCEL_ENV` 分清正式站和预览。官方文档写的是勾上才提供这些变量。没勾时，预览可能被当成不在 Vercel 上，照样执行数据库迁移。
@@ -86,7 +88,7 @@
 
 1. 用你自己的邮箱注册，第一个注册的人会成为管理员。**不要在正式环境使用本地测试账号。**
 2. 在「设置」里邀请同事。对方要用收到邀请的邮箱登录，邀请 7 天内有效；邮件没发出去时，管理员可以复制链接转给对方。
-3. 要让 AI 应用接入，在「设置」里生成访问令牌，接口地址是 `https://你的域名/api/mcp`，详见 `docs/connect-ai-apps.md`。
+3. 要让 AI 应用接入，接口地址是 `https://你的域名/api/mcp`：Claude 和 ChatGPT 登录就能连，别的应用在「设置」里生成访问令牌，详见 `docs/connect-ai-apps.md`。登录连接认的是 `NEXT_PUBLIC_APP_URL`：它要和用户填的地址完全一致，改了以后所有登录连接都要重新连。
 
 ### 让搜索引擎找到
 
@@ -223,6 +225,25 @@ update users set plan = 'paid' where email = 'customer@example.com';
 打开以后，客户的余额低于 1 美元，或本月花费超过客户自己在余额页设的数时，会收到一封提醒邮件。它和其他邮件用同一个 `RESEND_API_KEY`。1 美元这个数在 `apps/web/lib/account-alerts.ts` 开头。
 
 倍数、配图是否收费、开始代写要有多少余额，都写在 `apps/web/lib/charging.ts` 开头。
+
+## 打开 Google 和 Microsoft 登录
+
+两家可以分开打开，先后都行。没填变量时，登录页和以前一样。下面的网址以正式站 `https://allpage.zolzy.dev` 为例，换了域名要一起换。
+
+1. **Google**：在 [Google Cloud](https://console.cloud.google.com/) 建一个 OAuth 客户端，类型选 Web application。
+   - Authorized redirect URIs 填 `https://allpage.zolzy.dev/api/auth/callback/google`，一个字都不能差。
+   - 权限只要 `openid`、`email`、`profile`。
+   - 把应用发布出去（Publish）。停在 Testing 时，只有名单里的人能登录。
+2. **Microsoft**：在 [Microsoft Entra](https://entra.microsoft.com/) 注册一个应用，账号类型选「任何组织的账号加个人 Microsoft 账号」。
+   - 平台选 Web，Redirect URI 填 `https://allpage.zolzy.dev/api/auth/callback/microsoft-entra-id`。
+   - 权限只要 `openid`、`email`、`profile`。默认带的 `User.Read` 用不到，可以删掉。
+   - 在 Certificates & secrets 里新建 client secret，复制的是 **Value**，不是 Secret ID。它最长两年到期，请记下日期，到期前换新的，否则这个按钮会登录不了。
+3. 在 Vercel 的 Settings → Environment Variables 填上面表里的变量，只选 **Production**。填完要重新部署一次才生效。
+4. 用真的账号各登录一次，再到「个人账号」看能不能绑定和解绑。
+
+要关掉一家，删掉它的变量再重新部署。用它登录过的人仍然可以用密码或邮件链接进来，账号和内容都在。
+
+这两个按钮只在 `NEXT_PUBLIC_APP_URL` 写的那个网址上出现。别的网址（预览、`vercel.app`）没有在两家登记过，对方不会放行。
 
 ## 检查清单
 

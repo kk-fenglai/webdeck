@@ -43,6 +43,6 @@ export async function removeFile(deckId: string, fileId: string, told: boolean |
     const hasContent = !!deck.markdown.trim() || deck.currentVersionId !== null;
     return { removed: { written: hasContent && (replies.length > 0 || shown.pages.length > 0), ...shown, deleted: deletes }, keys: deletes ? await dropUnused(tx, [fileId]) : [] };
   });
-  await deleteStored(deckId, keys);
+  await deleteStored({ deck: deckId }, keys);
   return removed;
 }

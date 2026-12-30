@@ -17,8 +17,8 @@ export type NewPageImage = { id: string; orgId: string; deckId: string; key: str
 export type ImageIo = {
   generate: (prompt: string, aspect: Aspect, signal: AbortSignal) => Promise<Bytes & { usage?: Usage | null }>;
   /** The bytes of an uploaded file of this organization; null when there is no such file. */
-  readFile: (orgId: string, fileId: string) => Promise<Bytes | null>;
-  put: (key: string, data: Uint8Array, mime: string) => Promise<void>;
+  readFile: (orgId: string, fileId: string, signal: AbortSignal) => Promise<Bytes | null>;
+  put: (key: string, data: Uint8Array, mime: string, signal: AbortSignal) => Promise<void>;
   insertImage: (row: NewPageImage) => Promise<void>;
   /** How many pictures were drawn for this page before. */
   drawn: () => Promise<number>;
@@ -45,15 +45,15 @@ function realIo({ deck, userId, turnId }: Ctx): ImageIo {
         throw failure;
       }
     },
-    async readFile(orgId, fileId) {
+    async readFile(orgId, fileId, signal) {
       const [{ db }, { knowledgeFiles }, { getObject }, { and, eq }] = await Promise.all([import("@/lib/db"), import("@/lib/db/schema"), import("@/lib/storage"), import("drizzle-orm")]);
       const [f] = await db.select().from(knowledgeFiles).where(and(eq(knowledgeFiles.id, fileId), eq(knowledgeFiles.orgId, orgId))).limit(1);
       if (!f?.storageKey) return null;
-      const obj = await getObject(f.storageKey);
+      const obj = await getObject(f.storageKey, signal);
       return obj ? { data: obj.data, mime: f.mime ?? obj.mime ?? "" } : null;
     },
-    async put(key, data, mime) {
-      await (await import("@/lib/storage")).putObject(key, data, mime);
+    async put(key, data, mime, signal) {
+      await (await import("@/lib/storage")).putObject(key, data, mime, signal);
     },
     async insertImage(row) {
       const [{ db }, { pageImages }] = await Promise.all([import("@/lib/db"), import("@/lib/db/schema")]);
@@ -82,7 +82,7 @@ export async function resolveImages(o: Ctx & { html: string; files: ReadonlySet<
     const { data, mime } = checkImage(bytes);
     const id = crypto.randomUUID();
     const key = `${o.deck.orgId}/page-images/${id}`;
-    await io.put(key, data, mime);
+    await io.put(key, data, mime, o.signal);
     await io.insertImage({ id, orgId: o.deck.orgId, deckId: o.deck.id, key, mime, source, prompt, createdBy: o.userId });
     return id;
   }
@@ -91,7 +91,7 @@ export async function resolveImages(o: Ctx & { html: string; files: ReadonlySet<
   const copies = new Map<string, Promise<string | null>>();
   const copy = (fileId: string) => {
     if (!o.files.has(fileId)) return Promise.resolve(null);
-    if (!copies.has(fileId)) copies.set(fileId, io.readFile(o.deck.orgId, fileId).then((b) => (b ? store(b, "upload", null) : null)));
+    if (!copies.has(fileId)) copies.set(fileId, io.readFile(o.deck.orgId, fileId, o.signal).then((b) => (b ? store(b, "upload", null) : null)));
     return copies.get(fileId)!;
   };
 

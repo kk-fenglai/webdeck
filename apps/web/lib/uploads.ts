@@ -15,7 +15,7 @@ export async function startUpload(orgId: string, r: UploadRequest): Promise<Uplo
   return { key, url: appUrl(`/api/uploads?t=${encodeURIComponent(token)}`), method: "PUT", headers };
 }
 
-/** The file an upload left at `key`, if the key is this organization's and the file arrived. */
+/** The file an upload left at `key`; null when the key is not this organization's or no file arrived. Throws when the store does not say. */
 export async function takeUpload(orgId: string, key: unknown): Promise<{ data: Uint8Array; name: string; mime: string | null } | null> {
   if (typeof key !== "string" || !ownsKey(orgId, key)) return null;
   const got = await getObject(key);
