@@ -51,9 +51,9 @@ export function readUnsentWords(value: unknown): Unsaved[] | null {
   if (!Array.isArray(value)) return null;
   const words = (value as Partial<Unsaved>[]).filter((v): v is Unsaved => !!v && Number.isInteger(v.run) && Array.isArray(v.siblings) && v.siblings.every(Number.isInteger) && typeof v.was === "string" && typeof v.text === "string");
   // without a version, as older entries are, `run` counts for nothing
-  return words.map(({ version, run, siblings, was, text, why, before, reads }) => ({
+  return words.map(({ version, run, siblings, was, text, why, before, makes }) => ({
     version: typeof version === "string" ? version : null, run, siblings, was, text, why: readMessage(why),
-    before: typeof before === "string" ? before : undefined, reads: typeof reads === "string" ? reads : undefined,
+    before: typeof before === "string" ? before : undefined, makes: typeof makes === "string" ? makes : undefined,
   }));
 }
 

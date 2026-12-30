@@ -18,7 +18,7 @@ import { isTranslationOf } from "@/lib/slides/translations";
 import { markOf, nextVersion, writeDraft, type KeptNote, type ReplacedNote } from "@/lib/slides/draft";
 import { BY_HAND, MAX_PAGE_CHARS } from "@/lib/pages/finished";
 import { busyMessage, lockHolderName, lockState } from "@/lib/pages/lock";
-import { replaceRun } from "@/lib/pages/text-runs";
+import { htmlMark, replaceRun } from "@/lib/pages/text-runs";
 import { msg } from "@/lib/i18n/errors";
 
 type Deck = typeof decks.$inferSelect;
@@ -124,9 +124,9 @@ export async function currentPageVersion(deckId: string): Promise<{ versionId: s
 }
 
 /** Writes a free page's version and points the page at it. The deck row must be locked. */
-async function addPageVersion(tx: Tx, deck: Deck, v: { version: number; html: string; title: string; note: string; userId: string; lang?: string | null; createdAt?: Date }) {
+async function addPageVersion(tx: Tx, deck: Deck, v: { id?: string; version: number; html: string; title: string; note: string; userId: string; lang?: string | null; createdAt?: Date }) {
   const [row] = await tx.insert(deckVersions).values({
-    deckId: deck.id, version: v.version, markdown: "", html: v.html, slides: 1, slideTitles: [v.title], note: v.note.slice(0, 200), createdBy: v.userId, createdAt: v.createdAt,
+    id: v.id, deckId: deck.id, version: v.version, markdown: "", html: v.html, slides: 1, slideTitles: [v.title], note: v.note.slice(0, 200), createdBy: v.userId, createdAt: v.createdAt,
   }).returning();
   await tx.update(decks).set({ currentVersionId: row.id, lang: v.lang ?? contentLang(pageText(v.html), deck.lang), updatedAt: new Date(), title: v.title }).where(eq(decks.id, deck.id));
   return { versionId: row.id, version: v.version };
@@ -139,9 +139,10 @@ const BY_HAND_MS = 30 * 60_000;
  * Changes one run of a free page's words by hand (replaceRun), at `base`, the version the person saw. Everything is
  * looked at with the deck row locked: an AI turn takes its lock in that row, and publishing locks it as well.
  * A version never changes, so this one is new too; it takes the place, the number and the time of the one before when that
- * came from the same person changing words just before and no reader got it.
+ * came from the same person changing words just before and no reader got it. The studio chooses the new `id`, so that it
+ * knows the version again when the answer is lost.
  */
-export async function savePageText(deckId: string, userId: string, change: { base: string; run: number; was: string; text: string }): Promise<{ versionId: string; version: number }> {
+export async function savePageText(deckId: string, userId: string, change: { id: string; base: string; run: number; was: string; text: string }): Promise<{ versionId: string; version: number; mark: string }> {
   return withTransaction(async (tx) => {
     const [deck] = await tx.select().from(decks).where(eq(decks.id, deckId)).for("update");
     if (!deck) throw new UserError(msg("page.missing"));
@@ -156,10 +157,11 @@ export async function savePageText(deckId: string, userId: string, change: { bas
     const published = last.slideTitles.length > 1;
     const goesOn = last.note === BY_HAND && last.createdBy === userId && !published && now.getTime() - last.createdAt.getTime() < BY_HAND_MS;
     if (goesOn) await tx.delete(deckVersions).where(eq(deckVersions.id, last.id));
-    return addPageVersion(tx, deck, {
-      version: goesOn ? last.version : await nextVersion(tx, deckId), createdAt: goesOn ? last.createdAt : undefined,
+    const saved = await addPageVersion(tx, deck, {
+      id: change.id, version: goesOn ? last.version : await nextVersion(tx, deckId), createdAt: goesOn ? last.createdAt : undefined,
       html: made.html, title: deck.title, note: BY_HAND, userId,
     });
+    return { ...saved, mark: htmlMark(made.html) };
   });
 }
 

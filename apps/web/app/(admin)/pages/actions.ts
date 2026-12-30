@@ -149,12 +149,13 @@ export async function deletePage(deckId: string): Promise<ActionResult<null>> {
   return result;
 }
 
-/** Changes words of the page by hand: `run` counts them in the version `base`, where they read `was`. No AI has a part in it, and nothing is charged. */
-export async function editPageText(deckId: string, change: { base: string; run: number; was: string; text: string }): Promise<ActionResult<{ versionId: string }>> {
+/** Changes words of the page by hand: `run` counts them in the version `base`, where they read `was`, and the new version gets the `id`. No AI has a part in it, and nothing is charged. */
+export async function editPageText(deckId: string, change: { id: string; base: string; run: number; was: string; text: string }): Promise<ActionResult<{ versionId: string; mark: string }>> {
   return attempt(async () => {
     const { m } = await page(deckId, "edit");
-    const { versionId } = await savePageText(deckId, m.user.id, { base: String(change.base), run: Number(change.run), was: String(change.was), text: String(change.text) });
-    return { versionId };
+    if (!/^[0-9a-f]{32}$/.test(String(change.id))) throw new UserError(msg("text.save"));
+    const { versionId, mark } = await savePageText(deckId, m.user.id, { id: String(change.id), base: String(change.base), run: Number(change.run), was: String(change.was), text: String(change.text) });
+    return { versionId, mark };
   });
 }
 

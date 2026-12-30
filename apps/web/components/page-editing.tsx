@@ -76,7 +76,7 @@ export function usePageEditing(o: {
   }, []);
   // eslint-disable-next-line react-hooks/refs -- read when words are saved, not while this is drawn
   const [edits] = useState(() => new TextEdits({
-    save: (change) => editPageText(o.deckId, change).then((r) => (r.ok ? { ok: true, versionId: r.value.versionId } : r)),
+    save: (change) => editPageText(o.deckId, change).then((r) => (r.ok ? { ok: true, ...r.value } : r)),
     show: (shown) => tellPage({ type: "wd:put", ...shown }),
     changed: () => { remember.current(); redraw((n) => n + 1); },
     stored: (versionId, last) => latest.current.onStored(versionId, last),
@@ -173,13 +173,13 @@ export function usePageEditing(o: {
         const page = frame.current!.contentDocument;
         if (page && page !== shownPage.current) {
           shownPage.current = page;
-          const { version, texts } = JSON.parse(page.getElementById(TEXTS_ID)?.textContent || "{}") as { version?: string; texts?: string[] };
-          if (version && texts) {
+          const { version, texts, mark } = JSON.parse(page.getElementById(TEXTS_ID)?.textContent || "{}") as { version?: string; texts?: string[]; mark?: string };
+          if (version && texts && mark) {
             const known = version === now.versionId || edits.own(version);
             // what the pointer is on, and what is being typed, belong to the page that was there before
             setHover(null);
             if (version !== edits.base) close("stale");
-            edits.loaded(version, texts);
+            edits.loaded(version, texts, mark);
             catchUp.current();
             if (!known) now.onOther(version);
           }

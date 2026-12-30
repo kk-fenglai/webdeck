@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { keepUnsent, readUnsent, readUnsentText } from "./unsent";
+import { keepUnsent, readUnsent, readUnsentText, readUnsentWords } from "./unsent";
 
 function tab() {
   const items = new Map<string, string>();
@@ -40,4 +40,12 @@ test("a browser with storage switched off, and an entry nobody can read, count a
     items.set([...items.keys()][0], broken);
     assert.equal(readUnsent(() => store, "u1", "d1", "slides-text", readUnsentText), null, broken);
   }
+});
+
+test("words of a page keep the mark of the page they were typed on and the version they were to make; nonsense in their place counts for nothing", () => {
+  const words = { version: "v1", run: 3, siblings: [3], was: "10%", text: "25%", why: "text.left", before: "ab", makes: "cd" };
+  const [kept] = readUnsentWords(JSON.parse(JSON.stringify([words])))!;
+  assert.deepEqual([kept.version, kept.before, kept.makes], ["v1", "ab", "cd"]);
+  const [older] = readUnsentWords([{ ...words, version: 1, before: 5, makes: null, reads: "2.x.y" }])!;
+  assert.deepEqual([older.version, older.before, older.makes, "reads" in older, older.text], [null, undefined, undefined, false, "25%"]);
 });

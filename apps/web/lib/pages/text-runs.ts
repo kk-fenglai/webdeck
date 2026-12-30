@@ -1,5 +1,6 @@
 // The words of a free page that a person may change by hand: where each unbroken run of them stands in the stored HTML,
 // and that HTML with one run changed and every other byte as it was. Server only.
+import { createHash } from "node:crypto";
 import { parse, parseFragment, type DefaultTreeAdapterTypes } from "parse5";
 import { collapsed, differing, hasWords, RUN_MARK, SPACE } from "./text-messages";
 
@@ -56,6 +57,9 @@ export function markRuns(html: string): { html: string; texts: string[] } {
   }
   return { html: out.join("") + html.slice(from), texts: runs.map((r) => r.text) };
 }
+
+/** Tells one page from another by every character of its HTML, tags and spaces included. */
+export const htmlMark = (html: string) => createHash("sha256").update(html).digest("hex");
 
 const escaped = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\u00a0/g, "&nbsp;");
 const decoded = (unit: string) => (IS_GAP.test(unit) ? " " : unit[0] === "&" ? referred(unit) : unit);

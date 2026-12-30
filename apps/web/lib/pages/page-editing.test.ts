@@ -544,7 +544,7 @@ test("Undo after a row was added above, by a colleague or by the same person in 
     assert.equal(await s.html(), mine);
     const [d] = await db.select().from(decks);
     const theirs = other === "another tab" ? mine.replace("<td>East<", "<td>North<") : table(row("North", "25%"), row("East", "25%"), row("South", "25%"));
-    const { versionId } = other === "another tab" ? await savePageText("d1", "u1", { base: d.currentVersionId!, run: 1, was: "East", text: "North" }) : await createPageVersion(d, theirs, "u2", "AI", d.currentVersionId);
+    const { versionId } = other === "another tab" ? await savePageText("d1", "u1", { id: "a".repeat(32), base: d.currentVersionId!, run: 1, was: "East", text: "North" }) : await createPageVersion(d, theirs, "u2", "AI", d.currentVersionId);
     s.tab.project.versionId = versionId;
     await s.press("Undo");
     assert.equal(await s.html(), theirs, other);

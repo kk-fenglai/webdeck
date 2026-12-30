@@ -122,8 +122,8 @@ test("a save that waited while another version was loaded is not made over that 
   t.edits.change(0, [0], "Ash");
   t.edits.change(1, [1], "Elm");
   await tick();
-  t.moved("w1", ["Birch", "Oak", "Pine"]);
-  t.loads();
+  const theirs = paragraphs(["Birch", "Oak", "Pine"]);
+  t.edits.loaded("w1", markRuns(theirs).texts, sha256(theirs));
   t.slow(false);
   t.answer();
   await t.edits.settled();

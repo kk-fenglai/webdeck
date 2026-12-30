@@ -3,30 +3,24 @@
 import { msg, type Message } from "@/lib/i18n/errors";
 import { collapsed, hasWords, nthOf } from "./text-messages";
 
-export type Change = { base: string; run: number; was: string; text: string };
-export type Saved = { ok: true; versionId: string } | { ok: false; error: Message };
+/** `id`: the version that this save is to make. */
+export type Change = { id: string; base: string; run: number; was: string; text: string };
+/** `mark`: htmlMark of what is stored now. */
+export type Saved = { ok: true; versionId: string; mark: string } | { ok: false; error: Message };
 /** New words for the page the person looks at. */
 export type Shown = { run: number; was: string; nth: number; text: string };
 /**
  * `was`: what the server had there. `run` counts in `version` and in no other: once somebody else has changed the page,
- * the same number is another place. `reads`: the mark of the page this save leaves, by which it is known again when its answer never came.
- * `before`: mark of all saved words in order before this edit. Only an unchanged page can reuse the index across versions.
+ * the same number is another place. `makes`: the version this save makes, by which it is known again when its answer never came.
+ * `before`: htmlMark of `version`. Only a page with the very same HTML can reuse the index across versions: the same words
+ * one after another can stand in other rows, or with other spaces.
  * `gone`: it was tried, and it cannot be told where the words belong by now.
  */
-export type Unsaved = { version: string | null; run: number; siblings: number[]; was: string; text: string; why: Message; before?: string; reads?: string; gone?: boolean };
+export type Unsaved = { version: string | null; run: number; siblings: number[]; was: string; text: string; why: Message; before?: string; makes?: string; gone?: boolean };
 type Step = { run: number; siblings: number[]; back: string; text: string };
 
-/** A short mark of all the words of a page. */
-function markOf(texts: readonly string[]): string {
-  let a = 0xdeadbeef, b = 0x41c6ce57;
-  const all = JSON.stringify(texts);
-  for (let i = 0; i < all.length; i++) {
-    const c = all.charCodeAt(i);
-    a = Math.imul(a ^ c, 2654435761);
-    b = Math.imul(b ^ c, 1597334677);
-  }
-  return `${texts.length}.${(a >>> 0).toString(36)}.${(b >>> 0).toString(36)}`;
-}
+/** An id for a version. crypto.randomUUID is missing where the site is opened without https. */
+const newId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
 
 export class TextEdits {
   /** The version the words are of; null until the preview has told. */
@@ -52,13 +46,13 @@ export class TextEdits {
   constructor(private readonly io: { save: (c: Change) => Promise<Saved>; show: (s: Shown) => void; changed: () => void; stored: (versionId: string, last: boolean) => void; refused: (why: Message) => void }, private readonly limitMs: number) {}
 
   /** The preview shows another version, or the same one again. */
-  loaded(version: string, texts: string[]) {
+  loaded(version: string, texts: string[], mark: string) {
     this.loads++;
     this.steps = [];
     this.base = version;
     this.texts = [...texts];
     this.kept = [...texts];
-    this.keptMark = markOf(texts);
+    this.keptMark = mark;
     this.meet();
     this.io.changed();
   }
@@ -66,13 +60,13 @@ export class TextEdits {
   own = (version: string | null) => version !== null && (version === this.base || this.past.has(version));
   get canUndo() { return this.steps.length > 0; }
 
-  /** Changes a run. False when nothing would be left of it, which is not saved. */
-  change(run: number, siblings: number[], typed: string): boolean {
+  /** Changes a run. False when nothing would be left of it, which is not saved. `makes`: the version an earlier try may have made. */
+  change(run: number, siblings: number[], typed: string, makes?: string): boolean {
     const text = collapsed(typed), back = this.texts[run];
     if (!hasWords(text)) return false;
     if (back === undefined || text === back) return true;
     this.steps.push({ run, siblings, back, text });
-    this.put(run, siblings, text);
+    this.put(run, siblings, text, makes);
     return true;
   }
 
@@ -89,28 +83,25 @@ export class TextEdits {
       return false;
     }
     this.drop(entry);
-    return this.change(entry.run, entry.siblings, entry.text);
+    return this.change(entry.run, entry.siblings, entry.text, entry.makes);
   }
 
   /** Brings the words that are not saved together with the page that was loaded. */
   private meet() {
     if (this.base === null) return;
-    const page = this.keptMark;
-    // the page is what this save makes of it: it arrived, only its answer did not
-    for (const u of this.unsaved) if (u.reads === page && u.version !== null) this.moveOn(u.version, this.base);
-    this.unsaved = this.unsaved.filter((u) => u.reads !== page);
-    for (const u of this.unsaved) {
-      if (u.version === this.base) continue;
-      if (u.version !== null && u.before === page) u.version = this.base;
-    }
+    const page = this.base;
+    // this save made the page: it arrived, only its answer did not
+    for (const u of this.unsaved) if (u.makes === page && u.version !== null) this.moveOn(u.version, page, this.keptMark);
+    this.unsaved = this.unsaved.filter((u) => u.makes !== page);
+    for (const u of this.unsaved) if (u.version !== null && u.before === this.keptMark) u.version = page;
   }
 
-  /** A save of ours made `to` out of `from`: every run is where it was. */
-  private moveOn(from: string, to: string) {
+  /** A save of ours made `to`, with the HTML of `mark`, out of `from`: every run is where it was. */
+  private moveOn(from: string, to: string, mark: string) {
     for (const u of [...this.going, ...this.unsaved]) {
       if (u.version !== from) continue;
       u.version = to;
-      u.before = to === this.base ? this.keptMark : undefined;
+      u.before = mark;
     }
   }
 
@@ -157,10 +148,10 @@ export class TextEdits {
     this.texts[run] = text;
   }
 
-  private put(run: number, siblings: number[], text: string) {
+  private put(run: number, siblings: number[], text: string, makes?: string) {
     this.show(run, siblings, text);
     this.waiting++;
-    const load = this.loads, entry = this.entry(run, siblings, this.kept[run], text, msg("text.left"));
+    const load = this.loads, entry: Unsaved = { ...this.entry(run, siblings, this.kept[run], text, msg("text.left")), makes };
     this.going.push(entry);
     this.queue = this.queue.then(() => this.send(entry, load));
     this.io.changed();
@@ -169,9 +160,9 @@ export class TextEdits {
   /** Saves the words, or gives up when no answer has come for too long: nobody can wait for that for ever. */
   private async ask(entry: Unsaved, base: string): Promise<Saved> {
     const { run, was, text } = entry, none: Saved = { ok: false, error: msg("text.save") };
-    entry.reads = markOf(this.kept.map((t, n) => (n === run ? text : t)));
+    const id = entry.makes ??= newId();
     this.io.changed();
-    const answer = this.io.save({ base, run, was, text }).catch(() => none);
+    const answer = this.io.save({ id, base, run, was, text }).catch(() => none);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), this.limitMs); });
     const first = await Promise.race([answer, late]);
@@ -188,7 +179,7 @@ export class TextEdits {
     // typed and taken back again before its turn came
     const answer: Saved = load !== this.loads ? { ok: false, error: msg("text.changed") }
       : this.lapsed.includes(entry) ? { ok: false, error: msg("text.save") }
-      : was === text ? { ok: true, versionId: base }
+      : was === text ? { ok: true, versionId: base, mark: this.keptMark }
       : await this.ask(entry, base);
     this.waiting--;
     this.going.shift();
@@ -198,11 +189,11 @@ export class TextEdits {
       for (const next of this.going) if (next.run === run) next.was = text;
       if (here) {
         this.kept[run] = text;
-        this.keptMark = entry.reads ?? this.keptMark;
+        this.keptMark = answer.mark;
         if (answer.versionId !== base) this.past.add(base);
         this.base = answer.versionId;
       }
-      this.moveOn(base, answer.versionId);
+      this.moveOn(base, answer.versionId, answer.mark);
       this.saved = true;
       this.io.stored(answer.versionId, !this.waiting);
     } else {
