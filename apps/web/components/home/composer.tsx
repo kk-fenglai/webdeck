@@ -9,6 +9,7 @@ import { useLang, useT } from "@/components/i18n";
 import { provisionalTitle, saveFirstTurn, type FirstTurn } from "@/lib/first-turn";
 import { clearHomeDraft, readHomeDraft, saveHomeDraft } from "@/lib/home-draft";
 import { MAX_MESSAGE } from "@/lib/message-limit";
+import { PROJECT_KIND_NOTES } from "@/lib/projects";
 import { UPLOAD_ACCEPT } from "@/lib/extract/formats";
 import { startReport } from "@/app/(admin)/slides/actions";
 import { startPage } from "@/app/(admin)/pages/actions";
@@ -162,7 +163,7 @@ export function Composer({ userId, space, ai, brand, defaultTheme }: { userId: s
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <div className="lang w-fit" role="group" aria-label={t("类型")}>
           {KINDS.map((k) => (
-            <button key={k.kind} type="button" aria-pressed={kind === k.kind} disabled={busy} onClick={() => { setKind(k.kind); setError(null); }}>{t(k.label)}</button>
+            <button key={k.kind} type="button" aria-pressed={kind === k.kind} aria-describedby={`kind-${k.kind}`} disabled={busy} onClick={() => { setKind(k.kind); setError(null); }}>{t(k.label)}</button>
           ))}
         </div>
         {kind === "slides" && (
@@ -171,6 +172,11 @@ export function Composer({ userId, space, ai, brand, defaultTheme }: { userId: s
           </div>
         )}
         <Link href="/pages/import" className="ml-auto px-2 text-sm text-muted underline-offset-4 hover:underline">{t("已有做好的网页？粘贴或上传")}</Link>
+      </div>
+      <div className="mt-3 grid gap-x-6 gap-y-2 px-2 text-sm text-muted sm:grid-cols-2">
+        {KINDS.map((k) => (
+          <p key={k.kind}><span className="font-semibold text-text">{t(k.label)}</span> <span id={`kind-${k.kind}`}>{t(PROJECT_KIND_NOTES[k.kind])}</span></p>
+        ))}
       </div>
       <Dialog open={picking} onClose={() => setPicking(false)} title={t("风格")}>
         <ThemeGrid value={theme} brand={brand} onPick={(slug) => { setTheme(slug); setPicking(false); }} />

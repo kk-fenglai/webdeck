@@ -8,14 +8,14 @@ import { startPage } from "@/app/(admin)/pages/actions";
 import { reportOptions, startReport } from "@/app/(admin)/slides/actions";
 import { msg, sentence, type Message } from "@/lib/i18n/errors";
 import type { DeckKind } from "@/lib/kinds";
-import { projectHref, projectKindLabel } from "@/lib/projects";
+import { PROJECT_KIND_NOTES, projectHref, projectKindLabel } from "@/lib/projects";
 
 const NEW_PROJECT_EVENT = "shell:new-project";
 
 /** What one can make, each with the sentence that is shown while it is chosen. */
 const KINDS: { kind: DeckKind; note: string }[] = [
-  { kind: "slides", note: "一页一页的，能放映，也能导出 PDF。" },
-  { kind: "page", note: "一整张网页，往下滑着看。" },
+  { kind: "slides", note: PROJECT_KIND_NOTES.slides },
+  { kind: "page", note: PROJECT_KIND_NOTES.page },
 ];
 
 type Options = Awaited<ReturnType<typeof reportOptions>>;

@@ -22,6 +22,12 @@ export function selectProjects(cards: ProjectCard[], view: ProjectView, me: stri
 
 export const projectKindLabel = (card: Pick<ProjectCard, "kind">): string => (card.kind === "page" ? "自由页面" : "幻灯片");
 
+/** What each kind is good for, in the words shown wherever one chooses between them. */
+export const PROJECT_KIND_NOTES: Record<DeckKind, string> = {
+  slides: "适合讲给人听：讲课、汇报、介绍产品。一页一页放映，也能导出 PDF。",
+  page: "适合发出去让人自己看：活动介绍、社团介绍、问卷。一整张网页，往下滑着看。",
+};
+
 /** What each list is called, what stands over the box in it, and what it says while it is empty. */
 export const PROJECT_VIEWS: Record<ProjectView, { name: string; heading: string; empty: string }> = {
   recent: { name: "最近", heading: "今天要做什么？", empty: "还没有工程。在上面说一句要做什么。" },

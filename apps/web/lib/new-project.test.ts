@@ -76,7 +76,7 @@ async function site({ space = company, search = "" } = {}) {
   };
 }
 
-const SLIDES = "Page by page. Present it or export a PDF.", PAGE = "One long page that scrolls.", IMPORT = "Already have a finished page? Paste or upload it";
+const SLIDES = "Best for presenting: lessons, reports, product pitches. Shown slide by slide, with PDF export.", PAGE = "Best for sending out to read: event pages, club pages, surveys. One long page that scrolls.", IMPORT = "Already have a finished page? Paste or upload it";
 
 test("a free page is made in the same window, with the name and department typed before it was chosen", async () => {
   const s = await site();
