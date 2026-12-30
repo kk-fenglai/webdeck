@@ -8,7 +8,7 @@ This policy says what Allpage stores, why, who receives it, how long it is kept,
 
 ## 1. Who we are
 
-- Operator: [[To be added: name of the legal entity]]
+- Operator: zolzy. Legal name: [[To be added: legal name]]
 - Place of registration and address: [[To be added: place of registration and address]]
 - Contact: hello@zolzy.dev
 - Representatives in the EU, the UK and China: [[To be added: whether they are needed, with names and contact details]]
