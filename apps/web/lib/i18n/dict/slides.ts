@@ -78,6 +78,8 @@ export const REPORTS: Record<string, string> = {
   "刚才的修改没有存上，还留在这个页面里。": "Your last changes were not saved. They are still on this page.",
   "刚才的修改还没有存上，所以这一步先停下了，免得漏掉它们。": "Your last changes are not saved yet, so this step stopped rather than leave them out.",
   "「{name}」还没有存上，所以这一步先停下了。你填的「{text}」还留在「数据」里。": "“{name}” is not saved yet, so this step stopped. What you typed, “{text}”, is still there under Data.",
+  "刚才停下的那一步，现在可以继续了。": "The step that stopped can go on now.",
+  继续: "Continue",
   重新保存并继续: "Save again and continue",
   "AI 正在写。你刚才的修改还没有保存，先留在这里，等 AI 写完再保存。": "The AI is writing. Your last changes are not saved yet; they stay here and are saved when it is done.",
   "这份幻灯片已经在别处改过，第 {pages} 页两边都改了。你的修改还没有保存，要留哪一份？": "These slides were changed somewhere else, and both of you changed these slides: {pages}. Your changes are not saved yet. Which ones should stay?",

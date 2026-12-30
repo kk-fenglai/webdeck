@@ -26,7 +26,7 @@ import { heldText, useLock } from "@/components/studio/use-lock";
 import { useDraft } from "@/components/studio/use-draft";
 import { FitNote, PdfNote } from "@/components/studio/fit-note";
 import { useNumbers } from "@/components/studio/use-numbers";
-import { NumberNote, SaveNotes } from "@/components/studio/save-notes";
+import { FreeNote, NumberNote, SaveNotes } from "@/components/studio/save-notes";
 import { ThemeGrid } from "@/components/theme-grid";
 import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
@@ -145,7 +145,7 @@ export function SlidesStudio(props: StudioProps) {
   const [composing, setComposing] = useState(false);
   /** The server's data a number was edited over; until the page is read again, the link is behind by that edit. */
   const [editedOver, setEditedOver] = useState<DeckData | null>(null);
-  const numbers = useNumbers({ deckId: deck.id, initial: props.data, onSaved: () => setEditedOver(props.data) });
+  const numbers = useNumbers({ deckId: deck.id, userId: props.me, initial: props.data, onSaved: () => setEditedOver(props.data), textSent: () => draft.underWay() });
   const { data, setData } = numbers;
   /** The first of these numbers that a slide has, and that slide; the others hold nothing up. */
   const looseNumber = (text: string, keys: string[]) => {
@@ -269,31 +269,34 @@ export function SlidesStudio(props: StudioProps) {
   useEffect(() => { void refreshLock(); }, [refreshLock]);
 
   // What reads the slides from the server waits until everything typed is there, and does not go on without it.
-  const [blocked, setBlocked] = useState<{ again: () => void } | null>(null);
+  const [blocked, setBlocked] = useState<{ again: () => void; free?: true } | null>(null);
   const unsavedNumber = looseNumber(markdown, Object.keys(numbers.typed));
-  if (blocked && !unsavedNumber && (draft.state === "saved" || draft.state === "idle")) setBlocked(null);
+  const isFree = !unsavedNumber && (draft.state === "saved" || draft.state === "idle");
+  // saved after all: the person asked for something that has not happened, and hears that it can
+  if (blocked && isFree !== !!blocked.free) setBlocked(isFree ? { ...blocked, free: true } : null);
   /** Resolves to whether the server has every word and number typed here. A number it does not have is shown to the person. */
   const allSaved = async () => {
-    const [left, text] = await Promise.all([numbers.saved(), draft.saved()]);
+    // the text first: the numbers wait for what is on its way
+    const [text, left] = await Promise.all([draft.saved(), numbers.saved()]);
     const number = looseNumber(markdown, left);
     if (number) { setSelected(number.slide); setPanel("data"); }
+    if (text && !number) setBlocked(null);
     return text && !number;
   };
   const whenSaved = async (run: () => void) => {
     const ok = await allSaved();
-    setBlocked(ok ? null : { again: () => void whenSaved(run) });
-    if (ok) run();
+    if (ok) run(); else setBlocked({ again: () => void whenSaved(run) });
   };
   const [opening, startOpening] = useTransition();
   // the dialog, which the server renders, must describe the slides it publishes
   const openPublish = () => whenSaved(() => startOpening(() => { router.refresh(); setDialog("publish"); }));
   const present = () => {
     const url = `/api/decks/${deck.id}/preview?mode=present`;
-    if (!draft.hasUnsaved() && !unsavedNumber) { window.open(url, "_blank", "noopener"); return; }
+    if (!draft.hasUnsaved() && !unsavedNumber) { setBlocked(null); window.open(url, "_blank", "noopener"); return; }
     // opened in the click: a browser blocks a window that comes later
     const win = window.open("", "_blank");
     void allSaved().then((ok) => {
-      setBlocked(ok ? null : { again: present });
+      if (!ok) setBlocked({ again: present });
       if (!ok || !win) { win?.close(); return; }
       win.opener = null;
       win.location.replace(url);
@@ -432,7 +435,6 @@ export function SlidesStudio(props: StudioProps) {
       setBlocked({ again: () => { if (!replaceId) { request.take(message); sources.sent(); } void send(message, attachments, slideIndex, replaceId); } });
       return;
     }
-    setBlocked(null);
     setRefused(null);
     const ctrl = new AbortController();
     abort.current = ctrl;
@@ -671,6 +673,7 @@ export function SlidesStudio(props: StudioProps) {
     ),
     (draft.state === "failed" || draft.state === "busy" || draft.state === "conflict") && <SaveNotes key="save" draft={draft} blocked={blocked} />,
     blocked && unsavedNumber && <NumberNote key="number" label={data.values[unsavedNumber.key]?.label || unsavedNumber.key} typed={numbers.typed[unsavedNumber.key]} onAgain={blocked.again} />,
+    blocked?.free && <FreeNote key="free" onAgain={blocked.again} onClose={() => setBlocked(null)} />,
     canEdit && !generating && goBack !== undefined && (
       <p key="replaced" role="status" className="note flex flex-wrap items-center gap-x-3 gap-y-2 bg-background">
         {justRestored

@@ -38,7 +38,8 @@ export function ReportDataPanel({ index, slide, data, files, people, canEdit, ty
   canEdit: boolean;
   /** By key. The studio holds them, so that another slide or another panel in between loses none. */
   typed: Record<string, TypedNumber>;
-  onTyped: (key: string, typed: TypedNumber | null) => void;
+  /** Null: the person gives up what they typed. */
+  onTyped: (key: string, text: string | null) => void;
   onSave: (key: string, decided?: boolean) => void;
 }) {
   const t = useT();
@@ -51,7 +52,7 @@ export function ReportDataPanel({ index, slide, data, files, people, canEdit, ty
       ) : (
         <ul className="border-t border-line">
           {keys.map(({ key, via }) => (
-            <Row key={`${index}-${key}`} k={key} via={via} data={data} files={files} people={people} canEdit={canEdit} typed={typed[key] ?? null} onTyped={(next) => onTyped(key, next)} onSave={(decided) => onSave(key, decided)} />
+            <Row key={`${index}-${key}`} k={key} via={via} data={data} files={files} people={people} canEdit={canEdit} typed={typed[key] ?? null} onTyped={(text) => onTyped(key, text)} onSave={(decided) => onSave(key, decided)} />
           ))}
         </ul>
       )}
@@ -62,7 +63,7 @@ export function ReportDataPanel({ index, slide, data, files, people, canEdit, ty
 function Row({ k, via, data, files, people, canEdit, typed, onTyped, onSave }: {
   k: string; via: "text" | "chart" | "formula"; data: DeckData;
   files: Record<string, string>; people: Record<string, string>; canEdit: boolean;
-  typed: TypedNumber | null; onTyped: (typed: TypedNumber | null) => void; onSave: (decided?: boolean) => void;
+  typed: TypedNumber | null; onTyped: (text: string | null) => void; onSave: (decided?: boolean) => void;
 }) {
   const t = useT();
   const { fmtDate } = useFmt();
@@ -90,7 +91,7 @@ function Row({ k, via, data, files, people, canEdit, typed, onTyped, onSave }: {
           <input
             aria-label={v.label || k}
             value={draft ?? editText(v)}
-            onChange={(e) => onTyped({ text: e.target.value, state: state === "changed" ? state : "idle" })}
+            onChange={(e) => onTyped(e.target.value)}
             onBlur={() => onSave()}
             onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") onTyped(null); }}
             disabled={state === "saving"}

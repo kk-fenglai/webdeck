@@ -70,3 +70,15 @@ export function NumberNote({ label, typed, onAgain }: { label: string; typed: Ty
     </div>
   );
 }
+
+/** A step stopped for something that was not saved. Nothing holds it up any more, and it has not happened. */
+export function FreeNote({ onAgain, onClose }: { onAgain: () => void; onClose: () => void }) {
+  const t = useT();
+  return (
+    <div role="status" className="note flex flex-wrap items-center gap-x-3 gap-y-2 bg-background">
+      {t("刚才停下的那一步，现在可以继续了。")}
+      <button type="button" className="btn-ghost h-8 px-3" onClick={onAgain}>{t("继续")}</button>
+      <button type="button" className="btn-ghost h-8 px-3" onClick={onClose}>{t("关闭")}</button>
+    </div>
+  );
+}
