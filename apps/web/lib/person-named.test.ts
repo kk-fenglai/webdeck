@@ -162,6 +162,44 @@ for (const kind of ["slides", "page"] as const) {
   });
 }
 
+/** Requests that name the title of one part, with no slide chosen: what the project is called is not in them. */
+const OF_A_PART: [Kind, string, string][] = [
+  ["slides", "最后加一页，标题叫「联系我们」", "联系我们"],
+  ["slides", "再加一页，标题叫联系我们", "联系我们"],
+  ["slides", "最后一页，标题改成「联系我们」", "联系我们"],
+  ["slides", "在参数后面加一张图表，标题是「月销量」", "月销量"],
+  ["slides", 'Add a slide at the end with the title "Contact us"', "Contact us"],
+  ["page", "加一个表格，标题叫「规格一览」", "规格一览"],
+  ["page", "价格那一块，标题改成「价格一览」", "价格一览"],
+  ["page", 'In the pricing section, change the title to "Plans"', "Plans"],
+  ["page", "页面最下面加一段联系方式，标题叫「联系我们」", "联系我们"],
+];
+/** What the AI answers when it leaves the cover alone and puts `part` further down. */
+const withPart = (kind: Kind, cover: string, part: string) =>
+  kind === "slides" ? ANSWER.slides(cover).replace("</slide>", `</slide>\n<slide>\n# ${part}\n</slide>`) : ANSWER.page(cover).replace("</body>", `<h2>${part}</h2></body>`);
+for (const [kind, said, part] of OF_A_PART) {
+  test(`${kind}: the project goes on following its cover after "${said}"`, async () => {
+    const id = await made(kind, provisionalTitle(SAID), true);
+    await writes(kind, id, "保温杯报价");
+    await turn(kind, id, { answer: withPart(kind, "保温杯报价", part), message: said });
+    assert.ok((kind === "slides" ? (await read(id)).markdown : (await versions(id)).at(-1)!.html).includes(part), "the AI wrote the part");
+    assert.equal(await name(id), "保温杯报价");
+    await writes(kind, id, "餐桌报价", "精简一下");
+    assert.equal(await name(id), "餐桌报价");
+  });
+}
+
+for (const kind of ["slides", "page"] as const) {
+  test(`${kind}: a title asked for the whole project becomes its name, and stays`, async () => {
+    const id = await made(kind, provisionalTitle(SAID), true);
+    await writes(kind, id, "保温杯报价");
+    await writes(kind, id, "春季新品", "标题改成「春季新品」");
+    assert.equal(await name(id), "春季新品");
+    await writes(kind, id, "春季新品 2027", "精简一下");
+    assert.equal(await name(id), "春季新品");
+  });
+}
+
 test("a title asked for on another slide than the cover is not the project's name, which goes on following the cover", async () => {
   const id = await made("slides", provisionalTitle(SAID), true);
   await writes("slides", id, "保温杯报价");
