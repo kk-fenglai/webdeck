@@ -43,9 +43,9 @@ async function writes(kind: Kind, id: string, title: string, message = SAID) {
   const own = kind === "slides" ? coverTitle(deck.markdown) : documentTitle((await versions(id)).at(-1)!.html);
   assert.equal(own, title, "the AI's text was saved");
 }
-/** Renames in the info dialog. */
-async function renames(kind: Kind, id: string, now: string) {
-  const edits = { title: { was: await name(id), now } };
+/** Renames in the info dialog, which said `was` when it was opened. */
+async function renames(kind: Kind, id: string, now: string, was?: string) {
+  const edits = { title: { was: was ?? await name(id), now } };
   const r = await me(() => (kind === "page" ? pages.updatePageInfo(id, edits) : slides.updateReportInfo(id, edits)));
   assert.ok(r.ok, JSON.stringify(r));
 }
@@ -97,6 +97,26 @@ for (const kind of ["slides", "page"] as const) {
     assert.equal(await name(id), "保温杯报价");
   });
 
+  test(`${kind}: a name saved in the info dialog stays, also when the project already goes by it`, async () => {
+    // opened before the AI gave the project the same name, and after
+    for (const was of [SAID, "保温杯报价"]) {
+      const id = await made(kind, provisionalTitle(SAID), true);
+      await writes(kind, id, "保温杯报价");
+      await renames(kind, id, "保温杯报价", was);
+      await writes(kind, id, "保温杯新报价");
+      assert.equal(await name(id), "保温杯报价", `opened when it said ${was}`);
+    }
+  });
+
+  test(`${kind}: a name a person gave stays when the conversation asks for a title`, async () => {
+    const id = await made(kind, provisionalTitle(SAID), true);
+    await renames(kind, id, "给 Müller 的报价");
+    await writes(kind, id, "春季新品", "标题叫春季新品，三款产品");
+    assert.equal(await name(id), "给 Müller 的报价");
+    await writes(kind, id, "夏季新品", "标题改成「夏季新品」");
+    assert.equal(await name(id), "给 Müller 的报价");
+  });
+
   test(`${kind}: a name nobody chose follows the cover, through turns and earlier versions`, async () => {
     const id = await made(kind, provisionalTitle(SAID), true);
     assert.equal(await name(id), SAID);
@@ -141,6 +161,19 @@ for (const kind of ["slides", "page"] as const) {
     }
   });
 }
+
+test("a title asked for on another slide than the cover is not the project's name, which goes on following the cover", async () => {
+  const id = await made("slides", provisionalTitle(SAID), true);
+  await writes("slides", id, "保温杯报价");
+  await types(id, "# 保温杯报价\n\n---\n\n# 参数\n");
+  await turn("slides", id, { answer: ANSWER.slides("产品参数"), message: "标题改成「产品参数」", slideIndex: 1 });
+  assert.match((await read(id)).markdown, /# 保温杯报价[^]*# 产品参数/, "the AI changed the second slide");
+  assert.equal(await name(id), "保温杯报价");
+  await types(id, "# 餐桌报价\n\n---\n\n# 产品参数\n");
+  assert.equal(await name(id), "餐桌报价");
+  await turn("slides", id, { answer: ANSWER.slides("春季新品"), message: "标题改成「春季新品」", slideIndex: 0 });
+  assert.equal(await name(id), "春季新品", "asked for on the cover, it is");
+});
 
 test("typing another cover changes a name nobody chose, and no other", async () => {
   const auto = await made("slides", provisionalTitle(SAID), true);
