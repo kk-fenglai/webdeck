@@ -83,8 +83,8 @@ You may not use Allpage to:
 
 **Refunds.**
 
-- Money you added and have not used can be refunded in full within 14 days, counted from when it reached your balance.
-- Once part of it has been used, it is not refunded.
+- You can get a refund within 14 days of adding money, counted from when it reached your balance. We keep the amount you have used and refund the rest. For example: you add $10 and use $3, and we refund $7. If you have used none of it, we refund all of it.
+- For refunds when the whole service ends, see section 10.
 - **[Awaiting owner's approval]** Money added first is spent first, and that includes money we gave you. For example: we give you $5, you add $10, and you then spend $3. That came out of the gift, so the $10 still counts as unused.
 - To ask for a refund, write to hello@zolzy.dev from your sign-in email.
 - Money we gave you can't be exchanged for cash.
@@ -101,8 +101,8 @@ If you think you were charged wrongly, write to us. If we find a mistake, we wil
 - The service may be interrupted by maintenance, faults, or problems at companies we rely on. We don't promise that it is always available.
 - Keep your own copy of anything important. Slides and uploaded files can be downloaded. Free pages can't be downloaded today.
 - We will tell you before we raise prices or cut back paid features: [[To be added: how many days before, and how]]
-- We will tell you before we end the whole service, so that you have time to save your content: [[To be added: how many days before]]
-- What happens to unused money you added if the service ends: [[To be added: whether and how it is returned]]
+- We will tell you 30 days before we end the whole service, so that you have time to save your content.
+- If we end the whole service, we will refund the money you added and have not used. The 14-day limit in section 9 does not apply to this. How it is returned: [[To be added: how it is returned]]
 
 ## 11. Closing an account
 
