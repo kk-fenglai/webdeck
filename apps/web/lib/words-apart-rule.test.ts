@@ -23,9 +23,9 @@ test("texts with something between them pass", async () => {
 type Node = { props?: { children?: unknown } } | null;
 const words = (node: unknown): string => (Array.isArray(node) ? node.map(words).join("") : typeof node === "string" ? node : words((node as Node)?.props?.children ?? ""));
 
-test("the sentences on the sign-in page have a space between them in English and none in Chinese", async () => {
+test("the sentences on the email link page have a space between them in English and none in Chinese", async () => {
   const { default: LoginPage } = await import("../app/(auth)/login/page");
-  const page = async (lang: string) => words((await actAs("", () => LoginPage({ searchParams: Promise.resolve({}) }), { cookies: { lang }, session: "" })).value);
+  const page = async (lang: string) => words((await actAs("", () => LoginPage({ searchParams: Promise.resolve({ mode: "link" }) }), { cookies: { lang }, session: "" })).value);
   assert.ok((await page("en")).includes("Proposals you send finally talk back. The moment a buyer opens it, you know which page they're on."));
   assert.ok((await page("zh")).includes("发出去的方案，终于有回音了。客户一打开，你就知道他停在哪一页。"));
 });

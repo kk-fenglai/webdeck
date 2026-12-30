@@ -14,10 +14,10 @@ export function ProviderMark({ by }: { by: Provider }) {
 
 const LABEL: Record<Provider, string> = { google: "使用 Google 账号登录", microsoft: "使用 Microsoft 账号登录" };
 
-/** Above the form of the sign-in page: one button for each provider, and what became of the last try with one. */
-export function ProviderButtons({ providers, next, notice, t }: { providers: Provider[]; next: string; notice: string | null; t: T }) {
+/** Sign-in options: one button for each provider, and what became of the last try with one. */
+export function ProviderButtons({ providers, next, notice, t, afterEmail }: { afterEmail?: boolean; providers: Provider[]; next: string; notice: string | null; t: T }) {
   return (
-    <div className="mt-8">
+    <div className={afterEmail ? "mt-3" : "mt-8"}>
       {notice && <p role="alert" className="note mb-6">{notice}</p>}
       <div className="space-y-3">
         {providers.map((by) => (
@@ -30,7 +30,7 @@ export function ProviderButtons({ providers, next, notice, t }: { providers: Pro
           </form>
         ))}
       </div>
-      <p className="mt-8 flex items-center gap-4 text-[13px] text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">{t("或用邮箱")}</p>
+      {!afterEmail && <p className="mt-8 flex items-center gap-4 text-[13px] text-muted before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">{t("或用邮箱")}</p>}
     </div>
   );
 }
