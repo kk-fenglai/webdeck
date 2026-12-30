@@ -46,3 +46,20 @@ for (const [what, launch, status, words] of [
   const said = (await pdfRefusal(res!))!;
   assert.deepEqual({ zh: sentence("zh", said), en: sentence("en", said) }, words);
 });
+
+test("in slides that are exported, only Allpage's own scripts run", async () => {
+  process.env.CHROMIUM_PATH = "/a/browser";
+  delete process.env.VERCEL;
+  const id = await project("slides");
+  await db.update(decks).set({ markdown: "# A\n\n<script>written()</script>" }).where(eq(decks.id, id));
+  const { GET } = await import("../../app/api/decks/[id]/pdf/route");
+  let printed = "";
+  const page = { routeWebSocket: async () => {}, route: async () => {}, emulateMedia: async () => {}, evaluate: async () => [], setContent: async (html: string) => { printed = html; }, pdf: async () => new TextEncoder().encode("%PDF") };
+  mock.method(chromium, "launch", (async () => ({ newPage: async () => page, close: async () => {} })) as never);
+  const { value: res } = await actAs(who().user.id, () => GET(new NextRequest(`http://localhost:3000/api/decks/${id}/pdf`), { params: Promise.resolve({ id }) }));
+  assert.equal(res!.status, 200);
+  const nonce = printed.match(/<head><meta http-equiv="Content-Security-Policy" content="[^"]*script-src 'nonce-(\w+)'">/)?.[1];
+  assert.ok(nonce, "the slides carry no policy");
+  assert.ok(printed.includes(`<script nonce="${nonce}">`), "Allpage's own script may not run");
+  assert.ok(printed.includes("<script>written()</script>"), "what a person wrote carries the nonce, or is gone");
+});

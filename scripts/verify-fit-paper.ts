@@ -1,7 +1,13 @@
 // Part of verify-fit.ts: a slide that does not fit goes on on the next page of paper. What counts is where the letters stand:
 // text that is cut off is in a PDF too. Every theme is measured in the layout for print; the export and the public page are
 // printed and the PDF is read back, which takes most of a second each.
+import dgram from "node:dgram";
 import dns from "node:dns";
+import { readFileSync } from "node:fs";
+import http from "node:http";
+import https from "node:https";
+import { createRequire } from "node:module";
+import type { AddressInfo } from "node:net";
 import { inflateSync } from "node:zlib";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { getDocumentProxy } from "unpdf";
@@ -247,6 +253,31 @@ export async function withoutFonts(build: (md: string) => string): Promise<strin
     for (let n = 1; n <= doc.numPages; n++) for (const args of (await (await doc.getPage(n)).getOperatorList()).argsArray) for (const run of args ?? []) if (Array.isArray(run)) boxes += run.filter((g) => g?.originalCharCode === 0).length;
     if (boxes) wrong.push(`${boxes} characters are empty boxes`);
   } finally { dns.promises.lookup = real; }
+  return wrong;
+}
+
+/** The export of a slide that names something of every kind at an address outside: the browser asks for none of it, and the fonts and the picture that the server got are in the PDF. */
+export async function offline(build: (md: string) => string): Promise<string[]> {
+  const wrong: string[] = [], asked: string[] = [], real = https.request;
+  const outside = http.createServer((q, r) => { asked.push(`${q.method} ${q.url}`); r.end("x"); }).on("connection", () => asked.push("a connection")), calls = dgram.createSocket("udp4").on("message", () => asked.push("a call"));
+  const font = readFileSync(createRequire(import.meta.url).resolve("next/dist/compiled/@vercel/og/Geist-Regular.ttf")), service = http.createServer((q, r) => { r.setHeader("access-control-allow-origin", "*"); r.setHeader("content-type", q.url!.startsWith("/css2") ? "text/css" : "font/ttf"); r.end(q.url!.startsWith("/css2") ? "@font-face{font-family:Outside;src:url(https://fonts.gstatic.com/outside.ttf)}" : font); });
+  await Promise.all([outside, service].map((s) => new Promise<void>((r) => { s.listen(0, "127.0.0.1", r); })).concat(new Promise<void>((r) => { calls.bind(0, "127.0.0.1", r); })));
+  const port = (s: { address(): unknown }) => (s.address() as AddressInfo).port, at = `http://127.0.0.1:${port(outside)}`;
+  // the font service is played here, for this slide only: other exports run at the same time
+  https.request = ((url: URL, options: https.RequestOptions, done: (r: http.IncomingMessage) => void) => (/family=Outside|outside\.ttf/.test(url.href) ? http.request(`http://127.0.0.1:${port(service)}${url.pathname}${url.search}`, { method: options.method, headers: options.headers }, done) : real(url, options, done))) as typeof https.request;
+  const links = ["stylesheet", "icon", "manifest", "preload", "prefetch", "preconnect"].map((rel) => `<link rel="${rel}" as="image" href="${at}/${rel}">`).join("");
+  const loads = `<img src="${at}/picture.png"><video src="${at}/video"></video><iframe src="${at}/frame"></iframe><object data="${at}/object"></object><script src="${at}/script"></script>`;
+  const scripts = `<script type="speculationrules">{"prefetch":[{"urls":["${at}/next"],"eagerness":"immediate"}]}</script><script>fetch("${at}/fetch").catch(() => {});open("${at}/window");new WebSocket("${at.replace("http", "ws")}/socket");const call=new RTCPeerConnection({iceServers:[{urls:"stun:127.0.0.1:${port(calls)}"}]});call.createDataChannel("x");call.createOffer().then((o)=>call.setLocalDescription(o))</script>`;
+  const html = build(`## 报价 Price\n\n<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outside"><p style="font-family:Outside">Outside</p>\n\n<div>${loads}${links}${scripts}</div>`), pictures: string[] = [];
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  try {
+    const { pdf } = await renderPdf(html, async (url) => { pictures.push(url); return url.endsWith(".png") ? { data: png, type: "image/png" } : null; }, AbortSignal.timeout(50_000)), file = Buffer.from(pdf).toString("latin1");
+    if (asked.length) wrong.push(`the browser asked for ${asked.join(", ")}`);
+    if (!/\/BaseFont \/\w+\+Geist-Regular/.test(file)) wrong.push("the font from outside is not in the PDF");
+    if (!pictures.includes(`${at}/picture.png`) || !/\/Subtype \/Image/.test(file)) wrong.push("the picture is not in the PDF");
+    await fetch(at).then((r) => r.text());
+    if (!asked.includes("GET /")) wrong.push("the address outside does not note who asks");
+  } finally { https.request = real; for (const s of [outside, service]) { s.closeAllConnections(); s.close(); } calls.close(); }
   return wrong;
 }
 

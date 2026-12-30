@@ -32,7 +32,7 @@ export function safeCallback(v: unknown, site: string): string {
 }
 
 /** /login, carrying `next` when it is not where signing in leads anyway. */
-export function loginUrl(next: unknown, params: Record<string, string> = {}): string {
+export function loginUrl(next: unknown, params: Record<string, string> = {}): `/login${string}` {
   const to = safeNext(next);
   const q = new URLSearchParams({ ...params, ...(to !== HOME ? { next: to } : {}) }).toString();
   return `/login${q ? `?${q}` : ""}`;
