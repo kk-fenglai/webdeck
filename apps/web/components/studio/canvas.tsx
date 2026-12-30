@@ -43,10 +43,10 @@ export function Canvas({ html, mode, onMode, current, total, onSelect, viewOnly 
         </div>
       </div>
       {notes}
-      <div className={`${empty ? "" : "preview-box "}relative flex min-h-0 flex-1 items-stretch justify-center overflow-hidden pt-4 ${mode === "present" ? "px-8 pb-8 max-lg:px-4 max-lg:pb-[calc(1rem+env(safe-area-inset-bottom))]" : "px-4 pb-4"}`}>
+      <div className={`relative flex min-h-0 flex-1 items-stretch justify-center overflow-hidden pt-4 ${mode === "present" ? "px-8 pb-8 max-lg:px-4 max-lg:pb-[calc(1rem+env(safe-area-inset-bottom))]" : "px-4 pb-4"}`}>
         {empty ?? (
           <div className={`h-full w-full ${mode === "present" ? PHONE_STAGE : ""}`}>
-            <div className={`h-full w-full ${mode === "present" ? PHONE_SLIDE : ""}`}>
+            <div className={`preview-box relative h-full w-full ${mode === "present" ? PHONE_SLIDE : ""}`}>
               <DeckPreview html={html} mode={mode} single current={current ?? undefined} onSlideClick={onSelect} viewOnly={viewOnly} onFit={onFit} visit={visit}
                 edit={edit && { ...edit, labels: { bold: t("加粗"), link: t("链接"), apply: t("确定") } }} />
             </div>
