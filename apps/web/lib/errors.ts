@@ -87,12 +87,12 @@ type Step =
   | "account alert" | "account alert mail" | "AI call failed" | "AI call without a cost" | "AI state" | "AI is unavailable: OPENAI_API_KEY is not set" | "AI is unavailable: the provider rejected OPENAI_API_KEY (HTTP 401)"
   | "chat turn" | "close pool" | "connections sweep" | "confirmation to the new sign-in address" | "connector" | "connector upload" | "delete stored file" | "failed" | "home page sign-in" | "invite mail" | "invite refused" | "logRun"
   | "mail is not configured: RESEND_API_KEY is not set" | "name page" | "notice to the old sign-in address" | "notify" | "page doc" | "page image" | "password reset" | "password reset mail" | "password tries" | "pdf export"
-  | "release page lock" | "revalidate after page rename" | "sign-in" | "visit alert";
+  | "release page lock" | "revalidate after page rename" | "sign-in" | "Stripe notice" | "Stripe payment page" | "Stripe return page" | "visit alert";
 
 /** Where it failed: ids, names from our own code and numbers. */
 export type At = {
   stage?: "connector" | "draft" | "edit" | "extract" | "image" | "import url" | "page" | "read upload" | "read url" | "rewrite" | "save" | "slides" | "slides-continue" | "slides-retry" | "translate" | "vision";
-  deck?: string; publication?: string; file?: string; key?: string; tool?: string; kind?: string; image?: "gen" | "file";
+  deck?: string; publication?: string; payment?: string; file?: string; key?: string; tool?: string; kind?: string; image?: "gen" | "file";
   model?: string; provider?: string; requestId?: string; http?: number | "none" | "stream";
   ms?: number; afterMs?: number; chars?: number;
 };
