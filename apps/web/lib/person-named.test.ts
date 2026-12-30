@@ -1,0 +1,161 @@
+// A project's name once a person gave it: no AI turn, new cover or earlier version changes it. A name nobody chose follows the cover.
+import { call, turn, model, who } from "./test-turns";
+import { actAs } from "./test-session";
+import test, { beforeEach } from "node:test";
+import assert from "node:assert/strict";
+import { asc, eq } from "drizzle-orm";
+import { db } from "./db";
+import { decks, deckVersions } from "./db/schema";
+import { documentTitle } from "./public-html";
+import { coverTitle, provisionalTitle } from "./first-turn";
+import { markOf } from "./slides/draft";
+
+// the server of ./test-turns plays the model
+delete process.env.WEBDECK_AI_MOCK;
+let slides: typeof import("../app/(admin)/slides/actions");
+let pages: typeof import("../app/(admin)/pages/actions");
+// on first use: ./test-turns sets the model's address, which is read when they are loaded
+beforeEach(async () => { [slides, pages] = await Promise.all([import("../app/(admin)/slides/actions"), import("../app/(admin)/pages/actions")]); });
+
+type Kind = "slides" | "page";
+const SAID = "给客户做一份报价";
+const html = (title: string) => `<!DOCTYPE html><html lang="zh-CN"><head><title>${title}</title></head><body><h1>${title}</h1></body></html>`;
+const ANSWER = {
+  slides: (title: string) => `<lang>zh-CN</lang>\n<data>{"values":[],"charts":[]}</data>\n<slide>\n# ${title}\n</slide>\n<reply-lang>zh-CN</reply-lang>\n<reply>写好了</reply>`,
+  page: (title: string) => `${html(title)}\n<reply-lang>zh-CN</reply-lang>\n<reply>写好了</reply>`,
+};
+const me = <T>(run: () => Promise<T>) => actAs(who().user.id, run).then((r) => r.value as T);
+const read = async (id: string) => (await db.select().from(decks).where(eq(decks.id, id)))[0];
+const name = async (id: string) => (await read(id)).title;
+const versions = (id: string) => db.select().from(deckVersions).where(eq(deckVersions.deckId, id)).orderBy(asc(deckVersions.version));
+
+/** `auto`: the home page's box, where a sentence is typed and no name. Otherwise the window for a new project, with its name field. */
+async function made(kind: Kind, title: string, auto = false): Promise<string> {
+  const input = auto ? { title, auto } : { title };
+  const r = await me(() => (kind === "page" ? pages.startPage(who().org.id, input) : slides.startReport(who().org.id, input)));
+  assert.ok("id" in r, JSON.stringify(r));
+  return r.id;
+}
+/** The AI writes the whole project with `title` on its cover. */
+async function writes(kind: Kind, id: string, title: string, message = SAID) {
+  await turn(kind, id, { answer: ANSWER[kind](title), message });
+  const deck = await read(id);
+  const own = kind === "slides" ? coverTitle(deck.markdown) : documentTitle((await versions(id)).at(-1)!.html);
+  assert.equal(own, title, "the AI's text was saved");
+}
+/** Renames in the info dialog. */
+async function renames(kind: Kind, id: string, now: string) {
+  const edits = { title: { was: await name(id), now } };
+  const r = await me(() => (kind === "page" ? pages.updatePageInfo(id, edits) : slides.updateReportInfo(id, edits)));
+  assert.ok(r.ok, JSON.stringify(r));
+}
+async function restores(kind: Kind, id: string, version: number) {
+  const r = kind === "slides" ? await me(async () => slides.restoreSlidesVersion(id, version, markOf((await read(id)).markdown)))
+    : await me(async () => pages.restorePageVersion(id, (await versions(id))[version - 1].id));
+  assert.ok(r.ok, JSON.stringify(r));
+}
+async function types(id: string, markdown: string) {
+  const r = await me(async () => slides.saveReportText(id, markdown, markOf((await read(id)).markdown)));
+  assert.ok(r.ok, JSON.stringify(r));
+}
+
+for (const kind of ["slides", "page"] as const) {
+  test(`${kind}: a name given while the AI writes stays`, async () => {
+    const id = await made(kind, provisionalTitle(SAID), true);
+    model.meanwhile = () => renames(kind, id, "给 Müller 的报价");
+    try { await writes(kind, id, "保温杯报价"); } finally { model.meanwhile = null; }
+    assert.equal(await name(id), "给 Müller 的报价");
+    await writes(kind, id, "保温杯新报价");
+    assert.equal(await name(id), "给 Müller 的报价", "and in the next turn");
+  });
+
+  test(`${kind}: a name typed for a new project stays, also when the cover says the same`, async () => {
+    const id = await made(kind, "橱柜方案");
+    await writes(kind, id, "橱柜方案");
+    await writes(kind, id, "橱柜方案（精简版）");
+    assert.equal(await name(id), "橱柜方案");
+    await restores(kind, id, 1);
+    await restores(kind, id, 2);
+    assert.equal(await name(id), "橱柜方案");
+  });
+
+  test(`${kind}: a name typed for a new project stays, also when it is what the request says`, async () => {
+    const id = await made(kind, SAID);
+    await writes(kind, id, "保温杯报价");
+    assert.equal(await name(id), SAID);
+  });
+
+  test(`${kind}: a name changed in the info dialog stays, also when it is the cover's`, async () => {
+    const id = await made(kind, provisionalTitle(SAID), true);
+    await writes(kind, id, "保温杯报价");
+    await renames(kind, id, "别的名字");
+    await renames(kind, id, "保温杯报价");
+    await writes(kind, id, "保温杯新报价");
+    assert.equal(await name(id), "保温杯报价");
+    await restores(kind, id, 1);
+    await restores(kind, id, 2);
+    assert.equal(await name(id), "保温杯报价");
+  });
+
+  test(`${kind}: a name nobody chose follows the cover, through turns and earlier versions`, async () => {
+    const id = await made(kind, provisionalTitle(SAID), true);
+    assert.equal(await name(id), SAID);
+    await writes(kind, id, "保温杯报价");
+    assert.equal(await name(id), "保温杯报价");
+    await writes(kind, id, "保温杯新报价");
+    assert.equal(await name(id), "保温杯新报价");
+    await restores(kind, id, 1);
+    assert.equal(await name(id), "保温杯报价");
+  });
+
+  test(`${kind}: a title asked for in the conversation stays until another one is asked for`, async () => {
+    const said = "给德国客户做报价，标题叫春季新品，三款产品";
+    const id = await made(kind, provisionalTitle(said), true);
+    await writes(kind, id, "春季新品", said);
+    await writes(kind, id, "春季新品 2026", "精简一下");
+    assert.equal(await name(id), "春季新品");
+    await writes(kind, id, "夏季新品", "标题改成「夏季新品」");
+    assert.equal(await name(id), "夏季新品");
+    await restores(kind, id, 1);
+    assert.equal(await name(id), "夏季新品", "an earlier version is not another title asked for");
+  });
+
+  test(`${kind}: a name given through the connector is a person's`, async () => {
+    const id = await made(kind, provisionalTitle(SAID), true);
+    await writes(kind, id, "保温杯报价");
+    const { revision } = await call("read_page", { id });
+    await call("update_page", { id, revision, title: "保温杯报价" });
+    await writes(kind, id, "保温杯新报价");
+    assert.equal(await name(id), "保温杯报价");
+  });
+
+  test(`${kind}: a page the connector has written is named by the title it was given, or else by its cover`, async () => {
+    for (const [title, expected] of [["橱柜方案", "橱柜方案"], [undefined, "橱柜方案（精简版）"]] as const) {
+      const work: (() => Promise<void>)[] = [];
+      model.answer = ANSWER[kind]("橱柜方案");
+      const { id } = await call("generate_page", { kind, instruction: SAID, user_agreed: true, ...(title ? { title } : {}) }, (w) => { work.push(w); });
+      await actAs(who().user.id, async () => { for (const w of work) await w(); });
+      assert.equal(await name(id), "橱柜方案");
+      await writes(kind, id, "橱柜方案（精简版）");
+      assert.equal(await name(id), expected);
+    }
+  });
+}
+
+test("typing another cover changes a name nobody chose, and no other", async () => {
+  const auto = await made("slides", provisionalTitle(SAID), true);
+  const named = await made("slides", "保温杯报价");
+  for (const id of [auto, named]) { await writes("slides", id, "保温杯报价"); await types(id, "# 餐桌报价\n"); }
+  assert.equal(await name(auto), "餐桌报价");
+  assert.equal(await name(named), "保温杯报价");
+});
+
+test("a finished page that was uploaded goes by its <title> until a person names it", async () => {
+  const r = await me(() => pages.importPage(who().org.id, { html: html("展会邀请") }));
+  assert.ok("id" in r, JSON.stringify(r));
+  await writes("page", r.id, "展会邀请 2027");
+  assert.equal(await name(r.id), "展会邀请 2027");
+  await renames("page", r.id, "给老客户的邀请");
+  await writes("page", r.id, "邀请函");
+  assert.equal(await name(r.id), "给老客户的邀请");
+});
