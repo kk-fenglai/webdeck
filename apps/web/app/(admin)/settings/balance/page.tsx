@@ -56,7 +56,7 @@ export default async function Balance({ searchParams }: { searchParams: Promise<
             </form>
             {paid === "closed" && <p role="alert" className="note-warn">{t("现在打不开付款页，没有扣钱。请过一会儿再试。")}</p>}
             <p>{t("充多少到账多少。在 Stripe 的页面付款，Allpage 看不到你的卡号。")}</p>
-            <p>{withContact("没用过的充值，{days} 天内可以全额退，请写信到 {contact}。用过一部分的不退。先存入的先用。", t, { days: REFUND_DAYS })}</p>
+            <p>{withContact("充值后 {days} 天内可以退还没用过的部分，请写信到 {contact}。先存入的先用。", t, { days: REFUND_DAYS })}</p>
           </section>
         )}
         <div className="mb-10 space-y-3 text-[14px] text-muted">

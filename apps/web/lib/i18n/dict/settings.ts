@@ -190,7 +190,7 @@ export const SETTINGS: Record<string, string> = {
   "要充值，请写信到 {contact}。": "To add money, write to {contact}.",
   充值: "Add money",
   "充多少到账多少。在 Stripe 的页面付款，Allpage 看不到你的卡号。": "You get exactly what you pay. You pay on Stripe's page, and Allpage never sees your card number.",
-  "没用过的充值，{days} 天内可以全额退，请写信到 {contact}。用过一部分的不退。先存入的先用。": "A top-up you haven't used can be refunded in full within {days} days: write to {contact}. Once part of it is used, it can't be refunded. Money added first is spent first.",
+  "充值后 {days} 天内可以退还没用过的部分，请写信到 {contact}。先存入的先用。": "What you haven't used can be refunded within {days} days of the top-up: write to {contact}. Money added first is spent first.",
   "现在打不开付款页，没有扣钱。请过一会儿再试。": "The payment page can't be opened right now. You have not been charged. Try again in a moment.",
   "已到账 {amount}。": "{amount} added.",
   "正在确认付款，页面会自动更新。": "Confirming your payment. This page updates by itself.",

@@ -316,7 +316,7 @@ test("switched off, there is no way to order, and what was already paid or goes 
 });
 
 test("switched on, the page has the amounts, the rule for refunds and no address to write to for money", async () => {
-  for (const [lang, rule] of [["en", /haven't used can be refunded within 14 days/], ["zh", /14 天内可以退还没用过的部分/]] as const) {
+  for (const [lang, rule] of [["en", /haven't used can be refunded within 14 days/], ["zh", /充值后 14 天内可以退还没用过的部分/]] as const) {
     const text = await says({}, lang);
     for (const amount of ["$10", "$20", "$50"]) assert.ok(text.includes(amount));
     assert.match(text, rule);
@@ -425,6 +425,61 @@ test("new money covers a balance below zero first, and is whole again when the d
 test("a correction by hand below zero is spent from the money that comes next", async () => {
   await gift(-5); await top(10); await top(20);
   assert.deepEqual(await verdicts(), [[10, 5], [20, 20]]);
+});
+/** What the query has to say, worked out dollar by dollar: `by` is what each dollar of a top-up or gift was spent on. */
+type Added = { ref: string | null; by: (string | null)[]; back: number };
+function spare(all: Added[]) {
+  const own = all.map((a) => a.by.filter((x) => !x).length - a.back);
+  let missing = own.reduce((n, o) => n + Math.max(0, -o), 0);
+  return own.map((o) => { const free = Math.max(0, o), covers = Math.min(free, missing); missing -= covers; return free - covers; });
+}
+test("made-up histories of payments, gifts, turns, refunds and disputes come out as when each dollar is followed by itself", async () => {
+  let seed = 7, wonBack = 0, below = 0;
+  const up = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  const post = (kind: string, dollars: number, key: string, ref: string | null) => db.execute(sql`select post_to_ledger('a', ${kind}, ${dollars * DOLLAR}::bigint, ${key}, 'x', ${ref}, ${kind === "adjustment"})`);
+  for (let history = 0; history < 30; history++) {
+    await db.execute(sql`truncate ledger, balances`);
+    const all: Added[] = [], turns: string[] = [], log: string[] = [];
+    let balance = 0, owed = 0;
+    const spendOn = (what: string, dollars: number) => {
+      for (; dollars; dollars--) {
+        const from = all[spare(all).findIndex(Boolean)];
+        if (!from) break;
+        from.by[from.by.indexOf(null)] = what;
+      }
+      return dollars;
+    };
+    for (let i = 0; i < 16; i++) {
+      const what = up(9), n = 1 + up(6), key = `${history}-${i}`, payment = all.filter((a) => a.ref)[up(3)];
+      let change = 0;
+      if (what < 3) {
+        const ref = what < 2 ? `stripe:${key}` : null;
+        await post(ref ? "topup" : "adjustment", change = n, key, ref);
+        all.push({ ref, by: Array(n).fill(null), back: 0 });
+      } else if (what < 5 && balance > 0) {
+        await post("charge", change = -Math.min(n, balance), key, key);
+        assert.equal(spendOn(key, -change), 0); turns.push(key);
+      } else if (what === 5 && turns.length) {
+        const turn = turns.splice(up(turns.length), 1)[0];
+        for (const a of all) a.by = a.by.map((x) => (x === turn ? (change++, null) : x));
+        await post("refund", change, key, turn);
+      } else if ((what === 6 || what === 7) && payment) {
+        const back = up(payment.by.length + 1);
+        change = payment.back - back; payment.back = back;
+        if (change) await post("adjustment", change, key, payment.ref);
+        if (change > 0) wonBack++;
+      } else if (what === 8 && n > 4) {
+        await post("adjustment", change = -n, key, null); owed += n;
+      }
+      balance += change; log.push(`${what}:${change}`);
+      if (balance < 0) below++;
+      owed = spendOn("by hand", owed);
+    }
+    const left = spare(all);
+    assert.equal(left.reduce((n, x) => n + x, 0), Math.max(0, balance), log.join(" "));
+    assert.deepEqual((await verdicts()).map(([, can]) => can), left.filter((_, i) => all[i].ref).map((x) => x || NOTHING), log.join(" "));
+  }
+  assert.ok(wonBack > 5 && below > 5, `${wonBack} ${below}`);
 });
 test("after 14 days it is too late, and the page and the query name the same number", async () => {
   await top(10);

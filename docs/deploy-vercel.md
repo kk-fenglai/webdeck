@@ -234,32 +234,67 @@ group by b.id having b.micros <> coalesce(sum(l.micros), 0);
 
 ### 给客户退款
 
-规则：没用过的充值，14 天内可以全额退，用过一部分的不退。先存进来的先花，赠送的也一样。
+规则：充值后 14 天内，扣掉已经用的，剩下的退回。先存进来的先花，赠送的也一样；赠送的不退现金。余额是负数时，新充的钱先补上负数，补掉的算已经用的。
+
+下面的查询按账本的先后一笔一笔算：每次花钱，记在当时还有钱的最早一笔上。银行收回一笔充值期间花的是后面的钱，这笔赢回来以后，仍然算后面的钱花掉了。
 
 1. 登录 Neon，选正式库，打开 **SQL Editor**，把邮箱换成客户的，运行：
 
    ```sql
-   with entries as (
-     select l.*, b.micros as left_now from ledger l join balances b on b.id = l.balance_id join users u on u.id = b.user_id
-     where u.email = lower(trim('customer@example.com'))
-   ), added as (
-     select min(id) as id, min(created_at) as at, coalesce(ref, key) as name, max(left_now) as left_now,
-       sum(micros) as worth, sum(micros) filter (where kind = 'topup') as paid
-     from entries where kind = 'topup' or (kind = 'adjustment' and (ref is not null or micros > 0))
-     group by coalesce(ref, key)
+   with recursive account as materialized (
+     select b.id from balances b join users u on u.id = b.user_id where u.email = lower(trim('customer@example.com'))
+   ), entries as materialized (
+     select l.* from ledger l join account on account.id = l.balance_id
+   ), added as materialized ( -- 每一笔存入，充值和赠送都算，按先后编号
+     select row_number() over (order by id) as n, id, created_at as at, ref, micros, kind = 'topup' as paid
+     from entries where kind = 'topup' or (kind = 'adjustment' and ref is null and micros > 0)
+   ), taken_back as materialized ( -- 退款和拒付，记在各自那一笔充值上
+     select id, ref, micros from entries where kind = 'adjustment' and ref is not null
+   ), walk as ( -- 从第一行账走到最后一行。spent：每笔存入花掉了多少；rest：还剩多少；owed：手工减掉、还没有钱来补的
+     select 0::bigint as id, array_agg(0::numeric) as spent, array_agg(0::numeric) as rest, 0::numeric as owed, '{}'::jsonb as turns from added
+     union all
+     select e.id, now.spent, now.rest, now.owed,
+       -- 后来退回的代写，记下当时花的是哪几笔
+       case when e.kind = 'charge' and e.ref in (select ref from entries where kind = 'refund')
+         then w.turns || jsonb_build_object(e.ref, now.taken) else w.turns end
+     from walk w
+     cross join lateral (
+       select l.* from ledger l where l.balance_id = (select id from account) and l.id > w.id order by l.id limit 1
+     ) e
+     cross join lateral (
+       select array_agg(spent + taken order by n) as spent, array_agg(free - taken order by n) as rest,
+         max(due) - sum(taken) as owed, array_agg(taken order by n) as taken
+       from (
+         select *, greatest(0, least(free, due - (sum(free) over (order by n) - free))) as taken -- 先存的先花
+         from (
+           -- 花掉以后又被收回的，先用别的存入补上，也是先存的先补
+           select n, u.spent, due, greatest(0, least(own, sum(greatest(own, 0)) over (order by n) - sum(greatest(-own, 0)) over ())) as free
+           from added a
+           cross join lateral (
+             select w.spent[a.n] - case when e.kind = 'refund' then coalesce((w.turns -> e.ref ->> (a.n - 1)::int)::numeric, 0) else 0 end as spent,
+               w.owed + case when e.kind = 'charge' or (e.kind = 'adjustment' and e.ref is null) then greatest(0, -e.micros) else 0 end as due
+           ) u
+           cross join lateral (
+             select case when a.id > e.id then 0
+               else a.micros - u.spent + coalesce((select sum(t.micros) from taken_back t where t.ref = a.ref and t.id <= e.id), 0) end as own
+           ) o
+         ) f
+       ) g
+     ) now
    ), judged as (
-     select *, sum(worth) over (order by id desc) as since from added
+     select a.*, trunc(w.rest[a.n] / 1000000, 2) as dollars, a.at < now() - interval '14 days' as late
+     from added a cross join (select rest from walk order by id desc limit 1) w where a.paid
    )
-   select at as "到账时间", round(paid / 1000000.0, 2) as "美元", replace(name, 'stripe:', '') as "付款编号",
-     case when worth < paid then '不能退：已经退过，或被银行收回'
-       when at < now() - interval '14 days' then '不能退：超过 14 天'
-       when left_now < since then '不能退：已经用过'
-       else '可以全额退' end as "能不能退"
-   from judged where paid is not null order by id desc;
+   select at as "到账时间", round(micros / 1000000.0, 2) as "美元", replace(ref, 'stripe:', '') as "付款编号",
+     case when late then 0 else dollars end as "可退美元",
+     case when late then '不能退：超过 14 天'
+       when dollars = 0 then '不能退：已经用完、退过，或被银行收回'
+       else '可以退' end as "能不能退"
+   from judged order by id desc;
    ```
 
-2. 写着「可以全额退」的，拿付款编号到 Stripe 后台搜到这一笔，点退款，退全额。
-3. **点退款之前再运行一次。** 从查完到点退款，客户可能又花了钱。
+2. 写着「可以退」的，拿付款编号到 Stripe 后台搜到这一笔，点退款，金额填「可退美元」那一列的数。没用过的，这个数就是全额。
+3. **点退款之前再运行一次，** 按新的数退。从查完到点退款，客户可能又花了钱。
 4. 余额会自动减少，客户在余额页能看到这一笔。Stripe 当初收的手续费不会退给我们。
 
 客户向银行拒付时，余额也会自动减少，赢回来会自动加回。钱已经花掉、不够减的，余额变成负数：在补上之前不能让 Allpage 的 AI 写，用自己的 AI 写不受影响。

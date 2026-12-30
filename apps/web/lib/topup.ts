@@ -13,7 +13,7 @@ import { appUrl } from "@/lib/urls";
 
 /** What can be added at once, in whole US dollars. What is paid is what is added. */
 export const TOPUPS = [10, 20, 50];
-/** Days in which a top-up nobody touched is given back in full. The owner's query in docs/deploy-vercel.md has the same number. */
+/** Days in which what is left of a top-up is given back. The owner's query in docs/deploy-vercel.md has the same number. */
 export const REFUND_DAYS = 14;
 
 const MICROS_PER_CENT = MICROS_PER_DOLLAR / 100;
@@ -124,13 +124,16 @@ export async function settle({ payment, takenBack }: About): Promise<Paid | null
 /** The states of a dispute in which the bank has the money. Before that it only asks (warning_…), and a dispute that was won gave it back. */
 const BANK_HAS_IT = new Set<Stripe.Dispute.Status>(["needs_response", "under_review", "lost", "appeal_needs_response", "appeal_under_review"]);
 
+/** Every page of a list: Stripe's library wants a limit, and this is the highest it takes. */
+const ALL = { limit: 10_000 };
+
 /** How many cents of a payment went back to the customer, by refunds that stand and disputes. It can be more than was paid. */
 async function goneFrom(api: Stripe, payment: string): Promise<number> {
   const [refunds, disputes] = await Promise.all([
-    api.refunds.list({ payment_intent: payment, limit: 100 }),
-    api.disputes.list({ payment_intent: payment, limit: 100 }),
+    api.refunds.list({ payment_intent: payment, limit: 100 }).autoPagingToArray(ALL),
+    api.disputes.list({ payment_intent: payment, limit: 100 }).autoPagingToArray(ALL),
   ]);
-  const gone = [...refunds.data.filter((r) => r.status !== "failed" && r.status !== "canceled"), ...disputes.data.filter((d) => BANK_HAS_IT.has(d.status))];
+  const gone = [...refunds.filter((r) => r.status !== "failed" && r.status !== "canceled"), ...disputes.filter((d) => BANK_HAS_IT.has(d.status))];
   // in another currency the number says nothing: then it is all of it
   return gone.reduce((sum, { amount, currency }) => sum + (currency === "usd" ? amount : Infinity), 0);
 }
