@@ -23,7 +23,7 @@ export const SHELL: Record<string, string> = {
   工程名称: "Project name",
   创建并进入工作台: "Create and open the studio",
   "适合讲给人听：讲课、汇报、介绍产品。一页一页放映，也能导出 PDF。": "Best for presenting: lessons, reports, product pitches. Shown slide by slide, with PDF export.",
-  "适合发出去让人自己看：活动介绍、社团介绍、问卷。一整张网页，往下滑着看。": "Best for sending out to read: event pages, club pages, surveys. One long page that scrolls.",
+  "适合发出去让人自己看：活动介绍、社团介绍、问卷。一整张网页，往下滑着看。": "Best for sharing as a link: event pages, club pages, surveys. One long page that scrolls.",
   取消: "Cancel",
   最近: "Recent",
   "今天要做什么？": "What are we making today?",

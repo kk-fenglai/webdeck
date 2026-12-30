@@ -16,7 +16,7 @@ const SAYS = {
   },
   en: {
     Slides: "Best for presenting: lessons, reports, product pitches. Shown slide by slide, with PDF export.",
-    "Free page": "Best for sending out to read: event pages, club pages, surveys. One long page that scrolls.",
+    "Free page": "Best for sharing as a link: event pages, club pages, surveys. One long page that scrolls.",
   },
 };
 
