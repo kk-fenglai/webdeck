@@ -459,13 +459,15 @@ const WRITERS: Record<string, Record<string, How>> = {
   },
   "app/(admin)/settings/account/actions.ts": {
     setLanguage: { safe: one }, rememberLanguage: { safe: one }, setPassword: { safe: "asks for the password it replaces" }, sendPasswordLink: { safe: "adds a link of its own" }, requestEmailChange: { safe: one }, cancelEmailChange: { safe: removes },
+    bindProvider: { safe: own }, unbindProvider: { safe: removes },
     updateProfile: { case: "one's own name, open in two windows" },
   },
   "app/(admin)/settings/token-actions.ts": { createApiToken: { safe: own }, revokeApiToken: { safe: removes }, disconnectApp: { safe: removes } },
-  "app/(admin)/settings/balance/actions.ts": { setMonthlyAlert: { safe: one } },
+  "app/(admin)/settings/balance/actions.ts": { setMonthlyAlert: { safe: one }, addMoney: { safe: "opens a payment page and changes no balance" } },
   "app/(admin)/space-actions.ts": { switchSpace: { safe: one } },
-  "app/(auth)/login/actions.ts": { sendLink: { safe: "signs in" }, passwordLogin: { safe: "signs in" }, register: { safe: own }, sendReset: { safe: "adds a link of its own" }, setNewPassword: { safe: "sets the password only while the link counts, and uses it up" } },
-  "app/onboarding/actions.ts": { createCompany: { safe: own }, skipCompany: { safe: own }, joinTeam: { safe: own }, changeAccount: { safe: "signs out" } },
+  "app/(auth)/login/actions.ts": { sendLink: { safe: "signs in" }, passwordLogin: { safe: "signs in" }, continueWith: { safe: "leads to Google or Microsoft" }, register: { safe: own }, sendReset: { safe: "adds a link of its own" }, setNewPassword: { safe: "sets the password only while the link counts, and uses it up" } },
+  "app/onboarding/actions.ts": { createCompany: { safe: own }, skipCompany: { safe: own }, joinTeam: { safe: own }, changeAccount: { safe: "signs out" }, haveAccount: { safe: "signs out, and takes away only an account nobody has used, under its lock (unused-account.test.ts)" } },
+  "app/api/auth/[...nextauth]/route.ts": { POST: { safe: "signs in and out" } },
   "app/connect/actions.ts": { allow: { safe: own }, switchAccount: { safe: "signs out" }, switchAccountForFiles: { safe: "signs out" } },
   "app/api/connect/files/route.ts": { POST: { safe: own } },
   "app/api/connect/token/route.ts": { POST: { safe: "uses up a code or a token of one connection, and of two at once only one gets the next pair (connect/connections.test.ts)" } },
@@ -483,6 +485,7 @@ const WRITERS: Record<string, Record<string, How>> = {
   "app/p/[slug]/answers/route.ts": { POST: { safe: own } },
   "app/p/[slug]/visit/route.ts": { POST: { safe: "counts a visit" } },
   "app/api/t/route.ts": { POST: { safe: "counts a visit" } },
+  "app/api/stripe/webhook/route.ts": { POST: { safe: "adds entries to the ledger under the lock of the balance, each payment once" } },
 };
 /** Actions written inside a page: how many, all of which only call the ones above. */
 const INLINE: Record<string, number> = { "app/(admin)/settings/departments/page.tsx": 4, "app/(admin)/layout.tsx": 1 };

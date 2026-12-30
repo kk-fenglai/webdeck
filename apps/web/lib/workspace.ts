@@ -8,6 +8,7 @@ import { normalizeEmail } from "@/lib/account";
 import { orgSlugFrom } from "@/lib/ids";
 import { findInvite } from "@/lib/invites";
 import type { Lang } from "@/lib/i18n/core";
+import { markUsed } from "@/lib/unused-account";
 
 /** What a new org is: a company with a name, or one person who works without a company. */
 export type NewWorkspace = { kind: "company"; name: string; publicName: string } | { kind: "personal"; lang: Lang };
@@ -20,19 +21,19 @@ export function personalSpaceName(userName: string | null, lang: Lang): string {
   return userName?.trim() || UNNAMED_SPACE[lang];
 }
 
-/** Everything that puts a user into an org, or takes them out, runs under the user's row lock, so repeated clicks take turns. */
-async function lockUser(tx: Tx, userId: string) {
+/** Everything that puts a user into an org, or takes them out, runs under the user's row lock, so repeated clicks take turns. Undefined once the account is gone (lib/unused-account.ts). */
+async function lockUser(tx: Tx, userId: string): Promise<{ id: string; email: string | null; name: string | null } | undefined> {
   const [u] = await tx.select({ id: users.id, email: users.email, name: users.name }).from(users).where(eq(users.id, userId)).for("update");
-  if (!u) throw new Error("user not found");
   return u;
 }
 
-/** Makes the user the admin of a new org. Someone who already belongs to one keeps it, so a second click adds nothing. */
-export async function createWorkspace(userId: string, myName: string, space: NewWorkspace): Promise<void> {
-  await withTransaction(async (tx) => {
+/** Makes the user the admin of a new org. Someone who already belongs to one keeps it, so a second click adds nothing. False when the account is gone. */
+export async function createWorkspace(userId: string, myName: string, space: NewWorkspace): Promise<boolean> {
+  return withTransaction(async (tx) => {
     const user = await lockUser(tx, userId);
+    if (!user) return false;
     const [already] = await tx.select({ id: members.id }).from(members).where(eq(members.userId, userId)).limit(1);
-    if (already) return;
+    if (already) return true;
     const personal = space.kind === "personal";
     const name = personal ? personalSpaceName(myName || user.name, space.lang) : space.name;
     const [org] = await tx.insert(orgs).values({
@@ -41,7 +42,9 @@ export async function createWorkspace(userId: string, myName: string, space: New
       settings: { repeatNotifyMinutes: 60, defaultTheme: "vault", ...(personal ? { personalOf: userId } : {}) },
     }).returning({ id: orgs.id });
     await tx.insert(members).values({ orgId: org.id, userId, role: "admin" });
+    await markUsed(tx, userId);
     if (myName) await tx.update(users).set({ name: myName }).where(eq(users.id, userId));
+    return true;
   });
 }
 
@@ -49,12 +52,14 @@ export async function createWorkspace(userId: string, myName: string, space: New
 export async function acceptInvite(userId: string, token: string, myName: string): Promise<string | null> {
   return withTransaction(async (tx) => {
     const user = await lockUser(tx, userId);
+    if (!user) return null;
     const found = await findInvite(tx, token, user, true);
     if (found.state === "member") return found.org.id;
     if (found.state !== "ok") return null;
     const { inv } = found;
     await clearLeftovers(tx, inv.orgId, userId);
     await tx.insert(members).values({ orgId: inv.orgId, userId, role: inv.role }).onConflictDoNothing();
+    await markUsed(tx, userId);
     await tx.update(invites).set({ acceptedAt: new Date() }).where(eq(invites.id, inv.id));
     if (myName) {
       await tx.update(users).set({ name: myName }).where(eq(users.id, userId));
@@ -92,6 +97,7 @@ export async function leaveOrg(orgId: string, memberId: string): Promise<void> {
     const [member] = await tx.select({ userId: members.userId }).from(members).where(here);
     if (!member) return;
     const user = await lockUser(tx, member.userId);
+    if (!user) return;
     const [gone] = await tx.delete(members).where(here).returning({ id: members.id });
     if (!gone) return;
     await clearLeftovers(tx, orgId, user.id);

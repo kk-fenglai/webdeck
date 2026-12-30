@@ -39,8 +39,9 @@ page.on("pageerror", (e) => errors.push(String(e)));
 
 await page.goto(`${base}/login`);
 await page.locator('input[name="email"]').fill(email);
+await page.getByRole("button", { name: /^(用邮箱继续|Continue with Email)$/ }).click();
 await page.locator('input[name="password"]').fill(password);
-await page.locator('button[type="submit"]').click();
+await page.getByRole("button", { name: /^(登录|Sign in)$/ }).click();
 await page.waitForURL((u) => !u.pathname.startsWith("/login"));
 ok("logged in");
 
