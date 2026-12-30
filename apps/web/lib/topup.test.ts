@@ -239,6 +239,26 @@ test("refunds and disputes past the first page of Stripe's list count too", asyn
   }
 });
 
+test("a refund after ten thousand others that failed still counts", async () => {
+  const id = paid("a", 20);
+  for (let i = 0; i < 10_000; i++) refunded(id, 1, "failed");
+  assert.equal(await send(body("refund.created", refunded(id, 1.5))), 200);
+  assert.equal(await dollarsOf(), 18.5);
+});
+
+test("when a later page of Stripe's list does not come, nothing is recorded until the notice comes again", async () => {
+  const id = paid("a", 20);
+  for (let i = 0; i < 100; i++) refunded(id, 1, "failed");
+  const payload = body("refund.created", refunded(id, 5));
+  let pages = 0;
+  held.before = (path) => { if (path === "/v1/refunds" && ++pages === 2) return Response.json({ error: { type: "api_error" } }, { status: 500 }); };
+  assert.equal(await send(payload), 500);
+  assert.deepEqual([pages, await entries()], [2, []]);
+  held.before = () => {};
+  assert.equal(await send(payload), 200);
+  assert.equal(await dollarsOf(), 15);
+});
+
 test("a refund whose payment was never told of records both", async () => {
   const id = paid("a", 20);
   await send(body("refund.created", refunded(id, 20)));
@@ -352,9 +372,11 @@ test("coming back shows one's own payment, waits for its notice, and shows nothi
 // ---------- what can be refunded: the query the owner runs, taken from the document they take it from ----------
 const DOC = readFileSync(new URL("../../../docs/deploy-vercel.md", import.meta.url), "utf8");
 const QUERY = DOC.match(/```sql\n(\s+with [^`]*?)```/)![1].replace("customer@example.com", " A@example.com ");
-/** Of each payment, oldest first: what was paid, and what can be refunded or why not. Never more in all than the balance. */
+const rows = async () => (await db.execute<Record<string, string>>(sql.raw(QUERY))).rows.reverse()
+  .map((r) => ({ paid: Number(r["美元"]), most: Number(r["最多可退美元"] ?? r["可退美元"]), verdict: r["能不能退"] }));
+/** Of each payment, oldest first: what was paid, and the most that can be refunded or why not. Never more in all than the balance. */
 const verdicts = async () => {
-  const all = (await db.execute<Record<string, string>>(sql.raw(QUERY))).rows.map((r) => [Number(r["美元"]), r["能不能退"] === "可以退" ? Number(r["可退美元"]) : r["能不能退"].split("：")[1]]).reverse();
+  const all = (await rows()).map(({ paid, most, verdict }) => [paid, verdict.startsWith("不能退") ? verdict.split("：")[1] : most]);
   const inAll = all.reduce((n, [, can]) => n + (typeof can === "number" ? can : 0), 0);
   assert.ok(inAll <= Math.max(0, await dollarsOf()) + 1e-9, `${inAll} is more than the balance`);
   return all;
@@ -421,6 +443,32 @@ test("new money covers a balance below zero first, and is whole again when the d
   assert.deepEqual([await verdicts(), await dollarsOf()], [[[10, NOTHING]], -3]);
   await top(20); assert.deepEqual(await verdicts(), [[10, NOTHING], [20, 17]]);
   await win(); assert.deepEqual(await verdicts(), [[10, 7], [20, 20]]);
+});
+test("what the ledger says is only the most: each payment has to be looked up at Stripe, and one with a dispute waits", async () => {
+  const id = await top(20), other = await top(10);
+  const d = disputed(id, 4); await send(body("charge.dispute.funds_withdrawn", d));
+  await send(body("refund.created", refunded(other, 1)));
+  const [held1, free] = await rows();
+  assert.deepEqual([held1.most, free.most], [16, 9]);
+  assert.match(held1.verdict, /^先不要退：.*拒付/);
+  assert.match(free.verdict, /^先查 Stripe：/);
+  d.status = "lost"; await send(body("charge.dispute.closed", d));
+  assert.match((await rows())[0].verdict, /^先不要退：/, "the ledger is the same for a dispute that goes on and one that was lost");
+  d.status = "won"; await send(body("charge.dispute.funds_reinstated", d));
+  const [won] = await rows();
+  assert.equal(won.most, 20); assert.match(won.verdict, /^先查 Stripe：/);
+});
+test("the example in the document is what the query says: money that covered a disputed top-up is free again when it is won", async () => {
+  const example = DOC.split("\n").filter((l) => /^ *\| \d\. /.test(l)).map((l) => l.split("|").slice(2, -1).map((c) => Number(c.trim().replace("−", "-"))));
+  const seen: number[][] = [];
+  const look = async () => { const [first, second] = await rows(); seen.push([await dollarsOf(), first.most, second?.most ?? 0]); };
+  const id = await top(10); await spend(6.5); await look();
+  const win = await dispute(id, 10); await look();
+  await top(20); await look();
+  await spend(2); await look();
+  await win(); await look();
+  assert.deepEqual(seen, [[3.5, 3.5, 0], [-6.5, 0, 0], [13.5, 0, 13.5], [11.5, 0, 11.5], [21.5, 3.5, 18]]);
+  assert.deepEqual(example, seen, "the document");
 });
 test("a correction by hand below zero is spent from the money that comes next", async () => {
   await gift(-5); await top(10); await top(20);
