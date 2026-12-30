@@ -1,7 +1,7 @@
 // The one place that writes the name of an existing project. A name a person gave stays; one given automatically follows
 // the project's own title: the cover of slides, the <title> of a free page.
 import { revalidatePath } from "next/cache";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 import type { Tx } from "@/lib/db";
 import { autoTitles, deckMessages, decks } from "@/lib/db/schema";
 import { logFailure } from "@/lib/errors";
@@ -31,7 +31,8 @@ export async function nameByPerson(tx: Tx, id: string, title: string): Promise<v
 }
 
 /**
- * Renames a project nobody named after its own title (null: it has none), or after the one asked for in its conversation.
+ * Renames a project nobody named after its own title (null: it has none), or after the one asked for in its conversation,
+ * for the whole project or its cover: a title asked for on another slide is that slide's.
  * Returns the name it has then. `deck` must have been read under a row lock in `tx`: a person's new name waits for it or is in it.
  */
 export async function followOwnTitle(tx: Tx, deck: Named, own: string | null): Promise<string> {
@@ -39,7 +40,7 @@ export async function followOwnTitle(tx: Tx, deck: Named, own: string | null): P
   const [auto] = await tx.select({ title: autoTitles.title }).from(autoTitles).where(and(eq(autoTitles.deckId, deck.id), eq(autoTitles.title, deck.title)));
   if (!auto) return deck.title;
   const said = await tx.select({ content: deckMessages.content }).from(deckMessages)
-    .where(and(eq(deckMessages.deckId, deck.id), eq(deckMessages.role, "user"))).orderBy(deckMessages.createdAt);
+    .where(and(eq(deckMessages.deckId, deck.id), eq(deckMessages.role, "user"), or(isNull(deckMessages.slideIndex), eq(deckMessages.slideIndex, 0)))).orderBy(deckMessages.createdAt);
   const title = followTitle(deck.title, own, said.map((s) => s.content));
   if (title !== deck.title) {
     await tx.update(decks).set({ title }).where(eq(decks.id, deck.id));

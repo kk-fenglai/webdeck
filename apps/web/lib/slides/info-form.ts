@@ -38,7 +38,8 @@ export async function saveInfo(m: Membership, deck: Deck, edits: Edits, fieldsOf
     const period = departmentId ? ("period" in set ? set.period.trim().slice(0, 32) : fresh.period) || null : null;
     if (moves && deck.kind !== "page" && departmentId && !period) throw new UserError(msg("department.period"));
     const customer = (k: "customerName" | "customerCountry") => (k in set ? set[k].trim().slice(0, 120) || null : fresh[k]);
-    if ("title" in set) await nameByPerson(tx, deck.id, title);
+    // `set` leaves out a name the project already has, which is the person's choice all the same
+    if ("title" in edits) await nameByPerson(tx, deck.id, title);
     const [now] = await tx.update(decks).set({ departmentId, period, customerName: customer("customerName"), customerCountry: customer("customerCountry"), updatedAt: new Date() }).where(eq(decks.id, deck.id)).returning();
     if (departmentId !== fresh.departmentId) await forgetInternal(deck.id, tx);
     return fieldsOf(now);
