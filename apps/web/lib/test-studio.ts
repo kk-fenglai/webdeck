@@ -50,6 +50,8 @@ class Node {
   contains(n: unknown) { return this.all().includes(n as Node); }
   scrollIntoView() {}
   setSelectionRange() {}
+  append(...nodes: Node[]) { nodes.forEach((n) => this.appendChild(n)); }
+  remove() { this.parentNode?.removeChild(this); }
   focus() { (this.ownerDocument as { activeElement: unknown }).activeElement = this; }
   querySelector() { return null; }
   querySelectorAll() { return []; }
@@ -84,7 +86,10 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
   const asked: string[] = [], alerts: string[] = [], requests: Record<string, unknown>[] = [], answers: (Answer | (() => Promise<Answer>))[] = [], replies: boolean[] = [], uploads: { done: () => void; fail: () => void }[] = [];
   const listeners = new Map<string, Set<Handler>>();
   const doc = Object.assign(new Node("#document", null), { nodeType: 9, activeElement: null, hidden: false, cookie: "", documentElement: Object.assign(new Node("HTML", null), { lang: "" }) });
-  Object.assign(doc, { createElement: (t: string) => new Node(t.toUpperCase(), doc), createElementNS: (_: string, t: string) => new Node(t, doc), createTextNode: (t: string) => textNode(t, doc), createComment: (t: string) => textNode(t, doc) });
+  /** What leaves the studio with the slides as the server has them: a window, a file, the page read again. `out` hears of each as it happens. */
+  const outs = { out: (() => {}) as (what: string) => void, windows: [] as { url: string; closed: boolean }[] };
+  const link = () => { const a: Node & { href?: string } = new Node("A", doc); return Object.assign(a, { click: () => outs.out(a.href!) }); };
+  Object.assign(doc, { body: new Node("BODY", doc), createElement: (t: string) => (t === "a" ? link() : new Node(t.toUpperCase(), doc)), createElementNS: (_: string, t: string) => new Node(t, doc), createTextNode: (t: string) => textNode(t, doc), createComment: (t: string) => textNode(t, doc) });
   /** Entries of the tab's history, each with the address the server last answered for it. */
   const entries = [{ search, read: search }];
   let at = 0, draw = () => {}, reads = 0;
@@ -99,6 +104,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     // everything a page's window shares with this process, such as timers and encodeURIComponent, is found further up
     window: Object.assign(Object.create(globalThis), { document: doc, location, history, innerWidth: 1366, HTMLIFrameElement: class {},
       addEventListener: (type: string, f: Handler) => void listeners.set(type, (listeners.get(type) ?? new Set()).add(f)), removeEventListener: (type: string, f: Handler) => void listeners.get(type)?.delete(f), dispatchEvent: (e: Event) => { [...(listeners.get(e.type) ?? [])].forEach((f) => f(e)); return true; }, getSelection: () => null,
+      open: (url: string) => { const win = { url, closed: false }, go = (to: string) => { win.url = to; outs.out(to); }; outs.windows.push(win); if (url) outs.out(url); return { location: { replace: go }, close: () => { win.closed = true; } }; },
       confirm: (q: string) => { asked.push(q); return replies.shift() ?? false; }, alert: (a: string) => void alerts.push(a) }),
     fetch: async (url: string, init?: RequestInit) => {
       if (url.endsWith("/lock")) return Response.json({ state: "free", versionId: project.versionId });
@@ -109,7 +115,9 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
         project.files = { ...project.files, [`f-${name}`]: name };
         return Response.json({ fileId: `f-${name}`, name, status: "ready" });
       }
+      if (url.endsWith("/pdf")) { outs.out(url); return Response.json({}, { status: 500 }); }
       if (!url.endsWith("/chat")) throw new Error(`the studio asked for ${url}`);
+      outs.out(url);
       requests.push(JSON.parse(init!.body as string));
       const next = answers.shift() ?? "never", answer = typeof next === "function" ? await next() : next;
       if (answer === "never") return new Promise((_, no) => init!.signal!.addEventListener("abort", () => no(new DOMException("aborted", "AbortError"))));
@@ -125,7 +133,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
 
   const router = {
     push: (href: string) => { entries.splice(at + 1); entries.push({ search: searchOf(href), read: searchOf(href) }); at++; draw(); }, replace: (href: string) => { entries[at] = { search: searchOf(href), read: searchOf(href) }; draw(); },
-    refresh: () => { reads++; entries[at] = { ...entries[at], read: entries[at].search }; draw(); }, prefetch() {}, back() {}, forward() {},
+    refresh: () => { outs.out("refresh"); reads++; entries[at] = { ...entries[at], read: entries[at].search }; draw(); }, prefetch() {}, back() {}, forward() {},
   };
   let props: Record<string, unknown> = {}, propsOf = "";
   /** The page as the server answers it now; only another answer makes new props. */
@@ -165,7 +173,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
   const isSlide = (n: Node) => /^(第 \d+ 页|Slide \d+)$/.test(String(n.props["aria-label"]));
   const box = () => find("the box", (n) => n.tagName === "TEXTAREA" && !isSlide(n));
   return {
-    project, asked, alerts, requests, answers, replies, session, local, router, does, button,
+    project, outs, asked, alerts, requests, answers, replies, session, local, router, does, button,
     /** How often the server read the page again. */
     reads: () => reads, entries: () => entries.length, search: () => entries[at].search,
     text: () => body.textContent, box: () => box().props.value as string,
