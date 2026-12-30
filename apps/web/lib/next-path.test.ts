@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { unstable_doesMiddlewareMatch as goesThrough } from "next/experimental/testing/server";
 import { NextRequest } from "next/server";
 import { config, proxy } from "../proxy";
-import { loginUrl, PATH_HEADER, safeNext } from "./next-path";
+import { loginUrl, PATH_HEADER, safeCallback, safeNext } from "./next-path";
 
 test("a path on this site is kept with its query", () => {
   assert.equal(safeNext("/slides/abc?tab=analytics"), "/slides/abc?tab=analytics");
@@ -16,6 +16,26 @@ test("anything that would leave the site, or nothing, goes to /home", () => {
     "/.//evil.example", "/x/..//evil.example", "/%2e//evil.example"]) {
     assert.equal(safeNext(v), "/home", String(v));
   }
+});
+
+for (const path of ["/invite\\7", "/\\evil.com", "/invite 7", "/invite\t7", "/invite\n7"]) {
+  test("callbacks reject raw whitespace or backslashes in " + JSON.stringify(path), () => {
+    const site = "https://same.site";
+    assert.equal(safeCallback(site + path, site), "/home");
+    assert.equal(safeCallback(path, site), "/home");
+  });
+}
+
+test("callbacks reject non-HTTP schemes", () => {
+  for (const url of ["javascript:alert(1)", "ftp://same.site/x", "data:text/html,hello"]) {
+    assert.equal(safeCallback(url, "https://same.site"), "/home", url);
+  }
+});
+
+test("callbacks preserve encoded query values and the fragment", () => {
+  const site = "https://same.site", path = "/invite/7?from=a%2Fb&q=a%20b#join";
+  assert.equal(safeCallback(path, site), path);
+  assert.equal(safeCallback(site + path, site), path);
 });
 
 test("the sign-in address carries the page to come back to", () => {
