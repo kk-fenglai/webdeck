@@ -4,8 +4,8 @@ import { useFmt, useT } from "@/components/i18n";
 import type { T } from "@/lib/i18n/core";
 import { FIELD_LABELS, SPEC_FIELD } from "@/lib/knowledge/cards";
 import { sourcePlace } from "@/lib/knowledge/source-place";
-import { editText, originalText, parseEditInput, slideValueKeys } from "@/lib/slides/studio";
-import { updateValue } from "@/app/(admin)/slides/actions";
+import { editText, originalText, slideValueKeys } from "@/lib/slides/studio";
+import type { TypedNumber } from "@/components/studio/use-numbers";
 
 const OPS: Record<string, string> = { sum: "合计", diff: "差", product: "乘积", pct_change: "增长率", ratio: "比值", avg: "平均" };
 
@@ -28,12 +28,8 @@ function sourceText(v: DeckValue, data: DeckData, files: Record<string, string>,
   return [file, ...at].filter(Boolean).join(" · ");
 }
 
-/** A number typed in the panel that the server does not have, and how saving it went. */
-export type TypedNumber = { text: string; state: "idle" | "saving" | "error" | "invalid" | "changed" };
-
 /** The selected slide's numbers (the studio's 数据 panel): label, value, source and manual-edit mark. */
-export function ReportDataPanel({ deckId, index, slide, data, files, people, canEdit, typed, onTyped, onSaved }: {
-  deckId: string;
+export function ReportDataPanel({ index, slide, data, files, people, canEdit, typed, onTyped, onSave }: {
   index: number;
   slide: string;
   data: DeckData;
@@ -43,7 +39,7 @@ export function ReportDataPanel({ deckId, index, slide, data, files, people, can
   /** By key. The studio holds them, so that another slide or another panel in between loses none. */
   typed: Record<string, TypedNumber>;
   onTyped: (key: string, typed: TypedNumber | null) => void;
-  onSaved: (data: DeckData) => void;
+  onSave: (key: string, decided?: boolean) => void;
 }) {
   const t = useT();
   const keys = slideValueKeys(slide, data);
@@ -55,7 +51,7 @@ export function ReportDataPanel({ deckId, index, slide, data, files, people, can
       ) : (
         <ul className="border-t border-line">
           {keys.map(({ key, via }) => (
-            <Row key={`${index}-${key}`} deckId={deckId} k={key} via={via} data={data} files={files} people={people} canEdit={canEdit} typed={typed[key] ?? null} onTyped={(next) => onTyped(key, next)} onSaved={onSaved} />
+            <Row key={`${index}-${key}`} k={key} via={via} data={data} files={files} people={people} canEdit={canEdit} typed={typed[key] ?? null} onTyped={(next) => onTyped(key, next)} onSave={(decided) => onSave(key, decided)} />
           ))}
         </ul>
       )}
@@ -63,10 +59,10 @@ export function ReportDataPanel({ deckId, index, slide, data, files, people, can
   );
 }
 
-function Row({ deckId, k, via, data, files, people, canEdit, typed, onTyped, onSaved }: {
-  deckId: string; k: string; via: "text" | "chart" | "formula"; data: DeckData;
+function Row({ k, via, data, files, people, canEdit, typed, onTyped, onSave }: {
+  k: string; via: "text" | "chart" | "formula"; data: DeckData;
   files: Record<string, string>; people: Record<string, string>; canEdit: boolean;
-  typed: TypedNumber | null; onTyped: (typed: TypedNumber | null) => void; onSaved: (data: DeckData) => void;
+  typed: TypedNumber | null; onTyped: (typed: TypedNumber | null) => void; onSave: (decided?: boolean) => void;
 }) {
   const t = useT();
   const { fmtDate } = useFmt();
@@ -83,22 +79,6 @@ function Row({ deckId, k, via, data, files, people, canEdit, typed, onTyped, onS
   const derived = v.source?.kind === "derived";
   // an answer the AI is writing for somebody else does not take away what is being typed
   const editable = (canEdit || typed !== null) && !derived;
-  const save = async (decided = false) => {
-    // the number changed elsewhere: leaving the field is no answer to which of the two counts
-    if (draft === null || (state === "changed" && !decided)) return;
-    if (!draft.trim() || draft.trim() === editText(v)) { onTyped(null); return; }
-    const value = parseEditInput(draft, v);
-    if (value === null) { onTyped({ text: draft, state: "invalid" }); return; }
-    if (value === v.value) { onTyped(null); return; }
-    onTyped({ text: draft, state: "saving" });
-    try {
-      const r = await updateValue(deckId, k, value, v.value);
-      onSaved(r.ok ? r.value : r.latest);
-      onTyped(r.ok ? null : { text: draft, state: "changed" });
-    } catch {
-      onTyped({ text: draft, state: "error" });
-    }
-  };
   return (
     <li className="border-b border-line py-3 text-sm">
       <div className="flex items-baseline justify-between gap-2">
@@ -111,7 +91,7 @@ function Row({ deckId, k, via, data, files, people, canEdit, typed, onTyped, onS
             aria-label={v.label || k}
             value={draft ?? editText(v)}
             onChange={(e) => onTyped({ text: e.target.value, state: state === "changed" ? state : "idle" })}
-            onBlur={() => void save()}
+            onBlur={() => onSave()}
             onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") onTyped(null); }}
             disabled={state === "saving"}
             className="h-9 w-full rounded-full border border-line-strong bg-background px-3 text-sm tabular-nums outline-none disabled:opacity-45"
@@ -125,7 +105,7 @@ function Row({ deckId, k, via, data, files, people, canEdit, typed, onTyped, onS
         <div role="alert" className="mt-1">
           <span className="font-semibold">{t("这个数字刚在别处改成了 {v}，你填的还没有保存。", { v: formatValue(v) })}</span>
           <div className="mt-2 flex flex-wrap gap-2">
-            <button type="button" className="btn-ghost h-8 px-3" onClick={() => void save(true)}>{t("用我填的")}</button>
+            <button type="button" className="btn-ghost h-8 px-3" onClick={() => onSave(true)}>{t("用我填的")}</button>
             <button type="button" className="btn-ghost h-8 px-3" onClick={() => onTyped(null)}>{t("用最新的")}</button>
           </div>
         </div>

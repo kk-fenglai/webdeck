@@ -21,7 +21,7 @@ before(async () => {
   await db.insert(members).values({ orgId: "org", userId: "u1", role: "admin" });
 });
 
-const transaction = db.transaction;
+const transaction = db.transaction as (run: unknown) => Promise<unknown>;
 const timeout = globalThis.setTimeout;
 /** Saves on their way: none of them may arrive in the next test. */
 const sent = new Set<Promise<unknown>>();
@@ -30,7 +30,7 @@ afterEach(async () => { answer(); await Promise.allSettled(sent); sent.clear(); 
 const wait = (ms: number) => new Promise((r) => timeout(r, ms));
 /** What happens to a number on its way to the database, from here on. */
 const onTheWay = (first: () => Promise<unknown>) => Object.assign(db, {
-  transaction: (...args: Parameters<typeof transaction>) => { const saved = first().then(() => transaction.apply(db, args)); sent.add(saved); return saved; },
+  transaction: (run: unknown) => { const saved = first().then(() => transaction.call(db, run)); sent.add(saved); return saved; },
 });
 
 const stored = async () => (await db.select().from(deckValues).where(and(eq(deckValues.deckId, "d1"), eq(deckValues.key, "days"))))[0].data.value;
@@ -83,7 +83,7 @@ for (const [exit, goes] of Object.entries(EXITS)) {
     await s.leavesField();
     await goes(s.tab);
     assert.ok(await s.until(() => /“Days” is not saved yet/.test(s.tab.text())), s.tab.text());
-    assert.deepEqual(s.left, []);
+    assert.deepEqual(s.left.map((l) => l.what), []);
     assert.equal(s.tab.field("Days").props.value, "60");
     assert.ok(s.tab.outs.windows.every((w) => w.closed), "an empty window stays open");
     // the connection is back
@@ -101,7 +101,7 @@ for (const [why, typed, first] of [["is no number", "6o", async () => {}], ["was
   await s.types(typed);
   await s.tab.press("Present");
   assert.ok(await s.until(() => /“Days” is not saved yet/.test(s.tab.text())), s.tab.text());
-  assert.deepEqual(s.left, []);
+  assert.deepEqual(s.left.map((l) => l.what), []);
   assert.equal(s.tab.field("Days").props.value, typed);
   assert.throws(() => s.tab.button("Save again and continue"), "saving the same again changes nothing");
   await s.types("70");
@@ -121,7 +121,7 @@ at("a server that never answers is not waited for without end, and its late answ
   await s.leavesField();
   await s.tab.press("Present");
   assert.ok(await s.until(() => /“Days” is not saved yet/.test(s.tab.text())), s.tab.text());
-  assert.deepEqual(s.left, []);
+  assert.deepEqual(s.left.map((l) => l.what), []);
   assert.equal(s.tab.field("Days").props.value, "60");
   await s.tab.does(answer);
   assert.ok(await s.until(() => !/is not saved yet/.test(s.tab.text())), "the note stays");
