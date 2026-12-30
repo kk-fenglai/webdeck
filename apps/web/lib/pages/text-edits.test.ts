@@ -389,6 +389,42 @@ test("a save without an answer has not arrived because another page reads the sa
   }
 });
 
+/** The id under which a studio could take another page for its own save: the one it asked for, if it asks for one. */
+const taken = (c: Change) => (c as { id?: string }).id ?? "w1";
+test("another page under the id of a save without an answer is not that save: nothing typed is dropped, and what waited moves nowhere", async () => {
+  const was = table(row("East", "10%"), row("South", "10%")), now = table(row("East", "11%"), row("South", ""), row("", "10%"));
+  for (const away of [false, true]) {
+    const t = open(was);
+    t.slow(true);
+    t.edits.change(1, [1], "11%");
+    t.edits.change(3, [3], "25%");
+    await tick();
+    const left = readUnsentWords(JSON.parse(JSON.stringify(t.edits.left())))!, s = away ? open(now) : t;
+    s.moved(taken(t.sent[0]), now);
+    s.loads();
+    if (away) s.edits.bringBack(left); else { t.refuse({ ok: false, error: msg("text.save") }); t.slow(false); t.answer(); await t.edits.settled(); t.refuse(null); }
+    assert.deepEqual(s.edits.unsaved.map((u) => [u.version, u.text]), [["v1", "11%"], ["v1", "25%"]]);
+    for (const u of [...s.edits.unsaved]) assert.equal(s.edits.retry(u), false);
+    await s.edits.settled();
+    assert.equal(s.html, now);
+  }
+});
+
+test("the version the words were typed on, with other HTML by now, is another page too", async () => {
+  const was = table(row("East", "10%"), row("South", "10%")), now = table(row("East", "10%"), row("South", ""), row("", "10%"));
+  const t = open(was);
+  t.refuse({ ok: false, error: msg("page.busy") });
+  t.edits.change(3, [3], "25%");
+  await t.edits.settled();
+  t.refuse(null);
+  t.moved("v1", now);
+  t.loads();
+  assert.equal(t.edits.retry(t.edits.unsaved[0]), false);
+  await t.edits.settled();
+  assert.equal(t.html, now);
+  assert.deepEqual(t.edits.unsaved.map((u) => [u.text, u.gone]), [["25%", true]]);
+});
+
 test("the very same HTML in a new version, also after own saves, keeps the place", async () => {
   for (const away of [false, true]) {
     const t = open(table(row("East", "10%"), row("South", "10%")));

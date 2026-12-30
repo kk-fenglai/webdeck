@@ -171,6 +171,30 @@ test("the preview and the answer to a save name the version and the exact HTML i
   assert.equal(await whyNot("ann", 0, "Company party", "A", first, id), "page.stale", "the same save once more");
 });
 
+test("no save can give a version the id of one that is gone: an id never stands for other HTML", async () => {
+  /** What the id stands for, by everything that was ever stored under it. */
+  const stood = new Map<string, Set<string>>();
+  const look = async () => { for (const v of await rows()) stood.set(v.id, (stood.get(v.id) ?? new Set()).add(v.html)); };
+  /** A save that also asks for an id, as a studio of somebody's own making can. */
+  const claims = async (id: string, run: number, was: string, text: string) => { const r = await edit("ann", run, was, text, undefined, id); await look(); return r; };
+  const gone = "a".repeat(32), other = "b".repeat(32);
+  await look();
+  await claims(gone, 0, "Company party", "A");
+  const seen = (await now()).id;
+  await claims(gone, 0, "A", "B");
+  await claims(other, 0, "B", "C");
+  await claims(gone, 0, "C", "D");
+  for (const [id, pages] of stood) assert.equal(pages.size, 1, `${id} stood for ${pages.size} pages`);
+  assert.equal(await whyNot("bob", 1, "At 6 pm", "x", seen), "page.stale", "who saw a version that is gone does not write over what came after it");
+});
+
+test("words changed and changed back give the page of before, but not its id", async () => {
+  const ids = [(await now()).id];
+  for (const [was, text] of [["Company party", "A"], ["A", "Company party"], ["Company party", "A"], ["A", "Company party"]]) ids.push(await done("ann", 0, was, text));
+  assert.equal((await now()).html, HTML);
+  assert.equal(new Set(ids).size, ids.length);
+});
+
 test("a public page carries nothing for editing, not even with a token that asks for it", async () => {
   await done("ann", 0, "Company party", "</script><script>x</script>");
   const { pub } = await publish();
