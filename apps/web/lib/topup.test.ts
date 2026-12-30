@@ -230,6 +230,15 @@ test("the same, with each notice sent while Stripe is where the notice says", as
   assert.deepEqual(left, [10, 5, 0, 0, 10]);
 });
 
+test("refunds and disputes past the first page of Stripe's list count too", async () => {
+  for (const [add, over, type] of [[refunded, "failed", "refund.created"], [disputed, "won", "charge.dispute.funds_withdrawn"]] as const) {
+    const id = paid("a", 20), was = await dollarsOf();
+    for (let i = 0; i < 100; i++) add(id, 1, over);
+    assert.equal(await send(body(type, add(id, 5, type === "refund.created" ? "succeeded" : "needs_response"))), 200);
+    assert.equal(await dollarsOf(), was + 15, type);
+  }
+});
+
 test("a refund whose payment was never told of records both", async () => {
   const id = paid("a", 20);
   await send(body("refund.created", refunded(id, 20)));
@@ -307,7 +316,7 @@ test("switched off, there is no way to order, and what was already paid or goes 
 });
 
 test("switched on, the page has the amounts, the rule for refunds and no address to write to for money", async () => {
-  for (const [lang, rule] of [["en", /within 14 days/], ["zh", /14 天内可以全额退/]] as const) {
+  for (const [lang, rule] of [["en", /haven't used can be refunded within 14 days/], ["zh", /14 天内可以退还没用过的部分/]] as const) {
     const text = await says({}, lang);
     for (const amount of ["$10", "$20", "$50"]) assert.ok(text.includes(amount));
     assert.match(text, rule);
@@ -342,43 +351,86 @@ test("coming back shows one's own payment, waits for its notice, and shows nothi
 
 // ---------- what can be refunded: the query the owner runs, taken from the document they take it from ----------
 const DOC = readFileSync(new URL("../../../docs/deploy-vercel.md", import.meta.url), "utf8");
-const QUERY = DOC.match(/```sql\n(\s+with entries as[\s\S]*?)```/)![1].replace("customer@example.com", " A@example.com ");
-const verdicts = async () => (await db.execute<Record<string, string>>(sql.raw(QUERY))).rows.map((r) => [Number(r["美元"]), r["能不能退"].split("：")[1] ?? "yes"]).reverse();
+const QUERY = DOC.match(/```sql\n(\s+with [^`]*?)```/)![1].replace("customer@example.com", " A@example.com ");
+/** Of each payment, oldest first: what was paid, and what can be refunded or why not. Never more in all than the balance. */
+const verdicts = async () => {
+  const all = (await db.execute<Record<string, string>>(sql.raw(QUERY))).rows.map((r) => [Number(r["美元"]), r["能不能退"] === "可以退" ? Number(r["可退美元"]) : r["能不能退"].split("：")[1]]).reverse();
+  const inAll = all.reduce((n, [, can]) => n + (typeof can === "number" ? can : 0), 0);
+  assert.ok(inAll <= Math.max(0, await dollarsOf()) + 1e-9, `${inAll} is more than the balance`);
+  return all;
+};
 const top = async (dollars: number) => { const id = paid("a", dollars); await send(completed(id)); return id; };
-const USED = "已经用过", BACK = "已经退过，或被银行收回";
+/** The bank takes a whole payment back; what is returned wins the dispute. */
+const dispute = async (id: string, dollars: number) => {
+  const d = disputed(id, dollars);
+  await send(body("charge.dispute.funds_withdrawn", d));
+  return async () => { d.status = "won"; await send(body("charge.dispute.funds_reinstated", d)); };
+};
+const NOTHING = "已经用完、退过，或被银行收回";
 
-test("what came first is spent first: a top-up is unused while the balance still covers it and all that came after", async () => {
+test("what came first is spent first, gifts too, and what is left of a top-up can be refunded", async () => {
   await gift(5); const id = await top(10); await spend(3);
-  assert.deepEqual(await verdicts(), [[10, "yes"]], "the gift went first");
+  assert.deepEqual(await verdicts(), [[10, 10]], "the gift went first");
   assert.equal((await db.execute<Record<string, string>>(sql.raw(QUERY))).rows[0]["付款编号"], id);
-  await spend(2); assert.deepEqual(await verdicts(), [[10, "yes"]]);
-  await spend(0.01); assert.deepEqual(await verdicts(), [[10, USED]]);
+  await spend(2); assert.deepEqual(await verdicts(), [[10, 10]]);
+  await spend(4); assert.deepEqual(await verdicts(), [[10, 6]]);
+  await spend(0.001); assert.deepEqual(await verdicts(), [[10, 5.99]], "whole cents, never more than is left");
+  await spend(5.995); assert.deepEqual(await verdicts(), [[10, NOTHING]], "less than a cent");
 });
-test("a later top-up is unused although an earlier one is not", async () => {
-  await top(10); await spend(3); await top(20);
-  assert.deepEqual(await verdicts(), [[10, USED], [20, "yes"]]);
-});
-test("a gift that came later does not hide what was spent", async () => {
-  await top(10); await gift(5); await spend(3);
-  assert.deepEqual(await verdicts(), [[10, USED]]);
+test("a later top-up is untouched while an earlier one, or a gift before it, still covers what is spent", async () => {
+  await top(10); await spend(3); await gift(5); await top(20);
+  assert.deepEqual(await verdicts(), [[10, 7], [20, 20]]);
+  await spend(12); assert.deepEqual(await verdicts(), [[10, NOTHING], [20, 20]]);
+  await spend(1); assert.deepEqual(await verdicts(), [[10, NOTHING], [20, 19]]);
 });
 test("money for a turn that was given back was not spent, and a correction downwards was", async () => {
   await top(10); await spend(3, "undone"); await refund({ turnId: "undone", reason: "failed" });
-  assert.deepEqual(await verdicts(), [[10, "yes"]]);
-  await gift(-1); assert.deepEqual(await verdicts(), [[10, USED]]);
+  assert.deepEqual(await verdicts(), [[10, 10]]);
+  await gift(-1); assert.deepEqual(await verdicts(), [[10, 9]]);
 });
-test("a refunded top-up is not refunded again and does not count against another; a refund that failed does not stand in the way", async () => {
+test("a refund comes off its own top-up; one that failed can be made again", async () => {
   await top(10); const id = await top(20), r = refunded(id, 5);
   await send(body("refund.created", r));
-  assert.deepEqual(await verdicts(), [[10, "yes"], [20, BACK]]);
+  assert.deepEqual(await verdicts(), [[10, 10], [20, 15]]);
   r.status = "failed"; await send(body("refund.failed", r));
-  assert.deepEqual(await verdicts(), [[10, "yes"], [20, "yes"]]);
+  assert.deepEqual(await verdicts(), [[10, 10], [20, 20]]);
+});
+test("refunding what the query says leaves nothing of that top-up, and all of the others", async () => {
+  const id = await top(10); await top(20); await spend(3);
+  assert.deepEqual(await verdicts(), [[10, 7], [20, 20]]);
+  await send(body("refund.created", refunded(id, 7)));
+  assert.deepEqual([await verdicts(), await dollarsOf()], [[[10, NOTHING], [20, 20]], 20]);
+});
+test("what was spent from a later top-up during a dispute stays spent from it when the dispute is won", async () => {
+  const id = await top(10); await top(20);
+  const win = await dispute(id, 10); await spend(1);
+  assert.deepEqual(await verdicts(), [[10, NOTHING], [20, 19]]);
+  await win();
+  assert.deepEqual([await verdicts(), await dollarsOf()], [[[10, 10], [20, 19]], 29]);
+  await spend(2); assert.deepEqual(await verdicts(), [[10, 8], [20, 19]], "from here on the first is spent first again");
+});
+test("a turn given back returns its money to the top-up it came from", async () => {
+  const id = await top(10); await top(20);
+  const win = await dispute(id, 10); await spend(1, "later"); await win(); await spend(2, "first");
+  await refund({ turnId: "later", reason: "failed" }); assert.deepEqual(await verdicts(), [[10, 8], [20, 20]]);
+  await refund({ turnId: "first", reason: "failed" }); assert.deepEqual(await verdicts(), [[10, 10], [20, 20]]);
+});
+test("new money covers a balance below zero first, and is whole again when the dispute behind it is won", async () => {
+  const id = await top(10); await spend(3);
+  const win = await dispute(id, 10);
+  assert.deepEqual([await verdicts(), await dollarsOf()], [[[10, NOTHING]], -3]);
+  await top(20); assert.deepEqual(await verdicts(), [[10, NOTHING], [20, 17]]);
+  await win(); assert.deepEqual(await verdicts(), [[10, 7], [20, 20]]);
+});
+test("a correction by hand below zero is spent from the money that comes next", async () => {
+  await gift(-5); await top(10); await top(20);
+  assert.deepEqual(await verdicts(), [[10, 5], [20, 20]]);
 });
 test("after 14 days it is too late, and the page and the query name the same number", async () => {
   await top(10);
   await db.execute(sql`alter table ledger disable trigger ledger_is_final`);
   const aged = async (days: number) => { await db.execute(sql.raw(`update ledger set created_at = now() - interval '${days} days'`)); return verdicts(); };
-  assert.deepEqual(await aged(13.99), [[10, "yes"]]); assert.deepEqual(await aged(14.01), [[10, "超过 14 天"]]);
+  assert.deepEqual(await aged(13.99), [[10, 10]]); assert.deepEqual(await aged(14.01), [[10, "超过 14 天"]]);
   await db.execute(sql`alter table ledger enable trigger ledger_is_final`);
   const { REFUND_DAYS } = await import("./topup");
   assert.ok(QUERY.includes(`interval '${REFUND_DAYS} days'`) && QUERY.includes(`超过 ${REFUND_DAYS} 天`));

@@ -38,7 +38,12 @@ export function takeDown() {
 const missing = () => Response.json({ error: { type: "invalid_request_error", code: "resource_missing", message: "MARK no such thing" } }, { status: 404 });
 function answer(url: URL, init?: RequestInit): Response {
   const [, , kind, ...rest] = url.pathname.split("/"), id = rest.at(-1)!;
-  const list = (all: { payment_intent: string }[]) => Response.json({ object: "list", has_more: false, data: all.filter((x) => x.payment_intent === url.searchParams.get("payment_intent")) });
+  /** One page, as Stripe gives them: as many as asked for, from after the one named. */
+  const list = (all: { id: string; payment_intent: string }[]) => {
+    const ask = url.searchParams, of = all.filter((x) => x.payment_intent === ask.get("payment_intent"));
+    const from = of.findIndex((x) => x.id === ask.get("starting_after")) + 1, to = from + Number(ask.get("limit") ?? 10);
+    return Response.json({ object: "list", url: url.pathname, has_more: to < of.length, data: of.slice(from, to) });
+  };
   if (kind === "payment_intents") return held.payments.has(id) ? Response.json(held.payments.get(id)) : missing();
   if (kind === "refunds") return list(held.refunds);
   if (kind === "disputes") return list(held.disputes);
