@@ -3,7 +3,7 @@
 import { randomBytes } from "node:crypto";
 import { and, eq, gt, lte, sql } from "drizzle-orm";
 import { hashEmailToken } from "@/lib/account";
-import { replacePassword } from "@/lib/account-password";
+import { replacePassword, setByAnyone } from "@/lib/account-password";
 import { db, withTransaction } from "@/lib/db";
 import { users, verificationTokens as links } from "@/lib/db/schema";
 import { hashUserPassword } from "@/lib/password";
@@ -33,20 +33,20 @@ export async function newReset(email: string): Promise<string | null> {
   return token;
 }
 
-// a password from before anybody confirmed the address may be a stranger's, and so may the access tokens they left behind (lib/first-link.ts)
-const revokesAnyway = (u: { passwordHash: string | null; emailVerified: Date | null }) => !!u.passwordHash && !u.emailVerified;
+// a way in from before anybody confirmed the address may be a stranger's, and so may the access tokens they left behind (lib/first-link.ts)
+const revokesAnyway = sql<boolean>`coalesce(${setByAnyone}, false)`;
 
-/** The account whose password this link can set, or null, and whether its access tokens are revoked without being asked for. Mail scanners open links too, so looking does not use it up. */
+/** The account whose password this link can set, or null, and whether its access tokens, Google and Microsoft go without being asked for. Mail scanners open links too, so looking does not use it up. */
 export async function resetFor(token: string): Promise<{ id: string; email: string; revokesAnyway: boolean } | null> {
   const [link] = await db.select().from(links).where(live(token)).limit(1);
   const whose = link && readName(link.identifier);
   if (!whose) return null;
-  const [u] = await db.select({ id: users.id, passwordHash: users.passwordHash, emailVerified: users.emailVerified }).from(users).where(account(whose)).limit(1);
-  return u ? { id: u.id, email: whose.email, revokesAnyway: revokesAnyway(u) } : null;
+  const [u] = await db.select({ id: users.id, revokesAnyway }).from(users).where(account(whose)).limit(1);
+  return u ? { ...u, email: whose.email } : null;
 }
 
-/** Uses the link up: sets the password, ends every sign-in made before and, when `revoke` says so, revokes the access tokens. The account's address, or null when the link no longer counts. */
-export async function resetPassword(token: string, password: string, revoke: boolean): Promise<string | null> {
+/** Uses the link up: sets the password, ends every sign-in made before and, when `ends` says so, revokes the access tokens and takes Google and Microsoft off. The account's address, or null when the link no longer counts. */
+export async function resetPassword(token: string, password: string, ends: { tokens: boolean; providers: boolean }): Promise<string | null> {
   if (!(await resetFor(token))) return null;
   const passwordHash = await hashUserPassword(password);
   return withTransaction(async (tx) => {
@@ -54,9 +54,9 @@ export async function resetPassword(token: string, password: string, revoke: boo
     const whose = link && readName(link.identifier);
     if (!whose) return null;
     // of two at once the second waits here, and then finds the version gone up
-    const [u] = await tx.select({ id: users.id, passwordHash: users.passwordHash, emailVerified: users.emailVerified }).from(users).where(account(whose)).for("update");
+    const [u] = await tx.select({ id: users.id, revokesAnyway }).from(users).where(account(whose)).for("update");
     if (!u) return null;
-    await replacePassword(tx, u.id, passwordHash, { mailbox: true, tokens: revoke || revokesAnyway(u) });
+    await replacePassword(tx, u.id, passwordHash, { mailbox: true, tokens: ends.tokens || u.revokesAnyway, providers: ends.providers || u.revokesAnyway });
     await tx.delete(links).where(eq(links.identifier, link.identifier));
     return whose.email;
   });

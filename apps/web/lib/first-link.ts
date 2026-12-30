@@ -1,17 +1,23 @@
-// The first sign-in link opened for an account whose password was set before anybody showed that the mailbox is theirs. That
-// password may be a stranger's, who registered with this address. The link then signs nobody in: it asks for a new password (first-link-page.ts).
+// The first sign-in link opened for an account whose password, or Google or Microsoft, was set before anybody showed that the mailbox is theirs. That
+// way in may be a stranger's, who registered with this address. The link then signs nobody in: it asks for a new password (first-link-page.ts).
 import { createHash } from "node:crypto";
-import { and, eq, gt, isNotNull, isNull } from "drizzle-orm";
-import { replacePassword } from "@/lib/account-password";
+import { and, eq, gt } from "drizzle-orm";
+import { replacePassword, setByAnyone } from "@/lib/account-password";
 import { db, withTransaction } from "@/lib/db";
 import { users, verificationTokens } from "@/lib/db/schema";
+import { boundTo } from "@/lib/oauth/accounts";
 import { hashUserPassword } from "@/lib/password";
 
 export type SignInLink = { email: string; token: string };
 
-const unproven = (email: string) => and(eq(users.email, email), isNotNull(users.passwordHash), isNull(users.emailVerified));
-/** Whether a sign-in link to this address has to wait for a new password. Never without a password, and never again once one was set here. */
+const unproven = (email: string) => and(eq(users.email, email), setByAnyone);
+/** Whether a sign-in link to this address has to wait for a new password. Never without a way in of its own, and never again once one was set here. */
 export const needsNewPassword = async (email: string) => (await db.select({ id: users.id }).from(users).where(unproven(email)).limit(1)).length > 0;
+/** What saving that password takes off the account with this address. */
+export async function boundAt(email: string) {
+  const [u] = await db.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+  return u ? boundTo(u.id) : [];
+}
 
 /** This link, while it can be used. Auth.js keeps the digest of its token and the site's secret. */
 const live = ({ email, token }: SignInLink) => and(
@@ -28,7 +34,7 @@ export async function handOver(link: SignInLink, password: string): Promise<bool
   return withTransaction(async (tx) => {
     const [u] = await tx.select({ id: users.id }).from(users).where(unproven(link.email)).for("update");
     if (!u || !(await tx.delete(verificationTokens).where(live(link)).returning()).length) return false;
-    await replacePassword(tx, u.id, passwordHash, { mailbox: true, tokens: true });
+    await replacePassword(tx, u.id, passwordHash, { mailbox: true, tokens: true, providers: true });
     return true;
   });
 }

@@ -18,3 +18,16 @@ export function RevokeTokens({ tokens, t }: { tokens: LiveToken[]; t: T }) {
     </div>
   );
 }
+
+/** Part of a form that sets a password: that Google and Microsoft still lead into the account, and a box to take them off with it. `goes`: they go anyway. */
+export function UnbindProviders({ who, goes = false, t }: { who: string; goes?: boolean; t: T }) {
+  if (!who) return null;
+  if (goes) return <p className="note-warn">{t("保存后，{who} 登录会解绑，因为这个邮箱还没有确认过。设好密码后，可以到「个人账号」重新绑定。", { who })}</p>;
+  return (
+    <div className="space-y-3 text-[13px] leading-[1.5]">
+      <p className="text-text">{t("这个账号还绑定了 {who}。改密码后，用它仍然可以登录。", { who })}</p>
+      <label className="flex items-start gap-2 text-[14px] text-text"><input type="checkbox" name="unbind" className="mt-1" /> {t("同时解绑 {who}", { who })}</label>
+      <p className="text-muted">{t("不是你自己绑定的，请勾选。")}</p>
+    </div>
+  );
+}
