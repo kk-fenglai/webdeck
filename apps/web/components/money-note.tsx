@@ -21,7 +21,7 @@ export function MoneyNote({ money, has, refusal = null, presses = 0 }: { money: 
   return (
     <div className="space-y-2 px-3 text-xs leading-5 text-muted">
       <p>
-        <a href="/settings/balance" target="_blank" rel="noopener" className={`link ${low ? "font-semibold text-text" : ""}`}>{t(low ? "余额只剩 {amount}" : "余额 {amount}", { amount: dollars(left) })}</a>
+        <a href="/settings/balance" target="_blank" rel="noopener" className={`link ${low ? "font-semibold text-text" : ""}`}>{t(low && left >= 0 ? "余额只剩 {amount}" : "余额 {amount}", { amount: dollars(left) })}</a>
         {" · "}{has ? t("每次让 AI 改都会扣钱。") : t("写一稿加两次 AI 修改，一共大概 {from} 到 {to}", { from: dollars(from), to: dollars(to) })}
         {has === "slides" && `${lang === "zh" ? "" : " "}${t("自己改字不花钱。")}`}
       </p>

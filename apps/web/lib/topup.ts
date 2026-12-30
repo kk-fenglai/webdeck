@@ -3,6 +3,7 @@
 import Stripe from "stripe";
 import { and, eq } from "drizzle-orm";
 import { countUse } from "@/lib/account-limits";
+import { billing } from "@/lib/charging";
 import { db, withTransaction } from "@/lib/db";
 import { balances, ledger } from "@/lib/db/schema";
 import { filled } from "@/lib/env";
@@ -33,6 +34,8 @@ const noticeSecret = () => filled(process.env.STRIPE_WEBHOOK_SECRET);
 
 /** Whether money can be added. Only this waits for TOPUP_ENABLED: notices about what was already paid are always taken. */
 export const topups = () => process.env.TOPUP_ENABLED === "1" && !!stripe() && !!noticeSecret();
+/** Whether there is a balance to look at: the page, its form and the way to it. */
+export const showsBalance = () => billing() || topups();
 
 /** Kept by Stripe with the payment, where only this server can write: whom the money is for, and how much was asked. */
 const USER = "allpage_user", CENTS = "allpage_cents";

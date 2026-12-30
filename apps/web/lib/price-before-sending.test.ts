@@ -333,6 +333,78 @@ for (const lang of LANGS) {
   });
 }
 
+/** Money that was spent and then went back to the customer: only this takes a balance below zero. */
+const takeBack = (micros: number) => db.execute(sql`select post_to_ledger('a', 'adjustment', ${-micros}::bigint, ${`gone:${++payments}`}, 'refund', ${`gone${payments}`}, true)`);
+const STRIPE = { TOPUP_ENABLED: "1", STRIPE_SECRET_KEY: "sk_test_made_up", STRIPE_WEBHOOK_SECRET: "whsec_made_up" };
+/** Sets both switches. The Stripe keys stay when adding money is off, as docs/deploy-vercel.md says. */
+function switches(charging: boolean, adding: boolean) {
+  if (charging) process.env.BILLING_ENABLED = "1"; else delete process.env.BILLING_ENABLED;
+  Object.assign(process.env, STRIPE, { TOPUP_ENABLED: adding ? "1" : "" });
+}
+afterEach(() => { for (const name of Object.keys(STRIPE)) delete process.env[name]; });
+const missing = (e: unknown) => /;404$/.test(String((e as { digest?: string }).digest));
+const FOUR = [[false, false], [false, true], [true, false], [true, true]] as const;
+
+for (const lang of LANGS) for (const [charging, adding] of FOUR) test(`${lang}: charging ${charging ? "on" : "off"}, adding money ${adding ? "on" : "off"}: the balance page, its form, the way to it and the box say what holds then`, async () => {
+  const says = SAYS[lang], t = (zh: string, v?: Record<string, string>) => translate(lang, zh, v);
+  const { setMonthlyAlert } = await import("../app/(admin)/settings/balance/actions");
+  const { generateMetadata } = await import("../app/(admin)/settings/balance/page");
+  const { default: Settings } = await import("../app/(admin)/settings/page");
+  const save = () => actAs("a", () => setMonthlyAlert(form({ dollars: "5" })));
+  await db.update(users).set({ monthlyAlertMicros: null });
+  await add(7_580_000);
+  switches(charging, adding);
+  const exists = charging || adding;
+
+  const settings = shown((await actAs("a", () => Settings({ searchParams: Promise.resolve({}) }), { cookies: { lang } })).value).join("");
+  assert.equal(settings.includes(t("还剩 {amount}。看每一笔花费和充值。", { amount: "$7.58" })), exists, "the way to it");
+  const home = await homeTab(lang);
+  assert.equal(home.text().includes(`${says.left} · ${says.free}`), charging, "beside the box");
+  if (!charging) assert.doesNotMatch(home.text(), MONEY);
+  await home.leave();
+  assert.deepEqual((await actAs("a", generateMetadata, { cookies: { lang } })).value, exists ? { title: t("余额") } : {});
+  if (!exists) {
+    await assert.rejects(balancePage(lang), missing);
+    await assert.rejects(save, missing);
+    return;
+  }
+  const text = await balancePage(lang), has = (s: string) => text.includes(s);
+  assert.ok(has("$7.58"));
+  assert.deepEqual([has(says.free), has(says.more), has(says.restore), has(says.notCharged)], Array(4).fill(charging), "what one costs, while it costs something");
+  assert.equal(has(says.told), charging, "the reminders come only while something is charged");
+  assert.deepEqual(["$10", "$20", "$50"].map(has), Array(3).fill(adding), "the amounts to add");
+  assert.equal(has(t("要充值，请写信到 {contact}。").split("{")[0]), !adding, "whom to write to instead");
+  assert.equal((await save()).to?.search, "?alert=saved", "a form that is there works");
+});
+
+for (const lang of LANGS) for (const adding of [true, false]) test(`${lang}: below zero, adding money ${adding ? "on" : "off"}: the home page, both studios and the balance page say how much, never that it stops at $0 or that so much is left`, async () => {
+  const says = SAYS[lang], below = translate(lang, "余额 {amount}", { amount: "−$3.00" }), left = translate(lang, "余额只剩 {amount}", { amount: "−$3.00" });
+  const why = translate(lang, "有一笔充值已退款或被银行收回，余额不够减。再充值会先补上这部分。");
+  await add(10_000_000); await spend(3_000_000); await takeBack(10_000_000);
+  switches(true, adding);
+  const reads = (text: string, where: string) => {
+    assert.ok(text.includes(`${below} · `), `${where}: ${text}`);
+    assert.ok(!text.includes(left), `${where}: ${text}`);
+    assert.ok(!text.includes(says.stops), where);
+    assert.ok(text.includes(says.short), where);
+  };
+  const home = await homeTab(lang);
+  reads(home.text(), "home");
+  assert.ok(home.withClass("font-semibold").some((n) => n.textContent === below), "it stands out");
+  await home.leave();
+  for (const kind of KINDS) for (const written of [false, true]) {
+    const tab = await studioTab(kind, await project(kind, written), lang);
+    reads(tab.text(), `${kind}, ${written}`);
+    await tab.leave();
+  }
+  const text = await balancePage(lang);
+  assert.ok(text.includes("−$3.00") && text.includes(why), text);
+  assert.ok(!text.includes(says.stops));
+  switches(false, true);
+  const quiet = await balancePage(lang);
+  assert.ok(quiet.includes("−$3.00") && quiet.includes(why), "also while nothing is charged");
+});
+
 async function balancePage(lang: Lang) {
   const { default: Balance } = await import("../app/(admin)/settings/balance/page");
   return shown((await actAs("a", () => Balance({ searchParams: Promise.resolve({}) }), { cookies: { lang } })).value).join("");
@@ -352,7 +424,6 @@ test("with charging off there is no balance page, and its form saves nothing", a
   assert.equal(await limit(), 5_000_000);
   delete process.env.BILLING_ENABLED;
   await db.update(users).set({ monthlyAlertMicros: null });
-  const missing = (e: unknown) => /;404$/.test(String((e as { digest?: string }).digest));
   await assert.rejects(balancePage("zh"), missing);
   await assert.rejects(save, missing);
   assert.equal(await limit(), null);

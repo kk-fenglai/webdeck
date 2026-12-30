@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
 import { spentThisMonth } from "@/lib/account-alerts";
-import { billing, LOW_BALANCE, moneyOf } from "@/lib/charging";
+import { LOW_BALANCE, moneyOf } from "@/lib/charging";
 import { db } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
@@ -13,11 +13,11 @@ import { getI18n } from "@/lib/i18n/server";
 import { withContact } from "@/components/contact";
 import { InSpace } from "@/components/shell/in-space";
 import { PageHeader } from "@/components/ui";
-import { cameBack, REFUND_DAYS, TOPUPS, topups } from "@/lib/topup";
+import { cameBack, REFUND_DAYS, showsBalance, TOPUPS, topups } from "@/lib/topup";
 import { addMoney, setMonthlyAlert } from "./actions";
 import { FollowPayment } from "./follow-payment";
 
-export async function generateMetadata() { return billing() ? { title: (await getI18n()).t("余额") } : {}; }
+export async function generateMetadata() { return showsBalance() ? { title: (await getI18n()).t("余额") } : {}; }
 export const dynamic = "force-dynamic";
 
 const KINDS: Record<Entry["kind"], string> = { topup: "充值@entry", charge: "AI 代写", refund: "退回", adjustment: "调整" };
@@ -28,9 +28,9 @@ function called(e: Entry): string {
   return e.kind === "adjustment" && e.micros > 0 ? "存入" : KINDS[e.kind];
 }
 
-/** The signed-in person's own balance, whichever space they are in, with every entry of the ledger. There is no such page while nothing is charged. */
+/** The signed-in person's own balance, whichever space they are in, with every entry of the ledger. There is no such page while nothing is charged and no money can be added. */
 export default async function Balance({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  if (!billing()) notFound();
+  if (!showsBalance()) notFound();
   const m = await requireMembership();
   const { before, alert, paid } = await searchParams;
   const { t, lang, fmtDate } = await getI18n();
@@ -69,7 +69,7 @@ export default async function Balance({ searchParams }: { searchParams: Promise<
           </section>
         )}
         <div className="mb-10 space-y-3 text-[14px] text-muted">
-          <p>{t("余额低于 {amount} 时，页面上会提醒，也会发一封邮件到 {email}。", { amount: dollars(LOW_BALANCE), email: m.user.email })}</p>
+          {money && <p>{t("余额低于 {amount} 时，页面上会提醒，也会发一封邮件到 {email}。", { amount: dollars(LOW_BALANCE), email: m.user.email })}</p>}
           <form action={setMonthlyAlert} className="space-y-2">
             <label htmlFor="monthly-alert" className="block">{t("本月花费超过这个数时，也发邮件提醒我（美元，留空就不提醒）")}</label>
             <div className="flex items-center gap-3">
