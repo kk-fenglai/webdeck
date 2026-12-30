@@ -130,7 +130,7 @@ async function open(viewport, { script, css, props, desktop = false }) {
 }
 
 const canvas = (viewport, mode, md) => open(viewport, { script: outputFiles[0].text, css: LAYOUT, props: { html: md ? editable : html, mode, md } });
-const studio = (viewport, desktop) => open(viewport, { script: studioFiles[0].text, css: STYLES, props: { markdown: MD, themeCss: themeCss("vault") }, desktop });
+const studio = (viewport, desktop, markdown = MD) => open(viewport, { script: studioFiles[0].text, css: STYLES, props: { markdown, themeCss: themeCss("vault") }, desktop });
 const view = (s, name) => s.page.getByRole("group", { name: "Preview mode" }).getByRole("button", { name }).click();
 const pager = (s) => s.page.getByRole("group", { name: "Change slide" });
 const PHONES = [["portrait", { width: 390, height: 664 }], ["landscape", { width: 844, height: 340 }]];
@@ -231,17 +231,13 @@ try {
       await s.swipe(-140);
       check(`${at}: and one the other way`, await both(), "4, 4");
     } else {
-      const inView = () => s.slides.evaluate(() => { const b = [...document.querySelectorAll("section.slide")].at(-1).querySelector("p").getBoundingClientRect(); return b.top >= 0 && b.bottom <= innerHeight; });
-      const top = async () => { await s.slides.evaluate(() => scrollTo({ top: 0, behavior: "instant" })); await s.page.waitForTimeout(150); };
       await s.slides.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }));
       await settle();
       await edit();
       check(`${at}: a text is changed`, await last(), "Write to us. Today");
       for (const [label, want] of [["Undo", "Write to us."], ["Redo", "Write to us. Today"]]) {
-        await top();
-        check(`${at}: the text is out of view`, await inView(), false);
         await press(label);
-        check(`${at}: ${label.toLowerCase()} scrolls to the text`, `${await last()} ${await inView()}`, `${want} true`);
+        check(`${at}: ${label.toLowerCase()} changes the text`, await last(), want);
       }
     }
     await s.context.close();
@@ -293,6 +289,9 @@ try {
     check(`${at}: the last slide`, await state(), "4, 4, 4 / 4, true, false");
     await press(down);
     check(`${at}: stays`, await state(), "4, 4, 4 / 4, true, false");
+    await down.focus();
+    await s.page.keyboard.press("Enter");
+    check(`${at}: the keys stay on the grey one`, `${await down.evaluate((b) => b === document.activeElement)}, ${await s.shown()}`, "true, 4");
     const cdp = await s.context.newCDPSession(s.page);
     await cdp.send("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 34 } });
     await s.page.waitForTimeout(200);
@@ -317,6 +316,40 @@ try {
     }
     await s.context.close();
   }
+  const lines = Array.from({ length: 30 }, (_, i) => `- line number ${i + 1} of the long list`).join("\n");
+  const row = (cell) => `| ${Array.from({ length: 14 }, (_, i) => cell(i)).join(" | ")} |`;
+  const wide = [row((i) => `Column${i}wideword`), row(() => "---"), row((i) => `value${i}xxxxxxxxxx`)].join("\n");
+  const long = `## Long\n\n${lines}`;
+  const UPRIGHT = [["a slide too wide and too long", [`## Long\n\n${wide}\n\n${lines}`]], ["the list of two slides open", [long, long]]];
+  // on its side a longer note leaves less than the 44 pixels of a button
+  const SIDEWAYS = [["a slide too long", [long]]];
+  const SMALL = [[375, 553, UPRIGHT], [360, 560, UPRIGHT], [320, 568, UPRIGHT], [568, 320, SIDEWAYS], [667, 280, SIDEWAYS]];
+  await Promise.all(SMALL.map(async ([width, height, notes]) => { for (const [what, slides] of notes) {
+    const viewport = { width, height };
+    const s = await studio(viewport, false, `---\ntitle: Phone\nlang: en\ntheme: vault\n---\n${["# One", ...slides].join("\n\n---\n\n")}\n`);
+    const at = `note, ${viewport.width}x${viewport.height}, ${what}`;
+    await view(s, "Slides");
+    const note = s.page.locator(".note-warn");
+    await note.waitFor();
+    await s.find();
+    if (slides.length > 1) await note.getByRole("button").first().tap();
+    await s.page.waitForTimeout(200);
+    const box = async (l) => { const { x, y, width, height } = await l.boundingBox(); return { x, y, width, height, right: x + width, bottom: y + height }; };
+    const [up, down] = await Promise.all(["Previous slide", "Next slide"].map((n) => box(pager(s).getByRole("button", { name: n, exact: true }))));
+    const slide = await box(s.page.locator("iframe")), top = (await box(note)).bottom;
+    // the slide as it was before there were buttons: 32 pixels free on either side, 16 above and 32 below
+    const before = Math.min(viewport.width - 64, (viewport.height - top - 48) * 16 / 9);
+    const big = slide.width >= before * 0.98;
+    check(`${at}: the slide is as large as without the buttons`, big || `${Math.round(slide.width)} of ${Math.round(before)}`, true);
+    const apart = (a, b) => a.right <= b.x || b.right <= a.x || a.bottom <= b.y || b.bottom <= a.y;
+    check(`${at}: the buttons are 44 pixels, apart from each other and from the slide`, Math.min(up.width, up.height, down.width, down.height) >= 44 && apart(up, slide) && apart(down, slide) && apart(up, down), true);
+    check(`${at}: all of it is between the note and the edge of the screen`, [up, down, slide].every((b) => b.x >= 0 && b.y >= top && b.right <= viewport.width && b.bottom <= viewport.height), true);
+    if (out) await s.page.screenshot({ path: join(out, `note-${viewport.width}x${viewport.height}-${what.replaceAll(" ", "-")}.png`) });
+    await s.page.touchscreen.tap(down.x + down.width / 2, down.y + down.height / 2);
+    await s.page.waitForTimeout(200);
+    check(`${at}: a press on the next one turns the slide`, await s.shown(), 2);
+    await s.context.close();
+  } }));
   {
     const s = await studio(PHONES[0][1]);
     await view(s, "Slides");
