@@ -81,12 +81,12 @@ export function coverTitle(markdown: string): string | null {
 }
 
 /**
- * The name of a project nobody named, once its own title is `own` (null: it has none). `messages` are the requests made for
- * it, oldest first. A title they ask for is its name, and only a later one they ask for replaces it, once the project has it.
+ * The name of a project nobody named, once its own title is `own` (null: it has none, and the name stays). `messages` are
+ * the requests made for it, oldest first. A title they ask for may be that of one page or table, so it names the project only
+ * once its own title is the same. From then on only a later one they ask for replaces it, in the same way.
  */
 export function followTitle(current: string, own: string | null, messages: string[]): string {
   const asked = messages.map(askedTitle).filter((t) => t !== null);
-  const last = asked.at(-1) ?? null;
-  if (last !== null && asked.includes(current)) return own === last ? last : current;
-  return last ?? own ?? current;
+  if (asked.includes(current) && own !== asked.at(-1)) return current;
+  return own ?? current;
 }

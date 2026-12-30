@@ -177,6 +177,14 @@ const OF_A_PART: [Kind, string, string][] = [
 /** What the AI answers when it leaves the cover alone and puts `part` further down. */
 const withPart = (kind: Kind, cover: string, part: string) =>
   kind === "slides" ? ANSWER.slides(cover).replace("</slide>", `</slide>\n<slide>\n# ${part}\n</slide>`) : ANSWER.page(cover).replace("</body>", `<h2>${part}</h2></body>`);
+const PART = "最后加一页，标题叫「联系我们」";
+/** The AI answers with a project that has that part, and no title of its own yet. */
+async function untitled(kind: Kind, id: string, message: string) {
+  const answer = kind === "slides" ? withPart(kind, "[[待确认：公司名]]", "联系我们") : withPart(kind, "x", "联系我们").replace("<title>x</title>", "");
+  await turn(kind, id, { answer, message });
+  const own = kind === "slides" ? coverTitle((await read(id)).markdown) : documentTitle((await versions(id)).at(-1)!.html);
+  assert.equal(own, null, "the AI's text has no title");
+}
 for (const [kind, said, part] of OF_A_PART) {
   test(`${kind}: the project goes on following its cover after "${said}"`, async () => {
     const id = await made(kind, provisionalTitle(SAID), true);
@@ -190,6 +198,29 @@ for (const [kind, said, part] of OF_A_PART) {
 }
 
 for (const kind of ["slides", "page"] as const) {
+  test(`${kind}: a cover without a title leaves the name as it is, whatever a new part is called, until it has one`, async () => {
+    for (const before of [null, "保温杯报价"]) {
+      const id = await made(kind, provisionalTitle(SAID), true);
+      if (before) await writes(kind, id, before);
+      await untitled(kind, id, SAID);
+      await untitled(kind, id, PART);
+      assert.equal(await name(id), before ?? SAID);
+      await writes(kind, id, "餐桌报价", "精简一下");
+      assert.equal(await name(id), "餐桌报价");
+    }
+  });
+
+  test(`${kind}: a name a person gave stays through requests for a title, with and without one on the cover`, async () => {
+    const said = "给客户做一份报价，标题叫「保温杯报价」";
+    const id = await made(kind, provisionalTitle(said), true);
+    await renames(kind, id, "给 Müller 的报价");
+    await writes(kind, id, "保温杯报价", said);
+    await turn(kind, id, { answer: withPart(kind, "保温杯报价", "联系我们"), message: PART });
+    await untitled(kind, id, PART);
+    await writes(kind, id, "春季新品", "标题改成「春季新品」");
+    assert.equal(await name(id), "给 Müller 的报价");
+  });
+
   test(`${kind}: a title asked for the whole project becomes its name, and stays`, async () => {
     const id = await made(kind, provisionalTitle(SAID), true);
     await writes(kind, id, "保温杯报价");
@@ -211,6 +242,17 @@ test("a title asked for on another slide than the cover is not the project's nam
   assert.equal(await name(id), "餐桌报价");
   await turn("slides", id, { answer: ANSWER.slides("春季新品"), message: "标题改成「春季新品」", slideIndex: 0 });
   assert.equal(await name(id), "春季新品", "asked for on the cover, it is");
+});
+
+test("a title asked for on another slide does not keep the project from following its cover, also when it is the project's name or the cover's next one", async () => {
+  for (const [asked, covers] of [["保温杯报价", ["餐桌报价"]], ["产品参数", ["产品参数", "餐桌报价"]]] as const) {
+    const id = await made("slides", provisionalTitle(SAID), true);
+    await writes("slides", id, "保温杯报价");
+    await types(id, "# 保温杯报价\n\n---\n\n# 参数\n");
+    await turn("slides", id, { answer: ANSWER.slides(asked), message: `标题改成「${asked}」`, slideIndex: 1 });
+    assert.equal(await name(id), "保温杯报价");
+    for (const cover of covers) { await types(id, `# ${cover}\n`); assert.equal(await name(id), cover); }
+  }
 });
 
 test("typing another cover changes a name nobody chose, and no other", async () => {

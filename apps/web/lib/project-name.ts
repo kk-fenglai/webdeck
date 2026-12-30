@@ -31,8 +31,8 @@ export async function nameByPerson(tx: Tx, id: string, title: string): Promise<v
 }
 
 /**
- * Renames a project nobody named after its own title (null: it has none), or after the one asked for in its conversation,
- * for the whole project or its cover: a title asked for on another slide is that slide's.
+ * Renames a project nobody named after its own title (null: it has none). One asked for in its conversation, for the whole
+ * project or its cover, is kept once the project has it: a title asked for on another slide is that slide's.
  * Returns the name it has then. `deck` must have been read under a row lock in `tx`: a person's new name waits for it or is in it.
  */
 export async function followOwnTitle(tx: Tx, deck: Named, own: string | null): Promise<string> {

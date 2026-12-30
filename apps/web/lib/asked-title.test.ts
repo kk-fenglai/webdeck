@@ -64,8 +64,11 @@ test("asking for another title later renames the page when its cover takes that 
   assert.equal(followCover("夏季新品", "# 春季新品", said), "夏季新品", "an earlier cover asks for nothing");
 });
 
-test("a title asked for after the page was named from its opening words becomes its name", () => {
-  assert.equal(followCover("给德国客户做报价", "# 橱柜方案 2026", ["给德国客户做报价", "标题叫春季新品"]), "春季新品");
+test("a title asked for after the page was named from its opening words becomes its name once its cover takes it", () => {
+  const said = ["给德国客户做报价", "标题叫春季新品"];
+  assert.equal(followCover("给德国客户做报价", "# 橱柜方案 2026", said), "橱柜方案 2026");
+  assert.equal(followCover("给德国客户做报价", "no heading", said), "给德国客户做报价");
+  assert.equal(followCover("给德国客户做报价", "# 春季新品", said), "春季新品");
 });
 
 test("opening words are not cut inside a word or an emoji", () => {
