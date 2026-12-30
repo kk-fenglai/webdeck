@@ -99,10 +99,13 @@ export function DeckPreview({ html, mode, onSlideClick, current, viewOnly = fals
     const undone = edit.reveal && edit.reveal !== revealed.current;
     const took = page.text !== undefined && edited.current?.take(page.text, edit.source, html);
     if (took === "taken") {
+      // A phone can keep the caret in a block scrolled off screen when the undo button is tapped.
+      const win = shownFrame()?.contentWindow;
+      if (undone && edit.reveal && page.mode === "web" && window.innerWidth < 1024 && win) bringIntoView(win, edit.reveal);
       revealed.current = edit.reveal;
       setPages({ page: { ...page, text: edit.source }, next: null });
     } else if (undone && took === "elsewhere") setPages({ page, next: { id: page.id + 1, html, mode, look: edit.look, text: edit.source, over: true } });
-  }, [edit, busy, page, next, ahead, other, html, mode]);
+  }, [edit, busy, page, next, ahead, other, html, mode, shownFrame]);
 
   const fit = useRef(onFit);
   const resting = useRef<ReturnType<typeof setTimeout>>(undefined);

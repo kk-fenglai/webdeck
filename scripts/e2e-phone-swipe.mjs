@@ -28,7 +28,7 @@ const { outputFiles } = await bundle({
       function Studio({ html, mode, md }) {
         const [current, setCurrent] = useState(null);
         const [source, onSource] = useState(md);
-        const edit = md && { source, onSource, locked: false, undo: () => false, redo: () => false, save: () => {} };
+        const edit = md && { source, latest: source, look: "fixture", onSource, busy() {}, locked: false, replacing: false, undo: () => false, redo: () => false, save: () => {} };
         window.selected = current;
         window.select = setCurrent;
         return <Canvas html={html} mode={mode} onMode={() => {}} current={current} total={4} onSelect={setCurrent} edit={edit} />;
@@ -195,7 +195,7 @@ try {
     const s = await studio(viewport);
     const at = `studio, ${name}, ${mode === "web" ? "web page" : "slides"}`;
     // the preview is loaded again after undo and redo, a moment later
-    const settle = async () => { await s.page.waitForTimeout(700); await s.slides.waitForFunction(() => !!window.webdeck); };
+    const settle = async () => { await s.page.waitForTimeout(700); await s.find(); };
     const picked = () => s.page.evaluate(() => [...document.querySelectorAll("aside nav button")].findIndex((b) => b.getAttribute("aria-current") === "true") + 1);
     const both = async () => `${await s.shown()}, ${await picked()}`;
     const last = () => s.slides.evaluate(() => [...document.querySelectorAll("section.slide")].at(-1).querySelector("p").textContent);
@@ -309,7 +309,7 @@ try {
       for (const [label, want] of [["Undo", "Write to us."], ["Redo", "Write to us. Today"]]) {
         await s.page.getByRole("button", { name: label, exact: true }).tap();
         await s.page.waitForTimeout(700);
-        await s.slides.waitForFunction(() => !!window.webdeck);
+        await s.find();
         check(`${at}: ${label.toLowerCase()} shows its slide`, `${await s.slides.evaluate(() => [...document.querySelectorAll("section.slide")].at(-1).querySelector("p").textContent)} ${await state()}`, `${want} 4, 4, 4 / 4, true, false`);
         await press(up);
         check(`${at}: previous after ${label.toLowerCase()}`, await state(), "3, 3, 3 / 4, true, true");
