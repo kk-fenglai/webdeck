@@ -19,10 +19,10 @@ export function safeNext(v: unknown): string {
 
 /** Auth.js expands a relative callback to an absolute URL. Trust only the configured site. */
 export function safeCallback(v: unknown, site: string): string {
-  if (typeof v !== "string") return HOME;
+  if (typeof v !== "string" || /[\\\s]/.test(v)) return HOME;
   if (v.startsWith("/")) return safeNext(v);
   try {
-    if (!/^https?:\/\/[^/]/i.test(v) || /[\\\s]/.test(v)) return HOME;
+    if (!/^https?:\/\/[^/]/i.test(v)) return HOME;
     const url = new URL(v);
     if (url.origin !== new URL(site).origin || url.username || url.password) return HOME;
     return safeNext(url.pathname + url.search + url.hash);

@@ -288,7 +288,11 @@ test("Auth.js absolute callback keeps the invitation in all three forms unless n
   const { to } = await browser.visit(new URL("/api/auth/signin?" + new URLSearchParams({ callbackUrl: path }), SITE));
   const callbackUrl = read(to).get("callbackUrl");
   assert.equal(callbackUrl, SITE + path);
-  for (const [params, expected] of [[{ callbackUrl }, path], [{ callbackUrl, next: "/pages/7" }, "/pages/7"]] as const) {
+  for (const [params, expected] of [
+    [{ callbackUrl }, path],
+    [{ callbackUrl, next: "/pages/7" }, "/pages/7"],
+    [{ callbackUrl: "/bad path", next: "/pages/a b" }, "/pages/a%20b"],
+  ] as const) {
     const { html } = await browser.page("login", params);
     assert.deepEqual(Array.from(html.matchAll(/name="next" value="([^"]*)"/g), m => m[1]), Array(3).fill(expected));
   }
