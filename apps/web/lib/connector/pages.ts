@@ -16,7 +16,6 @@ import { acquireLock, lockState, releaseLock } from "@/lib/pages/lock";
 import { UserError } from "@/lib/errors";
 import { translate } from "@/lib/i18n/core";
 import { langLabel } from "@/lib/langs";
-import { projectHref } from "@/lib/projects";
 import { isRunning } from "@/lib/slides/running";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
 import { internalColumnsOf } from "@/lib/slides/internal-choice";
@@ -25,6 +24,7 @@ import { loadDeckData } from "@/lib/slides/store";
 import { assembleMarkdown, reportSlides } from "@/lib/slides/turn";
 import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
 import { contentLang, firstLang, htmlLang, langCode, pageText, slidesText } from "@/lib/content-lang";
+import { studioUrl } from "@/lib/studio-url";
 import { appUrl, shareUrl } from "@/lib/urls";
 import { ConnectorError, contentProblem, freePageHtml, mergeData, type ChartInput, type ValueInput } from "./content";
 import { GENERATION_START, INTERRUPTED, turnState, type TurnState } from "./limits";
@@ -40,7 +40,6 @@ const noticesOf = (text: string) => {
 };
 
 const VERSION_NOTE = "来自 Claude";
-export const studioUrl = (deck: { id: string; kind: DeckKind }) => appUrl(projectHref(deck));
 /** Where a person sees and adds money. */
 export const balanceUrl = () => appUrl("/settings/balance");
 const revisionOf = (deck: { updatedAt: Date }) => deck.updatedAt.toISOString();

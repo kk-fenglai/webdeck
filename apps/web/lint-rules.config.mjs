@@ -1,4 +1,4 @@
-// The app's own rules: one way to the server log, one place for a visitor's address, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides, one of a project's name, one undo record that knows whose each change is, dates in the viewer's time zone, one name for the product, one answer to who a page is from, one answer to whether the AI can be used. eslint.config.mjs includes them, and `npm run lint:rules` runs them
+// The app's own rules: one way to the server log, one place for a visitor's address, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides, one of a project's name, one undo record that knows whose each change is, dates in the viewer's time zone, one name for the product, one answer to who a page is from, one answer to whether the AI can be used, links to a studio that sign in first. eslint.config.mjs includes them, and `npm run lint:rules` runs them
 // alone before every build, where nothing in a file can switch them off (--no-inline-config).
 import { dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -480,7 +480,54 @@ const senderHasOnePlace = {
   rules: { "webdeck-sender/one-sender": "error" },
 };
 
-export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, undoKnowsWhose, datesInViewersZone, productHasOneName, senderHasOnePlace, aiStateHasOnePlace, visitorsAddressHasOnePlace, wordsStayApart];
+const studioMessage = "Link to a studio from outside the site with studioUrl from @/lib/studio-url: it goes through sign-in. At the studio's own address an owner who is not signed in is taken for a customer, sent to the public page and counted as a visit.";
+const STUDIO_PATH = /^\/(?:slides|pages)(?:\/|$)/;
+const STUDIO_FOLDER = /^(?:slides|pages)$/;
+
+const studioLinks = {
+  create(context) {
+    const { sourceCode } = context;
+    const refuse = (node) => context.report({ node, message: studioMessage });
+    /** Whether `is` holds for a node an expression is put together from; what loginUrl was given is not looked at. */
+    const has = (node, is, seen = new Set()) => {
+      if (!node || seen.has(node)) return false;
+      seen.add(node);
+      if (node.type === "CallExpression" && node.callee.name === "loginUrl") return false;
+      if (is(node)) return true;
+      if (node.type === "Identifier") {
+        let scope = sourceCode.getScope(node);
+        while (scope && !scope.set.has(node.name)) scope = scope.upper;
+        return !!scope?.set.get(node.name).defs.some((d) => d.type === "Variable" && d.node.id.type === "Identifier" && has(d.node.init, is, seen));
+      }
+      const inside = { CallExpression: ["callee", "arguments"], NewExpression: ["arguments"], MemberExpression: ["object"], TemplateLiteral: ["expressions"], BinaryExpression: ["left", "right"], LogicalExpression: ["left", "right"], ConditionalExpression: ["consequent", "alternate"], TSAsExpression: ["expression"], TSNonNullExpression: ["expression"], TSSatisfiesExpression: ["expression"] }[node.type] ?? [];
+      return inside.some((key) => [node[key]].flat().some((n) => has(n, is, seen)));
+    };
+    const isFolder = (node) => STUDIO_FOLDER.test(text(node) ?? "");
+    const isStudio = (node) => (node.type === "CallExpression" && node.callee.name === "projectHref") || STUDIO_PATH.test(text(node) ?? "")
+      || (node.type === "TemplateLiteral" && text(node) === "/" && has(node.expressions[0], isFolder));
+    const isSite = (node) => node.type === "CallExpression" && node.callee.name === "appUrl";
+    return {
+      "CallExpression[callee.name='appUrl']": (node) => { if (has(node.arguments[0], isStudio)) refuse(node); },
+      "NewExpression[callee.name='URL']": (node) => { if (has(node.arguments[1], isSite) && has(node.arguments[0], isStudio)) refuse(node); },
+      // an address put together by hand: the site, then the path
+      TemplateLiteral(node) {
+        if (node.expressions.some((e, i) => STUDIO_PATH.test(node.quasis[i + 1].value.cooked) || (has(e, isSite) && node.expressions.slice(i + 1).some((n) => has(n, isStudio))))) refuse(node);
+      },
+      "BinaryExpression[operator='+']": (node) => { if (STUDIO_PATH.test(text(node.right) ?? "") || (has(node.left, isSite) && has(node.right, isStudio))) refuse(node); },
+    };
+  },
+};
+
+const studioLinksSignIn = {
+  name: "webdeck/studio-links",
+  files: oneLog.files,
+  // scripts/ and tests for the reason above
+  ignores: ["scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-studio": { rules: { "studio-links": studioLinks } } },
+  rules: { "webdeck-studio/studio-links": "error" },
+};
+
+export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, undoKnowsWhose, datesInViewersZone, productHasOneName, senderHasOnePlace, aiStateHasOnePlace, visitorsAddressHasOnePlace, wordsStayApart, studioLinksSignIn];
 
 const lintRules = [
   { ignores: [".next/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },
