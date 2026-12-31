@@ -26,9 +26,19 @@ test("the ways to write a deck's Markdown past writeDraft are refused, with what
 });
 
 test("writing anything else about a deck passes, and so does writeDraft's own file", async () => {
-  assert.equal(await told("export const a = (db, title, on) => db.update(decks).set({ title, updatedAt: new Date(), ...(on ? { theme: \"vault\" } : {}) }).where(1);"), "");
+  assert.equal(await told("export const a = (db, title, on) => db.update(decks).set({ customerName: title, updatedAt: new Date(), ...(on ? { theme: \"vault\" } : {}) }).where(1);"), "");
   assert.equal(await told("export const a = (db, set) => db.update(publications).set(set);"), "");
   assert.equal(await told("export const a = (db, set) => db.update(decks).set(set);", "lib/slides/draft.ts"), "");
+});
+
+test("a project's name is written only where it is known who gave it", async () => {
+  for (const code of [
+    "export const a = (db, title) => db.update(decks).set({ title }).where(1);",
+    "export const a = (db, on, title) => db.update(decks).set({ theme: \"vault\", ...(on ? { title } : {}) });",
+  ]) {
+    assert.ok((await told(code)).includes("nameByPerson"), code);
+    assert.equal(await told(code, "lib/project-name.ts"), "");
+  }
 });
 
 test("the ways to replace a draft without keeping it first are refused, with what to use", async () => {

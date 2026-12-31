@@ -1,14 +1,13 @@
 import { isDeepStrictEqual } from "node:util";
-import { revalidatePath } from "next/cache";
 import { and, desc, eq, ne, notInArray } from "drizzle-orm";
 import { buildDeck, esc, readerData, type Audience, type DeckData } from "@webdeck/deck";
 import { themeCss } from "@webdeck/deck/theme-css";
 import { senderOf } from "@/lib/author";
 import { db, withTransaction, type Db, type Tx } from "@/lib/db";
 import { contentLang, pageText, slidesLang, slidesText } from "@/lib/content-lang";
-import { followTitle } from "@/lib/first-turn";
+import { followOwnTitle, showNewName } from "@/lib/project-name";
 import { decks, deckMessages, deckSources, deckVersions, publications, orgs, deckTranslations, publicationLangs, knowledgeFiles } from "@/lib/db/schema";
-import { logFailure, UserError } from "@/lib/errors";
+import { UserError } from "@/lib/errors";
 import { shortSlug } from "@/lib/ids";
 import { hashPassword } from "@/lib/crypto";
 import { shareUrl } from "@/lib/urls";
@@ -169,27 +168,22 @@ export async function savePageText(deckId: string, userId: string, change: Chang
 /**
  * Saves a free page's HTML source as its next version, with the assistant's reply and its notices when there is one, in one transaction.
  * The deck row is locked first, so two saves cannot take the same version number, and the save fails with page.stale
- * unless the page is still at `base`, the version the turn started from (null for a first draft). A page still named after a
- * message to the AI, or after its last version's <title>, takes the document's <title> as its name (followTitle). `lang` is the language its writer named.
+ * unless the page is still at `base`, the version the turn started from (null for a first draft). A page nobody
+ * named takes the document's <title> as its name (followOwnTitle). `lang` is the language its writer named.
  */
 export async function createPageVersion(deck: Deck, html: string, userId: string, note: string, base: string | null, reply?: { text: string; notices: string[] }, lang?: string | null, pay?: (tx: Tx) => Promise<unknown>): Promise<{ versionId: string; version: number }> {
   const { saved, renamed } = await withTransaction(async (tx) => {
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
     if (!fresh) throw new UserError(msg("page.missing"));
     if (fresh.currentVersionId !== base) throw new UserError(msg("page.stale"));
-    const [before] = base ? await tx.select({ html: deckVersions.html }).from(deckVersions).where(eq(deckVersions.id, base)).limit(1) : [];
-    const said = await tx.select({ content: deckMessages.content }).from(deckMessages).where(and(eq(deckMessages.deckId, deck.id), eq(deckMessages.role, "user"))).orderBy(deckMessages.createdAt);
-    const title = followTitle(fresh.title, before ? documentTitle(before.html) : null, documentTitle(html), said.map((s) => s.content));
+    const title = await followOwnTitle(tx, fresh, documentTitle(html));
     const version = await nextVersion(tx, deck.id);
-    const saved = await addPageVersion(tx, fresh, { version, html, title: title ?? fresh.title, note, userId, lang });
+    const saved = await addPageVersion(tx, fresh, { version, html, title, note, userId, lang });
     if (reply) await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: reply.text, notices: reply.notices.length ? reply.notices : null });
     await pay?.(tx);
-    return { saved, renamed: !!title };
+    return { saved, renamed: title !== fresh.title };
   });
-  // the version is committed: a failed cache refresh must not report the turn as unsaved
-  if (renamed) {
-    try { revalidatePath("/home"); } catch (e) { logFailure("revalidate after page rename", e); }
-  }
+  if (renamed) showNewName();
   return saved;
 }
 

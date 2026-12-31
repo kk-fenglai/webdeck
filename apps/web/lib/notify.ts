@@ -6,7 +6,8 @@ import { visitNumber } from "@/lib/analytics";
 import { sendEmail, type SendEnds } from "@/lib/email";
 import { logFailure, withCode } from "@/lib/errors";
 import { mailHtml, mailLink, oneLine, robotLink, robotText } from "@/lib/markup";
-import { appUrl } from "@/lib/urls";
+import type { DeckKind } from "@/lib/kinds";
+import { studioUrl } from "@/lib/studio-url";
 import { postRobot, robotAddress, robotTarget, WRONG_ADDRESS } from "@/lib/webhook";
 
 export type NotifyKind = "first_open" | "repeat_open" | "click";
@@ -144,7 +145,7 @@ export async function notifyVisit(opts: { publicationId: string; visitId: string
 /** The words and link of one alert; each kind's analytics live in its own studio. */
 export function visitAlert(o: {
   kind: NotifyKind; action?: string;
-  deck: { id: string; kind: string; title: string; customerName: string | null };
+  deck: { id: string; kind: DeckKind; title: string; customerName: string | null };
   visit: { country: string | null; city: string | null; device: string | null; source: string | null };
   visitor: { email: string | null };
   /** Which open of this device the visit is. */
@@ -169,7 +170,7 @@ export function visitAlert(o: {
   ].filter((l): l is string => l !== null);
   return {
     headline, lines,
-    link: appUrl(`/${page ? "pages" : "slides"}/${deck.id}?tab=analytics`),
+    link: studioUrl(deck, "?tab=analytics"),
     linkLabel: page ? "查看阅读情况" : "查看每页停留",
   };
 }

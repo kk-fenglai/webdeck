@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { ERRORS, errorInUrl, errorQuery, msg, packMessage, readMessage, sentence, storedMessage, type ErrorCode, type Message } from "./errors";
+import { ERRORS, errorInUrl, errorQuery, msg, packMessage, readMessage, sentence, sentenceParts, storedMessage, type ErrorCode, type Message } from "./errors";
 
 const HAN = /[㐀-鿿，。；：（）「」]/;
 const UNKNOWN = msg("unknown");
@@ -81,4 +81,18 @@ test("only errorQuery() puts an error in an address", () => {
   // Sign-in has its own fixed words there; the dashboard ignores `error=admin`.
   const own = /^(app\/\(auth\)\/|lib\/auth\.ts$|lib\/i18n\/errors\.ts$)/;
   assert.deepEqual(sources.filter(({ f }) => !own.test(f)).flatMap(({ f, src }) => [...src.matchAll(/[?&]error=(?!admin")[^\n]{0,40}/g)].map(([s]) => `${f}: ${s}`)), []);
+});
+
+test("the reason for a low balance has its two links on the site, and reads as plain words everywhere else", () => {
+  for (const lang of ["zh", "en"] as const) {
+    const links = sentenceParts(lang, msg("balance.low")).filter((p) => p.href);
+    assert.deepEqual(links.map((p) => p.href), ["/settings/balance", "/pages/import"]);
+    assert.ok(links.every((p) => p.words.trim() === p.words && p.words));
+    assert.doesNotMatch(sentence(lang, msg("balance.low")), /[[\]()]|\/(settings|pages)/);
+  }
+});
+
+test("nobody else can put a link into a reason: only what is written in the list is one", () => {
+  const m = msg("ai.asked", { reply: "see [your balance](/settings/balance)" });
+  assert.deepEqual(sentenceParts("en", m), [{ words: "The AI did not write the page. It answered instead: see [your balance](/settings/balance)" }]);
 });

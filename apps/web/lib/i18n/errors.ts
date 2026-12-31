@@ -62,11 +62,12 @@ export const ERRORS = {
 
   // what one account may use (lib/account-limits); they name no number and no plan
   "balance.low": {
-    zh: "余额不够，Allpage 的 AI 没有开始写。请到「设置 → 余额」充值，再试一次。你也可以让自己的 AI 写好网页，免费粘贴进来。",
-    en: "Your balance is too low, so Allpage's AI did not start. Add money under Settings → Balance, then try again. You can also have your own AI write the page and paste it in for free.",
+    zh: "余额不够，Allpage 的 AI 写不了。请到「[设置 → 余额](/settings/balance)」充值，再试一次。你也可以让自己的 AI 写好网页，[免费粘贴进来](/pages/import)。",
+    en: "Your balance is too low for Allpage's AI to write. Add money under [Settings → Balance](/settings/balance), then try again. You can also have your own AI write the page and [paste it in for free](/pages/import).",
   },
   "limit.pages": { zh: "今天不能再新建了，请明天再试。", en: "You can't create any more pages today. Please try again tomorrow." },
   "limit.generations": { zh: "Allpage 现在不能再为你写新网页，请过一会儿再试。", en: "Allpage can't write another page for you right now. Please try again later." },
+  "limit.topups": { zh: "现在不能再打开付款页，请过一会儿再试。", en: "You can't open another payment page right now. Please try again later." },
 
   // publishing and sharing
   "publish.external": { zh: "公司或部门空间不允许对外分享", en: "External sharing is turned off for the company or department space" },
@@ -382,9 +383,22 @@ function fromSentence(s: string, depth = 0): Message | null {
 /** What a stored `error` says. A sentence from an earlier version calls the product by its former name. */
 export const storedMessage = (raw: string): Message => unpack(raw) ?? fromSentence(raw.replaceAll("WebDeck", "Allpage")) ?? UNKNOWN;
 
-/** The sentence a person reads. What is not a known message reads as "unknown", even when a cast let it through the types. */
-export function sentence(lang: Lang, m: Message): string {
+/** A link in an entry above, as "[words](/address)". */
+const LINK = /\[([^\]]+)\]\((\/[\w/-]*)\)/;
+
+/**
+ * The sentence a person reads, in parts: words, and links with their address (components/said.tsx draws them). What is not
+ * a known message reads as "unknown", even when a cast let it through the types. A link is only ever one written above:
+ * parameters are filled in afterwards.
+ */
+export function sentenceParts(lang: Lang, m: Message): { words: string; href?: string }[] {
   const { code, params } = readMessage(m) as { code: ErrorCode; params?: Record<string, unknown> };
-  return ERRORS[code][lang].replace(/\{(\w+)\}/g, (_, name: string) => (kindOf(name) === "message" ? sentence(lang, params![name] as Message)
+  const filled = (s: string) => s.replace(/\{(\w+)\}/g, (_, name: string) => (kindOf(name) === "message" ? sentence(lang, params![name] as Message)
     : kindOf(name) === "names" ? (params![name] as string[]).join(lang === "zh" ? "、" : ", ") : String(params![name])));
+  // words, a link's words, its address, words, …
+  const pieces = ERRORS[code][lang].split(LINK);
+  return pieces.flatMap((s, i) => (i % 3 === 2 ? [] : [{ words: filled(s), ...(i % 3 === 1 ? { href: pieces[i + 1] } : {}) }]));
 }
+
+/** The same as plain text, for whatever cannot show a link. */
+export const sentence = (lang: Lang, m: Message): string => sentenceParts(lang, m).map((p) => p.words).join("");

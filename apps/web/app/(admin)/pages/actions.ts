@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { and, eq, isNull } from "drizzle-orm";
 import { parseTheme } from "@webdeck/deck";
 import { addDeck } from "@/lib/account-limits";
+import { whyNotStart } from "@/lib/charging";
 import { db, withTransaction } from "@/lib/db";
 import { decks, deckVersions, departments } from "@/lib/db/schema";
 import { requireProject, requireSpace } from "@/lib/tenant";
@@ -69,18 +70,21 @@ async function department(orgId: string, id: string) {
 
 /**
  * Starts an empty free page. Filed under a department it lives in that department's space; without one it belongs to
- * its author alone until shared. The AI writes its first version from the studio's first turn.
+ * its author alone until shared. `auto`: nobody chose the title. With `aiWrites` the AI writes its first version from
+ * the studio's first turn, and no page is made when the balance is too low for that.
  */
-export async function startPage(space: string, input: { title?: string; departmentId?: string | null }): Promise<{ id: string } | { error: Message }> {
+export async function startPage(space: string, input: { title?: string; auto?: boolean; departmentId?: string | null; aiWrites?: boolean }): Promise<{ id: string } | { error: Message }> {
   const m = await requireSpace(space);
   const title = String(input.title ?? "").trim().slice(0, 120);
   if (!title) return { error: msg("project.name") };
   const departmentId = input.departmentId ? String(input.departmentId) : null;
   if (departmentId && !(await department(m.org.id, departmentId))) return { error: msg("department.missing") };
+  const low = input.aiWrites ? await whyNotStart(m.user.id, false) : null;
+  if (low) return { error: low };
   const made = await attempt(() => withTransaction((tx) => addDeck(tx, {
     orgId: m.org.id, ownerId: m.user.id, kind: "page", departmentId, title,
     lang: pageLang(title), theme: parseTheme(m.org.settings.defaultTheme), markdown: "",
-  })));
+  }, { auto: input.auto === true })));
   if (!made.ok) return { error: made.error };
   revalidatePath("/home");
   return { id: made.value.id };
@@ -92,10 +96,11 @@ export async function importPage(space: string, input: { html: string; fileName?
   const html = String(input.html ?? "");
   const problem = finishedPageProblem(html);
   if (problem) return { error: problem };
-  const title = documentTitle(html) ?? (String(input.fileName ?? "").replace(/\.html?$/i, "").trim()
+  const own = documentTitle(html);
+  const title = own ?? (String(input.fileName ?? "").replace(/\.html?$/i, "").trim()
     || pageText(html).replace(/\s+/g, " ").trim().slice(0, 40) || translate(await getLang(), "自由页面"));
   try {
-    const { id } = await saveFinished(m, { kind: "page", title, html }, IMPORTED);
+    const { id } = await saveFinished(m, { kind: "page", title, html }, { note: IMPORTED, auto: own !== null });
     revalidatePath("/home");
     return { id };
   } catch (e) {

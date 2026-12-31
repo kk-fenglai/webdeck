@@ -11,6 +11,7 @@ import { I18nProvider } from "@/components/i18n";
 import { SlidesStudio, type StudioMessage } from "@/components/slides-studio";
 import { PageStudio } from "@/components/page-studio";
 import { markOf } from "./slides/draft";
+import type { Money } from "./receipt";
 import type { VersionRow } from "./slides/version-list";
 import type { Lang } from "./i18n/core";
 
@@ -78,7 +79,7 @@ const store = () => {
 };
 
 /** What the server has of the project; a test changes it as a colleague, or a turn, would. */
-export type Project = { markdown: string; changedAt: string; messages: StudioMessage[]; files: Record<string, string>; published: boolean; expired?: boolean; versionId: string | null; versions: VersionRow[]; data: object };
+export type Project = { markdown: string; changedAt: string; messages: StudioMessage[]; files: Record<string, string>; published: boolean; expired?: boolean; versionId: string | null; versions: VersionRow[]; data: object; money: Money | null; currentVersion: number | null };
 type Said = { event: string; data: unknown };
 /** The chat route's answer to one request: an error status, or the events of its stream. Never: the request is on its way. */
 export type Answer = { status: number; body?: unknown } | { events: Said[] } | "never" | "no connection";
@@ -88,7 +89,7 @@ export const ACCESS = { level: "manage", docDefaults: { watermark: false, downlo
 
 /** A browser tab at a project's address. `storage`: whether this browser lets a page keep anything. `screen`: another part of the site, read again at every reload, in place of the studio. */
 export async function openTab(kind: Kind, has: Partial<Project> = {}, { search = "", lang = "en" as Lang, me = "u1", storage = true, screen = null as (() => Promise<ReactNode>) | null } = {}) {
-  const project: Project = { markdown: "", changedAt: "2026-12-23T00:00:00.000Z", messages: [], files: {}, published: false, versionId: null, versions: [], data: { values: {}, charts: {} }, ...has };
+  const project: Project = { markdown: "", changedAt: "2026-12-23T00:00:00.000Z", messages: [], files: {}, published: false, versionId: null, versions: [], data: { values: {}, charts: {} }, money: null, currentVersion: null, ...has };
   const session = store(), local = store();
   const path = `/${kind === "slides" ? "slides" : "pages"}/d1`;
   const asked: string[] = [], alerts: string[] = [], requests: Record<string, unknown>[] = [], answers: (Answer | (() => Promise<Answer>))[] = [], replies: boolean[] = [], uploads: { done: () => void; fail: () => void }[] = [];
@@ -144,10 +145,10 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     if (key === propsOf) return props;
     propsOf = key;
     const canEdit = ["edit", "manage"].includes(ACCESS.level);
-    const common = { messages: [...project.messages], files: { ...project.files }, internal: {}, me, access: ACCESS, watermark: null, liveVersion: project.published && !project.expired ? 1 : null, initialQuery: Object.fromEntries(new URLSearchParams(entries[at].read)) };
+    const common = { messages: [...project.messages], files: { ...project.files }, internal: {}, me, money: project.money, access: ACCESS, watermark: null, liveVersion: project.published && !project.expired ? 1 : null, initialQuery: Object.fromEntries(new URLSearchParams(entries[at].read)) };
     props = kind === "slides"
       ? { ...common, deck: { id: "d1", space: "s", title: "报价", theme: "vault", lang: "zh-CN", period: "", departmentId: "dep", department: "", owner: "", submitted: false, customerName: "", customerCountry: "" },
-        markdown: project.markdown, mark: markOf(project.markdown), changedAt: project.changedAt, themeCss: "", data: project.data, people: {}, brand: {}, versions: project.versions, currentVersion: null,
+        markdown: project.markdown, mark: markOf(project.markdown), changedAt: project.changedAt, themeCss: "", data: project.data, people: {}, brand: {}, versions: project.versions, currentVersion: project.currentVersion,
         publication: project.published && canEdit ? { url: "https://allpage.example/p/abc", version: 1, outdated: false } : null, lock: { state: "free", versionId: null }, slots: canEdit ? { publish: "PUBLISH FORM", analytics: "READERS", languages: "LANGUAGES" } : null, error: null }
       : { ...common, deck: { id: "d1", space: "s", title: "报价", departmentId: null, department: "", owner: "" }, versions: [], published: project.published && canEdit ? { url: "https://allpage.example/p/abc", version: 1 } : null,
         lock: { state: "free", versionId: project.versionId }, slots: canEdit ? { publish: "PUBLISH FORM", analytics: "READERS", answers: "ANSWERS" } : null };
