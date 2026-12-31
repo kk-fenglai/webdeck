@@ -1,6 +1,6 @@
 # Allpage terms of use (draft)
 
-> **This is a draft and is not in force.** Anything marked `[[To be added: …]]` is not decided yet. Rules marked "**[Awaiting owner's approval]**" are proposals the operator has not agreed to. Features marked "**only after launch**" can't be used today.
+> **This is a draft and is not in force.** Anything marked `[[To be added: …]]` is not decided yet. Features marked "**only after launch**" can't be used today.
 >
 > Effective date: [[To be added: effective date]]
 
@@ -85,11 +85,11 @@ You may not use Allpage to:
 
 - You can get a refund within 14 days of adding money, counted from the day it reached your balance. If you write to us within those 14 days, you are in time, even if we deal with your request later. We keep the amount you have used and refund the rest. For example: you add $10 and use $3, and we refund $7. If you have used none of it, we refund all of it.
 - For refunds when the whole service ends, see section 10.
-- **[Awaiting owner's approval]** Money added first is spent first, and that includes money we gave you. For example: we give you $5, you add $10, and you then spend $3. That came out of the gift, so the $10 still counts as unused.
+- Money added first is spent first, and that includes money we gave you. For example: we give you $5, you add $10, and you then spend $3. That came out of the gift, so the $10 still counts as unused.
 - To ask for a refund, write to hello@zolzy.dev from your sign-in email.
 - Money we gave you can't be exchanged for cash.
 
-**[Awaiting owner's approval] When the balance does not cover a refund or a dispute.** If a bank takes a payment back or we refund it, your balance goes down by that amount. If the money has already been spent, the balance goes below zero. Money you add later covers this first. Until it is covered, Allpage's AI can't write for you. Writing with your own AI is not affected.
+**When the balance does not cover a refund or a dispute.** If a bank takes a payment back or we refund it, your balance goes down by that amount. If the money has already been spent, the balance goes below zero. Money you add later covers this first. Until it is covered, Allpage's AI can't write for you. Writing with your own AI is not affected.
 
 If you think you were charged wrongly, write to us. If we find a mistake, we will correct it.
 
@@ -100,10 +100,10 @@ If you think you were charged wrongly, write to us. If we find a mistake, we wil
 - We may add, change or remove features, and we may change AI models.
 - The service may be interrupted by maintenance, faults, or problems at companies we rely on. We don't promise that it is always available.
 - Keep your own copy of anything important. Slides and uploaded files can be downloaded. Free pages can't be downloaded today.
-- We will tell you at least 30 days before we raise prices. How we tell you: [[To be added: how we tell you]]
-- We will tell you before we cut back paid features: [[To be added: how many days before, and how]]
+- We will tell you at least 30 days before we raise prices, by email and with a notice on the site.
+- We will tell you at least 30 days before we cut back paid features, by email and with a notice on the site.
 - We will tell you 30 days before we end the whole service, so that you have time to save your content.
-- If we end the whole service, we will refund the money you added and have not used. The 14-day limit in section 9 does not apply to this. How it is returned: [[To be added: how it is returned]]
+- If we end the whole service, we will refund the money you added and have not used back to the original payment method. The 14-day limit in section 9 does not apply to this.
 
 ## 11. Closing an account
 
@@ -119,7 +119,7 @@ Scope and limits of liability: [[To be added: to be written by someone qualified
 
 ## 13. When these terms change
 
-We will update this page and its effective date. We will tell you about important changes beforehand: [[To be added: how many days before, and how]]. If you don't agree to the new terms, you can stop using Allpage. A change does not affect refund rights you already had before it.
+We will update this page and its effective date. We will tell you about important changes at least 30 days beforehand, by email and with a notice on the site. If you don't agree to the new terms, you can stop using Allpage. A change does not affect refund rights you already had before it.
 
 ## 14. Governing law and disputes
 
