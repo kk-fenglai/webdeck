@@ -38,6 +38,16 @@ for (const kind of ["slides", "page"] as const) {
     assert.doesNotMatch(tab.text(), /Published/);
   });
 
+  if (kind === "slides") test("slides: updated an expired link, then closed: no Published notice appears", async () => {
+    const tab = await openTab("slides", has("slides"));
+    await tab.does(() => tab.router.push(at("slides", "?tab=publish&published=expired")));
+    assert.equal(tab.window(), PUBLISH.slides);
+    assert.doesNotMatch(tab.search(), /published/, "said once");
+    await tab.closeWindow();
+    assert.doesNotMatch(tab.text(), /Published/);
+    assert.equal(tab.search(), "");
+  });
+
   test(`${kind}: why a form was refused is said once, and not when the window is opened again`, async () => {
     const tab = await openTab(kind, has(kind), { search: "?tab=publish&error=forbidden" });
     const said = tab.text().match(/permission[^.]*/i)?.[0];

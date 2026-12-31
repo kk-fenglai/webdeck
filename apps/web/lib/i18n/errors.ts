@@ -68,6 +68,7 @@ export const ERRORS = {
   "publish.external": { zh: "公司或部门空间不允许对外分享", en: "External sharing is turned off for the company or department space" },
   "publish.forbidden": { zh: "没有发布的权限", en: "You don't have permission to publish" },
   "publish.manage": { zh: "只有可管理的人能生成对外链接", en: "Only people who can manage this report can create a public link" },
+  "expiry.past": { zh: "有效期不能早于今天", en: "Choose today or a later date" },
   "share.collaborator": { zh: "协作者无效", en: "Invalid collaborator" },
   "share.visibility": { zh: "可见范围无效", en: "Invalid visibility" },
   "share.forbidden": { zh: "没有添加协作者的权限", en: "You don't have permission to add collaborators" },
