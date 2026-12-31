@@ -253,6 +253,10 @@ export const REPORTS: Record<string, string> = {
   "已回退到第 {n} 版。": "Restored version {n}.",
   "回退前的内容是第 {m} 版。": "What was here before is version {m}.",
   "回退到第 {n} 版@button": "Restore version {n}",
+  // the slide buttons on a phone
+  翻页: "Change slide",
+  上一页: "Previous slide",
+  下一页: "Next slide",
   // undo and redo
   "撤销@edit": "Undo",
   重做: "Redo",

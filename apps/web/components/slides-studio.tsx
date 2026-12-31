@@ -785,7 +785,7 @@ export function SlidesStudio(props: StudioProps) {
         pages={{ titles: build.slideTitles, current, onSelect: setSelected }}
         assets={assets}
         canvas={(openTools) =>
-          <Canvas html={shown.html} mode={mode} onMode={setMode} tools={undoButtons} current={current} onSelect={setSelected}
+          <Canvas html={shown.html} mode={mode} onMode={setMode} tools={undoButtons} current={current} total={build.slides} onSelect={setSelected}
             notes={<>
               {progress && build.slides > 0 && <CanvasTurn turn={progress} />}
               {notes.length > 0 && <div className="flex shrink-0 flex-col gap-2 px-4 pt-3">{notes}</div>}
