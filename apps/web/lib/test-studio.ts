@@ -69,7 +69,7 @@ const store = () => {
 };
 
 /** What the server has of the project; a test changes it as a colleague, or a turn, would. */
-export type Project = { markdown: string; changedAt: string; messages: StudioMessage[]; files: Record<string, string>; published: boolean; expired?: boolean; versionId: string | null; versions: VersionRow[]; data: object; money: Money | null; currentVersion: number | null; lock?: { state: "free" | "mine" | "held"; name?: string; elapsedMs?: number; versionId: string | null; changedAt?: string } };
+export type Project = { markdown: string; changedAt: string; messages: StudioMessage[]; files: Record<string, string>; published: boolean; expired?: boolean; versionId: string | null; versions: VersionRow[]; data: object; money: Money | null; currentVersion: number | null; lock?: { state: "free" | "mine" | "held"; name?: string; elapsedMs?: number; token?: string; versionId: string | null; changedAt?: string } };
 type Said = { event: string; data: unknown };
 /** The chat route's answer to one request: an error status, or the events of its stream. Never: the request is on its way. */
 export type Answer = { status: number; body?: unknown } | { events: Said[] } | "never" | "no connection";
@@ -104,6 +104,11 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     fetch: async (url: string, init?: RequestInit) => {
       if (url.endsWith("/lock") && init?.method === "DELETE") {
         if (project.lock?.state === "held") return Response.json({ error: { code: "turn.stopOther" } }, { status: 403 });
+        const body = init.body ? (JSON.parse(init.body as string) as { token?: string }) : {};
+        if (!body.token) return Response.json({ error: "bad request" }, { status: 400 });
+        if (project.lock?.state === "mine" && project.lock.token && project.lock.token !== body.token) {
+          return Response.json({ stopped: false, versionId: project.versionId, changedAt: project.changedAt, message: null });
+        }
         const last = project.messages.at(-1);
         const removed = last?.role === "user" ? project.messages.pop()! : null;
         project.lock = { state: "free", versionId: project.versionId };
@@ -111,7 +116,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
           stopped: true,
           versionId: project.versionId,
           changedAt: project.changedAt,
-          message: removed ? { content: removed.content, attachments: removed.attachments.map((a) => a.id), slideIndex: removed.slideIndex } : null,
+          message: removed ? { content: removed.content, attachments: removed.attachments.map((a) => a.id), files: removed.attachments, slideIndex: removed.slideIndex } : null,
         });
       }
       if (url.endsWith("/lock")) return Response.json(project.lock ?? { state: "free", versionId: project.versionId });
@@ -125,7 +130,10 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
       if (!url.endsWith("/chat")) throw new Error(`the studio asked for ${url}`);
       requests.push(JSON.parse(init!.body as string));
       const next = answers.shift() ?? "never", answer = typeof next === "function" ? await next() : next;
-      if (answer === "never") return new Promise((_, no) => init!.signal!.addEventListener("abort", () => no(new DOMException("aborted", "AbortError"))));
+      if (answer === "never") {
+        project.lock = { state: "mine", elapsedMs: 0, token: new Date(Date.now() + 300_000).toISOString(), versionId: project.versionId };
+        return new Promise((_, no) => init!.signal!.addEventListener("abort", () => no(new DOMException("aborted", "AbortError"))));
+      }
       if (answer === "no connection") throw new TypeError("Failed to fetch");
       if ("status" in answer) return Response.json(answer.body ?? {}, { status: answer.status });
       return new Response(answer.events.map((e) => `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`).join(""));

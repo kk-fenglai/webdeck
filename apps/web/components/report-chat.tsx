@@ -7,13 +7,15 @@ import { sentence, type Message } from "@/lib/i18n/errors";
 import { receiptText } from "@/lib/receipt";
 
 /** A studio's AI panel: the conversation with the turn in flight; the input is the studio's PanelComposer. */
-export function ReportChat({ canEdit, messages, status, stopped = false, hint, turnError, onRetry }: {
+export function ReportChat({ canEdit, messages, status, stopped = false, stopFailed = false, hint, turnError, onRetry }: {
   canEdit: boolean;
   messages: (StudioMessage & { failed: boolean })[];
   /** What the turn in flight is doing; null when no turn runs. */
   status: TurnProgress | null;
   /** Shown briefly as a non-error note when the user stopped the previous turn. */
   stopped?: boolean;
+  /** Shown beside the running status when a stop request failed (offline/500) so the user can retry. */
+  stopFailed?: boolean;
   /** Shown while there are no messages yet. */
   hint: string;
   /** Why the last message was not answered; the studio says beside its box that the balance is too low. */
@@ -23,7 +25,7 @@ export function ReportChat({ canEdit, messages, status, stopped = false, hint, t
   const t = useT();
   const { lang } = useLang();
   const end = useRef<HTMLDivElement>(null);
-  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [messages.length, status?.title, turnError, stopped]);
+  useEffect(() => { end.current?.scrollIntoView({ block: "end" }); }, [messages.length, status?.title, turnError, stopped, stopFailed]);
 
   const busy = status !== null;
   return (
@@ -61,7 +63,12 @@ export function ReportChat({ canEdit, messages, status, stopped = false, hint, t
           {m.receipt && <p className="mt-1 text-xs text-muted">{receiptText(m.receipt, lang)}</p>}
         </div>
       )))}
-      {status ? <TurnStatus turn={status} /> : stopped && (
+      {status ? (
+        <>
+          <TurnStatus turn={status} />
+          {stopFailed && <p role="alert" className="text-xs text-muted">{t("未能停止")}</p>}
+        </>
+      ) : stopped && (
         <p role="status" className="text-xs text-muted">{t("已停止")}</p>
       )}
       <div ref={end} />

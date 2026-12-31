@@ -40,7 +40,7 @@ export async function GET(_req: NextRequest, ctx: { params: Promise<{ id: string
  * lock atomically (serialized against in-flight saves) and aborting any local turn controller. Refuses with 403 when
  * another user holds the lock.
  */
-export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+export async function DELETE(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   if (!(await currentUser())) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const { id } = await ctx.params;
   const m = await currentProject(id);
@@ -52,7 +52,11 @@ export async function DELETE(_req: NextRequest, ctx: { params: Promise<{ id: str
     return NextResponse.json({ error: "forbidden" }, { status: 403 });
   }
 
-  const result = await stopLock(deck.id, m.user.id);
+  const rawToken = req.nextUrl.searchParams.get("token") ?? ((await req.json().catch(() => null)) as { token?: unknown } | null)?.token;
+  const token = typeof rawToken === "string" && rawToken.trim() ? new Date(rawToken) : null;
+  if (!token || Number.isNaN(token.getTime())) return NextResponse.json({ error: "bad request" }, { status: 400 });
+
+  const result = await stopLock(deck.id, m.user.id, token);
   if (result.status === "missing") return NextResponse.json({ error: "not found" }, { status: 404 });
   if (result.status === "forbidden") return NextResponse.json({ error: msg("turn.stopOther") } satisfies Refused, { status: 403 });
   return NextResponse.json(

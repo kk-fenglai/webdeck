@@ -89,7 +89,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   return turnResponse(async (send) => {
     const watch = watchTurnStop({ deckId: deck.id, userId: m.user.id, token: lockToken });
     try {
-      send({ type: "turn", messageId: userMessage.id });
+      send({ type: "turn", messageId: userMessage.id, token: lockToken.toISOString() });
       const turn = await runPageTurn({
         deck, userId: m.user.id, message, turnId: userMessage.id, replyContext: { earlier: stored.filter((s) => s.role === "user").map((s) => s.content), uiLang }, author: authorOf(m.org), signal: watch.signal, onEvent: send, lockHeld: true, lockToken, read: readOf(sources),
         attachments: pageAttachments(sources),

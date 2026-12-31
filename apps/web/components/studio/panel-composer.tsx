@@ -1,6 +1,6 @@
 "use client";
 import { useRef, type ReactNode, type RefObject } from "react";
-import { ArrowUp, Plus, Square, X } from "lucide-react";
+import { ArrowUp, Loader2, Plus, Square, X } from "lucide-react";
 import { useT } from "@/components/i18n";
 import { GrowingTextarea } from "@/components/growing-textarea";
 import { UPLOAD_ACCEPT } from "@/lib/extract/formats";
@@ -27,7 +27,7 @@ export function PanelComposer({ value, onChange, onSubmit, onStop, stopping = fa
 }) {
   const t = useT();
   const file = useRef<HTMLInputElement>(null);
-  const blocked = disabled || busy;
+  const blocked = disabled || busy || stopping;
   return (
     <div className="flex flex-col gap-1.5">
       {selectedLabel && (
@@ -55,9 +55,9 @@ export function PanelComposer({ value, onChange, onSubmit, onStop, stopping = fa
         <GrowingTextarea box={box} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} placeholder={placeholder} aria-label={placeholder}
           className={`max-h-40 py-2.5 text-sm leading-5 ${onFiles ? "" : "pl-3"}`} />
         {onStop ? (
-          <button key="stop" type="button" onClick={(e) => { e.preventDefault(); onStop(); }} disabled={stopping} aria-label={t("停止")}
+          <button key="stop" type="button" onClick={(e) => { e.preventDefault(); onStop(); }} disabled={stopping} aria-label={t(stopping ? "正在停止" : "停止")}
             className="m-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-text text-white disabled:cursor-not-allowed disabled:opacity-45">
-            <Square size={14} fill="currentColor" />
+            {stopping ? <Loader2 size={14} className="animate-spin" /> : <Square size={14} fill="currentColor" />}
           </button>
         ) : (
           <button key="send" type="submit" disabled={blocked || !(value.trim() || sendEmpty)} aria-label={t("发送")}

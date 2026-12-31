@@ -11,7 +11,7 @@ import { VersionList } from "@/components/slides-menus";
 import type { VersionRow } from "@/lib/slides/version-list";
 import type { StudioMessage } from "@/components/slides-studio";
 import { ShareDialog, type ReportAccess } from "@/components/share-dialog";
-import { AttachmentChips, sourceList, useSources } from "@/components/studio/sources";
+import { AttachmentChips, sourceList, useSources, type Attachment } from "@/components/studio/sources";
 import { AskInternal, InternalNotes, useInternalColumns } from "@/components/studio/internal-columns";
 import { useFirstTurn } from "@/components/studio/use-first-turn";
 import { LeftFiles, useRequest } from "@/components/studio/use-request";
@@ -26,7 +26,7 @@ import { heldText, useLock } from "@/components/studio/use-lock";
 import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
 import { StudioShell } from "@/components/studio/studio-shell";
-import type { LockView } from "@/lib/pages/lock";
+import type { LockView, StoppedMessage } from "@/lib/pages/lock";
 import type { Money } from "@/lib/receipt";
 import { can } from "@/lib/slides/permissions-core";
 import { UserError } from "@/lib/errors";
@@ -63,6 +63,28 @@ type PageStudioProps = {
   lock: LockView;
   /** Server-rendered dialog and panel bodies; null for a viewer, who gets neither. */
   slots: { publish: ReactNode; analytics: ReactNode; answers: ReactNode } | null;
+};
+
+function mergeAttachments(now: Attachment[], restored: { id: string; name: string }[]): Attachment[] {
+  if (!restored.length) return now;
+  const have = new Set(now.map((a) => a.id).filter(Boolean));
+  const add = restored.filter((a) => !have.has(a.id)).map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" as const }));
+  return add.length ? [...add, ...now] : now;
+}
+
+function resolveRestoredFiles(message: StoppedMessage, files: Record<string, string>) {
+  if (message.files?.length) return message.files;
+  return message.attachments.filter((id) => files[id]).map((id) => ({ id, name: files[id] }));
+}
+
+type ActiveTurn = {
+  seq: number;
+  message: string;
+  attachments: { id: string; name: string }[];
+  before: StudioMessage[];
+  token: string | null;
+  stopped: boolean;
+  restored: boolean;
 };
 
 /**
@@ -103,8 +125,9 @@ export function PageStudio(props: PageStudioProps) {
 
   const [stopping, setStopping] = useState(false);
   const [stoppedNotice, setStoppedNotice] = useState(false);
-  const activeTurn = useRef<{ message: string; attachments: { id: string; name: string }[]; before: StudioMessage[] } | null>(null);
-  const userStopped = useRef(false);
+  const [stopFailed, setStopFailed] = useState(false);
+  const turnSeq = useRef(0);
+  const activeTurn = useRef<ActiveTurn | null>(null);
 
   const { lock, setLock, refreshLock } = useLock({
     deckId: deck.id, initial: props.lock, ownTurn: generating || stopping,
@@ -117,6 +140,23 @@ export function PageStudio(props: PageStudioProps) {
 
   useEffect(() => () => abort.current?.abort(), []);
 
+  function applyStopped(entry: ActiveTurn) {
+    if (entry.restored) return;
+    entry.restored = true;
+    entry.stopped = true;
+    if (activeTurn.current?.seq === entry.seq) {
+      activeTurn.current = null;
+      setTurn(null);
+      abort.current = null;
+    }
+    setTurnError(null);
+    setStopFailed(false);
+    setMessages(entry.before);
+    request.back(entry.message);
+    setAttachments((now) => mergeAttachments(now, entry.attachments));
+    setStoppedNotice(true);
+  }
+
   async function send(message: string, sent: { id: string; name: string }[], replaceId?: string) {
     const before = messages;
     const localId = `local-${Date.now()}`;
@@ -127,8 +167,10 @@ export function PageStudio(props: PageStudioProps) {
     setTurn({ step: "start" });
     setTurnError(null);
     setStoppedNotice(false);
-    userStopped.current = false;
-    activeTurn.current = { message, attachments: sent, before };
+    setStopFailed(false);
+    const seq = ++turnSeq.current;
+    const entry: ActiveTurn = { seq, message, attachments: sent, before, token: null, stopped: false, restored: false };
+    activeTurn.current = entry;
     const startedAt = Date.now();
     setClock({ startedAt, heardAt: startedAt });
     const ctrl = new AbortController();
@@ -146,7 +188,7 @@ export function PageStudio(props: PageStudioProps) {
         // someone took the page first; nothing was stored, so the sentence goes back into the composer
         setMessages(before);
         request.back(message);
-        setAttachments(sent.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" })));
+        setAttachments((now) => mergeAttachments(now, sent));
         // or a file of it was removed in another window: the rest is offered again
         const { error, gone = [] } = await res.json().catch(() => ({})) as { error?: unknown; gone?: string[] };
         if (gone.length) sources.gone(gone, readMessage(error));
@@ -166,6 +208,7 @@ export function PageStudio(props: PageStudioProps) {
           const payload = JSON.parse(ev.data);
           if (ev.event === "turn") {
             stored = true;
+            if (typeof payload.token === "string") entry.token = payload.token;
             request.arrived(message);
             setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
             setTurn({ step: "thinking" });
@@ -175,14 +218,11 @@ export function PageStudio(props: PageStudioProps) {
           else if (ev.event === "reply") reply = payload.text;
           else if (ev.event === "stopped") {
             finished = true;
-            userStopped.current = true;
-            setMessages(before);
-            request.restoreIfEmpty(message);
-            setAttachments((now) => (now.length ? now : sent.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" as const }))));
-            setStoppedNotice(true);
+            applyStopped(entry);
           } else if (ev.event === "error") { failure = readMessage(payload.message); ctrl.abort(); throw new UserError(failure); }
           else if (ev.event === "done") {
             finished = true;
+            setStopFailed(false);
             setVersionId(payload.versionId);
             setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex: null, attachments: [], notices: payload.notices, receipt: payload.receipt ?? undefined }]);
             router.refresh(); // version list and link status
@@ -191,19 +231,21 @@ export function PageStudio(props: PageStudioProps) {
       }
       if (!finished) throw new UserError(msg("turn.connection"));
     } catch (e) {
-      if (userStopped.current) return;
+      if (entry.stopped || activeTurn.current?.seq !== seq) return;
       // an abort we started on a model error still reports that error; an abort on unmount reports nothing
       if (failure) {
         setTurnError(failure);
         if (failure.code === "balance.low") router.refresh(); // the balance shown is from before
       }
       // the connection broke, not the turn: it goes on, or has ended, on the server, so wait for it like after a reload
-      else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", elapsedMs: Date.now() - startedAt, versionId });
+      else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", elapsedMs: Date.now() - startedAt, ...(entry.token ? { token: entry.token } : {}), versionId });
       else if (!ctrl.signal.aborted) setTurnError(e instanceof UserError ? e.said : msg("turn.connection"));
     } finally {
-      activeTurn.current = null;
-      setTurn(null);
-      abort.current = null;
+      if (activeTurn.current?.seq === seq) {
+        activeTurn.current = null;
+        setTurn(null);
+        abort.current = null;
+      }
     }
   }
 
@@ -212,42 +254,69 @@ export function PageStudio(props: PageStudioProps) {
   async function stopTurn() {
     if (!canStop || stopping) return;
     setStopping(true);
+    setStopFailed(false);
     const current = activeTurn.current;
-    if (current) {
-      userStopped.current = true;
-      abort.current?.abort();
-      setTurn(null);
-      setTurnError(null);
-      setMessages(current.before);
-      request.restoreIfEmpty(current.message);
-      setAttachments((now) => (now.length ? now : current.attachments.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" as const }))));
-      setStoppedNotice(true);
-    }
     try {
-      const res = await fetch(`/api/pages/${deck.id}/lock`, { method: "DELETE" });
-      if (res.ok) {
-        const data = await res.json().catch(() => null) as { stopped?: boolean; versionId?: string | null; message?: { content: string; attachments: string[] } | null } | null;
-        setLock({ state: "free", versionId: data?.versionId ?? versionId });
-        if (data?.stopped) {
-          if (!current) {
-            setMessages((ms) => (ms.length && ms.at(-1)?.role === "user" ? ms.slice(0, -1) : ms));
-            if (data.message) {
-              request.restoreIfEmpty(data.message.content);
-              const restoredFiles = data.message.attachments.filter((id) => files[id]).map((id) => ({ key: id, name: files[id], id, status: "ready" as const }));
-              if (restoredFiles.length) setAttachments((now) => (now.length ? now : restoredFiles));
-            }
-            setStoppedNotice(true);
+      let token = current?.token ?? (lock.state === "mine" ? lock.token ?? null : null);
+      if (!token) {
+        const lockRes = await fetch(`/api/pages/${deck.id}/lock`, { cache: "no-store" });
+        if (!lockRes.ok) { setStopFailed(true); return; }
+        const view = (await lockRes.json().catch(() => null)) as LockView | null;
+        if (!view) { setStopFailed(true); return; }
+        if (view.state === "mine" && view.token) {
+          token = view.token;
+        } else if (view.state === "free") {
+          setLock({ state: "free", versionId: view.versionId });
+          if (view.versionId !== versionId) {
+            if (current) { current.stopped = true; abort.current?.abort(); }
+            setStoppedNotice(false);
+            setVersionId(view.versionId);
+            router.refresh();
+          } else if (current) {
+            abort.current?.abort();
+            applyStopped(current);
           }
-        } else if (data?.versionId && data.versionId !== versionId) {
-          setStoppedNotice(false);
-          setVersionId(data.versionId);
-          router.refresh();
+          return;
+        } else {
+          setLock(view);
+          setStopFailed(true);
+          return;
         }
-      } else {
-        void refreshLock();
+      }
+
+      const res = await fetch(`/api/pages/${deck.id}/lock`, {
+        method: "DELETE",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ token }),
+      });
+      if (!res.ok) { setStopFailed(true); return; }
+      const data = (await res.json().catch(() => null)) as { stopped?: boolean; versionId?: string | null; message?: StoppedMessage | null } | null;
+      if (!data) { setStopFailed(true); return; }
+
+      setLock({ state: "free", versionId: data.versionId ?? versionId });
+      if (data.stopped) {
+        if (current) {
+          abort.current?.abort();
+          applyStopped(current);
+        } else {
+          setMessages((ms) => (ms.length && ms.at(-1)?.role === "user" ? ms.slice(0, -1) : ms));
+          if (data.message) {
+            request.back(data.message.content);
+            setAttachments((now) => mergeAttachments(now, resolveRestoredFiles(data.message!, files)));
+          }
+          setStoppedNotice(true);
+        }
+      } else if (data.versionId !== undefined && data.versionId !== versionId) {
+        if (current) { current.stopped = true; abort.current?.abort(); }
+        setStoppedNotice(false);
+        setVersionId(data.versionId);
+        router.refresh();
+      } else if (!current?.restored) {
+        if (current) { current.stopped = true; abort.current?.abort(); }
+        router.refresh();
       }
     } catch {
-      void refreshLock();
+      setStopFailed(true);
     } finally {
       setStopping(false);
     }
@@ -266,7 +335,7 @@ export function PageStudio(props: PageStudioProps) {
   const sendComposer = () => {
     // files alone are a request too: the sentence nobody typed is filled in
     const message = request.text.trim() || (ready.length ? t(hasContent ? "用上这些文件，更新这个页面" : "根据这些文件做一个页面") : "");
-    if (!canEdit || generating || heldBy || uploading || !message) return;
+    if (!canEdit || generating || stopping || heldBy || uploading || !message) return;
     void send(message, ready);
     request.setText("");
     sources.sent();
@@ -341,7 +410,7 @@ export function PageStudio(props: PageStudioProps) {
   const panels = [
     {
       key: "ai" as const, label: t(kind.panels[0].label),
-      body: <ReportChat canEdit={canEdit} messages={timeline} status={status} stopped={stoppedNotice} turnError={turnError}
+      body: <ReportChat canEdit={canEdit} messages={timeline} status={status} stopped={stoppedNotice} stopFailed={stopFailed} turnError={turnError}
         hint={t(canEdit ? "说一句要做什么页面，比如「做一个新品发布活动页，蓝色调」。可以拖入文件和图片。" : "这个页面你只能查看。")}
         onRetry={retry} />,
     },

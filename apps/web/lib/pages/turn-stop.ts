@@ -9,12 +9,13 @@ declare global {
 
 const registry = () => (globalThis.__webdeck_turn_stops ??= new Map<string, Set<Entry>>());
 
-/** Aborts any turn of `userId` on `deckId` running in this server process. */
-export function abortLocalTurns(deckId: string, userId: string): void {
+/** Aborts any turn of `userId` on `deckId` (and matching `token`, when given) running in this server process. */
+export function abortLocalTurns(deckId: string, userId: string, token?: Date): void {
   const entries = registry().get(deckId);
   if (!entries) return;
+  const tokenMs = token?.getTime();
   for (const entry of [...entries]) {
-    if (entry.userId === userId) entry.abort();
+    if (entry.userId === userId && (tokenMs === undefined || entry.token === tokenMs)) entry.abort();
   }
 }
 

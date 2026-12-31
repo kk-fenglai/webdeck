@@ -111,7 +111,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     const deadline = AbortSignal.timeout(TURN_BUDGET_MS);
     const signal = AbortSignal.any([watch.signal, deadline]);
     try {
-      send({ type: "turn", messageId: userMessage.id });
+      send({ type: "turn", messageId: userMessage.id, token: lockToken.toISOString() });
       // released before the last event: whoever hears that the turn ended may start the next one at once
       const turn = await runTurn({
         deck, org: m.org, userId: m.user.id, message, turnId: userMessage.id, slideIndex, uiLang, slides, page: !deck.departmentId,
