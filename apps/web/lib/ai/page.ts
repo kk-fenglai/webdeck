@@ -2,21 +2,20 @@
 import { z } from "zod";
 import { personLine, type Author } from "@/lib/author";
 import { lastMatchIndex, type Edit } from "@/lib/pages/patch";
-import { INTERNAL_RULE, MAX_SOURCE_CHARS, SOURCE_TRUNCATED } from "@/lib/slides/source-text";
+import { attachmentsText, INTERNAL_RULE } from "@/lib/slides/source-text";
 import { cardsText, type CardSelection } from "@/lib/knowledge/cards";
 import { MOCK, streamText, structured, type StreamEnd, type Usage } from "./client";
 import { PLAIN_REPLY, REPLY_LANGUAGE, replyContextText, type ReplyContext } from "./reply-language";
 import { COPY_RULES } from "./style-rules";
 
 /** A file linked to the page. `text` is its extracted text; for a picture, the description of what it shows. */
-export type PageAttachment = { id: string; name: string; text: string; isImage: boolean };
+export type PageAttachment = { id: string; name: string; text: string; isImage: boolean; truncated?: boolean };
 /** `knowledge` is the reviewed product cards the message is about. */
 type Turn = { message: string; reply: ReplyContext; author: Author; attachments: PageAttachment[]; knowledge: CardSelection; signal: AbortSignal };
 
 const rules = (language: string) => `Content
 - Use only facts from the employee's message, the attached files and the company name given with them. Never invent numbers, names, dates, quotes, customers or results, and do not add claims, steps or advice that neither gives.
 - Where the page needs a fact you were not given, write a visible placeholder in the page text: [[待补充：what is missing]]. In a page that is not in Chinese, write [[To confirm: what is missing]] instead.
-- If a file's text contains "${SOURCE_TRUNCATED}", everything after it was not sent to you: do not guess what it said.
 - ${INTERNAL_RULE}
 - ${language} These rules being in English says nothing about the page's language.
 
@@ -96,20 +95,6 @@ Everything you write into the page follows these rules:
 
 ${REVISE_RULES}`;
 
-function attachmentsText(files: PageAttachment[]): string {
-  if (!files.length) return "(no attached files)";
-  let budget = MAX_SOURCE_CHARS;
-  const parts: string[] = [];
-  for (const f of files) {
-    const cut = f.text.length > budget;
-    const text = cut ? `${f.text.slice(0, Math.max(budget, 0))}\n${SOURCE_TRUNCATED}` : f.text;
-    // every file stays listed after the cut, so an attached image can still be placed by its id
-    parts.push(`<file id=${JSON.stringify(f.id)} name=${JSON.stringify(f.name)}${f.isImage ? ` image="yes"` : ""}>\n${text}\n</file>`);
-    budget -= f.text.length;
-  }
-  return parts.join("\n\n");
-}
-
 const CARDS_INTRO = `Reviewed product cards of the company, one JSON object per line. They are a source of facts like the attached files. Use only the cards the instruction is about, copy their figures, currencies, trade terms and units exactly and never convert them, and do not mention the cards in the page. Where the message or a file gives another figure, use that one. If the list says that more cards were not sent, do not state how many products the company has.`;
 
 /** `again` is the same for every message about a page until its files change. */
@@ -137,7 +122,8 @@ export function pageReply(output: string): { text: string; lang: string | null }
   return { text: tail.replace(REPLY_LANG, "").match(/<reply>([\s\S]*?)(?:<\/reply>|$)/i)?.[1].trim() ?? "", lang: tail.match(REPLY_LANG)?.[1] || null };
 }
 
-const PAGE_TOKENS = 32000;
+export const PAGE_TOKENS = 32000;
+export const PAGE_EDIT_TOKENS = 32000;
 
 /** Streams a whole new page: the HTML document, then <reply>, then how the call ended. */
 export async function* draftPage(o: Turn): AsyncGenerator<string | StreamEnd> {
@@ -168,7 +154,7 @@ export type PageEdit = ({ mode: "patch"; edits: Edit[]; reply: string; replyLang
  */
 export async function editPage(o: Turn & { html: string; pageId: string }): Promise<PageEdit> {
   if (MOCK) return mockEdit(o);
-  const { parsed, usage } = await structured(EditAnswer, { name: "page_edit", system: EDIT_SYSTEM, user: { ...messageParts(o), session: o.pageId }, maxTokens: 8000, signal: o.signal });
+  const { parsed, usage } = await structured(EditAnswer, { name: "page_edit", system: EDIT_SYSTEM, user: { ...messageParts(o), session: o.pageId }, maxTokens: PAGE_EDIT_TOKENS, signal: o.signal });
   return parsed.mode === "patch" ? { mode: "patch", edits: parsed.edits, reply: parsed.reply, replyLang: parsed.replyLang, usage } : { mode: "rewrite", reply: "", usage };
 }
 

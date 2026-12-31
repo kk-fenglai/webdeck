@@ -14,6 +14,7 @@ import { loadApprovedCards } from "@/lib/knowledge/load";
 import { selectCards } from "@/lib/knowledge/select";
 import { createPageVersion, currentPageVersion } from "@/lib/publish";
 import { newWords, wordsIn, type Receipt } from "@/lib/receipt";
+import { prepareSources } from "@/lib/slides/source-text";
 import { resolveImages } from "./images";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "./lock";
 import { applyEdits, extractDocument } from "./patch";
@@ -185,13 +186,18 @@ export async function runPageTurn(o: {
   if (!o.lockHeld && !(await io.acquire(deck.id, userId, { renew: false }))) return busy();
   try {
     stopIfAborted();
+    const prepared = prepareSources(attachments);
+    if (!prepared.ok) {
+      await log("start", Date.now(), undefined, prepared.message, {}, null);
+      return { status: "failed", message: prepared.message };
+    }
     const low = await io.whyNotStart(userId, true);
     if (low) {
       await log("start", Date.now(), undefined, low, {}, null);
       return { status: "failed", message: low };
     }
     const current = await io.current(deck.id);
-    const knowledge = selectCards(await io.cards(deck.orgId), { message, context: [deck.title, current?.html ?? "", ...attachments.map((a) => a.text)].join("\n"), cited: [] });
+    const knowledge = selectCards(await io.cards(deck.orgId), { message, context: [deck.title, current?.html ?? "", ...prepared.files.map((a) => a.text)].join("\n"), cited: [] });
     const patch = current && await patched(current.html, knowledge);
     const result = current === null
       ? await written("draft", io.draft({ message, reply: replyContext, author, attachments, knowledge, signal: modelSignal }))

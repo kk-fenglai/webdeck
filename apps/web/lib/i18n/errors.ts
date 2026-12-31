@@ -218,6 +218,7 @@ export const ERRORS = {
   "file.picture": { zh: "图片超过 {n}MB，请压缩后再上传", en: "the picture is over {n} MB. Compress it and upload it again" },
   "file.onlyPictures": { zh: "文件里只有图片或扫描页，没有读出文字", en: "the file holds only pictures or scanned pages, and no text could be read from them" },
   "file.noText": { zh: "文件里没有读到文字", en: "no text was found in the file" },
+  "file.tooManyCells": { zh: "表格超过 {max} 个单元格，放不下，请拆分后再上传", en: "the spreadsheet has over {max} cells and does not fit. Split it and upload again" },
   "file.drm": { zh: "这本电子书有版权保护（DRM），读不出文字", en: "this e-book is rights-managed (DRM) and its text cannot be read" },
 
   // what a file's product cards were made without (kept with the file, which was read)
@@ -229,6 +230,7 @@ export const ERRORS = {
   "source.busy": { zh: "AI 正在写，已经读过这个文件了。等它写完再移除", en: "The AI is writing and has already read this file. Remove it when the AI has finished" },
   "source.remove": { zh: "没有移除，AI 还会读到这个文件。请再试一次", en: "The file was not removed, and the AI can still read it. Please try again" },
   "source.gone": { zh: "有文件已经从素材里移除，所以没有发给 AI。剩下的内容还在输入框里，确认后再发一次", en: "A file has been removed from the sources, so nothing was sent to the AI. The rest is still in the box: check it and send it again" },
+  "source.tooLong": { zh: "「{name}」放不下，材料合计超出上限，没有开始写", en: "“{name}” does not fit within the total material limit, so nothing was started" },
   "source.choice": { zh: "没有记住你的选择，请再试一次", en: "Your choice was not saved. Please try again" },
 
   // why a number or chart the AI wrote was left out; follows "「…」没有采用："

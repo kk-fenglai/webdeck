@@ -32,7 +32,7 @@ test("generate_page asks for one instruction, takes a title, the kind, text, URL
   assert.equal(tool.inputSchema.properties.urls.maxItems, 10);
   assert.equal(tool.inputSchema.properties.file_ids.maxItems, 10);
   assert.equal(tool.inputSchema.properties.instruction.maxLength, 4000);
-  assert.equal(tool.inputSchema.properties.text.maxLength, 120_000);
+  assert.equal(tool.inputSchema.properties.text.maxLength, 800_000);
 });
 
 test("the calling model is told that generation goes on after the answer, and how to poll", async () => {
@@ -53,7 +53,7 @@ test("arguments that do not fit are refused before anything is created", async (
     ["an empty instruction", { instruction: "" }, /instruction/],
     ["an instruction of only spaces", { instruction: "   " }, /Say what the page should be/],
     ["an instruction over 4000 characters", { instruction: "x".repeat(4001) }, /instruction/],
-    ["text over 120,000 characters", { instruction: "make a page", text: "x".repeat(120_001) }, /text/],
+    ["text over 800,000 characters", { instruction: "make a page", text: "x".repeat(800_001) }, /text/],
     ["a mode that does not exist", { instruction: "make a page", mode: "slides" }, /mode/],
     ["the old mode that read like a web page", { instruction: "make a page", mode: "web" }, /mode/],
     ["a kind that does not exist", { instruction: "make a page", kind: "web" }, /kind/],
