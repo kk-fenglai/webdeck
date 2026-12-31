@@ -6,8 +6,9 @@ import { requireProject } from "@/lib/tenant";
 import { currentPageVersion, draftForReaders } from "@/lib/publish";
 import { framingPage, htmlDownload, slidesResponse } from "@/lib/html-response";
 import { editDocUrl, pageDocUrl } from "@/lib/pages/doc";
+import { BY_HAND } from "@/lib/pages/finished";
 import { frameWrapper, wrapperCsp } from "@/lib/pages/frame";
-import { htmlMark, markRuns } from "@/lib/pages/text-runs";
+import { htmlMark, markRuns, pageProof } from "@/lib/pages/text-runs";
 import { TEXTS_ID } from "@/lib/pages/text-messages";
 import { accessFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
@@ -40,7 +41,7 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
       return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": "private, no-store" } });
     }
     const src = await editDocUrl(current.versionId, 60 * 60_000, lang);
-    const words = JSON.stringify({ version: current.versionId, texts: markRuns(current.html).texts, mark: htmlMark(current.html) }).replace(/</g, "\\u003c");
+    const words = JSON.stringify({ version: current.versionId, texts: markRuns(current.html).texts, mark: htmlMark(current.html), byHand: current.note === BY_HAND, ...pageProof(current.html) }).replace(/</g, "\\u003c");
     const head = `<script type="application/json" id="${TEXTS_ID}">${words}</script>`;
     return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src, head }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": "private, no-store" } });
   }

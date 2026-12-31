@@ -7,11 +7,14 @@ import type { Unsaved } from "./pages/text-edits";
  */
 export type Purpose = "slides-text" | "page-text" | "request";
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+type TabStore = Pick<Storage, "length" | "key" | "getItem" | "setItem" | "removeItem">;
 
 const keyOf = (userId: string, deckId: string, purpose: Purpose) => `webdeck:unsent:${userId}:${deckId}:${purpose}`;
+const tabKeyOf = (userId: string, deckId: string, purpose: Purpose, tabId: string) => `${keyOf(userId, deckId, purpose)}:${tabId}`;
 
 /** Keeps `value`, or forgets the entry when it is null. False when this browser has no room for it. */
 export function keepUnsent(store: () => Store, userId: string, deckId: string, purpose: Purpose, value: unknown): boolean {
+  if (!userId || !deckId) return false;
   const key = keyOf(userId, deckId, purpose);
   try {
     if (value === null) store().removeItem(key); else store().setItem(key, JSON.stringify(value));
@@ -20,6 +23,64 @@ export function keepUnsent(store: () => Store, userId: string, deckId: string, p
     // an older entry must not come back in place of what did not fit
     try { store().removeItem(key); } catch { /* storage is off */ }
     return false;
+  }
+}
+
+/** Keeps one tab's entry in a shared store (such as localStorage) without overwriting other open tabs. */
+export function keepTabUnsent(store: () => Store, userId: string, deckId: string, purpose: Purpose, tabId: string, value: unknown): boolean {
+  if (!userId || !deckId || !tabId) return false;
+  const key = tabKeyOf(userId, deckId, purpose, tabId);
+  try {
+    if (value === null) store().removeItem(key); else store().setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    try { store().removeItem(key); } catch { /* storage is off */ }
+    return false;
+  }
+}
+
+/** Reads every tab's entries for this account, project and purpose from a shared store (never another account's). */
+export function readTabUnsent<T>(store: () => TabStore, userId: string, deckId: string, purpose: Purpose, read: (value: unknown) => T | null): { keys: string[]; entries: T[] } {
+  if (!userId || !deckId) return { keys: [], entries: [] };
+  const base = keyOf(userId, deckId, purpose), prefix = `${base}:`, keys: string[] = [], entries: T[] = [];
+  try {
+    const s = store();
+    for (let i = 0; i < s.length; i++) {
+      const k = s.key(i);
+      if (k === base || k?.startsWith(prefix)) keys.push(k);
+    }
+    for (const k of keys) {
+      try {
+        const raw = s.getItem(k);
+        if (raw === null) continue;
+        const parsed = read(JSON.parse(raw));
+        if (parsed !== null) entries.push(parsed);
+      } catch { /* ignore broken entry */ }
+    }
+  } catch { /* storage is off */ }
+  return { keys, entries };
+}
+
+/** Removes keys from a shared store, ignoring errors when storage is off. */
+export function dropTabKeys(store: () => Pick<Storage, "removeItem">, keys: readonly string[]) {
+  if (!keys.length) return;
+  try {
+    const s = store();
+    for (const k of keys) s.removeItem(k);
+  } catch { /* storage is off */ }
+}
+
+/** Stable identifier for this browser tab (reused across reloads, fresh in a new tab). */
+export function pageTabId(): string {
+  const fresh = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
+  try {
+    const existing = sessionStorage.getItem("webdeck:tab-id");
+    if (existing) return existing;
+    const id = fresh();
+    sessionStorage.setItem("webdeck:tab-id", id);
+    return id;
+  } catch {
+    return fresh();
   }
 }
 
@@ -51,9 +112,13 @@ export function readUnsentWords(value: unknown): Unsaved[] | null {
   if (!Array.isArray(value)) return null;
   const words = (value as Partial<Unsaved>[]).filter((v): v is Unsaved => !!v && Number.isInteger(v.run) && Array.isArray(v.siblings) && v.siblings.every(Number.isInteger) && typeof v.was === "string" && typeof v.text === "string");
   // without a version, as older entries are, `run` counts for nothing
-  return words.map(({ version, run, siblings, was, text, why, before }) => ({
+  return words.map(({ version, run, siblings, was, text, why, before, shape, raw, group, unique }) => ({
     version: typeof version === "string" ? version : null, run, siblings, was, text, why: readMessage(why),
     before: typeof before === "string" ? before : undefined,
+    ...(typeof shape === "string" ? { shape } : {}),
+    ...(typeof raw === "string" ? { raw } : {}),
+    ...(typeof group === "string" ? { group } : {}),
+    ...(typeof unique === "boolean" ? { unique } : {}),
   }));
 }
 

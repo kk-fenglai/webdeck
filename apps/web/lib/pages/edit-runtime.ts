@@ -16,6 +16,7 @@ var differing=${differing.toString()};
 function flat(s){return s.replace(/${SPACE}+/g," ").replace(/^ | $/g,"")}
 function kids(e){return Array.prototype.filter.call(e.childNodes,function(n){return n.nodeType===3&&/\S/.test(n.data)})}
 function inside(r,x,y){return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom}
+function linked(e){return!!(e&&e.closest&&e.closest("a[href]"))}
 function leaves(e){var a=e.closest&&e.closest("a[href]");if(!a)return null;var h=a.getAttribute("href"),u;try{u=new URL(h,location.href)}catch(x){return null}return u.protocol==="javascript:"||h.indexOf("#")>=0&&u.href.split("#")[0]===location.href.split("#")[0]?null:u.href}
 function words(e,x,y){
 if(!e||e.nodeType!==1)return null;
@@ -39,7 +40,7 @@ var away=e.closest&&leaves(e);
 if(away&&(!on||keys))return false;
 var m=words(e,at.clientX,at.clientY);
 if(m){m.tapped=true;send(m)}
-return!!away
+return!!(away||(on&&!keys&&m&&linked(e)))
 }
 var finger=null,late=0;
 addEventListener("click",function(e){
@@ -53,13 +54,21 @@ addEventListener("touchend",function(e){
 var t=e.changedTouches[0],from=finger;finger=null;clearTimeout(late);
 if(from&&Math.abs(t.clientX-from.clientX)<10&&Math.abs(t.clientY-from.clientY)<10)late=setTimeout(function(){tap(e.target,t,false)},400)
 },{capture:true,passive:true});
-function press(x,y){
+function press(x,y,edit){
 var e=document.elementFromPoint(x,y);
-if(!e||leaves(e))return;
+if(!e||leaves(e)||(edit&&linked(e)))return;
+var sx=scrollX,sy=scrollY,h=location.hash;
+var pin=edit?function(){if(scrollX!==sx||scrollY!==sy)scrollTo({left:sx,top:sy,behavior:"instant"})}:null;
+if(pin)addEventListener("scroll",pin,true);
 ["pointerdown","mousedown","pointerup","mouseup","click"].forEach(function(t){
 var C=t.indexOf("pointer")===0?PointerEvent:MouseEvent;
 e.dispatchEvent(new C(t,{bubbles:true,cancelable:true,composed:true,view:window,clientX:x,clientY:y,detail:1}))
-})
+});
+if(pin){
+if(location.hash!==h&&typeof history!=="undefined"&&history.replaceState)try{history.replaceState(null,"",h||location.pathname+location.search)}catch(ex){}
+pin();
+setTimeout(function(){pin();removeEventListener("scroll",pin,true)},60)
+}
 }
 function wheel(x,y,dx,dy){
 for(var e=document.elementFromPoint(x,y);e&&e!==document.body&&e!==document.documentElement;e=e.parentElement){
@@ -85,7 +94,7 @@ if(!d)return;
 if(d.type==="wd:hello")send({type:"wd:ready"});
 else if(d.type==="wd:edit")on=d.on===true;
 else if(d.type==="wd:look")look(document.elementFromPoint(d.x,d.y),d.x,d.y);
-else if(d.type==="wd:press")press(d.x,d.y);
+else if(d.type==="wd:press")press(d.x,d.y,d.edit===true);
 else if(d.type==="wd:wheel")wheel(d.x,d.y,d.dx,d.dy);
 else if(d.type==="wd:put")put(d)
 });

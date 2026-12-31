@@ -8,10 +8,10 @@ import { SLOW_STEP_MS } from "@/components/turn-status";
 import { editPageText } from "@/app/(admin)/pages/actions";
 import { msg, sentence } from "@/lib/i18n/errors";
 import { NO_EDIT_ON_PHONE, onPhone } from "@/lib/pages/phone";
-import { TextEdits, type Unsaved } from "@/lib/pages/text-edits";
+import { TextEdits, type LoadedProof, type Unsaved } from "@/lib/pages/text-edits";
 import { collapsed, hasWords, inOneLine, readSpot, TEXTS_ID, type Line, type Spot } from "@/lib/pages/text-messages";
 import { sendsOnEnter } from "@/lib/ui/enter-key";
-import { keepUnsent, readUnsent, readUnsentWords } from "@/lib/unsent";
+import { dropTabKeys, keepTabUnsent, pageTabId, readTabUnsent, readUnsentWords } from "@/lib/unsent";
 
 type Words = Spot & { run: number };
 /** `room`: how large the preview is. */
@@ -59,6 +59,7 @@ export function usePageEditing(o: {
   const [hover, setHover] = useState<Words | null>(null);
   const [box, setBox] = useState<Box | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [storeFailed, setStoreFailed] = useState(false);
   const [stopped, setStopped] = useState(false);
   const [mac, setMac] = useState(false);
   const [early, setEarly] = useState(() => onTheirWay.has(`${o.me}:${o.deckId}`));
@@ -75,13 +76,23 @@ export function usePageEditing(o: {
     try { frame.current?.contentWindow?.frames[0]?.postMessage(message, "*"); } catch { /* the frame is being replaced */ }
   }, []);
   // eslint-disable-next-line react-hooks/refs -- read when words are saved, not while this is drawn
-  const [edits] = useState(() => new TextEdits({
-    save: (change) => editPageText(o.deckId, change).then((r) => (r.ok ? { ok: true, ...r.value } : r)),
-    show: (shown) => tellPage({ type: "wd:put", ...shown }),
-    changed: () => { remember.current(); redraw((n) => n + 1); },
-    stored: (versionId, last) => latest.current.onStored(versionId, last),
-    refused: () => latest.current.onRefused(),
-  }, SLOW_STEP_MS));
+  const [edits] = useState(() => {
+    const isOffline = () => typeof navigator !== "undefined" && navigator.onLine === false;
+    return new TextEdits({
+      save: (change) => {
+        if (isOffline()) return Promise.resolve({ ok: false as const, error: msg("text.offline") });
+        return editPageText(o.deckId, change).then(
+          (r) => (r.ok ? { ok: true as const, ...r.value } : r),
+          () => ({ ok: false as const, error: msg(isOffline() ? "text.offline" : "text.save") }),
+        );
+      },
+      show: (shown) => tellPage({ type: "wd:put", ...shown }),
+      changed: () => { remember.current(); redraw((n) => n + 1); },
+      stored: (versionId, last) => latest.current.onStored(versionId, last),
+      refused: () => latest.current.onRefused(),
+      offline: isOffline,
+    }, SLOW_STEP_MS);
+  });
 
   // The preview is loaded again only for a version that did not come from here, and not while somebody types or a save is on its way.
   const [frameVersion, setFrameVersion] = useState(o.versionId);
@@ -113,7 +124,7 @@ export function usePageEditing(o: {
 
   const open = useCallback((spot: Words, at: Point | null) => {
     close("save");
-    const next: Box = { ...spot, id: ++boxes.current, text: edits.texts[spot.run], room: { width: stage.current?.clientWidth ?? 0, height: stage.current?.clientHeight ?? 0 } };
+    const next: Box = { ...spot, id: ++boxes.current, text: edits.draftOf(spot.run), room: { width: stage.current?.clientWidth ?? 0, height: stage.current?.clientHeight ?? 0 } };
     openNow.current = next;
     typed.current = next.text;
     interruptions.current = [];
@@ -136,21 +147,42 @@ export function usePageEditing(o: {
   /** Words from earlier are in this tab, and the preview has not said yet what the page reads. */
   const behind = useRef<() => boolean>(() => false);
   useEffect(() => {
-    const key = `${me}:${deckId}`, store = () => sessionStorage;
+    const key = `${me}:${deckId}`, store = () => localStorage;
     void Promise.resolve(onTheirWay.get(key)).then(() => setEarly(false));
     if (!canEdit) return;
-    let known = false;
-    const kept = () => readUnsent(store, me, deckId, "page-text", readUnsentWords) ?? [];
-    behind.current = () => !known && kept().length > 0;
+    let known = false, adopted: string[] = [];
+    const tabId = pageTabId(), ownKey = `webdeck:unsent:${me}:${deckId}:page-text:${tabId}`;
+    const dedup = (lists: Unsaved[][]): Unsaved[] => {
+      const seen = new Set<string>(), out: Unsaved[] = [];
+      for (const list of lists) for (const u of list) {
+        const sig = JSON.stringify([u.version, u.run, u.was, u.text, u.before ?? ""]);
+        if (seen.has(sig)) continue;
+        seen.add(sig);
+        out.push(u);
+      }
+      return out;
+    };
+    const readAll = () => readTabUnsent(store, me, deckId, "page-text", readUnsentWords);
+    behind.current = () => !known && readAll().entries.some((l) => l.length > 0);
     remember.current = () => {
       if (!known) return;
       const b = openNow.current, left = edits.left(b ? { ...b, typed: typed.current } : undefined);
-      keepUnsent(store, me, deckId, "page-text", left.length ? left : null);
+      if (left.length) {
+        const ok = keepTabUnsent(store, me, deckId, "page-text", tabId, left);
+        setStoreFailed(!ok);
+        if (ok && adopted.length) { dropTabKeys(store, adopted); adopted = []; }
+      } else {
+        keepTabUnsent(store, me, deckId, "page-text", tabId, null);
+        if (adopted.length) { dropTabKeys(store, adopted); adopted = []; }
+        setStoreFailed(false);
+      }
     };
     catchUp.current = () => {
       if (known) return;
       known = true;
-      edits.bringBack(kept());
+      const { keys, entries } = readAll();
+      adopted = keys.filter((k) => k !== ownKey);
+      edits.bringBack(dedup(entries));
       caughtUp.current.splice(0).forEach((go) => go());
     };
     return () => {
@@ -173,13 +205,14 @@ export function usePageEditing(o: {
         const page = frame.current!.contentDocument;
         if (page && page !== shownPage.current) {
           shownPage.current = page;
-          const { version, texts, mark } = JSON.parse(page.getElementById(TEXTS_ID)?.textContent || "{}") as { version?: string; texts?: string[]; mark?: string };
+          const { version, texts, mark, byHand, shape, raws, groups } = JSON.parse(page.getElementById(TEXTS_ID)?.textContent || "{}") as { version?: string; texts?: string[]; mark?: string } & Partial<LoadedProof>;
           if (version && texts && mark) {
             const known = version === now.versionId || edits.own(version);
             // what the pointer is on, and what is being typed, belong to the page that was there before
             setHover(null);
             if (version !== edits.base) close("stale");
-            edits.loaded(version, texts, mark);
+            const proof: LoadedProof | undefined = typeof shape === "string" && Array.isArray(raws) && Array.isArray(groups) ? { byHand: byHand === true, shape, raws, groups } : undefined;
+            edits.loaded(version, texts, mark, proof);
             catchUp.current();
             if (!known) now.onOther(version);
           }
@@ -256,8 +289,8 @@ export function usePageEditing(o: {
     e.preventDefault();
     if (words.href && opens(e)) return;
     open(words, { x: e.clientX, y: e.clientY });
-    // a tab or a button does what it does all the same; a link that leaves the page does not
-    if (!words.href) tellPage({ type: "wd:press", ...at(e) });
+    // a tab or a button does what it does all the same; links and scroll jumps do not while editing
+    if (!words.href) tellPage({ type: "wd:press", ...at(e), edit: true });
   };
   const pressBeside = (e: ReactMouseEvent) => {
     e.preventDefault();
@@ -328,7 +361,7 @@ export function usePageEditing(o: {
           {linkHint(box, (boxStyle(box).top as number) - 32)}
         </>
       )}
-      {(shown || unsaved > 0) && (
+      {(shown || storeFailed || unsaved > 0) && (
         <div className="absolute inset-x-3 bottom-3 flex max-h-[50%] flex-col gap-2 overflow-y-auto">
           {shown && (
             <div role="status" className="note flex flex-wrap items-center gap-x-3 gap-y-2 border border-line bg-background">
@@ -338,6 +371,9 @@ export function usePageEditing(o: {
                 <button type="button" className="btn-ghost h-8 shrink-0 px-3" onClick={() => setNotice(null)}>{t("关闭")}</button>
               </span>
             </div>
+          )}
+          {storeFailed && (
+            <div role="alert" className="note border border-line bg-background font-semibold">{t("浏览器存不下，关页会丢，请复制")}</div>
           )}
           {edits.unsaved.map((u, i) => <NotSaved key={i} entry={u} retry={() => edits.retry(u)} drop={() => edits.drop(u)} off={!o.canEdit || o.off || held > 0 || edits.base === null} />)}
         </div>
@@ -391,7 +427,7 @@ function NotSaved({ entry, retry, drop, off }: { entry: Unsaved; retry: () => vo
   return (
     <div role="alert" className="note flex flex-wrap items-center gap-x-3 gap-y-2 border border-line bg-background">
       <span className="min-w-40 flex-1 break-words">
-        <span className="font-semibold">{entry.gone ? t("网页上的文字已更改。请复制你的字，再点正确的位置重新编辑。") : sentence(lang, entry.why)}</span>
+        <span className="font-semibold">{entry.gone ? t("页面已更新，请复制后重新点选") : sentence(lang, entry.why)}</span>
         <span className="block select-text text-muted">{t("你的字：{text}", { text: entry.text })}</span>
       </span>
       <span className="flex flex-wrap gap-x-3 gap-y-2">

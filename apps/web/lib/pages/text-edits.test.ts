@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { msg } from "@/lib/i18n/errors";
 import { readUnsentWords } from "../unsent";
 import { readSpot } from "./text-messages";
-import { markRuns, replaceRun } from "./text-runs";
+import { markRuns, pageProof, replaceRun } from "./text-runs";
 import { TextEdits, type Saved, type Shown } from "./text-edits";
 import type { Change } from "./version-id";
 
@@ -34,7 +34,7 @@ function open(page: Page = ["Oak", "Pine", "Oak"], limitMs = 5_000) {
     show: (s) => shown.push(s), changed: () => {}, stored: (v) => stored.push(v), refused: () => { looks.n++; },
   }, limitMs);
   /** The preview shows what the server has. */
-  const loads = () => edits.loaded(version, markRuns(html).texts, sha256(html));
+  const loads = (byHand = false) => edits.loaded(version, markRuns(html).texts, sha256(html), { byHand, ...pageProof(html) });
   /** Another version is the newest on the server. */
   const moved = (to: string, now: Page) => { version = to; html = htmlOf(now); };
   loads();
@@ -268,6 +268,10 @@ test("own saves in between change nothing about the place, and do not make a num
   u.refuse(null);
   u.edits.change(3, [3], "30%");
   await u.edits.settled();
+  assert.equal(u.edits.unsaved.length, 0, "saving the same spot supersedes its old unsaved draft");
+  assert.deepEqual(u.server, ["East", "10%", "South", "30%"]);
+  // bringBack an older unsaved entry for run 3 (was "10%"): now run 3 reads "30%", so Retry must not touch run 1 ("10%")
+  u.edits.bringBack([{ run: 3, siblings: [3], was: "10%", text: "25%", why: "page.busy", version: "v1", before: u.mark }]);
   assert.ok(!u.edits.retry(u.edits.unsaved[0]), "the place reads otherwise by now; the other 10% is none of its business");
   assert.deepEqual(u.server, ["East", "10%", "South", "30%"]);
 });
@@ -462,3 +466,150 @@ test("Retry of a save that arrived without an answer is known by the page too, a
   t.loads();
   assert.deepEqual(t.edits.unsaved, []);
 });
+
+test("r7-1: draftOf returns unsaved draft on the same spot, reverting clears it, and left does not duplicate it", async () => {
+  const t = open(["Title", "Body"]);
+  t.refuse({ ok: false, error: msg("text.offline") });
+  t.edits.change(0, [0], "Title v1");
+  await t.edits.settled();
+  assert.equal(t.edits.draftOf(0), "Title v1");
+  assert.equal(t.edits.draftOf(1), "Body");
+  // open box on run 0 with updated text replaces the unsaved draft in left() without duplicating
+  const left = t.edits.left({ run: 0, runs: [0], typed: "Title v2" });
+  assert.deepEqual(left.map((u) => [u.run, u.text]), [[0, "Title v2"]]);
+  // reverting back to server text clears the unsaved draft
+  t.edits.change(0, [0], "Title");
+  assert.equal(t.edits.unsaved.length, 0);
+  assert.equal(t.edits.draftOf(0), "Title");
+});
+
+test("r7-3 counterexamples: safe different-spot by-hand edits auto-retry once; unsafe cases refuse; bringBack never auto-sends; paste clears only matching gone", async () => {
+  const page = `<!doctype html><html><body><section><h1>Hero</h1><p>Sub</p></section><table><tbody>${row("East", "10%")}${row("South", "20%")}</tbody></table></body></html>`;
+
+  // 1. Safe: another tab edited East -> North (row 1); this tab edits South's 20% -> 25% (row 2) -> auto-retries once and saves!
+  {
+    const t = open(page);
+    const other = page.replace("East", "North");
+    t.moved("v2", other);
+    t.edits.change(5, [5], "25%");
+    await t.edits.settled();
+    assert.equal(t.edits.unsaved.length, 1);
+    t.loads(true);
+    await t.edits.settled();
+    assert.equal(t.edits.unsaved.length, 0);
+    assert.equal(t.html, other.replace("20%", "25%"));
+  }
+
+  // 2. Unsafe: AI edit (byHand: false) -> never rebases, immediately gone
+  {
+    const t = open(page);
+    const other = page.replace("East", "North");
+    t.moved("v2", other);
+    t.edits.change(5, [5], "25%");
+    await t.edits.settled();
+    t.loads(false);
+    await t.edits.settled();
+    assert.equal(t.html, other);
+    assert.deepEqual(t.edits.unsaved.map((u) => [u.text, u.gone]), [["25%", true]]);
+  }
+
+  // 3. Unsafe: same-row label edited (East -> North while editing 10% -> 15% in row 1) -> group hash changed -> refused
+  {
+    const t = open(page);
+    const other = page.replace("East", "North");
+    t.moved("v2", other);
+    t.edits.change(3, [3], "15%");
+    await t.edits.settled();
+    t.loads(true);
+    await t.edits.settled();
+    assert.equal(t.html, other);
+    assert.deepEqual(t.edits.unsaved.map((u) => [u.text, u.gone]), [["15%", true]]);
+  }
+
+  // 4. Unsafe: duplicate text in new page (other tab changed 10% -> 20%, making 20% non-unique) -> refused
+  {
+    const t = open(page);
+    const other = page.replace("10%", "20%");
+    t.moved("v2", other);
+    t.edits.change(5, [5], "25%");
+    await t.edits.settled();
+    t.loads(true);
+    await t.edits.settled();
+    assert.equal(t.html, other);
+    assert.deepEqual(t.edits.unsaved.map((u) => [u.text, u.gone]), [["25%", true]]);
+  }
+
+  // 5. Unsafe: row swap (East 10% <-> South 20%) -> raws[5] changed -> refused
+  {
+    const t = open(page);
+    const swapped = `<!doctype html><html><body><section><h1>Hero</h1><p>Sub</p></section><table><tbody>${row("South", "20%")}${row("East", "10%")}</tbody></table></body></html>`;
+    t.moved("v2", swapped);
+    t.edits.change(5, [5], "25%");
+    await t.edits.settled();
+    t.loads(true);
+    await t.edits.settled();
+    assert.equal(t.html, swapped);
+    assert.deepEqual(t.edits.unsaved.map((u) => [u.text, u.gone]), [["25%", true]]);
+  }
+
+  // 6. Auto-retry happens at most ONCE (if auto-retry also gets page.stale, it stops)
+  {
+    const t = open(page);
+    const v2 = page.replace("East", "North");
+    const v3 = v2.replace("Hero", "Hero 2");
+    t.moved("v2", v2);
+    t.edits.change(5, [5], "25%");
+    await t.edits.settled();
+    t.moved("v3", v3);
+    // load v2 so auto-retry fires against v2, which gets page.stale because server is already at v3
+    t.edits.loaded("v2", markRuns(v2).texts, sha256(v2), { byHand: true, ...pageProof(v2) });
+    await t.edits.settled();
+    const sentBefore = t.sent.length;
+    t.loads(true); // now load v3 — must NOT auto-retry a second time
+    await t.edits.settled();
+    assert.equal(t.sent.length, sentBefore, "auto-retry fired at most once");
+    assert.equal(t.edits.unsaved.length, 1);
+  }
+
+  // 7. bringBack NEVER auto-sends even when safe; legacy bringBack without shape/raw NEVER rebases
+  {
+    const t = open(page);
+    const other = page.replace("East", "North");
+    t.moved("v2", other);
+    t.edits.change(5, [5], "25%");
+    await t.edits.settled();
+    const saved = readUnsentWords(JSON.parse(JSON.stringify(t.edits.left())))!;
+    const fresh = open(other);
+    fresh.loads(true);
+    fresh.edits.bringBack(saved);
+    await fresh.edits.settled();
+    assert.equal(fresh.sent.length, 0, "bringBack never auto-sends");
+    assert.ok(fresh.edits.retry(fresh.edits.unsaved[0]), "manual Retry succeeds when safe");
+    await fresh.edits.settled();
+    assert.equal(fresh.html, other.replace("20%", "25%"));
+
+    // legacy entry without shape/raw must not rebase onto different mark
+    const legacy = open(other);
+    legacy.loads(true);
+    legacy.edits.bringBack([{ version: "v1", run: 5, siblings: [5], was: "20%", text: "25%", why: msg("text.left"), before: sha256(page) }]);
+    assert.equal(legacy.edits.retry(legacy.edits.unsaved[0]), false);
+    assert.equal(legacy.html, other);
+  }
+
+  // 8. Pasting and saving text matching one `gone` entry clears ONLY that matching entry
+  {
+    const t = open(page);
+    const other = page.replace("Hero", "Hero X").replace("Sub", "Sub X");
+    t.moved("v2", other);
+    t.edits.change(0, [0], "My Hero");
+    t.edits.change(1, [1], "My Sub");
+    await t.edits.settled();
+    t.loads(true);
+    await t.edits.settled();
+    assert.equal(t.edits.unsaved.length, 2);
+    t.edits.change(0, [0], "My Hero");
+    await t.edits.settled();
+    assert.deepEqual(t.edits.unsaved.map((u) => u.text), ["My Sub"], "only the matching gone entry is cleared");
+  }
+});
+

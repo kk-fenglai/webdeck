@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import { EDIT_RUNTIME } from "./edit-runtime";
 import { nthOf, readSpot, RUN_MARK } from "./text-messages";
-import { markRuns, replaceRun } from "./text-runs";
+import { markRuns, pageProof, replaceRun } from "./text-runs";
 
 const PAGE = `<!doctype html><html><head><title>年会</title><style>p{color:red}</style></head><body><h1>公司年会</h1>
 <p>AT&amp;T&nbsp;和 <b>年会</b>，
@@ -199,3 +199,30 @@ test("in tag soup, what is changed is what was pointed at, and the preview shows
   }
   assert.ok(can > 1500 && cannot > 100, `${can} ${cannot}`);
 });
+
+test("pageProof shape hash is invariant to run text edits, sensitive to tag/attr/whitespace structure, and groups only repeating blocks", () => {
+  const base = `<!doctype html><html><body><section><h1>Title</h1><p>Intro</p></section><table><tbody><tr><td>East</td><td>10%</td></tr><tr><td>South</td><td>20%</td></tr></tbody></table><ul><li>One<span>A</span></li><li>Two<span>B</span></li></ul></body></html>`;
+  const edited = base.replace("Title", "New title").replace("East", "North");
+  const p0 = pageProof(base), p1 = pageProof(edited);
+  assert.equal(p0.shape, p1.shape, "pure text edits keep identical shape");
+  assert.notEqual(p0.raws[0], p1.raws[0], "edited run raw hash changes");
+  assert.equal(p0.raws[1], p1.raws[1], "untouched run raw hash stays");
+  assert.equal(p0.groups[0], "", "single <section> without same-tag siblings does not lock the page");
+  assert.equal(p0.groups[1], "", "single <section> without same-tag siblings does not lock sibling paragraph");
+  assert.ok(p0.groups[2] !== "" && p0.groups[2] === p0.groups[3], "cells in row 1 share row 1 group hash");
+  assert.notEqual(p0.groups[2], p1.groups[2], "editing East changes row 1 group hash");
+  assert.notEqual(p0.groups[3], p1.groups[3], "editing East also invalidates 10% in the same row 1");
+  assert.equal(p0.groups[4], p1.groups[4], "row 2 South group hash stays unchanged");
+  assert.equal(p0.groups[5], p1.groups[5], "row 2 20% group hash stays unchanged");
+  assert.ok(p0.groups[6] !== "" && p0.groups[6] === p0.groups[7], "runs in li 1 share li 1 group hash");
+  assert.notEqual(p0.groups[6], p0.groups[8], "li 1 and li 2 have distinct group hashes");
+
+  // structural changes MUST change shape (even with same run count or same text)
+  assert.notEqual(pageProof("<div>a</div><div>b</div>").shape, pageProof("<div>ab</div>").shape);
+  assert.notEqual(pageProof("<pre>A  B</pre>").raws[0], pageProof("<pre>A\nB</pre>").raws[0], "raw hash catches pre whitespace change");
+  assert.notEqual(pageProof("<p>a</p><p>b</p>").shape, pageProof('<p>a</p><p class="x">b</p>').shape);
+  const cards = `<div><div class="c"><h2>A</h2><p>1</p></div><div class="c"><h2>B</h2><p>2</p></div></div>`;
+  const pc = pageProof(cards);
+  assert.ok(pc.groups[0] !== "" && pc.groups[0] === pc.groups[1] && pc.groups[0] !== pc.groups[2], "same-tag sibling cards get per-card group hashes");
+});
+

@@ -6,15 +6,18 @@ import { openTab, type Tab } from "../test-studio";
 import test, { before } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import vm from "node:vm";
 import { eq } from "drizzle-orm";
 import { db } from "../db";
 import { deckVersions, decks, members, orgs, users } from "../db/schema";
 import { createPageVersion, savePageText } from "../publish";
 import { translate } from "../i18n/core";
 import { SLOW_STEP_MS } from "@/components/turn-status";
+import { EDIT_RUNTIME } from "./edit-runtime";
+import { BY_HAND } from "./finished";
 import { acquireLock } from "./lock";
 import { NO_EDIT_ON_PHONE } from "./phone";
-import { markRuns } from "./text-runs";
+import { markRuns, pageProof } from "./text-runs";
 
 const HTML = `<!doctype html><html lang="en"><head><title>Party</title></head><body><h1>Company party</h1><p>At 6 pm</p></body></html>`;
 before(async () => {
@@ -57,7 +60,7 @@ async function opens({ device = COMPUTER, me = "u1", html = HTML } = {}) {
   const loads = async () => {
     const { currentVersionId } = (await db.select().from(decks))[0];
     const [v] = await db.select().from(deckVersions).where(eq(deckVersions.id, currentVersionId!));
-    Object.assign(frame, { contentWindow: { frames: [inner] }, contentDocument: { getElementById: () => ({ textContent: JSON.stringify({ version: v.id, texts: markRuns(v.html).texts, mark: createHash("sha256").update(v.html).digest("hex") }) }) } });
+    Object.assign(frame, { contentWindow: { frames: [inner] }, contentDocument: { getElementById: () => ({ textContent: JSON.stringify({ version: v.id, texts: markRuns(v.html).texts, mark: createHash("sha256").update(v.html).digest("hex"), byHand: v.note === BY_HAND, ...pageProof(v.html) }) }) } });
     await does(() => dispatch("message", { source: inner, data: { type: "wd:ready" } }));
   };
   await loads();
@@ -223,9 +226,8 @@ test("somebody else's version came first: Retry keeps the words for copying", as
   assert.match(s.tab.text()!, /Your text: At 7 pm/);
   assert.ok(String(s.tab.frames()[0].props.src).endsWith(theirs.versionId), "the new version is shown");
   await s.loads();
-  await s.does(() => (s.tab.button("retry").props.onClick as () => void)());
   assert.equal(await s.html(), HTML.replace("Company party", "Company ball"));
-  assert.match(s.tab.text()!, /Copy your text.*click.*Your text: At 7 pm/);
+  assert.match(s.tab.text()!, /Page updated\. Copy and re-select to edit\..*Your text: At 7 pm/);
 });
 
 test("all words of a text deleted: nothing changed, said so, with the way to the AI", async () => {
@@ -300,7 +302,7 @@ test("back while typing: the words are saved, and nothing is said about them whe
   assert.equal(await s.html(), HTML.replace("Company party", "Company evening"));
   await s.comesBack();
   assert.doesNotMatch(s.tab.text()!, /Your text|Not saved/);
-  assert.equal([...s.tab.session.items.keys()].join(), "", "nothing is kept that is stored");
+  assert.equal([...s.tab.local.items.keys()].join(), "", "nothing is kept that is stored");
 });
 
 /** Runs while the database answers nobody; `letGo` lets it answer again. */
@@ -410,11 +412,10 @@ test("a row was added above meanwhile: Retry does not write the number into anot
     const { versionId } = await createPageVersion(d, theirs, "u2", "AI", d.currentVersionId);
     s.tab.project.versionId = versionId;
     await s.pressElsewhere();
-    if (away) { await s.leaves(); await s.comesBack(); } else await s.loads();
+    if (away) { await s.leaves(); await s.comesBack(); await s.press("retry"); } else await s.loads();
     assert.match(s.tab.text()!, /Your text: 25%/);
-    await s.press("retry");
     assert.equal(await s.html(), theirs);
-    assert.match(s.tab.text()!, /Copy your text.*click.*Your text: 25%/);
+    assert.match(s.tab.text()!, /Page updated\. Copy and re-select to edit\..*Your text: 25%/);
     s.tab.button("Copy");
     await s.press("Discard");
     assert.doesNotMatch(s.tab.text()!, /Your text/);
@@ -433,10 +434,9 @@ test("the same words stand in other rows or with other spaces by now: Retry writ
     const [d] = await db.select().from(decks);
     s.tab.project.versionId = (await createPageVersion(d, theirs, "u2", "AI", d.currentVersionId)).versionId;
     await s.pressElsewhere();
-    if (away) { await s.leaves(); await s.comesBack(); } else await s.loads();
-    await s.press("retry");
+    if (away) { await s.leaves(); await s.comesBack(); await s.press("retry"); } else await s.loads();
     assert.equal(await s.html(), theirs);
-    assert.match(s.tab.text()!, /Copy your text.*click.*Your text: 25%/);
+    assert.match(s.tab.text()!, /Page updated\. Copy and re-select to edit\..*Your text: 25%/);
     s.tab.button("Copy");
   }
 });
@@ -496,17 +496,17 @@ test("the tab is gone in the middle of a save: words that arrived are not said t
     const s = await opens();
     await s.click(0, "Company party");
     await s.type("Company evening");
-    let kept = [...s.tab.session.items];
+    let kept = [...s.tab.local.items];
     assert.match(String(kept), /Company evening/, "kept as they are typed");
     if (arrived) await withoutAnswers(async (letGo) => {
       await actAs("u1", () => s.tab.does(() => (s.box()!.props as { onKeyDown(e: object): void }).onKeyDown({ key: "Enter", nativeEvent: {}, preventDefault() {}, stopPropagation() {} })));
-      kept = [...s.tab.session.items];
+      kept = [...s.tab.local.items];
       await s.does(letGo);
     });
     else await s.key("Escape");
-    assert.equal(s.tab.session.items.size, 0);
+    assert.equal(s.tab.local.items.size, 0);
     await s.leaves();
-    kept.forEach(([k, v]) => s.tab.session.setItem(k, v));
+    kept.forEach(([k, v]) => s.tab.local.setItem(k, v));
     await s.comesBack();
     if (arrived) assert.doesNotMatch(s.tab.text()!, /Your text/);
     else assert.match(s.tab.text()!, /You left before this was saved.*Your text: Company evening/);
@@ -551,8 +551,134 @@ test("Undo after a row was added above, by a colleague or by the same person in 
     assert.match(s.tab.text()!, /Your text: 10%/, `${other}: said, not lost`);
     await s.loads();
     assert.ok(s.tab.disabled("Undo"), "what was done to the page before is no step in this one");
-    await s.press("retry");
     assert.equal(await s.html(), theirs, other);
-    assert.match(s.tab.text()!, /Copy your text.*click.*Your text: 10%/);
+    assert.match(s.tab.text()!, /Page updated\. Copy and re-select to edit\..*Your text: 10%/);
   }
+});
+
+test("r7-1: offline edit reopened on the same spot shows the unsaved words and keeps them when extended", async () => {
+  const s = await opens({ device: { ...COMPUTER, onLine: false } as typeof COMPUTER });
+  await s.click(0, "Company party");
+  await s.type("Company party first");
+  await s.key("Enter");
+  assert.match(s.tab.text()!, /Offline, not saved\. Retry once online/);
+  assert.match(s.tab.text()!, /Your text: Company party first/);
+  await s.click(0, "Company party");
+  assert.equal(s.box()!.props.defaultValue, "Company party first", "reopening the same spot shows what was just typed");
+  await s.type("Company party first and second");
+  await s.key("Enter");
+  assert.match(s.tab.text()!, /Your text: Company party first and second/);
+  Object.defineProperty(globalThis, "navigator", { value: { ...COMPUTER, onLine: true }, configurable: true });
+  await s.press("retry");
+  assert.equal(await s.html(), HTML.replace("Company party", "Company party first and second"));
+  assert.doesNotMatch(s.tab.text()!, /Your text/);
+});
+
+test("r7-2: unsaved words survive closing the tab in a new tab, for the same account only, and warn when storage is full", async () => {
+  const s = await opens({ device: { ...COMPUTER, onLine: false } as typeof COMPUTER });
+  await s.click(0, "Company party");
+  await s.type("Company evening");
+  await s.key("Enter");
+  assert.match(s.tab.text()!, /Your text: Company evening/);
+  // simulate closing the tab: sessionStorage is gone, localStorage stays
+  const keptLocal = [...s.tab.local.items];
+  assert.ok(keptLocal.length > 0, "saved in localStorage so closing the tab keeps it");
+  await s.leaves();
+  s.tab.session.items.clear();
+  // another account on the same computer sees nothing
+  await actAs("u2", () => s.tab.reload("u2"));
+  await s.comesBack();
+  assert.doesNotMatch(s.tab.text()!, /Your text/, "another account cannot see it");
+  // same account opens a fresh tab with online network
+  Object.defineProperty(globalThis, "navigator", { value: { ...COMPUTER, onLine: true }, configurable: true });
+  await actAs("u1", () => s.tab.reload("u1"));
+  await s.comesBack();
+  assert.match(s.tab.text()!, /Your text: Company evening/);
+  await s.press("retry");
+  assert.equal(await s.html(), HTML.replace("Company party", "Company evening"));
+  assert.equal(s.tab.local.items.size, 0, "cleared after saving");
+  // storage full warns truthfully
+  Object.defineProperty(globalThis, "navigator", { value: { ...COMPUTER, onLine: false }, configurable: true });
+  s.tab.local.setItem = () => { throw new DOMException("full", "QuotaExceededError"); };
+  await s.click(1, "At 6 pm");
+  await s.type("At 8 pm");
+  await s.key("Enter");
+  assert.match(s.tab.text()!, /Storage full/);
+});
+
+test("r7-3: two tabs editing different unique places keep both; same place refuses truthfully and clears after pasting", async () => {
+  const s = await opens();
+  await s.click(1, "At 6 pm");
+  await s.type("At 8 pm");
+  // Tab A edits a different unique spot (run 0) by hand before Tab B saves
+  const [d] = await db.select().from(decks);
+  const { versionId } = await savePageText("d1", "u1", { base: d.currentVersionId!, run: 0, was: "Company party", text: "Spring gala" });
+  s.tab.project.versionId = versionId;
+  await s.key("Enter");
+  await s.loads();
+  assert.equal(await s.html(), HTML.replace("Company party", "Spring gala").replace("At 6 pm", "At 8 pm"), "both edits kept");
+  assert.doesNotMatch(s.tab.text()!, /Your text/);
+
+  // Now both tabs edit the same spot (run 0): must refuse, not overwrite, and clear the old notice after pasting
+  await s.click(0, "Spring gala");
+  await s.type("Summer gala");
+  const [d2] = await db.select().from(decks);
+  const { versionId: v2 } = await savePageText("d1", "u1", { base: d2.currentVersionId!, run: 0, was: "Spring gala", text: "Autumn gala" });
+  s.tab.project.versionId = v2;
+  await s.key("Enter");
+  await s.loads();
+  assert.equal(await s.html(), HTML.replace("Company party", "Autumn gala").replace("At 6 pm", "At 8 pm"), "other tab's text preserved");
+  assert.match(s.tab.text()!, /Page updated\. Copy and re-select to edit\./);
+  assert.match(s.tab.text()!, /Your text: Summer gala/);
+  // User pastes "Summer gala" onto the spot and saves -> old notice disappears automatically
+  await s.click(0, "Autumn gala");
+  await s.type("Summer gala");
+  await s.key("Enter");
+  assert.equal(await s.html(), HTML.replace("Company party", "Summer gala").replace("At 6 pm", "At 8 pm"));
+  assert.doesNotMatch(s.tab.text()!, /Your text: Summer gala/);
+});
+
+test("r7-4(5): in-page jump link does not jump while editing, and still works when editing is off", () => {
+  const listeners = new Map<string, ((e: Record<string, unknown>) => void)[]>();
+  const posted: unknown[] = [];
+  let dispatched = 0;
+  const link = {
+    nodeType: 1, tagName: "A",
+    childNodes: [{ nodeType: 3, data: "View schedule" }],
+    getAttribute: (n: string) => (n === "href" ? "#schedule" : n === "data-wd-text" ? "0" : null),
+    closest: (sel: string) => (sel === "a[href]" ? link : null),
+    dispatchEvent: () => { dispatched++; return true; },
+  };
+  const studio = { postMessage: (m: unknown) => posted.push(m) };
+  const ctx = {
+    parent: { parent: studio },
+    location: { href: "http://localhost:3000/doc/abc", hash: "", pathname: "/doc/abc", search: "" },
+    URL,
+    scrollX: 0, scrollY: 0,
+    scrollTo: () => {}, scrollBy: () => {},
+    PointerEvent: class { constructor(public type: string, public init: object) {} },
+    MouseEvent: class { constructor(public type: string, public init: object) {} },
+    getComputedStyle: () => ({ lineHeight: "20px", fontSize: "16px", fontWeight: "400" }),
+    document: {
+      elementFromPoint: () => link,
+      createRange: () => ({ selectNodeContents() {}, getClientRects: () => [{ left: 0, top: 0, right: 100, bottom: 20, width: 100, height: 20 }] }),
+      querySelectorAll: () => [],
+    },
+    addEventListener: (t: string, fn: (e: Record<string, unknown>) => void) => listeners.set(t, [...(listeners.get(t) ?? []), fn]),
+    setTimeout, clearTimeout,
+  };
+  vm.runInNewContext(EDIT_RUNTIME, ctx);
+  const send = (data: object) => listeners.get("message")!.forEach((fn) => fn({ source: studio, data }));
+  // Editing ON: direct click on #schedule link must preventDefault, and wd:press with edit:true must not dispatch click
+  send({ type: "wd:edit", on: true });
+  let prevented = false;
+  listeners.get("click")!.forEach((fn) => fn({ isTrusted: true, target: link, clientX: 10, clientY: 10, ctrlKey: false, metaKey: false, preventDefault: () => { prevented = true; } }));
+  assert.equal(prevented, true, "direct click on in-page # link does not jump while editing");
+  send({ type: "wd:press", x: 10, y: 10, edit: true });
+  assert.equal(dispatched, 0, "wd:press while editing does not trigger in-page # link");
+  // Editing OFF: direct click on #schedule link works normally
+  send({ type: "wd:edit", on: false });
+  prevented = false;
+  listeners.get("click")!.forEach((fn) => fn({ isTrusted: true, target: link, clientX: 10, clientY: 10, ctrlKey: false, metaKey: false, preventDefault: () => { prevented = true; } }));
+  assert.equal(prevented, false, "in-page # link works normally when editing is off");
 });
