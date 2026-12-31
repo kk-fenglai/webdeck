@@ -30,14 +30,15 @@ import { SaveNotes } from "@/components/studio/save-notes";
 import { ThemeGrid } from "@/components/theme-grid";
 import { MoreMenu } from "@/components/studio/more-menu";
 import { PanelComposer } from "@/components/studio/panel-composer";
-import { AttachmentChips, sourceList, useSources, type Attachment } from "@/components/studio/sources";
+import { AttachmentChips, sourceList, useSources } from "@/components/studio/sources";
 import { AskInternal, InternalNotes, useInternalColumns } from "@/components/studio/internal-columns";
 import { useFirstTurn } from "@/components/studio/use-first-turn";
 import { LeftFiles, useRequest } from "@/components/studio/use-request";
 import { useStudioAddress } from "@/components/studio/use-studio-address";
+import { mergeAttachments, useTurnStop } from "@/components/studio/use-turn-stop";
 import type { InternalColumns } from "@/lib/slides/internal-choice";
 import { STUDIO_KINDS, type PanelKey } from "@/lib/studio-kinds";
-import type { LockView, StoppedMessage } from "@/lib/pages/lock";
+import type { LockView } from "@/lib/pages/lock";
 import { can } from "@/lib/slides/permissions-core";
 import { beforeComposing, boxNow, boxText, caretAfter, caretSlide, endComposing, roomForSlide, startComposing, typeText, type Typed } from "@/lib/slides/text-box";
 import { pastePlain } from "@/lib/slides/plain-text";
@@ -396,46 +397,29 @@ export function SlidesStudio(props: StudioProps) {
   };
   const editInPreview: PreviewEdit["onSource"] = (next, kind, before) => draft.ownEdit(next, { kind }, before);
 
-  const [stoppedNotice, setStoppedNotice] = useState(false);
-  const [stopFailed, setStopFailed] = useState(false);
-  const turnSeq = useRef(0);
-  type ActiveSlidesTurn = {
-    seq: number;
-    message: string;
-    attachments: { id: string; name: string }[];
-    before: StudioMessage[];
-    token: string | null;
-    preStart: boolean;
-    stopped: boolean;
-    restored: boolean;
-  };
-  const activeTurn = useRef<ActiveSlidesTurn | null>(null);
-
-  const mergeAttachments = (now: Attachment[], restored: { id: string; name: string }[]): Attachment[] => {
-    if (!restored.length) return now;
-    const have = new Set(now.map((a) => a.id).filter(Boolean));
-    const add = restored.filter((a) => !have.has(a.id)).map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" as const }));
-    return add.length ? [...add, ...now] : now;
-  };
-  const resolveRestoredFiles = (message: StoppedMessage) =>
-    message.files?.length ? message.files : message.attachments.filter((id) => files[id]).map((id) => ({ id, name: files[id] }));
-
-  function applyStopped(entry: ActiveSlidesTurn) {
-    if (entry.restored) return;
-    entry.restored = true;
-    entry.stopped = true;
-    if (activeTurn.current?.seq === entry.seq) {
-      activeTurn.current = null;
-      setTurn(null);
-      abort.current = null;
-    }
-    setTurnError(null);
-    setStopFailed(false);
-    setMessages(entry.before);
-    request.back(entry.message);
-    setAttachments((now) => mergeAttachments(now, entry.attachments));
-    setStoppedNotice(true);
-  }
+  const turnStop = useTurnStop({
+    kind: "slides",
+    deckId: deck.id,
+    userId: props.me,
+    canEdit,
+    stopping,
+    setStopping,
+    messages,
+    files,
+    lock,
+    setLock,
+    versionId: null,
+    getChangedAt: () => draft.changedAt(),
+    onNewVersion: () => {},
+    setTurnNull: () => setTurn(null),
+    setTurnErrorNull: () => setTurnError(null),
+    setMessages,
+    restoreText: (text) => request.back(text),
+    restoreAttachments: (restored) => setAttachments((now) => mergeAttachments(now, restored)),
+    chatAbort: abort,
+    refresh: () => router.refresh(),
+  });
+  const { stoppedNotice, stopFailed, stopTurn } = turnStop;
 
   async function send(message: string, attachments: { id: string; name: string }[], slideIndex: number | null, replaceId?: string) {
     const before = messages;
@@ -447,19 +431,14 @@ export function SlidesStudio(props: StudioProps) {
     setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), userMsg]);
     setTurn({ slideIndex, phase: { kind: "start" }, files: attachments.map((a) => a.name).filter(Boolean), slides: [], values: [], charts: [], reply: "" });
     setTurnError(null);
-    setStoppedNotice(false);
-    setStopFailed(false);
-    const seq = ++turnSeq.current;
-    const entry: ActiveSlidesTurn = { seq, message, attachments, before, token: null, preStart: true, stopped: false, restored: false };
-    activeTurn.current = entry;
+    const entry = turnStop.beginTurn({ message, attachments, before, preStart: true });
     const startedAt = Date.now();
     setClock({ startedAt, heardAt: startedAt });
     // the turn starts from the Markdown on the server; text edited a moment ago must be there first
     const draftOk = await draft.saved();
-    if (entry.stopped || activeTurn.current?.seq !== seq) return;
+    if (!turnStop.isActive(entry)) return;
     if (!draftOk) {
-      activeTurn.current = null;
-      setTurn(null);
+      turnStop.finishTurn(entry);
       setMessages(before);
       if (!replaceId) {
         request.back(message);
@@ -468,7 +447,7 @@ export function SlidesStudio(props: StudioProps) {
       setBlocked({ again: () => { if (!replaceId) { request.take(message); sources.sent(); } void send(message, attachments, slideIndex, replaceId); } });
       return;
     }
-    entry.preStart = false;
+    turnStop.markStarted(entry);
     setBlocked(null);
     setRefused(null);
     const ctrl = new AbortController();
@@ -484,18 +463,21 @@ export function SlidesStudio(props: StudioProps) {
       });
       if (res.status === 409) {
         // someone took the page first; nothing was stored, so the sentence goes back into the composer
-        setMessages(before);
-        request.back(message);
-        setAttachments((now) => mergeAttachments(now, attachments));
-        // or a file of it was removed in another window: the rest is offered again
         const { error, gone = [] } = await res.json().catch(() => ({})) as { error?: unknown; gone?: string[] };
         const why = readMessage(error);
         if (gone.length) sources.gone(gone, why);
         if (why.code === "slides.changed") setRefused(why);
         void refreshLock();
+        if (turnStop.onChatRejected(entry)) return;
+        setMessages(before);
+        request.back(message);
+        setAttachments((now) => mergeAttachments(now, attachments));
         return;
       }
-      if (!res.ok || !res.body) throw new UserError(res.status === 403 ? msg("turn.forbidden") : msg("turn.request", { status: res.status }));
+      if (!res.ok || !res.body) {
+        if (turnStop.onChatRejected(entry)) return;
+        throw new UserError(res.status === 403 ? msg("turn.forbidden") : msg("turn.request", { status: res.status }));
+      }
       const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
       let buf = "";
       for (;;) {
@@ -508,10 +490,10 @@ export function SlidesStudio(props: StudioProps) {
           const payload = JSON.parse(ev.data);
           if (ev.event === "turn") {
             stored = true;
-            if (typeof payload.token === "string") entry.token = payload.token;
             request.arrived(message);
             setMessages((ms) => ms.map((m) => (m.id === localId ? { ...m, id: payload.messageId } : m)));
             setTurn((x) => x && { ...x, phase: { kind: "reading", files: x.files } });
+            if (typeof payload.token === "string") turnStop.onTurnToken(entry, payload.token);
           } else if (ev.event === "writing") {
             const phase: TurnPhase = payload.part === "slide" ? { kind: "slide", index: payload.index } : { kind: payload.part === "data" ? "data" : "reply" };
             setTurn((x) => x && { ...x, phase });
@@ -521,15 +503,19 @@ export function SlidesStudio(props: StudioProps) {
           else if (ev.event === "reply") { reply = payload.text; setTurn((x) => x && { ...x, reply }); }
           else if (ev.event === "stopped") {
             finished = true;
-            applyStopped(entry);
-          } else if (ev.event === "error") { failure = readMessage(payload.message); ctrl.abort(); throw new UserError(failure); }
-          else if (ev.event === "answered") {
+            turnStop.onServerStopped(entry);
+          } else if (ev.event === "error") {
+            turnStop.onTurnTerminal();
+            failure = readMessage(payload.message);
+            ctrl.abort();
+            throw new UserError(failure);
+          } else if (ev.event === "answered") {
             finished = true;
-            setStopFailed(false);
+            turnStop.onTurnTerminal();
             setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex, attachments: [] }]);
           } else if (ev.event === "done") {
             finished = true;
-            setStopFailed(false);
+            turnStop.onTurnTerminal();
             draft.replaced(payload.markdown, payload.mark, "ai");
             setData(payload.data);
             setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex, attachments: [], notices: payload.notices, receipt: payload.receipt ?? undefined }]);
@@ -539,98 +525,23 @@ export function SlidesStudio(props: StudioProps) {
       }
       if (!finished) throw new UserError(msg("turn.connection"));
     } catch (e) {
-      if (entry.stopped || activeTurn.current?.seq !== seq) return;
+      if (!turnStop.isActive(entry)) return;
       // an abort we started on a model error still reports that error; an abort on unmount reports nothing
       if (failure) {
         setTurnError(failure);
         if (failure.code === "balance.low") router.refresh(); // the balance shown is from before
       }
+      // If user clicked Stop before token arrived and POST /chat dropped, probe GET /lock instead of guessing.
+      else if (!ctrl.signal.aborted && turnStop.onChatConnectionLost(entry)) return;
       // the connection broke, not the turn: it goes on, or has ended, on the server, so wait for it like after a reload
       else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", elapsedMs: Date.now() - startedAt, ...(entry.token ? { token: entry.token } : {}), versionId: null });
       else if (!ctrl.signal.aborted) setTurnError(e instanceof UserError ? e.said : msg("turn.connection"));
     } finally {
-      if (activeTurn.current?.seq === seq) {
-        activeTurn.current = null;
-        setTurn(null);
-        abort.current = null;
-      }
+      turnStop.finishTurn(entry);
     }
   }
 
   const canStop = canEdit && (turn !== null || lock.state === "mine");
-
-  async function stopTurn() {
-    if (!canStop || stopping) return;
-    const active = activeTurn.current;
-    if (active?.preStart) {
-      applyStopped(active);
-      return;
-    }
-    setStopping(true);
-    setStopFailed(false);
-    try {
-      let token = active?.token ?? (lock.state === "mine" ? lock.token ?? null : null);
-      if (!token) {
-        const lockRes = await fetch(`/api/pages/${deck.id}/lock`, { cache: "no-store" });
-        if (!lockRes.ok) { setStopFailed(true); return; }
-        const view = (await lockRes.json().catch(() => null)) as LockView | null;
-        if (!view) { setStopFailed(true); return; }
-        if (view.state === "mine" && view.token) {
-          token = view.token;
-        } else if (view.state === "free") {
-          setLock({ state: "free", versionId: null });
-          if (view.changedAt && view.changedAt > draft.changedAt()) {
-            if (active) { active.stopped = true; abort.current?.abort(); }
-            setStoppedNotice(false);
-            router.refresh();
-          } else if (active) {
-            abort.current?.abort();
-            applyStopped(active);
-          }
-          return;
-        } else {
-          setLock(view);
-          setStopFailed(true);
-          return;
-        }
-      }
-
-      const res = await fetch(`/api/pages/${deck.id}/lock`, {
-        method: "DELETE",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ token }),
-      });
-      if (!res.ok) { setStopFailed(true); return; }
-      const resData = (await res.json().catch(() => null)) as { stopped?: boolean; changedAt?: string; message?: StoppedMessage | null } | null;
-      if (!resData) { setStopFailed(true); return; }
-
-      setLock({ state: "free", versionId: null });
-      if (resData.stopped) {
-        if (active) {
-          abort.current?.abort();
-          applyStopped(active);
-        } else {
-          setMessages((ms) => (ms.length && ms.at(-1)?.role === "user" ? ms.slice(0, -1) : ms));
-          if (resData.message) {
-            request.back(resData.message.content);
-            setAttachments((now) => mergeAttachments(now, resolveRestoredFiles(resData.message!)));
-          }
-          setStoppedNotice(true);
-        }
-      } else if (resData.changedAt && resData.changedAt > draft.changedAt()) {
-        if (active) { active.stopped = true; abort.current?.abort(); }
-        setStoppedNotice(false);
-        router.refresh();
-      } else if (!active?.restored) {
-        if (active) { active.stopped = true; abort.current?.abort(); }
-        router.refresh();
-      }
-    } catch {
-      setStopFailed(true);
-    } finally {
-      setStopping(false);
-    }
-  }
 
   // The composer on /home leaves its sentence and files for the first turn.
   const { asking, start } = useFirstTurn({

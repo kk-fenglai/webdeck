@@ -68,6 +68,8 @@ export function ReportChat({ canEdit, messages, status, stopped = false, stopFai
           <TurnStatus turn={status} />
           {stopFailed && <p role="alert" className="text-xs text-muted">{t("未能停止")}</p>}
         </>
+      ) : stopFailed ? (
+        <p role="alert" className="text-xs text-muted">{t("未能停止")}</p>
       ) : stopped && (
         <p role="status" className="text-xs text-muted">{t("已停止")}</p>
       )}
