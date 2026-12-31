@@ -11,22 +11,26 @@ type Recorded = {
   email: boolean;
   /** The page asks questions, so a submission is stored as well. */
   questions?: boolean;
+  /** The page keeps something in the reader's browser. It never reaches us. */
+  keeps?: boolean;
 };
 
 /** The texts we add to a reader's page are in Chinese and English; every other language reads the English. */
 export const isZh = (lang: string) => /^zh\b/i.test(lang);
 
-export function privacyText({ kind, lang, email, questions }: Recorded): string {
+export function privacyText({ kind, lang, email, questions, keeps }: Recorded): string {
   // clicks inside a free page stay in its sandboxed frame, so none are recorded there
   const slides = kind === "slides";
   if (isZh(lang)) {
     const items = ["打开时间和次数", "国家和城市", "设备和浏览器", "语言", "访问来源", slides ? "各页停留时间" : "停留时间", "浏览到的位置", ...(slides ? ["按钮点击"] : []), ...(email ? ["您填写的邮箱"] : [])];
     return `本页会记录您的访问，供发送方了解：${items.join("、")}；并用存在浏览器里的编号识别同一台设备。`
-      + (questions ? "提交回答时，还会保存您的姓名、回答，以及由 IP 地址生成的编号（用于防止频繁提交）。" : "");
+      + (questions ? "提交回答时，还会保存您的姓名、回答，以及由 IP 地址生成的编号（用于防止频繁提交）。" : "")
+      + (keeps ? "本页会把您的进度存在这个浏览器里，不会发送给我们。" : "");
   }
   const items = ["when and how often you open it", "country and city", "device", "browser", "language", "how you got here", slides ? "time per section" : "reading time", "scrolling", ...(slides ? ["button clicks"] : []), ...(email ? ["the email you gave"] : [])];
   return `This page records your visit for the sender: ${items.slice(0, -1).join(", ")} and ${items.at(-1)}. An ID kept in your browser recognises this device.`
-    + (questions ? " If you submit answers, your name, your answers and a code made from your IP address (to limit repeat submissions) are saved too." : "");
+    + (questions ? " If you submit answers, your name, your answers and a code made from your IP address (to limit repeat submissions) are saved too." : "")
+    + (keeps ? " Your progress is kept in this browser and is not sent to us." : "");
 }
 
 /** The note's element. The text direction is its own: a right-to-left page gets the English text. */
@@ -39,7 +43,7 @@ const TEXT = "box-sizing:border-box;margin:0;text-align:center;text-wrap:pretty"
  * side padding keeps it clear of the fixed "Present" button. Decks stored before the scrolling form have only the
  * plain theme colours, on a --wd-stage background. Hidden when presenting and in print.
  */
-export const slidesPrivacyNote = (o: Omit<Recorded, "kind" | "questions">) =>
+export const slidesPrivacyNote = (o: Omit<Recorded, "kind" | "questions" | "keeps">) =>
   `<style>#wd-privacy{display:none}@media screen{body:not(.wd-present) #wd-privacy{display:block;${TEXT};padding:20px max(120px,calc(50% - 440px)) 24px;font:400 12px/1.6 var(--wd-font,system-ui),system-ui,sans-serif;letter-spacing:0;background:var(--wd-stage);color:color-mix(in srgb,var(--wd-fg) 72%,var(--wd-stage))}body.wd-web #wd-privacy{background:none;color:var(--wd-web-muted)}}@media screen and (max-width:900px){body:not(.wd-present) #wd-privacy{padding:16px 22px 20px}}</style>${element({ ...o, kind: "slides" })}`;
 
 /**
