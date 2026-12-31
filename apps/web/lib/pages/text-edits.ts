@@ -8,19 +8,15 @@ import { versionAfter, type Change } from "./version-id";
 export type Saved = { ok: true; versionId: string; mark: string } | { ok: false; error: Message };
 /** New words for the page the person looks at. */
 export type Shown = { run: number; was: string; nth: number; text: string };
-/** Structural and per-run hashes from the server's preview, used to tell whether a run stayed the exact same place after another by-hand edit. */
-export type LoadedProof = { byHand: boolean; shape: string; raws: string[]; groups: string[] };
 /**
- * `was`: what the server had there. `run` counts in `version` and in no other: once somebody else has changed the page,
- * the same number is another place unless `shape`, `raw`, `group` and uniqueness all prove only other runs changed by hand.
+ * `was`: what the server had there. `run` counts in `version` and in no other: once the page HTML has changed,
+ * the same number is another place and the words are kept for copying instead of written back.
  * `before`: htmlMark of `version`.
  * `gone`: it cannot be told where the words belong by now.
  */
 export type Unsaved = {
   version: string | null; run: number; siblings: number[]; was: string; text: string; why: Message;
-  before?: string; shape?: string; raw?: string; group?: string; unique?: boolean; gone?: boolean;
-  /** Runtime-only: failed with page.stale in this tab, and whether it already auto-retried once. */
-  live?: boolean; autoRetried?: boolean;
+  before?: string; gone?: boolean;
 };
 type Step = { run: number; siblings: number[]; back: string; text: string };
 
@@ -31,10 +27,6 @@ export class TextEdits {
   texts: string[] = [];
   private kept: string[] = [];
   private keptMark = "";
-  private keptByHand = false;
-  private keptShape = "";
-  private keptRaws: string[] = [];
-  private keptGroups: string[] = [];
   private steps: Step[] = [];
   /** Saves whose answer has not come, in their order. */
   private going: Unsaved[] = [];
@@ -52,17 +44,13 @@ export class TextEdits {
   constructor(private readonly io: { save: (c: Change) => Promise<Saved>; show: (s: Shown) => void; changed: () => void; stored: (versionId: string, last: boolean) => void; refused: (why: Message) => void; offline?: () => boolean }, private readonly limitMs: number) {}
 
   /** The preview shows another version, or the same one again. */
-  loaded(version: string, texts: string[], mark: string, proof?: LoadedProof) {
+  loaded(version: string, texts: string[], mark: string) {
     this.loads++;
     this.steps = [];
     this.base = version;
     this.texts = [...texts];
     this.kept = [...texts];
     this.keptMark = mark;
-    this.keptByHand = proof?.byHand ?? false;
-    this.keptShape = proof?.shape ?? "";
-    this.keptRaws = proof ? [...proof.raws] : [];
-    this.keptGroups = proof ? [...proof.groups] : [];
     this.meet();
     this.io.changed();
   }
@@ -76,17 +64,8 @@ export class TextEdits {
     return u ? u.text : this.texts[run];
   }
 
-  private isUnique(run: number): boolean {
-    const raw = this.keptRaws[run], text = this.kept[run];
-    if (!raw || text === undefined) return false;
-    let rawCount = 0, textCount = 0;
-    for (let i = 0; i < this.keptRaws.length; i++) if (this.keptRaws[i] === raw && ++rawCount > 1) return false;
-    for (let i = 0; i < this.kept.length; i++) if (this.kept[i] === text && ++textCount > 1) return false;
-    return rawCount === 1 && textCount === 1;
-  }
-
   /** Changes a run. False when nothing would be left of it, which is not saved. */
-  change(run: number, siblings: number[], typed: string, autoRetried = false): boolean {
+  change(run: number, siblings: number[], typed: string): boolean {
     const text = collapsed(typed), back = this.texts[run];
     if (!hasWords(text)) return false;
     if (back === undefined) return true;
@@ -97,36 +76,24 @@ export class TextEdits {
       return true;
     }
     this.steps.push({ run, siblings, back, text });
-    this.put(run, siblings, text, autoRetried);
+    this.put(run, siblings, text);
     return true;
   }
 
   undo() {
     const step = this.steps.pop();
-    if (step) this.put(step.run, step.siblings, step.back, false, true);
+    if (step) this.put(step.run, step.siblings, step.back);
   }
 
   /** Tries words again that were not saved. False when it cannot be told where they belong by now. */
   retry(entry: Unsaved): boolean {
-    if (this.base === null || entry.version !== this.base || entry.before !== this.keptMark || this.texts[entry.run] !== entry.was) {
+    if (entry.gone || this.base === null || entry.version !== this.base || entry.before !== this.keptMark || this.texts[entry.run] !== entry.was) {
       entry.gone = true;
       this.io.changed();
       return false;
     }
     this.drop(entry);
-    return this.change(entry.run, entry.siblings, entry.text, entry.autoRetried === true);
-  }
-
-  /** Whether `u` can safely move onto the loaded version when its whole-page HTML differs. */
-  private canRebase(u: Unsaved): boolean {
-    if (!this.keptByHand || !this.keptShape) return false;
-    if (typeof u.shape !== "string" || u.shape !== this.keptShape) return false;
-    const raw = this.keptRaws[u.run];
-    if (!raw || u.raw !== raw || this.texts[u.run] !== u.was) return false;
-    const group = this.keptGroups[u.run];
-    if (typeof u.group !== "string" || group === undefined || u.group !== group) return false;
-    if (u.unique !== true || !this.isUnique(u.run)) return false;
-    return true;
+    return this.change(entry.run, entry.siblings, entry.text);
   }
 
   /** Brings the words that are not saved together with the page that was loaded. */
@@ -137,30 +104,11 @@ export class TextEdits {
     const arrived = this.unsaved.filter((u) => u.version !== null && versionAfter({ base: u.version, run: u.run, was: u.was, text: u.text }, this.keptMark) === page);
     this.unsaved = this.unsaved.filter((u) => !arrived.includes(u));
     for (const u of arrived) this.moveOn(u.version!, page, this.keptMark);
-    const auto: Unsaved[] = [];
     for (const u of this.unsaved) {
-      if (u.version === null) continue;
-      if (u.before === this.keptMark) {
-        u.version = page;
-        if (this.keptShape) {
-          u.shape = this.keptShape;
-          u.raw = this.keptRaws[u.run];
-          u.group = this.keptGroups[u.run];
-          u.unique = this.isUnique(u.run);
-        }
-      } else if (this.canRebase(u)) {
-        u.version = page;
-        u.before = this.keptMark;
-        u.gone = false;
-        if (u.live && !u.autoRetried && u.why.code === "page.stale") {
-          u.autoRetried = true;
-          auto.push(u);
-        }
-      } else if (u.live && u.why.code === "page.stale") {
-        u.gone = true;
-      }
+      if (u.gone) continue;
+      if (u.version !== null && u.before === this.keptMark && this.texts[u.run] === u.was) u.version = page;
+      else u.gone = true;
     }
-    for (const u of auto) this.retry(u);
   }
 
   /** A save of ours made `to`, with the HTML of `mark`, out of `from`: every run is where it was. */
@@ -172,16 +120,8 @@ export class TextEdits {
     }
   }
 
-  private entry(run: number, siblings: number[], was: string, text: string, why: Message, autoRetried = false, noRebase = false): Unsaved {
-    const out: Unsaved = { version: this.base, run, siblings, was, text, why, before: this.keptMark };
-    if (!noRebase && this.keptShape) {
-      out.shape = this.keptShape;
-      out.raw = this.keptRaws[run];
-      out.group = this.keptGroups[run];
-      out.unique = this.isUnique(run);
-    }
-    if (autoRetried) out.autoRetried = true;
-    return out;
+  private entry(run: number, siblings: number[], was: string, text: string, why: Message): Unsaved {
+    return { version: this.base, run, siblings, was, text, why, before: this.keptMark };
   }
 
   drop(entry: Unsaved) {
@@ -202,7 +142,7 @@ export class TextEdits {
 
   /** Words left behind here earlier. What the page has by now is not brought up again. */
   bringBack(entries: Unsaved[]) {
-    this.unsaved = [...entries.map((u) => ({ ...u, live: false })), ...this.unsaved];
+    this.unsaved = [...entries, ...this.unsaved];
     this.meet();
     this.io.changed();
   }
@@ -224,10 +164,10 @@ export class TextEdits {
     this.texts[run] = text;
   }
 
-  private put(run: number, siblings: number[], text: string, autoRetried: boolean, noRebase = false) {
+  private put(run: number, siblings: number[], text: string) {
     this.show(run, siblings, text);
     this.waiting++;
-    const load = this.loads, entry: Unsaved = this.entry(run, siblings, this.kept[run], text, msg("text.left"), autoRetried, noRebase);
+    const load = this.loads, entry: Unsaved = this.entry(run, siblings, this.kept[run], text, msg("text.left"));
     this.going.push(entry);
     this.queue = this.queue.then(() => this.send(entry, load));
     this.io.changed();
@@ -266,12 +206,6 @@ export class TextEdits {
       if (here) {
         this.kept[run] = text;
         this.keptMark = answer.mark;
-        this.keptByHand = true;
-        if (this.keptRaws.length) {
-          const oldGroup = this.keptGroups[run];
-          this.keptRaws[run] = "";
-          if (oldGroup) for (let i = 0; i < this.keptGroups.length; i++) if (this.keptGroups[i] === oldGroup) this.keptGroups[i] = "";
-        }
         if (answer.versionId !== base) this.past.add(base);
         this.base = answer.versionId;
       }
@@ -283,7 +217,7 @@ export class TextEdits {
       this.io.stored(answer.versionId, !this.waiting);
     } else {
       this.steps = this.steps.filter((s) => s.run !== run);
-      this.unsaved = [...this.unsaved.filter((u) => u.version !== entry.version || u.run !== run || u.was !== was), Object.assign(entry, { why: answer.error, live: answer.error.code === "page.stale" })];
+      this.unsaved = [...this.unsaved.filter((u) => u.version !== entry.version || u.run !== run || u.was !== was), Object.assign(entry, { why: answer.error })];
       if (here && this.texts[run] === text) this.show(run, siblings, was);
       if (!here) this.meet();
       this.io.refused(answer.error);

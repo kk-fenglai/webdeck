@@ -117,8 +117,8 @@ async function createVersion(deck: Deck, org: Org, markdown: string, userId: str
 }
 
 /** A free page's current version and its source HTML; null before its first version. */
-export async function currentPageVersion(deckId: string): Promise<{ versionId: string; html: string; note?: string | null } | null> {
-  const [row] = await db.select({ versionId: deckVersions.id, html: deckVersions.html, note: deckVersions.note }).from(decks)
+export async function currentPageVersion(deckId: string): Promise<{ versionId: string; html: string } | null> {
+  const [row] = await db.select({ versionId: deckVersions.id, html: deckVersions.html }).from(decks)
     .innerJoin(deckVersions, eq(deckVersions.id, decks.currentVersionId)).where(eq(decks.id, deckId)).limit(1);
   return row ?? null;
 }

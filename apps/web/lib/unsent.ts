@@ -26,12 +26,19 @@ export function keepUnsent(store: () => Store, userId: string, deckId: string, p
   }
 }
 
+/** How long another tab's live draft lease is treated as still open before a new tab may adopt it (e.g. after a crash). */
+export const TAB_LIVE_MS = 60_000;
+
+const isLiveBox = (v: unknown): v is { live: number; value: unknown } =>
+  !!v && typeof v === "object" && !Array.isArray(v) && typeof (v as { live?: unknown }).live === "number" && "value" in v;
+
 /** Keeps one tab's entry in a shared store (such as localStorage) without overwriting other open tabs. */
-export function keepTabUnsent(store: () => Store, userId: string, deckId: string, purpose: Purpose, tabId: string, value: unknown): boolean {
+export function keepTabUnsent(store: () => Store, userId: string, deckId: string, purpose: Purpose, tabId: string, value: unknown, live = false): boolean {
   if (!userId || !deckId || !tabId) return false;
   const key = tabKeyOf(userId, deckId, purpose, tabId);
   try {
-    if (value === null) store().removeItem(key); else store().setItem(key, JSON.stringify(value));
+    if (value === null) store().removeItem(key);
+    else store().setItem(key, JSON.stringify(live ? { live: Date.now(), value } : value));
     return true;
   } catch {
     try { store().removeItem(key); } catch { /* storage is off */ }
@@ -39,23 +46,42 @@ export function keepTabUnsent(store: () => Store, userId: string, deckId: string
   }
 }
 
-/** Reads every tab's entries for this account, project and purpose from a shared store (never another account's). */
-export function readTabUnsent<T>(store: () => TabStore, userId: string, deckId: string, purpose: Purpose, read: (value: unknown) => T | null): { keys: string[]; entries: T[] } {
+/** Marks this tab's stored entry as no longer held by an open tab so another tab can recover it after close. */
+export function releaseTabUnsent(store: () => Store, userId: string, deckId: string, purpose: Purpose, tabId: string) {
+  if (!userId || !deckId || !tabId) return;
+  const key = tabKeyOf(userId, deckId, purpose, tabId);
+  try {
+    const raw = store().getItem(key);
+    if (raw === null) return;
+    const parsed = JSON.parse(raw);
+    if (isLiveBox(parsed)) store().setItem(key, JSON.stringify(parsed.value));
+  } catch { /* storage is off */ }
+}
+
+/** Reads every tab's adoptable entries for this account, project and purpose from a shared store (never another account's, nor another live tab's when `ownKey` is given). */
+export function readTabUnsent<T>(store: () => TabStore, userId: string, deckId: string, purpose: Purpose, read: (value: unknown) => T | null, ownKey?: string, now = Date.now()): { keys: string[]; entries: T[] } {
   if (!userId || !deckId) return { keys: [], entries: [] };
   const base = keyOf(userId, deckId, purpose), prefix = `${base}:`, keys: string[] = [], entries: T[] = [];
   try {
     const s = store();
+    const matched: string[] = [];
     for (let i = 0; i < s.length; i++) {
       const k = s.key(i);
-      if (k === base || k?.startsWith(prefix)) keys.push(k);
+      if (k === base || k?.startsWith(prefix)) matched.push(k);
     }
-    for (const k of keys) {
+    for (const k of matched) {
       try {
         const raw = s.getItem(k);
         if (raw === null) continue;
-        const parsed = read(JSON.parse(raw));
-        if (parsed !== null) entries.push(parsed);
-      } catch { /* ignore broken entry */ }
+        const parsed = JSON.parse(raw);
+        const live = isLiveBox(parsed);
+        if (live && ownKey && k !== ownKey && now - parsed.live < TAB_LIVE_MS) continue;
+        const val = read(live ? parsed.value : parsed);
+        keys.push(k);
+        if (val !== null) entries.push(val);
+      } catch {
+        keys.push(k);
+      }
     }
   } catch { /* storage is off */ }
   return { keys, entries };
@@ -112,13 +138,9 @@ export function readUnsentWords(value: unknown): Unsaved[] | null {
   if (!Array.isArray(value)) return null;
   const words = (value as Partial<Unsaved>[]).filter((v): v is Unsaved => !!v && Number.isInteger(v.run) && Array.isArray(v.siblings) && v.siblings.every(Number.isInteger) && typeof v.was === "string" && typeof v.text === "string");
   // without a version, as older entries are, `run` counts for nothing
-  return words.map(({ version, run, siblings, was, text, why, before, shape, raw, group, unique }) => ({
+  return words.map(({ version, run, siblings, was, text, why, before }) => ({
     version: typeof version === "string" ? version : null, run, siblings, was, text, why: readMessage(why),
     before: typeof before === "string" ? before : undefined,
-    ...(typeof shape === "string" ? { shape } : {}),
-    ...(typeof raw === "string" ? { raw } : {}),
-    ...(typeof group === "string" ? { group } : {}),
-    ...(typeof unique === "boolean" ? { unique } : {}),
   }));
 }
 

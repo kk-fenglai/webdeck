@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dropTabKeys, keepTabUnsent, keepUnsent, readTabUnsent, readUnsent, readUnsentText, readUnsentWords } from "./unsent";
+import { dropTabKeys, keepTabUnsent, keepUnsent, readTabUnsent, readUnsent, readUnsentText, readUnsentWords, releaseTabUnsent, TAB_LIVE_MS } from "./unsent";
 
 function tab() {
   const items = new Map<string, string>();
@@ -55,24 +55,33 @@ test("words of a page keep the mark of the page they were typed on; nonsense in 
   const words = { version: "v1", run: 3, siblings: [3], was: "10%", text: "25%", why: "text.left", before: "ab" };
   const [kept] = readUnsentWords(JSON.parse(JSON.stringify([words])))!;
   assert.deepEqual([kept.version, kept.before], ["v1", "ab"]);
-  const [older] = readUnsentWords([{ ...words, version: 1, before: 5, makes: "cd", reads: "2.x.y" }])!;
-  assert.deepEqual([older.version, older.before, "makes" in older, "reads" in older, older.text], [null, undefined, false, false, "25%"]);
-  const [withProof] = readUnsentWords([{ ...words, shape: "sh", raw: "rw", group: "gr", unique: true }])!;
-  assert.deepEqual([withProof.shape, withProof.raw, withProof.group, withProof.unique], ["sh", "rw", "gr", true]);
+  const [older] = readUnsentWords([{ ...words, version: 1, before: 5, makes: "cd", reads: "2.x.y", shape: "sh", raw: "rw", group: "gr", unique: true }])!;
+  assert.deepEqual([older.version, older.before, "makes" in older, "reads" in older, "shape" in older, "raw" in older, "group" in older, "unique" in older, older.text], [null, undefined, false, false, false, false, false, false, "25%"]);
 });
 
-test("per-tab unsent entries stay isolated across tabs, users and decks, and report full storage", () => {
+test("per-tab unsent entries stay isolated across tabs, users and decks, respect live tabs, and report full storage", () => {
   const { store } = tab();
   const a = [{ version: "v1", run: 0, siblings: [0], was: "A", text: "A1", why: { code: "text.offline", message: "off" } }];
   const b = [{ version: "v1", run: 1, siblings: [1], was: "B", text: "B1", why: { code: "text.offline", message: "off" } }];
-  assert.equal(keepTabUnsent(() => store, "u1", "d1", "page-text", "tab-a", a), true);
-  assert.equal(keepTabUnsent(() => store, "u1", "d1", "page-text", "tab-b", b), true);
+  assert.equal(keepTabUnsent(() => store, "u1", "d1", "page-text", "tab-a", a, true), true);
+  assert.equal(keepTabUnsent(() => store, "u1", "d1", "page-text", "tab-b", b, true), true);
   assert.equal(keepTabUnsent(() => store, "u2", "d1", "page-text", "tab-c", b), true);
-  const read = readTabUnsent(() => store, "u1", "d1", "page-text", readUnsentWords);
-  assert.equal(read.keys.length, 2);
-  assert.deepEqual(read.entries.flat().map((u) => u.text).sort(), ["A1", "B1"]);
+  // tab-b does not adopt tab-a while tab-a is live
+  const ownB = "webdeck:unsent:u1:d1:page-text:tab-b";
+  const whileLive = readTabUnsent(() => store, "u1", "d1", "page-text", readUnsentWords, ownB);
+  assert.deepEqual(whileLive.keys, [ownB]);
+  assert.deepEqual(whileLive.entries.flat().map((u) => u.text), ["B1"]);
+  // once tab-a releases (closes), tab-b adopts tab-a too
+  releaseTabUnsent(() => store, "u1", "d1", "page-text", "tab-a");
+  const afterClose = readTabUnsent(() => store, "u1", "d1", "page-text", readUnsentWords, ownB);
+  assert.equal(afterClose.keys.length, 2);
+  assert.deepEqual(afterClose.entries.flat().map((u) => u.text).sort(), ["A1", "B1"]);
+  // an expired live lease (crashed tab) is adoptable
+  assert.equal(keepTabUnsent(() => store, "u1", "d1", "page-text", "tab-a", a, true), true);
+  const afterCrash = readTabUnsent(() => store, "u1", "d1", "page-text", readUnsentWords, ownB, Date.now() + TAB_LIVE_MS + 1);
+  assert.equal(afterCrash.keys.length, 2);
   assert.equal(readTabUnsent(() => store, "u1", "d2", "page-text", readUnsentWords).entries.length, 0);
-  dropTabKeys(() => store, [read.keys[0]]);
+  dropTabKeys(() => store, [afterCrash.keys[0]]);
   assert.equal(readTabUnsent(() => store, "u1", "d1", "page-text", readUnsentWords).keys.length, 1);
   const full = { ...store, setItem: () => { throw new DOMException("full", "QuotaExceededError"); } };
   assert.equal(keepTabUnsent(() => full, "u1", "d1", "page-text", "tab-x", a), false);

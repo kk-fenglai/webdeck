@@ -11,13 +11,13 @@ import { eq } from "drizzle-orm";
 import { db } from "../db";
 import { deckVersions, decks, members, orgs, users } from "../db/schema";
 import { createPageVersion, savePageText } from "../publish";
+import { restorePageVersion } from "@/app/(admin)/pages/actions";
 import { translate } from "../i18n/core";
 import { SLOW_STEP_MS } from "@/components/turn-status";
 import { EDIT_RUNTIME } from "./edit-runtime";
-import { BY_HAND } from "./finished";
 import { acquireLock } from "./lock";
 import { NO_EDIT_ON_PHONE } from "./phone";
-import { markRuns, pageProof } from "./text-runs";
+import { markRuns } from "./text-runs";
 
 const HTML = `<!doctype html><html lang="en"><head><title>Party</title></head><body><h1>Company party</h1><p>At 6 pm</p></body></html>`;
 before(async () => {
@@ -60,7 +60,7 @@ async function opens({ device = COMPUTER, me = "u1", html = HTML } = {}) {
   const loads = async () => {
     const { currentVersionId } = (await db.select().from(decks))[0];
     const [v] = await db.select().from(deckVersions).where(eq(deckVersions.id, currentVersionId!));
-    Object.assign(frame, { contentWindow: { frames: [inner] }, contentDocument: { getElementById: () => ({ textContent: JSON.stringify({ version: v.id, texts: markRuns(v.html).texts, mark: createHash("sha256").update(v.html).digest("hex"), byHand: v.note === BY_HAND, ...pageProof(v.html) }) }) } });
+    Object.assign(frame, { contentWindow: { frames: [inner] }, contentDocument: { getElementById: () => ({ textContent: JSON.stringify({ version: v.id, texts: markRuns(v.html).texts, mark: createHash("sha256").update(v.html).digest("hex") }) }) } });
     await does(() => dispatch("message", { source: inner, data: { type: "wd:ready" } }));
   };
   await loads();
@@ -412,7 +412,8 @@ test("a row was added above meanwhile: Retry does not write the number into anot
     const { versionId } = await createPageVersion(d, theirs, "u2", "AI", d.currentVersionId);
     s.tab.project.versionId = versionId;
     await s.pressElsewhere();
-    if (away) { await s.leaves(); await s.comesBack(); await s.press("retry"); } else await s.loads();
+    if (away) { await s.leaves(); await s.comesBack(); } else await s.loads();
+    assert.throws(() => s.tab.button("retry"), /not on the screen/, "no doomed Retry button");
     assert.match(s.tab.text()!, /Your text: 25%/);
     assert.equal(await s.html(), theirs);
     assert.match(s.tab.text()!, /Page updated\. Copy and re-select to edit\..*Your text: 25%/);
@@ -434,7 +435,8 @@ test("the same words stand in other rows or with other spaces by now: Retry writ
     const [d] = await db.select().from(decks);
     s.tab.project.versionId = (await createPageVersion(d, theirs, "u2", "AI", d.currentVersionId)).versionId;
     await s.pressElsewhere();
-    if (away) { await s.leaves(); await s.comesBack(); await s.press("retry"); } else await s.loads();
+    if (away) { await s.leaves(); await s.comesBack(); } else await s.loads();
+    assert.throws(() => s.tab.button("retry"), /not on the screen/, "no doomed Retry button");
     assert.equal(await s.html(), theirs);
     assert.match(s.tab.text()!, /Page updated\. Copy and re-select to edit\..*Your text: 25%/);
     s.tab.button("Copy");
@@ -606,20 +608,61 @@ test("r7-2: unsaved words survive closing the tab in a new tab, for the same acc
   assert.match(s.tab.text()!, /Storage full/);
 });
 
-test("r7-3: two tabs editing different unique places keep both; same place refuses truthfully and clears after pasting", async () => {
+test("r8-3: two open tabs with unsaved words do not clear each other's draft in localStorage", async () => {
+  // Tab 1 opens offline and types a draft while staying open
+  const s = await opens({ device: { ...COMPUTER, onLine: false } as typeof COMPUTER });
+  await s.click(0, "Company party");
+  await s.type("Tab 1 draft");
+  await s.key("Enter");
+  const tab1Snapshot = [...s.tab.local.items];
+  assert.equal(tab1Snapshot.length, 1, "Tab 1 stored its draft");
+  const [tab1Key] = tab1Snapshot[0];
+
+  // Tab 2 opens in another tab (fresh sessionStorage, shared localStorage) while Tab 1 is still open
+  await s.leaves();
+  s.tab.session.items.clear();
+  s.tab.local.items.clear();
+  for (const [k, v] of tab1Snapshot) s.tab.local.setItem(k, v);
+  await actAs("u1", () => s.tab.reload("u1"));
+  await s.comesBack();
+
+  // Tab 2 writes its own draft and then discards it
+  await s.click(1, "At 6 pm");
+  await s.type("Tab 2 draft");
+  await s.key("Enter");
+  await s.press("Discard");
+
+  // Tab 1's still-in-use key in localStorage MUST still exist with Tab 1's draft
+  const tab1After = s.tab.local.getItem(tab1Key);
+  assert.ok(tab1After && tab1After.includes("Tab 1 draft"), `Tab 2 must not clear Tab 1's still-active draft, got: ${tab1After}`);
+});
+
+test("r8-2 & r8-4: two tabs editing different or same spots never auto-write, give truthful notice without Retry, and clear notice after pasting", async () => {
   const s = await opens();
   await s.click(1, "At 6 pm");
   await s.type("At 8 pm");
-  // Tab A edits a different unique spot (run 0) by hand before Tab B saves
+  // Tab A edits a different spot (run 0) by hand before Tab B saves
   const [d] = await db.select().from(decks);
   const { versionId } = await savePageText("d1", "u1", { base: d.currentVersionId!, run: 0, was: "Company party", text: "Spring gala" });
   s.tab.project.versionId = versionId;
   await s.key("Enter");
   await s.loads();
-  assert.equal(await s.html(), HTML.replace("Company party", "Spring gala").replace("At 6 pm", "At 8 pm"), "both edits kept");
-  assert.doesNotMatch(s.tab.text()!, /Your text/);
+  // Must NOT auto-write onto the changed page
+  assert.equal(await s.html(), HTML.replace("Company party", "Spring gala"), "stale edit not auto-written");
+  assert.match(s.tab.text()!, /Page updated\. Copy and re-select to edit\./, "truthful notice (not 'these words changed')");
+  assert.doesNotMatch(s.tab.text()!, /These words were just changed/);
+  assert.match(s.tab.text()!, /Your text: At 8 pm/);
+  assert.throws(() => s.tab.button("retry"), /not on the screen/, "no doomed Retry button");
+  s.tab.button("Copy");
+  s.tab.button("Discard");
+  // User pastes "At 8 pm" onto run 1 and saves -> both edits kept, old notice disappears automatically
+  await s.click(1, "At 6 pm");
+  await s.type("At 8 pm");
+  await s.key("Enter");
+  assert.equal(await s.html(), HTML.replace("Company party", "Spring gala").replace("At 6 pm", "At 8 pm"));
+  assert.doesNotMatch(s.tab.text()!, /Your text: At 8 pm/);
 
-  // Now both tabs edit the same spot (run 0): must refuse, not overwrite, and clear the old notice after pasting
+  // Now both tabs edit the same spot (run 0): must refuse, not overwrite, no Retry button, clear after pasting
   await s.click(0, "Spring gala");
   await s.type("Summer gala");
   const [d2] = await db.select().from(decks);
@@ -630,12 +673,85 @@ test("r7-3: two tabs editing different unique places keep both; same place refus
   assert.equal(await s.html(), HTML.replace("Company party", "Autumn gala").replace("At 6 pm", "At 8 pm"), "other tab's text preserved");
   assert.match(s.tab.text()!, /Page updated\. Copy and re-select to edit\./);
   assert.match(s.tab.text()!, /Your text: Summer gala/);
-  // User pastes "Summer gala" onto the spot and saves -> old notice disappears automatically
+  assert.throws(() => s.tab.button("retry"), /not on the screen/, "no doomed Retry button");
   await s.click(0, "Autumn gala");
   await s.type("Summer gala");
   await s.key("Enter");
   assert.equal(await s.html(), HTML.replace("Company party", "Summer gala").replace("At 6 pm", "At 8 pm"));
   assert.doesNotMatch(s.tab.text()!, /Your text: Summer gala/);
+});
+
+test("r8 counterexamples (CE-1 AI->byHand, CE-2 restore->byHand, CE-3 nested card, CE-6 offline bringBack): stale edits never write back", async () => {
+  // CE-1: v1 -> v2(AI) -> v3(by-hand) -> Tab A on v1 must never write Q1 Revenue into Q2 report
+  {
+    const s = await opens({ html: `<!doctype html><html lang="en"><body><h1>Q1 Report</h1><p>Revenue: $10M</p></body></html>` });
+    const [d] = await db.select().from(decks);
+    const v2 = await createPageVersion(d, `<!doctype html><html lang="en"><body><h1>Q2 Report</h1><p>Revenue: $10M</p></body></html>`, "u2", "AI", d.currentVersionId);
+    const v3 = await savePageText("d1", "u2", { base: v2.versionId, run: 0, was: "Q2 Report", text: "Q2 Final Report" });
+    s.tab.project.versionId = v3.versionId;
+    await s.click(1, "Revenue: $10M");
+    await s.type("Revenue: $11M");
+    await s.key("Enter");
+    await s.loads();
+    assert.ok(!(await s.html()).includes("Revenue: $11M"), "CE-1: must not write across AI -> byHand");
+    assert.throws(() => s.tab.button("retry"), /not on the screen/);
+  }
+
+  // CE-2: v1 -> v2(AI) -> v3(restore v1) -> v4(by-hand) -> Tab A on v2 must never write into restored page
+  {
+    const v1Html = `<!doctype html><html lang="en"><body><h1>Draft A</h1><p>Budget: $500</p></body></html>`;
+    const s = await opens({ html: v1Html });
+    const [d0] = await db.select().from(decks);
+    const v1Id = d0.currentVersionId!;
+    const v2 = await createPageVersion(d0, `<!doctype html><html lang="en"><body><h1>Draft B</h1><p>Budget: $500</p></body></html>`, "u2", "AI", v1Id);
+    s.tab.project.versionId = v2.versionId;
+    await s.loads();
+    const restored = (await actAs("u2", () => restorePageVersion("d1", v1Id))).value!;
+    assert.ok(restored.ok);
+    const [d3] = await db.select().from(decks);
+    const v4 = await savePageText("d1", "u2", { base: d3.currentVersionId!, run: 0, was: "Draft A", text: "Draft A2" });
+    s.tab.project.versionId = v4.versionId;
+    await s.click(1, "Budget: $500");
+    await s.type("Budget: $999");
+    await s.key("Enter");
+    await s.loads();
+    assert.ok(!(await s.html()).includes("Budget: $999"), "CE-2: must not write across restore -> byHand");
+    assert.throws(() => s.tab.button("retry"), /not on the screen/);
+  }
+
+  // CE-3: nested repeating card outer label renamed (East -> West) -> editing inner 10% -> 15% must never write back
+  {
+    const cardsHtml = `<!doctype html><html lang="en"><body><div class="cards"><div class="card"><div class="head"><span>East</span><span>Q1</span></div><div class="body"><p>Metric:</p><p>10%</p></div></div><div class="card"><div class="head"><span>South</span><span>Q2</span></div><div class="body"><p>Total:</p><p>20%</p></div></div></div></body></html>`;
+    const s = await opens({ html: cardsHtml });
+    const [d] = await db.select().from(decks);
+    const v2 = await savePageText("d1", "u2", { base: d.currentVersionId!, run: 0, was: "East", text: "West" });
+    s.tab.project.versionId = v2.versionId;
+    await s.click(3, "10%");
+    await s.type("15%");
+    await s.key("Enter");
+    await s.loads();
+    assert.ok(!(await s.html()).includes("15%"), "CE-3: must not write into renamed card");
+    assert.throws(() => s.tab.button("retry"), /not on the screen/);
+  }
+
+  // CE-6: offline draft brought back after tab close onto a page changed by hand -> no Retry button, never writes back
+  {
+    const s = await opens({ device: { ...COMPUTER, onLine: false } as typeof COMPUTER });
+    await s.click(0, "Company party");
+    await s.type("Offline Title");
+    await s.key("Enter");
+    await s.leaves();
+    s.tab.session.items.clear();
+    const [d] = await db.select().from(decks);
+    await savePageText("d1", "u2", { base: d.currentVersionId!, run: 1, was: "At 6 pm", text: "At 7 pm" });
+    Object.defineProperty(globalThis, "navigator", { value: { ...COMPUTER, onLine: true }, configurable: true });
+    await actAs("u1", () => s.tab.reload("u1"));
+    await s.comesBack();
+    assert.ok(!(await s.html()).includes("Offline Title"), "CE-6: brought-back draft never auto-writes");
+    assert.match(s.tab.text()!, /Page updated\. Copy and re-select to edit\./);
+    assert.match(s.tab.text()!, /Your text: Offline Title/);
+    assert.throws(() => s.tab.button("retry"), /not on the screen/, "CE-6: no doomed Retry button");
+  }
 });
 
 test("r7-4(5): in-page jump link does not jump while editing, and still works when editing is off", () => {

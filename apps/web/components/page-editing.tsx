@@ -8,10 +8,10 @@ import { SLOW_STEP_MS } from "@/components/turn-status";
 import { editPageText } from "@/app/(admin)/pages/actions";
 import { msg, sentence } from "@/lib/i18n/errors";
 import { NO_EDIT_ON_PHONE, onPhone } from "@/lib/pages/phone";
-import { TextEdits, type LoadedProof, type Unsaved } from "@/lib/pages/text-edits";
+import { TextEdits, type Unsaved } from "@/lib/pages/text-edits";
 import { collapsed, hasWords, inOneLine, readSpot, TEXTS_ID, type Line, type Spot } from "@/lib/pages/text-messages";
 import { sendsOnEnter } from "@/lib/ui/enter-key";
-import { dropTabKeys, keepTabUnsent, pageTabId, readTabUnsent, readUnsentWords } from "@/lib/unsent";
+import { dropTabKeys, keepTabUnsent, pageTabId, readTabUnsent, readUnsentWords, releaseTabUnsent } from "@/lib/unsent";
 
 type Words = Spot & { run: number };
 /** `room`: how large the preview is. */
@@ -150,7 +150,7 @@ export function usePageEditing(o: {
     const key = `${me}:${deckId}`, store = () => localStorage;
     void Promise.resolve(onTheirWay.get(key)).then(() => setEarly(false));
     if (!canEdit) return;
-    let known = false, adopted: string[] = [];
+    let known = false, alive = true, adopted: string[] = [];
     const tabId = pageTabId(), ownKey = `webdeck:unsent:${me}:${deckId}:page-text:${tabId}`;
     const dedup = (lists: Unsaved[][]): Unsaved[] => {
       const seen = new Set<string>(), out: Unsaved[] = [];
@@ -162,13 +162,13 @@ export function usePageEditing(o: {
       }
       return out;
     };
-    const readAll = () => readTabUnsent(store, me, deckId, "page-text", readUnsentWords);
+    const readAll = () => readTabUnsent(store, me, deckId, "page-text", readUnsentWords, ownKey);
     behind.current = () => !known && readAll().entries.some((l) => l.length > 0);
     remember.current = () => {
       if (!known) return;
       const b = openNow.current, left = edits.left(b ? { ...b, typed: typed.current } : undefined);
       if (left.length) {
-        const ok = keepTabUnsent(store, me, deckId, "page-text", tabId, left);
+        const ok = keepTabUnsent(store, me, deckId, "page-text", tabId, left, alive);
         setStoreFailed(!ok);
         if (ok && adopted.length) { dropTabKeys(store, adopted); adopted = []; }
       } else {
@@ -185,8 +185,18 @@ export function usePageEditing(o: {
       edits.bringBack(dedup(entries));
       caughtUp.current.splice(0).forEach((go) => go());
     };
+    const release = () => { alive = false; releaseTabUnsent(store, me, deckId, "page-text", tabId); };
+    const revive = (e: PageTransitionEvent) => { if (e.persisted) { alive = true; remember.current(); } };
+    const beat = setInterval(() => { if (alive && (edits.unsaved.length || openNow.current)) remember.current(); }, 20_000);
+    window.addEventListener("pagehide", release);
+    window.addEventListener("pageshow", revive);
     return () => {
+      window.removeEventListener("pagehide", release);
+      window.removeEventListener("pageshow", revive);
+      clearInterval(beat);
+      alive = false;
       close(composing.current ? "leave" : "save");
+      release();
       if (!edits.waiting) return;
       const rest = edits.settled();
       onTheirWay.set(key, rest);
@@ -205,14 +215,13 @@ export function usePageEditing(o: {
         const page = frame.current!.contentDocument;
         if (page && page !== shownPage.current) {
           shownPage.current = page;
-          const { version, texts, mark, byHand, shape, raws, groups } = JSON.parse(page.getElementById(TEXTS_ID)?.textContent || "{}") as { version?: string; texts?: string[]; mark?: string } & Partial<LoadedProof>;
+          const { version, texts, mark } = JSON.parse(page.getElementById(TEXTS_ID)?.textContent || "{}") as { version?: string; texts?: string[]; mark?: string };
           if (version && texts && mark) {
             const known = version === now.versionId || edits.own(version);
             // what the pointer is on, and what is being typed, belong to the page that was there before
             setHover(null);
             if (version !== edits.base) close("stale");
-            const proof: LoadedProof | undefined = typeof shape === "string" && Array.isArray(raws) && Array.isArray(groups) ? { byHand: byHand === true, shape, raws, groups } : undefined;
-            edits.loaded(version, texts, mark, proof);
+            edits.loaded(version, texts, mark);
             catchUp.current();
             if (!known) now.onOther(version);
           }
