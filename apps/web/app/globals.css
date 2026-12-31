@@ -68,3 +68,7 @@ html[lang="zh-CN"] [class*="tracking-"] { letter-spacing: 0; }
   .bar { @apply h-[3px] overflow-hidden rounded-full bg-surface; }
   .bar > i { @apply block h-full rounded-full bg-[#0d0d0d]; }
 }
+
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"]), select, textarea { font-size: 16px; }
+}
