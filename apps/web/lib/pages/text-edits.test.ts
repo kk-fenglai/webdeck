@@ -271,7 +271,7 @@ test("own saves in between change nothing about the place, and do not make a num
   assert.equal(u.edits.unsaved.length, 0, "saving the same spot supersedes its old unsaved draft");
   assert.deepEqual(u.server, ["East", "10%", "South", "30%"]);
   // bringBack an older unsaved entry for run 3 (was "10%"): now run 3 reads "30%", so Retry must not touch run 1 ("10%")
-  u.edits.bringBack([{ run: 3, siblings: [3], was: "10%", text: "25%", why: "page.busy", version: "v1", before: u.mark }]);
+  u.edits.bringBack([{ run: 3, siblings: [3], was: "10%", text: "25%", why: msg("page.busy"), version: "v1", before: sha256(u.html) }]);
   assert.ok(!u.edits.retry(u.edits.unsaved[0]), "the place reads otherwise by now; the other 10% is none of its business");
   assert.deepEqual(u.server, ["East", "10%", "South", "30%"]);
 });
@@ -475,7 +475,7 @@ test("r7-1: draftOf returns unsaved draft on the same spot, reverting clears it,
   assert.equal(t.edits.draftOf(0), "Title v1");
   assert.equal(t.edits.draftOf(1), "Body");
   // open box on run 0 with updated text replaces the unsaved draft in left() without duplicating
-  const left = t.edits.left({ run: 0, runs: [0], typed: "Title v2" });
+  const left = t.edits.left({ run: 0, siblings: [0], typed: "Title v2" });
   assert.deepEqual(left.map((u) => [u.run, u.text]), [[0, "Title v2"]]);
   // reverting back to server text clears the unsaved draft
   t.edits.change(0, [0], "Title");

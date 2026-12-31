@@ -117,7 +117,7 @@ async function createVersion(deck: Deck, org: Org, markdown: string, userId: str
 }
 
 /** A free page's current version and its source HTML; null before its first version. */
-export async function currentPageVersion(deckId: string): Promise<{ versionId: string; html: string; note: string } | null> {
+export async function currentPageVersion(deckId: string): Promise<{ versionId: string; html: string; note?: string | null } | null> {
   const [row] = await db.select({ versionId: deckVersions.id, html: deckVersions.html, note: deckVersions.note }).from(decks)
     .innerJoin(deckVersions, eq(deckVersions.id, decks.currentVersionId)).where(eq(decks.id, deckId)).limit(1);
   return row ?? null;
@@ -128,7 +128,7 @@ async function addPageVersion(tx: Tx, deck: Deck, v: { id?: string; version: num
   const [row] = await tx.insert(deckVersions).values({
     id: v.id, deckId: deck.id, version: v.version, markdown: "", html: v.html, slides: 1, slideTitles: [v.title], note: v.note.slice(0, 200), createdBy: v.userId, createdAt: v.createdAt,
   }).returning();
-  await tx.update(decks).set({ currentVersionId: row.id, lang: v.lang ?? contentLang(pageText(v.html), deck.lang), updatedAt: new Date(), title: v.title }).where(eq(decks.id, deck.id));
+  await tx.update(decks).set({ currentVersionId: row.id, lang: v.lang ?? contentLang(pageText(v.html), deck.lang), updatedAt: new Date() }).where(eq(decks.id, deck.id));
   return { versionId: row.id, version: v.version };
 }
 

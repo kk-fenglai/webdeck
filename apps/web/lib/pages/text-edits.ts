@@ -236,18 +236,18 @@ export class TextEdits {
   /** Saves the words, or gives up when no answer has come for too long: nobody can wait for that for ever. */
   private async ask(entry: Unsaved, base: string): Promise<Saved> {
     const { run, was, text } = entry;
-    const fallback = (): Saved => ({ ok: false, error: msg(this.io.offline?.() ? "text.offline" : "text.save") });
-    const answer = this.io.save({ base, run, was, text }).catch(fallback);
+    const err = () => msg(this.io.offline?.() ? "text.offline" : "text.save");
+    const answer = this.io.save({ base, run, was, text }).catch((): Saved => ({ ok: false, error: err() }));
     let timer: ReturnType<typeof setTimeout> | undefined;
     const late = new Promise<null>((r) => { timer = setTimeout(() => r(null), this.limitMs); });
     const first = await Promise.race([answer, late]);
     clearTimeout(timer);
     if (first) return first;
-    const none = fallback();
+    const failed = err();
     this.lapsed = this.going.filter((u) => u !== entry);
     // it may still arrive: then the studio has to look what the page reads
-    void answer.then((a) => { if (a.ok) this.io.refused(none.error); });
-    return none;
+    void answer.then((a) => { if (a.ok) this.io.refused(failed); });
+    return { ok: false, error: failed };
   }
 
   private async send(entry: Unsaved, load: number) {
