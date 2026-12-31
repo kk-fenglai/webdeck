@@ -36,6 +36,13 @@ test("a free page mentions answers only when it asks questions, and never clicks
   }
 });
 
+test("a free page says that it keeps something in the browser only when it does", () => {
+  for (const [lang, words] of [["zh-CN", "不会发送给我们"], ["en", "not sent to us"]]) {
+    assert.ok(privacyText({ kind: "page", lang, email: false, keeps: true }).includes(words));
+    assert.ok(!privacyText({ kind: "page", lang, email: false }).includes(words));
+  }
+});
+
 test("a deck stored before the note gets it at the end of its body, whatever the deck and the tracker contain", () => {
   const stored = "<!DOCTYPE html><html lang=\"zh-CN\"><body>\n<main class=\"wd-deck\"><section class=\"slide\"><p>$& $' $` $1 &lt;/body&gt; </body> 报价</p></section></main>\n<script>1</script>\n</body>\n</html>\n";
   const end = slidesPrivacyNote({ lang: "zh-CN", email: true }) + trackerScript({ endpoint: "/p/s/visit", version: 1, visit: "a$'b$&" });
