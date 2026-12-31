@@ -1,20 +1,16 @@
 // One AI turn on a web page or report, from the stored user message to the saved version. The studio's chat route
 // streams its events to the browser; the connector runs it with nobody listening.
-import { revalidatePath } from "next/cache";
-import { eq } from "drizzle-orm";
 import type { DeckData } from "@webdeck/deck";
-import { db } from "@/lib/db";
-import { decks, type orgs } from "@/lib/db/schema";
+import type { decks, orgs } from "@/lib/db/schema";
 import { streamReport } from "@/lib/ai/slides";
 import { authorOf } from "@/lib/author";
 import { addCost, chargeTurn, noCost, whyNotStart } from "@/lib/charging";
-import { describeSaveError, logFailure } from "@/lib/errors";
+import { describeSaveError } from "@/lib/errors";
 import { describeAiError, logRun } from "@/lib/ai/client";
 import { addedTextLang } from "@/lib/ai/reply-language";
 import { langCode, slidesText } from "@/lib/content-lang";
 import { wordsIn, type Receipt } from "@/lib/receipt";
 import { translate, type Lang } from "@/lib/i18n/core";
-import { nextTitle } from "@/lib/first-turn";
 import { NO_CARDS } from "@/lib/knowledge/cards";
 import { loadApprovedCards } from "@/lib/knowledge/load";
 import { selectCards } from "@/lib/knowledge/select";
@@ -48,14 +44,9 @@ export type TurnOutcome =
 export type TurnIo = { stream: typeof streamReport; save: typeof saveTurn; reply: typeof saveReply; log: typeof logRun; whyNotStart: typeof whyNotStart; charge: typeof chargeTurn; cards: typeof loadApprovedCards };
 const defaultIo: TurnIo = { stream: streamReport, save: saveTurn, reply: saveReply, log: logRun, whyNotStart, charge: chargeTurn, cards: loadApprovedCards };
 
-async function rename(deckId: string, title: string) {
-  await db.update(decks).set({ title }).where(eq(decks.id, deckId));
-  revalidatePath("/home");
-}
-
 /**
  * Writes one turn: picks the reviewed product cards the instruction is about, streams the model, checks and saves
- * what it wrote as a new version with the assistant's reply, and names a page after its first draft. A call that is
+ * what it wrote as a new version with the assistant's reply. A call that is
  * cut off or that the parser rejects is repaired by up to MAX_REPAIRS further calls, which keep what was already
  * accepted. Nothing is saved when the turn still fails or the signal fires; the user message then stays without a
  * reply, which is how a failed turn is recognised, and the reason is the error of the turn's last row in the run log.
@@ -200,9 +191,6 @@ export async function runTurn(o: {
         userText: said.join("\n"),
         pay: async (tx) => { receipt = await io.charge(tx, { userId, turnId, kind: "slides", cost, work }); },
       });
-      const title = nextTitle(deck.title, deck.markdown, saved.markdown, said);
-      // the version is saved: a failed rename must not report the turn as unsaved
-      if (title) await rename(deck.id, title).catch((e) => logFailure("name page", e, { deck: deck.id }));
       return { status: "saved", receipt, ...saved };
     } catch (e) {
       const reason = describeSaveError(e, { deck: deck.id });

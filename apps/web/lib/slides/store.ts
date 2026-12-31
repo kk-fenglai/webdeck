@@ -7,7 +7,8 @@ import { wordingNotices } from "@/lib/ai/style-rules";
 import { cardFacts } from "@/lib/knowledge/cards";
 import { approvedCards, cardSheetFiles } from "@/lib/knowledge/load";
 import { contentLang, htmlLang, slidesText } from "@/lib/content-lang";
-import { nextTitle } from "@/lib/first-turn";
+import { coverTitle } from "@/lib/first-turn";
+import { followOwnTitle, showNewName } from "@/lib/project-name";
 import { UserError } from "@/lib/errors";
 import { translate, type Lang } from "@/lib/i18n/core";
 import { keepVersion, replaceDraft, type DbExecutor } from "@/lib/publish";
@@ -94,7 +95,8 @@ export async function saveTurn(opts: {
   const [sources, cards] = await Promise.all([loadSources(deck.id), citedCards.length ? approvedCards(org.id, citedCards) : []]);
   const cardFiles = await cardSheetFiles(org.id, [...new Set(cards.flatMap((c) => cardFacts(c).flatMap((f) => f.fileId ?? [])))]);
 
-  return withTransaction(async (tx) => {
+  let renamed = false;
+  const saved = await withTransaction(async (tx) => {
     // Lock and re-read the deck: the lock on the page can run out before a turn does, and then others may save.
     const [fresh] = await tx.select().from(decks).where(eq(decks.id, deck.id)).for("update");
     if (!fresh) throw new UserError(msg("slides.missing"));
@@ -122,7 +124,9 @@ export async function saveTurn(opts: {
       return { versionId: kept.id, markdown: fresh.markdown, data: { values: current, charts: currentCharts }, notices };
     }
     const lang = slideIndex !== null ? fresh.lang : opts.lang ?? contentLang(slidesText(markdown), fresh.lang);
-    const { version } = await replaceDraft(fresh, org, userId, "kept:before-ai", { markdown, data, note: opts.instruction.slice(0, 200), as: { lang } }, tx);
+    const title = await followOwnTitle(tx, fresh, coverTitle(markdown));
+    renamed = title !== fresh.title;
+    const { version } = await replaceDraft(fresh, org, userId, "kept:before-ai", { markdown, data, note: opts.instruction.slice(0, 200), as: { title, lang } }, tx);
 
     const labels = Object.fromEntries([...Object.values(current), ...incomingValues].map((v) => [v.key, v.label]));
     const written = opts.slides.filter((x) => x.trim()).length;
@@ -140,6 +144,8 @@ export async function saveTurn(opts: {
     await tx.insert(deckMessages).values({ deckId: deck.id, userId: null, role: "assistant", content: opts.reply, slideIndex, notices: notices.length ? notices : null });
     return { versionId: version.id, markdown, data, notices };
   });
+  if (renamed) showNewName();
+  return saved;
 }
 
 /** Stores the AI's answer to a message that asked for no change it could make: the conversation goes on, no version is made. */
@@ -161,8 +167,7 @@ export async function restoreVersion(deckId: string, org: Org, userId: string, v
     if (!fresh || !old) return null;
     if (markOf(fresh.markdown) !== base) throw new UserError(msg("slides.changed"));
     const data = old.data ?? (await loadDeckData(deckId, tx));
-    const title = nextTitle(fresh.title, fresh.markdown, old.markdown) ?? fresh.title;
-    if (title !== fresh.title) await tx.update(decks).set({ title }).where(eq(decks.id, deckId));
+    const title = await followOwnTitle(tx, fresh, coverTitle(old.markdown));
     const { version: saved, before } = await replaceDraft(fresh, org, userId, "kept:before-restore", { markdown: old.markdown, data, note: `回退到第 ${version} 版`, as: { title, lang: htmlLang(old.html) ?? fresh.lang } }, tx);
     return { markdown: old.markdown, data, version: saved.version, before };
   });
