@@ -17,7 +17,10 @@ export function proxy(request: NextRequest) {
     return NextResponse.rewrite(new URL(page + search, request.url), { request: { headers } });
   }
   if (!(headers.has("x-action-forwarded") && headers.has(PATH_HEADER))) headers.set(PATH_HEADER, pathname === "/login" ? safeNext(searchParams.get("next")) : pathname + search);
-  return NextResponse.next({ request: { headers } });
+  const response = NextResponse.next({ request: { headers } });
+  // The same address may open a draft, redirect to a publication or be unavailable on the next request.
+  if (/^\/(slides|pages)\/[^/]+\/?$/.test(pathname)) response.headers.set("Cache-Control", "private, no-store");
+  return response;
 }
 
 export const config = {
