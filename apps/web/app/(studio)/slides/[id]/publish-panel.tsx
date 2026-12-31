@@ -34,7 +34,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
   blocked?: Blocked[];
   /** The languages of slides whose translation is not of the text to be published. */
   languages?: OutdatedLangs;
-  /** ?published= of the form's redirect: "1" for a new version or a link that was not live, "updated" when the version stayed and its title or languages changed, "same" when only the settings were saved. */
+  /** ?published= of the form's redirect: "1" for a new version or a link that was not live, "updated" when the version stayed and its title or languages changed, "same" when only the settings were saved, "expired" when a new version was published to an already-expired link. */
   published: string | undefined;
   /** `publish` knows which project it is for and, for slides, which slides and numbers this panel is about; it is told the zone the panel's days are in. */
   actions: { publish: (timeZone: string, edits: Edits) => Promise<FormSaved>; revoke: FormAction }; canManage: boolean;

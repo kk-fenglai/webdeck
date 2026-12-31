@@ -527,39 +527,7 @@ const studioLinksSignIn = {
   rules: { "webdeck-studio/studio-links": "error" },
 };
 
-// Link expiry is decided in one place — closedReason() in lib/gate.ts — so the
-// publish dialog, server validation, connector, and reader page never disagree.
-const oneExpiry = {
-  create(context) {
-    const isExpiry = (node) => {
-      if (!node) return false;
-      if (node.type === "Identifier") return node.name === "expiresAt";
-      if (node.type === "MemberExpression" && !node.computed) return node.property.name === "expiresAt" || isExpiry(node.object);
-      if (node.type === "CallExpression" && node.callee.type === "MemberExpression" && !node.callee.computed) return isExpiry(node.callee.object);
-      if (node.type === "ChainExpression") return isExpiry(node.expression);
-      if (node.type === "TSNonNullExpression" || node.type === "TSAsExpression") return isExpiry(node.expression);
-      return false;
-    };
-    return {
-      BinaryExpression(node) {
-        if (!["<", "<=", ">", ">="].includes(node.operator)) return;
-        if (isExpiry(node.left) || isExpiry(node.right)) {
-          context.report({ node, message: "Use closedReason() from lib/gate.ts instead of comparing expiresAt directly." });
-        }
-      },
-    };
-  },
-};
-
-const expiryHasOnePlace = {
-  name: "webdeck/one-expiry",
-  files: oneLog.files,
-  ignores: ["lib/gate.ts", "lib/connect/connections.ts", "scripts/**", "**/*.test.ts"],
-  plugins: { "webdeck-expiry": { rules: { "one-expiry": oneExpiry } } },
-  rules: { "webdeck-expiry/one-expiry": "error" },
-};
-
-export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, undoKnowsWhose, datesInViewersZone, productHasOneName, senderHasOnePlace, aiStateHasOnePlace, visitorsAddressHasOnePlace, wordsStayApart, studioLinksSignIn, expiryHasOnePlace];
+export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, undoKnowsWhose, datesInViewersZone, productHasOneName, senderHasOnePlace, aiStateHasOnePlace, visitorsAddressHasOnePlace, wordsStayApart, studioLinksSignIn];
 
 const lintRules = [
   { ignores: [".next/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },

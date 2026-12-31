@@ -42,7 +42,10 @@ export async function publishFromForm(m: Membership, deck: typeof decks.$inferSe
     const { pub, outcome } = await publishReportAs(m.user.id, m.org, deck, (link) => changes(edits, link, timeZone), mark);
     revalidatePath(path);
     // the page is written again with this answer, in the zone they are in now
-    return { ok: true, fields: linkFields(pub, await getTimeZone()), to: `${path}?tab=publish&published=${outcome === "new" ? "1" : outcome}` };
+    const status = closedReason(pub) === "expired"
+      ? (outcome === "same" ? "same" : "expired")
+      : (outcome === "new" ? "1" : outcome);
+    return { ok: true, fields: linkFields(pub, await getTimeZone()), to: `${path}?tab=publish&published=${status}` };
   } catch (e) {
     // the dialog has to show what it is about to publish
     if (e instanceof PublishRefused) revalidatePath(path);

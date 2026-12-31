@@ -9,6 +9,7 @@ import { db } from "./db";
 import { decks, deckVersions, members, orgs, publications, users } from "./db/schema";
 import type { Edits, Fields, FormSaved } from "./form-edits";
 import { closedReason } from "./gate";
+import { resolveStudioQuery } from "./studio-kinds";
 
 process.env.TZ = "UTC";
 const SHANGHAI = "Asia/Shanghai", LOS_ANGELES = "America/Los_Angeles";
@@ -224,4 +225,31 @@ test("connector does not hand out an expired link as live, and says so on publis
   const pub = await connector.publishPage(m, id);
   assert.equal((pub as { expired?: boolean }).expired, true, "publishPage flags expired");
   assert.match((pub as { note?: string }).note ?? "", /expired/i, "publishPage explains link is expired");
+});
+
+test("slides: updating an expired link does not leave a 'Published' studio notice after closing the dialog", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-31T14:00:00Z") });
+  const id = await makeProject("slides");
+  const first = await (await opened(id, SHANGHAI)).save({ expiresAt: "2026-12-31" });
+  assert.ok(first.ok && first.to);
+  const firstParams = Object.fromEntries(new URL(first.to, "http://x").searchParams);
+  assert.equal(firstParams.published, "1");
+  assert.deepEqual(resolveStudioQuery("slides", firstParams).notice, { key: "已发布" });
+
+  // expire the link, then edit slides so publishing creates v2
+  await db.update(publications).set({ expiresAt: new Date("2026-12-30T15:59:59.000Z") }).where(eq(publications.deckId, id));
+  await db.update(decks).set({ markdown: "# Two\n" }).where(eq(decks.id, id));
+  const updated = await (await opened(id, SHANGHAI)).save({});
+  assert.ok(updated.ok && updated.to);
+  const params = Object.fromEntries(new URL(updated.to, "http://x").searchParams);
+  assert.equal(params.published, "expired", "must not redirect with published=1 when link is expired");
+  assert.equal(resolveStudioQuery("slides", params).notice, null, "closing dialog must not show Published notice");
+
+  for (const [lang, expected] of [
+    ["zh", "已更新第 2 版，链接已过期。"],
+    ["en", "Updated to v2, but the link has expired."],
+  ] as const) {
+    const view = await opened(id, SHANGHAI, { lang, published: params.published });
+    assert.ok(view.text.includes(expected), `${lang}: publish panel should still report updated-but-expired`);
+  }
 });

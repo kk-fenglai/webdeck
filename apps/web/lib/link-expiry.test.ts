@@ -2,7 +2,7 @@
 // picking another day. Goes through the publish dialog itself: what it shows, and what its form saves.
 import { actAs } from "./test-session";
 import { migrated } from "./db/test-db";
-import test, { before } from "node:test";
+import test, { afterEach, before, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
@@ -11,6 +11,10 @@ import type { Edits, Fields, FormSaved } from "./form-edits";
 
 process.env.TZ = "UTC"; // as the server has it
 const SHANGHAI = "Asia/Shanghai", LOS_ANGELES = "America/Los_Angeles";
+const NOW = Date.parse("2026-01-01T00:00:00Z");
+
+beforeEach(() => mock.timers.enable({ apis: ["Date"], now: NOW }));
+afterEach(() => mock.timers.reset());
 
 let panel: typeof import("../app/(studio)/slides/[id]/publish-panel").PublishPanel;
 let pages: typeof import("../app/(admin)/pages/actions");
@@ -77,8 +81,7 @@ const DAYS = [
   ["the next day has no midnight", "America/Santiago", "2026-09-05", "2026-09-06T03:59:59.000Z"],
   ["the next day has two midnights", "America/Havana", "2026-10-31", "2026-11-01T03:59:59.000Z"],
 ] as const;
-for (const [name, tz, day, moment] of DAYS) test(`a link is open until the day is over where it was set: ${name}`, async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-01-01T00:00:00Z") });
+for (const [name, tz, day, moment] of DAYS) test(`a link is open until the day is over where it was set: ${name}`, async () => {
   const id = await freePage();
   await set(id, tz, day);
   assert.equal(await until(id), moment);
@@ -149,8 +152,7 @@ test("a link without a day has none after other changes, and a day can be taken 
   assert.equal(await until(id), null);
 });
 
-test("a day set before, which ended by the server's clock, is shown as the viewer's and with its time", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-01-01T00:00:00Z") });
+test("a day set before, which ended by the server's clock, is shown as the viewer's and with its time", async () => {
   const id = await freePage();
   await set(id, "UTC", "2026-12-30");
   await db.update(publications).set({ expiresAt: new Date("2026-12-31T23:59:59Z") }).where(eq(publications.deckId, id));
@@ -163,8 +165,7 @@ test("a day set before, which ended by the server's clock, is shown as the viewe
   assert.equal(await until(id), "2026-12-31T23:59:59.000Z");
 });
 
-test("a day set before ends with that day where the viewer is once another day was saved in between", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-01-01T00:00:00Z") });
+test("a day set before ends with that day where the viewer is once another day was saved in between", async () => {
   const id = await freePage();
   await set(id, "UTC", "2026-12-30");
   await db.update(publications).set({ expiresAt: new Date("2026-12-31T23:59:59Z") }).where(eq(publications.deckId, id));
