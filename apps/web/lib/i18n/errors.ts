@@ -131,6 +131,7 @@ export const ERRORS = {
   aborted: { zh: "这次中途停止了，没有保存，请再试一次", en: "This was stopped before it finished, and nothing was saved. Please try again." },
   timeout: { zh: "这次修改太久了，没有保存，请换个简单点的说法再试", en: "This change took too long and was not saved. Try asking for something simpler." },
   "turn.forbidden": { zh: "没有修改权限", en: "You don't have edit access" },
+  "turn.stopOther": { zh: "不能停止别人发起的修改", en: "You can't stop a turn started by someone else" },
   "turn.request": { zh: "请求失败（{status}）", en: "Request failed ({status})" },
   "turn.connection": { zh: "连接中断", en: "Connection lost" },
   "turn.tooLong": {

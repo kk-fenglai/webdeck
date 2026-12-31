@@ -16,7 +16,7 @@ import { createPageVersion, currentPageVersion } from "@/lib/publish";
 import { newWords, wordsIn, type Receipt } from "@/lib/receipt";
 import { prepareSources } from "@/lib/slides/source-text";
 import { resolveImages } from "./images";
-import { acquireLock, busyMessage, lockHolderName, releaseLock } from "./lock";
+import { acquireLock, busyMessage, lockHolderName, releaseLock, TurnAborted } from "./lock";
 import { applyEdits, extractDocument } from "./patch";
 import { findSlots } from "./slots";
 import { msg, type Message } from "@/lib/i18n/errors";
@@ -97,6 +97,8 @@ export async function runPageTurn(o: {
   signal: AbortSignal; onEvent: (e: PageEvent) => void;
   /** The caller already took the lock strictly (before storing the message); the turn only renews and releases it. */
   lockHeld?: boolean;
+  /** Token returned by `takeLock`; when set, save verifies and clears it atomically inside `FOR UPDATE`. */
+  lockToken?: Date;
   /** How long the model may work, when the request already spent part of its time limit; TURN_BUDGET_MS otherwise. */
   budgetMs?: number;
 }, io: PageTurnIo = defaultIo): Promise<PageTurnOutcome> {
@@ -218,14 +220,17 @@ export async function runPageTurn(o: {
     const notices = wordingNotices(pageText(images.html), added);
 
     // A turn can outlast the lock's lifetime: renew it, and save nothing if someone else took the page meanwhile.
-    if (!(await io.acquire(deck.id, userId, { renew: true }))) return await busy();
+    // When `lockToken` is held, `io.save` verifies and clears it atomically under FOR UPDATE instead (renew would re-take a stopped lock).
+    if (!o.lockToken && !(await io.acquire(deck.id, userId, { renew: true }))) return await busy();
     let saved: Awaited<ReturnType<typeof io.save>>;
     let receipt: Receipt | null = null;
     o.onEvent({ type: "saving" });
     try {
       saved = await io.save(deck, images.html, userId, message, current?.versionId ?? null, { text: reply, notices }, result.lang,
-        async (tx) => { receipt = await io.charge(tx, { userId, turnId, kind: "page", cost, work }); });
+        async (tx) => { receipt = await io.charge(tx, { userId, turnId, kind: "page", cost, work }); },
+        o.lockToken ? { userId, token: o.lockToken } : undefined);
     } catch (e) {
+      if (e instanceof TurnAborted) return { status: "aborted" };
       const reason = describeSaveError(e, { deck: deck.id });
       await log("save", Date.now(), undefined, reason);
       return { status: "failed", message: reason };
@@ -238,6 +243,6 @@ export async function runPageTurn(o: {
     if (deadline.aborted) return { status: "failed", message: msg("timeout") };
     return { status: "failed", message: describeAiError(e, { stage: "page", deck: deck.id }) };
   } finally {
-    await io.release(deck.id, userId).catch((e) => logFailure("release page lock", e, { deck: deck.id }));
+    await io.release(deck.id, userId, o.lockToken).catch((e) => logFailure("release page lock", e, { deck: deck.id }));
   }
 }

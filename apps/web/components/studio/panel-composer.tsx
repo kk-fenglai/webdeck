@@ -1,15 +1,18 @@
 "use client";
 import { useRef, type ReactNode, type RefObject } from "react";
-import { ArrowUp, Plus, X } from "lucide-react";
+import { ArrowUp, Plus, Square, X } from "lucide-react";
 import { useT } from "@/components/i18n";
 import { GrowingTextarea } from "@/components/growing-textarea";
 import { UPLOAD_ACCEPT } from "@/lib/extract/formats";
 
 /** Capsule input at the bottom of the AI panel, with the "editing page N ✕" line above it; grows with its text. */
-export function PanelComposer({ value, onChange, onSubmit, disabled = false, placeholder, selectedLabel, onClearSelected, onFiles, attachments, busy = false, sendEmpty = false, box }: {
+export function PanelComposer({ value, onChange, onSubmit, onStop, stopping = false, disabled = false, placeholder, selectedLabel, onClearSelected, onFiles, attachments, busy = false, sendEmpty = false, box }: {
   value: string;
   onChange: (v: string) => void;
   onSubmit: () => void;
+  /** When set, replaces the Send button with a Stop button to abort the user's running AI turn. */
+  onStop?: () => void;
+  stopping?: boolean;
   disabled?: boolean;
   placeholder: string;
   selectedLabel: string | null;
@@ -51,10 +54,17 @@ export function PanelComposer({ value, onChange, onSubmit, disabled = false, pla
         )}
         <GrowingTextarea box={box} value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled} placeholder={placeholder} aria-label={placeholder}
           className={`max-h-40 py-2.5 text-sm leading-5 ${onFiles ? "" : "pl-3"}`} />
-        <button type="submit" disabled={blocked || !(value.trim() || sendEmpty)} aria-label={t("发送")}
-          className="m-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-text text-white disabled:cursor-not-allowed disabled:bg-send">
-          <ArrowUp size={18} strokeWidth={2.5} />
-        </button>
+        {onStop ? (
+          <button key="stop" type="button" onClick={(e) => { e.preventDefault(); onStop(); }} disabled={stopping} aria-label={t("停止")}
+            className="m-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-text text-white disabled:cursor-not-allowed disabled:opacity-45">
+            <Square size={14} fill="currentColor" />
+          </button>
+        ) : (
+          <button key="send" type="submit" disabled={blocked || !(value.trim() || sendEmpty)} aria-label={t("发送")}
+            className="m-0.5 flex size-9 shrink-0 items-center justify-center rounded-full bg-text text-white disabled:cursor-not-allowed disabled:bg-send">
+            <ArrowUp size={18} strokeWidth={2.5} />
+          </button>
+        )}
       </form>
     </div>
   );

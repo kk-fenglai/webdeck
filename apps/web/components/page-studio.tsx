@@ -101,8 +101,13 @@ export function PageStudio(props: PageStudioProps) {
     setMessages(props.messages);
   }
 
+  const [stopping, setStopping] = useState(false);
+  const [stoppedNotice, setStoppedNotice] = useState(false);
+  const activeTurn = useRef<{ message: string; attachments: { id: string; name: string }[]; before: StudioMessage[] } | null>(null);
+  const userStopped = useRef(false);
+
   const { lock, setLock, refreshLock } = useLock({
-    deckId: deck.id, initial: props.lock, ownTurn: generating,
+    deckId: deck.id, initial: props.lock, ownTurn: generating || stopping,
     onRead: (next) => {
       if (next.versionId === versionId) return;
       setVersionId(next.versionId);
@@ -121,6 +126,9 @@ export function PageStudio(props: PageStudioProps) {
     setMessages((ms) => [...ms.filter((m) => m.id !== replaceId), { id: localId, role: "user", content: message, slideIndex: null, attachments: sent }]);
     setTurn({ step: "start" });
     setTurnError(null);
+    setStoppedNotice(false);
+    userStopped.current = false;
+    activeTurn.current = { message, attachments: sent, before };
     const startedAt = Date.now();
     setClock({ startedAt, heardAt: startedAt });
     const ctrl = new AbortController();
@@ -165,7 +173,14 @@ export function PageStudio(props: PageStudioProps) {
           else if (ev.event === "drawing") setTurn({ step: "drawing", done: payload.done, total: payload.total });
           else if (ev.event === "saving") setTurn({ step: "saving" });
           else if (ev.event === "reply") reply = payload.text;
-          else if (ev.event === "error") { failure = readMessage(payload.message); ctrl.abort(); throw new UserError(failure); }
+          else if (ev.event === "stopped") {
+            finished = true;
+            userStopped.current = true;
+            setMessages(before);
+            request.restoreIfEmpty(message);
+            setAttachments((now) => (now.length ? now : sent.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" as const }))));
+            setStoppedNotice(true);
+          } else if (ev.event === "error") { failure = readMessage(payload.message); ctrl.abort(); throw new UserError(failure); }
           else if (ev.event === "done") {
             finished = true;
             setVersionId(payload.versionId);
@@ -176,6 +191,7 @@ export function PageStudio(props: PageStudioProps) {
       }
       if (!finished) throw new UserError(msg("turn.connection"));
     } catch (e) {
+      if (userStopped.current) return;
       // an abort we started on a model error still reports that error; an abort on unmount reports nothing
       if (failure) {
         setTurnError(failure);
@@ -185,8 +201,55 @@ export function PageStudio(props: PageStudioProps) {
       else if (stored && !ctrl.signal.aborted) setLock({ state: "mine", elapsedMs: Date.now() - startedAt, versionId });
       else if (!ctrl.signal.aborted) setTurnError(e instanceof UserError ? e.said : msg("turn.connection"));
     } finally {
+      activeTurn.current = null;
       setTurn(null);
       abort.current = null;
+    }
+  }
+
+  const canStop = canEdit && (generating || lock.state === "mine");
+
+  async function stopTurn() {
+    if (!canStop || stopping) return;
+    setStopping(true);
+    const current = activeTurn.current;
+    if (current) {
+      userStopped.current = true;
+      abort.current?.abort();
+      setTurn(null);
+      setTurnError(null);
+      setMessages(current.before);
+      request.restoreIfEmpty(current.message);
+      setAttachments((now) => (now.length ? now : current.attachments.map((a) => ({ key: a.id, name: a.name, id: a.id, status: "ready" as const }))));
+      setStoppedNotice(true);
+    }
+    try {
+      const res = await fetch(`/api/pages/${deck.id}/lock`, { method: "DELETE" });
+      if (res.ok) {
+        const data = await res.json().catch(() => null) as { stopped?: boolean; versionId?: string | null; message?: { content: string; attachments: string[] } | null } | null;
+        setLock({ state: "free", versionId: data?.versionId ?? versionId });
+        if (data?.stopped) {
+          if (!current) {
+            setMessages((ms) => (ms.length && ms.at(-1)?.role === "user" ? ms.slice(0, -1) : ms));
+            if (data.message) {
+              request.restoreIfEmpty(data.message.content);
+              const restoredFiles = data.message.attachments.filter((id) => files[id]).map((id) => ({ key: id, name: files[id], id, status: "ready" as const }));
+              if (restoredFiles.length) setAttachments((now) => (now.length ? now : restoredFiles));
+            }
+            setStoppedNotice(true);
+          }
+        } else if (data?.versionId && data.versionId !== versionId) {
+          setStoppedNotice(false);
+          setVersionId(data.versionId);
+          router.refresh();
+        }
+      } else {
+        void refreshLock();
+      }
+    } catch {
+      void refreshLock();
+    } finally {
+      setStopping(false);
     }
   }
 
@@ -278,7 +341,7 @@ export function PageStudio(props: PageStudioProps) {
   const panels = [
     {
       key: "ai" as const, label: t(kind.panels[0].label),
-      body: <ReportChat canEdit={canEdit} messages={timeline} status={status} turnError={turnError}
+      body: <ReportChat canEdit={canEdit} messages={timeline} status={status} stopped={stoppedNotice} turnError={turnError}
         hint={t(canEdit ? "说一句要做什么页面，比如「做一个新品发布活动页，蓝色调」。可以拖入文件和图片。" : "这个页面你只能查看。")}
         onRetry={retry} />,
     },
@@ -299,7 +362,7 @@ export function PageStudio(props: PageStudioProps) {
       onDragOver={(e) => { if (!canEdit || heldBy) return; e.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)}
       onDrop={(e) => { if (!canEdit || heldBy) return; e.preventDefault(); setDragging(false); if (e.dataTransfer.files.length) void upload(e.dataTransfer.files); }}>
-      <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
+      <PanelComposer value={request.text} onChange={request.setText} onSubmit={sendComposer} onStop={canStop ? () => void stopTurn() : undefined} stopping={stopping} disabled={!canEdit || heldBy !== null || asking !== null} busy={generating || uploading}
         placeholder={t(hasContent ? "说一句话让 AI 改，或拖入文件…" : "描述你要的页面，可以拖入文件或图片…")}
         selectedLabel={heldBy} onFiles={(f) => void upload(f)} attachments={chips} box={box} sendEmpty={attachments.some((a) => a.status === "ready")} />
     </div>

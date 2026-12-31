@@ -73,6 +73,11 @@ export function useRequest({ deckId, userId, canEdit, messages, sources }: {
       // as a paragraph of its own: the same words may be part of another sentence there
       setText((now) => (`\n\n${now}\n\n`.includes(`\n\n${message}\n\n`) ? now : both(message, now)));
     },
+    /** A stopped turn's prompt goes back into the box only when the user has not typed something else meanwhile. */
+    restoreIfEmpty: (message: string) => {
+      forget(message);
+      setText((now) => (now.trim() ? now : message));
+    },
     /** The request that was put back goes out after all; what was typed after it stays. */
     take: (message: string) => setText((now) => (now === message ? "" : now.startsWith(`${message}\n\n`) ? now.slice(message.length + 2) : now)),
   };

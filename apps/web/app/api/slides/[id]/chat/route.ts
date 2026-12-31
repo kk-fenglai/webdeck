@@ -8,8 +8,9 @@ import { getLang } from "@/lib/i18n/server";
 import { currentProject, currentUser } from "@/lib/tenant";
 import { unlinkedAttachments } from "@/lib/slides/content";
 import { requireLevel } from "@/lib/slides/permissions";
-import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
+import { busyMessage, lockHolderName, releaseLock, takeLock } from "@/lib/pages/lock";
 import { TURN_BUDGET_MS } from "@/lib/time-budget";
+import { watchTurnStop } from "@/lib/pages/turn-stop";
 import { turnResponse } from "@/lib/pages/turn-stream";
 import { MAX_MESSAGE, runTurn } from "@/lib/slides/run-turn";
 import { loadDeckData, loadSources } from "@/lib/slides/store";
@@ -63,10 +64,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   const uiLang = await getLang();
   // One turn at a time, by anyone and also by this user (another tab, a double submit): the lock also tells a page
   // opened meanwhile that it is being written.
-  if (!(await acquireLock(m.deck.id, m.user.id, { renew: false }))) {
+  const lockToken = await takeLock(m.deck.id, m.user.id, { renew: false });
+  if (!lockToken) {
     return NextResponse.json({ error: busyMessage(await lockHolderName(m.deck.id, m.user.id)) } satisfies Refused, { status: 409 });
   }
-  const release = () => releaseLock(m.deck.id, m.user.id).catch((e) => logFailure("release page lock", e, { deck: m.deck.id }));
+  const release = () => releaseLock(m.deck.id, m.user.id, lockToken).catch((e) => logFailure("release page lock", e, { deck: m.deck.id }));
   const read = () => Promise.all([
     db.select().from(decks).where(eq(decks.id, m.deck.id)).limit(1),
     db.select({ id: deckMessages.id, role: deckMessages.role, content: deckMessages.content, attachments: deckMessages.attachments }).from(deckMessages).where(eq(deckMessages.deckId, m.deck.id)).orderBy(asc(deckMessages.createdAt)),
@@ -105,14 +107,22 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
 
   const [, stored, data, sources] = given;
   return turnResponse(async (send) => {
-    send({ type: "turn", messageId: userMessage.id });
-    // released before the last event: whoever hears that the turn ended may start the next one at once
-    const turn = await runTurn({
-      deck, org: m.org, userId: m.user.id, message, turnId: userMessage.id, slideIndex, uiLang, slides, page: !deck.departmentId,
-      stored, data, sources, mayAsk: true, signal: AbortSignal.timeout(TURN_BUDGET_MS), onEvent: send,
-    }).finally(release);
-    if (turn.status === "saved") send({ type: "done", markdown: turn.markdown, mark: markOf(turn.markdown), data: turn.data, notices: turn.notices, versionId: turn.versionId, receipt: turn.receipt });
-    else if (turn.status === "replied") send({ type: "answered" });
-    else send({ type: "error", message: turn.status === "aborted" ? msg("timeout") : turn.message });
+    const watch = watchTurnStop({ deckId: deck.id, userId: m.user.id, token: lockToken });
+    const deadline = AbortSignal.timeout(TURN_BUDGET_MS);
+    const signal = AbortSignal.any([watch.signal, deadline]);
+    try {
+      send({ type: "turn", messageId: userMessage.id });
+      // released before the last event: whoever hears that the turn ended may start the next one at once
+      const turn = await runTurn({
+        deck, org: m.org, userId: m.user.id, message, turnId: userMessage.id, slideIndex, uiLang, slides, page: !deck.departmentId,
+        stored, data, sources, mayAsk: true, lockToken, signal, onEvent: send,
+      }).finally(release);
+      if (turn.status === "saved") send({ type: "done", markdown: turn.markdown, mark: markOf(turn.markdown), data: turn.data, notices: turn.notices, versionId: turn.versionId, receipt: turn.receipt });
+      else if (turn.status === "replied") send({ type: "answered" });
+      else if (turn.status === "aborted" && watch.signal.aborted) send({ type: "stopped" });
+      else send({ type: "error", message: turn.status === "aborted" ? msg("timeout") : turn.message });
+    } finally {
+      watch.dispose();
+    }
   }, (work) => after(work.then(() => alertAccount(m.user.id))));
 }
