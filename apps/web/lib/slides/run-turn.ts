@@ -73,7 +73,7 @@ export async function runTurn(o: {
   const cost = noCost();
   const release = markRunning(deck.id);
   const log = (extra: Record<string, unknown>, run: Pick<Parameters<typeof logRun>[0], "usage" | "durationMs" | "status" | "error" | "model">) => {
-    addCost(cost, "text", run.usage);
+    addCost(cost, "text", run.usage, deck.id);
     return io.log({ orgId: org.id, deckId: deck.id, userId, kind: "report", input: { slide: slideIndex, instruction: message, turn: turnId, ...extra }, ...run }); // kind-audit:ok
   };
   const draft = newDraft();
@@ -86,7 +86,7 @@ export async function runTurn(o: {
   const attempt = async (repair: Repair | null): Promise<AttemptEnd> => {
     const started = Date.now();
     const parser = new ReportStreamParser();
-    let usage: Parameters<typeof logRun>[0]["usage"] = null;
+    let usage: Parameters<typeof logRun>[0]["usage"];
     let replied = false;
     let chars = 0;
     // the part being written, with the slides finished before it, so the next slide counts as a new part

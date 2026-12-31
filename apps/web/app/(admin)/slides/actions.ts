@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { and, asc, eq, ilike, inArray, isNull, ne, or } from "drizzle-orm";
 import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { addDeck } from "@/lib/account-limits";
+import { whyNotStart } from "@/lib/charging";
 import { db, withTransaction } from "@/lib/db";
 import { deckPermissions, deckTranslations, deckValues, decks, departments, members, users } from "@/lib/db/schema";
 import { memberOfSpace, requireProject, requireSpace, type Membership } from "@/lib/tenant";
@@ -74,9 +75,10 @@ const shared = (id: string, action: Action) => spaceDeck(id, action, () => true)
 /**
  * Starts a web page: a deck written by talking to the AI. With a department it is that department's report for
  * `period`, in the author's interface language; without one it belongs to its author alone until shared.
- * `auto`: nobody chose the title.
+ * `auto`: nobody chose the title. With `aiWrites` the AI is about to write it, and nothing is made when the balance is
+ * too low for that.
  */
-export async function startReport(space: string, input: { departmentId?: string | null; period?: string; title?: string; auto?: boolean; theme?: string }): Promise<{ id: string } | { error: Message }> {
+export async function startReport(space: string, input: { departmentId?: string | null; period?: string; title?: string; auto?: boolean; theme?: string; aiWrites?: boolean }): Promise<{ id: string } | { error: Message }> {
   const m = await requireSpace(space);
   const given = String(input.title ?? "").trim().slice(0, 120);
   let dept: typeof departments.$inferSelect | undefined;
@@ -91,6 +93,8 @@ export async function startReport(space: string, input: { departmentId?: string 
   }
   const title = given || report?.title;
   if (!title) return { error: msg("project.name") };
+  const low = input.aiWrites ? await whyNotStart(m.user.id, false) : null;
+  if (low) return { error: low };
   const made = await attempt(() => withTransaction((tx) => addDeck(tx, {
     orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: dept?.id ?? null, period, title,
     lang: report?.lang ?? pageLang(title), theme: parseTheme(input.theme, m.org.settings.defaultTheme), markdown: "",

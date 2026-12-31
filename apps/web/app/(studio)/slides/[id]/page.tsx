@@ -2,7 +2,7 @@ import { openStudio } from "@/lib/editor-url";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckMessages, deckSources, deckTranslations, deckVersions, departments, knowledgeFiles, publicationLangs, publications, users } from "@/lib/db/schema";
-import { receiptsIn, receiptsOfReplies } from "@/lib/charging";
+import { moneyOf, receiptsIn, receiptsOfReplies } from "@/lib/charging";
 import { currentProject } from "@/lib/tenant";
 import { levelFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
@@ -109,6 +109,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
       liveVersion={pub && !closedReason(pub) ? pub.version : null}
       currentVersion={current?.version ?? null}
       publication={canEdit && live ? { url: shareUrl(live.slug), version: live.version, outdated } : null}
+      money={canEdit ? await moneyOf(m.user.id, lock.state === "mine") : null}
       lock={lock}
       slots={canEdit ? {
         publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={slidePlaceholders(deck.markdown, data)} languages={outdatedLangs(translations, deck.markdown, live ? langPages.map((p) => p.lang) : [])} published={initialQuery.published}
