@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 const has = (kind: Kind) => (kind === "slides" ? { markdown: "# Cover\n" } : { versionId: "v1" });
+const mineLock = (kind: Kind) => ({ state: "mine" as const, elapsedMs: 0, token: "2026-12-31T10:05:00.000Z", versionId: kind === "page" ? "v1" : null });
 const LABELS = {
   zh: { stop: "停止", stopped: "已停止" },
   en: { stop: "Stop", stopped: "Stopped" },
@@ -22,6 +23,7 @@ for (const kind of ["page", "slides"] as const) {
       await tab.type("Make it blue");
       tab.answers.push("never");
       await tab.send();
+      tab.project.lock = mineLock(kind);
 
       // Stop button is shown and enabled
       assert.equal(tab.disabled(stop), false);
@@ -53,6 +55,7 @@ for (const kind of ["page", "slides"] as const) {
       await tab.type("First prompt");
       tab.answers.push("never");
       await tab.send();
+      tab.project.lock = mineLock(kind);
 
       // User types new words while AI is working
       await tab.type("Actually make it green");
@@ -68,6 +71,7 @@ for (const kind of ["page", "slides"] as const) {
       await tab.type("Write a hero section");
       tab.answers.push("never");
       await tab.send();
+      tab.project.lock = mineLock(kind);
 
       const origFetch = globalThis.fetch;
       globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -101,6 +105,7 @@ for (const kind of ["page", "slides"] as const) {
       await tab.type("Turn 1");
       tab.answers.push("never");
       await tab.send();
+      tab.project.lock = mineLock(kind);
 
       const pending = { resolve: null as ((r: Response) => void) | null };
       const origFetch = globalThis.fetch;
@@ -136,6 +141,7 @@ for (const kind of ["page", "slides"] as const) {
       await tab.type("Update page");
       tab.answers.push("never");
       await tab.send();
+      tab.project.lock = mineLock(kind);
 
       const readsBefore = tab.reads();
       const origFetch = globalThis.fetch;

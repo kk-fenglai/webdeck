@@ -130,10 +130,7 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
       if (!url.endsWith("/chat")) throw new Error(`the studio asked for ${url}`);
       requests.push(JSON.parse(init!.body as string));
       const next = answers.shift() ?? "never", answer = typeof next === "function" ? await next() : next;
-      if (answer === "never") {
-        project.lock = { state: "mine", elapsedMs: 0, token: new Date(Date.now() + 300_000).toISOString(), versionId: project.versionId };
-        return new Promise((_, no) => init!.signal!.addEventListener("abort", () => no(new DOMException("aborted", "AbortError"))));
-      }
+      if (answer === "never") return new Promise((_, no) => init!.signal!.addEventListener("abort", () => no(new DOMException("aborted", "AbortError"))));
       if (answer === "no connection") throw new TypeError("Failed to fetch");
       if ("status" in answer) return Response.json(answer.body ?? {}, { status: answer.status });
       return new Response(answer.events.map((e) => `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`).join(""));
