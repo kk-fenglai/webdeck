@@ -3,6 +3,8 @@ import type { decks, publications } from "@/lib/db/schema";
 import { shareUrl } from "@/lib/urls";
 import { Field } from "@/components/ui";
 import { getI18n, getTimeZone } from "@/lib/i18n/server";
+import { dayIn } from "@/lib/i18n/core";
+import { closedReason } from "@/lib/gate";
 import { BlockedNote } from "@/components/blocked-note";
 import type { Blocked } from "@/lib/pages/blocked";
 import { CopyButton, ConfirmButton, PasswordSwitch } from "@/components/client";
@@ -43,7 +45,9 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
   // set in another time zone, or before days ended by the clock of whoever set them
   const endsWithinDay = !!pub?.expiresAt && pub.expiresAt.getTime() !== endOfDay(fields.expiresAt, timeZone)?.getTime();
   const slides = deck.kind !== "page";
-  const live = pub && !pub.revokedAt;
+  const live = pub && !pub.revokedAt ? pub : null;
+  const expired = !!live && closedReason(live) === "expired";
+  const today = dayIn(timeZone, new Date());
   const url = pub ? shareUrl(pub.slug) : null;
   const qr = url ? await QRCode.toString(shareUrl(pub!.slug, "qr"), { type: "svg", margin: 1, width: 180, color: { dark: "#0d0d0d", light: "#ffffff" } }) : null;
   const qrSrc = qr && `data:image/svg+xml;utf8,${encodeURIComponent(qr)}`;
@@ -55,13 +59,20 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
     <div className="space-y-6 px-5 py-5">
       {live ? (
         <>
-          {published === "1" && <p className="note">{t("已发布第 {n} 版。客户手里已打开的页面会在 60 秒内提示刷新。", { n: pub!.version })}</p>}
-          {published === "updated" && <p className="note">{t("已更新，线上是第 {n} 版。", { n: pub!.version })}</p>}
-          {published === "same" && <p className="note">{t("已保存，线上仍是第 {n} 版。", { n: pub!.version })}</p>}
+          {published && (expired ? (
+            <p role="status" className="note-warn">{published === "same" ? t("已保存，链接已过期。") : t("已更新第 {n} 版，链接已过期。", { n: live.version })}</p>
+          ) : (
+            <>
+              {published === "1" && <p className="note">{t("已发布第 {n} 版。客户手里已打开的页面会在 60 秒内提示刷新。", { n: live.version })}</p>}
+              {published === "updated" && <p className="note">{t("已更新，线上是第 {n} 版。", { n: live.version })}</p>}
+              {published === "same" && <p className="note">{t("已保存，线上仍是第 {n} 版。", { n: live.version })}</p>}
+            </>
+          ))}
           <section id="deck-share" className="scroll-mt-4 space-y-5">
+            {expired && !published && <p role="status" className="note-warn">{t("链接已过期")}</p>}
             <div>
               <PublicLink url={url!}>
-                <a className="btn-ghost h-9 px-4" href={`/p/${pub!.slug}`} target="_blank" rel="noopener">{t("打开链接")}</a>
+                <a className="btn-ghost h-9 px-4" href={`/p/${live.slug}`} target="_blank" rel="noopener">{t("打开链接")}</a>
                 {slides && (
                   <>
                     <a className="btn-ghost h-9 px-4" href={`https://wa.me/?text=${encodeURIComponent(waText)}`} target="_blank" rel="noopener">{t("发到 WhatsApp")}</a>
@@ -70,8 +81,8 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
                   </>
                 )}
               </PublicLink>
-              <p className="mt-2 text-xs text-muted">{t("线上版本：第 {n} 版 · 发布于 {a} · 最近更新 {b}", { n: pub!.version, a: fmtDate(pub!.publishedAt), b: fmtDate(pub!.updatedAt) })}</p>
-              {outdated && <p className="mt-2 text-sm">{t("发布后又改过内容，客户看到的还是旧的。点下方「发布更新」同步。")}</p>}
+              {!expired && <p className="mt-2 text-xs text-muted">{t("线上版本：第 {n} 版 · 发布于 {a} · 最近更新 {b}", { n: live.version, a: fmtDate(live.publishedAt), b: fmtDate(live.updatedAt) })}</p>}
+              {outdated && !expired && <p className="mt-2 text-sm">{t("发布后又改过内容，客户看到的还是旧的。点下方「发布更新」同步。")}</p>}
             </div>
             <div className="flex flex-wrap items-start gap-5">
               <div className="shrink-0 rounded-2xl border border-line p-2">
@@ -103,7 +114,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
           <Field label={t("有效期至")} hint={endsWithinDay
             ? t("现在的失效时间是 {time}（按你所在的时区）。换一个日期，就改成到那天结束时失效。过期后显示「链接已过期」。", { time: fmtDate(pub.expiresAt) })
             : t("到那天结束时失效（按你所在的时区）。过期后显示「链接已过期」。")}>
-            <FormInput name="expiresAt" type="date" max="9999-12-31" className="input" />
+            <FormInput name="expiresAt" type="date" min={expired ? undefined : today} max="9999-12-31" className="input" />
           </Field>
         </div>
         <div className="flex flex-wrap gap-6 text-sm">
@@ -122,14 +133,14 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
         {!!languages?.off.length && <p role="status" className="note-warn">{t("{langs} 的译文是旧的，这次不会上线。请先到「多语言」重新翻译。", named(languages.off))}</p>}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <SaveButton pendingLabel={t(live && !outdated ? "保存中…" : "发布中…")}>{t(!live ? "发布" : outdated ? "发布更新" : "保存设置")}</SaveButton>
-          {canManage ? (
+          {!expired && (canManage ? (
             <p className="text-sm text-muted">
               <span className="group-has-[[data-pw-toggle]:checked]:hidden">{t("拿到链接的人都能打开")}</span>
               <span className="hidden group-has-[[data-pw-toggle]:checked]:inline">{t("需要密码才能打开")}</span>
             </p>
           ) : (
             <p className="text-sm text-muted">{t(pub?.passwordHash ? "需要密码才能打开" : "拿到链接的人都能打开")}</p>
-          )}
+          ))}
         </div>
       </SaveForm>
       {live && canManage && (

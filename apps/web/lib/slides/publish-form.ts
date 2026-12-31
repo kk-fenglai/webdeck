@@ -4,12 +4,13 @@ import type { decks, publications } from "@/lib/db/schema";
 import type { Edits, FormSaved } from "@/lib/form-edits";
 import { UserError } from "@/lib/errors";
 import { endOfDay, linkFields } from "@/lib/form-fields";
+import { closedReason } from "@/lib/gate";
 import { msg } from "@/lib/i18n/errors";
 import { getTimeZone } from "@/lib/i18n/server";
 import { parseTimeZone } from "@/lib/i18n/time-zone";
 import { projectHref } from "@/lib/projects";
 import type { PublishSettings } from "@/lib/publish";
-import { isEdits, toWrite } from "@/lib/save-form";
+import { FieldError, isEdits, toWrite } from "@/lib/save-form";
 import { publishReportAs, PublishRefused } from "@/lib/slides/publishing";
 import type { Membership } from "@/lib/tenant";
 
@@ -21,6 +22,7 @@ async function changes(edits: Edits, link: typeof publications.$inferSelect | nu
   const set = toWrite(there ? Object.fromEntries(Object.entries(edits).filter(([name]) => name !== "password")) : edits, linkFields(link, timeZone));
   const expiresAt = set.expiresAt ? endOfDay(set.expiresAt, timeZone) : null;
   if (set.expiresAt && !expiresAt) throw new UserError(msg("content.invalid"));
+  if (expiresAt && closedReason({ revokedAt: null, expiresAt }) === "expired") throw new FieldError("expiresAt", msg("expiry.past"));
   return {
     ...("password" in set ? (set.password ? { password: set.password } : { clearPassword: true }) : {}),
     ...("expiresAt" in set ? { expiresAt } : {}),

@@ -12,6 +12,7 @@ import { wordingNotices } from "@/lib/ai/style-rules";
 import type { Membership } from "@/lib/tenant";
 import type { DeckKind } from "@/lib/kinds";
 import { createPageVersion, currentPageVersion, replaceDraft } from "@/lib/publish";
+import { closedReason } from "@/lib/gate";
 import { acquireLock, lockState, releaseLock } from "@/lib/pages/lock";
 import { UserError } from "@/lib/errors";
 import { translate } from "@/lib/i18n/core";
@@ -64,13 +65,13 @@ const STILL_WRITING = "Allpage is still writing this page. Wait until read_page 
 
 const liveLink = async (deckId: string) => {
   const [pub] = await db.select().from(publications).where(and(eq(publications.deckId, deckId), isNull(publications.revokedAt))).limit(1);
-  return pub ?? null;
+  return pub && !closedReason(pub) ? pub : null;
 };
 
 export async function listPages(m: Membership) {
-  const rows = await db.select({ id: decks.id, kind: decks.kind, title: decks.title, updatedAt: decks.updatedAt, slug: publications.slug, revokedAt: publications.revokedAt })
+  const rows = await db.select({ id: decks.id, kind: decks.kind, title: decks.title, updatedAt: decks.updatedAt, slug: publications.slug, revokedAt: publications.revokedAt, expiresAt: publications.expiresAt })
     .from(decks).leftJoin(publications, eq(publications.deckId, decks.id)).where(mine(m)).orderBy(desc(decks.updatedAt)).limit(100);
-  return rows.map((r) => ({ id: r.id, kind: r.kind, title: r.title, updated_at: r.updatedAt.toISOString(), public_url: r.slug && !r.revokedAt ? shareUrl(r.slug) : null }));
+  return rows.map((r) => ({ id: r.id, kind: r.kind, title: r.title, updated_at: r.updatedAt.toISOString(), public_url: r.slug && !closedReason(r) ? shareUrl(r.slug) : null }));
 }
 
 /** Whether the page's last AI turn is being written, was saved, failed and why, or was interrupted and is to be resumed. */
@@ -283,14 +284,16 @@ export async function publishPage(m: Membership, id: string) {
   const [now] = await db.select({ updatedAt: decks.updatedAt }).from(decks).where(eq(decks.id, deck.id)).limit(1);
   // publishing touches the page, so the revision Claude holds is renewed here rather than by another read
   const said = (key: string, langs: string[]) => (langs.length ? [translate("en", key, { langs: langs.map(langLabel).join(", ") })] : []);
+  const expired = closedReason(pub) === "expired";
+  const notes = [
+    ...(expired ? ["This link has expired. Readers cannot open it until its expiry date is cleared or moved in the studio."] : []),
+    ...said("{langs} 的译文还是旧的，客户会继续看到上次发布的那一页，文字和数字都不会变，里面可能有你后来删掉的内容。可以先到「多语言」重新翻译。", kept),
+    ...said("{langs} 的译文是旧的，这次不会上线。请先到「多语言」重新翻译。", off),
+  ];
   return {
     id: deck.id, public_url: shareUrl(pub.slug), version: pub.version, revision: revisionOf(now),
-    ...(kept.length || off.length ? {
-      languages: { still_old_page: kept, not_live: off },
-      note: [
-        ...said("{langs} 的译文还是旧的，客户会继续看到上次发布的那一页，文字和数字都不会变，里面可能有你后来删掉的内容。可以先到「多语言」重新翻译。", kept),
-        ...said("{langs} 的译文是旧的，这次不会上线。请先到「多语言」重新翻译。", off),
-      ].join(" "),
-    } : {}),
+    ...(expired ? { expired: true } : {}),
+    ...(kept.length || off.length ? { languages: { still_old_page: kept, not_live: off } } : {}),
+    ...(notes.length ? { note: notes.join(" ") } : {}),
   };
 }
