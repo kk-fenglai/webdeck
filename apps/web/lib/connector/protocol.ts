@@ -11,6 +11,8 @@ import { appUrl } from "@/lib/urls";
 import { ConnectorError, MAX_SLIDES } from "./content";
 import { POLL, resumeGeneration, startGeneration, type Caller, type GenerateInput, type Later } from "./generation";
 import { MAX_SOURCES, MAX_TEXT_CHARS } from "./limits";
+import { BATCH_FILES, BATCH_MINUTES } from "@/lib/connect/files";
+import { addFiles } from "./add-files";
 import { createPage, deletePage, listPages, publishPage, readPage, updatePage } from "./pages";
 
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -36,7 +38,7 @@ const Html = z.string().optional().describe('Free pages only: the complete HTML 
 type Tool<S extends z.ZodType> = { name: string; description: string; input: S; run: (m: Caller, args: z.infer<S>, later: Later) => Promise<unknown> };
 const tool = <S extends z.ZodType>(t: Tool<S>) => t as unknown as Tool<z.ZodType>;
 
-const generate = {
+const GENERATE = tool({
   name: "generate_page",
   description: `A paid feature: has Allpage's own model read material and write a new private page from it, slides or a Free page. Do not reach for it by default, also not for files or URLs: read them and write the page yourself with create_page, which is free. Call this only after the user has agreed to it, as this server's instructions say; without "user_agreed": true it is refused. Returns at once with the page's id, the link to open it in Allpage and the status "generating"; the page is written afterwards. ${POLL} At most ${GENERATIONS_PER_HOUR} generations an hour.`,
   input: z.object({
@@ -46,14 +48,20 @@ const generate = {
     kind: Kind,
     text: z.string().max(MAX_TEXT_CHARS).optional().describe("material as text: notes, a transcript, a document's contents"),
     urls: z.array(z.string()).max(MAX_SOURCES).optional().describe("public http(s) addresses Allpage fetches: web pages, or links that download a file"),
-    file_ids: z.array(z.string()).max(MAX_SOURCES).optional().describe("ids of files uploaded beforehand; see this server's instructions for the upload command"),
+    file_ids: z.array(z.string()).max(MAX_SOURCES).optional().describe("ids of files uploaded beforehand; this server's instructions say how"),
     mode: z.enum(["read", "present"]).optional().describe('slides only, and either way the result is slides, never a Free page: "read" (the default) words the slides to be read on screen without a speaker; "present" writes them to be presented aloud'),
     theme: Theme,
     include_internal_columns: z.boolean().optional().describe("spreadsheet columns that look internal to the company (cost, margin, purchase price, \"do not share\") are left out of what Allpage's model reads, and named in \"left_out\". Pass true only when the user has asked for them in the page, for example for an internal report"),
   }),
   run: (m: Caller, a: GenerateInput, later: Later) => startGeneration(m, a, later),
-};
-const GENERATE = tool(generate), GENERATE_SIGNED_IN = tool({ ...generate, input: generate.input.omit({ file_ids: true }) });
+});
+/** For an app that somebody signed in to. One with an access token sends files with that. */
+const ADD_FILES = tool({
+  name: "add_files",
+  description: `Gets the user's own files to Allpage as they are, for generate_page. Call it only after the user agreed to have Allpage write the page. Without "upload_id" it opens an upload of at most ${BATCH_FILES} files that lasts ${BATCH_MINUTES} minutes, and returns the commands that send a file and a page where the user can add files themselves. With "upload_id" it lists the files that arrived, with the file_id of each.`,
+  input: z.object({ upload_id: z.uuid().optional().describe("the upload_id this tool returned before, to see which files arrived; leave out to open a new upload") }),
+  run: (m, a) => addFiles(m, a.upload_id),
+});
 
 const TOOLS = [
   tool({
@@ -94,7 +102,7 @@ const TOOLS = [
   }),
 ];
 
-// How material gets to generate_page: files need the access token, which an app that somebody signed in to does not have.
+// How material gets to generate_page: files go with the access token, or through add_files from an app that somebody signed in to.
 const WITH_TOKEN = `Only when the user says yes, upload the files and call generate_page with "user_agreed": true. One yes covers one page: ask again before another one, or before having the same page written again.
 - Give one instruction and the material: "text", "urls", "file_ids", in any mix. At most ${MAX_SOURCES} files and URLs together. Pass kind "page" for a Free page, and "title" when the user named the page.
 - A file on the user's computer is uploaded first, one command per file, with the same access token this connection uses:
@@ -105,9 +113,10 @@ const WITH_TOKEN = `Only when the user says yes, upload the files and call gener
   curl -sS -X PUT -H "content-type: application/pdf" --data-binary @/path/to/report.pdf "<upload_url>"
   curl -sS -H "Authorization: Bearer $WEBDECK_TOKEN" -H "content-type: application/json" -d '{"key":"<key>"}' ${appUrl("/api/mcp/files")}
   The first answers {"upload_url", "headers", "key"}; send the content-type it gives. The last answers {"file_id": …} as above.`;
-const SIGNED_IN = `Only when the user says yes, call generate_page with "user_agreed": true. One yes covers one page: ask again before another one, or before having the same page written again.
-- Give one instruction and the material: "text", "urls", in any mix. At most ${MAX_SOURCES} URLs. Pass kind "page" for a Free page, and "title" when the user named the page.
-- This connection cannot send files to Allpage. Read a file yourself and pass what it says in "text". When Allpage has to read the file itself, such as a scan you cannot read, tell the user to open ${appUrl("/home")} and add it there: Allpage's model then writes the page on the website.`;
+const SIGNED_IN = `Only when the user says yes, get the files to Allpage and call generate_page with "user_agreed": true. One yes covers one page: ask again before another one, or before having the same page written again.
+- Give one instruction and the material: "text", "urls", "file_ids", in any mix. At most ${MAX_SOURCES} files and URLs together. Pass kind "page" for a Free page, and "title" when the user named the page.
+- For files, call add_files. When you can run commands where the files are, send each file with the command it gives. When you cannot, or the command does not reach Allpage, give the user the link it gives and say, in their language: "Open this link, drop your files there, and tell me when you are done." In Chinese: "请打开这个链接，把文件拖进去，好了告诉我。" Do not ask the user to change network settings, and do not copy a file's words into "text" instead: some would be lost.
+- Then call add_files with the "upload_id" to see what arrived, and pass each "file_id" in "file_ids". When a name is not one the user spoke of, ask them before you use the file. When the link has run out, call add_files again for a new one.`;
 
 const instructions = (files: string, uploaded = "") => `Allpage makes web pages from content, in two kinds. Use these tools when the user wants what you have discussed, or material they have, made into a page, a report or a deck.
 
@@ -163,11 +172,10 @@ Themes for slides: ${themeIndex.map((t) => `${t.slug} (${t.tagline})`).join("; "
 /** For a connection made with an access token. */
 export const INSTRUCTIONS = instructions(WITH_TOKEN, `The upload's answer names them in "internal_columns", `);
 /** For one that somebody signed in to: nothing in it asks for a token, which such an app never sees. */
-export const SIGNED_IN_INSTRUCTIONS = instructions(SIGNED_IN);
+export const SIGNED_IN_INSTRUCTIONS = instructions(SIGNED_IN, `add_files names them in "internal_columns", `);
 
 const instructionsFor = (m: Caller) => (m.tokenId === undefined ? SIGNED_IN_INSTRUCTIONS : INSTRUCTIONS);
-/** Without a token there is nothing to upload a file with, so nothing speaks of files either. */
-const toolsFor = (m: Caller) => (m.tokenId === undefined ? TOOLS.map((t) => (t === GENERATE ? GENERATE_SIGNED_IN : t)) : TOOLS);
+const toolsFor = (m: Caller) => (m.tokenId === undefined ? [...TOOLS, ADD_FILES] : TOOLS);
 
 type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: Record<string, unknown> };
 const result = (id: Rpc["id"], value: unknown) => ({ jsonrpc: "2.0" as const, id: id ?? null, result: value });

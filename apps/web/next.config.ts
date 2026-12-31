@@ -21,9 +21,9 @@ const nextConfig: NextConfig = {
   // No answer of the API is a page to find in a search, whether it is a document, a picture or a PDF.
   headers: async () => [
     { source: "/api/:path*", headers: [{ key: "X-Robots-Tag", value: "noindex" }] },
-    // Where someone lets an AI app in: no other site may show it in a frame, and no address with a request in it is passed on.
+    // Where someone lets an AI app in or hands files to it: no other site may show it in a frame, and no address with a request in it is passed on.
     // Without form-action: browsers would hold the way back to the app against it.
-    { source: "/connect", headers: [
+    { source: "/connect/:path*", headers: [
       { key: "Content-Security-Policy", value: "frame-ancestors 'none'" }, { key: "X-Frame-Options", value: "DENY" },
       { key: "Referrer-Policy", value: "strict-origin" }, { key: "X-Robots-Tag", value: "noindex" }, { key: "Cache-Control", value: "private, no-store" },
     ] },
