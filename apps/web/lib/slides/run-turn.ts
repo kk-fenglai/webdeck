@@ -16,7 +16,7 @@ import { loadApprovedCards } from "@/lib/knowledge/load";
 import { selectCards } from "@/lib/knowledge/select";
 import { messagesForAi } from "./removed";
 import { markRunning } from "./running";
-import { readOf, sourcesText } from "./source-text";
+import { prepareSources, readOf, sourcesText } from "./source-text";
 import type { SourceFile } from "./sources";
 import { saveReply, saveTurn } from "./store";
 import { endReason, newDraft, nextRepair, type AttemptEnd, type Repair } from "./attempts";
@@ -150,6 +150,11 @@ export async function runTurn(o: {
   };
 
   try {
+    const prepared = prepareSources(o.sources);
+    if (!prepared.ok) {
+      await log({ stage: "start" }, { model: null, durationMs: 0, status: "failed", error: prepared.message });
+      return { status: "failed", message: prepared.message };
+    }
     const low = await io.whyNotStart(userId, true);
     if (low) {
       await log({ stage: "start" }, { model: null, durationMs: 0, status: "failed", error: low });

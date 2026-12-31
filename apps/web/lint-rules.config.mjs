@@ -527,7 +527,38 @@ const studioLinksSignIn = {
   rules: { "webdeck-studio/studio-links": "error" },
 };
 
-export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, undoKnowsWhose, datesInViewersZone, productHasOneName, senderHasOnePlace, aiStateHasOnePlace, visitorsAddressHasOnePlace, wordsStayApart, studioLinksSignIn];
+const noSilentCutMessage = "Never silently cut uploaded material: enforce MAX_SOURCE_CHARS only through prepareSources/sourcesText/attachmentsText in @/lib/slides/source-text, and refuse overflow instead of dropping content.";
+const SILENT_CUT_MARKERS = /来源文字过长|后面的内容没有发送|内容过长，已截断/;
+
+const noSilentSourceCut = {
+  create(context) {
+    const file = relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/");
+    const checkText = (node, value) => {
+      if (typeof value === "string" && SILENT_CUT_MARKERS.test(value)) context.report({ node, message: noSilentCutMessage });
+    };
+    return {
+      Literal(node) { checkText(node, node.value); },
+      TemplateElement(node) { checkText(node, node.value.cooked); },
+      Identifier(node) {
+        if (node.name === "SOURCE_TRUNCATED") context.report({ node, message: noSilentCutMessage });
+        if (node.name === "MAX_SOURCE_CHARS" && !["lib/slides/source-text.ts", "lib/connector/limits.ts"].includes(file)) {
+          context.report({ node, message: noSilentCutMessage });
+        }
+      },
+    };
+  },
+};
+
+const sourcesNeverSilentlyCut = {
+  name: "webdeck/no-silent-source-cut",
+  files: oneLog.files,
+  // lib/ai/extract.ts keeps a regex to parse legacy stored sheet text; scripts/ and tests are excluded
+  ignores: ["lint-rules.config.mjs", "lib/ai/extract.ts", "scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-source-cut": { rules: { "no-silent-source-cut": noSilentSourceCut } } },
+  rules: { "webdeck-source-cut/no-silent-source-cut": "error" },
+};
+
+export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, undoKnowsWhose, datesInViewersZone, productHasOneName, senderHasOnePlace, aiStateHasOnePlace, visitorsAddressHasOnePlace, wordsStayApart, studioLinksSignIn, sourcesNeverSilentlyCut];
 
 const lintRules = [
   { ignores: [".next/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },

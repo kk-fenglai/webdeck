@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as XLSX from "xlsx";
 import { readSheets, sheetsToPrompt } from "./sheets";
+import { UnreadableFile } from "./sniff";
 
 function book(fill: (ws: XLSX.WorkSheet) => void, name = "数据"): Uint8Array {
   const ws: XLSX.WorkSheet = { "!ref": "A1:C5" };
@@ -33,11 +34,9 @@ test("dates are kept as their formatted text", () => {
   assert.equal(s.cells.A1.w, "2026-09-01");
 });
 
-test("truncates past maxCells and sets truncated", () => {
+test("refuses sheets past maxCells instead of truncating", () => {
   const data = book((ws) => { for (const a of ["A1", "B1", "C1", "A2"]) ws[a] = { t: "n", v: 1 }; });
-  const [s] = readSheets(data, 3);
-  assert.equal(Object.keys(s.cells).length, 3);
-  assert.equal(s.truncated, true);
+  assert.throws(() => readSheets(data, 3), (e: unknown) => e instanceof UnreadableFile && e.said.code === "file.tooManyCells");
   assert.equal(readSheets(data)[0].truncated, false);
 });
 

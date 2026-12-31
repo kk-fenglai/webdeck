@@ -10,7 +10,7 @@ import { currentProject, currentUser } from "@/lib/tenant";
 import { unlinkedAttachments } from "@/lib/slides/content";
 import { requireLevel } from "@/lib/slides/permissions";
 import { MAX_MESSAGE } from "@/lib/slides/run-turn";
-import { readOf, sourceBody } from "@/lib/slides/source-text";
+import { pageAttachments, readOf } from "@/lib/slides/source-text";
 import { loadSources } from "@/lib/slides/store";
 import { markFailedTurns } from "@/lib/slides/studio";
 import { acquireLock, busyMessage, lockHolderName, releaseLock } from "@/lib/pages/lock";
@@ -88,7 +88,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     send({ type: "turn", messageId: userMessage.id });
     const turn = await runPageTurn({
       deck, userId: m.user.id, message, turnId: userMessage.id, replyContext: { earlier: stored.filter((s) => s.role === "user").map((s) => s.content), uiLang }, author: authorOf(m.org), signal: new AbortController().signal, onEvent: send, lockHeld: true, read: readOf(sources),
-      attachments: sources.map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
+      attachments: pageAttachments(sources),
     });
     if (turn.status === "saved") send({ type: "done", notices: turn.notices, versionId: turn.versionId, receipt: turn.receipt });
     else if (turn.status === "failed") send({ type: "error", message: turn.message });

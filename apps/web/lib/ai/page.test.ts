@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { applyEdits, extractDocument } from "../pages/patch";
 import { findSlots } from "../pages/slots";
 import { parseQuestions } from "../pages/survey";
-import { DRAFT_SYSTEM, EDIT_SYSTEM, REWRITE_SYSTEM, draftPage, editPage, pageReply } from "./page";
+import { DRAFT_SYSTEM, EDIT_SYSTEM, PAGE_EDIT_TOKENS, REWRITE_SYSTEM, draftPage, editPage, pageReply } from "./page";
 
 const turn = { message: "写一页", reply: { earlier: [], uiLang: "zh" as const }, author: { kind: "company" as const, name: "小王家具厂" }, attachments: [], knowledge: { cards: [], omitted: 0 }, signal: new AbortController().signal };
 
@@ -75,4 +75,8 @@ test("pageReply takes the language the note is marked with out of the note", () 
     assert.deepEqual(after(tail), { text: "好了", lang: "zh-CN" }, tail);
   }
   assert.deepEqual(after("<reply-lang></reply-lang><reply>好了</reply>"), { text: "好了", lang: null });
+});
+
+test("free-page patch edits allow up to 32,000 output tokens", () => {
+  assert.equal(PAGE_EDIT_TOKENS, 32000);
 });

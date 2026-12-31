@@ -23,7 +23,7 @@ import { runTurn } from "@/lib/slides/run-turn";
 import { markRunning } from "@/lib/slides/running";
 import { chooseInternal } from "@/lib/slides/internal-choice";
 import { internalNames } from "@/lib/slides/withheld";
-import { readOf, sourceBody } from "@/lib/slides/source-text";
+import { pageAttachments, readOf } from "@/lib/slides/source-text";
 import { loadSources } from "@/lib/slides/store";
 import { putObject } from "@/lib/storage";
 import { newKey } from "@/lib/upload-ticket";
@@ -296,7 +296,7 @@ async function write(m: Membership, deck: Deck, r: Request, startedAt: number) {
         // the request's time limit counts from its start, and gathering the material spent part of it
         budgetMs: timeLeft(TURN_BUDGET_MS, startedAt),
         read: readOf(given),
-        attachments: given.map((s) => ({ id: s.id, name: s.name ?? "", text: sourceBody(s), isImage: s.kind === "image" })),
+        attachments: pageAttachments(given),
       });
       if (turn.status === "failed") throw new UserError(turn.message);
     } else {
