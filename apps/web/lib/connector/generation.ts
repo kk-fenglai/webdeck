@@ -172,7 +172,7 @@ export async function startGeneration(m: Caller, input: GenerateInput, later: La
       orgId: m.org.id, ownerId: m.user.id, kind, departmentId: null, period: null, title: title || provisionalTitle(instruction),
       lang: pageLang(instruction), theme: input.theme ?? parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
       lockedBy: m.user.id, lockedUntil: new Date(Date.now() + LOCK_TTL_MS),
-    }).catch(refusal);
+    }, { auto: !title }).catch(refusal);
     await countUse(tx, m.user.id, "generation").catch(refusal);
     // each link locks its file, so they go in the order dropUnused locks them in
     if (fileIds.length) await tx.insert(deckSources).values([...fileIds].sort().map((fileId) => ({ deckId: deck.id, fileId })));

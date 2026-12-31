@@ -5,6 +5,7 @@ import { isThemeSlug, parseTheme, type DeckData } from "@webdeck/deck";
 import { receiptsIn } from "@/lib/charging";
 import { receiptText } from "@/lib/receipt";
 import { addDeck } from "@/lib/account-limits";
+import { nameByPerson } from "@/lib/project-name";
 import { db, withTransaction } from "@/lib/db";
 import { deckMessages, deckSources, decks, generations, knowledgeFiles, publications } from "@/lib/db/schema";
 import { wordingNotices } from "@/lib/ai/style-rules";
@@ -167,8 +168,8 @@ function refuseSlidesOnly(input: Partial<Record<(typeof SLIDES_ONLY)[number], un
 
 export type CreateInput = { kind?: DeckKind; title: string; html?: string; theme?: string; lang?: string } & Content;
 
-/** `note` says in the page's history where a Free page came from. */
-export async function createPage(m: Membership, input: CreateInput, note = VERSION_NOTE) {
+/** `note` says in the page's history where a Free page came from. `auto`: nobody chose its title. */
+export async function createPage(m: Membership, input: CreateInput, { note = VERSION_NOTE, auto = false } = {}) {
   const title = pageTitle(input.title);
   if (input.kind === "page") {
     refuseSlidesOnly(input);
@@ -178,7 +179,7 @@ export async function createPage(m: Membership, input: CreateInput, note = VERSI
     const deck = await withTransaction((tx) => addDeck(tx, {
       orgId: m.org.id, ownerId: m.user.id, kind: "page", departmentId: null, period: null, title,
       lang, theme: parseTheme(m.org.settings.defaultTheme ?? ""), markdown: "",
-    })).catch(refusal);
+    }, { auto })).catch(refusal);
     try {
       await createPageVersion(deck, html, m.user.id, note, null, undefined, lang);
     } catch (e) {
@@ -232,7 +233,10 @@ async function updateFreePage(m: Membership, deck: Deck, input: UpdateInput) {
     if (!fresh || revisionOf(fresh) !== input.revision) throw new ConnectorError(STALE);
     // the version first: a rename must not be kept when the save it came with fails
     if (html !== undefined) await createPageVersion(fresh, html, m.user.id, VERSION_NOTE, fresh.currentVersionId).catch((e) => { throw e instanceof UserError ? new ConnectorError(`Nothing was saved: ${sentence("en", e.said)}`) : e; });
-    if (title !== undefined) await db.update(decks).set({ title, updatedAt: new Date() }).where(eq(decks.id, deck.id));
+    if (title !== undefined) await withTransaction(async (tx) => {
+      await nameByPerson(tx, deck.id, title);
+      await tx.update(decks).set({ updatedAt: new Date() }).where(eq(decks.id, deck.id));
+    });
   } finally {
     await releaseLock(deck.id, m.user.id);
   }
@@ -257,7 +261,8 @@ async function updateSlides(m: Membership, deck: Deck, input: UpdateInput) {
     const data = mergeData(await loadDeckData(deck.id, tx), input.values, input.charts);
     const title = input.title === undefined ? fresh.title : pageTitle(input.title);
     const next = { title, theme: theme(input.theme, fresh.theme), lang: contentLang(slidesText(markdown), fresh.lang) };
-    await tx.update(decks).set({ title, theme: next.theme }).where(eq(decks.id, deck.id));
+    await tx.update(decks).set({ theme: next.theme }).where(eq(decks.id, deck.id));
+    if (input.title !== undefined) await nameByPerson(tx, deck.id, title);
     return { revision: await save(tx, m, fresh, markdown, data, next), markdown };
   });
   return changedNote(deck, revision, slidesText(markdown));
