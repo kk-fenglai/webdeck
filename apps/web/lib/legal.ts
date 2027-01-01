@@ -35,32 +35,38 @@ export type LegalGap = {
   match: string;
 };
 
-const DRAFT_TITLE_SUFFIX = /\s*(?:（草稿）|\(draft\))\s*$/i;
-const OWNER_BANNER_LINE = /^\*\*草稿，还没有生效。?\*\*|^\*\*This is a draft and is not in force\.?\*\*/i;
+const DRAFT_TITLE_SUFFIX = /\s*(?:（草稿）|\(草稿\)|\(draft\))\s*$/i;
+const OWNER_BANNER_LINE = /^\*\*草稿，还没有生效。?\*\*|^\*\*This is a draft and is not in force\.?\*\*|^给主人的备注[：:]/i;
+const OWNER_QUOTE_NOTE_RE = /^>\s*(给主人的备注[：:].*)$/;
 const EFFECTIVE_DATE_LINE = /^(?:生效日期：|Effective date:\s*)/i;
 const SAFE_HREF = /^(?:https?:\/\/|mailto:)/i;
 const INLINE_TOKEN = /\*\*([^*]+)\*\*|`([^`]+)`|\[([^\]]+)\]\(([^)]+)\)/g;
 
 const PLACEHOLDER_RE = /\[\[[^\]]+\]\]/g;
 const HTML_COMMENT_RE = /<!--[\s\S]*?-->/g;
-const DRAFT_NOTE_RE = /(?:（草稿）|\(draft\)|草稿，还没有生效|This is a draft and is not in force)/gi;
-const UNFILLED_MARKER_RE = /(?:待补充|待补|待定|待确认|\bTo be added\b|\bTODO\b|\bTBD\b)/gi;
+const DRAFT_NOTE_RE = /(?:（草稿）|\(草稿\)|\(draft\)|草稿，还没有生效|This is a draft and is not in force)/gi;
+const UNFILLED_MARKER_RE = /(?:待补充|待补|待定|待确认|待填写|待确定|\bTo be added\b|\bTo be confirmed\b|\bTo be determined\b|\bTODO\b|\bTBD\b|\bTBC\b)/gi;
 
-function legalDir(): string {
-  const candidates = [
-    resolve(process.cwd(), "../../docs/legal"),
-    resolve(process.cwd(), "docs/legal"),
-  ];
-  for (const dir of candidates) if (existsSync(join(dir, "privacy.en.md"))) return dir;
-  throw new Error("docs/legal directory not found");
+function resolveLegalFile(fileName: string, dir?: string): string {
+  const candidates = dir
+    ? [resolve(dir)]
+    : [
+        resolve(process.cwd(), "../../docs/legal"),
+        resolve(process.cwd(), "docs/legal"),
+      ];
+  for (const candidate of candidates) {
+    const full = join(candidate, fileName);
+    if (existsSync(full)) return full;
+  }
+  throw new Error(`Legal document not found: ${fileName}`);
 }
 
 export function legalFileName(kind: LegalDocKind, lang: Lang): string {
   return `${kind}.${lang}.md`;
 }
 
-export function readLegalSource(kind: LegalDocKind, lang: Lang): string {
-  return readFileSync(join(legalDir(), legalFileName(kind, lang)), "utf8").replace(/\r\n/g, "\n");
+export function readLegalSource(kind: LegalDocKind, lang: Lang, dir?: string): string {
+  return readFileSync(resolveLegalFile(legalFileName(kind, lang), dir), "utf8").replace(/\r\n/g, "\n");
 }
 
 export function parseInline(text: string): InlineNode[] {
@@ -188,23 +194,46 @@ export function loadLegalDocument(kind: LegalDocKind, lang: Lang): LegalDocument
 export function findLegalGaps(markdown: string, file: string): LegalGap[] {
   const gaps: LegalGap[] = [];
   const normalized = markdown.replace(/\r\n/g, "\n");
-  const lines = normalized.split("\n");
-  let section = "顶部";
+  const rawLines = normalized.split("\n");
+  const sectionByLine: string[] = [];
+  let currentSection = "顶部";
+  for (const rawLine of rawLines) {
+    const heading = /^##\s+(.+)$/.exec(rawLine.trim());
+    if (heading) currentSection = heading[1].trim();
+    sectionByLine.push(currentSection);
+  }
+
+  for (const m of normalized.matchAll(HTML_COMMENT_RE)) {
+    const start = m.index ?? 0;
+    const lineIdx = normalized.slice(0, start).split("\n").length - 1;
+    gaps.push({
+      file,
+      line: lineIdx + 1,
+      section: sectionByLine[lineIdx] ?? "顶部",
+      kind: "owner-note",
+      match: m[0].replace(/\s+/g, " ").trim(),
+    });
+  }
+
+  const withoutComments = normalized.replace(HTML_COMMENT_RE, (m) => m.replace(/[^\n]/g, " "));
+  const lines = withoutComments.split("\n");
 
   for (let idx = 0; idx < lines.length; idx++) {
     const line = lines[idx];
     const lineNo = idx + 1;
-    const heading = /^##\s+(.+)$/.exec(line.trim());
-    if (heading) section = heading[1].trim();
+    const section = sectionByLine[idx] ?? "顶部";
 
-    for (const m of line.matchAll(HTML_COMMENT_RE)) {
-      gaps.push({ file, line: lineNo, section, kind: "owner-note", match: m[0] });
+    const ownerQuote = OWNER_QUOTE_NOTE_RE.exec(line.trim());
+    if (ownerQuote) {
+      gaps.push({ file, line: lineNo, section, kind: "owner-note", match: ownerQuote[0] });
+      continue;
     }
+
     for (const m of line.matchAll(PLACEHOLDER_RE)) {
       gaps.push({ file, line: lineNo, section, kind: "placeholder", match: m[0] });
     }
 
-    const withoutBrackets = line.replace(PLACEHOLDER_RE, " ").replace(HTML_COMMENT_RE, " ");
+    const withoutBrackets = line.replace(PLACEHOLDER_RE, " ");
     for (const m of withoutBrackets.matchAll(DRAFT_NOTE_RE)) {
       gaps.push({ file, line: lineNo, section, kind: "draft-note", match: m[0] });
     }
@@ -213,14 +242,14 @@ export function findLegalGaps(markdown: string, file: string): LegalGap[] {
     }
   }
 
-  return gaps;
+  return gaps.sort((a, b) => a.line - b.line);
 }
 
-export function findAllLegalGaps(): LegalGap[] {
+export function findAllLegalGaps(dir?: string): LegalGap[] {
   return LEGAL_DOCS.flatMap((kind) =>
     LEGAL_LANGS.flatMap((lang) => {
       const file = `docs/legal/${legalFileName(kind, lang)}`;
-      return findLegalGaps(readLegalSource(kind, lang), file);
+      return findLegalGaps(readLegalSource(kind, lang, dir), file);
     }),
   );
 }
