@@ -8,8 +8,9 @@ import { SETTINGS } from "./settings";
 import { REPORTS } from "./slides";
 import { PAGES } from "./pages";
 import { THEMES } from "./themes";
+import { SITE_ADMIN } from "./site-admin";
 
-const PARTS = { LANDING, SHELL, AUTH, DASHBOARD, DECK, KNOWLEDGE, SETTINGS, REPORTS, PAGES, THEMES };
+const PARTS = { LANDING, SHELL, AUTH, DASHBOARD, DECK, KNOWLEDGE, SETTINGS, REPORTS, PAGES, THEMES, SITE_ADMIN };
 
 /** Chinese source string → English. One key means one translation everywhere. */
 export const DICT: Record<string, string> = Object.assign({}, ...Object.values(PARTS));
