@@ -1,5 +1,6 @@
 // What a person is told when the database breaks off: the site's own actions and pages on a real database whose connection
 // is lost right after it committed (nobody knows), or before (nothing was saved).
+import "./extract/test-reader";
 import { actAs, form, shown } from "./test-session";
 import { COMMIT } from "./db/relay";
 import { migrated, relay } from "./db/test-db";
