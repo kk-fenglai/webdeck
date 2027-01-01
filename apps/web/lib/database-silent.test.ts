@@ -6,13 +6,16 @@ import { migrated, relay } from "./db/test-db";
 import test, { before, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { createServer } from "node:http";
+import { BlockList, type AddressInfo } from "node:net";
 import { and, eq } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import type { ReactNode } from "react";
 import { db } from "./db";
-import { apiTokens, decks, deckTranslations, deckValues, deckVersions, invites, members, orgs, users, verificationTokens } from "./db/schema";
+import { apiTokens, decks, deckTranslations, deckValues, deckVersions, invites, knowledgeFiles, members, orgs, users, verificationTokens } from "./db/schema";
+import { newToken } from "./api-tokens";
 import { DICT } from "./i18n/dict";
-import { msg, sentence } from "./i18n/errors";
+import { errorInUrl, msg, sentence } from "./i18n/errors";
 import { markOf } from "./slides/draft";
 import { hashUserPassword, verifyUserPassword } from "./password";
 import { newReset } from "./password-reset";
@@ -33,16 +36,19 @@ let onboarding: typeof import("../app/onboarding/actions");
 let onboardingPage: typeof import("../app/onboarding/page").default;
 let pages: typeof import("../app/(admin)/pages/actions");
 let slides: typeof import("../app/(admin)/slides/actions");
+let knowledge: typeof import("../app/(admin)/knowledge/actions");
+let mcpFiles: typeof import("../app/api/mcp/files/route");
 let connector: typeof import("./connector/pages");
 let server: typeof import("./i18n/server");
 let tenant: typeof import("./tenant");
 let oldHash: string, logs: string[] = [];
 before(async () => {
   await migrated();
-  [account, tokens, login, { default: loginPage }, firstLink, onboarding, { default: onboardingPage }, pages, connector, server, tenant, slides] = await Promise.all([
+  [account, tokens, login, { default: loginPage }, firstLink, onboarding, { default: onboardingPage }, pages, connector, server, tenant, slides, knowledge, mcpFiles] = await Promise.all([
     import("../app/(admin)/settings/account/actions"), import("../app/(admin)/settings/token-actions"), import("../app/(auth)/login/actions"), import("../app/(auth)/login/page"),
     import("../app/api/account/first-link/route"), import("../app/onboarding/actions"), import("../app/onboarding/page"), import("../app/(admin)/pages/actions"),
     import("./connector/pages"), import("./i18n/server"), import("./tenant"), import("../app/(admin)/slides/actions"),
+    import("../app/(admin)/knowledge/actions"), import("../app/api/mcp/files/route"),
   ]);
   oldHash = await hashUserPassword(OLD);
 });
@@ -236,6 +242,51 @@ test("an update from an AI app nobody is sure of is not said to have saved nothi
   const { id, revision } = await connector.createPage(m, { kind: "page", title: "Offer", html: HTML });
   await assert.rejects(lost(() => connector.updatePage(m, { id, revision, html: HTML.replace("Hello", "Bye") })), (e: Error) => !/Nothing was saved/.test(e.message));
   assert.equal((await db.select().from(deckVersions)).length, 2);
+});
+
+test("importing a URL whose storing nobody is sure of says nobody knows; a real fetch failure keeps its own words", async () => {
+  await inCompany();
+  mock.method(BlockList.prototype, "check", () => false);
+  let failFetch = false;
+  const site = createServer((_, res) => {
+    if (failFetch) { res.statusCode = 500; res.end("boom"); return; }
+    res.setHeader("content-type", "text/html");
+    res.end("<title>K-200</title><p>K-200 machine</p>");
+  });
+  await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
+  const url = `http://127.0.0.1:${(site.address() as AddressInfo).port}/`;
+  try {
+    const { to } = await refused(/insert into "knowledge_files"/, () => as(() => knowledge.importUrl("org", form({ url }))));
+    assert.equal(to?.pathname, "/knowledge");
+    assert.equal(to?.searchParams.get("error"), "step.unknown");
+    assert.equal((await db.select().from(knowledgeFiles)).length, 1);
+    failFetch = true;
+    const failed = await as(() => knowledge.importUrl("org", form({ url })));
+    assert.equal(failed.to?.pathname, "/knowledge");
+    const err = errorInUrl(failed.to?.searchParams.get("error") ?? undefined);
+    assert.equal(err?.code, "url.failed");
+    assert.match(sentence("zh", err!), /^抓取失败/);
+    assert.match(sentence("en", err!), /^Fetch failed/);
+    assert.equal((await db.select().from(knowledgeFiles)).length, 1);
+  } finally {
+    site.close();
+    site.closeAllConnections();
+  }
+});
+
+test("a connector file upload whose storing nobody is sure of is not said to have failed to keep the file", async () => {
+  await inCompany();
+  const { token, hash, prefix } = newToken();
+  await db.insert(apiTokens).values({ orgId: "org", userId: "lin", name: "t", hash, prefix });
+  const body = new FormData();
+  body.set("file", new File(["K-200 specifications"], "spec.txt", { type: "text/plain" }));
+  const req = new NextRequest("http://localhost:3000/api/mcp/files", { method: "POST", headers: { authorization: `Bearer ${token}` }, body });
+  const res = await refused(/insert into "knowledge_files"/, () => mcpFiles.POST(req));
+  const json = await res.json() as { error?: string };
+  assert.equal(res.status, 500);
+  assert.doesNotMatch(json.error ?? "", /could not keep/i);
+  assert.match(json.error ?? "", /can't tell|check/i);
+  assert.equal((await db.select().from(knowledgeFiles)).length, 1);
 });
 
 test("a database that does not answer never makes anybody signed out", async () => {

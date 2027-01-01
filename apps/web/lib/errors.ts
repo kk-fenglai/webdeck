@@ -66,6 +66,8 @@ export const sqlState = (e: unknown) => fromDatabase(e)?.code as string | undefi
 export const alreadyTaken = (e: unknown, constraint: string) => sqlState(e) === "23505" && fromDatabase(e)?.constraint === constraint;
 /** Whether a write failed because what this foreign key points to is not there. */
 export const pointsNowhere = (e: unknown, constraint: string) => sqlState(e) === "23503" && fromDatabase(e)?.constraint === constraint;
+/** Whether a single database write was certainly refused before committing (never connected, or a SQLSTATE other than 08/57/40003). */
+export const writeRefused = (e: unknown) => neverConnected(e) || (sqlState(e) !== undefined && !/^(08|57|40003)/.test(sqlState(e)!));
 
 /** Where the error was thrown: the frames after its message, which stands at the top of the stack and can have many lines. */
 function frames(e: Fields | undefined): string[] | undefined {

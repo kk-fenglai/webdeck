@@ -12,7 +12,7 @@ import { authorOf } from "@/lib/author";
 import { whyNotStart } from "@/lib/charging";
 import { aiConfigured, logRun } from "@/lib/ai/client";
 import { readUpload } from "@/lib/ai/vision";
-import { describeFailure, describeReadError, logFailure, pointsNowhere, UserError } from "@/lib/errors";
+import { CommitUnknown, describeFailure, describeReadError, logFailure, pointsNowhere, UserError, writeRefused } from "@/lib/errors";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
 import { fetchUrl } from "@/lib/extract/url";
 import { parseLang } from "@/lib/i18n/core";
@@ -61,11 +61,16 @@ type Bytes = { name: string; mime: string | null; data: Uint8Array };
 async function keepFile(m: Membership, f: Bytes & { sourceUrl?: string; key?: string }, read: Read) {
   const key = f.key ?? newKey(m.org.id, f.name);
   if (!f.key) await putObject(key, f.data, f.mime ?? undefined);
-  const [row] = await db.insert(knowledgeFiles).values({
-    orgId: m.org.id, name: f.name, kind: read.kind, mime: f.mime, size: f.data.byteLength, storageKey: key, sourceUrl: f.sourceUrl ?? null,
-    pages: read.pages, pageCount: read.pages.length, sheets: read.sheets, purpose: "report", status: "uploaded", uploadedBy: m.user.id, // kind-audit:ok
-  }).returning();
-  return row;
+  try {
+    const [row] = await db.insert(knowledgeFiles).values({
+      orgId: m.org.id, name: f.name, kind: read.kind, mime: f.mime, size: f.data.byteLength, storageKey: key, sourceUrl: f.sourceUrl ?? null,
+      pages: read.pages, pageCount: read.pages.length, sheets: read.sheets, purpose: "report", status: "uploaded", uploadedBy: m.user.id, // kind-audit:ok
+    }).returning();
+    return row;
+  } catch (e) {
+    if (!writeRefused(e)) throw new CommitUnknown(e);
+    throw e;
+  }
 }
 
 /**

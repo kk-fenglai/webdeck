@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { membershipForToken } from "@/lib/api-auth";
 import { keepUpload, reading, UploadRefused } from "@/lib/connector/generation";
 import { CALLS_PER_MINUTE, rateLimit } from "@/lib/connector/limits";
-import { logFailure } from "@/lib/errors";
+import { CommitUnknown, logFailure } from "@/lib/errors";
 import { MAX_FILE_BYTES } from "@/lib/extract/text";
 import { refuseUpload, type UploadRequest } from "@/lib/upload-ticket";
 import type { Membership } from "@/lib/tenant";
@@ -69,5 +69,6 @@ async function throughStorage(m: Membership, body: { key?: unknown; name?: strin
 function failed(e: unknown) {
   if (e instanceof UploadRefused) return refuse(e.status, e.message);
   logFailure("connector upload", e);
+  if (e instanceof CommitUnknown) return refuse(500, "Allpage can't tell whether this file was kept because of an internal error. Check before you upload it again; if it keeps happening, tell the user to contact the site's administrator.");
   return refuse(500, "Allpage could not keep this file because of an internal error.");
 }

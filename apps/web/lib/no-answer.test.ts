@@ -1,7 +1,6 @@
-// What the browser says when something was sent and no answer came: never that it was not saved. The register below fails
-// for a new place that hears of a failure and does not go through lib/no-answer.ts. It sees `catch`, `.catch()` and the second
-// function of `.then()` in the code that runs in the browser, and every request there that is not a plain read. It does not see
-// a failure nobody listens for, whether a reason given below is right, or a plain form, where Next shows its own error page.
+// What the browser and server say when something was sent and no answer came: never that it was not saved. The registers below
+// fail for a new place that hears of a failure without going through lib/no-answer.ts (browser) or handling CommitUnknown / an
+// unsure message (server actions and API routes). Checks walk the TypeScript AST so comments or strings cannot bypass them.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -14,7 +13,8 @@ import { msg, UNSURE } from "./i18n/errors";
 import { noAnswer, whyRefused } from "./no-answer";
 
 const READS = "only reads", KEEPS = "this browser's own storage or clipboard", ASKS = "works something out here: nothing is sent", TURN = "an AI turn: says the connection was lost, or waits for the turn like after a reload";
-/** By file, what each failure is that is heard of without noAnswer. */
+const REQ_BODY = "reads the request body: nothing was written yet";
+/** By file, what each failure is that is heard of in browser code without noAnswer. */
 const OTHER: Record<string, string[]> = {
   "app/(admin)/knowledge/follow-progress.tsx": [READS],
   "app/(admin)/knowledge/upload-form.tsx": ["the file did not reach the store, and nothing was asked of Allpage yet", "says upload.unanswered", "an answer without words: says upload.unanswered"],
@@ -45,13 +45,53 @@ const OTHER: Record<string, string[]> = {
   "lib/unsent.ts": [KEEPS, KEEPS, KEEPS],
   "lib/upload-client.ts": ["an answer without words"],
 };
-/** Requests that change something: who says what became of them. */
+/** Requests in browser code that change something: who says what became of them. */
 const CHANGES: Record<string, string[]> = {
   "components/page-studio.tsx": [TURN],
   "components/slides-studio.tsx": [TURN],
   "components/studio/internal-columns.tsx": ["noAnswer and whyRefused"],
   "components/studio/sources.tsx": ["noAnswer and whyRefused"],
   "lib/upload-client.ts": ["the ticket for the store: nothing is attached yet", "the store itself: nothing is attached yet", "attachFile: noAnswer; the upload form says upload.unanswered"],
+};
+/** By file, what each failure is that is heard of in server actions or API routes without CommitUnknown / notSaved / UNSURE. */
+const SERVER_OTHER: Record<string, string[]> = {
+  "app/(admin)/knowledge/actions.ts": ["fetchUrlPages only: nothing was written to the database yet"],
+  "app/(admin)/pages/actions.ts": [
+    "attempt: UserError (including CommitUnknown) keeps its own message, unexpected errors rethrow",
+    "publishTarget: checks forbidden on read, rethrows others",
+    "importPage: UserError (including CommitUnknown) keeps its own message, unexpected errors rethrow",
+  ],
+  "app/(admin)/settings/token-actions.ts": ["returns the UserError.said already produced by notSaved()"],
+  "app/(admin)/slides/actions.ts": [
+    "attempt: UserError (including CommitUnknown) keeps its own message, unexpected errors rethrow",
+    "formTarget: checks forbidden on read, rethrows others",
+  ],
+  "app/(auth)/login/actions.ts": [
+    "sendLink: checks unsure flag on AuthError for mail send",
+    "notSignedIn: sign-in check, distinguishes AuthError from wrong password",
+  ],
+  "app/api/account/confirm-email/route.ts": [REQ_BODY, "rethrows everything except unique-email conflict"],
+  "app/api/account/first-link/route.ts": [REQ_BODY],
+  "app/api/decks/[id]/pdf/route.ts": ["exports PDF: read-only"],
+  "app/api/decks/[id]/preview/route.ts": ["checks view permission: read-only"],
+  "app/api/files/[id]/route.ts": ["reads a stored file: read-only"],
+  "app/api/knowledge/route.ts": [REQ_BODY, "takeUpload before DB write", "readUpload before DB write"],
+  "app/api/mcp/files/route.ts": [REQ_BODY, REQ_BODY],
+  "app/api/mcp/route.ts": [REQ_BODY],
+  "app/api/pages/[id]/chat/route.ts": ["permission check before turn", REQ_BODY, "AI turn stream error", "best-effort lock release"],
+  "app/api/pages/[id]/lock/route.ts": ["checks view permission: read-only"],
+  "app/api/pages/img/[token]/route.ts": ["reads a stored image: read-only"],
+  "app/api/slides/[id]/chat/route.ts": ["permission check before turn", REQ_BODY, "best-effort lock release", "AI turn stream error"],
+  "app/api/slides/[id]/files/route.ts": [
+    "permission check before upload",
+    REQ_BODY,
+    "takeUpload before DB write",
+    "readUpload before DB write",
+    REQ_BODY,
+    REQ_BODY,
+    "returns the UserError.said already produced by notSaved()",
+  ],
+  "app/api/uploads/route.ts": [REQ_BODY],
 };
 
 const web = fileURLToPath(new URL("../", import.meta.url));
@@ -65,23 +105,144 @@ for (const file of reached) for (const [, from, later] of ours.get(file)!.matchA
   if (found && !/^\s*"use server"/.test(ours.get(found)!)) reached.add(found);
 }
 const inBrowser = [...reached].map((file) => ({ file, code: ours.get(file)! }));
+const onServer = [...ours.entries()]
+  .filter(([f, code]) => (/^\s*"use server"/.test(code) || /^app\/api\/.*\/route\.ts$/.test(f)))
+  .map(([file, code]) => ({ file, code }));
 
-/** The failures a file hears of without noAnswer, and the requests in it that are not plain reads. */
+const UNSURE_SET = new Set<string>(UNSURE);
+
+function calleeName(expr: ts.Expression): string | undefined {
+  if (ts.isIdentifier(expr)) return expr.text;
+  if (ts.isPropertyAccessExpression(expr)) return expr.name.text;
+  return undefined;
+}
+
+/** True when `node` contains an AST call to one of `names` (comments and strings are ignored). */
+function callsAny(node: ts.Node, names: Set<string>): boolean {
+  let found = false;
+  const walk = (n: ts.Node) => {
+    if (found) return;
+    if (ts.isCallExpression(n)) {
+      const name = calleeName(n.expression);
+      if (name && names.has(name)) { found = true; return; }
+    }
+    ts.forEachChild(n, walk);
+  };
+  walk(node);
+  return found;
+}
+
+/** True when `node` handles CommitUnknown, calls notSaved/noAnswer, or constructs an UNSURE message via AST. */
+function handlesUnsureOnServer(node: ts.Node, helpers: Set<string>): boolean {
+  let found = false;
+  const walk = (n: ts.Node) => {
+    if (found) return;
+    if (ts.isCallExpression(n)) {
+      const name = calleeName(n.expression);
+      if (name && (name === "notSaved" || name === "noAnswer" || helpers.has(name))) { found = true; return; }
+      if (name === "msg" && n.arguments[0] && ts.isStringLiteral(n.arguments[0]) && UNSURE_SET.has(n.arguments[0].text)) { found = true; return; }
+    }
+    if (ts.isNewExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "CommitUnknown") { found = true; return; }
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword && ts.isIdentifier(n.right) && n.right.text === "CommitUnknown") { found = true; return; }
+    ts.forEachChild(n, walk);
+  };
+  walk(node);
+  return found;
+}
+
+/** Names of local functions/arrow-functions in `sf` whose bodies satisfy `predicate`. */
+function localHelpers(sf: ts.SourceFile, predicate: (body: ts.Node, helpers: Set<string>) => boolean): Set<string> {
+  const helpers = new Set<string>();
+  const defs: [string, ts.Node][] = [];
+  const collect = (n: ts.Node) => {
+    if (ts.isFunctionDeclaration(n) && n.name && n.body) defs.push([n.name.text, n.body]);
+    if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer && (ts.isArrowFunction(n.initializer) || ts.isFunctionExpression(n.initializer))) defs.push([n.name.text, n.initializer.body]);
+    ts.forEachChild(n, collect);
+  };
+  collect(sf);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const [name, body] of defs) if (!helpers.has(name) && predicate(body, helpers)) { helpers.add(name); changed = true; }
+  }
+  return helpers;
+}
+
+function hasMethodOption(arg: ts.Expression | undefined): boolean {
+  if (!arg || !ts.isObjectLiteralExpression(arg)) return false;
+  return arg.properties.some((p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) && ts.isIdentifier(p.name) && p.name.text === "method");
+}
+
+/** The failures a browser file hears of without noAnswer, and the requests in it that are not plain reads. */
 function look(file: string, code: string) {
+  const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const helpers = localHelpers(sf, (body, known) => callsAny(body, new Set(["noAnswer", ...known])));
+  const allowed = new Set(["noAnswer", ...helpers]);
   const heard: string[] = [], sent: string[] = [];
-  const failure = (n: ts.Node) => { if (!/\bnoAnswer\(/.test(n.getText())) heard.push(n.getText().slice(0, 80)); };
+  const failure = (n: ts.Node | undefined) => { if (!n || !callsAny(n, allowed)) heard.push((n?.getText() ?? "").slice(0, 80)); };
   const visit = (n: ts.Node) => {
     if (ts.isCatchClause(n)) failure(n);
     if (ts.isCallExpression(n)) {
-      const name = ts.isPropertyAccessExpression(n.expression) ? n.expression.name.text : n.expression.getText();
+      const name = calleeName(n.expression);
       if (name === "catch") failure(n.arguments[0]);
       if (name === "then" && n.arguments[1]) failure(n.arguments[1]);
-      if (name === "fetch" && /\bmethod\b/.test(n.arguments[1]?.getText() ?? "")) sent.push(n.getText().slice(0, 80));
+      if (name === "allSettled") heard.push(n.getText().slice(0, 80));
+      if (name === "fetch" && hasMethodOption(n.arguments[1])) sent.push(n.getText().slice(0, 80));
     }
     ts.forEachChild(n, visit);
   };
-  visit(ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS));
+  visit(sf);
   return { heard, sent };
+}
+
+const DB_WRITES = new Set(["insert", "update", "delete", "withTransaction"]);
+
+function hasDbWrite(node: ts.Node): boolean {
+  let found = false;
+  const walk = (n: ts.Node) => {
+    if (found) return;
+    if (ts.isCallExpression(n)) {
+      const name = calleeName(n.expression);
+      if (name && DB_WRITES.has(name)) { found = true; return; }
+    }
+    ts.forEachChild(n, walk);
+  };
+  walk(node);
+  return found;
+}
+
+function hasThrow(node: ts.Node): boolean {
+  let found = false;
+  const walk = (n: ts.Node) => {
+    if (found) return;
+    if (ts.isThrowStatement(n)) { found = true; return; }
+    ts.forEachChild(n, walk);
+  };
+  walk(node);
+  return found;
+}
+
+/** The failures a server action or API route hears of without handling CommitUnknown / notSaved / UNSURE. */
+function lookServer(file: string, code: string) {
+  const sf = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+  const helpers = localHelpers(sf, handlesUnsureOnServer);
+  const heard: string[] = [], writesCaught: string[] = [];
+  const failure = (n: ts.Node | undefined) => { if (!n || !handlesUnsureOnServer(n, helpers)) heard.push((n?.getText() ?? "").slice(0, 80)); };
+  const visit = (n: ts.Node) => {
+    if (ts.isTryStatement(n) && n.catchClause && hasDbWrite(n.tryBlock) && !handlesUnsureOnServer(n.catchClause, helpers) && !hasThrow(n.catchClause)) {
+      writesCaught.push(n.catchClause.getText().slice(0, 80));
+    }
+    if (ts.isCatchClause(n)) failure(n);
+    if (ts.isCallExpression(n)) {
+      const name = calleeName(n.expression);
+      if (name === "catch") failure(n.arguments[0]);
+      if (name === "then" && n.arguments[1]) failure(n.arguments[1]);
+      if (name === "allSettled") heard.push(n.getText().slice(0, 80));
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return { heard, writesCaught };
 }
 
 test("whoever hears that something sent has failed says that nobody knows, or is named above with the reason", () => {
@@ -93,10 +254,45 @@ test("whoever hears that something sent has failed says that nobody knows, or is
   for (const file of Object.keys({ ...OTHER, ...CHANGES })) assert.ok(inBrowser.some((f) => f.file === file), `${file} is gone`);
 });
 
-test("the register sees each way to hear of a failure, and a request that changes something", () => {
-  const bad = "try { await save(); } catch { say(\"not saved\"); } save().catch(() => null); save().then(ok, () => say(\"not saved\")); fetch(\"/x\", { method: \"DELETE\" });";
-  const good = "try { await save(); } catch (e) { say(noAnswer(e, \"step.unknown\")); } save().catch((e) => say(noAnswer(e, \"step.unknown\"))); save().then(ok); fetch(\"/x\");";
-  assert.deepEqual([look("a.ts", bad), look("a.ts", good)].map((x) => [x.heard.length, x.sent.length]), [[3, 1], [0, 0]]);
+test("server actions and API routes handle CommitUnknown or an unsure message, or are named in SERVER_OTHER", () => {
+  for (const { file, code } of onServer) {
+    const { heard, writesCaught } = lookServer(file, code);
+    assert.equal(writesCaught.length, 0, `${file}: try block with DB write catches errors without handling CommitUnknown / UNSURE or rethrowing:\n${writesCaught.join("\n")}`);
+    assert.equal(heard.length, SERVER_OTHER[file]?.length ?? 0, `${file}: handle CommitUnknown / notSaved / UNSURE, or name it in SERVER_OTHER:\n${heard.join("\n")}`);
+  }
+  for (const file of Object.keys(SERVER_OTHER)) assert.ok(onServer.some((f) => f.file === file), `${file} is gone`);
+});
+
+test("the register sees each way to hear of a failure, cannot be fooled by comments, and covers server actions too", () => {
+  const bad = [
+    'try { await save(); } catch { say("not saved"); }',
+    'try { await save(); } catch { /* noAnswer(e) */ say("noAnswer()"); }',
+    'save().catch(() => null);',
+    'save().then(ok, () => say("not saved"));',
+    'Promise.allSettled([save()]);',
+    'fetch("/x", { method: "DELETE" });',
+  ].join("\n");
+  const good = [
+    'const handle = (e: unknown) => say(noAnswer(e, "step.unknown"));',
+    'try { await save(); } catch (e) { handle(e); }',
+    'save().catch((e) => say(noAnswer(e, "step.unknown")));',
+    'save().then(ok);',
+    'fetch("/x");',
+  ].join("\n");
+  assert.deepEqual([look("a.ts", bad), look("a.ts", good)].map((x) => [x.heard.length, x.sent.length]), [[5, 1], [0, 0]]);
+
+  const badServer = [
+    'try { await db.insert(t).values({}); } catch { redirect("/?error=failed"); }',
+    'try { await db.insert(t).values({}); } catch { /* notSaved() CommitUnknown msg("step.unknown") */ return "failed"; }',
+    'Promise.allSettled([db.insert(t).values({})]);',
+  ].join("\n");
+  const goodServer = [
+    'try { await db.insert(t).values({}); } catch { redirect(errorQuery(msg("step.unknown"))); }',
+    'await withTransaction(fn).catch(notSaved(msg("save.failed")));',
+    'try { await work(); } catch (e) { if (e instanceof CommitUnknown) return unsure(); }',
+  ].join("\n");
+  const badS = lookServer("s.ts", badServer), goodS = lookServer("s.ts", goodServer);
+  assert.deepEqual([[badS.heard.length, badS.writesCaught.length], [goodS.heard.length, goodS.writesCaught.length]], [[3, 2], [0, 0]]);
 });
 
 test("a failure is never said to have saved nothing, except on a page older than the server; a redirect goes on", () => {
