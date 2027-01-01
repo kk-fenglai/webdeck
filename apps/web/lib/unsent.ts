@@ -26,13 +26,27 @@ export function keepUnsent(store: () => Store, userId: string, deckId: string, p
   }
 }
 
-/** Writes one unsent entry under its own id. With `onlyIfPresent`, updates only if the key still exists so another tab's deletion is never undone. */
-export function keepUnsentEntry(store: () => Store, userId: string, deckId: string, purpose: Purpose, id: string, value: unknown, onlyIfPresent = false): boolean {
+/**
+ * Writes one unsent entry under its own id.
+ * With `onlyIfPresent`, updates only if the key still exists so another tab's deletion is never undone.
+ * Never overwrites an existing entry whose stored `text` differs from `expectedText`, so unseen words from another tab are never lost.
+ */
+export function keepUnsentEntry(store: () => Store, userId: string, deckId: string, purpose: Purpose, id: string, value: unknown, onlyIfPresent = false, expectedText?: string): boolean {
   if (!userId || !deckId || !id) return false;
   const key = entryKeyOf(userId, deckId, purpose, id);
   try {
     const s = store();
-    if (onlyIfPresent && s.getItem(key) === null) return true;
+    const existing = s.getItem(key);
+    if (onlyIfPresent && existing === null) return true;
+    if (existing !== null) {
+      const nextText = typeof (value as { text?: unknown } | null)?.text === "string" ? (value as { text: string }).text : undefined;
+      try {
+        const parsed = JSON.parse(existing) as { text?: unknown } | null;
+        if (parsed && typeof parsed.text === "string" && nextText !== undefined && parsed.text !== nextText) {
+          if (expectedText === undefined || parsed.text !== expectedText) return false;
+        }
+      } catch { /* unreadable entry can be replaced */ }
+    }
     s.setItem(key, JSON.stringify(value));
     return true;
   } catch {

@@ -70,7 +70,7 @@ export function usePageEditing(o: {
   const latest = useRef({ ...o, active, box });
   const openNow = useRef<Box | null>(null), boxes = useRef(0), composing = useRef(false), interruptions = useRef<number[]>([]), shownPage = useRef<Document | null>(null);
   /** What is in the box: it outlives the element, which is gone first when the studio is left. */
-  const typed = useRef(""), remember = useRef(() => {}), forget = useRef<(id: string, ifText?: string) => void>(() => {});
+  const typed = useRef(""), remember = useRef<() => boolean>(() => true), forget = useRef<(id: string, ifText?: string) => void>(() => {});
 
   const tellPage = useCallback((message: object) => {
     try { frame.current?.contentWindow?.frames[0]?.postMessage(message, "*"); } catch { /* the frame is being replaced */ }
@@ -87,7 +87,7 @@ export function usePageEditing(o: {
         );
       },
       show: (shown) => tellPage({ type: "wd:put", ...shown }),
-      changed: () => { remember.current(); redraw((n) => n + 1); },
+      changed: () => { const ok = remember.current(); redraw((n) => n + 1); return ok; },
       stored: (versionId, last) => latest.current.onStored(versionId, last),
       refused: () => latest.current.onRefused(),
       resolved: (entry) => forget.current(entry.id, entry.text),
@@ -121,10 +121,9 @@ export function usePageEditing(o: {
     if (then === "discard") {
       forget.current(b.typingId);
     } else if (then !== "save") {
-      if (b.typingId !== b.draftId) forget.current(b.typingId);
       edits.keep(b.run, b.siblings, text, KEPT[then], b.draftId);
-    } else {
       if (b.typingId !== b.draftId) forget.current(b.typingId);
+    } else {
       const clean = collapsed(text);
       if (!edits.change(b.run, b.siblings, text, b.draftId)) {
         setNotice("empty");
@@ -132,6 +131,7 @@ export function usePageEditing(o: {
       } else if (clean === edits.texts[b.run] && !b.fromDraft) {
         forget.current(b.draftId);
       }
+      if (b.typingId !== b.draftId) forget.current(b.typingId);
     }
     remember.current();
   }, [edits]);
@@ -184,9 +184,14 @@ export function usePageEditing(o: {
       persisted.delete(id);
     };
     remember.current = () => {
-      if (!known) return;
+      if (!known) return true;
       const b = openNow.current;
-      const boxArg = b && (!b.fromDraft || collapsed(typed.current) !== b.text) ? { ...b, draftId: b.typingId, typed: typed.current } : undefined;
+      const cleanTyped = b ? collapsed(typed.current) : "";
+      const hasLiveDraft = !!b && hasWords(cleanTyped) && cleanTyped !== b.text && cleanTyped !== edits.texts[b.run];
+      if (b && !hasLiveDraft && persisted.has(b.typingId)) {
+        forget.current(b.typingId);
+      }
+      const boxArg = hasLiveDraft ? { ...b!, draftId: b!.typingId, typed: typed.current } : undefined;
       const left = edits.left(boxArg);
       let failed = false;
       for (const entry of left) {
@@ -194,11 +199,12 @@ export function usePageEditing(o: {
         const prev = persisted.get(entry.id);
         if (prev && prev.raw === raw) continue;
         const textChanged = !prev || prev.text !== entry.text;
-        const ok = keepUnsentEntry(store, me, deckId, "page-text", entry.id, entry, !textChanged);
+        const ok = keepUnsentEntry(store, me, deckId, "page-text", entry.id, entry, !textChanged, prev?.text);
         if (ok) persisted.set(entry.id, { text: entry.text, raw });
         else failed = true;
       }
       setStoreFailed(failed);
+      return !failed;
     };
     catchUp.current = () => {
       if (known) return;
@@ -264,8 +270,13 @@ export function usePageEditing(o: {
   const saveOpen = useCallback(() => {
     const b = openNow.current, el = area.current;
     if (b && el && hasWords(el.value)) {
-      if (b.typingId !== b.draftId) forget.current(b.typingId);
+      const clean = collapsed(el.value);
+      if (clean === b.text) return;
       edits.change(b.run, b.siblings, el.value, b.draftId);
+      b.text = clean;
+      const latest = edits.left().find((u) => u.run === b.run && u.text === clean);
+      if (latest) b.draftId = latest.id;
+      remember.current();
     }
   }, [edits]);
 
@@ -400,7 +411,7 @@ export function usePageEditing(o: {
           {storeFailed && (
             <div role="alert" className="note border border-line bg-background font-semibold">{t("浏览器存不下，关页会丢，请复制")}</div>
           )}
-          {edits.unsaved.map((u) => <NotSaved key={u.id} entry={u} retry={() => edits.retry(u)} drop={() => edits.drop(u)} off={!o.canEdit || o.off || held > 0 || edits.base === null} />)}
+          {edits.unsaved.map((u) => <NotSaved key={u.id} entry={u} retry={() => edits.retry(u)} drop={() => edits.drop(u)} onCopy={() => edits.markCopied(u)} off={!o.canEdit || o.off || held > 0 || edits.base === null} />)}
         </div>
       )}
     </div>
@@ -445,7 +456,7 @@ export function usePageEditing(o: {
 }
 
 /** Words the server did not take, with the reason. They stay until the person has done something with them. */
-function NotSaved({ entry, retry, drop, off }: { entry: Unsaved; retry: () => void; drop: () => void; off: boolean }) {
+function NotSaved({ entry, retry, drop, onCopy, off }: { entry: Unsaved; retry: () => void; drop: () => void; onCopy: () => void; off: boolean }) {
   const t = useT();
   const { lang } = useLang();
   const [copied, setCopied] = useState(false);
@@ -457,7 +468,7 @@ function NotSaved({ entry, retry, drop, off }: { entry: Unsaved; retry: () => vo
       </span>
       <span className="flex flex-wrap gap-x-3 gap-y-2">
         {!entry.gone && <button type="button" disabled={off} className="btn-ghost h-8 shrink-0 px-3" onClick={retry}>{t("重试")}</button>}
-        <button type="button" className="btn-ghost h-8 shrink-0 px-3" onClick={() => void navigator.clipboard.writeText(entry.text).then(() => setCopied(true), () => {})}>{t(copied ? "已复制" : "复制")}</button>
+        <button type="button" className="btn-ghost h-8 shrink-0 px-3" onClick={() => { onCopy(); void navigator.clipboard?.writeText(entry.text).then(() => setCopied(true), () => {}); }}>{t(copied ? "已复制" : "复制")}</button>
         <button type="button" className="btn-ghost h-8 shrink-0 px-3" onClick={drop}>{t("不要了")}</button>
       </span>
     </div>

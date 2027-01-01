@@ -661,8 +661,8 @@ test("r9: per-entry drafts stay visible across tabs, crash-reopen, duplicate tab
   s.tab.local.removeItem(tab2Key);
   await s.type("Tab 2 brand new");
   await s.key("Enter");
-  const afterNewText = s.tab.local.getItem(tab2Key);
-  assert.ok(afterNewText && afterNewText.includes("Tab 2 brand new"), "new words typed into the same entry must be kept");
+  const valuesAfterNewText = [...s.tab.local.items.values()];
+  assert.ok(valuesAfterNewText.some((v) => v.includes("Tab 2 brand new")), "new words typed into the same spot must be kept under a fresh id");
 });
 
 test("r9-ce-4: after Tab A discards a draft, Tab B opening that spot, typing new words, and pressing Escape MUST NOT resurrect the old draft (while submitting new words still keeps them)", async () => {
@@ -693,6 +693,51 @@ test("r9-ce-4: after Tab A discards a draft, Tab B opening that spot, typing new
   assert.ok(entries.some((v) => v.includes("Submitted new words")), "new words actually submitted must still be kept");
 });
 
+test("r9-2-item4: typing into an existing draft and reverting back to the draft's original text clears the temporary typingId so a crash leaves no leftover entry", async () => {
+  const s = await opens({ device: { ...COMPUTER, onLine: false } as typeof COMPUTER });
+  await s.click(0, "Company party");
+  await s.type("Original draft");
+  await s.key("Enter");
+  assert.equal(s.tab.local.items.size, 1);
+
+  await s.click(0, "Company party");
+  assert.equal(s.box()!.props.defaultValue, "Original draft");
+  await s.type("Original draft edited");
+  assert.equal(s.tab.local.items.size, 2, "live typing stored under temporary typingId");
+  // User backspaces back to the draft's original text, then tab crashes (no close/blur)
+  await s.type("Original draft");
+  assert.equal(s.tab.local.items.size, 1, "reverting back to draft original text must remove temporary typingId immediately");
+  const [only] = [...s.tab.local.items.values()];
+  assert.ok(only.includes("Original draft") && !only.includes("edited"));
+});
+
+test("r9-2 mutation guards (page-editing): opening existing draft without typing writes no typingId; Enter and blur-save both clean up typingId without duplicating", async () => {
+  const s = await opens({ device: { ...COMPUTER, onLine: false } as typeof COMPUTER });
+  await s.click(0, "Company party");
+  await s.type("Seed draft");
+  await s.key("Enter");
+  assert.equal(s.tab.local.items.size, 1);
+
+  // 1. Opening existing draft without changing text must NOT create a second typingId entry in localStorage
+  await s.click(0, "Company party");
+  assert.equal(s.tab.local.items.size, 1, "opening existing draft without typing leaves only the original entry");
+
+  // 2. Typing new text and pressing Enter (close("save")) replaces old draft with new id and cleans up typingId -> still exactly 1 entry
+  await s.type("Enter updated draft");
+  assert.equal(s.tab.local.items.size, 2, "live typing creates temporary typingId");
+  await s.key("Enter");
+  assert.equal(s.tab.local.items.size, 1, "close('save') cleans up typingId and old draft, leaving only the submitted entry");
+  assert.ok([...s.tab.local.items.values()][0].includes("Enter updated draft"));
+
+  // 3. Typing new text and switching window (saveOpen on blur without document focus) cleans up typingId -> still exactly 1 entry
+  await s.click(0, "Company party");
+  await s.type("Blur updated draft");
+  assert.equal(s.tab.local.items.size, 2, "live typing creates temporary typingId before blur");
+  await s.caretGoes(null, true);
+  assert.equal(s.tab.local.items.size, 1, "saveOpen() cleans up typingId so no duplicate entry remains");
+  assert.ok([...s.tab.local.items.values()][0].includes("Blur updated draft"));
+});
+
 test("r8-2 & r8-4: two tabs editing different or same spots never auto-write, give truthful notice without Retry, and clear notice after pasting", async () => {
   const s = await opens();
   await s.click(1, "At 6 pm");
@@ -709,7 +754,7 @@ test("r8-2 & r8-4: two tabs editing different or same spots never auto-write, gi
   assert.doesNotMatch(s.tab.text()!, /These words were just changed/);
   assert.match(s.tab.text()!, /Your text: At 8 pm/);
   assert.throws(() => s.tab.button("retry"), /not on the screen/, "no doomed Retry button");
-  s.tab.button("Copy");
+  await s.press("Copy");
   s.tab.button("Discard");
   // User pastes "At 8 pm" onto run 1 and saves -> both edits kept, old notice disappears automatically
   await s.click(1, "At 6 pm");
@@ -718,7 +763,7 @@ test("r8-2 & r8-4: two tabs editing different or same spots never auto-write, gi
   assert.equal(await s.html(), HTML.replace("Company party", "Spring gala").replace("At 6 pm", "At 8 pm"));
   assert.doesNotMatch(s.tab.text()!, /Your text: At 8 pm/);
 
-  // Now both tabs edit the same spot (run 0): must refuse, not overwrite, no Retry button, clear after pasting
+  // Now both tabs edit the same spot (run 0): must refuse, not overwrite, no Retry button, clear after copying & pasting
   await s.click(0, "Spring gala");
   await s.type("Summer gala");
   const [d2] = await db.select().from(decks);
@@ -730,6 +775,7 @@ test("r8-2 & r8-4: two tabs editing different or same spots never auto-write, gi
   assert.match(s.tab.text()!, /Page updated\. Copy and re-select to edit\./);
   assert.match(s.tab.text()!, /Your text: Summer gala/);
   assert.throws(() => s.tab.button("retry"), /not on the screen/, "no doomed Retry button");
+  await s.press("Copy");
   await s.click(0, "Autumn gala");
   await s.type("Summer gala");
   await s.key("Enter");

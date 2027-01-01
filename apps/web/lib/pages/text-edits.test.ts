@@ -561,7 +561,7 @@ test("r8: changed page HTML never writes back (different spot, CE-3 nested card,
     }
   }
 
-  // 5. Pasting and saving text matching one `gone` entry clears ONLY that matching entry
+  // 5. Pasting and saving text matching one `gone` entry clears ONLY that entry when it was explicitly copied on this page
   {
     const t = open(page);
     const other = page.replace("Hero", "Hero X").replace("Sub", "Sub X");
@@ -572,9 +572,10 @@ test("r8: changed page HTML never writes back (different spot, CE-3 nested card,
     t.loads();
     await t.edits.settled();
     assert.equal(t.edits.unsaved.length, 2);
+    t.edits.markCopied(t.edits.unsaved.find((u) => u.text === "My Hero")!);
     t.edits.change(0, [0], "My Hero");
     await t.edits.settled();
-    assert.deepEqual(t.edits.unsaved.map((u) => u.text), ["My Sub"], "only the matching gone entry is cleared");
+    assert.deepEqual(t.edits.unsaved.map((u) => u.text), ["My Sub"], "only the explicitly copied gone entry is cleared");
   }
 });
 
@@ -803,4 +804,420 @@ test("r9-ce-1, r9-ce-2, r9-ce-3: per-id operations when two tabs edit the same s
     assert.equal(tab3.edits.unsaved.some((u) => u.id === otherDraft.id), true, "R9-CE-3: other draft stays in UI");
   }
 });
+
+test("r9-2-ce-1, r9-2-ce-3, r9-2-ce-4: two tabs editing same draft never overwrite, uncopied gone draft is never auto-cleared, and concurrent retry never falsely marks gone", async () => {
+  const fakeStore = () => {
+    const items = new Map<string, string>();
+    const store = {
+      get length() { return items.size; },
+      key: (i: number) => [...items.keys()][i] ?? null,
+      getItem: (k: string) => items.get(k) ?? null,
+      setItem: (k: string, v: string) => void items.set(k, v),
+      removeItem: (k: string) => void items.delete(k),
+    };
+    return { items, store };
+  };
+  const makeServer = (initialLines: string[]) => {
+    let html = paragraphs(initialLines), version = "v1", mark = sha256(html), offline = false;
+    let gate: { promise: Promise<void>; release: () => void } | null = null;
+    return {
+      get html() { return html; },
+      get version() { return version; },
+      get mark() { return mark; },
+      setOffline(v: boolean) { offline = v; },
+      holdNext() {
+        let release!: () => void;
+        const promise = new Promise<void>((r) => { release = r; });
+        gate = { promise, release };
+        return release;
+      },
+      async save(c: Change): Promise<Saved> {
+        if (gate) {
+          const g = gate;
+          gate = null;
+          await g.promise;
+        }
+        if (offline) return { ok: false, error: msg("text.offline") };
+        if (c.base !== version) return { ok: false, error: msg("page.stale") };
+        const res = replaceRun(html, c.run, c.was, c.text);
+        if ("refused" in res) return { ok: false, error: msg("text.changed") };
+        html = res.html;
+        mark = sha256(html);
+        version = idAfter(c, html);
+        return { ok: true, versionId: version, mark };
+      },
+    };
+  };
+  const makeTab = (store: ReturnType<typeof fakeStore>["store"], server: ReturnType<typeof makeServer>) => {
+    const persisted = new Map<string, { text: string; raw: string }>();
+    let edits!: TextEdits;
+    const remember = () => {
+      let ok = true;
+      for (const entry of edits.left()) {
+        const raw = JSON.stringify(entry);
+        const prev = persisted.get(entry.id);
+        if (prev && prev.raw === raw) continue;
+        const textChanged = !prev || prev.text !== entry.text;
+        if (keepUnsentEntry(() => store, "u1", "d1", "page-text", entry.id, entry, !textChanged)) {
+          persisted.set(entry.id, { text: entry.text, raw });
+        } else {
+          ok = false;
+        }
+      }
+      return ok;
+    };
+    edits = new TextEdits({
+      save: (c) => server.save(c),
+      show: () => {},
+      changed: remember,
+      stored: () => {},
+      refused: () => {},
+      resolved: (entry) => {
+        dropUnsentEntry(() => store, "u1", "d1", "page-text", entry.id, entry.text);
+        persisted.delete(entry.id);
+      },
+    }, 5000);
+    return {
+      edits,
+      load(texts: string[]) {
+        edits.loaded(server.version, texts, server.mark);
+        const entries = readUnsentEntries(() => store, "u1", "d1", "page-text", readUnsentWord);
+        for (const e of entries) persisted.set(e.id, { text: e.text, raw: JSON.stringify(e) });
+        edits.bringBack(entries);
+      },
+    };
+  };
+
+  // NEW-CE-1: Two tabs open the SAME existing draft offline, type DIFFERENT words, and both submit -> BOTH kept, neither overwrites the other
+  {
+    const { store } = fakeStore();
+    const server = makeServer(["原标题", "原正文"]);
+    server.setOffline(true);
+
+    const tab0 = makeTab(store, server);
+    tab0.load(["原标题", "原正文"]);
+    tab0.edits.change(0, [0], "初始草稿");
+    await tab0.edits.settled();
+
+    const tabA = makeTab(store, server);
+    tabA.load(["原标题", "原正文"]);
+    const tabB = makeTab(store, server);
+    tabB.load(["原标题", "原正文"]);
+
+    const draftInA = tabA.edits.draftEntry(0)!;
+    const draftInB = tabB.edits.draftEntry(0)!;
+    assert.equal(draftInA.id, draftInB.id);
+
+    tabA.edits.change(0, [0], "甲新改的字", draftInA.id);
+    await tabA.edits.settled();
+    tabB.edits.change(0, [0], "乙新改的字", draftInB.id);
+    await tabB.edits.settled();
+
+    const stored = readUnsentEntries(() => store, "u1", "d1", "page-text", readUnsentWord);
+    const texts = stored.map((e) => e.text);
+    assert.equal(
+      texts.includes("甲新改的字") && texts.includes("乙新改的字"),
+      true,
+      `NEW-CE-1: both submitted edits must survive in localStorage, got ${JSON.stringify(texts)}`,
+    );
+  }
+
+  // NEW-CE-4: In-flight retry of draft 1 fails -> clicking Retry on draft 2 while draft 1 is in-flight MUST NOT permanently mark draft 2 gone
+  {
+    const { store } = fakeStore();
+    const server = makeServer(["原标题", "原正文"]);
+    server.setOffline(true);
+
+    const t1 = makeTab(store, server), t2 = makeTab(store, server);
+    t1.load(["原标题", "原正文"]);
+    t2.load(["原标题", "原正文"]);
+    t1.edits.change(0, [0], "甲草稿");
+    await t1.edits.settled();
+    t2.edits.change(0, [0], "乙草稿");
+    await t2.edits.settled();
+
+    const tab3 = makeTab(store, server);
+    tab3.load(["原标题", "原正文"]);
+    const d1 = tab3.edits.unsaved.find((u) => u.text === "甲草稿")!;
+    const d2 = tab3.edits.unsaved.find((u) => u.text === "乙草稿")!;
+
+    const release = server.holdNext();
+    assert.equal(tab3.edits.retry(d1), true);
+    const d2RetryResult = tab3.edits.retry(d2);
+    release();
+    await tab3.edits.settled();
+
+    assert.equal(server.version, "v1");
+    const d2After = tab3.edits.unsaved.find((u) => u.id === d2.id)!;
+    assert.equal(d2RetryResult, false, "NEW-CE-4: d2 retry returns false while d1 is in-flight");
+    assert.equal(d2After.gone, undefined, "NEW-CE-4: server never changed; d2 must NOT be permanently marked gone");
+  }
+
+  // Item #3: Saving identical text somewhere MUST NOT delete an uncopied gone draft
+  {
+    const { store } = fakeStore();
+    const server = makeServer(["按钮一", "按钮二"]);
+    const goneDraft: Unsaved = {
+      id: "other-tab-gone-1",
+      version: "v0",
+      run: 1,
+      siblings: [1],
+      was: "旧按钮二",
+      text: "确认",
+      why: msg("page.stale"),
+      before: "old-mark",
+      gone: true,
+    };
+    keepUnsentEntry(() => store, "u1", "d1", "page-text", goneDraft.id, goneDraft);
+
+    const tab2 = makeTab(store, server);
+    tab2.load(["按钮一", "按钮二"]);
+    tab2.edits.change(0, [0], "确认");
+    await tab2.edits.settled();
+
+    const remaining = readUnsentEntries(() => store, "u1", "d1", "page-text", readUnsentWord);
+    assert.equal(remaining.length, 1, "Item #3: uncopied gone draft must NOT be deleted when another spot saves identical text");
+    assert.equal(remaining[0].id, "other-tab-gone-1");
+  }
+});
+
+test("r9-2 mutation guards (text-edits): revert specific 2nd draft, moveOn skips gone, left dedups goingIds, pasted requires gone+copied, and full storage keeps old draft", async () => {
+  const html = paragraphs(["Oak", "Pine"]);
+  const mark = sha256(html);
+
+  // 1. text-edits.ts change() revert-to-original with explicit draftId deletes ONLY the 2nd draft, leaving the 1st draft intact
+  {
+    const resolved: string[] = [];
+    const t = open(["Oak", "Pine"]);
+    const d1: Unsaved = { id: "d1", version: "v1", run: 0, siblings: [0], was: "Oak", text: "First", why: msg("text.offline"), before: mark };
+    const d2: Unsaved = { id: "d2", version: "v1", run: 0, siblings: [0], was: "Oak", text: "Second", why: msg("text.offline"), before: mark };
+    t.edits.unsaved = [d1, d2];
+    const tWithCb = new TextEdits({
+      save: async () => ({ ok: false, error: msg("text.offline") }),
+      show: () => {},
+      changed: () => {},
+      stored: () => {},
+      refused: () => {},
+      resolved: (e) => resolved.push(e.id),
+    }, 5000);
+    tWithCb.loaded("v1", ["Oak", "Pine"], mark);
+    tWithCb.unsaved = [d1, d2];
+    tWithCb.change(0, [0], "Oak", "d2");
+    assert.deepEqual(tWithCb.unsaved.map((u) => u.id), ["d1"], "reverting d2 leaves d1 untouched");
+    assert.deepEqual(resolved, ["d2"]);
+  }
+
+  // 2. text-edits.ts moveOn(): an already-gone entry with version === from must NOT have its version/before advanced
+  {
+    const t = open(["Oak", "Pine"]);
+    const goneEntry: Unsaved = { id: "g-stay", version: "v1", run: 1, siblings: [1], was: "Pine", text: "OldPine", why: msg("page.stale"), before: mark, gone: true };
+    t.edits.unsaved = [goneEntry];
+    t.edits.change(0, [0], "Ash");
+    await t.edits.settled();
+    assert.equal(goneEntry.gone, true);
+    assert.equal(goneEntry.version, "v1", "moveOn must skip already-gone entries");
+    assert.equal(goneEntry.before, mark, "moveOn must not update before on already-gone entries");
+  }
+
+  // 3. text-edits.ts left(): !goingIds.has(u.id) prevents duplicate entries when an id is both in going and unsaved
+  {
+    const t = open(["Oak", "Pine"]);
+    t.slow(true);
+    t.edits.change(0, [0], "Ash", "dup-id");
+    t.edits.unsaved = [{ id: "dup-id", version: "v1", run: 0, siblings: [0], was: "Oak", text: "Ash", why: msg("text.offline"), before: mark }];
+    const ids = t.edits.left().map((u) => u.id);
+    assert.equal(ids.filter((id) => id === "dup-id").length, 1, "left() must not emit duplicate id that is already in going");
+    await tick();
+    t.answer();
+    await t.edits.settled();
+  }
+
+  // 4. text-edits.ts send() pasted: active (non-gone) draft that was clicked Copy must NOT be auto-cleared when another spot saves the same text;
+  //    gone draft that WAS clicked Copy IS cleared; gone draft NOT clicked Copy is NOT cleared
+  {
+    const t = open(["Oak", "Pine"]);
+    const activeCopied: Unsaved = { id: "act-1", version: "v1", run: 1, siblings: [1], was: "Pine", text: "Same", why: msg("text.offline"), before: mark };
+    const goneCopied: Unsaved = { id: "gone-c", version: "v0", run: 1, siblings: [1], was: "Old", text: "Same", why: msg("page.stale"), before: "old", gone: true };
+    const goneUncopied: Unsaved = { id: "gone-u", version: "v0", run: 1, siblings: [1], was: "Old", text: "Same", why: msg("page.stale"), before: "old", gone: true };
+    t.edits.unsaved = [activeCopied, goneUncopied, goneCopied];
+    t.edits.markCopied(activeCopied);
+    t.edits.markCopied(goneCopied);
+    t.edits.change(0, [0], "Same");
+    await t.edits.settled();
+    const remainingIds = t.edits.unsaved.map((u) => u.id);
+    assert.equal(remainingIds.includes("act-1"), true, "non-gone draft must never be cleared by pasted even if copied");
+    assert.equal(remainingIds.includes("gone-u"), true, "uncopied gone draft must never be cleared by pasted");
+    assert.equal(remainingIds.includes("gone-c"), false, "copied gone draft is cleared once identical text is saved");
+  }
+
+  // 5. New guard: when storage is full (changed() returns false), editing or keeping an existing draft MUST NOT drop the old draft
+  {
+    const resolved: string[] = [];
+    let full = false;
+    const edits = new TextEdits({
+      save: async () => ({ ok: false, error: msg("text.offline") }),
+      show: () => {},
+      changed: () => !full,
+      stored: () => {},
+      refused: () => {},
+      resolved: (e) => resolved.push(e.id),
+    }, 5000);
+    edits.loaded("v1", ["Oak", "Pine"], mark);
+    edits.change(0, [0], "Draft1");
+    await edits.settled();
+    const d1 = edits.unsaved[0];
+    full = true;
+    edits.change(0, [0], "Draft2", d1.id);
+    await edits.settled();
+    assert.equal(edits.unsaved.some((u) => u.id === d1.id), true, "change() must keep old draft when persistence of new draft fails");
+    assert.equal(resolved.includes(d1.id), false, "change() must not resolve/drop old draft on storage failure");
+
+    edits.keep(0, [0], "Draft3", msg("text.left"), d1.id);
+    assert.equal(edits.unsaved.some((u) => u.id === d1.id), true, "keep() must keep old draft when persistence of new draft fails");
+    assert.equal(resolved.includes(d1.id), false, "keep() must not resolve/drop old draft on storage failure");
+  }
+});
+
+test("r9-2 8x8 two-tab matrix on the same draft: all 64 pairs never lose words, never write to wrong spot, and never resurrect discarded drafts", async () => {
+  type Action = "submit_new" | "typing_halfway" | "retry_ok" | "retry_fail" | "discard" | "revert" | "escape" | "close_crash";
+  const ACTIONS: Action[] = ["submit_new", "typing_halfway", "retry_ok", "retry_fail", "discard", "revert", "escape", "close_crash"];
+
+  for (const actA of ACTIONS) {
+    for (const actB of ACTIONS) {
+      const items = new Map<string, string>();
+      const store = {
+        get length() { return items.size; },
+        key: (i: number) => [...items.keys()][i] ?? null,
+        getItem: (k: string) => items.get(k) ?? null,
+        setItem: (k: string, v: string) => void items.set(k, v),
+        removeItem: (k: string) => void items.delete(k),
+      };
+      let html = paragraphs(["原标题", "原正文"]), version = "v1", mark = sha256(html), offline = true;
+      const save = async (c: Change): Promise<Saved> => {
+        if (offline) return { ok: false, error: msg("text.offline") };
+        if (c.base !== version) return { ok: false, error: msg("page.stale") };
+        const res = replaceRun(html, c.run, c.was, c.text);
+        if ("refused" in res) return { ok: false, error: msg("text.changed") };
+        html = res.html;
+        mark = sha256(html);
+        version = idAfter(c, html);
+        return { ok: true, versionId: version, mark };
+      };
+      const makeTab = () => {
+        const persisted = new Map<string, { text: string; raw: string }>();
+        let edits!: TextEdits;
+        const forget = (id: string, ifText?: string) => {
+          dropUnsentEntry(() => store, "u1", "d1", "page-text", id, ifText);
+          persisted.delete(id);
+        };
+        const remember = (box?: { run: number; siblings: number[]; typed: string; draftId?: string }) => {
+          let ok = true;
+          for (const entry of edits.left(box)) {
+            const raw = JSON.stringify(entry);
+            const prev = persisted.get(entry.id);
+            if (prev && prev.raw === raw) continue;
+            const textChanged = !prev || prev.text !== entry.text;
+            if (keepUnsentEntry(() => store, "u1", "d1", "page-text", entry.id, entry, !textChanged, prev?.text)) {
+              persisted.set(entry.id, { text: entry.text, raw });
+            } else ok = false;
+          }
+          return ok;
+        };
+        edits = new TextEdits({
+          save,
+          show: () => {},
+          changed: () => remember(),
+          stored: () => {},
+          refused: () => {},
+          resolved: (e) => forget(e.id, e.text),
+        }, 5000);
+        edits.loaded(version, ["原标题", "原正文"], mark);
+        const loaded = readUnsentEntries(() => store, "u1", "d1", "page-text", readUnsentWord);
+        for (const e of loaded) persisted.set(e.id, { text: e.text, raw: JSON.stringify(e) });
+        edits.bringBack(loaded);
+        return { edits, remember, forget };
+      };
+
+      // Seed shared draft d0 offline
+      const seed = makeTab();
+      seed.edits.change(0, [0], "初始草稿");
+      await seed.edits.settled();
+      const [d0] = readUnsentEntries(() => store, "u1", "d1", "page-text", readUnsentWord);
+
+      const tabA = makeTab();
+      const tabB = makeTab();
+
+      const runAction = async (tab: ReturnType<typeof makeTab>, action: Action, tag: string) => {
+        const entry = tab.edits.unsaved.find((u) => u.id === d0.id);
+        const typingId = `typing-${tag}`;
+        if (action === "submit_new") {
+          offline = true;
+          tab.remember({ run: 0, siblings: [0], typed: `${tag}新字`, draftId: typingId });
+          tab.edits.change(0, [0], `${tag}新字`, d0.id);
+          tab.forget(typingId);
+          await tab.edits.settled();
+        } else if (action === "typing_halfway") {
+          offline = true;
+          tab.remember({ run: 0, siblings: [0], typed: `${tag}半截字`, draftId: typingId });
+        } else if (action === "retry_ok") {
+          offline = false;
+          if (entry) {
+            tab.edits.retry(entry);
+            await tab.edits.settled();
+          }
+        } else if (action === "retry_fail") {
+          offline = true;
+          if (entry) {
+            tab.edits.retry(entry);
+            await tab.edits.settled();
+          }
+        } else if (action === "discard") {
+          if (entry) tab.edits.drop(entry);
+        } else if (action === "revert") {
+          tab.edits.change(0, [0], "原标题", d0.id);
+        } else if (action === "escape") {
+          tab.remember({ run: 0, siblings: [0], typed: `${tag}取消字`, draftId: typingId });
+          tab.forget(typingId);
+        } else if (action === "close_crash") {
+          // Crash or close without discarding: leaves storage untouched
+        }
+      };
+
+      await runAction(tabA, actA, "甲");
+      await runAction(tabB, actB, "乙");
+
+      const stored = readUnsentEntries(() => store, "u1", "d1", "page-text", readUnsentWord);
+      const storedTexts = stored.map((e) => e.text);
+      const label = `${actA} x ${actB}`;
+
+      // 1. Neither tab's submitted new words or halfway-typed words may ever be lost
+      if (actA === "submit_new") assert.equal(storedTexts.includes("甲新字"), true, `${label}: Tab A submitted words lost`);
+      if (actB === "submit_new") assert.equal(storedTexts.includes("乙新字"), true, `${label}: Tab B submitted words lost`);
+      if (actA === "typing_halfway") assert.equal(storedTexts.includes("甲半截字"), true, `${label}: Tab A halfway words lost`);
+      if (actB === "typing_halfway") assert.equal(storedTexts.includes("乙半截字"), true, `${label}: Tab B halfway words lost`);
+
+      // 2. Escaped temporary text must never remain
+      assert.equal(storedTexts.includes("甲取消字"), false, `${label}: Tab A escaped text leaked`);
+      assert.equal(storedTexts.includes("乙取消字"), false, `${label}: Tab B escaped text leaked`);
+
+      // 3. Once d0 is deleted by discard/revert/submit_new/retry_ok, it must NEVER be resurrected by the other tab
+      const d0DeletedBy = (a: Action) => a === "discard" || a === "revert" || a === "submit_new" || a === "retry_ok";
+      if (d0DeletedBy(actA) || d0DeletedBy(actB)) {
+        assert.equal(stored.some((e) => e.id === d0.id), false, `${label}: deleted d0 was resurrected!`);
+      } else {
+        // Neither tab deleted d0 -> d0 must still exist
+        assert.equal(stored.some((e) => e.id === d0.id), true, `${label}: untouched d0 was lost!`);
+      }
+
+      // 4. Server HTML is never corrupted: run 1 ("原正文") is never overwritten, and run 0 is only "原标题" or "初始草稿" (if retry_ok ran)
+      assert.equal(html.includes("<p>原正文</p>"), true, `${label}: run 1 corrupted`);
+      if (actA === "retry_ok" || actB === "retry_ok") {
+        assert.equal(html.includes("<p>初始草稿</p>"), true, `${label}: retry_ok should save 初始草稿 to server`);
+      } else {
+        assert.equal(html.includes("<p>原标题</p>"), true, `${label}: server should remain unchanged`);
+      }
+    }
+  }
+});
+
 

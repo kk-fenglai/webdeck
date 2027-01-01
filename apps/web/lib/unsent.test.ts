@@ -76,8 +76,11 @@ test("per-entry unsent drafts are isolated by user and deck, deduplicated by id,
   // onlyIfPresent never resurrects a deleted entry
   assert.equal(keepUnsentEntry(() => store, "u1", "d1", "page-text", "e-b", b, true), true);
   assert.deepEqual(readUnsentEntries(() => store, "u1", "d1", "page-text", readUnsentWord).map((u) => u.id), ["e-a"]);
+  // keepUnsentEntry refuses to overwrite unseen text unless expectedText matches what is stored
+  assert.equal(keepUnsentEntry(() => store, "u1", "d1", "page-text", "e-a", { ...a, text: "A2" }), false);
+  assert.equal(keepUnsentEntry(() => store, "u1", "d1", "page-text", "e-a", { ...a, text: "A2" }, false, "wrong"), false);
+  assert.equal(keepUnsentEntry(() => store, "u1", "d1", "page-text", "e-a", { ...a, text: "A2" }, false, "A1"), true);
   // drop with mismatched ifText does not erase newer text written under the same id
-  assert.equal(keepUnsentEntry(() => store, "u1", "d1", "page-text", "e-a", { ...a, text: "A2" }), true);
   dropUnsentEntry(() => store, "u1", "d1", "page-text", "e-a", "A1");
   assert.deepEqual(readUnsentEntries(() => store, "u1", "d1", "page-text", readUnsentWord).map((u) => u.text), ["A2"]);
   // full storage returns false without deleting existing entries

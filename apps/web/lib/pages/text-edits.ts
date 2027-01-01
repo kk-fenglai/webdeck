@@ -42,12 +42,14 @@ export class TextEdits {
   private loads = 0;
   /** Saves that waited for one without an answer: they are not sent any more. */
   private lapsed: Unsaved[] = [];
+  /** Unsaved entries the person explicitly clicked Copy on in this page. */
+  private copied = new Set<string>();
   unsaved: Unsaved[] = [];
   waiting = 0;
   /** Something was saved since the page was loaded. */
   saved = false;
 
-  constructor(private readonly io: { save: (c: Change) => Promise<Saved>; show: (s: Shown) => void; changed: () => void; stored: (versionId: string, last: boolean) => void; refused: (why: Message) => void; resolved?: (entry: Unsaved) => void; offline?: () => boolean }, private readonly limitMs: number) {}
+  constructor(private readonly io: { save: (c: Change) => Promise<Saved>; show: (s: Shown) => void; changed: () => boolean | void; stored: (versionId: string, last: boolean) => void; refused: (why: Message) => void; resolved?: (entry: Unsaved) => void; offline?: () => boolean }, private readonly limitMs: number) {}
 
   /** The preview shows another version, or the same one again. */
   loaded(version: string, texts: string[], mark: string) {
@@ -80,16 +82,28 @@ export class TextEdits {
     const text = collapsed(typed), back = this.texts[run];
     if (!hasWords(text)) return false;
     if (back === undefined) return true;
+    const prev = draftId !== undefined ? this.unsaved.find((u) => u.id === draftId) : undefined;
     if (text === back) {
-      const removed = draftId !== undefined ? this.unsaved.find((u) => u.id === draftId) : this.draftEntry(run);
+      const removed = prev ?? (draftId === undefined ? this.draftEntry(run) : undefined);
       if (removed) {
         this.unsaved = this.unsaved.filter((u) => u.id !== removed.id);
+        this.copied.delete(removed.id);
         this.io.resolved?.(removed);
         this.io.changed();
       }
       return true;
     }
     this.steps.push({ run, siblings, back, text });
+    if (prev && prev.text !== text) {
+      const ok = this.put(run, siblings, text, newDraftId());
+      if (ok) {
+        this.unsaved = this.unsaved.filter((u) => u.id !== prev.id);
+        this.copied.delete(prev.id);
+        this.io.resolved?.(prev);
+        this.io.changed();
+      }
+      return true;
+    }
     this.put(run, siblings, text, draftId);
     return true;
   }
@@ -99,11 +113,14 @@ export class TextEdits {
     if (step) this.put(step.run, step.siblings, step.back);
   }
 
-  /** Tries words again that were not saved. False when it cannot be told where they belong by now. */
+  /** Tries words again that were not saved. False when it cannot be told where they belong by now, or another save on this spot is already in flight. */
   retry(entry: Unsaved): boolean {
-    if (entry.gone || this.base === null || entry.version !== this.base || entry.before !== this.keptMark || this.texts[entry.run] !== entry.was) {
+    if (entry.gone || this.base === null || entry.version !== this.base || entry.before !== this.keptMark || this.kept[entry.run] !== entry.was) {
       entry.gone = true;
       this.io.changed();
+      return false;
+    }
+    if (this.texts[entry.run] !== entry.was || this.going.some((u) => u.run === entry.run)) {
       return false;
     }
     this.unsaved = this.unsaved.filter((u) => u.id !== entry.id);
@@ -147,8 +164,14 @@ export class TextEdits {
 
   drop(entry: Unsaved) {
     this.unsaved = this.unsaved.filter((u) => u.id !== entry.id);
+    this.copied.delete(entry.id);
     this.io.resolved?.(entry);
     this.io.changed();
+  }
+
+  /** Remembers that the person clicked Copy on this unsaved entry on this page. */
+  markCopied(entry: Unsaved) {
+    this.copied.add(entry.id);
   }
 
   /** All the server does not have as far as is known here: refused words, and of each run on its way or in the `box` what was typed last. */
@@ -192,6 +215,19 @@ export class TextEdits {
   keep(run: number, siblings: number[], typed: string, why: Message, draftId?: string) {
     const text = collapsed(typed);
     if (hasWords(text) && text !== this.texts[run]) {
+      const prev = draftId !== undefined ? this.unsaved.find((u) => u.id === draftId) : undefined;
+      if (prev && prev.text !== text) {
+        const fresh = this.entry(run, siblings, this.texts[run], text, why, newDraftId());
+        this.unsaved = [...this.unsaved, fresh];
+        const ok = this.io.changed() !== false;
+        if (ok) {
+          this.unsaved = this.unsaved.filter((u) => u.id !== prev.id);
+          this.copied.delete(prev.id);
+          this.io.resolved?.(prev);
+          this.io.changed();
+        }
+        return;
+      }
       const id = draftId ?? newDraftId();
       this.unsaved = [...this.unsaved.filter((u) => u.id !== id), this.entry(run, siblings, this.texts[run], text, why, id)];
     }
@@ -208,13 +244,13 @@ export class TextEdits {
     this.texts[run] = text;
   }
 
-  private put(run: number, siblings: number[], text: string, draftId?: string) {
+  private put(run: number, siblings: number[], text: string, draftId?: string): boolean {
     this.show(run, siblings, text);
     this.waiting++;
     const load = this.loads, entry: Unsaved = this.entry(run, siblings, this.kept[run], text, msg("text.left"), draftId);
     this.going.push(entry);
     this.queue = this.queue.then(() => this.send(entry, load));
-    this.io.changed();
+    return this.io.changed() !== false;
   }
 
   /** Saves the words, or gives up when no answer has come for too long: nobody can wait for that for ever. */
@@ -253,11 +289,15 @@ export class TextEdits {
         if (answer.versionId !== base) this.past.add(base);
         this.base = answer.versionId;
       }
-      // clear only the entry that was saved, plus at most one `gone` notice whose exact text was just pasted and saved
-      const pasted = this.unsaved.find((u) => u.id !== entry.id && u.gone && u.text === text);
+      // clear only the entry that was saved, plus at most one `gone` notice the person explicitly copied on this page and then saved
+      const pasted = this.unsaved.find((u) => u.id !== entry.id && u.gone && this.copied.has(u.id) && u.text === text);
       this.unsaved = this.unsaved.filter((u) => u.id !== entry.id && u !== pasted);
+      this.copied.delete(entry.id);
       this.io.resolved?.(entry);
-      if (pasted) this.io.resolved?.(pasted);
+      if (pasted) {
+        this.copied.delete(pasted.id);
+        this.io.resolved?.(pasted);
+      }
       this.moveOn(base, answer.versionId, answer.mark, here);
       this.saved = true;
       this.io.stored(answer.versionId, !this.waiting);
