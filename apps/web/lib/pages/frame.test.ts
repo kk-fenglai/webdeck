@@ -613,3 +613,56 @@ test("recovery blocked by the 15s throttle schedules a deferred retry, caps cont
   }
   assert.equal(w.reloads, 5, "3 more reloads after counter reset, then stops");
 });
+
+test("after hitting the 3-reload cap, returning after cooldown (e.g. 3 hours) grants a fresh recovery budget while cooldown does not auto-reload in the background", () => {
+  const HOUR = 60 * 60_000;
+  for (const brokenStorage of [false, true]) {
+    const label = brokenStorage ? "window.name (cover)" : "sessionStorage (preview)";
+    const w = lifecycle({ ttlMs: brokenStorage ? undefined : HOUR, brokenStorage, realReload: true });
+    w.setAlive(false);
+    // Exhaust the 3-reload budget during a brief outage
+    for (let i = 0; i < 4; i++) {
+      w.frameLoad();
+      w.advance(16_000);
+    }
+    assert.equal(w.reloads, 3, `${label}: stops at 3 reloads`);
+    // 3 hours pass while away: must NOT auto-reload in the background without user returning
+    w.hide();
+    w.advance(3 * HOUR);
+    assert.equal(w.reloads, 3, `${label}: cooldown expiry never triggers background reload`);
+    // User returns: gets a fresh recovery reload and succeeds once back online
+    w.show();
+    w.advance(2_000);
+    assert.equal(w.reloads, 4, `${label}: returning after cooldown recovers from Not found`);
+    // If failures continue in the new round, it still caps at 3 reloads
+    for (let i = 0; i < 4; i++) {
+      w.frameLoad();
+      w.advance(16_000);
+    }
+    assert.equal(w.reloads, 6, `${label}: new round still caps at 3 reloads`);
+  }
+});
+
+test("returning during the 10-minute cooldown after hitting the cap does not trigger extra reloads", () => {
+  const HOUR = 60 * 60_000;
+  const w = lifecycle({ ttlMs: HOUR, realReload: true });
+  w.setAlive(false);
+  for (let i = 0; i < 4; i++) {
+    w.frameLoad();
+    w.advance(16_000);
+  }
+  assert.equal(w.reloads, 3);
+  // 5 minutes later (inside 10-minute cooldown): returning via visibilitychange, focus, or pageshow must not reload
+  w.hide();
+  w.advance(5 * 60_000);
+  w.show();
+  w.focus();
+  w.pageshow(true);
+  w.advance(5_000);
+  assert.equal(w.reloads, 3, "no extra reload during cooldown");
+  // After cooldown passes (>10 min total), BFCache/return triggers recovery
+  w.advance(6 * 60_000);
+  w.pageshow(true);
+  w.advance(2_000);
+  assert.equal(w.reloads, 4, "recovers once cooldown has elapsed");
+});
