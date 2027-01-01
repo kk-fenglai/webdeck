@@ -22,6 +22,7 @@ import { requireLevel } from "@/lib/slides/permissions";
 import { notSaved, UserError } from "@/lib/errors";
 import type { Action } from "@/lib/slides/permissions-core";
 import { deleteSpaceDeck } from "@/lib/slides/delete";
+import { recordEdit } from "@/lib/project-activity";
 import { publishFromForm } from "@/lib/slides/publish-form";
 import { saveInfo } from "@/lib/slides/info-form";
 import type { Edits, FormSaved } from "@/lib/form-edits";
@@ -85,6 +86,7 @@ export async function startPage(space: string, input: { title?: string; auto?: b
     lang: pageLang(title), theme: parseTheme(m.org.settings.defaultTheme), markdown: "",
   }, { auto: input.auto === true })).catch(notSaved(msg("project.create"))));
   if (!made.ok) return { error: made.error };
+  await recordEdit(m.user.id, made.value.id);
   revalidatePath("/home");
   return { id: made.value.id };
 }

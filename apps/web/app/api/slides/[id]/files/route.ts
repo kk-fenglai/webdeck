@@ -8,12 +8,14 @@ import { chooseInternal, internalColumnsOf, type InternalColumns } from "@/lib/s
 import { removeFile } from "@/lib/slides/remove-file";
 import { internalNames } from "@/lib/slides/withheld";
 import { kindFromName } from "@/lib/extract/text";
-import { takeUpload } from "@/lib/uploads";
+import { beginBy } from "@/lib/extract/read-limits";
+import { NotBegun } from "@/lib/extract/turn";
+import { dropUpload, takeUpload } from "@/lib/uploads";
 import { readUpload } from "@/lib/ai/vision";
 import { msg, type Message, type Refused } from "@/lib/i18n/errors";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 300; // fetching the file and reading its pictures may take 90 s each
+export const maxDuration = 300; // what a file may take is in lib/extract/read-limits.ts
 
 /** The project with the caller, who may edit it, or the answer that refuses them. */
 async function editor(ctx: { params: Promise<{ id: string }> }) {
@@ -35,6 +37,7 @@ async function editor(ctx: { params: Promise<{ id: string }> }) {
  * `internal` names the columns that look internal, which the AI is not given until the project includes them (PATCH).
  */
 export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
+  const begin = beginBy(Date.now(), "stored");
   const m = await editor(ctx);
   if (m instanceof NextResponse) return m;
   const { deck } = m;
@@ -49,10 +52,13 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
   let status: "uploaded" | "failed" = "uploaded";
   let error: Message | null = null;
   try {
-    const read = await readUpload(data, f.name, { orgId: m.org.id, userId: m.user.id });
+    const read = await readUpload(data, f.name, { orgId: m.org.id, userId: m.user.id }, begin);
     content = read;
     kind = read.kind;
-  } catch (e) { status = "failed"; error = describeReadError(e, { stage: "read upload", deck: deck.id }); }
+  } catch (e) {
+    status = "failed"; error = describeReadError(e, { stage: "read upload", deck: deck.id });
+    if (e instanceof NotBegun) { await dropUpload(key); return NextResponse.json({ error } satisfies Refused, { status: 503 }); }
+  }
 
   const [row] = await db.insert(knowledgeFiles).values({
     orgId: m.org.id, name: f.name, kind, mime: f.mime, size: data.byteLength, storageKey: key,

@@ -232,18 +232,18 @@ function Pill({ text, onText, dragging, busy, onPick, ready, describedBy, dropHa
   const t = useT();
   return (
     <div {...dropHandlers}
-      className={`composer-shadow flex min-h-12 items-end gap-1 rounded-[28px] border border-line pl-1 pr-2 focus-within:border-text lg:min-h-[52px] ${dragging ? "bg-surface" : "bg-background"}`}>
+      className={`composer-shadow flex min-h-[60px] items-end gap-1.5 rounded-[30px] border border-line pl-2 pr-2.5 focus-within:border-text lg:min-h-[68px] ${dragging ? "bg-surface" : "bg-background"}`}>
       <button type="button" onClick={onPick} disabled={busy} aria-label={t("添加文件")}
-        className="mb-[5px] flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted hover:bg-hover lg:mb-[7px]"><Plus size={20} /></button>
+        className="mb-[10px] flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted hover:bg-hover lg:mb-[13px]"><Plus size={20} /></button>
       {busy ? (
-        <span className="min-w-0 flex-1 truncate px-2 py-[11px] text-base text-muted lg:py-[13px]">{t("正在创建…")}</span>
+        <span className="min-w-0 flex-1 truncate px-2 py-[17px] text-base text-muted lg:py-[20px] lg:text-[17px]">{t("正在创建…")}</span>
       ) : (
         <GrowingTextarea value={text} onChange={(e) => onText(e.target.value)} aria-label={t("要做什么")} aria-describedby={describedBy}
           placeholder={t("说一句要做什么，拖入 Word、Excel、PPT、PDF…")}
-          className="max-h-[40dvh] text-ellipsis px-2 py-[11px] text-base text-text placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap lg:py-[13px]" />
+          className="max-h-[40dvh] text-ellipsis px-2 py-[17px] text-base text-text placeholder:overflow-hidden placeholder:text-ellipsis placeholder:whitespace-nowrap lg:py-[20px] lg:text-[17px]" />
       )}
       <button type="submit" disabled={busy || !ready} aria-label={t("发送")}
-        className="mb-[5px] flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-text text-background lg:mb-[7px] disabled:cursor-not-allowed disabled:bg-send"><ArrowUp size={20} /></button>
+        className="mb-[10px] flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-text text-background lg:mb-[13px] disabled:cursor-not-allowed disabled:bg-send"><ArrowUp size={20} /></button>
     </div>
   );
 }

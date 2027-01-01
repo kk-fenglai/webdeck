@@ -1,6 +1,7 @@
 // When the AI does not answer, the work stops while there is still time to say so: what was there before stays, what was
 // finished is kept, the request is broken off, and nothing is left "in progress". A server in this process plays the AI.
 // Minutes pass in milliseconds: AbortSignal.timeout notes what it was asked for and waits less.
+import "../extract/test-reader";
 import { call, GOOD, model, project, translates, who } from "../test-turns";
 import { actAs, form, shown } from "../test-session";
 import test, { after, afterEach, beforeEach, mock } from "node:test";

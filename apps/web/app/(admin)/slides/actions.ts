@@ -17,6 +17,7 @@ import { isTranslationOf, SOURCE_KEPT } from "@/lib/slides/translations";
 import { markOf, writeDraft } from "@/lib/slides/draft";
 import { applyManualEdit } from "@/lib/slides/studio";
 import { followOwnTitle } from "@/lib/project-name";
+import { recordEdit } from "@/lib/project-activity";
 import { periodFor } from "@/lib/slides/period";
 import { contentLang, slidesText } from "@/lib/content-lang";
 import { coverTitle, pageLang } from "@/lib/first-turn";
@@ -100,6 +101,7 @@ export async function startReport(space: string, input: { departmentId?: string 
     lang: report?.lang ?? pageLang(title), theme: parseTheme(input.theme, m.org.settings.defaultTheme), markdown: "",
   }, { auto: input.auto === true })).catch(notSaved(msg("project.create"))));
   if (!made.ok) return { error: made.error };
+  await recordEdit(m.user.id, made.value.id);
   if (dept) (await cookies()).set(LAST_DEPARTMENT, dept.id, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "lax", httpOnly: true });
   revalidatePath("/home");
   return { id: made.value.id };
@@ -157,6 +159,7 @@ export async function updateValue(deckId: string, key: string, value: number | s
   }).catch(notSaved(msg("save.failed"))));
   if (!done.ok) return done;
   const { saved, data } = done.value;
+  if (saved) await recordEdit(m.user.id, deckId);
   return saved ? { ok: true, value: data } : { ok: false, error: msg("value.changed"), latest: data };
 }
 
@@ -202,7 +205,10 @@ export async function saveReportText(deckId: string, markdown: string, base: str
       if (keepReplaced && fresh.markdown.trim()) await keepVersion(fresh, m.org, fresh.markdown, m.user.id, "kept:theirs", await loadDeckData(deckId, tx), tx);
       return true;
     }).catch(notSaved(msg("project.info"), keepReplaced ? msg("save.unknown") : msg("form.unanswered")));
-    if (written) return { ok: true, value: { markdown, mark: markOf(markdown), changedAt: changedAt.toISOString() } };
+    if (written) {
+      await recordEdit(m.user.id, deckId);
+      return { ok: true, value: { markdown, mark: markOf(markdown), changedAt: changedAt.toISOString() } };
+    }
 
     const [now] = await db.select().from(decks).where(eq(decks.id, deckId)).limit(1);
     if (!now) throw new UserError(msg("slides.missing"));
@@ -235,16 +241,18 @@ export async function keepReportText(deckId: string, markdown: string): Promise<
 
 /** Theme switch from the studio's theme tag. Takes effect in the preview at once and in the next version. */
 export async function setReportTheme(deckId: string, theme: string): Promise<void> {
-  await slides(deckId, "edit");
+  const { m } = await slides(deckId, "edit");
   if (!isThemeSlug(theme)) throw new Error("主题不存在");
   await db.update(decks).set({ theme, updatedAt: new Date() }).where(eq(decks.id, deckId));
+  await recordEdit(m.user.id, deckId);
   revalidatePath(`/slides/${deckId}`);
 }
 
 /** Marks the report as submitted (only submitted reports are read by later boss Q&A). */
 export async function submitReport(deckId: string): Promise<void> {
-  await slides(deckId, "edit");
+  const { m } = await slides(deckId, "edit");
   await db.update(decks).set({ submittedAt: new Date(), updatedAt: new Date() }).where(eq(decks.id, deckId));
+  await recordEdit(m.user.id, deckId);
   revalidatePath(`/slides/${deckId}`);
   revalidatePath("/home");
 }

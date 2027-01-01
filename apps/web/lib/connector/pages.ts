@@ -7,6 +7,7 @@ import { receiptsIn } from "@/lib/charging";
 import { receiptText } from "@/lib/receipt";
 import { addDeck } from "@/lib/account-limits";
 import { nameByPerson } from "@/lib/project-name";
+import { recordEdit } from "@/lib/project-activity";
 import { db, withTransaction } from "@/lib/db";
 import { deckMessages, deckSources, decks, generations, knowledgeFiles, publications } from "@/lib/db/schema";
 import { wordingNotices } from "@/lib/ai/style-rules";
@@ -204,7 +205,7 @@ export async function createPage(m: Membership, input: CreateInput, { note = VER
   if (!slides.length) throw new ConnectorError('Slides need at least one slide in "slides".');
   const data = mergeData({ values: {}, charts: {} }, input.values, input.charts);
   const markdown = assembleMarkdown("", slides, null);
-  return withTransaction(async (tx) => {
+  const created = await withTransaction(async (tx) => {
     const deck = await addDeck(tx, {
       id, orgId: m.org.id, ownerId: m.user.id, kind: "slides", departmentId: null, period: null, title,
       lang: langCode(input.lang) ?? firstLang(slidesText(markdown), title), theme: theme(input.theme, m.org.settings.defaultTheme ?? ""), markdown: "",
@@ -212,6 +213,8 @@ export async function createPage(m: Membership, input: CreateInput, { note = VER
     const revision = await save(tx, m, deck, markdown, data);
     return { id: deck.id, kind: deck.kind, revision, studio_url: studioUrl(deck), ...noticesOf(slidesText(markdown)) };
   }).catch(unsureOf({ id, kind: "slides" }));
+  await recordEdit(m.user.id, created.id);
+  return created;
 }
 
 export type UpdateInput = { id: string; revision: string; title?: string; html?: string; theme?: string; slide?: { number: number; markdown: string } } & Content;
@@ -250,6 +253,7 @@ async function updateFreePage(m: Membership, deck: Deck, input: UpdateInput) {
   } finally {
     await releaseLock(deck.id, m.user.id);
   }
+  if (title !== undefined) await recordEdit(m.user.id, deck.id);
   const [saved] = await db.select({ updatedAt: decks.updatedAt }).from(decks).where(eq(decks.id, deck.id)).limit(1);
   return changedNote(deck, revisionOf(saved), html && pageText(html));
 }
@@ -275,6 +279,7 @@ async function updateSlides(m: Membership, deck: Deck, input: UpdateInput) {
     if (input.title !== undefined) await nameByPerson(tx, deck.id, title);
     return { revision: await save(tx, m, fresh, markdown, data, next), markdown };
   });
+  await recordEdit(m.user.id, deck.id);
   return changedNote(deck, revision, slidesText(markdown));
 }
 
