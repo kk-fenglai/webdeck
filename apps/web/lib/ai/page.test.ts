@@ -80,3 +80,61 @@ test("pageReply takes the language the note is marked with out of the note", () 
 test("free-page patch edits allow up to 32,000 output tokens", () => {
   assert.equal(PAGE_EDIT_TOKENS, 32000);
 });
+
+test("EDIT_SYSTEM defines answer, patch, and rewrite modes including mixed, ambiguous, and remaining-image cases", () => {
+  assert.match(EDIT_SYSTEM, /"answer"/);
+  assert.match(EDIT_SYSTEM, /"patch"/);
+  assert.match(EDIT_SYSTEM, /"rewrite"/);
+  assert.match(EDIT_SYSTEM, /unclear/i);
+  assert.match(EDIT_SYSTEM, /both asks a question and|question and.*change/i);
+  assert.match(EDIT_SYSTEM, /data-wd-gen/);
+});
+
+test("mock edit distinguishes Chinese/English questions, edits, mixed, ambiguous, and remaining images", async () => {
+  let out = "";
+  for await (const part of draftPage(turn)) if (typeof part === "string") out += part;
+  const htmlWithGen = extractDocument(out)!;
+  const htmlNoGen = htmlWithGen.replace(/<img[^>]*data-wd-gen[^>]*>/, "");
+
+  for (const [message, uiLang] of [
+    ["有多少题", "zh"],
+    ["这里一共几个问题？", "zh"],
+    ["How many questions are there?", "en"],
+    ["What does this page cover?", "en"],
+  ] as const) {
+    const res = await editPage({ pageId: "p", ...turn, message, reply: { earlier: [], uiLang }, html: htmlWithGen });
+    assert.equal(res.mode, "answer", `pure question should be answer: ${message}`);
+    assert.ok(res.reply.length > 0, `pure question should have reply: ${message}`);
+  }
+
+  for (const [message, uiLang] of [
+    ["标题是不是有点小", "zh"],
+    ["价格感觉太高了", "zh"],
+    ["Is the title too small?", "en"],
+    ["The intro feels a bit long", "en"],
+  ] as const) {
+    const res = await editPage({ pageId: "p", ...turn, message, reply: { earlier: [], uiLang }, html: htmlNoGen });
+    assert.equal(res.mode, "answer", `ambiguous should be answer: ${message}`);
+    assert.match(res.reply, /[?？]/, `ambiguous reply should ask a confirming question: ${message}`);
+  }
+
+  for (const [message, uiLang] of [
+    ["把标题改成蓝色", "zh"],
+    ["Change the heading to blue", "en"],
+    ["有多少题？顺便把标题改成蓝色", "zh"],
+    ["How many questions are there? Also make the heading blue", "en"],
+  ] as const) {
+    const res = await editPage({ pageId: "p", ...turn, message, reply: { earlier: [], uiLang }, html: htmlNoGen });
+    assert.equal(res.mode, "patch", `edit or mixed should be patch: ${message}`);
+    assert.ok(res.mode === "patch" && res.edits.length > 0, `edit or mixed should include edits: ${message}`);
+  }
+
+  for (const [message, uiLang] of [
+    ["生成剩下的图", "zh"],
+    ["generate the remaining images", "en"],
+  ] as const) {
+    const res = await editPage({ pageId: "p", ...turn, message, reply: { earlier: [], uiLang }, html: htmlWithGen });
+    assert.equal(res.mode, "patch", `remaining images should be patch: ${message}`);
+    assert.equal(res.mode === "patch" ? res.edits.length : -1, 0, `remaining images should have empty edits: ${message}`);
+  }
+});

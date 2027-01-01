@@ -106,10 +106,10 @@ export function PageStudio(props: PageStudioProps) {
 
   const { lock, setLock, refreshLock } = useLock({
     deckId: deck.id, initial: props.lock, ownTurn: generating || stopping,
-    onRead: (next) => {
-      if (next.versionId === versionId) return;
-      setVersionId(next.versionId);
-      router.refresh(); // messages, versions and link status of the new version
+    onRead: (next, before) => {
+      const versionChanged = next.versionId !== versionId;
+      if (versionChanged) setVersionId(next.versionId);
+      if (versionChanged || (next.state === "free" && before.state !== "free")) router.refresh();
     },
   });
 
@@ -205,6 +205,10 @@ export function PageStudio(props: PageStudioProps) {
             failure = readMessage(payload.message);
             ctrl.abort();
             throw new UserError(failure);
+          } else if (ev.event === "answered") {
+            finished = true;
+            turnStop.onTurnTerminal();
+            setMessages((ms) => [...ms, { id: `local-${Date.now()}-a`, role: "assistant", content: reply, slideIndex: null, attachments: [] }]);
           } else if (ev.event === "done") {
             finished = true;
             turnStop.onTurnTerminal();

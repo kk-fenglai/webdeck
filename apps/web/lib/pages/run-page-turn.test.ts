@@ -47,6 +47,7 @@ function turn(o: {
   const calls: string[] = [];
   const events: PageEvent[] = [];
   const saved: { html: string; note: string; base: string | null; reply: string | undefined; notices: string[] | undefined; lang: string | null | undefined }[] = [];
+  const replied: { deckId: string; slideIndex: number | null; reply: string }[] = [];
   const released: string[] = [];
   const logs: Parameters<PageTurnIo["log"]>[0][] = [];
   const imageCalls: { html: string; files: ReadonlySet<string>; generate: boolean; signal: AbortSignal }[] = [];
@@ -78,6 +79,10 @@ function turn(o: {
       saved.push({ html, note, base, reply: reply?.text, notices: reply?.notices, lang });
       return { versionId: "v-new", version: 2 };
     },
+    reply: async (r) => {
+      o.beforeSave?.();
+      replied.push({ deckId: r.deckId, slideIndex: r.slideIndex, reply: r.reply });
+    },
     acquire: async (deckId, userId, a) => (takes.push(a.renew), o.lock ? o.lock.acquire(deckId, userId, a) : o.acquire ? o.acquire(++acquires, a.renew) : true),
     release: async (deckId, userId) => { released.push(deckId); await o.lock?.release(deckId, userId); },
     log: async (row) => { logs.push(row); },
@@ -92,7 +97,7 @@ function turn(o: {
     attachments: [{ id: "f-1", name: "logo.png", text: "a logo", isImage: true }],
     signal: o.signal ?? new AbortController().signal, onEvent: (e) => events.push(e), lockHeld: o.lockHeld,
   }, io);
-  return { outcome, calls, events, saved, released, logs, imageCalls, takes };
+  return { outcome, calls, events, saved, replied, released, logs, imageCalls, takes };
 }
 
 test("the first turn drafts the whole page, fills images and saves it", async () => {
@@ -408,4 +413,48 @@ test("a picture that came without its cost is in the server log once, with the p
     assert.match(lines[0], /AI call without a cost .*"deck":"deck-1".*"code":"no-usage"/);
     assert.doesNotMatch(lines[0], /标题|Q3/);
   } finally { delete process.env.BILLING_ENABLED; log.mock.restore(); }
+});
+
+test("an answer-only edit replies without rewriting, drawing images, or creating a new version", async () => {
+  const t = turn({
+    current: GEN_PAGE,
+    message: "有多少题？",
+    edit: { mode: "answer", reply: "目前有 3 道题。", replyLang: "zh-CN", usage: null },
+  });
+  assert.deepEqual(await t.outcome, { status: "replied", reply: "目前有 3 道题。" });
+  assert.deepEqual(t.calls, ["edit"]);
+  assert.equal(t.saved.length, 0);
+  assert.equal(t.imageCalls.length, 0);
+  assert.deepEqual(t.replied, [{ deckId: "deck-1", slideIndex: null, reply: "目前有 3 道题。" }]);
+  assert.deepEqual(t.events.map((e) => e.type), ["saving", "reply"]);
+  assert.equal(t.logs.length, 1);
+  assert.equal(t.logs[0].input.mode, "answer");
+  assert.deepEqual(t.released, ["deck-1"]);
+});
+
+test("an answer-only edit with an empty reply fails without rewriting or saving", async () => {
+  const t = turn({
+    current: DOC,
+    message: "有多少题？",
+    edit: { mode: "answer", reply: "   ", replyLang: "zh-CN", usage: null },
+  });
+  assert.deepEqual(await t.outcome, { status: "failed", message: msg("ai.incomplete") });
+  assert.deepEqual(t.calls, ["edit"]);
+  assert.equal(t.saved.length, 0);
+  assert.equal(t.replied.length, 0);
+  assert.deepEqual(t.released, ["deck-1"]);
+});
+
+test("an answer-only edit stopped before saving its reply returns aborted and saves nothing", async () => {
+  const { TurnAborted } = await import("./lock");
+  const t = turn({
+    current: DOC,
+    message: "有多少题？",
+    edit: { mode: "answer", reply: "目前有 3 道题。", replyLang: "zh-CN", usage: null },
+    beforeSave: () => { throw new TurnAborted(); },
+  });
+  assert.deepEqual(await t.outcome, { status: "aborted" });
+  assert.equal(t.saved.length, 0);
+  assert.equal(t.replied.length, 0);
+  assert.deepEqual(t.released, ["deck-1"]);
 });

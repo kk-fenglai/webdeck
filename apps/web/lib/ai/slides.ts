@@ -67,7 +67,7 @@ ${PLAIN_REPLY} Say "the version number" rather than a key. Do not state how many
 
 ${REPLY_LANGUAGE}
 
-When the instruction gives no idea at all of what to make or change (only punctuation, a stray character) and no file explains it, write no <lang>, no <data> and no <slide>: output only a <reply> that asks, in one short question, what the person wants.
+When the instruction is only asking a question about the existing content or source files, or when it is unclear whether the person is asking a question or asking for a change, or when the instruction gives no idea at all of what to make or change (only punctuation, a stray character) and no file explains it, write no <lang>, no <data> and no <slide>: output only <reply-lang> and <reply>. Answer the question directly; if it is unclear whether they want a change, answer first and ask one short confirming question without changing any slides. When the instruction both asks a question and asks for a change, make the change as usual and answer the question in <reply>.
 
 <lang> names the language you write the headlines and sentences for the reader in. Tables, quotations, names and technical terms in another language do not count, and neither does the language of the instruction. It is never shown to anyone: do not mention it in <reply>. When asked to change one slide, leave <lang> out.
 
@@ -119,8 +119,8 @@ const dataText = (values: DeckValue[], charts: DeckChart[]) => {
 
 export function reportUserMessage(o: Omit<ReportStreamOpts, "signal">) {
   const scope = o.slideIndex === null
-    ? o.markdown.trim() ? `Current report Markdown (revise it as instructed and output all slides):\n<report>\n${o.markdown}\n</report>` : "There is no report yet: write all slides."
-    : `Change only slide ${o.slideIndex + 1}. Current slide Markdown:\n<slide>\n${o.markdown}\n</slide>\nOutput exactly one <slide> that replaces it.`;
+    ? o.markdown.trim() ? `Current report Markdown (revise it as instructed and output all slides, unless the instruction only asks a question or is unclear — then output only <reply-lang> and <reply>):\n<report>\n${o.markdown}\n</report>` : "There is no report yet: write all slides."
+    : `Change only slide ${o.slideIndex + 1}. Current slide Markdown:\n<slide>\n${o.markdown}\n</slide>\nOutput exactly one <slide> that replaces it, unless the instruction only asks a question or is unclear (then output only <reply-lang> and <reply>).`;
   const name = o.page ? "page" : "report";
   const label = o.page ? "Page language" : "Report language";
   const language = o.markdown.trim() ? `${label}: the language the current ${name} is written in, whatever language the instruction is in. Tables, names and technical terms in another language do not count. Only an instruction that asks for a translation or names another language changes it`
@@ -220,6 +220,10 @@ function mockCard(o: ReportStreamOpts) {
   return { values, slides: [`## ${card.model}\n\n${values.map((v) => `- ${v.label}：{{v:${v.key}}}`).join("\n")}`] };
 }
 
+const MOCK_SLIDE_EDIT_VERB = /把|改成|换成|改为|删掉|删除|去掉|加上|添加|增加|修改|改短|改长|改大|改小|重写|重新写|翻译|写一页|写一份|做一页|做一份|制作|生成|\b(?:change|update|edit|replace|remove|delete|add|make|rewrite|translate|shorten|expand|fix|set)\b/i;
+const MOCK_SLIDE_AMBIGUOUS = /是不是|有点|太小|太大|太长|太短|太高|太低|感觉|\b(?:feels?|looks?)\b.*\b(?:long|short|small|big|too)\b|\bis the\b.*\btoo\b/i;
+const MOCK_SLIDE_QUESTION = /[?？]|有多少|几个|几页|几道|是什么|写了什么|有没有|哪些|为什么|怎么|多少|\b(?:how many|what (?:is|are|does)|which|does it|is there|are there|why|where|who)\b/i;
+
 async function* mockChunks(o: ReportStreamOpts): AsyncGenerator<string> {
   // Cite the first attached spreadsheet, so a matching local sample file verifies like real output.
   const sheetFile = o.sources.find((f) => f.sheets?.length);
@@ -227,10 +231,18 @@ async function* mockChunks(o: ReportStreamOpts): AsyncGenerator<string> {
   const written = JSON.stringify({ ...MOCK_DATA, values: [...MOCK_DATA.values, ...fromCard.values] });
   const data = sheetFile ? written.replaceAll('"fileId":"q3-sales.xlsx"', `"fileId":${JSON.stringify(sheetFile.id)}`) : written;
   const cited = sheetFile?.name ?? "q3-sales.xlsx";
-  const en = o.reply.uiLang === "en";
+  const en = o.reply.uiLang === "en" || (!/[\u4e00-\u9fff]/.test(o.instruction) && /[a-z]/i.test(o.instruction));
   const reply = (zh: string, english: string) => `<reply-lang>${en ? "en" : "zh-CN"}</reply-lang>\n<reply>${en ? english : zh}</reply>`;
-  const text = !/[\p{L}\p{N}]/u.test(o.instruction) ? reply("想做什么内容？说一句就行，比如「给客户做一份报价」。", "What would you like to make? One sentence is enough, such as “a quotation for a customer”.") : o.slideIndex === null
-    ? `<lang>zh-CN</lang>\n<data>${data}</data>\n${[...MOCK_SLIDES, ...fromCard.slides].map((s) => `<slide>\n${s}\n</slide>`).join("\n")}\n${reply(`已生成初稿：结论、收入、客户、风险、下一步。流失原因和前三客户占比标了待补充；收入数字来自 ${cited}。`, `The first draft is ready: conclusion, revenue, customers, risks and next steps. The reason for the lost customers and the top three customers' share are marked to be filled in; the revenue figures come from ${cited}.`)}`
-    : `<data>${JSON.stringify({ values: [], charts: [] })}</data>\n<slide>\n${o.markdown.trim()}\n\n<!-- revised: ${o.instruction} -->\n</slide>\n${reply(`已按要求改了第 ${o.slideIndex + 1} 页。`, `Slide ${o.slideIndex + 1} is changed as you asked.`)}`;
+  const hasDeck = Boolean(o.markdown.trim());
+  const onlyQuestionOrUnclear = hasDeck && !MOCK_SLIDE_EDIT_VERB.test(o.instruction) && (MOCK_SLIDE_AMBIGUOUS.test(o.instruction) || MOCK_SLIDE_QUESTION.test(o.instruction));
+  const text = !/[\p{L}\p{N}]/u.test(o.instruction)
+    ? reply("想做什么内容？说一句就行，比如「给客户做一份报价」。", "What would you like to make? One sentence is enough, such as “a quotation for a customer”.")
+    : onlyQuestionOrUnclear
+      ? (MOCK_SLIDE_AMBIGUOUS.test(o.instruction)
+        ? reply("目前使用的是默认排版，需要我帮你修改这页幻灯片吗？", "It currently uses the default layout. Would you like me to update the slide?")
+        : reply("当前幻灯片包含封面和正文内容，没有修改任何页面。", "The deck currently has its existing slides, and no changes were made."))
+      : o.slideIndex === null
+        ? `<lang>zh-CN</lang>\n<data>${data}</data>\n${[...MOCK_SLIDES, ...fromCard.slides].map((s) => `<slide>\n${s}\n</slide>`).join("\n")}\n${reply(`已生成初稿：结论、收入、客户、风险、下一步。流失原因和前三客户占比标了待补充；收入数字来自 ${cited}。`, `The first draft is ready: conclusion, revenue, customers, risks and next steps. The reason for the lost customers and the top three customers' share are marked to be filled in; the revenue figures come from ${cited}.`)}`
+        : `<data>${JSON.stringify({ values: [], charts: [] })}</data>\n<slide>\n${o.markdown.trim()}\n\n<!-- revised: ${o.instruction} -->\n</slide>\n${reply(`已按要求改了第 ${o.slideIndex + 1} 页。`, `Slide ${o.slideIndex + 1} is changed as you asked.`)}`;
   for (let i = 0; i < text.length; i += MOCK_CHUNK) yield text.slice(i, i + MOCK_CHUNK);
 }

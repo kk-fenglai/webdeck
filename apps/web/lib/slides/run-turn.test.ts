@@ -2,7 +2,7 @@ import "../connector/test-env";
 import test from "node:test";
 import assert from "node:assert/strict";
 import OpenAI from "openai";
-import { reportMessages, type ReportStreamOpts, type StreamEnd } from "../ai/slides";
+import { PAGE_SYSTEM, REPORT_SYSTEM, reportMessages, reportUserMessage, streamReport, type ReportStreamOpts, type StreamEnd } from "../ai/slides";
 import type { decks, orgs } from "../db/schema";
 import { msg } from "../i18n/errors";
 import type { KnowledgeCard } from "../knowledge/cards";
@@ -322,5 +322,63 @@ test("a turn the model wrote no reply for says so in the language of its notices
     assert.equal((await t.outcome).status, "saved");
     assert.equal(t.saved[0].reply, text);
     assert.deepEqual(t.events.filter((ev) => ev.type === "reply"), [{ type: "reply", text }]);
+  }
+});
+
+test("slides prompts allow answer-only replies for questions and unclear requests, and mixed ask+edit keeps editing", () => {
+  for (const prompt of [REPORT_SYSTEM, PAGE_SYSTEM]) {
+    assert.match(prompt, /only asking a question/i);
+    assert.match(prompt, /unclear/i);
+    assert.match(prompt, /both asks a question and|question and.*change/i);
+  }
+  const base: Omit<ReportStreamOpts, "signal"> = {
+    orgId: "o", deckId: "d", userId: "u", theme: "default", lang: "zh-CN", page: true,
+    author: { kind: "company", name: "Acme" }, history: [], instruction: "有多少页？",
+    reply: { earlier: [], uiLang: "zh" }, markdown: "# 封面\n\n---\n\n## 第二页",
+    data: { values: {}, charts: {} }, slideIndex: null, sources: [], knowledge: { cards: [], omitted: 0 },
+  };
+  assert.match(reportUserMessage(base), /only <reply-lang> and <reply>/i);
+  assert.match(reportUserMessage({ ...base, slideIndex: 0 }), /only <reply-lang> and <reply>/i);
+});
+
+test("mock slides stream replies without slides for Chinese/English questions and ambiguous messages, and writes slides for edits and mixed requests", async () => {
+  const base: ReportStreamOpts = {
+    orgId: "o", deckId: "d", userId: "u", theme: "default", lang: "zh-CN", page: true,
+    author: { kind: "company", name: "Acme" }, history: [], instruction: "",
+    reply: { earlier: [], uiLang: "zh" }, markdown: "# 封面\n\n---\n\n## 第二页",
+    data: { values: {}, charts: {} }, slideIndex: null, sources: [], knowledge: { cards: [], omitted: 0 },
+    signal: new AbortController().signal,
+  };
+  const collect = async (instruction: string, uiLang: "zh" | "en", slideIndex: number | null = null) => {
+    let out = "";
+    for await (const part of streamReport({ ...base, instruction, slideIndex, reply: { earlier: [], uiLang } })) {
+      if (typeof part === "string") out += part;
+    }
+    return out;
+  };
+
+  for (const [instruction, uiLang] of [
+    ["有多少页", "zh"],
+    ["第二页写了什么？", "zh"],
+    ["How many slides are there?", "en"],
+    ["What is on slide 2?", "en"],
+    ["标题是不是太小了", "zh"],
+    ["Is the title too small?", "en"],
+  ] as const) {
+    for (const slideIndex of [null, 0]) {
+      const out = await collect(instruction, uiLang, slideIndex);
+      assert.doesNotMatch(out, /<slide>/, `should not write slides for: ${instruction} (slideIndex=${slideIndex})`);
+      assert.match(out, /<reply>[\s\S]+<\/reply>/, `should include reply for: ${instruction}`);
+    }
+  }
+
+  for (const [instruction, uiLang] of [
+    ["把标题改短一点", "zh"],
+    ["Shorten the title", "en"],
+    ["有多少页？顺便把标题改短一点", "zh"],
+    ["How many slides are there? Also shorten the title", "en"],
+  ] as const) {
+    const out = await collect(instruction, uiLang);
+    assert.match(out, /<slide>/, `should write slides for: ${instruction}`);
   }
 });

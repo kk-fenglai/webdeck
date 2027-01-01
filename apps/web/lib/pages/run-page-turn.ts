@@ -15,6 +15,7 @@ import { selectCards } from "@/lib/knowledge/select";
 import { createPageVersion, currentPageVersion } from "@/lib/publish";
 import { newWords, wordsIn, type Receipt } from "@/lib/receipt";
 import { prepareSources } from "@/lib/slides/source-text";
+import { saveReply } from "@/lib/slides/store";
 import { resolveImages } from "./images";
 import { acquireLock, busyMessage, lockHolderName, releaseLock, TurnAborted } from "./lock";
 import { applyEdits, extractDocument } from "./patch";
@@ -34,13 +35,17 @@ export type PageEvent =
   | { type: "done"; notices: string[]; versionId: string; receipt: Receipt | null }
   | { type: "error"; message: Message };
 
-export type PageTurnOutcome = { status: "saved"; notices: string[]; versionId: string; receipt: Receipt | null } | { status: "failed"; message: Message } | { status: "aborted" };
+export type PageTurnOutcome =
+  | { status: "saved"; notices: string[]; versionId: string; receipt: Receipt | null }
+  | { status: "replied"; reply: string }
+  | { status: "failed"; message: Message }
+  | { status: "aborted" };
 
 /** What a turn reaches outside itself through. Tests replace it; everything else takes the default. */
 export type PageTurnIo = {
   draft: typeof draftPage; edit: typeof editPage; rewrite: typeof rewritePage;
   resolveImages: typeof resolveImages;
-  save: typeof createPageVersion; whyNotStart: typeof whyNotStart; charge: typeof chargeTurn; acquire: typeof acquireLock; release: typeof releaseLock; log: typeof logRun;
+  save: typeof createPageVersion; reply: typeof saveReply; whyNotStart: typeof whyNotStart; charge: typeof chargeTurn; acquire: typeof acquireLock; release: typeof releaseLock; log: typeof logRun;
   cards: typeof loadApprovedCards;
   /** The page's current version, read after the lock is taken; null before the first version. */
   current: typeof currentPageVersion;
@@ -52,7 +57,7 @@ export type PageTurnIo = {
 
 const defaultIo: PageTurnIo = {
   draft: draftPage, edit: editPage, rewrite: rewritePage, resolveImages,
-  save: createPageVersion, whyNotStart, charge: chargeTurn, acquire: acquireLock, release: releaseLock, log: logRun, cards: loadApprovedCards,
+  save: createPageVersion, reply: saveReply, whyNotStart, charge: chargeTurn, acquire: acquireLock, release: releaseLock, log: logRun, cards: loadApprovedCards,
   current: currentPageVersion, holder: (deckId, userId) => lockHolderName(deckId, userId),
   clock: { now: Date.now, deadline: (ms) => AbortSignal.timeout(ms) },
 };
@@ -157,8 +162,8 @@ export async function runPageTurn(o: {
   };
 
   /**
-   * The replacements applied to the current page, or null when they do not apply and the page must be rewritten.
-   * No replacements at all is a rewrite too, unless the page still has pictures to draw: then the turn only draws them.
+   * The replacements applied to the current page, an answer-only reply, or null when the page must be rewritten.
+   * No replacements at all on a patch is a rewrite too, unless the page still has pictures to draw: then the turn only draws them.
    * So is an answer cut off at its token limit: the replacements were too many to list.
    */
   const patched = async (current: string, knowledge: CardSelection) => {
@@ -171,6 +176,12 @@ export async function runPageTurn(o: {
       if (hitLengthLimit(e) && !modelSignal.aborted) return null;
       throw failure;
     }
+    if (answer.mode === "answer") {
+      const reply = answer.reply.trim();
+      await log("edit", started, answer.usage, reply ? undefined : msg("ai.incomplete"), { mode: "answer" });
+      if (!reply) throw new Stop({ status: "failed", message: msg("ai.incomplete") });
+      return { kind: "answer" as const, reply, replyLang: answer.replyLang };
+    }
     if (answer.mode === "rewrite" || (!answer.edits.length && !findSlots(current).some((s) => s.kind === "gen"))) {
       await log("edit", started, answer.usage, undefined, { mode: "rewrite" });
       return null;
@@ -181,7 +192,7 @@ export async function runPageTurn(o: {
     if (!html) return null;
     // a change to a part of the page names a language only by changing the one the document had
     const lang = htmlLang(html);
-    return { html, reply: answer.reply, replyLang: answer.replyLang, lang: lang === htmlLang(current) ? null : lang };
+    return { kind: "patch" as const, html, reply: answer.reply, replyLang: answer.replyLang, lang: lang === htmlLang(current) ? null : lang };
   };
 
   // Strict: a turn already running for this same user (another tab, a double submit) also keeps this one out.
@@ -201,6 +212,21 @@ export async function runPageTurn(o: {
     const current = await io.current(deck.id);
     const knowledge = selectCards(await io.cards(deck.orgId), { message, context: [deck.title, current?.html ?? "", ...prepared.files.map((a) => a.text)].join("\n"), cited: [] });
     const patch = current && await patched(current.html, knowledge);
+    if (patch?.kind === "answer") {
+      stopIfAborted();
+      if (!o.lockToken && !(await io.acquire(deck.id, userId, { renew: true }))) return await busy();
+      o.onEvent({ type: "saving" });
+      try {
+        await io.reply({ deckId: deck.id, slideIndex: null, reply: patch.reply, userId, lockToken: o.lockToken });
+      } catch (e) {
+        if (e instanceof TurnAborted) return { status: "aborted" };
+        const reason = describeSaveError(e, { deck: deck.id });
+        await log("save", Date.now(), undefined, reason);
+        return { status: "failed", message: reason };
+      }
+      o.onEvent({ type: "reply", text: patch.reply });
+      return { status: "replied", reply: patch.reply };
+    }
     const result = current === null
       ? await written("draft", io.draft({ message, reply: replyContext, author, attachments, knowledge, signal: modelSignal }))
       : patch ?? await written("rewrite", io.rewrite({ html: current.html, message, reply: replyContext, author, attachments, knowledge, signal: modelSignal }));

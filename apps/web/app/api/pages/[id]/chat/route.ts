@@ -95,6 +95,7 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
         attachments: pageAttachments(sources),
       });
       if (turn.status === "saved") send({ type: "done", notices: turn.notices, versionId: turn.versionId, receipt: turn.receipt });
+      else if (turn.status === "replied") send({ type: "answered" });
       else if (turn.status === "aborted") send({ type: "stopped" });
       else send({ type: "error", message: turn.message });
     } finally {
