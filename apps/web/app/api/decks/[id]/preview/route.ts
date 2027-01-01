@@ -16,6 +16,8 @@ import { getLang } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
 
+const PREVIEW_DOC_TTL = 60 * 60_000;
+
 /**
  * Preview of the current draft (or one of its translations, `?lang=`) as the reader would see it, without tracking.
  * Slides need view level and render with their numbers; `?download=1` returns the file (download level), with the source
@@ -30,8 +32,8 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   if (deck.kind === "page") {
     try { await requireLevel(m.user.id, m.org.id, deck, "view"); } catch { return NextResponse.json({ error: "not found" }, { status: 404 }); }
     if (!deck.currentVersionId) return NextResponse.json({ error: "no content" }, { status: 404 });
-    const src = await pageDocUrl(deck.currentVersionId, true, 60 * 60_000, undefined, await getLang());
-    return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": "private, no-store" } });
+    const src = await pageDocUrl(deck.currentVersionId, true, PREVIEW_DOC_TTL, undefined, await getLang());
+    return framingPage(frameWrapper({ title: deck.title, lang: deck.lang, src, ttlMs: PREVIEW_DOC_TTL }), wrapperCsp(new URL(appUrl("")).origin), { headers: { "cache-control": "private, no-store" } });
   }
 
   const access = await accessFor(m.user.id, m.org.id, deck);

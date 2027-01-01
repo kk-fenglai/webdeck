@@ -16,16 +16,15 @@ const g1 = card({ id: "g1", kind: "page", updatedAt: at(4), departmentId: "sales
 const all = [s1, r1, s2, r2, g1];
 const ids = (cs: ProjectCard[]) => cs.map((c) => c.id);
 
-test("recent lists everything, newest first", () => assert.deepEqual(ids(selectProjects(all, "recent", "me", {})), ["s1", "r1", "s2", "r2", "g1"]));
-test("mine lists only my projects", () => assert.deepEqual(ids(selectProjects(all, "mine", "me", {})), ["s1", "r1", "g1"]));
-test("shared lists others' projects", () => assert.deepEqual(ids(selectProjects(all, "shared", "me", {})), ["s2", "r2"]));
+test("mine lists only my projects, newest first", () => assert.deepEqual(ids(selectProjects(all, "mine", "me", {})), ["s1", "r1", "g1"]));
+test("shared lists others' projects, newest first", () => assert.deepEqual(ids(selectProjects(all, "shared", "me", {})), ["s2", "r2"]));
 test("kind filter", () => {
-  assert.deepEqual(ids(selectProjects(all, "recent", "me", { kind: "slides" })), ["s1", "r1", "s2", "r2"]);
-  assert.deepEqual(ids(selectProjects(all, "recent", "me", { kind: "page" })), ["g1"]);
+  assert.deepEqual(ids(selectProjects(all, "mine", "me", { kind: "slides" })), ["s1", "r1"]);
+  assert.deepEqual(ids(selectProjects(all, "mine", "me", { kind: "page" })), ["g1"]);
 });
 test("department and period filters keep only work filed there", () => {
-  assert.deepEqual(ids(selectProjects(all, "recent", "me", { departmentId: "sales" })), ["r1", "g1"]);
-  assert.deepEqual(ids(selectProjects(all, "recent", "me", { period: "2026-11" })), ["r2"]);
+  assert.deepEqual(ids(selectProjects(all, "mine", "me", { departmentId: "sales" })), ["r1", "g1"]);
+  assert.deepEqual(ids(selectProjects(all, "shared", "me", { period: "2026-11" })), ["r2"]);
 });
 test("subtitle: filed work shows department, period and submission; the rest shows its link", () => {
   const t = makeT("zh");
@@ -44,7 +43,10 @@ test("labels", () => {
   assert.equal(projectKindLabel(g1), "自由页面");
 });
 test("query parsing", () => {
-  assert.deepEqual(parseProjectQuery({ type: "slides", department: "sales" }), { view: "recent", filter: { kind: "slides", departmentId: "sales" } });
-  assert.deepEqual(parseProjectQuery({ type: "page" }).filter, { kind: "page" });
-  assert.deepEqual(parseProjectQuery({ view: "bogus" }).view, "recent");
+  assert.deepEqual(parseProjectQuery({}), { mode: "new" });
+  assert.deepEqual(parseProjectQuery({ view: "mine", type: "slides", department: "sales" }), { mode: "list", view: "mine", filter: { kind: "slides", departmentId: "sales" } });
+  assert.deepEqual(parseProjectQuery({ view: "shared", type: "page" }), { mode: "list", view: "shared", filter: { kind: "page" } });
+  assert.deepEqual(parseProjectQuery({ type: "slides", department: "sales" }), { mode: "redirect", to: "/home?view=mine&type=slides&department=sales" });
+  assert.deepEqual(parseProjectQuery({ view: "recent" }), { mode: "redirect", to: "/home?view=mine" });
+  assert.deepEqual(parseProjectQuery({ view: "bogus" }), { mode: "new" });
 });

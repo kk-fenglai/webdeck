@@ -1,6 +1,6 @@
 import { and, count, desc, eq, inArray } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { decks, departments, members, publications, users, visits } from "@/lib/db/schema";
+import { deckActivity, decks, departments, members, publications, users, visits } from "@/lib/db/schema";
 import { reachFor } from "@/lib/slides/permissions";
 import type { Membership } from "@/lib/tenant";
 import type { ProjectCard } from "@/lib/projects";
@@ -18,14 +18,25 @@ export async function loadProjects(m: Membership): Promise<ProjectCard[]> {
     .leftJoin(departments, eq(departments.id, decks.departmentId)).leftJoin(publications, eq(publications.deckId, decks.id))
     .where(eq(decks.orgId, m.org.id)).orderBy(desc(decks.updatedAt));
   const reached = await reachFor(m.user.id, m.org.id, rows);
-  return rows.filter((r) => reached.has(r.id)).map((r): ProjectCard => ({
-    id: r.id, kind: r.kind, title: r.title, theme: r.theme, lang: r.lang,
-    updatedAt: r.updatedAt, ownerId: r.ownerId,
-    // The team list shows colleagues the address of everyone in it, and of nobody who has left.
-    ownerName: r.owner?.trim() || (r.ownerIn && r.ownerEmail) || "", ownerLeft: !r.ownerIn, why: reached.get(r.id)!.why,
-    departmentId: r.departmentId, department: r.department, period: r.period, submitted: Boolean(r.submittedAt),
-    published: Boolean(r.pub && !r.revokedAt), opens: 0,
-  }));
+  const visible = rows.filter((r) => reached.has(r.id));
+  const ids = visible.map((r) => r.id);
+  const activityRows = ids.length
+    ? await db.select({ deckId: deckActivity.deckId, lastOpenedAt: deckActivity.lastOpenedAt, lastEditedAt: deckActivity.lastEditedAt })
+        .from(deckActivity).where(and(eq(deckActivity.userId, m.user.id), inArray(deckActivity.deckId, ids)))
+    : [];
+  const activity = new Map(activityRows.map((a) => [a.deckId, a]));
+  return visible.map((r): ProjectCard => {
+    const act = activity.get(r.id);
+    return {
+      id: r.id, kind: r.kind, title: r.title, theme: r.theme, lang: r.lang,
+      updatedAt: r.updatedAt, lastOpenedAt: act?.lastOpenedAt ?? null, lastEditedAt: act?.lastEditedAt ?? null,
+      ownerId: r.ownerId,
+      // The team list shows colleagues the address of everyone in it, and of nobody who has left.
+      ownerName: r.owner?.trim() || (r.ownerIn && r.ownerEmail) || "", ownerLeft: !r.ownerIn, why: reached.get(r.id)!.why,
+      departmentId: r.departmentId, department: r.department, period: r.period, submitted: Boolean(r.submittedAt),
+      published: Boolean(r.pub && !r.revokedAt), opens: 0,
+    };
+  });
 }
 
 /** Fills the open counts of the published projects among the cards about to be shown. */

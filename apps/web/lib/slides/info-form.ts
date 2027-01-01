@@ -6,6 +6,7 @@ import { UserError } from "@/lib/errors";
 import type { Edits, Fields, FormSaved } from "@/lib/form-edits";
 import { msg } from "@/lib/i18n/errors";
 import { nameByPerson } from "@/lib/project-name";
+import { recordEdit } from "@/lib/project-activity";
 import { projectHref } from "@/lib/projects";
 import { isEdits, saveForm, toWrite } from "@/lib/save-form";
 import { forgetInternal } from "@/lib/slides/internal-choice";
@@ -45,6 +46,7 @@ export async function saveInfo(m: Membership, deck: Deck, edits: Edits, fieldsOf
     return fieldsOf(now);
   });
   if (saved.ok) {
+    await recordEdit(m.user.id, deck.id);
     revalidatePath(projectHref(deck));
     revalidatePath("/home");
   }

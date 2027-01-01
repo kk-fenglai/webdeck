@@ -13,6 +13,7 @@ import { MAX_MESSAGE } from "@/lib/slides/run-turn";
 import { pageAttachments, readOf } from "@/lib/slides/source-text";
 import { loadSources } from "@/lib/slides/store";
 import { markFailedTurns } from "@/lib/slides/studio";
+import { completedTurns } from "@/lib/slides/turn";
 import { busyMessage, lockHolderName, releaseLock, takeLock } from "@/lib/pages/lock";
 import { runPageTurn } from "@/lib/pages/run-page-turn";
 import { watchTurnStop } from "@/lib/pages/turn-stop";
@@ -91,10 +92,11 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ id: string
     try {
       send({ type: "turn", messageId: userMessage.id, token: lockToken.toISOString() });
       const turn = await runPageTurn({
-        deck, userId: m.user.id, message, turnId: userMessage.id, replyContext: { earlier: stored.filter((s) => s.role === "user").map((s) => s.content), uiLang }, author: authorOf(m.org), signal: watch.signal, onEvent: send, lockHeld: true, lockToken, read: readOf(sources),
+        deck, userId: m.user.id, message, turnId: userMessage.id, replyContext: { earlier: stored.filter((s) => s.role === "user").map((s) => s.content), uiLang }, history: completedTurns(stored, 3), author: authorOf(m.org), signal: watch.signal, onEvent: send, lockHeld: true, lockToken, read: readOf(sources),
         attachments: pageAttachments(sources),
       });
       if (turn.status === "saved") send({ type: "done", notices: turn.notices, versionId: turn.versionId, receipt: turn.receipt });
+      else if (turn.status === "replied") send({ type: "answered" });
       else if (turn.status === "aborted") send({ type: "stopped" });
       else send({ type: "error", message: turn.message });
     } finally {
