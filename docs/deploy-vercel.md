@@ -360,6 +360,21 @@ update users set plan = 'paid' where email = 'customer@example.com';
 
 这两个按钮只在 `NEXT_PUBLIC_APP_URL` 写的那个网址上出现。别的网址（预览、`vercel.app`）没有在两家登记过，对方不会放行。
 
+## 打开站长后台
+
+站长后台路径是 `/site-admin`（只读），默认关闭：未配置 `SITE_ADMIN_EMAILS` 时，所有人访问页面和 `/api/site-admin/*` 接口都会收到 `404`。
+
+1. 在 Vercel 的 Settings → Environment Variables 填 `SITE_ADMIN_EMAILS`，值为允许进入的站长邮箱（多个邮箱用英文逗号分隔，不区分大小写）。填完后重新部署生效。
+2. **站长账号必须先完成邮箱验证**（`users.email_verified` 不为空）。未验证邮箱即使写在 `SITE_ADMIN_EMAILS` 里，访问 `/site-admin` 也会一律返回 `404` 且无法发验证码。
+   - **如何验证**：用该邮箱通过「邮件登录链接」登录一次，或用同邮箱的 Google 账号登录一次，系统会自动写入 `email_verified`。
+   - **如何确认**：在 Neon 的 SQL Editor 运行以下只读查询，确认 `email_verified` 有时间值：
+
+     ```sql
+     select email, email_verified from users where email = 'admin@example.com';
+     ```
+
+3. 登录后访问 `/site-admin`，输入发送到站长邮箱的 6 位一次性验证码（10 分钟有效，错 5 次立即作废）。验证通过后本登录会话内 2 小时有效；退出 Allpage 登录、改密码或点击「退出验证」后都会立即失效。
+
 ## 检查清单
 
 第一次上线前走一遍。用预览部署来走的话，先照上面的「预览部署和数据库」给 Preview 填单独的测试库并让它迁移，再手动部署那个分支：

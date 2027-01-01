@@ -45,4 +45,9 @@ export const SITE_ADMIN: Record<string, string> = {
   "按用户": "By user",
   "日期": "Date",
   "条": "runs",
+  "人工调账": "Manual adjustments",
+  "人工调账记录": "Manual adjustments",
+  "原因": "Reason",
+  "已退回": "Refunded",
+  "仅显示最新 50 位用户，请搜索查看更多": "Showing the latest 50 users. Use search to find more.",
 };

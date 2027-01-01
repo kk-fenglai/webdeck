@@ -1,15 +1,15 @@
 import { createHash, createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { cookies } from "next/headers";
-import { eq, lt, lte, or, sql } from "drizzle-orm";
+import { and, eq, lt, lte, or, sql } from "drizzle-orm";
 import { clientIp } from "@/lib/client-ip";
 import { keyedHash } from "@/lib/crypto";
-import { db } from "@/lib/db";
+import { db, withTransaction } from "@/lib/db";
 import { rateLimits, verificationTokens } from "@/lib/db/schema";
 import { sendEmail } from "@/lib/email";
 import { filled } from "@/lib/env";
 import { logFailure } from "@/lib/errors";
 import { mailHtml } from "@/lib/markup";
-import { currentUser } from "@/lib/tenant";
+import { currentUserSession } from "@/lib/tenant";
 
 export const SITE_ADMIN_COOKIE = "site_admin_2fa";
 export const OTP_TTL_MS = 10 * 60_000;
@@ -25,6 +25,7 @@ export type SiteAdminUser = {
   email: string;
   name: string | null;
   sessionVersion: number;
+  loginId: string;
 };
 
 export function siteAdminEmails(): Set<string> {
@@ -44,11 +45,13 @@ export function isSiteAdminEmail(email: string | null | undefined): boolean {
   return allow.has(email.trim().toLowerCase());
 }
 
-/** Re-verifies Auth.js session, DB user + sessionVersion, and SITE_ADMIN_EMAILS on every call. */
+/** Re-verifies Auth.js session, DB user + emailVerified + sessionVersion, and SITE_ADMIN_EMAILS on every call. */
 export async function currentSiteAdminUser(): Promise<SiteAdminUser | null> {
-  const u = await currentUser();
-  if (!u || !u.email || !isSiteAdminEmail(u.email)) return null;
-  return { id: u.id, email: u.email, name: u.name, sessionVersion: u.sessionVersion ?? 0 };
+  const current = await currentUserSession();
+  if (!current) return null;
+  const { user: u, loginId } = current;
+  if (!u.email || !u.emailVerified || !loginId || !isSiteAdminEmail(u.email)) return null;
+  return { id: u.id, email: u.email, name: u.name, sessionVersion: u.sessionVersion ?? 0, loginId };
 }
 
 function authSecret(): string | null {
@@ -63,11 +66,12 @@ function otpIdentifier(userId: string): string {
   return `site-admin-otp:${userId}`;
 }
 
-export function signSiteAdminCookie(userId: string, sessionVersion: number, now = new Date()): string {
+export function signSiteAdminCookie(userId: string, sessionVersion: number, loginId: string, now = new Date()): string {
   const secret = authSecret();
   if (!secret) throw new Error("AUTH_SECRET is required");
+  if (!loginId) throw new Error("loginId is required");
   const payload = Buffer.from(
-    JSON.stringify({ uid: userId, sv: sessionVersion, exp: now.getTime() + SESSION_TTL_MS }),
+    JSON.stringify({ uid: userId, sv: sessionVersion, lid: loginId, exp: now.getTime() + SESSION_TTL_MS }),
     "utf8",
   ).toString("base64url");
   const sig = createHmac("sha256", secret).update(`site-admin-2fa:${payload}`).digest("hex");
@@ -78,10 +82,11 @@ export function verifySiteAdminCookie(
   value: string | undefined | null,
   userId: string,
   sessionVersion: number,
+  loginId: string,
   now = new Date(),
 ): boolean {
   const secret = authSecret();
-  if (!secret || !value) return false;
+  if (!secret || !value || !loginId) return false;
   const dot = value.indexOf(".");
   if (dot <= 0) return false;
   const payload = value.slice(0, dot);
@@ -95,11 +100,14 @@ export function verifySiteAdminCookie(
     const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
       uid?: unknown;
       sv?: unknown;
+      lid?: unknown;
       exp?: unknown;
     };
     return (
       parsed.uid === userId &&
       parsed.sv === sessionVersion &&
+      typeof parsed.lid === "string" &&
+      parsed.lid === loginId &&
       typeof parsed.exp === "number" &&
       parsed.exp > now.getTime()
     );
@@ -108,9 +116,9 @@ export function verifySiteAdminCookie(
   }
 }
 
-export async function hasSiteAdmin2FA(user: Pick<SiteAdminUser, "id" | "sessionVersion">): Promise<boolean> {
+export async function hasSiteAdmin2FA(user: Pick<SiteAdminUser, "id" | "sessionVersion" | "loginId">): Promise<boolean> {
   const value = (await cookies()).get(SITE_ADMIN_COOKIE)?.value;
-  return verifySiteAdminCookie(value, user.id, user.sessionVersion);
+  return verifySiteAdminCookie(value, user.id, user.sessionVersion, user.loginId);
 }
 
 export function siteAdminCookieOptions(headers?: Headers) {
@@ -225,8 +233,10 @@ export async function sendSiteAdminOtp(
 
   const identifier = otpIdentifier(user.id);
   const expires = new Date(now.getTime() + OTP_TTL_MS);
-  await db.delete(verificationTokens).where(eq(verificationTokens.identifier, identifier));
-  await db.insert(verificationTokens).values({ identifier, token: hash, expires });
+  await withTransaction(async (tx) => {
+    await tx.delete(verificationTokens).where(eq(verificationTokens.identifier, identifier));
+    await tx.insert(verificationTokens).values({ identifier, token: hash, expires });
+  });
   return { ok: true };
 }
 
@@ -236,46 +246,60 @@ export type VerifyOtpResult =
   | { ok: false; reason: "wrong"; remaining: number };
 
 export async function verifySiteAdminOtp(
-  user: Pick<SiteAdminUser, "id" | "email" | "sessionVersion">,
+  user: Pick<SiteAdminUser, "id" | "email" | "sessionVersion" | "loginId">,
   rawCode: string,
   now = new Date(),
 ): Promise<VerifyOtpResult> {
   const identifier = otpIdentifier(user.id);
-  const [row] = await db.select().from(verificationTokens).where(eq(verificationTokens.identifier, identifier)).limit(1);
-  if (!row) return { ok: false, reason: "expired" };
-  if (row.expires.getTime() <= now.getTime()) {
-    await db.delete(verificationTokens).where(eq(verificationTokens.identifier, identifier));
-    return { ok: false, reason: "expired" };
-  }
-
-  const failKey = await keyedHash(JSON.stringify(["site-admin-otp-fails", user.id, row.token]));
   const submitted = rawCode.trim();
   const submittedHash = sha256Hex(submitted);
-  const a = Buffer.from(submittedHash, "hex");
-  const b = Buffer.from(row.token, "hex");
-  const matched = /^\d{6}$/.test(submitted) && a.length === b.length && timingSafeEqual(a, b);
+  const isSixDigits = /^\d{6}$/.test(submitted);
 
-  if (matched) {
-    await db.delete(verificationTokens).where(eq(verificationTokens.identifier, identifier));
-    await db.delete(rateLimits).where(eq(rateLimits.key, failKey));
-    return { ok: true, cookieValue: signSiteAdminCookie(user.id, user.sessionVersion, now) };
-  }
+  return withTransaction(async (tx) => {
+    const [row] = await tx
+      .select()
+      .from(verificationTokens)
+      .where(eq(verificationTokens.identifier, identifier))
+      .for("update")
+      .limit(1);
 
-  const [failRow] = await db
-    .insert(rateLimits)
-    .values({ key: failKey, windowStart: now, count: 1 })
-    .onConflictDoUpdate({
-      target: rateLimits.key,
-      set: { count: sql`${rateLimits.count} + 1` },
-    })
-    .returning();
+    if (!row) return { ok: false, reason: "expired" };
+    if (row.expires.getTime() <= now.getTime()) {
+      await tx.delete(verificationTokens).where(eq(verificationTokens.identifier, identifier));
+      return { ok: false, reason: "expired" };
+    }
 
-  const count = failRow?.count ?? OTP_MAX_WRONG;
-  if (count >= OTP_MAX_WRONG) {
-    await db.delete(verificationTokens).where(eq(verificationTokens.identifier, identifier));
-    await db.delete(rateLimits).where(eq(rateLimits.key, failKey));
-    return { ok: false, reason: "invalidated" };
-  }
+    const failKey = await keyedHash(JSON.stringify(["site-admin-otp-fails", user.id, row.token]));
+    const a = Buffer.from(submittedHash, "hex");
+    const b = Buffer.from(row.token, "hex");
+    const matched = isSixDigits && a.length === b.length && timingSafeEqual(a, b);
 
-  return { ok: false, reason: "wrong", remaining: OTP_MAX_WRONG - count };
+    if (matched) {
+      const deleted = await tx
+        .delete(verificationTokens)
+        .where(and(eq(verificationTokens.identifier, identifier), eq(verificationTokens.token, row.token)))
+        .returning({ identifier: verificationTokens.identifier });
+      await tx.delete(rateLimits).where(eq(rateLimits.key, failKey));
+      if (deleted.length !== 1) return { ok: false, reason: "expired" };
+      return { ok: true, cookieValue: signSiteAdminCookie(user.id, user.sessionVersion, user.loginId, now) };
+    }
+
+    const [failRow] = await tx
+      .insert(rateLimits)
+      .values({ key: failKey, windowStart: now, count: 1 })
+      .onConflictDoUpdate({
+        target: rateLimits.key,
+        set: { count: sql`${rateLimits.count} + 1` },
+      })
+      .returning();
+
+    const count = failRow?.count ?? OTP_MAX_WRONG;
+    if (count >= OTP_MAX_WRONG) {
+      await tx.delete(verificationTokens).where(eq(verificationTokens.identifier, identifier));
+      await tx.delete(rateLimits).where(eq(rateLimits.key, failKey));
+      return { ok: false, reason: "invalidated" };
+    }
+
+    return { ok: false, reason: "wrong", remaining: OTP_MAX_WRONG - count };
+  });
 }

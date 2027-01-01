@@ -56,7 +56,10 @@ export default async function SiteAdminUserDetailPage({ params }: { params: Prom
               <tbody className="divide-y divide-line">
                 {recentCharges.map((row) => (
                   <tr key={row.id}>
-                    <td className="whitespace-nowrap py-3 pr-4 text-muted">{fmtDate(row.createdAt)}</td>
+                    <td className="whitespace-nowrap py-3 pr-4 text-muted">
+                      {fmtDate(row.createdAt)}
+                      {row.refunded && <span className="pill ml-2">{t("已退回")}</span>}
+                    </td>
                     <td className="whitespace-nowrap py-3 pr-4 text-right tabular-nums">{dollars(row.micros, 4)}</td>
                     <td className="whitespace-nowrap py-3 text-right tabular-nums">{dollars(row.balanceAfter, 4)}</td>
                   </tr>

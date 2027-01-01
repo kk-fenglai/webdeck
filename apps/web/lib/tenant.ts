@@ -11,13 +11,17 @@ import { errorQuery, msg } from "@/lib/i18n/errors";
 
 export type { Membership, Project };
 
-/** Current signed-in user, or null: also when the password was changed since this device signed in. The one place that decides it. */
-export const currentUser = cache(async () => {
+/** Current signed-in user and this sign-in's unique loginId, or null: also when the password was changed since this device signed in. */
+export const currentUserSession = cache(async () => {
   const session = await auth();
   if (!session?.user?.id) return null;
   const [u] = await db.select().from(users).where(eq(users.id, session.user.id)).limit(1);
-  return u && (u.sessionVersion ?? 0) === session.sessionVersion ? u : null;
+  if (!u || (u.sessionVersion ?? 0) !== session.sessionVersion) return null;
+  return { user: u, loginId: typeof session.loginId === "string" ? session.loginId : "" };
 });
+
+/** Current signed-in user, or null: also when the password was changed since this device signed in. The one place that decides it. */
+export const currentUser = cache(async () => (await currentUserSession())?.user ?? null);
 
 const spaceUser = (u: typeof users.$inferSelect): SpaceUser => ({ id: u.id, email: u.email!, name: u.name });
 

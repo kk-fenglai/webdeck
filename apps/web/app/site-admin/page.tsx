@@ -73,7 +73,7 @@ async function UsersSection({
   t: (s: string) => string;
   fmtDate: (d: Date | string | null | undefined, withTime?: boolean) => string;
 }) {
-  const rows = await searchSiteAdminUsers(q);
+  const { users: rows, hasMore } = await searchSiteAdminUsers(q);
   return (
     <div className="space-y-6">
       <form method="GET" action="/site-admin" className="flex flex-wrap gap-2">
@@ -90,6 +90,10 @@ async function UsersSection({
           {t("搜索")}
         </button>
       </form>
+
+      {hasMore && (
+        <p className="text-[13px] text-muted">{t("仅显示最新 50 位用户，请搜索查看更多")}</p>
+      )}
 
       {rows.length === 0 ? (
         <p className="text-[14px] text-muted">{t("暂无数据")}</p>
@@ -146,6 +150,10 @@ async function BillingSection({
         <Stat value={data.summary.negativeBalanceUsers.toLocaleString("en-US")} label={t("负余额用户")} />
         <Stat value={dollars(data.summary.totalTopupMicros)} label={t("充值总额")} />
         <Stat value={dollars(data.summary.totalRefundMicros)} label={t("退款总额")} />
+        <Stat
+          value={`${data.summary.totalManualAdjustmentMicros > 0 ? "+" : ""}${dollars(data.summary.totalManualAdjustmentMicros)}`}
+          label={t("人工调账")}
+        />
       </div>
 
       <section className="space-y-3">
@@ -206,7 +214,49 @@ async function BillingSection({
                         {row.email ?? row.userId}
                       </Link>
                     </td>
-                    <td className="whitespace-nowrap py-3 pr-4 text-right tabular-nums">+{dollars(row.micros, 4)}</td>
+                    <td className="whitespace-nowrap py-3 pr-4 text-right tabular-nums">
+                      {row.micros > 0 ? "+" : ""}
+                      {dollars(row.micros, 4)}
+                    </td>
+                    <td className="whitespace-nowrap py-3 text-right tabular-nums">{dollars(row.balanceAfter, 4)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-3">
+        <h2 className="text-[16px] font-semibold text-text">{t("人工调账记录")}</h2>
+        {data.manualAdjustments.length === 0 ? (
+          <p className="text-[14px] text-muted">{t("暂无数据")}</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-[14px]">
+              <thead>
+                <tr className="border-b border-line text-[13px] text-muted">
+                  <th className="py-2 pr-4 font-normal">{t("时间")}</th>
+                  <th className="py-2 pr-4 font-normal">{t("用户@siteadmin")}</th>
+                  <th className="py-2 pr-4 font-normal">{t("原因")}</th>
+                  <th className="py-2 pr-4 text-right font-normal">{t("金额")}</th>
+                  <th className="py-2 text-right font-normal">{t("余额")}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {data.manualAdjustments.map((row) => (
+                  <tr key={row.id} className="align-top">
+                    <td className="whitespace-nowrap py-3 pr-4 text-muted">{fmtDate(row.createdAt)}</td>
+                    <td className="py-3 pr-4">
+                      <Link href={`/site-admin/users/${row.userId}`} className="link wrap-anywhere">
+                        {row.email ?? row.userId}
+                      </Link>
+                    </td>
+                    <td className="py-3 pr-4 text-muted">{row.reason}</td>
+                    <td className="whitespace-nowrap py-3 pr-4 text-right tabular-nums">
+                      {row.micros > 0 ? "+" : ""}
+                      {dollars(row.micros, 4)}
+                    </td>
                     <td className="whitespace-nowrap py-3 text-right tabular-nums">{dollars(row.balanceAfter, 4)}</td>
                   </tr>
                 ))}

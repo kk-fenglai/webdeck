@@ -26,6 +26,7 @@ export type SiteAdminUserCharge = {
   micros: number;
   balanceAfter: number;
   reason: string;
+  refunded: boolean;
   createdAt: Date;
 };
 
@@ -53,9 +54,11 @@ export type SiteAdminBilling = {
     negativeBalanceUsers: number;
     totalTopupMicros: number;
     totalRefundMicros: number;
+    totalManualAdjustmentMicros: number;
   };
   topups: SiteAdminBillingEntry[];
   refunds: SiteAdminBillingEntry[];
+  manualAdjustments: SiteAdminBillingEntry[];
 };
 
 export type SiteAdminAiCostDay = {
@@ -107,7 +110,7 @@ export async function getSiteAdminOverview(now = new Date()): Promise<SiteAdminO
     db
       .select({
         totalTopupMicros: sql<number>`coalesce(sum(case when ${ledger.kind} = 'topup' then ${ledger.micros} else 0 end), 0)::bigint`,
-        totalChargeMicros: sql<number>`coalesce(sum(case when ${ledger.kind} = 'charge' then abs(${ledger.micros}) else 0 end), 0)::bigint`,
+        totalChargeMicros: sql<number>`coalesce(sum(case when ${ledger.kind} in ('charge', 'refund') then -${ledger.micros} else 0 end), 0)::bigint`,
       })
       .from(ledger),
   ]);
@@ -121,12 +124,15 @@ export async function getSiteAdminOverview(now = new Date()): Promise<SiteAdminO
   };
 }
 
-export async function searchSiteAdminUsers(query = "", limit = 50): Promise<SiteAdminUserSummary[]> {
+export async function searchSiteAdminUsers(
+  query = "",
+  limit = 50,
+): Promise<{ users: SiteAdminUserSummary[]; hasMore: boolean }> {
   const q = query.trim();
   const capped = Math.max(1, Math.min(100, limit));
   const pattern = q ? `%${escapeLike(q)}%` : null;
 
-  const userRows = await db
+  const fetchedRows = await db
     .select({
       id: users.id,
       email: users.email,
@@ -139,9 +145,11 @@ export async function searchSiteAdminUsers(query = "", limit = 50): Promise<Site
     .leftJoin(balances, eq(balances.userId, users.id))
     .where(pattern ? or(ilike(users.email, pattern), ilike(users.name, pattern)) : undefined)
     .orderBy(desc(users.createdAt))
-    .limit(capped);
+    .limit(capped + 1);
 
-  if (userRows.length === 0) return [];
+  const hasMore = fetchedRows.length > capped;
+  const userRows = hasMore ? fetchedRows.slice(0, capped) : fetchedRows;
+  if (userRows.length === 0) return { users: [], hasMore: false };
 
   const ids = userRows.map((u) => u.id);
   const deckCounts = await db
@@ -151,15 +159,18 @@ export async function searchSiteAdminUsers(query = "", limit = 50): Promise<Site
     .groupBy(decks.ownerId);
 
   const countMap = new Map(deckCounts.map((r) => [r.ownerId, Number(r.count)]));
-  return userRows.map((u) => ({
-    id: u.id,
-    email: u.email,
-    name: u.name,
-    plan: u.plan,
-    createdAt: u.createdAt,
-    balanceMicros: Number(u.balanceMicros ?? 0),
-    deckCount: countMap.get(u.id) ?? 0,
-  }));
+  return {
+    users: userRows.map((u) => ({
+      id: u.id,
+      email: u.email,
+      name: u.name,
+      plan: u.plan,
+      createdAt: u.createdAt,
+      balanceMicros: Number(u.balanceMicros ?? 0),
+      deckCount: countMap.get(u.id) ?? 0,
+    })),
+    hasMore,
+  };
 }
 
 export async function getSiteAdminUserDetail(userId: string): Promise<SiteAdminUserDetail | null> {
@@ -189,6 +200,7 @@ export async function getSiteAdminUserDetail(userId: string): Promise<SiteAdminU
             micros: ledger.micros,
             balanceAfter: ledger.balanceAfter,
             reason: ledger.reason,
+            ref: ledger.ref,
             createdAt: ledger.createdAt,
           })
           .from(ledger)
@@ -197,6 +209,18 @@ export async function getSiteAdminUserDetail(userId: string): Promise<SiteAdminU
           .limit(50)
       : Promise.resolve([]),
   ]);
+
+  const chargeRefs = recentCharges.map((r) => r.ref).filter((ref): ref is string => Boolean(ref));
+  const refundedRefs = new Set<string>();
+  if (u.balanceId !== null && chargeRefs.length > 0) {
+    const refundedRows = await db
+      .select({ ref: ledger.ref })
+      .from(ledger)
+      .where(and(eq(ledger.balanceId, u.balanceId), eq(ledger.kind, "refund"), inArray(ledger.ref, chargeRefs)));
+    for (const r of refundedRows) {
+      if (r.ref) refundedRefs.add(r.ref);
+    }
+  }
 
   return {
     user: {
@@ -213,6 +237,7 @@ export async function getSiteAdminUserDetail(userId: string): Promise<SiteAdminU
       micros: Number(r.micros),
       balanceAfter: Number(r.balanceAfter),
       reason: r.reason,
+      refunded: Boolean(r.ref && refundedRefs.has(r.ref)),
       createdAt: r.createdAt,
     })),
   };
@@ -221,7 +246,7 @@ export async function getSiteAdminUserDetail(userId: string): Promise<SiteAdminU
 export async function getSiteAdminBilling(limit = 50): Promise<SiteAdminBilling> {
   const capped = Math.max(1, Math.min(100, limit));
 
-  const [balanceStats, ledgerStats, topupRows, refundRows] = await Promise.all([
+  const [balanceStats, ledgerStats, topupRows, refundRows, manualAdjustmentRows] = await Promise.all([
     db
       .select({
         totalBalanceMicros: sql<number>`coalesce(sum(${balances.micros}), 0)::bigint`,
@@ -232,7 +257,8 @@ export async function getSiteAdminBilling(limit = 50): Promise<SiteAdminBilling>
     db
       .select({
         totalTopupMicros: sql<number>`coalesce(sum(case when ${ledger.kind} = 'topup' then ${ledger.micros} else 0 end), 0)::bigint`,
-        totalRefundMicros: sql<number>`coalesce(sum(case when ${ledger.kind} = 'refund' then ${ledger.micros} else 0 end), 0)::bigint`,
+        totalRefundMicros: sql<number>`coalesce(-sum(case when ${ledger.kind} = 'adjustment' and coalesce(${ledger.ref}, '') <> '' then ${ledger.micros} else 0 end), 0)::bigint`,
+        totalManualAdjustmentMicros: sql<number>`coalesce(sum(case when ${ledger.kind} = 'adjustment' and coalesce(${ledger.ref}, '') = '' then ${ledger.micros} else 0 end), 0)::bigint`,
       })
       .from(ledger),
     db
@@ -268,7 +294,25 @@ export async function getSiteAdminBilling(limit = 50): Promise<SiteAdminBilling>
       .from(ledger)
       .innerJoin(balances, eq(balances.id, ledger.balanceId))
       .innerJoin(users, eq(users.id, balances.userId))
-      .where(eq(ledger.kind, "refund"))
+      .where(and(eq(ledger.kind, "adjustment"), sql`coalesce(${ledger.ref}, '') <> ''`))
+      .orderBy(desc(ledger.id))
+      .limit(capped),
+    db
+      .select({
+        id: ledger.id,
+        userId: balances.userId,
+        email: users.email,
+        name: users.name,
+        micros: ledger.micros,
+        balanceAfter: ledger.balanceAfter,
+        reason: ledger.reason,
+        ref: ledger.ref,
+        createdAt: ledger.createdAt,
+      })
+      .from(ledger)
+      .innerJoin(balances, eq(balances.id, ledger.balanceId))
+      .innerJoin(users, eq(users.id, balances.userId))
+      .where(and(eq(ledger.kind, "adjustment"), sql`coalesce(${ledger.ref}, '') = ''`))
       .orderBy(desc(ledger.id))
       .limit(capped),
   ]);
@@ -292,9 +336,11 @@ export async function getSiteAdminBilling(limit = 50): Promise<SiteAdminBilling>
       negativeBalanceUsers: Number(balanceStats[0]?.negativeBalanceUsers ?? 0),
       totalTopupMicros: Number(ledgerStats[0]?.totalTopupMicros ?? 0),
       totalRefundMicros: Number(ledgerStats[0]?.totalRefundMicros ?? 0),
+      totalManualAdjustmentMicros: Number(ledgerStats[0]?.totalManualAdjustmentMicros ?? 0),
     },
     topups: topupRows.map(mapRow),
     refunds: refundRows.map(mapRow),
+    manualAdjustments: manualAdjustmentRows.map(mapRow),
   };
 }
 
@@ -319,7 +365,7 @@ export async function getSiteAdminAiCost(timeZone = "UTC", days = 30, now = new 
       })
       .from(ledger)
       .innerJoin(balances, eq(balances.id, ledger.balanceId))
-      .where(and(eq(ledger.kind, "charge"), gte(ledger.createdAt, since))),
+      .where(and(inArray(ledger.kind, ["charge", "refund"]), gte(ledger.createdAt, since))),
   ]);
 
   const byDayMap = new Map<string, SiteAdminAiCostDay>();
@@ -370,7 +416,7 @@ export async function getSiteAdminAiCost(timeZone = "UTC", days = 30, now = new 
   }
 
   for (const c of chargeRows) {
-    const paid = Math.abs(Number(c.micros));
+    const paid = -Number(c.micros);
     const day = dayIn(timeZone, c.createdAt);
     const dRow = ensureDay(day);
     const uRow = ensureUser(c.userId);
