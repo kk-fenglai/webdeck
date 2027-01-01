@@ -12,6 +12,8 @@ const nextConfig: NextConfig = {
     })),
     // A form that is now the window for a new project, which ?new= opens with that kind chosen.
     { source: "/pages/new", destination: "/home?new=page", permanent: false },
+    // Old "Recent" view merged into "My projects".
+    { source: "/recent", destination: "/home?view=mine", permanent: false },
   ],
   // How an AI app finds out where to sign in; the standards fix these addresses.
   rewrites: async () => [
