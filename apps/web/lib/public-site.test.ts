@@ -137,3 +137,22 @@ test("links on a Chinese address stay on Chinese addresses, and elsewhere they a
   assert.deepEqual(["/", "/guides/a", "/login?mode=register"].map((to) => href(to, true)), ["/zh", "/zh/guides/a", "/login?mode=register"]);
   assert.deepEqual(["/", "/guides/a", "/login"].map((to) => href(to, false)), ["/", "/guides/a", "/login"]);
 });
+
+test("llms.txt and home structured data include the four new FAQ entries", () => {
+  const llms = llmsText()!;
+  const newFaqEn = [
+    ["Who can open my link?", "You decide. When you publish, you can set a password or ask for an email first. To make, publish and see who read it, you sign in to your account."],
+    ["Do buyers know their reading is recorded?", "A line at the foot of the page says what is recorded. In slides it is at the end of the scroll and hidden while presenting. On free pages it stays at the bottom of the window."],
+    ["Could cost prices in my spreadsheet end up in the proposal?", "When an Excel or CSV file has columns such as cost or margin, the AI asks before it starts. For a customer, choose to leave them out. Still read it through before you send."],
+    ["Can I write with my own ChatGPT or Claude?", "Yes. Copy the address from your account page into Claude or ChatGPT, sign in to Allpage and agree. Writing this way is free. With a lot of material it may offer to let Allpage write it. That costs money and starts only if you agree."],
+  ];
+  for (const [q, a] of newFaqEn) {
+    assert.ok(llms.includes(`### ${q}`), `llms.txt missing question: ${q}`);
+    assert.ok(llms.includes(a), `llms.txt missing answer: ${a}`);
+  }
+  for (const lang of ["en", "zh"] as const) {
+    const graph = (homeJsonLd(lang) as { "@graph": Array<{ "@type": string; mainEntity?: unknown[] }> })["@graph"];
+    const faqNode = graph.find((n) => n["@type"] === "FAQPage");
+    assert.equal(faqNode?.mainEntity?.length, 8, `expected 8 FAQ entries in ${lang} JSON-LD`);
+  }
+});
