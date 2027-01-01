@@ -28,7 +28,7 @@ async function send(email: string, next: string, asker: "anyone" | "account"): P
   const wait = await countResetMail(email, await headers());
   if (wait) return { wait };
   const token = await newReset(email);
-  const link = appUrl(loginUrl(next, token ? { mode: "reset", token } : { mode: "register" }) as `/${string}`);
+  const link = appUrl(loginUrl(next, token ? { mode: "reset", token } : { mode: "register" }));
   const [title, button, note] = token
     ? [t("点击下面的按钮设置新密码"), t("设置新密码"), asker === "account"
       ? t("链接 {n} 分钟内有效，只能用一次。这封邮件是从已登录你账号的设备上申请的。如果不是你本人操作，说明有人登录了你的账号：用上面的按钮设置密码，其他设备就会全部退出。", { n: RESET_MINUTES })

@@ -93,6 +93,8 @@ export const DECK: Record<string, string> = {
   "已更新，线上是第 {n} 版。": "Updated. The link shows v{n}.",
   "已保存，线上仍是第 {n} 版。": "Saved. The link still shows v{n}.",
   "已发布第 {n} 版。客户手里已打开的页面会在 60 秒内提示刷新。": "Published v{n}. Pages buyers already have open will prompt a refresh within 60 seconds.",
+  "已更新第 {n} 版，链接已过期。": "Updated to v{n}, but the link has expired.",
+  "已保存，链接已过期。": "Saved, but the link has expired.",
   短链接: "Short link",
   复制链接: "Copy link",
   复制邮件内容: "Copy email text",

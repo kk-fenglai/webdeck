@@ -2,7 +2,7 @@
 // picking another day. Goes through the publish dialog itself: what it shows, and what its form saves.
 import { actAs } from "./test-session";
 import { migrated } from "./db/test-db";
-import test, { before } from "node:test";
+import test, { afterEach, before, beforeEach, mock } from "node:test";
 import assert from "node:assert/strict";
 import { eq } from "drizzle-orm";
 import { db } from "./db";
@@ -11,6 +11,10 @@ import type { Edits, Fields, FormSaved } from "./form-edits";
 
 process.env.TZ = "UTC"; // as the server has it
 const SHANGHAI = "Asia/Shanghai", LOS_ANGELES = "America/Los_Angeles";
+const NOW = Date.parse("2026-01-01T00:00:00Z");
+
+beforeEach(() => mock.timers.enable({ apis: ["Date"], now: NOW }));
+afterEach(() => mock.timers.reset());
 
 let panel: typeof import("../app/(studio)/slides/[id]/publish-panel").PublishPanel;
 let pages: typeof import("../app/(admin)/pages/actions");

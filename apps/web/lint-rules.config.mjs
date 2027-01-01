@@ -1,4 +1,4 @@
-// The app's own rules: one way to the server log, one place for a visitor's address, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides, one undo record that knows whose each change is, dates in the viewer's time zone, one name for the product, one answer to who a page is from, one answer to whether the AI can be used. eslint.config.mjs includes them, and `npm run lint:rules` runs them
+// The app's own rules: one way to the server log, one place for a visitor's address, one way to read an uploaded file, one way out to other services, no text squeezed to a strip, one way for made content into a browser, one writer of slides, one of a project's name, one undo record that knows whose each change is, dates in the viewer's time zone, one name for the product, one answer to who a page is from, one answer to whether the AI can be used, links to a studio that sign in first. eslint.config.mjs includes them, and `npm run lint:rules` runs them
 // alone before every build, where nothing in a file can switch them off (--no-inline-config).
 import { dirname, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,8 +12,9 @@ const pdfMessage = "Read PDFs with pdfContent from @/lib/extract/pdf: PDF.js pri
 const oneLog = {
   name: "webdeck/one-log",
   files: ["**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"],
-  // scripts/ run by hand or in a build and print to whoever started them; tests replace console to read it
-  ignores: ["lib/errors.ts", "scripts/**", "**/*.test.ts"],
+  // scripts/ run by hand or in a build and print to whoever started them; tests replace console to read it; what reader.ts
+  // writes to its output goes to the site, which started it, and to no log
+  ignores: ["lib/errors.ts", "lib/extract/reader.ts", "scripts/**", "**/*.test.ts"],
   rules: {
     "no-restricted-globals": ["error", { globals: [{ name: "console", message }], checkGlobalObject: true }],
     "no-restricted-properties": ["error", { object: "process", property: "stdout", message }, { object: "process", property: "stderr", message }],
@@ -26,6 +27,14 @@ const onePdfReader = {
   // scripts/ and tests for the reason above
   ignores: ["lib/extract/pdf.ts", "scripts/**", "**/*.test.ts"],
   rules: { "no-restricted-syntax": ["error", { selector: "Literal[value=/^(unpdf|pdfjs-dist)\\b/]", message: pdfMessage }] },
+};
+
+const oneFileReader = {
+  name: "webdeck/one-file-reader",
+  files: oneLog.files,
+  // the two sides of it; scripts/ and tests for the reason above
+  ignores: ["lib/extract/apart.ts", "lib/extract/reader.ts", "scripts/**", "**/*.test.ts"],
+  rules: { "no-restricted-imports": ["error", { patterns: [{ regex: "(^|/)text$", importNames: ["extractContent", "extractPages"], message: "Read what people upload with readApart from @/lib/extract/apart: it reads each file in a process of its own, within limits, and says why when a file is over one." }] }] },
 };
 
 const GLOBAL_REQUESTS = new Set(["fetch", "WebSocket", "EventSource", "XMLHttpRequest"]);
@@ -127,23 +136,27 @@ const madeContentKeptApart = {
 const writerMessage = "Write a deck's Markdown with writeDraft from @/lib/slides/draft: it names the Markdown that was changed and leaves a draft alone that moved on since. Written any other way, the last to save silently replaces what someone else wrote.";
 const DRAFT_WRITER = "lib/slides/draft.ts";
 const isDecks = (node) => (node?.type === "Identifier" && node.name === "decks") || (node?.type === "MemberExpression" && node.property.name === "decks");
-/** Whether what is written can be read here, and has no Markdown in it. */
-const leavesMarkdown = (node) => {
-  if (node?.type === "ObjectExpression") return node.properties.every((p) => (p.type === "SpreadElement" ? leavesMarkdown(p.argument) : (!p.computed || text(p.key) !== undefined) && (p.key.name ?? text(p.key)) !== "markdown"));
-  if (node?.type === "ConditionalExpression") return leavesMarkdown(node.consequent) && leavesMarkdown(node.alternate);
+/** Whether what is written can be read here, and has no `field` in it. */
+const leavesOut = (field, node) => {
+  if (node?.type === "ObjectExpression") return node.properties.every((p) => (p.type === "SpreadElement" ? leavesOut(field, p.argument) : (!p.computed || text(p.key) !== undefined) && (p.key.name ?? text(p.key)) !== field));
+  if (node?.type === "ConditionalExpression") return leavesOut(field, node.consequent) && leavesOut(field, node.alternate);
   return false;
 };
+const namerMessage = "Name a project with nameByPerson or followOwnTitle from @/lib/project-name: they know whether a person gave the name it has. Written any other way, the AI, a new cover or an earlier version takes that name away.";
+const NAMER = "lib/project-name.ts";
 
 const oneWriter = {
   create(context) {
-    if (relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/") === DRAFT_WRITER) return {};
+    const file = relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/");
+    if (file === DRAFT_WRITER) return {};
     const refuse = (node) => context.report({ node, message: writerMessage });
     const words = (node, value) => { if (/\bupdate\s+(?:only\s+)?(?:"?public"?\.)?"?decks\b/i.test(value)) refuse(node); };
     return {
       "CallExpression[callee.property.name='update']"(node) {
         if (!isDecks(node.arguments[0])) return;
         const set = node.parent.type === "MemberExpression" && node.parent.property.name === "set" && node.parent.parent.type === "CallExpression" ? node.parent.parent : null;
-        if (!set || !leavesMarkdown(set.arguments[0])) refuse(node);
+        if (!set || !leavesOut("markdown", set.arguments[0])) refuse(node);
+        else if (file !== NAMER && !leavesOut("title", set.arguments[0])) context.report({ node, message: namerMessage });
       },
       "CallExpression[callee.property.name='onConflictDoUpdate']"(node) {
         for (let at = node.callee.object; at; at = at.callee?.object ?? at.object) if (at.type === "CallExpression" && at.callee.property?.name === "insert" && isDecks(at.arguments[0])) refuse(node);
@@ -306,8 +319,8 @@ const datesInViewersZone = {
 const oneWayOut = {
   name: "webdeck/one-way-out",
   files: oneLog.files,
-  // scripts/ and tests for the reason above; lib/test-turns.ts plays the model for tests, lib/connect/test-app.ts the internet, lib/db/real-postgres.ts makes their database
-  ignores: ["lib/test-turns.ts", "lib/connect/test-app.ts", "lib/db/real-postgres.ts", "scripts/**", "**/*.test.ts"],
+  // scripts/ and tests for the reason above; lib/test-turns.ts plays the model for tests, lib/test-stripe.ts Stripe, lib/connect/test-app.ts the internet, lib/db/real-postgres.ts makes their database
+  ignores: ["lib/test-turns.ts", "lib/test-stripe.ts", "lib/connect/test-app.ts", "lib/db/real-postgres.ts", "scripts/**", "**/*.test.ts"],
   plugins: { webdeck: { rules: { "time-limits": timeLimits } } },
   rules: { "webdeck/time-limits": "error" },
 };
@@ -476,10 +489,88 @@ const senderHasOnePlace = {
   rules: { "webdeck-sender/one-sender": "error" },
 };
 
-export const rules = [oneLog, onePdfReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, undoKnowsWhose, datesInViewersZone, productHasOneName, senderHasOnePlace, aiStateHasOnePlace, visitorsAddressHasOnePlace, wordsStayApart];
+const studioMessage = "Link to a studio from outside the site with studioUrl from @/lib/studio-url: it goes through sign-in. At the studio's own address an owner who is not signed in is taken for a customer, sent to the public page and counted as a visit.";
+const STUDIO_PATH = /^\/(?:slides|pages)(?:\/|$)/;
+const STUDIO_FOLDER = /^(?:slides|pages)$/;
+
+const studioLinks = {
+  create(context) {
+    const { sourceCode } = context;
+    const refuse = (node) => context.report({ node, message: studioMessage });
+    /** Whether `is` holds for a node an expression is put together from; what loginUrl was given is not looked at. */
+    const has = (node, is, seen = new Set()) => {
+      if (!node || seen.has(node)) return false;
+      seen.add(node);
+      if (node.type === "CallExpression" && node.callee.name === "loginUrl") return false;
+      if (is(node)) return true;
+      if (node.type === "Identifier") {
+        let scope = sourceCode.getScope(node);
+        while (scope && !scope.set.has(node.name)) scope = scope.upper;
+        return !!scope?.set.get(node.name).defs.some((d) => d.type === "Variable" && d.node.id.type === "Identifier" && has(d.node.init, is, seen));
+      }
+      const inside = { CallExpression: ["callee", "arguments"], NewExpression: ["arguments"], MemberExpression: ["object"], TemplateLiteral: ["expressions"], BinaryExpression: ["left", "right"], LogicalExpression: ["left", "right"], ConditionalExpression: ["consequent", "alternate"], TSAsExpression: ["expression"], TSNonNullExpression: ["expression"], TSSatisfiesExpression: ["expression"] }[node.type] ?? [];
+      return inside.some((key) => [node[key]].flat().some((n) => has(n, is, seen)));
+    };
+    const isFolder = (node) => STUDIO_FOLDER.test(text(node) ?? "");
+    const isStudio = (node) => (node.type === "CallExpression" && node.callee.name === "projectHref") || STUDIO_PATH.test(text(node) ?? "")
+      || (node.type === "TemplateLiteral" && text(node) === "/" && has(node.expressions[0], isFolder));
+    const isSite = (node) => node.type === "CallExpression" && node.callee.name === "appUrl";
+    return {
+      "CallExpression[callee.name='appUrl']": (node) => { if (has(node.arguments[0], isStudio)) refuse(node); },
+      "NewExpression[callee.name='URL']": (node) => { if (has(node.arguments[1], isSite) && has(node.arguments[0], isStudio)) refuse(node); },
+      // an address put together by hand: the site, then the path
+      TemplateLiteral(node) {
+        if (node.expressions.some((e, i) => STUDIO_PATH.test(node.quasis[i + 1].value.cooked) || (has(e, isSite) && node.expressions.slice(i + 1).some((n) => has(n, isStudio))))) refuse(node);
+      },
+      "BinaryExpression[operator='+']": (node) => { if (STUDIO_PATH.test(text(node.right) ?? "") || (has(node.left, isSite) && has(node.right, isStudio))) refuse(node); },
+    };
+  },
+};
+
+const studioLinksSignIn = {
+  name: "webdeck/studio-links",
+  files: oneLog.files,
+  // scripts/ and tests for the reason above
+  ignores: ["scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-studio": { rules: { "studio-links": studioLinks } } },
+  rules: { "webdeck-studio/studio-links": "error" },
+};
+
+const noSilentCutMessage = "Never silently cut uploaded material: enforce MAX_SOURCE_CHARS only through prepareSources/sourcesText/attachmentsText in @/lib/slides/source-text, and refuse overflow instead of dropping content.";
+const SILENT_CUT_MARKERS = /来源文字过长|后面的内容没有发送|内容过长，已截断/;
+
+const noSilentSourceCut = {
+  create(context) {
+    const file = relative(dirname(fileURLToPath(import.meta.url)), context.filename).replaceAll("\\", "/");
+    const checkText = (node, value) => {
+      if (typeof value === "string" && SILENT_CUT_MARKERS.test(value)) context.report({ node, message: noSilentCutMessage });
+    };
+    return {
+      Literal(node) { checkText(node, node.value); },
+      TemplateElement(node) { checkText(node, node.value.cooked); },
+      Identifier(node) {
+        if (node.name === "SOURCE_TRUNCATED") context.report({ node, message: noSilentCutMessage });
+        if (node.name === "MAX_SOURCE_CHARS" && !["lib/slides/source-text.ts", "lib/connector/limits.ts"].includes(file)) {
+          context.report({ node, message: noSilentCutMessage });
+        }
+      },
+    };
+  },
+};
+
+const sourcesNeverSilentlyCut = {
+  name: "webdeck/no-silent-source-cut",
+  files: oneLog.files,
+  // lib/ai/extract.ts keeps a regex to parse legacy stored sheet text; scripts/ and tests are excluded
+  ignores: ["lint-rules.config.mjs", "lib/ai/extract.ts", "scripts/**", "**/*.test.ts"],
+  plugins: { "webdeck-source-cut": { rules: { "no-silent-source-cut": noSilentSourceCut } } },
+  rules: { "webdeck-source-cut/no-silent-source-cut": "error" },
+};
+
+export const rules = [oneLog, onePdfReader, oneFileReader, oneWayOut, roomForText, madeContentKeptApart, slidesHaveOneWriter, draftsAreKeptFirst, undoKnowsWhose, datesInViewersZone, productHasOneName, senderHasOnePlace, aiStateHasOnePlace, visitorsAddressHasOnePlace, wordsStayApart, studioLinksSignIn, sourcesNeverSilentlyCut];
 
 const lintRules = [
-  { ignores: [".next/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },
+  { ignores: [".next/**", ".reader/**", "out/**", "build/**", "public/**", "next-env.d.ts"] },
   { files: ["**/*.{ts,tsx,mts,cts}"], languageOptions: { parser } },
   ...rules,
 ];

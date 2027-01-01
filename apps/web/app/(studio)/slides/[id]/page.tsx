@@ -1,10 +1,10 @@
-import { notFound } from "next/navigation";
+import { openStudio } from "@/lib/editor-url";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { deckMessages, deckSources, deckTranslations, deckVersions, departments, knowledgeFiles, publicationLangs, publications, users } from "@/lib/db/schema";
-import { receiptsIn, receiptsOfReplies } from "@/lib/charging";
-import { requireProject } from "@/lib/tenant";
-import { accessFor, levelFor } from "@/lib/slides/permissions";
+import { moneyOf, receiptsIn, receiptsOfReplies } from "@/lib/charging";
+import { currentProject } from "@/lib/tenant";
+import { levelFor } from "@/lib/slides/permissions";
 import { can } from "@/lib/slides/permissions-core";
 import { watermarkFor } from "@/lib/slides/watermark";
 import { internalColumnsOf } from "@/lib/slides/internal-choice";
@@ -31,7 +31,7 @@ export const maxDuration = 300; // its actions translate
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const m = await requireProject(id);
+  const m = await currentProject(id);
   // the title is content too: only people who may open the slides see them
   const allowed = m?.deck.kind === "slides" && (await levelFor(m.user.id, m.org.id, m.deck));
   return { title: allowed ? m.deck.title : "Allpage" };
@@ -39,13 +39,10 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 export default async function SlidesPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
-  const m = await requireProject(id);
-  if (!m || m.deck.kind !== "slides") notFound();
+  const { m, access } = await openStudio(id, "slides");
   const { deck } = m;
   const sp = await searchParams;
   const initialQuery = Object.fromEntries(Object.entries(sp).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
-  const access = await accessFor(m.user.id, m.org.id, deck);
-  if (!access.level) notFound();
   const watermark = await watermarkFor(m.user, access);
 
   const [data, messages, linked, versions, [pub], [dept], [owner], lock] = await Promise.all([
@@ -112,6 +109,7 @@ export default async function SlidesPage({ params, searchParams }: { params: Pro
       liveVersion={pub && !closedReason(pub) ? pub.version : null}
       currentVersion={current?.version ?? null}
       publication={canEdit && live ? { url: shareUrl(live.slug), version: live.version, outdated } : null}
+      money={canEdit ? await moneyOf(m.user.id, lock.state === "mine") : null}
       lock={lock}
       slots={canEdit ? {
         publish: <PublishPanel deck={deck} pub={pub ?? null} outdated={outdated} placeholders={slidePlaceholders(deck.markdown, data)} languages={outdatedLangs(translations, deck.markdown, live ? langPages.map((p) => p.lang) : [])} published={initialQuery.published}

@@ -14,6 +14,7 @@ test("pick opens the theme dialog", () => assert.equal(resolveStudioQuery("slide
 test("empty pick opens the theme dialog too", () => assert.equal(resolveStudioQuery("slides", { pick: "" }).dialog, "theme"));
 test("notices from server actions", () => {
   assert.deepEqual(resolveStudioQuery("slides", { tab: "publish", published: "1" }).notice, { key: "已发布" });
+  assert.equal(resolveStudioQuery("slides", { tab: "publish", published: "expired" }).notice, null);
   assert.deepEqual(resolveStudioQuery("slides", { tab: "versions", restored: "3" }).notice, { key: "已回退到第 {n} 版", vars: { n: "3" } });
 });
 test("slides panels and dialogs", () => {

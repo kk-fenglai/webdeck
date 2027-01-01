@@ -12,6 +12,12 @@ globalThis.__webdeck_db = pg as unknown as Db;
 
 export const migrated = () => migrate(pg, { migrationsFolder: fileURLToPath(new URL("../../drizzle", import.meta.url)) });
 
+/**
+ * Ends the database. A test that moves the clock ahead has to: Postgres sets its own timers by that clock, and once the clock is
+ * back, one of them waits for as long as it was ahead and keeps the process alive.
+ */
+export const closed = () => pg.$client.close();
+
 const TIME = /^\d{4}-\d\d-\d\dT[\d:.]+Z$/;
 /** Rows as text, to look for a number in. Without their times: "12.832Z" contains "2.83". */
 export const rowsText = (rows: unknown) => JSON.stringify(rows, (_, value) => (typeof value === "string" && TIME.test(value) ? undefined : value));

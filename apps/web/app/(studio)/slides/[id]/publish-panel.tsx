@@ -3,10 +3,11 @@ import type { decks, publications } from "@/lib/db/schema";
 import { shareUrl } from "@/lib/urls";
 import { Field } from "@/components/ui";
 import { getI18n, getTimeZone } from "@/lib/i18n/server";
+import { dayIn } from "@/lib/i18n/core";
+import { closedReason } from "@/lib/gate";
 import { BlockedNote } from "@/components/blocked-note";
 import type { Blocked } from "@/lib/pages/blocked";
 import { MoreSettings, Said, WhoWillOpen } from "@/components/publish-parts";
-import { closedReason } from "@/lib/gate";
 import { whoOpens, type Opens } from "@/lib/who-opens";
 import { CopyButton, ConfirmButton, PasswordSwitch } from "@/components/client";
 import { PublicLink } from "@/components/public-link";
@@ -37,7 +38,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
   blocked?: Blocked[];
   /** The languages of slides whose translation is not of the text to be published. */
   languages?: OutdatedLangs;
-  /** ?published= of the form's redirect: "1" for a new version or a link that was not live, "updated" when the version stayed and its title or languages changed, "same" when readers had all of it already. */
+  /** ?published= of the form's redirect: "1" for a new version or a link that was not live, "updated" when the version stayed and its title or languages changed, "same" when readers had all of it already, "expired" when a new version was published to an already-expired link. */
   published: string | undefined;
   /** `publish` knows which project it is for and, for slides, which slides and numbers this panel is about; `save` takes the settings of a live link and publishes nothing. Both are told the zone the panel's days are in. */
   actions: { publish: (timeZone: string, edits: Edits) => Promise<FormSaved>; save: (timeZone: string, edits: Edits) => Promise<FormSaved>; revoke: FormAction }; canManage: boolean;
@@ -50,6 +51,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
   const slides = deck.kind !== "page";
   const live = pub && !pub.revokedAt ? pub : null;
   const expired = !!live && closedReason(live) === "expired";
+  const today = dayIn(timeZone, new Date());
   const url = pub ? shareUrl(pub.slug) : null;
   const qr = url ? await QRCode.toString(shareUrl(pub!.slug, "qr"), { type: "svg", margin: 1, width: 132, color: { dark: "#0d0d0d", light: "#ffffff" } }) : null;
   const qrSrc = qr && `data:image/svg+xml;utf8,${encodeURIComponent(qr)}`;
@@ -57,9 +59,12 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
   const named = (langs: string[]) => ({ langs: langs.map(langLabel).join(lang === "zh" ? "、" : ", ") });
   const mailBody = `Hi${deck.customerName ? " " + deck.customerName : ""},\n\nPlease find our slides here: ${url ? shareUrl(pub!.slug, "em") : ""}\n\nIt opens on any phone, no download needed.\n`;
 
-  const pressed = published && (published === "1" ? t("已发布第 {n} 版。客户手里已打开的页面会在 60 秒内提示刷新。", { n: pub?.version ?? 0 })
+  const pressed = published && (expired
+    ? (published === "same" ? t("已保存，链接已过期。") : t("已更新第 {n} 版，链接已过期。", { n: pub?.version ?? 0 }))
+    : published === "1" ? t("已发布第 {n} 版。客户手里已打开的页面会在 60 秒内提示刷新。", { n: pub?.version ?? 0 })
     : published === "updated" ? t("已更新，线上是第 {n} 版。", { n: pub?.version ?? 0 })
     : published === "same" ? t("已保存，线上仍是第 {n} 版。", { n: pub?.version ?? 0 }) : null);
+  const showedBanner = !!live && !outdated && !!pressed;
   /** What to know before publishing, beside the button that does. */
   const warnings = (
     <>
@@ -87,12 +92,12 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
           {warnings}
         </SaveForm>
       )}
-      {live && !outdated && pressed && <Said key={`${published} ${live.version}`} className="note">{pressed}</Said>}
+      {showedBanner && <Said key={`${published} ${live.version}`} className={expired ? "note-warn" : "note"}>{pressed}</Said>}
       {live ? (
         <section key="link" id="deck-share" className="flex scroll-mt-4 flex-col gap-5 sm:flex-row">
           <div className="min-w-0 flex-1">
             <PublicLink url={url!} />
-            <p className="mt-3 text-sm text-muted">{whoOpens(fields as Opens, expired, t, lang)}</p>
+            {(!expired || !showedBanner) && <p className="mt-3 text-sm text-muted">{whoOpens(fields as Opens, expired, t, lang)}</p>}
           </div>
           <div className="flex shrink-0 items-center gap-3 sm:flex-col sm:gap-2">
             <div className="rounded-2xl border border-line p-1.5">
@@ -129,7 +134,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
                   <Field label={t("有效期至")} hint={endsWithinDay
                     ? t("现在的失效时间是 {time}（按你所在的时区）。换一个日期，就改成到那天结束时失效。过期后显示「链接已过期」。", { time: fmtDate(pub.expiresAt) })
                     : t("到那天结束时失效（按你所在的时区）。过期后显示「链接已过期」。")}>
-                    <FormInput name="expiresAt" type="date" max="9999-12-31" className="input" />
+                    <FormInput name="expiresAt" type="date" min={expired ? undefined : today} max="9999-12-31" className="input" />
                   </Field>
                 </div>
                 <label className="flex w-fit items-center gap-2 text-sm"><FormCheck name="requireEmail" /> {t("需要留邮箱才能查看")}</label>
@@ -155,7 +160,7 @@ export async function PublishPanel({ deck, pub, outdated, placeholders, blocked 
             <CopyButton text={`${deck.title}\n\n${mailBody}`} label={t("复制邮件内容")} className="btn-ghost h-9 px-4" />
           </div>
         )}
-        {live && <p>{t("线上版本：第 {n} 版 · 发布于 {a} · 最近更新 {b}", { n: live.version, a: fmtDate(live.publishedAt), b: fmtDate(live.updatedAt) })}</p>}
+        {live && !expired && <p>{t("线上版本：第 {n} 版 · 发布于 {a} · 最近更新 {b}", { n: live.version, a: fmtDate(live.publishedAt), b: fmtDate(live.updatedAt) })}</p>}
         {live && <p>{t("展会、名片、样品箱上都能贴。扫码打开计为「二维码」来源。")}</p>}
         {!slides && <p>{t("页面底部有一行说明，告诉打开的人会记录哪些访问信息。")}</p>}
         {slides && <div className="grid gap-6 sm:grid-cols-2">

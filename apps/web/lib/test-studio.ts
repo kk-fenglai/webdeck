@@ -11,6 +11,7 @@ import { I18nProvider } from "@/components/i18n";
 import { SlidesStudio, type StudioMessage } from "@/components/slides-studio";
 import { PageStudio } from "@/components/page-studio";
 import { markOf } from "./slides/draft";
+import type { Money } from "./receipt";
 import type { VersionRow } from "./slides/version-list";
 import type { Lang } from "./i18n/core";
 
@@ -71,7 +72,7 @@ const store = () => {
 };
 
 /** What the server has of the project; a test changes it as a colleague, or a turn, would. */
-export type Project = { markdown: string; changedAt: string; messages: StudioMessage[]; files: Record<string, string>; published: boolean; expired?: boolean; /** The content changed since. */ outdated?: boolean; versionId: string | null; versions: VersionRow[]; data: object };
+export type Project = { markdown: string; changedAt: string; messages: StudioMessage[]; files: Record<string, string>; published: boolean; expired?: boolean; /** The content changed since. */ outdated?: boolean; versionId: string | null; versions: VersionRow[]; data: object; money: Money | null; currentVersion: number | null; lock?: { state: "free" | "mine" | "held"; name?: string; elapsedMs?: number; token?: string; versionId: string | null; changedAt?: string } };
 type Said = { event: string; data: unknown };
 /** The chat route's answer to one request: an error status, or the events of its stream. Never: the request is on its way. */
 export type Answer = { status: number; body?: unknown } | { events: Said[] } | "never" | "no connection";
@@ -81,7 +82,7 @@ export const ACCESS = { level: "manage", docDefaults: { watermark: false, downlo
 
 /** A browser tab at a project's address. `storage`: whether this browser lets a page keep anything. `screen`: another part of the site, read again at every reload, in place of the studio. */
 export async function openTab(kind: Kind, has: Partial<Project> = {}, { search = "", lang = "en" as Lang, me = "u1", storage = true, screen = null as (() => Promise<ReactNode>) | null } = {}) {
-  const project: Project = { markdown: "", changedAt: "2026-12-23T00:00:00.000Z", messages: [], files: {}, published: false, versionId: null, versions: [], data: { values: {}, charts: {} }, ...has };
+  const project: Project = { markdown: "", changedAt: "2026-12-23T00:00:00.000Z", messages: [], files: {}, published: false, versionId: null, versions: [], data: { values: {}, charts: {} }, money: null, currentVersion: null, ...has };
   const session = store(), local = store();
   const path = `/${kind === "slides" ? "slides" : "pages"}/d1`;
   const asked: string[] = [], alerts: string[] = [], requests: Record<string, unknown>[] = [], answers: (Answer | (() => Promise<Answer>))[] = [], replies: boolean[] = [], uploads: { done: () => void; fail: () => void }[] = [];
@@ -104,7 +105,33 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
       addEventListener: (type: string, f: Handler) => void listeners.set(type, (listeners.get(type) ?? new Set()).add(f)), removeEventListener: (type: string, f: Handler) => void listeners.get(type)?.delete(f), dispatchEvent: (e: Event) => { [...(listeners.get(e.type) ?? [])].forEach((f) => f(e)); return true; }, getSelection: () => null,
       confirm: (q: string) => { asked.push(q); return replies.shift() ?? false; }, alert: (a: string) => void alerts.push(a) }),
     fetch: async (url: string, init?: RequestInit) => {
-      if (url.endsWith("/lock")) return Response.json({ state: "free", versionId: project.versionId });
+      if (url.endsWith("/lock") && init?.method === "DELETE") {
+        if (project.lock?.state === "held") return Response.json({ error: { code: "turn.stopOther" } }, { status: 403 });
+        const body = init.body ? (JSON.parse(init.body as string) as { token?: string }) : {};
+        if (!body.token) return Response.json({ error: "bad request" }, { status: 400 });
+        if (project.lock?.state === "mine" && project.lock.token && project.lock.token !== body.token) {
+          return Response.json({ stopped: false, versionId: project.versionId, changedAt: project.changedAt, message: null });
+        }
+        const last = project.messages.at(-1);
+        const removed = last?.role === "user" ? project.messages.pop()! : null;
+        project.lock = { state: "free", versionId: project.versionId };
+        return Response.json({
+          stopped: true,
+          versionId: project.versionId,
+          changedAt: project.changedAt,
+          message: removed ? { content: removed.content, attachments: removed.attachments.map((a) => a.id), files: removed.attachments, slideIndex: removed.slideIndex } : null,
+        });
+      }
+      if (url.endsWith("/lock") || url.includes("/lock?")) {
+        const base = project.lock ?? { state: "free", versionId: project.versionId };
+        const qMsgId = new URL(url, "http://localhost:3000").searchParams.get("messageId");
+        if (qMsgId && base.state !== "mine") {
+          const idx = project.messages.findIndex((m) => m.id === qMsgId);
+          const turnStatus = idx === -1 ? "stopped" : project.messages.slice(idx + 1).some((m) => m.role === "assistant") ? "saved" : "failed";
+          return Response.json({ ...base, turnStatus });
+        }
+        return Response.json(base);
+      }
       if (url === "/api/uploads") { await new Promise<void>((done, no) => uploads.push({ done, fail: () => no(new TypeError("Load failed")) })); return Response.json({ key: JSON.parse(init!.body as string).name, url: "put", method: "PUT", headers: {} }); }
       if (url === "put") return new Response(null);
       if (url.endsWith("/files")) {
@@ -137,13 +164,13 @@ export async function openTab(kind: Kind, has: Partial<Project> = {}, { search =
     if (key === propsOf) return props;
     propsOf = key;
     const canEdit = ["edit", "manage"].includes(ACCESS.level);
-    const common = { messages: [...project.messages], files: { ...project.files }, internal: {}, me, access: ACCESS, watermark: null, liveVersion: project.published && !project.expired ? 1 : null, initialQuery: Object.fromEntries(new URLSearchParams(entries[at].read)) };
+    const common = { messages: [...project.messages], files: { ...project.files }, internal: {}, me, money: project.money, access: ACCESS, watermark: null, liveVersion: project.published && !project.expired ? 1 : null, initialQuery: Object.fromEntries(new URLSearchParams(entries[at].read)) };
     props = kind === "slides"
       ? { ...common, deck: { id: "d1", space: "s", title: "报价", theme: "vault", lang: "zh-CN", period: "", departmentId: "dep", department: "", owner: "", submitted: false, customerName: "", customerCountry: "" },
-        markdown: project.markdown, mark: markOf(project.markdown), changedAt: project.changedAt, themeCss: "", data: project.data, people: {}, brand: {}, versions: project.versions, currentVersion: null,
-        publication: project.published && canEdit ? { url: "https://allpage.example/p/abc", version: 1, outdated: !!project.outdated } : null, lock: { state: "free", versionId: null }, slots: canEdit ? { publish: "PUBLISH FORM", analytics: "READERS", languages: "LANGUAGES" } : null, error: null }
+        markdown: project.markdown, mark: markOf(project.markdown), changedAt: project.changedAt, themeCss: "", data: project.data, people: {}, brand: {}, versions: project.versions, currentVersion: project.currentVersion,
+        publication: project.published && canEdit ? { url: "https://allpage.example/p/abc", version: 1, outdated: !!project.outdated } : null, lock: project.lock ?? { state: "free", versionId: null }, slots: canEdit ? { publish: "PUBLISH FORM", analytics: "READERS", languages: "LANGUAGES" } : null, error: null }
       : { ...common, deck: { id: "d1", space: "s", title: "报价", departmentId: null, department: "", owner: "" }, versions: [], published: project.published && canEdit ? { url: "https://allpage.example/p/abc", version: 1, outdated: !!project.outdated } : null,
-        lock: { state: "free", versionId: project.versionId }, slots: canEdit ? { publish: "PUBLISH FORM", analytics: "READERS", answers: "ANSWERS" } : null };
+        lock: project.lock ?? { state: "free", versionId: project.versionId }, slots: canEdit ? { publish: "PUBLISH FORM", analytics: "READERS", answers: "ANSWERS" } : null };
     return props;
   };
   const client = await import("react-dom/client");

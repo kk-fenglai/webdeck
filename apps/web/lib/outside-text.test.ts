@@ -97,7 +97,7 @@ test("in a group message, what came from outside is no link, no format and menti
     assert.equal(at, undefined);
     const text = markdown.content ?? markdown.text!;
     assert.ok(text.includes("MARK"));
-    assert.deepEqual([...text.matchAll(/\]\(([^)]*)\)/g)].map((m) => m[1]).filter((to) => !to.startsWith("http://localhost:3000/slides/deck?")), []);
+    assert.deepEqual([...text.matchAll(/\]\(([^)]*)\)/g)].map((m) => m[1]).filter((to) => !to.startsWith("http://localhost:3000/login?next=%2Fslides%2Fdeck%3F")), []);
     for (const part of [text, markdown.title ?? ""]) assert.doesNotMatch(part, /<@|<font|<a\b|<b>|\*\*MARK|`|!\[|https?:\/\/outside|@所有人|@all|\n# /);
   }
 });

@@ -47,9 +47,9 @@ How to ask the user:
 Where work happens:
 
 - Whatever changes a file has its own branch and Orca worktree, small changes too. The worktree is named `<type>-<desc>`, the branch `<type>/<desc>` (e.g. `feat-mcp-free-page` / `feat/mcp-free-page`):
-  `orca worktree create --name <type>-<desc> --branch <type>/<desc> --agent claude --prompt "<requirements>"`
+  `orca worktree create --name <type>-<desc> --branch <type>/<desc> --agent copilot --model gemini-4-neon --prompt "<requirements>"`
 - A question that only needs reading can go to an agent in the main checkout:
-  `orca agent launch --agent claude --worktree path:<main checkout> --prompt "<question>"`
+  `orca agent launch --agent copilot --model gemini-4-neon --worktree path:<main checkout> --prompt "<question>"`
 - Agents already working in a worktree or on such a question do their task there and never dispatch again. Only the main session sends workers that write code, and only the bots send the ones that review or test.
 
 From code to a merge. A step that fails stops the ones after it:

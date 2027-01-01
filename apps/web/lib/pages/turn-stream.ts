@@ -8,9 +8,10 @@ import type { PageEvent } from "./run-page-turn";
 
 /** What a turn of either kind of page sends. */
 type TurnStreamEvent = PageEvent | TurnEvent
-  | { type: "turn"; messageId: string }
+  | { type: "turn"; messageId: string; token?: string }
   | { type: "done"; markdown: string; mark: string; data: DeckData; notices: string[]; versionId: string; receipt: Receipt | null }
   | { type: "answered" }
+  | { type: "stopped" }
   | { type: "error"; message: Message };
 
 /**

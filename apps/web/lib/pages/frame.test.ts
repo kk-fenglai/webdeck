@@ -262,3 +262,71 @@ test("the sheets of paper the page asks for are taken only as whole numbers with
   // anything but true keeps the line that says so, and room for it
   for (const no of [false, null, 1, "true"]) { say(4, [1124, 796], frame.contentWindow, no); assert.doesNotMatch(styles[0].textContent, /display:none/); assert.match(styles[0].textContent, /padding-top:24px!important.*height:3184px/); }
 });
+
+/** A reader's browser: one storage that outlives page loads. `load` opens a page's link in it and returns a way to post from its frame. */
+function browser(storage: { getItem(k: string): string | null; setItem(k: string, v: string): void; removeItem(k: string): void } | null) {
+  return (storeKey: string | undefined) => {
+    const script = lastScript(frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", storeKey }));
+    const replies: unknown[] = [], frame = { contentWindow: { postMessage: (m: unknown) => { replies.push(JSON.parse(JSON.stringify(m))); } } };
+    let onMessage: (e: unknown) => void = () => {};
+    const window = { document: { getElementById: () => frame }, addEventListener: (_: string, f: typeof onMessage) => { onMessage = f; }, JSON, Object, Array, isFinite };
+    Object.defineProperty(window, "localStorage", { get() { if (!storage) throw new Error("SecurityError"); return storage; } });
+    vm.runInNewContext(script, window);
+    return (data: Record<string, unknown>, source: unknown = frame.contentWindow) => { replies.length = 0; onMessage({ source, data: { id: 1, ...data } }); return replies[0]; };
+  };
+}
+function memory(limit = Infinity) {
+  const kept = new Map<string, string>();
+  return { kept, getItem: (k: string) => kept.get(k) ?? null, removeItem: (k: string) => { kept.delete(k); }, setItem: (k: string, v: string) => { if (v.length > limit) throw new Error("QuotaExceededError"); kept.set(k, v); } };
+}
+const GET = { type: "wd:store:get" }, set = (value: unknown) => ({ type: "wd:store:set", value });
+const kept = (value: string) => ({ type: "wd:store:done", id: 1, ok: true, value });
+const refused = (error: string) => ({ type: "wd:store:done", id: 1, ok: false, error });
+
+test("what a page asks to keep is there when its link is opened again, and gone once emptied", () => {
+  const open = browser(memory());
+  assert.deepEqual(open("a")(GET), kept(""));
+  assert.deepEqual(open("a")(set("错题 1")), kept("错题 1"));
+  assert.deepEqual(open("a")(GET), kept("错题 1"));
+  assert.deepEqual(open("a")(set("")), kept(""));
+  assert.deepEqual(open("a")(GET), kept(""));
+});
+
+test("a page reaches only what it kept itself, whatever key it names", () => {
+  const storage = memory(), open = browser(storage);
+  storage.setItem("b", "Allpage's own");
+  open("a")(set("mine"));
+  assert.deepEqual(open("b")(GET), kept(""));
+  assert.deepEqual(open("b")({ ...GET, key: "a", storeKey: "a" }), kept(""));
+  open("b")(set(""));
+  assert.equal(storage.getItem("b"), "Allpage's own");
+  assert.deepEqual(open("a")(GET), kept("mine"));
+});
+
+test("the wrapper keeps only text of up to 20000 characters, and only for its own frame", () => {
+  const storage = memory(), say = browser(storage)("a");
+  for (const bad of [1, null, undefined, {}, ["x"], "x".repeat(20001)]) assert.deepEqual(say(set(bad)), refused("invalid"));
+  assert.equal(say(set("x"), {}), undefined);
+  assert.equal(say(GET, {}), undefined);
+  assert.equal(storage.kept.size, 0);
+  assert.deepEqual(say(set("x".repeat(20000))), kept("x".repeat(20000)));
+});
+
+test("a browser that keeps nothing, or no more, is reported to the page", () => {
+  const blocked = browser(null)("a"), full = browser(memory(3))("a");
+  assert.deepEqual(blocked(GET), refused("unavailable"));
+  assert.deepEqual(blocked(set("x")), refused("unavailable"));
+  assert.deepEqual(full(set("four")), refused("unavailable"));
+});
+
+test("the studio preview keeps nothing", () => {
+  const storage = memory(), say = browser(storage)(undefined);
+  assert.deepEqual(say(GET), refused("preview"));
+  assert.deepEqual(say(set("x")), refused("preview"));
+  assert.equal(storage.kept.size, 0);
+});
+
+test("the store key cannot close the wrapper's script", () => {
+  const out = frameWrapper({ title: "t", lang: "en", src: "https://app.test/doc", storeKey: "</script><script>alert(1)//" });
+  assert.equal((out.match(/<\/script>/g) ?? []).length, 2);
+});

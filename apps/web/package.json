@@ -11,13 +11,14 @@
     "typecheck": "tsc --noEmit",
     "check:theme": "node --import tsx scripts/check-theme.mjs",
     "check:pdf": "node --import tsx scripts/check-pdf.mjs",
+    "check:reader": "node --import tsx scripts/check-reader.mjs",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "db:push": "drizzle-kit push",
     "db:studio": "drizzle-kit studio",
-    "prebuild": "npm run lint:rules && node ../../packages/deck/scripts/gen-runtime.mjs && node scripts/migrate-if-db.mjs",
-    "postbuild": "npm run check:pdf -- --in-vercel-build",
-    "predev": "node ../../packages/deck/scripts/gen-runtime.mjs"
+    "prebuild": "npm run lint:rules && node ../../packages/deck/scripts/gen-runtime.mjs && node scripts/build-reader.mjs && node scripts/migrate-if-db.mjs",
+    "postbuild": "npm run check:pdf -- --in-vercel-build && npm run check:reader",
+    "predev": "node ../../packages/deck/scripts/gen-runtime.mjs && node scripts/build-reader.mjs"
   },
   "dependencies": {
     "@auth/drizzle-adapter": "^1.10.0",
@@ -32,6 +33,7 @@
     "@webdeck/deck": "*",
     "cfb": "^1.2.2",
     "drizzle-orm": "^0.45.4",
+    "jose": "^6.2.14",
     "jszip": "^3.10.2",
     "lucide-react": "^1.69.0",
     "marked": "^14.1.0",
@@ -46,6 +48,7 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "resend": "^6.37.0",
+    "stripe": "^23.4.0",
     "unpdf": "^1.9.1",
     "xlsx": "file:vendor/xlsx/xlsx-0.20.3.tgz",
     "zod": "^4.0.0"
@@ -58,6 +61,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "drizzle-kit": "^0.31.0",
+    "esbuild": "^0.25.12",
     "eslint": "^9",
     "eslint-config-next": "16.5.1",
     "tailwindcss": "^4",

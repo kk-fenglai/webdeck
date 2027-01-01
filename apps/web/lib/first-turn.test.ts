@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { msg } from "./i18n/errors";
-import { coverTitle, dropFirstTurn, nextTitle, pageLang, provisionalTitle, readFirstTurn, saveFirstTurn } from "./first-turn";
+import { coverTitle, dropFirstTurn, followTitle, pageLang, provisionalTitle, readFirstTurn, saveFirstTurn } from "./first-turn";
 
 function memoryStorage(init: Record<string, string> = {}) {
   const m = new Map(Object.entries(init));
@@ -33,14 +33,13 @@ test("bad JSON is dropped", () => { const s = memoryStorage({ "webdeck:first:u1:
 test("empty message is dropped", () => { const s = memoryStorage(); saveFirstTurn(s, "u1", "d1", { message: "  ", attachments: [] }); assert.equal(readFirstTurn(s, "u1", "d1"), null); });
 
 const sentence = "做一份新品发布会的活动方案，下个月在上海办，预算有限，需要列出流程和分工，还要有备选场地";
-const named = (after: string, o: { current?: string; before?: string; messages?: string[] } = {}) =>
-  nextTitle(o.current ?? provisionalTitle(sentence), o.before ?? "", after, o.messages ?? [sentence]);
+/** The name of a project nobody named once its cover is that of `markdown`. */
+const named = (markdown: string, { current = provisionalTitle(sentence), messages = [sentence] } = {}) => followTitle(current, coverTitle(markdown), messages);
 
 test("a page named after its first sentence takes the cover title of its first draft", () => {
   assert.equal(provisionalTitle(sentence).length, 40);
   assert.equal(named("<!-- .class: cover -->\n# 新品发布会**活动方案**\n\n上海 · 12 月"), "新品发布会活动方案");
-  assert.equal(named("# 活动方案", { current: "我自己起的名字" }), null, "a name the author chose is kept");
-  assert.equal(named("- no heading"), null);
+  assert.equal(named("- no heading"), provisionalTitle(sentence));
 });
 test("a page started from several lines gets a one-line name, and still takes the cover title", () => {
   const lines = "给德国客户做方案\n\n产品 Alpine 500\nMOQ 1000";
@@ -55,14 +54,10 @@ test("a new page starts in the interface language of its sentence", () => {
   assert.equal(pageLang("新品发布会 plan"), "zh-CN");
 });
 test("a cover that is still a placeholder, or needs a number to read, does not become the page's name", () => {
-  assert.equal(named("# [[To confirm: company name]]\n\ntagline"), null);
-  assert.equal(named("## 报价 {{v:total}} 值"), null);
+  assert.equal(named("# [[To confirm: company name]]\n\ntagline"), provisionalTitle(sentence));
+  assert.equal(named("## 报价 {{v:total}} 值"), provisionalTitle(sentence));
 });
-test("a name that came from the cover follows it; one the author chose does not", () => {
-  const before = "## 餐桌报价\n\n- 一";
-  const after = "<!-- .class: cover -->\n# Müller 实木餐桌报价方案\n\n---\n\n## 餐桌报价\n\n- 一";
-  assert.equal(named(after, { current: "餐桌报价", before, messages: [] }), "Müller 实木餐桌报价方案");
-  assert.equal(named(after, { current: "给 Müller 的报价", before, messages: [] }), null);
-  assert.equal(named(before, { current: "餐桌报价", before, messages: [] }), null);
+test("the name goes on following the cover, in plain text", () => {
+  assert.equal(named("<!-- .class: cover -->\n# Müller 实木餐桌报价方案\n\n---\n\n## 餐桌报价\n\n- 一", { current: "餐桌报价" }), "Müller 实木餐桌报价方案");
   assert.equal(coverTitle("# 价格 5\\*3 [官网](https://a.b)"), "价格 5*3 官网");
 });

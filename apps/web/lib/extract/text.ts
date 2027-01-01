@@ -3,7 +3,7 @@ import type { FileKind, PageText } from "@/lib/db/schema";
 import type JSZip from "jszip";
 import type { SheetCells } from "./sheets";
 import { extOf } from "./formats";
-import { exportFromIwork, imageMime, passwordProtected, sniff, UnreadableFile, type ImageMime, type Sniffed } from "./sniff";
+import { exportFromIwork, imageMime, OverLimit, passwordProtected, sniff, UnreadableFile, type ImageMime, type Sniffed, type ZipLimits } from "./sniff";
 import { msg } from "@/lib/i18n/errors";
 
 export type { ImageMime };
@@ -51,13 +51,14 @@ export type Content = Extracted & {
 /**
  * Reads a file by what its bytes are. A page's text holds a marker where each picture sits, so the pages must go
  * through readablePages or fillImages before they are stored or shown. Throws UnreadableFile, whose reason is for
- * the person who uploaded the file, when the file cannot be turned into text.
+ * the person who uploaded the file, when the file cannot be turned into text, and OverLimit when a zip file is over
+ * `limits`. The site reads uploads through readApart (apart.ts), which gives the limits.
  */
-export async function extractContent(data: Uint8Array, name: string): Promise<Content> {
+export async function extractContent(data: Uint8Array, name: string, limits?: ZipLimits): Promise<Content> {
   try {
-    return await read(await sniff(data, name), data, name);
+    return await read(await sniff(data, name, limits), data, name);
   } catch (e) {
-    if (e instanceof UnreadableFile) throw e;
+    if (e instanceof UnreadableFile || e instanceof OverLimit) throw e;
     if (/password|encrypt/i.test((e as Error)?.message ?? "")) throw passwordProtected();
     throw new UnreadableFile(msg("file.unopened"), { cause: e });
   }
@@ -68,7 +69,7 @@ async function read(file: Sniffed, data: Uint8Array, name: string): Promise<Cont
   const words = (kind: FileKind, pages: PageText[]) => text(kind, { pages, images: [] });
   switch (file.format) {
     case "pdf": return { kind: "pdf", sheets: null, ...(await (await import("./pdf")).pdfContent(data)) };
-    case "sheet": return { kind: "xlsx", images: [], unreadPages: [], ...(await sheetContent(file.data ?? data).catch((e) => { throw extOf(name) === "numbers" ? exportFromIwork("numbers") : e; })) };
+    case "sheet": return { kind: "xlsx", images: [], unreadPages: [], ...(await sheetContent(file.data ?? data).catch((e) => { throw e instanceof UnreadableFile ? e : extOf(name) === "numbers" ? exportFromIwork("numbers") : e; })) };
     case "csv": return { kind: ["csv", "tsv"].includes(extOf(name)) ? "csv" : "xlsx", images: [], unreadPages: [], ...(await sheetContent(file.text)) };
     case "image": {
       if (data.length > MAX_IMAGE_BYTES) throw new UnreadableFile(msg("file.picture", { n: MAX_IMAGE_BYTES / 1024 / 1024 }));

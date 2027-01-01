@@ -93,8 +93,16 @@ async function redeem(tx: Tx, connectionId: string, kind: "code" | "refresh", ha
   return { access_token: await issue(tx, live.id, "access"), token_type: "Bearer", expires_in: LIVES.access / 1000, refresh_token: await issue(tx, live.id, "refresh") };
 }
 
+/** The member who made a connection, in the space they chose, and what their app is called. Null once the connection has ended. */
+export async function memberOfConnection(id: string): Promise<{ m: Membership; app: string } | null> {
+  const [row] = await db.select({ app: connections.app, user: users, member: members, org: orgs }).from(connections)
+    .innerJoin(members, eq(members.id, connections.memberId)).innerJoin(users, eq(users.id, members.userId)).innerJoin(orgs, eq(orgs.id, members.orgId))
+    .where(and(eq(connections.id, id), counts())).limit(1);
+  return row ? { m: { user: { id: row.user.id, email: row.user.email!, name: row.user.name }, org: row.org, member: row.member }, app: row.app } : null;
+}
+
 /** The member an access token speaks for, in the space they chose. Null for anything else, and once the connection has ended. */
-export async function membershipForConnection(authorization: string | null): Promise<Membership | null> {
+export async function membershipForConnection(authorization: string | null): Promise<(Membership & { connectionId: string }) | null> {
   const token = authorization?.match(/^Bearer\s+(\S+)$/i)?.[1];
   if (!token?.startsWith(PREFIX.access)) return null;
   const other = alias(connections, "other"), theirs = alias(members, "theirs");
@@ -106,7 +114,7 @@ export async function membershipForConnection(authorization: string | null): Pro
   if (!row) return null;
   const now = new Date(), used = row.connection.lastUsedAt;
   if (!used || row.overtaken || now.getTime() - used.getTime() > USED_EVERY_MS) await db.update(connections).set({ lastUsedAt: now }).where(eq(connections.id, row.connection.id));
-  return { user: { id: row.user.id, email: row.user.email!, name: row.user.name }, org: row.org, member: row.member };
+  return { user: { id: row.user.id, email: row.user.email!, name: row.user.name }, org: row.org, member: row.member, connectionId: row.connection.id };
 }
 
 /** The apps this person has let in, in every space, newest first. One that never got its tokens is not in. */
