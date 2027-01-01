@@ -9,15 +9,21 @@ export type Saved = { ok: true; versionId: string; mark: string } | { ok: false;
 /** New words for the page the person looks at. */
 export type Shown = { run: number; was: string; nth: number; text: string };
 /**
+ * `id`: stable identifier for this single unsaved draft entry.
  * `was`: what the server had there. `run` counts in `version` and in no other: once the page HTML has changed,
  * the same number is another place and the words are kept for copying instead of written back.
  * `before`: htmlMark of `version`.
  * `gone`: it cannot be told where the words belong by now.
  */
 export type Unsaved = {
+  id: string;
   version: string | null; run: number; siblings: number[]; was: string; text: string; why: Message;
   before?: string; gone?: boolean;
 };
+export const newDraftId = (): string =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 type Step = { run: number; siblings: number[]; back: string; text: string };
 
 export class TextEdits {
@@ -41,7 +47,7 @@ export class TextEdits {
   /** Something was saved since the page was loaded. */
   saved = false;
 
-  constructor(private readonly io: { save: (c: Change) => Promise<Saved>; show: (s: Shown) => void; changed: () => void; stored: (versionId: string, last: boolean) => void; refused: (why: Message) => void; offline?: () => boolean }, private readonly limitMs: number) {}
+  constructor(private readonly io: { save: (c: Change) => Promise<Saved>; show: (s: Shown) => void; changed: () => void; stored: (versionId: string, last: boolean) => void; refused: (why: Message) => void; resolved?: (entry: Unsaved) => void; offline?: () => boolean }, private readonly limitMs: number) {}
 
   /** The preview shows another version, or the same one again. */
   loaded(version: string, texts: string[], mark: string) {
@@ -58,25 +64,33 @@ export class TextEdits {
   own = (version: string | null) => version !== null && (version === this.base || this.past.has(version));
   get canUndo() { return this.steps.length > 0; }
 
+  /** The active unsaved draft for this exact spot, if any. */
+  draftEntry(run: number): Unsaved | undefined {
+    return this.unsaved.find((u) => !u.gone && u.version === this.base && u.before === this.keptMark && u.run === run && u.was === this.texts[run]);
+  }
+
   /** What the box for `run` opens with: the unsaved draft for this exact spot if any, otherwise what the page reads. */
   draftOf(run: number): string {
-    const u = this.unsaved.find((u) => !u.gone && u.version === this.base && u.before === this.keptMark && u.run === run && u.was === this.texts[run]);
+    const u = this.draftEntry(run);
     return u ? u.text : this.texts[run];
   }
 
   /** Changes a run. False when nothing would be left of it, which is not saved. */
-  change(run: number, siblings: number[], typed: string): boolean {
+  change(run: number, siblings: number[], typed: string, draftId?: string): boolean {
     const text = collapsed(typed), back = this.texts[run];
     if (!hasWords(text)) return false;
     if (back === undefined) return true;
     if (text === back) {
-      const before = this.unsaved.length;
-      this.unsaved = this.unsaved.filter((u) => u.gone || u.version !== this.base || u.run !== run || u.was !== back);
-      if (this.unsaved.length !== before) this.io.changed();
+      const removed = this.unsaved.filter((u) => !u.gone && u.version === this.base && u.run === run && u.was === back);
+      if (removed.length) {
+        this.unsaved = this.unsaved.filter((u) => !removed.includes(u));
+        for (const u of removed) this.io.resolved?.(u);
+        this.io.changed();
+      }
       return true;
     }
     this.steps.push({ run, siblings, back, text });
-    this.put(run, siblings, text);
+    this.put(run, siblings, text, draftId);
     return true;
   }
 
@@ -92,8 +106,8 @@ export class TextEdits {
       this.io.changed();
       return false;
     }
-    this.drop(entry);
-    return this.change(entry.run, entry.siblings, entry.text);
+    this.unsaved = this.unsaved.filter((u) => u !== entry);
+    return this.change(entry.run, entry.siblings, entry.text, entry.id);
   }
 
   /** Brings the words that are not saved together with the page that was loaded. */
@@ -103,7 +117,10 @@ export class TextEdits {
     // these saves made the page, with this very HTML: they arrived, only the answer did not
     const arrived = this.unsaved.filter((u) => u.version !== null && versionAfter({ base: u.version, run: u.run, was: u.was, text: u.text }, this.keptMark) === page);
     this.unsaved = this.unsaved.filter((u) => !arrived.includes(u));
-    for (const u of arrived) this.moveOn(u.version!, page, this.keptMark);
+    for (const u of arrived) {
+      this.moveOn(u.version!, page, this.keptMark);
+      this.io.resolved?.(u);
+    }
     for (const u of this.unsaved) {
       if (u.gone) continue;
       if (u.version !== null && u.before === this.keptMark && this.texts[u.run] === u.was) u.version = page;
@@ -120,37 +137,49 @@ export class TextEdits {
     }
   }
 
-  private entry(run: number, siblings: number[], was: string, text: string, why: Message): Unsaved {
-    return { version: this.base, run, siblings, was, text, why, before: this.keptMark };
+  private entry(run: number, siblings: number[], was: string, text: string, why: Message, id = newDraftId()): Unsaved {
+    return { id, version: this.base, run, siblings, was, text, why, before: this.keptMark };
   }
 
   drop(entry: Unsaved) {
     this.unsaved = this.unsaved.filter((u) => u !== entry);
+    this.io.resolved?.(entry);
     this.io.changed();
   }
 
   /** All the server does not have as far as is known here: refused words, and of each run on its way or in the `box` what was typed last. */
-  left(box?: { run: number; siblings: number[]; typed: string }): Unsaved[] {
+  left(box?: { run: number; siblings: number[]; typed: string; draftId?: string }): Unsaved[] {
     const last = new Map<string, Unsaved>(), key = (u: { version: string | null; run: number }) => `${u.run} ${u.version}`;
     const add = (u: Unsaved) => { last.delete(key(u)); last.set(key(u), u); };
     this.going.forEach(add);
     const text = box ? collapsed(box.typed) : "";
-    if (box && hasWords(text) && text !== this.texts[box.run]) add(this.entry(box.run, box.siblings, last.get(key({ version: this.base, run: box.run }))?.was ?? this.texts[box.run], text, msg("text.left")));
+    if (box && hasWords(text) && text !== this.texts[box.run]) add(this.entry(box.run, box.siblings, last.get(key({ version: this.base, run: box.run }))?.was ?? this.texts[box.run], text, msg("text.left"), box.draftId));
     const kept = this.unsaved.filter((u) => u.gone || !last.has(key(u)));
     return [...kept, ...[...last.values()].filter((u) => u.text !== u.was)];
   }
 
   /** Words left behind here earlier. What the page has by now is not brought up again. */
-  bringBack(entries: Unsaved[]) {
-    this.unsaved = [...entries, ...this.unsaved];
+  bringBack(entries: (Omit<Unsaved, "id"> & { id?: string })[]) {
+    const have = new Set([...this.unsaved, ...this.going].map((u) => u.id));
+    const fresh: Unsaved[] = [];
+    for (const u of entries) {
+      const id = u.id || newDraftId();
+      if (have.has(id)) continue;
+      have.add(id);
+      fresh.push({ ...u, id });
+    }
+    this.unsaved = [...fresh, ...this.unsaved];
     this.meet();
     this.io.changed();
   }
 
   /** Keeps words that are not to be saved now. */
-  keep(run: number, siblings: number[], typed: string, why: Message) {
+  keep(run: number, siblings: number[], typed: string, why: Message, draftId?: string) {
     const text = collapsed(typed);
-    if (hasWords(text) && text !== this.texts[run]) this.unsaved = [...this.unsaved, this.entry(run, siblings, this.texts[run], text, why)];
+    if (hasWords(text) && text !== this.texts[run]) {
+      const id = draftId ?? newDraftId();
+      this.unsaved = [...this.unsaved.filter((u) => u.id !== id), this.entry(run, siblings, this.texts[run], text, why, id)];
+    }
     this.io.changed();
   }
 
@@ -164,10 +193,10 @@ export class TextEdits {
     this.texts[run] = text;
   }
 
-  private put(run: number, siblings: number[], text: string) {
+  private put(run: number, siblings: number[], text: string, draftId?: string) {
     this.show(run, siblings, text);
     this.waiting++;
-    const load = this.loads, entry: Unsaved = this.entry(run, siblings, this.kept[run], text, msg("text.left"));
+    const load = this.loads, entry: Unsaved = this.entry(run, siblings, this.kept[run], text, msg("text.left"), draftId);
     this.going.push(entry);
     this.queue = this.queue.then(() => this.send(entry, load));
     this.io.changed();
@@ -211,7 +240,10 @@ export class TextEdits {
       }
       // clear any unsaved draft for this same spot, plus at most one `gone` notice whose exact text was just pasted and saved
       const pasted = this.unsaved.find((u) => u.gone && u.text === text);
-      this.unsaved = this.unsaved.filter((u) => u !== pasted && (u.gone || u.version !== base || u.run !== run));
+      const cleared = this.unsaved.filter((u) => u === pasted || (!u.gone && u.version === base && u.run === run));
+      this.unsaved = this.unsaved.filter((u) => !cleared.includes(u));
+      this.io.resolved?.(entry);
+      for (const u of cleared) if (u.id !== entry.id) this.io.resolved?.(u);
       this.moveOn(base, answer.versionId, answer.mark);
       this.saved = true;
       this.io.stored(answer.versionId, !this.waiting);

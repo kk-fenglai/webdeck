@@ -10,7 +10,7 @@ type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 type TabStore = Pick<Storage, "length" | "key" | "getItem" | "setItem" | "removeItem">;
 
 const keyOf = (userId: string, deckId: string, purpose: Purpose) => `webdeck:unsent:${userId}:${deckId}:${purpose}`;
-const tabKeyOf = (userId: string, deckId: string, purpose: Purpose, tabId: string) => `${keyOf(userId, deckId, purpose)}:${tabId}`;
+const entryKeyOf = (userId: string, deckId: string, purpose: Purpose, id: string) => `${keyOf(userId, deckId, purpose)}:${id}`;
 
 /** Keeps `value`, or forgets the entry when it is null. False when this browser has no room for it. */
 export function keepUnsent(store: () => Store, userId: string, deckId: string, purpose: Purpose, value: unknown): boolean {
@@ -26,88 +26,61 @@ export function keepUnsent(store: () => Store, userId: string, deckId: string, p
   }
 }
 
-/** How long another tab's live draft lease is treated as still open before a new tab may adopt it (e.g. after a crash). */
-export const TAB_LIVE_MS = 60_000;
-
-const isLiveBox = (v: unknown): v is { live: number; value: unknown } =>
-  !!v && typeof v === "object" && !Array.isArray(v) && typeof (v as { live?: unknown }).live === "number" && "value" in v;
-
-/** Keeps one tab's entry in a shared store (such as localStorage) without overwriting other open tabs. */
-export function keepTabUnsent(store: () => Store, userId: string, deckId: string, purpose: Purpose, tabId: string, value: unknown, live = false): boolean {
-  if (!userId || !deckId || !tabId) return false;
-  const key = tabKeyOf(userId, deckId, purpose, tabId);
+/** Writes one unsent entry under its own id. With `onlyIfPresent`, updates only if the key still exists so another tab's deletion is never undone. */
+export function keepUnsentEntry(store: () => Store, userId: string, deckId: string, purpose: Purpose, id: string, value: unknown, onlyIfPresent = false): boolean {
+  if (!userId || !deckId || !id) return false;
+  const key = entryKeyOf(userId, deckId, purpose, id);
   try {
-    if (value === null) store().removeItem(key);
-    else store().setItem(key, JSON.stringify(live ? { live: Date.now(), value } : value));
+    const s = store();
+    if (onlyIfPresent && s.getItem(key) === null) return true;
+    s.setItem(key, JSON.stringify(value));
     return true;
   } catch {
-    try { store().removeItem(key); } catch { /* storage is off */ }
     return false;
   }
 }
 
-/** Marks this tab's stored entry as no longer held by an open tab so another tab can recover it after close. */
-export function releaseTabUnsent(store: () => Store, userId: string, deckId: string, purpose: Purpose, tabId: string) {
-  if (!userId || !deckId || !tabId) return;
-  const key = tabKeyOf(userId, deckId, purpose, tabId);
+/** Removes one unsent entry by its id. With `ifText`, leaves the entry alone if another tab has already written newer text under that id. */
+export function dropUnsentEntry(store: () => Store, userId: string, deckId: string, purpose: Purpose, id: string, ifText?: string) {
+  if (!userId || !deckId || !id) return;
+  const key = entryKeyOf(userId, deckId, purpose, id);
   try {
-    const raw = store().getItem(key);
-    if (raw === null) return;
-    const parsed = JSON.parse(raw);
-    if (isLiveBox(parsed)) store().setItem(key, JSON.stringify(parsed.value));
+    const s = store();
+    if (ifText !== undefined) {
+      const raw = s.getItem(key);
+      if (raw === null) return;
+      try {
+        const parsed = JSON.parse(raw) as { text?: unknown } | null;
+        if (parsed && typeof parsed.text === "string" && parsed.text !== ifText) return;
+      } catch { /* unreadable entry can be removed */ }
+    }
+    s.removeItem(key);
   } catch { /* storage is off */ }
 }
 
-/** Reads every tab's adoptable entries for this account, project and purpose from a shared store (never another account's, nor another live tab's when `ownKey` is given). */
-export function readTabUnsent<T>(store: () => TabStore, userId: string, deckId: string, purpose: Purpose, read: (value: unknown) => T | null, ownKey?: string, now = Date.now()): { keys: string[]; entries: T[] } {
-  if (!userId || !deckId) return { keys: [], entries: [] };
-  const base = keyOf(userId, deckId, purpose), prefix = `${base}:`, keys: string[] = [], entries: T[] = [];
+/** Reads every unsent entry for this account, project and purpose from a shared store, deduplicated by id, without deleting anything. */
+export function readUnsentEntries<T extends { id: string }>(store: () => TabStore, userId: string, deckId: string, purpose: Purpose, read: (value: unknown, fallbackId?: string) => T | null): T[] {
+  if (!userId || !deckId) return [];
+  const prefix = `${keyOf(userId, deckId, purpose)}:`, seen = new Set<string>(), out: T[] = [];
   try {
     const s = store();
-    const matched: string[] = [];
+    const keys: string[] = [];
     for (let i = 0; i < s.length; i++) {
       const k = s.key(i);
-      if (k === base || k?.startsWith(prefix)) matched.push(k);
+      if (k?.startsWith(prefix)) keys.push(k);
     }
-    for (const k of matched) {
+    for (const k of keys) {
       try {
         const raw = s.getItem(k);
         if (raw === null) continue;
-        const parsed = JSON.parse(raw);
-        const live = isLiveBox(parsed);
-        if (live && ownKey && k !== ownKey && now - parsed.live < TAB_LIVE_MS) continue;
-        const val = read(live ? parsed.value : parsed);
-        keys.push(k);
-        if (val !== null) entries.push(val);
-      } catch {
-        keys.push(k);
-      }
+        const entry = read(JSON.parse(raw), k.slice(prefix.length));
+        if (!entry || seen.has(entry.id)) continue;
+        seen.add(entry.id);
+        out.push(entry);
+      } catch { /* leave unreadable entry untouched */ }
     }
   } catch { /* storage is off */ }
-  return { keys, entries };
-}
-
-/** Removes keys from a shared store, ignoring errors when storage is off. */
-export function dropTabKeys(store: () => Pick<Storage, "removeItem">, keys: readonly string[]) {
-  if (!keys.length) return;
-  try {
-    const s = store();
-    for (const k of keys) s.removeItem(k);
-  } catch { /* storage is off */ }
-}
-
-/** Stable identifier for this browser tab (reused across reloads, fresh in a new tab). */
-export function pageTabId(): string {
-  const fresh = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`);
-  try {
-    const existing = sessionStorage.getItem("webdeck:tab-id");
-    if (existing) return existing;
-    const id = fresh();
-    sessionStorage.setItem("webdeck:tab-id", id);
-    return id;
-  } catch {
-    return fresh();
-  }
+  return out;
 }
 
 /** The entry as `read` understands it; null when there is none or it makes no sense. */
@@ -133,15 +106,33 @@ export function readUnsentText(value: unknown): UnsentText | null {
   return { text: v.text, base: v.base, mark: v.mark, changedAt: v.changedAt, sent: Array.isArray(v.sent) ? v.sent.filter((s) => typeof s === "string") : [] };
 }
 
+/** One unsaved word change of a free page. */
+export function readUnsentWord(value: unknown, fallbackId?: string): Unsaved | null {
+  const v = value as Partial<Unsaved> | null;
+  if (!v || typeof v.run !== "number" || !Number.isInteger(v.run) || !Array.isArray(v.siblings) || !v.siblings.every(Number.isInteger) || typeof v.was !== "string" || typeof v.text !== "string") return null;
+  const id = typeof v.id === "string" && v.id ? v.id : fallbackId || "";
+  if (!id) return null;
+  // without a version, as older entries are, `run` counts for nothing
+  return {
+    id,
+    version: typeof v.version === "string" ? v.version : null,
+    run: v.run,
+    siblings: v.siblings,
+    was: v.was,
+    text: v.text,
+    why: readMessage(v.why),
+    before: typeof v.before === "string" ? v.before : undefined,
+    ...(v.gone === true ? { gone: true } : {}),
+  };
+}
+
 /** Words of a free page the server does not have. */
 export function readUnsentWords(value: unknown): Unsaved[] | null {
   if (!Array.isArray(value)) return null;
-  const words = (value as Partial<Unsaved>[]).filter((v): v is Unsaved => !!v && Number.isInteger(v.run) && Array.isArray(v.siblings) && v.siblings.every(Number.isInteger) && typeof v.was === "string" && typeof v.text === "string");
-  // without a version, as older entries are, `run` counts for nothing
-  return words.map(({ version, run, siblings, was, text, why, before }) => ({
-    version: typeof version === "string" ? version : null, run, siblings, was, text, why: readMessage(why),
-    before: typeof before === "string" ? before : undefined,
-  }));
+  return value.flatMap((v, i) => {
+    const word = readUnsentWord(v, `legacy-${i}`);
+    return word ? [word] : [];
+  });
 }
 
 /** A request on its way: `after` is the last message the server had before it, `files` the ids it was sent with. */

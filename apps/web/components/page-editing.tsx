@@ -8,14 +8,14 @@ import { SLOW_STEP_MS } from "@/components/turn-status";
 import { editPageText } from "@/app/(admin)/pages/actions";
 import { msg, sentence } from "@/lib/i18n/errors";
 import { NO_EDIT_ON_PHONE, onPhone } from "@/lib/pages/phone";
-import { TextEdits, type Unsaved } from "@/lib/pages/text-edits";
+import { newDraftId, TextEdits, type Unsaved } from "@/lib/pages/text-edits";
 import { collapsed, hasWords, inOneLine, readSpot, TEXTS_ID, type Line, type Spot } from "@/lib/pages/text-messages";
 import { sendsOnEnter } from "@/lib/ui/enter-key";
-import { dropTabKeys, keepTabUnsent, pageTabId, readTabUnsent, readUnsentWords, releaseTabUnsent } from "@/lib/unsent";
+import { dropUnsentEntry, keepUnsentEntry, readUnsentEntries, readUnsentWord } from "@/lib/unsent";
 
 type Words = Spot & { run: number };
 /** `room`: how large the preview is. */
-type Box = Words & { id: number; text: string; room: { width: number; height: number } };
+type Box = Words & { id: number; draftId: string; fromDraft: boolean; text: string; room: { width: number; height: number } };
 /** `drawn`: words that a script of the page wrote, or whose place in its source is not certain. `first`: words not saved have to be dealt with before what the person asked for. */
 type Notice = "phone" | "drawn" | "empty" | "interrupted" | "first";
 /** Why words are kept instead of saved: typing was interrupted, the studio was left in the middle of a word, another version of the page came. */
@@ -70,7 +70,7 @@ export function usePageEditing(o: {
   const latest = useRef({ ...o, active, box });
   const openNow = useRef<Box | null>(null), boxes = useRef(0), composing = useRef(false), interruptions = useRef<number[]>([]), shownPage = useRef<Document | null>(null);
   /** What is in the box: it outlives the element, which is gone first when the studio is left. */
-  const typed = useRef(""), remember = useRef(() => {});
+  const typed = useRef(""), remember = useRef(() => {}), forget = useRef<(id: string, ifText?: string) => void>(() => {});
 
   const tellPage = useCallback((message: object) => {
     try { frame.current?.contentWindow?.frames[0]?.postMessage(message, "*"); } catch { /* the frame is being replaced */ }
@@ -90,6 +90,7 @@ export function usePageEditing(o: {
       changed: () => { remember.current(); redraw((n) => n + 1); },
       stored: (versionId, last) => latest.current.onStored(versionId, last),
       refused: () => latest.current.onRefused(),
+      resolved: (entry) => forget.current(entry.id, entry.text),
       offline: isOffline,
     }, SLOW_STEP_MS);
   });
@@ -117,14 +118,33 @@ export function usePageEditing(o: {
     const text = el?.value ?? typed.current;
     composing.current = false;
     setBox(null);
-    if (then !== "save" && then !== "discard") edits.keep(b.run, b.siblings, text, KEPT[then]);
-    else if (then === "save" && !edits.change(b.run, b.siblings, text)) setNotice("empty");
+    if (then === "discard") {
+      if (!b.fromDraft) forget.current(b.draftId);
+    } else if (then !== "save") {
+      edits.keep(b.run, b.siblings, text, KEPT[then], b.draftId);
+    } else {
+      const clean = collapsed(text);
+      if (!edits.change(b.run, b.siblings, text, b.draftId)) {
+        setNotice("empty");
+        if (!b.fromDraft) forget.current(b.draftId);
+      } else if (clean === edits.texts[b.run] && !b.fromDraft) {
+        forget.current(b.draftId);
+      }
+    }
     remember.current();
   }, [edits]);
 
   const open = useCallback((spot: Words, at: Point | null) => {
     close("save");
-    const next: Box = { ...spot, id: ++boxes.current, text: edits.draftOf(spot.run), room: { width: stage.current?.clientWidth ?? 0, height: stage.current?.clientHeight ?? 0 } };
+    const existing = edits.draftEntry(spot.run);
+    const next: Box = {
+      ...spot,
+      id: ++boxes.current,
+      draftId: existing?.id ?? newDraftId(),
+      fromDraft: !!existing,
+      text: existing ? existing.text : edits.texts[spot.run],
+      room: { width: stage.current?.clientWidth ?? 0, height: stage.current?.clientHeight ?? 0 },
+    };
     openNow.current = next;
     typed.current = next.text;
     interruptions.current = [];
@@ -140,63 +160,50 @@ export function usePageEditing(o: {
 
   useEffect(() => { latest.current = { ...o, active, box }; });
 
-  // Whatever the server does not have is kept in this tab, from the first letter on; leaving saves what it can. The words
-  // come back when the preview has said what the page reads by now.
+  // Each unsaved edit is kept under its own id in localStorage, from the first letter on; only saving it or clicking
+  // Discard removes it. Opening, reading, closing, or reloading never removes other entries, and an entry removed in
+  // another tab is never written back unless new words are typed into it.
   const { deckId, me, canEdit } = o;
   const catchUp = useRef(() => {}), caughtUp = useRef<(() => void)[]>([]);
-  /** Words from earlier are in this tab, and the preview has not said yet what the page reads. */
+  /** Words from earlier are in storage, and the preview has not said yet what the page reads. */
   const behind = useRef<() => boolean>(() => false);
   useEffect(() => {
     const key = `${me}:${deckId}`, store = () => localStorage;
     void Promise.resolve(onTheirWay.get(key)).then(() => setEarly(false));
     if (!canEdit) return;
-    let known = false, alive = true, adopted: string[] = [];
-    const tabId = pageTabId(), ownKey = `webdeck:unsent:${me}:${deckId}:page-text:${tabId}`;
-    const dedup = (lists: Unsaved[][]): Unsaved[] => {
-      const seen = new Set<string>(), out: Unsaved[] = [];
-      for (const list of lists) for (const u of list) {
-        const sig = JSON.stringify([u.version, u.run, u.was, u.text, u.before ?? ""]);
-        if (seen.has(sig)) continue;
-        seen.add(sig);
-        out.push(u);
-      }
-      return out;
+    let known = false;
+    const persisted = new Map<string, { text: string; raw: string }>();
+    const readAll = () => readUnsentEntries(store, me, deckId, "page-text", readUnsentWord);
+    behind.current = () => !known && readAll().length > 0;
+    forget.current = (id, ifText) => {
+      dropUnsentEntry(store, me, deckId, "page-text", id, ifText);
+      persisted.delete(id);
     };
-    const readAll = () => readTabUnsent(store, me, deckId, "page-text", readUnsentWords, ownKey);
-    behind.current = () => !known && readAll().entries.some((l) => l.length > 0);
     remember.current = () => {
       if (!known) return;
       const b = openNow.current, left = edits.left(b ? { ...b, typed: typed.current } : undefined);
-      if (left.length) {
-        const ok = keepTabUnsent(store, me, deckId, "page-text", tabId, left, alive);
-        setStoreFailed(!ok);
-        if (ok && adopted.length) { dropTabKeys(store, adopted); adopted = []; }
-      } else {
-        keepTabUnsent(store, me, deckId, "page-text", tabId, null);
-        if (adopted.length) { dropTabKeys(store, adopted); adopted = []; }
-        setStoreFailed(false);
+      let failed = false;
+      for (const entry of left) {
+        const raw = JSON.stringify(entry);
+        const prev = persisted.get(entry.id);
+        if (prev && prev.raw === raw) continue;
+        const textChanged = !prev || prev.text !== entry.text;
+        const ok = keepUnsentEntry(store, me, deckId, "page-text", entry.id, entry, !textChanged);
+        if (ok) persisted.set(entry.id, { text: entry.text, raw });
+        else failed = true;
       }
+      setStoreFailed(failed);
     };
     catchUp.current = () => {
       if (known) return;
       known = true;
-      const { keys, entries } = readAll();
-      adopted = keys.filter((k) => k !== ownKey);
-      edits.bringBack(dedup(entries));
+      const entries = readAll();
+      for (const entry of entries) persisted.set(entry.id, { text: entry.text, raw: JSON.stringify(entry) });
+      edits.bringBack(entries);
       caughtUp.current.splice(0).forEach((go) => go());
     };
-    const release = () => { alive = false; releaseTabUnsent(store, me, deckId, "page-text", tabId); };
-    const revive = (e: PageTransitionEvent) => { if (e.persisted) { alive = true; remember.current(); } };
-    const beat = setInterval(() => { if (alive && (edits.unsaved.length || openNow.current)) remember.current(); }, 20_000);
-    window.addEventListener("pagehide", release);
-    window.addEventListener("pageshow", revive);
     return () => {
-      window.removeEventListener("pagehide", release);
-      window.removeEventListener("pageshow", revive);
-      clearInterval(beat);
-      alive = false;
       close(composing.current ? "leave" : "save");
-      release();
       if (!edits.waiting) return;
       const rest = edits.settled();
       onTheirWay.set(key, rest);
@@ -250,7 +257,7 @@ export function usePageEditing(o: {
 
   const saveOpen = useCallback(() => {
     const b = openNow.current, el = area.current;
-    if (b && el && hasWords(el.value)) edits.change(b.run, b.siblings, el.value);
+    if (b && el && hasWords(el.value)) edits.change(b.run, b.siblings, el.value, b.draftId);
   }, [edits]);
 
   /** The box lost the caret and nobody pressed anything here: another window has it, or the page took it. */
@@ -384,7 +391,7 @@ export function usePageEditing(o: {
           {storeFailed && (
             <div role="alert" className="note border border-line bg-background font-semibold">{t("浏览器存不下，关页会丢，请复制")}</div>
           )}
-          {edits.unsaved.map((u, i) => <NotSaved key={i} entry={u} retry={() => edits.retry(u)} drop={() => edits.drop(u)} off={!o.canEdit || o.off || held > 0 || edits.base === null} />)}
+          {edits.unsaved.map((u) => <NotSaved key={u.id} entry={u} retry={() => edits.retry(u)} drop={() => edits.drop(u)} off={!o.canEdit || o.off || held > 0 || edits.base === null} />)}
         </div>
       )}
     </div>

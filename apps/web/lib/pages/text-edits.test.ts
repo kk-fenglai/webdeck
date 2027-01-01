@@ -5,7 +5,7 @@ import { msg } from "@/lib/i18n/errors";
 import { readUnsentWords } from "../unsent";
 import { readSpot } from "./text-messages";
 import { markRuns, replaceRun } from "./text-runs";
-import { TextEdits, type Saved, type Shown } from "./text-edits";
+import { TextEdits, type Saved, type Shown, type Unsaved } from "./text-edits";
 import type { Change } from "./version-id";
 
 const sha256 = (html: string) => createHash("sha256").update(html).digest("hex");
@@ -575,6 +575,84 @@ test("r8: changed page HTML never writes back (different spot, CE-3 nested card,
     t.edits.change(0, [0], "My Hero");
     await t.edits.settled();
     assert.deepEqual(t.edits.unsaved.map((u) => u.text), ["My Sub"], "only the matching gone entry is cleared");
+  }
+});
+
+test("r9 mutation guards: each condition in retry(), meet(), and draftOf() independently blocks stale writes or stale drafts", async () => {
+  const html = paragraphs(["Oak", "Pine"]);
+  const mark = sha256(html);
+  const baseEntry = (): Unsaved => ({ id: "g1", version: "v1", run: 0, siblings: [0], was: "Oak", text: "Ash", why: msg("text.offline"), before: mark });
+
+  // #4 retry(): entry.gone alone must refuse even when version, before, and was all match
+  {
+    const t = open(["Oak", "Pine"]);
+    const e = { ...baseEntry(), gone: true };
+    t.edits.unsaved = [e];
+    assert.equal(t.edits.retry(e), false);
+    await t.edits.settled();
+    assert.equal(t.sent.length, 0);
+  }
+
+  // #5 retry(): entry.version !== this.base alone must refuse even when gone is falsy and before & was match
+  {
+    const t = open(["Oak", "Pine"]);
+    const e = { ...baseEntry(), version: "v0" };
+    t.edits.unsaved = [e];
+    assert.equal(t.edits.retry(e), false);
+    assert.equal(e.gone, true);
+    await t.edits.settled();
+    assert.equal(t.sent.length, 0);
+  }
+
+  // #6 retry(): entry.before !== this.keptMark alone must refuse even when gone is falsy and version & was match
+  {
+    const t = open(["Oak", "Pine"]);
+    const e = { ...baseEntry(), before: "different-mark" };
+    t.edits.unsaved = [e];
+    assert.equal(t.edits.retry(e), false);
+    assert.equal(e.gone, true);
+    await t.edits.settled();
+    assert.equal(t.sent.length, 0);
+  }
+
+  // #7 retry(): this.texts[entry.run] !== entry.was alone must refuse even when gone is falsy and version & before match
+  {
+    const t = open(["Oak", "Pine"]);
+    const e = { ...baseEntry(), was: "Birch" };
+    t.edits.unsaved = [e];
+    assert.equal(t.edits.retry(e), false);
+    assert.equal(e.gone, true);
+    await t.edits.settled();
+    assert.equal(t.sent.length, 0);
+  }
+
+  // #8 meet(): u.version !== null alone must mark gone even when before === keptMark and texts[run] === was
+  {
+    const t = open(["Oak", "Pine"]);
+    t.edits.bringBack([{ ...baseEntry(), version: null }]);
+    assert.equal(t.edits.unsaved[0].gone, true);
+    assert.equal(t.edits.unsaved[0].version, null);
+  }
+
+  // #9 meet(): this.texts[u.run] === u.was alone must mark gone even when version !== null and before === keptMark
+  {
+    const t = open(["Oak", "Pine"]);
+    t.edits.bringBack([{ ...baseEntry(), was: "Birch" }]);
+    assert.equal(t.edits.unsaved[0].gone, true);
+  }
+
+  // #10 draftOf(): !u.gone alone must prevent returning draft text even when version, before, run, and was match
+  {
+    const t = open(["Oak", "Pine"]);
+    t.edits.unsaved = [{ ...baseEntry(), gone: true }];
+    assert.equal(t.edits.draftOf(0), "Oak");
+  }
+
+  // #11 draftOf(): u.before === this.keptMark alone must prevent returning draft text even when !gone, version, run, and was match
+  {
+    const t = open(["Oak", "Pine"]);
+    t.edits.unsaved = [{ ...baseEntry(), before: "different-mark" }];
+    assert.equal(t.edits.draftOf(0), "Oak");
   }
 });
 

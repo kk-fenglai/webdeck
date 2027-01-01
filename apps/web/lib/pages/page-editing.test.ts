@@ -608,8 +608,8 @@ test("r7-2: unsaved words survive closing the tab in a new tab, for the same acc
   assert.match(s.tab.text()!, /Storage full/);
 });
 
-test("r8-3: two open tabs with unsaved words do not clear each other's draft in localStorage", async () => {
-  // Tab 1 opens offline and types a draft while staying open
+test("r9: per-entry drafts stay visible across tabs, crash-reopen, duplicate tab; another tab's discard/save is never resurrected unless new text is typed", async () => {
+  // 1. Tab 1 opens offline and types a draft -> stored under its own entry id
   const s = await opens({ device: { ...COMPUTER, onLine: false } as typeof COMPUTER });
   await s.click(0, "Company party");
   await s.type("Tab 1 draft");
@@ -618,23 +618,51 @@ test("r8-3: two open tabs with unsaved words do not clear each other's draft in 
   assert.equal(tab1Snapshot.length, 1, "Tab 1 stored its draft");
   const [tab1Key] = tab1Snapshot[0];
 
-  // Tab 2 opens in another tab (fresh sessionStorage, shared localStorage) while Tab 1 is still open
+  // 2. Tab 2 opens immediately (simulating crash-reopen or second tab or duplicate tab): sees Tab 1's draft right away, does not delete it
   await s.leaves();
   s.tab.session.items.clear();
   s.tab.local.items.clear();
   for (const [k, v] of tab1Snapshot) s.tab.local.setItem(k, v);
   await actAs("u1", () => s.tab.reload("u1"));
   await s.comesBack();
+  assert.match(s.tab.text()!, /Your text: Tab 1 draft/, "immediately visible on reopen without 60s wait");
 
-  // Tab 2 writes its own draft and then discards it
+  // 3. Tab 2 writes its own draft on run 1 and discards ONLY Tab 2's draft -> Tab 1's draft stays untouched
   await s.click(1, "At 6 pm");
   await s.type("Tab 2 draft");
   await s.key("Enter");
-  await s.press("Discard");
-
-  // Tab 1's still-in-use key in localStorage MUST still exist with Tab 1's draft
+  assert.equal(s.tab.local.items.size, 2, "each unsaved edit has its own storage entry");
+  const discardButtons = s.tab.frames()[0].parentNode!.all().filter((n) => n.tagName === "BUTTON" && n.textContent === "Discard");
+  assert.equal(discardButtons.length, 2);
+  await s.does(() => (discardButtons[1].props.onClick as () => void)());
   const tab1After = s.tab.local.getItem(tab1Key);
-  assert.ok(tab1After && tab1After.includes("Tab 1 draft"), `Tab 2 must not clear Tab 1's still-active draft, got: ${tab1After}`);
+  assert.ok(tab1After && tab1After.includes("Tab 1 draft"), `Tab 2 discarding its own entry must not clear Tab 1's entry, got: ${tab1After}`);
+
+  // 4. Another tab deletes Tab 1's entry in localStorage (saved or discarded elsewhere):
+  //    this still-open tab writing a new entry on run 1, triggering pageshow(persisted), or reloading must NOT resurrect Tab 1's entry!
+  s.tab.local.removeItem(tab1Key);
+  await s.click(1, "At 6 pm");
+  await s.type("Tab 2 fresh");
+  await s.key("Enter");
+  assert.equal(s.tab.local.getItem(tab1Key), null, "next write in still-open tab must not resurrect deleted entry");
+  await s.does(() => s.dispatch("pageshow", { persisted: true }));
+  assert.equal(s.tab.local.getItem(tab1Key), null, "bfcache pageshow must not resurrect deleted entry");
+  await s.leaves();
+  assert.equal(s.tab.local.getItem(tab1Key), null, "leaving/reloading must not resurrect deleted entry");
+
+  // 5. Typing NEW words into the same spot (after its old entry was deleted elsewhere) counts as new content and IS kept
+  await s.comesBack();
+  assert.doesNotMatch(s.tab.text()!, /Your text: Tab 1 draft/);
+  assert.match(s.tab.text()!, /Your text: Tab 2 fresh/);
+  // Reopen the still-open tab scenario: open run 1 with "Tab 2 fresh", delete it from localStorage externally, then type new text
+  const tab2Key = [...s.tab.local.items.keys()][0];
+  await s.click(1, "At 6 pm");
+  assert.equal(s.box()!.props.defaultValue, "Tab 2 fresh");
+  s.tab.local.removeItem(tab2Key);
+  await s.type("Tab 2 brand new");
+  await s.key("Enter");
+  const afterNewText = s.tab.local.getItem(tab2Key);
+  assert.ok(afterNewText && afterNewText.includes("Tab 2 brand new"), "new words typed into the same entry must be kept");
 });
 
 test("r8-2 & r8-4: two tabs editing different or same spots never auto-write, give truthful notice without Retry, and clear notice after pasting", async () => {
