@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 import NextAuth, { AuthError, CredentialsSignin } from "next-auth";
 import Resend from "next-auth/providers/resend";
@@ -19,7 +20,7 @@ import { accountDoor, tryPassword } from "@/lib/password-tries";
 declare module "next-auth" {
   interface User { sessionVersion?: number | null }
   /** The version its sign-in was made at. Whether that still counts is for currentUser to say. */
-  interface Session { sessionVersion?: number }
+  interface Session { sessionVersion?: number; loginId?: string }
 }
 
 // Auth.js prints an error's SQL, email address and token, and so does Next.js for one that nobody caught. Both print only its kind and place.
@@ -91,6 +92,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (user?.id) {
         token.sub = user.id;
         token.sessionVersion = user.sessionVersion ?? 0;
+        token.loginId = randomUUID();
       }
       return token;
     },
@@ -98,7 +100,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (token.sub) session.user.id = token.sub;
       // cookies made before there were versions have none
       session.sessionVersion = typeof token.sessionVersion === "number" ? token.sessionVersion : 0;
+      session.loginId = typeof token.loginId === "string" ? token.loginId : typeof token.jti === "string" ? token.jti : "";
       return session;
+    },
+  },
+  events: {
+    async signOut() {
+      try {
+        const jar = await cookies();
+        if (jar.get("site_admin_2fa")?.value) jar.delete("site_admin_2fa");
+      } catch {
+        // Outside mutable cookie context; loginId binding still invalidates old 2FA cookies on next sign-in.
+      }
     },
   },
   trustHost: true,
