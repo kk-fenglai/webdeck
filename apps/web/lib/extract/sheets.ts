@@ -6,7 +6,7 @@ import { UnreadableFile } from "./sniff";
 export const MAX_SHEET_CELLS = 50_000;
 
 export type SheetCell = { v: number | string | boolean; w?: string; t: "n" | "s" | "b" | "d" };
-export type SheetCells = { name: string; range: string; truncated: boolean; cells: Record<string, SheetCell> };
+export type SheetCells = { name: string; range: string; truncated: boolean; cells: Record<string, SheetCell>; merges?: string[] };
 
 function toCell(c: XLSX.CellObject): SheetCell | null {
   const w = typeof c.w === "string" && c.w !== "" ? c.w : undefined;
@@ -49,7 +49,10 @@ export function readSheets(data: Uint8Array | string, maxCells = MAX_SHEET_CELLS
     budget -= found.length;
     const cells: Record<string, SheetCell> = {};
     for (const k of found) cells[k.addr] = k.cell;
-    return { name, range: ws["!ref"] ?? "", truncated: false, cells };
+    const merges = (ws["!merges"] ?? [])
+      .filter((r) => r.e.r > r.s.r || r.e.c > r.s.c)
+      .map((r) => XLSX.utils.encode_range(r));
+    return { name, range: ws["!ref"] ?? "", truncated: false, cells, ...(merges.length ? { merges } : {}) };
   });
 }
 

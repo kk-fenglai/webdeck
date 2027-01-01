@@ -167,7 +167,12 @@ async function sheetContent(data: Uint8Array | string): Promise<{ pages: PageTex
   const { readSheets, sheetsToPrompt } = await import("./sheets");
   const sheets = readSheets(data);
   const pages = sheets
-    .map((sheet, i) => ({ page: i + 1, label: sheet.name, text: Object.keys(sheet.cells).length ? normalize(sheetsToPrompt([sheet])) : "" }))
+    .map((sheet, i) => ({
+      page: i + 1,
+      label: sheet.name,
+      text: Object.keys(sheet.cells).length ? normalize(sheetsToPrompt([sheet])) : "",
+      ...(sheet.merges?.length ? { merges: sheet.merges } : {}),
+    }))
     .filter((p) => p.text.length > 0);
   return { pages, sheets };
 }

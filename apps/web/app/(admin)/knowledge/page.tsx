@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { glossary, knowledgeFiles, productCards, type CardSource } from "@/lib/db/schema";
 import { requireMembership } from "@/lib/tenant";
 import { aiState, MOCK } from "@/lib/ai/client";
-import { noCardsReason } from "@/lib/ai/extract";
+import { noCardsReason, noModelCount, skippedColumns } from "@/lib/ai/extract";
 import { reextractWarnings } from "@/lib/knowledge/reextract-warning";
 import { FIELD_LABELS, SPEC_FIELD } from "@/lib/knowledge/cards";
 import { internalFields, isInternalName } from "@/lib/knowledge/internal";
@@ -22,7 +22,7 @@ import { TermForm } from "./term-form";
 import { UploadForm } from "./upload-form";
 import { FormCheck, FormInput, SaveButton, SaveForm } from "@/components/save-form";
 import { cardFields } from "@/lib/form-fields";
-import { errorInUrl, saidNow, sentence } from "@/lib/i18n/errors";
+import { errorInUrl, msg, saidNow, sentence } from "@/lib/i18n/errors";
 
 export async function generateMetadata() { return { title: (await getI18n()).t("知识库") }; }
 export const dynamic = "force-dynamic";
@@ -103,18 +103,21 @@ export default async function Knowledge({ searchParams }: { searchParams: Promis
               <ul className="divide-y divide-line">
                 {files.map((f) => {
                   const stage = stages.get(f.id)!;
+                  const skipped = skippedColumns(f.error);
+                  const missed = noModelCount(f.error);
                   return (
                     <li key={f.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-[14px]">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2"><span className="pill">{t(KIND[f.kind])}</span><span className="truncate font-medium">{f.kind === "url" ? <a href={f.sourceUrl!} target="_blank" rel="noopener" className="hover:text-text">{f.name}</a> : <a href={`/api/files/${f.id}`} target="_blank" className="hover:text-text">{f.name}</a>}</span></div>
-                        <div className="mt-0.5 text-[12px] text-muted">{f.kind !== "csv" && `${t(f.kind === "xlsx" ? "{n} 个工作表" : "{n} 页@file", { n: f.pageCount })} · `}{(f.size / 1024).toFixed(0)} KB · {fmtDate(f.createdAt)} · <span className={`pill bg-surface ${stage === "queued" ? "text-muted" : "text-text"}`}>{t(STAGE[stage])}</span>{stage === "ready" && ` · ${t("{n} 张卡片", { n: f.cardsExtracted })}`}{f.error && f.error.code !== "cards.skipped" && <span className="text-text"> · {sentence(lang, saidNow(f.error, ai))}</span>}</div>
+                        <div className="mt-0.5 text-[12px] text-muted">{f.kind !== "csv" && `${t(f.kind === "xlsx" ? "{n} 个工作表" : "{n} 页@file", { n: f.pageCount })} · `}{(f.size / 1024).toFixed(0)} KB · {fmtDate(f.createdAt)} · <span className={`pill bg-surface ${stage === "queued" ? "text-muted" : "text-text"}`}>{t(STAGE[stage])}</span>{stage === "ready" && ` · ${t("{n} 张卡片", { n: f.cardsExtracted })}`}{f.error && !skipped.length && !missed && <span className="text-text"> · {sentence(lang, saidNow(f.error, ai))}</span>}</div>
                         {stage === "empty" && <div className="mt-1 text-[12px]">{t(noCardsReason(f))}</div>}
                         {stage === "stopped" && <div className="mt-1 text-[12px]">{t("好几分钟没有进展，多半是中断了，不会自己继续。请点「重新抽取」。")}</div>}
-                        {f.error?.code === "cards.skipped" && (
+                        {missed > 0 && <div className="mt-1 text-[12px]">{sentence(lang, msg("cards.noModel", { n: missed }))}</div>}
+                        {skipped.length > 0 && (
                           <div className="mt-2 text-[12px]">
                             {t("下面的内容像内部信息，没有收进产品卡片。能给客户看的，可以加回来。")}
                             <ul className="mt-1 space-y-1">
-                              {f.error.params.columns.map((column) => (
+                              {skipped.map((column) => (
                                 <li key={column} className="flex flex-wrap items-center gap-2">
                                   <span className="min-w-0 font-medium wrap-anywhere">{column}</span>
                                   {isInternalName(column) && <form action={addColumnBack.bind(null, space)}><input type="hidden" name="fileId" value={f.id} /><input type="hidden" name="column" value={column} /><ConfirmButton confirm={t("把「{name}」加进产品卡片？这个文件会重新抽取，手工改过的内容会丢失，卡片都要重新审核。审核后，AI 可能把它写进给客户的内容。", { name: column })} className="btn-ghost h-7 px-3" type="submit">{t("加回来")}</ConfirmButton></form>}
