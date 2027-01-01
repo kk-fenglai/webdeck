@@ -72,13 +72,14 @@ const DECKS = {
       ["cover", "<!-- .class: cover -->\n# 保温杯出口方案"],
       ["bar8", "## 每月订单\n\n{{chart:bar8}}"],
       ["cols3", `## 规格对比\n\n${table(["项目", "Trail500", "Office350"], [["容量", "500毫升", "350 毫升"], ["保温时间", "在 95 °C 的热水中保温12小时以上", "8小时"], ["起订量", "每个颜色 1,000 个", "每个颜色 2,000 个"], ["型号", "WT-500-B", "WT-350-C"]])}`],
+      ["quote5", `## 报价明细\n\n${table(["项目", "型号", "数量", "单价", "小计"], [["主除尘器", "DC-900", "6台", "4,850元", "29,100元"], ["脉冲阀组", "PV-24", "12套", "1,200元", "14,400元"], ["合计", "", "", "", "171,800元"]])}`],
       ["end", "## 联系我们\n\n欢迎索取样品。"],
     ],
   },
 };
 const WIDTHS = [[360, 740], [390, 844], [768, 1024], [1440, 900]];
-const FITS = { en: ["bar4", "line", "cols2", "cols3", "cols4", "rows30"], ar: ["bar4", "line", "cols3"], zh: ["bar8", "cols3"] };
-const SCROLLS = { en: ["bar8", "cols6", "split"], ar: ["cols6"], zh: [] };
+const FITS = { en: ["bar4", "line", "cols2", "cols3", "cols4", "cols6", "rows30"], ar: ["bar4", "line", "cols3", "cols6"], zh: ["bar8", "cols3", "quote5"] };
+const SCROLLS = { en: ["bar8", "split"], ar: [], zh: [] };
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 const problems = [];
